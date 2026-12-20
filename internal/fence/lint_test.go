@@ -62,6 +62,7 @@ var notOwnerSide = map[string]string{
 	"launchnotice.Store.ClaimEmail":        "operator command (rivolt launch-notice): the email claim of that one-shot run",
 	"launchnotice.Store.MarkSent":          "operator command (rivolt launch-notice): records the notice email as sent",
 	"launchnotice.Store.ReleaseClaim":      "operator command (rivolt launch-notice): gives a failed email's claim back",
+	"launchnotice.Store.MarkRefused":       "singleton maintenance job (the hourly dated and plan email sweeps): ends the retries of a recipient the provider refused for good",
 	"launchnotice.Store.Dismiss":           "user action (api/notices.go: the account hides its own banner)",
 	"engage.pgStore.Unclaim":               "gives back a claim that was never delivered (the lease guard refused the send); a refusal here would leave the row stuck in 'sending'; only a 'sending' row of this key is removed",
 	"engage.pgStore.Mark":                  "bookkeeping of a claim that was already guarded (status sending -> sent/failed); a refusal here would leave the row stuck in 'sending'",
