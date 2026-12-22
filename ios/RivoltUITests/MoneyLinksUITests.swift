@@ -7,7 +7,8 @@ final class MoneyLinksUITests: XCTestCase {
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
                                                           here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
-        app.launchArguments += ["-uitest-money"]
+        // No opened days, whatever this simulator remembers: Apple's rating sheet can come up on Money and take the tap.
+        app.launchArguments += ["-uitest-money", "-rivolt.review.days", "()"]
         app.launch()
         return app
     }
