@@ -1280,18 +1280,24 @@ function NoSamples() {
   );
 }
 
-// PricingCard lets the user override the persisted price-per-kWh on
-// a single charge — the escape hatch for DCFC sessions paid outside
-// the Rivian app, where neither the live feed nor the home-rate
-// fallback gets the right number. Total cost is derived from the
-// rate × energy at save time so the rate stays the single source of
-// truth (the same rate is what the per-drive cost calc consumes).
 // ratePerKWhFromTotal: the rate that makes rate × energy equal the total
 // paid. Five decimals keeps the cost within a cent for any realistic session.
 function ratePerKWhFromTotal(total: number, energyKWh: number): string {
   return (total / energyKWh).toFixed(5);
 }
 
+// trimRate shows a stored rate with at least 3 and up to 5 decimals, so a rate
+// saved from a total reopens exactly and a re-save does not drift the cost.
+function trimRate(v: number): string {
+  return v.toFixed(5).replace(/0{1,2}$/, "");
+}
+
+// PricingCard lets the user override the persisted price-per-kWh on
+// a single charge — the escape hatch for DCFC sessions paid outside
+// the Rivian app, where neither the live feed nor the home-rate
+// fallback gets the right number. Total cost is derived from the
+// rate × energy at save time so the rate stays the single source of
+// truth (the same rate is what the per-drive cost calc consumes).
 function PricingCard({
   charge,
   mutation,
@@ -1321,7 +1327,7 @@ function PricingCard({
       : charge.Cost > 0 && charge.EnergyAddedKWh > 0
         ? charge.Cost / charge.EnergyAddedKWh
         : 0;
-  const [ppk, setPpk] = useState(seed > 0 ? seed.toFixed(3) : "");
+  const [ppk, setPpk] = useState(seed > 0 ? trimRate(seed) : "");
   // "Total paid" is a second way to enter the same price: typing it sets the
   // rate to total ÷ energy (the rate stays the single stored truth).
   const [total, setTotal] = useState(seed > 0 && charge.EnergyAddedKWh > 0 ? (seed * charge.EnergyAddedKWh).toFixed(2) : "");

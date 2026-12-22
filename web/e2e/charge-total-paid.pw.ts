@@ -48,3 +48,16 @@ test("no energy: Total paid is disabled and says why", async ({ page }) => {
   await expect(page.getByTestId("total-paid")).toBeDisabled();
   await expect(page.getByTestId("total-paid-off")).toBeVisible();
 });
+
+test("a rate saved from a total reopens exactly and re-saves without drift", async ({ page }) => {
+  let body: Record<string, unknown> = {};
+  await open(page, { EnergyAddedKWh: 72.4, PricePerKWh: 0.43052, Cost: 31.1699 });
+  await page.route("**/api/charges/charge-tp/pricing", (r) => {
+    body = r.request().postDataJSON();
+    return r.fulfill({ json: charge({ PricePerKWh: 0.43052 }) });
+  });
+  await expect(page.getByPlaceholder("e.g. 0.43")).toHaveValue("0.43052");
+  await page.getByRole("button", { name: "Save pricing" }).click();
+  await expect.poll(() => body.price_per_kwh).toBe(0.43052);
+  expect(body.cost).toBeCloseTo(0.43052 * 72.4, 4);
+});
