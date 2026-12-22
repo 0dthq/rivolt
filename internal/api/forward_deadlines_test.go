@@ -23,6 +23,8 @@ func TestForwardKindTimeoutsFitTheirRoutes(t *testing.T) {
 		{forward.KindLiveSession, map[string]time.Duration{"GET /live-session/{id}": routeDeadline}},
 		{forward.KindLiveDestination, map[string]time.Duration{"GET /live-destination/{id}": routeDeadline}},
 		{forward.KindLiveDrive, map[string]time.Duration{"GET /live-drive/{id}": routeDeadline}},
+		// vehicles_prime is waited on by the sign-in legs (finishRivianConnect), which run under the main group's deadline.
+		{forward.KindVehiclesPrime, map[string]time.Duration{"POST /settings/rivian/login": routeDeadline, "POST /settings/rivian/mfa": routeDeadline}},
 		// adopt follows a login in the background: no route waits for it, but it must not outlast the main group's deadline either.
 		{forward.KindAdopt, map[string]time.Duration{"after POST /settings/rivian login (best effort)": routeDeadline}},
 		// receipts_sync follows a receipts opt-in in the background: no route waits for it.

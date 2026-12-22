@@ -14,6 +14,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/apohor/rivolt/internal/api"
+	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/fence"
 	"github.com/apohor/rivolt/internal/forward"
 	"github.com/apohor/rivolt/internal/leases"
@@ -31,6 +32,7 @@ type forwardRunner struct {
 	accounts rivian.AccountRegistry
 	monitors *rivian.MonitorRegistry
 	receipts receiptsSyncer // nil when receipts are not wired on this pod
+	db       *sql.DB        // the vehicles table vehicles_prime fills; nil: the kind answers 400
 	logger   *slog.Logger
 }
 
@@ -59,6 +61,8 @@ func (r *forwardRunner) Run(ctx context.Context, kind forward.Kind, user, group 
 		return r.liveDrive(ctx, user, group, args)
 	case forward.KindReceiptsSync:
 		return r.receiptsSync(ctx, user)
+	case forward.KindVehiclesPrime:
+		return r.vehiclesPrime(ctx, user, group)
 	}
 	return forward.Result{Status: 501, Class: "not_implemented"}, nil
 }
@@ -190,7 +194,49 @@ func (r *forwardRunner) freshState(ctx context.Context, user, group string, args
 	return api.ServeFreshState(ctx, c, mon, hasSession, a.VehicleID, time.Duration(a.MaxAgeMS)*time.Millisecond), nil
 }
 
+// vehiclesPrime is the vehicle lookup right after a sign-in on a pod that does not hold the user's group: adopt the user's session here (the
+// same step as the login nudge), then look the vehicles up under the forward runner's permit. The runner was admitted on a held lease.
+func (r *forwardRunner) vehiclesPrime(ctx context.Context, user, group string) (forward.Result, error) {
+	uid, err := uuid.Parse(user)
+	if err != nil || r.db == nil || r.accounts == nil {
+		return forward.Result{Status: 400, Class: "bad_request"}, nil
+	}
+	if res, err := r.adoptSession(ctx, user, false); err != nil || res.Status != 200 {
+		return res, err // no discovery nudge: this lookup is the one discovery would make
+	}
+	// The write path's lease condition needs the group's token on the context, as for every other writer of these rows.
+	tok, held := forwardGroupToken(r.store, group)
+	if !held {
+		return forward.Result{Status: 503, Class: "not_owner", Body: json.RawMessage(`{}`)}, nil
+	}
+	ctx = fence.With(ctx, tok)
+	acct := r.accounts.For(uid)
+	if acct == nil {
+		return forward.Result{Status: 503, Class: "not_owner", Body: json.RawMessage(`{}`)}, nil
+	}
+	// Request-pool rules: the user rides in the context, or the upsert would run for nobody.
+	return api.ServeVehiclesPrime(auth.WithUser(ctx, uid), acct, r.db, uid, r.logger), nil
+}
+
 func (r *forwardRunner) adopt(ctx context.Context, user string) (forward.Result, error) {
+	return r.adoptSession(ctx, user, true)
+}
+
+// forwardGroupToken is this pod's fence token for group, when it holds it.
+func forwardGroupToken(store *leases.Store, group string) (fence.Token, bool) {
+	if store == nil {
+		return fence.Token{}, false
+	}
+	for _, t := range store.GroupTokens() {
+		if t.Group == group {
+			return fence.Token{Group: t.Group, Pod: store.PodID(), Epoch: t.Epoch}, true
+		}
+	}
+	return fence.Token{}, false
+}
+
+// adoptSession loads the user's stored session and starts their monitor; discover also nudges owner discovery to look the user up now.
+func (r *forwardRunner) adoptSession(ctx context.Context, user string, discover bool) (forward.Result, error) {
 	uid, err := uuid.Parse(user)
 	if err != nil || r.secrets == nil || r.accounts == nil || r.monitors == nil {
 		return forward.Result{Status: 400, Class: "bad_request"}, nil
@@ -212,7 +258,7 @@ func (r *forwardRunner) adopt(ctx context.Context, user string) (forward.Result,
 	acct.Restore(sess)
 	//rivolt:transient the owner adopts a user's monitor on request; it streams only for groups this pod holds
 	r.monitors.Start(ctx, uid)
-	if j := ownerDiscoveryJob.Load(); j != nil {
+	if j := ownerDiscoveryJob.Load(); discover && j != nil {
 		j.NudgeUser(uid) // owner discovery: a user with no vehicle yet is looked up now (it only acts for a user in a group this pod holds)
 	}
 	r.logger.Info("forward: adopted a user's monitor on request", "user_id", uid.String())
@@ -266,7 +312,7 @@ func startForward(ctx context.Context, logger *slog.Logger, appMetrics *metrics.
 			Signer:  signer,
 			Redis:   rc,
 			Leases:  leaseView,
-			Runner:  &forwardRunner{store: store, secrets: secretsStore, accounts: accounts, monitors: monitors, receipts: syncerOrNil(receiptSyncer), logger: logger},
+			Runner:  &forwardRunner{store: store, secrets: secretsStore, accounts: accounts, monitors: monitors, receipts: syncerOrNil(receiptSyncer), db: pool, logger: logger},
 			Metrics: fm,
 			Logger:  logger,
 		})
@@ -297,14 +343,7 @@ func startForward(ctx context.Context, logger *slog.Logger, appMetrics *metrics.
 		// the preStop sleep): a call in that gap waits for the successor instead of being refused.
 		OwnerWait: forwardOwnerWait,
 		Acquire:   func(ctx context.Context, group string) (bool, error) { return acquireGroup(ctx, store, group) },
-		Token: func(group string) (fence.Token, bool) {
-			for _, t := range store.GroupTokens() {
-				if t.Group == group {
-					return fence.Token{Group: t.Group, Pod: store.PodID(), Epoch: t.Epoch}, true
-				}
-			}
-			return fence.Token{}, false
-		},
+		Token:     func(group string) (fence.Token, bool) { return forwardGroupToken(store, group) },
 	})
 	if err != nil {
 		logger.Error("forward: requester", "err", err.Error())

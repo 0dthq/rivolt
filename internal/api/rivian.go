@@ -515,7 +515,15 @@ func finishRivianConnect(
 	// /api/vehicles/owned, ownership middleware, and the import
 	// picker all see the user's cars immediately — without this
 	// the table only fills lazily on the first Live-tab visit.
-	n, err := primeUserVehicles(ctx, lc, d, uid, logger)
+	// A pod that does not hold the user's group has no permit to call Rivian: the group's owner makes the lookup (vehicles_prime) and this
+	// pod waits a bounded time for its count. With nothing to ask (no forwarder, no group yet) the pod looks the user up itself.
+	local := func(c context.Context) (int, error) { return primeUserVehicles(c, lc, d, uid, logger) }
+	n, handled, err := vehiclesPrimeFrom(ctx).prime(ctx, uid, local)
+	if !handled {
+		n, err = local(ctx)
+	}
+	// Not looked up here, and not a failure: the owner's pass does it shortly (the nudge below goes to it).
+	lookupLeftToOwner := errors.Is(err, errPrimePending) || errors.Is(err, rivian.ErrNoPermit)
 	if err != nil {
 		n = -1
 	}
@@ -547,8 +555,20 @@ func finishRivianConnect(
 			username = u
 		}
 	}
-	subject := "Rivolt user connected Rivian account"
-	var outcome string
+	subject, outcome := connectOutcomeText(n, lookupLeftToOwner)
+	go notifyAdmin(context.Background(), mailer, logger, subject,
+		"A user finished the Rivian sign-in step:\n\n"+
+			"  Rivolt user: "+username+" ("+uid.String()+")\n"+
+			"  Rivian email: "+lc.Email()+"\n\n"+
+			outcome,
+	)
+	return n
+}
+
+// connectOutcomeText is the subject and outcome paragraph of the admin mail for a first Rivian connect: n is the vehicle count (-1: the lookup
+// did not complete) and leftToOwner says the lookup was not made on the pod that took the sign-in, so the group's owner makes it shortly.
+func connectOutcomeText(n int, leftToOwner bool) (subject, outcome string) {
+	subject = "Rivolt user connected Rivian account"
 	switch {
 	case n > 0:
 		outcome = "Vehicles, drives, and charges should start appearing\n" +
@@ -560,18 +580,17 @@ func finishRivianConnect(
 			"invite hasn't been accepted (the new account must accept it\n" +
 			"and sign in to the Rivian app once). The user sees a warning\n" +
 			"with a \"Check again\" button.\n"
+	case leftToOwner:
+		outcome = "The vehicle lookup was not made on the pod that took the\n" +
+			"sign-in (it does not hold the user's group). The group's owner\n" +
+			"pod looks the user up shortly after the sign-in nudge; check\n" +
+			"the admin page for the vehicles.\n"
 	default:
 		outcome = "The vehicle lookup failed right after sign-in (see the\n" +
 			"\"rivian vehicles prime failed\" log line); it retries when\n" +
 			"the user next opens the app.\n"
 	}
-	go notifyAdmin(context.Background(), mailer, logger, subject,
-		"A user finished the Rivian sign-in step:\n\n"+
-			"  Rivolt user: "+username+" ("+uid.String()+")\n"+
-			"  Rivian email: "+lc.Email()+"\n\n"+
-			outcome,
-	)
-	return n
+	return subject, outcome
 }
 
 // primeUserVehicles fetches the user's vehicles from Rivian and

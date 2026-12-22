@@ -2161,10 +2161,11 @@ func runServer() {
 	var stateForward api.StateForwarder
 	var ownerDiscoveryUsers func(context.Context) ([]vehiclediscovery.OwnedUser, error) // the users of the groups this pod holds (RIVOLT_OWNER_DISCOVERY)
 	var groupOfVehicle func(string) (string, bool)
-	var signInNudgeFn func(context.Context, uuid.UUID)          // owner discovery's sign-in nudge (RIVOLT_OWNER_DISCOVERY)
-	var refreshNudgeFn func(context.Context, uuid.UUID, func()) // the same nudge for a "Check again" tap, reporting a nudge that reached no owner
-	var receiptsSignedIn func(context.Context, uuid.UUID)       // completed sign-in hook (RIVOLT_FIRST_SCREEN)
-	var receiptsSyncNow func(uuid.UUID)                         // opt-in handler's receipts_sync sender (RIVOLT_FIRST_SCREEN)
+	var groupOfUser func(context.Context, string) (string, bool, error) // the user's lease group, for the post-sign-in vehicle lookup (vehicles_prime)
+	var signInNudgeFn func(context.Context, uuid.UUID)                  // owner discovery's sign-in nudge (RIVOLT_OWNER_DISCOVERY)
+	var refreshNudgeFn func(context.Context, uuid.UUID, func())         // the same nudge for a "Check again" tap, reporting a nudge that reached no owner
+	var receiptsSignedIn func(context.Context, uuid.UUID)               // completed sign-in hook (RIVOLT_FIRST_SCREEN)
+	var receiptsSyncNow func(uuid.UUID)                                 // opt-in handler's receipts_sync sender (RIVOLT_FIRST_SCREEN)
 
 	// Keep `vehicle_state` monthly partitions rolling. Without
 	// this a pod that runs past the last partition created at
@@ -2639,7 +2640,7 @@ func runServer() {
 		// Single-owner M3: the forwarder's owner loop (RIVOLT_FORWARD=1 only; the metrics exist at 0 either way).
 		fwdRT := startForward(ctx, logger, appMetrics, pgPool, leaseStore, accountRegistry, monitorRegistry, secretsStore, receiptSyncer, redisKeyPrefix, role)
 		if fwdRT.forwarder != nil {
-			stateForward, groupOfVehicle = fwdRT.forwarder, leaseStore.GroupOfVehicle
+			stateForward, groupOfVehicle, groupOfUser = fwdRT.forwarder, leaseStore.GroupOfVehicle, leaseStore.GroupOfUser
 		}
 		if os.Getenv("RIVOLT_OWNER_DISCOVERY") == "1" {
 			sn := newSignInNudge(role, leaseStore, groupHold(&liveFence), fwdRT.forwarder, logger)
@@ -3687,6 +3688,7 @@ func runServer() {
 		ReceiptsSyncNow:       receiptsSyncNow,
 		ReceiptsSignedIn:      receiptsSignedIn,
 		GroupOfVehicle:        groupOfVehicle,
+		GroupOfUser:           groupOfUser,
 		ForwardReplayTest:     forwardReplayTestOn,
 		AuditKey:              deriveKey(cookieSecret, "rivolt/audit/v1"),
 		Sessions:              sessionsAPI,
