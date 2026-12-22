@@ -5,6 +5,7 @@ import (
 
 	"github.com/apohor/rivolt/internal/aibudget"
 	"github.com/apohor/rivolt/internal/aitaste"
+	"github.com/apohor/rivolt/internal/appauth"
 	"github.com/apohor/rivolt/internal/charges"
 	rivoltcrypto "github.com/apohor/rivolt/internal/crypto"
 	"github.com/apohor/rivolt/internal/db"
@@ -36,6 +37,9 @@ type RequestStores struct {
 	AITaste    *aitaste.Store
 	// Secrets is nil when there is no sealer (the Rivian sign-in surface is then read-only).
 	Secrets *secrets.Store
+	// StepUps builds the iPhone app's step-up store, given the session-token key: asking for a code and spending it run as the user, the browser's
+	// part on the system pool (no user is known there).
+	StepUps func(pepper []byte) (*appauth.StepUps, error)
 }
 
 // NewRequestStores builds the request-side stores on req, with sys for their cross-user and DDL statements. sealer may be nil.
@@ -52,6 +56,7 @@ func NewRequestStores(req, sys *sql.DB, sealer rivoltcrypto.Sealer) RequestStore
 		PackHealth: packhealth.NewStore(req),
 		AIBudget:   aibudget.New(req),
 		AITaste:    aitaste.NewStore(req),
+		StepUps:    func(pepper []byte) (*appauth.StepUps, error) { return appauth.NewStepUps(req, sys, pepper) },
 	}
 	if sealer != nil {
 		rs.Secrets = secrets.New(req, sealer)

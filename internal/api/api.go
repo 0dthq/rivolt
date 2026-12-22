@@ -730,7 +730,7 @@ func New(d Deps) http.Handler {
 		r.Use(skipAuthFor(isPublicSharePath, d.Auth.Middleware))
 		// An iPhone app session may write only to a short list (app_write_allowlist.go);
 		// it must run once the session is known and before any route.
-		r.Use(appWriteAllowlistMW)
+		r.Use(appWriteAllowlist(d.stepUpGate()))
 		if d.AppBuild != nil {
 			r.Use(appBuildMW(d.AppBuild))
 		}
@@ -896,6 +896,8 @@ func New(d Deps) http.Handler {
 						r.Get("/finish", d.AppAuth.handleAppFinishPage(d))
 						r.Post("/finish", d.AppAuth.handleAppFinish())
 						r.With(tokenLimiter.Middleware).Post("/token", d.AppAuth.handleAppToken(d))
+						// A fresh sign-in for one action (stepup.go).
+						d.AppAuth.mountStepUp(r, d, ls)
 					})
 				}
 				// Hydra OIDC bridge: Rivolt is the login + consent UI

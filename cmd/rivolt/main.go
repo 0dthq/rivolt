@@ -2884,6 +2884,7 @@ func runServer() {
 	// requires pgPool (we need EnsureUserFull and a sessions
 	// store) — emit a clear error rather than silently dropping.
 	var oidcSvc *oidc.Service
+	var stepUps *appauth.StepUps      // the iPhone app's fresh sign-in for one action
 	var appleNotifier http.Handler    // an interface, so it stays nil unless the Apple provider is set up
 	var appleLinkAccounts interface { // whether an account is linked to Apple, and unlinking it; nil without the OIDC service
 		Linked(ctx context.Context, uid uuid.UUID) (bool, error)
@@ -2919,7 +2920,17 @@ func runServer() {
 			logger.Error("oidc requires DATABASE_URL (sessions + users tables)")
 			os.Exit(1)
 		}
+		su, serr := reqStores.StepUps(cookieSecret)
+		if serr != nil {
+			logger.Error("app step-up init", "err", serr.Error())
+			os.Exit(1)
+		}
+		stepUps = su
 		svc, oerr := oidc.New(ctx, oidc.Config{
+			StepUp: stepUpTrips{su},
+			ExistingUser: func(ctx context.Context, username string) (uuid.UUID, bool, error) {
+				return db.EnabledUserByUsername(ctx, pgPool, username)
+			},
 			IssueSession: authSvc.IssueSession,
 			UserExists: func(ctx context.Context, username string) (bool, error) {
 				return db.UserExistsByUsername(ctx, pgPool, username)
@@ -3042,6 +3053,7 @@ func runServer() {
 		ss := sessionStore
 		appAuth = &api.AppAuth{
 			Store:        aStore,
+			StepUps:      stepUps,
 			CallbackURL:  callback,
 			SecureCookie: secureCookie,
 			MinIOSBuild:  minBuild,
@@ -3376,6 +3388,9 @@ func runServer() {
 		// Expired iPhone-app sign-in attempts (minutes-long; kept a day).
 		if appAuth != nil {
 			jobs = append(jobs, retention.Job{Name: "app_auth_requests", Run: appAuth.Store.Purge})
+			if appAuth.StepUps != nil {
+				jobs = append(jobs, retention.Job{Name: "app_stepup_requests", Run: appAuth.StepUps.Purge})
+			}
 		}
 		// Backstop for the receipts opt-out: delete the receipts of any user
 		// who is not opted in, in case a sync pass saved rows after they
@@ -4376,6 +4391,25 @@ func (a appleLinks) Link(ctx context.Context, uid uuid.UUID, sub, refreshToken s
 
 // appleLinkIntents adapts appleid.Store to oidc.AppleLinkIntents.
 type appleLinkIntents struct{ *appleid.Store }
+
+// stepUpTrips is the OIDC callback's side of the step-up store.
+type stepUpTrips struct{ s *appauth.StepUps }
+
+func (t stepUpTrips) Consume(ctx context.Context, state, provider string) (oidc.StepUpTrip, error) {
+	trip, err := t.s.ConsumeTrip(ctx, state, provider)
+	return oidc.StepUpTrip{Request: trip.Request, StartedAt: trip.StartedAt}, stepUpErr(err)
+}
+
+func (t stepUpTrips) Verified(ctx context.Context, trip oidc.StepUpTrip, uid uuid.UUID, provider string) error {
+	return stepUpErr(t.s.Verified(ctx, appauth.Trip{Request: trip.Request, StartedAt: trip.StartedAt}, uid, provider))
+}
+
+func stepUpErr(err error) error {
+	if errors.Is(err, appauth.ErrInvalid) {
+		return oidc.ErrStepUpGone
+	}
+	return err
+}
 
 func (a appleLinkIntents) Create(ctx context.Context, uid uuid.UUID, stateHash, sessionHash []byte, now time.Time) error {
 	return a.Store.CreateLinkIntent(ctx, uid, stateHash, sessionHash, now)

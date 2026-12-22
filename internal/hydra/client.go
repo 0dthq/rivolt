@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -107,23 +108,33 @@ type LoginRequest struct {
 	SessionID      string      `json:"session_id"`
 }
 
+// FreshLogin reports whether the client asked for a new login (prompt=login), which only the iPhone app's step-up does. Such a login must not
+// be answered from, or leave behind, a remembered one.
+func (l *LoginRequest) FreshLogin() bool {
+	u, err := url.Parse(l.RequestURL)
+	if err != nil {
+		return false
+	}
+	return slices.Contains(strings.Fields(u.Query().Get("prompt")), "login")
+}
+
 // ConsentRequest is the subset of the Hydra consent challenge we read.
 type ConsentRequest struct {
-	Challenge                    string                 `json:"challenge"`
-	Subject                      string                 `json:"subject"`
-	Skip                         bool                   `json:"skip"`
-	Client                       ClientInfo             `json:"client"`
-	RequestedScope               []string               `json:"requested_scope"`
-	RequestedAccessTokenAudience []string               `json:"requested_access_token_audience"`
-	OIDCContext                  OIDCContext            `json:"oidc_context"`
-	Context                      map[string]any         `json:"context"`
-	Acr                          string                 `json:"acr"`
-	Amr                          []string               `json:"amr"`
-	GrantedScope                 []string               `json:"granted_scope"`
-	IdentityClaims               map[string]any         `json:"-"`
-	LoginChallenge               string                 `json:"login_challenge"`
-	LoginSessionID               string                 `json:"login_session_id"`
-	IDTokenHintClaims            map[string]any         `json:"id_token_hint_claims"`
+	Challenge                    string         `json:"challenge"`
+	Subject                      string         `json:"subject"`
+	Skip                         bool           `json:"skip"`
+	Client                       ClientInfo     `json:"client"`
+	RequestedScope               []string       `json:"requested_scope"`
+	RequestedAccessTokenAudience []string       `json:"requested_access_token_audience"`
+	OIDCContext                  OIDCContext    `json:"oidc_context"`
+	Context                      map[string]any `json:"context"`
+	Acr                          string         `json:"acr"`
+	Amr                          []string       `json:"amr"`
+	GrantedScope                 []string       `json:"granted_scope"`
+	IdentityClaims               map[string]any `json:"-"`
+	LoginChallenge               string         `json:"login_challenge"`
+	LoginSessionID               string         `json:"login_session_id"`
+	IDTokenHintClaims            map[string]any `json:"id_token_hint_claims"`
 }
 
 // ClientInfo is the subset of the OAuth2 client metadata we surface

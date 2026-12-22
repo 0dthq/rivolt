@@ -159,3 +159,21 @@ func TestRevokeLoginAndConsentSessions(t *testing.T) {
 		t.Error("an empty subject must be refused, not sent (Hydra would read it as no filter)")
 	}
 }
+
+func TestFreshLoginReadsThePromptList(t *testing.T) {
+	for u, want := range map[string]bool{
+		"https://h.example/oauth2/auth?client_id=x&prompt=login":         true,
+		"https://h.example/oauth2/auth?prompt=consent%20login&max_age=0": true,
+		"https://h.example/oauth2/auth?prompt=consent+login":             true,
+		"https://h.example/oauth2/auth?client_id=x":                      false,
+		"https://h.example/oauth2/auth?prompt=select_account":            false,
+		"https://h.example/oauth2/auth?prompt=nologin":                   false,
+		"https://h.example/oauth2/auth?state=prompt%3Dlogin&max_age=0":   false,
+		"":            false,
+		"::not a url": false,
+	} {
+		if got := (&LoginRequest{RequestURL: u}).FreshLogin(); got != want {
+			t.Errorf("FreshLogin(%q) = %v, want %v", u, got, want)
+		}
+	}
+}

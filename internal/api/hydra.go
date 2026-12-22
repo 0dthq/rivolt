@@ -85,6 +85,12 @@ func hydraLoginGET(d hydraDeps) http.HandlerFunc {
 			http.Error(w, "hydra fetch failed", http.StatusBadGateway)
 			return
 		}
+		if req.Skip && req.FreshLogin() {
+			// Hydra never offers this for prompt=login. If it did, accepting would call a remembered login a fresh one.
+			d.Logger.Error("hydra login: skip offered for a request that needs a fresh login")
+			http.Error(w, "a fresh sign-in is needed", http.StatusConflict)
+			return
+		}
 		if req.Skip {
 			redirect, err := d.Hydra.AcceptLoginRequest(r.Context(), challenge,
 				hydra.AcceptLoginRequest{
@@ -174,7 +180,8 @@ func hydraLoginPOST(d hydraDeps) http.HandlerFunc {
 		// The challenge is checked before the password is: otherwise anyone could
 		// use this endpoint as a password oracle with no login in progress. A
 		// challenge Hydra does not know answers exactly like a wrong password.
-		if _, err := d.Hydra.GetLoginRequest(r.Context(), in.Challenge); err != nil {
+		login, err := d.Hydra.GetLoginRequest(r.Context(), in.Challenge)
+		if err != nil {
 			if errors.Is(err, hydra.ErrBadChallenge) {
 				http.Error(w, "invalid credentials", http.StatusUnauthorized)
 				return
@@ -217,7 +224,7 @@ func hydraLoginPOST(d hydraDeps) http.HandlerFunc {
 		redirect, err := d.Hydra.AcceptLoginRequest(r.Context(), in.Challenge,
 			hydra.AcceptLoginRequest{
 				Subject:     identity.ID,
-				Remember:    true,
+				Remember:    !login.FreshLogin(), // a step-up's login is for one action, not for the next sign-in
 				RememberFor: d.rememberForSeconds(),
 				ACR:         "0",
 				AMR:         []string{"pwd"},

@@ -24,6 +24,9 @@ import (
 // are not writes and pass.
 var appWrites = map[string]bool{
 	"POST /api/auth/logout": true, // sign out (revokes this token)
+	// Ask for a step-up: a link to a new sign-in that confirms one action (stepup.go). By itself it changes nothing and gives the token nothing:
+	// the code goes to the app's own callback, and only after that sign-in, as this account. 5 in 10 minutes per app session.
+	"POST /api/auth/app/stepup": true,
 	// Accepting the current Terms in the app (owner, Dec 11: no trip to the browser). The same handler and rule as the web's
 	// "I agree": only the current version is recorded, for the token's own account, and it is idempotent; the gate keeps it open
 	// (termsGateExempt). What this adds: a leaked app token can accept for the person (after a Terms version bump, or while they
@@ -275,10 +278,18 @@ func appReadDenied(p string) bool {
 	return len(seg) == 4 && seg[0] == "api" && seg[1] == "state" && seg[3] == "fresh"
 }
 
-// appWriteAllowlistMW keeps an app session to the list: a mutating request is refused
-// unless it is on appWrites, and a GET or HEAD is refused if it is one of the reads
+// appWriteAllowlistMW is appWriteAllowlist without step-up: every action that needs one is refused.
+func appWriteAllowlistMW(next http.Handler) http.Handler { return appWriteAllowlist(nil)(next) }
+
+// appWriteAllowlist keeps an app session to the list: a mutating request is refused
+// unless it is on appWrites, or is one of stepUpRoutes and brings a code that gate spends,
+// and a GET or HEAD is refused if it is one of the reads
 // appReadDenied names. It runs after authentication has resolved the session.
-func appWriteAllowlistMW(next http.Handler) http.Handler {
+func appWriteAllowlist(gate *stepUpGate) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler { return gate.allowlist(next) }
+}
+
+func (g *stepUpGate) allowlist(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ref, signedIn := auth.SessionFromContext(r.Context())
 		app := signedIn && ref.Kind == sessions.KindApp
@@ -295,7 +306,14 @@ func appWriteAllowlistMW(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if !app || appWriteAllowed(r.Method, r.URL.Path) {
+		if !app {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if rt := stepUpRouteFor(r.Method, r.URL.Path); rt != nil && g != nil {
+			g.serve(w, r, rt, next)
+			return
+		} else if rt == nil && !stepUpOnly(r.Method, r.URL.Path) && appWriteAllowed(r.Method, r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}

@@ -371,7 +371,8 @@ func (p *passkeyAPI) hydraFinish(w http.ResponseWriter, r *http.Request) {
 		}
 		http.Error(w, "invalid credentials", http.StatusUnauthorized)
 	}
-	if _, err := p.Hydra.GetLoginRequest(r.Context(), in.Challenge); err != nil {
+	login, err := p.Hydra.GetLoginRequest(r.Context(), in.Challenge)
+	if err != nil {
 		if errors.Is(err, hydra.ErrBadChallenge) {
 			invalid(passkeys.ReasonCeremony)
 			return
@@ -414,7 +415,7 @@ func (p *passkeyAPI) hydraFinish(w http.ResponseWriter, r *http.Request) {
 		amr = []string{"swk", "user"} // a synced passkey: a software-held key
 	}
 	redirect, err := p.Hydra.AcceptLoginRequest(r.Context(), in.Challenge, hydra.AcceptLoginRequest{
-		Subject: subject, Remember: true, RememberFor: p.Remember, ACR: "0", AMR: amr,
+		Subject: subject, Remember: !login.FreshLogin(), RememberFor: p.Remember, ACR: "0", AMR: amr,
 	})
 	if err != nil {
 		p.Logger.Error("passkeys: hydra accept", "err", err)
