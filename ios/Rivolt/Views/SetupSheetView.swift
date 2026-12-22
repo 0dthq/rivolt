@@ -74,6 +74,14 @@ struct SetupSheetView: View {
         .onChange(of: model.finished) { _, done in if done { dismiss() } }
     }
 
+    /// Money may already have read its figures at the old rate.
+    private func saveRate(_ save: @escaping @MainActor () async -> Void) {
+        Task {
+            await save()
+            if model.rateMayHaveChanged { state.chargePricingChanged() }
+        }
+    }
+
     private func next() { model.advance() }
 
     // MARK: Home
@@ -140,7 +148,7 @@ struct SetupSheetView: View {
             if let url = URL(string: o.source.url) { Link("Source", destination: url).font(Theme.sans(ThemeTokens.typeCaption, .regular)) }
             Text("Charges priced with it are estimates until you enter your own rate.")
                 .themeText(.caption, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
-            Button { Task { await model.useStateAverage(source: state.client) } } label: {
+            Button { saveRate { await model.useStateAverage(source: state.client) } } label: {
                 Text("Use \(SetupLogic.rateText(o.pricePerKwh, currency: o.currency))").frame(maxWidth: .infinity)
             }
             .buttonStyle(ThemeButtonStyle()).disabled(model.busy).accessibilityIdentifier("setup.price.use")
@@ -162,7 +170,7 @@ struct SetupSheetView: View {
             Text(model.homeIsSet ? "There is no state average to offer for this home, so type your rate." : "Set a home first to see your state's average, or type your rate.")
                 .themeText(.caption, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
         }
-        Button { Task { await model.saveOwn(typed, source: state.client) } } label: { Text("Save rate").frame(maxWidth: .infinity) }
+        Button { saveRate { await model.saveOwn(typed, source: state.client) } } label: { Text("Save rate").frame(maxWidth: .infinity) }
             .buttonStyle(ThemeButtonStyle()).disabled(model.busy || typed.trimmingCharacters(in: .whitespaces).isEmpty)
             .accessibilityIdentifier("setup.price.save")
         Button(action: next) { Text("Not now").frame(maxWidth: .infinity) }.buttonStyle(ThemeSecondaryButtonStyle())

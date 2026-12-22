@@ -12,6 +12,7 @@ struct HomeView: View {
 
     @AppStorage("rivolt.selected_vehicle") private var selectedID = ""
     @State private var vehicles: [Vehicle] = []
+    @State private var notices: [ServiceNotice] = []
     /// The re-reads after a drive or charge ends (cancelled when another starts).
     @State private var settleTask: Task<Void, Never>?
     @State private var vehicleState: VehicleState?
@@ -114,7 +115,7 @@ struct HomeView: View {
                             let fresh = summary.freshness != .stale
                             if let line = RivianExpiryLogic.notice(rivian) { RivianExpiryBanner(text: line, serverURL: state.serverURL) }
                             PlanNoticeView()
-                            ServiceNoticeBanner()
+                            ServiceNoticeBanner(notices: $notices)
                             VehicleScopeNote(vehicles: vehicles)
                             if haveData {
                                 NowCard(vehicle: vehicle, summary: summary, place: ChargingPlace.label(summary: summary, charge: latestCharge),
@@ -281,6 +282,10 @@ struct HomeView: View {
             .sheet(isPresented: $showNotifications) {
                 NotificationSettingsView(manager: state.notifications, liveActivitiesAllowed: state.liveActivity.allowedInSettings, live: state.liveActivity, vehicleID: selected?.id)
                     .followsAppearance()
+            }
+            .task {
+                guard !state.isDemo else { return }
+                notices = (try? await state.client.notices()) ?? []
             }
             .task(id: state.extrasRevision) {
                 guard state.extrasRevision > 0, let id = selected?.id else { return }

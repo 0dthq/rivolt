@@ -64,6 +64,8 @@ final class SetupModel {
     private(set) var busy = false
     private(set) var error: String?
     private(set) var finished = false
+    /// The last rate save reached the server, or may have (no answer): figures made from the old rate must be read again.
+    private(set) var rateMayHaveChanged = false
 
     @ObservationIgnored private let defaults: UserDefaults
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
@@ -136,13 +138,16 @@ final class SetupModel {
         guard !busy else { return }
         busy = true
         error = nil
+        rateMayHaveChanged = false
         defer { busy = false }
         do {
             var patch = ChargingRatesPatch(homePricePerKwh: rate)
             if state { patch.homePriceSource = "state_average" }
             rates = try await source.setChargingRates(patch)
+            rateMayHaveChanged = true
             advance()
         } catch {
+            rateMayHaveChanged = ChargingRatesModel.saveError(error) == .unknown
             self.error = EssentialSettingsWords.failure(error)
         }
     }

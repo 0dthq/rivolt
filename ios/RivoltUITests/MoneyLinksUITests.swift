@@ -8,7 +8,7 @@ final class MoneyLinksUITests: XCTestCase {
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
                                                           here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
         // No opened days, whatever this simulator remembers: Apple's rating sheet can come up on Money and take the tap.
-        app.launchArguments += ["-uitest-money", "-rivolt.review.days", "()"]
+        app.launchArguments += ["-uitest-money", "-rivolt.review.days", "()", "-rivolt.offpeakPrompt.dismissed", "NO"]
         app.launch()
         return app
     }
@@ -67,6 +67,18 @@ final class MoneyLinksUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Pricing"].firstMatch.waitForExistence(timeout: 10), "with its price")
         back.tap()
         XCTAssertTrue(back.waitForNonExistence(timeout: 10), "back on Money")
+    }
+
+    /// Both cards are empty views until their answer is here, so the screen around them has to ask for it.
+    func testNowsNoticeAndMoneysOffpeakCardAppear() {
+        let app = launch()
+        XCTAssertTrue(app.staticTexts["A sample notice"].waitForExistence(timeout: 20), "Now shows the server's notice")
+        app.buttons["Money"].firstMatch.tap()
+        let set = app.buttons["Set off-peak hours"].firstMatch
+        XCTAssertTrue(set.waitForExistence(timeout: 10), "a home rate and no hours: Money asks")
+        XCTAssertTrue(scroll(app, to: set))
+        set.tap()
+        XCTAssertTrue(app.navigationBars["Off-peak schedule"].waitForExistence(timeout: 10), "the phone's own screen opens")
     }
 
     func testTheLeaseIsChangedInSettings() {

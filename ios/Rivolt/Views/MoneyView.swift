@@ -27,6 +27,8 @@ struct MoneyView: View {
     @State private var yearAnswer: YearInRivolt?
 
     @State private var pickedLocked = false
+    @State private var offpeak: OffpeakSchedule?
+    @State private var editingOffpeak = false
     private var selected: Vehicle? { VehicleChoice.selected(vehicles, chosen: selectedID, pickedLocked: pickedLocked) }
     /// Only an account with more than one truck sends it; otherwise the ledger covers the account.
     private var scope: String? { vehicles.count > 1 ? selected?.id : nil }
@@ -44,7 +46,7 @@ struct MoneyView: View {
                             if ProTagLogic.shows(isDemo: state.isDemo) { ProNote(text: ProTagLogic.history).frame(maxWidth: .infinity, alignment: .leading) }
                             VehicleScopeNote(vehicles: vehicles)
                             YearCardView(answer: yearAnswer)
-                            OffpeakPromptView()
+                            OffpeakPromptView(schedule: offpeak) { editingOffpeak = true }
                             MoneyContent(model: model, filter: $filter, metric: $metric, savingsWhich: $savingsWhich,
                                          noticeHidden: $noticeHidden,
                                          export: MoneyContent.Export(busy: csvBusy, error: csvError, csvIsPro: csvIsPro,
@@ -67,6 +69,12 @@ struct MoneyView: View {
                 guard vehiclesLoaded, selected?.proLocked != true else { return }
                 await readFigures()
             }
+            // The off-peak card's answer, read here because the card is an empty view until it has one; again after a save.
+            .task(id: state.pricingRevision) {
+                guard !state.isDemo else { return }
+                if let s = try? await state.client.offpeak() { offpeak = s }
+            }
+            .sheet(isPresented: $editingOffpeak) { OffpeakView().followsAppearance() }
             .task { yearAnswer = await YearCardLogic.load(client: state.client, isDemo: state.isDemo) }
             .task(id: "\(vehiclesLoaded)|\(scope ?? "")|\(period.start.timeIntervalSince1970)") {
                 guard vehiclesLoaded, selected?.proLocked != true else { return }
@@ -84,7 +92,11 @@ struct MoneyView: View {
                 await ReviewPrompt.ask(.monthlyCost, ready: ReviewPrompt.monthlyCostIsReady(total: model.month?.spend.total) && tabActive, isDemo: state.isDemo)
             }
             .sheet(isPresented: $showPro) { ProPaywallView(plan: plan, window: freeWindow).followsAppearance() }
-            .task(id: savingsWhich) { await model.loadSavings(source: state.client, which: savingsWhich) }
+            // Again when the page comes back from a truck the plan locks: a change made meanwhile dropped the answer kept.
+            .task(id: "\(savingsWhich)|\(selected?.proLocked == true)") {
+                guard selected?.proLocked != true else { return }
+                await model.loadSavings(source: state.client, which: savingsWhich)
+            }
             .onChange(of: filter) {
                 if filter == .confirm { Task { await model.loadConfirm(source: state.client) } }
             }
