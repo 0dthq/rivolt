@@ -1280,6 +1280,18 @@ function NoSamples() {
   );
 }
 
+// ratePerKWhFromTotal: the rate that makes rate × energy equal the total
+// paid. Five decimals keeps the cost within a cent for any realistic session.
+function ratePerKWhFromTotal(total: number, energyKWh: number): string {
+  return (total / energyKWh).toFixed(5);
+}
+
+// trimRate shows a stored rate with at least 3 and up to 5 decimals, so a rate
+// saved from a total reopens exactly and a re-save does not drift the cost.
+function trimRate(v: number): string {
+  return v.toFixed(5).replace(/0{1,2}$/, "");
+}
+
 // PricingCard lets the user override the persisted price-per-kWh on
 // a single charge — the escape hatch for DCFC sessions paid outside
 // the Rivian app, where neither the live feed nor the home-rate
@@ -1315,7 +1327,20 @@ function PricingCard({
       : charge.Cost > 0 && charge.EnergyAddedKWh > 0
         ? charge.Cost / charge.EnergyAddedKWh
         : 0;
-  const [ppk, setPpk] = useState(seed > 0 ? seed.toFixed(3) : "");
+  const [ppk, setPpk] = useState(seed > 0 ? trimRate(seed) : "");
+  // "Total paid" is a second way to enter the same price: typing it sets the
+  // rate to total ÷ energy (the rate stays the single stored truth).
+  const [total, setTotal] = useState(seed > 0 && charge.EnergyAddedKWh > 0 ? (seed * charge.EnergyAddedKWh).toFixed(2) : "");
+  const setRate = (v: string) => {
+    setPpk(v);
+    const n = Number(v);
+    setTotal(n > 0 && charge.EnergyAddedKWh > 0 ? (n * charge.EnergyAddedKWh).toFixed(2) : "");
+  };
+  const setTotalPaid = (v: string) => {
+    setTotal(v);
+    const t = Number(v);
+    setPpk(t > 0 && charge.EnergyAddedKWh > 0 ? ratePerKWhFromTotal(t, charge.EnergyAddedKWh) : "");
+  };
   const [currency, setCurrency] = useState(charge.Currency || "USD");
 
   // Network price book — the user-managed list from
@@ -1334,7 +1359,7 @@ function PricingCard({
   const prefill = (n: import("../lib/api").ChargingNetwork) => {
     const effective =
       n.member_active && (n.member_price_per_kwh ?? 0) > 0 ? n.member_price_per_kwh! : n.price_per_kwh;
-    setPpk(effective.toFixed(3));
+    setRate(effective.toFixed(3));
     setCurrency(n.currency || "USD");
   };
   const nearby = nearbyNetwork
@@ -1365,10 +1390,11 @@ function PricingCard({
         />
       )}
       <p className="text-xs text-neutral-500 mb-3">
-        Override the per-kWh rate for this charge — handy when you
-        paid for fast-charging outside the Rivian app and we don't
-        have an upstream price. Total cost is derived from rate ×
-        energy. Leave blank to clear your price (this also undoes Free).
+        Set the price for this charge — handy when you paid for
+        fast-charging outside the Rivian app and we don't have an
+        upstream price. Enter either the rate per kWh or the total you
+        paid: each fills in the other (total = rate × energy). Leave
+        both blank to clear your price (this also undoes Free).
       </p>
       <form
         className="grid grid-cols-1 sm:grid-cols-2 gap-3"
@@ -1453,14 +1479,42 @@ function PricingCard({
           </span>
           <input
             type="number"
-            step="0.001"
+            step="any"
             min="0"
             inputMode="decimal"
             value={ppk}
-            onChange={(e) => setPpk(e.target.value)}
+            onChange={(e) => setRate(e.target.value)}
             placeholder="e.g. 0.43"
             className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-sm text-neutral-200 tabular-nums focus:border-emerald-500/60 focus:outline-hidden"
           />
+        </label>
+        <label className="block">
+          <span className="block text-xs text-neutral-400 mb-1">
+            Total paid
+          </span>
+          <input
+            type="number"
+            step="any"
+            min="0"
+            inputMode="decimal"
+            data-testid="total-paid"
+            value={total}
+            disabled={!(energy > 0)}
+            onChange={(e) => setTotalPaid(e.target.value)}
+            placeholder="e.g. 18.40"
+            className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-sm text-neutral-200 tabular-nums focus:border-emerald-500/60 focus:outline-hidden disabled:opacity-50"
+          />
+          {energy > 0 ? (
+            ppkNum > 0 && total !== "" && (
+              <span data-testid="total-paid-rate" className="mt-1 block text-[11px] text-neutral-500 tabular-nums">
+                = {formatMoney(ppkNum, currency || "USD", 3)}/kWh over {energy.toFixed(1)} kWh
+              </span>
+            )
+          ) : (
+            <span data-testid="total-paid-off" className="mt-1 block text-[11px] text-neutral-500">
+              Needs the energy added, which this charge doesn&apos;t have. Enter a rate instead.
+            </span>
+          )}
         </label>
         <label className="block">
           <span className="block text-xs text-neutral-400 mb-1">
