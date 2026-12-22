@@ -52,4 +52,37 @@ final class MoneyLinksUITests: XCTestCase {
         app.navigationBars["Charging rates"].buttons["Done"].tap()
         XCTAssertTrue(link.waitForNonExistence(timeout: 10), "the savings card no longer asks for the rate")
     }
+
+    func testAReceiptsActionOpensTheChargeInTheAppAndGoesBackToMoney() {
+        let app = launch()
+        let tab = app.buttons["Money"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 20))
+        tab.tap()
+        let add = app.buttons["Add price →"].firstMatch
+        XCTAssertTrue(scroll(app, to: add), "a receipt with no price asks for one")
+        add.tap()
+        let back = app.buttons["charge.back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "the charge opens over Money")
+        XCTAssertEqual(app.state, .runningForeground, "still in the app")
+        XCTAssertTrue(app.staticTexts["Pricing"].firstMatch.waitForExistence(timeout: 10), "with its price")
+        back.tap()
+        XCTAssertTrue(back.waitForNonExistence(timeout: 10), "back on Money")
+    }
+
+    func testTheLeaseIsChangedInSettings() {
+        let app = launch()
+        XCTAssertTrue(app.buttons["Money"].firstMatch.waitForExistence(timeout: 20))
+        app.buttons["Account"].firstMatch.tap()
+        let row = app.buttons["Lease"].firstMatch
+        XCTAssertTrue(scroll(app, to: row), "Settings lists the lease")
+        row.tap()
+        let allowed = app.textFields.matching(NSPredicate(format: "label CONTAINS 'allowed over the whole lease'")).firstMatch
+        XCTAssertTrue(allowed.waitForExistence(timeout: 10))
+        allowed.tap()
+        allowed.typeText("5")
+        let save = app.buttons["Save lease"].firstMatch
+        XCTAssertTrue(scroll(app, to: save))
+        save.tap()
+        XCTAssertTrue(app.staticTexts["Saved. See it on Truck."].waitForExistence(timeout: 10), "the server's answer is shown")
+    }
 }

@@ -117,7 +117,6 @@ final class ChargeInsightsTests: XCTestCase {
         XCTAssertEqual(none.advice, "This charge has no price yet.")
         XCTAssertEqual(ChargePricing.source(try charge(cost: 0, source: "user")), "Free · entered by you")
         XCTAssertEqual(ChargePricing.source(try charge(cost: 3, source: "home_rate", derived: true)), "Home rate (worked out, not recorded)")
-        XCTAssertEqual(MoneyLink.charge("c1", pricing: true).path, "/charges/c1#pricing")
     }
 
     @MainActor

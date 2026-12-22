@@ -141,6 +141,8 @@ final class FixtureURLProtocol: URLProtocol {
             if method == "GET", path.hasPrefix("/api/drives/"), path.hasSuffix("/postcard") { return "drive_postcard" }
             // A price set on a charge (the Pricing card's editor): accepted, 204 on the real server.
             if method == "PATCH", path.hasPrefix("/api/charges/"), path.hasSuffix("/pricing") { return "empty_object" }
+            // The truck's lease, read and saved.
+            if ["GET", "PUT"].contains(method), path.hasPrefix("/api/vehicles/"), path.hasSuffix("/lease") { return ProcessInfo.processInfo.arguments.contains("-uitest-money") ? "lease_terms" : nil }
             // The person's own price book, for the editor's network picker.
             if method == "GET", path == "/api/settings/charging/networks" { return "settings_networks" }
             // One charge's row (not the lists under the same path).

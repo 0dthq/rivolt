@@ -138,6 +138,12 @@ func (a *statementAPI) getSettings(uid uuid.UUID, w http.ResponseWriter, r *http
 	writeJSON(w, http.StatusOK, statementSettings{Enabled: p.Enabled, Timezone: p.Timezone, Available: avail, LastSentPeriod: last})
 }
 
+// statementSettingsPut is the body of PUT /api/settings/statement-email.
+type statementSettingsPut struct {
+	Enabled  bool   `json:"enabled"`
+	Timezone string `json:"timezone"`
+}
+
 // PUT /api/settings/statement-email {enabled, timezone}
 func (a *statementAPI) putSettings(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 	// Opting in to mail is the user's own act, never an admin's while
@@ -146,10 +152,7 @@ func (a *statementAPI) putSettings(uid uuid.UUID, w http.ResponseWriter, r *http
 		http.Error(w, "not available while viewing as another user", http.StatusForbidden)
 		return
 	}
-	var body struct {
-		Enabled  bool   `json:"enabled"`
-		Timezone string `json:"timezone"`
-	}
+	var body statementSettingsPut
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return

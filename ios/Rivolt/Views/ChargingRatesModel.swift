@@ -40,7 +40,7 @@ final class ChargingRatesModel {
             case .termsRequired: return "Accept the updated Terms to continue."
             case .tooMany: return "That's a lot of changes in a minute. Wait a little, then save again."
             case .serverError: return "The server couldn't save it. Try again in a moment."
-            case .unknown: return "No answer from the server, so we can't say whether it saved. Reload to see the saved rate."
+            case .unknown: return "No answer from the server, so we can't say whether it saved. Reload to see what is saved."
             }
         }
     }
@@ -103,6 +103,7 @@ final class ChargingRatesModel {
         guard case APIError.server(let status, let message, _) = error else { return .unknown }
         switch status {
         case 400: return .invalid(message)
+        case 409: return .invalid(message)
         case 403 where message == APIError.termsRequiredMessage: return .termsRequired
         case 403, 404, 405: return .notAllowed
         case 429: return .tooMany

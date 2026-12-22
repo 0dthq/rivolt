@@ -403,21 +403,9 @@ enum MoneyLogic {
 /// still a web page.
 enum MoneyLink: Equatable {
     case homeRate, settings, networkRates, offpeak
-    case charge(String, pricing: Bool)
+    case charge(ChargeRef)
 
-    var path: String {
-        switch self {
-        case .homeRate: return "/settings?tab=charging#cost"
-        case .settings: return "/settings?tab=charging"
-        case .networkRates: return "/settings?tab=charging#networks"
-        case .offpeak: return "/settings?tab=charging#offpeak"
-        case .charge(let id, let pricing):
-            let escaped = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
-            return "/charges/\(escaped)\(pricing ? "#pricing" : "")"
-        }
-    }
-
-    /// The phone's own screen for this link, nil when it is a charge (not on the phone yet).
+    /// The settings screen for this link, nil when it is a charge (`MoneyChargeView`).
     var screen: MoneySettingsScreen? {
         switch self {
         case .homeRate, .settings: return .homeRate
@@ -636,7 +624,8 @@ struct MoneyReceiptLine {
             : r.sessions.first { $0.costSource == "home_rate" && $0.flags.contains("home_rate_away") }
         let fixID = target?.chargeId ?? (confirm ? r.sessions.first { L.isOpenNetworkState($0.networkState) }?.chargeId : nil) ?? parent
         let word: String? = needsRate ? nil : addPrice ? "Add price →" : g == .suspect ? "Fix price →" : confirm ? "Confirm →" : nil
-        action = word.map { ($0, .charge(fixID, pricing: !addPrice && g != .suspect)) }
+        let fixStart = r.sessions.first { $0.chargeId == fixID }?.startedAt ?? r.startedAt
+        action = word.map { ($0, .charge(ChargeRef(id: fixID, startedAt: fixStart))) }
 
         var notes = r.flags.compactMap { L.flagText[$0] }
         if r.spansDays > 1 { notes.insert("\(r.spansDays) days", at: 0) }

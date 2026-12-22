@@ -6,6 +6,8 @@ import SwiftUI
 struct ActivityDetailView: View {
     let item: ActivityItem
     var calendar: Calendar = .current
+    /// Where the back button goes when this isn't opened from the lists of drives and charges.
+    var backTitle: String?
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -156,9 +158,11 @@ struct ActivityDetailView: View {
             Label(backLabel, systemImage: "arrow.left").font(Theme.sans(ThemeTokens.typeValue, .regular, relativeTo: .body))
         }
         .foregroundStyle(Theme.textBody)
+        .accessibilityIdentifier("charge.back")
     }
 
     private var backLabel: String {
+        if let backTitle { return backTitle }
         switch item {
         case .drive: return "all drives"
         case .charge: return "all charges"

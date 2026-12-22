@@ -7,7 +7,16 @@ enum ChargingNetworksForm {
     static let explanation = "Member rates and the \"I have this plan\" toggle feed the trip planner cost strip. Guest rate doubles as the one-click prefill on each charge's pricing card."
     static let emptyNote = "No networks configured yet. Add EVgo, Electrify America, or whichever fast-charge networks you use most so you can one-click apply their rate when pricing a session."
     static let locationHint = "Only used to label your own charges near it. Clear it to remove it."
-    static let applyNote = "Pricing earlier sessions at a saved rate is done on the web."
+    static let applyNote = "Estimated and unpriced fast sessions only; never a price you entered, a bill or a receipt."
+
+    /// How pricing earlier sessions went, in the web's words.
+    static func applied(_ r: ApplyRateResult) -> String {
+        r.priced > 0 ? "Priced \(r.priced) \(r.priced == 1 ? "session" : "sessions") at your \(r.network) rate." : "Nothing to update for \(r.network)."
+    }
+
+    static func applyFailed(_ e: ChargingRatesModel.SaveError) -> String {
+        e == .unknown ? "No answer from the server, so we can't say whether they were priced. Look at Money, or try again: it's safe to repeat." : e.message
+    }
     static let resetWarning = "Reset all networks to the built-in defaults? Your customizations will be lost."
     static let maxRate = 5.0
 

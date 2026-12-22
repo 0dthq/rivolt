@@ -40,12 +40,11 @@ struct MilestoneCard: View {
     }
 }
 
-/// "Three things you may not have turned on": each row only while that thing is off, with where to turn it on. The
-/// notification row opens the phone's own notification settings; the lease and statement rows open the web settings.
+/// "Three things you may not have turned on": each row only while that thing is off, with where to turn it on. Each
+/// opens its own settings screen.
 struct ThreeThingsCard: View {
     let rows: [ThreeThingsRow]
-    let webURL: (ThreeThingsRow) -> URL?
-    let onOpenNotifications: () -> Void
+    let onOpen: (ThreeThingsRow) -> Void
     let onHide: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -69,7 +68,8 @@ struct ThreeThingsCard: View {
                 let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
                 layout {
                     text(row)
-                    action(for: row)
+                    Button(row.cta) { onOpen(row) }.buttonStyle(ThemeSecondaryButtonStyle()).fixedSize()
+                        .accessibilityLabel("\(row.cta), \(row.label)")
                 }
                 .padding(3 * Theme.unit)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -86,14 +86,5 @@ struct ThreeThingsCard: View {
             Text(row.hint).themeText(.subline).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private func action(for row: ThreeThingsRow) -> some View {
-        if row == .push {
-            Button(row.cta, action: onOpenNotifications).buttonStyle(ThemeSecondaryButtonStyle()).fixedSize()
-        } else if let url = webURL(row) {
-            Link(destination: url) { Text(row.cta) }.buttonStyle(ThemeSecondaryButtonStyle()).fixedSize()
-        }
     }
 }
