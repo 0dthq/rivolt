@@ -1620,7 +1620,14 @@ function AutoNetworkPanel({
       mutation.mutate({ network_slug: n.slug });
     } else {
       const rate = n.member_active && (n.member_price_per_kwh ?? 0) > 0 ? n.member_price_per_kwh! : n.price_per_kwh;
-      mutation.mutate({ price_per_kwh: rate, currency: n.currency || cur, network: n.name });
+      // cost too, as the form's Save does: a rate alone stores a NULL cost and the charge stays unpriced.
+      const energy = charge.EnergyAddedKWh;
+      mutation.mutate({
+        price_per_kwh: rate,
+        cost: energy > 0 ? rate * energy : undefined,
+        currency: n.currency || cur,
+        network: n.name,
+      });
     }
     setChanging(false);
   };

@@ -62,3 +62,32 @@ test("a confirmed network reads as a recorded price on Money, not an estimate", 
   // The fixture's only network_estimate receipt is confirmed: no est. tag left.
   await expect(page.getByText("est.", { exact: true })).toHaveCount(0);
 });
+
+test("Change to the user's own network sends the rate with a cost and the network name", async ({ page }) => {
+  await stubApi(page);
+  const current = charge({
+    Cost: 34.65, PricePerKWh: 0.4, CostSource: "network_estimate", network_state: "needs_confirmation", network_confidence: 0.6,
+    network_evidence: { v: 1, source: "archive", candidates: [{ network: "Tesla Supercharger", slug: "tesla_sc", dist_m: 38 }], rate_basis: "member" },
+  });
+  await page.route("**/api/charges?**", (r) => r.fulfill({ json: [current] }));
+  await page.route("**/api/settings/charging/networks", (r) =>
+    r.fulfill({
+      json: [
+        { name: "Tesla Supercharger", price_per_kwh: 0.5, currency: "USD", slug: "tesla_sc" },
+        { name: "My Garage Charger", price_per_kwh: 0.25, currency: "USD" },
+      ],
+    }),
+  );
+  let body: Record<string, unknown> = {};
+  await page.route("**/api/charges/charge-2/pricing", (r) => {
+    body = r.request().postDataJSON();
+    return r.fulfill({ status: 204, body: "" });
+  });
+  await page.goto("/charges/charge-2");
+  await page.getByTestId("network-estimate").getByRole("button", { name: "Change" }).click();
+  await page.getByTestId("network-estimate").getByLabel("Network").selectOption("My Garage Charger");
+  await page.getByRole("button", { name: "Use this network" }).click();
+  await expect.poll(() => body.network).toBe("My Garage Charger");
+  expect(body.price_per_kwh).toBe(0.25);
+  expect(body.cost).toBeCloseTo(0.25 * 86.6, 4);
+});
