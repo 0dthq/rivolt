@@ -25,6 +25,10 @@ const (
 	startLeases
 	// startJobs runs where the background jobs run (rolePlan.Jobs): sweeps, retriers and singletons that read and write our own database.
 	startJobs
+	// startChargers runs where the chargers archive is read: the public routes (planner, chargers-along) and the pods that hold leases,
+	// whose recorder prices a DC fast charge from it (the pricer, detector and estimator). Without it on ingest every lookup failed and
+	// every DC charge stayed unpriced from Nov 12 on.
+	startChargers
 )
 
 // single is how a starter's work stays correct when every pod of its role runs it (the N-replica audit, Oct 30, rechecked Nov 12: every
@@ -81,8 +85,8 @@ var starters = map[string]starter{
 	"refresh_nudge":       {kind: startAlways, single: singleOwned, by: "a non-owner forwards the nudge to the group's owner"},                                                            // one per "Check again" tap that passes the gate
 	"receipts_sync_push":  {kind: startAlways, single: singleOwned, by: "a non-owner forwards receipts_sync to the group's owner; the claim caps Rivian at one call per user per 30 min"}, // one per opt-in, RIVOLT_FIRST_SCREEN only
 
-	"chargers_warm":   {kind: startRoutes, single: singleEveryPod, by: "an in-memory cache of the chargers file", onAdmin: true},
-	"chargers_reload": {kind: startRoutes, single: singleEveryPod, by: "an in-memory cache of the chargers file", onAdmin: true},
+	"chargers_warm":   {kind: startChargers, single: singleEveryPod, by: "an in-memory cache of the chargers file", onAdmin: true},
+	"chargers_reload": {kind: startChargers, single: singleEveryPod, by: "an in-memory cache of the chargers file", onAdmin: true},
 
 	"lease_coordinator":       {kind: startLeases, single: singleEveryPod, by: "the ownership protocol: each pod renews and sheds its own leases"},
 	"lease_reconcile_trigger": {kind: startLeases, single: singleEveryPod, by: "pokes this pod's coordinator"},
@@ -141,6 +145,8 @@ func (p rolePlan) runs(k starterKind) bool {
 		return p.Leases
 	case startJobs:
 		return p.Jobs
+	case startChargers:
+		return p.PublicRoutes || p.Leases
 	}
 	return true
 }

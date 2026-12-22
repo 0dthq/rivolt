@@ -35,7 +35,9 @@ func TestPlannerOpen(t *testing.T) {
 		s.cache[id] = cached{st: rows, created: created, at: s.now()}
 		return id
 	}
-	pro := Rowset{{Source: SourceStripe, Status: StatusActive, PeriodEnd: at(30 * 24 * time.Hour)}}
+	// Relative to the real clock: the Service reads time.Now, so a period end fixed at t0+30d expired on Dec 20 and broke this test.
+	proEnd := time.Now().Add(30 * 24 * time.Hour)
+	pro := Rowset{{Source: SourceStripe, Status: StatusActive, PeriodEnd: &proEnd}}
 	ctx := context.Background()
 	s := mk(cut, true)
 	before, after := cut.Add(-time.Hour), cut.Add(time.Hour)
