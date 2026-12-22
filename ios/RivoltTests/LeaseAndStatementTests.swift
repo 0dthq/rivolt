@@ -16,7 +16,7 @@ final class LeaseFormTests: XCTestCase {
         XCTAssertEqual(e[.end], "Pick the lease end date")
         XCTAssertEqual(e[.allowed], "Enter the total miles the lease allows, with up to 2 decimals")
         XCTAssertEqual(e[.odometer], "Enter the odometer at the lease start (0 or more), with up to 2 decimals")
-        XCTAssertEqual(e[.overage], "Enter the overage rate per mile (0 if none)")
+        XCTAssertEqual(e[.overage], "Enter the overage rate per mile (0 if none), with up to 4 decimals")
         XCTAssertNil(LeaseForm.terms(LeaseForm.Draft(), saved: nil, metric: false, zone: zone))
     }
 
@@ -77,6 +77,14 @@ final class ApplyRateWordsTests: XCTestCase {
         XCTAssertEqual(ChargingNetworksForm.applied(.init(priced: 0, network: "EVgo")), "Nothing to update for EVgo.")
         XCTAssertTrue(ChargingNetworksForm.applyFailed(.unknown).contains("can't say whether they were priced"))
         XCTAssertEqual(ChargingNetworksForm.applyFailed(.serverError), ChargingRatesModel.SaveError.serverError.message)
+    }
+
+    func testTheConfirmationShowsTheRateThatWillBeApplied() {
+        var n = ChargingNetwork(name: "EVgo", pricePerKwh: 0.59, currency: "USD", memberPricePerKwh: 0.45, memberActive: false, slug: "evgo")
+        XCTAssertTrue(ChargingNetworksForm.applyConfirm(n).contains("0.59"), ChargingNetworksForm.applyConfirm(n))
+        n.memberActive = true
+        XCTAssertTrue(ChargingNetworksForm.applyConfirm(n).contains("0.45"), "the member rate while the membership is on, as the server prices")
+        XCTAssertTrue(ChargingNetworksForm.applyConfirm(n).contains("no undo"))
     }
 
     func testAnAccountWithNoEmailIsToldSo() {

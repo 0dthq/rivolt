@@ -93,8 +93,8 @@ struct MoneyView: View {
             }
             .sheet(isPresented: $showPro) { ProPaywallView(plan: plan, window: freeWindow).followsAppearance() }
             // Again when the page comes back from a truck the plan locks: a change made meanwhile dropped the answer kept.
-            .task(id: "\(savingsWhich)|\(selected?.proLocked == true)") {
-                guard selected?.proLocked != true else { return }
+            .task(id: "\(vehiclesLoaded)|\(savingsWhich)|\(selected?.proLocked == true)") {
+                guard vehiclesLoaded, selected?.proLocked != true else { return }
                 await model.loadSavings(source: state.client, which: savingsWhich)
             }
             .onChange(of: filter) {

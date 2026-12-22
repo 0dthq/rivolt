@@ -221,7 +221,7 @@ type applyRateRequest struct {
 func applyNetworkRate(store networkRateApplier, overrides func(context.Context) []dcfcrates.NetworkOverride) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var b applyRateRequest
-		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&b); err != nil {
 			http.Error(w, "invalid json", http.StatusBadRequest)
 			return
 		}
