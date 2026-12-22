@@ -176,7 +176,7 @@ struct PlannerDefaultsEditor: View {
             .buttonStyle(ThemeButtonStyle())
             .disabled(!canSave)
 
-            SaveStatusView(model: model, savedText: { _ in "Saved." }, webURL: ChargingWebLink.url(serverURL, anchor: "planner"), onReload: onReload)
+            SaveStatusView(model: model, savedText: { _ in "Saved." }, onReload: onReload)
         }
         .onChange(of: draft) { _, _ in model.clearStatus() }
     }

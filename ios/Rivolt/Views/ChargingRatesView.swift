@@ -55,7 +55,6 @@ struct ChargingRatesContent: View {
         _currency = State(initialValue: model.saved?.homeCurrency ?? "USD")
     }
 
-    private var webURL: URL? { URL(string: MoneyLink.homeRate.path, relativeTo: serverURL)?.absoluteURL }
 
     var body: some View {
         ThemeSection(title: "Home electricity rate") {
@@ -183,9 +182,6 @@ struct ChargingRatesContent: View {
         case .failed(let e):
             VStack(alignment: .leading, spacing: 8) {
                 Label(e.message, systemImage: "exclamationmark.triangle").themeText(.value, color: Theme.estimate)
-                if e == .notAllowed, let u = webURL {
-                    Link(destination: u) { Text("Change it on the web ↗").themeText(.subline, color: Theme.accent).fontWeight(.medium) }
-                }
                 if e == .unknown { Button("Reload", action: onReload).buttonStyle(ThemeSecondaryButtonStyle()) }
             }
         }

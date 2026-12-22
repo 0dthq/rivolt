@@ -687,3 +687,20 @@ final class MoneyShareTests: XCTestCase {
         XCTAssertNil(try Fixture.decode(LedgerSavings.self, "ledger_savings").offpeakSharePct)
     }
 }
+
+/// Money's rate and off-peak links open the phone's own screens; only a charge link is still a web page.
+final class MoneyNativeLinkTests: XCTestCase {
+    func testRateLinksAreScreensOnThePhone() {
+        XCTAssertEqual(MoneyLink.homeRate.screen, .homeRate)
+        XCTAssertEqual(MoneyLink.settings.screen, .homeRate)
+        XCTAssertEqual(MoneyLink.networkRates.screen, .networks)
+        XCTAssertEqual(MoneyLink.offpeak.screen, .offpeak)
+        XCTAssertNil(MoneyLink.charge("c1", pricing: true).screen)
+    }
+
+    func testAScreenAddressRoundTripsAndAWebAddressIsNotOne() {
+        for s in [MoneySettingsScreen.homeRate, .networks, .offpeak] { XCTAssertEqual(MoneySettingsScreen(url: s.url), s) }
+        XCTAssertNil(MoneySettingsScreen(url: URL(string: "https://rivolt.test/money/homeRate")!))
+        XCTAssertNil(MoneySettingsScreen(url: URL(string: "rivolt-app://money/nope")!))
+    }
+}

@@ -35,7 +35,6 @@ final class ProOnlyPhaseUITests: XCTestCase {
         let off = app.buttons["paused.share.off.00000000-0000-4000-8000-0000000000a1"]
         XCTAssertTrue(off.waitForExistence(timeout: 10), "the live trip links are listed, each with Turn off")
         XCTAssertTrue(app.buttons["paused.share.off.00000000-0000-4000-8000-0000000000a2"].exists)
-        XCTAssertFalse(app.descendants(matching: .any)["paused.shares.web"].exists, "no web fallback unless a turn-off failed")
         shot(app, "paused")
         off.tap()
         XCTAssertTrue(off.waitForNonExistence(timeout: 10), "turned off: the list read again no longer has it")
@@ -54,7 +53,7 @@ final class ProOnlyPhaseUITests: XCTestCase {
         XCTAssertTrue(off.waitForExistence(timeout: 20))
         off.tap()
         XCTAssertTrue(app.staticTexts["paused.shares.problem"].waitForExistence(timeout: 10), "the failure is said")
-        XCTAssertTrue(app.descendants(matching: .any)["paused.shares.web"].exists, "and the web is offered")
+        XCTAssertFalse(app.descendants(matching: .any)["paused.shares.web"].exists, "and the app does not send them to the web")
         XCTAssertTrue(off.exists, "the link is still listed: it is still on")
     }
 

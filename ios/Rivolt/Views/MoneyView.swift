@@ -49,7 +49,8 @@ struct MoneyView: View {
                                          noticeHidden: $noticeHidden, serverURL: state.serverURL,
                                          export: MoneyContent.Export(busy: csvBusy, error: csvError, csvIsPro: csvIsPro,
                                                                      share: { showShare = true }, csv: { if csvIsPro { showPro = true } else { Task { await exportCSV() } } }),
-                                         onThisMonth: { period = PeriodMonth(containing: .now, calendar: .current) })
+                                         onThisMonth: { period = PeriodMonth(containing: .now, calendar: .current) },
+                                         onSettingsClosed: { state.chargePricingChanged() })
                         }
                     }
                 }
@@ -219,7 +220,9 @@ struct MoneyContent: View {
         let share: () -> Void
         let csv: () -> Void
     }
-    @Environment(\.openURL) private var openURL
+    /// Called after a rate screen opened from a link closes, so the month is read again with the new rate.
+    var onSettingsClosed: (() -> Void)?
+    @State private var screen: MoneySettingsScreen?
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.isDemo) private var isDemo
     @AppStorage(ShareNudgeLogic.dismissedKey) private var shareNudgeGone = false
@@ -261,9 +264,25 @@ struct MoneyContent: View {
                 ProgressView().controlSize(.large).padding(.top, 80)
             }
         }
+        .environment(\.openURL, OpenURLAction { u in
+            guard let s = MoneySettingsScreen(url: u) else { return .systemAction }
+            screen = s
+            return .handled
+        })
+        .sheet(item: $screen, onDismiss: { onSettingsClosed?() }) { s in
+            Group {
+                switch s {
+                case .homeRate: ChargingRatesView()
+                case .networks: ChargingNetworksView()
+                case .offpeak: OffpeakView()
+                }
+            }
+            .followsAppearance()
+        }
     }
 
     private func url(_ link: MoneyLink) -> URL? {
+        if let screen = link.screen { return screen.url }
         guard let serverURL else { return nil }
         return URL(string: link.path, relativeTo: serverURL)?.absoluteURL
     }
@@ -459,8 +478,8 @@ struct MoneyContent: View {
                  ? "No charges recorded in \(MoneyLogic.monthTitle(m.period, calendar: calendar)). They appear here as you charge."
                  : "Charges show up here with their cost once Rivolt has recorded one. Set your home rate in Settings → Charging so home charges are priced as they arrive.")
                 .themeText(.value, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
-            if !rateSet, let u = url(.homeRate) {
-                Button("Set home rate") { openURL(u) }.buttonStyle(ThemeSecondaryButtonStyle()).padding(.top, 4)
+            if !rateSet {
+                Button("Set home rate") { screen = .homeRate }.buttonStyle(ThemeSecondaryButtonStyle()).padding(.top, 4)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -52,11 +52,10 @@ struct CardLoadView<Value: Equatable, Content: View>: View {
 }
 
 /// How the last save went: saving, saved (with the server's own answer in words), or why not, in plain words. A server that doesn't
-/// let the app change this points to the web.
+/// let the app change this says so.
 struct SaveStatusView<Value: Equatable>: View {
     let model: SettingsCardModel<Value>
     let savedText: (Value) -> String
-    var webURL: URL?
     let onReload: () -> Void
 
     var body: some View {
@@ -74,9 +73,6 @@ struct SaveStatusView<Value: Equatable>: View {
             case .failed(let e):
                 VStack(alignment: .leading, spacing: 8) {
                     Label(e.message, systemImage: "exclamationmark.triangle").themeText(.value, color: Theme.estimate)
-                    if e == .notAllowed, let u = webURL {
-                        Link(destination: u) { Text("Change it on the web ↗").themeText(.subline, color: Theme.accent).fontWeight(.medium) }
-                    }
                     if e == .unknown { Button("Reload", action: onReload).buttonStyle(ThemeSecondaryButtonStyle()) }
                 }
             }
@@ -91,7 +87,7 @@ struct SaveStatusView<Value: Equatable>: View {
     }
 }
 
-/// Where the web's charging tab is, for the links that say "on the web".
+/// Where the web's charging tab is, for the one link that stays: pricing earlier sessions at a saved network rate.
 enum ChargingWebLink {
     static func url(_ serverURL: URL, anchor: String) -> URL? {
         URL(string: "/settings?tab=charging#\(anchor)", relativeTo: serverURL)?.absoluteURL

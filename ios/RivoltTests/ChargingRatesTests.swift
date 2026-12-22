@@ -87,7 +87,7 @@ final class ChargingRatesTests: XCTestCase {
         XCTAssertEqual(M.saveError(URLError(.timedOut)), .unknown, "no answer: whether it saved is unknown")
         XCTAssertEqual(M.saveError(APIError.transport("offline")), .unknown)
         XCTAssertTrue(M.SaveError.unknown.message.contains("can't say whether it saved"))
-        XCTAssertTrue(M.SaveError.notAllowed.message.contains("Change it on the web"))
+        XCTAssertFalse(M.SaveError.notAllowed.message.contains("web"))
         XCTAssertTrue(M.SaveError.tooMany.message.contains("Wait a little"))
     }
 

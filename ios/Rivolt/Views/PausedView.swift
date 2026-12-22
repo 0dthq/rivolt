@@ -6,11 +6,7 @@ enum SharedLinksLogic {
     static let title = "Shared links"
     static let caption = "These public links to your trips are still on. Turn off any you no longer want to share."
     static let turnOff = "Turn off"
-    static let failed = "Couldn't turn that link off. Try again, or turn it off on the web."
-    static let onTheWeb = "Turn off on the web"
-
-    /// Where the web shows the same list with a Turn off on each link (its paused view, on the home page): offered only after a turn-off failed.
-    static func url(server: URL) -> URL? { URL(string: "/", relativeTo: server)?.absoluteURL }
+    static let failed = "Couldn't turn that link off. Try again."
 
     /// The list after turning `id` off: the server's own list when it could be read again, otherwise the old one without that link.
     static func after(turningOff id: String, old: [TripShareLink]?, reread: [TripShareLink]?) -> [TripShareLink]? {
@@ -97,16 +93,11 @@ struct PausedView: View {
                         .accessibilityIdentifier("paused.share.off.\(link.id)")
                 }
             }
-            // Only after a turn-off failed: the same list on the web, where each link can be turned off too.
+            // Only after a turn-off failed.
             if let problem {
                 Text(problem).themeText(.subline, color: Theme.estimate).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("paused.shares.problem")
                     .onAppear { UIAccessibility.post(notification: .announcement, argument: problem) }
-                if let url = SharedLinksLogic.url(server: state.serverURL) {
-                    Link(destination: url) { Text(SharedLinksLogic.onTheWeb).frame(maxWidth: .infinity) }
-                        .buttonStyle(ThemeSecondaryButtonStyle())
-                        .accessibilityIdentifier("paused.shares.web")
-                }
             }
         }
         .accessibilityElement(children: .contain)

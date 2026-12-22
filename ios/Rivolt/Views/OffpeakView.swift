@@ -118,7 +118,7 @@ struct OffpeakEditor: View {
             .disabled(bad || !dirty || model.saveState == .saving)
             if bad { Text("Fix the marked fields to save.").themeText(.subline, color: Theme.estimate) }
 
-            SaveStatusView(model: model, savedText: { _ in "Saved." }, webURL: ChargingWebLink.url(serverURL, anchor: "offpeak"), onReload: onReload)
+            SaveStatusView(model: model, savedText: { _ in "Saved." }, onReload: onReload)
 
             if !rows.isEmpty && !bad {
                 Text(rows.map { "\(OffpeakForm.describe($0)) at \($0.rate.isEmpty ? "0" : $0.rate) \(currency)/kWh" }.joined(separator: " · "))

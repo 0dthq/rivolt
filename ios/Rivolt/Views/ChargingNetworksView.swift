@@ -100,7 +100,7 @@ struct ChargingNetworksEditor: View {
 
             if let formError { Text(formError).themeText(.subline, color: Theme.estimate) }
             Text(ChargingNetworksForm.explanation).themeText(.caption, color: Theme.textTertiary)
-            SaveStatusView(model: model, savedText: { _ in "Saved." }, webURL: webURL, onReload: onReload)
+            SaveStatusView(model: model, savedText: { _ in "Saved." }, onReload: onReload)
         }
         .confirmationDialog(ChargingNetworksForm.resetWarning, isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Reset to defaults", role: .destructive) { formError = nil; onReset() }

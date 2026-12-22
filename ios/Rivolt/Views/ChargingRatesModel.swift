@@ -36,7 +36,7 @@ final class ChargingRatesModel {
         var message: String {
             switch self {
             case .invalid(let m): return "The server didn't accept that: \(m)"
-            case .notAllowed: return "Your Rivolt server doesn't let the app change this. Change it on the web."
+            case .notAllowed: return "Your Rivolt server doesn't let the app change this."
             case .termsRequired: return "Accept the updated Terms to continue."
             case .tooMany: return "That's a lot of changes in a minute. Wait a little, then save again."
             case .serverError: return "The server couldn't save it. Try again in a moment."

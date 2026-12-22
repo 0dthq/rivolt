@@ -399,7 +399,8 @@ enum MoneyLogic {
 
 // MARK: - The statement at the top
 
-/// A web page the phone opens in the browser (pricing and rates are edited on the web).
+/// Where a Money link goes. The rate and off-peak links open the phone's own settings screens in a sheet; a charge link is
+/// still a web page.
 enum MoneyLink: Equatable {
     case homeRate, settings, networkRates, offpeak
     case charge(String, pricing: Bool)
@@ -414,6 +415,29 @@ enum MoneyLink: Equatable {
             let escaped = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
             return "/charges/\(escaped)\(pricing ? "#pricing" : "")"
         }
+    }
+
+    /// The phone's own screen for this link, nil when it is a charge (not on the phone yet).
+    var screen: MoneySettingsScreen? {
+        switch self {
+        case .homeRate, .settings: return .homeRate
+        case .networkRates: return .networks
+        case .offpeak: return .offpeak
+        case .charge: return nil
+        }
+    }
+}
+
+/// A settings screen Money opens in a sheet, and the in-app address that carries the tap from a text link to it.
+enum MoneySettingsScreen: String, Identifiable, Equatable {
+    case homeRate, networks, offpeak
+    var id: String { rawValue }
+
+    static let scheme = "rivolt-app"
+    var url: URL { URL(string: "\(Self.scheme)://money/\(rawValue)")! }
+    init?(url: URL) {
+        guard url.scheme == Self.scheme, url.host == "money", let s = Self(rawValue: url.lastPathComponent) else { return nil }
+        self = s
     }
 }
 
