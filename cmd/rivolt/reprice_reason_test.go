@@ -4,17 +4,24 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/paulmach/orb/encoding/mvt"
 	"github.com/paulmach/orb/geojson"
 	"github.com/paulmach/orb/maptile"
 	pm "github.com/protomaps/go-pmtiles/pmtiles"
 
 	"github.com/apohor/rivolt/internal/chargers"
+	"github.com/apohor/rivolt/internal/charges"
+	"github.com/apohor/rivolt/internal/db"
+	"github.com/apohor/rivolt/internal/dcfcrates"
+	"github.com/apohor/rivolt/internal/rivian"
+	"github.com/apohor/rivolt/internal/settings"
 )
 
 // oneStationArchive serves a chargers archive with a single DC fast station
@@ -54,27 +61,73 @@ func oneStationArchive(t *testing.T, props map[string]any) (a *chargers.Archive,
 // A charge at a station whose network the user has no saved rate for is not
 // "no station within range": the reason names the network. Only a charge with
 // no station near it gets the no-station reason, with and without --detect.
-func TestRepriceSkipReasonNamesTheMissingRate(t *testing.T) {
-	a, lat, lon := oneStationArchive(t, map[string]any{
-		"@id": "nrel/1", "name": "Mall", "ev_network": "eVgo Network", "dcfc_count": 4,
-	})
-	price := newDCFCPricer(a, nil)
-	detect := newDCFCDetector(a, nil, nil, func() bool { return true })
+func TestRepriceSkipReason(t *testing.T) {
+	const none = "no DCFC station within range"
+	always := func() bool { return true }
 	for _, tc := range []struct {
-		name          string
-		lat           float64
-		plain, detect string
+		name, network, want string
+		away                float64 // degrees north of the station
 	}{
-		{"at the station", lat, "no saved rate for EVgo", "no saved rate for EVgo"},
-		{"about 1 km away", lat + 0.01, "no DCFC station within range", "no network detected"},
+		{"at the station", "eVgo Network", "no saved rate for EVgo", 0},
+		{"at an operator we don't know", "HYPERFUEL", "network not recognised, and no saved rate matches it", 0},
+		{"about 1 km away", "eVgo Network", none, 0.01},
 	} {
-		_, _, n, ok := price(tc.lat, lon)
-		if got := repriceNoRateReason(n, "no DCFC station within range"); ok || !strings.Contains(got, tc.plain) {
-			t.Errorf("%s: ok=%v reason %q, want %q", tc.name, ok, got, tc.plain)
+		a, lat, lon := oneStationArchive(t, map[string]any{"@id": "nrel/1", "name": "Mall", "ev_network": tc.network, "dcfc_count": 4})
+		_, _, n, ok := newDCFCPricer(a, nil, nil)(lat+tc.away, lon)
+		if got := repriceNoRateReason(n, none); ok || got != tc.want {
+			t.Errorf("%s: ok=%v reason %q, want %q", tc.name, ok, got, tc.want)
 		}
-		v, on := detect(tc.lat, lon, false, 150)
-		if got := repriceNoRateReason(v.Network, "no network detected (left for the user)"); !on || v.Priced || !strings.Contains(got, tc.detect) {
-			t.Errorf("%s --detect: on=%v priced=%v reason %q, want %q", tc.name, on, v.Priced, got, tc.detect)
+		v, on := newDCFCDetector(a, nil, nil, always, nil)(lat+tc.away, lon, false, 150)
+		if got := repriceNoRateReason(repriceVerdictNetwork(v), none); !on || v.Priced || got != tc.want {
+			t.Errorf("%s --detect: on=%v priced=%v reason %q, want %q", tc.name, on, v.Priced, got, tc.want)
 		}
 	}
+}
+
+// Site memory hands back the network name of the user's earlier charge, which
+// can be anything they typed: it never reaches the reason.
+func TestRepriceSkipReasonHidesTypedNetwork(t *testing.T) {
+	d := dcfcrates.Detect(dcfcrates.DetectInput{Site: &dcfcrates.SiteMemory{Network: "12 Example Street\nback door", DistM: 5}}, "open")
+	v := rivian.DCFCVerdict{Network: d.Network, Slug: dcfcrates.ResolveRate(d.Query, nil).Slug}
+	if d.Network == "" {
+		t.Fatal("site memory gave no network: the test covers nothing")
+	}
+	if got := repriceNoRateReason(repriceVerdictNetwork(v), "none"); got != "network not recognised, and no saved rate matches it" {
+		t.Errorf("reason %q", got)
+	}
+}
+
+// A failed read of the user's rates or earlier charges is reported, so
+// reprice stops instead of calling it a missing rate.
+func TestDCFCLookupsReportFailedReads(t *testing.T) {
+	a, lat, lon := oneStationArchive(t, map[string]any{"@id": "nrel/1", "name": "Mall", "ev_network": "eVgo Network", "dcfc_count": 4})
+	pool, err := sql.Open("pgx", "postgres://closed.invalid/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = pool.Close() // every query now fails
+	uid := uuid.New()
+	ss := settings.NewFactory(pool).For(uid)
+	store := charges.NewFactory(pool, db.NewVehicleResolverFactory(pool)).For(uid)
+	if ss == nil || store == nil {
+		t.Fatal("no store to fail")
+	}
+	n := 0
+	onErr := func(error) { n++ }
+	newDCFCPricer(a, ss, onErr)(lat, lon)
+	if n != 1 {
+		t.Errorf("pricer reported %d failed reads, want 1", n)
+	}
+	n = 0
+	newDCFCDetector(a, ss, store, func() bool { return true }, onErr)(lat, lon, false, 150)
+	if n != 2 {
+		t.Errorf("detector reported %d failed reads, want 2 (earlier charges, rates)", n)
+	}
+	n = 0
+	newDCFCEstimator(a, ss, onErr)("evgo", lat, lon, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
+	if n != 2 {
+		t.Errorf("estimator reported %d failed reads, want 2 (currency, rates)", n)
+	}
+	// The recorder passes no callback.
+	newDCFCPricer(a, ss, nil)(lat, lon)
 }

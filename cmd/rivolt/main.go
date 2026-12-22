@@ -1630,7 +1630,7 @@ func runServer() {
 		// honouring the user's memberships; unmatched → the table's
 		// "Unknown DCFC" rate. Without it they'd land on the home rate.
 		monitorRegistry.SetDCFCPriceLookupFactory(func(uid uuid.UUID) rivian.DCFCPriceLookup {
-			return newDCFCPricer(chargersArchive, settingsFactory.For(uid))
+			return newDCFCPricer(chargersArchive, settingsFactory.For(uid), nil)
 		})
 		// Where dcfc_auto_network covers the user, detect the network
 		// with a confidence and a verify state instead (contract
@@ -1638,13 +1638,13 @@ func runServer() {
 		monitorRegistry.SetDCFCDetectorFactory(func(uid uuid.UUID) rivian.DCFCDetector {
 			return newDCFCDetector(chargersArchive, settingsFactory.For(uid), chargesFactory.For(uid), func() bool {
 				return flagsStore != nil && flagsStore.DCFCAutoNetwork().Enabled(uid.String())
-			})
+			}, nil)
 		})
 		// A fast charge the user has no rate for is priced at a typical
 		// public price while it is recorded (cost_source observed_estimate);
 		// `rivolt reprice` never installs this.
 		monitorRegistry.SetDCFCEstimatorFactory(func(uid uuid.UUID) rivian.DCFCEstimator {
-			return newDCFCEstimator(chargersArchive, settingsFactory.For(uid))
+			return newDCFCEstimator(chargersArchive, settingsFactory.For(uid), nil)
 		})
 		// Live-session persistence: when Redis is wired, install a
 		// per-user LiveStateStore factory so each StateMonitor can
