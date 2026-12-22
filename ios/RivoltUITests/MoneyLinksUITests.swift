@@ -13,13 +13,26 @@ final class MoneyLinksUITests: XCTestCase {
         return app
     }
 
+    /// Short drags until the element is well between the pinned title row and the tab bar: a full swipe can stop with it under the title row,
+    /// where the tap would go to the title.
+    private func scroll(_ app: XCUIApplication, to e: XCUIElement) -> Bool {
+        let h = app.frame.height
+        for _ in 0..<30 {
+            if e.exists, e.frame.minY > h * 0.3, e.frame.maxY < h * 0.8, e.isHittable { return true }
+            let up = !e.exists || e.frame.maxY >= h * 0.8
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.4 : 0.75)), withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        return false
+    }
+
     func testAHomeRateSetFromMoneysLinkStaysInTheAppAndTheSavingsFollow() {
         let app = launch()
         let tab = app.buttons["Money"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 20), "the Money tab is there")
         tab.tap()
         let link = app.links["Set home rate"].firstMatch
-        for _ in 0..<12 where !link.exists || !link.isHittable { app.swipeUp() }
+        XCTAssertTrue(scroll(app, to: link), "the savings card is on the page")
         XCTAssertTrue(link.waitForExistence(timeout: 10), "the savings card asks for the home rate")
         link.tap()
         XCTAssertTrue(app.navigationBars["Charging rates"].waitForExistence(timeout: 10), "the phone's own rate screen opens")
