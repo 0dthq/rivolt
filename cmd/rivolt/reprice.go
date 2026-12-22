@@ -60,7 +60,7 @@ import (
 // network_state, network_confidence and network_evidence = NULL.
 //
 // Nothing it prints names a user: each row carries the first 8 characters of its user id, so the output (and a Job's log in Loki) holds
-// charge ids, counts and networks only. --expect-sha HEX aborts, before anything is written, unless the sha256 of the sorted re-price lines
+// charge ids, counts and networks only. --apply needs --expect-sha HEX, which aborts, before anything is written, unless the sha256 of the sorted re-price lines
 // (printed as "re-price digest") is HEX: the approver reads the digest off a dry run of the same --ids and passes it to the apply. The same
 // value is what the operator audit row records for the run.
 //
@@ -82,6 +82,11 @@ func runReprice(args []string) int {
 	}
 	if *restorePath != "" {
 		return runRepriceRestore(*restorePath, *apply)
+	}
+	*expectSHA = strings.ToLower(strings.TrimSpace(*expectSHA))
+	if *apply && *expectSHA == "" {
+		fmt.Fprintln(os.Stderr, "reprice: --apply needs --expect-sha (the \"re-price digest\" of the approved dry run)")
+		return 2
 	}
 	if *apply && *backupPath == "" {
 		fmt.Fprintln(os.Stderr, "reprice: --apply needs --backup FILE")
@@ -249,6 +254,7 @@ func runReprice(args []string) int {
 		totals[who] = t
 		lines = append(lines, c.line())
 	}
+	sort.Strings(lines) // the order the digest covers
 	for _, l := range lines {
 		fmt.Println(l)
 	}
@@ -259,8 +265,13 @@ func runReprice(args []string) int {
 	}
 	missing := len(unpriced)
 	fmt.Printf("\n%d DC fast charges to re-price\n", len(changes))
-	for reason, n := range skipped {
-		fmt.Printf("  skipped %d: %s\n", n, reason)
+	reasons := make([]string, 0, len(skipped))
+	for reason := range skipped {
+		reasons = append(reasons, reason)
+	}
+	sort.Strings(reasons)
+	for _, reason := range reasons {
+		fmt.Printf("  skipped %d: %s\n", skipped[reason], reason)
 	}
 	whos := make([]string, 0, len(totals))
 	for u := range totals {
@@ -272,7 +283,7 @@ func runReprice(args []string) int {
 		fmt.Printf("  %s: $%.2f → $%.2f (%+.2f)\n", u, t[0], t[1], t[1]-t[0])
 	}
 	fmt.Printf("re-price digest: %s (%d rows)\n", digest, len(changes))
-	if *expectSHA != "" && !strings.EqualFold(strings.TrimSpace(*expectSHA), digest) {
+	if *expectSHA != "" && !*expectSHA == digest {
 		fmt.Fprintf(os.Stderr, "reprice: --expect-sha does not match this run's re-price digest %s; nothing written\n", digest)
 		return 1
 	}
@@ -568,8 +579,8 @@ func (c repriceChange) line() string {
 	if c.state != "" {
 		verdict = fmt.Sprintf("  [%s %.2f]", c.state, c.conf)
 	}
-	return fmt.Sprintf("%s  %s  %-14s %6.1f kWh  %5.0f kW  $%7.2f → $%7.2f  %s @ $%.2f/kWh%s",
-		c.id, c.at.Format("2006-01-02 15:04"), c.who(), c.kwh, c.kw, c.oldCost, c.newCost, c.network, c.rate, verdict)
+	return fmt.Sprintf("%s  %s  %-14s %6.1f kWh  %5.0f kW  $%7.2f → $%7.2f  %s @ $%.3f/kWh%s",
+		c.id, c.at.UTC().Format("2006-01-02 15:04"), c.who(), c.kwh, c.kw, c.oldCost, c.newCost, c.network, c.rate, verdict)
 }
 
 // repriceDigest is the sha256 of the lines in sorted order, joined by newlines: the same set of rows gives the same digest in any order.

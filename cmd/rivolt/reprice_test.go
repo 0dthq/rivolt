@@ -79,7 +79,14 @@ func TestReadRepriceCSV(t *testing.T) {
 // line names the user by id prefix only.
 func TestRepriceDigestAndLine(t *testing.T) {
 	a := repriceChange{id: "11111111-1111-1111-1111-111111111111", uid: "abcdef12-0000-0000-0000-000000000000", user: "someone-private",
-		kwh: 10, kw: 150, newCost: 5, rate: 0.5, network: "Net A", at: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+		kwh: 10, kw: 150, newCost: 5, rate: 0.5, network: "Net A", at: time.Date(2026, 12, 1, 4, 0, 0, 0, time.FixedZone("CST", -6*3600))}
+	if !strings.Contains(a.line(), "2026-12-01 10:00") {
+		t.Errorf("line is not in UTC: %q", a.line())
+	}
+	a.rate = 0.482
+	if !strings.Contains(a.line(), "$0.482/kWh") {
+		t.Errorf("line rounds the rate it writes: %q", a.line())
+	}
 	b := a
 	b.id = "22222222-2222-2222-2222-222222222222"
 	if strings.Contains(a.line(), "someone-private") || !strings.Contains(a.line(), "user-abcdef12") {
