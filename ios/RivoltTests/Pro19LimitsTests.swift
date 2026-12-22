@@ -115,7 +115,7 @@ final class VehicleScopeTests: XCTestCase {
     }
 }
 
-final class DeleteHistoryLinkTests: XCTestCase {
+final class DeleteHistoryPlacesTests: XCTestCase {
     func testSettingsDataGroupListsIt() {
         let data = SettingsLogic.groups(notificationsOffered: false).first { $0.title == "Data" }!.rows
         XCTAssertEqual(data, [.export, .deleteHistory, .deleteAccount])
