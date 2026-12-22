@@ -2,14 +2,17 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"math"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -56,6 +59,11 @@ import (
 // A row nothing matched is skipped. Undo as 0040's comment, plus
 // network_state, network_confidence and network_evidence = NULL.
 //
+// Nothing it prints names a user: each row carries the first 8 characters of its user id, so the output (and a Job's log in Loki) holds
+// charge ids, counts and networks only. --apply needs --expect-sha HEX, which aborts, before anything is written, unless the sha256 of the sorted re-price lines
+// (printed as "re-price digest") is HEX: the approver reads the digest off a dry run of the same --ids and passes it to the apply. The same
+// value is what the operator audit row records for the run.
+//
 // --restore-csv FILE undoes an apply from that backup (exact: price
 // columns, currency, source, network, legacy_*, the verify state and
 // updated_at).
@@ -67,12 +75,18 @@ func runReprice(args []string) int {
 	backupPath := fs.String("backup", "", "with --apply: CSV of each row before the update (required)")
 	detect := fs.Bool("detect", false, "classify with network detection and write the verify state (needs migration 0051)")
 	minConf := fs.Float64("min-confidence", 0, "with --detect: only rows detected at least this confident (0.85 = estimates only)")
+	expectSHA := fs.String("expect-sha", "", "abort unless the sha256 of the sorted re-price lines equals this (the approved dry run's \"re-price digest\")")
 	restorePath := fs.String("restore-csv", "", "undo: put back every row in this --backup CSV exactly as it was")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if *restorePath != "" {
 		return runRepriceRestore(*restorePath, *apply)
+	}
+	*expectSHA = strings.ToLower(strings.TrimSpace(*expectSHA))
+	if *apply && *expectSHA == "" {
+		fmt.Fprintln(os.Stderr, "reprice: --apply needs --expect-sha (the \"re-price digest\" of the approved dry run)")
+		return 2
 	}
 	if *apply && *backupPath == "" {
 		fmt.Fprintln(os.Stderr, "reprice: --apply needs --backup FILE")
@@ -96,7 +110,7 @@ func runReprice(args []string) int {
 	}
 	idArr := "{" + strings.Join(idStrs, ",") + "}"
 	ctx := context.Background()
-	pool, err := openRepair(ctx, "reprice", *apply, "")
+	pool, err := openRepair(ctx, "reprice", *apply, *expectSHA)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "reprice: postgres:", err)
 		return 1
@@ -186,6 +200,7 @@ func runReprice(args []string) int {
 				}
 			}
 		}
+		c.uid = uid.String()
 		home := homeRates[uid]
 		if !(c.oldCost == 0 || (home > 0 && math.Abs(ppk-home) < 0.0005)) {
 			skip(c.id, "priced other than home rate")
@@ -230,29 +245,47 @@ func runReprice(args []string) int {
 	_ = rows.Close()
 
 	totals := map[string][2]float64{}
+	lines := make([]string, 0, len(changes))
 	for _, c := range changes {
-		t := totals[c.user]
+		who := c.who()
+		t := totals[who]
 		t[0] += c.oldCost
 		t[1] += c.newCost
-		totals[c.user] = t
-		verdict := ""
-		if c.state != "" {
-			verdict = fmt.Sprintf("  [%s %.2f]", c.state, c.conf)
-		}
-		fmt.Printf("%s  %s  %-24s %6.1f kWh  %5.0f kW  $%7.2f → $%7.2f  %s @ $%.2f/kWh%s\n",
-			c.id, c.at.Format("2006-01-02 15:04"), c.user, c.kwh, c.kw, c.oldCost, c.newCost, c.network, c.rate, verdict)
+		totals[who] = t
+		lines = append(lines, c.line())
 	}
+	sort.Strings(lines) // the order the digest covers
+	for _, l := range lines {
+		fmt.Println(l)
+	}
+	digest := repriceDigest(lines)
 	unpriced := repriceUnaccounted(idStrs, outcome)
 	for _, line := range unpriced {
 		fmt.Println(line)
 	}
 	missing := len(unpriced)
 	fmt.Printf("\n%d DC fast charges to re-price\n", len(changes))
-	for reason, n := range skipped {
-		fmt.Printf("  skipped %d: %s\n", n, reason)
+	reasons := make([]string, 0, len(skipped))
+	for reason := range skipped {
+		reasons = append(reasons, reason)
 	}
-	for u, t := range totals {
+	sort.Strings(reasons)
+	for _, reason := range reasons {
+		fmt.Printf("  skipped %d: %s\n", skipped[reason], reason)
+	}
+	whos := make([]string, 0, len(totals))
+	for u := range totals {
+		whos = append(whos, u)
+	}
+	sort.Strings(whos)
+	for _, u := range whos {
+		t := totals[u]
 		fmt.Printf("  %s: $%.2f → $%.2f (%+.2f)\n", u, t[0], t[1], t[1]-t[0])
+	}
+	fmt.Printf("re-price digest: %s (%d rows)\n", digest, len(changes))
+	if *expectSHA != "" && *expectSHA != digest {
+		fmt.Fprintf(os.Stderr, "reprice: --expect-sha does not match this run's re-price digest %s; nothing written\n", digest)
+		return 1
 	}
 	if !*apply {
 		fmt.Println("\ndry run: nothing written (pass --apply to write)")
@@ -322,6 +355,7 @@ type repriceChange struct {
 	kwh, kw, oldCost, newCost float64
 	oldRate, rate             float64
 	network                   string
+	uid                       string
 	// --detect only: the verify state written with the price.
 	state    string
 	conf     float64
@@ -528,4 +562,31 @@ func deref(p *string) string {
 		return "(none)"
 	}
 	return *p
+}
+
+// who is the label a row's user goes by in the output: the first 8 characters of the user id, never the username.
+func (c repriceChange) who() string {
+	if len(c.uid) >= 8 {
+		return "user-" + c.uid[:8]
+	}
+	return "user-?"
+}
+
+// line is the one line a re-priced row prints (and the digest covers): charge id, start, user label, energy, peak power, old and new
+// cost, the network and rate, and the verify state under --detect.
+func (c repriceChange) line() string {
+	verdict := ""
+	if c.state != "" {
+		verdict = fmt.Sprintf("  [%s %.2f]", c.state, c.conf)
+	}
+	return fmt.Sprintf("%s  %s  %-14s %6.1f kWh  %5.0f kW  $%7.2f → $%7.2f  %s @ $%.3f/kWh%s",
+		c.id, c.at.UTC().Format("2006-01-02 15:04"), c.who(), c.kwh, c.kw, c.oldCost, c.newCost, c.network, c.rate, verdict)
+}
+
+// repriceDigest is the sha256 of the lines in sorted order, joined by newlines: the same set of rows gives the same digest in any order.
+func repriceDigest(lines []string) string {
+	sorted := append([]string(nil), lines...)
+	sort.Strings(sorted)
+	sum := sha256.Sum256([]byte(strings.Join(sorted, "\n")))
+	return hex.EncodeToString(sum[:])
 }

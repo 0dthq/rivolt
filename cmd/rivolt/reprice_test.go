@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Every --ids entry that won't be re-priced is named, with why.
@@ -71,5 +72,36 @@ func TestReadRepriceCSV(t *testing.T) {
 		if _, err := readRepriceCSV(strings.NewReader(bad)); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
+	}
+}
+
+// The digest covers the sorted re-price lines: the same rows in any order give the same digest, a different row a different one, and the
+// line names the user by id prefix only.
+func TestRepriceDigestAndLine(t *testing.T) {
+	a := repriceChange{id: "11111111-1111-1111-1111-111111111111", uid: "abcdef12-0000-0000-0000-000000000000", user: "someone-private",
+		kwh: 10, kw: 150, newCost: 5, rate: 0.5, network: "Net A", at: time.Date(2026, 12, 1, 4, 0, 0, 0, time.FixedZone("CST", -6*3600))}
+	if !strings.Contains(a.line(), "2026-12-01 10:00") {
+		t.Errorf("line is not in UTC: %q", a.line())
+	}
+	a.rate = 0.482
+	if !strings.Contains(a.line(), "$0.482/kWh") {
+		t.Errorf("line rounds the rate it writes: %q", a.line())
+	}
+	b := a
+	b.id = "22222222-2222-2222-2222-222222222222"
+	if strings.Contains(a.line(), "someone-private") || !strings.Contains(a.line(), "user-abcdef12") {
+		t.Errorf("line leaks the username or lacks the id prefix: %q", a.line())
+	}
+	d1 := repriceDigest([]string{a.line(), b.line()})
+	d2 := repriceDigest([]string{b.line(), a.line()})
+	if d1 != d2 {
+		t.Error("digest depends on the order of the lines")
+	}
+	b.newCost = 6
+	if repriceDigest([]string{a.line(), b.line()}) == d1 {
+		t.Error("digest ignores a changed line")
+	}
+	if len(d1) != 64 {
+		t.Errorf("digest %q is not 64 hex", d1)
 	}
 }

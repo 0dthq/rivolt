@@ -209,7 +209,7 @@ Usage:
                   The release roll's open-charge check (reads RIVOLT_VERIFY_DATABASE_URL, a read-only role): snapshot the open charges
                   before the roll, verify after it that each is still one row (exit 1: split, vanished, stalled).
   rivolt migrate [--check]    apply pending database migrations (or list them); for deployments that migrate in a job
-  rivolt reprice [--user NAME] [--ids FILE] [--detect [--min-confidence X]] [--apply --backup FILE] | --restore-csv FILE
+  rivolt reprice [--user NAME] [--ids FILE] [--detect [--min-confidence X]] [--expect-sha HEX] [--apply --backup FILE] | --restore-csv FILE
                   Classify legacy charge prices and re-price DC fast
                   charges stored at the home rate (dry run unless --apply)
   rivolt repair-charge-close-stale [--ids-out FILE]                       (dry run: counts and the sha256; closes open-state rows of dormant accounts)
