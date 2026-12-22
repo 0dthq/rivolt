@@ -181,6 +181,7 @@ func (a *statementAPI) putSettings(uid uuid.UUID, w http.ResponseWriter, r *http
 		serverError(w, r, "statement settings", err)
 		return
 	}
+	logSettingsWrite(r, "statement_email", "enabled", "timezone")
 	a.getSettings(uid, w, r)
 }
 

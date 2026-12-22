@@ -247,6 +247,7 @@ func applyNetworkRate(store networkRateApplier, overrides func(context.Context) 
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		logSettingsWrite(r, "charges.apply_rate", "network_slug")
 		writeJSON(w, http.StatusOK, map[string]any{"priced": n, "network": rr.DisplayName})
 	}
 }

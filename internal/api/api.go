@@ -1252,11 +1252,13 @@ func New(d Deps) http.Handler {
 				return src
 			}, newOTANotesCache(), d.Logger, d.stateForward)
 			r.With(vehicleScoped).Get("/vehicles/{vehicleID}/ota/notes", withUser(otaNotes))
+			// Writes of the account's own settings: 30 a minute per user, one allowance for all of them, web and phone alike.
+			settingsWriteLimiter := ls.user("settings-write", 30)
 			// Lease tracker: terms CRUD and the computed standing. 404 when
 			// no lease is set.
 			r.With(vehicleScoped).Get("/vehicles/{vehicleID}/lease", withUser(handleLeaseGet(d.DB)))
-			r.With(vehicleScoped).Put("/vehicles/{vehicleID}/lease", withUser(handleLeasePut(d.DB)))
-			r.With(vehicleScoped).Delete("/vehicles/{vehicleID}/lease", withUser(handleLeaseDelete(d.DB)))
+			r.With(settingsWriteLimiter.Middleware, vehicleScoped).Put("/vehicles/{vehicleID}/lease", withUser(handleLeasePut(d.DB)))
+			r.With(settingsWriteLimiter.Middleware, vehicleScoped).Delete("/vehicles/{vehicleID}/lease", withUser(handleLeaseDelete(d.DB)))
 			r.With(vehicleScoped).Get("/vehicles/{vehicleID}/lease/status", withUser(handleLeaseStatus(d.DB, time.Now)))
 			// Now-card state fields (location_fix_at, connection,
 			// state_since, tire min). Read-only.
@@ -1391,7 +1393,6 @@ func New(d Deps) http.Handler {
 			// Home electricity cost settings, applied locally to estimate
 			// the price of sessions Rivian reports as free (home AC, L2,
 			// non-RAN public chargers).
-			settingsWriteLimiter := ls.user("settings-write", 30)
 			r.Route("/settings/charging", func(r chi.Router) {
 				r.Get("/", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 					handleChargingSettingsGet(d.Settings.For(uid))(w, r)
@@ -1470,7 +1471,7 @@ func New(d Deps) http.Handler {
 			if d.DB != nil && d.StatementSigner != nil {
 				stm := newStatementAPI(d.DB, d, d.StatementSigner)
 				r.Get("/settings/statement-email", withUser(stm.getSettings))
-				r.Put("/settings/statement-email", withUser(stm.putSettings))
+				r.With(settingsWriteLimiter.Middleware).Put("/settings/statement-email", withUser(stm.putSettings))
 				r.With(historyWindowMiddleware(d.Entitlements)).Get("/statement-email/preview", withUser(stm.preview))
 			}
 			homeWriteLimiter, homeSearchLimiter := ls.user("home-write", 10), ls.user("home-search", 20)
@@ -1810,7 +1811,7 @@ func New(d Deps) http.Handler {
 			r.Post("/charges/restamp-place/undo", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				handleUndoRestamp(restamperFor(d, uid))(w, r)
 			}))
-			r.Post("/charges/apply-rate", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+			r.With(settingsWriteLimiter.Middleware).Post("/charges/apply-rate", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				handleApplyNetworkRate(d.Charges.For(uid), d.Settings.For(uid))(w, r)
 			}))
 			// The user's own correction of whether a trailer was connected on a drive (drive_trailer.go): web only, not on

@@ -48,14 +48,23 @@ var appWrites = map[string]bool{
 	// The rest of Settings → Charging and the planner defaults on the iPhone (owner go, Oct 26). Each replaces one setting of the
 	// account's own and nothing else: no stored charge, price or statement is rewritten (a price book only prices future sessions
 	// and the planner's estimates), a leaked token can at worst set wrong numbers that the next write undoes, and each write is
-	// audited by group and field name (logSettingsWrite) and limited to 30 a minute per user. Not here, on purpose: applying a rate
-	// to past charges (POST /api/charges/apply-rate), the full PUT /api/settings/charging, and the planner favorites. (One
+	// audited by group and field name (logSettingsWrite) and limited to 30 a minute per user. Not here, on purpose: the full
+	// PUT /api/settings/charging and the planner favorites. (One
 	// charge's price is the app's since Dec 22, by pattern: see appChargePricingPath.) The flat-rate switch is the app's too (DA, Oct 26), through its own route only: the PATCH still refuses it.
 	"PUT /api/settings/charging/offpeak":         true, // the off-peak schedule: windows of the week with their own rate
 	"PUT /api/settings/charging/flat-rate":       true, // "my rate is flat": stops the off-peak estimates (a bool; nothing stored is re-priced)
 	"PUT /api/settings/charging/networks":        true, // the fast-charging price book (replaced wholesale)
 	"POST /api/settings/charging/networks/reset": true, // back to the seeded defaults
 	"PUT /api/settings/planner":                  true, // drive mode and the Tesla adapter defaults (404 while the planner flag is off)
+	// "Price earlier sessions at this rate" on the phone's networks screen (owner, Dec 22: the app does not send the person to the web
+	// for this). The rate is the account's own saved one, never in the body, and only sessions with a public-price estimate or no price
+	// at that network are touched: never a price the person entered, a Rivian bill, a receipt or a charge still in progress
+	// (charges.Store.ApplyNetworkRate). What a leaked token can do: save a wrong rate and price those sessions at it. Each can be priced
+	// again one by one, but the estimate it replaced (its month and source) is not restored. Audited, 30 a minute per user.
+	"POST /api/charges/apply-rate": true,
+	// The monthly statement email (owner, Dec 22): on or off and its time zone. The mail goes only to the account's own address, which this
+	// cannot change; an admin viewing as the user is refused. The worst a leaked token can do is turn that mail on or off.
+	"PUT /api/settings/statement-email": true,
 	// Saved trips (DA-approved Oct 25): save a new one. Update, link and unlink go by pattern (appSavedTripPath). DELETE stays
 	// web-only: a leaked token must not wipe a user's trips, and there is no undo. Capped per account and per trip (trips.MaxPerUser,
 	// savedTripMaxBytes), and limited to 30 writes a minute.
@@ -142,21 +151,33 @@ func appTripShareRevokePath(p string) bool {
 }
 
 // vehicleProfileSuffix ends PUT /api/vehicles/{id}/profile: the truck's tire, wheel and load profile, which only feeds the
-// efficiency and planner calculations.
+// efficiency and planner calculations. vehicleLeaseSuffix ends PUT and DELETE /api/vehicles/{id}/lease.
 const (
 	vehiclesPrefix       = "/api/vehicles/"
 	vehicleProfileSuffix = "/profile"
+	vehicleLeaseSuffix   = "/lease"
 )
 
 // appVehicleProfilePath reports whether p is exactly /api/vehicles/{id}/profile with {id} the gateway's vehicle id shape (letters,
 // digits, dot, dash, underscore; 1 to 64 characters). Whose vehicle it is stays the ownership middleware's decision: another
 // user's id is a 404.
-func appVehicleProfilePath(p string) bool {
+func appVehicleProfilePath(p string) bool { return appVehiclePath(p, vehicleProfileSuffix) }
+
+// appVehicleLeasePath reports whether the request saves or removes one vehicle's lease terms: PUT or DELETE exactly
+// /api/vehicles/{id}/lease (owner, Dec 22: added and edited in the app, not on the web). Six numbers and dates the person typed, which
+// only feed the Lease card; no recorded data changes. The worst a leaked token can do is replace or remove them, and they can be typed in
+// again. Whose vehicle it is stays the ownership middleware's decision (another user's id is a 404). Audited, 30 a minute per user.
+func appVehicleLeasePath(method, p string) bool {
+	return (method == http.MethodPut || method == http.MethodDelete) && appVehiclePath(p, vehicleLeaseSuffix)
+}
+
+// appVehiclePath reports whether p is exactly /api/vehicles/{id}<suffix> with {id} the gateway's vehicle id shape.
+func appVehiclePath(p, suffix string) bool {
 	rest, ok := strings.CutPrefix(p, vehiclesPrefix)
 	if !ok {
 		return false
 	}
-	id, ok := strings.CutSuffix(rest, vehicleProfileSuffix)
+	id, ok := strings.CutSuffix(rest, suffix)
 	if !ok || id == "" || len(id) > 64 {
 		return false
 	}
@@ -218,12 +239,13 @@ func appChargePricingPath(method, p string) bool {
 }
 
 // appWriteAllowed is the whole list: the exact routes in appWrites, signing one device out by its id, turning one trip link off by its
-// id, a vehicle's profile, and a saved trip by its id.
+// id, a vehicle's profile, a vehicle's lease terms, a saved trip by its id, and one charge's price.
 func appWriteAllowed(method, p string) bool {
 	return appWrites[method+" "+p] ||
 		(method == http.MethodDelete && appSessionRevokePath(p)) ||
 		(method == http.MethodDelete && appTripShareRevokePath(p)) ||
 		(method == http.MethodPut && appVehicleProfilePath(p)) ||
+		appVehicleLeasePath(method, p) ||
 		appSavedTripPath(method, p) ||
 		appChargePricingPath(method, p)
 }
