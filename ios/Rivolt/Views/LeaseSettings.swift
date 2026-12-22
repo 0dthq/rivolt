@@ -61,7 +61,7 @@ enum LeaseForm {
         return v
     }
 
-    /// What is wrong with each field, in the web's words (empty: it can be saved).
+    /// What is wrong with each field (empty: it can be saved). In kilometers the saved figures have decimals, so the words say how many.
     static func errors(_ d: Draft, metric: Bool, zone: TimeZone = .current) -> [Field: String] {
         var e: [Field: String] = [:]
         if d.start == nil { e[.start] = "Pick the lease start date" }
@@ -72,8 +72,8 @@ enum LeaseForm {
         }
         let k = metric ? kmPerMile : 1
         let unit = metric ? "kilometers" : "miles"
-        if let v = number(d.allowed, decimals: distanceDecimals), v > 0, v / k <= maxDistanceMi {} else { e[.allowed] = "Enter the total \(unit) the lease allows, digits only" }
-        if let v = number(d.odometer, decimals: distanceDecimals), v / k <= maxDistanceMi {} else { e[.odometer] = "Enter the odometer at the lease start (0 or more), digits only" }
+        if let v = number(d.allowed, decimals: distanceDecimals), v > 0, v / k <= maxDistanceMi {} else { e[.allowed] = "Enter the total \(unit) the lease allows, with up to \(distanceDecimals) decimals" }
+        if let v = number(d.odometer, decimals: distanceDecimals), v / k <= maxDistanceMi {} else { e[.odometer] = "Enter the odometer at the lease start (0 or more), with up to \(distanceDecimals) decimals" }
         if let v = number(d.overage, decimals: rateDecimals), v * k <= maxOverage {} else { e[.overage] = "Enter the overage rate per \(metric ? "kilometer" : "mile") (0 if none)" }
         return e
     }

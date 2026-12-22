@@ -14,8 +14,8 @@ final class LeaseFormTests: XCTestCase {
         let e = LeaseForm.errors(LeaseForm.Draft(), metric: false, zone: zone)
         XCTAssertEqual(e[.start], "Pick the lease start date")
         XCTAssertEqual(e[.end], "Pick the lease end date")
-        XCTAssertEqual(e[.allowed], "Enter the total miles the lease allows, digits only")
-        XCTAssertEqual(e[.odometer], "Enter the odometer at the lease start (0 or more), digits only")
+        XCTAssertEqual(e[.allowed], "Enter the total miles the lease allows, with up to 2 decimals")
+        XCTAssertEqual(e[.odometer], "Enter the odometer at the lease start (0 or more), with up to 2 decimals")
         XCTAssertEqual(e[.overage], "Enter the overage rate per mile (0 if none)")
         XCTAssertNil(LeaseForm.terms(LeaseForm.Draft(), saved: nil, metric: false, zone: zone))
     }

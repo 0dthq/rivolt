@@ -91,7 +91,9 @@ final class MoneyLinksUITests: XCTestCase {
         let allowed = app.textFields.matching(NSPredicate(format: "label CONTAINS 'allowed over the whole lease'")).firstMatch
         XCTAssertTrue(allowed.waitForExistence(timeout: 10))
         allowed.tap()
-        allowed.typeText("5")
+        // The simulator may read in kilometers, where the saved figure has two decimals: replace it.
+        allowed.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "60000")
+        XCTAssertEqual(allowed.value as? String, "60000")
         let save = app.buttons["Save lease"].firstMatch
         XCTAssertTrue(scroll(app, to: save))
         save.tap()
