@@ -60,15 +60,20 @@ function credentials() {
 // The Cloudflare Access service token from the Keychain (never printed), read once. Preview sits behind Access, so health reads and every
 // browser context send it, to the preview origin only (accessRoute; never as a context-wide header).
 let accessCache;
+// Only the preview sites are behind Access; the token is never sent to any other --base.
+const behindAccess = /^https:\/\/(admin-)?preview\.rivolt\.dev$/.test(new URL(a.base).origin);
 function accessToken() {
+  if (!behindAccess) return {};
   if (accessCache) return accessCache;
   const sec = (args) => execFileSync("security", args, { encoding: "utf8" });
   const id = /"acct"<blob>="([^"]*)"/.exec(sec(["find-generic-password", "-s", a["access-keychain"]]))?.[1];
+  if (!id) { console.error(`no Cloudflare Access token in the Keychain item ${a["access-keychain"]} (needed for every run against preview)`); process.exit(2); }
   accessCache = { "CF-Access-Client-Id": id, "CF-Access-Client-Secret": sec(["find-generic-password", "-s", a["access-keychain"], "-w"]).trim() };
   return accessCache;
 }
 function withAccess(b) {
   const open = b.newContext.bind(b);
+  if (!behindAccess) return b;
   b.newContext = async (opts = {}) => {
     const c = await open(opts);
     await c.route("**/*", accessRoute(new URL(base).origin, accessToken(), (ck) => c.addCookies(ck)));
@@ -77,8 +82,9 @@ function withAccess(b) {
   return b;
 }
 
+accessToken(); // fail now, with the Keychain item named, rather than as an unexplained "unreachable"
 async function health() {
-  try { return (await (await fetch(`${base}/api/health`, { headers: accessToken(), signal: AbortSignal.timeout(15000) })).json()).version ?? null; } catch { return null; }
+  try { return (await (await fetch(`${base}/api/health`, { headers: accessToken(), redirect: "manual", signal: AbortSignal.timeout(15000) })).json()).version ?? null; } catch { return null; }
 }
 
 // N quick /api/health reads (N at least twice the replicas, so every pod answers): the versions seen, null for a read that failed.

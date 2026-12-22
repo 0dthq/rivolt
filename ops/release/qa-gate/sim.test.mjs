@@ -114,3 +114,9 @@ test("accessRoute takes a list of origins: each gets the token, an unlisted one 
   const o = fakeRoute("https://other.example/x.png"); await accessRoute([ADMIN, PREVIEW], TOKEN)(o.route);
   assert.ok(!o.seen.fetched || !hasToken(o.seen.fetched.headers));
 });
+
+test("run.mjs health reads do not follow redirects, and the token is sent only to preview bases", () => {
+  const src = readFileSync(new URL("run.mjs", import.meta.url), "utf8");
+  assert.match(src, /api\/health`, \{[^}]*redirect: "manual"/);
+  assert.match(src, /behindAccess = \/\^https:\\\/\\\/\(admin-\)\?preview\\\.rivolt\\\.dev\$\/\.test\(/);
+});
