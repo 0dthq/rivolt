@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"net/http"
 	"runtime"
@@ -63,6 +64,58 @@ type Archive struct {
 	// hotels is every hotel-type station with a Level 2 stall (the "hotels" filter's rule) of the loaded copy, one per station, built when the
 	// archive loads so the place search never walks the tiles.
 	hotels []POI
+
+	// lazy: a lookup that finds nothing loaded starts one background Reload (at most one at a time, one per lazyBackoff), so a pod whose
+	// starter never ran, or whose warm-load failed, still recovers. lastWarn rate-limits the "not loaded" WARN to one per notLoadedWarnEvery.
+	lazyMu   sync.Mutex
+	lazyBusy bool
+	lazyNext time.Time
+	lastWarn time.Time
+}
+
+const (
+	lazyBackoff        = 30 * time.Second
+	notLoadedWarnEvery = 10 * time.Minute
+)
+
+// errNotLoaded is what a lookup returns while no archive is loaded. The pricer, detector and estimator treat any error as "no station", so the
+// session stays unpriced: the WARN and the lazy load below are what keep that from going silent (Nov 12 to Dec 22: ingest pods never loaded it).
+var errNotLoaded = errors.New("chargers archive not loaded")
+
+// notLoaded is called by a lookup that found the archive empty: it logs a rate-limited WARN and starts a background load, then the caller
+// returns errNotLoaded. The load does not block the caller (a recorder lookup has a 2 s budget); the next lookup after it finishes succeeds.
+func (a *Archive) notLoaded() {
+	now := time.Now()
+	a.lazyMu.Lock()
+	warn := now.Sub(a.lastWarn) >= notLoadedWarnEvery
+	if warn {
+		a.lastWarn = now
+	}
+	start := !a.lazyBusy && a.url != "" && !now.Before(a.lazyNext)
+	if start {
+		a.lazyBusy = true
+		a.lazyNext = now.Add(lazyBackoff)
+	}
+	a.lazyMu.Unlock()
+	if warn {
+		slog.Warn("chargers archive lookup before the archive is loaded; lookups fail until it is (DC charges stay unpriced)", "loading", start)
+	}
+	if !start {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		err := a.Reload(ctx)
+		a.lazyMu.Lock()
+		a.lazyBusy = false
+		a.lazyMu.Unlock()
+		if err != nil {
+			slog.Warn("chargers archive lazy load failed (will retry on a later lookup)", "err", err.Error())
+			return
+		}
+		slog.Info("chargers archive loaded on first lookup", "loaded_at", a.LoadedAt())
+	}()
 }
 
 // tileXY is one tile of the chargers zoom.
@@ -303,7 +356,8 @@ func (a *Archive) tileBytes(z uint8, x, y uint32) ([]byte, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	if len(a.raw) == 0 {
-		return nil, errors.New("chargers archive not loaded")
+		a.notLoaded()
+		return nil, errNotLoaded
 	}
 	id := pm.ZxyToID(z, x, y)
 	entry, ok := pm.FindTile(a.rootDir, id)

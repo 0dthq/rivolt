@@ -9,6 +9,7 @@ import (
 	"sort"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/paulmach/orb/encoding/mvt"
 	"github.com/paulmach/orb/geojson"
@@ -185,5 +186,36 @@ func TestArchiveRefreshShrinkGuard(t *testing.T) {
 	cur.Store("v3") // 17 of 20 = 85%
 	if changed, err := a.Refresh(ctx); err != nil || !changed || a.stations != 17 {
 		t.Errorf("healthy file: changed=%v err=%v stations=%d, want taken with 17", changed, err, a.stations)
+	}
+}
+
+// A lookup before the archive is loaded fails with errNotLoaded, and starts one background load, so a pod whose starter never ran recovers
+// on its own; the WARN is rate-limited.
+func TestArchiveLazyLoadOnLookup(t *testing.T) {
+	var gets atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gets.Add(1)
+		_, _ = w.Write(minimalArchive())
+	}))
+	defer srv.Close()
+	a := New(srv.URL)
+	if _, err := a.Within(30, -97, 250, FilterDCFC); err != errNotLoaded {
+		t.Fatalf("first lookup err = %v, want errNotLoaded", err)
+	}
+	for i := 0; i < 5; i++ { // more lookups while it loads or inside the backoff start no second fetch
+		_, _ = a.Within(30, -97, 250, FilterDCFC)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for a.LoadedAt().IsZero() && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if a.LoadedAt().IsZero() {
+		t.Fatal("archive not loaded by the lookup")
+	}
+	if n := gets.Load(); n != 1 {
+		t.Errorf("fetches = %d, want 1", n)
+	}
+	if _, err := a.Within(30, -97, 250, FilterDCFC); err != nil {
+		t.Errorf("lookup after load: %v", err)
 	}
 }
