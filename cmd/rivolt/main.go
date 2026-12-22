@@ -1642,7 +1642,7 @@ func runServer() {
 		})
 		// A fast charge the user has no rate for is priced at a typical
 		// public price while it is recorded (cost_source observed_estimate);
-		// `rivolt reprice` never installs this.
+		// `rivolt reprice` uses it only with --estimate.
 		monitorRegistry.SetDCFCEstimatorFactory(func(uid uuid.UUID) rivian.DCFCEstimator {
 			return newDCFCEstimator(chargersArchive, settingsFactory.For(uid), nil)
 		})

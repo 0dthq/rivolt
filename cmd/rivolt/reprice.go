@@ -61,14 +61,23 @@ import (
 // A row nothing matched is skipped. Undo as 0040's comment, plus
 // network_state, network_confidence and network_evidence = NULL.
 //
+// --estimate (off by default; needs --detect and --ids) also prices a listed
+// row that has no price and whose user has no saved rate for its network, at
+// the typical public price the live recorder would use: same report window,
+// same USD-only check, stored as cost_source observed_estimate with its
+// report month and link. The user's own rate wins, a row with a Rivian
+// receipt is left alone, and so is a row whose network still needs the
+// user's confirmation. The re-price line, and so the digest, says which rows
+// are typical prices.
+//
 // Nothing it prints names a user: each row carries the first 8 characters of its user id, so the output (and a Job's log in Loki) holds
 // charge ids, counts and networks only. --apply needs --expect-sha HEX, which aborts, before anything is written, unless the sha256 of the sorted re-price lines
 // (printed as "re-price digest") is HEX: the approver reads the digest off a dry run of the same --ids and passes it to the apply. The same
 // value is what the operator audit row records for the run.
 //
 // --restore-csv FILE undoes an apply from that backup (exact: price
-// columns, currency, source, network, legacy_*, the verify state and
-// updated_at).
+// columns, currency, source, network, legacy_*, the verify state, the
+// typical price's month and link; updated_at moves on, as for any write).
 func runReprice(args []string) int {
 	fs := flag.NewFlagSet("reprice", flag.ContinueOnError)
 	apply := fs.Bool("apply", false, "write the changes (default: dry run)")
@@ -77,6 +86,7 @@ func runReprice(args []string) int {
 	backupPath := fs.String("backup", "", "with --apply: CSV of each row before the update (required)")
 	detect := fs.Bool("detect", false, "classify with network detection and write the verify state (needs migration 0051)")
 	minConf := fs.Float64("min-confidence", 0, "with --detect: only rows detected at least this confident (0.85 = estimates only)")
+	estimate := fs.Bool("estimate", false, "with --detect and --ids: price a row its user has no rate for at the typical public price (observed_estimate)")
 	expectSHA := fs.String("expect-sha", "", "abort unless the sha256 of the sorted re-price lines equals this (the approved dry run's \"re-price digest\")")
 	restorePath := fs.String("restore-csv", "", "undo: put back every row in this --backup CSV exactly as it was")
 	if err := fs.Parse(args); err != nil {
@@ -84,6 +94,10 @@ func runReprice(args []string) int {
 	}
 	if *restorePath != "" {
 		return runRepriceRestore(*restorePath, *apply)
+	}
+	if *estimate && (*idsPath == "" || !*detect) {
+		fmt.Fprintln(os.Stderr, "reprice: --estimate needs --ids FILE and --detect")
+		return 2
 	}
 	*expectSHA = strings.ToLower(strings.TrimSpace(*expectSHA))
 	if *apply && *expectSHA == "" {
@@ -131,6 +145,15 @@ func runReprice(args []string) int {
 		}
 	}
 
+	if *estimate {
+		var n int
+		if err := pool.QueryRowContext(ctx, `SELECT count(*) FROM information_schema.columns
+			WHERE table_name = 'charges' AND column_name IN ('estimate_month', 'estimate_url', 'receipt_cost', 'receipt_txn_id')`).Scan(&n); err != nil || n != 4 {
+			fmt.Fprintln(os.Stderr, "reprice: --estimate needs migrations 0055 and 0075 (charges.receipt_cost, estimate_month); this database doesn't have them")
+			return 1
+		}
+	}
+
 	var archive *chargers.Archive
 	if base := strings.TrimSpace(os.Getenv("RIVOLT_TILES_BASE_URL")); base != "" {
 		archive = chargers.New(strings.TrimRight(base, "/") + "/chargers.pmtiles")
@@ -155,7 +178,9 @@ func runReprice(args []string) int {
 		       COALESCE(c.energy_added_kwh,0), COALESCE(c.max_power_kw,0),
 		       COALESCE(c.active_seconds,0)::float8,
 		       COALESCE(c.lat,0), COALESCE(c.lon,0),
-		       COALESCE(c.cost,0)::float8, COALESCE(c.price_per_kwh,0)::float8
+		       COALESCE(c.cost,0)::float8, COALESCE(c.price_per_kwh,0)::float8,
+		       COALESCE((to_jsonb(c)->>'rivian_charger')::boolean, false),
+		       COALESCE(to_jsonb(c)->>'receipt_cost', to_jsonb(c)->>'receipt_txn_id') IS NOT NULL
 		FROM charges c JOIN users u ON u.id = c.user_id
 		WHERE c.cost_source IS NULL AND COALESCE(c.max_power_kw,0) >= $2
 		  AND ($1 = '' OR lower(u.username) = lower($1))
@@ -177,6 +202,7 @@ func runReprice(args []string) int {
 	sf := settings.NewFactory(pool)
 	pricers := map[uuid.UUID]rivian.DCFCPriceLookup{}
 	detectors := map[uuid.UUID]rivian.DCFCDetector{}
+	estimators := map[uuid.UUID]rivian.DCFCEstimator{}
 	cf := charges.NewFactory(pool, db.NewVehicleResolverFactory(pool))
 	always := func() bool { return true }
 	homeRates := map[uuid.UUID]float64{}
@@ -195,8 +221,10 @@ func runReprice(args []string) int {
 			ended         time.Time
 			active        float64
 			lat, lon, ppk float64
+			ranCharger    bool
+			hasReceipt    bool
 		)
-		if err := rows.Scan(&c.id, &uid, &c.user, &c.at, &ended, &c.kwh, &c.kw, &active, &lat, &lon, &c.oldCost, &ppk); err != nil {
+		if err := rows.Scan(&c.id, &uid, &c.user, &c.at, &ended, &c.kwh, &c.kw, &active, &lat, &lon, &c.oldCost, &ppk, &ranCharger, &hasReceipt); err != nil {
 			fmt.Fprintln(os.Stderr, "reprice: scan:", err)
 			return 1
 		}
@@ -214,6 +242,7 @@ func runReprice(args []string) int {
 			homeRates[uid] = cfg.HomePricePerKWh
 			pricers[uid] = newDCFCPricer(archive, ss, onErr)
 			detectors[uid] = newDCFCDetector(archive, ss, cf.For(uid), always, onErr)
+			estimators[uid] = newDCFCEstimator(archive, ss, onErr)
 		}
 		c.uid = uid.String()
 		home := homeRates[uid]
@@ -230,12 +259,25 @@ func runReprice(args []string) int {
 			network string
 		)
 		if *detect {
-			v, _ := detectors[uid](lat, lon, false, c.kw)
+			v, _ := detectors[uid](lat, lon, ranCharger, c.kw)
 			if readErr != nil {
 				fmt.Fprintf(os.Stderr, "reprice: %s: %v\n", c.id, readErr)
 				return 1
 			}
-			if !v.Priced {
+			var typical rivian.DCFCEstimate
+			if !v.Priced && *estimate {
+				var reason string
+				typical, reason = repriceTypical(v, c.oldCost, hasReceipt, lat, lon, c.at, estimators[uid])
+				if readErr != nil {
+					fmt.Fprintf(os.Stderr, "reprice: %s: %v\n", c.id, readErr)
+					return 1
+				}
+				if reason != "" {
+					skip(c.id, reason)
+					continue
+				}
+			}
+			if !v.Priced && typical.Rate <= 0 {
 				skip(c.id, repriceNoRateReason(repriceVerdictNetwork(v), "no network detected (left for the user)"))
 				continue
 			}
@@ -244,6 +286,14 @@ func runReprice(args []string) int {
 				continue
 			}
 			rate, network = v.Rate, v.Network
+			if !v.Priced {
+				rate, network = typical.Rate, typical.Network
+				c.estMonth, c.estURL = charges.CleanEstimate(typical.Month, typical.URL)
+				if c.estMonth == "" || c.estURL == "" {
+					fmt.Fprintf(os.Stderr, "reprice: %s: the typical price has no valid report month and link\n", c.id)
+					return 1
+				}
+			}
 			c.state, c.conf, c.evidence = v.State, v.Confidence, v.Evidence
 		} else {
 			r, _, n, ok := pricers[uid](lat, lon)
@@ -342,7 +392,7 @@ func runReprice(args []string) int {
 			       cost = $2, price_per_kwh = $3, currency = 'USD',
 			       cost_source = $4, network = NULLIF($5, ''), updated_at = NOW()
 			WHERE id = $1 AND cost_source IS NULL`,
-			c.id, c.newCost, c.rate, rivian.CostSourceNetworkEstimate, c.network)
+			c.id, c.newCost, c.rate, c.source(), c.network)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "reprice: update:", err)
 			return 1
@@ -352,6 +402,13 @@ func runReprice(args []string) int {
 		if n, err := res.RowsAffected(); err != nil || n != 1 {
 			fmt.Fprintf(os.Stderr, "reprice: %s changed since the dry run (updated %d rows); nothing applied\n", c.id, n)
 			return 1
+		}
+		if c.estMonth != "" {
+			if _, err := tx.ExecContext(ctx, `UPDATE charges SET estimate_month = $2, estimate_url = $3 WHERE id = $1`,
+				c.id, c.estMonth, c.estURL); err != nil {
+				fmt.Fprintln(os.Stderr, "reprice: update estimate:", err)
+				return 1
+			}
 		}
 		if c.state != "" {
 			if _, err := tx.ExecContext(ctx, `
@@ -383,6 +440,37 @@ type repriceChange struct {
 	state    string
 	conf     float64
 	evidence []byte
+	// --estimate only: the report a typical price came from.
+	estMonth, estURL string
+}
+
+// source is the cost_source the row is written with.
+func (c repriceChange) source() string {
+	if c.estMonth != "" {
+		return rivian.CostSourceObservedEstimate
+	}
+	return rivian.CostSourceNetworkEstimate
+}
+
+// repriceTypical is --estimate's price for a row whose user has no rate for
+// the detected network, or the reason it gets none. It is stricter than the
+// recorder: a network the user still has to confirm is never priced here.
+func repriceTypical(v rivian.DCFCVerdict, oldCost float64, hasReceipt bool, lat, lon float64, at time.Time, est rivian.DCFCEstimator) (rivian.DCFCEstimate, string) {
+	switch {
+	case v.Network == "" || v.Slug == "":
+		return rivian.DCFCEstimate{}, "no network detected (left for the user)"
+	case v.State != dcfcrates.StateEstimated:
+		return rivian.DCFCEstimate{}, "the network needs the user's confirmation"
+	case hasReceipt:
+		return rivian.DCFCEstimate{}, "has a Rivian receipt"
+	case oldCost != 0:
+		return rivian.DCFCEstimate{}, "already has a price; a typical price only fills an empty one"
+	}
+	e, ok := est(v.Slug, lat, lon, at)
+	if !ok || e.Rate <= 0 {
+		return rivian.DCFCEstimate{}, "no saved rate, and no typical price for its network, date and currency"
+	}
+	return e, ""
 }
 
 // repriceNoRateReason says why a row got no rate: network is the one its
@@ -517,6 +605,14 @@ func readRepriceCSV(r io.Reader) ([]repriceBackupRow, error) {
 	return out, nil
 }
 
+// repriceStillApplied is true for a charge c still as an apply left it, o
+// being its backup. Everything the user does to the price since clears
+// legacy_cost, their saved rate applied to past sessions included (that row
+// is a network_estimate again); confirming the network sets the state.
+const repriceStillApplied = `(c.cost_source IN ('network_estimate', 'observed_estimate')
+	AND c.legacy_cost IS NOT NULL
+	AND (c.network_state IS DISTINCT FROM 'confirmed' OR o.network_state IS NOT DISTINCT FROM 'confirmed'))`
+
 // runRepriceRestore puts every backed-up row's pricing back exactly as
 // it was, from its row_json, in one transaction. A row that is no
 // longer re-priced (the user edited it since, or it was already
@@ -554,12 +650,15 @@ func runRepriceRestore(path string, apply bool) int {
 			_ = json.Unmarshal(r.Row, &was)
 			var nowCost sql.NullFloat64
 			var nowSource sql.NullString
-			err := pool.QueryRowContext(ctx, `SELECT cost::float8, cost_source FROM charges WHERE id = $1::uuid AND user_id = $2::uuid`,
-				r.ChargeID, r.UserID).Scan(&nowCost, &nowSource)
+			var still bool
+			err := pool.QueryRowContext(ctx, `SELECT c.cost::float8, c.cost_source, COALESCE(`+repriceStillApplied+`, false)
+				FROM charges c, jsonb_populate_record(NULL::charges, $3::jsonb) o
+				WHERE c.id = $1::uuid AND c.user_id = $2::uuid AND o.id = c.id`,
+				r.ChargeID, r.UserID, string(r.Row)).Scan(&nowCost, &nowSource, &still)
 			state := ""
 			if err != nil {
 				state = "  (not found)"
-			} else if nowSource.String != "network_estimate" {
+			} else if !still {
 				state = "  (no longer re-priced: restore would refuse)"
 			}
 			fmt.Printf("%s  now $%.2f %s → $%s %s%s\n", r.ChargeID, nowCost.Float64, nowSource.String, fmtCost(was.Cost), deref(was.CostSource), state)
@@ -581,10 +680,10 @@ func runRepriceRestore(path string, apply bool) int {
 			       legacy_cost = o.legacy_cost, legacy_price_per_kwh = o.legacy_price_per_kwh,
 			       network_state = o.network_state, network_confidence = o.network_confidence,
 			       network_evidence = o.network_evidence,
-			       updated_at = o.updated_at
+			       estimate_month = o.estimate_month, estimate_url = o.estimate_url
 			FROM jsonb_populate_record(NULL::charges, $3::jsonb) o
 			WHERE c.id = $1::uuid AND c.user_id = $2::uuid AND o.id = c.id
-			  AND c.cost_source = 'network_estimate'`, r.ChargeID, r.UserID, string(r.Row))
+			  AND `+repriceStillApplied, r.ChargeID, r.UserID, string(r.Row))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "reprice: restore:", err)
 			return 1
@@ -625,11 +724,14 @@ func (c repriceChange) who() string {
 }
 
 // line is the one line a re-priced row prints (and the digest covers): charge id, start, user label, energy, peak power, old and new
-// cost, the network and rate, and the verify state under --detect.
+// cost, the network and rate, the verify state under --detect, and the report month of a typical price.
 func (c repriceChange) line() string {
 	verdict := ""
 	if c.state != "" {
 		verdict = fmt.Sprintf("  [%s %.2f]", c.state, c.conf)
+	}
+	if c.estMonth != "" {
+		verdict += "  typical price, " + c.estMonth + " report"
 	}
 	return fmt.Sprintf("%s  %s  %-14s %6.1f kWh  %5.0f kW  $%7.2f → $%7.2f  %s @ $%.3f/kWh%s",
 		c.id, c.at.UTC().Format("2006-01-02 15:04"), c.who(), c.kwh, c.kw, c.oldCost, c.newCost, c.network, c.rate, verdict)

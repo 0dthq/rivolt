@@ -24,9 +24,9 @@ import (
 	"github.com/apohor/rivolt/internal/settings"
 )
 
-// oneStationArchive serves a chargers archive with a single DC fast station
-// and returns it with the station's position.
-func oneStationArchive(t *testing.T, props map[string]any) (a *chargers.Archive, lat, lon float64) {
+// serveOneStation serves a chargers archive with a single DC fast station, at
+// any path, and returns the server's URL with the station's position.
+func serveOneStation(t *testing.T, props map[string]any) (url string, lat, lon float64) {
 	t.Helper()
 	tile := maptile.New(3500, 6000, 14)
 	at := tile.Bound().Center()
@@ -38,7 +38,7 @@ func oneStationArchive(t *testing.T, props map[string]any) (a *chargers.Archive,
 	if err != nil {
 		t.Fatal(err)
 	}
-	return oneTileArchive(t, tile, raw), at.Lat(), at.Lon()
+	return serveTile(t, tile, raw), at.Lat(), at.Lon()
 }
 
 // oneDamagedTile is an archive whose only tile can't be decoded, with a
@@ -47,10 +47,10 @@ func oneDamagedTile(t *testing.T) (a *chargers.Archive, lat, lon float64) {
 	t.Helper()
 	tile := maptile.New(3500, 6000, 14)
 	at := tile.Bound().Center()
-	return oneTileArchive(t, tile, []byte{0xff, 0xff, 0xff}), at.Lat(), at.Lon()
+	return openArchive(t, serveTile(t, tile, []byte{0xff, 0xff, 0xff})), at.Lat(), at.Lon()
 }
 
-func oneTileArchive(t *testing.T, tile maptile.Tile, raw []byte) *chargers.Archive {
+func serveTile(t *testing.T, tile maptile.Tile, raw []byte) (url string) {
 	t.Helper()
 	var gz bytes.Buffer
 	zw := gzip.NewWriter(&gz)
@@ -65,7 +65,18 @@ func oneTileArchive(t *testing.T, tile maptile.Tile, raw []byte) *chargers.Archi
 	file := append(append(pm.SerializeHeader(h), root...), gz.Bytes()...)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(file) }))
 	t.Cleanup(srv.Close)
-	a := chargers.New(srv.URL)
+	return srv.URL
+}
+
+func oneStationArchive(t *testing.T, props map[string]any) (a *chargers.Archive, lat, lon float64) {
+	t.Helper()
+	url, lat, lon := serveOneStation(t, props)
+	return openArchive(t, url), lat, lon
+}
+
+func openArchive(t *testing.T, url string) *chargers.Archive {
+	t.Helper()
+	a := chargers.New(url)
 	if err := a.Reload(context.Background()); err != nil {
 		t.Fatal(err)
 	}
