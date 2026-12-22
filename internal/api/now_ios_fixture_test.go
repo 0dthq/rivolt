@@ -161,6 +161,8 @@ func iosFixtureTargets() map[string]any {
 		// charge with a thermal figure and a limit, and a home AC charge with neither.
 		"charge_one.json":    &chargeResponse{},
 		"charge_one_ac.json": &chargeResponse{},
+		// The same charge as a fast charge whose network Rivolt worked out and asks to be confirmed (the Pricing card's Confirm and Change).
+		"charge_one_estimate.json": &chargeResponse{},
 		// The Truck tab (item G): parked drain, pack health, the monthly trends, the
 		// cold-weather range and the lease status.
 		"drain.json":       &drainResponse{},

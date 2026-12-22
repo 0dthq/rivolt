@@ -36,4 +36,30 @@ final class ChargeDetailUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10), "back on the list, the charge is still there")
         XCTAssertFalse(app.staticTexts["Fast charge"].firstMatch.exists, "the detail is gone")
     }
+
+    /// The price is set on the phone: Edit price opens the editor (no web page), a total typed fills the rate (total over the energy the
+    /// page shows), Save sends it and the editor closes with the card saying it saved.
+    func testThePriceIsSetOnThePhoneFromATotalPaid() {
+        let app = launch()
+        let tab = app.buttons["Activity"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 20))
+        tab.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Charge,' AND label CONTAINS 'Fast charger'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        row.tap()
+        let edit = app.buttons["edit-price"].firstMatch
+        for _ in 0..<8 where !edit.exists || !edit.isHittable { app.swipeUp() }
+        XCTAssertTrue(edit.waitForExistence(timeout: 10), "the Pricing card has Edit price")
+        XCTAssertFalse(app.links["Edit pricing on the web"].exists, "no link to the web")
+        edit.tap()
+        let total = app.textFields["total-paid"].firstMatch
+        XCTAssertTrue(total.waitForExistence(timeout: 10), "the editor has Total paid")
+        total.tap()
+        total.typeText("40")
+        let rate = app.textFields["price-per-kwh"].firstMatch
+        XCTAssertEqual(rate.value as? String, "0.4914", "40 over the 81.4 kWh the charge row holds")
+        app.buttons["save-price"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Saved. Money and Activity show the new price."].firstMatch.waitForExistence(timeout: 10), "the card says it saved")
+        XCTAssertFalse(app.textFields["total-paid"].firstMatch.exists, "the editor has closed")
+    }
 }

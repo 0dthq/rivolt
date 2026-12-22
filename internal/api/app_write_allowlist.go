@@ -170,6 +170,51 @@ func appVehicleProfilePath(p string) bool {
 	return id != "." && id != ".."
 }
 
+// chargePricingPath reports whether p is exactly /api/charges/{id}/pricing (confirm=false) or /api/charges/{id}/pricing/confirm
+// (confirm=true) with {id} one charge id: 1 to 128 of letters, digits, dash, underscore, dot and colon (a Rivian, imported or
+// demo id; never a slash, so no other route and no traversal). Whose charge it is stays the store's decision (scoped by user,
+// another user's id is a 404).
+func chargePricingPath(p string) (confirm, ok bool) {
+	rest, ok := strings.CutPrefix(p, "/api/charges/")
+	if !ok {
+		return false, false
+	}
+	id, tail, found := strings.Cut(rest, "/")
+	if !found || id == "" || len(id) > 128 || id == "." || id == ".." {
+		return false, false
+	}
+	for _, c := range id {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_', c == '.', c == ':':
+		default:
+			return false, false
+		}
+	}
+	switch tail {
+	case "pricing":
+		return false, true
+	case "pricing/confirm":
+		return true, true
+	}
+	return false, false
+}
+
+// appChargePricingPath: the phone may set or clear one charge's price (PATCH .../pricing: a per-kWh rate, a total paid, free,
+// or a network's rate) and confirm its auto-detected network (POST .../pricing/confirm). Owner, Dec 22: the app does not send
+// the person to the web for this. Both only change that one charge of the caller's own (another user's id is a 404), delete
+// nothing, are what the web sends, and are undone by pricing it again; a charge still in progress is refused (409). The worst a
+// leaked token can do is mis-price charges one at a time, which changes the Money figures until they are set right again.
+func appChargePricingPath(method, p string) bool {
+	confirm, ok := chargePricingPath(p)
+	if !ok {
+		return false
+	}
+	if confirm {
+		return method == http.MethodPost
+	}
+	return method == http.MethodPatch
+}
+
 // appWriteAllowed is the whole list: the exact routes in appWrites, signing one device out by its id, turning one trip link off by its
 // id, a vehicle's profile, and a saved trip by its id.
 func appWriteAllowed(method, p string) bool {
@@ -177,7 +222,8 @@ func appWriteAllowed(method, p string) bool {
 		(method == http.MethodDelete && appSessionRevokePath(p)) ||
 		(method == http.MethodDelete && appTripShareRevokePath(p)) ||
 		(method == http.MethodPut && appVehicleProfilePath(p)) ||
-		appSavedTripPath(method, p)
+		appSavedTripPath(method, p) ||
+		appChargePricingPath(method, p)
 }
 
 // appWriteDenied is the text of the refusal; tests look for it.

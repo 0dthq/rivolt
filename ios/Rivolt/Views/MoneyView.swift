@@ -60,6 +60,11 @@ struct MoneyView: View {
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { await reload() }
             .task { await loadVehicles() }
+            // A price set on a charge in the app: this month's figures follow.
+            .task(id: state.pricingRevision) {
+                guard state.pricingRevision > 0 else { return }
+                await reload()
+            }
             .task { yearAnswer = await YearCardLogic.load(client: state.client, isDemo: state.isDemo) }
             .task(id: "\(vehiclesLoaded)|\(scope ?? "")|\(period.start.timeIntervalSince1970)") {
                 guard vehiclesLoaded, selected?.proLocked != true else { return }
