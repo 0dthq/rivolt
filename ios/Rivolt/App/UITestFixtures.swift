@@ -117,6 +117,8 @@ final class FixtureURLProtocol: URLProtocol {
         case ("POST", _) where path.hasPrefix("/api/trips/saved/") && path.hasSuffix("/receipt"): return "trip_receipt"
         case ("GET", "/api/settings/planner"): return "settings_planner"
         case ("GET", "/api/app/config"): return "app_config"
+        // The public pages the app draws (Settings, About).
+        case ("GET", _) where path.contains("/app/pages/"): return "page_" + (path.split(separator: "/").last ?? "")
         // The preview-only designs: off unless the UI test asks for the theme switch.
         case ("GET", "/api/config"): let args = ProcessInfo.processInfo.arguments
             return args.contains("-uitest-charging") ? "config_now_charge" : args.contains("-uitest-driving") ? "config_now_drive" : args.contains("-uitest-parked") ? "config_now_parked" : args.contains("-uitest-trip-receipt") ? "config_trip_receipt" : args.contains("-uitest-share-map") ? "config_share_map" : args.contains("-uitest-now-v2") ? "config_now_v2" : args.contains("-uitest-theme-switch") ? "config_theme_switch" : nil

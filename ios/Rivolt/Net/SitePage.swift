@@ -131,9 +131,12 @@ enum SiteMarkdown {
         return words.isEmpty ? nil : words.joined(separator: "-")
     }
 
-    /// A block's text with its marks applied; a link to a path of the site is resolved on `server`.
+    /// A block's text with its marks applied; a link to a path of the site is resolved on `server`. A link the app has no screen for (the guides' /signup)
+    /// is only its words: nothing here leads out of the app.
     static func inline(_ text: String, server: URL) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: text, options: options, baseURL: server)) ?? AttributedString(text)
+        guard var out = try? AttributedString(markdown: text, options: options, baseURL: server) else { return AttributedString(text) }
+        for run in out.runs { if let link = run.link, AppLink.of(link, server: server) == .system { out[run.range].link = nil } }
+        return out
     }
 }
