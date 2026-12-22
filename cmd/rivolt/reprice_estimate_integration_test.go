@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/charges"
 	"github.com/apohor/rivolt/internal/db"
 	"github.com/apohor/rivolt/internal/settings"
 	"github.com/apohor/rivolt/internal/testpg"
@@ -105,10 +106,14 @@ func TestRepriceEstimate(t *testing.T) {
 	if _, err := pool.ExecContext(ctx, `UPDATE charges SET receipt_cost = 12 WHERE id = $1`, receipt); err != nil {
 		t.Fatal(err)
 	}
+	noCost := charge(plainU, plainV, in.Add(30*time.Hour), 0) // its receipt has no amount
+	if _, err := pool.ExecContext(ctx, `UPDATE charges SET receipt_txn_id = 'txn-1' WHERE id = $1`, noCost); err != nil {
+		t.Fatal(err)
+	}
 	confirm := charge(plainU, plainV, in.Add(48*time.Hour), 0.0018) // about 200 m away
 	far := charge(plainU, plainV, in.Add(72*time.Hour), 0.01)
 
-	all := idFile(typical, own, old, euro, receipt, confirm, far)
+	all := idFile(typical, own, old, euro, receipt, noCost, confirm, far)
 	code, out := reprice(t, "--detect", "--ids", all)
 	if code != 0 || !strings.Contains(out, typical+"  skipped: no saved rate for EVgo") {
 		t.Fatalf("without --estimate: exit %d\n%s", code, out)
@@ -123,6 +128,7 @@ func TestRepriceEstimate(t *testing.T) {
 		"EVgo @ $0.410/kWh  [estimated 0.90]\n",
 		old + noTypical, euro + noTypical,
 		receipt + "  skipped: has a Rivian receipt",
+		noCost + "  skipped: has a Rivian receipt",
 		confirm + "  skipped: the network needs the user's confirmation",
 		far + "  skipped: no network detected (left for the user)",
 		"2 DC fast charges to re-price",
@@ -135,14 +141,19 @@ func TestRepriceEstimate(t *testing.T) {
 	two := idFile(typical, own)
 	before := map[string]string{typical: row(typical), own: row(own)}
 	_, out = reprice(t, "--detect", "--estimate", "--ids", two)
-	m := regexp.MustCompile(`re-price digest: ([0-9a-f]{64})`).FindStringSubmatch(out)
-	if m == nil {
+	digest := regexp.MustCompile(`re-price digest: ([0-9a-f]{64})`).FindStringSubmatch(out)
+	if digest == nil {
 		t.Fatalf("no digest\n%s", out)
 	}
-	backup := filepath.Join(t.TempDir(), "backup.csv")
-	if code, out = reprice(t, "--detect", "--estimate", "--ids", two, "--apply", "--backup", backup, "--expect-sha", m[1]); code != 0 {
-		t.Fatalf("apply: exit %d\n%s", code, out)
+	apply := func() (backup string) {
+		t.Helper()
+		backup = filepath.Join(t.TempDir(), "backup.csv")
+		if code, out := reprice(t, "--detect", "--estimate", "--ids", two, "--apply", "--backup", backup, "--expect-sha", digest[1]); code != 0 {
+			t.Fatalf("apply: exit %d\n%s", code, out)
+		}
+		return backup
 	}
+	backup := apply()
 	for id, want := range map[string]string{
 		typical: "31.80 0.636 USD observed_estimate EVgo 2026-10 https://dcfctracker.com/reports/evgo estimated",
 		own:     "20.50 0.410 USD network_estimate EVgo - - estimated",
@@ -167,11 +178,27 @@ func TestRepriceEstimate(t *testing.T) {
 			t.Errorf("restore changed the row\nwas %s\nnow %s", was, now)
 		}
 	}
-	// A price the user set since is never overwritten.
-	if _, err := pool.ExecContext(ctx, `UPDATE charges SET cost = 9, cost_source = 'user' WHERE id = $1`, typical); err != nil {
+
+	// What the user did since the apply is never overwritten: their saved
+	// rate applied to past sessions, or the network confirmed.
+	backup = apply()
+	store := charges.NewFactory(pool, db.NewVehicleResolverFactory(pool)).For(plainU)
+	if n, err := store.ApplyNetworkRate(ctx, "evgo", "EVgo", "USD", 0.45); err != nil || n < 1 {
+		t.Fatalf("apply the user's rate: %d rows, %v", n, err)
+	}
+	refused := func(what string) {
+		t.Helper()
+		now := row(typical)
+		if code, out := reprice(t, "--restore-csv", backup); code != 0 || !strings.Contains(out, "would refuse") {
+			t.Errorf("%s: restore dry run: exit %d\n%s", what, code, out)
+		}
+		if code, _ := reprice(t, "--restore-csv", backup, "--apply"); code != 1 || row(typical) != now {
+			t.Errorf("%s: restore: exit %d, want 1 and the row unchanged", what, code)
+		}
+	}
+	refused("own rate applied")
+	if _, err := pool.ExecContext(ctx, `UPDATE charges SET legacy_cost = 0, network_state = 'confirmed' WHERE id = $1`, typical); err != nil {
 		t.Fatal(err)
 	}
-	if code, _ = reprice(t, "--restore-csv", backup, "--apply"); code != 1 {
-		t.Errorf("restore over the user's own price: exit %d, want 1", code)
-	}
+	refused("network confirmed")
 }

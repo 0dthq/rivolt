@@ -148,7 +148,7 @@ func runReprice(args []string) int {
 	if *estimate {
 		var n int
 		if err := pool.QueryRowContext(ctx, `SELECT count(*) FROM information_schema.columns
-			WHERE table_name = 'charges' AND column_name IN ('estimate_month', 'estimate_url', 'receipt_cost')`).Scan(&n); err != nil || n != 3 {
+			WHERE table_name = 'charges' AND column_name IN ('estimate_month', 'estimate_url', 'receipt_cost', 'receipt_txn_id')`).Scan(&n); err != nil || n != 4 {
 			fmt.Fprintln(os.Stderr, "reprice: --estimate needs migrations 0055 and 0075 (charges.receipt_cost, estimate_month); this database doesn't have them")
 			return 1
 		}
@@ -180,7 +180,7 @@ func runReprice(args []string) int {
 		       COALESCE(c.lat,0), COALESCE(c.lon,0),
 		       COALESCE(c.cost,0)::float8, COALESCE(c.price_per_kwh,0)::float8,
 		       COALESCE((to_jsonb(c)->>'rivian_charger')::boolean, false),
-		       to_jsonb(c)->>'receipt_cost' IS NOT NULL
+		       COALESCE(to_jsonb(c)->>'receipt_cost', to_jsonb(c)->>'receipt_txn_id') IS NOT NULL
 		FROM charges c JOIN users u ON u.id = c.user_id
 		WHERE c.cost_source IS NULL AND COALESCE(c.max_power_kw,0) >= $2
 		  AND ($1 = '' OR lower(u.username) = lower($1))
@@ -605,6 +605,14 @@ func readRepriceCSV(r io.Reader) ([]repriceBackupRow, error) {
 	return out, nil
 }
 
+// repriceStillApplied is true for a charge c still as an apply left it, o
+// being its backup. Everything the user does to the price since clears
+// legacy_cost, their saved rate applied to past sessions included (that row
+// is a network_estimate again); confirming the network sets the state.
+const repriceStillApplied = `(c.cost_source IN ('network_estimate', 'observed_estimate')
+	AND c.legacy_cost IS NOT NULL
+	AND (c.network_state IS DISTINCT FROM 'confirmed' OR o.network_state IS NOT DISTINCT FROM 'confirmed'))`
+
 // runRepriceRestore puts every backed-up row's pricing back exactly as
 // it was, from its row_json, in one transaction. A row that is no
 // longer re-priced (the user edited it since, or it was already
@@ -642,12 +650,15 @@ func runRepriceRestore(path string, apply bool) int {
 			_ = json.Unmarshal(r.Row, &was)
 			var nowCost sql.NullFloat64
 			var nowSource sql.NullString
-			err := pool.QueryRowContext(ctx, `SELECT cost::float8, cost_source FROM charges WHERE id = $1::uuid AND user_id = $2::uuid`,
-				r.ChargeID, r.UserID).Scan(&nowCost, &nowSource)
+			var still bool
+			err := pool.QueryRowContext(ctx, `SELECT c.cost::float8, c.cost_source, COALESCE(`+repriceStillApplied+`, false)
+				FROM charges c, jsonb_populate_record(NULL::charges, $3::jsonb) o
+				WHERE c.id = $1::uuid AND c.user_id = $2::uuid AND o.id = c.id`,
+				r.ChargeID, r.UserID, string(r.Row)).Scan(&nowCost, &nowSource, &still)
 			state := ""
 			if err != nil {
 				state = "  (not found)"
-			} else if nowSource.String != rivian.CostSourceNetworkEstimate && nowSource.String != rivian.CostSourceObservedEstimate {
+			} else if !still {
 				state = "  (no longer re-priced: restore would refuse)"
 			}
 			fmt.Printf("%s  now $%.2f %s → $%s %s%s\n", r.ChargeID, nowCost.Float64, nowSource.String, fmtCost(was.Cost), deref(was.CostSource), state)
@@ -672,7 +683,7 @@ func runRepriceRestore(path string, apply bool) int {
 			       estimate_month = o.estimate_month, estimate_url = o.estimate_url
 			FROM jsonb_populate_record(NULL::charges, $3::jsonb) o
 			WHERE c.id = $1::uuid AND c.user_id = $2::uuid AND o.id = c.id
-			  AND c.cost_source IN ('network_estimate', 'observed_estimate')`, r.ChargeID, r.UserID, string(r.Row))
+			  AND `+repriceStillApplied, r.ChargeID, r.UserID, string(r.Row))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "reprice: restore:", err)
 			return 1
