@@ -283,7 +283,7 @@ func runReprice(args []string) int {
 		fmt.Printf("  %s: $%.2f → $%.2f (%+.2f)\n", u, t[0], t[1], t[1]-t[0])
 	}
 	fmt.Printf("re-price digest: %s (%d rows)\n", digest, len(changes))
-	if *expectSHA != "" && !*expectSHA == digest {
+	if *expectSHA != "" && *expectSHA != digest {
 		fmt.Fprintf(os.Stderr, "reprice: --expect-sha does not match this run's re-price digest %s; nothing written\n", digest)
 		return 1
 	}
