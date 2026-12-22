@@ -152,9 +152,11 @@ enum ChargePricingForm {
 
     /// Applying a network: a built-in one goes by its slug (the server prices at the person's rate and remembers the place); one of the
     /// person's own goes by its rate, currency and name.
-    static func applyPatch(_ n: ChargingNetwork, fallbackCurrency: String?) -> ChargePricingPatch {
+    /// A rate alone leaves the cost empty on the server (the charge then stays unpriced in Money), so the cost goes with it, as Save sends.
+    static func applyPatch(_ n: ChargingNetwork, fallbackCurrency: String?, energy: Double) -> ChargePricingPatch {
         if let slug = n.slug, !slug.isEmpty { return ChargePricingPatch(networkSlug: slug) }
-        return ChargePricingPatch(currency: n.currency.isEmpty ? currency(fallbackCurrency) : currency(n.currency), pricePerKwh: effectiveRate(n), network: n.name)
+        let rate = effectiveRate(n)
+        return ChargePricingPatch(cost: rate > 0 && energy > 0 ? rate * energy : 0, currency: n.currency.isEmpty ? currency(fallbackCurrency) : currency(n.currency), pricePerKwh: rate, network: n.name)
     }
 
     /// The network the detection named, found in the person's list (names compared without case).

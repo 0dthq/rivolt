@@ -101,15 +101,15 @@ final class ChargeCurveSnapshotTests: XCTestCase {
         let unpriced = try charge(#""cost":0,"cost_source_effective":"unknown","kind":"ac","place":"away""#)
         let row = try Fixture.decode(ChargeRow.self, "charge_one")
         let priceRow = try Fixture.decode(ChargePriceRow.self, "charge_one_estimate")
-        func page(_ c: ActivityCharge, _ withSamples: Bool) -> some View {
+        func page(_ c: ActivityCharge, _ withSamples: Bool, withRow: Bool = false) -> some View {
             VStack(alignment: .leading, spacing: 12) {
                 ChargeSessionCard(charge: c, insights: ChargeInsights.compute(c, samples: withSamples ? samples : [], row: withSamples ? row : nil))
-                ChargePricingContent(charge: c, model: ChargePricingModel(row: priceRow), onEdit: {}, onConfirm: {})
+                ChargePricingContent(charge: c, model: ChargePricingModel(row: withRow ? priceRow : nil), onEdit: {}, onConfirm: {})
             }
             .padding(16).frame(width: 390).background(ThemePageBackground())
         }
         try render("charge-session-billed", page(billed, true))
-        try render("charge-session-estimate", page(estimate, true))
+        try render("charge-session-estimate", page(estimate, true, withRow: true))
         try render("charge-session-unpriced-nosamples", page(unpriced, false))
     }
 }

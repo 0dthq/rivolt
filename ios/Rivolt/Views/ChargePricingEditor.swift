@@ -13,6 +13,8 @@ struct ChargePricingEditor: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var draft: ChargePricingForm.Draft
     @State private var picked = ""
+    /// The form as it opened: Save is for a change.
+    @State private var opened: ChargePricingForm.Draft
     @State private var seeded: Bool
     @FocusState private var focus: Field?
 
@@ -24,7 +26,9 @@ struct ChargePricingEditor: View {
         self.onChanged = onChanged
         let r = model.row
         let energy = r?.energyAddedKwh ?? charge.energyAddedKwh
-        _draft = State(initialValue: .init(cost: r?.cost ?? charge.cost, pricePerKwh: r?.pricePerKwh ?? 0, energy: energy, currency: r?.currency ?? charge.currency))
+        let start = ChargePricingForm.Draft(cost: r?.cost ?? charge.cost, pricePerKwh: r?.pricePerKwh ?? 0, energy: energy, currency: r?.currency ?? charge.currency)
+        _draft = State(initialValue: start)
+        _opened = State(initialValue: start)
         _seeded = State(initialValue: r != nil)
     }
 
@@ -77,6 +81,7 @@ struct ChargePricingEditor: View {
             guard let r, !seeded else { return }
             seeded = true
             draft = .init(cost: r.cost, pricePerKwh: r.pricePerKwh, energy: r.energyAddedKwh, currency: r.currency ?? charge.currency)
+            opened = draft
         }
         .onChange(of: model.saveState) { _, new in
             switch new {
@@ -184,7 +189,7 @@ struct ChargePricingEditor: View {
     }
 
     private func useNetwork(_ n: ChargingNetwork) -> some View {
-        Button { send(ChargePricingForm.applyPatch(n, fallbackCurrency: draft.currency)) } label: {
+        Button { send(ChargePricingForm.applyPatch(n, fallbackCurrency: draft.currency, energy: energy)) } label: {
             Text("Use this network").frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(ThemeButtonStyle()).disabled(model.isSaving)
@@ -212,7 +217,7 @@ struct ChargePricingEditor: View {
                 Text(model.isSaving ? "Saving…" : "Save price").frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(ThemeButtonStyle())
-            .disabled(!valid || model.isSaving)
+            .disabled(!valid || draft == opened || model.isSaving)
             .accessibilityIdentifier("save-price")
             Button { send(ChargePricingForm.freePatch(currency: draft.currency)) } label: {
                 Text("Mark as free").frame(maxWidth: .infinity, minHeight: 44)

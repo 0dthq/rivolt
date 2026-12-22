@@ -162,6 +162,6 @@ extension ActivityCharge {
                        endSocPct: endSocPct, maxPowerKw: maxPowerKw, cost: r.cost, currency: r.currency ?? currency,
                        costSourceEffective: r.costSourceEffective, costSourceDerived: r.costSourceDerived,
                        estimatedCost: r.estimatedCost, estimatedCurrency: r.estimatedCurrency, kind: kind, place: place,
-                       network: (r.network?.isEmpty == false ? r.network : nil) ?? network, energyEstimated: energyEstimated)
+                       network: r.network?.isEmpty == false ? r.network : nil, energyEstimated: energyEstimated)
     }
 }

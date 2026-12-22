@@ -49,8 +49,8 @@ var appWrites = map[string]bool{
 	// account's own and nothing else: no stored charge, price or statement is rewritten (a price book only prices future sessions
 	// and the planner's estimates), a leaked token can at worst set wrong numbers that the next write undoes, and each write is
 	// audited by group and field name (logSettingsWrite) and limited to 30 a minute per user. Not here, on purpose: applying a rate
-	// to past charges (POST /api/charges/apply-rate) and editing one charge's price, the full PUT /api/settings/charging, and the
-	// planner favorites. The flat-rate switch is the app's too (DA, Oct 26), through its own route only: the PATCH still refuses it.
+	// to past charges (POST /api/charges/apply-rate), the full PUT /api/settings/charging, and the planner favorites. (One
+	// charge's price is the app's since Dec 22, by pattern: see appChargePricingPath.) The flat-rate switch is the app's too (DA, Oct 26), through its own route only: the PATCH still refuses it.
 	"PUT /api/settings/charging/offpeak":         true, // the off-peak schedule: windows of the week with their own rate
 	"PUT /api/settings/charging/flat-rate":       true, // "my rate is flat": stops the off-peak estimates (a bool; nothing stored is re-priced)
 	"PUT /api/settings/charging/networks":        true, // the fast-charging price book (replaced wholesale)
@@ -199,11 +199,13 @@ func chargePricingPath(p string) (confirm, ok bool) {
 	return false, false
 }
 
-// appChargePricingPath: the phone may set or clear one charge's price (PATCH .../pricing: a per-kWh rate, a total paid, free,
-// or a network's rate) and confirm its auto-detected network (POST .../pricing/confirm). Owner, Dec 22: the app does not send
-// the person to the web for this. Both only change that one charge of the caller's own (another user's id is a 404), delete
-// nothing, are what the web sends, and are undone by pricing it again; a charge still in progress is refused (409). The worst a
-// leaked token can do is mis-price charges one at a time, which changes the Money figures until they are set right again.
+// appChargePricingPath: the phone may set or clear one charge's price (PATCH .../pricing: a per-kWh rate, a total paid, free, or a
+// network's rate) and confirm its auto-detected network (POST .../pricing/confirm). Owner, Dec 22: the app does not send the person to
+// the web for this. Both change only that one charge of the caller's own (another user's id is a 404), delete nothing, and are what the
+// web sends; a charge still in progress is refused (409). What a leaked token can do: re-price the account's charges one request at a
+// time, which changes the Money and drive-cost figures. A new price can be set again, but a price saved over a Rivian-billed or
+// auto-detected one replaces its source and estimate and is not restored by pricing again (charges.Store.UpdatePricing). There is no
+// limit beyond what the router already applies to writes; the web cookie has the same exposure.
 func appChargePricingPath(method, p string) bool {
 	confirm, ok := chargePricingPath(p)
 	if !ok {

@@ -139,8 +139,10 @@ struct ChargePricingContent: View {
                 if unmatched {
                     Text("We couldn't match a network").themeText(.value, color: Theme.estimate)
                     Text("Pick the one you charged at and Rivolt will price this session.").themeText(.subline, color: Theme.textTertiary)
-                    Button(action: onEdit) { Text("Pick a network").frame(maxWidth: .infinity, minHeight: 44) }
-                        .buttonStyle(ThemeSecondaryButtonStyle())
+                    if !isDemo {
+                        Button(action: onEdit) { Text("Pick a network").frame(maxWidth: .infinity, minHeight: 44) }
+                            .buttonStyle(ThemeSecondaryButtonStyle())
+                    }
                 } else {
                     Text(strong ? "Please confirm · estimated" : "Estimated").themeText(.label, color: strong ? Theme.estimate : Theme.textSecondary)
                     Text("Priced as \(r.network ?? "this network") · \(NumberText.money(r.pricePerKwh, cur, digits: 3))/kWh"

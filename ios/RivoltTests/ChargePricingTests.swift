@@ -94,9 +94,9 @@ final class ChargePricingTests: XCTestCase {
         enc.outputFormatting = [.sortedKeys]
         func body(_ p: ChargePricingPatch) throws -> String { String(decoding: try enc.encode(p), as: UTF8.self) }
         let builtIn = net("Example Fast Network", 0.48, member: 0.38, active: true, slug: "example")
-        XCTAssertEqual(try body(ChargePricingForm.applyPatch(builtIn, fallbackCurrency: "USD")), #"{"network_slug":"example"}"#, "alone: the server cannot combine it")
+        XCTAssertEqual(try body(ChargePricingForm.applyPatch(builtIn, fallbackCurrency: "USD", energy: 50)), #"{"network_slug":"example"}"#, "alone: the server cannot combine it")
         let own = net("My building's charger", 0.31, currency: "CAD")
-        XCTAssertEqual(try body(ChargePricingForm.applyPatch(own, fallbackCurrency: "USD")), #"{"currency":"CAD","network":"My building's charger","price_per_kwh":0.31}"#)
+        XCTAssertEqual(try body(ChargePricingForm.applyPatch(own, fallbackCurrency: "USD", energy: 50)), #"{"cost":15.5,"currency":"CAD","network":"My building's charger","price_per_kwh":0.31}"#, "the cost goes with the rate, or the server leaves the charge unpriced")
     }
 
     func testTheMemberRateIsOfferedOnlyWhileThePlanIsActive() {
@@ -152,7 +152,7 @@ final class ChargePricingTests: XCTestCase {
         XCTAssertEqual(p.costSourceEffective, "user")
         XCTAssertEqual(p.id, c.id)
         XCTAssertEqual(p.energyAddedKwh, c.energyAddedKwh, "the activity's own energy is kept")
-        XCTAssertEqual(p.network, c.network, "no network on the row: the activity's stays")
+        XCTAssertNil(p.network, "the row's network is the truth: none left after the charge was re-priced")
         XCTAssertEqual(ChargePricing.summary(p).source, "Entered by you")
     }
 }

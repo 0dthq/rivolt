@@ -55,7 +55,8 @@ final class ChargeDetailUITests: XCTestCase {
         let total = app.textFields["total-paid"].firstMatch
         XCTAssertTrue(total.waitForExistence(timeout: 10), "the editor has Total paid")
         total.tap()
-        total.typeText("40")
+        // The field holds the charge's own total: clear it, then type.
+        total.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "40")
         let rate = app.textFields["price-per-kwh"].firstMatch
         XCTAssertEqual(rate.value as? String, "0.4914", "40 over the 81.4 kWh the charge row holds")
         app.buttons["save-price"].firstMatch.tap()
