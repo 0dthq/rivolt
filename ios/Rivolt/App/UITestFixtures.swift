@@ -96,6 +96,11 @@ final class FixtureURLProtocol: URLProtocol {
         case ("POST", _) where ProcessInfo.processInfo.arguments.contains("-uitest-setup") && path.hasSuffix("/home-location/place"): return "setup_place"
         case ("GET", "/api/settings/charging/state-price") where ProcessInfo.processInfo.arguments.contains("-uitest-setup"): return "setup_state_price"
         case ("GET", _) where ProcessInfo.processInfo.arguments.contains("-uitest-setup") && path.contains("/state/"): return "setup_truck_state"
+        // Money with a month of receipts and no home rate for the off-peak savings (`-uitest-money`): its links open the phone's own rate screens.
+        case ("GET", "/api/ledger/monthly") where ProcessInfo.processInfo.arguments.contains("-uitest-money"): return "ledger_monthly"
+        case ("GET", "/api/ledger/summary") where ProcessInfo.processInfo.arguments.contains("-uitest-money"): return "ledger_summary"
+        case ("GET", "/api/ledger/savings") where ProcessInfo.processInfo.arguments.contains("-uitest-money"): return "money_savings_needs_rate"
+        case ("GET", "/api/settings/charging") where ProcessInfo.processInfo.arguments.contains("-uitest-money"): return "settings_charging"
         case ("GET", "/api/auth/me"): return ProcessInfo.processInfo.arguments.contains("-uitest-planner-gated") ? (Self.boughtPro ? (ProcessInfo.processInfo.arguments.contains("-uitest-fake-purchase") ? "me_plan_subscriber_apple" : "me_plan_subscriber") : "me_plan_free_planner_pro") : "me"
         case ("GET", "/api/vehicles"): return "vehicles"
         case ("GET", "/api/trips/saved"): return "trip_saved_list"
