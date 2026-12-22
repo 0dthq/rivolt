@@ -61,7 +61,7 @@ func newActionsRig(t *testing.T) (*stepUpRig, *mailbox) {
 		t.Fatal(err)
 	}
 	for id, at := range map[string]time.Time{"old": time.Date(2024, 3, 5, 12, 0, 0, 0, time.UTC), "new": time.Now().UTC().Add(-time.Hour)} {
-		if err := g.d.Charges.For(g.uid).Upsert(ctx, charges.Charge{ID: "charge-" + id, VehicleID: "rv-a", StartedAt: at, EndedAt: at.Add(time.Minute), EnergyAddedKWh: 10, Source: "live"}); err != nil {
+		if err := g.d.Charges.For(g.uid).Upsert(auth.WithUser(ctx, g.uid), charges.Charge{ID: "charge-" + id, VehicleID: "rv-a", StartedAt: at, EndedAt: at.Add(time.Minute), EnergyAddedKWh: 10, Source: "live"}); err != nil {
 			t.Fatal(err)
 		}
 	}
