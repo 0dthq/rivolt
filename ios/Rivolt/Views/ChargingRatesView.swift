@@ -13,7 +13,7 @@ struct ChargingRatesView: View {
         SettingsStack {
             ScrollView {
                 ChargingRatesContent(
-                    model: model, serverURL: state.serverURL,
+                    model: model,
                     onSave: { rate, currency in Task { await model.save(source: state.client, pricePerKwh: rate, currency: currency) } },
                     onReload: { Task { await model.load(source: state.client) } })
                     .padding(4 * Theme.unit)
@@ -32,7 +32,6 @@ struct ChargingRatesView: View {
 /// The card and its states (apart from the sheet so a test can render each).
 struct ChargingRatesContent: View {
     let model: ChargingRatesModel
-    let serverURL: URL
     let onSave: (Double?, String?) -> Void
     let onReload: () -> Void
     /// Draws the field and the currency menu as plain text: a UIKit-backed control can't be drawn by ImageRenderer, so a
@@ -44,17 +43,15 @@ struct ChargingRatesContent: View {
     @FocusState private var focused: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    init(model: ChargingRatesModel, serverURL: URL, staticControls: Bool = false,
+    init(model: ChargingRatesModel, staticControls: Bool = false,
          onSave: @escaping (Double?, String?) -> Void, onReload: @escaping () -> Void) {
         self.model = model
-        self.serverURL = serverURL
         self.staticControls = staticControls
         self.onSave = onSave
         self.onReload = onReload
         _text = State(initialValue: model.saved.map { ChargingRatesForm.fieldText($0.homePricePerKwh) } ?? "")
         _currency = State(initialValue: model.saved?.homeCurrency ?? "USD")
     }
-
 
     var body: some View {
         ThemeSection(title: "Home electricity rate") {

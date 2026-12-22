@@ -18,7 +18,7 @@ struct PlannerDefaultsView: View {
                         Text("The trip planner isn't turned on for this server.").themeText(.value, color: Theme.textSecondary)
                     } else {
                     CardLoadView(model: model, what: "the planner defaults", onReload: reload) { saved in
-                        PlannerDefaultsEditor(saved: saved, model: model, serverURL: state.serverURL, onSave: { draft in
+                        PlannerDefaultsEditor(saved: saved, model: model, onSave: { draft in
                             Task { await model.save { try await state.client.savePlannerDefaults(draft, saved: saved) } }
                         }, onReload: reload)
                             .id(saved)
@@ -57,16 +57,15 @@ struct PlannerDefaultsView: View {
 struct PlannerDefaultsEditor: View {
     let saved: PlannerDefaults
     let model: SettingsCardModel<PlannerDefaults>
-    let serverURL: URL
     let onSave: (PlannerDefaultsForm.Draft) -> Void
     let onReload: () -> Void
 
     @State private var draft: PlannerDefaultsForm.Draft
     @FocusState private var focused: Bool
 
-    init(saved: PlannerDefaults, model: SettingsCardModel<PlannerDefaults>, serverURL: URL,
+    init(saved: PlannerDefaults, model: SettingsCardModel<PlannerDefaults>,
          onSave: @escaping (PlannerDefaultsForm.Draft) -> Void, onReload: @escaping () -> Void) {
-        self.saved = saved; self.model = model; self.serverURL = serverURL; self.onSave = onSave; self.onReload = onReload
+        self.saved = saved; self.model = model; self.onSave = onSave; self.onReload = onReload
         _draft = State(initialValue: PlannerDefaultsForm.draft(saved))
     }
 
