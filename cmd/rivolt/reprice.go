@@ -35,7 +35,8 @@ import (
 // A row qualifies when its cost is at the current home rate (or unset),
 // it was a real DC fast charge (rivian.IsDCFCSession: peak AND effective
 // power, so glitched home-L2 peaks don't count), and the nearest NREL
-// DCFC station gives a network rate. No station → left alone.
+// DCFC station's network has a rate the user saved. No station, or no
+// saved rate → left alone, and the skip reason says which.
 //
 // Dry run by default: prints each change (date, energy, power, old →
 // new cost, network; never locations) and per-user totals. --apply
@@ -217,7 +218,7 @@ func runReprice(args []string) int {
 		if *detect {
 			v, _ := detectors[uid](lat, lon, false, c.kw)
 			if !v.Priced {
-				skip(c.id, "no network detected (left for the user)")
+				skip(c.id, repriceNoRateReason(v.Network, "no network detected (left for the user)"))
 				continue
 			}
 			if v.Confidence < *minConf {
@@ -229,7 +230,7 @@ func runReprice(args []string) int {
 		} else {
 			r, _, n, ok := pricers[uid](lat, lon)
 			if !ok {
-				skip(c.id, "no DCFC station within range")
+				skip(c.id, repriceNoRateReason(n, "no DCFC station within range"))
 				continue
 			}
 			rate, network = r, n
@@ -360,6 +361,16 @@ type repriceChange struct {
 	state    string
 	conf     float64
 	evidence []byte
+}
+
+// repriceNoRateReason says why a row got no rate. The pricer and the
+// detector name the network even when the user has no saved rate for it,
+// so a named network is a missing rate, not a missing station.
+func repriceNoRateReason(network, noStation string) string {
+	if network == "" {
+		return noStation
+	}
+	return "station found, but the user has no saved rate for " + network
 }
 
 // repriceUnaccounted lists, one line each, the --ids entries that won't
