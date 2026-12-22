@@ -352,3 +352,21 @@ func TestForwardRunnerReceiptsSync(t *testing.T) {
 		}
 	}
 }
+
+// vehicles_prime on a pod that is not the owner makes no Rivian call: nothing wired or a bad user is a 400, and a pod with no client for the user
+// (no standing tokens) answers 503 not_owner from the adopt step before any lookup.
+func TestForwardRunnerVehiclesPrimeNeverCallsRivianUnheld(t *testing.T) {
+	lg := slog.New(slog.NewTextHandler(io.Discard, nil))
+	user := uuid.NewString()
+	if res, err := (&forwardRunner{logger: lg}).Run(context.Background(), forward.KindVehiclesPrime, user, "g", &forward.VehiclesPrimeArgs{}); err != nil || res.Status != 400 {
+		t.Errorf("nothing wired: %+v %v, want 400", res, err)
+	}
+	r := &forwardRunner{db: &sql.DB{}, secrets: &secrets.Store{}, accounts: nilAcctRegistry{}, monitors: &rivian.MonitorRegistry{}, logger: lg}
+	if res, err := r.Run(context.Background(), forward.KindVehiclesPrime, "not-a-uuid", "g", &forward.VehiclesPrimeArgs{}); err != nil || res.Status != 400 {
+		t.Errorf("bad user: %+v %v, want 400", res, err)
+	}
+	res, err := r.Run(context.Background(), forward.KindVehiclesPrime, user, "g", &forward.VehiclesPrimeArgs{})
+	if err != nil || res.Status != 503 || res.Class != "not_owner" {
+		t.Errorf("unheld pod: %+v %v, want 503 not_owner", res, err)
+	}
+}

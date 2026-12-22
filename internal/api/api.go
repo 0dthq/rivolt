@@ -114,6 +114,9 @@ type Deps struct {
 	// Both nil (RIVOLT_FORWARD off): the pod calls Rivian itself, as before.
 	StateForward   StateForwarder
 	GroupOfVehicle func(vehicleID string) (group string, ok bool)
+	// GroupOfUser is the user's lease group (ok false: none yet). With StateForward it routes the vehicle lookup right after a Rivian sign-in to
+	// the group's owner when this pod does not hold the group. Nil: the sign-in pod looks the user up itself, as before.
+	GroupOfUser func(ctx context.Context, uid string) (group string, ok bool, err error)
 	// OwnerDiscovery is RIVOLT_OWNER_DISCOVERY (single-owner M4-2b): the owner of a group looks up the vehicles of its linked users that have none yet,
 	// /api/vehicles no longer asks Rivian for them, and /api/vehicles/discovery says whether the lookup is still going.
 	OwnerDiscovery bool
@@ -1366,6 +1369,9 @@ func New(d Deps) http.Handler {
 			r.Route("/settings/rivian", func(r chi.Router) {
 				if d.SignInNudge != nil {
 					r.Use(withSignInNudge(d.SignInNudge))
+				}
+				if d.StateForward != nil && d.GroupOfUser != nil {
+					r.Use(withVehiclesPrime(&primeForward{fw: d.StateForward, groupOf: d.GroupOfUser}))
 				}
 				if d.ReceiptsSignedIn != nil {
 					r.Use(withReceiptsSignIn(d.ReceiptsSignedIn))

@@ -14,6 +14,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/apohor/rivolt/internal/api"
+	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/fence"
 	"github.com/apohor/rivolt/internal/forward"
 	"github.com/apohor/rivolt/internal/leases"
@@ -31,6 +32,7 @@ type forwardRunner struct {
 	accounts rivian.AccountRegistry
 	monitors *rivian.MonitorRegistry
 	receipts receiptsSyncer // nil when receipts are not wired on this pod
+	db       *sql.DB        // the vehicles table vehicles_prime fills; nil: the kind answers 400
 	logger   *slog.Logger
 }
 
@@ -59,6 +61,8 @@ func (r *forwardRunner) Run(ctx context.Context, kind forward.Kind, user, group 
 		return r.liveDrive(ctx, user, group, args)
 	case forward.KindReceiptsSync:
 		return r.receiptsSync(ctx, user)
+	case forward.KindVehiclesPrime:
+		return r.vehiclesPrime(ctx, user)
 	}
 	return forward.Result{Status: 501, Class: "not_implemented"}, nil
 }
@@ -190,6 +194,24 @@ func (r *forwardRunner) freshState(ctx context.Context, user, group string, args
 	return api.ServeFreshState(ctx, c, mon, hasSession, a.VehicleID, time.Duration(a.MaxAgeMS)*time.Millisecond), nil
 }
 
+// vehiclesPrime is the vehicle lookup right after a sign-in on a pod that does not hold the user's group: adopt the user's session here (the
+// same step as the login nudge), then look the vehicles up under the forward runner's permit. The runner was admitted on a held lease.
+func (r *forwardRunner) vehiclesPrime(ctx context.Context, user string) (forward.Result, error) {
+	uid, err := uuid.Parse(user)
+	if err != nil || r.db == nil || r.accounts == nil {
+		return forward.Result{Status: 400, Class: "bad_request"}, nil
+	}
+	if res, err := r.adopt(ctx, user); err != nil || res.Status != 200 {
+		return res, err
+	}
+	acct := r.accounts.For(uid)
+	if acct == nil {
+		return forward.Result{Status: 503, Class: "not_owner", Body: json.RawMessage(`{}`)}, nil
+	}
+	// Request-pool rules: the user rides in the context, or the upsert would run for nobody.
+	return api.ServeVehiclesPrime(auth.WithUser(ctx, uid), acct, r.db, uid, r.logger), nil
+}
+
 func (r *forwardRunner) adopt(ctx context.Context, user string) (forward.Result, error) {
 	uid, err := uuid.Parse(user)
 	if err != nil || r.secrets == nil || r.accounts == nil || r.monitors == nil {
@@ -266,7 +288,7 @@ func startForward(ctx context.Context, logger *slog.Logger, appMetrics *metrics.
 			Signer:  signer,
 			Redis:   rc,
 			Leases:  leaseView,
-			Runner:  &forwardRunner{store: store, secrets: secretsStore, accounts: accounts, monitors: monitors, receipts: syncerOrNil(receiptSyncer), logger: logger},
+			Runner:  &forwardRunner{store: store, secrets: secretsStore, accounts: accounts, monitors: monitors, receipts: syncerOrNil(receiptSyncer), db: pool, logger: logger},
 			Metrics: fm,
 			Logger:  logger,
 		})

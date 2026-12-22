@@ -27,6 +27,9 @@ const (
 	// (Spec.Sealed): the destination is never readable in Redis, not even for the 5 s a reply lives there.
 	KindLiveDestination Kind = "live_destination"
 	KindLiveDrive       Kind = "live_drive" // one read of the owner's open drive for a vehicle (no Rivian call: the owner's monitor answers)
+	// KindVehiclesPrime is the vehicle lookup right after a Rivian sign-in, made by the owner of the user's group (the pod that took the sign-in
+	// holds no permit for the group). Args: none. The reply body is {"count": n}.
+	KindVehiclesPrime Kind = "vehicles_prime"
 )
 
 // Spec is what the allowlist holds for a kind.
@@ -69,7 +72,11 @@ var Kinds = map[Kind]Spec{
 			}
 			return ""
 		}},
-	KindLiveDrive: {Timeout: 4 * time.Second, DrainWait: 4 * time.Second, Retry: true, Validate: func(a json.RawMessage) (any, error) { return decodeArgs[LiveDriveArgs](a) }},
+	// vehicles_prime: the sign-in request waits for it. 8 s covers the owner's session load and monitor start plus one getUserInfo call (about
+	// 1-2 s when Rivian is healthy) with room for a slow answer, and keeps the whole sign-in inside the 30 s route deadline (the Rivian login
+	// itself is the slow part, and the drain wait is cut to 2 s). No retry: a second wait would double the time a user's sign-in hangs.
+	KindVehiclesPrime: {Timeout: 8 * time.Second, DrainWait: 2 * time.Second, Retry: false, Validate: func(a json.RawMessage) (any, error) { return decodeArgs[VehiclesPrimeArgs](a) }},
+	KindLiveDrive:     {Timeout: 4 * time.Second, DrainWait: 4 * time.Second, Retry: true, Validate: func(a json.RawMessage) (any, error) { return decodeArgs[LiveDriveArgs](a) }},
 }
 
 // ErrBadArgs: args that fail the kind's schema.
@@ -225,6 +232,11 @@ func (a *FreshStateArgs) validate() error {
 type AdoptArgs struct{}
 
 func (a *AdoptArgs) validate() error { return nil }
+
+// VehiclesPrimeArgs: nothing. The message's user and group are the whole content; no credential ever rides it (the owner loads the session itself).
+type VehiclesPrimeArgs struct{}
+
+func (a *VehiclesPrimeArgs) validate() error { return nil }
 
 // ReceiptsSyncArgs: nothing. The message's user and group are the whole content; no credential ever rides it.
 type ReceiptsSyncArgs struct{}

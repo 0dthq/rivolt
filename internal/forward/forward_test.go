@@ -55,6 +55,9 @@ func TestAllowlistAndSchemas(t *testing.T) {
 		{"live_drive needs a vehicle id", KindLiveDrive, `{}`, false},
 		{"live_destination takes the vehicle id only", KindLiveDestination, `{"vehicle_id":"v-1","name":"x"}`, false},
 		{"live_destination needs a vehicle id", KindLiveDestination, `{}`, false},
+		{"vehicles_prime", KindVehiclesPrime, `{}`, true},
+		{"vehicles_prime may not carry a credential", KindVehiclesPrime, `{"token":"x"}`, false},
+		{"vehicles_prime takes no user in its args", KindVehiclesPrime, `{"user":"x"}`, false},
 		{"receipts_sync", KindReceiptsSync, `{}`, true},
 		{"receipts_sync may not carry a credential", KindReceiptsSync, `{"token":"x"}`, false},
 		{"receipts_sync takes no user in its args", KindReceiptsSync, `{"user":"x"}`, false},
@@ -93,6 +96,9 @@ func TestAllowlistAndSchemas(t *testing.T) {
 		if spec.Timeout <= 0 || spec.Validate == nil {
 			t.Errorf("kind %s has no timeout or validator", k)
 		}
+	}
+	if Kinds[KindVehiclesPrime].Retry {
+		t.Error("vehicles_prime is waited on by a sign-in and never retried")
 	}
 	if Kinds[KindAdopt].Retry {
 		t.Error("adopt is best effort and never retried")

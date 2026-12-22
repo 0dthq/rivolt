@@ -4,6 +4,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/apohor/rivolt/internal/crypto"
 	"github.com/apohor/rivolt/internal/db"
+	"github.com/apohor/rivolt/internal/forward"
 	"github.com/apohor/rivolt/internal/metrics"
 	"github.com/apohor/rivolt/internal/rivian"
 	"github.com/apohor/rivolt/internal/secrets"
@@ -78,5 +80,46 @@ func TestSignInReceiptsHookFiresForAnyVehicleCount(t *testing.T) {
 		if hook.Load() != 1 {
 			t.Errorf("%d vehicles: receipts hook fired %d times, want 1", len(vehicles), hook.Load())
 		}
+	}
+}
+
+// A sign-in on a pod that does not hold the user's group takes the vehicle count from the group's owner, as the route mounts it
+// (withVehiclesPrime): the pod makes no Rivian call of its own, no vehicle row is written here, and an owner that stays silent leaves the count
+// at -1 with the sign-in itself still a 200.
+func TestSignInForwardsTheVehicleLookupToTheOwner(t *testing.T) {
+	ctx, pool := openFunnelDB(t)
+	store := secrets.New(pool, crypto.NoopSealer{})
+	owned, _ := json.Marshal(vehiclesPrimeWire{Count: 2})
+	for _, tc := range []struct {
+		name string
+		res  forward.Result
+		want float64
+	}{
+		{"owner answers", forward.Result{Status: 200, Body: owned}, 2},
+		{"owner silent", forward.UnavailableResult(), -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			uid, err := db.EnsureUser(ctx, pool, "prime-"+uuid.NewString()[:8])
+			if err != nil {
+				t.Fatal(err)
+			}
+			mock := rivian.NewMock()
+			mock.SetVehicles([]rivian.Vehicle{{ID: "veh-prime", Name: "Blue", Model: "R1S"}})
+			reg := rivian.NewMockAccountRegistry(func(uuid.UUID) *rivian.MockClient { return mock })
+			fw := &primeFake{res: tc.res}
+			var nudges atomic.Int32
+			h := withSignInNudge(func(context.Context, uuid.UUID) { nudges.Add(1) })(
+				withVehiclesPrime(newPrimeForward(fw, "g1", true))(handleRivianLogin(reg, store, nil, nil, pool, metrics.New(), nil)))
+			code, out := postJSON(t, ctx, func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }, uid, rivianLoginReq{Email: "d@example.invalid", Password: "pw"})
+			if code != http.StatusOK || out["vehicle_count"] != tc.want {
+				t.Fatalf("login = %d %v, want 200 with vehicle_count %v", code, out, tc.want)
+			}
+			if len(fw.calls) != 1 || fw.calls[0].Kind != forward.KindVehiclesPrime {
+				t.Errorf("forwarded calls = %+v, want one vehicles_prime", fw.calls)
+			}
+			if n := vehicleRows(t, ctx, pool, uid); n != 0 {
+				t.Errorf("this pod wrote %d vehicle rows, want 0 (the owner does)", n)
+			}
+		})
 	}
 }
