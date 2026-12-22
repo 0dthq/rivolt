@@ -58,7 +58,7 @@ func TestPausedGated(t *testing.T) {
 		{"POST", "/api/trips/plan", true}, {"GET", "/api/ledger", true},
 		{"GET", "/api/trips/shares", false}, {"GET", "/api/trips/saved/abc/shares", true}, {"GET", "/api/trips/saved/abc", true}, {"DELETE", "/api/trips/shares/abc", false}, {"GET", "/api/battery-temp/v1", true},
 		{"DELETE", "/api/charges/abc", false}, {"DELETE", "/api/drives/x", false},
-		{"GET", "/api/export", false}, {"GET", "/api/data/backup", false}, {"DELETE", "/api/data/account", false},
+		{"GET", "/api/export", false}, {"POST", "/api/app/export", false}, {"GET", "/api/data/backup", false}, {"DELETE", "/api/data/account", false},
 		{"GET", "/api/auth/me", false}, {"GET", "/api/settings/units", false}, {"POST", "/api/billing/checkout", false},
 		{"GET", "/api/weekly-recap/unsubscribe", false}, {"POST", "/api/statement-email/unsubscribe", false}, {"GET", "/api/first-screen", true},
 		{"POST", "/api/drives/x/efficiency", true}, {"GET", "/api/demo", false}, {"POST", "/api/auth/logout", false}, {"GET", "/api/maps/tiles/x", false},

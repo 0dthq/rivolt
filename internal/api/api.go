@@ -2050,6 +2050,7 @@ func New(d Deps) http.Handler {
 			// drives, trips) + settings/profiles JSON. Never behind the
 			// Money tab; no secrets, no raw samples.
 			r.Get("/export", handleExport(d))
+			r.Post("/app/export", handleAppExport(d)) // the same for the iPhone app, on a step-up only
 			r.Post("/data/restore", handleDataRestore(d))
 			r.Delete("/data/sessions", handleDataReset(d))
 			r.Post("/data/delete-range", handleDataDeleteRange(d))

@@ -60,7 +60,7 @@ func TestAppWritesAreAllowedByTheServer(t *testing.T) {
 		method, p, _ := strings.Cut(key, " ")
 		allowed := false
 		for _, sp := range samplePaths(p) {
-			allowed = allowed || appWriteAllowed(method, sp)
+			allowed = allowed || appWriteAllowed(method, sp) || stepUpRouteFor(method, sp) != nil
 		}
 		if !allowed {
 			t.Errorf("the app sends %s but the server refuses it for an app token (add it to appWrites in its own PR, or fix the app)", key)
@@ -77,6 +77,7 @@ func TestAppWritesAreAllowedByTheServer(t *testing.T) {
 	for k := range appWrites {
 		entries = append(entries, k)
 	}
+	entries = append(entries, "POST /api/app/export", "POST /api/data/delete-range", "DELETE /api/data/account") // stepUpRoutes
 	entries = append(entries, "DELETE /api/auth/sessions/{x}", "PUT /api/vehicles/{id}/profile", "PUT /api/trips/saved/{id}", "POST /api/trips/saved/{id}/link", "POST /api/trips/saved/{id}/unlink", "POST /api/trips/saved/{id}/receipt")
 	sort.Strings(entries)
 	for _, e := range entries {

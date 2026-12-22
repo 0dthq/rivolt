@@ -81,6 +81,9 @@ func newStepUpRig(t *testing.T, providers ...string) *stepUpRig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := pool.ExecContext(ctx, `UPDATE users SET role = 'user' WHERE id = $1`, uid); err != nil { // the first user is made the admin
+		t.Fatal(err)
+	}
 	ss, err := sessions.New(pool, stepUpTestPepper)
 	if err != nil {
 		t.Fatal(err)
@@ -158,14 +161,23 @@ func (g *stepUpRig) begin(as caller, purpose string) *httptest.ResponseRecorder 
 	return g.do(as, "POST", "/api/auth/app/stepup", `{"purpose":"`+purpose+`","code_challenge":"`+appauth.Challenge(stepUpVerifier)+`"}`, nil)
 }
 
-func (g *stepUpRig) startURL() string {
+func (g *stepUpRig) startURL() string { return g.startURLFor(appauth.PurposeDeleteHistory) }
+
+func (g *stepUpRig) startURLFor(p appauth.Purpose) string {
 	g.t.Helper()
-	w := g.begin(appCaller(g.uid, g.phone), "delete_history")
+	w := g.begin(appCaller(g.uid, g.phone), string(p))
 	var resp stepUpResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || w.Code != 200 || !strings.HasPrefix(resp.StartURL, stepUpStartPath+"?start=") {
 		g.t.Fatalf("begin: %d %s", w.Code, w.Body)
 	}
 	return resp.StartURL
+}
+
+func (g *stepUpRig) acceptTerms() {
+	g.t.Helper()
+	if err := db.AcceptTerms(context.Background(), g.pool, g.uid, currentTermsVersion); err != nil {
+		g.t.Fatal(err)
+	}
 }
 
 func cookieNamed(w *httptest.ResponseRecorder, name string) *http.Cookie {
@@ -199,9 +211,11 @@ func (g *stepUpRig) confirm(browser *http.Cookie, form url.Values) *httptest.Res
 	return g.do(nil, "POST", stepUpFinishPath, form.Encode(), http.Header{"Content-Type": {"application/x-www-form-urlencoded"}}, browser)
 }
 
-func (g *stepUpRig) code() string {
+func (g *stepUpRig) code() string { return g.codeFor(appauth.PurposeDeleteHistory) }
+
+func (g *stepUpRig) codeFor(p appauth.Purpose) string {
 	g.t.Helper()
-	browser := cookieNamed(g.do(nil, "GET", g.startURL(), "", nil), stepUpCookie)
+	browser := cookieNamed(g.do(nil, "GET", g.startURLFor(p), "", nil), stepUpCookie)
 	g.signIn(browser, "one", g.uid)
 	w := g.confirm(browser, url.Values{"decision": {"allow"}, "consent": {g.su.ConsentToken(browser.Value)}})
 	u, _ := url.Parse(w.Header().Get("Location"))
@@ -428,21 +442,44 @@ func TestStepUpGate(t *testing.T) {
 	}
 }
 
-// With today's table the whole router refuses the app every action that needs a step-up, and offers no purpose.
-func TestStepUpOpensNothingYet(t *testing.T) {
+// The whole router, as it ships: the app's token alone gets none of these. The three the app can confirm say what is missing, the others are
+// refused, and the app is told which are which.
+func TestStepUpRoutesNeedACode(t *testing.T) {
 	g := newStepUpRig(t, "one")
+	g.acceptTerms()
 	app := appCaller(g.uid, g.phone)
-	for _, rt := range [][2]string{{"POST", "/api/data/delete-range"}, {"DELETE", "/api/data/account"}, {"POST", "/api/auth/sessions/revoke-others"},
-		{"DELETE", "/api/auth/passkeys/" + uuid.NewString()}, {"POST", "/api/app/export"}} {
-		w := g.do(app, rt[0], rt[1], "{}", http.Header{stepUpHeader: {"x.y"}})
-		if !denied(w) {
-			t.Errorf("%s %s: %d %s", rt[0], rt[1], w.Code, w.Body)
+	for _, c := range []struct{ method, path, body, want string }{
+		{"POST", "/api/app/export", `{"format":"zip"}`, stepUpRequired},
+		{"POST", "/api/data/delete-range", `{"before":"2020-01","confirm":true}`, stepUpRequired},
+		{"DELETE", "/api/data/account", `{"confirm":"delete my account"}`, stepUpRequired},
+		{"POST", "/api/auth/sessions/revoke-others", "{}", appWriteDenied},
+		{"DELETE", "/api/auth/passkeys/" + uuid.NewString(), "{}", appWriteDenied},
+		{"GET", "/api/export", "", appWriteDenied},
+		{"GET", "/api/data/backup", "", appWriteDenied},
+	} {
+		h := http.Header{"Content-Type": {"application/json"}}
+		if w := g.do(app, c.method, c.path, c.body, h); w.Code != 403 || !strings.Contains(w.Body.String(), c.want) {
+			t.Errorf("%s %s: %d %s, want 403 %s", c.method, c.path, w.Code, w.Body, c.want)
+		}
+		if c.want != stepUpRequired {
+			continue
+		}
+		h[stepUpHeader] = []string{"made-up." + stepUpVerifier}
+		if w := g.do(app, c.method, c.path, c.body, h); w.Code != 403 || !strings.Contains(w.Body.String(), stepUpInvalid) {
+			t.Errorf("%s %s with a made-up code: %d %s", c.method, c.path, w.Code, w.Body)
 		}
 	}
-	if w := g.begin(app, "delete_account"); w.Code != 400 {
-		t.Errorf("begin: %d %s", w.Code, w.Body)
+	if countRows(context.Background(), t, g.pool, `SELECT count(*) FROM users WHERE id = $1`, g.uid) != 1 {
+		t.Fatal("the account is gone")
 	}
-	if w := g.do(nil, "GET", "/api/app/config", "", nil); w.Code != 200 || strings.Contains(w.Body.String(), "step_up") {
-		t.Errorf("config: %d %s", w.Code, w.Body)
+	if w := g.begin(app, "passkey_remove"); w.Code != 400 {
+		t.Errorf("begin for an action the app may not do yet: %d %s", w.Code, w.Body)
+	}
+	w := g.do(nil, "GET", "/api/app/config", "", nil)
+	var cfg struct {
+		StepUp []string `json:"step_up"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &cfg); err != nil || strings.Join(cfg.StepUp, ",") != "export,delete_history,delete_account" {
+		t.Errorf("config: %d %v (%v)", w.Code, cfg.StepUp, err)
 	}
 }

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/appauth"
 	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/sessions"
 )
@@ -22,6 +24,14 @@ func deleteReq(body, contentType string, mut func(*http.Request) *http.Request) 
 		r = mut(r)
 	}
 	return r
+}
+
+// appSteppedUp makes a request the app's, with a step-up spent for p.
+func appSteppedUp(p appauth.Purpose) func(*http.Request) *http.Request {
+	return func(r *http.Request) *http.Request {
+		ctx := context.WithValue(r.Context(), stepUpKey{}, p)
+		return r.WithContext(auth.WithSession(ctx, auth.SessionRef{ID: uuid.New(), Kind: sessions.KindApp}))
+	}
 }
 
 // A deletion request must be a deliberate one: a JSON body that says "delete my account", from a browser session that is
@@ -59,6 +69,9 @@ func TestAccountDeleteRefusal(t *testing.T) {
 		{"the app's token", deleteReq(ok, "application/json", func(r *http.Request) *http.Request {
 			return r.WithContext(auth.WithSession(r.Context(), auth.SessionRef{ID: uuid.New(), Kind: sessions.KindApp}))
 		}), 403, "not_available_from_the_app"},
+		{"the app after a sign-in for something else", deleteReq(ok, "application/json", appSteppedUp(appauth.PurposeExport)), 403, "not_available_from_the_app"},
+		{"the app after a sign-in for this", deleteReq(ok, "application/json", appSteppedUp(appauth.PurposeDeleteAccount)), 0, ""},
+		{"the same, without the words", deleteReq(`{"confirm":"yes"}`, "application/json", appSteppedUp(appauth.PurposeDeleteAccount)), 400, "confirmation_required"},
 	} {
 		code, reason := accountDeleteRefusal(c.req)
 		if code != c.code || reason != c.reason {
@@ -91,8 +104,8 @@ func TestAccountDeleteHandlerChecksBeforeTheDatabase(t *testing.T) {
 	}
 }
 
-// The app's token never deletes an account: the write list refuses the route before the handler, and the handler refuses it
-// too (people are sent to the web page to delete).
+// The app's token alone never deletes an account: the write list refuses the route before the handler, and the handler refuses it
+// too. The app needs a fresh sign-in for it (stepup_gate.go).
 func TestAccountDeleteIsNotOnTheAppWriteList(t *testing.T) {
 	if appWrites["DELETE /api/data/account"] {
 		t.Fatal("DELETE /api/data/account is on the app write allowlist")
@@ -124,8 +137,8 @@ func TestAuditUserHash(t *testing.T) {
 	}
 }
 
-// The phone never wipes history: "delete older history" and a single charge's or drive's delete are web only (the iPhone opens the web
-// page instead), so a leaked app token cannot destroy data.
+// The app's token alone never wipes history, so a leaked one cannot destroy data: "delete older history" needs a fresh sign-in
+// (stepup_gate.go), and a single charge's or drive's delete and the full reset are web only.
 func TestHistoryDeletesAreNotOnTheAppWriteList(t *testing.T) {
 	for _, k := range []string{"POST /api/data/delete-range", "DELETE /api/charges/x", "DELETE /api/drives/x", "DELETE /api/data/sessions"} {
 		if appWrites[k] {

@@ -30,9 +30,6 @@ type stepUpRoute struct {
 	check func(d Deps, w http.ResponseWriter, r *http.Request, body []byte) bool
 }
 
-// stepUpRoutes is the whole table. An action the app may not do yet is not here, and is refused.
-var stepUpRoutes []stepUpRoute
-
 // stepUpHeader carries "<code>.<verifier>". A header, so that strict bodies stay strict. Never logged.
 const stepUpHeader = "X-Rivolt-Step-Up"
 

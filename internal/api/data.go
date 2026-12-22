@@ -23,6 +23,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/appauth"
 	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/charges"
 	"github.com/apohor/rivolt/internal/db"
@@ -1327,33 +1328,20 @@ func handleDataReset(d Deps) http.HandlerFunc {
 // works for every plan. The cutoff is a whole month, never later than the current one, so the archive's monthly objects are never cut
 // in half. Same order as handleDataReset: samples, archive, then drives and charges.
 func handleDataDeleteRange(d Deps) http.HandlerFunc {
-	type req struct {
-		Before  string `json:"before"`
-		Confirm bool   `json:"confirm"`
-	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		uid, ok := auth.UserFromContext(r.Context())
 		if !ok || uid == uuid.Nil {
 			http.Error(w, "unauthenticated", http.StatusUnauthorized)
 			return
 		}
-		var in req
+		var in deleteRangeRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil {
 			http.Error(w, "bad body", http.StatusBadRequest)
 			return
 		}
-		cutoff, err := time.Parse("2006-01", in.Before)
+		cutoff, err := in.cutoff(time.Now())
 		if err != nil {
-			http.Error(w, `"before" must be a month, like 2026-07`, http.StatusBadRequest)
-			return
-		}
-		now := time.Now().UTC()
-		if cutoff.After(time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)) {
-			http.Error(w, `"before" cannot be after the current month`, http.StatusBadRequest)
-			return
-		}
-		if !in.Confirm {
-			http.Error(w, `"confirm": true is required`, http.StatusBadRequest)
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		ds, cs, ss := d.Drives.For(uid), d.Charges.For(uid), d.Samples.For(uid)
@@ -1366,6 +1354,10 @@ func handleDataDeleteRange(d Deps) http.HandlerFunc {
 		if err := histfloor.Raise(ctx, d.DB, uid, cutoff); err != nil { // before the deletes, as in the reset
 			serverError(w, r, "delete floor", err)
 			return
+		}
+		if steppedUp(r.Context(), appauth.PurposeDeleteHistory) {
+			d.mailAccountAction(ctx, d.accountAddress(ctx, uid), uid, "Older Rivolt history is being deleted",
+				"The iPhone app was used, after a sign-in to your account, to delete your drives and charges from before "+cutoff.Format("January 2006")+". This can't be undone.")
 		}
 		samplesN, err := ss.DeleteBefore(ctx, cutoff)
 		if err != nil {
@@ -1424,30 +1416,13 @@ func handleDataAccountDelete(d Deps) http.HandlerFunc {
 		}
 		// System pool for the whole account deletion (RLS policy): the last-admin count spans users, and the cascade, the Sign in
 		// with Apple revocation and the identity-provider cleanup act on the account as a whole, not as one request's rows.
-		if d.sysDB() == nil {
-			http.Error(w, "db unavailable", http.StatusServiceUnavailable)
+		if !lastAdminMayGo(d, w, r, uid) {
 			return
 		}
-		// Last-admin guard. An admin can self-delete only if there's
-		// at least one other admin — otherwise the install ends up
-		// with no admin and recovery requires direct DB access.
-		role, rerr := db.RoleFor(r.Context(), d.sysDB(), uid)
-		if rerr != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": rerr.Error()})
-			return
-		}
-		if role == "admin" {
-			n, cerr := db.CountAdmins(r.Context(), d.sysDB())
-			if cerr != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": cerr.Error()})
-				return
-			}
-			if n <= 1 {
-				writeJSON(w, http.StatusConflict, map[string]any{
-					"error": "cannot delete the last admin — promote another user first",
-				})
-				return
-			}
+		// Read now: the address goes with the account.
+		var mailTo string
+		if steppedUp(r.Context(), appauth.PurposeDeleteAccount) {
+			mailTo = d.accountAddress(r.Context(), uid)
 		}
 		// Resolve username for IdP cleanup before cascade delete.
 		var username string
@@ -1482,6 +1457,8 @@ func handleDataAccountDelete(d Deps) http.HandlerFunc {
 		if d.Logger != nil {
 			d.Logger.Info("account deleted", "user_hash", auditUserHash(d.AuditKey, uid), "actor", accountActor(r), "idp", idpStatus)
 		}
+		d.mailAccountAction(delCtx, mailTo, uid, "Your Rivolt account was deleted",
+			"Your Rivolt account and its data were deleted from the iPhone app, after a sign-in to your account. An App Store subscription isn't part of the account: cancel it in the iPhone's Settings.")
 		// Clear the session cookie so the next request from this
 		// browser is unauthenticated. The session row was already
 		// cascaded out of `sessions` by DeleteUser; this just stops

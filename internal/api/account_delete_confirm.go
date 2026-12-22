@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/appauth"
 	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/sessions"
 )
@@ -24,15 +25,19 @@ const accountDeleteConfirm = "delete my account"
 
 // accountDeleteRefusal checks a deletion request before anything is looked up or removed. It returns the status and a
 // machine-readable reason, or 0 when the request may proceed. Order: the actor (not an admin viewing as the user, not the
-// iPhone app's token: the app sends people to the web page to delete), then a cross-site browser request, then the form of
-// the request (JSON, with the confirmation).
+// iPhone app's token unless a fresh sign-in was spent on exactly this, stepup_gate.go), then accountDeleteForm.
 func accountDeleteRefusal(r *http.Request) (int, string) {
 	if auth.IsImpersonating(r.Context()) {
 		return http.StatusForbidden, "not_available_while_viewing_as_another_user"
 	}
-	if ref, ok := auth.SessionFromContext(r.Context()); ok && ref.Kind == sessions.KindApp {
+	if ref, ok := auth.SessionFromContext(r.Context()); ok && ref.Kind == sessions.KindApp && !steppedUp(r.Context(), appauth.PurposeDeleteAccount) {
 		return http.StatusForbidden, "not_available_from_the_app"
 	}
+	return accountDeleteForm(r, r.Body)
+}
+
+// accountDeleteForm checks the request itself: not a cross-site browser request, and a JSON body with the confirmation.
+func accountDeleteForm(r *http.Request, in io.Reader) (int, string) {
 	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 		return http.StatusForbidden, "cross_site_request"
 	}
@@ -42,7 +47,7 @@ func accountDeleteRefusal(r *http.Request) (int, string) {
 	var body struct {
 		Confirm string `json:"confirm"`
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1024))
+	dec := json.NewDecoder(http.MaxBytesReader(nil, io.NopCloser(in), 1024))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&body); err != nil || body.Confirm != accountDeleteConfirm {
 		return http.StatusBadRequest, "confirmation_required"
