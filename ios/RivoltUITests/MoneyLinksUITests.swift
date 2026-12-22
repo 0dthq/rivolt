@@ -72,7 +72,7 @@ final class MoneyLinksUITests: XCTestCase {
     func testTheLeaseIsChangedInSettings() {
         let app = launch()
         XCTAssertTrue(app.buttons["Money"].firstMatch.waitForExistence(timeout: 20))
-        app.buttons["Account"].firstMatch.tap()
+        app.buttons["settings-button"].firstMatch.tap()
         let row = app.buttons["Lease"].firstMatch
         XCTAssertTrue(scroll(app, to: row), "Settings lists the lease")
         row.tap()
