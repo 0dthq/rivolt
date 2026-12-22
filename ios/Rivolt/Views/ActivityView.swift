@@ -74,6 +74,12 @@ struct ActivityView: View {
                 await loadEfficiency(force: reread)
             }
             .task { if vehicles.isEmpty { vehicles = (try? await state.client.vehicles()) ?? [] } }
+            // A price set on a charge's page: the list (its charge and drive costs) is read again, the map's and efficiency's too when open.
+            .task(id: state.pricingRevision) {
+                guard state.pricingRevision > 0 else { return }
+                await load(force: true)
+                await loadMap(force: true)
+            }
             // A tapped charging-done notification: open that charge's page once the month is loaded. Not in the month on screen: just the list.
             .task(id: "\(state.notifications.pendingRoute.map { "\($0)" } ?? "")|\(model.response?.charges.count ?? -1)") { openNotifiedCharge() }
             // App Store screenshots only: open the first drive or charge of the month once the list is there.

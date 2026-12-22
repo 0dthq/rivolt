@@ -107,12 +107,13 @@ func TestChargingRatePatchThroughTheRouter(t *testing.T) {
 	if rec := send(sessions.KindApp, "PATCH", "/api/settings/charging", `{"flat_rate": true}`); rec.Code != http.StatusBadRequest {
 		t.Errorf("app PATCH of another field: %d, want 400", rec.Code)
 	}
-	// Not the app's: the full overwrite, applying a rate to past charges, one charge's price, the flat-rate switch and the planner
+	// Not the app's: the full overwrite, applying a rate to past charges, the flat-rate switch and the planner
 	// favorites. (The price book, its reset, the off-peak schedule and the planner defaults are the app's since Oct 26.)
 	for _, c := range [][2]string{
 		{"PUT", "/api/settings/charging"},
 		{"POST", "/api/charges/apply-rate"},
-		{"PATCH", "/api/charges/" + uuid.NewString() + "/pricing"},
+		{"PATCH", "/api/charges/" + uuid.NewString() + "/pricing/"},
+		{"PUT", "/api/charges/" + uuid.NewString() + "/pricing"},
 		{"PUT", "/api/settings/planner/favorites"},
 		{"POST", "/api/settings/charging/networks"},
 		{"DELETE", "/api/settings/charging/networks"},
@@ -130,6 +131,8 @@ func TestChargingRatePatchThroughTheRouter(t *testing.T) {
 		{"PUT", "/api/settings/charging/networks"},
 		{"POST", "/api/settings/charging/networks/reset"},
 		{"PUT", "/api/settings/planner"},
+		{"PATCH", "/api/charges/" + uuid.NewString() + "/pricing"}, // one charge's price (Dec 22: the app does not send the person to the web)
+		{"POST", "/api/charges/" + uuid.NewString() + "/pricing/confirm"},
 	} {
 		if rec := send(sessions.KindApp, c[0], c[1], `{}`); denied(rec) {
 			t.Errorf("app %s %s was refused by the write list", c[0], c[1])

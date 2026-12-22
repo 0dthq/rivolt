@@ -511,6 +511,21 @@ actor APIClient {
         try await request("GET", "/api/charges?limit=5000&vehicle_id=\(queryValue(vehicleID))")
     }
 
+    /// One charge's stored price and how the ledger reads it, for the pricing editor.
+    func chargePriceRow(id: String) async throws -> ChargePriceRow {
+        try await request("GET", "/api/charges/\(pathID(id))")
+    }
+
+    /// Sets or clears one charge's price (the web's Pricing card sends the same body). 204 on success; 409 while the charge is still in progress.
+    func setChargePricing(id: String, patch: ChargePricingPatch) async throws {
+        let _: Empty = try await request("PATCH", "/api/charges/\(pathID(id))/pricing", body: patch)
+    }
+
+    /// Confirms the auto-detected network as it is; the answer is the charge. 409 when there is no estimate to confirm.
+    func confirmChargePricing(id: String) async throws -> ChargePriceRow {
+        try await request("POST", "/api/charges/\(pathID(id))/pricing/confirm")
+    }
+
     /// One charge's row, read once on its screen: where it happened and the numbers on its session card (ChargeRow).
     func chargeRow(id: String) async throws -> ChargeRow {
         try await request("GET", "/api/charges/\(pathID(id))")
@@ -850,7 +865,7 @@ actor APIClient {
         long: Bool = false
     ) async throws -> (Data, HTTPURLResponse) {
         if demo, method != "GET", method != "HEAD" {
-            throw APIError.transport("The demo truck is read-only.")
+            throw APIError.transport(APIError.demoReadOnly)
         }
         guard let url = URL(string: path, relativeTo: baseURL) else {
             throw APIError.badURL
@@ -930,6 +945,8 @@ enum APIError: LocalizedError {
 
     /// The `error` the server sends with a 403 while the person must accept updated Terms.
     static let termsRequiredMessage = "terms_required"
+    /// The text of the refusal a demo session gets for any write (nothing is sent).
+    static let demoReadOnly = "The demo truck is read-only."
     /// The `reason` of a 402 `pro_required` from a paused account's data route (Fixtures/err_pro_required_paused.json).
     static let pausedReason = "paused"
 
@@ -1001,5 +1018,6 @@ extension APIClient: ChartsSource {}
 extension APIClient: ChargeSamplesSource {}
 extension APIClient: ParkedSeriesSource {}
 extension APIClient: ChargeRowSource {}
+extension APIClient: ChargePricingSource {}
 extension APIClient: ChargingRatesSource {}
 extension APIClient: ChargingSettingsSource {}

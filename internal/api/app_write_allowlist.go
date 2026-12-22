@@ -49,8 +49,8 @@ var appWrites = map[string]bool{
 	// account's own and nothing else: no stored charge, price or statement is rewritten (a price book only prices future sessions
 	// and the planner's estimates), a leaked token can at worst set wrong numbers that the next write undoes, and each write is
 	// audited by group and field name (logSettingsWrite) and limited to 30 a minute per user. Not here, on purpose: applying a rate
-	// to past charges (POST /api/charges/apply-rate) and editing one charge's price, the full PUT /api/settings/charging, and the
-	// planner favorites. The flat-rate switch is the app's too (DA, Oct 26), through its own route only: the PATCH still refuses it.
+	// to past charges (POST /api/charges/apply-rate), the full PUT /api/settings/charging, and the planner favorites. (One
+	// charge's price is the app's since Dec 22, by pattern: see appChargePricingPath.) The flat-rate switch is the app's too (DA, Oct 26), through its own route only: the PATCH still refuses it.
 	"PUT /api/settings/charging/offpeak":         true, // the off-peak schedule: windows of the week with their own rate
 	"PUT /api/settings/charging/flat-rate":       true, // "my rate is flat": stops the off-peak estimates (a bool; nothing stored is re-priced)
 	"PUT /api/settings/charging/networks":        true, // the fast-charging price book (replaced wholesale)
@@ -170,6 +170,53 @@ func appVehicleProfilePath(p string) bool {
 	return id != "." && id != ".."
 }
 
+// chargePricingPath reports whether p is exactly /api/charges/{id}/pricing (confirm=false) or /api/charges/{id}/pricing/confirm
+// (confirm=true) with {id} one charge id: 1 to 128 of letters, digits, dash, underscore, dot and colon (a Rivian, imported or
+// demo id; never a slash, so no other route and no traversal). Whose charge it is stays the store's decision (scoped by user,
+// another user's id is a 404).
+func chargePricingPath(p string) (confirm, ok bool) {
+	rest, ok := strings.CutPrefix(p, "/api/charges/")
+	if !ok {
+		return false, false
+	}
+	id, tail, found := strings.Cut(rest, "/")
+	if !found || id == "" || len(id) > 128 || id == "." || id == ".." {
+		return false, false
+	}
+	for _, c := range id {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_', c == '.', c == ':':
+		default:
+			return false, false
+		}
+	}
+	switch tail {
+	case "pricing":
+		return false, true
+	case "pricing/confirm":
+		return true, true
+	}
+	return false, false
+}
+
+// appChargePricingPath: the phone may set or clear one charge's price (PATCH .../pricing: a per-kWh rate, a total paid, free, or a
+// network's rate) and confirm its auto-detected network (POST .../pricing/confirm). Owner, Dec 22: the app does not send the person to
+// the web for this. Both change only that one charge of the caller's own (another user's id is a 404), delete nothing, and are what the
+// web sends; a charge still in progress is refused (409). What a leaked token can do: re-price the account's charges one request at a
+// time, which changes the Money and drive-cost figures. A new price can be set again, but a price saved over a Rivian-billed or
+// auto-detected one replaces its source and estimate and is not restored by pricing again (charges.Store.UpdatePricing). There is no
+// limit beyond what the router already applies to writes; the web cookie has the same exposure.
+func appChargePricingPath(method, p string) bool {
+	confirm, ok := chargePricingPath(p)
+	if !ok {
+		return false
+	}
+	if confirm {
+		return method == http.MethodPost
+	}
+	return method == http.MethodPatch
+}
+
 // appWriteAllowed is the whole list: the exact routes in appWrites, signing one device out by its id, turning one trip link off by its
 // id, a vehicle's profile, and a saved trip by its id.
 func appWriteAllowed(method, p string) bool {
@@ -177,7 +224,8 @@ func appWriteAllowed(method, p string) bool {
 		(method == http.MethodDelete && appSessionRevokePath(p)) ||
 		(method == http.MethodDelete && appTripShareRevokePath(p)) ||
 		(method == http.MethodPut && appVehicleProfilePath(p)) ||
-		appSavedTripPath(method, p)
+		appSavedTripPath(method, p) ||
+		appChargePricingPath(method, p)
 }
 
 // appWriteDenied is the text of the refusal; tests look for it.

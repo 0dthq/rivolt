@@ -8,6 +8,8 @@ struct ChargeDetailSections: View {
     let charge: ActivityCharge
     /// The charge's row once the screen has read it (shared with the map).
     let row: ChargeRow?
+    /// Called with the charge as the server now has it priced, so the screen's Cost tile follows.
+    var onPriced: (ActivityCharge) -> Void = { _ in }
     var calendar: Calendar = .current
 
     @Environment(AppState.self) private var state
@@ -19,7 +21,7 @@ struct ChargeDetailSections: View {
         VStack(alignment: .leading, spacing: 12) {
             ChargeCurveCard(phase: model.phase, charge: charge, calendar: calendar)
             ChargeSessionCard(charge: charge, insights: ChargeInsights.compute(charge, samples: model.samples, row: row))
-            ChargePricingCard(charge: charge, serverURL: state.serverURL)
+            ChargePricingCard(charge: charge, onPriced: onPriced)
         }
         .task(id: charge.id) { await model.load(source: state.client, charge: charge) }
         // One of the places Rivolt asks for an App Store rating (see `ReviewPrompt.Moment`): a finished charge's detail, after the person has had a few seconds to look.

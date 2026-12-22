@@ -16,6 +16,8 @@ struct ActivityDetailView: View {
     @State private var driveDetail = DriveDetailModel()
     /// A charge's row, read once for its map and its session card.
     @State private var chargeRow = ChargeRowModel()
+    /// The charge with the price just set on this screen; the list's own copy is read again by the Activity screen behind.
+    @State private var repriced: ActivityCharge?
     @State private var sharing: ActivityDrive?
     /// The trimmed route for the share sheet's map, kept with the drive it belongs to (this screen is reused across drives).
     @State private var postcard: (id: String, segments: [String])?
@@ -43,7 +45,7 @@ struct ActivityDetailView: View {
                 out.insert(regen, at: (out.firstIndex { $0.id == "energy" }).map { $0 + 1 } ?? out.count)
             }
             return out
-        case .charge(let c): return ActivityLogic.tiles(c)
+        case .charge(let c): return ActivityLogic.tiles(repriced?.id == c.id ? repriced ?? c : c)
         }
     }
 
@@ -84,7 +86,7 @@ struct ActivityDetailView: View {
                 if case .drive(let d) = item {
                     DriveTimelineCard(drive: d, phase: driveDetail.phase, data: driveDetail.timeline, calendar: calendar, onCursor: { scrub = $0 })
                 }
-                if case .charge(let c) = item { ChargeDetailSections(charge: c, row: chargeRow.phase.row, calendar: calendar) }
+                if case .charge(let c) = item { ChargeDetailSections(charge: repriced?.id == c.id ? repriced ?? c : c, row: chargeRow.phase.row, onPriced: { repriced = $0 }, calendar: calendar) }
             }
             .padding(.horizontal, 4 * Theme.unit).padding(.vertical, 4 * Theme.unit)
         }

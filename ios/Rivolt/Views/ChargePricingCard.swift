@@ -17,7 +17,7 @@ enum ChargePricing {
         let advice: String?
         switch line.tone {
         case .missing: advice = "This charge has no price yet."
-        case .estimate: advice = "This is an estimate. Confirm the network or enter the real price on the web."
+        case .estimate: advice = "This is an estimate. Confirm the network or enter the real price."
         case .billed, .free: advice = nil
         }
         return Summary(cost: line, rate: ChargeInsights.costPerKwh(c), source: source(c), network: network, advice: advice)
@@ -37,17 +37,45 @@ enum ChargePricing {
     }
 }
 
-/// A read-only summary of the charge's price, with a link to edit it on the web (the app doesn't change prices).
+/// The charge's price and what to do about it, on the phone: confirm an auto-detected network, change it, or set the price yourself
+/// (`ChargePricingEditor`). The same actions as the web's Pricing card; nothing here leaves the app.
 struct ChargePricingCard: View {
     let charge: ActivityCharge
-    /// The user's own Rivolt server: the page that edits the price.
-    let serverURL: URL
+    /// Called with the charge as the server now has it priced, so the screen's tiles follow.
+    var onPriced: (ActivityCharge) -> Void = { _ in }
+
+    @Environment(AppState.self) private var state
+    @State private var model = ChargePricingModel()
+    @State private var editing = false
+
+    var body: some View {
+        ChargePricingContent(charge: charge, model: model, isDemo: state.isDemo, onEdit: { editing = true }, onConfirm: confirm)
+            .task(id: charge.id) { await model.load(source: state.client, id: charge.id) }
+            .sheet(isPresented: $editing) {
+                ChargePricingEditor(charge: charge, model: model, onChanged: changed)
+                    .followsAppearance()
+            }
+    }
+
+    private func confirm() {
+        Task { await model.confirm(source: state.client, id: charge.id, onChanged: changed) }
+    }
+
+    private func changed(_ row: ChargePriceRow?) {
+        if let row { onPriced(charge.priced(by: row)) }
+        state.chargePricingChanged()
+    }
+}
+
+/// The card's drawing, apart from its environment so a test can render each state.
+struct ChargePricingContent: View {
+    let charge: ActivityCharge
+    let model: ChargePricingModel
+    var isDemo = false
+    let onEdit: () -> Void
+    let onConfirm: () -> Void
 
     private var summary: ChargePricing.Summary { ChargePricing.summary(charge) }
-
-    private var editURL: URL? {
-        URL(string: MoneyLink.charge(charge.id, pricing: true).path, relativeTo: serverURL)?.absoluteURL
-    }
 
     private func tone(_ t: ChargeCostLine.Tone) -> Color {
         switch t {
@@ -64,14 +92,108 @@ struct ChargePricingCard: View {
                 row("Cost", s.cost.text, color: tone(s.cost.tone))
                 if let rate = s.rate { row("Price per kWh", rate) }
                 row("Source", s.source + (s.network.map { " · \($0)" } ?? ""))
-                if let advice = s.advice { Text(advice).themeText(.subline, color: Theme.textTertiary) }
-                if let u = editURL {
-                    Link(destination: u) { Text("Edit pricing on the web ↗").themeText(.subline, color: Theme.accent).fontWeight(.medium) }
-                        .accessibilityLabel("Edit pricing on the web")
+                if let note = rateNote { Text(note).themeText(.subline, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true) }
+                if let advice = s.advice { Text(advice).themeText(.subline, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true) }
+                if let r = model.row, let state = r.networkState, !state.isEmpty { networkPanel(r, state: state) }
+                status
+                if isDemo {
+                    Text("The demo truck's prices can't be changed.").themeText(.subline, color: Theme.textTertiary)
+                } else {
+                    Button(action: onEdit) { Text("Edit price").frame(maxWidth: .infinity, minHeight: 44) }
+                        .buttonStyle(ThemeSecondaryButtonStyle())
+                        .accessibilityIdentifier("edit-price")
+                        .accessibilityHint("Set the rate or the total you paid for this charge")
                 }
             }
             .padding(4 * Theme.unit)
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// A session priced from the tracker's typical price, or waiting on the person's own rate: say so.
+    private var rateNote: String? {
+        guard let r = model.row else { return nil }
+        if r.costSourceEffective == "observed_estimate" {
+            return r.estimateMonth.flatMap { $0.isEmpty ? nil : "Estimate: typical price seen in \($0)." } ?? "Estimate: typical price seen for this kind of charger."
+        }
+        if r.needsRate == true {
+            let who = (charge.network ?? "").isEmpty ? "this network" : charge.network ?? ""
+            return "Waiting on your rate for \(who). Enter the rate you pay under Charging networks in Settings, or set this charge's price here."
+        }
+        return nil
+    }
+
+    // MARK: The auto-detected network
+
+    @ViewBuilder
+    private func networkPanel(_ r: ChargePriceRow, state: String) -> some View {
+        let cur = ChargePricingForm.currency(r.currency)
+        let unmatched = state == "needs_confirmation" && !(r.pricePerKwh > 0) && !(r.cost > 0)
+        if state == "confirmed" {
+            Label("Confirmed: \(r.network ?? "network")" + (r.pricePerKwh > 0 ? " · \(NumberText.money(r.pricePerKwh, cur, digits: 3))/kWh" : ""), systemImage: "checkmark.circle")
+                .themeText(.subline, color: Theme.textBody)
+                .accessibilityIdentifier("network-confirmed")
+        } else {
+            let strong = state == "needs_confirmation"
+            VStack(alignment: .leading, spacing: 6) {
+                if unmatched {
+                    Text("We couldn't match a network").themeText(.value, color: Theme.estimate)
+                    Text("Pick the one you charged at and Rivolt will price this session.").themeText(.subline, color: Theme.textTertiary)
+                    if !isDemo {
+                        Button(action: onEdit) { Text("Pick a network").frame(maxWidth: .infinity, minHeight: 44) }
+                            .buttonStyle(ThemeSecondaryButtonStyle())
+                    }
+                } else {
+                    Text(strong ? "Please confirm · estimated" : "Estimated").themeText(.label, color: strong ? Theme.estimate : Theme.textSecondary)
+                    Text("Priced as \(r.network ?? "this network") · \(NumberText.money(r.pricePerKwh, cur, digits: 3))/kWh"
+                         + (ChargePricingForm.rateBasisLabel(r.networkEvidence?.rateBasis).map { " (\($0))" } ?? "") + " · from location")
+                        .themeText(.value, color: Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
+                    Text("≈ \(NumberText.money(r.cost, cur)) over \(NumberText.fixed(r.energyAddedKwh, 1)) kWh").themeText(.subline, color: Theme.textBody)
+                    if let why = ChargePricingForm.whyLine(r.networkEvidence) { Text(why).themeText(.caption, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true) }
+                    if let c = r.networkConfidence { Text("Confidence \(Int((c * 100).rounded()))%").themeText(.caption, color: Theme.textTertiary) }
+                    if !isDemo {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) { confirmButton; changeButton }
+                            VStack(spacing: 8) { confirmButton; changeButton }
+                        }
+                    }
+                }
+            }
+            .padding(3 * Theme.unit)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.radiusInner, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radiusInner, style: .continuous).strokeBorder(strong ? Theme.estimate : Theme.borderStrong, lineWidth: 1))
+            .accessibilityIdentifier("network-estimate")
+        }
+    }
+
+    private var confirmButton: some View {
+        Button(action: onConfirm) { Text(model.isSaving ? "Confirming…" : "Confirm").frame(maxWidth: .infinity, minHeight: 44) }
+            .buttonStyle(ThemeButtonStyle())
+            .disabled(model.isSaving)
+            .accessibilityHint("Agree that this is the network you charged at")
+    }
+
+    private var changeButton: some View {
+        Button(action: onEdit) { Text("Change").frame(maxWidth: .infinity, minHeight: 44) }
+            .buttonStyle(ThemeSecondaryButtonStyle())
+            .disabled(model.isSaving)
+    }
+
+    // MARK: Status
+
+    @ViewBuilder
+    private var status: some View {
+        switch model.saveState {
+        case .idle, .saving:
+            EmptyView()
+        case .saved(let readBack):
+            Label(readBack ? "Saved. Money and Activity show the new price." : "Saved, but the new price couldn't be read back. Pull to refresh Activity to see it.", systemImage: "checkmark.circle")
+                .themeText(.subline, color: Theme.textBody)
+                .accessibilityIdentifier("pricing-saved")
+        case .failed(let e):
+            Label(e.message, systemImage: "exclamationmark.triangle").themeText(.subline, color: Theme.estimate)
+                .accessibilityIdentifier("pricing-error")
         }
     }
 
