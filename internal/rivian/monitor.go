@@ -501,8 +501,8 @@ type DCFCEstimate struct {
 // DCFCEstimator returns a typical-price estimate for a fast charge that
 // started at start, when the user has no rate for it. slug is the
 // detected network's, or "" to find the network at (lat, lon). ok=false
-// leaves the session unpriced. Wired for the live recorder only; `rivolt
-// reprice` never sets one.
+// leaves the session unpriced. Wired for the live recorder; `rivolt
+// reprice` uses it only with --estimate.
 type DCFCEstimator func(slug string, lat, lon float64, start time.Time) (DCFCEstimate, bool)
 
 // DCFCDetector detects and prices the network of a DC fast charge Rivian

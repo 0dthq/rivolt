@@ -115,8 +115,8 @@ func newDCFCDetector(archive *chargers.Archive, ss *settings.Store, store *charg
 // network (dcfcrates.ObservedRateAt), when the session started inside the
 // report's 12 months and the user's currency is USD. The Tesla range takes
 // the without-membership end unless the saved Tesla row says the user is a
-// member. Never used by `rivolt reprice`: only the live monitor registry
-// installs it, so a past session is never priced from a table. slug is the
+// member. `rivolt reprice` uses it only with --estimate, on a listed set of
+// charges. slug is the
 // detected network's; "" finds it from the position like newDCFCPricer.
 func newDCFCEstimator(archive *chargers.Archive, ss *settings.Store, onErr func(error)) rivian.DCFCEstimator {
 	return func(slug string, lat, lon float64, start time.Time) (rivian.DCFCEstimate, bool) {

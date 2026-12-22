@@ -24,9 +24,9 @@ import (
 	"github.com/apohor/rivolt/internal/settings"
 )
 
-// oneStationArchive serves a chargers archive with a single DC fast station
-// and returns it with the station's position.
-func oneStationArchive(t *testing.T, props map[string]any) (a *chargers.Archive, lat, lon float64) {
+// serveOneStation serves a chargers archive with a single DC fast station, at
+// any path, and returns the server's URL with the station's position.
+func serveOneStation(t *testing.T, props map[string]any) (url string, lat, lon float64) {
 	t.Helper()
 	tile := maptile.New(3500, 6000, 14)
 	at := tile.Bound().Center()
@@ -51,11 +51,17 @@ func oneStationArchive(t *testing.T, props map[string]any) (a *chargers.Archive,
 	file := append(append(pm.SerializeHeader(h), root...), gz.Bytes()...)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(file) }))
 	t.Cleanup(srv.Close)
-	a = chargers.New(srv.URL)
+	return srv.URL, at.Lat(), at.Lon()
+}
+
+func oneStationArchive(t *testing.T, props map[string]any) (a *chargers.Archive, lat, lon float64) {
+	t.Helper()
+	url, lat, lon := serveOneStation(t, props)
+	a = chargers.New(url)
 	if err := a.Reload(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	return a, at.Lat(), at.Lon()
+	return a, lat, lon
 }
 
 // A charge at a station whose network the user has no saved rate for is not

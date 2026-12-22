@@ -1,0 +1,177 @@
+//go:build integration
+
+package main
+
+import (
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/apohor/rivolt/internal/db"
+	"github.com/apohor/rivolt/internal/settings"
+	"github.com/apohor/rivolt/internal/testpg"
+)
+
+// reprice runs the command and returns its exit code and standard output.
+func reprice(t *testing.T, args ...string) (int, string) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = w
+	out := make(chan string)
+	go func() { b, _ := io.ReadAll(r); out <- string(b) }()
+	code := runReprice(args)
+	os.Stdout = old
+	_ = w.Close()
+	return code, <-out
+}
+
+// reprice --estimate on a real database: which rows get a typical price,
+// what is stored, and a restore that puts every column but updated_at (a trigger's) back.
+func TestRepriceEstimate(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	dsn := testpg.DSN(ctx, t)
+	pool, err := db.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	url, lat, lon := serveOneStation(t, map[string]any{"@id": "nrel/1", "name": "Mall", "ev_network": "eVgo Network", "dcfc_count": 4})
+	t.Setenv("DATABASE_URL", dsn)
+	t.Setenv("RIVOLT_REPAIR_DATABASE_URL", "")
+	t.Setenv("RIVOLT_TILES_BASE_URL", url)
+
+	sf := settings.NewFactory(pool)
+	user := func(name string) (uid, veh uuid.UUID) {
+		uid, err := db.EnsureUser(ctx, pool, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := pool.QueryRowContext(ctx, `INSERT INTO vehicles (user_id, rivian_vehicle_id) VALUES ($1, $2) RETURNING id`, uid, "veh-"+name).Scan(&veh); err != nil {
+			t.Fatal(err)
+		}
+		return uid, veh
+	}
+	in := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC) // inside the 2026-10 report's 12 months
+	charge := func(uid, veh uuid.UUID, at time.Time, latOff float64) string {
+		var id string
+		if err := pool.QueryRowContext(ctx, `
+			INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, source, energy_added_kwh, max_power_kw, lat, lon)
+			VALUES ($1, $2, $3, $4, $5, 'live', 50, 150, $6, $7) RETURNING id`,
+			uid, veh, uuid.NewString(), at, at.Add(30*time.Minute), lat+latOff, lon).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	row := func(id string) (s string) {
+		if err := pool.QueryRowContext(ctx, `SELECT (to_jsonb(c) - 'updated_at')::text FROM charges c WHERE id = $1`, id).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	idFile := func(ids ...string) string {
+		p := filepath.Join(t.TempDir(), "ids")
+		if err := os.WriteFile(p, []byte(strings.Join(ids, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	plainU, plainV := user("no-rate")
+	ratedU, ratedV := user("own-rate")
+	euroU, euroV := user("euro")
+	if err := settings.SetChargingNetworks(ctx, sf.For(ratedU), []settings.ChargingNetwork{{Name: "EVgo", Slug: "evgo", PricePerKWh: 0.41, Currency: "USD"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.SetChargingConfig(ctx, sf.For(euroU), settings.ChargingConfig{HomeCurrency: "EUR"}); err != nil {
+		t.Fatal(err)
+	}
+	typical := charge(plainU, plainV, in, 0)
+	own := charge(ratedU, ratedV, in, 0)
+	old := charge(plainU, plainV, in.AddDate(0, -3, 0), 0) // before the report
+	euro := charge(euroU, euroV, in, 0)
+	receipt := charge(plainU, plainV, in.Add(24*time.Hour), 0)
+	if _, err := pool.ExecContext(ctx, `UPDATE charges SET receipt_cost = 12 WHERE id = $1`, receipt); err != nil {
+		t.Fatal(err)
+	}
+	confirm := charge(plainU, plainV, in.Add(48*time.Hour), 0.0018) // about 200 m away
+	far := charge(plainU, plainV, in.Add(72*time.Hour), 0.01)
+
+	all := idFile(typical, own, old, euro, receipt, confirm, far)
+	code, out := reprice(t, "--detect", "--ids", all)
+	if code != 0 || !strings.Contains(out, typical+"  skipped: no saved rate for EVgo") {
+		t.Fatalf("without --estimate: exit %d\n%s", code, out)
+	}
+	code, out = reprice(t, "--detect", "--estimate", "--ids", all)
+	if code != 0 {
+		t.Fatalf("dry run: exit %d\n%s", code, out)
+	}
+	const noTypical = "  skipped: no saved rate, and no typical price for its network, date and currency"
+	for _, want := range []string{
+		"EVgo @ $0.636/kWh  [estimated 0.90]  typical price, 2026-10 report",
+		"EVgo @ $0.410/kWh  [estimated 0.90]\n",
+		old + noTypical, euro + noTypical,
+		receipt + "  skipped: has a Rivian receipt",
+		confirm + "  skipped: the network needs the user's confirmation",
+		far + "  skipped: no network detected (left for the user)",
+		"2 DC fast charges to re-price",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("dry run lacks %q\n%s", want, out)
+		}
+	}
+
+	two := idFile(typical, own)
+	before := map[string]string{typical: row(typical), own: row(own)}
+	_, out = reprice(t, "--detect", "--estimate", "--ids", two)
+	m := regexp.MustCompile(`re-price digest: ([0-9a-f]{64})`).FindStringSubmatch(out)
+	if m == nil {
+		t.Fatalf("no digest\n%s", out)
+	}
+	backup := filepath.Join(t.TempDir(), "backup.csv")
+	if code, out = reprice(t, "--detect", "--estimate", "--ids", two, "--apply", "--backup", backup, "--expect-sha", m[1]); code != 0 {
+		t.Fatalf("apply: exit %d\n%s", code, out)
+	}
+	for id, want := range map[string]string{
+		typical: "31.80 0.636 USD observed_estimate EVgo 2026-10 https://dcfctracker.com/reports/evgo estimated",
+		own:     "20.50 0.410 USD network_estimate EVgo - - estimated",
+	} {
+		var got string
+		if err := pool.QueryRowContext(ctx, `
+			SELECT concat_ws(' ', round(cost,2), round(price_per_kwh,3), currency, cost_source, network,
+			       COALESCE(estimate_month,'-'), COALESCE(estimate_url,'-'), network_state)
+			FROM charges WHERE id = $1`, id).Scan(&got); err != nil || got != want {
+			t.Errorf("stored %q (%v), want %q", got, err, want)
+		}
+	}
+
+	if code, out = reprice(t, "--restore-csv", backup); code != 0 || strings.Contains(out, "would refuse") {
+		t.Errorf("restore dry run: exit %d\n%s", code, out)
+	}
+	if code, out = reprice(t, "--restore-csv", backup, "--apply"); code != 0 {
+		t.Fatalf("restore: exit %d\n%s", code, out)
+	}
+	for id, was := range before {
+		if now := row(id); now != was {
+			t.Errorf("restore changed the row\nwas %s\nnow %s", was, now)
+		}
+	}
+	// A price the user set since is never overwritten.
+	if _, err := pool.ExecContext(ctx, `UPDATE charges SET cost = 9, cost_source = 'user' WHERE id = $1`, typical); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ = reprice(t, "--restore-csv", backup, "--apply"); code != 1 {
+		t.Errorf("restore over the user's own price: exit %d, want 1", code)
+	}
+}
