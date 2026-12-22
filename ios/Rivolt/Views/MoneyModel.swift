@@ -53,6 +53,10 @@ final class MoneyModel {
     @ObservationIgnored private var savingsCache: [String: Entry<LedgerSavings>] = [:]
     @ObservationIgnored private var confirmCache: Entry<[ConfirmCharge]>?
     @ObservationIgnored private var shownKey: String?
+    /// Moves on when a price, rate or schedule changes: an answer asked for before that is neither shown nor kept.
+    @ObservationIgnored private var generation = 0
+    /// The month the off-peak card shows.
+    @ObservationIgnored private var savingsShown: String?
 
     init(month: LedgerMonth? = nil, summary: LedgerSummary? = nil, previous: LedgerMonth? = nil, savings: LedgerSavings? = nil,
          confirm: [ConfirmCharge]? = nil, homeRateSet: Bool? = nil) {
@@ -62,6 +66,16 @@ final class MoneyModel {
         self.savings = savings
         self.confirm = confirm
         self.homeRateSet = homeRateSet
+    }
+
+    /// A price, a rate or the off-peak hours changed: every answer kept so far may be out of date, for every month and truck, so nothing
+    /// is reused. What is on screen stays until the next read answers.
+    func pricesChanged() {
+        generation += 1
+        months = [:]
+        summaries = [:]
+        savingsCache = [:]
+        confirmCache = nil
     }
 
     private static func fresh<T>(_ e: Entry<T>?, now: Date, force: Bool) -> T? {
@@ -81,6 +95,7 @@ final class MoneyModel {
         let tz = calendar.timeZone.identifier
         let scope = vehicleID ?? "all"
         let key = "\(scope)|\(ym)|\(tz)"
+        let asked = generation
         if shownKey != key {
             month = months[key]?.value
             previous = nil
@@ -96,7 +111,7 @@ final class MoneyModel {
         async let m = readMonth(source, ym, tz, vehicleID, key: key, now: now, force: force)
         async let s = readSummary(source, tz, vehicleID, key: summaryKey, now: now, force: force)
         let (mm, ss) = await (m, s)
-        guard shownKey == key else { return }
+        guard shownKey == key, asked == generation else { return }
         unavailable = false
         switch mm {
         case .success(let v): month = v; error = nil; limit = nil
@@ -115,22 +130,23 @@ final class MoneyModel {
         if let cur = month, cur.isCurrentMonth {
             let pk = "\(scope)|\(MoneyLogic.shift(ym, by: -1, calendar: calendar))|\(tz)"
             if case .success(let p) = await readMonth(source, MoneyLogic.shift(ym, by: -1, calendar: calendar), tz, vehicleID, key: pk, now: now, force: force),
-               shownKey == key {
+               shownKey == key, asked == generation {
                 previous = p
             }
         }
         // Only an empty month needs to know whether a home rate is set (its wording).
-        if let cur = month, (cur.receipts ?? []).isEmpty, cur.spend.total == 0, homeRateSet == nil {
-            if let r = try? await source.chargingRate(), shownKey == key { homeRateSet = (r.homePricePerKwh ?? 0) > 0 }
+        if let cur = month, (cur.receipts ?? []).isEmpty, cur.spend.total == 0, homeRateSet == nil || force {
+            if let r = try? await source.chargingRate(), shownKey == key, asked == generation { homeRateSet = (r.homePricePerKwh ?? 0) > 0 }
         }
     }
 
     private func readMonth(_ source: some MoneySource, _ ym: String, _ tz: String, _ vehicleID: String?, key: String,
                            now: Date, force: Bool) async -> Result<LedgerMonth, Error> {
         if let hit = Self.fresh(months[key], now: now, force: force) { return .success(hit) }
+        let asked = generation
         do {
             let v = try await source.ledgerMonth(month: ym, timeZone: tz, vehicleID: vehicleID)
-            months[key] = Entry(value: v, at: now)
+            if asked == generation { months[key] = Entry(value: v, at: now) }
             return .success(v)
         } catch {
             if let kept = months[key]?.value { return .success(kept) }
@@ -141,10 +157,11 @@ final class MoneyModel {
     private func readSummary(_ source: some MoneySource, _ tz: String, _ vehicleID: String?, key: String,
                              now: Date, force: Bool) async -> LedgerSummary? {
         if let hit = Self.fresh(summaries[key], now: now, force: force) { return hit }
+        let asked = generation
         guard let v = try? await source.ledgerSummary(months: Self.summaryMonths, timeZone: tz, vehicleID: vehicleID) else {
             return summaries[key]?.value
         }
-        summaries[key] = Entry(value: v, at: now)
+        if asked == generation { summaries[key] = Entry(value: v, at: now) }
         return v
     }
 
@@ -158,16 +175,22 @@ final class MoneyModel {
         let ym = Self.savingsPeriod(which, now: now, calendar: calendar)
         if let hit = Self.fresh(savingsCache[ym], now: now, force: force) {
             savings = hit
+            savingsShown = ym
             savingsFailed = false
             return
         }
-        if savingsCache[ym] == nil { savings = nil }
+        // After a change the card keeps its last answer until the new one is here (`savingsShown`); another month's never shows.
+        if savingsCache[ym] == nil, savingsShown != ym { savings = nil }
+        savingsShown = ym
+        let asked = generation
         do {
             let v = try await source.ledgerSavings(month: ym)
+            guard asked == generation, savingsShown == ym else { return }
             savingsCache[ym] = Entry(value: v, at: now)
             savings = v
             savingsFailed = false
         } catch {
+            guard asked == generation, savingsShown == ym else { return }
             savings = savingsCache[ym]?.value
             // The web leaves the card out when it has no answer.
             savingsFailed = savings == nil
@@ -178,8 +201,9 @@ final class MoneyModel {
     /// cache. Nil when the server has none.
     func offpeakShare(source: some MoneySource, month ym: String, now: Date = .now) async -> Double? {
         if let hit = Self.fresh(savingsCache[ym], now: now, force: false) { return hit.offpeakSharePct }
+        let asked = generation
         guard let v = try? await source.ledgerSavings(month: ym) else { return savingsCache[ym]?.value.offpeakSharePct }
-        savingsCache[ym] = Entry(value: v, at: now)
+        if asked == generation { savingsCache[ym] = Entry(value: v, at: now) }
         return v.offpeakSharePct
     }
 
@@ -189,7 +213,9 @@ final class MoneyModel {
             confirm = hit
             return
         }
+        let asked = generation
         if let v = try? await source.chargesToConfirm() {
+            guard asked == generation else { return }
             confirmCache = Entry(value: v, at: now)
             confirm = v
         } else {

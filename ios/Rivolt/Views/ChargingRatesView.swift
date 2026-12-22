@@ -13,8 +13,11 @@ struct ChargingRatesView: View {
         SettingsStack {
             ScrollView {
                 ChargingRatesContent(
-                    model: model, serverURL: state.serverURL,
-                    onSave: { rate, currency in Task { await model.save(source: state.client, pricePerKwh: rate, currency: currency) } },
+                    model: model,
+                    onSave: { rate, currency in Task {
+                        await model.save(source: state.client, pricePerKwh: rate, currency: currency)
+                        if model.saveState.mayHaveChanged { state.chargePricingChanged() } // Money may already be showing again
+                    } },
                     onReload: { Task { await model.load(source: state.client) } })
                     .padding(4 * Theme.unit)
             }
@@ -32,7 +35,6 @@ struct ChargingRatesView: View {
 /// The card and its states (apart from the sheet so a test can render each).
 struct ChargingRatesContent: View {
     let model: ChargingRatesModel
-    let serverURL: URL
     let onSave: (Double?, String?) -> Void
     let onReload: () -> Void
     /// Draws the field and the currency menu as plain text: a UIKit-backed control can't be drawn by ImageRenderer, so a
@@ -44,18 +46,15 @@ struct ChargingRatesContent: View {
     @FocusState private var focused: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    init(model: ChargingRatesModel, serverURL: URL, staticControls: Bool = false,
+    init(model: ChargingRatesModel, staticControls: Bool = false,
          onSave: @escaping (Double?, String?) -> Void, onReload: @escaping () -> Void) {
         self.model = model
-        self.serverURL = serverURL
         self.staticControls = staticControls
         self.onSave = onSave
         self.onReload = onReload
         _text = State(initialValue: model.saved.map { ChargingRatesForm.fieldText($0.homePricePerKwh) } ?? "")
         _currency = State(initialValue: model.saved?.homeCurrency ?? "USD")
     }
-
-    private var webURL: URL? { URL(string: MoneyLink.homeRate.path, relativeTo: serverURL)?.absoluteURL }
 
     var body: some View {
         ThemeSection(title: "Home electricity rate") {
@@ -183,9 +182,6 @@ struct ChargingRatesContent: View {
         case .failed(let e):
             VStack(alignment: .leading, spacing: 8) {
                 Label(e.message, systemImage: "exclamationmark.triangle").themeText(.value, color: Theme.estimate)
-                if e == .notAllowed, let u = webURL {
-                    Link(destination: u) { Text("Change it on the web ↗").themeText(.subline, color: Theme.accent).fontWeight(.medium) }
-                }
                 if e == .unknown { Button("Reload", action: onReload).buttonStyle(ThemeSecondaryButtonStyle()) }
             }
         }

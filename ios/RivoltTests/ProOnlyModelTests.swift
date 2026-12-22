@@ -189,7 +189,6 @@ final class ProOnlyModelTests: XCTestCase {
         XCTAssertEqual(SharedLinksLogic.label(links[0]), "Sample weekend trip")
         XCTAssertEqual(SharedLinksLogic.label(links[1]), "Trip", "a link with no title")
         XCTAssertNil(links[0].expiresAt)
-        XCTAssertEqual(SharedLinksLogic.url(server: URL(string: "https://rivolt.test")!)?.absoluteString, "https://rivolt.test/")
         // After a turn-off the server's list shows; if it could not be read again, the old list without that link.
         let after = try Fixture.decode(Answer.self, "trip_shares_live_after_off").links
         XCTAssertEqual(SharedLinksLogic.after(turningOff: links[0].id, old: links, reread: after), after)

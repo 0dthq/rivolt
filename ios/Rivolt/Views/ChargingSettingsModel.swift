@@ -18,6 +18,14 @@ final class SettingsCardModel<Value: Equatable> {
         case saving
         case saved(Value)
         case failed(ChargingRatesModel.SaveError)
+
+        /// As `ChargingRatesModel.SaveState.mayHaveChanged`.
+        var mayHaveChanged: Bool {
+            switch self {
+            case .saved, .failed(.unknown): return true
+            default: return false
+            }
+        }
     }
 
     private(set) var loadState = LoadState.loading

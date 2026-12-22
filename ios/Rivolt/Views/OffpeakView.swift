@@ -12,10 +12,10 @@ struct OffpeakView: View {
             ScrollView {
                 ThemeSection(title: "Off-peak schedule") {
                     CardLoadView(model: model, what: "the schedule", onReload: reload) { saved in
-                        OffpeakEditor(saved: saved, model: model, serverURL: state.serverURL, onSave: { put in
-                            Task { await model.save { try await state.client.setOffpeak(put) } }
+                        OffpeakEditor(saved: saved, model: model, onSave: { put in
+                            saving { await model.save { try await state.client.setOffpeak(put) } }
                         }, onFlat: { on in
-                            Task { await model.save { var s = saved; s.flatRate = try await state.client.setFlatRate(on).flatRate; return s } }
+                            saving { await model.save { var s = saved; s.flatRate = try await state.client.setFlatRate(on).flatRate; return s } }
                         }, onReload: reload)
                             .id("\(saved.tz)|\(saved.windows)")
                     }
@@ -33,12 +33,18 @@ struct OffpeakView: View {
     }
 
     private func reload() { Task { await model.load { try await state.client.offpeak() } } }
+    /// Runs a save to its end even if the screen closes, then has the figures made from these settings read again.
+    private func saving(_ save: @escaping () async -> Void) {
+        Task {
+            await save()
+            if model.saveState.mayHaveChanged { state.chargePricingChanged() }
+        }
+    }
 }
 
 struct OffpeakEditor: View {
     let saved: OffpeakSchedule
     let model: SettingsCardModel<OffpeakSchedule>
-    let serverURL: URL
     let onSave: (OffpeakPut) -> Void
     let onFlat: (Bool) -> Void
     let onReload: () -> Void
@@ -47,9 +53,9 @@ struct OffpeakEditor: View {
     @State private var tz: String
     @FocusState private var focused: Bool
 
-    init(saved: OffpeakSchedule, model: SettingsCardModel<OffpeakSchedule>, serverURL: URL,
+    init(saved: OffpeakSchedule, model: SettingsCardModel<OffpeakSchedule>,
          onSave: @escaping (OffpeakPut) -> Void, onFlat: @escaping (Bool) -> Void, onReload: @escaping () -> Void) {
-        self.saved = saved; self.model = model; self.serverURL = serverURL
+        self.saved = saved; self.model = model
         self.onSave = onSave; self.onFlat = onFlat; self.onReload = onReload
         _rows = State(initialValue: OffpeakForm.drafts(saved))
         _tz = State(initialValue: saved.tz.isEmpty ? OffpeakForm.deviceZone() : saved.tz)
@@ -118,7 +124,7 @@ struct OffpeakEditor: View {
             .disabled(bad || !dirty || model.saveState == .saving)
             if bad { Text("Fix the marked fields to save.").themeText(.subline, color: Theme.estimate) }
 
-            SaveStatusView(model: model, savedText: { _ in "Saved." }, webURL: ChargingWebLink.url(serverURL, anchor: "offpeak"), onReload: onReload)
+            SaveStatusView(model: model, savedText: { _ in "Saved." }, onReload: onReload)
 
             if !rows.isEmpty && !bad {
                 Text(rows.map { "\(OffpeakForm.describe($0)) at \($0.rate.isEmpty ? "0" : $0.rate) \(currency)/kWh" }.joined(separator: " · "))
