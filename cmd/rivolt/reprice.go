@@ -385,17 +385,20 @@ type repriceChange struct {
 	evidence []byte
 }
 
-// repriceNoRateReason says why a row got no rate: network is the known
-// network its charge was matched to ("" for none), none the reason when
-// nothing matched. It never prints a name the user typed.
+// repriceNoRateReason says why a row got no rate: network is the one its
+// charge was matched to ("" for none), none the reason when nothing matched.
+// Only a built-in network is named: any other name is a station's or the
+// user's own text.
 func repriceNoRateReason(network, none string) string {
-	switch network {
-	case "":
+	if network == "" {
 		return none
-	case dcfcrates.UnmatchedNetwork.DisplayName:
-		return "network not recognised, and no saved rate matches it"
 	}
-	return "no saved rate for " + network
+	for _, n := range dcfcrates.Networks {
+		if n.DisplayName == network {
+			return "no saved rate for " + network
+		}
+	}
+	return "network not recognised, and no saved rate matches it"
 }
 
 // repriceVerdictNetwork is the built-in name of the network a verdict

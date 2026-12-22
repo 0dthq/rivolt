@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/apohor/rivolt/internal/chargers"
@@ -32,7 +33,7 @@ func newDCFCPricer(archive *chargers.Archive, ss *settings.Store, onErr func(err
 			return 0, "", "", false
 		}
 		poi, ok, err := archive.Nearest(lat, lon, dcfcMatchRadiusM, chargers.FilterDCFC)
-		report(onErr, err)
+		reportStations(onErr, err)
 		if err != nil || !ok {
 			return 0, "", "", false
 		}
@@ -78,7 +79,7 @@ func newDCFCDetector(archive *chargers.Archive, ss *settings.Store, store *charg
 			}
 			if archive != nil {
 				near, err := archive.Within(lat, lon, dcfcrates.SiteRadiusM, chargers.FilterDCFC)
-				report(onErr, err)
+				reportStations(onErr, err)
 				if err == nil {
 					for _, p := range near {
 						in.Candidates = append(in.Candidates, dcfcrates.Candidate{
@@ -143,7 +144,7 @@ func newDCFCEstimator(archive *chargers.Archive, ss *settings.Store, onErr func(
 				return rivian.DCFCEstimate{}, false
 			}
 			poi, ok, err := archive.Nearest(lat, lon, dcfcMatchRadiusM, chargers.FilterDCFC)
-			report(onErr, err)
+			reportStations(onErr, err)
 			if err != nil || !ok {
 				return rivian.DCFCEstimate{}, false
 			}
@@ -175,5 +176,15 @@ func newDCFCEstimator(archive *chargers.Archive, ss *settings.Store, onErr func(
 func report(onErr func(error), err error) {
 	if onErr != nil && err != nil {
 		onErr(err)
+	}
+}
+
+// errStations stands in for a charger archive error, which names the map
+// tile it happened in: a charge's rough location, which callers may print.
+var errStations = errors.New("the charger archive can't be read")
+
+func reportStations(onErr func(error), err error) {
+	if err != nil {
+		report(onErr, errStations)
 	}
 }
