@@ -43,6 +43,7 @@ type pkRig struct {
 	store    *memPasskeyStore
 	mu       sync.Mutex
 	accepted []map[string]any
+	asked    string // the login request's request_url, as Hydra reports it
 	mail     []email.Message
 }
 
@@ -79,7 +80,7 @@ func newPKRig(t *testing.T, kratosHasIdentity bool) *pkRig {
 				w.WriteHeader(http.StatusNotFound)
 				return
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"challenge": "good", "skip": false})
+			_ = json.NewEncoder(w).Encode(map[string]any{"challenge": "good", "skip": false, "request_url": r.asked})
 		case "/admin/oauth2/auth/requests/login/accept":
 			var b map[string]any
 			_ = json.NewDecoder(req.Body).Decode(&b)
@@ -420,5 +421,34 @@ func TestPasskeyRoutesAreAbsentWhenNotConfigured(t *testing.T) {
 				t.Errorf("%s %s = %d with passkeys off", m, p, w.Code)
 			}
 		}
+	}
+}
+
+// A passkey sign-in that was asked to be fresh (the app's step-up) is not remembered, as with a password.
+func TestPasskeyFreshLoginIsNotRemembered(t *testing.T) {
+	r := newPKRig(t, true)
+	r.asked = "https://hydra.example/oauth2/auth?prompt=login&max_age=0"
+	a := passkeytest.New(t)
+	r.addPasskey(t, a, "My phone")
+	_, body := r.do("POST", "/api/auth/hydra/passkey/begin", map[string]any{"challenge": "good"}, false, nil)
+	var out struct {
+		CeremonyID uuid.UUID                    `json:"ceremony_id"`
+		Options    protocol.CredentialAssertion `json:"options"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatal(err)
+	}
+	handle, _ := r.store.UserHandle(context.Background(), r.uid)
+	cred := json.RawMessage(a.Sign(&out.Options, pkRP, pkOrigin, true, 1, handle))
+	if code, body := r.do("POST", "/api/auth/hydra/passkey/finish", map[string]any{"challenge": "good", "ceremony_id": out.CeremonyID, "credential": cred}, false, nil); code != 200 {
+		t.Fatalf("sign-in = %d %s", code, body)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.accepted) != 1 {
+		t.Fatalf("accepted %d times", len(r.accepted))
+	}
+	if remember, _ := r.accepted[0]["remember"].(bool); remember {
+		t.Error("a fresh login was remembered")
 	}
 }

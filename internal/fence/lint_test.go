@@ -257,6 +257,7 @@ var notOwnerSide = map[string]string{
 	"passkeys.PGStore.TakeCeremony":           "sign-in ceremony",
 	"passkeys.PGStore.UserHandle":             "sign-in ceremony",
 	"appauth.StepUps.Begin":                   "app step-up",
+	"appauth.StepUps.Cancel":                  "app step-up",
 	"appauth.StepUps.Confirm":                 "app step-up",
 	"appauth.StepUps.ConsumeTrip":             "app step-up",
 	"appauth.StepUps.Open":                    "app step-up",

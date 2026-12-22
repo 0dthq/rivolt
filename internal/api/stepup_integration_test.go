@@ -303,6 +303,10 @@ func TestStepUpPages(t *testing.T) {
 	if w := g.confirm(browser, url.Values{"decision": {"deny"}, "consent": {g.su.ConsentToken(browser.Value)}}); w.Header().Get("Location") != "rivolt://auth?error=access_denied" {
 		t.Errorf("cancel went to %q", w.Header().Get("Location"))
 	}
+	// Cancel ends the request: the same secret and token make no code afterwards.
+	if w := g.confirm(browser, url.Values{"decision": {"allow"}, "consent": {g.su.ConsentToken(browser.Value)}}); strings.Contains(w.Header().Get("Location"), "code=") || w.Code != 403 {
+		t.Errorf("allow after cancel: %d to %q", w.Code, w.Header().Get("Location"))
+	}
 }
 
 func TestStepUpWithOneProviderGoesStraightOn(t *testing.T) {

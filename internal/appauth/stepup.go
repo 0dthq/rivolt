@@ -117,6 +117,7 @@ func (s *StepUps) Open(ctx context.Context, start string) (string, error) {
 // StepUpView is what the browser's pages show and check of the request its secret names.
 type StepUpView struct {
 	Purpose Purpose
+	User    uuid.UUID // whose app session asked
 	// Device is the app session's label ("Anna's iPhone").
 	Device string
 	// SignedIn: a sign-in came back. RightAccount: as the account the app is signed in to.
@@ -156,7 +157,7 @@ func (s *StepUps) View(ctx context.Context, browser, start string) (StepUpView, 
 	if start != "" && subtle.ConstantTimeCompare(s.hash("start", start), startSum) != 1 {
 		return StepUpView{}, ErrInvalid
 	}
-	v.Purpose = Purpose(purpose)
+	v.Purpose, v.User = Purpose(purpose), uid
 	v.SignedIn = verified.Valid
 	v.RightAccount = verified.Valid && verified.UUID == uid
 	return v, nil
@@ -266,6 +267,17 @@ func (s *StepUps) Confirm(ctx context.Context, browser string) (string, error) {
 		return "", ErrInvalid
 	}
 	return code, nil
+}
+
+// Cancel ends the request the browser secret names, if it has no code yet: the person said no, and nothing can be confirmed on it any more.
+func (s *StepUps) Cancel(ctx context.Context, browser string) error {
+	if browser == "" {
+		return ErrInvalid
+	}
+	if _, err := s.system.ExecContext(ctx, `DELETE FROM app_stepup_requests WHERE browser_hash = $1 AND code_hash IS NULL`, s.hash("browser", browser)); err != nil {
+		return fmt.Errorf("appauth: step-up: cancel: %w", err)
+	}
+	return nil
 }
 
 // Spend takes a code, once, for uid's app session and purpose, and returns the subject hash it was made for (nil when none). The row goes before

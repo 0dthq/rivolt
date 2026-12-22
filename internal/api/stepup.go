@@ -278,12 +278,17 @@ func (a *AppAuth) handleStepUpFinish(w http.ResponseWriter, r *http.Request) {
 		a.stepUpError(w, r, err)
 		return
 	}
-	a.setStepUpCookie(w, "", -1)
 	if r.PostFormValue("decision") != "allow" {
-		slog.InfoContext(r.Context(), "app step-up", "purpose", string(v.Purpose), "outcome", "cancelled")
+		if err := a.StepUps.Cancel(r.Context(), browser); err != nil {
+			a.stepUpError(w, r, err) // the request is still open: say so rather than report a cancel that did not happen
+			return
+		}
+		a.setStepUpCookie(w, "", -1)
+		logStepUp(r, v.User, v.Purpose, "cancelled")
 		a.toCallback(w, r, "error", "access_denied")
 		return
 	}
+	a.setStepUpCookie(w, "", -1)
 	code, err := a.StepUps.Confirm(r.Context(), browser)
 	if err != nil {
 		if !errors.Is(err, appauth.ErrInvalid) {
@@ -292,7 +297,7 @@ func (a *AppAuth) handleStepUpFinish(w http.ResponseWriter, r *http.Request) {
 		a.toCallback(w, r, "error", "invalid_request")
 		return
 	}
-	slog.InfoContext(r.Context(), "app step-up", "purpose", string(v.Purpose), "outcome", "confirmed")
+	logStepUp(r, v.User, v.Purpose, "confirmed")
 	a.toCallback(w, r, "code", code)
 }
 
