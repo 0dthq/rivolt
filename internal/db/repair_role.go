@@ -30,7 +30,8 @@ var repairDeniedTables = append([]string{
 	"webauthn_credentials", "webauthn_ceremonies", "webauthn_users", // passkeys and their challenge state
 	"trip_shares",                                                     // the hash of a public share link token
 	"push_subscriptions", "push_apns_devices", "push_apns_activities", // web-push endpoints and keys, APNs device and Live Activity tokens
-	"app_auth_requests", "apple_link_intents", "apple_identities", "apple_events", "apple_notification_seen", // the iPhone sign-in and Apple linking state
+	"app_auth_requests", "app_stepup_requests", "app_stepup_trips", "apple_link_intents", "apple_identities", "apple_events", "apple_notification_seen", // the iPhone sign-in and Apple linking state
+	"rivian_account_marks", "app_rivian_approvals", // keyed hashes of Rivian account emails, and a sign-in's approval to connect one
 	"billing_customers", "billing_stripe_subs", "billing_apple_subs", "stripe_events", "stripe_closed_customers", // payment-provider identifiers
 }, appDeniedTables...)
 

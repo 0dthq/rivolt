@@ -6,6 +6,7 @@ import (
 	"context"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"testing"
 	"time"
@@ -108,18 +109,20 @@ func TestGrantRepairWithADeniedTableNotYetCreated(t *testing.T) {
 	if _, err := d.ExecContext(ctx, `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rivolt_repair') THEN CREATE ROLE rivolt_repair NOLOGIN; END IF; END $$`); err != nil {
 		t.Fatal(err)
 	}
-	// Make the database look like the one before the migration: no trip_shares.
-	if _, err := d.ExecContext(ctx, `DROP TABLE IF EXISTS trip_shares`); err != nil {
-		t.Fatal(err)
+	// Make the database look like the one before the migrations: none of these tables.
+	early := []string{"trip_shares", "app_stepup_trips", "app_stepup_requests", "rivian_account_marks", "app_rivian_approvals"}
+	for _, tb := range early {
+		if _, err := d.ExecContext(ctx, `DROP TABLE IF EXISTS `+tb); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if ok, err := db.GrantRepair(ctx, d); err != nil || !ok {
-		t.Fatalf("GrantRepair with trip_shares absent: ok=%v err=%v", ok, err)
+		t.Fatalf("GrantRepair with the tables absent: ok=%v err=%v", ok, err)
 	}
-	found := false
-	for _, tb := range db.RepairDeniedTables() {
-		found = found || tb == "trip_shares"
-	}
-	if !found {
-		t.Fatal("trip_shares must be on the repair denylist before its migration ships")
+	denied := db.RepairDeniedTables()
+	for _, tb := range early {
+		if !slices.Contains(denied, tb) {
+			t.Errorf("%s must be on the repair denylist before its migration ships", tb)
+		}
 	}
 }
