@@ -122,6 +122,38 @@ func checkDeleteRange(_ Deps, w http.ResponseWriter, _ *http.Request, body []byt
 	return true
 }
 
+// dataOldestResponse is GET /api/data/oldest: when the oldest drive, charge or sample is from, null with none.
+type dataOldestResponse struct {
+	Oldest *time.Time `json:"oldest"`
+}
+
+// handleDataOldest serves GET /api/data/oldest, for a delete of older history whose answer never reached the app.
+func handleDataOldest(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		uid, ok := auth.UserFromContext(r.Context())
+		if !ok || uid == uuid.Nil {
+			http.Error(w, "unauthenticated", http.StatusUnauthorized)
+			return
+		}
+		if d.DB == nil {
+			http.Error(w, "db unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		at, err := db.OldestHistory(r.Context(), d.DB, uid)
+		if err != nil {
+			serverError(w, r, "oldest history", err)
+			return
+		}
+		var out dataOldestResponse
+		if !at.IsZero() {
+			at = at.UTC()
+			out.Oldest = &at
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
 func checkAccountDelete(d Deps, w http.ResponseWriter, r *http.Request, body []byte) bool {
 	if code, reason := accountDeleteForm(r, bytes.NewReader(body)); code != 0 {
 		writeJSON(w, code, map[string]any{"error": reason})

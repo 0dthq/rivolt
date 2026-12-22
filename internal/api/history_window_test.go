@@ -84,6 +84,8 @@ var routeClasses = map[string]windowClass{
 	"POST /api/billing/stripe/webhook":      {"exempt", "Stripe calls it with a signed event: it writes the entitlement table, returns no history"},
 	"POST /api/data/delete-range":           {"exempt", "delete everything before a month, for rows outside the free window: " + always},
 
+	"GET /api/data/oldest": {"exempt", "one date, when the oldest data is from, so a delete of it can be checked; no rows: " + always},
+
 	// Exempt, with reasons.
 	"GET /api/export":                             {"exempt", always + ": the complete account export"},
 	"POST /api/app/export":                        {"exempt", always + ": the complete account export, for the iPhone app"},

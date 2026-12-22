@@ -495,6 +495,17 @@ func deleteFromThinnedCopiesBeforeTx(ctx context.Context, tx *sql.Tx, uid uuid.U
 	return nil
 }
 
+// OldestHistory is when uid's oldest drive, charge or stored sample is from, the zero time when there is none. It is what tells whether a
+// delete of older history whose answer never came has finished: the samples go first, then the drives, then the charges.
+func OldestHistory(ctx context.Context, d *sql.DB, uid uuid.UUID) (time.Time, error) {
+	var at sql.NullTime
+	err := d.QueryRowContext(ctx, `SELECT LEAST(
+		(SELECT min(started_at) FROM drives WHERE user_id = $1),
+		(SELECT min(started_at) FROM charges WHERE user_id = $1),
+		(SELECT min(at) FROM vehicle_state WHERE user_id = $1))`, uid).Scan(&at)
+	return at.Time, err
+}
+
 // DeleteUserHistoryBefore removes the per-time history that hangs off charges and drives without a foreign key (or outlives them) and
 // is dated before cutoff: Rivian receipts (amount, vendor, city, charger), the undo copies of deleted charges, trip-plan links
 // (the plan snapshot has the route), stored push notification text and left-open alerts. Used by "delete my history before X" and by

@@ -146,12 +146,31 @@ func TestAppDeletesHistoryOnAStepUp(t *testing.T) {
 	if left() != 2 {
 		t.Fatal("a refused request deleted something")
 	}
+	oldest := func() string {
+		w := g.do(appCaller(g.uid, g.phone), "GET", "/api/data/oldest", "", nil)
+		if w.Code != 200 {
+			t.Fatalf("oldest: %d %s", w.Code, w.Body)
+		}
+		return strings.TrimSpace(w.Body.String())
+	}
+	if got := oldest(); got != `{"oldest":"2024-03-05T12:00:00Z"}` {
+		t.Errorf("before the delete: %s", got)
+	}
 	box.status = 500 // a mail that can't be sent stops nothing
 	if st, _, b := g.act(code, "POST", "/api/data/delete-range", `{"before":"2025-01","confirm":true}`); st != 200 || !strings.Contains(string(b), `"charges":1`) {
 		t.Fatalf("delete: %d %s", st, b)
 	}
 	if left() != 1 {
 		t.Errorf("%d charges left, want the recent one", left())
+	}
+	if got := oldest(); got == `{"oldest":null}` || strings.Contains(got, "2024-") {
+		t.Errorf("after the delete: %s", got)
+	}
+	if _, err := g.pool.ExecContext(ctx, `DELETE FROM charges WHERE user_id = $1`, g.uid); err != nil {
+		t.Fatal(err)
+	}
+	if got := oldest(); got != `{"oldest":null}` {
+		t.Errorf("with no data: %s", got)
 	}
 	box.wants(t, 1, "January 2025")
 }

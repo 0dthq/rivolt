@@ -2054,6 +2054,7 @@ func New(d Deps) http.Handler {
 			r.Post("/data/restore", handleDataRestore(d))
 			r.Delete("/data/sessions", handleDataReset(d))
 			r.Post("/data/delete-range", handleDataDeleteRange(d))
+			r.Get("/data/oldest", handleDataOldest(d)) // did a delete-range whose answer was lost finish?
 			r.Delete("/data/account", handleDataAccountDelete(d))
 			if d.StripeBilling != nil && !d.AdminOnly {
 				billingLimiter := ls.user("billing", 10)
