@@ -36,7 +36,7 @@ final class ChargingRatesModel {
         var message: String {
             switch self {
             case .invalid(let m): return "The server didn't accept that: \(m)"
-            case .notAllowed: return "Your Rivolt server doesn't let the app change this."
+            case .notAllowed: return "Your Rivolt server doesn't let the app change this. A newer server version may."
             case .termsRequired: return "Accept the updated Terms to continue."
             case .tooMany: return "That's a lot of changes in a minute. Wait a little, then save again."
             case .serverError: return "The server couldn't save it. Try again in a moment."
@@ -50,6 +50,14 @@ final class ChargingRatesModel {
         case saving
         case saved(ChargingRates)
         case failed(SaveError)
+
+        /// The server has, or may have, a new value (no answer: it may have saved), so figures made from the old one must be read again.
+        var mayHaveChanged: Bool {
+            switch self {
+            case .saved, .failed(.unknown): return true
+            default: return false
+            }
+        }
     }
 
     private(set) var loadState = LoadState.loading

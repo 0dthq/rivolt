@@ -13,9 +13,9 @@ struct OffpeakView: View {
                 ThemeSection(title: "Off-peak schedule") {
                     CardLoadView(model: model, what: "the schedule", onReload: reload) { saved in
                         OffpeakEditor(saved: saved, model: model, onSave: { put in
-                            Task { await model.save { try await state.client.setOffpeak(put) } }
+                            saving { await model.save { try await state.client.setOffpeak(put) } }
                         }, onFlat: { on in
-                            Task { await model.save { var s = saved; s.flatRate = try await state.client.setFlatRate(on).flatRate; return s } }
+                            saving { await model.save { var s = saved; s.flatRate = try await state.client.setFlatRate(on).flatRate; return s } }
                         }, onReload: reload)
                             .id("\(saved.tz)|\(saved.windows)")
                     }
@@ -33,6 +33,13 @@ struct OffpeakView: View {
     }
 
     private func reload() { Task { await model.load { try await state.client.offpeak() } } }
+    /// Runs a save to its end even if the screen closes, then has the figures made from these settings read again.
+    private func saving(_ save: @escaping () async -> Void) {
+        Task {
+            await save()
+            if model.saveState.mayHaveChanged { state.chargePricingChanged() }
+        }
+    }
 }
 
 struct OffpeakEditor: View {

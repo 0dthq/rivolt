@@ -511,7 +511,7 @@ final class AppState {
 
     /// Bumped when the units shown change, so the screens read them again.
     private(set) var unitsRevision = 0
-    /// Bumped when a charge's price is changed in the app, so Activity and Money read their figures again (the prices feed both).
+    /// Bumped when a charge's price, a rate, a network or the off-peak hours are changed in the app, so Activity and Money read their figures again (the prices feed both).
     private(set) var pricingRevision = 0
     func chargePricingChanged() { pricingRevision += 1 }
     /// Whether all trip planning is Pro for this account, from the last read of /me (planner_pro_only); nil until it is read. Every read goes

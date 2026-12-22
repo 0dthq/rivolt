@@ -14,7 +14,10 @@ struct ChargingRatesView: View {
             ScrollView {
                 ChargingRatesContent(
                     model: model,
-                    onSave: { rate, currency in Task { await model.save(source: state.client, pricePerKwh: rate, currency: currency) } },
+                    onSave: { rate, currency in Task {
+                        await model.save(source: state.client, pricePerKwh: rate, currency: currency)
+                        if model.saveState.mayHaveChanged { state.chargePricingChanged() } // Money may already be showing again
+                    } },
                     onReload: { Task { await model.load(source: state.client) } })
                     .padding(4 * Theme.unit)
             }

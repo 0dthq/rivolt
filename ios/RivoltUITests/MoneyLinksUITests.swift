@@ -13,7 +13,7 @@ final class MoneyLinksUITests: XCTestCase {
         return app
     }
 
-    func testSetHomeRateOpensTheRateScreenInTheAppAndDoneComesBack() {
+    func testAHomeRateSetFromMoneysLinkStaysInTheAppAndTheSavingsFollow() {
         let app = launch()
         let tab = app.buttons["Money"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 20), "the Money tab is there")
@@ -24,8 +24,19 @@ final class MoneyLinksUITests: XCTestCase {
         link.tap()
         XCTAssertTrue(app.navigationBars["Charging rates"].waitForExistence(timeout: 10), "the phone's own rate screen opens")
         XCTAssertEqual(app.state, .runningForeground, "still in the app")
+        // Closed without a change, the card still asks.
         app.navigationBars["Charging rates"].buttons["Done"].tap()
-        XCTAssertTrue(link.waitForExistence(timeout: 10), "back on Money")
-        XCTAssertFalse(app.navigationBars["Charging rates"].exists)
+        XCTAssertTrue(app.navigationBars["Charging rates"].waitForNonExistence(timeout: 10), "back on Money")
+        XCTAssertTrue(link.exists)
+        // Saved, the card has its figures without pulling to refresh.
+        link.tap()
+        let field = app.textFields["Price per kilowatt hour"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("2")
+        app.buttons["Save"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Saved. '")).firstMatch.waitForExistence(timeout: 10), "the server's answer is shown")
+        app.navigationBars["Charging rates"].buttons["Done"].tap()
+        XCTAssertTrue(link.waitForNonExistence(timeout: 10), "the savings card no longer asks for the rate")
     }
 }

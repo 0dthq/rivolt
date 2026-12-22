@@ -16,9 +16,9 @@ struct ChargingNetworksView: View {
                     ThemeSection(title: "Charging networks") {
                         CardLoadView(model: model, what: "the networks", onReload: reload) { saved in
                             ChargingNetworksEditor(saved: saved, model: model, serverURL: state.serverURL, onSave: { rows in
-                                Task { await model.save { try await state.client.setChargingNetworks(rows) } }
+                                saving { await model.save { try await state.client.setChargingNetworks(rows) } }
                             }, onReset: {
-                                Task { await model.save { try await state.client.resetChargingNetworks() } }
+                                saving { await model.save { try await state.client.resetChargingNetworks() } }
                             }, onReload: reload)
                                 .id(saved)
                         }
@@ -42,6 +42,13 @@ struct ChargingNetworksView: View {
     }
 
     private func reload() { Task { await model.load { try await state.client.chargingNetworks() } } }
+    /// Runs a save to its end even if the screen closes, then has the figures made from these settings read again.
+    private func saving(_ save: @escaping () async -> Void) {
+        Task {
+            await save()
+            if model.saveState.mayHaveChanged { state.chargePricingChanged() }
+        }
+    }
 }
 
 struct ChargingNetworksEditor: View {

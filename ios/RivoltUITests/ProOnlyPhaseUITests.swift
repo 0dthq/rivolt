@@ -41,7 +41,7 @@ final class ProOnlyPhaseUITests: XCTestCase {
         XCTAssertTrue(app.buttons["paused.share.off.00000000-0000-4000-8000-0000000000a2"].exists, "the other link stays")
     }
 
-    func testAFailedTurnOffSaysSoAndOffersTheWeb() {
+    func testAFailedTurnOffSaysSoAndSendsNoOneToTheWeb() {
         let app = XCUIApplication()
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
@@ -53,7 +53,8 @@ final class ProOnlyPhaseUITests: XCTestCase {
         XCTAssertTrue(off.waitForExistence(timeout: 20))
         off.tap()
         XCTAssertTrue(app.staticTexts["paused.shares.problem"].waitForExistence(timeout: 10), "the failure is said")
-        XCTAssertFalse(app.descendants(matching: .any)["paused.shares.web"].exists, "and the app does not send them to the web")
+        XCTAssertEqual(app.links.count, 0, "and the app does not send them to the web")
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'web'")).count, 0)
         XCTAssertTrue(off.exists, "the link is still listed: it is still on")
     }
 

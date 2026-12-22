@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The off-peak prompt card on Money. It reads the off-peak answer once (and again when the sheet closes), and "Set off-peak hours" opens
+/// The off-peak prompt card on Money. It reads the off-peak answer once, and again whenever rates or hours are saved in the app; "Set off-peak hours" opens
 /// the same Off-peak schedule screen as Settings → Charging.
 struct OffpeakPromptView: View {
     @Environment(AppState.self) private var state
@@ -26,14 +26,14 @@ struct OffpeakPromptView: View {
                 .accessibilityElement(children: .contain)
             }
         }
-        .task { await load() }
-        .sheet(isPresented: $editing, onDismiss: { Task { await load() } }) {
+        .task(id: state.pricingRevision) { await load() }
+        .sheet(isPresented: $editing) {
             OffpeakView().followsAppearance()
         }
     }
 
     private func load() async {
         guard !state.isDemo, !dismissed else { return }
-        schedule = try? await state.client.offpeak()
+        if let s = try? await state.client.offpeak() { schedule = s }
     }
 }

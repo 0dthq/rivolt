@@ -388,11 +388,30 @@ private final class FakeMoney: MoneySource, @unchecked Sendable {
     private let lock = NSLock()
     private var _monthCalls: [(String, String, String?)] = []
     private var _summaryCalls = 0
+    private var _savingsCalls: [String] = []
+    private var _homeRate: Double? = 0.13
+    private var _empty = false
+    private var _gate: (() async -> Void)?
     private var _fail: Int?
     private var _failMessage = "no"
 
     var monthCalls: [(String, String, String?)] { lock.withLock { _monthCalls } }
     var summaryCalls: Int { lock.withLock { _summaryCalls } }
+    var savingsCalls: [String] { lock.withLock { _savingsCalls } }
+    var homeRate: Double? {
+        get { lock.withLock { _homeRate } }
+        set { lock.withLock { _homeRate = newValue } }
+    }
+    /// Months without a receipt or a cost.
+    var empty: Bool {
+        get { lock.withLock { _empty } }
+        set { lock.withLock { _empty = newValue } }
+    }
+    /// Runs inside the next month read, once, before it answers.
+    var duringMonthRead: (() async -> Void)? {
+        get { lock.withLock { _gate } }
+        set { lock.withLock { _gate = newValue } }
+    }
     var fail: Int? {
         get { lock.withLock { _fail } }
         set { lock.withLock { _fail = newValue } }
@@ -408,8 +427,20 @@ private final class FakeMoney: MoneySource, @unchecked Sendable {
             _monthCalls.append((month, timeZone, vehicleID))
             return (_fail, _failMessage)
         }
+        let gate = lock.withLock { () -> (() async -> Void)? in
+            defer { _gate = nil }
+            return _gate
+        }
+        await gate?()
         if let f { throw APIError.server(status: f, message: msg) }
+        let empty = self.empty
         return try edited(LedgerMonth.self, "ledger_monthly") { o in
+            if empty {
+                o["receipts"] = [Any]()
+                var spend = o["spend"] as? [String: Any] ?? [:]
+                spend["total"] = 0
+                o["spend"] = spend
+            }
             o["period"] = month
             o["is_current_month"] = month == "2026-10"
         }
@@ -425,12 +456,13 @@ private final class FakeMoney: MoneySource, @unchecked Sendable {
     }
 
     func ledgerSavings(month: String) async throws -> LedgerSavings {
+        lock.withLock { _savingsCalls.append(month) }
         if let fail { throw APIError.server(status: fail, message: "no") }
         return try Fixture.decode(LedgerSavings.self, "ledger_savings")
     }
 
     func chargesToConfirm() async throws -> [ConfirmCharge] { [] }
-    func chargingRate() async throws -> ChargingRate { ChargingRate(homePricePerKwh: 0.13) }
+    func chargingRate() async throws -> ChargingRate { ChargingRate(homePricePerKwh: homeRate) }
     func ledgerCSV(month: String, timeZone: String, vehicleID: String?) async throws -> Data { Data("record\n".utf8) }
 }
 
@@ -520,6 +552,63 @@ final class MoneyModelTests: XCTestCase {
         await model.loadSavings(source: src, which: .now, now: now, calendar: cal)
         XCTAssertNil(model.savings)
         XCTAssertTrue(model.savingsFailed)
+    }
+}
+
+/// A rate, a schedule or a price saved in the app: what Money kept from before is not shown again.
+@MainActor
+final class MoneyPricesChangedTests: XCTestCase {
+    private let cal = chicago()
+    private let now = at("2026-10-12T17:00:00Z")
+    private var sep: PeriodMonth { PeriodMonth(containing: at("2026-09-15T17:00:00Z"), calendar: cal) }
+
+    func testAnEmptyMonthStopsAskingForAHomeRateOnceOneIsSaved() async {
+        let src = FakeMoney()
+        src.empty = true
+        src.homeRate = nil
+        let model = MoneyModel()
+        await model.load(source: src, vehicleID: nil, period: sep, now: now, calendar: cal)
+        XCTAssertEqual(model.homeRateSet, false)
+        src.homeRate = 0.15
+        model.pricesChanged()
+        await model.load(source: src, vehicleID: nil, period: sep, force: true, now: now, calendar: cal)
+        XCTAssertEqual(model.homeRateSet, true)
+    }
+
+    func testMonthsAndSavingsPeriodsSeenBeforeAreReadAgain() async {
+        let src = FakeMoney()
+        let model = MoneyModel()
+        let aug = sep.shifted(by: -1, calendar: cal)
+        await model.load(source: src, vehicleID: nil, period: aug, now: now, calendar: cal)
+        await model.load(source: src, vehicleID: nil, period: sep, now: now, calendar: cal)
+        await model.loadSavings(source: src, which: .last, now: now, calendar: cal)
+        await model.loadSavings(source: src, which: .now, now: now, calendar: cal)
+        model.pricesChanged()
+        XCTAssertNotNil(model.month, "what is on screen stays until the new answer")
+        XCTAssertNotNil(model.savings)
+        await model.load(source: src, vehicleID: nil, period: aug, now: now, calendar: cal)
+        await model.loadSavings(source: src, which: .last, now: now, calendar: cal)
+        XCTAssertEqual(src.monthCalls.map(\.0), ["2026-08", "2026-09", "2026-08"])
+        XCTAssertEqual(src.savingsCalls, ["2026-09", "2026-10", "2026-09"])
+    }
+
+    func testAnAnswerAskedForBeforeTheChangeIsNeitherShownNorKept() async {
+        let src = FakeMoney()
+        let model = MoneyModel()
+        src.duringMonthRead = { await model.pricesChanged() }
+        await model.load(source: src, vehicleID: nil, period: sep, now: now, calendar: cal)
+        XCTAssertNil(model.month)
+        await model.load(source: src, vehicleID: nil, period: sep, now: now, calendar: cal)
+        XCTAssertEqual(src.monthCalls.count, 2, "read again, not taken from memory")
+        XCTAssertNotNil(model.month)
+    }
+
+    func testOnlyASaveThatMayHaveLandedCountsAsAChange() {
+        typealias S = ChargingRatesModel.SaveState
+        XCTAssertTrue(S.failed(.unknown).mayHaveChanged, "no answer: it may have saved")
+        for s in [S.idle, .saving, .failed(.notAllowed), .failed(.tooMany), .failed(.serverError), .failed(.invalid("x"))] { XCTAssertFalse(s.mayHaveChanged) }
+        XCTAssertTrue(SettingsCardModel<Int>.SaveState.saved(1).mayHaveChanged)
+        XCTAssertFalse(SettingsCardModel<Int>.SaveState.failed(.notAllowed).mayHaveChanged)
     }
 }
 

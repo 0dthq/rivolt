@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Money: what charging cost this month, from the server's ledger (the web's Money page). Read-only: prices and rates
-/// are changed on the web, so those actions open it in the browser. Nothing is stored but the one-time notice.
+/// Money: what charging cost this month, from the server's ledger (the web's Money page). Rates, networks and
+/// off-peak hours open the phone's own settings screens in a sheet. Nothing is stored but the one-time notice.
 struct MoneyView: View {
     @Environment(AppState.self) private var state
     @Environment(\.tabActive) private var tabActive
@@ -49,8 +49,7 @@ struct MoneyView: View {
                                          noticeHidden: $noticeHidden, serverURL: state.serverURL,
                                          export: MoneyContent.Export(busy: csvBusy, error: csvError, csvIsPro: csvIsPro,
                                                                      share: { showShare = true }, csv: { if csvIsPro { showPro = true } else { Task { await exportCSV() } } }),
-                                         onThisMonth: { period = PeriodMonth(containing: .now, calendar: .current) },
-                                         onSettingsClosed: { state.chargePricingChanged() })
+                                         onThisMonth: { period = PeriodMonth(containing: .now, calendar: .current) })
                         }
                     }
                 }
@@ -61,10 +60,12 @@ struct MoneyView: View {
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { await reload() }
             .task { await loadVehicles() }
-            // A price set on a charge in the app: this month's figures follow.
+            // A price, a rate or the off-peak hours saved anywhere in the app: the figures follow. The trucks have not changed, so they are not read again.
             .task(id: state.pricingRevision) {
                 guard state.pricingRevision > 0 else { return }
-                await reload()
+                model.pricesChanged()
+                guard vehiclesLoaded, selected?.proLocked != true else { return }
+                await readFigures()
             }
             .task { yearAnswer = await YearCardLogic.load(client: state.client, isDemo: state.isDemo) }
             .task(id: "\(vehiclesLoaded)|\(scope ?? "")|\(period.start.timeIntervalSince1970)") {
@@ -170,6 +171,10 @@ struct MoneyView: View {
 
     private func reload() async {
         await loadVehicles()
+        await readFigures()
+    }
+
+    private func readFigures() async {
         async let m: Void = model.load(source: state.client, vehicleID: scope, period: period, force: true)
         async let s: Void = model.loadSavings(source: state.client, which: savingsWhich, force: true)
         _ = await (m, s)
@@ -220,8 +225,6 @@ struct MoneyContent: View {
         let share: () -> Void
         let csv: () -> Void
     }
-    /// Called after a rate screen opened from a link closes, so the month is read again with the new rate.
-    var onSettingsClosed: (() -> Void)?
     @State private var screen: MoneySettingsScreen?
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.isDemo) private var isDemo
@@ -269,7 +272,7 @@ struct MoneyContent: View {
             screen = s
             return .handled
         })
-        .sheet(item: $screen, onDismiss: { onSettingsClosed?() }) { s in
+        .sheet(item: $screen) { s in
             Group {
                 switch s {
                 case .homeRate: ChargingRatesView()
@@ -282,13 +285,14 @@ struct MoneyContent: View {
     }
 
     private func url(_ link: MoneyLink) -> URL? {
-        if let screen = link.screen { return screen.url }
+        // The demo's settings can't be changed: there the words stay, without a link.
+        if let screen = link.screen { return isDemo ? nil : screen.url }
         guard let serverURL else { return nil }
         return URL(string: link.path, relativeTo: serverURL)?.absoluteURL
     }
 
-    /// Text with a web page link inside it, as the web words it ("… is set. Set your home rate."). The link opens the
-    /// browser; without a server it reads as plain text.
+    /// Text with a link inside it, as the web words it ("… is set. Set your home rate."). A rate link opens the phone's own screen, a charge
+    /// link its web page; with no address (the demo, no server) it reads as plain text.
     private func inline(_ before: String, _ label: String, _ to: MoneyLink, _ after: String = "", style: ThemeText = .value,
                         color: Color? = nil) -> some View {
         var text = AttributedString(before)
@@ -478,7 +482,7 @@ struct MoneyContent: View {
                  ? "No charges recorded in \(MoneyLogic.monthTitle(m.period, calendar: calendar)). They appear here as you charge."
                  : "Charges show up here with their cost once Rivolt has recorded one. Set your home rate in Settings → Charging so home charges are priced as they arrive.")
                 .themeText(.value, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
-            if !rateSet {
+            if !rateSet, !isDemo {
                 Button("Set home rate") { screen = .homeRate }.buttonStyle(ThemeSecondaryButtonStyle()).padding(.top, 4)
             }
         }
