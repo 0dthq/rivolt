@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/apohor/rivolt/internal/chargers"
@@ -22,12 +23,17 @@ const dcfcMatchRadiusM = 250.0
 // within dcfcMatchRadiusM or the archive isn't loaded: the session
 // stays unpriced rather than getting a guessed rate stamped on it.
 // Shared by the recorder and `rivolt reprice` so both price alike.
-func newDCFCPricer(archive *chargers.Archive, ss *settings.Store) rivian.DCFCPriceLookup {
+//
+// onErr (may be nil) hears of a failed read behind a verdict, here and in
+// the detector and estimator below. The recorder passes nil and prices with
+// what it has; reprice stops, since a missed read looks like "no rate".
+func newDCFCPricer(archive *chargers.Archive, ss *settings.Store, onErr func(error)) rivian.DCFCPriceLookup {
 	return func(lat, lon float64) (float64, string, string, bool) {
 		if archive == nil || (lat == 0 && lon == 0) {
 			return 0, "", "", false
 		}
 		poi, ok, err := archive.Nearest(lat, lon, dcfcMatchRadiusM, chargers.FilterDCFC)
+		reportStations(onErr, err)
 		if err != nil || !ok {
 			return 0, "", "", false
 		}
@@ -35,7 +41,9 @@ func newDCFCPricer(archive *chargers.Archive, ss *settings.Store) rivian.DCFCPri
 		var overrides []dcfcrates.NetworkOverride
 		if ss != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			if nets, err := settings.GetChargingNetworks(ctx, ss); err == nil {
+			nets, err := settings.GetChargingNetworks(ctx, ss)
+			report(onErr, err)
+			if err == nil {
 				overrides = settings.AsOverrides(nets)
 			}
 			cancel()
@@ -53,7 +61,7 @@ func newDCFCPricer(archive *chargers.Archive, ss *settings.Store) rivian.DCFCPri
 // nil). enabled says whether the dcfc_auto_network flag covers this
 // user; when it doesn't the detector reports off and the recorder keeps
 // the plain pricer.
-func newDCFCDetector(archive *chargers.Archive, ss *settings.Store, store *charges.Store, enabled func() bool) rivian.DCFCDetector {
+func newDCFCDetector(archive *chargers.Archive, ss *settings.Store, store *charges.Store, enabled func() bool, onErr func(error)) rivian.DCFCDetector {
 	return func(lat, lon float64, rivianCharger bool, peakKW float64) (rivian.DCFCVerdict, bool) {
 		if enabled == nil || !enabled() {
 			return rivian.DCFCVerdict{}, false
@@ -63,12 +71,16 @@ func newDCFCDetector(archive *chargers.Archive, ss *settings.Store, store *charg
 		in := dcfcrates.DetectInput{RivianCharger: rivianCharger, PeakKW: peakKW}
 		if lat != 0 || lon != 0 {
 			if store != nil {
-				if vn, ok, err := store.NearestVerifiedNetwork(ctx, lat, lon, dcfcrates.SiteMemoryRadiusM); err == nil && ok {
+				vn, ok, err := store.NearestVerifiedNetwork(ctx, lat, lon, dcfcrates.SiteMemoryRadiusM)
+				report(onErr, err)
+				if err == nil && ok {
 					in.Site = &dcfcrates.SiteMemory{Network: vn.Network, DistM: vn.DistM}
 				}
 			}
 			if archive != nil {
-				if near, err := archive.Within(lat, lon, dcfcrates.SiteRadiusM, chargers.FilterDCFC); err == nil {
+				near, err := archive.Within(lat, lon, dcfcrates.SiteRadiusM, chargers.FilterDCFC)
+				reportStations(onErr, err)
+				if err == nil {
 					for _, p := range near {
 						in.Candidates = append(in.Candidates, dcfcrates.Candidate{
 							Name: p.Name, Network: p.EVNetwork, DistM: p.DistM, MaxPowerKW: p.MaxPowerKW,
@@ -84,7 +96,9 @@ func newDCFCDetector(archive *chargers.Archive, ss *settings.Store, store *charg
 		}
 		var overrides []dcfcrates.NetworkOverride
 		if ss != nil {
-			if nets, err := settings.GetChargingNetworks(ctx, ss); err == nil {
+			nets, err := settings.GetChargingNetworks(ctx, ss)
+			report(onErr, err)
+			if err == nil {
 				overrides = settings.AsOverrides(nets)
 			}
 		}
@@ -105,18 +119,22 @@ func newDCFCDetector(archive *chargers.Archive, ss *settings.Store, store *charg
 // member. Never used by `rivolt reprice`: only the live monitor registry
 // installs it, so a past session is never priced from a table. slug is the
 // detected network's; "" finds it from the position like newDCFCPricer.
-func newDCFCEstimator(archive *chargers.Archive, ss *settings.Store) rivian.DCFCEstimator {
+func newDCFCEstimator(archive *chargers.Archive, ss *settings.Store, onErr func(error)) rivian.DCFCEstimator {
 	return func(slug string, lat, lon float64, start time.Time) (rivian.DCFCEstimate, bool) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		if ss != nil {
-			if cfg, err := settings.GetChargingConfig(ctx, ss); err == nil && cfg.HomeCurrency != "" && cfg.HomeCurrency != "USD" {
+			cfg, err := settings.GetChargingConfig(ctx, ss)
+			report(onErr, err)
+			if err == nil && cfg.HomeCurrency != "" && cfg.HomeCurrency != "USD" {
 				return rivian.DCFCEstimate{}, false
 			}
 		}
 		var overrides []dcfcrates.NetworkOverride
 		if ss != nil {
-			if nets, err := settings.GetChargingNetworks(ctx, ss); err == nil {
+			nets, err := settings.GetChargingNetworks(ctx, ss)
+			report(onErr, err)
+			if err == nil {
 				overrides = settings.AsOverrides(nets)
 			}
 		}
@@ -126,6 +144,7 @@ func newDCFCEstimator(archive *chargers.Archive, ss *settings.Store) rivian.DCFC
 				return rivian.DCFCEstimate{}, false
 			}
 			poi, ok, err := archive.Nearest(lat, lon, dcfcMatchRadiusM, chargers.FilterDCFC)
+			reportStations(onErr, err)
 			if err != nil || !ok {
 				return rivian.DCFCEstimate{}, false
 			}
@@ -151,5 +170,21 @@ func newDCFCEstimator(archive *chargers.Archive, ss *settings.Store) rivian.DCFC
 			}
 		}
 		return rivian.DCFCEstimate{Rate: rate, Currency: "USD", Network: name, Month: o.Month, URL: o.URL}, true
+	}
+}
+
+func report(onErr func(error), err error) {
+	if onErr != nil && err != nil {
+		onErr(err)
+	}
+}
+
+// errStations stands in for a charger archive error, which names the map
+// tile it happened in: a charge's rough location, which callers may print.
+var errStations = errors.New("the charger archive can't be read")
+
+func reportStations(onErr func(error), err error) {
+	if err != nil {
+		report(onErr, errStations)
 	}
 }

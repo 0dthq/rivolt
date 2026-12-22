@@ -21,6 +21,7 @@ import (
 	"github.com/apohor/rivolt/internal/chargers"
 	"github.com/apohor/rivolt/internal/charges"
 	"github.com/apohor/rivolt/internal/db"
+	"github.com/apohor/rivolt/internal/dcfcrates"
 	"github.com/apohor/rivolt/internal/rivian"
 	"github.com/apohor/rivolt/internal/settings"
 )
@@ -35,7 +36,8 @@ import (
 // A row qualifies when its cost is at the current home rate (or unset),
 // it was a real DC fast charge (rivian.IsDCFCSession: peak AND effective
 // power, so glitched home-L2 peaks don't count), and the nearest NREL
-// DCFC station gives a network rate. No station → left alone.
+// DCFC station's network has a rate the user saved. No station, or no
+// saved rate → left alone, and the skip reason says which.
 //
 // Dry run by default: prints each change (date, energy, power, old →
 // new cost, network; never locations) and per-user totals. --apply
@@ -178,6 +180,14 @@ func runReprice(args []string) int {
 	cf := charges.NewFactory(pool, db.NewVehicleResolverFactory(pool))
 	always := func() bool { return true }
 	homeRates := map[uuid.UUID]float64{}
+	// A failed read of a user's rates or earlier charges must stop the run:
+	// it would pass for "no saved rate" or a different network.
+	var readErr error
+	onErr := func(err error) {
+		if readErr == nil {
+			readErr = err
+		}
+	}
 	for rows.Next() {
 		var (
 			c             repriceChange
@@ -192,13 +202,18 @@ func runReprice(args []string) int {
 		}
 		if _, ok := pricers[uid]; !ok {
 			ss := sf.For(uid)
-			pricers[uid] = newDCFCPricer(archive, ss)
-			detectors[uid] = newDCFCDetector(archive, ss, cf.For(uid), always)
-			if ss != nil {
-				if cfg, err := settings.GetChargingConfig(ctx, ss); err == nil {
-					homeRates[uid] = cfg.HomePricePerKWh
-				}
+			if ss == nil {
+				fmt.Fprintf(os.Stderr, "reprice: %s: the user's settings can't be opened\n", c.id)
+				return 1
 			}
+			cfg, err := settings.GetChargingConfig(ctx, ss)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "reprice: %s: the user's settings can't be read: %v\n", c.id, err)
+				return 1
+			}
+			homeRates[uid] = cfg.HomePricePerKWh
+			pricers[uid] = newDCFCPricer(archive, ss, onErr)
+			detectors[uid] = newDCFCDetector(archive, ss, cf.For(uid), always, onErr)
 		}
 		c.uid = uid.String()
 		home := homeRates[uid]
@@ -216,8 +231,12 @@ func runReprice(args []string) int {
 		)
 		if *detect {
 			v, _ := detectors[uid](lat, lon, false, c.kw)
+			if readErr != nil {
+				fmt.Fprintf(os.Stderr, "reprice: %s: %v\n", c.id, readErr)
+				return 1
+			}
 			if !v.Priced {
-				skip(c.id, "no network detected (left for the user)")
+				skip(c.id, repriceNoRateReason(repriceVerdictNetwork(v), "no network detected (left for the user)"))
 				continue
 			}
 			if v.Confidence < *minConf {
@@ -228,8 +247,12 @@ func runReprice(args []string) int {
 			c.state, c.conf, c.evidence = v.State, v.Confidence, v.Evidence
 		} else {
 			r, _, n, ok := pricers[uid](lat, lon)
+			if readErr != nil {
+				fmt.Fprintf(os.Stderr, "reprice: %s: %v\n", c.id, readErr)
+				return 1
+			}
 			if !ok {
-				skip(c.id, "no DCFC station within range")
+				skip(c.id, repriceNoRateReason(n, "no DCFC station within range"))
 				continue
 			}
 			rate, network = r, n
@@ -360,6 +383,35 @@ type repriceChange struct {
 	state    string
 	conf     float64
 	evidence []byte
+}
+
+// repriceNoRateReason says why a row got no rate: network is the one its
+// charge was matched to ("" for none), none the reason when nothing matched.
+// Only a built-in network is named: any other name is a station's or the
+// user's own text.
+func repriceNoRateReason(network, none string) string {
+	if network == "" {
+		return none
+	}
+	for _, n := range dcfcrates.Networks {
+		if n.DisplayName == network {
+			return "no saved rate for " + network
+		}
+	}
+	return "network not recognised, and no saved rate matches it"
+}
+
+// repriceVerdictNetwork is the built-in name of the network a verdict
+// matched. v.Network can be the user's own text (their earlier charge at
+// the site), which must not reach the output.
+func repriceVerdictNetwork(v rivian.DCFCVerdict) string {
+	if v.Network == "" {
+		return ""
+	}
+	if r, ok := dcfcrates.ResolveRateBySlug(v.Slug, nil); ok {
+		return r.DisplayName
+	}
+	return dcfcrates.UnmatchedNetwork.DisplayName
 }
 
 // repriceUnaccounted lists, one line each, the --ids entries that won't
