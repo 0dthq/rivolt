@@ -758,7 +758,7 @@ final class MoneyShareTests: XCTestCase {
     }
 
     func testTheCSVFileIsRemovedWithItsFolder() throws {
-        let f = try MoneyExportFile.csv(Data("record,month\n".utf8), month: "2026-09")
+        let f = try ShareFile.csv(Data("record,month\n".utf8), month: "2026-09")
         XCTAssertEqual(f.url.lastPathComponent, "rivolt-statement-2026-09.csv")
         XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "record,month\n")
         f.remove()

@@ -11,20 +11,20 @@ enum TermsUpdated {
     static let newExplanation = "Before you use Rivolt, please read how it works and what it records, in the Terms of Service and the Privacy Policy."
     static let updatedExplanation = "Please review the updated Terms of Service and Privacy Policy before you continue."
     static let agree = "I agree to the Terms of Service and Privacy Policy"
-    static let saveFailed = "Couldn't save that. Check your connection and try again."
 
     static func title(acceptedBefore: String?) -> String { acceptedBefore == nil ? newTitle : updatedTitle }
     static func explanation(acceptedBefore: String?) -> String { acceptedBefore == nil ? newExplanation : updatedExplanation }
     static func updatedOn(_ version: String?) -> String? { version.flatMap { $0.isEmpty ? nil : "Terms updated \($0)" } }
-    static let dataLine = "Export or delete your data"
-    /// For a server that does not take the app's acceptance (an older self-hosted one): the web, as before.
-    static let webFallback = "Accept on the web instead"
+    /// Export and deleting the account stay open to an account that has not accepted.
+    static let export = "Export your data"
+    static let delete = "Delete your account"
 
-    /// Export and deleting the account stay open to an account that has not accepted: Settings, Data, on the web.
-    static func dataURL(_ server: URL) -> URL {
-        var c = URLComponents(url: server.appending(path: "settings"), resolvingAgainstBaseURL: false)
-        c?.queryItems = [URLQueryItem(name: "tab", value: "data")]
-        return c?.url ?? server
+    /// Why the acceptance was not saved. An older server that does not take it from the app refuses it (403), or has no such route.
+    static func problem(_ error: Error) -> String {
+        switch error {
+        case APIError.server(403, _, _), APIError.server(404, _, _): return StepUpWords.needsNewerServer
+        default: return "Couldn't save that. \(UserFacingError.words(error))"
+        }
     }
 
     static func termsURL(_ server: URL) -> URL { server.appending(path: "terms") }
@@ -36,26 +36,31 @@ struct TermsUpdatedView: View {
     @Environment(\.openURL) private var openURL
     @State private var agreed = false
     @State private var saving = false
-    @State private var failed = false
+    @State private var problem: String?
+    @State private var exporting = false
+    @State private var deleting = false
 
     var body: some View {
         ScrollView {
             TermsUpdatedContent(
                 server: state.serverURL, version: state.termsVersion, acceptedBefore: state.termsAcceptedBefore,
-                agreed: $agreed, saving: saving, failed: failed,
+                agreed: $agreed, saving: saving, problem: problem,
                 onRead: { openURL($0) },
                 onContinue: {
                     Task {
                         saving = true
-                        failed = false
+                        problem = nil
                         let shown = state.termsVersion
-                        do { try await state.acceptTerms() } catch { failed = true }
+                        do { try await state.acceptTerms() } catch { problem = TermsUpdated.problem(error) }
                         // Still required with another version (it moved on while this was open): ask again, unticked.
                         if state.termsRequired, state.termsVersion != shown { agreed = false }
                         saving = false
                     }
-                })
+                },
+                onExport: { exporting = true }, onDelete: { deleting = true })
         }
+        .sheet(isPresented: $exporting) { ExportDataView().followsAppearance() }
+        .sheet(isPresented: $deleting) { DeleteAccountSheet(billing: PlanLogic.state(state.lastMe) != .off).followsAppearance() }
         .themePage()
         .safeAreaInset(edge: .top, spacing: 0) { ThemeTopBar { AccountMenu() } }
     }
@@ -68,9 +73,11 @@ struct TermsUpdatedContent: View {
     var acceptedBefore: String? = nil
     @Binding var agreed: Bool
     var saving = false
-    var failed = false
+    var problem: String?
     var onRead: (URL) -> Void
     var onContinue: () -> Void
+    var onExport: () -> Void = {}
+    var onDelete: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4 * Theme.unit) {
@@ -88,19 +95,20 @@ struct TermsUpdatedContent: View {
             }
             .toggleStyle(TermsCheckboxStyle())
             .accessibilityIdentifier("terms.agree")
-            if failed {
-                Text(TermsUpdated.saveFailed).themeText(.subline, color: Theme.estimate).fixedSize(horizontal: false, vertical: true)
+            if let problem {
+                Text(problem).themeText(.subline, color: Theme.estimate).fixedSize(horizontal: false, vertical: true)
             }
             Button(action: onContinue) {
-                Text(saving ? "Saving…" : "Continue").frame(maxWidth: .infinity)
+                Text(saving ? "Saving…" : problem == nil ? "Continue" : "Try again").frame(maxWidth: .infinity)
             }
             .buttonStyle(ThemeButtonStyle())
             .disabled(!agreed || saving)
             .accessibilityIdentifier("terms.continue")
-            if failed {
-                Link(TermsUpdated.webFallback, destination: server).font(Theme.sans(ThemeTokens.typeSubline, .medium)).tint(Theme.accent)
+            Group {
+                Button(TermsUpdated.export, action: onExport).accessibilityIdentifier("terms.export")
+                Button(TermsUpdated.delete, action: onDelete).accessibilityIdentifier("terms.delete")
             }
-            Link(TermsUpdated.dataLine, destination: TermsUpdated.dataURL(server)).font(Theme.sans(ThemeTokens.typeSubline, .medium)).tint(Theme.accent)
+            .font(Theme.sans(ThemeTokens.typeSubline, .medium)).tint(Theme.accent)
         }
         .padding(6 * Theme.unit)
         .frame(maxWidth: .infinity, alignment: .leading)

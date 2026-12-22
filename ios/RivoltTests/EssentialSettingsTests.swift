@@ -205,12 +205,7 @@ final class EssentialSettingsTests: XCTestCase {
         XCTAssertEqual(VehicleProfileChoices.chargePortValue(true), "native")
     }
 
-    // MARK: Export and the words
-
-    func testExportIsAHandOffToTheWebDataPage() throws {
-        let url = try XCTUnwrap(ExportDataView.url(server: URL(string: "https://rivolt.dev")!))
-        XCTAssertEqual(url.absoluteString, "https://rivolt.dev/settings?tab=data")
-    }
+    // MARK: The words
 
     func testTheWordsAvoidTheBannedOnes() {
         let words = [EssentialSettingsWords.failure(APIError.server(status: 429, message: "")), EssentialSettingsWords.failure(APIError.server(status: 404, message: ""), restoring: true),

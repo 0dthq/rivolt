@@ -21,6 +21,7 @@ struct RivoltApp: App {
     init() {
         // The bundled Geist fonts, before the first screen asks for them.
         Theme.registerFonts()
+        ShareFile.removeLeftovers()
     }
 
     var body: some Scene {
