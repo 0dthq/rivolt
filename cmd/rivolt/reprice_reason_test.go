@@ -38,6 +38,20 @@ func serveOneStation(t *testing.T, props map[string]any) (url string, lat, lon f
 	if err != nil {
 		t.Fatal(err)
 	}
+	return serveTile(t, tile, raw), at.Lat(), at.Lon()
+}
+
+// oneDamagedTile is an archive whose only tile can't be decoded, with a
+// position inside it.
+func oneDamagedTile(t *testing.T) (a *chargers.Archive, lat, lon float64) {
+	t.Helper()
+	tile := maptile.New(3500, 6000, 14)
+	at := tile.Bound().Center()
+	return openArchive(t, serveTile(t, tile, []byte{0xff, 0xff, 0xff})), at.Lat(), at.Lon()
+}
+
+func serveTile(t *testing.T, tile maptile.Tile, raw []byte) (url string) {
+	t.Helper()
 	var gz bytes.Buffer
 	zw := gzip.NewWriter(&gz)
 	_, _ = zw.Write(raw)
@@ -51,17 +65,22 @@ func serveOneStation(t *testing.T, props map[string]any) (url string, lat, lon f
 	file := append(append(pm.SerializeHeader(h), root...), gz.Bytes()...)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(file) }))
 	t.Cleanup(srv.Close)
-	return srv.URL, at.Lat(), at.Lon()
+	return srv.URL
 }
 
 func oneStationArchive(t *testing.T, props map[string]any) (a *chargers.Archive, lat, lon float64) {
 	t.Helper()
 	url, lat, lon := serveOneStation(t, props)
-	a = chargers.New(url)
+	return openArchive(t, url), lat, lon
+}
+
+func openArchive(t *testing.T, url string) *chargers.Archive {
+	t.Helper()
+	a := chargers.New(url)
 	if err := a.Reload(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	return a, lat, lon
+	return a
 }
 
 // A charge at a station whose network the user has no saved rate for is not
@@ -73,12 +92,14 @@ func TestRepriceSkipReason(t *testing.T) {
 	for _, tc := range []struct {
 		name, network, want string
 		away                float64 // degrees north of the station
+		station             string
 	}{
-		{"at the station", "eVgo Network", "no saved rate for EVgo", 0},
-		{"at an operator we don't know", "HYPERFUEL", "network not recognised, and no saved rate matches it", 0},
-		{"about 1 km away", "eVgo Network", none, 0.01},
+		{"at the station", "eVgo Network", "no saved rate for EVgo", 0, "Mall"},
+		{"at an operator we don't know", "HYPERFUEL", "network not recognised, and no saved rate matches it", 0, "Mall"},
+		{"at a station named like a network code", "", "network not recognised, and no saved rate matches it", 0, "Plaza [OAK_MOTEL]"},
+		{"about 1 km away", "eVgo Network", none, 0.01, "Mall"},
 	} {
-		a, lat, lon := oneStationArchive(t, map[string]any{"@id": "nrel/1", "name": "Mall", "ev_network": tc.network, "dcfc_count": 4})
+		a, lat, lon := oneStationArchive(t, map[string]any{"@id": "nrel/1", "name": tc.station, "ev_network": tc.network, "dcfc_count": 4})
 		_, _, n, ok := newDCFCPricer(a, nil, nil)(lat+tc.away, lon)
 		if got := repriceNoRateReason(n, none); ok || got != tc.want {
 			t.Errorf("%s: ok=%v reason %q, want %q", tc.name, ok, got, tc.want)
@@ -136,4 +157,26 @@ func TestDCFCLookupsReportFailedReads(t *testing.T) {
 	}
 	// The recorder passes no callback.
 	newDCFCPricer(a, ss, nil)(lat, lon)
+}
+
+// An archive error names the map tile, about where the charge was: what
+// reprice prints does not.
+func TestDCFCLookupsHideTheTile(t *testing.T) {
+	a, lat, lon := oneDamagedTile(t)
+	if _, _, err := a.Nearest(lat, lon, dcfcMatchRadiusM, chargers.FilterDCFC); err == nil {
+		t.Fatal("the damaged tile was read: the test covers nothing")
+	}
+	var got []error
+	onErr := func(err error) { got = append(got, err) }
+	newDCFCPricer(a, nil, onErr)(lat, lon)
+	newDCFCDetector(a, nil, nil, func() bool { return true }, onErr)(lat, lon, false, 150)
+	newDCFCEstimator(a, nil, onErr)("", lat, lon, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
+	if len(got) != 3 {
+		t.Fatalf("%d errors reported, want 3", len(got))
+	}
+	for _, err := range got {
+		if err.Error() != "the charger archive can't be read" {
+			t.Errorf("reported %q", err)
+		}
+	}
 }
