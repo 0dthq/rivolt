@@ -38,7 +38,7 @@ func startedBy(p rolePlan) []string {
 func TestStartersPerRole(t *testing.T) {
 	never := map[processRole][]string{
 		roleAPI:    {"db_app_grants", "db_readonly_grants", "inactive_purge", "archive_deletions", "lease_coordinator", "lease_reconcile_trigger", "forward_owner", "vehicle_discovery", "push_live", "ota_sync", "receipt_sync", "left_open", "tire_low", "partition_janitor", "retention", "backfill", "chargewatch", "rivian_expiry", "r2_arrival", "outbox_sender", "outbox_purge"},
-		roleIngest: {"chargers_warm", "chargers_reload", "partition_janitor", "retention", "inactive_purge", "stripe_cancel_retrier", "rivian_expiry", "r2_arrival", "outbox_sender", "outbox_purge"},
+		roleIngest: {"partition_janitor", "retention", "inactive_purge", "stripe_cancel_retrier", "rivian_expiry", "r2_arrival", "outbox_sender", "outbox_purge"},
 		roleJobs:   {"lease_coordinator", "lease_reconcile_trigger", "forward_owner", "vehicle_discovery", "ota_sync", "receipt_sync", "chargers_warm", "chargers_reload"},
 	}
 	always := []string{"http_server", "http_shutdown", "metrics_server", "second_signal", "drain_watch", "drain_watch_leaseless", "token_release", "group_map_follow"}
@@ -51,7 +51,7 @@ func TestStartersPerRole(t *testing.T) {
 		}
 		for name, st := range starters {
 			k := st.kind
-			want := k == startAlways || (k == startRoutes && p.PublicRoutes) || (k == startLeases && p.Leases) || (k == startJobs && p.Jobs)
+			want := k == startAlways || (k == startRoutes && p.PublicRoutes) || (k == startLeases && p.Leases) || (k == startJobs && p.Jobs) || (k == startChargers && (p.PublicRoutes || p.Leases))
 			if got[name] != want {
 				t.Errorf("%s: starter %s runs=%v, want %v", r, name, got[name], want)
 			}
@@ -68,6 +68,19 @@ func TestStartersPerRole(t *testing.T) {
 		}
 		if r == roleAll && len(got) != len(starters) {
 			t.Errorf("all starts %d of %d starters", len(got), len(starters))
+		}
+	}
+	// The role that runs the recorder prices DC fast charges from the chargers archive, so it must load it (Nov 12 to Dec 22: ingest did not,
+	// and every DC charge stayed unpriced). api serves the planner from it; jobs run neither.
+	for _, r := range []processRole{roleAll, roleIngest, roleAPI} {
+		got := map[string]bool{}
+		for _, name := range startedBy(planFor(r)) {
+			got[name] = true
+		}
+		for _, name := range []string{"chargers_warm", "chargers_reload"} {
+			if !got[name] {
+				t.Errorf("%s does not start %s", r, name)
+			}
 		}
 	}
 	// The plan fields the kinds read agree with the role's other fields: a role that runs Rivian work holds leases and owns forwards.
