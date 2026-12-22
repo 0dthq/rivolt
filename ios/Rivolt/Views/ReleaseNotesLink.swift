@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// "Release notes ↗" for a software version. The link is fetched when it is tapped (Rivian's own is a one-hour signed
-/// URL, so the server asks for a fresh one) and handed straight to Safari. A failure says why in a fixed phrase, never
+/// URL, so the server asks for a fresh one) and opened in a browser sheet over the app. A failure says why in a fixed phrase, never
 /// in the error's own text.
 struct ReleaseNotesLink: View {
     let vehicleID: String

@@ -240,6 +240,7 @@ struct MoneyContent: View {
     @State private var charge: ChargeRef?
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.isDemo) private var isDemo
+    @Environment(\.openURL) private var openURL
     @AppStorage(ShareNudgeLogic.dismissedKey) private var shareNudgeGone = false
 
     var body: some View {
@@ -280,8 +281,7 @@ struct MoneyContent: View {
             }
         }
         .environment(\.openURL, OpenURLAction { u in
-            guard let s = MoneySettingsScreen(url: u) else { return .systemAction }
-            screen = s
+            if let s = MoneySettingsScreen(url: u) { screen = s } else { openURL(u) } // any other link: as the rest of the app
             return .handled
         })
         .sheet(item: $screen) { s in

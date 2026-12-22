@@ -33,17 +33,17 @@ enum TermsUpdated {
 
 struct TermsUpdatedView: View {
     @Environment(AppState.self) private var state
+    @Environment(\.openURL) private var openURL
     @State private var agreed = false
     @State private var saving = false
     @State private var failed = false
-    @State private var reading: ReadPage?
 
     var body: some View {
         ScrollView {
             TermsUpdatedContent(
                 server: state.serverURL, version: state.termsVersion, acceptedBefore: state.termsAcceptedBefore,
                 agreed: $agreed, saving: saving, failed: failed,
-                onRead: { reading = ReadPage(url: $0) },
+                onRead: { openURL($0) },
                 onContinue: {
                     Task {
                         saving = true
@@ -58,7 +58,6 @@ struct TermsUpdatedView: View {
         }
         .themePage()
         .safeAreaInset(edge: .top, spacing: 0) { ThemeTopBar { AccountMenu() } }
-        .sheet(item: $reading) { page in SafariSheet(url: page.url).ignoresSafeArea() }
     }
 }
 
@@ -139,15 +138,9 @@ struct TermsCheckboxStyle: ToggleStyle {
     }
 }
 
-/// A web page over the app (SFSafariViewController): reading the Terms without leaving it.
+/// A web page over the app (SFSafariViewController).
 struct SafariSheet: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
-}
-
-/// A page to read over the app (the sheet's item).
-struct ReadPage: Identifiable {
-    let url: URL
-    var id: String { url.absoluteString }
 }

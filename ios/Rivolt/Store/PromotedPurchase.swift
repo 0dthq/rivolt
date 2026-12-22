@@ -145,10 +145,7 @@ struct FixedIntentSource: PromotedIntentSource {
 @MainActor
 enum PromotedNoticePresenter {
     static func show(_ words: String) {
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
-            ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        guard var top = scene?.windows.first(where: \.isKeyWindow)?.rootViewController ?? scene?.windows.first?.rootViewController else { return }
-        while let next = top.presentedViewController { top = next }
+        guard let top = InAppLinks.topController() else { return }
         let alert = UIAlertController(title: "Rivolt Pro", message: words, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .cancel))
         top.present(alert, animated: true)

@@ -831,6 +831,8 @@ func New(d Deps) http.Handler {
 		// deployment: the app never signs in there.
 		if !d.AdminOnly {
 			r.Get("/app/config", handleAppConfig(d))
+			// Terms, Privacy, Support and the guides, as text the app draws (app_pages.go).
+			r.Get("/app/pages/{name}", handleAppPage(d.WebFS))
 		}
 		if d.StripeWebhook != nil && !d.AdminOnly {
 			// Stripe retries with backoff and sends bursts when it catches up: generous per address, small bodies.

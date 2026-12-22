@@ -164,9 +164,6 @@ enum PlanLogic {
         default: return false
         }
     }
-
-    /// The App Store's own page for managing or cancelling a subscription (Apple 3.1.2, A6).
-    static let manageSubscriptionsURL = URL(string: "https://apps.apple.com/account/subscriptions")!
 }
 
 /// Pro screen wording, from growth's docs/PRO_LAUNCH_COPY.md section 10 (PR #1366; DA's copy check is part of that PR, so re-verify
@@ -318,14 +315,14 @@ enum ProCopy {
     }
 }
 
-/// "See it in the demo": plain links to the demo pages that show a Pro feature, for someone who has not subscribed. The sample truck is
-/// public and read-only, so a link carries nothing about the person: no parameters. They open in the browser.
+/// "See it in the demo": buttons that open the app's demo on the tab that shows a Pro feature, for someone who has not subscribed. The sample truck is
+/// public and read-only; the account stays signed in underneath, and "Back to my account" leaves the demo.
 enum DemoLinks {
-    struct Item: Equatable { let label: String; let url: URL }
+    struct Item: Equatable { let label: String; let tab: String }
 
-    static let planner = Item(label: "See the trip planner in the demo", url: URL(string: "https://demo.rivolt.dev/demo/trips/plan")!)
-    static let history = Item(label: "See full history in the demo", url: URL(string: "https://demo.rivolt.dev/demo/activity")!)
-    static let trends = Item(label: "See trends in the demo", url: URL(string: "https://demo.rivolt.dev/demo/truck")!)
+    static let planner = Item(label: "See the trip planner in the demo", tab: "plan")
+    static let history = Item(label: "See full history in the demo", tab: "activity")
+    static let trends = Item(label: "See trends in the demo", tab: "truck")
 
     /// What the Pro sheet shows.
     static let all = [planner, history, trends]
@@ -340,12 +337,15 @@ enum DemoLinks {
 }
 
 struct DemoLinksView: View {
+    @Environment(AppState.self) private var state
     let items: [DemoLinks.Item]
 
     var body: some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(items, id: \.url) { Link($0.label, destination: $0.url).font(Theme.sans(ThemeTokens.typeSubline, .medium)).tint(Theme.accent) }
+                ForEach(items, id: \.tab) { item in
+                    Button(item.label) { state.enterDemoFromAccount(tab: item.tab) }.font(Theme.sans(ThemeTokens.typeSubline, .medium)).tint(Theme.accent)
+                }
             }
             .accessibilityIdentifier("demo-links")
         }
@@ -453,8 +453,8 @@ struct UnavailablePurchasing: ProPurchasing {
 /// Manage subscription.
 struct ProPaywallView: View {
     @Environment(AppState.self) private var state
-    @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var managing = false
     let plan: PlanState
     /// The plan read again from the server (when the sheet opens, after a purchase or a restore); the `plan` given is the screen's earlier read.
     @State private var fresh: PlanState?
@@ -564,8 +564,10 @@ struct ProPaywallView: View {
                         .buttonStyle(ThemeSecondaryButtonStyle()).disabled(busy)
                     Text(ProCopy.restoreHelp).themeText(.subline, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
                     if planSource == "apple" {
-                        Button { openURL(PlanLogic.manageSubscriptionsURL) } label: { Text(ProCopy.manage).frame(maxWidth: .infinity) }
+                        Button { managing = true } label: { Text(ProCopy.manage).frame(maxWidth: .infinity) }
                             .buttonStyle(ThemeSecondaryButtonStyle())
+                            // Apple's own sheet for managing or cancelling the subscription (Apple 3.1.2, A6), over the app.
+                            .manageSubscriptionsSheet(isPresented: $managing)
                         Text(ProCopy.manageHelp).themeText(.subline, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
                     }
                     if planSource == "stripe" || billedOnStripe {

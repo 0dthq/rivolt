@@ -176,9 +176,10 @@ final class AppState {
 
     /// The sample truck for someone signed in who has no truck yet. The account stays signed in underneath (nothing of it is used
     /// while the demo is open); leaving the demo returns to it.
-    func enterDemoFromAccount() {
+    func enterDemoFromAccount(tab: String? = nil) {
         guard case .loggedIn(let username) = phase else { return }
         resumeAfterDemo = username
+        demoTab = tab
         client = APIClient.demo(session: session)
         // The demo reads its own radar: what a signed-in session learned of the signed-in one (a probe answers once) is dropped.
         radar.reset(); forecast.reset()
@@ -189,6 +190,15 @@ final class AppState {
 
     /// True while the demo was opened from a signed-in account: its way out leads back there, not to the sign-in screen.
     var demoResumesAccount: Bool { resumeAfterDemo != nil }
+    /// The tab the demo opens on when a "See ... in the demo" button asked for one; the shell takes it once.
+    @ObservationIgnored private var demoTab: String?
+    func takeDemoTab() -> String? {
+        defer { demoTab = nil }
+        return demoTab
+    }
+
+    /// A public page's text, always from the account's own server (the demo's has none).
+    func sitePage(_ name: String) async throws -> SitePage { try await signedInClient.sitePage(name) }
 
     /// Leaves the demo, forgetting everything it held in memory: back to the account it was opened from, or to the sign-in screen.
     func leaveDemo() {

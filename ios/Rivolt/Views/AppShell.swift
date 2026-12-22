@@ -62,7 +62,11 @@ struct AppShell: View {
         }
         .task {
             // The demo shows the sample trips, read only; elsewhere the tab appears where the server has the planner.
-            guard !state.isDemo else { plannerOn = true; return }
+            guard !state.isDemo else {
+                plannerOn = true
+                if let t = state.takeDemoTab() { visited.insert(t); tab = t }
+                return
+            }
             plannerOn = (try? await state.client.savedTrips()) != nil
         }
         // Back in front after the account-deletion page: has the account gone? (Nothing happens unless the person went there.)
