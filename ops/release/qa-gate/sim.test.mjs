@@ -106,3 +106,11 @@ test("a refusal because a run is under way names that run", () => {
   assert.match(pairLines(busy, { status: 0, body: {} })[0].detail, /under way: charge_short 2026-11-21T03:16:36Z to 2026-11-21T03:21:38Z/);
   assert.equal(underWay({ error: "x" }), "");
 });
+
+test("accessRoute takes a list of origins: each gets the token, an unlisted one does not", async () => {
+  const PREVIEW = "https://preview.example";
+  const a = fakeRoute(`${PREVIEW}/api/x`); await accessRoute([ADMIN, PREVIEW], TOKEN)(a.route);
+  assert.ok(hasToken(a.seen.fetched.headers));
+  const o = fakeRoute("https://other.example/x.png"); await accessRoute([ADMIN, PREVIEW], TOKEN)(o.route);
+  assert.ok(!o.seen.fetched || !hasToken(o.seen.fetched.headers));
+});

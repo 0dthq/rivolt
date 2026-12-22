@@ -42,14 +42,15 @@ export function cookieFrom(line, url) {
 // host the page touches). A request to the admin origin is fetched here with redirects off (continue() would apply the headers to every redirect
 // leg, off-origin ones too). A redirect answer to a page navigation becomes a page that moves on, so the next navigation is routed again; a
 // redirect answer to a sub-request is aborted.
-export function accessRoute(adminOrigin, token, addCookies = async () => {}) {
+export function accessRoute(origins, token, addCookies = async () => {}) {
+  const mine = new Set([].concat(origins));
   // An error from route.fetch carries the request headers, token included, in its message: it is never passed on.
   return async (route) => {
     try { await handle(route); } catch { await route.abort().catch(() => {}); }
   };
   async function handle(route) {
     const req = route.request();
-    const ours = new URL(req.url()).origin === adminOrigin;
+    const ours = mine.has(new URL(req.url()).origin);
     const nav = req.isNavigationRequest();
     // Another origin's sub-requests go as the browser made them. Its navigations are followed by hand too, so that the redirect that comes back to
     // the admin origin is routed (and gets the token) instead of being followed by the browser without it.
@@ -71,7 +72,9 @@ export function accessRoute(adminOrigin, token, addCookies = async () => {}) {
 export async function bookPair({ browser, adminBase, token, login }) {
   const ctx = await browser.newContext();
   try {
-    await ctx.route("**/*", accessRoute(new URL(adminBase).origin, token, (c) => ctx.addCookies(c)));
+    // The admin sign-in goes through the app's OIDC provider on the preview origin, also behind Access: both origins carry the token.
+    const adminOrigin = new URL(adminBase).origin;
+    await ctx.route("**/*", accessRoute([adminOrigin, adminOrigin.replace("//admin-preview.", "//preview.")], token, (c) => ctx.addCookies(c)));
     await login(await ctx.newPage(), adminBase);
     const post = async (path) => {
       const r = await ctx.request.post(`${adminBase}${path}`, { data: {}, headers: token, maxRedirects: 0 });

@@ -13,7 +13,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { bookPair, pairLines } from "./sim.mjs";
+import { accessRoute, bookPair, pairLines } from "./sim.mjs";
 import { evaluateCapture, stateLines, tally, buildDiff, diffText, renderSheet, ignorable, toRegExp, FAIL, PASS } from "./lib.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -57,8 +57,28 @@ function credentials() {
   return { user, pass };
 }
 
+// The Cloudflare Access service token from the Keychain (never printed), read once. Preview sits behind Access, so health reads and every
+// browser context send it, to the preview origin only (accessRoute; never as a context-wide header).
+let accessCache;
+function accessToken() {
+  if (accessCache) return accessCache;
+  const sec = (args) => execFileSync("security", args, { encoding: "utf8" });
+  const id = /"acct"<blob>="([^"]*)"/.exec(sec(["find-generic-password", "-s", a["access-keychain"]]))?.[1];
+  accessCache = { "CF-Access-Client-Id": id, "CF-Access-Client-Secret": sec(["find-generic-password", "-s", a["access-keychain"], "-w"]).trim() };
+  return accessCache;
+}
+function withAccess(b) {
+  const open = b.newContext.bind(b);
+  b.newContext = async (opts = {}) => {
+    const c = await open(opts);
+    await c.route("**/*", accessRoute(new URL(base).origin, accessToken(), (ck) => c.addCookies(ck)));
+    return c;
+  };
+  return b;
+}
+
 async function health() {
-  try { return (await (await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(15000) })).json()).version ?? null; } catch { return null; }
+  try { return (await (await fetch(`${base}/api/health`, { headers: accessToken(), signal: AbortSignal.timeout(15000) })).json()).version ?? null; } catch { return null; }
 }
 
 // N quick /api/health reads (N at least twice the replicas, so every pod answers): the versions seen, null for a read that failed.
@@ -108,9 +128,7 @@ async function signIn(browser) {
 // the check lines. The drive plays about 6 min, the charge queues behind it; the screens run while they play.
 async function bookSim(browser, stage) {
   const adminBase = (a["admin-base"] ?? base.replace("//preview.", "//admin-preview.")).replace(/\/$/, "");
-  const sec = (args) => execFileSync("security", args, { encoding: "utf8" });
-  const id = /"acct"<blob>="([^"]*)"/.exec(sec(["find-generic-password", "-s", a["access-keychain"]]))?.[1];
-  const token = { "CF-Access-Client-Id": id, "CF-Access-Client-Secret": sec(["find-generic-password", "-s", a["access-keychain"], "-w"]).trim() };
+  const token = accessToken();
   const { first, second } = await bookPair({ browser, adminBase, token, login: (pg, root) => signInForm(pg, root) });
   stage("sim pair booked");
   return pairLines(first, second);
@@ -206,7 +224,7 @@ const steady = new Set(before).size === 1 && before[0] && (!vg.want || String(be
 if (a.sim && !steady) simLines = [{ id: "sim:book", screen: "sim", vp: "-", scheme: "-", check: "book", status: FAIL, detail: `not booked: preview is not steady on one version (${[...new Set(before)].join(", ")})` }];
 else if (a.sim) { let b0; try { b0 = await pw[a.browser].launch(); simLines = await bookSim(b0, stage); } catch (e) { simLines = [{ id: "sim:book", screen: "sim", vp: "-", scheme: "-", check: "book", status: FAIL, detail: String(e.message).split("\n")[0] }]; } finally { await b0?.close().catch(() => {}); } }
 stage("version");
-const browser = await pw[a.browser].launch();
+const browser = withAccess(await pw[a.browser].launch());
 let state;
 try { state = await signIn(browser); } catch (e) { console.error(`sign-in failed: ${String(e.message).split("\n")[0]}`); await browser.close(); process.exit(2); }
 stage("sign-in");
