@@ -24,6 +24,7 @@ Run the runner once more after the sim runs end if a state shown NOT SEEN (a sim
 
 ## Runner
 
+- Access: preview and admin-preview sit behind Cloudflare Access, so every run against them (not only `--sim`) reads the service token from the Keychain item `rivolt.qa-access-preview` (`--access-keychain` for another); a missing item stops the run with exit 2 naming it. The token goes only to the preview origins (health reads never follow a redirect), and never to another `--base`.
 - Credentials: `RIVOLT_QA_USER` and `RIVOLT_QA_PASS`, else the Keychain item `rivolt-preview-login` (`--keychain` for another). Never print or write them.
 - Needs `npm ci` in `web/` once (it uses the repo's Playwright). `--browser webkit|chromium`, default webkit.
 - Lines come from `manifest.json`: add a `must` / `mustNot` regex to a screen, or a state with its own lines, to make a release check it. Expected-to-fail requests go in `failedIgnore`.
