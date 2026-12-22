@@ -269,3 +269,19 @@ func TestBilledChargesShowTheReceipt(t *testing.T) {
 		t.Errorf("receipts off: %+v", off[0])
 	}
 }
+
+// A rate for the user's own network (no slug) goes through SetNetworkPrice so the
+// row gets cost = rate x energy and keeps the network; a bare rate stays UpdatePricing.
+func TestPatchChargePricing_OwnNetworkKeepsNetworkAndCost(t *testing.T) {
+	f := &fakePricer{found: true, finalState: "charging_complete"}
+	if code := patchPricing(t, f, `{"price_per_kwh": 0.5, "currency": "usd", "network": "My Garage"}`); code != http.StatusNoContent {
+		t.Fatalf("own network = %d, want 204", code)
+	}
+	if strings.Join(f.calls, ",") != "network:c-1:My Garage:USD:0.50" {
+		t.Errorf("calls = %v, want SetNetworkPrice", f.calls)
+	}
+	f = &fakePricer{found: true, finalState: "charging_complete"}
+	if code := patchPricing(t, f, `{"price_per_kwh": 0.5}`); code != http.StatusNoContent || strings.Join(f.calls, ",") != "update" {
+		t.Errorf("rate only = %d %v, want UpdatePricing", code, f.calls)
+	}
+}

@@ -277,6 +277,9 @@ func patchChargePricing(store chargePricer, overrides func(context.Context) []dc
 		Currency    *string  `json:"currency"`
 		PricePerKWh *float64 `json:"price_per_kwh"`
 		Free        *bool    `json:"free"`
+		// Network names the user's own network (one with no slug) whose rate
+		// price_per_kwh carries; the row then keeps the network and a cost.
+		Network *string `json:"network"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := strings.TrimSpace(chi.URLParam(r, "id"))
@@ -355,6 +358,14 @@ func patchChargePricing(store chargePricer, overrides func(context.Context) []dc
 				return
 			}
 			n, err = store.MarkFree(r.Context(), id, cur)
+		} else if name := strings.TrimSpace(derefString(b.Network)); name != "" && ppk > 0 {
+			// The user's own network: same write as a slug pick (cost = rate x
+			// energy, network kept, confirmed), with the rate they sent.
+			n, err = store.SetNetworkPrice(r.Context(), id, name, cur, ppk)
+			if err == nil && n == 0 {
+				http.Error(w, "this charge has no energy to price", http.StatusBadRequest)
+				return
+			}
 		} else {
 			n, err = store.UpdatePricing(r.Context(), id, cost, cur, ppk)
 		}
@@ -586,4 +597,11 @@ func listChargesFor(ctx context.Context, store *charges.Store, limit int) ([]cha
 		return store.ListRecentForVehicle(ctx, only, limit)
 	}
 	return store.ListRecent(ctx, limit)
+}
+
+func derefString(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
 }
