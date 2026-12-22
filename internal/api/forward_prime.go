@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/apohor/rivolt/internal/fence"
 	"github.com/apohor/rivolt/internal/forward"
 	"github.com/apohor/rivolt/internal/rivian"
 )
@@ -57,19 +56,21 @@ func (p *primeForward) prime(ctx context.Context, uid uuid.UUID, local func(cont
 	if gerr != nil || !ok {
 		return 0, false, nil
 	}
-	var ran, unpermitted bool
-	res, _, derr := p.fw.Do(ctx, forward.Call{Kind: forward.KindVehiclesPrime, User: uid.String(), Group: group, Args: forward.VehiclesPrimeArgs{}},
+	// local is not run inside Do: the forwarder calls it for a held or acquired group (the context it passes carries the group's permit) and
+	// also on its fail-soft path, where a call would be refused by the lease guard. Do's outcome says which, so the lookup runs below,
+	// and only for the first two.
+	var called bool
+	var permitCtx context.Context
+	res, outcome, derr := p.fw.Do(ctx, forward.Call{Kind: forward.KindVehiclesPrime, User: uid.String(), Group: group, Args: forward.VehiclesPrimeArgs{}},
 		func(c context.Context) (forward.Result, error) {
-			// Held or acquired: the context carries the group's fence token. Anything else is the forwarder's fail-soft path, where a call
-			// would be refused by the lease guard: leave it to the caller, which does what it always did.
-			if _, held := fence.From(c); !held {
-				unpermitted = true
-				return forward.Result{Status: http.StatusServiceUnavailable, Class: forward.ClassUnavailable}, nil
-			}
-			ran = true
-			n, err = local(c)
-			return forward.Result{Status: http.StatusOK}, nil
+			called, permitCtx = true, c
+			return forward.Result{Status: http.StatusServiceUnavailable, Class: forward.ClassUnavailable}, nil
 		})
+	ran := called && (outcome == "held" || outcome == "acquired")
+	unpermitted := called && !ran
+	if ran {
+		n, err = local(permitCtx)
+	}
 	switch {
 	case ran:
 		return n, true, err

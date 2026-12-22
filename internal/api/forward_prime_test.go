@@ -11,9 +11,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/apohor/rivolt/internal/fence"
 	"github.com/apohor/rivolt/internal/forward"
 )
+
+type permitProbe struct{}
 
 // primeFake stands in for the forwarder: held runs local under a fence token (this pod holds the group), soft runs local with none (the
 // forwarder's fail-soft path), otherwise the canned reply comes back as the owner's.
@@ -30,7 +31,7 @@ func (f *primeFake) Do(ctx context.Context, c forward.Call, local func(context.C
 	f.calls = append(f.calls, c)
 	switch {
 	case f.held:
-		r, err := local(fence.With(ctx, fence.Token{Group: c.Group, Pod: "pod-a", Epoch: 1}))
+		r, err := local(context.WithValue(ctx, permitProbe{}, true))
 		return r, "held", err
 	case f.soft:
 		r, err := local(ctx)
@@ -96,13 +97,13 @@ func TestPrimeForwardOwnerTimeout(t *testing.T) {
 	}
 }
 
-// This pod holds the group (the forwarder runs local under the group's fence token): the lookup runs here, once, and its result is used.
+// This pod holds the group (the forwarder runs local with the group's permit on the context): the lookup runs here, once, and its result is used.
 func TestPrimeForwardHeldLocally(t *testing.T) {
 	fw := &primeFake{held: true}
 	local := 0
 	n, handled, err := newPrimeForward(fw, "g1", true).prime(context.Background(), primeUser, func(c context.Context) (int, error) {
 		local++
-		if _, ok := fence.From(c); !ok {
+		if c.Value(permitProbe{}) == nil {
 			t.Error("the local lookup lost the group's permit")
 		}
 		return 3, nil
