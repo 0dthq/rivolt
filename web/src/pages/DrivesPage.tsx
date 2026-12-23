@@ -187,7 +187,7 @@ function SummaryStrip({ totals }: { totals: DriveTotals }) {
         label="Cost"
         value={
           totals.cost > 0
-            ? `~${formatMoney(totals.cost, totals.currency || "USD")}`
+            ? formatMoney(totals.cost, totals.currency || "USD")
             : "—"
         }
         hint={

@@ -89,7 +89,7 @@ export function buildTripShareModel(d: Drive, o: { includeCost: boolean; sample:
   if (d.StartSoCPct > 0 || d.EndSoCPct > 0) stats.push({ label: "Battery", value: `${Math.round(d.StartSoCPct)}% → ${Math.round(d.EndSoCPct)}%` });
   if (d.AvgSpeedMph > 0) stats.push({ label: "Average speed", value: `${Math.round(d.AvgSpeedMph * k)} ${unit === "km" ? "km/h" : "mph"}` });
   if (o.includeCost && d.estimated_cost && d.estimated_cost > 0) {
-    stats.push({ label: "Charging cost (estimate)", value: `~${formatMoney(d.estimated_cost, d.estimated_currency || "USD")}` });
+    stats.push({ label: "Charging cost (estimate)", value: formatMoney(d.estimated_cost, d.estimated_currency || "USD") });
   }
   // The day only, never the time of day.
   const day = Number.isFinite(start.getTime()) ? start.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }) : "";

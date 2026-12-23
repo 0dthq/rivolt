@@ -76,7 +76,7 @@ export function DriveTable({ drives, compact = false }: { drives: Drive[]; compa
                 }
               >
                 {d.estimated_cost && d.estimated_cost > 0
-                  ? `~${formatMoney(d.estimated_cost, d.estimated_currency || "USD")}`
+                  ? formatMoney(d.estimated_cost, d.estimated_currency || "USD")
                   : "—"}
               </td>
             </tr>

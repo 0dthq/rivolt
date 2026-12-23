@@ -331,7 +331,7 @@ function DriveCard({ item }: { item: DriveItem }) {
           <span className="text-amber-300">no energy recorded</span>
         ) : d.estimated_cost != null ? (
           <span className="tabular-nums underline decoration-dotted underline-offset-4">
-            ~{formatMoney(d.estimated_cost, d.estimated_currency || "USD")}
+            {formatMoney(d.estimated_cost, d.estimated_currency || "USD")}
           </span>
         ) : (
           <span>{d.EnergyUsedKWh.toFixed(1)} kWh</span>
@@ -396,7 +396,7 @@ function ErrandsRow({ item }: { item: ErrandItem }) {
           {item.drives.reduce((n, d) => n + (d.drive.round_trip_legs ?? 1), 0)} short drives
         </span>
         <span className="tabular-nums text-xs text-neutral-400">
-          {item.miles.toFixed(1)} mi{item.cost != null ? ` · ~${formatMoney(item.cost, item.currency || "USD")}` : ""}
+          {item.miles.toFixed(1)} mi{item.cost != null ? ` · ${formatMoney(item.cost, item.currency || "USD")}` : ""}
         </span>
       </button>
       {open && (
