@@ -80,6 +80,14 @@ final class DevicesModel {
         return d.kind == "app" ? "iPhone app" : "Web browser"
     }
 
+    static func signedOut(_ others: Int) -> String {
+        switch others {
+        case 0: return "No other device was signed in."
+        case 1: return "Signed out 1 other device."
+        default: return "Signed out \(others) other devices."
+        }
+    }
+
     /// "iPhone app" or "Web browser", under the name.
     static func kindLabel(_ d: SignedInDevice) -> String { d.kind == "app" ? "iPhone app" : "Web browser" }
 

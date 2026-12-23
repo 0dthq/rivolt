@@ -52,6 +52,12 @@ struct FixtureAuthenticator: WebAuthenticator {
     func authenticate(start: URL, callback: SignInCallback) async throws -> URL { URL(string: "rivolt://auth?code=\(String(repeating: "a", count: 43))")! }
 }
 
+/// The phone's passkey sheet, said yes to.
+struct FixturePasskeyCreator: PasskeyCreator {
+    func site(for server: URL) -> String? { "uitest.invalid" }
+    func create(_ key: PasskeyCreation.PublicKey) async throws -> JSONValue { SystemPasskeyCreator.credential(id: Data([1]), clientData: Data([2]), attestation: Data([3])) }
+}
+
 /// A session that is always there, for one made-up server.
 final class FixtureTokens: TokenStore, @unchecked Sendable {
     func token(for server: URL) throws -> String? { "uitest-token" }
@@ -61,6 +67,8 @@ final class FixtureTokens: TokenStore, @unchecked Sendable {
 
 final class FixtureURLProtocol: URLProtocol {
     nonisolated(unsafe) static var directories: [URL] = []
+    nonisolated(unsafe) static var passkeys = ["k1"]
+    nonisolated(unsafe) static var othersSignedOut = false
     /// Set once the refresh call was answered (see refreshLimitedVariable).
     nonisolated(unsafe) static var refreshed = false
     nonisolated(unsafe) static var rivianSignedIn = false
@@ -466,6 +474,7 @@ final class FixtureURLProtocol: URLProtocol {
     private func stepUpAnswer(method: String, url: URL) -> (Int?, Data)? {
         let c = Array(url.pathComponents.suffix(2))
         if method == "POST", c == ["app", "stepup"] { return (200, Data(#"{"start_url":"/start"}"#.utf8)) }
+        if let r = passkeysAndDevices(method, c) { return r }
         if c.first == "rivian", method == "POST", let r = rivianAnswer(c[1]) { return r }
         if Self.rivianSignedIn, method == "GET", ProcessInfo.processInfo.environment[UITestLaunch.noTruckVariable] != nil {
             if c == ["api", "vehicles"], let truck = data(named: "vehicles") { return (200, truck) }
@@ -482,6 +491,35 @@ final class FixtureURLProtocol: URLProtocol {
         guard request.value(forHTTPHeaderField: StepUpProof.header) != nil else { return (403, Data(#"{"error":"step_up_required"}"#.utf8)) }
         if ProcessInfo.processInfo.environment[UITestLaunch.stepUpVariable] == "noanswer" { return (nil, Data()) }
         return (answer.isEmpty ? 204 : 200, answer)
+    }
+
+    /// The account's passkeys and devices as the server keeps them: a removed one is gone from the next list. The account password is "sample".
+    private func passkeysAndDevices(_ method: String, _ c: [String]) -> (Int?, Data)? {
+        func said(_ status: Int, _ json: String) -> (Int?, Data) { (status, Data(json.utf8)) }
+        func entry(_ id: String) -> String { #"{"id":"\#(id)","label":"\#(id == "k1" ? "Example laptop" : "Example iPhone")","created_at":"2026-10-28T16:00:00Z","last_used_at":null,"synced":true}"# }
+        let proven = request.value(forHTTPHeaderField: StepUpProof.header) != nil
+        switch (method, c) {
+        case ("GET", ["auth", "passkeys"]): return said(200, #"{"passkeys":[\#(Self.passkeys.map(entry).joined(separator: ","))],"max":10}"#)
+        case ("POST", ["register", "begin"]):
+            let sent = (try? JSONSerialization.jsonObject(with: sentBody() ?? Data())) as? [String: String]
+            guard sent?["password"] == "sample" else { return said(403, #"{"error":"password_incorrect"}"#) }
+            return said(200, #"{"ceremony_id":"c1","options":{"publicKey":{"challenge":"AQID","rp":{"id":"uitest.invalid","name":"Rivolt"},"user":{"id":"AQID","name":"sample@example.com","displayName":"Sample"}}}}"#)
+        case ("POST", ["register", "finish"]):
+            Self.passkeys.append("k2")
+            return said(200, #"{"passkey":\#(entry("k2"))}"#)
+        case ("DELETE", let c) where c.first == "passkeys":
+            guard proven else { return said(403, #"{"error":"step_up_required"}"#) }
+            Self.passkeys.removeAll { $0 == c[1] }
+            return said(204, "")
+        case ("GET", ["auth", "sessions"]):
+            let mine = #"{"id":"s1","kind":"app","device_label":"Example iPhone","current":true}"#
+            return said(200, #"{"sessions":[\#(Self.othersSignedOut ? mine : mine + #",{"id":"s2","kind":"web","device_label":"Example browser","current":false}"#)]}"#)
+        case ("POST", ["sessions", "revoke-others"]):
+            guard proven else { return said(403, #"{"error":"step_up_required"}"#) }
+            Self.othersSignedOut = true
+            return said(200, #"{"revoked":1}"#)
+        default: return nil
+        }
     }
 
     /// Rivian's sign-in: "sample@example.com" gets a code (123456, one vehicle); any other account is another one, which needs the confirmation first

@@ -137,9 +137,7 @@ func (p *passkeyAPI) registerBegin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var in struct {
-		Password string `json:"password"`
-	}
+	var in passkeyBeginRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); err != nil || in.Password == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "password_required"})
 		return
@@ -195,6 +193,16 @@ func (p *passkeyAPI) registerBegin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ceremony_id": cid, "options": opts})
 }
 
+type passkeyBeginRequest struct {
+	Password string `json:"password"`
+}
+
+type passkeyFinishRequest struct {
+	CeremonyID uuid.UUID       `json:"ceremony_id"`
+	Label      string          `json:"label"`
+	Credential json.RawMessage `json:"credential"`
+}
+
 // registerGuard is guard for adding a passkey. session is the iPhone app session that asks, uuid.Nil for a browser.
 func (p *passkeyAPI) registerGuard(w http.ResponseWriter, r *http.Request) (uid, session uuid.UUID, ok bool) {
 	if uid, ok = p.guard(w, r, true, true); !ok {
@@ -217,11 +225,7 @@ func (p *passkeyAPI) registerFinish(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var in struct {
-		CeremonyID uuid.UUID       `json:"ceremony_id"`
-		Label      string          `json:"label"`
-		Credential json.RawMessage `json:"credential"`
-	}
+	var in passkeyFinishRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil || len(in.Credential) == 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad_request"})
 		return

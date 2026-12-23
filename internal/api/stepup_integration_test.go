@@ -19,7 +19,6 @@ import (
 	"github.com/apohor/rivolt/internal/appauth"
 	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/db"
-	"github.com/apohor/rivolt/internal/logging"
 	"github.com/apohor/rivolt/internal/oidc"
 	"github.com/apohor/rivolt/internal/sessions"
 	"github.com/apohor/rivolt/internal/testpg"
@@ -129,14 +128,6 @@ func newStepUpRig(t *testing.T, providers ...string) *stepUpRig {
 }
 
 // caller is who a request comes from; the zero value is a browser signed in to nothing.
-type caller func(context.Context) context.Context
-
-func appCaller(uid, session uuid.UUID) caller {
-	return func(ctx context.Context) context.Context {
-		return logging.WithAuthMethod(auth.WithSession(auth.WithUser(ctx, uid), auth.SessionRef{ID: session, Kind: sessions.KindApp}), logging.AuthBearer)
-	}
-}
-
 var ipSeq byte
 
 func (g *stepUpRig) do(as caller, method, target, body string, h http.Header, cookies ...*http.Cookie) *httptest.ResponseRecorder {

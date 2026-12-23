@@ -208,7 +208,7 @@ final class DevicesSnapshotTests: XCTestCase {
         let src = FakeDevices(list)
         let model = DevicesModel()
         await model.load(source: src)
-        let view = DevicesContent(model: model, serverURL: URL(string: "https://rivolt.dev")!, onSignOut: { _ in }, onReload: {}, now: now)
+        let view = DevicesContent(model: model, onSignOut: { _ in }, onReload: {}, now: now)
             .padding(16).frame(width: 393).background(Theme.background)
         for scheme in [ColorScheme.light, .dark] {
             let r = ImageRenderer(content: view.environment(\.colorScheme, scheme))

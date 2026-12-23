@@ -6,12 +6,13 @@ protocol SavedTripSource: Sendable {
     func savedTrips() async throws -> [SavedTrip]
     func saveTrip(_ body: SavedTripBody) async throws -> SavedTrip
     func updateSavedTrip(id: String, _ body: SavedTripBody) async throws -> SavedTrip
+    func deleteSavedTrip(id: String) async throws
 }
 
 extension APIClient: SavedTripSource {}
 
-/// The person's saved trips: the list, saving the trip on screen as a new one or over the one it was opened from. No delete here
-/// (that is on the web), and nothing is retried on its own.
+/// The person's saved trips: the list, saving the trip on screen as a new one or over the one it was opened from, and deleting
+/// one. Nothing is retried on its own.
 @MainActor
 @Observable
 final class SavedTripsModel {
@@ -32,6 +33,9 @@ final class SavedTripsModel {
     private(set) var trips: [SavedTrip] = []
     private(set) var phase = Phase.idle
     private(set) var saveState = SaveState.idle
+    /// The trip being deleted right now, and what went wrong with the last one.
+    private(set) var deleting: String?
+    private(set) var deleteError: String?
     /// The trip on screen was opened from this one (so "Update" has something to update).
     private(set) var active: SavedTrip?
 
@@ -55,6 +59,23 @@ final class SavedTripsModel {
     func forget() {
         active = nil
         saveState = .idle
+    }
+
+    /// One already gone counts as deleted. The plan on screen stays, as one that isn't saved.
+    func delete(_ trip: SavedTrip, source: some SavedTripSource) async {
+        guard deleting == nil else { return }
+        deleting = trip.id
+        deleteError = nil
+        defer { deleting = nil }
+        do {
+            try await source.deleteSavedTrip(id: trip.id)
+        } catch APIError.server(404, _, _) {
+        } catch {
+            deleteError = SavedTripLogic.deleteFailure(error)
+            return
+        }
+        trips.removeAll { $0.id == trip.id }
+        if active?.id == trip.id { forget() }
     }
 
     /// Saves as a new trip under `name`, or over the active one when `overwrite`.

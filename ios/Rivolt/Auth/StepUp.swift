@@ -9,6 +9,8 @@ enum StepUpAction: String {
     case deleteHistory = "delete_history"
     case deleteAccount = "delete_account"
     case replaceRivian = "rivian_replace"
+    case removePasskey = "passkey_remove"
+    case signOutOthers = "signout_others"
 }
 
 /// The one-time proof of a fresh sign-in, good for one action. Held only by the call it is for.
