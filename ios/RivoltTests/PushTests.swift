@@ -223,14 +223,24 @@ final class NotificationManagerTests: XCTestCase {
         XCTAssertNotNil(m.switchError)
     }
 
-    func testTurningTheReminderOnStoresThePhonesTimeZoneOnce() async {
+    func testTurningMilestonesOnStoresThePhonesTimeZoneToo() async {
         let server = FakeServer()
         let m = make(FakeSystem())
         await m.signedIn(server: server)
         await m.turnOn()
         await m.register(deviceToken: Data([0x02]))
         await m.set(.milestones, to: true)
-        XCTAssertEqual(server.reminderWrites, [], "only the reminder needs a zone here")
+        XCTAssertEqual(server.reminderWrites, [PlugReminderBody(timezone: TimeZone.current.identifier)])
+    }
+
+    func testTurningTheReminderOnStoresThePhonesTimeZoneOnce() async {
+        let server = FakeServer()
+        let m = make(FakeSystem())
+        await m.signedIn(server: server)
+        await m.turnOn()
+        await m.register(deviceToken: Data([0x02]))
+        await m.set(.anomaly, to: true)
+        XCTAssertEqual(server.reminderWrites, [], "an alert that needs no zone stores none")
         await m.set(.plugInReminder, to: true)
         let zoneOnly = PlugReminderBody(timezone: TimeZone.current.identifier)
         XCTAssertEqual(server.reminderWrites, [zoneOnly], "the level and time stay as they were")

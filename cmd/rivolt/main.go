@@ -1954,15 +1954,7 @@ func runServer() {
 					title, body := milestones.Text(r.Kind, r.Detail)
 					_, _ = msEngage.Send(ctx, engage.Msg{
 						User: uid, Kind: "milestone", Key: "milestone:" + r.Key + ":" + vehicle.String(), Channel: engage.Push,
-						Toggle: func(ctx context.Context) (bool, error) {
-							subs, err := store.List(ctx)
-							for _, sub := range subs {
-								if sub.OnMilestones {
-									return true, err
-								}
-							}
-							return false, err
-						},
+						Toggle: func(ctx context.Context) (bool, error) { return store.OptedIn(ctx, "milestone") },
 					}, func(ctx context.Context) error {
 						_, err := pushSvc.DeliverMilestone(ctx, store, title, body)
 						return err
@@ -3538,17 +3530,7 @@ func runServer() {
 			}},
 			Logger: logger,
 			On: func(ctx context.Context, uid uuid.UUID) (bool, error) {
-				store := pushFactory.For(uid)
-				if store == nil {
-					return false, nil
-				}
-				subs, err := store.List(ctx)
-				for _, sub := range subs {
-					if sub.OnPlugInReminder {
-						return true, err
-					}
-				}
-				return false, err
+				return pushFactory.For(uid).OptedIn(ctx, "plug_in_reminder")
 			},
 			Deliver: func(ctx context.Context, uid uuid.UUID, soc, threshold int) error {
 				_, err := pushSvc.DeliverPlugInReminder(ctx, pushFactory.For(uid), soc, threshold)

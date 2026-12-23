@@ -74,7 +74,7 @@ var appWrites = map[string]bool{
 	// The monthly statement email (owner, Dec 22): on or off and its time zone. The mail goes only to the account's own address, which this
 	// cannot change; an admin viewing as the user is refused. The worst a leaked token can do is turn that mail on or off.
 	"PUT /api/settings/statement-email": true,
-	// The plug-in reminder's level and time, and the phone's time zone, without which it never sends. The handler refuses the app the other
+	// The plug-in reminder's level and time, and the phone's time zone, without which neither it nor milestones are ever sent. The handler refuses the app the other
 	// fields of this route (the recaps and the R2 month). The worst a leaked token can do is move or in effect silence the person's own reminder.
 	"PUT /api/settings/engagement": true,
 	// Saved trips (DA-approved Oct 25): save a new one. Update, link, unlink and, since Dec 22, delete go by pattern

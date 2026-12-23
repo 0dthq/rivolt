@@ -216,6 +216,14 @@ func (s *Store) Get(ctx context.Context, endpoint string) (*Subscription, error)
 	return &v, nil
 }
 
+// prefs is the subscription's switches in the form both kinds of device share.
+func (v Subscription) prefs() Preferences {
+	return Preferences{
+		OnChargingDone: v.OnChargingDone, OnPlugInReminder: v.OnPlugInReminder, OnAnomaly: v.OnAnomaly, OnSoftwareUpdate: v.OnSoftwareUpdate,
+		OnMilestones: v.OnMilestones, OnLeftOpen: v.OnLeftOpen, OnTireLow: v.OnTireLow,
+	}
+}
+
 // SwitchOffAll turns one opt-in kind (plug_in_reminder, milestones, left_open or tire_low) off on
 // every one of the user's subscriptions and reports how many changed.
 func (s *Store) SwitchOffAll(ctx context.Context, kind string) (int64, error) {

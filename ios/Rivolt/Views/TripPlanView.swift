@@ -529,6 +529,8 @@ struct SavedTripsList: View {
                                 titleVisibility: .visible, presenting: deleting) { trip in
                 Button("Delete saved trip", role: .destructive) { Task { await saved.delete(trip, source: state.client) } }
                 Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("You can't undo this. Any public link to the trip stops working.")
             }
             .sheet(item: $sharing) { TripReceiptSheet(trip: $0, vehicleModel: model.vehicleModel ?? "") }
             // A tapped trip-recap notification arrives as a pending route; the list may not have loaded yet.

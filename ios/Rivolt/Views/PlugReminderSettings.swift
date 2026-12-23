@@ -25,7 +25,7 @@ struct PlugReminderSettings: View {
     private func reload() { Task { await load() } }
 
     private func load() async {
-        await manager.storeReminderZone()
+        await manager.storeTimeZone()
         await model.load { try await state.client.plugReminder() }
         homeSet = (try? await state.client.homeLocation())?.set
     }
