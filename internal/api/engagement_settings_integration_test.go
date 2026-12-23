@@ -15,6 +15,7 @@ import (
 
 	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/db"
+	"github.com/apohor/rivolt/internal/sessions"
 )
 
 func TestEngagementSettings(t *testing.T) {
@@ -81,6 +82,21 @@ func TestEngagementSettings(t *testing.T) {
 	}
 	if code, _ := do(a.put, "PUT", `{"weekly_recap":true}`, true); code != http.StatusForbidden {
 		t.Errorf("view-as: %d, want 403", code)
+	}
+	// The iPhone app sets the reminder and nothing else here; what it may not set stays as it was.
+	app := func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+		a.put(uid, w, r.WithContext(auth.WithSession(r.Context(), auth.SessionRef{ID: uuid.New(), Kind: sessions.KindApp})))
+	}
+	if code, s = do(app, "PUT", `{"timezone":"America/Denver","plug_threshold_pct":45,"plug_remind_at":"19:30"}`, false); code != 200 || s.Timezone != "America/Denver" || s.PlugThresholdPct != 45 || s.PlugRemindAt != "19:30" {
+		t.Errorf("app reminder: %d %+v", code, s)
+	}
+	for _, body := range []string{`{"weekly_recap":true}`, `{"trip_recap":true}`, `{"r2_arrival_month":null}`, `{"plug_threshold_pct":50,"weekly_recap":true}`} {
+		if code, _ := do(app, "PUT", body, false); code != http.StatusForbidden {
+			t.Errorf("app %s: %d, want 403", body, code)
+		}
+	}
+	if code, s = do(a.get, "GET", "", false); code != 200 || s.WeeklyRecap || s.PlugThresholdPct != 45 {
+		t.Errorf("after the refused app writes: %d %+v", code, s)
 	}
 	if code, s = do(a.put, "PUT", `{"plug_remind_at":"22:00"}`, false); code != 200 || s.PlugRemindAt != "22:00" {
 		t.Errorf("22:00 is the last allowed time: %d %+v", code, s)

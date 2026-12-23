@@ -354,6 +354,15 @@ actor APIClient {
         try await request("PUT", "/api/settings/statement-email", body: StatementEmailBody(enabled: enabled, timezone: timeZone))
     }
 
+    func plugReminder() async throws -> PlugReminderSetting {
+        try await request("GET", "/api/settings/engagement")
+    }
+
+    /// Answers the setting as saved.
+    func setPlugReminder(_ body: PlugReminderBody) async throws -> PlugReminderSetting {
+        try await request("PUT", "/api/settings/engagement", body: body)
+    }
+
     /// Answers the terms as saved.
     func setLease(vehicleID: String, terms: LeaseTerms) async throws -> LeaseTerms {
         try await request("PUT", "/api/vehicles/\(pathID(vehicleID))/lease", body: terms)

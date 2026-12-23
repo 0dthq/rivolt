@@ -1472,7 +1472,7 @@ func New(d Deps) http.Handler {
 			if d.DB != nil {
 				eg := &engagementAPI{db: d.DB}
 				r.Get("/settings/engagement", withUser(eg.get))
-				r.Put("/settings/engagement", withUser(eg.put))
+				r.With(settingsWriteLimiter.Middleware).Put("/settings/engagement", withUser(eg.put))
 			}
 
 			// User's saved home location, used by the trip planner

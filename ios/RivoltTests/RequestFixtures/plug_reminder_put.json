@@ -1,0 +1,5 @@
+{
+  "plug_remind_at" : "19:30",
+  "plug_threshold_pct" : 45,
+  "timezone" : "America\/Los_Angeles"
+}

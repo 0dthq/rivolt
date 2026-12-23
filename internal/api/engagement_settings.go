@@ -17,7 +17,7 @@ import (
 // knobs behind the plug-in reminder and the weekly recap. The per-device
 // switches (plug-in reminder, milestones) live with the push subscription.
 type engagementSettings struct {
-	// Timezone is the IANA zone the user's browser last stored; "" until one has.
+	// Timezone is the IANA zone the user's browser or phone last stored; "" until one has.
 	// The plug-in reminder never sends without it.
 	Timezone string `json:"timezone"`
 	// TimezoneStored is false until a zone has been saved with these settings.
@@ -97,6 +97,22 @@ func parseClock(s string) (int, bool) {
 	return t.Hour()*60 + t.Minute(), true
 }
 
+// engagementPut is the body of PUT /api/settings/engagement.
+type engagementPut struct {
+	Timezone         *string `json:"timezone"`
+	WeeklyRecap      *bool   `json:"weekly_recap"`
+	TripRecap        *bool   `json:"trip_recap"`
+	PlugThresholdPct *int    `json:"plug_threshold_pct"`
+	PlugRemindAt     *string `json:"plug_remind_at"`
+	// Absent leaves the month alone; null deletes it; "YYYY-MM" sets it.
+	R2ArrivalMonth json.RawMessage `json:"r2_arrival_month"`
+}
+
+// onlyReminder reports whether the body has nothing but the plug-in reminder's level, time and zone: all the iPhone app may set here.
+func (b engagementPut) onlyReminder() bool {
+	return b.WeeklyRecap == nil && b.TripRecap == nil && len(b.R2ArrivalMonth) == 0
+}
+
 // put: PUT /api/settings/engagement. Every field is optional; the zone, when sent,
 // is stored (the browser sends its own whenever the user saves any of these).
 func (a *engagementAPI) put(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
@@ -106,17 +122,13 @@ func (a *engagementAPI) put(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 		http.Error(w, "not available while viewing as another user", http.StatusForbidden)
 		return
 	}
-	var body struct {
-		Timezone         *string `json:"timezone"`
-		WeeklyRecap      *bool   `json:"weekly_recap"`
-		TripRecap        *bool   `json:"trip_recap"`
-		PlugThresholdPct *int    `json:"plug_threshold_pct"`
-		PlugRemindAt     *string `json:"plug_remind_at"`
-		// Absent leaves the month alone; null deletes it; "YYYY-MM" sets it.
-		R2ArrivalMonth json.RawMessage `json:"r2_arrival_month"`
-	}
+	var body engagementPut
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	if fromAppSession(r) && !body.onlyReminder() {
+		writeJSON(w, http.StatusForbidden, errorBody{Error: appWriteDenied})
 		return
 	}
 	cur, err := a.load(r, uid)
@@ -184,5 +196,6 @@ func (a *engagementAPI) put(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 		serverError(w, r, "engagement settings", err)
 		return
 	}
+	logSettingsWrite(r, "engagement", "timezone", "weekly_recap", "trip_recap", "plug_threshold_pct", "plug_remind_at", "r2_arrival_month")
 	writeJSON(w, http.StatusOK, cur)
 }

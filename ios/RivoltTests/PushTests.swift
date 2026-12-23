@@ -54,6 +54,18 @@ private final class FakeServer: PushServer, @unchecked Sendable {
     }
 
     func testLiveActivity() async throws {}
+
+    var reminder = PlugReminderSetting(plugThresholdPct: 40, plugRemindAt: "20:00", timezoneStored: false)
+    var reminderWrites: [PlugReminderBody] = []
+
+    func plugReminder() async throws -> PlugReminderSetting { reminder }
+
+    func setPlugReminder(_ body: PlugReminderBody) async throws -> PlugReminderSetting {
+        reminderWrites.append(body)
+        reminder = PlugReminderSetting(plugThresholdPct: body.plugThresholdPct ?? reminder.plugThresholdPct,
+                                       plugRemindAt: body.plugRemindAt ?? reminder.plugRemindAt, timezoneStored: true)
+        return reminder
+    }
 }
 
 @MainActor
@@ -209,6 +221,54 @@ final class NotificationManagerTests: XCTestCase {
         await m.set(.anomaly, to: false)
         XCTAssertEqual(m.preferences?.onAnomaly, true, "a refused switch goes back")
         XCTAssertNotNil(m.switchError)
+    }
+
+    func testTurningTheReminderOnStoresThePhonesTimeZoneOnce() async {
+        let server = FakeServer()
+        let m = make(FakeSystem())
+        await m.signedIn(server: server)
+        await m.turnOn()
+        await m.register(deviceToken: Data([0x02]))
+        await m.set(.milestones, to: true)
+        XCTAssertEqual(server.reminderWrites, [], "only the reminder needs a zone here")
+        await m.set(.plugInReminder, to: true)
+        let zoneOnly = PlugReminderBody(timezone: TimeZone.current.identifier)
+        XCTAssertEqual(server.reminderWrites, [zoneOnly], "the level and time stay as they were")
+        await m.set(.plugInReminder, to: false)
+        await m.set(.plugInReminder, to: true)
+        XCTAssertEqual(server.reminderWrites, [zoneOnly], "a stored zone is left alone")
+    }
+
+    func testAPhoneWithTheReminderAlreadyOnStoresItsZoneAtLaunch() async {
+        let system = FakeSystem()
+        system.status = .authorized
+        let server = FakeServer()
+        server.prefs.onPlugInReminder = true
+        let m = make(system)
+        await m.signedIn(server: server)
+        await m.register(deviceToken: Data([0x02]))
+        XCTAssertEqual(server.reminderWrites, [PlugReminderBody(timezone: TimeZone.current.identifier)])
+    }
+
+    func testAReminderSwitchTheServerRefusedStoresNoZone() async {
+        let server = FakeServer()
+        let m = make(FakeSystem())
+        await m.signedIn(server: server)
+        await m.turnOn()
+        await m.register(deviceToken: Data([0x02]))
+        server.failSwitch = true
+        await m.set(.plugInReminder, to: true)
+        XCTAssertEqual(server.reminderWrites, [])
+    }
+
+    func testTheReminderFormSavesOnlyAChangeOrAMissingZone() {
+        let stored = PlugReminderSetting(plugThresholdPct: 40, plugRemindAt: "20:00", timezoneStored: true)
+        XCTAssertFalse(PlugReminderLogic.canSave(level: 40, time: "20:00", saved: stored))
+        XCTAssertTrue(PlugReminderLogic.canSave(level: 45, time: "20:00", saved: stored))
+        XCTAssertTrue(PlugReminderLogic.canSave(level: 40, time: "19:30", saved: stored))
+        XCTAssertTrue(PlugReminderLogic.canSave(level: 40, time: "20:00", saved: PlugReminderSetting(plugThresholdPct: 40, plugRemindAt: "20:00", timezoneStored: false)))
+        XCTAssertEqual(PlugReminderLogic.body(level: 45, time: "19:30", zone: "America/Denver"),
+                       PlugReminderBody(plugThresholdPct: 45, plugRemindAt: "19:30", timezone: "America/Denver"))
     }
 
     func testTheTestNotificationIsSentOnlyWhileOnAndSaysHowManyOrWhy() async {

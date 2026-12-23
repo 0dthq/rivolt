@@ -24,6 +24,8 @@ private final class LiveFakeServer: PushServer, @unchecked Sendable {
     func endActivity(activityToken: String) async throws { ended.append(activityToken) }
     var liveTests = 0
     var liveTestResult: Error?
+    func plugReminder() async throws -> PlugReminderSetting { PlugReminderSetting(plugThresholdPct: 40, plugRemindAt: "20:00", timezoneStored: true) }
+    func setPlugReminder(_ body: PlugReminderBody) async throws -> PlugReminderSetting { try await plugReminder() }
     func testLiveActivity() async throws {
         liveTests += 1
         if let e = liveTestResult { throw e }

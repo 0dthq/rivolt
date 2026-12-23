@@ -30,6 +30,8 @@ final class RequestFixturesTests: XCTestCase {
             ("offpeak_put", OffpeakPut(tz: "America/Los_Angeles", windows: [OffpeakWindow(days: "all", start: "21:00", end: "06:00", rate: 0.09, label: nil)])),
             ("lease_put", LeaseTerms(startDate: "2025-06-01", endDate: "2028-06-01", startOdometerMi: 12, allowedMilesTotal: 36000, overagePerMile: 0.25, currency: "USD")),
             ("statement_email_put", StatementEmailBody(enabled: true, timezone: "America/Los_Angeles")),
+            ("plug_reminder_put", PlugReminderBody(plugThresholdPct: 45, plugRemindAt: "19:30", timezone: "America/Los_Angeles")),
+            ("plug_reminder_zone", PlugReminderBody(timezone: "America/Los_Angeles")),
             ("apply_rate", ApplyRateBody(networkSlug: "example-network")),
             ("stepup_begin", APIClient.StepUpBody(purpose: StepUpAction.export.rawValue, codeChallenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")),
             ("stepup_begin_rivian", APIClient.StepUpBody(purpose: StepUpAction.replaceRivian.rawValue, codeChallenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",

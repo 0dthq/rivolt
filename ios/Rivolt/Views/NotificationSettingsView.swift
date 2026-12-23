@@ -98,6 +98,7 @@ struct NotificationSettingsView: View {
                                     }
                                 }
                                 .tint(Theme.accentFill)
+                                if kind == .plugInReminder, prefs.onPlugInReminder { PlugReminderSettings(manager: manager) }
                             }
                             if manager.liveOffered && prefs.chargingLiveKnown {
                                 Text("Starts when you open Rivolt while the truck is charging, and ends when the charge does.").themeText(.caption)
