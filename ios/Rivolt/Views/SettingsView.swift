@@ -3,7 +3,7 @@ import SwiftUI
 /// What Settings lists and in what order, with no view code so a test can see it. It mirrors the web's Settings tabs and names.
 enum SettingsLogic {
     enum Row: String, Equatable {
-        case plan, notices, rivian, connection, signOut, devices, passkeys, vehicleProfile, primaryVehicle, lease, homeLocation, units, chargingRates, offpeak, chargingNetworks, plannerDefaults, notifications, statement, appearance
+        case plan, notices, rivian, connection, signOut, devices, passkeys, vehicleProfile, primaryVehicle, lease, homeLocation, units, outsideTemperature, chargingRates, offpeak, chargingNetworks, receipts, plannerDefaults, notifications, recaps, statement, r2Month, appearance
         case export, deleteHistory, deleteAccount, privacy, terms, support, acknowledgements
 
         var title: String {
@@ -20,12 +20,16 @@ enum SettingsLogic {
             case .lease: return "Lease"
             case .homeLocation: return "Home location"
             case .units: return "Units"
+            case .outsideTemperature: return "Outside temperature"
             case .chargingRates: return "Charging rates"
             case .offpeak: return "Off-peak schedule"
             case .chargingNetworks: return "Charging networks"
+            case .receipts: return "Rivian charging history"
             case .plannerDefaults: return "Trip planner"
             case .notifications: return "Notifications"
+            case .recaps: return "Recaps and emails"
             case .statement: return "Monthly statement"
+            case .r2Month: return "R2 delivery reminder"
             case .appearance: return "Appearance"
             case .export: return "Export your data"
             case .deleteHistory: return "Delete older history"
@@ -51,12 +55,16 @@ enum SettingsLogic {
             case .lease: return "calendar"
             case .homeLocation: return "house"
             case .units: return "ruler"
+            case .outsideTemperature: return "thermometer.medium"
             case .chargingRates: return "bolt"
             case .offpeak: return "moon.stars"
             case .chargingNetworks: return "ev.charger"
+            case .receipts: return "doc.plaintext"
             case .plannerDefaults: return "map"
             case .notifications: return "bell"
+            case .recaps: return "newspaper"
             case .statement: return "envelope"
+            case .r2Month: return "calendar.badge.clock"
             case .appearance: return "circle.lefthalf.filled"
             case .export: return "square.and.arrow.up"
             case .deleteHistory: return "calendar.badge.minus"
@@ -77,15 +85,17 @@ enum SettingsLogic {
 
     /// Account, Security, Vehicle, Charging, Notifications (only what this server can send), App, Data and About, as the web's tabs.
     /// "Rivolt Pro" is listed only where the server bills (the account carries a plan); with billing off nothing mentions a plan, except that a
-    /// free-tier account still gets its primary-vehicle row (the server limits it however the build bills).
-    static func groups(notificationsOffered: Bool, planOffered: Bool = false, primaryVehicleOffered: Bool = false, noticesOffered: Bool = false, statementOffered: Bool = false, themeSwitch: Bool = false) -> [Group] {
+    /// free-tier account still gets its primary-vehicle row (the server limits it however the build bills). `accountOffered`: a real account, not
+    /// the demo, which has no mail and no truck of its own to set these for.
+    static func groups(notificationsOffered: Bool, planOffered: Bool = false, primaryVehicleOffered: Bool = false, noticesOffered: Bool = false, statementOffered: Bool = false, accountOffered: Bool = false, receiptsOffered: Bool = false, themeSwitch: Bool = false) -> [Group] {
         var out = [
             Group(title: "Account", rows: (planOffered ? [.plan] : []) + (noticesOffered ? [.notices] : []) + [.rivian, .connection, .signOut]),
             Group(title: "Security", rows: [.devices, .passkeys]),
-            Group(title: "Vehicle", rows: [.vehicleProfile] + (primaryVehicleOffered ? [.primaryVehicle] : []) + [.lease, .homeLocation, .units]),
-            Group(title: "Charging", rows: [.chargingRates, .offpeak, .chargingNetworks, .plannerDefaults]),
+            Group(title: "Vehicle", rows: [.vehicleProfile] + (primaryVehicleOffered ? [.primaryVehicle] : []) + [.lease, .homeLocation, .units] + (accountOffered ? [.outsideTemperature] : [])),
+            Group(title: "Charging", rows: [.chargingRates, .offpeak, .chargingNetworks] + (receiptsOffered ? [.receipts] : []) + [.plannerDefaults]),
         ]
-        let notify: [Row] = (notificationsOffered ? [.notifications] : []) + (statementOffered ? [.statement] : [])
+        let notify: [Row] = (notificationsOffered ? [.notifications] : []) + (accountOffered ? [.recaps] : [])
+            + (statementOffered ? [.statement] : []) + (accountOffered ? [.r2Month] : [])
         if !notify.isEmpty { out.append(Group(title: "Notifications", rows: notify)) }
         // With the theme switch (design_preview key theme_switch) Appearance is the first row of the list instead of an App group.
         if !themeSwitch { out.append(Group(title: "App", rows: [.appearance])) }
@@ -120,6 +130,8 @@ struct SettingsView: View {
     @State private var freeWindow: FreeWindow = .unknown
     @State private var hasNotices = false
     @State private var statementOffered = false
+    /// On, or this server reads receipts for the account: one that is on can be turned off whatever the server does now.
+    @State private var receiptsOffered = false
     private var themeSwitch: Bool { state.designPreview.contains("theme_switch") }
 
     var body: some View {
@@ -130,7 +142,7 @@ struct SettingsView: View {
                     Section { AppearancePicker() }
                         .listRowBackground(Theme.card)
                 }
-                ForEach(SettingsLogic.groups(notificationsOffered: state.notifications.offered, planOffered: plan != .off, primaryVehicleOffered: primaryVehicleLimited, noticesOffered: hasNotices, statementOffered: statementOffered, themeSwitch: themeSwitch)) { group in
+                ForEach(SettingsLogic.groups(notificationsOffered: state.notifications.offered, planOffered: plan != .off, primaryVehicleOffered: primaryVehicleLimited, noticesOffered: hasNotices, statementOffered: statementOffered, accountOffered: !state.isDemo, receiptsOffered: receiptsOffered, themeSwitch: themeSwitch)) { group in
                     Section {
                         ForEach(group.rows, id: \.rawValue) { row in rowView(row) }
                     } header: {
@@ -164,8 +176,10 @@ struct SettingsView: View {
                 primaryVehicleLimited = PlanLogic.primaryVehicleLimited(me)
                 freeWindow = FreeWindow(me)
                 async let statement = try? state.client.statementEmail()
+                async let receipts = try? state.client.rivianReceipts()
                 hasNotices = !((try? await state.client.notices()) ?? []).isEmpty
                 statementOffered = await statement?.available == true
+                receiptsOffered = await receipts.map { $0.available || $0.optIn } ?? false
             }
         }
         .environment(\.inSettings, true)
@@ -202,12 +216,16 @@ struct SettingsView: View {
             NavigationLink { HomeLocationView(vehicleID: vehicleID) } label: { label(row) }
         case .units:
             NavigationLink { UnitsView() } label: { label(row) }
+        case .outsideTemperature:
+            NavigationLink { OutsideTemperatureView() } label: { label(row) }
         case .chargingRates:
             NavigationLink { ChargingRatesView() } label: { label(row) }
         case .offpeak:
             NavigationLink { OffpeakView() } label: { label(row) }
         case .chargingNetworks:
             NavigationLink { ChargingNetworksView() } label: { label(row) }
+        case .receipts:
+            NavigationLink { RivianReceiptsView() } label: { label(row) }
         case .plannerDefaults:
             NavigationLink { PlannerDefaultsView() } label: { label(row) }
         case .notifications:
@@ -217,6 +235,10 @@ struct SettingsView: View {
             } label: { label(row) }
         case .statement:
             NavigationLink { StatementEmailView() } label: { label(row) }
+        case .recaps:
+            NavigationLink { RecapSettingsView() } label: { label(row) }
+        case .r2Month:
+            NavigationLink { R2MonthView() } label: { label(row) }
         case .appearance:
             Picker(selection: $appearance) {
                 ForEach(AppearanceChoice.allCases) { Text($0.title).tag($0) }
@@ -241,7 +263,7 @@ struct SettingsView: View {
     }
 }
 
-/// The passkeys on the account: the list, adding one to this phone and removing one.
+/// The passkeys on the account: the list, adding one to this phone, renaming and removing one.
 struct PasskeysView: View {
     @Environment(AppState.self) private var state
     @Environment(\.webAuthenticationSession) private var session
@@ -252,7 +274,7 @@ struct PasskeysView: View {
         SettingsStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4 * Theme.unit) {
-                    PasskeysSection(model: model, removing: removing, canChange: !state.isDemo, onRemove: remove,
+                    PasskeysSection(model: model, removing: removing, canChange: !state.isDemo, onRemove: remove, onRename: rename,
                                     onReload: { Task { await model.load(source: state.client) } })
                     if case .loaded(let list) = model.phase, !state.isDemo {
                         AddPasskeySection(full: list.max.map { list.passkeys.count >= $0 } ?? false) { await model.load(source: state.client) }
@@ -271,6 +293,11 @@ struct PasskeysView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { SheetDoneButton() } }
         }
         .task { await model.load(source: state.client) }
+    }
+
+    private func rename(_ p: PasskeyEntry, to label: String) {
+        let client = state.client
+        Task { await model.rename(p, to: label, source: client) { try await client.renamePasskey(id: $0, label: $1) } }
     }
 
     /// Runs to its end even if the screen closes.

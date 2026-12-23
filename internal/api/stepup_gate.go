@@ -53,8 +53,8 @@ func stepUpRouteFor(method, path string) *stepUpRoute {
 }
 
 // stepUpInHandlers are the purposes whose code a handler spends itself, because whether one is needed depends on more than the route
-// (rivian_link.go).
-var stepUpInHandlers = []appauth.Purpose{appauth.PurposeRivianReplace}
+// (rivian_link.go, receipts_optin.go).
+var stepUpInHandlers = []appauth.Purpose{appauth.PurposeRivianReplace, appauth.PurposeReceiptsOff}
 
 func stepUpSupported(p appauth.Purpose) bool {
 	if slices.Contains(stepUpInHandlers, p) {
@@ -84,7 +84,7 @@ func stepUpPurposes() []string {
 // stepUpRoutes it is refused all the same (and TestStepUpOnlyRoutesAreNeverOpen fails), so a forgotten entry gives a 403 and not a delete.
 func stepUpOnly(method, path string) bool {
 	switch method + " " + path {
-	case "POST /api/app/export", "POST /api/data/delete-range", "DELETE /api/data/account", "POST " + signOutOthersPath:
+	case "POST /api/app/export", "POST /api/data/delete-range", "DELETE /api/data/account", "POST " + signOutOthersPath, "POST " + rivianLogoutPath:
 		return true
 	}
 	return method == http.MethodDelete && strings.HasPrefix(path, passkeysPrefix)

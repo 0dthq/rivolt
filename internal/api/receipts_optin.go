@@ -1,11 +1,14 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/appauth"
 	"github.com/apohor/rivolt/internal/flags"
 	"github.com/apohor/rivolt/internal/receipts"
 	"github.com/apohor/rivolt/internal/settings"
@@ -22,6 +25,43 @@ func handleRivianReceiptsGet(f *flags.Store, sf *settings.Factory) func(uuid.UUI
 			"available": f != nil && f.RivianReceipts().Enabled(uid.String()),
 		})
 	}
+}
+
+// confirmReceiptsOff lets the iPhone app's token turn the receipts on, and off only with a step-up: off deletes what was stored. The web is not asked.
+func (d Deps) confirmReceiptsOff(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !fromAppSession(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, stepUpBodyMax))
+		var body struct {
+			OptIn *bool `json:"opt_in"`
+		}
+		if err != nil || json.Unmarshal(raw, &body) != nil || body.OptIn == nil {
+			writeJSON(w, http.StatusBadRequest, errorBody{Error: "invalid_request"})
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		if !*body.OptIn {
+			uid, session, ok := appSession(r)
+			if !ok || d.AppAuth == nil || d.AppAuth.StepUps == nil {
+				writeJSON(w, http.StatusForbidden, errorBody{Error: appWriteDenied})
+				return
+			}
+			ctx, refusal := d.AppAuth.spendStepUp(r, uid, session, appauth.PurposeReceiptsOff)
+			if refusal != "" {
+				code := http.StatusForbidden
+				if refusal == "server_error" {
+					code = http.StatusInternalServerError
+				}
+				writeJSON(w, code, errorBody{Error: refusal})
+				return
+			}
+			r = r.WithContext(ctx)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func handleRivianReceiptsPut(f *flags.Store, sf *settings.Factory, st *receipts.Store, syncNow func(uuid.UUID)) func(uuid.UUID, http.ResponseWriter, *http.Request) {

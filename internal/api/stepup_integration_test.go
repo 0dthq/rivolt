@@ -446,7 +446,10 @@ func TestStepUpRoutesNeedACode(t *testing.T) {
 		{"POST", "/api/auth/sessions/revoke-others", "{}", stepUpRequired},
 		{"DELETE", "/api/auth/passkeys/" + uuid.NewString(), "{}", stepUpRequired},
 		{"DELETE", "/api/auth/passkeys/" + strings.ToUpper(uuid.NewString()), "{}", appWriteDenied},
-		{"PATCH", "/api/auth/passkeys/" + uuid.NewString(), `{"label":"x"}`, appWriteDenied},
+		{"PATCH", "/api/auth/passkeys/" + strings.ToUpper(uuid.NewString()), `{"label":"x"}`, appWriteDenied},
+		{"POST", "/api/settings/rivian/logout", "{}", stepUpRequired},
+		{"PUT", "/api/settings/rivian-receipts", `{"opt_in":false}`, stepUpRequired},
+		{"POST", "/api/settings/rivian/logout/", "{}", appWriteDenied},
 		{"GET", "/api/export", "", appWriteDenied},
 		{"GET", "/api/data/backup", "", appWriteDenied},
 	} {
@@ -472,7 +475,7 @@ func TestStepUpRoutesNeedACode(t *testing.T) {
 	var cfg struct {
 		StepUp []string `json:"step_up"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &cfg); err != nil || strings.Join(cfg.StepUp, ",") != "export,delete_history,delete_account,passkey_remove,signout_others,rivian_replace" {
+	if err := json.Unmarshal(w.Body.Bytes(), &cfg); err != nil || strings.Join(cfg.StepUp, ",") != "export,delete_history,delete_account,passkey_remove,signout_others,rivian_disconnect,rivian_replace,receipts_off" {
 		t.Errorf("config: %d %v (%v)", w.Code, cfg.StepUp, err)
 	}
 }

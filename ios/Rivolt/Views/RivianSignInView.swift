@@ -12,6 +12,8 @@ struct RivianSignInView: View {
     @State private var email = ""
     @State private var password = ""
     @State private var code = ""
+    @State private var disconnecting = ConfirmedAction<Void>()
+    @State private var askDisconnect = false
     @FocusState private var focus: Field?
 
     private enum Field { case email, password, code }
@@ -28,7 +30,7 @@ struct RivianSignInView: View {
                 }
             }
         }
-        .interactiveDismissDisabled(model.working != nil)
+        .interactiveDismissDisabled(model.working != nil || disconnecting.busy)
         .task {
             guard !state.isDemo, let s = try? await state.client.rivianStatus() else { return }
             status = s
@@ -44,7 +46,7 @@ struct RivianSignInView: View {
         // The screens underneath look again once this one is closed, so that what it found stays readable.
         .onDisappear {
             password = ""
-            if model.isConnected { state.rivianConnected() }
+            if model.isConnected || wasDisconnected { state.rivianConnected() }
         }
     }
 
@@ -68,7 +70,46 @@ struct RivianSignInView: View {
         .disabled(model.working != nil)
         if status?.authenticated == true || status?.needsReauth == true { line(RivianSignInWords.otherAccount, color: Theme.textSecondary) }
         messages
-        button(signInLabel, id: "rivian.sign-in", off: email.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty) { signIn() }
+        button(signInLabel, id: "rivian.sign-in", off: email.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty || disconnecting.busy) { signIn() }
+        disconnect
+    }
+
+    private var wasDisconnected: Bool { if case .done = disconnecting.phase { return true } else { return false } }
+
+    @ViewBuilder private var disconnect: some View {
+        if RivianSignInWords.canDisconnect(status) {
+            OnOffCard(words: .rivianExpiry, read: { try await $0.rivianExpiryEmail() }, write: { try await $0.setRivianExpiryEmail($1) })
+            ThemeSection(title: "Disconnect") {
+                VStack(alignment: .leading, spacing: 3 * Theme.unit) {
+                    line(RivianSignInWords.disconnectWarning)
+                    if let problem = disconnecting.problem { line(problem, color: Theme.estimate).accessibilityIdentifier("rivian.disconnect-problem") }
+                    ConfirmedButton(title: "Disconnect Rivian", working: "Disconnecting…", model: disconnecting, destructive: true,
+                                    disabled: model.working != nil) { askDisconnect = true }
+                        .accessibilityIdentifier("rivian.disconnect")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .confirmationDialog(RivianSignInWords.disconnectQuestion, isPresented: $askDisconnect, titleVisibility: .visible) {
+                Button("Yes, disconnect Rivian", role: .destructive) { runDisconnect() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("\(RivianSignInWords.disconnectWarning) \(StepUpWords.signInFirst)")
+            }
+        } else if wasDisconnected {
+            line(RivianSignInWords.disconnected, color: Theme.textPrimary)
+        }
+    }
+
+    /// Runs to its end even if the screen closes.
+    private func runDisconnect() {
+        let client = state.client, flow = state.stepUpFlow(session)
+        password = ""
+        focus = nil
+        Task {
+            await disconnecting.run(.disconnectRivian, flow: flow, deletes: false) { try await client.disconnectRivian(proof: $0) }
+            // Read again also after a failure: an answer that was lost may have been a yes.
+            if let s = try? await client.rivianStatus() { status = s } else if wasDisconnected { status = nil }
+        }
     }
 
     private var signInLabel: String {

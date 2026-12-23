@@ -60,12 +60,20 @@ var compatRetiredRoutes = map[string]string{
 // clients send (the iPhone app's encoders, recorded by its tests). An old-build request fixture with no entry here fails, so none is skipped.
 func requestFixtureTargets() map[string]any {
 	return map[string]any{
-		"app_token_body.json":           &appTokenRequest{},
-		"app_export.json":               &appExportRequest{},
-		"apply_rate.json":               &applyRateRequest{},
-		"delete_range.json":             &deleteRangeRequest{},
-		"plug_reminder_put.json":        &engagementPut{},
-		"plug_reminder_zone.json":       &engagementPut{},
+		"app_token_body.json":     &appTokenRequest{},
+		"app_export.json":         &appExportRequest{},
+		"apply_rate.json":         &applyRateRequest{},
+		"delete_range.json":       &deleteRangeRequest{},
+		"plug_reminder_put.json":  &engagementPut{},
+		"plug_reminder_zone.json": &engagementPut{},
+		"recap_weekly.json":       &engagementPut{},
+		"recap_trip.json":         &engagementPut{},
+		"r2_month.json":           &engagementPut{},
+		"r2_month_delete.json":    &engagementPut{},
+		"passkey_label.json":      &passkeyRenameRequest{},
+		"receipts_put.json": &struct {
+			OptIn bool `json:"opt_in"`
+		}{},
 		"stepup_begin.json":             &stepUpRequest{},
 		"passkey_begin.json":            &passkeyBeginRequest{},
 		"passkey_finish.json":           &passkeyFinishRequest{},

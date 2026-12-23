@@ -37,6 +37,8 @@ const (
 	PurposePasskeyRemove Purpose = "passkey_remove"
 	PurposeSignOutOthers Purpose = "signout_others"
 	PurposeRivianReplace Purpose = "rivian_replace"
+	PurposeRivianRemove  Purpose = "rivian_disconnect"
+	PurposeReceiptsOff   Purpose = "receipts_off"
 )
 
 // maxTrips bounds the provider trips of one request (a person changing their mind, not a loop).

@@ -196,6 +196,10 @@ actor APIClient {
         let _: Empty = try await request("DELETE", "/api/auth/passkeys/\(pathID(id))", proof: proof)
     }
 
+    func renamePasskey(id: String, label: String) async throws {
+        let _: Empty = try await request("PATCH", "/api/auth/passkeys/\(pathID(id))", body: PasskeyLabelBody(label: label))
+    }
+
     /// The browsers and iPhones signed in as this person (newest first as the server sends them).
     /// With `recent`, the list is cut to every iPhone sign-in, this one and the newest N other browsers, and `hiddenWeb` counts the
     /// rest (the screen says so and offers the whole list). Without it, everything.
@@ -361,6 +365,53 @@ actor APIClient {
     /// Answers the setting as saved.
     func setPlugReminder(_ body: PlugReminderBody) async throws -> PlugReminderSetting {
         try await request("PUT", "/api/settings/engagement", body: body)
+    }
+
+    func engagement() async throws -> EngagementSetting {
+        try await request("GET", "/api/settings/engagement")
+    }
+
+    func setRecap(_ body: RecapBody) async throws -> EngagementSetting {
+        try await request("PUT", "/api/settings/engagement", body: body)
+    }
+
+    func setR2Month(_ body: R2MonthBody) async throws -> EngagementSetting {
+        try await request("PUT", "/api/settings/engagement", body: body)
+    }
+
+    /// The welcome and setup reminder emails.
+    func setupEmails() async throws -> OnOffSetting {
+        try await request("GET", "/api/settings/onboarding-email")
+    }
+
+    func setSetupEmails(_ on: Bool) async throws -> OnOffSetting {
+        try await request("PUT", "/api/settings/onboarding-email", body: OnOffSetting(enabled: on))
+    }
+
+    /// The emails before the Rivian connection expires. 404: this server sends none.
+    func rivianExpiryEmail() async throws -> OnOffSetting {
+        try await request("GET", "/api/settings/rivian-expiry-email")
+    }
+
+    func setRivianExpiryEmail(_ on: Bool) async throws -> OnOffSetting {
+        try await request("PUT", "/api/settings/rivian-expiry-email", body: OnOffSetting(enabled: on))
+    }
+
+    func rivianReceipts() async throws -> ReceiptsSetting {
+        try await request("GET", "/api/settings/rivian-receipts")
+    }
+
+    /// Off deletes the stored receipts and needs a fresh sign-in.
+    func setRivianReceipts(_ on: Bool, proof: StepUpProof? = nil) async throws -> ReceiptsSetting {
+        try await request("PUT", "/api/settings/rivian-receipts", body: ReceiptsBody(optIn: on), proof: proof)
+    }
+
+    func outsideTemperature() async throws -> OnOffSetting {
+        try await request("GET", "/api/settings/ambient-temp")
+    }
+
+    func setOutsideTemperature(_ on: Bool) async throws -> OnOffSetting {
+        try await request("PUT", "/api/settings/ambient-temp", body: OnOffSetting(enabled: on))
     }
 
     /// Answers the terms as saved.
@@ -652,6 +703,11 @@ actor APIClient {
     }
 
     /// The Rivian connection and, near the end of a sign-in, when it expires.
+    /// Forgets the Rivian sign-in; what was recorded stays. Needs a fresh sign-in.
+    func disconnectRivian(proof: StepUpProof) async throws {
+        let _: Empty = try await request("POST", "/api/settings/rivian/logout", proof: proof)
+    }
+
     func rivianStatus() async throws -> RivianStatus {
         try await request("GET", "/api/settings/rivian/")
     }

@@ -518,11 +518,25 @@ func TestPasskeyIsAddedInTheAppByTheSessionThatBeganIt(t *testing.T) {
 	if len(cs) != 1 || len(r.mail) != 1 || r.mail[0].To != pkEmail {
 		t.Fatalf("%d passkeys, mail %+v; want one of each", len(cs), r.mail)
 	}
-	// Renaming and removing with the token alone stay refused.
-	for _, m := range []string{"PATCH", "DELETE"} {
-		if code, _ := r.asApp(phone, m, "/api/auth/passkeys/"+cs[0].ID.String(), map[string]any{"label": "x"}); code != 403 {
-			t.Errorf("%s from the app: %d, want 403", m, code)
+	// The app renames it; a name that is empty or too long, and a passkey that is not this account's, change nothing. Removing with the token alone
+	// stays refused.
+	path := "/api/auth/passkeys/" + cs[0].ID.String()
+	if code, body := r.asApp(phone, "PATCH", path, map[string]any{"label": "  Work phone "}); code != 200 {
+		t.Errorf("rename from the app: %d %s", code, body)
+	}
+	for _, label := range []string{"", "   ", strings.Repeat("é", 61)} {
+		if code, _ := r.asApp(phone, "PATCH", path, map[string]any{"label": label}); code != 400 {
+			t.Errorf("rename to %q: %d, want 400", label, code)
 		}
+	}
+	if code, _ := r.asApp(phone, "PATCH", "/api/auth/passkeys/"+uuid.NewString(), map[string]any{"label": "x"}); code != 404 {
+		t.Errorf("rename of a passkey that is not the account's: %d, want 404", code)
+	}
+	if code, _ := r.asApp(phone, "DELETE", path, nil); code != 403 {
+		t.Errorf("remove with the token alone: %d, want 403", code)
+	}
+	if cs, _ = r.store.Credentials(context.Background(), r.uid); len(cs) != 1 || cs[0].Label != "Work phone" {
+		t.Errorf("after the rename: %+v", cs)
 	}
 }
 

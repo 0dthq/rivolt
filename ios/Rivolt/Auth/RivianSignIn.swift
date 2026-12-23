@@ -117,6 +117,9 @@ enum RivianSignInWords {
     static let passwordAgain = "It's confirmed. Enter your Rivian password again to finish."
     static let codeIntro = "Rivian sent a code to your phone or email. Enter it here."
     static let otherAccount = "If this isn't the Rivian account you connected before, you confirm it's you first."
+    static let disconnectQuestion = "Disconnect Rivian?"
+    static let disconnectWarning = "Rivolt deletes the stored Rivian sign-in and stops recording until you connect again. Your history stays."
+    static let disconnected = "Rivian is disconnected. Nothing new is recorded until you connect again. Your history is still here."
     static let wrongPassword = "Rivian didn't accept that email or password. Check both and try again. It's the sign-in you use in the Rivian app."
     static let wrongCode = "Rivian didn't accept that code. Check it and try again, or start again to get a new one."
     static let startAgain = "That code can't be used any more. Sign in again to get a new one."
@@ -172,6 +175,9 @@ enum RivianSignInWords {
     }
 
     /// Where the connection stands, above the sign-in.
+    /// Whether there is a Rivian sign-in to forget, one that stopped working included.
+    static func canDisconnect(_ s: RivianStatus?) -> Bool { s?.authenticated == true || s?.needsReauth == true }
+
     static func status(_ s: RivianStatus?) -> String? {
         guard let s, s.enabled != false else { return nil }
         if s.needsReauth == true { return RivianExpiryLogic.signInAgain }

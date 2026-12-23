@@ -28,6 +28,34 @@ final class PasskeysTests: XCTestCase {
         XCTAssertEqual(PasskeysModel.detail(l.passkeys[1], now: now, timeZone: utc), "Added Oct 30 · last used Nov 2")
     }
 
+    func testARenameSendsTheTrimmedNameAndReadsTheListAgain() async throws {
+        let src = FakePasskeys()
+        src.result = .success(try list())
+        let p = try list().passkeys[0], m = PasskeysModel()
+        var sent: [String] = []
+        func rename(_ name: String, failing: Error? = nil) async {
+            await m.rename(p, to: name, source: src) { id, label in
+                sent.append("\(id) \(label)")
+                if let failing { throw failing }
+            }
+        }
+        await rename("  Work phone\n")
+        XCTAssertEqual(sent, ["\(p.id) Work phone"])
+        XCTAssertNil(m.renameProblem)
+        guard case .loaded = m.phase else { return XCTFail("\(m.phase)") }
+        for same in ["", "  ", p.label] { await rename(same) }
+        XCTAssertEqual(sent.count, 1, "nothing to save")
+        await rename(String(repeating: "é", count: 61))
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(m.renameProblem, "A name can have up to 60 characters.")
+        await rename("Gone", failing: APIError.server(status: 404, message: ""))
+        XCTAssertEqual(m.renameProblem, "That passkey is no longer on your account.")
+        await rename("Old server", failing: APIError.server(status: 403, message: StepUpWords.notFromTheApp))
+        XCTAssertEqual(m.renameProblem, StepUpWords.needsNewerServer)
+        await rename("Work phone")
+        XCTAssertNil(m.renameProblem, "a new try clears the last problem")
+    }
+
     func testLoadingShowsTheListAndOffOrSignedOutHidesTheSectionWhileAFailureIsSaid() async throws {
         let src = FakePasskeys()
         src.result = .success(try list())

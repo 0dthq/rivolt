@@ -19,7 +19,7 @@ import (
 )
 
 // What the iPhone app may do with a step-up (stepup_gate.go): take the account's data out, delete old history, delete the
-// account, remove a passkey, sign out every other device. The web's
+// account, remove a passkey, sign out every other device, disconnect Rivian. The web's
 // own routes for these are unchanged.
 
 const (
@@ -28,6 +28,7 @@ const (
 	accountDeletePath = "/api/data/account"
 	signOutOthersPath = "/api/auth/sessions/revoke-others"
 	passkeysPrefix    = "/api/auth/passkeys/"
+	rivianLogoutPath  = "/api/settings/rivian/logout"
 )
 
 // appPasskeyPath reports whether p is exactly /api/auth/passkeys/{id} with {id} a canonical (lower-case, hyphenated) UUID.
@@ -49,6 +50,8 @@ var stepUpRoutes = []stepUpRoute{
 	{purpose: appauth.PurposeDeleteAccount, method: http.MethodDelete, match: exactly(accountDeletePath), check: checkAccountDelete},
 	{purpose: appauth.PurposePasskeyRemove, method: http.MethodDelete, match: appPasskeyPath},
 	{purpose: appauth.PurposeSignOutOthers, method: http.MethodPost, match: exactly(signOutOthersPath)},
+	// Recording stops until the person signs in to Rivian again, so a leaked token must not be able to.
+	{purpose: appauth.PurposeRivianRemove, method: http.MethodPost, match: exactly(rivianLogoutPath), terms: true},
 }
 
 // appExportRequest is the body of POST /api/app/export: "zip" (CSV files) or "json".

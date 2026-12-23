@@ -34,6 +34,16 @@ final class SettingsTests: XCTestCase {
         XCTAssertNil(rows(false, false))
     }
 
+    func testARealAccountHasTheRecapsTheR2MonthAndTheOutsideTemperature() {
+        func rows(_ title: String, _ account: Bool) -> [SettingsLogic.Row]? {
+            SettingsLogic.groups(notificationsOffered: true, statementOffered: true, accountOffered: account).first { $0.title == title }?.rows
+        }
+        XCTAssertEqual(rows("Notifications", true), [.notifications, .recaps, .statement, .r2Month])
+        XCTAssertEqual(rows("Notifications", false), [.notifications, .statement], "the demo has no mail")
+        XCTAssertEqual(rows("Vehicle", true)?.last, .outsideTemperature)
+        XCTAssertEqual(rows("Vehicle", false)?.last, .units)
+    }
+
     func testWithTheThemeSwitchAppearanceLeavesTheListForTheTopPicker() {
         let on = SettingsLogic.groups(notificationsOffered: true, themeSwitch: true).map(\.title)
         XCTAssertEqual(on, ["Account", "Security", "Vehicle", "Charging", "Notifications", "Data", "About"])
@@ -52,7 +62,8 @@ final class SettingsTests: XCTestCase {
     }
 
     func testEveryRowHasAnIconAndATitleOfItsOwn() {
-        let rows = SettingsLogic.groups(notificationsOffered: true).flatMap(\.rows)
+        let rows = SettingsLogic.groups(notificationsOffered: true, planOffered: true, primaryVehicleOffered: true, noticesOffered: true, statementOffered: true,
+                                        accountOffered: true, receiptsOffered: true).flatMap(\.rows)
         XCTAssertEqual(Set(rows.map(\.title)).count, rows.count)
         XCTAssertTrue(rows.allSatisfy { !$0.symbol.isEmpty })
     }

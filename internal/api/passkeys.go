@@ -26,7 +26,7 @@ import (
 // Passkeys, the HTTP side (Sprint 10; design DA-approved). Two surfaces:
 //
 //   - managing them, for a signed-in browser session: list, add (after the password is typed again), rename, delete. The iPhone app
-//     lists, adds the same way, and deletes with a step-up (stepup_actions.go); it does not rename;
+//     lists, renames, adds the same way, and deletes with a step-up (stepup_actions.go);
 //   - signing in on the Hydra login page: begin and finish, bound to the Hydra login challenge, ending in the same
 //     AcceptLoginRequest the password path makes.
 //
@@ -279,16 +279,20 @@ func (p *passkeyAPI) refused(reason string) {
 	}
 }
 
+// passkeyRenameRequest is the body of PATCH /api/auth/passkeys/{id}.
+type passkeyRenameRequest struct {
+	Label string `json:"label"`
+}
+
 // rename serves PATCH /api/auth/passkeys/{id} {"label": "..."}.
 func (p *passkeyAPI) rename(w http.ResponseWriter, r *http.Request) {
-	uid, ok := p.guard(w, r, true, false)
+	_, _, app := appSession(r)
+	uid, ok := p.guard(w, r, true, app)
 	if !ok {
 		return
 	}
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	var in struct {
-		Label string `json:"label"`
-	}
+	var in passkeyRenameRequest
 	label := ""
 	if err == nil && json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in) == nil {
 		label = strings.TrimSpace(in.Label)

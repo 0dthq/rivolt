@@ -9,6 +9,8 @@ enum StepUpAction: String {
     case deleteHistory = "delete_history"
     case deleteAccount = "delete_account"
     case replaceRivian = "rivian_replace"
+    case disconnectRivian = "rivian_disconnect"
+    case receiptsOff = "receipts_off"
     case removePasskey = "passkey_remove"
     case signOutOthers = "signout_others"
 }

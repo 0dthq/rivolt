@@ -38,7 +38,7 @@ var appWrites = map[string]bool{
 
 	// Add a passkey on the phone. The account password is asked again, as on the web, with a failure count of the app's own
 	// (passkeys.go), so a token alone adds nothing; the finish is taken only from the app session that began it, and the account is
-	// emailed. Removing one takes a step-up. Renaming is not here.
+	// emailed. Removing one takes a step-up. Renaming goes by pattern: PATCH /api/auth/passkeys/{uuid} (appWriteAllowed).
 	"POST /api/auth/passkeys/register/begin":  true,
 	"POST /api/auth/passkeys/register/finish": true,
 	"POST /api/push/apns/register":            true, // notifications
@@ -74,9 +74,20 @@ var appWrites = map[string]bool{
 	// The monthly statement email (owner, Dec 22): on or off and its time zone. The mail goes only to the account's own address, which this
 	// cannot change; an admin viewing as the user is refused. The worst a leaked token can do is turn that mail on or off.
 	"PUT /api/settings/statement-email": true,
-	// The plug-in reminder's level and time, and the phone's time zone, without which neither it nor milestones are ever sent. The handler refuses the app the other
-	// fields of this route (the recaps and the R2 month). The worst a leaked token can do is move or in effect silence the person's own reminder.
+	// The plug-in reminder's level and time, and the phone's time zone, without which neither it nor milestones are ever sent. And the weekly recap
+	// email, the trip recap and the month an R2 is expected (owner, Dec 23: these work inside the app too). Mail goes only to the account's own address, which
+	// this cannot change; an admin viewing as the user is refused. The worst a leaked token can do is turn the person's own messages on or off, move the
+	// reminder, or change or delete that month.
 	"PUT /api/settings/engagement": true,
+	// Three switches (owner, Dec 23): the welcome and setup emails, the emails before the Rivian connection expires (404 where none are sent) and the
+	// outside temperature, which looks the weather up at the truck's rounded place. The worst a leaked token can do is turn them on or off: the mail
+	// goes only to the account's own address, and the email about a connection that has already failed is sent whatever they say.
+	"PUT /api/settings/onboarding-email":    true,
+	"PUT /api/settings/rivian-expiry-email": true,
+	"PUT /api/settings/ambient-temp":        true,
+	// Rivian charging receipts, the fourth switch (10 a minute per user). On reads the account's own bills from Rivian into this account; off deletes
+	// what was stored, so the app's token alone is refused that (confirmReceiptsOff takes a step-up).
+	"PUT /api/settings/rivian-receipts": true,
 	// Saved trips (DA-approved Oct 25): save a new one. Update, link, unlink and, since Dec 22, delete go by pattern
 	// (appSavedTripPath). Capped per account and per trip (trips.MaxPerUser, savedTripMaxBytes), and limited to 30 writes a minute.
 	"POST /api/trips/saved": true,
@@ -87,7 +98,7 @@ var appWrites = map[string]bool{
 
 	// Connect a Rivian account, or sign in to it again. The handlers (rivian_link.go) refuse the app any account but the one last connected or a
 	// first one, unless a step-up for that account's email was spent; the tries are limited apart from the web's; the account is emailed.
-	// Disconnect (/logout) is not here.
+	// Disconnect (/logout) takes a step-up (stepUpRoutes), never here.
 	"POST /api/settings/rivian/login": true,
 	"POST /api/settings/rivian/mfa":   true,
 
@@ -263,6 +274,9 @@ func appChargePricingPath(method, p string) bool {
 func appWriteAllowed(method, p string) bool {
 	return appWrites[method+" "+p] ||
 		(method == http.MethodDelete && appSessionRevokePath(p)) ||
+		// Rename one of the account's own passkeys (another account's id is a 404): a label, nothing about who can sign in. The worst a leaked token
+		// can do is mislabel them; removing one still takes a step-up.
+		(method == http.MethodPatch && appPasskeyPath(p)) ||
 		(method == http.MethodDelete && appTripShareRevokePath(p)) ||
 		(method == http.MethodPut && appVehicleProfilePath(p)) ||
 		appVehicleLeasePath(method, p) ||

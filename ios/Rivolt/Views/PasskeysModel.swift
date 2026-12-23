@@ -22,6 +22,34 @@ final class PasskeysModel {
     }
 
     private(set) var phase = Phase.loading
+    /// Why the last rename didn't happen.
+    private(set) var renameProblem: String?
+    private(set) var renaming = false
+
+    /// The server takes 1 to 60 characters.
+    static let longestLabel = 60
+
+    /// An empty or unchanged name does nothing. The list is read again afterwards.
+    func rename(_ p: PasskeyEntry, to typed: String, source: some PasskeysSource, send: (String, String) async throws -> Void) async {
+        let label = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !renaming else { return }
+        renameProblem = nil
+        guard !label.isEmpty, label != p.label else { return }
+        guard label.unicodeScalars.count <= Self.longestLabel else {
+            renameProblem = "A name can have up to \(Self.longestLabel) characters."
+            return
+        }
+        renaming = true
+        do {
+            try await send(p.id, label)
+        } catch APIError.server(404, _, _) {
+            renameProblem = "That passkey is no longer on your account."
+        } catch {
+            renameProblem = StepUpWords.failure(error)
+        }
+        renaming = false
+        await load(source: source)
+    }
 
     func load(source: some PasskeysSource) async {
         do {
@@ -54,3 +82,13 @@ final class PasskeysModel {
     /// Where it is kept, as the web says it: backed up to a keychain or password manager, or on this device alone.
     static func kind(_ p: PasskeyEntry) -> String { p.synced == true ? "Synced" : "This device" }
 }
+
+#if DEBUG
+extension PasskeysModel {
+    static func preview(_ list: PasskeyList) -> PasskeysModel {
+        let m = PasskeysModel()
+        m.phase = .loaded(list)
+        return m
+    }
+}
+#endif

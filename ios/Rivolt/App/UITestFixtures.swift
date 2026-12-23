@@ -68,6 +68,14 @@ final class FixtureTokens: TokenStore, @unchecked Sendable {
 final class FixtureURLProtocol: URLProtocol {
     nonisolated(unsafe) static var directories: [URL] = []
     nonisolated(unsafe) static var passkeys = ["k1"]
+    /// The names given to passkeys (the rename).
+    nonisolated(unsafe) static var passkeyNames = ["k1": "Example laptop", "k2": "Example iPhone"]
+    /// Settings as the server keeps them: what was sent is in the next answer.
+    nonisolated(unsafe) static var engagement: [String: Any] = ["weekly_recap": false, "trip_recap": false, "plug_threshold_pct": 40, "plug_remind_at": "20:00",
+                                                                "timezone": "America/Los_Angeles", "timezone_stored": true, "r2_arrival_month": NSNull()]
+    nonisolated(unsafe) static var switches = ["onboarding-email": true, "rivian-expiry-email": true, "ambient-temp": false]
+    nonisolated(unsafe) static var receiptsOn = false
+    nonisolated(unsafe) static var rivianDisconnected = false
     nonisolated(unsafe) static var othersSignedOut = false
     /// Set once the refresh call was answered (see refreshLimitedVariable).
     nonisolated(unsafe) static var refreshed = false
@@ -475,7 +483,13 @@ final class FixtureURLProtocol: URLProtocol {
         let c = Array(url.pathComponents.suffix(2))
         if method == "POST", c == ["app", "stepup"] { return (200, Data(#"{"start_url":"/start"}"#.utf8)) }
         if let r = passkeysAndDevices(method, c) { return r }
+        if let r = messageSettings(method, c) { return r }
         if method == "DELETE", c.first == "saved" { return (204, Data()) }
+        // An account with a truck has its Rivian connected.
+        if method == "GET", c == ["settings", "rivian"], ProcessInfo.processInfo.environment[UITestLaunch.noTruckVariable] == nil {
+            return (200, Data((Self.rivianDisconnected ? #"{"enabled":true,"authenticated":false}"#
+                                                       : #"{"enabled":true,"authenticated":true,"email":"sample@example.com"}"#).utf8))
+        }
         if c.first == "rivian", method == "POST", let r = rivianAnswer(c[1]) { return r }
         if Self.rivianSignedIn, method == "GET", ProcessInfo.processInfo.environment[UITestLaunch.noTruckVariable] != nil {
             if c == ["api", "vehicles"], let truck = data(named: "vehicles") { return (200, truck) }
@@ -497,7 +511,7 @@ final class FixtureURLProtocol: URLProtocol {
     /// The account's passkeys and devices as the server keeps them: a removed one is gone from the next list. The account password is "sample".
     private func passkeysAndDevices(_ method: String, _ c: [String]) -> (Int?, Data)? {
         func said(_ status: Int, _ json: String) -> (Int?, Data) { (status, Data(json.utf8)) }
-        func entry(_ id: String) -> String { #"{"id":"\#(id)","label":"\#(id == "k1" ? "Example laptop" : "Example iPhone")","created_at":"2026-10-28T16:00:00Z","last_used_at":null,"synced":true}"# }
+        func entry(_ id: String) -> String { #"{"id":"\#(id)","label":"\#(Self.passkeyNames[id] ?? id)","created_at":"2026-10-28T16:00:00Z","last_used_at":null,"synced":true}"# }
         let proven = request.value(forHTTPHeaderField: StepUpProof.header) != nil
         switch (method, c) {
         case ("GET", ["auth", "passkeys"]): return said(200, #"{"passkeys":[\#(Self.passkeys.map(entry).joined(separator: ","))],"max":10}"#)
@@ -508,6 +522,10 @@ final class FixtureURLProtocol: URLProtocol {
         case ("POST", ["register", "finish"]):
             Self.passkeys.append("k2")
             return said(200, #"{"passkey":\#(entry("k2"))}"#)
+        case ("PATCH", let c) where c.first == "passkeys":
+            let sent = (try? JSONSerialization.jsonObject(with: sentBody() ?? Data())) as? [String: String]
+            Self.passkeyNames[c[1]] = sent?["label"]
+            return said(200, #"{"ok":true}"#)
         case ("DELETE", let c) where c.first == "passkeys":
             guard proven else { return said(403, #"{"error":"step_up_required"}"#) }
             Self.passkeys.removeAll { $0 == c[1] }
@@ -523,12 +541,37 @@ final class FixtureURLProtocol: URLProtocol {
         }
     }
 
+    /// The recaps, the R2 month and the settings that are one switch.
+    private func messageSettings(_ method: String, _ c: [String]) -> (Int?, Data)? {
+        guard c.first == "settings", ["GET", "PUT"].contains(method) else { return nil }
+        let sent = method == "PUT" ? (try? JSONSerialization.jsonObject(with: sentBody() ?? Data())) as? [String: Any] ?? [:] : [:]
+        if c[1] == "engagement" {
+            Self.engagement.merge(sent) { $1 }
+            return (200, (try? JSONSerialization.data(withJSONObject: Self.engagement)) ?? Data())
+        }
+        if c[1] == "rivian-receipts" {
+            if let on = sent["opt_in"] as? Bool {
+                if !on, request.value(forHTTPHeaderField: StepUpProof.header) == nil { return (403, Data(#"{"error":"step_up_required"}"#.utf8)) }
+                Self.receiptsOn = on
+            }
+            return (200, Data(#"{"opt_in":\#(Self.receiptsOn),"available":true}"#.utf8))
+        }
+        guard let now = Self.switches[c[1]] else { return nil }
+        let on = sent["enabled"] as? Bool ?? now
+        Self.switches[c[1]] = on
+        return (200, Data(#"{"enabled":\#(on)}"#.utf8))
+    }
+
     /// Rivian's sign-in: "sample@example.com" gets a code (123456, one vehicle); any other account is another one, which needs the confirmation first
     /// and has no code. The password is "sample".
     private func rivianAnswer(_ leg: String) -> (Int?, Data)? {
         func said(_ status: Int, _ json: String) -> (Int?, Data) { (status, Data(json.utf8)) }
         let sent = (try? JSONSerialization.jsonObject(with: sentBody() ?? Data())) as? [String: String] ?? [:]
         switch leg {
+        case "logout":
+            guard request.value(forHTTPHeaderField: StepUpProof.header) != nil else { return said(403, #"{"error":"step_up_required"}"#) }
+            Self.rivianDisconnected = true
+            return said(200, #"{"authenticated":false}"#)
         case "login":
             let own = sent["email"] == "sample@example.com"
             if !own, request.value(forHTTPHeaderField: StepUpProof.header) == nil { return said(403, #"{"error":"step_up_required"}"#) }

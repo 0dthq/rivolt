@@ -10,7 +10,7 @@ struct PreviewHost: View {
         case signin, signinUnavailable = "signin-unavailable"
         case notificationsTest = "notifications-test"
         case notificationsReminder = "notifications-reminder"
-        case acknowledgements
+        case acknowledgements, messages, passkeys
     }
 
     let screen: Screen
@@ -52,6 +52,34 @@ struct PreviewHost: View {
             LoginView().environment(AppState.preview(signIn: .unavailable(.notOnThisServer)))
         case .acknowledgements:
             AcknowledgementsView()
+        case .messages:
+            let kept = EngagementSetting(weeklyRecap: true, tripRecap: false, r2ArrivalMonth: "2027-03")
+            NavigationStack {
+                ScrollView {
+                    VStack(spacing: 4 * Theme.unit) {
+                        ThemeSection(title: "Recaps") {
+                            VStack(alignment: .leading, spacing: 4 * Theme.unit) {
+                                RecapContent(saved: kept, model: SettingsCardModel(load: .loaded(kept), save: .saved(kept)), onSet: { _ in }, onReload: {})
+                            }
+                        }
+                        ThemeSection(title: "Expecting an R2?") {
+                            VStack(alignment: .leading, spacing: 4 * Theme.unit) {
+                                R2MonthForm(saved: kept, model: SettingsCardModel(), now: Date(timeIntervalSince1970: 1_798_000_000), onSet: { _ in })
+                            }
+                        }
+                    }
+                    .padding(4 * Theme.unit)
+                }
+                .themePage()
+            }
+        case .passkeys:
+            ScrollView {
+                PasskeysSection(model: .preview(PasskeyList(passkeys: [PasskeyEntry(id: "k1", label: "Example laptop", synced: true),
+                                                                      PasskeyEntry(id: "k2", label: "A longer name for the key on the ring", synced: false)])),
+                                removing: ConfirmedAction(), onRemove: { _ in }, onReload: {})
+                    .padding(4 * Theme.unit)
+            }
+            .themePage()
         }
     }
 }
