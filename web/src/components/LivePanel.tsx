@@ -89,7 +89,7 @@ export function LivePanel() {
           </p>
           <Link
             to="/settings?tab=connections#rivian"
-            className="mt-2 inline-block rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-500"
+            className="mt-2 inline-block rounded-md bg-amber-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-800"
           >
             Re-link Rivian in Settings
           </Link>
