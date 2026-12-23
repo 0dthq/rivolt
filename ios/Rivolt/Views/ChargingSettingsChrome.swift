@@ -27,16 +27,26 @@ struct LabeledBox<Content: View>: View {
     }
 }
 
-/// A menu of choices whose chosen one is written out whole: the system's menu picker cuts a long choice at the largest text sizes, this one
-/// wraps it onto more lines. VoiceOver reads the title, then the choice.
+/// The system's menu picker, except at the accessibility text sizes, where that one cuts a long choice: there the closed menu writes the chosen
+/// one out whole, over more lines. VoiceOver reads the title, then the choice, in both.
 struct WrappingMenuPicker<Value: Hashable, Choices: View>: View {
     let title: String
     /// The chosen one's words, as the closed menu shows them.
     let chosen: String
     @Binding var selection: Value
     @ViewBuilder var choices: Choices
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
+        if typeSize.isAccessibilitySize {
+            wrapping
+        } else {
+            Picker(title, selection: $selection) { choices }.pickerStyle(.menu).tint(Theme.textPrimary).frame(minHeight: 44)
+        }
+    }
+
+    private var wrapping: some View {
         Menu {
             Picker(title, selection: $selection) { choices }.pickerStyle(.inline).labelsHidden()
         } label: {
@@ -46,6 +56,7 @@ struct WrappingMenuPicker<Value: Hashable, Choices: View>: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .opacity(isEnabled ? 1 : 0.5)
         }
         .accessibilityLabel(title)
         .accessibilityValue(chosen)

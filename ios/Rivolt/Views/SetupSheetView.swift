@@ -165,7 +165,7 @@ struct SetupSheetView: View {
         TextField("0.14", text: $typed)
             .keyboardType(.decimalPad).focused($typing)
             .textFieldStyle(.roundedBorder).frame(maxWidth: 160)
-            .accessibilityIdentifier("setup.price.field")
+            .accessibilityLabel("Price per kilowatt hour").accessibilityIdentifier("setup.price.field")
         if model.offer == nil {
             Text(model.homeIsSet ? "There is no state average to offer for this home, so type your rate." : "Set a home first to see your state's average, or type your rate.")
                 .themeText(.caption, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true)

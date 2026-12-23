@@ -116,7 +116,7 @@ struct HomeLocationContent: View {
     private var search: some View {
         VStack(alignment: .leading, spacing: 2 * Theme.unit) {
             Text("Search an address").themeText(.label)
-            TextField("Street, number and city", text: $query)
+            TextField("Street, number and city", text: $query).accessibilityLabel("Search an address")
                 .textContentType(.fullStreetAddress).submitLabel(.search).focused($focused)
                 .onSubmit { focused = false; onSearch() }
                 .padding(.horizontal, 3 * Theme.unit).frame(minHeight: 44)

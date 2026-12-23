@@ -117,14 +117,20 @@ final class LargestTextUITests: XCTestCase {
     /// The file choice is longer than a line at this size: it wraps in the closed menu, which once cut it at top and bottom.
     func testTheExportFileChoiceIsWholeAtAX3() {
         let app = openSettings("Export your data")
-        let file = app.buttons["File"].firstMatch
+        let file = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'File'")).firstMatch
         XCTAssertTrue(file.waitForExistence(timeout: 10))
+        // The cut menu was 62 points high around 94 points of text.
+        XCTAssertGreaterThanOrEqual(file.frame.height, 80, "the menu grew with its two lines: \(file.frame)")
         XCTAssertEqual(file.value as? String, "Spreadsheets (CSV, in a zip)", "VoiceOver reads the title, then the choice")
-        XCTAssertGreaterThan(file.frame.height, 60, "the menu grew with its two lines: \(file.frame)")
         keep(app, "ax3-export")
         file.tap()
         app.buttons["One JSON file"].firstMatch.tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == 'File' AND value == 'One JSON file'")).firstMatch.waitForExistence(timeout: 5), "the choice still changes")
+        file.tap()
+        app.buttons["Spreadsheets (CSV, in a zip)"].firstMatch.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == 'File' AND value BEGINSWITH 'Spreadsheets'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(file.frame.height, 80, "and grows again for the longer one: \(file.frame)")
+        keep(app, "ax3-export-picked-again")
     }
 
     /// A network's rates each have a row of their own, wide enough for the figure, and the two buttons under the list are not side by side.
