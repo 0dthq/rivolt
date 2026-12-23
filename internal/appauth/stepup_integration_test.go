@@ -96,6 +96,15 @@ func TestStepUpStore(t *testing.T) {
 		_, err = b.Spend(ctx, owner, phone, purpose, c, verifier)
 		invalid(t, "replay", err)
 	})
+	t.Run("cancel after the code was made ends the code too", func(t *testing.T) {
+		browser := open(t)
+		trip(t, browser, owner)
+		c, err := b.Confirm(ctx, browser)
+		must(t, err)
+		must(t, a.Cancel(ctx, browser))
+		_, err = b.Spend(ctx, owner, phone, purpose, c, verifier)
+		invalid(t, "a cancelled code", err)
+	})
 	t.Run("two replicas spending one code: one wins", func(t *testing.T) {
 		c := code(t)
 		var won atomic.Int32

@@ -269,12 +269,12 @@ func (s *StepUps) Confirm(ctx context.Context, browser string) (string, error) {
 	return code, nil
 }
 
-// Cancel ends the request the browser secret names, if it has no code yet: the person said no, and nothing can be confirmed on it any more.
+// Cancel ends the request the browser secret names, and its unspent code: the person said no, and nothing can be confirmed or done on it any more.
 func (s *StepUps) Cancel(ctx context.Context, browser string) error {
 	if browser == "" {
 		return ErrInvalid
 	}
-	if _, err := s.system.ExecContext(ctx, `DELETE FROM app_stepup_requests WHERE browser_hash = $1 AND code_hash IS NULL`, s.hash("browser", browser)); err != nil {
+	if _, err := s.system.ExecContext(ctx, `DELETE FROM app_stepup_requests WHERE browser_hash = $1`, s.hash("browser", browser)); err != nil {
 		return fmt.Errorf("appauth: step-up: cancel: %w", err)
 	}
 	return nil
