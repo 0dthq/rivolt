@@ -138,6 +138,43 @@ func TestRepriceEstimate(t *testing.T) {
 		}
 	}
 
+	// --estimate-older adds the charge from before the report, marked as such, and only for the account it names. The database refuses
+	// writes on this connection, as in a dry-run Job, so the run is shown to need none.
+	t.Setenv("RIVOLT_REPAIR_DATABASE_URL", dsn+"&default_transaction_read_only=on")
+	label := "user-" + plainU.String()[:8]
+	mine := idFile(typical, old, receipt, noCost, confirm, far)
+	olderLine := regexp.MustCompile(old + `.* EVgo @ \$0\.636/kWh  \[estimated 0\.90\]  typical price, 2026-10 report \(charge is older\)\n`)
+	code, out = reprice(t, "--detect", "--estimate", "--estimate-older", label, "--ids", mine)
+	if code != 0 || !olderLine.MatchString(out) || !strings.Contains(out, "2 DC fast charges to re-price") || strings.Count(out, "(charge is older)") != 1 {
+		t.Errorf("--estimate-older: exit %d\n%s", code, out)
+	}
+	if code, out = reprice(t, "--detect", "--estimate", "--estimate-older", label, "--ids", all); code != 1 || strings.Contains(out, "digest") {
+		t.Errorf("--estimate-older with another account's charge listed: exit %d, want 1 and no digest\n%s", code, out)
+	}
+	ro, err := db.OpenNoMigrate(ctx, os.Getenv("RIVOLT_REPAIR_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ro.ExecContext(ctx, `UPDATE charges SET cost = 1 WHERE id = $1`, old); err == nil || !strings.Contains(err.Error(), "read-only") {
+		t.Errorf("a write on the read-only connection: %v, want refused", err)
+	}
+	_ = ro.Close()
+	t.Setenv("RIVOLT_REPAIR_DATABASE_URL", "")
+	none := "user-00000000"
+	if label == none {
+		none = "user-00000001"
+	}
+	if code, out = reprice(t, "--detect", "--estimate", "--estimate-older", none, "--ids", mine); code != 1 || strings.Contains(out, "digest") {
+		t.Errorf("a label no account has: exit %d, want 1 and no digest\n%s", code, out)
+	}
+	twin := plainU.String()[:8] + uuid.NewString()[8:]
+	if _, err := pool.ExecContext(ctx, `INSERT INTO users (id, username) VALUES ($1, 'same-label')`, twin); err != nil {
+		t.Fatal(err)
+	}
+	if code, out = reprice(t, "--detect", "--estimate", "--estimate-older", label, "--ids", mine); code != 1 || strings.Contains(out, "digest") {
+		t.Errorf("a label two accounts share: exit %d, want 1 and no digest\n%s", code, out)
+	}
+
 	two := idFile(typical, own)
 	before := map[string]string{typical: row(typical), own: row(own)}
 	_, out = reprice(t, "--detect", "--estimate", "--ids", two)

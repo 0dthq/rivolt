@@ -12,6 +12,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -70,6 +71,11 @@ import (
 // user's confirmation. The re-price line, and so the digest, says which rows
 // are typical prices.
 //
+// --estimate-older LABEL (needs --estimate) also gives a typical price to a listed charge from before the price report, which --estimate
+// and the live recorder leave alone. It is for one account that asked for it: LABEL is that account's label in this command's output
+// ("user-" and 8 characters), and the run stops unless it matches exactly one account and every listed charge it reads is theirs. Such a
+// line ends in "(charge is older)".
+//
 // Nothing it prints names a user: each row carries the first 8 characters of its user id, so the output (and a Job's log in Loki) holds
 // charge ids, counts and networks only. --apply needs --expect-sha HEX, which aborts, before anything is written, unless the sha256 of the sorted re-price lines
 // (printed as "re-price digest") is HEX: the approver reads the digest off a dry run of the same --ids and passes it to the apply. The same
@@ -87,6 +93,7 @@ func runReprice(args []string) int {
 	detect := fs.Bool("detect", false, "classify with network detection and write the verify state (needs migration 0051)")
 	minConf := fs.Float64("min-confidence", 0, "with --detect: only rows detected at least this confident (0.85 = estimates only)")
 	estimate := fs.Bool("estimate", false, "with --detect and --ids: price a row its user has no rate for at the typical public price (observed_estimate)")
+	older := fs.String("estimate-older", "", "with --estimate: also price charges from before the price report, for the one account with this label (user-xxxxxxxx)")
 	expectSHA := fs.String("expect-sha", "", "abort unless the sha256 of the sorted re-price lines equals this (the approved dry run's \"re-price digest\")")
 	restorePath := fs.String("restore-csv", "", "undo: put back every row in this --backup CSV exactly as it was")
 	if err := fs.Parse(args); err != nil {
@@ -97,6 +104,12 @@ func runReprice(args []string) int {
 	}
 	if *estimate && (*idsPath == "" || !*detect) {
 		fmt.Fprintln(os.Stderr, "reprice: --estimate needs --ids FILE and --detect")
+		return 2
+	}
+	olderSet := false
+	fs.Visit(func(f *flag.Flag) { olderSet = olderSet || f.Name == "estimate-older" })
+	if olderSet && (!*estimate || !repriceLabelRE.MatchString(*older)) {
+		fmt.Fprintln(os.Stderr, "reprice: --estimate-older needs --estimate and the account's label (user- and 8 hex characters)")
 		return 2
 	}
 	*expectSHA = strings.ToLower(strings.TrimSpace(*expectSHA))
@@ -150,6 +163,18 @@ func runReprice(args []string) int {
 		if err := pool.QueryRowContext(ctx, `SELECT count(*) FROM information_schema.columns
 			WHERE table_name = 'charges' AND column_name IN ('estimate_month', 'estimate_url', 'receipt_cost', 'receipt_txn_id')`).Scan(&n); err != nil || n != 4 {
 			fmt.Fprintln(os.Stderr, "reprice: --estimate needs migrations 0055 and 0075 (charges.receipt_cost, estimate_month); this database doesn't have them")
+			return 1
+		}
+	}
+
+	if olderSet {
+		var n int
+		if err := pool.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE left(id::text, 8) = $1`, strings.TrimPrefix(*older, "user-")).Scan(&n); err != nil {
+			fmt.Fprintln(os.Stderr, "reprice: --estimate-older:", err)
+			return 1
+		}
+		if n != 1 {
+			fmt.Fprintf(os.Stderr, "reprice: --estimate-older: the label must match exactly one account, it matches %d; nothing priced\n", n)
 			return 1
 		}
 	}
@@ -243,8 +268,15 @@ func runReprice(args []string) int {
 			pricers[uid] = newDCFCPricer(archive, ss, onErr)
 			detectors[uid] = newDCFCDetector(archive, ss, cf.For(uid), always, onErr)
 			estimators[uid] = newDCFCEstimator(archive, ss, onErr)
+			if olderSet {
+				estimators[uid] = repriceOlder(estimators[uid], time.Now())
+			}
 		}
 		c.uid = uid.String()
+		if olderSet && c.who() != *older {
+			fmt.Fprintf(os.Stderr, "reprice: %s is not a charge of the account --estimate-older names; nothing priced\n", c.id)
+			return 1
+		}
 		home := homeRates[uid]
 		if !(c.oldCost == 0 || (home > 0 && math.Abs(ppk-home) < 0.0005)) {
 			skip(c.id, "priced other than home rate")
@@ -471,6 +503,22 @@ func repriceTypical(v rivian.DCFCVerdict, oldCost float64, hasReceipt bool, lat,
 		return rivian.DCFCEstimate{}, "no saved rate, and no typical price for its network, date and currency"
 	}
 	return e, ""
+}
+
+// repriceLabelRE is the form of repriceChange.who.
+var repriceLabelRE = regexp.MustCompile(`^user-[0-9a-f]{8}$`)
+
+// repriceOlder is --estimate-older: est, and for a session from before its network's report, est at the report's first day. A report too
+// old to be shown at now prices nothing.
+func repriceOlder(est rivian.DCFCEstimator, now time.Time) rivian.DCFCEstimator {
+	return func(slug string, lat, lon float64, start time.Time) (rivian.DCFCEstimate, bool) {
+		if o, ok := dcfcrates.ObservedFor(slug, now); ok {
+			if m, err := time.Parse("2006-01", o.Month); err == nil && start.Before(m) {
+				start = m
+			}
+		}
+		return est(slug, lat, lon, start)
+	}
 }
 
 // repriceNoRateReason says why a row got no rate: network is the one its
@@ -732,6 +780,9 @@ func (c repriceChange) line() string {
 	}
 	if c.estMonth != "" {
 		verdict += "  typical price, " + c.estMonth + " report"
+		if c.at.UTC().Format("2006-01") < c.estMonth { // --estimate-older only
+			verdict += " (charge is older)"
+		}
 	}
 	return fmt.Sprintf("%s  %s  %-14s %6.1f kWh  %5.0f kW  $%7.2f → $%7.2f  %s @ $%.3f/kWh%s",
 		c.id, c.at.UTC().Format("2006-01-02 15:04"), c.who(), c.kwh, c.kw, c.oldCost, c.newCost, c.network, c.rate, verdict)
