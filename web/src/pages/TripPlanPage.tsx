@@ -1118,13 +1118,14 @@ function DeparturePicker({
 }) {
   const v2 = useDesignPreview("plan_v2");
   const [date, time] = value.split("T");
-  const setDate = (d: string) => {
-    guessed.current = "";
-    onChange(d ? `${d}T${time || "08:00"}` : "");
-  };
   // A time picked with no date is for the next time the clock shows it. That guessed date follows the time (the hour, then the
-  // minute) until a date, a preset or a saved trip sets another departure.
+  // minute) until the person picks a date or a preset, or the picker is opened anew (a saved trip, another tab).
   const guessed = useRef("");
+  const choose = (v: string) => {
+    guessed.current = "";
+    onChange(v);
+  };
+  const setDate = (d: string) => choose(d ? `${d}T${time || "08:00"}` : "");
   const setTime = (t: string) => {
     if (date && value !== guessed.current) return onChange(`${date}T${t}`);
     guessed.current = nextLocalOccurrence(t);
@@ -1155,9 +1156,9 @@ function DeparturePicker({
       <span className="ui-label">Departure</span>
       {/* plan_v2: the quick picks on one row and the exact date and time on the next, so a phone never leaves one chip alone on a line. */}
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-plan-when-picks={v2 ? "" : undefined}>
-        <button type="button" aria-pressed={!value} data-plan-chip onClick={() => onChange("")}>Now</button>
+        <button type="button" aria-pressed={!value} data-plan-chip onClick={() => choose("")}>Now</button>
         {presets.map((p) => (
-          <button key={p.label} type="button" data-plan-chip onClick={() => onChange(p.build())}>
+          <button key={p.label} type="button" data-plan-chip onClick={() => choose(p.build())}>
             {p.label}
           </button>
         ))}

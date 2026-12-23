@@ -248,10 +248,10 @@ export function totalsOf(days: TripPlanMultidayDay[]): TripPlanMultidayResponse[
 }
 
 // nextLocalOccurrence gives the next moment the browser's clock shows `time` ("HH:MM"), as a datetime-local string: today, or tomorrow
-// when that time has passed. The current minute has not passed.
+// when that time is not still to come. The same rule as the server's leave-by time after an overnight (tripmultiday nextDeparture).
 export function nextLocalOccurrence(time: string, now: Date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, "0");
-  const passed = time < `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const passed = time <= `${pad(now.getHours())}:${pad(now.getMinutes())}`;
   const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (passed ? 1 : 0));
   return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}T${time}`;
 }

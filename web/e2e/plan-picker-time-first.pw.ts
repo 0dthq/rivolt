@@ -61,6 +61,22 @@ test("a time picked after a chosen date keeps that date · iphone", async ({ pag
   await expect(time).toHaveText("08:00 PM");
 });
 
+for (const viaNow of [false, true]) {
+  test(`a preset that matches the guess is still a chosen date${viaNow ? ", after Now" : ""} · iphone`, async ({ page }) => {
+    const { date, time, pick } = await open(page);
+    await time.click();
+    await pick("Hour", "08"); // the guess: tomorrow at 8:00, the same moment as the preset
+    await expect(date).toHaveText("Nov 18, 2026");
+    await time.click();
+    if (viaNow) await page.getByRole("button", { name: "Now", exact: true }).click();
+    await page.getByRole("button", { name: "Tomorrow 8am" }).click();
+    await time.click();
+    await pick("Hour", "20");
+    await expect(date).toHaveText("Nov 18, 2026");
+    await expect(time).toHaveText("08:00 PM");
+  });
+}
+
 test("paging the calendar never marks another day · iphone", async ({ page }) => {
   const { date } = await open(page);
   await page.getByRole("button", { name: "Tomorrow 8am" }).click();

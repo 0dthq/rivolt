@@ -144,7 +144,8 @@ describe("nextLocalOccurrence", () => {
     expect(nextLocalOccurrence("10:35", at(10, 40))).toBe("2027-01-01T10:35");
     expect(nextLocalOccurrence("00:00", at(23, 59))).toBe("2027-01-01T00:00");
   });
-  it("counts the current minute as still to come", () => {
-    expect(nextLocalOccurrence("10:40", at(10, 40, 30))).toBe("2026-12-31T10:40");
+  it("is tomorrow for the current minute, as on the server", () => {
+    expect(nextLocalOccurrence("10:40", at(10, 40, 30))).toBe("2027-01-01T10:40");
+    expect(nextLocalOccurrence("10:41", at(10, 40, 30))).toBe("2026-12-31T10:41");
   });
 });
