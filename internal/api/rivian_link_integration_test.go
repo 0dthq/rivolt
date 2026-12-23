@@ -117,6 +117,9 @@ func newRivianRig(t *testing.T) *rivianRig {
 	for i := range l.pods {
 		d := g.d
 		d.RivianLinks, d.Secrets = links, l.store
+		if d.SystemDB != nil { // the request pool is on
+			d.SystemSecrets = secrets.New(d.SystemDB, crypto.NoopSealer{})
+		}
 		d.Email = email.New(email.Config{From: "Rivolt <hello@example.com>", CFAccountID: "a", CFAPIToken: "t"})
 		l.regs[i] = rivian.NewLiveAccountRegistry(func(uid uuid.UUID) *rivian.LiveClient {
 			lc := rivian.NewLive().WithEndpoint(srv.URL)
@@ -200,6 +203,18 @@ func (l *rivianRig) exec(q string, args ...any) {
 	}
 }
 
+// mails checks the mails to the account so far, without the operator's own notice of a connect.
+func (l *rivianRig) mails(n int, words ...string) {
+	l.t.Helper()
+	var own []string
+	for _, m := range l.box.sent {
+		if !strings.Contains(m, "Rivolt user connected Rivian") {
+			own = append(own, m)
+		}
+	}
+	(&mailbox{sent: own}).wants(l.t, n, words...)
+}
+
 func (l *rivianRig) flag() {
 	l.exec(`UPDATE users SET needs_reauth = true, needs_reauth_reason = 'session expired', needs_reauth_at = now() WHERE id = $1`, l.uid)
 }
@@ -228,6 +243,7 @@ func TestRivianReconnectUsesTheCode(t *testing.T) {
 
 			code, out = l.login(0, l.web(), tc.mail, "")
 			want(t, "password", code, out, 200, "mfa_pending", true)
+			was := l.regs[tc.pod].For(l.uid).Snapshot().UserSessionToken
 			code, out = l.mfa(tc.pod, l.web(), "000000")
 			if code < 400 {
 				t.Fatalf("a wrong code: %d %v", code, out)
@@ -235,7 +251,7 @@ func TestRivianReconnectUsesTheCode(t *testing.T) {
 			if mail, tok, flagged := l.stored(); mail != "a@x.test" || tok != old || !flagged {
 				t.Fatalf("a wrong code changed the stored session: %q %q flagged %v", mail, tok, flagged)
 			}
-			if got := l.regs[tc.pod].For(l.uid).Snapshot(); got.UserSessionToken != old {
+			if got := l.regs[tc.pod].For(l.uid).Snapshot(); got.UserSessionToken != was {
 				t.Fatalf("a wrong code changed the pod's client: %+v", got)
 			}
 			code, out = l.mfa(tc.pod, l.web(), "123456")
@@ -340,12 +356,12 @@ func TestAppConnectsRivian(t *testing.T) {
 	want(t, "first", code, out, 200, "mfa_pending", true)
 	code, out = l.mfa(1, l.app(), "123456")
 	want(t, "first code", code, out, 200, "authenticated", true)
-	l.box.wants(t, 1, "was connected to Rivolt")
+	l.mails(1, "was connected to Rivolt")
 	code, out = l.login(1, l.app(), " A@X.test ", "")
 	want(t, "the same again", code, out, 200, "mfa_pending", true)
 	code, out = l.mfa(0, l.app(), "123456")
 	want(t, "the same again, code", code, out, 200, "authenticated", true)
-	l.box.wants(t, 2, "renewed or changed")
+	l.mails(2, "renewed or changed")
 
 	// Another account: refused before Rivian hears of it.
 	logins, _ := l.riv.count()
@@ -374,7 +390,7 @@ func TestAppReplacesRivianOnAStepUp(t *testing.T) {
 	want(t, "retry", code, out, 200, "mfa_pending", true)
 	code, out = l.mfa(0, l.app(), "123456")
 	want(t, "code", code, out, 200, "email", "b@x.test")
-	l.box.wants(t, 1, "renewed or changed")
+	l.mails(1, "renewed or changed")
 	var n int
 	if err := l.pool.QueryRow(`SELECT count(*) FROM app_rivian_approvals`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("%d approvals left after the connect (%v)", n, err)
