@@ -246,3 +246,12 @@ export function totalsOf(days: TripPlanMultidayDay[]): TripPlanMultidayResponse[
   }
   return sum;
 }
+
+// nextLocalOccurrence gives the next moment the browser's clock shows `time` ("HH:MM"), as a datetime-local string: today, or tomorrow
+// when that time has passed. The current minute has not passed.
+export function nextLocalOccurrence(time: string, now: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const passed = time < `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (passed ? 1 : 0));
+  return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}T${time}`;
+}

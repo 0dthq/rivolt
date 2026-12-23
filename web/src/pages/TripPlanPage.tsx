@@ -8,7 +8,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import { useLocation } from "react-router-dom";
 import { PlanTabPanel, PlanTabs, usePlanTab, type PlanTabSpec } from "../plan/PlanTabs";
 import { usePlanner } from "../plan/usePlanner";
-import { haversineMeters, planErrorCopy, relabelIfHome, type Selection } from "../plan/plannerHelpers";
+import { haversineMeters, nextLocalOccurrence, planErrorCopy, relabelIfHome, type Selection } from "../plan/plannerHelpers";
 import { PlannerNetworks } from "../plan/PlannerNetworks";
 import { RouteBar } from "../plan/RouteBarPanel";
 import { countNonDefaultOptions, formatResultSummaryParts, geocodePlace, useRouteBarCollapse } from "../plan/routeBar";
@@ -1118,8 +1118,18 @@ function DeparturePicker({
 }) {
   const v2 = useDesignPreview("plan_v2");
   const [date, time] = value.split("T");
-  const setDate = (d: string) => onChange(d ? `${d}T${time || "08:00"}` : "");
-  const setTime = (t: string) => onChange(date ? `${date}T${t}` : "");
+  const setDate = (d: string) => {
+    guessed.current = "";
+    onChange(d ? `${d}T${time || "08:00"}` : "");
+  };
+  // A time picked with no date is for the next time the clock shows it. That guessed date follows the time (the hour, then the
+  // minute) until a date, a preset or a saved trip sets another departure.
+  const guessed = useRef("");
+  const setTime = (t: string) => {
+    if (date && value !== guessed.current) return onChange(`${date}T${t}`);
+    guessed.current = nextLocalOccurrence(t);
+    onChange(guessed.current);
+  };
   const toLocalDT = (d: Date) => {
     const pad = (n: number) => String(n).padStart(2, "0");
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -1276,13 +1286,13 @@ function DatePopover({
             {DOW_LABELS.map((d) => (
               <div key={d} className="py-1 text-neutral-500">{d}</div>
             ))}
-            {cells.map((d, i) => {
+            {cells.map((d) => {
               const inMonth = d.getMonth() === viewMonth;
               const isToday = isSameDay(d, today);
               const isSelected = selected && isSameDay(d, selected);
               return (
                 <button
-                  key={i}
+                  key={formatLocalDate(d)}
                   type="button"
                   aria-pressed={!!isSelected}
                   onClick={() => {
