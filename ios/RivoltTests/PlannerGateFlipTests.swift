@@ -4,7 +4,7 @@ import XCTest
 private final class GateStub: URLProtocol {
     nonisolated(unsafe) static var fixture = "me_plan_free_planner_pro"
     override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request.patient }
     override func startLoading() {
         let resp = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)

@@ -8,7 +8,7 @@ private final class DeleteStub: URLProtocol {
     nonisolated(unsafe) static var deleteStatus: Int? = 204
     nonisolated(unsafe) static var seen: [URLRequest] = []
     override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request.patient }
     override func startLoading() {
         Self.seen.append(request)
         var status = Self.status

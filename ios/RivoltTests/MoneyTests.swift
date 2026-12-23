@@ -613,7 +613,7 @@ private final class MoneyStub: URLProtocol {
     nonisolated(unsafe) static var respond: (String) -> (Int, Data) = { _ in (500, Data()) }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request.patient }
 
     override func startLoading() {
         let path = request.url.map { $0.path + ($0.query.map { "?" + $0 } ?? "") } ?? ""

@@ -8,7 +8,7 @@ private final class RivianStub: URLProtocol {
     nonisolated(unsafe) static var answers: [String: [(Int, String)?]] = [:]
     nonisolated(unsafe) static var seen: [(what: String, proof: String?, body: [String: String])] = []
     override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request.patient }
     override func startLoading() {
         let proof = request.value(forHTTPHeaderField: "X-Rivolt-Step-Up")
         let what = "\(request.httpMethod ?? "") " + request.url!.pathComponents.suffix(2).joined(separator: "/") + (proof == nil ? "" : " proven")
