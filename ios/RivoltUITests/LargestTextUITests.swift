@@ -86,4 +86,57 @@ final class LargestTextUITests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
     }
+
+    // MARK: The settings screens at AX3 (the size the release check uses) on a small phone
+
+    private func openSettings(_ row: String, _ arguments: [String] = []) -> XCUIApplication {
+        let app = launch(arguments, size: "UICTContentSizeCategoryAccessibilityXL")
+        let button = app.buttons["settings-button"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 20))
+        button.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+        let r = app.buttons[row].firstMatch
+        XCTAssertTrue(reach(r, app), "\(row) is in the list")
+        r.tap()
+        return app
+    }
+
+    private func reach(_ e: XCUIElement, _ app: XCUIApplication) -> Bool {
+        var tries = 0
+        while !(e.exists && e.isHittable) && tries < 15 { app.swipeUp(velocity: .slow); tries += 1 }
+        return e.exists && e.isHittable
+    }
+
+    private func keep(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    /// The file choice is longer than a line at this size: it wraps in the closed menu, which once cut it at top and bottom.
+    func testTheExportFileChoiceIsWholeAtAX3() {
+        let app = openSettings("Export your data")
+        let file = app.buttons["File"].firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 10))
+        XCTAssertEqual(file.value as? String, "Spreadsheets (CSV, in a zip)", "VoiceOver reads the title, then the choice")
+        XCTAssertGreaterThan(file.frame.height, 60, "the menu grew with its two lines: \(file.frame)")
+        keep(app, "ax3-export")
+        file.tap()
+        app.buttons["One JSON file"].firstMatch.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == 'File' AND value == 'One JSON file'")).firstMatch.waitForExistence(timeout: 5), "the choice still changes")
+    }
+
+    /// A network's rates each have a row of their own, wide enough for the figure, and the two buttons under the list are not side by side.
+    func testTheNetworkRatesHaveRoomAtAX3() {
+        let app = openSettings("Charging networks", ["-uitest-money"])
+        let guest = app.textFields["Guest rate per kilowatt hour"].firstMatch
+        XCTAssertTrue(guest.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(guest.frame.width, 120, "the rate is readable: \(guest.frame)")
+        keep(app, "ax3-networks")
+        let add = app.buttons["+ Add network"].firstMatch, reset = app.buttons["Reset to defaults"].firstMatch
+        XCTAssertTrue(reach(reset, app))
+        XCTAssertLessThanOrEqual(add.frame.maxY, reset.frame.minY, "one under the other")
+        keep(app, "ax3-networks-buttons")
+    }
 }

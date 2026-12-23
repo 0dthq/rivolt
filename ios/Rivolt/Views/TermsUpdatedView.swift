@@ -90,6 +90,7 @@ struct TermsUpdatedContent: View {
                 HStack(spacing: 4 * Theme.unit) { readLinks }
                 VStack(alignment: .leading, spacing: 2 * Theme.unit) { readLinks }
             }
+            .font(Theme.sans(ThemeTokens.typeValue, .medium)).tint(Theme.accent)
             Toggle(isOn: $agreed) {
                 Text(TermsUpdated.agree).themeText(.value, color: Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
             }

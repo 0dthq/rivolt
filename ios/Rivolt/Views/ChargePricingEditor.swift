@@ -165,13 +165,10 @@ struct ChargePricingEditor: View {
                 Text("None of your networks has a rate yet. Enter the rate you pay under Charging networks in Settings.").themeText(.caption, color: Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Picker("Network", selection: $picked) {
+                WrappingMenuPicker(title: "Network", chosen: chosen.map(ChargePricingForm.networkLabel) ?? "Pick a network", selection: $picked) {
                     Text("Pick a network").tag("")
                     ForEach(pickable, id: \.name) { Text(ChargePricingForm.networkLabel($0)).tag($0.name) }
                 }
-                .pickerStyle(.menu)
-                .tint(Theme.textPrimary)
-                .frame(minHeight: 44)
                 .accessibilityIdentifier("network-picker")
                 if let n = chosen {
                     ViewThatFits(in: .horizontal) {

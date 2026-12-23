@@ -340,7 +340,7 @@ struct MoneyContent: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(ShareNudgeLogic.title).themeText(.value, color: Theme.textPrimary).accessibilityAddTraits(.isHeader)
             Text(ShareNudgeLogic.body).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 12) {
+            RowOrStack {
                 Button(ShareNudgeLogic.shareButton) { shareNudgeGone = true; export?.share() }.buttonStyle(ThemeButtonStyle())
                 Button(ShareNudgeLogic.laterButton) { shareNudgeGone = true }.buttonStyle(ThemeSecondaryButtonStyle())
             }

@@ -91,8 +91,7 @@ struct ExportDataView: View {
                 note(StepUpWords.demo, color: Theme.textSecondary)
             } else {
                 LabeledBox(title: "File") {
-                    Picker("File", selection: $format) { ForEach(ExportFormat.allCases) { Text($0.label).tag($0) } }
-                        .pickerStyle(.menu).tint(Theme.textPrimary).frame(minHeight: 44)
+                    WrappingMenuPicker(title: "File", chosen: format.label, selection: $format) { ForEach(ExportFormat.allCases) { Text($0.label).tag($0) } }
                         .disabled(model.busy)
                 }
                 note(StepUpWords.signInFirst, color: Theme.textSecondary)
@@ -211,14 +210,13 @@ struct DeleteHistoryView: View {
             if state.isDemo {
                 note(StepUpWords.demo, color: Theme.textSecondary)
             } else {
-                NavigationLink { ExportDataView().environment(\.inSettings, true) } label: { Text("Export your data first").font(Theme.sans(ThemeTokens.typeValue, .medium)) }
+                NavigationLink { ExportDataView().environment(\.inSettings, true) } label: { Text("Export your data first").font(Theme.sans(ThemeTokens.typeValue, .medium)).frame(minHeight: 44).contentShape(Rectangle()) }
                     .tint(Theme.accent)
                 if let chosen, !isUnanswered {
                     LabeledBox(title: "Delete everything before") {
-                        Picker("Delete everything before", selection: Binding(get: { chosen }, set: { month = $0; sure = false; model.reset() })) {
+                        WrappingMenuPicker(title: "Delete everything before", chosen: chosen.label, selection: Binding(get: { chosen }, set: { month = $0; sure = false; model.reset() })) {
                             ForEach(months) { Text($0.label).tag($0) }
                         }
-                        .pickerStyle(.menu).tint(Theme.textPrimary).frame(minHeight: 44)
                         .disabled(model.busy)
                     }
                     Toggle(isOn: $sure) { note(DeleteHistory.agree(chosen), color: Theme.textPrimary) }

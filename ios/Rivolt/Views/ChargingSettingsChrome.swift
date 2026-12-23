@@ -27,6 +27,44 @@ struct LabeledBox<Content: View>: View {
     }
 }
 
+/// A menu of choices whose chosen one is written out whole: the system's menu picker cuts a long choice at the largest text sizes, this one
+/// wraps it onto more lines. VoiceOver reads the title, then the choice.
+struct WrappingMenuPicker<Value: Hashable, Choices: View>: View {
+    let title: String
+    /// The chosen one's words, as the closed menu shows them.
+    let chosen: String
+    @Binding var selection: Value
+    @ViewBuilder var choices: Choices
+
+    var body: some View {
+        Menu {
+            Picker(title, selection: $selection) { choices }.pickerStyle(.inline).labelsHidden()
+        } label: {
+            HStack(spacing: 6) {
+                Text(chosen).themeText(.value, color: Theme.textPrimary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(Theme.textSecondary)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(title)
+        .accessibilityValue(chosen)
+    }
+}
+
+/// Side by side while the text is normal, one under the other at the accessibility sizes, where a shared row would cut the words.
+struct RowOrStack<Content: View>: View {
+    var alignment: VerticalAlignment = .center
+    var spacing: CGFloat = 12
+    @ViewBuilder var content: Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: spacing)) : AnyLayout(HStackLayout(alignment: alignment, spacing: spacing))
+        layout { content }
+    }
+}
+
 /// Loading, failed (with Try again) and loaded states of a card that reads one thing.
 struct CardLoadView<Value: Equatable, Content: View>: View {
     let model: SettingsCardModel<Value>

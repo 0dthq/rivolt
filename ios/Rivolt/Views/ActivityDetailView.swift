@@ -156,7 +156,10 @@ struct ActivityDetailView: View {
         }
         Button { dismiss() } label: {
             Label(backLabel, systemImage: "arrow.left").font(Theme.sans(ThemeTokens.typeValue, .regular, relativeTo: .body))
+                // Taps a finger's width above and below count too; the header keeps its height.
+                .padding(.vertical, 13).contentShape(Rectangle())
         }
+        .padding(.vertical, -13)
         .foregroundStyle(Theme.textBody)
         .accessibilityIdentifier("charge.back")
     }

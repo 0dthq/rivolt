@@ -52,6 +52,7 @@ struct OffpeakEditor: View {
     @State private var rows: [OffpeakForm.Draft]
     @State private var tz: String
     @FocusState private var focused: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(saved: OffpeakSchedule, model: SettingsCardModel<OffpeakSchedule>,
          onSave: @escaping (OffpeakPut) -> Void, onFlat: @escaping (Bool) -> Void, onReload: @escaping () -> Void) {
@@ -89,9 +90,12 @@ struct OffpeakEditor: View {
 
             NavigationLink { TimeZonePickerView(selection: $tz) } label: {
                 HStack {
-                    Text("Times are in").themeText(.label)
-                    Spacer()
-                    Text(tz).themeText(.value, color: Theme.textPrimary).lineLimit(1)
+                    RowOrStack(spacing: 4) {
+                        Text("Times are in").themeText(.label)
+                        if !typeSize.isAccessibilitySize { Spacer() }
+                        Text(tz).themeText(.value, color: Theme.textPrimary).lineLimit(typeSize.isAccessibilitySize ? nil : 1).multilineTextAlignment(.leading)
+                    }
+                    if typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                     Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Theme.textTertiary)
                 }
                 .frame(minHeight: 44)
@@ -153,7 +157,7 @@ struct OffpeakEditor: View {
                 }
                 .pickerStyle(.menu).tint(Theme.textPrimary).frame(minHeight: 44)
             }
-            HStack(alignment: .bottom, spacing: 16) {
+            RowOrStack(alignment: .bottom, spacing: 16) {
                 LabeledBox(title: "From") { timePicker("From", bind.start) }
                 LabeledBox(title: "To") { timePicker("To", bind.end) }
             }
@@ -199,8 +203,8 @@ struct OffpeakEditor: View {
 
     private func strip(_ label: String, _ kind: OffpeakForm.Kind) -> some View {
         let cov = OffpeakForm.coverage(rows, kind)
-        return HStack(spacing: 8) {
-            Text(label).themeText(.caption, color: Theme.textSecondary).frame(width: 72, alignment: .leading)
+        return RowOrStack(spacing: 8) {
+            Text(label).themeText(.caption, color: Theme.textSecondary).frame(width: typeSize.isAccessibilitySize ? nil : 72, alignment: .leading)
             HStack(spacing: 0) {
                 ForEach(0..<24, id: \.self) { h in Rectangle().fill(cov[h] ? Theme.accent.opacity(0.7) : Color.clear) }
             }
