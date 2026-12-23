@@ -46,7 +46,7 @@ struct RivianSignInView: View {
         // The screens underneath look again once this one is closed, so that what it found stays readable.
         .onDisappear {
             password = ""
-            if model.isConnected || wasDisconnected { state.rivianConnected() }
+            if model.isConnected || wasDisconnected || disconnecting.problem != nil { state.rivianConnected() }
         }
     }
 
@@ -108,7 +108,10 @@ struct RivianSignInView: View {
         Task {
             await disconnecting.run(.disconnectRivian, flow: flow, deletes: false) { try await client.disconnectRivian(proof: $0) }
             // Read again also after a failure: an answer that was lost may have been a yes.
-            if let s = try? await client.rivianStatus() { status = s } else if wasDisconnected { status = nil }
+            if let s = try? await client.rivianStatus() {
+                status = s
+                if disconnecting.problem != nil, s.authenticated == false { disconnecting.finish(()) }
+            } else if wasDisconnected { status = nil }
         }
     }
 

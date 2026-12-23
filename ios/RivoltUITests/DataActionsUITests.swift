@@ -71,8 +71,11 @@ final class DataActionsUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Remove Example laptop"].exists)
     }
 
-    func testRivianIsDisconnectedAfterAConfirmation() {
-        let app = launch()
+    func testRivianIsDisconnectedAfterAConfirmation() { disconnect(launch()) }
+
+    func testADisconnectWhoseAnswerIsLostStillSaysSo() { disconnect(launch(["RIVOLT_UITEST_STEPUP": "noanswer"])) }
+
+    private func disconnect(_ app: XCUIApplication) {
         open("Rivian account", in: app)
         let disconnect = app.buttons["rivian.disconnect"]
         XCTAssertTrue(app.textFields["rivian.email"].waitForExistence(timeout: 10))

@@ -574,6 +574,7 @@ final class FixtureURLProtocol: URLProtocol {
         case "logout":
             guard request.value(forHTTPHeaderField: StepUpProof.header) != nil else { return said(403, #"{"error":"step_up_required"}"#) }
             Self.rivianDisconnected = true
+            if ProcessInfo.processInfo.environment[UITestLaunch.stepUpVariable] == "noanswer" { return (nil, Data()) }
             return said(200, #"{"authenticated":false}"#)
         case "login":
             let own = sent["email"] == "sample@example.com"

@@ -266,6 +266,9 @@ func tellAppConnected(r *http.Request, uid uuid.UUID, replaced bool) {
 // tellAppDisconnected mails the account when it was the app that disconnected.
 func tellAppDisconnected(r *http.Request, uid uuid.UUID) {
 	if l := rivianLinkFrom(r.Context()); l != nil && l.disconnected != nil && fromAppSession(r) {
-		l.disconnected(r.Context(), uid)
+		// The phone may be gone by now; the mail goes all the same.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 15*time.Second)
+		defer cancel()
+		l.disconnected(ctx, uid)
 	}
 }

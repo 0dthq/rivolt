@@ -702,12 +702,12 @@ actor APIClient {
         try await request("POST", "/api/settings/rivian/mfa", body: RivianCodeBody(otp: otp), patience: .long)
     }
 
-    /// The Rivian connection and, near the end of a sign-in, when it expires.
     /// Forgets the Rivian sign-in; what was recorded stays. Needs a fresh sign-in.
     func disconnectRivian(proof: StepUpProof) async throws {
         let _: Empty = try await request("POST", "/api/settings/rivian/logout", proof: proof)
     }
 
+    /// The Rivian connection and, near the end of a sign-in, when it expires.
     func rivianStatus() async throws -> RivianStatus {
         try await request("GET", "/api/settings/rivian/")
     }

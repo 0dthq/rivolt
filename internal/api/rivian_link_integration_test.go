@@ -19,6 +19,7 @@ import (
 	"github.com/apohor/rivolt/internal/appauth"
 	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/crypto"
+	"github.com/apohor/rivolt/internal/db"
 	"github.com/apohor/rivolt/internal/email"
 	"github.com/apohor/rivolt/internal/rivian"
 	"github.com/apohor/rivolt/internal/secrets"
@@ -524,6 +525,19 @@ func TestAppDisconnectsRivianOnAStepUp(t *testing.T) {
 	}
 	code, out = l.post(0, l.app(), "logout", nil, proof)
 	want(t, "the used code", code, out, 403, "error", stepUpInvalid)
+
+	// One that stopped working is disconnected like any other: nobody is asked to sign in again to what they disconnected.
+	if code, out = l.login(0, l.app(), "plain-a@x.test", l.replaceCode("plain-a@x.test")); code != 200 {
+		t.Fatalf("connect again: %d %v", code, out)
+	}
+	if _, err := l.pool.ExecContext(context.Background(), `UPDATE users SET needs_reauth = TRUE, needs_reauth_reason = 'session expired', needs_reauth_at = now() WHERE id = $1`, l.uid); err != nil {
+		t.Fatal(err)
+	}
+	code, out = l.post(0, l.app(), "logout", nil, l.codeFor(appauth.PurposeRivianRemove))
+	want(t, "disconnect a dead sign-in", code, out, 200, "authenticated", false)
+	if needs, _, err := db.GetNeedsReauth(context.Background(), l.pool, l.uid); err != nil || needs {
+		t.Fatalf("still asked to sign in again: %v %v", needs, err)
+	}
 
 	// The app connects it again, and the web disconnects as before.
 	if code, out = l.login(0, l.app(), "plain-a@x.test", l.replaceCode("plain-a@x.test")); code != 200 {

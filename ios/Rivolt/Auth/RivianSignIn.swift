@@ -174,10 +174,11 @@ enum RivianSignInWords {
         }
     }
 
-    /// Where the connection stands, above the sign-in.
-    /// Whether there is a Rivian sign-in to forget, one that stopped working included.
-    static func canDisconnect(_ s: RivianStatus?) -> Bool { s?.authenticated == true || s?.needsReauth == true }
+    /// Whether there is a Rivian sign-in to forget. One that stopped working is still stored and still says `authenticated`; `needsReauth` alone
+    /// says nothing, since an older server keeps it after a disconnect.
+    static func canDisconnect(_ s: RivianStatus?) -> Bool { s?.authenticated == true }
 
+    /// Where the connection stands, above the sign-in.
     static func status(_ s: RivianStatus?) -> String? {
         guard let s, s.enabled != false else { return nil }
         if s.needsReauth == true { return RivianExpiryLogic.signInAgain }

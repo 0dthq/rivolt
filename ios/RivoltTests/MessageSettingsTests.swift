@@ -28,7 +28,8 @@ final class MessageSettingsTests: XCTestCase {
 
     func testThereIsSomethingToDisconnectWhileASignInIsStoredWorkingOrNot() {
         XCTAssertTrue(RivianSignInWords.canDisconnect(RivianStatus(authenticated: true)))
-        XCTAssertTrue(RivianSignInWords.canDisconnect(RivianStatus(authenticated: false, needsReauth: true)))
+        XCTAssertTrue(RivianSignInWords.canDisconnect(RivianStatus(authenticated: true, needsReauth: true)))
+        XCTAssertFalse(RivianSignInWords.canDisconnect(RivianStatus(authenticated: false, needsReauth: true)), "disconnected already, on an older server")
         XCTAssertFalse(RivianSignInWords.canDisconnect(RivianStatus(authenticated: false)))
         XCTAssertFalse(RivianSignInWords.canDisconnect(nil))
     }

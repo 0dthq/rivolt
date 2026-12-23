@@ -296,7 +296,7 @@ struct RivianReceiptsView: View {
         let state = state, flow = state.stepUpFlow(session)
         Task {
             await turningOff.run(.receiptsOff, flow: flow, deletes: false) { _ = try await state.client.setRivianReceipts(false, proof: $0) }
-            if turningOff.problem == nil { state.chargePricingChanged() }
+            if case .ready = turningOff.phase {} else { state.chargePricingChanged() } // also after a failure: the answer may have been lost
             await load()
         }
     }
