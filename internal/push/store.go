@@ -266,6 +266,25 @@ func (s *Store) SwitchOffAll(ctx context.Context, kind string) (int64, error) {
 	return changed, nil
 }
 
+// KindsOn is, for each kind with a one-tap stop on the website, whether any of the account's browsers or signed-in iPhones has
+// it on. The keys are the kinds SwitchOffAll takes.
+func (s *Store) KindsOn(ctx context.Context) (map[string]bool, error) {
+	var plug, milestones, leftOpen bool
+	err := s.db.QueryRowContext(ctx, `
+		SELECT COALESCE(bool_or(plug), FALSE), COALESCE(bool_or(milestones), FALSE), COALESCE(bool_or(left_open), FALSE) FROM (
+			SELECT on_plug_in_reminder AS plug, on_milestones AS milestones, on_left_open AS left_open
+			  FROM push_subscriptions WHERE user_id = $1
+			UNION ALL
+			SELECT d.on_plug_in_reminder, d.on_milestones, d.on_left_open
+			  FROM push_apns_devices d JOIN sessions s ON s.id = d.session_id
+			 WHERE d.user_id = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
+		) devices`, s.userID).Scan(&plug, &milestones, &leftOpen)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]bool{"plug_in_reminder": plug, "milestones": milestones, "left_open": leftOpen}, nil
+}
+
 // Count returns the number of stored subscriptions for this user.
 func (s *Store) Count(ctx context.Context) (int, error) {
 	var n int

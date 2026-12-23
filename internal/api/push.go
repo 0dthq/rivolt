@@ -154,7 +154,9 @@ func handlePushUnsubscribe(store *push.Store) http.HandlerFunc {
 
 // handlePushStatus reports aggregate push state for the Settings UI. We
 // deliberately don't list individual subscriptions: those are opaque
-// endpoint URLs that would be meaningless to show.
+// endpoint URLs that would be meaningless to show. "on" says which kinds any
+// browser or signed-in iPhone would get, so the one-tap stops can show in a
+// browser that is not subscribed itself.
 func handlePushStatus(svc *push.Service, store *push.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if store == nil {
@@ -166,9 +168,16 @@ func handlePushStatus(svc *push.Service, store *push.Store) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}
+		on, err := store.KindsOn(r.Context())
+		if err != nil {
+			slog.ErrorContext(r.Context(), "push status", "err", err.Error())
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "unavailable"})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"enabled":            svc != nil && svc.PublicKey() != "",
 			"subscription_count": n,
+			"on":                 on,
 		})
 	}
 }

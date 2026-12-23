@@ -1679,6 +1679,7 @@ export function NotificationsPanel() {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
+      void qc.invalidateQueries({ queryKey: ["push-status"] });
     }
   }
 
@@ -1692,6 +1693,7 @@ export function NotificationsPanel() {
       if (done) {
         setPrefs((p) => ({ ...p, [key]: false }));
         setStopNote("Turned off on all your devices.");
+        await qc.invalidateQueries({ queryKey: ["push-status"] });
       } else {
         setBusy(null);
         await toggle(key, false);
@@ -1737,26 +1739,52 @@ export function NotificationsPanel() {
     }
   }
 
-  if (!isSupported) {
-    return (
-      <p className="text-sm text-neutral-400 max-w-2xl">
-        This browser doesn&apos;t expose the Web Push API. iOS requires the
-        site be added to the home screen (Share → Add to Home Screen) before
-        notifications can be enabled.
-      </p>
-    );
-  }
-  if (status.isLoading) return <Spinner />;
-  if (!serverEnabled) {
-    return (
-      <p className="text-sm text-neutral-400 max-w-2xl">
-        Push notifications are not configured on the server (no VAPID keypair).
-        Ask the operator to provision one before subscribing.
-      </p>
-    );
-  }
-
   const subscribed = sub != null;
+  // The one-tap stops show for a kind any device of the account would get, this browser subscribed or not (someone who only
+  // uses the iPhone app has no browser subscription, and may be on a browser with no Web Push at all).
+  const on = status.data?.on;
+  const stop = (kind: "plug_in_reminder" | "milestones" | "left_open", label: string) => (
+    <button
+      type="button"
+      onClick={() => void stopAll(kind)}
+      disabled={busy !== null}
+      className="block text-xs text-neutral-400 underline hover:text-neutral-200 disabled:opacity-50"
+    >
+      {label}
+    </button>
+  );
+  const plugFields = subscribed && prefs.on_plug_in_reminder && engagement.settings;
+  const elsewhere =
+    (on?.plug_in_reminder && !(subscribed && prefs.on_plug_in_reminder)) ||
+    (on?.milestones && !(subscribed && prefs.on_milestones)) ||
+    (on?.left_open && !(subscribed && prefs.on_left_open));
+  const stops = (
+    <>
+      {elsewhere && <p className="text-xs text-neutral-400">On for another device on your account, such as the iPhone app:</p>}
+      {!plugFields && (on?.plug_in_reminder || (subscribed && prefs.on_plug_in_reminder)) && stop("plug_in_reminder", "Stop plug-in reminders")}
+      {(on?.milestones || (subscribed && prefs.on_milestones)) && stop("milestones", "Stop milestone notifications")}
+      {(on?.left_open || (subscribed && prefs.on_left_open)) && stop("left_open", "Stop left-open notifications")}
+      {stopNote && <p role="status" className="text-xs text-emerald-400">{stopNote}</p>}
+    </>
+  );
+  // What stands in for the panel where this browser cannot subscribe.
+  const unavailable = (text: string) => (
+    <div className="space-y-3 max-w-2xl">
+      <p className="text-sm text-neutral-400">{text}</p>
+      {stops}
+      {err && <p role="alert" className="text-xs text-rose-400">{err}</p>}
+    </div>
+  );
+
+  if (status.isLoading) return <Spinner />;
+  if (!isSupported) {
+    return unavailable(
+      "This browser doesn't expose the Web Push API. iOS requires the site be added to the home screen (Share → Add to Home Screen) before notifications can be enabled.",
+    );
+  }
+  if (!serverEnabled) {
+    return unavailable("Push notifications are not configured on the server (no VAPID keypair). Ask the operator to provision one before subscribing.");
+  }
 
   return (
     <div className="space-y-4 max-w-2xl">
@@ -1780,7 +1808,7 @@ export function NotificationsPanel() {
           Permission: <span className="text-neutral-300">{permission}</span>
         </span>
         <span className="rounded-full border border-neutral-800 bg-neutral-900 px-2 py-0.5 text-neutral-500">
-          Devices on account: <span className="text-neutral-300">{status.data?.subscription_count ?? 0}</span>
+          Browsers subscribed: <span className="text-neutral-300">{status.data?.subscription_count ?? 0}</span>
         </span>
       </div>
 
@@ -1814,9 +1842,9 @@ export function NotificationsPanel() {
         ))}
       </fieldset>
 
-      {subscribed && prefs.on_plug_in_reminder && engagement.settings && (
+      {plugFields && (
         <PlugReminderFields
-          settings={engagement.settings}
+          settings={plugFields}
           hasHome={!!home.data?.set}
           onSave={async (patch) => {
             await engagement.save(patch);
@@ -1826,27 +1854,7 @@ export function NotificationsPanel() {
           busy={busy !== null}
         />
       )}
-      {subscribed && prefs.on_milestones && (
-        <button
-          type="button"
-          onClick={() => void stopAll("milestones")}
-          disabled={busy !== null}
-          className="text-xs text-neutral-400 underline hover:text-neutral-200 disabled:opacity-50"
-        >
-          Stop milestone notifications
-        </button>
-      )}
-      {subscribed && prefs.on_left_open && (
-        <button
-          type="button"
-          onClick={() => void stopAll("left_open")}
-          disabled={busy !== null}
-          className="text-xs text-neutral-400 underline hover:text-neutral-200 disabled:opacity-50"
-        >
-          Stop left-open notifications
-        </button>
-      )}
-      {stopNote && <p className="text-xs text-emerald-400">{stopNote}</p>}
+      {stops}
 
 
       <div className="flex flex-wrap items-center gap-3">
