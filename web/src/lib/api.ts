@@ -1106,6 +1106,8 @@ export type MilestoneItem = {
 export type PushStatus = {
   enabled: boolean;
   subscription_count: number;
+  // Kinds any browser or signed-in iPhone of the account has on. Absent from an older server.
+  on?: { plug_in_reminder: boolean; milestones: boolean; left_open: boolean };
 };
 
 // PushSubscribeBody is the JSON body for POST /api/push/subscribe.

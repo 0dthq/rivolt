@@ -247,3 +247,36 @@ test("/settings#lease opens the Vehicle tab and scrolls to the Lease card", asyn
   await expect.poll(async () => (await card.boundingBox())!.y).toBeLessThan(200);
   await ctx.close();
 });
+
+test("Settings: a slow lease keeps what was typed, and Saved stays @webkit", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  const page = await ctx.newPage();
+  await mock(page, null, null);
+  await page.route("**/api/vehicles/owned", (r) => r.fulfill({ json: { vehicles: [{ id: "o1", rivian_vehicle_id: VEHICLE_ID, display_name: "Sample R1S", model: "R1S" }] } }));
+  let stored: typeof TERMS = TERMS;
+  let release = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  await page.route(`**/api/vehicles/${VEHICLE_ID}/lease?*`, async (r) => {
+    await gate;
+    await r.fulfill({ json: stored });
+  });
+  await page.route(`**/api/vehicles/${VEHICLE_ID}/lease`, async (r) => {
+    if (r.request().method() !== "PUT") return r.fallback();
+    stored = r.request().postDataJSON() as typeof TERMS;
+    await r.fulfill({ json: stored });
+  });
+  await page.goto("/settings?tab=vehicle");
+  const form = page.locator("[data-lease-form]");
+  await form.getByLabel(/Miles allowed/).fill("45000");
+  release();
+  await expect(form.getByLabel(/^Lease start/)).toHaveValue("2024-11-03");
+  await expect(form.getByLabel(/Miles allowed/)).toHaveValue("45000");
+  await form.getByRole("button", { name: "Save lease" }).click();
+  await expect(form.locator("[data-lease-saved]")).toBeVisible();
+  // Past the reload that follows a save.
+  await page.waitForTimeout(1500);
+  await expect(form.locator("[data-lease-saved]")).toBeVisible();
+  await page.locator("section", { has: form }).screenshot({ animations: "disabled", path: path.join(SHOTS, "lease-saved-390.png") });
+  expect(stored.allowed_miles_total).toBe(45000);
+  await ctx.close();
+});

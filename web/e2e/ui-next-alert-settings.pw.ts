@@ -179,3 +179,34 @@ test("Left open is off until the user turns it on, goes through its own opt-in c
   await expect(leftOpen(page)).not.toBeChecked();
   await ctx.close();
 });
+
+// Someone who only uses the iPhone app: this browser is not subscribed, and the stops still show and reach every device.
+for (const w of [390, 1440] as const) {
+  for (const theme of ["dark", "light"] as const) {
+    test(`stops for another device's switches, browser not subscribed · ${w}px · ${theme} @webkit`, async ({ browser }) => {
+      const ctx = await browser.newContext({ viewport: { width: w, height: 900 }, colorScheme: theme });
+      const page = await ctx.newPage();
+      await stubApi(page);
+      const on: Record<string, boolean> = { plug_in_reminder: true, milestones: true, left_open: true };
+      await page.route("**/api/push/status", (r) => r.fulfill({ json: { enabled: true, subscription_count: 0, on } }));
+      const offs: string[] = [];
+      await page.route("**/api/push/off", (r) => {
+        const { kind } = r.request().postDataJSON() as { kind: string };
+        offs.push(kind);
+        on[kind] = false;
+        return r.fulfill({ json: { ok: true, devices_changed: 1 } });
+      });
+      await page.goto("/settings?tab=notifications");
+      const card = page.locator("#notifications");
+      const stop = card.getByRole("button", { name: "Stop left-open notifications" });
+      await expect(card.getByRole("button", { name: /^Stop / })).toHaveCount(3);
+      await card.screenshot({ animations: "disabled", path: path.join(SHOTS, `notification-stops-${w}-${theme}.png`) });
+      await stop.click();
+      await expect(card.getByText("Turned off on all your devices.")).toBeVisible();
+      await expect(stop).toHaveCount(0);
+      await expect(card.getByRole("button", { name: /^Stop / })).toHaveCount(2);
+      expect(offs).toEqual(["left_open"]);
+      await ctx.close();
+    });
+  }
+}
