@@ -46,12 +46,17 @@ enum AppLink: Equatable {
     case page(SitePageRef)
     /// The plan and its subscription (the server's notices link to it).
     case plan
+    /// A row of Settings (the server's notices link to the export).
+    case settings(SettingsLogic.Row)
     case mail(String)
     case web(URL)
     /// Not for the app to open: the system decides.
     case system
 
     private static let pages: Set<String> = ["terms", "privacy", "support", "safe-to-connect", "driver-account", "r2", "credits", "moving-from-electrafi"]
+
+    /// The web's anchors of the settings the app has too.
+    private static let settings: [String: SettingsLogic.Row] = ["export": .export, "delete-history": .deleteHistory]
 
     static func of(_ link: URL, server: URL) -> AppLink {
         let url = link.absoluteURL
@@ -67,7 +72,10 @@ enum AppLink: Equatable {
         let anchor = url.fragment.flatMap { $0.isEmpty ? nil : $0 }
         if parts.count == 1, pages.contains(parts[0]) { return .page(SitePageRef(name: parts[0], anchor: anchor)) }
         if parts.count == 2, parts[0] == "terms", isDate(parts[1]) { return .page(SitePageRef(name: "terms-" + parts[1], anchor: anchor)) }
-        if parts == ["settings"], anchor == "plan" { return .plan }
+        if parts == ["settings"], let anchor {
+            if anchor == "plan" { return .plan }
+            if let row = settings[anchor] { return .settings(row) }
+        }
         return .system
     }
 
