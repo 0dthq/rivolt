@@ -104,7 +104,7 @@ final class ShellSnapshotTests: XCTestCase {
         let whole = VStack(spacing: 0) {
             ThemeTopBar { Image(systemName: "person.crop.circle").font(.title3).foregroundStyle(Theme.textSecondary) }
             VStack(spacing: 16) {
-                ThreeThingsCard(rows: [.lease], webURL: { _ in URL(string: "https://example.invalid") }, onOpenNotifications: {}, onHide: {})
+                ThreeThingsCard(rows: [.lease], onOpen: { _ in }, onHide: {})
                 HStack(alignment: .center) {
                     Text("Now").themeText(.hero)
                     Spacer()

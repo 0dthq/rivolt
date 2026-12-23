@@ -213,12 +213,14 @@ type networkRateApplier interface {
 	ApplyNetworkRate(ctx context.Context, slug, network, currency string, pricePerKWh float64) (int64, error)
 }
 
+// applyRateRequest is the body of POST /api/charges/apply-rate.
+type applyRateRequest struct {
+	NetworkSlug string `json:"network_slug"`
+}
+
 func applyNetworkRate(store networkRateApplier, overrides func(context.Context) []dcfcrates.NetworkOverride) http.HandlerFunc {
-	type body struct {
-		NetworkSlug string `json:"network_slug"`
-	}
 	return func(w http.ResponseWriter, r *http.Request) {
-		var b body
+		var b applyRateRequest
 		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
 			http.Error(w, "invalid json", http.StatusBadRequest)
 			return
@@ -247,6 +249,7 @@ func applyNetworkRate(store networkRateApplier, overrides func(context.Context) 
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		logSettingsWrite(r, "charges.apply_rate", "network_slug")
 		writeJSON(w, http.StatusOK, map[string]any{"priced": n, "network": rr.DisplayName})
 	}
 }

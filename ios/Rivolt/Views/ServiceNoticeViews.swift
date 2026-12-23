@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The banner on Now: the first service notice not yet dismissed. Nothing when there is none, in the demo, or when the read fails.
+/// The banner on Now: the first service notice not yet dismissed. Nothing when there is none, in the demo, or when the read fails. Home reads the
+/// notices: with no banner this view is empty, and an empty view's own task never runs, so a banner that read for itself could never appear.
 struct ServiceNoticeBanner: View {
     @Environment(AppState.self) private var state
-    @State private var notices: [ServiceNotice] = []
+    @Binding var notices: [ServiceNotice]
 
     var body: some View {
         Group {
@@ -20,10 +21,6 @@ struct ServiceNoticeBanner: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("service-notice-banner")
             }
-        }
-        .task {
-            guard !state.isDemo else { return }
-            notices = (try? await state.client.notices()) ?? []
         }
     }
 

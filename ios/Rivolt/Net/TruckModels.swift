@@ -159,10 +159,13 @@ extension ColdRange {
     }
 }
 
-/// `GET /api/vehicles/{id}/lease`: the terms (set on the web).
-struct LeaseTerms: Decodable, Equatable {
+/// `GET` and `PUT /api/vehicles/{id}/lease`: the terms. Dates are calendar days (YYYY-MM-DD), distances miles, the overage rate per mile.
+struct LeaseTerms: Codable, Hashable {
+    let startDate: String
     let endDate: String
+    let startOdometerMi: Double
     let allowedMilesTotal: Double
+    let overagePerMile: Double
     let currency: String
 }
 

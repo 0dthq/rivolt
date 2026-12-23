@@ -78,6 +78,7 @@ func handleLeasePut(sqlDB *sql.DB) func(uuid.UUID, http.ResponseWriter, *http.Re
 			http.Error(w, "lease save failed", http.StatusInternalServerError)
 			return
 		}
+		logSettingsWrite(r, "vehicle.lease", "terms")
 		writeJSON(w, http.StatusOK, t)
 	}
 }
@@ -92,6 +93,7 @@ func handleLeaseDelete(sqlDB *sql.DB) func(uuid.UUID, http.ResponseWriter, *http
 			http.Error(w, "lease delete failed", http.StatusInternalServerError)
 			return
 		}
+		logSettingsWrite(r, "vehicle.lease", "terms", "removed")
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

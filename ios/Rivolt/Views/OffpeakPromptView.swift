@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// The off-peak prompt card on Money. It reads the off-peak answer once, and again whenever rates or hours are saved in the app; "Set off-peak hours" opens
-/// the same Off-peak schedule screen as Settings → Charging.
+/// The off-peak prompt card on Money. Money reads the off-peak answer and shows the editor: with no card this view is empty, and an empty view's
+/// own task and sheet never run (as `PlanNoticeView`), so a card that read for itself could never appear.
 struct OffpeakPromptView: View {
     @Environment(AppState.self) private var state
     @AppStorage(OffpeakPromptLogic.dismissedKey) private var dismissed = false
-    @State private var schedule: OffpeakSchedule?
-    @State private var editing = false
+    let schedule: OffpeakSchedule?
+    let onSet: () -> Void
 
     var body: some View {
         Group {
@@ -16,7 +16,7 @@ struct OffpeakPromptView: View {
                         .accessibilityAddTraits(.isHeader)
                     Text(OffpeakPromptLogic.body).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 12) {
-                        Button(OffpeakPromptLogic.setButton) { editing = true }.buttonStyle(ThemeButtonStyle())
+                        Button(OffpeakPromptLogic.setButton) { onSet() }.buttonStyle(ThemeButtonStyle())
                         Button(OffpeakPromptLogic.laterButton) { dismissed = true }.buttonStyle(ThemeSecondaryButtonStyle())
                     }
                 }
@@ -26,14 +26,5 @@ struct OffpeakPromptView: View {
                 .accessibilityElement(children: .contain)
             }
         }
-        .task(id: state.pricingRevision) { await load() }
-        .sheet(isPresented: $editing) {
-            OffpeakView().followsAppearance()
-        }
-    }
-
-    private func load() async {
-        guard !state.isDemo, !dismissed else { return }
-        if let s = try? await state.client.offpeak() { schedule = s }
     }
 }

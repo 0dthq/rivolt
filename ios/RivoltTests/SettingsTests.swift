@@ -10,7 +10,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(shape(true), [
             ["Account", "Connection details", "Sign out"],
             ["Security", "Signed-in devices", "Passkeys"],
-            ["Vehicle", "Vehicle profile", "Home location", "Units"],
+            ["Vehicle", "Vehicle profile", "Lease", "Home location", "Units"],
             ["Charging", "Charging rates", "Off-peak schedule", "Charging networks", "Trip planner"],
             ["Notifications", "Notifications"],
             ["App", "Appearance"],
@@ -22,6 +22,16 @@ final class SettingsTests: XCTestCase {
     func testNotificationsIsLeftOutWhereTheServerCannotPush() {
         let titles = SettingsLogic.groups(notificationsOffered: false).map(\.title)
         XCTAssertEqual(titles, ["Account", "Security", "Vehicle", "Charging", "App", "Data", "About"])
+    }
+
+    func testTheMonthlyStatementIsListedOnlyWhereTheServerOffersIt() {
+        func rows(_ push: Bool, _ statement: Bool) -> [SettingsLogic.Row]? {
+            SettingsLogic.groups(notificationsOffered: push, statementOffered: statement).first { $0.title == "Notifications" }?.rows
+        }
+        XCTAssertEqual(rows(true, true), [.notifications, .statement])
+        XCTAssertEqual(rows(false, true), [.statement])
+        XCTAssertEqual(rows(true, false), [.notifications])
+        XCTAssertNil(rows(false, false))
     }
 
     func testWithTheThemeSwitchAppearanceLeavesTheListForTheTopPicker() {

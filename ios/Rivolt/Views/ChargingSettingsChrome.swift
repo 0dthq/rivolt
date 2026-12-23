@@ -86,10 +86,3 @@ struct SaveStatusView<Value: Equatable>: View {
         }
     }
 }
-
-/// Where the web's charging tab is, for the one link that stays: pricing earlier sessions at a saved network rate.
-enum ChargingWebLink {
-    static func url(_ serverURL: URL, anchor: String) -> URL? {
-        URL(string: "/settings?tab=charging#\(anchor)", relativeTo: serverURL)?.absoluteURL
-    }
-}

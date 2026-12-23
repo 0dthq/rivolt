@@ -13,6 +13,7 @@ import (
 
 	"github.com/apohor/rivolt/internal/offpeak"
 	"github.com/apohor/rivolt/internal/settings"
+	"github.com/apohor/rivolt/internal/vehiclelease"
 )
 
 // Old-client compatibility (zero-impact deploys, G5). A deploy replaces the server while builds from before it are still in people's hands: a
@@ -60,13 +61,16 @@ var compatRetiredRoutes = map[string]string{
 func requestFixtureTargets() map[string]any {
 	return map[string]any{
 		"app_token_body.json":           &appTokenRequest{},
+		"apply_rate.json":               &applyRateRequest{},
 		"charging_rates_patch.json":     &chargingRatePatch{},
 		"corridor_layers_plain.json":    &corridorLayersRequest{},
 		"corridor_layers_settings.json": &corridorLayersRequest{},
+		"lease_put.json":                &vehiclelease.Terms{},
 		"offpeak_put.json":              &offpeak.Schedule{},
 		"planner_prefs_full.json":       &settings.PlannerPrefs{},
 		"planner_prefs_old.json":        &settings.PlannerPrefs{}, // an older client: only drive_mode and has_adapter; the rest must stay accepted as absent
 		"saved_trip_body.json":          &savedTripBody{},
+		"statement_email_put.json":      &statementSettingsPut{},
 		"trip_multiday_request.json":    &tripPlanMultidayRequest{},
 		"trip_plan_request.json":        &tripPlanRequest{},
 	}

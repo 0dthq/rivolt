@@ -108,7 +108,7 @@ final class FoldAuditSnapshotTests: XCTestCase {
             NowCard(vehicle: v, summary: summary, clock: at, place: "Home", session: live)
             ForEach(NowCard.alerts(for: summary, vehicleName: v.name)) { NowAlertBanner(alert: $0) }
             if threeThings {
-                ThreeThingsCard(rows: [.push, .lease, .statement], webURL: { _ in server }, onOpenNotifications: {}, onHide: {})
+                ThreeThingsCard(rows: [.push, .lease, .statement], onOpen: { _ in }, onHide: {})
             }
             KpiGrid(tiles: tiles, idle: IdleAwakeTile.make(sleep: sleep, now: now, calendar: utc), idleLoading: false)
             PlacesCard(split: split, periodTitle: month.title(calendar: utc))
@@ -155,7 +155,7 @@ final class FoldAuditSnapshotTests: XCTestCase {
         try eachScreen("money") { d in
             AnyView(screen(d, tab: "money", title: "Money", month: "Sep 2026") {
                 MoneyContent(model: model, filter: .constant(.all), metric: .constant(.cost), savingsWhich: .constant(.last),
-                             noticeHidden: .constant(false), serverURL: URL(string: "https://rivolt.example"), now: now, calendar: cal,
+                             noticeHidden: .constant(false), now: now, calendar: cal,
                              usesMetric: false, export: .init(share: {}, csv: {}))
                     .padding(16)
             })

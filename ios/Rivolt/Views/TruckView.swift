@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Truck: the truck's health from its own history (the web's Truck page): parked drain over 7 and 30 days, the lease,
 /// pack capacity, trends, range at different temperatures, sleep and idle-awake for the month, and tires and software.
-/// Read-only: the lease and everything else are set on the web. Nothing here carries a location.
+/// The lease's terms are edited in a sheet (`LeaseSettingsView`). Nothing here carries a location.
 struct TruckView: View {
     @Environment(AppState.self) private var state
 
@@ -16,6 +16,7 @@ struct TruckView: View {
     /// The scope Now, Activity and Truck share (see `PeriodControl`).
     private var month: Period { state.period }
     @State private var drainKey: TruckLogic.DrainKey = .week
+    @State private var showLease = false
     @State private var pickedTemp: Double?
     @State private var autoTemp: Double?
 
@@ -36,7 +37,8 @@ struct TruckView: View {
                         TruckContent(model: model, vehicle: v, drainKey: $drainKey, temp: temp, pickTemp: { pickedTemp = $0 },
                                      r2Dismissed: $r2Dismissed, month: month,
                                      notesLink: { id, which in try await state.client.otaNotesURL(vehicleID: id, which: which) },
-                                     showCard: { id in withAnimation { proxy.scrollTo(id, anchor: .top) } })
+                                     showCard: { id in withAnimation { proxy.scrollTo(id, anchor: .top) } },
+                                     onEditLease: state.isDemo ? nil : { showLease = true })
                     } else if let vehiclesError {
                         TruckMessage(text: vehiclesError)
                     } else if vehiclesLoaded {
@@ -55,6 +57,7 @@ struct TruckView: View {
                 proxy.scrollTo("drain", anchor: .top)
             }
             }
+            .sheet(isPresented: $showLease) { LeaseSettingsView(vehicleID: selected?.id).followsAppearance() }
             .background(ThemePageBackground().ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { await reload() }
@@ -64,6 +67,11 @@ struct TruckView: View {
                 pickedTemp = nil
                 autoTemp = nil
                 await model.load(source: state.client, vehicleID: id, metric: metric)
+            }
+            // The lease was changed anywhere in the app: the card follows.
+            .task(id: state.extrasRevision) {
+                guard state.extrasRevision > 0, let id = selected?.id, selected?.proLocked != true else { return }
+                await model.load(source: state.client, vehicleID: id, metric: metric, force: true)
             }
             .task(id: "\(selected?.id ?? "")|\(month.key)") {
                 guard let id = selected?.id, selected?.proLocked != true else { return }
@@ -151,6 +159,8 @@ struct TruckContent: View {
     var notesLink: (_ vehicleID: String, _ which: String) async throws -> URL = { _, _ in throw APIError.badURL }
     /// Scrolls to a card by its id ("pack", "drain"); the summary line's halves call it.
     var showCard: ((String) -> Void)? = nil
+    /// Opens the lease's terms; nil (the demo) shows no button.
+    var onEditLease: (() -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// At an accessibility size pairs stack (label over value) and rows become a column, so nothing breaks mid-word.
@@ -329,7 +339,13 @@ struct TruckContent: View {
         let standing = TruckLogic.planStanding(st, metric: metric)
         let dist = { (mi: Double) in TruckLogic.distance(mi, metric: metric) }
         let unitWord = metric ? "kilometers" : "miles"
-        return ThemeSection(title: "Lease") {
+        return ActionSection(title: "Lease") {
+            if let onEditLease {
+                Button("Edit", action: onEditLease)
+                    .font(Theme.sans(ThemeTokens.typeSubline, .medium, relativeTo: .footnote)).foregroundStyle(Theme.accent)
+                    .accessibilityLabel("Edit the lease")
+            }
+        } content: {
             VStack(alignment: .leading, spacing: 16) {
                 if st.usedMi == nil {
                     Text("No recent odometer reading, so miles used and the projection are paused. They come back once the truck reports in.")

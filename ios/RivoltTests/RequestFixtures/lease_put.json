@@ -1,0 +1,8 @@
+{
+  "allowed_miles_total" : 36000,
+  "currency" : "USD",
+  "end_date" : "2028-06-01",
+  "overage_per_mile" : 0.25,
+  "start_date" : "2025-06-01",
+  "start_odometer_mi" : 12
+}

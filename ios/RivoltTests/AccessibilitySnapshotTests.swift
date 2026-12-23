@@ -56,7 +56,7 @@ final class AccessibilitySnapshotTests: XCTestCase {
             ThemeTopBar { Image(systemName: "person.crop.circle").font(.title3).foregroundStyle(Theme.textSecondary) }
             VStack(spacing: 16) {
                 if part == .top {
-                    ThreeThingsCard(rows: [.push, .lease, .statement], webURL: { _ in server }, onOpenNotifications: {}, onHide: {})
+                    ThreeThingsCard(rows: [.push, .lease, .statement], onOpen: { _ in }, onHide: {})
                     HStack(alignment: .center) {
                         Text("Now").themeText(.hero)
                         Spacer()
@@ -133,7 +133,7 @@ final class AccessibilitySnapshotTests: XCTestCase {
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
             MoneyContent(model: model, filter: .constant(.all), metric: .constant(.cost), savingsWhich: .constant(.last),
-                         noticeHidden: .constant(false), serverURL: URL(string: "https://rivolt.example"), now: now, calendar: cal,
+                         noticeHidden: .constant(false), now: now, calendar: cal,
                          usesMetric: false, export: .init(share: {}, csv: {}))
                 .padding(16)
         }

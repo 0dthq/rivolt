@@ -103,6 +103,9 @@ final class FixtureURLProtocol: URLProtocol {
         case ("GET", "/api/ledger/summary") where ProcessInfo.processInfo.arguments.contains("-uitest-money"): return "ledger_summary"
         case ("GET", "/api/ledger/savings") where ProcessInfo.processInfo.arguments.contains("-uitest-money"): return Self.moneyRateSet ? "ledger_savings" : "money_savings_needs_rate"
         case ("GET", "/api/settings/charging") where ProcessInfo.processInfo.arguments.contains("-uitest-money"): return "settings_charging"
+        // A home rate and no off-peak hours (Money's card), and one notice (Now's banner).
+        case ("GET", "/api/settings/charging/offpeak") where ProcessInfo.processInfo.arguments.contains("-uitest-money"): return "settings_offpeak_empty"
+        case ("GET", "/api/notices") where ProcessInfo.processInfo.arguments.contains("-uitest-money"): return "money_notices"
         case ("PATCH", "/api/settings/charging") where ProcessInfo.processInfo.arguments.contains("-uitest-money"):
             Self.moneyRateSet = true
             return "settings_charging"
@@ -141,6 +144,8 @@ final class FixtureURLProtocol: URLProtocol {
             if method == "GET", path.hasPrefix("/api/drives/"), path.hasSuffix("/postcard") { return "drive_postcard" }
             // A price set on a charge (the Pricing card's editor): accepted, 204 on the real server.
             if method == "PATCH", path.hasPrefix("/api/charges/"), path.hasSuffix("/pricing") { return "empty_object" }
+            // The truck's lease, read and saved.
+            if ["GET", "PUT"].contains(method), path.hasPrefix("/api/vehicles/"), path.hasSuffix("/lease") { return ProcessInfo.processInfo.arguments.contains("-uitest-money") ? "lease_terms" : nil }
             // The person's own price book, for the editor's network picker.
             if method == "GET", path == "/api/settings/charging/networks" { return "settings_networks" }
             // One charge's row (not the lists under the same path).

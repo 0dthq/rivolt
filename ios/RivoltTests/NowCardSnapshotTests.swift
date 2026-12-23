@@ -72,7 +72,7 @@ final class NowCardSnapshotTests: XCTestCase {
     func testRenderMilestoneAndThreeThings() throws {
         let m = try XCTUnwrap(Fixture.decode(MilestonesResponse.self, "milestones").milestones.first)
         try snapshot("milestone", MilestoneCard(milestone: m, failed: false, onHide: {}))
-        try snapshot("three-things", ThreeThingsCard(rows: [.push, .lease, .statement], webURL: { _ in URL(string: "https://example.invalid") }, onOpenNotifications: {}, onHide: {}))
+        try snapshot("three-things", ThreeThingsCard(rows: [.push, .lease, .statement], onOpen: { _ in }, onHide: {}))
     }
 
     func testRenderPlaces() throws {

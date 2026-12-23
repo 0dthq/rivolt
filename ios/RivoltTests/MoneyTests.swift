@@ -202,7 +202,7 @@ final class MoneyLogicTests: XCTestCase {
         XCTAssertEqual(away.value, .dash)
         XCTAssertEqual(away.label, .plain(prefix: false, text: "Price unknown", amber: false))
         XCTAssertEqual(away.action?.label, "Add price →")
-        XCTAssertEqual(away.action?.to, .charge("chg-away-1", pricing: false))
+        XCTAssertEqual(away.action?.to, .charge(ChargeRef(id: "chg-away-1", startedAt: rs[0].startedAt)))
         XCTAssertEqual(away.chip.label, "Away")
 
         let home = MoneyReceiptLine(rs[1], currency: "USD")
@@ -225,7 +225,7 @@ final class MoneyLogicTests: XCTestCase {
         XCTAssertEqual(o.value, .estimated("$23.41"))
         XCTAssertEqual(o.label, .plain(prefix: false, text: "Estimated, confirm · Electrify America · $0.36/kWh", amber: false))
         XCTAssertEqual(o.action?.label, "Confirm →")
-        XCTAssertEqual(o.action?.to, .charge("chg-fast-1", pricing: true))
+        XCTAssertEqual(o.action?.to, .charge(ChargeRef(id: "chg-fast-1", startedAt: open.sessions[0].startedAt)))
 
         let confirmed = try receipt(2, ["cost_source": "network_estimate", "network": "Electrify America", "network_state": "confirmed"],
                                     session: ["cost_source": "network_estimate", "network_state": "confirmed"])
@@ -245,7 +245,7 @@ final class MoneyLogicTests: XCTestCase {
         XCTAssertEqual(w.value, .suspect("$5.21"))
         XCTAssertEqual(w.label, .plain(prefix: false, text: "Home rate, but away from home · $0.13/kWh · likely wrong", amber: true))
         XCTAssertEqual(w.action?.label, "Fix price →")
-        XCTAssertEqual(w.action?.to, .charge("chg-home-2", pricing: false))
+        XCTAssertEqual(w.action?.to, .charge(ChargeRef(id: "chg-home-2", startedAt: try XCTUnwrap(wrong.sessions.first { $0.chargeId == "chg-home-2" }).startedAt)))
 
         let pending = try receipt(2, ["cost_source": "home_rate_misapplied", "flags": ["estimate_pending"]], session: ["cost_source": "home_rate_misapplied"])
         let p = MoneyReceiptLine(pending, currency: "USD")
@@ -357,11 +357,6 @@ final class MoneyLogicTests: XCTestCase {
         XCTAssertEqual(n, 3)
         XCTAssertEqual(reasons, ["plugged in too briefly for the charge to fit in one stretch (2)", "some new reason (1)"])
         XCTAssertEqual(MoneyLogic.leftOutLine(1), "1 session could not be moved and is left out.")
-    }
-
-    func testLinksOpenTheWebPages() {
-        XCTAssertEqual(MoneyLink.charge("chg/1 x", pricing: true).path, "/charges/chg%2F1%20x#pricing")
-        XCTAssertEqual(MoneyLink.homeRate.path, "/settings?tab=charging#cost")
     }
 
     func testToConfirmChargesComeFromTheChargeList() throws {
@@ -777,14 +772,14 @@ final class MoneyShareTests: XCTestCase {
     }
 }
 
-/// Money's rate and off-peak links open the phone's own screens; only a charge link is still a web page.
+/// Money's rate and off-peak links open the phone's own settings screens; a charge link opens the charge.
 final class MoneyNativeLinkTests: XCTestCase {
     func testRateLinksAreScreensOnThePhone() {
         XCTAssertEqual(MoneyLink.homeRate.screen, .homeRate)
         XCTAssertEqual(MoneyLink.settings.screen, .homeRate)
         XCTAssertEqual(MoneyLink.networkRates.screen, .networks)
         XCTAssertEqual(MoneyLink.offpeak.screen, .offpeak)
-        XCTAssertNil(MoneyLink.charge("c1", pricing: true).screen)
+        XCTAssertNil(MoneyLink.charge(ChargeRef(id: "c1", startedAt: .now)).screen)
     }
 
     func testAScreenAddressRoundTripsAndAWebAddressIsNotOne() {

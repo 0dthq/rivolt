@@ -27,6 +27,8 @@ struct MoneyView: View {
     @State private var yearAnswer: YearInRivolt?
 
     @State private var pickedLocked = false
+    @State private var offpeak: OffpeakSchedule?
+    @State private var editingOffpeak = false
     private var selected: Vehicle? { VehicleChoice.selected(vehicles, chosen: selectedID, pickedLocked: pickedLocked) }
     /// Only an account with more than one truck sends it; otherwise the ledger covers the account.
     private var scope: String? { vehicles.count > 1 ? selected?.id : nil }
@@ -44,9 +46,9 @@ struct MoneyView: View {
                             if ProTagLogic.shows(isDemo: state.isDemo) { ProNote(text: ProTagLogic.history).frame(maxWidth: .infinity, alignment: .leading) }
                             VehicleScopeNote(vehicles: vehicles)
                             YearCardView(answer: yearAnswer)
-                            OffpeakPromptView()
+                            OffpeakPromptView(schedule: offpeak) { editingOffpeak = true }
                             MoneyContent(model: model, filter: $filter, metric: $metric, savingsWhich: $savingsWhich,
-                                         noticeHidden: $noticeHidden, serverURL: state.serverURL,
+                                         noticeHidden: $noticeHidden,
                                          export: MoneyContent.Export(busy: csvBusy, error: csvError, csvIsPro: csvIsPro,
                                                                      share: { showShare = true }, csv: { if csvIsPro { showPro = true } else { Task { await exportCSV() } } }),
                                          onThisMonth: { period = PeriodMonth(containing: .now, calendar: .current) })
@@ -67,6 +69,12 @@ struct MoneyView: View {
                 guard vehiclesLoaded, selected?.proLocked != true else { return }
                 await readFigures()
             }
+            // The off-peak card's answer, read here because the card is an empty view until it has one; again after a save.
+            .task(id: state.pricingRevision) {
+                guard !state.isDemo else { return }
+                if let s = try? await state.client.offpeak() { offpeak = s }
+            }
+            .sheet(isPresented: $editingOffpeak) { OffpeakView().followsAppearance() }
             .task { yearAnswer = await YearCardLogic.load(client: state.client, isDemo: state.isDemo) }
             .task(id: "\(vehiclesLoaded)|\(scope ?? "")|\(period.start.timeIntervalSince1970)") {
                 guard vehiclesLoaded, selected?.proLocked != true else { return }
@@ -84,7 +92,11 @@ struct MoneyView: View {
                 await ReviewPrompt.ask(.monthlyCost, ready: ReviewPrompt.monthlyCostIsReady(total: model.month?.spend.total) && tabActive, isDemo: state.isDemo)
             }
             .sheet(isPresented: $showPro) { ProPaywallView(plan: plan, window: freeWindow).followsAppearance() }
-            .task(id: savingsWhich) { await model.loadSavings(source: state.client, which: savingsWhich) }
+            // Again when the page comes back from a truck the plan locks: a change made meanwhile dropped the answer kept.
+            .task(id: "\(savingsWhich)|\(selected?.proLocked == true)") {
+                guard selected?.proLocked != true else { return }
+                await model.loadSavings(source: state.client, which: savingsWhich)
+            }
             .onChange(of: filter) {
                 if filter == .confirm { Task { await model.loadConfirm(source: state.client) } }
             }
@@ -208,7 +220,6 @@ struct MoneyContent: View {
     @Binding var metric: Metric
     @Binding var savingsWhich: MoneyModel.Which
     @Binding var noticeHidden: Bool
-    var serverURL: URL?
     var now: Date = .now
     var calendar: Calendar = .current
     var usesMetric: Bool = NowFormat.usesMetric
@@ -226,6 +237,7 @@ struct MoneyContent: View {
         let csv: () -> Void
     }
     @State private var screen: MoneySettingsScreen?
+    @State private var charge: ChargeRef?
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.isDemo) private var isDemo
     @AppStorage(ShareNudgeLogic.dismissedKey) private var shareNudgeGone = false
@@ -282,17 +294,15 @@ struct MoneyContent: View {
             }
             .followsAppearance()
         }
+        .sheet(item: $charge) { MoneyChargeView(ref: $0, calendar: calendar).followsAppearance() }
     }
 
-    private func url(_ link: MoneyLink) -> URL? {
-        // The demo's settings can't be changed: there the words stay, without a link.
-        if let screen = link.screen { return isDemo ? nil : screen.url }
-        guard let serverURL else { return nil }
-        return URL(string: link.path, relativeTo: serverURL)?.absoluteURL
-    }
+    /// The demo's settings and prices can't be changed: there the words stay, without a link.
+    private func url(_ link: MoneyLink) -> URL? { isDemo ? nil : link.screen?.url }
+    private var openCharge: ((ChargeRef) -> Void)? { isDemo ? nil : { charge = $0 } }
 
-    /// Text with a link inside it, as the web words it ("… is set. Set your home rate."). A rate link opens the phone's own screen, a charge
-    /// link its web page; with no address (the demo, no server) it reads as plain text.
+    /// Text with a link inside it, as the web words it ("… is set. Set your home rate."). The link opens the phone's
+    /// own settings screen; in the demo it reads as plain text.
     private func inline(_ before: String, _ label: String, _ to: MoneyLink, _ after: String = "", style: ThemeText = .value,
                         color: Color? = nil) -> some View {
         var text = AttributedString(before)
@@ -577,7 +587,7 @@ struct MoneyContent: View {
                 VStack(spacing: 0) {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { i, r in
                         if i > 0 { Rectangle().fill(Theme.border.opacity(0.7)).frame(height: 1) }
-                        MoneyReceiptRow(receipt: r, currency: m.currency, calendar: calendar, usesMetric: usesMetric, url: url)
+                        MoneyReceiptRow(receipt: r, currency: m.currency, calendar: calendar, usesMetric: usesMetric, url: url, openCharge: openCharge)
                     }
                 }
             }
@@ -628,8 +638,8 @@ struct MoneyContent: View {
             }
         }
         .padding(.vertical, 6)
-        if let u = url(.charge(c.id, pricing: true)) {
-            Link(destination: u) { row }.buttonStyle(.plain)
+        if let openCharge {
+            Button { openCharge(ChargeRef(id: c.id, startedAt: c.startedAt)) } label: { row.contentShape(Rectangle()) }.buttonStyle(.plain)
         } else {
             row
         }
@@ -840,6 +850,7 @@ private struct MoneyReceiptRow: View {
     let calendar: Calendar
     let usesMetric: Bool
     let url: (MoneyLink) -> URL?
+    let openCharge: ((ChargeRef) -> Void)?
     @State private var open = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -876,8 +887,9 @@ private struct MoneyReceiptRow: View {
                     if let a = line.rateAction, let u = url(.networkRates) {
                         Link(destination: u) { Text(a).themeText(.caption, color: Theme.estimate).fontWeight(.medium) }
                     }
-                    if let a = line.action, let u = url(a.to) {
-                        Link(destination: u) { Text(a.label).themeText(.caption, color: Theme.estimate).fontWeight(.medium) }
+                    if let a = line.action, case .charge(let ref) = a.to, let openCharge {
+                        Button { openCharge(ref) } label: { Text(a.label).themeText(.caption, color: Theme.estimate).fontWeight(.medium) }
+                            .buttonStyle(.plain)
                     }
                     if line.extra > 0 {
                         Button { open.toggle() } label: {

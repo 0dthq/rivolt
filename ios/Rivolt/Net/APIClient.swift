@@ -290,6 +290,25 @@ actor APIClient {
         try await request("GET", "/api/settings/statement-email")
     }
 
+    /// Answers the setting as saved. 409: the account has no email address to send to.
+    func setStatementEmail(enabled: Bool, timeZone: String) async throws -> StatementEmailSetting {
+        try await request("PUT", "/api/settings/statement-email", body: StatementEmailBody(enabled: enabled, timezone: timeZone))
+    }
+
+    /// Answers the terms as saved.
+    func setLease(vehicleID: String, terms: LeaseTerms) async throws -> LeaseTerms {
+        try await request("PUT", "/api/vehicles/\(pathID(vehicleID))/lease", body: terms)
+    }
+
+    func deleteLease(vehicleID: String) async throws {
+        let _: Empty = try await request("DELETE", "/api/vehicles/\(pathID(vehicleID))/lease")
+    }
+
+    /// Prices earlier sessions at the saved rate for one network. Never a price the person entered, a bill or a receipt.
+    func applyNetworkRate(slug: String) async throws -> ApplyRateResult {
+        try await request("POST", "/api/charges/apply-rate", body: ApplyRateBody(networkSlug: slug))
+    }
+
     // MARK: Now detail reads (the same ones the web's Now page makes)
 
     private func pathID(_ id: String) -> String {
@@ -354,6 +373,11 @@ actor APIClient {
     /// Drives and charges in `[since, until)` for one truck, newest first, no coordinates. The server may answer 429.
     func activity(since: Date, until: Date, vehicleID: String) async throws -> ActivityResponse {
         try await request("GET", "/api/activity?since=\(queryValue(rfc3339(since)))&until=\(queryValue(rfc3339(until)))&vehicle_id=\(queryValue(vehicleID))")
+    }
+
+    /// The same for every truck on the account (Money finds a charge by when it started).
+    func activity(since: Date, until: Date) async throws -> ActivityResponse {
+        try await request("GET", "/api/activity?since=\(queryValue(rfc3339(since)))&until=\(queryValue(rfc3339(until)))")
     }
 
     /// The month's charging spend, as Money shows it. `vehicleID` is only sent for an account with more than one truck.

@@ -12,6 +12,7 @@ struct HomeView: View {
 
     @AppStorage("rivolt.selected_vehicle") private var selectedID = ""
     @State private var vehicles: [Vehicle] = []
+    @State private var notices: [ServiceNotice] = []
     /// The re-reads after a drive or charge ends (cancelled when another starts).
     @State private var settleTask: Task<Void, Never>?
     @State private var vehicleState: VehicleState?
@@ -25,6 +26,8 @@ struct HomeView: View {
     @State private var showNotifications = false
     @State private var sharingMilestone: Milestone?
     @State private var extras = ExtrasModel()
+    /// The lease or the monthly statement, opened from "Three things".
+    @State private var turningOn: ThreeThingsRow?
     @State private var session: LiveSession?
     @State private var liveDrive: LiveDrive?
     /// The truck's navigation destination while it drives (design_preview key live_destination); the first 404 turns the asking off for this truck.
@@ -112,7 +115,7 @@ struct HomeView: View {
                             let fresh = summary.freshness != .stale
                             if let line = RivianExpiryLogic.notice(rivian) { RivianExpiryBanner(text: line, serverURL: state.serverURL) }
                             PlanNoticeView()
-                            ServiceNoticeBanner()
+                            ServiceNoticeBanner(notices: $notices)
                             VehicleScopeNote(vehicles: vehicles)
                             if haveData {
                                 NowCard(vehicle: vehicle, summary: summary, place: ChargingPlace.label(summary: summary, charge: latestCharge),
@@ -279,6 +282,20 @@ struct HomeView: View {
             .sheet(isPresented: $showNotifications) {
                 NotificationSettingsView(manager: state.notifications, liveActivitiesAllowed: state.liveActivity.allowedInSettings, live: state.liveActivity, vehicleID: selected?.id)
                     .followsAppearance()
+            }
+            .task {
+                guard !state.isDemo else { return }
+                notices = (try? await state.client.notices()) ?? []
+            }
+            .task(id: state.extrasRevision) {
+                guard state.extrasRevision > 0, let id = selected?.id else { return }
+                await extras.load(source: state.client, vehicleID: id) // what was just turned on leaves the card
+            }
+            .sheet(item: $turningOn) { row in
+                Group {
+                    if row == .lease { LeaseSettingsView(vehicleID: selected?.id) } else { StatementEmailView() }
+                }
+                .followsAppearance()
             }
             // First run: home, the electricity price and notifications, once, while the account has a home or a rate left to set.
             .setupSheet(vehicleID: selected?.id)
@@ -548,11 +565,7 @@ struct HomeView: View {
         if !rows.isEmpty {
             ThreeThingsCard(
                 rows: rows,
-                webURL: { row in
-                    let path = row == .lease ? "/settings#lease" : "/settings?tab=notifications"
-                    return URL(string: path, relativeTo: state.serverURL)?.absoluteURL
-                },
-                onOpenNotifications: { showNotifications = true },
+                onOpen: { row in if row == .push { showNotifications = true } else { turningOn = row } },
                 onHide: { extras.hideThreeThings() })
         }
     }

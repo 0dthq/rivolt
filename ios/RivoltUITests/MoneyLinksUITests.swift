@@ -8,7 +8,7 @@ final class MoneyLinksUITests: XCTestCase {
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
                                                           here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
         // No opened days, whatever this simulator remembers: Apple's rating sheet can come up on Money and take the tap.
-        app.launchArguments += ["-uitest-money", "-rivolt.review.days", "()"]
+        app.launchArguments += ["-uitest-money", "-rivolt.review.days", "()", "-rivolt.offpeakPrompt.dismissed", "NO"]
         app.launch()
         return app
     }
@@ -51,5 +51,52 @@ final class MoneyLinksUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Saved. '")).firstMatch.waitForExistence(timeout: 10), "the server's answer is shown")
         app.navigationBars["Charging rates"].buttons["Done"].tap()
         XCTAssertTrue(link.waitForNonExistence(timeout: 10), "the savings card no longer asks for the rate")
+    }
+
+    func testAReceiptsActionOpensTheChargeInTheAppAndGoesBackToMoney() {
+        let app = launch()
+        let tab = app.buttons["Money"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 20))
+        tab.tap()
+        let add = app.buttons["Add price →"].firstMatch
+        XCTAssertTrue(scroll(app, to: add), "a receipt with no price asks for one")
+        add.tap()
+        let back = app.buttons["charge.back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "the charge opens over Money")
+        XCTAssertEqual(app.state, .runningForeground, "still in the app")
+        XCTAssertTrue(app.staticTexts["Pricing"].firstMatch.waitForExistence(timeout: 10), "with its price")
+        back.tap()
+        XCTAssertTrue(back.waitForNonExistence(timeout: 10), "back on Money")
+    }
+
+    /// Both cards are empty views until their answer is here, so the screen around them has to ask for it.
+    func testNowsNoticeAndMoneysOffpeakCardAppear() {
+        let app = launch()
+        XCTAssertTrue(app.staticTexts["A sample notice"].waitForExistence(timeout: 20), "Now shows the server's notice")
+        app.buttons["Money"].firstMatch.tap()
+        let set = app.buttons["Set off-peak hours"].firstMatch
+        XCTAssertTrue(set.waitForExistence(timeout: 10), "a home rate and no hours: Money asks")
+        XCTAssertTrue(scroll(app, to: set))
+        set.tap()
+        XCTAssertTrue(app.navigationBars["Off-peak schedule"].waitForExistence(timeout: 10), "the phone's own screen opens")
+    }
+
+    func testTheLeaseIsChangedInSettings() {
+        let app = launch()
+        XCTAssertTrue(app.buttons["Money"].firstMatch.waitForExistence(timeout: 20))
+        app.buttons["settings-button"].firstMatch.tap()
+        let row = app.buttons["Lease"].firstMatch
+        XCTAssertTrue(scroll(app, to: row), "Settings lists the lease")
+        row.tap()
+        let allowed = app.textFields.matching(NSPredicate(format: "label CONTAINS 'allowed over the whole lease'")).firstMatch
+        XCTAssertTrue(allowed.waitForExistence(timeout: 10))
+        allowed.tap()
+        // The simulator may read in kilometers, where the saved figure has two decimals: replace it.
+        allowed.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "60000")
+        XCTAssertEqual(allowed.value as? String, "60000")
+        let save = app.buttons["Save lease"].firstMatch
+        XCTAssertTrue(scroll(app, to: save))
+        save.tap()
+        XCTAssertTrue(app.staticTexts["Saved. See it on Truck."].waitForExistence(timeout: 10), "the server's answer is shown")
     }
 }

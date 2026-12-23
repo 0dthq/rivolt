@@ -119,6 +119,19 @@ final class SetupSheetTests: XCTestCase {
         await m.saveOwn("0,31", source: src)
         XCTAssertEqual(src.ratePatches.first?.homePricePerKwh, 0.31)
         XCTAssertNil(src.ratePatches.first?.homePriceSource, "a typed rate is the person's own")
+        XCTAssertTrue(m.rateMayHaveChanged)
+    }
+
+    func testMoneyIsToldOnlyWhenTheRateMayHaveChanged() async {
+        let src = FakeSetup()
+        let m = SetupModel(defaults: defaults())
+        await m.start(source: src, vehicleID: "v")
+        src.failWrites = APIError.server(status: 400, message: "no")
+        await m.saveOwn("0.2", source: src)
+        XCTAssertFalse(m.rateMayHaveChanged, "refused: nothing was written")
+        src.failWrites = URLError(.timedOut)
+        await m.saveOwn("0.2", source: src)
+        XCTAssertTrue(m.rateMayHaveChanged, "no answer: it may have been")
     }
 
     func testABadRateIsRefusedWithoutASave() async {

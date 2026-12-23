@@ -2,12 +2,13 @@ import SwiftUI
 
 /// The price book of public charging networks, read and changed on the phone: a guest rate, a member rate and plan per network, a
 /// preferred flag for the planner, and networks of the person's own. The web's "Charging networks" card with its labels, and under it the
-/// networks' own membership terms. A save replaces the list and the server's answer is what is shown as saved. Pricing earlier sessions at
-/// a saved rate stays on the web.
+/// networks' own membership terms. A save replaces the list and the server's answer is what is shown as saved. Earlier sessions
+/// at a network can be priced at its saved rate.
 struct ChargingNetworksView: View {
     @Environment(AppState.self) private var state
     @State private var model = SettingsCardModel<[ChargingNetwork]>()
     @State private var terms: [MembershipTerm] = []
+    @State private var apply: ApplyState?
 
     var body: some View {
         SettingsStack {
@@ -15,9 +16,11 @@ struct ChargingNetworksView: View {
                 VStack(alignment: .leading, spacing: 4 * Theme.unit) {
                     ThemeSection(title: "Charging networks") {
                         CardLoadView(model: model, what: "the networks", onReload: reload) { saved in
-                            ChargingNetworksEditor(saved: saved, model: model, serverURL: state.serverURL, onSave: { rows in
+                            ChargingNetworksEditor(saved: saved, model: model, apply: apply, onApply: applyRate, onSave: { rows in
+                                apply = nil
                                 saving { await model.save { try await state.client.setChargingNetworks(rows) } }
                             }, onReset: {
+                                apply = nil
                                 saving { await model.save { try await state.client.resetChargingNetworks() } }
                             }, onReload: reload)
                                 .id(saved)
@@ -41,6 +44,23 @@ struct ChargingNetworksView: View {
         }
     }
 
+    private func applyRate(_ slug: String) {
+        guard apply?.running != true else { return }
+        apply = ApplyState(slug: slug)
+        Task {
+            do {
+                let r = try await state.client.applyNetworkRate(slug: slug)
+                apply = ApplyState(slug: slug, text: ChargingNetworksForm.applied(r))
+                if r.priced > 0 { state.chargePricingChanged() }
+            } catch {
+                let e = ChargingRatesModel.saveError(error)
+                apply = ApplyState(slug: slug, text: ChargingNetworksForm.applyFailed(e), failed: true)
+                if e == .unknown { state.chargePricingChanged() } // it may have priced them
+            }
+            if let t = apply?.text { AccessibilityNotification.Announcement(t).post() }
+        }
+    }
+
     private func reload() { Task { await model.load { try await state.client.chargingNetworks() } } }
     /// Runs a save to its end even if the screen closes, then has the figures made from these settings read again.
     private func saving(_ save: @escaping () async -> Void) {
@@ -51,29 +71,38 @@ struct ChargingNetworksView: View {
     }
 }
 
+/// Pricing earlier sessions at one network: under way (no text yet), or how it went.
+struct ApplyState: Equatable {
+    let slug: String
+    var text: String?
+    var failed = false
+    var running: Bool { text == nil }
+}
+
 struct ChargingNetworksEditor: View {
     let saved: [ChargingNetwork]
     let model: SettingsCardModel<[ChargingNetwork]>
-    let serverURL: URL
+    let apply: ApplyState?
+    let onApply: (String) -> Void
     let onSave: ([ChargingNetwork]) -> Void
     let onReset: () -> Void
     let onReload: () -> Void
 
     @State private var rows: [ChargingNetworksForm.Draft]
     @State private var confirmReset = false
+    @State private var applying: ChargingNetwork?
     @State private var formError: String?
     @FocusState private var focused: Bool
 
-    init(saved: [ChargingNetwork], model: SettingsCardModel<[ChargingNetwork]>, serverURL: URL,
+    init(saved: [ChargingNetwork], model: SettingsCardModel<[ChargingNetwork]>, apply: ApplyState?, onApply: @escaping (String) -> Void,
          onSave: @escaping ([ChargingNetwork]) -> Void, onReset: @escaping () -> Void, onReload: @escaping () -> Void) {
-        self.saved = saved; self.model = model; self.serverURL = serverURL
+        self.saved = saved; self.model = model; self.apply = apply; self.onApply = onApply
         self.onSave = onSave; self.onReset = onReset; self.onReload = onReload
         _rows = State(initialValue: ChargingNetworksForm.drafts(saved))
     }
 
     private var order: [Int] { ChargingNetworksForm.displayOrder(rows.map(\.net)) }
     private var dirty: Bool { ChargingNetworksForm.changed(rows, saved: saved) }
-    private var webURL: URL? { ChargingWebLink.url(serverURL, anchor: "networks") }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -112,6 +141,26 @@ struct ChargingNetworksEditor: View {
         .confirmationDialog(ChargingNetworksForm.resetWarning, isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Reset to defaults", role: .destructive) { formError = nil; onReset() }
             Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog("Price earlier \(applying?.name ?? "") sessions at your saved rate?", isPresented: Binding(get: { applying != nil }, set: { if !$0 { applying = nil } }),
+                            titleVisibility: .visible, presenting: applying) { n in
+            Button("Price them") { if let slug = n.slug { onApply(slug) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(ChargingNetworksForm.applyNote)
+        }
+    }
+
+    /// The saved rate is what gets applied, so the button waits while this list has changes that aren't saved.
+    @ViewBuilder
+    private func applyRow(_ saved: ChargingNetwork, slug: String) -> some View {
+        let mine = apply?.slug == slug ? apply : nil
+        VStack(alignment: .leading, spacing: 4) {
+            Button(mine?.running == true ? "Pricing…" : "Price earlier sessions at this rate") { focused = false; applying = saved }
+                .buttonStyle(ThemeSecondaryButtonStyle())
+                .disabled(dirty || apply?.running == true || model.saveState == .saving)
+            Text(dirty ? "Save your changes first." : ChargingNetworksForm.applyNote).themeText(.caption, color: Theme.textTertiary)
+            if let t = mine?.text { Text(t).themeText(.subline, color: mine?.failed == true ? Theme.estimate : Theme.textPrimary).fixedSize(horizontal: false, vertical: true) }
         }
     }
 
@@ -163,14 +212,8 @@ struct ChargingNetworksEditor: View {
             if !r.rateEntered {
                 Text(ChargingNetworksForm.unsetRateNote).themeText(.caption, color: Theme.textSecondary)
             }
-            if !custom, let saved = saved.first(where: { $0.slug == net.slug }), ChargingNetworksForm.rateSet(saved), let u = webURL {
-                VStack(alignment: .leading, spacing: 2) {
-                    Link(destination: u) {
-                        Text("Price earlier sessions on the web ↗").themeText(.subline, color: Theme.accent).fontWeight(.medium)
-                    }
-                    Text("Estimated and unpriced fast sessions only; never a price you entered, a bill or a receipt.")
-                        .themeText(.caption, color: Theme.textTertiary)
-                }
+            if !custom, let saved = saved.first(where: { $0.slug == net.slug }), ChargingNetworksForm.rateSet(saved), let slug = saved.slug {
+                applyRow(saved, slug: slug)
             }
             if custom {
                 LabeledBox(title: "Location (optional)") {
