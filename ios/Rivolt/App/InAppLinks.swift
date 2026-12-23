@@ -36,7 +36,8 @@ enum InAppLinks {
 
     private static func present(_ view: some View, state: AppState, from top: UIViewController) {
         // A controller of its own starts with an empty environment: the state and this action are handed on.
-        top.present(UIHostingController(rootView: view.followsAppearance().environment(state).environment(\.openURL, action(state))), animated: true)
+        let content = view.followsAppearance().modifier(ClosesWithTheScreensUnder(presenter: top))
+        top.present(UIHostingController(rootView: content.environment(state).environment(\.openURL, action(state))), animated: true)
     }
 
     /// The controller on top of the window in front; nil when there is no window.
@@ -46,6 +47,17 @@ enum InAppLinks {
         guard var top = scene?.windows.first(where: \.isKeyWindow)?.rootViewController ?? scene?.windows.first?.rootViewController else { return nil }
         while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
         return top
+    }
+}
+
+/// SwiftUI closes its own sheets when the screens under them change (the demo opens, a sign-in ends). It doesn't know the ones presented here, which
+/// would stay in front of the new screens: they close themselves.
+private struct ClosesWithTheScreensUnder: ViewModifier {
+    @Environment(AppState.self) private var state
+    weak var presenter: UIViewController?
+
+    func body(content: Content) -> some View {
+        content.onChange(of: state.phase) { presenter?.dismiss(animated: true) }
     }
 }
 

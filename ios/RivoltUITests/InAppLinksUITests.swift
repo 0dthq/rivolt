@@ -68,4 +68,20 @@ final class InAppLinksUITests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground, "still in the app")
         XCTAssertTrue(app.buttons["Truck"].firstMatch.isSelected, "on the tab that shows it")
     }
+
+    /// The plan screen a link opens (not a button of the screen under it) goes away too when the demo opens.
+    func testTheDemoOpensFromThePlanSheetOfALink() {
+        let app = launch(["-uitest-planner-gated", "-uitest-money"])
+        let link = control("See your plan", in: app)
+        XCTAssertTrue(link.waitForExistence(timeout: 20), "Now shows the notice and its link")
+        link.tap()
+        let demo = control("See trends in the demo", in: app)
+        XCTAssertTrue(demo.waitForExistence(timeout: 10), "the plan sheet opened over Now")
+        XCTAssertTrue(reach(demo, in: app))
+        demo.tap()
+        let out = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Demo.")).firstMatch
+        XCTAssertTrue(out.waitForExistence(timeout: 20), "the demo is open")
+        XCTAssertTrue(demo.waitForNonExistence(timeout: 10), "and the sheet is gone")
+        XCTAssertTrue(out.isHittable, "nothing covers it")
+    }
 }

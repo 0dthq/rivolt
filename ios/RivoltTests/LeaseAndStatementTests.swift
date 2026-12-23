@@ -85,6 +85,10 @@ final class ApplyRateWordsTests: XCTestCase {
         n.memberActive = true
         XCTAssertTrue(ChargingNetworksForm.applyConfirm(n).contains("0.45"), "the member rate while the membership is on, as the server prices")
         XCTAssertTrue(ChargingNetworksForm.applyConfirm(n).contains("no undo"))
+        for (rate, words) in [(0.4825, "0.4825"), (0.48251, "0.48251"), (0.483, "0.483/")] {
+            n.memberPricePerKwh = rate
+            XCTAssertTrue(ChargingNetworksForm.applyConfirm(n).contains(words), "not rounded: \(ChargingNetworksForm.applyConfirm(n))")
+        }
     }
 
     func testAnAccountWithNoEmailIsToldSo() {
