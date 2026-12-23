@@ -67,12 +67,6 @@ final class DevicesClientTests: XCTestCase {
         XCTAssertEqual(DevicesStub.seen.first?.httpMethod, "DELETE")
         XCTAssertEqual(DevicesStub.seen.first?.url?.path, "/api/auth/sessions/6f1d2c3a-0000-4000-8000-000000000001")
     }
-
-    func testThereIsNoSignOutEverywhereElseOnThePhone() throws {
-        // The one write the phone has is a single DELETE; nothing in the client posts to revoke-others.
-        let src = try String(contentsOfFile: #filePath.replacingOccurrences(of: "RivoltTests/DevicesTests.swift", with: "Rivolt/Net/APIClient.swift"), encoding: .utf8)
-        XCTAssertFalse(src.contains("revoke-others"))
-    }
 }
 
 private final class FakeDevices: DevicesSource, @unchecked Sendable {
@@ -208,7 +202,7 @@ final class DevicesSnapshotTests: XCTestCase {
         let src = FakeDevices(list)
         let model = DevicesModel()
         await model.load(source: src)
-        let view = DevicesContent(model: model, serverURL: URL(string: "https://rivolt.dev")!, onSignOut: { _ in }, onReload: {}, now: now)
+        let view = DevicesContent(model: model, onSignOut: { _ in }, onReload: {}, now: now)
             .padding(16).frame(width: 393).background(Theme.background)
         for scheme in [ColorScheme.light, .dark] {
             let r = ImageRenderer(content: view.environment(\.colorScheme, scheme))

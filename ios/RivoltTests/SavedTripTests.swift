@@ -6,6 +6,12 @@ private final class FakeSaved: SavedTripSource, @unchecked Sendable {
     var failure: Error?
     private(set) var created: [SavedTripBody] = []
     private(set) var updated: [(id: String, body: SavedTripBody)] = []
+    private(set) var deleted: [String] = []
+
+    func deleteSavedTrip(id: String) async throws {
+        deleted.append(id)
+        if let failure { throw failure }
+    }
 
     func savedTrips() async throws -> [SavedTrip] {
         if let failure { throw failure }
@@ -25,6 +31,28 @@ private final class FakeSaved: SavedTripSource, @unchecked Sendable {
 
 @MainActor
 final class SavedTripTests: XCTestCase {
+    func testDeletingATripTakesItOffTheListAndOneAlreadyGoneIsDeletedToo() async {
+        let src = FakeSaved(), model = SavedTripsModel()
+        let trips = ["a", "b"].map { SavedTrip(id: $0, name: $0, inputs: nil, plan: nil) }
+        src.listed = trips
+        await model.load(source: src)
+        model.opened(trips[0])
+        src.failure = APIError.server(status: 500, message: "boom")
+        await model.delete(trips[0], source: src)
+        XCTAssertEqual(model.trips.map(\.id), ["a", "b"])
+        XCTAssertNotNil(model.deleteError)
+        XCTAssertEqual(model.active?.id, "a")
+        src.failure = nil
+        await model.delete(trips[0], source: src)
+        XCTAssertEqual(model.trips.map(\.id), ["b"])
+        XCTAssertNil(model.deleteError)
+        XCTAssertNil(model.active, "what is on screen is no longer a saved trip")
+        src.failure = APIError.server(status: 404, message: "")
+        await model.delete(trips[1], source: src)
+        XCTAssertTrue(model.trips.isEmpty)
+        XCTAssertEqual(src.deleted, ["a", "a", "b"])
+    }
+
     private let from = (lat: 47.62, lon: -122.35, label: "Seattle, Washington")
     private let to = (lat: 47.66, lon: -117.43, label: "Spokane, Washington")
 
@@ -103,7 +131,7 @@ final class SavedTripTests: XCTestCase {
     func testEveryFailureIsOurOwnWords() {
         XCTAssertTrue(SavedTripLogic.failure(APIError.server(status: 409, message: "trip name already in use")).hasPrefix("You already have a saved trip"))
         XCTAssertEqual(SavedTripLogic.failure(APIError.server(status: 413, message: "x")), "This trip is too big to save.")
-        XCTAssertEqual(SavedTripLogic.failure(APIError.server(status: 422, message: "you can keep up to 100")), "You have 100 saved trips. Delete one on the web to save another.")
+        XCTAssertEqual(SavedTripLogic.failure(APIError.server(status: 422, message: "you can keep up to 100")), "You have 100 saved trips. Delete one to save another.")
     }
 
     func testSavingCreatesThenUpdatesTheOpenedTripAndKeepsTheList() async throws {

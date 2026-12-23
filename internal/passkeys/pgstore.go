@@ -145,8 +145,8 @@ func (s *PGStore) SaveCeremony(ctx context.Context, c Ceremony) error {
 		hc = c.HydraChallenge
 	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO webauthn_ceremonies (id, purpose, user_id, hydra_challenge, session, expires_at) VALUES ($1, $2, $3, $4, $5, $6)`,
-		c.ID, c.Purpose, uid, hc, c.Session, c.ExpiresAt)
+		INSERT INTO webauthn_ceremonies (id, purpose, user_id, hydra_challenge, session, expires_at, app_session_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		c.ID, c.Purpose, uid, hc, c.Session, c.ExpiresAt, uuid.NullUUID{UUID: c.AppSession, Valid: c.AppSession != uuid.Nil})
 	if err != nil {
 		return fmt.Errorf("passkeys: save ceremony: %w", err)
 	}
@@ -155,12 +155,12 @@ func (s *PGStore) SaveCeremony(ctx context.Context, c Ceremony) error {
 
 func (s *PGStore) TakeCeremony(ctx context.Context, id uuid.UUID, purpose string, now time.Time) (Ceremony, bool, error) {
 	var c Ceremony
-	var uid uuid.NullUUID
+	var uid, app uuid.NullUUID
 	var hc sql.NullString
 	err := s.db.QueryRowContext(ctx, `
 		DELETE FROM webauthn_ceremonies WHERE id = $1 AND purpose = $2 AND expires_at > $3
-		RETURNING id, purpose, user_id, hydra_challenge, session, expires_at`, id, purpose, now).
-		Scan(&c.ID, &c.Purpose, &uid, &hc, &c.Session, &c.ExpiresAt)
+		RETURNING id, purpose, user_id, hydra_challenge, session, expires_at, app_session_id`, id, purpose, now).
+		Scan(&c.ID, &c.Purpose, &uid, &hc, &c.Session, &c.ExpiresAt, &app)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Ceremony{}, false, nil
 	}
@@ -170,6 +170,7 @@ func (s *PGStore) TakeCeremony(ctx context.Context, id uuid.UUID, purpose string
 	if uid.Valid {
 		c.UserID = uid.UUID
 	}
+	c.AppSession = app.UUID
 	c.HydraChallenge = hc.String
 	return c, true, nil
 }

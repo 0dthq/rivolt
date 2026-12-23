@@ -65,7 +65,7 @@ func TestSavedTripErrorsAreJSON(t *testing.T) {
 	}
 }
 
-// Saves, edits and links are limited to 30 a minute per user, through the real router (no store is wired, so each call that gets past
+// Saves, edits, deletes and links are limited to 30 a minute per user, through the real router (no store is wired, so each call that gets past
 // the limiter ends at "no user"; the point is where the 429s start).
 func TestSavedTripWritesAreLimitedPerUser(t *testing.T) {
 	svc, err := auth.New(auth.Config{UserIDFor: db.UserIDFor})
@@ -76,6 +76,7 @@ func TestSavedTripWritesAreLimitedPerUser(t *testing.T) {
 	for _, c := range []struct{ method, path string }{
 		{http.MethodPost, "/api/trips/saved"},
 		{http.MethodPut, "/api/trips/saved/" + id},
+		{http.MethodDelete, "/api/trips/saved/" + id},
 	} {
 		h := asSession(New(Deps{Auth: svc}), sessions.KindApp) // one user per route
 		passed, limited := 0, 0

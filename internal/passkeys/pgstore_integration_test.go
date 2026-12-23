@@ -89,11 +89,18 @@ func TestPGStore(t *testing.T) {
 	if _, ok, _ := st.TakeCeremony(ctx, c.ID, "register", now); ok {
 		t.Error("a login ceremony was taken as a registration")
 	}
-	if got, ok, _ := st.TakeCeremony(ctx, c.ID, "login", now); !ok || got.HydraChallenge != "h" || got.UserID != uuid.Nil {
+	if got, ok, _ := st.TakeCeremony(ctx, c.ID, "login", now); !ok || got.HydraChallenge != "h" || got.UserID != uuid.Nil || got.AppSession != uuid.Nil {
 		t.Errorf("take = %+v, %v", got, ok)
 	}
 	if _, ok, _ := st.TakeCeremony(ctx, c.ID, "login", now); ok {
 		t.Error("a ceremony was taken twice")
+	}
+	fromApp := Ceremony{ID: uuid.New(), Purpose: "register", UserID: a, AppSession: uuid.New(), Session: []byte(`{}`), ExpiresAt: now.Add(CeremonyTTL)}
+	if err := st.SaveCeremony(ctx, fromApp); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok, _ := st.TakeCeremony(ctx, fromApp.ID, "register", now); !ok || got.UserID != a || got.AppSession != fromApp.AppSession {
+		t.Errorf("the app's ceremony = %+v, %v", got, ok)
 	}
 	old := Ceremony{ID: uuid.New(), Purpose: "register", UserID: a, Session: []byte(`{}`), ExpiresAt: now.Add(-time.Minute)}
 	_ = st.SaveCeremony(ctx, old)

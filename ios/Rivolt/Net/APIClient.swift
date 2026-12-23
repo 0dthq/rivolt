@@ -172,22 +172,47 @@ actor APIClient {
 
     // MARK: Signed-in devices
 
-    /// The browsers and iPhones signed in as this person (newest first as the server sends them).
-    /// With `recent`, the list is cut to every iPhone sign-in, this one and the newest N other browsers, and `hiddenWeb` counts the
-    /// rest (the screen says so and offers the whole list). Without it, everything.
-    /// The passkeys on the account (a read; adding and removing are on the web).
+    /// The passkeys on the account.
     func passkeys() async throws -> PasskeyList {
         try await request("GET", "/api/auth/passkeys")
     }
 
+    struct PasskeyPasswordBody: Encodable { let password: String }
+    struct PasskeyFinishBody: Encodable { let ceremonyId: String; let label: String; let credential: JSONValue }
+
+    /// Starts adding a passkey: the server asks for the account password again.
+    func beginPasskey(password: String) async throws -> PasskeyCreation {
+        try await request("POST", "/api/auth/passkeys/register/begin", body: PasskeyPasswordBody(password: password))
+    }
+
+    func finishPasskey(ceremony: String, label: String, credential: JSONValue) async throws -> PasskeyEntry {
+        struct Answer: Decodable { let passkey: PasskeyEntry }
+        let a: Answer = try await request("POST", "/api/auth/passkeys/register/finish", body: PasskeyFinishBody(ceremonyId: ceremony, label: label, credential: credential))
+        return a.passkey
+    }
+
+    /// Removes a passkey, confirmed with a new sign-in.
+    func removePasskey(id: String, proof: StepUpProof) async throws {
+        let _: Empty = try await request("DELETE", "/api/auth/passkeys/\(pathID(id))", proof: proof)
+    }
+
+    /// The browsers and iPhones signed in as this person (newest first as the server sends them).
+    /// With `recent`, the list is cut to every iPhone sign-in, this one and the newest N other browsers, and `hiddenWeb` counts the
+    /// rest (the screen says so and offers the whole list). Without it, everything.
     func signedInDevices(recent: Int? = nil) async throws -> SignedInDevices {
         try await request("GET", "/api/auth/sessions" + (recent.map { "?recent=\($0)" } ?? ""))
     }
 
-    /// Signs one device out. The server allows the app this one call, for this person's own devices only; there is no
-    /// "sign out everywhere else" on the phone (a stolen phone could lock the owner out).
+    /// Signs one device out. The server allows the app this one call, for this person's own devices only.
     func signOutDevice(id: String) async throws {
         let _: Empty = try await request("DELETE", "/api/auth/sessions/\(pathID(id))")
+    }
+
+    /// Signs every other device out, confirmed with a new sign-in (a stolen phone could otherwise lock the owner out). How many it was.
+    func signOutOthers(proof: StepUpProof) async throws -> Int {
+        struct Answer: Decodable { let revoked: Int }
+        let a: Answer = try await request("POST", "/api/auth/sessions/revoke-others", proof: proof)
+        return a.revoked
     }
 
     // MARK: Push (APNs)
@@ -779,6 +804,10 @@ actor APIClient {
 
     func updateSavedTrip(id: String, _ body: SavedTripBody) async throws -> SavedTrip {
         try await request("PUT", "/api/trips/saved/\(pathID(id))", body: body)
+    }
+
+    func deleteSavedTrip(id: String) async throws {
+        let _: Empty = try await request("DELETE", "/api/trips/saved/\(pathID(id))")
     }
 
     /// The data for the receipt image of a saved trip (409 when it has no receipt yet, 422 when it is too short, 404 when the preview key is off).

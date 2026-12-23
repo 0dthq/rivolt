@@ -1,7 +1,6 @@
 import Foundation
 
-/// `GET /api/auth/passkeys`: the passkeys on the account, as the Security tab on the web lists them. Adding and removing stay on the
-/// web (the phone's token can't), so this is a read.
+/// `GET /api/auth/passkeys`: the passkeys on the account, as the Security tab on the web lists them.
 struct PasskeyEntry: Decodable, Equatable, Identifiable {
     var id: String
     var label: String

@@ -4,7 +4,7 @@ import SwiftUI
 // Settings, Data: take the data out, delete old history, delete the account. Each needs a new sign-in first (Auth/StepUp.swift).
 
 /// The button of a confirmed action, saying what it is waiting for.
-private struct ConfirmedButton<Value>: View {
+struct ConfirmedButton<Value>: View {
     let title: String
     let working: String
     let model: ConfirmedAction<Value>

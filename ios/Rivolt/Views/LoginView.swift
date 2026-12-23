@@ -58,7 +58,7 @@ struct LoginView: View {
             if let notice = state.signInNotice {
                 Text(notice).themeText(.value, color: Theme.textBody).fixedSize(horizontal: false, vertical: true)
             }
-            Text("Your Rivian companion. Signing in opens your browser, with the account you use on the web; the app never sees your password.")
+            Text("Your Rivian companion. Signing in opens your browser, with the account you use on the web.")
                 .themeText(.value, color: Theme.textBody)
                 .fixedSize(horizontal: false, vertical: true)
         }

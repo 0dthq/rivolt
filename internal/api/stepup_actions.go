@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,14 +18,27 @@ import (
 	"github.com/apohor/rivolt/internal/email"
 )
 
-// What the iPhone app may do with a step-up (stepup_gate.go): take the account's data out, delete old history, delete the account. The web's
+// What the iPhone app may do with a step-up (stepup_gate.go): take the account's data out, delete old history, delete the
+// account, remove a passkey, sign out every other device. The web's
 // own routes for these are unchanged.
 
 const (
 	appExportPath     = "/api/app/export"
 	deleteRangePath   = "/api/data/delete-range"
 	accountDeletePath = "/api/data/account"
+	signOutOthersPath = "/api/auth/sessions/revoke-others"
+	passkeysPrefix    = "/api/auth/passkeys/"
 )
+
+// appPasskeyPath reports whether p is exactly /api/auth/passkeys/{id} with {id} a canonical (lower-case, hyphenated) UUID.
+func appPasskeyPath(p string) bool {
+	id, ok := strings.CutPrefix(p, passkeysPrefix)
+	if !ok {
+		return false
+	}
+	u, err := uuid.Parse(id)
+	return err == nil && u.String() == id
+}
 
 func exactly(want string) func(string) bool { return func(p string) bool { return p == want } }
 
@@ -33,6 +47,8 @@ var stepUpRoutes = []stepUpRoute{
 	{purpose: appauth.PurposeExport, method: http.MethodPost, match: exactly(appExportPath), check: checkAppExport},
 	{purpose: appauth.PurposeDeleteHistory, method: http.MethodPost, match: exactly(deleteRangePath), terms: true, check: checkDeleteRange},
 	{purpose: appauth.PurposeDeleteAccount, method: http.MethodDelete, match: exactly(accountDeletePath), check: checkAccountDelete},
+	{purpose: appauth.PurposePasskeyRemove, method: http.MethodDelete, match: appPasskeyPath},
+	{purpose: appauth.PurposeSignOutOthers, method: http.MethodPost, match: exactly(signOutOthersPath)},
 }
 
 // appExportRequest is the body of POST /api/app/export: "zip" (CSV files) or "json".

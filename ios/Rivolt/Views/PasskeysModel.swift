@@ -8,8 +8,8 @@ protocol PasskeysSource: Sendable {
 
 extension APIClient: PasskeysSource {}
 
-/// The account's passkeys under Signed-in devices. Read only: a passkey is added after asking for the password again, and removed,
-/// on the web. A server with passkeys off answers 404; the section is then left out altogether.
+/// The account's passkeys under Signed-in devices. Adding one is `PasskeyAdding`; removing one is a `ConfirmedAction`.
+/// A server with passkeys off answers 404; the section is then left out altogether.
 @MainActor
 @Observable
 final class PasskeysModel {

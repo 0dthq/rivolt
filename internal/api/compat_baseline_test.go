@@ -65,6 +65,8 @@ func requestFixtureTargets() map[string]any {
 		"apply_rate.json":               &applyRateRequest{},
 		"delete_range.json":             &deleteRangeRequest{},
 		"stepup_begin.json":             &stepUpRequest{},
+		"passkey_begin.json":            &passkeyBeginRequest{},
+		"passkey_finish.json":           &passkeyFinishRequest{},
 		"stepup_begin_rivian.json":      &stepUpRequest{},
 		"rivian_login.json":             &rivianLoginReq{},
 		"rivian_code.json":              &rivianMFAReq{},

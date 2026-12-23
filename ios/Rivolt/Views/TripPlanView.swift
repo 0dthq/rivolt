@@ -521,9 +521,15 @@ struct SavedTripsList: View {
     @State private var message: String?
     /// The trip being shared as a receipt (design_preview key `trip_receipt`).
     @State private var sharing: SavedTrip?
+    @State private var deleting: SavedTrip?
 
     var body: some View {
         Group { content }
+            .confirmationDialog(deleting.map { "Delete “\($0.name)”?" } ?? "", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                                titleVisibility: .visible, presenting: deleting) { trip in
+                Button("Delete saved trip", role: .destructive) { Task { await saved.delete(trip, source: state.client) } }
+                Button("Cancel", role: .cancel) {}
+            }
             .sheet(item: $sharing) { TripReceiptSheet(trip: $0, vehicleModel: model.vehicleModel ?? "") }
             // A tapped trip-recap notification arrives as a pending route; the list may not have loaded yet.
             .task(id: state.notifications.pendingRoute) { await openNotifiedTrip() }
@@ -558,9 +564,20 @@ struct SavedTripsList: View {
                                     .frame(minWidth: 44, minHeight: 44)
                                     .accessibilityLabel("Share \(trip.name)")
                             }
+                            if saved.deleting == trip.id {
+                                ProgressView().tint(Theme.textSecondary).frame(minWidth: 44, minHeight: 44)
+                            } else {
+                                Button { deleting = trip } label: {
+                                    Image(systemName: "trash").foregroundStyle(Theme.textSecondary).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(saved.deleting != nil)
+                                .accessibilityLabel("Delete \(trip.name)")
+                            }
                         }
                     }
                 }
+                if let error = saved.deleteError { Text(error).themeText(.subline, color: Theme.estimate).fixedSize(horizontal: false, vertical: true) }
                 if let message { Text(message).themeText(.subline, color: Theme.estimate).fixedSize(horizontal: false, vertical: true) }
             }
         }
@@ -576,7 +593,7 @@ struct SavedTripsList: View {
 
     private func open(_ trip: SavedTrip) {
         guard let r = SavedTripLogic.restore(trip) else {
-            message = "“\(trip.name)” can't be opened here. Open it on the web."
+            message = "“\(trip.name)” can't be opened in the app. Plan it again to save it in a form that can."
             return
         }
         message = nil

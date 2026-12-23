@@ -1,17 +1,20 @@
+import AuthenticationServices
 import SwiftUI
 
-/// "Signed-in devices": the browsers and iPhones signed in to this account, with a way to sign out one you don't recognise.
-/// Reached from the account menu. This phone is marked and has no button here (Sign out in the menu does that, and forgets its
-/// token). There is no "sign out everywhere else" on the phone: a stolen phone could lock the owner out, so that stays on the web.
+/// "Signed-in devices": the browsers and iPhones signed in to this account, with a way to sign out one you don't recognise,
+/// or all the others at once. Reached from the account menu. This phone is marked and has no button here (Sign out in the menu does that,
+/// and forgets its token). Signing out the others needs a new sign-in: a stolen phone could otherwise lock the owner out.
 struct DevicesView: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.webAuthenticationSession) private var session
     @State private var model = DevicesModel()
+    @State private var others = ConfirmedAction<Int>()
 
     var body: some View {
         SettingsStack {
             ScrollView {
-                DevicesContent(model: model, serverURL: state.serverURL,
+                DevicesContent(model: model, others: others, canSignOutOthers: !state.isDemo, onSignOutOthers: signOutOthers,
                                onSignOut: { d in Task { await model.signOut(d, source: state.client) } },
                                onReload: { Task { await model.load(source: state.client) } },
                                onShowAll: { Task { await model.showAll(source: state.client) } })
@@ -26,14 +29,27 @@ struct DevicesView: View {
         }
         .task { await model.load(source: state.client) }
     }
+
+    /// Runs to its end even if the screen closes.
+    private func signOutOthers() {
+        let client = state.client, flow = state.stepUpFlow(session)
+        Task {
+            await others.run(.signOutOthers, flow: flow, deletes: false) { try await client.signOutOthers(proof: $0) }
+            await model.load(source: client)
+        }
+    }
 }
 
-/// The account's passkeys, read only, with the way to add or remove one (on the web). Left out when the server has passkeys off.
+/// The account's passkeys, each with a way to remove it. Left out when the server has passkeys off.
 struct PasskeysSection: View {
     let model: PasskeysModel
-    let serverURL: URL
+    let removing: ConfirmedAction<String>
+    var canChange = true
+    let onRemove: (PasskeyEntry) -> Void
     let onReload: () -> Void
     var now: Date = .now
+
+    @State private var confirming: PasskeyEntry?
 
     var body: some View {
         switch model.phase {
@@ -52,40 +68,141 @@ struct PasskeysSection: View {
             ThemeSection(title: "Passkeys") {
                 ForEach(Array(list.passkeys.enumerated()), id: \.element.id) { i, p in
                     if i > 0 { Divider().overlay(Theme.border) }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(p.label).themeText(.value, color: Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
-                        Text(PasskeysModel.kind(p)).themeText(.subline, color: Theme.textTertiary)
-                        Text(PasskeysModel.detail(p, now: now)).themeText(.subline, color: Theme.textSecondary)
-                    }
-                    .padding(.vertical, 3 * Theme.unit)
-                    .accessibilityElement(children: .combine)
+                    row(p)
                 }
                 if list.passkeys.isEmpty {
                     Text("No passkeys yet.").themeText(.value, color: Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Text("Add or remove a passkey on the web, in Settings under Security. Your password keeps working.")
-                    .themeText(.caption).fixedSize(horizontal: false, vertical: true)
-                if let url = URL(string: "/settings", relativeTo: serverURL)?.absoluteURL {
-                    Link("Open Settings on the web", destination: url).font(Theme.sans(ThemeTokens.typeSubline)).tint(Theme.accent)
+                switch removing.phase {
+                case .confirming: words("Confirming it's you…", Theme.textSecondary)
+                case .working: words("Removing…", Theme.textSecondary)
+                case .done(let label): words("Removed “\(label)”. It may still be in the Passwords app on your devices; you can delete it there.", Theme.textPrimary)
+                case .failed(let why): words(why, Theme.estimate)
+                default: EmptyView()
                 }
+                Text("Your password keeps working.").themeText(.caption)
+            }
+            .confirmationDialog(confirming.map { "Remove “\($0.label)”?" } ?? "", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                                titleVisibility: .visible, presenting: confirming) { p in
+                Button("Remove passkey", role: .destructive) { onRemove(p) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("You can't sign in with it after that. \(StepUpWords.signInFirst)")
             }
         }
+    }
+
+    private func row(_ p: PasskeyEntry) -> some View {
+        HStack(alignment: .top, spacing: 3 * Theme.unit) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(p.label).themeText(.value, color: Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
+                Text(PasskeysModel.kind(p)).themeText(.subline, color: Theme.textTertiary)
+                Text(PasskeysModel.detail(p, now: now)).themeText(.subline, color: Theme.textSecondary)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 8)
+            if canChange {
+                Button("Remove") { confirming = p }
+                    .buttonStyle(ThemeSecondaryButtonStyle())
+                    .fixedSize()
+                    .disabled(removing.busy)
+                    .accessibilityLabel("Remove \(p.label)")
+            }
+        }
+        .padding(.vertical, 3 * Theme.unit)
+    }
+
+    private func words(_ text: String, _ color: Color) -> some View {
+        Text(text).themeText(.subline, color: color).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Adds a passkey to this phone. The password leaves the field as it is sent, and goes when the app goes to the background.
+struct AddPasskeySection: View {
+    /// The account has as many as it can have.
+    let full: Bool
+    let onChange: () async -> Void
+    @Environment(AppState.self) private var state
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.authorizationController) private var controller
+    @State private var adding = PasskeyAdding()
+    @State private var password = ""
+
+    var body: some View {
+        ThemeSection(title: "Add a passkey") {
+            if state.passkeyCreator(controller).site(for: state.serverURL) == nil {
+                line(PasskeyAdding.onlyRivolt, Theme.textSecondary)
+            } else if full {
+                line("Your account has as many passkeys as it can. Remove one to add another.", Theme.textSecondary)
+            } else {
+                line("Sign in with Face ID, Touch ID or your passcode in place of your password. Type your Rivolt password first.", Theme.textBody)
+                LabeledBox(title: "Rivolt password") {
+                    SecureField("Rivolt password", text: $password, prompt: Text("Password"))
+                        .textContentType(.password).submitLabel(.go).onSubmit(add)
+                        .settingsFieldBox()
+                        .accessibilityIdentifier("passkey.password")
+                }
+                .disabled(adding.busy)
+                switch adding.phase {
+                case .added(let label): line("Added “\(label)”. We emailed you about it.", Theme.textPrimary)
+                case .failed(let why): line(why, Theme.estimate).accessibilityIdentifier("passkey.problem")
+                default: EmptyView()
+                }
+                Button(action: add) {
+                    HStack(spacing: 2 * Theme.unit) {
+                        if adding.busy { ProgressView().tint(Theme.textSecondary) }
+                        Text(adding.busy ? "Adding…" : "Add a passkey to this iPhone")
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(ThemeButtonStyle())
+                .disabled(password.isEmpty || adding.busy)
+                .accessibilityIdentifier("passkey.add")
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in if phase == .background { password = "" } }
+        .onDisappear { password = "" }
+    }
+
+    private func line(_ text: String, _ color: Color) -> some View {
+        Text(text).themeText(.value, color: color).fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Runs to its end even if the screen closes.
+    private func add() {
+        guard !adding.busy, !password.isEmpty else { return }
+        let typed = password, server = state.serverURL, client = state.client, creator = state.passkeyCreator(controller)
+        password = ""
+        Task {
+            await adding.add(password: typed, label: UIDevice.current.name, server: server, client: client, creator: creator)
+            await onChange()
+        }
+    }
+}
+
+extension AppState {
+    func passkeyCreator(_ controller: AuthorizationController) -> PasskeyCreator {
+        #if DEBUG
+        if UITestLaunch.directories != nil { return FixturePasskeyCreator() }
+        #endif
+        return SystemPasskeyCreator(controller: controller)
     }
 }
 
 /// The card and its states (apart from the sheet so a test can render each).
 struct DevicesContent: View {
     let model: DevicesModel
-    let serverURL: URL
+    var others = ConfirmedAction<Int>()
+    var canSignOutOthers = true
+    var onSignOutOthers: () -> Void = {}
     let onSignOut: (SignedInDevice) -> Void
     let onReload: () -> Void
     var onShowAll: () -> Void = {}
     var now: Date = .now
 
     @State private var confirming: SignedInDevice?
-
-    private var settingsURL: URL? { URL(string: "/settings", relativeTo: serverURL)?.absoluteURL }
+    @State private var confirmingOthers = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4 * Theme.unit) {
@@ -169,11 +286,21 @@ struct DevicesContent: View {
         VStack(alignment: .leading, spacing: 2 * Theme.unit) {
             Text("These are the devices signed in to your Rivolt account. Sign out one you don't recognise.")
                 .themeText(.caption).fixedSize(horizontal: false, vertical: true)
-            if let url = settingsURL {
-                Text("To sign out every other device at once, use Settings on the web.")
-                    .themeText(.caption).fixedSize(horizontal: false, vertical: true)
-                Link("Open Settings on the web", destination: url).font(Theme.sans(ThemeTokens.typeSubline)).tint(Theme.accent)
+            if canSignOutOthers, case .loaded(let devices) = model.loadState, devices.contains(where: { !$0.current }) || model.hiddenWeb > 0 {
+                ConfirmedButton(title: "Sign out all other devices", working: "Signing out…", model: others, destructive: true) { confirmingOthers = true }
+                    .accessibilityIdentifier("devices.sign-out-others")
             }
+            switch others.phase {
+            case .done(let n): Text(DevicesModel.signedOut(n)).themeText(.subline, color: Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
+            case .failed(let why): Text(why).themeText(.subline, color: Theme.estimate).fixedSize(horizontal: false, vertical: true)
+            default: EmptyView()
+            }
+        }
+        .confirmationDialog("Sign out all other devices?", isPresented: $confirmingOthers, titleVisibility: .visible) {
+            Button("Sign out all others", role: .destructive, action: onSignOutOthers)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Each will need to sign in again; this iPhone stays signed in. \(StepUpWords.signInFirst)")
         }
         .padding(.horizontal, Theme.unit)
     }

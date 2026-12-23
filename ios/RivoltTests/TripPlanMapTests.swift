@@ -144,7 +144,7 @@ extension TripPlanMapTests {
         route.waypoints = route.waypoints.filter { !$0.isCharger }
         XCTAssertTrue(route.chargingStops.isEmpty)
         XCTAssertEqual(TripPlanLogic.stopsTitle(route), "Charging")
-        XCTAssertEqual(TripPlanLogic.noStopsLine(route), "This plan charges for about 2 h 18 min, but its stops aren't listed here. Open it on the web to see them.")
+        XCTAssertEqual(TripPlanLogic.noStopsLine(route), "This plan charges for about 2 h 18 min, but its stops aren't listed here.")
         route.totalChargingDurationSec = 0
         XCTAssertEqual(TripPlanLogic.stopsTitle(route), "No charging stop needed")
     }

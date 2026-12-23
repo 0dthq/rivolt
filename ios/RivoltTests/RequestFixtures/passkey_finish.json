@@ -1,0 +1,21 @@
+{
+  "ceremony_id" : "00000000-0000-4000-8000-0000000000c1",
+  "credential" : {
+    "authenticatorAttachment" : "platform",
+    "clientExtensionResults" : {
+
+    },
+    "id" : "AQID",
+    "rawId" : "AQID",
+    "response" : {
+      "attestationObject" : "BwgJ",
+      "clientDataJSON" : "BAUG",
+      "transports" : [
+        "internal",
+        "hybrid"
+      ]
+    },
+    "type" : "public-key"
+  },
+  "label" : "Example iPhone"
+}

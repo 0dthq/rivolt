@@ -32,7 +32,9 @@ enum InAppLinks {
         case .web(let page):
             top.present(SFSafariViewController(url: page), animated: true)
         case .system:
-            return false
+            // A page of our own site the app has no screen for: over the app, not in place of it.
+            guard ["https", "http"].contains(url.scheme?.lowercased()) else { return false }
+            top.present(SFSafariViewController(url: url.absoluteURL), animated: true)
         }
         return true
     }
@@ -42,6 +44,7 @@ enum InAppLinks {
         case .export: return AnyView(ExportDataView())
         case .deleteHistory: return AnyView(DeleteHistoryView())
         case .rivian: return AnyView(RivianSignInView())
+        case .passkeys: return AnyView(PasskeysView())
         default: return nil
         }
     }

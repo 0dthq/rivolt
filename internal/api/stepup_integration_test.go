@@ -19,7 +19,6 @@ import (
 	"github.com/apohor/rivolt/internal/appauth"
 	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/db"
-	"github.com/apohor/rivolt/internal/logging"
 	"github.com/apohor/rivolt/internal/oidc"
 	"github.com/apohor/rivolt/internal/sessions"
 	"github.com/apohor/rivolt/internal/testpg"
@@ -129,14 +128,6 @@ func newStepUpRig(t *testing.T, providers ...string) *stepUpRig {
 }
 
 // caller is who a request comes from; the zero value is a browser signed in to nothing.
-type caller func(context.Context) context.Context
-
-func appCaller(uid, session uuid.UUID) caller {
-	return func(ctx context.Context) context.Context {
-		return logging.WithAuthMethod(auth.WithSession(auth.WithUser(ctx, uid), auth.SessionRef{ID: session, Kind: sessions.KindApp}), logging.AuthBearer)
-	}
-}
-
 var ipSeq byte
 
 func (g *stepUpRig) do(as caller, method, target, body string, h http.Header, cookies ...*http.Cookie) *httptest.ResponseRecorder {
@@ -452,8 +443,10 @@ func TestStepUpRoutesNeedACode(t *testing.T) {
 		{"POST", "/api/app/export", `{"format":"zip"}`, stepUpRequired},
 		{"POST", "/api/data/delete-range", `{"before":"2020-01","confirm":true}`, stepUpRequired},
 		{"DELETE", "/api/data/account", `{"confirm":"delete my account"}`, stepUpRequired},
-		{"POST", "/api/auth/sessions/revoke-others", "{}", appWriteDenied},
-		{"DELETE", "/api/auth/passkeys/" + uuid.NewString(), "{}", appWriteDenied},
+		{"POST", "/api/auth/sessions/revoke-others", "{}", stepUpRequired},
+		{"DELETE", "/api/auth/passkeys/" + uuid.NewString(), "{}", stepUpRequired},
+		{"DELETE", "/api/auth/passkeys/" + strings.ToUpper(uuid.NewString()), "{}", appWriteDenied},
+		{"PATCH", "/api/auth/passkeys/" + uuid.NewString(), `{"label":"x"}`, appWriteDenied},
 		{"GET", "/api/export", "", appWriteDenied},
 		{"GET", "/api/data/backup", "", appWriteDenied},
 	} {
@@ -472,14 +465,14 @@ func TestStepUpRoutesNeedACode(t *testing.T) {
 	if countRows(context.Background(), t, g.pool, `SELECT count(*) FROM users WHERE id = $1`, g.uid) != 1 {
 		t.Fatal("the account is gone")
 	}
-	if w := g.begin(app, "passkey_remove"); w.Code != 400 {
-		t.Errorf("begin for an action the app may not do yet: %d %s", w.Code, w.Body)
+	if w := g.begin(app, "passkey_rename"); w.Code != 400 {
+		t.Errorf("begin for an action the app may not do: %d %s", w.Code, w.Body)
 	}
 	w := g.do(nil, "GET", "/api/app/config", "", nil)
 	var cfg struct {
 		StepUp []string `json:"step_up"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &cfg); err != nil || strings.Join(cfg.StepUp, ",") != "export,delete_history,delete_account,rivian_replace" {
+	if err := json.Unmarshal(w.Body.Bytes(), &cfg); err != nil || strings.Join(cfg.StepUp, ",") != "export,delete_history,delete_account,passkey_remove,signout_others,rivian_replace" {
 		t.Errorf("config: %d %v (%v)", w.Code, cfg.StepUp, err)
 	}
 }

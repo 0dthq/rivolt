@@ -160,11 +160,11 @@ func newRig(t *testing.T) *rig {
 func (r *rig) register(t *testing.T) Credential {
 	t.Helper()
 	ctx := context.Background()
-	id, opts, err := r.svc.BeginRegistration(ctx, r.uid, "me@example.com", "Me")
+	id, opts, err := r.svc.BeginRegistration(ctx, r.uid, uuid.Nil, "me@example.com", "Me")
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := r.svc.FinishRegistration(ctx, r.uid, id, r.auth.Create(opts, testRP, testOrigin, true), "My phone", "me@example.com", "Me")
+	c, err := r.svc.FinishRegistration(ctx, r.uid, uuid.Nil, id, r.auth.Create(opts, testRP, testOrigin, true), "My phone", "me@example.com", "Me")
 	if err != nil {
 		t.Fatalf("registration: %v", err)
 	}
@@ -213,8 +213,8 @@ func TestOtherOriginsAreRefused(t *testing.T) {
 	for _, bad := range []string{"https://preview.rivolt.dev", "https://demo.rivolt.dev", "https://rivolt.dev.evil.example", "http://rivolt.dev", "https://rivolt.dev:8443"} {
 		r := newRig(t)
 		ctx := context.Background()
-		id, opts, _ := r.svc.BeginRegistration(ctx, r.uid, "me@example.com", "Me")
-		_, err := r.svc.FinishRegistration(ctx, r.uid, id, r.auth.Create(opts, testRP, bad, true), "x", "me@example.com", "Me")
+		id, opts, _ := r.svc.BeginRegistration(ctx, r.uid, uuid.Nil, "me@example.com", "Me")
+		_, err := r.svc.FinishRegistration(ctx, r.uid, uuid.Nil, id, r.auth.Create(opts, testRP, bad, true), "x", "me@example.com", "Me")
 		wantRefused(t, err, ReasonRegistration)
 		r.register(t)
 		lid, _, sign := r.beginLogin(t, "h")
@@ -226,8 +226,8 @@ func TestOtherOriginsAreRefused(t *testing.T) {
 func TestRegistrationWithTheWrongRPIsRefused(t *testing.T) {
 	r := newRig(t)
 	ctx := context.Background()
-	id, opts, _ := r.svc.BeginRegistration(ctx, r.uid, "me@example.com", "Me")
-	_, err := r.svc.FinishRegistration(ctx, r.uid, id, r.auth.Create(opts, "preview.rivolt.dev", testOrigin, true), "x", "me@example.com", "Me")
+	id, opts, _ := r.svc.BeginRegistration(ctx, r.uid, uuid.Nil, "me@example.com", "Me")
+	_, err := r.svc.FinishRegistration(ctx, r.uid, uuid.Nil, id, r.auth.Create(opts, "preview.rivolt.dev", testOrigin, true), "x", "me@example.com", "Me")
 	wantRefused(t, err, ReasonRegistration)
 }
 
@@ -235,8 +235,8 @@ func TestRegistrationWithTheWrongRPIsRefused(t *testing.T) {
 func TestUserVerificationIsRequired(t *testing.T) {
 	r := newRig(t)
 	ctx := context.Background()
-	id, opts, _ := r.svc.BeginRegistration(ctx, r.uid, "me@example.com", "Me")
-	_, err := r.svc.FinishRegistration(ctx, r.uid, id, r.auth.Create(opts, testRP, testOrigin, false), "x", "me@example.com", "Me")
+	id, opts, _ := r.svc.BeginRegistration(ctx, r.uid, uuid.Nil, "me@example.com", "Me")
+	_, err := r.svc.FinishRegistration(ctx, r.uid, uuid.Nil, id, r.auth.Create(opts, testRP, testOrigin, false), "x", "me@example.com", "Me")
 	wantRefused(t, err, ReasonNoUV)
 	if cs, _ := r.st.Credentials(ctx, r.uid); len(cs) != 0 {
 		t.Fatal("a passkey without user verification was stored")
@@ -269,11 +269,11 @@ func TestCeremoniesAreSingleUseBoundAndExpire(t *testing.T) {
 	_, _, err = r.svc.FinishLogin(ctx, lid, "h3", sign(true, testOrigin, 2))
 	wantRefused(t, err, ReasonCeremony)
 	// A registration ceremony cannot finish a sign-in, nor another account's registration.
-	rid, _, _ := r.svc.BeginRegistration(ctx, r.uid, "me@example.com", "Me")
+	rid, _, _ := r.svc.BeginRegistration(ctx, r.uid, uuid.Nil, "me@example.com", "Me")
 	_, _, err = r.svc.FinishLogin(ctx, rid, "h", []byte("{}"))
 	wantRefused(t, err, ReasonCeremony)
-	rid2, opts2, _ := r.svc.BeginRegistration(ctx, r.uid, "me@example.com", "Me")
-	_, err = r.svc.FinishRegistration(ctx, uuid.New(), rid2, passkeytest.New(t).Create(opts2, testRP, testOrigin, true), "x", "e", "n")
+	rid2, opts2, _ := r.svc.BeginRegistration(ctx, r.uid, uuid.Nil, "me@example.com", "Me")
+	_, err = r.svc.FinishRegistration(ctx, uuid.New(), uuid.Nil, rid2, passkeytest.New(t).Create(opts2, testRP, testOrigin, true), "x", "e", "n")
 	wantRefused(t, err, ReasonCeremony)
 }
 
@@ -327,7 +327,7 @@ func TestPasskeyLimitsAndExclusion(t *testing.T) {
 	ctx := context.Background()
 	r.register(t)
 	// The same authenticator is excluded from a second registration.
-	_, opts, err := r.svc.BeginRegistration(ctx, r.uid, "me@example.com", "Me")
+	_, opts, err := r.svc.BeginRegistration(ctx, r.uid, uuid.Nil, "me@example.com", "Me")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +342,7 @@ func TestPasskeyLimitsAndExclusion(t *testing.T) {
 	for i := 0; i < MaxPerAccount; i++ {
 		_ = r.st.Add(ctx, Credential{ID: uuid.New(), UserID: r.uid, CredentialID: []byte{byte(i), 1, 2}, PublicKey: []byte{1}, Label: "x"})
 	}
-	if _, _, err := r.svc.BeginRegistration(ctx, r.uid, "me@example.com", "Me"); !errors.Is(err, ErrTooMany) {
+	if _, _, err := r.svc.BeginRegistration(ctx, r.uid, uuid.Nil, "me@example.com", "Me"); !errors.Is(err, ErrTooMany) {
 		t.Errorf("err = %v, want ErrTooMany", err)
 	}
 }

@@ -32,6 +32,44 @@ final class DataActionsUITests: XCTestCase {
         b.tap()
     }
 
+    func testAPasskeyIsAddedAndOneIsRemoved() {
+        let app = launch()
+        open("Passkeys", in: app)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Example laptop'")).firstMatch.waitForExistence(timeout: 10))
+        let field = app.secureTextFields["passkey.password"], add = app.buttons["passkey.add"]
+        reach(field, in: app)
+        field.tap()
+        field.typeText("wrong\n")
+        XCTAssertTrue(words("That password isn't right.", in: app).waitForExistence(timeout: 10))
+        XCTAssertFalse(add.isEnabled, "the password left the field")
+        field.tap()
+        field.typeText("sample\n")
+        XCTAssertTrue(words("Added “Example iPhone”", in: app).waitForExistence(timeout: 10))
+        let remove = app.buttons["Remove Example laptop"]
+        for _ in 0..<6 where !remove.isHittable { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(remove.isHittable)
+        XCTAssertTrue(app.buttons["Remove Example iPhone"].exists, "the list was read again")
+        remove.tap()
+        XCTAssertTrue(app.buttons["Remove passkey"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Remove passkey"].firstMatch.tap()
+        XCTAssertTrue(words("Removed “Example laptop”", in: app).waitForExistence(timeout: 20))
+        XCTAssertTrue(remove.waitForNonExistence(timeout: 10))
+    }
+
+    func testAllOtherDevicesAreSignedOutAtOnce() {
+        let app = launch()
+        open("Signed-in devices", in: app)
+        XCTAssertTrue(app.buttons["Sign out Example browser"].waitForExistence(timeout: 10))
+        let all = app.buttons["devices.sign-out-others"]
+        reach(all, in: app)
+        all.tap()
+        XCTAssertTrue(app.buttons["Sign out all others"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Sign out all others"].firstMatch.tap()
+        XCTAssertTrue(words("Signed out 1 other device.", in: app).waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["Sign out Example browser"].exists)
+        XCTAssertFalse(all.exists, "nobody else is left to sign out")
+    }
+
     func testExportEndsInTheShareSheet() {
         let app = launch()
         open("Export your data", in: app)

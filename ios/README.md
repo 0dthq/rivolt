@@ -15,12 +15,12 @@ Builds are uploaded from tagged releases (`ios-v*`).
 ## Signing in
 
 Tap **Sign in** and a browser sheet opens on **rivolt.dev**, signing in the way
-the web app does (Rivolt's own sign-in; the app never asks for or sees a
-password). Rivolt then asks one more thing on a confirmation page, "Sign in to
+the web app does (Rivolt's own sign-in; the app doesn't see that
+password; it asks for it only when you add a passkey). Rivolt then asks one more thing on a confirmation page, "Sign in to
 the Rivolt iPhone app?": tap **Continue** and the sheet closes and you are in.
 (Cancel, or close the sheet, and nothing happens.) The app keeps a revocable
 session token in the iPhone Keychain; sign out removes it, and you can revoke it from
-the web. The token is tied to the server that issued it and is only ever sent
+any signed-in device. The token is tied to the server that issued it and is only ever sent
 there.
 
 Your Rivian is connected in the app too (Settings, **Rivian account**): its email and password go to your Rivolt server for that one sign-in, as they

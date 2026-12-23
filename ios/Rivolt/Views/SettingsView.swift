@@ -241,16 +241,22 @@ struct SettingsView: View {
     }
 }
 
-/// The passkeys on the account, read only: the list and the way to add or remove one (on the web).
+/// The passkeys on the account: the list, adding one to this phone and removing one.
 struct PasskeysView: View {
     @Environment(AppState.self) private var state
+    @Environment(\.webAuthenticationSession) private var session
     @State private var model = PasskeysModel()
+    @State private var removing = ConfirmedAction<String>()
 
     var body: some View {
         SettingsStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4 * Theme.unit) {
-                    PasskeysSection(model: model, serverURL: state.serverURL, onReload: { Task { await model.load(source: state.client) } })
+                    PasskeysSection(model: model, removing: removing, canChange: !state.isDemo, onRemove: remove,
+                                    onReload: { Task { await model.load(source: state.client) } })
+                    if case .loaded(let list) = model.phase, !state.isDemo {
+                        AddPasskeySection(full: list.max.map { list.passkeys.count >= $0 } ?? false) { await model.load(source: state.client) }
+                    }
                     if model.phase == .off {
                         Text("Passkeys aren't turned on for this server.").themeText(.value, color: Theme.textSecondary)
                     }
@@ -265,6 +271,19 @@ struct PasskeysView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { SheetDoneButton() } }
         }
         .task { await model.load(source: state.client) }
+    }
+
+    /// Runs to its end even if the screen closes.
+    private func remove(_ p: PasskeyEntry) {
+        let client = state.client, flow = state.stepUpFlow(session)
+        Task {
+            await removing.run(.removePasskey, flow: flow, deletes: false) { proof in
+                // One already gone counts as removed.
+                do { try await client.removePasskey(id: p.id, proof: proof) } catch APIError.server(404, _, _) {}
+                return p.label
+            }
+            await model.load(source: client)
+        }
     }
 }
 

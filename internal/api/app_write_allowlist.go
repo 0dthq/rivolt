@@ -33,21 +33,27 @@ var appWrites = map[string]bool{
 	// decline) and so read their data again through that token. A leaked web cookie could already do the same.
 	"POST /api/terms/accept": true,
 	// Also allowed, by pattern (appSessionRevokePath): DELETE /api/auth/sessions/{uuid}, to sign one device out from the phone.
-	// Not allowed: POST /api/auth/sessions/revoke-others, which from a leaked phone token would sign the owner out everywhere
-	// at once and leave the attacker's session as the last one standing.
-	"POST /api/push/apns/register":        true, // notifications
-	"POST /api/push/apns/unregister":      true,
-	"POST /api/push/apns/preferences":     true,
-	"POST /api/push/apns/test":            true,
-	"POST /api/push/apns/activity":        true, // charging Live Activity
-	"POST /api/push/apns/activity/end":    true,
-	"POST /api/push/apns/activity/test":   true,
-	"POST /api/milestones/dismiss":        true, // hide a milestone card
-	"POST /api/notices/dismiss":           true, // hide the Pro launch notice banner (idempotent; the notice stays in Settings)
-	"POST /api/billing/apple/transaction": true, // the app reports its StoreKit purchase (internal/applebill); the transaction is verified and must carry the account's token
-	"PATCH /api/settings/charging":        true, // the home rate, merged field by field (settings_charging.go)
-	"PATCH /api/settings/units":           true, // mi/km and °C/°F, one setting for web and app (settings_units.go)
-	"PUT /api/settings/primary-vehicle":   true, // which vehicle a free account shows (Pro 19): a free setting, 404 if not the account's own; nothing is deleted or hidden
+	// Only with a step-up (stepUpRoutes), never here: POST /api/auth/sessions/revoke-others, which from a leaked phone token would sign
+	// the owner out everywhere at once and leave the attacker's session as the last one standing.
+
+	// Add a passkey on the phone. The account password is asked again, as on the web, with a failure count of the app's own
+	// (passkeys.go), so a token alone adds nothing; the finish is taken only from the app session that began it, and the account is
+	// emailed. Removing one takes a step-up. Renaming is not here.
+	"POST /api/auth/passkeys/register/begin":  true,
+	"POST /api/auth/passkeys/register/finish": true,
+	"POST /api/push/apns/register":            true, // notifications
+	"POST /api/push/apns/unregister":          true,
+	"POST /api/push/apns/preferences":         true,
+	"POST /api/push/apns/test":                true,
+	"POST /api/push/apns/activity":            true, // charging Live Activity
+	"POST /api/push/apns/activity/end":        true,
+	"POST /api/push/apns/activity/test":       true,
+	"POST /api/milestones/dismiss":            true, // hide a milestone card
+	"POST /api/notices/dismiss":               true, // hide the Pro launch notice banner (idempotent; the notice stays in Settings)
+	"POST /api/billing/apple/transaction":     true, // the app reports its StoreKit purchase (internal/applebill); the transaction is verified and must carry the account's token
+	"PATCH /api/settings/charging":            true, // the home rate, merged field by field (settings_charging.go)
+	"PATCH /api/settings/units":               true, // mi/km and °C/°F, one setting for web and app (settings_units.go)
+	"PUT /api/settings/primary-vehicle":       true, // which vehicle a free account shows (Pro 19): a free setting, 404 if not the account's own; nothing is deleted or hidden
 	// The rest of Settings → Charging and the planner defaults on the iPhone (owner go, Oct 26). Each replaces one setting of the
 	// account's own and nothing else: no stored charge, price or statement is rewritten (a price book only prices future sessions
 	// and the planner's estimates), a leaked token can at worst set wrong numbers that the next write undoes, and each write is
@@ -68,9 +74,8 @@ var appWrites = map[string]bool{
 	// The monthly statement email (owner, Dec 22): on or off and its time zone. The mail goes only to the account's own address, which this
 	// cannot change; an admin viewing as the user is refused. The worst a leaked token can do is turn that mail on or off.
 	"PUT /api/settings/statement-email": true,
-	// Saved trips (DA-approved Oct 25): save a new one. Update, link and unlink go by pattern (appSavedTripPath). DELETE stays
-	// web-only: a leaked token must not wipe a user's trips, and there is no undo. Capped per account and per trip (trips.MaxPerUser,
-	// savedTripMaxBytes), and limited to 30 writes a minute.
+	// Saved trips (DA-approved Oct 25): save a new one. Update, link, unlink and, since Dec 22, delete go by pattern
+	// (appSavedTripPath). Capped per account and per trip (trips.MaxPerUser, savedTripMaxBytes), and limited to 30 writes a minute.
 	"POST /api/trips/saved": true,
 
 	// "Check again" on "No vehicles on this Rivian account yet": asks Rivian for the account's vehicles now, one
@@ -122,7 +127,10 @@ func appSessionRevokePath(p string) bool {
 }
 
 // appSavedTripPath reports whether the request is one of the saved-trip writes the phone may send by id: PUT /api/trips/saved/{id},
-// POST /api/trips/saved/{id}/link, /unlink and /receipt (the share card's rows; it writes nothing), with {id} a canonical (lower-case, hyphenated) UUID. DELETE is not here.
+// POST /api/trips/saved/{id}/link, /unlink and /receipt (the share card's rows; it writes nothing), with {id} a canonical (lower-case, hyphenated) UUID.
+// And DELETE /api/trips/saved/{id}, web-only until the owner asked on Dec 22 for everything to work inside the app: one of the caller's own trips, by its
+// exact id, with no undo. A leaked token could so delete every saved trip (at most trips.MaxPerUser) within minutes, at 30 a minute; it could
+// already overwrite them all.
 func appSavedTripPath(method, p string) bool {
 	rest, ok := strings.CutPrefix(p, "/api/trips/saved/")
 	if !ok {
@@ -135,7 +143,7 @@ func appSavedTripPath(method, p string) bool {
 	}
 	switch {
 	case !hasAction:
-		return method == http.MethodPut
+		return method == http.MethodPut || method == http.MethodDelete
 	case method == http.MethodPost:
 		return action == "link" || action == "unlink" || action == "receipt"
 	}

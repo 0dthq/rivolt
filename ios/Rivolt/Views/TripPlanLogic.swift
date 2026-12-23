@@ -105,13 +105,13 @@ enum TripPlanLogic {
     /// What to say when no stay is in range, as the web does: how far the search looked on each side of the point the day's driving
     /// budget runs out (minutes become a distance at the route's own average speed), and how far in that point is.
     static func noStaysLine(_ found: OvernightCandidates, driveSec: Double?, metric: Bool) -> String {
-        let generic = "No hotel or campground with a listed charger near where the first day would end. Pick a stop by hand on the web."
+        let generic = "No hotel or campground with a listed charger near where the first day would end. Add a stop of your own instead."
         guard let t = found.target, let route = found.routeM, route > 0, let drive = driveSec, drive > 0,
               let before = t.windowBeforeMin, before > 0, let after = t.windowAfterMin, after > 0 else { return generic }
         func metres(_ min: Double) -> String { distance(meters: min * 60 * route / drive, metric: metric) }
         var line = "No hotel or campground with a listed charger within about \(metres(before)) before or \(metres(after)) after your \(DrivingBudget.label(DrivingBudget.hours)) point"
         if let along = t.alongM, along > 0 { line += " (about \(distance(meters: along, metric: metric)) in)" }
-        return line + ". Pick a stop by hand on the web."
+        return line + ". Add a stop of your own instead."
     }
 
     /// "Nearest listed stay: Name, about 3.3 h short of the day (about 5 h in)." for each side the server found one, before first.
@@ -242,7 +242,7 @@ enum TripPlanLogic {
     /// can't be read, it says how long it charges and that they aren't listed.
     static func noStopsLine(_ route: TripRoute) -> String {
         if let c = route.totalChargingDurationSec, c > 0 {
-            return "This plan charges for about \(duration(c)), but its stops aren't listed here. Open it on the web to see them."
+            return "This plan charges for about \(duration(c)), but its stops aren't listed here."
         }
         return "The battery reaches the destination without charging."
     }

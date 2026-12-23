@@ -20,6 +20,7 @@ import (
 	"github.com/apohor/rivolt/internal/db"
 	"github.com/apohor/rivolt/internal/drives"
 	"github.com/apohor/rivolt/internal/email"
+	"github.com/apohor/rivolt/internal/passkeys"
 	"github.com/apohor/rivolt/internal/samples"
 	"github.com/apohor/rivolt/internal/sessions"
 	"github.com/apohor/rivolt/internal/settings"
@@ -276,5 +277,73 @@ func TestAppDeletesTheAccountOnAStepUp(t *testing.T) {
 	box.wants(t, 1, "Your Rivolt account was deleted")
 	if countRows(ctx, t, g.pool, `SELECT count(*) FROM sessions WHERE id = $1`, g.phone) != 0 {
 		t.Error("the phone's session outlived the account")
+	}
+}
+
+// Removing a passkey and signing out the other devices: each on its own code, on the account's own rows, and the phone stays signed in.
+func TestAppRemovesAPasskeyAndSignsOthersOutOnAStepUp(t *testing.T) {
+	g, _ := newActionsRig(t)
+	ctx := context.Background()
+	keys := passkeys.NewPGStore(g.pool)
+	svc, err := passkeys.New(passkeys.Config{RPID: "rivolt.test", Origins: []string{"https://rivolt.test"}}, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ss, err := sessions.New(g.pool, stepUpTestPepper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.d.Passkeys = svc
+	g.d.Sessions = &SessionsAPI{Store: ss, Current: func(r *http.Request) (uuid.UUID, bool) {
+		ref, ok := auth.SessionFromContext(r.Context())
+		return ref.ID, ok
+	}}
+	g.router = New(g.d)
+	stranger, err := db.EnsureUser(ctx, g.pool, "stranger")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(uid uuid.UUID, cred string) uuid.UUID {
+		id := uuid.New()
+		if err := keys.Add(ctx, passkeys.Credential{ID: id, UserID: uid, CredentialID: []byte(cred), PublicKey: []byte("pk"), Label: cred, CreatedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	mine, theirs := add(g.uid, "mine"), add(stranger, "theirs")
+	left := func() int { return countRows(ctx, t, g.pool, `SELECT count(*) FROM webauthn_credentials`) }
+	if st, _, b := g.act(g.codeFor(appauth.PurposeSignOutOthers), "DELETE", passkeysPrefix+mine.String(), ""); st != 403 || !strings.Contains(string(b), stepUpInvalid) || left() != 2 {
+		t.Fatalf("another action's code: %d %s, %d passkeys left", st, b, left())
+	}
+	if st, _, b := g.act(g.codeFor(appauth.PurposePasskeyRemove), "DELETE", passkeysPrefix+theirs.String(), ""); st != 404 || left() != 2 {
+		t.Fatalf("another account's passkey: %d %s, %d left", st, b, left())
+	}
+	code := g.codeFor(appauth.PurposePasskeyRemove)
+	if st, _, b := g.act(code, "DELETE", passkeysPrefix+mine.String(), ""); st != 204 || left() != 1 {
+		t.Fatalf("remove: %d %s, %d left", st, b, left())
+	}
+	if st, _, _ := g.act(code, "DELETE", passkeysPrefix+mine.String(), ""); st != 403 {
+		t.Errorf("the same code again: %d", st)
+	}
+
+	for _, kind := range []string{sessions.KindWeb, sessions.KindApp} {
+		if _, _, err := ss.Create(ctx, g.uid, time.Hour, sessions.CreateOpts{Kind: kind}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := ss.Create(ctx, stranger, time.Hour, sessions.CreateOpts{Kind: sessions.KindWeb}); err != nil {
+		t.Fatal(err)
+	}
+	live := func(uid uuid.UUID) int {
+		return countRows(ctx, t, g.pool, `SELECT count(*) FROM sessions WHERE user_id = $1 AND revoked_at IS NULL`, uid)
+	}
+	if live(g.uid) != 3 {
+		t.Fatalf("%d live sessions to begin with, want 3", live(g.uid))
+	}
+	if st, _, b := g.act(g.codeFor(appauth.PurposeSignOutOthers), "POST", signOutOthersPath, "{}"); st != 200 || !strings.Contains(string(b), `"revoked":2`) {
+		t.Fatalf("sign out others: %d %s", st, b)
+	}
+	if live(g.uid) != 1 || live(stranger) != 1 || countRows(ctx, t, g.pool, `SELECT count(*) FROM sessions WHERE id = $1 AND revoked_at IS NULL`, g.phone) != 1 {
+		t.Fatalf("left: %d of mine, %d of the stranger's; want this phone and theirs", live(g.uid), live(stranger))
 	}
 }

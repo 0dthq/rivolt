@@ -120,6 +120,12 @@ enum SavedTripLogic {
         return PlaceMatch(name: name, latitude: la, longitude: lo, admin1: nil, country: nil)
     }
 
+    /// What to tell the person when a trip couldn't be deleted.
+    static func deleteFailure(_ error: Error) -> String {
+        if case APIError.server(429, _, _) = error { return "That's a lot of deletes in a minute. Wait a little, then try again." }
+        return UserFacingError.words(error)
+    }
+
     /// What to tell the person when saving or opening failed. Never the server's own text.
     static func failure(_ error: Error) -> String {
         if case APIError.server(let status, _, _) = error {
@@ -127,7 +133,7 @@ enum SavedTripLogic {
             case 402: return ProCopy.savedTripsLimit()
             case 409: return "You already have a saved trip with that name. Choose another name, or update that one."
             case 413: return "This trip is too big to save."
-            case 422: return "You have 100 saved trips. Delete one on the web to save another."
+            case 422: return "You have 100 saved trips. Delete one to save another."
             case 400: return "This trip couldn't be saved. Check the name."
             case 404: return "That saved trip is gone. Save this one as a new trip."
             default: break
