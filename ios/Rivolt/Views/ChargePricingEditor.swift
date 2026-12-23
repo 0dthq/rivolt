@@ -69,8 +69,16 @@ struct ChargePricingEditor: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.tint(Theme.accent) }
-                ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focus = nil } }
+                // The number pad has no return key. Up here, not in a bar over the keyboard: that bar covered Save price and took its taps.
+                if focus != nil {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { focus = nil } label: { Label("Hide keyboard", systemImage: "keyboard.chevron.compact.down") }
+                            .labelStyle(.iconOnly).tint(Theme.accent)
+                            .accessibilityIdentifier("hide-keyboard")
+                    }
+                }
             }
+            .scrollDismissesKeyboard(.interactively)
         }
         .onAppear {
             model.clearStatus()

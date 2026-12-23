@@ -8,6 +8,7 @@ final class ChargeDetailUITests: XCTestCase {
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
                                                           here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
+        if let size = ProcessInfo.processInfo.environment["UITEST_TEXT_SIZE"] { app.launchArguments += ["-UIPreferredContentSizeCategoryName", size] }
         app.launch()
         return app
     }
@@ -76,7 +77,7 @@ final class ChargeDetailUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 20))
         row.tap()
         let edit = app.buttons["edit-price"].firstMatch
-        for _ in 0..<8 where !edit.exists || !edit.isHittable { app.swipeUp() }
+        for _ in 0..<24 where !edit.exists || !edit.isHittable { app.swipeUp() }
         XCTAssertTrue(edit.waitForExistence(timeout: 10), "the Pricing card has Edit price")
         XCTAssertFalse(app.links["Edit pricing on the web"].exists, "no link to the web")
         edit.tap()
@@ -87,6 +88,9 @@ final class ChargeDetailUITests: XCTestCase {
         total.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "40")
         let rate = app.textFields["price-per-kwh"].firstMatch
         XCTAssertEqual(rate.value as? String, "0.4914", "40 over the 81.4 kWh the charge row holds")
+        // With the number pad still up: nothing lies over Save, so the first tap saves.
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "the number pad is up")
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "price-keyboard"; shot.lifetime = .keepAlways; add(shot)
         app.buttons["save-price"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Saved. Money and Activity show the new price."].firstMatch.waitForExistence(timeout: 10), "the card says it saved")
         XCTAssertFalse(app.textFields["total-paid"].firstMatch.exists, "the editor has closed")
