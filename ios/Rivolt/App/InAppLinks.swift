@@ -20,6 +20,9 @@ enum InAppLinks {
             // The demo has no plan to change.
             guard !state.isDemo else { return true }
             present(ProPaywallView(plan: PlanLogic.state(state.lastMe), window: FreeWindow(state.lastMe)), state: state, from: top)
+        case .settings(let row):
+            guard let screen = settingsScreen(row) else { return false }
+            present(screen, state: state, from: top)
         case .mail(let address):
             guard MFMailComposeViewController.canSendMail() else { return false } // no Mail account: the person's own mail app
             let mail = MFMailComposeViewController()
@@ -32,6 +35,14 @@ enum InAppLinks {
             return false
         }
         return true
+    }
+
+    private static func settingsScreen(_ row: SettingsLogic.Row) -> AnyView? {
+        switch row {
+        case .export: return AnyView(ExportDataView())
+        case .deleteHistory: return AnyView(DeleteHistoryView())
+        default: return nil
+        }
     }
 
     private static func present(_ view: some View, state: AppState, from top: UIViewController) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -462,24 +463,8 @@ func deleteFromThinnedCopiesTx(ctx context.Context, tx *sql.Tx, uid uuid.UUID) e
 
 // deleteFromThinnedCopiesBeforeTx is deleteFromThinnedCopiesTx limited to rows older than cutoff (nil: all of uid's rows).
 func deleteFromThinnedCopiesBeforeTx(ctx context.Context, tx *sql.Tx, uid uuid.UUID, cutoff *time.Time) error {
-	rows, err := tx.QueryContext(ctx, `
-		SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-		 WHERE n.nspname = current_schema() AND c.relkind = 'r'
-		   AND c.relname ~ '^vehicle_state_y[0-9]{4}_[0-9]{2}_full$'`)
+	tables, err := thinnedCopies(ctx, tx)
 	if err != nil {
-		return err
-	}
-	var tables []string
-	for rows.Next() {
-		var t string
-		if err := rows.Scan(&t); err != nil {
-			rows.Close()
-			return err
-		}
-		tables = append(tables, t)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return err
 	}
 	for _, t := range tables {
@@ -493,6 +478,65 @@ func deleteFromThinnedCopiesBeforeTx(ctx context.Context, tx *sql.Tx, uid uuid.U
 		}
 	}
 	return nil
+}
+
+// thinnedCopies lists the full copies sample thinning keeps detached.
+func thinnedCopies(ctx context.Context, q interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `
+		SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		 WHERE n.nspname = current_schema() AND c.relkind = 'r'
+		   AND c.relname ~ '^vehicle_state_y[0-9]{4}_[0-9]{2}_full$'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var tables []string
+	for rows.Next() {
+		var t string
+		if err := rows.Scan(&t); err != nil {
+			return nil, err
+		}
+		tables = append(tables, t)
+	}
+	return tables, rows.Err()
+}
+
+// What dates a row of the undo copies: the copied row's own time, else when it was copied.
+const (
+	deletedBackupAt = `CASE WHEN COALESCE(row->>'started_at', row->>'at', row->>'created_at') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9:.]+(Z|[+-][0-9]{2}(:?[0-9]{2})?)?$'
+		THEN COALESCE(row->>'started_at', row->>'at', row->>'created_at')::timestamptz ELSE deleted_at END`
+	cappedBackupAt = `CASE WHEN row->>'started_at' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9:.]+(Z|[+-][0-9]{2}(:?[0-9]{2})?)?$'
+		THEN (row->>'started_at')::timestamptz ELSE capped_at END`
+)
+
+// OldestHistory is when the oldest thing "delete my history before X" deletes is from, the zero time when there is none. It tells whether such a
+// delete whose answer never came has finished, so it reads everything the delete covers, archived months and thinning's full copies included: a table
+// added to DeleteUserHistoryBefore goes here too.
+func OldestHistory(ctx context.Context, d *sql.DB, uid uuid.UUID) (time.Time, error) {
+	copies, err := thinnedCopies(ctx, d)
+	if err != nil {
+		return time.Time{}, err
+	}
+	parts := []string{
+		`(SELECT min(started_at) FROM drives WHERE user_id = $1)`,
+		`(SELECT min(started_at) FROM charges WHERE user_id = $1)`,
+		`(SELECT min(at) FROM vehicle_state WHERE user_id = $1)`,
+		`(SELECT min(month)::timestamp AT TIME ZONE 'UTC' FROM archive_months WHERE user_id = $1)`,
+		`(SELECT min(started_at) FROM rivian_receipts WHERE user_id = $1)`,
+		`(SELECT min(` + deletedBackupAt + `) FROM charges_deleted_backup WHERE user_id = $1)`,
+		`(SELECT min(` + cappedBackupAt + `) FROM charges_capped_backup WHERE user_id = $1)`,
+		`(SELECT min(started_at) FROM trip_plan_links WHERE user_id = $1)`,
+		`(SELECT min(created_at) FROM push_notifications WHERE user_id = $1)`,
+		`(SELECT min(episode_started_at) FROM left_open_alerts WHERE user_id = $1)`,
+	}
+	for _, t := range copies {
+		parts = append(parts, `(SELECT min(at) FROM "`+t+`" WHERE user_id = $1)`) // a catalog name that matches thinnedCopies' pattern
+	}
+	var at sql.NullTime
+	err = d.QueryRowContext(ctx, `SELECT LEAST(`+strings.Join(parts, ", ")+`)`, uid).Scan(&at)
+	return at.Time, err
 }
 
 // DeleteUserHistoryBefore removes the per-time history that hangs off charges and drives without a foreign key (or outlives them) and
@@ -510,12 +554,8 @@ func DeleteUserHistoryBefore(ctx context.Context, d *sql.DB, uid uuid.UUID, cuto
 	defer tx.Rollback() //nolint:errcheck // no-op after Commit
 	for _, q := range []string{
 		`DELETE FROM rivian_receipts WHERE user_id = $1 AND started_at < $2`,
-		`DELETE FROM charges_deleted_backup WHERE user_id = $1
-		   AND CASE WHEN COALESCE(row->>'started_at', row->>'at', row->>'created_at') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9:.]+(Z|[+-][0-9]{2}(:?[0-9]{2})?)?$'
-		            THEN COALESCE(row->>'started_at', row->>'at', row->>'created_at')::timestamptz ELSE deleted_at END < $2`,
-		`DELETE FROM charges_capped_backup WHERE user_id = $1
-		   AND CASE WHEN row->>'started_at' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9:.]+(Z|[+-][0-9]{2}(:?[0-9]{2})?)?$'
-		            THEN (row->>'started_at')::timestamptz ELSE capped_at END < $2`,
+		`DELETE FROM charges_deleted_backup WHERE user_id = $1 AND ` + deletedBackupAt + ` < $2`,
+		`DELETE FROM charges_capped_backup WHERE user_id = $1 AND ` + cappedBackupAt + ` < $2`,
 		`DELETE FROM trip_plan_links WHERE user_id = $1 AND started_at < $2`,
 		`DELETE FROM push_notifications WHERE user_id = $1 AND created_at < $2`,
 		`DELETE FROM left_open_alerts WHERE user_id = $1 AND episode_started_at < $2`,

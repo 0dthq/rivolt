@@ -597,29 +597,38 @@ func handleExport(d Deps) http.HandlerFunc {
 			http.Error(w, "format must be zip or json", http.StatusBadRequest)
 			return
 		}
-		now := time.Now().UTC()
-		e, err := loadExport(r.Context(), d, uid, now)
-		if err != nil {
-			http.Error(w, "export: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		stamp := now.Format("20060102-150405")
-		w.Header().Set("Cache-Control", "no-store")
-		if format == "json" {
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Content-Disposition", `attachment; filename="rivolt-export-`+stamp+`.json"`)
-			if err := writeExportJSON(w, e); err != nil {
-				panic(http.ErrAbortHandler)
-			}
-			return
-		}
-		w.Header().Set("Content-Type", "application/zip")
-		w.Header().Set("Content-Disposition", `attachment; filename="rivolt-export-`+stamp+`.zip"`)
-		if err := writeExportZip(w, e); err != nil {
-			// Headers are gone; abort so the client sees a truncated
-			// download as a failure, not a short valid file.
+		serveExport(d, w, r, uid, format, nil)
+	}
+}
+
+// serveExport writes the account's export as a download; format is "zip" or "json". ready, when set, runs once the data is read, before any of it
+// is sent.
+func serveExport(d Deps, w http.ResponseWriter, r *http.Request, uid uuid.UUID, format string, ready func()) {
+	now := time.Now().UTC()
+	e, err := loadExport(r.Context(), d, uid, now)
+	if err != nil {
+		http.Error(w, "export: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if ready != nil {
+		ready()
+	}
+	stamp := now.Format("20060102-150405")
+	w.Header().Set("Cache-Control", "no-store")
+	if format == "json" {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Disposition", `attachment; filename="rivolt-export-`+stamp+`.json"`)
+		if err := writeExportJSON(w, e); err != nil {
 			panic(http.ErrAbortHandler)
 		}
+		return
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", `attachment; filename="rivolt-export-`+stamp+`.zip"`)
+	if err := writeExportZip(w, e); err != nil {
+		// Headers are gone; abort so the client sees a truncated
+		// download as a failure, not a short valid file.
+		panic(http.ErrAbortHandler)
 	}
 }
 

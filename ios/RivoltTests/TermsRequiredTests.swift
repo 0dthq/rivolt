@@ -95,7 +95,7 @@ final class TermsRequiredTests: XCTestCase {
         XCTAssertEqual(UserFacingError.words(APIError.server(status: 403, message: "nope")), "This server doesn't allow that from the app.")
         XCTAssertEqual(ChargingRatesModel.saveError(err), .termsRequired)
         let words = [TermsUpdated.newTitle, TermsUpdated.updatedTitle, TermsUpdated.newExplanation, TermsUpdated.updatedExplanation,
-                     TermsUpdated.agree, TermsUpdated.saveFailed, TermsUpdated.webFallback].joined(separator: " ")
+                     TermsUpdated.agree, TermsUpdated.problem(URLError(.timedOut)), TermsUpdated.export, TermsUpdated.delete].joined(separator: " ")
         for banned in ["OK", "Normal", "safe", "secure", "towing", "metered", "exact", "measured", "nofficial"] {
             XCTAssertFalse(words.contains(banned), banned)
         }
@@ -172,7 +172,7 @@ final class TermsRequiredTests: XCTestCase {
         Theme.registerFonts()
         for (scheme, before, agreed, failed) in [(ColorScheme.light, String?.none, false, false), (.dark, nil, true, false), (.light, "2026-10-17", false, true), (.dark, "2026-10-17", true, true)] {
             let view = TermsUpdatedContent(server: URL(string: "https://rivolt.dev/")!, version: "2026-10-23", acceptedBefore: before,
-                                           agreed: .constant(agreed), failed: failed, onRead: { _ in }, onContinue: {})
+                                           agreed: .constant(agreed), problem: failed ? TermsUpdated.problem(URLError(.timedOut)) : nil, onRead: { _ in }, onContinue: {})
                 .frame(width: 393).background(Theme.background).environment(\.colorScheme, scheme)
             let r = ImageRenderer(content: view)
             r.scale = 2
@@ -193,11 +193,11 @@ final class TermsRequiredTests: XCTestCase {
 }
 
 final class TermsUpdatedExtrasTests: XCTestCase {
-    func testTheScreenNamesTheVersionAndKeepsExportAndDeleteOnTheWeb() {
+    func testTheScreenNamesTheVersionAndSaysWhyItCouldNotSave() {
         XCTAssertEqual(TermsUpdated.updatedOn("2026-10-23"), "Terms updated 2026-10-23")
         XCTAssertNil(TermsUpdated.updatedOn(nil))
         XCTAssertNil(TermsUpdated.updatedOn(""))
-        XCTAssertEqual(TermsUpdated.dataURL(URL(string: "https://rivolt.dev")!).absoluteString, "https://rivolt.dev/settings?tab=data")
-        XCTAssertEqual(TermsUpdated.dataLine, "Export or delete your data")
+        XCTAssertEqual(TermsUpdated.problem(APIError.server(status: 403, message: "app_write_denied")), StepUpWords.needsNewerServer)
+        XCTAssertEqual(TermsUpdated.problem(URLError(.notConnectedToInternet)), "Couldn't save that. You're offline. Check your connection and try again.")
     }
 }

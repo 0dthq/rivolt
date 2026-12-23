@@ -86,6 +86,9 @@ var gatedRoutes = [][2]string{
 var openRoutes = [][2]string{
 	{"POST", "/api/terms/accept"},
 	{"GET", "/api/export"},
+	{"POST", "/api/app/export"},
+	{"POST", "/api/auth/app/stepup"},
+	{"GET", stepUpStartPath},
 	{"GET", "/api/data/backup"},
 	{"DELETE", "/api/data/account"},
 	{"POST", "/api/auth/logout"},

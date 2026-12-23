@@ -222,11 +222,7 @@ struct SettingsView: View {
         case .export:
             NavigationLink { ExportDataView() } label: { label(row) }
         case .deleteHistory:
-            // Irreversible, so web only: it opens the web page, where the confirmation lives (the app token cannot do it).
-            VStack(alignment: .leading, spacing: 4) {
-                Link(destination: DeleteHistoryLink.url(state.serverURL)) { label(row) }
-                Text(DeleteHistoryLink.caption(state.serverURL)).themeText(.subline, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
-            }
+            NavigationLink { DeleteHistoryView() } label: { label(row) }
         case .deleteAccount:
             Button(role: .destructive) { showDelete = true } label: { label(row, color: Theme.critical) }
         case .privacy:

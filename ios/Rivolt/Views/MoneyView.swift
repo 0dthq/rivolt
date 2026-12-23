@@ -18,7 +18,7 @@ struct MoneyView: View {
     @State private var metric: MoneyContent.Metric = .cost
     @State private var savingsWhich: MoneyModel.Which = .last
     @State private var showShare = false
-    @State private var exportFile: MoneyExportFile?
+    @State private var exportFile: ShareFile?
     @State private var csvBusy = false
     @State private var csvError: String?
     @State private var plan: PlanState = .off
@@ -108,7 +108,7 @@ struct MoneyView: View {
             }
             // The CSV goes straight to the system share sheet; its temporary file goes when the sheet closes.
             .sheet(item: $exportFile, onDismiss: { exportFile?.remove() }) { file in
-                MoneyActivitySheet(file: file) { file.remove(); exportFile = nil }
+                ShareFileSheet(file: file) { file.remove(); exportFile = nil }
                     .presentationDetents([.medium, .large])
                     .followsAppearance()
             }
@@ -174,7 +174,7 @@ struct MoneyView: View {
         defer { csvBusy = false }
         do {
             let data = try await state.client.ledgerCSV(month: m.period, timeZone: TimeZone.current.identifier, vehicleID: scope)
-            exportFile = try MoneyExportFile.csv(data, month: m.period)
+            exportFile = try ShareFile.csv(data, month: m.period)
         } catch {
             if ProLimit.of(error) != nil { showPro = true; return }
             csvError = "Couldn't make the CSV. \(UserFacingError.words(error))"

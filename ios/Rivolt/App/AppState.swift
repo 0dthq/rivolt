@@ -63,10 +63,15 @@ final class AppState {
             DisplayUnits.demo = phase == .demo
         }
     }
-    /// A line the sign-in screen shows once, after the session ended in a way the person should be told about (the account deleted on the web).
+    /// A line the sign-in screen shows once, after the session ended in a way the person should be told about (the account deleted).
     private(set) var signInNotice: String?
-    /// Set when the person was sent to the web to delete the account: the next time the app is in front, it checks whether they did.
-    private var awaitingDeletion = false
+    /// When a delete of the account was sent that has had no answer yet. Kept across a launch: iOS may end the app while it waits.
+    private var awaitingDeletion: Date? {
+        get { periodDefaults.object(forKey: Self.awaitingDeletionKey) as? Date }
+        set { periodDefaults.set(newValue, forKey: Self.awaitingDeletionKey) }
+    }
+    private static let awaitingDeletionKey = "rivolt.account_delete_sent"
+    private var deletingAccount = false
     /// True while the server says the current Terms must be accepted before it answers data routes (accepted in the app, TermsUpdatedView).
     private(set) var termsRequired = false
     /// True while the account's recording is paused (the Pro-only model: `plan_phase` "paused" on `me`, or a data route's 402 `reason: paused`):
@@ -334,7 +339,12 @@ final class AppState {
                 guard phase == .bootstrapping, !Task.isCancelled else { reconnecting = nil; return }
             } catch {
                 reconnecting = nil
-                if phase == .bootstrapping { phase = .loggedOut }
+                guard phase == .bootstrapping else { return }
+                if awaitingDeletion != nil, case APIError.server(401, _, _) = error {
+                    await forgetSession(notice: Self.accountProbablyDeleted)
+                } else {
+                    phase = .loggedOut
+                }
                 return
             }
         }
@@ -452,6 +462,7 @@ final class AppState {
         // The token is stored for the server the sign-in started on; if the
         // setting changed meanwhile, stay signed out of the new one.
         guard serverURL == server else { return }
+        awaitingDeletion = nil
         phase = .loggedIn(username: username)
         await refreshUnits()
         Task { await refreshDesignPreview() }
@@ -464,23 +475,50 @@ final class AppState {
         await promoted.resume()
     }
 
-    /// The person is being sent to the web page that deletes the account (Apple's 5.1.1(v) asks for a way to delete it from the app).
-    /// The app never deletes anything itself: its token can't. Coming back to the app, `recheckAfterDeletion` looks.
-    func accountDeletionStarted() { awaitingDeletion = true }
+    /// Deletes the account, confirmed with a new sign-in, and signs this phone out. If no answer comes, `recheckAfterDeletion` finds out.
+    func deleteAccount(_ proof: StepUpProof) async throws {
+        awaitingDeletion = Date()
+        deletingAccount = true
+        defer { deletingAccount = false }
+        do {
+            try await client.deleteAccount(proof: proof)
+        } catch {
+            if !DeleteAnswer.mayHaveRun(error) { awaitingDeletion = nil }
+            throw error
+        }
+        await forgetSession(notice: Self.accountDeleted)
+    }
 
-    /// After the web deletion page was opened, and the app is in front again: if the server no longer knows this session (deleting an
-    /// account ends every session), the app signs out here, forgetting what it held, and the sign-in screen says why. Any other answer
-    /// (still signed in, or the server unreachable) leaves things as they were and asks again next time.
-    func recheckAfterDeletion() async {
-        guard awaitingDeletion, case .loggedIn = phase else { return }
+    nonisolated static let accountDeleted = "Your account was deleted."
+    nonisolated static let accountProbablyDeleted = "You're signed out. Your account was probably deleted. If it was, signing in again makes a new, empty account."
+
+    enum DeletionCheck: Equatable { case gone, mayBeRunning, notDeleted }
+
+    /// After a delete of the account that got no answer (the app back in front, or Check again): a server that no longer knows this session has
+    /// deleted it, so the app signs out here and the sign-in screen says why. Never sends the delete again.
+    @discardableResult
+    func recheckAfterDeletion(now: Date = Date()) async -> DeletionCheck {
+        guard !deletingAccount, case .loggedIn = phase else { return .mayBeRunning }
+        guard let sent = awaitingDeletion else { return .notDeleted } // settled by an earlier look, such as the app coming to the front
         do {
             _ = try await readMe()
         } catch APIError.server(let status, _, _) where status == 401 {
-            awaitingDeletion = false
-            await forgetSession(notice: "Signed out. If you deleted your account, it is gone.")
+            await forgetSession(notice: Self.accountProbablyDeleted)
+            return .gone
         } catch {
-            return
+            return .mayBeRunning
         }
+        guard now.timeIntervalSince(sent) > DeleteAnswer.longestRun else { return .mayBeRunning }
+        awaitingDeletion = nil
+        return .notDeleted
+    }
+
+    /// Older history is gone (or going): every screen that shows it reads again.
+    func historyDeleted() {
+        activityMap.clear()
+        efficiency.clear()
+        chargePricingChanged()
+        extrasChanged()
     }
 
     /// Ends this phone's session without asking the server (it has already ended it): the token, the notification registration
@@ -497,6 +535,7 @@ final class AppState {
         activityMap.clear()
         efficiency.clear()
         WidgetCenter.shared.reloadAllTimelines()
+        awaitingDeletion = nil
         signInNotice = notice
         phase = .loggedOut
     }
@@ -632,6 +671,7 @@ final class AppState {
         liveActivity.attach(server: nil)
         await notifications.signedOut()
         try? await client.logout()
+        awaitingDeletion = nil
         try? tokens.deleteToken(for: serverURL)
         // The widgets forget the truck and its last numbers with the session; the map forgets its token and cached tiles.
         WidgetStore().clear()

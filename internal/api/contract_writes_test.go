@@ -21,9 +21,7 @@ var appWritesNotCheckedByAllowlist = map[string]string{
 // appAllowedButNotYetSent lists allowlist entries (and patterns) that no app source calls today, each with why it stays. An
 // entry that the app does call fails the test, so this list shrinks as the app catches up. An allowed write nothing sends is attack
 // surface with no benefit, so each reason carries a deadline: the end of Sprint 11.
-var appAllowedButNotYetSent = map[string]string{
-	"POST /api/auth/app/stepup": "the app's export, delete and account actions use it, in the next pull request; until a purpose is in stepUpRoutes it answers 400 to all",
-}
+var appAllowedButNotYetSent = map[string]string{}
 
 // samplePaths gives the spellings a {x} in an app path can take, so the pattern rules (a UUID, a vehicle id) are exercised.
 func samplePaths(p string) []string {
@@ -60,7 +58,7 @@ func TestAppWritesAreAllowedByTheServer(t *testing.T) {
 		method, p, _ := strings.Cut(key, " ")
 		allowed := false
 		for _, sp := range samplePaths(p) {
-			allowed = allowed || appWriteAllowed(method, sp)
+			allowed = allowed || appWriteAllowed(method, sp) || stepUpRouteFor(method, sp) != nil
 		}
 		if !allowed {
 			t.Errorf("the app sends %s but the server refuses it for an app token (add it to appWrites in its own PR, or fix the app)", key)
@@ -77,6 +75,7 @@ func TestAppWritesAreAllowedByTheServer(t *testing.T) {
 	for k := range appWrites {
 		entries = append(entries, k)
 	}
+	entries = append(entries, "POST /api/app/export", "POST /api/data/delete-range", "DELETE /api/data/account") // stepUpRoutes
 	entries = append(entries, "DELETE /api/auth/sessions/{x}", "PUT /api/vehicles/{id}/profile", "PUT /api/trips/saved/{id}", "POST /api/trips/saved/{id}/link", "POST /api/trips/saved/{id}/unlink", "POST /api/trips/saved/{id}/receipt")
 	sort.Strings(entries)
 	for _, e := range entries {

@@ -69,6 +69,15 @@ final class InAppLinksUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Truck"].firstMatch.isSelected, "on the tab that shows it")
     }
 
+    func testANoticesExportLinkOpensTheExportInTheApp() {
+        let app = launch(["-uitest-money"])
+        let link = control("Export your data", in: app)
+        XCTAssertTrue(link.waitForExistence(timeout: 20), "Now shows the notice and its links")
+        link.tap()
+        XCTAssertTrue(app.buttons["export.start"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.state, .runningForeground, "still in the app")
+    }
+
     /// The plan screen a link opens (not a button of the screen under it) goes away too when the demo opens.
     func testTheDemoOpensFromThePlanSheetOfALink() {
         let app = launch(["-uitest-planner-gated", "-uitest-money"])

@@ -16,9 +16,33 @@ actor APIClient {
     /// For the trip planner calls only: a long multi-day plan takes 10-16 s on the server (Rivian's planner, day by day, then the road line),
     /// past the 15 s the rest of the surface gets. Tests that inject a session use it for both.
     private let longSession: URLSession
+    /// For an export and the two deletes: the server gives them minutes.
+    private let slowSession: URLSession
     static let requestTimeout: TimeInterval = 15
     static let longRequestTimeout: TimeInterval = 60
     static let longResourceTimeout: TimeInterval = 90
+    static let slowRequestTimeout: TimeInterval = 330
+    static let slowResourceTimeout: TimeInterval = 900
+
+    /// How long a call may take.
+    enum Patience {
+        case normal, long, slow
+        var seconds: TimeInterval {
+            switch self {
+            case .normal: return APIClient.requestTimeout
+            case .long: return APIClient.longRequestTimeout
+            case .slow: return APIClient.slowRequestTimeout
+            }
+        }
+    }
+
+    private func session(for patience: Patience) -> URLSession {
+        switch patience {
+        case .normal: return session
+        case .long: return longSession
+        case .slow: return slowSession
+        }
+    }
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
     /// The demo truck's client (see `DemoMode`): reads only, and a 401 or 403 means "not part of the demo".
@@ -47,11 +71,16 @@ actor APIClient {
         self.session = session ?? URLSession(configuration: config)
         if let session {
             self.longSession = session
+            self.slowSession = session
         } else {
             let long = config.copy() as! URLSessionConfiguration // swiftlint:disable:this force_cast
             long.timeoutIntervalForRequest = Self.longRequestTimeout
             long.timeoutIntervalForResource = Self.longResourceTimeout
             self.longSession = URLSession(configuration: long)
+            let slow = config.copy() as! URLSessionConfiguration // swiftlint:disable:this force_cast
+            slow.timeoutIntervalForRequest = Self.slowRequestTimeout
+            slow.timeoutIntervalForResource = Self.slowResourceTimeout
+            self.slowSession = URLSession(configuration: slow)
         }
 
         self.decoder = JSON.decoder()
@@ -643,7 +672,7 @@ actor APIClient {
     /// A plan for one outing. The server passes Rivian's planner through, so this can answer 401 with a `class` (Rivian needs
     /// reconnecting: `APIError.rivianReauth`), 429 (its hourly planning quota, or the server's) or a 502 on a long day.
     func planTrip(_ body: TripPlanRequest) async throws -> TripPlan {
-        try await request("POST", "/api/trips/plan", body: body, long: true)
+        try await request("POST", "/api/trips/plan", body: body, patience: .long)
     }
 
     /// The sample trips the demo offers (static, read only).
@@ -691,7 +720,7 @@ actor APIClient {
 
     /// The trip as days with a night between: each day planned from where the last ended.
     func planMultiday(_ body: TripMultidayRequest) async throws -> TripMultiday {
-        try await request("POST", "/api/trips/plan-multiday", body: body, long: true)
+        try await request("POST", "/api/trips/plan-multiday", body: body, patience: .long)
     }
 
     /// Hotels and campgrounds with a listed charger near where a day's driving budget runs out.
@@ -862,6 +891,42 @@ actor APIClient {
         }
     }
 
+    // MARK: Confirmed with a new sign-in (Auth/StepUp.swift)
+
+    struct StepUpBody: Encodable { let purpose: String; let codeChallenge: String }
+    struct ExportBody: Encodable { let format: String }
+    struct DeleteRangeBody: Encodable { let before: String; let confirm: Bool }
+    struct DeleteAccountBody: Encodable { var confirm = "delete my account" }
+
+    /// The page of a new sign-in that confirms one action, a path on this server.
+    func stepUp(purpose: String, challenge: String) async throws -> String {
+        struct Answer: Decodable { let startUrl: String }
+        let a: Answer = try await request("POST", "/api/auth/app/stepup", body: StepUpBody(purpose: purpose, codeChallenge: challenge))
+        return a.startUrl
+    }
+
+    /// The account's data as one file ("zip" or "json").
+    func exportData(format: String, proof: StepUpProof) async throws -> Data {
+        try await send("POST", "/api/app/export", body: ExportBody(format: format), patience: .slow, proof: proof).0
+    }
+
+    /// Deletes what was recorded before the first of a month ("2026-07"). With no proof the server only looks at the request, and refuses.
+    func deleteHistory(before month: String, proof: StepUpProof?) async throws -> DeletedHistory {
+        try await request("POST", "/api/data/delete-range", body: DeleteRangeBody(before: month, confirm: true), patience: .slow, proof: proof)
+    }
+
+    /// When the oldest drive, charge or sample is from; nil with none.
+    func oldestData() async throws -> Date? {
+        struct Answer: Decodable { let oldest: Date? }
+        let a: Answer = try await request("GET", "/api/data/oldest")
+        return a.oldest
+    }
+
+    /// Deletes the account. With no proof the server only looks at the request, and refuses.
+    func deleteAccount(proof: StepUpProof?) async throws {
+        let _: Empty = try await request("DELETE", "/api/data/account", body: DeleteAccountBody(), patience: .slow, proof: proof)
+    }
+
     // MARK: - Core
 
     private struct Empty: Decodable {}
@@ -871,9 +936,10 @@ actor APIClient {
         _ path: String,
         body: (any Encodable)? = nil,
         authenticated: Bool = true,
-        long: Bool = false
+        patience: Patience = .normal,
+        proof: StepUpProof? = nil
     ) async throws -> Response {
-        let (data, _) = try await send(method, path, body: body, authenticated: authenticated, long: long)
+        let (data, _) = try await send(method, path, body: body, authenticated: authenticated, patience: patience, proof: proof)
         if Response.self == Empty.self {
             // swiftlint:disable:next force_cast
             return Empty() as! Response
@@ -891,7 +957,8 @@ actor APIClient {
         _ path: String,
         body: (any Encodable)? = nil,
         authenticated: Bool = true,
-        long: Bool = false
+        patience: Patience = .normal,
+        proof: StepUpProof? = nil
     ) async throws -> (Data, HTTPURLResponse) {
         if demo, method != "GET", method != "HEAD" {
             throw APIError.transport(APIError.demoReadOnly)
@@ -902,7 +969,7 @@ actor APIClient {
         var req = URLRequest(url: url)
         req.httpMethod = method
         // Explicit on both, so the limit a call gets is on the request itself (and testable), whatever session carried it.
-        req.timeoutInterval = long ? Self.longRequestTimeout : Self.requestTimeout
+        req.timeoutInterval = patience.seconds
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         // Which build of the app this is (the number only, nothing about the device or the person): the server counts requests by build, so it can tell
         // which builds are still in use before it changes what an old one depends on.
@@ -910,6 +977,7 @@ actor APIClient {
         if authenticated, let token = try tokens.token(for: baseURL) {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
+        if let proof { req.setValue(proof.headerValue, forHTTPHeaderField: StepUpProof.header) }
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             if let raw = body as? RawJSONBody {
@@ -918,7 +986,7 @@ actor APIClient {
                 req.httpBody = try encoder.encode(AnyEncodable(body))
             }
         }
-        let (data, resp) = try await (long ? longSession : session).data(for: req)
+        let (data, resp) = try await session(for: patience).data(for: req)
         guard let http = resp as? HTTPURLResponse else {
             throw APIError.transport("not an HTTP response")
         }
@@ -958,6 +1026,13 @@ actor APIClient {
         }
         return (data, http)
     }
+}
+
+/// What a delete of older history removed.
+struct DeletedHistory: Decodable, Equatable {
+    let drives: Int
+    let charges: Int
+    let samples: Int
 }
 
 enum APIError: LocalizedError {

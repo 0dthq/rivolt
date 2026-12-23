@@ -24,6 +24,12 @@ final class AppLinkTests: XCTestCase {
         XCTAssertEqual(of("mailto:help@example.com?subject=x"), .mail("help@example.com"))
     }
 
+    func testTheNoticesSettingsLinksOpenTheAppsOwnScreens() {
+        XCTAssertEqual(of("https://rivolt.example/settings#export"), .settings(.export))
+        XCTAssertEqual(of("https://rivolt.example/settings?tab=data#delete-history"), .settings(.deleteHistory))
+        XCTAssertEqual(of("https://other.example/settings#export"), .web(URL(string: "https://other.example/settings#export")!))
+    }
+
     func testWhatTheAppHasNoScreenForIsLeftToTheSystem() {
         for s in ["https://rivolt.example/settings", "https://rivolt.example/terms/latest", "https://rivolt.example/terms/2026-1-3", "mailto:", "tel:5550100", "app-settings:x"] {
             XCTAssertEqual(of(s), .system, s)

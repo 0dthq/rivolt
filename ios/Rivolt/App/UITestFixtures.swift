@@ -24,6 +24,9 @@ enum UITestLaunch {
     /// left) or "paused" (every own-data route answers 402 pro_required, reason paused, as the server's paused gate does; the live trip links list answers).
     static let planPhaseVariable = "RIVOLT_UITEST_PLAN_PHASE"
 
+    /// The two deletes behind a new sign-in get no answer ("noanswer"): the connection drops after the app has sent one.
+    static let stepUpVariable = "RIVOLT_UITEST_STEPUP"
+
     /// The directories to answer from, or nil on a normal launch.
     static var directories: [URL]? {
         guard let raw = ProcessInfo.processInfo.environment[variable], !raw.isEmpty else { return nil }
@@ -42,6 +45,11 @@ enum UITestLaunch {
         defaults.set("https://uitest.invalid", forKey: "rivolt.server_url")
         return AppState(tokens: FixtureTokens(), defaults: defaults, session: URLSession(configuration: config))
     }
+}
+
+/// The browser of a UI test: the person signed in and said yes.
+struct FixtureAuthenticator: WebAuthenticator {
+    func authenticate(start: URL, callback: SignInCallback) async throws -> URL { URL(string: "rivolt://auth?code=\(String(repeating: "a", count: 43))")! }
 }
 
 /// A session that is always there, for one made-up server.
@@ -452,6 +460,24 @@ final class FixtureURLProtocol: URLProtocol {
         return nil
     }
 
+    /// The sign-in that confirms an action, and the actions: refused with no proof, as the server does. A nil status is a dropped connection.
+    /// (By path components, not spelled as a path: see startLoading.)
+    private func stepUpAnswer(method: String, url: URL) -> (Int?, Data)? {
+        let c = Array(url.pathComponents.suffix(2))
+        if method == "POST", c == ["app", "stepup"] { return (200, Data(#"{"start_url":"/start"}"#.utf8)) }
+        if method == "GET", c == ["data", "oldest"] { return (200, Data(#"{"oldest":null}"#.utf8)) }
+        let answer: Data
+        switch (method, c) {
+        case ("POST", ["app", "export"]): answer = Data([0x50, 0x4B, 5, 6] + [UInt8](repeating: 0, count: 18)) // a zip with nothing in it
+        case ("POST", ["data", "delete-range"]): answer = Data(#"{"drives":12,"charges":1,"samples":3400}"#.utf8)
+        case ("DELETE", ["data", "account"]): answer = Data()
+        default: return nil
+        }
+        guard request.value(forHTTPHeaderField: StepUpProof.header) != nil else { return (403, Data(#"{"error":"step_up_required"}"#.utf8)) }
+        if ProcessInfo.processInfo.environment[UITestLaunch.stepUpVariable] == "noanswer" { return (nil, Data()) }
+        return (answer.isEmpty ? 204 : 200, answer)
+    }
+
     override func startLoading() {
         guard let url = request.url else { return }
         let method = request.httpMethod ?? "GET"
@@ -468,6 +494,10 @@ final class FixtureURLProtocol: URLProtocol {
                 body = out
             }
             answer = corridorLayers(body: body)
+        } else if let (status, body) = stepUpAnswer(method: method, url: url) {
+            guard let status else { client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost)); return }
+            failed = status
+            answer = body
         } else if ProcessInfo.processInfo.environment[UITestLaunch.termsVariable] != nil, method == "POST", url.lastPathComponent == "accept", url.deletingLastPathComponent().lastPathComponent == "terms" {
             Self.termsAccepted = true
             answer = Data(#"{"ok":true,"terms":{"current":"2026-10-23","accepted":"2026-10-23","accepted_at":"2026-12-11T12:00:00Z","required":false}}"#.utf8)

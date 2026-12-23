@@ -6,6 +6,8 @@ import SwiftUI
 /// rivolt.dev web login be reused; the server's consent page asks either way.
 struct SystemWebAuthenticator: WebAuthenticator {
     let session: WebAuthenticationSession
+    /// `.ephemeral` to confirm an action (StepUpFlow): a sign-in that shares no cookies with the person's browser.
+    var browser: WebAuthenticationSession.BrowserSession = .shared
 
     func authenticate(start: URL, callback: SignInCallback) async throws -> URL {
         let listen: ASWebAuthenticationSession.Callback
@@ -18,7 +20,7 @@ struct SystemWebAuthenticator: WebAuthenticator {
             return try await session.authenticate(
                 using: start,
                 callback: listen,
-                preferredBrowserSession: .shared,
+                preferredBrowserSession: browser,
                 additionalHeaderFields: [:]
             )
         } catch {

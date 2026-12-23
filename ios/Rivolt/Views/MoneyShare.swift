@@ -322,17 +322,34 @@ struct MoneyShareSheet: View {
 }
 
 /// A file for the iOS share sheet, in its own temporary folder, removed when the sheet closes.
-struct MoneyExportFile: Identifiable {
+struct ShareFile: Identifiable {
     let url: URL
     var id: URL { url }
 
-    /// Writes the CSV as "rivolt-statement-2026-10.csv", the web's download name.
-    static func csv(_ data: Data, month: String) throws -> MoneyExportFile {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("money-export-\(UUID().uuidString)", isDirectory: true)
+    private static let prefix = "rivolt-share-"
+
+    private static func write(_ data: Data, name: String) throws -> ShareFile {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(prefix + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("rivolt-statement-\(month).csv")
+        let url = dir.appendingPathComponent(name)
         try data.write(to: url, options: [.atomic, .completeFileProtection])
-        return MoneyExportFile(url: url)
+        return ShareFile(url: url)
+    }
+
+    /// Writes the CSV as "rivolt-statement-2026-10.csv", the web's download name.
+    static func csv(_ data: Data, month: String) throws -> ShareFile { try write(data, name: "rivolt-statement-\(month).csv") }
+
+    /// The account's export, "rivolt-export-2026-10-05.zip".
+    static func export(_ data: Data, format: ExportFormat, now: Date = Date()) throws -> ShareFile {
+        try write(data, name: "rivolt-export-\(now.formatted(.iso8601.year().month().day())).\(format.rawValue)")
+    }
+
+    /// Files whose sheet never closed (the app was ended while it was open): removed at the next launch.
+    static func removeLeftovers() {
+        let fm = FileManager.default
+        for dir in (try? fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil)) ?? [] where dir.lastPathComponent.hasPrefix(prefix) {
+            try? fm.removeItem(at: dir)
+        }
     }
 
     func remove() {
@@ -341,8 +358,8 @@ struct MoneyExportFile: Identifiable {
 }
 
 /// The system share sheet for a file (Save to Files, AirDrop, Mail, Numbers…).
-struct MoneyActivitySheet: UIViewControllerRepresentable {
-    let file: MoneyExportFile
+struct ShareFileSheet: UIViewControllerRepresentable {
+    let file: ShareFile
     let onDone: () -> Void
 
     func makeUIViewController(context: Context) -> UIActivityViewController {

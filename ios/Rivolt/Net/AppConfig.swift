@@ -14,6 +14,9 @@ struct AppConfig: Decodable, Equatable {
     /// (the app tells monthly from yearly by each product's period). Absent unless purchases are set up: then there is no buy button.
     var iap: IAP? = nil
 
+    /// What the app may do here after a new sign-in (`StepUpAction`). Absent on a server that predates it.
+    var stepUp: [String]? = nil
+
     struct IAP: Decodable, Equatable {
         let environment: String
         let products: [String]

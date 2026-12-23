@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The three screens behind the account menu's "Home location", "Vehicle profile" and "Export your data". They share the look of
 /// Charging rates: a sheet with a Done button over a themed page.
-private struct SettingsSheet<Content: View>: View {
+struct SettingsSheet<Content: View>: View {
     let title: String
     @ViewBuilder var content: Content
     @Environment(\.dismiss) private var dismiss
@@ -261,27 +261,6 @@ struct VehicleProfileForm: View {
                 .padding(.horizontal, 3 * Theme.unit).frame(minHeight: 44)
                 .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.radiusInner, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Theme.radiusInner, style: .continuous).strokeBorder(Theme.borderStrong, lineWidth: 1))
-        }
-    }
-}
-
-// MARK: Export
-
-/// Export is a download of everything the account holds, so it stays on the web, where it is behind the person's own sign-in:
-/// the app's token can't pull it (the server refuses it, by design).
-struct ExportDataView: View {
-    @Environment(AppState.self) private var state
-
-    static func url(server: URL) -> URL? { URL(string: "/settings?tab=data", relativeTo: server)?.absoluteURL }
-
-    var body: some View {
-        SettingsSheet(title: "Export your data") {
-            Text("Download everything Rivolt holds for you as a zip of CSV files or a full backup. It opens on the web, in your browser, where you're signed in as yourself; the app can't download it for you.")
-                .themeText(.value, color: Theme.textBody).fixedSize(horizontal: false, vertical: true)
-            if let url = Self.url(server: state.serverURL) {
-                Link(destination: url) { Text("Open Data settings on the web").frame(maxWidth: .infinity) }
-                    .buttonStyle(ThemeButtonStyle())
-            }
         }
     }
 }

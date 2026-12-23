@@ -61,7 +61,10 @@ var compatRetiredRoutes = map[string]string{
 func requestFixtureTargets() map[string]any {
 	return map[string]any{
 		"app_token_body.json":           &appTokenRequest{},
+		"app_export.json":               &appExportRequest{},
 		"apply_rate.json":               &applyRateRequest{},
+		"delete_range.json":             &deleteRangeRequest{},
+		"stepup_begin.json":             &stepUpRequest{},
 		"charging_rates_patch.json":     &chargingRatePatch{},
 		"corridor_layers_plain.json":    &corridorLayersRequest{},
 		"corridor_layers_settings.json": &corridorLayersRequest{},

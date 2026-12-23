@@ -84,8 +84,11 @@ var routeClasses = map[string]windowClass{
 	"POST /api/billing/stripe/webhook":      {"exempt", "Stripe calls it with a signed event: it writes the entitlement table, returns no history"},
 	"POST /api/data/delete-range":           {"exempt", "delete everything before a month, for rows outside the free window: " + always},
 
+	"GET /api/data/oldest": {"exempt", "one date, when the oldest data is from, so a delete of it can be checked; no rows: " + always},
+
 	// Exempt, with reasons.
 	"GET /api/export":                             {"exempt", always + ": the complete account export"},
+	"POST /api/app/export":                        {"exempt", always + ": the complete account export, for the iPhone app"},
 	"GET /api/data/backup":                        {"exempt", always + ": the complete backup"},
 	"POST /api/data/restore":                      {"exempt", always + ": restoring the user's own backup"},
 	"DELETE /api/data/account":                    {"exempt", always + ": account deletion"},
@@ -288,7 +291,7 @@ func TestEveryRouteIsClassified(t *testing.T) {
 // else changes in the table.
 func TestPrivacyAndExportRoutesAreAlwaysFree(t *testing.T) {
 	for _, key := range []string{
-		"GET /api/export", "GET /api/data/backup", "DELETE /api/data/account", "DELETE /api/data/sessions", "POST /api/data/delete-range", "DELETE /api/charges/{id}",
+		"GET /api/export", "POST /api/app/export", "GET /api/data/backup", "DELETE /api/data/account", "DELETE /api/data/sessions", "POST /api/data/delete-range", "DELETE /api/charges/{id}",
 	} {
 		c, ok := routeClasses[key]
 		if !ok || c.kind != "exempt" || !strings.Contains(c.why, always) {
@@ -296,7 +299,7 @@ func TestPrivacyAndExportRoutesAreAlwaysFree(t *testing.T) {
 		}
 	}
 	for _, rt := range apiRoutes(t) {
-		if (rt.route == "/api/export" || strings.HasPrefix(rt.route, "/api/data/")) && rt.windowed {
+		if (rt.route == "/api/export" || rt.route == "/api/app/export" || strings.HasPrefix(rt.route, "/api/data/")) && rt.windowed {
 			t.Errorf("%s %s carries the window middleware", rt.method, rt.route)
 		}
 	}
