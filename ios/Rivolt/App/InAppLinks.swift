@@ -41,6 +41,7 @@ enum InAppLinks {
         switch row {
         case .export: return AnyView(ExportDataView())
         case .deleteHistory: return AnyView(DeleteHistoryView())
+        case .rivian: return AnyView(RivianSignInView())
         default: return nil
         }
     }
