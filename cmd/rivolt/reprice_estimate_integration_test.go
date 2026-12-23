@@ -239,3 +239,98 @@ func TestRepriceEstimate(t *testing.T) {
 	}
 	refused("network confirmed")
 }
+
+// reprice --estimate-older: the approved digest is the older list's only, what an apply stores for a charge from before the report (its last
+// second included), and a restore that puts every column but updated_at back.
+func TestRepriceOlderApplyAndRestore(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	dsn := testpg.DSN(ctx, t)
+	pool, err := db.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	url, lat, lon := serveOneStation(t, map[string]any{"@id": "nrel/1", "name": "Mall", "ev_network": "eVgo Network", "dcfc_count": 4})
+	t.Setenv("DATABASE_URL", dsn)
+	t.Setenv("RIVOLT_REPAIR_DATABASE_URL", "")
+	t.Setenv("RIVOLT_TILES_BASE_URL", url)
+	uid, err := db.EnsureUser(ctx, pool, "older")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vehicle := func(name string) (id uuid.UUID) {
+		if err := pool.QueryRowContext(ctx, `INSERT INTO vehicles (user_id, rivian_vehicle_id) VALUES ($1, $2) RETURNING id`, uid, name).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	one, other := vehicle("veh-older-1"), vehicle("veh-older-2") // two: one vehicle's charges can't overlap
+	add := func(veh uuid.UUID, at time.Time) (id string) {
+		if err := pool.QueryRowContext(ctx, `
+			INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, source, energy_added_kwh, max_power_kw, lat, lon)
+			VALUES ($1, $2, $3, $4, $5, 'live', 50, 150, $6, $7) RETURNING id`,
+			uid, veh, uuid.NewString(), at, at.Add(30*time.Minute), lat, lon).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	row := func(id string) (s string) {
+		if err := pool.QueryRowContext(ctx, `SELECT (to_jsonb(c) - 'updated_at')::text FROM charges c WHERE id = $1`, id).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	old := add(one, time.Date(2026, 7, 4, 12, 0, 0, 0, time.UTC))
+	edge := add(one, time.Date(2026, 9, 30, 23, 59, 59, 0, time.UTC))
+	in := add(other, time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC))
+	ids := filepath.Join(t.TempDir(), "ids")
+	if err := os.WriteFile(ids, []byte(old+"\n"+edge+"\n"+in+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	was := map[string]string{old: row(old), edge: row(edge), in: row(in)}
+	label := "user-" + uid.String()[:8]
+	base := []string{"--detect", "--estimate", "--ids", ids}
+	olderArgs := append(append([]string{}, base...), "--estimate-older", label)
+	code, out := reprice(t, olderArgs...)
+	digest := regexp.MustCompile(`re-price digest: ([0-9a-f]{64})`).FindStringSubmatch(out)
+	if code != 0 || digest == nil || strings.Count(out, "(charge is older)") != 2 {
+		t.Fatalf("dry run: exit %d, want a digest and 2 older charges\n%s", code, out)
+	}
+	backup := filepath.Join(t.TempDir(), "backup.csv")
+	w := []string{"--apply", "--backup", backup, "--expect-sha", digest[1]}
+	if code, out := reprice(t, append(append([]string{}, base...), "--expect-sha", digest[1])...); code != 1 {
+		t.Errorf("a dry run without the flag against the older digest: exit %d, want 1\n%s", code, out)
+	}
+	if code, _ := reprice(t, append(append([]string{}, base...), w...)...); code != 1 {
+		t.Errorf("apply without the flag against the older digest: exit %d, want 1", code)
+	}
+	for id, s := range was {
+		if row(id) != s {
+			t.Errorf("the refused apply changed a row:\n%s\n%s", s, row(id))
+		}
+	}
+	if code, out := reprice(t, append(append([]string{}, olderArgs...), w...)...); code != 0 {
+		t.Fatalf("apply: %d\n%s", code, out)
+	}
+	for _, id := range []string{old, edge, in} {
+		var got string
+		if err := pool.QueryRowContext(ctx, `SELECT concat_ws(' ', round(cost,2), round(price_per_kwh,3), currency, cost_source, network, estimate_month, estimate_url, network_state) FROM charges WHERE id=$1`, id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != "31.80 0.636 USD observed_estimate EVgo 2026-10 https://dcfctracker.com/reports/evgo estimated" {
+			t.Errorf("stored %q", got)
+		}
+	}
+	if code, out := reprice(t, "--restore-csv", backup); code != 0 || strings.Contains(out, "would refuse") {
+		t.Errorf("restore dry: %d\n%s", code, out)
+	}
+	if code, out := reprice(t, "--restore-csv", backup, "--apply"); code != 0 {
+		t.Errorf("restore: %d\n%s", code, out)
+	}
+	for id, s := range was {
+		if row(id) != s {
+			t.Errorf("not restored:\n%s\n%s", s, row(id))
+		}
+	}
+}
