@@ -259,11 +259,14 @@ func TestRepriceOlderApplyAndRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var veh uuid.UUID
-	if err := pool.QueryRowContext(ctx, `INSERT INTO vehicles (user_id, rivian_vehicle_id) VALUES ($1, 'veh-older') RETURNING id`, uid).Scan(&veh); err != nil {
-		t.Fatal(err)
+	vehicle := func(name string) (id uuid.UUID) {
+		if err := pool.QueryRowContext(ctx, `INSERT INTO vehicles (user_id, rivian_vehicle_id) VALUES ($1, $2) RETURNING id`, uid, name).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
 	}
-	add := func(at time.Time) (id string) {
+	one, other := vehicle("veh-older-1"), vehicle("veh-older-2") // two: one vehicle's charges can't overlap
+	add := func(veh uuid.UUID, at time.Time) (id string) {
 		if err := pool.QueryRowContext(ctx, `
 			INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, source, energy_added_kwh, max_power_kw, lat, lon)
 			VALUES ($1, $2, $3, $4, $5, 'live', 50, 150, $6, $7) RETURNING id`,
@@ -278,9 +281,9 @@ func TestRepriceOlderApplyAndRestore(t *testing.T) {
 		}
 		return s
 	}
-	old := add(time.Date(2026, 7, 4, 12, 0, 0, 0, time.UTC))
-	edge := add(time.Date(2026, 9, 30, 23, 59, 59, 0, time.UTC))
-	in := add(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC))
+	old := add(one, time.Date(2026, 7, 4, 12, 0, 0, 0, time.UTC))
+	edge := add(one, time.Date(2026, 9, 30, 23, 59, 59, 0, time.UTC))
+	in := add(other, time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC))
 	ids := filepath.Join(t.TempDir(), "ids")
 	if err := os.WriteFile(ids, []byte(old+"\n"+edge+"\n"+in+"\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -296,8 +299,16 @@ func TestRepriceOlderApplyAndRestore(t *testing.T) {
 	}
 	backup := filepath.Join(t.TempDir(), "backup.csv")
 	w := []string{"--apply", "--backup", backup, "--expect-sha", digest[1]}
-	if code, _ := reprice(t, append(append([]string{}, base...), w...)...); code != 1 || row(old) != was[old] {
-		t.Errorf("apply without the flag against the older digest: exit %d", code)
+	if code, out := reprice(t, append(append([]string{}, base...), "--expect-sha", digest[1])...); code != 1 {
+		t.Errorf("a dry run without the flag against the older digest: exit %d, want 1\n%s", code, out)
+	}
+	if code, _ := reprice(t, append(append([]string{}, base...), w...)...); code != 1 {
+		t.Errorf("apply without the flag against the older digest: exit %d, want 1", code)
+	}
+	for id, s := range was {
+		if row(id) != s {
+			t.Errorf("the refused apply changed a row:\n%s\n%s", s, row(id))
+		}
 	}
 	if code, out := reprice(t, append(append([]string{}, olderArgs...), w...)...); code != 0 {
 		t.Fatalf("apply: %d\n%s", code, out)
