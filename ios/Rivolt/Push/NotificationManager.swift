@@ -20,6 +20,8 @@ protocol PushServer: Sendable {
     func registerActivity(deviceToken: String, activityToken: String, vehicleID: String) async throws
     func endActivity(activityToken: String) async throws
     func testLiveActivity() async throws
+    func plugReminder() async throws -> PlugReminderSetting
+    func setPlugReminder(_ body: PlugReminderBody) async throws -> PlugReminderSetting
 }
 
 extension APIClient: PushServer {}
@@ -256,7 +258,16 @@ final class NotificationManager {
             back[kind] = before
             preferences = back
             switchError = "Couldn't change that switch. Try again."
+            return
         }
+        if on, kind == .plugInReminder || kind == .milestones { await storeTimeZone() }
+    }
+
+    /// The server sends the plug-in reminder and milestones only once the account has a time zone. One stored already (by the web, or another phone) stays.
+    /// A failure is not an error here: the reminder's own settings say the zone is missing, and the next launch tries again.
+    func storeTimeZone() async {
+        guard let server, let saved = try? await server.plugReminder(), !saved.timezoneStored else { return }
+        _ = try? await server.setPlugReminder(PlugReminderBody(timezone: TimeZone.current.identifier))
     }
 
     // MARK: - From iOS
@@ -294,6 +305,7 @@ final class NotificationManager {
         } catch {
             if !wasRegistered { registration = .failed("Rivolt couldn't register this iPhone. Try again.") }
         }
+        if registration == .registered, let p = preferences, p.onPlugInReminder || p.onMilestones { await storeTimeZone() }
     }
 
     /// Asks iOS for the Apple token, and says so if it never comes (no network, or the phone can't reach Apple),

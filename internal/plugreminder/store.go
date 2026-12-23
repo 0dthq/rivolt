@@ -31,7 +31,8 @@ func (s *pgSource) Candidates(ctx context.Context) ([]Candidate, error) {
 		  FROM engagement_prefs p
 		  JOIN users u ON u.id = p.user_id AND NOT u.disabled
 		 WHERE p.timezone IS NOT NULL AND p.timezone <> '' AND p.user_id <> $1
-		   AND EXISTS (SELECT 1 FROM push_subscriptions s WHERE s.user_id = p.user_id AND s.on_plug_in_reminder)`, s.skip)
+		   AND (EXISTS (SELECT 1 FROM push_subscriptions s WHERE s.user_id = p.user_id AND s.on_plug_in_reminder)
+		     OR EXISTS (SELECT 1 FROM push_apns_devices d WHERE d.user_id = p.user_id AND d.on_plug_in_reminder))`, s.skip)
 	if err != nil {
 		return nil, err
 	}

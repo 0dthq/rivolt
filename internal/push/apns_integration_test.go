@@ -12,6 +12,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -26,7 +27,9 @@ import (
 
 	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/db"
+	"github.com/apohor/rivolt/internal/engage"
 	"github.com/apohor/rivolt/internal/leaseguard"
+	"github.com/apohor/rivolt/internal/plugreminder"
 	"github.com/apohor/rivolt/internal/testpg"
 )
 
@@ -592,5 +595,149 @@ func TestDeliverMilestoneLeaseRefusalIsNotAFailure(t *testing.T) {
 	a.WithLease(nil)
 	if n, err := svc.DeliverMilestone(ctx, st, "t", "b"); err != nil || n != 1 {
 		t.Fatalf("lease held again: n=%d err=%v", n, err)
+	}
+}
+
+// An account with only the iPhone app gets the plug-in reminder: the real job, from the stored switch and zone to the call to Apple.
+func TestPlugReminderReachesAnAccountWithOnlyAnIPhone(t *testing.T) {
+	ctx, pool := apnsDB(t)
+	uid, _ := db.EnsureUserVerified(ctx, pool, "reminder-phone", "reminder-phone@x.test", "reminder-phone", true)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.ExecContext(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, _ := OpenStore(pool, uid)
+	sess := session(t, ctx, pool, uid)
+	if err := st.UpsertAPNsDevice(ctx, sess, APNsDevice{Token: tok(0), Env: EnvProduction, BundleID: "me.apoh.rivolt"}); err != nil {
+		t.Fatal(err)
+	}
+	// A zone where it is early afternoon now, so the reminder's hours are open whenever this runs. (Etc/GMT-3 is UTC+3.)
+	now := time.Now()
+	exec(`INSERT INTO engagement_prefs (user_id, timezone, plug_threshold_pct, plug_remind_at) VALUES ($1, $2, 40, '07:00')`,
+		uid, fmt.Sprintf("Etc/GMT%+d", now.UTC().Hour()-13))
+	exec(`INSERT INTO vehicles (user_id, rivian_vehicle_id) VALUES ($1, 'rv-phone')`, uid)
+	exec(`INSERT INTO vehicle_state (vehicle_id, at, user_id, battery_level_pct, lat, lon, speed_mph, shift_state, charger_status, charging_state, source)
+	      SELECT id, $2, $1, 28, 34.1613, -118.1676, 0, 'P', 'chrgr_sts_not_connected', 'charger_disconnected', 'live' FROM vehicles WHERE user_id = $1`, uid, now.Add(-time.Minute))
+
+	key, pemKey := testKey(t)
+	var hits int32
+	a := apnsServer(t, key, pemKey, func(http.ResponseWriter, *http.Request) { atomic.AddInt32(&hits, 1) })
+	svc := &Service{apns: a, logger: untimedLogger(&bytes.Buffer{})}
+	job := &plugreminder.Job{
+		Source: plugreminder.NewSource(pool, func(context.Context, uuid.UUID) (float64, float64, bool, error) { return 34.1613, -118.1676, true, nil }, uuid.Nil),
+		Engage: &engage.Engage{Store: engage.NewStore(pool)},
+		On:     func(ctx context.Context, _ uuid.UUID) (bool, error) { return st.OptedIn(ctx, "plug_in_reminder") },
+		Deliver: func(ctx context.Context, _ uuid.UUID, soc, threshold int) error {
+			_, err := svc.DeliverPlugInReminder(ctx, st, soc, threshold)
+			return err
+		},
+	}
+	sweep := func() plugreminder.Stats {
+		t.Helper()
+		s, err := job.Sweep(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if s := sweep(); s.Considered != 0 || atomic.LoadInt32(&hits) != 0 {
+		t.Fatalf("the switch is off: %+v, %d calls to Apple", s, hits)
+	}
+	yes := true
+	if ok, err := st.SetAPNsOptIns(ctx, tok(0), &yes, nil); err != nil || !ok {
+		t.Fatalf("opt-in: %v %v", ok, err)
+	}
+	if s := sweep(); s.Considered != 1 || s.Due != 1 || s.Sent != 1 || atomic.LoadInt32(&hits) != 1 {
+		t.Fatalf("the switch is on: %+v, %d calls to Apple; want one candidate and one push", s, hits)
+	}
+	if s := sweep(); s.Sent != 0 || atomic.LoadInt32(&hits) != 1 {
+		t.Errorf("a second sweep the same day: %+v, %d calls", s, hits)
+	}
+}
+
+// The live switch check counts a browser and an iPhone alike, one kind at a time, and not a phone that signed out.
+func TestOptedInCountsBrowsersAndIPhones(t *testing.T) {
+	ctx, pool := apnsDB(t)
+	uid, _ := db.EnsureUser(ctx, pool, "optedin")
+	other, _ := db.EnsureUser(ctx, pool, "optedin-other")
+	st, _ := OpenStore(pool, uid)
+	stOther, _ := OpenStore(pool, other)
+	sess := session(t, ctx, pool, uid)
+	want := func(step string, s *Store, kind string, on bool) {
+		t.Helper()
+		if got, err := s.OptedIn(ctx, kind); err != nil || got != on {
+			t.Errorf("%s: %s = %v (%v), want %v", step, kind, got, err, on)
+		}
+	}
+	yes, no := true, false
+	_ = st.UpsertAPNsDevice(ctx, sess, APNsDevice{Token: tok(0), Env: EnvProduction, BundleID: "me.apoh.rivolt"})
+	want("a phone, off", st, "milestone", false)
+	_, _ = st.SetAPNsOptIns(ctx, tok(0), nil, &yes)
+	want("a phone, on", st, "milestone", true)
+	want("a phone, the other switch", st, "plug_in_reminder", false)
+	want("another account", stOther, "milestone", false)
+	if _, err := pool.ExecContext(ctx, `UPDATE sessions SET revoked_at = now() WHERE id = $1`, sess); err != nil {
+		t.Fatal(err)
+	}
+	want("a signed-out phone", st, "milestone", false)
+	if err := st.Upsert(ctx, Subscription{Endpoint: "https://push.example/a", P256dh: "k", Auth: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = st.SetOptIns(ctx, "https://push.example/a", &yes, nil)
+	want("a browser, on", st, "plug_in_reminder", true)
+	want("a browser, the other switch", st, "milestone", false)
+	_, _ = st.SetOptIns(ctx, "https://push.example/a", &no, nil)
+	want("a browser, off", st, "plug_in_reminder", false)
+	var none *Store
+	want("no store", none, "milestone", false)
+}
+
+// The website's one-tap stop says "Turned off on all your devices": the browser and the iPhone both, for every opt-in kind, and no one else's.
+func TestSwitchOffAllReachesIPhones(t *testing.T) {
+	ctx, pool := apnsDB(t)
+	uid, _ := db.EnsureUser(ctx, pool, "stopall")
+	other, _ := db.EnsureUser(ctx, pool, "stopall-other")
+	st, _ := OpenStore(pool, uid)
+	stOther, _ := OpenStore(pool, other)
+	yes := true
+	turnOn := func(s *Store, endpoint, token string) {
+		t.Helper()
+		_, err := s.SetOptIns(ctx, endpoint, &yes, &yes)
+		_, err2 := s.SetLeftOpen(ctx, endpoint, true)
+		_, err3 := s.SetTireLow(ctx, endpoint, true)
+		_, err4 := s.SetAPNsOptIns(ctx, token, &yes, &yes)
+		_, err5 := s.SetAPNsLeftOpen(ctx, token, true)
+		_, err6 := s.SetAPNsTireLow(ctx, token, true)
+		if err := errors.Join(err, err2, err3, err4, err5, err6); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, s := range []*Store{st, stOther} {
+		endpoint := []string{"https://push.example/stop-a", "https://push.example/stop-b"}[i]
+		if err := s.Upsert(ctx, Subscription{Endpoint: endpoint, P256dh: "k", Auth: "a"}); err != nil {
+			t.Fatal(err)
+		}
+		sess := session(t, ctx, pool, []uuid.UUID{uid, other}[i])
+		if err := s.UpsertAPNsDevice(ctx, sess, APNsDevice{Token: tok(i), Env: EnvProduction, BundleID: "me.apoh.rivolt"}); err != nil {
+			t.Fatal(err)
+		}
+		turnOn(s, endpoint, tok(i))
+	}
+	// The stop's name for each kind, and the payload's.
+	kinds := [][2]string{{"plug_in_reminder", "plug_in_reminder"}, {"milestones", "milestone"}, {"left_open", "left_open"}, {"tire_low", "tire_low"}}
+	for i, k := range kinds {
+		if n, err := st.SwitchOffAll(ctx, k[0]); err != nil || n != 2 {
+			t.Fatalf("SwitchOffAll(%s) = %d, %v; want the browser and the iPhone", k[0], n, err)
+		}
+		for j, later := range kinds {
+			if on, err := st.OptedIn(ctx, later[1]); err != nil || on != (j > i) {
+				t.Errorf("after stopping %s: %s = %v (%v)", k[0], later[0], on, err)
+			}
+		}
+		if on, err := stOther.OptedIn(ctx, k[1]); err != nil || !on {
+			t.Errorf("stopping %s changed another account (%v)", k[0], err)
+		}
 	}
 }

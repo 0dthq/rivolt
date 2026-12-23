@@ -41,6 +41,33 @@ func apnsSelector(kind string, p Preferences) bool {
 	return false // test pings and anything new stay on the web until opted in here
 }
 
+// OptedIn reports whether any of the user's devices, a browser or a signed-in iPhone, has the kind on now. Kinds as in apnsSelector. A nil store
+// (no user, or push not set up) has none.
+func (s *Store) OptedIn(ctx context.Context, kind string) (bool, error) {
+	if s == nil {
+		return false, nil
+	}
+	subs, err := s.List(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, v := range subs {
+		if apnsSelector(kind, v.prefs()) {
+			return true, nil
+		}
+	}
+	devs, err := s.ListLiveAPNsDevices(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, d := range devs {
+		if apnsSelector(kind, d.Prefs) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // fanAPNs delivers p to the user's live app installs that have its kind on and
 // returns how many were accepted by Apple. The text is stored once
 // (push_notifications) and fetched by the app; Apple is sent only its id. A device

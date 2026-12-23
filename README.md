@@ -420,7 +420,7 @@ What it does today:
   the other widgets, on the Home Screen and the Lock Screen, are Pro. A widget
   that can't refresh says how old its numbers are instead of looking current.
 - **Notifications** — charging complete, software updates and anomalies, plus the
-  plug-in reminder and milestones if you turn them on in Settings on rivolt.dev.
+  plug-in reminder and milestones if you turn them on in the app.
   Apple's push service sees only your phone's push address and a generic 'Rivolt update'; the words are fetched from Rivolt when it arrives.
 
 Signing in uses a browser sheet on **rivolt.dev**, the same sign-in as the web

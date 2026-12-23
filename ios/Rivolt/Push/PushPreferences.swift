@@ -83,7 +83,7 @@ enum PushKind: CaseIterable, Identifiable {
     var help: String? {
         switch self {
         case .plugInReminder:
-            return "One notification in the evening if the truck is parked at home, unplugged, and below the level you set on the Rivolt website."
+            return "One notification in the evening if the truck is parked at home, unplugged, and below the level you choose."
         case .milestones:
             return "A notification when you pass one, like your first 1,000 miles or your 100th charge. Off until you turn it on."
         case .leftOpen:

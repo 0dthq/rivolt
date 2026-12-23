@@ -29,6 +29,21 @@ struct StatementEmailBody: Encodable {
     let timezone: String
 }
 
+/// The plug-in reminder's part of `GET /api/settings/engagement`. The server never sends the reminder until a time zone is stored.
+struct PlugReminderSetting: Decodable, Hashable {
+    let plugThresholdPct: Int
+    /// HH:MM, 24 h, in the stored zone.
+    let plugRemindAt: String
+    let timezoneStored: Bool
+}
+
+/// `PUT /api/settings/engagement`, the fields the app may send. Left out: unchanged.
+struct PlugReminderBody: Encodable, Equatable {
+    var plugThresholdPct: Int?
+    var plugRemindAt: String?
+    let timezone: String
+}
+
 /// `POST /api/charges/apply-rate`: price the past fast sessions at one network that are still estimated or unpriced at the person's saved rate.
 struct ApplyRateBody: Encodable {
     let networkSlug: String

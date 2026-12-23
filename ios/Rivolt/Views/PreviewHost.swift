@@ -9,6 +9,7 @@ struct PreviewHost: View {
         case prompt, notifications, notificationsDenied = "notifications-denied"
         case signin, signinUnavailable = "signin-unavailable"
         case notificationsTest = "notifications-test"
+        case notificationsReminder = "notifications-reminder"
         case acknowledgements
     }
 
@@ -36,6 +37,15 @@ struct PreviewHost: View {
             NotificationSettingsView(manager: .preview(authorization: .denied, registered: false))
         case .notificationsTest:
             NotificationSettingsView(manager: .preview(authorization: .authorized, registered: true, test: .sent(1)))
+        case .notificationsReminder:
+            ScrollView {
+                ThemeSection(title: "Notify me when…") {
+                    PlugReminderForm(saved: PlugReminderSetting(plugThresholdPct: 40, plugRemindAt: "20:00", timezoneStored: false),
+                                     model: SettingsCardModel(), homeSet: false, onSave: { _ in })
+                }
+                .padding(4 * Theme.unit)
+            }
+            .themePage()
         case .signin:
             LoginView().environment(AppState.preview(signIn: .available))
         case .signinUnavailable:

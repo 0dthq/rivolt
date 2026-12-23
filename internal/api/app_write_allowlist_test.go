@@ -191,6 +191,9 @@ func TestAppWriteAllowlistMatching(t *testing.T) {
 		{"POST", "/api/settings/statement-email", 403},
 		{"DELETE", "/api/settings/statement-email", 403},
 		{"PUT", "/api/settings/statement-email/", 403},
+		{"PUT", "/api/settings/engagement", 204},
+		{"POST", "/api/settings/engagement", 403},
+		{"PUT", "/api/settings/engagement/", 403},
 		// A vehicle's lease terms: save and remove, one vehicle id, nothing under it.
 		{"PUT", "/api/vehicles/01-000000001/lease", 204},
 		{"DELETE", "/api/vehicles/01-000000001/lease", 204},

@@ -64,6 +64,8 @@ func requestFixtureTargets() map[string]any {
 		"app_export.json":               &appExportRequest{},
 		"apply_rate.json":               &applyRateRequest{},
 		"delete_range.json":             &deleteRangeRequest{},
+		"plug_reminder_put.json":        &engagementPut{},
+		"plug_reminder_zone.json":       &engagementPut{},
 		"stepup_begin.json":             &stepUpRequest{},
 		"passkey_begin.json":            &passkeyBeginRequest{},
 		"passkey_finish.json":           &passkeyFinishRequest{},

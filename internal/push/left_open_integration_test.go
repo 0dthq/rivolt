@@ -60,11 +60,14 @@ func TestLeftOpenSwitchIsOptInAndOwnerOnly(t *testing.T) {
 	if got, _ := st.Get(ctx, subs[0].Endpoint); got == nil || !got.OnLeftOpen {
 		t.Errorf("re-subscribing changed the switch: %+v", got)
 	}
-	// One-tap off clears it on the browser (the iPhone has its own control).
-	if n, err := st.SwitchOffAll(ctx, "left_open"); err != nil || n != 1 {
+	// One-tap off clears it on the browser and the iPhone.
+	if n, err := st.SwitchOffAll(ctx, "left_open"); err != nil || n != 2 {
 		t.Fatalf("SwitchOffAll = %d, %v", n, err)
 	}
 	if got, _ := st.Get(ctx, subs[0].Endpoint); got.OnLeftOpen {
 		t.Error("one-tap off left it on")
+	}
+	if p, ok, _ := st.APNsPrefs(ctx, tok(0)); !ok || p.OnLeftOpen {
+		t.Error("one-tap off left it on for the iPhone")
 	}
 }
