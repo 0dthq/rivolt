@@ -51,7 +51,7 @@ func TestDescribeWebSocketErrors(t *testing.T) {
 }
 
 func TestDescribeKeepsOurFixedWebSocketText(t *testing.T) {
-	for _, err := range []error{errWSCompleted, errWSAckTimeout, errWSMuxClosed, errWSClosedBeforeAck, errWSNoConn, ErrLeaseLost, errWSUnauthenticated,
+	for _, err := range []error{errWSCompleted, errWSSubBehind, errWSAckTimeout, errWSMuxClosed, errWSClosedBeforeAck, errWSNoConn, ErrLeaseLost, errWSUnauthenticated,
 		fmt.Errorf("wrapped: %w", errWSCompleted)} {
 		if got := Describe(err); strings.HasPrefix(got, "error (") {
 			t.Errorf("%v described as %q, want its own text", err, got)

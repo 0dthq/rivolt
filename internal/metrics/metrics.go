@@ -474,9 +474,10 @@ type Metrics struct {
 	// bucket because Redis could not answer, by limiter name (a fixed set of route names, never an address or a user). Alert on a sustained
 	// rate: the limits are then up to pods x limit.
 	RateLimiterFallbackTotal *prometheus.CounterVec
-	// WebSocket "next" frames dropped because a subscription's 16-slot channel
-	// was full (a consumer stuck behind a slow database). A missed gear frame
-	// can merge or lose a drive.
+	// WebSocket "next" frames dropped because a subscription's queue was full
+	// (a consumer stuck behind a slow database). The subscription then
+	// subscribes again to re-read the current state; what changed and changed
+	// back in between is lost.
 	WSFramesDroppedTotal prometheus.Counter
 
 	// Non-transactional messages (internal/engage), by kind and outcome (sent,

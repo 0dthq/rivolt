@@ -194,7 +194,7 @@ func Describe(err error) string {
 		return fmt.Sprintf("ws dial failed (%T)", rootCause(de.cause))
 	}
 	for _, fixed := range []error{errWSServerError, errWSUnauthenticated, errWSClosedBeforeAck, errWSAckTimeout,
-		errWSMuxClosed, errWSNoConn, errWSCompleted, ErrLeaseLost} {
+		errWSMuxClosed, errWSNoConn, errWSCompleted, errWSSubBehind, ErrLeaseLost} {
 		if errors.Is(err, fixed) {
 			return fixed.Error()
 		}

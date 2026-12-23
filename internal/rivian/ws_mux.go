@@ -55,6 +55,8 @@ type wsSub struct {
 	id       string
 	framesCh chan json.RawMessage
 	errCh    chan error
+	// behind is set when a frame was dropped (deliverFrame). Only the reader goroutine touches it.
+	behind bool
 }
 
 // acquireMux returns a connected mux ready to subscribe on. If one
@@ -230,7 +232,7 @@ func (m *wsMux) subscribe(ctx context.Context, operationName, query string, vari
 	}
 	sub := &wsSub{
 		id:       uuid.NewString(),
-		framesCh: make(chan json.RawMessage, 16),
+		framesCh: make(chan json.RawMessage, wsSubBuffer),
 		errCh:    make(chan error, 1),
 	}
 	m.subs[sub.id] = sub
@@ -343,10 +345,9 @@ func (m *wsMux) receive() {
 			// keepalive; ignore.
 		case "next":
 			if sub := m.lookup(frame.ID); sub != nil {
-				// Non-blocking send so one slow consumer can't stall
-				// the whole receiver. If the channel is full we drop
-				// the frame (the next one will arrive shortly), counted
-				// and logged by deliverFrame.
+				// Non-blocking, so one slow consumer can't stall the
+				// whole receiver. A full queue ends that subscription
+				// (deliverFrame).
 				m.deliverFrame(sub, frame.Payload)
 			}
 		case "error":
