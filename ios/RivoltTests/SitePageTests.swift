@@ -28,6 +28,7 @@ final class AppLinkTests: XCTestCase {
         XCTAssertEqual(of("https://rivolt.example/settings#export"), .settings(.export))
         XCTAssertEqual(of("https://rivolt.example/settings?tab=data#delete-history"), .settings(.deleteHistory))
         XCTAssertEqual(of("https://rivolt.example/settings?tab=account#rivian"), .settings(.rivian))
+        XCTAssertEqual(of("https://rivolt.example/settings#security"), .settings(.passkeys))
         XCTAssertEqual(of("https://other.example/settings#export"), .web(URL(string: "https://other.example/settings#export")!))
     }
 

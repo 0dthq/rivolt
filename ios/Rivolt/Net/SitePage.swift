@@ -56,7 +56,8 @@ enum AppLink: Equatable {
     private static let pages: Set<String> = ["terms", "privacy", "support", "safe-to-connect", "driver-account", "r2", "credits", "moving-from-electrafi"]
 
     /// The web's anchors of the settings the app has too.
-    private static let settings: [String: SettingsLogic.Row] = ["export": .export, "delete-history": .deleteHistory, "rivian": .rivian]
+    private static let settings: [String: SettingsLogic.Row] = ["export": .export, "delete-history": .deleteHistory, "rivian": .rivian,
+                                                                "passkeys": .passkeys, "security": .passkeys]
 
     static func of(_ link: URL, server: URL) -> AppLink {
         let url = link.absoluteURL
