@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/appauth"
 	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/email"
 	"github.com/apohor/rivolt/internal/hydra"
@@ -24,7 +25,8 @@ import (
 
 // Passkeys, the HTTP side (Sprint 10; design DA-approved). Two surfaces:
 //
-//   - managing them, for a signed-in browser session: list, add (after the password is typed again), rename, delete;
+//   - managing them, for a signed-in browser session: list, add (after the password is typed again), rename, delete. The iPhone app
+//     lists, adds the same way, and deletes with a step-up (stepup_actions.go); it does not rename;
 //   - signing in on the Hydra login page: begin and finish, bound to the Hydra login challenge, ending in the same
 //     AcceptLoginRequest the password path makes.
 //
@@ -60,10 +62,9 @@ func (p *passkeyAPI) accountOf(ctx context.Context, uid uuid.UUID) (mail, displa
 }
 
 // guard is what every management route checks first: configured, a signed-in user, a browser session of their own (not an
-// admin viewing as them, not the iPhone app's token), not a cross-site request, and JSON when there is a body. appMayRead lets the
-// iPhone app's token through for a GET only, so the list shows on the phone (a passkey the owner did not add is something to spot
-// there); every route that changes a passkey passes false, and an admin viewing as the user is refused either way.
-func (p *passkeyAPI) guard(w http.ResponseWriter, r *http.Request, body, appMayRead bool) (uuid.UUID, bool) {
+// admin viewing as them), not a cross-site request, and JSON when there is a body. app says whether the iPhone app's token may use the
+// route too; an admin viewing as the user is refused either way.
+func (p *passkeyAPI) guard(w http.ResponseWriter, r *http.Request, body, app bool) (uuid.UUID, bool) {
 	if p == nil || p.Svc == nil {
 		http.NotFound(w, r)
 		return uuid.Nil, false
@@ -78,7 +79,7 @@ func (p *passkeyAPI) guard(w http.ResponseWriter, r *http.Request, body, appMayR
 		return uuid.Nil, false
 	}
 	if ref, ok := auth.SessionFromContext(r.Context()); ok && ref.Kind == sessions.KindApp || auth.ViaBearer(r.Context()) {
-		if !(appMayRead && r.Method == http.MethodGet) {
+		if !app {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "not_available_from_the_app"})
 			return uuid.Nil, false
 		}
@@ -112,7 +113,7 @@ func viewOf(c passkeys.Credential) passkeyView {
 
 // list serves GET /api/auth/passkeys.
 func (p *passkeyAPI) list(w http.ResponseWriter, r *http.Request) {
-	uid, ok := p.guard(w, r, false, true)
+	uid, ok := p.guard(w, r, false, r.Method == http.MethodGet)
 	if !ok {
 		return
 	}
@@ -130,9 +131,9 @@ func (p *passkeyAPI) list(w http.ResponseWriter, r *http.Request) {
 }
 
 // registerBegin serves POST /api/auth/passkeys/register/begin {"password": "..."}: the password is asked again, so a hijacked
-// session alone cannot add a way in.
+// session alone cannot add a way in. The same from the iPhone app: a leaked token cannot either.
 func (p *passkeyAPI) registerBegin(w http.ResponseWriter, r *http.Request) {
-	uid, ok := p.guard(w, r, true, false)
+	uid, session, ok := p.registerGuard(w, r)
 	if !ok {
 		return
 	}
@@ -153,6 +154,9 @@ func (p *passkeyAPI) registerBegin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := "passkey-reauth:" + emailLimitKey(mail)
+	if session != uuid.Nil {
+		key = "passkey-reauth-app:" + emailLimitKey(mail) // its own count: a leaked token's guesses must not lock the web's
+	}
 	if p.Failures != nil {
 		if wait := p.Failures.blocked(key); wait > 0 {
 			writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "too many attempts, try again later"})
@@ -178,7 +182,7 @@ func (p *passkeyAPI) registerBegin(w http.ResponseWriter, r *http.Request) {
 	if p.Failures != nil {
 		p.Failures.reset(key)
 	}
-	cid, opts, err := p.Svc.BeginRegistration(r.Context(), uid, mail, orFallback(display, mail))
+	cid, opts, err := p.Svc.BeginRegistration(r.Context(), uid, session, mail, orFallback(display, mail))
 	if errors.Is(err, passkeys.ErrTooMany) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "too_many_passkeys", "max": passkeys.MaxPerAccount})
 		return
@@ -191,9 +195,25 @@ func (p *passkeyAPI) registerBegin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ceremony_id": cid, "options": opts})
 }
 
+// registerGuard is guard for adding a passkey. session is the iPhone app session that asks, uuid.Nil for a browser.
+func (p *passkeyAPI) registerGuard(w http.ResponseWriter, r *http.Request) (uid, session uuid.UUID, ok bool) {
+	if uid, ok = p.guard(w, r, true, true); !ok {
+		return uuid.Nil, uuid.Nil, false
+	}
+	ref, known := auth.SessionFromContext(r.Context())
+	if !auth.ViaBearer(r.Context()) && !(known && ref.Kind == sessions.KindApp) {
+		return uid, uuid.Nil, true
+	}
+	if _, session, ok = appSession(r); !ok {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "not_available_from_the_app"})
+		return uuid.Nil, uuid.Nil, false
+	}
+	return uid, session, true
+}
+
 // registerFinish serves POST /api/auth/passkeys/register/finish {"ceremony_id", "label", "credential"}.
 func (p *passkeyAPI) registerFinish(w http.ResponseWriter, r *http.Request) {
-	uid, ok := p.guard(w, r, true, false)
+	uid, session, ok := p.registerGuard(w, r)
 	if !ok {
 		return
 	}
@@ -211,7 +231,7 @@ func (p *passkeyAPI) registerFinish(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unavailable", http.StatusInternalServerError)
 		return
 	}
-	c, err := p.Svc.FinishRegistration(r.Context(), uid, in.CeremonyID, in.Credential, in.Label, mail, orFallback(display, mail))
+	c, err := p.Svc.FinishRegistration(r.Context(), uid, session, in.CeremonyID, in.Credential, in.Label, mail, orFallback(display, mail))
 	var refused passkeys.Refused
 	if errors.As(err, &refused) {
 		p.refused(refused.Reason)
@@ -285,9 +305,9 @@ func (p *passkeyAPI) rename(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// remove serves DELETE /api/auth/passkeys/{id}. Removing one needs no password: it only takes a way in away.
+// remove serves DELETE /api/auth/passkeys/{id}. Removing one needs no password: it only takes a way in away. The iPhone app needs a step-up.
 func (p *passkeyAPI) remove(w http.ResponseWriter, r *http.Request) {
-	uid, ok := p.guard(w, r, false, false)
+	uid, ok := p.guard(w, r, false, steppedUp(r.Context(), appauth.PurposePasskeyRemove))
 	if !ok {
 		return
 	}

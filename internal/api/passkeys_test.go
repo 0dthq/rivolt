@@ -266,8 +266,8 @@ func TestPasskeyManagementGuards(t *testing.T) {
 	}
 }
 
-// The iPhone app's token may READ the passkey list, so a passkey the owner did not add can be spotted from the phone; it can change
-// nothing, whatever the method, and an admin viewing as the user still gets nothing.
+// An app session that is not a real bearer token of the app, or a bearer token with no app session, may read the list and change nothing,
+// whatever the method; the app's own way to add and remove is in the tests below. An admin viewing as the user still gets nothing.
 func TestPasskeyListIsReadableFromTheAppAndNothingElseIs(t *testing.T) {
 	r := newPKRig(t, true)
 	r.addPasskey(t, passkeytest.New(t), "My phone")
@@ -450,5 +450,97 @@ func TestPasskeyFreshLoginIsNotRemembered(t *testing.T) {
 	}
 	if remember, _ := r.accepted[0]["remember"].(bool); remember {
 		t.Error("a fresh login was remembered")
+	}
+}
+
+// asApp sends a request as the iPhone app session, through the router.
+func (r *pkRig) asApp(session uuid.UUID, method, path string, body any) (int, string) {
+	b, _ := json.Marshal(body)
+	req := httptest.NewRequest(method, path, bytes.NewReader(b))
+	req.RemoteAddr = "198.51.100.10:4000"
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.router.ServeHTTP(w, req.WithContext(appCaller(r.uid, session)(req.Context())))
+	return w.Code, w.Body.String()
+}
+
+type pkBegin struct {
+	CeremonyID uuid.UUID                    `json:"ceremony_id"`
+	Options    *protocol.CredentialCreation `json:"options"`
+}
+
+func parsePKBegin(t *testing.T, code int, body string) pkBegin {
+	t.Helper()
+	var b pkBegin
+	if err := json.Unmarshal([]byte(body), &b); err != nil || code != 200 || b.CeremonyID == uuid.Nil {
+		t.Fatalf("begin: %d %s", code, body)
+	}
+	return b
+}
+
+// The app adds a passkey with the account password typed again. The registration is finished only by the app session that began it.
+func TestPasskeyIsAddedInTheAppByTheSessionThatBeganIt(t *testing.T) {
+	r := newPKRig(t, true)
+	phone, other := uuid.New(), uuid.New()
+	const begin, finish = "/api/auth/passkeys/register/begin", "/api/auth/passkeys/register/finish"
+	right := map[string]any{"password": "right"}
+	answer := func(b pkBegin) map[string]any {
+		return map[string]any{"ceremony_id": b.CeremonyID, "label": "My iPhone", "credential": json.RawMessage(passkeytest.New(t).Create(b.Options, pkRP, pkOrigin, true))}
+	}
+	if code, body := r.asApp(phone, "POST", begin, map[string]any{"password": "wrong"}); code != 403 || !strings.Contains(body, "password_incorrect") {
+		t.Fatalf("a wrong password: %d %s", code, body)
+	}
+	begun := func() pkBegin {
+		code, body := r.asApp(phone, "POST", begin, right)
+		return parsePKBegin(t, code, body)
+	}
+	if code, body := r.asApp(other, "POST", finish, answer(begun())); code != 400 {
+		t.Errorf("another app session finished it: %d %s", code, body)
+	}
+	if code, body := r.do("POST", finish, answer(begun()), true, nil); code != 400 {
+		t.Errorf("a browser finished the app's: %d %s", code, body)
+	}
+	code, body := r.do("POST", begin, right, true, nil)
+	if code, body := r.asApp(phone, "POST", finish, answer(parsePKBegin(t, code, string(body)))); code != 400 {
+		t.Errorf("the app finished a browser's: %d %s", code, body)
+	}
+	if cs, _ := r.store.Credentials(context.Background(), r.uid); len(cs) != 0 || len(r.mail) != 0 {
+		t.Fatalf("%d passkeys and %d mails after refusals", len(cs), len(r.mail))
+	}
+	good := answer(begun())
+	if code, body := r.asApp(phone, "POST", finish, good); code != 200 || !strings.Contains(body, "My iPhone") {
+		t.Fatalf("finish: %d %s", code, body)
+	}
+	if code, _ := r.asApp(phone, "POST", finish, good); code != 400 {
+		t.Errorf("the same ceremony twice: %d", code)
+	}
+	cs, _ := r.store.Credentials(context.Background(), r.uid)
+	if len(cs) != 1 || len(r.mail) != 1 || r.mail[0].To != pkEmail {
+		t.Fatalf("%d passkeys, mail %+v; want one of each", len(cs), r.mail)
+	}
+	// Renaming and removing with the token alone stay refused.
+	for _, m := range []string{"PATCH", "DELETE"} {
+		if code, _ := r.asApp(phone, m, "/api/auth/passkeys/"+cs[0].ID.String(), map[string]any{"label": "x"}); code != 403 {
+			t.Errorf("%s from the app: %d, want 403", m, code)
+		}
+	}
+}
+
+// Wrong passwords from the app lock the app's way of adding, and not the web's.
+func TestPasskeyWrongPasswordsInTheAppAreCountedApart(t *testing.T) {
+	r := newPKRig(t, true)
+	const begin = "/api/auth/passkeys/register/begin"
+	last := 0
+	for range 11 {
+		last, _ = r.asApp(uuid.New(), "POST", begin, map[string]any{"password": "wrong"})
+	}
+	if last != 429 {
+		t.Fatalf("the 11th wrong password from the app: %d, want 429", last)
+	}
+	if code, _ := r.asApp(uuid.New(), "POST", begin, map[string]any{"password": "right"}); code != 429 {
+		t.Errorf("the right one after that: %d, want 429", code)
+	}
+	if code, body := r.do("POST", begin, map[string]any{"password": "right"}, true, nil); code != 200 {
+		t.Errorf("the web is locked too: %d %s", code, body)
 	}
 }

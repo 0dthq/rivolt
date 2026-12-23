@@ -1961,7 +1961,7 @@ func New(d Deps) http.Handler {
 			r.With(plannerProMiddleware(d.Entitlements), savedTripWriteLimiter.Middleware).Put("/trips/saved/{id}", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				handleSavedTripUpdate(d.Trips.For(uid), d.Entitlements, uid)(w, r)
 			}))
-			r.Delete("/trips/saved/{id}", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+			r.With(savedTripWriteLimiter.Middleware).Delete("/trips/saved/{id}", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				handleSavedTripDelete(d.Trips.For(uid))(w, r)
 			}))
 			// Hotels by name from the charger archive (nil on an install without one), added to the place search rows.

@@ -73,8 +73,10 @@ type Ceremony struct {
 	Purpose        string // "register" or "login"
 	UserID         uuid.UUID
 	HydraChallenge string
-	Session        []byte // webauthn.SessionData as JSON
-	ExpiresAt      time.Time
+	// AppSession is the iPhone app session that began a registration; uuid.Nil for the web and for a sign-in.
+	AppSession uuid.UUID
+	Session    []byte // webauthn.SessionData as JSON
+	ExpiresAt  time.Time
 }
 
 // Store is the passkeys' persistence (a Postgres store, or a fake in tests).
@@ -189,12 +191,12 @@ func (s *Service) user(ctx context.Context, uid uuid.UUID, name, display string)
 	return u, nil
 }
 
-func (s *Service) save(ctx context.Context, purpose string, uid uuid.UUID, hydraChallenge string, sd *webauthn.SessionData) (uuid.UUID, error) {
+func (s *Service) save(ctx context.Context, purpose string, uid, appSession uuid.UUID, hydraChallenge string, sd *webauthn.SessionData) (uuid.UUID, error) {
 	raw, err := json.Marshal(sd)
 	if err != nil {
 		return uuid.Nil, err
 	}
-	c := Ceremony{ID: uuid.New(), Purpose: purpose, UserID: uid, HydraChallenge: hydraChallenge, Session: raw, ExpiresAt: s.now().Add(CeremonyTTL)}
+	c := Ceremony{ID: uuid.New(), Purpose: purpose, UserID: uid, AppSession: appSession, HydraChallenge: hydraChallenge, Session: raw, ExpiresAt: s.now().Add(CeremonyTTL)}
 	if err := s.st.SaveCeremony(ctx, c); err != nil {
 		return uuid.Nil, err
 	}
@@ -205,7 +207,7 @@ func (s *Service) save(ctx context.Context, purpose string, uid uuid.UUID, hydra
 var ErrTooMany = errors.New("passkeys: too many passkeys on this account")
 
 // BeginRegistration starts adding a passkey to the account uid; name is the login (email) shown by the authenticator.
-func (s *Service) BeginRegistration(ctx context.Context, uid uuid.UUID, name, display string) (uuid.UUID, *protocol.CredentialCreation, error) {
+func (s *Service) BeginRegistration(ctx context.Context, uid, appSession uuid.UUID, name, display string) (uuid.UUID, *protocol.CredentialCreation, error) {
 	u, err := s.user(ctx, uid, name, display)
 	if err != nil {
 		return uuid.Nil, nil, err
@@ -222,17 +224,18 @@ func (s *Service) BeginRegistration(ctx context.Context, uid uuid.UUID, name, di
 	if err != nil {
 		return uuid.Nil, nil, err
 	}
-	id, err := s.save(ctx, "register", uid, "", sd)
+	id, err := s.save(ctx, "register", uid, appSession, "", sd)
 	return id, creation, err
 }
 
-// FinishRegistration completes it: body is the browser's PublicKeyCredential JSON. Returns the stored passkey.
-func (s *Service) FinishRegistration(ctx context.Context, uid uuid.UUID, ceremony uuid.UUID, body []byte, label, name, display string) (Credential, error) {
+// FinishRegistration completes it, for the user and app session that began it (uuid.Nil: the web): body is the browser's PublicKeyCredential JSON,
+// or the app's in the same form. Returns the stored passkey.
+func (s *Service) FinishRegistration(ctx context.Context, uid, appSession, ceremony uuid.UUID, body []byte, label, name, display string) (Credential, error) {
 	cer, ok, err := s.st.TakeCeremony(ctx, ceremony, "register", s.now())
 	if err != nil {
 		return Credential{}, err
 	}
-	if !ok || cer.UserID != uid {
+	if !ok || cer.UserID != uid || cer.AppSession != appSession {
 		return Credential{}, Refused{ReasonCeremony}
 	}
 	var sd webauthn.SessionData
@@ -280,7 +283,7 @@ func (s *Service) BeginLogin(ctx context.Context, hydraChallenge string) (uuid.U
 	if err != nil {
 		return uuid.Nil, nil, err
 	}
-	id, err := s.save(ctx, "login", uuid.Nil, hydraChallenge, sd)
+	id, err := s.save(ctx, "login", uuid.Nil, uuid.Nil, hydraChallenge, sd)
 	return id, assertion, err
 }
 

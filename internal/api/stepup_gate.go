@@ -84,10 +84,10 @@ func stepUpPurposes() []string {
 // stepUpRoutes it is refused all the same (and TestStepUpOnlyRoutesAreNeverOpen fails), so a forgotten entry gives a 403 and not a delete.
 func stepUpOnly(method, path string) bool {
 	switch method + " " + path {
-	case "POST /api/app/export", "POST /api/data/delete-range", "DELETE /api/data/account", "POST /api/auth/sessions/revoke-others":
+	case "POST /api/app/export", "POST /api/data/delete-range", "DELETE /api/data/account", "POST " + signOutOthersPath:
 		return true
 	}
-	return method == http.MethodDelete && strings.HasPrefix(path, "/api/auth/passkeys/")
+	return method == http.MethodDelete && strings.HasPrefix(path, passkeysPrefix)
 }
 
 type stepUpKey struct{}
