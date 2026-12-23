@@ -248,7 +248,7 @@ test("/settings#lease opens the Vehicle tab and scrolls to the Lease card", asyn
   await ctx.close();
 });
 
-test("Settings: a slow lease keeps what was typed, and Saved stays", async ({ browser }) => {
+test("Settings: a slow lease keeps what was typed, and Saved stays @webkit", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 900 } });
   const page = await ctx.newPage();
   await mock(page, null, null);

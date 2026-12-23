@@ -7,7 +7,7 @@ import { LeasePanel } from "./LeasePanel";
 const TERMS = { start_date: "2024-11-03", end_date: "2027-11-03", start_odometer_mi: 12, allowed_miles_total: 36000, overage_per_mile: 0.25, currency: "USD" };
 
 function server(stored: typeof TERMS | null, gate?: Promise<void>) {
-  const state = { stored, gets: 0 };
+  const state = { stored, gets: 0, failReads: false };
   const res = (body: unknown) => ({ ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify(body) }) as unknown as Response;
   vi.stubGlobal(
     "fetch",
@@ -19,6 +19,7 @@ function server(stored: typeof TERMS | null, gate?: Promise<void>) {
       }
       state.gets++;
       await gate;
+      if (state.failReads) return { ok: false, status: 500, headers: { get: () => null }, text: async () => "no" } as unknown as Response;
       return res(state.stored);
     }),
   );
@@ -66,5 +67,19 @@ describe("LeasePanel", () => {
     expect(value(/Miles allowed/)).toBe("45000");
     type(/Miles allowed/, "46000");
     expect(screen.queryByText(/^Saved\./)).toBeNull();
+  });
+
+  it("keeps the saved entries on screen when the reload after a save fails", async () => {
+    const s = server(TERMS);
+    renderPanel();
+    await vi.waitFor(() => expect(value(/^Lease start/)).toBe("2024-11-03"));
+    type(/Miles allowed/, "45000");
+    s.failReads = true;
+    const before = s.gets;
+    fireEvent.click(screen.getByRole("button", { name: "Save lease" }));
+    await screen.findByText(/^Saved\./);
+    await vi.waitFor(() => expect(s.gets).toBeGreaterThan(before));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(value(/Miles allowed/)).toBe("45000");
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend, type LeaseTerms } from "../lib/api";
 import { ErrorBox, Spinner } from "./ui";
@@ -28,6 +28,8 @@ export function LeasePanel() {
   const unit = Object.keys(typed.values).length > 0 ? typed.unit : distanceUnit;
   const [errors, setErrors] = useState<LeaseErrors>({});
   const [saved, setSaved] = useState(false);
+  // Counts edits, so a save does not say "Saved" about something typed while it was in flight.
+  const edits = useRef(0);
   const toUnit = (mi: number) => String(Math.round((unit === "km" ? mi * KM : mi) * 100) / 100);
   const toMi = (v: string) => (unit === "km" ? Number(v) / KM : Number(v));
   // Per-mile rate shown per-km for km users.
@@ -43,6 +45,7 @@ export function LeasePanel() {
     setTyped({ unit: distanceUnit, values: {} });
     setErrors({});
     setSaved(false);
+    edits.current++;
   };
 
   const save = useMutation({
@@ -56,12 +59,17 @@ export function LeasePanel() {
         currency: draft.currency || "USD",
       };
       const sent = typed.values;
+      const at = edits.current;
       await backend.leasePut(vehicleID, terms);
-      return sent;
+      return { sent, at };
     },
-    onSuccess: async (sent) => {
-      setSaved(true);
-      await qc.invalidateQueries({ queryKey: ["lease"] });
+    onSuccess: async ({ sent, at }) => {
+      setSaved(edits.current === at);
+      try {
+        await qc.invalidateQueries({ queryKey: ["lease"] }, { throwOnError: true });
+      } catch {
+        return; // the reload failed: what was typed is what was saved, so keep showing it
+      }
       // The stored lease now holds what was sent; anything typed since then stays.
       setTyped((c) => ({ unit: c.unit, values: Object.fromEntries(Object.entries(c.values).filter(([k, v]) => sent[k as keyof Draft] !== v)) }));
     },
@@ -80,6 +88,7 @@ export function LeasePanel() {
 
   const set = (k: keyof LeaseTerms) => (e: React.ChangeEvent<HTMLInputElement>) => {
     setSaved(false);
+    edits.current++;
     const value = e.target.value;
     setTyped((c) => ({ unit, values: { ...c.values, [k]: value } }));
   };

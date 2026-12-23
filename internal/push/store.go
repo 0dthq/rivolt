@@ -267,7 +267,7 @@ func (s *Store) SwitchOffAll(ctx context.Context, kind string) (int64, error) {
 }
 
 // KindsOn is, for each kind with a one-tap stop on the website, whether any of the account's browsers or signed-in iPhones has
-// it on. The keys are the kinds SwitchOffAll takes.
+// it on. The keys are SwitchOffAll's kinds, less tire_low, which has no stop on the website.
 func (s *Store) KindsOn(ctx context.Context) (map[string]bool, error) {
 	var plug, milestones, leftOpen bool
 	err := s.db.QueryRowContext(ctx, `

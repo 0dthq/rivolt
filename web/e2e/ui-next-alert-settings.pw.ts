@@ -183,7 +183,7 @@ test("Left open is off until the user turns it on, goes through its own opt-in c
 // Someone who only uses the iPhone app: this browser is not subscribed, and the stops still show and reach every device.
 for (const w of [390, 1440] as const) {
   for (const theme of ["dark", "light"] as const) {
-    test(`stops for another device's switches, browser not subscribed · ${w}px · ${theme}`, async ({ browser }) => {
+    test(`stops for another device's switches, browser not subscribed · ${w}px · ${theme} @webkit`, async ({ browser }) => {
       const ctx = await browser.newContext({ viewport: { width: w, height: 900 }, colorScheme: theme });
       const page = await ctx.newPage();
       await stubApi(page);
