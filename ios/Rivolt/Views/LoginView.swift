@@ -100,7 +100,7 @@ struct LoginView: View {
             .accessibilityValue(showOtherServer ? "Expanded" : "Collapsed")
 
             if showOtherServer {
-                TextField("https://rivolt.example.com", text: $otherServer)
+                TextField("Server address", text: $otherServer, prompt: Text(verbatim: "https://rivolt.example.com"))
                     .font(Theme.sans(ThemeTokens.typeValue))
                     .foregroundStyle(Theme.textPrimary)
                     .textContentType(.URL)

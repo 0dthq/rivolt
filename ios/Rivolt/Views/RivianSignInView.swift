@@ -54,7 +54,7 @@ struct RivianSignInView: View {
         if let now = RivianSignInWords.status(status) { line(now, color: status?.needsReauth == true ? Theme.estimate : Theme.textPrimary) }
         line(RivianSignInWords.intro)
         LabeledBox(title: "Rivian email") {
-            TextField("Rivian email", text: $email, prompt: Text("name@example.com")).accessibilityLabel("Rivian email")
+            TextField("Rivian email", text: $email, prompt: Text(verbatim: "name@example.com")).accessibilityLabel("Rivian email")
                 .textContentType(.username).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .focused($focus, equals: .email).submitLabel(.next).onSubmit { focus = .password }
                 .settingsFieldBox()
