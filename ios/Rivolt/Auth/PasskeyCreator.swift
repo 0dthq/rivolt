@@ -130,7 +130,7 @@ final class PasskeyAdding {
         case APIError.server(_, "passkeys_need_an_email_account", _): return "A passkey needs an account with an email and password."
         case APIError.server(_, "too_many_passkeys", _): return "Your account has as many passkeys as it can. Remove one first."
         case APIError.server(429, _, _): return "Too many tries. Wait 15 minutes, then try again."
-        case APIError.server(_, "not_available_from_the_app", _), APIError.server(_, "app_write_denied", _): return StepUpWords.needsNewerServer
+        case APIError.server(_, "not_available_from_the_app", _), APIError.server(403, StepUpWords.notFromTheApp, _): return StepUpWords.needsNewerServer
         default: return UserFacingError.words(error)
         }
     }
