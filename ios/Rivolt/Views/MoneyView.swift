@@ -60,7 +60,7 @@ struct MoneyView: View {
             }
             .background(ThemePageBackground().ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
-            .refreshable { await reload() }
+            .pullToRefresh { await reload() }
             .task { await loadVehicles() }
             // A price, a rate or the off-peak hours saved anywhere in the app: the figures follow. The trucks have not changed, so they are not read again.
             .task(id: state.pricingRevision) {

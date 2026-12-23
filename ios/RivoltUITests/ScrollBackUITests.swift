@@ -127,7 +127,7 @@ final class ScrollBackUITests: XCTestCase {
     }
 
     /// Pulling to refresh reads everything again; what was on the card stays while it does and after. iOS can cancel the pull's own task halfway, and the
-    /// reads that were cut off once counted as "nothing there": the full-charge line went, and after a few pulls a drive's figures.
+    /// reads that were cut off once counted as "nothing there": the full-charge line went on the first pull.
     func testAPullKeepsWhatIsOnTheParkedCard() {
         let app = launch(["-uitest-now-v2", "-uitest-parked"])
         let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Full charge today'")).firstMatch

@@ -65,7 +65,7 @@ struct PausedView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("paused.view")
         }
-        .refreshable { await load() }
+        .pullToRefresh { await load() }
         .task { await load() }
         // Back from the web or the App Store's subscription screen: read `me` again, so an account that has just subscribed leaves this view.
         .onChange(of: scenePhase) { _, new in if new == .active { Task { await load() } } }

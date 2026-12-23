@@ -142,7 +142,7 @@ struct ActivityView: View {
             .padding(.horizontal, 4 * Theme.unit).padding(.vertical, 4 * Theme.unit)
         }
         // The map has no pull of its own (a map pans): a pull in the list marks it, and the efficiency view, to be read again when opened.
-        .refreshable { staleViews = [.map, .efficiency]; await load(force: true) }
+        .pullToRefresh { staleViews = [.map, .efficiency]; await load(force: true) }
     }
 
     /// The month's efficiency breakdowns (the web's Activity "Efficiency").
@@ -154,7 +154,7 @@ struct ActivityView: View {
             }
             .padding(.horizontal, 4 * Theme.unit).padding(.vertical, 4 * Theme.unit)
         }
-        .refreshable { await loadEfficiency(force: true) }
+        .pullToRefresh { await loadEfficiency(force: true) }
     }
 
     /// The month on the map: the screen's main content, pannable and zoomable.

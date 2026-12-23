@@ -189,7 +189,7 @@ struct HomeView: View {
                         .toolbar(.hidden, for: .navigationBar)
                 }
             }
-            .refreshable { await load(force: true) }
+            .pullToRefresh { await load(force: true) }
             .task { await load() }
             .task { await loadRivian() }
             // App Store screenshots only: the demo server limits heavy reads a minute and Now makes many, so read everything again once
