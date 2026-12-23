@@ -77,6 +77,12 @@ var appWrites = map[string]bool{
 	// call per tap (the web's Settings button). The worst a leaked token can do is ask Rivian again, 6 a minute per user (api.go).
 	"POST /api/settings/rivian/refresh-vehicles": true,
 
+	// Connect a Rivian account, or sign in to it again. The handlers (rivian_link.go) refuse the app any account but the one last connected or a
+	// first one, unless a step-up for that account's email was spent; the tries are limited apart from the web's; the account is emailed.
+	// Disconnect (/logout) is not here.
+	"POST /api/settings/rivian/login": true,
+	"POST /api/settings/rivian/mfa":   true,
+
 	// Home location (Essential Settings on iPhone, DA-approved Oct 25): set, clear, restore and the address search. The worst a
 	// leaked token can do is move "home", which relabels and re-prices new charges and is undone by restore; it cannot read more
 	// than the app's GET already does. Audited by field names, limited per user, and the account is emailed when the app sets it.

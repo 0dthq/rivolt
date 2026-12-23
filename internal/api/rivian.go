@@ -387,18 +387,28 @@ func handleRivianLogin(reg rivian.AccountRegistry, store *secrets.Store, monitor
 			http.Error(w, "email and password required", http.StatusBadRequest)
 			return
 		}
+		if !mayConnect(w, r, req.Email, true) {
+			return
+		}
 		recordFunnel(r.Context(), m, uid, funnelRivianLoginAttempt)
-		err := lc.Login(rivian.WithCallPermit(r.Context(), rivian.HolderLogin), rivian.Credentials{Email: req.Email, Password: req.Password})
+		before := rememberRivianClient(lc)
+		err := lc.Login(signInCtx(r.Context(), store, rivian.HolderLogin), rivian.Credentials{Email: req.Email, Password: req.Password})
 		switch {
 		case errors.Is(err, rivian.ErrMFARequired):
 			recordFunnel(r.Context(), m, uid, funnelRivianMFARequired)
 			// Share the challenge so a peer pod can complete the OTP
 			// leg even though this pod handled the password leg.
 			if pc, ok := lc.(pendingMFAClient); ok {
-				if snap, pending := pc.PendingSnapshot(); pending {
-					if perr := secrets.SavePendingMFA(r.Context(), store, uid, snap); perr != nil {
-						slog.WarnContext(r.Context(), "persist pending mfa failed", "err", perr.Error())
-					}
+				snap, pending := pc.PendingSnapshot()
+				if !pending || snap.Email != req.Email {
+					writeStartAgain(w) // another sign-in for this user took the client over
+					return
+				}
+				// Any pod may get the code, and only the stored challenge counts there: without it the code could go nowhere.
+				if perr := secrets.SavePendingMFA(r.Context(), store, uid, snap); perr != nil {
+					before.putBack(before.sess)
+					writeSignInNotStored(w, r, perr)
+					return
 				}
 			}
 			writeJSON(w, http.StatusOK, map[string]any{
@@ -443,22 +453,24 @@ func handleRivianLogin(reg rivian.AccountRegistry, store *secrets.Store, monitor
 		// connection — notify the admin once it lands. Re-logins (token
 		// rotation, password change) skip the notification.
 		hadSession := hasStoredRivianSession(r.Context(), store, uid)
-		// Fully authenticated — persist. A password-only success also
-		// supersedes any in-flight OTP challenge; drop the shared
-		// pending row so peers stop offering the dead token.
-		if store != nil {
-			_ = secrets.ClearPendingMFA(r.Context(), store, uid)
+		// Fully authenticated: persist. The save also drops any OTP challenge in flight, which this sign-in supersedes.
+		sess := lc.Snapshot()
+		if sess.Email != req.Email && sess.Email != "" || sess.Email == "" && fromAppSession(r) {
+			writeStartAgain(w) // another sign-in for this user took the client over: never store its session as this one's
+			return
 		}
-		ver, perr := secrets.SaveRivianSessionVersioned(r.Context(), store, uid, lc.Snapshot())
+		ver, perr := saveRivianSignIn(r.Context(), store, uid, sess)
 		if perr != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": perr.Error()})
+			before.putBack(sess)
+			writeSignInNotStored(w, r, perr)
 			return
 		}
 		learnStoredVersion(lc, ver)
 		n := finishRivianConnect(r.Context(), lc, monitors, mailer, d, m, uid, !hadSession, logger)
+		tellAppConnected(r, uid, hadSession)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"authenticated": true,
-			"email":         lc.Email(),
+			"email":         sess.Email,
 			"vehicle_count": n,
 		})
 	}
@@ -506,9 +518,12 @@ func finishRivianConnect(
 	firstConnect bool,
 	logger *slog.Logger,
 ) int {
-	// Start (or no-op resume of) this user's StateMonitor so
-	// the recorder + WS subscription run under their identity.
+	// Start this user's StateMonitor so the recorder + WS subscription run under their identity. One that already runs here holds the
+	// session this sign-in replaced (perhaps another account's): stop it first, as the other pods do when they see the session change.
 	if monitors != nil {
+		if monitors.For(uid) != nil {
+			monitors.Stop(uid)
+		}
 		monitors.Start(ctx, uid)
 	}
 	// Seed the local vehicles table from the Rivian account so
@@ -681,20 +696,41 @@ func handleRivianMFA(reg rivian.AccountRegistry, store *secrets.Store, monitors 
 			http.Error(w, "live rivian client not configured", http.StatusNotFound)
 			return
 		}
-		// The shared store is authoritative for both halves of the
-		// dance. A peer pod may have completed the sign-in already
-		// (e.g. a second password leg that no longer demanded MFA) -
-		// short-circuit success instead of replaying a dead challenge,
-		// which Rivian's gateway answers with a 500. A stored session
-		// wins even over a locally pending challenge.
-		if store != nil && !lc.Authenticated() {
-			if sess, err := secrets.LoadRivianSession(secrets.WithSite(r.Context(), "settings"), store, uid); err == nil && sess.UserSessionToken != "" {
-				lc.Restore(sess)
-			}
+		var req rivianMFAReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad json: "+err.Error(), http.StatusBadRequest)
+			return
 		}
-		if lc.Authenticated() {
-			if store != nil {
-				_ = secrets.ClearPendingMFA(r.Context(), store, uid)
+		req.OTP = strings.TrimSpace(req.OTP)
+		// What the code can be for is decided from the stored rows, so that every pod decides the same.
+		//   - a challenge newer than the session: the code finishes it. An old session does not stand in for it, or a reconnect after the session
+		//     died would answer "connected" and change nothing. Expired or unreadable: start again.
+		//   - no such challenge, but a session: another pod finished the sign-in, unless the session is known to be dead.
+		finish, plan := finisherFor(lc, store), mfaPlan{}
+		if finish != nil {
+			st, err := secrets.ReadRivianSignIn(r.Context(), store, uid)
+			if err != nil {
+				writeSignInNotStored(w, r, err)
+				return
+			}
+			plan = planMFA(st)
+		} else if lc.Authenticated() {
+			plan.connected = true
+		} else if !lc.MFAPending() {
+			plan.startAgain = true
+		}
+		if plan.startAgain {
+			writeStartAgain(w)
+			return
+		}
+		if plan.connected {
+			if !lc.Authenticated() {
+				if sess, err := secrets.LoadRivianSession(secrets.WithSite(r.Context(), "settings"), store, uid); err == nil && sess.UserSessionToken != "" {
+					lc.Restore(sess)
+				} else {
+					writeStartAgain(w) // stored, but not readable
+					return
+				}
 			}
 			writeJSON(w, http.StatusOK, map[string]any{
 				"authenticated": true,
@@ -702,31 +738,24 @@ func handleRivianMFA(reg rivian.AccountRegistry, store *secrets.Store, monitors 
 			})
 			return
 		}
-		// Prefer the stored challenge even when this pod has one in
-		// memory: a peer's re-run password leg mints a new otpToken
-		// and invalidates ours.
-		if pc, ok := lc.(pendingMFAClient); ok {
-			if p, found := secrets.LoadPendingMFA(r.Context(), store, uid); found {
-				pc.RestorePending(p)
-			}
-		}
-		if !lc.MFAPending() {
-			http.Error(w, "no MFA challenge in flight; start with /login", http.StatusConflict)
-			return
-		}
-		var req rivianMFAReq
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "bad json: "+err.Error(), http.StatusBadRequest)
-			return
-		}
-		req.OTP = strings.TrimSpace(req.OTP)
 		if req.OTP == "" {
 			http.Error(w, "otp required", http.StatusBadRequest)
 			return
 		}
-		// Second leg of the MFA dance. Email is read from the
-		// pending-state cached inside the client.
-		if err := lc.Login(rivian.WithCallPermit(r.Context(), rivian.HolderMFA), rivian.Credentials{OTP: req.OTP}); err != nil {
+		// The challenge was read once: the account it is for is checked here, and the same challenge is finished below, so another sign-in
+		// can't swap it in between.
+		if !mayConnect(w, r, plan.challenge.Email, false) {
+			return
+		}
+		before := rememberRivianClient(lc)
+		var sess rivian.Session
+		var err error
+		if ctx := signInCtx(r.Context(), store, rivian.HolderMFA); finish != nil {
+			sess, err = finish.FinishMFA(ctx, plan.challenge, req.OTP)
+		} else if err = lc.Login(ctx, rivian.Credentials{OTP: req.OTP}); err == nil {
+			sess = lc.Snapshot()
+		}
+		if err != nil {
 			fields := []any{"err", err.Error()}
 			var ue *rivian.UpstreamError
 			if errors.As(err, &ue) {
@@ -755,22 +784,21 @@ func handleRivianMFA(reg rivian.AccountRegistry, store *secrets.Store, monitors 
 			writeUpstreamError(w, err)
 			return
 		}
-		// Challenge consumed — drop the shared pending row so a stray
-		// resubmit can't replay it. First-connect detection runs before
-		// the persist, same as the password leg: most Rivian accounts
-		// have MFA on, so this is where most first connects land.
-		_ = secrets.ClearPendingMFA(r.Context(), store, uid)
+		// First-connect detection before the persist, same as the password leg: most Rivian accounts have MFA on, so this is where most first
+		// connects land. The save drops the challenge, which is consumed.
 		hadSession := hasStoredRivianSession(r.Context(), store, uid)
-		ver, perr := secrets.SaveRivianSessionVersioned(r.Context(), store, uid, lc.Snapshot())
+		ver, perr := saveRivianSignIn(r.Context(), store, uid, sess)
 		if perr != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": perr.Error()})
+			before.putBack(sess)
+			writeSignInNotStored(w, r, perr)
 			return
 		}
 		learnStoredVersion(lc, ver)
 		n := finishRivianConnect(r.Context(), lc, monitors, mailer, d, m, uid, !hadSession, logger)
+		tellAppConnected(r, uid, hadSession)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"authenticated": true,
-			"email":         lc.Email(),
+			"email":         sess.Email,
 			"vehicle_count": n,
 		})
 	}

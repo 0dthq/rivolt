@@ -2893,6 +2893,16 @@ func runServer() {
 	var appleLinkStore interface { // sign-out drops the Apple link requests of its session; nil without the OIDC service
 		DropSessionLinkIntents(ctx context.Context, sessionHash []byte) error
 	}
+	// Which Rivian account each user connected last: every sign-in writes it, web or app, OIDC configured or not.
+	var rivianLinks *appauth.RivianLinks
+	if pgPool != nil {
+		l, lerr := reqStores.RivianLinks(cookieSecret)
+		if lerr != nil {
+			logger.Error("rivian links init", "err", lerr.Error())
+			os.Exit(1)
+		}
+		rivianLinks = l
+	}
 	// Passkeys (WebAuthn) for the email accounts: only with RIVOLT_WEBAUTHN_RP_ID and _ORIGINS set, a database, and not on the
 	// admin or demo-only deployments. The pointer stays nil otherwise, so no passkey route exists.
 	var passkeySvc *passkeys.Service
@@ -3392,6 +3402,9 @@ func runServer() {
 				jobs = append(jobs, retention.Job{Name: "app_stepup_requests", Run: appAuth.StepUps.Purge})
 			}
 		}
+		if rivianLinks != nil {
+			jobs = append(jobs, retention.Job{Name: "app_rivian_approvals", Run: rivianLinks.Purge})
+		}
 		// Backstop for the receipts opt-out: delete the receipts of any user
 		// who is not opted in, in case a sync pass saved rows after they
 		// opted out.
@@ -3765,6 +3778,7 @@ func runServer() {
 		AppleIAPNotifications: appleNotifications,
 		AppleIAPTransaction:   appleTransaction,
 		AppAuth:               appAuth,
+		RivianLinks:           rivianLinks,
 		IOSAppIDs:             iosAppIDs,
 		WebFS:                 webFS,
 		Version:               version,

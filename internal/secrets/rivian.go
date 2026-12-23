@@ -94,12 +94,42 @@ func SaveRivianSessionVersioned(ctx context.Context, s *Store, userID uuid.UUID,
 			return setSignedIn(ctx, tx, userID, time.Time{})
 		})
 	}
+	return saveRivianSession(ctx, s, userID, sess, nil)
+}
+
+// SaveRivianSignIn stores the session of a sign-in that just completed. In the same transaction it clears the re-auth flag, removes the pending
+// OTP challenge (so no other pod can see the challenge gone and the old session still there) and runs also, which may be nil.
+func SaveRivianSignIn(ctx context.Context, s *Store, userID uuid.UUID, sess rivian.Session, also func(ctx context.Context, tx *sql.Tx) error) (time.Time, error) {
+	if s == nil {
+		return time.Time{}, nil
+	}
+	if sess.UserSessionToken == "" {
+		return time.Time{}, errors.New("save rivian sign-in: no session")
+	}
+	return saveRivianSession(ctx, s, userID, sess, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM user_secrets WHERE user_id = $1 AND name = $2`, userID, rivianPendingMFAName); err != nil {
+			return fmt.Errorf("remove pending mfa: %w", err)
+		}
+		if also != nil {
+			return also(ctx, tx)
+		}
+		return nil
+	})
+}
+
+func saveRivianSession(ctx context.Context, s *Store, userID uuid.UUID, sess rivian.Session, also func(ctx context.Context, tx *sql.Tx) error) (time.Time, error) {
 	buf, err := json.Marshal(sess)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("marshal rivian session: %w", err)
 	}
 	return s.PutTxVersioned(ctx, userID, rivianSessionName, buf, func(ctx context.Context, tx *sql.Tx) error {
-		return setSignedInAndClearFlag(ctx, tx, userID, sess.AuthenticatedAt)
+		if err := setSignedInAndClearFlag(ctx, tx, userID, sess.AuthenticatedAt); err != nil {
+			return err
+		}
+		if also != nil {
+			return also(ctx, tx)
+		}
+		return nil
 	})
 }
 
@@ -183,6 +213,49 @@ func LoadPendingMFA(ctx context.Context, s *Store, userID uuid.UUID) (rivian.Pen
 		return rivian.PendingMFA{}, false
 	}
 	return p, true
+}
+
+// RivianSignInState is what the database says when a code arrives: is there a session, and a challenge the code can be for.
+type RivianSignInState struct {
+	HasSession bool
+	Flagged    bool // users.needs_reauth: the stored session is known to be dead
+	// HasChallenge: a challenge is stored that is newer than the session. An older one counts as none.
+	HasChallenge bool
+	// Challenge is that challenge, nil when it has expired or can't be read.
+	Challenge *rivian.PendingMFA
+}
+
+// ReadRivianSignIn reads the state in one statement. Both ages are the rows' updated_at and the comparison and the expiry use the database's
+// clock, so every pod decides the same.
+func ReadRivianSignIn(ctx context.Context, s *Store, userID uuid.UUID) (RivianSignInState, error) {
+	var st RivianSignInState
+	var blob []byte
+	var expired bool
+	err := s.db.QueryRowContext(ctx, `
+		SELECT u.needs_reauth, ses.user_id IS NOT NULL,
+		       p.user_id IS NOT NULL AND (ses.user_id IS NULL OR p.updated_at > ses.updated_at),
+		       COALESCE(p.updated_at < now() - make_interval(secs => $4), false),
+		       p.ciphertext
+		  FROM users u
+		  LEFT JOIN user_secrets ses ON ses.user_id = u.id AND ses.name = $2
+		  LEFT JOIN user_secrets p ON p.user_id = u.id AND p.name = $3
+		 WHERE u.id = $1`, userID, rivianSessionName, rivianPendingMFAName, pendingMFATTL.Seconds()).
+		Scan(&st.Flagged, &st.HasSession, &st.HasChallenge, &expired, &blob)
+	if err != nil {
+		return RivianSignInState{}, fmt.Errorf("read rivian sign-in: %w", err)
+	}
+	if !st.HasChallenge || expired {
+		return st, nil
+	}
+	plaintext, err := s.sealer.Open(ctx, userID, blob)
+	if err != nil {
+		return st, nil //nolint:nilerr // unreadable: the caller answers "start again"
+	}
+	var p rivian.PendingMFA
+	if err := json.Unmarshal(plaintext, &p); err == nil && p.OTPToken != "" && p.Email != "" {
+		st.Challenge = &p
+	}
+	return st, nil
 }
 
 // ClearPendingMFA removes any stored OTP challenge for the user.

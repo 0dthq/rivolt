@@ -1079,7 +1079,7 @@ func (c *LiveClient) Login(ctx context.Context, creds Credentials) error {
 		c.pendingOTPEmail = ""
 		c.authenticatedAt = time.Now()
 		c.signalAuthReadyLocked()
-		c.clearNeedsReauth(ctx)
+		c.signedIn(ctx)
 		return nil
 	}
 
@@ -1110,7 +1110,7 @@ func (c *LiveClient) Login(ctx context.Context, creds Credentials) error {
 		c.email = creds.Email
 		c.authenticatedAt = time.Now()
 		c.signalAuthReadyLocked()
-		c.clearNeedsReauth(ctx)
+		c.signedIn(ctx)
 		return nil
 	case "MobileMFALoginResponse":
 		c.pendingOTPToken = data.Login.OTPToken
@@ -1119,6 +1119,52 @@ func (c *LiveClient) Login(ctx context.Context, creds Credentials) error {
 	default:
 		return fmt.Errorf("Login: unexpected response __typename %q", data.Login.Typename)
 	}
+}
+
+type flagClearedBySaveKey struct{}
+
+// WithFlagClearedBySave marks a sign-in whose caller stores the session: the save clears the stored needs_reauth flag in its own transaction
+// (secrets.SaveRivianSignIn), so the client leaves the flag alone, and a save that fails leaves the user flagged.
+func WithFlagClearedBySave(ctx context.Context) context.Context {
+	return context.WithValue(ctx, flagClearedBySaveKey{}, true)
+}
+
+func (c *LiveClient) signedIn(ctx context.Context) {
+	if v, _ := ctx.Value(flagClearedBySaveKey{}).(bool); v {
+		c.reauthState.Store(&reauthSnapshot{})
+		return
+	}
+	c.clearNeedsReauth(ctx)
+}
+
+// FinishMFA signs in with the code for exactly the challenge p, whatever challenge the client itself holds, and returns the new session, which
+// the client then holds too. A code that is refused leaves the client as it was.
+func (c *LiveClient) FinishMFA(ctx context.Context, p PendingMFA, otp string) (Session, error) {
+	if p.OTPToken == "" || p.Email == "" || otp == "" {
+		return Session{}, errors.New("FinishMFA: challenge and code are required")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ctx = withBypassReauth(WithPriority(ctx)) // as Login
+	data, err := doGraphQL[loginOTPData](ctx, c, graphQLRequest{
+		OperationName: "LoginWithOTP",
+		Query:         qLoginOTP,
+		Variables:     map[string]any{"email": p.Email, "otpCode": otp, "otpToken": p.OTPToken},
+	}, map[string]string{"a-sess": p.AppSessionToken, "csrf-token": p.CSRFToken})
+	if err != nil {
+		return Session{}, fmt.Errorf("LoginWithOTP: %w", err)
+	}
+	if data.LoginWithOTP.UserSessionToken == "" {
+		return Session{}, errors.New("LoginWithOTP: empty userSessionToken")
+	}
+	c.csrfToken, c.appSessionToken = p.CSRFToken, p.AppSessionToken
+	c.userSessionToken = data.LoginWithOTP.UserSessionToken
+	c.email = p.Email
+	c.pendingOTPToken, c.pendingOTPEmail = "", ""
+	c.authenticatedAt = time.Now()
+	c.signalAuthReadyLocked()
+	c.signedIn(ctx)
+	return c.sessionLocked(), nil
 }
 
 // authHeaders builds the a-sess / u-sess / csrf-token triple. Caller holds c.mu.
@@ -1785,6 +1831,10 @@ type Session struct {
 func (c *LiveClient) Snapshot() Session {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.sessionLocked()
+}
+
+func (c *LiveClient) sessionLocked() Session {
 	return Session{
 		Email:            c.email,
 		CSRFToken:        c.csrfToken,

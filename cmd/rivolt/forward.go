@@ -255,6 +255,11 @@ func (r *forwardRunner) adoptSession(ctx context.Context, user string, discover 
 	if sess.UserSessionToken == "" {
 		return forward.Result{Status: 404, Class: "not_connected", Body: json.RawMessage(`{}`)}, nil
 	}
+	// A monitor that runs on another session (the user signed in again, perhaps to another Rivian account) is stopped, so that the start below
+	// uses the new one. The account sync would not do it: it finds this pod's session already equal to the stored one.
+	if r.monitors.For(uid) != nil && acct.Snapshot().UserSessionToken != sess.UserSessionToken {
+		r.monitors.Stop(uid)
+	}
 	acct.Restore(sess)
 	//rivolt:transient the owner adopts a user's monitor on request; it streams only for groups this pod holds
 	r.monitors.Start(ctx, uid)

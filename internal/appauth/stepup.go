@@ -60,15 +60,19 @@ func NewStepUps(user, system *sql.DB, pepper []byte) (*StepUps, error) {
 	return &StepUps{user: user, system: system, pepper: pepper, now: time.Now}, nil
 }
 
-func (s *StepUps) hash(kind, raw string) []byte {
-	m := hmac.New(sha256.New, s.pepper)
+func (s *StepUps) hash(kind, raw string) []byte { return stepUpHash(s.pepper, kind, raw) }
+
+func stepUpHash(pepper []byte, kind, raw string) []byte {
+	m := hmac.New(sha256.New, pepper)
 	m.Write([]byte("rivolt-stepup\x00" + kind + "\x00" + raw))
 	return m.Sum(nil)
 }
 
 // EmailHash is what a rivian_replace step-up keeps of the email it is for.
-func (s *StepUps) EmailHash(email string) []byte {
-	return s.hash("rivian-email", strings.ToLower(strings.TrimSpace(email)))
+func (s *StepUps) EmailHash(email string) []byte { return rivianEmailHash(s.pepper, email) }
+
+func rivianEmailHash(pepper []byte, email string) []byte {
+	return stepUpHash(pepper, "rivian-email", strings.ToLower(strings.TrimSpace(email)))
 }
 
 // Begin records that uid's app session asks to confirm purpose, and returns the raw start value for the link the app opens. subject is the hash
