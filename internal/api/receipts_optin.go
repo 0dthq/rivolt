@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -20,8 +21,17 @@ import (
 
 func handleRivianReceiptsGet(f *flags.Store, sf *settings.Factory) func(uuid.UUID, http.ResponseWriter, *http.Request) {
 	return func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+		on := false
+		if store := sf.For(uid); store != nil {
+			var err error
+			if on, err = settings.ReadRivianReceiptsOptIn(r.Context(), store); err != nil {
+				slog.WarnContext(r.Context(), "could not read the receipts setting", "user_id", uid.String(), "err", err)
+				http.Error(w, "settings unavailable", http.StatusServiceUnavailable)
+				return
+			}
+		}
 		writeJSON(w, http.StatusOK, map[string]bool{
-			"opt_in":    sf.RivianReceiptsOptIn(r.Context(), uid),
+			"opt_in":    on,
 			"available": f != nil && f.RivianReceipts().Enabled(uid.String()),
 		})
 	}
