@@ -797,14 +797,18 @@ func TestAFlagRaisedBetweenLoginsClearAndTheSaveIsClearedByTheSave(t *testing.T)
 	if tr, err := db.RaiseNeedsReauthIfCurrent(ctx, pool, uid, "session expired", old); err != nil || tr {
 		t.Fatalf("a rejection under the replaced session flagged the user: %v %v", tr, err)
 	}
-	// A sign-out (deleting the session) does not clear a flag that is legitimately raised.
+	// A sign-out clears a flag that was legitimately raised: it was about the session that is deleted, and a person who disconnected must not be
+	// asked, or mailed every few days, to sign in again. A late rejection of that session can't raise it again.
 	if tr, err := db.RaiseNeedsReauthIfCurrent(ctx, pool, uid, "session expired", fresh); err != nil || !tr {
 		t.Fatalf("a rejection of the stored session did not flag the user: %v %v", tr, err)
 	}
 	if err := secrets.SaveRivianSession(ctx, store, uid, rivian.Session{}); err != nil {
 		t.Fatal(err)
 	}
-	if needs, _, _ := db.GetNeedsReauth(ctx, pool, uid); !needs {
-		t.Fatal("a sign-out cleared a legitimately raised flag")
+	if tr, err := db.RaiseNeedsReauthIfCurrent(ctx, pool, uid, "session expired", fresh); err != nil || tr {
+		t.Fatalf("a rejection of the deleted session flagged the user: %v %v", tr, err)
+	}
+	if needs, _, err := db.GetNeedsReauth(ctx, pool, uid); err != nil || needs {
+		t.Fatalf("a user who disconnected is still asked to sign in again: %v %v", needs, err)
 	}
 }
