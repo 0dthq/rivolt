@@ -168,6 +168,11 @@ html[data-theme='light'] {
   --color-indigo-900: oklch(93% 0.034 272.788);
   --color-indigo-950: oklch(96.2% 0.018 272.314);
 }
+/* A solid 600-800 fill stays dark in the light theme, so the pale ink on it must stay pale too: put emerald-50 back to
+   Tailwind's own value there (the swap above made it 2.8:1 on emerald-700). Checked by e2e/solid-button-contrast.pw.ts. */
+html[data-theme='light'] :is(.bg-emerald-600, .bg-emerald-700, .bg-emerald-800) {
+  --color-emerald-50: oklch(97.9% 0.021 166.113);
+}
 
 /* ---- The look: the "cinematic cockpit" layer ------------------------------
    Everything here sits under :root, which index.html sets on
