@@ -2,6 +2,7 @@ import { SET_RATE_FIRST, SET_RATE_PATH, networkNameFromSlug, networkRateSet } fr
 import { chargerKindOfKw, chargerLabel, type ChargerKind } from "../lib/chargerLabels";
 import { ChargerTypeInfo } from "../components/ChargerTypeInfo";
 import { ENERGY_ESTIMATED_NOTE, isEnergyEstimated } from "../lib/energyEstimated";
+import { isCostEstimated } from "../lib/estimatedCost";
 import { monthLabelShort } from "../lib/ledger";
 import { safeTrackerUrl } from "../lib/planCost";
 import { chargesAllQuery } from "../lib/activityLists";
@@ -798,7 +799,7 @@ function receiptEnergyNote(c: import("../lib/api").Charge): string | undefined {
     : "from Rivian's receipt";
 }
 
-function chargeCostLabel(c: import("../lib/api").Charge): string {
+export function chargeCostLabel(c: import("../lib/api").Charge): string {
   if (c.classification_unavailable) return "—";
   if (isFreeCharge(c)) return "Free";
   // The ledger's verdict: not priced (away AC, unknown DCFC) or a legacy
@@ -806,8 +807,7 @@ function chargeCostLabel(c: import("../lib/api").Charge): string {
   if (c.cost_source_effective === "home_rate_misapplied") return "Pending";
   if (c.cost_source_effective === "unknown") return "—";
   if (c.Cost > 0) {
-    // A cost that follows from an estimated energy figure is an estimate too.
-    return `${isEnergyEstimated(c) ? "~" : ""}${formatMoney(c.Cost, c.Currency || "USD")}`;
+    return `${isCostEstimated(c) ? "~" : ""}${formatMoney(c.Cost, c.Currency || "USD")}`;
   }
   if (c.estimated_cost && c.estimated_cost > 0) {
     return `~${formatMoney(c.estimated_cost, c.estimated_currency || "USD")}`;
@@ -1116,7 +1116,7 @@ type SessionInsightsData = {
 // inline; pure-Charge-field metrics are computed from the row
 // directly so the card still renders meaningfully when sample data
 // is missing or stale.
-function computeSessionInsights(
+export function computeSessionInsights(
   charge: import("../lib/api").Charge,
   samples: Sample[],
 ): SessionInsightsData {
@@ -1195,7 +1195,7 @@ function computeSessionInsights(
   const cost = charge.Cost > 0 ? charge.Cost : charge.estimated_cost || 0;
   const costCurrency =
     charge.Cost > 0 ? charge.Currency : charge.estimated_currency || "";
-  const isEstimate = charge.Cost <= 0;
+  const isEstimate = isCostEstimated(charge);
   const costPerMile =
     cost > 0 && charge.MilesAdded > 0
       ? `${isEstimate ? "~" : ""}${(cost / charge.MilesAdded).toFixed(3)}${

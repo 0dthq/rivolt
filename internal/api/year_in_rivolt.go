@@ -13,8 +13,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/analytics"
 	"github.com/apohor/rivolt/internal/charges"
 	"github.com/apohor/rivolt/internal/drives"
+	"github.com/apohor/rivolt/internal/ledger"
 	"github.com/apohor/rivolt/internal/settings"
 	"github.com/apohor/rivolt/internal/trips"
 )
@@ -164,9 +166,32 @@ type yearCharge struct {
 	estimated float64
 	currency  string
 	energyEst bool
+	costEst   bool // the price is a network or typical price, not billed or entered
 	kwh       float64
 	where     string // "home" | "away" | "fast" | "" (could not be placed)
 	month     string // "2026-03", UTC, the month the charge began
+}
+
+// yearChargeOf is the card's view of one charge. cluster fills in the place the ledger cannot say.
+func yearChargeOf(c chargeResponse, cluster analytics.ClusterLabel) yearCharge {
+	kind, place, source := "", "", c.Charge.CostSource
+	if c.Classification != nil {
+		kind, place, source = c.Classification.Kind, c.Classification.Place, c.Classification.CostSource
+	}
+	kind, place = resolvedKindPlace(kind, place, cluster)
+	where := place
+	if kind == "dcfc" {
+		where = "fast"
+	}
+	if where != "home" && where != "away" && where != "fast" {
+		where = ""
+	}
+	cur := c.Currency
+	if c.Cost <= 0 {
+		cur = c.EstimatedCurrency
+	}
+	return yearCharge{cost: c.Cost, estimated: c.EstimatedCost, currency: cur, energyEst: c.EnergyEstimated, costEst: ledger.IsPriceEstimate(source),
+		kwh: c.EnergyAddedKWh, where: where, month: c.StartedAt.UTC().Format("2006-01")}
 }
 
 // yearExtras are the figures that do not come from the drives or the charges.
@@ -266,7 +291,7 @@ func computeYear(year int, ds []drives.Drive, cs []yearCharge, x yearExtras) yea
 			}
 			if c.cost > 0 {
 				cost.Amount += c.cost
-				cost.Estimated = cost.Estimated || c.energyEst
+				cost.Estimated = cost.Estimated || c.energyEst || c.costEst
 			} else if c.estimated > 0 {
 				cost.Amount += c.estimated
 				cost.Estimated = true
@@ -331,23 +356,7 @@ func handleYearInRivolt(pool *sql.DB, uid uuid.UUID, ds *drives.Store, cs *charg
 			// what it cannot say.
 			clusters := clusterLabels(rows)
 			for _, c := range decorateCharges(ctx, rows, settingsStore, billed != nil && billed(ctx)) {
-				var kind, place string
-				if c.Classification != nil {
-					kind, place = c.Classification.Kind, c.Classification.Place
-				}
-				kind, place = resolvedKindPlace(kind, place, clusters[c.ID])
-				where := place
-				if kind == "dcfc" {
-					where = "fast"
-				}
-				if where != "home" && where != "away" && where != "fast" {
-					where = ""
-				}
-				cur := c.Currency
-				if c.Cost <= 0 {
-					cur = c.EstimatedCurrency
-				}
-				yc = append(yc, yearCharge{cost: c.Cost, estimated: c.EstimatedCost, currency: cur, energyEst: c.EnergyEstimated, kwh: c.EnergyAddedKWh, where: where, month: c.StartedAt.UTC().Format("2006-01")})
+				yc = append(yc, yearChargeOf(c, clusters[c.ID]))
 			}
 		}
 		if reason := yearGate(now, createdAt, len(yd), len(yc)); reason != "" {

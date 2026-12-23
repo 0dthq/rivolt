@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Charge } from "../lib/api";
-import { chargeCostHint, isFreeCharge } from "./ChargeDetailPage";
+import { chargeCostHint, chargeCostLabel, computeSessionInsights, isFreeCharge } from "./ChargeDetailPage";
 
 const base = { Cost: 0 } as Charge;
 
@@ -10,6 +10,22 @@ describe("isFreeCharge", () => {
     expect(isFreeCharge({ ...base })).toBe(false); // unpriced, not free
     expect(isFreeCharge({ ...base, CostSource: "user", Cost: 4 })).toBe(false);
     expect(isFreeCharge({ ...base, CostSource: "home_rate" })).toBe(false);
+  });
+});
+
+describe("the charge page's cost figures", () => {
+  const priced = { ...base, Cost: 20, Currency: "USD", PricePerKWh: 0.5, EnergyAddedKWh: 40, MilesAdded: 100, StartedAt: "2026-10-02T00:00:00Z", EndedAt: "2026-10-02T00:30:00Z" } as Charge;
+  it("marks the cost, per-mile and per-kWh of both kinds of network price as estimates", () => {
+    for (const src of ["network_estimate", "observed_estimate"] as const) {
+      const c = { ...priced, cost_source_effective: src };
+      expect(chargeCostLabel(c)).toBe("~$20.00");
+      expect(computeSessionInsights(c, [])).toMatchObject({ costPerMile: "~0.200 USD/mi", costPerKWh: "~0.500 USD/kWh" });
+    }
+  });
+  it("leaves a billed price plain", () => {
+    const c = { ...priced, cost_source_effective: "rivian" as const };
+    expect(chargeCostLabel(c)).toBe("$20.00");
+    expect(computeSessionInsights(c, [])).toMatchObject({ costPerMile: "0.200 USD/mi", costPerKWh: "0.500 USD/kWh" });
   });
 });
 

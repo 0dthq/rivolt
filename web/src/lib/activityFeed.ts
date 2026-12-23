@@ -7,6 +7,7 @@ import { formatMoney } from "./ledger";
 import type { Charge, Drive } from "./api";
 import { displayTimeZone, isActiveCharge } from "./format";
 import { isEnergyEstimated } from "./energyEstimated";
+import { isEstimatedSource } from "./estimatedCost";
 
 export const ERRAND_MAX_MI = 3;
 export const HOME_RADIUS_M = 250;
@@ -158,6 +159,7 @@ function baseChargeCostLine(c: Charge, homeRate?: number | null): CostLine {
   const est = { text: `~${money}`, tone: "est" as const };
   const src = c.cost_source_effective;
   if (src) {
+    if (isEstimatedSource(src)) return c.Cost > 0 ? est : { text: "Unpriced", tone: "missing" };
     switch (src) {
       case "unknown":
         return { text: "Unpriced", tone: "missing" };
@@ -165,9 +167,6 @@ function baseChargeCostLine(c: Charge, homeRate?: number | null): CostLine {
         return { text: "Estimate pending", tone: "missing" };
       case "user":
         return c.Cost === 0 ? { text: "Free", tone: "ok" } : { text: money, tone: "ok" };
-      case "network_estimate":
-      case "observed_estimate": // the typical public price for that network
-        return c.Cost > 0 ? est : { text: "Unpriced", tone: "missing" };
       default:
         // rivian / home_rate. A derived source was worked out from the
         // home rate rather than recorded: show it as an estimate.
@@ -179,7 +178,7 @@ function baseChargeCostLine(c: Charge, homeRate?: number | null): CostLine {
     }
   }
   if (c.CostSource === "user" && c.Cost === 0) return { text: "Free", tone: "ok" };
-  if ((c.CostSource === "network_estimate" || c.CostSource === "observed_estimate") && c.Cost > 0) return est;
+  if (isEstimatedSource(c.CostSource) && c.Cost > 0) return est;
   if (
     c.Cost > 0 &&
     !c.CostSource &&

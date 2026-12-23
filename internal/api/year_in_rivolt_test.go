@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/apohor/rivolt/internal/charges"
 	"github.com/apohor/rivolt/internal/drives"
+	"github.com/apohor/rivolt/internal/ledger"
 )
 
 func yd(mi, kwh float64, month time.Month) drives.Drive {
@@ -44,6 +46,27 @@ func TestComputeYearFigures(t *testing.T) {
 	}
 	if got.ColdestDrive == nil {
 		t.Fatal("coldest drive passed through")
+	}
+}
+
+// The card is made to be shared: one network or typical price in the year's cost makes the whole figure an estimate.
+func TestYearCostWithNetworkPriceIsEstimated(t *testing.T) {
+	charge := func(source string) chargeResponse {
+		return chargeResponse{Charge: charges.Charge{Cost: 20, Currency: "USD", CostSource: source, EnergyAddedKWh: 40, StartedAt: time.Date(2026, 5, 2, 0, 0, 0, 0, time.UTC)},
+			Classification: &ledger.Classification{CostSource: source, Kind: "dcfc", Place: "away"}}
+	}
+	for source, want := range map[string]bool{"network_estimate": true, "observed_estimate": true, "rivian": false, "user": false, "home_rate": false} {
+		cs := []yearCharge{yearChargeOf(charge("rivian"), ""), yearChargeOf(charge(source), "")}
+		got := computeYear(2026, []drives.Drive{yd(100, 40, 5)}, cs, yearExtras{})
+		if got.Cost == nil || got.Cost.Amount != 40 || got.Cost.Estimated != want {
+			t.Errorf("%s: cost %+v, want estimated %v", source, got.Cost, want)
+		}
+	}
+	// Settings unreadable: no classification, so the stored source says it.
+	bare := charge("observed_estimate")
+	bare.Classification = nil
+	if !yearChargeOf(bare, "").costEst {
+		t.Error("the stored source is not used without a classification")
 	}
 }
 

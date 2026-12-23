@@ -108,10 +108,10 @@ func (b bucketAcc) bucket() PricedBucket {
 // isEstimateSource reports whether a session's price is an estimate: a typical public price or network estimate always, and the home rate
 // while it is the state average.
 func isEstimateSource(src string, cfg Config) bool {
-	switch src {
-	case SourceObservedEstimate, SourceNetworkEstimate:
+	if IsPriceEstimate(src) {
 		return true
-	case SourceHomeRate:
+	}
+	if src == SourceHomeRate {
 		return cfg.HomeRateEstimated
 	}
 	return false
