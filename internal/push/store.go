@@ -225,7 +225,7 @@ func (v Subscription) prefs() Preferences {
 }
 
 // SwitchOffAll turns one opt-in kind (plug_in_reminder, milestones, left_open or tire_low) off on
-// every one of the user's subscriptions and reports how many changed.
+// every one of the user's devices, browsers and iPhones, together or not at all, and reports how many changed.
 func (s *Store) SwitchOffAll(ctx context.Context, kind string) (int64, error) {
 	var col string
 	switch kind {
@@ -240,12 +240,30 @@ func (s *Store) SwitchOffAll(ctx context.Context, kind string) (int64, error) {
 	default:
 		return 0, fmt.Errorf("push: unknown kind %q", kind)
 	}
-	res, err := s.db.ExecContext(ctx,
-		`UPDATE push_subscriptions SET `+col+` = FALSE, updated_at = NOW() WHERE user_id = $1 AND `+col, s.userID)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
-	return res.RowsAffected()
+	defer func() { _ = tx.Rollback() }()
+	var changed int64
+	for _, q := range []string{
+		`UPDATE push_subscriptions SET ` + col + ` = FALSE, updated_at = NOW() WHERE user_id = $1 AND ` + col,
+		`UPDATE push_apns_devices SET ` + col + ` = FALSE WHERE user_id = $1 AND ` + col,
+	} {
+		res, err := tx.ExecContext(ctx, q, s.userID)
+		if err != nil {
+			return 0, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		changed += n
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return changed, nil
 }
 
 // Count returns the number of stored subscriptions for this user.

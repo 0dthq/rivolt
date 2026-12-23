@@ -693,3 +693,51 @@ func TestOptedInCountsBrowsersAndIPhones(t *testing.T) {
 	var none *Store
 	want("no store", none, "milestone", false)
 }
+
+// The website's one-tap stop says "Turned off on all your devices": the browser and the iPhone both, for every opt-in kind, and no one else's.
+func TestSwitchOffAllReachesIPhones(t *testing.T) {
+	ctx, pool := apnsDB(t)
+	uid, _ := db.EnsureUser(ctx, pool, "stopall")
+	other, _ := db.EnsureUser(ctx, pool, "stopall-other")
+	st, _ := OpenStore(pool, uid)
+	stOther, _ := OpenStore(pool, other)
+	yes := true
+	turnOn := func(s *Store, endpoint, token string) {
+		t.Helper()
+		_, err := s.SetOptIns(ctx, endpoint, &yes, &yes)
+		_, err2 := s.SetLeftOpen(ctx, endpoint, true)
+		_, err3 := s.SetTireLow(ctx, endpoint, true)
+		_, err4 := s.SetAPNsOptIns(ctx, token, &yes, &yes)
+		_, err5 := s.SetAPNsLeftOpen(ctx, token, true)
+		_, err6 := s.SetAPNsTireLow(ctx, token, true)
+		if err := errors.Join(err, err2, err3, err4, err5, err6); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, s := range []*Store{st, stOther} {
+		endpoint := []string{"https://push.example/stop-a", "https://push.example/stop-b"}[i]
+		if err := s.Upsert(ctx, Subscription{Endpoint: endpoint, P256dh: "k", Auth: "a"}); err != nil {
+			t.Fatal(err)
+		}
+		sess := session(t, ctx, pool, []uuid.UUID{uid, other}[i])
+		if err := s.UpsertAPNsDevice(ctx, sess, APNsDevice{Token: tok(i), Env: EnvProduction, BundleID: "me.apoh.rivolt"}); err != nil {
+			t.Fatal(err)
+		}
+		turnOn(s, endpoint, tok(i))
+	}
+	// The stop's name for each kind, and the payload's.
+	kinds := [][2]string{{"plug_in_reminder", "plug_in_reminder"}, {"milestones", "milestone"}, {"left_open", "left_open"}, {"tire_low", "tire_low"}}
+	for i, k := range kinds {
+		if n, err := st.SwitchOffAll(ctx, k[0]); err != nil || n != 2 {
+			t.Fatalf("SwitchOffAll(%s) = %d, %v; want the browser and the iPhone", k[0], n, err)
+		}
+		for j, later := range kinds {
+			if on, err := st.OptedIn(ctx, later[1]); err != nil || on != (j > i) {
+				t.Errorf("after stopping %s: %s = %v (%v)", k[0], later[0], on, err)
+			}
+		}
+		if on, err := stOther.OptedIn(ctx, k[1]); err != nil || !on {
+			t.Errorf("stopping %s changed another account (%v)", k[0], err)
+		}
+	}
+}

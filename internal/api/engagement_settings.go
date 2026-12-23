@@ -113,6 +113,27 @@ func (b engagementPut) onlyReminder() bool {
 	return b.WeeklyRecap == nil && b.TripRecap == nil && len(b.R2ArrivalMonth) == 0
 }
 
+// fields names what the body sets, for the settings log.
+func (b engagementPut) fields() []string {
+	var out []string
+	for _, f := range []struct {
+		name string
+		sent bool
+	}{
+		{"timezone", b.Timezone != nil},
+		{"weekly_recap", b.WeeklyRecap != nil},
+		{"trip_recap", b.TripRecap != nil},
+		{"plug_threshold_pct", b.PlugThresholdPct != nil},
+		{"plug_remind_at", b.PlugRemindAt != nil},
+		{"r2_arrival_month", len(b.R2ArrivalMonth) > 0},
+	} {
+		if f.sent {
+			out = append(out, f.name)
+		}
+	}
+	return out
+}
+
 // put: PUT /api/settings/engagement. Every field is optional; the zone, when sent,
 // is stored (the browser sends its own whenever the user saves any of these).
 func (a *engagementAPI) put(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
@@ -196,6 +217,6 @@ func (a *engagementAPI) put(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 		serverError(w, r, "engagement settings", err)
 		return
 	}
-	logSettingsWrite(r, "engagement", "timezone", "weekly_recap", "trip_recap", "plug_threshold_pct", "plug_remind_at", "r2_arrival_month")
+	logSettingsWrite(r, "engagement", body.fields()...)
 	writeJSON(w, http.StatusOK, cur)
 }
