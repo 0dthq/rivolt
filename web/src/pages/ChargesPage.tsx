@@ -4,6 +4,7 @@ import { appPath } from "../lib/demo";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { chargeCostLine } from "../lib/activityFeed";
+import { isCostEstimated } from "../lib/estimatedCost";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import {
@@ -230,7 +231,7 @@ type ChargeTotals = {
   currency: string;
 };
 
-function summarize(rows: Charge[]): ChargeTotals {
+export function summarize(rows: Charge[]): ChargeTotals {
   const t: ChargeTotals = {
     count: rows.length,
     durationSec: 0,
@@ -242,12 +243,12 @@ function summarize(rows: Charge[]): ChargeTotals {
   for (const r of rows) {
     t.durationSec += chargingSeconds(r);
     t.energyKWh += r.EnergyAddedKWh || 0;
+    if (isCostEstimated(r)) t.estimated = true;
     if (r.Cost > 0) {
       t.cost += r.Cost;
       if (!t.currency) t.currency = r.Currency;
     } else if (r.estimated_cost && r.estimated_cost > 0) {
       t.cost += r.estimated_cost;
-      t.estimated = true;
       if (!t.currency && r.estimated_currency) t.currency = r.estimated_currency;
     }
   }
@@ -269,7 +270,7 @@ function SummaryStrip({ totals }: { totals: ChargeTotals }) {
         }
         hint={
           totals.estimated
-            ? "includes estimated cost for sessions without a persisted price"
+            ? "includes estimated costs, marked ~ in the table"
             : undefined
         }
       />

@@ -105,13 +105,13 @@ func (b bucketAcc) bucket() PricedBucket {
 	return out
 }
 
-// isEstimateSource reports whether a session's price is an estimate: a typical public price or network estimate always, and the home rate
+// IsEstimateSource reports whether a session's price is an estimate: a typical public price or network estimate always, and the home rate
 // while it is the state average.
-func isEstimateSource(src string, cfg Config) bool {
-	switch src {
-	case SourceObservedEstimate, SourceNetworkEstimate:
+func IsEstimateSource(src string, cfg Config) bool {
+	if IsPriceEstimate(src) {
 		return true
-	case SourceHomeRate:
+	}
+	if src == SourceHomeRate {
 		return cfg.HomeRateEstimated
 	}
 	return false
@@ -149,7 +149,7 @@ func BuildCoach(in Input, periods []Period, sch offpeak.Schedule, flat bool) Coa
 		}
 		kwh, cost := val(c.EnergyKWh), *c.Cost
 		est := 0.0
-		if isEstimateSource(v.source, in.Config) {
+		if IsEstimateSource(v.source, in.Config) {
 			est = cost
 		}
 		add := func(b *bucketAcc) {
@@ -200,7 +200,7 @@ func BuildCoach(in Input, periods []Period, sch offpeak.Schedule, flat bool) Coa
 		if hasFlag(v.flags, FlagCurrencyMismatch) {
 			unpricedKWh += val(c.EnergyKWh)
 		}
-		if v.spendOK && !hasFlag(v.flags, FlagCurrencyMismatch) && isEstimateSource(v.source, in.Config) {
+		if v.spendOK && !hasFlag(v.flags, FlagCurrencyMismatch) && IsEstimateSource(v.source, in.Config) {
 			estSpend += *c.Cost
 		}
 	}

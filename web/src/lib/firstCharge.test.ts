@@ -7,6 +7,10 @@ const ch = (o: Partial<Charge>): Charge => ({ ID: "c1", StartedAt: "2026-10-19T0
 const dr = (o: Partial<Drive>): Drive => ({ ID: "d1", StartedAt: "2026-10-19T14:00:00Z", DistanceMi: 20, EnergyUsedKWh: 8, ...o }) as Drive;
 
 describe("firstChargeView", () => {
+  it.each([["network_estimate", true], ["observed_estimate", true], ["rivian", false], ["home_rate", false]])("A: a price from %s is an estimate: %s", (src, estimated) => {
+    const c = ch({ Cost: 20, cost_source_effective: src as Charge["cost_source_effective"], MaxPowerKW: 150 });
+    expect(firstChargeView({ charges: [c], drives: [], homeRate: 0.15, now: NOW })).toMatchObject({ state: "A", cost: 20, estimated });
+  });
   it("A: a priced first charge, with a per-mile line from the range the charge added", () => {
     const v = firstChargeView({ charges: [ch({ Cost: 6, MilesAdded: 120 })], drives: [dr({ DistanceMi: 3000 })], homeRate: 0.15, now: NOW });
     expect(v).toMatchObject({ state: "A", kwh: 40, cost: 6, rate: 0.15, home: true, perMile: { miles: 120 } });

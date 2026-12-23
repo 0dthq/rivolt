@@ -3,6 +3,7 @@
 // is unknown), and never a total that is incomplete.
 
 import type { PlanVsActual, PvaCandidate, PvaMetric, PvaStop } from "./api";
+import { hasEstimatedPart } from "./estimatedCost";
 
 export type PvaState = "none" | "suggested" | "in-progress" | "linked-full" | "linked-partial" | "link-lost";
 
@@ -154,7 +155,7 @@ export function costHeader(c: NonNullable<PlanVsActual["comparison"]>): string |
     return `Not final yet. ${known}${m.unpriced_sessions ?? 0} charges aren't priced yet.`;
   }
   if (m.actual == null) return null;
-  const paid = `${money(m.actual, c.currency)}${(m.actual_sources?.network_estimate ?? 0) > 0 ? " (estimated)" : ""}`;
+  const paid = `${money(m.actual, c.currency)}${hasEstimatedPart(m.actual_sources) ? " (estimated)" : ""}`;
   if (m.planned == null) return `No cost in the plan. You paid ${paid}.`;
   const within = m.planned > 0 && Math.abs(m.actual - m.planned) / m.planned <= 0.1;
   if (within) return `On plan. Planned ${money(m.planned, c.currency)}, paid ${paid}.`;
@@ -172,8 +173,7 @@ function planUnknown(m: PvaMetric): boolean {
 export function rows(c: NonNullable<PlanVsActual["comparison"]>): Row[] {
   return c.metrics.map((raw) => {
     const m: PvaMetric = planUnknown(raw) ? { ...raw, planned: null, delta: null, reasons: [] } : raw;
-    const src = m.actual_sources ?? {};
-    const estimated = m.metric === "cost" && (src.network_estimate ?? 0) > 0;
+    const estimated = m.metric === "cost" && hasEstimatedPart(m.actual_sources);
     const incomplete =
       m.metric === "cost" && m.actual_complete === false
         ? { known: m.actual_known ?? 0, unpriced: m.unpriced_sessions ?? 0 }
