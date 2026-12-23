@@ -593,7 +593,7 @@ struct SavedTripsList: View {
 
     private func open(_ trip: SavedTrip) {
         guard let r = SavedTripLogic.restore(trip) else {
-            message = "“\(trip.name)” can't be opened here. Open it on the web."
+            message = "“\(trip.name)” can't be opened in the app. Plan it again to save it in a form that can."
             return
         }
         message = nil

@@ -58,4 +58,25 @@ final class TripReceiptUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Share Two days to Spokane"].firstMatch.exists, "no Share for a multi-day trip")
         XCTAssertFalse(app.buttons["Share Long way to Spokane"].firstMatch.exists, "no Share for a trip with no route line")
     }
+
+    func testASavedTripIsDeletedAfterAsking() {
+        let app = XCUIApplication()
+        let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
+                                                          here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
+        app.launch()
+        let plan = app.buttons["Plan"].firstMatch
+        XCTAssertTrue(plan.waitForExistence(timeout: 20), "the Plan tab is there")
+        plan.tap()
+        let delete = app.buttons["Delete Two days to Spokane"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 20))
+        for _ in 0..<8 where !delete.isHittable { app.swipeUp(velocity: .slow) }
+        delete.tap()
+        let yes = app.buttons["Delete saved trip"].firstMatch
+        XCTAssertTrue(yes.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Two days to Spokane"].firstMatch.exists, "nothing goes before the yes")
+        yes.tap()
+        XCTAssertTrue(app.buttons["Two days to Spokane"].firstMatch.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Seattle to Spokane"].firstMatch.exists)
+    }
 }

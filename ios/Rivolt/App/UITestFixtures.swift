@@ -475,6 +475,7 @@ final class FixtureURLProtocol: URLProtocol {
         let c = Array(url.pathComponents.suffix(2))
         if method == "POST", c == ["app", "stepup"] { return (200, Data(#"{"start_url":"/start"}"#.utf8)) }
         if let r = passkeysAndDevices(method, c) { return r }
+        if method == "DELETE", c.first == "saved" { return (204, Data()) }
         if c.first == "rivian", method == "POST", let r = rivianAnswer(c[1]) { return r }
         if Self.rivianSignedIn, method == "GET", ProcessInfo.processInfo.environment[UITestLaunch.noTruckVariable] != nil {
             if c == ["api", "vehicles"], let truck = data(named: "vehicles") { return (200, truck) }
