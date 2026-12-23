@@ -498,7 +498,8 @@ final class AppState {
     /// deleted it, so the app signs out here and the sign-in screen says why. Never sends the delete again.
     @discardableResult
     func recheckAfterDeletion(now: Date = Date()) async -> DeletionCheck {
-        guard let sent = awaitingDeletion, !deletingAccount, case .loggedIn = phase else { return .mayBeRunning }
+        guard !deletingAccount, case .loggedIn = phase else { return .mayBeRunning }
+        guard let sent = awaitingDeletion else { return .notDeleted } // settled by an earlier look, such as the app coming to the front
         do {
             _ = try await readMe()
         } catch APIError.server(let status, _, _) where status == 401 {

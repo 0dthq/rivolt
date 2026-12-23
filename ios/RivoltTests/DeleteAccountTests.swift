@@ -102,6 +102,8 @@ final class DeleteAccountTests: XCTestCase {
         do { try await s.deleteAccount(proof); XCTFail("504 should throw") } catch {}
         let found = await s.recheckAfterDeletion(now: Date().addingTimeInterval(DeleteAnswer.longestRun + 5))
         XCTAssertEqual(found, .notDeleted)
+        let again = await s.recheckAfterDeletion()
+        XCTAssertEqual(again, .notDeleted, "Check again after the app coming to the front has settled it")
         DeleteStub.status = 401
         await s.recheckAfterDeletion()
         XCTAssertEqual(s.phase, .loggedIn(username: "sam"), "settled: a session that ends later is not told as a deletion")

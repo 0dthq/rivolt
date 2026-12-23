@@ -160,6 +160,20 @@ final class DataActionsTests: XCTestCase {
         XCTAssertFalse(ExportFormat.zip.isWhole(Data()))
         XCTAssertTrue(ExportFormat.json.isWhole(Data("{\"a\":1}\n".utf8)))
         XCTAssertFalse(ExportFormat.json.isWhole(Data("{\"a\":[1,".utf8)))
+        XCTAssertFalse(ExportFormat.json.isWhole(Data("{\"drives\":[{\"id\":1}".utf8)), "cut right after an inner brace")
+    }
+
+    @MainActor
+    func testNoFileIsWrittenOnceTheScreenIsClosed() throws {
+        ShareFile.removeLeftovers()
+        let screen = ExportScreen()
+        XCTAssertThrowsError(try screen.file(Data("x".utf8), format: .zip))
+        let left = try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)
+        XCTAssertFalse(left.contains { $0.hasPrefix("rivolt-share-") })
+        screen.isOpen = true
+        let f = try screen.file(Data("x".utf8), format: .zip)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: f.url.path))
+        f.remove()
     }
 
     func testTheFileIsProtectedAndLeftoversGo() throws {

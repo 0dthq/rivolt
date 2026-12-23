@@ -156,12 +156,22 @@ func TestAppDeletesHistoryOnAStepUp(t *testing.T) {
 	if got := oldest(); got != `{"oldest":"2024-03-05T12:00:00Z"}` {
 		t.Errorf("before the delete: %s", got)
 	}
+	// The full copy that thinning keeps of a month: the request role has no rights on it.
+	if _, err := g.pool.ExecContext(ctx, `CREATE TABLE vehicle_state_y2024_03_full (user_id uuid, at timestamptz)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.pool.ExecContext(ctx, `INSERT INTO vehicle_state_y2024_03_full VALUES ($1, '2024-03-05'), ($2, '2024-03-05')`, g.uid, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
 	box.status = 500 // a mail that can't be sent stops nothing
 	if st, _, b := g.act(code, "POST", "/api/data/delete-range", `{"before":"2025-01","confirm":true}`); st != 200 || !strings.Contains(string(b), `"charges":1`) {
 		t.Fatalf("delete: %d %s", st, b)
 	}
 	if left() != 1 {
 		t.Errorf("%d charges left, want the recent one", left())
+	}
+	if n := countRows(ctx, t, g.pool, `SELECT count(*) FROM vehicle_state_y2024_03_full WHERE user_id <> $1`, g.uid); n != 1 {
+		t.Errorf("another account's rows in the full copy: %d, want 1", n)
 	}
 	if got := oldest(); got == `{"oldest":null}` || strings.Contains(got, "2024-") {
 		t.Errorf("after the delete: %s", got)
@@ -171,6 +181,40 @@ func TestAppDeletesHistoryOnAStepUp(t *testing.T) {
 	}
 	if got := oldest(); got != `{"oldest":null}` {
 		t.Errorf("with no data: %s", got)
+	}
+	// A delete that stopped part way can leave any one of these: each alone must show, and the delete must clear it.
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := g.pool.ExecContext(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at, cutoff := time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC), time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	exec(`INSERT INTO vehicles (user_id, rivian_vehicle_id) VALUES ($1, 'rv-left') ON CONFLICT DO NOTHING`, g.uid)
+	exec(`INSERT INTO saved_trips (user_id, name, inputs) VALUES ($1, 'left', '{}')`, g.uid)
+	for table, insert := range map[string]string{
+		"rivian_receipts":             `INSERT INTO rivian_receipts (user_id, transaction_id, started_at, ended_at) VALUES ($1, 't', $2, $2)`,
+		"charges_deleted_backup":      `INSERT INTO charges_deleted_backup (batch_id, kind, charge_id, user_id, "row") VALUES (gen_random_uuid(), 'charge', gen_random_uuid(), $1, jsonb_build_object('started_at', $2::timestamptz))`,
+		"charges_capped_backup":       `INSERT INTO charges_capped_backup (batch_id, charge_id, user_id, "row", capped_to) VALUES (gen_random_uuid(), gen_random_uuid(), $1, jsonb_build_object('started_at', $2::timestamptz), $2)`,
+		"trip_plan_links":             `INSERT INTO trip_plan_links (saved_trip_id, user_id, trip_id, status, started_at, ended_at, plan_snapshot) SELECT id, $1, 'x', 'linked', $2::timestamptz, $2, '{}' FROM saved_trips WHERE user_id = $1`,
+		"push_notifications":          `INSERT INTO push_notifications (id, user_id, kind, title, body, created_at) VALUES (gen_random_uuid(), $1, 'k', 't', 'b', $2)`,
+		"left_open_alerts":            `INSERT INTO left_open_alerts (user_id, vehicle_id, episode_started_at) SELECT $1, id, $2::timestamptz FROM vehicles WHERE user_id = $1 LIMIT 1`,
+		"archive_months":              `INSERT INTO archive_months (user_id, vehicle_id, month, rows, first_at, last_at, sha256_object, bytes) SELECT $1, id, $2::date, 1, $2, $2, 'x', 1 FROM vehicles WHERE user_id = $1 LIMIT 1`,
+		"vehicle_state_y2024_03_full": `INSERT INTO vehicle_state_y2024_03_full VALUES ($1, $2)`,
+	} {
+		exec(insert, g.uid, at)
+		if got := oldest(); got != `{"oldest":"2024-03-01T00:00:00Z"}` {
+			t.Errorf("only %s left: %s", table, got)
+		}
+		if err := db.DeleteUserArchiveBefore(ctx, g.pool, g.uid, cutoff); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.DeleteUserHistoryBefore(ctx, g.pool, g.uid, cutoff); err != nil {
+			t.Fatal(err)
+		}
+		if got := oldest(); got != `{"oldest":null}` {
+			t.Errorf("%s after its delete: %s", table, got)
+		}
 	}
 	box.wants(t, 1, "January 2025")
 }

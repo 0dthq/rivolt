@@ -122,7 +122,7 @@ func checkDeleteRange(_ Deps, w http.ResponseWriter, _ *http.Request, body []byt
 	return true
 }
 
-// dataOldestResponse is GET /api/data/oldest: when the oldest drive, charge or sample is from, null with none.
+// dataOldestResponse is GET /api/data/oldest: when the oldest thing a delete of older history covers is from, null with none.
 type dataOldestResponse struct {
 	Oldest *time.Time `json:"oldest"`
 }
@@ -135,11 +135,12 @@ func handleDataOldest(d Deps) http.HandlerFunc {
 			http.Error(w, "unauthenticated", http.StatusUnauthorized)
 			return
 		}
-		if d.DB == nil {
+		if d.sysDB() == nil {
 			http.Error(w, "db unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		at, err := db.OldestHistory(r.Context(), d.DB, uid)
+		// System pool, by user id: like the delete, it reads the full copies thinning keeps.
+		at, err := db.OldestHistory(r.Context(), d.sysDB(), uid)
 		if err != nil {
 			serverError(w, r, "oldest history", err)
 			return

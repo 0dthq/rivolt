@@ -1296,7 +1296,8 @@ func handleDataReset(d Deps) http.HandlerFunc {
 		}
 		// The archive key goes at once (the objects are unreadable from here
 		// on) and the objects are queued for deletion.
-		if err := db.ResetUserArchive(ctx, d.DB, uid); err != nil {
+		// System pool: the request role has no rights on the full copies thinning keeps, and this deletes from them by user id.
+		if err := db.ResetUserArchive(ctx, d.sysDB(), uid); err != nil {
 			http.Error(w, "reset archive: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -1364,7 +1365,8 @@ func handleDataDeleteRange(d Deps) http.HandlerFunc {
 			serverError(w, r, "delete samples", err)
 			return
 		}
-		if err := db.DeleteUserArchiveBefore(ctx, d.DB, uid, cutoff); err != nil {
+		// System pool: the request role has no rights on the full copies thinning keeps, and this deletes from them by user id.
+		if err := db.DeleteUserArchiveBefore(ctx, d.sysDB(), uid, cutoff); err != nil {
 			serverError(w, r, "delete archive", err)
 			return
 		}

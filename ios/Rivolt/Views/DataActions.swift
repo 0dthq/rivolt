@@ -55,8 +55,19 @@ enum ExportFormat: String, CaseIterable, Identifiable {
     func isWhole(_ data: Data) -> Bool {
         switch self {
         case .zip: return data.starts(with: [0x50, 0x4B]) && data.suffix(22).starts(with: [0x50, 0x4B, 0x05, 0x06]) // the zip's closing record
-        case .json: return data.first == UInt8(ascii: "{") && data.last { !($0 == 10 || $0 == 13 || $0 == 32) } == UInt8(ascii: "}")
+        case .json: return (try? JSONSerialization.jsonObject(with: data)) is [String: Any]
         }
+    }
+}
+
+/// Whether the export screen is still there to hand the file over: without it nothing would ever remove the file.
+@MainActor
+final class ExportScreen {
+    var isOpen = false
+
+    func file(_ data: Data, format: ExportFormat) throws -> ShareFile {
+        guard isOpen else { throw ExportBroke() }
+        return try ShareFile.export(data, format: format)
     }
 }
 
@@ -67,6 +78,7 @@ struct ExportDataView: View {
     @State private var format = ExportFormat.zip
     @State private var file: ShareFile?
     @State private var handedOver = false
+    @State private var screen = ExportScreen()
 
     static let explanation = "Everything Rivolt holds about your driving: drives, charges with their costs, trips, and your settings."
     static let brokeOff = "The download broke off. Confirm again to get a new one."
@@ -90,6 +102,11 @@ struct ExportDataView: View {
                 if handedOver { note(Self.closed, color: Theme.textSecondary) }
             }
         }
+        .onAppear { screen.isOpen = true }
+        .onDisappear {
+            screen.isOpen = false
+            if case .done(let f) = model.phase { f.remove(); file = nil; model.reset() }
+        }
         .sheet(item: $file, onDismiss: closed) { f in
             ShareFileSheet(file: f) { file = nil }
                 .presentationDetents([.medium, .large])
@@ -99,15 +116,17 @@ struct ExportDataView: View {
 
     private func start() {
         handedOver = false
-        let wanted = format, client = state.client
+        let wanted = format, client = state.client, screen = screen
         Task {
             await model.run(.export, flow: state.stepUpFlow(session), deletes: false) { proof in
                 let data: Data
                 do { data = try await client.exportData(format: wanted.rawValue, proof: proof) } catch let e as URLError where DeleteAnswer.mayHaveRun(e) { throw ExportBroke() }
-                guard wanted.isWhole(data) else { throw ExportBroke() }
-                return try ShareFile.export(data, format: wanted)
+                // Off the main thread: years of driving are a large file.
+                guard await Task.detached(operation: { wanted.isWhole(data) }).value else { throw ExportBroke() }
+                return try screen.file(data, format: wanted)
             }
-            if case .done(let f) = model.phase { file = f }
+            guard case .done(let f) = model.phase else { return }
+            if screen.isOpen { file = f } else { f.remove(); model.reset() }
         }
     }
 
