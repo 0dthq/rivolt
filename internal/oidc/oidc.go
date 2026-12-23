@@ -235,6 +235,10 @@ type Service struct {
 	linkIntents AppleLinkIntents
 	sessionLive func(ctx context.Context, uid uuid.UUID, sessionHash []byte) (bool, error)
 	linkObserve func(outcome string)
+
+	// stepUp and existingUser, see Config.StepUp.
+	stepUp       StepUpTrips
+	existingUser func(ctx context.Context, username string) (uuid.UUID, bool, error)
 }
 
 type provider struct {
@@ -286,6 +290,11 @@ type Config struct {
 	SessionLive      func(ctx context.Context, uid uuid.UUID, sessionHash []byte) (bool, error)
 	// LinkObserve, when set, is told each link outcome (the metric's vocabulary).
 	LinkObserve func(outcome string)
+
+	// StepUp and ExistingUser turn on the iPhone app's step-up trips (stepup.go). Without them such a trip is refused.
+	StepUp StepUpTrips
+	// ExistingUser returns the enabled account keyed by username, or ok=false. Read-only: a step-up creates nothing.
+	ExistingUser func(ctx context.Context, username string) (uid uuid.UUID, ok bool, err error)
 }
 
 // New builds a Service. Providers that fail to bootstrap (DNS
@@ -335,6 +344,8 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		linkIntents:    cfg.AppleLinkIntents,
 		sessionLive:    cfg.SessionLive,
 		linkObserve:    cfg.LinkObserve,
+		stepUp:         cfg.StepUp,
+		existingUser:   cfg.ExistingUser,
 	}
 	var pending []ProviderConfig
 	for _, pc := range cfg.Providers {
@@ -606,6 +617,9 @@ type flowState struct {
 	// Link marks a "Link Apple to my account" flow. A hint only (the cookie is unsigned): it can only make the callback stricter,
 	// refusing a flow whose request has expired instead of letting it end as an ordinary sign-in.
 	Link bool `json:"l,omitempty"`
+	// StepUp marks a trip made to confirm one action in the iPhone app (stepup.go). A hint only, like Link, and as strict: a marked callback
+	// ends in the step-up branch or in an error, never in a sign-in.
+	StepUp bool `json:"u,omitempty"`
 	// Src is the signup source bucket from the first-party rivolt_src cookie at start (signupsource.Sources), read here because
 	// Apple's form_post callback is a cross-site POST that carries no SameSite=Lax cookie. Like Return, a hint the browser could
 	// change: it only labels a new account's users.signup_source, and anything outside the vocabulary is stored as unknown.
@@ -627,7 +641,7 @@ func (s *Service) handleStart(w http.ResponseWriter, r *http.Request) {
 	if !safeReturnPath(ret) {
 		ret = s.postLoginURL
 	}
-	_, cookieVal, authURL, err := s.startFlow(p, name, ret, false, signupsource.SourceFromCookie(r))
+	_, cookieVal, authURL, err := s.startFlow(p, flowState{Provider: name, Return: ret, Src: signupsource.SourceFromCookie(r)})
 	if err != nil {
 		http.Error(w, "start", http.StatusInternalServerError)
 		return
@@ -636,9 +650,9 @@ func (s *Service) handleStart(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, authURL, http.StatusFound)
 }
 
-// startFlow makes the state, nonce and PKCE verifier for one sign-in with p and returns the flow state, the state cookie's
-// value and the provider's authorize URL.
-func (s *Service) startFlow(p *provider, name, ret string, link bool, src string) (flowState, string, string, error) {
+// startFlow makes the state, nonce and PKCE verifier for one sign-in with p and returns the flow state (st with those set), the state
+// cookie's value and the provider's authorize URL (with extra parameters, if any).
+func (s *Service) startFlow(p *provider, st flowState, extra ...oauth2.AuthCodeOption) (flowState, string, string, error) {
 	// state == nonce: we generate one 32-byte random and use it
 	// for both. Reusing is safe because the nonce is opaque to
 	// us — only the IdP echoes it back inside the signed ID
@@ -652,15 +666,7 @@ func (s *Service) startFlow(p *provider, name, ret string, link bool, src string
 	if err != nil {
 		return flowState{}, "", "", err
 	}
-	st := flowState{
-		Provider: name,
-		State:    stateRaw,
-		Nonce:    stateRaw,
-		Verifier: verifier,
-		Return:   ret,
-		Link:     link,
-		Src:      src,
-	}
+	st.State, st.Nonce, st.Verifier = stateRaw, stateRaw, verifier
 	cookieVal, err := encodeState(st)
 	if err != nil {
 		return flowState{}, "", "", err
@@ -674,6 +680,7 @@ func (s *Service) startFlow(p *provider, name, ret string, link bool, src string
 		// Required by Apple when asking for name or email.
 		opts = append(opts, oauth2.SetAuthURLParam("response_mode", "form_post"))
 	}
+	opts = append(opts, extra...)
 	return st, cookieVal, p.oauth.AuthCodeURL(stateRaw, opts...), nil
 }
 
@@ -690,8 +697,13 @@ func (s *Service) handleCallback(w http.ResponseWriter, r *http.Request) {
 	// link is set when this callback finishes a "Link Apple to my account" request (see consumeLinkIntent); every failure then
 	// goes back to Settings, not to the sign-in page.
 	var link *AppleLinkIntent
-	linkFlow := false // link != nil, or the cookie says this flow began as a link
+	linkFlow := false   // link != nil, or the cookie says this flow began as a link
+	stepUpFlow := false // the cookie says this is a step-up trip: it never ends as a sign-in
 	fail := func(code, description string) {
+		if stepUpFlow {
+			s.endStepUp(w, r, code)
+			return
+		}
 		if link != nil || linkFlow {
 			s.failLink(w, r, code)
 			return
@@ -731,6 +743,7 @@ func (s *Service) handleCallback(w http.ResponseWriter, r *http.Request) {
 		fail("session_expired", "Your sign-in session expired. Please try again.")
 		return
 	}
+	stepUpFlow = st.StepUp
 	// Defence in depth: provider mismatch means the user
 	// completed a different flow than the cookie claims. Refuse.
 	if st.Provider != name {
@@ -764,6 +777,16 @@ func (s *Service) handleCallback(w http.ResponseWriter, r *http.Request) {
 		fail("session_expired", "Your sign-in session expired. Please try again.")
 		return
 	}
+	// A step-up's trip is looked up and spent only now, with this browser's state cookie matched.
+	var trip *StepUpTrip
+	if stepUpFlow {
+		t, err := s.takeStepUpTrip(r.Context(), name, gotState)
+		if err != nil {
+			fail(stepUpErrorCode(err), "")
+			return
+		}
+		trip = &t
+	}
 	code := q.Get("code")
 	if code == "" {
 		fail("session_expired", "Your sign-in session expired. Please try again.")
@@ -789,6 +812,7 @@ func (s *Service) handleCallback(w http.ResponseWriter, r *http.Request) {
 	var (
 		claimSub, claimEmail, claimPreferred, claimName string
 		claimEmailVerified, claimPrivateEmail           bool
+		authTime                                        time.Time // step-up only: the ID token's auth_time, zero when it has none
 	)
 	if p.cfg.Kind == "oauth2-github" {
 		gh, err := fetchGitHubIdentity(r.Context(), tok.AccessToken)
@@ -833,12 +857,28 @@ func (s *Service) handleCallback(w http.ResponseWriter, r *http.Request) {
 			fail("verification_failed", "We couldn't verify your sign-in. Please try again.")
 			return
 		}
+		if trip != nil {
+			if authTime, err = authTimeClaim(idTok.Claims); err != nil {
+				fail("verification_failed", "")
+				return
+			}
+		}
 		claimSub = claims.Sub
 		claimEmail = claims.Email
 		claimEmailVerified = bool(claims.EmailVerified)
 		claimPrivateEmail = bool(claims.IsPrivateEmail)
 		claimPreferred = claims.PreferredUsername
 		claimName = claims.Name
+	}
+	if trip != nil {
+		// Before everything below that a sign-in does: a step-up creates, links, updates and signs in nothing.
+		key := identityKey{}
+		if !isApple {
+			key = resolveIdentityKey(p.cfg.IssuerURL, claimSub, claimEmail, claimEmailVerified, claimPreferred, identity.TrustUnverifiedOIDCEmail(),
+				s.bareUsernameKeyOK(p.cfg))
+		}
+		s.finishStepUp(w, r, p, *trip, claimSub, key.Username, authTime)
+		return
 	}
 	if link != nil {
 		s.finishAppleLink(w, r, *link, claimSub, tok.RefreshToken)

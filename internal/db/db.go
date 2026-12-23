@@ -318,6 +318,23 @@ func UserExistsByUsername(ctx context.Context, d *sql.DB, username string) (bool
 	return exists, nil
 }
 
+// EnabledUserByUsername returns the account for the given identity key, if there is one and it is not disabled. It writes nothing.
+func EnabledUserByUsername(ctx context.Context, d *sql.DB, username string) (uuid.UUID, bool, error) {
+	u := strings.ToLower(strings.TrimSpace(username))
+	if d == nil || u == "" {
+		return uuid.Nil, false, nil
+	}
+	id := UserIDFor(u)
+	var ok bool
+	if err := d.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND NOT disabled)`, id).Scan(&ok); err != nil {
+		return uuid.Nil, false, err
+	}
+	if !ok {
+		return uuid.Nil, false, nil
+	}
+	return id, true, nil
+}
+
 // ErrUserExists is returned by CreateUser when the username is
 // already taken. Distinguished from a generic insert error so the
 // admin endpoint can surface a clean 409 instead of a 500.

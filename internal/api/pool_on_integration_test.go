@@ -117,6 +117,13 @@ func poolOn(t *testing.T, d Deps) Deps {
 	if d.AIBudget != nil {
 		d.AIBudget = rs.AIBudget
 	}
+	if d.AppAuth != nil && d.AppAuth.StepUps != nil {
+		su, err := rs.StepUps(stepUpTestPepper)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.AppAuth.StepUps = su
+	}
 	// These need a sealer or an archive configuration the helper does not have: say so rather than quietly leave them on the owner.
 	if d.Secrets != nil || d.ArchiveRows != nil {
 		t.Fatal("poolOn: a test with Secrets or ArchiveRows set needs poolOn to build them on the request pool (give it a sealer / an archive config)")

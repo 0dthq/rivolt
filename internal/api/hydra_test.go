@@ -352,3 +352,49 @@ func TestHydraConsentGET_injectsGroupsClaim(t *testing.T) {
 		t.Errorf("access_token groups = %#v", sentAccessClaims["groups"])
 	}
 }
+
+// A sign-in Hydra was asked to make fresh (prompt=login) is accepted without being remembered: it must not extend, or start, a remembered login.
+func TestHydraFreshLoginIsNotRemembered(t *testing.T) {
+	for requestURL, want := range map[string]bool{"https://hydra/oauth2/auth?prompt=login&max_age=0": false, "https://hydra/oauth2/auth?client_id=x": true} {
+		kr := fakeKratos(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/self-service/login/api" {
+				_, _ = w.Write([]byte(`{"id":"f"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"session":{"identity":{"id":"kratos-id","traits":{"email":"u@x"}}}}`))
+		})
+		var remember any
+		hyd := fakeHydra(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet {
+				_ = json.NewEncoder(w).Encode(map[string]any{"challenge": "c", "request_url": requestURL, "client": map[string]any{"client_id": "x"}})
+				return
+			}
+			var b map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&b)
+			remember = b["remember"]
+			_, _ = w.Write([]byte(`{"redirect_to":"https://hydra/done"}`))
+		})
+		req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(`{"challenge":"c","email":"u@x","password":"pw"}`))
+		req.Header.Set("Content-Type", "application/json")
+		rr := httptest.NewRecorder()
+		hydraLoginPOST(hydraDeps{Hydra: hyd, Kratos: kr, Logger: discardLogger()}).ServeHTTP(rr, req)
+		if got, _ := remember.(bool); rr.Code != http.StatusOK || got != want {
+			t.Errorf("%s: %d, remember %v, want %v", requestURL, rr.Code, remember, want)
+		}
+	}
+}
+
+// A remembered login offered for a request that asked for a fresh one is refused, not accepted.
+func TestHydraSkipIsRefusedWhenAFreshLoginWasAsked(t *testing.T) {
+	hyd := fakeHydra(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("hydra was told to accept: %s %s", r.Method, r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"challenge":"c","subject":"u","skip":true,"request_url":"https://hydra/oauth2/auth?prompt=login","client":{"client_id":"x"}}`))
+	})
+	rr := httptest.NewRecorder()
+	hydraLoginGET(hydraDeps{Hydra: hyd, Logger: discardLogger()}).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/login?login_challenge=c", nil))
+	if rr.Code != http.StatusConflict {
+		t.Errorf("status %d, want 409", rr.Code)
+	}
+}

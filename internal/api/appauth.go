@@ -25,6 +25,8 @@ import (
 // set; never on the admin deployment.
 type AppAuth struct {
 	Store *appauth.Store
+	// StepUps keeps the step-ups (stepup.go). nil: every action that needs one is refused.
+	StepUps *appauth.StepUps
 	// NewSession creates a kind=app session for uid and returns its raw
 	// token and expiry. (sessions.Store.Create with Kind "app".)
 	NewSession func(ctx context.Context, uid uuid.UUID, r *http.Request, deviceLabel string) (string, time.Time, error)
@@ -59,6 +61,8 @@ type appConfigResponse struct {
 	// IAP is what the app needs to sell Rivolt Pro through StoreKit on this server: absent unless StoreKit is configured here with at least
 	// one product id AND billing is on (no bundle id, no products, or billing off, and the app shows no purchase button).
 	IAP *appConfigIAP `json:"iap,omitempty"`
+	// StepUp lists the actions this server lets the app do after a fresh sign-in (appauth.Purpose). Absent: none, and the app says so.
+	StepUp []string `json:"step_up,omitempty"`
 }
 
 // appConfigIAP is the StoreKit side of /api/app/config. Environment is "Production" or "Sandbox" (one per deployment); Products are the
@@ -85,6 +89,9 @@ func handleAppConfig(d Deps) http.HandlerFunc {
 		if d.AppAuth != nil {
 			resp.AppLogin = d.OIDC != nil && len(d.OIDC.Providers()) > 0
 			resp.MinIOSBuild = d.AppAuth.MinIOSBuild
+			if d.AppAuth.StepUps != nil && d.OIDC.StepUpAvailable() {
+				resp.StepUp = stepUpPurposes()
+			}
 		}
 		// Only a server that is selling: StoreKit products can be configured while RIVOLT_BILLING is off (during setup, after a rollback),
 		// and a Subscribe button there would let a user pay Apple for Pro that everyone already has.
