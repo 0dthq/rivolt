@@ -79,6 +79,11 @@ actor APIClient {
         try await request("GET", "/api/app/config", authenticated: false)
     }
 
+    /// The text of a public page (Terms, Privacy, Support, a guide). Unauthenticated: it opens before sign-in too.
+    func sitePage(_ name: String) async throws -> SitePage {
+        try await request("GET", "/api/app/pages/\(name)", authenticated: false)
+    }
+
     struct AppTokenBody: Encodable {
         let code: String
         let codeVerifier: String

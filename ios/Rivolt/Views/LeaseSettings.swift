@@ -74,7 +74,7 @@ enum LeaseForm {
         let unit = metric ? "kilometers" : "miles"
         if let v = number(d.allowed, decimals: distanceDecimals), v > 0, v / k <= maxDistanceMi {} else { e[.allowed] = "Enter the total \(unit) the lease allows, with up to \(distanceDecimals) decimals" }
         if let v = number(d.odometer, decimals: distanceDecimals), v / k <= maxDistanceMi {} else { e[.odometer] = "Enter the odometer at the lease start (0 or more), with up to \(distanceDecimals) decimals" }
-        if let v = number(d.overage, decimals: rateDecimals), v * k <= maxOverage {} else { e[.overage] = "Enter the overage rate per \(metric ? "kilometer" : "mile") (0 if none)" }
+        if let v = number(d.overage, decimals: rateDecimals), v * k <= maxOverage {} else { e[.overage] = "Enter the overage rate per \(metric ? "kilometer" : "mile") (0 if none), with up to \(rateDecimals) decimals" }
         return e
     }
 
@@ -105,6 +105,8 @@ struct LeaseSettingsView: View {
     var vehicleID: String?
     @Environment(AppState.self) private var state
     @State private var vehicles: [Vehicle] = []
+    /// The account has more trucks than this screen can offer (the plan leaves them out), so the one shown is named.
+    @State private var someLeftOut = false
     @State private var truckID: String?
     @State private var problem: String?
     @State private var looked = false
@@ -121,6 +123,8 @@ struct LeaseSettingsView: View {
                                 }
                                 .pickerStyle(.menu).tint(Theme.textPrimary).frame(minHeight: 44)
                             }
+                        } else if someLeftOut, let v = vehicles.first {
+                            LabeledBox(title: "Vehicle") { Text(VehicleChoice.label(v)).themeText(.value) }
                         }
                         if let id = truckID {
                             LeaseOfTruck(vehicleID: id).id(id)
@@ -151,7 +155,9 @@ struct LeaseSettingsView: View {
         problem = nil
         do {
             // A truck the plan leaves out has no lease to read.
-            vehicles = try await state.client.vehicles().filter { $0.proLocked != true }
+            let all = try await state.client.vehicles()
+            vehicles = all.filter { $0.proLocked != true }
+            someLeftOut = vehicles.count < all.count
             if truckID == nil { truckID = vehicles.first { $0.id == vehicleID }?.id ?? vehicles.first?.id }
             looked = true
         } catch {

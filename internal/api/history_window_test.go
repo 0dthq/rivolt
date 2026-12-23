@@ -154,6 +154,7 @@ var routeClasses = map[string]windowClass{
 	"POST /api/trips/plan/advice":                 {"exempt", "advice on a plan (a single-day plan is free); the AI consent and budget gate it"},
 	"GET /api/trips/plan/diag":                    {"exempt", "operator planner diagnostics, no user plan"},
 	"GET /api/app/config":                         {"exempt", "server configuration, no user history"},
+	"GET /api/app/pages/{name}":                   {"exempt", "the public Terms, Privacy and guide texts, no user"},
 	"GET /.well-known/apple-app-site-association": {"exempt", "static, not the API"},
 }
 

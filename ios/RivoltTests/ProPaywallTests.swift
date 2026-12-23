@@ -114,8 +114,7 @@ final class ProPaywallTests: XCTestCase {
         }
     }
 
-    func testManageSubscriptionOpensTheAppStoresOwnPage() {
-        XCTAssertEqual(PlanLogic.manageSubscriptionsURL.host, "apps.apple.com")
+    func testRestoreAndManageHaveApplesWords() {
         XCTAssertEqual(ProCopy.restore, "Restore purchases")
         XCTAssertEqual(ProCopy.manage, "Manage subscription")
     }
@@ -163,10 +162,8 @@ final class ProPaywallTests: XCTestCase {
         XCTAssertTrue(ProCopy.unavailable.contains("Nothing was charged"))
     }
 
-    func testTheDemoLinksArePlainAndFitTheNote() {
-        XCTAssertEqual(DemoLinks.all.map(\.url.absoluteString),
-                       ["https://demo.rivolt.dev/demo/trips/plan", "https://demo.rivolt.dev/demo/activity", "https://demo.rivolt.dev/demo/truck"])
-        for l in DemoLinks.all { XCTAssertNil(URL(string: l.url.absoluteString)?.query) }
+    func testTheDemoButtonsFitTheNote() {
+        XCTAssertEqual(DemoLinks.all.map(\.tab), ["plan", "activity", "truck"], "tabs of the app's own demo")
         XCTAssertEqual(DemoLinks.forNote(limit: .proRequired, message: ProCopy.plannerLimit), [DemoLinks.planner])
         XCTAssertEqual(DemoLinks.forNote(limit: .proRequired, message: ProCopy.savedTripsLimit()), [DemoLinks.planner])
         XCTAssertEqual(DemoLinks.forNote(limit: .outsideFreeWindow, message: nil), [DemoLinks.history, DemoLinks.trends])

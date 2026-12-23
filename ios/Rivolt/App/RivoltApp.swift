@@ -43,6 +43,7 @@ struct RivoltApp: App {
     private var root: some View {
         RootView()
             .environment(state)
+            .environment(\.openURL, InAppLinks.action(state))
             // Kick a session-restore probe on cold launch. If the stored
             // token is still valid, the user lands directly on HomeView
             // instead of the login screen.

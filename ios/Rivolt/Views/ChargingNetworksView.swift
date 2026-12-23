@@ -146,8 +146,8 @@ struct ChargingNetworksEditor: View {
                             titleVisibility: .visible, presenting: applying) { n in
             Button("Price them") { if let slug = n.slug { onApply(slug) } }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text(ChargingNetworksForm.applyNote)
+        } message: { n in
+            Text(ChargingNetworksForm.applyConfirm(n))
         }
     }
 
@@ -212,7 +212,7 @@ struct ChargingNetworksEditor: View {
             if !r.rateEntered {
                 Text(ChargingNetworksForm.unsetRateNote).themeText(.caption, color: Theme.textSecondary)
             }
-            if !custom, let saved = saved.first(where: { $0.slug == net.slug }), ChargingNetworksForm.rateSet(saved), let slug = saved.slug {
+            if !custom, let saved = saved.first(where: { $0.slug == net.slug }), saved.pricePerKwh > 0, let slug = saved.slug {
                 applyRow(saved, slug: slug)
             }
             if custom {

@@ -10,6 +10,7 @@ enum AccountMenuLogic {
 /// the screen itself. The demo keeps its own short menu (nothing to change, nothing to sign out of). Each screen only places it.
 struct AccountMenu: View {
     @Environment(AppState.self) private var state
+    @Environment(\.openURL) private var openURL
     /// The truck the vehicle and notification settings are for (the Live Activity switch is per truck).
     var vehicleID: String?
     /// The demo menu's Refresh; nil when the screen has nothing to refresh by hand. The signed-in bar has no Refresh button (pull to refresh).
@@ -57,8 +58,8 @@ struct AccountMenu: View {
             Picker("Appearance", selection: $appearance) {
                 ForEach(AppearanceChoice.allCases) { Text($0.title).tag($0) }
             }
-            Link("Privacy policy", destination: state.serverURL.appending(path: "privacy"))
-            Link("Terms", destination: state.serverURL.appending(path: "terms"))
+            Button("Privacy policy") { openURL(SitePageRef.privacy.url(on: state.serverURL)) }
+            Button("Terms") { openURL(SitePageRef.terms.url(on: state.serverURL)) }
             Button("About the demo") { showAbout = true }
             Button("Acknowledgements") { showAcknowledgements = true }
             Divider()

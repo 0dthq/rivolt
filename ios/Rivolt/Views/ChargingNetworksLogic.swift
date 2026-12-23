@@ -9,6 +9,15 @@ enum ChargingNetworksForm {
     static let locationHint = "Only used to label your own charges near it. Clear it to remove it."
     static let applyNote = "Estimated and unpriced fast sessions only; never a price you entered, a bill or a receipt."
 
+    /// What the confirmation says: the rate that will be applied (the server's rule: the member rate while the membership is on, else the
+    /// guest one), what it touches, and that nothing puts the old estimates back.
+    static func applyConfirm(_ n: ChargingNetwork) -> String {
+        let rate = ChargePricingForm.effectiveRate(n)
+        // As many decimals as the rate has (3 to 5): the words must be the rate that is applied.
+        let digits = (3...4).first { abs((rate * pow(10, Double($0))).rounded() / pow(10, Double($0)) - rate) < 0.000_001 } ?? 5
+        return "Your rate: \(NumberText.money(rate, "USD", digits: digits))/kWh. \(applyNote) There is no undo. Each session's price can still be changed on its own."
+    }
+
     /// How pricing earlier sessions went, in the web's words.
     static func applied(_ r: ApplyRateResult) -> String {
         r.priced > 0 ? "Priced \(r.priced) \(r.priced == 1 ? "session" : "sessions") at your \(r.network) rate." : "Nothing to update for \(r.network)."

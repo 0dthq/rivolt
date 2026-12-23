@@ -93,8 +93,8 @@ struct MoneyView: View {
             }
             .sheet(isPresented: $showPro) { ProPaywallView(plan: plan, window: freeWindow).followsAppearance() }
             // Again when the page comes back from a truck the plan locks: a change made meanwhile dropped the answer kept.
-            .task(id: "\(savingsWhich)|\(selected?.proLocked == true)") {
-                guard selected?.proLocked != true else { return }
+            .task(id: "\(vehiclesLoaded)|\(savingsWhich)|\(selected?.proLocked == true)") {
+                guard vehiclesLoaded, selected?.proLocked != true else { return }
                 await model.loadSavings(source: state.client, which: savingsWhich)
             }
             .onChange(of: filter) {
@@ -240,6 +240,7 @@ struct MoneyContent: View {
     @State private var charge: ChargeRef?
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.isDemo) private var isDemo
+    @Environment(\.openURL) private var openURL
     @AppStorage(ShareNudgeLogic.dismissedKey) private var shareNudgeGone = false
 
     var body: some View {
@@ -280,8 +281,7 @@ struct MoneyContent: View {
             }
         }
         .environment(\.openURL, OpenURLAction { u in
-            guard let s = MoneySettingsScreen(url: u) else { return .systemAction }
-            screen = s
+            if let s = MoneySettingsScreen(url: u) { screen = s } else { openURL(u) } // any other link: as the rest of the app
             return .handled
         })
         .sheet(item: $screen) { s in

@@ -203,6 +203,11 @@ func TestApplyNetworkRate(t *testing.T) {
 		return rec.Code, rec.Body.String()
 	}
 
+	big := &fakeApplier{n: 3}
+	if code, _ := run(big, []dcfcrates.NetworkOverride{{Slug: slug, GuestRate: 0.55}}, `{"pad":"`+strings.Repeat("a", 5<<10)+`","network_slug":"`+slug+`"}`); code != http.StatusBadRequest || len(big.calls) != 0 {
+		t.Errorf("an oversized body = %d, %d calls, want 400 and none", code, len(big.calls))
+	}
+
 	f := &fakeApplier{n: 3}
 	code, out := run(f, []dcfcrates.NetworkOverride{{Slug: slug, GuestRate: 0.55}}, `{"network_slug":"`+slug+`"}`)
 	if code != http.StatusOK || !strings.Contains(out, `"priced":3`) || !strings.Contains(out, name) {
