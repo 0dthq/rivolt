@@ -861,7 +861,8 @@ func New(d Deps) http.Handler {
 				if d.OIDC != nil {
 					d.OIDC.Mount(r)
 				}
-				if pk := d.passkeyAPI(); pk != nil && !d.AdminOnly {
+				pk := d.passkeyAPI() // one for the routes here and the sign-in below: they share the wrong-password count
+				if pk != nil && !d.AdminOnly {
 					pkLimiter := ls.ip("passkeys", 30, time.Minute, time.Hour)
 					r.With(pkLimiter.Middleware).Route("/passkeys", func(r chi.Router) {
 						r.Get("/", pk.list)
@@ -916,7 +917,7 @@ func New(d Deps) http.Handler {
 						// 10 wrong passwords per address per 15 minutes, from anywhere.
 						Failures: failures,
 					}
-					if pk := d.passkeyAPI(); pk != nil {
+					if pk != nil {
 						pk.Failures, pk.Remember = failures, hd.rememberForSeconds()
 						hd.Passkeys = pk
 					}
