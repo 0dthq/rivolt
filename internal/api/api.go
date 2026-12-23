@@ -95,8 +95,8 @@ const (
 //   - Changelog, ChargersArchive, WeatherCache: not tenant data (a feed URL, the charger archive, an in-memory weather cache keyed by
 //     place and time).
 //
-// Three calls in per-user routes use the system pool too, each naming its user: db.OldestHistory, db.DeleteUserArchiveBefore and
-// db.ResetUserArchive. They cover the full copies thinning keeps, which the request role cannot reach.
+// Some per-user routes make single calls on the system pool, through sysDB(). Four of them must, because they cover the full copies thinning
+// keeps, which the request role cannot reach: db.OldestHistory, db.DeleteUserArchiveBefore, db.ResetUserArchive and db.DeleteUserAccount.
 //
 // Deps is the bag of dependencies the API router needs. Keep this
 // small; avoid accumulating a "dependency soup" pattern.
