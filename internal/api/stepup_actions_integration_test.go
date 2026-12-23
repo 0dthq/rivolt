@@ -219,6 +219,34 @@ func TestAppDeletesHistoryOnAStepUp(t *testing.T) {
 	box.wants(t, 1, "January 2025")
 }
 
+// The website's full reset, with a thinned month's full copy present: only this account's rows in it go.
+func TestWebResetClearsTheFullCopies(t *testing.T) {
+	g, _ := newActionsRig(t)
+	g.acceptTerms()
+	ctx := context.Background()
+	other := uuid.New()
+	if _, err := g.pool.ExecContext(ctx, `CREATE TABLE vehicle_state_y2024_03_full (user_id uuid, at timestamptz)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.pool.ExecContext(ctx, `INSERT INTO vehicle_state_y2024_03_full VALUES ($1, '2024-03-05'), ($2, '2024-03-05')`, g.uid, other); err != nil {
+		t.Fatal(err)
+	}
+	web := func(ctx context.Context) context.Context {
+		return auth.WithSession(auth.WithUser(ctx, g.uid), auth.SessionRef{ID: uuid.New(), Kind: sessions.KindWeb})
+	}
+	if w := g.do(web, "DELETE", "/api/data/sessions", "", nil); w.Code != 200 {
+		t.Fatalf("reset: %d %s", w.Code, w.Body)
+	}
+	for uid, want := range map[uuid.UUID]int{g.uid: 0, other: 1} {
+		if n := countRows(ctx, t, g.pool, `SELECT count(*) FROM vehicle_state_y2024_03_full WHERE user_id = $1`, uid); n != want {
+			t.Errorf("rows left in the full copy: %d, want %d", n, want)
+		}
+	}
+	if n := countRows(ctx, t, g.pool, `SELECT count(*) FROM charges WHERE user_id = $1`, g.uid); n != 0 {
+		t.Errorf("%d charges left", n)
+	}
+}
+
 func TestAppDeletesTheAccountOnAStepUp(t *testing.T) {
 	g, box := newActionsRig(t)
 	ctx := context.Background()

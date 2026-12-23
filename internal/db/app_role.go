@@ -18,7 +18,8 @@ import (
 //   - any other table: SELECT only, except appDeniedTables, which it can't read at all;
 //   - no view or materialized view: a view runs with its owner's rights, so it would read past the policies;
 //   - no partition: a partition doesn't carry its parent's policies when queried directly, so the role reaches
-//     partitioned data only through the parent (vehicle_state's monthly partitions, created at runtime);
+//     partitioned data only through the parent (vehicle_state's monthly partitions, created at runtime). The same
+//     for a month's table that is not attached, by its name: thinning keeps the full copy that way for a while;
 //   - the sequences (for inserts) and rivolt_current_user_id(), which the policies call.
 //
 // No default privileges on tables: they would also reach every later partition and view, which this loop would
@@ -57,7 +58,7 @@ func GrantApp(ctx context.Context, d *sql.DB, role string) (bool, error) {
 		return true, fmt.Errorf("app role: owner %q: unexpected name", owner)
 	}
 	rows, err := d.QueryContext(ctx, `
-		SELECT c.relname, c.relrowsecurity, c.relkind IN ('v', 'm') OR c.relispartition
+		SELECT c.relname, c.relrowsecurity, c.relkind IN ('v', 'm') OR c.relispartition OR c.relname ~ '^vehicle_state_y[0-9]{4}_[0-9]{2}'
 		  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		 WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm')
 		 ORDER BY c.relname`)
@@ -67,7 +68,7 @@ func GrantApp(ctx context.Context, d *sql.DB, role string) (bool, error) {
 	type table struct {
 		name string
 		rls  bool
-		none bool // a view, materialized view or partition: no access at all
+		none bool // a view, materialized view, partition or detached month: no access at all
 	}
 	var tables []table
 	for rows.Next() {

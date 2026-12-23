@@ -505,3 +505,45 @@ func TestPrepareRequestRoleGrantsALaterTable(t *testing.T) {
 		t.Error("PrepareRequestRole returned but the new table is not granted")
 	}
 }
+
+// Thinning detaches a month's original rows and keeps them under another name. Every spelling of a month's table stays closed to the
+// request role, attached or not.
+func TestGrantAppLeavesDetachedMonthsClosed(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	f := newRLSFixture(ctx, t)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := f.owner.ExecContext(ctx, q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	for i, name := range []string{"vehicle_state_y2020_01", "vehicle_state_y2020_02", "vehicle_state_y2020_03"} {
+		from := time.Date(2020, time.Month(i+1), 1, 0, 0, 0, 0, time.UTC)
+		exec(fmt.Sprintf(`CREATE TABLE %s PARTITION OF vehicle_state FOR VALUES FROM ('%s') TO ('%s')`, name, from.Format(time.RFC3339), from.AddDate(0, 1, 0).Format(time.RFC3339)))
+		exec(`ALTER TABLE vehicle_state DETACH PARTITION ` + name)
+	}
+	exec(`ALTER TABLE vehicle_state_y2020_01 RENAME TO vehicle_state_y2020_01_full`)
+	exec(`ALTER TABLE vehicle_state_y2020_02 RENAME TO vehicle_state_y2020_02_thin`)
+	if ok, err := db.GrantApp(ctx, f.owner, f.role); err != nil || !ok {
+		t.Fatalf("GrantApp: %v, %v", ok, err)
+	}
+	app, err := sql.Open("pgx", f.appDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	for _, name := range []string{"vehicle_state_y2020_01_full", "vehicle_state_y2020_02_thin", "vehicle_state_y2020_03"} {
+		var n int
+		if err := app.QueryRowContext(ctx, `SELECT count(*) FROM `+name).Scan(&n); err == nil || !strings.Contains(err.Error(), "permission denied") {
+			t.Errorf("the request role reads %s: %v, want permission denied", name, err)
+		}
+		if _, err := app.ExecContext(ctx, `DELETE FROM `+name); err == nil || !strings.Contains(err.Error(), "permission denied") {
+			t.Errorf("the request role deletes from %s: %v, want permission denied", name, err)
+		}
+	}
+	var n int
+	if err := app.QueryRowContext(ctx, `SELECT count(*) FROM vehicle_state`).Scan(&n); err != nil {
+		t.Errorf("the parent table: %v, want it readable", err)
+	}
+}
