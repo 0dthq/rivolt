@@ -166,6 +166,7 @@ function baseChargeCostLine(c: Charge, homeRate?: number | null): CostLine {
       case "user":
         return c.Cost === 0 ? { text: "Free", tone: "ok" } : { text: money, tone: "ok" };
       case "network_estimate":
+      case "observed_estimate": // the typical public price for that network
         return c.Cost > 0 ? est : { text: "Unpriced", tone: "missing" };
       default:
         // rivian / home_rate. A derived source was worked out from the
@@ -178,7 +179,7 @@ function baseChargeCostLine(c: Charge, homeRate?: number | null): CostLine {
     }
   }
   if (c.CostSource === "user" && c.Cost === 0) return { text: "Free", tone: "ok" };
-  if (c.CostSource === "network_estimate" && c.Cost > 0) return est;
+  if ((c.CostSource === "network_estimate" || c.CostSource === "observed_estimate") && c.Cost > 0) return est;
   if (
     c.Cost > 0 &&
     !c.CostSource &&
