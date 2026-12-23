@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../lib/api";
-import { collectInputs, planErrorCopy, readLastTrip, replanFromWords, retryOnceAfterReconnect, storedPlace, truckStartLabel, writeLastTrip } from "./plannerHelpers";
+import { collectInputs, nextLocalOccurrence, planErrorCopy, readLastTrip, replanFromWords, retryOnceAfterReconnect, storedPlace, truckStartLabel, writeLastTrip } from "./plannerHelpers";
 
 describe("planErrorCopy", () => {
   it("names the wait on a quota error", () => {
@@ -131,5 +131,21 @@ describe("storedPlace", () => {
     const pt = (label: string) => ({ lat: 1, lon: 2, label });
     writeLastTrip({ origin: pt("Parked truck, last seen 20 h ago"), destination: pt("Reno"), extraStops: [] } as unknown as Parameters<typeof writeLastTrip>[0]);
     expect(readLastTrip()?.origin.label).toBe("Parked truck");
+  });
+});
+
+describe("nextLocalOccurrence", () => {
+  const at = (h: number, m: number, s = 0) => new Date(2026, 11, 31, h, m, s);
+  it("is today for a time still to come", () => {
+    expect(nextLocalOccurrence("14:05", at(10, 40))).toBe("2026-12-31T14:05");
+    expect(nextLocalOccurrence("23:55", at(0, 0))).toBe("2026-12-31T23:55");
+  });
+  it("is tomorrow for a time that has passed, over a month and year end", () => {
+    expect(nextLocalOccurrence("10:35", at(10, 40))).toBe("2027-01-01T10:35");
+    expect(nextLocalOccurrence("00:00", at(23, 59))).toBe("2027-01-01T00:00");
+  });
+  it("is tomorrow for the current minute, as on the server", () => {
+    expect(nextLocalOccurrence("10:40", at(10, 40, 30))).toBe("2027-01-01T10:40");
+    expect(nextLocalOccurrence("10:41", at(10, 40, 30))).toBe("2026-12-31T10:41");
   });
 });
