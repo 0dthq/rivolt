@@ -176,9 +176,11 @@ func TestTripShareLifecycleOnRequestPool(t *testing.T) {
 		t.Fatalf("b shares a's trip: %d", rec.Code)
 	}
 
-	// The request role cannot call the public lookup function.
-	if _, err := d.DB.ExecContext(auth.WithUser(ctx, uidA), `SELECT trip_share_get($1)`, hash); err == nil {
-		t.Fatal("request role can execute trip_share_get")
+	// The request role cannot call the public lookup function. With the request pool off there is no such role: d.DB is the owner.
+	if requestPoolTests() {
+		if _, err := d.DB.ExecContext(auth.WithUser(ctx, uidA), `SELECT trip_share_get($1)`, hash); err == nil {
+			t.Fatal("request role can execute trip_share_get")
+		}
 	}
 
 	// Revoke, twice; then the same 404 as an unknown token.

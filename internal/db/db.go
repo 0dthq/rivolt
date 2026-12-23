@@ -82,12 +82,11 @@ func Open(ctx context.Context, dsn string) (*sql.DB, error) {
 
 // The system pool's default size per process depends on what else serves requests.
 //
-// With the request pool off (RIVOLT_REQUEST_DATABASE_URL unset: every self-hosted install, preview
-// and prod until row-level security stage 3), the system pool is the only pool and serves every
-// request as well as the background work, so it keeps today's 20 (prod's 7-day peak was 53
-// connections across 2 pods, about 26 each). With the request pool on, requests run on their own
-// pool (10) and the system pool serves only sweeps, the monitor's writes and migrations, so 10 is
-// enough: (replicas + a surge pod) x (10 + 10) stays inside max_connections.
+// With the request pool off (RIVOLT_REQUEST_DATABASE_URL unset, as on a self-hosted install), the
+// system pool is the only pool and serves every request as well as the background work, so it keeps
+// 20. With the request pool on, requests run on their own pool (10) and the system pool serves only
+// sweeps, the monitor's writes and migrations, so 10 is enough: (replicas + a surge pod) x (10 + 10)
+// stays inside max_connections.
 // PoolIdleTimeout closes a pooled connection that has sat idle this long, in both pools, so a quiet
 // pod gives its connections back and only connections in use count against max_connections
 // (DB connection budget, DA Oct 30). The pools reopen on demand.

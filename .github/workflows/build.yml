@@ -1158,9 +1158,11 @@ jobs:
 
   # The integration tests, in three shards that run side by side (the one job took 222 s plus 40 s of extra runs). Shards "a" and
   # "b" run the packages listed in the step below, shard "c" runs every other integration package, so a new package is covered
-  # without touching this file; only the balance drifts. The required check "integration" is the job after this one.
+  # without touching this file; only the balance drifts. Every shard runs twice, side by side: with the request pool on (the server
+  # with row-level security) and off (RIVOLT_REQUEST_DATABASE_URL unset: everything on the one owner pool, as a self-hosted install
+  # runs). The required check "integration" is the job after this one.
   integration-shard:
-    name: integration-shard (${{ matrix.shard }})
+    name: integration-shard (${{ matrix.shard }}, pool ${{ matrix.pool }})
     needs: changes
     if: "!startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.go == 'true'"
     runs-on: ubuntu-latest
@@ -1169,6 +1171,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [a, b, c]
+        pool: ['on', 'off']
     # GitHub-hosted ubuntu runners ship Docker, which testcontainers-go
     # talks to over the default unix socket — no extra service: block
     # needed.
@@ -1240,7 +1243,11 @@ jobs:
           mkdir -p internal/web/dist
           touch internal/web/dist/.keep
 
-      - name: go test (integration)
+      - name: go test (integration, request pool ${{ matrix.pool }})
+        env:
+          # RIVOLT_TEST_REQUEST_POOL: the api tests that build a router or a handler run on a real request pool (a rivolt_app
+          # style role under the tenant policies) when it is set, and on the one owner pool when it is empty. See poolOn.
+          RIVOLT_TEST_REQUEST_POOL: ${{ matrix.pool == 'on' && '1' || '' }}
         # Every package with an integration-tagged test runs, found from
         # the build tag rather than a hand-kept list: the list missed
         # appauth, push, sessions, demo and rivian, so their Postgres
@@ -1258,19 +1265,11 @@ jobs:
             b) pkgs=$(for d in $shard_b; do echo "$d"; done) ;;
             c) pkgs=$(echo "$all" | grep -vxF "$listed") ;;
           esac
-          echo "integration packages (shard ${{ matrix.shard }}):"; echo "$pkgs"
-          # RIVOLT_TEST_REQUEST_POOL: the api tests that build a router or a handler run on a real request pool (a rivolt_app
-          # style role under the tenant policies), the way the server runs with row-level security on. See poolOn.
-          RIVOLT_TEST_REQUEST_POOL=1 go test -tags=integration -count=1 -timeout=10m $pkgs
-
-      - name: go test (integration, request pool off)
-        if: matrix.shard == 'b'
-        # The self-hosted shape, where RIVOLT_REQUEST_DATABASE_URL is never set and everything runs on the one owner pool. A small
-        # run is enough to keep that fallback from rotting; the full suite above runs with the pool on.
-        run: go test -tags=integration -count=1 -timeout=5m -run 'TestSelfDelete_|TestAppBearerThroughTheRouter|TestAccountUnits|TestBackupRestoreRoundTrip|TestBackupStreamsWithBoundedMemory' ./internal/api
+          echo "integration packages (shard ${{ matrix.shard }}, pool ${{ matrix.pool }}):"; echo "$pkgs"
+          go test -tags=integration -count=1 -timeout=10m $pkgs
 
       - name: go test (re-auth pods, 20 times)
-        if: matrix.shard == 'b'
+        if: matrix.shard == 'b' && matrix.pool == 'on'
         # The cross-pod re-auth tests have flaked before (a stale pod flagging a fresh sign-in, found by the diagnostics of #1385). Twenty runs
         # on every PR keep a regression of the stale-pod fix, or a new flake in these tests, from reaching main.
         # The two barrier tests of #1508 (a stale raise racing a sign-in's row lock; the flag between Login's clear and the session save) are in the
@@ -1283,13 +1282,15 @@ jobs:
           bash .github/scripts/require-pass-count.sh reauth20.log 20 TestStaleRaiseRacingASignInOrOutCommitCannotFlagTheUser TestAFlagRaisedBetweenLoginsClearAndTheSaveIsClearedByTheSave
 
       - name: Save Go build cache
-        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gocache.outputs.cache-hit != 'true'
+        # One of each shard's two runs saves: both compile the same objects under the same key.
+        if: success() && matrix.pool == 'on' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gocache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/go-build
           key: ${{ steps.gocache.outputs.cache-primary-key }}
 
-  # The required check "integration": passes only when all three shards passed. Not skipped when a shard fails (a skipped
+  # The required check "integration": passes only when all three shards passed with the pool on and off (the matrix result is
+  # success only if every one of its jobs is). Not skipped when a shard fails (a skipped
   # required check would read as passed), and skipped with them when the change touches no Go.
   integration:
     name: integration

@@ -20,8 +20,8 @@ import (
 
 // requestPoolTests is RIVOLT_TEST_REQUEST_POOL: CI sets it so these integration tests run the way the server will with row-level
 // security on (RIVOLT_REQUEST_DATABASE_URL), and a handler that reads across users, or on a context with no user, fails here
-// instead of quietly returning less. Unset, they run on the one owner pool as before: CI keeps a small run that way for the
-// deployments (self-hosted) that never set the request pool.
+// instead of quietly returning less. Unset, they run on the one owner pool, as on a deployment (self-hosted) that never sets
+// the request pool. CI runs them both ways.
 func requestPoolTests() bool { return os.Getenv("RIVOLT_TEST_REQUEST_POOL") != "" }
 
 // poolOn returns d with its request-side stores on a real request pool (a rivolt_app-style role with the request role's grants, so
