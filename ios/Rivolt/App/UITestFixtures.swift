@@ -552,7 +552,10 @@ final class FixtureURLProtocol: URLProtocol {
         if c[1] == "rivian-receipts" {
             if let on = sent["opt_in"] as? Bool {
                 if !on, request.value(forHTTPHeaderField: StepUpProof.header) == nil { return (403, Data(#"{"error":"step_up_required"}"#.utf8)) }
+                let was = Self.receiptsOn
                 Self.receiptsOn = on
+                // Off, and then the delete's answer is lost; asked again, it answers.
+                if was, !on, ProcessInfo.processInfo.environment[UITestLaunch.stepUpVariable] == "noanswer" { return (nil, Data()) }
             }
             return (200, Data(#"{"opt_in":\#(Self.receiptsOn),"available":true}"#.utf8))
         }

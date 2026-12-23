@@ -105,9 +105,12 @@ final class DataActionsUITests: XCTestCase {
         flip("Show outside temperature", to: "1")
     }
 
-    func testRivianChargingHistoryIsTurnedOnAndOff() {
-        let app = launch()
-        open("Rivian charging history", in: app)
+    func testRivianReceiptsAreTurnedOnAndOff() { receipts(launch(), again: false) }
+
+    func testReceiptsThatMayNotBeDeletedCanBeDeletedAgain() { receipts(launch(["RIVOLT_UITEST_STEPUP": "noanswer"]), again: true) }
+
+    private func receipts(_ app: XCUIApplication, again: Bool) {
+        open("Rivian charging receipts", in: app)
         let on = app.buttons["receipts.on"], off = app.buttons["receipts.off"]
         XCTAssertTrue(on.waitForExistence(timeout: 10))
         on.tap()
@@ -116,7 +119,15 @@ final class DataActionsUITests: XCTestCase {
         let yes = app.buttons["Turn off and delete receipts"].firstMatch
         XCTAssertTrue(yes.waitForExistence(timeout: 5))
         yes.tap()
-        XCTAssertTrue(words("the stored receipts are deleted", in: app).waitForExistence(timeout: 15))
+        if again {
+            let deleteAgain = app.buttons["receipts.delete-again"]
+            XCTAssertTrue(deleteAgain.waitForExistence(timeout: 15))
+            XCTAssertTrue(words("may not be deleted", in: app).exists)
+            deleteAgain.tap()
+            XCTAssertTrue(yes.waitForExistence(timeout: 5))
+            yes.tap()
+        }
+        XCTAssertTrue(words("The stored receipts are deleted.", in: app).waitForExistence(timeout: 15))
         XCTAssertTrue(on.exists)
     }
 

@@ -43,7 +43,7 @@ var stepUpAction = map[appauth.Purpose]string{
 	appauth.PurposeSignOutOthers: "sign out your other devices",
 	appauth.PurposeRivianReplace: "connect a different Rivian account",
 	appauth.PurposeRivianRemove:  "disconnect your Rivian account",
-	appauth.PurposeReceiptsOff:   "delete your stored Rivian charging history",
+	appauth.PurposeReceiptsOff:   "delete your stored Rivian charging receipts",
 }
 
 func (a *AppAuth) mountStepUp(r chi.Router, d Deps, ls *limiterSet) {

@@ -24,7 +24,7 @@ enum SettingsLogic {
             case .chargingRates: return "Charging rates"
             case .offpeak: return "Off-peak schedule"
             case .chargingNetworks: return "Charging networks"
-            case .receipts: return "Rivian charging history"
+            case .receipts: return "Rivian charging receipts"
             case .plannerDefaults: return "Trip planner"
             case .notifications: return "Notifications"
             case .recaps: return "Recaps and emails"

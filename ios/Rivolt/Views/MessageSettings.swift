@@ -223,9 +223,9 @@ struct R2MonthForm: View {
     private func send(_ m: String?) { onSet(R2MonthBody(month: m, timezone: TimeZone.current.identifier)) }
 }
 
-// MARK: Rivian charging history
+// MARK: Rivian charging receipts
 
-/// What Rivian billed (the web's "Your Rivian charging history" setup step), and the way to turn it off, which deletes what was stored.
+/// What Rivian billed (the web's "Rivian charging receipts" card), and the way to turn it off, which deletes what was stored.
 struct RivianReceiptsView: View {
     @Environment(AppState.self) private var state
     @Environment(\.webAuthenticationSession) private var session
@@ -235,36 +235,43 @@ struct RivianReceiptsView: View {
 
     var body: some View {
         SettingsSheet(title: SettingsLogic.Row.receipts.title) {
-            ThemeSection(title: "Your Rivian charging history") {
+            ThemeSection(title: "Rivian charging receipts") {
                 VStack(alignment: .leading, spacing: 4 * Theme.unit) {
                     CardLoadView(model: model, what: "the setting", onReload: reload) { saved in
-                        line("Rivolt can read the charging sessions Rivian has billed to your account: amount, energy, times, vendor and city. Public charging then shows what you actually paid. We never ask for your payment card or address.")
-                        if saved.optIn { on } else { off }
+                        line("Rivolt can read the charging sessions Rivian has billed to your account: amount, energy, times, vendor, city and, away from home, the charger's name. Public charging then shows what you actually paid. We never ask for your payment card or address.")
+                        if saved.optIn { on(saved) } else { off(saved) }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .confirmationDialog("Turn off and delete receipts?", isPresented: $ask, titleVisibility: .visible) {
+                    Button("Turn off and delete receipts", role: .destructive) { turnOff() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("This deletes the receipts Rivolt stored. Charges that show a billed amount or receipt energy go back to Rivolt's own figures. Your drives and charges stay. \(StepUpWords.signInFirst)")
+                }
             }
         }
         .task { await load() }
     }
 
-    @ViewBuilder private var on: some View {
-        line("Charging history is on.", color: Theme.textPrimary)
+    @ViewBuilder private func on(_ saved: ReceiptsSetting) -> some View {
+        line("Reading receipts is on.", color: Theme.textPrimary)
+        if !saved.available { line("Rivolt isn't reading receipts at the moment, so nothing new is fetched. You can still turn this off, which deletes the stored ones.", color: Theme.estimate) }
         if let problem = turningOff.problem { line(problem, color: Theme.estimate) }
         ConfirmedButton(title: "Turn off", working: "Turning off…", model: turningOff, destructive: true) { ask = true }
             .accessibilityIdentifier("receipts.off")
-            .confirmationDialog("Turn off charging history?", isPresented: $ask, titleVisibility: .visible) {
-                Button("Turn off and delete receipts", role: .destructive) { turnOff() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This deletes the stored receipts. \(StepUpWords.signInFirst)")
-            }
     }
 
-    @ViewBuilder private var off: some View {
-        if case .done = turningOff.phase { line("Charging history is off and the stored receipts are deleted.", color: Theme.textPrimary) }
+    @ViewBuilder private func off(_ saved: ReceiptsSetting) -> some View {
+        if case .done = turningOff.phase { line("Off. The stored receipts are deleted.", color: Theme.textPrimary) }
+        // The server switches it off before it deletes, so a failure can leave it off with the receipts still stored.
+        if let problem = turningOff.problem {
+            line("Reading is off, but the stored receipts may not be deleted. \(problem)", color: Theme.estimate)
+            ConfirmedButton(title: "Delete them again", working: "Deleting…", model: turningOff, destructive: true) { ask = true }
+                .accessibilityIdentifier("receipts.delete-again")
+        }
         line("Off unless you turn it on. Turning it off later deletes the stored receipts.", color: Theme.textSecondary)
-        Button("Show my charging history") {
+        Button("Read my Rivian receipts") {
             turningOff.reset()
             Task {
                 await model.save { try await state.client.setRivianReceipts(true) }
@@ -272,7 +279,7 @@ struct RivianReceiptsView: View {
             }
         }
         .buttonStyle(ThemeButtonStyle())
-        .disabled(model.saveState == .saving)
+        .disabled(model.saveState == .saving || turningOff.busy || !saved.available)
         .accessibilityIdentifier("receipts.on")
         if case .failed = model.saveState { SaveStatusView(model: model, savedText: { _ in "" }, onReload: reload) }
     }

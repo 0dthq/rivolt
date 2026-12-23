@@ -48,6 +48,7 @@ enum InAppLinks {
         case .recaps: return AnyView(RecapSettingsView())
         case .r2Month: return AnyView(R2MonthView())
         case .outsideTemperature: return AnyView(OutsideTemperatureView())
+        case .receipts: return AnyView(RivianReceiptsView())
         default: return nil
         }
     }
