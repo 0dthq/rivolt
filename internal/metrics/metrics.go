@@ -1717,9 +1717,9 @@ func (m *Metrics) Registry() *prometheus.Registry {
 
 // RegisterDBPool exposes a database/sql pool's saturation under name ("system"): the
 // connections in use and the limit, and how many callers had to wait for one and for how
-// long. Waits are the signal that the pool is too small for the load; a sustained rate
-// after the pool was cut to 10 per pod means raise RIVOLT_DB_MAX_CONNS, not that the
-// database is slow. No labels beyond the pool's name.
+// long. The time waited is the signal that the pool is too small for the load, not the
+// number of waits: a small pool is waited on often, for about a millisecond. Time that
+// keeps rising by seconds a minute means raise RIVOLT_DB_MAX_CONNS or find the holder. No labels beyond the pool's name.
 func (m *Metrics) RegisterDBPool(name string, d *sql.DB) {
 	if m == nil || d == nil {
 		return

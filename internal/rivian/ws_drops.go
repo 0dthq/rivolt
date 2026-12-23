@@ -28,7 +28,8 @@ const wsSubBuffer = 256
 // errWSSubBehind ends a subscription whose queue was full: a frame was lost,
 // and every feed sends changes only, so the state built from it may be wrong
 // until each field next changes. Subscribing again makes the gateway re-send
-// the current state.
+// the current state; the monitor still ignores a re-sent driving gear, drive
+// mode or power state older than parallaxGearMaxAge, as after any reconnect.
 var errWSSubBehind = errors.New("ws subscription fell behind, frames lost")
 
 // deliverFrame hands one payload to a subscription without blocking the single

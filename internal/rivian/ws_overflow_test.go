@@ -219,3 +219,61 @@ func TestQueuedFramesAreNotHandledAfterLeaseLoss(t *testing.T) {
 		t.Errorf("handled %d frames, want only the one in hand when the lease was lost", got)
 	}
 }
+
+// The lease can go after the session has already ended for another reason, while its queue is being handled: a full queue (errCh is then taken,
+// so ErrLeaseLost never gets in) or a closed connection (nothing watches the lease any more). Handling stops there too.
+func TestQueuedFramesStopWhenTheLeaseGoesDuringTheDrain(t *testing.T) {
+	const before = 3 // frames handled before the lease is lost
+	cases := map[string]struct {
+		frames int
+		close  bool
+	}{
+		"after a full queue":        {frames: 3 * wsSubBuffer},
+		"after a closed connection": {frames: 40, close: true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			ready := make(chan struct{})
+			c := feedServer(t, func(ctx context.Context, conn *websocket.Conn, id string, _ int) {
+				sendNumbered(ctx, conn, id, 0, tc.frames)
+				if tc.close {
+					_ = conn.Close(4420, "Connection TTL expired")
+					return
+				}
+				_ = conn.Write(ctx, websocket.MessageText, []byte(`{"type":"ping"}`))
+				_, _, _ = conn.Read(ctx)
+				close(ready)
+			})
+			var lost atomic.Bool
+			c.streamHeld = func() bool { return !lost.Load() }
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			got := 0
+			err := c.runGenericSubscription(ctx, "u", subParams{operationName: "T", vehicleID: "v"}, func(json.RawMessage) error {
+				if got == 0 {
+					var ended <-chan struct{} = ready
+					if tc.close {
+						c.muxMu.Lock()
+						ended = c.mux.doneCh
+						c.muxMu.Unlock()
+					}
+					select {
+					case <-ended:
+					case <-ctx.Done():
+					}
+				}
+				got++
+				if got == before {
+					lost.Store(true)
+				}
+				return nil
+			})
+			if !errors.Is(err, ErrLeaseLost) {
+				t.Errorf("ended with %v, want ErrLeaseLost", err)
+			}
+			if got != before {
+				t.Errorf("handled %d frames, want %d: none after the lease was lost", got, before)
+			}
+		})
+	}
+}
