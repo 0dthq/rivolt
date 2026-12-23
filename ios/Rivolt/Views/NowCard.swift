@@ -636,7 +636,7 @@ struct NowCard: View {
     /// How fresh it is, since when it has been in this state and how the level moved over it.
     static func footer(for s: NowSummary, clock: Date) -> String {
         switch s.freshness {
-        case .needsReconnect: return "Reconnect your Rivian account on the web to see live data."
+        case .needsReconnect: return "Sign in to Rivian again to see live data."
         case .paused: return "Recording is paused for this truck."
         case .fresh, .stale, .unknown:
             guard let seen = s.lastSeen, let age = s.ageSec else { return "No data yet" }

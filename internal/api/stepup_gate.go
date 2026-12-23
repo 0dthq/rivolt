@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -51,7 +52,14 @@ func stepUpRouteFor(method, path string) *stepUpRoute {
 	return nil
 }
 
+// stepUpInHandlers are the purposes whose code a handler spends itself, because whether one is needed depends on more than the route
+// (rivian_link.go).
+var stepUpInHandlers = []appauth.Purpose{appauth.PurposeRivianReplace}
+
 func stepUpSupported(p appauth.Purpose) bool {
+	if slices.Contains(stepUpInHandlers, p) {
+		return true
+	}
 	for _, rt := range stepUpRoutes {
 		if rt.purpose == p {
 			return true
@@ -65,6 +73,9 @@ func stepUpPurposes() []string {
 	var out []string
 	for _, rt := range stepUpRoutes {
 		out = append(out, string(rt.purpose))
+	}
+	for _, p := range stepUpInHandlers {
+		out = append(out, string(p))
 	}
 	return out
 }
@@ -140,12 +151,20 @@ func (g *stepUpGate) spend(w http.ResponseWriter, r *http.Request, rt *stepUpRou
 
 // spendStepUp spends the request's code for purpose. refusal is "" and ctx carries the purpose when it was good.
 func (a *AppAuth) spendStepUp(r *http.Request, uid, session uuid.UUID, purpose appauth.Purpose) (ctx context.Context, refusal string) {
+	if _, refusal = a.spendStepUpFor(r, uid, session, purpose); refusal != "" {
+		return nil, refusal
+	}
+	return context.WithValue(r.Context(), stepUpKey{}, purpose), ""
+}
+
+// spendStepUpFor is spendStepUp that returns what the code was made for (the hash of a Rivian account's email).
+func (a *AppAuth) spendStepUpFor(r *http.Request, uid, session uuid.UUID, purpose appauth.Purpose) (subject []byte, refusal string) {
 	raw := strings.TrimSpace(r.Header.Get(stepUpHeader))
 	if raw == "" {
 		return nil, stepUpRequired
 	}
 	code, verifier, _ := strings.Cut(raw, ".")
-	_, err := a.StepUps.Spend(r.Context(), uid, session, purpose, code, verifier)
+	subject, err := a.StepUps.Spend(r.Context(), uid, session, purpose, code, verifier)
 	if errors.Is(err, appauth.ErrInvalid) {
 		logStepUp(r, uid, purpose, "refused")
 		return nil, stepUpInvalid
@@ -155,5 +174,5 @@ func (a *AppAuth) spendStepUp(r *http.Request, uid, session uuid.UUID, purpose a
 		return nil, "server_error"
 	}
 	logStepUp(r, uid, purpose, "spent")
-	return context.WithValue(r.Context(), stepUpKey{}, purpose), ""
+	return subject, ""
 }

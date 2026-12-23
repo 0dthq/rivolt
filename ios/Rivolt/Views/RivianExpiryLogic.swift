@@ -1,7 +1,7 @@
 import Foundation
 
 /// The "Your Rivian connection expires Nov 3." notice on Now, as drafted in N49 (rivolt-infra #203): from 7 days before, one tone,
-/// with a Reconnect link to Settings → Rivian account on the web (the Rivian sign-in is done there). It shows only when nothing worse
+/// with Reconnect, which opens the Rivian sign-in. It shows only when nothing worse
 /// applies and the server sent the field; with an older server there is nothing to show.
 enum RivianExpiryLogic {
     static let bannerDays = 7
@@ -31,6 +31,6 @@ enum RivianExpiryLogic {
         return out.string(from: date)
     }
 
-    /// Where Reconnect goes: the web's Rivian account settings.
-    static let reconnectPath = "/settings?tab=account"
+    /// The Rivian sign-in has ended: nothing is recorded until the person signs in again.
+    static let signInAgain = "Rivian needs you to sign in again. Until then, new drives and charges aren't recorded."
 }

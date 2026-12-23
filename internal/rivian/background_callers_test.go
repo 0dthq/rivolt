@@ -29,7 +29,7 @@ func localMethod(name string) bool {
 		return true
 	}
 	switch name {
-	case "Restore", "Authenticated", "Email", "NeedsReauth", "Session":
+	case "Restore", "Authenticated", "Email", "NeedsReauth", "Session", "Snapshot":
 		return true
 	}
 	return false

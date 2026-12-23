@@ -120,7 +120,7 @@ final class TripPlanLogicTests: XCTestCase {
 
     func testEveryFailureIsInPlainWordsNeverTheServersText() {
         let cases: [(Error, String)] = [
-            (APIError.rivianReauth, "Rivian needs to be reconnected. Do that in Rivolt on the web, then plan again."),
+            (APIError.rivianReauth, "Rivian needs to be reconnected. Do that in Settings, under Rivian account, then plan again."),
             (APIError.planQuota(retryAfterSeconds: 1500), "You've used this hour's planning allowance. Try again in about 25 min."),
             (APIError.planQuota(retryAfterSeconds: nil), "You've used this hour's planning allowance. Try again in a while."),
             (APIError.server(status: 502, message: "rivian gateway at https://x exploded"), "The planner isn't answering right now. Try again in a minute."),

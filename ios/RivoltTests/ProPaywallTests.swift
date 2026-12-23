@@ -17,11 +17,11 @@ final class ProPaywallTests: XCTestCase {
         XCTAssertEqual(PlanLogic.state(demo), .off)
         let off = try JSON.decoder().decode(AuthUser.self, from: Data(#"{"username": "a", "plan": "pro", "plan_source": "apple", "billing_enabled": false}"#.utf8))
         XCTAssertEqual(PlanLogic.state(off), .off)
-        XCTAssertEqual(SettingsLogic.groups(notificationsOffered: true).first?.rows, [.connection, .signOut])
+        XCTAssertEqual(SettingsLogic.groups(notificationsOffered: true).first?.rows, [.rivian, .connection, .signOut])
     }
 
     func testTheRowIsListedOnlyWhereTheServerBills() {
-        XCTAssertEqual(SettingsLogic.groups(notificationsOffered: true, planOffered: true).first?.rows, [.plan, .connection, .signOut])
+        XCTAssertEqual(SettingsLogic.groups(notificationsOffered: true, planOffered: true).first?.rows, [.plan, .rivian, .connection, .signOut])
         XCTAssertEqual(SettingsLogic.Row.plan.title, "Rivolt Pro")
     }
 

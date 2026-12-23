@@ -28,7 +28,6 @@ final class AccessRefusedTests: XCTestCase {
         let t = AccessRefusedLogic.text
         XCTAssertTrue(t.hasPrefix("Rivian isn't giving Rivolt access to this truck right now"))
         XCTAssertTrue(t.contains("new drives and charges aren't being recorded"))
-        XCTAssertTrue(t.contains("sign out of Rivian in Rivolt Settings and sign back in"))
-        XCTAssertEqual(AccessRefusedLogic.settingsPath, "/settings?tab=account")
+        XCTAssertTrue(t.contains("sign in to Rivian again here"))
     }
 }

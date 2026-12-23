@@ -35,11 +35,6 @@ final class OnboardingTests: XCTestCase {
         return s
     }
 
-    func testTheConnectPageIsTheWebRivianCard() throws {
-        let url = try XCTUnwrap(Onboarding.connectURL(server: URL(string: "https://rivolt.dev")!))
-        XCTAssertEqual(url.absoluteString, "https://rivolt.dev/settings?tab=account#rivian")
-    }
-
     func testOnlyAnEmptyListIsNoTruck() throws {
         XCTAssertEqual(Onboarding.gate(vehicles: []), .noTruck)
         XCTAssertEqual(Onboarding.gate(vehicles: [try vehicle()]), .hasTruck)
@@ -93,8 +88,8 @@ final class OnboardingTests: XCTestCase {
 
     func testTheExplanationSaysWhatRivoltDoesWithTheLogin() {
         let e = Onboarding.explanation
-        XCTAssertTrue(e.contains("the app never sees your Rivian password"))
-        XCTAssertTrue(e.contains("Rivolt stores it nowhere"))
+        XCTAssertTrue(e.contains("used once, to sign in to Rivian, and is never stored"))
+        XCTAssertFalse(([e] + Onboarding.steps).joined().contains("browser"), "the sign-in is in the app")
         XCTAssertTrue(e.contains("sends no commands"))
         XCTAssertFalse(e.contains("sign in with your Rivian email and password"), "the old line pointed at the login itself")
     }
@@ -118,7 +113,7 @@ final class OnboardingTests: XCTestCase {
     func testRenderTheConnectScreen() throws {
         Theme.registerFonts()
         for scheme in [ColorScheme.light, .dark] {
-            let view = NoTruckContent(connect: URL(string: "https://rivolt.dev/settings"), onCheck: {}, onSample: {})
+            let view = NoTruckContent(onConnect: {}, onCheck: {}, onSample: {})
                 .frame(width: 393).background(Theme.background).environment(\.colorScheme, scheme)
             let r = ImageRenderer(content: view)
             r.scale = 2
@@ -145,7 +140,7 @@ final class OnboardingTests: XCTestCase {
         XCTAssertNil(VehicleDiscoveryState.notice(forRefresh: APIError.server(status: 503, message: "", retryAfter: 5)))
         XCTAssertNil(VehicleDiscoveryState.notice(forRefresh: nil))
         for (state, notice, checking) in [(VehicleDiscoveryState.looking, String?.none, false), (.empty, nil, false), (.looking, refused, false), (.looking, nil, true)] {
-            let view = NoTruckContent(connect: URL(string: "https://rivolt.dev/settings"), discovery: state.view, notice: notice, checking: checking, onCheck: {}, onSample: {})
+            let view = NoTruckContent(onConnect: {}, discovery: state.view, notice: notice, checking: checking, onCheck: {}, onSample: {})
                 .frame(width: 393).background(Theme.background)
             let image = try XCTUnwrap(ImageRenderer(content: view).uiImage)
             XCTAssertGreaterThan(image.size.height, 100)

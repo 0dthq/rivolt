@@ -479,7 +479,7 @@ func TestStepUpRoutesNeedACode(t *testing.T) {
 	var cfg struct {
 		StepUp []string `json:"step_up"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &cfg); err != nil || strings.Join(cfg.StepUp, ",") != "export,delete_history,delete_account" {
+	if err := json.Unmarshal(w.Body.Bytes(), &cfg); err != nil || strings.Join(cfg.StepUp, ",") != "export,delete_history,delete_account,rivian_replace" {
 		t.Errorf("config: %d %v (%v)", w.Code, cfg.StepUp, err)
 	}
 }

@@ -49,7 +49,7 @@ final class VehicleDiscoveryTests: XCTestCase {
     }
 
     func testRefreshReplyDecodes() throws {
-        let owner = try JSONDecoder().decode(RivianVehicleCount.self, from: Data(#"{"vehicle_count":2}"#.utf8))
+        let owner = try JSON.decoder().decode(RivianVehicleCount.self, from: Data(#"{"vehicle_count":2}"#.utf8))
         XCTAssertEqual(owner, RivianVehicleCount(vehicleCount: 2))
     }
 }

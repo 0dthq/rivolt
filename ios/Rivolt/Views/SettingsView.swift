@@ -3,13 +3,14 @@ import SwiftUI
 /// What Settings lists and in what order, with no view code so a test can see it. It mirrors the web's Settings tabs and names.
 enum SettingsLogic {
     enum Row: String, Equatable {
-        case plan, notices, connection, signOut, devices, passkeys, vehicleProfile, primaryVehicle, lease, homeLocation, units, chargingRates, offpeak, chargingNetworks, plannerDefaults, notifications, statement, appearance
+        case plan, notices, rivian, connection, signOut, devices, passkeys, vehicleProfile, primaryVehicle, lease, homeLocation, units, chargingRates, offpeak, chargingNetworks, plannerDefaults, notifications, statement, appearance
         case export, deleteHistory, deleteAccount, privacy, terms, support, acknowledgements
 
         var title: String {
             switch self {
             case .plan: return "Rivolt Pro"
             case .notices: return "Notices"
+            case .rivian: return RivianSignInWords.title
             case .connection: return "Connection details"
             case .signOut: return "Sign out"
             case .devices: return "Signed-in devices"
@@ -40,6 +41,7 @@ enum SettingsLogic {
             switch self {
             case .plan: return "sparkles"
             case .notices: return "bell.badge"
+            case .rivian: return "key"
             case .connection: return "antenna.radiowaves.left.and.right"
             case .signOut: return "rectangle.portrait.and.arrow.right"
             case .devices: return "macbook.and.iphone"
@@ -78,7 +80,7 @@ enum SettingsLogic {
     /// free-tier account still gets its primary-vehicle row (the server limits it however the build bills).
     static func groups(notificationsOffered: Bool, planOffered: Bool = false, primaryVehicleOffered: Bool = false, noticesOffered: Bool = false, statementOffered: Bool = false, themeSwitch: Bool = false) -> [Group] {
         var out = [
-            Group(title: "Account", rows: (planOffered ? [.plan] : []) + (noticesOffered ? [.notices] : []) + [.connection, .signOut]),
+            Group(title: "Account", rows: (planOffered ? [.plan] : []) + (noticesOffered ? [.notices] : []) + [.rivian, .connection, .signOut]),
             Group(title: "Security", rows: [.devices, .passkeys]),
             Group(title: "Vehicle", rows: [.vehicleProfile] + (primaryVehicleOffered ? [.primaryVehicle] : []) + [.lease, .homeLocation, .units]),
             Group(title: "Charging", rows: [.chargingRates, .offpeak, .chargingNetworks, .plannerDefaults]),
@@ -180,6 +182,8 @@ struct SettingsView: View {
             NavigationLink { ProPaywallView(plan: plan, window: freeWindow) } label: { label(row) }
         case .notices:
             NavigationLink { NoticesView() } label: { label(row) }
+        case .rivian:
+            NavigationLink { RivianSignInView() } label: { label(row) }
         case .connection:
             NavigationLink { ConnectionDetailsView(diagnostics: state.connection, serverURL: state.serverURL) } label: { label(row) }
         case .signOut:

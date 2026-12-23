@@ -8,6 +8,7 @@ enum StepUpAction: String {
     case export
     case deleteHistory = "delete_history"
     case deleteAccount = "delete_account"
+    case replaceRivian = "rivian_replace"
 }
 
 /// The one-time proof of a fresh sign-in, good for one action. Held only by the call it is for.
@@ -26,9 +27,10 @@ struct StepUpFlow {
     let client: APIClient
     let authenticator: WebAuthenticator
 
-    func run(_ action: StepUpAction) async throws -> StepUpProof {
+    /// `email`: the Rivian account a `replaceRivian` is for.
+    func run(_ action: StepUpAction, email: String? = nil) async throws -> StepUpProof {
         let pkce = try PKCE.generate()
-        let answer = try await client.stepUp(purpose: action.rawValue, challenge: pkce.challenge)
+        let answer = try await client.stepUp(purpose: action.rawValue, challenge: pkce.challenge, email: email)
         guard let start = Self.startURL(answer, server: server) else { throw SignInError.failed }
         let callback = SignInCallback.forServer(server)
         switch callback.outcome(of: try await authenticator.authenticate(start: start, callback: callback)) {
@@ -55,6 +57,9 @@ enum StepUpWords {
     static let signInFirst = "You sign in once more first, so a borrowed phone isn't enough."
     static let demo = "The demo has no account behind it."
 
+    /// The server's refusal of a write it doesn't take from the app (its app_write_allowlist.go).
+    static let notFromTheApp = "this action is not available from the iPhone app"
+
     /// Why this can't be done on this server, nil when it can.
     static func missing(_ action: StepUpAction, _ config: AppConfig) -> String? {
         if config.stepUp?.contains(action.rawValue) == true { return nil }
@@ -67,7 +72,7 @@ enum StepUpWords {
         case is ExportBroke: return ExportDataView.brokeOff
         case APIError.server(_, "step_up_invalid", _), APIError.server(_, "step_up_required", _): return expired
         case APIError.server(_, "step_up_unavailable", _): return unavailable
-        case APIError.server(_, "purpose_not_supported", _), APIError.server(_, "app_write_denied", _), APIError.server(404, _, _): return needsNewerServer
+        case APIError.server(_, "purpose_not_supported", _), APIError.server(403, notFromTheApp, _), APIError.server(404, _, _): return needsNewerServer
         case APIError.server(409, let m, _) where m.hasPrefix("cannot delete the last admin"):
             return "This is the server's only admin account. Make another account an admin first."
         case APIError.server(429, _, _): return "Too many tries. Wait 10 minutes, then try again."

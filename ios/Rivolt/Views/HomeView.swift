@@ -50,6 +50,7 @@ struct HomeView: View {
     @State private var recentCharges: [ChargeBrief] = []
     /// The Rivian connection, read once for the "expires" notice (nothing in the demo).
     @State private var rivian: RivianStatus?
+    @State private var signInToRivian = false
 
     /// A locked vehicle (a free account's non-primary) is opened only when picked in this visit.
     @State private var pickedLocked = false
@@ -113,7 +114,9 @@ struct HomeView: View {
                             // The live reads (cost so far, the trip) only on fresh data: a stale "Charging" would claim a
                             // charge we can't see.
                             let fresh = summary.freshness != .stale
-                            if let line = RivianExpiryLogic.notice(rivian) { RivianExpiryBanner(text: line, serverURL: state.serverURL) }
+                            if !state.isDemo, summary.freshness == .needsReconnect || rivian?.needsReauth == true {
+                                RivianExpiryBanner(text: RivianExpiryLogic.signInAgain) { signInToRivian = true }
+                            } else if let line = RivianExpiryLogic.notice(rivian) { RivianExpiryBanner(text: line) { signInToRivian = true } }
                             PlanNoticeView()
                             ServiceNoticeBanner(notices: $notices)
                             VehicleScopeNote(vehicles: vehicles)
@@ -127,7 +130,7 @@ struct HomeView: View {
                                         tidy: tidy, chip: tidy ? chipText : nil, chipTone: chipTone, destination: fresh ? liveDestination : nil,
                                         chargeSeries: chargeGraphOn && chargeSeries.matches(vehicleID: selected?.id, startedAt: chargeSampleStart) ? chargeSeries : nil, parkedSeries: parkedGraphOn && parkedSeries.vehicleID == selected?.id ? parkedSeries : nil,
                                         driveSeries: driveGraphOn && driveSeries.vehicleID == selected?.id ? driveSeries : nil)
-                                if AccessRefusedLogic.isRefused(now) { AccessRefusedBanner(serverURL: state.serverURL) }
+                                if AccessRefusedLogic.isRefused(now) { AccessRefusedBanner { signInToRivian = true } }
                                 ForEach(NowCard.alerts(for: summary, vehicleName: vehicle.name)) { NowAlertBanner(alert: $0) }
                             } else {
                                 // Nothing from the truck yet: say so, and still show the month's figures below, as the web does.
@@ -163,7 +166,7 @@ struct HomeView: View {
                         .foregroundStyle(Theme.textSecondary)
                         .padding(.top, 80)
                     } else if vehicles.isEmpty {
-                        Text("No vehicles on this account yet. Connect your Rivian account on the web.")
+                        Text("No vehicles on this account yet. Connect your Rivian in Settings, under Rivian account.")
                             .themeText(.value, color: Theme.textSecondary)
                             .multilineTextAlignment(.center)
                             .padding(.top, 80)
@@ -173,6 +176,8 @@ struct HomeView: View {
                 .padding(.vertical, 4 * Theme.unit)
             }
             .background(ThemePageBackground().ignoresSafeArea())
+            .sheet(isPresented: $signInToRivian) { RivianSignInView().followsAppearance() }
+            .onChange(of: state.rivianRevision) { Task { await load(force: true) } }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $showLive) {
                 if let vehicle = selected {
@@ -400,7 +405,7 @@ struct HomeView: View {
 
     /// `force` is for a pull or the Refresh button: only then are the charts read again before their cache expires.
     /// The Rivian connection for the "expires" notice. A failed read keeps what was shown; pull-to-refresh reads it again, so the
-    /// notice goes once the person has signed in again on the web.
+    /// notice goes once the person has signed in again.
     private func loadRivian() async {
         guard !state.isDemo, let status = try? await state.client.rivianStatus() else { return }
         rivian = status

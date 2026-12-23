@@ -66,7 +66,7 @@ struct WidgetSnapshot: Codable, Equatable {
     /// The one status line: what the truck is doing, or why the numbers can't be trusted.
     func status(at date: Date) -> (text: String, icon: String, tone: Tone) {
         switch attention {
-        case .needsReconnect: return ("Reconnect on the web", "exclamationmark.triangle", .stale)
+        case .needsReconnect: return ("Reconnect in Rivolt", "exclamationmark.triangle", .stale)
         case .paused: return ("Recording paused", "pause.circle", .normal)
         case .none: break
         }

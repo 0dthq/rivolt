@@ -9,7 +9,6 @@ struct VehicleDiscovery: Decodable, Equatable {
 /// `POST /api/settings/rivian/refresh-vehicles`: how many vehicles the account lists now.
 struct RivianVehicleCount: Decodable, Equatable {
     var vehicleCount: Int
-    enum CodingKeys: String, CodingKey { case vehicleCount = "vehicle_count" }
 }
 
 enum VehicleDiscoveryState: Equatable {

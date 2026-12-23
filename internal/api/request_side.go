@@ -40,23 +40,26 @@ type RequestStores struct {
 	// StepUps builds the iPhone app's step-up store, given the session-token key: asking for a code and spending it run as the user, the browser's
 	// part on the system pool (no user is known there).
 	StepUps func(pepper []byte) (*appauth.StepUps, error)
+	// RivianLinks builds the memory of which Rivian account each user connected, with the same key; the system pool is for its purge.
+	RivianLinks func(pepper []byte) (*appauth.RivianLinks, error)
 }
 
 // NewRequestStores builds the request-side stores on req, with sys for their cross-user and DDL statements. sealer may be nil.
 func NewRequestStores(req, sys *sql.DB, sealer rivoltcrypto.Sealer) RequestStores {
 	rf := db.NewVehicleResolverFactory(req)
 	rs := RequestStores{
-		Resolver:   rf,
-		Drives:     drives.NewFactory(req, rf),
-		Charges:    charges.NewFactory(req, rf),
-		Samples:    samples.NewFactoryWithSystem(req, sys, rf), // a month's partition is DDL: system pool
-		Settings:   settings.NewFactory(req),
-		Push:       push.NewFactoryWithSystem(req, sys), // APNs token registration spans users: system pool for those statements
-		Trips:      trips.NewFactory(req),
-		PackHealth: packhealth.NewStore(req),
-		AIBudget:   aibudget.New(req),
-		AITaste:    aitaste.NewStore(req),
-		StepUps:    func(pepper []byte) (*appauth.StepUps, error) { return appauth.NewStepUps(req, sys, pepper) },
+		Resolver:    rf,
+		Drives:      drives.NewFactory(req, rf),
+		Charges:     charges.NewFactory(req, rf),
+		Samples:     samples.NewFactoryWithSystem(req, sys, rf), // a month's partition is DDL: system pool
+		Settings:    settings.NewFactory(req),
+		Push:        push.NewFactoryWithSystem(req, sys), // APNs token registration spans users: system pool for those statements
+		Trips:       trips.NewFactory(req),
+		PackHealth:  packhealth.NewStore(req),
+		AIBudget:    aibudget.New(req),
+		AITaste:     aitaste.NewStore(req),
+		StepUps:     func(pepper []byte) (*appauth.StepUps, error) { return appauth.NewStepUps(req, sys, pepper) },
+		RivianLinks: func(pepper []byte) (*appauth.RivianLinks, error) { return appauth.NewRivianLinks(req, sys, pepper) },
 	}
 	if sealer != nil {
 		rs.Secrets = secrets.New(req, sealer)

@@ -25,6 +25,7 @@ import (
 	"github.com/apohor/rivolt/internal/adminhealth"
 	"github.com/apohor/rivolt/internal/aibudget"
 	"github.com/apohor/rivolt/internal/aitaste"
+	"github.com/apohor/rivolt/internal/appauth"
 	"github.com/apohor/rivolt/internal/applebill"
 	"github.com/apohor/rivolt/internal/appleid"
 	"github.com/apohor/rivolt/internal/auth"
@@ -301,6 +302,8 @@ type Deps struct {
 	// AppAuth, when non-nil (with OIDC), mounts the iPhone app's sign-in
 	// under /api/auth/app. nil: /api/app/config reports app_login=false.
 	AppAuth *AppAuth
+	// RivianLinks remembers which Rivian account each user connected, for sign-ins from the iPhone app (rivian_link.go). nil: the app can't connect one.
+	RivianLinks *appauth.RivianLinks
 	// Hydra, when non-nil along with Kratos, mounts the custom
 	// login + consent handlers under /api/auth/hydra. This makes
 	// Rivolt the bring-your-own-UI for an Ory Hydra OAuth2 / OIDC
@@ -1383,6 +1386,7 @@ func New(d Deps) http.Handler {
 				if d.ReceiptsSignedIn != nil {
 					r.Use(withReceiptsSignIn(d.ReceiptsSignedIn))
 				}
+				r.Use(d.withRivianLink(ls))
 				r.Use(withRefreshLookupGate(newRefreshLookupGate(d.Redis, d.RedisPrefix, RateLimiterKey(d.FailLimiterKey)), d.RefreshNudge))
 				r.Get("/", handleRivianStatus(d.Accounts, d.Secrets, d.DB, d.Metrics, d.Logger, func() bool {
 					return d.Flags != nil && d.Flags.KillSwitch().Paused

@@ -10,7 +10,7 @@ struct NowSummary: Equatable {
         /// Older than that: the numbers may be out of date.
         case stale
         /// Rivolt can't reach the truck until the Rivian account is
-        /// reconnected (on the web).
+        /// reconnected.
         case needsReconnect
         /// Recording is paused for this truck.
         case paused

@@ -8,7 +8,7 @@ final class SettingsTests: XCTestCase {
 
     func testTheSectionsAndRowsAreTheWebsSettingsInOrder() {
         XCTAssertEqual(shape(true), [
-            ["Account", "Connection details", "Sign out"],
+            ["Account", "Rivian account", "Connection details", "Sign out"],
             ["Security", "Signed-in devices", "Passkeys"],
             ["Vehicle", "Vehicle profile", "Lease", "Home location", "Units"],
             ["Charging", "Charging rates", "Off-peak schedule", "Charging networks", "Trip planner"],
