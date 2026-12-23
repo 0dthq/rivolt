@@ -17,9 +17,8 @@ for (const w of [390, 1280] as const) {
     await page.goto("/");
     const tile = page.getByTestId("now-month").getByText("spent", { exact: true }).locator("xpath=..");
     await expect(tile).toBeVisible();
-    await expect(tile.locator(".text-xl")).toHaveText(/^~?\$[\d,]+\.\d{2}$/);
-    // Now marks a total with estimates in it "~"; Money says the estimated part under its headline.
-    const now = (await tile.locator(".text-xl").innerText()).trim().replace("~", "");
+    await expect(tile.locator(".text-xl")).toHaveText(/^\$[\d,]+\.\d{2}$/);
+    const now = (await tile.locator(".text-xl").innerText()).trim();
     await page.goto("/money");
     await page.getByRole("button", { name: "Previous month" }).click();
     await expect(page.locator("[data-money-headline]")).toHaveText(/^\$[\d,]+\.\d{2}$/);

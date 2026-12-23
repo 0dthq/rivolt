@@ -74,8 +74,6 @@ describe("NowSlot", () => {
   it("a billed cost has no estimate mark; no cost shows no cost; no session falls back to the estimate", () => {
     const billed = slotStats(base(charging, { charge: { started_at: "x", cost: 5, cost_source: "rivian", cost_is_estimate: false } }));
     expect(billed.find((s) => s.k === "Cost so far")).toMatchObject({ v: "$5.00", note: "billed by Rivian" });
-    const typical = slotStats(base(charging, { charge: { started_at: "x", cost: 5, cost_source: "observed_estimate", cost_is_estimate: true } }));
-    expect(typical.find((s) => s.k === "Cost so far")).toMatchObject({ v: "$5.00", note: "estimate · typical price", est: true });
     const none = slotStats(base(charging, { charge: { started_at: "x", cost: null } }));
     expect(none.map((s) => s.k)).toEqual(["Added"]);
     expect(none[0].v).toBe("+18.2 kWh");

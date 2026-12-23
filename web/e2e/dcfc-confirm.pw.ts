@@ -41,7 +41,7 @@ test("Change network: the manual price field follows the new price without a rel
   await page.getByTestId("network-estimate").getByLabel("Network").selectOption("Electrify America");
   await page.getByRole("button", { name: "Use this network" }).click();
   await expect(ppk).toHaveValue("0.480");
-  await expect(page.getByText(/≈ \$41\.57/).first()).toBeVisible();
+  await expect(page.getByText(/\$41\.57 over/).first()).toBeVisible();
   await expect(page.getByTestId("network-confirmed")).toBeVisible();
 });
 

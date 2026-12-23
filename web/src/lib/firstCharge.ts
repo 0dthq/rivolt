@@ -1,5 +1,4 @@
 import type { Charge, Drive } from "./api";
-import { isCostEstimated } from "./estimatedCost";
 
 // What the first-charge card says, from the history the Now page already has: the first charge (priced or
 // not), or, before any charge, the first drive. Null once the first week is over, or with nothing recorded.
@@ -8,7 +7,7 @@ export const FIRST_CARD_DAYS = 7;
 export const LAST_DAY_AFTER_MS = (FIRST_CARD_DAYS - 1) * 86_400_000;
 
 export type FirstChargeView = (
-  | { state: "A"; chargeID: string; kwh: number; cost: number; estimated: boolean; currency: string; rate: number; home: boolean; perMile?: { cost: number; miles: number } }
+  | { state: "A"; chargeID: string; kwh: number; cost: number; currency: string; rate: number; home: boolean; perMile?: { cost: number; miles: number } }
   | { state: "B"; chargeID: string; kwh: number }
   | { state: "C"; driveID: string; miles: number; miPerKwh: number | null }
 ) & { lastDay: boolean };
@@ -33,7 +32,6 @@ export function firstChargeView(o: { charges: Charge[]; drives: Drive[]; homeRat
         chargeID: charge.ID,
         kwh: charge.EnergyAddedKWh,
         cost,
-        estimated: isCostEstimated(charge),
         currency: charge.Currency || charge.estimated_currency || "USD",
         rate: o.homeRate,
         home: charge.MaxPowerKW <= HOME_MAX_KW,

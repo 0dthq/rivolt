@@ -41,7 +41,7 @@ describe("the year card", () => {
   it("adds the cost, labelled an estimate with its per-mile, only when asked", () => {
     const m = buildYearShareModel(y, { includeCost: true })!;
     const cost = m.stats.find((s) => s.label === "Cost (estimate)");
-    expect(cost?.value).toBe("~$611 · ~$0.07/mi");
+    expect(cost?.value).toBe("$611 · $0.07/mi");
     expect(m.notes).toEqual([]);
     expect(m.stats.length).toBeLessThanOrEqual(6);
   });

@@ -7,7 +7,6 @@ import { formatMoney } from "./ledger";
 import type { Charge, Drive } from "./api";
 import { displayTimeZone, isActiveCharge } from "./format";
 import { isEnergyEstimated } from "./energyEstimated";
-import { isEstimatedSource } from "./estimatedCost";
 
 export const ERRAND_MAX_MI = 3;
 export const HOME_RADIUS_M = 250;
@@ -140,12 +139,12 @@ export type CostLine = { text: string; tone: "ok" | "est" | "missing" };
 // (cost_source_effective) so the feed agrees with Money. Builds that
 // predate it fall back to the stored fields, where homeRate lets legacy
 // fast charges stamped at the home rate read "Estimate pending".
-// A charge whose energy is an estimate has a cost that follows from it: shown as an estimate too (the "~", dotted), unless it is free or
+// A charge whose energy is an estimate has a cost that follows from it: shown as an estimate too (dotted), unless it is free or
 // has no price to mark.
 export function chargeCostLine(c: Charge, homeRate?: number | null): CostLine {
   const line = baseChargeCostLine(c, homeRate);
-  if (isEnergyEstimated(c) && line.tone === "ok" && line.text !== "Free" && line.text !== "Charging now" && !line.text.startsWith("~")) {
-    return { text: `~${line.text}`, tone: "est" };
+  if (isEnergyEstimated(c) && line.tone === "ok" && line.text !== "Free" && line.text !== "Charging now") {
+    return { text: line.text, tone: "est" };
   }
   return line;
 }
@@ -156,10 +155,9 @@ function baseChargeCostLine(c: Charge, homeRate?: number | null): CostLine {
   // than guess with client rules.
   if (c.classification_unavailable) return { text: "Price unavailable", tone: "missing" };
   const money = formatMoney(c.Cost, c.Currency || "USD");
-  const est = { text: `~${money}`, tone: "est" as const };
+  const est = { text: money, tone: "est" as const };
   const src = c.cost_source_effective;
   if (src) {
-    if (isEstimatedSource(src)) return c.Cost > 0 ? est : { text: "Unpriced", tone: "missing" };
     switch (src) {
       case "unknown":
         return { text: "Unpriced", tone: "missing" };
@@ -167,18 +165,20 @@ function baseChargeCostLine(c: Charge, homeRate?: number | null): CostLine {
         return { text: "Estimate pending", tone: "missing" };
       case "user":
         return c.Cost === 0 ? { text: "Free", tone: "ok" } : { text: money, tone: "ok" };
+      case "network_estimate":
+        return c.Cost > 0 ? est : { text: "Unpriced", tone: "missing" };
       default:
         // rivian / home_rate. A derived source was worked out from the
         // home rate rather than recorded: show it as an estimate.
         if (c.Cost > 0) return c.cost_source_derived ? est : { text: money, tone: "ok" };
         if (c.estimated_cost && c.estimated_cost > 0) {
-          return { text: `~${formatMoney(c.estimated_cost, c.estimated_currency || "USD")}`, tone: "est" };
+          return { text: formatMoney(c.estimated_cost, c.estimated_currency || "USD"), tone: "est" };
         }
         return { text: "Unpriced", tone: "missing" };
     }
   }
   if (c.CostSource === "user" && c.Cost === 0) return { text: "Free", tone: "ok" };
-  if (isEstimatedSource(c.CostSource) && c.Cost > 0) return est;
+  if (c.CostSource === "network_estimate" && c.Cost > 0) return est;
   if (
     c.Cost > 0 &&
     !c.CostSource &&
@@ -191,7 +191,7 @@ function baseChargeCostLine(c: Charge, homeRate?: number | null): CostLine {
   }
   if (c.Cost > 0) return { text: money, tone: "ok" };
   if (c.estimated_cost && c.estimated_cost > 0) {
-    return { text: `~${formatMoney(c.estimated_cost, c.estimated_currency || "USD")}`, tone: "est" };
+    return { text: formatMoney(c.estimated_cost, c.estimated_currency || "USD"), tone: "est" };
   }
   return { text: "Unpriced", tone: "missing" };
 }

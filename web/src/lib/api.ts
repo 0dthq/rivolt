@@ -3418,7 +3418,7 @@ export type PvaMetric = {
   actual_complete?: boolean;
   actual_known?: number | null;
   unpriced_sessions?: number;
-  actual_sources?: Partial<Record<"rivian" | "network_estimate" | "observed_estimate" | "home_rate" | "user", number>>;
+  actual_sources?: Partial<Record<"rivian" | "network_estimate" | "home_rate" | "user", number>>;
   reasons: PvaReason[];
 };
 

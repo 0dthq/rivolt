@@ -89,7 +89,7 @@ export function MoneyValue({
         title="Follows the estimated energy: worked out from the battery's change"
         data-energy-estimated="true"
       >
-        ~{formatMoney(r.cost, currency)}
+        {formatMoney(r.cost, currency)}
         <span className="ml-1 text-[11px] font-normal uppercase tracking-wide text-neutral-500">est.</span>
       </span>
     );

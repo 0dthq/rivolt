@@ -29,17 +29,4 @@ describe("first-charge card in the demo", () => {
     );
     expect(container.querySelector("[data-first-charge]")?.getAttribute("data-first-charge")).toBe("A");
   });
-
-  it.each([["observed_estimate", "~$35.97"], ["rivian", " $35.97"]])("a price from %s reads %s", (src, text) => {
-    Object.defineProperty(window, "location", { value: { pathname: "/demo", search: "" }, writable: true });
-    const charges = [{ ID: "c1", StartedAt: "2026-07-26T14:00:00Z", EnergyAddedKWh: 74.94, Cost: 35.97, MaxPowerKW: 185, MilesAdded: 0, Currency: "USD", cost_source_effective: src }] as unknown as Charge[];
-    const { container } = render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <MemoryRouter>
-          <FirstChargeCard vehicleID="demo-1" charges={charges} drives={[]} demo />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
-    expect(container.querySelector("h2")?.textContent).toContain(text);
-  });
 });

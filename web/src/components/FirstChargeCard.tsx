@@ -67,7 +67,7 @@ export default function FirstChargeCard({ vehicleID, charges, drives, demo = fal
             {v.state === "A" && (
               <>
                 <h2 className="text-base font-semibold text-neutral-100">
-                  Your first charge: {v.kwh.toFixed(1)} kWh, {v.estimated ? "~" : ""}{formatMoney(v.cost, v.currency)}
+                  Your first charge: {v.kwh.toFixed(1)} kWh, {formatMoney(v.cost, v.currency)}
                 </h2>
                 <p className="mt-1 text-sm text-neutral-400">
                   {v.home

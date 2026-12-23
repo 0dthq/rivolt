@@ -122,12 +122,6 @@ describe("costHeader", () => {
   });
   it("says estimated when any part is a network estimate", () => {
     expect(h(m("cost", 50, 70, { actual_complete: true, actual_sources: { network_estimate: 10 } }))).toMatch(/\(estimated\)/);
-    const typical = m("cost", 50, 70, { actual_complete: true, actual_sources: { rivian: 60, observed_estimate: 10 } });
-    expect(h(typical)).toMatch(/\(estimated\)/);
-    expect(rows(cmp([typical]))[0].estimated).toBe(true);
-    const billed = m("cost", 50, 70, { actual_complete: true, actual_sources: { rivian: 70, observed_estimate: 0 } });
-    expect(h(billed)).not.toMatch(/estimated/);
-    expect(rows(cmp([billed]))[0].estimated).toBe(false);
   });
 });
 
