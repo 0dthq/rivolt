@@ -707,8 +707,9 @@ the PR and in the type's comment.
   request pool is on (`RIVOLT_DB_MAX_CONNS`, 1 to 100, overrides either);
   the request pool is 10 (`RIVOLT_REQUEST_DB_MAX_CONNS`); each pod also has a one-connection
   readiness pool that only the strict `GET /api/ready` uses (the chart counts it in
-  `dbConnections`); `rivolt_db_pool_wait_total` rising
-  steadily means a pool is too small for the load. Past that, use a session-mode
+  `dbConnections`); `rivolt_db_pool_wait_seconds_total`
+  rising by seconds a minute means a pool is too small for the load (many
+  waits of about a millisecond are normal on a small pool). Past that, use a session-mode
   pooler, never transaction mode (row-level security sets a
   per-connection setting).
 

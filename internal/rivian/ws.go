@@ -321,22 +321,61 @@ func (c *LiveClient) runGenericSubscription(ctx context.Context, userTok string,
 		}
 	}
 
+	handle := func(payload json.RawMessage) error {
+		frames++
+		if err := onNext(payload); err != nil {
+			return err
+		}
+		c.access.noteFrame(params.vehicleID)
+		return nil
+	}
+	// finish ends the session with err. The frames received before it are still queued, and are handled first: one may be the only report of
+	// a gear or plug change. Not once the site has lost the lease: another site records by then. The lease is asked for before each frame, because
+	// err may be an earlier ending (errCh keeps the first one) and nothing watches the lease after the connection has closed.
+	finish := func(err error) error {
+		reason := "server"
+		if errors.Is(err, errWSSubBehind) {
+			reason = "behind"
+		}
+		for !isLeaseRefusal(err) && ctx.Err() == nil {
+			if c.streamHeld != nil && !c.streamHeld() {
+				err = ErrLeaseLost
+				break
+			}
+			select {
+			case payload := <-sub.framesCh:
+				if herr := handle(payload); herr != nil {
+					end("handler", herr)
+					return herr
+				}
+				continue
+			default:
+			}
+			break
+		}
+		end(reason, err)
+		return err
+	}
+
 	for {
+		// An ended session first: select picks at random when a frame is queued too.
+		select {
+		case err := <-sub.errCh:
+			return finish(err)
+		default:
+		}
 		select {
 		case <-ctx.Done():
 			end("cancelled", nil)
 			c.noteAction(params.vehicleID, "unsubscribe", params.operationName, topicsDetail(vars))
 			return nil
 		case payload := <-sub.framesCh:
-			frames++
-			if err := onNext(payload); err != nil {
+			if err := handle(payload); err != nil {
 				end("handler", err)
 				return err
 			}
-			c.access.noteFrame(params.vehicleID)
 		case err := <-sub.errCh:
-			end("server", err)
-			return err
+			return finish(err)
 		}
 	}
 }

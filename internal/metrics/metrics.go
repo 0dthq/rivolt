@@ -474,9 +474,10 @@ type Metrics struct {
 	// bucket because Redis could not answer, by limiter name (a fixed set of route names, never an address or a user). Alert on a sustained
 	// rate: the limits are then up to pods x limit.
 	RateLimiterFallbackTotal *prometheus.CounterVec
-	// WebSocket "next" frames dropped because a subscription's 16-slot channel
-	// was full (a consumer stuck behind a slow database). A missed gear frame
-	// can merge or lose a drive.
+	// WebSocket "next" frames dropped because a subscription's queue was full
+	// (a consumer stuck behind a slow database). The subscription then
+	// subscribes again to re-read the current state; what changed and changed
+	// back in between is lost.
 	WSFramesDroppedTotal prometheus.Counter
 
 	// Non-transactional messages (internal/engage), by kind and outcome (sent,
@@ -1716,9 +1717,9 @@ func (m *Metrics) Registry() *prometheus.Registry {
 
 // RegisterDBPool exposes a database/sql pool's saturation under name ("system"): the
 // connections in use and the limit, and how many callers had to wait for one and for how
-// long. Waits are the signal that the pool is too small for the load; a sustained rate
-// after the pool was cut to 10 per pod means raise RIVOLT_DB_MAX_CONNS, not that the
-// database is slow. No labels beyond the pool's name.
+// long. The time waited is the signal that the pool is too small for the load, not the
+// number of waits: a small pool is waited on often, for about a millisecond. Time that
+// keeps rising by seconds a minute means raise RIVOLT_DB_MAX_CONNS or find the holder. No labels beyond the pool's name.
 func (m *Metrics) RegisterDBPool(name string, d *sql.DB) {
 	if m == nil || d == nil {
 		return
