@@ -82,6 +82,7 @@ final class InAppLinksUITests: XCTestCase {
         let out = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Demo.")).firstMatch
         XCTAssertTrue(out.waitForExistence(timeout: 20), "the demo is open")
         XCTAssertTrue(demo.waitForNonExistence(timeout: 10), "and the sheet is gone")
-        XCTAssertTrue(out.isHittable, "nothing covers it")
+        let truck = app.buttons["Truck"].firstMatch
+        XCTAssertTrue(truck.isSelected && truck.isHittable, "nothing covers the demo's Truck tab")
     }
 }
