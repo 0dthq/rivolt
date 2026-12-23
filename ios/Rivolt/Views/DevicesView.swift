@@ -161,7 +161,7 @@ struct AddPasskeySection: View {
             } else {
                 line("Sign in with Face ID, Touch ID or your passcode in place of your password. Type your Rivolt password first.", Theme.textBody)
                 LabeledBox(title: "Rivolt password") {
-                    SecureField("Rivolt password", text: $password, prompt: Text("Password"))
+                    SecureField("Rivolt password", text: $password, prompt: Text("Password")).accessibilityLabel("Rivolt password")
                         .textContentType(.password).submitLabel(.go).onSubmit(add)
                         .settingsFieldBox()
                         .accessibilityIdentifier("passkey.password")
