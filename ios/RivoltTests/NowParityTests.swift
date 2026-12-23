@@ -57,7 +57,7 @@ final class NowParityTests: XCTestCase {
         let s = NowSummary(state: st, now: now, clock: clock)
         XCTAssertEqual(s.freshness, .needsReconnect)
         XCTAssertEqual(NowCard.pill(for: s, clock: clock).text, "Live")
-        XCTAssertEqual(NowCard.footer(for: s, clock: clock), "Reconnect your Rivian account on the web to see live data.")
+        XCTAssertEqual(NowCard.footer(for: s, clock: clock), "Sign in to Rivian again to see live data.")
     }
 
     func testTheHeadlinesAreTheWebs() {

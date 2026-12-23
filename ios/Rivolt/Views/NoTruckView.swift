@@ -1,13 +1,8 @@
 import SwiftUI
 
-/// What a signed-in account with no truck sees, in place of four empty tabs: what Rivolt needs, the web page where the
-/// Rivian is connected (the app never handles Rivian credentials), and the sample truck to look around meanwhile.
+/// What a signed-in account with no truck sees, in place of four empty tabs: what Rivolt needs, the sign-in to
+/// their Rivian, and the sample truck to look around meanwhile.
 enum Onboarding {
-    /// Settings, Account, the Rivian account card.
-    static func connectURL(server: URL) -> URL? {
-        URL(string: "/settings?tab=account#rivian", relativeTo: server)?.absoluteURL
-    }
-
     enum Gate: Equatable { case loading, noTruck, hasTruck }
 
     /// What the vehicle list says. A failed read is not "no truck": the screens show their own error and retry.
@@ -18,16 +13,16 @@ enum Onboarding {
 
     static let title = "Connect your Rivian"
     /// The older one-paragraph screen's words; the guided step below replaced it where the server says nothing about discovery.
-    static let explanation = "Rivolt records the drives, charges and costs of your own Rivian, so it needs your Rivian account. Connecting opens rivolt.dev in your browser; the app never sees your Rivian password, and Rivolt stores it nowhere. Rivolt reads your truck's data and sends no commands to it."
+    static let explanation = "Rivolt records the drives, charges and costs of your own Rivian, so it needs your Rivian account. Your Rivian password is used once, to sign in to Rivian, and is never stored. Rivolt reads your truck's data and sends no commands to it."
     static let sampleCaption = "No Rivian yet, or just curious? The sample truck shows what Rivolt does, with made-up data."
 
     // The guided step: what Rivolt does with the connection (the App Store "Trust" screenshot's words), then the three steps.
     static let lead = "Rivolt records the drives, charges and costs of your own Rivian. To start, connect the Rivian account your truck is on."
     static let reassurance = ["Read-only.", "Never sends commands to your truck.", "Your Rivian password isn't stored."]
     static let steps = [
-        "Tap Connect. Rivolt opens in your browser; sign in to Rivolt there if it asks.",
-        "Sign in with your Rivian account there. If Rivian sends you a code, enter it on the next screen.",
-        "Come back to the app. Your truck shows up here.",
+        "Tap Connect and sign in with the email and password of your Rivian app.",
+        "If Rivian sends you a code, enter it on the next screen.",
+        "Your truck shows up here.",
     ]
     static let connect = "Connect"
     static let demo = "Try the demo truck first"
@@ -79,7 +74,8 @@ struct SignedInGate: View {
         .onChange(of: state.recordingPaused) { _, paused in
             if !paused { Task { await check() } }
         }
-        // Back from the web after connecting: look again.
+        .onChange(of: state.rivianRevision) { Task { await check() } }
+        // Back in the app, perhaps after connecting on the web: look again.
         .onChange(of: scenePhase) { _, new in
             if new == .active, gate == .noTruck || state.termsRequired { Task { await check() } }
         }
@@ -129,10 +125,11 @@ struct NoTruckView: View {
     @State private var plan: PlanState = .off
     @State private var freeWindow: FreeWindow = .unknown
     @State private var showPro = false
+    @State private var signInToRivian = false
 
     var body: some View {
         ScrollView {
-            NoTruckContent(connect: Onboarding.connectURL(server: state.serverURL), discovery: discovery, notice: notice, checking: checking,
+            NoTruckContent(onConnect: { signInToRivian = true }, discovery: discovery, notice: notice, checking: checking,
                            onCheck: { Task { checking = true; await onCheck(); checking = false } },
                            onSample: { state.enterDemoFromAccount() },
                            onPro: plan == .off ? nil : { showPro = true })
@@ -142,6 +139,7 @@ struct NoTruckView: View {
             plan = PlanLogic.state(me)
             freeWindow = FreeWindow(me)
         }
+        .sheet(isPresented: $signInToRivian) { RivianSignInView().followsAppearance() }
         .sheet(isPresented: $showPro) { ProPaywallView(plan: plan, window: freeWindow).followsAppearance() }
         .themePage()
         .safeAreaInset(edge: .top, spacing: 0) { ThemeTopBar { AccountMenu() } }
@@ -149,7 +147,7 @@ struct NoTruckView: View {
 }
 
 struct NoTruckContent: View {
-    var connect: URL?
+    var onConnect: () -> Void
     /// What the server says about finding the vehicles (looking, none, reauth); nil shows the older "Connect your Rivian" screen.
     var discovery: DiscoveryView?
     var notice: String?
@@ -195,13 +193,11 @@ struct NoTruckContent: View {
                 .accessibilityElement(children: .combine)
             }
         }
-        if let connect {
-            Link(destination: connect) {
-                Text(Onboarding.connect).frame(maxWidth: .infinity)
-            }
-            .buttonStyle(ThemeButtonStyle())
-            .accessibilityIdentifier("connect.open")
+        Button(action: onConnect) {
+            Text(Onboarding.connect).frame(maxWidth: .infinity)
         }
+        .buttonStyle(ThemeButtonStyle())
+        .accessibilityIdentifier("connect.open")
         Button(action: onSample) {
             Text(Onboarding.demo).frame(maxWidth: .infinity)
         }
@@ -228,12 +224,13 @@ struct NoTruckContent: View {
         Text(discovery?.title ?? Onboarding.title).font(Theme.sans(ThemeTokens.typeHeadline, .semibold, relativeTo: .title3)).foregroundStyle(Theme.textPrimary)
             .accessibilityAddTraits(.isHeader)
         Text(discovery?.body ?? Onboarding.explanation).themeText(.value, color: Theme.textBody).fixedSize(horizontal: false, vertical: true)
-        // Looking: wait (Check again asks Rivian now, as in none). None: the Rivian settings on the web. Reconnect: that page too.
-        if let connect, discovery?.kind != .looking {
-            Link(destination: connect) {
-                Text(discovery?.action ?? "Connect on the web").frame(maxWidth: .infinity)
+        // Looking: wait (Check again asks Rivian now, as in none). None and reconnect: the Rivian sign-in.
+        if discovery?.kind != .looking {
+            Button(action: onConnect) {
+                Text(discovery?.action ?? Onboarding.connect).frame(maxWidth: .infinity)
             }
             .buttonStyle(ThemeButtonStyle())
+            .accessibilityIdentifier("connect.open")
         }
         if let notice { Text(notice).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true) }
         Button(action: onCheck) {

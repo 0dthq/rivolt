@@ -23,6 +23,10 @@ session token in the iPhone Keychain; sign out removes it, and you can revoke it
 the web. The token is tied to the server that issued it and is only ever sent
 there.
 
+Your Rivian is connected in the app too (Settings, **Rivian account**): its email and password go to your Rivolt server for that one sign-in, as they
+do from the web, and neither the app nor the server stores the password. Connecting a different Rivian account than before asks you to sign in to Rivolt
+again first.
+
 Under the hood: PKCE plus a one-time code, then a bearer token per server.
 rivolt.dev comes back to the app on its Universal Link
 (`https://rivolt.dev/app/callback`); any other server on `rivolt://auth`.

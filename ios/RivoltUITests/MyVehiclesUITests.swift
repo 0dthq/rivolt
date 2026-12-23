@@ -24,7 +24,7 @@ final class MyVehiclesUITests: XCTestCase {
         XCTAssertTrue(text("Looking for your vehicles", in: app).waitForExistence(timeout: 20))
         XCTAssertTrue(text("Rivolt is checking your Rivian account. This usually takes a few minutes, and your vehicles show up here when it is done.", in: app).exists)
         XCTAssertFalse(app.buttons["Reconnect Rivian"].exists)
-        XCTAssertFalse(app.links["Connect on the web"].exists, "looking: nothing to connect, only to wait")
+        XCTAssertFalse(app.buttons["connect.open"].exists, "looking: nothing to connect, only to wait")
         XCTAssertTrue(app.buttons["Check again"].exists)
         XCTAssertTrue(app.buttons["See the sample truck"].exists)
     }
@@ -33,8 +33,7 @@ final class MyVehiclesUITests: XCTestCase {
         let app = launch("none")
         XCTAssertTrue(text("No vehicles on this Rivian account yet", in: app).waitForExistence(timeout: 20))
         XCTAssertTrue(text("Your Rivian account is connected, but it lists no vehicle. Rivolt looks again about once a day.", in: app).exists)
-        XCTAssertTrue(app.links["Open Rivian settings"].exists || app.buttons["Open Rivian settings"].exists, "none: the account is connected; its settings are on the web")
-        XCTAssertFalse(app.links["Connect on the web"].exists, "none: the account is already connected")
+        XCTAssertTrue(app.buttons["Open Rivian settings"].exists, "none: the account is connected; another one can be used")
         XCTAssertTrue(app.buttons["Check again"].exists)
     }
 

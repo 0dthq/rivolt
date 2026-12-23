@@ -63,6 +63,7 @@ final class FixtureURLProtocol: URLProtocol {
     nonisolated(unsafe) static var directories: [URL] = []
     /// Set once the refresh call was answered (see refreshLimitedVariable).
     nonisolated(unsafe) static var refreshed = false
+    nonisolated(unsafe) static var rivianSignedIn = false
     /// With the Terms fixture: the app's accept call has been made.
     nonisolated(unsafe) static var termsAccepted = false
     /// With `-uitest-money`: the home rate was saved, so the savings answer has figures.
@@ -465,6 +466,11 @@ final class FixtureURLProtocol: URLProtocol {
     private func stepUpAnswer(method: String, url: URL) -> (Int?, Data)? {
         let c = Array(url.pathComponents.suffix(2))
         if method == "POST", c == ["app", "stepup"] { return (200, Data(#"{"start_url":"/start"}"#.utf8)) }
+        if c.first == "rivian", method == "POST", let r = rivianAnswer(c[1]) { return r }
+        if Self.rivianSignedIn, method == "GET", ProcessInfo.processInfo.environment[UITestLaunch.noTruckVariable] != nil {
+            if c == ["api", "vehicles"], let truck = data(named: "vehicles") { return (200, truck) }
+            if c == ["vehicles", "discovery"] { return (200, Data(#"{"state":"found"}"#.utf8)) }
+        }
         if method == "GET", c == ["data", "oldest"] { return (200, Data(#"{"oldest":null}"#.utf8)) }
         let answer: Data
         switch (method, c) {
@@ -478,6 +484,34 @@ final class FixtureURLProtocol: URLProtocol {
         return (answer.isEmpty ? 204 : 200, answer)
     }
 
+    /// Rivian's sign-in: "sample@example.com" gets a code (123456, one vehicle); any other account is another one, which needs the confirmation first
+    /// and has no code. The password is "sample".
+    private func rivianAnswer(_ leg: String) -> (Int?, Data)? {
+        func said(_ status: Int, _ json: String) -> (Int?, Data) { (status, Data(json.utf8)) }
+        let sent = (try? JSONSerialization.jsonObject(with: sentBody() ?? Data())) as? [String: String] ?? [:]
+        switch leg {
+        case "login":
+            let own = sent["email"] == "sample@example.com"
+            if !own, request.value(forHTTPHeaderField: StepUpProof.header) == nil { return said(403, #"{"error":"step_up_required"}"#) }
+            if sent["password"] != "sample" { return said(401, #"{"error":"no","class":"user_action"}"#) }
+            if own { return said(200, #"{"authenticated":false,"mfa_pending":true}"#) }
+        case "mfa":
+            if sent["otp"] != "123456" { return said(401, #"{"error":"no","class":"user_action"}"#) }
+        default: return nil
+        }
+        Self.rivianSignedIn = true
+        return said(200, #"{"authenticated":true,"email":"\#(sent["email"] ?? "sample@example.com")","vehicle_count":1}"#)
+    }
+
+    private func sentBody() -> Data? {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open(); defer { stream.close() }
+        var buf = [UInt8](repeating: 0, count: 65536), out = Data()
+        while stream.hasBytesAvailable { let n = stream.read(&buf, maxLength: buf.count); if n <= 0 { break }; out.append(buf, count: n) }
+        return out
+    }
+
     override func startLoading() {
         guard let url = request.url else { return }
         let method = request.httpMethod ?? "GET"
@@ -486,14 +520,7 @@ final class FixtureURLProtocol: URLProtocol {
         var retryAfter: String?
         // (Not spelled as a path: the contract test reads path literals in the app's source as calls it must find on the server.)
         if method == "POST", url.lastPathComponent == "corridor-layers" {
-            var body = request.httpBody
-            if body == nil, let stream = request.httpBodyStream {
-                stream.open(); defer { stream.close() }
-                var buf = [UInt8](repeating: 0, count: 65536), out = Data()
-                while stream.hasBytesAvailable { let n = stream.read(&buf, maxLength: buf.count); if n <= 0 { break }; out.append(buf, count: n) }
-                body = out
-            }
-            answer = corridorLayers(body: body)
+            answer = corridorLayers(body: sentBody())
         } else if let (status, body) = stepUpAnswer(method: method, url: url) {
             guard let status else { client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost)); return }
             failed = status

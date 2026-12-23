@@ -13,4 +13,6 @@ struct RivianStatus: Decodable, Equatable {
     var sessionExpiresAt: String?
     /// Whole days left, rounded up; 0 once past.
     var sessionDaysLeft: Int?
+    /// The connected Rivian account.
+    var email: String?
 }

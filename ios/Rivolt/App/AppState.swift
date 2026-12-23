@@ -563,6 +563,9 @@ final class AppState {
     /// Bumped when a charge's price, a rate, a network or the off-peak hours are changed in the app, so Activity and Money read their figures again (the prices feed both).
     private(set) var pricingRevision = 0
     func chargePricingChanged() { pricingRevision += 1 }
+    /// Bumped when a Rivian account was connected or signed in again in the app, so the connect screen and Now look again.
+    private(set) var rivianRevision = 0
+    func rivianConnected() { rivianRevision += 1 }
     /// Bumped when the lease or the monthly statement is changed in the app, so Truck's lease card and Now's "Three things" follow.
     private(set) var extrasRevision = 0
     func extrasChanged() { extrasRevision += 1 }

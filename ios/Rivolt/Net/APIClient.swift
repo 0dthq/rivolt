@@ -603,6 +603,20 @@ actor APIClient {
 
     // MARK: Rivian connection
 
+    struct RivianLoginBody: Encodable { let email: String; let password: String }
+    struct RivianCodeBody: Encodable { let otp: String }
+
+    /// Signs the server in to Rivian. For another account than the one last connected it wants a proof (403 step_up_required). The password is in
+    /// this one request's body and nowhere else.
+    func rivianLogin(email: String, password: String, proof: StepUpProof?) async throws -> RivianSignInAnswer {
+        try await request("POST", "/api/settings/rivian/login", body: RivianLoginBody(email: email, password: password), patience: .long, proof: proof)
+    }
+
+    /// Finishes the sign-in with Rivian's one-time code. A 409: no code can be used, sign in again.
+    func rivianCode(_ otp: String) async throws -> RivianSignInAnswer {
+        try await request("POST", "/api/settings/rivian/mfa", body: RivianCodeBody(otp: otp), patience: .long)
+    }
+
     /// The Rivian connection and, near the end of a sign-in, when it expires.
     func rivianStatus() async throws -> RivianStatus {
         try await request("GET", "/api/settings/rivian/")
@@ -893,15 +907,15 @@ actor APIClient {
 
     // MARK: Confirmed with a new sign-in (Auth/StepUp.swift)
 
-    struct StepUpBody: Encodable { let purpose: String; let codeChallenge: String }
+    struct StepUpBody: Encodable { let purpose: String; let codeChallenge: String; let email: String? }
     struct ExportBody: Encodable { let format: String }
     struct DeleteRangeBody: Encodable { let before: String; let confirm: Bool }
     struct DeleteAccountBody: Encodable { var confirm = "delete my account" }
 
     /// The page of a new sign-in that confirms one action, a path on this server.
-    func stepUp(purpose: String, challenge: String) async throws -> String {
+    func stepUp(purpose: String, challenge: String, email: String? = nil) async throws -> String {
         struct Answer: Decodable { let startUrl: String }
-        let a: Answer = try await request("POST", "/api/auth/app/stepup", body: StepUpBody(purpose: purpose, codeChallenge: challenge))
+        let a: Answer = try await request("POST", "/api/auth/app/stepup", body: StepUpBody(purpose: purpose, codeChallenge: challenge, email: email))
         return a.startUrl
     }
 
@@ -1001,7 +1015,7 @@ actor APIClient {
             // text from http.Error; try the former first.
             let message: String
             let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            // A 401 that names a `class` is Rivian's, not this session's: the person has to reconnect their Rivian (on the web), and the
+            // A 401 that names a `class` is Rivian's, not this session's: the person has to reconnect their Rivian, and the
             // phone's own sign-in is fine. Only a bare 401 means the session is dead.
             // The planner's hourly allowance (Rivian's quota, per account): 429 with that class and how long until it refills.
             if http.statusCode == 429, let json, json["class"] as? String == "plan_quota" {

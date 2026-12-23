@@ -49,6 +49,6 @@ final class RivianExpiryTests: XCTestCase {
         let new = try JSON.decoder().decode(RivianStatus.self, from: Data(#"{"enabled":true,"authenticated":true,"mfa_pending":false,"email":"x@y.z","session_expires_at":"2026-11-03T18:00:00Z","session_days_left":5}"#.utf8))
         XCTAssertEqual(new.sessionDaysLeft, 5)
         XCTAssertEqual(new.sessionExpiresAt, "2026-11-03T18:00:00Z")
-        XCTAssertEqual(RivianExpiryLogic.reconnectPath, "/settings?tab=account")
+        XCTAssertEqual(new.email, "x@y.z")
     }
 }

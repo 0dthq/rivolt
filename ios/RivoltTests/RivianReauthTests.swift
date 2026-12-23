@@ -21,7 +21,7 @@ private struct Token: TokenStore {
     func deleteToken(for server: URL) throws {}
 }
 
-/// A 401 that names a `class` is Rivian's (reconnect it on the web), not a dead session of this phone: the server's contract says
+/// A 401 that names a `class` is Rivian's (sign in to Rivian again), not a dead session of this phone: the server's contract says
 /// so for the planner and every Rivian-backed route, and the words must not tell the person to sign in again.
 final class RivianReauthTests: XCTestCase {
     private func call(_ status: Int, _ body: String) async -> Error? {
@@ -37,7 +37,7 @@ final class RivianReauthTests: XCTestCase {
         let e = try XCTUnwrap(failure)
         guard case APIError.rivianReauth = e else { return XCTFail("\(e)") }
         let words = UserFacingError.words(e)
-        XCTAssertEqual(words, "Rivian needs to be reconnected. Do that in Rivolt on the web, then try again.")
+        XCTAssertEqual(words, "Rivian needs to be reconnected. Do that in Settings, under Rivian account, then try again.")
         XCTAssertFalse(words.contains("sign-in has ended"), "the phone's own sign-in is fine")
         XCTAssertEqual(e.localizedDescription, "Rivian needs to be reconnected.", "a fixed sentence: never the server's own text, wherever it is shown")
         XCTAssertFalse(e.localizedDescription.contains("attention"))

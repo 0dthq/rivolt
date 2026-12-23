@@ -29,7 +29,7 @@ final class TermsAndConnectUITests: XCTestCase {
         cont.tap()
         XCTAssertTrue(text("Connect your Rivian", in: app).waitForExistence(timeout: 20))
         XCTAssertTrue(app.otherElements["connect.reassurance"].exists || text("Read-only.", in: app).exists)
-        XCTAssertTrue(app.links["connect.open"].exists || app.buttons["connect.open"].exists, "the existing Rivian sign-in is one tap away")
+        XCTAssertTrue(app.buttons["connect.open"].exists, "the Rivian sign-in is one tap away")
         XCTAssertTrue(app.buttons["Try the demo truck first"].exists)
     }
 
@@ -49,5 +49,47 @@ final class TermsAndConnectUITests: XCTestCase {
         let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Demo.")).firstMatch
         XCTAssertTrue(pill.waitForExistence(timeout: 20), "the demo's DEMO pill shows")
         XCTAssertFalse(text("Connect your Rivian", in: app).exists, "the demo replaced the connect step")
+    }
+
+    private func type(_ s: String, into field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(field.waitForExistence(timeout: 10), file: file, line: line)
+        field.tap()
+        field.typeText(s)
+    }
+
+    /// Connect, a mistyped password, Rivian's code, and the truck: all in the app.
+    func testARivianIsConnectedInTheApp() {
+        let app = launch(terms: nil)
+        XCTAssertTrue(app.buttons["connect.open"].waitForExistence(timeout: 20))
+        app.buttons["connect.open"].tap()
+        type("sample@example.com", into: app.textFields["rivian.email"])
+        let password = app.secureTextFields["rivian.password"], signIn = app.buttons["rivian.sign-in"]
+        type("typo", into: password)
+        signIn.tap()
+        XCTAssertTrue(app.staticTexts["rivian.problem"].waitForExistence(timeout: 10), "Rivian refused it")
+        XCTAssertFalse(signIn.isEnabled, "the password field is empty again")
+        type("sample", into: password)
+        signIn.tap()
+        type("000000", into: app.textFields["rivian.code"])
+        app.buttons["rivian.send-code"].tap()
+        XCTAssertTrue(app.staticTexts["rivian.problem"].waitForExistence(timeout: 10), "a wrong code")
+        type(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + "123456", into: app.textFields["rivian.code"])
+        app.buttons["rivian.send-code"].tap()
+        XCTAssertTrue(text("1 vehicle found.", in: app).waitForExistence(timeout: 10))
+        XCTAssertEqual(app.state, .runningForeground, "never left the app")
+        app.buttons["rivian.done"].tap()
+        XCTAssertTrue(app.buttons["Money"].firstMatch.waitForExistence(timeout: 20), "on to the app with the truck")
+    }
+
+    /// Another Rivian account from Settings: confirmed first, then connected.
+    func testAnotherRivianAccountIsConfirmedFirst() {
+        let app = launch(terms: nil, noTruck: "none")
+        XCTAssertTrue(app.buttons["connect.open"].waitForExistence(timeout: 20))
+        app.buttons["connect.open"].tap()
+        type("other@example.com", into: app.textFields["rivian.email"])
+        type("sample", into: app.secureTextFields["rivian.password"])
+        app.buttons["rivian.sign-in"].tap()
+        XCTAssertTrue(text("Connected", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(text("other@example.com", in: app).exists)
     }
 }

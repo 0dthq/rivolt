@@ -21,7 +21,7 @@ describe("Settings → Get the iPhone app", () => {
     const a = screen.getByRole("link", { name: "Open in the App Store" });
     expect(a).toHaveAttribute("href", "https://apps.apple.com/us/app/rivolt/id1234567890");
     expect(a).toHaveAttribute("rel", expect.stringContaining("noopener"));
-    expect(screen.getByText(/never sees your Rivian password/)).toBeInTheDocument();
+    expect(screen.getByText(/Signs in with this account/)).toBeInTheDocument();
   });
   it("says Join on TestFlight for a TestFlight link, and refuses a look-alike", () => {
     vi.spyOn(config, "useIosAppUrl").mockReturnValue("https://testflight.apple.com/join/abc123");

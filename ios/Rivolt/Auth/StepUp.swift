@@ -8,6 +8,7 @@ enum StepUpAction: String {
     case export
     case deleteHistory = "delete_history"
     case deleteAccount = "delete_account"
+    case replaceRivian = "rivian_replace"
 }
 
 /// The one-time proof of a fresh sign-in, good for one action. Held only by the call it is for.
@@ -26,9 +27,10 @@ struct StepUpFlow {
     let client: APIClient
     let authenticator: WebAuthenticator
 
-    func run(_ action: StepUpAction) async throws -> StepUpProof {
+    /// `email`: the Rivian account a `replaceRivian` is for.
+    func run(_ action: StepUpAction, email: String? = nil) async throws -> StepUpProof {
         let pkce = try PKCE.generate()
-        let answer = try await client.stepUp(purpose: action.rawValue, challenge: pkce.challenge)
+        let answer = try await client.stepUp(purpose: action.rawValue, challenge: pkce.challenge, email: email)
         guard let start = Self.startURL(answer, server: server) else { throw SignInError.failed }
         let callback = SignInCallback.forServer(server)
         switch callback.outcome(of: try await authenticator.authenticate(start: start, callback: callback)) {
