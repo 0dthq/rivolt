@@ -19,7 +19,7 @@
 # this Mac's (the pinned download is skipped); a check whose simulator runtime is not installed here does not run. When a pinned Xcode is not
 # installed (unit-tests-ios-26-compat pins 26.3) the Mac's Xcode is used and the status says "CI uses Xcode 26.3". The job's `tools` (ubuntu) and the label-gated screenshots/appstore jobs are not run.
 #
-# One heavy run at a time: the same lock as ops/ci-local (rivolt-infra). An iOS run takes the lock for its whole run and waits for the infra diff-preview slots in use to end; an infra diff-preview waits while this runs.
+# One heavy run at a time: the same lock as ops/ci-local (rivolt-infra), taken in turn through its lock.sh when that is on this Mac. An iOS run takes the lock for its whole run and waits for the infra diff-preview slots in use to end; an infra diff-preview waits while this runs.
 # Credentials: the gh token is used only for the status calls; steps run with every token/secret-looking variable removed.
 # Cancelling the queued GitHub run stays a manual step. Work happens in a worktree under ~/rivolt-worktrees (removed on exit unless --keep).
 set -uo pipefail
@@ -55,12 +55,20 @@ git -C "$MAIN_REPO" fetch -q origin "+refs/pull/$pr/head:refs/ci-local/pr-$pr-he
 me="${CLAUDE_TEAMMATE:-${USER:-?}} pid $$ args ios-ci-local $pr"
 deadline=$(( $(date +%s) + 7200 ))
 mkdir -p "$(dirname "$LOCK")"
-until mkdir "$LOCK" 2>/dev/null; do
-  opid=$(sed -n 's/.*pid \([0-9]*\).*/\1/p' "$LOCK/owner" 2>/dev/null)
-  if [ -n "$opid" ] && ! kill -0 "$opid" 2>/dev/null; then echo "lock: owner pid $opid is gone, taking over"; rm -f "$LOCK/owner"; rmdir "$LOCK" 2>/dev/null; continue; fi
-  [ "$(date +%s)" -ge "$deadline" ] && { echo "lock: gave up after 2 h; held by: $(cat "$LOCK/owner" 2>/dev/null)"; exit 75; }
-  echo "lock: waiting for: $(cat "$LOCK/owner" 2>/dev/null)"; sleep 30
-done
+# On a Mac with rivolt-infra's ops/ci-local/lock.sh, wait through it: every job then gets the lock in the order it asked for it. Without it (a
+# checkout with no rivolt-infra beside it) the plain loop below still keeps to one run at a time.
+lock_lib=${CI_LOCAL_LOCK_LIB:-$HOME/rivolt-worktrees/_team-tools/ops/ci-local/lock.sh}
+# shellcheck source=/dev/null
+if [ -f "$lock_lib" ] && CI_LOCAL_LOCK="$LOCK" . "$lock_lib" && type _ci_gate_take >/dev/null 2>&1; then
+  _ci_gate_take "$deadline" || exit $?
+else
+  until mkdir "$LOCK" 2>/dev/null; do
+    opid=$(sed -n 's/.*pid \([0-9]*\).*/\1/p' "$LOCK/owner" 2>/dev/null)
+    if [ -n "$opid" ] && ! kill -0 "$opid" 2>/dev/null; then echo "lock: owner pid $opid is gone, taking over"; rm -f "$LOCK/owner"; rmdir "$LOCK" 2>/dev/null; continue; fi
+    [ "$(date +%s)" -ge "$deadline" ] && { echo "lock: gave up after 2 h; held by: $(cat "$LOCK/owner" 2>/dev/null)"; exit 75; }
+    echo "lock: waiting for: $(cat "$LOCK/owner" 2>/dev/null)"; sleep 30
+  done
+fi
 echo "$me since $(date -u +%H:%M:%SZ)" > "$LOCK/owner"
 work="$HOME/rivolt-worktrees/ios-ci-local-$pr-$sha7"
 declare -a pending=()
