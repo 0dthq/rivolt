@@ -379,10 +379,13 @@ class PendingStatuses(unittest.TestCase):
         sha = g("rev-parse", "HEAD"); g("update-ref", "refs/pull/7/head", sha); g("remote", "add", "origin", repo)
         open(os.path.join(t, "head"), "w").write(sha + "\n")
 
-    def run_script(self, extra=(), results="", hang="", slow_gh=0, second_term=False):
+    def run_script(self, extra=(), results="", hang="", slow_gh=0, second_term=False, lock_lib=None):
         t = self.t
         env = dict(os.environ, PATH=os.path.join(t, "bin") + ":" + os.environ["PATH"], HOME=os.path.join(t, "home"), T=t,
                    CI_LOCAL_LOCK=os.path.join(t, "lock"), RESULTS=results, HANG=hang)
+        env.pop("CI_LOCAL_LOCK_LIB", None)   # HOME is a temp dir, so no rivolt-infra lock.sh is found unless a test names one
+        if lock_lib:
+            env["CI_LOCAL_LOCK_LIB"] = lock_lib
         self.proc = subprocess.run(["bash", os.path.join(t, "scr", "ios-ci-local.sh"), "7", *extra], env=env, capture_output=True, text=True, timeout=60)
         try:
             return [l.split() for l in open(os.path.join(t, "log")).read().splitlines()]
@@ -440,6 +443,22 @@ class PendingStatuses(unittest.TestCase):
         self.assertEqual(self.states(log, "ui-tests (plan)"), ["pending", "error"])
         self.assertEqual(self.states(log, "ui-tests (rest)"), ["pending", "error"])
         self.assertFalse(os.path.exists(os.path.join(t, "lock")), "the lock is released")
+
+    def lock_lib(self, body):
+        path = os.path.join(self.t, "lock.sh")
+        open(path, "w").write("_ci_gate_take() { " + body + " }\n")
+        return path
+
+    def test_takes_its_turn_through_the_infra_lock_library(self):
+        lib = self.lock_lib('echo "$1" > "$T/took"; mkdir "$CI_LOCAL_LOCK";')
+        log = self.run_script(lock_lib=lib)
+        self.assertEqual(self.states(log, "build-test"), ["pending", "success"])
+        self.assertTrue(open(os.path.join(self.t, "took")).read().strip().isdigit(), "got the give-up time")
+        self.assertFalse(os.path.exists(os.path.join(self.t, "lock")), "the lock is released")
+
+    def test_gives_up_when_the_library_does(self):
+        log = self.run_script(lock_lib=self.lock_lib("return 75;"))
+        self.assertEqual((log, self.proc.returncode), ([], 75))
 
     def test_no_status_flag_posts_nothing(self):
         self.assertEqual(self.run_script(extra=["--no-status"]), [])
