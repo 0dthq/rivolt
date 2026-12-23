@@ -94,6 +94,7 @@ type rivianRig struct {
 	box   *mailbox
 	pods  [2]http.Handler
 	regs  [2]rivian.AccountRegistry
+	mons  [2]*rivian.MonitorRegistry
 	store *secrets.Store
 }
 
@@ -129,6 +130,11 @@ func newRivianRig(t *testing.T) *rivianRig {
 			return lc
 		})
 		d.Accounts = l.regs[i]
+		l.mons[i] = rivian.NewMonitorRegistry(g.pool, l.regs[i], nil, nil, nil, nil, nil)
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		l.mons[i].SetParent(ctx)
+		d.Monitors = l.mons[i]
 		l.pods[i] = New(d)
 	}
 	return l
@@ -481,5 +487,38 @@ func TestAppRivianTriesAreItsOwn(t *testing.T) {
 	want(t, "the web after that", code, out, 200, "authenticated", true)
 	if w := l.do(l.app(), "POST", "/api/settings/rivian/logout", "", nil); w.Code != 403 {
 		t.Errorf("the app disconnected: %d", w.Code)
+	}
+}
+
+// The pod that takes the sign-in records on the new session at once: a monitor that ran on the replaced one is stopped, not kept.
+func TestASignInMovesTheMonitor(t *testing.T) {
+	l := newRivianRig(t)
+	l.login(0, l.web(), "plain-a@x.test", "")
+	first := l.mons[0].For(l.uid)
+	if first == nil {
+		t.Fatal("no monitor after the first connect")
+	}
+	if code, out := l.login(0, l.web(), "plain-b@x.test", ""); code != 200 {
+		t.Fatalf("password: %d %v", code, out)
+	}
+	second := l.mons[0].For(l.uid)
+	if second == nil || second == first {
+		t.Fatalf("the monitor of the replaced session still runs (none: %v)", second == nil)
+	}
+	l.login(0, l.web(), "c@x.test", "")
+	if l.mons[0].For(l.uid) != second {
+		t.Fatal("a sign-in that waits for its code stopped the recording")
+	}
+	if code, _ := l.mfa(0, l.web(), "000000"); code < 400 || l.mons[0].For(l.uid) != second {
+		t.Fatal("a wrong code stopped the recording")
+	}
+	if code, out := l.mfa(0, l.web(), "123456"); code != 200 {
+		t.Fatalf("code: %d %v", code, out)
+	}
+	if third := l.mons[0].For(l.uid); third == nil || third == second {
+		t.Fatalf("after the code the old monitor still runs (none: %v)", third == nil)
+	}
+	if _, tok, _ := l.stored(); l.regs[0].For(l.uid).Snapshot().UserSessionToken != tok {
+		t.Fatal("the pod's client is not on the stored session")
 	}
 }
