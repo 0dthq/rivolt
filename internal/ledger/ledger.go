@@ -637,13 +637,6 @@ func CostSource(c Charge, cfg Config) (string, bool) {
 	return SourceRivian, true
 }
 
-// IsPriceEstimate reports whether a cost source is an estimate of what was
-// paid: the user's rate for the matched network, or a typical public price.
-// The web's isEstimatedSource (lib/estimatedCost.ts) is the same rule.
-func IsPriceEstimate(source string) bool {
-	return source == SourceNetworkEstimate || source == SourceObservedEstimate
-}
-
 // homeRateStamped reports whether the row carries the home rate: a
 // persisted home_rate source, or a legacy row priced within
 // homeRateTolerance of the user's current home rate.

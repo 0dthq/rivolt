@@ -880,7 +880,7 @@ func pairStops(p Plan, fast []sessionView, currency string, start *startDiff) ([
 			net = stopLabel(s)
 		}
 		if pr > 0 && math.Abs(ar-pr)/pr > 0.05 {
-			est := IsPriceEstimate(v.source)
+			est := v.source == SourceNetworkEstimate || v.source == SourceObservedEstimate
 			r := PlanReason{Code: "rate_differed", Amount: ptrRound2((ar - pr) * akwh), Network: net, PlanNetwork: s.Network,
 				Stop: stopLabel(s), Rate: ptrRound2(ar), PlanRate: ptrRound2(pr), Estimated: est}
 			if est {

@@ -37,6 +37,7 @@ test("Change network: the manual price field follows the new price without a rel
   await page.goto("/charges/charge-2");
   const ppk = page.getByLabel("Price per kWh");
   await expect(ppk).toHaveValue("0.400");
+  await expect(page.getByTestId("network-estimate").getByText("$34.65 over 86.6 kWh", { exact: true })).toBeVisible(); // the saved price is plain
   await page.getByTestId("network-estimate").getByRole("button", { name: "Change" }).click();
   await page.getByTestId("network-estimate").getByLabel("Network").selectOption("Electrify America");
   await page.getByRole("button", { name: "Use this network" }).click();

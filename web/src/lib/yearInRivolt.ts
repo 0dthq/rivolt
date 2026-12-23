@@ -35,9 +35,8 @@ export function buildYearShareModel(y: YearInRivolt, o: { includeCost: boolean; 
   const rows: ShareStat[] = [{ label: "Driven", value: `${n0(y.miles * k)} ${unit}` }];
   if (y.kwh && y.kwh > 0) rows.push({ label: "kWh used driving", value: `${n0(y.kwh)} kWh` });
   if (o.includeCost && y.cost) {
-    const approx = y.cost.estimated ? "~" : "";
-    const perMile = y.cost_per_mile && y.cost_per_mile > 0 ? ` · ${approx}${formatMoney(y.cost_per_mile / k, y.cost.currency, 2)}/${unit}` : "";
-    rows.push({ label: y.cost.estimated ? "Cost (estimate)" : "Cost", value: `${approx}${formatMoney(y.cost.amount, y.cost.currency, 0)}${perMile}` });
+    const perMile = y.cost_per_mile && y.cost_per_mile > 0 ? ` · ${formatMoney(y.cost_per_mile / k, y.cost.currency, 2)}/${unit}` : "";
+    rows.push({ label: y.cost.estimated ? "Cost (estimate)" : "Cost", value: `${formatMoney(y.cost.amount, y.cost.currency, 0)}${perMile}` });
   }
   // The year's efficiency is an estimate by construction, so it always says so.
   if (y.efficiency_mi_per_kwh && y.efficiency_mi_per_kwh > 0) rows.push({ label: "Efficiency", value: `about ${(y.efficiency_mi_per_kwh * k).toFixed(1)} ${unit}/kWh` });

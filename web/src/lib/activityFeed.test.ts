@@ -69,7 +69,7 @@ describe("data-quality lines", () => {
     // network estimate is dotted, not solid
     const net = chargeCostLine(charge("x", "2026-10-02T00:00:00Z", { Cost: 33.41, CostSource: "network_estimate", MaxPowerKW: 150 }));
     expect(net.tone).toBe("est");
-    expect(net.text.startsWith("~")).toBe(true);
+    expect(net.text.startsWith("~")).toBe(false);
     // legacy fast charge stamped at the home rate reads as pending
     const legacy = charge("x", "2026-10-02T00:00:00Z", { Cost: 8, PricePerKWh: 0.11, MaxPowerKW: 150 });
     expect(chargeCostLine(legacy, 0.11).text).toBe("Estimate pending");
@@ -86,14 +86,6 @@ describe("data-quality lines", () => {
     expect(chargeCostLine(charge("a", t, { Cost: 3, cost_source_effective: "unknown" })).text).toBe("Unpriced");
     expect(chargeCostLine(charge("n", t, { Cost: 20, cost_source_effective: "network_estimate" })).tone).toBe("est");
     expect(chargeCostLine(charge("d", t, { Cost: 4, cost_source_effective: "home_rate", cost_source_derived: true })).tone).toBe("est");
-    // A typical public price is an estimate, by the server's classification and by the stored source alone.
-    for (const src of [{ cost_source_effective: "observed_estimate" }, { CostSource: "observed_estimate" }] as Partial<Charge>[]) {
-      expect(chargeCostLine(charge("o", t, { Cost: 20, ...src }))).toEqual({ text: "~$20.00", tone: "est" });
-      expect(chargeCostLine(charge("o0", t, { Cost: 0, ...src })).text).toBe("Unpriced");
-    }
-    // A price the user entered or Rivian billed stays plain.
-    expect(chargeCostLine(charge("u", t, { Cost: 20, cost_source_effective: "user" }))).toEqual({ text: "$20.00", tone: "ok" });
-    expect(chargeCostLine(charge("r", t, { Cost: 20, cost_source_effective: "rivian" }))).toEqual({ text: "$20.00", tone: "ok" });
     expect(chargeCostLine(charge("f", t, { Cost: 0, cost_source_effective: "user" })).text).toBe("Free");
   });
   it("labels fast and home from the server's kind and place", () => {

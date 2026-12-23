@@ -1,7 +1,6 @@
 import { drivesAllQuery, chargesAllQuery } from "../lib/activityLists";
 import { dayName } from "../lib/chartAxis";
-import { spendOfCharges, spendOfMonths, spendText } from "../lib/nowSpend";
-import { fetchLedgerMonth, fetchLedgerSummary } from "../lib/ledger";
+import { fetchLedgerMonth, fetchLedgerSummary, formatMoney, statementTotal } from "../lib/ledger";
 import { SocTrendChart } from "../components/SocTrendChart";
 import { PeriodPicker } from "../components/PeriodPicker";
 import { axisDayIndices, barDayCount, barsEndDay, earlyMonthFallback, filterByRange, periodLabel, periodRange, sleepWindow, toYmd, usePeriod, type Period } from "../lib/period";
@@ -150,10 +149,10 @@ export default function HomePage() {
     retry: 0,
   });
   const chargingSpend = useMemo(() => {
-    const fallback = spendOfCharges(cs);
+    const fallback = { total: cs.cost, currency: cs.currency || "USD" };
     if (periodMonth) {
       const r = spendMonthQ.data;
-      if (r?.source === "api") return spendOfMonths([r.data], r.data.currency);
+      if (r?.source === "api") return { total: statementTotal(r.data), currency: r.data.currency };
       return spendMonthQ.isPending ? null : fallback;
     }
     if (wholeMonths) {
@@ -164,12 +163,12 @@ export default function HomePage() {
           const t = new Date(`${m.period}-01T12:00:00`).getTime();
           return t >= range.start.getTime() && (!range.end || t < range.end.getTime());
         });
-        if (inRange.length > 0) return spendOfMonths(inRange, r.data.currency);
+        if (inRange.length > 0) return { total: inRange.reduce((a, m) => a + statementTotal(m), 0), currency: r.data.currency };
       }
       return spendSummaryQ.isPending ? null : fallback;
     }
     return fallback;
-  }, [cs, periodMonth, wholeMonths, spendMonthQ.data, spendMonthQ.isPending, spendSummaryQ.data, spendSummaryQ.isPending, range]);
+  }, [cs.cost, cs.currency, periodMonth, wholeMonths, spendMonthQ.data, spendMonthQ.isPending, spendSummaryQ.data, spendSummaryQ.isPending, range]);
 
   // Daily-bar count follows the window picker rather than pinning at 60.
   // 7/30/90/365 map to their day counts; "all" spans from the earliest
@@ -361,7 +360,7 @@ export default function HomePage() {
               miles={ds.miles}
               kwh={cs.energyKWh}
               eff={ds.miPerKWh > 0 ? ds.miPerKWh : cs.energyKWh > 0 && ds.miles > 0 ? ds.miles / cs.energyKWh : null}
-              spent={spendText(chargingSpend)}
+              spent={chargingSpend != null ? formatMoney(chargingSpend.total, chargingSpend.currency) : "—"}
             />
       )}
       {/* The truck first (the Now card); the first-charge note, the milestone and the asks close the page, so they never push it down

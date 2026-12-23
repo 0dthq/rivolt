@@ -49,7 +49,7 @@ const COST_NOTE: Record<string, string> = {
   user: "your price",
   home_rate: "at your home rate",
   network_estimate: "network rate",
-  observed_estimate: "typical price",
+  observed_estimate: "from similar sessions",
 };
 
 // An estimated cost always says which rate it used; when the source is missing or one we do not know, it says that instead of nothing.

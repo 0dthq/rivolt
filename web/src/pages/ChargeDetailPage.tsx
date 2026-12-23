@@ -2,7 +2,6 @@ import { SET_RATE_FIRST, SET_RATE_PATH, networkNameFromSlug, networkRateSet } fr
 import { chargerKindOfKw, chargerLabel, type ChargerKind } from "../lib/chargerLabels";
 import { ChargerTypeInfo } from "../components/ChargerTypeInfo";
 import { ENERGY_ESTIMATED_NOTE, isEnergyEstimated } from "../lib/energyEstimated";
-import { isCostEstimated, isEstimatedSource } from "../lib/estimatedCost";
 import { monthLabelShort } from "../lib/ledger";
 import { safeTrackerUrl } from "../lib/planCost";
 import { chargesAllQuery } from "../lib/activityLists";
@@ -443,7 +442,7 @@ export default function ChargeDetailPage() {
               chargeCostHint(charge, demo, active),
               isEnergyEstimated(charge) && charge.Cost > 0 ? "follows the estimated energy" : undefined,
               groupReceipt && groupReceipt.cost != null
-                ? receiptHint(groupReceipt.cost, groupReceipt.sessions, charge.Currency || "USD")
+                ? `Part of a ${formatMoney(groupReceipt.cost, charge.Currency || "USD")} receipt with ${groupReceipt.sessions.length} sessions (Money shows the whole plug-in)`
                 : undefined,
             ]
               .filter(Boolean)
@@ -799,24 +798,16 @@ function receiptEnergyNote(c: import("../lib/api").Charge): string | undefined {
     : "from Rivian's receipt";
 }
 
-// The receipt this charge is part of; its total is marked when any session in it has an estimated price.
-export function receiptHint(cost: number, sessions: { cost_source: string }[], currency: string): string {
-  const mark = sessions.some((x) => isEstimatedSource(x.cost_source)) ? "~" : "";
-  return `Part of a ${mark}${formatMoney(cost, currency)} receipt with ${sessions.length} sessions (Money shows the whole plug-in)`;
-}
-
-export function chargeCostLabel(c: import("../lib/api").Charge): string {
+function chargeCostLabel(c: import("../lib/api").Charge): string {
   if (c.classification_unavailable) return "—";
   if (isFreeCharge(c)) return "Free";
   // The ledger's verdict: not priced (away AC, unknown DCFC) or a legacy
   // home-rate stamp on a fast charge that Money shows as pending.
   if (c.cost_source_effective === "home_rate_misapplied") return "Pending";
   if (c.cost_source_effective === "unknown") return "—";
-  if (c.Cost > 0) {
-    return `${isCostEstimated(c) ? "~" : ""}${formatMoney(c.Cost, c.Currency || "USD")}`;
-  }
+  if (c.Cost > 0) return formatMoney(c.Cost, c.Currency || "USD");
   if (c.estimated_cost && c.estimated_cost > 0) {
-    return `~${formatMoney(c.estimated_cost, c.estimated_currency || "USD")}`;
+    return formatMoney(c.estimated_cost, c.estimated_currency || "USD");
   }
   return "—";
 }
@@ -1122,7 +1113,7 @@ type SessionInsightsData = {
 // inline; pure-Charge-field metrics are computed from the row
 // directly so the card still renders meaningfully when sample data
 // is missing or stale.
-export function computeSessionInsights(
+function computeSessionInsights(
   charge: import("../lib/api").Charge,
   samples: Sample[],
 ): SessionInsightsData {
@@ -1201,16 +1192,15 @@ export function computeSessionInsights(
   const cost = charge.Cost > 0 ? charge.Cost : charge.estimated_cost || 0;
   const costCurrency =
     charge.Cost > 0 ? charge.Currency : charge.estimated_currency || "";
-  const isEstimate = isCostEstimated(charge);
   const costPerMile =
     cost > 0 && charge.MilesAdded > 0
-      ? `${isEstimate ? "~" : ""}${(cost / charge.MilesAdded).toFixed(3)}${
+      ? `${(cost / charge.MilesAdded).toFixed(3)}${
           costCurrency ? ` ${costCurrency}` : ""
         }/mi`
       : "";
   const costPerKWh =
     cost > 0 && charge.EnergyAddedKWh > 0
-      ? `${isEstimate ? "~" : ""}${(cost / charge.EnergyAddedKWh).toFixed(3)}${
+      ? `${(cost / charge.EnergyAddedKWh).toFixed(3)}${
           costCurrency ? ` ${costCurrency}` : ""
         }/kWh`
       : "";
@@ -1663,7 +1653,7 @@ function AutoNetworkPanel({
             {basis && ` (${basis})`} · from location
           </p>
           <p className="mt-0.5 text-sm tabular-nums text-neutral-300">
-            ≈ {formatMoney(charge.Cost, cur)} over {charge.EnergyAddedKWh.toFixed(1)} kWh
+            {formatMoney(charge.Cost, cur)} over {charge.EnergyAddedKWh.toFixed(1)} kWh
           </p>
           {why && <p className="mt-1 text-xs text-neutral-500">{why}</p>}
           {typeof charge.network_confidence === "number" && (

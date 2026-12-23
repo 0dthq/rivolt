@@ -29,7 +29,7 @@ for (const v of [
     await expect(reasons).toContainText(/^Why: /);
     await expect(section).not.toContainText("Mostly because");
     // An estimated actual says why its bar is dotted.
-    await expect(section.locator("[data-pva-estimated]").first()).toContainText("estimated price, not billed");
+    await expect(section.locator("[data-pva-estimated]").first()).toContainText("network rate, not billed");
     // No bare labels where the sentences belong.
     await expect(section.getByText(/^(Not driven yet|In progress|Link lost)$/)).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

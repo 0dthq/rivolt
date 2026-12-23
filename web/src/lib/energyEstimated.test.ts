@@ -20,12 +20,12 @@ describe("estimated energy", () => {
   });
   it("makes the cost an estimate too, unless it is free or has no price", () => {
     const est = chargeCostLine(charge({ EnergyEstimated: true }));
-    expect(est).toEqual({ text: "~$1.85", tone: "est" });
+    expect(est).toEqual({ text: "$1.85", tone: "est" });
     expect(chargeCostLine(charge())).toEqual({ text: "$1.85", tone: "ok" });
     expect(chargeCostLine(charge({ EnergyEstimated: true, CostSource: "user", Cost: 0 })).text).toBe("Free");
     expect(chargeCostLine(charge({ EnergyEstimated: true, Cost: 0 })).text).toBe("Unpriced");
-    // Never a double tilde.
-    expect(chargeCostLine(charge({ EnergyEstimated: true, CostSource: "network_estimate", MaxPowerKW: 150, Cost: 20 })).text).toBe("~$20.00");
+    // The amount is plain; only the kWh carries the mark.
+    expect(chargeCostLine(charge({ EnergyEstimated: true, CostSource: "network_estimate", MaxPowerKW: 150, Cost: 20 })).text).toBe("$20.00");
   });
   it("says only what DA's wording says, and never claims the figure is metered or exact", () => {
     expect(ENERGY_ESTIMATED_NOTE).toBe("Estimated from the battery's change. A Rivolt bug lost the energy count for this charge.");

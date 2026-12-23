@@ -593,12 +593,12 @@ export default function DriveDetailPage() {
           label="Cost"
           value={
             drive.estimated_cost && drive.estimated_cost > 0
-              ? `~${formatMoney(drive.estimated_cost, drive.estimated_currency || "USD")}`
+              ? formatMoney(drive.estimated_cost, drive.estimated_currency || "USD")
               : "—"
           }
           hint={
             drive.estimated_price_per_kwh
-              ? `at ~${drive.estimated_price_per_kwh.toFixed(3)}${drive.estimated_currency ? ` ${drive.estimated_currency}` : ""}/kWh from your most recent charge`
+              ? `at ${drive.estimated_price_per_kwh.toFixed(3)}${drive.estimated_currency ? ` ${drive.estimated_currency}` : ""}/kWh from your most recent charge`
               : undefined
           }
         />

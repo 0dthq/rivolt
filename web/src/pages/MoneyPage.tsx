@@ -1,4 +1,3 @@
-import { isCostEstimated } from "../lib/estimatedCost";
 import { chargesAllQuery } from "../lib/activityLists";
 import { ENERGY_ESTIMATED_TOTAL_NOTE } from "../lib/energyEstimated";
 import { appPath, inDemo } from "../lib/demo";
@@ -480,8 +479,7 @@ function Statement({
                 {m.spend.unpriced_sessions === 1 ? "session" : "sessions"} ({m.spend.unpriced_kwh.toFixed(1)} kWh)
                 {m.spend.unpriced_home_rate_estimate != null && m.spend.unpriced_home_rate_estimate > 0 && (
                   <>
-                    {" "}
-                    ≈{" "}
+                    ,{" "}
                     <span className="underline decoration-dotted underline-offset-4">
                       {formatMoney(m.spend.unpriced_home_rate_estimate, cur)}
                     </span>{" "}
@@ -692,7 +690,7 @@ export function CsvDownloadLink({ month, vehicleID, disabled, proOnly = false, o
 
 // ToConfirmList: every charge whose auto-detected network is awaiting a
 // look, across all months, newest first, grouped by month.
-export function ToConfirmList({ charges }: { charges: Charge[] }) {
+function ToConfirmList({ charges }: { charges: Charge[] }) {
   if (charges.length === 0) return <p className="text-sm text-neutral-500">Nothing to confirm.</p>;
   const groups = new Map<string, Charge[]>();
   for (const c of [...charges].sort((a, b) => b.StartedAt.localeCompare(a.StartedAt))) {
@@ -725,7 +723,7 @@ export function ToConfirmList({ charges }: { charges: Charge[] }) {
                     </span>
                     <span className="shrink-0 text-right">
                       <span className="block text-sm tabular-nums text-neutral-100">
-                        {priced ? `${isCostEstimated(c) ? "~" : ""}${formatMoney(c.Cost, c.Currency || "USD")}` : "Unpriced"}
+                        {priced ? formatMoney(c.Cost, c.Currency || "USD") : "Unpriced"}
                       </span>
                       <span className={`block text-[11px] ${strong ? "text-amber-300" : "text-neutral-500"}`}>
                         {strong ? "Please confirm →" : "Estimated · confirm →"}

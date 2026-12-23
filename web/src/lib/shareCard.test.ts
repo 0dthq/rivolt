@@ -34,7 +34,7 @@ describe("share card models", () => {
     expect(j).not.toMatch(/\d{1,2}:\d{2}/);
     expect(m.title).toContain("51 mi");
     expect(m.title).toContain("1 h 15 min");
-    expect(all(buildTripShareModel(drive, { includeCost: true, sample: false }))).toMatch(/~\$2\.40/);
+    expect(all(buildTripShareModel(drive, { includeCost: true, sample: false }))).toMatch(/"\$2\.40"/);
   });
   it("trip and month: distance, efficiency and speed follow the unit, miles by default", () => {
     const mi = buildTripShareModel(drive, { includeCost: false, sample: false });
