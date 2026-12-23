@@ -4,7 +4,10 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -241,7 +244,8 @@ func TestRepriceEstimate(t *testing.T) {
 }
 
 // reprice --estimate-older: the approved digest is the older list's only, what an apply stores for a charge from before the report (its last
-// second included), and a restore that puts every column but updated_at back.
+// second included), and a restore that puts every column but updated_at back. Every run is the repair role's, as in a prod Job: the apply and
+// the restore each leave one closed operator action, and a dry run leaves none.
 func TestRepriceOlderApplyAndRestore(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -253,7 +257,34 @@ func TestRepriceOlderApplyAndRestore(t *testing.T) {
 	defer pool.Close()
 	url, lat, lon := serveOneStation(t, map[string]any{"@id": "nrel/1", "name": "Mall", "ev_network": "eVgo Network", "dcfc_count": 4})
 	t.Setenv("DATABASE_URL", dsn)
-	t.Setenv("RIVOLT_REPAIR_DATABASE_URL", "")
+	t.Setenv("RIVOLT_REPAIR_DATABASE_URL", repairRoleDSN(ctx, t, pool, dsn))
+	t.Setenv("RIVOLT_REPAIR_REQUIRE_ROLE", "1")
+	t.Setenv("RIVOLT_OPERATOR_ROLE", "lead")
+	t.Setenv("RIVOLT_REPAIR_REASON", "test run")
+	t.Setenv("RIVOLT_APPROVED_DIGEST", "")
+	// actions lists the operator actions so far, oldest first, once the last run is closed as main's exitRepair does.
+	actions := func(runErr error) (out []string) {
+		if currentRepairRun != nil {
+			if err := currentRepairRun.Done(runErr); err != nil {
+				t.Errorf("close the operator action: %v", err)
+			}
+			currentRepairRun = nil
+		}
+		rows, err := pool.QueryContext(ctx, `SELECT concat_ws(' ', role_label, tool, reason, left(input_sha256, 8), rows_written, COALESCE(outcome, 'open'), ended_at IS NOT NULL)
+			FROM operator_actions ORDER BY started_at`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var a string
+			if err := rows.Scan(&a); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, a)
+		}
+		return out
+	}
 	t.Setenv("RIVOLT_TILES_BASE_URL", url)
 	uid, err := db.EnsureUser(ctx, pool, "older")
 	if err != nil {
@@ -297,6 +328,9 @@ func TestRepriceOlderApplyAndRestore(t *testing.T) {
 	if code != 0 || digest == nil || strings.Count(out, "(charge is older)") != 2 {
 		t.Fatalf("dry run: exit %d, want a digest and 2 older charges\n%s", code, out)
 	}
+	if a := actions(nil); len(a) != 0 {
+		t.Errorf("a dry run left operator actions: %q", a)
+	}
 	backup := filepath.Join(t.TempDir(), "backup.csv")
 	w := []string{"--apply", "--backup", backup, "--expect-sha", digest[1]}
 	if code, out := reprice(t, append(append([]string{}, base...), "--expect-sha", digest[1])...); code != 1 {
@@ -310,8 +344,16 @@ func TestRepriceOlderApplyAndRestore(t *testing.T) {
 			t.Errorf("the refused apply changed a row:\n%s\n%s", s, row(id))
 		}
 	}
+	refused := "lead reprice test run " + digest[1][:8] + " 0 failed t"
+	if a := actions(errors.New("exit 1")); len(a) != 1 || a[0] != refused {
+		t.Errorf("operator actions after the refused apply: %q, want %q", a, refused)
+	}
 	if code, out := reprice(t, append(append([]string{}, olderArgs...), w...)...); code != 0 {
 		t.Fatalf("apply: %d\n%s", code, out)
+	}
+	applied := "lead reprice test run " + digest[1][:8] + " 9 ok t" // three writes a row: price, report, network state
+	if a := actions(nil); len(a) != 2 || a[1] != applied {
+		t.Errorf("operator actions after the apply: %q, want a second, %q", a, applied)
 	}
 	for _, id := range []string{old, edge, in} {
 		var got string
@@ -325,12 +367,49 @@ func TestRepriceOlderApplyAndRestore(t *testing.T) {
 	if code, out := reprice(t, "--restore-csv", backup); code != 0 || strings.Contains(out, "would refuse") {
 		t.Errorf("restore dry: %d\n%s", code, out)
 	}
+	if a := actions(nil); len(a) != 2 {
+		t.Errorf("a restore's dry run left an operator action: %q", a)
+	}
+	if code, _ := reprice(t, "--restore-csv", backup, "--apply"); code != 1 {
+		t.Errorf("a restore with no approved digest: exit %d, want 1", code)
+	}
+	t.Setenv("RIVOLT_APPROVED_DIGEST", digest[1])
 	if code, out := reprice(t, "--restore-csv", backup, "--apply"); code != 0 {
 		t.Errorf("restore: %d\n%s", code, out)
+	}
+	restored := "lead reprice test run " + digest[1][:8] + " 3 ok t"
+	if a := actions(nil); len(a) != 3 || a[2] != restored {
+		t.Errorf("operator actions after the restore: %q, want a third, %q", a, restored)
 	}
 	for id, s := range was {
 		if row(id) != s {
 			t.Errorf("not restored:\n%s\n%s", s, row(id))
 		}
 	}
+}
+
+// repairRoleDSN is dsn for the repair role, created and granted as the infra and the server do.
+func repairRoleDSN(ctx context.Context, t *testing.T, owner *sql.DB, dsn string) string {
+	t.Helper()
+	const pw = "repair-test-pw"
+	var have bool // roles are cluster-wide: another test may have made it
+	if err := owner.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)`, db.RepairRole).Scan(&have); err != nil {
+		t.Fatal(err)
+	}
+	verb := "CREATE"
+	if have {
+		verb = "ALTER"
+	}
+	if _, err := owner.ExecContext(ctx, verb+` ROLE `+db.RepairRole+` LOGIN BYPASSRLS PASSWORD '`+pw+`'`); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := db.GrantRepair(ctx, owner); err != nil || !ok {
+		t.Fatalf("repair role grants: ok=%v err=%v", ok, err)
+	}
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.UserPassword(db.RepairRole, pw)
+	return u.String()
 }
