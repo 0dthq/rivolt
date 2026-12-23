@@ -907,7 +907,7 @@ actor APIClient {
 
     // MARK: Confirmed with a new sign-in (Auth/StepUp.swift)
 
-    struct StepUpBody: Encodable { let purpose: String; let codeChallenge: String; let email: String? }
+    struct StepUpBody: Encodable { let purpose: String; let codeChallenge: String; var email: String? = nil }
     struct ExportBody: Encodable { let format: String }
     struct DeleteRangeBody: Encodable { let before: String; let confirm: Bool }
     struct DeleteAccountBody: Encodable { var confirm = "delete my account" }
