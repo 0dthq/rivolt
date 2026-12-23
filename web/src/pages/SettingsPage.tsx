@@ -47,6 +47,7 @@ import { PlanCard } from "../components/PlanCard";
 import { ServiceNoticesCard } from "../components/ServiceNotices";
 import { PrimaryVehicleCard } from "../components/PrimaryVehicleCard";
 import { DeleteHistoryCard } from "../components/DeleteHistoryCard";
+import { RivianReceiptsCard } from "../components/RivianReceiptsCard";
 import { SignOutButton } from "../components/SignOutButton";
 import { track } from "../lib/track";
 import { originOf, useThemeChoice, useThemeLocked, type ThemeChoice } from "../lib/theme";
@@ -79,6 +80,7 @@ const HASH_TO_TAB: Record<string, TabId> = {
   "r2-arrival": "account",
   plan: "account",
   "ambient-temp": "account",
+  receipts: "account",
   security: "security",
   passkeys: "security",
   apple: "security",
@@ -242,6 +244,7 @@ function SettingsPageInner() {
             <RivianAccountPanel v2={signupV2} />
           </Card>
           <R2ArrivalControl where="settings" />
+          <RivianReceiptsCard />
           <AIFeaturesCard />
           <AmbientTempCard />
           <AppearanceCard />
