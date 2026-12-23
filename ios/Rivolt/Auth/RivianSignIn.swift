@@ -145,6 +145,7 @@ enum RivianSignInWords {
     static func endsTheSignIn(_ error: Error) -> Bool {
         switch error {
         case APIError.server(409, _, _), APIError.server(403, "step_up_required", _): return true
+        case APIError.server(500, _, _): return true // the code may be used up: Rivian took it and the sign-in could not be saved
         default: return false
         }
     }

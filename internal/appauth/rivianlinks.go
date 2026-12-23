@@ -90,6 +90,18 @@ func (l *RivianLinks) Connected(ctx context.Context, tx *sql.Tx, uid uuid.UUID, 
 	return nil
 }
 
+// Disconnected forgets which account it was, in the transaction that removes the session: nothing of the Rivian account stays. While the user has
+// vehicles, Trusted then asks for a step-up for any account.
+func (l *RivianLinks) Disconnected(ctx context.Context, tx *sql.Tx, uid uuid.UUID) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM rivian_account_marks WHERE user_id = $1`, uid); err != nil {
+		return fmt.Errorf("appauth: rivian links: remove mark: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM app_rivian_approvals WHERE user_id = $1`, uid); err != nil {
+		return fmt.Errorf("appauth: rivian links: clear approvals: %w", err)
+	}
+	return nil
+}
+
 // Purge deletes approvals that have expired (the retention job).
 func (l *RivianLinks) Purge(ctx context.Context) (int64, error) {
 	res, err := l.system.ExecContext(ctx, `DELETE FROM app_rivian_approvals WHERE expires_at < now()`)

@@ -161,6 +161,15 @@ func saveRivianSignIn(ctx context.Context, store *secrets.Store, uid uuid.UUID, 
 	return secrets.SaveRivianSignIn(ctx, store, uid, sess, also)
 }
 
+// removeRivianSignIn deletes the stored session and, in the same transaction, which account it was.
+func removeRivianSignIn(ctx context.Context, store *secrets.Store, uid uuid.UUID) error {
+	var also func(context.Context, *sql.Tx) error
+	if l := rivianLinkFrom(ctx); l != nil && l.links != nil {
+		also = func(ctx context.Context, tx *sql.Tx) error { return l.links.Disconnected(ctx, tx, uid) }
+	}
+	return secrets.RemoveRivianSession(ctx, store, uid, also)
+}
+
 // rivianClientState is what a sign-in that fails after Rivian accepted it puts back, so that this pod's client agrees with the stored session.
 type rivianClientState struct {
 	lc     rivian.Account
@@ -195,10 +204,11 @@ func writeStartAgain(w http.ResponseWriter) {
 	writeJSON(w, http.StatusConflict, map[string]any{"error": "That code can't be used any more. Start again to get a new one.", "class": "start_again"})
 }
 
-// writeSignInNotStored answers a sign-in that Rivian accepted and we could not keep.
+// writeSignInNotStored answers a sign-in that Rivian accepted and we could not keep. The class is not "transient": the web tells that one as
+// Rivian not answering.
 func writeSignInNotStored(w http.ResponseWriter, r *http.Request, err error) {
 	slog.ErrorContext(r.Context(), "rivian sign-in: store", "err", logging.ScrubErr(err))
-	writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Rivolt could not save the sign-in. Try again.", "class": "transient"})
+	writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Rivolt could not save the sign-in. Try again.", "class": "not_saved"})
 }
 
 // signInCtx is the context of a sign-in call to Rivian. With a store, the save clears the re-auth flag, and only the save: a sign-in that can't

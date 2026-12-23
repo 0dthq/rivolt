@@ -155,7 +155,7 @@ final class TermsRequiredTests: XCTestCase {
         TermsStub.body = #"{"username":"sam","terms":{"current":"2","accepted":null,"required":true}}"#
         await s.recheckTerms()
         TermsStub.acceptStatus = 403
-        TermsStub.body = #"{"error":"app_write_denied"}"#
+        TermsStub.body = #"{"error":"this action is not available from the iPhone app"}"#
         do { try await s.acceptTerms(); XCTFail("403 should throw") } catch {}
         XCTAssertTrue(s.termsRequired)
     }
@@ -197,7 +197,7 @@ final class TermsUpdatedExtrasTests: XCTestCase {
         XCTAssertEqual(TermsUpdated.updatedOn("2026-10-23"), "Terms updated 2026-10-23")
         XCTAssertNil(TermsUpdated.updatedOn(nil))
         XCTAssertNil(TermsUpdated.updatedOn(""))
-        XCTAssertEqual(TermsUpdated.problem(APIError.server(status: 403, message: "app_write_denied")), StepUpWords.needsNewerServer)
+        XCTAssertEqual(TermsUpdated.problem(APIError.server(status: 403, message: "this action is not available from the iPhone app")), StepUpWords.needsNewerServer)
         XCTAssertEqual(TermsUpdated.problem(URLError(.notConnectedToInternet)), "Couldn't save that. You're offline. Check your connection and try again.")
     }
 }

@@ -139,7 +139,7 @@ final class RivianSignInTests: XCTestCase {
         RivianStub.answers["GET app/config"] = [(200, #"{"server":"rivolt","api_version":1,"app_login":true}"#)]
         await signIn("b@x.test")
         XCTAssertEqual(model.problem, StepUpWords.needsNewerServer)
-        RivianStub.answers[login] = [(403, #"{"error":"app_write_denied"}"#)]
+        RivianStub.answers[login] = [(403, #"{"error":"this action is not available from the iPhone app"}"#)]
         await signIn()
         XCTAssertEqual(model.problem, StepUpWords.needsNewerServer, "a server from before the app could do this")
     }
@@ -153,6 +153,12 @@ final class RivianSignInTests: XCTestCase {
             XCTAssertEqual(model.step, .account)
             XCTAssertEqual(model.problem, RivianSignInWords.startAgain)
         }
+        RivianStub.answers[login] = [wantsCode]
+        RivianStub.answers[mfa] = [(500, #"{"error":"x","class":"not_saved"}"#)]
+        await signIn()
+        await model.sendCode("123456", client: client)
+        XCTAssertEqual(model.step, .account, "Rivian has used the code")
+        XCTAssertEqual(model.problem, RivianSignInWords.notSaved)
     }
 
     func testTheOtherAnswers() async {

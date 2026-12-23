@@ -335,13 +335,13 @@ func TestRivianSignInThatCannotBeStored(t *testing.T) {
 	}
 	block("rivian_account_marks") // the mark and the session are stored together or not at all
 	code, out := l.login(0, l.web(), "plain-b@x.test", "")
-	want(t, "password", code, out, 500, "class", "transient")
+	want(t, "password", code, out, 500, "class", "not_saved")
 	unchanged("password")
 	if code, out = l.login(0, l.web(), "b@x.test", ""); code != 200 {
 		t.Fatalf("password, with a code to come: %d %v", code, out)
 	}
 	code, out = l.mfa(0, l.web(), "123456")
-	want(t, "code", code, out, 500, "class", "transient")
+	want(t, "code", code, out, 500, "class", "not_saved")
 	if _, tok, flagged := l.stored(); tok != old || !flagged {
 		t.Fatalf("code: token changed %v, flagged %v", tok != old, flagged)
 	}
@@ -351,7 +351,7 @@ func TestRivianSignInThatCannotBeStored(t *testing.T) {
 	l.exec(`DELETE FROM user_secrets WHERE user_id = $1 AND name = 'rivian.pending-mfa'`, l.uid)
 	block("user_secrets")
 	code, out = l.login(0, l.web(), "b@x.test", "")
-	want(t, "a challenge that can't be stored", code, out, 500, "class", "transient")
+	want(t, "a challenge that can't be stored", code, out, 500, "class", "not_saved")
 	unchanged("a challenge that can't be stored")
 }
 
@@ -420,6 +420,16 @@ func TestAppRivianUnknownAccountAndSwaps(t *testing.T) {
 	code, out = l.login(0, l.app(), "plain-a@x.test", "")
 	want(t, "only a vehicle, no mark", code, out, 403, "error", stepUpRequired)
 
+	// Disconnecting forgets the account, so with the truck still here the next one needs a step-up, the same account included.
+	l.login(0, l.web(), "plain-a@x.test", "")
+	if code, out = l.post(0, l.web(), "logout", nil, ""); code != 200 {
+		t.Fatalf("disconnect: %d %v", code, out)
+	}
+	if n := countRows(context.Background(), t, l.pool, `SELECT (SELECT count(*) FROM rivian_account_marks) + (SELECT count(*) FROM app_rivian_approvals) WHERE $1::uuid IS NOT NULL`, l.uid); n != 0 {
+		t.Fatalf("%d rows about the Rivian account left after the disconnect", n)
+	}
+	code, out = l.login(0, l.app(), "plain-a@x.test", "")
+	want(t, "after a disconnect", code, out, 403, "error", stepUpRequired)
 	l.login(0, l.web(), "plain-a@x.test", "")
 	// The web started a sign-in to another account: the app can't finish it, and Rivian is not asked.
 	l.login(0, l.web(), "b@x.test", "")

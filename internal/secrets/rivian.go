@@ -90,11 +90,25 @@ func SaveRivianSessionVersioned(ctx context.Context, s *Store, userID uuid.UUID,
 		return time.Time{}, nil
 	}
 	if sess.UserSessionToken == "" {
-		return time.Time{}, s.DeleteTx(ctx, userID, rivianSessionName, func(ctx context.Context, tx *sql.Tx) error {
-			return setSignedIn(ctx, tx, userID, time.Time{})
-		})
+		return time.Time{}, RemoveRivianSession(ctx, s, userID, nil)
 	}
 	return saveRivianSession(ctx, s, userID, sess, nil)
+}
+
+// RemoveRivianSession deletes the stored session (a sign-out) and runs also, which may be nil, in the same transaction.
+func RemoveRivianSession(ctx context.Context, s *Store, userID uuid.UUID, also func(ctx context.Context, tx *sql.Tx) error) error {
+	if s == nil {
+		return nil
+	}
+	return s.DeleteTx(ctx, userID, rivianSessionName, func(ctx context.Context, tx *sql.Tx) error {
+		if err := setSignedIn(ctx, tx, userID, time.Time{}); err != nil {
+			return err
+		}
+		if also != nil {
+			return also(ctx, tx)
+		}
+		return nil
+	})
 }
 
 // SaveRivianSignIn stores the session of a sign-in that just completed. In the same transaction it clears the re-auth flag, removes the pending

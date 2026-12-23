@@ -828,7 +828,7 @@ func handleRivianLogout(reg rivian.AccountRegistry, store *secrets.Store, monito
 			monitors.Stop(uid)
 		}
 		_ = secrets.ClearPendingMFA(r.Context(), store, uid)
-		if perr := secrets.SaveRivianSession(r.Context(), store, uid, rivian.Session{}); perr != nil {
+		if perr := removeRivianSignIn(r.Context(), store, uid); perr != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": perr.Error()})
 			return
 		}

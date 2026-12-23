@@ -2,7 +2,7 @@
 --
 --   rivian_account_marks   one row per user: the keyed hash of the email of the Rivian account last connected. Written in the transaction that
 --                          stores the Rivian session, from the web and the app. Signing in again to the same account needs no step-up in the app;
---                          a different one does. Kept when the user disconnects.
+--                          a different one does. Removed when the user disconnects.
 --   app_rivian_approvals   one row per user and app session: a step-up was spent to connect the account with this email hash. Ten minutes, because one
 --                          Rivian sign-in is several requests (password, code, a retry). Removed by the save that connects the account.
 --
