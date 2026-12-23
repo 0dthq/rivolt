@@ -13,7 +13,7 @@ private final class LaunchStub: URLProtocol {
     nonisolated(unsafe) static var meCalls = 0
 
     override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request.patient }
     override func startLoading() {
         var answer = Answer.status(200, body: #"{"id":"u","username":"sam"}"#, retryAfter: nil)
         if request.url?.path == "/api/auth/me" {

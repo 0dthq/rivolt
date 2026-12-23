@@ -73,7 +73,7 @@ final class LiveDestinationTests: XCTestCase {
         nonisolated(unsafe) static var status = 200
         nonisolated(unsafe) static var body = ""
         override class func canInit(with request: URLRequest) -> Bool { true }
-        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request.patient }
         override func startLoading() {
             let r = HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
             client?.urlProtocol(self, didReceive: r, cacheStoragePolicy: .notAllowed)
