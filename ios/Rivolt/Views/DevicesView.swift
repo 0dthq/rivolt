@@ -46,10 +46,13 @@ struct PasskeysSection: View {
     let removing: ConfirmedAction<String>
     var canChange = true
     let onRemove: (PasskeyEntry) -> Void
+    var onRename: (PasskeyEntry, String) -> Void = { _, _ in }
     let onReload: () -> Void
     var now: Date = .now
 
     @State private var confirming: PasskeyEntry?
+    @State private var naming: PasskeyEntry?
+    @State private var newName = ""
 
     var body: some View {
         switch model.phase {
@@ -81,7 +84,15 @@ struct PasskeysSection: View {
                 case .failed(let why): words(why, Theme.estimate)
                 default: EmptyView()
                 }
+                if let problem = model.renameProblem { words(problem, Theme.estimate) }
                 Text("Your password keeps working.").themeText(.caption)
+            }
+            .alert("Rename passkey", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } }), presenting: naming) { p in
+                TextField("Name", text: $newName).accessibilityIdentifier("passkey.name")
+                Button("Cancel", role: .cancel) {}
+                Button("Save") { onRename(p, newName) }
+            } message: { _ in
+                Text("The name is only for you, to tell your passkeys apart.")
             }
             .confirmationDialog(confirming.map { "Remove “\($0.label)”?" } ?? "", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
                                 titleVisibility: .visible, presenting: confirming) { p in
@@ -94,23 +105,35 @@ struct PasskeysSection: View {
     }
 
     private func row(_ p: PasskeyEntry) -> some View {
-        HStack(alignment: .top, spacing: 3 * Theme.unit) {
+        VStack(alignment: .leading, spacing: 2 * Theme.unit) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(p.label).themeText(.value, color: Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
                 Text(PasskeysModel.kind(p)).themeText(.subline, color: Theme.textTertiary)
                 Text(PasskeysModel.detail(p, now: now)).themeText(.subline, color: Theme.textSecondary)
             }
             .accessibilityElement(children: .combine)
-            Spacer(minLength: 8)
             if canChange {
-                Button("Remove") { confirming = p }
-                    .buttonStyle(ThemeSecondaryButtonStyle())
-                    .fixedSize()
-                    .disabled(removing.busy)
-                    .accessibilityLabel("Remove \(p.label)")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 2 * Theme.unit) { buttons(p) }
+                    VStack(alignment: .leading, spacing: 2 * Theme.unit) { buttons(p) }
+                }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 3 * Theme.unit)
+    }
+
+    @ViewBuilder private func buttons(_ p: PasskeyEntry) -> some View {
+        Button("Rename") { newName = p.label; naming = p }
+            .buttonStyle(ThemeSecondaryButtonStyle())
+            .fixedSize()
+            .disabled(removing.busy || model.renaming)
+            .accessibilityLabel("Rename \(p.label)")
+        Button("Remove") { confirming = p }
+            .buttonStyle(ThemeSecondaryButtonStyle())
+            .fixedSize()
+            .disabled(removing.busy || model.renaming)
+            .accessibilityLabel("Remove \(p.label)")
     }
 
     private func words(_ text: String, _ color: Color) -> some View {

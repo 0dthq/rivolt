@@ -17,8 +17,8 @@ final class DataActionsUITests: XCTestCase {
         app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch
     }
 
-    private func reach(_ e: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<12 where !(e.exists && e.isHittable) { app.swipeUp(velocity: .slow) }
+    private func reach(_ e: XCUIElement, in app: XCUIApplication, up: Bool = false) {
+        for _ in 0..<12 where !(e.exists && e.isHittable) { up ? app.swipeDown(velocity: .slow) : app.swipeUp(velocity: .slow) }
         XCTAssertTrue(e.exists && e.isHittable)
     }
 
@@ -54,6 +54,97 @@ final class DataActionsUITests: XCTestCase {
         app.buttons["Remove passkey"].firstMatch.tap()
         XCTAssertTrue(words("Removed “Example laptop”", in: app).waitForExistence(timeout: 20))
         XCTAssertTrue(remove.waitForNonExistence(timeout: 10))
+    }
+
+    func testAPasskeyIsRenamed() {
+        let app = launch()
+        open("Passkeys", in: app)
+        let rename = app.buttons["Rename Example laptop"]
+        XCTAssertTrue(rename.waitForExistence(timeout: 10))
+        rename.tap()
+        let name = app.alerts.textFields.firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "Work laptop")
+        app.alerts.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["Rename Work laptop"].waitForExistence(timeout: 10), "the list was read again")
+        XCTAssertFalse(app.buttons["Remove Example laptop"].exists)
+    }
+
+    func testRivianIsDisconnectedAfterAConfirmation() { disconnect(launch()) }
+
+    func testADisconnectWhoseAnswerIsLostStillSaysSo() { disconnect(launch(["RIVOLT_UITEST_STEPUP": "noanswer"])) }
+
+    private func disconnect(_ app: XCUIApplication) {
+        open("Rivian account", in: app)
+        let disconnect = app.buttons["rivian.disconnect"]
+        XCTAssertTrue(app.textFields["rivian.email"].waitForExistence(timeout: 10))
+        reach(disconnect, in: app)
+        disconnect.tap()
+        let yes = app.buttons["Yes, disconnect Rivian"].firstMatch
+        XCTAssertTrue(yes.waitForExistence(timeout: 5))
+        yes.tap()
+        XCTAssertTrue(words("Rivian is disconnected.", in: app).waitForExistence(timeout: 15))
+        XCTAssertFalse(disconnect.exists, "nothing left to disconnect")
+        XCTAssertTrue(app.buttons["rivian.sign-in"].exists, "it can be connected again from here")
+    }
+
+    func testRecapsAndTheOutsideTemperatureAreSwitched() {
+        let app = launch()
+        open("Recaps and emails", in: app)
+        func flip(_ name: String, to value: String) {
+            let s = app.switches[name].firstMatch
+            XCTAssertTrue(s.waitForExistence(timeout: 10), name)
+            s.switches.firstMatch.exists ? s.switches.firstMatch.tap() : s.tap()
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: s)], timeout: 10), .completed, name)
+        }
+        flip("Weekly recap by email", to: "1")
+        flip("Trip recap", to: "1")
+        flip("Welcome and setup reminder emails", to: "0")
+        XCTAssertEqual(app.switches["Weekly recap by email"].firstMatch.value as? String, "1", "each keeps its own")
+        app.navigationBars.buttons.firstMatch.tap()
+        reach(app.buttons["Outside temperature"].firstMatch, in: app, up: true)
+        app.buttons["Outside temperature"].firstMatch.tap()
+        flip("Show outside temperature", to: "1")
+    }
+
+    func testRivianReceiptsAreTurnedOnAndOff() { receipts(launch(), again: false) }
+
+    func testReceiptsThatMayNotBeDeletedCanBeDeletedAgain() { receipts(launch(["RIVOLT_UITEST_STEPUP": "noanswer"]), again: true) }
+
+    private func receipts(_ app: XCUIApplication, again: Bool) {
+        open("Rivian charging receipts", in: app)
+        let on = app.buttons["receipts.on"], off = app.buttons["receipts.off"]
+        XCTAssertTrue(on.waitForExistence(timeout: 10))
+        on.tap()
+        XCTAssertTrue(off.waitForExistence(timeout: 10))
+        off.tap()
+        let yes = app.buttons["Turn off and delete receipts"].firstMatch
+        XCTAssertTrue(yes.waitForExistence(timeout: 5))
+        yes.tap()
+        if again {
+            let deleteAgain = app.buttons["receipts.delete-again"]
+            XCTAssertTrue(deleteAgain.waitForExistence(timeout: 15))
+            XCTAssertTrue(words("may not be deleted", in: app).exists)
+            deleteAgain.tap()
+            XCTAssertTrue(yes.waitForExistence(timeout: 5))
+            yes.tap()
+        }
+        XCTAssertTrue(words("The stored receipts are deleted.", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(on.exists)
+    }
+
+    func testTheR2MonthIsSavedAndDeleted() {
+        let app = launch()
+        open("R2 delivery reminder", in: app)
+        let save = app.buttons["Remind me that month"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        save.tap()
+        XCTAssertTrue(words("We'll send one email in ", in: app).waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Save month"].isEnabled, "that month is the one kept")
+        app.buttons["Delete the month"].tap()
+        XCTAssertTrue(words("Reminder removed.", in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(save.exists)
     }
 
     func testAllOtherDevicesAreSignedOutAtOnce() {

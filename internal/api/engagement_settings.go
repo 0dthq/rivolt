@@ -108,11 +108,6 @@ type engagementPut struct {
 	R2ArrivalMonth json.RawMessage `json:"r2_arrival_month"`
 }
 
-// onlyReminder reports whether the body has nothing but the plug-in reminder's level, time and zone: all the iPhone app may set here.
-func (b engagementPut) onlyReminder() bool {
-	return b.WeeklyRecap == nil && b.TripRecap == nil && len(b.R2ArrivalMonth) == 0
-}
-
 // fields names what the body sets, for the settings log.
 func (b engagementPut) fields() []string {
 	var out []string
@@ -146,10 +141,6 @@ func (a *engagementAPI) put(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 	var body engagementPut
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
-		return
-	}
-	if fromAppSession(r) && !body.onlyReminder() {
-		writeJSON(w, http.StatusForbidden, errorBody{Error: appWriteDenied})
 		return
 	}
 	cur, err := a.load(r, uid)

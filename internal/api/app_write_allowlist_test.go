@@ -194,6 +194,20 @@ func TestAppWriteAllowlistMatching(t *testing.T) {
 		{"PUT", "/api/settings/engagement", 204},
 		{"POST", "/api/settings/engagement", 403},
 		{"PUT", "/api/settings/engagement/", 403},
+		{"PUT", "/api/settings/onboarding-email", 204},
+		{"PUT", "/api/settings/rivian-expiry-email", 204},
+		{"PUT", "/api/settings/ambient-temp", 204},
+		{"PATCH", "/api/settings/ambient-temp", 403},
+		{"PUT", "/api/settings/rivian-receipts", 204}, // off takes a step-up in the handler (TestAppTurnsReceiptsOffOnAStepUp)
+		{"POST", "/api/settings/rivian-receipts", 403},
+		{"PUT", "/api/settings/ai-consent", 403},
+		// A passkey is renamed by its exact id; removing one takes a step-up.
+		{"PATCH", "/api/auth/passkeys/0b7e9a52-3f1c-4d86-9a57-1c2d3e4f5a6b", 204},
+		{"PATCH", "/api/auth/passkeys/0B7E9A52-3F1C-4D86-9A57-1C2D3E4F5A6B", 403},
+		{"PATCH", "/api/auth/passkeys/0b7e9a52-3f1c-4d86-9a57-1c2d3e4f5a6b/", 403},
+		{"PUT", "/api/auth/passkeys/0b7e9a52-3f1c-4d86-9a57-1c2d3e4f5a6b", 403},
+		{"DELETE", "/api/auth/passkeys/0b7e9a52-3f1c-4d86-9a57-1c2d3e4f5a6b", 403},
+		{"PATCH", "/api/auth/passkeys/", 403},
 		// A vehicle's lease terms: save and remove, one vehicle id, nothing under it.
 		{"PUT", "/api/vehicles/01-000000001/lease", 204},
 		{"DELETE", "/api/vehicles/01-000000001/lease", 204},

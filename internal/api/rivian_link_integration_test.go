@@ -19,6 +19,7 @@ import (
 	"github.com/apohor/rivolt/internal/appauth"
 	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/crypto"
+	"github.com/apohor/rivolt/internal/db"
 	"github.com/apohor/rivolt/internal/email"
 	"github.com/apohor/rivolt/internal/rivian"
 	"github.com/apohor/rivolt/internal/secrets"
@@ -495,8 +496,61 @@ func TestAppRivianTriesAreItsOwn(t *testing.T) {
 	want(t, "the sixth", code, out, 429, "class", "rate_limited")
 	code, out = l.login(0, l.web(), "plain-a@x.test", "")
 	want(t, "the web after that", code, out, 200, "authenticated", true)
-	if w := l.do(l.app(), "POST", "/api/settings/rivian/logout", "", nil); w.Code != 403 {
-		t.Errorf("the app disconnected: %d", w.Code)
+}
+
+// The app disconnects Rivian only after a sign-in made for exactly that; the web's own button asks nothing more and mails nothing.
+func TestAppDisconnectsRivianOnAStepUp(t *testing.T) {
+	l := newRivianRig(t)
+	l.login(0, l.web(), "plain-a@x.test", "")
+	connected := func(want string) {
+		t.Helper()
+		if mail, _, _ := l.stored(); mail != want {
+			t.Fatalf("stored account %q, want %q", mail, want)
+		}
+	}
+	code, out := l.post(0, l.app(), "logout", nil, "")
+	want(t, "the token alone", code, out, 403, "error", stepUpRequired)
+	code, out = l.post(0, l.app(), "logout", nil, l.codeFor(appauth.PurposeSignOutOthers))
+	want(t, "another action's code", code, out, 403, "error", stepUpInvalid)
+	connected("plain-a@x.test")
+	l.mails(0)
+
+	proof := l.codeFor(appauth.PurposeRivianRemove)
+	code, out = l.post(1, l.app(), "logout", nil, proof)
+	want(t, "disconnect", code, out, 200, "authenticated", false)
+	connected("")
+	l.mails(1, "disconnected")
+	if n := countRows(context.Background(), t, l.pool, `SELECT (SELECT count(*) FROM rivian_account_marks) + (SELECT count(*) FROM app_rivian_approvals) WHERE $1::uuid IS NOT NULL`, l.uid); n != 0 {
+		t.Errorf("%d rows about the Rivian account left", n)
+	}
+	code, out = l.post(0, l.app(), "logout", nil, proof)
+	want(t, "the used code", code, out, 403, "error", stepUpInvalid)
+
+	// One that stopped working is disconnected like any other: nobody is asked to sign in again to what they disconnected.
+	if code, out = l.login(0, l.app(), "plain-a@x.test", l.replaceCode("plain-a@x.test")); code != 200 {
+		t.Fatalf("connect again: %d %v", code, out)
+	}
+	if _, err := l.pool.ExecContext(context.Background(), `UPDATE users SET needs_reauth = TRUE, needs_reauth_reason = 'session expired', needs_reauth_at = now() WHERE id = $1`, l.uid); err != nil {
+		t.Fatal(err)
+	}
+	code, out = l.post(0, l.app(), "logout", nil, l.codeFor(appauth.PurposeRivianRemove))
+	want(t, "disconnect a dead sign-in", code, out, 200, "authenticated", false)
+	if needs, _, err := db.GetNeedsReauth(context.Background(), l.pool, l.uid); err != nil || needs {
+		t.Fatalf("still asked to sign in again: %v %v", needs, err)
+	}
+
+	// The app connects it again, and the web disconnects as before.
+	if code, out = l.login(0, l.app(), "plain-a@x.test", l.replaceCode("plain-a@x.test")); code != 200 {
+		t.Fatalf("connect again: %d %v", code, out)
+	}
+	connected("plain-a@x.test")
+	sent := len(l.box.sent)
+	if code, out = l.post(0, l.web(), "logout", nil, ""); code != 200 {
+		t.Fatalf("the web: %d %v", code, out)
+	}
+	connected("")
+	if len(l.box.sent) != sent {
+		t.Error("the web's own disconnect mailed the account")
 	}
 }
 

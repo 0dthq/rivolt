@@ -832,6 +832,7 @@ func handleRivianLogout(reg rivian.AccountRegistry, store *secrets.Store, monito
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": perr.Error()})
 			return
 		}
+		tellAppDisconnected(r, uid)
 		writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
 	}
 }

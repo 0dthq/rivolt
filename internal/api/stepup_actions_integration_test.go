@@ -347,3 +347,46 @@ func TestAppRemovesAPasskeyAndSignsOthersOutOnAStepUp(t *testing.T) {
 		t.Fatalf("left: %d of mine, %d of the stranger's; want this phone and theirs", live(g.uid), live(stranger))
 	}
 }
+
+// The app's token turns the Rivian receipts on by itself, and off only after a sign-in made for that: off deletes what was stored.
+func TestAppTurnsReceiptsOffOnAStepUp(t *testing.T) {
+	g, _ := newActionsRig(t)
+	ctx := context.Background()
+	g.d.Settings = settings.NewFactory(g.pool)
+	g.router = New(g.d)
+	const path = "/api/settings/rivian-receipts"
+	put := func(body string) (int, string) {
+		w := g.do(appCaller(g.uid, g.phone), "PUT", path, body, http.Header{"Content-Type": {"application/json"}})
+		return w.Code, w.Body.String()
+	}
+	if st, b := put(`{"opt_in":true}`); st != 200 || !strings.Contains(b, `"opt_in":true`) {
+		t.Fatalf("on: %d %s", st, b)
+	}
+	if _, err := g.pool.Exec(`INSERT INTO rivian_receipts (user_id, transaction_id, started_at, ended_at) VALUES ($1, 'txn-1', now() - interval '1 hour', now())`, g.uid); err != nil {
+		t.Fatal(err)
+	}
+	stored := func() int {
+		return countRows(ctx, t, g.pool, `SELECT count(*) FROM rivian_receipts WHERE user_id = $1`, g.uid)
+	}
+	on := func() bool { return g.d.Settings.RivianReceiptsOptIn(ctx, g.uid) }
+	if st, b := put(`{"opt_in":false}`); st != 403 || !strings.Contains(b, stepUpRequired) {
+		t.Errorf("off with the token alone: %d %s", st, b)
+	}
+	for _, body := range []string{`{}`, `{"opt_in":null}`, `{`} {
+		if st, b := put(body); st != 400 {
+			t.Errorf("%s: %d %s, want 400", body, st, b)
+		}
+	}
+	if st, _, b := g.act(g.codeFor(appauth.PurposeSignOutOthers), "PUT", path, `{"opt_in":false}`); st != 403 || !strings.Contains(string(b), stepUpInvalid) {
+		t.Errorf("another action's code: %d %s", st, b)
+	}
+	if stored() != 1 || !on() {
+		t.Fatalf("after refusals: %d receipts, on %v", stored(), on())
+	}
+	if st, _, b := g.act(g.codeFor(appauth.PurposeReceiptsOff), "PUT", path, `{"opt_in":false}`); st != 200 || !strings.Contains(string(b), `"opt_in":false`) {
+		t.Fatalf("off: %d %s", st, b)
+	}
+	if stored() != 0 || on() {
+		t.Errorf("after off: %d receipts, on %v", stored(), on())
+	}
+}

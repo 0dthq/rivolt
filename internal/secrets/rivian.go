@@ -95,13 +95,14 @@ func SaveRivianSessionVersioned(ctx context.Context, s *Store, userID uuid.UUID,
 	return saveRivianSession(ctx, s, userID, sess, nil)
 }
 
-// RemoveRivianSession deletes the stored session (a sign-out) and runs also, which may be nil, in the same transaction.
+// RemoveRivianSession deletes the stored session (a sign-out) and runs also, which may be nil, in the same transaction. The re-auth flag goes with
+// the session it was about: a person who disconnected is not asked, or mailed, to sign in again.
 func RemoveRivianSession(ctx context.Context, s *Store, userID uuid.UUID, also func(ctx context.Context, tx *sql.Tx) error) error {
 	if s == nil {
 		return nil
 	}
 	return s.DeleteTx(ctx, userID, rivianSessionName, func(ctx context.Context, tx *sql.Tx) error {
-		if err := setSignedIn(ctx, tx, userID, time.Time{}); err != nil {
+		if err := setSignedInAndClearFlag(ctx, tx, userID, time.Time{}); err != nil {
 			return err
 		}
 		if also != nil {
@@ -151,20 +152,8 @@ func saveRivianSession(ctx context.Context, s *Store, userID uuid.UUID, sess riv
 // no sign-in time (1970-01-01): recorded, so the expiry sweep does not open it again.
 var RivianSignedInUnknown = time.Unix(0, 0).UTC()
 
-// setSignedIn records the sign-in time beside the session, in the session's transaction. A zero
-// time clears it (sign-out, or a session with no time: the expiry sweep fills the column once).
-func setSignedIn(ctx context.Context, tx *sql.Tx, userID uuid.UUID, at time.Time) error {
-	var v any
-	if !at.IsZero() {
-		v = at.UTC()
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET rivian_signed_in_at = $2 WHERE id = $1`, userID, v); err != nil {
-		return fmt.Errorf("record rivian sign-in time: %w", err)
-	}
-	return nil
-}
-
-// setSignedInAndClearFlag is setSignedIn for a session that was just signed in, and also clears the user's re-auth flag in the same statement
+// setSignedInAndClearFlag records the sign-in time beside the session, in the session's transaction (a zero time clears it: a sign-out, or a session
+// with no time, which the expiry sweep fills in once), and clears the user's re-auth flag in the same statement
 // (the columns db.SetNeedsReauth(…, "") clears). The save is the authority on "this user has a good session now": LiveClient.Login clears the
 // flag early, but the handler saves the session only afterwards, and a stale pod's rejection of the OLD session that lands in between is
 // legitimate by its own rule (the stored session is still the old one), so it flags the user; without this the save would commit the new

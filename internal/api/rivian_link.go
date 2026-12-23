@@ -50,6 +50,8 @@ type rivianLink struct {
 	login, mfa rivianSignInTries
 	// connected tells the account's address that the app connected a Rivian account.
 	connected func(ctx context.Context, uid uuid.UUID, replaced bool)
+	// disconnected tells it that the app disconnected the account.
+	disconnected func(ctx context.Context, uid uuid.UUID)
 }
 
 type rivianLinkKey struct{}
@@ -71,6 +73,10 @@ func (d Deps) withRivianLink(ls *limiterSet) func(http.Handler) http.Handler {
 				subject, what = "Your Rivian sign-in was renewed or changed", "The Rivian account your Rivolt account uses was just signed in again, or changed, from the iPhone app."
 			}
 			d.mailAccountAction(ctx, d.accountAddress(ctx, uid), uid, subject, what)
+		},
+		disconnected: func(ctx context.Context, uid uuid.UUID) {
+			d.mailAccountAction(ctx, d.accountAddress(ctx, uid), uid, "Your Rivian account was disconnected from Rivolt",
+				"Your Rivian account was just disconnected from Rivolt in the iPhone app, after a sign-in to your account. New drives and charges aren't recorded until you connect it again. Your history stays.")
 		},
 	}
 	return func(next http.Handler) http.Handler {
@@ -254,5 +260,15 @@ func planMFA(st secrets.RivianSignInState) mfaPlan {
 func tellAppConnected(r *http.Request, uid uuid.UUID, replaced bool) {
 	if l := rivianLinkFrom(r.Context()); l != nil && l.connected != nil && fromAppSession(r) {
 		l.connected(r.Context(), uid, replaced)
+	}
+}
+
+// tellAppDisconnected mails the account when it was the app that disconnected.
+func tellAppDisconnected(r *http.Request, uid uuid.UUID) {
+	if l := rivianLinkFrom(r.Context()); l != nil && l.disconnected != nil && fromAppSession(r) {
+		// The phone may be gone by now; the mail goes all the same.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 15*time.Second)
+		defer cancel()
+		l.disconnected(ctx, uid)
 	}
 }

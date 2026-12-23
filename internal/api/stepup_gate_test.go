@@ -16,6 +16,7 @@ import (
 var stepUpOnlyRoutes = [][2]string{
 	{"POST", "/api/app/export"}, {"POST", "/api/data/delete-range"}, {"DELETE", "/api/data/account"},
 	{"POST", "/api/auth/sessions/revoke-others"}, {"DELETE", "/api/auth/passkeys/" + uuid.NewString()},
+	{"POST", "/api/settings/rivian/logout"},
 }
 
 // The app's token alone never gets one of these: none is on the plain allowlist, and if one were, it is still refused.

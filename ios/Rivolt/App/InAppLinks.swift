@@ -45,6 +45,10 @@ enum InAppLinks {
         case .deleteHistory: return AnyView(DeleteHistoryView())
         case .rivian: return AnyView(RivianSignInView())
         case .passkeys: return AnyView(PasskeysView())
+        case .recaps: return AnyView(RecapSettingsView())
+        case .r2Month: return AnyView(R2MonthView())
+        case .outsideTemperature: return AnyView(OutsideTemperatureView())
+        case .receipts: return AnyView(RivianReceiptsView())
         default: return nil
         }
     }

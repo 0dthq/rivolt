@@ -1460,11 +1460,11 @@ func New(d Deps) http.Handler {
 			if d.DB != nil {
 				oe := &onboardingEmailAPI{db: d.DB, now: time.Now}
 				r.Get("/settings/onboarding-email", withUser(oe.getSettings))
-				r.Put("/settings/onboarding-email", withUser(oe.putSettings))
+				r.With(settingsWriteLimiter.Middleware).Put("/settings/onboarding-email", withUser(oe.putSettings))
 				if d.RivianExpiryEmails {
 					re := &rivianExpiryEmailAPI{db: d.DB, now: time.Now}
 					r.Get("/settings/rivian-expiry-email", withUser(re.getSettings))
-					r.Put("/settings/rivian-expiry-email", withUser(re.putSettings))
+					r.With(settingsWriteLimiter.Middleware).Put("/settings/rivian-expiry-email", withUser(re.putSettings))
 				}
 			}
 
@@ -1524,14 +1524,14 @@ func New(d Deps) http.Handler {
 				r.With(ls.user("first-screen", firstScreenPerMin).Middleware).Get("/first-screen", withUser(handleFirstScreen(d.FirstScreen, d.Flags, d.Settings)))
 			}
 			r.Get("/settings/rivian-receipts", withUser(handleRivianReceiptsGet(d.Flags, d.Settings)))
-			r.With(ls.user("receipts-optin", 10).Middleware).Put("/settings/rivian-receipts", withUser(handleRivianReceiptsPut(d.Flags, d.Settings, receipts.NewStore(d.DB), d.ReceiptsSyncNow)))
+			r.With(ls.user("receipts-optin", 10).Middleware, d.confirmReceiptsOff).Put("/settings/rivian-receipts", withUser(handleRivianReceiptsPut(d.Flags, d.Settings, receipts.NewStore(d.DB), d.ReceiptsSyncNow)))
 
 			// Per-user switch for sending trip/drive data to the AI provider.
 			// Off by default; the advice endpoints refuse until it is on.
 			// Opt-in to looking up the outside temperature (Open-Meteo, location
 			// rounded to ~11 km). Off by default; see ambient_temp.go.
 			r.Get("/settings/ambient-temp", withUser(handleAmbientTempGet(d.Settings)))
-			r.Put("/settings/ambient-temp", withUser(handleAmbientTempPut(d.Settings)))
+			r.With(settingsWriteLimiter.Middleware).Put("/settings/ambient-temp", withUser(handleAmbientTempPut(d.Settings)))
 			r.Get("/settings/primary-vehicle", withUser(handlePrimaryVehicle(pv)))
 			r.Put("/settings/primary-vehicle", withUser(handlePrimaryVehicle(pv)))
 			r.With(ls.user("pro-prompt-dismiss", 30).Middleware).Post("/pro/prompts/{where}/dismiss", withUser(handleProPromptDismiss(d)))
