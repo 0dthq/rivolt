@@ -2,7 +2,7 @@ import { SET_RATE_FIRST, SET_RATE_PATH, networkNameFromSlug, networkRateSet } fr
 import { chargerKindOfKw, chargerLabel, type ChargerKind } from "../lib/chargerLabels";
 import { ChargerTypeInfo } from "../components/ChargerTypeInfo";
 import { ENERGY_ESTIMATED_NOTE, isEnergyEstimated } from "../lib/energyEstimated";
-import { isCostEstimated } from "../lib/estimatedCost";
+import { isCostEstimated, isEstimatedSource } from "../lib/estimatedCost";
 import { monthLabelShort } from "../lib/ledger";
 import { safeTrackerUrl } from "../lib/planCost";
 import { chargesAllQuery } from "../lib/activityLists";
@@ -443,7 +443,7 @@ export default function ChargeDetailPage() {
               chargeCostHint(charge, demo, active),
               isEnergyEstimated(charge) && charge.Cost > 0 ? "follows the estimated energy" : undefined,
               groupReceipt && groupReceipt.cost != null
-                ? `Part of a ${formatMoney(groupReceipt.cost, charge.Currency || "USD")} receipt with ${groupReceipt.sessions.length} sessions (Money shows the whole plug-in)`
+                ? receiptHint(groupReceipt.cost, groupReceipt.sessions, charge.Currency || "USD")
                 : undefined,
             ]
               .filter(Boolean)
@@ -797,6 +797,12 @@ function receiptEnergyNote(c: import("../lib/api").Charge): string | undefined {
   return own > 0 && Math.abs(own - c.EnergyAddedKWh) >= 0.05
     ? `from Rivian's receipt (Rivolt recorded ${num(own, 2, "kWh")})`
     : "from Rivian's receipt";
+}
+
+// The receipt this charge is part of; its total is marked when any session in it has an estimated price.
+export function receiptHint(cost: number, sessions: { cost_source: string }[], currency: string): string {
+  const mark = sessions.some((x) => isEstimatedSource(x.cost_source)) ? "~" : "";
+  return `Part of a ${mark}${formatMoney(cost, currency)} receipt with ${sessions.length} sessions (Money shows the whole plug-in)`;
 }
 
 export function chargeCostLabel(c: import("../lib/api").Charge): string {

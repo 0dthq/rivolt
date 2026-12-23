@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Charge } from "../lib/api";
-import { chargeCostHint, chargeCostLabel, computeSessionInsights, isFreeCharge } from "./ChargeDetailPage";
+import { chargeCostHint, chargeCostLabel, computeSessionInsights, isFreeCharge, receiptHint } from "./ChargeDetailPage";
 
 const base = { Cost: 0 } as Charge;
 
@@ -26,6 +26,15 @@ describe("the charge page's cost figures", () => {
     const c = { ...priced, cost_source_effective: "rivian" as const };
     expect(chargeCostLabel(c)).toBe("$20.00");
     expect(computeSessionInsights(c, [])).toMatchObject({ costPerMile: "0.200 USD/mi", costPerKWh: "0.500 USD/kWh" });
+  });
+});
+
+describe("receiptHint", () => {
+  it("marks the receipt's total when a session in it is an estimate", () => {
+    const hint = (src: string) => receiptHint(30, [{ cost_source: "rivian" }, { cost_source: src }], "USD");
+    expect(hint("network_estimate")).toContain("Part of a ~$30.00 receipt with 2 sessions");
+    expect(hint("observed_estimate")).toContain("Part of a ~$30.00 receipt");
+    expect(hint("user")).toContain("Part of a $30.00 receipt");
   });
 });
 

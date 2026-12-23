@@ -166,14 +166,15 @@ type yearCharge struct {
 	estimated float64
 	currency  string
 	energyEst bool
-	costEst   bool // the price is a network or typical price, not billed or entered
+	costEst   bool // a network, typical or state-average price, not billed or entered
 	kwh       float64
 	where     string // "home" | "away" | "fast" | "" (could not be placed)
 	month     string // "2026-03", UTC, the month the charge began
 }
 
-// yearChargeOf is the card's view of one charge. cluster fills in the place the ledger cannot say.
-func yearChargeOf(c chargeResponse, cluster analytics.ClusterLabel) yearCharge {
+// yearChargeOf is the card's view of one charge. cluster fills in the place the ledger cannot say;
+// cfg says whether the home rate is only the state average.
+func yearChargeOf(c chargeResponse, cluster analytics.ClusterLabel, cfg ledger.Config) yearCharge {
 	kind, place, source := "", "", c.Charge.CostSource
 	if c.Classification != nil {
 		kind, place, source = c.Classification.Kind, c.Classification.Place, c.Classification.CostSource
@@ -190,7 +191,7 @@ func yearChargeOf(c chargeResponse, cluster analytics.ClusterLabel) yearCharge {
 	if c.Cost <= 0 {
 		cur = c.EstimatedCurrency
 	}
-	return yearCharge{cost: c.Cost, estimated: c.EstimatedCost, currency: cur, energyEst: c.EnergyEstimated, costEst: ledger.IsPriceEstimate(source),
+	return yearCharge{cost: c.Cost, estimated: c.EstimatedCost, currency: cur, energyEst: c.EnergyEstimated, costEst: ledger.IsEstimateSource(source, cfg),
 		kwh: c.EnergyAddedKWh, where: where, month: c.StartedAt.UTC().Format("2006-01")}
 }
 
@@ -355,8 +356,10 @@ func handleYearInRivolt(pool *sql.DB, uid uuid.UUID, ds *drives.Store, cs *charg
 			// Placed as the Activity feed places them: the ledger's kind and place, the cluster of the year's own charges filling in
 			// what it cannot say.
 			clusters := clusterLabels(rows)
+			// Unreadable settings leave it empty; the charges then carry no classification either.
+			lcfg, _ := ledgerConfig(ctx, settingsStore)
 			for _, c := range decorateCharges(ctx, rows, settingsStore, billed != nil && billed(ctx)) {
-				yc = append(yc, yearChargeOf(c, clusters[c.ID]))
+				yc = append(yc, yearChargeOf(c, clusters[c.ID], lcfg))
 			}
 		}
 		if reason := yearGate(now, createdAt, len(yd), len(yc)); reason != "" {

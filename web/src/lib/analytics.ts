@@ -3,6 +3,7 @@
 
 import { driveHasTrailer } from "./drives";
 import type { Drive, Charge } from "./api";
+import { isCostEstimated } from "./estimatedCost";
 
 export type WindowKey = "7d" | "30d" | "90d" | "365d" | "all";
 
@@ -132,6 +133,8 @@ export type ChargeStats = {
   // dominant cost share so the headline number is meaningful.
   cost: number;
   currency: string;
+  // Some of that cost is an estimate (lib/estimatedCost).
+  costEstimated: boolean;
 };
 
 export function chargeStats(charges: Charge[]): ChargeStats {
@@ -160,7 +163,7 @@ export function chargeStats(charges: Charge[]): ChargeStats {
     }
   }
   const currency = pickDominantCurrency(curCount);
-  return { count, energyKWh, addedPct, avgDurationMin, maxPowerKW, cost, currency };
+  return { count, energyKWh, addedPct, avgDurationMin, maxPowerKW, cost, currency, costEstimated: charges.some(isCostEstimated) };
 }
 
 // pickDominantCurrency picks the currency code most rows used.

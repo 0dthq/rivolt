@@ -119,7 +119,7 @@ for (const width of [393, 440, 519, 520, 639, 640, 700, 768, 900, 1024, 1280]) t
   // The widest plausible figure, so the check does not depend on the stub's totals.
   await strip.evaluate((el) => {
     const nums = el.querySelectorAll("div > div > span:first-child");
-    nums[nums.length - 1].textContent = "$1,135.99";
+    nums[nums.length - 1].textContent = "~$1,135.99";
   });
   const clipped = await strip.evaluate((el) => {
     const box = el.getBoundingClientRect();

@@ -56,16 +56,20 @@ func TestYearCostWithNetworkPriceIsEstimated(t *testing.T) {
 			Classification: &ledger.Classification{CostSource: source, Kind: "dcfc", Place: "away"}}
 	}
 	for source, want := range map[string]bool{"network_estimate": true, "observed_estimate": true, "rivian": false, "user": false, "home_rate": false} {
-		cs := []yearCharge{yearChargeOf(charge("rivian"), ""), yearChargeOf(charge(source), "")}
+		cs := []yearCharge{yearChargeOf(charge("rivian"), "", ledger.Config{}), yearChargeOf(charge(source), "", ledger.Config{})}
 		got := computeYear(2026, []drives.Drive{yd(100, 40, 5)}, cs, yearExtras{})
 		if got.Cost == nil || got.Cost.Amount != 40 || got.Cost.Estimated != want {
 			t.Errorf("%s: cost %+v, want estimated %v", source, got.Cost, want)
 		}
 	}
+	// A home rate that is only the state average is an estimate too; one the user typed is not (above).
+	if !yearChargeOf(charge("home_rate"), "", ledger.Config{HomeRateEstimated: true}).costEst {
+		t.Error("a state-average home rate is not marked")
+	}
 	// Settings unreadable: no classification, so the stored source says it.
 	bare := charge("observed_estimate")
 	bare.Classification = nil
-	if !yearChargeOf(bare, "").costEst {
+	if !yearChargeOf(bare, "", ledger.Config{}).costEst {
 		t.Error("the stored source is not used without a classification")
 	}
 }
