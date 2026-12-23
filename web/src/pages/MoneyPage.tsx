@@ -479,8 +479,7 @@ function Statement({
                 {m.spend.unpriced_sessions === 1 ? "session" : "sessions"} ({m.spend.unpriced_kwh.toFixed(1)} kWh)
                 {m.spend.unpriced_home_rate_estimate != null && m.spend.unpriced_home_rate_estimate > 0 && (
                   <>
-                    {" "}
-                    ≈{" "}
+                    ,{" "}
                     <span className="underline decoration-dotted underline-offset-4">
                       {formatMoney(m.spend.unpriced_home_rate_estimate, cur)}
                     </span>{" "}
