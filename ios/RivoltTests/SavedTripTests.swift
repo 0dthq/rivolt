@@ -131,7 +131,7 @@ final class SavedTripTests: XCTestCase {
     func testEveryFailureIsOurOwnWords() {
         XCTAssertTrue(SavedTripLogic.failure(APIError.server(status: 409, message: "trip name already in use")).hasPrefix("You already have a saved trip"))
         XCTAssertEqual(SavedTripLogic.failure(APIError.server(status: 413, message: "x")), "This trip is too big to save.")
-        XCTAssertEqual(SavedTripLogic.failure(APIError.server(status: 422, message: "you can keep up to 100")), "You have 100 saved trips. Delete one on the web to save another.")
+        XCTAssertEqual(SavedTripLogic.failure(APIError.server(status: 422, message: "you can keep up to 100")), "You have 100 saved trips. Delete one to save another.")
     }
 
     func testSavingCreatesThenUpdatesTheOpenedTripAndKeepsTheList() async throws {
