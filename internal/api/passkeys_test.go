@@ -217,11 +217,11 @@ func TestPasskeyRegistrationNeedsThePasswordAgain(t *testing.T) {
 		t.Errorf("no password = %d, want 400", code)
 	}
 	// Ten wrong passwords lock further tries out, as they do on the sign-in page.
-	for i := 0; i < 12; i++ {
+	for range 9 { // with the one above, ten
 		r.do("POST", "/api/auth/passkeys/register/begin", map[string]any{"password": "wrong"}, true, nil)
 	}
-	if code, _ := r.do("POST", "/api/auth/passkeys/register/begin", map[string]any{"password": "right"}, true, nil); code != 429 && code != 200 {
-		t.Errorf("after many wrong passwords = %d", code)
+	if code, _ := r.do("POST", "/api/auth/passkeys/register/begin", map[string]any{"password": "right"}, true, nil); code != 429 {
+		t.Errorf("after ten wrong passwords = %d, want 429", code)
 	}
 }
 
