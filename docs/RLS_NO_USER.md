@@ -55,8 +55,8 @@ histogram_quantile(0.95, sum by (le, route) (rate(rivolt_http_request_duration_s
 
 ## In CI
 
-The integration job runs the API tests with a real request pool (`RIVOLT_TEST_REQUEST_POOL=1`). The test harness counts user-less acquires
-by route the same way the metric does and **fails the test** naming the route. It skips `none` only because direct handler tests have no
+CI runs every integration package twice: with a real request pool (`RIVOLT_TEST_REQUEST_POOL=1`) and with it off (unset). With
+the pool on, the test harness counts user-less acquires by route the same way the metric does and **fails the test** naming the route. It skips `none` only because direct handler tests have no
 router (so no route); in production `none` is the warning above. A new handler that reads per-user data without a user
 therefore fails in CI, before it reaches preview.
 
