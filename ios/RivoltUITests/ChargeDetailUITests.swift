@@ -37,6 +37,34 @@ final class ChargeDetailUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Fast charge"].firstMatch.exists, "the detail is gone")
     }
 
+    /// Down to the Pricing card and back up, twice, with slow drags. The page once jumped back down each time the figures came into view, so the top
+    /// could not be reached; and the card under the cost tile covered the line that says "billed".
+    func testTheTopIsReachedAgainAndTheCostTileIsWhole() {
+        let app = launch()
+        let tab = app.buttons["Activity"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 20))
+        tab.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Charge,' AND label CONTAINS 'Fast charger'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        row.tap()
+        let edit = app.buttons["edit-price"].firstMatch, card = app.staticTexts["Charge"].firstMatch
+        let cost = label("Cost, $23.41. billed", in: app), first = label("Duration, 41 minutes", in: app)
+        XCTAssertTrue(cost.waitForExistence(timeout: 20))
+        func drag(from: CGFloat, to: CGFloat) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.025, dy: from))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.025, dy: to)), withVelocity: .default, thenHoldForDuration: 0.15)
+        }
+        for round in 1...2 {
+            for _ in 0..<12 where !edit.isHittable { drag(from: 0.80, to: 0.35) }
+            XCTAssertTrue(edit.isHittable, "round \(round): the Pricing card is on screen")
+            for _ in 0..<12 where !first.exists || !first.isHittable || first.frame.minY < 250 { drag(from: 0.35, to: 0.80) }
+            XCTAssertTrue(first.exists && first.isHittable, "round \(round): back at the first figures")
+            guard first.exists, cost.exists else { return }
+            XCTAssertGreaterThanOrEqual(card.frame.minY, cost.frame.maxY, "round \(round): the Charge card starts under the cost tile")
+        }
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "cost-tile"; shot.lifetime = .keepAlways; add(shot)
+    }
+
     /// The price is set on the phone: Edit price opens the editor (no web page), a total typed fills the rate (total over the energy the
     /// page shows), Save sends it and the editor closes with the card saying it saved.
     func testThePriceIsSetOnThePhoneFromATotalPaid() {

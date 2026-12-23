@@ -10,7 +10,6 @@ struct ActivityDetailView: View {
     var backTitle: String?
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppState.self) private var state
     @Environment(\.tabActive) private var tabActive
     @Environment(\.scenePhase) private var scenePhase
@@ -77,13 +76,7 @@ struct ActivityDetailView: View {
                 }
                 if case .drive = item { DriveRouteMap(phase: driveDetail.phase, legs: driveDetail.legs, cursor: scrub, cursorReadout: scrubReadout) }
                 if case .charge(let c) = item { ChargeLocationMap(chargeID: c.id, startedAt: c.startedAt, vehicleID: c.vehicleId, row: chargeRow.phase, calendar: calendar) }
-                let columns = typeSize.isAccessibilitySize
-                    ? [GridItem(.flexible())]
-                    : [GridItem(.flexible(), spacing: 12, alignment: .top), GridItem(.flexible(), spacing: 12, alignment: .top)]
-                LazyVGrid(columns: columns, spacing: 12) {
-                    ForEach(tiles) { KpiTileView(tile: $0) }
-                }
-                .id("tiles")
+                PairGrid(items: tiles) { KpiTileView(tile: $0) }.id("tiles")
                 if case .drive(let d) = item, let legs = d.legs, legs.count > 1 { RoundTripLegsCard(legs: legs, calendar: calendar) }
                 if case .drive(let d) = item {
                     DriveTimelineCard(drive: d, phase: driveDetail.phase, data: driveDetail.timeline, calendar: calendar, onCursor: { scrub = $0 })
