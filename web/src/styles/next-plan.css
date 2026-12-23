@@ -555,6 +555,13 @@
   border-color: var(--color-neutral-500);
   color: var(--color-neutral-100);
 }
+/* The chosen day, hour and minute in the open pickers: filled, in both themes. */
+:root [data-plan-when-inner] button:not([data-plan-chip])[aria-pressed='true'],
+:root [data-plan-when-inner] button:not([data-plan-chip])[aria-pressed='true']:hover {
+  border-color: var(--color-emerald-700);
+  background: var(--color-emerald-700);
+  color: var(--color-emerald-50);
+}
 :root [data-plan-chip][aria-pressed='true'] {
   border-color: oklch(70% 0.15 165 / 0.6);
   background: oklch(78% 0.15 168 / 0.12);

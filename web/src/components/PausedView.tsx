@@ -47,7 +47,7 @@ export function PausedView({ state }: { state: Extract<PlanState, { kind: "pause
       <p className="text-sm text-neutral-400">Time while recording was paused is not backfilled. Your export and account deletion stay free any time.</p>
       <div className="flex flex-wrap gap-3 pt-1">
         <ProSheetPreload />
-        <button type="button" className="rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-500" onClick={() => setOpen(true)}>
+        <button type="button" className="rounded-md bg-sky-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-800" onClick={() => setOpen(true)}>
           Subscribe
         </button>
         <Link to="/demo" className="rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200 hover:border-neutral-500">See the demo</Link>
@@ -67,7 +67,7 @@ export function SubscribeToConnect({ state }: { state: Extract<PlanState, { kind
     <div data-subscribe-to-connect className="space-y-2">
       <p className="text-sm text-neutral-300">Subscribe to connect your Rivian account. Recording is paused until you do, and your history is kept.</p>
       <ProSheetPreload />
-      <button type="button" className="rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-500" onClick={() => setOpen(true)}>
+      <button type="button" className="rounded-md bg-sky-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-800" onClick={() => setOpen(true)}>
         Subscribe
       </button>
       {open && <ProSheet from="lapse_banner" state={state} onClose={() => setOpen(false)} />}

@@ -4,7 +4,7 @@ import { movableVia, moveVia, viaMoveLabel, viaPosition, viaRemoveLabel } from "
 import { comparableSpend } from "../lib/planCost";
 import { type OvernightOptions } from "../plan/days";
 import { DEFAULT_OVERNIGHT_KW, HOOKUPS, type HookupId, KW_MAX, KW_MIN, clampKw, hookupById, hookupForKw, hookupNote } from "../plan/hookups";
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { PlanTabPanel, PlanTabs, usePlanTab, type PlanTabSpec } from "../plan/PlanTabs";
 import { usePlanner } from "../plan/usePlanner";
@@ -1228,12 +1228,20 @@ function DatePopover({
   const label = selected
     ? selected.toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" })
     : "Select date";
+  // Opens on the chosen day's month: a preset or a saved trip can set a day in another month than the one last viewed.
+  const toggle = () => {
+    if (!open && selected) {
+      setViewYear(selected.getFullYear());
+      setViewMonth(selected.getMonth());
+    }
+    setOpen(!open);
+  };
 
   return (
     <div className="relative" ref={containerRef}>
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggle}
         className="flex items-center gap-2 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 hover:border-neutral-500 focus:outline-hidden"
       >
         <span className="text-neutral-500">{v2 ? <CalendarIcon /> : "📅"}</span>
@@ -1276,6 +1284,7 @@ function DatePopover({
                 <button
                   key={i}
                   type="button"
+                  aria-pressed={!!isSelected}
                   onClick={() => {
                     onChange(formatLocalDate(d));
                     setOpen(false);
@@ -1329,6 +1338,10 @@ function TimePopover({
 
   const [hh, mm] = value ? value.split(":") : ["", ""];
   const pad = (n: number) => String(n).padStart(2, "0");
+  // Every 5 minutes, plus the chosen minute when it is between two of those ("+1h" keeps the clock's own minute).
+  const minutes = Array.from({ length: 12 }, (_, i) => pad(i * 5));
+  if (mm && !minutes.includes(mm)) minutes.push(mm);
+  minutes.sort();
   const label = value
     ? new Date(`2000-01-01T${value}`).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     : "Time";
@@ -1352,7 +1365,7 @@ function TimePopover({
             label="Hour"
           />
           <ScrollColumn
-            options={Array.from({ length: 12 }, (_, i) => pad(i * 5))}
+            options={minutes}
             selected={mm}
             onSelect={(m) => onChange(`${hh || pad(new Date().getHours())}:${m}`)}
             label="Min"
@@ -1374,14 +1387,22 @@ function ScrollColumn({
   onSelect: (v: string) => void;
   label: string;
 }) {
+  // Opens with the chosen value in the middle of the list. Moves the list only, never the page.
+  const listRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const chosen = list?.querySelector<HTMLElement>("[aria-pressed='true']");
+    if (list && chosen) list.scrollTop = chosen.offsetTop - list.offsetTop - (list.clientHeight - chosen.offsetHeight) / 2;
+  }, []);
   return (
     <div className="flex flex-col items-center">
       <div className="mb-1 text-xs text-neutral-500">{label}</div>
-      <div className="h-40 w-12 overflow-y-auto rounded-sm border border-neutral-800">
+      <div ref={listRef} role="group" aria-label={label} className="h-40 w-12 overflow-y-auto rounded-sm border border-neutral-800">
         {options.map((opt) => (
           <button
             key={opt}
             type="button"
+            aria-pressed={opt === selected}
             onClick={() => onSelect(opt)}
             className={`block w-full px-2 py-1 text-sm tabular-nums transition-colors ${
               opt === selected
