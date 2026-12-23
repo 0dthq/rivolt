@@ -152,10 +152,9 @@ struct OffpeakEditor: View {
                     .accessibilityLabel("Remove window \(i + 1)")
             }
             LabeledBox(title: "Days") {
-                Picker("Days", selection: bind.days) {
+                WrappingMenuPicker(title: "Days", chosen: row.days.title, selection: bind.days) {
                     ForEach(OffpeakForm.Days.allCases) { Text($0.title).tag($0) }
                 }
-                .pickerStyle(.menu).tint(Theme.textPrimary).frame(minHeight: 44)
             }
             RowOrStack(alignment: .bottom, spacing: 16) {
                 LabeledBox(title: "From") { timePicker("From", bind.start) }

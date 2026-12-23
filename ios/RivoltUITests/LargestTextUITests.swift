@@ -89,8 +89,8 @@ final class LargestTextUITests: XCTestCase {
 
     // MARK: The settings screens at AX3 (the size the release check uses) on a small phone
 
-    private func openSettings(_ row: String, _ arguments: [String] = []) -> XCUIApplication {
-        let app = launch(arguments, size: "UICTContentSizeCategoryAccessibilityXL")
+    private func openSettings(_ row: String, _ arguments: [String] = [], size: String = "UICTContentSizeCategoryAccessibilityXL") -> XCUIApplication {
+        let app = launch(arguments, size: size)
         let button = app.buttons["settings-button"].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 20))
         button.tap()
@@ -144,5 +144,45 @@ final class LargestTextUITests: XCTestCase {
         XCTAssertTrue(reach(reset, app))
         XCTAssertLessThanOrEqual(add.frame.maxY, reset.frame.minY, "one under the other")
         keep(app, "ax3-networks-buttons")
+    }
+
+    // MARK: The same screens at the largest size of all (AX5), where nothing may be cut
+
+    private let largest = "UICTContentSizeCategoryAccessibilityXXXL"
+
+    /// "All-Purpose" and "Yes, I have it" take two lines at this size: the closed menus once showed the middle of them only.
+    func testThePlannerMenusAreWholeAtTheLargestSize() {
+        let app = openSettings("Trip planner", ["-uitest-money"], size: largest)
+        let mode = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Default drive mode'")).firstMatch
+        XCTAssertTrue(reach(mode, app))
+        keep(app, "ax5-planner-mode")
+        if app.frame.width < 380 { XCTAssertGreaterThanOrEqual(mode.frame.height, 90, "the menu grew with its words: \(mode.frame)") }  // one line is enough on a wider phone
+        XCTAssertEqual(mode.value as? String, "All-Purpose")
+    }
+
+    func testTheOffpeakDaysAreWholeAtTheLargestSize() {
+        let app = openSettings("Off-peak schedule", ["-uitest-money"], size: largest)
+        let add = app.buttons["Add a window"].firstMatch
+        XCTAssertTrue(reach(add, app))
+        add.tap()
+        let days = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Days'")).firstMatch
+        XCTAssertTrue(days.waitForExistence(timeout: 10))
+        XCTAssertTrue(reach(days, app))
+        keep(app, "ax5-offpeak-days")
+        if app.frame.width < 380 { XCTAssertGreaterThanOrEqual(days.frame.height, 90, "the menu grew with its words: \(days.frame)") }  // one line is enough on a wider phone
+        XCTAssertEqual(days.value as? String, "Every day")
+    }
+
+    /// A device's name has the row to itself, so it breaks between words and not inside them.
+    func testADeviceNameHasTheRowToItselfAtTheLargestSize() {
+        let app = openSettings("Signed-in devices", size: largest)
+        let name = app.staticTexts["Example browser"].firstMatch, signOut = app.buttons["Sign out Example browser"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        keep(app, "ax5-devices")
+        XCTAssertTrue(reach(signOut, app))
+        XCTAssertLessThanOrEqual(name.frame.maxY, signOut.frame.minY, "the button is under the name: \(name.frame), \(signOut.frame)")
+        let mine = app.staticTexts["Example iPhone"].firstMatch, pill = app.staticTexts["THIS IPHONE"].firstMatch
+        XCTAssertTrue(mine.exists && pill.exists)
+        XCTAssertLessThanOrEqual(mine.frame.maxY, pill.frame.minY, "the tag is under the name")
     }
 }

@@ -279,9 +279,9 @@ struct DevicesContent: View {
     }
 
     private func row(_ d: SignedInDevice) -> some View {
-        HStack(alignment: .top, spacing: 3 * Theme.unit) {
+        RowOrStack(alignment: .top, spacing: 3 * Theme.unit) {
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 2 * Theme.unit) {
+                RowOrStack(spacing: 2 * Theme.unit) {
                     Text(DevicesModel.name(d)).themeText(.value, color: Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
                     if d.current { ThemePill(text: d.kind == "app" ? "THIS IPHONE" : "THIS DEVICE", tone: .live) }
                 }
