@@ -15,6 +15,7 @@ git checkout -q main; echo y >web.txt; save "main moved on" >/dev/null
 git merge -q --no-ff -m merge pr; m=$(git rev-parse HEAD)        # what gets tagged
 echo z >web.txt; m2=$(save "web only, after the merge")
 echo 4 >ios/a; m_ios=$(save "ios/ changed after the merge")
+echo 5 >ios/a; save "main's ios/ change" >/dev/null; echo 4 >ios/a; echo q >web.txt; m_rev=$(save "and its revert")
 git checkout -q -b w "$m"; echo w2 >.github/workflows/ios.yml; m_wf=$(save "ios.yml changed after the merge")
 git checkout -q -b s "$m"; echo s2 >scripts/ios-ci.sh; m_sh=$(save "ios-ci.sh changed after the merge")
 git checkout -q -b open "$c3"; echo 3 >ios/a; u=$(save "same files, never merged")
@@ -40,7 +41,7 @@ case_() { # name sha want-exit want-text runs...   (main's runs and the PRs' run
   local IFS=,; printf '{"workflow_runs":[%s]}' "$*" >"$t/all.json"
   jq '.workflow_runs |= map(select(.event != "pull_request"))' "$t/all.json" >"$t/runs.json"
   jq '.workflow_runs |= map(select(.event == "pull_request"))' "$t/all.json" >"$t/pr.json"
-  out=$(RUNS_JSON="$t/runs.json" PR_RUNS_JSON="$t/pr.json" JOBS_DIR="$t/jobs" bash "$here/ios-main-green.sh" "$sha" 2>&1); code=$?
+  out=$(MAIN_REF="${on:-main}" RUNS_JSON="$t/runs.json" PR_RUNS_JSON="$t/pr.json" JOBS_DIR="$t/jobs" bash "$here/ios-main-green.sh" "$sha" 2>&1); code=$?
   if [ "$code" = "$want" ] && grep -q -- "$text" <<<"$out"; then echo "ok   $name"; else echo "FAIL $name: exit $code (want $want):"; echo "$out"; fail=1; fi
 }
 none="No full iOS run"
@@ -58,11 +59,13 @@ case_ "the merged PR's full run passes at the merge commit" "$m" 0 "merged PR.*r
 case_ "and at a later commit that changes nothing the suite covers" "$m2" 0 "runs/8" "$(pr 8 "$p")"
 case_ "even while main's own run is still going" "$m" 0 "runs/8" "$(pr 8 "$p")" "$(run 3 "$m" push in_progress "")"
 case_ "a changed ios/ tree falls back to main" "$m_ios" 1 "$none" "$(pr 8 "$p")"
-case_ "a changed ios.yml falls back to main" "$m_wf" 1 "$none" "$(pr 8 "$p")"
-case_ "a changed ios-ci.sh falls back to main" "$m_sh" 1 "$none" "$(pr 8 "$p")"
+on=w case_ "a changed ios.yml falls back to main" "$m_wf" 1 "$none" "$(pr 8 "$p")"
+on=s case_ "a changed ios-ci.sh falls back to main" "$m_sh" 1 "$none" "$(pr 8 "$p")"
 case_ "the fallback passes on main's green run" "$m_ios" 0 "on main.*runs/9" "$(pr 8 "$p")" "$(run 9 "$m_ios" push completed success)"
 case_ "an unmerged branch with the same files does not count" "$m" 1 "$none" "$(pr 8 "$u")"
 case_ "a red PR run does not count" "$m" 1 "$none" "$(pr 8 "$p" failure)"
+on=$c3 case_ "a tag on the PR's head, not merged, does not count" "$p" 1 "$none" "$(pr 8 "$p")"
+case_ "a change on main that was reverted falls back to main" "$m_rev" 1 "$none" "$(pr 8 "$m_ios")"
 jobs 20 "$unit" "$build" "$(job 'ui-tests (${{ matrix.shard }})' skipped xcode-27 "")"
 case_ "a run whose UI groups were skipped does not count" "$m" 1 "$none" "$(pr 20 "$p")"
 jobs 21 "$unit" "$(job build-test skipped xcode-27 "")" "$plan" "$rest"
@@ -71,6 +74,14 @@ jobs 22 "$unit" "$build" "$plan" "$(job "ui-tests (rest)" cancelled xcode-27 "")
 case_ "a group that never got a Mac does not count" "$m" 1 "$none" "$(pr 22 "$p")"
 jobs 23 "$build" "$plan" "$rest"
 case_ "a run without the iOS 26 job does not count" "$m" 1 "$none" "$(pr 23 "$p")"
+jobs 25 "$unit" "$plan" "$rest"
+case_ "a run without build-test does not count" "$m" 1 "$none" "$(pr 25 "$p")"
+jobs 26 "$unit" "$build"
+case_ "a run without UI groups does not count" "$m" 1 "$none" "$(pr 26 "$p")"
+jobs 27 "$unit" "$build" "$plan" "$(job "ui-tests (rest)" success xcode-27 "")"
+case_ "a job with no Mac named does not count" "$m" 1 "$none" "$(pr 27 "$p")"
+full 28; jq '.total_count += 1' "$t/jobs/28.json" >"$t/j" && mv "$t/j" "$t/jobs/28.json"
+case_ "a jobs answer that is not complete does not count" "$m" 1 "$none" "$(pr 28 "$p")"
 jobs 24 "$unit" "$build" "$plan" "$rest" "$(job "ui-tests (plan-small)" failure)"
 case_ "a red small-phone group on main does not hold a release" "$c3" 0 "runs/24" "$(run 24 "$c3" push completed failure)"
 exit $fail

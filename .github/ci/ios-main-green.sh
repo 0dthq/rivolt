@@ -4,21 +4,23 @@
 #   .github/ci/ios-main-green.sh SHA
 #
 # One full run is enough. Either of these passes:
-#   1. The merged PR's own full run (label full-ci): the PR head is an ancestor of SHA, and ios/, ios.yml and scripts/ios-ci.sh are
-#      byte-identical there and at SHA. So nothing that decides the result has changed since, and main need not run it again first.
+#   1. The merged PR's own full run (label full-ci): SHA is on main, the PR head is an ancestor of it, ios/, ios.yml and scripts/ios-ci.sh are
+#      byte-identical in both, and no other commit since touched them. The last part matters because a PR run checks out the PR merged with
+#      main, not the head it is listed under: a change on main that was later reverted would have been in the run and not in SHA.
 #   2. A run on main (a push or a manual run) for a commit with the same ios/ tree. Matching the tree, not the commit: ios.yml only runs for
 #      commits that touch it, so the commit an ios-v* tag lands on usually has no run of its own.
 # In both, every macOS job of the suite must have run on a Mac and passed: skipped, cancelled or never started is not a pass. The small-phone
-# group, ui-tests (plan-small), runs on main only and does not hold a release; screenshots and appstore are not part of the suite.
+# group, ui-tests (plan-small), repeats tests of the other groups and does not hold a release; screenshots and appstore are not part of the suite.
 # When neither passes it fails, naming the main run to look at. A red run turns green by re-running its failed jobs (Actions: Re-run failed
 # jobs); then run the TestFlight job again.
 #
 # Env: GH_REPO (owner/name) and GH_TOKEN for the API. For the tests, files instead of the API: RUNS_JSON (main's runs), PR_RUNS_JSON (PR runs)
-# and JOBS_DIR (<run id>.json, a run's jobs).
+# and JOBS_DIR (<run id>.json, a run's jobs); MAIN_REF instead of origin/main.
 set -euo pipefail
 
 sha=${1:?usage: ios-main-green.sh SHA}
 want=$(git rev-parse "$sha:ios")
+main_ref=${MAIN_REF:-origin/main}
 suite_paths=(ios .github/workflows/ios.yml scripts/ios-ci.sh)
 
 runs_api() { gh api -X GET "repos/$GH_REPO/actions/workflows/ios.yml/runs" -f per_page=100 "$@"; }
@@ -39,17 +41,19 @@ suite_passed() {
       and all($mac[]; .conclusion == "success" and (.runner_name // "") != "")' >/dev/null <<<"$jobs"
 }
 
-# The same content at commit $1 as at SHA, for everything that decides the suite's result.
+# The suite's files are the same at PR head $1 and at SHA, and no commit outside that PR touched them on the way.
 same_suite() {
-  local p a b
+  local p a b others
   for p in "${suite_paths[@]}"; do
     a=$(git rev-parse -q --verify "$1:$p" 2>/dev/null) && b=$(git rev-parse -q --verify "$sha:$p" 2>/dev/null) && [ "$a" = "$b" ] || return 1
   done
+  others=$(git rev-list --full-history --no-merges "$1..$sha" -- "${suite_paths[@]}") && [ -z "$others" ]
 }
 
 if [ -n "${PR_RUNS_JSON:-}" ]; then pr_runs=$(cat "$PR_RUNS_JSON"); else pr_runs=$(runs_api -f event=pull_request -f status=success); fi
+on_main=0; git merge-base --is-ancestor "$sha" "$main_ref" 2>/dev/null && on_main=1
 while IFS=$'\t' read -r id head url; do
-  [ -n "$id" ] || continue
+  [ -n "$id" ] && [ "$on_main" = 1 ] || continue
   git merge-base --is-ancestor "$head" "$sha" 2>/dev/null || continue   # merged, and in this app's history
   same_suite "$head" || continue
   suite_passed "$id" || continue
@@ -83,6 +87,6 @@ if [ -n "$running" ]; then
 elif [ -n "$red" ]; then
   echo "The iOS suite on main for this app is red: $red. Fix it, or re-run its failed jobs if they were flaky, then run this again." >&2
 else
-  echo "No full iOS run tested this app (ios/ tree ${want:0:12} at ${sha:0:7}). Tag a commit whose PR had the full-ci label and a green run, or run ios.yml on main." >&2
+  echo "No full iOS run tested this app (ios/ tree ${want:0:12} at ${sha:0:7}). Tag a main commit whose PR had the full-ci label and a green run, or run ios.yml on main." >&2
 fi
 exit 1
