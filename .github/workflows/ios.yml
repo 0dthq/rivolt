@@ -333,53 +333,51 @@ jobs:
 
   # The app driven like a person would (RivoltUITests: the signed-in planner, its layer chips and day chips, the (i)), every call answered from fixtures
   # (ios/Rivolt/App/UITestFixtures.swift, Debug only), so no server is involved. A job of its own so the unit tests above stay as quick as they were.
-  # Three jobs by test class (plus plan-small), run in parallel: the suite is about 22 minutes of tests plus the build, which left no room under one 30-minute cap (a failed
-  # run at 29m54s was a real test failure after 27 minutes, not a hang). The "plan" shard names the planner and the two slowest classes; "rest" is every
-  # other class (-skip-testing of the same list), so a class added later lands in "rest" and no test is left out of both.
+  # Three jobs by test class, about even by the tests' own time (each class timed once on Dec 24: 633, 626 and 612 s). Not more: every job first
+  # spends 7 to 12 minutes on packages, the build and the simulator, and GitHub rarely gives us more than three or four Macs at once.
+  # "plan" is the planner, "data" the three longest others, "rest" every other class (-skip-testing of both lists), so a class added later
+  # lands in "rest" and no test is left out.
   ui-tests:
     name: ui-tests (${{ matrix.shard }})
     if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
     runs-on: xcode-27
-    timeout-minutes: 50
+    timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
         include:
           - shard: plan
+            device: iPhone
             select: >-
               -only-testing:RivoltUITests/PlanSheetUITests
-              -only-testing:RivoltUITests/PlannerLayerPinsUITests
-              -only-testing:RivoltUITests/ActivityRefreshUITests
-              -only-testing:RivoltUITests/MyVehiclesUITests
-          # The planner sheet on the smallest supported phone (iPhone 17e), where the sheet's chips and the (i) have the least room. Only the two
-          # planner classes: the rest of the suite does not depend on the screen's height.
-          - shard: plan-small
-            device: iPhone 17e
-            select: >-
-              -only-testing:RivoltUITests/PlanSheetUITests
-              -only-testing:RivoltUITests/PlannerLayerPinsUITests
-          # The other planner-side classes (17 tests), split off "rest" because rest (47 tests) ran 32 minutes of tests on the runner and hit the step cap.
-          - shard: planner-more
-            select: >-
               -only-testing:RivoltUITests/PlannerWeatherLabelsUITests
               -only-testing:RivoltUITests/ForecastRadarUITests
-              -only-testing:RivoltUITests/PlannerGatedUITests
-              -only-testing:RivoltUITests/PlaceSearchUITests
+              -only-testing:RivoltUITests/PlannerLayerPinsUITests
               -only-testing:RivoltUITests/TripReceiptUITests
+              -only-testing:RivoltUITests/PlannerGatedUITests
               -only-testing:RivoltUITests/ShareMapToggleUITests
+              -only-testing:RivoltUITests/PlaceSearchUITests
+          - shard: data
+            device: iPhone
+            select: >-
+              -only-testing:RivoltUITests/DataActionsUITests
+              -only-testing:RivoltUITests/ScrollBackUITests
+              -only-testing:RivoltUITests/ChargeDetailUITests
           - shard: rest
+            device: iPhone
             select: >-
               -skip-testing:RivoltUITests/PlanSheetUITests
-              -skip-testing:RivoltUITests/PlannerLayerPinsUITests
-              -skip-testing:RivoltUITests/ActivityRefreshUITests
-              -skip-testing:RivoltUITests/MyVehiclesUITests
               -skip-testing:RivoltUITests/PlannerWeatherLabelsUITests
               -skip-testing:RivoltUITests/ForecastRadarUITests
-              -skip-testing:RivoltUITests/PlannerGatedUITests
-              -skip-testing:RivoltUITests/PlaceSearchUITests
+              -skip-testing:RivoltUITests/PlannerLayerPinsUITests
               -skip-testing:RivoltUITests/TripReceiptUITests
+              -skip-testing:RivoltUITests/PlannerGatedUITests
               -skip-testing:RivoltUITests/ShareMapToggleUITests
-    steps:
+              -skip-testing:RivoltUITests/PlaceSearchUITests
+              -skip-testing:RivoltUITests/DataActionsUITests
+              -skip-testing:RivoltUITests/ScrollBackUITests
+              -skip-testing:RivoltUITests/ChargeDetailUITests
+    steps: &ui-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # Full history: the step below dates each file by its last commit, which a shallow clone can't.
@@ -442,33 +440,33 @@ jobs:
         id: sim
         run: |
           set -euo pipefail
-          udid=$(xcrun simctl list devices available -j | jq -r --arg rt "$SIM_RUNTIME" --arg dev "${{ matrix.device || 'iPhone' }}" '
+          udid=$(xcrun simctl list devices available -j | jq -r --arg rt "$SIM_RUNTIME" --arg dev "${{ matrix.device || 'iPhone 17e' }}" '
             .devices | to_entries[]
             | select(.key | test("SimRuntime\\.iOS-" + ($rt | sub("^iOS "; "") | gsub("\\."; "-")) + "$"))
             | .value[] | select(.name | startswith($dev)) | .udid' | head -n1)
           if [ -z "$udid" ]; then
-            echo "no ${{ matrix.device || 'iPhone' }} simulator for $SIM_RUNTIME"; xcrun simctl list runtimes; exit 1
+            echo "no ${{ matrix.device || 'iPhone 17e' }} simulator for $SIM_RUNTIME"; xcrun simctl list runtimes; exit 1
           fi
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
       - name: UI tests
-        # A test that hangs fails by name after 4 minutes (the longest here takes about 40 s), and the step as a whole after 42 (about 20 on green
-        # runs, plus room for the failed tests' second run on a fresh simulator: scripts/ios-ci.sh says when and why), so the summary step below
-        # still runs and a stuck shard no longer holds a PR for an hour (#2410: ui-tests (plan) ran 50 minutes).
-        timeout-minutes: 42
-        run: scripts/ios-ci.sh ui-tests "${{ steps.sim.outputs.udid }}" ${{ matrix.select }}
+        # A test that hangs fails by name after 4 minutes (the longest here takes about 40 s), and the step as a whole after 55 (about 36 with
+        # the build on a slow Mac, plus room for the failed tests' second run on a fresh simulator: scripts/ios-ci.sh says when and why), so the summary step below
+        # still runs. It was 42, which cut "rest" off with 63 of its 85 tests passed and none failed (run 51485709457).
+        timeout-minutes: 55
+        run: scripts/ios-ci.sh ui-tests "${{ steps.sim.outputs.udid }}" ${{ matrix.select || '-only-testing:RivoltUITests/PlanSheetUITests -only-testing:RivoltUITests/PlannerLayerPinsUITests' }}
 
       - name: Test summary (fail if no tests ran)
         if: always() && steps.sim.outcome == 'success'
         # Names every failed test even when xcodebuild died after a long run and left a thin bundle (run 44838705727: "TEST FAILED" and no
         # name), and every flake: passed on xcodebuild's retry, or failed and then passed on the fresh simulator.
-        run: scripts/ios-ci.sh ui-summary "${{ matrix.shard }}"
+        run: scripts/ios-ci.sh ui-summary "${{ matrix.shard || 'plan-small' }}"
 
       - name: Upload the result bundle
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: ios-ui-xcresult-${{ matrix.shard }}
+          name: ios-ui-xcresult-${{ matrix.shard || 'plan-small' }}
           path: |
             ${{ runner.temp }}/ui.xcresult
             ${{ runner.temp }}/ui-again.xcresult
@@ -481,11 +479,23 @@ jobs:
           path: ${{ runner.temp }}/dd
           key: ios-dd-ui-xcode-27.2-${{ hashFiles('ios/**') }}
 
+  # The planner sheet on the smallest supported phone (iPhone 17e), where the sheet's chips and the (i) have the least room. Only the two
+  # planner classes: the rest of the suite does not depend on the screen's height. Main and manual runs only: it repeats tests the groups
+  # above run, so it holds neither a PR nor a release (.github/ci/ios-main-green.sh); a red one still opens "iOS red on main". No matrix: a
+  # skipped matrix job is listed as "ui-tests (${{ matrix.shard }})", which the release check would read as a UI group that never ran. The
+  # shared steps' `|| '...'` values are this job's.
+  ui-tests-small:
+    name: ui-tests (plan-small)
+    if: github.event_name != 'pull_request'
+    runs-on: xcode-27
+    timeout-minutes: 65
+    steps: *ui-steps
+
   # The full suite on main: a red build-test, UI shard or compat run opens or comments on the one "iOS red on main" issue (label ci); the
   # next green main run says so once. Same script as the web suite's "e2e red on main". A run cancelled by a newer main commit reports nothing.
   ios-report:
     name: ios-report
-    needs: [build-test, ui-tests, unit-tests-ios-26-compat]
+    needs: [build-test, ui-tests, ui-tests-small, unit-tests-ios-26-compat]
     if: "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'"
     runs-on: ubuntu-latest
     timeout-minutes: 5

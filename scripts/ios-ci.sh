@@ -13,7 +13,7 @@
 set -uo pipefail
 
 MAX_AGAIN=5
-# A whole-shard rerun only when the first try died early: the shard is about 20 minutes and the step has 42.
+# A whole-shard rerun only when the first try died early: the shard is up to about 36 minutes and the step has 55.
 WHOLE_AGAIN_BEFORE_S=900
 
 tmp=${RUNNER_TEMP:?RUNNER_TEMP is not set}
