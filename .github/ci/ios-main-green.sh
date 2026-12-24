@@ -10,10 +10,10 @@
 #   2. A run on main (a push or a manual run) for a commit with the same ios/ tree. Matching the tree, not the commit: ios.yml only runs for
 #      commits that touch it, so the commit an ios-v* tag lands on usually has no run of its own.
 # In both, every macOS job of the suite must have run on a Mac and passed: skipped, cancelled or never started is not a pass. In the first, a
-# job GitHub skipped or cancelled (often: no Mac was free) also passes when the newest "local/<job>" status on the PR head itself is success:
+# job GitHub skipped, or cancelled before it got a Mac, also passes when the newest "local/<job>" status on the PR head itself is success:
 # scripts/ios-ci-local.sh runs the workflow's own steps for that head on a maintainer's Mac and posts it. GitHub lets only accounts that can
-# write to the repo post a status, and one posted by a bot or a workflow does not count. A job that ran and failed on GitHub still fails here,
-# also when a later try was cancelled, until it passes there. The small-phone
+# write to the repo post a status, and one posted by a bot or a workflow does not count. A job that started on GitHub and failed, timed out or was
+# cancelled still fails here, also when a later try never started, until it passes there. The small-phone
 # group, ui-tests (plan-small), repeats tests of the other groups and does not hold a release; screenshots and appstore are not part of the suite.
 # When neither passes it fails, naming the main run to look at. A red run turns green by re-running its failed jobs (Actions: Re-run failed
 # jobs); then run the TestFlight job again.
@@ -45,15 +45,15 @@ suite_passed() {
       and all($mac[]; .conclusion == "success" and (.runner_name // "") != "")' >/dev/null <<<"$jobs"
 }
 
-# Every try of every job, for all of the PR runs listed for head $1, as one list, oldest first. A list that is not complete is an error.
+# Every try of every job, for all of the PR runs listed for head $1 (one being run again too), as one list, oldest first. A list that is not complete is an error.
 head_jobs() {
-  local id one all='[]' ids
+  local id one all="" ids
   ids=$(jq -r --arg h "$1" '.workflow_runs[] | select(.head_sha == $h) | .id' <<<"$pr_runs") || return 1
   for id in $ids; do
     if [ -n "${JOBS_DIR:-}" ]; then one=$(cat "$JOBS_DIR/$id.json"); else one=$(gh api -X GET "repos/$GH_REPO/actions/runs/$id/jobs" -f filter=all -f per_page=100); fi || return 1
-    all=$(jq -c --argjson all "$all" 'if .total_count == (.jobs | length) then $all + .jobs else error("incomplete") end' <<<"$one" 2>/dev/null) || return 1
+    all+=$(jq -c 'if .total_count == (.jobs | length) then .jobs else error("incomplete") end' <<<"$one" 2>/dev/null)$'\n' || return 1
   done
-  jq -c 'sort_by(.completed_at // "")' <<<"$all"
+  jq -cs 'add | sort_by(.completed_at // "")' <<<"$all"
 }
 
 statuses_of() {
@@ -65,9 +65,12 @@ statuses_of() {
 pr_suite_passed() {
   local jobs tries statuses
   jobs=$(jobs_of "$1") && tries=$(head_jobs "$2") && statuses=$(statuses_of "$2") || return 1
-  jq -er --argjson tries "$tries" --argjson statuses "$statuses" '
+  # As files: a long list does not fit in one argument on Linux.
+  jq -er --slurpfile t <(printf '%s' "$tries") --slurpfile s <(printf '%s' "$statuses") '
+    $t[0] as $tries | $s[0] as $statuses |
     def exempt: .name | IN("screenshots", "appstore", "ui-tests (plan-small)");
-    def ran: .conclusion != null and (.conclusion | IN("skipped", "cancelled") | not);
+    # Cancelled with a Mac: it started, and GitHub also calls a job cancelled that hung until its time limit.
+    def ran: .conclusion != null and .conclusion != "skipped" and (.conclusion != "cancelled" or (.runner_name // "") != "");
     def locally: ("local/" + .) as $c
       | ([$statuses[] | select(.context == $c)] | max_by(.id)) as $s | $s.state == "success" and $s.creator.type == "User";
     # The newest try that ran decides; only when none did, the local status.
@@ -91,7 +94,7 @@ same_suite() {
   others=$(git rev-list --full-history --no-merges "$1..$sha" -- "${suite_paths[@]}") && [ -z "$others" ]
 }
 
-if [ -n "${PR_RUNS_JSON:-}" ]; then pr_runs=$(cat "$PR_RUNS_JSON"); else pr_runs=$(runs_api -f event=pull_request -f status=completed); fi
+if [ -n "${PR_RUNS_JSON:-}" ]; then pr_runs=$(cat "$PR_RUNS_JSON"); else pr_runs=$(runs_api -f event=pull_request); fi
 # On main's own line of commits, not just somewhere in its history: a merged PR's head is in the history too, and the run listed under it
 # tested more than it holds (the merge with main). No grep -q: under pipefail its early exit can read as a miss.
 on_main=0; git rev-list --first-parent "$main_ref" | grep -xF "$(git rev-parse "$sha^{commit}")" >/dev/null && on_main=1

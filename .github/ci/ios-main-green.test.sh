@@ -119,6 +119,10 @@ case_ "a local pass does not override a job that failed on GitHub" "$m" 1 "$none
 case_ "nor one that failed in the head's other run" "$m" 1 "$none" "$(pr 22 "$p" cancelled)" "$(pr 30 "$p" failure)"
 jobs 31 "$unit" "$build" "$plan" "$(job "$R" timed_out)"
 case_ "nor one that timed out on GitHub" "$m" 1 "$none" "$(pr 31 "$p" failure)"
+case_ "nor one that failed in a run that is being run again" "$m" 1 "$none" "$(pr 22 "$p" cancelled)" "$(run 30 "$p" pull_request in_progress "")"
+jobs 32 "$unit" "$build" "$plan" "$(job "$R" cancelled)"
+case_ "nor one that was cancelled on a Mac (its time limit)" "$m" 1 "$none" "$(pr 32 "$p" cancelled)"
+case_ "a run that has not finished does not count" "$m" 1 "$none" "$(run 8 "$p" pull_request in_progress "")"
 case_ "a job that failed and then passed on GitHub counts" "$m" 0 "runs/8" "$(pr 30 "$p" failure)" "$(pr 8 "$p")"
 case_ "no local pass helps on main's own run" "$m" 1 "$none" "$(run 22 "$m" push completed cancelled)"
 exit $fail
