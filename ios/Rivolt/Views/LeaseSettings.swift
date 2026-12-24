@@ -118,10 +118,9 @@ struct LeaseSettingsView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         if vehicles.count > 1 {
                             LabeledBox(title: "Vehicle") {
-                                Picker("Vehicle", selection: $truckID) {
+                                WrappingMenuPicker(title: "Vehicle", chosen: vehicles.first { $0.id == truckID }.map(VehicleChoice.label) ?? "Pick a vehicle", selection: $truckID) {
                                     ForEach(vehicles) { Text(VehicleChoice.label($0)).tag(Optional($0.id)) }
                                 }
-                                .pickerStyle(.menu).tint(Theme.textPrimary).frame(minHeight: 44)
                             }
                         } else if someLeftOut, let v = vehicles.first {
                             LabeledBox(title: "Vehicle") { Text(VehicleChoice.label(v)).themeText(.value) }

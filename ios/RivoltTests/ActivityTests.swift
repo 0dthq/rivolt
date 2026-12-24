@@ -38,12 +38,12 @@ final class EnergyEstimatedTests: XCTestCase {
         XCTAssertEqual(ActivityLogic.energyText(make(estimated: nil)), "12.3 kWh")
         XCTAssertEqual(ActivityLogic.energyText(make(estimated: false)), "12.3 kWh")
         XCTAssertEqual(ActivityLogic.costLine(make(estimated: true)).tone, .estimate)
-        XCTAssertTrue(ActivityLogic.costLine(make(estimated: true)).text.hasPrefix("~$1.85"))
+        XCTAssertEqual(ActivityLogic.costLine(make(estimated: true)).text, "$1.85")
         XCTAssertEqual(ActivityLogic.costLine(make(estimated: nil)).tone, .billed)
         // Free and unpriced charges have no cost to mark; a network estimate is not marked twice.
         XCTAssertEqual(ActivityLogic.costLine(make(estimated: true, cost: 0, source: "user")).tone, .free)
         XCTAssertEqual(ActivityLogic.costLine(make(estimated: true, cost: 0, source: "unknown")).tone, .missing)
-        XCTAssertEqual(ActivityLogic.costLine(make(estimated: true, source: "network_estimate")).text.filter { $0 == "~" }.count, 1)
+        XCTAssertEqual(ActivityLogic.costLine(make(estimated: true, source: "network_estimate")).text, "$1.85")
     }
 
     func testTheTileAndTheSpokenWordsSayEstimateAndNeverMetered() {
@@ -96,7 +96,7 @@ final class ActivityLogicTests: XCTestCase {
         XCTAssertEqual(byID["chg-fast-1"], ChargeCostLine(text: "$23.41", tone: .billed))
         XCTAssertEqual(byID["chg-away-1"], ChargeCostLine(text: "Unpriced", tone: .missing))
         XCTAssertEqual(ActivityLogic.costLine(charge(cost: 20, source: "network_estimate")).tone, .estimate)
-        XCTAssertTrue(ActivityLogic.costLine(charge(cost: 20, source: "network_estimate")).text.hasSuffix("(estimate)"))
+        XCTAssertEqual(ActivityLogic.costLine(charge(cost: 20, source: "network_estimate")).text, "$20.00")
         XCTAssertEqual(ActivityLogic.costLine(charge(cost: 0, source: "network_estimate")).tone, .missing)
         XCTAssertEqual(ActivityLogic.costLine(charge(cost: 4, source: "home_rate", derived: true)).tone, .estimate)
         XCTAssertEqual(ActivityLogic.costLine(charge(cost: 4, source: "home_rate")).tone, .billed)
@@ -322,8 +322,8 @@ final class ActivityWordingTests: XCTestCase {
         XCTAssertEqual(tiles["soc"]?.value, "85% → 80%")
         XCTAssertEqual(tiles["speed"]?.value, "31 / 58")
         XCTAssertEqual(tiles["energy"]?.value, "6.9")
-        XCTAssertEqual(tiles["cost"]?.value, "~$0.90")
-        XCTAssertEqual(tiles["cost"]?.hint, "at ~0.130 USD/kWh from your most recent charge")
+        XCTAssertEqual(tiles["cost"]?.value, "$0.90")
+        XCTAssertEqual(tiles["cost"]?.hint, "at 0.130 USD/kWh from your most recent charge")
         XCTAssertEqual(tiles["efficiency"]?.unit, "mi/kWh")
         let km = ActivityLogic.tiles(d, metric: true).first { $0.id == "distance" }
         XCTAssertEqual(km?.unit, "km")

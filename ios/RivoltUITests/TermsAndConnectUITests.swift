@@ -63,7 +63,9 @@ final class TermsAndConnectUITests: XCTestCase {
         XCTAssertTrue(app.buttons["connect.open"].waitForExistence(timeout: 20))
         app.buttons["connect.open"].tap()
         type("sample@example.com", into: app.textFields["rivian.email"])
+        XCTAssertEqual(app.textFields["rivian.email"].label, "Rivian email", "VoiceOver names the field once it is filled in too")
         let password = app.secureTextFields["rivian.password"], signIn = app.buttons["rivian.sign-in"]
+        XCTAssertEqual(password.label, "Rivian password")
         type("typo", into: password)
         signIn.tap()
         XCTAssertTrue(app.staticTexts["rivian.problem"].waitForExistence(timeout: 10), "Rivian refused it")

@@ -438,7 +438,7 @@ private final class FetchStub: URLProtocol {
     nonisolated(unsafe) static var reply: (Int, Data)?
 
     override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request.patient }
 
     override func startLoading() {
         guard let (code, data) = Self.reply else {

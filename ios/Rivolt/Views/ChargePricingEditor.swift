@@ -69,8 +69,16 @@ struct ChargePricingEditor: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.tint(Theme.accent) }
-                ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focus = nil } }
+                // The number pad has no return key. Up here, not in a bar over the keyboard: that bar covered Save price and took its taps.
+                if focus != nil {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { focus = nil } label: { Label("Hide keyboard", systemImage: "keyboard.chevron.compact.down") }
+                            .labelStyle(.iconOnly).tint(Theme.accent)
+                            .accessibilityIdentifier("hide-keyboard")
+                    }
+                }
             }
+            .scrollDismissesKeyboard(.interactively)
         }
         .onAppear {
             model.clearStatus()
@@ -165,13 +173,10 @@ struct ChargePricingEditor: View {
                 Text("None of your networks has a rate yet. Enter the rate you pay under Charging networks in Settings.").themeText(.caption, color: Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Picker("Network", selection: $picked) {
+                WrappingMenuPicker(title: "Network", chosen: chosen.map(ChargePricingForm.networkLabel) ?? "Pick a network", selection: $picked) {
                     Text("Pick a network").tag("")
                     ForEach(pickable, id: \.name) { Text(ChargePricingForm.networkLabel($0)).tag($0.name) }
                 }
-                .pickerStyle(.menu)
-                .tint(Theme.textPrimary)
-                .frame(minHeight: 44)
                 .accessibilityIdentifier("network-picker")
                 if let n = chosen {
                     ViewThatFits(in: .horizontal) {

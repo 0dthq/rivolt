@@ -111,7 +111,7 @@ final class EfficiencyClientTests: XCTestCase {
         nonisolated(unsafe) static var calls: [String] = []
         nonisolated(unsafe) static var status = 200
         override class func canInit(with request: URLRequest) -> Bool { true }
-        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request.patient }
         override func startLoading() {
             Self.calls.append(request.url.map { $0.path + "?" + ($0.query ?? "") } ?? "")
             let body = Self.status == 200 ? (try? Fixture.data("efficiency")) ?? Data() : Data("404 page not found".utf8)

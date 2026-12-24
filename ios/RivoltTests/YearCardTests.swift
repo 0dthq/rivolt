@@ -66,7 +66,7 @@ final class YearCardTests: XCTestCase {
 
     func testCostIsAnEstimateAndOnlyWhenAsked() throws {
         let c = try XCTUnwrap(YearCardLogic.card(try full(), includeCost: true, metric: false, celsius: false))
-        XCTAssertEqual(c.stats.first { $0.label == "Cost (estimate)" }?.value, "~$611 · ~$0.07/mi")
+        XCTAssertEqual(c.stats.first { $0.label == "Cost (estimate)" }?.value, "$611 · $0.07/mi")
         XCTAssertLessThanOrEqual(c.stats.count, 6)
     }
 

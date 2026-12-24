@@ -5,7 +5,7 @@ private final class UnitsStub: URLProtocol {
     nonisolated(unsafe) static var body = ""
     nonisolated(unsafe) static var seen: [(method: String, path: String, body: String)] = []
     override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request.patient }
     override func startLoading() {
         var sent = ""
         if let d = request.httpBody ?? request.httpBodyStream.flatMap({ s -> Data in

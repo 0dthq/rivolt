@@ -5,7 +5,7 @@ private final class Reply: URLProtocol {
     nonisolated(unsafe) static var status = 401
     nonisolated(unsafe) static var body = ""
     override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request.patient }
     override func startLoading() {
         let resp = HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)

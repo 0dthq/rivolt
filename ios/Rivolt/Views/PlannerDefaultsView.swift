@@ -133,17 +133,15 @@ struct PlannerDefaultsEditor: View {
             }
             group(PlannerSettingsCopy.planningGroup) {
                 LabeledBox(title: PlannerDefaultsForm.driveModeLabel) {
-                    Picker(PlannerDefaultsForm.driveModeLabel, selection: $draft.driveMode) {
+                    WrappingMenuPicker(title: PlannerDefaultsForm.driveModeLabel, chosen: modes.first { $0.value == draft.driveMode }?.title ?? "", selection: $draft.driveMode) {
                         ForEach(modes) { Text($0.title).tag($0.value) }
                     }
-                    .pickerStyle(.menu).tint(Theme.textPrimary).frame(minHeight: 44)
                 }
                 if saved.askAdapter {
                     LabeledBox(title: PlannerDefaultsForm.adapterLabel) {
-                        Picker(PlannerDefaultsForm.adapterLabel, selection: $draft.adapter) {
+                        WrappingMenuPicker(title: PlannerDefaultsForm.adapterLabel, chosen: draft.adapter.title, selection: $draft.adapter) {
                             ForEach(PlannerDefaultsForm.Adapter.allCases) { Text($0.title).tag($0) }
                         }
-                        .pickerStyle(.menu).tint(Theme.textPrimary).frame(minHeight: 44)
                     }
                 }
             }
@@ -194,8 +192,9 @@ struct PlannerChoiceRow<Value: Hashable>: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).themeText(.label)
             if typeSize.isAccessibilitySize {
-                Picker(label, selection: $selection) { ForEach(choices) { Text($0.title).tag($0.value) } }
-                    .pickerStyle(.menu).tint(Theme.textPrimary).frame(minHeight: 44, alignment: .leading)
+                WrappingMenuPicker(title: label, chosen: choices.first { $0.value == selection }?.title ?? "", selection: $selection) {
+                    ForEach(choices) { Text($0.title).tag($0.value) }
+                }
             } else {
                 Picker(label, selection: $selection) { ForEach(choices) { Text($0.title).tag($0.value) } }
                     .pickerStyle(.segmented).frame(minHeight: 44)

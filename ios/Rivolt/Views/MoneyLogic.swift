@@ -551,7 +551,7 @@ struct MoneyStatement: Equatable {
             var t = "Not included: \(s.unpricedSessions) unpriced \(p(s.unpricedSessions, "session", "sessions")) (\(L.fixed(s.unpricedKwh, 1)) kWh)"
             var link: (String, MoneyLink, String)?
             if let est = s.unpricedHomeRateEstimate, est > 0 {
-                t += " ≈ \(L.money(est, cur)) if charged at home"
+                t += ", \(L.money(est, cur)) if charged at home"
             } else if noRate {
                 t += ". No home rate is set; "
                 link = ("set it in Settings", .settings, " to price home charging.")

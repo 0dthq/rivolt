@@ -93,6 +93,7 @@ struct ChargingNetworksEditor: View {
     @State private var applying: ChargingNetwork?
     @State private var formError: String?
     @FocusState private var focused: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(saved: [ChargingNetwork], model: SettingsCardModel<[ChargingNetwork]>, apply: ApplyState?, onApply: @escaping (String) -> Void,
          onSave: @escaping ([ChargingNetwork]) -> Void, onReset: @escaping () -> Void, onReload: @escaping () -> Void) {
@@ -112,7 +113,7 @@ struct ChargingNetworksEditor: View {
             ForEach(order, id: \.self) { i in
                 if rows.indices.contains(i) { networkCard(i) }
             }
-            HStack(spacing: 12) {
+            RowOrStack {
                 Button("+ Add network") {
                     rows.append(.init(ChargingNetworksForm.newRow(currency: saved.first?.currency ?? "USD")))
                     model.clearStatus()
@@ -183,7 +184,7 @@ struct ChargingNetworksEditor: View {
                 .foregroundStyle(Theme.textSecondary)
                 .accessibilityLabel("Remove \(net.name.isEmpty ? "this network" : net.name)")
             }
-            HStack(alignment: .bottom, spacing: 12) {
+            RowOrStack(alignment: .bottom) {
                 LabeledBox(title: "Guest") {
                     HStack(spacing: 4) {
                         TextField("Not set", text: bind.guest).keyboardType(.decimalPad).focused($focused).settingsFieldBox()
@@ -202,7 +203,7 @@ struct ChargingNetworksEditor: View {
                 }
                 LabeledBox(title: "Cur") {
                     TextField("USD", text: bind.net.currency).textInputAutocapitalization(.characters).autocorrectionDisabled()
-                        .focused($focused).settingsFieldBox().frame(maxWidth: 80)
+                        .focused($focused).settingsFieldBox().frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 80)
                         .accessibilityLabel("Currency")
                 }
             }

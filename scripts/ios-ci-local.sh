@@ -3,7 +3,7 @@
 #
 #   scripts/ios-ci-local.sh <PR number> [--only "build-test,ui-tests (rest)"] [--no-status] [--keep]
 #
-# Checks: every macOS job of ios.yml as GitHub names it (build-test, unit-tests-ios-26-compat, ui-tests (plan), (plan-small), (rest), ...),
+# Checks: every macOS job of ios.yml as GitHub names it (build-test, unit-tests-ios-26-compat, ui-tests (plan), (rest), ...; not the main-only plan-small),
 # run from the workflow file of the exact PR head, so the steps cannot drift: the same xcodegen/xcodebuild commands, the same test
 # selection, the same step time limits. The head itself is tested (a clean worktree at that sha), not a merge with main.
 # Statuses: "local/<check>" on the head sha. Before the first check runs, every check this run will run (all, or the --only list) gets

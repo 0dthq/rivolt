@@ -9,7 +9,7 @@ private final class DemoStub: URLProtocol {
     nonisolated(unsafe) static var seen: [URLRequest] = []
 
     override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request.patient }
 
     override func startLoading() {
         Self.seen.append(request)

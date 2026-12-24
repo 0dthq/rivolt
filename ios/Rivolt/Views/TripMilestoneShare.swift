@@ -32,7 +32,7 @@ extension MoneyShareCard {
         }
         if d.avgSpeedMph > 0 { stats.append(Stat(label: "Average speed", value: "\(Int((d.avgSpeedMph * k).rounded())) \(metric ? "km/h" : "mph")")) }
         if includeCost, let cost = d.estimatedCost, cost > 0 {
-            stats.append(Stat(label: "Charging cost (estimate)", value: "~" + L.money(cost, d.estimatedCurrency ?? "USD")))
+            stats.append(Stat(label: "Charging cost (estimate)", value: L.money(cost, d.estimatedCurrency ?? "USD")))
         }
         // The day only, never the time of day.
         var f = Date.FormatStyle(timeZone: calendar.timeZone).weekday(.wide).day().month(.wide)

@@ -5,7 +5,8 @@ import Foundation
 /// then the drive so far. Parked or plugged in: where the truck is on the map, then the weather there. Only values that exist are shown;
 /// nothing is a placeholder. Worked out here, without view code, so it can be tested.
 struct NowSlotModel: Equatable {
-    struct Stat: Equatable {
+    struct Stat: Equatable, Identifiable {
+        var id: String { label }
         let label: String
         let value: String
         let note: String?

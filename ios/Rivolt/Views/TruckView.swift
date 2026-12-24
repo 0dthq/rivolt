@@ -60,7 +60,7 @@ struct TruckView: View {
             .sheet(isPresented: $showLease) { LeaseSettingsView(vehicleID: selected?.id).followsAppearance() }
             .background(ThemePageBackground().ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
-            .refreshable { await reload() }
+            .pullToRefresh { await reload() }
             .task { await loadVehicles() }
             .task(id: selected?.id) {
                 guard let id = selected?.id, selected?.proLocked != true else { return }

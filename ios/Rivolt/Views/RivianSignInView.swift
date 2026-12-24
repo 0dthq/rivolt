@@ -54,14 +54,14 @@ struct RivianSignInView: View {
         if let now = RivianSignInWords.status(status) { line(now, color: status?.needsReauth == true ? Theme.estimate : Theme.textPrimary) }
         line(RivianSignInWords.intro)
         LabeledBox(title: "Rivian email") {
-            TextField("Rivian email", text: $email, prompt: Text("name@example.com"))
+            TextField("Rivian email", text: $email, prompt: Text(verbatim: "name@example.com")).accessibilityLabel("Rivian email")
                 .textContentType(.username).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .focused($focus, equals: .email).submitLabel(.next).onSubmit { focus = .password }
                 .settingsFieldBox()
                 .accessibilityIdentifier("rivian.email")
         }
         LabeledBox(title: "Rivian password") {
-            SecureField("Rivian password", text: $password, prompt: Text("Password"))
+            SecureField("Rivian password", text: $password, prompt: Text("Password")).accessibilityLabel("Rivian password")
                 .textContentType(.password)
                 .focused($focus, equals: .password).submitLabel(.go).onSubmit { signIn() }
                 .settingsFieldBox()
@@ -127,7 +127,7 @@ struct RivianSignInView: View {
         line(RivianSignInWords.codeIntro)
         line(email, color: Theme.textSecondary)
         LabeledBox(title: "Code") {
-            TextField("Code", text: $code, prompt: Text("123456"))
+            TextField("Code", text: $code, prompt: Text("123456")).accessibilityLabel("Code")
                 .textContentType(.oneTimeCode).keyboardType(.numberPad).autocorrectionDisabled()
                 .focused($focus, equals: .code)
                 .settingsFieldBox()

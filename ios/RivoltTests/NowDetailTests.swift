@@ -81,7 +81,7 @@ final class NowDetailTests: XCTestCase {
         XCTAssertEqual(d.remaining, 2400)
         XCTAssertEqual(d.toTargetPct ?? 0, 16.6, accuracy: 0.01)
         XCTAssertEqual(d.cost, .estimate(amount: 0.9, currency: "USD"))
-        XCTAssertTrue(NowFormat.costText(try XCTUnwrap(d.cost)).hasSuffix("(estimate)"))
+        XCTAssertEqual(NowFormat.costText(try XCTUnwrap(d.cost)), "$0.90 (estimate)")
         XCTAssertTrue(d.haveLiveData)
     }
 
@@ -247,6 +247,6 @@ final class NowDetailTests: XCTestCase {
         XCTAssertNil(NowFormat.liveCostText(nil, place: "Home"), "no home rate: no price will come, so no row")
         XCTAssertNil(NowFormat.liveCostText(nil, place: nil))
         XCTAssertEqual(NowFormat.liveCostText(.free, place: "Fast"), "Free")
-        XCTAssertEqual(NowFormat.liveCostText(.estimate(amount: 3.42, currency: "USD"), place: "Home")?.contains("estimate"), true)
+        XCTAssertEqual(NowFormat.liveCostText(.estimate(amount: 3.42, currency: "USD"), place: "Home"), "$3.42 (estimate)")
     }
 }

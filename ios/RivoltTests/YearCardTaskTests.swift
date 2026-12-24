@@ -6,7 +6,7 @@ private final class YearStub: URLProtocol {
     nonisolated(unsafe) static var body = Data()
     nonisolated(unsafe) static var paths: [String] = []
     override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request.patient }
     override func startLoading() {
         Self.paths.append(request.url?.path ?? "")
         let resp = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!

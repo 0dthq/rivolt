@@ -27,6 +27,7 @@ enum SharedLinksLogic {
 struct PausedView: View {
     @Environment(AppState.self) private var state
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var plan: PlanState = .off
     @State private var showPro = false
     @State private var showExport = false
@@ -64,7 +65,7 @@ struct PausedView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("paused.view")
         }
-        .refreshable { await load() }
+        .pullToRefresh { await load() }
         .task { await load() }
         // Back from the web or the App Store's subscription screen: read `me` again, so an account that has just subscribed leaves this view.
         .onChange(of: scenePhase) { _, new in if new == .active { Task { await load() } } }
@@ -81,10 +82,10 @@ struct PausedView: View {
             Text(SharedLinksLogic.title).themeText(.label, color: Theme.textTertiary).accessibilityAddTraits(.isHeader)
             Text(SharedLinksLogic.caption).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
             ForEach(links) { link in
-                HStack(spacing: 2 * Theme.unit) {
-                    Text(SharedLinksLogic.label(link)).themeText(.value, color: Theme.textBody).lineLimit(2)
+                RowOrStack(spacing: 2 * Theme.unit) {
+                    Text(SharedLinksLogic.label(link)).themeText(.value, color: Theme.textBody).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         .accessibilityIdentifier("paused.share.\(link.id)")
-                    Spacer(minLength: 0)
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                     Button(SharedLinksLogic.turnOff) { Task { await turnOff(link) } }
                         .buttonStyle(ThemeSecondaryButtonStyle())
                         .fixedSize()

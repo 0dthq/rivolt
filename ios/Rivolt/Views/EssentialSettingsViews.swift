@@ -116,7 +116,7 @@ struct HomeLocationContent: View {
     private var search: some View {
         VStack(alignment: .leading, spacing: 2 * Theme.unit) {
             Text("Search an address").themeText(.label)
-            TextField("Street, number and city", text: $query)
+            TextField("Street, number and city", text: $query).accessibilityLabel("Search an address")
                 .textContentType(.fullStreetAddress).submitLabel(.search).focused($focused)
                 .onSubmit { focused = false; onSearch() }
                 .padding(.horizontal, 3 * Theme.unit).frame(minHeight: 44)
@@ -257,7 +257,7 @@ struct VehicleProfileForm: View {
     private func number(_ label: String, text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: Theme.unit) {
             Text(label).themeText(.label)
-            TextField("0", text: text).keyboardType(.decimalPad)
+            TextField("0", text: text).keyboardType(.decimalPad).accessibilityLabel(label)
                 .padding(.horizontal, 3 * Theme.unit).frame(minHeight: 44)
                 .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.radiusInner, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Theme.radiusInner, style: .continuous).strokeBorder(Theme.borderStrong, lineWidth: 1))

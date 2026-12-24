@@ -148,7 +148,7 @@ struct ChargePricingContent: View {
                     Text("Priced as \(r.network ?? "this network") · \(NumberText.money(r.pricePerKwh, cur, digits: 3))/kWh"
                          + (ChargePricingForm.rateBasisLabel(r.networkEvidence?.rateBasis).map { " (\($0))" } ?? "") + " · from location")
                         .themeText(.value, color: Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
-                    Text("≈ \(NumberText.money(r.cost, cur)) over \(NumberText.fixed(r.energyAddedKwh, 1)) kWh").themeText(.subline, color: Theme.textBody)
+                    Text("\(NumberText.money(r.cost, cur)) over \(NumberText.fixed(r.energyAddedKwh, 1)) kWh").themeText(.subline, color: Theme.textBody)
                     if let why = ChargePricingForm.whyLine(r.networkEvidence) { Text(why).themeText(.caption, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true) }
                     if let c = r.networkConfidence { Text("Confidence \(Int((c * 100).rounded()))%").themeText(.caption, color: Theme.textTertiary) }
                     if !isDemo {

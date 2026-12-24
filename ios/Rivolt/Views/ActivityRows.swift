@@ -76,7 +76,7 @@ private struct DriveCardContent: View {
                 if ActivityLogic.missingEnergy(drive) {
                     Text("No energy reading").themeText(.subline, color: Theme.estimate)
                 } else if let c = drive.estimatedCost, c > 0, let m = NowFormat.moneyIfKnown(c, currency: drive.estimatedCurrency) {
-                    Text("~\(m)").themeText(.subline, color: Theme.textBody)
+                    Text(m).themeText(.subline, color: Theme.textBody)
                 }
             }
         }
@@ -120,17 +120,12 @@ private struct ChargeCardContent: View {
             VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
                 Text(ActivityLogic.energyText(charge)).themeText(.value, color: Theme.textPrimary)
                     .underline(charge.isEnergyEstimated, pattern: .dot)
-                Text(costText(line)).themeText(.subline, color: costColor(line))
+                Text(line.text).themeText(.subline, color: costColor(line))
             }
         }
         .themeCard(padding: 3 * Theme.unit)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(ActivityLogic.spoken(charge, calendar: calendar))
-    }
-
-    /// An estimate reads "~$x" here (the detail says it is an estimate); the other lines are as the ledger says them.
-    private func costText(_ l: ChargeCostLine) -> String {
-        l.tone == .estimate ? l.text.replacingOccurrences(of: " (estimate)", with: "") : l.text
     }
 
     private func costColor(_ l: ChargeCostLine) -> Color {

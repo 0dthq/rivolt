@@ -33,6 +33,31 @@ struct KpiGrid: View {
     }
 }
 
+/// Cells in two columns, one at accessibility text sizes. Not a lazy grid: inside a long page that one measures itself again each time it scrolls
+/// back into view, so the page jumped back down (the top of a charge could not be reached), the next card covered the grid's last line,
+/// and on Now some of the figures stayed blank.
+struct PairGrid<Item: Identifiable, Cell: View>: View {
+    let items: [Item]
+    var spacing: CGFloat = 12
+    @ViewBuilder let cell: (Item) -> Cell
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: spacing) { ForEach(items) { cell($0) } }
+        } else {
+            Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: spacing) {
+                ForEach(Array(stride(from: 0, to: items.count, by: 2)), id: \.self) { i in
+                    GridRow {
+                        cell(items[i]).frame(maxWidth: .infinity, alignment: .topLeading)
+                        if i + 1 < items.count { cell(items[i + 1]).frame(maxWidth: .infinity, alignment: .topLeading) } else { Color.clear.gridCellUnsizedAxes(.vertical) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct KpiTileView: View {
     let tile: KpiTile
 

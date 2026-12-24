@@ -105,8 +105,6 @@ struct ChargeSessionCard: View {
     let charge: ActivityCharge
     let insights: ChargeInsights
 
-    @Environment(\.dynamicTypeSize) private var typeSize
-
     var body: some View {
         ThemeSection(title: "Session") {
             VStack(alignment: .leading, spacing: 16) {
@@ -118,35 +116,30 @@ struct ChargeSessionCard: View {
                             Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
                             Text(group.title).themeText(.value, color: Theme.textBody).fontWeight(.semibold).accessibilityAddTraits(.isHeader)
                         }
-                        let columns = typeSize.isAccessibilitySize
-                            ? [GridItem(.flexible())]
-                            : [GridItem(.flexible(), spacing: 12, alignment: .topLeading), GridItem(.flexible(), spacing: 12, alignment: .topLeading)]
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
-                            ForEach(group.rows) { row in
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(row.label).themeText(.label)
-                                    if let tag = row.tag {
-                                        // Side by side when both fit whole; else the pill goes under the value. Neither is cut.
-                                        ViewThatFits(in: .horizontal) {
-                                            HStack(alignment: .firstTextBaseline, spacing: 2 * Theme.unit) {
-                                                Text(row.value).themeText(.value, color: Theme.textPrimary).fixedSize()
-                                                ThemePill(text: tag).fixedSize()
-                                            }
-                                            VStack(alignment: .leading, spacing: Theme.unit) {
-                                                Text(row.value).themeText(.value, color: Theme.textPrimary)
-                                                ThemePill(text: tag).fixedSize()
-                                            }
+                        PairGrid(items: group.rows) { row in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(row.label).themeText(.label)
+                                if let tag = row.tag {
+                                    // Side by side when both fit whole; else the pill goes under the value. Neither is cut.
+                                    ViewThatFits(in: .horizontal) {
+                                        HStack(alignment: .firstTextBaseline, spacing: 2 * Theme.unit) {
+                                            Text(row.value).themeText(.value, color: Theme.textPrimary).fixedSize()
+                                            ThemePill(text: tag).fixedSize()
                                         }
-                                    } else {
-                                        Text(row.value).themeText(.value, color: Theme.textPrimary)
+                                        VStack(alignment: .leading, spacing: Theme.unit) {
+                                            Text(row.value).themeText(.value, color: Theme.textPrimary)
+                                            ThemePill(text: tag).fixedSize()
+                                        }
                                     }
-                                    if let hint = row.hint { Text(hint).themeText(.subline, color: Theme.textTertiary) }
+                                } else {
+                                    Text(row.value).themeText(.value, color: Theme.textPrimary)
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .accessibilityElement(children: .ignore)
-                                .accessibilityLabel(row.label)
-                                .accessibilityValue(SpokenText.words(row.spoken ?? row.value) + (row.tag.map { ", \($0)" } ?? "") + (row.hint.map { ", \(SpokenText.words($0))" } ?? ""))
+                                if let hint = row.hint { Text(hint).themeText(.subline, color: Theme.textTertiary) }
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(row.label)
+                            .accessibilityValue(SpokenText.words(row.spoken ?? row.value) + (row.tag.map { ", \($0)" } ?? "") + (row.hint.map { ", \(SpokenText.words($0))" } ?? ""))
                         }
                         if group.title == "Thermal management" {
                             Text(ChargeSessionRows.thermalNote).themeText(.caption, color: Theme.textTertiary)

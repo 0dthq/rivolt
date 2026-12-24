@@ -6,7 +6,7 @@ final class AppBuildHeaderTests: XCTestCase {
     private final class Recorder: URLProtocol, @unchecked Sendable {
         nonisolated(unsafe) static var seen: [URLRequest] = []
         override class func canInit(with request: URLRequest) -> Bool { true }
-        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request.patient }
         override func startLoading() {
             Self.seen.append(request)
             let r = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!

@@ -161,7 +161,7 @@ struct AddPasskeySection: View {
             } else {
                 line("Sign in with Face ID, Touch ID or your passcode in place of your password. Type your Rivolt password first.", Theme.textBody)
                 LabeledBox(title: "Rivolt password") {
-                    SecureField("Rivolt password", text: $password, prompt: Text("Password"))
+                    SecureField("Rivolt password", text: $password, prompt: Text("Password")).accessibilityLabel("Rivolt password")
                         .textContentType(.password).submitLabel(.go).onSubmit(add)
                         .settingsFieldBox()
                         .accessibilityIdentifier("passkey.password")
@@ -279,9 +279,9 @@ struct DevicesContent: View {
     }
 
     private func row(_ d: SignedInDevice) -> some View {
-        HStack(alignment: .top, spacing: 3 * Theme.unit) {
+        RowOrStack(alignment: .top, spacing: 3 * Theme.unit) {
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 2 * Theme.unit) {
+                RowOrStack(spacing: 2 * Theme.unit) {
                     Text(DevicesModel.name(d)).themeText(.value, color: Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
                     if d.current { ThemePill(text: d.kind == "app" ? "THIS IPHONE" : "THIS DEVICE", tone: .live) }
                 }

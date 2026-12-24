@@ -6,7 +6,7 @@ private final class TermsStub: URLProtocol {
     nonisolated(unsafe) static var status = 200
     nonisolated(unsafe) static var body = #"{"username":"sam","terms":{"current":"2","accepted":null,"required":true}}"#
     override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request.patient }
     /// Every request seen, as "METHOD path body".
     nonisolated(unsafe) static var seen: [String] = []
     nonisolated(unsafe) static var acceptStatus: Int?

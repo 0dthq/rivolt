@@ -60,7 +60,7 @@ struct MoneyView: View {
             }
             .background(ThemePageBackground().ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
-            .refreshable { await reload() }
+            .pullToRefresh { await reload() }
             .task { await loadVehicles() }
             // A price, a rate or the off-peak hours saved anywhere in the app: the figures follow. The trucks have not changed, so they are not read again.
             .task(id: state.pricingRevision) {
@@ -340,7 +340,7 @@ struct MoneyContent: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(ShareNudgeLogic.title).themeText(.value, color: Theme.textPrimary).accessibilityAddTraits(.isHeader)
             Text(ShareNudgeLogic.body).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 12) {
+            RowOrStack {
                 Button(ShareNudgeLogic.shareButton) { shareNudgeGone = true; export?.share() }.buttonStyle(ThemeButtonStyle())
                 Button(ShareNudgeLogic.laterButton) { shareNudgeGone = true }.buttonStyle(ThemeSecondaryButtonStyle())
             }

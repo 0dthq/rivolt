@@ -27,6 +27,55 @@ struct LabeledBox<Content: View>: View {
     }
 }
 
+/// The system's menu picker, except at the accessibility text sizes, where that one cuts a long choice: there the closed menu writes the chosen
+/// one out whole, over more lines. VoiceOver reads the title, then the choice, in both.
+struct WrappingMenuPicker<Value: Hashable, Choices: View>: View {
+    let title: String
+    /// The chosen one's words, as the closed menu shows them.
+    let chosen: String
+    @Binding var selection: Value
+    @ViewBuilder var choices: Choices
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            wrapping
+        } else {
+            Picker(title, selection: $selection) { choices }.pickerStyle(.menu).tint(Theme.textPrimary).frame(minHeight: 44)
+        }
+    }
+
+    private var wrapping: some View {
+        Menu {
+            Picker(title, selection: $selection) { choices }.pickerStyle(.inline).labelsHidden()
+        } label: {
+            HStack(spacing: 6) {
+                Text(chosen).themeText(.value, color: Theme.textPrimary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(Theme.textSecondary)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .opacity(isEnabled ? 1 : 0.5)
+        }
+        .accessibilityLabel(title)
+        .accessibilityValue(chosen)
+    }
+}
+
+/// Side by side while the text is normal, one under the other at the accessibility sizes, where a shared row would cut the words.
+struct RowOrStack<Content: View>: View {
+    var alignment: VerticalAlignment = .center
+    var spacing: CGFloat = 12
+    @ViewBuilder var content: Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: spacing)) : AnyLayout(HStackLayout(alignment: alignment, spacing: spacing))
+        layout { content }
+    }
+}
+
 /// Loading, failed (with Try again) and loaded states of a card that reads one thing.
 struct CardLoadView<Value: Equatable, Content: View>: View {
     let model: SettingsCardModel<Value>

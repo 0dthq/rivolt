@@ -74,8 +74,8 @@ final class ChargeInsightsTests: XCTestCase {
     }
 
     func testThePricePerKwhIsAnEstimateWhenTheCostIs() throws {
-        XCTAssertEqual(ChargeInsights.costPerKwh(try charge(energy: 40, cost: 0, source: "home_rate", estimated: 5.2)), "~$0.130/kWh")
-        XCTAssertEqual(ChargeInsights.costPerKwh(try charge(energy: 40, cost: 5.2, source: "network_estimate")), "~$0.130/kWh")
+        XCTAssertEqual(ChargeInsights.costPerKwh(try charge(energy: 40, cost: 0, source: "home_rate", estimated: 5.2)), "$0.130/kWh")
+        XCTAssertEqual(ChargeInsights.costPerKwh(try charge(energy: 40, cost: 5.2, source: "network_estimate")), "$0.130/kWh")
         XCTAssertNil(ChargeInsights.costPerKwh(try charge(energy: 40, cost: 0, source: "user")), "free")
         XCTAssertNil(ChargeInsights.costPerKwh(try charge(energy: 40, cost: 0, source: "unknown")))
         XCTAssertNil(ChargeInsights.costPerKwh(try charge(energy: 0, cost: 5, source: "rivian")))
@@ -221,7 +221,7 @@ final class ChargeInsightsTests: XCTestCase {
 
     func testAnEstimatedPriceReadsAsOneInEveryRow() throws {
         let c = try charge(energy: 40, cost: 0, source: "home_rate", estimated: 6.0)
-        XCTAssertEqual(ChargeInsights.costPerMile(c, miles: 100, metric: false), "~$0.060/mi")
+        XCTAssertEqual(ChargeInsights.costPerMile(c, miles: 100, metric: false), "$0.060/mi")
         XCTAssertNil(ChargeInsights.costPerMile(try charge(cost: 0, source: "unknown"), miles: 100, metric: false))
         XCTAssertNil(ChargeInsights.costPerMile(try charge(cost: 5, source: "rivian"), miles: 0, metric: false))
     }

@@ -162,6 +162,16 @@ final class MoneyLogicTests: XCTestCase {
         XCTAssertEqual(MoneyLogic.shortDay(try XCTUnwrap(st.partialFrom), calendar: chicago()), "Sep 3")
     }
 
+    func testTheUnpricedLineSaysWhatHomeWouldHaveCostPlainly() throws {
+        let m = try edited(LedgerMonth.self, "ledger_monthly") { o in
+            var s = o["spend"] as! [String: Any]
+            s["unpriced_home_rate_estimate"] = 2.11
+            o["spend"] = s
+        }
+        let st = MoneyStatement(month: m, months: [], previous: nil, toConfirm: nil, now: .now, calendar: chicago(), metric: false)
+        XCTAssertEqual(st.issues.first { $0.text.hasPrefix("Not included") }?.text, "Not included: 1 unpriced session (16.2 kWh), $2.11 if charged at home")
+    }
+
     func testZeroSpendSaysWhyAndPointsAtTheHomeRate() throws {
         let m = try edited(LedgerMonth.self, "ledger_monthly") { o in
             var s = o["spend"] as! [String: Any]
@@ -613,7 +623,7 @@ private final class MoneyStub: URLProtocol {
     nonisolated(unsafe) static var respond: (String) -> (Int, Data) = { _ in (500, Data()) }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request.patient }
 
     override func startLoading() {
         let path = request.url.map { $0.path + ($0.query.map { "?" + $0 } ?? "") } ?? ""

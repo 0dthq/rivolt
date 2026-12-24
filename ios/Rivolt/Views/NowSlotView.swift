@@ -70,20 +70,18 @@ struct NowSlotView: View {
         let all = NowSlotModel.estimatedHeading(stats)
         return VStack(alignment: .leading, spacing: 8) {
             if all { Text("Estimated so far").themeText(.label).accessibilityIdentifier("now-slot-estimated") }
-            LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading)], alignment: .leading, spacing: 8) {
-                ForEach(stats, id: \.label) { s in
-                    let mark = !all && s.estimated && s.label != "Cost so far" ? "est." : nil
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(s.label).themeText(.label)
-                        (Text(s.value).foregroundColor(Theme.textPrimary)
-                            + Text(mark.map { " \($0)" } ?? "").font(Theme.sans(ThemeTokens.typeCaption, .regular, relativeTo: .caption)).foregroundColor(Theme.textTertiary))
-                            .font(Theme.sans(ThemeTokens.typeValue, .semibold, relativeTo: .body)).monospacedDigit().lineLimit(2)
-                        if let note = s.note { Text(note).themeText(.caption, color: Theme.textTertiary) }
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("\(s.label), \(s.estimated ? "estimated " : "")\(SpokenText.words(s.value))\(s.note.map { ", \($0)" } ?? "")")
-                    .accessibilityIdentifier("now-slot-row-\(s.label)")
+            PairGrid(items: stats, spacing: 8) { s in
+                let mark = !all && s.estimated && s.label != "Cost so far" ? "est." : nil
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(s.label).themeText(.label)
+                    (Text(s.value).foregroundColor(Theme.textPrimary)
+                        + Text(mark.map { " \($0)" } ?? "").font(Theme.sans(ThemeTokens.typeCaption, .regular, relativeTo: .caption)).foregroundColor(Theme.textTertiary))
+                        .font(Theme.sans(ThemeTokens.typeValue, .semibold, relativeTo: .body)).monospacedDigit().lineLimit(2)
+                    if let note = s.note { Text(note).themeText(.caption, color: Theme.textTertiary) }
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(s.label), \(s.estimated ? "estimated " : "")\(SpokenText.words(s.value))\(s.note.map { ", \($0)" } ?? "")")
+                .accessibilityIdentifier("now-slot-row-\(s.label)")
             }
         }
     }
@@ -93,19 +91,17 @@ struct NowSlotView: View {
         let all = NowSlotModel.estimatedHeading(stats)
         return VStack(alignment: .leading, spacing: 8) {
             if all { Text("Estimated so far").themeText(.label).accessibilityIdentifier("now-slot-estimated") }
-            LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading)], alignment: .leading, spacing: 12) {
-                ForEach(stats, id: \.label) { s in
-                    let mark = !all && s.estimated && s.label != "Cost so far" ? "est." : nil
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(s.label).themeText(.label)
-                        (Text(s.value).foregroundColor(Theme.textPrimary)
-                            + Text(mark.map { " \($0)" } ?? "").font(Theme.sans(ThemeTokens.typeCaption, .regular, relativeTo: .caption)).foregroundColor(Theme.textTertiary))
-                            .themeText(.title).lineLimit(2).minimumScaleFactor(0.7)
-                        if let note = s.note { Text(note).themeText(.caption, color: Theme.textTertiary) }
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("\(s.label), \(s.estimated ? "estimated " : "")\(SpokenText.words(s.value))\(s.note.map { ", \($0)" } ?? "")")
+            PairGrid(items: stats, spacing: 12) { s in
+                let mark = !all && s.estimated && s.label != "Cost so far" ? "est." : nil
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(s.label).themeText(.label)
+                    (Text(s.value).foregroundColor(Theme.textPrimary)
+                        + Text(mark.map { " \($0)" } ?? "").font(Theme.sans(ThemeTokens.typeCaption, .regular, relativeTo: .caption)).foregroundColor(Theme.textTertiary))
+                        .themeText(.title).lineLimit(2).minimumScaleFactor(0.7)
+                    if let note = s.note { Text(note).themeText(.caption, color: Theme.textTertiary) }
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(s.label), \(s.estimated ? "estimated " : "")\(SpokenText.words(s.value))\(s.note.map { ", \($0)" } ?? "")")
             }
         }
     }
