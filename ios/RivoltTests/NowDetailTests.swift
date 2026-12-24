@@ -247,6 +247,6 @@ final class NowDetailTests: XCTestCase {
         XCTAssertNil(NowFormat.liveCostText(nil, place: "Home"), "no home rate: no price will come, so no row")
         XCTAssertNil(NowFormat.liveCostText(nil, place: nil))
         XCTAssertEqual(NowFormat.liveCostText(.free, place: "Fast"), "Free")
-        XCTAssertEqual(NowFormat.liveCostText(.estimate(amount: 3.42, currency: "USD"), place: "Home")?.contains("estimate"), true)
+        XCTAssertEqual(NowFormat.liveCostText(.estimate(amount: 3.42, currency: "USD"), place: "Home"), "$3.42")
     }
 }
