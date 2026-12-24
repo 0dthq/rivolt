@@ -4,6 +4,9 @@ name: pr-closed-cancel
 # tests the merged result. Without this they ran to the end (#2801's iOS run held four macOS runners for half an hour after the merge).
 # Cancels every pull_request run of the PR's head branch that is queued or running, from any workflow. Same-repo branches only: a fork
 # PR's token cannot cancel runs.
+# One run is kept: the full iOS run (label full-ci) of a merged PR's last commit. A PR can merge on iOS jobs passed on a maintainer's Mac while
+# GitHub's are still going, and the TestFlight check (.github/ci/ios-main-green.sh) then needs that run to finish: a job stopped during its
+# tests counts as not passed. (#2941: this cleanup stopped a job of run 51497017312, and the release waited an hour for its rerun.)
 on:
   pull_request:
     types: [closed]
@@ -25,12 +28,14 @@ jobs:
           BRANCH: ${{ github.event.pull_request.head.ref }}
           PR: ${{ github.event.pull_request.number }}
           SELF: ${{ github.run_id }}
+          # The merged PR's head when it had the full-ci label, else empty: nothing is kept.
+          KEEP_IOS_SHA: ${{ github.event.pull_request.merged && contains(github.event.pull_request.labels.*.name, 'full-ci') && github.event.pull_request.head.sha || '' }}
         run: |
           set -euo pipefail
           n=0
           for status in queued in_progress waiting pending requested; do
             ids=$(gh api -X GET "repos/$REPO/actions/runs" -f event=pull_request -f branch="$BRANCH" -f status="$status" -f per_page=100 \
-              --jq ".workflow_runs[] | select(.id != $SELF) | select((.pull_requests | length) == 0 or any(.pull_requests[]; .number == $PR)) | .id")
+              --jq ".workflow_runs[] | select(.id != $SELF) | select((.path == \".github/workflows/ios.yml\" and .head_sha == \"$KEEP_IOS_SHA\") | not) | select((.pull_requests | length) == 0 or any(.pull_requests[]; .number == $PR)) | .id")
             for id in $ids; do
               echo "cancelling run $id ($status)"
               gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null || echo "  could not cancel $id (already finished?)"
