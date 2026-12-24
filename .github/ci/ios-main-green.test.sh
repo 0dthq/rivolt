@@ -69,7 +69,8 @@ on=w case_ "a changed ios.yml falls back to main" "$m_wf" 1 "$none" "$(pr 8 "$p"
 on=s case_ "a changed ios-ci.sh falls back to main" "$m_sh" 1 "$none" "$(pr 8 "$p")"
 case_ "the fallback passes on main's green run" "$m_ios" 0 "on main.*runs/9" "$(pr 8 "$p")" "$(run 9 "$m_ios" push completed success)"
 case_ "an unmerged branch with the same files does not count" "$m" 1 "$none" "$(pr 8 "$u")"
-case_ "a red PR run does not count" "$m" 1 "$none" "$(pr 8 "$p" failure)"
+jobs 10 "$unit" "$build" "$plan" "$rest" "$(job tools failure ubuntu-latest)"
+case_ "a red PR run does not count" "$m" 1 "$none" "$(pr 10 "$p" failure)"
 on=$c3 case_ "a tag on the PR's head, not merged, does not count" "$p" 1 "$none" "$(pr 8 "$p")"
 case_ "a change on main that was reverted falls back to main" "$m_rev" 1 "$none" "$(pr 8 "$m_ios")"
 case_ "a tag on the PR's head after its merge does not count" "$p2" 1 "$none" "$(pr 8 "$p2")"
@@ -92,4 +93,36 @@ full 28; jq '.total_count += 1' "$t/jobs/28.json" >"$t/j" && mv "$t/j" "$t/jobs/
 case_ "a jobs answer that is not complete does not count" "$m" 1 "$none" "$(pr 28 "$p")"
 jobs 24 "$unit" "$build" "$plan" "$rest" "$(job "ui-tests (plan-small)" failure)"
 case_ "a red small-phone group on main does not hold a release" "$c3" 0 "runs/24" "$(run 24 "$c3" push completed failure)"
+
+# Local passes: local/<job> statuses on the PR's head, for a job GitHub never ran. Run 22: rest was cancelled, the others passed.
+st() { # id job state [creator type]
+  printf '{"id":%s,"context":"local/%s","state":"%s","creator":{"type":"%s"}}' "$1" "$2" "$3" "${4:-User}"
+}
+statuses() { local sha=$1 IFS=,; shift; printf '[%s]' "$*" >"$t/jobs/status-$sha.json"; }
+R="ui-tests (rest)"
+statuses "$p" "$(st 2 "$R" success)" "$(st 1 "$R" pending)"
+case_ "a local pass on the head counts for a cancelled job" "$m" 0 "maintainer.*: ui-tests (rest)$" "$(pr 22 "$p" cancelled)"
+case_ "but not for a skipped build-test it does not name" "$m" 1 "$none" "$(pr 21 "$p" cancelled)"
+statuses "$p" "$(st 2 build-test success)"
+case_ "a local pass counts for a skipped job" "$m" 0 "maintainer.*: build-test$" "$(pr 21 "$p" cancelled)"
+for s in pending failure error; do
+  statuses "$p" "$(st 1 "$R" success)" "$(st 2 "$R" $s)"
+  case_ "a local pass followed by $s does not count" "$m" 1 "$none" "$(pr 22 "$p" cancelled)"
+done
+statuses "$p" "$(st 1 "$R" success Bot)"
+case_ "a status posted by a workflow does not count" "$m" 1 "$none" "$(pr 22 "$p" cancelled)"
+statuses "$p"; statuses "$m" "$(st 1 "$R" success)"
+case_ "a local pass on another commit does not count" "$m" 1 "$none" "$(pr 22 "$p" cancelled)"
+statuses "$p" "$(st 1 "$R" success)" "$(st 2 'ui-tests (${{ matrix.shard }})' success)"
+jobs 30 "$unit" "$build" "$plan" "$(job "$R" failure)"
+case_ "a local pass does not override a job that failed on GitHub" "$m" 1 "$none" "$(pr 30 "$p" failure)"
+case_ "nor one that failed in the head's other run" "$m" 1 "$none" "$(pr 22 "$p" cancelled)" "$(pr 30 "$p" failure)"
+jobs 31 "$unit" "$build" "$plan" "$(job "$R" timed_out)"
+case_ "nor one that timed out on GitHub" "$m" 1 "$none" "$(pr 31 "$p" failure)"
+case_ "nor one that failed in a run that is being run again" "$m" 1 "$none" "$(pr 22 "$p" cancelled)" "$(run 30 "$p" pull_request in_progress "")"
+jobs 32 "$unit" "$build" "$plan" "$(job "$R" cancelled)"
+case_ "nor one that was cancelled on a Mac (its time limit)" "$m" 1 "$none" "$(pr 32 "$p" cancelled)"
+case_ "a run that has not finished does not count" "$m" 1 "$none" "$(run 8 "$p" pull_request in_progress "")"
+case_ "a job that failed and then passed on GitHub counts" "$m" 0 "runs/8" "$(pr 30 "$p" failure)" "$(pr 8 "$p")"
+case_ "no local pass helps on main's own run" "$m" 1 "$none" "$(run 22 "$m" push completed cancelled)"
 exit $fail
