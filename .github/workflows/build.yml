@@ -314,7 +314,7 @@ jobs:
 
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
         with:
-          version: v4.3.2
+          version: v4.3.3
 
       # chart-testing and kubeconform from their releases, checked against
       # pinned sha256s (helm/chart-testing-action failed in its own cosign
@@ -1735,7 +1735,7 @@ jobs:
       # missing variable or key fails this step, with no fallback.
       - name: Token for rivolt-infra (GitHub App)
         id: infra-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
           private-key: ${{ secrets.RIVOLT_INFRA_APP_KEY }}
@@ -1890,7 +1890,7 @@ jobs:
       - name: Token to read rivolt-infra (GitHub App)
         id: infra-read
         if: steps.kind.outputs.kind == 'final'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
           private-key: ${{ secrets.RIVOLT_INFRA_APP_KEY }}
@@ -2040,7 +2040,7 @@ jobs:
       # missing variable or key fails this step, with no fallback.
       - name: Token for rivolt-infra (GitHub App)
         id: infra-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
           private-key: ${{ secrets.RIVOLT_INFRA_APP_KEY }}
@@ -2137,7 +2137,7 @@ jobs:
         id: pr-token
         if: steps.cloudpin.outputs.pr_files != ''
         continue-on-error: true
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
           private-key: ${{ secrets.RIVOLT_INFRA_APP_KEY }}
@@ -2184,7 +2184,7 @@ jobs:
     steps:
       - name: Token for rivolt-infra (GitHub App)
         id: infra-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
           private-key: ${{ secrets.RIVOLT_INFRA_APP_KEY }}
@@ -2227,7 +2227,7 @@ jobs:
     steps:
       - name: Token for rivolt-infra (GitHub App)
         id: infra-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
           private-key: ${{ secrets.RIVOLT_INFRA_APP_KEY }}
