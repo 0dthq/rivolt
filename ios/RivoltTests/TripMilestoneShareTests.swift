@@ -88,7 +88,7 @@ final class TripMilestoneShareTests: XCTestCase {
         XCTAssertGreaterThan(d.estimatedCost ?? 0, 0)
         let on = MoneyShareCard.trip(d, includeCost: true, calendar: chicago(), metric: false)
         let stat = try XCTUnwrap(on.stats.first { $0.label == "Charging cost (estimate)" })
-        XCTAssertTrue(stat.value.hasPrefix("~$"), stat.value)
+        XCTAssertTrue(stat.value.hasPrefix("$"), stat.value)
         XCTAssertEqual(MoneyShareCard.trip(d, includeCost: false, calendar: chicago(), metric: false).stats.count, on.stats.count - 1)
     }
 

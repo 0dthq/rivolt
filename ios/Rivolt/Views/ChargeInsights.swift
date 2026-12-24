@@ -24,7 +24,7 @@ struct ChargeInsights: Equatable {
     var avgPowerKw: Double?
     /// Miles per kWh of the energy added, when both are known.
     var miPerKwh: Double?
-    /// "~0.150 USD/mi", priced per mile of range added; a "~" for an estimate.
+    /// "$0.150/mi", priced per mile of range added.
     var costPerMile: String?
     var finalState: String?
     var source: String?
@@ -110,50 +110,46 @@ struct ChargeInsights: Equatable {
     }
 
     /// The price per kWh from the charge's cost (billed or at your rate) or, failing that, its estimate; nil with no
-    /// price or no energy. A "~" says it is an estimate.
+    /// price or no energy.
     static func costPerKwh(_ charge: ActivityCharge) -> String? {
         guard charge.energyAddedKwh > 0 else { return nil }
         let amount: Double
         let currency: String
-        let estimate: Bool
         switch ActivityLogic.costLine(charge).tone {
         case .billed:
-            amount = charge.cost; currency = charge.currency; estimate = false
+            amount = charge.cost; currency = charge.currency
         case .estimate:
             if charge.cost > 0 { amount = charge.cost; currency = charge.currency } else {
                 amount = charge.estimatedCost ?? 0; currency = charge.estimatedCurrency ?? ""
             }
-            estimate = true
         case .free, .missing:
             return nil
         }
         guard amount > 0 else { return nil }
         let code = currency.count == 3 ? currency : "USD"
-        return "\(estimate ? "~" : "")\(NumberText.money(amount / charge.energyAddedKwh, code, digits: 3))/kWh"
+        return "\(NumberText.money(amount / charge.energyAddedKwh, code, digits: 3))/kWh"
     }
 
     /// The cost (billed, or the estimate) over the range the charge added, in the phone's distance unit; nil with no
-    /// price or no miles. A "~" says it is an estimate, as the Money tab's "~$x (estimate)".
+    /// price or no miles.
     static func costPerMile(_ charge: ActivityCharge, miles: Double, metric: Bool = NowFormat.usesMetric) -> String? {
         guard miles > 0 else { return nil }
         let amount: Double
         let currency: String
-        let estimate: Bool
         switch ActivityLogic.costLine(charge).tone {
         case .billed:
-            amount = charge.cost; currency = charge.currency; estimate = false
+            amount = charge.cost; currency = charge.currency
         case .estimate:
             if charge.cost > 0 { amount = charge.cost; currency = charge.currency } else {
                 amount = charge.estimatedCost ?? 0; currency = charge.estimatedCurrency ?? ""
             }
-            estimate = true
         case .free, .missing:
             return nil
         }
         guard amount > 0 else { return nil }
         let code = currency.count == 3 ? currency : "USD"
         let distance = metric ? miles * 1.609344 : miles
-        return "\(estimate ? "~" : "")\(NumberText.money(amount / distance, code, digits: 3))/\(metric ? "km" : "mi")"
+        return "\(NumberText.money(amount / distance, code, digits: 3))/\(metric ? "km" : "mi")"
     }
 
     /// How the session ended, in the web's words (its `formatChargeState`); nil for none, and for a last snapshot that was

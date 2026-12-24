@@ -42,9 +42,8 @@ enum YearCardLogic {
         var rows = [MoneyShareCard.Stat(label: "Driven", value: "\(n0(miles * k)) \(dist)")]
         if let kwh = y.kwh, kwh > 0 { rows.append(.init(label: "kWh used driving", value: "\(n0(kwh)) kWh")) }
         if includeCost, let cost = y.cost {
-            let approx = cost.estimated ? "~" : ""
-            let perMile = (y.costPerMile ?? 0) > 0 ? " · \(approx)\(L.money((y.costPerMile ?? 0) / k, cost.currency, digits: 2))/\(dist)" : ""
-            rows.append(.init(label: cost.estimated ? "Cost (estimate)" : "Cost", value: "\(approx)\(L.money(cost.amount, cost.currency, digits: 0))\(perMile)"))
+            let perMile = (y.costPerMile ?? 0) > 0 ? " · \(L.money((y.costPerMile ?? 0) / k, cost.currency, digits: 2))/\(dist)" : ""
+            rows.append(.init(label: cost.estimated ? "Cost (estimate)" : "Cost", value: "\(L.money(cost.amount, cost.currency, digits: 0))\(perMile)"))
         }
         // The year's efficiency is an estimate by construction, so it always says so.
         if let e = y.efficiencyMiPerKwh, e > 0 { rows.append(.init(label: "Efficiency", value: "about \(L.fixed(e * k, 1)) \(dist)/kWh")) }

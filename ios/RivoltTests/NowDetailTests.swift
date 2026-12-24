@@ -81,7 +81,7 @@ final class NowDetailTests: XCTestCase {
         XCTAssertEqual(d.remaining, 2400)
         XCTAssertEqual(d.toTargetPct ?? 0, 16.6, accuracy: 0.01)
         XCTAssertEqual(d.cost, .estimate(amount: 0.9, currency: "USD"))
-        XCTAssertTrue(NowFormat.costText(try XCTUnwrap(d.cost)).hasSuffix("(estimate)"))
+        XCTAssertEqual(NowFormat.costText(try XCTUnwrap(d.cost)), "$0.90")
         XCTAssertTrue(d.haveLiveData)
     }
 

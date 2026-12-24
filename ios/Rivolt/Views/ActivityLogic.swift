@@ -108,19 +108,19 @@ enum ActivityLogic {
     /// A cost that follows from an estimated energy figure is an estimate too, unless it is free or has no price.
     static func costLine(_ c: ActivityCharge) -> ChargeCostLine {
         let line = baseCostLine(c)
-        if c.isEnergyEstimated, line.tone == .billed, !line.text.hasPrefix("~") {
-            return ChargeCostLine(text: "~\(line.text) (estimate)", tone: .estimate)
+        if c.isEnergyEstimated, line.tone == .billed {
+            return ChargeCostLine(text: line.text, tone: .estimate)
         }
         return line
     }
 
     private static func baseCostLine(_ c: ActivityCharge) -> ChargeCostLine {
         let money = NowFormat.money(c.cost, currency: usable(c.currency))
-        let est = ChargeCostLine(text: "~\(money) (estimate)", tone: .estimate)
+        let est = ChargeCostLine(text: money, tone: .estimate)
         let unpriced = ChargeCostLine(text: "Unpriced", tone: .missing)
         func estimatedField() -> ChargeCostLine {
             if let e = c.estimatedCost, e > 0 {
-                return ChargeCostLine(text: "~\(NowFormat.money(e, currency: usable(c.estimatedCurrency))) (estimate)", tone: .estimate)
+                return ChargeCostLine(text: NowFormat.money(e, currency: usable(c.estimatedCurrency)), tone: .estimate)
             }
             return unpriced
         }
@@ -195,7 +195,7 @@ extension ActivityLogic {
             : "\(NowFormat.oneDecimal(c.energyAddedKwh)) kilowatt hours added.")
         let line = costLine(c)
         switch line.tone {
-        case .estimate: parts.append("Cost about \(line.text.replacingOccurrences(of: "~", with: "").replacingOccurrences(of: " (estimate)", with: "")), an estimate.")
+        case .estimate: parts.append("Cost about \(line.text), an estimate.")
         case .billed: parts.append("Cost \(line.text).")
         case .free: parts.append("Free.")
         case .missing: parts.append("\(line.text).")
@@ -263,8 +263,8 @@ extension ActivityLogic {
             if d.energyUsedKwh > 0 { out.append(KpiTile(id: "energy", label: "Energy", value: f(d.energyUsedKwh, 1), unit: "kWh", hint: nil)) }
             if let c = d.estimatedCost, c > 0, let m = NowFormat.moneyIfKnown(c, currency: d.estimatedCurrency) {
                 var hint = "estimate"
-                if let p = d.estimatedPricePerKwh, p > 0 { hint = "at ~\(f(p, 3)) \(d.estimatedCurrency ?? "")/kWh from your most recent charge" }
-                out.append(KpiTile(id: "cost", label: "Cost", value: "~\(m)", unit: "", hint: hint))
+                if let p = d.estimatedPricePerKwh, p > 0 { hint = "at \(f(p, 3)) \(d.estimatedCurrency ?? "")/kWh from your most recent charge" }
+                out.append(KpiTile(id: "cost", label: "Cost", value: m, unit: "", hint: hint))
             }
             if let e = efficiency(d) {
                 out.append(KpiTile(id: "efficiency", label: "Efficiency", value: f(e * k, 2), unit: metric ? "km/kWh" : "mi/kWh", hint: nil))
@@ -286,7 +286,7 @@ extension ActivityLogic {
         let line = costLine(c)
         switch line.tone {
         case .missing: out.append(KpiTile(id: "cost", label: "Cost", value: "—", unit: "", hint: line.text == "Unpriced" ? "price unknown" : line.text))
-        case .estimate: out.append(KpiTile(id: "cost", label: "Cost", value: line.text.replacingOccurrences(of: " (estimate)", with: ""), unit: "", hint: "estimate"))
+        case .estimate: out.append(KpiTile(id: "cost", label: "Cost", value: line.text, unit: "", hint: "estimate"))
         case .free: out.append(KpiTile(id: "cost", label: "Cost", value: "Free", unit: "", hint: nil))
         case .billed: out.append(KpiTile(id: "cost", label: "Cost", value: line.text, unit: "", hint: c.costSourceEffective == "rivian" ? "billed" : "your rate"))
         }
