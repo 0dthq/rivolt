@@ -4,7 +4,7 @@
 #   .github/ci/ios-main-green.sh SHA
 #
 # One full run is enough. Either of these passes:
-#   1. The merged PR's own full run (label full-ci): SHA is on main, the PR head is an ancestor of it, ios/, ios.yml and scripts/ios-ci.sh are
+#   1. The merged PR's own full run (label full-ci): SHA is on main's first-parent line, the PR head is an ancestor of it, ios/, ios.yml and scripts/ios-ci.sh are
 #      byte-identical in both, and no other commit since touched them. The last part matters because a PR run checks out the PR merged with
 #      main, not the head it is listed under: a change on main that was later reverted would have been in the run and not in SHA.
 #   2. A run on main (a push or a manual run) for a commit with the same ios/ tree. Matching the tree, not the commit: ios.yml only runs for
@@ -51,7 +51,9 @@ same_suite() {
 }
 
 if [ -n "${PR_RUNS_JSON:-}" ]; then pr_runs=$(cat "$PR_RUNS_JSON"); else pr_runs=$(runs_api -f event=pull_request -f status=success); fi
-on_main=0; git merge-base --is-ancestor "$sha" "$main_ref" 2>/dev/null && on_main=1
+# On main's own line of commits, not just somewhere in its history: a merged PR's head is in the history too, and the run listed under it
+# tested more than it holds (the merge with main). No grep -q: under pipefail its early exit can read as a miss.
+on_main=0; git rev-list --first-parent "$main_ref" | grep -xF "$(git rev-parse "$sha^{commit}")" >/dev/null && on_main=1
 while IFS=$'\t' read -r id head url; do
   [ -n "$id" ] && [ "$on_main" = 1 ] || continue
   git merge-base --is-ancestor "$head" "$sha" 2>/dev/null || continue   # merged, and in this app's history

@@ -16,6 +16,12 @@ git merge -q --no-ff -m merge pr; m=$(git rev-parse HEAD)        # what gets tag
 echo z >web.txt; m2=$(save "web only, after the merge")
 echo 4 >ios/a; m_ios=$(save "ios/ changed after the merge")
 echo 5 >ios/a; save "main's ios/ change" >/dev/null; echo 4 >ios/a; echo q >web.txt; m_rev=$(save "and its revert")
+merge_pr() { # branch: a PR from here with one new ios/ file; its head
+  git checkout -q -b "$1"; echo 1 >"ios/$1"; save "$1"; git checkout -q main
+}
+p2=$(merge_pr p2); echo 6 >ios/a; save "main's ios/ change" >/dev/null; git merge -q --no-ff -m merge p2
+p3=$(merge_pr p3); echo 7 >ios/a; save "another" >/dev/null; echo 6 >ios/a; save "and its revert" >/dev/null
+git merge -q --no-ff -m merge p3; m3=$(git rev-parse HEAD)
 git checkout -q -b w "$m"; echo w2 >.github/workflows/ios.yml; m_wf=$(save "ios.yml changed after the merge")
 git checkout -q -b s "$m"; echo s2 >scripts/ios-ci.sh; m_sh=$(save "ios-ci.sh changed after the merge")
 git checkout -q -b open "$c3"; echo 3 >ios/a; u=$(save "same files, never merged")
@@ -66,6 +72,8 @@ case_ "an unmerged branch with the same files does not count" "$m" 1 "$none" "$(
 case_ "a red PR run does not count" "$m" 1 "$none" "$(pr 8 "$p" failure)"
 on=$c3 case_ "a tag on the PR's head, not merged, does not count" "$p" 1 "$none" "$(pr 8 "$p")"
 case_ "a change on main that was reverted falls back to main" "$m_rev" 1 "$none" "$(pr 8 "$m_ios")"
+case_ "a tag on the PR's head after its merge does not count" "$p2" 1 "$none" "$(pr 8 "$p2")"
+case_ "a change reverted on main before the merge falls back to main" "$m3" 1 "$none" "$(pr 8 "$p3")"
 jobs 20 "$unit" "$build" "$(job 'ui-tests (${{ matrix.shard }})' skipped xcode-27 "")"
 case_ "a run whose UI groups were skipped does not count" "$m" 1 "$none" "$(pr 20 "$p")"
 jobs 21 "$unit" "$(job build-test skipped xcode-27 "")" "$plan" "$rest"
