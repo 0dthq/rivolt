@@ -13,13 +13,14 @@
 # job GitHub skipped, or cancelled before it got a Mac, also passes when the newest "local/<job>" status on the PR head itself is success:
 # scripts/ios-ci-local.sh runs the workflow's own steps for that head on a maintainer's Mac and posts it. GitHub lets only accounts that can
 # write to the repo post a status, and one posted by a bot or a workflow does not count. A job that started on GitHub and failed, timed out or was
-# cancelled still fails here, also when a later try never started, until it passes there. The small-phone
+# cancelled still fails here, also when a later try never started, until it passes there. One exception: a UI group our own workflows stopped
+# (pr-closed-cancel.yml, when the PR merged) before its first test had started counts as never run; see stopped_by_us. The small-phone
 # group, ui-tests (plan-small), repeats tests of the other groups and does not hold a release; screenshots and appstore are not part of the suite.
 # When neither passes it fails, naming the main run to look at. A red run turns green by re-running its failed jobs (Actions: Re-run failed
 # jobs); then run the TestFlight job again.
 #
 # Env: GH_REPO (owner/name) and GH_TOKEN for the API. For the tests, files instead of the API: RUNS_JSON (main's runs), PR_RUNS_JSON (PR runs)
-# and JOBS_DIR (<run id>.json, a run's jobs, and status-<sha>.json, a commit's statuses); MAIN_REF instead of origin/main.
+# and JOBS_DIR (<run id>.json, a run's jobs; status-<sha>.json, a commit's statuses; notes-<job id>.json and log-<job id>.txt, a job's annotations and log); MAIN_REF instead of origin/main.
 set -euo pipefail
 
 sha=${1:?usage: ios-main-green.sh SHA}
@@ -60,17 +61,50 @@ statuses_of() {
   if [ -n "${JOBS_DIR:-}" ]; then cat "$JOBS_DIR/status-$1.json" 2>/dev/null || echo '[]'; else gh api -X GET "repos/$GH_REPO/commits/$1/statuses" -f per_page=100; fi
 }
 
+notes_of() {
+  if [ -n "${JOBS_DIR:-}" ]; then cat "$JOBS_DIR/notes-$1.json" 2>/dev/null; else gh api -X GET "repos/$GH_REPO/check-runs/$1/annotations" -f per_page=100; fi
+}
+
+# curl, not gh: newer versions of gh refuse to print a log with terminal colours in it. The token is not sent on to where the log is stored.
+log_of() {
+  if [ -n "${JOBS_DIR:-}" ]; then cat "$JOBS_DIR/log-$1.txt" 2>/dev/null; else
+    curl -sSfL --retry 3 --max-time 60 -H @<(printf 'Authorization: Bearer %s' "$GH_TOKEN") "https://api.github.com/repos/$GH_REPO/actions/jobs/$1/logs"; fi
+}
+
+# Of the job tries $1, the ids of the UI groups that got a Mac and were cancelled by our own workflows before a test had started. That is:
+# GitHub's annotations say the run was canceled by @github-actions[bot] and hold nothing else than what follows from that (a time limit, a
+# person's cancel and a failed test's warning each have a text of their own); no step had failed before the one that was cut off; and the log
+# goes from the UI step to the cancel without "Writing result bundle at path:", which xcodebuild prints when the tests start. A group stopped
+# during its tests can hide failures: scripts/ios-ci.sh reports them only when the whole first pass ends. What cannot be read is left out.
+stopped_by_us() {
+  local id ids notes log out=""
+  ids=$(jq -r '.[] | select(.conclusion == "cancelled" and (.runner_name // "") != "" and (.name | startswith("ui-tests (")))
+    | ((.steps // []) | sort_by(.number)) as $s | ([$s[].conclusion] | index("cancelled")) as $cut
+    | select($cut != null and all($s[:$cut][]; .conclusion == "success" or .conclusion == "skipped")
+        and all($s[$cut + 1:][]; .conclusion != "failure" or (.name | startswith("Test summary")))) | .id' <<<"$1") || return 1
+  for id in $ids; do
+    notes=$(notes_of "$id") || continue
+    jq -e 'type == "array" and length < 100 and any(.[]; .message == "The run was canceled by @github-actions[bot].")
+      and all(.[]; .annotation_level == "notice" or .message == "The run was canceled by @github-actions[bot]."
+        or .message == "The operation was canceled." or (.message | test("^Process completed with exit code [0-9]+\\.$")))' >/dev/null 2>&1 <<<"$notes" || continue
+    log=$(log_of "$id") || continue
+    [[ $log == *"Run scripts/ios-ci.sh ui-tests"*"The operation was canceled"* && $log != *"Writing result bundle at path:"* ]] || continue
+    out+="$id "
+  done
+  jq -cn --arg ids "$out" '$ids | split(" ") | map(select(. != "") | tonumber)'
+}
+
 # PR run $1 for head $2: each macOS job a release needs passed on GitHub or, when GitHub never ran it, here (see the top). Prints the jobs taken
 # from a local pass. No other job of the run may have failed.
 pr_suite_passed() {
-  local jobs tries statuses
-  jobs=$(jobs_of "$1") && tries=$(head_jobs "$2") && statuses=$(statuses_of "$2") || return 1
+  local jobs tries statuses stopped
+  jobs=$(jobs_of "$1") && tries=$(head_jobs "$2") && statuses=$(statuses_of "$2") && stopped=$(stopped_by_us "$tries") || return 1
   # As files: a long list does not fit in one argument on Linux.
-  jq -er --slurpfile t <(printf '%s' "$tries") --slurpfile s <(printf '%s' "$statuses") '
+  jq -er --argjson stopped "$stopped" --slurpfile t <(printf '%s' "$tries") --slurpfile s <(printf '%s' "$statuses") '
     $t[0] as $tries | $s[0] as $statuses |
     def exempt: .name | IN("screenshots", "appstore", "ui-tests (plan-small)");
     # Cancelled with a Mac: it started, and GitHub also calls a job cancelled that hung until its time limit.
-    def ran: .conclusion != null and .conclusion != "skipped" and (.conclusion != "cancelled" or (.runner_name // "") != "");
+    def ran: .conclusion != null and .conclusion != "skipped" and (.conclusion != "cancelled" or ((.runner_name // "") != "" and (.id | IN($stopped[]) | not)));
     def locally: ("local/" + .) as $c
       | ([$statuses[] | select(.context == $c)] | max_by(.id)) as $s | $s.state == "success" and $s.creator.type == "User";
     # The newest try that ran decides; only when none did, the local status.

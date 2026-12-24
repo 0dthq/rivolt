@@ -55,6 +55,7 @@ jobs:
       contents: read
       actions: read
       statuses: read   # local/<job> passes on the PR's head
+      checks: read     # who cancelled a job: its annotations
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
