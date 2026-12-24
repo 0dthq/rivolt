@@ -122,6 +122,33 @@ case_ "nor one that timed out on GitHub" "$m" 1 "$none" "$(pr 31 "$p" failure)"
 case_ "nor one that failed in a run that is being run again" "$m" 1 "$none" "$(pr 22 "$p" cancelled)" "$(run 30 "$p" pull_request in_progress "")"
 jobs 32 "$unit" "$build" "$plan" "$(job "$R" cancelled)"
 case_ "nor one that was cancelled on a Mac (its time limit)" "$m" 1 "$none" "$(pr 32 "$p" cancelled)"
+
+# Run 33: rest (job 330) was cancelled on a Mac. cut: its steps' conclusions; notes: its annotations.
+cut() {
+  jobs 33 "$unit" "$build" "$plan" "$(job "$R" cancelled | jq -c --arg s "$*" '. + {id: 330, steps: [$s | split(" ") | to_entries[]
+    | {number: .key, conclusion: .value, name: (["Set up job", "Generate the Xcode project", "UI tests", "Test summary (fail if no tests ran)", "Upload the result bundle"][.key])}]}')"
+}
+notes() { printf '%s\n' "$@" | jq -R '{annotation_level: "failure", message: .}' | jq -s . >"$t/jobs/notes-330.json"; }
+us="The run was canceled by @github-actions[bot]." op="The operation was canceled." ex="Process completed with exit code 1."
+cut success success cancelled failure skipped; notes "$us" "$ex" "$op"
+case_ "a local pass counts for a job our own cleanup stopped" "$m" 0 "maintainer.*: ui-tests (rest)$" "$(pr 33 "$p" cancelled)"
+case_ "but not when another run of the head failed it" "$m" 1 "$none" "$(pr 33 "$p" cancelled)" "$(pr 30 "$p" failure)"
+statuses "$p" "$(st 1 "$R" success)" "$(st 2 "$R" pending)"
+case_ "nor without a newest local pass" "$m" 1 "$none" "$(pr 33 "$p" cancelled)"
+statuses "$p" "$(st 1 "$R" success)"
+refused() { case_ "$1" "$m" 1 "$none" "$(pr 33 "$p" cancelled)"; }
+notes "The run was canceled by @someone." "$ex" "$op"; refused "a job a person cancelled stays refused"
+notes "The job has exceeded the maximum execution time of 65m0s"; refused "so does one that hit its time limit"
+notes "$us" "$op" "The job has exceeded the maximum execution time of 65m0s"; refused "also when our cleanup came too"
+notes "$us" "$op" "1 UI test(s) failed; running them once more on a fresh simulator: A/b"; refused "so does one with a failed test's warning"
+notes "$ex" "$op"; refused "so does one that does not say who cancelled"
+printf '{"message":"Not Found"}' >"$t/jobs/notes-330.json"; refused "so does one whose annotations are not a list"
+mv "$t/jobs/notes-330.json" "$t/gone"; refused "so does one whose annotations cannot be read"
+notes "$us" "$ex" "$op"
+cut success failure cancelled failure skipped; refused "so does one with a step that failed before the cancel"
+cut success success failure failure cancelled; refused "so does one whose tests had failed"
+cut success success cancelled skipped failure; refused "so does one where another step failed after it"
+jobs 33 "$unit" "$build" "$plan" "$(job "$R" cancelled | jq -c '. + {id: 330}')"; refused "so does one whose steps are not known"
 case_ "a run that has not finished does not count" "$m" 1 "$none" "$(run 8 "$p" pull_request in_progress "")"
 case_ "a job that failed and then passed on GitHub counts" "$m" 0 "runs/8" "$(pr 30 "$p" failure)" "$(pr 8 "$p")"
 case_ "no local pass helps on main's own run" "$m" 1 "$none" "$(run 22 "$m" push completed cancelled)"
