@@ -350,6 +350,8 @@ var notOwnerSide = map[string]string{
 	"api.upsertDriveRecap":         "user action (restore from backup)",
 	"api.upsertMilestone":          "user action (restore from backup)",
 	"api.upsertSavedTrip":          "user action (restore from backup)",
+	"api.setTripName":              "user action (names a trip)",
+	"api.upsertTripName":           "user action (restore from backup)",
 	"api.weeklyUnsub.post":         "user action (unsubscribe)",
 }
 
