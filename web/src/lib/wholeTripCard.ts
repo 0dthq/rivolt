@@ -1,5 +1,5 @@
 // The share card of a whole trip (design key whole_trip): the receipt image, with planned and actual time and arrival charge per day. It names no
-// place and carries no plan name, map or coordinate; distances are rounded to 5 and times to 5 minutes, as on the trip receipt. The total is
+// place and carries no trip or plan name, map or coordinate; distances are rounded to 5 and times to 5 minutes, as on the trip receipt. The total is
 // the sum of the days as shown, so the card adds up.
 import type { DistanceUnit } from "./preferences";
 import { hmin, type ReceiptLine, type ReceiptModel } from "./tripReceipt";

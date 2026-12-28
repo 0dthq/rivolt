@@ -43,8 +43,9 @@ function TripRow({ t, currency, unit }: { t: RoadTrip; currency: string; unit: "
   return (
     <Link to={wholeTripPath(t.trip_id)} className="flex items-baseline justify-between gap-3 hover:text-neutral-100">
       <span className="min-w-0">
-        <span className="block text-sm text-neutral-100">{tripDates(t.started_at, t.ended_at)}</span>
+        <span className="block text-sm text-neutral-100 [overflow-wrap:anywhere]">{t.name || tripDates(t.started_at, t.ended_at)}</span>
         <span className="block text-xs text-neutral-500">
+          {t.name && `${tripDates(t.started_at, t.ended_at)} · `}
           {tripDistance(t.miles, unit)} · {t.fast_sessions} fast {t.fast_sessions === 1 ? "charge" : "charges"}
           {t.unpriced_sessions > 0 && ` · ${t.unpriced_sessions} with no price`}
           {cost.estimated && t.cost > 0 && ` · ${cost.notes[0]}`}

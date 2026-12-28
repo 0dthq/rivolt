@@ -528,6 +528,7 @@ func OldestHistory(ctx context.Context, d *sql.DB, uid uuid.UUID) (time.Time, er
 		`(SELECT min(` + deletedBackupAt + `) FROM charges_deleted_backup WHERE user_id = $1)`,
 		`(SELECT min(` + cappedBackupAt + `) FROM charges_capped_backup WHERE user_id = $1)`,
 		`(SELECT min(started_at) FROM trip_plan_links WHERE user_id = $1)`,
+		`(SELECT min(started_at) FROM trip_names WHERE user_id = $1)`,
 		`(SELECT min(created_at) FROM push_notifications WHERE user_id = $1)`,
 		`(SELECT min(episode_started_at) FROM left_open_alerts WHERE user_id = $1)`,
 	}
@@ -557,6 +558,7 @@ func DeleteUserHistoryBefore(ctx context.Context, d *sql.DB, uid uuid.UUID, cuto
 		`DELETE FROM charges_deleted_backup WHERE user_id = $1 AND ` + deletedBackupAt + ` < $2`,
 		`DELETE FROM charges_capped_backup WHERE user_id = $1 AND ` + cappedBackupAt + ` < $2`,
 		`DELETE FROM trip_plan_links WHERE user_id = $1 AND started_at < $2`,
+		`DELETE FROM trip_names WHERE user_id = $1 AND started_at < $2`,
 		`DELETE FROM push_notifications WHERE user_id = $1 AND created_at < $2`,
 		`DELETE FROM left_open_alerts WHERE user_id = $1 AND episode_started_at < $2`,
 	} {

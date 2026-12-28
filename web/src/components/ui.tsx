@@ -102,7 +102,7 @@ export function PageHeader({
   return (
     <div data-span="full" data-ui-header data-ui-header-wrap={wrap ? "" : undefined} className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
       <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        <h1 className={`text-2xl font-semibold tracking-tight [overflow-wrap:anywhere] ${wrap ? "line-clamp-2" : ""}`}>{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-neutral-400">{subtitle}</p>}
       </div>
       {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}

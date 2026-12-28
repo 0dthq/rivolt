@@ -56,6 +56,8 @@ type Trip struct {
 	UnpricedSessions int                `json:"unpriced_sessions"`
 	EfficiencyMiKWh  *float64           `json:"efficiency_mi_per_kwh"`
 	Plan             *TripPlan          `json:"plan"`
+	// Name is what the user called the trip; empty: it goes by its dates. Not worked out here: the API sets it from the account.
+	Name string `json:"name,omitempty"`
 }
 
 // TripPlan links a saved planned trip. Always null in v1.

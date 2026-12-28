@@ -43,6 +43,8 @@ type wholeTripAPI struct {
 	// routes are the stored lines (precision-5 polylines) of the caller's drives, by id.
 	routes func(ctx context.Context, uid uuid.UUID, ids []string) (map[string]string, error)
 	pro    func(ctx context.Context, uid uuid.UUID) bool
+	// setName stores the caller's name for a trip; empty takes it away.
+	setName func(ctx context.Context, uid uuid.UUID, t ledger.Trip, name string) error
 }
 
 type planDayKey struct {
@@ -63,6 +65,9 @@ func newWholeTripAPI(d Deps, la ledgerAPI) *wholeTripAPI {
 		},
 		pro: func(ctx context.Context, uid uuid.UUID) bool {
 			return d.Entitlements == nil || d.Entitlements.Pro(ctx, uid)
+		},
+		setName: func(ctx context.Context, uid uuid.UUID, t ledger.Trip, name string) error {
+			return setTripName(ctx, d.DB, uid, t, name, la.now())
 		},
 	}
 	if d.Trips != nil {
@@ -137,51 +142,69 @@ type wholeTripResponse struct {
 	Days []wholeTripDay `json:"days"`
 }
 
-func (a *wholeTripAPI) get(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+// find is the trip the address names, what it was worked out from and the zone its days are in. When there is none, or the caller can't see it,
+// the answer is written and ok is false.
+func (a *wholeTripAPI) find(uid uuid.UUID, w http.ResponseWriter, r *http.Request) (trip ledger.WholeTrip, in ledger.Input, loc *time.Location, ok bool) {
 	p, ok := a.ledger.params(w, r, uid)
 	if !ok {
-		return
+		return trip, in, nil, false
 	}
 	id := chi.URLParam(r, "id")
 	driveID, isTrip := strings.CutPrefix(id, "trip_")
 	if !isTrip || !validDriveID(driveID) {
 		http.NotFound(w, r)
-		return
+		return trip, in, nil, false
 	}
 	start, err := a.driveStart(r.Context(), uid, driveID)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
-		return
+		return trip, in, nil, false
 	}
 	if err != nil {
 		a.fail(w, r, "drive", err)
-		return
+		return trip, in, nil, false
 	}
 	if !histwin.Allows(r.Context(), start) {
 		writeOutsideFreeWindow(w, r)
-		return
+		return trip, in, nil, false
 	}
 	cfg, err := a.ledger.config(r.Context(), uid)
 	if err != nil {
 		a.fail(w, r, "config", err)
-		return
+		return trip, in, nil, false
 	}
 	cfg.Billed = a.ledger.billed != nil && a.ledger.billed(uid)
 	cs, ds, err := a.ledger.load(r.Context(), uid, p.vehicleID, start.Add(-ledger.TripMaxParkedAway), start.Add(wholeTripSpan))
 	if err != nil {
 		a.fail(w, r, "load", err)
-		return
+		return trip, in, nil, false
 	}
-	in := ledger.WithBilled(ledger.Input{Charges: cs, Drives: ds, Config: cfg, Now: a.ledger.now()})
-	trip, ok := ledger.BuildWholeTrip(in, id, p.loc)
+	in = ledger.WithBilled(ledger.Input{Charges: cs, Drives: ds, Config: cfg, Now: a.ledger.now()})
+	trip, ok = ledger.BuildWholeTrip(in, id, p.loc)
 	if !ok {
 		http.NotFound(w, r)
-		return
+		return trip, in, nil, false
 	}
 	// The trip can have begun with a charge before that first drive.
 	if !histwin.Allows(r.Context(), trip.Trip.StartedAt) {
 		writeOutsideFreeWindow(w, r)
+		return trip, in, nil, false
+	}
+	return trip, in, p.loc, true
+}
+
+func (a *wholeTripAPI) get(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+	trip, in, loc, ok := a.find(uid, w, r)
+	if !ok {
 		return
+	}
+	if a.ledger.tripNames != nil {
+		names, err := a.ledger.tripNames(r.Context(), uid, trip.Trip.StartedAt, trip.Trip.EndedAt)
+		if err != nil {
+			a.fail(w, r, "name", err)
+			return
+		}
+		trip.Trip.Name = nameOf(trip.Trip, names)
 	}
 	out := wholeTripResponse{WholeTrip: trip}
 	status := planNone
@@ -192,7 +215,7 @@ func (a *wholeTripAPI) get(uid uuid.UUID, w http.ResponseWriter, r *http.Request
 		out.Days = append(out.Days, wholeTripDay{TripDay: d, PlanStatus: status, Plans: []wholeTripPlan{}})
 	}
 	if a.plans != nil && status != planLocked {
-		if err := a.attachPlans(r.Context(), uid, in, p.loc, &out); err != nil {
+		if err := a.attachPlans(r.Context(), uid, in, loc, &out); err != nil {
 			a.fail(w, r, "plans", err)
 			return
 		}

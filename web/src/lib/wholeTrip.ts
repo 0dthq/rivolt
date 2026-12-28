@@ -7,6 +7,7 @@ import { MI_PER_KM, type DistanceUnit } from "./preferences";
 
 export type RoadTrip = {
   trip_id: string;
+  name?: string; // what the user called it; absent: it goes by its dates
   vehicle_id: string; // the Rivian vehicle id
   started_at: string;
   ended_at: string;
@@ -69,6 +70,10 @@ export type WholeTrip = {
 };
 
 const zone = () => displayTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+// A trip's name in the account (at most this many characters, as the server allows); empty brings the dates back.
+export const TRIP_NAME_MAX = 80;
+export const renameTrip = (id: string, name: string) => api.put<{ name: string }>(`/api/ledger/trips/${encodeURIComponent(id)}/name`, { name });
 
 export const fetchWholeTrip = (id: string) => api.get<WholeTrip>(`/api/ledger/trips/${encodeURIComponent(id)}?tz=${encodeURIComponent(zone())}`);
 

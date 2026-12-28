@@ -65,12 +65,36 @@ func (a ledgerAPI) trips(uid uuid.UUID, w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	cfg.Billed = a.tripsBilled != nil && a.tripsBilled() && a.billed != nil && a.billed(uid)
-	cs, ds, err := a.load(r.Context(), uid, p.vehicleID, from.Add(-tripsPadding), to.Add(tripsPadding))
+	before, after := tripsPadding, tripsPadding
+	if a.tripsBilled != nil && a.tripsBilled() {
+		// As the whole-trip page loads: a long trip that runs past the period is the same trip, with the same figures and name, on both.
+		before, after = ledger.TripMaxParkedAway, wholeTripSpan
+	}
+	cs, ds, err := a.load(r.Context(), uid, p.vehicleID, from.Add(-before), to.Add(after))
 	if err != nil {
 		http.Error(w, "ledger: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 	out := ledger.BuildTrips(ledger.WithBilled(ledger.Input{Charges: cs, Drives: ds, Config: cfg, Now: a.now()}), from.UTC(), to.UTC(), p.loc)
+	if a.tripNames != nil && len(out.Trips) > 0 {
+		first, last := out.Trips[0].StartedAt, out.Trips[0].EndedAt
+		for _, t := range out.Trips {
+			if t.StartedAt.Before(first) {
+				first = t.StartedAt
+			}
+			if t.EndedAt.After(last) {
+				last = t.EndedAt
+			}
+		}
+		names, err := a.tripNames(r.Context(), uid, first, last)
+		if err != nil {
+			http.Error(w, "ledger: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		for i := range out.Trips {
+			out.Trips[i].Name = nameOf(out.Trips[i], names)
+		}
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 

@@ -1873,6 +1873,12 @@ func New(d Deps) http.Handler {
 			r.Route("/ledger", func(r chi.Router) {
 				la := newLedgerAPI(d.DB, d.Settings).withBilled(d.Flags, d.Settings)
 				la.tripsBilled = func() bool { return designPreviewOn(d, wholeTripKey) }
+				la.tripNames = func(ctx context.Context, uid uuid.UUID, from, to time.Time) ([]tripName, error) {
+					if d.DB == nil || !designPreviewOn(d, wholeTripKey) {
+						return nil, nil
+					}
+					return tripNamesIn(ctx, d.DB, uid, from, to)
+				}
 				r.Get("/enabled", withUser(handleLedgerEnabled))
 				r.With(win, freeVeh).Get("/monthly", withUser(la.monthly))
 				r.With(win, freeVeh).Get("/monthly.csv", withUser(la.statementCSV))
@@ -1882,6 +1888,7 @@ func New(d Deps) http.Handler {
 				if d.DB != nil {
 					wt := newWholeTripAPI(d, la)
 					r.With(requireDesignKeyMW(d, wholeTripKey), win, freeVeh).Get("/trips/{id}", withUser(wt.get))
+					r.With(requireDesignKeyMW(d, wholeTripKey), win, freeVeh, ls.user("trip-name-write", 30).Middleware).Put("/trips/{id}/name", withUser(wt.rename))
 				}
 				r.With(win, freeVeh).Get("/savings", withUser(la.savings))
 				r.With(win, freeVeh).Get("/coach", withUser(la.coach))
