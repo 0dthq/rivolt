@@ -769,14 +769,24 @@ export function TripRouteMap({
         const r = el.getBoundingClientRect();
         return Math.round(Math.min(Math.max(0, r.bottom - sheet.getBoundingClientRect().top), Math.max(0, el.clientHeight - 32)));
       };
-      // The radar strip is fixed on the sheet's edge (next-plan.css). Scrolled so far that the map's end is above that edge, it would lie over the page
-      // under the map and take its taps: then it is hidden.
+      // The radar strip is fixed on the sheet's edge (next-plan.css). Where the map isn't behind it (scrolled past the map, or not yet down to it with
+      // Edit open) it would lie over the page and take its taps: then it is hidden. Checked on every scroll and every size change (the page, the
+      // map, the sheet: a rotation, a dragged sheet, a form that opens above the map).
       const stripAway = () => {
         const sheet = fill ? document.querySelector("[data-plan-sheet]") : null;
-        el.parentElement?.toggleAttribute("data-strip-away", !!sheet && el.getBoundingClientRect().bottom < sheet.getBoundingClientRect().top - 12);
+        const edge = sheet?.getBoundingClientRect().top ?? 0;
+        const r = el.getBoundingClientRect();
+        el.parentElement?.toggleAttribute("data-strip-away", !!sheet && (r.bottom < edge - 12 || r.top > edge - 20 - scrubRoomRef.current));
       };
       window.addEventListener("scroll", stripAway, { passive: true });
-      cleanups.push(() => window.removeEventListener("scroll", stripAway));
+      window.addEventListener("resize", stripAway);
+      const roStrip = new ResizeObserver(stripAway);
+      for (const e of [document.body, el, document.querySelector("[data-plan-sheet]")]) if (e) roStrip.observe(e);
+      cleanups.push(() => {
+        window.removeEventListener("scroll", stripAway);
+        window.removeEventListener("resize", stripAway);
+        roStrip.disconnect();
+      });
       const liftCredits = () => {
         stripAway();
         el.style.setProperty("--plan-map-cover", `${sheetCover()}px`);

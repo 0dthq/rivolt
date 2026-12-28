@@ -212,7 +212,7 @@ for (const [name, view] of [["phone-393", { width: 393, height: 852 }], ["deskto
 }
 
 // The strip rides the sheet's edge, fixed on the screen. Scrolled past the map it lay over the page: at 393 px over "Get AI advice", which could not be
-// pressed there. Real wheel and mouse, no scrollIntoView: the button is brought to where the strip was.
+// pressed there. Real mouse clicks at the screen, no scrollIntoView: the button is brought to where the strip was.
 for (const o of [{ n: "forecast slider", keys: ["plan_forecast_map"] }, { n: "live radar legend", keys: [] }]) {
   test(`@webkit phone: scrolled past the map, the strip is not over the page's buttons · ${o.n}`, async ({ browser }, info) => {
     const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, colorScheme: "light" });
@@ -244,3 +244,62 @@ for (const o of [{ n: "forecast slider", keys: ["plan_forecast_map"] }, { n: "li
     await ctx.close();
   });
 }
+
+// With Edit open the form lies above the map, and the strip lay on the form: a tap on More options did nothing on a small phone.
+for (const view of [{ width: 375, height: 667 }, { width: 393, height: 852 }]) {
+  test(`@webkit phone: with Edit open the strip is not over the form · ${view.width}x${view.height}`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: view, colorScheme: "light" });
+    const page = await ctx.newPage();
+    await open(page, { keys: [] });
+    const strip = page.locator("[data-radar-label]");
+    await expect(strip).toBeVisible();
+    const s = (await strip.boundingBox())!;
+    await page.getByRole("button", { name: /Edit/ }).first().click();
+    const more = page.getByRole("button", { name: /More options/ });
+    await expect(more).toBeVisible();
+    const at = { x: s.x + 40, y: s.y + s.height / 2 };
+    if (view.width === 375) {
+      // More options brought to where the strip was, then a tap there.
+      const off = async () => { const b = (await more.boundingBox())!; return Math.round(b.y + b.height / 2 - at.y); };
+      await expect(async () => {
+        await page.evaluate((d) => window.scrollBy(0, d), await off());
+        expect(Math.abs(await off())).toBeLessThan(6);
+      }).toPass();
+      await page.mouse.click(at.x, at.y);
+    } else await more.click();
+    await expect(more).toHaveAttribute("aria-expanded", "true");
+    // The form's last options brought to where the strip was: a tap there meets the form.
+    await expect.poll(() => page.evaluate((p) => {
+      const form = document.querySelector("[data-plan-bar-body]")!;
+      window.scrollBy(0, form.getBoundingClientRect().bottom - p.y - 60);
+      return !!document.elementFromPoint(p.x, p.y)?.closest("[data-plan-bar-body]");
+    }, at)).toBe(true);
+    await expect(strip).toBeHidden();
+    await ctx.close();
+  });
+}
+
+// Turned to landscape, scrolled a little and turned back, with a map the person has moved (it is not framed again): the strip is back with the map.
+test("@webkit phone: turned and turned back, the strip follows the map without a scroll", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, colorScheme: "light" });
+  const page = await ctx.newPage();
+  await open(page, { keys: [] });
+  const strip = page.locator("[data-radar-label]");
+  await expect(strip).toBeVisible();
+  await page.mouse.move(200, 400);
+  await page.mouse.down();
+  await page.mouse.move(230, 420, { steps: 5 });
+  await page.mouse.up();
+  const overMap = () => page.evaluate(() => {
+    const l = document.querySelector("[data-trip-map] [data-radar-label]")!;
+    const r = l.getBoundingClientRect(), m = l.closest("[data-trip-map]")!.getBoundingClientRect();
+    return { shown: getComputedStyle(l).visibility === "visible", on: r.bottom <= m.bottom + 10 && r.top >= m.top - 10 };
+  });
+  await page.setViewportSize({ width: 852, height: 393 });
+  await expect.poll(async () => { const s = await overMap(); return s.shown === s.on; }).toBe(true);
+  await page.evaluate(() => window.scrollBy(0, 10));
+  await expect(strip).toBeHidden();
+  await page.setViewportSize({ width: 393, height: 852 });
+  await expect.poll(overMap).toEqual({ shown: true, on: true });
+  await ctx.close();
+});
