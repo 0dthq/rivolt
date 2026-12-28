@@ -254,6 +254,20 @@ test("more than 366 days is said in plain words, and nothing is asked", async ({
   await expect(page.getByTestId("trip-save")).toBeDisabled();
 });
 
+test("on a phone the save bar is one row: what is ticked beside Cancel and Save trip", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await setup(page, { list: LIST.filter((a) => a.id[0] !== "f") });
+  await page.goto("/activity/trips/new");
+  await days(page, "2026-10-03", "2026-10-04");
+  const text = page.getByTestId("trip-picked"), save = page.getByTestId("trip-save");
+  await expect(text).toHaveText("3 drives, 2 charges · 258 mi");
+  const t = (await text.boundingBox())!, c = (await page.getByRole("link", { name: "Cancel" }).boundingBox())!, s = (await save.boundingBox())!;
+  expect(t.x + t.width).toBeLessThanOrEqual(c.x);
+  expect(t.height).toBeLessThanOrEqual(s.height); // two lines of text at most, no taller than the buttons
+  expect(Math.abs(t.y + t.height / 2 - (s.y + s.height / 2))).toBeLessThan(2);
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "save-bar-phone.png") });
+});
+
 test("with two vehicles in these days, one is chosen", async ({ page }) => {
   const calls = await setup(page, { list: [...LIST.slice(0, 5), { ...act("drive", "x1", "2026-10-03T10:00:00Z", 30, { miles: 11 }), vehicle_id: "veh-sample-2" }] });
   await page.goto("/activity/trips/new");

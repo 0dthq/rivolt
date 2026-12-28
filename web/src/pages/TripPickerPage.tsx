@@ -168,13 +168,13 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
       })}
       <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-1 rounded-lg border border-neutral-800 bg-neutral-950 p-3 md:bottom-0">
         {save.isError && <SaveError error={save.error} />}
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <p role="status" className="text-sm tabular-nums text-neutral-300" data-testid="trip-picked">
-            {q.isError ? "The list isn't loaded" : !shown || picked.length === 0 ? "Nothing ticked" : `${pickedText(picked)} · ${tripDistance(drives.reduce((s, a) => s + (a.miles ?? 0), 0), distanceUnit)}`}
+        <div className="flex items-center justify-between gap-x-3">
+          <p role="status" className="min-w-0 text-sm tabular-nums text-neutral-300" data-testid="trip-picked">
+            {q.isError ? "The list isn't loaded" : !shown || picked.length === 0 ? "Nothing ticked" : <>{pickedText(picked)}<span className="max-sm:hidden"> · </span><span className="max-sm:block">{tripDistance(drives.reduce((s, a) => s + (a.miles ?? 0), 0), distanceUnit)}</span></>}
             {shown && charges.length > 0 && drives.length === 0 && <span className="block text-xs text-amber-300">Tick at least one drive.</span>}
             {tooMany && <span className="block text-xs text-amber-300">A road trip can hold at most {TRIP_MAX_ACTIVITIES} drives and charges. Untick some, or choose fewer days.</span>}
           </p>
-          <span className="flex gap-2">
+          <span className="flex shrink-0 gap-2">
             <Link to={cancel} className={`${BUTTON} inline-flex items-center text-neutral-300 hover:text-neutral-100`}>Cancel</Link>
             <button type="submit" disabled={!shown || drives.length === 0 || tooMany || save.isPending} data-testid="trip-save" className={`${BUTTON} bg-emerald-600 font-medium text-white hover:bg-emerald-500`}>{save.isPending ? "Saving" : "Save trip"}</button>
           </span>
