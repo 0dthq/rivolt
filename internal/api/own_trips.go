@@ -207,11 +207,52 @@ func ownTripID(s string) (uuid.UUID, bool) {
 	return id, err == nil
 }
 
-// ownTripsAPI writes own trips: POST /api/ledger/trips, PUT and DELETE /api/ledger/trips/{id}. Reading one is the whole-trip page's own route.
+// ownTripsAPI lists what can be picked (GET /api/ledger/activities) and writes own trips: POST /api/ledger/trips, PUT and DELETE /api/ledger/trips/{id}. Reading one is the whole-trip page's own route.
 // Only the grouping is ever written or removed: no drive or charge changes.
 type ownTripsAPI struct {
 	db     *sql.DB
 	ledger ledgerAPI
+}
+
+// activities serves GET /api/ledger/activities?from=&to=[&tz][&vehicle_id]: what can be picked for an own trip, by the day it began. from and to are
+// the first and last day (YYYY-MM-DD, both included).
+func (a ownTripsAPI) activities(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+	p, ok := a.ledger.params(w, r, uid)
+	if !ok {
+		return
+	}
+	from, err := time.ParseInLocation(time.DateOnly, r.URL.Query().Get("from"), p.loc)
+	last, err2 := time.ParseInLocation(time.DateOnly, r.URL.Query().Get("to"), p.loc)
+	if err != nil || err2 != nil || last.Before(from) {
+		http.Error(w, "from and to must be YYYY-MM-DD, from the first day to the last", http.StatusBadRequest)
+		return
+	}
+	to := last.AddDate(0, 0, 1)
+	if to.Sub(from) > tripsMaxRange {
+		http.Error(w, "a road trip covers at most 366 days", http.StatusBadRequest)
+		return
+	}
+	ctx := r.Context()
+	if !histwin.Allows(ctx, from) {
+		writeOutsideFreeWindow(w, r)
+		return
+	}
+	cfg, err := a.ledger.config(ctx, uid)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	cs, ds, err := a.ledger.load(ctx, uid, p.vehicleID, from.Add(-ledger.OwnTripPad), to.Add(ledger.OwnTripPad))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	own, err := ownTripsIn(ctx, a.db, uid, p.vehicleID, from.Add(-ledger.OwnTripPad), to.Add(ledger.OwnTripPad))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"activities": ledger.OwnActivities(ledger.Input{Charges: cs, Drives: ds, Config: cfg, Now: a.ledger.now(), Own: own}, from, to, p.loc)})
 }
 
 type ownTripTaken struct {

@@ -1901,6 +1901,7 @@ func New(d Deps) http.Handler {
 					ot := ownTripsAPI{db: d.DB, ledger: la}
 					ownWrites := ls.user("own-trip-write", 30).Middleware
 					ownKeys := chi.Chain(requireDesignKeyMW(d, wholeTripKey), requireDesignKeyMW(d, ownTripsKey))
+					r.With(ownKeys...).With(win, freeVeh).Get("/activities", withUser(ot.activities))
 					r.With(ownKeys...).With(win, freeVeh, ownWrites).Post("/trips", withUser(ot.create))
 					r.With(ownKeys...).With(win, freeVeh, ownWrites).Put("/trips/{id}", withUser(ot.update))
 					r.With(ownKeys...).With(ownWrites).Delete("/trips/{id}", withUser(ot.remove))
