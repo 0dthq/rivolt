@@ -11,9 +11,16 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/chargers"
 	"github.com/apohor/rivolt/internal/overnight"
 	"github.com/apohor/rivolt/internal/rivian"
 )
+
+func TestArchiveBackup_NotLoadedIsNotNoneListed(t *testing.T) {
+	if fc, err := archiveBackup(chargers.New(""))(context.Background(), 41, -100); err == nil || fc != nil {
+		t.Errorf("an archive that isn't loaded = %+v, %v", fc, err)
+	}
+}
 
 func TestMultidayOvernightBackup(t *testing.T) {
 	const body = `{` + mdVehicle + `"start_at":"2026-10-20T08:00:00Z","origin":{"lat":1,"lon":1},

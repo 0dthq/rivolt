@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
+	"github.com/apohor/rivolt/internal/chargers"
 	"github.com/apohor/rivolt/internal/overnight"
 )
 
@@ -33,8 +35,20 @@ func overnightBackupFor(d Deps) backupFinder {
 	if d.ChargersArchive == nil || !designPreviewOn(d, "whole_trip") {
 		return nil
 	}
-	return func(_ context.Context, lat, lon float64) (*overnight.FastCharger, error) {
-		return overnight.BackupCharger(d.ChargersArchive, lat, lon)
+	return archiveBackup(d.ChargersArchive)
+}
+
+var errListingNotLoaded = errors.New("the charger listing is not loaded")
+
+func archiveBackup(a *chargers.Archive) backupFinder {
+	return func(ctx context.Context, lat, lon float64) (*overnight.FastCharger, error) {
+		// An archive that isn't loaded answers "nothing here" (and starts loading in the background): that is not "none listed".
+		loaded := !a.LoadedAt().IsZero()
+		fc, err := overnight.BackupCharger(ctx, a, lat, lon)
+		if err == nil && !loaded {
+			err = errListingNotLoaded
+		}
+		return fc, err
 	}
 }
 

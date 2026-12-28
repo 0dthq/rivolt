@@ -53,8 +53,9 @@ describe("MultidayResult", () => {
       render(<MultidayResult response={{ ...r, days: [{ ...r.days[0], overnight_backup: backup }, r.days[1]] as never }} originLabel="A" destLabel="B" />);
       return document.querySelector("[data-overnight-backup]")?.textContent;
     };
-    expect(line({ charger: { name: "Example Fast", distance_m: 16_093 }, within_km: 80 })).toBe("We can't confirm the overnight charger works or will be available. Backup: the nearest listed fast charger is Example Fast, 10 mi away in a straight line.");
-    expect(line({ charger: null, within_km: 80 })).toContain("No fast charger is listed within 50 mi.");
+    expect(line({ charger: { name: "Example Fast", distance_m: 16_093 }, within_km: 48 })).toBe("We can't confirm the overnight charger works or will be available. Backup: the nearest listed fast charger is Example Fast, 10 mi away in a straight line.");
+    expect(line({ charger: { name: "Example Fast", distance_m: 16_093, tesla_only: true }, within_km: 48 })).toContain("needs an adapter");
+    expect(line({ charger: null, within_km: 48 })).toContain("No fast charger is listed within 30 mi.");
     expect(line(undefined)).toBeUndefined();
   });
 

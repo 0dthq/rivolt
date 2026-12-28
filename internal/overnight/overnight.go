@@ -6,6 +6,7 @@
 package overnight
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -173,6 +174,8 @@ type FastCharger struct {
 	EntityID   string  `json:"entity_id,omitempty"`
 	DistanceM  float64 `json:"distance_m"`
 	MaxPowerKW float64 `json:"max_power_kw,omitempty"`
+	// TeslaOnly is set on a backup charger (BackupCharger) with Tesla connectors only.
+	TeslaOnly bool `json:"tesla_only,omitempty"`
 }
 
 // FallbackStay is a hotel or motel with no charger listed, offered only when no stay with a listed charger is in range. The truck
@@ -383,25 +386,27 @@ func fallbackStays(a Archive, pth *path, find LodgingFinder, target, secPerM flo
 
 // nearestFastCharger is the closest DC fast charger (50 kW or more) within maxKm of a point, or nil.
 func nearestFastCharger(a Archive, lat, lon, maxKm float64) *FastCharger {
-	fc, err := nearestFast(a, lat, lon, maxKm, nil)
+	fc, err := nearestFast(context.Background(), a, lat, lon, maxKm, nil)
 	if err != nil {
 		return nil
 	}
 	return fc
 }
 
-// BackupKm is how far from an overnight stop a backup fast charger is looked for.
-const BackupKm = 80.0
+// BackupKm is how far from an overnight stop a backup fast charger is looked for (30 mi). The archive searches at most 50 km to each side
+// and quietly narrows a wider request, so more than that would say "none listed" about chargers it never looked at.
+const BackupKm = 48.0
 
 // BackupCharger is the closest listed fast charger within BackupKm of an overnight stop, for when the charger there can't be used; nil when
-// none is listed. A CHAdeMO-only station is left out: a Rivian can't charge there.
-func BackupCharger(a Archive, lat, lon float64) (*FastCharger, error) {
-	return nearestFast(a, lat, lon, BackupKm, func(p chargers.POI) bool { return p.SocketChademo && !p.SocketCCS1 && !p.SocketTesla })
+// none is listed. A CHAdeMO-only station is left out, because a Rivian can't charge there; a Tesla-only one is marked, because
+// not every Rivian can use it without an adapter.
+func BackupCharger(ctx context.Context, a Archive, lat, lon float64) (*FastCharger, error) {
+	return nearestFast(ctx, a, lat, lon, BackupKm, func(p chargers.POI) bool { return p.SocketChademo && !p.SocketCCS1 && !p.SocketTesla })
 }
 
-func nearestFast(a Archive, lat, lon, maxKm float64, skip func(chargers.POI) bool) (*FastCharger, error) {
+func nearestFast(ctx context.Context, a Archive, lat, lon, maxKm float64, skip func(chargers.POI) bool) (*FastCharger, error) {
 	pois, err := a.QueryCorridor(chargers.PointQueryPath(lat, lon, maxKm), chargers.FilterDCFC, chargers.QueryCorridorOptions{
-		CorridorKm: maxKm, EndpointTrimMeter: 1, IncludeEndpoints: true, MinPowerKW: 50,
+		CorridorKm: maxKm, EndpointTrimMeter: 1, IncludeEndpoints: true, MinPowerKW: 50, Context: ctx,
 	})
 	if err != nil {
 		return nil, err
@@ -417,6 +422,7 @@ func nearestFast(a Archive, lat, lon, maxKm float64, skip func(chargers.POI) boo
 		}
 		if best == nil || d < best.DistanceM {
 			best = &FastCharger{Name: p.Name, Lat: p.Lat, Lon: p.Lon, EntityID: p.EntityID, DistanceM: math.Round(d), MaxPowerKW: p.MaxPowerKW}
+			best.TeslaOnly = skip != nil && p.SocketTesla && !p.SocketCCS1
 		}
 	}
 	return best, nil

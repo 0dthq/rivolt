@@ -3279,7 +3279,7 @@ export type TripPlanMultidayDay = {
   elevation_profile?: ElevationProfile;
   costs?: TripCostEstimate[];
   // A night the plan charges on (design key whole_trip): the nearest listed fast charger, null when none is within `within_km`.
-  overnight_backup?: { charger: { name?: string; distance_m: number; max_power_kw?: number } | null; within_km: number };
+  overnight_backup?: { charger: { name?: string; distance_m: number; max_power_kw?: number; tesla_only?: boolean } | null; within_km: number };
 };
 
 export type TripPlanOvernightResult = {

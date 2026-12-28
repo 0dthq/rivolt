@@ -109,12 +109,12 @@ export function fastChargerLine(f: { name?: string; distance_m: number; max_powe
 }
 
 // Under a night the plan charges on: a listing isn't proof the charger works or is free, so the plan says so and names a way out.
-export function overnightBackupLine(b: { charger: { name?: string; distance_m: number } | null; within_km: number }, fmtKm: (km: number) => string): string {
+export function overnightBackupLine(b: { charger: { name?: string; distance_m: number; tesla_only?: boolean } | null; within_km: number }, fmtKm: (km: number) => string): string {
   const lead = "We can't confirm the overnight charger works or will be available.";
   if (!b.charger) return `${lead} No fast charger is listed within ${fmtKm(b.within_km)}.`;
-  const { name, distance_m } = b.charger;
+  const { name, distance_m, tesla_only } = b.charger;
   const away = distance_m < 150 ? "right next to it" : `${fmtKm(distance_m / 1000)} away in a straight line`;
-  return `${lead} Backup: the nearest listed fast charger is ${name || "unnamed"}, ${away}.`;
+  return `${lead} Backup: the nearest listed fast charger is ${name || "unnamed"}, ${away}.${tesla_only ? " It has Tesla connectors only, so a truck without a Tesla (NACS) port needs an adapter." : ""}`;
 }
 
 // The ODbL licence page, used when the answer carries no licence link of its own.
