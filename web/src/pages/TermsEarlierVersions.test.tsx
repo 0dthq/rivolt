@@ -34,7 +34,7 @@ describe("earlier versions of the Terms", () => {
       await screen.findByRole("heading", { level: 1, name: "Rivolt Terms of Service" });
       fireEvent.click(screen.getByRole("link", { name: v.label }));
       expect(await screen.findByText(new RegExp(`dated ${v.label}`))).toBeInTheDocument();
-      expect(await screen.findByText(new RegExp(`Last updated: ${v.label}`))).toBeInTheDocument();
+      expect(await screen.findByText(new RegExp(`Last updated: ${v.label.replace(", earlier version", "")}`))).toBeInTheDocument();
       fireEvent.click(screen.getByRole("link", { name: "Current Terms" }));
       expect(await screen.findByRole("link", { name: v.label })).toBeInTheDocument();
       unmount();
