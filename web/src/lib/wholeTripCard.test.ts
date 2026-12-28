@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { receiptText } from "./tripReceipt";
 import type { WholeTrip } from "./wholeTrip";
-import { buildTripCard } from "./wholeTripCard";
+import { buildTripCard, FULL_CARD, PRIVATE_CARD, rememberedParts, rememberParts, tripCardSays } from "./wholeTripCard";
 
 const day = (o: object) => ({ date: "2026-10-03", drive_ids: [], charge_ids: [], miles: 0, estimated_cost: 0, plan_status: "none", plans: [], ...o });
 const plan = (status: string) => ({ saved_trip_id: "s", name: "Secret Lake cabin", status, comparison: { status: "complete", stops: [], metrics: [
@@ -11,7 +11,7 @@ const T = {
   trip: { trip_id: "trip_d1", started_at: "2026-10-03T14:00:00Z", ended_at: "2026-10-06T20:00:00Z", miles: 516, kwh_used: 215, cost: 55.44, unpriced_sessions: 1 },
   days: [day({ miles: 249, plan_status: "compared", plans: [plan("linked")] }), day({ miles: 0 }), day({ miles: 258 }), day({ miles: 9, plan_status: "compared", plans: [plan("suggested")] })],
 } as unknown as WholeTrip;
-const o = { model: "R1T", unit: "mi" as const, includeCost: false, cost: { text: "$55.44", estimated: true, notes: ["Includes $26.40 estimated", "1 charge has no price"], complete: false } };
+const o = { model: "R1T", unit: "mi" as const, parts: PRIVATE_CARD, cost: { text: "$55.44", estimated: true, notes: ["Includes $26.40 estimated", "1 charge has no price"], complete: false } };
 
 describe("buildTripCard", () => {
   it("shows planned and actual time and arrival charge, rounded, for a confirmed plan only", () => {
@@ -23,7 +23,7 @@ describe("buildTripCard", () => {
       { title: "DAY 3", right: "260 mi", sub: "No plan saved", subRight: "" },
       { title: "DAY 4", right: "10 mi", sub: "", subRight: "" },
     ]);
-    expect(JSON.stringify(buildTripCard({ ...T, trip: { ...T.trip, name: "Zz private name" } } as WholeTrip, o))).toBe(JSON.stringify(m)); // the name stays off the card
+    expect(JSON.stringify(buildTripCard({ ...T, trip: { ...T.trip, name: "Zz private name" } } as WholeTrip, o))).toBe(JSON.stringify(m)); // the name stays off a private card
     expect(m.big).toEqual(["520 mi", "4 days"]); // 250 + 260 + 10, not the trip's own 516 rounded
   });
   it("the total is the sum of the days as shown, in either unit", () => {
@@ -35,17 +35,17 @@ describe("buildTripCard", () => {
     expect(buildTripCard({ ...T, days: [day({ miles: 2 })] } as WholeTrip, o).big[0]).toBe("< 5 mi");
   });
   it("names no place or plan, and carries no route", () => {
-    const m = buildTripCard(T, { ...o, includeCost: true });
+    const m = buildTripCard(T, { ...o, parts: { ...PRIVATE_CARD, cost: true } });
     expect(receiptText(m)).not.toMatch(/Secret|cabin/);
     expect(m.sketch).toBeNull();
   });
   it("has a cost only when asked, marked as an estimate in words", () => {
     expect(buildTripCard(T, o).cost).toBeNull();
-    const c = buildTripCard(T, { ...o, includeCost: true }).cost!;
+    const c = buildTripCard(T, { ...o, parts: { ...PRIVATE_CARD, cost: true } }).cost!;
     expect(c).toEqual({ label: "Priced charges (part estimate)", value: "$55.44" });
-    expect(buildTripCard(T, { ...o, includeCost: true, cost: { text: "$9.00", estimated: true, notes: ["Estimated"], complete: true } }).cost!.label).toBe("Charging cost (estimate)");
+    expect(buildTripCard(T, { ...o, parts: { ...PRIVATE_CARD, cost: true }, cost: { text: "$9.00", estimated: true, notes: ["Estimated"], complete: true } }).cost!.label).toBe("Charging cost (estimate)");
     // Whether a charge lacks a price isn't known yet: the figure is not called the whole cost.
-    expect(buildTripCard(T, { ...o, includeCost: true, cost: { text: "$9.00", estimated: false, notes: [], complete: false } }).cost!.label).toBe("Priced charges");
+    expect(buildTripCard(T, { ...o, parts: { ...PRIVATE_CARD, cost: true }, cost: { text: "$9.00", estimated: false, notes: [], complete: false } }).cost!.label).toBe("Priced charges");
   });
   it("says planned and actual only when a day is compared", () => {
     expect(buildTripCard(T, o).sub).toBe("Planned and actual");
@@ -57,5 +57,58 @@ describe("buildTripCard", () => {
     const sub = (status: string) => buildTripCard({ ...T, days: [day({ miles: 249, plan_status: "compared", plans: [plan(status)] }), next] } as WholeTrip, o).lines.at(-1);
     expect(sub("linked")).toEqual({ title: "DAY 2", right: "90 mi", sub: "Part of the plan above", subRight: "" });
     expect(sub("suggested")!.sub).toBe("");
+  });
+});
+
+describe("the parts the user can add", () => {
+  const extras = { start: "Pine Hollow area", end: "Lake Foo area", segments: ["abc"], stops: [{ charge_id: "c1", name: "Example Plaza" }, { charge_id: "c2", name: "Example Plaza" }, { charge_id: "c3", name: "Lake Foo area" }] };
+  const trip = { ...T, trip: { ...T.trip, name: "North loop" }, days: [day({ miles: 87.6, charge_ids: ["c1", "c2"], plan_status: "compared", plans: [plan("linked")] }), day({ miles: 0, charge_ids: ["c3"] }), day({ miles: 87.6 })] } as WholeTrip;
+  const card = (p: Partial<typeof PRIVATE_CARD>) => buildTripCard(trip, { ...o, extras, parts: { ...PRIVATE_CARD, ...p } });
+
+  it("Private carries none of them, even when the data is at hand", () => {
+    const m = card({});
+    expect(receiptText(m)).not.toMatch(/North loop|Pine|Foo|Plaza|\$|Route/);
+    expect(m.map).toBeNull();
+    expect(m.big).toEqual(["180 mi", "3 days"]); // 90 + 90
+  });
+  it("each part comes alone", () => {
+    expect(card({ name: true })).toMatchObject({ title: "North loop", sub: "Oct 3 to Oct 6 · Planned and actual" });
+    expect(receiptText(card({ name: true }))).not.toMatch(/Pine|Plaza/);
+    expect(card({ map: true }).map).toEqual(["abc"]);
+    expect(receiptText(card({ map: true }))).not.toMatch(/North loop|Pine|Plaza/);
+    expect(card({ places: true }).map).toBeNull();
+    expect(card({ places: true }).lines.filter((l) => l.sub && l.sub !== "Planned")).toEqual([
+      { title: "Route", right: "", sub: "Pine Hollow area to Lake Foo area", subRight: "" },
+      { title: "Charged at", right: "", sub: "Example Plaza", subRight: "" },
+      { title: "Charged at", right: "", sub: "Lake Foo area", subRight: "" },
+      { title: "DAY 3", right: "90 mi", sub: "No plan saved", subRight: "" },
+    ]);
+  });
+  it("exact shows whole miles and minutes, and the total is still the days shown", () => {
+    const m = card({ exact: true });
+    expect(m.lines.filter((l) => l.title.startsWith("DAY")).map((l) => l.right)).toEqual(["88 mi", "88 mi"]);
+    expect(m.big[0]).toBe("176 mi"); // 88 + 88, not 175.2 rounded
+    expect(m.lines.find((l) => l.title === "Time")).toMatchObject({ right: "5 h 12 min", subRight: "4 h 41 min" });
+  });
+  it("the sentence matches the image", () => {
+    expect(tripCardSays(PRIVATE_CARD)).toBe("Shows the dates, rounded distances and times and charge levels. No places and no map.");
+    const full = tripCardSays(FULL_CARD);
+    for (const w of [/, name,/, /exact distances/, /start and furthest town/, /, chargers/, /charging cost/, /leaves out a few miles around home, the start, the end and your stops/]) expect(full).toMatch(w);
+    expect(full).not.toMatch(/No places|No map|rounded/);
+    expect(tripCardSays({ ...PRIVATE_CARD, map: true })).toMatch(/No places are named\.$/);
+  });
+  describe("remembered on this device", () => {
+    beforeEach(() => window.localStorage.clear());
+    it("per account, and Private until something is chosen or when the store is damaged", () => {
+      expect(rememberedParts("a")).toEqual(PRIVATE_CARD);
+      rememberParts("a", { ...PRIVATE_CARD, map: true });
+      expect(rememberedParts("a").map).toBe(true);
+      expect(rememberedParts("b")).toEqual(PRIVATE_CARD);
+      expect(rememberedParts(undefined)).toEqual(PRIVATE_CARD);
+      window.localStorage.setItem("rivolt.tripCard.a", "{");
+      expect(rememberedParts("a")).toEqual(PRIVATE_CARD);
+      window.localStorage.setItem("rivolt.tripCard.a", '{"map":"yes","cost":1}');
+      expect(rememberedParts("a")).toEqual(PRIVATE_CARD);
+    });
   });
 });

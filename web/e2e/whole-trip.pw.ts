@@ -144,6 +144,64 @@ test("Share makes a card with the planned and actual figures, no place and no co
   if (SHOTS) await file.saveAs(path.join(SHOTS, "card.png"));
 });
 
+const EXTRAS = { version: 1, start: "Pine Hollow area", end: "Lake Foo area", stops: [{ charge_id: "ok1", name: "Example Charging Midway" }, { charge_id: "hotel", name: "Lake Foo area" }, { charge_id: "ok2", name: "Example Charging Midway" }],
+  segments: DRIVES.filter((d) => d.ID !== "d3").map((d) => { const a = [d.StartLat, d.StartLon], b = [d.EndLat, d.EndLon]; return enc(wavy(a, b, d.ID === "d1" ? -0.3 : d.ID === "d2" ? -0.2 : 0.4).map(([x, y]) => [x * 10, y * 10])); }) };
+
+test("the user picks what the card shows: Private, Full details or a mix, kept on this device", async ({ page }) => {
+  await setup(page, true, { ...TRIP, trip: { ...TRIP.trip, name: "North loop" } });
+  let asked = 0;
+  await page.route(/\/api\/ledger\/trips\/trip_d1\/card/, (r) => { asked++; return r.fulfill(j(EXTRAS)); });
+  const card = page.getByTestId("trip-receipt-canvas"), says = page.getByTestId("trip-receipt-says");
+  const open = async () => { await page.goto("/activity/trips/trip_d1"); await page.getByTestId("trip-card-open").click(); };
+  const full = page.getByRole("button", { name: "Full details" }), priv = page.getByRole("button", { name: "Private" }), save = page.getByRole("button", { name: "Save image" });
+  const shot = async (name: string) => {
+    if (!SHOTS) return;
+    await page.getByRole("dialog").screenshot({ path: path.join(SHOTS, `sheet-${name}.png`) });
+    const [f] = await Promise.all([page.waitForEvent("download"), save.click()]);
+    await f.saveAs(path.join(SHOTS, `card-${name}.png`));
+  };
+  await open();
+  await expect(priv).toHaveAttribute("aria-pressed", "true");
+  await expect(card).not.toHaveAttribute("aria-label", /North loop|Pine Hollow|Example Charging|Route map|\$/);
+  await expect(says).toContainText("No places and no map.");
+  expect(asked).toBe(0); // nothing about places is even loaded for a private card
+  await shot("private");
+  await full.click();
+  await expect(full).toHaveAttribute("aria-pressed", "true");
+  for (const w of [/North loop/, /Oct 3 to Oct 6/, /Pine Hollow area to Lake Foo area/, /Example Charging Midway/, /Route map/, /249 mi/, /516 mi/, /\$55\.44/]) await expect(card).toHaveAttribute("aria-label", w);
+  await expect(says).toContainText("around home, the start, the end and your stops");
+  await expect(says).not.toContainText("No places");
+  await expect(save).toBeEnabled({ timeout: 20_000 });
+  await shot("full");
+  await page.getByTestId("trip-card-map").uncheck();
+  await page.getByTestId("trip-card-places").uncheck();
+  await expect(full).toHaveAttribute("aria-pressed", "false");
+  await expect(priv).toHaveAttribute("aria-pressed", "false");
+  await expect(card).not.toHaveAttribute("aria-label", /Pine Hollow|Example Charging|Route map/);
+  await expect(card).toHaveAttribute("aria-label", /North loop/);
+  await open();
+  await expect(page.getByTestId("trip-card-name")).toBeChecked();
+  await expect(page.getByTestId("trip-card-map")).not.toBeChecked();
+  await priv.click();
+  await expect(card).not.toHaveAttribute("aria-label", /North loop|\$/);
+});
+
+test("places that can't be loaded are left out, and the sheet says so", async ({ page }) => {
+  await setup(page);
+  await page.route(/\/api\/ledger\/trips\/trip_d1\/card/, (r) => r.fulfill(j({ error: "x" }, 500)));
+  await page.goto("/activity/trips/trip_d1");
+  await page.getByTestId("trip-card-open").click();
+  await expect(page.getByTestId("trip-card-name")).toHaveCount(0); // no name to show
+  await page.getByRole("button", { name: "Full details" }).click();
+  await expect(page.getByTestId("trip-card-missing")).toContainText("The places and map couldn't be loaded", { timeout: 15_000 });
+  await expect(page.getByTestId("trip-receipt-says")).toContainText("No places and no map.");
+  await expect(page.getByRole("button", { name: "Save image" })).toBeEnabled();
+  // This trip has no name to switch off: turning the rest off is Private, and nothing waits for the next trip that has one.
+  for (const k of ["places", "map", "exact", "cost"]) await page.getByTestId(`trip-card-${k}`).uncheck();
+  await expect(page.getByRole("button", { name: "Private" })).toHaveAttribute("aria-pressed", "true");
+  expect(await page.evaluate(() => localStorage.getItem("rivolt.tripCard.u-sample"))).not.toContain("true");
+});
+
 test("the card names the truck that made the trip, or none", async ({ page }) => {
   await setup(page);
   let owned = [{ id: "a", rivian_vehicle_id: "other-truck", model: "R1S" }, { id: "b", rivian_vehicle_id: VEHICLE_ID, model: "R1T" }];
@@ -193,7 +251,7 @@ test("the card of a very long trip is paper to its end", async ({ page }) => {
   expect(await canvas.evaluate((c: HTMLCanvasElement) => [...c.getContext("2d")!.getImageData(60, c.height - 80, 1, 1).data])).toEqual([245, 242, 234, 255]);
 });
 
-test("a trip gets a name, the list and the page say it, the card doesn't, and clearing it brings the dates back", async ({ page }) => {
+test("a trip gets a name, the list and the page say it, a private card doesn't, and clearing it brings the dates back", async ({ page }) => {
   let name = "", fail = false;
   const sent: string[] = [];
   await setup(page);

@@ -1888,6 +1888,7 @@ func New(d Deps) http.Handler {
 				if d.DB != nil {
 					wt := newWholeTripAPI(d, la)
 					r.With(requireDesignKeyMW(d, wholeTripKey), win, freeVeh).Get("/trips/{id}", withUser(wt.get))
+					r.With(requireDesignKeyMW(d, wholeTripKey), win, freeVeh, ls.user("trip-card", 30).Middleware).Get("/trips/{id}/card", withUser(wt.card))
 					r.With(requireDesignKeyMW(d, wholeTripKey), win, freeVeh, ls.user("trip-name-write", 30).Middleware).Put("/trips/{id}/name", withUser(wt.rename))
 				}
 				r.With(win, freeVeh).Get("/savings", withUser(la.savings))

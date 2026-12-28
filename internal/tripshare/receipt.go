@@ -94,13 +94,18 @@ func roundTime(iso string) string {
 
 // areaName names a rounded point, once per point.
 func areaName(ctx context.Context, n AreaNamer, lat, lon float64) string {
-	if n == nil {
-		return "an area"
-	}
-	if s := strings.TrimSpace(n(ctx, roundArea(lat), roundArea(lon))); s != "" {
+	if s := AreaName(ctx, n, lat, lon); s != "" {
 		return s
 	}
 	return "an area"
+}
+
+// AreaName is the area a place is in, looked up from the point rounded to the grid; "" when there is no name for it.
+func AreaName(ctx context.Context, n AreaNamer, lat, lon float64) string {
+	if n == nil {
+		return ""
+	}
+	return strings.TrimSpace(n(ctx, roundArea(lat), roundArea(lon)))
 }
 
 // BuildReceipt makes the receipt, or ErrUnsupported / ErrTooShort (as Build) / ErrNoLegs.
