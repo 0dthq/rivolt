@@ -58,12 +58,12 @@ enum SavedTripLogic {
         return suggested.map(bare).contains(bare(name)) || address || mayBeAnOldSuggestion(name) ? "" : name
     }
 
-    /// "12 Example Street to Walsenburg", "To 12 Example Street", "12 Example Street round trip", or one so long that it was cut before the "to".
+    /// "12 Example Street to Walsenburg", "To 12 Example Street", "12 Example Street round trip" (or "... round trip 2"), or one so long that it was cut before the "to".
     /// The "· 3 days" the web adds is no address.
     private static func mayBeAnOldSuggestion(_ name: String) -> Bool {
-        let n = name.replacingOccurrences(of: #"\s*·\s*\d+ days\s*$"#, with: "", options: .regularExpression)
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: #"\s*·\s*\d+ days\s*$"#, with: "", options: .regularExpression)
         guard n.contains(where: \.isNumber) else { return false }
-        return n.range(of: #"(^|\s)to(\s|$)|\sround trip$"#, options: [.regularExpression, .caseInsensitive]) != nil || n.count >= suggestedNameMax - 5
+        return n.range(of: #"(^|\s)to(\s|$)|\sround trip\b"#, options: [.regularExpression, .caseInsensitive]) != nil || n.count >= suggestedNameMax - 5
     }
 
     /// A place as it reads in a suggested name: the first part of the geocoder's full address (the web's shortPlace).
