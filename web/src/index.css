@@ -200,8 +200,11 @@ html[data-theme='light'] :is(.bg-emerald-600, .bg-emerald-700, .bg-emerald-800) 
   --ui-edge: oklch(100% 0 0 / 0.07);
 }
 
+:root:not([data-theme='light']) {
+  --ui-page-glow: radial-gradient(120% 60% at 50% -10%, oklch(40% 0.05 250 / 0.18), transparent 70%);
+}
 :root:not([data-theme='light']) body {
-  background-image: radial-gradient(120% 60% at 50% -10%, oklch(40% 0.05 250 / 0.18), transparent 70%);
+  background-image: var(--ui-page-glow);
   background-attachment: fixed;
 }
 
@@ -565,8 +568,11 @@ html[data-theme='light'] :is(.bg-emerald-600, .bg-emerald-700, .bg-emerald-800) 
   --color-neutral-900: oklch(99.4% 0.002 262);
   --color-neutral-800: oklch(91.5% 0.006 262);
 }
+:root[data-theme='light'] {
+  --ui-page-glow: radial-gradient(120% 60% at 50% -10%, oklch(90% 0.05 168 / 0.35), transparent 70%);
+}
 :root[data-theme='light'] body {
-  background-image: radial-gradient(120% 60% at 50% -10%, oklch(90% 0.05 168 / 0.35), transparent 70%);
+  background-image: var(--ui-page-glow);
   background-attachment: fixed;
 }
 :root[data-theme='light'] :is(.rounded-xl, .rounded-lg)[class*='border-neutral-800'] {
@@ -629,13 +635,6 @@ html[data-theme='light'] :is(.bg-emerald-600, .bg-emerald-700, .bg-emerald-800) 
   box-shadow: 0 0 0 3px oklch(97.6% 0.004 262), 0 0 8px 0 var(--node);
 }
 
-/* The sticky page header (from the scope work) is as solid as the nav bars. */
-:root:not([data-theme='light']) [data-ui-header] {
-  background-color: oklch(13.5% 0.009 262);
-}
-:root[data-theme='light'] [data-ui-header] {
-  background-color: oklch(98.5% 0 0);
-}
 /* Sticky page header: the title row with the scope control stays under the top
    nav on scroll, so the charts below always show which period they are for. */
 :root [data-ui-header] {
@@ -643,20 +642,42 @@ html[data-theme='light'] :is(.bg-emerald-600, .bg-emerald-700, .bg-emerald-800) 
   top: calc(48px + env(safe-area-inset-top, 0px));
   z-index: 1000;
   margin-bottom: 1rem;
-  padding: 0.6rem 0;
+  /* A card's 1rem plus its 1px border, so the title lines up with the text in the cards. */
+  padding: calc(0.6rem + 1px) calc(1rem + 1px);
   align-items: center;
   flex-wrap: nowrap;
-  border-bottom: 1px solid oklch(100% 0 0 / 0.05);
-  /* A soft shadow under the lower edge, so content slides cleanly under it. */
-  box-shadow: 0 8px 8px -8px oklch(0% 0 0 / 0.45);
+  /* The box itself is solid page (colour and glow), so nothing reads through while content scrolls under it, the frame's rounded corners
+     included. The frame is drawn over it by ::before. The glow is placed as the body's is: across the viewport, from where the bar sticks. */
+  background-color: var(--color-neutral-950);
+  background-image: var(--ui-page-glow);
+  background-size: 100vw 100vh;
+  background-position: 50% calc(-48px - env(safe-area-inset-top, 0px));
+  background-repeat: no-repeat;
 }
-:root:not([data-theme='light']) [data-ui-header] {
-  background-color: oklch(13.5% 0.009 262);
+/* A card's frame: corner, border, fill, sheen and shadow. */
+:root [data-ui-header]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid var(--color-neutral-800);
+  border-radius: var(--radius-xl);
 }
-:root[data-theme='light'] [data-ui-header] {
-  background-color: oklch(98.5% 0 0);
-  border-bottom-color: oklch(0% 0 0 / 0.07);
-  box-shadow: 0 8px 8px -8px oklch(0% 0 0 / 0.14);
+:root:not([data-theme='light']) [data-ui-header]::before {
+  background-color: color-mix(in oklab, var(--color-neutral-900) 50%, var(--color-neutral-950));
+  background-image: linear-gradient(180deg, oklch(100% 0 0 / 0.03), transparent 45%);
+  box-shadow:
+    inset 0 1px 0 0 var(--ui-edge),
+    0 1px 2px oklch(0% 0 0 / 0.45),
+    0 8px 24px -12px oklch(0% 0 0 / 0.5);
+}
+:root[data-theme='light'] [data-ui-header]::before {
+  background-color: oklch(99% 0 0);
+  background-image: linear-gradient(180deg, oklch(100% 0 0 / 0.7), transparent 55%);
+  box-shadow:
+    inset 0 1px 0 0 var(--ui-edge),
+    0 1px 2px oklch(30% 0.02 262 / 0.07),
+    0 10px 28px -16px oklch(30% 0.03 262 / 0.22);
 }
 /* The phone's period choices open on a row of their own under the title and the bar: the header wraps, the picker's wrapper steps out
    of the way (display: contents) so the bar stays at the right of the title, and the panel takes the whole second row. Without this the
@@ -677,7 +698,7 @@ html[data-theme='light'] :is(.bg-emerald-600, .bg-emerald-700, .bg-emerald-800) 
 }
 @media (max-width: 767.98px) {
   :root [data-ui-header] {
-    padding: 0.4rem 0;
+    padding: calc(0.4rem + 1px) calc(1rem + 1px);
     margin-bottom: 0.75rem;
   }
   :root [data-ui-header] h1 {
@@ -697,13 +718,11 @@ html[data-theme='light'] :is(.bg-emerald-600, .bg-emerald-700, .bg-emerald-800) 
   backdrop-filter: none;
 }
 :root:not([data-theme='light']) header.sticky,
-:root:not([data-theme='light']) .app-safe-bottom.fixed,
-:root:not([data-theme='light']) [data-ui-header] {
+:root:not([data-theme='light']) .app-safe-bottom.fixed {
   background-color: oklch(13.5% 0.009 262);
 }
 :root[data-theme='light'] header.sticky,
-:root[data-theme='light'] .app-safe-bottom.fixed,
-:root[data-theme='light'] [data-ui-header] {
+:root[data-theme='light'] .app-safe-bottom.fixed {
   background-color: oklch(99% 0 0);
 }
 
@@ -814,7 +833,13 @@ html[data-theme='light'] :is(.bg-emerald-600, .bg-emerald-700, .bg-emerald-800) 
 @media (max-height: 320px) {
   :root [data-ui-header] {
     position: static;
-    box-shadow: none;
+    /* A scrolling header needs no backing, and its ::before would no longer be placed against it: the frame goes on the box itself. */
+    border: 1px solid var(--color-neutral-800);
+    border-radius: var(--radius-xl);
+    padding-inline: 1rem;
+  }
+  :root [data-ui-header]::before {
+    content: none;
   }
 }
 

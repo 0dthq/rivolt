@@ -69,8 +69,8 @@ func TestBuildTrips(t *testing.T) {
 	}
 }
 
-// Without a saved home, only a DC fast charge makes an outing a trip,
-// and outings split on long parks.
+// Without a saved home, an outing far from where it began with a DC fast
+// charge is a trip, and outings split on long parks.
 func TestBuildTrips_NoHome(t *testing.T) {
 	c := cfg()
 	c.Home = nil
@@ -83,6 +83,36 @@ func TestBuildTrips_NoHome(t *testing.T) {
 	if len(res.Trips) != 1 || res.Trips[0].TripID != "trip_d1" || len(res.Trips[0].DriveIDs) != 2 ||
 		res.Trips[0].MaxKMFromHome != nil {
 		t.Errorf("trips without home = %+v", res.Trips)
+	}
+}
+
+// Without a saved home, a week of commuting with one fast charge is not a
+// road trip, and neither is an outing with no positions at all.
+func TestBuildTrips_NoHomeCommute(t *testing.T) {
+	c := cfg()
+	c.Home = nil
+	const latWork = 30.41 // ~16 km from home
+	var week []Drive
+	for i, day := range []string{"2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09"} {
+		id := string(rune('a' + i))
+		week = append(week,
+			drv(id+"1", day+"T08:00:00Z", 25*time.Minute, 10, 4, latHome, latWork),
+			drv(id+"2", day+"T17:00:00Z", 25*time.Minute, 10, 4, latWork, latHome),
+			drv(id+"3", day+"T21:00:00Z", 10*time.Minute, 2, 1, latHome, latStore))
+	}
+	dc := at(priced(charge("dc", "2026-10-07T17:40:00Z", 30*time.Minute, 50, 150), 0.40), latWork, -97.74)
+	win := func(in Input) []Trip {
+		return BuildTrips(in, ts("2026-10-01T00:00:00Z"), ts("2026-11-01T00:00:00Z"), time.UTC).Trips
+	}
+	if got := win(Input{Drives: week, Charges: []Charge{dc}, Config: c}); len(got) != 0 {
+		t.Errorf("commuting without a saved home = %+v, want no trip", got)
+	}
+
+	blind := drv("x1", "2026-10-12T08:00:00Z", 30*time.Minute, 12, 5, 0, 0)
+	blind.StartLat, blind.StartLon, blind.EndLat, blind.EndLon = nil, nil, nil, nil
+	dcBlind := priced(charge("dcx", "2026-10-12T08:40:00Z", 30*time.Minute, 50, 150), 0.40)
+	if got := win(Input{Drives: []Drive{blind}, Charges: []Charge{dcBlind}, Config: c}); len(got) != 0 {
+		t.Errorf("no positions = %+v, want no trip", got)
 	}
 }
 

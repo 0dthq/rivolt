@@ -194,7 +194,7 @@ func (x ownIndex) events(i int) (evs []tripEvent, broken []bool) {
 
 // trip sums up an own trip. With none of its activities left it still has its title and dates, so it can be found and deleted.
 func (x ownIndex) trip(i int, evs []tripEvent, cfg Config) Trip {
-	t, _, _ := sumTrip(evs, cfg)
+	t, _ := sumTrip(evs, cfg)
 	o := x.trips[i]
 	if len(evs) == 0 {
 		from, to := o.Span()
