@@ -138,6 +138,8 @@ func actionReason(ctx context.Context) string {
 // casing the operation uses; "" when there's none.
 func vehicleOf(vars any) string {
 	switch v := vars.(type) {
+	case sendTripVars:
+		return v.Attrs.VehicleID
 	case map[string]any:
 		for _, k := range []string{"vehicleID", "vehicleId", "id"} {
 			if s, ok := v[k].(string); ok && s != "" {

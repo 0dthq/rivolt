@@ -88,6 +88,8 @@ type UpstreamError struct {
 	Op         string // GraphQL operationName, e.g. "Login"
 	HTTPStatus int    // 0 when the error is pre-HTTP (network, marshal)
 	ExtCode    string // GraphQL extensions.code, when present
+	ExtReason  string // GraphQL extensions.reason, when present
+	GraphQL    bool   // Rivian answered the request with a GraphQL error
 	// Reason is a short human hint for the user-facing UI or for
 	// logs. For ClassUserAction it lands in users.needs_reauth_reason.
 	Reason string

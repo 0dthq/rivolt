@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,19 +52,25 @@ func TestServiceFlagsThroughTheRouter(t *testing.T) {
 		}
 		return uid, tok
 	}
+	// Sending a trip also needs the planner itself.
+	if _, err := pool.ExecContext(ctx, `INSERT INTO flags (name, value, updated_by) VALUES ($1, '{"enabled":true}', 'ops')`, flags.TripPlannerEnabledName); err != nil {
+		t.Fatal(err)
+	}
 	a, tokA := account("svc-a")
 	_, tokB := account("svc-b")
 
 	for _, tc := range []struct {
 		flag          string
 		prep, tracker int
+		send          int
 		enabled       string
 	}{
-		// 409: the tracker is on, and this account has no Rivian client here.
-		{flags.ServicePrepName, http.StatusOK, http.StatusNotFound, `{"prep":true,"tracker":false}`},
-		{flags.ServiceTrackerName, http.StatusNotFound, http.StatusConflict, `{"prep":false,"tracker":true}`},
+		// 409 and the 200 of send: the part is on, and this account has no Rivian client here.
+		{flags.ServicePrepName, http.StatusOK, http.StatusNotFound, http.StatusNotFound, `{"prep":true,"tracker":false,"send_to_truck":false}`},
+		{flags.ServiceTrackerName, http.StatusNotFound, http.StatusConflict, http.StatusNotFound, `{"prep":false,"tracker":true,"send_to_truck":false}`},
+		{flags.SendToTruckName, http.StatusNotFound, http.StatusNotFound, http.StatusOK, `{"prep":false,"tracker":false,"send_to_truck":true}`},
 	} {
-		if _, err := pool.ExecContext(ctx, `DELETE FROM flags WHERE name IN ($1, $2)`, flags.ServicePrepName, flags.ServiceTrackerName); err != nil {
+		if _, err := pool.ExecContext(ctx, `DELETE FROM flags WHERE name IN ($1, $2, $3)`, flags.ServicePrepName, flags.ServiceTrackerName, flags.SendToTruckName); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := pool.ExecContext(ctx, `INSERT INTO flags (name, value, updated_by) VALUES ($1, jsonb_build_object('users', jsonb_build_array($2::text)), 'ops')`, tc.flag, a.String()); err != nil {
@@ -87,10 +94,27 @@ func TestServiceFlagsThroughTheRouter(t *testing.T) {
 		if w := get(tokA, "/api/service-tracker/svc-a-rv"); w.Code != tc.tracker {
 			t.Errorf("%s: service-tracker %d %s, want %d", tc.flag, w.Code, w.Body, tc.tracker)
 		}
+		if w := get(tokA, "/api/send-to-truck/svc-a-rv"); w.Code != tc.send {
+			t.Errorf("%s: send-to-truck %d %s, want %d", tc.flag, w.Code, w.Body, tc.send)
+		}
+		// A send needs the flag and the account's own truck; a body that is no trip is turned away before anything else.
+		for _, p := range []struct {
+			tok, vid string
+			want     int
+		}{{tokA, "svc-a-rv", max(tc.send, http.StatusBadRequest)}, {tokA, "svc-b-rv", http.StatusNotFound}, {tokB, "svc-b-rv", http.StatusNotFound}} {
+			r := httptest.NewRequest(http.MethodPost, "/api/send-to-truck/"+p.vid, strings.NewReader("{}"))
+			r.Header.Set("Content-Type", "application/json")
+			r.AddCookie(&http.Cookie{Name: "rivolt_session", Value: p.tok})
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, r)
+			if w.Code != p.want {
+				t.Errorf("%s: send to %s: %d %s, want %d", tc.flag, p.vid, w.Code, w.Body, p.want)
+			}
+		}
 		if w := get(tokA, "/api/service/enabled"); w.Code != http.StatusOK || trimmed(w) != tc.enabled {
 			t.Errorf("%s: enabled %d %s", tc.flag, w.Code, w.Body)
 		}
-		for _, p := range []string{"/api/service-prep/svc-b-rv", "/api/service-tracker/svc-b-rv"} {
+		for _, p := range []string{"/api/service-prep/svc-b-rv", "/api/service-tracker/svc-b-rv", "/api/send-to-truck/svc-b-rv"} {
 			if w := get(tokB, p); w.Code != http.StatusNotFound {
 				t.Errorf("%s: %s for a user without the flag: %d", tc.flag, p, w.Code)
 			}

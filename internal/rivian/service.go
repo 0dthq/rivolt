@@ -145,7 +145,7 @@ const serviceRefusedClass = "service_refused"
 
 type serviceReadKey struct{}
 
-// withServiceRead marks a call that must leave no mark on the account or on recording: its failure never raises needs_reauth, it is neither
+// withServiceRead marks a call (a service read, or a trip sent to the truck) that must leave no mark on the account or on recording: its failure never raises needs_reauth, it is neither
 // counted by the breaker nor sent while the breaker isn't closed, and it can't spend the last of the shared request budget.
 func withServiceRead(ctx context.Context) context.Context {
 	return context.WithValue(WithBackground(withDeferReauth(ctx)), serviceReadKey{}, true)

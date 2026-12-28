@@ -85,6 +85,7 @@ export function MultidayResult({
   stays,
   needsAdapter = true,
   replan,
+  dayAction,
 }: {
   response: TripPlanMultidayResponse;
   originLabel: string;
@@ -97,6 +98,8 @@ export function MultidayResult({
   needsAdapter?: boolean;
   // Set when the days from `fromDay` on were planned from the truck's position.
   replan?: { fromDay: number; position: FromPosition; mid: boolean };
+  // Drawn at the end of each day that has a route, with the names of its two ends.
+  dayAction?: (day: TripPlanMultidayDay) => React.ReactNode;
 }) {
   const { distanceUnit } = usePreferences();
   const totalHrs = response.total.drive_duration_sec / 3600;
@@ -237,6 +240,7 @@ export function MultidayResult({
                     Rivian returned no route for this day.
                   </div>
                 )}
+                {r && dayAction?.(d)}
               </div>
               {r && !d.overnight && <OvernightSuggestions route={r} day={d.index} onUse={onAddOvernight} />}
               <OvernightRow day={d} stay={d.overnight?.name ? stays?.[d.overnight.name] : undefined} needsAdapter={needsAdapter} />

@@ -10,6 +10,9 @@ const NO_POSITION_DETAIL = "Rivolt needs a recent reading from the truck to re-p
 
 // ReplanFromHere: for a saved multi-day trip that is under way, plan the rest of it from where the
 // truck is now. Only on an explicit tap: it asks Rivian's planner, so nothing here runs by itself.
+// The page looks for this while it runs: "Send to truck" is off until the new days are here.
+export const REPLAN_KEY = ["replan-from-here"];
+
 export function ReplanFromHere({
   tripId,
   days,
@@ -38,6 +41,7 @@ export function ReplanFromHere({
     return b ? replanRequest(b, a) : null;
   })() : null;
   const run = useMutation({
+    mutationKey: REPLAN_KEY,
     mutationFn: async () => {
       if (!prepared) throw new Error("nothing to re-plan");
       const resp = await backend.planTripMultiday(prepared.req);

@@ -84,7 +84,7 @@ func SetPermitMode(m PermitMode) { permitMode.Store(int32(m)) }
 // name not in this list (so the counter's label set stays closed). TestPermitOpsCoverEveryOperation keeps it complete.
 var PermitOps = []string{"__Introspect", "ChargerDetails", "CreateCSRFToken", "GetChargingSchedule", "GetChargingSessionStatusByVehicleId", "GetCompletedSessionSummaries", "GetActiveRequests", "GetDetailedSessionInfoByTxnId",
 	"getAppointments", "getOTAUpdateDetails", "getUserInfo", "getVehicleImages", "GetVehicleState", "IntrospectEnum", "IntrospectInput", "Login",
-	"LoginWithOTP", "planTripWithMultiStop", "planTripWithMultiStopV2", "Probe", "QueryByWorkOrderId", "SupportedFeatures", "VehiclesAndEnrollments", "warrantyPolicyFromSAP", "ws_dial", "other"}
+	"LoginWithOTP", "planTripWithMultiStop", "planTripWithMultiStopV2", "Probe", "QueryByWorkOrderId", "sendTripToVehicle", "SupportedFeatures", "VehiclesAndEnrollments", "warrantyPolicyFromSAP", "ws_dial", "other"}
 
 // PermitOp maps an operation name to its label value.
 func PermitOp(op string) string {

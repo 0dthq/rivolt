@@ -69,6 +69,9 @@ type LiveClient struct {
 	// service holds the last service answers in memory (service.go).
 	service serviceMemo
 
+	// tripRoles holds what the account may do with its vehicles (send_trip.go).
+	tripRoles tripRoles
+
 	httpClient *http.Client
 	endpoint   string
 	// chargingEndpoint overrides the receipts and charging-probe endpoints for
@@ -609,7 +612,8 @@ type graphQLError struct {
 	Message    string   `json:"message"`
 	Path       []string `json:"path,omitempty"`
 	Extensions struct {
-		Code string `json:"code,omitempty"`
+		Code   string           `json:"code,omitempty"`
+		Reason permissiveString `json:"reason,omitempty"`
 	} `json:"extensions"`
 }
 
@@ -821,6 +825,9 @@ func resultClass(ctx context.Context, err error) (string, bool) {
 // doGraphQLAt is doGraphQL targeted at an arbitrary URL (e.g. the charging endpoint).
 func doGraphQLAt[T any](ctx context.Context, c *LiveClient, url string, req graphQLRequest, extraHeaders map[string]string) (result T, err error) {
 	var zero T
+	if err := checkMutation(ctx, req.Query); err != nil {
+		return zero, err
+	}
 	if err := checkPermit(ctx, req.OperationName); err != nil {
 		return zero, err
 	}
@@ -877,7 +884,7 @@ func doGraphQLAt[T any](ctx context.Context, c *LiveClient, url string, req grap
 				}
 			}
 			if isServiceRead(ctx) {
-				span.RecordError(errors.New("service read failed")) // the class is set above; never a slice of the answer
+				span.RecordError(errors.New("call failed")) // the class is set above; never a slice of the answer
 			} else {
 				span.RecordError(err)
 			}
@@ -967,6 +974,9 @@ func doGraphQLAt[T any](ctx context.Context, c *LiveClient, url string, req grap
 			ExtCode: first.Extensions.Code,
 			Reason:  reason,
 			Cause:   fmt.Errorf("%s", strings.Join(msgs, "; ")),
+
+			GraphQL:   true,
+			ExtReason: string(first.Extensions.Reason),
 		}
 		if class == ClassUserAction && marksReauth(req.OperationName, reason) && !bypassReauth(ctx) && !deferReauth(ctx) {
 			c.markNeedsReauth(ctx, reason)
@@ -1646,6 +1656,9 @@ func (c *LiveClient) ChargingFieldProbeWithSelection(ctx context.Context, field,
 		vars["vehicleId"] = vehicleID
 	}
 	// Raw POST so error bodies surface instead of being swallowed by doGraphQLAt.
+	if err := checkMutation(ctx, q); err != nil {
+		return nil, err
+	}
 	body, _ := json.Marshal(graphQLRequest{OperationName: "Probe", Query: q, Variables: vars})
 	if err := checkPermit(ctx, "Probe"); err != nil {
 		return nil, err

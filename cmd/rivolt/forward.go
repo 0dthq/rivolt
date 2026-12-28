@@ -32,8 +32,10 @@ type forwardRunner struct {
 	accounts rivian.AccountRegistry
 	monitors *rivian.MonitorRegistry
 	receipts receiptsSyncer // nil when receipts are not wired on this pod
-	db       *sql.DB        // the vehicles table vehicles_prime fills; nil: the kind answers 400
-	logger   *slog.Logger
+	// sendClaims makes one tap of "Send to truck" one send; nil: the kind sends nothing.
+	sendClaims *api.SendTripClaims
+	db         *sql.DB // the vehicles table vehicles_prime fills; nil: the kind answers 400
+	logger     *slog.Logger
 }
 
 // receiptsSyncer is the part of receipts.Syncer the receipts_sync kind runs.
@@ -55,6 +57,8 @@ func (r *forwardRunner) Run(ctx context.Context, kind forward.Kind, user, group 
 		return r.otaNotes(ctx, user, group, args)
 	case forward.KindServiceInfo:
 		return r.serviceInfo(ctx, user, group, args)
+	case forward.KindSendTrip:
+		return r.sendTrip(ctx, user, group, args)
 	case forward.KindLiveSession:
 		return r.liveSession(ctx, user, group, args)
 	case forward.KindLiveDestination:
@@ -120,6 +124,24 @@ func (r *forwardRunner) serviceInfo(ctx context.Context, user, group string, arg
 		c, _ = acct.(rivian.Client)
 	}
 	return api.ServeServiceInfo(ctx, c, a.VehicleID, a.Fresh), nil
+}
+
+// sendTrip sends one trip to the truck, or says whether the account may, for a requester that does not hold the group, under ota_notes' guard.
+func (r *forwardRunner) sendTrip(ctx context.Context, user, group string, args any) (forward.Result, error) {
+	a, ok := args.(*forward.SendTripArgs)
+	uid, err := uuid.Parse(user)
+	if !ok || err != nil || r.accounts == nil || r.store == nil {
+		return forward.Result{Status: 400, Class: "bad_request"}, nil
+	}
+	if g, known := r.store.GroupOfVehicle(a.VehicleID); !known || g != group {
+		return forward.Result{Status: 404, Class: "not_found", Body: json.RawMessage(`{}`)}, nil
+	}
+	var c rivian.Client
+	if acct := r.accounts.For(uid); acct != nil {
+		c, _ = acct.(rivian.Client)
+	}
+	body, err := json.Marshal(api.ServeSendTrip(ctx, c, r.sendClaims, user, a))
+	return forward.Result{Status: 200, Body: body}, err
 }
 
 // liveSession serves one live-session read for a requester that does not hold the group: this pod's monitor answers, no Rivian call is made.
@@ -331,12 +353,13 @@ func startForward(ctx context.Context, logger *slog.Logger, appMetrics *metrics.
 	var owner *forward.Owner
 	if plan.ForwardOwner {
 		owner, err = forward.NewOwner(forward.OwnerConfig{
-			Pod:     store.PodID(),
-			Keys:    forward.Keys{Prefix: keyPrefix},
-			Signer:  signer,
-			Redis:   rc,
-			Leases:  leaseView,
-			Runner:  &forwardRunner{store: store, secrets: secretsStore, accounts: accounts, monitors: monitors, receipts: syncerOrNil(receiptSyncer), db: pool, logger: logger},
+			Pod:    store.PodID(),
+			Keys:   forward.Keys{Prefix: keyPrefix},
+			Signer: signer,
+			Redis:  rc,
+			Leases: leaseView,
+			Runner: &forwardRunner{store: store, secrets: secretsStore, accounts: accounts, monitors: monitors, receipts: syncerOrNil(receiptSyncer), db: pool, logger: logger,
+				sendClaims: api.NewSendTripClaims(rc, keyPrefix)},
 			Metrics: fm,
 			Logger:  logger,
 		})

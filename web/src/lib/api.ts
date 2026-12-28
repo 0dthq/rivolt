@@ -289,6 +289,20 @@ export type Vehicle = {
 // OwnedVehicle is the DB-backed shape returned by /api/vehicles/owned.
 // Narrower than Vehicle (no trim/image fields) — picker only needs
 // enough to render an option label and submit the rivian_vehicle_id.
+// place_id: a planned charger's id at Rivian.
+export type SendTripStop = { name: string; address?: string; place_id?: string; lat: number; lon: number };
+
+export type SendTripBody = {
+  // New for every press of Send: the server sends one trip per id.
+  send_id: string;
+  stops: SendTripStop[];
+  arrival_percent?: number;
+  avoid_adapter_required: boolean;
+  route_preferences?: { avoid_tolls: boolean; avoid_ferries: boolean; avoid_highways: boolean };
+};
+
+export type SendTripOutcome = { result: "sent" | "refused" | "unknown" | "not_sent"; reason?: string };
+
 export type OwnedVehicle = {
   id: string;
   rivian_vehicle_id: string;
@@ -1622,15 +1636,24 @@ export const backend = {
     }
   },
   // Which parts of the service page this account has. An older server (404) has none.
-  serviceEnabled: async (): Promise<{ prep: boolean; tracker: boolean }> => {
-    if (inDemo()) return { prep: false, tracker: false };
+  serviceEnabled: async (): Promise<{ prep: boolean; tracker: boolean; sendToTruck: boolean }> => {
+    const none = { prep: false, tracker: false, sendToTruck: false };
+    if (inDemo()) return none;
     try {
-      const r = await api.get<{ prep?: boolean; tracker?: boolean }>("/api/service/enabled");
-      return { prep: r?.prep === true, tracker: r?.tracker === true };
+      const r = await api.get<{ prep?: boolean; tracker?: boolean; send_to_truck?: boolean }>("/api/service/enabled");
+      return { prep: r?.prep === true, tracker: r?.tracker === true, sendToTruck: r?.send_to_truck === true };
     } catch (e) {
-      if (e instanceof ApiError && e.status === 404) return { prep: false, tracker: false };
+      if (e instanceof ApiError && e.status === 404) return none;
       throw e;
     }
+  },
+  // Whether this account may send trips to the truck (asks Rivian, seldom).
+  canSendTrip: async (vehicleID: string): Promise<boolean> =>
+    (await api.get<{ can_send?: boolean }>(`/api/send-to-truck/${encodeURIComponent(vehicleID)}`))?.can_send === true,
+  // Sends the trip to the truck. One call is one send: never call it from anything but the user's press.
+  sendTrip: async (vehicleID: string, body: SendTripBody): Promise<SendTripOutcome> => {
+    const r = await api.post<SendTripOutcome | undefined>(`/api/send-to-truck/${encodeURIComponent(vehicleID)}`, body);
+    return r && typeof r === "object" && typeof r.result === "string" ? r : { result: "unknown" };
   },
   chargeProblems: (vehicleID: string, tz: string): Promise<ChargeProblems> =>
     api.get<ChargeProblems>(`/api/service-prep/${encodeURIComponent(vehicleID)}?tz=${encodeURIComponent(tz)}`),
@@ -2918,6 +2941,8 @@ export type TripPlan = {
   ChargeStationsAvailable: boolean;
   SoCBelowLimit: boolean;
   Routes: TripRoute[];
+  // From preview or sample data, not from Rivian's planner.
+  simulated?: boolean;
   // weather_adjustment is the rivolt-side post-correction. Rivian's
   // planner doesn't know about temperature, wind, or precipitation —
   // this annotation reapplies a per-leg energy multiplier and
