@@ -105,6 +105,9 @@ func overnightHandlerWith(arch overnight.Archive, router pathRouter, lodging lod
 			Path: req.Path, DriveSec: req.DriveSec, BudgetHours: req.BudgetHours, BudgetMiles: req.BudgetMiles,
 			Kinds: req.Kinds, Backup: req.TeslaOK != nil && backup != nil && backup(), NoTesla: req.TeslaOK != nil && !*req.TeslaOK,
 		}
+		if oreq.Backup {
+			oreq.Own = ownChargesFrom(r.Context())
+		}
 		if lodging != nil && lodging.Enabled() {
 			lctx, cancel := context.WithTimeout(r.Context(), lodgingTimeout)
 			defer cancel()

@@ -1,7 +1,8 @@
 // Campgrounds from Recreation.gov (RIDB): what to say about one, and the only links we draw from the data.
 import type { HookupId } from "./hookups";
 import type { POI } from "../lib/poi";
-import type { OvernightBackup } from "../lib/api";
+import type { OvernightBackup, OwnFastCharge } from "../lib/api";
+import { displayTimeZone } from "../lib/format";
 import { drivingHoursLabel } from "./drivingBudget";
 
 export const CAMP_WARNING = "Reservation required. Listed, not guaranteed. Some parks don't allow EV charging; ask first.";
@@ -137,12 +138,27 @@ export function reachLine(b: OvernightBackup): string {
   return b.reach === "ok" ? `You arrive with enough charge to reach it (${need}).` : "";
 }
 
+const awayLine = (m: number, fmtKm: (km: number) => string) => (m < 150 ? "right next to it" : `${fmtKm(m / 1000).replace(/^0 /, "under 1 ")} away`);
+
 export function backupLine(b: OvernightBackup, fmtKm: (km: number) => string, needsAdapter: boolean): string {
   if (!b.charger) return `No fast charger is listed within ${fmtKm(b.within_km)}.`;
-  const { name, distance_m, tesla_only } = b.charger;
-  const away = distance_m < 150 ? "right next to it" : `${fmtKm(distance_m / 1000).replace(/^0 /, "under 1 ")} away`;
-  return `Backup: ${name ? shortChargerName(name, distance_m) : "a fast charger"}, ${away}${tesla_only && needsAdapter ? " (NACS adapter needed)" : ""}.`;
+  const { name, distance_m, tesla_only, own } = b.charger;
+  const away = awayLine(distance_m, fmtKm);
+  return `Backup: ${name ? shortChargerName(name, distance_m) : "a fast charger"}, ${away}${tesla_only && needsAdapter ? " (NACS adapter needed)" : ""}.${own ? ` ${ownLine(own)}` : ""}${b.own_near ? ` ${ownNearLine(b.own_near, fmtKm)}` : ""}`;
 }
+
+// The account's own last fast charge there, dated: it says nothing about whether the charger works now.
+const ownDay = (o: OwnFastCharge, now: Date) => {
+  const at = new Date(o.at);
+  const f = (d: Date, opt: Intl.DateTimeFormatOptions) => d.toLocaleDateString("en-US", { ...opt, timeZone: displayTimeZone() });
+  const year = f(at, { year: "numeric" });
+  return f(at, { month: "short", day: "numeric", ...(year !== f(now, { year: "numeric" }) ? { year: "numeric" } : {}) });
+};
+const ownTail = (o: OwnFastCharge, now: Date) => `on ${ownDay(o, now)}, up to ${Math.round(o.max_power_kw)} kW.${o.unlisted ? " Not in Rivolt's charger list." : ""}`;
+export const ownLine = (o: OwnFastCharge, now: Date = new Date()) => `You fast charged there ${ownTail(o, now)}`;
+// Next to a listed backup that is farther away.
+export const ownNearLine = (o: OwnFastCharge & { distance_m: number }, fmtKm: (km: number) => string, now: Date = new Date()) =>
+  `You also fast charged at a place ${awayLine(o.distance_m, fmtKm)} ${ownTail(o, now)}`;
 
 // The ODbL licence page, used when the answer carries no licence link of its own.
 export const ODBL_URL = "https://opendatacommons.org/licenses/odbl/1-0/";

@@ -132,6 +132,7 @@ func (s *Store) Get(ctx context.Context, id uuid.UUID) (*SavedTrip, error) {
 // turns a duplicate name into a Postgres unique-violation error; the
 // caller (handler) is responsible for surfacing that as 409.
 func (s *Store) Create(ctx context.Context, name string, inputs, plan, advice json.RawMessage) (*SavedTrip, error) {
+	plan = withoutOwnCharges(plan)
 	// The count and the insert run under a per-user advisory lock held to the end of the transaction. Under READ COMMITTED two
 	// concurrent saves at 99 would each count 99 and both insert; the lock makes the second wait and see 100. It serialises only
 	// this user's saves, and needs no grant beyond the table's.
@@ -166,6 +167,7 @@ func (s *Store) Create(ctx context.Context, name string, inputs, plan, advice js
 // Update overwrites name + inputs + plan + advice on an existing row.
 // Returns ErrNotFound if the id doesn't belong to this user.
 func (s *Store) Update(ctx context.Context, id uuid.UUID, name string, inputs, plan, advice json.RawMessage) (*SavedTrip, error) {
+	plan = withoutOwnCharges(plan)
 	row := s.db.QueryRowContext(ctx, `
 		UPDATE saved_trips
 		   SET name = $3, inputs = $4, plan = $5, advice = $6, updated_at = NOW()
