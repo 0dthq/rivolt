@@ -268,6 +268,22 @@ test("on a phone the save bar is one row: what is ticked beside Cancel and Save 
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "save-bar-phone.png") });
 });
 
+test.describe("on a touch screen", () => {
+  test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
+  // iPhone Safari zooms in on a field under 16 px and stays there: the page is then cut off on the right.
+  test("every field is large enough that iPhone Safari doesn't zoom in", async ({ page }) => {
+    await setup(page, { trips: [{ ...AUTO, trip_id: "own_a", title: "Lake", own: true }] });
+    const sizes = () => page.locator("main").locator("input:not([type=checkbox]), select").evaluateAll((e) => e.map((x) => parseFloat(getComputedStyle(x).fontSize)));
+    await page.goto("/activity/trips/new");
+    await expect(page.getByTestId("trip-title")).toBeVisible();
+    expect(await sizes()).toEqual([16, 16, 16]);
+    await page.goto("/activity/trips/own_a");
+    await page.getByRole("button", { name: "Rename" }).click();
+    await expect(page.locator("main").getByRole("textbox")).toBeVisible();
+    expect(await sizes()).toEqual([16]);
+  });
+});
+
 test("with two vehicles in these days, one is chosen", async ({ page }) => {
   const calls = await setup(page, { list: [...LIST.slice(0, 5), { ...act("drive", "x1", "2026-10-03T10:00:00Z", 30, { miles: 11 }), vehicle_id: "veh-sample-2" }] });
   await page.goto("/activity/trips/new");
