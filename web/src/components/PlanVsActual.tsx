@@ -284,11 +284,20 @@ function matchLabel(band: string): string {
   return "Match";
 }
 
-function Compare({ d, preview = false }: { d: Pva; preview?: boolean }) {
+// PlanCompare is the same comparison on the whole-trip page, without what it says about stops: it pairs one session with one planned stop, so a
+// session cut off and started again reads as an extra stop. That page's "What stood out" counts stops by place and says it there.
+export function PlanCompare({ comparison: c }: { comparison: NonNullable<Pva["comparison"]> }) {
+  const metrics = c.metrics
+    .filter((m) => m.metric !== "dcfc_stops")
+    .map((m) => ({ ...m, reasons: m.reasons.filter((r) => r.code !== "extra_stop" && r.code !== "skipped_stop") }));
+  return <Compare d={{ comparison: { ...c, metrics, stops: [] }, candidates: [] }} />;
+}
+
+function Compare({ d, preview = false }: { d: Pick<Pva, "comparison" | "candidates">; preview?: boolean }) {
   const [showStops, setShowStops] = useState(false);
   const c = d.comparison!;
   const rs = rows(c);
-  const cand = topCandidate(d);
+  const cand = d.candidates[0] ?? null;
   const incomplete = rs.some((r) => r.incomplete);
   return (
     <div className="mt-2">

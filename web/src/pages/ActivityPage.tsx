@@ -20,6 +20,7 @@ import { ACTIVITY_VIEWS, parseActivityView, withActivityView, type ActivityView 
 import { ChargeTable, DriveTable, labelMap } from "../components/ActivityTables";
 import { chargePlaceLabel } from "../lib/chargePlace";
 import { ChargesOverviewMap } from "../map/ChargesOverviewMap";
+import { RoadTrips } from "../components/RoadTrips";
 import { RouteThumb } from "../components/RouteThumb";
 import { DrivesOverviewMap } from "../map/DrivesOverviewMap";
 import { usePreferences } from "../lib/preferences";
@@ -188,6 +189,8 @@ export default function ActivityPage() {
           ))}
         </div>
       </div>
+
+      {view === "feed" && filter === "all" && <RoadTrips start={range.start ?? null} end={range.end ?? null} />}
 
       {view === "efficiency" ? (
         <EfficiencyView rivianVehicleID={effVehicleID} since={range.start ? range.start.toISOString() : undefined} until={range.end ? range.end.toISOString() : undefined} />

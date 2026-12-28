@@ -11,7 +11,7 @@ import { useImpersonationTarget } from "./lib/impersonation";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import AppLayout from "./layout/AppLayout";
 import { ErrorBoundary, Spinner } from "./components/ui";
-import { useAdminOnly, useDemoOnly, useTripPlannerEnabled } from "./lib/config";
+import { useAdminOnly, useDemoOnly, useDesignPreview, useTripPlannerEnabled } from "./lib/config";
 import { pageLoaders } from "./lib/pageLoaders";
 
 // Route pages are split into their own chunks so the initial bundle
@@ -30,6 +30,7 @@ const TripPlanPage = lazy(pageLoaders.tripPlan);
 const MoneyPage = lazy(pageLoaders.money);
 const TruckPage = lazy(pageLoaders.truck);
 const ActivityPage = lazy(pageLoaders.activity);
+const WholeTripPage = lazy(pageLoaders.wholeTrip);
 const SettingsPage = lazy(pageLoaders.settings);
 const AdminPage = lazy(pageLoaders.admin);
 const LoginPage = lazy(pageLoaders.login);
@@ -67,6 +68,11 @@ export function adminSitePath(p: string): boolean {
 function TripPlanGuard() {
   const enabled = useTripPlannerEnabled();
   return enabled ? <TripPlanPage /> : <NotFoundPage />;
+}
+
+// The whole-trip page is preview only (design key whole_trip); off, the address is a 404 as on the server.
+function WholeTripGuard() {
+  return useDesignPreview("whole_trip") ? <WholeTripPage /> : <NotFoundPage />;
 }
 
 export default function App() {
@@ -187,6 +193,7 @@ export default function App() {
         <Route path="money" element={<MoneyPage />} />
         <Route path="truck" element={<TruckPage />} />
         <Route path="activity" element={<ActivityPage />} />
+        <Route path="activity/trips/:id" element={<WholeTripGuard />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

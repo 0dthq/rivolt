@@ -14,6 +14,7 @@ export const pageLoaders = {
   tripPlan: () => import("../pages/TripPlanPage"),
   money: () => import("../pages/MoneyPage"),
   truck: () => import("../pages/TruckPage"),
+  wholeTrip: () => import("../pages/WholeTripPage"),
   activity: () => import("../pages/ActivityPage"),
   settings: () => import("../pages/SettingsPage"),
   admin: () => import("../pages/AdminPage"),
