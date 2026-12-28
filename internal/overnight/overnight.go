@@ -10,7 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
+	"strings"
+	"unicode"
 
 	"github.com/apohor/rivolt/internal/chargers"
 )
@@ -308,8 +311,8 @@ func Suggest(a Archive, req Request) (*Result, error) {
 		}
 		if len(res.Candidates) > 0 {
 			// The closer stays have no backup: stays with one go before the best of them, which stays on the list. None here either: look on.
-			found = withCloserStay(found, res.Candidates[0], req.NoTesla)
-			if len(found) == 1 {
+			found = withCloserStay(found, res.Candidates, req.NoTesla)
+			if found == nil {
 				continue
 			}
 		}
@@ -450,7 +453,7 @@ func BackupChargerFor(ctx context.Context, a Archive, lat, lon float64, noTesla 
 }
 
 // TeslaChargerAt reports whether the Level 2 charger listed at a stop has Tesla connectors and no J1772 one. A suggested hotel's place is
-// its listing's place, so only a listing right there counts, and any J1772 there clears it.
+// its listing's place, so only a listing right there counts, and a J1772 listing of the same hotel clears it.
 func TeslaChargerAt(a interface {
 	Within(lat, lon, maxM float64, filter chargers.Filter) ([]chargers.NearPOI, error)
 }, lat, lon float64) (bool, error) {
@@ -458,14 +461,12 @@ func TeslaChargerAt(a interface {
 	if err != nil {
 		return false, err
 	}
-	tesla := false
 	for _, p := range near {
-		if p.SocketJ1772 {
-			return false, nil
+		if teslaL2(p.POI) && !slices.ContainsFunc(near, func(o chargers.NearPOI) bool { return j1772OfHotel(p.Name, o.POI) }) {
+			return true, nil
 		}
-		tesla = tesla || teslaL2(p.POI)
 	}
-	return tesla, nil
+	return false, nil
 }
 
 const sameListingM = 60.0 // a listing within this of a stop is the stop's own
@@ -492,15 +493,66 @@ func backupClass(c Candidate, noTesla bool) int {
 	return n
 }
 
-// withCloserStay is up to two of the stays found in a wider look that have a usable backup, then the best of the closer ones, which have none.
-func withCloserStay(found []Candidate, closer Candidate, noTesla bool) []Candidate {
+// withCloserStay is the answer when only a wider look found stays with a usable backup: up to two of those, then the best of the closer
+// ones, which have none. A campground either look found keeps a place, as in any answer. nil when the wider look has no usable backup.
+func withCloserStay(found, closer []Candidate, noTesla bool) []Candidate {
 	var out []Candidate
 	for _, c := range found {
 		if len(out) < maxCandidates-1 && usableBackup(c, noTesla) {
 			out = append(out, c)
 		}
 	}
-	return append(out, closer)
+	if len(out) == 0 {
+		return nil
+	}
+	isCamp := func(c Candidate) bool { return c.Kind == KindCampground }
+	if !slices.ContainsFunc(out, isCamp) && !isCamp(closer[0]) {
+		rest := append(slices.Clone(found), closer[1:]...)
+		if i := slices.IndexFunc(rest, isCamp); i >= 0 {
+			out = append(out[:min(len(out), maxCandidates-2)], rest[i])
+		}
+	}
+	return append(out, closer[0])
+}
+
+// dropTeslaTwins leaves out a hotel's Tesla-only listing when another listing of a hotel right there has a J1772 connector: it is one
+// hotel listed twice, and the truck can use the other charger.
+func dropTeslaTwins(all []scored) []scored {
+	return slices.DeleteFunc(slices.Clone(all), func(x scored) bool {
+		return x.c.TeslaCharger && slices.ContainsFunc(all, func(y scored) bool {
+			return y.c.Kind == KindHotel && !y.c.TeslaCharger && haversine([2]float64{x.c.Lat, x.c.Lon}, [2]float64{y.c.Lat, y.c.Lon}) <= sameListingM
+		})
+	})
+}
+
+// j1772OfHotel: this listing, right at a hotel, is a J1772 charger of that hotel: a hotel's listing, or one with the hotel's name (many
+// say no facility). A garage or an office next door doesn't count, because its charger may not be open to guests.
+func j1772OfHotel(hotel string, p chargers.POI) bool {
+	if !p.IsL2 || !p.SocketJ1772 {
+		return false
+	}
+	if p.FacilityType == "HOTEL" {
+		return true
+	}
+	for _, w := range strings.FieldsFunc(strings.ToLower(hotel), func(r rune) bool { return !unicode.IsLetter(r) }) {
+		if len(w) >= 4 && !hotelWords[w] {
+			return strings.Contains(strings.ToLower(p.Name), w) // the first word that says which hotel
+		}
+	}
+	return false
+}
+
+var hotelWords = map[string]bool{"hotel": true, "hotels": true, "suites": true, "resort": true, "lodge": true, "tesla": true, "destination": true}
+
+// j1772At reports whether a Level 2 listing right at a hotel is a J1772 charger of that hotel.
+func j1772At(a Archive, hotel string, lat, lon float64) bool {
+	const km = sameListingM / 1000
+	pois, err := a.QueryCorridor(chargers.PointQueryPath(lat, lon, km), chargers.FilterL2, chargers.QueryCorridorOptions{
+		CorridorKm: km, EndpointTrimMeter: 1, IncludeEndpoints: true,
+	})
+	return err == nil && slices.ContainsFunc(pois, func(p chargers.POI) bool {
+		return j1772OfHotel(hotel, p) && haversine([2]float64{lat, lon}, [2]float64{p.Lat, p.Lon}) <= sameListingM
+	})
 }
 
 func nearestFast(ctx context.Context, a Archive, lat, lon, maxKm float64, skip func(chargers.POI) bool) (*FastCharger, error) {
@@ -594,6 +646,9 @@ func search(a Archive, pth *path, kinds []string, lo, hi, target float64, byDist
 	if err != nil {
 		return nil, err
 	}
+	if req.Backup {
+		all = dropTeslaTwins(all)
+	}
 	// Rank on the listing alone first, then look for a morning fast charger
 	// for the few that are in the running.
 	for i := range all {
@@ -604,7 +659,9 @@ func search(a Archive, pth *path, kinds []string, lo, hi, target float64, byDist
 	for _, k := range kinds {
 		wantCamp = wantCamp || k == KindCampground
 	}
-	if len(all) > 10 {
+	if req.Backup {
+		all = withBackups(a, all, less, req.NoTesla)
+	} else if len(all) > 10 {
 		// The best campground stays in the running even when ten hotels score
 		// higher: it is kept a slot below.
 		pool := all[:10:10]
@@ -618,12 +675,6 @@ func search(a Archive, pth *path, kinds []string, lo, hi, target float64, byDist
 	for i := range all {
 		all[i].c.DCFCNearby = nearbyDCFC(a, all[i].c)
 		all[i].score = score(all[i].c, all[i].c.DCFCNearby != nil)
-		if req.Backup {
-			// A lookup that fails leaves the backup out: "none listed" is said only when the listing was read.
-			if fc, err := BackupChargerFor(context.Background(), a, all[i].c.Lat, all[i].c.Lon, req.NoTesla); err == nil {
-				all[i].c.Backup = &Backup{Charger: fc, WithinKm: BackupKm}
-			}
-		}
 	}
 	sort.SliceStable(all, func(i, j int) bool { return less(all[i], all[j]) })
 	top := all
@@ -643,6 +694,44 @@ func search(a Archive, pth *path, kinds []string, lo, hi, target float64, byDist
 		out = append(out, sc.c)
 	}
 	return out, nil
+}
+
+// withBackups looks up the backups of the stays in ranked order, and returns the ones that stay in the running. It goes on past the first ten
+// until enough of them have a usable backup: a stay with one must not be missed because ten better ranked ones have none. The best
+// campground is always among them.
+func withBackups(a Archive, all []scored, less func(x, y scored) bool, noTesla bool) []scored {
+	var out []scored
+	usable, camp := 0, false
+	for _, sc := range all {
+		isCamp := sc.c.Kind == KindCampground
+		if len(out) >= 10 && usable >= maxCandidates && (camp || !isCamp) {
+			continue
+		}
+		if sc.c.TeslaCharger && j1772At(a, sc.c.Name, sc.c.Lat, sc.c.Lon) {
+			sc.c.TeslaCharger = false
+		}
+		// A lookup that fails leaves the backup out: "none listed" is said only when the listing was read.
+		if fc, err := BackupChargerFor(context.Background(), a, sc.c.Lat, sc.c.Lon, noTesla); err == nil {
+			sc.c.Backup = &Backup{Charger: fc, WithinKm: BackupKm}
+		}
+		if usableBackup(sc.c, noTesla) {
+			usable++
+		}
+		camp = camp || isCamp
+		out = append(out, sc)
+	}
+	// Those with a usable backup first, so the morning fast charger is looked up only for the ones that can still be offered.
+	sort.SliceStable(out, func(i, j int) bool { return less(out[i], out[j]) })
+	if len(out) > 10 {
+		pool := out[:10:10]
+		if indexOfKind(pool, KindCampground) < 0 {
+			if i := indexOfKind(out[10:], KindCampground); i >= 0 {
+				pool = append(pool, out[10+i])
+			}
+		}
+		out = pool
+	}
+	return out
 }
 
 // collect is every stay of the wanted kinds within the corridor of the route between lo and hi metres along it, unranked. markTesla says

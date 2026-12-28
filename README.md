@@ -331,8 +331,8 @@ while you sleep.
   overnight and its listed power is used for the overnight estimate.
   Listed is not guaranteed: chargers can be in use, broken or
   guests-only, so check with the hotel before you rely on one.
-- **A backup for the hotel charger.** Each suggested hotel names the
-  closest listed fast charger, or says none is listed within 30 miles.
+- **A backup for the hotel charger.** On the website, each suggested
+  hotel names the closest listed fast charger, or says none is listed within 30 miles.
   Hotels with one come first. A hotel that lists Tesla connectors only
   says that it may not work with a Rivian. The listing can't tell which
   Superchargers are open to a Rivian. This is off until you add

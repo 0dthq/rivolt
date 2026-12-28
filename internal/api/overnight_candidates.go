@@ -27,7 +27,8 @@ type overnightRequest struct {
 	// Kinds are the stays to suggest: "hotel", "campground". Omitted: hotels
 	// only, as before.
 	Kinds []string `json:"kinds,omitempty"`
-	// TeslaOK false says the truck can't charge at a Tesla connector (no NACS port, no adapter). Omitted: it can.
+	// TeslaOK false says the truck can't charge at a Tesla connector (no NACS port, no adapter). Only a page that sends it gets backups: the
+	// iPhone app and older pages don't show them, so their answer must not be reordered without a word on why.
 	TeslaOK *bool `json:"tesla_ok,omitempty"`
 }
 
@@ -102,7 +103,7 @@ func overnightHandlerWith(arch overnight.Archive, router pathRouter, lodging lod
 		}
 		oreq := overnight.Request{
 			Path: req.Path, DriveSec: req.DriveSec, BudgetHours: req.BudgetHours, BudgetMiles: req.BudgetMiles,
-			Kinds: req.Kinds, Backup: backup != nil && backup(), NoTesla: req.TeslaOK != nil && !*req.TeslaOK,
+			Kinds: req.Kinds, Backup: req.TeslaOK != nil && backup != nil && backup(), NoTesla: req.TeslaOK != nil && !*req.TeslaOK,
 		}
 		if lodging != nil && lodging.Enabled() {
 			lctx, cancel := context.WithTimeout(r.Context(), lodgingTimeout)

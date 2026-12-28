@@ -3,6 +3,8 @@ package overnight
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/apohor/rivolt/internal/chargers"
@@ -152,11 +154,15 @@ func TestTeslaChargerAt(t *testing.T) {
 		return TeslaChargerAt(within{near, err}, lat, lon)
 	}
 	tesla := chargers.NearPOI{POI: chargers.POI{IsL2: true, SocketTesla: true}}
-	plain := chargers.NearPOI{POI: chargers.POI{IsL2: true, SocketJ1772: true}}
+	tesla.Name = "The Example Hotel & Suites - Tesla Destination"
+	plain := chargers.NearPOI{POI: chargers.POI{IsL2: true, SocketJ1772: true, FacilityType: "HOTEL"}}
+	named, garage := plain, plain
+	named.FacilityType, named.Name = "", "EXAMPLE STATION 1"
+	garage.FacilityType, garage.Name = "PARKING_GARAGE", "City Hotel Plaza"
 	for _, c := range []struct {
 		near []chargers.NearPOI
 		want bool
-	}{{nil, false}, {[]chargers.NearPOI{tesla}, true}, {[]chargers.NearPOI{plain}, false}, {[]chargers.NearPOI{tesla, plain}, false}} {
+	}{{nil, false}, {[]chargers.NearPOI{tesla}, true}, {[]chargers.NearPOI{plain}, false}, {[]chargers.NearPOI{tesla, plain}, false}, {[]chargers.NearPOI{tesla, named}, false}, {[]chargers.NearPOI{tesla, garage}, true}} {
 		if got, err := at(c.near, nil); err != nil || got != c.want {
 			t.Errorf("%+v = %v, %v", c.near, got, err)
 		}
@@ -183,5 +189,64 @@ func (w within) Within(_, _, _ float64, _ chargers.Filter) ([]chargers.NearPOI, 
 func TestBackupChargerForReadsErrors(t *testing.T) {
 	if _, err := BackupChargerFor(context.Background(), &fakeArchive{err: errors.New("x")}, 41, -100, true); err == nil {
 		t.Error("a listing that couldn't be read is not \"none\"")
+	}
+}
+
+// Ten better ranked stays with no backup don't hide the one that has one, in the first window or in a wider one.
+func TestAStayWithABackupIsNotCutBeforeTheLookup(t *testing.T) {
+	for _, c := range []struct{ from, backed, charger, window float64 }{{760, 845, 848, 30}, {800, 660, 658, 120}} {
+		hotels := []chargers.POI{j1772(hotel("Backed", c.backed, 0.3, 7))}
+		for i := range 12 {
+			hotels = append(hotels, j1772(hotel(fmt.Sprintf("None %02d", i), c.from+float64(i), 0.3, 11.5)))
+		}
+		a := placedArchive{fakeArchive: &fakeArchive{hotels: hotels, dcfc: []chargers.POI{fast("Fast", c.charger, false)}}}
+		if res, got := backupNames(t, a, false); len(got) == 0 || got[0] != "Backed" || res.Target.WindowBeforeMin != c.window {
+			t.Errorf("%+v: %v, window %v", c, got, res.Target.WindowBeforeMin)
+		}
+	}
+}
+
+// One hotel with a Tesla and a J1772 listing is one card, with no word on Tesla; a Tesla hotel with a J1772 charger of its own there has none either, but one with a garage next door does.
+func TestAHotelListedTwiceIsNoTeslaHotel(t *testing.T) {
+	tesla := teslaAC(hotel("Same Inn", 800, 0.3, 11.5))
+	twin := j1772(hotel("Same Inn", 800.02, 0.3, 7))
+	twin.EntityID = "twin"
+	a := placedArchive{fakeArchive: &fakeArchive{hotels: []chargers.POI{tesla, twin}, dcfc: []chargers.POI{fast("Fast", 801, false)}}}
+	if res, got := backupNames(t, a, false); !same(got, []string{"Same Inn"}) || res.Candidates[0].EntityID != "twin" || res.Candidates[0].TeslaCharger {
+		t.Errorf("twin: %+v", res.Candidates)
+	}
+	a.hotels = a.hotels[:1]
+	if res, _ := backupNames(t, a, false); len(res.Candidates) != 1 || !res.Candidates[0].TeslaCharger {
+		t.Errorf("alone: %+v", res.Candidates)
+	}
+	garage := twin
+	garage.FacilityType, garage.Name = "PARKING_GARAGE", "City Plaza"
+	a.dcfc = append(a.dcfc, garage) // the fake answers a Level 2 query from this list
+	if res, _ := backupNames(t, a, false); len(res.Candidates) != 1 || !res.Candidates[0].TeslaCharger {
+		t.Errorf("a garage next door: %+v", res.Candidates)
+	}
+	a.dcfc = append(a.dcfc, twin)
+	if res, _ := backupNames(t, a, false); len(res.Candidates) != 1 || res.Candidates[0].TeslaCharger {
+		t.Errorf("another listing there: %+v", res.Candidates)
+	}
+}
+
+func TestTheWiderLookKeepsACampground(t *testing.T) {
+	camp := chargers.POI{Name: "Camp", EntityID: "camp", Lat: 34 + 613/111.195, Lon: -118, FacilityType: "CAMPGROUND", HookupAmps: 50}
+	a := placedArchive{fakeArchive: &fakeArchive{
+		hotels: []chargers.POI{j1772(hotel("Near", 800, 0.3, 11.5)), j1772(hotel("Far 1", 615, 0.3, 7)), j1772(hotel("Far 2", 612, 0.3, 7))},
+		camps:  []chargers.POI{camp},
+		dcfc:   []chargers.POI{fast("Fast", 613, false)},
+	}}
+	res, err := Suggest(a, Request{Path: route(1000), DriveSec: 10 * 3600, BudgetHours: 8, Backup: true, Kinds: []string{KindHotel, KindCampground}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range res.Candidates {
+		got = append(got, c.Name)
+	}
+	if len(got) != 3 || !slices.Contains(got, "Camp") || got[2] != "Near" {
+		t.Errorf("got %v", got)
 	}
 }

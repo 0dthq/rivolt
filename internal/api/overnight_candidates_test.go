@@ -182,9 +182,10 @@ func TestOvernightCandidatesBackupIsBehindItsKey(t *testing.T) {
 	on := false
 	noLoad := func(context.Context) error { return nil }
 	h := overnightHandlerWith(hotelArchive{pois: []chargers.POI{{Name: "Hotel", Lat: 34 + 400/111.195, Lon: -118, IsL2: true, SocketTesla: true, L2Count: 2, FacilityType: "HOTEL"}}}, nil, nil, func() bool { return on }, noLoad)
+	req := map[string]any{"path": straight(500), "drive_sec": 18000, "budget_hours": 4, "tesla_ok": false}
 	ask := func() string {
 		t.Helper()
-		rec := postOvernight(h, map[string]any{"path": straight(500), "drive_sec": 18000, "budget_hours": 4, "tesla_ok": false})
+		rec := postOvernight(h, req)
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"Hotel"`) {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
 		}
@@ -196,5 +197,9 @@ func TestOvernightCandidatesBackupIsBehindItsKey(t *testing.T) {
 	on = true
 	if b := ask(); !strings.Contains(b, `"backup":{"charger":null,"within_km":48}`) || !strings.Contains(b, `"tesla_charger":true`) {
 		t.Errorf("on: %s", b)
+	}
+	delete(req, "tesla_ok")
+	if b := ask(); strings.Contains(b, `"backup"`) || strings.Contains(b, "tesla_charger") {
+		t.Errorf("on, for the iPhone app and older pages: %s", b)
 	}
 }
