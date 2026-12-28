@@ -171,6 +171,17 @@ test("the charge list fails: no false zero, and the card doesn't call the figure
   await expect(page.getByTestId("trip-receipt-canvas")).toHaveAttribute("aria-label", /Priced charges/);
 });
 
+test("a failed plug-in too short to be listed doesn't make the cost incomplete", async ({ page }) => {
+  const days = TRIP.days.map((d) => ({ ...d, unpriced_sessions: 0 }));
+  const charges = CHARGES.filter((c) => c.ID !== "f1").map((c) => (c.ID === "hotel" ? { ...c, CostSource: "user" } : c));
+  await setup(page, true, { ...TRIP, trip: { ...TRIP.trip, unpriced_sessions: 0 }, days }, charges);
+  await page.goto("/activity/trips/trip_d1");
+  await expect(page.getByTestId("whole-trip")).toContainText("$0.00"); // the free day
+  await page.getByTestId("trip-card-open").click();
+  await page.getByTestId("trip-card-cost").check();
+  await expect(page.getByTestId("trip-receipt-canvas")).toHaveAttribute("aria-label", /Charging cost/);
+});
+
 test("the card of a very long trip is paper to its end", async ({ page }) => {
   const one = TRIP.days[0];
   await setup(page, true, { ...TRIP, days: Array.from({ length: 58 }, () => one) });

@@ -118,10 +118,11 @@ export const addedCharge = (c: Charge) => hasMeteredEnergy(c) || c.EndSoCPct - c
 // not zero. A cost the user set or Rivian billed, zero included, is a price.
 export const costUnknown = (c: Charge) => addedCharge(c) && !hasMeteredEnergy(c) && !(c.Cost > 0) && c.CostSource !== "user" && c.CostSource !== "rivian";
 
-// How many of these charges have an unknown cost; null while that can't be told, because the list of charges hasn't loaded or lacks one of them.
-export function unknownCosts(ids: string[], charges: Map<string, Charge>): number | null {
-  const rows = ids.map((id) => charges.get(id));
-  return rows.every((c) => c !== undefined) ? rows.filter(costUnknown).length : null;
+// How many of these charges have an unknown cost; null while the list of charges isn't there. The list leaves out sessions under a minute, which
+// the trip counts: a charge that is missing from a loaded list has nothing to price.
+export function unknownCosts(ids: string[], charges: Map<string, Charge> | null): number | null {
+  if (ids.length === 0) return 0;
+  return charges && ids.flatMap((id) => charges.get(id) ?? []).filter(costUnknown).length;
 }
 
 // The cost a trip or a day shows, and what has to be said beside it. No figure when nothing on it has a price in the account's currency.

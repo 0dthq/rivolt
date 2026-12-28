@@ -47,7 +47,7 @@ function Loaded({ t, unit, back }: { t: WholeTrip; unit: DistanceUnit; back: Rea
   const charges = useMemo(() => new Map((chargesQ.data ?? []).map((c) => [c.ID, c])), [chargesQ.data]);
   const unpriced = new Set(t.insights.filter((i) => i.code === "unpriced").flatMap((i) => i.charge_ids ?? []));
   const foreign = foreignCharges(t);
-  const cost = costView(t.trip.cost, t.days.reduce((s, d) => s + d.estimated_cost, 0), t.trip.unpriced_sessions, t.currency, foreign.size, unknownCosts(t.trip.charge_ids, charges));
+  const cost = costView(t.trip.cost, t.days.reduce((s, d) => s + d.estimated_cost, 0), t.trip.unpriced_sessions, t.currency, foreign.size, unknownCosts(t.trip.charge_ids, chargesQ.data ? charges : null));
   const vehicles = useQuery({ queryKey: ["vehicles", "owned"], queryFn: () => backend.listOwnedVehicles(), staleTime: 5 * 60_000 });
   const model = vehicles.data?.vehicles?.find((v) => v.rivian_vehicle_id === t.trip.vehicle_id)?.model ?? "";
   const [sharing, setSharing] = useState(false);
@@ -63,7 +63,7 @@ function Loaded({ t, unit, back }: { t: WholeTrip; unit: DistanceUnit; back: Rea
       <Insights t={t} unit={unit} />
       {t.days.some((d) => d.plan_status === "pro") && <ProLimitNotice limit={{ code: "pro_required" }} feature="plan-vs-actual" />}
       {t.days.map((d) => (
-        <Day key={d.date} d={d} t={t} unit={unit} drives={drives} charges={charges} unpriced={unpriced} foreign={foreign} />
+        <Day key={d.date} d={d} t={t} unit={unit} drives={drives} charges={charges} listed={!!chargesQ.data} unpriced={unpriced} foreign={foreign} />
       ))}
       <Trouble t={t} />
     </div>
@@ -176,7 +176,7 @@ function TroubleStop({ x }: { x: ChargingTrouble }) {
 
 const ROWS = 6;
 
-function Day({ d, t, unit, drives, charges, unpriced, foreign }: { d: WholeTripDay; t: WholeTrip; unit: DistanceUnit; drives: Map<string, Drive>; charges: Map<string, Charge>; unpriced: Set<string>; foreign: Set<string> }) {
+function Day({ d, t, unit, drives, charges, listed, unpriced, foreign }: { d: WholeTripDay; t: WholeTrip; unit: DistanceUnit; drives: Map<string, Drive>; charges: Map<string, Charge>; listed: boolean; unpriced: Set<string>; foreign: Set<string> }) {
   const [all, setAll] = useState(false);
   const trouble = new Set(t.trouble.flatMap((x) => x.charge_ids));
   const ds = d.drive_ids.flatMap((id) => drives.get(id) ?? []);
@@ -187,7 +187,7 @@ function Day({ d, t, unit, drives, charges, unpriced, foreign }: { d: WholeTripD
     ...ds.map((x) => ({ at: x.StartedAt, node: <DriveRow key={x.ID} d={x} unit={unit} /> })),
     ...cs.filter((c) => addedCharge(c) || c.Cost > 0).map((x) => ({ at: x.StartedAt, node: <ChargeRow key={x.ID} c={x} unpriced={unpriced.has(x.ID)} /> })),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-  const cost = costView(d.cost, d.estimated_cost, d.unpriced_sessions, t.currency, d.charge_ids.filter((id) => foreign.has(id)).length, unknownCosts(d.charge_ids, charges));
+  const cost = costView(d.cost, d.estimated_cost, d.unpriced_sessions, t.currency, d.charge_ids.filter((id) => foreign.has(id)).length, unknownCosts(d.charge_ids, listed ? charges : null));
   const quiet = d.drive_ids.length === 0 && d.charge_ids.length === 0;
   const facts = [
     d.miles > 0 && tripDistance(d.miles, unit),

@@ -23,8 +23,9 @@ describe("costView", () => {
     const all = new Map([["lost", c({})], ["free", c({ CostSource: "user" })], ["billed", c({ CostSource: "rivian" })], ["paid", c({ Cost: 9 })], ["metered", c({ EnergyAddedKWh: 30 })], ["failed", c({ EndSoCPct: 40 })]]);
     expect(unknownCosts([...all.keys()], all)).toBe(1);
     expect(unknownCosts(["free", "billed", "paid", "metered", "failed"], all)).toBe(0);
-    expect(unknownCosts(["free", "not loaded"], all)).toBeNull();
-    expect(unknownCosts([], new Map())).toBe(0);
+    expect(unknownCosts(["free", "lost", "under a minute, so not listed"], all)).toBe(1);
+    expect(unknownCosts(["free"], null)).toBeNull();
+    expect(unknownCosts([], null)).toBe(0);
   });
   it("marks an estimate, whole or in part, and never writes a tilde", () => {
     const part = costView(40, 15, 1, "USD");
