@@ -46,6 +46,19 @@ describe("MultidayResult", () => {
     expect(row.textContent).toContain("(capped)");
   });
 
+  it("says an overnight charge can't be confirmed, with the nearest fast charger as a backup", () => {
+    const line = (backup: unknown) => {
+      cleanup();
+      const r = resp({});
+      render(<MultidayResult response={{ ...r, days: [{ ...r.days[0], overnight_backup: backup }, r.days[1]] as never }} originLabel="A" destLabel="B" />);
+      return document.querySelector("[data-overnight-backup]")?.textContent;
+    };
+    expect(line({ charger: { name: "Example Fast", distance_m: 16_093 }, within_km: 48 })).toBe("We can't confirm the overnight charger works or will be available. Backup: the nearest listed fast charger is Example Fast, 10 mi away in a straight line.");
+    expect(line({ charger: { name: "Example Fast", distance_m: 16_093, tesla_only: true }, within_km: 48 })).toContain("needs an adapter");
+    expect(line({ charger: null, within_km: 48 })).toContain("No fast charger is listed within 30 mi.");
+    expect(line(undefined)).toBeUndefined();
+  });
+
   it("names the hookup the user chose for the night, with the Portable Charger note", () => {
     render(<MultidayResult response={resp({})} originLabel="A" destLabel="B" stays={{ "Des Moines": { hookup: "nema_14_50", kw: 7.2 } }} />);
     expect(document.querySelector("[data-stay-line]")!.textContent).toBe("Overnight at Des Moines, NEMA 14-50 with the Rivian Portable Charger, about 7 kW (estimate)");
