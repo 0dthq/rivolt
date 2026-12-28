@@ -1,4 +1,4 @@
-import { chartPicks, clockText, dayText, listOrder, placeText, stopLines, zoneText, type ChartPick, type ProblemStop } from "./serviceReport";
+import { asSent, chartPicks, clockText, dayText, listOrder, placeText, stopLines, zoneText, type ChartPick, type ProblemStop } from "./serviceReport";
 
 // The report's pictures, for the photo slots of Rivian's service request: at most three, 4:3, readable on a phone. Always black on white, whatever the
 // app's theme, since they are looked at elsewhere.
@@ -19,9 +19,10 @@ export type ServiceImage = { name: string; alt: string; paint: (g: CanvasRenderi
 
 export function serviceImages(picked: ProblemStop[]): ServiceImage[] {
   if (picked.length === 0) return [];
-  const charts = chartPicks(picked, MAX_IMAGES - 1);
+  const sent = asSent(picked);
+  const charts = chartPicks(sent, MAX_IMAGES - 1);
   return [
-    { name: "charging-1-list.jpg", alt: "List of the charging problems", paint: (g) => paintList(g, listOrder(picked)) },
+    { name: "charging-1-list.jpg", alt: "List of the charging problems", paint: (g) => paintList(g, listOrder(sent)) },
     ...charts.map((c, i) => ({
       name: `charging-${i + 2}-power.jpg`,
       alt: `Charging power on ${dayText(c.trace.started_at, c.stop.tz)}, ${placeText(c.stop)}`,

@@ -47,8 +47,8 @@ export type ChargeProblems = {
 
 export type ReportTruck = { software: string | null; odometer: string | null };
 
-export const NOT_A_DIAGNOSIS =
-  "This is a hint, not a diagnosis. Rivolt sees what the truck reported, not its fault codes, and a charger error doesn't show which side caused it.";
+export const NOT_KNOWN = "Rivolt sees what the truck reported, not its fault codes, and a charger error doesn't show which side caused it.";
+export const NOT_A_DIAGNOSIS = `This is a hint, not a diagnosis. ${NOT_KNOWN}`;
 export const INDEPENDENT = "Made with Rivolt from the owner's own records. Rivolt is not connected to Rivian, and Rivian has not reviewed this.";
 export const ASKS = [
   "Pull the truck's logs for these dates and times.",
@@ -168,16 +168,20 @@ export function summaryOf(stops: ProblemStop[]): string {
 
 const oldestFirst = (stops: ProblemStop[]) => [...stops].sort((a, b) => a.started_at.localeCompare(b.started_at));
 
-// The description to paste.
+// The stops as they are sent, in the text and in the pictures: "stopped" as recorded, without the page's note on what else can cause it.
+export const asSent = (stops: ProblemStop[]): ProblemStop[] =>
+  stops.map((s) => ({ ...s, events: s.events.map((e) => (e.state === "charging_user_stopped" ? { ...e, text: "Recorded as stopped" } : e)) }));
+
+// The description to paste: what was recorded. The hint about the cause (hintOf) is for the owner, on the page only.
 export function reportText(picked: ProblemStop[], truck: ReportTruck): string {
-  const stops = oldestFirst(picked);
-  const lines: string[] = [summaryOf(stops), hintOf(stops).text, "", "WHAT HAPPENED (local time at each place)"];
+  const stops = oldestFirst(asSent(picked));
+  const lines: string[] = [summaryOf(stops), "", "WHAT HAPPENED (local time at each place)"];
   for (const s of stops) {
     lines.push("", `${dayText(s.started_at, s.tz)} (${zoneText(s.started_at, s.tz)}), ${placeText(s)}`);
     for (const l of stopLines(s)) lines.push(`- ${l}`);
     lines.push(`- ${workedText(s)}`);
   }
-  lines.push("", "WHAT I'M ASKING FOR", ...ASKS.map((a) => `- ${a}`), "", "WHAT ISN'T KNOWN", NOT_A_DIAGNOSIS, "");
+  lines.push("", "WHAT I'M ASKING FOR", ...ASKS.map((a) => `- ${a}`), "", "WHAT ISN'T KNOWN", NOT_KNOWN, "");
   if (truck.software) lines.push(`Software now: ${truck.software}`);
   if (truck.odometer) lines.push(`Odometer now: ${truck.odometer}`);
   lines.push("", INDEPENDENT);
