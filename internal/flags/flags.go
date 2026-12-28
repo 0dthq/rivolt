@@ -332,6 +332,7 @@ type Store struct {
 	dcfcAutoNet    atomic.Pointer[AudienceState]
 	rivianReceipts atomic.Pointer[AudienceState]
 	liveDest       atomic.Pointer[AudienceState]
+	servicePrep    atomic.Pointer[AudienceState]
 	inactivePurge  atomic.Pointer[InactivePurgeState]
 	wakeSafety     atomic.Pointer[WakeSafetyState]
 
@@ -391,8 +392,17 @@ func (s *Store) loop(ctx context.Context) {
 	}
 }
 
+// ServicePrepName gates the service report (Truck > Service report: charging problems from stored data, for a service visit), per user:
+//
+//	INSERT INTO flags (name, value, updated_by)
+//	VALUES ('service_prep', '{"users":["<user uuid>"]}', 'operator')
+//	ON CONFLICT (name) DO UPDATE SET value=EXCLUDED.value, updated_at=now();
+//
+// Off (or missing), its routes answer 404 and the page isn't linked.
+const ServicePrepName = "service_prep"
+
 // Tracked is every flag name the Store reads.
-var Tracked = []string{KillSwitchName, TripPlannerEnabledName, SignupCapName, AICallCapName, SleepSafeName, WakeSafetyName, StatementEmailName, DCFCAutoNetworkName, RivianReceiptsName, LiveDestinationName, InactiveAccountPurgeName}
+var Tracked = []string{KillSwitchName, TripPlannerEnabledName, SignupCapName, AICallCapName, SleepSafeName, WakeSafetyName, StatementEmailName, DCFCAutoNetworkName, RivianReceiptsName, LiveDestinationName, ServicePrepName, InactiveAccountPurgeName}
 
 // Decode reads a stored value of a tracked flag the way the running code
 // does: unknown keys are ignored and, when the value doesn't decode at all,
@@ -428,7 +438,7 @@ func Decode(name string, raw []byte) (any, error) {
 			return WakeSafetyState{}, err
 		}
 		return st, nil
-	case StatementEmailName, DCFCAutoNetworkName, RivianReceiptsName, LiveDestinationName:
+	case StatementEmailName, DCFCAutoNetworkName, RivianReceiptsName, LiveDestinationName, ServicePrepName:
 		var st AudienceState
 		if err := dec(&st); err != nil {
 			return AudienceState{}, err
@@ -490,6 +500,7 @@ func (s *Store) refresh(ctx context.Context) error {
 	dcfcAutoNet := AudienceState{}
 	rivianReceipts := AudienceState{}
 	liveDest := AudienceState{}
+	servicePrep := AudienceState{}
 	inactivePurge := InactivePurgeState{}
 	wakeSafety := WakeSafetyState{}
 	for rows.Next() {
@@ -539,6 +550,8 @@ func (s *Store) refresh(ctx context.Context) error {
 				rivianReceipts = st
 			case LiveDestinationName:
 				liveDest = st
+			case ServicePrepName:
+				servicePrep = st
 			}
 		}
 	}
@@ -554,6 +567,7 @@ func (s *Store) refresh(ctx context.Context) error {
 	s.dcfcAutoNet.Store(&dcfcAutoNet)
 	s.rivianReceipts.Store(&rivianReceipts)
 	s.liveDest.Store(&liveDest)
+	s.servicePrep.Store(&servicePrep)
 	s.inactivePurge.Store(&inactivePurge)
 	s.wakeSafety.Store(&wakeSafety)
 	return nil
@@ -604,6 +618,18 @@ func (s *Store) LiveDestination() AudienceState {
 		return AudienceState{}
 	}
 	p := s.liveDest.Load()
+	if p == nil {
+		return AudienceState{}
+	}
+	return *p
+}
+
+// ServicePrep returns the cached per-user service-report flag (Enabled(userID)). Lock-free; off when the row is missing.
+func (s *Store) ServicePrep() AudienceState {
+	if s == nil {
+		return AudienceState{}
+	}
+	p := s.servicePrep.Load()
 	if p == nil {
 		return AudienceState{}
 	}

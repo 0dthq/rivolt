@@ -1,3 +1,4 @@
+import type { ChargeProblems } from "./serviceReport";
 import type { LiveDestination } from "./liveDestination";
 import type { OffpeakSchedule } from "./offpeak";
 // Minimal API client for the Rivolt Go backend.
@@ -1619,6 +1620,19 @@ export const backend = {
       throw e;
     }
   },
+  // Which parts of the service page this account has. An older server (404) has none.
+  serviceEnabled: async (): Promise<{ prep: boolean }> => {
+    if (inDemo()) return { prep: false };
+    try {
+      const r = await api.get<{ prep?: boolean }>("/api/service/enabled");
+      return { prep: r?.prep === true };
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return { prep: false };
+      throw e;
+    }
+  },
+  chargeProblems: (vehicleID: string, tz: string): Promise<ChargeProblems> =>
+    api.get<ChargeProblems>(`/api/service-prep/${encodeURIComponent(vehicleID)}?tz=${encodeURIComponent(tz)}`),
   rivianStatus: async (): Promise<RivianStatus> => {
     if (inDemo()) return { enabled: false, authenticated: false, mfa_pending: false };
     return api.get<RivianStatus>("/api/settings/rivian/");

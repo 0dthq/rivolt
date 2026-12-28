@@ -38,7 +38,7 @@ func destBody(withMiles bool) json.RawMessage {
 func destRouter(flagOn bool, owns bool, sf *stateForward, c rivian.Client, mon *rivian.StateMonitor) http.Handler {
 	r := chi.NewRouter()
 	own := vehicleOwnershipMW(func(context.Context, uuid.UUID, string) (bool, error) { return owns, nil }, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	r.With(requireLiveDestinationMW(func(uuid.UUID) bool { return flagOn }), own).
+	r.With(requireUserFlagMW(func(uuid.UUID) bool { return flagOn }), own).
 		Get("/api/live-destination/{vehicleID}", handleLiveDestination(c, mon, sf))
 	return r
 }

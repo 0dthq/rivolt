@@ -16,6 +16,7 @@ import { VehiclePicker } from "../components/VehiclePicker";
 import { LockedVehicleNotice } from "../components/LockedVehicle";
 import { LeaseCard } from "../components/LeaseCard";
 import { R2CheckedCard, isR2 } from "../components/R2Checked";
+import { ServiceReportLink } from "../components/ServiceReportLink";
 import { Card, PageHeader } from "../components/ui";
 import { useSelectedVehicle } from "../lib/selectedVehicle";
 import { otaStepFromState, otaStepLine, sleepHealthLines, sleepSummary, softwareInfo, tireWheels, type Wheel } from "../lib/truckHealth";
@@ -191,6 +192,8 @@ export default function TruckPage() {
           </p>
         )}
       </Card>
+
+      <ServiceReportLink />
 
       {wheels && s && <TiresCard wheels={wheels} at={s.at} />}
 
