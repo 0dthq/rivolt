@@ -355,6 +355,20 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			return adj.FinalArrivalSoC, true
 		}
 
+		noTesla := req.TeslaOK != nil && !*req.TeslaOK
+		find, _ := r.Context().Value(overnightBackupKey{}).(backupFinder)
+		find = onceEach(find)
+		// Only for a page that says what the truck can plug into: it also shows why the plan charges more. needPct is 0 without hotel_backup.
+		if find != nil && req.TeslaOK != nil {
+			mreq.ArrivalFloor = func(ctx context.Context, day int, end tripmultiday.Waypoint, plan *rivian.TripPlan) float64 {
+				b, err := find(ctx, end.Latitude, end.Longitude, noTesla)
+				if err != nil {
+					return 0
+				}
+				return b.needPct(plan, extras[day].adj, noTesla)
+			}
+		}
+
 		plannerStart := time.Now()
 		out, err := tripmultiday.Plan(r.Context(), planner, mreq)
 		observePlanStage(r.Context(), "planner", plannerStart)
@@ -418,7 +432,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				addLegRadar(radarCtx, day.WeatherAdjustment, day.Day.Plan)
 			}
 		}
-		addOvernightBackups(r.Context(), resp.Days, req.TeslaOK != nil && !*req.TeslaOK)
+		addOvernightBackups(r.Context(), find, resp.Days, noTesla)
 		if out.FailedDay > 0 {
 			resp.FailedDay, resp.Error = out.FailedDay, out.Error
 			if out.FailedErr != nil {

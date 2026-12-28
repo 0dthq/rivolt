@@ -122,11 +122,19 @@ export function shortChargerName(name: string, distanceM: number): string {
 
 // Under a night the plan charges on: a listing isn't proof the charger works or is free, so the plan says so and names a way out.
 export function overnightBackupLine(b: OvernightBackup, fmtKm: (km: number) => string, needsAdapter: boolean): string {
-  return `${b.tesla_charger ? teslaChargerLine(needsAdapter) : "This charger isn't confirmed."} ${backupLine(b, fmtKm, needsAdapter)}`;
+  return `${b.tesla_charger ? teslaChargerLine(needsAdapter) : "This charger isn't confirmed."} ${backupLine(b, fmtKm, needsAdapter)} ${reachLine(b)}`.trim();
 }
 
 // A hotel whose listing names Tesla connectors only. It may work or not: never said to be either.
 export const teslaChargerLine = (needsAdapter: boolean) => `Tesla charger: may not work with a Rivian${needsAdapter ? ", even with an adapter" : ""}.`;
+
+// Whether the plan arrives at the stop with enough charge to drive to the backup; "" when the server didn't say.
+export function reachLine(b: OvernightBackup): string {
+  const need = `about ${Math.round(b.needs_soc_pct ?? 0)}% needed`;
+  if (b.reach === "short") return `You arrive with too little charge to reach it (${need}). Charge more before this stop.`;
+  if (b.reach === "added") return `This plan charges more on the way so you can reach it (${need}).`;
+  return b.reach === "ok" ? `You arrive with enough charge to reach it (${need}).` : "";
+}
 
 export function backupLine(b: OvernightBackup, fmtKm: (km: number) => string, needsAdapter: boolean): string {
   if (!b.charger) return `No fast charger is listed within ${fmtKm(b.within_km)}.`;

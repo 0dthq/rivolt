@@ -119,6 +119,10 @@ type Request struct {
 	// the chain is as conservative as what the user is shown. ok=false leaves
 	// the plan's arrival in use.
 	AdjustArrival func(ctx context.Context, day int, plan *rivian.TripPlan, startSoC float64, target *float64) (arrival float64, ok bool)
+	// ArrivalFloor, when set, is asked for the arrival SoC (0: none) a day should end with when the truck charges overnight at its end. A
+	// day whose corrected arrival is below that is planned once more with the reserve raised, and the new plan is kept when it arrives with
+	// more. Falling short all the same is no Problem: the caller says what it means.
+	ArrivalFloor func(ctx context.Context, day int, end Waypoint, plan *rivian.TripPlan) float64
 	// RoutePreferences applies to every day.
 	RoutePreferences *rivian.RoutePreferences
 }
@@ -164,6 +168,8 @@ type Day struct {
 	// planned: it does not reach its end, or ends below the reserve with no stop
 	// that fixes it. Empty for a day that works.
 	Problem string `json:"problem,omitempty"`
+	// RaisedForFloor: the day was planned to arrive with more charge because of ArrivalFloor.
+	RaisedForFloor bool `json:"-"`
 }
 
 // OvernightResult is the post-charge state at the end of a day. Always nil on
@@ -334,9 +340,31 @@ func Plan(ctx context.Context, p Planner, req Request) (*Response, error) {
 			}
 		}
 
+		raisedForFloor := false
+		if req.ArrivalFloor != nil && i < len(req.Days)-1 && plan.Routes[0].DestinationReached && chargesOvernight(di.Overnight) {
+			raw := plan.Routes[0].ArrivalSoC
+			arr := raw
+			if adjOK {
+				arr = math.Min(arr, adj)
+			}
+			floor := req.ArrivalFloor(ctx, i+1, di.End, plan)
+			raised := math.Min(floor+(raw-arr)+1, MaxPlanTargetPct) // the planner doesn't know the correction
+			if arr < floor && raised > raw {
+				in.TargetArrivalSocPercent = &raised
+				p2, err := p.PlanTrip(ctx, in)
+				if err == nil && p2 != nil && len(p2.Routes) > 0 && p2.Routes[0].DestinationReached && p2.Routes[0].ArrivalSoC > raw {
+					plan, raisedForFloor = p2, true
+					if req.AdjustArrival != nil {
+						adj, adjOK = req.AdjustArrival(ctx, i+1, plan, soc, target)
+					}
+				}
+			}
+		}
+
 		rt := plan.Routes[0]
 		day := Day{
-			Index: i + 1, Plan: plan, Start: start, Vias: di.Vias, End: di.End,
+			RaisedForFloor: raisedForFloor,
+			Index:          i + 1, Plan: plan, Start: start, Vias: di.Vias, End: di.End,
 			DepartAt: depart.UTC(), ArriveAt: arrivalOf(rt, depart).UTC(),
 			DepartureSoC: soc, ArrivalSoC: rt.ArrivalSoC,
 			DestinationReached: rt.DestinationReached, SoCBelowLimit: plan.SoCBelowLimit,
@@ -522,6 +550,9 @@ func OvernightSoC(arrSoC, hours float64, l2kw *float64, packKWh, capPct float64)
 	}
 	return overnight(arrSoC, hours, &Overnight{L2KW: l2kw}, packKWh, DefaultACMaxKW, capPct).PostChargeSoCPct
 }
+
+// chargesOvernight: no power given is a Level 2 charger (DefaultL2KW), 0 is a night with none.
+func chargesOvernight(ov *Overnight) bool { return ov == nil || ov.L2KW == nil || *ov.L2KW > 0 }
 
 func wantReserve(target *float64) float64 {
 	if target != nil {

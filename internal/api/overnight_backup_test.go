@@ -12,12 +12,13 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apohor/rivolt/internal/chargers"
+	"github.com/apohor/rivolt/internal/maps"
 	"github.com/apohor/rivolt/internal/overnight"
 	"github.com/apohor/rivolt/internal/rivian"
 )
 
 func TestArchiveBackup_NotLoadedIsNotNoneListed(t *testing.T) {
-	if fc, err := archiveBackup(chargers.New(""), true)(context.Background(), 41, -100, false); err == nil || fc != nil {
+	if fc, err := archiveBackup(chargers.New(""), nil, true)(context.Background(), 41, -100, false); err == nil || fc != nil {
 		t.Errorf("an archive that isn't loaded = %+v, %v", fc, err)
 	}
 }
@@ -82,6 +83,95 @@ func TestMultidayOvernightBackup(t *testing.T) {
 	for name, find := range map[string]backupFinder{"off": nil, "failed": func(context.Context, float64, float64, bool) (*overnightBackup, error) { return nil, errors.New("x") }} {
 		if _, ok := run(find)[0]["overnight_backup"]; ok {
 			t.Errorf("%s: a backup was sent", name)
+		}
+	}
+}
+
+// floorPlanner arrives with 12 % and 30 km of range left unless asked for more.
+type floorPlanner struct {
+	daysPlanner
+	most float64
+}
+
+func (p *floorPlanner) PlanTrip(ctx context.Context, in rivian.PlanTripInput) (*rivian.TripPlan, error) {
+	plan, err := p.daysPlanner.PlanTrip(ctx, in)
+	arr := 12.0
+	if in.TargetArrivalSocPercent != nil {
+		arr = min(max(arr, *in.TargetArrivalSocPercent), p.most)
+	}
+	plan.Routes[0].ArrivalSoC, plan.Routes[0].ArrivalReachableMeters = arr, arr*2500
+	return plan, err
+}
+
+func TestMultidayPlanReachesTheBackup(t *testing.T) {
+	run := func(teslaOK string, most, driveM float64, teslaOnly bool) (map[string]any, int, int) {
+		t.Helper()
+		body := `{` + mdVehicle + teslaOK + `"start_at":"2026-10-20T08:00:00Z","origin":{"lat":1,"lon":1},
+		  "days":[{"end":{"lat":2,"lon":2},"overnight":{"l2_kw":7,"until":"08:00"}},{"end":{"lat":4,"lon":4}}]}`
+		looked := 0
+		find := func(context.Context, float64, float64, bool) (*overnightBackup, error) {
+			looked++
+			b := backupOf(&overnight.FastCharger{Name: "Example Fast", DistanceM: 30_000, TeslaOnly: teslaOnly})
+			b.DriveM = driveM
+			return b, nil
+		}
+		p := &floorPlanner{most: most}
+		req := httptest.NewRequest(http.MethodPost, "/api/trips/plan-multiday", strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		handleTripPlanMultiday(plannerClient{Client: rivian.NewStub(), TripPlanner: p}, nil, nil, uuid.New(), nil, nil, nil, nil)(rec, req.WithContext(withOvernightBackup(req.Context(), find)))
+		var out struct {
+			Days []struct {
+				B map[string]any `json:"overnight_backup"`
+			} `json:"days"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Days) != 2 {
+			t.Fatalf("status %d: %s", rec.Code, rec.Body)
+		}
+		return out.Days[0].B, len(p.calls), looked
+	}
+	// 40 km at 2.5 km per percent is 16 %, and 5 % to spare.
+	for _, c := range []struct {
+		name, teslaOK string
+		most, driveM  float64
+		teslaOnly     bool
+		reach         any
+		calls         int
+	}{
+		{"planned again for it", `"tesla_ok":true,`, 100, 40_000, false, "added", 3},
+		{"no plan arrives with more", `"tesla_ok":true,`, 12, 40_000, false, "short", 3},
+		{"enough as it is", `"tesla_ok":true,`, 100, 10_000, false, "ok", 2},
+		{"a charger this truck can't use", `"tesla_ok":false,`, 100, 40_000, true, nil, 2},
+		{"the iPhone app: the plan is not changed", ``, 100, 40_000, false, "short", 2},
+		{"only whole_trip on: no drive, nothing said", `"tesla_ok":true,`, 100, 0, false, nil, 2},
+	} {
+		b, calls, looked := run(c.teslaOK, c.most, c.driveM, c.teslaOnly)
+		if b["reach"] != c.reach || calls != c.calls || looked != 1 {
+			t.Errorf("%s: %v, %d planner calls, %d lookups", c.name, b, calls, looked)
+		}
+		if c.driveM == 40_000 && c.reach != nil && b["needs_soc_pct"] != 21.0 {
+			t.Errorf("%s: needs %v", c.name, b["needs_soc_pct"])
+		}
+	}
+}
+
+type oneRoute struct {
+	m   float64
+	err error
+}
+
+func (oneRoute) Enabled() bool { return true }
+func (r oneRoute) Route(context.Context, [][2]float64, maps.RouteOpts) (maps.Route, error) {
+	return maps.Route{Legs: []maps.RouteLeg{{LengthMeters: r.m}}}, r.err
+}
+
+func TestRoadMeters(t *testing.T) {
+	to := &overnight.FastCharger{Lat: 41.1, Lon: -100, DistanceM: 10_000}
+	for name, c := range map[string]struct {
+		r    pathRouter
+		want float64
+	}{"by road": {oneRoute{m: 12_345}, 12_345}, "no answer": {oneRoute{err: errors.New("x")}, 14_000}, "no router": {nil, 14_000}} {
+		if got := roadMeters(context.Background(), c.r, 41, -100, to); got != c.want {
+			t.Errorf("%s: %v", name, got)
 		}
 	}
 }

@@ -4,9 +4,14 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
+	"time"
 
 	"github.com/apohor/rivolt/internal/chargers"
+	"github.com/apohor/rivolt/internal/maps"
 	"github.com/apohor/rivolt/internal/overnight"
+	"github.com/apohor/rivolt/internal/rivian"
+	"github.com/apohor/rivolt/internal/tripmultiday"
 )
 
 // hotelBackupKey is the design key for the backup of an overnight stop: named on each suggested stay before it is picked, stays with one
@@ -19,6 +24,73 @@ type overnightBackup struct {
 	overnight.Backup
 	// TeslaCharger: the stop's own listed charger has Tesla connectors only (design key hotel_backup).
 	TeslaCharger bool `json:"tesla_charger,omitempty"`
+	// DriveM is the drive from the stop to Charger in metres: by road when our router answered, else estimated. NeedsPct is the charge that
+	// takes, with backupSparePct left over. Reach is whether the plan arrives with that much: reachOK, reachAdded (the plan charges more on
+	// the way for it) or reachShort. All only with design key hotel_backup, and absent when the plan doesn't say how far a charge goes.
+	DriveM   float64 `json:"drive_m,omitempty"`
+	NeedsPct float64 `json:"needs_soc_pct,omitempty"`
+	Reach    string  `json:"reach,omitempty"`
+}
+
+const (
+	reachOK    = "ok"
+	reachAdded = "added"
+	reachShort = "short"
+
+	backupSparePct = 5.0 // left when the truck gets to the backup
+	// roadFactor turns a straight line into a road when the router has no answer.
+	roadFactor         = 1.4
+	backupRouteTimeout = 3 * time.Second
+)
+
+// needPct is the charge (percent) the drive to the backup takes, at the consumption of the day's plan and, when known, the weather and vehicle
+// correction of its last leg; 0 when there is no backup this truck can use or the plan doesn't say how far a charge goes.
+func (b *overnightBackup) needPct(plan *rivian.TripPlan, adj *tripWeatherAdjustmentDTO, noTesla bool) float64 {
+	if b == nil || b.Charger == nil || b.DriveM <= 0 || (noTesla && b.Charger.TeslaOnly) || plan == nil || len(plan.Routes) == 0 {
+		return 0
+	}
+	rt := plan.Routes[0]
+	if rt.ArrivalSoC <= 0 || rt.ArrivalReachableMeters <= 0 {
+		return 0
+	}
+	mult := 1.0
+	if adj != nil && len(adj.Legs) > 0 {
+		mult = math.Max(1, adj.Legs[len(adj.Legs)-1].Multiplier)
+	}
+	return math.Ceil(b.DriveM*mult*rt.ArrivalSoC/rt.ArrivalReachableMeters + backupSparePct)
+}
+
+// setReach says whether the day, as finally planned, arrives with the charge the backup needs.
+func (b *overnightBackup) setReach(d tripmultiday.Day, adj *tripWeatherAdjustmentDTO, noTesla bool) {
+	need := b.needPct(d.Plan, adj, noTesla)
+	if need <= 0 || !d.DestinationReached {
+		return
+	}
+	arr := d.ArrivalSoC
+	if adj != nil {
+		arr = math.Min(arr, adj.FinalArrivalSoC)
+	}
+	b.NeedsPct = need
+	switch {
+	case arr < need:
+		b.Reach = reachShort
+	case d.RaisedForFloor:
+		b.Reach = reachAdded
+	default:
+		b.Reach = reachOK
+	}
+}
+
+// roadMeters is the drive between two places: by our own router, else estimated from the straight line.
+func roadMeters(ctx context.Context, r pathRouter, lat, lon float64, to *overnight.FastCharger) float64 {
+	if r != nil && r.Enabled() {
+		ctx, cancel := context.WithTimeout(ctx, backupRouteTimeout)
+		defer cancel()
+		if rt, err := r.Route(ctx, [][2]float64{{lat, lon}, {to.Lat, to.Lon}}, maps.RouteOpts{}); err == nil && len(rt.Legs) == 1 && rt.Legs[0].LengthMeters > 0 {
+			return math.Round(rt.Legs[0].LengthMeters)
+		}
+	}
+	return math.Round(to.DistanceM * roadFactor)
 }
 
 // backupFinder looks up the backup for an overnight stop. noTesla is a truck that can't charge at a Tesla connector.
@@ -40,13 +112,13 @@ func overnightBackupFor(d Deps) backupFinder {
 	if d.ChargersArchive == nil || !(hotel || designPreviewOn(d, wholeTripKey)) {
 		return nil
 	}
-	return archiveBackup(d.ChargersArchive, hotel)
+	return archiveBackup(d.ChargersArchive, d.pathRouter(), hotel)
 }
 
 var errListingNotLoaded = errors.New("the charger listing is not loaded")
 
-// archiveBackup reads the listing. hotel adds what design key hotel_backup brings: the truck's own connector, and the stop's.
-func archiveBackup(a *chargers.Archive, hotel bool) backupFinder {
+// archiveBackup reads the listing. hotel adds what design key hotel_backup brings: the truck's own connector, the stop's, and the drive there.
+func archiveBackup(a *chargers.Archive, router pathRouter, hotel bool) backupFinder {
 	return func(ctx context.Context, lat, lon float64, noTesla bool) (*overnightBackup, error) {
 		// An archive that isn't loaded answers "nothing here" (and starts loading in the background): that is not "none listed".
 		loaded := !a.LoadedAt().IsZero()
@@ -61,15 +133,42 @@ func archiveBackup(a *chargers.Archive, hotel bool) backupFinder {
 		if hotel {
 			// Not knowing the stop's connector only leaves the word on it out.
 			b.TeslaCharger, _ = overnight.TeslaChargerAt(a, lat, lon)
+			if fc != nil {
+				b.DriveM = roadMeters(ctx, router, lat, lon, fc)
+			}
 		}
 		return b, nil
 	}
 }
 
+// onceEach asks a finder once per place, for a plan that reads a night's backup while it is worked out and again for the answer.
+func onceEach(find backupFinder) backupFinder {
+	if find == nil {
+		return nil
+	}
+	type found struct {
+		b   *overnightBackup
+		err error
+	}
+	seen := map[[2]float64]found{}
+	return func(ctx context.Context, lat, lon float64, noTesla bool) (*overnightBackup, error) {
+		at := [2]float64{lat, lon}
+		f, ok := seen[at]
+		if !ok {
+			f.b, f.err = find(ctx, lat, lon, noTesla)
+			seen[at] = f
+		}
+		if f.b == nil {
+			return nil, f.err
+		}
+		b := *f.b // each night has its own answer on reach
+		return &b, f.err
+	}
+}
+
 // addOvernightBackups sets the backup of every night the plan counts on for charge. A lookup that fails leaves it out: "none listed" is said
 // only when the listing was read.
-func addOvernightBackups(ctx context.Context, days []tripPlanMultidayDay, noTesla bool) {
-	find, _ := ctx.Value(overnightBackupKey{}).(backupFinder)
+func addOvernightBackups(ctx context.Context, find backupFinder, days []tripPlanMultidayDay, noTesla bool) {
 	if find == nil {
 		return
 	}
@@ -83,6 +182,7 @@ func addOvernightBackups(ctx context.Context, days []tripPlanMultidayDay, noTesl
 			slog.WarnContext(ctx, "multi-day plan: no backup charger lookup", "day", d.Index, "err", err)
 			continue
 		}
+		b.setReach(d.Day, d.WeatherAdjustment, noTesla)
 		d.OvernightBackup = b
 	}
 }

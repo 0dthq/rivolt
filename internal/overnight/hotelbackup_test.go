@@ -155,14 +155,15 @@ func TestTeslaChargerAt(t *testing.T) {
 	}
 	tesla := chargers.NearPOI{POI: chargers.POI{IsL2: true, SocketTesla: true}}
 	tesla.Name = "The Example Hotel & Suites - Tesla Destination"
-	plain := chargers.NearPOI{POI: chargers.POI{IsL2: true, SocketJ1772: true, FacilityType: "HOTEL"}}
-	named, garage := plain, plain
+	plain := chargers.NearPOI{POI: chargers.POI{Name: "Example Hotel", IsL2: true, SocketJ1772: true, FacilityType: "HOTEL"}}
+	named, garage, next := plain, plain, plain
+	next.Name = "Another Hotel"
 	named.FacilityType, named.Name = "", "EXAMPLE STATION 1"
 	garage.FacilityType, garage.Name = "PARKING_GARAGE", "City Hotel Plaza"
 	for _, c := range []struct {
 		near []chargers.NearPOI
 		want bool
-	}{{nil, false}, {[]chargers.NearPOI{tesla}, true}, {[]chargers.NearPOI{plain}, false}, {[]chargers.NearPOI{tesla, plain}, false}, {[]chargers.NearPOI{tesla, named}, false}, {[]chargers.NearPOI{tesla, garage}, true}} {
+	}{{nil, false}, {[]chargers.NearPOI{tesla}, true}, {[]chargers.NearPOI{plain}, false}, {[]chargers.NearPOI{tesla, plain}, false}, {[]chargers.NearPOI{tesla, named}, false}, {[]chargers.NearPOI{tesla, garage}, true}, {[]chargers.NearPOI{tesla, next}, true}} {
 		if got, err := at(c.near, nil); err != nil || got != c.want {
 			t.Errorf("%+v = %v, %v", c.near, got, err)
 		}
@@ -228,6 +229,23 @@ func TestAHotelListedTwiceIsNoTeslaHotel(t *testing.T) {
 	a.dcfc = append(a.dcfc, twin)
 	if res, _ := backupNames(t, a, false); len(res.Candidates) != 1 || res.Candidates[0].TeslaCharger {
 		t.Errorf("another listing there: %+v", res.Candidates)
+	}
+}
+
+func TestACampgroundWithABackupComesBeforeOneWithout(t *testing.T) {
+	camp := func(name string, km float64) chargers.POI {
+		return chargers.POI{Name: name, EntityID: name, Lat: 34 + km/111.195, Lon: -118, FacilityType: "CAMPGROUND", HookupAmps: 50}
+	}
+	f := &fakeArchive{camps: []chargers.POI{camp("A none", 755), camp("B backed", 845)}, dcfc: []chargers.POI{fast("Fast", 848, false)}}
+	for i := range 12 {
+		f.hotels = append(f.hotels, j1772(hotel(fmt.Sprintf("Inn %02d", i), 830+float64(i)/10, 0.3, 11.5)))
+	}
+	res, err := Suggest(placedArchive{fakeArchive: f}, Request{Path: route(1000), DriveSec: 10 * 3600, BudgetHours: 8, Backup: true, Kinds: []string{KindHotel, KindCampground}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(res.Candidates, func(c Candidate) bool { return c.Name == "B backed" }) || slices.ContainsFunc(res.Candidates, func(c Candidate) bool { return c.Name == "A none" }) {
+		t.Errorf("got %+v", res.Candidates)
 	}
 }
 

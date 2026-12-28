@@ -3199,6 +3199,11 @@ export type OvernightBackup = {
   charger: { name?: string; lat: number; lon: number; distance_m: number; max_power_kw?: number; tesla_only?: boolean } | null;
   within_km: number;
   tesla_charger?: boolean;
+  // On a planned night: the drive there, the charge it takes (percent), and whether the plan arrives with that much ("added": it charges
+  // more on the way for it). Absent when the server can't tell.
+  drive_m?: number;
+  needs_soc_pct?: number;
+  reach?: "ok" | "added" | "short";
 };
 
 export type TripPlanWaypointEcho = { latitude: number; longitude: number; label?: string; entity_id?: string };
