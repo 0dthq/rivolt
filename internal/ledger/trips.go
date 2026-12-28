@@ -11,13 +11,15 @@ import (
 // A trip is a road trip: consecutive drives and charges from leaving
 // home to getting back that went more than TripMinKMFromHome from home
 // AND stopped at a DC fast charger (ux-slice-spec §4.3). A fast charge
-// near home is just a fast charge, not a trip. When distance from home
-// can't be measured (no saved home, no positions), a DC fast charge
-// alone qualifies. Money uses the ledger's own per-session
-// classification, so a trip's cost always matches the Money tab.
+// near home is just a fast charge, not a trip. Without a saved home the
+// distance is measured from where the outing began: a week of commuting
+// with a fast charge is no road trip either. With no positions at all
+// nothing shows how far it went, so it isn't listed. Money uses the
+// ledger's own per-session classification, so a trip's cost always
+// matches the Money tab.
 
 // TripMinKMFromHome is how far from home an outing must go to count as
-// a trip (when the home location is known).
+// a trip; without a saved home, how far from where it began.
 const TripMinKMFromHome = 150.0
 
 // TripMaxParked is the longest a car can sit parked at home (or where
@@ -229,21 +231,30 @@ func kmFrom(lat, lon *float64, home *LatLon) (float64, bool) {
 
 // tripFrom summarises an outing and reports whether it's a trip.
 func tripFrom(evs []tripEvent, cfg Config) (Trip, bool) {
-	t, maxKM, knownKM := sumTrip(evs, cfg)
-	if len(t.DriveIDs) == 0 || t.FastSessions == 0 || (knownKM && maxKM <= TripMinKMFromHome) {
+	t, farKM := sumTrip(evs, cfg)
+	if len(t.DriveIDs) == 0 || t.FastSessions == 0 || farKM <= TripMinKMFromHome {
 		return Trip{}, false
 	}
 	return t, true
 }
 
-// sumTrip adds up the events. maxKM is how far from home they got, when that can be told.
-func sumTrip(evs []tripEvent, cfg Config) (t Trip, maxKM float64, knownKM bool) {
+// sumTrip adds up the events. farKM is how far they got from home; without a saved home, from where they began.
+func sumTrip(evs []tripEvent, cfg Config) (t Trip, farKM float64) {
 	t = Trip{
 		DriveIDs:      []string{},
 		ChargeIDs:     []string{},
 		CostSourceMix: map[string]float64{SourceRivian: 0, SourceHomeRate: 0, SourceNetworkEstimate: 0, SourceObservedEstimate: 0, SourceUser: 0},
 	}
+	var maxKM, maxStartKM float64
+	knownKM := false
+	var start *LatLon
 	note := func(lat, lon *float64) {
+		if start == nil && lat != nil && lon != nil && (*lat != 0 || *lon != 0) {
+			start = &LatLon{Lat: *lat, Lon: *lon}
+		}
+		if km, ok := kmFrom(lat, lon, start); ok {
+			maxStartKM = max(maxStartKM, km)
+		}
 		if km, ok := kmFrom(lat, lon, cfg.Home); ok {
 			knownKM = true
 			if km > maxKM {
@@ -295,6 +306,9 @@ func sumTrip(evs []tripEvent, cfg Config) (t Trip, maxKM float64, knownKM bool) 
 		km := math.Round(maxKM)
 		t.MaxKMFromHome = &km
 	}
+	if !knownKM {
+		maxKM = maxStartKM
+	}
 	if len(t.DriveIDs) > 0 {
 		t.TripID = "trip_" + t.DriveIDs[0]
 	}
@@ -313,5 +327,5 @@ func sumTrip(evs []tripEvent, cfg Config) (t Trip, maxKM float64, knownKM bool) 
 		eff := round4(milesWithEnergy / t.KWhUsed)
 		t.EfficiencyMiKWh = &eff
 	}
-	return t, maxKM, knownKM
+	return t, maxKM
 }
