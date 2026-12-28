@@ -899,6 +899,10 @@
   :root:has([data-plan-sheet][data-snap='full']:not([data-dragging])) [data-forecast-row] {
     visibility: hidden;
   }
+  /* Scrolled past the map, the strip would lie over the page (TripRouteMap, data-strip-away). */
+  :root [data-trip-map][data-strip-away] :is([data-radar-label], [data-forecast-row]) {
+    visibility: hidden;
+  }
   /* The trip card in the map's bottom left sits above the strip, not under it. */
   :root:has([data-plan-sheet]):has([data-radar-label]) [data-plan-area='map'] .maplibregl-ctrl-bottom-left {
     bottom: calc(var(--plan-map-cover, 0px) + 28px);

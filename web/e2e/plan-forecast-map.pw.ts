@@ -27,7 +27,7 @@ const H0 = Date.parse("2026-12-01T16:00:00Z") / 1000;
 const HOURS = { cycle: "2026120112", credit: "NOAA RRFS", bounds: [-125, 21, -66, 53], hours: [0, 1, 2].map((fh) => ({ fh, valid_unix: H0 + fh * 3600 })), horizon_unix: H0 + 2 * 3600 };
 const ME = { user_id: "u-sample", username: "sample@example.com", role: "user", onboarding_completed: true, billing_enabled: true, history_days: null, plan_trial_ends: null, plan_cancels_at: null, plan_grace_ends: null, plan_ended_at: null, plan_ended_source: null };
 
-type Opts = { keys?: string[]; hours?: { status: number; body?: unknown }; view?: { width: number; height: number }; scheme?: "light" | "dark"; untimed?: boolean; flaky?: boolean };
+type Opts = { keys?: string[]; hours?: { status: number; body?: unknown }; view?: { width: number; height: number }; scheme?: "light" | "dark"; untimed?: boolean; flaky?: boolean; ai?: boolean };
 async function open(page: Page, o: Opts = {}) {
   const keys = o.keys ?? ["plan_forecast_map"];
   const tiles: string[] = [];
@@ -37,6 +37,7 @@ async function open(page: Page, o: Opts = {}) {
   await page.route("**/api/config", (r) =>
     r.fulfill(j({
       features: { trip_planner_enabled: true, landing_enabled: false, demo_enabled: false, signup_enabled: true, design_preview: keys },
+      ...(o.ai ? { ai: { enabled: true } } : {}),
       tiles: { url: "/api/maps/tiles/us.pmtiles", chargers_url: "/api/maps/tiles/chargers.pmtiles", glyphs_url: "/api/maps/glyphs/{fontstack}/{range}.pbf", dem_url: "/api/maps/dem/{z}/{x}/{y}.png", dem_minzoom: 3, dem_maxzoom: 10, radar_url: "/api/maps/radar/{t}/{z}/{x}/{y}.png", radar_frame_url: "/api/maps/radar/frame", radar_minzoom: 3, radar_maxzoom: 9 },
       valhalla: { path: "/api/maps/valhalla" },
       impersonation: { disabled: true },
@@ -208,4 +209,38 @@ for (const [name, view] of [["phone-393", { width: 393, height: 852 }], ["deskto
       await ctx.close();
     });
   }
+}
+
+// The strip rides the sheet's edge, fixed on the screen. Scrolled past the map it lay over the page: at 393 px over "Get AI advice", which could not be
+// pressed there. Real wheel and mouse, no scrollIntoView: the button is brought to where the strip was.
+for (const o of [{ n: "forecast slider", keys: ["plan_forecast_map"] }, { n: "live radar legend", keys: [] }]) {
+  test(`@webkit phone: scrolled past the map, the strip is not over the page's buttons · ${o.n}`, async ({ browser }, info) => {
+    const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, colorScheme: "light" });
+    const page = await ctx.newPage();
+    let asked = 0;
+    await open(page, { keys: o.keys, ai: true });
+    await page.route("**/api/trips/plan/advice", (r) => { asked++; return r.fulfill(j({ headline: "Sample", cost: [], efficiency: [], weather: [], vehicle: [], model: "test" })); });
+    const strip = page.locator(o.keys.length ? "[data-forecast-row]" : "[data-radar-label]");
+    await expect(strip).toBeVisible();
+    const s = (await strip.boundingBox())!;
+    const at = { x: s.x + 40, y: s.y + s.height / 2 };
+    const button = page.getByRole("button", { name: "Get AI advice" });
+    const toStrip = async () => {
+      const b = (await button.boundingBox())!;
+      return Math.round(b.y + b.height / 2 - at.y);
+    };
+    await page.mouse.move(200, 300);
+    await expect(async () => {
+      await page.evaluate((d) => window.scrollBy(0, d), await toStrip());
+      expect(Math.abs(await toStrip())).toBeLessThan(6);
+    }).toPass();
+    await page.screenshot({ path: info.outputPath("scrolled.png") });
+    await expect(strip).toBeHidden();
+    await page.mouse.click(at.x, at.y);
+    await expect.poll(() => asked).toBe(1);
+    // Back at the map, the strip is back.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(strip).toBeVisible();
+    await ctx.close();
+  });
 }

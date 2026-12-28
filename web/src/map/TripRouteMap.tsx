@@ -769,7 +769,16 @@ export function TripRouteMap({
         const r = el.getBoundingClientRect();
         return Math.round(Math.min(Math.max(0, r.bottom - sheet.getBoundingClientRect().top), Math.max(0, el.clientHeight - 32)));
       };
+      // The radar strip is fixed on the sheet's edge (next-plan.css). Scrolled so far that the map's end is above that edge, it would lie over the page
+      // under the map and take its taps: then it is hidden.
+      const stripAway = () => {
+        const sheet = fill ? document.querySelector("[data-plan-sheet]") : null;
+        el.parentElement?.toggleAttribute("data-strip-away", !!sheet && el.getBoundingClientRect().bottom < sheet.getBoundingClientRect().top - 12);
+      };
+      window.addEventListener("scroll", stripAway, { passive: true });
+      cleanups.push(() => window.removeEventListener("scroll", stripAway));
       const liftCredits = () => {
+        stripAway();
         el.style.setProperty("--plan-map-cover", `${sheetCover()}px`);
         el.parentElement?.toggleAttribute("data-map-tight", tight());
         setTightNow(tight());
