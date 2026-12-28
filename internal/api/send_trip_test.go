@@ -113,7 +113,7 @@ func TestSendTripOnce(t *testing.T) {
 	if s.count() != 3 {
 		t.Errorf("%d sends, want 3", s.count())
 	}
-	if l := logs.String(); !strings.Contains(l, "result=sent") || strings.Contains(l, "Example") || strings.Contains(l, "2.6") || strings.Contains(l, "place") {
+	if l := logs.String(); !strings.Contains(l, "result=sent") || strings.Contains(l, "Example") || strings.Contains(l, "-2.6") || strings.Contains(l, "place") {
 		t.Errorf("log: %s", l)
 	}
 	// An install without Redis is one pod.

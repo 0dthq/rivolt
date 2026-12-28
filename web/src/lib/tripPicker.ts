@@ -1,4 +1,4 @@
-// The picking rules of the own road trip screen (design key own_trips): everything between the first and last day is ticked until it is unticked.
+// The picking rules of the own road trip screen (design key own_trips): everything between the first and last day is ticked until it is unticked. Before those days are chosen nothing is.
 import { plural, type TripActivity } from "./wholeTrip";
 
 export const activityKey = (a: Pick<TripActivity, "kind" | "id">) => `${a.kind}:${a.id}`;
@@ -9,14 +9,14 @@ export type Before = { tripID: string; first: string; last: string; keys: Set<st
 /** An activity another own trip has can't be picked here. */
 export const takenBy = (a: TripActivity, before: Before | null) => (a.trip && a.trip.trip_id !== before?.tripID ? a.trip : null);
 
-/** touched holds what the user ticked or unticked. The rest is ticked, except what a trip being changed had left out on its own days. */
-export function isPicked(a: TripActivity, touched: ReadonlyMap<string, boolean>, before: Before | null): boolean {
+/** touched holds what the user ticked or unticked. The rest is ticked (rest: false, before any days are chosen, leaves it unticked), except what a trip being changed had left out on its own days. */
+export function isPicked(a: TripActivity, touched: ReadonlyMap<string, boolean>, before: Before | null, rest = true): boolean {
   if (takenBy(a, before)) return false;
   const k = activityKey(a);
   const t = touched.get(k);
   if (t !== undefined) return t;
   if (before && a.date >= before.first && a.date <= before.last) return before.keys.has(k) || a.trip?.trip_id === before.tripID; // its own page can be older than this list
-  return true;
+  return rest;
 }
 
 export type PickRow = { key: string; activities: TripActivity[] };

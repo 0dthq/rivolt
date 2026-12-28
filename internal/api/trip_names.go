@@ -149,15 +149,18 @@ func setTripName(ctx context.Context, d *sql.DB, uid uuid.UUID, t ledger.Trip, n
 	return tx.Commit()
 }
 
+// tripNameRequest is the body of a rename; the name must be there, and empty takes it away.
+type tripNameRequest struct {
+	Name *string `json:"name"`
+}
+
 // rename serves PUT /api/ledger/trips/{id}/name {"name": "..."}: the trip's name in the caller's account. An empty name brings the dates back.
 func (a *wholeTripAPI) rename(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 	if auth.IsImpersonating(r.Context()) {
 		http.Error(w, "not available while viewing as another user", http.StatusForbidden)
 		return
 	}
-	var body struct {
-		Name *string `json:"name"`
-	}
+	var body tripNameRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil || body.Name == nil {
 		http.Error(w, "invalid json", http.StatusBadRequest)
 		return

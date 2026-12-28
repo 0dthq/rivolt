@@ -419,6 +419,57 @@ func TestAppSessionMayTurnOffOneTripLinkOnly(t *testing.T) {
 	}
 }
 
+// The whole trip page may rename one road trip, and nothing else under /api/ledger/trips: putting a trip together, changing it and deleting it
+// stay web-only, whichever id they name.
+func TestAppSessionMayOnlyRenameARoadTrip(t *testing.T) {
+	const base = "/api/ledger/trips"
+	id := uuid.NewString()
+	for _, c := range []struct {
+		method, path string
+		want         bool
+	}{
+		{"PUT", base + "/trip_d1/name", true},
+		{"PUT", base + "/trip_live_veh-1_d_1760000000/name", true},
+		{"PUT", base + "/own_" + id + "/name", true},
+		{"POST", base, false}, // an own trip: create, edit, delete
+		{"PUT", base, false},
+		{"PUT", base + "/own_" + id, false},
+		{"PATCH", base + "/own_" + id, false},
+		{"DELETE", base + "/own_" + id, false},
+		{"PUT", base + "/trip_d1", false},
+		{"DELETE", base + "/trip_d1", false},
+		{"POST", base + "/trip_d1/name", false},
+		{"PATCH", base + "/trip_d1/name", false},
+		{"DELETE", base + "/trip_d1/name", false},
+		{"PUT", base + "/trip_d1/name/", false},
+		{"PUT", base + "/trip_d1/name/x", false},
+		{"PUT", base + "/trip_d1/x/name", false},
+		{"PUT", base + "/trip_/name", false},
+		{"PUT", base + "/trip_../name", false},
+		{"PUT", base + "/../trip_d1/name", false},
+		{"PUT", base + "/d1/name", false},
+		{"PUT", base + "/own_d1/name", false},
+		{"PUT", base + "/own_" + strings.ToUpper(id) + "/name", false},
+		{"PUT", base + "/trip_" + strings.Repeat("a", 200) + "/name", false},
+		{"PUT", base + "/name", false},
+		{"PUT", base + "x/trip_d1/name", false},
+	} {
+		if got := appWriteAllowed(c.method, c.path); got != c.want {
+			t.Errorf("%s %s: allowed=%v, want %v", c.method, c.path, got, c.want)
+		}
+	}
+	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	h := asSession(appWriteAllowlistMW(ok), sessions.KindApp)
+	for path, want := range map[string]int{base + "/trip_d1/name": 204, base + "/trip_d1": 403, base + "/own_" + id: 403,
+		base + "/own_" + id + "%2Fname": 403, base + "/own_" + id + "%2fname": 403, base + "/trip_live_a%3Ab_d_1/name": 204} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("PUT", "https://rivolt.dev"+path, nil))
+		if rec.Code != want {
+			t.Errorf("app PUT %s = %d, want %d", path, rec.Code, want)
+		}
+	}
+}
+
 // Through the real router with the sessions API mounted: an app session's DELETE of a device id reaches the handler and
 // revokes only its own user's session (another user's id reads as 404, nothing revoked), revoke-others is refused by the
 // list before the handler, and a viewing-as admin is refused by the handler.
