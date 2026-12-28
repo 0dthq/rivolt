@@ -143,7 +143,7 @@ for (const v of [
   { n: "desktop 1440px dark", vp: { width: 1440, height: 900 }, scheme: "dark" as const },
   { n: "desktop 1440px light", vp: { width: 1440, height: 900 }, scheme: "light" as const },
 ]) {
-  test(`the hotel charger did not work: plans the next day from the backup, on a tap · ${v.n}`, async ({ browser }) => {
+  test(`the charger here did not work: plans the next day from the backup, on a tap · ${v.n}`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: v.vp, colorScheme: v.scheme, timezoneId: "America/Chicago" });
     const page = await ctx.newPage();
     await stubApi(page, { designPreview: ["hotel_backup"] });
@@ -156,7 +156,7 @@ for (const v of [
       [{ ...DAYS[0], overnight_backup: backup }, { ...DAYS[1], end: { latitude: 41, longitude: -100, label: "North Platte" } }, DAYS[2]],
     );
     const panel = page.locator("[data-replan]");
-    await panel.getByRole("button", { name: "The hotel charger did not work" }).click();
+    await panel.getByRole("button", { name: "The charger here did not work" }).click();
     await expect(panel).toContainText("Rivolt will plan day 2 from Mill Road Supercharger, leaving with 80%.");
     await expect(panel).toContainText("Rivolt can't check whether Mill Road Supercharger is working or free. Drive there and charge first: the plan doesn't count that drive or the time and cost of that charge.");
     expect(reqs).toHaveLength(0);
@@ -195,6 +195,38 @@ for (const v of [
     await ctx.close();
   });
 }
+
+test("the evening at the hotel: the backup half a mile away, and the next morning from there", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, colorScheme: "dark", timezoneId: "America/Chicago" });
+  const page = await ctx.newPage();
+  await stubApi(page, { designPreview: ["hotel_backup"] });
+  const leave = new Date(e2eNow() + 11 * 3_600_000).toISOString();
+  const charger = { name: "Example City, IA - Mill Road - Tesla Supercharger", lat: 41.007, lon: -93.0, distance_m: 800 };
+  const trip = [
+    { ...DAYS[0], overnight_backup: { charger, within_km: 48, needs_soc_pct: 6, reach: "ok" } },
+    { ...DAYS[1], depart_at: leave, arrive_at: leave, end: { latitude: 41, longitude: -100, label: "North Platte" } },
+    DAYS[2],
+  ];
+  const reqs = await open(
+    page,
+    { state: "active", current_day: 1, next_day: 2, next_depart_at: leave, projected_soc: 80, phase: "overnight", position: { ...POSITION, lat: 41, lon: -93, soc: 22 } },
+    { body: { days: [{ ...trip[1], index: 1, start: { latitude: charger.lat, longitude: charger.lon, label: charger.name } }, { ...DAYS[2], index: 2 }], total: TOTAL } },
+    trip,
+  );
+  const panel = page.locator("[data-replan]");
+  await expect(panel).toContainText("You're parked for the night; day 2 of 3 is next.");
+  await panel.getByRole("button", { name: "The charger here did not work" }).click();
+  await expect(panel).toContainText("Rivolt will plan day 2 from Mill Road Supercharger, leaving with 80%.");
+  await panel.getByRole("button", { name: "Re-plan", exact: true }).click();
+  await expect(page.locator("[data-from-backup]")).toContainText("Drive to Mill Road Supercharger and charge to 80% first.");
+  expect(reqs).toHaveLength(1);
+  expect(reqs[0]).toMatchObject({ origin: { lat: charger.lat, lon: charger.lon }, starting_soc: 80, start_at: leave });
+  expect(reqs[0]).not.toHaveProperty("origin_from_vehicle");
+  // Answered: the question is not asked again.
+  await expect(panel.getByRole("button", { name: "Re-plan from here" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "The charger here did not work" })).toHaveCount(0);
+  await ctx.close();
+});
 
 test("no recent reading: the button is off with the reason, and a refusal shows the server's words", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
