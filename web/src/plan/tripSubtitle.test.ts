@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SavedTripInputs } from "../lib/api";
-import { multiDayFirst, shortPlace, tripSubtitle, tripTag } from "./tripSubtitle";
+import { multiDayFirst, shareableTripName, shortPlace, suggestedTripName, tripSubtitle, tripTag } from "./tripSubtitle";
 
 const pt = (label: string, lat: number, lon: number) => ({ label, lat, lon });
 const home = pt("Rose Bowl parking (sample)", 34.16, -118.17);
@@ -45,5 +45,19 @@ describe("shortPlace", () => {
     expect(shortPlace("Current vehicle position")).toBe("Truck");
     expect(shortPlace("Rose Bowl parking (sample)")).toBe("Rose Bowl parking");
     expect(shortPlace(undefined)).toBe("");
+  });
+});
+
+describe("shareableTripName", () => {
+  const street = inp({ origin: pt("12 Sample St, Springfield", 40, -100), destination: pt("Pine Hollow, Kansas", 39, -99) });
+  it("keeps a name the user made", () => {
+    expect(shareableTripName("Desert weekend", street)).toBe("Desert weekend");
+    expect(shareableTripName("Pine Hollow loop", street)).toBe("Pine Hollow loop");
+  });
+  it("leaves out the app's own name, and any name that still holds a picked address", () => {
+    expect(suggestedTripName("12 Sample St, Springfield", "Pine Hollow, Kansas", 1)).toBe("12 Sample St to Pine Hollow");
+    for (const n of ["12 Sample St to Pine Hollow", "12 sample st weekend"]) expect(shareableTripName(n, street)).toBe("");
+    const towns = inp({ origin: pt("Oakfield, Kansas", 38, -98), destination: pt("Pine Hollow, Kansas", 39, -99) });
+    expect(shareableTripName("Oakfield to Pine Hollow", towns)).toBe("");
   });
 });

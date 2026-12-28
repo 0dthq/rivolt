@@ -20,9 +20,9 @@ import (
 // tripReceiptKey is the design key that turns the receipt on (preview first). Off, the route does not exist.
 const tripReceiptKey = "trip_receipt"
 
-// handleTripReceipt serves POST /api/trips/saved/{id}/receipt {"sketch": bool, "metric": bool}: the data for the receipt image of a saved trip,
+// handleTripReceipt serves POST /api/trips/saved/{id}/receipt {"sketch": bool, "metric": bool, "exact": bool}: the data for the receipt image of a saved trip,
 // which the browser draws on the device. Stateless: nothing is stored, no link is made, and no coordinate is logged. Places come back as areas
-// (a reverse lookup on our own geocoder of the point rounded to the grid), figures near the ends are rounded, and the route sketch is sent only
+// (a reverse lookup on our own geocoder of the point rounded to the grid), figures near the ends are rounded unless "exact" asks for them as planned, and the route sketch is sent only
 // when asked for, cut at the start, the destination, every added stop and home. See tripshare.BuildReceipt.
 func handleTripReceipt(tf *trips.Factory, sf *settings.Factory, photon *geocoding.PhotonClient) func(uuid.UUID, http.ResponseWriter, *http.Request) {
 	return func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
@@ -35,6 +35,7 @@ func handleTripReceipt(tf *trips.Factory, sf *settings.Factory, photon *geocodin
 		var req struct {
 			Sketch bool `json:"sketch"`
 			Metric bool `json:"metric"`
+			Exact  bool `json:"exact"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil {
 			http.Error(w, "invalid body", http.StatusBadRequest)
@@ -69,6 +70,7 @@ func handleTripReceipt(tf *trips.Factory, sf *settings.Factory, photon *geocodin
 			Input:  tripshare.Input{Plan: saved.Plan, DepartAt: in.DepartAt, PlannedAt: saved.UpdatedAt, Home: home, CutM: tripshare.RandomCut(randFloat())},
 			Sketch: req.Sketch,
 			Metric: req.Metric,
+			Exact:  req.Exact,
 			Name: func(ctx context.Context, lat, lon float64) string {
 				if n, ok := names[key{lat, lon}]; ok {
 					return n

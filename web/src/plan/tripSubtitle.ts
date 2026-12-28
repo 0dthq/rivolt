@@ -58,3 +58,20 @@ export function shortPlace(label?: string): string {
   if (/^current vehicle position$|^parked truck(, last seen .*)?$/i.test(l)) return "Truck";
   return l.split(",")[0].trim() || l;
 }
+
+// The name the app suggests for a trip to save.
+export function suggestedTripName(origin: string | undefined, destination: string | undefined, days: number): string {
+  const o = shortPlace(origin);
+  const d = shortPlace(destination);
+  const base = o && d && o !== d ? `${o} to ${d}` : o ? `${o} round trip` : "My trip";
+  return days > 1 ? `${base} · ${days} days` : base;
+}
+
+// The saved name as it may go on a shared image, "" when it may not: the app's own suggestion is made of the places picked, which can be a street
+// address, and so can a name that still holds one of them.
+export function shareableTripName(name: string, inputs: SavedTripInputs): string {
+  const labels = [inputs.origin, inputs.destination, ...(inputs.extra_stops ?? [])].map((p) => p?.label);
+  const suggested = suggestedTripName(labels[0], labels[1], (inputs.overnight_flags ?? []).filter(Boolean).length + 1);
+  const address = labels.map(shortPlace).some((s) => /\d/.test(s) && name.toLowerCase().includes(s.toLowerCase()));
+  return name === suggested || address ? "" : name;
+}
