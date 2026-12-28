@@ -103,11 +103,13 @@ test("plans sit beside the days they cover, trouble is one block per stop, and t
 
 test("a lost meter count, an energy estimate and another currency are said, not shown as zeros", async ({ page }) => {
   const charges = CHARGES.map((c) => (c.ID === "hotel" ? { ...c, EnergyAddedKWh: 0 } : c.ID === "ok1" ? { ...c, EnergyEstimated: true } : c));
-  const days = TRIP.days.map((d) => (d.date === "2026-10-06" ? { ...d, cost: 0, estimated_cost: 0 } : d));
+  // The server counts a charge with no energy as neither priced nor unpriced.
+  const days = TRIP.days.map((d) => (d.date === "2026-10-06" ? { ...d, cost: 0, estimated_cost: 0 } : { ...d, unpriced_sessions: 0 }));
   const insights = [{ code: "other_currency", detail: "1 charge is in another currency and isn't in the cost.", charge_ids: ["ok2"] }];
   await setup(page, true, { ...TRIP, days, insights }, charges);
   await page.goto("/activity/trips/trip_d1");
   await expect(page.locator('[data-trip-day="2026-10-04"]').getByRole("link", { name: /Away charge/ })).toContainText("No energy recorded");
+  await expect(page.locator('[data-trip-day="2026-10-04"]')).toContainText("1 charge has no energy recorded, so no price");
   await expect(page.locator('[data-trip-day="2026-10-03"] [data-energy-estimated]')).toHaveAttribute("title", /Estimated from the battery/);
   await expect(page.locator('[data-trip-day="2026-10-06"]')).toContainText("1 charge is in another currency");
   await expect(page.getByTestId("whole-trip")).not.toContainText("$0.00");
@@ -126,6 +128,20 @@ test("without Pro the plans are explained once", async ({ page }) => {
   await setup(page, true, { ...TRIP, days: TRIP.days.map((d) => ({ ...d, plan_status: "pro", plans: [] })) });
   await page.goto("/activity/trips/trip_d1");
   await expect(page.locator('[data-pro-limit="pro_required"]')).toHaveCount(1);
+});
+
+test("Share makes a card with the planned and actual figures, no place and no cost until asked", async ({ page }) => {
+  await setup(page);
+  await page.goto("/activity/trips/trip_d1");
+  await page.getByTestId("trip-card-open").click();
+  const card = page.getByTestId("trip-receipt-canvas");
+  await expect(card).toHaveAttribute("aria-label", /Arrival charge\. 38%\. Planned\. 46%/);
+  await expect(card).not.toHaveAttribute("aria-label", /North for the weekend|Example Charging|\$/);
+  await page.getByTestId("trip-card-cost").check();
+  await expect(card).toHaveAttribute("aria-label", /\$55\.44/);
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Save image" }).click()]);
+  expect(file.suggestedFilename()).toBe("rivolt-road-trip.png");
+  if (SHOTS) await file.saveAs(path.join(SHOTS, "card.png"));
 });
 
 test("off: no list, no request, and the address is a 404", async ({ page }) => {

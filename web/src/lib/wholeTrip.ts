@@ -113,15 +113,20 @@ const CRUMB_KWH = 0.05;
 export const hasMeteredEnergy = (c: Charge) => c.EnergyAddedKWh >= CRUMB_KWH;
 export const addedCharge = (c: Charge) => hasMeteredEnergy(c) || c.EndSoCPct - c.StartSoCPct >= 1;
 
+// A charge whose meter count was lost and that nobody priced. The server can't price it and doesn't count it as unpriced, so its cost is unknown,
+// not zero. A cost the user set, zero included, is a price.
+export const costUnknown = (c: Charge) => addedCharge(c) && !hasMeteredEnergy(c) && !(c.Cost > 0) && c.CostSource !== "user";
+
 // The cost a trip or a day shows, and what has to be said beside it. No figure when nothing on it has a price in the account's currency.
 export type CostView = { text: string | null; estimated: boolean; notes: string[] };
-export function costView(cost: number, estimatedCost: number, unpriced: number, currency: string, otherCurrency = 0): CostView {
+export function costView(cost: number, estimatedCost: number, unpriced: number, currency: string, otherCurrency = 0, noEnergy = 0): CostView {
   const notes: string[] = [];
   const estimated = estimatedCost > 0;
   if (estimated) notes.push(estimatedCost >= cost - 0.005 ? "Estimated" : `Includes ${formatMoney(estimatedCost, currency)} estimated`);
   if (unpriced > 0) notes.push(`${unpriced} ${unpriced === 1 ? "charge has" : "charges have"} no price`);
   if (otherCurrency > 0) notes.push(`${otherCurrency} ${otherCurrency === 1 ? "charge is" : "charges are"} in another currency`);
-  return { text: cost > 0 || (unpriced === 0 && otherCurrency === 0) ? formatMoney(cost, currency) : null, estimated, notes };
+  if (noEnergy > 0) notes.push(`${noEnergy} ${noEnergy === 1 ? "charge has" : "charges have"} no energy recorded, so no price`);
+  return { text: cost > 0 || (unpriced === 0 && otherCurrency === 0 && noEnergy === 0) ? formatMoney(cost, currency) : null, estimated, notes };
 }
 
 // The server's sentence, except where it carries a distance: that one is worded in the reader's unit.

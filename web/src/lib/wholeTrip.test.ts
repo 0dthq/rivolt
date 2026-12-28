@@ -12,6 +12,9 @@ describe("costView", () => {
     expect(costView(0, 0, 0, "USD", 1)).toEqual({ text: null, estimated: false, notes: ["1 charge is in another currency"] });
     expect(costView(12, 0, 0, "USD", 2).text).toMatch(/12\.00/);
   });
+  it("a charge with no energy count and no price is not a zero", () => {
+    expect(costView(0, 0, 0, "USD", 0, 1)).toEqual({ text: null, estimated: false, notes: ["1 charge has no energy recorded, so no price"] });
+  });
   it("marks an estimate, whole or in part, and never writes a tilde", () => {
     const part = costView(40, 15, 1, "USD");
     expect(part.estimated).toBe(true);
