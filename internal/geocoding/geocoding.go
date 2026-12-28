@@ -51,6 +51,8 @@ type Result struct {
 	Exact bool `json:"-"`
 	// Settlement marks a place=city or place=town whose name is the whole query (a namesake of the typed city); it never leaves the server.
 	Settlement bool `json:"-"`
+	// CityState marks a city or town typed with its state ("Denver, Colorado"); together with Exact it is the first row. It never leaves the server.
+	CityState bool `json:"-"`
 }
 
 // Client is a thin wrapper around the geocoding endpoint.
