@@ -126,6 +126,7 @@ type exportData struct {
 	// each drive, and milestones.
 	SavedTrips []savedTripRow
 	TripNames  []tripName
+	OwnTrips   []ledger.OwnTrip
 	Recaps     []driveRecapRow
 	Analyses   []driveAnalysisRow
 	Milestones []milestoneRow
@@ -354,6 +355,9 @@ Times are UTC (RFC 3339). Empty cells mean "not recorded". Raw telemetry
 samples are not part of this export; Settings > Data > Backup has them.
 `
 
+// ownTripsReadme goes into the README of an account that has any.
+const ownTripsReadme = "own_trips.json    the road trips you put together yourself, with their drives and charges\n"
+
 func (e exportData) meta() map[string]any {
 	m := map[string]any{
 		"version": e.Version, "created_at": e.CreatedAt.UTC().Format(time.RFC3339),
@@ -361,6 +365,9 @@ func (e exportData) meta() map[string]any {
 		"counts": map[string]int{"charges": len(e.Charges), "drives": len(e.Drives), "trips": len(e.Trips),
 			"saved_trips": len(e.SavedTrips), "trip_names": len(e.TripNames), "drive_recaps": len(e.Recaps), "drive_analyses": len(e.Analyses), "milestones": len(e.Milestones), "iphone_devices": len(e.IPhoneDevices),
 			"drive_weather": len(e.Weather), "drive_weather_series": len(e.WeatherSeries)},
+	}
+	if len(e.OwnTrips) > 0 {
+		m["counts"].(map[string]int)["own_trips"] = len(e.OwnTrips)
 	}
 	ts := func(t *time.Time) any {
 		if t == nil {
@@ -401,11 +408,16 @@ func writeExportZip(w io.Writer, e exportData) error {
 			return enc.Encode(v)
 		}
 	}
-	steps := []struct {
+	type step struct {
 		name string
 		fn   func(io.Writer) error
-	}{
-		{"README.txt", func(w io.Writer) error { _, err := io.WriteString(w, exportReadme); return err }},
+	}
+	readme := exportReadme
+	if len(e.OwnTrips) > 0 {
+		readme = strings.Replace(readme, "drive_recaps.json ", ownTripsReadme+"drive_recaps.json ", 1)
+	}
+	steps := []step{
+		{"README.txt", func(w io.Writer) error { _, err := io.WriteString(w, readme); return err }},
 		{"charges.csv", func(w io.Writer) error { return writeChargesCSV(w, e) }},
 		{"drives.csv", func(w io.Writer) error { return writeDrivesCSV(w, e) }},
 		{"trips.csv", func(w io.Writer) error { return writeTripsCSV(w, e) }},
@@ -421,6 +433,9 @@ func writeExportZip(w io.Writer, e exportData) error {
 		{"settings.json", jsonFile(e.Settings)},
 		{"vehicles.json", jsonFile(e.Profiles)},
 		{"export.json", jsonFile(e.meta())},
+	}
+	if len(e.OwnTrips) > 0 {
+		steps = append(steps, step{"own_trips.json", jsonFile(e.OwnTrips)})
 	}
 	for _, s := range steps {
 		if err := add(s.name, s.fn); err != nil {
@@ -443,9 +458,7 @@ func writeExportJSON(w io.Writer, e exportData) error {
 			cs[i].Effective = e.Classes[i]
 		}
 	}
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(map[string]any{
+	out := map[string]any{
 		"export":               e.meta(),
 		"charges":              cs,
 		"drives":               e.Drives,
@@ -461,7 +474,13 @@ func writeExportJSON(w io.Writer, e exportData) error {
 		"drive_weather_series": nonNil(e.WeatherSeries),
 		"settings":             e.Settings,
 		"vehicle_profiles":     e.Profiles,
-	})
+	}
+	if len(e.OwnTrips) > 0 {
+		out["own_trips"] = e.OwnTrips
+	}
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(out)
 }
 
 // loadExport gathers one user's export (errors before any byte is
@@ -513,6 +532,11 @@ func loadExport(ctx context.Context, d Deps, uid uuid.UUID, now time.Time) (expo
 		}
 		if err = collect("trip names", func() error {
 			return eachTripName(ctx, d.DB, uid, func(n tripName) error { e.TripNames = append(e.TripNames, n); return nil })
+		}); err != nil {
+			return e, err
+		}
+		if err = collect("own trips", func() error {
+			return eachOwnTrip(ctx, d.DB, uid, func(t ledger.OwnTrip) error { e.OwnTrips = append(e.OwnTrips, t); return nil })
 		}); err != nil {
 			return e, err
 		}

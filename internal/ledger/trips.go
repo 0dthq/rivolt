@@ -11,13 +11,15 @@ import (
 // A trip is a road trip: consecutive drives and charges from leaving
 // home to getting back that went more than TripMinKMFromHome from home
 // AND stopped at a DC fast charger (ux-slice-spec §4.3). A fast charge
-// near home is just a fast charge, not a trip. When distance from home
-// can't be measured (no saved home, no positions), a DC fast charge
-// alone qualifies. Money uses the ledger's own per-session
-// classification, so a trip's cost always matches the Money tab.
+// near home is just a fast charge, not a trip. Without a saved home the
+// distance is measured from where the outing began: a week of commuting
+// with a fast charge is no road trip either. With no positions at all
+// nothing shows how far it went, so it isn't listed. Money uses the
+// ledger's own per-session classification, so a trip's cost always
+// matches the Money tab.
 
 // TripMinKMFromHome is how far from home an outing must go to count as
-// a trip (when the home location is known).
+// a trip; without a saved home, how far from where it began.
 const TripMinKMFromHome = 150.0
 
 // TripMaxParked is the longest a car can sit parked at home (or where
@@ -58,6 +60,8 @@ type Trip struct {
 	Plan             *TripPlan          `json:"plan"`
 	// Name is what the user called the trip; empty: it goes by its dates. Not worked out here: the API sets it from the account.
 	Name string `json:"name,omitempty"`
+	// Own: the user picked its activities (owntrips.go); its name is the title they gave it.
+	Own bool `json:"own,omitempty"`
 }
 
 // TripPlan links a saved planned trip. Always null in v1.
@@ -78,13 +82,26 @@ type tripEvent struct {
 // BuildTrips detects trips among the effective (deduped) drives and
 // charges in in, returning those that start in [from, to), newest
 // first. in should be loaded over a window padded beyond [from, to)
-// so a trip straddling the edges is seen whole.
+// so a trip straddling the edges is seen whole. The user's own trips (in.Own)
+// are listed too, and an automatic trip that shares an activity with one isn't.
 func BuildTrips(in Input, from, to time.Time, loc *time.Location) TripsResponse {
 	if loc == nil {
 		loc = time.UTC
 	}
 	out := TripsResponse{Version: Version, TZ: loc.String(), Currency: in.Config.Currency, Trips: []Trip{}}
+	x := indexOwn(in)
+	for i := range x.trips {
+		// By the start that is stored with it: one that began before the period isn't loaded whole.
+		if first, _ := x.trips[i].Span(); first.Before(from) || !first.Before(to) {
+			continue
+		}
+		evs, _ := x.events(i)
+		out.Trips = append(out.Trips, x.trip(i, evs, in.Config))
+	}
 	for _, outing := range outingsOf(in) {
+		if _, own := x.of(outing); own {
+			continue
+		}
 		t, ok := tripFrom(outing, in.Config)
 		if !ok || t.StartedAt.Before(from) || !t.StartedAt.Before(to) {
 			continue
@@ -100,9 +117,27 @@ func BuildTrips(in Input, from, to time.Time, loc *time.Location) TripsResponse 
 // outing in time order. Trips are the outings that qualify (tripFrom);
 // plan matching considers them all.
 func outingsOf(in Input) [][]tripEvent {
-	charges, _ := EffectiveCharges(in.Charges)
-	drives, _ := EffectiveDrives(in.Drives)
-	byVehicle := map[string][]tripEvent{}
+	vehicles, byVehicle, _ := eventsByVehicle(in)
+	var out [][]tripEvent
+	for _, v := range vehicles {
+		out = append(out, splitOutings(byVehicle[v], in.Config.Home)...)
+	}
+	return out
+}
+
+// eventsByVehicle is each vehicle's effective (deduped) drives and charges in time order, the vehicles in id order, and for each duplicate
+// ("drive:" or "charge:" and its id) the id of the row that stands for it.
+func eventsByVehicle(in Input) (vehicles []string, byVehicle map[string][]tripEvent, dup map[string]string) {
+	charges, lostCharges := EffectiveCharges(in.Charges)
+	drives, lostDrives := EffectiveDrives(in.Drives)
+	dup = map[string]string{}
+	for _, l := range lostCharges {
+		dup[KindCharge+":"+l.ChargeID] = l.SupersededBy
+	}
+	for id, by := range lostDrives {
+		dup[KindDrive+":"+id] = by
+	}
+	byVehicle = map[string][]tripEvent{}
 	for i := range drives {
 		d := &drives[i]
 		byVehicle[d.VehicleID] = append(byVehicle[d.VehicleID], tripEvent{start: d.StartedAt, end: d.EndedAt, drive: d})
@@ -111,18 +146,15 @@ func outingsOf(in Input) [][]tripEvent {
 		c := &charges[i]
 		byVehicle[c.VehicleID] = append(byVehicle[c.VehicleID], tripEvent{start: c.StartedAt, end: c.EndedAt, charge: c})
 	}
-	vehicles := make([]string, 0, len(byVehicle))
+	vehicles = make([]string, 0, len(byVehicle))
 	for v := range byVehicle {
 		vehicles = append(vehicles, v)
 	}
 	sort.Strings(vehicles)
-	var out [][]tripEvent
-	for _, v := range vehicles {
-		evs := byVehicle[v]
+	for _, evs := range byVehicle {
 		sort.SliceStable(evs, func(i, j int) bool { return evs[i].start.Before(evs[j].start) })
-		out = append(out, splitOutings(evs, in.Config.Home)...)
 	}
-	return out
+	return vehicles, byVehicle, dup
 }
 
 // splitOutings cuts a vehicle's time-ordered events into outings. An
@@ -199,14 +231,30 @@ func kmFrom(lat, lon *float64, home *LatLon) (float64, bool) {
 
 // tripFrom summarises an outing and reports whether it's a trip.
 func tripFrom(evs []tripEvent, cfg Config) (Trip, bool) {
-	t := Trip{
+	t, farKM := sumTrip(evs, cfg)
+	if len(t.DriveIDs) == 0 || t.FastSessions == 0 || farKM <= TripMinKMFromHome {
+		return Trip{}, false
+	}
+	return t, true
+}
+
+// sumTrip adds up the events. farKM is how far they got from home; without a saved home, from where they began.
+func sumTrip(evs []tripEvent, cfg Config) (t Trip, farKM float64) {
+	t = Trip{
 		DriveIDs:      []string{},
 		ChargeIDs:     []string{},
 		CostSourceMix: map[string]float64{SourceRivian: 0, SourceHomeRate: 0, SourceNetworkEstimate: 0, SourceObservedEstimate: 0, SourceUser: 0},
 	}
-	var maxKM float64
+	var maxKM, maxStartKM float64
 	knownKM := false
+	var start *LatLon
 	note := func(lat, lon *float64) {
+		if start == nil && lat != nil && lon != nil && (*lat != 0 || *lon != 0) {
+			start = &LatLon{Lat: *lat, Lon: *lon}
+		}
+		if km, ok := kmFrom(lat, lon, start); ok {
+			maxStartKM = max(maxStartKM, km)
+		}
 		if km, ok := kmFrom(lat, lon, cfg.Home); ok {
 			knownKM = true
 			if km > maxKM {
@@ -258,11 +306,12 @@ func tripFrom(evs []tripEvent, cfg Config) (Trip, bool) {
 		km := math.Round(maxKM)
 		t.MaxKMFromHome = &km
 	}
-	far := knownKM && maxKM > TripMinKMFromHome
-	if len(t.DriveIDs) == 0 || t.FastSessions == 0 || (knownKM && !far) {
-		return Trip{}, false
+	if !knownKM {
+		maxKM = maxStartKM
 	}
-	t.TripID = "trip_" + t.DriveIDs[0]
+	if len(t.DriveIDs) > 0 {
+		t.TripID = "trip_" + t.DriveIDs[0]
+	}
 	t.Miles = round4(t.Miles)
 	t.KWhUsed = round4(t.KWhUsed)
 	t.KWhAdded = round4(t.KWhAdded)
@@ -278,5 +327,5 @@ func tripFrom(evs []tripEvent, cfg Config) (Trip, bool) {
 		eff := round4(milesWithEnergy / t.KWhUsed)
 		t.EfficiencyMiKWh = &eff
 	}
-	return t, true
+	return t, maxKM
 }

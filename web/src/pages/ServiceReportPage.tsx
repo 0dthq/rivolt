@@ -7,7 +7,7 @@ import { displayTimeZone } from "../lib/format";
 import { MI_PER_KM, usePreferences } from "../lib/preferences";
 import { softwareInfo } from "../lib/truckHealth";
 import { imageBlob, paintImage, serviceImages, type ServiceImage } from "../lib/serviceImages";
-import { dayText, hintOf, NOT_A_DIAGNOSIS, placeText, reportText, stopLines, workedText, zoneText, type ProblemStop, type ReportTruck } from "../lib/serviceReport";
+import { dayText, hintOf, NOT_A_DIAGNOSIS, placeText, reportText, shortText, stopLines, workedText, zoneText, type ProblemStop, type ReportTruck } from "../lib/serviceReport";
 
 const btn = "rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200 hover:border-neutral-500 disabled:opacity-50";
 
@@ -54,6 +54,9 @@ function Report({ vehicleID }: { vehicleID: string }) {
   });
   // The same query as the Truck page: the stored state, for the software version and the odometer.
   const state = useQuery({ queryKey: ["rivian", "state", vehicleID], queryFn: () => backend.vehicleState(vehicleID), staleTime: 60_000, retry: 0 });
+  // The query ServiceShell already made: the model, for the first message.
+  const vehicles = useQuery({ queryKey: ["rivian", "vehicles"], queryFn: () => backend.vehicles(), staleTime: 5 * 60_000, retry: 1 });
+  const model = vehicles.data?.find((v) => v.id === vehicleID)?.model;
   const [picks, setPicks] = useState<Picks>(() => loadPicks(vehicleID));
   const pick = (id: string, v: boolean) => {
     const next = { ...picks, [id]: v };
@@ -115,7 +118,7 @@ function Report({ vehicleID }: { vehicleID: string }) {
         </ul>
       </Card>
 
-      {picked.length > 0 && <Output picked={picked} truck={truck} />}
+      {picked.length > 0 && <Output picked={picked} truck={truck} model={model} />}
     </>
   );
 }
@@ -143,27 +146,54 @@ function StopRow({ stop, on, onChange }: { stop: ProblemStop; on: boolean; onCha
   );
 }
 
-function Output({ picked, truck }: { picked: ProblemStop[]; truck: ReportTruck }) {
+function Output({ picked, truck, model }: { picked: ProblemStop[]; truck: ReportTruck; model?: string }) {
+  const short = useMemo(() => shortText(picked, model), [picked, model]);
   const text = useMemo(() => reportText(picked, truck), [picked, truck]);
   const images = useMemo(() => serviceImages(picked), [picked]);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // Said next to the button that was pressed: the first one is a screen above the others on a phone.
+  const [msg, setMsg] = useState<{ at: "short" | "rest"; ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const run = async (fn: () => Promise<string>) => {
+  const run = async (at: "short" | "rest", fn: () => Promise<string>) => {
     setBusy(true);
     setMsg(null);
     try {
-      setMsg({ ok: true, text: await fn() });
+      setMsg({ at, ok: true, text: await fn() });
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === "AbortError")) setMsg({ ok: false, text: e instanceof Error ? e.message : "That didn't work." });
+      if (!(e instanceof DOMException && e.name === "AbortError")) setMsg({ at, ok: false, text: e instanceof Error ? e.message : "That didn't work." });
     } finally {
       setBusy(false);
     }
   };
+  const copy = async (value: string, done: string) => {
+    if (!navigator.clipboard) throw new Error("This browser can't copy. Select the text and copy it.");
+    await navigator.clipboard.writeText(value);
+    return done;
+  };
+  const status = (at: "short" | "rest") => (
+    <p role={msg?.at === at && !msg.ok ? "alert" : "status"} className={`mt-2 text-xs empty:mt-0 ${msg?.ok ? "text-emerald-300" : "text-rose-300"}`}>
+      {msg?.at === at ? msg.text : null}
+    </p>
+  );
   return (
     <Card title="Your report">
       <p className="text-sm text-neutral-300">
-        In the Rivian app, start a service request, paste the description and add the pictures. You send it yourself: Rivolt sends nothing to Rivian.
+        In the Rivian app, start a service request and paste the short message in the chat. Add the description and pictures when it asks. You send it
+        yourself: Rivolt sends nothing to Rivian.
       </p>
+      <label htmlFor="service-short" className="mt-4 block text-sm font-medium text-neutral-100">
+        Short message
+      </label>
+      <textarea
+        id="service-short"
+        readOnly
+        value={short}
+        rows={6}
+        className="mt-1 w-full rounded-md border border-neutral-800 bg-neutral-950 p-3 text-sm text-neutral-200"
+      />
+      <button type="button" className={`mt-2 ${btn}`} disabled={busy} onClick={() => run("short", () => copy(short, "Message copied."))}>
+        Copy message
+      </button>
+      {status("short")}
       <label htmlFor="service-text" className="mt-4 block text-sm font-medium text-neutral-100">
         Description
       </label>
@@ -185,13 +215,7 @@ function Output({ picked, truck }: { picked: ProblemStop[]; truck: ReportTruck }
           type="button"
           className={btn}
           disabled={busy}
-          onClick={() =>
-            run(async () => {
-              if (!navigator.clipboard) throw new Error("This browser can't copy. Select the text and copy it.");
-              await navigator.clipboard.writeText(text);
-              return "Description copied.";
-            })
-          }
+          onClick={() => run("rest", () => copy(text, "Description copied."))}
         >
           Copy description
         </button>
@@ -200,7 +224,7 @@ function Output({ picked, truck }: { picked: ProblemStop[]; truck: ReportTruck }
           className={btn}
           disabled={busy}
           onClick={() =>
-            run(async () => {
+            run("rest", async () => {
               const files = await Promise.all(images.map(async (i) => new File([await imageBlob(i)], i.name, { type: "image/jpeg" })));
               // On a phone the share sheet can put them in Photos, where Rivian's app picks them from.
               if (window.matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files })) {
@@ -215,9 +239,7 @@ function Output({ picked, truck }: { picked: ProblemStop[]; truck: ReportTruck }
           Save pictures
         </button>
       </div>
-      <p role={msg && !msg.ok ? "alert" : "status"} className={`mt-2 text-xs empty:mt-0 ${msg?.ok ? "text-emerald-300" : "text-rose-300"}`}>
-        {msg?.text}
-      </p>
+      {status("rest")}
     </Card>
   );
 }

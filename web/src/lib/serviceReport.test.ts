@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SERVICE_PROBLEMS } from "../../e2e/service-fixture";
 import { paintImage, serviceImages } from "./serviceImages";
-import { chartPicks, hintOf, INDEPENDENT, NOT_KNOWN, reportText, stopLines, summaryOf, workedText, type ProblemStop } from "./serviceReport";
+import { chartPicks, hintOf, INDEPENDENT, NOT_KNOWN, reportText, shortText, stopLines, summaryOf, workedText, type ProblemStop } from "./serviceReport";
 
 const by = (id: string) => SERVICE_PROBLEMS.stops.find((s) => s.id === id)!;
 const [a, b, home, restart] = [by("p-a"), by("p-b"), by("p-home"), by("p-home-restart")];
@@ -92,6 +92,27 @@ describe("service report", () => {
     expect(t).toContain("Software now: 2099.1.0");
     expect(t).toContain(NOT_KNOWN);
     expect(t).toContain(INDEPENDENT);
+  });
+
+  it("writes a short first message from the picked stops only", () => {
+    expect(shortText([home, b, a], "R1S")).toBe(
+      "Charging my R1S has had problems at 3 stops since Oct 3, 2026, at different places, including home. Plug-ins added nothing, charging ended early and power dropped sharply. Please find and fix the cause; I have dates, times and pictures.",
+    );
+    expect(shortText([b])).toBe("Charging my Rivian had a problem on Oct 5, 2026. Power dropped sharply. Please find and fix the cause; I have dates, times and pictures.");
+    expect(shortText([home], "R2")).toContain("Charging my R2 had a problem on Oct 8, 2026, at home. Charging ended early.");
+    expect(shortText([a, { ...a, id: "x" }])).toContain("since Oct 3, 2026, at the same place.");
+    expect(shortText([a, { ...a, id: "x", site: 0 }])).toContain("since Oct 3, 2026. ");
+    expect(shortText([home, { ...home, id: "x", site: 0, place: "unknown" }])).toContain(", including at home. ");
+    expect(shortText([])).toBe("");
+    // Every kind at once still fits a chat box, and no cause is guessed.
+    const all: ProblemStop = {
+      ...a,
+      events: [...a.events, b.events[0], { ...b.events[0], kind: "error" }, { ...b.events[0], kind: "cut_off", state: "charging_payment_error" }],
+    };
+    const long = shortText([all, home, b, ...Array.from({ length: 20 }, () => home)], "R1T");
+    expect(long).toContain("errors came up and payments failed.");
+    expect(long.length).toBeLessThan(300);
+    expect(long).not.toMatch(/may be|can also|failing|hint|diagnosis|pattern/i);
   });
 
   it("says what the picked problems cost and asks for them to be fixed", () => {

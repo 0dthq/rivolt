@@ -194,6 +194,33 @@ function meansAndAsks(stops: ProblemStop[]): { means: string[]; asks: string[] }
   return { means, asks };
 }
 
+// How each kind of problem is told in the first message.
+const HAPPENED: Record<ProblemEvent["kind"], string> = {
+  failed: "plug-ins added nothing",
+  cut_off: "charging ended early",
+  power_drop: "power dropped sharply",
+  error: "errors came up",
+};
+
+// The first message for Rivian's service chat, short enough to paste into one: how many stops, since when, where, what happened.
+export function shortText(picked: ProblemStop[], model?: string): string {
+  const stops = oldestFirst(picked);
+  if (stops.length === 0) return "";
+  const truck = model && /^R\d[ST]?$/.test(model) ? model : "Rivian";
+  const first = dayText(stops[0].started_at, stops[0].tz);
+  const often = stops.length === 1 ? `had a problem on ${first}` : `has had problems at ${stops.length} stops since ${first}`;
+  const home = stops.filter((s) => s.place === "home").length;
+  const sites = new Set(stops.filter((s) => s.site > 0).map((s) => s.site)).size;
+  // A stop with no recorded place could be anywhere, so "the same place" needs all of them.
+  const same = stops.length > 1 && sites === 1 && stops.every((s) => s.site > 0);
+  const where = home === stops.length ? " at home" : sites > 1 ? ` at different places${home ? ", including home" : ""}` : home ? " including at home" : same ? " at the same place" : "";
+  const events = stops.flatMap((s) => s.events);
+  const what: string[] = (Object.keys(HAPPENED) as ProblemEvent["kind"][]).filter((k) => events.some((e) => e.kind === k && !paymentOnly(e))).map((k) => HAPPENED[k]);
+  if (events.some(paymentOnly)) what.push("payments failed");
+  const list = [what.slice(0, -1).join(", "), what[what.length - 1]].filter(Boolean).join(" and ");
+  return `Charging my ${truck} ${often}${where && `,${where}`}. ${list.charAt(0).toUpperCase()}${list.slice(1)}. Please find and fix the cause; I have dates, times and pictures.`;
+}
+
 // The description to paste: what was recorded. The hint about the cause (hintOf) is for the owner, on the page only.
 export function reportText(picked: ProblemStop[], truck: ReportTruck): string {
   const stops = oldestFirst(asSent(picked));
