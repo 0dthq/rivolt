@@ -180,6 +180,49 @@ func TestFreeYearNoticeAgainstPostgres(t *testing.T) {
 		t.Errorf("late subscriber:\n%s", text)
 	}
 
+	// The late notice's promise holds in both rules: recording goes on until the grace after the moved end is over, and only then pauses. The
+	// same for a free year that had already ended, even past its grace, with no notice sent (the job was down): the late notice reopens it.
+	allowed := func(id uuid.UUID, at time.Time) (bySQL, byGo bool) {
+		t.Helper()
+		q := `SELECT ` + entitlements.RecordingAllowedSQL(policy, "'"+at.UTC().Format(time.RFC3339Nano)+"'::timestamptz", uuid.Nil, "u") + ` FROM users u WHERE u.id = $1`
+		if err := pool.QueryRowContext(ctx, q, id).Scan(&bySQL); err != nil {
+			t.Fatal(err)
+		}
+		var e time.Time
+		if err := pool.QueryRowContext(ctx, `SELECT current_period_end FROM entitlements WHERE user_id = $1 AND source = 'grant'`, id).Scan(&e); err != nil {
+			t.Fatal(err)
+		}
+		return bySQL, policy.AccessFor([]entitlements.Row{row("grant", "active", e)}, older, at).Phase != entitlements.PhasePaused
+	}
+	check := func(what string, id uuid.UUID, at time.Time, want bool) {
+		t.Helper()
+		if s, g := allowed(id, at); s != want || g != want {
+			t.Errorf("%s at %v: SQL allows recording %v, Go %v, want %v", what, at, s, g, want)
+		}
+	}
+	missed := account("missed", older, true, year)
+	missedSub := account("missedsub", older, true, year, row("stripe", "active", end.AddDate(1, 0, 0)))
+	down := end.Add(20 * 24 * time.Hour)
+	check("missed, before the late notice", missed, down, false)
+	if st := run(down); st.Late != 1 || st.Sent != 1 {
+		t.Errorf("a free year that ended unnoticed: %+v", st)
+	}
+	if text := m.msgs[len(m.msgs)-1].Text; !strings.Contains(text, "We moved this date from December 28, 2027 to February 16, 2028") {
+		t.Errorf("late notice after the end:\n%s", text)
+	}
+	for id, noticed := range map[uuid.UUID]time.Time{late: at, missed: down} {
+		stop := noticed.Add(MinNotice + policy.Grace)
+		check("noticed late, at the notice", id, noticed, true)
+		check("noticed late, last second of the grace", id, stop.Add(-time.Second), true)
+		check("noticed late, grace over", id, stop, false)
+	}
+	if st := run(down.Add(60 * 24 * time.Hour)); st != (DatedStats{}) {
+		t.Errorf("a noticed free year was noticed again: %+v", st)
+	}
+	if err := pool.QueryRowContext(ctx, `SELECT current_period_end FROM entitlements WHERE user_id = $1 AND source = 'grant'`, missedSub).Scan(&got); err != nil || !got.Equal(end) {
+		t.Errorf("a subscriber's ended free year moved to %v (%v)", got, err)
+	}
+
 	// With the model off no grant is a free year.
 	account("off", older, true, year)
 	job.Store = PGDated{DB: pool}

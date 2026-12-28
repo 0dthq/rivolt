@@ -380,6 +380,8 @@ type PGDated struct {
 }
 
 func (s PGDated) FoundingCandidates(ctx context.Context, now time.Time) ([]FoundingCandidate, error) {
+	// A free year that ended with no notice at all (this job was down) is still a candidate: the Terms promise 30 days from the notice, so
+	// the late notice reopens it. Not for a subscriber, whom the end did not touch.
 	// A subscription counts when it renews (active and not set to stop, whenever its current period ends: a monthly one ends before the free
 	// time does, and one bought during the free time on the web ends with it) or when it is already paid past the end of the free time. The day's
 	// slack is for a renewal whose webhook has not arrived yet. A renewing one is preferred to one that stops.
@@ -397,7 +399,8 @@ func (s PGDated) FoundingCandidates(ctx context.Context, now time.Time) ([]Found
 		               OR (p.status = 'active' AND NOT p.cancel_at_period_end AND p.current_period_end > $1::timestamptz - interval '1 day'))
 		        ORDER BY renews DESC, p.current_period_end DESC NULLS LAST LIMIT 1) paid ON true
 		 WHERE (e.source = 'founding' OR `+entitlements.FreeYearGrantSQL(s.Policy, "e", "u")+`) AND e.status = 'active' AND NOT u.disabled
-		   AND e.current_period_end > $1 AND e.current_period_end <= $2
+		   AND e.current_period_end <= $2
+		   AND (e.current_period_end > $1 OR (n2.kind = $4 AND n.user_id IS NULL AND paid.renews IS NULL))
 		   AND (n.user_id IS NULL OR (n.email_sent_at IS NULL AND u.email_verified AND COALESCE(u.email, '') <> ''))
 		 ORDER BY e.current_period_end, e.user_id`, now, now.Add(SendFrom), KindFoundingEnd, KindFreeYearEnd)
 	if err != nil {
@@ -433,9 +436,6 @@ func (s PGDated) PrepareFounding(ctx context.Context, c FoundingCandidate, now t
 	if err != nil {
 		return Prepared{}, err
 	}
-	if !end.After(now) {
-		return Prepared{}, nil // the year is over; there is nothing to give notice of
-	}
 	// The dates already fixed for this account (an earlier run created the in-app notice).
 	var old FoundingParams
 	var raw []byte
@@ -444,6 +444,9 @@ func (s PGDated) PrepareFounding(ctx context.Context, c FoundingCandidate, now t
 		_ = json.Unmarshal(raw, &old)
 	case !errors.Is(err, sql.ErrNoRows):
 		return Prepared{}, err
+	}
+	if !end.After(now) && (c.kind() != KindFreeYearEnd || c.Subscribed || raw != nil) {
+		return Prepared{}, nil // the year is over, and it was noticed or ends without one: there is nothing to give notice of
 	}
 	p := FoundingParams{End: end.UTC().Format("2006-01-02"), ExtendedFrom: old.ExtendedFrom, Subscribed: c.Subscribed, FreeYear: c.kind() == KindFreeYearEnd}
 	if c.Subscribed && c.PeriodEnd != nil {
