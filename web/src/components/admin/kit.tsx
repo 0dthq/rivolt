@@ -3,10 +3,10 @@ import type { ReactNode } from "react";
 // The admin site's building blocks, in the /dr page's look (admin.css): a status line that says what is true now with
 // the action that fits it, OK / WARN / ? rows, and uppercase section labels. Presentational only.
 
-export type AdminTone = "ok" | "warn" | "bad" | "act" | "unknown";
+export type AdminTone = "ok" | "warn" | "bad" | "act" | "unknown" | "note";
 
 // The mark a health row shows for its tone: a word, never colour alone.
-export const MARK: Record<AdminTone, string> = { ok: "OK", warn: "LOOK", bad: "ACT", act: "RUN", unknown: "?" };
+export const MARK: Record<AdminTone, string> = { ok: "OK", warn: "LOOK", bad: "ACT", act: "RUN", unknown: "?", note: "NOTE" };
 
 export function Section({ title, id, children }: { title: string; id?: string; children: ReactNode }) {
   return (

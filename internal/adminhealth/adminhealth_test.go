@@ -97,7 +97,7 @@ func TestSummary(t *testing.T) {
 		_, _ = w.Write([]byte(`[
 		 {"labels":{"alertname":"Watchdog","severity":"none"},"startsAt":"2026-10-01T00:00:00Z","status":{"state":"active"}},
 		 {"labels":{"alertname":"RivoltPgDiskFilling","severity":"warning","secret":"x"},"startsAt":"2026-10-18T10:00:00Z","status":{"state":"active"}},
-		 {"labels":{"alertname":"RivoltDown","severity":"critical"},"startsAt":"2026-10-18T11:00:00Z","status":{"state":"active"}},
+		 {"labels":{"alertname":"RivoltDown","severity":"critical"},"annotations":{"summary":"The app is down.","description":"secret steps"},"startsAt":"2026-10-18T11:00:00Z","status":{"state":"active"}},
 		 {"labels":{"alertname":"Suppressed","severity":"critical"},"startsAt":"2026-10-18T11:00:00Z","status":{"state":"suppressed"}}]`))
 	}))
 	defer am.Close()
@@ -114,9 +114,12 @@ func TestSummary(t *testing.T) {
 	if sum.Version != "v1.2.3" {
 		t.Errorf("version = %q", sum.Version)
 	}
-	// Alerts: Watchdog and non-active dropped, critical first, names/severity/since only.
+	// Alerts: Watchdog and non-active dropped, critical first, names/severity/since/summary only.
 	if sum.Alerts.Status != OK || len(sum.Alerts.Items) != 2 || sum.Alerts.Items[0].Name != "RivoltDown" || sum.Alerts.Items[1].Name != "RivoltPgDiskFilling" {
 		t.Errorf("alerts = %+v", sum.Alerts)
+	}
+	if len(sum.Alerts.Items) > 0 && sum.Alerts.Items[0].Summary != "The app is down." {
+		t.Errorf("summary = %q", sum.Alerts.Items[0].Summary)
 	}
 	raw, _ := json.Marshal(sum.Alerts)
 	if strings.Contains(string(raw), "secret") {

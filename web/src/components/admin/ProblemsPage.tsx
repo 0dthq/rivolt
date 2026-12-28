@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { isCritical, isNote, noteText } from "../../lib/adminAlerts";
 import { adminApi } from "../../lib/adminApi";
 import { errorKindInfo, fleet, type FleetErrorKind, type FleetErrors } from "../../lib/adminFleet";
 import { agoFrom } from "../../lib/adminFormat";
@@ -16,7 +17,8 @@ const errText = (e: unknown) => String((e as Error | null)?.message ?? "");
 
 // Problems: everything open that needs someone, in one list. Firing alerts, what is failing across the fleet (by kind,
 // with the accounts), sign-in removals that failed after an account was deleted, and settings whose stored value
-// doesn't decode. Each row carries its own action; kinds with nothing open are listed below as clear.
+// doesn't decode. Each row carries its own action; kinds with nothing open are listed below as clear. Info alerts are
+// not problems: they are listed under Notes and raise no status.
 export function ProblemsPage() {
   const qc = useQueryClient();
   const health = useQuery({ queryKey: ["admin", "health-summary"], queryFn: () => adminApi.adminHealthSummary(), refetchInterval: EVERY, retry: 0 });
@@ -33,19 +35,25 @@ export function ProblemsPage() {
   if (health.isLoading || errors.isLoading || idp.isLoading || config.isLoading) return <Spinner />;
 
   const open: HealthRow[] = [];
+  const notes: HealthRow[] = [];
   const unread: string[] = [];
+  const toGrafana = grafana ? <a href={grafana} target="_blank" rel="noopener noreferrer" className={link}>Grafana ↗</a> : undefined;
 
   // Firing alerts: from the health summary's Alertmanager read.
   if (health.isError || !health.data || health.data.alerts.status !== "ok") unread.push("alerts");
   else {
     for (const a of health.data.alerts.items) {
-      const critical = a.severity === "critical" || a.severity === "page";
+      const id = `alert-${a.name}-${a.since}`;
+      if (isNote(a)) {
+        notes.push({ id, tone: "note", label: "Alert", text: noteText(a), action: toGrafana });
+        continue;
+      }
       open.push({
-        id: `alert-${a.name}-${a.since}`,
-        tone: critical ? "bad" : "warn",
+        id,
+        tone: isCritical(a) ? "bad" : "warn",
         label: "Alert",
-        text: `${a.name} · ${a.severity} · firing since ${agoFrom(a.since)}`,
-        action: grafana ? <a href={grafana} target="_blank" rel="noopener noreferrer" className={link}>Grafana ↗</a> : undefined,
+        text: `${a.name} · ${a.severity || "no severity"} · firing since ${agoFrom(a.since)}`,
+        action: toGrafana,
       });
     }
   }
@@ -113,6 +121,11 @@ export function ProblemsPage() {
       {open.length > 0 && (
         <Section title="Open" id="problems-open">
           <HealthRows label="Open problems" rows={open} />
+        </Section>
+      )}
+      {notes.length > 0 && (
+        <Section title="Notes" id="problems-notes">
+          <HealthRows label="Notes" rows={notes} />
         </Section>
       )}
       {clear.length > 0 && errors.data && (

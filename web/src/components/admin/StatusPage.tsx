@@ -80,7 +80,7 @@ export function StatusPage() {
       </StatusLine>
 
       <Section title="Health" id="status-health">
-        <HealthRows label="Health" rows={rows.map((r) => ({ id: r.id, tone: r.tone, label: r.label, text: r.text, action: r.action ? <ActionLink a={r.action} small /> : undefined }))} />
+        <HealthRows label="Health" rows={rows.map((r) => ({ id: r.id, tone: r.tone, label: r.label, text: r.note ? <>{r.text}<span data-row-note className="block text-[var(--adm-label)]">{r.note}</span></> : r.text, action: r.action ? <ActionLink a={r.action} small /> : undefined }))} />
       </Section>
 
       <RivianDetail s={s} />
