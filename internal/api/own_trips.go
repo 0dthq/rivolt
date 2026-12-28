@@ -98,6 +98,14 @@ func ownInWindow(ctx context.Context, own []ledger.OwnTrip) []ledger.OwnTrip {
 	return slices.DeleteFunc(own, func(t ledger.OwnTrip) bool { from, _ := t.Span(); return !histwin.Allows(ctx, from) })
 }
 
+// refInWindow is a trip named to someone who picks one of its activities: only by its id when it began before the history the plan shows.
+func refInWindow(ctx context.Context, r *ledger.OwnTripRef) *ledger.OwnTripRef {
+	if r == nil || histwin.Allows(ctx, r.StartedAt) {
+		return r
+	}
+	return &ledger.OwnTripRef{TripID: r.TripID}
+}
+
 // putOwnTrip stores the trip as it is given: its title, its truck and these activities, except those another own trip has. stored is how many.
 func putOwnTrip(ctx context.Context, tx *sql.Tx, uid uuid.UUID, t ledger.OwnTrip) (stored int, err error) {
 	if _, err := tx.ExecContext(ctx, `
@@ -252,7 +260,11 @@ func (a ownTripsAPI) activities(uid uuid.UUID, w http.ResponseWriter, r *http.Re
 		a.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"activities": ledger.OwnActivities(ledger.Input{Charges: cs, Drives: ds, Config: cfg, Now: a.ledger.now(), Own: own}, from, to, p.loc)})
+	list := ledger.OwnActivities(ledger.Input{Charges: cs, Drives: ds, Config: cfg, Now: a.ledger.now(), Own: own}, from, to, p.loc)
+	for i := range list {
+		list[i].Trip = refInWindow(ctx, list[i].Trip)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"activities": list})
 }
 
 type ownTripTaken struct {
@@ -381,10 +393,7 @@ func (a ownTripsAPI) save(uid, id uuid.UUID, create bool, w http.ResponseWriter,
 	case errors.Is(err, errOwnPick) && len(pick.Unknown) > 0:
 		http.Error(w, "some of these drives or charges aren't in your history any more", http.StatusBadRequest)
 	case errors.Is(err, errOwnPick) && pick.TakenBy != nil:
-		if !histwin.Allows(ctx, pick.TakenBy.StartedAt) {
-			pick.TakenBy = &ledger.OwnTripRef{TripID: pick.TakenBy.TripID} // its name and dates are outside the history the plan shows
-		}
-		out := ownTripTaken{Error: "in_another_trip", Trip: pick.TakenBy, DriveIDs: []string{}, ChargeIDs: []string{}}
+		out := ownTripTaken{Error: "in_another_trip", Trip: refInWindow(ctx, pick.TakenBy), DriveIDs: []string{}, ChargeIDs: []string{}}
 		for _, it := range pick.Taken {
 			if it.Kind == ledger.KindDrive {
 				out.DriveIDs = append(out.DriveIDs, it.ID)

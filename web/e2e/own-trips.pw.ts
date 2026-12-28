@@ -163,7 +163,7 @@ for (const [name, size] of [["phone", { width: 390, height: 844 }], ["desktop", 
       test.skip(!SHOTS, "SHOTS_DIR not set");
       await page.setViewportSize(size);
       await page.emulateMedia({ colorScheme: scheme });
-      const shot = (n: string, fullPage = false) => page.screenshot({ path: path.join(SHOTS!, `${n}-${name}-${scheme}.png`), fullPage });
+      const shot = (n: string) => page.screenshot({ path: path.join(SHOTS!, `${n}-${name}-${scheme}.png`) });
       await setup(page);
       await page.goto("/activity");
       await expect(page.getByTestId("road-trips")).toBeVisible();
@@ -172,8 +172,10 @@ for (const [name, size] of [["phone", { width: 390, height: 844 }], ["desktop", 
       await page.getByTestId("trip-title").fill("Two days north");
       await days(page, "2026-10-03", "2026-10-05");
       await onDay(page, "2026-10-04").getByRole("checkbox", { name: /Away charge/ }).uncheck();
+      await page.setViewportSize({ width: size.width, height: name === "phone" ? 1180 : 1020 }); // all of it in one still
+      await page.evaluate(() => window.scrollTo(0, 0));
       await shot("picker");
-      await shot("picker-full", true);
+      await page.setViewportSize(size);
       await page.getByTestId("trip-save").click();
       await page.getByTestId("trip-delete").click();
       await shot("trip-delete");

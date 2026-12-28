@@ -79,6 +79,7 @@ func TestOwnTrips(t *testing.T) {
 	rt.Get("/trips/{id}", h(wt.get))
 	rt.Put("/trips/{id}/name", h(wt.rename))
 	rt.Post("/trips", h(ot.create))
+	rt.Get("/activities", h(ot.activities))
 	rt.Put("/trips/{id}", h(ot.update))
 	rt.Delete("/trips/{id}", h(ot.remove))
 	do := func(u uuid.UUID, method, path, body string) (int, string) {
@@ -165,6 +166,31 @@ func TestOwnTrips(t *testing.T) {
 	want(a, "PUT", "/trips/"+id+"/name", `{"name":"Renamed"}`, 200, "")
 	want(a, "GET", "/trips/"+id, "", 200, "Renamed")
 
+	// What can be picked: every row of these days once, with the trip that has it; the last day counts whole.
+	pickable := func(u uuid.UUID, first, last int) (out []ledger.OwnActivity) {
+		t.Helper()
+		var v struct{ Activities []ledger.OwnActivity }
+		q := "/activities?from=" + base.AddDate(0, 0, first).Format("2006-01-02") + "&to=" + base.AddDate(0, 0, last).Format("2006-01-02")
+		if err := json.Unmarshal([]byte(want(u, "GET", q, "", 200, "activities")), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v.Activities
+	}
+	var got []string
+	for _, x := range pickable(a, 0, 1) {
+		s := x.Kind + ":" + x.ID
+		if x.Trip != nil {
+			s += "=" + x.Trip.Name
+		}
+		got = append(got, s)
+	}
+	t.Logf("pickable: %q", got)
+	if len(got) == 0 || len(pickable(b, 0, 3)) == 0 {
+		t.Fatal("nothing to pick")
+	}
+	want(a, "GET", "/activities?from=2026-10-02&to=2026-10-01", "", 400, "from the first day to the last")
+	want(a, "GET", "/activities?from=2024-10-02&to=2026-10-01", "", 400, "366 days")
+
 	// Two saves at once take a free activity once.
 	var wg sync.WaitGroup
 	codes := make([]int, 6)
@@ -219,6 +245,10 @@ func TestOwnTrips(t *testing.T) {
 	if out := want(a, "POST", "/trips", `{"title":"x","drive_ids":["d3"]}`, 409, long); strings.Contains(out, "Long") || strings.Contains(out, "started_at") {
 		t.Fatalf("says too much: %s", out)
 	}
+	if l := pickable(a, 3, 3); len(l) != 1 || l[0].Trip == nil || l[0].Trip.TripID != long || l[0].Trip.Name != "" {
+		t.Fatalf("pickable in the window: %+v", l)
+	}
+	want(a, "GET", "/activities?from="+base.Format("2006-01-02")+"&to="+base.AddDate(0, 0, 3).Format("2006-01-02"), "", 402, "outside_free_window")
 	window = time.Time{}
 
 	// A backup from before: its version replaces the trip, but never empties one, and an odd id is stored in one spelling.

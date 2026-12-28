@@ -116,7 +116,7 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
             </label>
           )}
         </div>
-        <p className="mt-3 text-sm text-neutral-400">{ready ? "Everything in these days is ticked. Untick what doesn't belong to the trip." : "Choose the first and last day to see your drives and charges."}</p>
+        <p className="mt-3 text-sm text-neutral-400">{ready ? (trip ? "Tick what belongs to the trip. Days you add come ticked." : "Everything in these days is ticked. Untick what doesn't belong to the trip.") : "Choose the first and last day to see your drives and charges."}</p>
         {missing > 0 && <p className="mt-2 text-sm text-amber-300">{`${missing} ${missing === 1 ? "activity" : "activities"}`} of this trip {missing === 1 ? "is" : "are"} no longer in your history. Saving takes {missing === 1 ? "it" : "them"} out of the trip.</p>}
       </Card>
       {!ready ? null : q.isPending ? <Spinner /> : limit ? <ProLimitNotice limit={limit} /> : q.isError ? (
@@ -128,13 +128,13 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
         const on = free.filter((a) => isPicked(a, touched, before)).length;
         return (
           <Card key={d.date} title={free.length === 0 ? tripDayLabel(d.date) : <DayTick label={tripDayLabel(d.date)} on={on} of={free.length} onChange={(v) => set(free, v)} />}>
-            <ul className="divide-y divide-neutral-800" data-pick-day={d.date}>
+            <ul className="-my-2 divide-y divide-neutral-800" data-pick-day={d.date}>
               {d.rows.map((r) => <Row key={r.key} r={r} unit={distanceUnit} taken={takenBy(r.activities[0], before)} on={r.activities.some((a) => isPicked(a, touched, before))} onChange={(v) => set(r.activities, v)} />)}
             </ul>
           </Card>
         );
       })}
-      <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-1 rounded-lg border border-neutral-800 bg-neutral-950 p-3 md:bottom-3">
+      <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-1 rounded-lg border border-neutral-800 bg-neutral-950 p-3 md:bottom-0">
         {save.isError && <SaveError error={save.error} />}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <p role="status" className="text-sm tabular-nums text-neutral-300" data-testid="trip-picked">
@@ -192,7 +192,7 @@ function Row({ r, unit, taken, on, onChange }: { r: PickRow; unit: DistanceUnit;
         <span className={`min-w-0 flex-1 ${on ? "text-neutral-200" : "text-neutral-500"}`}>{clock(a.started_at)} <span className={on ? "text-neutral-400" : ""}>{what}</span></span>
         <span className={`shrink-0 whitespace-nowrap tabular-nums ${on ? "text-neutral-200" : "text-neutral-500"}`}>{amount}</span>
       </label>
-      {taken && <p className="-mt-1 mb-1 ml-8 text-xs text-neutral-500">In your trip <Link to={wholeTripPath(taken.trip_id)} className="underline underline-offset-2">{refName(taken)}</Link></p>}
+      {taken && <p className="-mt-1 mb-1 ml-8 text-xs text-neutral-500">In {taken.started_at ? "your trip " : ""}<Link to={wholeTripPath(taken.trip_id)} className="underline underline-offset-2">{refName(taken)}</Link></p>}
     </li>
   );
 }
