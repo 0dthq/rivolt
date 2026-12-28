@@ -114,9 +114,9 @@ test("a free account's list and calendar begin where its history does", async ({
 });
 
 test("a free account whose drives are all older is told they are kept", async ({ page }) => {
-  await setup(page, { trips: [], list: [], freeFrom: "2026-10-01" });
+  await setup(page, { trips: [], list: [], freeFrom: "2025-10-01" }); // a year's window
   await page.goto("/activity/trips/new");
-  await expect(page.getByTestId("trip-no-drives")).toHaveText(/no drives to pick since October 1.*Any older ones are kept, and Pro shows them\./);
+  await expect(page.getByTestId("trip-no-drives")).toHaveText(/no drives to pick since October 1, 2025.*Any older ones are kept, and Pro shows them\./);
 });
 
 test("a day chosen with the keyboard stays, also when Last day was cleared", async ({ page }) => {

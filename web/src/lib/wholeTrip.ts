@@ -137,14 +137,12 @@ export async function fetchVisibleActivities(from: string, to: string) {
 }
 const freeFrom = (e: unknown) => { const l = proLimitOf(e); return l?.code === "outside_free_window" ? l.freeFrom : undefined; };
 
-const DAY = 86_400_000;
 /** When the newest drive began. Without one, since: the first day a free account sees, as older drives may be out of its view. */
 export async function fetchLatestDrive(): Promise<{ at?: string; since?: string }> {
   const at = (await api.get<Drive[]>("/api/drives?limit=50&slim=1"))[0]?.StartedAt; // not 1: the server leaves out short moves on the spot after the limit
   if (at) return { at };
-  const ymd = (t: number) => new Date(t).toISOString().slice(0, 10);
   try {
-    await fetchTripActivities(ymd(Date.now() - 364 * DAY), ymd(Date.now()));
+    await fetchTripActivities("2000-01-01", "2000-01-01"); // before every window, however long: only an account that has one is refused
     return {};
   } catch (e) {
     const since = freeFrom(e);
