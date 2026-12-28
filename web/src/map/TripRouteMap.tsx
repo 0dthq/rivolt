@@ -769,10 +769,13 @@ export function TripRouteMap({
         const r = el.getBoundingClientRect();
         return Math.round(Math.min(Math.max(0, r.bottom - sheet.getBoundingClientRect().top), Math.max(0, el.clientHeight - 32)));
       };
-      const liftCredits = (glide = true) => {
-        // On the map's box: the credits in the canvas and the radar strip beside it both sit above what the sheet covers.
+      // On the map's box: the credits in the canvas and the radar strip beside it both sit above what the sheet covers.
+      const setCover = (glide: boolean) => {
         el.parentElement?.style.setProperty("--plan-map-glide", glide ? "0.22s" : "0s");
         el.parentElement?.style.setProperty("--plan-map-cover", `${sheetCover()}px`);
+      };
+      const liftCredits = () => {
+        setCover(true);
         el.parentElement?.toggleAttribute("data-map-tight", tight());
         setTightNow(tight());
       };
@@ -1060,7 +1063,7 @@ export function TripRouteMap({
         if (scrollRaf || !sheetEdge()) return;
         scrollRaf = requestAnimationFrame(() => {
           scrollRaf = 0;
-          if (alive && mapRef.current === map) liftCredits(false);
+          if (alive && mapRef.current === map) setCover(false); // not the tight state: that changes the chips, and the route would be framed again
         });
       };
       window.addEventListener("scroll", onScroll, { passive: true });
@@ -1107,7 +1110,10 @@ export function TripRouteMap({
       cleanups.push(() => { reframeRef.current = null; });
       cleanups.push(() => { ro.disconnect(); roChips.disconnect(); if (roRaf) cancelAnimationFrame(roRaf); });
       // The map's first full load can land after the person (or our own popup nudge) has already moved it: do not reframe it back.
-      map.once("load", () => { if (!touched) fit(fitZoom); });
+      map.once("load", () => {
+        if (!touched) fit(fitZoom);
+        el.setAttribute("data-map-loaded", ""); // for the browser tests: nothing frames the route by itself after this
+      });
       cleanups.push(() => {
         popupRef.current?.remove();
         popupRef.current = null;

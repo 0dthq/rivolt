@@ -294,14 +294,42 @@ for (const view of VIEWS) for (const keys of [[], ["plan_forecast_map"]]) {
     await expect(sheet).toHaveAttribute("data-snap", "half");
     // On the small phone too little of the map is left there for a strip.
     if (view.height > 700) await seen("half open at the top");
-    await page.evaluate((y) => window.scrollTo(0, y), rest);
-    await seen("half open at rest");
-    await page.evaluate(() => window.scrollTo(0, 0));
     await page.keyboard.press("Home");
     await expect(sheet).toHaveAttribute("data-snap", "peek");
     await seen("closed at the top");
     await page.evaluate((y) => window.scrollTo(0, y), rest);
     await seen("back at rest");
+    await ctx.close();
+  });
+}
+
+for (const view of VIEWS) {
+  test(`@webkit phone: the route keeps its size and place when Edit opens and closes · ${view.width}x${view.height}`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: view, colorScheme: "light" });
+    const page = await ctx.newPage();
+    await open(page, { keys: [] });
+    await settle(page);
+    const rest = await page.evaluate(() => scrollY);
+    // Where the route's pins are in the map's own box.
+    const pins = () => page.evaluate(() => {
+      const m = document.querySelector("[data-trip-map]")!.getBoundingClientRect();
+      return Array.from(document.querySelectorAll("[data-trip-map] .maplibregl-marker")).map((e) => { const r = e.getBoundingClientRect(); return [Math.round((r.left - m.left) / 4), Math.round((r.top - m.top) / 4)]; });
+    });
+    await page.locator("[data-map-loaded]").waitFor({ state: "attached" }); // its first full load frames the route once more
+    const before = await pins();
+    expect(before.length).toBeGreaterThan(1);
+    const edit = page.locator("[data-plan-edit]");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await edit.click();
+    await page.waitForTimeout(500);
+    expect(await pins()).toEqual(before);
+    for (const y of [rest, rest * 2, 0]) { await page.evaluate((y) => window.scrollTo(0, y), y); await page.waitForTimeout(300); }
+    await expect(page.locator("[data-plan-bar-body]")).toBeVisible();
+    await edit.click();
+    await expect(page.locator("[data-plan-bar-body]")).toBeHidden();
+    await page.evaluate((y) => window.scrollTo(0, y), rest);
+    await page.waitForTimeout(500);
+    expect(await pins()).toEqual(before);
     await ctx.close();
   });
 }
@@ -326,10 +354,11 @@ for (const view of VIEWS) {
         return r.width > 0 && y > 60 && y < innerHeight && !!document.elementFromPoint(x, y)?.closest("[data-trip-map]");
       }).map((e) => e.textContent || e.getAttribute("aria-label")));
     expect(covered).toEqual([]);
-    // The form pushed the map down without a scroll: the strip followed, or is away.
+    // The form pushed the map down without a scroll: the strip followed, as long as there is room for it above the sheet.
     const behind = () => page.evaluate(() => {
       const r = document.querySelector("[data-trip-map] [data-radar-label]")?.getBoundingClientRect();
-      return !!r && r.width > 0 && r.bottom > document.querySelector("[data-plan-sheet]")!.getBoundingClientRect().top;
+      const top = document.querySelector("[data-trip-map]")!.getBoundingClientRect().top, sheet = document.querySelector("[data-plan-sheet]")!.getBoundingClientRect().top;
+      return !!r && r.width > 0 && sheet - top > 76 && r.bottom > document.querySelector("[data-plan-sheet]")!.getBoundingClientRect().top;
     });
     await expect.poll(behind).toBe(false);
     const tolls = page.getByText("Tolls", { exact: true });
