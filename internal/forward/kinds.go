@@ -30,6 +30,9 @@ const (
 	// KindVehiclesPrime is the vehicle lookup right after a Rivian sign-in, made by the owner of the user's group (the pod that took the sign-in
 	// holds no permit for the group). Args: none. The reply body is {"count": n}.
 	KindVehiclesPrime Kind = "vehicles_prime"
+	// KindServiceInfo is one read of a vehicle's service data (requests, visits, warranty, maintenance): the owner makes the Rivian calls and
+	// holds the answer in memory. Its reply is sealed: it says where and when the truck will be.
+	KindServiceInfo Kind = "service_info"
 )
 
 // Spec is what the allowlist holds for a kind.
@@ -76,7 +79,16 @@ var Kinds = map[Kind]Spec{
 	// 1-2 s when Rivian is healthy) with room for a slow answer, and keeps the whole sign-in inside the 30 s route deadline (the Rivian login
 	// itself is the slow part, and the drain wait is cut to 2 s). No retry: a second wait would double the time a user's sign-in hangs.
 	KindVehiclesPrime: {Timeout: 8 * time.Second, DrainWait: 2 * time.Second, Retry: false, Validate: func(a json.RawMessage) (any, error) { return decodeArgs[VehiclesPrimeArgs](a) }},
-	KindLiveDrive:     {Timeout: 4 * time.Second, DrainWait: 4 * time.Second, Retry: true, Validate: func(a json.RawMessage) (any, error) { return decodeArgs[LiveDriveArgs](a) }},
+	// service_info: the owner's reads stop at 16 s. No retry: a second round would repeat up to eight Rivian calls.
+	KindServiceInfo: {Timeout: 20 * time.Second, DrainWait: 4 * time.Second, Retry: false, Sealed: true,
+		Validate: func(a json.RawMessage) (any, error) { return decodeArgs[ServiceInfoArgs](a) },
+		Subject: func(a any) string {
+			if v, ok := a.(*ServiceInfoArgs); ok {
+				return v.VehicleID
+			}
+			return ""
+		}},
+	KindLiveDrive: {Timeout: 4 * time.Second, DrainWait: 4 * time.Second, Retry: true, Validate: func(a json.RawMessage) (any, error) { return decodeArgs[LiveDriveArgs](a) }},
 }
 
 // ErrBadArgs: args that fail the kind's schema.
@@ -258,6 +270,14 @@ func (a *OTANotesArgs) validate() error {
 	}
 	return nil
 }
+
+// ServiceInfoArgs: one read of a vehicle's service data. Fresh asks Rivian again unless the last read was moments ago.
+type ServiceInfoArgs struct {
+	VehicleID string `json:"vehicle_id"`
+	Fresh     bool   `json:"fresh,omitempty"`
+}
+
+func (a *ServiceInfoArgs) validate() error { return checkVehicle(a.VehicleID) }
 
 // LiveSessionArgs: one live-session read.
 type LiveSessionArgs struct {

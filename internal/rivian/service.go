@@ -1,0 +1,705 @@
+package rivian
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Rivian's service data, for the service tracker (flag service_tracker): open requests, visits, the estimate total, warranty and maintenance
+// due. READS ONLY: serviceReads is the whole list of what this file can send, and callService refuses any other name, so a booking, a change,
+// a cancel, an upload or a message has no path out (TestServiceClientOnlyReads). The documents are our own and ask only for what is shown:
+// no address, no message, no invoice, no signing link and no payment field. Do not add a field without the privacy review.
+//
+// Whether Rivian answers these for every account isn't known, so each part stands alone: one that is refused or fails says so and the rest go
+// on. None of them can mark the account as needing a new sign-in, move the shared breaker or take its probe (withServiceRead).
+const (
+	opServiceAccount      = "getUserInfo"
+	opServiceRequests     = "GetActiveRequests"
+	opServiceVisits       = "getAppointments"
+	opServiceEstimate     = "QueryByWorkOrderId"
+	opServiceWarranty     = "warrantyPolicyFromSAP"
+	opServiceMaintenance  = "VehiclesAndEnrollments"
+	serviceTTL            = 10 * time.Minute // an answer is reused this long when the page is opened again
+	serviceRefreshGap     = 30 * time.Second // and this long even when the user taps Refresh
+	serviceCallTimeout    = 5 * time.Second
+	serviceReadTimeout    = 16 * time.Second // all of them, under the forward kind's 20 s
+	maxServiceEstimates   = 3
+	maxServiceItems       = 50
+	maxServiceTextLen     = 200
+	maxServiceMemoEntries = 16
+)
+
+var serviceReads = map[string]string{
+	opServiceAccount: `query getUserInfo { currentUser { id vehicles { id vin } } }`,
+	opServiceRequests: `query GetActiveRequests($input: ConsumerServiceRequestsInput!) {
+  consumerServiceRequests(input: $input) {
+    result { title createdAt interpretations { ... on SRInterpretations { isAwaitingReview isScheduled isWorkStarted isConcluded isCustomerVisible } } }
+  }
+}`,
+	opServiceVisits: `query getAppointments($rivianId: String!) {
+  workOrders: queryByRivianId(id: $rivianId) {
+    id workOrderType completedAt appointmentStartAtIso appointmentEndAtIso
+    vehicle { id }
+    interpretations { ... on WOInterpretations { isAwaitingAuthorization isBeingWorkedOn isCustomerVisible isEstimateApproved isHandedOver isReadyForHandover } }
+    technicianAppointment { location { name locationDisplayName } }
+  }
+}`,
+	opServiceEstimate: `query QueryByWorkOrderId($workOrderId: String!) {
+  queryByWorkOrderId(id: $workOrderId) { orderDetails { currency total } }
+}`,
+	opServiceWarranty: `query warrantyPolicyFromSAP($vin: String!) {
+  warrantyPolicyFromSAP(vin: $vin) {
+    warrantyPolicies { warrantyTypeName warrantyPolicyStatus coverageEndDate coverageDistance distanceUnitOfMeasure }
+  }
+}`,
+	opServiceMaintenance: `query VehiclesAndEnrollments {
+  currentUser { vehicles { id vehicle { maintenanceSchedule { sections {
+    items { description isDue }
+    serviceLifetime { __typename ... on MaintenanceDistanceLimit { mi } ... on MaintenanceDateLimit { year } }
+  } } } } }
+}`,
+}
+
+// States of one part of ServiceInfo.
+const (
+	ServiceOK      = "ok"
+	ServiceRefused = "refused" // Rivian answered that this account may not see it, or gave nothing
+	ServiceFailed  = "failed"  // no usable answer this time
+)
+
+// ServiceInfo is what Rivian returned about service for one vehicle. It is held in memory for serviceTTL and never stored.
+type ServiceInfo struct {
+	FetchedAt        time.Time            `json:"fetched_at"`
+	RequestsState    string               `json:"requests_state"`
+	Requests         []ServiceRequest     `json:"requests"`
+	VisitsState      string               `json:"visits_state"`
+	Visits           []ServiceVisit       `json:"visits"`
+	WarrantyState    string               `json:"warranty_state"`
+	Warranty         []ServiceWarranty    `json:"warranty"`
+	MaintenanceState string               `json:"maintenance_state"`
+	Maintenance      []ServiceMaintenance `json:"maintenance"`
+	// Problems is one line per part that didn't answer, for the log: the operation and the error class, nothing Rivian sent. The handler logs
+	// it and doesn't serve it.
+	Problems []string `json:"problems,omitempty"`
+}
+
+// ServiceRequest is an open request.
+type ServiceRequest struct {
+	Title     string     `json:"title"`
+	CreatedAt *time.Time `json:"created_at"`
+	Status    string     `json:"status"` // awaiting_review | scheduled | in_progress | "" (not said)
+}
+
+// ServiceVisit is an appointment or a visit that is over.
+type ServiceVisit struct {
+	Kind        string     `json:"kind"` // service_center | mobile | ""
+	StartsAt    *time.Time `json:"starts_at"`
+	EndsAt      *time.Time `json:"ends_at"`
+	CompletedAt *time.Time `json:"completed_at"`
+	Location    string     `json:"location"`
+	Status      string     `json:"status"` // awaiting_approval | in_progress | ready | done | ""
+	// EstimateState is "" for a visit whose estimate wasn't asked for. EstimateTotal is nil when Rivian has none.
+	EstimateState string   `json:"estimate_state,omitempty"`
+	EstimateTotal *float64 `json:"estimate_total"`
+	Currency      string   `json:"currency,omitempty"`
+
+	id string
+}
+
+// ServiceWarranty is one warranty and where it ends.
+type ServiceWarranty struct {
+	Name   string   `json:"name"`
+	Active *bool    `json:"active"` // nil: Rivian's word for it isn't one we know
+	EndsOn string   `json:"ends_on,omitempty"`
+	Miles  *float64 `json:"miles"` // the odometer it ends at
+}
+
+// ServiceMaintenance is an item that is due.
+type ServiceMaintenance struct {
+	Description string `json:"description"`
+}
+
+// ServiceSource is what the service tracker needs from a Rivian account.
+type ServiceSource interface {
+	// ServiceInfo reads the vehicle's service data, or returns the held answer; fresh asks again unless the last read was moments ago. The
+	// error is one that stops every read (paused, not signed in); a part that Rivian refuses is a state, not an error.
+	ServiceInfo(ctx context.Context, vehicleID string, fresh bool) (*ServiceInfo, error)
+}
+
+var (
+	_ ServiceSource = (*LiveClient)(nil)
+	_ ServiceSource = (*ReplayClient)(nil)
+	_ ServiceSource = unheldClient{}
+)
+
+type serviceReadKey struct{}
+
+// withServiceRead marks a call that must leave no mark on the account or on recording: its failure never raises needs_reauth, it is neither
+// counted by the breaker nor sent while the breaker isn't closed, and it can't spend the last of the shared request budget.
+func withServiceRead(ctx context.Context) context.Context {
+	return context.WithValue(WithBackground(withDeferReauth(ctx)), serviceReadKey{}, true)
+}
+
+func isServiceRead(ctx context.Context) bool {
+	v, _ := ctx.Value(serviceReadKey{}).(bool)
+	return v
+}
+
+// callService sends one of serviceReads. Its error carries the operation, class and code only: the cause can hold a slice of the answer.
+func callService[T any](ctx context.Context, c *LiveClient, op string, vars map[string]any) (T, error) {
+	var zero T
+	doc, ok := serviceReads[op]
+	if !ok {
+		return zero, fmt.Errorf("rivian: %q is not a service read", op)
+	}
+	headers, err := c.sessionHeaders()
+	if err != nil {
+		return zero, err
+	}
+	ctx, cancel := context.WithTimeout(withServiceRead(ctx), serviceCallTimeout)
+	defer cancel()
+	out, err := doGraphQLAt[T](ctx, c, c.receiptsEndpoint(), graphQLRequest{OperationName: op, Query: doc, Variables: vars}, headers)
+	var ue *UpstreamError
+	if errors.As(err, &ue) {
+		err = &UpstreamError{Class: ue.Class, Op: ue.Op, HTTPStatus: ue.HTTPStatus, ExtCode: ue.ExtCode, Reason: ue.Reason}
+	}
+	return out, err
+}
+
+// serviceState sorts a failed read. stop is true when no further read should be tried: we are paused or signed out, or Rivian asked us to slow down.
+func serviceState(err error) (state string, stop bool) {
+	var ue *UpstreamError
+	if !errors.As(err, &ue) {
+		return ServiceFailed, true // our own gates and session errors
+	}
+	if IsNotAvailable(err) {
+		return ServiceRefused, false
+	}
+	return ServiceFailed, ue.Class == ClassRateLimited
+}
+
+// serviceProblem is a failed read for the log: its operation and error class.
+func serviceProblem(op string, err error) string {
+	var ue *UpstreamError
+	if errors.As(err, &ue) {
+		return op + " " + ue.Class.String()
+	}
+	return op + " not_sent"
+}
+
+type serviceMemo struct {
+	mu sync.Mutex
+	m  map[string]serviceHeld
+}
+
+type serviceHeld struct {
+	info *ServiceInfo
+	sess string
+}
+
+// ServiceInfo implements ServiceSource. One read at a time per account: a second open waits for the first one's answer.
+func (c *LiveClient) ServiceInfo(ctx context.Context, vehicleID string, fresh bool) (*ServiceInfo, error) {
+	if strings.TrimSpace(vehicleID) == "" {
+		return nil, errors.New("rivian: vehicleID is required")
+	}
+	c.service.mu.Lock()
+	defer c.service.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err // gave up while waiting
+	}
+	c.mu.Lock()
+	sess := c.userSessionToken
+	c.mu.Unlock()
+	ttl := serviceTTL
+	if fresh {
+		ttl = serviceRefreshGap
+	}
+	if h, ok := c.service.m[vehicleID]; ok && h.sess == sess && sess != "" {
+		if h.info.partial() {
+			ttl = serviceRefreshGap // a part that failed may answer the next time
+		}
+		if time.Since(h.info.FetchedAt) < ttl {
+			return h.info, nil
+		}
+	}
+	rctx, cancel := context.WithTimeout(ctx, serviceReadTimeout)
+	defer cancel()
+	info, err := c.readService(rctx, vehicleID)
+	if err != nil {
+		return nil, err
+	}
+	if c.service.m == nil || len(c.service.m) >= maxServiceMemoEntries {
+		c.service.m = map[string]serviceHeld{}
+	}
+	c.service.m[vehicleID] = serviceHeld{info: info, sess: sess}
+	return info, nil
+}
+
+func (i *ServiceInfo) partial() bool {
+	for _, s := range []string{i.RequestsState, i.VisitsState, i.WarrantyState, i.MaintenanceState} {
+		if s == ServiceFailed {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *LiveClient) readService(ctx context.Context, vehicleID string) (*ServiceInfo, error) {
+	info := &ServiceInfo{
+		RequestsState: ServiceFailed, VisitsState: ServiceFailed, WarrantyState: ServiceFailed, MaintenanceState: ServiceFailed,
+		Requests: []ServiceRequest{}, Visits: []ServiceVisit{}, Warranty: []ServiceWarranty{}, Maintenance: []ServiceMaintenance{},
+	}
+	var stopErr error
+	answered := false
+	// read runs one part and returns its state; after a stop the rest are left as failed without a call.
+	read := func(op string, fn func() error) string {
+		if stopErr != nil {
+			return ServiceFailed
+		}
+		err := fn()
+		if err == nil {
+			answered = true
+			return ServiceOK
+		}
+		if errors.Is(err, errServiceEmpty) {
+			answered = true
+			info.Problems = append(info.Problems, op+" empty")
+			return ServiceRefused
+		}
+		state, stop := serviceState(err)
+		answered = answered || state == ServiceRefused
+		if stop {
+			stopErr = err
+		}
+		info.Problems = append(info.Problems, serviceProblem(op, err))
+		return state
+	}
+
+	var acct serviceAccount
+	account := read(opServiceAccount, func() (err error) {
+		acct, err = c.serviceAccount(ctx, vehicleID)
+		return err
+	})
+	info.RequestsState = read(opServiceRequests, func() (err error) {
+		info.Requests, err = c.serviceRequests(ctx, vehicleID)
+		return err
+	})
+	info.VisitsState, info.WarrantyState = account, account
+	if account == ServiceOK {
+		info.VisitsState = read(opServiceVisits, func() (err error) {
+			info.Visits, err = c.serviceVisits(ctx, acct, vehicleID)
+			return err
+		})
+		asked := 0
+		for i := range info.Visits {
+			v := &info.Visits[i]
+			if v.id == "" || v.Status == "done" || asked == maxServiceEstimates {
+				continue
+			}
+			asked++
+			v.EstimateState = read(opServiceEstimate, func() (err error) {
+				v.EstimateTotal, v.Currency, err = c.serviceEstimate(ctx, v.id)
+				return err
+			})
+		}
+		info.WarrantyState = read(opServiceWarranty, func() (err error) {
+			info.Warranty, err = c.serviceWarranty(ctx, acct.vin)
+			return err
+		})
+	}
+	info.MaintenanceState = read(opServiceMaintenance, func() (err error) {
+		info.Maintenance, err = c.serviceMaintenance(ctx, vehicleID)
+		return err
+	})
+	if !answered && stopErr != nil {
+		return nil, stopErr
+	}
+	info.FetchedAt = time.Now().UTC()
+	return info, nil
+}
+
+// errServiceEmpty: a well-formed answer with nothing where the part should be, which is how a gateway can say "not for you".
+var errServiceEmpty = errors.New("rivian: no service data in the answer")
+
+type serviceAccount struct {
+	id, vin string
+	others  map[string]bool // ids and VINs of the account's other vehicles
+}
+
+func (c *LiveClient) serviceAccount(ctx context.Context, vehicleID string) (serviceAccount, error) {
+	data, err := callService[struct {
+		CurrentUser *struct {
+			ID       string `json:"id"`
+			Vehicles []struct {
+				ID  string `json:"id"`
+				VIN string `json:"vin"`
+			} `json:"vehicles"`
+		} `json:"currentUser"`
+	}](ctx, c, opServiceAccount, nil)
+	if err != nil {
+		return serviceAccount{}, err
+	}
+	a := serviceAccount{others: map[string]bool{}}
+	if data.CurrentUser == nil || data.CurrentUser.ID == "" {
+		return a, errServiceEmpty
+	}
+	a.id = data.CurrentUser.ID
+	for _, v := range data.CurrentUser.Vehicles {
+		if v.ID == vehicleID {
+			a.vin = v.VIN
+			continue
+		}
+		a.others[v.ID], a.others[v.VIN] = true, true
+	}
+	delete(a.others, "")
+	return a, nil
+}
+
+func (c *LiveClient) serviceRequests(ctx context.Context, vehicleID string) ([]ServiceRequest, error) {
+	out := []ServiceRequest{}
+	data, err := callService[struct {
+		Requests *struct {
+			Result []struct {
+				Title     *string `json:"title"`
+				CreatedAt *string `json:"createdAt"`
+				Is        *struct {
+					AwaitingReview  *bool `json:"isAwaitingReview"`
+					Scheduled       *bool `json:"isScheduled"`
+					WorkStarted     *bool `json:"isWorkStarted"`
+					Concluded       *bool `json:"isConcluded"`
+					CustomerVisible *bool `json:"isCustomerVisible"`
+				} `json:"interpretations"`
+			} `json:"result"`
+		} `json:"consumerServiceRequests"`
+	}](ctx, c, opServiceRequests, map[string]any{"input": map[string]any{"filter": map[string]any{"assetId": vehicleID}}})
+	if err != nil {
+		return out, err
+	}
+	if data.Requests == nil {
+		return out, errServiceEmpty
+	}
+	for _, r := range data.Requests.Result {
+		q := ServiceRequest{Title: serviceText(r.Title), CreatedAt: serviceTime(r.CreatedAt)}
+		if r.Is != nil {
+			if yes(r.Is.Concluded) || no(r.Is.CustomerVisible) {
+				continue
+			}
+			switch {
+			case yes(r.Is.WorkStarted):
+				q.Status = "in_progress"
+			case yes(r.Is.Scheduled):
+				q.Status = "scheduled"
+			case yes(r.Is.AwaitingReview):
+				q.Status = "awaiting_review"
+			}
+		}
+		if out = append(out, q); len(out) == maxServiceItems {
+			break
+		}
+	}
+	return out, nil
+}
+
+func (c *LiveClient) serviceVisits(ctx context.Context, acct serviceAccount, vehicleID string) ([]ServiceVisit, error) {
+	out := []ServiceVisit{}
+	data, err := callService[struct {
+		WorkOrders *[]struct {
+			ID          string  `json:"id"`
+			Type        *string `json:"workOrderType"`
+			CompletedAt *string `json:"completedAt"`
+			Start       *string `json:"appointmentStartAtIso"`
+			End         *string `json:"appointmentEndAtIso"`
+			Vehicle     *struct {
+				ID string `json:"id"`
+			} `json:"vehicle"`
+			Is *struct {
+				AwaitingAuthorization *bool `json:"isAwaitingAuthorization"`
+				BeingWorkedOn         *bool `json:"isBeingWorkedOn"`
+				CustomerVisible       *bool `json:"isCustomerVisible"`
+				EstimateApproved      *bool `json:"isEstimateApproved"`
+				HandedOver            *bool `json:"isHandedOver"`
+				ReadyForHandover      *bool `json:"isReadyForHandover"`
+			} `json:"interpretations"`
+			Appointment *struct {
+				Location *struct {
+					Name        *string `json:"name"`
+					DisplayName *string `json:"locationDisplayName"`
+				} `json:"location"`
+			} `json:"technicianAppointment"`
+		} `json:"workOrders"`
+	}](ctx, c, opServiceVisits, map[string]any{"rivianId": acct.id})
+	if err != nil {
+		return out, err
+	}
+	if data.WorkOrders == nil {
+		return out, errServiceEmpty
+	}
+	for _, w := range *data.WorkOrders {
+		// The answer is the whole account's. Which id Rivian puts here isn't known, so only another of its vehicles is left out.
+		if w.Vehicle != nil && w.Vehicle.ID != vehicleID && acct.others[w.Vehicle.ID] {
+			continue
+		}
+		v := ServiceVisit{id: w.ID, StartsAt: serviceTime(w.Start), EndsAt: serviceTime(w.End), CompletedAt: serviceTime(w.CompletedAt)}
+		if w.Type != nil {
+			switch t := strings.ToUpper(*w.Type); {
+			case strings.Contains(t, "MOBILE"):
+				v.Kind = "mobile"
+			case strings.Contains(t, "SERVICE_CENTER"):
+				v.Kind = "service_center"
+			}
+		}
+		if a := w.Appointment; a != nil && a.Location != nil {
+			if v.Location = serviceText(a.Location.DisplayName); v.Location == "" {
+				v.Location = serviceText(a.Location.Name)
+			}
+		}
+		if w.Is != nil && no(w.Is.CustomerVisible) {
+			continue
+		}
+		switch {
+		case v.CompletedAt != nil || (w.Is != nil && yes(w.Is.HandedOver)):
+			v.Status = "done"
+		case w.Is == nil:
+		case yes(w.Is.ReadyForHandover):
+			v.Status = "ready"
+		case yes(w.Is.AwaitingAuthorization) && !yes(w.Is.EstimateApproved):
+			v.Status = "awaiting_approval"
+		case yes(w.Is.BeingWorkedOn):
+			v.Status = "in_progress"
+		}
+		if out = append(out, v); len(out) == maxServiceItems {
+			break
+		}
+	}
+	return out, nil
+}
+
+func (c *LiveClient) serviceEstimate(ctx context.Context, workOrderID string) (*float64, string, error) {
+	data, err := callService[struct {
+		WorkOrder *struct {
+			Order *struct {
+				Currency *string    `json:"currency"`
+				Total    looseValue `json:"total"`
+			} `json:"orderDetails"`
+		} `json:"queryByWorkOrderId"`
+	}](ctx, c, opServiceEstimate, map[string]any{"workOrderId": workOrderID})
+	if err != nil {
+		return nil, "", err
+	}
+	if data.WorkOrder == nil {
+		return nil, "", errServiceEmpty
+	}
+	o := data.WorkOrder.Order
+	if o == nil {
+		return nil, "", nil
+	}
+	cur := strings.ToUpper(serviceText(o.Currency))
+	total, ok := o.Total.number()
+	if !ok || len(cur) != 3 {
+		return nil, "", nil // an amount with no currency can't be shown as money
+	}
+	return &total, cur, nil
+}
+
+func (c *LiveClient) serviceWarranty(ctx context.Context, vin string) ([]ServiceWarranty, error) {
+	out := []ServiceWarranty{}
+	if vin == "" {
+		return out, errServiceEmpty
+	}
+	data, err := callService[struct {
+		Warranty *struct {
+			Policies *[]struct {
+				Name     *string    `json:"warrantyTypeName"`
+				Status   *string    `json:"warrantyPolicyStatus"`
+				End      *string    `json:"coverageEndDate"`
+				Distance looseValue `json:"coverageDistance"`
+				Unit     *string    `json:"distanceUnitOfMeasure"`
+			} `json:"warrantyPolicies"`
+		} `json:"warrantyPolicyFromSAP"`
+	}](ctx, c, opServiceWarranty, map[string]any{"vin": vin})
+	if err != nil {
+		return out, err
+	}
+	if data.Warranty == nil || data.Warranty.Policies == nil {
+		return out, errServiceEmpty
+	}
+	for _, p := range *data.Warranty.Policies {
+		w := ServiceWarranty{Name: serviceText(p.Name), EndsOn: serviceDay(p.End)}
+		if w.Name == "" {
+			continue
+		}
+		if p.Status != nil {
+			switch strings.ToUpper(strings.TrimSpace(*p.Status)) {
+			case "ACTIVE":
+				t := true
+				w.Active = &t
+			case "INACTIVE", "EXPIRED", "VOID", "INVALID":
+				f := false
+				w.Active = &f
+			}
+		}
+		if d, ok := p.Distance.number(); ok && d > 0 && p.Unit != nil {
+			switch u := strings.ToUpper(strings.TrimSpace(*p.Unit)); {
+			case strings.HasPrefix(u, "MI"):
+				w.Miles = &d
+			case strings.HasPrefix(u, "K"):
+				mi := math.Round(d / 1.609344)
+				w.Miles = &mi
+			}
+		}
+		if out = append(out, w); len(out) == maxServiceItems {
+			break
+		}
+	}
+	return out, nil
+}
+
+func (c *LiveClient) serviceMaintenance(ctx context.Context, vehicleID string) ([]ServiceMaintenance, error) {
+	out := []ServiceMaintenance{}
+	data, err := callService[struct {
+		CurrentUser *struct {
+			Vehicles []struct {
+				ID      string `json:"id"`
+				Vehicle *struct {
+					Schedule *struct {
+						Sections []struct {
+							Items []struct {
+								Description *string `json:"description"`
+								IsDue       *bool   `json:"isDue"`
+							} `json:"items"`
+						} `json:"sections"`
+					} `json:"maintenanceSchedule"`
+				} `json:"vehicle"`
+			} `json:"vehicles"`
+		} `json:"currentUser"`
+	}](ctx, c, opServiceMaintenance, nil)
+	if err != nil {
+		return out, err
+	}
+	if data.CurrentUser == nil {
+		return out, errServiceEmpty
+	}
+	for _, v := range data.CurrentUser.Vehicles {
+		if v.ID != vehicleID || v.Vehicle == nil || v.Vehicle.Schedule == nil {
+			continue
+		}
+		for _, s := range v.Vehicle.Schedule.Sections {
+			for _, i := range s.Items {
+				if d := serviceText(i.Description); d != "" && yes(i.IsDue) && len(out) < maxServiceItems {
+					out = append(out, ServiceMaintenance{Description: d})
+				}
+			}
+		}
+		return out, nil
+	}
+	return out, errServiceEmpty
+}
+
+func yes(b *bool) bool { return b != nil && *b }
+func no(b *bool) bool  { return b != nil && !*b }
+
+// serviceText is Rivian's text as one short line.
+func serviceText(s *string) string {
+	if s == nil {
+		return ""
+	}
+	r := []rune(strings.Join(strings.Fields(*s), " "))
+	if len(r) > maxServiceTextLen {
+		r = append(r[:maxServiceTextLen-1], '…')
+	}
+	return string(r)
+}
+
+func serviceTime(s *string) *time.Time {
+	if s == nil {
+		return nil
+	}
+	t, err := parseInstant(*s)
+	if err != nil {
+		return nil
+	}
+	return &t
+}
+
+// serviceDay is a date without a time: warranty dates have no zone, so they must not be shifted into one.
+func serviceDay(s *string) string {
+	if s == nil {
+		return ""
+	}
+	v := strings.TrimSpace(*s)
+	if len(v) >= 10 {
+		if t, err := time.Parse("2006-01-02", v[:10]); err == nil {
+			return t.Format("2006-01-02")
+		}
+	}
+	for _, layout := range []string{"20060102", "01/02/2006"} {
+		if t, err := time.Parse(layout, v); err == nil {
+			return t.Format("2006-01-02")
+		}
+	}
+	return ""
+}
+
+// looseValue is a number that may come as a JSON number or as text.
+type looseValue struct{ raw string }
+
+func (l *looseValue) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		l.raw = s
+		return nil
+	}
+	l.raw = string(b)
+	return nil
+}
+
+func (l looseValue) number() (float64, bool) {
+	f, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(l.raw), ",", ""), 64)
+	return f, err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
+}
+
+// ServiceInfo is the sample truck's made-up service data: a visit that is over, one to come with an estimate, an open request, two warranties and
+// one thing due. It moves with the clock, so preview always has an appointment ahead. No Rivian call is made.
+func (c *ReplayClient) ServiceInfo(_ context.Context, vehicleID string, _ bool) (*ServiceInfo, error) {
+	if !c.Authenticated() {
+		return nil, ErrNotAuthenticated
+	}
+	if c.noVehicle || vehicleID != c.vehicle.ID {
+		return nil, ErrVehicleNotFound
+	}
+	return sampleServiceInfo(time.Now().UTC()), nil
+}
+
+func sampleServiceInfo(now time.Time) *ServiceInfo {
+	day := now.Truncate(24 * time.Hour)
+	at := func(days, hour int) *time.Time {
+		t := day.AddDate(0, 0, days).Add(time.Duration(hour) * time.Hour)
+		return &t
+	}
+	active, total, miles, pack := true, 184.5, 60000.0, 175000.0
+	return &ServiceInfo{
+		FetchedAt: now, RequestsState: ServiceOK, VisitsState: ServiceOK, WarrantyState: ServiceOK, MaintenanceState: ServiceOK,
+		Requests: []ServiceRequest{{Title: "Charging stops early", CreatedAt: at(-3, 17), Status: "scheduled"}},
+		Visits: []ServiceVisit{
+			{Kind: "service_center", StartsAt: at(6, 17), EndsAt: at(6, 18), Location: "Example Service Center", Status: "awaiting_approval",
+				EstimateState: ServiceOK, EstimateTotal: &total, Currency: "USD"},
+			{Kind: "service_center", StartsAt: at(-45, 17), EndsAt: at(-45, 18), CompletedAt: at(-44, 22), Location: "Example Service Center", Status: "done"},
+		},
+		Warranty: []ServiceWarranty{
+			{Name: "Comprehensive", Active: &active, EndsOn: day.AddDate(2, 3, 0).Format("2006-01-02"), Miles: &miles},
+			{Name: "Battery pack", Active: &active, EndsOn: day.AddDate(5, 3, 0).Format("2006-01-02"), Miles: &pack},
+		},
+		Maintenance: []ServiceMaintenance{{Description: "Replace cabin air filter"}},
+	}
+}
+
+func (unheldClient) ServiceInfo(context.Context, string, bool) (*ServiceInfo, error) {
+	return nil, notHeld("ServiceInfo")
+}

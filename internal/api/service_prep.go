@@ -28,7 +28,8 @@ const (
 )
 
 type serviceEnabled struct {
-	Prep bool `json:"prep"`
+	Prep    bool `json:"prep"`
+	Tracker bool `json:"tracker"`
 }
 
 type servicePrepAPI struct {
@@ -61,11 +62,21 @@ func (a *servicePrepAPI) get(uid uuid.UUID, w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	ctx, id := r.Context(), chi.URLParam(r, "vehicleID")
+	ctx := r.Context()
+	_, out, err := a.problems(ctx, uid, chi.URLParam(r, "vehicleID"))
+	if err != nil {
+		http.Error(w, "could not read charging history", http.StatusInternalServerError)
+		return
+	}
+	a.name(ctx, out.Stops, p.loc)
+	writeJSON(w, http.StatusOK, out)
+}
+
+// problems lists the vehicle's charging problems from stored rows, with what they were worked out from.
+func (a *servicePrepAPI) problems(ctx context.Context, uid uuid.UUID, id string) (ledger.Input, ledger.ChargeProblems, error) {
 	cfg, err := a.ledger.config(ctx, uid)
 	if err != nil {
-		http.Error(w, "could not read settings", http.StatusInternalServerError)
-		return
+		return ledger.Input{}, ledger.ChargeProblems{}, err
 	}
 	to := a.ledger.now().UTC()
 	from := to.AddDate(0, -servicePrepMonths, 0)
@@ -74,8 +85,7 @@ func (a *servicePrepAPI) get(uid uuid.UUID, w http.ResponseWriter, r *http.Reque
 	}
 	in := ledger.Input{Config: cfg, Now: to}
 	if in.Charges, in.Drives, err = a.ledger.load(ctx, uid, id, from, to); err != nil {
-		http.Error(w, "could not read charges", http.StatusInternalServerError)
-		return
+		return ledger.Input{}, ledger.ChargeProblems{}, err
 	}
 	fast := ledger.PowerSessions(in)
 	if len(fast) > maxPowerSessions {
@@ -83,13 +93,11 @@ func (a *servicePrepAPI) get(uid uuid.UUID, w http.ResponseWriter, r *http.Reque
 	}
 	frames, err := a.power(ctx, uid, id, fast)
 	if err != nil {
-		http.Error(w, "could not read power readings", http.StatusInternalServerError)
-		return
+		return ledger.Input{}, ledger.ChargeProblems{}, err
 	}
 	out := ledger.BuildChargeProblems(in, frames)
 	out.From, out.To = from, to
-	a.name(ctx, out.Stops, p.loc)
-	writeJSON(w, http.StatusOK, out)
+	return in, out, nil
 }
 
 // name fills in each stop's zone and, away from home, its town.
