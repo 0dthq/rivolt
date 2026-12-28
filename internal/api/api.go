@@ -1877,6 +1877,11 @@ func New(d Deps) http.Handler {
 				r.With(win, freeVeh).Get("/monthly.csv", withUser(la.statementCSV))
 				r.With(win, freeVeh).Get("/summary", withUser(la.summary))
 				r.With(win, freeVeh).Get("/trips", withUser(la.trips))
+				// One trip there and back, day by day, with the saved plans beside it (preview first; the plans in it are Pro).
+				if d.DB != nil {
+					wt := newWholeTripAPI(d, la)
+					r.With(requireDesignKeyMW(d, wholeTripKey), win, freeVeh).Get("/trips/{id}", withUser(wt.get))
+				}
 				r.With(win, freeVeh).Get("/savings", withUser(la.savings))
 				r.With(win, freeVeh).Get("/coach", withUser(la.coach))
 			})
