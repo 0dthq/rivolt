@@ -515,31 +515,41 @@ func withCloserStay(found, closer []Candidate, noTesla bool) []Candidate {
 	return append(out, closer[0])
 }
 
-// dropTeslaTwins leaves out a hotel's Tesla-only listing when another listing of a hotel right there has a J1772 connector: it is one
+// dropTeslaTwins leaves out a hotel's Tesla-only listing when another listing of that hotel right there has a J1772 connector: it is one
 // hotel listed twice, and the truck can use the other charger.
 func dropTeslaTwins(all []scored) []scored {
 	return slices.DeleteFunc(slices.Clone(all), func(x scored) bool {
 		return x.c.TeslaCharger && slices.ContainsFunc(all, func(y scored) bool {
-			return y.c.Kind == KindHotel && !y.c.TeslaCharger && haversine([2]float64{x.c.Lat, x.c.Lon}, [2]float64{y.c.Lat, y.c.Lon}) <= sameListingM
+			return y.c.Kind == KindHotel && !y.c.TeslaCharger && sameHotelName(x.c.Name, y.c.Name) && haversine([2]float64{x.c.Lat, x.c.Lon}, [2]float64{y.c.Lat, y.c.Lon}) <= sameListingM
 		})
 	})
 }
 
-// j1772OfHotel: this listing, right at a hotel, is a J1772 charger of that hotel: a hotel's listing, or one with the hotel's name (many
-// say no facility). A garage or an office next door doesn't count, because its charger may not be open to guests.
+// j1772OfHotel: this listing, right at a hotel, is a J1772 charger of that hotel: it carries the hotel's name (many say no
+// facility). A garage, an office or another hotel next door doesn't count, because its charger may not be open to guests.
 func j1772OfHotel(hotel string, p chargers.POI) bool {
 	if !p.IsL2 || !p.SocketJ1772 {
 		return false
 	}
-	if p.FacilityType == "HOTEL" {
-		return true
+	return sameHotelName(hotel, p.Name)
+}
+
+// sameHotelName: the other listing's name has the first word of the hotel's that says which hotel it is, or, for a name with no such word
+// ("Ace Hotel"), the whole name.
+func sameHotelName(hotel, other string) bool {
+	words := func(name string) []string {
+		return strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	}
-	for _, w := range strings.FieldsFunc(strings.ToLower(hotel), func(r rune) bool { return !unicode.IsLetter(r) }) {
+	var whole []string
+	for _, w := range words(hotel) {
 		if len(w) >= 4 && !hotelWords[w] {
-			return strings.Contains(strings.ToLower(p.Name), w) // the first word that says which hotel
+			return strings.Contains(strings.ToLower(other), w)
+		}
+		if w != "tesla" && w != "destination" {
+			whole = append(whole, w)
 		}
 	}
-	return false
+	return len(whole) > 0 && strings.Contains(" "+strings.Join(words(other), " ")+" ", " "+strings.Join(whole, " ")+" ")
 }
 
 var hotelWords = map[string]bool{"hotel": true, "hotels": true, "suites": true, "resort": true, "lodge": true, "tesla": true, "destination": true}
@@ -698,7 +708,7 @@ func search(a Archive, pth *path, kinds []string, lo, hi, target float64, byDist
 
 // withBackups looks up the backups of the stays in ranked order, and returns the ones that stay in the running. It goes on past the first ten
 // until enough of them have a usable backup: a stay with one must not be missed because ten better ranked ones have none. The best
-// campground is always among them.
+// campground is always among them, one with a usable backup if there is any.
 func withBackups(a Archive, all []scored, less func(x, y scored) bool, noTesla bool) []scored {
 	var out []scored
 	usable, camp := 0, false
@@ -717,7 +727,7 @@ func withBackups(a Archive, all []scored, less func(x, y scored) bool, noTesla b
 		if usableBackup(sc.c, noTesla) {
 			usable++
 		}
-		camp = camp || isCamp
+		camp = camp || (isCamp && usableBackup(sc.c, noTesla))
 		out = append(out, sc)
 	}
 	// Those with a usable backup first, so the morning fast charger is looked up only for the ones that can still be offered.

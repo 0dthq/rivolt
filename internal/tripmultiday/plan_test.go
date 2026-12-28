@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -477,5 +478,105 @@ func TestOvernightEchoesHookup(t *testing.T) {
 	}
 	if r = overnight(40, 10, &Overnight{L2KW: &kw}, 100, 11.5, 80); r.PlannedKW != 0 {
 		t.Errorf("planned_kw = %v, want it omitted when l2_kw is what was used", r.PlannedKW)
+	}
+}
+
+// A day that would arrive with less than the floor is planned once more to arrive with it, on top of the correction the planner can't see.
+func TestArrivalFloor(t *testing.T) {
+	run := func(floor, most float64, l2 *float64) (*Response, []float64, int) {
+		t.Helper()
+		var targets []float64
+		p := planFunc(func(_ context.Context, in rivian.PlanTripInput) (*rivian.TripPlan, error) {
+			tgt := 10.0
+			if in.TargetArrivalSocPercent != nil {
+				tgt = *in.TargetArrivalSocPercent
+			}
+			targets = append(targets, tgt)
+			return &rivian.TripPlan{Routes: []rivian.TripRoute{{DestinationReached: true, ArrivalSoC: math.Min(math.Max(15, tgt), most)}}}, nil
+		})
+		asked := 0
+		resp, err := Plan(context.Background(), p, Request{
+			PackKWh: 131, StartingSoC: 80, StartAt: at(8, 0), Origin: wp(1), TargetArrivalSoCPct: f64(10),
+			Days: []DayInput{{End: wp(2), Overnight: &Overnight{L2KW: l2}}, {End: wp(3)}},
+			AdjustArrival: func(_ context.Context, _ int, plan *rivian.TripPlan, _ float64, _ *float64) (float64, bool) {
+				return plan.Routes[0].ArrivalSoC - 2, true
+			},
+			ArrivalFloor: func(_ context.Context, day int, end Waypoint, _ *rivian.TripPlan) float64 {
+				asked++
+				if day != 1 || end != wp(2) {
+					t.Errorf("asked for day %d at %+v", day, end)
+				}
+				return floor
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp, targets, asked
+	}
+	// 13 after the correction, 20 wanted: planned again, and the night starts from the higher arrival.
+	resp, targets, _ := run(20, 100, nil)
+	if d := resp.Days[0]; len(targets) != 3 || !d.RaisedForFloor || d.ChainArrivalSoC < 20 || d.Problem != "" || targets[2] != 10 {
+		t.Errorf("short: targets %v, day %+v", targets, d)
+	}
+	// Enough as it is, or no floor: one call a day, as before.
+	for _, floor := range []float64{0, 12} {
+		if resp, targets, _ := run(floor, 100, nil); len(targets) != 2 || resp.Days[0].RaisedForFloor {
+			t.Errorf("floor %v: targets %v", floor, targets)
+		}
+	}
+	// No plan arrives with more: the first one stands, and the day has no problem of its own.
+	if resp, targets, _ := run(20, 15, nil); len(targets) != 3 || resp.Days[0].RaisedForFloor || resp.Days[0].ArrivalSoC != 15 || resp.Days[0].Problem != "" {
+		t.Errorf("no better plan: targets %v, day %+v", targets, resp.Days[0])
+	}
+	// A night with no charger has no charger to fail.
+	if _, targets, asked := run(20, 100, f64(0)); len(targets) != 2 || asked != 0 {
+		t.Errorf("no charging: targets %v, asked %d", targets, asked)
+	}
+}
+
+// The plan for the floor is judged by the day's own reserve, never asks for less than was asked, and doesn't run into a fixed departure.
+func TestArrivalFloorKeepsTheDaysOwnRules(t *testing.T) {
+	run := func(reserve, first, most, floor, weather float64, nextDepart *time.Time) (*Response, []float64) {
+		t.Helper()
+		var targets []float64
+		p := planFunc(func(_ context.Context, in rivian.PlanTripInput) (*rivian.TripPlan, error) {
+			tgt := *in.TargetArrivalSocPercent
+			targets = append(targets, tgt)
+			arr, hours := first, 4
+			if len(targets) > 1 {
+				arr, hours = math.Min(tgt, most), 6
+			}
+			end := in.DepartureTime.Add(time.Duration(hours) * time.Hour).UTC().Format(time.RFC3339)
+			return &rivian.TripPlan{SoCBelowLimit: arr < tgt, Routes: []rivian.TripRoute{{
+				DestinationReached: true, ArrivalSoC: arr, TotalTripDurationSec: hours * 3600,
+				Waypoints: []rivian.PlannedWaypoint{{WaypointType: "ORIGIN"}, {WaypointType: "DESTINATION", ArrivalTimeUTC: end}},
+			}}}, nil
+		})
+		resp, err := Plan(context.Background(), p, Request{
+			PackKWh: 131, StartingSoC: 80, StartAt: at(8, 0), Origin: wp(1), TargetArrivalSoCPct: &reserve,
+			Days: []DayInput{{End: wp(2)}, {End: wp(3), DepartAt: nextDepart}},
+			AdjustArrival: func(_ context.Context, _ int, plan *rivian.TripPlan, _ float64, _ *float64) (float64, bool) {
+				return plan.Routes[0].ArrivalSoC - weather, true
+			},
+			ArrivalFloor: func(context.Context, int, Waypoint, *rivian.TripPlan) float64 { return floor },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp, targets
+	}
+	// 18 where 25 was asked, with a reserve of 10: better than 12, and not below the reserve.
+	if resp, _ := run(10, 12, 18, 25, 0, nil); !resp.Days[0].RaisedForFloor || resp.Days[0].SoCBelowLimit || resp.Days[0].Problem != "" || resp.Days[0].Plan.SoCBelowLimit {
+		t.Errorf("above the reserve: %+v", resp.Days[0])
+	}
+	// A reserve of 30 that isn't met stays a problem, and isn't asked again at less.
+	if resp, targets := run(30, 20, 20, 28, 0, nil); resp.Days[0].Problem == "" || slices.Contains(targets, 29.0) {
+		t.Errorf("reserve not met: targets %v, %+v", targets, resp.Days[0])
+	}
+	// The next day leaves at a fixed 13:00: a plan that arrives at 14:00 is no use.
+	dep := at(13, 0)
+	if resp, _ := run(10, 12, 100, 25, 0, &dep); resp.FailedDay != 0 || resp.Days[0].RaisedForFloor || resp.Days[0].ArrivalSoC != 12 {
+		t.Errorf("fixed departure: failed day %d, %+v", resp.FailedDay, resp.Days[0])
 	}
 }
