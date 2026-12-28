@@ -10,7 +10,7 @@ import type { OvernightAdder } from "./tripTypes";
 import { StayCard, RidbCredit, OsmCredit } from "./StayCard";
 import { DrivingPerDay } from "./DrivingPerDay";
 import { DRIVING_MIN_HOURS, useDrivingHours } from "./drivingBudget";
-import { CAMP_WARNING, backupLine, teslaChargerLine, campgroundPageUrl, campPowerLine, fastChargerLine, hookupForConnector, nearestLines, offTargetLine, outletLabel, searchedLine, sitesLine } from "./stays";
+import { CAMP_WARNING, backupLine, ownNearLine, teslaChargerLine, campgroundPageUrl, campPowerLine, fastChargerLine, hookupForConnector, nearestLines, offTargetLine, outletLabel, searchedLine, sitesLine } from "./stays";
 
 // Whether the truck needs an adapter at a Tesla connector, and has one.
 type Truck = { needsAdapter?: boolean; hasAdapter?: boolean };
@@ -145,7 +145,7 @@ function Suggestions({ route, day, onUse, hours, needsAdapter = true, hasAdapter
                       c.fee ? `Fee: ${c.fee}` : "",
                     ]
                   : [`Level 2 charger · ${rangePerHour(c.l2_kw, distanceUnit)}`, offTarget, `${c.l2_kw_assumed ? `power not listed (${c.l2_kw} kW assumed)` : `up to ${c.l2_kw} kW`} · ${away}`]),
-                c.backup ? <span key="b" data-stay-backup className={c.backup.charger ? "" : "text-amber-400"}>{backupLine(c.backup, fmtKm, needsAdapter)}</span> : "",
+                c.backup ? <span key="b" data-stay-backup className={c.backup.charger ? "" : "text-amber-400"}>{[backupLine(c.backup, fmtKm, needsAdapter), ownNearLine(c.backup, fmtKm)].filter(Boolean).join(" ")}</span> : "",
               ]}
               warning={camp ? CAMP_WARNING : c.tesla_charger ? teslaChargerLine(needsAdapter) : undefined}
               link={camp && !c.sample ? campgroundPageUrl(c.source_url) : undefined}

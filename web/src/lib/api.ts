@@ -3193,11 +3193,17 @@ export type OvernightFallbackStay = {
   attribution: string;
 };
 
+// The account's own last fast charge at a place. unlisted: not in the charger list the server reads.
+export type OwnFastCharge = { at: string; max_power_kw: number; unlisted?: boolean };
+
 // The nearest listed fast charger to an overnight stop, null when none is within `within_km`. tesla_charger: the stop's own listed charger
-// has Tesla connectors only (on a suggested stay that is a field of the stay).
+// has Tesla connectors only (on a suggested stay that is a field of the stay). own: the signed-in account fast charged there itself, last at
+// `at`; private, so it never goes into anything that is saved or shared.
 export type OvernightBackup = {
-  charger: { name?: string; lat: number; lon: number; distance_m: number; max_power_kw?: number; tesla_only?: boolean } | null;
+  charger: { name?: string; entity_id?: string; lat: number; lon: number; distance_m: number; max_power_kw?: number; tesla_only?: boolean; own?: OwnFastCharge } | null;
   within_km: number;
+  // A place closer than `charger` where the account fast charged itself.
+  own_near?: OwnFastCharge & { distance_m: number };
   tesla_charger?: boolean;
   // On a planned night: the drive there, the charge it takes (percent), and whether the plan arrives with that much ("added": it charges
   // more on the way for it). Absent when the server can't tell.
