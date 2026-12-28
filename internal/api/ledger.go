@@ -36,6 +36,8 @@ type ledgerAPI struct {
 	// billed reports the rivian_receipts flag for a user: when on, the
 	// statement carries Rivian's billed amounts (billed_* fields). nil = off.
 	billed func(uid uuid.UUID) bool
+	// tripsBilled: the trips list counts billed amounts too, as the whole-trip page it opens does. Follows that page's design key; nil = off.
+	tripsBilled func() bool
 	// schedule is the user's off-peak electricity schedule (none: no windows).
 	schedule func(ctx context.Context, uid uuid.UUID) offpeak.Schedule
 	// flatRate reports the user's "my rate is flat" choice (nil: not set): every off-peak estimate stops.

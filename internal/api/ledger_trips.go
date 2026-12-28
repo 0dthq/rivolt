@@ -64,12 +64,13 @@ func (a ledgerAPI) trips(uid uuid.UUID, w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "ledger: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	cfg.Billed = a.tripsBilled != nil && a.tripsBilled() && a.billed != nil && a.billed(uid)
 	cs, ds, err := a.load(r.Context(), uid, p.vehicleID, from.Add(-tripsPadding), to.Add(tripsPadding))
 	if err != nil {
 		http.Error(w, "ledger: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	out := ledger.BuildTrips(ledger.Input{Charges: cs, Drives: ds, Config: cfg, Now: a.now()}, from.UTC(), to.UTC(), p.loc)
+	out := ledger.BuildTrips(ledger.WithBilled(ledger.Input{Charges: cs, Drives: ds, Config: cfg, Now: a.now()}), from.UTC(), to.UTC(), p.loc)
 	writeJSON(w, http.StatusOK, out)
 }
 
