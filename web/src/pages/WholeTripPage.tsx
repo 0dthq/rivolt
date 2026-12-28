@@ -11,7 +11,7 @@ import { attachRoutes, chargesAllQuery, drivesAllQuery, drivesRoutesQuery } from
 import { ApiError, backend, type Charge, type Drive } from "../lib/api";
 import { chargePlaceLabel } from "../lib/chargePlace";
 import { useDesignPreview } from "../lib/config";
-import { detailPath } from "../lib/demo";
+import { appPath, detailPath, inDemo } from "../lib/demo";
 import { displayTimeZone, durationSeconds } from "../lib/format";
 import { usePreferences, type DistanceUnit } from "../lib/preferences";
 import { proLimitOf, retryUnlessLimit } from "../lib/proLimit";
@@ -27,7 +27,7 @@ export default function WholeTripPage() {
   const { id = "" } = useParams();
   const { distanceUnit } = usePreferences();
   const q = useQuery({ queryKey: ["ledger", "trip", id], queryFn: () => fetchWholeTrip(id), staleTime: 60_000, retry: retryUnlessLimit(1) });
-  const back = <Link to="/activity" className="text-sm text-neutral-400 hover:text-neutral-200">Back to Activity</Link>;
+  const back = <Link to={appPath("/activity")} className="text-sm text-neutral-400 hover:text-neutral-200">Back to Activity</Link>;
   if (q.isPending) return <Spinner />;
   if (q.isError) {
     const limit = proLimitOf(q.error);
@@ -52,7 +52,7 @@ function Loaded({ t, unit, back }: { t: WholeTrip; unit: DistanceUnit; back: Rea
   const unpriced = new Set(t.insights.filter((i) => i.code === "unpriced").flatMap((i) => i.charge_ids ?? []));
   const foreign = foreignCharges(t);
   const cost = costView(t.trip.cost, t.days.reduce((s, d) => s + d.estimated_cost, 0), t.trip.unpriced_sessions, t.currency, foreign.size, unknownCosts(t.trip.charge_ids, chargesQ.data ? charges : null));
-  const vehicles = useQuery({ queryKey: ["vehicles", "owned"], queryFn: () => backend.listOwnedVehicles(), staleTime: 5 * 60_000 });
+  const vehicles = useQuery({ queryKey: ["vehicles", "owned"], queryFn: () => backend.listOwnedVehicles(), staleTime: 5 * 60_000, enabled: !inDemo() });
   const model = vehicles.data?.vehicles?.find((v) => v.rivian_vehicle_id === t.trip.vehicle_id)?.model ?? "";
   const [sharing, setSharing] = useState(false);
   const [naming, setNaming] = useState(false);
@@ -66,7 +66,7 @@ function Loaded({ t, unit, back }: { t: WholeTrip; unit: DistanceUnit; back: Rea
         title={t.trip.name || dates}
         wrap
         subtitle={t.trip.name ? undefined : `Road trip, ${length}`}
-        actions={<span className="flex items-center gap-4"><button ref={rename} type="button" onClick={() => setNaming(true)} aria-expanded={naming} data-testid="trip-rename" className={ACTION}>Rename</button><button type="button" onClick={() => setSharing(true)} data-testid="trip-card-open" className={ACTION}>Share</button>{back}</span>}
+        actions={inDemo() ? back : <span className="flex items-center gap-4"><button ref={rename} type="button" onClick={() => setNaming(true)} aria-expanded={naming} data-testid="trip-rename" className={ACTION}>Rename</button><button type="button" onClick={() => setSharing(true)} data-testid="trip-card-open" className={ACTION}>Share</button>{back}</span>}
       />
       {naming && <TripNameForm id={t.trip.trip_id} name={t.trip.name ?? ""} dates={dates} onDone={() => { setNaming(false); rename.current?.focus(); }} />}
       {t.trip.name && <p className="text-sm text-neutral-400" data-testid="trip-dates">{dates}, {length}</p>}
@@ -88,7 +88,7 @@ function Loaded({ t, unit, back }: { t: WholeTrip; unit: DistanceUnit; back: Rea
 
 // What only own road trips add: changing the choice, removing the grouping, and saying what is missing from it (design key own_trips).
 function OwnTrip({ t }: { t: WholeTrip }) {
-  const on = useDesignPreview("own_trips");
+  const on = useDesignPreview("own_trips") && !inDemo();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [asking, setAsking] = useState(false);
@@ -192,7 +192,7 @@ function Insights({ t, unit }: { t: WholeTrip; unit: DistanceUnit }) {
           <li key={k} data-insight={i.code}>
             {i.date && <span className="text-neutral-500">{tripDayLabel(i.date)}: </span>}
             {insightText(i, unit)}
-            {i.code === "unpriced" && (i.charge_ids ?? []).map((id, n, all) => (
+            {i.code === "unpriced" && !inDemo() && (i.charge_ids ?? []).map((id, n, all) => (
               <span key={id}> <Link to={detailPath("charges", id)} className="text-emerald-400 underline underline-offset-2">{all.length === 1 ? "Add its price" : `Add price ${n + 1}`}</Link></span>
             ))}
           </li>
@@ -292,7 +292,7 @@ function DayPlan({ d }: { d: WholeTripDay }) {
         <section key={`${p.saved_trip_id}-${p.day ?? 0}`} aria-label={`Plan: ${p.name}`} data-trip-plan={p.status}>
           <h3 className="text-sm font-medium text-neutral-100">{p.name}{p.day ? `, day ${p.day}` : ""}</h3>
           {p.status === "suggested" && (
-            <p className="mt-1 text-xs text-neutral-400">This looks like the plan for this day, but it isn't confirmed. <Link to="/trips/plan?tab=pva" className="underline underline-offset-2">Confirm it under Plan vs actual</Link>.</p>
+            <p className="mt-1 text-xs text-neutral-400">This looks like the plan for this day, but it isn't confirmed.{!inDemo() && <> <Link to="/trips/plan?tab=pva" className="underline underline-offset-2">Confirm it under Plan vs actual</Link>.</>}</p>
           )}
           {p.comparison.status === "in_progress" ? <p className="mt-1 text-sm text-neutral-400">We'll compare when you're home.</p> : <PlanCompare comparison={p.comparison} />}
         </section>

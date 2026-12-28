@@ -63,6 +63,20 @@ func TestDemoAllowed(t *testing.T) {
 		{"GET", "/api/settings/charging/flat-rate", false},
 		{"PUT", "/api/settings/charging/flat-rate", false}, // the demo is never on a flat rate and can't be changed
 		{"GET", "/api/ledger/trips", true},
+		// one road trip Rivolt found, read-only: not its name, its card, or a trip a user put together
+		{"GET", "/api/ledger/trips/trip_live_demo-1_d_1760000000", true},
+		{"HEAD", "/api/ledger/trips/trip_live_demo-1_d_1760000000", true},
+		{"PUT", "/api/ledger/trips/trip_live_demo-1_d_1760000000/name", false},
+		{"GET", "/api/ledger/trips/trip_live_demo-1_d_1760000000/name", false},
+		{"GET", "/api/ledger/trips/trip_live_demo-1_d_1760000000/card", false},
+		{"POST", "/api/ledger/trips/trip_live_demo-1_d_1760000000", false},
+		{"DELETE", "/api/ledger/trips/trip_live_demo-1_d_1760000000", false},
+		{"POST", "/api/ledger/trips", false},
+		{"GET", "/api/ledger/trips/trip_", false},
+		{"GET", "/api/ledger/trips/trip_card", false},
+		{"GET", "/api/ledger/trips/trip_../../../admin/users", false},
+		{"GET", "/api/ledger/trips/own_" + demoTripID, false},
+		{"GET", "/api/ledger/trips/live_demo-1_d_1760000000", false},
 		{"GET", "/api/trips", false},
 		{"GET", "/api/trips/saved", true},
 		{"POST", "/api/trips/saved", false},
@@ -754,23 +768,24 @@ func TestDemoHeavyReadsIgnoreQueryNoise(t *testing.T) {
 	}
 }
 
-func TestDemoPlanActualSharesHeavyBudgetAndCache(t *testing.T) {
-	calls := 0
-	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		_, _ = w.Write([]byte("{}"))
-	})
-	big := func() *ipLimiter { return newIPLimiter(100000, time.Minute, time.Hour) }
-	h := demoAccessMW(nil, uuid.New(), demoVeh, big(), big())(inner)
-	path := "/api/trips/saved/" + demoTripID + "/actual"
-	// Cache-busting params are dropped, so every one is the same key: one read of the database, and the rest are free hits.
-	for i := 0; i < demoHeavyPerClientPerMin+2; i++ {
-		if c := demoReq(h, "GET", path+"?cachebust="+strconv.Itoa(i)).Code; c != 200 {
-			t.Fatalf("read %d = %d, want 200", i, c)
+func TestDemoPlanActualAndWholeTripShareHeavyBudgetAndCache(t *testing.T) {
+	for _, path := range []string{"/api/trips/saved/" + demoTripID + "/actual", "/api/ledger/trips/trip_live_demo-1_d_1760000000"} {
+		calls := 0
+		inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			_, _ = w.Write([]byte("{}"))
+		})
+		big := func() *ipLimiter { return newIPLimiter(100000, time.Minute, time.Hour) }
+		h := demoAccessMW(nil, uuid.New(), demoVeh, big(), big())(inner)
+		// Cache-busting params are dropped, so every one is the same key: one read of the database, and the rest are free hits.
+		for i := 0; i < demoHeavyPerClientPerMin+2; i++ {
+			if c := demoReq(h, "GET", path+"?cachebust="+strconv.Itoa(i)).Code; c != 200 {
+				t.Fatalf("%s: read %d = %d, want 200", path, i, c)
+			}
 		}
-	}
-	if calls != 1 {
-		t.Errorf("cache-busting params reached the handler %d times", calls)
+		if calls != 1 {
+			t.Errorf("%s: cache-busting params reached the handler %d times", path, calls)
+		}
 	}
 }
 

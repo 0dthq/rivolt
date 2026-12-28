@@ -208,7 +208,6 @@ on, and remembers your last choice on that device.
 Self-hosted, the page is off until you add `whole_trip` to
 `RIVOLT_DESIGN_PREVIEW` in the container's environment, or to
 `liveKeys.designPreview` in the Helm chart.
-The demo does not show road trips.
 
 ### Money — what charging actually cost
 

@@ -56,8 +56,8 @@ const TRIP = {
   trouble: [{ started_at: "2026-10-03T16:08:00Z", date: "2026-10-03", network: "Example Charging", charge_ids: ["f1", "f2"], failed_at_least: 2, cut_off: 0, reasons: [{ state: "charging_station_error", text: "The charger reported an error", count: 2 }], worked: { charge_id: "ok1", started_at: "2026-10-03T16:20:00Z", kwh: 66, minutes: 42 } }],
 };
 
-async function setup(page: Page, on = true, trip: object = TRIP, charges: object[] = CHARGES) {
-  await stubApi(page, { designPreview: on ? ["whole_trip"] : [] });
+async function setup(page: Page, on = true, trip: object = TRIP, charges: object[] = CHARGES, demo = false) {
+  await stubApi(page, demo ? { demoOnly: true, signedIn: false, designPreview: ["whole_trip", "own_trips"] } : { designPreview: on ? ["whole_trip"] : [] });
   const calls: string[] = [];
   await page.route(/\/api\/drives\?/, (r) => r.fulfill(j(DRIVES)));
   await page.route(/\/api\/charges\?/, (r) => r.fulfill(j(charges)));
@@ -298,6 +298,30 @@ test("a trip gets a name, the list and the page say it, a private card doesn't, 
   await field.press("Enter");
   await expect(title).toHaveText("Oct 3 to Oct 6");
   expect(sent).toEqual(["Pine Hollow weekend", ""]);
+});
+
+test("in the demo: the list opens the page, everything stays under /demo, and nothing can be changed", async ({ page }) => {
+  const days = TRIP.days.map((d) => ({ ...d, plans: (d.plans as object[]).map((p) => ({ ...p, status: "suggested" })) }));
+  const calls = await setup(page, true, { ...TRIP, days }, CHARGES, true);
+  const owned: string[] = [];
+  page.on("request", (r) => { if (r.url().includes("/api/vehicles/owned")) owned.push(r.url()); });
+  await page.goto("/demo/activity");
+  await expect(page.getByRole("link", { name: "New road trip" })).toHaveCount(0);
+  await page.getByTestId("road-trips").getByRole("link").click();
+  await expect(page).toHaveURL(/\/demo\/activity\/trips\/trip_d1$/);
+  const trip = page.getByTestId("whole-trip");
+  await expect(page.getByTestId("trip-totals")).toContainText("516 mi");
+  await expect(page.locator('[data-trip-plan="suggested"]')).toContainText("it isn't confirmed.");
+  await expect(page.locator('[data-insight="unpriced"]')).toContainText("1 charge has no price");
+  await expect(trip.getByRole("button", { name: /^(Rename|Share|Delete trip)$/ })).toHaveCount(0);
+  await expect(trip.getByRole("link", { name: /Edit activities|Add its price|Confirm it/ })).toHaveCount(0);
+  const hrefs = await trip.getByRole("link").evaluateAll((a) => a.map((x) => x.getAttribute("href") ?? ""));
+  expect(hrefs.length).toBeGreaterThan(5);
+  expect(hrefs.filter((h) => !h.startsWith("/demo/"))).toEqual([]);
+  await trip.getByRole("link", { name: "Back to Activity" }).click();
+  await expect(page).toHaveURL(/\/demo\/activity$/);
+  expect(new Set(calls)).toEqual(new Set(["/api/ledger/trips", "/api/ledger/trips/trip_d1"]));
+  expect(owned).toEqual([]);
 });
 
 test("off: no list, no request, and the address is a 404", async ({ page }) => {

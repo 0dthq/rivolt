@@ -405,11 +405,19 @@ func demoPerDrivePath(p string) bool {
 	return false
 }
 
+// demoWholeTripPath reports whether p is /api/ledger/trips/{id} for a trip Rivolt found itself: "trip_" and the id of its first
+// drive. The handler scopes by the demo user's id. Its name and card, and a trip a user put together, are other shapes and stay closed.
+func demoWholeTripPath(p string) bool {
+	id, ok := strings.CutPrefix(p, "/api/ledger/trips/trip_")
+	return ok && len(id) <= 128 && demoDriveIDRe.MatchString(id)
+}
+
 // demoHeavyPath reports whether p is one of the anonymous reads that
-// join or window-scan a lot of rows: parked drain, plan-vs-actual and the
-// savings estimate (a month of home sessions against the example schedule).
+// join or window-scan a lot of rows: parked drain, plan-vs-actual, a whole
+// road trip with its plans, and the savings estimate (a month of home
+// sessions against the example schedule).
 func demoHeavyPath(p, vehicleID string) bool {
-	return demoWindowedPaths[p] || p == "/api/vehicles/"+vehicleID+"/drain" || p == "/api/vehicles/"+vehicleID+"/sleep-health" || p == "/api/vehicles/"+vehicleID+"/parked-series" || p == "/api/ledger/savings" || demoSavedTripActualPath(p)
+	return demoWindowedPaths[p] || p == "/api/vehicles/"+vehicleID+"/drain" || p == "/api/vehicles/"+vehicleID+"/sleep-health" || p == "/api/vehicles/"+vehicleID+"/parked-series" || p == "/api/ledger/savings" || demoSavedTripActualPath(p) || demoWholeTripPath(p)
 }
 
 // demoSavedTripActualPath reports whether p is
@@ -463,7 +471,7 @@ func demoAllowed(method, path, vehicleID string) bool {
 	if demoExactPaths[p] || isDemoTilePath(path) || isDemoMapAssetPath(path) {
 		return true
 	}
-	return demoPerDrivePath(p) || demoPerChargePath(p) || demoSavedTripActualPath(p) ||
+	return demoPerDrivePath(p) || demoPerChargePath(p) || demoSavedTripActualPath(p) || demoWholeTripPath(p) ||
 		p == "/api/vehicles/"+vehicleID+"/drain" ||
 		p == "/api/vehicles/"+vehicleID+"/sleep-health" ||
 		p == "/api/vehicles/"+vehicleID+"/parked-series" ||

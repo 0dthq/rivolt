@@ -1,6 +1,7 @@
 // The whole-trip page (design key whole_trip): GET /api/ledger/trips, the detected trips, and GET /api/ledger/trips/{id}, one of them there and
 // back, by day. The server owns every total and every sentence that depends on the data; this only words units and dates.
 import { api, type Charge, type PvaComparison } from "./api";
+import { appPath } from "./demo";
 import { displayTimeZone } from "./format";
 import { formatMoney } from "./ledger";
 import { MI_PER_KM, type DistanceUnit } from "./preferences";
@@ -97,7 +98,7 @@ export function fetchRoadTrips(start: Date | null, end: Date | null) {
   );
 }
 
-export const wholeTripPath = (id: string) => `/activity/trips/${encodeURIComponent(id)}`;
+export const wholeTripPath = (id: string) => appPath(`/activity/trips/${encodeURIComponent(id)}`);
 export const NEW_TRIP_PATH = "/activity/trips/new";
 export const editTripPath = (id: string) => `${wholeTripPath(id)}/edit`;
 // A trip from before the history the plan shows comes without its name and dates.

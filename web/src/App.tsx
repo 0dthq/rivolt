@@ -176,6 +176,7 @@ export default function App() {
       <Route path="demo" element={<DemoLayout />}>
         <Route index element={<DemoIndex home={<HomePage />} />} />
         <Route path="activity" element={<ActivityPage />} />
+        <Route path="activity/trips/:id" element={<WholeTripGuard />} />
         <Route path="money" element={<MoneyPage />} />
         <Route path="plan" element={<TripPlanPage />} />
         <Route path="trips/plan" element={<TripPlanPage />} />
