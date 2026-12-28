@@ -26,6 +26,7 @@ func TestHTMLPartsSayExactlyTheTextWithTheDatesFilled(t *testing.T) {
 		"founding, free":       {RenderFoundingEmail(FoundingParams{End: "2027-11-15"}), RenderFoundingEmailHTML(FoundingParams{End: "2027-11-15"})},
 		"founding, subscribed": {RenderFoundingEmail(FoundingParams{End: "2027-11-15", Subscribed: true, NextCharge: "2027-11-15"}), RenderFoundingEmailHTML(FoundingParams{End: "2027-11-15", Subscribed: true, NextCharge: "2027-11-15"})},
 		"founding, extended":   {RenderFoundingEmail(FoundingParams{End: "2027-11-15", ExtendedFrom: "2027-11-01"}), RenderFoundingEmailHTML(FoundingParams{End: "2027-11-15", ExtendedFrom: "2027-11-01"})},
+		"free year":            {RenderFoundingEmail(FoundingParams{End: "2027-12-28", FreeYear: true}), RenderFoundingEmailHTML(FoundingParams{End: "2027-12-28", FreeYear: true})},
 		"renewal":              {RenderRenewalEmail(RenewalParams{RenewsOn: "2027-03-02", PriceLabel: "$34.99"}), RenderRenewalEmailHTML(RenewalParams{RenewsOn: "2027-03-02", PriceLabel: "$34.99"})},
 	}
 	for name, c := range cases {

@@ -26,7 +26,7 @@ func TestRecordingAllowedSQLMatchesAccessFor(t *testing.T) {
 	}
 	defer pool.Close()
 	S := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
-	p := Policy{From: S, Trial: 30 * dayD, Grace: 7 * dayD}
+	p := casePolicy(S)
 	far := S.Add(3000 * dayD)
 	for i, c := range accessCases(S) {
 		if c.name == "model off is no phase" || c.created.IsZero() {

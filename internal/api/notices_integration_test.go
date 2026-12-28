@@ -159,3 +159,34 @@ func TestMarkRefusedHoldsTheClaimAgainstPostgres(t *testing.T) {
 		t.Errorf("email_sent_at set after a refusal: %v %v", sent, err)
 	}
 }
+
+// The free-year notice is listed with its own words and can be dismissed.
+func TestFreeYearNoticeIsListed(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, testpg.DSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	uid, err := db.EnsureUser(ctx, pool, "notice-free-year")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2027, 11, 20, 0, 0, 0, 0, time.UTC)
+	if _, err := pool.ExecContext(ctx, `INSERT INTO account_notices (user_id, kind, params, shows_until) VALUES ($1, 'free_year_end', '{"end":"2027-12-28","free_year":true}', '2027-12-29T00:00:00Z')`, uid); err != nil {
+		t.Fatal(err)
+	}
+	na := &noticesAPI{store: launchnotice.Store{DB: pool}, now: func() time.Time { return now }}
+	rec := httptest.NewRecorder()
+	na.list(uid, rec, httptest.NewRequest(http.MethodGet, "/api/notices", nil))
+	var out []noticeJSON
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out) != 1 || out[0].Kind != launchnotice.KindFreeYearEnd || out[0].Title != "Your free year of Rivolt Pro ends on December 28, 2027" {
+		t.Fatalf("%+v (%v)", out, err)
+	}
+	rec = httptest.NewRecorder()
+	na.dismiss(uid, rec, httptest.NewRequest(http.MethodPost, "/api/notices/dismiss", strings.NewReader(`{"kind":"free_year_end"}`)))
+	if rec.Code != http.StatusNoContent {
+		t.Errorf("dismiss: %d", rec.Code)
+	}
+}

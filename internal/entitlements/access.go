@@ -21,11 +21,18 @@ const (
 	// TrialGraceDaysEnv is the grace after the trial, the founding year, a grant or a subscription ends, in whole days, 1 to MaxPolicyDays;
 	// unset means DefaultTrialGraceDays.
 	TrialGraceDaysEnv = "RIVOLT_TRIAL_GRACE_DAYS"
+	// FreeYearEndEnv is the free year's end (RFC 3339) for the accounts that were on the free tier at the switch; unset means DefaultFreeYearEnd.
+	// Setting it earlier never ends a running grant: an account keeps Pro until its own grant's end.
+	FreeYearEndEnv = "RIVOLT_FREE_YEAR_END"
 
 	DefaultTrialDays      = 30
 	DefaultTrialGraceDays = 7
 	MaxPolicyDays         = 90
 )
+
+// DefaultFreeYearEnd is the last second of the free year (December 28, 2027 UTC) granted to the accounts created before the switch that were not
+// founding: the end of their grant rows, as `rivolt grant-pro --until 2027-12-28` writes it.
+var DefaultFreeYearEnd = time.Date(2027, 12, 28, 23, 59, 59, 0, time.UTC)
 
 // Phases of an account under the model. Empty: the model is off.
 const (
@@ -33,7 +40,7 @@ const (
 	PhaseGrace  = "grace"  // the trial, the founding year, a grant or a subscription ended less than the grace ago: still Pro, with a banner
 	PhasePaused = "paused" // grace is over and nothing grants Pro: recording is paused, data is kept
 	PhasePro    = "pro"    // Pro by anything else (a subscription, founding, a grant)
-	PhaseFree   = "free"   // grandfathered: created before the switch and never founding; the free tier as it was
+	PhaseFree   = "free"   // grandfathered: created before the switch, never founding and no free year behind it; the free tier as it was
 )
 
 // Policy is the model's settings. The zero value is the model off.
@@ -41,20 +48,29 @@ type Policy struct {
 	From  time.Time // switch instant (UTC); zero: off
 	Trial time.Duration
 	Grace time.Duration
+	// FreeYearEnd is when the older accounts' free year ends. Zero: no grant counts as a free year, and they stay grandfathered.
+	FreeYearEnd time.Time
 }
 
 // On reports whether the model applies at all.
 func (p Policy) On() bool { return !p.From.IsZero() }
 
-// ParsePolicy reads the three settings; a bad value is an error (the server refuses to start, like every cutoff).
-func ParsePolicy(from, trialDays, graceDays string) (Policy, error) {
-	p := Policy{Trial: DefaultTrialDays * 24 * time.Hour, Grace: DefaultTrialGraceDays * 24 * time.Hour}
+// ParsePolicy reads the four settings; a bad value is an error (the server refuses to start, like every cutoff).
+func ParsePolicy(from, trialDays, graceDays, freeYearEnd string) (Policy, error) {
+	p := Policy{Trial: DefaultTrialDays * 24 * time.Hour, Grace: DefaultTrialGraceDays * 24 * time.Hour, FreeYearEnd: DefaultFreeYearEnd}
 	if raw := strings.TrimSpace(from); raw != "" {
 		at, err := time.Parse(time.RFC3339, raw)
 		if err != nil {
 			return Policy{}, fmt.Errorf("%s: %q is not an RFC 3339 time", ProOnlyFromEnv, raw)
 		}
 		p.From = at.UTC().Truncate(time.Microsecond) // Postgres keeps microseconds; a finer instant would make the SQL and Go sides disagree
+	}
+	if raw := strings.TrimSpace(freeYearEnd); raw != "" {
+		at, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			return Policy{}, fmt.Errorf("%s: %q is not an RFC 3339 time", FreeYearEndEnv, raw)
+		}
+		p.FreeYearEnd = at.UTC().Truncate(time.Microsecond)
 	}
 	for _, f := range []struct {
 		env, raw string
@@ -105,10 +121,19 @@ type Access struct {
 	GraceSource string
 }
 
-// Grandfathered reports whether the account stays on the free tier as it was: created before the switch and not founding at the switch (a
-// founding row that had already stopped granting by then took nothing at the switch, so it does not count), or of unknown creation time (a
-// failed lookup shows more, never less).
-func (p Policy) Grandfathered(rows []Row, created time.Time) bool {
+// freeYearOver reports whether a row is the free year of an account created before the switch, run to its end: a grant still marked active whose
+// end is on or after FreeYearEnd and has passed. Everything else keeps the account grandfathered: no grant row (an account that was missed), a
+// grant that ends earlier (the creator program), one with no end, and a revoked one (status ended, whatever its dates), so a mistake never
+// pauses anyone. FreeYearGrantSQL is the same rule without the clock.
+func (p Policy) freeYearOver(r Row, now time.Time) bool {
+	return !p.FreeYearEnd.IsZero() && r.Source == SourceGrant && r.Status == StatusActive && r.PeriodEnd != nil &&
+		!r.PeriodEnd.Before(p.FreeYearEnd) && !now.Before(*r.PeriodEnd)
+}
+
+// Grandfathered reports whether the account is on the free tier as it was at now: created before the switch, not founding at the switch (a
+// founding row that had already stopped granting by then took nothing at the switch, so it does not count) and with no free year that ran to its
+// end (freeYearOver), or of unknown creation time (a failed lookup shows more, never less).
+func (p Policy) Grandfathered(rows []Row, created, now time.Time) bool {
 	if created.IsZero() {
 		return true
 	}
@@ -121,6 +146,9 @@ func (p Policy) Grandfathered(rows []Row, created time.Time) bool {
 				return false
 			}
 		}
+		if p.freeYearOver(r, now) {
+			return false
+		}
 	}
 	return true
 }
@@ -131,7 +159,7 @@ func (p Policy) AccessFor(rows []Row, created time.Time, now time.Time) Access {
 		return Access{}
 	}
 	st := Compute(rows, now)
-	if p.Grandfathered(rows, created) {
+	if p.Grandfathered(rows, created, now) {
 		if st.Pro {
 			return Access{Phase: PhasePro}
 		}
