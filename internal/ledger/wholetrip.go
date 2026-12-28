@@ -681,7 +681,10 @@ func siteNetwork(site []Charge) string {
 		}
 		near := false
 		for _, o := range site {
-			near = near || (strings.TrimSpace(o.Network) != "" && within(c.Lat, c.Lon, LatLon{*o.Lat, *o.Lon}, sameChargerKM))
+			if strings.TrimSpace(o.Network) == "" || o.Lat == nil || o.Lon == nil {
+				continue // no network, or nowhere to measure from
+			}
+			near = near || within(c.Lat, c.Lon, LatLon{*o.Lat, *o.Lon}, sameChargerKM)
 		}
 		if !near {
 			return ""

@@ -257,6 +257,19 @@ func TestWholeTrip_FalseLines(t *testing.T) {
 	}
 }
 
+// A named session with no position can't vouch for an unnamed one beside it, and must not break the trip.
+func TestSiteNetwork_NoPosition(t *testing.T) {
+	named := charge("named", "2026-10-03T16:20:00Z", 40*time.Minute, 60, 150)
+	named.Network, named.Lat, named.Lon = "Example Charging", nil, nil
+	failed := at(charge("failed", "2026-10-03T16:05:00Z", time.Minute, 0, 150), latA, -97.74)
+	if got := siteNetwork([]Charge{failed, named}); got != "" {
+		t.Errorf("network = %q", got)
+	}
+	if got := siteNetwork([]Charge{named}); got != "Example Charging" {
+		t.Errorf("one named session: network = %q", got)
+	}
+}
+
 func TestRouteInsight(t *testing.T) {
 	plan := [][2]float64{{30, -97}, {32, -97}}
 	if i, ok := RouteInsight(plan, [][][2]float64{{{30, -97.02}, {32, -97.02}}}, ""); ok {
