@@ -186,6 +186,8 @@ others against the cost Rivian reports.
   statement email and the share card. Nothing estimated is ever shown as
   measured.
 
+![Activity](docs/screenshots/activity.png)
+
 #### Road trips — the whole trip on one page
 
 After a longer trip away from home with a fast charge on the way, a
@@ -202,11 +204,11 @@ website. It follows the period you pick. Open a trip to see:
 You can give the trip a name. **Share** makes a picture on your device. It
 starts on Private, with no name, places, map or cost until you switch them
 on, and remembers your last choice on that device.
-Self-hosted, the page is off until you add `whole_trip` to
-`RIVOLT_DESIGN_PREVIEW`, or to `liveKeys.designPreview` in the Helm chart.
-The demo does not show road trips.
 
-![Activity](docs/screenshots/activity.png)
+Self-hosted, the page is off until you add `whole_trip` to
+`RIVOLT_DESIGN_PREVIEW` in the container's environment, or to
+`liveKeys.designPreview` in the Helm chart.
+The demo does not show road trips.
 
 ### Money — what charging actually cost
 
@@ -242,8 +244,9 @@ your own data, downloaded straight from your Rivolt; nothing is sent anywhere.
 
 Any month, drive or milestone can become a square image you share from
 your phone or save. It is made on your device and shows figures only:
-no places, no map, no VIN and no dollars unless you switch on
-"Include cost" for that card. Rivolt never uploads or posts the image.
+no places and no VIN, and no map or dollars unless you switch them on for
+that card. A road trip's picture has its own choices, described under
+Activity. Rivolt never uploads or posts the image.
 
 <img src="docs/screenshots/share-sheet.png" width="390" alt="The share sheet on the demo: a month card for the sample truck with distance, energy and efficiency, and Include cost switched off">
 
