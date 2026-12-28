@@ -143,6 +143,65 @@ func TestPowerDrop(t *testing.T) {
 	}
 }
 
+// A drop says how long it is known to have lasted: until the power came back, or to the last reading.
+func TestPowerDropLasts(t *testing.T) {
+	const start = "2026-10-03T16:00:00Z"
+	low := func(until int) []PowerFrame {
+		return steady(start, 30*time.Minute, 20, func(s int) float64 {
+			if s >= 600 && s < until {
+				return 30
+			}
+			return 180
+		})
+	}
+	if e, ok := powerDrop(low(900)); !ok || !e.Resumed || *e.Minutes != 5 {
+		t.Errorf("five minutes low: %v %+v", ok, e)
+	}
+	if e, ok := powerDrop(low(1 << 20)); !ok || e.Resumed || *e.Minutes != 20 {
+		t.Errorf("low to the end: %v %+v", ok, e)
+	}
+}
+
+// An error followed by charging is said to have passed; one the readings end on is not, whatever state the session ended in.
+func TestErrorEventsResumed(t *testing.T) {
+	const start = "2026-10-03T16:00:00Z"
+	for _, c := range []struct {
+		name, end string
+		from, to  int // readings in the fault
+		n         int
+		resumed   bool
+	}{
+		{"passed", "charging_complete", 50, 52, 1, true},
+		{"passed, then ended on another", "charging_station_error", 50, 52, 1, true},
+		{"ended stopped", "charging_user_stopped", 115, 121, 1, false},
+		{"ended by the station", "charging_station_stopped", 115, 121, 1, false},
+		{"ended on it", "charging_station_error", 115, 121, 0, false},
+	} {
+		fs := steady(start, 20*time.Minute, 20, func(int) float64 { return 150 })
+		for i := c.from; i < c.to; i++ {
+			fs[i].State = "charging_station_error"
+		}
+		got := errorEvents(problemCharge("c", start, 20*time.Minute, 30, 150, latA, 20, 40, c.end), fs)
+		if len(got) != c.n || (c.n > 0 && got[0].Resumed != c.resumed) {
+			t.Errorf("%s: %+v", c.name, got)
+		}
+	}
+}
+
+// Only sessions with stored power count as checked.
+func TestPowerChecked(t *testing.T) {
+	const start = "2026-10-03T16:00:00Z"
+	in := Input{Config: cfg(), Charges: []Charge{
+		problemCharge("a", start, 20*time.Minute, 45, 180, latA, 20, 60, "charging_complete"),
+		problemCharge("b", "2026-10-04T16:00:00Z", 20*time.Minute, 45, 180, latA, 20, 60, "charging_complete"),
+		problemCharge("c", "2026-10-05T16:00:00Z", 20*time.Minute, 45, 180, latA, 20, 60, "charging_complete"),
+	}}
+	got := BuildChargeProblems(in, map[string][]PowerFrame{"a": steady(start, 20*time.Minute, 20, func(int) float64 { return 180 }), "b": nil, "c": {{At: ts(start)}}})
+	if got.FastSessions != 3 || got.PowerChecked != 1 {
+		t.Errorf("%d checked of %d", got.PowerChecked, got.FastSessions)
+	}
+}
+
 // A drop and a passing fault inside a session that ended normally are both listed, and the trace keeps the fall.
 func TestChargeProblemsFromReadings(t *testing.T) {
 	const start = "2026-10-03T16:00:00Z"

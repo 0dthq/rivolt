@@ -12,7 +12,10 @@ export type ProblemEvent = {
   kw_after?: number;
   soc?: number;
   kwh?: number;
+  // How long the session ran (cut_off), or how long the power is known to have stayed low (power_drop).
   minutes?: number;
+  // The power came back, or charging went on. Absent says only that no reading shows it.
+  resumed?: boolean;
 };
 export type PowerTrace = { charge_id: string; started_at: string; points: { s: number; kw: number; soc: number | null }[] };
 export type ProblemStop = {
@@ -29,7 +32,7 @@ export type ProblemStop = {
   ended_at: string;
   failed_at_least: number;
   events: ProblemEvent[];
-  worked: { started_at: string; kwh: number | null; peak_kw: number | null; minutes: number; same_stop: boolean; network: string } | null;
+  worked: { started_at: string; kwh: number | null; peak_kw: number | null; minutes: number; same_stop: boolean; network: string; tz: string } | null;
   suggested: boolean;
   power: PowerTrace[];
 };
@@ -73,28 +76,33 @@ export function placeText(s: ProblemStop): string {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-// What happened at a stop, one line per kind of thing: failed plug-ins are counted together, the rest keep their own time.
+// What happened at a stop, in order: failed plug-ins are counted together at the first one, the rest keep their own time.
 export function stopLines(s: ProblemStop): string[] {
   const out: string[] = [];
   const failed = s.events.filter((e) => e.kind === "failed");
-  if (failed.length) {
-    const reasons = [...new Set(failed.map((e) => e.text))].join("; ");
-    out.push(`${clockText(failed[0].at, s.tz)}: at least ${plural(Math.max(failed.length, s.failed_at_least), "plug-in")} added nothing. ${reasons}.`);
-  }
   for (const e of s.events) {
     const soc = e.soc == null ? "" : ` at ${Math.round(e.soc)}%`;
     const t = clockText(e.at, s.tz);
-    if (e.kind === "cut_off") {
+    if (e === failed[0]) {
+      const reasons = [...new Set(failed.map((f) => f.text))].join("; ");
+      out.push(`${t}: at least ${plural(Math.max(failed.length, s.failed_at_least), "plug-in")} added nothing. ${reasons}.`);
+    } else if (e.kind === "cut_off") {
       const ran = e.minutes != null ? ` after ${plural(e.minutes, "minute")}` : "";
       const kw = e.kw_before != null && e.kw_before > 0 ? `, running at ${e.kw_before} kW` : "";
       out.push(`${t}: charging ended${ran}${soc}${kw}. ${e.text}.`);
     } else if (e.kind === "power_drop") {
-      out.push(`${t}: power fell from ${e.kw_before} to ${e.kw_after} kW${soc} and stayed low.`);
+      out.push(`${t}: power fell from ${e.kw_before} to ${e.kw_after} kW${soc}${lowFor(e)}.`);
     } else if (e.kind === "error") {
-      out.push(`${t}: ${e.text.charAt(0).toLowerCase()}${e.text.slice(1)}${soc}, and charging went on.`);
+      out.push(`${t}: ${e.text.charAt(0).toLowerCase()}${e.text.slice(1)}${soc}${e.resumed ? ", and charging went on" : ""}.`);
     }
   }
   return out;
+}
+
+// Only what the readings show: how long it was low before it came back, or that it was still low at the last one.
+function lowFor(e: ProblemEvent): string {
+  if (!e.minutes) return "";
+  return e.resumed ? ` for ${plural(e.minutes, "minute")}` : ` and was still low ${plural(e.minutes, "minute")} later`;
 }
 
 export function workedText(s: ProblemStop): string {
@@ -102,29 +110,60 @@ export function workedText(s: ProblemStop): string {
   if (!w) return "No later session that worked is recorded.";
   const kw = w.peak_kw ? `, up to ${w.peak_kw} kW` : "";
   const kwh = w.kwh ? `, ${w.kwh} kWh` : "";
-  const when = dayText(w.started_at, s.tz) === dayText(s.started_at, s.tz) ? clockText(w.started_at, s.tz) : `${dayText(w.started_at, s.tz)}, ${clockText(w.started_at, s.tz)}`;
+  const zone = zoneText(w.started_at, w.tz);
+  const clock = `${clockText(w.started_at, w.tz)}${zone === zoneText(w.started_at, s.tz) ? "" : ` ${zone}`}`;
+  const when = dayText(w.started_at, w.tz) === dayText(s.started_at, s.tz) ? clock : `${dayText(w.started_at, w.tz)}, ${clock}`;
   const where = w.same_stop ? "at the same place" : s.place === "home" ? "at home" : w.network ? `at another stop (${w.network})` : "at another stop";
   return `Worked next: ${when}, ${where}${kwh}${kw}.`;
 }
 
-export type Hint = { code: "none" | "one_stop" | "one_site" | "several_sites" | "unplaced"; text: string };
+export type Hint = { code: "none" | "one_stop" | "one_site" | "several_sites" | "mixed" | "unclear"; text: string };
 
-// The pattern in the picked stops. A stop where only the payment failed says nothing about the truck or the charger's power.
+const paymentOnly = (e: ProblemEvent) => e.state === "charging_payment_error";
+const KIND_TEXT = {
+  failed: "plug-ins that added nothing",
+  cut_off: "charging that ended early",
+  power_drop: "sharp drops in power",
+  error: "errors while charging",
+} as const;
+
+// The pattern in the picked stops. Several places point at the truck only when the same kind of problem was recorded at each. A failed payment says
+// nothing about the truck or the charger's power, and neither does a home session that was only stopped: an owner or a schedule does that too.
 export function hintOf(stops: ProblemStop[]): Hint {
-  const real = stops.filter((s) => s.events.some((e) => e.state !== "charging_payment_error"));
-  if (real.length === 0) return { code: "none", text: "" };
-  const sites = new Set(real.filter((s) => s.site > 0).map((s) => s.site));
+  const placed = stops.filter((s) => s.events.some((e) => !paymentOnly(e)));
+  if (placed.length === 0) return { code: "none", text: stops.length ? "Only failed payments, which say nothing about the truck." : "" };
+  const real = placed.filter((s) => s.place !== "home" || s.suggested);
+  const stopped = placed.length - real.length;
+  const notes = stopped ? [`${plural(stopped, "home stop")} with no error ${stopped === 1 ? "isn't" : "aren't"} counted, as an owner or a schedule can also stop a charge.`] : [];
   const unplaced = real.filter((s) => s.site === 0).length;
-  const left = unplaced && sites.size ? ` ${plural(unplaced, "stop")} had no place recorded and ${unplaced === 1 ? "isn't" : "aren't"} counted.` : "";
+  if (unplaced) notes.push(`${plural(unplaced, "stop")} had no place recorded and ${unplaced === 1 ? "isn't" : "aren't"} counted.`);
+  const hint = (code: Hint["code"], text: string): Hint => ({ code, text: [text, ...notes].join(" ") });
+  if (real.length === 0) return hint("unclear", "There is no clear pattern.");
+
+  const sites = new Set(real.filter((s) => s.site > 0).map((s) => s.site));
   if (sites.size >= 2) {
-    const home = real.some((s) => s.place === "home") ? ", home included" : "";
-    return { code: "several_sites", text: `This happened at ${sites.size} different places${home}, so it may be the truck.${left}` };
+    // The kind of problem seen at the most places.
+    const [kind, at] = (Object.keys(KIND_TEXT) as ProblemEvent["kind"][])
+      .map((k) => [k, real.filter((s) => s.site > 0 && s.events.some((e) => e.kind === k && !paymentOnly(e)))] as const)
+      .map(([k, ss]) => [k, ss, new Set(ss.map((s) => s.site)).size] as const)
+      .reduce((a, b) => (b[2] > a[2] ? b : a));
+    const n = new Set(at.map((s) => s.site)).size;
+    if (n < 2) return hint("mixed", `Problems were recorded at ${sites.size} different places, but not the same kind, so there is no clear pattern.`);
+    const home = at.some((s) => s.place === "home") ? ", home included" : "";
+    return hint("several_sites", `The same kind of problem (${KIND_TEXT[kind]}) was recorded at ${n} different places${home}, so it may be the truck.`);
   }
-  if (real.length === 1) return { code: "one_stop", text: "This is a single stop, which is too little to see a pattern." };
-  if (sites.size === 0) return { code: "unplaced", text: "No place was recorded for these stops, so there is no pattern to see." };
-  const s = real.find((x) => x.site > 0)!;
-  const ok = s.site_worked > 0 ? ` ${plural(s.site_worked, "other session")} there went through.` : "";
-  return { code: "one_site", text: `This only happened at one place, so it may be that charger.${ok}${left}` };
+  if (real.length === 1) return hint("one_stop", "This is a single stop, which is too little to see a pattern.");
+  if (unplaced) return hint("unclear", "There is no clear pattern.");
+  const ok = real[0].site_worked > 0 ? ` ${plural(real[0].site_worked, "other session")} there went through.` : "";
+  return hint("one_site", `These stops were all at one place, so it may be that charger.${ok}`);
+}
+
+// What the picked stops have in common, in one sentence that says no more than their events do.
+export function summaryOf(stops: ProblemStop[]): string {
+  const events = stops.flatMap((s) => s.events);
+  const kinds = (Object.keys(KIND_TEXT) as ProblemEvent["kind"][]).filter((k) => events.some((e) => e.kind === k && !paymentOnly(e))).map((k) => KIND_TEXT[k] as string);
+  if (events.some(paymentOnly)) kinds.push("failed payments");
+  return `Charging my Rivian had problems at ${plural(stops.length, "stop")}: ${kinds.join(", ")}.`;
 }
 
 const oldestFirst = (stops: ProblemStop[]) => [...stops].sort((a, b) => a.started_at.localeCompare(b.started_at));
@@ -132,7 +171,7 @@ const oldestFirst = (stops: ProblemStop[]) => [...stops].sort((a, b) => a.starte
 // The description to paste.
 export function reportText(picked: ProblemStop[], truck: ReportTruck): string {
   const stops = oldestFirst(picked);
-  const lines: string[] = ["Charging keeps failing or stopping early on my Rivian.", hintOf(stops).text, "", "WHAT HAPPENED (local time at each place)"];
+  const lines: string[] = [summaryOf(stops), hintOf(stops).text, "", "WHAT HAPPENED (local time at each place)"];
   for (const s of stops) {
     lines.push("", `${dayText(s.started_at, s.tz)} (${zoneText(s.started_at, s.tz)}), ${placeText(s)}`);
     for (const l of stopLines(s)) lines.push(`- ${l}`);

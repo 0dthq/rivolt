@@ -60,7 +60,7 @@ func TestServicePrepFromStoredReadings(t *testing.T) {
 		return rec.Code, out
 	}
 	code, out := get(a)
-	if code != http.StatusOK || len(out.Stops) != 1 || out.FastSessions != 2 || out.PowerChecked != 2 {
+	if code != http.StatusOK || len(out.Stops) != 1 || out.FastSessions != 2 || out.PowerChecked != 1 {
 		t.Fatalf("%d %+v", code, out)
 	}
 	s := out.Stops[0]

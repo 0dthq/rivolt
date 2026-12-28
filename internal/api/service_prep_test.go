@@ -74,12 +74,15 @@ func TestServicePrep(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); rec.Code != http.StatusOK || err != nil {
 		t.Fatalf("%d %v %s", rec.Code, err, rec.Body)
 	}
-	if len(out.Stops) != 2 || out.FastSessions != 1 || out.PowerChecked != 1 {
+	if len(out.Stops) != 2 || out.FastSessions != 1 || out.PowerChecked != 0 {
 		t.Fatalf("%+v", out)
 	}
 	h, s := out.Stops[0], out.Stops[1]
 	if h.Place != "home" || h.Area != "" || s.Place != "away" || s.Area != "Exampleton area" || s.Network != "Example Charging" || s.TZ != "America/Denver" {
 		t.Errorf("home %+v, away %+v", h, s)
+	}
+	if s.Worked == nil || s.Worked.TZ != "America/Denver" {
+		t.Errorf("worked next has its own zone: %+v", s.Worked)
 	}
 	for _, banned := range []string{`"lat"`, `"lon"`, "39.73", "-104.99", "40.5"} {
 		if strings.Contains(rec.Body.String(), banned) {

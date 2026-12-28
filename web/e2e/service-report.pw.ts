@@ -36,10 +36,10 @@ test("off: no link on Truck, and the page asks for nothing", async ({ page }) =>
   expect(asked).toEqual([]);
 });
 
-test("one tap leaves a stop out of the report, and a reload keeps it out", async ({ page }) => {
+test("one tap leaves a stop out of the report, and a reload keeps it out @webkit", async ({ page }) => {
   await open(page);
   await expect(page.getByRole("heading", { name: "3 of 4 stops in the report" })).toBeVisible();
-  await expect(page.locator("[data-service-hint]")).toContainText("3 different places, home included");
+  await expect(page.locator("[data-service-hint]")).toContainText("2 different places, home included");
   expect(await text(page)).toContain("Sampleville area");
   await page.locator('[data-service-stop="p-b"]').getByRole("switch").click();
   await expect(page.getByRole("heading", { name: "2 of 4 stops in the report" })).toBeVisible();
@@ -48,12 +48,16 @@ test("one tap leaves a stop out of the report, and a reload keeps it out", async
   await expect(page.getByRole("heading", { name: "2 of 4 stops in the report" })).toBeVisible();
 });
 
-test("copy and pictures", async ({ page, context }) => {
+test("copy", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await open(page);
   await page.getByRole("button", { name: "Copy description" }).click();
   await expect(page.getByText("Description copied.")).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await text(page));
+});
+
+test("pictures @webkit", async ({ page }) => {
+  await open(page);
   await expect(page.getByRole("img", { name: /List of the charging problems|Charging power on/ })).toHaveCount(3);
   const files: Buffer[] = [];
   const names: string[] = [];
@@ -69,14 +73,15 @@ test("copy and pictures", async ({ page, context }) => {
   expect(files.filter((f) => f.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])))).toHaveLength(3);
 });
 
-test("nothing went wrong", async ({ page }) => {
-  await open(page, { body: { ...SERVICE_PROBLEMS, stops: [] } });
-  await expect(page.getByText(/Every charge recorded since .* went through\./)).toBeVisible();
+test("nothing found", async ({ page }) => {
+  await open(page, { body: { ...SERVICE_PROBLEMS, stops: [], power_checked: 18 } });
+  await expect(page.getByText(/Rivolt found none in the charges recorded since /)).toBeVisible();
+  await expect(page.getByText("Power drops could be checked in 18 of 21 fast charges.")).toBeVisible();
 });
 
 for (const theme of ["dark", "light"] as const) {
   for (const width of [393, 1440]) {
-    test(`fits at ${width} px, ${theme}`, async ({ page }) => {
+    test(`fits at ${width} px, ${theme} @webkit`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ colorScheme: theme });
       await open(page);

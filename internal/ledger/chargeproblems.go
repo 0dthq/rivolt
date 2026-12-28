@@ -17,6 +17,7 @@ const (
 	// by itself, so nothing there counts, and neither does a fall slower than dropWithin (the normal taper).
 	dropFromKW = 50.0
 	dropTo     = 0.4
+	dropBack   = 0.5 // above this share of it the power is back
 	dropMaxSoC = 75.0
 	dropHold   = 2 * time.Minute
 	dropWithin = 3 * time.Minute
@@ -46,7 +47,8 @@ type ChargeProblems struct {
 	Version int       `json:"version"`
 	From    time.Time `json:"from"`
 	To      time.Time `json:"to"`
-	// FastSessions counts the DC fast sessions in the range that added energy; PowerChecked how many had their power readings read for drops.
+	// FastSessions counts the DC fast sessions in the range that added energy; PowerChecked how many of them had stored power readings to look
+	// for drops in.
 	FastSessions int           `json:"fast_sessions"`
 	PowerChecked int           `json:"power_checked"`
 	Stops        []ProblemStop `json:"stops"` // newest first
@@ -98,7 +100,10 @@ type ProblemEvent struct {
 	KWAfter  *float64  `json:"kw_after,omitempty"`
 	SoC      *float64  `json:"soc,omitempty"`
 	KWh      *float64  `json:"kwh,omitempty"`
-	Minutes  *float64  `json:"minutes,omitempty"`
+	// Minutes is how long the session ran (cut_off), or how long the power is known to have stayed low (power_drop).
+	Minutes *float64 `json:"minutes,omitempty"`
+	// Resumed: after a drop, the power came back; after an error, charging went on. False says only that no reading shows it.
+	Resumed bool `json:"resumed,omitempty"`
 }
 
 // ProblemWorked is the next session that went through.
@@ -109,6 +114,14 @@ type ProblemWorked struct {
 	Minutes   float64   `json:"minutes"`
 	SameStop  bool      `json:"same_stop"`
 	Network   string    `json:"network"`
+	TZ        string    `json:"tz"` // filled in by the API layer: another stop can be in another zone
+
+	lat, lon *float64
+}
+
+// Position is where that session was, for its zone; false when not recorded.
+func (w ProblemWorked) Position() (lat, lon float64, ok bool) {
+	return ProblemStop{lat: w.lat, lon: w.lon}.Position()
 }
 
 // PowerTrace is one session's power over time, for its chart.
@@ -139,7 +152,7 @@ func PowerSessions(in Input) []Charge {
 // BuildChargeProblems lists the charging stops in in that had a problem. frames holds the stored readings of the sessions that were read, by
 // charge id (PowerSessions). in is one vehicle's.
 func BuildChargeProblems(in Input, frames map[string][]PowerFrame) ChargeProblems {
-	out := ChargeProblems{Version: 1, PowerChecked: len(frames), Stops: []ProblemStop{}}
+	out := ChargeProblems{Version: 1, Stops: []ProblemStop{}}
 	var evs []tripEvent
 	charges, _ := EffectiveCharges(in.Charges)
 	drives, _ := EffectiveDrives(in.Drives)
@@ -153,6 +166,9 @@ func BuildChargeProblems(in Input, frames map[string][]PowerFrame) ChargeProblem
 		evs = append(evs, tripEvent{start: charges[i].StartedAt, end: charges[i].EndedAt, charge: &charges[i]})
 		if isDCFC(charges[i]) && addedCharge(charges[i]) {
 			out.FastSessions++
+			if hasPower(frames[charges[i].ID]) {
+				out.PowerChecked++
+			}
 		}
 	}
 	sort.SliceStable(evs, func(i, j int) bool { return evs[i].start.Before(evs[j].start) })
@@ -235,6 +251,15 @@ func reasonText(state string) string {
 	return troubleNoReason
 }
 
+func hasPower(fs []PowerFrame) bool {
+	for _, f := range fs {
+		if f.KW != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // errorEvents is the faults recorded inside a session, one per run of the same state. The fault it ended on is the session's own event.
 func errorEvents(c Charge, fs []PowerFrame) []ProblemEvent {
 	var out []ProblemEvent
@@ -245,11 +270,14 @@ func errorEvents(c Charge, fs []PowerFrame) []ProblemEvent {
 			continue
 		}
 		prev = s
+		if s == "charging_active" && len(out) > 0 {
+			out[len(out)-1].Resumed = true
+		}
 		if troubleError(s) {
 			out = append(out, ProblemEvent{ChargeID: c.ID, Kind: ProblemError, At: f.At.UTC(), State: s, Text: reasonText(s), SoC: f.SoC})
 		}
 	}
-	if n := len(out); n > 0 && out[n-1].State == end {
+	if n := len(out); n > 0 && !out[n-1].Resumed && out[n-1].State == end {
 		out = out[:n-1]
 	}
 	return out
@@ -287,8 +315,19 @@ func powerDrop(fs []PowerFrame) (ProblemEvent, bool) {
 		if !low || j-i < 2 || on[j-1].At.Sub(on[i].At) < dropHold {
 			continue
 		}
+		// How long it is known to have stayed low: to the reading that shows it back, else to the last one.
+		back := j
+		for back < len(on) && *on[back].KW <= before*dropBack {
+			back++
+		}
+		resumed := back < len(on)
+		if !resumed {
+			back--
+		}
+		m := math.Round(on[back].At.Sub(on[i].At).Minutes())
 		b, a := math.Round(before), math.Round(medianKW(on[i:j], on[i].At, on[j-1].At.Add(time.Second)))
-		return ProblemEvent{Kind: ProblemPowerDrop, At: on[i].At.UTC(), Text: "Power dropped sharply while charging", KWBefore: &b, KWAfter: &a, SoC: on[i].SoC}, true
+		return ProblemEvent{Kind: ProblemPowerDrop, At: on[i].At.UTC(), Text: "Power dropped sharply while charging", KWBefore: &b, KWAfter: &a, SoC: on[i].SoC,
+			Minutes: &m, Resumed: resumed}, true
 	}
 	return ProblemEvent{}, false
 }
@@ -382,7 +421,7 @@ func workedNext(stops []chargeStop, i int, bad map[string]bool) *ProblemWorked {
 		for _, c := range cs {
 			if addedCharge(c) && !bad[c.ID] {
 				return &ProblemWorked{StartedAt: c.StartedAt.UTC(), KWh: roundPtr(c.EnergyKWh, 1), PeakKW: roundPtr(c.PeakKW, 0), Minutes: math.Round(chargeMinutes(c)),
-					SameStop: k == i, Network: strings.TrimSpace(c.Network)}
+					SameStop: k == i, Network: strings.TrimSpace(c.Network), lat: c.Lat, lon: c.Lon}
 			}
 		}
 	}

@@ -113,10 +113,13 @@ function Report({ vehicleID }: { vehicleID: string }) {
     return <ErrorBox title="Couldn't read your charging history" detail={busy ? "Too many tries. Wait a minute, then reload." : "Try again in a moment."} />;
   }
   const since = dayText(q.data.from, tz);
+  const { power_checked: checked, fast_sessions: fast } = q.data;
+  const unchecked = checked < fast ? ` Power drops could be checked in ${checked} of ${fast} fast charges.` : "";
   if (stops.length === 0) {
     return (
       <Card title="No charging problems found">
-        <p className="text-sm text-neutral-300">Every charge recorded since {since} went through.</p>
+        <p className="text-sm text-neutral-300">Rivolt found none in the charges recorded since {since}.</p>
+        <p className="mt-2 text-xs text-neutral-400">A single plug-in that added nothing, with no error, isn't listed.{unchecked}</p>
       </Card>
     );
   }
@@ -133,7 +136,7 @@ function Report({ vehicleID }: { vehicleID: string }) {
       <Card title={`${picked.length} of ${stops.length} ${stops.length === 1 ? "stop" : "stops"} in the report`}>
         <p className="mb-3 text-xs text-neutral-400">
           Since {since}. Times are local to each place. Turn off any stop you don't want to send.
-          {q.data.power_checked < q.data.fast_sessions && ` Power drops were checked in your latest ${q.data.power_checked} of ${q.data.fast_sessions} fast charges.`}
+          {unchecked}
         </p>
         <ul className="divide-y divide-neutral-800">
           {stops.map((s) => (

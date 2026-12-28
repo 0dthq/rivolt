@@ -100,6 +100,14 @@ func (a *servicePrepAPI) name(ctx context.Context, stops []ledger.ProblemStop, f
 	for i := range stops {
 		s := &stops[i]
 		s.TZ = fallback.String()
+		if w := s.Worked; w != nil {
+			w.TZ = s.TZ
+			if lat, lon, ok := w.Position(); ok {
+				if z := zonelookup.For(lat, lon); z != "" {
+					w.TZ = z
+				}
+			}
+		}
 		lat, lon, ok := s.Position()
 		if !ok {
 			continue
@@ -118,7 +126,7 @@ func (a *servicePrepAPI) name(ctx context.Context, stops []ledger.ProblemStop, f
 }
 
 // loadPowerFrames reads each session's stored readings on its own: a short range of one vehicle's (vehicle_id, at) key, where a join over all
-// of them would not stay on it. Every session read has an entry, empty when nothing was stored.
+// of them would not stay on it.
 func loadPowerFrames(ctx context.Context, pool *sql.DB, uid uuid.UUID, vehicleID string, cs []ledger.Charge) (map[string][]ledger.PowerFrame, error) {
 	out := make(map[string][]ledger.PowerFrame, len(cs))
 	if len(cs) == 0 {
