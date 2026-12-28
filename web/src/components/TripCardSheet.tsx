@@ -29,7 +29,7 @@ export function TripCardSheet({ trip, vehicleModel, cost: figure, onClose }: { t
   const keys = (Object.keys(LABEL) as (keyof TripCardParts)[]).filter((k) => has[k]);
 
   const wanted = parts.places || parts.map;
-  const q = useQuery({ queryKey: ["ledger", "trip", trip.trip.trip_id, "card"], queryFn: () => fetchTripCard(trip.trip.trip_id), enabled: wanted, staleTime: Infinity, retry: 1 });
+  const q = useQuery({ queryKey: ["ledger", "trip", trip.trip.trip_id, "card", trip.trip.ended_at], queryFn: () => fetchTripCard(trip.trip.trip_id), enabled: wanted, staleTime: Infinity, gcTime: 0, retry: 1 });
   const extras = wanted ? q.data : undefined;
   // What is really on the image: the sentence under it must not promise or hide anything.
   const shown: TripCardParts = {
@@ -41,11 +41,13 @@ export function TripCardSheet({ trip, vehicleModel, cost: figure, onClose }: { t
   };
   const missing = [parts.places && !shown.places && "places", parts.map && !shown.map && "map"].filter(Boolean).join(" and ");
   const model = buildTripCard(trip, { model: vehicleModel, unit: distanceUnit, parts: shown, extras, cost: figure });
-  const all = (on: boolean) => keys.every((k) => parts[k] === on);
+  // Private means nothing is on, a part this trip has no switch for included: it would show on the next trip that has one.
+  const isPrivate = Object.values(parts).every((on) => !on), isFull = keys.every((k) => parts[k]);
+  const turn = (k: keyof TripCardParts, on: boolean) => choose({ ...parts, name: parts.name && has.name, cost: parts.cost && has.cost, [k]: on });
   return (
     <ReceiptSheet model={model} says={tripCardSays(shown)} file={TRIP_CARD_FILE} waiting={wanted && q.isPending} choicesFirst onClose={onClose}>
       <div role="group" aria-label="What the image shows" className="grid grid-cols-2 gap-2">
-        {([["Private", PRIVATE_CARD, all(false)], ["Full details", FULL_CARD, all(true)]] as const).map(([label, p, on]) => (
+        {([["Private", PRIVATE_CARD, isPrivate], ["Full details", FULL_CARD, isFull]] as const).map(([label, p, on]) => (
           <button
             key={label}
             type="button"
@@ -60,7 +62,7 @@ export function TripCardSheet({ trip, vehicleModel, cost: figure, onClose }: { t
       <div>
         {keys.map((k) => (
           <label key={k} className="flex min-h-11 items-center gap-3 text-sm text-neutral-200">
-            <input type="checkbox" className="size-5 accent-emerald-500" checked={parts[k]} onChange={(e) => choose({ ...parts, [k]: e.target.checked })} data-testid={`trip-card-${k}`} />
+            <input type="checkbox" className="size-5 accent-emerald-500" checked={parts[k]} onChange={(e) => turn(k, e.target.checked)} data-testid={`trip-card-${k}`} />
             {LABEL[k]}
           </label>
         ))}

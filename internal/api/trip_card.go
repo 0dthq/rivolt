@@ -1,8 +1,10 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -18,6 +20,10 @@ const (
 	chargerNameM = 300.0
 	// chargerStopM is how far from a drive's end a fast charge still makes that end a public charger stop.
 	chargerStopM = 600.0
+	// chargerStopMax is the longest stop that still counts as one for the charge: a night beside a fast charger is a place to stay.
+	chargerStopMax = 3 * time.Hour
+	// tripCardLookups bounds the place names' lookups together: a slow geocoder costs names, not the card.
+	tripCardLookups = 8 * time.Second
 )
 
 // tripCard is GET /api/ledger/trips/{id}/card: what the share card adds when the user turns on places or the map. Places are areas (a town or a
@@ -57,34 +63,35 @@ func (a *wholeTripAPI) card(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 	for _, c := range in.Charges {
 		charge[c.ID] = c
 	}
-	var fast [][2]float64
-	for _, id := range t.Trip.ChargeIDs {
-		if c := charge[id]; c.Lat != nil && c.Lon != nil && ledger.IsFast(c) {
-			fast = append(fast, [2]float64{*c.Lat, *c.Lon})
-		}
-	}
 	var lines [][][2]float64
-	var ends [][2]float64 // where the drives began and ended, in order
+	var ends [][][2]float64 // where each drive began and where it ended: two entries a drive, by its record and by its line
 	for _, id := range t.Trip.DriveIDs {
 		d := byID[id]
-		line := drives.DecodeRoute(routes[id])
-		if len(line) >= 2 {
+		var from, to [][2]float64
+		if line := drives.DecodeRoute(routes[id]); len(line) >= 2 {
 			lines = append(lines, line)
+			from, to = append(from, line[0]), append(to, line[len(line)-1])
 		}
 		if d.StartLat != nil && d.StartLon != nil {
-			ends = append(ends, [2]float64{*d.StartLat, *d.StartLon})
-		}
-		if len(line) >= 2 {
-			ends = append(ends, line[0], line[len(line)-1])
+			from = append(from, [2]float64{*d.StartLat, *d.StartLon})
 		}
 		if d.EndLat != nil && d.EndLon != nil {
-			ends = append(ends, [2]float64{*d.EndLat, *d.EndLon})
+			to = append(to, [2]float64{*d.EndLat, *d.EndLon})
 		}
+		ends = append(ends, from, to)
 	}
+	// Every place the truck stood is private, except a stop between two drives that was for a fast charge. A house across the road from a
+	// charger is its own stop, with no charge in it.
 	var private [][2]float64
-	for i, p := range ends {
-		if i == 0 || i == len(ends)-1 || !nearAny(p, fast, chargerStopM) {
-			private = append(private, p)
+	for i, at := range ends {
+		var fast [][2]float64
+		if k := (i + 1) / 2; k > 0 && k < len(t.Trip.DriveIDs) {
+			fast = fastStop(t.Trip.ChargeIDs, charge, byID[t.Trip.DriveIDs[k-1]].EndedAt, byID[t.Trip.DriveIDs[k]].StartedAt)
+		}
+		for _, p := range at {
+			if !nearAny(p, fast, chargerStopM) {
+				private = append(private, p)
+			}
 		}
 	}
 	var home *tripshare.Circle
@@ -98,18 +105,21 @@ func (a *wholeTripAPI) card(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 		out.Segments = []string{}
 	}
 
-	named := map[[2]float64]string{}
+	ctx, cancel := context.WithTimeout(r.Context(), tripCardLookups)
+	defer cancel()
+	named := map[[2]float64]string{} // by the rounded point
 	area := func(lat, lon float64) string {
-		k := [2]float64{lat, lon}
-		if n, ok := named[k]; ok {
-			return n
-		}
-		named[k] = tripshare.AreaName(r.Context(), a.area, lat, lon)
-		return named[k]
+		return tripshare.AreaName(ctx, func(ctx context.Context, lat, lon float64) string {
+			k := [2]float64{lat, lon}
+			if _, ok := named[k]; !ok && a.area != nil {
+				named[k] = a.area(ctx, lat, lon)
+			}
+			return named[k]
+		}, lat, lon)
 	}
-	if len(ends) > 0 {
-		out.Start = area(ends[0][0], ends[0][1])
-		far := ends[len(ends)-1]
+	if len(ends) > 0 && len(ends[0]) > 0 && len(ends[len(ends)-1]) > 0 {
+		out.Start = area(ends[0][0][0], ends[0][0][1])
+		far := ends[len(ends)-1][0]
 		for _, id := range t.Trip.DriveIDs {
 			if d := byID[id]; t.Directions[id] == ledger.DirectionOut && d.EndLat != nil && d.EndLon != nil {
 				far = [2]float64{*d.EndLat, *d.EndLon}
@@ -148,6 +158,22 @@ func (a *wholeTripAPI) card(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, out)
 }
 
+// fastStop is where the truck fast charged between two drives; none when it stood there longer than a charge takes.
+func fastStop(ids []string, charge map[string]ledger.Charge, from, to time.Time) [][2]float64 {
+	if to.Sub(from) > chargerStopMax {
+		return nil
+	}
+	var out [][2]float64
+	for _, id := range ids {
+		c := charge[id]
+		// The charge and the drives are recorded apart: a few minutes' overlap is the same stop.
+		if c.Lat != nil && c.Lon != nil && ledger.IsFast(c) && c.StartedAt.After(from.Add(-5*time.Minute)) && c.StartedAt.Before(to) {
+			out = append(out, [2]float64{*c.Lat, *c.Lon})
+		}
+	}
+	return out
+}
+
 func nearAny(p [2]float64, of [][2]float64, m float64) bool {
 	for _, q := range of {
 		if tripshare.DistM(p[0], p[1], q[0], q[1]) <= m {
@@ -159,9 +185,13 @@ func nearAny(p [2]float64, of [][2]float64, m float64) bool {
 
 // stationName is the nearest listed charger's name; of the charge's own network when that is known, because two networks can share a car park.
 func stationName(near []chargers.NearPOI, network string) string {
-	n := strings.ToLower(strings.TrimSpace(network))
+	// The archive writes some networks as codes: RIVIAN_ADVENTURE for Rivian Adventure Network.
+	plain := func(s string) string {
+		return strings.ToLower(strings.TrimSpace(strings.ReplaceAll(s, "_", " ")))
+	}
+	n := plain(network)
 	for _, p := range near {
-		ev := strings.ToLower(strings.TrimSpace(p.EVNetwork))
+		ev := plain(p.EVNetwork)
 		if n == "" || (ev != "" && (strings.Contains(n, ev) || strings.Contains(ev, n))) || strings.Contains(strings.ToLower(p.Name), n) {
 			return strings.TrimSpace(p.Name)
 		}

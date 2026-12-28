@@ -127,6 +127,43 @@ func TestTripCard_HomeIsCutWhereverTheTripPassesIt(t *testing.T) {
 	}
 }
 
+// The night was in a house 400 m from the fast charger the truck had just used: the house is cut, and the charger beside it isn't named.
+func TestTripCard_AHouseBesideTheChargerIsCut(t *testing.T) {
+	a := cardFixture()
+	load, routes := a.ledger.load, a.routes
+	f := func(v float64) *float64 { return &v }
+	const house = 31.5036
+	a.ledger.load = func(ctx context.Context, u uuid.UUID, v string, from, to time.Time) ([]ledger.Charge, []ledger.Drive, error) {
+		cs, ds, err := load(ctx, u, v, from, to)
+		hop := ds[1]
+		hop.ID, hop.StartedAt, hop.EndedAt, hop.EndLat = "hop", ds[1].StartedAt, ds[1].StartedAt.Add(5*time.Minute), f(house)
+		on := ds[1]
+		on.StartedAt, on.EndedAt, on.StartLat = on.StartedAt.Add(14*time.Hour), on.EndedAt.Add(14*time.Hour), f(house)
+		return cs[:1], []ledger.Drive{ds[0], hop, on, ds[2]}, err
+	}
+	a.routes = func(ctx context.Context, u uuid.UUID, ids []string) (map[string]string, error) {
+		out, err := routes(ctx, u, ids)
+		out["hop"] = drives.EncodeRoute([][2]float64{{31.5, -97}, {house, -97}})
+		return out, err
+	}
+	code, got := getCard(t, a, uuid.New(), context.Background())
+	if code != 200 || len(got.Segments) == 0 {
+		t.Fatal(code, len(got.Segments))
+	}
+	for _, s := range got.Segments {
+		for _, p := range decodePolyline6(s) {
+			if d := tripshare.DistM(p[0], p[1], house, -97); d < tripshare.MinCutM {
+				t.Fatalf("the line comes within %.0f m of the house", d)
+			}
+		}
+	}
+	for _, s := range got.Stops {
+		if s.Name == "Example Charging Midway" {
+			t.Error("the charger beside the house is named")
+		}
+	}
+}
+
 func TestTripCard_Refusals(t *testing.T) {
 	a := cardFixture()
 	if code, _ := getCard(t, a, uuid.New(), histwin.With(context.Background(), histwin.W{Since: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), Days: 90})); code != http.StatusForbidden && code != http.StatusPaymentRequired {
@@ -145,8 +182,8 @@ func TestTripCard_Refusals(t *testing.T) {
 }
 
 func TestStationName(t *testing.T) {
-	near := []chargers.NearPOI{{POI: chargers.POI{Name: "Alpha Plaza", EVNetwork: "Alpha"}}, {POI: chargers.POI{Name: "Beta Plaza", EVNetwork: "Beta Network"}}}
-	for net, want := range map[string]string{"": "Alpha Plaza", "Beta": "Beta Plaza", "Gamma": ""} {
+	near := []chargers.NearPOI{{POI: chargers.POI{Name: "Alpha Plaza", EVNetwork: "Alpha"}}, {POI: chargers.POI{Name: "Beta Plaza", EVNetwork: "Beta Network"}}, {POI: chargers.POI{Name: "Gorge Outpost", EVNetwork: "RIVIAN_ADVENTURE"}}}
+	for net, want := range map[string]string{"": "Alpha Plaza", "Beta": "Beta Plaza", "Rivian Adventure Network": "Gorge Outpost", "Gamma": ""} {
 		if got := stationName(near, net); got != want {
 			t.Errorf("%q: %q, want %q", net, got, want)
 		}

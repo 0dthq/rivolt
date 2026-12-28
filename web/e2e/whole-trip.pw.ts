@@ -163,14 +163,14 @@ test("the user picks what the card shows: Private, Full details or a mix, kept o
   await open();
   await expect(priv).toHaveAttribute("aria-pressed", "true");
   await expect(card).not.toHaveAttribute("aria-label", /North loop|Pine Hollow|Example Charging|Route map|\$/);
-  await expect(says).toContainText("It has no places and no map.");
+  await expect(says).toContainText("No places and no map.");
   expect(asked).toBe(0); // nothing about places is even loaded for a private card
   await shot("private");
   await full.click();
   await expect(full).toHaveAttribute("aria-pressed", "true");
   for (const w of [/North loop/, /Oct 3 to Oct 6/, /Pine Hollow area to Lake Foo area/, /Example Charging Midway/, /Route map/, /249 mi/, /516 mi/, /\$55\.44/]) await expect(card).toHaveAttribute("aria-label", w);
-  await expect(says).toContainText("around home, the start, the end and your stops are cut off");
-  await expect(says).not.toContainText("no places");
+  await expect(says).toContainText("around home, the start, the end and your stops");
+  await expect(says).not.toContainText("No places");
   await expect(save).toBeEnabled({ timeout: 20_000 });
   await shot("full");
   await page.getByTestId("trip-card-map").uncheck();
@@ -194,8 +194,12 @@ test("places that can't be loaded are left out, and the sheet says so", async ({
   await expect(page.getByTestId("trip-card-name")).toHaveCount(0); // no name to show
   await page.getByRole("button", { name: "Full details" }).click();
   await expect(page.getByTestId("trip-card-missing")).toContainText("The places and map couldn't be loaded", { timeout: 15_000 });
-  await expect(page.getByTestId("trip-receipt-says")).toContainText("It has no places and no map.");
+  await expect(page.getByTestId("trip-receipt-says")).toContainText("No places and no map.");
   await expect(page.getByRole("button", { name: "Save image" })).toBeEnabled();
+  // This trip has no name to switch off: turning the rest off is Private, and nothing waits for the next trip that has one.
+  for (const k of ["places", "map", "exact", "cost"]) await page.getByTestId(`trip-card-${k}`).uncheck();
+  await expect(page.getByRole("button", { name: "Private" })).toHaveAttribute("aria-pressed", "true");
+  expect(await page.evaluate(() => localStorage.getItem("rivolt.tripCard.u-sample"))).not.toContain("true");
 });
 
 test("the card names the truck that made the trip, or none", async ({ page }) => {

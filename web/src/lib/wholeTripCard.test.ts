@@ -91,11 +91,11 @@ describe("the parts the user can add", () => {
     expect(m.lines.find((l) => l.title === "Time")).toMatchObject({ right: "5 h 12 min", subRight: "4 h 41 min" });
   });
   it("the sentence matches the image", () => {
-    expect(tripCardSays(PRIVATE_CARD)).toBe("The image shows the trip's dates, rounded distances and times and charge levels. It has no places and no map.");
+    expect(tripCardSays(PRIVATE_CARD)).toBe("Shows the dates, rounded distances and times and charge levels. No places and no map.");
     const full = tripCardSays(FULL_CARD);
-    for (const w of [/its name/, /exact distances/, /towns/, /chargers you used/, /what charging cost/, /roads you took/, /home, the start, the end and your stops are cut off/]) expect(full).toMatch(w);
-    expect(full).not.toMatch(/no places|no map|rounded/);
-    expect(tripCardSays({ ...PRIVATE_CARD, map: true })).toMatch(/It names no places\.$/);
+    for (const w of [/, name,/, /exact distances/, /start and furthest town/, /, chargers/, /charging cost/, /leaves out a few miles around home, the start, the end and your stops/]) expect(full).toMatch(w);
+    expect(full).not.toMatch(/No places|No map|rounded/);
+    expect(tripCardSays({ ...PRIVATE_CARD, map: true })).toMatch(/No places are named\.$/);
   });
   describe("remembered on this device", () => {
     beforeEach(() => window.localStorage.clear());

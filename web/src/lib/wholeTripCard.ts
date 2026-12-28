@@ -32,10 +32,10 @@ export function rememberParts(userID: string | undefined, p: TripCardParts) {
 
 /** What the image reveals, in plain words, for the parts that are really on it. */
 export function tripCardSays(p: TripCardParts): string {
-  const has = ["the trip's dates", p.name && "its name", p.exact ? "exact distances and times" : "rounded distances and times", "charge levels", p.places && "the towns where it started and turned around", p.places && "the chargers you used", p.cost && "what charging cost"].filter(Boolean) as string[];
-  const map = p.map ? " The map shows the roads you took. The few miles around home, the start, the end and your stops are cut off, except at fast chargers." : "";
-  const not = !p.places && !p.map ? " It has no places and no map." : !p.places ? " It names no places." : !p.map ? " It has no map." : "";
-  return `The image shows ${has.slice(0, -1).join(", ")} and ${has[has.length - 1]}.${map}${not}`;
+  const has = ["the dates", p.name && "name", p.exact ? "exact distances and times" : "rounded distances and times", "charge levels", p.places && "start and furthest town", p.places && "chargers", p.cost && "charging cost"].filter(Boolean) as string[];
+  const map = p.map ? " The map leaves out a few miles around home, the start, the end and your stops, except fast chargers." : "";
+  const not = !p.places && !p.map ? " No places and no map." : !p.places ? " No places are named." : !p.map ? " No map." : "";
+  return `Shows ${has.slice(0, -1).join(", ")} and ${has[has.length - 1]}.${map}${not}`;
 }
 
 const rounded = (miles: number, unit: DistanceUnit, step: number) => Math.round((unit === "mi" ? miles : miles * 1.609344) / step) * step;
