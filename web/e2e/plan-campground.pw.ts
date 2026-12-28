@@ -144,7 +144,7 @@ for (const v of [
   { w: 1440, h: 900, scheme: "dark" as const },
   { w: 1440, h: 900, scheme: "light" as const },
 ]) {
-  test(`each suggested hotel names its backup fast charger · ${v.w}px ${v.scheme}`, async ({ browser }) => {
+  test(`each suggested hotel names its backup fast charger · ${v.w < 600 ? "phone" : "desktop"} ${v.w}px ${v.scheme}`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width: v.w, height: v.h }, colorScheme: v.scheme, timezoneId: "America/Los_Angeles" });
     const page = await ctx.newPage();
     await open(page, []);
