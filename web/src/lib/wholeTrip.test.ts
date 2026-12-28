@@ -1,19 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { costView, insightText, minutesText, tripDayLabel, tripDistance, troubleTitle, type ChargingTrouble } from "./wholeTrip";
+import type { Charge } from "./api";
+import { costView, insightText, minutesText, tripDayLabel, tripDistance, troubleTitle, unknownCosts, type ChargingTrouble } from "./wholeTrip";
 
 describe("costView", () => {
   it("gives no figure when nothing has a price, and says what is missing", () => {
-    expect(costView(0, 0, 2, "USD")).toEqual({ text: null, estimated: false, notes: ["2 charges have no price"] });
+    expect(costView(0, 0, 2, "USD")).toEqual({ text: null, estimated: false, notes: ["2 charges have no price"], complete: false });
   });
   it("a free day is a real zero", () => {
     expect(costView(0, 0, 0, "USD").text).toMatch(/0\.00/);
   });
   it("a charge in another currency is not a zero", () => {
-    expect(costView(0, 0, 0, "USD", 1)).toEqual({ text: null, estimated: false, notes: ["1 charge is in another currency"] });
+    expect(costView(0, 0, 0, "USD", 1)).toEqual({ text: null, estimated: false, notes: ["1 charge is in another currency"], complete: false });
     expect(costView(12, 0, 0, "USD", 2).text).toMatch(/12\.00/);
   });
   it("a charge with no energy count and no price is not a zero", () => {
-    expect(costView(0, 0, 0, "USD", 0, 1)).toEqual({ text: null, estimated: false, notes: ["1 charge has no energy recorded, so no price"] });
+    expect(costView(0, 0, 0, "USD", 0, 1)).toEqual({ text: null, estimated: false, notes: ["1 charge has no energy recorded, so no price"], complete: false });
+  });
+  it("shows no zero, and isn't complete, until the charges are known", () => {
+    expect(costView(0, 0, 0, "USD", 0, null)).toEqual({ text: null, estimated: false, notes: [], complete: false });
+    expect(costView(12, 0, 0, "USD", 0, null)).toMatchObject({ complete: false, notes: [] });
+    const c = (o: object) => ({ EnergyAddedKWh: 0, StartSoCPct: 40, EndSoCPct: 80, Cost: 0, ...o }) as Charge;
+    const all = new Map([["lost", c({})], ["free", c({ CostSource: "user" })], ["billed", c({ CostSource: "rivian" })], ["paid", c({ Cost: 9 })], ["metered", c({ EnergyAddedKWh: 30 })], ["failed", c({ EndSoCPct: 40 })]]);
+    expect(unknownCosts([...all.keys()], all)).toBe(1);
+    expect(unknownCosts(["free", "billed", "paid", "metered", "failed"], all)).toBe(0);
+    expect(unknownCosts(["free", "not loaded"], all)).toBeNull();
+    expect(unknownCosts([], new Map())).toBe(0);
   });
   it("marks an estimate, whole or in part, and never writes a tilde", () => {
     const part = costView(40, 15, 1, "USD");

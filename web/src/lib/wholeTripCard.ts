@@ -24,25 +24,29 @@ function planLines(p: WholeTripPlan): ReceiptLine[] {
 }
 
 export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUnit; includeCost: boolean; cost: CostView }): ReceiptModel {
+  let compared = false, legShown = false;
   const lines = t.days.flatMap((d, i): ReceiptLine[] => {
     if (d.miles <= 0) return [];
     // Only a plan the owner confirmed: a likely match may be another trip's.
     const plans = d.plans.filter((p) => p.status === "linked" && p.comparison.status !== "in_progress").flatMap(planLines);
-    return [{ title: `DAY ${i + 1}`, right: near5(d.miles, o.unit), sub: plans.length === 0 && d.plan_status === "none" ? "No plan saved" : "", subRight: "" }, ...plans];
+    // A plan's time and arrival are for its whole leg, so a day that is still on that leg says where they are.
+    const sub = d.plan_status === "none" ? "No plan saved" : d.plan_status === "continues" && legShown ? "Part of the plan above" : "";
+    if (d.plan_status !== "continues") legShown = plans.length > 0;
+    compared ||= plans.length > 0;
+    return [{ title: `DAY ${i + 1}`, right: near5(d.miles, o.unit), sub, subRight: "" }, ...plans];
   });
   const totals = [{ label: "Energy used", value: `${Math.round(t.trip.kwh_used)} kWh` }];
   if (t.charging_min > 0) totals.push({ label: "Charging time", value: time(t.charging_min) });
-  const whole = o.cost.notes.filter((x) => !/estimated$/i.test(x)).length === 0;
   const estimate = !o.cost.estimated ? "" : o.cost.notes[0] === "Estimated" ? " (estimate)" : " (part estimate)";
   const n = t.days.length;
   return {
     head: ["RIVOLT · ROAD TRIP", o.model],
     title: tripDates(t.trip.started_at, t.trip.ended_at),
-    sub: t.in_progress ? "Still on the way" : "Planned and actual",
+    sub: t.in_progress ? "Still on the way" : compared ? "Planned and actual" : "Distance by day",
     sketch: null,
     lines,
     totals,
-    cost: o.includeCost && o.cost.text ? { label: `${whole ? "Charging cost" : "Priced charges"}${estimate}`, value: o.cost.text } : null,
+    cost: o.includeCost && o.cost.text ? { label: `${o.cost.complete ? "Charging cost" : "Priced charges"}${estimate}`, value: o.cost.text } : null,
     big: [near5(t.trip.miles, o.unit), `${n} ${n === 1 ? "day" : "days"}`],
     footer: ["Recorded with Rivolt · rivolt.dev", "Not affiliated with Rivian."],
   };

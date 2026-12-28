@@ -46,17 +46,17 @@ function rule(g: CanvasRenderingContext2D, y: number, dotted = false) {
   g.restore();
 }
 
-// draw lays the receipt out from the top and returns its height; with g null-sized it is also how the height is found.
+// draw lays the receipt out from the top and returns its height; the paper fills the canvas, whatever its height.
 function draw(g: CanvasRenderingContext2D, m: ReceiptModel): number {
   const L = EDGE + PAD;
   const R = W - EDGE - PAD;
   const inner = R - L;
   g.textBaseline = "alphabetic";
   g.fillStyle = "#0a0a0a";
-  g.fillRect(0, 0, W, 6000);
+  g.fillRect(0, 0, W, g.canvas.height);
   let y = EDGE + 100;
   g.fillStyle = PAPER;
-  g.fillRect(EDGE, EDGE, W - 2 * EDGE, 6000);
+  g.fillRect(EDGE, EDGE, W - 2 * EDGE, g.canvas.height);
   g.fillStyle = INK;
   g.font = `700 30px ${MONO}`;
   g.textAlign = "left";
@@ -171,7 +171,7 @@ function draw(g: CanvasRenderingContext2D, m: ReceiptModel): number {
 export function paintReceipt(canvas: HTMLCanvasElement, m: ReceiptModel): boolean {
   const probe = document.createElement("canvas");
   probe.width = W;
-  probe.height = 6000;
+  probe.height = 1; // only measured, never shown
   const pg = probe.getContext("2d");
   const g = canvas.getContext("2d");
   if (!pg || !g) return false;

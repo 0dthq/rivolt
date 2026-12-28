@@ -144,6 +144,44 @@ test("Share makes a card with the planned and actual figures, no place and no co
   if (SHOTS) await file.saveAs(path.join(SHOTS, "card.png"));
 });
 
+test("the card names the truck that made the trip, or none", async ({ page }) => {
+  await setup(page);
+  let owned = [{ id: "a", rivian_vehicle_id: "other-truck", model: "R1S" }, { id: "b", rivian_vehicle_id: VEHICLE_ID, model: "R1T" }];
+  await page.route(/\/api\/vehicles\/owned/, (r) => r.fulfill(j({ vehicles: owned })));
+  const card = page.getByTestId("trip-receipt-canvas");
+  await page.goto("/activity/trips/trip_d1");
+  await page.getByTestId("trip-card-open").click();
+  await expect(card).toHaveAttribute("aria-label", /R1T/);
+  owned = owned.slice(0, 1);
+  await page.reload();
+  await page.getByTestId("trip-card-open").click();
+  await expect(card).toHaveAttribute("aria-label", /ROAD TRIP/);
+  await expect(card).not.toHaveAttribute("aria-label", /R1[ST]/);
+});
+
+test("the charge list fails: no false zero, and the card doesn't call the figure the whole cost", async ({ page }) => {
+  const days = TRIP.days.map((d) => ({ ...d, unpriced_sessions: 0, ...(d.date === "2026-10-04" ? {} : { cost: 20 }) }));
+  await setup(page, true, { ...TRIP, trip: { ...TRIP.trip, unpriced_sessions: 0 }, days });
+  await page.route(/\/api\/charges\?/, (r) => r.fulfill(j({ error: "x" }, 500)));
+  await page.goto("/activity/trips/trip_d1");
+  await expect(page.getByText(/The cost may leave out a charge with no price/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("whole-trip")).not.toContainText("$0.00");
+  await page.getByTestId("trip-card-open").click();
+  await page.getByTestId("trip-card-cost").check();
+  await expect(page.getByTestId("trip-receipt-canvas")).toHaveAttribute("aria-label", /Priced charges/);
+});
+
+test("the card of a very long trip is paper to its end", async ({ page }) => {
+  const one = TRIP.days[0];
+  await setup(page, true, { ...TRIP, days: Array.from({ length: 58 }, () => one) });
+  await page.goto("/activity/trips/trip_d1");
+  await page.getByTestId("trip-card-open").click();
+  const canvas = page.getByTestId("trip-receipt-canvas");
+  await expect.poll(() => canvas.evaluate((c: HTMLCanvasElement) => c.height)).toBeGreaterThan(6000);
+  // A blank spot of the paper, just above the scalloped edge.
+  expect(await canvas.evaluate((c: HTMLCanvasElement) => [...c.getContext("2d")!.getImageData(60, c.height - 80, 1, 1).data])).toEqual([245, 242, 234, 255]);
+});
+
 test("off: no list, no request, and the address is a 404", async ({ page }) => {
   const calls = await setup(page, false);
   await page.goto("/activity");

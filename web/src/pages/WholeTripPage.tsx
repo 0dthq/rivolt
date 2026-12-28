@@ -14,7 +14,7 @@ import { displayTimeZone, durationSeconds } from "../lib/format";
 import { usePreferences, type DistanceUnit } from "../lib/preferences";
 import { proLimitOf, retryUnlessLimit } from "../lib/proLimit";
 import {
-  addedCharge, costUnknown, costView, DIRECTION_COLOR, fetchWholeTrip, hasMeteredEnergy, insightText, minutesText, tripDates, tripDayLabel, tripDistance, troubleTitle,
+  addedCharge, costView, DIRECTION_COLOR, fetchWholeTrip, hasMeteredEnergy, insightText, minutesText, tripDates, tripDayLabel, tripDistance, troubleTitle, unknownCosts,
   type ChargingTrouble, type CostView, type WholeTrip, type WholeTripDay,
 } from "../lib/wholeTrip";
 import { DrivesOverviewMap } from "../map/DrivesOverviewMap";
@@ -47,9 +47,9 @@ function Loaded({ t, unit, back }: { t: WholeTrip; unit: DistanceUnit; back: Rea
   const charges = useMemo(() => new Map((chargesQ.data ?? []).map((c) => [c.ID, c])), [chargesQ.data]);
   const unpriced = new Set(t.insights.filter((i) => i.code === "unpriced").flatMap((i) => i.charge_ids ?? []));
   const foreign = foreignCharges(t);
-  const cost = costView(t.trip.cost, t.days.reduce((s, d) => s + d.estimated_cost, 0), t.trip.unpriced_sessions, t.currency, foreign.size, t.trip.charge_ids.filter((id) => { const c = charges.get(id); return c && costUnknown(c); }).length);
+  const cost = costView(t.trip.cost, t.days.reduce((s, d) => s + d.estimated_cost, 0), t.trip.unpriced_sessions, t.currency, foreign.size, unknownCosts(t.trip.charge_ids, charges));
   const vehicles = useQuery({ queryKey: ["vehicles", "owned"], queryFn: () => backend.listOwnedVehicles(), staleTime: 5 * 60_000 });
-  const model = vehicles.data?.vehicles?.[0]?.model ?? "";
+  const model = vehicles.data?.vehicles?.find((v) => v.rivian_vehicle_id === t.trip.vehicle_id)?.model ?? "";
   const [sharing, setSharing] = useState(false);
   const n = t.days.length;
   return (
@@ -57,7 +57,7 @@ function Loaded({ t, unit, back }: { t: WholeTrip; unit: DistanceUnit; back: Rea
       <PageHeader title={tripDates(t.trip.started_at, t.trip.ended_at)} subtitle={`Road trip, ${n} ${n === 1 ? "day" : "days"}${t.in_progress ? " so far" : ""}`} actions={<span className="flex items-center gap-4"><button type="button" onClick={() => setSharing(true)} data-testid="trip-card-open" className="min-h-11 rounded-md px-2 text-sm text-neutral-300 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300">Share</button>{back}</span>} />
       {sharing && <TripCardSheet trip={t} vehicleModel={model} cost={cost} onClose={() => setSharing(false)} />}
       {t.in_progress && <p role="status" className="text-sm text-neutral-400">Still on the way. The figures are so far.</p>}
-      {(drivesQ.isError || chargesQ.isError) && <p role="status" className="text-xs text-amber-300">Some drives or charges couldn't be loaded, so the map and the lists are incomplete. The totals are not affected.</p>}
+      {(drivesQ.isError || chargesQ.isError) && <p role="status" className="text-xs text-amber-300">Some drives or charges couldn't be loaded, so the map and the lists are incomplete. {chargesQ.isError ? "The cost may leave out a charge with no price." : "The totals are not affected."}</p>}
       {drivesQ.data || drivesQ.isPending ? <TripMap t={t} loading={drivesQ.isPending} drives={drives} charges={charges} /> : null}
       <Totals t={t} unit={unit} cost={cost} />
       <Insights t={t} unit={unit} />
@@ -187,7 +187,7 @@ function Day({ d, t, unit, drives, charges, unpriced, foreign }: { d: WholeTripD
     ...ds.map((x) => ({ at: x.StartedAt, node: <DriveRow key={x.ID} d={x} unit={unit} /> })),
     ...cs.filter((c) => addedCharge(c) || c.Cost > 0).map((x) => ({ at: x.StartedAt, node: <ChargeRow key={x.ID} c={x} unpriced={unpriced.has(x.ID)} /> })),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-  const cost = costView(d.cost, d.estimated_cost, d.unpriced_sessions, t.currency, d.charge_ids.filter((id) => foreign.has(id)).length, cs.filter(costUnknown).length);
+  const cost = costView(d.cost, d.estimated_cost, d.unpriced_sessions, t.currency, d.charge_ids.filter((id) => foreign.has(id)).length, unknownCosts(d.charge_ids, charges));
   const quiet = d.drive_ids.length === 0 && d.charge_ids.length === 0;
   const facts = [
     d.miles > 0 && tripDistance(d.miles, unit),
