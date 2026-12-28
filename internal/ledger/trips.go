@@ -89,10 +89,12 @@ func BuildTrips(in Input, from, to time.Time, loc *time.Location) TripsResponse 
 	out := TripsResponse{Version: Version, TZ: loc.String(), Currency: in.Config.Currency, Trips: []Trip{}}
 	x := indexOwn(in)
 	for i := range x.trips {
-		evs, _ := x.events(i)
-		if t := x.trip(i, evs, in.Config); !t.StartedAt.Before(from) && t.StartedAt.Before(to) {
-			out.Trips = append(out.Trips, t)
+		// By the start that is stored with it: one that began before the period isn't loaded whole.
+		if first, _ := x.trips[i].Span(); first.Before(from) || !first.Before(to) {
+			continue
 		}
+		evs, _ := x.events(i)
+		out.Trips = append(out.Trips, x.trip(i, evs, in.Config))
 	}
 	for _, outing := range outingsOf(in) {
 		if _, own := x.of(outing); own {

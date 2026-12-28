@@ -207,18 +207,77 @@ func TestPickOwn(t *testing.T) {
 	other := in.Drives[2]
 	other.ID, other.VehicleID = "o1", "another"
 	in.Drives = append(in.Drives, dup, other)
-	p := PickOwn(in, []string{"imp", "d1", "d2"}, []string{"ok1"})
+	p := PickOwn(in, "", []string{"imp", "d1", "d2"}, []string{"ok1"})
 	if len(p.Items) != 3 || p.Vehicles != 1 || p.VehicleID != in.Drives[0].VehicleID || p.Unknown != nil || p.TakenBy != nil || p.Items[0].ID != "d1" || p.Items[0].EndedAt != in.Drives[0].EndedAt {
 		t.Errorf("a duplicate: %+v", p)
 	}
-	if p := PickOwn(in, []string{"d1", "nope"}, nil); len(p.Unknown) != 1 || p.Unknown[0] != "drive:nope" {
+	if p := PickOwn(in, "", []string{"d1", "nope"}, nil); len(p.Unknown) != 1 || p.Unknown[0] != "drive:nope" {
 		t.Errorf("unknown: %+v", p)
 	}
-	if p := PickOwn(in, []string{"d1", "o1"}, nil); p.Vehicles != 2 {
+	if p := PickOwn(in, "", []string{"d1", "o1"}, nil); p.Vehicles != 2 {
 		t.Errorf("two trucks: %+v", p)
 	}
 	in.Own = []OwnTrip{ownTrip(in, "a", []string{"d2"}, nil)}
-	if p := PickOwn(in, []string{"d1", "d2"}, nil); p.TakenBy == nil || p.TakenBy.TripID != "own_a" || len(p.Taken) != 1 || p.Taken[0].ID != "d2" {
+	if p := PickOwn(in, "", []string{"d1", "d2"}, nil); p.TakenBy == nil || p.TakenBy.TripID != "own_a" || len(p.Taken) != 1 || p.Taken[0].ID != "d2" {
 		t.Errorf("taken: %+v", p)
+	}
+}
+
+// Only the start that is stored decides the period: a later period, for which the beginning isn't loaded, doesn't list the trip again.
+func TestOwnTrip_ListedInItsOwnPeriodOnly(t *testing.T) {
+	in := wholeTripInput()
+	in.Own = []OwnTrip{ownTrip(in, "a", []string{"d1", "d5"}, nil)}
+	in.Drives = in.Drives[4:]
+	if got := BuildTrips(in, ts("2026-10-06T00:00:00Z"), ts("2026-11-01T00:00:00Z"), chicago).Trips; len(got) != 0 {
+		t.Errorf("listed again: %+v", got)
+	}
+}
+
+// An activity that is gone is a gap like one that was left out.
+func TestOwnTrip_GoneIsAGap(t *testing.T) {
+	in := wholeTripInput()
+	in.Own = []OwnTrip{ownTrip(in, "a", []string{"d1", "d2", "d3", "d4", "d5"}, []string{"ok1"})}
+	in.Drives = slices.DeleteFunc(in.Drives, func(d Drive) bool { return d.ID == "d3" })
+	in.Charges = slices.DeleteFunc(in.Charges, func(c Charge) bool { return c.ID == "hotel" })
+	for i := range in.Drives {
+		if in.Drives[i].ID == "d4" {
+			in.Drives[i].StartSoC = f(20)
+		}
+	}
+	w := buildOwn(t, in, "a")
+	if !w.Own.Gaps || w.Own.MissingDrives != 1 || !w.Own.GapBefore["d4"] || !w.Own.GapBefore["d2"] || w.Own.GapBefore["d5"] != true {
+		t.Errorf("own = %+v", w.Own) // d2 and d5 follow plug-ins that were left out
+	}
+	if len(w.Days) != 2 {
+		t.Errorf("days = %+v", w.Days)
+	}
+	for _, i := range w.Insights {
+		if i.Code == "parked_loss" {
+			t.Errorf("parked loss across a drive that is gone: %+v", i)
+		}
+	}
+}
+
+// Whatever a trip's page shows can be saved as that trip, and what another one shows can't.
+func TestPickOwn_AgreesWithThePages(t *testing.T) {
+	in := wholeTripInput()
+	a, b := ownTrip(in, "a", []string{"d1", "d2"}, nil), ownTrip(in, "b", []string{"d3"}, nil)
+	first := a.Items[0]
+	b.Items = append(b.Items, OwnItem{KindDrive, "piece", first.EndedAt.Add(-20 * time.Minute), first.EndedAt})
+	in.Own = []OwnTrip{b, a}
+	w := buildOwn(t, in, "a")
+	if p := PickOwn(in, "a", w.Trip.DriveIDs, w.Trip.ChargeIDs); p.TakenBy != nil || len(p.Items) != 2 {
+		t.Errorf("a as shown: %+v", p)
+	}
+	if p := PickOwn(in, "b", []string{"d1", "d3"}, nil); p.TakenBy == nil || p.TakenBy.TripID != "own_a" {
+		t.Errorf("b with a's drive: %+v", p)
+	}
+	// The trip that stored the row's very id has it, not one that stored a duplicate of it: the stored key allows one.
+	dup := in.Drives[0]
+	dup.ID, dup.Source = "imp", "electrafi_import"
+	in.Drives = append(in.Drives, dup)
+	in.Own = []OwnTrip{{ID: "old", VehicleID: a.VehicleID, Items: []OwnItem{{KindDrive, "imp", dup.StartedAt, dup.EndedAt}}}, a}
+	if p := PickOwn(in, "old", []string{"imp"}, nil); p.TakenBy == nil || p.TakenBy.TripID != "own_a" {
+		t.Errorf("a duplicate: %+v", p)
 	}
 }

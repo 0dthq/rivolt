@@ -291,7 +291,7 @@ func (a *wholeTripAPI) get(uid uuid.UUID, w http.ResponseWriter, r *http.Request
 			return
 		}
 		with := in
-		with.Own = own
+		with.Own = ownInWindow(r.Context(), own)
 		trip.ReplacedBy = ledger.OwnTripOf(with, trip.Trip)
 	}
 	if a.ledger.tripNames != nil && !trip.Trip.Own {

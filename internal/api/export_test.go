@@ -83,7 +83,7 @@ func TestExportZip_ContentsAndEffectiveColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := readZip(t, buf.Bytes())
-	for _, name := range []string{"README.txt", "charges.csv", "drives.csv", "trips.csv", "rivian_receipts.csv", "saved_trips.json", "trip_names.json", "own_trips.json", "drive_recaps.json", "drive_analyses.json", "milestones.json", "iphone_devices.json", "drive_weather.json", "drive_weather_series.json", "settings.json", "vehicles.json", "export.json"} {
+	for _, name := range []string{"README.txt", "charges.csv", "drives.csv", "trips.csv", "rivian_receipts.csv", "saved_trips.json", "trip_names.json", "drive_recaps.json", "drive_analyses.json", "milestones.json", "iphone_devices.json", "drive_weather.json", "drive_weather_series.json", "settings.json", "vehicles.json", "export.json"} {
 		if _, ok := files[name]; !ok {
 			t.Errorf("missing %s", name)
 		}
@@ -288,5 +288,34 @@ func TestCSVText(t *testing.T) {
 		if got := csvText(in); got != want {
 			t.Errorf("csvText(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// Own road trips are in the export of an account that has any, and nothing speaks of them in one that hasn't.
+func TestExport_OwnTrips(t *testing.T) {
+	files := func(e exportData) (map[string]string, string) {
+		var z, j bytes.Buffer
+		if err := writeExportZip(&z, e); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeExportJSON(&j, e); err != nil {
+			t.Fatal(err)
+		}
+		return readZip(t, z.Bytes()), j.String()
+	}
+	e := sampleExport()
+	none, doc := files(e)
+	for name, body := range none {
+		if name == "own_trips.json" || strings.Contains(body, "own_trips") {
+			t.Errorf("%s speaks of own trips", name)
+		}
+	}
+	if strings.Contains(doc, "own_trips") {
+		t.Error("the JSON speaks of own trips")
+	}
+	e.OwnTrips = []ledger.OwnTrip{{ID: "x", Title: "Lake again"}}
+	some, doc := files(e)
+	if !strings.Contains(some["own_trips.json"], "Lake again") || !strings.Contains(some["README.txt"], "own_trips.json") || !strings.Contains(some["export.json"], `"own_trips": 1`) || !strings.Contains(doc, "Lake again") {
+		t.Errorf("own trips are missing: %v", some["export.json"])
 	}
 }

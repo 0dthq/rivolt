@@ -54,8 +54,8 @@ func (t OwnTrip) Span() (from, to time.Time) {
 type OwnTripRef struct {
 	TripID    string    `json:"trip_id"`
 	Name      string    `json:"name,omitempty"`
-	StartedAt time.Time `json:"started_at"`
-	EndedAt   time.Time `json:"ended_at"`
+	StartedAt time.Time `json:"started_at,omitzero"`
+	EndedAt   time.Time `json:"ended_at,omitzero"`
 }
 
 func (t OwnTrip) ref() OwnTripRef {
@@ -68,8 +68,10 @@ type OwnTripInfo struct {
 	// MissingDrives and MissingCharges are picked activities that are no longer in the history.
 	MissingDrives  int `json:"missing_drives"`
 	MissingCharges int `json:"missing_charges"`
-	// Gaps: the truck did something between the picked activities that isn't in the trip.
+	// Gaps: the truck did something between the picked activities that isn't in the trip, a picked one that is gone included.
 	Gaps bool `json:"gaps"`
+	// GapBefore holds the ids of the trip's drives with such a gap between the drive before and them: that isn't one stop.
+	GapBefore map[string]bool `json:"-"`
 }
 
 func eventKey(e tripEvent) string {
@@ -84,20 +86,23 @@ type ownIndex struct {
 	trips   []OwnTrip
 	byVeh   map[string][]tripEvent
 	owner   map[string]int // eventKey -> index in trips
-	missing []OwnTripInfo  // per trip; Gaps is set by whoever looks at one trip
+	missing []OwnTripInfo  // per trip; the gaps are set by whoever looks at one trip
+	gone    [][]OwnItem    // per trip, the activities missing counts, by time
 }
 
 type vehicleKind struct{ vehicle, kind string }
 
 // indexOwn finds the rows each picked activity stands for now: the row with its id (or the one that row is a duplicate of), and every row of the
-// same kind whose time is mostly inside the picked stretch, or covers most of it. A row two trips claim goes to the one that picked it by id, then
-// to the one covering more of it, then to the older trip.
+// same kind whose time is mostly inside the picked stretch, or covers most of it. A row two trips claim goes to the one that stored its very id
+// (at most one can: own_trip_items' primary key), then to the one that stored a duplicate's, then to the one covering more of it, then to the
+// older trip.
 func indexOwn(in Input) ownIndex {
-	_, byVeh, dup := eventsByVehicle(in)
-	x := ownIndex{trips: in.Own, byVeh: byVeh, owner: map[string]int{}, missing: make([]OwnTripInfo, len(in.Own))}
+	x := ownIndex{trips: in.Own, owner: map[string]int{}, missing: make([]OwnTripInfo, len(in.Own)), gone: make([][]OwnItem, len(in.Own))}
 	if len(in.Own) == 0 {
 		return x
 	}
+	_, byVeh, dup := eventsByVehicle(in)
+	x.byVeh = byVeh
 	rows := map[vehicleKind][]tripEvent{}
 	at := map[string]tripEvent{}
 	for v, evs := range byVeh {
@@ -110,14 +115,15 @@ func indexOwn(in Input) ownIndex {
 			at[v+"/"+eventKey(e)] = e
 		}
 	}
+	const byTime, byDuplicate, byID = 0, 1, 2
 	type claim struct {
-		byID bool
-		d    time.Duration
+		how int
+		d   time.Duration
 	}
 	best := map[string]claim{}
 	take := func(trip int, e tripEvent, c claim) {
 		k := eventKey(e)
-		if b, ok := best[k]; ok && (b.byID && !c.byID || b.byID == c.byID && b.d >= c.d) {
+		if b, ok := best[k]; ok && (b.how > c.how || b.how == c.how && b.d >= c.d) {
 			return
 		}
 		best[k], x.owner[k] = c, trip
@@ -125,13 +131,13 @@ func indexOwn(in Input) ownIndex {
 	for i, t := range in.Own {
 		for _, it := range t.Items {
 			found := false
-			id := it.ID
+			id, how := it.ID, byID
 			if w := dup[it.Kind+":"+id]; w != "" {
-				id = w
+				id, how = w, byDuplicate
 			}
 			if e, ok := at[t.VehicleID+"/"+it.Kind+":"+id]; ok {
 				found = true
-				take(i, e, claim{byID: true, d: overlap(e, it)})
+				take(i, e, claim{how: how, d: overlap(e, it)})
 			}
 			// Rows of one kind never overlap each other, so their ends are in order too.
 			rs := rows[vehicleKind{t.VehicleID, it.Kind}]
@@ -139,17 +145,20 @@ func indexOwn(in Input) ownIndex {
 				d := overlap(rs[j], it)
 				if d > 0 && (2*d > it.EndedAt.Sub(it.StartedAt) || 2*d > rs[j].end.Sub(rs[j].start)) {
 					found = true
-					take(i, rs[j], claim{d: d})
+					take(i, rs[j], claim{how: byTime, d: d})
 				}
 			}
-			switch {
-			case found:
-			case it.Kind == KindDrive:
+			if found {
+				continue
+			}
+			x.gone[i] = append(x.gone[i], it)
+			if it.Kind == KindDrive {
 				x.missing[i].MissingDrives++
-			default:
+			} else {
 				x.missing[i].MissingCharges++
 			}
 		}
+		sort.SliceStable(x.gone[i], func(a, b int) bool { return x.gone[i][a].StartedAt.Before(x.gone[i][b].StartedAt) })
 	}
 	return x
 }
@@ -165,10 +174,14 @@ func overlap(e tripEvent, it OwnItem) time.Duration {
 	return max(0, to.Sub(from))
 }
 
-// events are the trip's rows in time order. broken[i]: the truck did something that isn't in the trip between events i-1 and i.
+// events are the trip's rows in time order. broken[i]: between events i-1 and i the truck did something that isn't in the trip, or that was and is
+// no longer in the history.
 func (x ownIndex) events(i int) (evs []tripEvent, broken []bool) {
-	other := false
+	other, gone := false, x.gone[i]
 	for _, e := range x.byVeh[x.trips[i].VehicleID] {
+		for len(gone) > 0 && gone[0].StartedAt.Before(e.start) {
+			other, gone = true, gone[1:]
+		}
 		if o, ok := x.owner[eventKey(e)]; !ok || o != i {
 			other = true
 			continue
@@ -214,8 +227,14 @@ func BuildOwnTrip(in Input, tripID string, loc *time.Location) (WholeTrip, bool)
 		}
 		evs, broken := x.events(i)
 		info := x.missing[i]
-		for _, b := range broken {
+		info.GapBefore = map[string]bool{}
+		cut := false
+		for n, b := range broken {
 			info.Gaps = info.Gaps || b
+			cut = cut || b
+			if d := evs[n].drive; d != nil {
+				info.GapBefore[d.ID], cut = cut, false
+			}
 		}
 		w := WholeTrip{Version: Version, TZ: loc.String(), Currency: in.Config.Currency, Trip: x.trip(i, evs, in.Config), Own: &info,
 			Directions: ownDirections(evs, in.Config.Home, info), Days: tripDays(evs, in.Config, loc, broken), Insights: []TripInsight{}, Trouble: []ChargingTrouble{}}
@@ -293,13 +312,14 @@ type OwnPick struct {
 	Unknown []string
 	// Vehicles is how many trucks the choice spans.
 	Vehicles int
-	// Taken are the picked activities that belong to another own trip (in.Own), and TakenBy the first such trip.
+	// Taken are the picked activities another own trip shows, and TakenBy the first such trip.
 	Taken   []OwnItem
 	TakenBy *OwnTripRef
 }
 
-// PickOwn turns picked ids into what is stored. A duplicate stands for the row it duplicates. in.Own must not hold the trip being changed.
-func PickOwn(in Input, driveIDs, chargeIDs []string) OwnPick {
+// PickOwn turns picked ids into what is stored. A duplicate stands for the row it duplicates. in.Own holds every own trip near them, the one being
+// changed (its id is self; "" for a new trip) included: what is taken is decided as the pages decide it, so a trip can be saved as its page shows it.
+func PickOwn(in Input, self string, driveIDs, chargeIDs []string) OwnPick {
 	_, byVeh, dup := eventsByVehicle(in)
 	x := indexOwn(in)
 	want := map[string]bool{}
@@ -331,7 +351,7 @@ func PickOwn(in Input, driveIDs, chargeIDs []string) OwnPick {
 				it.ID = e.charge.ID
 			}
 			p.Items = append(p.Items, it)
-			if i, ok := x.owner[k]; ok {
+			if i, ok := x.owner[k]; ok && x.trips[i].ID != self {
 				p.Taken = append(p.Taken, it)
 				if p.TakenBy == nil {
 					r := x.trips[i].ref()

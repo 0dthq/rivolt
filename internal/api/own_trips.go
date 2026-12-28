@@ -93,28 +93,36 @@ func queryOwnTrips(ctx context.Context, d rowQuerier, fn func(ledger.OwnTrip) er
 	return nil
 }
 
-// putOwnTrip stores the trip as it is given: its title, its truck and exactly these activities.
-func putOwnTrip(ctx context.Context, tx *sql.Tx, uid uuid.UUID, t ledger.OwnTrip) error {
+// ownInWindow leaves out the trips that began before the history the plan shows: they can't be opened, so they don't stand in for anything either.
+func ownInWindow(ctx context.Context, own []ledger.OwnTrip) []ledger.OwnTrip {
+	return slices.DeleteFunc(own, func(t ledger.OwnTrip) bool { from, _ := t.Span(); return !histwin.Allows(ctx, from) })
+}
+
+// putOwnTrip stores the trip as it is given: its title, its truck and these activities, except those another own trip has. stored is how many.
+func putOwnTrip(ctx context.Context, tx *sql.Tx, uid uuid.UUID, t ledger.OwnTrip) (stored int, err error) {
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO own_trips (user_id, id, vehicle_id, title, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6)
 		ON CONFLICT (user_id, id) DO UPDATE SET vehicle_id = EXCLUDED.vehicle_id, title = EXCLUDED.title, updated_at = EXCLUDED.updated_at`,
 		uid, t.ID, t.VehicleID, t.Title, t.CreatedAt, t.UpdatedAt); err != nil {
-		return err
+		return 0, err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM own_trip_items WHERE user_id = $1 AND trip_id = $2`, uid, t.ID); err != nil {
-		return err
+		return 0, err
 	}
 	items, err := json.Marshal(t.Items)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	// An activity another trip already has stays with that one: the caller checked, except on a restore.
-	_, err = tx.ExecContext(ctx, `
+	res, err := tx.ExecContext(ctx, `
 		INSERT INTO own_trip_items (user_id, vehicle_id, kind, activity_id, trip_id, started_at, ended_at)
 		SELECT $1, $2, x.kind, x.id, $3, x.started_at, x.ended_at
 		  FROM jsonb_to_recordset($4::jsonb) AS x(kind text, id text, started_at timestamptz, ended_at timestamptz)
 		ON CONFLICT DO NOTHING`, uid, t.VehicleID, t.ID, string(items))
-	return err
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
 }
 
 // inOwnTripTx runs fn with the account's own trips to itself, whichever pod another request is on: two saves at once must not both take an activity.
@@ -133,14 +141,23 @@ func inOwnTripTx(ctx context.Context, d *sql.DB, uid uuid.UUID, fn func(*sql.Tx)
 	return tx.Commit()
 }
 
-// restoreOwnTrip is the restore side. A trip whose every activity belongs to another trip in the account now isn't brought back.
+// restoreOwnTrip is the restore side: the backup's version of a trip replaces the one in the account, as a restored name does. When all of the backup's
+// activities belong to another trip by now nothing is written, so a trip that is still there keeps what it has.
 func restoreOwnTrip(ctx context.Context, d *sql.DB, uid uuid.UUID, t ledger.OwnTrip) error {
 	return inOwnTripTx(ctx, d, uid, func(tx *sql.Tx) error {
-		if err := putOwnTrip(ctx, tx, uid, t); err != nil {
+		items, err := json.Marshal(t.Items)
+		if err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM own_trips t WHERE t.user_id = $1 AND t.id = $2
-			AND NOT EXISTS (SELECT 1 FROM own_trip_items i WHERE i.user_id = t.user_id AND i.trip_id = t.id)`, uid, t.ID)
+		var free bool
+		if err := tx.QueryRowContext(ctx, `
+			SELECT EXISTS (SELECT 1 FROM jsonb_to_recordset($4::jsonb) AS x(kind text, id text)
+			                WHERE NOT EXISTS (SELECT 1 FROM own_trip_items i WHERE i.user_id = $1 AND i.vehicle_id = $3 AND i.kind = x.kind
+			                                     AND i.activity_id = x.id AND i.trip_id <> $2))`,
+			uid, t.ID, t.VehicleID, string(items)).Scan(&free); err != nil || !free {
+			return err
+		}
+		_, err = putOwnTrip(ctx, tx, uid, t)
 		return err
 	})
 }
@@ -148,10 +165,11 @@ func restoreOwnTrip(ctx context.Context, d *sql.DB, uid uuid.UUID, t ledger.OwnT
 // validOwnTrip reports whether a backup's own trip is one this app could have stored, and cleans its title.
 func validOwnTrip(t *ledger.OwnTrip) bool {
 	title, ok := cleanTripName(t.Title)
-	if _, err := uuid.Parse(t.ID); err != nil || !ok || t.VehicleID == "" || len(t.Items) == 0 || len(t.Items) > maxOwnTripItems {
+	id, err := uuid.Parse(t.ID)
+	if err != nil || !ok || t.VehicleID == "" || len(t.Items) == 0 || len(t.Items) > maxOwnTripItems {
 		return false
 	}
-	t.Title = title
+	t.Title, t.ID = title, id.String() // one spelling: Postgres doesn't take every form uuid.Parse does
 	for _, it := range t.Items {
 		if it.Kind != ledger.KindDrive && it.Kind != ledger.KindCharge || !validDriveID(it.ID) || it.EndedAt.Before(it.StartedAt) {
 			return false
@@ -167,11 +185,15 @@ func renameOwnTrip(ctx context.Context, d *sql.DB, uid, id uuid.UUID, title stri
 }
 
 func deleteOwnTrip(ctx context.Context, d *sql.DB, uid, id uuid.UUID) (bool, error) {
-	res, err := d.ExecContext(ctx, `DELETE FROM own_trips WHERE user_id = $1 AND id = $2`, uid, id)
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
+	var n int64
+	err := inOwnTripTx(ctx, d, uid, func(tx *sql.Tx) error { // not in the middle of a save, which would bring it back
+		res, err := tx.ExecContext(ctx, `DELETE FROM own_trips WHERE user_id = $1 AND id = $2`, uid, id)
+		if err != nil {
+			return err
+		}
+		n, err = res.RowsAffected()
+		return err
+	})
 	return n > 0, err
 }
 
@@ -297,17 +319,20 @@ func (a ownTripsAPI) save(uid, id uuid.UUID, create bool, w http.ResponseWriter,
 				return err
 			}
 		}
-		others, err := ownTripsIn(ctx, tx, uid, "", from.Add(-ledger.OwnTripPad), to.Add(ledger.OwnTripPad))
+		own, err := ownTripsIn(ctx, tx, uid, "", from.Add(-ledger.OwnTripPad), to.Add(ledger.OwnTripPad))
 		if err != nil {
 			return err
 		}
-		others = slices.DeleteFunc(others, func(t ledger.OwnTrip) bool { return t.ID == trip.ID })
-		pick = ledger.PickOwn(ledger.Input{Charges: cs, Drives: ds, Own: others}, body.DriveIDs, body.ChargeIDs)
+		pick = ledger.PickOwn(ledger.Input{Charges: cs, Drives: ds, Own: own}, trip.ID, body.DriveIDs, body.ChargeIDs)
 		if len(pick.Unknown) > 0 || pick.Vehicles != 1 || pick.TakenBy != nil {
 			return errOwnPick
 		}
 		trip.VehicleID, trip.Items = pick.VehicleID, pick.Items
-		return putOwnTrip(ctx, tx, uid, trip)
+		n, err := putOwnTrip(ctx, tx, uid, trip)
+		if err == nil && n != len(trip.Items) {
+			err = fmt.Errorf("own trip: stored %d of %d activities", n, len(trip.Items)) // never a trip with less than was picked
+		}
+		return err
 	})
 	switch {
 	case gone:
@@ -315,6 +340,9 @@ func (a ownTripsAPI) save(uid, id uuid.UUID, create bool, w http.ResponseWriter,
 	case errors.Is(err, errOwnPick) && len(pick.Unknown) > 0:
 		http.Error(w, "some of these drives or charges aren't in your history any more", http.StatusBadRequest)
 	case errors.Is(err, errOwnPick) && pick.TakenBy != nil:
+		if !histwin.Allows(ctx, pick.TakenBy.StartedAt) {
+			pick.TakenBy = &ledger.OwnTripRef{TripID: pick.TakenBy.TripID} // its name and dates are outside the history the plan shows
+		}
 		out := ownTripTaken{Error: "in_another_trip", Trip: pick.TakenBy, DriveIDs: []string{}, ChargeIDs: []string{}}
 		for _, it := range pick.Taken {
 			if it.Kind == ledger.KindDrive {

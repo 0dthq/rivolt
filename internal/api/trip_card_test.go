@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -218,4 +219,66 @@ func decodePolyline6(s string) [][2]float64 {
 		out = append(out, [2]float64{float64(lat) / 1e6, float64(lon) / 1e6})
 	}
 	return out
+}
+
+// An own trip that leaves out a short drive from the charger to a house: the house isn't part of the charging stop, so the line stays away from it
+// and the charger beside it isn't named.
+func TestTripCardOwnTripWithAGap(t *testing.T) {
+	const house = 31.5036
+	f := func(v float64) *float64 { return &v }
+	card := func(pick ...string) (near float64, stops []tripCardStop) {
+		a := cardFixture()
+		load, routes := a.ledger.load, a.routes
+		a.ledger.load = func(ctx context.Context, u uuid.UUID, v string, from, to time.Time) ([]ledger.Charge, []ledger.Drive, error) {
+			cs, ds, err := load(ctx, u, v, from, to)
+			hop, on := ds[1], ds[1]
+			hop.ID, hop.EndedAt, hop.EndLat = "hop", hop.StartedAt.Add(5*time.Minute), f(house)
+			on.StartedAt, on.EndedAt, on.StartLat = on.StartedAt.Add(90*time.Minute), on.EndedAt.Add(90*time.Minute), f(house)
+			return cs[:1], []ledger.Drive{ds[0], hop, on, ds[2]}, err
+		}
+		a.routes = func(ctx context.Context, u uuid.UUID, ids []string) (map[string]string, error) {
+			out, err := routes(ctx, u, ids)
+			var line [][2]float64
+			for i := range 301 {
+				line = append(line, [2]float64{house + (33-house)*float64(i)/300, -97})
+			}
+			out["hop"], out["d2"] = drives.EncodeRoute([][2]float64{{31.5, -97}, {house, -97}}), drives.EncodeRoute(line)
+			return out, err
+		}
+		id := uuid.New()
+		cs, ds, _ := a.ledger.load(context.Background(), id, "", time.Time{}, time.Time{})
+		own := ledger.OwnTrip{ID: id.String(), VehicleID: "veh-1", Items: []ledger.OwnItem{{Kind: ledger.KindCharge, ID: cs[0].ID, StartedAt: cs[0].StartedAt, EndedAt: cs[0].EndedAt}}}
+		for _, d := range ds {
+			if slices.Contains(pick, d.ID) {
+				own.Items = append(own.Items, ledger.OwnItem{Kind: ledger.KindDrive, ID: d.ID, StartedAt: d.StartedAt, EndedAt: d.EndedAt})
+			}
+		}
+		a.own = func(context.Context, uuid.UUID, uuid.UUID) (ledger.OwnTrip, error) { return own, nil }
+		r := chi.NewRouter()
+		r.Get("/api/ledger/trips/{id}/card", func(w http.ResponseWriter, r *http.Request) { a.card(uuid.New(), w, r) })
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest("GET", "/api/ledger/trips/own_"+id.String()+"/card", nil))
+		var out tripCard
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Segments) == 0 {
+			t.Fatalf("%v: %d %s", pick, rec.Code, rec.Body)
+		}
+		near = 1e9
+		for _, s := range out.Segments {
+			for _, p := range decodePolyline6(s) {
+				near = min(near, tripshare.DistM(p[0], p[1], house, -97))
+			}
+		}
+		return near, out.Stops
+	}
+	for _, pick := range [][]string{{"d1", "hop", "d2", "d3"}, {"d1", "d2", "d3"}} {
+		near, stops := card(pick...)
+		if near < tripshare.MinCutM {
+			t.Errorf("%v: the line comes within %.0f m of the house", pick, near)
+		}
+		for _, s := range stops {
+			if strings.Contains(s.Name, "Midway") {
+				t.Errorf("%v: the charger beside the house is named: %+v", pick, stops)
+			}
+		}
+	}
 }

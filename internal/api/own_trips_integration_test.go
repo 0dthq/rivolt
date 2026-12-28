@@ -210,6 +210,42 @@ func TestOwnTrips(t *testing.T) {
 		t.Error("a drive or charge changed")
 	}
 
+	// A trip that began before the window doesn't stand in for anything in it, and a choice it holds is refused without its name.
+	long := idIn(want(a, "POST", "/trips", `{"title":"Long","drive_ids":["d1","d3"]}`, 201, "own_"))
+	later := "/trips?from=" + base.AddDate(0, 0, 2).Format("2006-01-02") + "&to=" + base.AddDate(0, 0, 10).Format("2006-01-02")
+	want(a, "GET", later, "", 200, `"trips":[]`)
+	window = base.AddDate(0, 0, 2)
+	want(a, "GET", later, "", 200, `"trips":[]`)
+	if out := want(a, "POST", "/trips", `{"title":"x","drive_ids":["d3"]}`, 409, long); strings.Contains(out, "Long") || strings.Contains(out, "started_at") {
+		t.Fatalf("says too much: %s", out)
+	}
+	window = time.Time{}
+
+	// A backup from before: its version replaces the trip, but never empties one, and an odd id is stored in one spelling.
+	at := func(day int) time.Time { return base.AddDate(0, 0, day) }
+	back := func(id, title string, it ...string) {
+		t.Helper()
+		v := ledger.OwnTrip{ID: id, VehicleID: "rv-own", Title: title, CreatedAt: base, UpdatedAt: base}
+		for i, x := range it {
+			v.Items = append(v.Items, ledger.OwnItem{Kind: ledger.KindDrive, ID: x, StartedAt: at(i), EndedAt: at(i).Add(time.Hour)})
+		}
+		if !validOwnTrip(&v) {
+			t.Fatalf("not valid: %+v", v)
+		}
+		if err := restoreOwnTrip(ctx, pool, a, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	back(strings.TrimPrefix(long, "own_"), "Emptied", "d2") // d2 is in "race" now
+	want(a, "GET", "/trips/"+long, "", 200, `"Long"`)
+	back(strings.TrimPrefix(long, "own_"), "Older", "d1", "d2")
+	if err := json.Unmarshal([]byte(want(a, "GET", "/trips/"+long, "", 200, `"Older"`)), &w); err != nil || !slices.Equal(w.Trip.DriveIDs, []string{"d1"}) {
+		t.Fatalf("restored: %v %+v", err, w.Trip)
+	}
+	odd := uuid.NewString()
+	back("urn:uuid:"+odd, "Odd", "d3")
+	want(a, "GET", "/trips/own_"+odd, "", 200, `"Odd"`)
+
 	// The account goes, and its trips with it.
 	if _, err := pool.ExecContext(ctx, `DELETE FROM users WHERE id = $1`, a); err != nil {
 		t.Fatal(err)
