@@ -48,6 +48,12 @@ describe("tripStops", () => {
     expect(names({ start: e(9), end: e(10, "Lake") }, 9, 10)).toEqual(["Start", "Lake"]);
     expect(names({ start: e(8), end: e(9), overnight: night }, 8, 9.5)).toEqual([]);
   });
+  it("has nothing to send for a saved day without a start or an end", () => {
+    const e = { latitude: 1, longitude: 1 };
+    const none = null as unknown as undefined; // as JSON may hold it
+    for (const d of [{ end: e }, { start: e }, { start: none, end: e }, { start: e, end: none }, {}])
+      expect(tripStops(route(wp("", 1, 1), wp("", 1, 1)), dayPlaces(d))).toEqual([]);
+  });
 });
 
 describe("tripToSend", () => {

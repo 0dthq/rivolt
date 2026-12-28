@@ -75,7 +75,9 @@ export function tripStops(route: Pick<TripRoute, "Waypoints">, places: Place[]):
 }
 
 // dayPlaces are the places one day was planned with, as the planner answered them. A day that ends at a night is named after the night.
-export function dayPlaces(d: Pick<TripPlanMultidayDay, "start" | "vias" | "end" | "overnight">): Place[] {
+// A saved trip can hold a day without a start or an end: it has no places, so tripStops gives nothing to send.
+export function dayPlaces(d: Partial<Pick<TripPlanMultidayDay, "start" | "vias" | "end" | "overnight">>): Place[] {
+  if (!d.start || !d.end) return [];
   const p = (e: TripPlanMultidayDay["end"], label?: string): Place => ({ lat: e.latitude, lon: e.longitude, label: label || e.label || "" });
   return [p(d.start), ...(d.vias ?? []).map((v) => p(v)), p(d.end, d.overnight?.name)];
 }
