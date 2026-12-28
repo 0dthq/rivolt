@@ -658,13 +658,13 @@ struct PlanVsActualPart: View {
             Text("Trip in progress. We'll compare when you're home.").themeText(.value, color: Theme.textSecondary)
         case .suggested:
             Text(PlanVsActualLogic.question(top)).themeText(.value, color: Theme.textPrimary)
-            if let c = part.comparison { Figures(comparison: c, candidateMiles: top?.miles) }
+            if let c = part.comparison { PlanVsActualFigures(comparison: c, candidateMiles: top?.miles) }
             if let id = top?.tripId {
                 Button("Confirm") { act(id, true) }.buttonStyle(ThemeSecondaryButtonStyle()).disabled(busy)
                 Button("Not this trip") { act(id, false) }.buttonStyle(ThemeSecondaryButtonStyle()).disabled(busy)
             }
         case .linkedFull, .linkedPartial:
-            if let c = part.comparison { Figures(comparison: c, candidateMiles: nil) }
+            if let c = part.comparison { PlanVsActualFigures(comparison: c, candidateMiles: nil) }
             if part.link?.linkStale == true {
                 Text("This match was re-found after your data changed; check it still looks right.").themeText(.subline, color: Theme.textSecondary)
             }
@@ -673,7 +673,8 @@ struct PlanVsActualPart: View {
     }
 }
 
-private struct Figures: View {
+/// Planned against actual, line by line: under a saved trip, and beside a road trip's day.
+struct PlanVsActualFigures: View {
     let comparison: PlanVsActual.Comparison
     let candidateMiles: Double?
 

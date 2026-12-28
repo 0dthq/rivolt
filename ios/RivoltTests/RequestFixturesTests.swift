@@ -38,6 +38,7 @@ final class RequestFixturesTests: XCTestCase {
             ("r2_month", R2MonthBody(month: "2027-03", timezone: "America/Los_Angeles")),
             ("r2_month_delete", R2MonthBody(month: nil, timezone: "America/Los_Angeles")),
             ("receipts_put", ReceiptsBody(optIn: true)),
+            ("trip_name", TripNameBody(name: "North loop")),
             ("passkey_label", PasskeyLabelBody(label: "Work phone")),
             ("apply_rate", ApplyRateBody(networkSlug: "example-network")),
             ("stepup_begin", APIClient.StepUpBody(purpose: StepUpAction.export.rawValue, codeChallenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")),
