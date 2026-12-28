@@ -338,7 +338,9 @@ while you sleep.
   can't tell which Superchargers are open to a Rivian. A multi-day plan
   arrives with enough charge to reach the backup, with about 5% left, or
   says that it does not. If the hotel charger does not work, a saved
-  trip can plan the next day again by way of the backup.
+  trip can plan the next day again from the backup. A place where
+  you fast charged yourself is named too, with the date. Only you see
+  that. A saved trip can keep the place, but not the date.
   This is off until you add
   `hotel_backup` to `RIVOLT_DESIGN_PREVIEW`, or to
   `liveKeys.designPreview` in the Helm chart.

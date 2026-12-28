@@ -60,7 +60,7 @@ describe("MultidayResult", () => {
     expect(line({ charger: far, within_km: 48 })).toBe("This charger isn't confirmed. Backup: Mill Road Supercharger in Example City, NE, 20 mi away (NACS adapter needed).");
     expect(line({ charger: far, within_km: 48 }, false)).toBe("This charger isn't confirmed. Backup: Mill Road Supercharger in Example City, NE, 20 mi away.");
     expect(line({ charger: { name: "Example City, NE - Tesla Supercharger", distance_m: 90 }, within_km: 48 })).toBe("This charger isn't confirmed. Backup: Example City Supercharger, right next to it.");
-    expect(line({ charger: { distance_m: 16_093 }, within_km: 48 })).toBe("This charger isn't confirmed. Backup: a fast charger, 10 mi away.");
+    expect(line({ charger: { entity_id: "x", distance_m: 16_093 }, within_km: 48 })).toBe("This charger isn't confirmed. Backup: a fast charger, 10 mi away.");
     expect(line({ charger: null, within_km: 48 })).toBe("This charger isn't confirmed. No fast charger is listed within 30 mi.");
     expect(line({ charger: null, within_km: 48, tesla_charger: true })).toBe("Tesla charger: may not work with a Rivian, even with an adapter. No fast charger is listed within 30 mi.");
     expect(line({ charger: null, within_km: 48, tesla_charger: true }, false)).toBe("Tesla charger: may not work with a Rivian. No fast charger is listed within 30 mi.");

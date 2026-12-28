@@ -28,7 +28,8 @@ import { multiDayFirst, suggestedTripName, tripSubtitle, tripTag } from "../plan
 import { isAIOff, useAIConsent } from "../lib/aiConsent";
 import { SaveTripBar } from "../plan/SaveTripBar";
 import { SendToTruck } from "../plan/SendToTruck";
-import { dayPlaces, plannedTripOf, rememberPlanned, routesOfDays, tripStops, tripToSend } from "../plan/sendTrip";
+import { dayPlaces, plannedTripOf, rememberPlanned, routesOfDays, tripStops, tripToSend, withBackupStop } from "../plan/sendTrip";
+import { backupStart } from "../plan/replan";
 import { MultidayResult } from "../plan/MultidayResult";
 import { REPLAN_KEY, ReplanFromHere } from "../plan/ReplanFromHere";
 import { ProNote, ProTag } from "../components/ProTag";
@@ -458,7 +459,11 @@ export default function TripPlanPage() {
     const made = plannedTripOf(route);
     if (!made) return null;
     const planned = { ...made, avoidAdapter: needsAdapter && made.avoidAdapter };
-    const trip = tripToSend(tripStops(route, dayOf ? dayPlaces(dayOf) : planned.places), planned);
+    const before = dayOf && multiday?.days.find((d) => d.index === dayOf.index - 1);
+    const backup = before && backupStart(before, dayOf);
+    const stops = tripStops(route, dayOf ? dayPlaces(dayOf) : planned.places);
+    const night = before && dayPlaces(before).pop();
+    const trip = tripToSend(backup && night ? withBackupStop(stops, night, { lat: backup.lat, lon: backup.lon, label: backup.name }) : stops, planned);
     return <SendToTruck key={JSON.stringify(trip)} vehicleID={firstVehicle.rivian_vehicle_id} vehicleName={firstVehicle.display_name || firstVehicle.model || "your truck"} trip={trip} planning={planning || replanning} />;
   };
   const shownPlan = loadedSnapshot?.plan ?? planMutation.data;
@@ -481,7 +486,7 @@ export default function TripPlanPage() {
                 noteReplan(info.fromDay, info.sent);
                 const was = plannedTripOf(multidaySnapshot.response.days[0]?.plan.Routes?.[0]);
                 if (was) rememberPlanned(routesOfDays(merged.days), was);
-                setMultidaySnapshot((prev) => (prev ? { ...prev, response: merged, replan: { fromDay: info.fromDay, position: info.position, mid: info.mid } } : prev));
+                setMultidaySnapshot((prev) => (prev ? { ...prev, response: merged, replan: { fromDay: info.fromDay, position: info.position, mid: info.mid, from: info.from } } : prev));
               }}
             />
           )}

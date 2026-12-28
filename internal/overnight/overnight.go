@@ -64,6 +64,8 @@ type Request struct {
 	Backup bool
 	// NoTesla is a truck that can't charge at a Tesla connector (no NACS port and no adapter): a Tesla-only backup is then no usable one.
 	NoTesla bool
+	// Own are the account's own past fast charges, used with Backup.
+	Own []OwnCharge
 }
 
 // Lodging is a place to sleep from outside the charger listing.
@@ -159,6 +161,8 @@ type Backup struct {
 	// Charger is the nearest listed fast charger; null when none is listed within WithinKm. The distance is a straight line.
 	Charger  *FastCharger `json:"charger"`
 	WithinKm float64      `json:"within_km"`
+	// OwnNear is a place closer than Charger where the account asking has fast charged itself (WithOwnCharge). Private to that account.
+	OwnNear *OwnPlace `json:"own_near,omitempty"`
 }
 
 // Target is the point the budget reaches.
@@ -196,6 +200,8 @@ type FastCharger struct {
 	MaxPowerKW float64 `json:"max_power_kw,omitempty"`
 	// TeslaOnly is set on a backup charger (BackupCharger) with Tesla connectors only.
 	TeslaOnly bool `json:"tesla_only,omitempty"`
+	// Own is set when the account asking has fast charged there itself (WithOwnCharge). Private to that account.
+	Own *OwnVisit `json:"own,omitempty"`
 }
 
 // FallbackStay is a hotel or motel with no charger listed, offered only when no stay with a listed charger is in range. The truck
@@ -670,7 +676,7 @@ func search(a Archive, pth *path, kinds []string, lo, hi, target float64, byDist
 		wantCamp = wantCamp || k == KindCampground
 	}
 	if req.Backup {
-		all = withBackups(a, all, less, req.NoTesla)
+		all = withBackups(a, all, less, req.NoTesla, req.Own)
 	} else if len(all) > 10 {
 		// The best campground stays in the running even when ten hotels score
 		// higher: it is kept a slot below.
@@ -709,7 +715,7 @@ func search(a Archive, pth *path, kinds []string, lo, hi, target float64, byDist
 // withBackups looks up the backups of the stays in ranked order, and returns the ones that stay in the running. It goes on past the first ten
 // until enough of them have a usable backup: a stay with one must not be missed because ten better ranked ones have none. The best
 // campground is always among them, one with a usable backup if there is any.
-func withBackups(a Archive, all []scored, less func(x, y scored) bool, noTesla bool) []scored {
+func withBackups(a Archive, all []scored, less func(x, y scored) bool, noTesla bool, own []OwnCharge) []scored {
 	var out []scored
 	usable, camp := 0, false
 	for _, sc := range all {
@@ -722,7 +728,9 @@ func withBackups(a Archive, all []scored, less func(x, y scored) bool, noTesla b
 		}
 		// A lookup that fails leaves the backup out: "none listed" is said only when the listing was read.
 		if fc, err := BackupChargerFor(context.Background(), a, sc.c.Lat, sc.c.Lon, noTesla); err == nil {
-			sc.c.Backup = &Backup{Charger: fc, WithinKm: BackupKm}
+			// Own charges that can't be placed leave the listed backup as it is.
+			b, _ := WithOwnCharge(context.Background(), a, Backup{Charger: fc, WithinKm: BackupKm}, own, sc.c.Lat, sc.c.Lon, noTesla)
+			sc.c.Backup = &b
 		}
 		if usableBackup(sc.c, noTesla) {
 			usable++
