@@ -97,6 +97,21 @@ func TestPlanLinks_PG(t *testing.T) {
 	if n != 1 || len(rows) != 3 {
 		t.Fatalf("rows = %d, linked = %d", len(rows), n)
 	}
+	// The whole-trip page finds the linked day by overlap, for its owner only, and not for an outing at another time.
+	for _, c := range []struct {
+		who  string
+		from time.Time
+		want int
+	}{{"alice", t0.Add(time.Hour), 1}, {"alice", t0.Add(48 * time.Hour), 0}, {"bob", t0.Add(time.Hour), 0}} {
+		u := alice
+		if c.who == "bob" {
+			u = bob
+		}
+		days, err := linkedPlanDays(ctx, pool, u, c.from, c.from.Add(time.Hour))
+		if err != nil || len(days) != c.want || (c.want == 1 && !days[planDayKey{st.ID, 0}]) {
+			t.Fatalf("%s from %s: linked days = %v (%v), want %d", c.who, c.from, days, err, c.want)
+		}
+	}
 	// Bob can neither read nor link Alice's saved trip.
 	if got, _ := store.List(ctx, bob, st.ID, 0); len(got) != 0 {
 		t.Fatalf("bob sees %d rows", len(got))

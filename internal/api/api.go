@@ -1872,11 +1872,17 @@ func New(d Deps) http.Handler {
 			// Money tab ledger: server-side spend/energy statement. Read-only.
 			r.Route("/ledger", func(r chi.Router) {
 				la := newLedgerAPI(d.DB, d.Settings).withBilled(d.Flags, d.Settings)
+				la.tripsBilled = func() bool { return designPreviewOn(d, wholeTripKey) }
 				r.Get("/enabled", withUser(handleLedgerEnabled))
 				r.With(win, freeVeh).Get("/monthly", withUser(la.monthly))
 				r.With(win, freeVeh).Get("/monthly.csv", withUser(la.statementCSV))
 				r.With(win, freeVeh).Get("/summary", withUser(la.summary))
 				r.With(win, freeVeh).Get("/trips", withUser(la.trips))
+				// One trip there and back, day by day, with the saved plans beside it (preview first; the plans in it are Pro).
+				if d.DB != nil {
+					wt := newWholeTripAPI(d, la)
+					r.With(requireDesignKeyMW(d, wholeTripKey), win, freeVeh).Get("/trips/{id}", withUser(wt.get))
+				}
 				r.With(win, freeVeh).Get("/savings", withUser(la.savings))
 				r.With(win, freeVeh).Get("/coach", withUser(la.coach))
 			})
