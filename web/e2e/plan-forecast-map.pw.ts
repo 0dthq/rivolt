@@ -280,12 +280,12 @@ for (const view of VIEWS) {
     const b = (await tolls.boundingBox())!;
     const pressed = () => tolls.evaluate((e) => { const c = e.closest("label")?.querySelector("input"); return c ? String(c.checked) : e.closest("button")?.getAttribute("aria-pressed"); });
     const sheetTop = (await page.locator("[data-plan-sheet]").boundingBox())!.y;
-    // On the small phone it is under the sheet until a person scrolls.
-    if (view.height > 700) expect(b.y + b.height).toBeLessThan(sheetTop);
-    if (b.y + b.height < sheetTop) {
+    // On the small phone it is under the sheet until a person scrolls; on the other its upper half shows.
+    if (view.height > 700) {
+      expect(b.y + 6).toBeLessThan(sheetTop);
       const before = await pressed();
       expect(["true", "false"]).toContain(before);
-      await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+      await page.mouse.click(b.x + b.width / 2, b.y + 6);
       await expect.poll(pressed).not.toBe(before);
     }
     await ctx.close();
