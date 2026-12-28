@@ -433,6 +433,9 @@ struct MultidaySections: View {
                     day, since: trip.days.first?.departAt?.date,
                     departZone: TripPlanLogic.zone(previous?.endTz) ?? .current, arriveZone: TripPlanLogic.zone(day.endTz) ?? .current)
                 if !line.isEmpty { Text(line).themeText(.title, color: Theme.textPrimary).fixedSize(horizontal: false, vertical: true) }
+                if let first = TripPlanLogic.backupFirstLine(day, after: previous) {
+                    Text(first).themeText(.value, color: Theme.estimate).fixedSize(horizontal: false, vertical: true)
+                }
                 if let route = day.plan.best {
                     Text(TripPlanLogic.summary(route, metric: metric)).themeText(.value, color: Theme.textBody)
                     Text(TripPlanLogic.stopsTitle(route)).themeText(.subline, color: Theme.textSecondary)
@@ -456,7 +459,8 @@ struct MultidaySections: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Night at \(o.name ?? "the stay")").themeText(.value, color: model.focusedStop == nightIndex ? Theme.accent : Theme.textPrimary)
                             ProTag()
-                            Text(TripPlanLogic.nightLine(o)).themeText(.subline, color: Theme.textSecondary)
+                            Text(TripPlanLogic.nightLine(o, of: day, next: trip.days.first { $0.index == day.index + 1 }))
+                                .themeText(.subline, color: Theme.textSecondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
