@@ -894,6 +894,9 @@ func doGraphQLAt[T any](ctx context.Context, c *LiveClient, url string, req grap
 		return zero, fmt.Errorf("marshal %s: %w", req.OperationName, err)
 	}
 
+	if err := refuseInTest(url); err != nil {
+		return zero, err
+	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return zero, fmt.Errorf("build request: %w", err)
@@ -1648,6 +1651,9 @@ func (c *LiveClient) ChargingFieldProbeWithSelection(ctx context.Context, field,
 		return nil, err
 	}
 	if err := c.checkRecording(ctx); err != nil {
+		return nil, err
+	}
+	if err := refuseInTest(c.chargingProbeEndpoint()); err != nil {
 		return nil, err
 	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.chargingProbeEndpoint(), bytes.NewReader(body))

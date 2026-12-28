@@ -4,6 +4,9 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,7 +18,12 @@ import (
 // forever, counted as streaming. It must restart the monitor on the current client, signed in again from the stored session.
 func TestEnsureOwnedRestartsAMonitorWhoseClientWasReplaced(t *testing.T) {
 	uid := uuid.New()
-	accounts := NewLiveAccountRegistry(func(uuid.UUID) *LiveClient { return NewLive() })
+	// The restarted monitor calls Rivian on its own; it gets a server that answers nothing useful.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+	defer srv.Close()
+	accounts := NewLiveAccountRegistry(func(uuid.UUID) *LiveClient {
+		return NewLive().WithEndpoint(srv.URL).WithWSEndpoint("ws"+strings.TrimPrefix(srv.URL, "http"), srv.Client())
+	})
 	reg := NewMonitorRegistry(nil, accounts, nil, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	reg.SetParent(context.Background())
 
