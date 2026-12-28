@@ -16,6 +16,7 @@ export const pageLoaders = {
   truck: () => import("../pages/TruckPage"),
   wholeTrip: () => import("../pages/WholeTripPage"),
   serviceReport: () => import("../pages/ServiceReportPage"),
+  serviceTracker: () => import("../pages/ServiceTrackerPage"),
   activity: () => import("../pages/ActivityPage"),
   settings: () => import("../pages/SettingsPage"),
   admin: () => import("../pages/AdminPage"),

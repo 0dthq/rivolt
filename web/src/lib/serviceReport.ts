@@ -120,7 +120,7 @@ export function workedText(s: ProblemStop): string {
 export type Hint = { code: "none" | "one_stop" | "one_site" | "several_sites" | "mixed" | "unclear"; text: string };
 
 const paymentOnly = (e: ProblemEvent) => e.state === "charging_payment_error";
-const KIND_TEXT = {
+export const KIND_TEXT = {
   failed: "plug-ins that added nothing",
   cut_off: "charging that ended early",
   power_drop: "sharp drops in power",
