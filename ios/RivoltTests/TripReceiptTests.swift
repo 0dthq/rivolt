@@ -197,6 +197,23 @@ final class TripReceiptTests: XCTestCase {
         XCTAssertEqual(SavedTripLogic.shareableName("Trinidad to Walsenburg · 2 days", inputs: try inputs("Trinidad", "Walsenburg", nights: 1)), "", "the web's suggestion")
         XCTAssertEqual(SavedTripLogic.shareableName("Trinidad round trip", inputs: try inputs("Trinidad", "Trinidad")), "")
         XCTAssertEqual(SavedTripLogic.shareableName("Truck to Walsenburg", inputs: try inputs("Parked truck, last seen 2 h ago", "Walsenburg")), "")
+        // The start was changed after the app named the trip: the old street is in the name and in no place any more.
+        let moved = try inputs("Pueblo, Colorado", "Walsenburg, Colorado")
+        for old in ["12 Example Street to Walsenburg", "To 12 Example Street", "12 Example Street round trip", "12 Example Street to Walsenburg · 2 days"] {
+            XCTAssertEqual(SavedTripLogic.shareableName(old, inputs: moved), "", old)
+        }
+        for own in ["Quarry weekend 2026", "Walsenburg to the quarry", "Quarry · 3 days"] {
+            XCTAssertEqual(SavedTripLogic.shareableName(own, inputs: moved), own)
+        }
+        // A suggestion is cut at 60 characters, and saving trims the space it may end in.
+        for pad in 0..<40 {
+            let long = "Example Lake Visitor Center" + String(repeating: "x", count: pad), street = "1234 Example Street North"
+            for (from, to) in [(long, street), (street, long), (street + String(repeating: "x", count: pad), "Walsenburg")] {
+                let cut = SavedTripLogic.suggestedName(origin: from, destination: to).trimmingCharacters(in: .whitespaces)
+                XCTAssertEqual(SavedTripLogic.shareableName(cut, inputs: try inputs(from, to)), "", cut)
+                XCTAssertFalse(SavedTripLogic.shareableName(cut, inputs: moved).contains("1234"), cut)
+            }
+        }
         XCTAssertEqual(SavedTripLogic.shareableName("Quarry weekend", inputs: nil), "", "nothing to compare it with: it is left out")
     }
 

@@ -24,16 +24,19 @@ enum SavedTripLogic {
         }
     }
 
+    static let suggestedNameMax = 60
+
     /// "Seattle to Spokane": the first part of each place's name, short enough for a name field.
     static func suggestedName(origin: String?, destination: String) -> String {
         func head(_ s: String) -> String { s.split(separator: ",").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? s }
         let to = head(destination)
         let name = origin.map { "\(head($0)) to \(to)" } ?? "To \(to)"
-        return String(name.prefix(60))
+        return String(name.prefix(suggestedNameMax))
     }
 
     /// The saved name as it may go on a shared image, "" when it may not: a suggested name is made of the places picked, which can be a street
-    /// address, and so can a name that still holds one of them (the web's shareableTripName, with this app's own suggestions too).
+    /// address, and so can a name that still holds one of them (the web's shareableTripName, with this app's own suggestions too). The places may
+    /// have changed since the name was made, so one that reads like a suggestion and has a number in it is left out whatever the places are now.
     static func shareableName(_ name: String, inputs: JSONValue?) -> String {
         guard case .object(let o)? = inputs else { return "" }
         func label(_ v: JSONValue?) -> String? {
@@ -50,7 +53,17 @@ enum SavedTripLogic {
         if let d = labels[1] { suggested.formUnion([suggestedName(origin: labels[0], destination: d), suggestedName(origin: nil, destination: d)]) }
         let lower = name.lowercased()
         let address = labels.map(shortPlace).contains { $0.contains(where: \.isNumber) && lower.contains($0.lowercased()) }
-        return suggested.contains(name) || address ? "" : name
+        // Compared as saved: a suggestion cut at a space loses it.
+        func bare(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return suggested.map(bare).contains(bare(name)) || address || mayBeAnOldSuggestion(name) ? "" : name
+    }
+
+    /// "12 Example Street to Walsenburg", "To 12 Example Street", "12 Example Street round trip", or one so long that it was cut before the "to".
+    /// The "· 3 days" the web adds is no address.
+    private static func mayBeAnOldSuggestion(_ name: String) -> Bool {
+        let n = name.replacingOccurrences(of: #"\s*·\s*\d+ days\s*$"#, with: "", options: .regularExpression)
+        guard n.contains(where: \.isNumber) else { return false }
+        return n.range(of: #"(^|\s)to(\s|$)|\sround trip$"#, options: [.regularExpression, .caseInsensitive]) != nil || n.count >= suggestedNameMax - 5
     }
 
     /// A place as it reads in a suggested name: the first part of the geocoder's full address (the web's shortPlace).

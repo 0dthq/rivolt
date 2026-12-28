@@ -223,8 +223,9 @@ struct ReceiptShareSheet<Choices: View>: View {
         let picture = await ShareBasemap.render(segments: segments, width: Double(TripReceiptCanvas.mapSize.width), height: Double(TripReceiptCanvas.mapSize.height),
                                                 server: state.mapServer, token: state.mapToken)
         if Task.isCancelled { return }
-        map = (segments, picture)
-        guard let final = picture == nil ? first : TripReceiptCanvas.png(model, basemap: picture) else { return }
-        painted = Painted(model: model, png: final, done: true)
+        let final = picture == nil ? nil : TripReceiptCanvas.png(model, basemap: picture)
+        // No map, or no image with it: the route stays a line, and the sheet says so.
+        map = (segments, final == nil ? nil : picture)
+        painted = Painted(model: model, png: final ?? first, done: true)
     }
 }
