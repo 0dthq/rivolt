@@ -1,6 +1,6 @@
 import { hookupById, hookupNote, stayLine, type HookupId } from "./hookups";
 import { RidbCredit } from "./StayCard";
-import { CAMP_WARNING, campPowerLine, outletLabel } from "./stays";
+import { CAMP_WARNING, campPowerLine, outletLabel, overnightBackupLine } from "./stays";
 import { Suspense } from "react";
 import { type FromPosition, type TripPlanMultidayDay, type TripPlanMultidayResponse } from "../lib/api";
 import { Card } from "../components/ui";
@@ -10,7 +10,7 @@ import { chargingStopCount } from "./waypoints";
 import { OvernightSuggestions } from "./OvernightSuggestions";
 import type { OvernightAdder } from "./tripTypes";
 import { Stat } from "./Stat";
-import { usePreferences } from "../lib/preferences";
+import { formatDistance, usePreferences } from "../lib/preferences";
 import { wholeDistance } from "./units";
 import { FarFutureNote } from "./FarFutureNote";
 import { replanFromWords } from "./plannerHelpers";
@@ -34,6 +34,7 @@ const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { h
 // OvernightRow is the night between two days: where, when you get in, and what
 // the charger adds. The next day's card starts from it.
 export function OvernightRow({ day, stay }: { day: TripPlanMultidayDay; stay?: StayChoice }) {
+  const { distanceUnit } = usePreferences();
   const o = day.overnight;
   if (!o) return null;
   const hk = stay && stay.hookup !== "none" ? hookupById(stay.hookup) : undefined;
@@ -63,6 +64,9 @@ export function OvernightRow({ day, stay }: { day: TripPlanMultidayDay; stay?: S
             <>No charger overnight. Leave at {day.arrival_soc.toFixed(0)}%.</>
           )}
         </div>
+        {day.overnight_backup && kw > 0 && (
+          <div data-overnight-backup className="text-xs text-amber-400">{overnightBackupLine(day.overnight_backup, (km) => formatDistance(km, distanceUnit))}</div>
+        )}
       </div>
     </div>
   );

@@ -191,6 +191,8 @@ type tripPlanMultidayDay struct {
 	// ElevationProfile is that day's own terrain profile, same rules as on the single-day response.
 	ElevationProfile *elevationProfileDTO      `json:"elevation_profile,omitempty"`
 	Costs            []tripadvice.CostEstimate `json:"costs,omitempty"`
+	// OvernightBackup is set on a night the plan charges on (design key whole_trip); see addOvernightBackups.
+	OvernightBackup *overnightBackup `json:"overnight_backup,omitempty"`
 }
 
 // handleTripPlanMultiday wraps the tripmultiday orchestrator.
@@ -414,6 +416,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				addLegRadar(radarCtx, day.WeatherAdjustment, day.Day.Plan)
 			}
 		}
+		addOvernightBackups(r.Context(), resp.Days)
 		if out.FailedDay > 0 {
 			resp.FailedDay, resp.Error = out.FailedDay, out.Error
 			if out.FailedErr != nil {
