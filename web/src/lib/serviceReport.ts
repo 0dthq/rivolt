@@ -50,11 +50,6 @@ export type ReportTruck = { software: string | null; odometer: string | null };
 export const NOT_KNOWN = "Rivolt sees what the truck reported, not its fault codes, and a charger error doesn't show which side caused it.";
 export const NOT_A_DIAGNOSIS = `This is a hint, not a diagnosis. ${NOT_KNOWN}`;
 export const INDEPENDENT = "Made with Rivolt from the owner's own records. Rivolt is not connected to Rivian, and Rivian has not reviewed this.";
-export const ASKS = [
-  "Pull the truck's logs for these dates and times.",
-  "Inspect the charge port and the AC and DC charging parts.",
-  "Tell me which fault codes you find and what they mean.",
-];
 
 const time = (iso: string, tz: string, opts: Intl.DateTimeFormatOptions) => {
   try {
@@ -76,6 +71,8 @@ export function placeText(s: ProblemStop): string {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+const lowerFirst = (s: string) => `${s.charAt(0).toLowerCase()}${s.slice(1)}`;
+
 // What happened at a stop, in order: failed plug-ins are counted together at the first one, the rest keep their own time.
 export function stopLines(s: ProblemStop): string[] {
   const out: string[] = [];
@@ -84,7 +81,7 @@ export function stopLines(s: ProblemStop): string[] {
     const soc = e.soc == null ? "" : ` at ${Math.round(e.soc)}%`;
     const t = clockText(e.at, s.tz);
     if (e === failed[0]) {
-      const reasons = [...new Set(failed.map((f) => f.text))].join("; ");
+      const reasons = [...new Set(failed.map((f) => f.text))].map((r, i) => (i === 0 ? r : lowerFirst(r))).join("; ");
       out.push(`${t}: at least ${plural(Math.max(failed.length, s.failed_at_least), "plug-in")} added nothing. ${reasons}.`);
     } else if (e.kind === "cut_off") {
       const ran = e.minutes != null ? ` after ${plural(e.minutes, "minute")}` : "";
@@ -93,7 +90,7 @@ export function stopLines(s: ProblemStop): string[] {
     } else if (e.kind === "power_drop") {
       out.push(`${t}: power fell from ${e.kw_before} to ${e.kw_after} kW${soc}${lowFor(e)}.`);
     } else if (e.kind === "error") {
-      out.push(`${t}: ${e.text.charAt(0).toLowerCase()}${e.text.slice(1)}${soc}${e.resumed ? ", and charging went on" : ""}.`);
+      out.push(`${t}: ${lowerFirst(e.text)}${soc}${e.resumed ? ", and charging went on" : ""}.`);
     }
   }
   return out;
@@ -172,6 +169,31 @@ const oldestFirst = (stops: ProblemStop[]) => [...stops].sort((a, b) => a.starte
 export const asSent = (stops: ProblemStop[]): ProblemStop[] =>
   stops.map((s) => ({ ...s, events: s.events.map((e) => (e.state === "charging_user_stopped" ? { ...e, text: "Recorded as stopped" } : e)) }));
 
+// What each kind of problem costs the owner, and what fixed looks like. Worded as what such a problem does, since the records don't show
+// what the owner did or how long they waited.
+const COSTS: Record<ProblemEvent["kind"], { means: string; fixed: string }> = {
+  failed: { means: "When a plug-in adds nothing, I have to plug in again or move to another charger.", fixed: "starts the first time" },
+  cut_off: { means: "When charging ends early, I have to start it again and it takes longer.", fixed: "runs until I stop it or it reaches my limit" },
+  power_drop: { means: "When the power drops, charging slows down and I wait longer.", fixed: "doesn't drop sharply in power" },
+  error: { means: "After an error while charging, I can't walk away and trust it to finish.", fixed: "goes on without errors" },
+};
+
+function meansAndAsks(stops: ProblemStop[]): { means: string[]; asks: string[] } {
+  const own = (s: ProblemStop) => s.events.filter((e) => !paymentOnly(e));
+  const found = (Object.keys(COSTS) as ProblemEvent["kind"][]).filter((k) => stops.some((s) => own(s).some((e) => e.kind === k))).map((k) => COSTS[k]);
+  const paid = stops.some((s) => s.events.some(paymentOnly));
+  const means = found.map((c) => c.means);
+  if (paid) means.push("When a payment doesn't go through, I have to try again or use another charger.");
+  if (stops.some((s) => s.place === "home" && own(s).length > 0)) means.push("With problems at home, I can't count on the truck being charged in the morning.");
+  const asks: string[] = [];
+  // "Until I stop it or it reaches my limit" goes last, where the list's "and" can't be read into it.
+  const fixed = [...found].sort((a, b) => Number(a === COSTS.cut_off) - Number(b === COSTS.cut_off)).map((c) => c.fixed);
+  if (fixed.length) asks.push(`Find the cause and fix it, so charging ${[fixed.slice(0, -1).join(", "), fixed[fixed.length - 1]].filter(Boolean).join(" and ")}.`);
+  if (paid) asks.push("Find out why payments didn't go through and fix that.");
+  asks.push("Tell me what you fixed.");
+  return { means, asks };
+}
+
 // The description to paste: what was recorded. The hint about the cause (hintOf) is for the owner, on the page only.
 export function reportText(picked: ProblemStop[], truck: ReportTruck): string {
   const stops = oldestFirst(asSent(picked));
@@ -181,7 +203,9 @@ export function reportText(picked: ProblemStop[], truck: ReportTruck): string {
     for (const l of stopLines(s)) lines.push(`- ${l}`);
     lines.push(`- ${workedText(s)}`);
   }
-  lines.push("", "WHAT I'M ASKING FOR", ...ASKS.map((a) => `- ${a}`), "", "WHAT ISN'T KNOWN", NOT_KNOWN, "");
+  const { means, asks } = meansAndAsks(stops);
+  lines.push("", "WHAT THIS MEANS FOR ME", ...means.map((m) => `- ${m}`));
+  lines.push("", "WHAT I'M ASKING FOR", ...asks.map((a) => `- ${a}`), "", "WHAT ISN'T KNOWN", NOT_KNOWN, "");
   if (truck.software) lines.push(`Software now: ${truck.software}`);
   if (truck.odometer) lines.push(`Odometer now: ${truck.odometer}`);
   lines.push("", INDEPENDENT);
