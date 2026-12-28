@@ -96,6 +96,8 @@ type Alert struct {
 	Name     string    `json:"name"`
 	Severity string    `json:"severity"`
 	Since    time.Time `json:"since"`
+	// Summary is the rule's own one-line annotation; empty when it has none.
+	Summary string `json:"summary,omitempty"`
 }
 
 type Alerts struct {
@@ -274,9 +276,10 @@ func (s *Service) alerts(ctx context.Context) Alerts {
 		"active": {"true"}, "silenced": {"false"}, "inhibited": {"false"},
 	}.Encode()
 	var raw []struct {
-		Labels   map[string]string `json:"labels"`
-		StartsAt time.Time         `json:"startsAt"`
-		Status   struct {
+		Labels      map[string]string `json:"labels"`
+		Annotations map[string]string `json:"annotations"`
+		StartsAt    time.Time         `json:"startsAt"`
+		Status      struct {
 			State string `json:"state"`
 		} `json:"status"`
 	}
@@ -293,7 +296,7 @@ func (s *Service) alerts(ctx context.Context) Alerts {
 		if !s.ownsAlert(a.Labels["namespace"]) {
 			continue
 		}
-		out.Items = append(out.Items, Alert{Name: name, Severity: a.Labels["severity"], Since: a.StartsAt.UTC()})
+		out.Items = append(out.Items, Alert{Name: name, Severity: a.Labels["severity"], Since: a.StartsAt.UTC(), Summary: a.Annotations["summary"]})
 	}
 	sort.Slice(out.Items, func(i, j int) bool {
 		if ri, rj := severityRank(out.Items[i].Severity), severityRank(out.Items[j].Severity); ri != rj {

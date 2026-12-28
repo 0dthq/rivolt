@@ -1,11 +1,13 @@
 // The admin home's "is everything OK?" logic: the response of GET /api/admin/health-summary
 // (internal/adminhealth) and the rules that turn it into an overall verdict. Each section can be
 // "unavailable" on its own; that is shown as a gap, never as healthy.
+import { isCritical, isNote, type FiringAlert } from "./adminAlerts";
+
 export type Section = { status: "ok" | "unavailable"; reason?: string };
 export type HealthSummary = {
   generated_at: string;
   version: string;
-  alerts: Section & { items: { name: string; severity: string; since: string }[] };
+  alerts: Section & { items: FiringAlert[] };
   kill_switch: Section & { paused: boolean };
   rivian: Section & {
     window: string;
@@ -116,10 +118,10 @@ export function checks(s: HealthSummary): Check[] {
   const out: Check[] = [];
 
   if (s.alerts.status !== "ok") out.push({ id: "alerts", label: "Alerts", tone: "unknown", detail: s.alerts.reason || "unavailable" });
-  else if (s.alerts.items.length === 0) out.push({ id: "alerts", label: "Alerts", tone: "ok", detail: "none firing" });
   else {
-    const critical = s.alerts.items.some((a) => a.severity === "critical" || a.severity === "page");
-    out.push({ id: "alerts", label: "Alerts", tone: critical ? "bad" : "warn", detail: `${s.alerts.items.length} firing` });
+    const firing = s.alerts.items.filter((a) => !isNote(a));
+    const tone: Tone = firing.some(isCritical) ? "bad" : firing.length ? "warn" : "ok";
+    out.push({ id: "alerts", label: "Alerts", tone, detail: firing.length ? `${firing.length} firing` : "none firing" });
   }
 
   if (s.kill_switch.status !== "ok") out.push({ id: "kill", label: "Kill switch", tone: "unknown", detail: s.kill_switch.reason || "unavailable" });

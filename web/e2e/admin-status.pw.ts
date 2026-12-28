@@ -15,7 +15,7 @@ const ok = { status: "ok" };
 const iso = (msAgo: number) => new Date(e2eNow() - msAgo).toISOString();
 const healthy = () => ({
   generated_at: iso(5_000), version: "0.36.20",
-  alerts: { ...ok, items: [] as { name: string; severity: string; since: string }[] },
+  alerts: { ...ok, items: [] as { name: string; severity: string; since: string; summary?: string }[] },
   kill_switch: { ...ok, paused: false },
   rivian: { ...ok, window: "24h", results: { success: 4120, rate_limited: 12, upstream_error: 8 }, error_rate: 0.005, breaker_state: 0, breaker_trips: {}, rate_limited: { rivian: 12 },
     now: { window: "15m", results: { success: 46 }, error_rate: 0, rate_limited: {}, breakers: [] as { pod: string; state: number }[] } as unknown },
@@ -122,6 +122,30 @@ for (const theme of ["dark", "light"] as const) {
     });
   }
 }
+
+const REFUSED = { name: "RivoltRivianAccessRefused", severity: "info", summary: "Rivian has refused the account access to 1 vehicle(s) for 30 minutes. Their data is not recorded." };
+
+test("an info alert is a quiet note: everything stays OK, and it is still shown", async ({ page }) => {
+  const s = healthy();
+  s.alerts = { ...ok, items: [{ ...REFUSED, since: iso(3_600_000) }] };
+  await open(page, { health: s });
+  await expect(line(page)).toHaveAttribute("data-status-line", "ok");
+  await expect(line(page).getByRole("heading")).toHaveText("Everything is OK");
+  await expect(row(page, "alerts")).toHaveAttribute("data-tone", "note");
+  await expect(row(page, "alerts").locator("td").first()).toHaveText("NOTE");
+  await expect(row(page, "alerts")).toContainText("1 truck: Rivian refuses access");
+  await clean(page, "admin-status-note");
+});
+
+test("a warning beside an info alert: the warning is the LOOK, the note sits under it", async ({ page }) => {
+  const s = healthy();
+  s.alerts = { ...ok, items: [{ name: "RivoltBackupLate", severity: "warning", since: iso(60_000) }, { ...REFUSED, since: iso(3_600_000) }] };
+  await open(page, { health: s });
+  await expect(line(page).getByRole("heading")).toHaveText("An alert is firing");
+  await expect(row(page, "alerts")).toHaveAttribute("data-tone", "warn");
+  await expect(row(page, "alerts")).toContainText("RivoltBackupLate (warning)");
+  await expect(row(page, "alerts").locator("[data-row-note]")).toHaveText("1 truck: Rivian refuses access");
+});
 
 test("paused: the line says so and offers Resume, which opens Settings", async ({ page }) => {
   const s = healthy();

@@ -36,6 +36,18 @@ async function open(page: Page, o: { idpRetry?: number; health?: unknown } = {})
 }
 const row = (page: Page, id: string) => page.locator(`[data-row="${id}"]`);
 
+test("an info alert is listed under Notes and counts as no problem", async ({ page }) => {
+  const alerts = { ...ok, items: [{ name: "RivoltExampleInfo", severity: "info", summary: "Something worth knowing.", since: iso(60_000) }] };
+  await open(page, { health: { ...HEALTH, alerts } });
+  const note = page.locator("[data-row^=alert-RivoltExampleInfo]");
+  await expect(note).toHaveAttribute("data-tone", "note");
+  await expect(note).toContainText("Something worth knowing.");
+  await expect(note).not.toContainText("since");
+  await expect(page.getByRole("table", { name: "Open problems" }).locator("[data-row^=alert-]")).toHaveCount(0);
+  const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(ax.violations.map((v) => v.id)).toEqual([]);
+});
+
 test("one list: alerts, failed sign-in removals and an unreadable setting, each with its action", async ({ page }) => {
   await open(page);
   const line = page.locator("[data-status-line]");

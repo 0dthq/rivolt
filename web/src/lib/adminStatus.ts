@@ -3,6 +3,7 @@
 //
 // Inputs are what the page could read: the health summary is required (no summary, no page); the others are optional
 // and `null` means "asked and could not read it" (shown as ?), `undefined` means "not asked here" (row left out).
+import { isNote, noteText } from "./adminAlerts";
 import { checks, formatAge, rivianBreakerLines, rivianNowLine, type Check, type HealthSummary } from "./adminHealth";
 import type { DRBadge } from "./drStatus";
 import type { FleetErrors } from "./adminFleet";
@@ -10,7 +11,8 @@ import { podSummary, summaryLine, type AdminPods } from "./adminPods";
 
 export type StatusTone = "ok" | "warn" | "bad" | "unknown";
 export type StatusAction = { label: string; to?: string; href?: string };
-export type StatusRow = { id: string; tone: StatusTone; label: string; text: string; action?: StatusAction };
+// "note" is a row that is only there to be read: it ranks with "ok" and never becomes the page's status.
+export type StatusRow = { id: string; tone: StatusTone | "note"; label: string; text: string; note?: string; action?: StatusAction };
 export type StatusLineView = { tone: StatusTone; text: string; detail?: string; action?: StatusAction; more?: StatusAction };
 
 export type StatusInputs = {
@@ -23,8 +25,8 @@ export type StatusInputs = {
   grafana?: string;
 };
 
-const RANK: Record<StatusTone, number> = { bad: 3, warn: 2, unknown: 1, ok: 0 };
-const worst = (...ts: StatusTone[]): StatusTone => ts.reduce((a, b) => (RANK[b] > RANK[a] ? b : a), "ok");
+const RANK: Record<StatusRow["tone"], number> = { bad: 3, warn: 2, unknown: 1, ok: 0, note: 0 };
+const worst = (...ts: StatusRow["tone"][]): StatusTone => ts.reduce<StatusTone>((a, b) => (b !== "note" && RANK[b] > RANK[a] ? b : a), "ok");
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 // The kill switch's editor on Settings › Runtime, opened by the link.
 const SETTINGS = "/admin/settings?edit=rivian_upstream_paused";
@@ -87,11 +89,15 @@ export function statusRows(x: StatusInputs): StatusRow[] {
   }
 
   const alerts = byId(cs, "alerts");
+  const read = s.alerts.status === "ok";
+  const firing = read ? s.alerts.items.filter((a) => !isNote(a)).map((a) => `${a.name} (${a.severity || "no severity"})`).join(", ") : "";
+  const notes = read ? s.alerts.items.filter(isNote).map(noteText).join(" · ") : "";
   rows.push({
     id: "alerts",
-    tone: alerts.tone,
+    tone: !firing && notes ? "note" : alerts.tone,
     label: "Alerts",
-    text: s.alerts.status !== "ok" ? alerts.detail : s.alerts.items.length === 0 ? "none firing" : s.alerts.items.map((a) => `${a.name} (${a.severity})`).join(", "),
+    text: !read ? alerts.detail : firing || notes || "none firing",
+    ...(firing && notes ? { note: notes } : {}),
     ...(x.grafana && s.alerts.items.length > 0 ? { action: { label: "Grafana ↗", href: x.grafana } } : {}),
   });
 

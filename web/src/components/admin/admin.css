@@ -83,6 +83,7 @@ html[data-theme="light"] [data-admin-frame] {
 .adm-tone-bad { color: var(--adm-bad); }
 .adm-tone-act { color: var(--adm-act); }
 .adm-tone-unknown { color: var(--adm-label); }
+.adm-tone-note { color: var(--adm-label); }
 
 .adm-btn {
   display: inline-flex;
