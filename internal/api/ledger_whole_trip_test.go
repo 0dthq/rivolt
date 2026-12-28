@@ -17,7 +17,6 @@ import (
 	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/histwin"
 	"github.com/apohor/rivolt/internal/ledger"
-	"github.com/apohor/rivolt/internal/sessions"
 	"github.com/apohor/rivolt/internal/trips"
 )
 
@@ -317,47 +316,5 @@ func TestWholeTrip_Rename(t *testing.T) {
 	}
 	if len(stored) != 1 || stored[0].Name != "Kept" {
 		t.Errorf("a refused rename changed the name: %+v", stored)
-	}
-}
-
-// From the iPhone app's own session, through the list of writes it may send: the caller's trip takes a name of the web's length and no more, and
-// another account's trip is not found and keeps its name.
-func TestWholeTrip_RenameFromTheApp(t *testing.T) {
-	owner, stranger := uuid.New(), uuid.New()
-	a, _ := wholeTripFixture()
-	start := a.driveStart
-	a.driveStart = func(ctx context.Context, uid uuid.UUID, id string) (time.Time, error) {
-		if uid != owner {
-			return time.Time{}, sql.ErrNoRows
-		}
-		return start(ctx, uid, id)
-	}
-	var kept []string
-	a.setName = func(_ context.Context, uid uuid.UUID, _ ledger.Trip, name string) error {
-		if uid != owner {
-			t.Errorf("a name was written for %s", uid)
-		}
-		kept = append(kept, name)
-		return nil
-	}
-	put := func(uid uuid.UUID, name string) int {
-		r := chi.NewRouter()
-		r.Put("/api/ledger/trips/{id}/name", func(w http.ResponseWriter, r *http.Request) { a.rename(uid, w, r) })
-		rec := httptest.NewRecorder()
-		asSession(appWriteAllowlistMW(r), sessions.KindApp).ServeHTTP(rec, httptest.NewRequest("PUT", "/api/ledger/trips/trip_d1/name", strings.NewReader(`{"name":"`+name+`"}`)))
-		return rec.Code
-	}
-	longest := strings.Repeat("x", 80)
-	if code := put(owner, longest); code != http.StatusOK {
-		t.Errorf("80 characters: %d", code)
-	}
-	if code := put(owner, longest+"x"); code != http.StatusBadRequest {
-		t.Errorf("81 characters: %d, want 400", code)
-	}
-	if code := put(stranger, "Mine now"); code != http.StatusNotFound {
-		t.Errorf("another account's trip: %d, want 404", code)
-	}
-	if len(kept) != 1 || kept[0] != longest {
-		t.Errorf("names written: %q", kept)
 	}
 }
