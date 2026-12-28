@@ -12,8 +12,8 @@ const FIRST = 3;
 // The period's road trips above the Activity feed, each opening its whole-trip page (design key whole_trip). Nothing when there are none, and
 // nothing when they can't be read: the feed below has the same drives.
 export function RoadTrips({ start, end }: { start: Date | null; end: Date | null }) {
-  const own = useDesignPreview("own_trips");
-  const on = useDesignPreview("whole_trip") && !inDemo();
+  const own = useDesignPreview("own_trips") && !inDemo(); // the demo is read only
+  const on = useDesignPreview("whole_trip");
   const [all, setAll] = useState(false);
   const { distanceUnit } = usePreferences();
   // Keyed by the minute: a period that ends "now" must not ask again on every render.

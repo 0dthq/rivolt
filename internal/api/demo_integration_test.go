@@ -190,7 +190,28 @@ func TestDemoAnonymousCannotReadAnotherUsersChargeOrDrive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !demoAllowed("GET", "/api/charges/"+bobChargeID, demo.VehicleID()) || !demoAllowed("GET", "/api/drives/"+bobDriveID, demo.VehicleID()) {
+	// The same for a road trip: out, a fast charge, and back.
+	bobTripID, demoTrip := "trip_live_veh-bob-secret_d_1796000000", "trip_live_"+demo.VehicleID()+"_d_1796000001"
+	out := start.AddDate(0, 0, -30)
+	for _, x := range []struct {
+		uid                  uuid.UUID
+		first, back, vehicle string
+	}{{bob, strings.TrimPrefix(bobTripID, "trip_"), "live_veh-bob-secret_d_1796020000", "veh-bob-secret"},
+		{demoUID, strings.TrimPrefix(demoTrip, "trip_"), "live_" + demo.VehicleID() + "_d_1796020001", demo.VehicleID()}} {
+		if err := driveFactory.For(x.uid).Upsert(ctx, drives.Drive{ID: x.first, VehicleID: x.vehicle, StartedAt: out, EndedAt: out.Add(4 * time.Hour),
+			StartSoCPct: 90, EndSoCPct: 20, DistanceMi: 227.1828, StartLat: 30.123456, StartLon: -97.654321, EndLat: 33, EndLon: -97, Source: "live"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := chargeFactory.For(x.uid).Upsert(ctx, charges.Charge{ID: x.first + "_c", VehicleID: x.vehicle, StartedAt: out.Add(4 * time.Hour), EndedAt: out.Add(5 * time.Hour),
+			StartSoCPct: 20, EndSoCPct: 85, EnergyAddedKWh: 81.4159, MaxPowerKW: 190, FinalState: "charging_complete", Source: "live", Lat: 33, Lon: -97}); err != nil {
+			t.Fatal(err)
+		}
+		if err := driveFactory.For(x.uid).Upsert(ctx, drives.Drive{ID: x.back, VehicleID: x.vehicle, StartedAt: out.Add(5 * time.Hour), EndedAt: out.Add(9 * time.Hour),
+			StartSoCPct: 85, EndSoCPct: 15, DistanceMi: 227.1828, StartLat: 33, StartLon: -97, EndLat: 30.123456, EndLon: -97.654321, Source: "live"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !demoAllowed("GET", "/api/ledger/trips/"+bobTripID, demo.VehicleID()) || !demoAllowed("GET", "/api/charges/"+bobChargeID, demo.VehicleID()) || !demoAllowed("GET", "/api/drives/"+bobDriveID, demo.VehicleID()) {
 		t.Fatal("the test's ids are not of the shape the demo allowlist admits, so it proves nothing")
 	}
 
@@ -198,7 +219,8 @@ func TestDemoAnonymousCannotReadAnotherUsersChargeOrDrive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	router := New(poolOn(t, Deps{Auth: authSvc, AuthEnforced: true, DB: pool, Drives: driveFactory, Charges: chargeFactory, Settings: settings.NewFactory(pool)}))
+	router := New(poolOn(t, Deps{Auth: authSvc, AuthEnforced: true, DB: pool, Drives: driveFactory, Charges: chargeFactory, Settings: settings.NewFactory(pool),
+		DesignKeys: func() []string { return []string{wholeTripKey} }}))
 	get := func(path string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, "https://rivolt.dev"+path, nil)
 		req.RemoteAddr = "203.0.113.9:4000"
@@ -206,27 +228,27 @@ func TestDemoAnonymousCannotReadAnotherUsersChargeOrDrive(t *testing.T) {
 		router.ServeHTTP(rec, req)
 		return rec
 	}
-	// The demo account's own charge and drive are served to the anonymous visitor (marked as the demo)...
-	for _, p := range []string{"/api/charges/" + demoChargeID, "/api/drives/" + demoDriveID} {
+	// The demo account's own charge, drive and road trip are served to the anonymous visitor (marked as the demo)...
+	for _, p := range []string{"/api/charges/" + demoChargeID, "/api/drives/" + demoDriveID, "/api/ledger/trips/" + demoTrip} {
 		if rec := get(p); rec.Code != http.StatusOK || rec.Header().Get(demoHeader) == "" {
 			t.Fatalf("GET %s = %d (demo header %q), want 200 as the demo", p, rec.Code, rec.Header().Get(demoHeader))
 		}
 	}
 	// ...and another user's, with ids of the same shape, are a 404 that carries nothing of theirs.
-	for _, p := range []string{"/api/charges/" + bobChargeID, "/api/drives/" + bobDriveID} {
+	for _, p := range []string{"/api/charges/" + bobChargeID, "/api/drives/" + bobDriveID, "/api/ledger/trips/" + bobTripID} {
 		rec := get(p)
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("anonymous GET %s = %d, want 404", p, rec.Code)
 		}
 		body := rec.Body.String()
-		for _, leak := range []string{"veh-bob-secret", "31.4159", "27.1828", "30.123456", "-97.654321", "bob", "charging_complete"} {
+		for _, leak := range []string{"veh-bob-secret", "31.4159", "27.1828", "81.4159", "30.123456", "-97.654321", "bob", "charging_complete"} {
 			if strings.Contains(body, leak) {
 				t.Errorf("GET %s leaked %q: %s", p, leak, body)
 			}
 		}
 	}
 	// The same ids with a sub-path the demo does not open stay closed.
-	for _, p := range []string{"/api/charges/" + bobChargeID + "/place", "/api/charges/to-confirm"} {
+	for _, p := range []string{"/api/charges/" + bobChargeID + "/place", "/api/charges/to-confirm", "/api/ledger/trips/" + demoTrip + "/card"} {
 		if rec := get(p); rec.Header().Get(demoHeader) != "" || (rec.Code >= 200 && rec.Code < 300) {
 			t.Errorf("GET %s = %d (demo header %q): reachable anonymously", p, rec.Code, rec.Header().Get(demoHeader))
 		}
