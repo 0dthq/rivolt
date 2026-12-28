@@ -1617,14 +1617,6 @@ export const backend = {
       throw e;
     }
   },
-  // Whether this account may send trips to the truck (asks Rivian, seldom).
-  canSendTrip: async (vehicleID: string): Promise<boolean> =>
-    (await api.get<{ can_send?: boolean }>(`/api/send-to-truck/${encodeURIComponent(vehicleID)}`))?.can_send === true,
-  // Sends the trip to the truck. One call is one send: never call it from anything but the user's press.
-  sendTrip: async (vehicleID: string, body: SendTripBody): Promise<SendTripOutcome> => {
-    const r = await api.post<SendTripOutcome | undefined>(`/api/send-to-truck/${encodeURIComponent(vehicleID)}`, body);
-    return r && typeof r === "object" && typeof r.result === "string" ? r : { result: "unknown" };
-  },
   chargeProblems: (vehicleID: string, tz: string): Promise<ChargeProblems> =>
     api.get<ChargeProblems>(`/api/service-prep/${encodeURIComponent(vehicleID)}?tz=${encodeURIComponent(tz)}`),
   // Asks Rivian, so call it only for a page that is open; refresh skips the server's held answer.

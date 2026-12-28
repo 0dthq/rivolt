@@ -3,7 +3,7 @@
 // same-origin or a pmtiles:// URL on the same origin, there is no sprite and no layer asks for an icon. style.test.ts audits exactly that.
 //
 // Ported from ux's maps prototype (_shared/maps-mockups); ux owns the colours.
-import { layers, namedFlavor, type Flavor as PMFlavor } from "@protomaps/basemaps";
+import { DARK, LIGHT, layers, type Flavor as PMFlavor } from "@protomaps/basemaps";
 import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
 
 export type MapFlavor = "dark" | "light";
@@ -67,7 +67,7 @@ const HILLSHADE = {
 
 export function buildStyle(input: StyleInput): StyleSpecification {
   const { flavor, origin, tilesPath, glyphsPath, dem } = input;
-  const f: PMFlavor = { ...namedFlavor(flavor), ...FLAVORS[flavor] } as PMFlavor;
+  const f: PMFlavor = { ...(flavor === "dark" ? DARK : LIGHT), ...FLAVORS[flavor] } as PMFlavor;
   const LC = LANDCOVER[flavor];
   const base = (layers("protomaps", f, { lang: "en" }) as LayerSpecification[])
     .filter((l) => !DROP.test(l.id) && (glyphsPath !== "" || l.type !== "symbol"))

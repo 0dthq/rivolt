@@ -6,8 +6,9 @@ import { SendToTruck } from "./SendToTruck";
 const mocks = vi.hoisted(() => ({ serviceEnabled: vi.fn(), canSendTrip: vi.fn(), sendTrip: vi.fn(), demo: false }));
 vi.mock("../lib/api", async (orig) => {
   const m = await orig<typeof import("../lib/api")>();
-  return { ...m, backend: { ...m.backend, serviceEnabled: mocks.serviceEnabled, canSendTrip: mocks.canSendTrip, sendTrip: mocks.sendTrip } };
+  return { ...m, backend: { ...m.backend, serviceEnabled: mocks.serviceEnabled } };
 });
+vi.mock("./sendTrip", async (orig) => ({ ...(await orig<typeof import("./sendTrip")>()), sendAPI: { canSendTrip: mocks.canSendTrip, sendTrip: mocks.sendTrip } }));
 vi.mock("../lib/demo", async (orig) => ({ ...(await orig<typeof import("../lib/demo")>()), inDemo: () => mocks.demo }));
 
 const trip = {
