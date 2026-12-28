@@ -29,6 +29,15 @@ final class WholeTripTests: XCTestCase {
         XCTAssertEqual(WholeTripLogic.subtitle(named, calendar: utc), "Jun 12 to Jun 15, 4 days")
     }
 
+    func testATripWithNothingToPointOutOpens() throws {
+        var o = try XCTUnwrap(JSONSerialization.jsonObject(with: Fixture.data("whole_trip")) as? [String: Any])
+        o["insights"] = NSNull()
+        o["trouble"] = NSNull()
+        let t = try JSON.decoder().decode(WholeTrip.self, from: JSONSerialization.data(withJSONObject: o))
+        XCTAssertTrue(t.insights.isEmpty && t.trouble.isEmpty)
+        XCTAssertEqual(t.days, try trip().days)
+    }
+
     func testDatesFollowThePhonesZoneAndADaysLabelNeverShifts() throws {
         let t = try trip().trip
         XCTAssertEqual(WholeTripLogic.dates(t, calendar: utc), "Jun 12 to Jun 15")

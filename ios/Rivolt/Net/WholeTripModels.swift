@@ -107,6 +107,22 @@ struct WholeTrip: Decodable, Equatable {
     let days: [Day]
     let insights: [Insight]
     let trouble: [Trouble]
+
+    private enum CodingKeys: String, CodingKey { case currency, trip, inProgress, chargingMin, fastMin, directions, days, insights, trouble }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        currency = try c.decode(String.self, forKey: .currency)
+        trip = try c.decode(RoadTrip.self, forKey: .trip)
+        inProgress = try c.decode(Bool.self, forKey: .inProgress)
+        chargingMin = try c.decode(Double.self, forKey: .chargingMin)
+        fastMin = try c.decode(Double.self, forKey: .fastMin)
+        directions = try c.decode([String: String].self, forKey: .directions)
+        days = try c.decode([Day].self, forKey: .days)
+        // A server from before rivolt#3009 answers null when there is nothing to say; the trip opens all the same.
+        insights = try c.decodeIfPresent([Insight].self, forKey: .insights) ?? []
+        trouble = try c.decodeIfPresent([Trouble].self, forKey: .trouble) ?? []
+    }
 }
 
 /// `GET /api/ledger/trips/{id}/card`: what the share card adds for places and the map. The server already cut it to what may be shared: areas and
