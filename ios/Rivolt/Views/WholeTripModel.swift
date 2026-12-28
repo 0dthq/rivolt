@@ -22,10 +22,12 @@ final class RoadTripsModel {
     /// The period was longer than a year, so these are from its last one.
     private(set) var cut = false
     private var key: String?
+    private var readAt = Date.distantPast
 
     func load(source: some RoadTripsSource, vehicleID: String, period: Period, force: Bool = false, now: Date = .now, calendar: Calendar = .current) async {
         let k = "\(vehicleID)|\(period.key)"
-        if k == key, !force { return }
+        // Read again when it is as old as the list below may get.
+        if k == key, !force, now.timeIntervalSince(readAt) < ActivityModel.lifetime { return }
         if k != key { list = nil }
         key = k
         let (since, until) = period.range(calendar: calendar)
@@ -33,7 +35,7 @@ final class RoadTripsModel {
         do {
             let fresh = try await source.roadTrips(from: r.from, to: r.to, timeZone: calendar.timeZone.identifier, vehicleID: vehicleID)
             guard key == k else { return }
-            (list, cut) = (fresh, r.cut)
+            (list, cut, readAt) = (fresh, r.cut, now)
         } catch {
             // What is shown for the same period stays; the next time the list appears it asks again.
             if key == k { key = nil }

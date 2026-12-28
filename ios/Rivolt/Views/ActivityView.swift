@@ -128,7 +128,8 @@ struct ActivityView: View {
                 // Outside the demo no row is added, so no stack spacing either.
                 if ProTagLogic.shows(isDemo: state.isDemo) { ProNote(text: ProTagLogic.history) }
                 controls
-                if showsRoadTrips, let trips = roadTrips.list {
+                // Trips are neither drives nor charges: only under All, as on the web.
+                if showsRoadTrips, filter == .all, let trips = roadTrips.list {
                     RoadTripsSection(list: trips, cut: roadTrips.cut, calendar: calendar) { Task { await loadRoadTrips(force: true) } }
                 }
                 status
