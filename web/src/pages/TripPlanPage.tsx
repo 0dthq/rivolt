@@ -167,7 +167,8 @@ export default function TripPlanPage() {
                 </div>
               </div>
             );
-  const adapterEl = vehicleNeedsTeslaAdapter(profileQuery.data, firstVehicle?.model_year) ? (
+  const needsAdapter = vehicleNeedsTeslaAdapter(profileQuery.data, firstVehicle?.model_year);
+  const adapterEl = needsAdapter ? (
 
               <div className="flex flex-col gap-1 text-sm">
                 <span className="text-neutral-400">Tesla NACS adapter</span>
@@ -490,6 +491,7 @@ export default function TripPlanPage() {
             departureAt={departureAt}
             onAddOvernight={pickOvernightNow}
             stays={Object.fromEntries(extraStops.filter((_, i) => overnightFlags[i]).map((st) => [st.label, { hookup: optsFor(st).hookup, kw: optsFor(st).l2Kw, campground: optsFor(st).campground }]))}
+            needsAdapter={needsAdapter}
             replan={multidaySnapshot?.replan}
           />
         </div>

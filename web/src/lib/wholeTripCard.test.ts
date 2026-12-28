@@ -23,7 +23,15 @@ describe("buildTripCard", () => {
       { title: "DAY 3", right: "260 mi", sub: "No plan saved", subRight: "" },
       { title: "DAY 4", right: "10 mi", sub: "", subRight: "" },
     ]);
-    expect(m.big).toEqual(["515 mi", "4 days"]);
+    expect(m.big).toEqual(["520 mi", "4 days"]); // 250 + 260 + 10, not the trip's own 516 rounded
+  });
+  it("the total is the sum of the days as shown, in either unit", () => {
+    for (const unit of ["mi", "km"] as const) {
+      const m = buildTripCard({ ...T, days: [2.4, 87.6, 87.6, 102.5].map((miles) => day({ miles })) } as WholeTrip, { ...o, unit });
+      const shown = m.lines.map((l) => (l.right.startsWith("<") ? 0 : parseInt(l.right, 10)));
+      expect(m.big[0]).toBe(`${shown.reduce((a, b) => a + b, 0)} ${unit}`);
+    }
+    expect(buildTripCard({ ...T, days: [day({ miles: 2 })] } as WholeTrip, o).big[0]).toBe("< 5 mi");
   });
   it("names no place or plan, and carries no route", () => {
     const m = buildTripCard(T, { ...o, includeCost: true });

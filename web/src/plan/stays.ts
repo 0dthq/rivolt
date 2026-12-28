@@ -108,13 +108,24 @@ export function fastChargerLine(f: { name?: string; distance_m: number; max_powe
   return `No charger listed here. Nearest fast charger: ${f.name || "a fast charger"}${away}${kw}.`;
 }
 
+// "Las Vegas, NV - Bridger Avenue - Tesla Supercharger" is "Bridger Avenue Supercharger" near the night's stop, which already says where it is.
+// Farther away it can be another town, so the town stays: "Bridger Avenue Supercharger in Las Vegas, NV".
+const SAME_TOWN_M = 8_000;
+export function shortChargerName(name: string, distanceM: number): string {
+  const m = /^(.+, [A-Z]{2}) - (?:(.+) - )?Tesla Supercharger$/.exec(name);
+  if (!m) return name;
+  const [, town, site] = m;
+  if (!site) return `${town.replace(/, [A-Z]{2}$/, "")} Supercharger`;
+  return `${site} Supercharger${distanceM > SAME_TOWN_M ? ` in ${town}` : ""}`;
+}
+
 // Under a night the plan charges on: a listing isn't proof the charger works or is free, so the plan says so and names a way out.
-export function overnightBackupLine(b: { charger: { name?: string; distance_m: number; tesla_only?: boolean } | null; within_km: number }, fmtKm: (km: number) => string): string {
-  const lead = "We can't confirm the overnight charger works or will be available.";
+export function overnightBackupLine(b: { charger: { name?: string; distance_m: number; tesla_only?: boolean } | null; within_km: number }, fmtKm: (km: number) => string, needsAdapter: boolean): string {
+  const lead = "This charger isn't confirmed.";
   if (!b.charger) return `${lead} No fast charger is listed within ${fmtKm(b.within_km)}.`;
   const { name, distance_m, tesla_only } = b.charger;
-  const away = distance_m < 150 ? "right next to it" : `${fmtKm(distance_m / 1000)} away in a straight line`;
-  return `${lead} Backup: the nearest listed fast charger is ${name || "unnamed"}, ${away}.${tesla_only ? " It has Tesla connectors only, so a truck without a Tesla (NACS) port needs an adapter." : ""}`;
+  const away = distance_m < 150 ? "right next to it" : `${fmtKm(distance_m / 1000).replace(/^0 /, "under 1 ")} away`;
+  return `${lead} Backup: ${name ? shortChargerName(name, distance_m) : "a fast charger"}, ${away}${tesla_only && needsAdapter ? " (NACS adapter needed)" : ""}.`;
 }
 
 // The ODbL licence page, used when the answer carries no licence link of its own.
