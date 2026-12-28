@@ -3204,6 +3204,8 @@ export type OvernightBackup = {
   drive_m?: number;
   needs_soc_pct?: number;
   reach?: "ok" | "added" | "short";
+  // The arrival charge that was judged on, when weather and the vehicle make it another number than the day's arrival_soc.
+  corrected_soc_pct?: number;
 };
 
 export type TripPlanWaypointEcho = { latitude: number; longitude: number; label?: string; entity_id?: string };

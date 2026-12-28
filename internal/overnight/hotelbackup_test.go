@@ -232,6 +232,24 @@ func TestAHotelListedTwiceIsNoTeslaHotel(t *testing.T) {
 	}
 }
 
+func TestSameHotelName(t *testing.T) {
+	for _, c := range []struct {
+		hotel, other string
+		want         bool
+	}{
+		{"The Example Hotel & Suites - Tesla Destination", "EXAMPLE STATION 1", true},
+		{"The Example Hotel", "City Hotel Plaza", false},
+		{"Ace Hotel - Tesla Destination", "ACE HOTEL EV 2", true},
+		{"W Hotel", "W Hotel", true},
+		{"W Hotel", "New Hotel", false},
+		{"Tesla Destination", "Tesla Destination", false},
+	} {
+		if got := sameHotelName(c.hotel, c.other); got != c.want {
+			t.Errorf("%q, %q = %v", c.hotel, c.other, got)
+		}
+	}
+}
+
 func TestACampgroundWithABackupComesBeforeOneWithout(t *testing.T) {
 	camp := func(name string, km float64) chargers.POI {
 		return chargers.POI{Name: name, EntityID: name, Lat: 34 + km/111.195, Lon: -118, FacilityType: "CAMPGROUND", HookupAmps: 50}

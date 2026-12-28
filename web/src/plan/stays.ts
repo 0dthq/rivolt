@@ -131,6 +131,7 @@ export const teslaChargerLine = (needsAdapter: boolean) => `Tesla charger: may n
 // Whether the plan arrives at the stop with enough charge to drive to the backup; "" when the server didn't say.
 export function reachLine(b: OvernightBackup): string {
   const need = `about ${Math.round(b.needs_soc_pct ?? 0)}% needed`;
+  if (b.reach === "short" && b.corrected_soc_pct !== undefined) return `With weather and your truck's setup counted you arrive at about ${b.corrected_soc_pct}%, too little to reach it (${need}). Charge more before this stop.`;
   if (b.reach === "short") return `You arrive with too little charge to reach it (${need}). Charge more before this stop.`;
   if (b.reach === "added") return `This plan charges more on the way so you can reach it (${need}).`;
   return b.reach === "ok" ? `You arrive with enough charge to reach it (${need}).` : "";

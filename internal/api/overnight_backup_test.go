@@ -15,6 +15,7 @@ import (
 	"github.com/apohor/rivolt/internal/maps"
 	"github.com/apohor/rivolt/internal/overnight"
 	"github.com/apohor/rivolt/internal/rivian"
+	"github.com/apohor/rivolt/internal/tripmultiday"
 )
 
 func TestArchiveBackup_NotLoadedIsNotNoneListed(t *testing.T) {
@@ -173,5 +174,30 @@ func TestRoadMeters(t *testing.T) {
 		if got := roadMeters(context.Background(), c.r, 41, -100, to); got != c.want {
 			t.Errorf("%s: %v", name, got)
 		}
+	}
+}
+
+func TestBackupReachAtLowCharge(t *testing.T) {
+	plan := func(arr float64) *rivian.TripPlan {
+		return &rivian.TripPlan{Routes: []rivian.TripRoute{{DestinationReached: true, ArrivalSoC: arr, ArrivalReachableMeters: arr * 9000, // near empty the range is noise
+			Waypoints: []rivian.PlannedWaypoint{{WaypointType: "ORIGIN", DepartureSoC: 80, DepartureReachableMeters: 200_000}}}}}
+	}
+	reach := func(arr, driveM float64, adj *tripWeatherAdjustmentDTO) *overnightBackup {
+		b := backupOf(&overnight.FastCharger{Name: "x"})
+		b.DriveM = driveM
+		b.setReach(tripmultiday.Day{Plan: plan(arr), ArrivalSoC: arr, DestinationReached: true}, adj, false)
+		return b
+	}
+	// 2.5 km per percent, read where the charge is high. Arriving empty is the case that matters most, not one to be silent on.
+	if b := reach(0, 20_000, nil); b.Reach != reachShort || b.NeedsPct != 13 {
+		t.Errorf("empty: %+v", b)
+	}
+	// 13.02 needed shows as 14, and 13.6 arrives as 14: enough, as the two numbers say.
+	if b := reach(13.6, 20_050, nil); b.Reach != reachOK || b.NeedsPct != 14 || b.CorrectedPct != nil {
+		t.Errorf("rounding: %+v", b)
+	}
+	// Judged on the corrected arrival, which is then named.
+	if b := reach(18, 25_000, &tripWeatherAdjustmentDTO{FinalArrivalSoC: 14, Legs: []tripWeatherAdjLegDTO{{Multiplier: 1.3}}}); b.Reach != reachShort || b.NeedsPct != 18 || b.CorrectedPct == nil || *b.CorrectedPct != 14 {
+		t.Errorf("corrected: %+v", b)
 	}
 }

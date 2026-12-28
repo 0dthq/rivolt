@@ -534,14 +534,22 @@ func j1772OfHotel(hotel string, p chargers.POI) bool {
 	return sameHotelName(hotel, p.Name)
 }
 
-// sameHotelName: the other listing's name has the first word of the hotel's that says which hotel it is.
+// sameHotelName: the other listing's name has the first word of the hotel's that says which hotel it is, or, for a name with no such word
+// ("Ace Hotel"), the whole name.
 func sameHotelName(hotel, other string) bool {
-	for _, w := range strings.FieldsFunc(strings.ToLower(hotel), func(r rune) bool { return !unicode.IsLetter(r) }) {
+	words := func(name string) []string {
+		return strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	}
+	var whole []string
+	for _, w := range words(hotel) {
 		if len(w) >= 4 && !hotelWords[w] {
 			return strings.Contains(strings.ToLower(other), w)
 		}
+		if w != "tesla" && w != "destination" {
+			whole = append(whole, w)
+		}
 	}
-	return false
+	return len(whole) > 0 && strings.Contains(" "+strings.Join(words(other), " ")+" ", " "+strings.Join(whole, " ")+" ")
 }
 
 var hotelWords = map[string]bool{"hotel": true, "hotels": true, "suites": true, "resort": true, "lodge": true, "tesla": true, "destination": true}

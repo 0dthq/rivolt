@@ -30,6 +30,9 @@ type overnightBackup struct {
 	DriveM   float64 `json:"drive_m,omitempty"`
 	NeedsPct float64 `json:"needs_soc_pct,omitempty"`
 	Reach    string  `json:"reach,omitempty"`
+	// CorrectedPct is the arrival charge Reach was judged on, when the weather and vehicle correction makes it another number than the day's
+	// own arrival charge. A pointer: 0 is a real answer.
+	CorrectedPct *float64 `json:"corrected_soc_pct,omitempty"`
 }
 
 const (
@@ -49,15 +52,35 @@ func (b *overnightBackup) needPct(plan *rivian.TripPlan, adj *tripWeatherAdjustm
 	if b == nil || b.Charger == nil || b.DriveM <= 0 || (noTesla && b.Charger.TeslaOnly) || plan == nil || len(plan.Routes) == 0 {
 		return 0
 	}
-	rt := plan.Routes[0]
-	if rt.ArrivalSoC <= 0 || rt.ArrivalReachableMeters <= 0 {
+	perM := pctPerMeter(plan.Routes[0])
+	if perM <= 0 {
 		return 0
 	}
 	mult := 1.0
 	if adj != nil && len(adj.Legs) > 0 {
 		mult = math.Max(1, adj.Legs[len(adj.Legs)-1].Multiplier)
 	}
-	return math.Ceil(b.DriveM*mult*rt.ArrivalSoC/rt.ArrivalReachableMeters + backupSparePct)
+	return math.Ceil(b.DriveM*mult*perM + backupSparePct)
+}
+
+// pctPerMeter is the consumption the plan reckons with: charge over range at the stop where the charge is highest, because near empty both are
+// too small to divide, and at 0 % there is nothing to read. 0 when the plan gives no range.
+func pctPerMeter(rt rivian.TripRoute) float64 {
+	soc, m := 0.0, 0.0
+	at := func(s, r float64) {
+		if s > soc && r > 0 {
+			soc, m = s, r
+		}
+	}
+	at(rt.ArrivalSoC, rt.ArrivalReachableMeters)
+	for _, w := range rt.Waypoints {
+		at(w.ArrivalSoC, w.ArrivalReachableMeters)
+		at(w.DepartureSoC, w.DepartureReachableMeters)
+	}
+	if m <= 0 {
+		return 0
+	}
+	return soc / m
 }
 
 // setReach says whether the day, as finally planned, arrives with the charge the backup needs.
@@ -71,6 +94,11 @@ func (b *overnightBackup) setReach(d tripmultiday.Day, adj *tripWeatherAdjustmen
 		arr = math.Min(arr, adj.FinalArrivalSoC)
 	}
 	b.NeedsPct = need
+	// Whole percents, as both are shown: "14%, too little, 14% needed" would make no sense.
+	arr = math.Round(arr)
+	if arr != math.Round(d.ArrivalSoC) {
+		b.CorrectedPct = &arr
+	}
 	switch {
 	case arr < need:
 		b.Reach = reachShort

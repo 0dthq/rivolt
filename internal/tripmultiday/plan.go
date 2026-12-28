@@ -349,11 +349,20 @@ func Plan(ctx context.Context, p Planner, req Request) (*Response, error) {
 			}
 			floor := req.ArrivalFloor(ctx, i+1, di.End, plan)
 			raised := math.Min(floor+(raw-arr)+1, MaxPlanTargetPct) // the planner doesn't know the correction
-			if arr < floor && raised > raw {
+			// Never ask for less than was asked already.
+			if arr < floor && raised > raw && raised > wantReserve(in.TargetArrivalSocPercent) {
 				in.TargetArrivalSocPercent = &raised
 				p2, err := p.PlanTrip(ctx, in)
-				if err == nil && p2 != nil && len(p2.Routes) > 0 && p2.Routes[0].DestinationReached && p2.Routes[0].ArrivalSoC > raw {
-					plan, raisedForFloor = p2, true
+				// More charging arrives later: not past a departure the caller fixed.
+				late := func(rt rivian.TripRoute) bool {
+					next := req.Days[i+1].DepartAt
+					return next != nil && arrivalOf(rt, depart).After(*next)
+				}
+				if err == nil && p2 != nil && len(p2.Routes) > 0 && p2.Routes[0].DestinationReached && p2.Routes[0].ArrivalSoC > raw && !late(p2.Routes[0]) {
+					// The planner judged this plan by the raised reserve: judge it by the day's own. A copy, because the plan may be a cached one.
+					kept := *p2
+					kept.SoCBelowLimit = p2.SoCBelowLimit && (plan.SoCBelowLimit || p2.Routes[0].ArrivalSoC < wantReserve(target))
+					plan, raisedForFloor = &kept, true
 					if req.AdjustArrival != nil {
 						adj, adjOK = req.AdjustArrival(ctx, i+1, plan, soc, target)
 					}

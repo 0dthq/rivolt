@@ -64,10 +64,11 @@ describe("MultidayResult", () => {
     expect(line({ charger: null, within_km: 48 })).toBe("This charger isn't confirmed. No fast charger is listed within 30 mi.");
     expect(line({ charger: null, within_km: 48, tesla_charger: true })).toBe("Tesla charger: may not work with a Rivian, even with an adapter. No fast charger is listed within 30 mi.");
     expect(line({ charger: null, within_km: 48, tesla_charger: true }, false)).toBe("Tesla charger: may not work with a Rivian. No fast charger is listed within 30 mi.");
-    const reach = (r: string) => line({ charger: { name: "Example Fast", distance_m: 16_093 }, within_km: 48, needs_soc_pct: 14, reach: r });
+    const reach = (r: string, more = {}) => line({ ...more, charger: { name: "Example Fast", distance_m: 16_093 }, within_km: 48, needs_soc_pct: 14, reach: r });
     expect(reach("ok")).toBe("This charger isn't confirmed. Backup: Example Fast, 10 mi away. You arrive with enough charge to reach it (about 14% needed).");
     expect(reach("added")).toContain("This plan charges more on the way so you can reach it (about 14% needed).");
     expect(reach("short")).toContain("You arrive with too little charge to reach it (about 14% needed). Charge more before this stop.");
+    expect(reach("short", { corrected_soc_pct: 9 })).toContain("With weather and your truck's setup counted you arrive at about 9%, too little to reach it (about 14% needed).");
     expect(line(undefined)).toBeUndefined();
   });
 

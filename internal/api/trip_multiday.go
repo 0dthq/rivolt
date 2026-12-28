@@ -365,7 +365,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				if err != nil {
 					return 0
 				}
-				return b.needPct(plan, extras[day].adj, noTesla)
+				return b.needPct(plan, extras[day].adj, noTesla) - 0.5 // it is judged in whole percents
 			}
 		}
 
