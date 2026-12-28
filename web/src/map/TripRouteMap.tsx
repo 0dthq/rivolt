@@ -769,27 +769,9 @@ export function TripRouteMap({
         const r = el.getBoundingClientRect();
         return Math.round(Math.min(Math.max(0, r.bottom - sheet.getBoundingClientRect().top), Math.max(0, el.clientHeight - 32)));
       };
-      // The radar strip is fixed on the sheet's edge (next-plan.css). Where the map isn't behind it (scrolled past the map, or not yet down to it with
-      // Edit open) it would lie over the page and take its taps: then it is hidden. Checked on every scroll and every size change (the page, the
-      // map, the sheet: a rotation, a dragged sheet, a form that opens above the map).
-      const stripAway = () => {
-        const sheet = fill ? document.querySelector("[data-plan-sheet]") : null;
-        const edge = sheet?.getBoundingClientRect().top ?? 0;
-        const r = el.getBoundingClientRect();
-        el.parentElement?.toggleAttribute("data-strip-away", !!sheet && (r.bottom < edge - 12 || r.top > edge - 20 - scrubRoomRef.current));
-      };
-      window.addEventListener("scroll", stripAway, { passive: true });
-      window.addEventListener("resize", stripAway);
-      const roStrip = new ResizeObserver(stripAway);
-      for (const e of [document.body, el, document.querySelector("[data-plan-sheet]")]) if (e) roStrip.observe(e);
-      cleanups.push(() => {
-        window.removeEventListener("scroll", stripAway);
-        window.removeEventListener("resize", stripAway);
-        roStrip.disconnect();
-      });
       const liftCredits = () => {
-        stripAway();
-        el.style.setProperty("--plan-map-cover", `${sheetCover()}px`);
+        // On the map's box: the credits in the canvas and the radar strip beside it both sit above what the sheet covers.
+        el.parentElement?.style.setProperty("--plan-map-cover", `${sheetCover()}px`);
         el.parentElement?.toggleAttribute("data-map-tight", tight());
         setTightNow(tight());
       };
@@ -1067,6 +1049,7 @@ export function TripRouteMap({
           if (!alive || mapRef.current !== map) return;
           map.resize();
           if (!fitted) fit(fitZoom);
+          else liftCredits(); // turned: a map the person has moved is not framed again
         });
       });
       ro.observe(el);
@@ -1395,7 +1378,7 @@ export function TripRouteMap({
     );
   }
 
-  // The radar legend: on the map it sits at the very bottom, inside it (bottom left, under the trip card; on a phone CSS puts it on the sheet's edge);
+  // The radar legend: on the map it sits at the very bottom, inside it (bottom left, under the trip card; on a phone CSS lifts it above what the sheet covers);
   // in the flow layout it sits above the map.
   const scrub = forecastMode && forecast?.kind === "ok" && slots.length > 1;
   const radarPill = showRadar && stripLabel ? (
@@ -1553,7 +1536,7 @@ export function TripRouteMap({
       )}
       {fill && !layersOpen && (
         // At the bottom edge of the map, left: the trip card (a map control at the bottom left) is lifted above it (next-plan.css), the credits are bottom right.
-        <div className="pointer-events-none absolute bottom-2 left-2.5 right-14 z-[500]">{radarStrip}</div>
+        <div data-map-strip className="pointer-events-none absolute bottom-2 left-2.5 right-14 z-[500]">{radarStrip}</div>
       )}
       {fill && (radarOn || !noChargerSource) && (
         // Shown only while tight (CSS): the one way to the layers there.

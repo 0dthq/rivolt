@@ -874,34 +874,11 @@
     bottom: var(--plan-map-cover, 0px);
     transition: bottom 0.22s ease;
   }
-  /* The radar strip rides the sheet's top edge, clear of the route, at every height (at full it is under the top bar with the map). In the Layers
-     panel (tight) it stays in the panel. */
-  :root:has([data-plan-sheet]) [data-trip-map] [data-radar-label] {
-    position: fixed;
-    left: 1.25rem;
-    bottom: calc(var(--plan-sheet-bottom) + var(--plan-sheet-h, 240px) + 4px);
-    max-width: calc(100vw - 4.5rem);
+  /* The radar strip (and the forecast's row over it) is part of the map: it scrolls and goes under the sheet, the top bar and the menu with it, so it
+     never lies on anything else. It sits above what the settled sheet covers, as the credits do, and never past the map's top. */
+  :root:has([data-plan-sheet]) [data-trip-map] > [data-map-strip] {
+    bottom: min(calc(var(--plan-map-cover, 0px) + 4px), calc(100% - 4.5rem));
     transition: bottom 0.22s ease;
-  }
-  /* The forecast scrubber row rides the same edge, one strip higher. */
-  :root:has([data-plan-sheet]) [data-trip-map] [data-forecast-row] {
-    position: fixed;
-    left: 1.25rem;
-    bottom: calc(var(--plan-sheet-bottom) + var(--plan-sheet-h, 240px) + 32px);
-    width: calc(100vw - 4.5rem);
-    max-width: 20rem;
-    transition: bottom 0.22s ease;
-  }
-  :root[data-plan-sheet-dragging] [data-radar-label],
-  :root[data-plan-sheet-dragging] [data-forecast-row] {
-    transition: none;
-  }
-  :root:has([data-plan-sheet][data-snap='full']:not([data-dragging])) [data-forecast-row] {
-    visibility: hidden;
-  }
-  /* Scrolled past the map, the strip would lie over the page (TripRouteMap, data-strip-away). */
-  :root [data-trip-map][data-strip-away] :is([data-radar-label], [data-forecast-row]) {
-    visibility: hidden;
   }
   /* The trip card in the map's bottom left sits above the strip, not under it. */
   :root:has([data-plan-sheet]):has([data-radar-label]) [data-plan-area='map'] .maplibregl-ctrl-bottom-left {
@@ -920,16 +897,11 @@
   :root [data-trip-map][data-map-tight] > [data-map-layers-button] {
     display: flex;
   }
-  /* Fully open, the map is out of sight under the sheet, and so is its strip. */
-  :root:has([data-plan-sheet][data-snap='full']:not([data-dragging])) [data-radar-label] {
-    visibility: hidden;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   :root [data-plan-area='map'] .maplibregl-ctrl-bottom-right,
   :root [data-plan-area='map'] .maplibregl-ctrl-bottom-left,
-  :root [data-radar-label],
-  :root [data-forecast-row] {
+  :root [data-trip-map] > [data-map-strip] {
     transition: none;
   }
 }
