@@ -139,6 +139,10 @@ final class WholeTripTests: XCTestCase {
         XCTAssertEqual(WholeTripLogic.nameFailure(APIError.server(status: 404, message: "x")), "This trip has changed. Open it again from Activity.")
         XCTAssertEqual(WholeTripLogic.nameFailure(APIError.server(status: 400, message: "x")), "This name can't be used. Remove any special characters and save again.")
         XCTAssertEqual(WholeTripLogic.nameFailure(APIError.transport("x")), "The name wasn't saved. Try again in a moment.")
+        for older in [403, 405, 501] {
+            XCTAssertEqual(WholeTripLogic.nameFailure(APIError.server(status: older, message: "x")), "This server needs an update before the app can rename trips.")
+        }
+        XCTAssertEqual(WholeTripLogic.nameFailure(APIError.server(status: 403, message: APIError.termsRequiredMessage)), "The name wasn't saved. Try again in a moment.")
     }
 
     // MARK: Loading
@@ -147,6 +151,7 @@ final class WholeTripTests: XCTestCase {
         var trip: Result<WholeTrip, Error>
         var rows: Result<ActivityResponse, Error>
         var mapFails = false
+        var refuses: Error?
         var kept = ""
         var list: Result<RoadTripList, Error> = .failure(APIError.transport("none"))
         private(set) var asked: [String] = []
@@ -156,7 +161,11 @@ final class WholeTripTests: XCTestCase {
 
         func wholeTrip(id: String, timeZone: String) async throws -> WholeTrip { try trip.get() }
         func tripActivity(since: Date, until: Date, vehicleID: String) async throws -> ActivityResponse { rowReads += 1; return try rows.get() }
-        func renameTrip(id: String, name: String) async throws -> String { asked.append(name); return kept }
+        func renameTrip(id: String, name: String) async throws -> String {
+            asked.append(name)
+            if let refuses { throw refuses }
+            return kept
+        }
         func roadTrips(from: Date, to: Date, timeZone: String, vehicleID: String) async throws -> RoadTripList { try list.get() }
         func mapDrives(vehicleID: String) async throws -> [MapDrive] {
             if mapFails { throw APIError.server(status: 400, message: "no") }
@@ -216,10 +225,17 @@ final class WholeTripTests: XCTestCase {
         s.kept = "North loop"
         try await model.rename(source: s, to: "North  loop")
         XCTAssertEqual(model.trip?.trip.shownName, "North loop")
+        s.refuses = APIError.server(status: 403, message: "this action is not available from the iPhone app")
+        do {
+            try await model.rename(source: s, to: "South loop")
+            XCTFail("an older server refuses it")
+        } catch {}
+        XCTAssertEqual(model.trip?.trip.shownName, "North loop", "a refused rename keeps the old title")
+        s.refuses = nil
         s.kept = ""
         try await model.rename(source: s, to: "")
         XCTAssertNil(model.trip?.trip.shownName)
-        XCTAssertEqual(s.asked, ["North  loop", ""])
+        XCTAssertEqual(s.asked, ["North  loop", "South loop", ""])
     }
 
     func testTheListKeepsWhatItShowsWhenAReadAgainFailsAndForgetsAnotherPeriods() async throws {
