@@ -16,7 +16,7 @@ func TestWithOwnCharge(t *testing.T) {
 	a := placedArchive{fakeArchive: &fakeArchive{dcfc: []chargers.POI{fast("Listed", 10, false), fast("Super", 5, true), fast("Pair A", 20, false), fast("Pair B", 20.2, false)}}}
 	ask := func(noTesla bool, own ...OwnCharge) Backup {
 		t.Helper()
-		fc, err := BackupChargerFor(context.Background(), a, 34, -118, noTesla)
+		fc, err := backupCharger(context.Background(), a, 34, -118, noTesla)
 		if err != nil {
 			t.Fatal(err)
 		}
