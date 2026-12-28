@@ -123,7 +123,7 @@ export function shortChargerName(name: string, distanceM: number): string {
 
 // Under a night the plan charges on: a listing isn't proof the charger works or is free, so the plan says so and names a way out.
 export function overnightBackupLine(b: OvernightBackup, fmtKm: (km: number) => string, needsAdapter: boolean): string {
-  return `${b.tesla_charger ? teslaChargerLine(needsAdapter) : "This charger isn't confirmed."} ${backupLine(b, fmtKm, needsAdapter)} ${reachLine(b)}`.trim();
+  return `${b.tesla_charger ? teslaChargerLine(needsAdapter) : "This charger isn't confirmed."} ${[backupLine(b, fmtKm, needsAdapter), reachLine(b), ownNearLine(b, fmtKm)].filter(Boolean).join(" ")}`;
 }
 
 // A hotel whose listing names Tesla connectors only. It may work or not: never said to be either.
@@ -142,9 +142,11 @@ const awayLine = (m: number, fmtKm: (km: number) => string) => (m < 150 ? "right
 
 export function backupLine(b: OvernightBackup, fmtKm: (km: number) => string, needsAdapter: boolean): string {
   if (!b.charger) return `No fast charger is listed within ${fmtKm(b.within_km)}.`;
-  const { name, distance_m, tesla_only, own } = b.charger;
+  const { name, distance_m, tesla_only, own, entity_id } = b.charger;
+  // A saved trip keeps the place of the account's own charge, not the charge: still say that no list has it.
+  const about = own ? ` ${ownLine(own)}` : name || entity_id ? "" : ` ${UNLISTED}`;
   const away = awayLine(distance_m, fmtKm);
-  return `Backup: ${name ? shortChargerName(name, distance_m) : "a fast charger"}, ${away}${tesla_only && needsAdapter ? " (NACS adapter needed)" : ""}.${own ? ` ${ownLine(own)}` : ""}${b.own_near ? ` ${ownNearLine(b.own_near, fmtKm)}` : ""}`;
+  return `Backup: ${name ? shortChargerName(name, distance_m) : "a fast charger"}, ${away}${tesla_only && needsAdapter ? " (NACS adapter needed)" : ""}.${about}`;
 }
 
 // The account's own last fast charge there, dated: it says nothing about whether the charger works now.
@@ -154,11 +156,15 @@ const ownDay = (o: OwnFastCharge, now: Date) => {
   const year = f(at, { year: "numeric" });
   return f(at, { month: "short", day: "numeric", ...(year !== f(now, { year: "numeric" }) ? { year: "numeric" } : {}) });
 };
-const ownTail = (o: OwnFastCharge, now: Date) => `on ${ownDay(o, now)}, up to ${Math.round(o.max_power_kw)} kW.${o.unlisted ? " Not in Rivolt's charger list." : ""}`;
+const UNLISTED = "Not in Rivolt's charger list.";
+const ownTail = (o: OwnFastCharge, now: Date) => `on ${ownDay(o, now)}, up to ${Math.round(o.max_power_kw)} kW.${o.unlisted ? ` ${UNLISTED}` : ""}`;
 export const ownLine = (o: OwnFastCharge, now: Date = new Date()) => `You fast charged there ${ownTail(o, now)}`;
-// Next to a listed backup that is farther away.
-export const ownNearLine = (o: OwnFastCharge & { distance_m: number }, fmtKm: (km: number) => string, now: Date = new Date()) =>
-  `You also fast charged at a place ${awayLine(o.distance_m, fmtKm)} ${ownTail(o, now)}`;
+// A place closer than the listed backup. It comes after everything said about the backup, and names the stop: "it" would be the backup.
+export function ownNearLine(b: OvernightBackup, fmtKm: (km: number) => string, now: Date = new Date()): string {
+  if (!b.own_near) return "";
+  const m = b.own_near.distance_m;
+  return `You also fast charged at a place ${m < 150 ? "right next to" : `${awayLine(m, fmtKm).replace(/ away$/, "")} from`} this stop ${ownTail(b.own_near, now)}`;
+}
 
 // The ODbL licence page, used when the answer carries no licence link of its own.
 export const ODBL_URL = "https://opendatacommons.org/licenses/odbl/1-0/";

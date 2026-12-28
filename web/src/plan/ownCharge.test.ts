@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildTripCard } from "../lib/wholeTripCard";
 import { FULL_CARD } from "../lib/shareParts";
 import type { WholeTrip } from "../lib/wholeTrip";
-import { backupLine, ownLine, ownNearLine } from "./stays";
+import { backupLine, overnightBackupLine, ownLine, ownNearLine } from "./stays";
 
 const own = { at: "2026-11-03T18:00:00Z", max_power_kw: 120.4, unlisted: true };
 const km = (n: number) => `${Math.round(n)} km`;
@@ -18,11 +18,18 @@ describe("the account's own past fast charge", () => {
     expect(backupLine({ charger: { lat: 1, lon: 2, distance_m: 5000, own }, within_km: 48 }, km, false)).toMatch(/^Backup: a fast charger, 5 km away\. You fast charged there on Nov 3/);
     expect(backupLine({ charger: { name: "Listed", lat: 1, lon: 2, distance_m: 5000 }, within_km: 48 }, km, false)).toBe("Backup: Listed, 5 km away.");
   });
-  it("is named next to a listed backup that is farther", () => {
+  it("comes after what is said about a listed backup that is farther, and names the stop", () => {
     const now = new Date("2026-12-28T12:00:00Z");
-    const own_near = { ...own, distance_m: 3000 };
-    expect(ownNearLine(own_near, km, now)).toBe("You also fast charged at a place 3 km away on Nov 3, up to 120 kW. Not in Rivolt's charger list.");
-    expect(backupLine({ charger: { name: "Listed", lat: 1, lon: 2, distance_m: 5000 }, own_near, within_km: 48 }, km, false)).toMatch(/^Backup: Listed, 5 km away\. You also fast charged/);
+    const b = (distance_m: number) => ({ charger: { name: "Listed", lat: 1, lon: 2, distance_m: 30000 }, own_near: { ...own, distance_m }, within_km: 48, needs_soc_pct: 20, reach: "short" as const });
+    expect(ownNearLine(b(3000), km, now)).toBe("You also fast charged at a place 3 km from this stop on Nov 3, up to 120 kW. Not in Rivolt's charger list.");
+    expect(ownNearLine(b(100), km, now)).toContain("at a place right next to this stop on Nov 3");
+    expect(overnightBackupLine(b(3000), km, false)).toMatch(
+      /^This charger isn't confirmed\. Backup: Listed, 30 km away\. You arrive with too little charge to reach it \(about 20% needed\)\. Charge more before this stop\. You also fast charged at a place 3 km from this stop on Nov 3/);
+  });
+  it("leaves a saved trip's backup marked as not listed, with no date", () => {
+    const b = { charger: { lat: 1, lon: 2, distance_m: 5000 }, within_km: 48, needs_soc_pct: 10, reach: "ok" as const };
+    expect(overnightBackupLine(b, km, false)).toBe("This charger isn't confirmed. Backup: a fast charger, 5 km away. Not in Rivolt's charger list. You arrive with enough charge to reach it (about 10% needed).");
+    expect(backupLine({ charger: { entity_id: "x", lat: 1, lon: 2, distance_m: 5000 }, within_km: 48 }, km, false)).toBe("Backup: a fast charger, 5 km away.");
   });
   // The picture of a trip, with everything switched on, is the same with and without it.
   it("is never in a trip picture", () => {

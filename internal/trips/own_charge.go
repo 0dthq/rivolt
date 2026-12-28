@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 )
 
-// withoutOwnCharges takes the account's own past fast charges (overnight.OwnVisit, on the backup of a night) out of a plan before it is stored:
+// WithoutOwnCharges takes the account's own past fast charges (overnight.OwnVisit, on the backup of a night) out of a plan before it is stored:
 // a saved trip would keep the date after the charge itself was deleted, and others can read it (an admin viewing the account). The backup's
 // place stays, as every stop's does, so the trip can still be planned again by way of it. Any other plan is returned as it came.
-func withoutOwnCharges(plan json.RawMessage) json.RawMessage {
+func WithoutOwnCharges(plan json.RawMessage) json.RawMessage {
 	if !bytes.Contains(plan, []byte(`"own"`)) && !bytes.Contains(plan, []byte(`"own_near"`)) {
 		return plan
 	}

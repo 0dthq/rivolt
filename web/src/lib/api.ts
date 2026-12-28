@@ -3200,7 +3200,7 @@ export type OwnFastCharge = { at: string; max_power_kw: number; unlisted?: boole
 // has Tesla connectors only (on a suggested stay that is a field of the stay). own: the signed-in account fast charged there itself, last at
 // `at`; private, so it never goes into anything that is saved or shared.
 export type OvernightBackup = {
-  charger: { name?: string; lat: number; lon: number; distance_m: number; max_power_kw?: number; tesla_only?: boolean; own?: OwnFastCharge } | null;
+  charger: { name?: string; entity_id?: string; lat: number; lon: number; distance_m: number; max_power_kw?: number; tesla_only?: boolean; own?: OwnFastCharge } | null;
   within_km: number;
   // A place closer than `charger` where the account fast charged itself.
   own_near?: OwnFastCharge & { distance_m: number };

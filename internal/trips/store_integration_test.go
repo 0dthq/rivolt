@@ -365,3 +365,32 @@ func TestConcurrentCreatesCannotPassTheCap(t *testing.T) {
 		t.Errorf("rows=%d created=%d refused=%d, want %d rows, 5 created, 5 refused", n, ok, limited, trips.MaxPerUser)
 	}
 }
+
+// What is stored, read back: neither a new trip nor an edited one holds the account's own past charges.
+func TestStoreKeepsNoOwnCharges(t *testing.T) {
+	store := setupStore(t)
+	ctx := context.Background()
+	in := json.RawMessage(`{}`)
+	plan := json.RawMessage(`{"days":[{"overnight_backup":{"charger":{"lat":41.5,"own":{"at":"2026-11-03T18:00:00Z"}},"own_near":{"at":"2026-11-03T18:00:00Z"}}}]}`)
+	want := []byte(`{"days":[{"overnight_backup":{"charger":{"lat":41.5}}}]}`)
+	made, err := store.Create(ctx, "own", in, plan, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(what string) {
+		t.Helper()
+		got, err := store.Get(ctx, made.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		jsonEq(t, what, got.Plan, want)
+	}
+	read("created")
+	if _, err := store.Update(ctx, made.ID, "own", in, json.RawMessage(`{}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Update(ctx, made.ID, "own", in, plan, nil); err != nil {
+		t.Fatal(err)
+	}
+	read("updated")
+}

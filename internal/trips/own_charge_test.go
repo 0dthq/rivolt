@@ -14,7 +14,7 @@ func TestSavedPlanHoldsNoOwnCharges(t *testing.T) {
 	const backup = `{"within_km":48,"charger":{"lat":41.5,"lon":-99.5,"distance_m":5,"own":` + visit + `},"own_near":` + near + `}`
 	plan := json.RawMessage(`{"kind":"multiday","id":12345678901234567890,"days":[{"index":1,"overnight_backup":` + backup +
 		`,"plan":{"Routes":[{"overnight_backup":` + backup + `}]}}],"overnight_backup":` + backup + `}`)
-	got := string(withoutOwnCharges(plan))
+	got := string(WithoutOwnCharges(plan))
 	for _, leak := range []string{`"own"`, "own_near", "2026-11-03", "max_power_kw", "unlisted"} {
 		if strings.Contains(got, leak) {
 			t.Errorf("%s is still in %s", leak, got)
@@ -25,11 +25,11 @@ func TestSavedPlanHoldsNoOwnCharges(t *testing.T) {
 	}
 	// Any other plan is stored byte for byte, also one with an "own" that is something else.
 	for _, same := range []string{`{"a": 1.50}`, ``, `not json "own"`} {
-		if got := string(withoutOwnCharges(json.RawMessage(same))); got != same {
+		if got := string(WithoutOwnCharges(json.RawMessage(same))); got != same {
 			t.Errorf("%q became %q", same, got)
 		}
 	}
-	if got := string(withoutOwnCharges(json.RawMessage(`{"trip":{"own":true}}`))); got != `{"trip":{"own":true}}` {
+	if got := string(WithoutOwnCharges(json.RawMessage(`{"trip":{"own":true}}`))); got != `{"trip":{"own":true}}` {
 		t.Errorf("another own was removed: %s", got)
 	}
 }

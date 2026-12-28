@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/apohor/rivolt/internal/trips"
 )
 
 // Per-user rows that are in the data export and the backup beside drives,
@@ -164,7 +166,7 @@ func jsonOrDefault(b json.RawMessage, def string) []byte {
 func upsertSavedTrip(ctx context.Context, d *sql.DB, uid uuid.UUID, r savedTripRow) error {
 	plan, adv := []byte(nil), []byte(nil)
 	if len(r.Plan) > 0 && string(r.Plan) != "null" {
-		plan = sanitizeRestoredJSON(r.Plan)
+		plan = trips.WithoutOwnCharges(sanitizeRestoredJSON(r.Plan))
 	}
 	if len(r.Advice) > 0 && string(r.Advice) != "null" {
 		adv = sanitizeRestoredJSON(r.Advice)
