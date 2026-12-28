@@ -64,7 +64,7 @@ export function backupRequest(
   days: TripPlanMultidayDay[],
   active: SavedTripActive,
   now: Date = new Date(),
-): { req: TripPlanMultidayRequest; fromDay: number; name: string; soc: number; short: boolean; hookup: boolean } | null {
+): { req: TripPlanMultidayRequest; fromDay: number; name: string; soc: number; short: boolean } | null {
   const pos = active.position;
   if (!pos || !active.current_day) return null;
   const today = active.current_day;
@@ -78,17 +78,20 @@ export function backupRequest(
   const c = night?.overnight_backup?.charger;
   // An older save may have no place for the charger.
   if (!night || !c || typeof c.lat !== "number" || typeof c.lon !== "number" || (c.tesla_only && base.tesla_ok === false)) return null;
+  // Already answered: the next day starts at the backup, which can be close enough to the hotel to count as being there.
+  if (days.some((d) => d.index === night.index + 1 && backupStart(night, d))) return null;
   const rest = base.days.slice(night.index).map((d) => ({ ...d }));
   if (rest.length === 0) return null;
   delete rest[0].depart_at;
-  const name = c.name ? shortChargerName(c.name, c.distance_m) : "the backup fast charger";
+  const label = backupLabel(night);
+  const name = label === UNNAMED ? "the backup fast charger" : shortChargerName(label, c.distance_m);
   const soc = Math.max(Math.min(base.days[night.index - 1]?.overnight?.max_soc_pct ?? BACKUP_SOC, BACKUP_SOC), Math.round(pos.soc));
   const leave = days.find((d) => d.index === night.index + 1)?.depart_at;
   const { vehicle_id: _vehicle, origin_from_vehicle: _here, ...kept } = base;
   return {
     req: {
       ...kept,
-      origin: { lat: c.lat, lon: c.lon, label: c.name || UNNAMED },
+      origin: { lat: c.lat, lon: c.lon, label },
       starting_soc: soc,
       days: rest,
       start_at: leave && new Date(leave) > now ? leave : now.toISOString(),
@@ -96,18 +99,26 @@ export function backupRequest(
     fromDay: night.index + 1,
     name,
     soc,
-    hookup: !!night.overnight?.hookup, // a campground or the like, not a hotel
     short: night.overnight_backup?.needs_soc_pct !== undefined && pos.soc < night.overnight_backup.needs_soc_pct,
   };
+}
+
+// What a day that starts at the backup of the night before calls its start: the charger's name, unless it is also the night's place (one listing with
+// Level 2 and a fast charger), where every normal trip starts the next day too.
+function backupLabel(night: TripPlanMultidayDay): string {
+  const name = night.overnight_backup?.charger?.name;
+  return name && name !== night.end.label ? name : UNNAMED;
 }
 
 // The backup a day starts from because the charger of the night before failed (backupRequest), null for any other day. It is read from the days
 // themselves, so a trip that was saved and opened again shows it too.
 export function backupStart(before: TripPlanMultidayDay | undefined, day: TripPlanMultidayDay): { name: string; lat: number; lon: number } | null {
   const c = before?.overnight_backup?.charger;
-  if (!c || typeof c.lat !== "number" || typeof c.lon !== "number" || !day.start || day.start.label !== (c.name || UNNAMED)) return null;
+  if (!before || !c || typeof c.lat !== "number" || typeof c.lon !== "number" || !day.start) return null;
+  const label = backupLabel(before);
+  if (day.start.label !== label) return null;
   if (metres({ lat: day.start.latitude, lon: day.start.longitude }, c) > 50) return null;
-  return { name: c.name ? shortChargerName(c.name, c.distance_m) : "the backup fast charger", lat: c.lat, lon: c.lon };
+  return { name: label === UNNAMED ? "the backup fast charger" : shortChargerName(label, c.distance_m), lat: c.lat, lon: c.lon };
 }
 
 // The saved trip with its days from `fromDay` on replaced by the new plan, numbered as before.

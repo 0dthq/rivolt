@@ -82,9 +82,6 @@ describe("backupRequest", () => {
     expect(r.req).not.toHaveProperty("vehicle_id");
     expect(r.name).toBe("Mill Road Supercharger");
     expect(r.short).toBe(false);
-    expect(r.hookup).toBe(false);
-    const camp = [{ ...days[0], overnight: { hookup: "50a" } } as unknown as TripPlanMultidayDay, ...days.slice(1)];
-    expect(backupRequest(base, camp, active({ phase: "overnight", position: at(41) }), evening)?.hookup).toBe(true);
     expect(base.days[1].vias).toBeUndefined(); // the saved request is not touched
   });
   it("still offers it in the morning, after the saved departure, and leaves now", () => {
@@ -96,6 +93,18 @@ describe("backupRequest", () => {
   });
   it("offers it to someone who arrived before the planned time", () => {
     expect(backupRequest(base, days, active({ phase: "driving", position: at(41) }), evening)?.fromDay).toBe(2);
+  });
+  it("a backup half a mile away: found in the evening, not asked again there the next morning", () => {
+    const close = { ...charger, lat: 41.007, lon: -100, distance_m: 800 };
+    const trip = [day(1, 41, { charger: close, needs_soc_pct: 6 }), ...days.slice(1)];
+    const r = backupRequest(base, trip, active({ phase: "overnight", next_day: 2, projected_soc: 80, position: at(41) }), evening)!;
+    expect(r.req.origin).toEqual({ lat: 41.007, lon: -100, label: charger.name });
+    expect(r.req.starting_soc).toBe(80); // not the charge the hotel was to give, and not today's 22%
+    expect(r.req.start_at).toBe("2026-10-21T13:00:00Z"); // the next morning, not tonight
+    const after = [trip[0], { ...trip[1], start: { latitude: 41.007, longitude: -100, label: charger.name } }, trip[2]] as TripPlanMultidayDay[];
+    const morning = active({ current_day: 2, phase: "driving", position: at(41.007, 80) });
+    expect(backupRequest(base, after, morning, new Date("2026-10-21T12:50:00Z"))).toBeNull();
+    expect(backupRequest(base, trip, morning, new Date("2026-10-21T12:50:00Z"))).not.toBeNull();
   });
   it("two nights at one hotel: the morning of day 2 plans day 2, its evening plans day 3", () => {
     const two = [day(1, 41, { charger }), day(2, 41, { charger }), day(3, 43)];
@@ -129,6 +138,17 @@ describe("backupRequest", () => {
     const unnamed = day(1, 41, { charger: { ...charger, name: undefined } });
     const r = backupRequest(base, [unnamed, ...days.slice(1)], active({ position: at(41) }), evening)!;
     expect(backupStart(unnamed, from(r.req.origin.label!))?.name).toBe("the backup fast charger");
+  });
+  it("is not read into a normal trip whose hotel is its own backup (one listing with Level 2 and a fast charger)", () => {
+    const inn = { ...day(1, 41, { charger: { ...charger, name: "Sample Inn", lat: 41, distance_m: 0 } }), end: { latitude: 41, longitude: -100, label: "Sample Inn" } };
+    const next = (label: string) => ({ ...days[1], start: { latitude: 41, longitude: charger.lon, label } });
+    expect(backupStart(inn, next("Sample Inn"))).toBeNull();
+    // Reported as not working, the re-planned day is told apart from it, and is not asked about again.
+    const r = backupRequest(base, [inn, ...days.slice(1)], active({ position: at(41) }), evening)!;
+    expect(r.name).toBe("the backup fast charger");
+    expect(r.req.origin.label).toBe("Backup fast charger");
+    expect(backupStart(inn, next(r.req.origin.label!))?.name).toBe("the backup fast charger");
+    expect(backupRequest(base, [inn, next(r.req.origin.label!), ...days.slice(2)], active({ position: at(41) }), evening)).toBeNull();
   });
   it("offers nothing away from the hotel, with no backup, or with one the truck can't use", () => {
     expect(backupRequest(base, days, active({ position: at(41.5) }), evening)).toBeNull();

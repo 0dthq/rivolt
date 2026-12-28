@@ -20,12 +20,13 @@ describe("earlier versions of the Terms", () => {
     for (const v of TERMS_VERSIONS) {
       expect(screen.getByRole("link", { name: v.label })).toHaveAttribute("href", `/terms/${v.key}`);
     }
-    expect(TERMS_VERSIONS.map((v) => v.key)).toEqual(["2026-12-15", "2026-11-27", "2026-11-25", "2026-11-22", "2026-11-21", "2026-11-17", "2026-10-23"]);
+    expect(TERMS_VERSIONS.map((v) => v.key)).toEqual(["2026-12-28", "2026-12-15", "2026-11-27", "2026-11-25", "2026-11-22", "2026-11-21", "2026-11-17", "2026-10-23"]);
   });
 
   // Through the app's own router: a version in the list without a route in App.tsx would be a dead link and fail here.
   it("every listed version opens from /terms in the app, with its date and the link back", async () => {
     for (const v of TERMS_VERSIONS) {
+      const date = v.label.replace(" (earlier version)", "");
       const { unmount } = render(
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
           <MemoryRouter initialEntries={["/terms"]}><App /></MemoryRouter>
@@ -33,8 +34,8 @@ describe("earlier versions of the Terms", () => {
       );
       await screen.findByRole("heading", { level: 1, name: "Rivolt Terms of Service" });
       fireEvent.click(screen.getByRole("link", { name: v.label }));
-      expect(await screen.findByText(new RegExp(`dated ${v.label}`))).toBeInTheDocument();
-      expect(await screen.findByText(new RegExp(`Last updated: ${v.label}`))).toBeInTheDocument();
+      expect(await screen.findByText(new RegExp(`dated ${date}`))).toBeInTheDocument();
+      expect(await screen.findByText(new RegExp(`Last updated: ${date}`))).toBeInTheDocument();
       fireEvent.click(screen.getByRole("link", { name: "Current Terms" }));
       expect(await screen.findByRole("link", { name: v.label })).toBeInTheDocument();
       unmount();

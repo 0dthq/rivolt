@@ -84,7 +84,7 @@ export function ReplanFromHere({
                 onClick={() => setConfirming("backup")}
                 className="rounded-md border border-amber-500/40 px-3 py-1.5 text-xs text-amber-400 hover:bg-amber-500/10"
               >
-                {backup.hookup ? "The charger here did not work" : "The hotel charger did not work"}
+                The charger here did not work
               </button>
             )}
             <button

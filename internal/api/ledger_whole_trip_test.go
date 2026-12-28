@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/histwin"
 	"github.com/apohor/rivolt/internal/ledger"
+	"github.com/apohor/rivolt/internal/sessions"
 	"github.com/apohor/rivolt/internal/trips"
 )
 
@@ -105,6 +107,28 @@ func TestWholeTrip_PlansBesideDays(t *testing.T) {
 	_, out = getWholeTrip(t, a, "trip_d1", context.Background())
 	if out.Days[0].Plans[0].Status != "linked" || len(out.Insights) < 2 || out.Insights[0].Code != "left_low" || out.Insights[0].Date != "2026-10-03" {
 		t.Errorf("linked: %+v %+v", out.Days[0].Plans, out.Insights)
+	}
+}
+
+// A trip with nothing to point out answers an empty list: the page fails on null.
+func TestWholeTrip_NothingStoodOut(t *testing.T) {
+	a, _ := wholeTripFixture()
+	load, price := a.ledger.load, 24.0
+	a.ledger.load = func(ctx context.Context, uid uuid.UUID, v string, from, to time.Time) ([]ledger.Charge, []ledger.Drive, error) {
+		cs, ds, err := load(ctx, uid, v, from, to)
+		cs = slices.Clone(cs)
+		cs[0].Cost, cs[0].CostSource, cs[0].Currency = &price, "billed", "USD"
+		return cs, ds, err
+	}
+	for _, pro := range []bool{true, false} {
+		a.pro = func(context.Context, uuid.UUID) bool { return pro }
+		rec, out := getWholeTrip(t, a, "trip_d1", context.Background())
+		if rec.Code != 200 || len(out.Insights) != 0 {
+			t.Fatalf("pro %v: %d %+v, want a trip with no insights", pro, rec.Code, out.Insights)
+		}
+		if !strings.Contains(rec.Body.String(), `"insights":[]`) || !strings.Contains(rec.Body.String(), `"trouble":[]`) {
+			t.Errorf("pro %v: a list is null: %s", pro, rec.Body)
+		}
 	}
 }
 
@@ -316,5 +340,47 @@ func TestWholeTrip_Rename(t *testing.T) {
 	}
 	if len(stored) != 1 || stored[0].Name != "Kept" {
 		t.Errorf("a refused rename changed the name: %+v", stored)
+	}
+}
+
+// From the iPhone app's own session, through the list of writes it may send: the caller's trip takes a name of the web's length and no more, and
+// another account's trip is not found and keeps its name.
+func TestWholeTrip_RenameFromTheApp(t *testing.T) {
+	owner, stranger := uuid.New(), uuid.New()
+	a, _ := wholeTripFixture()
+	start := a.driveStart
+	a.driveStart = func(ctx context.Context, uid uuid.UUID, id string) (time.Time, error) {
+		if uid != owner {
+			return time.Time{}, sql.ErrNoRows
+		}
+		return start(ctx, uid, id)
+	}
+	var kept []string
+	a.setName = func(_ context.Context, uid uuid.UUID, _ ledger.Trip, name string) error {
+		if uid != owner {
+			t.Errorf("a name was written for %s", uid)
+		}
+		kept = append(kept, name)
+		return nil
+	}
+	put := func(uid uuid.UUID, name string) int {
+		r := chi.NewRouter()
+		r.Put("/api/ledger/trips/{id}/name", func(w http.ResponseWriter, r *http.Request) { a.rename(uid, w, r) })
+		rec := httptest.NewRecorder()
+		asSession(appWriteAllowlistMW(r), sessions.KindApp).ServeHTTP(rec, httptest.NewRequest("PUT", "/api/ledger/trips/trip_d1/name", strings.NewReader(`{"name":"`+name+`"}`)))
+		return rec.Code
+	}
+	longest := strings.Repeat("x", 80)
+	if code := put(owner, longest); code != http.StatusOK {
+		t.Errorf("80 characters: %d", code)
+	}
+	if code := put(owner, longest+"x"); code != http.StatusBadRequest {
+		t.Errorf("81 characters: %d, want 400", code)
+	}
+	if code := put(stranger, "Mine now"); code != http.StatusNotFound {
+		t.Errorf("another account's trip: %d, want 404", code)
+	}
+	if len(kept) != 1 || kept[0] != longest {
+		t.Errorf("names written: %q", kept)
 	}
 }

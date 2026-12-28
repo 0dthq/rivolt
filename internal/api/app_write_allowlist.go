@@ -4,11 +4,13 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
 
 	"github.com/apohor/rivolt/internal/auth"
+	"github.com/apohor/rivolt/internal/ledger"
 	"github.com/apohor/rivolt/internal/sessions"
 )
 
@@ -181,6 +183,30 @@ func appTripShareRevokePath(p string) bool {
 	return err == nil && u.String() == id
 }
 
+// appTripNamePath reports whether p is exactly /api/ledger/trips/{id}/name with {id} a road trip's id: "trip_" and the id of its first drive, or
+// "own_" and a canonical (lower-case, hyphenated) UUID. The whole trip page on the iPhone renames a trip as the web page does (design key
+// whole_trip). It is a label of the caller's own trip (another user's id is a 404) that only the account sees unless the person shares it with the
+// name on. The worst a leaked token can do is change or remove those names, 30 a minute per user (api.go); the old name is not kept, and can be
+// typed in again. Putting a trip together, changing it and deleting it (/api/ledger/trips, /api/ledger/trips/{id}) are not this and stay refused.
+func appTripNamePath(p string) bool {
+	rest, ok := strings.CutPrefix(p, "/api/ledger/trips/")
+	if !ok {
+		return false
+	}
+	id, ok := strings.CutSuffix(rest, "/name")
+	if !ok || len(id) > 128 {
+		return false
+	}
+	if own, isOwn := strings.CutPrefix(id, ledger.OwnTripPrefix); isOwn {
+		u, err := uuid.Parse(own)
+		return err == nil && u.String() == own
+	}
+	return foundTripIDRe.MatchString(id)
+}
+
+// foundTripIDRe is the id of a road trip Rivolt found: "trip_" and a drive id (letters, digits, dash, underscore, dot and colon; never a slash).
+var foundTripIDRe = regexp.MustCompile(`^trip_[A-Za-z0-9][A-Za-z0-9:._-]*$`)
+
 // vehicleProfileSuffix ends PUT /api/vehicles/{id}/profile: the truck's tire, wheel and load profile, which only feeds the
 // efficiency and planner calculations. vehicleLeaseSuffix ends PUT and DELETE /api/vehicles/{id}/lease.
 const (
@@ -270,7 +296,7 @@ func appChargePricingPath(method, p string) bool {
 }
 
 // appWriteAllowed is the whole list: the exact routes in appWrites, signing one device out by its id, turning one trip link off by its
-// id, a vehicle's profile, a vehicle's lease terms, a saved trip by its id, and one charge's price.
+// id, a vehicle's profile, a vehicle's lease terms, a saved trip by its id, a road trip's name, and one charge's price.
 func appWriteAllowed(method, p string) bool {
 	return appWrites[method+" "+p] ||
 		(method == http.MethodDelete && appSessionRevokePath(p)) ||
@@ -281,6 +307,7 @@ func appWriteAllowed(method, p string) bool {
 		(method == http.MethodPut && appVehicleProfilePath(p)) ||
 		appVehicleLeasePath(method, p) ||
 		appSavedTripPath(method, p) ||
+		(method == http.MethodPut && appTripNamePath(p)) ||
 		appChargePricingPath(method, p)
 }
 
@@ -341,10 +368,13 @@ func (g *stepUpGate) allowlist(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if rt := stepUpRouteFor(r.Method, r.URL.Path); rt != nil && g != nil {
+		// The list reads the decoded path and the router the encoded one: with a slash written as %2F the two could name different routes.
+		// No route the app writes to has one in it.
+		encodedSlash := strings.Contains(strings.ToLower(r.URL.EscapedPath()), "%2f")
+		if rt := stepUpRouteFor(r.Method, r.URL.Path); rt != nil && g != nil && !encodedSlash {
 			g.serve(w, r, rt, next)
 			return
-		} else if rt == nil && !stepUpOnly(r.Method, r.URL.Path) && appWriteAllowed(r.Method, r.URL.Path) {
+		} else if rt == nil && !encodedSlash && !stepUpOnly(r.Method, r.URL.Path) && appWriteAllowed(r.Method, r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
