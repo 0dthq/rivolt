@@ -10,31 +10,35 @@ import type { OvernightAdder } from "./tripTypes";
 import { StayCard, RidbCredit, OsmCredit } from "./StayCard";
 import { DrivingPerDay } from "./DrivingPerDay";
 import { DRIVING_MIN_HOURS, useDrivingHours } from "./drivingBudget";
-import { CAMP_WARNING, campgroundPageUrl, campPowerLine, fastChargerLine, hookupForConnector, nearestLines, offTargetLine, outletLabel, searchedLine, sitesLine } from "./stays";
+import { CAMP_WARNING, backupLine, teslaChargerLine, campgroundPageUrl, campPowerLine, fastChargerLine, hookupForConnector, nearestLines, offTargetLine, outletLabel, searchedLine, sitesLine } from "./stays";
+
+// Whether the truck needs an adapter at a Tesla connector, and has one.
+type Truck = { needsAdapter?: boolean; hasAdapter?: boolean };
 
 // OvernightSuggestions: the "Driving per day" control (on the first day), then, for a day that drives longer than that limit, hotels with a listed Level 2 charger and campgrounds with a hookup near where the
 // driving budget runs out. Listings only: nothing here says a charger is free or working.
-export function OvernightSuggestions({ route, day, onUse }: { route: TripRoute; day: number; onUse?: OvernightAdder }) {
+export function OvernightSuggestions({ route, day, onUse, ...truck }: { route: TripRoute; day: number; onUse?: OvernightAdder } & Truck) {
   const [hours] = useDrivingHours();
   // Asked once, on the first day, for a drive worth asking about (longer than the shortest limit on offer).
   const asks = day === 1 && !!onUse && !inDemo() && route.TotalDriveDurationSec > DRIVING_MIN_HOURS * 3600;
   return (
     <>
       {asks && <DrivingPerDay />}
-      <Suggestions route={route} day={day} onUse={onUse} hours={hours} />
+      <Suggestions route={route} day={day} onUse={onUse} hours={hours} {...truck} />
     </>
   );
 }
 
-function Suggestions({ route, day, onUse, hours }: { route: TripRoute; day: number; onUse?: OvernightAdder; hours: number }) {
+function Suggestions({ route, day, onUse, hours, needsAdapter = true, hasAdapter = false }: { route: TripRoute; day: number; onUse?: OvernightAdder; hours: number } & Truck) {
   const { distanceUnit } = usePreferences();
   const long = route.TotalDriveDurationSec > hours * 3600;
   const path = route.route_polyline
     ? decodePolyline6(route.route_polyline)
     : route.Waypoints.map((w) => [w.Latitude, w.Longitude] as [number, number]);
+  const teslaOk = !needsAdapter || hasAdapter;
   const q = useQuery({
-    queryKey: ["overnight-candidates", route.route_polyline ?? path.length, route.TotalDriveDurationSec, hours],
-    queryFn: () => backend.overnightCandidates({ path, drive_sec: route.TotalDriveDurationSec, budget_hours: hours, kinds: ["hotel", "campground"] }),
+    queryKey: ["overnight-candidates", route.route_polyline ?? path.length, route.TotalDriveDurationSec, hours, teslaOk],
+    queryFn: () => backend.overnightCandidates({ path, drive_sec: route.TotalDriveDurationSec, budget_hours: hours, kinds: ["hotel", "campground"], tesla_ok: teslaOk }),
     enabled: long && !inDemo() && !!onUse && path.length >= 2,
     retry: 0,
     staleTime: 10 * 60_000,
@@ -131,8 +135,8 @@ function Suggestions({ route, day, onUse, hours }: { route: TripRoute; day: numb
               name={c.name}
               kind={camp ? "campground" : "hotel"}
               sample={c.sample}
-              lines={
-                camp
+              lines={[
+                ...(camp
                   ? [
                       `${outletLabel(hookup)} · ${away}`,
                       offTarget,
@@ -140,9 +144,10 @@ function Suggestions({ route, day, onUse, hours }: { route: TripRoute; day: numb
                       sitesLine(c.electric_sites, c.sites),
                       c.fee ? `Fee: ${c.fee}` : "",
                     ]
-                  : [`Level 2 charger · ${rangePerHour(c.l2_kw, distanceUnit)}`, offTarget, `${c.l2_kw_assumed ? `power not listed (${c.l2_kw} kW assumed)` : `up to ${c.l2_kw} kW`} · ${away}`]
-              }
-              warning={camp ? CAMP_WARNING : undefined}
+                  : [`Level 2 charger · ${rangePerHour(c.l2_kw, distanceUnit)}`, offTarget, `${c.l2_kw_assumed ? `power not listed (${c.l2_kw} kW assumed)` : `up to ${c.l2_kw} kW`} · ${away}`]),
+                c.backup ? <span key="b" data-stay-backup className={c.backup.charger ? "" : "text-amber-400"}>{backupLine(c.backup, fmtKm, needsAdapter)}</span> : "",
+              ]}
+              warning={camp ? CAMP_WARNING : c.tesla_charger ? teslaChargerLine(needsAdapter) : undefined}
               link={camp && !c.sample ? campgroundPageUrl(c.source_url) : undefined}
               action={
                 <button

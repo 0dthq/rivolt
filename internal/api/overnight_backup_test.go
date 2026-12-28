@@ -17,9 +17,28 @@ import (
 )
 
 func TestArchiveBackup_NotLoadedIsNotNoneListed(t *testing.T) {
-	if fc, err := archiveBackup(chargers.New(""))(context.Background(), 41, -100); err == nil || fc != nil {
+	if fc, err := archiveBackup(chargers.New(""), true)(context.Background(), 41, -100, false); err == nil || fc != nil {
 		t.Errorf("an archive that isn't loaded = %+v, %v", fc, err)
 	}
+}
+
+func TestOvernightBackupIsBehindEitherKey(t *testing.T) {
+	a := chargers.New("")
+	for _, c := range []struct {
+		keys []string
+		want bool
+	}{{nil, false}, {[]string{"own_trips"}, false}, {[]string{wholeTripKey}, true}, {[]string{hotelBackupKey}, true}} {
+		if got := overnightBackupFor(Deps{ChargersArchive: a, DesignPreview: c.keys}) != nil; got != c.want {
+			t.Errorf("%v: %v", c.keys, got)
+		}
+	}
+	if overnightBackupFor(Deps{DesignPreview: []string{hotelBackupKey}}) != nil {
+		t.Error("no listing, no backup")
+	}
+}
+
+func backupOf(fc *overnight.FastCharger) *overnightBackup {
+	return &overnightBackup{Backup: overnight.Backup{Charger: fc, WithinKm: overnight.BackupKm}}
 }
 
 func TestMultidayOvernightBackup(t *testing.T) {
@@ -40,9 +59,9 @@ func TestMultidayOvernightBackup(t *testing.T) {
 		return out.Days
 	}
 	var asked [][2]float64
-	days := run(func(_ context.Context, lat, lon float64) (*overnight.FastCharger, error) {
+	days := run(func(_ context.Context, lat, lon float64, _ bool) (*overnightBackup, error) {
 		asked = append(asked, [2]float64{lat, lon})
-		return &overnight.FastCharger{Name: "Example Fast", DistanceM: 9000}, nil
+		return backupOf(&overnight.FastCharger{Name: "Example Fast", DistanceM: 9000}), nil
 	})
 	// Only the night the plan charges on, looked up at that night's stop.
 	if len(asked) != 1 || asked[0] != [2]float64{2, 2} {
@@ -56,11 +75,11 @@ func TestMultidayOvernightBackup(t *testing.T) {
 		t.Error("a night with no charging, and the last day, have no backup")
 	}
 	// None listed is said; a lookup that failed is not "none"; off, the plan is as before.
-	days = run(func(context.Context, float64, float64) (*overnight.FastCharger, error) { return nil, nil })
+	days = run(func(context.Context, float64, float64, bool) (*overnightBackup, error) { return backupOf(nil), nil })
 	if b, _ := days[0]["overnight_backup"].(map[string]any); b == nil || b["charger"] != nil || b["within_km"] != overnight.BackupKm {
 		t.Errorf("none listed = %v", b)
 	}
-	for name, find := range map[string]backupFinder{"off": nil, "failed": func(context.Context, float64, float64) (*overnight.FastCharger, error) { return nil, errors.New("x") }} {
+	for name, find := range map[string]backupFinder{"off": nil, "failed": func(context.Context, float64, float64, bool) (*overnightBackup, error) { return nil, errors.New("x") }} {
 		if _, ok := run(find)[0]["overnight_backup"]; ok {
 			t.Errorf("%s: a backup was sent", name)
 		}
