@@ -1,10 +1,11 @@
 // The whole-trip page (design key whole_trip): GET /api/ledger/trips, the detected trips, and GET /api/ledger/trips/{id}, one of them there and
 // back, by day. The server owns every total and every sentence that depends on the data; this only words units and dates.
-import { api, type Charge, type PvaComparison } from "./api";
+import { api, type Charge, type Drive, type PvaComparison } from "./api";
 import { appPath } from "./demo";
 import { displayTimeZone } from "./format";
 import { formatMoney } from "./ledger";
 import { MI_PER_KM, type DistanceUnit } from "./preferences";
+import { proLimitOf } from "./proLimit";
 
 export type RoadTrip = {
   trip_id: string;
@@ -123,6 +124,34 @@ export const TRIP_MAX_DAYS = 366;
 export const TRIP_MAX_ACTIVITIES = 500;
 export const fetchTripActivities = (from: string, to: string) =>
   api.get<{ activities: TripActivity[] }>(`/api/ledger/activities?from=${from}&to=${to}&tz=${encodeURIComponent(zone())}`);
+
+/** What of these days the account can see: a free account's list begins where its history does instead of being refused. */
+export async function fetchVisibleActivities(from: string, to: string) {
+  try {
+    return await fetchTripActivities(from, to);
+  } catch (e) {
+    const since = freeFrom(e);
+    if (!since || since <= from || since > to) throw e;
+    return fetchTripActivities(since, to);
+  }
+}
+const freeFrom = (e: unknown) => { const l = proLimitOf(e); return l?.code === "outside_free_window" ? l.freeFrom : undefined; };
+
+const DAY = 86_400_000;
+/** When the newest drive began. Without one, since: the first day a free account sees, as older drives may be out of its view. */
+export async function fetchLatestDrive(): Promise<{ at?: string; since?: string }> {
+  const at = (await api.get<Drive[]>("/api/drives?limit=50&slim=1"))[0]?.StartedAt; // not 1: the server leaves out short moves on the spot after the limit
+  if (at) return { at };
+  const ymd = (t: number) => new Date(t).toISOString().slice(0, 10);
+  try {
+    await fetchTripActivities(ymd(Date.now() - 364 * DAY), ymd(Date.now()));
+    return {};
+  } catch (e) {
+    const since = freeFrom(e);
+    if (!since) throw e;
+    return { since };
+  }
+}
 
 export type OwnTripChoice = { title: string; drive_ids: string[]; charge_ids: string[] };
 // id: the own trip to change; without one a new trip is made.

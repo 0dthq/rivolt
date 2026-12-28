@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { canStep, periodLabel, pickerKind, stepPeriod, toYmd, type Period, type PickerKind } from "../lib/period";
 
 // PeriodPicker: calendar scope for the app. Day | Week | Month | 30 days (rolling) | Custom;
@@ -81,11 +81,6 @@ function CustomPanel({ value, onChange }: { value: Period; onChange: (p: Period)
   );
 }
 
-// Chrome opens a date field's calendar only from its small icon; Safari opens it on a click anywhere by itself.
-const openCalendar = (e: MouseEvent<HTMLInputElement>) => {
-  try { if (!matchMedia("(pointer: coarse)").matches) e.currentTarget.showPicker?.(); } catch { /* the icon and typing still work */ }
-};
-
 function CustomInputs({ value, onChange }: { value: Period; onChange: (p: Period) => void }) {
   const today = toYmd(new Date());
   return (
@@ -94,7 +89,6 @@ function CustomInputs({ value, onChange }: { value: Period; onChange: (p: Period
         <span className="text-neutral-400">From</span>
         <input
           type="date"
-          onClick={openCalendar}
           value={value.from ?? ""}
           max={value.to || today}
           onChange={(e) => e.target.value && onChange({ ...value, from: e.target.value })}
@@ -105,7 +99,6 @@ function CustomInputs({ value, onChange }: { value: Period; onChange: (p: Period
         <span className="text-neutral-400">To</span>
         <input
           type="date"
-          onClick={openCalendar}
           value={value.to ?? ""}
           min={value.from}
           max={today}

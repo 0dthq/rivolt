@@ -30,10 +30,10 @@ function page_(t: Trip, extra: object = {}, list: typeof LIST = LIST) {
   };
 }
 
-async function setup(page: Page, o: { trips?: Trip[]; keys?: string[]; list?: object[]; extra?: object; refuse?: { status: number; body: unknown }; listFails?: () => boolean } = {}) {
+async function setup(page: Page, o: { trips?: Trip[]; keys?: string[]; list?: object[]; extra?: object; refuse?: { status: number; body: unknown }; listFails?: () => boolean; freeFrom?: string } = {}) {
   await stubApi(page, { designPreview: o.keys ?? ["whole_trip", "own_trips"] });
   const newest = [...((o.list ?? LIST) as typeof LIST)].reverse().find((a) => a.kind === "drive");
-  await page.route(/\/api\/(drives|charges)\?/, (r) => r.fulfill(j(/\/drives\?limit=1$/.test(r.request().url()) && newest ? [{ ID: newest.id, VehicleID: newest.vehicle_id, StartedAt: newest.started_at, EndedAt: newest.ended_at }] : [])));
+  await page.route(/\/api\/(drives|charges)\?/, (r) => r.fulfill(j(/\/drives\?limit=50&slim=1$/.test(r.request().url()) && newest ? [{ ID: newest.id, VehicleID: newest.vehicle_id, StartedAt: newest.started_at, EndedAt: newest.ended_at }] : [])));
   const trips = [...(o.trips ?? [AUTO])];
   const calls: { method: string; path: string; body: { title: string; drive_ids: string[]; charge_ids: string[] } | null }[] = [];
   let refuse = o.refuse;
@@ -41,6 +41,7 @@ async function setup(page: Page, o: { trips?: Trip[]; keys?: string[]; list?: ob
     const q = r.request(), u = new URL(q.url()), id = decodeURIComponent(u.pathname.split("/")[4] ?? "");
     if (q.method() !== "GET") calls.push({ method: q.method(), path: u.pathname, body: q.postDataJSON() });
     if (u.pathname.endsWith("/activities") && o.listFails?.()) return r.fulfill(j({ error: "down" }, 503));
+    if (u.pathname.endsWith("/activities") && o.freeFrom && u.searchParams.get("from")! < o.freeFrom) return r.fulfill(j({ error: "outside_free_window", free_days: 92, free_from: o.freeFrom }, 402));
     if (u.pathname.endsWith("/activities")) return r.fulfill(j({ activities: (o.list ?? LIST).filter((a) => { const d = (a as { date: string }).date; return d >= u.searchParams.get("from")! && d <= u.searchParams.get("to")!; }) }));
     const at = trips.findIndex((t) => t.trip_id === id);
     const mine = trips.find((t) => t.own);
@@ -102,6 +103,34 @@ test("an account without drives is told so", async ({ page }) => {
   await setup(page, { trips: [], list: [] });
   await page.goto("/activity/trips/new");
   await expect(page.getByTestId("trip-no-drives")).toContainText("There are no drives to pick yet.");
+});
+
+test("a free account's list and calendar begin where its history does", async ({ page }) => {
+  await setup(page, { trips: [], freeFrom: "2026-10-04" });
+  await page.goto("/activity/trips/new");
+  await expect(page.locator("[data-pick-day]")).toHaveCount(2); // two weeks back would be refused
+  await page.getByTestId("trip-first").click();
+  await expect(page.locator("[data-marked]")).toHaveText(["4", "5"]);
+});
+
+test("a free account whose drives are all older is told they are kept", async ({ page }) => {
+  await setup(page, { trips: [], list: [], freeFrom: "2026-10-01" });
+  await page.goto("/activity/trips/new");
+  await expect(page.getByTestId("trip-no-drives")).toHaveText(/no drives to pick since October 1.*Any older ones are kept, and Pro shows them\./);
+});
+
+test("a day chosen with the keyboard stays, also when Last day was cleared", async ({ page }) => {
+  await setup(page);
+  await page.goto("/activity/trips/new");
+  await days(page, "2026-10-03", "2026-10-04");
+  await page.getByTestId("trip-last").click();
+  await page.getByTestId("trip-last").fill("");
+  await page.locator('[data-day="2026-10-05"]').focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("trip-last")).toHaveValue("2026-10-05");
+  await page.keyboard.press("Tab"); // out of the field's parts, if it has any left
+  await page.getByTestId("trip-first").click({ button: "right" });
+  await expect(page.getByRole("dialog", { name: /First day/ })).toHaveCount(0);
 });
 
 test("a click on the date opens a calendar, and the days are chosen in it @webkit", async ({ page }) => {

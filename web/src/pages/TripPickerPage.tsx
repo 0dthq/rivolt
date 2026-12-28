@@ -6,11 +6,12 @@ import { ProLimitNotice } from "../components/ProLimitNotice";
 import { Card, ErrorBox, PageHeader, Spinner } from "../components/ui";
 import { ApiError, backend } from "../lib/api";
 import { displayTimeZone, durationSeconds } from "../lib/format";
+import { planDate } from "../lib/plan";
 import { usePreferences, type DistanceUnit } from "../lib/preferences";
 import { proLimitOf, retryUnlessLimit } from "../lib/proLimit";
 import { activityKey, isPicked, pickDays, pickedText, rowLabel, takenBy, type Before, type PickRow } from "../lib/tripPicker";
 import {
-  editTripPath, fetchTripActivities, fetchWholeTrip, minutesText, refName, saveOwnTrip, TRIP_MAX_ACTIVITIES, TRIP_MAX_DAYS, TRIP_NAME_MAX, tripDates, tripDayLabel, tripDistance, wholeTripPath,
+  editTripPath, fetchLatestDrive, fetchTripActivities, fetchVisibleActivities, fetchWholeTrip, minutesText, refName, saveOwnTrip, TRIP_MAX_ACTIVITIES, TRIP_MAX_DAYS, TRIP_NAME_MAX, tripDates, tripDayLabel, tripDistance, wholeTripPath,
   type OwnTripRef, type TripActivity, type WholeTrip,
 } from "../lib/wholeTrip";
 
@@ -69,12 +70,12 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
   const ready = !!first && !!last && first >= "2000" && !backwards && !tooLong; // a year being typed passes through 0002
   // Until both days are chosen a new trip lists the latest days that have drives, with nothing ticked.
   const recent = !trip && !ready && !backwards && !tooLong;
-  const latestQ = useQuery({ queryKey: ["drives", "latest"], queryFn: () => backend.drives(1), enabled: !trip, staleTime: 60_000 });
-  const latest = latestQ.data?.[0] && ymd(new Date(latestQ.data[0].StartedAt));
+  const latestQ = useQuery({ queryKey: ["drives", "latest"], queryFn: fetchLatestDrive, enabled: !trip, staleTime: 60_000 });
+  const latest = latestQ.data?.at && ymd(new Date(latestQ.data.at));
   const until = latest && plusDays(latest, RECENT_DAYS - 1);
   const [from, to] = !recent ? [first, last] : latest && until ? [plusDays(latest, 1 - RECENT_DAYS), until < today ? until : today] : ["", ""];
   const listed = ready || (recent && !!latest);
-  const q = useQuery({ queryKey: ["ledger", "activities", from, to], queryFn: () => fetchTripActivities(from, to), enabled: listed, staleTime: 60_000, retry: retryUnlessLimit(1) });
+  const q = useQuery({ queryKey: ["ledger", "activities", ...(recent ? ["visible"] : []), from, to], queryFn: () => (recent ? fetchVisibleActivities : fetchTripActivities)(from, to), enabled: listed, staleTime: 60_000, retry: retryUnlessLimit(1) });
 
   const vehiclesQ = useQuery({ queryKey: ["vehicles", "owned"], queryFn: () => backend.listOwnedVehicles(), staleTime: 5 * 60_000 });
   const vehicles = vehiclesQ.data?.vehicles;
@@ -139,7 +140,9 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
         {missing > 0 && <p className="mt-2 text-sm text-amber-300">{`${missing} ${missing === 1 ? "activity" : "activities"}`} of this trip {missing === 1 ? "is" : "are"} no longer in your history. Saving takes {missing === 1 ? "it" : "them"} out of the trip.</p>}
       </Card>
       {recent && latestQ.isSuccess && !latest ? (
-        <Card><p className="text-sm text-neutral-400" data-testid="trip-no-drives">There are no drives to pick yet. A road trip is made from drives that Rivolt recorded or that you imported.</p></Card>
+        <Card><p className="text-sm text-neutral-400" data-testid="trip-no-drives">{latestQ.data.since
+          ? `There are no drives to pick since ${planDate(latestQ.data.since)}, as far back as the free plan shows. Any older ones are kept, and Pro shows them.`
+          : "There are no drives to pick yet. A road trip is made from drives that Rivolt recorded or that you imported."}</p></Card>
       ) : recent && latestQ.isError ? (
         <div className="space-y-2">
           <ErrorBox title="Couldn't load your drives and charges" detail="Try again in a moment." />

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState, type KeyboardEvent } from "react";
-import { fetchTripActivities } from "../lib/wholeTrip";
+import { fetchVisibleActivities } from "../lib/wholeTrip";
 
 const day = (month: string, n: number) => `${month}-${String(n).padStart(2, "0")}`;
 const addMonth = (month: string, by: number) => new Date(Date.UTC(+month.slice(0, 4), +month.slice(5) - 1 + by, 1)).toISOString().slice(0, 7);
@@ -27,11 +27,11 @@ export function DateField({ label, value, onChange, min, max, start, testId, cla
         {label}
         <input
           ref={input} type="date" value={value} min={min} max={max} data-testid={testId} className={className} onFocus={onFocus} onKeyDown={keys} onChange={(e) => onChange(e.target.value)}
-          onMouseDown={() => { if (own()) setOpen(true); }} // the click itself is lost when onFocus changes the value under it
+          onMouseDown={(e) => { if (e.button === 0 && own()) setOpen(true); }} // the click itself is lost when onFocus changes the value under it
           onClick={(e) => { if (own()) { e.preventDefault(); setOpen(true); } }} // and never the browser's calendar as well
         />
       </label>
-      {open && <Calendar label={label} value={value} min={min} max={max} start={value || start || max} right={right} onPick={(d) => { onChange(d); input.current?.focus(); setOpen(false); }} />}
+      {open && <Calendar label={label} value={value} min={min} max={max} start={value || start || max} right={right} onPick={(d) => { input.current?.focus(); onChange(d); setOpen(false); }} />}
     </div>
   );
 }
@@ -41,7 +41,7 @@ function Calendar({ label, value, min, max, start, right, onPick }: { label: str
   const last = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 0)).getUTCDate();
   const from = day(month, 1);
   const to = day(month, last) < max ? day(month, last) : max;
-  const q = useQuery({ queryKey: ["ledger", "activities", from, to], queryFn: () => fetchTripActivities(from, to), staleTime: 60_000, retry: false }); // without an answer no day is marked
+  const q = useQuery({ queryKey: ["ledger", "activities", "visible", from, to], queryFn: () => fetchVisibleActivities(from, to), staleTime: 60_000, retry: false }); // without an answer no day is marked
   const marked = new Set(q.data?.activities.map((a) => a.date));
   const arrow = "h-9 w-9 rounded-md text-neutral-300 hover:bg-neutral-800 disabled:opacity-30";
   return (
