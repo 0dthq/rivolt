@@ -10,6 +10,8 @@ describe("picking activities", () => {
     const a = act("a", "2026-10-03");
     expect(isPicked(a, new Map(), null)).toBe(true);
     expect(isPicked(a, new Map([["drive:a", false]]), null)).toBe(false);
+    expect(isPicked(a, new Map(), null, false)).toBe(false); // before any days are chosen
+    expect(isPicked(a, new Map([["drive:a", true]]), null, false)).toBe(true);
     const other = act("b", "2026-10-03", { trip: ref("own_x") });
     expect(takenBy(other, null)?.trip_id).toBe("own_x");
     expect(isPicked(other, new Map([["drive:b", true]]), null)).toBe(false);
