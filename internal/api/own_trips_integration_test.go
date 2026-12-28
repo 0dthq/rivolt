@@ -252,7 +252,8 @@ func TestOwnTrips(t *testing.T) {
 	want(a, "GET", "/activities?from="+base.Format("2006-01-02")+"&to="+base.AddDate(0, 0, 3).Format("2006-01-02"), "", 402, "outside_free_window")
 	// The window can begin during a day: that day is listed from there on.
 	window = base.AddDate(0, 0, 3).Add(-6 * time.Hour)
-	if l := pickable(a, 2, 3); len(l) != 1 {
+	want(a, "GET", "/activities?from="+base.AddDate(0, 0, 2).Format("2006-01-02")+"&to="+base.AddDate(0, 0, 3).Format("2006-01-02"), "", 402, "outside_free_window")
+	if l := pickable(a, 3, 3); len(l) != 1 {
 		t.Fatalf("pickable from the day the window begins in: %+v", l)
 	}
 	window = time.Time{}
