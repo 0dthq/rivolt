@@ -105,8 +105,8 @@ type ServiceInfo struct {
 	Maintenance      []ServiceMaintenance `json:"maintenance"`
 	// Kept: the parts that failed this time and still show an earlier answer, with when that one was read.
 	Kept map[string]time.Time `json:"kept,omitempty"`
-	// Problems is one line per part that didn't answer, for the log: the operation and the error class, nothing Rivian sent. The handler logs
-	// it and doesn't serve it.
+	// Problems is one line per part that didn't answer, for the log: the operation, error class, HTTP status and GraphQL error code, nothing else
+	// Rivian sent. The handler logs it and doesn't serve it.
 	Problems []string `json:"problems,omitempty"`
 }
 
