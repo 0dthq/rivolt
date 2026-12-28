@@ -100,6 +100,21 @@ test("a name the app made from the places picked is not offered for the image", 
   await expect(page.getByTestId("trip-card-name")).toHaveCount(0);
 });
 
+test("map tiles refused late: the image is ready at once, not after the map's time limit @webkit", async ({ page }) => {
+  await open(page, true);
+  let refused = 0;
+  await page.route("**/api/maps/tiles/**", async (r) => {
+    await new Promise((f) => setTimeout(f, 1500)); // well after the map's last frame
+    refused++;
+    return r.fulfill({ status: 404, body: "" });
+  });
+  await page.getByTestId("trip-share-open").click();
+  const sheet = page.getByTestId("trip-receipt-sheet");
+  await sheet.getByRole("button", { name: "Full details" }).click();
+  await expect(sheet.getByRole("button", { name: "Save image" })).toBeEnabled({ timeout: 6000 });
+  expect(refused).toBeGreaterThan(0);
+});
+
 test("without the key Share still opens the link sheet", async ({ page }) => {
   await open(page, false);
   await page.getByTestId("trip-share-open").click();
