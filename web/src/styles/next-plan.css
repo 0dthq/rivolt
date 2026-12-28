@@ -868,17 +868,19 @@
   :root [data-plan-area='map'] {
     height: max(260px, calc(100dvh - 3.5rem - env(safe-area-inset-top, 0px) - var(--plan-sheet-bottom) - var(--plan-sheet-peek-h, 240px)));
   }
-  /* The map's credits stay in view above the sheet (TripRouteMap sets --plan-map-cover to how much of the map the sheet covers once it settles). */
+  /* The map's credits stay in view above the sheet (TripRouteMap sets --plan-map-cover to how much of the map the sheet covers, when it
+     settles and at every scroll; it glides only when the sheet moved). */
   :root [data-plan-area='map'] .maplibregl-ctrl-bottom-right,
   :root [data-plan-area='map'] .maplibregl-ctrl-bottom-left {
     bottom: var(--plan-map-cover, 0px);
-    transition: bottom 0.22s ease;
+    transition: bottom var(--plan-map-glide, 0.22s) ease;
   }
   /* The radar strip (and the forecast's row over it) is part of the map: it scrolls and goes under the sheet, the top bar and the menu with it, so it
-     never lies on anything else. It sits above what the settled sheet covers, as the credits do, and never past the map's top. */
+     never lies on anything else. It sits above what the sheet covers, as the credits do, and never past the map's top. */
   :root:has([data-plan-sheet]) [data-trip-map] > [data-map-strip] {
+    right: 2.25rem; /* as far as the credits' button */
     bottom: min(calc(var(--plan-map-cover, 0px) + 4px), calc(100% - 4.5rem));
-    transition: bottom 0.22s ease;
+    transition: bottom var(--plan-map-glide, 0.22s) ease;
   }
   /* The trip card in the map's bottom left sits above the strip, not under it. */
   :root:has([data-plan-sheet]):has([data-radar-label]) [data-plan-area='map'] .maplibregl-ctrl-bottom-left {

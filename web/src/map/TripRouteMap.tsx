@@ -769,8 +769,9 @@ export function TripRouteMap({
         const r = el.getBoundingClientRect();
         return Math.round(Math.min(Math.max(0, r.bottom - sheet.getBoundingClientRect().top), Math.max(0, el.clientHeight - 32)));
       };
-      const liftCredits = () => {
+      const liftCredits = (glide = true) => {
         // On the map's box: the credits in the canvas and the radar strip beside it both sit above what the sheet covers.
+        el.parentElement?.style.setProperty("--plan-map-glide", glide ? "0.22s" : "0s");
         el.parentElement?.style.setProperty("--plan-map-cover", `${sheetCover()}px`);
         el.parentElement?.toggleAttribute("data-map-tight", tight());
         setTightNow(tight());
@@ -1053,6 +1054,19 @@ export function TripRouteMap({
         });
       });
       ro.observe(el);
+      // The map scrolls with the page and the sheet does not: how much is covered changes with every scroll, and when the form over the map opens.
+      let scrollRaf = 0;
+      const onScroll = () => {
+        if (scrollRaf || !sheetEdge()) return;
+        scrollRaf = requestAnimationFrame(() => {
+          scrollRaf = 0;
+          if (alive && mapRef.current === map) liftCredits(false);
+        });
+      };
+      window.addEventListener("scroll", onScroll, { passive: true });
+      const roPage = new ResizeObserver(onScroll);
+      for (let p = fill ? el.parentElement : null; p && p !== document.documentElement; p = p.parentElement) roPage.observe(p);
+      cleanups.push(() => { roPage.disconnect(); window.removeEventListener("scroll", onScroll); if (scrollRaf) cancelAnimationFrame(scrollRaf); });
       // The chips grow when their "no chargers here" note appears (after the fit): reframe so the route still clears them, until the user moves
       // the map themselves.
       let touched = false;
