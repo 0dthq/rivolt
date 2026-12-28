@@ -199,7 +199,8 @@ final class TripReceiptTests: XCTestCase {
         XCTAssertEqual(SavedTripLogic.shareableName("Truck to Walsenburg", inputs: try inputs("Parked truck, last seen 2 h ago", "Walsenburg")), "")
         // The start was changed after the app named the trip: the old street is in the name and in no place any more.
         let moved = try inputs("Pueblo, Colorado", "Walsenburg, Colorado")
-        for old in ["12 Example Street to Walsenburg", "To 12 Example Street", "12 Example Street round trip", "12 Example Street to Walsenburg · 2 days"] {
+        for old in ["12 Example Street to Walsenburg", "To 12 Example Street", "12 Example Street round trip", "12 Example Street to Walsenburg · 2 days",
+                    "12 Example Street round trip 2", "12 Example Street round trip (2)", " 12 Example Street round trip ", "½ Example Lane to Walsenburg"] {
             XCTAssertEqual(SavedTripLogic.shareableName(old, inputs: moved), "", old)
         }
         for own in ["Quarry weekend 2026", "Walsenburg to the quarry", "Quarry · 3 days"] {
