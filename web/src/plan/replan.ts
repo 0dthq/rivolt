@@ -64,7 +64,7 @@ export function backupRequest(
   days: TripPlanMultidayDay[],
   active: SavedTripActive,
   now: Date = new Date(),
-): { req: TripPlanMultidayRequest; fromDay: number; name: string; soc: number; short: boolean; hookup: boolean } | null {
+): { req: TripPlanMultidayRequest; fromDay: number; name: string; soc: number; short: boolean } | null {
   const pos = active.position;
   if (!pos || !active.current_day) return null;
   const today = active.current_day;
@@ -78,6 +78,8 @@ export function backupRequest(
   const c = night?.overnight_backup?.charger;
   // An older save may have no place for the charger.
   if (!night || !c || typeof c.lat !== "number" || typeof c.lon !== "number" || (c.tesla_only && base.tesla_ok === false)) return null;
+  // Already answered: the next day starts at the backup, which can be close enough to the hotel to count as being there.
+  if (days.some((d) => d.index === night.index + 1 && backupStart(night, d))) return null;
   const rest = base.days.slice(night.index).map((d) => ({ ...d }));
   if (rest.length === 0) return null;
   delete rest[0].depart_at;
@@ -96,7 +98,6 @@ export function backupRequest(
     fromDay: night.index + 1,
     name,
     soc,
-    hookup: !!night.overnight?.hookup, // a campground or the like, not a hotel
     short: night.overnight_backup?.needs_soc_pct !== undefined && pos.soc < night.overnight_backup.needs_soc_pct,
   };
 }
