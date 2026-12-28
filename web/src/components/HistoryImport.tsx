@@ -19,6 +19,7 @@ import {
   undoWarning,
   warningText,
 } from "../lib/historyImport";
+import { importApi } from "../lib/importApi";
 import { Card, ErrorBox, Spinner } from "./ui";
 
 const btn = "rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200 hover:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-50";
@@ -33,7 +34,7 @@ function invalidateData(qc: ReturnType<typeof useQueryClient>) {
 
 function ImportError({ err }: { err: unknown }) {
   const f = importFailure(err);
-  const q = useQuery({ queryKey: ["imports"], queryFn: () => backend.listImports(), enabled: !!f.importID });
+  const q = useQuery({ queryKey: ["imports"], queryFn: () => importApi.listImports(), enabled: !!f.importID });
   let text = f.text;
   if (f.importID) {
     const rec = q.data?.find((r) => r.id === f.importID);
@@ -72,10 +73,10 @@ export function HistoryImportCard() {
   const [confirmUndo, setConfirmUndo] = useState(false);
   const [vehicleID, setVehicleID] = useState("");
   const [preview, setPreview] = useState<ImportPreview | null>(null);
-  const importsQ = useQuery({ queryKey: ["imports"], queryFn: () => backend.listImports(), enabled: !!preview?.already_imported });
+  const importsQ = useQuery({ queryKey: ["imports"], queryFn: () => importApi.listImports(), enabled: !!preview?.already_imported });
   const [event, setEvent] = useState<ImportEvent | null>(null);
   const [result, setResult] = useState<{ id?: string; drives: number; charges: number } | null>(null);
-  const doneQ = useQuery({ queryKey: ["imports"], queryFn: () => backend.listImports(), enabled: step === "done" && !!result?.id });
+  const doneQ = useQuery({ queryKey: ["imports"], queryFn: () => importApi.listImports(), enabled: step === "done" && !!result?.id });
   const inputRef = useRef<HTMLInputElement | null>(null);
   const source = SOURCES.find((s) => s.id === sourceID) ?? SOURCES[0];
 
@@ -96,14 +97,14 @@ export function HistoryImportCard() {
     vehicle: fileVehicle || undefined,
   };
   const previewM = useMutation({
-    mutationFn: () => backend.importPreview(files, choices),
+    mutationFn: () => importApi.importPreview(files, choices),
     onSuccess: (p) => {
       setPreview(p);
       setStep("preview");
     },
   });
   const commitM = useMutation({
-    mutationFn: () => backend.importCommit(files, choices, preview!.sha256, setEvent),
+    mutationFn: () => importApi.importCommit(files, choices, preview!.sha256, setEvent),
     onMutate: () => setStep("importing"),
     onSuccess: (r) => {
       setResult(r);
@@ -117,7 +118,7 @@ export function HistoryImportCard() {
     },
   });
   const undoM = useMutation({
-    mutationFn: (id: string) => backend.undoImport(id),
+    mutationFn: (id: string) => importApi.undoImport(id),
     onSuccess: () => {
       invalidateData(qc);
       setPreview(null);
@@ -364,10 +365,10 @@ function SampleTable({ rows }: { rows: ImportSampleRow[] }) {
 // Settings → Data → Imports: every import with its date, source and counts, and an Undo that says what goes before it goes.
 export function ImportsListCard() {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["imports"], queryFn: () => backend.listImports() });
+  const q = useQuery({ queryKey: ["imports"], queryFn: () => importApi.listImports() });
   const [asking, setAsking] = useState<string | null>(null);
   const undo = useMutation({
-    mutationFn: (id: string) => backend.undoImport(id),
+    mutationFn: (id: string) => importApi.undoImport(id),
     onSuccess: () => {
       setAsking(null);
       invalidateData(qc);

@@ -89,6 +89,7 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
       await qc.invalidateQueries({ queryKey: ["ledger"], refetchType: "none" });
       await qc.fetchQuery({ queryKey: ["ledger", "trip", r.trip_id], queryFn: () => fetchWholeTrip(r.trip_id) }).catch(() => undefined); // its page says what is wrong
       navigate(wholeTripPath(r.trip_id), { replace: true });
+      window.scrollTo(0, 0); // Save is under a long list; the trip opens at its top
     },
     onError: (e) => { if (e instanceof ApiError && e.status === 409) void q.refetch(); },
   });
