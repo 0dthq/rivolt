@@ -1,7 +1,9 @@
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import legacy from "@vitejs/plugin-legacy";
+import { minify } from "terser";
 
 // @protomaps/basemaps is published with a call after every function that only sets the function's name: r(namedFlavor,"namedFlavor"). The bundler
 // takes each for a side effect and keeps all five of its colour sets. Marked pure, the ones style.ts doesn't use are left out (it uses DARK and LIGHT).
@@ -35,12 +37,31 @@ function routerProductionBuild(): Plugin {
   };
 }
 
+// The map's worker is loaded by its address (src/map/loader.ts), so Vite copies maplibre's file as it is. Minified again it is 3.6 KB (gzip) smaller. It
+// is made here and not in the finished build, so that the hash in its name is that of what is served.
+function minifiedMapWorker(): Plugin {
+  const suffix = "maplibre-gl-worker.mjs?url";
+  return {
+    name: "minified-map-worker",
+    apply: "build",
+    enforce: "pre",
+    async load(id) {
+      if (!id.endsWith(suffix)) return;
+      const { code } = await minify(await readFile(id.slice(0, -"?url".length), "utf8"), { module: true, compress: { passes: 2 }, mangle: true });
+      if (!code) this.error("the map's worker came out empty");
+      const ref = this.emitFile({ type: "asset", name: "maplibre-gl-worker.mjs", source: code });
+      return `export default import.meta.ROLLUP_FILE_URL_${ref}`;
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
     react(),
     basemapsPureNames(),
     routerProductionBuild(),
+    minifiedMapWorker(),
     // Compile modern syntax down to the browserslist floor. Tailwind v4
     // generates @property / color-mix() CSS that needs Safari 16.4+, so the
     // floor is 16.4 (was 15). renderLegacyChunks:false means we ship a single

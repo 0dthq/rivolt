@@ -27,7 +27,7 @@ const serviceInfoClassName = "service_error"
 
 type serviceFailure struct {
 	Kind  string   `json:"kind"`            // paused | needs_reauth | other
-	Parts []string `json:"parts,omitempty"` // for the log: operation and error class
+	Parts []string `json:"parts,omitempty"` // for the log: ServiceInfo.Problems
 }
 
 var errServiceRead = errors.New("service read failed")
