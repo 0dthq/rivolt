@@ -15,7 +15,7 @@ export function isPicked(a: TripActivity, touched: ReadonlyMap<string, boolean>,
   const k = activityKey(a);
   const t = touched.get(k);
   if (t !== undefined) return t;
-  if (before && a.date >= before.first && a.date <= before.last) return before.keys.has(k);
+  if (before && a.date >= before.first && a.date <= before.last) return before.keys.has(k) || a.trip?.trip_id === before.tripID; // its own page can be older than this list
   return true;
 }
 

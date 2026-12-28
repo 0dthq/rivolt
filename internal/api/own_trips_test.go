@@ -50,3 +50,26 @@ func TestOwnTripPickNames(t *testing.T) {
 		t.Errorf("asked %d times, got %s", asked.Load(), strings.Join(got, ", "))
 	}
 }
+
+func TestAreaNamesAskedOnce(t *testing.T) {
+	asked := 0
+	name := "Pine Hollow area"
+	area := areaNames(func(context.Context, float64, float64) string { asked++; return name })
+	for range 3 {
+		if got := area(t.Context(), 31, -97); got != name {
+			t.Fatal(got)
+		}
+	}
+	if asked != 1 {
+		t.Errorf("asked %d times", asked)
+	}
+	name = ""
+	area(t.Context(), 32, -97)
+	name = "Lake Foo area"
+	if got := area(t.Context(), 32, -97); got != name {
+		t.Errorf("no name was kept: %q", got)
+	}
+	if areaNames(nil) != nil {
+		t.Error("no lookup should stay none")
+	}
+}

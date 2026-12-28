@@ -59,7 +59,8 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
   const [touched, setTouched] = useState<ReadonlyMap<string, boolean>>(new Map());
   const today = ymd(new Date());
   const tooLong = !!first && !!last && (Date.parse(last) - Date.parse(first)) / 86_400_000 + 1 > TRIP_MAX_DAYS;
-  const ready = !!first && !!last && first <= last && !tooLong;
+  const backwards = !!first && !!last && last < first;
+  const ready = !!first && !!last && first >= "2000" && !backwards && !tooLong; // a year being typed passes through 0002
   const q = useQuery({ queryKey: ["ledger", "activities", first, last], queryFn: () => fetchTripActivities(first, last), enabled: ready, staleTime: 60_000, retry: retryUnlessLimit(1) });
 
   const vehiclesQ = useQuery({ queryKey: ["vehicles", "owned"], queryFn: () => backend.listOwnedVehicles(), staleTime: 5 * 60_000 });
@@ -77,13 +78,16 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
   const picked = list.filter((a) => isPicked(a, touched, before));
   const drives = picked.filter((a) => a.kind === "drive");
   const charges = picked.filter((a) => a.kind === "charge");
+  const shown = ready && q.isSuccess; // only what can be seen is saved
   const tooMany = picked.length > TRIP_MAX_ACTIVITIES;
   const set = (as: TripActivity[], on: boolean) => setTouched((m) => new Map([...m, ...as.map((a) => [activityKey(a), on] as const)]));
 
   const save = useMutation({
     mutationFn: () => saveOwnTrip(trip?.own ? trip.trip.trip_id : null, { title, drive_ids: drives.map((a) => a.id), charge_ids: charges.map((a) => a.id) }),
     onSuccess: async (r) => {
-      await qc.invalidateQueries({ queryKey: ["ledger"] });
+      // Not read again here: this page would follow an automatic trip to the version just saved. The trip's page is read before it opens.
+      await qc.invalidateQueries({ queryKey: ["ledger"], refetchType: "none" });
+      await qc.fetchQuery({ queryKey: ["ledger", "trip", r.trip_id], queryFn: () => fetchWholeTrip(r.trip_id) }).catch(() => undefined); // its page says what is wrong
       navigate(wholeTripPath(r.trip_id), { replace: true });
     },
     onError: (e) => { if (e instanceof ApiError && e.status === 409) void q.refetch(); },
@@ -92,7 +96,7 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
   const limit = q.isError ? proLimitOf(q.error) : null;
   const missing = (trip?.own?.missing_drives ?? 0) + (trip?.own?.missing_charges ?? 0);
   return (
-    <form className="space-y-4" data-testid="trip-picker" onSubmit={(e) => { e.preventDefault(); if (!save.isPending && drives.length > 0 && !tooMany) save.mutate(); }}>
+    <form className="space-y-4" data-testid="trip-picker" onSubmit={(e) => { e.preventDefault(); if (shown && !save.isPending && drives.length > 0 && !tooMany) save.mutate(); }}>
       <PageHeader title={trip ? "Edit activities" : "New road trip"} wrap subtitle={trip ? trip.trip.name || tripDates(trip.trip.started_at, trip.trip.ended_at) : undefined} />
       {trip && !trip.own && <p className="text-sm text-neutral-400">Rivolt found this trip by itself. Saving makes your own version, which is listed instead.</p>}
       <Card title="Trip">
@@ -103,11 +107,11 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
           </label>
           <label className="min-w-0 text-xs text-neutral-400">
             First day
-            <input type="date" value={first} max={today} data-testid="trip-first" className={FIELD} onChange={(e) => { const v = e.target.value; setFirst(v); if (v && (!last || last < v)) setLast(v); }} />
+            <input type="date" value={first} max={today} data-testid="trip-first" className={FIELD} onChange={(e) => setFirst(e.target.value)} onBlur={() => { if (first && !last) setLast(first); }} />
           </label>
           <label className="min-w-0 text-xs text-neutral-400">
             Last day
-            <input type="date" value={last} min={first || undefined} max={today} data-testid="trip-last" className={FIELD} onChange={(e) => { const v = e.target.value; setLast(v); if (v && first && first > v) setFirst(v); }} />
+            <input type="date" value={last} min={first || undefined} max={today} data-testid="trip-last" className={FIELD} onChange={(e) => setLast(e.target.value)} />
           </label>
           {!trip && present.length > 1 && (
             <label className="col-span-2 text-xs text-neutral-400">
@@ -118,11 +122,14 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
             </label>
           )}
         </div>
-        <p className="mt-3 text-sm text-neutral-400">{tooLong ? `A road trip can cover at most ${TRIP_MAX_DAYS} days. Choose a later first day or an earlier last day.` : ready ? (trip ? "Tick what belongs to the trip. Days you add come ticked." : "Everything in these days is ticked. Untick what doesn't belong to the trip.") : "Choose the first and last day to see your drives and charges."}</p>
+        <p className="mt-3 text-sm text-neutral-400">{backwards ? "The last day is before the first day." : tooLong ? `A road trip can cover at most ${TRIP_MAX_DAYS} days. Choose a later first day or an earlier last day.` : ready ? (trip ? "Tick what belongs to the trip. Days you add come ticked." : "Everything in these days is ticked. Untick what doesn't belong to the trip.") : "Choose the first and last day to see your drives and charges."}</p>
         {missing > 0 && <p className="mt-2 text-sm text-amber-300">{`${missing} ${missing === 1 ? "activity" : "activities"}`} of this trip {missing === 1 ? "is" : "are"} no longer in your history. Saving takes {missing === 1 ? "it" : "them"} out of the trip.</p>}
       </Card>
       {!ready ? null : q.isPending ? <Spinner /> : limit ? <ProLimitNotice limit={limit} /> : q.isError ? (
-        <ErrorBox title="Couldn't load your drives and charges" detail={q.error instanceof ApiError && q.error.status === 400 ? q.error.message : "Try again in a moment."} />
+        <div className="space-y-2">
+          <ErrorBox title="Couldn't load your drives and charges" detail={q.error instanceof ApiError && q.error.status === 400 ? q.error.message : "What you ticked is kept."} />
+          <button type="button" onClick={() => void q.refetch()} disabled={q.isFetching} className={`${BUTTON} border border-neutral-700 text-neutral-200 hover:border-neutral-500`}>Try again</button>
+        </div>
       ) : days.length === 0 ? (
         <Card><p className="text-sm text-neutral-400">No drives or charges in these days.</p></Card>
       ) : days.map((d) => {
@@ -140,13 +147,13 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
         {save.isError && <SaveError error={save.error} />}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <p role="status" className="text-sm tabular-nums text-neutral-300" data-testid="trip-picked">
-            {picked.length === 0 ? "Nothing ticked" : `${pickedText(picked)} · ${tripDistance(drives.reduce((s, a) => s + (a.miles ?? 0), 0), distanceUnit)}`}
-            {charges.length > 0 && drives.length === 0 && <span className="block text-xs text-amber-300">Tick at least one drive.</span>}
+            {!shown || picked.length === 0 ? "Nothing ticked" : `${pickedText(picked)} · ${tripDistance(drives.reduce((s, a) => s + (a.miles ?? 0), 0), distanceUnit)}`}
+            {shown && charges.length > 0 && drives.length === 0 && <span className="block text-xs text-amber-300">Tick at least one drive.</span>}
             {tooMany && <span className="block text-xs text-amber-300">A road trip can hold at most {TRIP_MAX_ACTIVITIES} drives and charges. Untick some, or choose fewer days.</span>}
           </p>
           <span className="flex gap-2">
             <Link to={cancel} className={`${BUTTON} inline-flex items-center text-neutral-300 hover:text-neutral-100`}>Cancel</Link>
-            <button type="submit" disabled={drives.length === 0 || tooMany || save.isPending} data-testid="trip-save" className={`${BUTTON} bg-emerald-600 font-medium text-white hover:bg-emerald-500`}>{save.isPending ? "Saving" : "Save trip"}</button>
+            <button type="submit" disabled={!shown || drives.length === 0 || tooMany || save.isPending} data-testid="trip-save" className={`${BUTTON} bg-emerald-600 font-medium text-white hover:bg-emerald-500`}>{save.isPending ? "Saving" : "Save trip"}</button>
           </span>
         </div>
       </div>
@@ -161,7 +168,7 @@ function SaveError({ error }: { error: Error }) {
   const by = status === 409 ? ((error as ApiError).body as { trip?: OwnTripRef } | null)?.trip : undefined;
   return (
     <p role="alert" className="mb-2 text-sm text-red-400">
-      {by ? <>Some of these are in another trip now: <Link to={wholeTripPath(by.trip_id)} className="underline underline-offset-2">{refName(by)}</Link>. They are marked above; save again without them.</>
+      {by ? <>Some of these are in another trip now: <Link to={wholeTripPath(by.trip_id)} className="underline underline-offset-2">{refName(by)}</Link>. They are left out now; check the list and save again.</>
         : status === 404 ? "This trip was deleted. Start a new one from Activity."
         : status === 400 ? `Not saved: ${error.message.trim()}.` : "The trip wasn't saved. Try again in a moment."}
     </p>
@@ -173,7 +180,7 @@ function DayTick({ label, on, of, onChange }: { label: string; on: number; of: n
   const some = on > 0 && on < of;
   useEffect(() => { if (box.current) box.current.indeterminate = some; }, [some]);
   return (
-    <label className="flex cursor-pointer items-center gap-3">
+    <label className="-my-3 flex min-h-11 cursor-pointer items-center gap-3">
       <input ref={box} type="checkbox" checked={on === of} onChange={() => onChange(on < of)} aria-label={`Everything on ${label}`} className="h-5 w-5 shrink-0 accent-emerald-600" />
       {label}
     </label>

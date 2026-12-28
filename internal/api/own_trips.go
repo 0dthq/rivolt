@@ -27,9 +27,12 @@ import (
 const ownTripsKey = "own_trips"
 
 const (
-	// maxOwnTripItems bounds one trip's drives and charges, and tripsMaxRange its length: opening it loads all of that.
+	// maxOwnTripItems and maxOwnTripDays bound one trip: opening it loads all of that.
 	maxOwnTripItems = 500
-	maxOwnTripBody  = 128 << 10
+	maxOwnTripDays  = 366
+	// maxOwnTripSpan is what those days can come to: with a clock change, and the last drive going on into the next day.
+	maxOwnTripSpan = (maxOwnTripDays + 2) * 24 * time.Hour
+	maxOwnTripBody = 128 << 10
 )
 
 func ownTripsOn(d Deps) bool {
@@ -188,7 +191,7 @@ func validOwnTrip(t *ledger.OwnTrip) bool {
 		}
 	}
 	from, to := t.Span()
-	return to.Sub(from) <= tripsMaxRange
+	return to.Sub(from) <= maxOwnTripSpan
 }
 
 func renameOwnTrip(ctx context.Context, d *sql.DB, uid, id uuid.UUID, title string, now time.Time) error {
@@ -240,6 +243,37 @@ const (
 type pickable struct {
 	ledger.OwnActivity
 	Name string `json:"name,omitempty"`
+}
+
+// maxAreaNames bounds what areaNames keeps; when it is full it starts over.
+const maxAreaNames = 20_000
+
+// areaNames keeps the names of areas already looked up, for every account: a rounded point and a town, nothing about who asked. A point without
+// a name is asked again, since a failed lookup looks the same.
+func areaNames(look func(ctx context.Context, lat, lon float64) string) func(ctx context.Context, lat, lon float64) string {
+	if look == nil {
+		return nil
+	}
+	var mu sync.Mutex
+	kept := map[[2]float64]string{}
+	return func(ctx context.Context, lat, lon float64) string {
+		k := [2]float64{lat, lon}
+		mu.Lock()
+		name := kept[k]
+		mu.Unlock()
+		if name != "" {
+			return name
+		}
+		if name = look(ctx, lat, lon); name != "" {
+			mu.Lock()
+			if len(kept) >= maxAreaNames {
+				clear(kept)
+			}
+			kept[k] = name
+			mu.Unlock()
+		}
+		return name
+	}
 }
 
 // names says where each activity was, so that drives of the same length can be told apart: where a drive ended, and which charger it was.
@@ -317,15 +351,16 @@ func (a ownTripsAPI) activities(uid uuid.UUID, w http.ResponseWriter, r *http.Re
 		return
 	}
 	to := last.AddDate(0, 0, 1)
-	if to.Sub(from) > tripsMaxRange {
+	if to.After(from.AddDate(0, 0, maxOwnTripDays)) {
 		http.Error(w, "a road trip covers at most 366 days", http.StatusBadRequest)
 		return
 	}
 	ctx := r.Context()
-	if !histwin.Allows(ctx, from) {
+	if !histwin.Allows(ctx, from.AddDate(0, 0, 1).Add(-time.Nanosecond)) {
 		writeOutsideFreeWindow(w, r)
 		return
 	}
+	from = histwin.Clamp(ctx, from) // the day the window begins in: a trip that began later that day opens, so its activities are listed
 	cfg, err := a.ledger.config(ctx, uid)
 	if err != nil {
 		a.fail(w, r, err)
@@ -435,7 +470,7 @@ func (a ownTripsAPI) save(uid, id uuid.UUID, create bool, w http.ResponseWriter,
 	case !histwin.Allows(ctx, from):
 		writeOutsideFreeWindow(w, r)
 		return
-	case to.Sub(from) > tripsMaxRange:
+	case to.Sub(from) > maxOwnTripSpan:
 		http.Error(w, "a road trip covers at most 366 days", http.StatusBadRequest)
 		return
 	}

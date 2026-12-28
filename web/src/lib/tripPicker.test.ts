@@ -19,6 +19,7 @@ describe("picking activities", () => {
     const before: Before = { tripID: "own_x", first: "2026-10-03", last: "2026-10-04", keys: new Set(["drive:a"]) };
     expect(isPicked(act("a", "2026-10-03", { trip: ref("own_x") }), new Map(), before)).toBe(true);
     expect(isPicked(act("b", "2026-10-04"), new Map(), before)).toBe(false);
+    expect(isPicked(act("merged", "2026-10-04", { trip: ref("own_x") }), new Map(), before)).toBe(true);
     expect(isPicked(act("b", "2026-10-04"), new Map([["drive:b", true]]), before)).toBe(true);
     expect(isPicked(act("c", "2026-10-05"), new Map(), before)).toBe(true);
   });

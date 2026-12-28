@@ -30,7 +30,7 @@ function page_(t: Trip, extra: object = {}) {
   };
 }
 
-async function setup(page: Page, o: { trips?: Trip[]; keys?: string[]; list?: object[]; extra?: object; refuse?: { status: number; body: unknown } } = {}) {
+async function setup(page: Page, o: { trips?: Trip[]; keys?: string[]; list?: object[]; extra?: object; refuse?: { status: number; body: unknown }; listFails?: () => boolean } = {}) {
   await stubApi(page, { designPreview: o.keys ?? ["whole_trip", "own_trips"] });
   await page.route(/\/api\/(drives|charges)\?/, (r) => r.fulfill(j([])));
   const trips = [...(o.trips ?? [AUTO])];
@@ -39,8 +39,11 @@ async function setup(page: Page, o: { trips?: Trip[]; keys?: string[]; list?: ob
   await page.route(/\/api\/ledger\/(trips|activities)/, (r) => {
     const q = r.request(), u = new URL(q.url()), id = decodeURIComponent(u.pathname.split("/")[4] ?? "");
     if (q.method() !== "GET") calls.push({ method: q.method(), path: u.pathname, body: q.postDataJSON() });
+    if (u.pathname.endsWith("/activities") && o.listFails?.()) return r.fulfill(j({ error: "down" }, 503));
     if (u.pathname.endsWith("/activities")) return r.fulfill(j({ activities: (o.list ?? LIST).filter((a) => { const d = (a as { date: string }).date; return d >= u.searchParams.get("from")! && d <= u.searchParams.get("to")!; }) }));
     const at = trips.findIndex((t) => t.trip_id === id);
+    const mine = trips.find((t) => t.own);
+    if (q.method() === "GET" && id === AUTO.trip_id && at < 0 && mine) return r.fulfill(j(page_(AUTO, { replaced_by: { trip_id: mine.trip_id } })));
     if (q.method() === "GET") return r.fulfill(!id ? j({ version: 1, tz: "UTC", currency: "USD", trips: trips.map((t) => page_(t).trip) }) : at < 0 ? j({ error: "not found" }, 404) : j(page_(trips[at], o.extra)));
     if (refuse) { const x = refuse; refuse = undefined; return r.fulfill(j(x.body, x.status)); }
     if (q.method() === "DELETE") { trips.splice(at, 1, AUTO); return r.fulfill({ status: 204 }); }
@@ -89,8 +92,11 @@ test("an automatic trip is changed into the user's own, and deleting that brings
   await page.getByTestId("trip-last").fill("2026-10-05"); // the added day comes ticked
   await expect(page.getByTestId("trip-picked")).toHaveText("4 drives, 2 charges, 2 failed plug-ins · 272 mi");
   await onDay(page, "2026-10-04").getByRole("checkbox", { name: /Drive/ }).uncheck();
+  const seen: string[] = [];
+  page.on("framenavigated", (f) => seen.push(new URL(f.url()).pathname));
   await page.getByTestId("trip-save").click();
   await expect(page).toHaveURL(/own_new$/);
+  expect(seen).not.toContain("/activity/trips/own_new/edit"); // straight to the trip, not through a second edit screen
   // What was left out stays out when it is opened again.
   await page.getByTestId("trip-edit").click();
   await expect(onDay(page, "2026-10-04").getByRole("checkbox", { name: /Drive/ })).not.toBeChecked();
@@ -118,6 +124,34 @@ test("a save that is refused says which trip has the activities, and keeps the c
   await expect(page.getByRole("alert")).toContainText("in another trip now: Lake again");
   await expect(page.getByTestId("trip-title")).toHaveValue("Kept");
   await expect(page.getByTestId("trip-picked")).toHaveText("2 drives, 1 charge, 2 failed plug-ins · 249 mi");
+});
+
+test("typing the days changes neither day by itself", async ({ page }) => {
+  await setup(page);
+  await page.goto("/activity/trips/new");
+  await page.getByTestId("trip-first").click();
+  await page.getByTestId("trip-first").pressSequentially("10032026");
+  await page.getByTestId("trip-last").click();
+  await expect(page.getByTestId("trip-last")).toHaveValue("2026-10-03");
+  await page.getByTestId("trip-last").pressSequentially("10052026");
+  await expect(page.getByTestId("trip-first")).toHaveValue("2026-10-03");
+  await expect(page.getByTestId("trip-last")).toHaveValue("2026-10-05");
+  await expect(page.getByTestId("trip-picked")).toContainText("4 drives");
+});
+
+test("nothing is saved while the list can't be shown", async ({ page }) => {
+  let down = false;
+  await setup(page, { refuse: { status: 409, body: { error: "in_another_trip", trip: LAKE, drive_ids: ["d1"], charge_ids: [] } }, listFails: () => down });
+  await page.goto("/activity/trips/new");
+  await days(page, "2026-10-03", "2026-10-03");
+  await expect(page.getByTestId("trip-save")).toBeEnabled();
+  down = true;
+  await page.getByTestId("trip-save").click();
+  await expect(page.getByText("Couldn't load your drives and charges")).toBeVisible();
+  await expect(page.getByTestId("trip-save")).toBeDisabled();
+  down = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("trip-save")).toBeEnabled();
 });
 
 test("more than 366 days is said in plain words, and nothing is asked", async ({ page }) => {

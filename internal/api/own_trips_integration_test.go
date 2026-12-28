@@ -190,6 +190,7 @@ func TestOwnTrips(t *testing.T) {
 	}
 	want(a, "GET", "/activities?from=2026-10-02&to=2026-10-01", "", 400, "from the first day to the last")
 	want(a, "GET", "/activities?from=2024-10-02&to=2026-10-01", "", 400, "366 days")
+	want(a, "GET", "/activities?from=2025-11-01&to=2026-11-01&tz=America/Chicago", "", 200, "activities") // 366 days with two clock changes back
 
 	// Two saves at once take a free activity once.
 	var wg sync.WaitGroup
@@ -249,6 +250,11 @@ func TestOwnTrips(t *testing.T) {
 		t.Fatalf("pickable in the window: %+v", l)
 	}
 	want(a, "GET", "/activities?from="+base.Format("2006-01-02")+"&to="+base.AddDate(0, 0, 3).Format("2006-01-02"), "", 402, "outside_free_window")
+	// The window can begin during a day: that day is listed from there on.
+	window = base.AddDate(0, 0, 3).Add(-6 * time.Hour)
+	if l := pickable(a, 2, 3); len(l) != 1 {
+		t.Fatalf("pickable from the day the window begins in: %+v", l)
+	}
 	window = time.Time{}
 
 	// A backup from before: its version replaces the trip, but never empties one, and an odd id is stored in one spelling.

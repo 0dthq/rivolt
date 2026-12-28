@@ -116,13 +116,13 @@ function OwnTrip({ t }: { t: WholeTrip }) {
         {t.own && <button ref={ask} type="button" aria-expanded={asking} onClick={() => setAsking(true)} data-testid="trip-delete" className={ACTION}>Delete trip</button>}
       </div>
       {asking && (
-        <div role="alertdialog" aria-label="Delete this road trip?" onKeyDown={(e) => { if (e.key === "Escape") keep(); }} className="rounded-md border border-rose-500/40 bg-rose-500/10 p-3 text-sm">
+        <div role="alertdialog" aria-label="Delete this road trip?" aria-describedby="trip-delete-what" onKeyDown={(e) => { if (e.key === "Escape" && !del.isPending) keep(); }} className="rounded-md border border-rose-500/40 bg-rose-500/10 p-3 text-sm">
           <p className="font-medium text-neutral-100">Delete this road trip?</p>
-          <p className="mt-1 text-neutral-300">Only the grouping and its name go. Your drives and charges stay. If Rivolt finds a road trip in them by itself, that one is listed again.</p>
+          <p id="trip-delete-what" className="mt-1 text-neutral-300">Only the grouping and its name go. Your drives and charges stay. If Rivolt finds a road trip in them by itself, that one is listed again.</p>
           {del.isError && <p role="alert" className="mt-2 text-red-400">The trip wasn't deleted. Try again in a moment.</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" disabled={del.isPending} onClick={() => del.mutate()} data-testid="trip-delete-yes" className="min-h-11 rounded-md bg-rose-700 px-3 text-sm font-medium text-white hover:bg-rose-600 disabled:opacity-50">{del.isPending ? "Deleting" : "Delete trip"}</button>
-            <button type="button" autoFocus onClick={keep} className="min-h-11 rounded-md border border-neutral-700 px-3 text-sm text-neutral-200 hover:border-neutral-500">Keep it</button>
+            <button type="button" autoFocus disabled={del.isPending} onClick={keep} className="min-h-11 rounded-md border border-neutral-700 px-3 text-sm text-neutral-200 hover:border-neutral-500 disabled:opacity-50">Keep it</button>
           </div>
         </div>
       )}

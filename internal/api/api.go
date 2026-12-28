@@ -1898,7 +1898,7 @@ func New(d Deps) http.Handler {
 					r.With(requireDesignKeyMW(d, wholeTripKey), win, freeVeh, ls.user("trip-card", 30).Middleware).Get("/trips/{id}/card", withUser(wt.card))
 					r.With(requireDesignKeyMW(d, wholeTripKey), win, freeVeh, ls.user("trip-name-write", 30).Middleware).Put("/trips/{id}/name", withUser(wt.rename))
 					// Road trips the user puts together (own_trips.go).
-					ot := ownTripsAPI{db: d.DB, ledger: la, area: wt.area, charger: wt.charger}
+					ot := ownTripsAPI{db: d.DB, ledger: la, area: areaNames(wt.area), charger: wt.charger}
 					ownWrites := ls.user("own-trip-write", 30).Middleware
 					ownKeys := chi.Chain(requireDesignKeyMW(d, wholeTripKey), requireDesignKeyMW(d, ownTripsKey))
 					r.With(ownKeys...).With(win, freeVeh, ls.user("own-trip-activities", 60).Middleware).Get("/activities", withUser(ot.activities))
