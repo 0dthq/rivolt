@@ -705,6 +705,12 @@ func stateRank(s string) int {
 	return 0
 }
 
+// IsFast reports whether c was a DC fast charge, by the shared rule.
+func IsFast(c Charge) bool { return isDCFC(c) }
+
+// Added reports whether c put energy in the battery.
+func Added(c Charge) bool { return addedCharge(c) }
+
 // isDCFC is the recorder's rule (rivian.IsDCFCSession): peak ≥ 50 kW AND
 // energy over active (else wall) time ≥ 20 kW, so one glitched peak
 // sample on a long home session doesn't make it a fast charge.

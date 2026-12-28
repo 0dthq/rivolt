@@ -1,4 +1,5 @@
-import { drawRoute, routePaths } from "./shareCard";
+import type { Basemap } from "../map/shareBasemap";
+import { drawBasemap, drawRoute, routePaths } from "./shareCard";
 import type { ReceiptModel } from "./tripReceipt";
 
 // Paints the trip receipt (a till receipt on a dark ground, as tall as it needs to be). System fonts only: nothing is fetched, and the PNG
@@ -8,6 +9,8 @@ const PAD = 80;
 const EDGE = 36;
 const MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 const SANS = "system-ui, -apple-system, Segoe UI, sans-serif";
+// The box of the route map, in the card's pixels.
+export const MAP_BOX = { w: W - 2 * (EDGE + PAD), h: 560 };
 const PAPER = "#f5f2ea";
 const INK = "#171717";
 const MUTED = "#6b6b62";
@@ -47,7 +50,7 @@ function rule(g: CanvasRenderingContext2D, y: number, dotted = false) {
 }
 
 // draw lays the receipt out from the top and returns its height; the paper fills the canvas, whatever its height.
-function draw(g: CanvasRenderingContext2D, m: ReceiptModel): number {
+function draw(g: CanvasRenderingContext2D, m: ReceiptModel, map: Basemap | null): number {
   const L = EDGE + PAD;
   const R = W - EDGE - PAD;
   const inner = R - L;
@@ -71,17 +74,22 @@ function draw(g: CanvasRenderingContext2D, m: ReceiptModel): number {
     size -= 4;
     g.font = `800 ${size}px ${SANS}`;
   }
-  g.fillText(m.title, L, y);
+  // A name of the user's own can be longer than one line at the smallest size.
+  const title = wrap(g, m.title, inner);
+  title.forEach((t, i) => g.fillText(clip(g, t, inner), L, y + i * (size + 8)));
+  y += (title.length - 1) * (size + 8);
   y += 50;
   g.fillStyle = MUTED;
   g.font = `400 28px ${MONO}`;
   g.fillText(clip(g, m.sub, inner), L, y);
   y += 40;
-  const paths = m.sketch ? routePaths(m.sketch) : [];
-  if (paths.length > 0) {
-    drawRoute(g, paths, L, y + 10, inner, 200, INK);
-    y += 240;
-  } else y += 20;
+  const route = m.map ? routePaths(m.map) : [];
+  if (route.length > 0) {
+    if (map) drawBasemap(g, map, L, y, MAP_BOX.w, MAP_BOX.h);
+    else drawRoute(g, route, L, y + 10, MAP_BOX.w, MAP_BOX.h - 20, INK);
+    y += MAP_BOX.h + 20;
+  }
+  y += 20;
   rule(g, y);
   y += 60;
   for (const l of m.lines) {
@@ -168,18 +176,18 @@ function draw(g: CanvasRenderingContext2D, m: ReceiptModel): number {
 }
 
 // paintReceipt sizes the canvas to the receipt and draws it, with a scalloped bottom edge.
-export function paintReceipt(canvas: HTMLCanvasElement, m: ReceiptModel): boolean {
+export function paintReceipt(canvas: HTMLCanvasElement, m: ReceiptModel, map: Basemap | null = null): boolean {
   const probe = document.createElement("canvas");
   probe.width = W;
   probe.height = 1; // only measured, never shown
   const pg = probe.getContext("2d");
   const g = canvas.getContext("2d");
   if (!pg || !g) return false;
-  const paperH = draw(pg, m);
+  const paperH = draw(pg, m, map);
   const H = paperH + EDGE;
   canvas.width = W;
   canvas.height = H;
-  draw(g, m);
+  draw(g, m, map);
   g.fillStyle = "#0a0a0a";
   g.fillRect(0, paperH, W, EDGE + 20);
   for (let x = EDGE + 18; x < W - EDGE; x += 36) {
@@ -190,8 +198,8 @@ export function paintReceipt(canvas: HTMLCanvasElement, m: ReceiptModel): boolea
   return true;
 }
 
-export async function receiptBlob(m: ReceiptModel): Promise<Blob | null> {
+export async function receiptBlob(m: ReceiptModel, map: Basemap | null = null): Promise<Blob | null> {
   const canvas = document.createElement("canvas");
-  if (!paintReceipt(canvas, m)) return null;
+  if (!paintReceipt(canvas, m, map)) return null;
   return new Promise((res) => canvas.toBlob((b) => res(b), "image/png"));
 }

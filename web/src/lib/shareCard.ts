@@ -193,7 +193,7 @@ export function drawRoute(g: CanvasRenderingContext2D, paths: [number, number][]
 }
 
 // The basemap picture in its rounded box with the route over it (dark casing, light line) and the credit in the corner.
-function drawBasemap(g: CanvasRenderingContext2D, b: Basemap, x: number, y: number, w: number, h: number) {
+export function drawBasemap(g: CanvasRenderingContext2D, b: Basemap, x: number, y: number, w: number, h: number) {
   g.save();
   g.beginPath();
   g.roundRect(x, y, w, h, 24);

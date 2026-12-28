@@ -13,11 +13,13 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/chargers"
 	"github.com/apohor/rivolt/internal/drives"
 	"github.com/apohor/rivolt/internal/histwin"
 	"github.com/apohor/rivolt/internal/ledger"
 	"github.com/apohor/rivolt/internal/maps"
 	"github.com/apohor/rivolt/internal/trips"
+	"github.com/apohor/rivolt/internal/tripshare"
 )
 
 // wholeTripKey is the design key that turns the whole-trip page on (preview first). Off, the route is a 404.
@@ -45,6 +47,10 @@ type wholeTripAPI struct {
 	pro    func(ctx context.Context, uid uuid.UUID) bool
 	// setName stores the caller's name for a trip; empty takes it away.
 	setName func(ctx context.Context, uid uuid.UUID, t ledger.Trip, name string) error
+	// area names the town or county around a point (tripshare.AreaNamer), and charger a public fast charger at one, of the network when that is
+	// known; "" when there is no name. Both are for the share card only.
+	area    tripshare.AreaNamer
+	charger func(lat, lon float64, network string) string
 }
 
 type planDayKey struct {
@@ -69,6 +75,21 @@ func newWholeTripAPI(d Deps, la ledgerAPI) *wholeTripAPI {
 		setName: func(ctx context.Context, uid uuid.UUID, t ledger.Trip, name string) error {
 			return setTripName(ctx, d.DB, uid, t, name, la.now())
 		},
+	}
+	if d.Photon != nil {
+		a.area = func(ctx context.Context, lat, lon float64) string {
+			n, _ := d.Photon.ReverseArea(ctx, lat, lon) // no name leaves the place out
+			return n
+		}
+	}
+	if d.ChargersArchive != nil {
+		a.charger = func(lat, lon float64, network string) string {
+			near, err := d.ChargersArchive.Within(lat, lon, chargerNameM, chargers.FilterDCFC)
+			if err != nil {
+				return ""
+			}
+			return stationName(near, network)
+		}
 	}
 	if d.Trips != nil {
 		a.saved = func(ctx context.Context, uid uuid.UUID) ([]trips.SavedTrip, error) { return d.Trips.For(uid).List(ctx) }

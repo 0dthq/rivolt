@@ -24,7 +24,7 @@ import ConnectRivianPrompt from "../components/ConnectRivianPrompt";
 
 import { AvoidToggles } from "../plan/AvoidToggles";
 import { StopAdder } from "../plan/tripTypes";
-import { multiDayFirst, shortPlace, tripSubtitle, tripTag } from "../plan/tripSubtitle";
+import { multiDayFirst, suggestedTripName, tripSubtitle, tripTag } from "../plan/tripSubtitle";
 import { isAIOff, useAIConsent } from "../lib/aiConsent";
 import { SaveTripBar } from "../plan/SaveTripBar";
 import { SendToTruck } from "../plan/SendToTruck";
@@ -414,13 +414,7 @@ export default function TripPlanPage() {
     </>
   );
   // The trip being shown, named for a Save that is one tap on the result.
-  const defaultTripName = (() => {
-    const o = shortPlace(origin?.label);
-    const d = shortPlace(destination?.label);
-    const days = overnightFlags.filter(Boolean).length + 1;
-    const base = o && d && o !== d ? `${o} to ${d}` : o ? `${o} round trip` : "My trip";
-    return days > 1 ? `${base} · ${days} days` : base;
-  })();
+  const defaultTripName = suggestedTripName(origin?.label, destination?.label, overnightFlags.filter(Boolean).length + 1);
   const activeTripName = savedTripsQuery.data?.find((t) => t.id === activeTripId)?.name ?? null;
   const savedEl = (
     <>

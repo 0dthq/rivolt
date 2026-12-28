@@ -94,6 +94,54 @@ describe("service report", () => {
     expect(t).toContain(INDEPENDENT);
   });
 
+  it("says what the picked problems cost and asks for them to be fixed", () => {
+    const part = (stops: ProblemStop[]) => {
+      const t = reportText(stops, truck);
+      return t.slice(t.indexOf("WHAT THIS MEANS FOR ME"), t.indexOf("\n\nWHAT ISN'T KNOWN")).split("\n");
+    };
+    expect(part([a, b, home])).toEqual([
+      "WHAT THIS MEANS FOR ME",
+      "- When a plug-in adds nothing, I have to plug in again or move to another charger.",
+      "- When charging ends early, I have to start it again and it takes longer.",
+      "- When the power drops, charging slows down and I wait longer.",
+      "- With problems at home, I can't count on the truck being charged in the morning.",
+      "",
+      "WHAT I'M ASKING FOR",
+      "- Find the cause and fix it, so charging starts the first time, doesn't drop sharply in power and runs until I stop it or it reaches my limit.",
+      "- Tell me what you fixed.",
+    ]);
+    // Only what is left switched on.
+    expect(part([b])).toEqual([
+      "WHAT THIS MEANS FOR ME",
+      "- When the power drops, charging slows down and I wait longer.",
+      "",
+      "WHAT I'M ASKING FOR",
+      "- Find the cause and fix it, so charging doesn't drop sharply in power.",
+      "- Tell me what you fixed.",
+    ]);
+    const err: ProblemStop = { ...b, events: [{ ...b.events[0], kind: "error" }] };
+    expect(part([err]).join("\n")).toContain("so charging goes on without errors.");
+    // A failed payment is no fault of the truck's charging, at home too.
+    const paid: ProblemStop = { ...home, events: [{ ...home.events[0], state: "charging_payment_error" }] };
+    expect(part([paid])).toEqual([
+      "WHAT THIS MEANS FOR ME",
+      "- When a payment doesn't go through, I have to try again or use another charger.",
+      "",
+      "WHAT I'M ASKING FOR",
+      "- Find out why payments didn't go through and fix that.",
+      "- Tell me what you fixed.",
+    ]);
+  });
+
+  it("joins two reasons as one sentence, on the page, in the description and in the picture", () => {
+    const [f1, f2] = a.events;
+    const two: ProblemStop = { ...a, events: [{ ...f1, text: "The charger isn't compatible" }, f2] };
+    const line = "The charger isn't compatible; the charger reported an error.";
+    expect(stopLines(two)[0]).toContain(line);
+    expect(reportText([two], truck)).toContain(line);
+    expect(drawnText([two]).join("\n")).toContain(line);
+  });
+
   it("keeps the hint about the cause out of the description and the pictures", () => {
     const cutAtB: ProblemStop = { ...b, events: [{ ...a.events[2], charge_id: "b1" }] };
     const paid: ProblemStop = { ...b, events: [{ ...b.events[0], state: "charging_payment_error" }] };
@@ -113,7 +161,8 @@ describe("service report", () => {
     for (const [code, stops] of Object.entries(cases)) {
       const hint = hintOf(stops);
       expect(hint.code).toBe(code);
-      const sent = [reportText(stops, truck), ...drawnText(stops)].join("\n");
+      // The ask names "the cause" to be found, and guesses none.
+      const sent = [reportText(stops, truck).replace("Find the cause and fix it", ""), ...drawnText(stops)].join("\n");
       expect(sent).not.toContain(hint.text);
       expect(sent).not.toMatch(/may be|can also|cause\b|failing|hint|diagnosis|pattern/i);
     }

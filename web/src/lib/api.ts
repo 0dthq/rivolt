@@ -2195,7 +2195,7 @@ export const backend = {
   // Every live link of the account, with no saved-trip id: the list a paused account turns links off from.
   tripShareLive: () => api.get<{ links: TripShareLink[] }>("/api/trips/shares"),
   // The data for the receipt image of a saved trip (areas only, rounded near the ends); the route sketch is sent only when asked for.
-  tripReceipt: (savedTripID: string, body: { sketch: boolean; metric: boolean }) =>
+  tripReceipt: (savedTripID: string, body: { sketch: boolean; metric: boolean; exact: boolean }) =>
     api.post<TripReceipt>(`/api/trips/saved/${encodeURIComponent(savedTripID)}/receipt`, body),
   tripShareRevoke: (shareID: string) =>
     api.del<void>(`/api/trips/shares/${encodeURIComponent(shareID)}`),
@@ -3561,7 +3561,7 @@ export type SavedTripBody = {
 };
 
 // POST /api/trips/saved/{id}/receipt (design key trip_receipt). Every place is an area ("Pasadena area") or a public charger's own name; figures
-// near the start, the destination and added stops are rounded (rounded: true); sketch is the route cut at both ends, every added stop and home.
+// near the start, the destination and added stops are rounded (rounded: true) unless exact figures were asked for; sketch is the route cut at both ends, every added stop and home.
 export type TripReceiptRow = {
   kind: "drive" | "charge" | "stop";
   from?: string;

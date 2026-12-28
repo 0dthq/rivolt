@@ -40,12 +40,13 @@ type ReceiptRow struct {
 }
 
 type ReceiptTotal struct {
-	DistM      int     `json:"dist_m"`
-	DriveS     int     `json:"drive_s"`
+	DistM  int `json:"dist_m"`
+	DriveS int `json:"drive_s"`
 	// ChargeS is the charging time of the charge rows shown, so the "Charging" line adds up with them; the home charges folded away are in TripS only.
 	ChargeS int `json:"charge_s"`
 	// TripS is the whole trip: all driving and all charging, folded home charges included, so Leave + TripS reaches Arrive. Rounded to 5 min when
-	// anything was folded at home or a row is rounded, so a gap to Driving + Charging reads as rounding, not as an exact hidden stop.
+	// anything was folded at home or a row is rounded, so a gap to Driving + Charging reads as rounding, not as an exact hidden stop. Exact
+	// figures were asked for: not rounded, so that gap is the hidden stop.
 	TripS      int     `json:"trip_s"`
 	Stops      int     `json:"stops"`
 	ArriveAt   string  `json:"arrive_at,omitempty"`
@@ -55,11 +56,13 @@ type ReceiptTotal struct {
 // AreaNamer names the place around a point already rounded to the grid ("Pasadena area"). It is given nothing finer than the grid.
 type AreaNamer func(ctx context.Context, lat, lon float64) string
 
-// ReceiptInput is Input plus what the receipt needs: whether the sketch is wanted, the distance unit's step, and the namer.
+// ReceiptInput is Input plus what the receipt needs: whether the sketch is wanted, the distance unit's step, whether the user asked for exact
+// figures instead of rounded ones (names and the sketch are the same either way), and the namer.
 type ReceiptInput struct {
 	Input
 	Sketch bool
 	Metric bool
+	Exact  bool
 	Name   AreaNamer
 }
 
@@ -94,13 +97,18 @@ func roundTime(iso string) string {
 
 // areaName names a rounded point, once per point.
 func areaName(ctx context.Context, n AreaNamer, lat, lon float64) string {
-	if n == nil {
-		return "an area"
-	}
-	if s := strings.TrimSpace(n(ctx, roundArea(lat), roundArea(lon))); s != "" {
+	if s := AreaName(ctx, n, lat, lon); s != "" {
 		return s
 	}
 	return "an area"
+}
+
+// AreaName is the area a place is in, looked up from the point rounded to the grid; "" when there is no name for it.
+func AreaName(ctx context.Context, n AreaNamer, lat, lon float64) string {
+	if n == nil {
+		return ""
+	}
+	return strings.TrimSpace(n(ctx, roundArea(lat), roundArea(lon)))
 }
 
 // BuildReceipt makes the receipt, or ErrUnsupported / ErrTooShort (as Build) / ErrNoLegs.
@@ -203,7 +211,7 @@ func BuildReceipt(ctx context.Context, in ReceiptInput) (*Receipt, error) {
 		}
 		dist := b.w.DistanceFromOriginMeters - a.w.DistanceFromOriginMeters
 		dur := secsBetween(prevDepart, b.w.ArrivalTimeUTC)
-		exact := a.exact && b.exact
+		exact := in.Exact || a.exact && b.exact
 		row := ReceiptRow{Kind: "drive", From: a.name, To: b.name, FromSoC: a.w.DepartureSoC, ToSoC: b.w.ArrivalSoC, Rounded: !exact}
 		if exact {
 			row.DistM, row.DurS = int(math.Round(dist)), int(dur)
@@ -235,20 +243,27 @@ func BuildReceipt(ctx context.Context, in ReceiptInput) (*Receipt, error) {
 			tripS += b.w.ChargeDurationSec
 			r.Totals.Stops++
 		default:
-			r.Legs = append(r.Legs, ReceiptRow{Kind: "stop", Name: b.label, DurS: roundSecs(secsBetween(b.w.ArrivalTimeUTC, b.w.DepartureTimeUTC)), FromSoC: b.w.ArrivalSoC, ToSoC: b.w.DepartureSoC})
+			dur := secsBetween(b.w.ArrivalTimeUTC, b.w.DepartureTimeUTC)
+			if !in.Exact {
+				dur = float64(roundSecs(dur))
+			}
+			r.Legs = append(r.Legs, ReceiptRow{Kind: "stop", Name: b.label, DurS: int(dur), FromSoC: b.w.ArrivalSoC, ToSoC: b.w.DepartureSoC})
 		}
 	}
-	r.Totals.DistM = roundDist(dest.DistanceFromOriginMeters-origin.DistanceFromOriginMeters, in.Metric)
-	r.Totals.DriveS = roundSecs(float64(r.Totals.DriveS))
 	r.Totals.ArrivalSoC = rt.ArrivalSoC
-	r.Totals.ArriveAt = roundTime(dest.ArrivalTimeUTC)
+	if dist := dest.DistanceFromOriginMeters - origin.DistanceFromOriginMeters; in.Exact {
+		r.Totals.DistM, r.Totals.ArriveAt = int(math.Round(dist)), dest.ArrivalTimeUTC
+	} else {
+		r.Totals.DistM, r.Totals.ArriveAt = roundDist(dist, in.Metric), roundTime(dest.ArrivalTimeUTC)
+		r.Totals.DriveS = roundSecs(float64(r.Totals.DriveS))
+	}
 	// The whole trip is Arrive minus Leave, so the card's Leave + total = Arrive holds whatever the stops (added ones included) took; the
 	// sum of driving and charging stands in only when either time is missing.
 	r.Totals.TripS = tripS
 	if dep, arr := parseTime(r.DepartAt), parseTime(r.Totals.ArriveAt); !dep.IsZero() && !arr.IsZero() && arr.After(dep) {
 		r.Totals.TripS = int(arr.Sub(dep).Seconds())
 	}
-	if first > 0 || last < len(stops)-1 || anyRounded {
+	if !in.Exact && (first > 0 || last < len(stops)-1 || anyRounded) {
 		r.Totals.TripS = roundSecs(float64(r.Totals.TripS))
 	}
 	if in.Sketch {
