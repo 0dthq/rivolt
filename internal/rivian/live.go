@@ -945,6 +945,7 @@ func doGraphQLAt[T any](ctx context.Context, c *LiveClient, url string, req grap
 			HTTPStatus: resp.StatusCode,
 			Reason:     reason,
 			Cause:      fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncate(string(raw), 256)),
+			bodyCode:   errorBodyCode(raw),
 		}
 		if class == ClassUserAction && marksReauth(req.OperationName, reason) && !bypassReauth(ctx) && !deferReauth(ctx) {
 			c.markNeedsReauth(ctx, reason)

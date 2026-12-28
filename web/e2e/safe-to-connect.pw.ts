@@ -24,7 +24,7 @@ for (const theme of ["dark", "light"] as const) {
       expect(text).toContain("Authorized Driver");
       expect(text).toContain("Your Rivian password is used once to sign in and is never stored");
       expect(text).toContain("such as drives, charges, battery and location");
-      expect(text).toContain("sends no commands to your truck");
+      expect(text).toContain("It never unlocks, starts or drives your truck");
       expect(text).toContain("not affiliated with, endorsed by or sponsored by Rivian");
       await page.waitForTimeout(300);
       await page.screenshot({ path: path.join(SHOTS, `safe-to-connect-${w}-${theme}.png`), fullPage: true });

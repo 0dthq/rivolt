@@ -834,7 +834,7 @@ func pairStops(p Plan, fast []sessionView, currency string, start *startDiff) ([
 		shift = start.kwh
 	}
 	used := make([]bool, len(fast))
-	var pairs []PlanStopPair
+	pairs := []PlanStopPair{} // never nil: the card reads a list, not null
 	var reasons []PlanReason
 	for i := range p.Stops {
 		s := p.Stops[i]
