@@ -368,10 +368,13 @@ func (g *stepUpGate) allowlist(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if rt := stepUpRouteFor(r.Method, r.URL.Path); rt != nil && g != nil {
+		// The list reads the decoded path and the router the encoded one: with a slash written as %2F the two could name different routes.
+		// No route the app writes to has one in it.
+		encodedSlash := strings.Contains(strings.ToLower(r.URL.EscapedPath()), "%2f")
+		if rt := stepUpRouteFor(r.Method, r.URL.Path); rt != nil && g != nil && !encodedSlash {
 			g.serve(w, r, rt, next)
 			return
-		} else if rt == nil && !stepUpOnly(r.Method, r.URL.Path) && appWriteAllowed(r.Method, r.URL.Path) {
+		} else if rt == nil && !encodedSlash && !stepUpOnly(r.Method, r.URL.Path) && appWriteAllowed(r.Method, r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
