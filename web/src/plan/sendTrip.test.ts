@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError, type TripPlanMultidayDay, type TripRoute } from "../lib/api";
-import { dayPlaces, newSendID, outcomeOfError, outcomeWords, sendTripBody, tripStops, tripToSend } from "./sendTrip";
+import { dayPlaces, newSendID, outcomeOfError, outcomeWords, sendTripBody, tripStops, tripToSend, withBackupStop } from "./sendTrip";
 
 const wp = (Name: string, Latitude: number, Longitude: number, Source?: string, more: object = {}) => ({ Name, Latitude, Longitude, Source, WaypointType: "waypoint", ...more });
 const route = (...w: object[]) => ({ Waypoints: w }) as unknown as Pick<TripRoute, "Waypoints">;
@@ -9,6 +9,19 @@ const places = [
   { lat: 2, lon: 2, label: "Diner" },
   { lat: 3, lon: 3, label: "Lake, Shore Rd" },
 ];
+
+describe("withBackupStop", () => {
+  it("sends a day that starts at the backup from the hotel, with the backup as a stop that is always sent", () => {
+    const hotel = { lat: 41, lon: -100, label: "Example Inn" };
+    const backup = { lat: 41.01, lon: -100.01, label: "Mill Road Supercharger" };
+    const end = { name: "Z", lat: 43, lon: -100 };
+    const stops = withBackupStop([{ name: "Example City", lat: 41.01, lon: -100.01 }, end], hotel, backup);
+    expect(stops.map((s) => s.name)).toEqual(["Example Inn", "Mill Road Supercharger", "Z"]);
+    const trip = tripToSend(stops, { target: "20", avoidAdapter: false } as never)!;
+    expect(sendTripBody(trip, false, "id").stops).toHaveLength(3);
+    expect(withBackupStop([], hotel, backup)).toEqual([]);
+  });
+});
 
 describe("tripStops", () => {
   it("keeps every stop in driving order, and a charger with its id", () => {

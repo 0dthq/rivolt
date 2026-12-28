@@ -152,26 +152,32 @@ for (const v of [
     const reqs = await open(
       page,
       { state: "active", current_day: 2, phase: "driving", position: here },
-      { body: { days: [day(1, "2026-10-21T15:00:00Z", "Current location", "North Platte", "North Platte"), day(2, "2026-10-22T12:30:00Z", "North Platte", "Denver")], total: TOTAL, from_position: here } },
+      { body: { days: [{ ...day(1, "2026-10-21T15:00:00Z", "", "North Platte", "North Platte"), start: { latitude: 41.01, longitude: -93.01, label: backup.charger.name } }, day(2, "2026-10-22T12:30:00Z", "North Platte", "Denver")], total: TOTAL } },
       [{ ...DAYS[0], overnight_backup: backup }, { ...DAYS[1], end: { latitude: 41, longitude: -100, label: "North Platte" } }, DAYS[2]],
     );
     const panel = page.locator("[data-replan]");
     await panel.getByRole("button", { name: "The hotel charger did not work" }).click();
-    await expect(panel).toContainText("Rivolt will plan day 2 from your truck's current location and charge (22%), going by Mill Road Supercharger.");
-    await expect(panel).toContainText("Rivolt can't check whether Mill Road Supercharger is working or free. Check in the new plan that it charges there.");
+    await expect(panel).toContainText("Rivolt will plan day 2 from Mill Road Supercharger, leaving with 80%.");
+    await expect(panel).toContainText("Rivolt can't check whether Mill Road Supercharger is working or free. Drive there and charge first: the plan doesn't count that drive or the time and cost of that charge.");
     expect(reqs).toHaveLength(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     expect((await new AxeBuilder({ page }).include("[data-replan]").analyze()).violations.filter((x) => x.impact === "serious" || x.impact === "critical")).toEqual([]);
     await panel.screenshot({ path: path.join(SHOTS, `hotel-failed-${v.n.replaceAll(" ", "-")}.png`) });
     await panel.getByRole("button", { name: "Re-plan", exact: true }).click();
-    await expect(page.locator("[data-replan-note]")).toContainText("Re-planned from day 2: from your truck at 22%");
+    await expect(page.locator("[data-replan-note]")).toContainText("Re-planned from day 2: leaving Mill Road Supercharger with 80%.");
     expect(reqs).toHaveLength(1);
     expect(reqs[0].days).toHaveLength(2);
-    expect(reqs[0].days[0].vias).toEqual([{ lat: 41.01, lon: -93.01, label: "Example City, IA - Mill Road - Tesla Supercharger" }]);
-    expect(reqs[0].origin_from_vehicle).toBe(true);
-    expect(reqs[0]).not.toHaveProperty("starting_soc");
+    expect(reqs[0].origin).toEqual({ lat: 41.01, lon: -93.01, label: "Example City, IA - Mill Road - Tesla Supercharger" });
+    expect(reqs[0].starting_soc).toBe(80);
+    expect(reqs[0]).not.toHaveProperty("origin_from_vehicle");
     await expect(page.locator("[data-day-card]")).toHaveCount(3);
-    // Saved, the trip's request has the backup too, so the next re-plan knows the day's stops.
+    // The new day says where it starts and what comes first; the night before no longer promises a charge.
+    await expect(page.locator("[data-day-card]").nth(1)).toContainText("Mill Road Supercharger → North Platte");
+    await expect(page.locator("[data-from-backup]")).toHaveText(/^Drive to Mill Road Supercharger and charge to \d+% first\. This day doesn't count that drive or charge\.$/);
+    await expect(page.locator("[data-overnight-failed]")).toHaveText("You said the charger here did not work. Day 2 starts at Mill Road Supercharger.");
+    await page.locator("[data-from-backup]").evaluate((e) => e.scrollIntoView({ block: "center" }));
+    await page.screenshot({ path: path.join(SHOTS, `hotel-failed-done-${v.n.replaceAll(" ", "-")}.png`) });
+    // Saved, the trip still starts where it started: only the days changed.
     const saved: { plan: { request: Body } }[] = [];
     await page.route("**/api/trips/saved/st-md", (r) => {
       saved.push(r.request().postDataJSON());
@@ -184,8 +190,8 @@ for (const v of [
       await expect(submit).toBeVisible({ timeout: 1000 });
     }).toPass();
     await submit.click();
-    await expect.poll(() => saved[0]?.plan.request.days.map((d) => d.vias?.length ?? 0)).toEqual([1, 1, 0]);
-    expect(saved[0].plan.request.days[1].vias).toEqual(reqs[0].days[0].vias);
+    await expect.poll(() => saved[0]?.plan.request.days.map((d) => d.vias?.length ?? 0)).toEqual([1, 0, 0]);
+    expect(saved[0].plan.request.origin).not.toEqual(reqs[0].origin);
     await ctx.close();
   });
 }
