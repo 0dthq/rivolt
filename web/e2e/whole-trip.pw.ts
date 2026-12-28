@@ -193,6 +193,54 @@ test("the card of a very long trip is paper to its end", async ({ page }) => {
   expect(await canvas.evaluate((c: HTMLCanvasElement) => [...c.getContext("2d")!.getImageData(60, c.height - 80, 1, 1).data])).toEqual([245, 242, 234, 255]);
 });
 
+test("a trip gets a name, the list and the page say it, the card doesn't, and clearing it brings the dates back", async ({ page }) => {
+  let name = "", fail = false;
+  const sent: string[] = [];
+  await setup(page);
+  const trip = () => ({ ...TRIP.trip, ...(name && { name }) });
+  await page.route(/\/api\/ledger\/trips/, (r) => {
+    const p = new URL(r.request().url()).pathname;
+    if (r.request().method() === "PUT") {
+      expect(p).toBe("/api/ledger/trips/trip_d1/name");
+      if (fail) return r.fulfill(j({ error: "x" }, 500));
+      sent.push(r.request().postDataJSON().name);
+      name = sent.at(-1)!.trim();
+      return r.fulfill(j({ name }));
+    }
+    return r.fulfill(p === "/api/ledger/trips" ? j({ version: 1, tz: "UTC", currency: "USD", trips: [trip()] }) : j({ ...TRIP, trip: trip() }));
+  });
+  const title = page.getByRole("heading", { level: 1 }), field = page.getByRole("textbox", { name: "Trip name" });
+  await page.goto("/activity/trips/trip_d1");
+  await expect(title).toHaveText("Oct 3 to Oct 6");
+  await page.getByTestId("trip-rename").click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveAttribute("placeholder", "Oct 3 to Oct 6");
+  await field.fill("Pine Hollow weekend");
+  fail = true;
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("alert")).toContainText("wasn't saved", { timeout: 15_000 });
+  await expect(field).toHaveValue("Pine Hollow weekend");
+  fail = false;
+  await field.press("Enter");
+  await expect(title).toHaveText("Pine Hollow weekend");
+  await expect(field).toHaveCount(0);
+  await expect(page.getByText("Oct 3 to Oct 6, 4 days")).toBeVisible();
+  await page.getByTestId("trip-card-open").click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("dialog")).not.toContainText("Pine Hollow");
+  await expect(page.getByRole("dialog").getByRole("img").first()).toHaveAttribute("aria-label", /^(?!.*Pine Hollow).*Oct 3 to Oct 6/);
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Back to Activity" }).click();
+  await expect(page.getByTestId("road-trips").getByRole("link")).toContainText("Pine Hollow weekend");
+  await expect(page.getByTestId("road-trips").getByRole("link")).toContainText("Oct 3 to Oct 6 · 516 mi");
+  await page.getByTestId("road-trips").getByRole("link").click();
+  await page.getByTestId("trip-rename").click();
+  await field.fill("");
+  await field.press("Enter");
+  await expect(title).toHaveText("Oct 3 to Oct 6");
+  expect(sent).toEqual(["Pine Hollow weekend", ""]);
+});
+
 test("off: no list, no request, and the address is a 404", async ({ page }) => {
   const calls = await setup(page, false);
   await page.goto("/activity");

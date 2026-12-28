@@ -23,6 +23,7 @@ describe("buildTripCard", () => {
       { title: "DAY 3", right: "260 mi", sub: "No plan saved", subRight: "" },
       { title: "DAY 4", right: "10 mi", sub: "", subRight: "" },
     ]);
+    expect(JSON.stringify(buildTripCard({ ...T, trip: { ...T.trip, name: "Zz private name" } } as WholeTrip, o))).toBe(JSON.stringify(m)); // the name stays off the card
     expect(m.big).toEqual(["515 mi", "4 days"]);
   });
   it("names no place or plan, and carries no route", () => {

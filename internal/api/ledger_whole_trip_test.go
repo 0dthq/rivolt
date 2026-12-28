@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/histwin"
 	"github.com/apohor/rivolt/internal/ledger"
 	"github.com/apohor/rivolt/internal/trips"
@@ -194,5 +195,108 @@ func TestWholeTrip_BilledMatchesList(t *testing.T) {
 		if list.Trips[0].Cost != want {
 			t.Errorf("key on %v: list cost %v, want %v", on, list.Trips[0].Cost, want)
 		}
+	}
+}
+
+// A name belongs to the trip that covers more than half of the time it was given for, whatever the trip's id has become.
+func TestTripNameFollowsTheTrip(t *testing.T) {
+	day := func(d float64) time.Time {
+		return time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(d * 24 * float64(time.Hour)))
+	}
+	trip := func(a, b float64) ledger.Trip {
+		return ledger.Trip{VehicleID: "veh-1", StartedAt: day(a), EndedAt: day(b)}
+	}
+	name := func(s string, a, b float64) tripName {
+		return tripName{VehicleID: "veh-1", StartedAt: day(a), EndedAt: day(b), Name: s, UpdatedAt: day(a)}
+	}
+	lake := []tripName{name("Lake", 2, 6)}
+	other := trip(2, 6)
+	other.VehicleID = "veh-2"
+	for _, c := range []struct {
+		why   string
+		trip  ledger.Trip
+		names []tripName
+		want  string
+	}{
+		{"the same trip", trip(2, 6), lake, "Lake"},
+		{"an earlier drive arrived late", trip(1.5, 6), lake, "Lake"},
+		{"the first drive was deleted", trip(2.5, 6), lake, "Lake"},
+		{"named on the first morning, days before the end", trip(2, 9), []tripName{name("Lake", 2, 2.1)}, "Lake"},
+		{"split: the longer part", trip(3.5, 6), lake, "Lake"},
+		{"split: the shorter part", trip(2, 3.5), lake, ""},
+		{"split in two equal parts", trip(2, 4), lake, ""},
+		{"the trip after it", trip(6, 9), lake, ""},
+		{"another truck at the same time", other, lake, ""},
+		{"two named trips became one: the longer", trip(1, 9), append([]tripName{name("Hills", 7, 9)}, lake...), "Lake"},
+		{"two of the same length: the later named", trip(1, 9), []tripName{name("Hills", 7, 9), name("Coast", 1, 3)}, "Hills"},
+	} {
+		if got := nameOf(c.trip, c.names); got != c.want {
+			t.Errorf("%s: %q, want %q", c.why, got, c.want)
+		}
+	}
+}
+
+func TestCleanTripName(t *testing.T) {
+	for in, want := range map[string]string{"  Lake \n weekend ": "Lake weekend", "": "", "   ": "", "Été 🏔️": "Été 🏔️", strings.Repeat("é", 80): strings.Repeat("é", 80)} {
+		if got, ok := cleanTripName(in); !ok || got != want {
+			t.Errorf("%q: %q %v", in, got, ok)
+		}
+	}
+	for _, in := range []string{strings.Repeat("é", 81), "a\x00b", "a\u202eb", "a\xffb"} {
+		if got, ok := cleanTripName(in); ok {
+			t.Errorf("%q was taken as %q", in, got)
+		}
+	}
+}
+
+// Renaming stores the name for the trip's own time; the page and the list then say it, and an empty name brings the dates back.
+func TestWholeTrip_Rename(t *testing.T) {
+	a, _ := wholeTripFixture()
+	var stored []tripName
+	a.setName = func(_ context.Context, _ uuid.UUID, tr ledger.Trip, name string) error {
+		stored = nil
+		if name != "" {
+			stored = []tripName{{VehicleID: tr.VehicleID, StartedAt: tr.StartedAt, EndedAt: tr.EndedAt, Name: name}}
+		}
+		return nil
+	}
+	a.ledger.tripNames = func(context.Context, uuid.UUID, time.Time, time.Time) ([]tripName, error) { return stored, nil }
+	put := func(ctx context.Context, id, body string) int {
+		r := chi.NewRouter()
+		r.Put("/api/ledger/trips/{id}/name", func(w http.ResponseWriter, r *http.Request) { a.rename(uuid.New(), w, r) })
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest("PUT", "/api/ledger/trips/"+id+"/name", strings.NewReader(body)).WithContext(ctx))
+		return rec.Code
+	}
+	bg := context.Background()
+	for _, want := range []string{"Lake weekend", ""} {
+		if code := put(bg, "trip_d1", `{"name":" `+want+` "}`); code != http.StatusOK {
+			t.Fatalf("put %q: %d", want, code)
+		}
+		if _, out := getWholeTrip(t, a, "trip_d1", bg); out.Trip.Name != want {
+			t.Errorf("page: %q, want %q", out.Trip.Name, want)
+		}
+		rec := httptest.NewRecorder()
+		a.ledger.trips(uuid.New(), rec, httptest.NewRequest("GET", "/api/ledger/trips?from=2026-10-01&to=2026-10-20", nil))
+		var list ledger.TripsResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list.Trips) != 1 || list.Trips[0].Name != want {
+			t.Errorf("list: %v %s, want name %q", err, rec.Body, want)
+		}
+	}
+	put(bg, "trip_d1", `{"name":"Kept"}`)
+	late := histwin.With(bg, histwin.W{Since: time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC), Days: 90})
+	for _, c := range []struct {
+		ctx      context.Context
+		id, body string
+		want     int
+	}{{bg, "trip_none", `{"name":"x"}`, 404}, {bg, "d1", `{"name":"x"}`, 404}, {bg, "trip_d1", `{}`, 400}, {bg, "trip_d1", `{"name":null}`, 400}, {bg, "trip_d1", `nope`, 400},
+		{bg, "trip_d1", `{"name":"` + strings.Repeat("x", 81) + `"}`, 400}, {late, "trip_d1", `{"name":"x"}`, http.StatusPaymentRequired},
+		{auth.WithImpersonation(bg, uuid.New(), uuid.New()), "trip_d1", `{"name":"x"}`, http.StatusForbidden}} {
+		if code := put(c.ctx, c.id, c.body); code != c.want {
+			t.Errorf("%s %s: %d, want %d", c.id, c.body, code, c.want)
+		}
+	}
+	if len(stored) != 1 || stored[0].Name != "Kept" {
+		t.Errorf("a refused rename changed the name: %+v", stored)
 	}
 }

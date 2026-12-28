@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { PlanCompare } from "../components/PlanVsActual";
 import { TripCardSheet } from "../components/TripCardSheet";
+import { TripNameForm } from "../components/TripNameForm";
 import { ProLimitNotice } from "../components/ProLimitNotice";
 import { Card, ErrorBox, PageHeader, Spinner } from "../components/ui";
 import { ENERGY_ESTIMATED_NOTE, energyKWhText, ESTIMATED_FIGURE, isEnergyEstimated } from "../lib/energyEstimated";
@@ -40,6 +41,8 @@ export default function WholeTripPage() {
   return <Loaded t={q.data} unit={distanceUnit} back={back} />;
 }
 
+const ACTION = "min-h-11 rounded-md px-2 text-sm text-neutral-300 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300";
+
 function Loaded({ t, unit, back }: { t: WholeTrip; unit: DistanceUnit; back: ReactNode }) {
   const drivesQ = useQuery(drivesAllQuery());
   const chargesQ = useQuery(chargesAllQuery());
@@ -51,10 +54,18 @@ function Loaded({ t, unit, back }: { t: WholeTrip; unit: DistanceUnit; back: Rea
   const vehicles = useQuery({ queryKey: ["vehicles", "owned"], queryFn: () => backend.listOwnedVehicles(), staleTime: 5 * 60_000 });
   const model = vehicles.data?.vehicles?.find((v) => v.rivian_vehicle_id === t.trip.vehicle_id)?.model ?? "";
   const [sharing, setSharing] = useState(false);
+  const [naming, setNaming] = useState(false);
   const n = t.days.length;
+  const dates = tripDates(t.trip.started_at, t.trip.ended_at);
+  const length = `${n} ${n === 1 ? "day" : "days"}${t.in_progress ? " so far" : ""}`;
   return (
     <div className="space-y-4" data-testid="whole-trip">
-      <PageHeader title={tripDates(t.trip.started_at, t.trip.ended_at)} subtitle={`Road trip, ${n} ${n === 1 ? "day" : "days"}${t.in_progress ? " so far" : ""}`} actions={<span className="flex items-center gap-4"><button type="button" onClick={() => setSharing(true)} data-testid="trip-card-open" className="min-h-11 rounded-md px-2 text-sm text-neutral-300 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300">Share</button>{back}</span>} />
+      <PageHeader
+        title={t.trip.name || dates}
+        subtitle={t.trip.name ? `${dates}, ${length}` : `Road trip, ${length}`}
+        actions={<span className="flex items-center gap-4"><button type="button" onClick={() => setNaming(true)} aria-expanded={naming} data-testid="trip-rename" className={ACTION}>Rename</button><button type="button" onClick={() => setSharing(true)} data-testid="trip-card-open" className={ACTION}>Share</button>{back}</span>}
+      />
+      {naming && <TripNameForm id={t.trip.trip_id} name={t.trip.name ?? ""} dates={dates} onDone={() => setNaming(false)} />}
       {sharing && <TripCardSheet trip={t} vehicleModel={model} cost={cost} onClose={() => setSharing(false)} />}
       {t.in_progress && <p role="status" className="text-sm text-neutral-400">Still on the way. The figures are so far.</p>}
       {(drivesQ.isError || chargesQ.isError) && <p role="status" className="text-xs text-amber-300">Some drives or charges couldn't be loaded, so the map and the lists are incomplete. {chargesQ.isError ? "The cost may leave out a charge with no price." : "The totals are not affected."}</p>}

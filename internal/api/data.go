@@ -500,6 +500,9 @@ func handleDataBackup(d Deps) http.HandlerFunc {
 			streamArray("saved_trips", func(emit func(any) error) error {
 				return eachSavedTrip(ctx, d.DB, uid, func(v savedTripRow) error { return emit(v) })
 			})
+			streamArray("trip_names", func(emit func(any) error) error {
+				return eachTripName(ctx, d.DB, uid, func(v tripName) error { return emit(v) })
+			})
 			streamArray("drive_recaps", func(emit func(any) error) error {
 				return eachDriveRecap(ctx, d.DB, uid, func(v driveRecapRow) error { return emit(v) })
 			})
@@ -1189,6 +1192,19 @@ func restoreStream(ctx context.Context, dec *json.Decoder, ds *drives.Store, cs 
 					return wrap(err)
 				}
 				return extras.put(ctx, prog, func(db *sql.DB, uid uuid.UUID) error { return upsertSavedTrip(ctx, db, uid, v) })
+			})
+		case "trip_names":
+			err = array(func() error {
+				var v tripName
+				if err := dec.Decode(&v); err != nil {
+					return wrap(err)
+				}
+				name, ok := cleanTripName(v.Name)
+				if !ok || name == "" || !v.EndedAt.After(v.StartedAt) {
+					return nil // not a name this app could have stored
+				}
+				v.Name = name
+				return extras.put(ctx, prog, func(db *sql.DB, uid uuid.UUID) error { return upsertTripName(ctx, db, uid, v) })
 			})
 		case "drive_recaps":
 			err = array(func() error {

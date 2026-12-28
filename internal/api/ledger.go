@@ -38,6 +38,8 @@ type ledgerAPI struct {
 	billed func(uid uuid.UUID) bool
 	// tripsBilled: the trips list counts billed amounts too, as the whole-trip page it opens does. Follows that page's design key; nil = off.
 	tripsBilled func() bool
+	// tripNames are the user's road trip names overlapping [from, to]. Follows the same key; nil = trips have no names.
+	tripNames func(ctx context.Context, uid uuid.UUID, from, to time.Time) ([]tripName, error)
 	// schedule is the user's off-peak electricity schedule (none: no windows).
 	schedule func(ctx context.Context, uid uuid.UUID) offpeak.Schedule
 	// flatRate reports the user's "my rate is flat" choice (nil: not set): every off-peak estimate stops.

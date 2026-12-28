@@ -51,6 +51,7 @@ func TestBackupAndExportHoldEveryStoredRow(t *testing.T) {
 		($1,$2,'c-sub',$3::timestamptz,$3::timestamptz + interval '15 seconds',0.2,'live')`, src, vid, base.Add(30*time.Hour))
 
 	exec(`INSERT INTO saved_trips (user_id, name, inputs, plan) VALUES ($1,'Austin to Dallas','{"origin":"A"}','{"ok":true}'), ($1,'Weekend','{"origin":"B"}',NULL)`, src)
+	exec(`INSERT INTO trip_names (user_id, vehicle_id, started_at, ended_at, name) VALUES ($1,'rv-a',$2::timestamptz,$2::timestamptz + interval '3 days','Lake weekend')`, src, base)
 	exec(`INSERT INTO drive_recaps (user_id, drive_id, model, recap) VALUES ($1,'d-1','m','a recap'), ($1,'d-2','m','another')`, src)
 	exec(`INSERT INTO drive_efficiency (user_id, drive_id, model, analysis_text, result_json) VALUES ($1,'d-1','m','text','{"a":1}')`, src)
 	exec(`INSERT INTO milestones (user_id, vehicle_id, key, status, detail, dismissed_at) VALUES ($1,$2,'miles:1000','achieved','{"x":1}',now()), ($1,$2,'miles:5000','backfilled','{}',NULL)`, src, vid)
@@ -70,12 +71,12 @@ func TestBackupAndExportHoldEveryStoredRow(t *testing.T) {
 	if want["drives"] != 6 || want["charges"] != 3 || want["samples"] != 40 {
 		t.Fatalf("seed = %v", want)
 	}
-	extraTables := map[string]string{"saved_trips": "saved_trips", "drive_recaps": "drive_recaps", "drive_analyses": "drive_efficiency", "milestones": "milestones"}
+	extraTables := map[string]string{"saved_trips": "saved_trips", "trip_names": "trip_names", "drive_recaps": "drive_recaps", "drive_analyses": "drive_efficiency", "milestones": "milestones"}
 	wantExtra := map[string]int{}
 	for key, table := range extraTables {
 		wantExtra[key] = count(src, table)
 	}
-	if wantExtra["saved_trips"] != 2 || wantExtra["drive_recaps"] != 2 || wantExtra["drive_analyses"] != 1 || wantExtra["milestones"] != 2 {
+	if wantExtra["saved_trips"] != 2 || wantExtra["trip_names"] != 1 || wantExtra["drive_recaps"] != 2 || wantExtra["drive_analyses"] != 1 || wantExtra["milestones"] != 2 {
 		t.Fatalf("extras seed = %v", wantExtra)
 	}
 	wantWeather := map[string]int{"drive_weather": count(src, "drive_weather"), "drive_weather_series": count(src, "drive_weather_series")}
@@ -130,6 +131,7 @@ func TestBackupAndExportHoldEveryStoredRow(t *testing.T) {
 	var ex struct {
 		Drives, Charges []json.RawMessage
 		SavedTrips      []json.RawMessage `json:"saved_trips"`
+		TripNames       []json.RawMessage `json:"trip_names"`
 		DriveRecaps     []json.RawMessage `json:"drive_recaps"`
 		DriveAnalyses   []json.RawMessage `json:"drive_analyses"`
 		Milestones      []json.RawMessage `json:"milestones"`
@@ -142,7 +144,7 @@ func TestBackupAndExportHoldEveryStoredRow(t *testing.T) {
 	if len(ex.Weather) != wantWeather["drive_weather"] || len(ex.WeatherSeries) != wantWeather["drive_weather_series"] {
 		t.Errorf("export weather = %d drive rows, %d series rows; the tables hold %v", len(ex.Weather), len(ex.WeatherSeries), wantWeather)
 	}
-	if len(ex.SavedTrips) != wantExtra["saved_trips"] || len(ex.DriveRecaps) != wantExtra["drive_recaps"] ||
+	if len(ex.SavedTrips) != wantExtra["saved_trips"] || len(ex.TripNames) != wantExtra["trip_names"] || len(ex.DriveRecaps) != wantExtra["drive_recaps"] ||
 		len(ex.DriveAnalyses) != wantExtra["drive_analyses"] || len(ex.Milestones) != wantExtra["milestones"] {
 		t.Errorf("export extras = %d trips, %d recaps, %d analyses, %d milestones; the tables hold %v",
 			len(ex.SavedTrips), len(ex.DriveRecaps), len(ex.DriveAnalyses), len(ex.Milestones), wantExtra)
