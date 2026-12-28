@@ -90,3 +90,11 @@ func TestBackupCharger_Connectors(t *testing.T) {
 		t.Error("a listing that couldn't be read is not \"none\"")
 	}
 }
+
+func TestBackupCharger_NearestOfSeveral(t *testing.T) {
+	a := builtArchive(t, map[string][2]float64{"far": {41.3, -100}, "near": {41, -100.1}, "middle": {40.8, -100}}, "socket:type1_combo")
+	fc, err := BackupCharger(context.Background(), a, 41, -100)
+	if err != nil || fc == nil || fc.Name != "near" {
+		t.Errorf("nearest of three = %+v, %v", fc, err)
+	}
+}

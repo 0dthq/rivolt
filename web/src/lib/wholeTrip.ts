@@ -7,6 +7,7 @@ import { MI_PER_KM, type DistanceUnit } from "./preferences";
 
 export type RoadTrip = {
   trip_id: string;
+  vehicle_id: string; // the Rivian vehicle id
   started_at: string;
   ended_at: string;
   miles: number;
@@ -113,15 +114,29 @@ const CRUMB_KWH = 0.05;
 export const hasMeteredEnergy = (c: Charge) => c.EnergyAddedKWh >= CRUMB_KWH;
 export const addedCharge = (c: Charge) => hasMeteredEnergy(c) || c.EndSoCPct - c.StartSoCPct >= 1;
 
+// A charge whose meter count was lost and that nobody priced. The server can't price it and doesn't count it as unpriced, so its cost is unknown,
+// not zero. A cost the user set or Rivian billed, zero included, is a price.
+export const costUnknown = (c: Charge) => addedCharge(c) && !hasMeteredEnergy(c) && !(c.Cost > 0) && c.CostSource !== "user" && c.CostSource !== "rivian";
+
+// How many of these charges have an unknown cost; null while the list of charges isn't there. The list leaves out sessions under a minute, which
+// the trip counts: a charge that is missing from a loaded list has nothing to price.
+export function unknownCosts(ids: string[], charges: Map<string, Charge> | null): number | null {
+  if (ids.length === 0) return 0;
+  return charges && ids.flatMap((id) => charges.get(id) ?? []).filter(costUnknown).length;
+}
+
 // The cost a trip or a day shows, and what has to be said beside it. No figure when nothing on it has a price in the account's currency.
-export type CostView = { text: string | null; estimated: boolean; notes: string[] };
-export function costView(cost: number, estimatedCost: number, unpriced: number, currency: string, otherCurrency = 0): CostView {
+// complete: every charge is known to be in the figure.
+export type CostView = { text: string | null; estimated: boolean; notes: string[]; complete: boolean };
+export function costView(cost: number, estimatedCost: number, unpriced: number, currency: string, otherCurrency = 0, noEnergy: number | null = 0): CostView {
   const notes: string[] = [];
   const estimated = estimatedCost > 0;
   if (estimated) notes.push(estimatedCost >= cost - 0.005 ? "Estimated" : `Includes ${formatMoney(estimatedCost, currency)} estimated`);
   if (unpriced > 0) notes.push(`${unpriced} ${unpriced === 1 ? "charge has" : "charges have"} no price`);
   if (otherCurrency > 0) notes.push(`${otherCurrency} ${otherCurrency === 1 ? "charge is" : "charges are"} in another currency`);
-  return { text: cost > 0 || (unpriced === 0 && otherCurrency === 0) ? formatMoney(cost, currency) : null, estimated, notes };
+  if (noEnergy) notes.push(`${noEnergy} ${noEnergy === 1 ? "charge has" : "charges have"} no energy recorded, so no price`);
+  const complete = unpriced === 0 && otherCurrency === 0 && noEnergy === 0;
+  return { text: cost > 0 || complete ? formatMoney(cost, currency) : null, estimated, notes, complete };
 }
 
 // The server's sentence, except where it carries a distance: that one is worded in the reader's unit.
