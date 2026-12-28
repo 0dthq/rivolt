@@ -52,6 +52,11 @@ test("one tap leaves a stop out of the report, and a reload keeps it out @webkit
 test("copy", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await open(page);
+  const short = await page.getByLabel("Short message").inputValue();
+  await page.getByRole("button", { name: "Copy message" }).click();
+  await expect(page.getByText("Message copied.")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(short);
+  expect(short).toContain("at different places, including home");
   await page.getByRole("button", { name: "Copy description" }).click();
   await expect(page.getByText("Description copied.")).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await text(page));
