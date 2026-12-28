@@ -14,8 +14,9 @@ import {
 } from "../lib/wholeTrip";
 
 const FIELD = "mt-1 block min-h-11 w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 text-base text-neutral-100 placeholder:text-neutral-500 focus:border-emerald-600 focus:outline-none";
-// iPhone Safari draws a date field at a size of its own, wider than its column and too low, unless its native look is off.
-const DATE_FIELD = `${FIELD} min-w-0 appearance-none [&::-webkit-date-and-time-value]:text-left`;
+// iPhone Safari draws a date field at a size of its own, wider than its column and too low, unless its native look is off. The date is
+// then at the top of the box: the padding puts it in the middle.
+const DATE_FIELD = `${FIELD} min-w-0 appearance-none py-[9px] [&::-webkit-date-and-time-value]:text-left`;
 const BUTTON = "min-h-11 rounded-md px-4 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 disabled:opacity-50";
 
 const zone = () => displayTimeZone();
