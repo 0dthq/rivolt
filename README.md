@@ -91,8 +91,10 @@ tab](https://demo.rivolt.dev/demo/trips/plan) has sample trips, including Los An
   [`docs/SIGNUP.md`](docs/SIGNUP.md). We recommend connecting an Authorized
   Driver account, so Rivolt never holds your primary Rivian login and you
   can revoke access from the Rivian app at any time.
-- Rivolt uses Rivian's undocumented API, so it can break. It is read-only
-  (it can't control your truck).
+- Rivolt uses Rivian's undocumented API, so it can break. It mostly
+  reads: it sends something to Rivian or your truck only to sign you in and
+  keep you connected, or when you ask it to, for example to send a planned
+  trip. It never unlocks, starts or drives your truck.
 
 ---
 
@@ -338,7 +340,7 @@ while you sleep.
   can't tell which Superchargers are open to a Rivian. A multi-day plan
   arrives with enough charge to reach the backup, with about 5% left, or
   says that it does not. If the hotel charger does not work, a saved
-  trip can plan the next day again by way of the backup. A place where
+  trip can plan the next day again from the backup. A place where
   you fast charged yourself is named too, with the date. Only you see
   that. A saved trip can keep the place, but not the date.
   This is off until you add
@@ -457,7 +459,7 @@ Signing in uses a browser sheet on **rivolt.dev**, the same sign-in as the web
 app, followed by one confirmation page ("Sign in to the Rivolt iPhone app?":
 tap Continue), so the app never sees your Rivolt password there and keeps only a revocable
 session token in the iPhone Keychain. Signing out removes it, and you can revoke it from the web.
-The app is read-only like the rest of Rivolt: it never sends anything to your
+The iPhone app is read-only: it never sends anything to your
 truck.
 
 If you run your own server, "Other server" on the sign-in screen accepts an
@@ -512,7 +514,7 @@ anomaly alerts have the plumbing — event sources land next.
 The sign-up screen asks you to accept the Terms with one tick, then
 creates the account and asks one question: **Add my truck**, or **Try it
 with a sample truck** first (the demo, read-only, nothing saved to your
-account). Adding the truck is one short form: your Rivian login, read-only,
+account). Adding the truck is one short form: your Rivian login,
 and your password is never stored. A separate driver account is the safer
 option. See [`docs/SIGNUP.md`](docs/SIGNUP.md) for an end-to-end walkthrough
 of:
@@ -581,9 +583,10 @@ no VIN or location needed.
   service in between.
 - All your drive, charge, and trip data is exportable as JSON from
   Settings → Data, and deletable from the same page.
-- **Read-only against the Rivian API.** Rivolt sends commands to
-  no Rivian endpoint, period. It can't unlock doors, start
-  charging, or change drive mode. Telemetry only.
+- **Mostly reads from the Rivian API.** Rivolt sends something to
+  Rivian or your truck only to sign you in and keep you connected,
+  or when you ask it to, for example to send a planned trip. It has
+  no call that unlocks doors, starts charging or changes drive mode.
 
 ---
 

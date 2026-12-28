@@ -460,7 +460,8 @@ func TestAppSessionMayOnlyRenameARoadTrip(t *testing.T) {
 	}
 	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	h := asSession(appWriteAllowlistMW(ok), sessions.KindApp)
-	for path, want := range map[string]int{base + "/trip_d1/name": 204, base + "/trip_d1": 403, base + "/own_" + id: 403} {
+	for path, want := range map[string]int{base + "/trip_d1/name": 204, base + "/trip_d1": 403, base + "/own_" + id: 403,
+		base + "/own_" + id + "%2Fname": 403, base + "/own_" + id + "%2fname": 403, base + "/trip_live_a%3Ab_d_1/name": 204} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest("PUT", "https://rivolt.dev"+path, nil))
 		if rec.Code != want {

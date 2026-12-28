@@ -30,9 +30,10 @@ function page_(t: Trip, extra: object = {}, list: typeof LIST = LIST) {
   };
 }
 
-async function setup(page: Page, o: { trips?: Trip[]; keys?: string[]; list?: object[]; extra?: object; refuse?: { status: number; body: unknown }; listFails?: () => boolean } = {}) {
+async function setup(page: Page, o: { trips?: Trip[]; keys?: string[]; list?: object[]; extra?: object; refuse?: { status: number; body: unknown }; listFails?: () => boolean; freeFrom?: string } = {}) {
   await stubApi(page, { designPreview: o.keys ?? ["whole_trip", "own_trips"] });
-  await page.route(/\/api\/(drives|charges)\?/, (r) => r.fulfill(j([])));
+  const newest = [...((o.list ?? LIST) as typeof LIST)].reverse().find((a) => a.kind === "drive");
+  await page.route(/\/api\/(drives|charges)\?/, (r) => r.fulfill(j(/\/drives\?limit=50&slim=1$/.test(r.request().url()) && newest ? [{ ID: newest.id, VehicleID: newest.vehicle_id, StartedAt: newest.started_at, EndedAt: newest.ended_at }] : [])));
   const trips = [...(o.trips ?? [AUTO])];
   const calls: { method: string; path: string; body: { title: string; drive_ids: string[]; charge_ids: string[] } | null }[] = [];
   let refuse = o.refuse;
@@ -40,6 +41,7 @@ async function setup(page: Page, o: { trips?: Trip[]; keys?: string[]; list?: ob
     const q = r.request(), u = new URL(q.url()), id = decodeURIComponent(u.pathname.split("/")[4] ?? "");
     if (q.method() !== "GET") calls.push({ method: q.method(), path: u.pathname, body: q.postDataJSON() });
     if (u.pathname.endsWith("/activities") && o.listFails?.()) return r.fulfill(j({ error: "down" }, 503));
+    if (u.pathname.endsWith("/activities") && o.freeFrom && u.searchParams.get("from")! < o.freeFrom) return r.fulfill(j({ error: "outside_free_window", free_days: 92, free_from: o.freeFrom }, 402));
     if (u.pathname.endsWith("/activities")) return r.fulfill(j({ activities: (o.list ?? LIST).filter((a) => { const d = (a as { date: string }).date; return d >= u.searchParams.get("from")! && d <= u.searchParams.get("to")!; }) }));
     const at = trips.findIndex((t) => t.trip_id === id);
     const mine = trips.find((t) => t.own);
@@ -62,7 +64,7 @@ test("a road trip is made from the days between two dates, without what doesn't 
   await expect(page.getByTestId("road-trips-none")).toContainText("you can make your own");
   await page.getByRole("link", { name: "New road trip" }).click();
   await expect(page.getByTestId("trip-save")).toBeDisabled();
-  await expect(page.getByText("Choose the first and last day")).toBeVisible();
+  await expect(page.getByText("choose the first and last day")).toBeVisible();
   await page.getByTestId("trip-title").fill("Two days north");
   await days(page, "2026-10-03", "2026-10-05");
   await expect(page.getByTestId("trip-picked")).toHaveText("4 drives, 2 charges, 2 failed plug-ins · 272 mi");
@@ -79,6 +81,86 @@ test("a road trip is made from the days between two dates, without what doesn't 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Two days north");
   expect(await page.evaluate(() => window.scrollY)).toBe(0); // Save is under a long list: the trip opens at its top
   expect(calls).toEqual([{ method: "POST", path: "/api/ledger/trips", body: { title: "Two days north", drive_ids: ["d1", "d2", "d3"], charge_ids: ["f1", "f2", "c1"] } }]);
+});
+
+test("before any days are chosen the latest days are listed, and a trip can be made from them", async ({ page }) => {
+  const calls = await setup(page, { trips: [], list: [act("drive", "old", "2026-08-01T10:00:00Z", 30, { miles: 12 }), ...LIST] });
+  await page.goto("/activity/trips/new");
+  await expect(page.locator("[data-pick-day]")).toHaveCount(3);
+  expect(await page.locator("[data-pick-day]").evaluateAll((e) => e.map((x) => (x as HTMLElement).dataset.pickDay))).toEqual(["2026-10-05", "2026-10-04", "2026-10-03"]);
+  await expect(page.locator("[data-pick-day] input:checked")).toHaveCount(0);
+  await expect(page.getByTestId("trip-picked")).toHaveText("Nothing ticked");
+  await onDay(page, "2026-10-04").getByRole("checkbox", { name: /Drive/ }).check();
+  await page.getByRole("checkbox", { name: /Everything on .*Oct 3/ }).check();
+  await page.getByRole("checkbox", { name: /Everything on .*Oct 3/ }).uncheck();
+  await onDay(page, "2026-10-03").getByRole("checkbox", { name: /Lake Foo/ }).check();
+  await page.getByTestId("trip-save").click();
+  await expect(page).toHaveURL(/own_new$/);
+  expect(calls[0].body).toEqual({ title: "", drive_ids: ["d2", "d3"], charge_ids: [] });
+});
+
+test("an account without drives is told so", async ({ page }) => {
+  await setup(page, { trips: [], list: [] });
+  await page.goto("/activity/trips/new");
+  await expect(page.getByTestId("trip-no-drives")).toContainText("There are no drives to pick yet.");
+});
+
+test("a free account's list and calendar begin where its history does", async ({ page }) => {
+  await setup(page, { trips: [], freeFrom: "2026-10-04" });
+  await page.goto("/activity/trips/new");
+  await expect(page.locator("[data-pick-day]")).toHaveCount(2); // two weeks back would be refused
+  await page.getByTestId("trip-first").click();
+  await expect(page.locator("[data-marked]")).toHaveText(["4", "5"]);
+});
+
+test("a free account whose drives are all older is told they are kept", async ({ page }) => {
+  await setup(page, { trips: [], list: [], freeFrom: "2025-10-01" }); // a year's window
+  await page.goto("/activity/trips/new");
+  await expect(page.getByTestId("trip-no-drives")).toHaveText(/no drives to pick since October 1, 2025.*Any older ones are kept, and Pro shows them\./);
+});
+
+test("a day chosen with the keyboard stays, also when Last day was cleared", async ({ page }) => {
+  await setup(page);
+  await page.goto("/activity/trips/new");
+  await days(page, "2026-10-03", "2026-10-04");
+  await page.getByTestId("trip-last").click();
+  await page.getByTestId("trip-last").fill("");
+  await page.locator('[data-day="2026-10-05"]').focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("trip-last")).toHaveValue("2026-10-05");
+  await page.keyboard.press("Tab"); // out of the field's parts, if it has any left
+  await page.getByTestId("trip-first").click({ button: "right" });
+  await expect(page.getByRole("dialog", { name: /First day/ })).toHaveCount(0);
+});
+
+test("a click on the date opens a calendar, and the days are chosen in it @webkit", async ({ page }) => {
+  await setup(page);
+  await page.goto("/activity/trips/new");
+  const cal = page.getByRole("dialog", { name: /calendar/ });
+  const field = async (id: string) => { const b = (await page.getByTestId(id).boundingBox())!; return { at: (x: number) => page.mouse.click(b.x + b.width * x, b.y + b.height / 2) }; };
+  for (const x of [0.1, 0.5, 0.95]) { // on the text, on the empty part and on the icon
+    await (await field("trip-first")).at(x);
+    await expect(cal).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(cal).toHaveCount(0);
+  }
+  await (await field("trip-first")).at(0.1);
+  await expect(cal).toContainText("October 2026"); // the month of the latest drive
+  await expect(cal.locator("[data-marked]")).toHaveText(["3", "4", "5"]);
+  await cal.getByRole("button", { name: "Previous month" }).click();
+  await expect(cal).toContainText("September 2026");
+  await cal.getByRole("button", { name: "Next month" }).click();
+  await cal.locator('[data-day="2026-10-03"]').click();
+  await expect(cal).toHaveCount(0);
+  await expect(page.getByTestId("trip-first")).toHaveValue("2026-10-03");
+  await (await field("trip-last")).at(0.1);
+  await expect(cal.locator('[data-day="2026-10-02"]')).toBeDisabled(); // before the first day
+  await cal.locator('[data-day="2026-10-05"]').click();
+  await expect(page.getByTestId("trip-last")).toHaveValue("2026-10-05");
+  await expect(page.getByTestId("trip-picked")).toHaveText("4 drives, 2 charges, 2 failed plug-ins · 272 mi");
+  await (await field("trip-last")).at(0.1);
+  await page.getByRole("heading", { level: 1 }).click(); // a click elsewhere closes it
+  await expect(cal).toHaveCount(0);
 });
 
 test("an automatic trip is changed into the user's own, and deleting that brings it back", async ({ page }) => {
@@ -225,6 +307,12 @@ for (const [name, size] of [["phone", { width: 390, height: 844 }], ["desktop", 
       await expect(page.getByTestId("road-trips")).toBeVisible();
       await shot("activity");
       await page.getByRole("link", { name: "New road trip" }).click();
+      await expect(page.locator("[data-pick-day]").first()).toBeVisible();
+      await shot("picker-recent");
+      await page.getByTestId("trip-first").click();
+      await expect(page.locator("[data-marked]").first()).toBeVisible();
+      await shot("picker-calendar");
+      await page.keyboard.press("Escape");
       await page.getByTestId("trip-title").fill("Two days north");
       await days(page, "2026-10-03", "2026-10-05");
       await onDay(page, "2026-10-04").getByRole("checkbox", { name: /Away charge/ }).uncheck();

@@ -47,9 +47,11 @@ Out of scope:
 
 ## What Rivolt promises
 
-- **Read-only against Rivian.** The Rivian client makes no
-  outbound calls that mutate vehicle state. It can't unlock
-  doors, start charging, or change drive mode.
+- **Mostly reads from Rivian.** The Rivian client sends something
+  to Rivian or a vehicle only to sign you in and keep you
+  connected, or when you ask it to in Rivolt, for example to send
+  a planned trip. It has no call that unlocks doors, starts
+  charging or changes drive mode.
 - **User isolation at the database.** Every tenant-scoped table
   carries `user_id`; Postgres Row-Level Security is enabled on
   all of them. See "Known limitations" below for the dormant /

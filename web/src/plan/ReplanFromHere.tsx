@@ -24,7 +24,7 @@ export function ReplanFromHere({
   days: TripPlanMultidayDay[];
   // The request the trip was planned with, or one rebuilt from the form for an older save.
   base: () => TripPlanMultidayRequest | null;
-  onPlanned: (merged: TripPlanMultidayResponse, info: { fromDay: number; position: FromPosition; mid: boolean; sent: TripPlanMultidayRequest }) => void;
+  onPlanned: (merged: TripPlanMultidayResponse, info: { fromDay: number; position?: FromPosition; mid: boolean; sent: TripPlanMultidayRequest; from?: string }) => void;
 }) {
   // What the person is asked to confirm: a plan from here, or one that starts at the backup because the hotel charger failed.
   const [asked, setConfirming] = useState<"here" | "backup" | null>(null);
@@ -51,12 +51,12 @@ export function ReplanFromHere({
     mutationKey: REPLAN_KEY,
     mutationFn: async (p: { req: TripPlanMultidayRequest; fromDay: number; backup: ReturnType<typeof backupRequest> }) => {
       const resp = await backend.planTripMultiday(p.req);
-      return { resp, fromDay: p.fromDay, sent: p.req, mid: !p.backup && a?.phase !== "overnight" };
+      return { resp, fromDay: p.fromDay, sent: p.req, from: p.backup ? `leaving ${p.backup.name} with ${p.backup.soc}%` : undefined, mid: !p.backup && a?.phase !== "overnight" };
     },
-    onSuccess: ({ resp, fromDay, sent, mid }) => {
+    onSuccess: ({ resp, fromDay, sent, mid, from }) => {
       setConfirming(null);
-      const position = resp.from_position ?? a?.position;
-      if (position) onPlanned(mergeReplan(days, fromDay, resp), { fromDay, position, mid, sent });
+      const position = resp.from_position ?? a?.position ?? undefined;
+      if (position || from) onPlanned(mergeReplan(days, fromDay, resp), { fromDay, position, mid, sent, from });
     },
   });
   // A question about a backup that is no longer on offer (the truck has left) is taken back for good. One that was answered stays until the
@@ -84,7 +84,7 @@ export function ReplanFromHere({
                 onClick={() => setConfirming("backup")}
                 className="rounded-md border border-amber-500/40 px-3 py-1.5 text-xs text-amber-400 hover:bg-amber-500/10"
               >
-                {backup.hookup ? "The charger here did not work" : "The hotel charger did not work"}
+                The charger here did not work
               </button>
             )}
             <button
@@ -108,10 +108,10 @@ export function ReplanFromHere({
           {confirming === "backup" && shown ? (
             <>
               <p className="text-neutral-300">
-                Rivolt will plan day {shown.fromDay} from your truck&apos;s current location and charge ({Math.round(a.position?.soc ?? 0)}%), going by {shown.name}. The original plan is kept for comparison.
+                Rivolt will plan day {shown.fromDay} from {shown.name}, leaving with {shown.soc}%. The original plan is kept for comparison.
               </p>
               {shown.short && <p className="text-xs text-amber-400">Your truck may not have enough charge to get there. Look for a closer charger first, or any outlet.</p>}
-              <p className="text-xs text-neutral-400">Rivolt can&apos;t check whether {shown.name} is working or free. Check in the new plan that it charges there.</p>
+              <p className="text-xs text-neutral-400">Rivolt can&apos;t check whether {shown.name} is working or free. Drive there and charge first: the plan doesn&apos;t count that drive or the time and cost of that charge.</p>
             </>
           ) : <p className="text-neutral-300">
             Rivolt will plan the rest of {night ? "the trip" : "today"} from your truck&apos;s current location and charge ({Math.round(prepared.soc ?? 0)}%). The original plan is kept for comparison.
@@ -125,7 +125,9 @@ export function ReplanFromHere({
               disabled={run.isPending}
               onClick={() => {
                 const p = confirming === "backup" ? backup : prepared;
-                if (p) run.mutate({ req: p.req, fromDay: p.fromDay, backup: confirming === "backup" ? backup : null });
+                // The page may have been open for a while: a start that has passed is now.
+                const start = new Date().toISOString();
+                if (p) run.mutate({ req: confirming === "backup" && Date.parse(p.req.start_at ?? start) < Date.parse(start) ? { ...p.req, start_at: start } : p.req, fromDay: p.fromDay, backup: confirming === "backup" ? backup : null });
               }}
               className="rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
             >
