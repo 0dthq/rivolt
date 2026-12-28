@@ -108,13 +108,19 @@ export function fastChargerLine(f: { name?: string; distance_m: number; max_powe
   return `No charger listed here. Nearest fast charger: ${f.name || "a fast charger"}${away}${kw}.`;
 }
 
+// "Las Vegas, NV - Bridger Avenue - Tesla Supercharger" is "Bridger Avenue Supercharger": the night's stop already says which city.
+export function shortChargerName(name: string): string {
+  const m = /^(.+), [A-Z]{2} - (?:(.+) - )?Tesla Supercharger$/.exec(name);
+  return m ? `${m[2] ?? m[1]} Supercharger` : name;
+}
+
 // Under a night the plan charges on: a listing isn't proof the charger works or is free, so the plan says so and names a way out.
 export function overnightBackupLine(b: { charger: { name?: string; distance_m: number; tesla_only?: boolean } | null; within_km: number }, fmtKm: (km: number) => string): string {
-  const lead = "We can't confirm the overnight charger works or will be available.";
+  const lead = "This charger isn't confirmed.";
   if (!b.charger) return `${lead} No fast charger is listed within ${fmtKm(b.within_km)}.`;
   const { name, distance_m, tesla_only } = b.charger;
-  const away = distance_m < 150 ? "right next to it" : `${fmtKm(distance_m / 1000)} away in a straight line`;
-  return `${lead} Backup: the nearest listed fast charger is ${name || "unnamed"}, ${away}.${tesla_only ? " It has Tesla connectors only, so a truck without a Tesla (NACS) port needs an adapter." : ""}`;
+  const away = distance_m < 150 ? "right next to it" : `${fmtKm(distance_m / 1000).replace(/^0 /, "under 1 ")} away`;
+  return `${lead} Backup: ${name ? shortChargerName(name) : "a fast charger"}, ${away}${tesla_only ? " (NACS adapter needed)" : ""}.`;
 }
 
 // The ODbL licence page, used when the answer carries no licence link of its own.
