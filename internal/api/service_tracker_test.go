@@ -91,6 +91,7 @@ func TestServiceTrackerFailures(t *testing.T) {
 		"needs reauth": {&fakeService{err: rivian.ErrNeedsReauth}, 409, "sign_in"},
 		"signed out":   {&fakeService{err: rivian.ErrNotAuthenticated}, 409, "sign_in"},
 		"other":        {&fakeService{err: errors.New("SECRETTEXT")}, 502, "unavailable"},
+		"no answer":    {&fakeService{err: &rivian.NoServiceAnswerError{Parts: []string{"getAppointments outage"}}}, 502, "unavailable"},
 		"no tokens":    {rivian.NewUnheldClient().(rivian.ServiceSource), 503, "unavailable"},
 		"no account":   {nil, 409, "not_connected"},
 	} {
@@ -98,6 +99,9 @@ func TestServiceTrackerFailures(t *testing.T) {
 		rec := getTracker(tc.src, nil, "/service-tracker/veh-1", &logs)
 		if rec.Code != tc.status || !strings.Contains(rec.Body.String(), `"`+tc.code+`"`) || strings.Contains(logs.String()+rec.Body.String(), "SECRET") {
 			t.Errorf("%s: status %d %s, log %s", name, rec.Code, rec.Body, logs.String())
+		}
+		if name == "no answer" && !strings.Contains(logs.String(), "getAppointments outage") {
+			t.Errorf("the log doesn't say what failed: %s", logs.String())
 		}
 	}
 }
@@ -121,6 +125,7 @@ func TestServiceTrackerForwarded(t *testing.T) {
 		"answered":     {answer(&fakeService{info: serviceInfoAt("2026-10-04T18:00:00Z")}), 200, "Example Service Center"},
 		"paused":       {answer(&fakeService{err: rivian.ErrUpstreamPaused}), 503, "paused"},
 		"needs reauth": {answer(&fakeService{err: rivian.ErrNeedsReauth}), 409, "sign_in"},
+		"no answer":    {answer(&fakeService{err: &rivian.NoServiceAnswerError{Parts: []string{"getAppointments outage"}}}), 502, "unavailable"},
 		"other":        {answer(&fakeService{err: errors.New("SECRETTEXT")}), 502, "unavailable"},
 		"no client":    {ServeServiceInfo(ctx, nil, "veh-1", false), 502, "unavailable"},
 		"silent":       {forward.Result{Status: forward.StatusUnavailable, Class: forward.ClassUnavailable}, 503, "unavailable"},

@@ -5,6 +5,7 @@ import { MI_PER_KM, type DistanceUnit } from "./preferences";
 import { clockText, dayText, KIND_TEXT, zoneText, type ProblemEvent } from "./serviceReport";
 
 export type PartState = "ok" | "refused" | "failed";
+export type TrackerPart = "requests" | "visits" | "warranty" | "maintenance";
 export type ServiceRequest = { title: string; created_at: string | null; status: string };
 export type ServiceVisit = {
   kind: string;
@@ -34,6 +35,8 @@ export type ServiceTracker = {
   warranty: ServiceWarranty[];
   maintenance_state: PartState;
   maintenance: { description: string }[];
+  // Parts that didn't answer this time and still show an earlier answer, with when that was read.
+  kept?: Partial<Record<TrackerPart, string>>;
   since: ProblemsSince | null;
   since_failed?: boolean;
 };
@@ -44,6 +47,8 @@ export function partNote(state: PartState, count: number, empty: string): string
   if (state !== "ok") return "This part didn't load. Refresh to try again.";
   return count === 0 ? empty : null;
 }
+
+export const keptText = (at: string, tz: string) => `This didn't refresh. Shown as read ${dayText(at, tz)}, ${clockText(at, tz)}.`;
 
 export const isDone = (v: ServiceVisit) => v.status === "done";
 

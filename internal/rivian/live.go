@@ -287,7 +287,7 @@ func (c *LiveClient) WithStreamLease(held func() bool) *LiveClient {
 // ResultObserver receives the outcome of every call that reached Rivian's
 // GraphQL gateway: op is the operation name (a fixed set), class is
 // "success" or the ErrorClass label (transient, outage, rate_limited,
-// user_action, unknown). main.go maps it onto rivolt_rivian_results_total,
+// user_action, unknown), or service_refused for a refused service read. main.go maps it onto rivolt_rivian_results_total,
 // which the auth-failure alert keys on. Calls stopped before the network
 // (kill switch, breaker open, rate limit) and our own cancellations are
 // not reported.
@@ -856,6 +856,9 @@ func doGraphQLAt[T any](ctx context.Context, c *LiveClient, url string, req grap
 		// stamps the error class as a queryable attribute.
 		if c.results != nil {
 			if class, ok := resultClass(ctx, err); ok {
+				if class == ClassUserAction.String() && isServiceRead(ctx) {
+					class = serviceRefusedClass // not a sign that Rivian is refusing sessions, which the auth-failure alert counts
+				}
 				c.results.OnResult(req.OperationName, class)
 				if do, isDO := c.results.(DurationObserver); isDO && !sentAt.IsZero() {
 					do.OnDuration(req.OperationName, time.Since(sentAt))

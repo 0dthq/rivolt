@@ -26,7 +26,8 @@ import (
 const serviceInfoClassName = "service_error"
 
 type serviceFailure struct {
-	Kind string `json:"kind"` // paused | needs_reauth | other
+	Kind  string   `json:"kind"`            // paused | needs_reauth | other
+	Parts []string `json:"parts,omitempty"` // for the log: operation and error class
 }
 
 var errServiceRead = errors.New("service read failed")
@@ -81,7 +82,7 @@ func (a *serviceTrackerAPI) get(uid uuid.UUID, w http.ResponseWriter, r *http.Re
 			w.Header().Set("Retry-After", strconv.Itoa(forward.RetryAfterSeconds))
 		}
 		if a.logger != nil {
-			a.logger.Warn("service tracker: read failed", "user_id", uid.String(), "code", code)
+			a.logger.Warn("service tracker: read failed", "user_id", uid.String(), "code", code, "parts", strings.Join(failedParts(err), ", "))
 		}
 		writeJSON(w, status, map[string]string{"error": code})
 		return
@@ -174,7 +175,18 @@ func decodeServiceInfo(res forward.Result) (*rivian.ServiceInfo, error) {
 	case "needs_reauth":
 		return nil, rivian.ErrNeedsReauth
 	}
+	if len(f.Parts) > 0 {
+		return nil, &rivian.NoServiceAnswerError{Parts: f.Parts}
+	}
 	return nil, errServiceRead
+}
+
+func failedParts(err error) []string {
+	var none *rivian.NoServiceAnswerError
+	if errors.As(err, &none) {
+		return none.Parts
+	}
+	return nil
 }
 
 func serviceFailureKind(err error) string {
@@ -198,6 +210,6 @@ func ServeServiceInfo(ctx context.Context, c rivian.Client, vehicleID string, fr
 			return forward.Result{Status: http.StatusOK, Body: raw}
 		}
 	}
-	raw, _ := json.Marshal(serviceFailure{Kind: serviceFailureKind(err)})
+	raw, _ := json.Marshal(serviceFailure{Kind: serviceFailureKind(err), Parts: failedParts(err)})
 	return forward.Result{Status: http.StatusBadGateway, Class: serviceInfoClassName, Body: raw}
 }

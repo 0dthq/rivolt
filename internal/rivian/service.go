@@ -62,7 +62,6 @@ var serviceReads = map[string]string{
 	opServiceMaintenance: `query VehiclesAndEnrollments {
   currentUser { vehicles { id vehicle { maintenanceSchedule { sections {
     items { description isDue }
-    serviceLifetime { __typename ... on MaintenanceDistanceLimit { mi } ... on MaintenanceDateLimit { year } }
   } } } } }
 }`,
 }
@@ -85,6 +84,8 @@ type ServiceInfo struct {
 	Warranty         []ServiceWarranty    `json:"warranty"`
 	MaintenanceState string               `json:"maintenance_state"`
 	Maintenance      []ServiceMaintenance `json:"maintenance"`
+	// Kept: the parts that failed this time and still show an earlier answer, with when that one was read.
+	Kept map[string]time.Time `json:"kept,omitempty"`
 	// Problems is one line per part that didn't answer, for the log: the operation and the error class, nothing Rivian sent. The handler logs
 	// it and doesn't serve it.
 	Problems []string `json:"problems,omitempty"`
@@ -139,6 +140,9 @@ var (
 	_ ServiceSource = unheldClient{}
 )
 
+// serviceRefusedClass is the result class of a service read Rivian refused (rivolt_rivian_results_total): expected for some accounts.
+const serviceRefusedClass = "service_refused"
+
 type serviceReadKey struct{}
 
 // withServiceRead marks a call that must leave no mark on the account or on recording: its failure never raises needs_reauth, it is neither
@@ -173,6 +177,19 @@ func callService[T any](ctx context.Context, c *LiveClient, op string, vars map[
 	return out, err
 }
 
+// NoServiceAnswerError: not one part answered. Parts are the log lines ServiceInfo.Problems would have had.
+type NoServiceAnswerError struct{ Parts []string }
+
+func (e *NoServiceAnswerError) Error() string {
+	return "rivian: no service answer: " + strings.Join(e.Parts, ", ")
+}
+
+// serviceSessionEnded: Rivian said the session is over, not that this account may not see the data.
+func serviceSessionEnded(err error) bool {
+	var ue *UpstreamError
+	return errors.As(err, &ue) && ue.Class == ClassUserAction && !IsNotAvailable(err) && (ue.HTTPStatus == 401 || IsAuthFlavoredReason(ue.Reason))
+}
+
 // serviceState sorts a failed read. stop is true when no further read should be tried: we are paused or signed out, or Rivian asked us to slow down.
 func serviceState(err error) (state string, stop bool) {
 	var ue *UpstreamError
@@ -185,6 +202,11 @@ func serviceState(err error) (state string, stop bool) {
 	return ServiceFailed, ue.Class == ClassRateLimited
 }
 
+func isUpstream(err error) bool {
+	var ue *UpstreamError
+	return errors.As(err, &ue)
+}
+
 // serviceProblem is a failed read for the log: its operation and error class.
 func serviceProblem(op string, err error) string {
 	var ue *UpstreamError
@@ -195,13 +217,21 @@ func serviceProblem(op string, err error) string {
 }
 
 type serviceMemo struct {
-	mu sync.Mutex
-	m  map[string]serviceHeld
+	mu     sync.Mutex
+	m      map[string]serviceHeld
+	failed map[string]serviceFailedRead
 }
 
 type serviceHeld struct {
 	info *ServiceInfo
 	sess string
+}
+
+// serviceFailedRead is a read that reached Rivian and got nothing: it isn't repeated for serviceRefreshGap.
+type serviceFailedRead struct {
+	err  error
+	sess string
+	at   time.Time
 }
 
 // ServiceInfo implements ServiceSource. One read at a time per account: a second open waits for the first one's answer.
@@ -221,20 +251,37 @@ func (c *LiveClient) ServiceInfo(ctx context.Context, vehicleID string, fresh bo
 	if fresh {
 		ttl = serviceRefreshGap
 	}
+	var held *ServiceInfo
 	if h, ok := c.service.m[vehicleID]; ok && h.sess == sess && sess != "" {
-		if h.info.partial() {
+		held = h.info
+		if held.partial() {
 			ttl = serviceRefreshGap // a part that failed may answer the next time
 		}
-		if time.Since(h.info.FetchedAt) < ttl {
-			return h.info, nil
+		if time.Since(held.FetchedAt) < ttl {
+			return held, nil
 		}
+	}
+	if f, ok := c.service.failed[vehicleID]; ok && f.sess == sess && time.Since(f.at) < serviceRefreshGap {
+		return nil, f.err
 	}
 	rctx, cancel := context.WithTimeout(ctx, serviceReadTimeout)
 	defer cancel()
 	info, err := c.readService(rctx, vehicleID)
+	if ctx.Err() != nil {
+		return nil, ctx.Err() // the user left: what came back by then says nothing, and the held answer stays
+	}
 	if err != nil {
+		var none *NoServiceAnswerError
+		if errors.As(err, &none) || errors.Is(err, ErrNeedsReauth) {
+			if c.service.failed == nil || len(c.service.failed) >= maxServiceMemoEntries {
+				c.service.failed = map[string]serviceFailedRead{}
+			}
+			c.service.failed[vehicleID] = serviceFailedRead{err: err, sess: sess, at: time.Now()}
+		}
 		return nil, err
 	}
+	delete(c.service.failed, vehicleID)
+	info.keep(held)
 	if c.service.m == nil || len(c.service.m) >= maxServiceMemoEntries {
 		c.service.m = map[string]serviceHeld{}
 	}
@@ -242,7 +289,41 @@ func (c *LiveClient) ServiceInfo(ctx context.Context, vehicleID string, fresh bo
 	return info, nil
 }
 
+// keep fills each part that failed this time from the last answer, and notes when that part was read.
+func (i *ServiceInfo) keep(old *ServiceInfo) {
+	if old == nil {
+		return
+	}
+	part := func(name string, state *string, was string, copyPart func()) {
+		if *state != ServiceFailed || was != ServiceOK {
+			return
+		}
+		at, ok := old.Kept[name]
+		if !ok {
+			at = old.FetchedAt
+		}
+		if i.Kept == nil {
+			i.Kept = map[string]time.Time{}
+		}
+		*state, i.Kept[name] = was, at
+		copyPart()
+	}
+	part("requests", &i.RequestsState, old.RequestsState, func() { i.Requests = old.Requests })
+	part("visits", &i.VisitsState, old.VisitsState, func() { i.Visits = old.Visits })
+	part("warranty", &i.WarrantyState, old.WarrantyState, func() { i.Warranty = old.Warranty })
+	part("maintenance", &i.MaintenanceState, old.MaintenanceState, func() { i.Maintenance = old.Maintenance })
+}
+
+// partial: something didn't answer this time.
 func (i *ServiceInfo) partial() bool {
+	if len(i.Kept) > 0 {
+		return true
+	}
+	for _, v := range i.Visits {
+		if v.EstimateState == ServiceFailed {
+			return true
+		}
+	}
 	for _, s := range []string{i.RequestsState, i.VisitsState, i.WarrantyState, i.MaintenanceState} {
 		if s == ServiceFailed {
 			return true
@@ -260,7 +341,7 @@ func (c *LiveClient) readService(ctx context.Context, vehicleID string) (*Servic
 	answered := false
 	// read runs one part and returns its state; after a stop the rest are left as failed without a call.
 	read := func(op string, fn func() error) string {
-		if stopErr != nil {
+		if stopErr != nil || ctx.Err() != nil {
 			return ServiceFailed
 		}
 		err := fn()
@@ -285,8 +366,16 @@ func (c *LiveClient) readService(ctx context.Context, vehicleID string) (*Servic
 	var acct serviceAccount
 	account := read(opServiceAccount, func() (err error) {
 		acct, err = c.serviceAccount(ctx, vehicleID)
+		// Any signed-in account can read itself, so a refusal here means the session is over and the rest would only repeat it. It is still not
+		// marked: the recording's own calls decide that. After this has answered, a refusal is about the one part.
+		if serviceSessionEnded(err) {
+			stopErr = ErrNeedsReauth
+		}
 		return err
 	})
+	if errors.Is(stopErr, ErrNeedsReauth) {
+		return nil, stopErr
+	}
 	info.RequestsState = read(opServiceRequests, func() (err error) {
 		info.Requests, err = c.serviceRequests(ctx, vehicleID)
 		return err
@@ -318,8 +407,11 @@ func (c *LiveClient) readService(ctx context.Context, vehicleID string) (*Servic
 		info.Maintenance, err = c.serviceMaintenance(ctx, vehicleID)
 		return err
 	})
-	if !answered && stopErr != nil {
-		return nil, stopErr
+	if !answered {
+		if stopErr != nil && !isUpstream(stopErr) {
+			return nil, stopErr
+		}
+		return nil, &NoServiceAnswerError{Parts: info.Problems}
 	}
 	info.FetchedAt = time.Now().UTC()
 	return info, nil

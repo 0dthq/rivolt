@@ -63,6 +63,13 @@ test("a part Rivian refuses says so and the rest stay", async ({ page }) => {
   await expect(page.locator("[data-service-since]")).toHaveCount(0);
 });
 
+test("a part that didn't refresh keeps its content and says from when", async ({ page }) => {
+  await open(page, { answers: [{ body: { ...SERVICE_TRACKER, kept: { visits: "2026-10-19T15:00:00Z" } } }] });
+  await expect(part(page, "visits")).toContainText("Example Service Center");
+  await expect(part(page, "visits")).toContainText("This didn't refresh. Shown as read Oct 19, 2026");
+  await expect(part(page, "requests")).not.toContainText("didn't refresh");
+});
+
 test("Refresh asks once more, and a failure keeps what was shown", async ({ page }) => {
   const asked = await open(page, { answers: [{ body: SERVICE_TRACKER }, { status: 503, body: { error: "paused" } }] });
   await expect(part(page, "visits")).toContainText("Example Service Center");

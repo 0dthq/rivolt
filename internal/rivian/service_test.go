@@ -54,6 +54,7 @@ type serviceGateway struct {
 	status  map[string]int
 	breaker *Breaker
 	reauth  int
+	onCall  func(op string)
 }
 
 const (
@@ -89,8 +90,13 @@ func newServiceGateway(t *testing.T, change map[string]string) *serviceGateway {
 		}
 		_ = json.Unmarshal(raw, &b)
 		g.mu.Lock()
-		defer g.mu.Unlock()
 		g.ops, g.bodies = append(g.ops, b.OperationName), append(g.bodies, string(raw))
+		g.mu.Unlock()
+		if g.onCall != nil {
+			g.onCall(b.OperationName)
+		}
+		g.mu.Lock()
+		defer g.mu.Unlock()
 		if s := g.status[b.OperationName]; s != 0 {
 			w.WriteHeader(s)
 		}
@@ -182,8 +188,6 @@ func TestServiceInfoFailuresStayInTheirPart(t *testing.T) {
 		"maintenance expired": {map[string]string{opServiceMaintenance: svcExpired}, ServiceOK, ServiceOK, ServiceOK, ServiceFailed},
 		"account refused":     {map[string]string{opServiceAccount: svcForbidden}, ServiceOK, ServiceRefused, ServiceRefused, ServiceOK},
 		"not json":            {map[string]string{opServiceVisits: `<html>SECRETTEXT`}, ServiceOK, ServiceFailed, ServiceOK, ServiceOK},
-		"all expired": {map[string]string{opServiceAccount: svcExpired, opServiceRequests: svcExpired, opServiceMaintenance: svcExpired},
-			ServiceFailed, ServiceFailed, ServiceFailed, ServiceFailed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newServiceGateway(t, tc.change)
@@ -212,7 +216,7 @@ func TestServiceReadsLeaveTheBreakerAlone(t *testing.T) {
 	}
 	c := g.client()
 	for i := 0; i < 20; i++ {
-		c.service.m = nil
+		c.service.m, c.service.failed = nil, nil
 		_, _ = c.ServiceInfo(context.Background(), "v-1", true)
 	}
 	if s := g.breaker.State(); s != BreakerClosed {
@@ -221,7 +225,7 @@ func TestServiceReadsLeaveTheBreakerAlone(t *testing.T) {
 	for g.breaker.State() == BreakerClosed {
 		g.breaker.Observe(ClassOutage)
 	}
-	c.service.m = nil
+	c.service.m, c.service.failed = nil, nil
 	n := len(g.calls())
 	if _, err := c.ServiceInfo(context.Background(), "v-1", true); !errors.Is(err, ErrUpstreamBreakerOpen) || len(g.calls()) != n {
 		t.Errorf("breaker open: err %v, %d new requests", err, len(g.calls())-n)
@@ -243,5 +247,116 @@ func TestServiceInfoStopsWhenPausedOrLimited(t *testing.T) {
 	signedOut := NewLive().WithEndpoint(g.srv.URL)
 	if _, err := signedOut.ServiceInfo(context.Background(), "v-1", true); err == nil {
 		t.Error("signed out: no error")
+	}
+}
+
+// A Refresh that gets nothing leaves the held answer alone, isn't repeated at once, and says so as an error.
+func TestServiceRefreshThatFailsKeepsTheAnswer(t *testing.T) {
+	g := newServiceGateway(t, nil)
+	c := g.client()
+	good, err := c.ServiceInfo(context.Background(), "v-1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good.FetchedAt = good.FetchedAt.Add(-time.Minute)
+	for op := range serviceReads {
+		g.status[op] = http.StatusBadGateway
+	}
+	var none *NoServiceAnswerError
+	if _, err := c.ServiceInfo(context.Background(), "v-1", true); !errors.As(err, &none) || len(none.Parts) == 0 {
+		t.Fatalf("outage: err %v, want no answer with its parts", err)
+	}
+	n := len(g.calls())
+	if _, err := c.ServiceInfo(context.Background(), "v-1", true); err == nil || len(g.calls()) != n {
+		t.Errorf("a second Refresh at once: err %v, %d more requests", err, len(g.calls())-n)
+	}
+	if again, err := c.ServiceInfo(context.Background(), "v-1", false); err != nil || again != good {
+		t.Errorf("opened again: %+v, %v; want the held answer", again, err)
+	}
+	// The user leaves in the middle: nothing is kept from it, and the next Refresh asks.
+	g = newServiceGateway(t, nil)
+	c = g.client()
+	good, _ = c.ServiceInfo(context.Background(), "v-1", false)
+	good.FetchedAt = good.FetchedAt.Add(-time.Minute)
+	n = len(g.calls())
+	ctx, cancel := context.WithCancel(context.Background())
+	g.onCall = func(op string) {
+		if op == opServiceRequests {
+			cancel()
+			time.Sleep(20 * time.Millisecond) // the client gives up before this answers
+		}
+	}
+	if _, err := c.ServiceInfo(ctx, "v-1", true); !errors.Is(err, context.Canceled) || len(g.calls()) != n+2 {
+		t.Errorf("cancelled: err %v after %d requests, want it stopped at the second", err, len(g.calls())-n)
+	}
+	g.onCall = nil
+	if again, err := c.ServiceInfo(context.Background(), "v-1", false); err != nil || again != good {
+		t.Errorf("after a cancelled Refresh: %+v, %v", again, err)
+	}
+}
+
+// One part fails on Refresh: it keeps its earlier content and says from when, also over several failures, until it answers again.
+func TestServicePartThatFailsKeepsItsContent(t *testing.T) {
+	g := newServiceGateway(t, nil)
+	c := g.client()
+	first, err := c.ServiceInfo(context.Background(), "v-1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.FetchedAt = first.FetchedAt.Add(-time.Hour)
+	readAt := first.FetchedAt
+	g.status[opServiceVisits] = http.StatusBadGateway
+	for i := 0; i < 2; i++ {
+		got, err := c.ServiceInfo(context.Background(), "v-1", true)
+		if err != nil || got == first || got.VisitsState != ServiceOK || len(got.Visits) != 2 || !got.Kept["visits"].Equal(readAt) || len(got.Kept) != 1 {
+			t.Fatalf("refresh %d: %+v, %v", i, got, err)
+		}
+		got.FetchedAt = got.FetchedAt.Add(-time.Minute)
+	}
+	delete(g.status, opServiceVisits)
+	if got, err := c.ServiceInfo(context.Background(), "v-1", false); err != nil || len(got.Kept) != 0 || len(got.Visits) != 2 {
+		t.Errorf("after it answered: %+v, %v", got, err)
+	}
+}
+
+// A session that is over stops at the first call and asks for a sign-in, without marking the account; and no refusal of a service read is
+// counted as the user_action the auth-failure alert watches.
+func TestServiceSessionOverAndRefusalsAreNotAlerts(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		answer string
+		want   error
+		calls  int
+	}{
+		"session over":  {0, svcExpired, ErrNeedsReauth, 1},
+		"http 401":      {http.StatusUnauthorized, "", ErrNeedsReauth, 1},
+		"all forbidden": {http.StatusForbidden, "", nil, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newServiceGateway(t, nil)
+			for op := range serviceReads {
+				g.status[op], g.answers[op] = tc.status, tc.answer
+			}
+			rec := &recordedResults{}
+			c := g.client().WithResultObserver(rec)
+			got, err := c.ServiceInfo(context.Background(), "v-1", true)
+			if !errors.Is(err, tc.want) || len(g.calls()) != tc.calls {
+				t.Fatalf("err %v after %v", err, g.calls())
+			}
+			if tc.want == nil && (got.VisitsState != ServiceRefused || got.RequestsState != ServiceRefused || got.MaintenanceState != ServiceRefused) {
+				t.Errorf("states %+v", got)
+			}
+			if needs, _ := c.NeedsReauth(); needs || g.reauth != 0 {
+				t.Error("the account was marked")
+			}
+			if len(rec.got) != tc.calls {
+				t.Errorf("results %v", rec.got)
+			}
+			for _, r := range rec.got {
+				if !strings.HasSuffix(r, "/"+serviceRefusedClass) {
+					t.Errorf("counted as %s", r)
+				}
+			}
+		})
 	}
 }

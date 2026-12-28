@@ -579,7 +579,7 @@ func New() *Metrics {
 			// `op` is the GraphQL operation name (e.g. login,
 			// vehicleState, currentUser), `class` is from
 			// internal/rivian/errclass: success / transient / outage /
-			// rate_limited / user_action / unknown.
+			// rate_limited / user_action / unknown, or service_refused.
 			[]string{"op", "class"},
 		),
 		SubscriptionLeases: prometheus.NewGauge(
