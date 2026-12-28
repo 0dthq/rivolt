@@ -70,11 +70,11 @@ export function suggestedTripName(origin: string | undefined, destination: strin
 // The iPhone app's suggestions are cut at this length, which can lose the "to".
 const APP_NAME_MAX = 60;
 
-// "12 Example Street to Walsenburg", "To 12 Example Street", "12 Example Street round trip", or one so long that it may have been cut before the
+// "12 Example Street to Walsenburg", "To 12 Example Street", "12 Example Street round trip" (or "... round trip 2"), or one so long that it may have been cut before the
 // "to". The "· 3 days" the web adds is no address.
 function mayBeAnOldSuggestion(name: string): boolean {
   const n = name.trim().replace(/\s*·\s*\d+ days$/, "");
-  return /\p{Nd}/u.test(n) && (/(^|\s)to(\s|$)|\sround trip$/i.test(n) || [...n].length >= APP_NAME_MAX - 5);
+  return /\p{N}/u.test(n) && (/(^|\s)to(\s|$)|\sround trip\b/i.test(n) || [...n].length >= APP_NAME_MAX - 5);
 }
 
 // The saved name as it may go on a shared image, "" when it may not: a suggested name, this page's or the iPhone app's, is made of the places picked,
@@ -85,6 +85,6 @@ export function shareableTripName(name: string, inputs: SavedTripInputs): string
   const [from, to] = [shortPlace(labels[0]), shortPlace(labels[1])];
   const suggested = [suggestedTripName(labels[0], labels[1], 1), suggestedTripName(labels[0], labels[1], (inputs.overnight_flags ?? []).filter(Boolean).length + 1),
     ...(to ? [`${from} to ${to}`, `To ${to}`].map((n) => n.slice(0, APP_NAME_MAX)) : [])];
-  const address = labels.map(shortPlace).some((s) => /\d/.test(s) && name.toLowerCase().includes(s.toLowerCase()));
+  const address = labels.map(shortPlace).some((s) => /\p{N}/u.test(s) && name.toLowerCase().includes(s.toLowerCase()));
   return suggested.some((n) => n.trim() === name.trim()) || address || mayBeAnOldSuggestion(name) ? "" : name;
 }

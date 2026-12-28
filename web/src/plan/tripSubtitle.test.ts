@@ -63,7 +63,7 @@ describe("shareableTripName", () => {
   // The same cases as in the iPhone app's SavedTripLogic tests.
   const moved = inp({ origin: pt("Pueblo, Colorado", 38, -104), destination: pt("Walsenburg, Colorado", 37, -104) });
   it("leaves out a suggestion that kept an address the trip no longer has", () => {
-    for (const n of ["12 Example Street to Walsenburg", "To 12 Example Street", "12 Example Street round trip", "12 Example Street to Walsenburg · 2 days", " 12 Example Street round trip "]) expect(shareableTripName(n, moved)).toBe("");
+    for (const n of ["12 Example Street to Walsenburg", "To 12 Example Street", "12 Example Street round trip", "12 Example Street to Walsenburg · 2 days", " 12 Example Street round trip ", "12 Example Street round trip 2", "12 Example Street round trip (2)", "½ Example Lane to Walsenburg"]) expect(shareableTripName(n, moved)).toBe("");
     for (const n of ["Quarry weekend 2026", "Walsenburg to the quarry", "Quarry · 3 days"]) expect(shareableTripName(n, moved)).toBe(n);
   });
   it("leaves out the iPhone app's suggestions, also cut at 60 characters", () => {
