@@ -2021,7 +2021,7 @@ func New(d Deps) http.Handler {
 			// Lives here so it inherits the 5-minute timeout — three
 			// legs at ~10s each blow the timed-group's 30s budget.
 			r.With(requireTripPlannerEnabledMW(d.Flags), plannerProMiddleware(d.Entitlements), multidayProMiddleware(d.Entitlements)).Post("/trips/plan-multiday", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
-				handleTripPlanMultiday(withLegCache(d, uid, clientFor(d, uid)), monitorFor(d, uid), d.DB, uid, d.SettingsMgr, d.Settings.For(uid), d.WeatherClient, d.WeatherCache)(w, r.WithContext(withPlanRadar(withPlanRadarPlan(withPlanElevation(withPlanGeometry(withPlanOwnRates(r.Context(), ownRatesFor(d, uid)), d.geometryRouter(), d.Metrics), d.PlanElevation), d.Entitlements.Pro(r.Context(), uid)), d.PlanRadar)))
+				handleTripPlanMultiday(withLegCache(d, uid, clientFor(d, uid)), monitorFor(d, uid), d.DB, uid, d.SettingsMgr, d.Settings.For(uid), d.WeatherClient, d.WeatherCache)(w, r.WithContext(withOvernightBackup(withPlanRadar(withPlanRadarPlan(withPlanElevation(withPlanGeometry(withPlanOwnRates(r.Context(), ownRatesFor(d, uid)), d.geometryRouter(), d.Metrics), d.PlanElevation), d.Entitlements.Pro(r.Context(), uid)), d.PlanRadar), overnightBackupFor(d))))
 			}))
 		})
 

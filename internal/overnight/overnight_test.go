@@ -560,3 +560,19 @@ func TestFallbackLookupIsBoundedAndBestEffort(t *testing.T) {
 		t.Errorf("a day that fits offered %+v (err %v)", r.FallbackStays, err)
 	}
 }
+
+func TestBackupCharger(t *testing.T) {
+	poi := func(name string, lat float64, chademo bool) chargers.POI {
+		return chargers.POI{Name: name, Lat: lat, Lon: -100, IsDCFC: true, SocketChademo: chademo, SocketCCS1: !chademo}
+	}
+	a := &fakeArchive{dcfc: []chargers.POI{poi("far", 41.5, false), poi("chademo only", 41.01, true), poi("near", 41.1, false), poi("out of range", 43, false)}}
+	if fc, err := BackupCharger(a, 41, -100); err != nil || fc == nil || fc.Name != "near" {
+		t.Errorf("backup = %+v, %v", fc, err)
+	}
+	if fc, err := BackupCharger(&fakeArchive{}, 41, -100); err != nil || fc != nil {
+		t.Errorf("none listed = %+v, %v", fc, err)
+	}
+	if _, err := BackupCharger(&fakeArchive{err: errors.New("x")}, 41, -100); err == nil {
+		t.Error("a listing that couldn't be read is not \"none\"")
+	}
+}

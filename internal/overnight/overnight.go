@@ -383,14 +383,34 @@ func fallbackStays(a Archive, pth *path, find LodgingFinder, target, secPerM flo
 
 // nearestFastCharger is the closest DC fast charger (50 kW or more) within maxKm of a point, or nil.
 func nearestFastCharger(a Archive, lat, lon, maxKm float64) *FastCharger {
+	fc, err := nearestFast(a, lat, lon, maxKm, nil)
+	if err != nil {
+		return nil
+	}
+	return fc
+}
+
+// BackupKm is how far from an overnight stop a backup fast charger is looked for.
+const BackupKm = 80.0
+
+// BackupCharger is the closest listed fast charger within BackupKm of an overnight stop, for when the charger there can't be used; nil when
+// none is listed. A CHAdeMO-only station is left out: a Rivian can't charge there.
+func BackupCharger(a Archive, lat, lon float64) (*FastCharger, error) {
+	return nearestFast(a, lat, lon, BackupKm, func(p chargers.POI) bool { return p.SocketChademo && !p.SocketCCS1 && !p.SocketTesla })
+}
+
+func nearestFast(a Archive, lat, lon, maxKm float64, skip func(chargers.POI) bool) (*FastCharger, error) {
 	pois, err := a.QueryCorridor(chargers.PointQueryPath(lat, lon, maxKm), chargers.FilterDCFC, chargers.QueryCorridorOptions{
 		CorridorKm: maxKm, EndpointTrimMeter: 1, IncludeEndpoints: true, MinPowerKW: 50,
 	})
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var best *FastCharger
 	for _, p := range pois {
+		if skip != nil && skip(p) {
+			continue
+		}
 		d := haversine([2]float64{lat, lon}, [2]float64{p.Lat, p.Lon})
 		if d > maxKm*1000 {
 			continue
@@ -399,7 +419,7 @@ func nearestFastCharger(a Archive, lat, lon, maxKm float64) *FastCharger {
 			best = &FastCharger{Name: p.Name, Lat: p.Lat, Lon: p.Lon, EntityID: p.EntityID, DistanceM: math.Round(d), MaxPowerKW: p.MaxPowerKW}
 		}
 	}
-	return best
+	return best, nil
 }
 
 // nearest finds the closest listed stay before and after the budget point anywhere on the route (nil when there is none), for the
