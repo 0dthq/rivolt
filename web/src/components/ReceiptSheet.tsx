@@ -119,7 +119,7 @@ export function ReceiptSheet({ model, says, file, error = null, refused = false,
         )}
         {!choicesFirst && choices}
         {!refused && (
-        <div className={`flex flex-wrap gap-2 ${choicesFirst ? "sticky bottom-0 -mx-4 -mb-4 border-t border-neutral-800 bg-neutral-950 px-4 py-3" : ""}`}>
+        <div className={`flex flex-wrap gap-2 ${choicesFirst ? "sticky -bottom-4 -mx-4 -mb-4 border-t border-neutral-800 bg-neutral-950 px-4 py-3" : ""}`}>
           {canShareFiles && (
             <button
               type="button"

@@ -10,7 +10,7 @@ const LABEL: Record<keyof TripCardParts, string> = {
   name: "Trip name",
   places: "Places: towns and chargers",
   map: "Route map",
-  exact: "Exact miles and times",
+  exact: "Exact distances and times",
   cost: "Charging cost",
 };
 
