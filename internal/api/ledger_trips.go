@@ -64,7 +64,7 @@ func (a ledgerAPI) trips(uid uuid.UUID, w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "ledger: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	cfg.Billed = a.billed != nil && a.billed(uid)
+	cfg.Billed = a.tripsBilled != nil && a.tripsBilled() && a.billed != nil && a.billed(uid)
 	cs, ds, err := a.load(r.Context(), uid, p.vehicleID, from.Add(-tripsPadding), to.Add(tripsPadding))
 	if err != nil {
 		http.Error(w, "ledger: "+err.Error(), http.StatusInternalServerError)

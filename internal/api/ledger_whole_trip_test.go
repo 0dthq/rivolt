@@ -165,7 +165,7 @@ func TestWholeTrip_RouteLine(t *testing.T) {
 	}
 }
 
-// With receipts on, the page and the list both count what was billed.
+// With receipts on, the page counts what was billed, and so does the list while the page is on.
 func TestWholeTrip_BilledMatchesList(t *testing.T) {
 	a, _ := wholeTripFixture()
 	load := a.ledger.load
@@ -179,13 +179,20 @@ func TestWholeTrip_BilledMatchesList(t *testing.T) {
 	}
 	a.ledger.billed = func(uuid.UUID) bool { return true }
 	_, out := getWholeTrip(t, a, "trip_d1", context.Background())
-	rec := httptest.NewRecorder()
-	a.ledger.trips(uuid.New(), rec, httptest.NewRequest("GET", "/api/ledger/trips?from=2026-10-01&to=2026-10-20", nil))
-	var list ledger.TripsResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list.Trips) != 1 {
-		t.Fatalf("%v %s", err, rec.Body)
+	if out.Trip.Cost != 31.5 || out.Days[0].Cost != 31.5 {
+		t.Errorf("cost: page %v, day %v, want 31.5", out.Trip.Cost, out.Days[0].Cost)
 	}
-	if out.Trip.Cost != 31.5 || list.Trips[0].Cost != 31.5 || out.Days[0].Cost != 31.5 {
-		t.Errorf("cost: page %v, day %v, list %v, want 31.5", out.Trip.Cost, out.Days[0].Cost, list.Trips[0].Cost)
+	// The list follows the page's key: off, it is as it was.
+	for on, want := range map[bool]float64{true: 31.5, false: 20} {
+		a.ledger.tripsBilled = func() bool { return on }
+		rec := httptest.NewRecorder()
+		a.ledger.trips(uuid.New(), rec, httptest.NewRequest("GET", "/api/ledger/trips?from=2026-10-01&to=2026-10-20", nil))
+		var list ledger.TripsResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list.Trips) != 1 {
+			t.Fatalf("%v %s", err, rec.Body)
+		}
+		if list.Trips[0].Cost != want {
+			t.Errorf("key on %v: list cost %v, want %v", on, list.Trips[0].Cost, want)
+		}
 	}
 }

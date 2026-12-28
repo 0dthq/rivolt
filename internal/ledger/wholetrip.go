@@ -17,9 +17,11 @@ const (
 	// wholeTripFarKM is how near the furthest point a drive must end (or start) to count as having got there (or as leaving it).
 	wholeTripFarKM = 25.0
 	// siteKM and siteGap bound one charging stop: plug-ins this near each other, no longer than this apart, with no real drive between.
-	siteKM  = 0.5
-	siteGap = 3 * time.Hour
-	siteMi  = 1.0
+	siteKM = 0.5
+	// sameChargerKM is how near two sessions must be to be at the same charger rather than at the next network over.
+	sameChargerKM = 0.1
+	siteGap       = 3 * time.Hour
+	siteMi        = 1.0
 	// cutGap is how soon a new session must follow a cut-off one to belong to the same trouble.
 	cutGap = 30 * time.Minute
 	// parkedMinPts is the least charge lost while parked, over the trip, worth a line.
@@ -659,6 +661,8 @@ func troubleAt(site []Charge, loc *time.Location) (ChargingTrouble, bool) {
 }
 
 // siteNetwork is the stop's network when its sessions agree on one; two chargers of different networks side by side have no single name.
+// A session with no network of its own (a failed plug-in is rarely matched to one) must be at the same charger as a named one, within
+// sameChargerKM: the one that worked may be another network's, across the road.
 func siteNetwork(site []Charge) string {
 	name := ""
 	for _, c := range site {
@@ -670,6 +674,18 @@ func siteNetwork(site []Charge) string {
 			return ""
 		}
 		name = n
+	}
+	for _, c := range site {
+		if strings.TrimSpace(c.Network) != "" {
+			continue
+		}
+		near := false
+		for _, o := range site {
+			near = near || (strings.TrimSpace(o.Network) != "" && within(c.Lat, c.Lon, LatLon{*o.Lat, *o.Lon}, sameChargerKM))
+		}
+		if !near {
+			return ""
+		}
 	}
 	return name
 }

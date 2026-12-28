@@ -241,6 +241,11 @@ func TestWholeTrip_FalseLines(t *testing.T) {
 	if w.Trouble[0].Network != "" {
 		t.Errorf("network = %q", w.Trouble[0].Network)
 	}
+	// The session that worked was 300 m away: its network isn't the failed charger's.
+	w = build(func(in *Input) { in.Charges[3].Lat = f(latA + 0.0027) })
+	if len(w.Trouble) == 0 || w.Trouble[0].Worked == nil || w.Trouble[0].Network != "" {
+		t.Errorf("the working charger's network was put on the failed one: %+v", w.Trouble)
+	}
 	// Still out: a day trip from the furthest point isn't the way back; more than halfway home is.
 	w = build(func(in *Input) {
 		in.Drives, in.Charges = in.Drives[:4], in.Charges[:5]

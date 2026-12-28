@@ -254,8 +254,15 @@ func (a *wholeTripAPI) attachPlans(ctx context.Context, uid uuid.UUID, in ledger
 		day := &out.Days[first]
 		day.PlanStatus = planCompared
 		day.Plans = append(day.Plans, wholeTripPlan{SavedTripID: k.st.ID.String(), Name: k.st.Name, Day: k.sub.day, Status: res.Status, Comparison: cmp})
+		last := first
 		for _, id := range cmp.Leg.DriveIDs {
-			if j, ok := dayOf[id]; ok && out.Days[j].PlanStatus == planNone {
+			if j, ok := dayOf[id]; ok {
+				last = max(last, j)
+			}
+		}
+		// Every day up to the leg's last drive, quiet ones included.
+		for j := first + 1; j <= last; j++ {
+			if out.Days[j].PlanStatus == planNone {
 				out.Days[j].PlanStatus = planContinues
 			}
 		}
@@ -268,7 +275,7 @@ func (a *wholeTripAPI) attachPlans(ctx context.Context, uid uuid.UUID, in ledger
 			found = append(found, l)
 		}
 		for _, l := range found {
-			if key := l.Code + " " + l.Date; !said[key] {
+			if key := l.Code + " " + cmp.Leg.DriveIDs[0]; !said[key] {
 				said[key] = true
 				lines = append(lines, l)
 			}
