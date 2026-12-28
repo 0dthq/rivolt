@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SavedTripActive, TripPlanMultidayDay, TripPlanMultidayRequest } from "../lib/api";
-import { mergeReplan, replanRequest } from "./replan";
+import { backupRequest, mergeReplan, replanRequest } from "./replan";
 
 const pt = (label: string) => ({ lat: 1, lon: 2, label });
 const base: TripPlanMultidayRequest = {
@@ -43,6 +43,57 @@ describe("replanRequest", () => {
   });
   it("has nothing to plan when no day is current", () => {
     expect(replanRequest(base, active({ current_day: null }))).toBeNull();
+  });
+});
+
+describe("backupRequest", () => {
+  const charger = { name: "Example City, NE - Mill Road - Tesla Supercharger", lat: 41.6, lon: -100.1, distance_m: 900 };
+  const at = (lat: number, soc = 22) => ({ lat, lon: -100, soc, at: "2026-10-21T03:00:00Z" });
+  const day = (index: number, lat: number, backup?: object) => ({ index, depart_at: `2026-10-2${index - 1}T13:00:00Z`, arrive_at: "", start: {}, end: { latitude: lat, longitude: -100 }, ...(backup ? { overnight_backup: { within_km: 48, ...backup } } : {}) }) as unknown as TripPlanMultidayDay;
+  const days = [day(1, 41, { charger, needs_soc_pct: 12 }), day(2, 42, { charger: null }), day(3, 43)];
+  const evening = new Date("2026-10-21T03:00:00Z");
+
+  it("plans the next day with the backup first, from the truck's charge now, never the projected one", () => {
+    const r = backupRequest(base, days, active({ phase: "overnight", next_day: 2, projected_soc: 80, position: at(41) }), evening)!;
+    expect(r.fromDay).toBe(2);
+    expect(r.req.days).toHaveLength(2);
+    expect(r.req.days[0].vias).toEqual([{ lat: 41.6, lon: -100.1, label: charger.name }]);
+    expect(r.req.start_at).toBe("2026-10-21T13:00:00Z");
+    expect(r.req.origin_from_vehicle).toBe(true);
+    expect(r.req).not.toHaveProperty("starting_soc");
+    expect(r.req).not.toHaveProperty("vehicle_id");
+    expect(r.name).toBe("Mill Road Supercharger");
+    expect(r.short).toBe(false);
+    expect(r.hookup).toBe(false);
+    const camp = [{ ...days[0], overnight: { hookup: "50a" } } as unknown as TripPlanMultidayDay, ...days.slice(1)];
+    expect(backupRequest(base, camp, active({ phase: "overnight", position: at(41) }), evening)?.hookup).toBe(true);
+    expect(base.days[1].vias).toBeUndefined(); // the saved request is not touched
+  });
+  it("still offers it in the morning, after the saved departure, and leaves now", () => {
+    const now = new Date("2026-10-21T14:30:00Z");
+    const r = backupRequest(base, days, active({ current_day: 2, position: at(41, 9) }), now)!;
+    expect(r.fromDay).toBe(2);
+    expect(r.req.start_at).toBe(now.toISOString());
+    expect(r.short).toBe(true);
+  });
+  it("offers it to someone who arrived before the planned time", () => {
+    expect(backupRequest(base, days, active({ phase: "driving", position: at(41) }), evening)?.fromDay).toBe(2);
+  });
+  it("two nights at one hotel: the morning of day 2 plans day 2, its evening plans day 3", () => {
+    const two = [day(1, 41, { charger }), day(2, 41, { charger }), day(3, 43)];
+    expect(backupRequest(base, two, active({ current_day: 2, phase: "driving", position: at(41) }), evening)?.fromDay).toBe(2);
+    expect(backupRequest(base, two, active({ current_day: 2, phase: "overnight", position: at(41) }), evening)?.fromDay).toBe(3);
+  });
+  it("offers nothing away from the hotel, with no backup, or with one the truck can't use", () => {
+    expect(backupRequest(base, days, active({ position: at(41.5) }), evening)).toBeNull();
+    expect(backupRequest(base, days, active({ current_day: 2, position: at(42) }), evening)).toBeNull();
+    expect(backupRequest(base, days, active({ current_day: 3, position: at(43) }), evening)).toBeNull();
+    expect(backupRequest(base, days, active({ position: null }), evening)).toBeNull();
+    const teslaOnly = [day(1, 41, { charger: { ...charger, tesla_only: true } }), ...days.slice(1)];
+    expect(backupRequest({ ...base, tesla_ok: false }, teslaOnly, active({ position: at(41) }), evening)).toBeNull();
+    expect(backupRequest({ ...base, tesla_ok: true }, teslaOnly, active({ position: at(41) }), evening)).not.toBeNull();
+    const old = [day(1, 41, { charger: { name: "x", distance_m: 5 } }), ...days.slice(1)];
+    expect(backupRequest(base, old, active({ position: at(41) }), evening)).toBeNull();
   });
 });
 
