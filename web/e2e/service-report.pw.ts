@@ -40,6 +40,7 @@ test("one tap leaves a stop out of the report, and a reload keeps it out @webkit
   await open(page);
   await expect(page.getByRole("heading", { name: "3 of 4 stops in the report" })).toBeVisible();
   await expect(page.locator("[data-service-hint]")).toContainText("2 different places, home included");
+  expect(await text(page)).not.toMatch(/may be|hint/i);
   expect(await text(page)).toContain("Sampleville area");
   await page.locator('[data-service-stop="p-b"]').getByRole("switch").click();
   await expect(page.getByRole("heading", { name: "2 of 4 stops in the report" })).toBeVisible();
