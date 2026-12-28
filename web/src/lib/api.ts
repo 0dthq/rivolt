@@ -35,8 +35,6 @@ export type AuthSession = {
   current: boolean;
 };
 
-
-
 export class ApiError extends Error {
   status: number;
   body: unknown;
@@ -1619,6 +1617,14 @@ export const backend = {
       throw e;
     }
   },
+  // Whether this account may send trips to the truck (asks Rivian, seldom).
+  canSendTrip: async (vehicleID: string): Promise<boolean> =>
+    (await api.get<{ can_send?: boolean }>(`/api/send-to-truck/${encodeURIComponent(vehicleID)}`))?.can_send === true,
+  // Sends the trip to the truck. One call is one send: never call it from anything but the user's press.
+  sendTrip: async (vehicleID: string, body: SendTripBody): Promise<SendTripOutcome> => {
+    const r = await api.post<SendTripOutcome | undefined>(`/api/send-to-truck/${encodeURIComponent(vehicleID)}`, body);
+    return r && typeof r === "object" && typeof r.result === "string" ? r : { result: "unknown" };
+  },
   chargeProblems: (vehicleID: string, tz: string): Promise<ChargeProblems> =>
     api.get<ChargeProblems>(`/api/service-prep/${encodeURIComponent(vehicleID)}?tz=${encodeURIComponent(tz)}`),
   // Asks Rivian, so call it only for a page that is open; refresh skips the server's held answer.
@@ -2325,7 +2331,6 @@ export type ImportResult = {
   SkippedRows: number;
 };
 
-
 // History import (TezLab, ABRP): preview writes nothing; commit writes after the user confirms; undo removes one import's rows.
 // ElectraFi keeps its own endpoint (importElectrafi) for now.
 export type ImportSource = "tezlab" | "abrp";
@@ -2476,7 +2481,6 @@ export type TermsState = { current: string; accepted: string | null; accepted_at
 
 // A preview simulated drive or charge run (GET /api/admin/sim).
 export type AdminSimRun = { id: string; kind: "drive" | "charge"; start: string; end: string; added_mi: number };
-
 
 // One setting from GET /api/admin/config (internal/adminconfig's registry with its stored row).
 export type AdminConfigItem = {

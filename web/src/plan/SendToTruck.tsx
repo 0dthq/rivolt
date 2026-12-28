@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { backend, type SendTripBody } from "../lib/api";
 import { inDemo } from "../lib/demo";
-import { MAX_SEND_STOPS, newSendID, outcomeOfError, outcomeWords, sendTripApi, sendTripBody, type TripToSend } from "./sendTrip";
+import { MAX_SEND_STOPS, newSendID, outcomeOfError, outcomeWords, sendTripBody, type TripToSend } from "./sendTrip";
 
 const TONE = { ok: "text-emerald-300", bad: "text-red-400", unsure: "text-amber-300" };
 
@@ -16,13 +16,13 @@ export function SendToTruck({ vehicleID, vehicleName, trip, planning = false }: 
   const on = useQuery({ queryKey: ["service", "enabled"], queryFn: () => backend.serviceEnabled(), staleTime: 5 * 60_000, retry: 0, enabled: !inDemo() });
   const may = useQuery({
     queryKey: ["sendToTruck", vehicleID],
-    queryFn: () => sendTripApi.canSend(vehicleID),
+    queryFn: () => backend.canSendTrip(vehicleID),
     staleTime: 5 * 60_000,
     retry: 0,
     enabled: !inDemo() && !!vehicleID && !!trip && on.data?.sendToTruck === true,
   });
   const send = useMutation({
-    mutationFn: (body: SendTripBody) => sendTripApi.send(vehicleID, body).catch(outcomeOfError),
+    mutationFn: (body: SendTripBody) => backend.sendTrip(vehicleID, body).catch(outcomeOfError),
     retry: false,
     networkMode: "always", // offline: fail now, not a send of its own once the connection is back
     onSettled: () => {

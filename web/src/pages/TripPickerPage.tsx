@@ -14,6 +14,8 @@ import {
 } from "../lib/wholeTrip";
 
 const FIELD = "mt-1 block min-h-11 w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 text-base text-neutral-100 placeholder:text-neutral-500 focus:border-emerald-600 focus:outline-none";
+// iPhone Safari draws a date field at a size of its own, wider than its column and too low, unless its native look is off.
+const DATE_FIELD = `${FIELD} min-w-0 appearance-none [&::-webkit-date-and-time-value]:text-left`;
 const BUTTON = "min-h-11 rounded-md px-4 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 disabled:opacity-50";
 
 const zone = () => displayTimeZone();
@@ -108,11 +110,11 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
           </label>
           <label className="min-w-0 text-xs text-neutral-400">
             First day
-            <input type="date" value={first} max={today} data-testid="trip-first" className={FIELD} onChange={(e) => setFirst(e.target.value)} />
+            <input type="date" value={first} max={today} data-testid="trip-first" className={DATE_FIELD} onChange={(e) => setFirst(e.target.value)} />
           </label>
           <label className="min-w-0 text-xs text-neutral-400">
             Last day
-            <input type="date" value={last} min={first || undefined} max={today} data-testid="trip-last" className={FIELD} onChange={(e) => setLast(e.target.value)} onFocus={() => { if (first && !last) setLast(first); }} />
+            <input type="date" value={last} min={first || undefined} max={today} data-testid="trip-last" className={DATE_FIELD} onChange={(e) => setLast(e.target.value)} onFocus={() => { if (first && !last) setLast(first); }} />
           </label>
           {!trip && present.length > 1 && (
             <label className="col-span-2 text-xs text-neutral-400">

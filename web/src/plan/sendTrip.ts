@@ -1,5 +1,5 @@
 import type { SendTripBody, SendTripOutcome, SendTripStop, TripPlanMultidayDay, TripRoute } from "../lib/api";
-import { api, ApiError } from "../lib/api";
+import { ApiError } from "../lib/api";
 import { haversineMeters } from "./plannerHelpers";
 import { shortPlace } from "./tripSubtitle";
 import { isChargingWaypoint } from "./waypoints";
@@ -141,15 +141,3 @@ export function outcomeWords(o: SendTripOutcome): { tone: "ok" | "bad" | "unsure
       return { tone: "unsure", text: "No clear answer came back, so the trip may or may not have arrived. Check the truck's screen before you send it again." };
   }
 }
-
-// The two calls live here, not in lib/api, which every page loads.
-export const sendTripApi = {
-  // Whether this account may send trips to the truck (asks Rivian, seldom).
-  canSend: async (vehicleID: string): Promise<boolean> =>
-    (await api.get<{ can_send?: boolean }>(`/api/send-to-truck/${encodeURIComponent(vehicleID)}`))?.can_send === true,
-  // Sends the trip to the truck. One call is one send: never call it from anything but the user's press.
-  send: async (vehicleID: string, body: SendTripBody): Promise<SendTripOutcome> => {
-    const r = await api.post<SendTripOutcome | undefined>(`/api/send-to-truck/${encodeURIComponent(vehicleID)}`, body);
-    return r && typeof r === "object" && typeof r.result === "string" ? r : { result: "unknown" };
-  },
-};
