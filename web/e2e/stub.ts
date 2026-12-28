@@ -290,7 +290,7 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
         impersonation: { disabled: true },
       });
     }
-    if (p === "/api/service/enabled") return json(route, { prep: false });
+    if (p === "/api/service/enabled") return json(route, { prep: false, tracker: false });
     if (p === "/api/demo") {
       return demo || demoOnly
         ? json(route, { enabled: true, vehicle_id: VEHICLE_ID, home_label: "Sample lot" })

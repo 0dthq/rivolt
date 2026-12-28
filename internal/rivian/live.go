@@ -66,6 +66,9 @@ type LiveClient struct {
 	// access turns FORBIDDEN subscription endings into the per-vehicle refused state (access_refused.go).
 	access accessTracker
 
+	// service holds the last service answers in memory (service.go).
+	service serviceMemo
+
 	httpClient *http.Client
 	endpoint   string
 	// chargingEndpoint overrides the receipts and charging-probe endpoints for
@@ -284,7 +287,7 @@ func (c *LiveClient) WithStreamLease(held func() bool) *LiveClient {
 // ResultObserver receives the outcome of every call that reached Rivian's
 // GraphQL gateway: op is the operation name (a fixed set), class is
 // "success" or the ErrorClass label (transient, outage, rate_limited,
-// user_action, unknown). main.go maps it onto rivolt_rivian_results_total,
+// user_action, unknown), or service_refused for a refused service read. main.go maps it onto rivolt_rivian_results_total,
 // which the auth-failure alert keys on. Calls stopped before the network
 // (kill switch, breaker open, rate limit) and our own cancellations are
 // not reported.
@@ -410,7 +413,12 @@ func (c *LiveClient) checkUpstream(ctx context.Context) error {
 			return &ErrRateLimited{RetryAfter: retry}
 		}
 	}
-	if c.breaker != nil {
+	if c.breaker != nil && isServiceRead(ctx) {
+		// Its outcome is never observed, so it must not take a half-open breaker's one probe.
+		if c.breaker.State() != BreakerClosed {
+			return ErrUpstreamBreakerOpen
+		}
+	} else if c.breaker != nil {
 		if err := c.breaker.Allow(ctx); err != nil {
 			return err
 		}
@@ -821,6 +829,7 @@ func doGraphQLAt[T any](ctx context.Context, c *LiveClient, url string, req grap
 	}
 	ctx = withUsedSession(ctx, extraHeaders["u-sess"])
 	skipBreaker := bypassBreaker(ctx)
+	unobserved := skipBreaker || isServiceRead(ctx) // the breaker doesn't count it
 	if !skipBreaker {
 		if err := c.checkUpstream(ctx); err != nil {
 			return zero, err
@@ -847,6 +856,9 @@ func doGraphQLAt[T any](ctx context.Context, c *LiveClient, url string, req grap
 		// stamps the error class as a queryable attribute.
 		if c.results != nil {
 			if class, ok := resultClass(ctx, err); ok {
+				if class == ClassUserAction.String() && isServiceRead(ctx) {
+					class = serviceRefusedClass // not a sign that Rivian is refusing sessions, which the auth-failure alert counts
+				}
 				c.results.OnResult(req.OperationName, class)
 				if do, isDO := c.results.(DurationObserver); isDO && !sentAt.IsZero() {
 					do.OnDuration(req.OperationName, time.Since(sentAt))
@@ -860,12 +872,16 @@ func doGraphQLAt[T any](ctx context.Context, c *LiveClient, url string, req grap
 					attribute.String("rivian.error.class", ue.Class.String()),
 					attribute.Int("rivian.http.status", ue.HTTPStatus),
 				)
-				if c.breaker != nil && !skipBreaker {
+				if c.breaker != nil && !unobserved {
 					c.breaker.Observe(ue.Class)
 				}
 			}
-			span.RecordError(err)
-		} else if c.breaker != nil && !skipBreaker {
+			if isServiceRead(ctx) {
+				span.RecordError(errors.New("service read failed")) // the class is set above; never a slice of the answer
+			} else {
+				span.RecordError(err)
+			}
+		} else if c.breaker != nil && !unobserved {
 			// Successful 2xx with no GraphQL errors: closes the
 			// breaker if it was half-open.
 			c.breaker.ObserveSuccess()

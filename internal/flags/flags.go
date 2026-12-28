@@ -333,6 +333,7 @@ type Store struct {
 	rivianReceipts atomic.Pointer[AudienceState]
 	liveDest       atomic.Pointer[AudienceState]
 	servicePrep    atomic.Pointer[AudienceState]
+	serviceTracker atomic.Pointer[AudienceState]
 	inactivePurge  atomic.Pointer[InactivePurgeState]
 	wakeSafety     atomic.Pointer[WakeSafetyState]
 
@@ -401,8 +402,13 @@ func (s *Store) loop(ctx context.Context) {
 // Off (or missing), its routes answer 404 and the page isn't linked.
 const ServicePrepName = "service_prep"
 
+// ServiceTrackerName gates the service tracker (Truck > Service visits: what Rivian returns about requests, visits, warranty and maintenance,
+// read when the page is opened), per user, with the same row shape as ServicePrepName under the name 'service_tracker'. Off (or missing), its
+// route answers 404 and Rivian is never asked. Do not turn it on for anyone but testers before the privacy page names this data.
+const ServiceTrackerName = "service_tracker"
+
 // Tracked is every flag name the Store reads.
-var Tracked = []string{KillSwitchName, TripPlannerEnabledName, SignupCapName, AICallCapName, SleepSafeName, WakeSafetyName, StatementEmailName, DCFCAutoNetworkName, RivianReceiptsName, LiveDestinationName, ServicePrepName, InactiveAccountPurgeName}
+var Tracked = []string{KillSwitchName, TripPlannerEnabledName, SignupCapName, AICallCapName, SleepSafeName, WakeSafetyName, StatementEmailName, DCFCAutoNetworkName, RivianReceiptsName, LiveDestinationName, ServicePrepName, ServiceTrackerName, InactiveAccountPurgeName}
 
 // Decode reads a stored value of a tracked flag the way the running code
 // does: unknown keys are ignored and, when the value doesn't decode at all,
@@ -438,7 +444,7 @@ func Decode(name string, raw []byte) (any, error) {
 			return WakeSafetyState{}, err
 		}
 		return st, nil
-	case StatementEmailName, DCFCAutoNetworkName, RivianReceiptsName, LiveDestinationName, ServicePrepName:
+	case StatementEmailName, DCFCAutoNetworkName, RivianReceiptsName, LiveDestinationName, ServicePrepName, ServiceTrackerName:
 		var st AudienceState
 		if err := dec(&st); err != nil {
 			return AudienceState{}, err
@@ -501,6 +507,7 @@ func (s *Store) refresh(ctx context.Context) error {
 	rivianReceipts := AudienceState{}
 	liveDest := AudienceState{}
 	servicePrep := AudienceState{}
+	serviceTracker := AudienceState{}
 	inactivePurge := InactivePurgeState{}
 	wakeSafety := WakeSafetyState{}
 	for rows.Next() {
@@ -552,6 +559,8 @@ func (s *Store) refresh(ctx context.Context) error {
 				liveDest = st
 			case ServicePrepName:
 				servicePrep = st
+			case ServiceTrackerName:
+				serviceTracker = st
 			}
 		}
 	}
@@ -568,6 +577,7 @@ func (s *Store) refresh(ctx context.Context) error {
 	s.rivianReceipts.Store(&rivianReceipts)
 	s.liveDest.Store(&liveDest)
 	s.servicePrep.Store(&servicePrep)
+	s.serviceTracker.Store(&serviceTracker)
 	s.inactivePurge.Store(&inactivePurge)
 	s.wakeSafety.Store(&wakeSafety)
 	return nil
@@ -630,6 +640,18 @@ func (s *Store) ServicePrep() AudienceState {
 		return AudienceState{}
 	}
 	p := s.servicePrep.Load()
+	if p == nil {
+		return AudienceState{}
+	}
+	return *p
+}
+
+// ServiceTracker returns the cached per-user service-tracker flag (Enabled(userID)). Lock-free; off when the row is missing.
+func (s *Store) ServiceTracker() AudienceState {
+	if s == nil {
+		return AudienceState{}
+	}
+	p := s.serviceTracker.Load()
 	if p == nil {
 		return AudienceState{}
 	}

@@ -298,6 +298,26 @@ func TestForwardRunnerOTANotesGroupGuard(t *testing.T) {
 	}
 }
 
+// service_info has the same guard, and an owner without a client that can read it answers a failure kind, never a made-up empty page.
+func TestForwardRunnerServiceInfoGroupGuard(t *testing.T) {
+	store, err := leases.NewStore(new(sql.DB), "pod-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.SetVehicleGroups(map[string]string{"v-fake-1": "grp-1"})
+	r := &forwardRunner{store: store, accounts: oneAcctRegistry{&stateAcct{}}, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	const user = "11111111-2222-3333-4444-555555555555"
+	for _, tc := range []struct {
+		vehicle, group string
+		status         int
+	}{{"v-fake-1", "grp-2", 404}, {"v-fake-9", "grp-1", 404}, {"v-fake-1", "grp-1", 502}} {
+		res, err := r.Run(context.Background(), forward.KindServiceInfo, user, tc.group, &forward.ServiceInfoArgs{VehicleID: tc.vehicle})
+		if err != nil || res.Status != tc.status {
+			t.Errorf("%s in %s: %d %v, want %d", tc.vehicle, tc.group, res.Status, err, tc.status)
+		}
+	}
+}
+
 type nilAcctRegistry struct{}
 
 func (nilAcctRegistry) For(uuid.UUID) rivian.Account { return nil }

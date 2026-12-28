@@ -579,7 +579,7 @@ func New() *Metrics {
 			// `op` is the GraphQL operation name (e.g. login,
 			// vehicleState, currentUser), `class` is from
 			// internal/rivian/errclass: success / transient / outage /
-			// rate_limited / user_action / unknown.
+			// rate_limited / user_action / unknown, or service_refused.
 			[]string{"op", "class"},
 		),
 		SubscriptionLeases: prometheus.NewGauge(
@@ -1686,9 +1686,9 @@ var SessionDecryptSites = []string{"boot_sweep", "lazy_restore", "rehydrate", "f
 var TakeoverClasses = []string{"dial", "seed", "features"}
 
 // RivianPermitOps are the label values of rivolt_rivian_unpermitted_total; rivian.PermitOps must list the same (a test in cmd/rivolt).
-var RivianPermitOps = []string{"__Introspect", "ChargerDetails", "CreateCSRFToken", "GetChargingSchedule", "GetChargingSessionStatusByVehicleId", "GetCompletedSessionSummaries", "GetDetailedSessionInfoByTxnId",
-	"getOTAUpdateDetails", "getUserInfo", "getVehicleImages", "GetVehicleState", "IntrospectEnum", "IntrospectInput", "Login",
-	"LoginWithOTP", "planTripWithMultiStop", "planTripWithMultiStopV2", "Probe", "SupportedFeatures", "ws_dial", "other"}
+var RivianPermitOps = []string{"__Introspect", "ChargerDetails", "CreateCSRFToken", "GetChargingSchedule", "GetChargingSessionStatusByVehicleId", "GetCompletedSessionSummaries", "GetActiveRequests", "GetDetailedSessionInfoByTxnId",
+	"getAppointments", "getOTAUpdateDetails", "getUserInfo", "getVehicleImages", "GetVehicleState", "IntrospectEnum", "IntrospectInput", "Login",
+	"LoginWithOTP", "planTripWithMultiStop", "planTripWithMultiStopV2", "Probe", "QueryByWorkOrderId", "SupportedFeatures", "VehiclesAndEnrollments", "warrantyPolicyFromSAP", "ws_dial", "other"}
 
 // RivianWSReconnectReasons are the label values of rivolt_rivian_ws_reconnects_total; rivian.WSReconnectReasons must list the same (a test in cmd/rivolt).
 var RivianWSReconnectReasons = []string{"nudge", "watchdog", "no_frames", "error", "clean", "lease"}

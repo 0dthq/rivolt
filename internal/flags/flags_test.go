@@ -36,6 +36,9 @@ func TestAudienceState_Enabled(t *testing.T) {
 	if nilStore.ServicePrep().Enabled(a) {
 		t.Error("nil store must keep service_prep off")
 	}
+	if nilStore.ServiceTracker().Enabled(a) {
+		t.Error("nil store must keep service_tracker off")
+	}
 }
 
 func TestVehicleSetCovers(t *testing.T) {

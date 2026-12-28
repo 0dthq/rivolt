@@ -1,13 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
-import { VehiclePicker } from "../components/VehiclePicker";
-import { LockedVehicleNotice } from "../components/LockedVehicle";
-import { Card, ErrorBox, PageHeader, Spinner, Toggle } from "../components/ui";
+import { ServiceShell } from "../components/ServiceShell";
+import { Card, ErrorBox, Spinner, Toggle } from "../components/ui";
 import { ApiError, backend } from "../lib/api";
 import { displayTimeZone } from "../lib/format";
 import { MI_PER_KM, usePreferences } from "../lib/preferences";
-import { useSelectedVehicle } from "../lib/selectedVehicle";
 import { softwareInfo } from "../lib/truckHealth";
 import { imageBlob, paintImage, serviceImages, type ServiceImage } from "../lib/serviceImages";
 import { dayText, hintOf, NOT_A_DIAGNOSIS, placeText, reportText, stopLines, workedText, zoneText, type ProblemStop, type ReportTruck } from "../lib/serviceReport";
@@ -39,37 +36,10 @@ function save(blob: Blob, name: string) {
 // Truck > Service report: the charging problems in the stored history, which of them go in, and the report as text and pictures. The owner sends
 // it themselves in Rivian's app; nothing here talks to Rivian.
 export default function ServiceReportPage() {
-  const enabled = useQuery({ queryKey: ["service", "enabled"], queryFn: () => backend.serviceEnabled(), staleTime: 5 * 60_000, retry: 1 });
-  const vehicles = useQuery({ queryKey: ["rivian", "vehicles"], queryFn: () => backend.vehicles(), staleTime: 5 * 60_000, retry: 1 });
-  const { selectedID, select } = useSelectedVehicle(vehicles.data);
-  const vehicle = vehicles.data?.find((v) => v.id === selectedID);
-  const on = enabled.data?.prep === true;
-
-  const header = (
-    <>
-      <Link to="/truck" className="text-sm text-neutral-400 hover:text-neutral-200">
-        ← Truck
-      </Link>
-      <PageHeader
-        title="Service report"
-        subtitle="Your charging problems, ready for a service advisor"
-        wrap
-        actions={on ? <VehiclePicker vehicles={vehicles.data ?? []} selectedID={selectedID} onChange={select} /> : undefined}
-      />
-    </>
-  );
-  let body;
-  if (enabled.isLoading || (on && vehicles.isLoading)) body = <Spinner />;
-  else if (enabled.isError || vehicles.isError) body = <ErrorBox title="Couldn't load this page" detail="Try again in a moment." />;
-  else if (!on) body = <p className="text-sm text-neutral-400">This page isn't available on your account.</p>;
-  else if (!selectedID) body = <p className="text-sm text-neutral-400">Connect your Rivian to see its charging history here.</p>;
-  else if (vehicle?.pro_locked) body = <LockedVehicleNotice name={vehicle.name || undefined} />;
-  else body = <Report key={selectedID} vehicleID={selectedID} />;
   return (
-    <div className="space-y-4" data-service-report>
-      {header}
-      {body}
-    </div>
+    <ServiceShell part="prep" title="Service report" subtitle="Your charging problems, ready for a service advisor" connect="Connect your Rivian to see its charging history here.">
+      {(vehicleID) => <Report key={vehicleID} vehicleID={vehicleID} />}
+    </ServiceShell>
   );
 }
 

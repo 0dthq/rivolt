@@ -108,6 +108,9 @@ var Entries = []Entry{
 	{Name: flags.ServicePrepName, Label: "Service report", Group: "Features", Affects: "users", Risk: RiskNormal, Shape: ShapeAudience, Editable: true,
 		Description: "Users who can turn their charging problems into a report for a service visit. Stored data only, no upstream calls.",
 		validate:    audience, summary: audienceSummary},
+	{Name: flags.ServiceTrackerName, Label: "Service visits", Group: "Features", Affects: "users", Risk: RiskNormal, Shape: ShapeAudience, Editable: true,
+		Description: "Users who can see their Rivian service requests, visits, warranty and maintenance. Read from Rivian when the page is opened, never stored.",
+		validate:    audience, summary: audienceSummary},
 
 	{Name: flags.DCFCAutoNetworkName, Label: "DC fast charge network detection", Group: "Features", Affects: "users", Risk: RiskNormal, Shape: ShapeAudience, Editable: true,
 		Description: "Detects the network of a DC fast charge and asks the user to confirm it.",

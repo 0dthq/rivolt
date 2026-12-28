@@ -60,6 +60,7 @@ var routeClasses = map[string]windowClass{
 	"GET /api/statement-email/preview":            {"windowed", "also limited to a free account's primary vehicle, by the same statementScope the email job uses, so the preview is the email"},
 	"GET /api/samples":                            {"windowed", ""},
 	"GET /api/service-prep/{vehicleID}":           {"windowed", "charging problems of the last 12 months, cut to the free window"},
+	"GET /api/service-tracker/{vehicleID}":        {"windowed", "Rivian's own service data as it is now; the charging problems compared around a visit are cut to the free window"},
 	"GET /api/service/enabled":                    {"exempt", "which parts of the service page are on; no history"},
 	"GET /api/sleep-activity":                     {"windowed", ""},
 	"GET /api/insights/efficiency":                {"windowed", ""},

@@ -1,4 +1,5 @@
 import type { ChargeProblems } from "./serviceReport";
+import type { ServiceTracker } from "./serviceTracker";
 import type { LiveDestination } from "./liveDestination";
 import type { OffpeakSchedule } from "./offpeak";
 // Minimal API client for the Rivolt Go backend.
@@ -1621,18 +1622,21 @@ export const backend = {
     }
   },
   // Which parts of the service page this account has. An older server (404) has none.
-  serviceEnabled: async (): Promise<{ prep: boolean }> => {
-    if (inDemo()) return { prep: false };
+  serviceEnabled: async (): Promise<{ prep: boolean; tracker: boolean }> => {
+    if (inDemo()) return { prep: false, tracker: false };
     try {
-      const r = await api.get<{ prep?: boolean }>("/api/service/enabled");
-      return { prep: r?.prep === true };
+      const r = await api.get<{ prep?: boolean; tracker?: boolean }>("/api/service/enabled");
+      return { prep: r?.prep === true, tracker: r?.tracker === true };
     } catch (e) {
-      if (e instanceof ApiError && e.status === 404) return { prep: false };
+      if (e instanceof ApiError && e.status === 404) return { prep: false, tracker: false };
       throw e;
     }
   },
   chargeProblems: (vehicleID: string, tz: string): Promise<ChargeProblems> =>
     api.get<ChargeProblems>(`/api/service-prep/${encodeURIComponent(vehicleID)}?tz=${encodeURIComponent(tz)}`),
+  // Asks Rivian, so call it only for a page that is open; refresh skips the server's held answer.
+  serviceTracker: (vehicleID: string, refresh = false): Promise<ServiceTracker> =>
+    api.get<ServiceTracker>(`/api/service-tracker/${encodeURIComponent(vehicleID)}${refresh ? "?refresh=1" : ""}`),
   rivianStatus: async (): Promise<RivianStatus> => {
     if (inDemo()) return { enabled: false, authenticated: false, mfa_pending: false };
     return api.get<RivianStatus>("/api/settings/rivian/");
