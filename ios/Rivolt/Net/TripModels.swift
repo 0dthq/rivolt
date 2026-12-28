@@ -206,6 +206,17 @@ struct TripMultiday: Decodable, Equatable {
         var capped: Bool?
     }
 
+    /// The fast charger the plan names for when the night's own does not work.
+    struct OvernightBackup: Decodable, Equatable {
+        struct Charger: Decodable, Equatable {
+            var name: String?
+            var lat: Double?
+            var lon: Double?
+        }
+
+        var charger: Charger?
+    }
+
     struct Day: Decodable, Equatable, Identifiable {
         var index: Int
         var plan: TripPlan
@@ -218,6 +229,7 @@ struct TripMultiday: Decodable, Equatable {
         var destinationReached: Bool?
         var socBelowLimit: Bool?
         var overnight: Overnight?
+        var overnightBackup: OvernightBackup?
         /// The day's fast-charging cost estimate, with a price per stop.
         var costs: [TripCost]?
         /// The IANA zone where this day ends.
