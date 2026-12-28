@@ -1,5 +1,6 @@
 // The share card of a whole trip (design key whole_trip): the receipt image, with planned and actual time and arrival charge per day. It names no
-// place and carries no trip or plan name, map or coordinate; distances are rounded to 5 and times to 5 minutes, as on the trip receipt.
+// place and carries no trip or plan name, map or coordinate; distances are rounded to 5 and times to 5 minutes, as on the trip receipt. The total is
+// the sum of the days as shown, so the card adds up.
 import type { DistanceUnit } from "./preferences";
 import { hmin, type ReceiptLine, type ReceiptModel } from "./tripReceipt";
 import { tripDates, type CostView, type WholeTrip, type WholeTripPlan } from "./wholeTrip";
@@ -7,10 +8,8 @@ import { tripDates, type CostView, type WholeTrip, type WholeTripPlan } from "./
 export const TRIP_CARD_FILE = "rivolt-road-trip.png";
 export const TRIP_CARD_SAYS = "The image shows the trip's dates, distances, and the planned and actual time and arrival charge of each day with a confirmed plan. It has no places and no map. Distances and times are rounded.";
 
-const near5 = (miles: number, unit: DistanceUnit) => {
-  const v = unit === "mi" ? miles : miles * 1.609344;
-  return v > 0 && v < 2.5 ? `< 5 ${unit}` : `${(Math.round(v / 5) * 5).toLocaleString()} ${unit}`;
-};
+const to5 = (miles: number, unit: DistanceUnit) => Math.round((unit === "mi" ? miles : miles * 1.609344) / 5) * 5;
+const said = (v: number, unit: DistanceUnit) => (v === 0 ? `< 5 ${unit}` : `${v.toLocaleString()} ${unit}`);
 const time = (min: number) => hmin(Math.round(min / 5) * 300);
 const pct = (v: number) => `${Math.round(v)}%`;
 
@@ -33,7 +32,7 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
     const sub = d.plan_status === "none" ? "No plan saved" : d.plan_status === "continues" && legShown ? "Part of the plan above" : "";
     if (d.plan_status !== "continues") legShown = plans.length > 0;
     compared ||= plans.length > 0;
-    return [{ title: `DAY ${i + 1}`, right: near5(d.miles, o.unit), sub, subRight: "" }, ...plans];
+    return [{ title: `DAY ${i + 1}`, right: said(to5(d.miles, o.unit), o.unit), sub, subRight: "" }, ...plans];
   });
   const totals = [{ label: "Energy used", value: `${Math.round(t.trip.kwh_used)} kWh` }];
   if (t.charging_min > 0) totals.push({ label: "Charging time", value: time(t.charging_min) });
@@ -47,7 +46,7 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
     lines,
     totals,
     cost: o.includeCost && o.cost.text ? { label: `${o.cost.complete ? "Charging cost" : "Priced charges"}${estimate}`, value: o.cost.text } : null,
-    big: [near5(t.trip.miles, o.unit), `${n} ${n === 1 ? "day" : "days"}`],
+    big: [said(t.days.reduce((sum, d) => sum + to5(d.miles, o.unit), 0), o.unit), `${n} ${n === 1 ? "day" : "days"}`],
     footer: ["Recorded with Rivolt · rivolt.dev", "Not affiliated with Rivian."],
   };
 }

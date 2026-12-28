@@ -33,7 +33,7 @@ const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { h
 
 // OvernightRow is the night between two days: where, when you get in, and what
 // the charger adds. The next day's card starts from it.
-export function OvernightRow({ day, stay }: { day: TripPlanMultidayDay; stay?: StayChoice }) {
+export function OvernightRow({ day, stay, needsAdapter }: { day: TripPlanMultidayDay; stay?: StayChoice; needsAdapter: boolean }) {
   const { distanceUnit } = usePreferences();
   const o = day.overnight;
   if (!o) return null;
@@ -65,7 +65,7 @@ export function OvernightRow({ day, stay }: { day: TripPlanMultidayDay; stay?: S
           )}
         </div>
         {day.overnight_backup && kw > 0 && (
-          <div data-overnight-backup className="text-xs text-amber-400">{overnightBackupLine(day.overnight_backup, (km) => formatDistance(km, distanceUnit))}</div>
+          <div data-overnight-backup className="text-xs text-amber-400">{overnightBackupLine(day.overnight_backup, (km) => formatDistance(km, distanceUnit), needsAdapter)}</div>
         )}
       </div>
     </div>
@@ -83,6 +83,7 @@ export function MultidayResult({
   departureAt,
   onAddOvernight,
   stays,
+  needsAdapter = true,
   replan,
 }: {
   response: TripPlanMultidayResponse;
@@ -92,6 +93,8 @@ export function MultidayResult({
   onAddOvernight?: OvernightAdder;
   // What each night's stop has (by the stop's name), from the planner: the hookup the user chose.
   stays?: Record<string, StayChoice>;
+  // Whether the truck needs an adapter at a Tesla connector (vehicleNeedsTeslaAdapter).
+  needsAdapter?: boolean;
   // Set when the days from `fromDay` on were planned from the truck's position.
   replan?: { fromDay: number; position: FromPosition; mid: boolean };
 }) {
@@ -236,7 +239,7 @@ export function MultidayResult({
                 )}
               </div>
               {r && !d.overnight && <OvernightSuggestions route={r} day={d.index} onUse={onAddOvernight} />}
-              <OvernightRow day={d} stay={d.overnight?.name ? stays?.[d.overnight.name] : undefined} />
+              <OvernightRow day={d} stay={d.overnight?.name ? stays?.[d.overnight.name] : undefined} needsAdapter={needsAdapter} />
             </div>
           );
         })}
