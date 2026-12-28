@@ -69,6 +69,8 @@ export async function renderShareBasemap(segments: string[], w: number, h: numbe
     const status = (e as unknown as { error?: { status?: number } }).error?.status;
     // A tile the archive does not hold (404) is empty land or sea; anything else is a read that failed.
     if (status !== 404) failed = true;
+    // "idle" is only said while a frame is drawn, and a refused archive draws none: without this the wait below runs to its limit.
+    map.triggerRepaint();
   });
   try {
     await new Promise<void>((resolve, reject) => {
