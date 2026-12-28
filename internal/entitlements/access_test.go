@@ -9,16 +9,16 @@ import (
 const dayD = 24 * time.Hour
 
 func TestParsePolicy(t *testing.T) {
-	p, err := ParsePolicy("", "", "")
-	if err != nil || p.On() || p.Trial != 30*dayD || p.Grace != 7*dayD {
+	p, err := ParsePolicy("", "", "", "")
+	if err != nil || p.On() || p.Trial != 30*dayD || p.Grace != 7*dayD || !p.FreeYearEnd.Equal(time.Date(2027, 12, 28, 23, 59, 59, 0, time.UTC)) {
 		t.Fatalf("unset: %+v %v, want off with 30 and 7 days", p, err)
 	}
-	p, err = ParsePolicy("2026-12-20T10:00:00-06:00", "14", "3")
-	if err != nil || !p.On() || p.From != time.Date(2026, 12, 20, 16, 0, 0, 0, time.UTC) || p.Trial != 14*dayD || p.Grace != 3*dayD {
+	p, err = ParsePolicy("2026-12-20T10:00:00-06:00", "14", "3", "2027-03-01T06:00:00-06:00")
+	if err != nil || !p.On() || p.From != time.Date(2026, 12, 20, 16, 0, 0, 0, time.UTC) || p.Trial != 14*dayD || p.Grace != 3*dayD || !p.FreeYearEnd.Equal(time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)) {
 		t.Fatalf("set: %+v %v", p, err)
 	}
-	for _, c := range [][3]string{{"tomorrow", "", ""}, {"", "0", ""}, {"", "91", ""}, {"", "", "x"}, {"", "", "-1"}} {
-		if _, err := ParsePolicy(c[0], c[1], c[2]); err == nil || !strings.Contains(err.Error(), "RIVOLT_") {
+	for _, c := range [][4]string{{"tomorrow"}, {"", "0"}, {"", "91"}, {"", "", "x"}, {"", "", "-1"}, {"", "", "", "2027-12-28"}} {
+		if _, err := ParsePolicy(c[0], c[1], c[2], c[3]); err == nil || !strings.Contains(err.Error(), "RIVOLT_") {
 			t.Errorf("%v: err = %v, want a refusal naming the setting", c, err)
 		}
 	}
@@ -35,13 +35,23 @@ type accessCase struct {
 	graceTo time.Time
 }
 
-// accessCases are the cases for a policy switching at S with a 30-day trial and a 7-day grace.
+// casePolicy is the policy the cases are for: switching at S, a 30-day trial, a 7-day grace, and a free year that ends 377 days after S.
+func casePolicy(S time.Time) Policy {
+	return Policy{From: S, Trial: 30 * dayD, Grace: 7 * dayD, FreeYearEnd: S.Add(377 * dayD)}
+}
+
+// accessCases are the cases for casePolicy(S).
 func accessCases(S time.Time) []accessCase {
 	before, after := S.Add(-dayD), S.Add(dayD)
 	truck := after.Add(2 * dayD) // first truck
 	trialEnd := truck.Add(30 * dayD)
 	founding := func(end time.Time) Row { return Row{Source: SourceFounding, Status: StatusActive, PeriodEnd: &end} }
 	stripe := func(end time.Time) Row { return Row{Source: SourceStripe, Status: StatusActive, PeriodEnd: &end} }
+	yearEnd := casePolicy(S).FreeYearEnd
+	grant := func(end time.Time) Row { return Row{Source: SourceGrant, Status: StatusActive, PeriodEnd: &end} }
+	revoked := func(end, at time.Time) Row {
+		return Row{Source: SourceGrant, Status: StatusEnded, PeriodEnd: &end, UpdatedAt: at}
+	}
 	return []accessCase{
 		{"model off is no phase", nil, after, truck, trialEnd, "", time.Time{}},
 		{"grandfathered free", nil, before, time.Time{}, trialEnd.Add(100 * dayD), PhaseFree, time.Time{}},
@@ -91,6 +101,25 @@ func accessCases(S time.Time) []accessCase {
 		{"an ended row updated after its period end stops at that end", []Row{{Source: SourceStripe, Status: StatusEnded, PeriodEnd: ptr(trialEnd.Add(40 * dayD)), UpdatedAt: trialEnd.Add(45 * dayD)}}, after, truck, trialEnd.Add(47*dayD - time.Second), PhaseGrace, trialEnd.Add(47 * dayD)},
 		{"two trucks: the first one starts the trial", nil, after, truck, trialEnd.Add(-dayD), PhaseTrial, time.Time{}},
 		{"founding who subscribed keeps going", []Row{founding(S.Add(300 * dayD)), stripe(S.Add(500 * dayD))}, before, time.Time{}, S.Add(400 * dayD), PhasePro, time.Time{}},
+		{"free year running", []Row{grant(yearEnd)}, before, time.Time{}, S.Add(100 * dayD), PhasePro, time.Time{}},
+		{"free year: last second", []Row{grant(yearEnd)}, before, time.Time{}, yearEnd.Add(-time.Second), PhasePro, time.Time{}},
+		{"free year: the end instant is grace", []Row{grant(yearEnd)}, before, time.Time{}, yearEnd, PhaseGrace, yearEnd.Add(7 * dayD)},
+		{"free year: grace, last second", []Row{grant(yearEnd)}, before, time.Time{}, yearEnd.Add(7*dayD - time.Second), PhaseGrace, yearEnd.Add(7 * dayD)},
+		{"free year: grace over, paused", []Row{grant(yearEnd)}, before, time.Time{}, yearEnd.Add(7 * dayD), PhasePaused, time.Time{}},
+		{"free year of an account created the second before the switch: paused after its grace", []Row{grant(yearEnd)}, S.Add(-time.Second), time.Time{}, yearEnd.Add(7 * dayD), PhasePaused, time.Time{}},
+		{"older account with no grant row, after the free year: free", nil, before, time.Time{}, yearEnd.Add(100 * dayD), PhaseFree, time.Time{}},
+		{"grant ending a second before the free-year end (creator program): free", []Row{grant(yearEnd.Add(-time.Second))}, before, time.Time{}, yearEnd.Add(100 * dayD), PhaseFree, time.Time{}},
+		{"free year extended past its end: still Pro on the free-year end", []Row{grant(yearEnd.Add(20 * dayD))}, before, time.Time{}, yearEnd.Add(10 * dayD), PhasePro, time.Time{}},
+		{"free year extended: grace from its own end", []Row{grant(yearEnd.Add(20 * dayD))}, before, time.Time{}, yearEnd.Add(20 * dayD), PhaseGrace, yearEnd.Add(27 * dayD)},
+		{"free year revoked early: free at once", []Row{revoked(yearEnd, S.Add(20*dayD))}, before, time.Time{}, S.Add(21 * dayD), PhaseFree, time.Time{}},
+		{"free year revoked early: still free after the year", []Row{revoked(yearEnd, S.Add(20*dayD))}, before, time.Time{}, yearEnd.Add(100 * dayD), PhaseFree, time.Time{}},
+		{"free year revoked, its row touched after the year: still free", []Row{revoked(yearEnd, yearEnd.Add(50*dayD))}, before, time.Time{}, yearEnd.Add(100 * dayD), PhaseFree, time.Time{}},
+		{"grant with no end on an older account: Pro", []Row{{Source: SourceGrant, Status: StatusActive}}, before, time.Time{}, yearEnd.Add(100 * dayD), PhasePro, time.Time{}},
+		{"free year, subscribed and cancelled inside it: Pro by the grant", []Row{grant(yearEnd), {Source: SourceStripe, Status: StatusEnded, PeriodEnd: ptr(S.Add(60 * dayD)), UpdatedAt: S.Add(60 * dayD)}}, before, time.Time{}, S.Add(80 * dayD), PhasePro, time.Time{}},
+		{"free year, subscribed in it: Pro after it", []Row{grant(yearEnd), stripe(yearEnd.Add(90 * dayD))}, before, time.Time{}, yearEnd.Add(50 * dayD), PhasePro, time.Time{}},
+		{"free year, subscription ended later: grace from the subscription", []Row{grant(yearEnd), stripe(yearEnd.Add(90 * dayD))}, before, time.Time{}, yearEnd.Add(92 * dayD), PhaseGrace, yearEnd.Add(97 * dayD)},
+		{"free year, subscription ended later: paused after its grace", []Row{grant(yearEnd), stripe(yearEnd.Add(90 * dayD))}, before, time.Time{}, yearEnd.Add(97 * dayD), PhasePaused, time.Time{}},
+		{"older subscriber with no grant who cancels after the free year: free", []Row{stripe(yearEnd.Add(90 * dayD))}, before, time.Time{}, yearEnd.Add(91 * dayD), PhaseFree, time.Time{}},
 		{"founding revoked early: grace from the revoke", []Row{{Source: SourceFounding, Status: StatusEnded, UpdatedAt: S.Add(10 * dayD)}}, before, time.Time{}, S.Add(12 * dayD), PhaseGrace, S.Add(17 * dayD)},
 	}
 }
@@ -98,7 +127,7 @@ func accessCases(S time.Time) []accessCase {
 // Every group in every phase, at the clock's edges.
 func TestAccessFor(t *testing.T) {
 	S := t0
-	p := Policy{From: S, Trial: 30 * dayD, Grace: 7 * dayD}
+	p := casePolicy(S)
 	for _, c := range accessCases(S) {
 		pol := p
 		if c.name == "model off is no phase" {
@@ -163,7 +192,7 @@ func ptr(t time.Time) *time.Time { return &t }
 
 // The switch instant is held to the microsecond, the precision Postgres keeps, so the Go and SQL sides cannot disagree on the instant itself.
 func TestParsePolicyTruncatesToMicroseconds(t *testing.T) {
-	p, err := ParsePolicy("2026-12-20T16:00:00.123456789Z", "", "")
+	p, err := ParsePolicy("2026-12-20T16:00:00.123456789Z", "", "", "")
 	if err != nil || p.From.Nanosecond() != 123456000 {
 		t.Fatalf("%v %v", p.From, err)
 	}
@@ -172,7 +201,7 @@ func TestParsePolicyTruncatesToMicroseconds(t *testing.T) {
 // PausedSince is set exactly for the paused cases, and says when the grace (or a paid row's own grace) ran out.
 func TestPausedSince(t *testing.T) {
 	S := t0
-	p := Policy{From: S, Trial: 30 * dayD, Grace: 7 * dayD}
+	p := casePolicy(S)
 	for _, c := range accessCases(S) {
 		pol := p
 		if c.name == "model off is no phase" {
@@ -215,5 +244,61 @@ func TestPausedSince(t *testing.T) {
 	fEnd := S.Add(300 * dayD)
 	if since, ok := p.PausedSince([]Row{{Source: SourceFounding, Status: StatusActive, PeriodEnd: &fEnd}}, S.Add(-dayD), fEnd.Add(10*dayD)); !ok || !since.Equal(fEnd.Add(7*dayD)) {
 		t.Errorf("founding: %v %v", since, ok)
+	}
+}
+
+// No row an account created before the switch can have pauses it before the free year and its grace are over, and none without an active grant
+// that ran to the free-year end ever does: every grant and subscription shape, at every day and at the edges of the clock.
+func TestOlderAccountIsNeverPausedEarly(t *testing.T) {
+	S := t0
+	p := casePolicy(S)
+	end := p.FreeYearEnd
+	created := S.Add(-dayD)
+	var rows []Row
+	for _, src := range []string{SourceGrant, SourceStripe, SourceApple, SourceTrial} {
+		for _, status := range []string{StatusActive, StatusPastDue, StatusEnded} {
+			for _, e := range []*time.Time{nil, ptr(S.Add(10 * dayD)), ptr(end.Add(-time.Second)), ptr(end), ptr(end.Add(40 * dayD))} {
+				for _, up := range []time.Time{{}, S.Add(5 * dayD), end.Add(60 * dayD)} {
+					rows = append(rows, Row{Source: src, Status: status, PeriodEnd: e, UpdatedAt: up})
+				}
+			}
+		}
+	}
+	clocks := []time.Time{end.Add(-time.Second), end, end.Add(p.Grace - time.Second), end.Add(p.Grace), end.Add(400 * dayD)}
+	for d := 0; d < 384; d += 7 {
+		clocks = append(clocks, S.Add(time.Duration(d)*dayD))
+	}
+	sets := [][]Row{nil}
+	for i, a := range rows {
+		sets = append(sets, []Row{a})
+		for _, b := range rows[i+1:] {
+			if a.Source != b.Source { // one row per source
+				sets = append(sets, []Row{a, b})
+			}
+		}
+	}
+	paused := 0
+	for _, set := range sets {
+		full := false
+		for _, r := range set {
+			full = full || (r.Source == SourceGrant && r.Status == StatusActive && r.PeriodEnd != nil && !r.PeriodEnd.Before(end))
+		}
+		for _, now := range clocks {
+			if p.AccessFor(set, created, now).Phase != PhasePaused {
+				continue
+			}
+			paused++
+			if !full || now.Before(end.Add(p.Grace)) {
+				t.Fatalf("paused at %v (free year ends %v): %+v", now, end, set)
+			}
+		}
+	}
+	if paused == 0 {
+		t.Error("no case paused: the test looked at nothing")
+	}
+	// A policy with no free-year end pauses none of them.
+	p.FreeYearEnd = time.Time{}
+	if got := p.AccessFor([]Row{{Source: SourceGrant, Status: StatusActive, PeriodEnd: &end}}, created, end.Add(400*dayD)).Phase; got != PhaseFree {
+		t.Errorf("no free-year end: %q, want free", got)
 	}
 }

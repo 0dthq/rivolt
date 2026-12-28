@@ -46,7 +46,7 @@ func (a *noticesAPI) list(uid uuid.UUID, w http.ResponseWriter, r *http.Request)
 		switch n.Kind {
 		case launchnotice.Kind:
 			t = launchnotice.RenderInApp(n.Params)
-		case launchnotice.KindFoundingEnd:
+		case launchnotice.KindFoundingEnd, launchnotice.KindFreeYearEnd:
 			var fp launchnotice.FoundingParams
 			if json.Unmarshal(n.Raw, &fp) != nil {
 				continue

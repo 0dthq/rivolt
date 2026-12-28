@@ -143,7 +143,7 @@ export function planCardCopy(state: PlanState): { title: string; line: string; a
         return {
           title: `Rivolt Pro, free until ${planDate(state.periodEnd) || "the end of the year"}`,
           line: "Yours at no charge for the first year; no card, nothing is charged. We'll email you at least 30 days before it ends.",
-          action: "See what free keeps",
+          action: "See Pro",
         };
       // A grant from the operator: free until its date, and no email comes before it ends (the founding line's promise is not made here).
       if (state.periodEnd && planDate(state.periodEnd))

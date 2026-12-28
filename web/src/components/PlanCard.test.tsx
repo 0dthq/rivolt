@@ -92,6 +92,15 @@ describe("PlanCard, PlanNotice and ProLimitNotice, against the server's fixtures
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  it("shows an older account's free year with its date and no card, whatever the reader's time zone", async () => {
+    const year = { ...founding, plan_source: "grant", plan_phase: "pro", plan_period_end: "2027-12-28T23:59:59Z", plan_period_end_date: "2027-12-28" };
+    const { container } = renderWith(year, <PlanCard />);
+    expect(await screen.findByText("Rivolt Pro, free until December 28, 2027")).toBeInTheDocument();
+    expect(screen.getByText(/Yours at no charge until then; no card, nothing is charged\./)).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/free tier|free plan|trial|See Pro/i);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("explains a lapse: nothing deleted, the export stays, and the banner can be dismissed once", async () => {
     renderWith(lapsed, <><PlanCard /><PlanNotice /></>);
     expect((await screen.findAllByText(/Nothing is deleted; older history stays stored and is in your export any time \(Settings → Data\)/)).length).toBe(2);

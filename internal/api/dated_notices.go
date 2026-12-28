@@ -18,8 +18,9 @@ import (
 // startDatedNoticeJob runs the dated Pro notices hourly for the life of the process: the founding-year-end notice (at least 30 days before
 // each founding year ends; a year found under 30 days from its end is extended to 30 days from now, counted as late) and, once a source
 // is wired by the billing item, the yearly-renewal reminder. Safe on every replica: the claim is a database row, and a year is extended
-// in the same transaction that claims its email. Service notices: they ignore engagement settings. Nothing happens until an account has a
-// founding row, so a self-hosted install (no billing, no founding grants) never sends anything. The same hourly run sends the Pro-only
+// in the same transaction that claims its email. The same job notices the free year of the accounts created before the Pro-only switch (a grant
+// row, only with the model on). Service notices: they ignore engagement settings. Nothing happens until an account has a
+// founding row or a free year that ends soon, so a self-hosted install (no billing, no founding grants) never sends anything. The same hourly run sends the Pro-only
 // model's trial-ending and paused emails (internal/billingmail, PlanJob), which do nothing while the model is off.
 func startDatedNoticeJob(d Deps) {
 	skip := map[uuid.UUID]bool{demo.UserID(): true}
@@ -32,7 +33,7 @@ func startDatedNoticeJob(d Deps) {
 		}
 	}
 	founding := &launchnotice.DatedJob{
-		Store: launchnotice.PGDated{DB: d.SystemDB}, Mailer: d.Email, Logger: d.Logger, Skip: skip, Observe: observe,
+		Store: launchnotice.PGDated{DB: d.SystemDB, Policy: d.Entitlements.ModelPolicy()}, Mailer: d.Email, Logger: d.Logger, Skip: skip, Observe: observe,
 		OnExtend: func(uid uuid.UUID) {
 			if d.Entitlements != nil {
 				d.Entitlements.Invalidate(uid)

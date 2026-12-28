@@ -380,3 +380,40 @@ func TestFoundingNoticeRefusedRecipientIsFinal(t *testing.T) {
 		}
 	}
 }
+
+// The free year of an older account: the same notice under its own kind and email key, the same rules after it, and no founding words.
+func TestFreeYearNotice(t *testing.T) {
+	p := FoundingParams{End: "2027-12-28", FreeYear: true}
+	f := &fakeDated{
+		cands: []FoundingCandidate{{Kind: KindFreeYearEnd, UserID: idA, Email: "a@example.test", Verified: true, End: day("2027-12-28")}},
+		prep:  map[uuid.UUID]Prepared{idA: {Params: p, Claimed: true}},
+		sent:  map[uuid.UUID]bool{},
+	}
+	m := &recMail{}
+	j, seen := datedJob(f, m)
+	if st, err := j.RunOnce(context.Background()); err != nil || st.Sent != 1 {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if got := m.msgs[0]; got.IdempotencyKey != "free-year-end-"+idA.String() || got.Subject != "Your free year of Rivolt Pro ends on December 28, 2027" {
+		t.Errorf("key %q, subject %q", got.IdempotencyKey, got.Subject)
+	}
+	if len(*seen) != 1 || (*seen)[0] != "free_year_end/sent" {
+		t.Errorf("outcomes: %v", *seen)
+	}
+	body, in := m.msgs[0].Text, RenderFoundingInApp(p)
+	for _, want := range []string{"That ends on December 28, 2027", "does not go back to the free plan it had before", "a 7-day grace period, then recording of your truck pauses until you subscribe", "nothing is deleted", "the full export of everything stays free"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("email: missing %q", want)
+		}
+	}
+	if !strings.Contains(in.Title, "December 28, 2027") || !strings.Contains(in.Body, "7-day grace period") {
+		t.Errorf("in-app: %+v", in)
+	}
+	sub := p
+	sub.Subscribed, sub.NextCharge = true, "2027-12-28"
+	for _, text := range []string{body, in.Title, in.Body, RenderFoundingEmail(sub), RenderFoundingInApp(sub).Body} {
+		if strings.Contains(strings.ToLower(text), "founding") || strings.Contains(text, "since Pro launched") {
+			t.Errorf("founding words in a free-year notice: %q", text)
+		}
+	}
+}
