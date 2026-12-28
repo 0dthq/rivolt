@@ -9,6 +9,7 @@ struct ActivityView: View {
     @AppStorage("rivolt.selected_vehicle") private var selectedID = ""
     @State private var vehicles: [Vehicle] = []
     @State private var model = ActivityModel()
+    @State private var roadTrips = RoadTripsModel()
     @State private var monthLoadedOnce = false
     /// A pull in the list while the map or the efficiency view was not on screen: the next time one opens it reads again, not from what it held.
     @State private var staleViews: Set<ActivityMode> = []
@@ -49,7 +50,7 @@ struct ActivityView: View {
                     // The demo menu's Refresh reads whichever view is open again.
                     ThemeTopBar {
                         AccountMenu(vehicleID: vehicleID, onRefresh: {
-                            Task { await load(force: true); await loadMap(force: true); await loadEfficiency(force: true) }
+                            Task { await load(force: true); await loadRoadTrips(force: true); await loadMap(force: true); await loadEfficiency(force: true) }
                         })
                     }
                     titleRow
@@ -66,6 +67,10 @@ struct ActivityView: View {
                 monthLoadedOnce = true
                 await load(force: false)
             }
+            .task(id: "\(showsRoadTrips)|\(vehicleID ?? "")|\(month.key)") {
+                if monthLoadedOnce { try? await Task.sleep(for: .milliseconds(350)); if Task.isCancelled { return } }
+                await loadRoadTrips()
+            }
             .task(id: "\(mode.rawValue)|\(vehicleID ?? "")|\(month.key)") {
                 if monthLoadedOnce { try? await Task.sleep(for: .milliseconds(350)); if Task.isCancelled { return } }
                 // Coming back to a view after a pull in the list reads it again (the map has no pull of its own: a map pans).
@@ -78,6 +83,7 @@ struct ActivityView: View {
             .task(id: state.pricingRevision) {
                 guard state.pricingRevision > 0 else { return }
                 await load(force: true)
+                await loadRoadTrips(force: true)
                 await loadMap(force: true)
             }
             // A tapped charging-done notification: open that charge's page once the month is loaded. Not in the month on screen: just the list.
@@ -122,6 +128,9 @@ struct ActivityView: View {
                 // Outside the demo no row is added, so no stack spacing either.
                 if ProTagLogic.shows(isDemo: state.isDemo) { ProNote(text: ProTagLogic.history) }
                 controls
+                if showsRoadTrips, let trips = roadTrips.list {
+                    RoadTripsSection(list: trips, cut: roadTrips.cut, calendar: calendar) { Task { await loadRoadTrips(force: true) } }
+                }
                 status
                 ForEach(days) { day in
                     VStack(alignment: .leading, spacing: 12) {
@@ -142,7 +151,7 @@ struct ActivityView: View {
             .padding(.horizontal, 4 * Theme.unit).padding(.vertical, 4 * Theme.unit)
         }
         // The map has no pull of its own (a map pans): a pull in the list marks it, and the efficiency view, to be read again when opened.
-        .pullToRefresh { staleViews = [.map, .efficiency]; await load(force: true) }
+        .pullToRefresh { staleViews = [.map, .efficiency]; await load(force: true); await loadRoadTrips(force: true) }
     }
 
     /// The month's efficiency breakdowns (the web's Activity "Efficiency").
@@ -223,6 +232,15 @@ struct ActivityView: View {
         if vehicles.isEmpty { vehicles = (try? await state.client.vehicles()) ?? [] }
         guard let id = vehicleID else { return }
         await state.efficiency.load(source: state.client, vehicleID: id, month: month, metric: NowFormat.usesMetric, force: force, calendar: calendar)
+    }
+
+    private var showsRoadTrips: Bool { state.designPreview.contains("whole_trip") }
+
+    private func loadRoadTrips(force: Bool = false) async {
+        guard showsRoadTrips else { return }
+        if vehicles.isEmpty { vehicles = (try? await state.client.vehicles()) ?? [] }
+        guard let id = vehicleID else { return }
+        await roadTrips.load(source: state.client, vehicleID: id, period: month, force: force, calendar: calendar)
     }
 
     private func load(force: Bool) async {
