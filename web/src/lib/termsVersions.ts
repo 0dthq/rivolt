@@ -1,6 +1,7 @@
 // The archived versions of the Terms, newest first: the one list behind the "Earlier versions" line on /terms and the archive pages
 // (TermsArchivePage holds each version's text and does not compile without one for every key here). A new archive starts here.
 export const TERMS_VERSIONS = [
+  { key: "2026-12-28", label: "December 28, 2026" },
   { key: "2026-12-15", label: "December 15, 2026" },
   { key: "2026-11-27", label: "November 27, 2026" },
   { key: "2026-11-25", label: "November 25, 2026" },

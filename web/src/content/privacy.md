@@ -1,6 +1,6 @@
 # Rivolt Privacy Policy
 
-Last updated: December 28, 2026
+Last updated: December 29, 2026
 
 **Who runs Rivolt.** Rivolt (rivolt.dev) is run by **ZeroDowntime LLC, a Texas limited liability company** ("we"). Contact: support@rivolt.dev. Rivolt is independent and not affiliated with Rivian. This policy covers the hosted service only, not copies of the open-source code that others run themselves.
 
@@ -25,7 +25,7 @@ Last updated: December 28, 2026
 
 **Who we share it with.** Only these, and only for the service:
 - **Your sign-in provider (Google, GitHub or Apple)**, if you use it to sign in to Rivolt.
-- **Rivian**, to read your vehicle's data. Rivolt's requests present themselves as Rivian's own mobile app (see the [Terms](/terms#2), section 2).
+- **Rivian**, to read data about your vehicle and its service, and to pass on what you choose to send, such as a trip and its places. Rivolt's requests present themselves as Rivian's own mobile app (see the [Terms](/terms#2), section 2).
 - **Cloudflare**, which every request to rivolt.dev passes through (including your IP address), which sends our emails (your email address, and your statement summary if you turn on the monthly statement email), and which stores our encrypted database backups (R2).
 - **Linode (Akamai Technologies)**, a hosting provider in a United States data center, which holds an encrypted standby copy of our database and, if our primary site has a problem, runs Rivolt from it, so your data is processed there while that lasts.
 - **Your browser's push service**, if you turn on notifications.
