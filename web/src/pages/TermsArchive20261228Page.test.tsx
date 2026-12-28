@@ -15,7 +15,7 @@ describe("/terms/2026-12-28", () => {
       </MemoryRouter>,
     );
     expect(await screen.findByText(/Last updated: December 28, 2026/)).toBeInTheDocument();
-    expect(container.querySelector("[data-terms-archive]")?.textContent).toMatch(/dated December 28, 2026, earlier version, kept.*It does not change/);
+    expect(container.querySelector("[data-terms-archive]")?.textContent).toMatch(/dated December 28, 2026 \(earlier version\), kept.*It does not change/);
     expect(screen.getByRole("link", { name: "Current Terms" })).toHaveAttribute("href", "/terms");
   });
 });

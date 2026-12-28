@@ -26,6 +26,7 @@ describe("earlier versions of the Terms", () => {
   // Through the app's own router: a version in the list without a route in App.tsx would be a dead link and fail here.
   it("every listed version opens from /terms in the app, with its date and the link back", async () => {
     for (const v of TERMS_VERSIONS) {
+      const date = v.label.replace(" (earlier version)", "");
       const { unmount } = render(
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
           <MemoryRouter initialEntries={["/terms"]}><App /></MemoryRouter>
@@ -33,8 +34,8 @@ describe("earlier versions of the Terms", () => {
       );
       await screen.findByRole("heading", { level: 1, name: "Rivolt Terms of Service" });
       fireEvent.click(screen.getByRole("link", { name: v.label }));
-      expect(await screen.findByText(new RegExp(`dated ${v.label}`))).toBeInTheDocument();
-      expect(await screen.findByText(new RegExp(`Last updated: ${v.label.replace(", earlier version", "")}`))).toBeInTheDocument();
+      expect(await screen.findByText(new RegExp(`dated ${date}`))).toBeInTheDocument();
+      expect(await screen.findByText(new RegExp(`Last updated: ${date}`))).toBeInTheDocument();
       fireEvent.click(screen.getByRole("link", { name: "Current Terms" }));
       expect(await screen.findByRole("link", { name: v.label })).toBeInTheDocument();
       unmount();
