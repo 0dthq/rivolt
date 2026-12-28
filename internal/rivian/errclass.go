@@ -96,6 +96,9 @@ type UpstreamError struct {
 	// Cause is the underlying error. Preserved so callers can
 	// keep using errors.Is on standard sentinels.
 	Cause error
+	// bodyCode is the GraphQL code in an HTTP error's body, for the service tracker's log line only. It is not ExtCode, which decides
+	// what callers do.
+	bodyCode string
 }
 
 // Error implements error. Format is terse on purpose; the Class
