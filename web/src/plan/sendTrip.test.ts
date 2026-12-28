@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError, type TripRoute } from "../lib/api";
-import { outcomeOfError, outcomeWords, sendTripBody, tripStops, tripToSend } from "./sendTrip";
+import { newSendID, outcomeOfError, outcomeWords, sendTripBody, tripStops, tripToSend } from "./sendTrip";
 
 const wp = (Name: string, Latitude: number, Longitude: number, Source?: string, more: object = {}) => ({ Name, Latitude, Longitude, Source, WaypointType: "waypoint", ...more });
 const route = (...w: object[]) => ({ Waypoints: w }) as unknown as Pick<TripRoute, "Waypoints">;
@@ -61,4 +61,10 @@ describe("outcomes", () => {
     expect(outcomeWords({ result: "unknown" }).text).toMatch(/may or may not/);
     expect(outcomeWords({ result: "not_sent", reason: "paused" }).text).toMatch(/^The trip was not sent\. Rivolt has paused/);
   });
+});
+
+it("makes an id the server takes, a new one each time", () => {
+  const ids = Array.from({ length: 50 }, newSendID);
+  expect(new Set(ids).size).toBe(50);
+  for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 });

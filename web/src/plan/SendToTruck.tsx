@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { backend, type SendTripBody } from "../lib/api";
 import { inDemo } from "../lib/demo";
-import { outcomeOfError, outcomeWords, sendTripBody, type TripToSend } from "./sendTrip";
+import { MAX_SEND_STOPS, newSendID, outcomeOfError, outcomeWords, sendTripBody, type TripToSend } from "./sendTrip";
 
 const TONE = { ok: "text-emerald-300", bad: "text-red-400", unsure: "text-amber-300" };
 
@@ -35,9 +35,10 @@ export function SendToTruck({ vehicleID, vehicleName, trip }: { vehicleID: strin
     if (sending.current) return;
     sending.current = true;
     setAsking(false);
-    send.mutate(sendTripBody(trip, withCharging, crypto.randomUUID()));
+    send.mutate(sendTripBody(trip, withCharging, newSendID()));
   };
   const between = trip.stops.slice(1, -1).filter((s) => withCharging || !s.planned);
+  const tooMany = between.length + 2 > MAX_SEND_STOPS;
   const planned = trip.stops.some((s) => s.planned);
   const said = send.data ? outcomeWords(send.data) : null;
   return (
@@ -63,8 +64,9 @@ export function SendToTruck({ vehicleID, vehicleName, trip }: { vehicleID: strin
             {planned && withCharging && "Rivolt's charging stops go as places to stop. We don't know yet if the truck treats them as charging stops. "}
             The truck may add or change charging stops. If it is already on a route, this trip may replace it.
           </p>
+          {tooMany && <p className="text-xs text-amber-300">A trip can have at most {MAX_SEND_STOPS} places, start and end included.</p>}
           <div className="flex items-center gap-3">
-            <button type="button" onClick={press} className="rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800">
+            <button type="button" onClick={press} disabled={tooMany} className="disabled:opacity-50 rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800">
               Send
             </button>
             <button type="button" onClick={() => setAsking(false)} className="text-xs text-neutral-400 hover:text-neutral-200">

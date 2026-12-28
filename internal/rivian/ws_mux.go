@@ -221,6 +221,9 @@ func (m *wsMux) waitReady(ctx context.Context) error {
 // exactly once — typically via defer. The unsubscribe sends a
 // "complete" frame and removes the sub from the dispatch table.
 func (m *wsMux) subscribe(ctx context.Context, operationName, query string, variables map[string]any) (*wsSub, func(), error) {
+	if err := checkMutation(ctx, query); err != nil {
+		return nil, nil, err
+	}
 	m.mu.Lock()
 	if m.shutdown {
 		err := m.err

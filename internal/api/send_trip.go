@@ -127,7 +127,7 @@ func ServeSendTrip(ctx context.Context, c rivian.Client, claims *SendTripClaims,
 	}
 	won, out, err := claims.take(ctx, user, a.SendID)
 	if err != nil {
-		return rivian.SendTripOutcome{Result: rivian.TripNotSent}
+		return rivian.SendTripOutcome{Result: rivian.TripUnknown} // nothing sent here, but another pod may have sent this tap before
 	}
 	if !won {
 		return out

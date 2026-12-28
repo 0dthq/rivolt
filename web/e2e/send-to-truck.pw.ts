@@ -7,7 +7,7 @@ import { DEMO_PLAN, stubApi, VEHICLE_ID } from "./stub";
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
 test.beforeAll(() => fs.mkdirSync(SHOTS, { recursive: true }));
 
-type Sent = { send_id: string; stops: { name: string; place_id?: string }[] };
+type Sent = { send_id: string; stops: { name: string; place_id?: string; lat: number; lon: number }[] };
 
 const day = (index: number, from: string, to: string) => ({
   index,
@@ -102,6 +102,38 @@ test("each day of a multi-day trip has its own button and sends that day", async
   expect(sent).toHaveLength(1);
   expect(sent[0].stops.map((s) => s.name)).toEqual(["Home", "Des Moines"]);
 });
+
+for (const running of [true, false]) {
+  test(`a trip on screen goes with its own places while a new plan ${running ? "is running" : "has failed"}`, async ({ page }) => {
+    const sent = await planned(page);
+    const w = DEMO_PLAN.Routes[0].Waypoints;
+    const at = (x: { Latitude: number; Longitude: number }, label: string) => ({ lat: x.Latitude, lon: x.Longitude, label });
+    const inputs = { origin: at(w[0], "Old start"), destination: at(w[w.length - 1], "Old end"), extra_stops: [] };
+    const when = "2026-10-17T00:00:00Z";
+    await page.route("**/api/trips/saved", (r) => r.fulfill({ json: [{ id: "st-a", name: "Old trip", inputs, plan: DEMO_PLAN, created_at: when, updated_at: when }] }));
+    let asked = 0;
+    await page.route("**/api/trips/plan", (r) => {
+      asked++;
+      return running ? undefined : r.fulfill({ status: 400, json: { error: "no route" } });
+    });
+    await page.goto("/trips/plan");
+    await page.getByRole("tab", { name: /^Saved/ }).click();
+    await page.getByRole("button", { name: /Old trip/ }).first().click();
+    await page.getByRole("tab", { name: "Planner" }).click();
+    const box = page.locator("[data-send-to-truck]");
+    await expect(box).toBeVisible();
+    await page.getByRole("button", { name: "Clear To" }).click();
+    await page.locator("[data-plan-field][data-heading='To']").getByPlaceholder(/To/).fill("Omaha");
+    await page.getByRole("button", { name: /Omaha/ }).first().click();
+    await page.getByRole("button", { name: /^(Plan trip|Plan again|Re-?plan)/ }).first().click();
+    await expect.poll(() => asked).toBeGreaterThan(0);
+    await box.getByRole("button", { name: "Send to truck" }).click();
+    await expect(box.getByText("Old end")).toBeVisible();
+    await box.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(box.getByRole("status")).toBeVisible();
+    expect(sent.at(-1)?.stops.at(-1)).toEqual({ name: "Old end", lat: w[w.length - 1].Latitude, lon: w[w.length - 1].Longitude });
+  });
+}
 
 for (const [name, o] of [["the flag is off", { on: false }], ["the account may not send", { canSend: false }]] as const) {
   test(`no button when ${name}`, async ({ page }) => {

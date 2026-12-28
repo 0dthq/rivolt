@@ -1653,6 +1653,9 @@ func (c *LiveClient) ChargingFieldProbeWithSelection(ctx context.Context, field,
 		vars["vehicleId"] = vehicleID
 	}
 	// Raw POST so error bodies surface instead of being swallowed by doGraphQLAt.
+	if err := checkMutation(ctx, q); err != nil {
+		return nil, err
+	}
 	body, _ := json.Marshal(graphQLRequest{OperationName: "Probe", Query: q, Variables: vars})
 	if err := checkPermit(ctx, "Probe"); err != nil {
 		return nil, err

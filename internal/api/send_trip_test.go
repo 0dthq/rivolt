@@ -126,13 +126,13 @@ func TestSendTripOnce(t *testing.T) {
 	}
 }
 
-// Without the shared claim nobody can say the tap is new, so nothing is sent.
+// Without the shared claim nobody can say the tap is new, so nothing is sent, and whether another pod sent it before is unknown.
 func TestSendTripNoRedis(t *testing.T) {
 	mr, pods := sendTripPods(t, 1)
 	mr.Close()
 	s := &fakeSender{out: rivian.SendTripOutcome{Result: rivian.TripSent}}
 	var logs bytes.Buffer
-	if _, out := postTrip(sendTripRouter(uuid.New(), s, nil, pods[0], &logs), tripBody); out.Result != rivian.TripNotSent || s.count() != 0 {
+	if _, out := postTrip(sendTripRouter(uuid.New(), s, nil, pods[0], &logs), tripBody); out.Result != rivian.TripUnknown || s.count() != 0 {
 		t.Errorf("%+v after %d sends", out, s.count())
 	}
 }

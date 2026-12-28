@@ -11,13 +11,25 @@ export type TripToSend = Omit<SendTripBody, "send_id" | "stops"> & { stops: Trip
 
 type Place = { lat: number; lon: number; label: string };
 
-// What a plan on screen was made from, kept because the form may be edited after it.
+// What a plan was made from.
 export type PlannedTrip = {
   places: Place[];
   target: string;
   avoidAdapter: boolean;
   prefs?: SendTripBody["route_preferences"];
 };
+
+// Each planned route with what it was planned from. Kept by the route itself, because the form, a plan that is still running and one that failed
+// all move on while an older result stays on screen: that one must never be sent with their places.
+const plannedFrom = new WeakMap<TripRoute, PlannedTrip>();
+
+export function rememberPlanned(routes: (TripRoute | undefined)[], trip: PlannedTrip) {
+  for (const r of routes) if (r && !plannedFrom.has(r)) plannedFrom.set(r, trip);
+}
+
+export const plannedTripOf = (route: TripRoute | undefined): PlannedTrip | undefined => (route ? plannedFrom.get(route) : undefined);
+
+export const routesOfDays = (days: { plan?: { Routes?: TripRoute[] } }[]): (TripRoute | undefined)[] => days.map((d) => d.plan?.Routes?.[0]);
 
 // As far as the server looks for a via around a planned stop (rivian.ViaMatchM).
 const MATCH_M = 250;
@@ -33,14 +45,15 @@ const nearest = (w: { Latitude: number; Longitude: number }, places: Place[]): P
 };
 
 // tripStops is what goes to the truck for a planned route: its start, every stop on the way in driving order, its end. Rivian's send has no kind
-// of stop, so a planned charger goes as the app sends one a person added: a place with Rivian's id of the charger.
+// of stop, so a planned charger goes as the app sends one a person added: a place with Rivian's id of the charger. An empty from or to is the
+// end the trip was planned with.
 export function tripStops(route: Pick<TripRoute, "Waypoints">, places: Place[], from: string, to: string): TripStop[] {
   const last = route.Waypoints.length - 1;
   return route.Waypoints.map((w, i) => {
     const charger = i > 0 && i < last && isChargingWaypoint(w);
     const place = w.Source === "planner" ? undefined : nearest(w, places);
     const planned = charger && (w.Source ? w.Source === "planner" : !place);
-    const label = place?.label || (i === 0 ? from : i === last ? to : "") || w.Name || "Stop";
+    const label = place?.label || (i === 0 ? from || places[0]?.label : i === last ? to || places[places.length - 1]?.label : "") || w.Name || "Stop";
     const name = charger ? label : shortPlace(label) || label;
     return {
       name,
@@ -71,6 +84,18 @@ export function sendTripBody(trip: TripToSend, withCharging: boolean, sendID: st
     .filter((s) => withCharging || !s.planned)
     .map(({ name, address, place_id, lat, lon }) => ({ name, ...(address ? { address } : {}), ...(place_id ? { place_id } : {}), lat, lon }));
   return { ...trip, stops, send_id: sendID };
+}
+
+// The most places the server takes in one trip (rivian.MaxSendStops).
+export const MAX_SEND_STOPS = 25;
+
+// newSendID is crypto.randomUUID, which a browser only has on https; a self-hosted server may be on plain http.
+export function newSendID(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].join("-");
 }
 
 // outcomeOfError: a request our server turned down sent nothing. Anything else (no connection, a gateway error) says nothing about the trip.

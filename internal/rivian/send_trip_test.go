@@ -95,6 +95,14 @@ func TestClientMutations(t *testing.T) {
 			t.Errorf("%s inside a send: %v", name, err)
 		}
 	}
+	// The two ways out that don't go through doGraphQLAt. The probe's address is Rivian's own unless it is set.
+	c.chargingEndpoint = g.srv.URL
+	if _, err := c.ChargingFieldProbeWithSelection(context.Background(), "x", "", "y } } mutation z { w { v"); !errors.Is(err, ErrMutationNotAllowed) {
+		t.Errorf("charging probe: %v", err)
+	}
+	if _, _, err := (&wsMux{}).subscribe(context.Background(), "x", `mutation z { w }`, nil); !errors.Is(err, ErrMutationNotAllowed) {
+		t.Errorf("websocket: %v", err)
+	}
 	if len(g.calls()) != 0 {
 		t.Errorf("requests left: %v", g.calls())
 	}
@@ -148,19 +156,21 @@ func TestSendTripFailures(t *testing.T) {
 		"in service": {"v-1", answer(`{"errors":[{"message":"SECRET","extensions":{"code":"BAD_REQUEST","reason":"VEHICLE_IN_SERVICE"}}]}`), SendTripOutcome{TripRefused, TripReasonInService}, 1},
 		"refused":    {"v-1", answer(svcForbidden), SendTripOutcome{Result: TripRefused}, 1},
 		// doGraphQL would refresh the session and send again here.
-		"session over":         {"v-1", answer(svcExpired), SendTripOutcome{Result: TripRefused}, 1},
-		"401":                  {"v-1", status(http.StatusUnauthorized), SendTripOutcome{Result: TripRefused}, 1},
-		"false":                {"v-1", answer(`{"data":{"sendTripToVehicle":false}}`), SendTripOutcome{Result: TripRefused}, 1},
-		"null":                 {"v-1", answer(`{"data":null}`), SendTripOutcome{Result: TripUnknown}, 1},
-		"not JSON":             {"v-1", answer(`<html>`), SendTripOutcome{Result: TripUnknown}, 1},
-		"500":                  {"v-1", status(http.StatusInternalServerError), SendTripOutcome{Result: TripUnknown}, 1},
-		"error on their side":  {"v-1", answer(`{"errors":[{"message":"x","extensions":{"code":"INTERNAL_SERVER_ERROR"}}]}`), SendTripOutcome{Result: TripUnknown}, 1},
-		"a driver":             {"v-3", ok, SendTripOutcome{Result: TripSent}, 1},
-		"no roles":             {"v-4", ok, SendTripOutcome{TripNotSent, TripReasonNoRole}, 0},
-		"another role":         {"v-5", ok, SendTripOutcome{TripNotSent, TripReasonNoRole}, 0},
-		"not on the account":   {"v-9", ok, SendTripOutcome{TripNotSent, TripReasonNoRole}, 0},
-		"roles refused":        {"v-1", func(g *serviceGateway) { g.answers[opTripRoles] = svcForbidden }, SendTripOutcome{TripNotSent, TripReasonNoRole}, 0},
-		"paused after failure": {"v-1", func(g *serviceGateway) { g.breaker = openBreaker() }, SendTripOutcome{TripNotSent, TripReasonPaused}, 0},
+		"session over":           {"v-1", answer(svcExpired), SendTripOutcome{Result: TripRefused}, 1},
+		"401":                    {"v-1", status(http.StatusUnauthorized), SendTripOutcome{Result: TripRefused}, 1},
+		"false":                  {"v-1", answer(`{"data":{"sendTripToVehicle":false}}`), SendTripOutcome{Result: TripRefused}, 1},
+		"null":                   {"v-1", answer(`{"data":null}`), SendTripOutcome{Result: TripUnknown}, 1},
+		"not JSON":               {"v-1", answer(`<html>`), SendTripOutcome{Result: TripUnknown}, 1},
+		"500":                    {"v-1", status(http.StatusInternalServerError), SendTripOutcome{Result: TripUnknown}, 1},
+		"error on their side":    {"v-1", answer(`{"errors":[{"message":"x","extensions":{"code":"INTERNAL_SERVER_ERROR"}}]}`), SendTripOutcome{Result: TripUnknown}, 1},
+		"an error we don't know": {"v-1", answer(`{"errors":[{"message":"x","extensions":{"code":"SOMETHING_NEW"}}]}`), SendTripOutcome{Result: TripUnknown}, 1},
+		"an error with no code":  {"v-1", answer(`{"errors":[{"message":"x"}]}`), SendTripOutcome{Result: TripUnknown}, 1},
+		"a driver":               {"v-3", ok, SendTripOutcome{Result: TripSent}, 1},
+		"no roles":               {"v-4", ok, SendTripOutcome{TripNotSent, TripReasonNoRole}, 0},
+		"another role":           {"v-5", ok, SendTripOutcome{TripNotSent, TripReasonNoRole}, 0},
+		"not on the account":     {"v-9", ok, SendTripOutcome{TripNotSent, TripReasonNoRole}, 0},
+		"roles refused":          {"v-1", func(g *serviceGateway) { g.answers[opTripRoles] = svcForbidden }, SendTripOutcome{TripNotSent, TripReasonNoRole}, 0},
+		"paused after failure":   {"v-1", func(g *serviceGateway) { g.breaker = openBreaker() }, SendTripOutcome{TripNotSent, TripReasonPaused}, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := tripGateway(t, nil)

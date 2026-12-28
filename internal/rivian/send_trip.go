@@ -329,7 +329,10 @@ func (c *LiveClient) SendTrip(ctx context.Context, in SendTripInput) SendTripOut
 	return SendTripOutcome{Result: TripSent}
 }
 
-// sendTripFailure: only an answer that turns the request down is a refusal. An error on Rivian's side, or none that we could read, may have come
+// turnedDown are the error codes that say the request itself was not taken, besides those Classify knows.
+var turnedDown = map[string]bool{"FORBIDDEN": true, "BAD_REQUEST": true, "BAD_USER_INPUT": true, "GRAPHQL_VALIDATION_FAILED": true, "NOT_FOUND": true}
+
+// sendTripFailure: only an answer that is known to turn the request down is a refusal. Any other error, one on Rivian's side, or none that we could read, may have come
 // after the trip went through.
 func sendTripFailure(err error) SendTripOutcome {
 	var ue *UpstreamError
@@ -340,7 +343,7 @@ func sendTripFailure(err error) SendTripOutcome {
 	case ue.ExtReason == "VEHICLE_IN_SERVICE":
 		return SendTripOutcome{Result: TripRefused, Reason: TripReasonInService}
 	case ue.HTTPStatus >= 400 && ue.HTTPStatus < 500 && ue.HTTPStatus != 408,
-		ue.GraphQL && ue.Class != ClassOutage && ue.Class != ClassTransient:
+		ue.GraphQL && (ue.Class == ClassUserAction || ue.Class == ClassRateLimited || turnedDown[strings.ToUpper(ue.ExtCode)]):
 		return SendTripOutcome{Result: TripRefused}
 	}
 	return SendTripOutcome{Result: TripUnknown}

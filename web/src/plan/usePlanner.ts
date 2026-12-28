@@ -8,7 +8,7 @@ import { backend, isSavedMultiday, type FromPosition, type PlannerFavorite, type
 import { useAIEnabled } from "../lib/config";
 import { track } from "../lib/track";
 import { inDemo } from "../lib/demo";
-import type { PlannedTrip } from "./sendTrip";
+import { rememberPlanned, routesOfDays, type PlannedTrip } from "./sendTrip";
 import { chargingStopCount, stopsBucket } from "./waypoints";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
 import { DriveMode, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, writeLastTrip } from "./plannerHelpers";
@@ -267,8 +267,6 @@ export function usePlanner() {
   // The Target arrival SoC the result on screen was planned with (sent with the request, or saved with the trip): the result is judged against it,
   // not against the field, which the person may edit before planning again.
   const plannedTargetRef = useRef("");
-  // The places and choices the result on screen was planned with, for "Send to truck".
-  const plannedTripRef = useRef<Omit<PlannedTrip, "target">>({ places: [], avoidAdapter: false });
   const planMutation = useMutation({
     // A single-day plan replaces any multi-day answer on screen.
     onMutate: () => {
@@ -280,7 +278,7 @@ export function usePlanner() {
         return Promise.reject(new Error("origin + destination required"));
       }
       plannedTargetRef.current = targetSoc;
-      plannedTripRef.current = { places: [origin, ...extraStops, destination], avoidAdapter: !hasAdapter, prefs: routePrefsWire(routePrefs) };
+      const from: PlannedTrip = { places: [origin, ...extraStops, destination], target: targetSoc, avoidAdapter: !hasAdapter, prefs: routePrefsWire(routePrefs) };
       const target = targetSoc.trim() === "" ? undefined : Number(targetSoc);
       const vid = firstVehicle?.rivian_vehicle_id;
       const liveSoc = stateQuery.data?.battery_level_pct;
@@ -309,7 +307,10 @@ export function usePlanner() {
           })),
           { latitude: destination.lat, longitude: destination.lon, waypoint_type: "OTHER" },
         ],
-      }));
+      })).then((r) => {
+        rememberPlanned([r.Routes?.[0]], from);
+        return r;
+      });
     },
     onSuccess: (plan) => {
       // One count per plan run, with the number of charging stops in the first route in three buckets: no places, no amounts.
@@ -376,8 +377,11 @@ export function usePlanner() {
       if (!req || !origin || !destination) return Promise.reject(new Error("origin + destination required"));
       lastMultidayRequest.current = req;
       plannedTargetRef.current = targetSoc;
-      plannedTripRef.current = { places: [origin, ...extraStops, destination], avoidAdapter: !hasAdapter, prefs: routePrefsWire(routePrefs) };
-      return retryOnceAfterReconnect(() => backend.planTripMultiday(req));
+      const from: PlannedTrip = { places: [origin, ...extraStops, destination], target: targetSoc, avoidAdapter: !hasAdapter, prefs: routePrefsWire(routePrefs) };
+      return retryOnceAfterReconnect(() => backend.planTripMultiday(req)).then((r) => {
+        rememberPlanned(routesOfDays(r.days), from);
+        return r;
+      });
     },
   });
 
@@ -520,7 +524,14 @@ export function usePlanner() {
     );
     if (typeof i.overnight_departure_local === "string") setOvernightDepartureLocal(i.overnight_departure_local);
     plannedTargetRef.current = typeof i.target_soc === "string" ? i.target_soc : "";
-    plannedTripRef.current = { places: [i.origin, ...stops, i.destination], avoidAdapter: i.has_adapter === false, prefs: routePrefsWire(routePrefsFromInputs(i)) };
+    if (t.plan) {
+      rememberPlanned(isSavedMultiday(t.plan) ? routesOfDays(t.plan.days) : [t.plan.Routes?.[0]], {
+        places: [i.origin, ...stops, i.destination],
+        target: plannedTargetRef.current,
+        avoidAdapter: i.has_adapter === false,
+        prefs: routePrefsWire(routePrefsFromInputs(i)),
+      });
+    }
     if (typeof i.target_soc === "string") setTargetSoc(i.target_soc);
     if (typeof i.starting_soc === "string") setStartingSoc(i.starting_soc);
     if (typeof i.drive_mode === "string") setDriveMode(normalizeDriveMode(i.drive_mode));
@@ -620,7 +631,6 @@ export function usePlanner() {
     targetSoc,
     setTargetSoc,
     plannedTargetRef,
-    plannedTripRef,
     startingSoc,
     setStartingSoc,
     driveMode,
