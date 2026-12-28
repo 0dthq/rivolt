@@ -55,6 +55,7 @@ var routeClasses = map[string]windowClass{
 	"GET /api/ledger/summary":                     {"windowed", ""},
 	"GET /api/ledger/trips":                       {"windowed", ""},
 	"GET /api/ledger/trips/{id}":                  {"windowed", "one trip, by when it began; the saved plans in it are left out for a free account, as plan vs actual is Pro"},
+	"GET /api/ledger/trips/{id}/card":             {"windowed", "one trip, by when it began, like the page that shares it"},
 	"PUT /api/ledger/trips/{id}/name":             {"windowed", "one trip, by when it began, like the page that names it"},
 	"GET /api/ledger/savings":                     {"windowed", ""},
 	"GET /api/ledger/coach":                       {"windowed", ""},

@@ -11,6 +11,8 @@ export type ReceiptModel = {
   title: string;
   sub: string;
   sketch: string[] | null;
+  /** The route on a map, as the server cut it (polyline6): the road trip card only. */
+  map?: string[] | null;
   lines: ReceiptLine[];
   totals: { label: string; value: string }[];
   cost: { label: string; value: string } | null;
@@ -128,5 +130,5 @@ export function buildReceiptModel(r: TripReceipt, o: { model: string; unit: Dist
 
 // receiptText is every word the card says, for tests and the preview's accessible label.
 export function receiptText(m: ReceiptModel): string {
-  return [m.head.join(" "), m.title, m.sub, ...m.lines.flatMap((l) => [l.title, l.right, l.sub, l.subRight]), ...m.totals.flatMap((x) => [x.label, x.value]), m.cost ? `${m.cost.label} ${m.cost.value}` : "", m.big.join(" "), ...m.footer].join("\n");
+  return [m.head.join(" "), m.title, m.sub, m.map ? "Route map" : "", ...m.lines.flatMap((l) => [l.title, l.right, l.sub, l.subRight]), ...m.totals.flatMap((x) => [x.label, x.value]), m.cost ? `${m.cost.label} ${m.cost.value}` : "", m.big.join(" "), ...m.footer].join("\n");
 }

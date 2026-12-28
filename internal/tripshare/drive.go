@@ -41,3 +41,30 @@ func TrimDrive(line [][2]float64, home *Circle, cutM float64) (*DriveTrim, error
 	}
 	return out, nil
 }
+
+// TrimTrip cuts the lines of a trip's drives with the same radius rule as one drive: around the saved home and around every private place (the
+// trip's two ends and each stop that isn't a public fast charger). A place is cut out of every line, so a drive that only passes it does not
+// show it either. nil when too little remains.
+func TrimTrip(lines [][][2]float64, private [][2]float64, home *Circle, cutM float64) []string {
+	r := EffectiveCut(cutM, home)
+	var circles []Circle
+	for _, p := range private {
+		circles = append(circles, Circle{p[0], p[1], r})
+	}
+	if home != nil {
+		circles = append(circles, Circle{home.Lat, home.Lon, r})
+	}
+	kept := 0.0
+	var out []string
+	for _, line := range lines {
+		segs, _ := Cut(line, circles)
+		for _, s := range segs {
+			kept += s.ToM - s.FromM
+			out = append(out, s.Encode())
+		}
+	}
+	if kept < minKeptM {
+		return nil
+	}
+	return out
+}

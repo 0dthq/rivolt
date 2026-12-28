@@ -1,0 +1,184 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/apohor/rivolt/internal/chargers"
+	"github.com/apohor/rivolt/internal/drives"
+	"github.com/apohor/rivolt/internal/histwin"
+	"github.com/apohor/rivolt/internal/ledger"
+	"github.com/apohor/rivolt/internal/tripshare"
+)
+
+// A made-up trip straight north along one meridian: home (30) to a fast charger (31.5) to a cabin (33), a charge there, and back past both.
+func cardFixture() *wholeTripAPI {
+	a, _ := wholeTripFixture()
+	f := func(v float64) *float64 { return &v }
+	at := func(s string) time.Time { t, _ := time.Parse(time.RFC3339, s); return t }
+	drive := func(id, start string, from, to float64) ledger.Drive {
+		return ledger.Drive{ID: id, VehicleID: "veh-1", StartedAt: at(start), EndedAt: at(start).Add(2 * time.Hour), Source: "live",
+			DistanceMi: f(100), EnergyKWh: f(40), StartLat: f(from), StartLon: f(-97), EndLat: f(to), EndLon: f(-97), StartSoC: f(80), EndSoC: f(40)}
+	}
+	charge := func(id, start string, lat, kw float64, net string) ledger.Charge {
+		return ledger.Charge{ID: id, VehicleID: "veh-1", StartedAt: at(start), EndedAt: at(start).Add(40 * time.Minute),
+			EnergyKWh: f(kw / 3), PeakKW: f(kw), FinalState: "charging_complete", Source: "live", Lat: f(lat), Lon: f(-97), Network: net}
+	}
+	ds := []ledger.Drive{drive("d1", "2026-10-03T14:00:00Z", 30, 31.5), drive("d2", "2026-10-03T17:00:00Z", 31.5, 33), drive("d3", "2026-10-05T14:00:00Z", 33, 30)}
+	cs := []ledger.Charge{charge("fast", "2026-10-03T16:10:00Z", 31.5, 180, "Example Charging"), charge("cabin", "2026-10-03T20:00:00Z", 33, 9, ""), charge("town", "2026-10-04T20:00:00Z", 33.01, 180, "Example Charging")}
+	a.ledger.load = func(context.Context, uuid.UUID, string, time.Time, time.Time) ([]ledger.Charge, []ledger.Drive, error) {
+		return cs, ds, nil
+	}
+	a.routes = func(context.Context, uuid.UUID, []string) (map[string]string, error) {
+		out := map[string]string{}
+		for _, d := range ds {
+			var line [][2]float64
+			for i := range 301 {
+				line = append(line, [2]float64{*d.StartLat + (*d.EndLat-*d.StartLat)*float64(i)/300, -97})
+			}
+			out[d.ID] = drives.EncodeRoute(line)
+		}
+		return out, nil
+	}
+	a.area = func(_ context.Context, lat, _ float64) string {
+		return map[float64]string{30: "Pine Hollow area", 33: "Lake Foo area"}[float64(int(lat*100+0.5))/100]
+	}
+	a.charger = func(lat, _ float64, net string) string { return net + " Midway" }
+	return a
+}
+
+func getCard(t *testing.T, a *wholeTripAPI, uid uuid.UUID, ctx context.Context) (int, tripCard) {
+	t.Helper()
+	r := chi.NewRouter()
+	r.Get("/api/ledger/trips/{id}/card", func(w http.ResponseWriter, r *http.Request) { a.card(uid, w, r) })
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest("GET", "/api/ledger/trips/trip_d1/card", nil).WithContext(ctx))
+	var out tripCard
+	if rec.Code == 200 {
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return rec.Code, out
+}
+
+func TestTripCard_PlacesAndCutRoute(t *testing.T) {
+	a := cardFixture()
+	uid := uuid.New()
+	code, got := getCard(t, a, uid, context.Background())
+	if code != 200 {
+		t.Fatal(code)
+	}
+	if got.Start != "Pine Hollow area" || got.End != "Lake Foo area" {
+		t.Errorf("from %q to %q", got.Start, got.End)
+	}
+	// The public charger by name; the one at the cabin, and the fast one beside it, only as the area.
+	want := []tripCardStop{{"fast", "Example Charging Midway"}, {"cabin", "Lake Foo area"}, {"town", "Lake Foo area"}}
+	if !slices.Equal(got.Stops, want) {
+		t.Errorf("stops %+v", got.Stops)
+	}
+	if len(got.Segments) == 0 {
+		t.Fatal("no route")
+	}
+	nearest := map[string]float64{"home": 1e9, "charger": 1e9, "cabin": 1e9}
+	for _, s := range got.Segments {
+		for _, p := range decodePolyline6(s) {
+			for k, lat := range map[string]float64{"home": 30, "charger": 31.5, "cabin": 33} {
+				nearest[k] = min(nearest[k], tripshare.DistM(p[0], p[1], lat, -97))
+			}
+		}
+	}
+	if nearest["home"] < tripshare.MinCutM || nearest["cabin"] < tripshare.MinCutM {
+		t.Errorf("the line comes this near, in metres: %v", nearest)
+	}
+	if nearest["charger"] > 1000 {
+		t.Errorf("the line is cut at a public charger: %v", nearest)
+	}
+	// Asked again, the cut is the same: two answers can't be laid over each other.
+	if _, again := getCard(t, a, uid, context.Background()); !slices.Equal(again.Segments, got.Segments) {
+		t.Error("a second answer is cut elsewhere")
+	}
+}
+
+func TestTripCard_HomeIsCutWhereverTheTripPassesIt(t *testing.T) {
+	a := cardFixture()
+	cfg := a.ledger.config
+	a.ledger.config = func(ctx context.Context, u uuid.UUID) (ledger.Config, error) {
+		c, err := cfg(ctx, u)
+		c.Home = &ledger.LatLon{Lat: 30.7, Lon: -97.01} // about a kilometre off the road
+		return c, err
+	}
+	_, got := getCard(t, a, uuid.New(), context.Background())
+	for _, s := range got.Segments {
+		for _, p := range decodePolyline6(s) {
+			if d := tripshare.DistM(p[0], p[1], 30.7, -97.01); d < tripshare.MinCutM {
+				t.Fatalf("the line passes home at %.0f m", d)
+			}
+		}
+	}
+}
+
+func TestTripCard_Refusals(t *testing.T) {
+	a := cardFixture()
+	if code, _ := getCard(t, a, uuid.New(), histwin.With(context.Background(), histwin.W{Since: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), Days: 90})); code != http.StatusForbidden && code != http.StatusPaymentRequired {
+		t.Errorf("outside the history window: %d", code)
+	}
+	// Home unknown because its read failed: no route rather than an uncut one.
+	a.ledger.config = func(context.Context, uuid.UUID) (ledger.Config, error) { return ledger.Config{}, errors.New("x") }
+	if code, _ := getCard(t, a, uuid.New(), context.Background()); code != http.StatusInternalServerError {
+		t.Errorf("home not readable: %d", code)
+	}
+	a = cardFixture()
+	a.area, a.charger, a.routes = nil, nil, nil
+	if code, got := getCard(t, a, uuid.New(), context.Background()); code != 200 || got.Start != "" || len(got.Segments) != 0 || len(got.Stops) != 1 || got.Stops[0].Name != "Example Charging" {
+		t.Errorf("nothing to look names up with: %d %+v", code, got)
+	}
+}
+
+func TestStationName(t *testing.T) {
+	near := []chargers.NearPOI{{POI: chargers.POI{Name: "Alpha Plaza", EVNetwork: "Alpha"}}, {POI: chargers.POI{Name: "Beta Plaza", EVNetwork: "Beta Network"}}}
+	for net, want := range map[string]string{"": "Alpha Plaza", "Beta": "Beta Plaza", "Gamma": ""} {
+		if got := stationName(near, net); got != want {
+			t.Errorf("%q: %q, want %q", net, got, want)
+		}
+	}
+}
+
+// decodePolyline6 decodes Valhalla's precision-6 encoded polyline.
+func decodePolyline6(s string) [][2]float64 {
+	var out [][2]float64
+	var lat, lon int
+	for i := 0; i < len(s); {
+		var v [2]int
+		for k := 0; k < 2; k++ {
+			shift, res := 0, 0
+			for i < len(s) {
+				b := int(s[i]) - 63
+				i++
+				res |= (b & 0x1f) << shift
+				shift += 5
+				if b < 0x20 {
+					break
+				}
+			}
+			if res&1 != 0 {
+				v[k] = ^(res >> 1)
+			} else {
+				v[k] = res >> 1
+			}
+		}
+		lat += v[0]
+		lon += v[1]
+		out = append(out, [2]float64{float64(lat) / 1e6, float64(lon) / 1e6})
+	}
+	return out
+}
