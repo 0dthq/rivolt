@@ -356,7 +356,7 @@ func (a *wholeTripAPI) attachPlans(ctx context.Context, uid uuid.UUID, in ledger
 		picks = picks[:maxWholeTripPlans]
 	}
 	lines := []ledger.TripInsight{} // never nil: with nothing to say the answer must be [], the page can't read null
-	said := map[string]bool{} // two plans for one leg say a thing once
+	said := map[string]bool{}       // two plans for one leg say a thing once
 	for _, k := range picks {
 		res, err := a.plans.build(ctx, uid, k.st, k.sub)
 		if err != nil {
