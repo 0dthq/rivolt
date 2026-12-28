@@ -571,10 +571,31 @@ func failedPlugIn(c Charge) bool {
 // more that added nothing, or a session cut off and followed by a new one.
 func troubleOf(o []tripEvent, cfg Config, loc *time.Location) []ChargingTrouble {
 	out := []ChargingTrouble{}
-	var site []Charge
-	flush := func() {
-		if t, ok := troubleAt(site, loc); ok {
+	for _, stop := range chargeStops(o, cfg) {
+		if stop.home {
+			continue
+		}
+		if t, ok := troubleAt(stop.charges, loc); ok {
 			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// chargeStop is the sessions of one stop at one place, with no real drive between them, in order.
+type chargeStop struct {
+	home    bool
+	charges []Charge
+}
+
+// chargeStops groups time-ordered events into charging stops. Home and away never share one.
+func chargeStops(o []tripEvent, cfg Config) []chargeStop {
+	var out []chargeStop
+	var site []Charge
+	home := false
+	flush := func() {
+		if len(site) > 0 {
+			out = append(out, chargeStop{home, site})
 		}
 		site = nil
 	}
@@ -586,9 +607,9 @@ func troubleOf(o []tripEvent, cfg Config, loc *time.Location) []ChargingTrouble 
 			continue
 		}
 		c := *e.charge
-		if viewOf(c, cfg).place == "home" {
+		if h := viewOf(c, cfg).place == "home"; h != home {
 			flush()
-			continue
+			home = h
 		}
 		if n := len(site); n > 0 {
 			km, known := 0.0, false
@@ -605,6 +626,7 @@ func troubleOf(o []tripEvent, cfg Config, loc *time.Location) []ChargingTrouble 
 	return out
 }
 
+// troubleAt describes one stop's trouble; false when nothing there went wrong.
 func troubleAt(site []Charge, loc *time.Location) (ChargingTrouble, bool) {
 	if len(site) == 0 {
 		return ChargingTrouble{}, false

@@ -99,9 +99,9 @@ func (sf *stateForward) forwardLiveDestination(ctx context.Context, vehicleID st
 	return out, nil
 }
 
-// requireLiveDestinationMW answers 404 unless the signed-in user's live_destination flag is on. It is the same 404 the router gives an
-// unknown path and the ownership gate gives another user's vehicle, so the endpoint's existence is not a probe.
-func requireLiveDestinationMW(on func(uuid.UUID) bool) func(http.Handler) http.Handler {
+// requireUserFlagMW answers 404 unless the signed-in user's flag is on. It is the same 404 the router gives an unknown path and the
+// ownership gate gives another user's vehicle, so the endpoint's existence is not a probe.
+func requireUserFlagMW(on func(uuid.UUID) bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Before any answer, so the ownership gate's 404 carries the header too: a 404 that differs from the flag-off one is a probe.

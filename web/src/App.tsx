@@ -29,6 +29,7 @@ const LivePage = lazy(pageLoaders.live);
 const TripPlanPage = lazy(pageLoaders.tripPlan);
 const MoneyPage = lazy(pageLoaders.money);
 const TruckPage = lazy(pageLoaders.truck);
+const ServiceReportPage = lazy(pageLoaders.serviceReport);
 const ActivityPage = lazy(pageLoaders.activity);
 const WholeTripPage = lazy(pageLoaders.wholeTrip);
 const SettingsPage = lazy(pageLoaders.settings);
@@ -192,6 +193,7 @@ export default function App() {
         <Route path="trips/plan" element={<TripPlanGuard />} />
         <Route path="money" element={<MoneyPage />} />
         <Route path="truck" element={<TruckPage />} />
+        <Route path="truck/service" element={<ServiceReportPage />} />
         <Route path="activity" element={<ActivityPage />} />
         <Route path="activity/trips/:id" element={<WholeTripGuard />} />
         <Route path="settings" element={<SettingsPage />} />

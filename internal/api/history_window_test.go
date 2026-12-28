@@ -59,6 +59,8 @@ var routeClasses = map[string]windowClass{
 	"GET /api/ledger/coach":                       {"windowed", ""},
 	"GET /api/statement-email/preview":            {"windowed", "also limited to a free account's primary vehicle, by the same statementScope the email job uses, so the preview is the email"},
 	"GET /api/samples":                            {"windowed", ""},
+	"GET /api/service-prep/{vehicleID}":           {"windowed", "charging problems of the last 12 months, cut to the free window"},
+	"GET /api/service/enabled":                    {"exempt", "which parts of the service page are on; no history"},
 	"GET /api/sleep-activity":                     {"windowed", ""},
 	"GET /api/insights/efficiency":                {"windowed", ""},
 	"GET /api/milestones":                         {"exempt", "milestones are free (the milestone share card is a free feature): cumulative achievements the user earned, not browsable history"},
