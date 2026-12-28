@@ -180,6 +180,20 @@ func TestFreeYearNoticeAgainstPostgres(t *testing.T) {
 		t.Errorf("late subscriber:\n%s", text)
 	}
 
+	// Paid only a few days past the end and not renewing: 30 days from the notice like anyone else.
+	short := row("apple", "active", end.Add(5*24*time.Hour))
+	short.CancelAtPeriodEnd = true
+	lateShort := account("lateshort", older, true, year, short)
+	if st := run(at); st.Late != 1 || st.Sent != 1 {
+		t.Errorf("late, paid a few days past the end: %+v", st)
+	}
+	if err := pool.QueryRowContext(ctx, `SELECT current_period_end FROM entitlements WHERE user_id = $1 AND source = 'grant'`, lateShort).Scan(&got); err != nil || !got.Equal(at.Add(MinNotice)) {
+		t.Errorf("its free year ends %v (%v), want %v", got, err, at.Add(MinNotice))
+	}
+	if text := m.msgs[len(m.msgs)-1].Text; !strings.Contains(text, "recording of your truck pauses until you subscribe") || strings.Contains(text, "nothing changes for you") {
+		t.Errorf("late, paid a few days past the end:\n%s", text)
+	}
+
 	// The late notice's promise holds in both rules: recording goes on until the grace after the moved end is over, and only then pauses. The
 	// same for a free year that had already ended, even past its grace, with no notice sent (the job was down): the late notice reopens it.
 	allowed := func(id uuid.UUID, at time.Time) (bySQL, byGo bool) {

@@ -445,6 +445,11 @@ func (s PGDated) PrepareFounding(ctx context.Context, c FoundingCandidate, now t
 	case !errors.Is(err, sql.ErrNoRows):
 		return Prepared{}, err
 	}
+	// Paid past the free end, but not renewing and over within 30 days: it does not outlast a late notice, so the account gets the moved end
+	// and the words of one with no subscription.
+	if c.Subscribed && !c.Renews && c.PeriodEnd != nil && c.PeriodEnd.Before(now.Add(MinNotice)) {
+		c.Subscribed = false
+	}
 	if !end.After(now) && (c.kind() != KindFreeYearEnd || c.Subscribed || raw != nil) {
 		return Prepared{}, nil // the year is over, and it was noticed or ends without one: there is nothing to give notice of
 	}
