@@ -67,11 +67,24 @@ export function suggestedTripName(origin: string | undefined, destination: strin
   return days > 1 ? `${base} · ${days} days` : base;
 }
 
-// The saved name as it may go on a shared image, "" when it may not: the app's own suggestion is made of the places picked, which can be a street
-// address, and so can a name that still holds one of them.
+// The iPhone app's suggestions are cut at this length, which can lose the "to".
+const APP_NAME_MAX = 60;
+
+// "12 Example Street to Walsenburg", "To 12 Example Street", "12 Example Street round trip", or one so long that it may have been cut before the
+// "to". The "· 3 days" the web adds is no address.
+function mayBeAnOldSuggestion(name: string): boolean {
+  const n = name.trim().replace(/\s*·\s*\d+ days$/, "");
+  return /\p{Nd}/u.test(n) && (/(^|\s)to(\s|$)|\sround trip$/i.test(n) || [...n].length >= APP_NAME_MAX - 5);
+}
+
+// The saved name as it may go on a shared image, "" when it may not: a suggested name, this page's or the iPhone app's, is made of the places picked,
+// which can be a street address, and so can a name that still holds one of them. The places may have changed since the name was made, so one that
+// reads like a suggestion and has a number in it is left out whatever the places are now. The app has the same rule (SavedTripLogic.shareableName).
 export function shareableTripName(name: string, inputs: SavedTripInputs): string {
   const labels = [inputs.origin, inputs.destination, ...(inputs.extra_stops ?? [])].map((p) => p?.label);
-  const suggested = suggestedTripName(labels[0], labels[1], (inputs.overnight_flags ?? []).filter(Boolean).length + 1);
+  const [from, to] = [shortPlace(labels[0]), shortPlace(labels[1])];
+  const suggested = [suggestedTripName(labels[0], labels[1], 1), suggestedTripName(labels[0], labels[1], (inputs.overnight_flags ?? []).filter(Boolean).length + 1),
+    ...(to ? [`${from} to ${to}`, `To ${to}`].map((n) => n.slice(0, APP_NAME_MAX)) : [])];
   const address = labels.map(shortPlace).some((s) => /\d/.test(s) && name.toLowerCase().includes(s.toLowerCase()));
-  return name === suggested || address ? "" : name;
+  return suggested.some((n) => n.trim() === name.trim()) || address || mayBeAnOldSuggestion(name) ? "" : name;
 }
