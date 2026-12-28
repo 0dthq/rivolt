@@ -30,7 +30,7 @@ const DRIVES = [
   drive("d4", "2026-10-06T15:00:00Z", 130, 130, FAR, MID, 0.5), drive("d5", "2026-10-06T18:00:00Z", 125, 128, MID, HOME, 0.4),
 ];
 const CHARGES = [
-  charge("f1", "2026-10-03T16:08:00Z", 1, 0, MID, 31, 31, "dcfc", "charging_station_error"), charge("f2", "2026-10-03T16:12:00Z", 1, 0, MID, 31, 31, "dcfc", "charging_station_error"),
+  charge("f1", "2026-10-03T16:08:00Z", 1, 0, MID, 31, 31, "dcfc", "charging_station_error"), charge("f2", "2026-10-03T16:12:00Z", 1, 0.02, MID, 31, 31, "dcfc", "charging_station_error"),
   charge("ok1", "2026-10-03T16:20:00Z", 42, 66, MID, 31, 80, "dcfc"), charge("hotel", "2026-10-04T19:00:00Z", 540, 58, FAR, 38, 82, "ac"),
   charge("ok2", "2026-10-06T17:15:00Z", 38, 60, MID, 32, 78, "dcfc"),
 ];
@@ -53,18 +53,18 @@ const TRIP = {
     { code: "left_low", date: "2026-10-03", detail: "Left with 71%; the plan had 85%." }, { code: "parked_loss", detail: "Lost 4% of charge while parked, over 31 hours." },
     { code: "unpriced", detail: "1 charge has no price, so the cost is incomplete.", charge_ids: ["hotel"] },
   ],
-  trouble: [{ started_at: "2026-10-03T16:08:00Z", date: "2026-10-03", network: "Example Charging", charge_ids: ["f1", "f2", "ok1"], failed_at_least: 2, cut_off: 0, reasons: [{ state: "charging_station_error", text: "The charger reported an error", count: 2 }], worked: { charge_id: "ok1", started_at: "2026-10-03T16:20:00Z", kwh: 66, minutes: 42 } }],
+  trouble: [{ started_at: "2026-10-03T16:08:00Z", date: "2026-10-03", network: "Example Charging", charge_ids: ["f1", "f2"], failed_at_least: 2, cut_off: 0, reasons: [{ state: "charging_station_error", text: "The charger reported an error", count: 2 }], worked: { charge_id: "ok1", started_at: "2026-10-03T16:20:00Z", kwh: 66, minutes: 42 } }],
 };
 
-async function setup(page: Page, on = true) {
+async function setup(page: Page, on = true, trip: object = TRIP, charges: object[] = CHARGES) {
   await stubApi(page, { designPreview: on ? ["whole_trip"] : [] });
   const calls: string[] = [];
   await page.route(/\/api\/drives\?/, (r) => r.fulfill(j(DRIVES)));
-  await page.route(/\/api\/charges\?/, (r) => r.fulfill(j(CHARGES)));
+  await page.route(/\/api\/charges\?/, (r) => r.fulfill(j(charges)));
   await page.route(/\/api\/ledger\/trips/, (r) => {
     const p = new URL(r.request().url()).pathname;
     calls.push(p);
-    return r.fulfill(p === "/api/ledger/trips" ? j({ version: 1, tz: "UTC", currency: "USD", trips: [TRIP.trip] }) : p === "/api/ledger/trips/trip_d1" ? j(TRIP) : j({ error: "not found" }, 404));
+    return r.fulfill(p === "/api/ledger/trips" ? j({ version: 1, tz: "UTC", currency: "USD", trips: [TRIP.trip] }) : p === "/api/ledger/trips/trip_d1" ? j(trip) : j({ error: "not found" }, 404));
   });
   return calls;
 }
@@ -96,7 +96,36 @@ test("plans sit beside the days they cover, trouble is one block per stop, and t
   await expect(page.getByTestId("trip-trouble")).toContainText("At least 2 plug-ins failed");
   await expect(page.getByTestId("trip-trouble")).toContainText("The charger reported an error (2 times)");
   await expect(out.getByRole("link", { name: /Fast charge/ })).toHaveCount(1); // the failed ones are not rows of their own
+  await expect(out).toContainText("Failed plug-ins on this day are under Charging trouble.");
+  await expect(out).not.toContainText(/\b0 kWh/);
   await expect(page.getByTestId("whole-trip")).not.toContainText("~");
+});
+
+test("a lost meter count, an energy estimate and another currency are said, not shown as zeros", async ({ page }) => {
+  const charges = CHARGES.map((c) => (c.ID === "hotel" ? { ...c, EnergyAddedKWh: 0 } : c.ID === "ok1" ? { ...c, EnergyEstimated: true } : c));
+  const days = TRIP.days.map((d) => (d.date === "2026-10-06" ? { ...d, cost: 0, estimated_cost: 0 } : d));
+  const insights = [{ code: "other_currency", detail: "1 charge is in another currency and isn't in the cost.", charge_ids: ["ok2"] }];
+  await setup(page, true, { ...TRIP, days, insights }, charges);
+  await page.goto("/activity/trips/trip_d1");
+  await expect(page.locator('[data-trip-day="2026-10-04"]').getByRole("link", { name: /Away charge/ })).toContainText("No energy recorded");
+  await expect(page.locator('[data-trip-day="2026-10-03"] [data-energy-estimated]')).toHaveAttribute("title", /Estimated from the battery/);
+  await expect(page.locator('[data-trip-day="2026-10-06"]')).toContainText("1 charge is in another currency");
+  await expect(page.getByTestId("whole-trip")).not.toContainText("$0.00");
+});
+
+test("the drive list fails: the figures stay, and no map box waits forever", async ({ page }) => {
+  await setup(page);
+  await page.route(/\/api\/drives\?/, (r) => r.fulfill(j({ error: "x" }, 500)));
+  await page.goto("/activity/trips/trip_d1");
+  await expect(page.getByText(/Some drives or charges couldn't be loaded/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("trip-totals")).toContainText("516 mi");
+  await expect(page.locator(".animate-pulse")).toHaveCount(0);
+});
+
+test("without Pro the plans are explained once", async ({ page }) => {
+  await setup(page, true, { ...TRIP, days: TRIP.days.map((d) => ({ ...d, plan_status: "pro", plans: [] })) });
+  await page.goto("/activity/trips/trip_d1");
+  await expect(page.locator('[data-pro-limit="pro_required"]')).toHaveCount(1);
 });
 
 test("off: no list, no request, and the address is a 404", async ({ page }) => {

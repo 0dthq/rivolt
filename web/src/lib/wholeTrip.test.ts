@@ -8,6 +8,10 @@ describe("costView", () => {
   it("a free day is a real zero", () => {
     expect(costView(0, 0, 0, "USD").text).toMatch(/0\.00/);
   });
+  it("a charge in another currency is not a zero", () => {
+    expect(costView(0, 0, 0, "USD", 1)).toEqual({ text: null, estimated: false, notes: ["1 charge is in another currency"] });
+    expect(costView(12, 0, 0, "USD", 2).text).toMatch(/12\.00/);
+  });
   it("marks an estimate, whole or in part, and never writes a tilde", () => {
     const part = costView(40, 15, 1, "USD");
     expect(part.estimated).toBe(true);

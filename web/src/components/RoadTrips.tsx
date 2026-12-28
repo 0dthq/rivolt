@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { useDesignPreview } from "../lib/config";
 import { inDemo } from "../lib/demo";
 import { usePreferences } from "../lib/preferences";
-import { costView, fetchRoadTrips, tripDates, tripDistance, wholeTripPath, type RoadTrip } from "../lib/wholeTrip";
+import { costView, fetchRoadTrips, roadTripsCut, tripDates, tripDistance, wholeTripPath, type RoadTrip } from "../lib/wholeTrip";
 import { Card } from "./ui";
 
 const FIRST = 3;
@@ -23,6 +23,7 @@ export function RoadTrips({ start, end }: { start: Date | null; end: Date | null
   const currency = q.data!.currency;
   return (
     <Card title="Road trips">
+      {roadTripsCut(start, end) && <p className="mb-2 text-xs text-neutral-500">From the last 12 months{end ? " of this period" : ""}.</p>}
       <ul className="divide-y divide-neutral-800" data-testid="road-trips">
         {(all ? trips : trips.slice(0, FIRST)).map((t) => (
           <li key={t.trip_id} className="py-2 first:pt-0 last:pb-0"><TripRow t={t} currency={currency} unit={distanceUnit} /></li>
@@ -46,9 +47,11 @@ function TripRow({ t, currency, unit }: { t: RoadTrip; currency: string; unit: "
         <span className="block text-xs text-neutral-500">
           {tripDistance(t.miles, unit)} · {t.fast_sessions} fast {t.fast_sessions === 1 ? "charge" : "charges"}
           {t.unpriced_sessions > 0 && ` · ${t.unpriced_sessions} with no price`}
+          {cost.estimated && t.cost > 0 && ` · ${cost.notes[0]}`}
         </span>
       </span>
-      {cost.text && <span className={`shrink-0 text-sm tabular-nums text-neutral-200 ${cost.estimated ? "underline decoration-dotted underline-offset-4" : ""}`}>{cost.text}</span>}
+      {/* The list doesn't say whether a zero is free or priced in another currency: the trip's page does. */}
+      {t.cost > 0 && <span className={`shrink-0 text-sm tabular-nums text-neutral-200 ${cost.estimated ? "underline decoration-dotted underline-offset-4" : ""}`}>{cost.text}</span>}
     </Link>
   );
 }

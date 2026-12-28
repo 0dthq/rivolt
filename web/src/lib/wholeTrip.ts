@@ -1,6 +1,6 @@
 // The whole-trip page (design key whole_trip): GET /api/ledger/trips, the detected trips, and GET /api/ledger/trips/{id}, one of them there and
 // back, by day. The server owns every total and every sentence that depends on the data; this only words units and dates.
-import { api, type PvaComparison } from "./api";
+import { api, type Charge, type PvaComparison } from "./api";
 import { displayTimeZone } from "./format";
 import { formatMoney } from "./ledger";
 import { MI_PER_KM, type DistanceUnit } from "./preferences";
@@ -73,9 +73,10 @@ export const fetchWholeTrip = (id: string) => api.get<WholeTrip>(`/api/ledger/tr
 
 // The server takes at most 366 days: "All" shows the last year of the period.
 const MAX_RANGE_MS = 365 * 86_400_000;
+export const roadTripsCut = (start: Date | null, end: Date | null) => !start || (end ?? new Date()).getTime() - start.getTime() > MAX_RANGE_MS;
 export function fetchRoadTrips(start: Date | null, end: Date | null) {
   const to = end ?? new Date();
-  const from = start && to.getTime() - start.getTime() < MAX_RANGE_MS ? start : new Date(to.getTime() - MAX_RANGE_MS);
+  const from = start && !roadTripsCut(start, to) ? start : new Date(to.getTime() - MAX_RANGE_MS);
   return api.get<{ currency: string; trips: RoadTrip[] }>(
     `/api/ledger/trips?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}&tz=${encodeURIComponent(zone())}`,
   );
@@ -107,14 +108,20 @@ export function minutesText(min: number): string {
   return m % 60 === 0 ? `${m / 60} h` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
-// The cost a trip or a day shows, and what has to be said beside it. No figure when nothing on it has a price.
+// What a charge did, by the server's own rule (ledger addedCharge): under 0.05 kWh is nothing, and a lost meter count is told by the battery.
+const CRUMB_KWH = 0.05;
+export const hasMeteredEnergy = (c: Charge) => c.EnergyAddedKWh >= CRUMB_KWH;
+export const addedCharge = (c: Charge) => hasMeteredEnergy(c) || c.EndSoCPct - c.StartSoCPct >= 1;
+
+// The cost a trip or a day shows, and what has to be said beside it. No figure when nothing on it has a price in the account's currency.
 export type CostView = { text: string | null; estimated: boolean; notes: string[] };
-export function costView(cost: number, estimatedCost: number, unpriced: number, currency: string): CostView {
+export function costView(cost: number, estimatedCost: number, unpriced: number, currency: string, otherCurrency = 0): CostView {
   const notes: string[] = [];
   const estimated = estimatedCost > 0;
   if (estimated) notes.push(estimatedCost >= cost - 0.005 ? "Estimated" : `Includes ${formatMoney(estimatedCost, currency)} estimated`);
   if (unpriced > 0) notes.push(`${unpriced} ${unpriced === 1 ? "charge has" : "charges have"} no price`);
-  return { text: cost > 0 || unpriced === 0 ? formatMoney(cost, currency) : null, estimated, notes };
+  if (otherCurrency > 0) notes.push(`${otherCurrency} ${otherCurrency === 1 ? "charge is" : "charges are"} in another currency`);
+  return { text: cost > 0 || (unpriced === 0 && otherCurrency === 0) ? formatMoney(cost, currency) : null, estimated, notes };
 }
 
 // The server's sentence, except where it carries a distance: that one is worded in the reader's unit.
