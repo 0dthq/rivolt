@@ -173,7 +173,7 @@ export const asSent = (stops: ProblemStop[]): ProblemStop[] =>
 // what the owner did or how long they waited.
 const COSTS: Record<ProblemEvent["kind"], { means: string; fixed: string }> = {
   failed: { means: "When a plug-in adds nothing, I have to plug in again or move to another charger.", fixed: "starts the first time" },
-  cut_off: { means: "When charging ends early, I have to start it again and the stop takes longer.", fixed: "runs until I stop it or it reaches my limit" },
+  cut_off: { means: "When charging ends early, I have to start it again and it takes longer.", fixed: "runs until I stop it or it reaches my limit" },
   power_drop: { means: "When the power drops, charging slows down and I wait longer.", fixed: "doesn't drop sharply in power" },
   error: { means: "After an error while charging, I can't walk away and trust it to finish.", fixed: "goes on without errors" },
 };
@@ -186,7 +186,8 @@ function meansAndAsks(stops: ProblemStop[]): { means: string[]; asks: string[] }
   if (paid) means.push("When a payment doesn't go through, I have to try again or use another charger.");
   if (stops.some((s) => s.place === "home" && own(s).length > 0)) means.push("With problems at home, I can't count on the truck being charged in the morning.");
   const asks: string[] = [];
-  const fixed = found.map((c) => c.fixed);
+  // "Until I stop it or it reaches my limit" goes last, where the list's "and" can't be read into it.
+  const fixed = [...found].sort((a, b) => Number(a === COSTS.cut_off) - Number(b === COSTS.cut_off)).map((c) => c.fixed);
   if (fixed.length) asks.push(`Find the cause and fix it, so charging ${[fixed.slice(0, -1).join(", "), fixed[fixed.length - 1]].filter(Boolean).join(" and ")}.`);
   if (paid) asks.push("Find out why payments didn't go through and fix that.");
   asks.push("Tell me what you fixed.");

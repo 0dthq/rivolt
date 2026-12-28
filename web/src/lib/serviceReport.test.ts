@@ -102,12 +102,12 @@ describe("service report", () => {
     expect(part([a, b, home])).toEqual([
       "WHAT THIS MEANS FOR ME",
       "- When a plug-in adds nothing, I have to plug in again or move to another charger.",
-      "- When charging ends early, I have to start it again and the stop takes longer.",
+      "- When charging ends early, I have to start it again and it takes longer.",
       "- When the power drops, charging slows down and I wait longer.",
       "- With problems at home, I can't count on the truck being charged in the morning.",
       "",
       "WHAT I'M ASKING FOR",
-      "- Find the cause and fix it, so charging starts the first time, runs until I stop it or it reaches my limit and doesn't drop sharply in power.",
+      "- Find the cause and fix it, so charging starts the first time, doesn't drop sharply in power and runs until I stop it or it reaches my limit.",
       "- Tell me what you fixed.",
     ]);
     // Only what is left switched on.
