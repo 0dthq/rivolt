@@ -58,6 +58,7 @@ class FakeMap {
   addLayer(l: { id: string }) { this.layers.add(l.id); }
   getLayer(id: string) { return this.layers.has(id) ? {} : undefined; }
   setStyle() { return this; }
+  setPaintProperty = vi.fn();
   getCanvas() { return document.createElement("canvas"); }
   getBounds() { return { contains: () => true }; }
   remove() { this.removed = true; }
@@ -142,6 +143,23 @@ describe("overview and charge maps", () => {
     expect(FakeMap.last!.fitBounds).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ maxZoom: 11 }));
     FakeMap.last!.fireLayer("click", "rivolt-drives-hit", { features: [{ properties: { id: "d1" } }] });
     expect(onSelect).toHaveBeenCalledWith("d1");
+  });
+
+  it("a trip: lines in their own color, stops instead of start and end dots, and a click on a stop is not also one on the drive under it", async () => {
+    const onSelect = vi.fn(), onStop = vi.fn();
+    render(<DrivesOverviewMap drives={drives.map((d) => ({ ...d, color: "#60a5fa" }))} stops={[{ id: "c1", lat: 10, lon: 10, tip: "Fast <b>charge</b>" }]} legend={[{ color: "#60a5fa", label: "Way back" }]} onSelect={onSelect} onStop={onStop} />);
+    await waitFor(() => expect(FakeMap.last?.layers.has("rivolt-drives-ends")).toBe(true));
+    const map = FakeMap.last!;
+    const ends = map.sources.get("rivolt-drive-ends")!.data as { features: { properties: { id: string } }[] };
+    expect(ends.features.map((f) => f.properties.id)).toEqual(["c1"]);
+    const lines = map.sources.get("rivolt-drives")!.data as { features: { properties: { color?: string } }[] };
+    expect(lines.features.every((f) => f.properties.color === "#60a5fa")).toBe(true);
+    expect(map.setPaintProperty).toHaveBeenCalledWith("rivolt-drives-line", "line-color", ["coalesce", ["get", "color"], "#34d399"]);
+    map.queryRenderedFeatures = () => [{}] as never;
+    map.fireLayer("click", "rivolt-drives-hit", { features: [{ properties: { id: "d1" } }] });
+    map.fireLayer("click", "rivolt-drives-ends", { features: [{ properties: { id: "c1", stop: true } }] });
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onStop).toHaveBeenCalledWith("c1");
   });
 
   it("charge: the recorded pin, labelled with the user's own network, and torn down on unmount", async () => {

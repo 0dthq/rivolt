@@ -1,0 +1,258 @@
+import { useMemo, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { PlanCompare } from "../components/PlanVsActual";
+import { ProLimitNotice } from "../components/ProLimitNotice";
+import { Card, ErrorBox, PageHeader, Spinner } from "../components/ui";
+import { attachRoutes, chargesAllQuery, drivesAllQuery, drivesRoutesQuery } from "../lib/activityLists";
+import { ApiError, type Charge, type Drive } from "../lib/api";
+import { chargePlaceLabel } from "../lib/chargePlace";
+import { detailPath } from "../lib/demo";
+import { displayTimeZone, durationSeconds } from "../lib/format";
+import { usePreferences, type DistanceUnit } from "../lib/preferences";
+import { proLimitOf, retryUnlessLimit } from "../lib/proLimit";
+import {
+  costView, DIRECTION_COLOR, fetchWholeTrip, insightText, minutesText, tripDates, tripDayLabel, tripDistance, troubleTitle,
+  type ChargingTrouble, type WholeTrip, type WholeTripDay,
+} from "../lib/wholeTrip";
+import { DrivesOverviewMap } from "../map/DrivesOverviewMap";
+
+// One road trip, there and back: the map, the totals, what stood out, each day with the saved plan that covers it, and the charging trouble
+// (design key whole_trip).
+export default function WholeTripPage() {
+  const { id = "" } = useParams();
+  const { distanceUnit } = usePreferences();
+  const q = useQuery({ queryKey: ["ledger", "trip", id], queryFn: () => fetchWholeTrip(id), staleTime: 60_000, retry: retryUnlessLimit(1) });
+  const back = <Link to="/activity" className="text-sm text-neutral-400 hover:text-neutral-200">Back to Activity</Link>;
+  if (q.isPending) return <Spinner />;
+  if (q.isError) {
+    const limit = proLimitOf(q.error);
+    const missing = q.error instanceof ApiError && q.error.status === 404;
+    return (
+      <div className="space-y-4">
+        <PageHeader title="Road trip" actions={back} />
+        {limit ? <ProLimitNotice limit={limit} /> : <ErrorBox title={missing ? "This trip can't be found" : "Couldn't load this trip"} detail={missing ? "Its drives may have been merged, edited or deleted." : "Try again in a moment."} />}
+      </div>
+    );
+  }
+  return <Loaded t={q.data} unit={distanceUnit} back={back} />;
+}
+
+function Loaded({ t, unit, back }: { t: WholeTrip; unit: DistanceUnit; back: ReactNode }) {
+  const drivesQ = useQuery(drivesAllQuery());
+  const chargesQ = useQuery(chargesAllQuery());
+  const drives = useMemo(() => new Map((drivesQ.data ?? []).map((d) => [d.ID, d])), [drivesQ.data]);
+  const charges = useMemo(() => new Map((chargesQ.data ?? []).map((c) => [c.ID, c])), [chargesQ.data]);
+  const unpriced = new Set(t.insights.filter((i) => i.code === "unpriced").flatMap((i) => i.charge_ids ?? []));
+  const n = t.days.length;
+  return (
+    <div className="space-y-4" data-testid="whole-trip">
+      <PageHeader title={tripDates(t.trip.started_at, t.trip.ended_at)} subtitle={`Road trip, ${n} ${n === 1 ? "day" : "days"}${t.in_progress ? " so far" : ""}`} actions={back} />
+      {t.in_progress && <p role="status" className="text-sm text-neutral-400">Still on the way. The figures are so far.</p>}
+      {(drivesQ.isError || chargesQ.isError) && <p role="status" className="text-xs text-amber-300">Some drives or charges couldn't be loaded, so the map and the lists are incomplete. The totals are not affected.</p>}
+      <TripMap t={t} drives={drives} charges={charges} />
+      <Totals t={t} unit={unit} />
+      <Insights t={t} unit={unit} />
+      {t.days.map((d) => (
+        <Day key={d.date} d={d} t={t} unit={unit} drives={drives} charges={charges} unpriced={unpriced} />
+      ))}
+      <Trouble t={t} />
+    </div>
+  );
+}
+
+function TripMap({ t, drives, charges }: { t: WholeTrip; drives: Map<string, Drive>; charges: Map<string, Charge> }) {
+  const navigate = useNavigate();
+  const routesQ = useQuery(drivesRoutesQuery());
+  const rows = t.trip.drive_ids.flatMap((id) => drives.get(id) ?? []);
+  const lines = attachRoutes(rows, routesQ.data).map((d) => ({ ...d, color: DIRECTION_COLOR[t.directions[d.ID] ?? "local"] }));
+  const stops = t.trip.charge_ids.flatMap((id) => {
+    const c = charges.get(id);
+    return c ? [{ id, lat: c.Lat, lon: c.Lon, tip: chargeName(c) + (c.EnergyAddedKWh > 0 ? `, ${c.EnergyAddedKWh.toFixed(0)} kWh` : ", nothing added") }] : [];
+  });
+  const seen = new Set(Object.values(t.directions));
+  const legend = [
+    ...(seen.has("out") ? [{ color: DIRECTION_COLOR.out, label: "Way there" }] : []),
+    ...(seen.has("back") ? [{ color: DIRECTION_COLOR.back, label: "Way back" }] : []),
+    ...(seen.has("local") ? [{ color: DIRECTION_COLOR.local, label: "While there" }] : []),
+    { color: "#f59e0b", label: "Charging" },
+  ];
+  // Drawn once, with the routes: the map is rebuilt when its set of drives changes, not when a route arrives later.
+  if (rows.length === 0 || routesQ.isPending) return <div className="h-[380px] animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />;
+  return <DrivesOverviewMap drives={lines} stops={stops} legend={legend} height={380} onSelect={(id) => navigate(detailPath("drives", id))} onStop={(id) => navigate(detailPath("charges", id))} />;
+}
+
+function Fact({ label, value, note, estimated }: { label: string; value: string; note?: string; estimated?: boolean }) {
+  return (
+    <div>
+      <dt className="text-xs text-neutral-500">{label}</dt>
+      <dd className={`text-lg font-medium tabular-nums text-neutral-100 ${estimated ? "underline decoration-dotted underline-offset-4" : ""}`}>{value}</dd>
+      {note && <dd className="text-xs text-neutral-500">{note}</dd>}
+    </div>
+  );
+}
+
+function efficiency(miPerKWh: number | null, unit: DistanceUnit): string {
+  if (miPerKWh == null) return "—";
+  return unit === "mi" ? `${miPerKWh.toFixed(2)} mi/kWh` : `${(miPerKWh / 0.6213711922).toFixed(2)} km/kWh`;
+}
+
+function Totals({ t, unit }: { t: WholeTrip; unit: DistanceUnit }) {
+  const cost = costView(t.trip.cost, t.days.reduce((n, d) => n + d.estimated_cost, 0), t.trip.unpriced_sessions, t.currency);
+  return (
+    <Card title="Totals">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3 lg:grid-cols-5" data-testid="trip-totals">
+        <Fact label="Distance" value={tripDistance(t.trip.miles, unit)} />
+        <Fact label="Energy used" value={`${Math.round(t.trip.kwh_used)} kWh`} />
+        <Fact label="Efficiency" value={efficiency(t.trip.efficiency_mi_per_kwh, unit)} />
+        <Fact label="Charging time" value={minutesText(t.charging_min)} note={t.fast_min > 0 ? `${minutesText(t.fast_min)} fast charging` : undefined} />
+        <Fact label="Charging cost" value={cost.text ?? "No price yet"} note={cost.notes.join(". ") || undefined} estimated={cost.estimated} />
+      </dl>
+    </Card>
+  );
+}
+
+function Insights({ t, unit }: { t: WholeTrip; unit: DistanceUnit }) {
+  if (t.insights.length === 0) return null;
+  return (
+    <Card title="What stood out">
+      <ul className="space-y-2 text-sm text-neutral-200" data-testid="trip-insights">
+        {t.insights.map((i, k) => (
+          <li key={k} data-insight={i.code}>
+            {i.date && <span className="text-neutral-500">{tripDayLabel(i.date)}: </span>}
+            {insightText(i, unit)}
+            {i.code === "unpriced" && (i.charge_ids ?? []).map((id, n, all) => (
+              <span key={id}> <Link to={detailPath("charges", id)} className="text-emerald-400 underline underline-offset-2">{all.length === 1 ? "Add its price" : `Add price ${n + 1}`}</Link></span>
+            ))}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() });
+
+function Trouble({ t }: { t: WholeTrip }) {
+  if (t.trouble.length === 0) return null;
+  return (
+    <Card title="Charging trouble">
+      <ul className="space-y-4" data-testid="trip-trouble">
+        {t.trouble.map((x) => <TroubleStop key={x.charge_ids[0]} x={x} />)}
+      </ul>
+    </Card>
+  );
+}
+
+function TroubleStop({ x }: { x: ChargingTrouble }) {
+  return (
+    <li className="text-sm">
+      <div className="text-xs text-neutral-500">{tripDayLabel(x.date)}, {clock(x.started_at)}{x.network && ` · ${x.network}`}</div>
+      <div className="mt-0.5 text-neutral-100">{troubleTitle(x)}</div>
+      {x.reasons.length > 0 && (
+        <ul className="mt-1 list-disc pl-5 text-neutral-400">
+          {x.reasons.map((r) => <li key={r.state}>{r.text}{r.count > 1 && ` (${r.count} times)`}</li>)}
+        </ul>
+      )}
+      <p className="mt-1 text-neutral-300">
+        {x.worked ? (
+          <>What worked: <Link to={detailPath("charges", x.worked.charge_id)} className="underline underline-offset-2">the session at {clock(x.worked.started_at)}</Link>, {x.worked.kwh != null && `${Math.round(x.worked.kwh)} kWh in `}{minutesText(x.worked.minutes)}.</>
+        ) : "No session worked here."}
+      </p>
+    </li>
+  );
+}
+
+const ROWS = 6;
+
+function Day({ d, t, unit, drives, charges, unpriced }: { d: WholeTripDay; t: WholeTrip; unit: DistanceUnit; drives: Map<string, Drive>; charges: Map<string, Charge>; unpriced: Set<string> }) {
+  const [all, setAll] = useState(false);
+  const trouble = new Set(t.trouble.flatMap((x) => x.charge_ids));
+  const ds = d.drive_ids.flatMap((id) => drives.get(id) ?? []);
+  const cs = d.charge_ids.flatMap((id) => charges.get(id) ?? []);
+  // Failed plug-ins are one line that points at Charging trouble, not a row each.
+  const failed = cs.filter((c) => trouble.has(c.ID) && c.EnergyAddedKWh <= 0).length;
+  const rows = [
+    ...ds.map((x) => ({ at: x.StartedAt, node: <DriveRow key={x.ID} d={x} unit={unit} /> })),
+    ...cs.filter((c) => c.EnergyAddedKWh > 0).map((x) => ({ at: x.StartedAt, node: <ChargeRow key={x.ID} c={x} unpriced={unpriced.has(x.ID)} /> })),
+  ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const cost = costView(d.cost, d.estimated_cost, d.unpriced_sessions, t.currency);
+  const quiet = d.drive_ids.length === 0 && d.charge_ids.length === 0;
+  const facts = [
+    d.miles > 0 && tripDistance(d.miles, unit),
+    d.kwh_used > 0 && `${Math.round(d.kwh_used)} kWh used`,
+    d.efficiency_mi_per_kwh != null && efficiency(d.efficiency_mi_per_kwh, unit),
+    d.charging_min > 0 && `${minutesText(d.charging_min)} charging`,
+    d.start_soc != null && d.end_soc != null && `${Math.round(d.start_soc)}% to ${Math.round(d.end_soc)}%`,
+  ].filter(Boolean);
+  return (
+    <Card title={tripDayLabel(d.date)} actions={d.charge_ids.length > 0 && cost.text ? <span className={`text-sm tabular-nums text-neutral-200 ${cost.estimated ? "underline decoration-dotted underline-offset-4" : ""}`}>{cost.text}</span> : undefined}>
+      <div data-trip-day={d.date}>
+        {quiet ? <p className="text-sm text-neutral-400">No drives or charges started on this day.</p> : (
+          <>
+            {facts.length > 0 && <p className="text-sm text-neutral-300">{facts.join(" · ")}</p>}
+            {cost.notes.length > 0 && <p className="mt-1 text-xs text-neutral-500">{cost.notes.join(". ")}.</p>}
+            <div className="mt-3 grid gap-x-8 gap-y-4 lg:grid-cols-2">
+              <div>
+                <ul className="divide-y divide-neutral-800 text-sm">{(all ? rows : rows.slice(0, ROWS)).map((r) => r.node)}</ul>
+                {rows.length > ROWS && (
+                  <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className="mt-2 text-xs text-neutral-400 hover:text-neutral-200">
+                    {all ? "Show fewer" : `Show ${rows.length - ROWS} more`}
+                  </button>
+                )}
+                {failed > 0 && <p className="mt-2 text-xs text-neutral-500">Failed plug-ins on this day are under Charging trouble.</p>}
+              </div>
+              <DayPlan d={d} />
+            </div>
+          </>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function DayPlan({ d }: { d: WholeTripDay }) {
+  if (d.plan_status === "pro") return <p className="text-sm text-neutral-400">Comparing with the saved plan is part of Pro.</p>;
+  if (d.plan_status === "continues") return <p className="text-sm text-neutral-400">Part of the plan shown on an earlier day.</p>;
+  if (d.plans.length === 0) return <p className="text-sm text-neutral-400" data-no-plan>No plan was saved for this day.</p>;
+  return (
+    <div className="space-y-4">
+      {d.plans.map((p) => (
+        <section key={`${p.saved_trip_id}-${p.day ?? 0}`} aria-label={`Plan: ${p.name}`} data-trip-plan={p.status}>
+          <h3 className="text-sm font-medium text-neutral-100">{p.name}{p.day ? `, day ${p.day}` : ""}</h3>
+          {p.status === "suggested" && (
+            <p className="mt-1 text-xs text-neutral-400">This looks like the plan for this day, but it isn't confirmed. <Link to="/trips/plan?tab=pva" className="underline underline-offset-2">Confirm it under Plan vs actual</Link>.</p>
+          )}
+          {p.comparison.status === "in_progress" ? <p className="mt-1 text-sm text-neutral-400">We'll compare when you're home.</p> : <PlanCompare comparison={p.comparison} />}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function DriveRow({ d, unit }: { d: Drive; unit: DistanceUnit }) {
+  return (
+    <li>
+      <Link to={detailPath("drives", d.ID)} className="flex items-baseline justify-between gap-3 py-1.5 hover:text-neutral-100">
+        <span className="text-neutral-300">{clock(d.StartedAt)} <span className="text-neutral-500">Drive, {minutesText(durationSeconds(d.StartedAt, d.EndedAt) / 60)}</span></span>
+        <span className="shrink-0 whitespace-nowrap tabular-nums text-neutral-200">{tripDistance(d.DistanceMi, unit)}</span>
+      </Link>
+    </li>
+  );
+}
+
+function chargeName(c: Charge): string {
+  const l = chargePlaceLabel(c);
+  return l === "Fast" ? "Fast charge" : l === "Home" ? "Home charge" : l === "Away" ? "Away charge" : "Charge";
+}
+
+function ChargeRow({ c, unpriced }: { c: Charge; unpriced: boolean }) {
+  return (
+    <li>
+      <Link to={detailPath("charges", c.ID)} className="flex items-baseline justify-between gap-3 py-1.5 hover:text-neutral-100">
+        <span className="text-neutral-300">{clock(c.StartedAt)} <span className="text-neutral-500">{chargeName(c)}, {Math.round(c.StartSoCPct)}% to {Math.round(c.EndSoCPct)}%</span></span>
+        <span className="shrink-0 whitespace-nowrap tabular-nums text-neutral-200">{unpriced && <span className="mr-2 text-xs text-amber-300">No price</span>}{c.EnergyAddedKWh.toFixed(0)} kWh</span>
+      </Link>
+    </li>
+  );
+}

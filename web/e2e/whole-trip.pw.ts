@@ -1,0 +1,124 @@
+import path from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { stubApi, VEHICLE_ID } from "./stub";
+
+// The whole-trip page (design key whole_trip). Everything here is made up: a round trip over open country with a saved plan for the way there,
+// none for the way back, one stop where several plug-ins failed, and one charge without a price. SHOTS_DIR makes the owner's stills.
+const SHOTS = process.env.SHOTS_DIR;
+const j = (b: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(b) });
+const [HOME, MID, FAR] = [[41, -101], [42.5, -101.8], [44, -101.2]];
+
+function enc(pts: number[][]): string {
+  let out = "", la = 0, lo = 0;
+  const put = (v: number) => { let d = v < 0 ? ~(v << 1) : v << 1; while (d >= 0x20) { out += String.fromCharCode((0x20 | (d & 0x1f)) + 63); d >>= 5; } out += String.fromCharCode(d + 63); };
+  for (const [a, b] of pts) { const x = Math.round(a * 1e5), y = Math.round(b * 1e5); put(x - la); put(y - lo); la = x; lo = y; }
+  return out;
+}
+const wavy = (a: number[], b: number[], bend: number) => Array.from({ length: 40 }, (_, i) => { const t = i / 39; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t + bend * Math.sin(Math.PI * t) + 0.04 * Math.sin(i)]; });
+const drive = (id: string, start: string, min: number, mi: number, a: number[], b: number[], bend: number) => ({
+  ID: id, VehicleID: VEHICLE_ID, StartedAt: start, EndedAt: new Date(Date.parse(start) + min * 60_000).toISOString(), StartSoCPct: 80, EndSoCPct: 40,
+  StartOdometerMi: 0, EndOdometerMi: mi, DistanceMi: mi, StartLat: a[0], StartLon: a[1], EndLat: b[0], EndLon: b[1], MaxSpeedMph: 75, AvgSpeedMph: 62,
+  EnergyUsedKWh: mi / 2.4, Source: "live", RoutePolyline: enc(wavy(a, b, bend)),
+});
+const charge = (id: string, start: string, min: number, kwh: number, at: number[], from: number, to: number, kind: "dcfc" | "ac", state = "charging_complete") => ({
+  ID: id, VehicleID: VEHICLE_ID, StartedAt: start, EndedAt: new Date(Date.parse(start) + min * 60_000).toISOString(), StartSoCPct: from, EndSoCPct: to,
+  EnergyAddedKWh: kwh, MilesAdded: 0, MaxPowerKW: kind === "dcfc" ? 180 : 9, AvgPowerKW: 0, FinalState: state, Lat: at[0], Lon: at[1], Source: "live", Cost: 0, Currency: "USD", PricePerKWh: 0, kind, place: "away",
+});
+const DRIVES = [
+  drive("d1", "2026-10-03T14:00:00Z", 125, 128, HOME, MID, -0.3), drive("d2", "2026-10-03T17:10:00Z", 120, 121, MID, FAR, -0.2),
+  drive("d3", "2026-10-04T18:00:00Z", 20, 9, FAR, [44.1, -101], 0.02),
+  drive("d4", "2026-10-06T15:00:00Z", 130, 130, FAR, MID, 0.5), drive("d5", "2026-10-06T18:00:00Z", 125, 128, MID, HOME, 0.4),
+];
+const CHARGES = [
+  charge("f1", "2026-10-03T16:08:00Z", 1, 0, MID, 31, 31, "dcfc", "charging_station_error"), charge("f2", "2026-10-03T16:12:00Z", 1, 0, MID, 31, 31, "dcfc", "charging_station_error"),
+  charge("ok1", "2026-10-03T16:20:00Z", 42, 66, MID, 31, 80, "dcfc"), charge("hotel", "2026-10-04T19:00:00Z", 540, 58, FAR, 38, 82, "ac"),
+  charge("ok2", "2026-10-06T17:15:00Z", 38, 60, MID, 32, 78, "dcfc"),
+];
+const day = (date: string, o: object) => ({ date, drive_ids: [], charge_ids: [], miles: 0, kwh_used: 0, kwh_added: 0, efficiency_mi_per_kwh: null, charging_min: 0, fast_min: 0, cost: 0, estimated_cost: 0, unpriced_sessions: 0, start_soc: null, end_soc: null, plan_status: "none", plans: [], ...o });
+const metric = (m: string, planned: number | null, actual: number | null, o: object = {}) => ({ metric: m, unit: "", planned, actual, delta: planned != null && actual != null ? actual - planned : null, reasons: [], ...o });
+const TRIP = {
+  version: 1, tz: "UTC", currency: "USD", in_progress: false, charging_min: 620, fast_min: 80,
+  trip: { trip_id: "trip_d1", vehicle_id: VEHICLE_ID, started_at: "2026-10-03T14:00:00Z", ended_at: "2026-10-06T20:05:00Z", miles: 516, drive_ids: DRIVES.map((d) => d.ID), charge_ids: CHARGES.map((c) => c.ID), fast_sessions: 2, kwh_used: 215, kwh_added: 184, cost: 55.44, estimated_share: 0.48, unpriced_sessions: 1, efficiency_mi_per_kwh: 2.4 },
+  directions: { d1: "out", d2: "out", d3: "local", d4: "back", d5: "back" },
+  days: [
+    day("2026-10-03", { drive_ids: ["d1", "d2"], charge_ids: ["f1", "f2", "ok1"], miles: 249, kwh_used: 104, efficiency_mi_per_kwh: 2.39, charging_min: 42, fast_min: 42, cost: 29.04, start_soc: 71, end_soc: 38, plan_status: "compared", plans: [{ saved_trip_id: "s1", name: "North for the weekend", status: "linked", comparison: {
+      currency: "USD", plan_from: "snapshot", status: "complete", leg: { started_at: "2026-10-03T14:00:00Z", arrived_at: "2026-10-03T19:10:00Z", miles: 249 },
+      metrics: [metric("cost", 24, 29.04, { actual_complete: true }), metric("energy_kwh", 98, 104), metric("dcfc_stops", 1, 2, { reasons: [{ code: "extra_stop", detail: "You made an extra fast-charge stop." }] }), metric("arrival_soc", 46, 38, { reasons: [{ code: "start_soc_differed", detail: "You left with 71%, not the planned 85%." }] }), metric("duration", 280, 310)],
+      stops: [{ match: "same_station", planned: { name: "Example Charging, Midway" }, actual: { kind: "dcfc" } }] } }] }),
+    day("2026-10-04", { drive_ids: ["d3"], charge_ids: ["hotel"], miles: 9, kwh_used: 4, efficiency_mi_per_kwh: 2.3, charging_min: 540, unpriced_sessions: 1, start_soc: 38, end_soc: 82 }),
+    day("2026-10-05", {}),
+    day("2026-10-06", { drive_ids: ["d4", "d5"], charge_ids: ["ok2"], miles: 258, kwh_used: 107, efficiency_mi_per_kwh: 2.41, charging_min: 38, fast_min: 38, cost: 26.4, estimated_cost: 26.4, start_soc: 80, end_soc: 34 }),
+  ],
+  insights: [
+    { code: "left_low", date: "2026-10-03", detail: "Left with 71%; the plan had 85%." }, { code: "parked_loss", detail: "Lost 4% of charge while parked, over 31 hours." },
+    { code: "unpriced", detail: "1 charge has no price, so the cost is incomplete.", charge_ids: ["hotel"] },
+  ],
+  trouble: [{ started_at: "2026-10-03T16:08:00Z", date: "2026-10-03", network: "Example Charging", charge_ids: ["f1", "f2", "ok1"], failed_at_least: 2, cut_off: 0, reasons: [{ state: "charging_station_error", text: "The charger reported an error", count: 2 }], worked: { charge_id: "ok1", started_at: "2026-10-03T16:20:00Z", kwh: 66, minutes: 42 } }],
+};
+
+async function setup(page: Page, on = true) {
+  await stubApi(page, { designPreview: on ? ["whole_trip"] : [] });
+  const calls: string[] = [];
+  await page.route(/\/api\/drives\?/, (r) => r.fulfill(j(DRIVES)));
+  await page.route(/\/api\/charges\?/, (r) => r.fulfill(j(CHARGES)));
+  await page.route(/\/api\/ledger\/trips/, (r) => {
+    const p = new URL(r.request().url()).pathname;
+    calls.push(p);
+    return r.fulfill(p === "/api/ledger/trips" ? j({ version: 1, tz: "UTC", currency: "USD", trips: [TRIP.trip] }) : p === "/api/ledger/trips/trip_d1" ? j(TRIP) : j({ error: "not found" }, 404));
+  });
+  return calls;
+}
+
+test("Activity lists the road trip, and it opens the whole trip", async ({ page }) => {
+  await setup(page);
+  await page.goto("/activity");
+  const row = page.getByTestId("road-trips").getByRole("link");
+  await expect(row).toContainText("516 mi");
+  await expect(row).toContainText("1 with no price");
+  await row.click();
+  await expect(page).toHaveURL(/\/activity\/trips\/trip_d1$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Oct 3 to Oct 6");
+  await expect(page.getByTestId("trip-totals")).toContainText("516 mi");
+  await expect(page.getByTestId("trip-totals")).toContainText("Includes $26.40 estimated. 1 charge has no price");
+});
+
+test("plans sit beside the days they cover, trouble is one block per stop, and the unpriced charge has a link", async ({ page }) => {
+  await setup(page);
+  await page.goto("/activity/trips/trip_d1");
+  const out = page.locator('[data-trip-day="2026-10-03"]'), back = page.locator('[data-trip-day="2026-10-06"]');
+  await expect(out.locator('[data-trip-plan="linked"]')).toContainText("North for the weekend");
+  await expect(out.locator("[data-pva-bars]")).toBeVisible();
+  await expect(out).not.toContainText("extra fast-charge stop"); // the page's own lines count stops by place
+  await expect(back).toContainText("No plan was saved for this day.");
+  await expect(page.locator('[data-trip-day="2026-10-05"]')).toContainText("No drives or charges started on this day.");
+  await expect(page.locator('[data-insight="left_low"]')).toContainText("Left with 71%; the plan had 85%.");
+  await expect(page.locator('[data-insight="unpriced"]').getByRole("link")).toHaveAttribute("href", "/charges/hotel");
+  await expect(page.getByTestId("trip-trouble")).toContainText("At least 2 plug-ins failed");
+  await expect(page.getByTestId("trip-trouble")).toContainText("The charger reported an error (2 times)");
+  await expect(out.getByRole("link", { name: /Fast charge/ })).toHaveCount(1); // the failed ones are not rows of their own
+  await expect(page.getByTestId("whole-trip")).not.toContainText("~");
+});
+
+test("off: no list, no request, and the address is a 404", async ({ page }) => {
+  const calls = await setup(page, false);
+  await page.goto("/activity");
+  await expect(page.getByText("Nothing recorded in this period")).toBeVisible(); // the feed has loaded (the made-up trip is older than it opens on)
+  await expect(page.getByTestId("road-trips")).toHaveCount(0);
+  await page.goto("/activity/trips/trip_d1");
+  await expect(page.getByTestId("whole-trip")).toHaveCount(0);
+  await expect(page.getByText(/not found|doesn't exist|can't find/i).first()).toBeVisible();
+  expect(calls).toEqual([]);
+});
+
+for (const [name, width] of [["phone", 393], ["desktop", 1440]] as const)
+  for (const theme of ["light", "dark"] as const)
+    test(`${name}, ${theme}: nothing runs off the side`, async ({ page }) => {
+      await page.addInitScript((t) => localStorage.setItem("rivolt.theme", t), theme);
+      await page.emulateMedia({ colorScheme: theme });
+      await page.setViewportSize({ width, height: 900 });
+      await setup(page);
+      await page.goto("/activity/trips/trip_d1");
+      await expect(page.getByTestId("trip-trouble")).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+      if (SHOTS) { await page.waitForTimeout(1500); await page.screenshot({ path: path.join(SHOTS, `${name}-${theme}.png`), fullPage: true }); }
+    });

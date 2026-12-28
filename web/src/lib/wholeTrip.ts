@@ -1,0 +1,134 @@
+// The whole-trip page (design key whole_trip): GET /api/ledger/trips, the detected trips, and GET /api/ledger/trips/{id}, one of them there and
+// back, by day. The server owns every total and every sentence that depends on the data; this only words units and dates.
+import { api, type PvaComparison } from "./api";
+import { displayTimeZone } from "./format";
+import { formatMoney } from "./ledger";
+import { MI_PER_KM, type DistanceUnit } from "./preferences";
+
+export type RoadTrip = {
+  trip_id: string;
+  started_at: string;
+  ended_at: string;
+  miles: number;
+  drive_ids: string[];
+  charge_ids: string[];
+  fast_sessions: number;
+  kwh_used: number;
+  kwh_added: number;
+  cost: number;
+  estimated_share: number | null;
+  unpriced_sessions: number;
+  efficiency_mi_per_kwh: number | null;
+};
+
+export type WholeTripPlan = { saved_trip_id: string; name: string; day?: number; status: "linked" | "suggested"; comparison: PvaComparison };
+
+export type WholeTripDay = {
+  date: string;
+  drive_ids: string[];
+  charge_ids: string[];
+  miles: number;
+  kwh_used: number;
+  kwh_added: number;
+  efficiency_mi_per_kwh: number | null;
+  charging_min: number;
+  fast_min: number;
+  cost: number;
+  estimated_cost: number;
+  unpriced_sessions: number;
+  start_soc: number | null;
+  end_soc: number | null;
+  plan_status: "none" | "compared" | "continues" | "pro";
+  plans: WholeTripPlan[];
+};
+
+export type TripInsight = { code: string; detail: string; date?: string; miles?: number; charge_ids?: string[] };
+
+export type ChargingTrouble = {
+  started_at: string;
+  date: string;
+  network: string;
+  charge_ids: string[];
+  failed_at_least: number;
+  cut_off: number;
+  reasons: { state: string; text: string; count: number }[];
+  worked: { charge_id: string; started_at: string; kwh: number | null; minutes: number } | null;
+};
+
+export type WholeTrip = {
+  currency: string;
+  trip: RoadTrip;
+  in_progress: boolean;
+  charging_min: number;
+  fast_min: number;
+  directions: Record<string, "out" | "local" | "back">;
+  days: WholeTripDay[];
+  insights: TripInsight[];
+  trouble: ChargingTrouble[];
+};
+
+const zone = () => displayTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+export const fetchWholeTrip = (id: string) => api.get<WholeTrip>(`/api/ledger/trips/${encodeURIComponent(id)}?tz=${encodeURIComponent(zone())}`);
+
+// The server takes at most 366 days: "All" shows the last year of the period.
+const MAX_RANGE_MS = 365 * 86_400_000;
+export function fetchRoadTrips(start: Date | null, end: Date | null) {
+  const to = end ?? new Date();
+  const from = start && to.getTime() - start.getTime() < MAX_RANGE_MS ? start : new Date(to.getTime() - MAX_RANGE_MS);
+  return api.get<{ currency: string; trips: RoadTrip[] }>(
+    `/api/ledger/trips?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}&tz=${encodeURIComponent(zone())}`,
+  );
+}
+
+export const wholeTripPath = (id: string) => `/activity/trips/${encodeURIComponent(id)}`;
+
+// A calendar day from the server (YYYY-MM-DD), never shifted by the reader's zone.
+export function tripDayLabel(date: string): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? date : d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+// "Oct 3 to Oct 7", in the zone times are shown in; one date when it is a day trip.
+export function tripDates(startISO: string, endISO: string): string {
+  const f = (s: string) => new Date(s).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: displayTimeZone() });
+  const [a, b] = [f(startISO), f(endISO)];
+  return a === b ? a : `${a} to ${b}`;
+}
+
+// Whole miles or kilometres. The trip is the owner's own, so it isn't rounded to 5 as a live position's distance is.
+export function tripDistance(miles: number, unit: DistanceUnit): string {
+  return `${Math.round(unit === "mi" ? miles : miles / MI_PER_KM).toLocaleString()} ${unit}`;
+}
+
+export function minutesText(min: number): string {
+  const m = Math.round(min);
+  if (m < 60) return `${m} min`;
+  return m % 60 === 0 ? `${m / 60} h` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+// The cost a trip or a day shows, and what has to be said beside it. No figure when nothing on it has a price.
+export type CostView = { text: string | null; estimated: boolean; notes: string[] };
+export function costView(cost: number, estimatedCost: number, unpriced: number, currency: string): CostView {
+  const notes: string[] = [];
+  const estimated = estimatedCost > 0;
+  if (estimated) notes.push(estimatedCost >= cost - 0.005 ? "Estimated" : `Includes ${formatMoney(estimatedCost, currency)} estimated`);
+  if (unpriced > 0) notes.push(`${unpriced} ${unpriced === 1 ? "charge has" : "charges have"} no price`);
+  return { text: cost > 0 || unpriced === 0 ? formatMoney(cost, currency) : null, estimated, notes };
+}
+
+// The server's sentence, except where it carries a distance: that one is worded in the reader's unit.
+export function insightText(i: TripInsight, unit: DistanceUnit): string {
+  if (i.code === "different_route" && i.miles != null) return `Took a different route from the plan for about ${tripDistance(i.miles, unit)}.`;
+  return i.detail;
+}
+
+// "At least 3 plug-ins failed." The count is a floor: several plug-ins can share one record.
+export function troubleTitle(t: ChargingTrouble): string {
+  const parts: string[] = [];
+  if (t.failed_at_least > 0) parts.push(`At least ${t.failed_at_least} ${t.failed_at_least === 1 ? "plug-in" : "plug-ins"} failed`);
+  if (t.cut_off > 0) parts.push(`${t.cut_off} ${t.cut_off === 1 ? "session was" : "sessions were"} cut off and started again`);
+  return parts.join(", ");
+}
+
+export const DIRECTION_COLOR = { out: "#34d399", back: "#60a5fa", local: "#a3a3a3" } as const;
