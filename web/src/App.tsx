@@ -11,7 +11,7 @@ import { useImpersonationTarget } from "./lib/impersonation";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import AppLayout from "./layout/AppLayout";
 import { ErrorBoundary, Spinner } from "./components/ui";
-import { useAdminOnly, useDemoOnly, useDesignPreview, useTripPlannerEnabled } from "./lib/config";
+import { useAdminOnly, useDemoOnly, useTripPlannerEnabled } from "./lib/config";
 import { pageLoaders } from "./lib/pageLoaders";
 
 // Route pages are split into their own chunks so the initial bundle
@@ -32,8 +32,7 @@ const TruckPage = lazy(pageLoaders.truck);
 const ServiceReportPage = lazy(pageLoaders.serviceReport);
 const ServiceTrackerPage = lazy(pageLoaders.serviceTracker);
 const ActivityPage = lazy(pageLoaders.activity);
-const WholeTripPage = lazy(pageLoaders.wholeTrip);
-const TripPickerPage = lazy(pageLoaders.tripPicker);
+const RoadTripPages = lazy(pageLoaders.roadTrips);
 const SettingsPage = lazy(pageLoaders.settings);
 const AdminPage = lazy(pageLoaders.admin);
 const LoginPage = lazy(pageLoaders.login);
@@ -71,17 +70,6 @@ export function adminSitePath(p: string): boolean {
 function TripPlanGuard() {
   const enabled = useTripPlannerEnabled();
   return enabled ? <TripPlanPage /> : <NotFoundPage />;
-}
-
-// Making and changing an own road trip (design key own_trips; its page is the whole-trip page).
-function TripPickerGuard() {
-  const on = useDesignPreview("own_trips");
-  return useDesignPreview("whole_trip") && on ? <TripPickerPage /> : <NotFoundPage />;
-}
-
-// The whole-trip page is preview only (design key whole_trip); off, the address is a 404 as on the server.
-function WholeTripGuard() {
-  return useDesignPreview("whole_trip") ? <WholeTripPage /> : <NotFoundPage />;
 }
 
 export default function App() {
@@ -204,9 +192,7 @@ export default function App() {
         <Route path="truck/service" element={<ServiceReportPage />} />
         <Route path="truck/service-visits" element={<ServiceTrackerPage />} />
         <Route path="activity" element={<ActivityPage />} />
-        <Route path="activity/trips/new" element={<TripPickerGuard />} />
-        <Route path="activity/trips/:id" element={<WholeTripGuard />} />
-        <Route path="activity/trips/:id/edit" element={<TripPickerGuard />} />
+        <Route path="activity/trips/*" element={<RoadTripPages />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

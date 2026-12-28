@@ -77,6 +77,7 @@ test("a road trip is made from the days between two dates, without what doesn't 
   await page.getByTestId("trip-save").click();
   await expect(page).toHaveURL(/\/activity\/trips\/own_new$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Two days north");
+  expect(await page.evaluate(() => window.scrollY)).toBe(0); // Save is under a long list: the trip opens at its top
   expect(calls).toEqual([{ method: "POST", path: "/api/ledger/trips", body: { title: "Two days north", drive_ids: ["d1", "d2", "d3"], charge_ids: ["f1", "f2", "c1"] } }]);
 });
 
@@ -205,8 +206,10 @@ test("with the key off nothing of it shows", async ({ page }) => {
   await page.goto("/activity/trips/trip_d1");
   await expect(page.getByTestId("trip-totals")).toBeVisible();
   await expect(page.getByTestId("trip-edit")).toHaveCount(0);
-  await page.goto("/activity/trips/new");
-  await expect(page.getByTestId("trip-picker")).toHaveCount(0);
+  for (const path of ["new", "trip_d1/edit"]) {
+    await page.goto("/activity/trips/" + path);
+    await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+  }
 });
 
 for (const [name, size] of [["phone", { width: 390, height: 844 }], ["desktop", { width: 1280, height: 860 }]] as const) {
