@@ -1,4 +1,4 @@
-// Rivolt has a free tier and a Pro tier; it is not "in beta". The owner asked
+// Rivolt has a free demo and a Pro tier; it is not "in beta". The owner asked
 // for the word to go (Nov 21). This fails if the old wording comes back in
 // user-facing copy: web source and content, the README and docs people read,
 // the App Store listing and the demo-video captions.

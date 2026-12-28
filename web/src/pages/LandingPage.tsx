@@ -285,7 +285,7 @@ export default function LandingPage() {
             />
             <Claim
               title={v2 ? "Pro tier: $3.99 a month or $34.99 a year" : "Rivolt Pro: $3.99 a month or $34.99 a year"}
-              body="Every drive and charge of your truck recorded, unlimited history and trends, range near a temperature, the trip planner (accounts that signed up before it became Pro keep a single-day plan and three saved trips), multi-day plans with hotel and campground overnights, re-plan from where the truck is, plan-vs-actual, unlimited saved trips, every vehicle, and every iPhone widget except the small Now widget. Stop paying and nothing is deleted."
+              body="Every drive and charge of your truck recorded, unlimited history and trends, range near a temperature, the trip planner, multi-day plans with hotel and campground overnights, re-plan from where the truck is, plan-vs-actual, unlimited saved trips, every vehicle, and every iPhone widget. Stop paying and nothing is deleted."
             >
               <Link to="/support" className="mt-3 inline-block text-sm text-emerald-300 hover:underline">
                 What is free, what Pro costs, what happens if you stop

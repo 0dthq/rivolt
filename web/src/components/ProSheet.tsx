@@ -94,7 +94,8 @@ export function ProSheet({ state, onClose, from, opener: given }: { state: PlanS
   const stripe = state.kind === "pro" && state.source === "stripe";
   const cancelled = state.kind === "pro" && !!state.cancelsAt;
   const failed = state.kind === "pro" && !!state.graceEnds;
-  const proOnly = state.kind === "trial" || state.kind === "grace" || state.kind === "paused";
+  // Only an account that has the old free tier (or fell back to it) is told what that tier keeps.
+  const proOnly = state.kind !== "free" && state.kind !== "lapsed";
   const apple = state.kind === "pro" && state.source === "apple";
   return createPortal(
     <div className="fixed inset-0 z-[1200] flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={onClose}>
