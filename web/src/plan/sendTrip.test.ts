@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ApiError, type TripRoute } from "../lib/api";
-import { newSendID, outcomeOfError, outcomeWords, sendTripBody, tripStops, tripToSend } from "./sendTrip";
+import { ApiError, type TripPlanMultidayDay, type TripRoute } from "../lib/api";
+import { dayPlaces, newSendID, outcomeOfError, outcomeWords, sendTripBody, tripStops, tripToSend } from "./sendTrip";
 
 const wp = (Name: string, Latitude: number, Longitude: number, Source?: string, more: object = {}) => ({ Name, Latitude, Longitude, Source, WaypointType: "waypoint", ...more });
 const route = (...w: object[]) => ({ Waypoints: w }) as unknown as Pick<TripRoute, "Waypoints">;
@@ -13,7 +13,7 @@ const places = [
 describe("tripStops", () => {
   it("keeps every stop in driving order, and a charger with its id", () => {
     const r = route(wp("", 1, 1, "origin"), wp("Fast Charge, Town", 1.5, 1.5, "planner", { WaypointType: "charger", EntityID: "c-1" }), wp("Diner", 2.0001, 2, "via"), wp("Hotel", 2.5, 2.5, "overnight"), wp("", 3, 3, "destination"));
-    expect(tripStops(r, places, "a", "b")).toEqual([
+    expect(tripStops(r, places)).toEqual([
       { name: "Home", address: "Home, 1 Main St", lat: 1, lon: 1 },
       { name: "Fast Charge, Town", place_id: "c-1", planned: true, lat: 1.5, lon: 1.5 },
       { name: "Diner", lat: 2, lon: 2 },
@@ -23,18 +23,30 @@ describe("tripStops", () => {
   });
   it("works on a plan saved without sources", () => {
     const r = route(wp("", 1, 1), wp("Fast charger", 1.5, 1.5, undefined, { WaypointType: "charger" }), wp("x", 2, 2), wp("", 3, 3));
-    expect(tripStops(r, places, "a", "b").map((s) => s.name)).toEqual(["Home", "Fast charger", "Diner", "Lake"]);
+    expect(tripStops(r, places).map((s) => s.name)).toEqual(["Home", "Fast charger", "Diner", "Lake"]);
   });
   it("keeps a charger the person added when Rivolt's are left out", () => {
     const c = { WaypointType: "charger", EntityID: "c" };
     const r = route(wp("", 1, 1, "origin"), wp("Picked", 1.5, 1.5, "planner", c), wp("Diner", 2, 2, "via", c), wp("", 3, 3, "destination"));
-    const trip = tripToSend(tripStops(r, places, "a", "b"), { places, target: "", avoidAdapter: false })!;
+    const trip = tripToSend(tripStops(r, places), { places, target: "", avoidAdapter: false })!;
     expect(sendTripBody(trip, true, "id").stops).toHaveLength(4);
     expect(sendTripBody(trip, false, "id")).toMatchObject({ send_id: "id", stops: [{ name: "Home" }, { name: "Diner", place_id: "c" }, { name: "Lake" }] });
     expect(JSON.stringify(sendTripBody(trip, true, "id"))).not.toContain("planned");
   });
-  it("names the ends of a day by the day's labels", () => {
-    expect(tripStops(route(wp("", 8, 8), wp("", 9, 9)), places, "Truck", "Inn, 5 Hill Rd").map((s) => s.name)).toEqual(["Truck", "Inn"]);
+  it("has nothing to send when an end of the route is not the place it was planned for", () => {
+    const planned = { places, target: "", avoidAdapter: false };
+    // The form was changed and saved with the older plan: "Omaha" is not where this route goes.
+    expect(tripToSend(tripStops(route(wp("", 1, 1), wp("", 3, 3)), [places[0], { lat: 41, lon: -95, label: "Omaha" }]), planned)).toBeNull();
+    expect(tripToSend(tripStops(route(wp("", 8, 8), wp("", 3, 3)), places), planned)).toBeNull();
+    expect(tripStops(route(wp("", 1, 1), wp("", 3.005, 3)), places).map((s) => s.name)).toEqual(["Home", "Lake"]); // moved to a road
+  });
+  it("names a day by its own places: the night it ends at, or the truck it starts from", () => {
+    const e = (latitude: number, label?: string) => ({ latitude, longitude: 1, ...(label ? { label } : {}) });
+    const night = { name: "Inn, 5 Hill Rd" } as TripPlanMultidayDay["overnight"];
+    const names = (d: Parameters<typeof dayPlaces>[0], ...lats: number[]) => tripStops(route(...lats.map((l) => wp("", l, 1))), dayPlaces(d)).map((s) => s.name);
+    expect(names({ start: e(8, "Your truck"), vias: [e(8.5, "Diner")], end: e(9, "Town"), overnight: night }, 8, 8.5, 9)).toEqual(["Your truck", "Diner", "Inn"]);
+    expect(names({ start: e(9), end: e(10, "Lake") }, 9, 10)).toEqual(["Start", "Lake"]);
+    expect(names({ start: e(8), end: e(9), overnight: night }, 8, 9.5)).toEqual([]);
   });
 });
 

@@ -1,4 +1,4 @@
-import type { SendTripBody, SendTripOutcome, SendTripStop, TripRoute } from "../lib/api";
+import type { SendTripBody, SendTripOutcome, SendTripStop, TripPlanMultidayDay, TripRoute } from "../lib/api";
 import { ApiError } from "../lib/api";
 import { haversineMeters } from "./plannerHelpers";
 import { shortPlace } from "./tripSubtitle";
@@ -44,16 +44,24 @@ const nearest = (w: { Latitude: number; Longitude: number }, places: Place[]): P
   return best;
 };
 
+// How far an end of a route may be from the place it was planned for: the planner moves it to the nearest road. Further off, the plan and the
+// place don't belong together (a trip saved with a changed form and its older plan), and nothing may go out under that name.
+const END_M = 1000;
+
+const at = (w: { Latitude: number; Longitude: number }, p: Place | undefined): p is Place => !!p && haversineMeters({ lat: w.Latitude, lon: w.Longitude }, p) <= END_M;
+
 // tripStops is what goes to the truck for a planned route: its start, every stop on the way in driving order, its end. Rivian's send has no kind
-// of stop, so a planned charger goes as the app sends one a person added: a place with Rivian's id of the charger. An empty from or to is the
-// end the trip was planned with.
-export function tripStops(route: Pick<TripRoute, "Waypoints">, places: Place[], from: string, to: string): TripStop[] {
+// of stop, so a planned charger goes as the app sends one a person added: a place with Rivian's id of the charger. places are what the route was
+// planned with, its two ends included; there are no stops when the route doesn't start and end there.
+export function tripStops(route: Pick<TripRoute, "Waypoints">, places: Place[]): TripStop[] {
   const last = route.Waypoints.length - 1;
+  const [start, end] = [places[0], places[places.length - 1]];
+  if (last < 1 || !at(route.Waypoints[0], start) || !at(route.Waypoints[last], end)) return [];
   return route.Waypoints.map((w, i) => {
     const charger = i > 0 && i < last && isChargingWaypoint(w);
-    const place = w.Source === "planner" ? undefined : nearest(w, places);
+    const place = i === 0 ? start : i === last ? end : w.Source === "planner" ? undefined : nearest(w, places);
     const planned = charger && (w.Source ? w.Source === "planner" : !place);
-    const label = place?.label || (i === 0 ? from || places[0]?.label : i === last ? to || places[places.length - 1]?.label : "") || w.Name || "Stop";
+    const label = place?.label || w.Name || (i === 0 ? "Start" : i === last ? "Destination" : "Stop");
     const name = charger ? label : shortPlace(label) || label;
     return {
       name,
@@ -64,6 +72,12 @@ export function tripStops(route: Pick<TripRoute, "Waypoints">, places: Place[], 
       lon: place?.lon ?? w.Longitude,
     };
   });
+}
+
+// dayPlaces are the places one day was planned with, as the planner answered them. A day that ends at a night is named after the night.
+export function dayPlaces(d: Pick<TripPlanMultidayDay, "start" | "vias" | "end" | "overnight">): Place[] {
+  const p = (e: TripPlanMultidayDay["end"], label?: string): Place => ({ lat: e.latitude, lon: e.longitude, label: label || e.label || "" });
+  return [p(d.start), ...(d.vias ?? []).map((v) => p(v)), p(d.end, d.overnight?.name)];
 }
 
 // tripToSend is null when there is no trip to send.

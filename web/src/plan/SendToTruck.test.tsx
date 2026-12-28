@@ -58,6 +58,25 @@ describe("SendToTruck", () => {
     }
   });
 
+  it("is off while a plan is being worked out, also with the confirmation open", async () => {
+    const at = (planning: boolean) => (
+      <QueryClientProvider client={client}>
+        <SendToTruck vehicleID="v1" vehicleName="Rowan" trip={trip} planning={planning} />
+      </QueryClientProvider>
+    );
+    const client = new QueryClient();
+    const { rerender } = render(at(true));
+    expect(((await screen.findByRole("button", { name: "Send to truck" })) as HTMLButtonElement).disabled).toBe(true);
+    rerender(at(false));
+    fireEvent.click(screen.getByRole("button", { name: "Send to truck" }));
+    rerender(at(true));
+    const go = screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    fireEvent.click(go);
+    await settle();
+    expect(mocks.sendTrip).not.toHaveBeenCalled();
+  });
+
   it("shows what goes and sends nothing until Send is pressed", async () => {
     show();
     fireEvent.click(await screen.findByText("Send to truck"));

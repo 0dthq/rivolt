@@ -9,22 +9,50 @@ test.beforeAll(() => fs.mkdirSync(SHOTS, { recursive: true }));
 
 type Sent = { send_id: string; stops: { name: string; place_id?: string; lat: number; lon: number }[] };
 
-const day = (index: number, from: string, to: string) => ({
+type Pt = { lat: number; lon: number; label: string };
+const HOME: Pt = { lat: 40, lon: -100, label: "Home" };
+const DES_MOINES: Pt = { lat: 41.59, lon: -95, label: "Des Moines" };
+const OMAHA: Pt = { lat: 41.26, lon: -95, label: "Omaha" };
+const WHEN = "2026-10-17T00:00:00Z";
+
+// The sample plan, from and to the given places: a route ends where it was asked to.
+const planFor = (from: Omit<Pt, "label">, to: Omit<Pt, "label">) => {
+  const [route] = DEMO_PLAN.Routes;
+  const w = route.Waypoints;
+  const move = (x: (typeof w)[number], p: Omit<Pt, "label">) => ({ ...x, Latitude: p.lat, Longitude: p.lon });
+  return { ...DEMO_PLAN, Routes: [{ ...route, Waypoints: [move(w[0], from), ...w.slice(1, -1), move(w[w.length - 1], to)] }] };
+};
+
+const day = (index: number, from: Pt, to: Pt, night: boolean, plan = planFor(from, to)) => ({
   index,
-  plan: DEMO_PLAN,
+  plan,
   depart_at: "2026-10-20T13:00:00Z",
   arrive_at: "2026-10-20T20:00:00Z",
-  start: { latitude: 41, longitude: -87, label: from },
-  end: { latitude: 41, longitude: -93, label: to },
+  start: { latitude: from.lat, longitude: from.lon, label: from.label },
+  end: { latitude: to.lat, longitude: to.lon, label: to.label },
   departure_soc: 90,
   arrival_soc: 24,
   destination_reached: true,
   soc_below_limit: false,
-  ...(index === 1 ? { overnight: { name: to, parked_hours: 11, l2_kw: 7, added_kwh: 52, post_charge_soc_pct: 80, capped: true } } : {}),
+  ...(night ? { overnight: { name: to.label, parked_hours: 11, l2_kw: 7, added_kwh: 52, post_charge_soc_pct: 80, capped: true } } : {}),
   costs: DEMO_PLAN.costs,
 });
+const TOTAL = { distance_meters: 900_000, drive_duration_sec: 30_000, charging_duration_sec: 3_000 };
 
-async function planned(page: Page, o: { on?: boolean; canSend?: boolean; answer?: object; days?: boolean } = {}) {
+async function openSaved(page: Page, name: RegExp) {
+  await page.goto("/trips/plan");
+  await page.getByRole("tab", { name: /^Saved/ }).click();
+  await page.getByRole("button", { name }).first().click();
+  await page.getByRole("tab", { name: "Planner" }).click();
+}
+
+async function changeTo(page: Page, to: string) {
+  await page.getByRole("button", { name: "Clear To" }).click();
+  await page.locator("[data-plan-field][data-heading='To']").getByPlaceholder(/To/).fill(to);
+  await page.getByRole("button", { name: new RegExp(to) }).first().click();
+}
+
+async function planned(page: Page, o: { on?: boolean; canSend?: boolean; answer?: object; days?: boolean; failedDay2?: boolean } = {}) {
   await stubApi(page);
   const sent: Sent[] = [];
   const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
@@ -39,9 +67,12 @@ async function planned(page: Page, o: { on?: boolean; canSend?: boolean; answer?
     const q = new URL(r.request().url()).searchParams.get("q") ?? "";
     return r.fulfill(json([{ name: q, admin1: "US", country: "", latitude: q.startsWith("Des") ? 41.59 : 41.26, longitude: -95 }]));
   });
-  await page.route("**/api/trips/plan", (r) => r.fulfill(json(DEMO_PLAN)));
+  await page.route("**/api/trips/plan", (r) => {
+    const w = (r.request().postDataJSON() as { waypoints: { latitude: number; longitude: number }[] }).waypoints.map((x) => ({ lat: x.latitude, lon: x.longitude }));
+    return r.fulfill(json(planFor(w[0], w[w.length - 1])));
+  });
   await page.route("**/api/trips/plan-multiday", (r) =>
-    r.fulfill(json({ days: [day(1, "Home", "Des Moines"), day(2, "Des Moines", "Omaha")], total: { distance_meters: 900_000, drive_duration_sec: 30_000, charging_duration_sec: 3_000 } })),
+    r.fulfill(json({ days: [day(1, HOME, DES_MOINES, true), ...(o.failedDay2 ? [] : [day(2, DES_MOINES, OMAHA, false)])], total: TOTAL, ...(o.failedDay2 ? { failed_day: 2 } : {}) })),
   );
   await page.goto("/trips/plan");
   const bar = page.locator("[data-plan-bar]");
@@ -104,36 +135,99 @@ test("each day of a multi-day trip has its own button and sends that day", async
 });
 
 for (const running of [true, false]) {
-  test(`a trip on screen goes with its own places while a new plan ${running ? "is running" : "has failed"}`, async ({ page }) => {
+  test(`a trip on screen ${running ? "can't be sent while a new plan is running" : "goes with its own places after a new plan has failed"}`, async ({ page }) => {
     const sent = await planned(page);
-    const w = DEMO_PLAN.Routes[0].Waypoints;
-    const at = (x: { Latitude: number; Longitude: number }, label: string) => ({ lat: x.Latitude, lon: x.Longitude, label });
-    const inputs = { origin: at(w[0], "Old start"), destination: at(w[w.length - 1], "Old end"), extra_stops: [] };
-    const when = "2026-10-17T00:00:00Z";
-    await page.route("**/api/trips/saved", (r) => r.fulfill({ json: [{ id: "st-a", name: "Old trip", inputs, plan: DEMO_PLAN, created_at: when, updated_at: when }] }));
+    const [from, to] = [{ ...HOME, label: "Old start" }, { ...DES_MOINES, label: "Old end" }];
+    await page.route("**/api/trips/saved", (r) => r.fulfill({ json: [{ id: "st-a", name: "Old trip", inputs: { origin: from, destination: to, extra_stops: [] }, plan: planFor(from, to), created_at: WHEN, updated_at: WHEN }] }));
     let asked = 0;
     await page.route("**/api/trips/plan", (r) => {
       asked++;
       return running ? undefined : r.fulfill({ status: 400, json: { error: "no route" } });
     });
-    await page.goto("/trips/plan");
-    await page.getByRole("tab", { name: /^Saved/ }).click();
-    await page.getByRole("button", { name: /Old trip/ }).first().click();
-    await page.getByRole("tab", { name: "Planner" }).click();
+    await openSaved(page, /Old trip/);
     const box = page.locator("[data-send-to-truck]");
     await expect(box).toBeVisible();
-    await page.getByRole("button", { name: "Clear To" }).click();
-    await page.locator("[data-plan-field][data-heading='To']").getByPlaceholder(/To/).fill("Omaha");
-    await page.getByRole("button", { name: /Omaha/ }).first().click();
+    await changeTo(page, "Omaha");
     await page.getByRole("button", { name: /^(Plan trip|Plan again|Re-?plan)/ }).first().click();
     await expect.poll(() => asked).toBeGreaterThan(0);
+    if (running) {
+      await expect(box.getByRole("button", { name: "Send to truck" })).toBeDisabled();
+      expect(sent).toHaveLength(0);
+      return;
+    }
     await box.getByRole("button", { name: "Send to truck" }).click();
     await expect(box.getByText("Old end")).toBeVisible();
     await box.getByRole("button", { name: "Send", exact: true }).click();
     await expect(box.getByRole("status")).toBeVisible();
-    expect(sent.at(-1)?.stops.at(-1)).toEqual({ name: "Old end", lat: w[w.length - 1].Latitude, lon: w[w.length - 1].Longitude });
+    expect(sent.at(-1)?.stops.at(-1)).toEqual({ name: "Old end", lat: to.lat, lon: to.lon });
   });
 }
+
+test("no button on an old plan that was saved with another destination", async ({ page }) => {
+  await planned(page);
+  const trip = { id: "st-a", name: "Old trip", inputs: { origin: HOME, destination: DES_MOINES, extra_stops: [] }, plan: planFor(HOME, DES_MOINES), created_at: WHEN, updated_at: WHEN };
+  await page.route("**/api/trips/saved", (r) => r.fulfill({ json: [trip] }));
+  await page.route("**/api/trips/saved/st-a", (r) => {
+    Object.assign(trip, r.request().postDataJSON());
+    return r.fulfill({ json: trip });
+  });
+  await openSaved(page, /Old trip/);
+  await expect(page.locator("[data-send-to-truck]")).toBeVisible();
+  await changeTo(page, "Omaha");
+  await page.getByRole("button", { name: "Update saved trip" }).click();
+  await page.locator("form", { has: page.getByRole("button", { name: "Cancel" }) }).locator("button[type=submit]").last().click();
+  await expect.poll(() => trip.inputs.destination.label).toContain("Omaha");
+  await openSaved(page, /Old trip/);
+  await expect(page.getByRole("button", { name: "Update saved trip" })).toBeVisible();
+  await expect(page.locator("[data-send-to-truck]")).toHaveCount(0);
+});
+
+test("a first day whose next day failed goes to its night, not to the trip's end", async ({ page }) => {
+  const sent = await planned(page, { days: true, failedDay2: true });
+  const box = page.locator("[data-send-to-truck]");
+  await expect(box).toHaveCount(1);
+  await box.getByRole("button", { name: "Send to truck" }).click();
+  await expect(box.getByText("Des Moines")).toBeVisible();
+  await box.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(box.getByRole("status")).toBeVisible();
+  expect(sent[0].stops.at(-1)).toEqual({ name: "Des Moines", lat: DES_MOINES.lat, lon: DES_MOINES.lon });
+});
+
+test("after a re-plan from here a day starts at the truck", async ({ page }) => {
+  const sent = await planned(page);
+  const truck: Pt = { lat: 41, lon: -98, label: "Current location" };
+  const night = { l2_kw: 7, until: "08:00", max_soc_pct: 80, name: DES_MOINES.label };
+  const position = { lat: truck.lat, lon: truck.lon, soc: 61, at: WHEN };
+  const plan = {
+    kind: "multiday",
+    request: { start_at: "2026-10-20T13:00:00Z", tz: "America/Chicago", origin: HOME, days: [{ end: DES_MOINES, overnight: night }, { end: OMAHA }] },
+    days: [day(1, HOME, DES_MOINES, true), day(2, DES_MOINES, OMAHA, false)],
+    total: TOTAL,
+  };
+  await page.route("**/api/trips/saved", (r) => r.fulfill({ json: [{ id: "st-md", name: "Two days", inputs: { origin: HOME, destination: OMAHA, extra_stops: [DES_MOINES], overnight_flags: [true] }, plan, created_at: WHEN, updated_at: WHEN }] }));
+  await page.route("**/api/trips/saved/st-md/active", (r) => r.fulfill({ json: { version: 1, saved_trip_id: "st-md", kind: "multiday", day_count: 2, remaining_days: 2, state: "active", current_day: 1, phase: "driving", position, vias_passed: [] } }));
+  let answer = () => {};
+  const waiting = new Promise<void>((ok) => (answer = ok));
+  await page.route("**/api/trips/plan-multiday", async (r) => {
+    await waiting;
+    return r.fulfill({ json: { days: [day(1, truck, DES_MOINES, true), day(2, DES_MOINES, OMAHA, false)], total: TOTAL, from_position: position } });
+  });
+  await openSaved(page, /Two days/);
+  const first = page.locator("[data-send-to-truck]").first().getByRole("button", { name: "Send to truck" });
+  await expect(first).toBeEnabled();
+  const panel = page.locator("[data-replan]");
+  await panel.getByRole("button", { name: "Re-plan from here" }).click();
+  await panel.getByRole("button", { name: "Re-plan", exact: true }).click();
+  await expect(first).toBeDisabled(); // while the new days are worked out
+  answer();
+  await expect(first).toBeEnabled();
+  await first.click();
+  const box = page.locator("[data-send-to-truck]").first();
+  await box.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(box.getByRole("status")).toBeVisible();
+  expect(sent[0].stops[0]).toEqual({ name: "Current location", lat: truck.lat, lon: truck.lon });
+  expect(sent[0].stops.at(-1)?.name).toBe("Des Moines");
+});
 
 for (const [name, o] of [["the flag is off", { on: false }], ["the account may not send", { canSend: false }]] as const) {
   test(`no button when ${name}`, async ({ page }) => {

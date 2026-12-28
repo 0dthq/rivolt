@@ -7,8 +7,8 @@ import { MAX_SEND_STOPS, newSendID, outcomeOfError, outcomeWords, sendTripBody, 
 const TONE = { ok: "text-emerald-300", bad: "text-red-400", unsure: "text-amber-300" };
 
 // SendToTruck sends the trip on screen to the truck's navigation: once per press of Send, after a look at what goes. It shows nothing unless the
-// account has the feature and is an owner or a driver of the truck. Give it a key that changes with the trip, so an answer never stands under another one.
-export function SendToTruck({ vehicleID, vehicleName, trip }: { vehicleID: string; vehicleName: string; trip: TripToSend | null }) {
+// account has the feature and is an owner or a driver of the truck, and is off while a plan is being worked out (planning). Give it a key that changes with the trip, so an answer never stands under another one.
+export function SendToTruck({ vehicleID, vehicleName, trip, planning = false }: { vehicleID: string; vehicleName: string; trip: TripToSend | null; planning?: boolean }) {
   const [asking, setAsking] = useState(false);
   const [withCharging, setWithCharging] = useState(true);
   // Set in the press itself: two quick presses are both handled before the button is drawn disabled.
@@ -32,7 +32,7 @@ export function SendToTruck({ vehicleID, vehicleName, trip }: { vehicleID: strin
   if (inDemo() || !trip || on.data?.sendToTruck !== true || may.data !== true) return null;
 
   const press = () => {
-    if (sending.current) return;
+    if (sending.current || planning) return;
     sending.current = true;
     setAsking(false);
     send.mutate(sendTripBody(trip, withCharging, newSendID()));
@@ -66,7 +66,7 @@ export function SendToTruck({ vehicleID, vehicleName, trip }: { vehicleID: strin
           </p>
           {tooMany && <p className="text-xs text-amber-300">A trip can have at most {MAX_SEND_STOPS} places, start and end included.</p>}
           <div className="flex items-center gap-3">
-            <button type="button" onClick={press} disabled={tooMany} className="disabled:opacity-50 rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800">
+            <button type="button" onClick={press} disabled={tooMany || planning} className="disabled:opacity-50 rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800">
               Send
             </button>
             <button type="button" onClick={() => setAsking(false)} className="text-xs text-neutral-400 hover:text-neutral-200">
@@ -77,7 +77,7 @@ export function SendToTruck({ vehicleID, vehicleName, trip }: { vehicleID: strin
       ) : (
         <button
           type="button"
-          disabled={send.isPending}
+          disabled={send.isPending || planning}
           onClick={() => {
             send.reset();
             setAsking(true);
