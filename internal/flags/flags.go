@@ -334,6 +334,7 @@ type Store struct {
 	liveDest       atomic.Pointer[AudienceState]
 	servicePrep    atomic.Pointer[AudienceState]
 	serviceTracker atomic.Pointer[AudienceState]
+	sendToTruck    atomic.Pointer[AudienceState]
 	inactivePurge  atomic.Pointer[InactivePurgeState]
 	wakeSafety     atomic.Pointer[WakeSafetyState]
 
@@ -407,8 +408,13 @@ const ServicePrepName = "service_prep"
 // route answers 404 and Rivian is never asked. Do not turn it on for anyone but testers before the privacy page names this data.
 const ServiceTrackerName = "service_tracker"
 
+// SendToTruckName gates the planner's "Send to truck" button, per user, with the same row shape as ServicePrepName under the name
+// 'send_to_truck'. Off (or missing), its routes answer 404 and nothing can be sent. It is the only thing Rivolt writes at Rivian besides signing
+// in: do not turn it on for anyone but testers before the public "read-only" wording says so.
+const SendToTruckName = "send_to_truck"
+
 // Tracked is every flag name the Store reads.
-var Tracked = []string{KillSwitchName, TripPlannerEnabledName, SignupCapName, AICallCapName, SleepSafeName, WakeSafetyName, StatementEmailName, DCFCAutoNetworkName, RivianReceiptsName, LiveDestinationName, ServicePrepName, ServiceTrackerName, InactiveAccountPurgeName}
+var Tracked = []string{KillSwitchName, TripPlannerEnabledName, SignupCapName, AICallCapName, SleepSafeName, WakeSafetyName, StatementEmailName, DCFCAutoNetworkName, RivianReceiptsName, LiveDestinationName, ServicePrepName, ServiceTrackerName, SendToTruckName, InactiveAccountPurgeName}
 
 // Decode reads a stored value of a tracked flag the way the running code
 // does: unknown keys are ignored and, when the value doesn't decode at all,
@@ -444,7 +450,7 @@ func Decode(name string, raw []byte) (any, error) {
 			return WakeSafetyState{}, err
 		}
 		return st, nil
-	case StatementEmailName, DCFCAutoNetworkName, RivianReceiptsName, LiveDestinationName, ServicePrepName, ServiceTrackerName:
+	case StatementEmailName, DCFCAutoNetworkName, RivianReceiptsName, LiveDestinationName, ServicePrepName, ServiceTrackerName, SendToTruckName:
 		var st AudienceState
 		if err := dec(&st); err != nil {
 			return AudienceState{}, err
@@ -508,6 +514,7 @@ func (s *Store) refresh(ctx context.Context) error {
 	liveDest := AudienceState{}
 	servicePrep := AudienceState{}
 	serviceTracker := AudienceState{}
+	sendToTruck := AudienceState{}
 	inactivePurge := InactivePurgeState{}
 	wakeSafety := WakeSafetyState{}
 	for rows.Next() {
@@ -561,6 +568,8 @@ func (s *Store) refresh(ctx context.Context) error {
 				servicePrep = st
 			case ServiceTrackerName:
 				serviceTracker = st
+			case SendToTruckName:
+				sendToTruck = st
 			}
 		}
 	}
@@ -578,6 +587,7 @@ func (s *Store) refresh(ctx context.Context) error {
 	s.liveDest.Store(&liveDest)
 	s.servicePrep.Store(&servicePrep)
 	s.serviceTracker.Store(&serviceTracker)
+	s.sendToTruck.Store(&sendToTruck)
 	s.inactivePurge.Store(&inactivePurge)
 	s.wakeSafety.Store(&wakeSafety)
 	return nil
@@ -652,6 +662,18 @@ func (s *Store) ServiceTracker() AudienceState {
 		return AudienceState{}
 	}
 	p := s.serviceTracker.Load()
+	if p == nil {
+		return AudienceState{}
+	}
+	return *p
+}
+
+// SendToTruck returns the cached per-user send-to-truck flag (Enabled(userID)). Lock-free; off when the row is missing.
+func (s *Store) SendToTruck() AudienceState {
+	if s == nil {
+		return AudienceState{}
+	}
+	p := s.sendToTruck.Load()
 	if p == nil {
 		return AudienceState{}
 	}

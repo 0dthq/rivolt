@@ -36,6 +36,10 @@ func TestPlanLegsArgsMirrorPlanTripInput(t *testing.T) {
 		{"NetworkPreference", reflect.TypeOf(rivian.NetworkPreference{}), reflect.TypeOf(forward.NetworkPref{}), map[string]m{
 			"NetworkID": {"NetworkID", ""}, "Preference": {"Preference", ""},
 		}},
+		{"SendTripInput", reflect.TypeOf(rivian.SendTripInput{}), reflect.TypeOf(forward.SendTrip{}), map[string]m{
+			"VehicleID": {"", "beside the trip, in SendTripArgs"}, "Stops": {"Stops", ""}, "ArrivalPercent": {"ArrivalPercent", ""},
+			"NetworkIDs": {"NetworkIDs", ""}, "AvoidAdapterRequired": {"AvoidAdapterRequired", ""}, "RoutePreferences": {"RoutePreferences", ""},
+		}},
 		{"RoutePreferences", reflect.TypeOf(rivian.RoutePreferences{}), reflect.TypeOf(forward.RoutePrefs{}), map[string]m{
 			"AvoidTolls": {"AvoidTolls", ""}, "AvoidFerries": {"AvoidFerries", ""}, "AvoidHighways": {"AvoidHighways", ""},
 		}},

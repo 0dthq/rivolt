@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/api"
 	"github.com/apohor/rivolt/internal/forward"
 	"github.com/apohor/rivolt/internal/leases"
 	"github.com/apohor/rivolt/internal/metrics"
@@ -314,6 +315,27 @@ func TestForwardRunnerServiceInfoGroupGuard(t *testing.T) {
 		res, err := r.Run(context.Background(), forward.KindServiceInfo, user, tc.group, &forward.ServiceInfoArgs{VehicleID: tc.vehicle})
 		if err != nil || res.Status != tc.status {
 			t.Errorf("%s in %s: %d %v, want %d", tc.vehicle, tc.group, res.Status, err, tc.status)
+		}
+	}
+}
+
+// send_trip has the same guard: a trip for a vehicle outside the named group is refused before the account is asked, and an account that can't
+// send says so.
+func TestForwardRunnerSendTripGroupGuard(t *testing.T) {
+	store, err := leases.NewStore(new(sql.DB), "pod-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.SetVehicleGroups(map[string]string{"v-fake-1": "grp-1"})
+	r := &forwardRunner{store: store, accounts: oneAcctRegistry{&stateAcct{}}, sendClaims: api.NewSendTripClaims(nil, ""), logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	const user = "11111111-2222-3333-4444-555555555555"
+	for _, tc := range []struct {
+		vehicle, group string
+		status         int
+	}{{"v-fake-1", "grp-2", 404}, {"v-fake-9", "grp-1", 404}, {"v-fake-1", "grp-1", 200}} {
+		res, err := r.Run(context.Background(), forward.KindSendTrip, user, tc.group, &forward.SendTripArgs{VehicleID: tc.vehicle})
+		if err != nil || res.Status != tc.status || (tc.status == 200 && !strings.Contains(string(res.Body), "not_offered")) {
+			t.Errorf("%s in %s: %d %s %v, want %d", tc.vehicle, tc.group, res.Status, res.Body, err, tc.status)
 		}
 	}
 }

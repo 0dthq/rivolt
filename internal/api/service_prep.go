@@ -30,6 +30,8 @@ const (
 type serviceEnabled struct {
 	Prep    bool `json:"prep"`
 	Tracker bool `json:"tracker"`
+	// SendToTruck is the planner's button (send_trip.go), asked here so the web reads its per-user switches in one call.
+	SendToTruck bool `json:"send_to_truck"`
 }
 
 type servicePrepAPI struct {

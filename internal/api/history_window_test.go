@@ -63,6 +63,8 @@ var routeClasses = map[string]windowClass{
 	"GET /api/service-prep/{vehicleID}":           {"windowed", "charging problems of the last 12 months, cut to the free window"},
 	"GET /api/service-tracker/{vehicleID}":        {"windowed", "Rivian's own service data as it is now; the charging problems compared around a visit are cut to the free window"},
 	"GET /api/service/enabled":                    {"exempt", "which parts of the service page are on; no history"},
+	"GET /api/send-to-truck/{vehicleID}":          {"exempt", "whether this account may send a trip to the truck; no history"},
+	"POST /api/send-to-truck/{vehicleID}":         {"exempt", "sends the planned trip in the request; no history"},
 	"GET /api/sleep-activity":                     {"windowed", ""},
 	"GET /api/insights/efficiency":                {"windowed", ""},
 	"GET /api/milestones":                         {"exempt", "milestones are free (the milestone share card is a free feature): cumulative achievements the user earned, not browsable history"},

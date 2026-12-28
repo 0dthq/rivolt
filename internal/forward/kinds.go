@@ -33,6 +33,10 @@ const (
 	// KindServiceInfo is one read of a vehicle's service data (requests, visits, warranty, maintenance): the owner makes the Rivian calls and
 	// holds the answer in memory. Its reply is sealed: it says where and when the truck will be.
 	KindServiceInfo Kind = "service_info"
+	// KindSendTrip sends one planned trip to the truck, or, without a trip, only answers whether the account may. Never retried: the request may
+	// have reached Rivian. The owner claims SendID in Redis before it sends, so a message that is delivered or run twice sends once. Like
+	// plan_legs, the request carries the places of the trip.
+	KindSendTrip Kind = "send_trip"
 )
 
 // Spec is what the allowlist holds for a kind.
@@ -88,6 +92,8 @@ var Kinds = map[Kind]Spec{
 			}
 			return ""
 		}},
+	// send_trip: the owner's work stops at 17 s (5 s for the account's roles, 12 s for the send).
+	KindSendTrip:  {Timeout: 20 * time.Second, DrainWait: 4 * time.Second, Retry: false, Validate: func(a json.RawMessage) (any, error) { return decodeArgs[SendTripArgs](a) }},
 	KindLiveDrive: {Timeout: 4 * time.Second, DrainWait: 4 * time.Second, Retry: true, Validate: func(a json.RawMessage) (any, error) { return decodeArgs[LiveDriveArgs](a) }},
 }
 
@@ -278,6 +284,81 @@ type ServiceInfoArgs struct {
 }
 
 func (a *ServiceInfoArgs) validate() error { return checkVehicle(a.VehicleID) }
+
+// SendTripArgs: one tap of "Send to truck", or, with no trip, the question whether the account may send to the vehicle.
+type SendTripArgs struct {
+	VehicleID string    `json:"vehicle_id"`
+	SendID    string    `json:"send_id,omitempty"`
+	Trip      *SendTrip `json:"trip,omitempty"`
+}
+
+// SendTrip mirrors rivian.SendTripInput without the vehicle.
+type SendTrip struct {
+	Stops                []SendTripStop `json:"stops"`
+	ArrivalPercent       *int           `json:"arrival_percent,omitempty"`
+	NetworkIDs           []string       `json:"network_ids,omitempty"`
+	AvoidAdapterRequired bool           `json:"avoid_adapter_required,omitempty"`
+	RoutePreferences     *RoutePrefs    `json:"route_preferences,omitempty"`
+}
+
+// SendTripStop is a place of the trip: the start, a stop (a planned charger too) or the destination.
+type SendTripStop struct {
+	Name      string  `json:"name"`
+	Address   string  `json:"address,omitempty"`
+	PlaceID   string  `json:"place_id,omitempty"` // a planned charger's id at Rivian
+	Latitude  float64 `json:"lat"`
+	Longitude float64 `json:"lon"`
+}
+
+// MaxPlaceText is the longest name or address of a SendTripStop, in bytes.
+const MaxPlaceText = 400
+
+// maxSendStops is rivian.MaxSendStops: a sent trip has the planned chargers in it, unlike a planner request.
+const maxSendStops = 25
+
+var sendIDRE = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
+func (a *SendTripArgs) validate() error {
+	if err := checkVehicle(a.VehicleID); err != nil {
+		return err
+	}
+	if a.Trip == nil {
+		if a.SendID != "" {
+			return errors.New("a send id without a trip")
+		}
+		return nil
+	}
+	if !sendIDRE.MatchString(a.SendID) {
+		return errors.New("send id")
+	}
+	t := a.Trip
+	if len(t.Stops) < 2 || len(t.Stops) > maxSendStops {
+		return errors.New("stop count")
+	}
+	for _, s := range t.Stops {
+		if !inRange(s.Latitude, -90, 90) || !inRange(s.Longitude, -180, 180) {
+			return errors.New("stop coordinates")
+		}
+		if s.Name == "" || len(s.Name) > MaxPlaceText || len(s.Address) > MaxPlaceText || !utf8.ValidString(s.Name) || !utf8.ValidString(s.Address) {
+			return errors.New("stop text")
+		}
+		if len(s.PlaceID) > maxShortString || !utf8.ValidString(s.PlaceID) {
+			return errors.New("stop id")
+		}
+	}
+	if p := t.ArrivalPercent; p != nil && (*p < 0 || *p > 100) {
+		return errors.New("arrival percent")
+	}
+	if len(t.NetworkIDs) > maxNetworkPref {
+		return errors.New("network ids")
+	}
+	for _, id := range t.NetworkIDs {
+		if id == "" || len(id) > maxShortString || !utf8.ValidString(id) {
+			return errors.New("network id")
+		}
+	}
+	return nil
+}
 
 // LiveSessionArgs: one live-session read.
 type LiveSessionArgs struct {

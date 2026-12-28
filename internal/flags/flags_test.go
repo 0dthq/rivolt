@@ -39,6 +39,9 @@ func TestAudienceState_Enabled(t *testing.T) {
 	if nilStore.ServiceTracker().Enabled(a) {
 		t.Error("nil store must keep service_tracker off")
 	}
+	if nilStore.SendToTruck().Enabled(a) || new(Store).SendToTruck().Enabled(a) {
+		t.Error("a nil or empty store must keep send_to_truck off")
+	}
 }
 
 func TestVehicleSetCovers(t *testing.T) {
