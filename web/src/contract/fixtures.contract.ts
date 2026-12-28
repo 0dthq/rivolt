@@ -69,6 +69,8 @@ import mePhasePaused from "../../../ios/RivoltTests/Fixtures/me_plan_phase_pause
 import mePhaseFree from "../../../ios/RivoltTests/Fixtures/me_plan_phase_free.json";
 import tripSharesLive from "../../../ios/RivoltTests/Fixtures/trip_shares_live.json";
 import tripSharesLiveAfterOff from "../../../ios/RivoltTests/Fixtures/trip_shares_live_after_off.json";
+import roadTrips from "../../../ios/RivoltTests/Fixtures/road_trips.json";
+import wholeTrip from "../../../ios/RivoltTests/Fixtures/whole_trip.json";
 import yearNotYet from "../../../ios/RivoltTests/Fixtures/year_in_rivolt_not_yet.json";
 import tripStartParked from "../../../ios/RivoltTests/Fixtures/trip_start_parked.json";
 import tripStartFresh from "../../../ios/RivoltTests/Fixtures/trip_start_fresh.json";
@@ -82,6 +84,7 @@ import type {
 import type { LedgerMonth, LedgerSummary } from "../lib/ledger";
 import type { ProLimitBody } from "../lib/proLimit";
 import type { SavingsResponse } from "../lib/savings";
+import type { RoadTrip, WholeTrip } from "../lib/wholeTrip";
 
 // Fixtures are JSON, so every string is `string` and a union such as "mi" | "km" would never match. Wide<T> compares what the
 // contract is about: which fields exist, which are required, and whether each is a string, number, boolean, array or object.
@@ -169,6 +172,8 @@ export const _mePhasePaused: Wide<AuthUser> = mePhasePaused;
 export const _mePhaseFree: Wide<AuthUser> = mePhaseFree;
 export const _tripSharesLive: Wide<{ links: TripShareLink[] }> = tripSharesLive;
 export const _tripSharesLiveAfterOff: Wide<{ links: TripShareLink[] }> = tripSharesLiveAfterOff;
+export const _roadTrips: Wide<{ currency: string; trips: RoadTrip[] }> = roadTrips;
+export const _wholeTrip: Wide<WholeTrip> = wholeTrip;
 
 // Fixtures with no web type to check, each with why. The guard in fixtures.contract.test.ts fails for a fixture that is neither
 // imported above nor listed here, so a new fixture cannot skip this check.
@@ -177,6 +182,7 @@ export const iosOnlyFixtures: Record<string, string> = {
   "demo_trip_plan_single.json": "a demo sample trip's stored plan, the embedded bytes verbatim (demo_trip_fixtures_test.go)",
   "demo_trip_plan_two_days.json": "a demo sample trip's stored two-day plan, the embedded bytes verbatim (demo_trip_fixtures_test.go)",
   "activity.json": "the activity feed is an iPhone screen; the web has no consumer",
+  "whole_trip_activity.json": "the drives and charges of the whole-trip fixture, from the activity feed (iPhone only)",
   "activity_round_trip.json": "the iPhone round-trip detail fixture (made-up places); the web has its own e2e fixture",
   "drive_rt-leg-1.json": "the iPhone round-trip detail fixture (made-up places); the web has its own e2e fixture",
   "drive_rt-leg-2.json": "the iPhone round-trip detail fixture (made-up places); the web has its own e2e fixture",
