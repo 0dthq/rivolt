@@ -76,7 +76,7 @@ html[data-theme="light"] [data-admin-frame] {
 .adm-rows tr:last-child th.adm-k { border-bottom: 0; }
 .adm-rows td.adm-a { text-align: right; white-space: nowrap; }
 @media (max-width: 560px) {
-  .adm-rows th.adm-k { width: auto; font-size: 11px; letter-spacing: 0.02em; white-space: normal; }
+  .adm-rows th.adm-k { width: auto; font-size: 11px; letter-spacing: 0.02em; white-space: normal; overflow-wrap: normal; }
 }
 .adm-tone-ok { color: var(--adm-ok); }
 .adm-tone-warn { color: var(--adm-warn); }

@@ -37,11 +37,13 @@ async function open(page: Page, o: { idpRetry?: number; health?: unknown } = {})
 const row = (page: Page, id: string) => page.locator(`[data-row="${id}"]`);
 
 test("an info alert is listed under Notes and counts as no problem", async ({ page }) => {
-  const alerts = { ...ok, items: [{ name: "RivoltExampleInfo", severity: "info", summary: "Something worth knowing.", since: iso(60_000) }] };
+  await page.setViewportSize({ width: 393, height: 850 });
+  const alerts = { ...ok, items: [{ name: "RivoltExampleInfo", severity: "info", summary: "Something worth knowing, said in a whole long sentence the way an alert rule writes its own summary.", since: iso(60_000) }] };
   await open(page, { health: { ...HEALTH, alerts } });
   const note = page.locator("[data-row^=alert-RivoltExampleInfo]");
   await expect(note).toHaveAttribute("data-tone", "note");
-  await expect(note).toContainText("Something worth knowing.");
+  await expect(note).toContainText("Something worth knowing");
+  expect((await note.locator("th").evaluate((el) => el.getBoundingClientRect().width))).toBeGreaterThan(35); // the label stays a word, not a column of letters
   await expect(note).not.toContainText("since");
   await expect(page.getByRole("table", { name: "Open problems" }).locator("[data-row^=alert-]")).toHaveCount(0);
   const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();

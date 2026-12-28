@@ -125,7 +125,7 @@ export function ProblemsPage() {
       )}
       {notes.length > 0 && (
         <Section title="Notes" id="problems-notes">
-          <HealthRows label="Notes, nothing to do" rows={notes} />
+          <HealthRows label="Notes" rows={notes} />
         </Section>
       )}
       {clear.length > 0 && errors.data && (
