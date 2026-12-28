@@ -720,3 +720,24 @@ func TestPlanStartSoCDiffered(t *testing.T) {
 		}
 	})
 }
+
+// A plan without charging stops, driven without a charge, answers an empty list of stops: the card fails on null.
+func TestComparePlan_NoStopsIsAList(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	start := time.Date(2026, 10, 3, 14, 0, 0, 0, time.UTC)
+	in := Input{Now: start.Add(48 * time.Hour), Config: Config{Currency: "USD", Home: &LatLon{Lat: 30, Lon: -97}},
+		Drives: []Drive{{ID: "d1", VehicleID: "veh-1", StartedAt: start, EndedAt: start.Add(time.Hour), Source: "live", DistanceMi: f(70),
+			EnergyKWh: f(30), StartLat: f(30), StartLon: f(-97), EndLat: f(31), EndLon: f(-97), StartSoC: f(80), EndSoC: f(58)}}}
+	p := Plan{Origin: LatLon{Lat: 30, Lon: -97}, Destination: LatLon{Lat: 31, Lon: -97}}
+	cmp, ok := ComparePlan(p, in, "trip_d1")
+	if !ok {
+		t.Fatal("no comparison")
+	}
+	b, err := json.Marshal(cmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"stops":[]`) {
+		t.Errorf("stops is not an empty list: %s", b)
+	}
+}
