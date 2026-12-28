@@ -74,17 +74,22 @@ func cleanTripName(s string) (string, bool) {
 }
 
 func eachTripName(ctx context.Context, d *sql.DB, uid uuid.UUID, fn func(tripName) error) error {
-	return queryTripNames(ctx, d, fn, `SELECT vehicle_id, started_at, ended_at, name, updated_at FROM trip_names WHERE user_id = $1 ORDER BY started_at, vehicle_id`, uid)
+	return queryTripNames(ctx, d, fn, `SELECT vehicle_id, started_at, ended_at, name, updated_at FROM trip_names WHERE user_id = $1 ORDER BY started_at, ended_at, vehicle_id`, uid)
 }
 
 // tripNamesIn lists the names whose time overlaps [from, to].
-func tripNamesIn(ctx context.Context, d *sql.DB, uid uuid.UUID, from, to time.Time) (out []tripName, err error) {
+func tripNamesIn(ctx context.Context, d rowQuerier, uid uuid.UUID, from, to time.Time) (out []tripName, err error) {
 	err = queryTripNames(ctx, d, func(n tripName) error { out = append(out, n); return nil },
 		`SELECT vehicle_id, started_at, ended_at, name, updated_at FROM trip_names WHERE user_id = $1 AND started_at < $3 AND ended_at > $2`, uid, from, to)
 	return out, err
 }
 
-func queryTripNames(ctx context.Context, d *sql.DB, fn func(tripName) error, q string, args ...any) error {
+// rowQuerier is a *sql.DB or a *sql.Tx.
+type rowQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func queryTripNames(ctx context.Context, d rowQuerier, fn func(tripName) error, q string, args ...any) error {
 	rows, err := d.QueryContext(ctx, q, args...)
 	if err != nil {
 		return err
@@ -105,7 +110,7 @@ func queryTripNames(ctx context.Context, d *sql.DB, fn func(tripName) error, q s
 
 const upsertTripNameSQL = `
 	INSERT INTO trip_names (user_id, vehicle_id, started_at, ended_at, name, updated_at) VALUES ($1,$2,$3,$4,$5,$6)
-	ON CONFLICT (user_id, vehicle_id, started_at) DO UPDATE SET ended_at = EXCLUDED.ended_at, name = EXCLUDED.name, updated_at = EXCLUDED.updated_at`
+	ON CONFLICT (user_id, vehicle_id, started_at, ended_at) DO UPDATE SET name = EXCLUDED.name, updated_at = EXCLUDED.updated_at`
 
 // upsertTripName is the restore side.
 func upsertTripName(ctx context.Context, d *sql.DB, uid uuid.UUID, n tripName) error {
@@ -115,20 +120,24 @@ func upsertTripName(ctx context.Context, d *sql.DB, uid uuid.UUID, n tripName) e
 
 // setTripName replaces every name the trip has, a merged trip's several included, with this one. Empty takes them away.
 func setTripName(ctx context.Context, d *sql.DB, uid uuid.UUID, t ledger.Trip, name string, now time.Time) error {
-	had, err := tripNamesIn(ctx, d, uid, t.StartedAt, t.EndedAt)
-	if err != nil {
-		return err
-	}
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	// One rename at a time per account, whichever pod it is on: two at once must not leave two names.
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('trip_name:' || $1::text, 0))`, uid); err != nil {
+		return err
+	}
+	had, err := tripNamesIn(ctx, tx, uid, t.StartedAt, t.EndedAt)
+	if err != nil {
+		return err
+	}
 	for _, n := range had {
 		if _, ok := n.covered(t); !ok {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM trip_names WHERE user_id = $1 AND vehicle_id = $2 AND started_at = $3`, uid, n.VehicleID, n.StartedAt); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM trip_names WHERE user_id = $1 AND vehicle_id = $2 AND started_at = $3 AND ended_at = $4`, uid, n.VehicleID, n.StartedAt, n.EndedAt); err != nil {
 			return err
 		}
 	}

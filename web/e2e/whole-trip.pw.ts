@@ -224,7 +224,8 @@ test("a trip gets a name, the list and the page say it, the card doesn't, and cl
   await field.press("Enter");
   await expect(title).toHaveText("Pine Hollow weekend");
   await expect(field).toHaveCount(0);
-  await expect(page.getByText("Oct 3 to Oct 6, 4 days")).toBeVisible();
+  await expect(page.getByTestId("trip-dates")).toHaveText("Oct 3 to Oct 6, 4 days");
+  await expect(page.getByTestId("trip-rename")).toBeFocused();
   await page.getByTestId("trip-card-open").click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByRole("dialog")).not.toContainText("Pine Hollow");
@@ -258,9 +259,10 @@ for (const [name, width] of [["phone", 393], ["desktop", 1440]] as const)
       await page.addInitScript((t) => localStorage.setItem("rivolt.theme", t), theme);
       await page.emulateMedia({ colorScheme: theme });
       await page.setViewportSize({ width, height: 900 });
-      await setup(page);
+      await setup(page, true, { ...TRIP, trip: { ...TRIP.trip, name: "Pine Hollow and the long way home" } });
       await page.goto("/activity/trips/trip_d1");
       await expect(page.getByTestId("trip-trouble")).toBeVisible();
+      await expect(page.getByTestId("trip-dates")).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
       if (SHOTS) { await page.waitForTimeout(1500); await page.screenshot({ path: path.join(SHOTS, `${name}-${theme}.png`), fullPage: true }); }
     });

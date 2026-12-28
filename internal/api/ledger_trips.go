@@ -65,7 +65,12 @@ func (a ledgerAPI) trips(uid uuid.UUID, w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	cfg.Billed = a.tripsBilled != nil && a.tripsBilled() && a.billed != nil && a.billed(uid)
-	cs, ds, err := a.load(r.Context(), uid, p.vehicleID, from.Add(-tripsPadding), to.Add(tripsPadding))
+	before, after := tripsPadding, tripsPadding
+	if a.tripsBilled != nil && a.tripsBilled() {
+		// As the whole-trip page loads: a long trip that runs past the period is the same trip, with the same figures and name, on both.
+		before, after = ledger.TripMaxParkedAway, wholeTripSpan
+	}
+	cs, ds, err := a.load(r.Context(), uid, p.vehicleID, from.Add(-before), to.Add(after))
 	if err != nil {
 		http.Error(w, "ledger: "+err.Error(), http.StatusInternalServerError)
 		return

@@ -4,6 +4,8 @@ package api
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -65,6 +67,25 @@ func TestSetTripName(t *testing.T) {
 	set(a, trip(4, 6), "Hills")
 	set(a, trip(20, 22), "Coast")
 	want("three trips", a, "Lake", "Hills", "Coast")
+	// The trip split: its short first part begins when the trip did, and its name must not replace the longer part's.
+	set(a, trip(0, 1), "First night")
+	want("the first part named too", a, "First night", "Lake", "Hills", "Coast")
+	set(a, trip(0, 1), "")
+	want("and cleared", a, "Lake", "Hills", "Coast")
+	// Two renames at once, as from two pods, leave one name.
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := setTripName(ctx, pool, a, trip(20, 22+i%2), fmt.Sprint("Coast ", i), base); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	set(a, trip(20, 22), "Coast")
+	want("after many at once", a, "Lake", "Hills", "Coast")
 	set(a, trip(0, 3), "Lake house")
 	want("renamed", a, "Lake house", "Hills", "Coast")
 	set(a, trip(0, 6), "Lake and hills")

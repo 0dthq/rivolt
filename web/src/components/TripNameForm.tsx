@@ -16,7 +16,8 @@ export function TripNameForm({ id, name, dates, onDone }: { id: string; name: st
       onDone();
     },
   });
-  const gone = save.error instanceof ApiError && save.error.status === 404;
+  const status = save.error instanceof ApiError ? save.error.status : 0;
+  const why = status === 404 ? "This trip has changed. Open it again from Activity." : status === 400 ? "This name can't be used. Remove any special characters and save again." : "The name wasn't saved. Try again in a moment.";
   return (
     <form
       data-testid="trip-name-form"
@@ -34,7 +35,7 @@ export function TripNameForm({ id, name, dates, onDone }: { id: string; name: st
       <button type="submit" disabled={save.isPending} className={`${BUTTON} bg-emerald-600 font-medium text-white hover:bg-emerald-500`}>{save.isPending ? "Saving" : "Save"}</button>
       <button type="button" onClick={onDone} className={`${BUTTON} text-neutral-300 hover:text-neutral-100`}>Cancel</button>
       <p className="basis-full text-xs text-neutral-500">Leave it empty to use the dates.</p>
-      {save.isError && <p role="alert" className="basis-full text-xs text-red-400">{gone ? "This trip has changed. Open it again from Activity." : "The name wasn't saved. Try again in a moment."}</p>}
+      {save.isError && <p role="alert" className="basis-full text-xs text-red-400">{why}</p>}
     </form>
   );
 }

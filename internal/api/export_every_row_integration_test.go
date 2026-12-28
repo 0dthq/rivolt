@@ -184,4 +184,20 @@ func TestBackupAndExportHoldEveryStoredRow(t *testing.T) {
 			}
 		}
 	}
+
+	// Trip names no app could have stored are skipped, not kept: a time JSON can't write would break this account's every later export.
+	bad := `{"drives":[],"trip_names":[
+		{"vehicle_id":"rv-every-row","started_at":"2026-03-10T00:00:00Z","ended_at":"9999-12-31T23:59:59.9999999Z","name":"far","updated_at":"2026-03-10T00:00:00Z"},
+		{"vehicle_id":"rv-every-row","started_at":"2026-03-12T00:00:00Z","ended_at":"2026-03-11T00:00:00Z","name":"backwards","updated_at":"2026-03-10T00:00:00Z"},
+		{"vehicle_id":"rv-every-row","started_at":"2026-03-10T00:00:00Z","ended_at":"2026-03-11T00:00:00Z","name":"a\u202eb","updated_at":"2026-03-10T00:00:00Z"},
+		{"vehicle_id":"rv-every-row","started_at":"2026-03-10T00:00:00Z","ended_at":"2026-03-11T00:00:00Z","name":"","updated_at":"2026-03-10T00:00:00Z"}]}`
+	exec(`UPDATE users SET last_restore_at = NULL WHERE id = $1`, dst)
+	rec = httptest.NewRecorder()
+	handleDataRestore(deps)(rec, httptest.NewRequest("POST", "/api/data/restore", strings.NewReader(bad)).WithContext(auth.WithUser(ctx, dst)))
+	if ev, st, _ := final(t, rec); ev != "done" {
+		t.Fatalf("restore of bad names ended %q (status %d): %s", ev, st, strings.TrimSpace(rec.Body.String()))
+	}
+	if got := count(dst, "trip_names"); got != wantExtra["trip_names"] {
+		t.Errorf("after bad names: %d rows, want %d", got, wantExtra["trip_names"])
+	}
 }

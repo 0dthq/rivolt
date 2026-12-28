@@ -1201,7 +1201,14 @@ func restoreStream(ctx context.Context, dec *json.Decoder, ds *drives.Store, cs 
 				}
 				name, ok := cleanTripName(v.Name)
 				if !ok || name == "" || !v.EndedAt.After(v.StartedAt) {
-					return nil // not a name this app could have stored
+					gate.skipped.Add(1) // not a name this app could have stored
+					return nil
+				}
+				if !gate.timesOK(v.StartedAt, v.EndedAt, v.UpdatedAt) {
+					return nil
+				}
+				if err := gate.vehicleOK(v.VehicleID); err != nil {
+					return err
 				}
 				v.Name = name
 				return extras.put(ctx, prog, func(db *sql.DB, uid uuid.UUID) error { return upsertTripName(ctx, db, uid, v) })

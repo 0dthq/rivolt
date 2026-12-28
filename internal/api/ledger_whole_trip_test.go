@@ -236,6 +236,24 @@ func TestTripNameFollowsTheTrip(t *testing.T) {
 	}
 }
 
+// The list loads as far around its period as the page does, so a long trip that runs past it is the same trip on both.
+func TestTripsList_LoadsLongTripsWhole(t *testing.T) {
+	a, _ := wholeTripFixture()
+	var from, to time.Time
+	a.ledger.load = func(_ context.Context, _ uuid.UUID, _ string, f, u time.Time) ([]ledger.Charge, []ledger.Drive, error) {
+		from, to = f, u
+		return nil, nil, nil
+	}
+	start, end := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
+	for on, pad := range map[bool][2]time.Duration{true: {ledger.TripMaxParkedAway, wholeTripSpan}, false: {tripsPadding, tripsPadding}} {
+		a.ledger.tripsBilled = func() bool { return on }
+		a.ledger.trips(uuid.New(), httptest.NewRecorder(), httptest.NewRequest("GET", "/api/ledger/trips?from=2026-10-01T00:00:00Z&to=2026-10-20T00:00:00Z", nil))
+		if !from.Equal(start.Add(-pad[0])) || !to.Equal(end.Add(pad[1])) {
+			t.Errorf("key on %v: loaded %v to %v", on, from, to)
+		}
+	}
+}
+
 func TestCleanTripName(t *testing.T) {
 	for in, want := range map[string]string{"  Lake \n weekend ": "Lake weekend", "": "", "   ": "", "Été 🏔️": "Été 🏔️", strings.Repeat("é", 80): strings.Repeat("é", 80)} {
 		if got, ok := cleanTripName(in); !ok || got != want {

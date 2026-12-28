@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS trip_names (
     ended_at   TIMESTAMPTZ NOT NULL CHECK (ended_at > started_at),
     name       TEXT        NOT NULL CHECK (name <> ''),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    PRIMARY KEY (user_id, vehicle_id, started_at)
+    -- The whole stretch: after a split, the first part begins when the trip did, and naming it must not replace the longer part's name.
+    PRIMARY KEY (user_id, vehicle_id, started_at, ended_at)
 );
 
 -- Tenant isolation, like every table with a user_id (TestEveryUserTableHasTenantRLS).
