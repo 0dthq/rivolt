@@ -59,7 +59,7 @@ func RenderFailure(p FailureParams) string {
 	end := longDate(p.GraceEnds)
 	return "Hi,\n\nThe payment for your Rivolt Pro subscription did not go through. Pro stays on until " + end + " while your bank and Stripe retry.\n\n" +
 		"To keep Pro, tap Update card on your Plan card (sign in first): " + launchnotice.PlanURL + "\n\n" +
-		"If it still has not gone through by " + end + ", your account moves to the free plan. Nothing is deleted, every drive and charge keeps being recorded, and the full export is always free.\n" +
+		"If it still has not gone through by " + end + ", your subscription ends. You then have 7 days to subscribe again before recording of your truck pauses, unless your account still has Pro at no charge. Nothing is deleted, and the full export is always free.\n" +
 		footer
 }
 

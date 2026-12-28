@@ -83,7 +83,7 @@ func TestPurchaseEmailStatesTheRenewalTermsAndHowToCancel(t *testing.T) {
 
 func TestPaymentFailedEmailStatesWhenGraceEndsAndHowToFixIt(t *testing.T) {
 	body := RenderFailure(FailureParams{GraceEnds: "2026-12-08"})
-	for _, want := range []string{"did not go through", "stays on until December 8, 2026", "Update card", "https://rivolt.dev/settings#plan", "moves to the free plan", "Nothing is deleted", "while your bank and Stripe retry"} {
+	for _, want := range []string{"did not go through", "stays on until December 8, 2026", "Update card", "https://rivolt.dev/settings#plan", "7 days to subscribe again before recording of your truck pauses", "Nothing is deleted", "while your bank and Stripe retry"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("payment-failed email lacks %q:\n%s", want, body)
 		}

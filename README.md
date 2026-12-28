@@ -35,19 +35,12 @@ affiliated with, endorsed by or sponsored by Rivian.
 
 The hosted service at rivolt.dev has
 a free demo and a **Pro tier**, at $3.99 a month or $34.99 a year; new accounts
-start with a 30-day Pro trial, and accounts already on the **free tier** keep it. Subscribe on
+start with a 30-day Pro trial, and older accounts have Pro free for a limited time. Subscribe on
 the web or in the iPhone app. Nothing is tracked to sell
 it; counts come from the billing table only.
 
-- **Free tier (accounts that already have it):** every drive and charge on every connected vehicle recorded and
-  kept until you delete it; Now, Activity, Money and Truck for the last 3
-  months (12 for accounts created before 12:00 pm Central on November 25, 2026); the monthly statement and its email, with a CSV for each of the three
-  months it shows; trip planning is Pro (accounts that signed up before it became Pro keep
-  a single-day planner with charging stops and three saved trips); trip share links and all share cards; the small Now widget and the
-  charging Live Activity on iPhone; imports from ElectraFi, TezLab and ABRP;
-  every alert; and the **full export of everything, always**, including history
-  older than the free window. One vehicle shown at a time.
-- **Pro:** unlimited history and trends, range near a temperature, multi-day
+- **Free, always:** the demo, the full export of everything, and account deletion.
+- **Pro:** recording your truck, unlimited history and trends, range near a temperature, multi-day
   plans with hotel and campground overnights, re-plan from where the truck is,
   plan-vs-actual, unlimited saved trips, every vehicle shown, and every iPhone widget
   except the small Now widget.
@@ -55,13 +48,14 @@ it; counts come from the billing table only.
   30 days start when the truck is connected. Then a 7-day grace period, then
   recording pauses until the account subscribes. Nothing is deleted, and
   subscribing resumes recording and shows everything again. The demo is free.
-- **Accounts on the free tier before the switch to this model** keep the free
-  tier above.
+- **Other accounts created before the switch to this model** have Pro free
+  until December 28, 2027, with no card and nothing charged. The earlier free
+  tier is closed; when the free time ends, the same 7-day grace period applies,
+  then recording pauses until they subscribe.
 - **Accounts that existed at launch** have Pro free for a year, with no card
   and nothing charged; when it ends, the trial rules apply without a second
   trial: a 7-day grace period, then recording pauses until they subscribe.
-- **Lapse deletes nothing:** cancel and an account that keeps the free tier
-  goes back to it; any other account's recording pauses. Older history stays
+- **Lapse deletes nothing:** after the grace period recording pauses. History stays
   stored, stays in the export, and reappears if you subscribe again.
   Cancelling is one step, with no retention flow.
 - **No Pro feature asks Rivian for more:** Pro adds no Rivian requests; an
