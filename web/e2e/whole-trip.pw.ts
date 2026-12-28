@@ -322,6 +322,10 @@ test("in the demo: the list opens the page, everything stays under /demo, and no
   await expect(page).toHaveURL(/\/demo\/activity$/);
   expect(new Set(calls)).toEqual(new Set(["/api/ledger/trips", "/api/ledger/trips/trip_d1"]));
   expect(owned).toEqual([]);
+  for (const p of ["new", "trip_d1/edit"]) {
+    await page.goto(`/demo/activity/trips/${p}`);
+    await expect(page.getByText(/not found|doesn't exist|can't find/i).first()).toBeVisible();
+  }
 });
 
 test("off: no list, no request, and the address is a 404", async ({ page }) => {
