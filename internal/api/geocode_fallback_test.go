@@ -293,3 +293,12 @@ func TestMergeHotelResultsKeepsANearbyNamesakeAheadOfTheFarCity(t *testing.T) {
 		t.Errorf("got %+v, want Illinois in row 2 or 3 and every row kept", got)
 	}
 }
+
+func TestMergeHotelResultsPutsACityTypedWithItsStateAboveTheHotels(t *testing.T) {
+	hotels := []geocoding.Result{{Name: "101 California Street Garage", EVCharging: true}, {Name: "San Francisco Inn", EVCharging: true}}
+	city := geocoding.Result{Name: "San Francisco", Admin1: "California", Exact: true, CityState: true}
+	got := mergeHotelResults(hotels, []geocoding.Result{city, {Name: "San Francisco Street"}})
+	if len(got) != 4 || got[0].Name != "San Francisco" || got[1].Name != "101 California Street Garage" || got[3].Name != "San Francisco Street" {
+		t.Errorf("got %+v, want the city, the hotels, the rest", got)
+	}
+}

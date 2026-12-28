@@ -18,9 +18,6 @@ const hotelHitsKept = 3
 // sameHotelM is how close a Photon row and a charger-archive hotel of the same name are to be one hotel.
 const sameHotelM = 150.0
 
-// usStateNames spells a US state code the way the OpenStreetMap place rows do ("TX" is "Texas"), so both kinds of row read alike.
-var usStateNames = map[string]string{"AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California", "CO": "Colorado", "CT": "Connecticut", "DE": "Delaware", "DC": "District of Columbia", "FL": "Florida", "GA": "Georgia", "HI": "Hawaii", "ID": "Idaho", "IL": "Illinois", "IN": "Indiana", "IA": "Iowa", "KS": "Kansas", "KY": "Kentucky", "LA": "Louisiana", "ME": "Maine", "MD": "Maryland", "MA": "Massachusetts", "MI": "Michigan", "MN": "Minnesota", "MS": "Mississippi", "MO": "Missouri", "MT": "Montana", "NE": "Nebraska", "NV": "Nevada", "NH": "New Hampshire", "NJ": "New Jersey", "NM": "New Mexico", "NY": "New York", "NC": "North Carolina", "ND": "North Dakota", "OH": "Ohio", "OK": "Oklahoma", "OR": "Oregon", "PA": "Pennsylvania", "RI": "Rhode Island", "SC": "South Carolina", "SD": "South Dakota", "TN": "Tennessee", "TX": "Texas", "UT": "Utah", "VT": "Vermont", "VA": "Virginia", "WA": "Washington", "WV": "West Virginia", "WI": "Wisconsin", "WY": "Wyoming"}
-
 var countryNames = map[string]string{"US": "United States", "CA": "Canada"}
 
 // hotelResults returns the charger-archive hotels that match q as search rows, labelled like the OpenStreetMap place rows (the name, and the
@@ -48,7 +45,7 @@ func hotelResults(hs HotelNameSearcher, q string, near *geocoding.Near, limit in
 		}
 		r := geocoding.Result{Name: name, Latitude: h.Lat, Longitude: h.Lon, Admin1: h.State, Locality: h.City, EVCharging: true}
 		if h.Country == "US" || h.Country == "" {
-			if sn := usStateNames[strings.ToUpper(h.State)]; sn != "" {
+			if sn := geocoding.USStateNames[strings.ToUpper(h.State)]; sn != "" {
 				r.Admin1 = sn
 			}
 		}
@@ -66,6 +63,10 @@ func hotelResults(hs HotelNameSearcher, q string, near *geocoding.Near, limit in
 func mergeHotelResults(hotels, photon []geocoding.Result) []geocoding.Result {
 	if len(hotels) == 0 {
 		return photon
+	}
+	// A city typed with its state is the answer: it stays above the hotels.
+	if len(photon) > 0 && photon[0].Exact && photon[0].CityState {
+		return append([]geocoding.Result{photon[0]}, mergeHotelResults(hotels, photon[1:])...)
 	}
 	// The city typed in full stays among the first three rows, hotels or not: it keeps its place in the Photon list, pushed down by the
 	// hotels in front of it but never past the third row ("boston" lists Boston, MA, not three hotels named for it and then the city).
