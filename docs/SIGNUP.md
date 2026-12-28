@@ -81,10 +81,10 @@ truck, your Rivian password isn't stored), with two choices:
 ## 2. Connect your Rivian account
 
 Rivolt uses your Rivian credentials to subscribe to the live
-telemetry WebSocket and read your drive / charge history. Calls
-are **read-only**; Rivolt has never sent a command to your
-vehicle. The only write-style requests it makes to Rivian are the
-sign-in steps.
+telemetry WebSocket and read your drive / charge history. It sends
+something to Rivian or your truck only to sign you in and keep you
+connected, or when you ask it to in Rivolt, for example to send a
+planned trip. It never unlocks, starts or drives your truck.
 
 Tip: connect a dedicated Authorized Driver account (see
 "Recommended" below) if you can; the steps here are the same.

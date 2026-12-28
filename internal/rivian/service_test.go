@@ -25,7 +25,8 @@ func TestServiceClientOnlyReads(t *testing.T) {
 	if len(serviceReads) != len(allowed) {
 		t.Errorf("%d service operations, want %d", len(serviceReads), len(allowed))
 	}
-	for op, doc := range serviceReads {
+	for op, read := range serviceReads {
+		doc := read.doc
 		if !allowed[op] || !permitted[op] {
 			t.Errorf("%s isn't a known read, or isn't counted in PermitOps", op)
 		}
@@ -358,5 +359,49 @@ func TestServiceSessionOverAndRefusalsAreNotAlerts(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Each read goes to the address Rivian's own app sends it to. The client has its real addresses; the guard names where it was going and
+// nothing is sent.
+func TestServiceReadsGoToTheirOwnAddress(t *testing.T) {
+	const general, vehicle = "https://rivian.com/api/gql/gateway/graphql", "https://rivian.com/api/vs/gql-gateway"
+	var said string
+	old := failTest
+	failTest = func(msg string) { said = msg }
+	t.Cleanup(func() { failTest = old })
+	for op, want := range map[string]string{
+		"getUserInfo": general, "VehiclesAndEnrollments": general,
+		"GetActiveRequests": vehicle, "getAppointments": vehicle, "QueryByWorkOrderId": vehicle, "warrantyPolicyFromSAP": vehicle,
+	} {
+		c := NewLive().WithHTTPClient(&http.Client{Transport: &noNetwork{}})
+		c.Restore(Session{UserSessionToken: "tok", AppSessionToken: "app", CSRFToken: "csrf", AuthenticatedAt: time.Now()})
+		said = ""
+		_, err := callService[struct{}](context.Background(), c, op, nil)
+		if !errors.Is(err, errRivianInTest) || !strings.Contains(said, "reach Rivian at "+want+";") {
+			t.Errorf("%s: err %v, guard said %q, want %s", op, err, strings.SplitN(said, ";", 2)[0], want)
+		}
+	}
+}
+
+// An HTTP error's log line has the status and the GraphQL code, and nothing else from the body.
+func TestServiceProblemLineCarriesStatusAndCode(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"errors":[{"message":"SECRETTEXT VIN1","extensions":{"code":"GRAPHQL_VALIDATION_FAILED","reason":"SECRETTEXT"}}]}`: "GetActiveRequests transient http=400 code=GRAPHQL_VALIDATION_FAILED",
+		`{"errors":[{"message":"SECRETTEXT","extensions":{"code":"SECRETTEXT 7FCTGAAA1PN000001"}}]}`:                         "GetActiveRequests transient http=400 code=other",
+		`<html>SECRETTEXT</html>`: "GetActiveRequests transient http=400",
+	} {
+		g := newServiceGateway(t, map[string]string{opServiceRequests: body})
+		g.status[opServiceRequests] = http.StatusBadRequest
+		got, err := g.client().ServiceInfo(context.Background(), "v-1", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Problems) != 1 || got.Problems[0] != want {
+			t.Errorf("problems %q, want %q", got.Problems, want)
+		}
+		if got.RequestsState != ServiceFailed {
+			t.Errorf("requests %s", got.RequestsState)
+		}
 	}
 }
