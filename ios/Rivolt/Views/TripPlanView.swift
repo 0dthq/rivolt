@@ -532,7 +532,7 @@ struct SavedTripsList: View {
             } message: { _ in
                 Text("You can't undo this. Any public link to the trip stops working.")
             }
-            .sheet(item: $sharing) { TripReceiptSheet(trip: $0, vehicleModel: model.vehicleModel ?? "") }
+            .sheet(item: $sharing) { TripReceiptSheet(trip: $0, vehicleModel: model.vehicleModel ?? "", userID: state.lastMe?.userId) }
             // A tapped trip-recap notification arrives as a pending route; the list may not have loaded yet.
             .task(id: state.notifications.pendingRoute) { await openNotifiedTrip() }
     }

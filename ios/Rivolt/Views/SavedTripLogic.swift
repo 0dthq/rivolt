@@ -32,6 +32,35 @@ enum SavedTripLogic {
         return String(name.prefix(60))
     }
 
+    /// The saved name as it may go on a shared image, "" when it may not: a suggested name is made of the places picked, which can be a street
+    /// address, and so can a name that still holds one of them (the web's shareableTripName, with this app's own suggestions too).
+    static func shareableName(_ name: String, inputs: JSONValue?) -> String {
+        guard case .object(let o)? = inputs else { return "" }
+        func label(_ v: JSONValue?) -> String? {
+            guard case .object(let p)? = v, case .string(let s)? = p["label"] else { return nil }
+            return s
+        }
+        var labels = [label(o["origin"]), label(o["destination"])]
+        if case .array(let stops)? = o["extra_stops"] { labels += stops.map(label) }
+        var nights = 0
+        if case .array(let flags)? = o["overnight_flags"] { nights = flags.filter { $0 == .bool(true) }.count }
+        let from = shortPlace(labels[0]), to = shortPlace(labels[1])
+        let web = !from.isEmpty && !to.isEmpty && from != to ? "\(from) to \(to)" : !from.isEmpty ? "\(from) round trip" : "My trip"
+        var suggested: Set<String> = [web, nights > 0 ? "\(web) · \(nights + 1) days" : web]
+        if let d = labels[1] { suggested.formUnion([suggestedName(origin: labels[0], destination: d), suggestedName(origin: nil, destination: d)]) }
+        let lower = name.lowercased()
+        let address = labels.map(shortPlace).contains { $0.contains(where: \.isNumber) && lower.contains($0.lowercased()) }
+        return suggested.contains(name) || address ? "" : name
+    }
+
+    /// A place as it reads in a suggested name: the first part of the geocoder's full address (the web's shortPlace).
+    static func shortPlace(_ label: String?) -> String {
+        let l = (label ?? "").replacingOccurrences(of: #"\s*\(sample\)\s*$"#, with: "", options: [.regularExpression, .caseInsensitive]).trimmingCharacters(in: .whitespaces)
+        if l.range(of: #"^(current vehicle position|parked truck(, last seen .*)?)$"#, options: [.regularExpression, .caseInsensitive]) != nil { return "Truck" }
+        let head = l.split(separator: ",", omittingEmptySubsequences: false).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        return head.isEmpty ? l : head
+    }
+
     private static func point(_ lat: Double, _ lon: Double, _ label: String) -> JSONValue {
         .object(["lat": .number(lat), "lon": .number(lon), "label": .string(label)])
     }

@@ -1,7 +1,7 @@
 import XCTest
 
 /// The Saved tab's Share opens the trip receipt (design-preview key trip_receipt, answered from fixtures): the card is made from the server's
-/// receipt, the sketch switch is off every time, and Share is offered once the card is painted.
+/// receipt, it starts at Private, each choice shows on the card before it can be shared, and the last choice is kept on the phone.
 final class TripReceiptUITests: XCTestCase {
     func testSavedTripSharesAReceipt() {
         let app = XCUIApplication()
@@ -19,26 +19,46 @@ final class TripReceiptUITests: XCTestCase {
 
         let card = app.descendants(matching: .any)["trip-receipt-preview"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 20), "the receipt is on screen")
-        let label = NSPredicate(format: "label CONTAINS 'Trinidad area'")
-        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: label, object: card)], timeout: 20), .completed,
-                       "the card reads from the server's receipt: \(card.label)")
-        let sketch = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "Include route sketch")).firstMatch
-        XCTAssertTrue(sketch.waitForExistence(timeout: 20))
-        XCTAssertEqual(sketch.value as? String, "0", "the route sketch is off on the first open")
-        XCTAssertTrue(app.buttons["Share"].firstMatch.waitForExistence(timeout: 20), "the card is painted, so it can be shared")
-        sketch.tap()
-        XCTAssertTrue(sketch.becomesValue("1"), "the route sketch turned on: \(sketch.value as? String ?? "?")")
-        if let dir = ProcessInfo.processInfo.environment["RECEIPT_SHOTS"] {
-            sleep(2)
-            try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("ios-receipt-sheet-\(ProcessInfo.processInfo.environment["RECEIPT_MODE"] ?? "x").png"))
+        func reads(_ format: String, _ word: String, _ why: String) {
+            let p = NSPredicate(format: format, word)
+            XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: card)], timeout: 20), .completed, "\(why): \(card.label)")
         }
-        app.buttons["Cancel"].firstMatch.tap()
+        // The choice is kept on the phone, so one left by an earlier run is put back to Private first.
+        app.buttons["Private"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Private"].firstMatch.becomesSelected())
+        reads("label CONTAINS %@", "DRIVE", "the card reads from the server's receipt")
+        reads("NOT label CONTAINS %@", "area", "Private names no place")
+        XCTAssertFalse(card.label.contains("Route map") || card.label.contains("Seattle"), card.label)
+        XCTAssertTrue(app.staticTexts["share-says"].firstMatch.label.contains("No places and no map."))
+        XCTAssertTrue(app.buttons["share-image"].firstMatch.isEnabled, "the card is painted, so it can be shared")
+        shot(app, "share-private")
+
+        let places = app.switches["share-part-places"].firstMatch
+        XCTAssertEqual(places.value as? String, "0")
+        app.buttons["Full details"].firstMatch.tap()
+        XCTAssertTrue(places.becomesValue("1"))
+        reads("label CONTAINS %@", "Trinidad area", "Full details names the areas")
+        reads("label CONTAINS %@", "Route map", "and has the map")
+        XCTAssertTrue(card.label.contains("Seattle to Spokane"), "and the name the person gave it: \(card.label)")
+        shot(app, "share-full")
+
+        app.buttons["trip-receipt-close"].firstMatch.tap()
         // The sheet is gone before the Share button is tapped again (a tap during the dismissal is lost, and the old switch would be read).
-        XCTAssertTrue(sketch.waitForNonExistence(timeout: 20), "the sheet is dismissed")
+        XCTAssertTrue(places.waitForNonExistence(timeout: 20), "the sheet is dismissed")
         XCTAssertTrue(share.waitForExistence(timeout: 10), "back on the Saved list")
         share.tap()
-        XCTAssertTrue(sketch.waitForExistence(timeout: 20), "the route sketch switch is offered again on the second open")
-        XCTAssertEqual(sketch.value as? String, "0", "off again on every open")
+        XCTAssertTrue(places.waitForExistence(timeout: 20), "the choices are offered again on the second open")
+        XCTAssertEqual(places.value as? String, "1", "the last choice is kept")
+        app.buttons["Private"].firstMatch.tap()
+        XCTAssertTrue(places.becomesValue("0"))
+        reads("NOT label CONTAINS %@", "area", "back to Private, the places are gone from the image")
+    }
+
+    private func shot(_ app: XCUIApplication, _ name: String) {
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
     }
 
     /// A trip the server cannot make a receipt of (two days, or no route line) has no Share button, so the sheet is never a dead end.
