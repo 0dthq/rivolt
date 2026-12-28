@@ -1,12 +1,46 @@
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import legacy from "@vitejs/plugin-legacy";
+
+// @protomaps/basemaps is published with a call after every function that only sets the function's name: r(namedFlavor,"namedFlavor"). The bundler
+// takes each for a side effect and keeps all five of its colour sets. Marked pure, the ones style.ts doesn't use are left out (it uses DARK and LIGHT).
+function basemapsPureNames(): Plugin {
+  return {
+    name: "basemaps-pure-names",
+    transform(code, id) {
+      if (!id.includes("/@protomaps/basemaps/dist/esm/index.js")) return;
+      const out = code.replace(/\br\(\w+,"\w+"\)/g, "/*#__PURE__*/$&");
+      if (!out.includes('/*#__PURE__*/r(C,"namedFlavor")')) this.error("@protomaps/basemaps is built differently now: check basemapsPureNames in vite.config.ts");
+      return { code: out, map: null };
+    },
+  };
+}
+
+// react-router's package.json points every import at its development build, with the developer warnings on. It also ships the same code with them
+// off, which is what a built app should load. npm run dev keeps the warnings.
+function routerProductionBuild(): Plugin {
+  const file = (name: string) => fileURLToPath(new URL(`./node_modules/react-router/dist/production/${name}`, import.meta.url));
+  return {
+    name: "router-production-build",
+    apply: "build",
+    config: () => ({
+      resolve: {
+        alias: [
+          { find: /^react-router$/, replacement: file("index.mjs") },
+          { find: /^react-router\/dom$/, replacement: file("dom-export.mjs") },
+        ],
+      },
+    }),
+  };
+}
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
     react(),
+    basemapsPureNames(),
+    routerProductionBuild(),
     // Compile modern syntax down to the browserslist floor. Tailwind v4
     // generates @property / color-mix() CSS that needs Safari 16.4+, so the
     // floor is 16.4 (was 15). renderLegacyChunks:false means we ship a single
