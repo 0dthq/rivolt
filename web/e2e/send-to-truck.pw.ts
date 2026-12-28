@@ -95,11 +95,12 @@ test("each day of a multi-day trip has its own button and sends that day", async
   await boxes.first().scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(SHOTS, "send-to-truck-days.png"), fullPage: true });
   await boxes.first().getByRole("button", { name: "Send to truck" }).click();
+  await boxes.first().getByLabel("Include Rivolt's charging stops").uncheck();
   await boxes.first().getByRole("button", { name: "Send", exact: true }).click();
   await expect(boxes.first().getByRole("status")).toContainText("may or may not have arrived");
   await expect(boxes.last().getByRole("status")).toHaveCount(0);
   expect(sent).toHaveLength(1);
-  expect(sent[0].stops.at(-1)?.name).toBe("Des Moines");
+  expect(sent[0].stops.map((s) => s.name)).toEqual(["Home", "Des Moines"]);
 });
 
 for (const [name, o] of [["the flag is off", { on: false }], ["the account may not send", { canSend: false }]] as const) {

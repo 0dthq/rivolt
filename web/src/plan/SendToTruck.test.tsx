@@ -11,9 +11,10 @@ vi.mock("../lib/api", async (orig) => {
 vi.mock("../lib/demo", async (orig) => ({ ...(await orig<typeof import("../lib/demo")>()), inDemo: () => mocks.demo }));
 
 const trip = {
-  stops: [{ name: "Home", lat: 1, lon: 1 }, { name: "Diner", lat: 2, lon: 2 }, { name: "Fast charger", place_id: "c-1", lat: 2.5, lon: 2.5 }, { name: "Lake", lat: 3, lon: 3 }],
+  stops: [{ name: "Home", lat: 1, lon: 1 }, { name: "Diner", lat: 2, lon: 2 }, { name: "Fast charger", place_id: "c-1", lat: 2.5, lon: 2.5, planned: true as const }, { name: "Lake", lat: 3, lon: 3 }],
   avoid_adapter_required: false,
 };
+const sentStops = [trip.stops[0], trip.stops[1], { name: "Fast charger", place_id: "c-1", lat: 2.5, lon: 2.5 }, trip.stops[3]];
 const show = () =>
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -61,7 +62,7 @@ describe("SendToTruck", () => {
     show();
     fireEvent.click(await screen.findByText("Send to truck"));
     expect(screen.getByText("Send this trip to Rowan?")).toBeTruthy();
-    expect(screen.getByText("2 (1 to charge): Diner, Fast charger")).toBeTruthy();
+    expect(screen.getByText("2: Diner, Fast charger")).toBeTruthy();
     expect(screen.getByText("Lake")).toBeTruthy();
     fireEvent.click(screen.getByText("Cancel"));
     expect(mocks.sendTrip).not.toHaveBeenCalled();
@@ -77,7 +78,19 @@ describe("SendToTruck", () => {
     });
     expect((await screen.findByRole("status")).textContent).toMatch(/^Rivian accepted the trip\./);
     expect(mocks.sendTrip).toHaveBeenCalledTimes(1);
-    expect(mocks.sendTrip).toHaveBeenCalledWith("v1", { ...trip, send_id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect(mocks.sendTrip).toHaveBeenCalledWith("v1", { ...trip, stops: sentStops, send_id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+  });
+
+  it("leaves Rivolt's charging stops out when the switch is off", async () => {
+    show();
+    fireEvent.click(await screen.findByText("Send to truck"));
+    const box = screen.getByLabelText<HTMLInputElement>("Include Rivolt's charging stops");
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    expect(screen.getByText("1: Diner")).toBeTruthy();
+    fireEvent.click(screen.getByText("Send"));
+    await screen.findByRole("status");
+    expect(mocks.sendTrip.mock.calls[0][1].stops.map((s: { name: string }) => s.name)).toEqual(["Home", "Diner", "Lake"]);
   });
 
   it("does not try again when the answer is lost; a new press is a new send", async () => {

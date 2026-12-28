@@ -28,7 +28,7 @@ import { multiDayFirst, suggestedTripName, tripSubtitle, tripTag } from "../plan
 import { isAIOff, useAIConsent } from "../lib/aiConsent";
 import { SaveTripBar } from "../plan/SaveTripBar";
 import { SendToTruck } from "../plan/SendToTruck";
-import { sendTripBody, tripStops } from "../plan/sendTrip";
+import { tripStops, tripToSend } from "../plan/sendTrip";
 import { MultidayResult } from "../plan/MultidayResult";
 import { ReplanFromHere } from "../plan/ReplanFromHere";
 import { ProNote, ProTag } from "../components/ProTag";
@@ -455,7 +455,7 @@ export default function TripPlanPage() {
   const sendEl = (route: TripRoute | undefined, simulated: boolean | undefined, from: string, to: string) => {
     if (!route || simulated || !firstVehicle || inDemo()) return null;
     const planned = { ...plannedTripRef.current, target: plannedTargetRef.current, avoidAdapter: needsAdapter && plannedTripRef.current.avoidAdapter };
-    const trip = sendTripBody(tripStops(route, planned.places, from, to), planned);
+    const trip = tripToSend(tripStops(route, planned.places, from, to), planned);
     return <SendToTruck key={JSON.stringify(trip)} vehicleID={firstVehicle.rivian_vehicle_id} vehicleName={firstVehicle.display_name || firstVehicle.model || "your truck"} trip={trip} />;
   };
   const shownPlan = loadedSnapshot?.plan ?? planMutation.data;
