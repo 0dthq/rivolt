@@ -73,7 +73,7 @@ type TripDay struct {
 
 // TripInsight is one plain line about the trip. Detail is ready-to-show copy; the fields let a client word it itself.
 type TripInsight struct {
-	Code      string   `json:"code"` // left_low | different_route | extra_stops | skipped_stops | parked_loss | unpriced
+	Code      string   `json:"code"` // left_low | different_route | extra_stops | skipped_stops | parked_loss | unpriced | other_currency
 	Detail    string   `json:"detail"`
 	Date      string   `json:"date,omitempty"`
 	SoC       *float64 `json:"soc,omitempty"`
@@ -111,7 +111,7 @@ type TroubleReason struct {
 type TroubleWorked struct {
 	ChargeID  string    `json:"charge_id"`
 	StartedAt time.Time `json:"started_at"`
-	KWh       float64   `json:"kwh"`
+	KWh       *float64  `json:"kwh"` // null when the meter's count was lost
 	Minutes   float64   `json:"minutes"`
 }
 
@@ -136,7 +136,7 @@ func BuildWholeTrip(in Input, tripID string, loc *time.Location) (WholeTrip, boo
 			return WholeTrip{}, false
 		}
 		w := WholeTrip{Version: Version, TZ: loc.String(), Currency: in.Config.Currency, Trip: t, InProgress: outingLive(o, in),
-			Directions: directionsOf(o, in.Config.Home), Insights: []TripInsight{}}
+			Directions: directionsOf(o, in.Config.Home, outingLive(o, in)), Insights: []TripInsight{}}
 		w.Days = tripDays(o, in.Config, loc)
 		for _, d := range w.Days {
 			w.ChargingMin += d.ChargingMin
@@ -146,9 +146,7 @@ func BuildWholeTrip(in Input, tripID string, loc *time.Location) (WholeTrip, boo
 		if i, ok := parkedLoss(o); ok {
 			w.Insights = append(w.Insights, i)
 		}
-		if i, ok := unpricedInsight(o, in.Config); ok {
-			w.Insights = append(w.Insights, i)
-		}
+		w.Insights = append(w.Insights, missingCost(o, in.Config)...)
 		return w, true
 	}
 	return WholeTrip{}, false
@@ -186,26 +184,27 @@ func tripDays(o []tripEvent, cfg Config, loc *time.Location) []TripDay {
 			c := *e.charge
 			d.ChargeIDs = append(d.ChargeIDs, c.ID)
 			v := viewOf(c, cfg)
-			if !hasEnergy(c) {
-				continue
+			if hasEnergy(c) {
+				d.KWhAdded += *c.EnergyKWh
+				m := chargeMinutes(c)
+				d.ChargingMin += m
+				if v.kind == "dcfc" {
+					d.FastMin += m
+				}
 			}
-			d.KWhAdded += *c.EnergyKWh
-			m := chargeMinutes(c)
-			d.ChargingMin += m
-			if v.kind == "dcfc" {
-				d.FastMin += m
-			}
+			// The same rule as tripFrom, so the days add up to the trip: a cost counts even when its energy wasn't recorded.
 			switch {
 			case v.spendOK:
 				d.Cost += *c.Cost
 				if v.source == SourceNetworkEstimate || v.source == SourceObservedEstimate {
 					d.EstimatedCost += *c.Cost
 				}
-			case !hasFlag(v.flags, FlagCurrencyMismatch):
+			case hasEnergy(c) && !hasFlag(v.flags, FlagCurrencyMismatch):
 				d.UnpricedSessions++
 			}
 		}
 	}
+	out = fillDays(out)
 	for i := range out {
 		d := &out[i]
 		if d.KWhUsed > 0 && milesWithEnergy[d.Date] > 0 {
@@ -218,6 +217,24 @@ func tripDays(o []tripEvent, cfg Config, loc *time.Location) []TripDay {
 	return out
 }
 
+// fillDays adds the days between the first and the last on which nothing started, so a stay reads as the days it was.
+func fillDays(days []TripDay) []TripDay {
+	sort.Slice(days, func(i, j int) bool { return days[i].Date < days[j].Date })
+	var out []TripDay
+	for _, d := range days {
+		for len(out) > 0 {
+			prev, err := time.Parse("2006-01-02", out[len(out)-1].Date)
+			next := prev.AddDate(0, 0, 1).Format("2006-01-02")
+			if err != nil || next >= d.Date {
+				break
+			}
+			out = append(out, TripDay{Date: next, DriveIDs: []string{}, ChargeIDs: []string{}})
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
 // chargeMinutes is the time a session drew power when recorded, else its whole length.
 func chargeMinutes(c Charge) float64 {
 	if positive(c.ActiveSeconds) {
@@ -226,8 +243,9 @@ func chargeMinutes(c Charge) float64 {
 	return math.Max(0, c.EndedAt.Sub(c.StartedAt).Minutes())
 }
 
-// directionsOf splits the drives at the outing's furthest point from home (or from where it began, with no saved home).
-func directionsOf(o []tripEvent, home *LatLon) map[string]string {
+// directionsOf splits the drives at the outing's furthest point from home (or from where it began, with no saved home). While the truck is still
+// out, a drive away from that point is the way back only once the truck is more than halfway home: before that it may be a day out.
+func directionsOf(o []tripEvent, home *LatLon, live bool) map[string]string {
 	out := map[string]string{}
 	ds := outingDrives(o)
 	if home == nil && len(ds) > 0 && ds[0].StartLat != nil && ds[0].StartLon != nil {
@@ -252,6 +270,12 @@ func directionsOf(o []tripEvent, home *LatLon) map[string]string {
 			leave = i
 		}
 	}
+	if live {
+		last := ds[len(ds)-1]
+		if km, ok := kmFrom(last.EndLat, last.EndLon, home); !ok || km > best/2 {
+			leave = len(ds)
+		}
+	}
 	for i, d := range ds {
 		switch {
 		case i <= arrive:
@@ -266,13 +290,13 @@ func directionsOf(o []tripEvent, home *LatLon) map[string]string {
 }
 
 // parkedLoss adds up the charge lost between one recorded event's end and the next one's start. A park where the charge rose (a charge that
-// wasn't recorded) or has no reading on a side is left out.
+// wasn't recorded) or has no reading on a side is left out, and so is one whose two ends aren't the same place: a drive is missing there.
 func parkedLoss(o []tripEvent) (TripInsight, bool) {
 	pts, hours := 0.0, 0.0
 	for i := 1; i < len(o); i++ {
 		gap := o[i].start.Sub(o[i-1].end)
 		a, b := endSoC(o[i-1]), startSoC(o[i])
-		if gap < parkedMin || a == nil || b == nil || *b >= *a {
+		if gap < parkedMin || a == nil || b == nil || *b >= *a || !samePlace(o[i-1], o[i]) {
 			continue
 		}
 		pts += *a - *b
@@ -284,6 +308,24 @@ func parkedLoss(o []tripEvent) (TripInsight, bool) {
 	p, h := math.Round(pts), math.Round(hours)
 	return TripInsight{Code: "parked_loss", Points: &p, Hours: &h,
 		Detail: fmt.Sprintf("Lost %.0f%% of charge while parked, over %.0f hours.", p, h)}, true
+}
+
+// samePlace reports whether a ends where b starts; false when a position is missing.
+func samePlace(a, b tripEvent) bool {
+	var lat, lon *float64
+	if a.drive != nil {
+		lat, lon = a.drive.EndLat, a.drive.EndLon
+	} else {
+		lat, lon = a.charge.Lat, a.charge.Lon
+	}
+	if lat == nil || lon == nil {
+		return false
+	}
+	at := LatLon{*lat, *lon}
+	if b.drive != nil {
+		return within(b.drive.StartLat, b.drive.StartLon, at, siteKM)
+	}
+	return within(b.charge.Lat, b.charge.Lon, at, siteKM)
 }
 
 func endSoC(e tripEvent) *float64 {
@@ -300,29 +342,42 @@ func startSoC(e tripEvent) *float64 {
 	return e.charge.StartSoC
 }
 
-func unpricedInsight(o []tripEvent, cfg Config) (TripInsight, bool) {
-	var ids []string
+// missingCost says which charges the trip's cost leaves out: those with no price, and those priced in another currency.
+func missingCost(o []tripEvent, cfg Config) []TripInsight {
+	var unpriced, foreign []string
 	for _, e := range o {
-		if e.charge == nil || !hasEnergy(*e.charge) {
+		if e.charge == nil {
 			continue
 		}
-		if v := viewOf(*e.charge, cfg); !v.spendOK && !hasFlag(v.flags, FlagCurrencyMismatch) {
-			ids = append(ids, e.charge.ID)
+		v := viewOf(*e.charge, cfg)
+		switch {
+		case v.spendOK:
+		case hasFlag(v.flags, FlagCurrencyMismatch):
+			if positive(e.charge.Cost) {
+				foreign = append(foreign, e.charge.ID)
+			}
+		case hasEnergy(*e.charge):
+			unpriced = append(unpriced, e.charge.ID)
 		}
 	}
-	n := len(ids)
-	if n == 0 {
-		return TripInsight{}, false
+	var out []TripInsight
+	if n := len(unpriced); n > 0 {
+		out = append(out, TripInsight{Code: "unpriced", Count: &n, ChargeIDs: unpriced,
+			Detail: countText(n, "charge has no price, so the cost is incomplete.", "charges have no price, so the cost is incomplete.")})
 	}
-	detail := "1 charge has no price, so the cost is incomplete."
-	if n > 1 {
-		detail = fmt.Sprintf("%d charges have no price, so the cost is incomplete.", n)
+	if n := len(foreign); n > 0 {
+		out = append(out, TripInsight{Code: "other_currency", Count: &n, ChargeIDs: foreign,
+			Detail: countText(n, "charge is in another currency and isn't in the cost.", "charges are in another currency and aren't in the cost.")})
 	}
-	return TripInsight{Code: "unpriced", Count: &n, ChargeIDs: ids, Detail: detail}, true
+	return out
 }
 
 // PlanInsights are the lines a day's comparison supports: left with less charge than planned, and extra or skipped stops.
-func PlanInsights(cmp PlanComparison, loc *time.Location) []TripInsight {
+//
+// Stops are counted again here rather than taken from the comparison, which pairs one session with one planned stop: a session cut off and
+// started again is still one stop, and a planned stop where the truck plugged in at all, even if nothing worked, wasn't skipped. When a
+// charge on the leg has no position, neither can be told.
+func PlanInsights(cmp PlanComparison, in Input, loc *time.Location) []TripInsight {
 	if loc == nil {
 		loc = time.UTC
 	}
@@ -330,19 +385,66 @@ func PlanInsights(cmp PlanComparison, loc *time.Location) []TripInsight {
 	var out []TripInsight
 	for _, m := range cmp.Metrics {
 		for _, r := range m.Reasons {
-			switch {
-			case m.Metric == "arrival_soc" && r.Code == "start_soc_differed" && r.SoC != nil && r.PlanSoC != nil && *r.SoC < *r.PlanSoC:
+			if m.Metric == "arrival_soc" && r.Code == "start_soc_differed" && r.SoC != nil && r.PlanSoC != nil && *r.SoC < *r.PlanSoC {
 				out = append(out, TripInsight{Code: "left_low", Date: date, SoC: r.SoC, PlanSoC: r.PlanSoC,
 					Detail: fmt.Sprintf("Left with %.0f%%; the plan had %.0f%%.", *r.SoC, *r.PlanSoC)})
-			case m.Metric == "dcfc_stops" && r.Code == "extra_stop" && r.Count != nil:
-				out = append(out, TripInsight{Code: "extra_stops", Date: date, Count: r.Count,
-					Detail: countText(*r.Count, "fast-charging stop that wasn't in the plan.", "fast-charging stops that weren't in the plan.")})
-			// A stop is only known to be skipped once the leg is done.
-			case m.Metric == "dcfc_stops" && r.Code == "skipped_stop" && r.Count != nil && cmp.Status == "complete":
-				out = append(out, TripInsight{Code: "skipped_stops", Date: date, Count: r.Count,
-					Detail: countText(*r.Count, "planned stop skipped.", "planned stops skipped.")})
 			}
 		}
+	}
+	onLeg := map[string]bool{}
+	for _, id := range cmp.Leg.ChargeIDs {
+		onLeg[id] = true
+	}
+	var charges []Charge
+	for _, c := range in.Charges {
+		if !onLeg[c.ID] {
+			continue
+		}
+		if c.Lat == nil || c.Lon == nil || (*c.Lat == 0 && *c.Lon == 0) {
+			return out
+		}
+		charges = append(charges, c)
+	}
+	var planned []LatLon
+	skipped := 0
+	for _, s := range cmp.Stops {
+		if s.Planned == nil {
+			continue
+		}
+		at := LatLon{s.Planned.Lat, s.Planned.Lon}
+		planned = append(planned, at)
+		used := false
+		for _, c := range charges {
+			used = used || within(c.Lat, c.Lon, at, planStopNearKM)
+		}
+		if !used {
+			skipped++
+		}
+	}
+	var extra []LatLon
+	for _, c := range charges {
+		if !hasEnergy(c) || kindOf(c) != "dcfc" {
+			continue
+		}
+		known := false
+		for _, at := range planned {
+			known = known || within(c.Lat, c.Lon, at, planStopNearKM)
+		}
+		for _, at := range extra {
+			known = known || within(c.Lat, c.Lon, at, siteKM)
+		}
+		if !known {
+			extra = append(extra, LatLon{*c.Lat, *c.Lon})
+		}
+	}
+	if n := len(extra); n > 0 {
+		out = append(out, TripInsight{Code: "extra_stops", Date: date, Count: &n,
+			Detail: countText(n, "fast-charging stop that wasn't in the plan.", "fast-charging stops that weren't in the plan.")})
+	}
+	// A stop is only known to be skipped once the leg is done.
+	if skipped > 0 && cmp.Status == "complete" {
+		out = append(out, TripInsight{Code: "skipped_stops", Date: date, Count: &skipped,
+			Detail: countText(skipped, "planned stop skipped.", "planned stops skipped.")})
 	}
 	return out
 }
@@ -452,10 +554,15 @@ func troubleError(state string) bool {
 
 func chargeState(c Charge) string { return strings.ToLower(strings.TrimSpace(c.FinalState)) }
 
+// addedCharge: the session put energy in, by its meter or, when that was lost, by the battery level.
+func addedCharge(c Charge) bool {
+	return hasEnergy(c) || (c.StartSoC != nil && c.EndSoC != nil && *c.EndSoC-*c.StartSoC >= 1)
+}
+
 // failedPlugIn: a finished row that added nothing. A full battery or a charger waiting for its schedule isn't a failure.
 func failedPlugIn(c Charge) bool {
 	s := chargeState(c)
-	return !hasEnergy(c) && !isOpen(s) && s != "charging_complete" && s != "charging_scheduled"
+	return !addedCharge(c) && !isOpen(s) && s != "charging_complete" && s != "charging_scheduled"
 }
 
 // troubleOf groups the outing's charges into stops away from home and returns those with trouble: a plug-in that failed with a fault, two or
@@ -511,8 +618,8 @@ func troubleAt(site []Charge, loc *time.Location) (ChargingTrouble, bool) {
 			if troubleError(s) {
 				faults++
 			}
-		case hasEnergy(c) && (troubleError(s) || s == "charging_station_stopped" || s == "charging_user_stopped") &&
-			i+1 < len(site) && site[i+1].StartedAt.Sub(c.EndedAt) <= cutGap && energyAfter(site[i+1:]):
+		case addedCharge(c) && (troubleError(s) || s == "charging_station_stopped" || s == "charging_user_stopped") &&
+			i+1 < len(site) && site[i+1].StartedAt.Sub(c.EndedAt) <= cutGap && addedAfter(site[i+1:]):
 			t.CutOff++
 		default:
 			continue
@@ -541,23 +648,35 @@ func troubleAt(site []Charge, loc *time.Location) (ChargingTrouble, bool) {
 		}
 		return t.Reasons[i].State < t.Reasons[j].State
 	})
-	for _, c := range site {
-		if t.Network == "" {
-			t.Network = strings.TrimSpace(c.Network)
-		}
-	}
+	t.Network = siteNetwork(site)
 	for _, c := range site[lastBad+1:] {
-		if hasEnergy(c) {
-			t.Worked = &TroubleWorked{ChargeID: c.ID, StartedAt: c.StartedAt.UTC(), KWh: round1(*c.EnergyKWh), Minutes: math.Round(chargeMinutes(c))}
+		if addedCharge(c) {
+			t.Worked = &TroubleWorked{ChargeID: c.ID, StartedAt: c.StartedAt.UTC(), KWh: roundPtr(c.EnergyKWh, 1), Minutes: math.Round(chargeMinutes(c))}
 			break
 		}
 	}
 	return t, true
 }
 
-func energyAfter(cs []Charge) bool {
+// siteNetwork is the stop's network when its sessions agree on one; two chargers of different networks side by side have no single name.
+func siteNetwork(site []Charge) string {
+	name := ""
+	for _, c := range site {
+		n := strings.TrimSpace(c.Network)
+		if n == "" {
+			continue
+		}
+		if name != "" && !strings.EqualFold(n, name) {
+			return ""
+		}
+		name = n
+	}
+	return name
+}
+
+func addedAfter(cs []Charge) bool {
 	for _, c := range cs {
-		if hasEnergy(c) {
+		if addedCharge(c) {
 			return true
 		}
 	}

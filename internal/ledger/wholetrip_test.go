@@ -56,15 +56,15 @@ func TestBuildWholeTrip(t *testing.T) {
 			t.Errorf("direction of %s = %q, want %q", id, w.Directions[id], dir)
 		}
 	}
-	if len(w.Days) != 3 || w.Days[0].Date != "2026-10-03" || w.Days[1].Date != "2026-10-05" || w.Days[2].Date != "2026-10-07" {
+	if len(w.Days) != 5 || w.Days[0].Date != "2026-10-03" || w.Days[1].Date != "2026-10-04" || w.Days[4].Date != "2026-10-07" || len(w.Days[1].DriveIDs) != 0 {
 		t.Fatalf("days = %+v", w.Days)
 	}
 	d := w.Days[0]
 	if d.Miles != 250 || d.KWhUsed != 100 || *d.EfficiencyMiKWh != 2.5 || d.FastMin != 40 || d.Cost != 24 || *d.StartSoC != 71 || *d.EndSoC != 40 {
 		t.Errorf("day 1 = %+v", d)
 	}
-	if w.Days[1].UnpricedSessions != 1 || w.Days[1].Cost != 0 {
-		t.Errorf("day 2 = %+v", w.Days[1])
+	if w.Days[2].UnpricedSessions != 1 || w.Days[2].Cost != 0 {
+		t.Errorf("day 3 = %+v", w.Days[2])
 	}
 	// The days add up to the trip.
 	mi, cost := 0.0, 0.0
@@ -87,7 +87,7 @@ func TestBuildWholeTrip(t *testing.T) {
 		t.Fatalf("trouble = %+v", w.Trouble)
 	}
 	a, b := w.Trouble[0], w.Trouble[1]
-	if a.FailedAtLeast != 3 || a.CutOff != 0 || a.Worked == nil || a.Worked.ChargeID != "ok1" || a.Worked.KWh != 60 || a.Network != "Example Charging" ||
+	if a.FailedAtLeast != 3 || a.CutOff != 0 || a.Worked == nil || a.Worked.ChargeID != "ok1" || *a.Worked.KWh != 60 || a.Network != "Example Charging" ||
 		a.Reasons[0].State != "charging_station_error" || a.Reasons[0].Count != 2 || a.Reasons[1].Text != "The payment didn't go through" {
 		t.Errorf("failed stop = %+v", a)
 	}
@@ -105,7 +105,7 @@ func TestTroubleRules(t *testing.T) {
 		c := at(charge(id, start, 5*time.Minute, kwh, 150), latA, -97.74)
 		c.FinalState = state
 		if kwh == 0 {
-			c.EnergyKWh = nil
+			c.EnergyKWh, c.EndSoC = nil, c.StartSoC // nothing went in
 		}
 		return c
 	}
@@ -142,20 +142,113 @@ func TestTroubleRules(t *testing.T) {
 }
 
 func TestPlanInsights(t *testing.T) {
-	n := 1
-	cmp := PlanComparison{Status: "complete", Leg: PlanLeg{StartedAt: ts("2026-10-03T14:00:00Z")}, Metrics: []PlanMetric{
-		{Metric: "arrival_soc", Reasons: []PlanReason{{Code: "start_soc_differed", SoC: f(71), PlanSoC: f(85)}}},
-		{Metric: "dcfc_stops", Reasons: []PlanReason{{Code: "extra_stop", Count: &n}, {Code: "skipped_stop", Count: &n}}},
-	}}
-	got := PlanInsights(cmp, chicago)
-	if len(got) != 3 || got[0].Detail != "Left with 71%; the plan had 85%." || got[1].Code != "extra_stops" || got[2].Detail != "1 planned stop skipped." {
-		t.Errorf("insights = %+v", got)
+	const lon = -97.74
+	fast := func(id string, lat float64) Charge {
+		return at(charge(id, "2026-10-03T16:00:00Z", 20*time.Minute, 40, 150), lat, lon)
 	}
-	// Left with more: nothing to say. Still driving: a stop ahead isn't skipped.
-	cmp.Status = "in_progress"
-	cmp.Metrics[0].Reasons[0].SoC = f(95)
-	if got := PlanInsights(cmp, chicago); len(got) != 1 || got[0].Code != "extra_stops" {
-		t.Errorf("in progress = %+v", got)
+	failed := fast("failed", 31)
+	failed.EnergyKWh, failed.PeakKW, failed.FinalState = nil, nil, "charging_station_error"
+	lost := fast("lost", 31)
+	lost.Lat, lost.Lon = nil, nil
+	base := PlanComparison{Status: "complete", Leg: PlanLeg{StartedAt: ts("2026-10-03T14:00:00Z")},
+		Metrics: []PlanMetric{{Metric: "arrival_soc", Reasons: []PlanReason{{Code: "start_soc_differed", SoC: f(71), PlanSoC: f(85)}}}},
+		Stops:   []PlanStopPair{{Match: "skipped", Planned: &PlanStopPlanned{Lat: 31, Lon: lon}}}}
+	run := func(status string, cs ...Charge) string {
+		cmp := base
+		cmp.Status, cmp.Leg.ChargeIDs = status, nil
+		for _, c := range cs {
+			cmp.Leg.ChargeIDs = append(cmp.Leg.ChargeIDs, c.ID)
+		}
+		var codes []string
+		for _, i := range PlanInsights(cmp, Input{Charges: cs}, chicago) {
+			codes = append(codes, i.Code)
+		}
+		return strings.Join(codes, ",")
+	}
+	for _, c := range []struct{ name, got, want string }{
+		{"skipped, one extra", run("complete", fast("x", 32)), "left_low,extra_stops,skipped_stops"},
+		{"cut off and restarted at the planned stop", run("complete", fast("a", 31), fast("b", 31)), "left_low"},
+		{"cut off and restarted at one unplanned stop", run("in_progress", fast("a", 32), fast("b", 32)), "left_low,extra_stops"},
+		{"every plug-in failed at the planned stop", run("complete", failed), "left_low"},
+		{"a charge with no position", run("complete", lost), "left_low"},
+		{"a planned stop still ahead", run("in_progress"), "left_low"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, c.got, c.want)
+		}
+	}
+	if got := PlanInsights(base, Input{}, chicago); got[0].Detail != "Left with 71%; the plan had 85%." || got[1].Detail != "1 planned stop skipped." {
+		t.Errorf("wording = %+v", got)
+	}
+	// Left with more: nothing to say.
+	base.Metrics[0].Reasons[0].SoC = f(95)
+	if got := run("in_progress"); got != "" {
+		t.Errorf("left with more: %s", got)
+	}
+}
+
+// Each of these once read as something that didn't happen.
+func TestWholeTrip_FalseLines(t *testing.T) {
+	build := func(edit func(*Input)) WholeTrip {
+		in := wholeTripInput()
+		edit(&in)
+		w, ok := BuildWholeTrip(in, "trip_d1", chicago)
+		if !ok {
+			t.Fatal("trip not found")
+		}
+		return w
+	}
+	codes := func(w WholeTrip) string {
+		var out []string
+		for _, i := range w.Insights {
+			out = append(out, i.Code)
+		}
+		return strings.Join(out, ",")
+	}
+	// A drive that wasn't recorded isn't charge lost while parked.
+	w := build(func(in *Input) { in.Drives[2].StartLat = f(latB - 0.5) })
+	if strings.Contains(codes(w), "parked_loss") {
+		t.Errorf("a missing drive read as parked loss: %+v", w.Insights)
+	}
+	// A meter's count that was lost isn't a failed plug-in when the battery filled.
+	w = build(func(in *Input) {
+		for i := range in.Charges[:3] {
+			in.Charges[i].StartSoC, in.Charges[i].EndSoC = f(30), f(45)
+		}
+		in.Charges = in.Charges[:4]
+	})
+	for _, x := range w.Trouble {
+		if x.FailedAtLeast != 0 {
+			t.Errorf("a charge that filled the battery read as failed: %+v", x)
+		}
+	}
+	// A cost with no energy is in a day as it is in the trip.
+	w = build(func(in *Input) { in.Charges[3].EnergyKWh = nil })
+	sum := 0.0
+	for _, d := range w.Days {
+		sum += d.Cost
+	}
+	if w.Trip.Cost == 0 || sum != w.Trip.Cost {
+		t.Errorf("days cost %v, trip %v", sum, w.Trip.Cost)
+	}
+	// Another currency is left out of the cost, and the page says so.
+	w = build(func(in *Input) { in.Charges[3].Currency = "CAD" })
+	if !strings.Contains(codes(w), "other_currency") {
+		t.Errorf("another currency went unsaid: %+v", w.Insights)
+	}
+	// Two networks side by side: no single name.
+	w = build(func(in *Input) { in.Charges[0].Network = "Another Network" })
+	if w.Trouble[0].Network != "" {
+		t.Errorf("network = %q", w.Trouble[0].Network)
+	}
+	// Still out: a day trip from the furthest point isn't the way back; more than halfway home is.
+	w = build(func(in *Input) {
+		in.Drives, in.Charges = in.Drives[:4], in.Charges[:5]
+		in.Drives[3].EndLat = f(latB - 1)
+		in.Now = in.Drives[3].EndedAt.Add(time.Hour)
+	})
+	if !w.InProgress || w.Directions["d4"] != DirectionLocal {
+		t.Errorf("a day out read as %q (live %v)", w.Directions["d4"], w.InProgress)
 	}
 }
 

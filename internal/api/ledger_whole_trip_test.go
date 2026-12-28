@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -81,14 +82,14 @@ func TestWholeTrip_PlansBesideDays(t *testing.T) {
 	a, st := wholeTripFixture()
 	// Not confirmed: the plan shows as a suggestion and says nothing among the insights.
 	rec, out := getWholeTrip(t, a, "trip_d1", context.Background())
-	if rec.Code != 200 || len(out.Days) != 2 {
+	if rec.Code != 200 || len(out.Days) != 3 {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	if d := out.Days[0]; d.PlanStatus != "compared" || len(d.Plans) != 1 || d.Plans[0].Status != "suggested" || d.Plans[0].Name != st.Name || d.Plans[0].Comparison == nil {
 		t.Errorf("day 1 = %+v", d)
 	}
-	if d := out.Days[1]; d.PlanStatus != "none" || d.Plans == nil || len(d.Plans) != 0 || d.Miles != 250 {
-		t.Errorf("day 2 = %+v", d)
+	if d := out.Days[2]; d.PlanStatus != "none" || d.Plans == nil || len(d.Plans) != 0 || d.Miles != 250 {
+		t.Errorf("day 3 = %+v", d)
 	}
 	for _, i := range out.Insights {
 		if i.Code == "left_low" {
@@ -123,5 +124,68 @@ func TestWholeTrip_Gates(t *testing.T) {
 	ctx := histwin.With(context.Background(), histwin.W{Since: time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC), Days: 90})
 	if rec, _ := getWholeTrip(t, a, "trip_d1", ctx); rec.Code != http.StatusPaymentRequired {
 		t.Errorf("old trip = %d, want 402", rec.Code)
+	}
+}
+
+// The line driven is compared with the plan as linked; a failed read of the links drops the line, not the page.
+func TestWholeTrip_RouteLine(t *testing.T) {
+	a, st := wholeTripFixture()
+	conf := 0.9
+	plan := func(line string) json.RawMessage {
+		return json.RawMessage(strings.Replace(string(st.Plan), `"ArrivalSoC":30`, `"ArrivalSoC":30,"Geometry":`+strconv.Quote(line), 1))
+	}
+	const (
+		straight6 = "_w`fx@~bl_xD_kbvD?"        // 30,-97 to 33,-97 at precision 6
+		straight5 = "_kbvD~h`oQ_}hQ?"           // the same at precision 5
+		around5   = "_kbvD~h`oQ?_ibE_}hQ??~hbE" // by 1 degree east
+	)
+	link := func(p json.RawMessage) *fakePlanLinks {
+		return &fakePlanLinks{rows: []planLink{{TripID: "trip_d1", Status: "linked", Confidence: &conf, StartedAt: time.Date(2026, 10, 3, 14, 0, 0, 0, time.UTC),
+			EndedAt: time.Date(2026, 10, 5, 17, 0, 0, 0, time.UTC), Snapshot: planSnapshot{Inputs: st.Inputs, Plan: p}}}}
+	}
+	has := func(out wholeTripResponse) bool {
+		for _, i := range out.Insights {
+			if i.Code == "different_route" {
+				return true
+			}
+		}
+		return false
+	}
+	for _, c := range []struct {
+		name, driven string
+		want         bool
+	}{{"as planned", straight5, false}, {"another way", around5, true}, {"no stored line", "", false}} {
+		a.plans.links = link(plan(straight6))
+		a.routes = func(context.Context, uuid.UUID, []string) (map[string]string, error) {
+			return map[string]string{"d1": c.driven}, nil
+		}
+		if _, out := getWholeTrip(t, a, "trip_d1", context.Background()); has(out) != c.want {
+			t.Errorf("%s: different route = %v, want %v", c.name, has(out), c.want)
+		}
+	}
+}
+
+// With receipts on, the page and the list both count what was billed.
+func TestWholeTrip_BilledMatchesList(t *testing.T) {
+	a, _ := wholeTripFixture()
+	load := a.ledger.load
+	a.ledger.load = func(ctx context.Context, u uuid.UUID, v string, from, to time.Time) ([]ledger.Charge, []ledger.Drive, error) {
+		cs, ds, err := load(ctx, u, v, from, to)
+		cs = append([]ledger.Charge(nil), cs...)
+		est, bill := 20.0, 31.5
+		cs[0].Cost, cs[0].Currency, cs[0].CostSource = &est, "USD", ledger.SourceNetworkEstimate
+		cs[0].BilledCost, cs[0].BilledCurrency = &bill, "USD"
+		return cs, ds, err
+	}
+	a.ledger.billed = func(uuid.UUID) bool { return true }
+	_, out := getWholeTrip(t, a, "trip_d1", context.Background())
+	rec := httptest.NewRecorder()
+	a.ledger.trips(uuid.New(), rec, httptest.NewRequest("GET", "/api/ledger/trips?from=2026-10-01&to=2026-10-20", nil))
+	var list ledger.TripsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list.Trips) != 1 {
+		t.Fatalf("%v %s", err, rec.Body)
+	}
+	if out.Trip.Cost != 31.5 || list.Trips[0].Cost != 31.5 || out.Days[0].Cost != 31.5 {
+		t.Errorf("cost: page %v, day %v, list %v, want 31.5", out.Trip.Cost, out.Days[0].Cost, list.Trips[0].Cost)
 	}
 }

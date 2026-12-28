@@ -23,6 +23,9 @@ import (
 // wholeTripKey is the design key that turns the whole-trip page on (preview first). Off, the route is a 404.
 const wholeTripKey = "whole_trip"
 
+// maxWholeTripPlans bounds the comparisons one request makes (each loads its own window); confirmed plans go first.
+const maxWholeTripPlans = 10
+
 // wholeTripSpan is how much is loaded after the outing's first drive: the longest trip shown whole.
 const wholeTripSpan = 60 * 24 * time.Hour
 
@@ -175,6 +178,11 @@ func (a *wholeTripAPI) get(uid uuid.UUID, w http.ResponseWriter, r *http.Request
 		http.NotFound(w, r)
 		return
 	}
+	// The trip can have begun with a charge before that first drive.
+	if !histwin.Allows(r.Context(), trip.Trip.StartedAt) {
+		writeOutsideFreeWindow(w, r)
+		return
+	}
 	out := wholeTripResponse{WholeTrip: trip}
 	status := planNone
 	if a.plans != nil && !a.pro(r.Context(), uid) {
@@ -209,38 +217,59 @@ func (a *wholeTripAPI) attachPlans(ctx context.Context, uid uuid.UUID, in ledger
 			dayOf[id] = i
 		}
 	}
-	var lines []ledger.TripInsight
+	type pick struct {
+		st  *trips.SavedTrip
+		sub planSubject
+	}
+	var confirmed, maybe []pick
 	for i := range saved {
-		st := &saved[i]
-		for _, sub := range planSubjects(st) {
-			if !linked[planDayKey{st.ID, sub.day}] && !a.mayMatch(st, sub, in, out.Trip.TripID) {
-				continue
+		for _, sub := range planSubjects(&saved[i]) {
+			switch {
+			case linked[planDayKey{saved[i].ID, sub.day}]:
+				confirmed = append(confirmed, pick{&saved[i], sub})
+			case a.mayMatch(&saved[i], sub, in, out.Trip.TripID):
+				maybe = append(maybe, pick{&saved[i], sub})
 			}
-			res, err := a.plans.build(ctx, uid, st, sub)
-			if err != nil {
-				return err
+		}
+	}
+	picks := append(confirmed, maybe...)
+	if len(picks) > maxWholeTripPlans {
+		picks = picks[:maxWholeTripPlans]
+	}
+	var lines []ledger.TripInsight
+	said := map[string]bool{} // two plans for one leg say a thing once
+	for _, k := range picks {
+		res, err := a.plans.build(ctx, uid, k.st, k.sub)
+		if err != nil {
+			return err
+		}
+		cmp := res.Comparison
+		if cmp == nil || len(cmp.Leg.DriveIDs) == 0 {
+			continue
+		}
+		first, ok := dayOf[cmp.Leg.DriveIDs[0]]
+		if !ok {
+			continue // the plan's best match is another outing
+		}
+		day := &out.Days[first]
+		day.PlanStatus = planCompared
+		day.Plans = append(day.Plans, wholeTripPlan{SavedTripID: k.st.ID.String(), Name: k.st.Name, Day: k.sub.day, Status: res.Status, Comparison: cmp})
+		for _, id := range cmp.Leg.DriveIDs {
+			if j, ok := dayOf[id]; ok && out.Days[j].PlanStatus == planNone {
+				out.Days[j].PlanStatus = planContinues
 			}
-			cmp := res.Comparison
-			if cmp == nil || len(cmp.Leg.DriveIDs) == 0 {
-				continue
-			}
-			first, ok := dayOf[cmp.Leg.DriveIDs[0]]
-			if !ok {
-				continue // the plan's best match is another outing
-			}
-			out.Days[first].PlanStatus = planCompared
-			out.Days[first].Plans = append(out.Days[first].Plans, wholeTripPlan{SavedTripID: st.ID.String(), Name: st.Name, Day: sub.day, Status: res.Status, Comparison: cmp})
-			for _, id := range cmp.Leg.DriveIDs {
-				if j, ok := dayOf[id]; ok && out.Days[j].PlanStatus == planNone {
-					out.Days[j].PlanStatus = planContinues
-				}
-			}
-			// Only a confirmed plan speaks among the insights: a suggestion may be the wrong plan.
-			if res.Status != "linked" {
-				continue
-			}
-			lines = append(lines, ledger.PlanInsights(*cmp, loc)...)
-			if l, ok := a.routeLine(ctx, uid, st, sub, cmp.Leg.DriveIDs, out.Days[first].Date); ok {
+		}
+		// Only a confirmed plan speaks among the insights: a suggestion may be the wrong plan.
+		if res.Status != "linked" {
+			continue
+		}
+		found := ledger.PlanInsights(*cmp, in, loc)
+		if l, ok := a.routeLine(ctx, uid, k.st, k.sub, cmp.Leg.DriveIDs, day.Date); ok {
+			found = append(found, l)
+		}
+		for _, l := range found {
+			if key := l.Code + " " + l.Date; !said[key] {
+				said[key] = true
 				lines = append(lines, l)
 			}
 		}
@@ -269,12 +298,15 @@ func (a *wholeTripAPI) routeLine(ctx context.Context, uid uuid.UUID, st *trips.S
 	if a.routes == nil {
 		return ledger.TripInsight{}, false
 	}
-	plan := sub.plan
-	if rows, err := a.plans.links.List(ctx, uid, st.ID, sub.day); err == nil {
-		for _, l := range rows {
-			if l.Status == "linked" {
-				plan = l.Snapshot.Plan
-			}
+	rows, err := a.plans.links.List(ctx, uid, st.ID, sub.day)
+	if err != nil {
+		slog.WarnContext(ctx, "whole trip: links", "err", err.Error())
+		return ledger.TripInsight{}, false
+	}
+	var plan json.RawMessage
+	for _, l := range rows {
+		if l.Status == "linked" {
+			plan = l.Snapshot.Plan
 		}
 	}
 	var pj struct {
