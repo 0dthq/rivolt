@@ -74,11 +74,13 @@ type FoundingParams struct {
 	End string `json:"end"` // the founding year's last day, YYYY-MM-DD
 	// ExtendedFrom, when set, is the end date before the account's year was extended to give 30 days' notice.
 	ExtendedFrom string `json:"extended_from,omitempty"`
-	// Subscribed: a paid subscription outlasts the founding year, so nothing changes for the account on that date.
+	// Subscribed: a paid subscription renews, or is paid past the free year, so nothing changes for the account on that date.
 	Subscribed bool `json:"subscribed,omitempty"`
 	// NextCharge is, for a subscribed account, the subscription's current period end (YYYY-MM-DD): the date of its next charge. Empty when
 	// the subscription has no end date to state.
 	NextCharge string `json:"next_charge,omitempty"`
+	// PaidUntil is, for a subscribed account whose subscription does not renew, the last day it is paid for (YYYY-MM-DD). NextCharge is then empty.
+	PaidUntil string `json:"paid_until,omitempty"`
 	// FreeYear: the free year of an account that was on the free tier (KindFreeYearEnd), not a founding year.
 	FreeYear bool `json:"free_year,omitempty"`
 }
@@ -95,7 +97,10 @@ func (p FoundingParams) FoundingShowsUntil() (time.Time, error) {
 // FoundingSubject is the subject of the founding-year-end email. A subscribed account's says its subscription continues.
 func FoundingSubject(p FoundingParams) string {
 	s := "Your free year of Rivolt Pro ends on " + long(p.End)
-	if p.Subscribed {
+	switch {
+	case p.Subscribed && p.PaidUntil != "":
+		s += "; your subscription runs until " + long(p.PaidUntil)
+	case p.Subscribed:
 		s += "; your subscription continues"
 	}
 	return s
@@ -121,7 +126,11 @@ func RenderFoundingEmail(p FoundingParams) string {
 		if p.NextCharge != "" {
 			charge = " and your next charge is on " + long(p.NextCharge) + ", at the price shown on your Plan card"
 		}
-		return "Hi,\n\nYour free " + p.year() + " of Rivolt Pro ends on " + end + ". Your Rivolt Pro subscription continues from that day, so nothing changes for you: Pro stays on" + charge + ".\n\n" +
+		continues := "Your Rivolt Pro subscription continues from that day, so nothing changes for you: Pro stays on" + charge + "."
+		if p.PaidUntil != "" {
+			continues = "Your Rivolt Pro subscription is paid until " + long(p.PaidUntil) + ", so nothing changes for you on that day. It is set not to renew: after " + long(p.PaidUntil) + " you have 7 days to subscribe again before recording of your truck pauses."
+		}
+		return "Hi,\n\nYour free " + p.year() + " of Rivolt Pro ends on " + end + ". " + continues + "\n\n" +
 			extended +
 			"Your Plan card (sign in first): " + PlanURL + "\nExport everything any time: " + ExportURL + "\n" +
 			emailFooter
@@ -155,6 +164,9 @@ func RenderFoundingInApp(p FoundingParams) InApp {
 			body += "; next charge on " + long(p.NextCharge)
 		}
 		body += "."
+		if p.PaidUntil != "" {
+			body = "Your free " + p.year() + " ends on " + end + ". Your subscription is paid until " + long(p.PaidUntil) + " and does not renew."
+		}
 		links = []Link{{Label: "Plan", Href: "/settings#plan"}, {Label: "Export", Href: "/settings#export"}}
 	}
 	if p.ExtendedFrom != "" {
@@ -184,8 +196,9 @@ type FoundingCandidate struct {
 	Email      string
 	Verified   bool
 	End        time.Time  // the row's current_period_end
-	Subscribed bool       // a paid subscription that renews at or after that end
-	NextCharge *time.Time // that subscription's current period end, when it has one
+	Subscribed bool       // a paid subscription that renews, or is paid past that end
+	Renews     bool       // that subscription renews
+	PeriodEnd  *time.Time // its current period end, when it has one: the next charge when it renews, else the last paid day
 }
 
 func (c FoundingCandidate) kind() string {
@@ -367,20 +380,22 @@ type PGDated struct {
 }
 
 func (s PGDated) FoundingCandidates(ctx context.Context, now time.Time) ([]FoundingCandidate, error) {
-	// A subscription bought during the free time is in Stripe's trial until that time ends, so its period ends at that very instant: it
-	// renews then, and counts. One set to stop does not renew, and does not count.
+	// A subscription counts when it renews (active and not set to stop, whenever its current period ends: a monthly one ends before the free
+	// time does, and one bought during the free time on the web ends with it) or when it is already paid past the end of the free time. The day's
+	// slack is for a renewal whose webhook has not arrived yet. A renewing one is preferred to one that stops.
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT n2.kind, e.user_id, COALESCE(u.email, ''), u.email_verified, e.current_period_end,
-		       EXISTS (SELECT 1 FROM entitlements p
-		                WHERE p.user_id = e.user_id AND p.source IN ('stripe', 'apple') AND NOT p.sandbox AND p.status IN ('active', 'past_due')
-		                  AND NOT p.cancel_at_period_end AND (p.current_period_end IS NULL OR p.current_period_end >= e.current_period_end)),
-		       (SELECT MAX(p.current_period_end) FROM entitlements p
-		         WHERE p.user_id = e.user_id AND p.source IN ('stripe', 'apple') AND NOT p.sandbox AND p.status IN ('active', 'past_due')
-		           AND NOT p.cancel_at_period_end AND p.current_period_end >= e.current_period_end)
+		       paid.renews IS NOT NULL, COALESCE(paid.renews, false), paid.current_period_end
 		  FROM entitlements e
 		  JOIN users u ON u.id = e.user_id
 		 CROSS JOIN LATERAL (SELECT CASE e.source WHEN 'founding' THEN $3 ELSE $4 END::text AS kind) n2
 		  LEFT JOIN account_notices n ON n.user_id = e.user_id AND n.kind = n2.kind
+		  LEFT JOIN LATERAL (
+		       SELECT NOT p.cancel_at_period_end AS renews, p.current_period_end FROM entitlements p
+		        WHERE p.user_id = e.user_id AND p.source IN ('stripe', 'apple') AND NOT p.sandbox AND p.status IN ('active', 'past_due')
+		          AND (p.current_period_end IS NULL OR p.current_period_end > e.current_period_end
+		               OR (p.status = 'active' AND NOT p.cancel_at_period_end AND p.current_period_end > $1::timestamptz - interval '1 day'))
+		        ORDER BY renews DESC, p.current_period_end DESC NULLS LAST LIMIT 1) paid ON true
 		 WHERE (e.source = 'founding' OR `+entitlements.FreeYearGrantSQL(s.Policy, "e", "u")+`) AND e.status = 'active' AND NOT u.disabled
 		   AND e.current_period_end > $1 AND e.current_period_end <= $2
 		   AND (n.user_id IS NULL OR (n.email_sent_at IS NULL AND u.email_verified AND COALESCE(u.email, '') <> ''))
@@ -393,11 +408,11 @@ func (s PGDated) FoundingCandidates(ctx context.Context, now time.Time) ([]Found
 	for rows.Next() {
 		var c FoundingCandidate
 		var next sql.NullTime
-		if err := rows.Scan(&c.Kind, &c.UserID, &c.Email, &c.Verified, &c.End, &c.Subscribed, &next); err != nil {
+		if err := rows.Scan(&c.Kind, &c.UserID, &c.Email, &c.Verified, &c.End, &c.Subscribed, &c.Renews, &next); err != nil {
 			return nil, err
 		}
 		if next.Valid {
-			c.NextCharge = &next.Time
+			c.PeriodEnd = &next.Time
 		}
 		out = append(out, c)
 	}
@@ -431,11 +446,17 @@ func (s PGDated) PrepareFounding(ctx context.Context, c FoundingCandidate, now t
 		return Prepared{}, err
 	}
 	p := FoundingParams{End: end.UTC().Format("2006-01-02"), ExtendedFrom: old.ExtendedFrom, Subscribed: c.Subscribed, FreeYear: c.kind() == KindFreeYearEnd}
-	if c.Subscribed && c.NextCharge != nil {
-		p.NextCharge = c.NextCharge.UTC().Format("2006-01-02")
+	if c.Subscribed && c.PeriodEnd != nil {
+		if day := c.PeriodEnd.UTC().Format("2006-01-02"); c.Renews {
+			p.NextCharge = day
+		} else {
+			p.PaidUntil = day
+		}
 	}
 	var prep Prepared
-	if end.Sub(now) < MinNotice {
+	// A late notice moves the end, except for an account whose subscription goes on: nothing changes for it on that day, and its next charge
+	// (Stripe's trial end) would not move with it.
+	if !c.Subscribed && end.Sub(now) < MinNotice {
 		newEnd := now.Add(MinNotice)
 		prep.Extended, prep.Shortfall = true, MinNotice-end.Sub(now)
 		if p.ExtendedFrom == "" {

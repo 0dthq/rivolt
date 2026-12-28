@@ -61,4 +61,5 @@ Nothing when a grant is written or revoked, and nothing while it runs, with one 
 (`internal/launchnotice/dated.go`, kind `free_year_end`) sends it from 45 days before the end, once per account. If it first sees such a grant with
 fewer than 30 days left, it moves the end to 30 days from then, so the promised notice is always given; so do not write a short grant with an end on
 or after December 28, 2027 for an older account and expect it to stop on its date. If recording later pauses, the account gets the same one paused
-email as any other. Other grants (a creator's) get no notice before they end. The purchase, payment and renewal emails look at Stripe rows only.
+email as any other. A subscriber is told the subscription goes on, and the end is not moved. The notice is sent once: if you extend a free year after it went out, tell the
+person yourself. Nothing is sent, or moved, once the end has passed. Other grants (a creator's) get no notice before they end. The purchase, payment and renewal emails look at Stripe rows only.

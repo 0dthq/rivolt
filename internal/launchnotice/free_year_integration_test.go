@@ -55,10 +55,18 @@ func TestFreeYearNoticeAgainstPostgres(t *testing.T) {
 	older, newer := S.Add(-time.Hour), S.Add(time.Hour)
 	stopping := row("stripe", "active", end)
 	stopping.CancelAtPeriodEnd = true
+	paidPast := row("apple", "active", end.AddDate(0, 3, 0)) // a yearly plan with auto-renew off, paid past the free year
+	paidPast.CancelAtPeriodEnd = true
 	plain := account("plain", older, true, year)
 	unverified := account("unverified", older, false, year)
 	account("subscribed", older, true, year, row("stripe", "active", end)) // bought in the free year: Stripe's trial ends with it
 	account("stopping", older, true, year, stopping)
+	account("paidpast", older, true, year, paidPast)
+	account("monthly", older, true, year, row("apple", "active", end.Add(-20*24*time.Hour)))
+	account("lapsed", older, true, year, row("apple", "active", end.Add(-90*24*time.Hour)))
+	founding := row("founding", "active", end)
+	account("foundingpaid", older, true, founding, paidPast)
+	account("foundingmonthly", older, true, founding, row("stripe", "active", end.Add(-20*24*time.Hour)))
 	account("revoked", older, true, row("grant", "ended", end))
 	account("creator", older, true, row("grant", "active", end.Add(-time.Second)))
 	account("newcreator", newer, true, year)
@@ -101,16 +109,32 @@ func TestFreeYearNoticeAgainstPostgres(t *testing.T) {
 	for _, msg := range m.msgs {
 		sent[msg.To] = msg.Text
 	}
-	if len(m.msgs) != 3 || sent["plain@example.test"] == "" || sent["subscribed@example.test"] == "" || sent["stopping@example.test"] == "" {
-		t.Fatalf("emails went to %d addresses: %v", len(m.msgs), keys(sent))
+	want := []string{"plain", "subscribed", "stopping", "paidpast", "monthly", "lapsed", "foundingpaid", "foundingmonthly"}
+	for _, who := range want {
+		if sent[who+"@example.test"] == "" {
+			t.Errorf("no email to %s", who)
+		}
 	}
-	if notices() != 4 {
-		t.Errorf("%d in-app notices, want 4 (the unverified address gets one too)", notices())
+	if len(m.msgs) != len(want) {
+		t.Fatalf("emails went to %v, want %v", keys(sent), want)
+	}
+	if notices() != len(want)+1 {
+		t.Errorf("%d in-app notices, want %d (the unverified address gets one too)", notices(), len(want)+1)
+	}
+	for _, who := range []string{"paidpast", "foundingpaid"} {
+		if text := sent[who+"@example.test"]; !strings.Contains(text, "is paid until March 28, 2028, so nothing changes for you on that day. It is set not to renew") || strings.Contains(text, "next charge") {
+			t.Errorf("%s, paid past the free year:\n%s", who, text)
+		}
+	}
+	for _, who := range []string{"monthly", "foundingmonthly"} {
+		if text := sent[who+"@example.test"]; !strings.Contains(text, "Pro stays on and your next charge is on December 8, 2027") {
+			t.Errorf("%s, a renewing monthly plan:\n%s", who, text)
+		}
 	}
 	if !strings.Contains(sent["subscribed@example.test"], "nothing changes for you: Pro stays on and your next charge is on December 28, 2027") {
 		t.Errorf("the subscriber is not told the subscription continues:\n%s", sent["subscribed@example.test"])
 	}
-	for _, who := range []string{"plain", "stopping"} {
+	for _, who := range []string{"plain", "stopping", "lapsed"} {
 		if !strings.Contains(sent[who+"@example.test"], "recording of your truck pauses until you subscribe") {
 			t.Errorf("%s is not told recording pauses:\n%s", who, sent[who+"@example.test"])
 		}
@@ -130,8 +154,8 @@ func TestFreeYearNoticeAgainstPostgres(t *testing.T) {
 	if err := pool.QueryRowContext(ctx, `SELECT current_period_end FROM entitlements WHERE user_id = $1`, plain).Scan(&got); err != nil || !got.Equal(end) {
 		t.Errorf("the free year moved to %v (%v)", got, err)
 	}
-	if len(m.msgs) != 3 {
-		t.Errorf("%d emails in all, want 3", len(m.msgs))
+	if len(m.msgs) != len(want) {
+		t.Errorf("%d emails in all, want %d", len(m.msgs), len(want))
 	}
 
 	// A grant first seen inside the last 30 days (a late grant) is moved to give 30 days' notice, like a founding year.
@@ -142,6 +166,18 @@ func TestFreeYearNoticeAgainstPostgres(t *testing.T) {
 	}
 	if err := pool.QueryRowContext(ctx, `SELECT current_period_end FROM entitlements WHERE user_id = $1 AND source = 'grant'`, late).Scan(&got); err != nil || !got.Equal(at.Add(MinNotice)) {
 		t.Errorf("the late free year ends %v (%v), want %v", got, err, at.Add(MinNotice))
+	}
+
+	// A subscriber first seen that late keeps the date: the charge is on it.
+	lateSub := account("latesub", older, true, year, row("stripe", "active", end))
+	if st := run(at); st.Late != 0 || st.Sent != 1 {
+		t.Errorf("late subscriber: %+v", st)
+	}
+	if err := pool.QueryRowContext(ctx, `SELECT current_period_end FROM entitlements WHERE user_id = $1 AND source = 'grant'`, lateSub).Scan(&got); err != nil || !got.Equal(end) {
+		t.Errorf("the late subscriber's free year ends %v (%v), want %v", got, err, end)
+	}
+	if text := m.msgs[len(m.msgs)-1].Text; !strings.Contains(text, "ends on December 28, 2027.") || !strings.Contains(text, "next charge is on December 28, 2027") || strings.Contains(text, "We moved") {
+		t.Errorf("late subscriber:\n%s", text)
 	}
 
 	// With the model off no grant is a free year.
