@@ -74,6 +74,32 @@ test("Share on a saved trip opens the receipt, not the link sheet: Private first
   expect(links()).toBe(0);
 });
 
+test("a cost switch that was on stays on when another is tapped while the receipt loads", async ({ page }) => {
+  await open(page, true);
+  const share = page.getByTestId("trip-share-open");
+  await share.click();
+  await page.getByTestId("trip-card-cost").check();
+  await page.reload();
+  await page.route("**/api/trips/saved/st-a/receipt", () => {}); // never answers
+  await page.getByRole("tab", { name: "Saved" }).click();
+  await share.click();
+  await expect(page.getByTestId("trip-card-cost")).toBeChecked();
+  await page.getByTestId("trip-card-map").check();
+  await expect(page.getByTestId("trip-card-cost")).toBeChecked();
+});
+
+test("a name the app made from the places picked is not offered for the image", async ({ page }) => {
+  await open(page, true);
+  await page.route("**/api/trips/saved", (r) => r.fulfill(j([{ id: "st-a", name: "12 Sample St to Denver", inputs: { ...INPUTS, origin: pt("12 Sample St, Chicago, Illinois", 41.88, -87.63) }, plan: WITH_LINE, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }])));
+  await page.reload();
+  await page.getByRole("tab", { name: "Saved" }).click();
+  await page.getByTestId("trip-share-open").click();
+  await page.getByRole("button", { name: "Full details" }).click();
+  await expect(page.getByTestId("trip-receipt-canvas")).toHaveAttribute("aria-label", /Pasadena area/);
+  await expect(page.getByTestId("trip-receipt-canvas")).not.toHaveAttribute("aria-label", /Sample St/);
+  await expect(page.getByTestId("trip-card-name")).toHaveCount(0);
+});
+
 test("without the key Share still opens the link sheet", async ({ page }) => {
   await open(page, false);
   await page.getByTestId("trip-share-open").click();

@@ -45,7 +45,8 @@ type ReceiptTotal struct {
 	// ChargeS is the charging time of the charge rows shown, so the "Charging" line adds up with them; the home charges folded away are in TripS only.
 	ChargeS int `json:"charge_s"`
 	// TripS is the whole trip: all driving and all charging, folded home charges included, so Leave + TripS reaches Arrive. Rounded to 5 min when
-	// anything was folded at home or a row is rounded, so a gap to Driving + Charging reads as rounding, not as an exact hidden stop.
+	// anything was folded at home or a row is rounded, so a gap to Driving + Charging reads as rounding, not as an exact hidden stop. Exact
+	// figures were asked for: not rounded, so that gap is the hidden stop.
 	TripS      int     `json:"trip_s"`
 	Stops      int     `json:"stops"`
 	ArriveAt   string  `json:"arrive_at,omitempty"`

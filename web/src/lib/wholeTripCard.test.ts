@@ -97,6 +97,7 @@ describe("the parts the user can add", () => {
     for (const w of [/, name,/, /exact distances/, /start and furthest town/, /, chargers/, /charging cost/, /leaves out a few miles around home, the start, the end and your stops/]) expect(full).toMatch(w);
     expect(full).not.toMatch(/No places|No map|rounded/);
     expect(tripCardSays({ ...PRIVATE_CARD, map: true })).toMatch(/No places are named\.$/);
+    expect(tripCardSays({ ...PRIVATE_CARD, name: true })).not.toMatch(/No places/); // a name can hold a place
   });
   describe("remembered on this device", () => {
     beforeEach(() => window.localStorage.clear());

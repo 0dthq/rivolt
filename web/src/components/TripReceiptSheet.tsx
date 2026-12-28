@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { ApiError, backend, type SavedTrip, type TripCostEstimate } from "../lib/api";
 import { usePreferences } from "../lib/preferences";
 import type { TripCardParts } from "../lib/shareParts";
-import { buildReceiptModel, RECEIPT_FILE, receiptSays } from "../lib/tripReceipt";
+import { buildReceiptModel, RECEIPT_FILE, receiptCost, receiptSays } from "../lib/tripReceipt";
+import { shareableTripName } from "../plan/tripSubtitle";
 import { ReceiptSheet } from "./ReceiptSheet";
 import { ShareChoices, useShareParts } from "./ShareChoices";
 
@@ -17,6 +18,7 @@ export function TripReceiptSheet({ trip, vehicleModel, onClose }: { trip: SavedT
   const { distanceUnit } = usePreferences();
   const [parts, choose] = useShareParts("tripReceipt");
   const cost = costOf(trip);
+  const name = shareableTripName(trip.name, trip.inputs);
   const { exact } = parts;
 
   // The route comes with every answer (its cut is drawn per request, so the answer is kept: the preview and every export match).
@@ -27,18 +29,17 @@ export function TripReceiptSheet({ trip, vehicleModel, onClose }: { trip: SavedT
     gcTime: 60_000,
     retry: false,
   });
-  const make = (p: TripCardParts) => (q.data ? buildReceiptModel(q.data, { name: trip.name, model: vehicleModel, unit: distanceUnit, parts: p, cost }) : null);
-  const model = make(parts);
+  const model = q.data ? buildReceiptModel(q.data, { name, model: vehicleModel, unit: distanceUnit, parts, cost }) : null;
   // The switches this trip has something to show for, and what is really on the image: the sentence under it must not promise or hide anything.
-  const has: TripCardParts = { name: !!trip.name, places: true, map: true, exact: true, cost: !!make({ ...parts, cost: true })?.cost };
-  const shown: TripCardParts = { ...parts, name: parts.name && has.name, map: !!model?.map, cost: !!model?.cost };
+  const has: TripCardParts = { name: !!name, places: true, map: true, exact: true, cost: !!receiptCost(cost) };
+  const shown: TripCardParts = { ...parts, name: parts.name && has.name, map: !!model?.map, cost: parts.cost && has.cost };
   const error = q.error instanceof ApiError && q.error.status === 409 ? "A receipt isn't available for this trip yet (multi-day trips and trips with no route line)." : q.error instanceof ApiError && q.error.status === 422 ? "This trip is too short for a receipt." : q.isError ? "Couldn't make the receipt. Try again." : null;
 
   // The server refused for good (409, 422): the switches and the privacy text would lead nowhere, so only the reason and Close are shown.
   const refused = q.error instanceof ApiError && (q.error.status === 409 || q.error.status === 422);
 
   return (
-    <ReceiptSheet model={model} says={receiptSays(shown)} file={RECEIPT_FILE} error={error} refused={refused} waiting={q.isPending} choicesFirst onClose={onClose}>
+    <ReceiptSheet model={model} says={receiptSays(shown, q.data)} file={RECEIPT_FILE} error={error} refused={refused} waiting={q.isPending} choicesFirst onClose={onClose}>
       <ShareChoices parts={parts} has={has} missing={q.data && parts.map && !shown.map ? "map" : ""} onChoose={choose} />
     </ReceiptSheet>
   );

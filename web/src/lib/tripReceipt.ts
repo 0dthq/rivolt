@@ -1,6 +1,6 @@
 import type { TripReceipt, TripCostEstimate } from "./api";
 import type { DistanceUnit } from "./preferences";
-import type { TripCardParts } from "./shareParts";
+import { saysNot, type TripCardParts } from "./shareParts";
 
 // The receipt image of a saved trip (Share this trip, design key trip_receipt). The model is the privacy guarantee, like shareCard's: it is built
 // from the server's receipt (areas and rounded figures, never a stored label or a coordinate) and carries display text only, so nothing else can
@@ -20,14 +20,13 @@ export type ReceiptModel = {
   footer: string[];
 };
 
-/** What the image reveals, in plain words, for the parts that are really on it. */
-export function receiptSays(p: TripCardParts): string {
-  const has = ["your departure day and time", p.name && "trip name", "distances and times", "charge levels", p.places && "start and destination areas", p.places ? "chargers" : "charging stops", p.cost && "estimated charging cost"].filter(Boolean) as string[];
+/** What the image reveals, in plain words, for the parts that are really on it. A plan saved with no departure has no times of day. */
+export function receiptSays(p: TripCardParts, r?: Pick<TripReceipt, "depart_at" | "totals">): string {
+  const has = [r?.depart_at && "your departure day and time", r?.totals.arrive_at && "arrival time", p.name && "the trip name as you saved it", p.exact ? "exact distances and times" : "distances and times", "charge levels", p.places && "start and destination areas", p.places ? "chargers" : "charging stops", p.cost && "estimated charging cost"].filter(Boolean) as string[];
   const round = p.exact ? "" : " Distances and times near the start, the destination and your stops are rounded.";
   const stops = p.places ? " Stops you added show only as an area." : "";
   const map = p.map ? " The map leaves out a few miles around home, the start, the destination and stops you added." : "";
-  const not = !p.places && !p.map ? " No places and no map." : !p.places ? " No places are named." : !p.map ? " No map." : "";
-  return `Shows ${has.slice(0, -1).join(", ")} and ${has[has.length - 1]}.${round}${stops}${map}${not}`;
+  return `Shows ${has.slice(0, -1).join(", ")} and ${has[has.length - 1]}.${round}${stops}${map}${saysNot(p)}`;
 }
 // No place, date or name: the file name says the kind and nothing else (DA R9).
 /** Whether the server can make a receipt of this saved plan (tripshare.Build): a one-day plan whose first route carries its line (polyline6).
@@ -80,18 +79,27 @@ const money = (n: number, cur: string) => {
   }
 };
 
-// buildReceiptModel: a part is on the image only when the user asked for it. The totals are the sums of the drives as shown, so the card adds up;
+/** The charging cost of the plan as the image says it, always as an estimate; null when the plan has none. */
+export function receiptCost(c: TripCostEstimate | null | undefined): ReceiptModel["cost"] {
+  const lo = c?.dcfc_spend_low ?? c?.dcfc_spend;
+  const hi = c?.dcfc_spend_high ?? c?.dcfc_spend;
+  if (!c || lo == null || hi == null || hi <= 0) return null;
+  return { label: "Charging cost (estimate)", value: Math.round(lo) === Math.round(hi) ? money(hi, c.currency) : `${money(lo, c.currency)}–${money(hi, c.currency)}` };
+}
+
+// buildReceiptModel: a part is on the image only when the user asked for it. The totals are the sums of the rows as shown, so the card adds up;
 // the time on the right is the whole trip, leave to arrive.
 export function buildReceiptModel(r: TripReceipt, o: { name: string; model: string; unit: DistanceUnit; parts: TripCardParts; cost?: TripCostEstimate | null; viewerTZ?: string }): ReceiptModel {
   const { places } = o.parts;
   const units = (m: number) => Math.round(m / (o.unit === "km" ? KM : MI));
+  const step = (isRounded: boolean | undefined) => (isRounded ? 5 : 1);
   const about = (rounded: boolean | undefined) => (rounded ? "~" : "");
   const battery = (row: { from_soc: number; to_soc: number }) => `${pct(row.from_soc)} → ${pct(row.to_soc)}`;
   const lines: ReceiptLine[] = r.rows.map((row) => {
     if (row.kind === "drive") {
       return {
-        // A rounded leg that rounds to nothing is "under one step" (the server rounds to 5), not "about 0".
-        title: `DRIVE · ${row.rounded && units(row.dist_m ?? 0) === 0 ? `< 5 ${o.unit}` : `${about(row.rounded)}${units(row.dist_m ?? 0).toLocaleString()} ${o.unit}`}`,
+        // A leg that rounds to nothing is "under one step" (the server rounds to 5), not "about 0".
+        title: `DRIVE · ${units(row.dist_m ?? 0) === 0 ? `< ${step(row.rounded)} ${o.unit}` : `${about(row.rounded)}${units(row.dist_m ?? 0).toLocaleString()} ${o.unit}`}`,
         right: row.dur_s ? `${about(row.rounded)}${hmin(row.dur_s)}` : "",
         sub: places ? `${row.from ?? ""} → ${row.to ?? ""}` : "",
         subRight: battery(row),
@@ -109,18 +117,16 @@ export function buildReceiptModel(r: TripReceipt, o: { name: string; model: stri
   const drives = r.rows.filter((row) => row.kind === "drive");
   const rounded = drives.some((row) => row.rounded);
   const miles = drives.reduce((sum, row) => sum + units(row.dist_m ?? 0), 0);
+  const minutes = (kind: "drive" | "charge") => r.rows.reduce((sum, row) => sum + (row.kind === kind ? Math.round((row.dur_s ?? 0) / 60) * 60 : 0), 0);
+  // Exact, the whole trip is the two clock times as shown, which leave out the seconds.
+  const clockMin = (iso?: string) => Math.floor(new Date(iso ?? "").getTime() / 60_000);
+  const span = (clockMin(t.arrive_at) - clockMin(r.depart_at)) * 60;
+  const tripS = o.parts.exact && span > 0 ? span : t.trip_s ?? t.drive_s + t.charge_s;
   const totals = [
-    { label: "Driving", value: `${about(rounded)}${hmin(drives.reduce((sum, row) => sum + Math.round((row.dur_s ?? 0) / 60) * 60, 0))}` },
-    { label: `Charging · ${t.stops} ${t.stops === 1 ? "stop" : "stops"}`, value: hmin(t.charge_s) },
+    { label: "Driving", value: `${about(rounded)}${hmin(minutes("drive"))}` },
+    { label: `Charging · ${t.stops} ${t.stops === 1 ? "stop" : "stops"}`, value: hmin(minutes("charge")) },
   ];
   if (t.arrive_at) totals.push({ label: "Arrive", value: `${about(!o.parts.exact)}${clock(t.arrive_at, r.tz || viewerTZ)} · ${pct(t.arrival_soc)}` });
-  let cost: ReceiptModel["cost"] = null;
-  const c = o.cost;
-  if (o.parts.cost && c) {
-    const lo = c.dcfc_spend_low ?? c.dcfc_spend;
-    const hi = c.dcfc_spend_high ?? c.dcfc_spend;
-    if (lo != null && hi != null && hi > 0) cost = { label: "Charging cost (estimate)", value: Math.round(lo) === Math.round(hi) ? money(hi, c.currency) : `${money(lo, c.currency)}–${money(hi, c.currency)}` };
-  }
   const way = places ? `${r.start} → ${r.end}` : "";
   const day = leaveDay(r, viewerTZ);
   const title = (o.parts.name && o.name) || way || day || "Trip plan";
@@ -132,8 +138,8 @@ export function buildReceiptModel(r: TripReceipt, o: { name: string; model: stri
     map: o.parts.map && r.sketch?.length ? r.sketch : null,
     lines: way && title !== way ? [{ title: "Route", right: "", sub: way, subRight: "" }, ...lines] : lines,
     totals,
-    cost,
-    big: [rounded && miles === 0 ? `< 5 ${o.unit}` : `${about(rounded)}${miles.toLocaleString()} ${o.unit}`, `${about(!o.parts.exact)}${hmin(t.trip_s ?? t.drive_s + t.charge_s)}`],
+    cost: o.parts.cost ? receiptCost(o.cost) : null,
+    big: [miles === 0 ? `< ${step(rounded)} ${o.unit}` : `${about(rounded)}${miles.toLocaleString()} ${o.unit}`, `${about(!o.parts.exact)}${hmin(tripS)}`],
     footer: RECEIPT_FOOTER,
   };
 }

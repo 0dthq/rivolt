@@ -3,6 +3,12 @@ export type TripCardParts = { name: boolean; places: boolean; map: boolean; exac
 export const PRIVATE_CARD: TripCardParts = { name: false, places: false, map: false, exact: false, cost: false };
 export const FULL_CARD: TripCardParts = { name: true, places: true, map: true, exact: true, cost: true };
 
+/** What the image leaves out. A name the user typed can hold a place, so with the name on it doesn't claim that none is named. */
+export const saysNot = (p: TripCardParts): string => {
+  const none = !p.places && !p.name;
+  return none && !p.map ? " No places and no map." : none ? " No places are named." : !p.map ? " No map." : "";
+};
+
 /** The two images with these choices: a road trip that was driven, and the receipt of a saved plan. Each keeps its own last choice. */
 export type ShareCard = "tripCard" | "tripReceipt";
 

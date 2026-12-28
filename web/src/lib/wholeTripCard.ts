@@ -2,7 +2,7 @@
 // default it names no place and carries no trip or plan name, map or coordinate, and distances are rounded to 5 and times to 5 minutes, as on the
 // trip receipt. The user can add each of those parts. The total is the sum of the days as shown, so the card adds up either way.
 import type { DistanceUnit } from "./preferences";
-import type { TripCardParts } from "./shareParts";
+import { saysNot, type TripCardParts } from "./shareParts";
 import { hmin, type ReceiptLine, type ReceiptModel } from "./tripReceipt";
 import { tripDates, type CostView, type TripCardExtras, type WholeTrip, type WholeTripPlan } from "./wholeTrip";
 
@@ -12,8 +12,7 @@ export const TRIP_CARD_FILE = "rivolt-road-trip.png";
 export function tripCardSays(p: TripCardParts): string {
   const has = ["the dates", p.name && "name", p.exact ? "exact distances and times" : "rounded distances and times", "charge levels", p.places && "start and furthest town", p.places && "chargers", p.cost && "charging cost"].filter(Boolean) as string[];
   const map = p.map ? " The map leaves out a few miles around home, the start, the end and your stops, except fast chargers." : "";
-  const not = !p.places && !p.map ? " No places and no map." : !p.places ? " No places are named." : !p.map ? " No map." : "";
-  return `Shows ${has.slice(0, -1).join(", ")} and ${has[has.length - 1]}.${map}${not}`;
+  return `Shows ${has.slice(0, -1).join(", ")} and ${has[has.length - 1]}.${map}${saysNot(p)}`;
 }
 
 const rounded = (miles: number, unit: DistanceUnit, step: number) => Math.round((unit === "mi" ? miles : miles * 1.609344) / step) * step;
