@@ -161,8 +161,16 @@ type Backup struct {
 	// Charger is the nearest listed fast charger; null when none is listed within WithinKm. The distance is a straight line.
 	Charger  *FastCharger `json:"charger"`
 	WithinKm float64      `json:"within_km"`
+	// OnSite is a fast charger of the stay's own listing: it can fail together with the charger there, so it is not Charger.
+	OnSite *OnSiteFast `json:"on_site,omitempty"`
 	// OwnNear is a place closer than Charger where the account asking has fast charged itself (WithOwnCharge). Private to that account.
 	OwnNear *OwnPlace `json:"own_near,omitempty"`
+}
+
+// OnSiteFast is the fast charger of a stay that lists one next to its Level 2 charger.
+type OnSiteFast struct {
+	MaxPowerKW float64 `json:"max_power_kw,omitempty"`
+	TeslaOnly  bool    `json:"tesla_only,omitempty"`
 }
 
 // Target is the point the budget reaches.
@@ -198,7 +206,7 @@ type FastCharger struct {
 	EntityID   string  `json:"entity_id,omitempty"`
 	DistanceM  float64 `json:"distance_m"`
 	MaxPowerKW float64 `json:"max_power_kw,omitempty"`
-	// TeslaOnly is set on a backup charger (BackupCharger) with Tesla connectors only.
+	// TeslaOnly is set on a backup charger (BackupFor) with Tesla connectors only.
 	TeslaOnly bool `json:"tesla_only,omitempty"`
 	// Own is set when the account asking has fast charged there itself (WithOwnCharge). Private to that account.
 	Own *OwnVisit `json:"own,omitempty"`
@@ -437,26 +445,55 @@ const BackupKm = 48.0
 // backupWidenMin is how far (minutes of driving either side) the search goes on looking for a stay with a backup when the closer ones have none.
 const backupWidenMin = 120
 
-// BackupCharger is the closest listed fast charger within BackupKm of an overnight stop, for when the charger there can't be used; nil when
-// none is listed. A CHAdeMO-only station is left out, because a Rivian can't charge there; a Tesla-only one is marked, because
-// not every Rivian can use it without an adapter.
-func BackupCharger(ctx context.Context, a Archive, lat, lon float64) (*FastCharger, error) {
-	return nearestFast(ctx, a, lat, lon, BackupKm, chademoOnly)
+// BackupFor is the way out of a stay whose charger can't be used: the closest listed fast charger within BackupKm. The stay's own listing
+// (listingID, empty when it has none) is never its own backup, because a site can fail as a whole: a fast charger there is said apart
+// (OnSite). A separate site next door has its own listing and counts. A CHAdeMO-only station is left out, because a Rivian can't charge there.
+// A truck that may not be able to use a Tesla connector (noTesla) gets the closest one it can use, and a Tesla-only one, marked, only when
+// nothing else is listed.
+func BackupFor(ctx context.Context, a Archive, lat, lon float64, listingID string, noTesla bool) (Backup, error) {
+	b := Backup{WithinKm: BackupKm}
+	skip := func(p chargers.POI) bool {
+		if chademoOnly(p) {
+			return true
+		}
+		if listingID == "" || p.EntityID != listingID {
+			return false
+		}
+		b.OnSite = &OnSiteFast{MaxPowerKW: p.MaxPowerKW, TeslaOnly: p.SocketTesla && !p.SocketCCS1}
+		return true
+	}
+	var err error
+	if noTesla {
+		b.Charger, err = nearestFast(ctx, a, lat, lon, BackupKm, func(p chargers.POI) bool { return skip(p) || (p.SocketTesla && !p.SocketCCS1) })
+	}
+	if b.Charger == nil && err == nil {
+		b.Charger, err = nearestFast(ctx, a, lat, lon, BackupKm, skip)
+	}
+	if err != nil {
+		return Backup{}, err
+	}
+	return b, nil
+}
+
+// ListingAt is the id of the Level 2 listing a stop charges at: the closest one right there, "" when none is.
+func ListingAt(ctx context.Context, a Archive, lat, lon float64) (string, error) {
+	const km = sameListingM / 1000
+	pois, err := a.QueryCorridor(chargers.PointQueryPath(lat, lon, km), chargers.FilterL2, chargers.QueryCorridorOptions{
+		CorridorKm: km, EndpointTrimMeter: 1, IncludeEndpoints: true, Context: ctx,
+	})
+	if err != nil {
+		return "", err
+	}
+	id, best := "", sameListingM
+	for _, p := range pois {
+		if d := haversine([2]float64{lat, lon}, [2]float64{p.Lat, p.Lon}); d <= best && (id == "" || d < best) {
+			id, best = p.EntityID, d
+		}
+	}
+	return id, nil
 }
 
 func chademoOnly(p chargers.POI) bool { return p.SocketChademo && !p.SocketCCS1 && !p.SocketTesla }
-
-// BackupChargerFor is BackupCharger for a truck that may not be able to use a Tesla connector (noTesla): then the closest charger it can
-// use, and a Tesla-only one, marked, only when nothing else is listed.
-func BackupChargerFor(ctx context.Context, a Archive, lat, lon float64, noTesla bool) (*FastCharger, error) {
-	if noTesla {
-		fc, err := nearestFast(ctx, a, lat, lon, BackupKm, func(p chargers.POI) bool { return chademoOnly(p) || (p.SocketTesla && !p.SocketCCS1) })
-		if fc != nil || err != nil {
-			return fc, err
-		}
-	}
-	return BackupCharger(ctx, a, lat, lon)
-}
 
 // TeslaChargerAt reports whether the Level 2 charger listed at a stop has Tesla connectors and no J1772 one. A suggested hotel's place is
 // its listing's place, so only a listing right there counts, and a J1772 listing of the same hotel clears it.
@@ -727,9 +764,9 @@ func withBackups(a Archive, all []scored, less func(x, y scored) bool, noTesla b
 			sc.c.TeslaCharger = false
 		}
 		// A lookup that fails leaves the backup out: "none listed" is said only when the listing was read.
-		if fc, err := BackupChargerFor(context.Background(), a, sc.c.Lat, sc.c.Lon, noTesla); err == nil {
+		if listed, err := BackupFor(context.Background(), a, sc.c.Lat, sc.c.Lon, sc.c.EntityID, noTesla); err == nil {
 			// Own charges that can't be placed leave the listed backup as it is.
-			b, _ := WithOwnCharge(context.Background(), a, Backup{Charger: fc, WithinKm: BackupKm}, own, sc.c.Lat, sc.c.Lon, noTesla)
+			b, _ := WithOwnCharge(context.Background(), a, listed, own, sc.c.Lat, sc.c.Lon, noTesla)
 			sc.c.Backup = &b
 		}
 		if usableBackup(sc.c, noTesla) {
