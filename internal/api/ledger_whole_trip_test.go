@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -106,6 +107,28 @@ func TestWholeTrip_PlansBesideDays(t *testing.T) {
 	_, out = getWholeTrip(t, a, "trip_d1", context.Background())
 	if out.Days[0].Plans[0].Status != "linked" || len(out.Insights) < 2 || out.Insights[0].Code != "left_low" || out.Insights[0].Date != "2026-10-03" {
 		t.Errorf("linked: %+v %+v", out.Days[0].Plans, out.Insights)
+	}
+}
+
+// A trip with nothing to point out answers an empty list: the page fails on null.
+func TestWholeTrip_NothingStoodOut(t *testing.T) {
+	a, _ := wholeTripFixture()
+	load, price := a.ledger.load, 24.0
+	a.ledger.load = func(ctx context.Context, uid uuid.UUID, v string, from, to time.Time) ([]ledger.Charge, []ledger.Drive, error) {
+		cs, ds, err := load(ctx, uid, v, from, to)
+		cs = slices.Clone(cs)
+		cs[0].Cost, cs[0].CostSource, cs[0].Currency = &price, "billed", "USD"
+		return cs, ds, err
+	}
+	for _, pro := range []bool{true, false} {
+		a.pro = func(context.Context, uuid.UUID) bool { return pro }
+		rec, out := getWholeTrip(t, a, "trip_d1", context.Background())
+		if rec.Code != 200 || len(out.Insights) != 0 {
+			t.Fatalf("pro %v: %d %+v, want a trip with no insights", pro, rec.Code, out.Insights)
+		}
+		if !strings.Contains(rec.Body.String(), `"insights":[]`) || !strings.Contains(rec.Body.String(), `"trouble":[]`) {
+			t.Errorf("pro %v: a list is null: %s", pro, rec.Body)
+		}
 	}
 }
 
