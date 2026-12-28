@@ -268,6 +268,26 @@ test("on a phone the save bar is one row: what is ticked beside Cancel and Save 
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "save-bar-phone.png") });
 });
 
+// iPhone Safari looks for the bar in its old place after the keyboard closes until the bar is laid out again (usePinnedBar). Chromium doesn't have
+// the fault, so this only checks that the bar is moved for a moment and then stands where it stood; the touch itself is tried on the simulator.
+test("the save bar is laid out again when the phone's keyboard closes", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await setup(page);
+  await page.goto("/activity/trips/new");
+  const save = page.getByTestId("trip-save");
+  await expect(save).toBeVisible();
+  const at = (await save.boundingBox())!.y;
+  const seen = await save.evaluate(async (e) => {
+    const bar = e.closest<HTMLElement>(".sticky")!, vv = window.visualViewport!, full = vv.height, out: string[] = [];
+    const to = (h: number) => { Object.defineProperty(vv, "height", { value: h, configurable: true }); vv.dispatchEvent(new Event("resize")); out.push(getComputedStyle(bar).bottom); };
+    to(full - 60); to(full); to(full - 300); to(full); // Safari's own bars, then the keyboard
+    await new Promise((r) => setTimeout(r, 200));
+    return [...out, getComputedStyle(bar).bottom];
+  });
+  expect(seen).toEqual(["56px", "56px", "56px", "57px", "56px"]);
+  expect((await save.boundingBox())!.y).toBe(at);
+});
+
 test.describe("on a touch screen", () => {
   test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
   // iPhone Safari zooms in on a field under 16 px and stays there: the page is then cut off on the right.
