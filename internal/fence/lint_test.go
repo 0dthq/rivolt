@@ -355,7 +355,6 @@ var notOwnerSide = map[string]string{
 	"api.putOwnTrip":               "user action (puts a road trip together)",
 	"api.renameOwnTrip":            "user action (names a trip)",
 	"api.deleteOwnTrip":            "user action (removes a road trip's grouping)",
-	"api.restoreOwnTrip":           "user action (restore from backup)",
 	"api.weeklyUnsub.post":         "user action (unsubscribe)",
 }
 
