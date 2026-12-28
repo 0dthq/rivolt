@@ -126,6 +126,7 @@ type exportData struct {
 	// each drive, and milestones.
 	SavedTrips []savedTripRow
 	TripNames  []tripName
+	OwnTrips   []ledger.OwnTrip
 	Recaps     []driveRecapRow
 	Analyses   []driveAnalysisRow
 	Milestones []milestoneRow
@@ -334,6 +335,7 @@ rivian_receipts.csv  Rivian charging receipts we stored: amount, currency,
 drives.csv   every drive, including the encoded route polyline
 saved_trips.json  your saved trips (name, inputs, plan, advice)
 trip_names.json   the names you gave your road trips, with the truck and the time each covered
+own_trips.json    the road trips you put together yourself, with their drives and charges
 drive_recaps.json     the recap text generated for each drive
 drive_analyses.json   the efficiency analysis generated for each drive
 milestones.json       your milestones, per vehicle
@@ -359,7 +361,7 @@ func (e exportData) meta() map[string]any {
 		"version": e.Version, "created_at": e.CreatedAt.UTC().Format(time.RFC3339),
 		"tz": e.TZ, "currency": e.Currency,
 		"counts": map[string]int{"charges": len(e.Charges), "drives": len(e.Drives), "trips": len(e.Trips),
-			"saved_trips": len(e.SavedTrips), "trip_names": len(e.TripNames), "drive_recaps": len(e.Recaps), "drive_analyses": len(e.Analyses), "milestones": len(e.Milestones), "iphone_devices": len(e.IPhoneDevices),
+			"saved_trips": len(e.SavedTrips), "trip_names": len(e.TripNames), "own_trips": len(e.OwnTrips), "drive_recaps": len(e.Recaps), "drive_analyses": len(e.Analyses), "milestones": len(e.Milestones), "iphone_devices": len(e.IPhoneDevices),
 			"drive_weather": len(e.Weather), "drive_weather_series": len(e.WeatherSeries)},
 	}
 	ts := func(t *time.Time) any {
@@ -412,6 +414,7 @@ func writeExportZip(w io.Writer, e exportData) error {
 		{"rivian_receipts.csv", func(w io.Writer) error { return writeReceiptsCSV(w, e) }},
 		{"saved_trips.json", jsonFile(nonNil(e.SavedTrips))},
 		{"trip_names.json", jsonFile(nonNil(e.TripNames))},
+		{"own_trips.json", jsonFile(nonNil(e.OwnTrips))},
 		{"drive_recaps.json", jsonFile(nonNil(e.Recaps))},
 		{"drive_analyses.json", jsonFile(nonNil(e.Analyses))},
 		{"milestones.json", jsonFile(nonNil(e.Milestones))},
@@ -453,6 +456,7 @@ func writeExportJSON(w io.Writer, e exportData) error {
 		"rivian_receipts":      e.Receipts,
 		"saved_trips":          nonNil(e.SavedTrips),
 		"trip_names":           nonNil(e.TripNames),
+		"own_trips":            nonNil(e.OwnTrips),
 		"drive_recaps":         nonNil(e.Recaps),
 		"drive_analyses":       nonNil(e.Analyses),
 		"milestones":           nonNil(e.Milestones),
@@ -513,6 +517,11 @@ func loadExport(ctx context.Context, d Deps, uid uuid.UUID, now time.Time) (expo
 		}
 		if err = collect("trip names", func() error {
 			return eachTripName(ctx, d.DB, uid, func(n tripName) error { e.TripNames = append(e.TripNames, n); return nil })
+		}); err != nil {
+			return e, err
+		}
+		if err = collect("own trips", func() error {
+			return eachOwnTrip(ctx, d.DB, uid, func(t ledger.OwnTrip) error { e.OwnTrips = append(e.OwnTrips, t); return nil })
 		}); err != nil {
 			return e, err
 		}

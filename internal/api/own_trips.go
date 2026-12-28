@@ -1,0 +1,387 @@
+package api
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/apohor/rivolt/internal/auth"
+	"github.com/apohor/rivolt/internal/histwin"
+	"github.com/apohor/rivolt/internal/ledger"
+)
+
+// ownTripsKey is the design key for road trips a person puts together (preview first). It needs wholeTripKey too: their page is that one.
+const ownTripsKey = "own_trips"
+
+const (
+	// maxOwnTripItems bounds one trip's drives and charges, and tripsMaxRange its length: opening it loads all of that.
+	maxOwnTripItems = 500
+	maxOwnTripBody  = 128 << 10
+)
+
+func ownTripsOn(d Deps) bool {
+	return d.DB != nil && designPreviewOn(d, wholeTripKey) && designPreviewOn(d, ownTripsKey)
+}
+
+// ownTripsIn lists the user's own trips with an activity in [from, to], each whole, oldest first. vehicleID "" is every truck.
+func ownTripsIn(ctx context.Context, d rowQuerier, uid uuid.UUID, vehicleID string, from, to time.Time) (out []ledger.OwnTrip, err error) {
+	err = queryOwnTrips(ctx, d, func(t ledger.OwnTrip) error { out = append(out, t); return nil }, `
+		AND ($2 = '' OR t.vehicle_id = $2)
+		AND EXISTS (SELECT 1 FROM own_trip_items x WHERE x.user_id = t.user_id AND x.trip_id = t.id AND x.started_at <= $4 AND x.ended_at >= $3)`,
+		uid, vehicleID, from, to)
+	return out, err
+}
+
+// ownTripByID is one own trip; sql.ErrNoRows when the user has none with this id.
+func ownTripByID(ctx context.Context, d rowQuerier, uid, id uuid.UUID) (t ledger.OwnTrip, err error) {
+	err = queryOwnTrips(ctx, d, func(v ledger.OwnTrip) error { t = v; return nil }, `AND t.id = $2`, uid, id)
+	if err == nil && t.ID == "" {
+		err = sql.ErrNoRows
+	}
+	return t, err
+}
+
+func eachOwnTrip(ctx context.Context, d *sql.DB, uid uuid.UUID, fn func(ledger.OwnTrip) error) error {
+	return queryOwnTrips(ctx, d, fn, ``, uid)
+}
+
+// queryOwnTrips reads the trips `where` picks (args[0] is the user). A trip without a single activity isn't one and isn't returned.
+func queryOwnTrips(ctx context.Context, d rowQuerier, fn func(ledger.OwnTrip) error, where string, args ...any) error {
+	rows, err := d.QueryContext(ctx, `
+		SELECT t.id, t.vehicle_id, t.title, t.created_at, t.updated_at, i.kind, i.activity_id, i.started_at, i.ended_at
+		  FROM own_trips t JOIN own_trip_items i ON i.user_id = t.user_id AND i.trip_id = t.id
+		 WHERE t.user_id = $1 `+where+`
+		 ORDER BY t.created_at, t.id, i.started_at, i.kind, i.activity_id`, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var cur ledger.OwnTrip
+	for rows.Next() {
+		var t ledger.OwnTrip
+		var it ledger.OwnItem
+		if err := rows.Scan(&t.ID, &t.VehicleID, &t.Title, &t.CreatedAt, &t.UpdatedAt, &it.Kind, &it.ID, &it.StartedAt, &it.EndedAt); err != nil {
+			return err
+		}
+		if t.ID != cur.ID {
+			if cur.ID != "" {
+				if err := fn(cur); err != nil {
+					return err
+				}
+			}
+			t.CreatedAt, t.UpdatedAt = t.CreatedAt.UTC(), t.UpdatedAt.UTC()
+			cur = t
+		}
+		it.StartedAt, it.EndedAt = it.StartedAt.UTC(), it.EndedAt.UTC()
+		cur.Items = append(cur.Items, it)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if cur.ID != "" {
+		return fn(cur)
+	}
+	return nil
+}
+
+// putOwnTrip stores the trip as it is given: its title, its truck and exactly these activities.
+func putOwnTrip(ctx context.Context, tx *sql.Tx, uid uuid.UUID, t ledger.OwnTrip) error {
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO own_trips (user_id, id, vehicle_id, title, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6)
+		ON CONFLICT (user_id, id) DO UPDATE SET vehicle_id = EXCLUDED.vehicle_id, title = EXCLUDED.title, updated_at = EXCLUDED.updated_at`,
+		uid, t.ID, t.VehicleID, t.Title, t.CreatedAt, t.UpdatedAt); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM own_trip_items WHERE user_id = $1 AND trip_id = $2`, uid, t.ID); err != nil {
+		return err
+	}
+	items, err := json.Marshal(t.Items)
+	if err != nil {
+		return err
+	}
+	// An activity another trip already has stays with that one: the caller checked, except on a restore.
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO own_trip_items (user_id, vehicle_id, kind, activity_id, trip_id, started_at, ended_at)
+		SELECT $1, $2, x.kind, x.id, $3, x.started_at, x.ended_at
+		  FROM jsonb_to_recordset($4::jsonb) AS x(kind text, id text, started_at timestamptz, ended_at timestamptz)
+		ON CONFLICT DO NOTHING`, uid, t.VehicleID, t.ID, string(items))
+	return err
+}
+
+// inOwnTripTx runs fn with the account's own trips to itself, whichever pod another request is on: two saves at once must not both take an activity.
+func inOwnTripTx(ctx context.Context, d *sql.DB, uid uuid.UUID, fn func(*sql.Tx) error) error {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('own_trips:' || $1::text, 0))`, uid); err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// restoreOwnTrip is the restore side. A trip whose every activity belongs to another trip in the account now isn't brought back.
+func restoreOwnTrip(ctx context.Context, d *sql.DB, uid uuid.UUID, t ledger.OwnTrip) error {
+	return inOwnTripTx(ctx, d, uid, func(tx *sql.Tx) error {
+		if err := putOwnTrip(ctx, tx, uid, t); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM own_trips t WHERE t.user_id = $1 AND t.id = $2
+			AND NOT EXISTS (SELECT 1 FROM own_trip_items i WHERE i.user_id = t.user_id AND i.trip_id = t.id)`, uid, t.ID)
+		return err
+	})
+}
+
+// validOwnTrip reports whether a backup's own trip is one this app could have stored, and cleans its title.
+func validOwnTrip(t *ledger.OwnTrip) bool {
+	title, ok := cleanTripName(t.Title)
+	if _, err := uuid.Parse(t.ID); err != nil || !ok || t.VehicleID == "" || len(t.Items) == 0 || len(t.Items) > maxOwnTripItems {
+		return false
+	}
+	t.Title = title
+	for _, it := range t.Items {
+		if it.Kind != ledger.KindDrive && it.Kind != ledger.KindCharge || !validDriveID(it.ID) || it.EndedAt.Before(it.StartedAt) {
+			return false
+		}
+	}
+	from, to := t.Span()
+	return to.Sub(from) <= tripsMaxRange
+}
+
+func renameOwnTrip(ctx context.Context, d *sql.DB, uid, id uuid.UUID, title string, now time.Time) error {
+	_, err := d.ExecContext(ctx, `UPDATE own_trips SET title = $3, updated_at = $4 WHERE user_id = $1 AND id = $2`, uid, id, title, now)
+	return err
+}
+
+func deleteOwnTrip(ctx context.Context, d *sql.DB, uid, id uuid.UUID) (bool, error) {
+	res, err := d.ExecContext(ctx, `DELETE FROM own_trips WHERE user_id = $1 AND id = $2`, uid, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// ownTripID reads "own_<uuid>".
+func ownTripID(s string) (uuid.UUID, bool) {
+	v, ok := strings.CutPrefix(s, ledger.OwnTripPrefix)
+	if !ok {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(v)
+	return id, err == nil
+}
+
+// ownTripsAPI writes own trips: POST /api/ledger/trips, PUT and DELETE /api/ledger/trips/{id}. Reading one is the whole-trip page's own route.
+// Only the grouping is ever written or removed: no drive or charge changes.
+type ownTripsAPI struct {
+	db     *sql.DB
+	ledger ledgerAPI
+}
+
+type ownTripTaken struct {
+	Error string `json:"error"`
+	// Trip is the first own trip that has some of the activities; DriveIDs and ChargeIDs are all that are taken.
+	Trip      *ledger.OwnTripRef `json:"trip"`
+	DriveIDs  []string           `json:"drive_ids"`
+	ChargeIDs []string           `json:"charge_ids"`
+}
+
+func (a ownTripsAPI) create(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+	a.save(uid, uuid.New(), true, w, r)
+}
+
+func (a ownTripsAPI) update(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+	id, ok := ownTripID(chi.URLParam(r, "id"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	a.save(uid, id, false, w, r)
+}
+
+// save stores {"title", "drive_ids", "charge_ids"} as the trip: exactly the activities given, one truck's, at least one drive among them.
+func (a ownTripsAPI) save(uid, id uuid.UUID, create bool, w http.ResponseWriter, r *http.Request) {
+	if auth.IsImpersonating(r.Context()) {
+		http.Error(w, "not available while viewing as another user", http.StatusForbidden)
+		return
+	}
+	var body struct {
+		Title     string   `json:"title"`
+		DriveIDs  []string `json:"drive_ids"`
+		ChargeIDs []string `json:"charge_ids"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxOwnTripBody)).Decode(&body); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	title, ok := cleanTripName(body.Title)
+	if !ok {
+		http.Error(w, "a trip name is at most 80 characters of plain text", http.StatusBadRequest)
+		return
+	}
+	ids := slices.Concat(body.DriveIDs, body.ChargeIDs)
+	switch {
+	case len(body.DriveIDs) == 0:
+		http.Error(w, "pick at least one drive", http.StatusBadRequest)
+		return
+	case len(ids) > maxOwnTripItems:
+		http.Error(w, fmt.Sprintf("a road trip holds at most %d drives and charges", maxOwnTripItems), http.StatusBadRequest)
+		return
+	case slices.ContainsFunc(ids, func(s string) bool { return !validDriveID(s) }):
+		http.Error(w, "invalid drive or charge", http.StatusBadRequest)
+		return
+	}
+	p, ok := a.ledger.params(w, r, uid)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	if !create {
+		// Before anything is said about the activities: an id that isn't the caller's is a 404, whatever came with it.
+		had, err := ownTripByID(ctx, a.db, uid, id)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && p.vehicleID != "" && had.VehicleID != p.vehicleID {
+			http.NotFound(w, r)
+			return
+		}
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		if from, _ := had.Span(); !histwin.Allows(ctx, from) {
+			writeOutsideFreeWindow(w, r)
+			return
+		}
+	}
+	from, to, err := a.span(ctx, uid, body.DriveIDs, body.ChargeIDs)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		http.Error(w, "some of these drives or charges aren't in your history any more", http.StatusBadRequest)
+		return
+	case err != nil:
+		a.fail(w, r, err)
+		return
+	case !histwin.Allows(ctx, from):
+		writeOutsideFreeWindow(w, r)
+		return
+	case to.Sub(from) > tripsMaxRange:
+		http.Error(w, "a road trip covers at most 366 days", http.StatusBadRequest)
+		return
+	}
+	cs, ds, err := a.ledger.load(ctx, uid, p.vehicleID, from.Add(-ledger.OwnTripPad), to.Add(ledger.OwnTripPad))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	var pick ledger.OwnPick
+	gone := false
+	err = inOwnTripTx(ctx, a.db, uid, func(tx *sql.Tx) error {
+		now := a.ledger.now().UTC()
+		trip := ledger.OwnTrip{ID: id.String(), Title: title, CreatedAt: now, UpdatedAt: now}
+		if !create {
+			if _, err := ownTripByID(ctx, tx, uid, id); err != nil { // deleted since
+				gone = errors.Is(err, sql.ErrNoRows)
+				return err
+			}
+		}
+		others, err := ownTripsIn(ctx, tx, uid, "", from.Add(-ledger.OwnTripPad), to.Add(ledger.OwnTripPad))
+		if err != nil {
+			return err
+		}
+		others = slices.DeleteFunc(others, func(t ledger.OwnTrip) bool { return t.ID == trip.ID })
+		pick = ledger.PickOwn(ledger.Input{Charges: cs, Drives: ds, Own: others}, body.DriveIDs, body.ChargeIDs)
+		if len(pick.Unknown) > 0 || pick.Vehicles != 1 || pick.TakenBy != nil {
+			return errOwnPick
+		}
+		trip.VehicleID, trip.Items = pick.VehicleID, pick.Items
+		return putOwnTrip(ctx, tx, uid, trip)
+	})
+	switch {
+	case gone:
+		http.NotFound(w, r)
+	case errors.Is(err, errOwnPick) && len(pick.Unknown) > 0:
+		http.Error(w, "some of these drives or charges aren't in your history any more", http.StatusBadRequest)
+	case errors.Is(err, errOwnPick) && pick.TakenBy != nil:
+		out := ownTripTaken{Error: "in_another_trip", Trip: pick.TakenBy, DriveIDs: []string{}, ChargeIDs: []string{}}
+		for _, it := range pick.Taken {
+			if it.Kind == ledger.KindDrive {
+				out.DriveIDs = append(out.DriveIDs, it.ID)
+			} else {
+				out.ChargeIDs = append(out.ChargeIDs, it.ID)
+			}
+		}
+		writeJSON(w, http.StatusConflict, out)
+	case errors.Is(err, errOwnPick):
+		http.Error(w, "a road trip has the drives and charges of one vehicle", http.StatusBadRequest)
+	case err != nil:
+		a.fail(w, r, err)
+	case create:
+		writeJSON(w, http.StatusCreated, map[string]string{"trip_id": ledger.OwnTripPrefix + id.String()})
+	default:
+		writeJSON(w, http.StatusOK, map[string]string{"trip_id": ledger.OwnTripPrefix + id.String()})
+	}
+}
+
+var errOwnPick = errors.New("own trip: the choice can't be stored")
+
+// span is the time the picked rows cover; sql.ErrNoRows when none is there.
+func (a ownTripsAPI) span(ctx context.Context, uid uuid.UUID, driveIDs, chargeIDs []string) (from, to time.Time, err error) {
+	d, err := json.Marshal(driveIDs)
+	if err != nil {
+		return from, to, err
+	}
+	c, err := json.Marshal(nonNil(chargeIDs))
+	if err != nil {
+		return from, to, err
+	}
+	var f, t sql.NullTime
+	err = a.db.QueryRowContext(ctx, `
+		SELECT min(started_at), max(ended_at) FROM (
+			SELECT started_at, ended_at FROM drives WHERE user_id = $1 AND external_id IN (SELECT jsonb_array_elements_text($2::jsonb))
+			UNION ALL
+			SELECT started_at, ended_at FROM charges WHERE user_id = $1 AND external_id IN (SELECT jsonb_array_elements_text($3::jsonb))) x`,
+		uid, string(d), string(c)).Scan(&f, &t)
+	if err == nil && !f.Valid {
+		err = sql.ErrNoRows
+	}
+	return f.Time.UTC(), t.Time.UTC(), err
+}
+
+// remove deletes the grouping. Whatever the account's plan: deleting one's own things is always open.
+func (a ownTripsAPI) remove(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+	if auth.IsImpersonating(r.Context()) {
+		http.Error(w, "not available while viewing as another user", http.StatusForbidden)
+		return
+	}
+	id, ok := ownTripID(chi.URLParam(r, "id"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	found, err := deleteOwnTrip(r.Context(), a.db, uid, id)
+	switch {
+	case err != nil:
+		a.fail(w, r, err)
+	case !found:
+		http.NotFound(w, r)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (a ownTripsAPI) fail(w http.ResponseWriter, r *http.Request, err error) {
+	(&wholeTripAPI{}).fail(w, r, "own trip", err)
+}

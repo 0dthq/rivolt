@@ -1,0 +1,221 @@
+//go:build integration
+
+package api
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/apohor/rivolt/internal/auth"
+	"github.com/apohor/rivolt/internal/charges"
+	"github.com/apohor/rivolt/internal/db"
+	"github.com/apohor/rivolt/internal/drives"
+	"github.com/apohor/rivolt/internal/histwin"
+	"github.com/apohor/rivolt/internal/ledger"
+	"github.com/apohor/rivolt/internal/settings"
+)
+
+// Own road trips through the real handlers on real rows: made, listed, opened, changed, refused and deleted, with every drive and charge left as it was.
+func TestOwnTrips(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, crossTenantDSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	a, _ := db.EnsureUser(ctx, pool, "own-trip-a")
+	b, _ := db.EnsureUser(ctx, pool, "own-trip-b")
+	resolvers := db.NewVehicleResolverFactory(pool)
+	cf, df, sf := charges.NewFactory(pool, resolvers), drives.NewFactory(pool, resolvers), settings.NewFactory(pool)
+	base := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -20).Add(14 * time.Hour)
+	drive := func(u uuid.UUID, id, vehicle string, day int) {
+		t.Helper()
+		at := base.AddDate(0, 0, day)
+		if err := df.For(u).Upsert(ctx, drives.Drive{ID: id, VehicleID: vehicle, StartedAt: at, EndedAt: at.Add(time.Hour), StartSoCPct: 80, EndSoCPct: 70, DistanceMi: 20, EnergyUsedKWh: 8, Source: "live"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, u := range []uuid.UUID{a, b} {
+		drive(u, "d1", "rv-own", 0)
+		drive(u, "d2", "rv-own", 1)
+		drive(u, "d3", "rv-own", 3)
+		drive(u, "other", "rv-two", 1)
+		at := base.Add(3 * time.Hour)
+		if err := cf.For(u).Upsert(ctx, charges.Charge{ID: "c1", VehicleID: "rv-own", StartedAt: at, EndedAt: at.Add(time.Hour), EnergyAddedKWh: 20, MaxPowerKW: 11, FinalState: "charging_complete", Source: "live"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys := []string{wholeTripKey, ownTripsKey}
+	d := Deps{DB: pool, Settings: sf, DesignKeys: func() []string { return keys }}
+	la := newLedgerAPI(pool, sf)
+	la.ownTrips = func(ctx context.Context, uid uuid.UUID, v string, from, to time.Time) ([]ledger.OwnTrip, error) {
+		if !ownTripsOn(d) {
+			return nil, nil
+		}
+		return ownTripsIn(ctx, pool, uid, v, from, to)
+	}
+	wt, ot := newWholeTripAPI(d, la), ownTripsAPI{db: pool, ledger: la}
+	var window time.Time
+	rt := chi.NewRouter()
+	h := func(f func(uuid.UUID, http.ResponseWriter, *http.Request)) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			u, _ := auth.UserFromContext(r.Context())
+			f(u, w, r)
+		}
+	}
+	rt.Get("/trips", h(la.trips))
+	rt.Get("/trips/{id}", h(wt.get))
+	rt.Put("/trips/{id}/name", h(wt.rename))
+	rt.Post("/trips", h(ot.create))
+	rt.Put("/trips/{id}", h(ot.update))
+	rt.Delete("/trips/{id}", h(ot.remove))
+	do := func(u uuid.UUID, method, path, body string) (int, string) {
+		c := auth.WithUser(ctx, u)
+		if !window.IsZero() {
+			c = histwin.With(c, histwin.W{Since: window})
+		}
+		rec := httptest.NewRecorder()
+		rt.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)).WithContext(c))
+		return rec.Code, rec.Body.String()
+	}
+	want := func(u uuid.UUID, method, path, body string, code int, says string) string {
+		t.Helper()
+		got, out := do(u, method, path, body)
+		if got != code || !strings.Contains(out, says) {
+			t.Fatalf("%s %s %s: %d %s, want %d with %q", method, path, body, got, out, code, says)
+		}
+		return out
+	}
+	idIn := func(out string) string {
+		var v struct {
+			ID string `json:"trip_id"`
+		}
+		_ = json.Unmarshal([]byte(out), &v)
+		return v.ID
+	}
+	list := func(u uuid.UUID) (out []string) {
+		t.Helper()
+		_, body := do(u, "GET", "/trips?from="+base.AddDate(0, 0, -2).Format("2006-01-02")+"&to="+base.AddDate(0, 0, 10).Format("2006-01-02"), "")
+		var v struct{ Trips []ledger.Trip }
+		if err := json.Unmarshal([]byte(body), &v); err != nil {
+			t.Fatal(err, body)
+		}
+		for _, tr := range v.Trips {
+			out = append(out, tr.Name)
+		}
+		return out
+	}
+	rows := func() (out string) {
+		t.Helper()
+		if err := pool.QueryRowContext(ctx, `SELECT (SELECT md5(string_agg(x::text, '|' ORDER BY x::text)) FROM drives x) || (SELECT md5(string_agg(x::text, '|' ORDER BY x::text)) FROM charges x)`).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	before := rows()
+
+	for _, c := range []struct{ body, says string }{
+		{`{`, "invalid json"},
+		{`{"title":"x","charge_ids":["c1"]}`, "at least one drive"},
+		{`{"title":"x","drive_ids":["d1","gone"]}`, "aren't in your history"},
+		{`{"title":"x","drive_ids":["gone"]}`, "aren't in your history"},
+		{`{"title":"x","drive_ids":["d1","other"]}`, "one vehicle"},
+		{`{"title":"` + strings.Repeat("x", 81) + `","drive_ids":["d1"]}`, "80 characters"},
+	} {
+		want(a, "POST", "/trips", c.body, 400, c.says)
+	}
+	id := idIn(want(a, "POST", "/trips", `{"title":" Two  days ","drive_ids":["d1","d2"],"charge_ids":["c1"]}`, 201, "own_"))
+	if got := list(a); !slices.Equal(got, []string{"Two days"}) {
+		t.Fatalf("listed: %q", got)
+	}
+	page := want(a, "GET", "/trips/"+id, "", 200, `"own":`)
+	var w wholeTripResponse
+	if err := json.Unmarshal([]byte(page), &w); err != nil || w.Trip.Name != "Two days" || w.Trip.Miles != 40 || len(w.Trip.DriveIDs) != 2 || len(w.Trip.ChargeIDs) != 1 {
+		t.Fatalf("page: %v %s", err, page)
+	}
+	// Another account sees none of it and can't touch it, and may group its own rows of the same ids.
+	want(b, "GET", "/trips/"+id, "", 404, "")
+	want(b, "PUT", "/trips/"+id, `{"title":"x","drive_ids":["d1"]}`, 404, "")
+	want(b, "DELETE", "/trips/"+id, "", 404, "")
+	want(b, "PUT", "/trips/"+id+"/name", `{"name":"x"}`, 404, "")
+	theirs := idIn(want(b, "POST", "/trips", `{"title":"Theirs","drive_ids":["d1"]}`, 201, "own_"))
+	// One own trip per activity, and the answer names the one that has it.
+	out := want(a, "POST", "/trips", `{"title":"y","drive_ids":["d2","d3"],"charge_ids":["c1"]}`, 409, `"in_another_trip"`)
+	var taken ownTripTaken
+	if err := json.Unmarshal([]byte(out), &taken); err != nil || taken.Trip == nil || taken.Trip.TripID != id || taken.Trip.Name != "Two days" || !slices.Equal(taken.DriveIDs, []string{"d2"}) || !slices.Equal(taken.ChargeIDs, []string{"c1"}) {
+		t.Fatalf("taken: %s", out)
+	}
+	// Changed: exactly the new set, and the drive let go is free again.
+	want(a, "PUT", "/trips/"+id, `{"title":"Longer","drive_ids":["d1","d3"],"charge_ids":["c1"]}`, 200, id)
+	if err := json.Unmarshal([]byte(want(a, "GET", "/trips/"+id, "", 200, `"gaps":true`)), &w); err != nil || !slices.Equal(w.Trip.DriveIDs, []string{"d1", "d3"}) || w.Trip.Name != "Longer" {
+		t.Fatalf("changed: %v %+v", err, w.Trip)
+	}
+	want(a, "PUT", "/trips/"+id+"/name", `{"name":"Renamed"}`, 200, "")
+	want(a, "GET", "/trips/"+id, "", 200, "Renamed")
+
+	// Two saves at once take a free activity once.
+	var wg sync.WaitGroup
+	codes := make([]int, 6)
+	for i := range codes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			codes[i], _ = do(a, "POST", "/trips", `{"title":"race","drive_ids":["d2"]}`)
+		}()
+	}
+	wg.Wait()
+	slices.Sort(codes)
+	if !slices.Equal(codes, []int{201, 409, 409, 409, 409, 409}) {
+		t.Fatalf("at once: %v", codes)
+	}
+
+	// Outside the history window it can't be opened, made or changed, but it can be deleted.
+	window = base.AddDate(0, 0, 2)
+	want(a, "GET", "/trips/"+id, "", 402, "outside_free_window")
+	want(a, "PUT", "/trips/"+id, `{"title":"x","drive_ids":["d3"]}`, 402, "outside_free_window")
+	want(b, "POST", "/trips", `{"title":"x","drive_ids":["d2"]}`, 402, "outside_free_window")
+	if got := list(a); len(got) != 0 {
+		t.Fatalf("listed outside the window: %q", got)
+	}
+	want(b, "DELETE", "/trips/"+theirs, "", 204, "")
+	window = time.Time{}
+
+	// Key off: as before this feature.
+	keys = []string{wholeTripKey}
+	want(a, "GET", "/trips/"+id, "", 404, "")
+	if got := list(a); len(got) != 0 {
+		t.Fatalf("listed with the key off: %q", got)
+	}
+	keys = []string{wholeTripKey, ownTripsKey}
+
+	want(a, "DELETE", "/trips/"+id, "", 204, "")
+	want(a, "DELETE", "/trips/"+id, "", 404, "")
+	want(a, "GET", "/trips/"+id, "", 404, "")
+	if got := list(a); !slices.Equal(got, []string{"race"}) {
+		t.Fatalf("after the delete: %q", got)
+	}
+	if rows() != before {
+		t.Error("a drive or charge changed")
+	}
+
+	// The account goes, and its trips with it.
+	if _, err := pool.ExecContext(ctx, `DELETE FROM users WHERE id = $1`, a); err != nil {
+		t.Fatal(err)
+	}
+	var left sql.NullInt64
+	if err := pool.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM own_trips) + (SELECT count(*) FROM own_trip_items)`).Scan(&left); err != nil || left.Int64 != 0 {
+		t.Fatalf("rows left: %v %v", left, err)
+	}
+}

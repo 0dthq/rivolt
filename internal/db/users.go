@@ -529,6 +529,7 @@ func OldestHistory(ctx context.Context, d *sql.DB, uid uuid.UUID) (time.Time, er
 		`(SELECT min(` + cappedBackupAt + `) FROM charges_capped_backup WHERE user_id = $1)`,
 		`(SELECT min(started_at) FROM trip_plan_links WHERE user_id = $1)`,
 		`(SELECT min(started_at) FROM trip_names WHERE user_id = $1)`,
+		`(SELECT min(started_at) FROM own_trip_items WHERE user_id = $1)`,
 		`(SELECT min(created_at) FROM push_notifications WHERE user_id = $1)`,
 		`(SELECT min(episode_started_at) FROM left_open_alerts WHERE user_id = $1)`,
 	}
@@ -559,6 +560,10 @@ func DeleteUserHistoryBefore(ctx context.Context, d *sql.DB, uid uuid.UUID, cuto
 		`DELETE FROM charges_capped_backup WHERE user_id = $1 AND ` + cappedBackupAt + ` < $2`,
 		`DELETE FROM trip_plan_links WHERE user_id = $1 AND started_at < $2`,
 		`DELETE FROM trip_names WHERE user_id = $1 AND started_at < $2`,
+		// A road trip the user put together loses the activities that go; one with none left goes too, whatever the cutoff ($2 is only named
+		// because every statement here is run with both arguments).
+		`DELETE FROM own_trip_items WHERE user_id = $1 AND started_at < $2`,
+		`DELETE FROM own_trips t WHERE t.user_id = $1 AND $2::timestamptz IS NOT NULL AND NOT EXISTS (SELECT 1 FROM own_trip_items i WHERE i.user_id = t.user_id AND i.trip_id = t.id)`,
 		`DELETE FROM push_notifications WHERE user_id = $1 AND created_at < $2`,
 		`DELETE FROM left_open_alerts WHERE user_id = $1 AND episode_started_at < $2`,
 	} {

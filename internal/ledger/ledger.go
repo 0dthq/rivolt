@@ -1047,6 +1047,8 @@ type Input struct {
 	Drives  []Drive
 	Config  Config
 	Now     time.Time
+	// Own are the user's own road trips near the loaded rows; only the trip builders read them.
+	Own []OwnTrip
 }
 
 // Build produces the statement for p. withReceipts=false yields the

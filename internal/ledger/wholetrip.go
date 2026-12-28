@@ -52,6 +52,10 @@ type WholeTrip struct {
 	Days       []TripDay         `json:"days"`
 	Insights   []TripInsight     `json:"insights"`
 	Trouble    []ChargingTrouble `json:"trouble"`
+	// Own is set for a trip the user put together (owntrips.go).
+	Own *OwnTripInfo `json:"own,omitempty"`
+	// ReplacedBy is the user's own trip that has activities of this automatic one: the lists show that one.
+	ReplacedBy *OwnTripRef `json:"replaced_by,omitempty"`
 }
 
 // TripDay is one calendar day (in the request's zone) of the outing; a drive or charge belongs to the day it started.
@@ -139,13 +143,13 @@ func BuildWholeTrip(in Input, tripID string, loc *time.Location) (WholeTrip, boo
 		}
 		w := WholeTrip{Version: Version, TZ: loc.String(), Currency: in.Config.Currency, Trip: t, InProgress: outingLive(o, in),
 			Directions: directionsOf(o, in.Config.Home, outingLive(o, in)), Insights: []TripInsight{}}
-		w.Days = tripDays(o, in.Config, loc)
+		w.Days = tripDays(o, in.Config, loc, nil)
 		for _, d := range w.Days {
 			w.ChargingMin += d.ChargingMin
 			w.FastMin += d.FastMin
 		}
 		w.Trouble = troubleOf(o, in.Config, loc)
-		if i, ok := parkedLoss(o); ok {
+		if i, ok := parkedLoss(o, nil); ok {
 			w.Insights = append(w.Insights, i)
 		}
 		w.Insights = append(w.Insights, missingCost(o, in.Config)...)
@@ -154,14 +158,17 @@ func BuildWholeTrip(in Input, tripID string, loc *time.Location) (WholeTrip, boo
 	return WholeTrip{}, false
 }
 
-func tripDays(o []tripEvent, cfg Config, loc *time.Location) []TripDay {
+// broken (nil: never) says for an event that the truck did something before it that isn't in o: the days before it are then not known to be quiet.
+func tripDays(o []tripEvent, cfg Config, loc *time.Location, broken []bool) []TripDay {
 	var out []TripDay
+	unknown := map[string]bool{}
 	at := map[string]int{}
 	milesWithEnergy := map[string]float64{}
-	for _, e := range o {
+	for n, e := range o {
 		key := e.start.In(loc).Format("2006-01-02")
 		i, ok := at[key]
 		if !ok {
+			unknown[key] = broken != nil && broken[n]
 			i = len(out)
 			at[key] = i
 			out = append(out, TripDay{Date: key, DriveIDs: []string{}, ChargeIDs: []string{}})
@@ -206,7 +213,7 @@ func tripDays(o []tripEvent, cfg Config, loc *time.Location) []TripDay {
 			}
 		}
 	}
-	out = fillDays(out)
+	out = fillDays(out, unknown)
 	for i := range out {
 		d := &out[i]
 		if d.KWhUsed > 0 && milesWithEnergy[d.Date] > 0 {
@@ -219,12 +226,13 @@ func tripDays(o []tripEvent, cfg Config, loc *time.Location) []TripDay {
 	return out
 }
 
-// fillDays adds the days between the first and the last on which nothing started, so a stay reads as the days it was.
-func fillDays(days []TripDay) []TripDay {
+// fillDays adds the days between the first and the last on which nothing started, so a stay reads as the days it was; not
+// the days before one in unknown.
+func fillDays(days []TripDay, unknown map[string]bool) []TripDay {
 	sort.Slice(days, func(i, j int) bool { return days[i].Date < days[j].Date })
 	var out []TripDay
 	for _, d := range days {
-		for len(out) > 0 {
+		for len(out) > 0 && !unknown[d.Date] {
 			prev, err := time.Parse("2006-01-02", out[len(out)-1].Date)
 			next := prev.AddDate(0, 0, 1).Format("2006-01-02")
 			if err != nil || next >= d.Date {
@@ -293,12 +301,13 @@ func directionsOf(o []tripEvent, home *LatLon, live bool) map[string]string {
 
 // parkedLoss adds up the charge lost between one recorded event's end and the next one's start. A park where the charge rose (a charge that
 // wasn't recorded) or has no reading on a side is left out, and so is one whose two ends aren't the same place: a drive is missing there.
-func parkedLoss(o []tripEvent) (TripInsight, bool) {
+// broken is as in tripDays: a park with something else in it isn't one.
+func parkedLoss(o []tripEvent, broken []bool) (TripInsight, bool) {
 	pts, hours := 0.0, 0.0
 	for i := 1; i < len(o); i++ {
 		gap := o[i].start.Sub(o[i-1].end)
 		a, b := endSoC(o[i-1]), startSoC(o[i])
-		if gap < parkedMin || a == nil || b == nil || *b >= *a || !samePlace(o[i-1], o[i]) {
+		if broken != nil && broken[i] || gap < parkedMin || a == nil || b == nil || *b >= *a || !samePlace(o[i-1], o[i]) {
 			continue
 		}
 		pts += *a - *b

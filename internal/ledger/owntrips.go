@@ -1,0 +1,352 @@
+package ledger
+
+import (
+	"sort"
+	"time"
+)
+
+// Own road trips: a set of drives and charges the user picked. The set is stored (internal/api/own_trips.go); everything shown about it is worked
+// out here on every read, from the same effective rows as the automatic trips. A set needn't be continuous, so nothing here speaks about the time
+// between two picked activities unless the truck did nothing else in it.
+
+const (
+	KindDrive  = "drive"
+	KindCharge = "charge"
+	// OwnTripPrefix starts an own trip's id, as "trip_" starts an automatic one's.
+	OwnTripPrefix = "own_"
+	// OwnTripPad is how much is loaded around an own trip's activities, so a charging stop at either end is seen whole.
+	OwnTripPad = 24 * time.Hour
+)
+
+// OwnItem is one picked activity: its id, and the stretch it covered when it was picked. A row that was since merged, split, rebuilt or imported
+// again under another id is found by that stretch.
+type OwnItem struct {
+	Kind      string    `json:"kind"`
+	ID        string    `json:"id"`
+	StartedAt time.Time `json:"started_at"`
+	EndedAt   time.Time `json:"ended_at"`
+}
+
+// OwnTrip is a stored own road trip.
+type OwnTrip struct {
+	ID        string    `json:"id"` // without OwnTripPrefix
+	VehicleID string    `json:"vehicle_id"`
+	Title     string    `json:"title"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Items     []OwnItem `json:"items"`
+}
+
+// Span is the time the picked activities covered when they were picked.
+func (t OwnTrip) Span() (from, to time.Time) {
+	for i, it := range t.Items {
+		if i == 0 || it.StartedAt.Before(from) {
+			from = it.StartedAt
+		}
+		if it.EndedAt.After(to) {
+			to = it.EndedAt
+		}
+	}
+	return from, to
+}
+
+// OwnTripRef names an own trip.
+type OwnTripRef struct {
+	TripID    string    `json:"trip_id"`
+	Name      string    `json:"name,omitempty"`
+	StartedAt time.Time `json:"started_at"`
+	EndedAt   time.Time `json:"ended_at"`
+}
+
+func (t OwnTrip) ref() OwnTripRef {
+	from, to := t.Span()
+	return OwnTripRef{TripID: OwnTripPrefix + t.ID, Name: t.Title, StartedAt: from.UTC(), EndedAt: to.UTC()}
+}
+
+// OwnTripInfo is what only an own trip has to say about itself.
+type OwnTripInfo struct {
+	// MissingDrives and MissingCharges are picked activities that are no longer in the history.
+	MissingDrives  int `json:"missing_drives"`
+	MissingCharges int `json:"missing_charges"`
+	// Gaps: the truck did something between the picked activities that isn't in the trip.
+	Gaps bool `json:"gaps"`
+}
+
+func eventKey(e tripEvent) string {
+	if e.drive != nil {
+		return KindDrive + ":" + e.drive.ID
+	}
+	return KindCharge + ":" + e.charge.ID
+}
+
+// ownIndex is which of today's rows belong to which own trip.
+type ownIndex struct {
+	trips   []OwnTrip
+	byVeh   map[string][]tripEvent
+	owner   map[string]int // eventKey -> index in trips
+	missing []OwnTripInfo  // per trip; Gaps is set by whoever looks at one trip
+}
+
+type vehicleKind struct{ vehicle, kind string }
+
+// indexOwn finds the rows each picked activity stands for now: the row with its id (or the one that row is a duplicate of), and every row of the
+// same kind whose time is mostly inside the picked stretch, or covers most of it. A row two trips claim goes to the one that picked it by id, then
+// to the one covering more of it, then to the older trip.
+func indexOwn(in Input) ownIndex {
+	_, byVeh, dup := eventsByVehicle(in)
+	x := ownIndex{trips: in.Own, byVeh: byVeh, owner: map[string]int{}, missing: make([]OwnTripInfo, len(in.Own))}
+	if len(in.Own) == 0 {
+		return x
+	}
+	rows := map[vehicleKind][]tripEvent{}
+	at := map[string]tripEvent{}
+	for v, evs := range byVeh {
+		for _, e := range evs {
+			k := vehicleKind{v, KindCharge}
+			if e.drive != nil {
+				k.kind = KindDrive
+			}
+			rows[k] = append(rows[k], e)
+			at[v+"/"+eventKey(e)] = e
+		}
+	}
+	type claim struct {
+		byID bool
+		d    time.Duration
+	}
+	best := map[string]claim{}
+	take := func(trip int, e tripEvent, c claim) {
+		k := eventKey(e)
+		if b, ok := best[k]; ok && (b.byID && !c.byID || b.byID == c.byID && b.d >= c.d) {
+			return
+		}
+		best[k], x.owner[k] = c, trip
+	}
+	for i, t := range in.Own {
+		for _, it := range t.Items {
+			found := false
+			id := it.ID
+			if w := dup[it.Kind+":"+id]; w != "" {
+				id = w
+			}
+			if e, ok := at[t.VehicleID+"/"+it.Kind+":"+id]; ok {
+				found = true
+				take(i, e, claim{byID: true, d: overlap(e, it)})
+			}
+			// Rows of one kind never overlap each other, so their ends are in order too.
+			rs := rows[vehicleKind{t.VehicleID, it.Kind}]
+			for j := sort.Search(len(rs), func(j int) bool { return rs[j].end.After(it.StartedAt) }); j < len(rs) && rs[j].start.Before(it.EndedAt); j++ {
+				d := overlap(rs[j], it)
+				if d > 0 && (2*d > it.EndedAt.Sub(it.StartedAt) || 2*d > rs[j].end.Sub(rs[j].start)) {
+					found = true
+					take(i, rs[j], claim{d: d})
+				}
+			}
+			switch {
+			case found:
+			case it.Kind == KindDrive:
+				x.missing[i].MissingDrives++
+			default:
+				x.missing[i].MissingCharges++
+			}
+		}
+	}
+	return x
+}
+
+func overlap(e tripEvent, it OwnItem) time.Duration {
+	from, to := e.start, e.end
+	if it.StartedAt.After(from) {
+		from = it.StartedAt
+	}
+	if it.EndedAt.Before(to) {
+		to = it.EndedAt
+	}
+	return max(0, to.Sub(from))
+}
+
+// events are the trip's rows in time order. broken[i]: the truck did something that isn't in the trip between events i-1 and i.
+func (x ownIndex) events(i int) (evs []tripEvent, broken []bool) {
+	other := false
+	for _, e := range x.byVeh[x.trips[i].VehicleID] {
+		if o, ok := x.owner[eventKey(e)]; !ok || o != i {
+			other = true
+			continue
+		}
+		evs, broken = append(evs, e), append(broken, other && len(evs) > 0)
+		other = false
+	}
+	return evs, broken
+}
+
+// trip sums up an own trip. With none of its activities left it still has its title and dates, so it can be found and deleted.
+func (x ownIndex) trip(i int, evs []tripEvent, cfg Config) Trip {
+	t, _, _ := sumTrip(evs, cfg)
+	o := x.trips[i]
+	if len(evs) == 0 {
+		from, to := o.Span()
+		t.StartedAt, t.EndedAt = from.UTC(), to.UTC()
+	}
+	t.TripID, t.VehicleID, t.Name, t.Own = OwnTripPrefix+o.ID, o.VehicleID, o.Title, true
+	return t
+}
+
+// of is the first own trip that has one of these activities.
+func (x ownIndex) of(evs []tripEvent) (int, bool) {
+	for _, e := range evs {
+		if i, ok := x.owner[eventKey(e)]; ok {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// BuildOwnTrip describes the own trip with this id (OwnTripPrefix included), as BuildWholeTrip does an automatic one. in.Own holds it and every
+// other own trip near it; the rows are loaded with OwnTripPad around it.
+func BuildOwnTrip(in Input, tripID string, loc *time.Location) (WholeTrip, bool) {
+	if loc == nil {
+		loc = time.UTC
+	}
+	x := indexOwn(in)
+	for i, o := range x.trips {
+		if OwnTripPrefix+o.ID != tripID {
+			continue
+		}
+		evs, broken := x.events(i)
+		info := x.missing[i]
+		for _, b := range broken {
+			info.Gaps = info.Gaps || b
+		}
+		w := WholeTrip{Version: Version, TZ: loc.String(), Currency: in.Config.Currency, Trip: x.trip(i, evs, in.Config), Own: &info,
+			Directions: ownDirections(evs, in.Config.Home, info), Days: tripDays(evs, in.Config, loc, broken), Insights: []TripInsight{}, Trouble: []ChargingTrouble{}}
+		if w.Days == nil {
+			w.Days = []TripDay{}
+		}
+		for _, e := range evs {
+			// The set doesn't grow by itself: only a charge still running makes its figures "so far".
+			w.InProgress = w.InProgress || e.charge != nil && isOpen(e.charge.FinalState)
+		}
+		for _, d := range w.Days {
+			w.ChargingMin += d.ChargingMin
+			w.FastMin += d.FastMin
+		}
+		// Told from everything that happened at the stop, and only when all of it is in the trip: "nothing worked" must not come from a
+		// charge that was left out.
+		for _, t := range troubleOf(x.byVeh[o.VehicleID], in.Config, loc) {
+			ids := t.ChargeIDs
+			if t.Worked != nil {
+				ids = append(append([]string{}, ids...), t.Worked.ChargeID)
+			}
+			all := true
+			for _, id := range ids {
+				j, ok := x.owner[KindCharge+":"+id]
+				all = all && ok && j == i
+			}
+			if all {
+				w.Trouble = append(w.Trouble, t)
+			}
+		}
+		if p, ok := parkedLoss(evs, broken); ok {
+			w.Insights = append(w.Insights, p)
+		}
+		w.Insights = append(w.Insights, missingCost(evs, in.Config)...)
+		return w, true
+	}
+	return WholeTrip{}, false
+}
+
+// ownDirections are the way there and back, told only for a set that is one whole outing: it begins at home and nothing in it is missing or left out.
+// One that doesn't end at home is read like a trip still under way.
+func ownDirections(evs []tripEvent, home *LatLon, info OwnTripInfo) map[string]string {
+	ds := outingDrives(evs)
+	if len(ds) == 0 || info.Gaps || info.MissingDrives > 0 || !isHomePoint(ds[0].StartLat, ds[0].StartLon, home) {
+		return map[string]string{}
+	}
+	last := ds[len(ds)-1]
+	return directionsOf(evs, home, !isHomePoint(last.EndLat, last.EndLon, home))
+}
+
+// OwnTripOf is the own trip that has any of an automatic trip's activities: while it exists, that one is listed instead.
+func OwnTripOf(in Input, t Trip) *OwnTripRef {
+	x := indexOwn(in)
+	keys := make([]string, 0, len(t.DriveIDs)+len(t.ChargeIDs))
+	for _, id := range t.DriveIDs {
+		keys = append(keys, KindDrive+":"+id)
+	}
+	for _, id := range t.ChargeIDs {
+		keys = append(keys, KindCharge+":"+id)
+	}
+	for _, k := range keys {
+		if i, ok := x.owner[k]; ok {
+			r := x.trips[i].ref()
+			return &r
+		}
+	}
+	return nil
+}
+
+// OwnPick is a choice of activities checked against the history.
+type OwnPick struct {
+	VehicleID string
+	Items     []OwnItem
+	// Unknown are ids with no drive or charge behind them.
+	Unknown []string
+	// Vehicles is how many trucks the choice spans.
+	Vehicles int
+	// Taken are the picked activities that belong to another own trip (in.Own), and TakenBy the first such trip.
+	Taken   []OwnItem
+	TakenBy *OwnTripRef
+}
+
+// PickOwn turns picked ids into what is stored. A duplicate stands for the row it duplicates. in.Own must not hold the trip being changed.
+func PickOwn(in Input, driveIDs, chargeIDs []string) OwnPick {
+	_, byVeh, dup := eventsByVehicle(in)
+	x := indexOwn(in)
+	want := map[string]bool{}
+	for _, l := range []struct {
+		kind string
+		ids  []string
+	}{{KindDrive, driveIDs}, {KindCharge, chargeIDs}} {
+		for _, id := range l.ids {
+			if w := dup[l.kind+":"+id]; w != "" {
+				id = w
+			}
+			want[l.kind+":"+id] = true
+		}
+	}
+	var p OwnPick
+	for v, evs := range byVeh {
+		n := 0
+		for _, e := range evs {
+			k := eventKey(e)
+			if !want[k] {
+				continue
+			}
+			n++
+			delete(want, k)
+			it := OwnItem{Kind: KindCharge, StartedAt: e.start.UTC(), EndedAt: e.end.UTC()}
+			if e.drive != nil {
+				it.Kind, it.ID = KindDrive, e.drive.ID
+			} else {
+				it.ID = e.charge.ID
+			}
+			p.Items = append(p.Items, it)
+			if i, ok := x.owner[k]; ok {
+				p.Taken = append(p.Taken, it)
+				if p.TakenBy == nil {
+					r := x.trips[i].ref()
+					p.TakenBy = &r
+				}
+			}
+		}
+		if n > 0 {
+			p.Vehicles++
+			p.VehicleID = v
+		}
+	}
+	for k := range want {
+		p.Unknown = append(p.Unknown, k)
+	}
+	sort.Strings(p.Unknown)
+	return p
+}

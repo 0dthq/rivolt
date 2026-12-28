@@ -99,7 +99,12 @@ func (a *wholeTripAPI) card(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 		home = &tripshare.Circle{Lat: h.Lat, Lon: h.Lon, RadiusM: rivian.HomeRadiusM}
 	}
 	// One radius for the trip, so asking again never gives a shorter cut.
-	cut := postcardCut(uid.String(), t.Trip.TripID)
+	cutKey := t.Trip.TripID
+	if t.Trip.Own && len(t.Trip.DriveIDs) > 0 {
+		// The automatic trip's radius: grouping the same drives again must not give a second, shorter cut.
+		cutKey = "trip_" + t.Trip.DriveIDs[0]
+	}
+	cut := postcardCut(uid.String(), cutKey)
 	out := tripCard{Version: 1, Stops: []tripCardStop{}, Segments: tripshare.TrimTrip(lines, private, home, cut)}
 	if out.Segments == nil {
 		out.Segments = []string{}
