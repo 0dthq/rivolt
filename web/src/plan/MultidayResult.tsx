@@ -14,6 +14,7 @@ import { formatDistance, usePreferences } from "../lib/preferences";
 import { wholeDistance } from "./units";
 import { FarFutureNote } from "./FarFutureNote";
 import { replanFromWords } from "./plannerHelpers";
+import { backupStart } from "./replan";
 
 // LONG_DAY_THRESHOLD_MI / LONG_DAY_THRESHOLD_HR drive the "long day"
 // chip on each day card. Picked from the road-trip rule of thumb that
@@ -29,11 +30,12 @@ export type StayChoice = { hookup?: HookupId; kw: number; campground?: boolean }
 
 const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
 // OvernightRow is the night between two days: where, when you get in, and what
-// the charger adds. The next day's card starts from it.
-export function OvernightRow({ day, stay, needsAdapter }: { day: TripPlanMultidayDay; stay?: StayChoice; needsAdapter: boolean }) {
+// the charger adds. The next day's card starts from it. failedFor is the backup that day starts from when the charger here failed.
+export function OvernightRow({ day, stay, needsAdapter, failedFor }: { day: TripPlanMultidayDay; stay?: StayChoice; needsAdapter: boolean; failedFor?: string }) {
   const { distanceUnit } = usePreferences();
   const o = day.overnight;
   if (!o) return null;
@@ -54,7 +56,9 @@ export function OvernightRow({ day, stay, needsAdapter }: { day: TripPlanMultida
           Arrive about {fmtTime(day.arrive_at)} at {day.arrival_soc.toFixed(0)}%. Parked about {o.parked_hours.toFixed(0)} h.
         </div>
         <div className="text-neutral-400">
-          {kw > 0 ? (
+          {failedFor ? (
+            <span data-overnight-failed className="text-amber-400">You said the charger here did not work. Day {day.index + 1} starts at {failedFor}.</span>
+          ) : kw > 0 ? (
             <>
               Charging at {kw} kW adds about {o.added_kwh.toFixed(0)} kWh → leave at{" "}
               <span className="font-mono text-emerald-400">{o.post_charge_soc_pct.toFixed(0)}%</span>
@@ -64,7 +68,7 @@ export function OvernightRow({ day, stay, needsAdapter }: { day: TripPlanMultida
             <>No charger overnight. Leave at {day.arrival_soc.toFixed(0)}%.</>
           )}
         </div>
-        {day.overnight_backup && kw > 0 && (
+        {day.overnight_backup && kw > 0 && !failedFor && (
           <div data-overnight-backup className="text-xs text-amber-400">{overnightBackupLine(day.overnight_backup, (km) => formatDistance(km, distanceUnit), needsAdapter)}</div>
         )}
       </div>
@@ -84,6 +88,7 @@ export function MultidayResult({
   onAddOvernight,
   stays,
   needsAdapter = true,
+  hasAdapter,
   replan,
   dayAction,
 }: {
@@ -96,8 +101,9 @@ export function MultidayResult({
   stays?: Record<string, StayChoice>;
   // Whether the truck needs an adapter at a Tesla connector (vehicleNeedsTeslaAdapter).
   needsAdapter?: boolean;
-  // Set when the days from `fromDay` on were planned from the truck's position.
-  replan?: { fromDay: number; position: FromPosition; mid: boolean };
+  hasAdapter?: boolean;
+  // Set when the days from `fromDay` on were planned from the truck's position, or from the place `from` says.
+  replan?: { fromDay: number; position?: FromPosition; mid: boolean; from?: string };
   // Drawn at the end of each day that has a route, with the names of its two ends.
   dayAction?: (day: TripPlanMultidayDay) => React.ReactNode;
 }) {
@@ -122,7 +128,7 @@ export function MultidayResult({
       </dl>
       {replan && (
         <p data-replan-note className="mb-3 rounded-md border border-emerald-900/50 bg-emerald-950/20 px-3 py-2 text-sm text-neutral-200">
-          Re-planned from day {replan.fromDay}: {replanFromWords(replan.position)}. Your saved plan is unchanged until you update it.
+          Re-planned from day {replan.fromDay}: {replan.from ?? (replan.position ? replanFromWords(replan.position) : "")}. Your saved plan is unchanged until you update it.
         </p>
       )}
       {response.far_future && (
@@ -157,7 +163,10 @@ export function MultidayResult({
           // Per-day origin label = previous day's overnight name, or
           // the trip origin on Day 1. Destination label = this day's
           // overnight name, or the trip destination on the last day.
-          const dayOrigin = replan?.mid && d.index === replan.fromDay
+          const from = backupStart(response.days[i - 1], d);
+          const dayOrigin = from
+            ? capital(from.name)
+            : replan?.mid && d.index === replan.fromDay
             ? "Your truck"
             : i === 0
             ? (originLabel || "Origin")
@@ -196,6 +205,11 @@ export function MultidayResult({
                     {d.arrive_at && ` · arrive about ${fmtTime(d.arrive_at)} at ${d.arrival_soc.toFixed(0)}%`}
                   </div>
                 </div>
+                {from && (
+                  <p data-from-backup className="mb-2 text-xs text-amber-400">
+                    Drive to {from.name} and charge to {d.departure_soc.toFixed(0)}% first. This day doesn&apos;t count that drive or charge.
+                  </p>
+                )}
                 {d.soc_below_limit && !shortM && (
                   <p className="mb-2 text-xs text-rose-300">The battery gets very low on this day.</p>
                 )}
@@ -242,8 +256,8 @@ export function MultidayResult({
                 )}
                 {r && dayAction?.(d)}
               </div>
-              {r && !d.overnight && <OvernightSuggestions route={r} day={d.index} onUse={onAddOvernight} />}
-              <OvernightRow day={d} stay={d.overnight?.name ? stays?.[d.overnight.name] : undefined} needsAdapter={needsAdapter} />
+              {r && !d.overnight && <OvernightSuggestions route={r} day={d.index} onUse={onAddOvernight} needsAdapter={needsAdapter} hasAdapter={hasAdapter} />}
+              <OvernightRow day={d} stay={d.overnight?.name ? stays?.[d.overnight.name] : undefined} needsAdapter={needsAdapter} failedFor={response.days[i + 1] ? backupStart(d, response.days[i + 1])?.name : undefined} />
             </div>
           );
         })}

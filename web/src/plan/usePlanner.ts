@@ -1,10 +1,11 @@
+import { requestAfter } from "./replan";
 import { DEFAULT_OVERNIGHT_KW, hookupById } from "./hookups";
 import { noRoutePrefs, routePrefsFromInputs, routePrefsWire, type RoutePrefs } from "./routePrefs";
 import { buildDays, stopKey, type OvernightOptions } from "./days";
 import { useEffect, useRef, useState } from "react";
 import { formatRouteSummary, useRouteBarState } from "./routeBar";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { backend, isSavedMultiday, type FromPosition, type PlannerFavorite, type SavedMultidayPlan, type SavedTrip, type TripAdvice, type TripPlan, type TripPlanMultidayRequest, type TripPlanMultidayResponse } from "../lib/api";
+import { backend, isSavedMultiday, vehicleNeedsTeslaAdapter, type FromPosition, type PlannerFavorite, type SavedMultidayPlan, type SavedTrip, type TripAdvice, type TripPlan, type TripPlanMultidayRequest, type TripPlanMultidayResponse } from "../lib/api";
 import { useAIEnabled } from "../lib/config";
 import { track } from "../lib/track";
 import { inDemo } from "../lib/demo";
@@ -346,7 +347,7 @@ export function usePlanner() {
   // The request behind the multi-day answer on screen, kept so a save can store it with the days.
   const lastMultidayRequest = useRef<TripPlanMultidayRequest | undefined>(undefined);
   // A saved multi-day trip opened from the list: shown as it was saved, until a new plan replaces it.
-  const [multidaySnapshot, setMultidaySnapshot] = useState<{ response: TripPlanMultidayResponse; name: string; updatedAt: string; replan?: { fromDay: number; position: FromPosition; mid: boolean } } | null>(null);
+  const [multidaySnapshot, setMultidaySnapshot] = useState<{ response: TripPlanMultidayResponse; name: string; updatedAt: string; replan?: { fromDay: number; position?: FromPosition; mid: boolean; from?: string } } | null>(null);
   // The multi-day request the form describes now (null until it has a start and an end).
   const buildMultidayRequest = (): TripPlanMultidayRequest | null => {
     if (!origin || !destination) return null;
@@ -363,6 +364,7 @@ export function usePlanner() {
       tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
       drive_mode: driveMode || undefined,
       has_adapter: hasAdapter,
+      tesla_ok: hasAdapter || !vehicleNeedsTeslaAdapter(profileQuery.data, firstVehicle?.model_year),
       route_preferences: routePrefsWire(routePrefs),
       target_arrival_soc_percent: target,
       origin: { lat: origin.lat, lon: origin.lon, label: origin.label },
@@ -671,6 +673,11 @@ export function usePlanner() {
     loadedSnapshot,
     multiday,
     multidaySnapshot,
+    // After a re-plan the request to save, and to re-plan from next time, has the stops that were sent.
+    noteReplan: (fromDay: number, sent: TripPlanMultidayRequest) => {
+      const was = lastMultidayRequest.current ?? buildMultidayRequest();
+      if (was) lastMultidayRequest.current = requestAfter(was, fromDay, sent);
+    },
     replanBase: () => lastMultidayRequest.current ?? buildMultidayRequest(),
     setMultidaySnapshot,
     setLoadedSnapshot,

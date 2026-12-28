@@ -1956,7 +1956,9 @@ func New(d Deps) http.Handler {
 			// Where to sleep: hotels with a listed Level 2 charger near the
 			// day's drive budget. Archive-only, no Rivian call.
 			if d.ChargersArchive != nil {
-				r.With(requireTripPlannerEnabledMW(d.Flags), proOnlyMiddleware(d.Entitlements), ls.user("trips-overnight", tripsOvernightPerMin).Middleware).Post("/trips/overnight-candidates", handleOvernightCandidates(d.ChargersArchive, d.pathRouter(), d.lodgingSource()))
+				r.With(requireTripPlannerEnabledMW(d.Flags), proOnlyMiddleware(d.Entitlements), ls.user("trips-overnight", tripsOvernightPerMin).Middleware).Post("/trips/overnight-candidates", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+					handleOvernightCandidates(d.ChargersArchive, d.pathRouter(), d.lodgingSource(), func() bool { return designPreviewOn(d, hotelBackupKey) })(w, r.WithContext(withOwnCharges(r.Context(), d, uid)))
+				}))
 			}
 			// The no-commit "what if" preview of a via edit: our own Valhalla only, no Rivian call, nothing stored (trip_whatif.go).
 			r.With(requireTripPlannerEnabledMW(d.Flags), plannerProMiddleware(d.Entitlements), ls.user("trips-what-if", tripsWhatIfPerMin).Middleware).Post("/trips/what-if", handleTripWhatIf(d.geometryRouter(), d.Metrics))
@@ -2069,7 +2071,7 @@ func New(d Deps) http.Handler {
 			// Lives here so it inherits the 5-minute timeout — three
 			// legs at ~10s each blow the timed-group's 30s budget.
 			r.With(requireTripPlannerEnabledMW(d.Flags), plannerProMiddleware(d.Entitlements), multidayProMiddleware(d.Entitlements)).Post("/trips/plan-multiday", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
-				handleTripPlanMultiday(withLegCache(d, uid, clientFor(d, uid)), monitorFor(d, uid), d.DB, uid, d.SettingsMgr, d.Settings.For(uid), d.WeatherClient, d.WeatherCache)(w, r.WithContext(withOvernightBackup(withPlanRadar(withPlanRadarPlan(withPlanElevation(withPlanGeometry(withPlanOwnRates(r.Context(), ownRatesFor(d, uid)), d.geometryRouter(), d.Metrics), d.PlanElevation), d.Entitlements.Pro(r.Context(), uid)), d.PlanRadar), overnightBackupFor(d))))
+				handleTripPlanMultiday(withLegCache(d, uid, clientFor(d, uid)), monitorFor(d, uid), d.DB, uid, d.SettingsMgr, d.Settings.For(uid), d.WeatherClient, d.WeatherCache)(w, r.WithContext(withOvernightBackup(withPlanRadar(withPlanRadarPlan(withPlanElevation(withPlanGeometry(withPlanOwnRates(withOwnCharges(r.Context(), d, uid), ownRatesFor(d, uid)), d.geometryRouter(), d.Metrics), d.PlanElevation), d.Entitlements.Pro(r.Context(), uid)), d.PlanRadar), overnightBackupFor(d))))
 			}))
 		})
 

@@ -70,6 +70,8 @@ type tripPlanMultidayRequest struct {
 	OriginFromVehicle  bool                 `json:"origin_from_vehicle"`
 	Days               []tripPlanDayRequest `json:"days"`
 	MaxOvernightSoCPct float64              `json:"max_overnight_soc_pct"`
+	// TeslaOK false says the truck can't charge at a Tesla connector (no NACS port, no adapter), for the overnight backup. Omitted: it can.
+	TeslaOK *bool `json:"tesla_ok,omitempty"`
 
 	// Legacy shape.
 	Destination tripPoint                   `json:"destination"`
@@ -191,7 +193,7 @@ type tripPlanMultidayDay struct {
 	// ElevationProfile is that day's own terrain profile, same rules as on the single-day response.
 	ElevationProfile *elevationProfileDTO      `json:"elevation_profile,omitempty"`
 	Costs            []tripadvice.CostEstimate `json:"costs,omitempty"`
-	// OvernightBackup is set on a night the plan charges on (design key whole_trip); see addOvernightBackups.
+	// OvernightBackup is set on a night the plan charges on (design key whole_trip or hotel_backup); see addOvernightBackups.
 	OvernightBackup *overnightBackup `json:"overnight_backup,omitempty"`
 }
 
@@ -353,6 +355,20 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			return adj.FinalArrivalSoC, true
 		}
 
+		noTesla := req.TeslaOK != nil && !*req.TeslaOK
+		find, _ := r.Context().Value(overnightBackupKey{}).(backupFinder)
+		find = onceEach(find)
+		// Only for a page that says what the truck can plug into: it also shows why the plan charges more. needPct is 0 without hotel_backup.
+		if find != nil && req.TeslaOK != nil {
+			mreq.ArrivalFloor = func(ctx context.Context, day int, end tripmultiday.Waypoint, plan *rivian.TripPlan) float64 {
+				b, err := find(ctx, end.Latitude, end.Longitude, noTesla)
+				if err != nil {
+					return 0
+				}
+				return b.needPct(plan, extras[day].adj, noTesla) - 0.5 // it is judged in whole percents
+			}
+		}
+
 		plannerStart := time.Now()
 		out, err := tripmultiday.Plan(r.Context(), planner, mreq)
 		observePlanStage(r.Context(), "planner", plannerStart)
@@ -416,7 +432,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				addLegRadar(radarCtx, day.WeatherAdjustment, day.Day.Plan)
 			}
 		}
-		addOvernightBackups(r.Context(), resp.Days)
+		addOvernightBackups(r.Context(), find, resp.Days, noTesla)
 		if out.FailedDay > 0 {
 			resp.FailedDay, resp.Error = out.FailedDay, out.Error
 			if out.FailedErr != nil {

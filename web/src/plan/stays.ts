@@ -1,6 +1,8 @@
 // Campgrounds from Recreation.gov (RIDB): what to say about one, and the only links we draw from the data.
 import type { HookupId } from "./hookups";
 import type { POI } from "../lib/poi";
+import type { OvernightBackup, OwnFastCharge } from "../lib/api";
+import { displayTimeZone } from "../lib/format";
 import { drivingHoursLabel } from "./drivingBudget";
 
 export const CAMP_WARNING = "Reservation required. Listed, not guaranteed. Some parks don't allow EV charging; ask first.";
@@ -120,12 +122,48 @@ export function shortChargerName(name: string, distanceM: number): string {
 }
 
 // Under a night the plan charges on: a listing isn't proof the charger works or is free, so the plan says so and names a way out.
-export function overnightBackupLine(b: { charger: { name?: string; distance_m: number; tesla_only?: boolean } | null; within_km: number }, fmtKm: (km: number) => string, needsAdapter: boolean): string {
-  const lead = "This charger isn't confirmed.";
-  if (!b.charger) return `${lead} No fast charger is listed within ${fmtKm(b.within_km)}.`;
-  const { name, distance_m, tesla_only } = b.charger;
-  const away = distance_m < 150 ? "right next to it" : `${fmtKm(distance_m / 1000).replace(/^0 /, "under 1 ")} away`;
-  return `${lead} Backup: ${name ? shortChargerName(name, distance_m) : "a fast charger"}, ${away}${tesla_only && needsAdapter ? " (NACS adapter needed)" : ""}.`;
+export function overnightBackupLine(b: OvernightBackup, fmtKm: (km: number) => string, needsAdapter: boolean): string {
+  return `${b.tesla_charger ? teslaChargerLine(needsAdapter) : "This charger isn't confirmed."} ${[backupLine(b, fmtKm, needsAdapter), reachLine(b), ownNearLine(b, fmtKm)].filter(Boolean).join(" ")}`;
+}
+
+// A hotel whose listing names Tesla connectors only. It may work or not: never said to be either.
+export const teslaChargerLine = (needsAdapter: boolean) => `Tesla charger: may not work with a Rivian${needsAdapter ? ", even with an adapter" : ""}.`;
+
+// Whether the plan arrives at the stop with enough charge to drive to the backup; "" when the server didn't say.
+export function reachLine(b: OvernightBackup): string {
+  const need = `about ${Math.round(b.needs_soc_pct ?? 0)}% needed`;
+  if (b.reach === "short" && b.corrected_soc_pct !== undefined) return `With weather and your truck's setup counted you arrive at about ${b.corrected_soc_pct}%, too little to reach it (${need}). Charge more before this stop.`;
+  if (b.reach === "short") return `You arrive with too little charge to reach it (${need}). Charge more before this stop.`;
+  if (b.reach === "added") return `This plan charges more on the way so you can reach it (${need}).`;
+  return b.reach === "ok" ? `You arrive with enough charge to reach it (${need}).` : "";
+}
+
+const awayLine = (m: number, fmtKm: (km: number) => string) => (m < 150 ? "right next to it" : `${fmtKm(m / 1000).replace(/^0 /, "under 1 ")} away`);
+
+export function backupLine(b: OvernightBackup, fmtKm: (km: number) => string, needsAdapter: boolean): string {
+  if (!b.charger) return `No fast charger is listed within ${fmtKm(b.within_km)}.`;
+  const { name, distance_m, tesla_only, own, entity_id } = b.charger;
+  // A saved trip keeps the place of the account's own charge, not the charge: still say that no list has it.
+  const about = own ? ` ${ownLine(own)}` : name || entity_id ? "" : ` ${UNLISTED}`;
+  const away = awayLine(distance_m, fmtKm);
+  return `Backup: ${name ? shortChargerName(name, distance_m) : "a fast charger"}, ${away}${tesla_only && needsAdapter ? " (NACS adapter needed)" : ""}.${about}`;
+}
+
+// The account's own last fast charge there, dated: it says nothing about whether the charger works now.
+const ownDay = (o: OwnFastCharge, now: Date) => {
+  const at = new Date(o.at);
+  const f = (d: Date, opt: Intl.DateTimeFormatOptions) => d.toLocaleDateString("en-US", { ...opt, timeZone: displayTimeZone() });
+  const year = f(at, { year: "numeric" });
+  return f(at, { month: "short", day: "numeric", ...(year !== f(now, { year: "numeric" }) ? { year: "numeric" } : {}) });
+};
+const UNLISTED = "Not in Rivolt's charger list.";
+const ownTail = (o: OwnFastCharge, now: Date) => `on ${ownDay(o, now)}, up to ${Math.round(o.max_power_kw)} kW.${o.unlisted ? ` ${UNLISTED}` : ""}`;
+export const ownLine = (o: OwnFastCharge, now: Date = new Date()) => `You fast charged there ${ownTail(o, now)}`;
+// A place closer than the listed backup. It comes after everything said about the backup, and names the stop: "it" would be the backup.
+export function ownNearLine(b: OvernightBackup, fmtKm: (km: number) => string, now: Date = new Date()): string {
+  if (!b.own_near) return "";
+  const m = b.own_near.distance_m;
+  return `You also fast charged at a place ${m < 150 ? "right next to" : `${awayLine(m, fmtKm).replace(/ away$/, "")} from`} this stop ${ownTail(b.own_near, now)}`;
 }
 
 // The ODbL licence page, used when the answer carries no licence link of its own.

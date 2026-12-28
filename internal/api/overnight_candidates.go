@@ -27,6 +27,9 @@ type overnightRequest struct {
 	// Kinds are the stays to suggest: "hotel", "campground". Omitted: hotels
 	// only, as before.
 	Kinds []string `json:"kinds,omitempty"`
+	// TeslaOK false says the truck can't charge at a Tesla connector (no NACS port, no adapter). Only a page that sends it gets backups: the
+	// iPhone app and older pages don't show them, so their answer must not be reordered without a word on why.
+	TeslaOK *bool `json:"tesla_ok,omitempty"`
 }
 
 // overnightResponse adds the caveat the SPA must show to the suggestion.
@@ -51,13 +54,13 @@ type overnightResponse struct {
 // runs out. It reads only the charger archive (no Rivian call) and never
 // commits anything: the user picks. The list is a snapshot of a public
 // listing, not availability, and says so.
-func handleOvernightCandidates(a *chargers.Archive, router pathRouter, lodging lodgingSource) http.HandlerFunc {
+func handleOvernightCandidates(a *chargers.Archive, router pathRouter, lodging lodgingSource, backup func() bool) http.HandlerFunc {
 	if a == nil {
 		return func(w http.ResponseWriter, _ *http.Request) {
 			jsonError(w, http.StatusNotFound, "overnight suggestions are not available here")
 		}
 	}
-	return overnightHandlerWith(a, router, lodging, func(ctx context.Context) error {
+	return overnightHandlerWith(a, router, lodging, backup, func(ctx context.Context) error {
 		// Lazy load if the startup warm failed, as chargers-along does.
 		if !a.LoadedAt().IsZero() {
 			return nil
@@ -78,8 +81,9 @@ type lodgingSource interface {
 const lodgingTimeout = 8 * time.Second
 
 // overnightHandlerWith is the overnight-candidates handler over any archive (ensure loads it if needed), with a router (our own Valhalla; nil leaves a sparse path as it came) and a lodging source
-// (our own Photon; nil leaves out the fallback to hotels with no listed charger).
-func overnightHandlerWith(arch overnight.Archive, router pathRouter, lodging lodgingSource, ensure func(context.Context) error) http.HandlerFunc {
+// (our own Photon; nil leaves out the fallback to hotels with no listed charger). backup says, per request, whether each stay names its backup
+// fast charger (design key hotel_backup); nil is off.
+func overnightHandlerWith(arch overnight.Archive, router pathRouter, lodging lodgingSource, backup func() bool, ensure func(context.Context) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req overnightRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, routeBodyMax)).Decode(&req); err != nil {
@@ -99,7 +103,10 @@ func overnightHandlerWith(arch overnight.Archive, router pathRouter, lodging lod
 		}
 		oreq := overnight.Request{
 			Path: req.Path, DriveSec: req.DriveSec, BudgetHours: req.BudgetHours, BudgetMiles: req.BudgetMiles,
-			Kinds: req.Kinds,
+			Kinds: req.Kinds, Backup: req.TeslaOK != nil && backup != nil && backup(), NoTesla: req.TeslaOK != nil && !*req.TeslaOK,
+		}
+		if oreq.Backup {
+			oreq.Own = ownChargesFrom(r.Context())
 		}
 		if lodging != nil && lodging.Enabled() {
 			lctx, cancel := context.WithTimeout(r.Context(), lodgingTimeout)

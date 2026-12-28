@@ -61,6 +61,29 @@ describe("OvernightSuggestions with no stay that lists a charger", () => {
   });
 });
 
+describe("The backup of a suggested stay", () => {
+  afterEach(cleanup);
+  const stay = (name: string, more: object) => ({ name, lat: 43 + name.length / 100, lon: -120, l2_kw: 7, l2_kw_assumed: true, detour_m: 800, along_m: 288_000, kind: "hotel" as const, ...more });
+  const card = (name: string) => screen.getByText(name).closest("[data-stay-card]")!.textContent;
+
+  it("is on the card before the stay is picked, with the word on a Tesla charger", async () => {
+    show({
+      candidates: [
+        stay("Sample Inn", { backup: { charger: { name: "Example Fast", lat: 43, lon: -120, distance_m: 3219, tesla_only: true }, within_km: 48 } }),
+        stay("Sample Lodge", { tesla_charger: true, backup: { charger: null, within_km: 48 } }),
+        stay("Older Server Inn", {}),
+      ],
+    });
+    await screen.findByText("Sample Inn");
+    expect(card("Sample Inn")).toContain("Backup: Example Fast, 2 mi away (NACS adapter needed).");
+    expect(card("Sample Inn")).not.toContain("Tesla charger");
+    expect(card("Sample Lodge")).toContain("No fast charger is listed within 30 mi.");
+    expect(card("Sample Lodge")).toContain("Tesla charger: may not work with a Rivian, even with an adapter.");
+    expect(card("Older Server Inn")).not.toMatch(/ackup|fast charger/);
+    expect(overnightCandidates.mock.calls.at(-1)![0].tesla_ok).toBe(false);
+  });
+});
+
 describe("Driving per day", () => {
   afterEach(() => {
     cleanup();

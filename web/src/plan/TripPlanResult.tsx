@@ -26,6 +26,8 @@ export function TripPlanResult({
   adviceError = null,
   onAddStop,
   onAddOvernight,
+  needsAdapter,
+  hasAdapter,
   onPreviewStop,
   departureAt,
   adviceLast = false,
@@ -46,6 +48,9 @@ export function TripPlanResult({
   adviceError?: string | null;
   onAddStop?: StopAdder;
   onAddOvernight?: OvernightAdder;
+  // Whether the truck needs an adapter at a Tesla connector, and has one.
+  needsAdapter?: boolean;
+  hasAdapter?: boolean;
   onPreviewStop?: StopPreviewer;
   departureAt?: string;
   // plan_v2: the trip analysis follows the summary and itinerary instead of leading them.
@@ -105,7 +110,7 @@ export function TripPlanResult({
                 ) : undefined
               }
             />
-            <OvernightSuggestions route={route} day={1} onUse={onAddOvernight} />
+            <OvernightSuggestions route={route} day={1} onUse={onAddOvernight} needsAdapter={needsAdapter} hasAdapter={hasAdapter} />
             </>
           );
         })()}
