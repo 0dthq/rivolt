@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SERVICE_PROBLEMS } from "../../e2e/service-fixture";
-import { serviceImages } from "./serviceImages";
+import { paintImage, serviceImages } from "./serviceImages";
 import { chartPicks, hintOf, INDEPENDENT, NOT_KNOWN, reportText, stopLines, summaryOf, workedText, type ProblemStop } from "./serviceReport";
 
 const by = (id: string) => SERVICE_PROBLEMS.stops.find((s) => s.id === id)!;
@@ -17,8 +17,13 @@ function drawnText(stops: ProblemStop[]): string[] {
       return t[k] ?? (() => undefined);
     },
   }) as unknown as CanvasRenderingContext2D;
-  for (const img of serviceImages(stops)) img.paint(g);
+  const canvas = { getContext: () => g } as unknown as HTMLCanvasElement;
+  for (const img of serviceImages(stops)) {
+    out.push(img.name, img.alt);
+    expect(paintImage(canvas, img)).toBe(true);
+  }
   expect(out).toContain("Charging problems");
+  expect(out.some((s) => s.startsWith("From the owner's own records"))).toBe(true);
   return out;
 }
 
@@ -92,9 +97,14 @@ describe("service report", () => {
   it("keeps the hint about the cause out of the description and the pictures", () => {
     const cutAtB: ProblemStop = { ...b, events: [{ ...a.events[2], charge_id: "b1" }] };
     const paid: ProblemStop = { ...b, events: [{ ...b.events[0], state: "charging_payment_error" }] };
+    // Recorded as stopped, at home and away: the page's text for it also says what else can cause it.
+    expect(stopLines(restart)[0]).toContain("Recorded as stopped, which a failing charger can also cause.");
+    const away: ProblemStop = { ...b, events: [{ ...a.events[2], charge_id: "b1", state: "charging_user_stopped", text: restart.events[0].text }] };
+    expect(reportText([restart, away], truck).match(/Recorded as stopped\./g)).toHaveLength(2);
+    expect(drawnText([away]).filter((s) => s.includes("Recorded as stopped"))).toHaveLength(2);
     const cases: Record<string, ProblemStop[]> = {
-      several_sites: [a, cutAtB, home],
-      one_site: [a, { ...a, id: "x" }],
+      several_sites: [a, cutAtB, home, restart],
+      one_site: [away, { ...away, id: "x" }],
       one_stop: [a],
       mixed: [home, b],
       unclear: [a, { ...b, site: 0 }],
@@ -105,7 +115,7 @@ describe("service report", () => {
       expect(hint.code).toBe(code);
       const sent = [reportText(stops, truck), ...drawnText(stops)].join("\n");
       expect(sent).not.toContain(hint.text);
-      expect(sent).not.toMatch(/may be|hint|diagnosis|pattern/i);
+      expect(sent).not.toMatch(/may be|can also|cause\b|failing|hint|diagnosis|pattern/i);
     }
   });
 

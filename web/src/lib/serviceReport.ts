@@ -168,9 +168,13 @@ export function summaryOf(stops: ProblemStop[]): string {
 
 const oldestFirst = (stops: ProblemStop[]) => [...stops].sort((a, b) => a.started_at.localeCompare(b.started_at));
 
+// The stops as they are sent, in the text and in the pictures: "stopped" as recorded, without the page's note on what else can cause it.
+export const asSent = (stops: ProblemStop[]): ProblemStop[] =>
+  stops.map((s) => ({ ...s, events: s.events.map((e) => (e.state === "charging_user_stopped" ? { ...e, text: "Recorded as stopped" } : e)) }));
+
 // The description to paste: what was recorded. The hint about the cause (hintOf) is for the owner, on the page only.
 export function reportText(picked: ProblemStop[], truck: ReportTruck): string {
-  const stops = oldestFirst(picked);
+  const stops = oldestFirst(asSent(picked));
   const lines: string[] = [summaryOf(stops), "", "WHAT HAPPENED (local time at each place)"];
   for (const s of stops) {
     lines.push("", `${dayText(s.started_at, s.tz)} (${zoneText(s.started_at, s.tz)}), ${placeText(s)}`);
