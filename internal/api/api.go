@@ -46,6 +46,7 @@ import (
 	"github.com/apohor/rivolt/internal/hydra"
 	"github.com/apohor/rivolt/internal/idp"
 	"github.com/apohor/rivolt/internal/kratos"
+	"github.com/apohor/rivolt/internal/ledger"
 	"github.com/apohor/rivolt/internal/logging"
 	"github.com/apohor/rivolt/internal/maps"
 	"github.com/apohor/rivolt/internal/metrics"
@@ -1879,6 +1880,12 @@ func New(d Deps) http.Handler {
 					}
 					return tripNamesIn(ctx, d.DB, uid, from, to)
 				}
+				la.ownTrips = func(ctx context.Context, uid uuid.UUID, vehicleID string, from, to time.Time) ([]ledger.OwnTrip, error) {
+					if !ownTripsOn(d) {
+						return nil, nil
+					}
+					return ownTripsIn(ctx, d.DB, uid, vehicleID, from, to)
+				}
 				r.Get("/enabled", withUser(handleLedgerEnabled))
 				r.With(win, freeVeh).Get("/monthly", withUser(la.monthly))
 				r.With(win, freeVeh).Get("/monthly.csv", withUser(la.statementCSV))
@@ -1890,6 +1897,13 @@ func New(d Deps) http.Handler {
 					r.With(requireDesignKeyMW(d, wholeTripKey), win, freeVeh).Get("/trips/{id}", withUser(wt.get))
 					r.With(requireDesignKeyMW(d, wholeTripKey), win, freeVeh, ls.user("trip-card", 30).Middleware).Get("/trips/{id}/card", withUser(wt.card))
 					r.With(requireDesignKeyMW(d, wholeTripKey), win, freeVeh, ls.user("trip-name-write", 30).Middleware).Put("/trips/{id}/name", withUser(wt.rename))
+					// Road trips the user puts together (own_trips.go).
+					ot := ownTripsAPI{db: d.DB, ledger: la}
+					ownWrites := ls.user("own-trip-write", 30).Middleware
+					ownKeys := chi.Chain(requireDesignKeyMW(d, wholeTripKey), requireDesignKeyMW(d, ownTripsKey))
+					r.With(ownKeys...).With(win, freeVeh, ownWrites).Post("/trips", withUser(ot.create))
+					r.With(ownKeys...).With(win, freeVeh, ownWrites).Put("/trips/{id}", withUser(ot.update))
+					r.With(ownKeys...).With(ownWrites).Delete("/trips/{id}", withUser(ot.remove))
 				}
 				r.With(win, freeVeh).Get("/savings", withUser(la.savings))
 				r.With(win, freeVeh).Get("/coach", withUser(la.coach))

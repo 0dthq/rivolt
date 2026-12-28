@@ -81,11 +81,11 @@ func (a *wholeTripAPI) card(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 		ends = append(ends, from, to)
 	}
 	// Every place the truck stood is private, except a stop between two drives that was for a fast charge. A house across the road from a
-	// charger is its own stop, with no charge in it.
+	// charger is its own stop, with no charge in it. In an own trip with something left out in between, the two drives don't share a stop.
 	var private [][2]float64
 	for i, at := range ends {
 		var fast [][2]float64
-		if k := (i + 1) / 2; k > 0 && k < len(t.Trip.DriveIDs) {
+		if k := (i + 1) / 2; k > 0 && k < len(t.Trip.DriveIDs) && (t.Own == nil || !t.Own.GapBefore[t.Trip.DriveIDs[k]]) {
 			fast = fastStop(t.Trip.ChargeIDs, charge, byID[t.Trip.DriveIDs[k-1]].EndedAt, byID[t.Trip.DriveIDs[k]].StartedAt)
 		}
 		for _, p := range at {
@@ -99,7 +99,13 @@ func (a *wholeTripAPI) card(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 		home = &tripshare.Circle{Lat: h.Lat, Lon: h.Lon, RadiusM: rivian.HomeRadiusM}
 	}
 	// One radius for the trip, so asking again never gives a shorter cut.
-	cut := postcardCut(uid.String(), t.Trip.TripID)
+	cutKey := t.Trip.TripID
+	if t.Trip.Own && len(t.Trip.DriveIDs) > 0 {
+		// The radius of the automatic trip that begins with the same drive: grouping the same drives again gives the same cut. A set that
+		// begins with another drive has its own radius, like any other trip that ends there.
+		cutKey = "trip_" + t.Trip.DriveIDs[0]
+	}
+	cut := postcardCut(uid.String(), cutKey)
 	out := tripCard{Version: 1, Stops: []tripCardStop{}, Segments: tripshare.TrimTrip(lines, private, home, cut)}
 	if out.Segments == nil {
 		out.Segments = []string{}

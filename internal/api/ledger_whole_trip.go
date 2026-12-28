@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -47,6 +48,8 @@ type wholeTripAPI struct {
 	pro    func(ctx context.Context, uid uuid.UUID) bool
 	// setName stores the caller's name for a trip; empty takes it away.
 	setName func(ctx context.Context, uid uuid.UUID, t ledger.Trip, name string) error
+	// own is the caller's own trip with this id; sql.ErrNoRows when there is none. nil = own trips are off.
+	own func(ctx context.Context, uid, id uuid.UUID) (ledger.OwnTrip, error)
 	// area names the town or county around a point (tripshare.AreaNamer), and charger a public fast charger at one, of the network when that is
 	// known; "" when there is no name. Both are for the share card only.
 	area    tripshare.AreaNamer
@@ -73,7 +76,16 @@ func newWholeTripAPI(d Deps, la ledgerAPI) *wholeTripAPI {
 			return d.Entitlements == nil || d.Entitlements.Pro(ctx, uid)
 		},
 		setName: func(ctx context.Context, uid uuid.UUID, t ledger.Trip, name string) error {
+			if id, ok := ownTripID(t.TripID); ok {
+				return renameOwnTrip(ctx, d.DB, uid, id, name, la.now())
+			}
 			return setTripName(ctx, d.DB, uid, t, name, la.now())
+		},
+		own: func(ctx context.Context, uid, id uuid.UUID) (ledger.OwnTrip, error) {
+			if !ownTripsOn(d) {
+				return ledger.OwnTrip{}, sql.ErrNoRows
+			}
+			return ownTripByID(ctx, d.DB, uid, id)
 		},
 	}
 	if d.Photon != nil {
@@ -171,6 +183,9 @@ func (a *wholeTripAPI) find(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 		return trip, in, nil, false
 	}
 	id := chi.URLParam(r, "id")
+	if ownID, isOwn := ownTripID(id); isOwn && a.own != nil {
+		return a.findOwn(uid, ownID, p, w, r)
+	}
 	driveID, isTrip := strings.CutPrefix(id, "trip_")
 	if !isTrip || !validDriveID(driveID) {
 		http.NotFound(w, r)
@@ -214,12 +229,72 @@ func (a *wholeTripAPI) find(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 	return trip, in, p.loc, true
 }
 
+// findOwn is find for a trip the user put together. Same answers: 404 when it isn't there (or is another truck's than the caller may see), 402
+// when it began before the history the plan shows.
+func (a *wholeTripAPI) findOwn(uid, id uuid.UUID, p ledgerParams, w http.ResponseWriter, r *http.Request) (trip ledger.WholeTrip, in ledger.Input, loc *time.Location, ok bool) {
+	ctx := r.Context()
+	t, err := a.own(ctx, uid, id)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && p.vehicleID != "" && t.VehicleID != p.vehicleID {
+		http.NotFound(w, r)
+		return trip, in, nil, false
+	}
+	if err != nil {
+		a.fail(w, r, "own trip", err)
+		return trip, in, nil, false
+	}
+	from, to := t.Span()
+	if !histwin.Allows(ctx, from) {
+		writeOutsideFreeWindow(w, r)
+		return trip, in, nil, false
+	}
+	from, to = from.Add(-ledger.OwnTripPad), to.Add(ledger.OwnTripPad)
+	cfg, err := a.ledger.config(ctx, uid)
+	if err != nil {
+		a.fail(w, r, "config", err)
+		return trip, in, nil, false
+	}
+	cfg.Billed = a.ledger.billed != nil && a.ledger.billed(uid)
+	cs, ds, err := a.ledger.load(ctx, uid, t.VehicleID, from, to)
+	if err != nil {
+		a.fail(w, r, "load", err)
+		return trip, in, nil, false
+	}
+	// The others beside it: a row two trips claim since a merge belongs to one of them.
+	own := []ledger.OwnTrip{t}
+	if a.ledger.ownTrips != nil {
+		if own, err = a.ledger.ownTrips(ctx, uid, t.VehicleID, from, to); err != nil {
+			a.fail(w, r, "own trips", err)
+			return trip, in, nil, false
+		}
+	}
+	in = ledger.WithBilled(ledger.Input{Charges: cs, Drives: ds, Config: cfg, Now: a.ledger.now(), Own: own})
+	if trip, ok = ledger.BuildOwnTrip(in, ledger.OwnTripPrefix+t.ID, p.loc); !ok { // deleted between the two reads
+		http.NotFound(w, r)
+		return trip, in, nil, false
+	}
+	if !histwin.Allows(ctx, trip.Trip.StartedAt) {
+		writeOutsideFreeWindow(w, r)
+		return trip, in, nil, false
+	}
+	return trip, in, p.loc, true
+}
+
 func (a *wholeTripAPI) get(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 	trip, in, loc, ok := a.find(uid, w, r)
 	if !ok {
 		return
 	}
-	if a.ledger.tripNames != nil {
+	if a.ledger.ownTrips != nil && !trip.Trip.Own {
+		own, err := a.ledger.ownTrips(r.Context(), uid, trip.Trip.VehicleID, trip.Trip.StartedAt, trip.Trip.EndedAt)
+		if err != nil {
+			a.fail(w, r, "own trips", err)
+			return
+		}
+		with := in
+		with.Own = ownInWindow(r.Context(), own)
+		trip.ReplacedBy = ledger.OwnTripOf(with, trip.Trip)
+	}
+	if a.ledger.tripNames != nil && !trip.Trip.Own {
 		names, err := a.ledger.tripNames(r.Context(), uid, trip.Trip.StartedAt, trip.Trip.EndedAt)
 		if err != nil {
 			a.fail(w, r, "name", err)
@@ -227,7 +302,7 @@ func (a *wholeTripAPI) get(uid uuid.UUID, w http.ResponseWriter, r *http.Request
 		}
 		trip.Trip.Name = nameOf(trip.Trip, names)
 	}
-	out := wholeTripResponse{WholeTrip: trip}
+	out := wholeTripResponse{WholeTrip: trip, Days: []wholeTripDay{}}
 	status := planNone
 	if a.plans != nil && !a.pro(r.Context(), uid) {
 		status = planLocked
@@ -271,7 +346,7 @@ func (a *wholeTripAPI) attachPlans(ctx context.Context, uid uuid.UUID, in ledger
 			switch {
 			case linked[planDayKey{saved[i].ID, sub.day}]:
 				confirmed = append(confirmed, pick{&saved[i], sub})
-			case a.mayMatch(&saved[i], sub, in, out.Trip.TripID):
+			case a.mayMatch(&saved[i], sub, in, out.Trip):
 				maybe = append(maybe, pick{&saved[i], sub})
 			}
 		}
@@ -289,6 +364,10 @@ func (a *wholeTripAPI) attachPlans(ctx context.Context, uid uuid.UUID, in ledger
 		}
 		cmp := res.Comparison
 		if cmp == nil || len(cmp.Leg.DriveIDs) == 0 {
+			continue
+		}
+		// The comparison is about the whole leg: it says nothing about an own trip that left part of it out.
+		if out.Trip.Own && !hasLeg(out.Trip, cmp.Leg.DriveIDs, cmp.Leg.ChargeIDs) {
 			continue
 		}
 		first, ok := dayOf[cmp.Leg.DriveIDs[0]]
@@ -329,14 +408,29 @@ func (a *wholeTripAPI) attachPlans(ctx context.Context, uid uuid.UUID, in ledger
 	return nil
 }
 
+func hasLeg(t ledger.Trip, driveIDs, chargeIDs []string) bool {
+	for _, id := range driveIDs {
+		if !slices.Contains(t.DriveIDs, id) {
+			return false
+		}
+	}
+	for _, id := range chargeIDs {
+		if !slices.Contains(t.ChargeIDs, id) {
+			return false
+		}
+	}
+	return true
+}
+
 // mayMatch is the cheap test before the full comparison: is this outing among the plan's candidates.
-func (a *wholeTripAPI) mayMatch(st *trips.SavedTrip, sub planSubject, in ledger.Input, tripID string) bool {
+func (a *wholeTripAPI) mayMatch(st *trips.SavedTrip, sub planSubject, in ledger.Input, trip ledger.Trip) bool {
 	p, err := a.plans.parse(sub.inputs, sub.plan, st.CreatedAt)
 	if err != nil {
 		return false
 	}
 	for _, c := range a.plans.match(p, in) {
-		if c.TripID == tripID {
+		// An own trip has no outing of its own: any candidate it overlaps may be in it (hasLeg decides).
+		if c.TripID == trip.TripID || trip.Own && c.StartedAt.Before(trip.EndedAt) && c.EndedAt.After(trip.StartedAt) {
 			return true
 		}
 	}

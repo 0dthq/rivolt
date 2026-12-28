@@ -31,6 +31,7 @@ import (
 	"github.com/apohor/rivolt/internal/electrafi"
 	"github.com/apohor/rivolt/internal/histfloor"
 	"github.com/apohor/rivolt/internal/imports"
+	"github.com/apohor/rivolt/internal/ledger"
 	"github.com/apohor/rivolt/internal/logging"
 	"github.com/apohor/rivolt/internal/samples"
 	"github.com/apohor/rivolt/internal/vehiclelease"
@@ -502,6 +503,9 @@ func handleDataBackup(d Deps) http.HandlerFunc {
 			})
 			streamArray("trip_names", func(emit func(any) error) error {
 				return eachTripName(ctx, d.DB, uid, func(v tripName) error { return emit(v) })
+			})
+			streamArray("own_trips", func(emit func(any) error) error {
+				return eachOwnTrip(ctx, d.DB, uid, func(v ledger.OwnTrip) error { return emit(v) })
 			})
 			streamArray("drive_recaps", func(emit func(any) error) error {
 				return eachDriveRecap(ctx, d.DB, uid, func(v driveRecapRow) error { return emit(v) })
@@ -1212,6 +1216,25 @@ func restoreStream(ctx context.Context, dec *json.Decoder, ds *drives.Store, cs 
 				}
 				v.Name = name
 				return extras.put(ctx, prog, func(db *sql.DB, uid uuid.UUID) error { return upsertTripName(ctx, db, uid, v) })
+			})
+		case "own_trips":
+			err = array(func() error {
+				var v ledger.OwnTrip
+				if err := dec.Decode(&v); err != nil {
+					return wrap(err)
+				}
+				if !validOwnTrip(&v) {
+					gate.skipped.Add(1) // not a trip this app could have stored
+					return nil
+				}
+				from, to := v.Span()
+				if !gate.timesOK(from, to, v.CreatedAt, v.UpdatedAt) {
+					return nil
+				}
+				if err := gate.vehicleOK(v.VehicleID); err != nil {
+					return err
+				}
+				return extras.put(ctx, prog, func(db *sql.DB, uid uuid.UUID) error { return restoreOwnTrip(ctx, db, uid, v) })
 			})
 		case "drive_recaps":
 			err = array(func() error {

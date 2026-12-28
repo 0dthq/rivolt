@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -70,12 +71,27 @@ func (a ledgerAPI) trips(uid uuid.UUID, w http.ResponseWriter, r *http.Request) 
 		// As the whole-trip page loads: a long trip that runs past the period is the same trip, with the same figures and name, on both.
 		before, after = ledger.TripMaxParkedAway, wholeTripSpan
 	}
+	var own []ledger.OwnTrip
+	if a.ownTrips != nil {
+		if own, err = a.ownTrips(r.Context(), uid, p.vehicleID, from.Add(-before), to.Add(after)); err != nil {
+			http.Error(w, "ledger: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		own = ownInWindow(r.Context(), own)
+		for _, t := range own {
+			if first, last := t.Span(); first.Before(to) { // listed here, so it is loaded to its end
+				after = max(after, last.Sub(to)+ledger.OwnTripPad)
+			}
+		}
+	}
 	cs, ds, err := a.load(r.Context(), uid, p.vehicleID, from.Add(-before), to.Add(after))
 	if err != nil {
 		http.Error(w, "ledger: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	out := ledger.BuildTrips(ledger.WithBilled(ledger.Input{Charges: cs, Drives: ds, Config: cfg, Now: a.now()}), from.UTC(), to.UTC(), p.loc)
+	out := ledger.BuildTrips(ledger.WithBilled(ledger.Input{Charges: cs, Drives: ds, Config: cfg, Now: a.now(), Own: own}), from.UTC(), to.UTC(), p.loc)
+	// Its first drive grew to before the window since it was picked: its page is closed, so it isn't listed.
+	out.Trips = slices.DeleteFunc(out.Trips, func(t ledger.Trip) bool { return t.Own && !histwin.Allows(r.Context(), t.StartedAt) })
 	if a.tripNames != nil && len(out.Trips) > 0 {
 		first, last := out.Trips[0].StartedAt, out.Trips[0].EndedAt
 		for _, t := range out.Trips {
@@ -92,6 +108,9 @@ func (a ledgerAPI) trips(uid uuid.UUID, w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		for i := range out.Trips {
+			if out.Trips[i].Own {
+				continue // its title is its own
+			}
 			out.Trips[i].Name = nameOf(out.Trips[i], names)
 		}
 	}
