@@ -24,7 +24,7 @@ var pausedGatedSegments = map[string]bool{
 	"activity": true, "charge-split": true, "charges": true, "chart-points": true, "drives": true, "insights": true, "ledger": true,
 	"live-destination": true, "live-drive": true, "live-session": true, "milestones": true, "r2-arrival": true, "samples": true,
 	"first-screen": true, "sleep-activity": true, "state": true, "statement-email": true, "trips": true, "vehicles": true, "weekly-recap": true,
-	"year-in-rivolt": true,
+	"year-in-rivolt": true, "service": true, "service-prep": true,
 	// The operator's debug probes (RIVOLT_ADMIN_DEBUG_PROBES, preview and local only): they call Rivian, which a paused account does not.
 	"battery-temp": true, "parallax-raw": true, "supported-features": true, "charging-schema": true, "charging-field": true, "charging-frames": true,
 }

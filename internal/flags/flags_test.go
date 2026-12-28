@@ -33,6 +33,9 @@ func TestAudienceState_Enabled(t *testing.T) {
 	if nilStore.LiveDestination().Enabled(a) {
 		t.Error("nil store must keep live_destination off")
 	}
+	if nilStore.ServicePrep().Enabled(a) {
+		t.Error("nil store must keep service_prep off")
+	}
 }
 
 func TestVehicleSetCovers(t *testing.T) {
