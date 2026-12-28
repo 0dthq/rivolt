@@ -223,11 +223,12 @@ enum TripPlanLogic {
     }
 
     /// The backup fast charger `day` starts from because the charger of the night before did not work: the web plans such a day from there
-    /// ("The charger here did not work"). Read from the days themselves, so a saved trip says it too; nil for any other day.
+    /// ("The charger here did not work"). Read from the days themselves, so a saved trip says it too; nil for any other day. A backup that is
+    /// also the night's place (one listing with Level 2 and a fast charger) goes by "Backup fast charger": every normal trip starts there too.
     static func backupStart(_ day: TripMultiday.Day, after before: TripMultiday.Day?) -> String? {
         guard let c = before?.overnightBackup?.charger, let start = day.start, let label = start.label,
               let lat = start.latitude, let lon = start.longitude, let cLat = c.lat, let cLon = c.lon else { return nil }
-        let name = c.name.flatMap { $0.isEmpty ? nil : $0 }
+        let name = c.name.flatMap { $0.isEmpty || $0 == before?.end?.label ? nil : $0 }
         guard label == name ?? "Backup fast charger",
               RouteSnap.haversine(.init(lat: lat, lon: lon), .init(lat: cLat, lon: cLon)) <= 50 else { return nil }
         return name ?? "the backup fast charger"

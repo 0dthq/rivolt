@@ -206,7 +206,8 @@ struct TripMultiday: Decodable, Equatable {
         var capped: Bool?
     }
 
-    /// The fast charger the plan names for when the night's own does not work.
+    /// The fast charger the plan names for when the night's own does not work. Anything unexpected in it reads as no backup: it never keeps a
+    /// saved trip from opening.
     struct OvernightBackup: Decodable, Equatable {
         struct Charger: Decodable, Equatable {
             var name: String?
@@ -215,6 +216,11 @@ struct TripMultiday: Decodable, Equatable {
         }
 
         var charger: Charger?
+        private enum CodingKeys: String, CodingKey { case charger }
+
+        init(from decoder: Decoder) throws {
+            charger = try? decoder.container(keyedBy: CodingKeys.self).decodeIfPresent(Charger.self, forKey: .charger)
+        }
     }
 
     struct Day: Decodable, Equatable, Identifiable {

@@ -567,6 +567,26 @@ final class TripPlanModelTests: XCTestCase {
         XCTAssertEqual(TripPlanLogic.backupStart(unnamed[1], after: unnamed[0]), "the backup fast charger")
     }
 
+    func testAHotelThatIsItsOwnBackupIsNotAFailedCharger() throws {
+        // One listing with Level 2 and a fast charger: the server names it as the backup, and a normal day 2 starts there under the same name.
+        let days = try replanned(startLabel: "Sample Inn", startLat: 41.007, backupName: "Sample Inn")
+        XCTAssertNil(TripPlanLogic.backupStart(days[1], after: days[0]))
+        XCTAssertEqual(TripPlanLogic.nightLine(try XCTUnwrap(days[0].overnight), of: days[0], next: days[1]),
+                       "Parked about 15 h · Level 2 at 7 kW listed · to about 80%")
+        // Reported on the web, the day's start has the other label.
+        let failed = try replanned(startLabel: "Backup fast charger", startLat: 41.007, backupName: "Sample Inn")
+        XCTAssertEqual(TripPlanLogic.backupStart(failed[1], after: failed[0]), "the backup fast charger")
+    }
+
+    func testAnUnexpectedBackupNeverKeepsATripFromOpening() throws {
+        for odd in ["[]", "7", "null", "{}", #"{"charger":[]}"#, #"{"charger":{"name":5,"lat":"41","lon":-93}}"#] {
+            let json = #"{"days":[{"index":1,"plan":{"Routes":[]},"overnight_backup":\#(odd)}]}"#
+            let trip = try JSON.decoder().decode(TripMultiday.self, from: Data(json.utf8))
+            XCTAssertEqual(trip.days.count, 1, odd)
+            XCTAssertNil(trip.days.first?.overnightBackup?.charger, odd)
+        }
+    }
+
     func testANightThatWorkedKeepsItsCharge() throws {
         for (label, lat) in [("Sample Inn", 41.0), ("Current location", 41.007), ("Sample City, UT - Mill Road - Tesla Supercharger", 41.1)] {
             let days = try replanned(startLabel: label, startLat: lat)
