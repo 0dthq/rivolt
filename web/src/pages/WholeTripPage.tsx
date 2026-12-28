@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { PlanCompare } from "../components/PlanVsActual";
 import { TripCardSheet } from "../components/TripCardSheet";
@@ -10,12 +10,13 @@ import { ENERGY_ESTIMATED_NOTE, energyKWhText, ESTIMATED_FIGURE, isEnergyEstimat
 import { attachRoutes, chargesAllQuery, drivesAllQuery, drivesRoutesQuery } from "../lib/activityLists";
 import { ApiError, backend, type Charge, type Drive } from "../lib/api";
 import { chargePlaceLabel } from "../lib/chargePlace";
-import { detailPath } from "../lib/demo";
+import { useDesignPreview } from "../lib/config";
+import { appPath, detailPath, inDemo } from "../lib/demo";
 import { displayTimeZone, durationSeconds } from "../lib/format";
 import { usePreferences, type DistanceUnit } from "../lib/preferences";
 import { proLimitOf, retryUnlessLimit } from "../lib/proLimit";
 import {
-  addedCharge, costView, DIRECTION_COLOR, fetchWholeTrip, hasMeteredEnergy, insightText, minutesText, tripDates, tripDayLabel, tripDistance, troubleTitle, unknownCosts,
+  addedCharge, costView, deleteOwnTrip, DIRECTION_COLOR, editTripPath, fetchWholeTrip, hasMeteredEnergy, insightText, minutesText, plural, refName, tripDates, tripDayLabel, tripDistance, troubleTitle, unknownCosts, wholeTripPath,
   type ChargingTrouble, type CostView, type WholeTrip, type WholeTripDay,
 } from "../lib/wholeTrip";
 import { DrivesOverviewMap } from "../map/DrivesOverviewMap";
@@ -26,7 +27,7 @@ export default function WholeTripPage() {
   const { id = "" } = useParams();
   const { distanceUnit } = usePreferences();
   const q = useQuery({ queryKey: ["ledger", "trip", id], queryFn: () => fetchWholeTrip(id), staleTime: 60_000, retry: retryUnlessLimit(1) });
-  const back = <Link to="/activity" className="text-sm text-neutral-400 hover:text-neutral-200">Back to Activity</Link>;
+  const back = <Link to={appPath("/activity")} className="text-sm text-neutral-400 hover:text-neutral-200">Back to Activity</Link>;
   if (q.isPending) return <Spinner />;
   if (q.isError) {
     const limit = proLimitOf(q.error);
@@ -51,7 +52,7 @@ function Loaded({ t, unit, back }: { t: WholeTrip; unit: DistanceUnit; back: Rea
   const unpriced = new Set(t.insights.filter((i) => i.code === "unpriced").flatMap((i) => i.charge_ids ?? []));
   const foreign = foreignCharges(t);
   const cost = costView(t.trip.cost, t.days.reduce((s, d) => s + d.estimated_cost, 0), t.trip.unpriced_sessions, t.currency, foreign.size, unknownCosts(t.trip.charge_ids, chargesQ.data ? charges : null));
-  const vehicles = useQuery({ queryKey: ["vehicles", "owned"], queryFn: () => backend.listOwnedVehicles(), staleTime: 5 * 60_000 });
+  const vehicles = useQuery({ queryKey: ["vehicles", "owned"], queryFn: () => backend.listOwnedVehicles(), staleTime: 5 * 60_000, enabled: !inDemo() });
   const model = vehicles.data?.vehicles?.find((v) => v.rivian_vehicle_id === t.trip.vehicle_id)?.model ?? "";
   const [sharing, setSharing] = useState(false);
   const [naming, setNaming] = useState(false);
@@ -65,10 +66,11 @@ function Loaded({ t, unit, back }: { t: WholeTrip; unit: DistanceUnit; back: Rea
         title={t.trip.name || dates}
         wrap
         subtitle={t.trip.name ? undefined : `Road trip, ${length}`}
-        actions={<span className="flex items-center gap-4"><button ref={rename} type="button" onClick={() => setNaming(true)} aria-expanded={naming} data-testid="trip-rename" className={ACTION}>Rename</button><button type="button" onClick={() => setSharing(true)} data-testid="trip-card-open" className={ACTION}>Share</button>{back}</span>}
+        actions={inDemo() ? back : <span className="flex items-center gap-4"><button ref={rename} type="button" onClick={() => setNaming(true)} aria-expanded={naming} data-testid="trip-rename" className={ACTION}>Rename</button><button type="button" onClick={() => setSharing(true)} data-testid="trip-card-open" className={ACTION}>Share</button>{back}</span>}
       />
       {naming && <TripNameForm id={t.trip.trip_id} name={t.trip.name ?? ""} dates={dates} onDone={() => { setNaming(false); rename.current?.focus(); }} />}
       {t.trip.name && <p className="text-sm text-neutral-400" data-testid="trip-dates">{dates}, {length}</p>}
+      <OwnTrip t={t} />
       {sharing && <TripCardSheet trip={t} vehicleModel={model} cost={cost} onClose={() => setSharing(false)} />}
       {t.in_progress && <p role="status" className="text-sm text-neutral-400">Still on the way. The figures are so far.</p>}
       {(drivesQ.isError || chargesQ.isError) && <p role="status" className="text-xs text-amber-300">Some drives or charges couldn't be loaded, so the map and the lists are incomplete. {chargesQ.isError ? "The cost may leave out a charge with no price." : "The totals are not affected."}</p>}
@@ -80,6 +82,50 @@ function Loaded({ t, unit, back }: { t: WholeTrip; unit: DistanceUnit; back: Rea
         <Day key={d.date} d={d} t={t} unit={unit} drives={drives} charges={charges} listed={!!chargesQ.data} unpriced={unpriced} foreign={foreign} />
       ))}
       <Trouble t={t} />
+    </div>
+  );
+}
+
+// What only own road trips add: changing the choice, removing the grouping, and saying what is missing from it (design key own_trips).
+function OwnTrip({ t }: { t: WholeTrip }) {
+  const on = useDesignPreview("own_trips") && !inDemo();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const [asking, setAsking] = useState(false);
+  const ask = useRef<HTMLButtonElement>(null);
+  const del = useMutation({
+    mutationFn: () => deleteOwnTrip(t.trip.trip_id),
+    onSuccess: () => {
+      navigate("/activity", { replace: true });
+      void qc.invalidateQueries({ queryKey: ["ledger"], refetchType: "none" }); // read again where they are shown next, not here, where this trip is gone
+    },
+  });
+  if (!on) return null;
+  if (t.replaced_by) {
+    return <p className="text-sm text-neutral-400" data-testid="trip-replaced">You made your own trip from these drives and charges: <Link to={wholeTripPath(t.replaced_by.trip_id)} className="text-emerald-400 underline underline-offset-2">{refName(t.replaced_by)}</Link>.</p>;
+  }
+  const drives = t.own?.missing_drives ?? 0, charges = t.own?.missing_charges ?? 0;
+  const one = drives + charges === 1;
+  const gone = [drives > 0 && plural(drives, "drive"), charges > 0 && plural(charges, "charge")].filter(Boolean).join(" and ");
+  const keep = () => { setAsking(false); ask.current?.focus(); };
+  return (
+    <div className="space-y-3">
+      {gone && <p role="status" className="text-sm text-amber-300" data-testid="trip-missing">{gone} of this trip {one ? "is" : "are"} no longer in your history, so the figures leave {one ? "it" : "them"} out.</p>}
+      <div className="-ml-2 flex flex-wrap items-center gap-2">
+        <Link to={editTripPath(t.trip.trip_id)} data-testid="trip-edit" className={`${ACTION} inline-flex items-center`}>Edit activities</Link>
+        {t.own && <button ref={ask} type="button" aria-expanded={asking} onClick={() => setAsking(true)} data-testid="trip-delete" className={ACTION}>Delete trip</button>}
+      </div>
+      {asking && (
+        <div role="alertdialog" aria-label="Delete this road trip?" aria-describedby="trip-delete-what" onKeyDown={(e) => { if (e.key === "Escape" && !del.isPending) keep(); }} className="rounded-md border border-rose-500/40 bg-rose-500/10 p-3 text-sm">
+          <p className="font-medium text-neutral-100">Delete this road trip?</p>
+          <p id="trip-delete-what" className="mt-1 text-neutral-300">Only the grouping and its name go. Your drives and charges stay. If Rivolt finds a road trip in them by itself, that one is listed again.</p>
+          {del.isError && <p role="alert" className="mt-2 text-red-400">The trip wasn't deleted. Try again in a moment.</p>}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" disabled={del.isPending} onClick={() => del.mutate()} data-testid="trip-delete-yes" className="min-h-11 rounded-md bg-rose-700 px-3 text-sm font-medium text-white hover:bg-rose-600 disabled:opacity-50">{del.isPending ? "Deleting" : "Delete trip"}</button>
+            <button type="button" autoFocus disabled={del.isPending} onClick={keep} className="min-h-11 rounded-md border border-neutral-700 px-3 text-sm text-neutral-200 hover:border-neutral-500 disabled:opacity-50">Keep it</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -146,7 +192,7 @@ function Insights({ t, unit }: { t: WholeTrip; unit: DistanceUnit }) {
           <li key={k} data-insight={i.code}>
             {i.date && <span className="text-neutral-500">{tripDayLabel(i.date)}: </span>}
             {insightText(i, unit)}
-            {i.code === "unpriced" && (i.charge_ids ?? []).map((id, n, all) => (
+            {i.code === "unpriced" && !inDemo() && (i.charge_ids ?? []).map((id, n, all) => (
               <span key={id}> <Link to={detailPath("charges", id)} className="text-emerald-400 underline underline-offset-2">{all.length === 1 ? "Add its price" : `Add price ${n + 1}`}</Link></span>
             ))}
           </li>
@@ -246,7 +292,7 @@ function DayPlan({ d }: { d: WholeTripDay }) {
         <section key={`${p.saved_trip_id}-${p.day ?? 0}`} aria-label={`Plan: ${p.name}`} data-trip-plan={p.status}>
           <h3 className="text-sm font-medium text-neutral-100">{p.name}{p.day ? `, day ${p.day}` : ""}</h3>
           {p.status === "suggested" && (
-            <p className="mt-1 text-xs text-neutral-400">This looks like the plan for this day, but it isn't confirmed. <Link to="/trips/plan?tab=pva" className="underline underline-offset-2">Confirm it under Plan vs actual</Link>.</p>
+            <p className="mt-1 text-xs text-neutral-400">This looks like the plan for this day, but it isn't confirmed.{!inDemo() && <> <Link to="/trips/plan?tab=pva" className="underline underline-offset-2">Confirm it under Plan vs actual</Link>.</>}</p>
           )}
           {p.comparison.status === "in_progress" ? <p className="mt-1 text-sm text-neutral-400">We'll compare when you're home.</p> : <PlanCompare comparison={p.comparison} />}
         </section>

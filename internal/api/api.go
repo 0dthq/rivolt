@@ -1898,9 +1898,10 @@ func New(d Deps) http.Handler {
 					r.With(requireDesignKeyMW(d, wholeTripKey), win, freeVeh, ls.user("trip-card", 30).Middleware).Get("/trips/{id}/card", withUser(wt.card))
 					r.With(requireDesignKeyMW(d, wholeTripKey), win, freeVeh, ls.user("trip-name-write", 30).Middleware).Put("/trips/{id}/name", withUser(wt.rename))
 					// Road trips the user puts together (own_trips.go).
-					ot := ownTripsAPI{db: d.DB, ledger: la}
+					ot := ownTripsAPI{db: d.DB, ledger: la, area: areaNames(wt.area), charger: wt.charger}
 					ownWrites := ls.user("own-trip-write", 30).Middleware
 					ownKeys := chi.Chain(requireDesignKeyMW(d, wholeTripKey), requireDesignKeyMW(d, ownTripsKey))
+					r.With(ownKeys...).With(win, freeVeh, ls.user("own-trip-activities", 60).Middleware).Get("/activities", withUser(ot.activities))
 					r.With(ownKeys...).With(win, freeVeh, ownWrites).Post("/trips", withUser(ot.create))
 					r.With(ownKeys...).With(win, freeVeh, ownWrites).Put("/trips/{id}", withUser(ot.update))
 					r.With(ownKeys...).With(ownWrites).Delete("/trips/{id}", withUser(ot.remove))
@@ -1912,10 +1913,17 @@ func New(d Deps) http.Handler {
 			// first, so with the flag off nothing is read and the answer is the 404 of an unknown path.
 			servicePrepOn := func(uid uuid.UUID) bool { return d.Flags.ServicePrep().Enabled(uid.String()) }
 			serviceTrackerOn := func(uid uuid.UUID) bool { return d.Flags.ServiceTracker().Enabled(uid.String()) }
+			sendToTruckOn := func(uid uuid.UUID) bool { return d.Flags.SendToTruck().Enabled(uid.String()) }
 			r.Get("/service/enabled", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Cache-Control", "private, no-store")
-				writeJSON(w, http.StatusOK, serviceEnabled{Prep: servicePrepOn(uid), Tracker: serviceTrackerOn(uid)})
+				writeJSON(w, http.StatusOK, serviceEnabled{Prep: servicePrepOn(uid), Tracker: serviceTrackerOn(uid), SendToTruck: sendToTruckOn(uid)})
 			}))
+			// "Send to truck" (send_trip.go): whether the account may, and the one send of one tap. The flag gate comes first, so with it off both answer
+			// the 404 of an unknown path and Rivian is never asked.
+			sendTrip := newSendTripAPI(d)
+			sendTripMWs := chi.Middlewares{requireUserFlagMW(sendToTruckOn), requireTripPlannerEnabledMW(d.Flags), plannerProMiddleware(d.Entitlements), ls.user("send-to-truck", 20).Middleware, vehicleScoped, vehicleGate}
+			r.With(sendTripMWs...).Get("/send-to-truck/{vehicleID}", withUser(sendTrip.check))
+			r.With(append(sendTripMWs, maxBodyBytes(16<<10))...).Post("/send-to-truck/{vehicleID}", withUser(sendTrip.send))
 			r.With(requireUserFlagMW(servicePrepOn), ls.user("service-prep", 20).Middleware, win, vehicleScoped, vehicleGate, gz).
 				Get("/service-prep/{vehicleID}", withUser(newServicePrepAPI(d).get))
 			r.With(requireUserFlagMW(serviceTrackerOn), ls.user("service-tracker", 20).Middleware, win, vehicleScoped, vehicleGate, gz).

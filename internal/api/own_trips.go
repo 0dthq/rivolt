@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -9,23 +10,29 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/apohor/rivolt/internal/auth"
+	"github.com/apohor/rivolt/internal/dcfcrates"
 	"github.com/apohor/rivolt/internal/histwin"
 	"github.com/apohor/rivolt/internal/ledger"
+	"github.com/apohor/rivolt/internal/tripshare"
 )
 
 // ownTripsKey is the design key for road trips a person puts together (preview first). It needs wholeTripKey too: their page is that one.
 const ownTripsKey = "own_trips"
 
 const (
-	// maxOwnTripItems bounds one trip's drives and charges, and tripsMaxRange its length: opening it loads all of that.
+	// maxOwnTripItems and maxOwnTripDays bound one trip: opening it loads all of that.
 	maxOwnTripItems = 500
-	maxOwnTripBody  = 128 << 10
+	maxOwnTripDays  = 366
+	// maxOwnTripSpan is what those days can come to: with a clock change, and the last drive going on into the next day.
+	maxOwnTripSpan = (maxOwnTripDays + 2) * 24 * time.Hour
+	maxOwnTripBody = 128 << 10
 )
 
 func ownTripsOn(d Deps) bool {
@@ -96,6 +103,14 @@ func queryOwnTrips(ctx context.Context, d rowQuerier, fn func(ledger.OwnTrip) er
 // ownInWindow leaves out the trips that began before the history the plan shows: they can't be opened, so they don't stand in for anything either.
 func ownInWindow(ctx context.Context, own []ledger.OwnTrip) []ledger.OwnTrip {
 	return slices.DeleteFunc(own, func(t ledger.OwnTrip) bool { from, _ := t.Span(); return !histwin.Allows(ctx, from) })
+}
+
+// refInWindow is a trip named to someone who picks one of its activities: only by its id when it began before the history the plan shows.
+func refInWindow(ctx context.Context, r *ledger.OwnTripRef) *ledger.OwnTripRef {
+	if r == nil || histwin.Allows(ctx, r.StartedAt) {
+		return r
+	}
+	return &ledger.OwnTripRef{TripID: r.TripID}
 }
 
 // putOwnTrip stores the trip as it is given: its title, its truck and these activities, except those another own trip has. stored is how many.
@@ -176,7 +191,7 @@ func validOwnTrip(t *ledger.OwnTrip) bool {
 		}
 	}
 	from, to := t.Span()
-	return to.Sub(from) <= tripsMaxRange
+	return to.Sub(from) <= maxOwnTripSpan
 }
 
 func renameOwnTrip(ctx context.Context, d *sql.DB, uid, id uuid.UUID, title string, now time.Time) error {
@@ -207,11 +222,167 @@ func ownTripID(s string) (uuid.UUID, bool) {
 	return id, err == nil
 }
 
-// ownTripsAPI writes own trips: POST /api/ledger/trips, PUT and DELETE /api/ledger/trips/{id}. Reading one is the whole-trip page's own route.
+// ownTripsAPI lists what can be picked (GET /api/ledger/activities) and writes own trips: POST /api/ledger/trips, PUT and DELETE /api/ledger/trips/{id}. Reading one is the whole-trip page's own route.
 // Only the grouping is ever written or removed: no drive or charge changes.
 type ownTripsAPI struct {
 	db     *sql.DB
 	ledger ledgerAPI
+	// area and charger name places as on the share card (wholeTripAPI); nil leaves the names out.
+	area    func(ctx context.Context, lat, lon float64) string
+	charger func(lat, lon float64, network string) string
+}
+
+const (
+	// pickNamesWait bounds all area lookups of one list together: a slow geocoder costs names, not the list.
+	pickNamesWait = 3 * time.Second
+	// maxPickAreas is how many different areas one list asks for. A list with more (months of driving) leaves the rest unnamed.
+	maxPickAreas = 150
+)
+
+// pickable is an activity in the list with the place it was at: a charger's name, its network or an area.
+type pickable struct {
+	ledger.OwnActivity
+	Name string `json:"name,omitempty"`
+}
+
+// maxAreaNames bounds what areaNames keeps; when it is full it starts over.
+const maxAreaNames = 20_000
+
+// areaNames keeps the names of areas already looked up, for every account: a rounded point and a town, nothing about who asked. A point without
+// a name is asked again, since a failed lookup looks the same.
+func areaNames(look func(ctx context.Context, lat, lon float64) string) func(ctx context.Context, lat, lon float64) string {
+	if look == nil {
+		return nil
+	}
+	var mu sync.Mutex
+	kept := map[[2]float64]string{}
+	return func(ctx context.Context, lat, lon float64) string {
+		k := [2]float64{lat, lon}
+		mu.Lock()
+		name := kept[k]
+		mu.Unlock()
+		if name != "" {
+			return name
+		}
+		if name = look(ctx, lat, lon); name != "" {
+			mu.Lock()
+			if len(kept) >= maxAreaNames {
+				clear(kept)
+			}
+			kept[k] = name
+			mu.Unlock()
+		}
+		return name
+	}
+}
+
+// names says where each activity was, so that drives of the same length can be told apart: where a drive ended, and which charger it was.
+// Home needs no name.
+func (a ownTripsAPI) names(ctx context.Context, list []pickable) {
+	type point = [2]float64
+	var points []point
+	found := map[point]string{}
+	ask := func(x *pickable, n tripshare.AreaNamer) string { return tripshare.AreaName(ctx, n, x.At.Lat, x.At.Lon) }
+	var unnamed []*pickable
+	for i := range list {
+		x := &list[i]
+		network := x.Network
+		x.Network = dcfcrates.StationQuery(network, "") // some are stored as codes
+		if x.Place == "home" {
+			continue
+		}
+		if x.Place == "fast" && x.At != nil && a.charger != nil {
+			x.Name = a.charger(x.At.Lat, x.At.Lon, network)
+		}
+		if x.Name != "" {
+			continue
+		}
+		if x.At == nil || a.area == nil {
+			x.Name = x.Network
+			continue
+		}
+		unnamed = append(unnamed, x)
+		ask(x, func(_ context.Context, lat, lon float64) string { // only collects the rounded points
+			p := point{lat, lon}
+			if _, ok := found[p]; !ok && len(points) < maxPickAreas {
+				found[p], points = "", append(points, p)
+			}
+			return ""
+		})
+	}
+	ctx, cancel := context.WithTimeout(ctx, pickNamesWait)
+	defer cancel()
+	names := make([]string, len(points))
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for range min(8, len(points)) {
+		wg.Go(func() {
+			for i := range next {
+				if ctx.Err() == nil {
+					names[i] = a.area(ctx, points[i][0], points[i][1])
+				}
+			}
+		})
+	}
+	for i := range points {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	for i, p := range points {
+		found[p] = names[i]
+	}
+	for _, x := range unnamed {
+		x.Name = cmp.Or(ask(x, func(_ context.Context, lat, lon float64) string { return found[point{lat, lon}] }), x.Network)
+	}
+}
+
+// activities serves GET /api/ledger/activities?from=&to=[&tz][&vehicle_id]: what can be picked for an own trip, by the day it began. from and to are
+// the first and last day (YYYY-MM-DD, both included).
+func (a ownTripsAPI) activities(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+	p, ok := a.ledger.params(w, r, uid)
+	if !ok {
+		return
+	}
+	from, err := time.ParseInLocation(time.DateOnly, r.URL.Query().Get("from"), p.loc)
+	last, err2 := time.ParseInLocation(time.DateOnly, r.URL.Query().Get("to"), p.loc)
+	if err != nil || err2 != nil || last.Before(from) {
+		http.Error(w, "from and to must be YYYY-MM-DD, from the first day to the last", http.StatusBadRequest)
+		return
+	}
+	to := last.AddDate(0, 0, 1)
+	if to.After(from.AddDate(0, 0, maxOwnTripDays)) {
+		http.Error(w, "a road trip covers at most 366 days", http.StatusBadRequest)
+		return
+	}
+	ctx := r.Context()
+	if !histwin.Allows(ctx, from.AddDate(0, 0, 1).Add(-time.Nanosecond)) {
+		writeOutsideFreeWindow(w, r)
+		return
+	}
+	from = histwin.Clamp(ctx, from) // the day the window begins in: a trip that began later that day opens, so its activities are listed
+	cfg, err := a.ledger.config(ctx, uid)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	cs, ds, err := a.ledger.load(ctx, uid, p.vehicleID, from.Add(-ledger.OwnTripPad), to.Add(ledger.OwnTripPad))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	own, err := ownTripsIn(ctx, a.db, uid, p.vehicleID, from.Add(-ledger.OwnTripPad), to.Add(ledger.OwnTripPad))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	list := []pickable{}
+	for _, x := range ledger.OwnActivities(ledger.Input{Charges: cs, Drives: ds, Config: cfg, Now: a.ledger.now(), Own: own}, from, to, p.loc) {
+		x.Trip = refInWindow(ctx, x.Trip)
+		list = append(list, pickable{OwnActivity: x})
+	}
+	a.names(ctx, list)
+	writeJSON(w, http.StatusOK, map[string]any{"activities": list})
 }
 
 type ownTripTaken struct {
@@ -299,7 +470,7 @@ func (a ownTripsAPI) save(uid, id uuid.UUID, create bool, w http.ResponseWriter,
 	case !histwin.Allows(ctx, from):
 		writeOutsideFreeWindow(w, r)
 		return
-	case to.Sub(from) > tripsMaxRange:
+	case to.Sub(from) > maxOwnTripSpan:
 		http.Error(w, "a road trip covers at most 366 days", http.StatusBadRequest)
 		return
 	}
@@ -340,10 +511,7 @@ func (a ownTripsAPI) save(uid, id uuid.UUID, create bool, w http.ResponseWriter,
 	case errors.Is(err, errOwnPick) && len(pick.Unknown) > 0:
 		http.Error(w, "some of these drives or charges aren't in your history any more", http.StatusBadRequest)
 	case errors.Is(err, errOwnPick) && pick.TakenBy != nil:
-		if !histwin.Allows(ctx, pick.TakenBy.StartedAt) {
-			pick.TakenBy = &ledger.OwnTripRef{TripID: pick.TakenBy.TripID} // its name and dates are outside the history the plan shows
-		}
-		out := ownTripTaken{Error: "in_another_trip", Trip: pick.TakenBy, DriveIDs: []string{}, ChargeIDs: []string{}}
+		out := ownTripTaken{Error: "in_another_trip", Trip: refInWindow(ctx, pick.TakenBy), DriveIDs: []string{}, ChargeIDs: []string{}}
 		for _, it := range pick.Taken {
 			if it.Kind == ledger.KindDrive {
 				out.DriveIDs = append(out.DriveIDs, it.ID)

@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { useDesignPreview } from "../lib/config";
 import { inDemo } from "../lib/demo";
 import { usePreferences } from "../lib/preferences";
-import { costView, fetchRoadTrips, roadTripsCut, tripDates, tripDistance, wholeTripPath, type RoadTrip } from "../lib/wholeTrip";
+import { costView, fetchRoadTrips, NEW_TRIP_PATH, roadTripsCut, tripDates, tripDistance, wholeTripPath, type RoadTrip } from "../lib/wholeTrip";
 import { Card } from "./ui";
 
 const FIRST = 3;
@@ -12,17 +12,26 @@ const FIRST = 3;
 // The period's road trips above the Activity feed, each opening its whole-trip page (design key whole_trip). Nothing when there are none, and
 // nothing when they can't be read: the feed below has the same drives.
 export function RoadTrips({ start, end }: { start: Date | null; end: Date | null }) {
-  const on = useDesignPreview("whole_trip") && !inDemo();
+  const own = useDesignPreview("own_trips") && !inDemo(); // the demo is read only
+  const on = useDesignPreview("whole_trip");
   const [all, setAll] = useState(false);
   const { distanceUnit } = usePreferences();
   // Keyed by the minute: a period that ends "now" must not ask again on every render.
   const key = (d: Date | null) => (d ? Math.floor(d.getTime() / 60_000) : null);
   const q = useQuery({ queryKey: ["ledger", "trips", key(start), key(end)], queryFn: () => fetchRoadTrips(start, end), enabled: on, staleTime: 5 * 60_000, retry: 1 });
   const trips = q.data?.trips ?? [];
-  if (!on || trips.length === 0) return null;
-  const currency = q.data!.currency;
+  if (!on || !q.data || (trips.length === 0 && !own)) return null;
+  const currency = q.data.currency;
+  const add = own ? <Link to={NEW_TRIP_PATH} className="text-sm text-emerald-400 hover:text-emerald-300">New road trip</Link> : undefined;
+  if (trips.length === 0) {
+    return (
+      <Card title="Road trips" actions={add}>
+        <p className="text-sm text-neutral-400" data-testid="road-trips-none">None in this period. A road trip appears by itself after a longer drive with a fast charge, or you can make your own from any drives and charges.</p>
+      </Card>
+    );
+  }
   return (
-    <Card title="Road trips">
+    <Card title="Road trips" actions={add}>
       {roadTripsCut(start, end) && <p className="mb-2 text-xs text-neutral-500">From the last 12 months{end ? " of this period" : ""}.</p>}
       <ul className="divide-y divide-neutral-800" data-testid="road-trips">
         {(all ? trips : trips.slice(0, FIRST)).map((t) => (

@@ -323,11 +323,11 @@ jobs:
         run: |
           cd "$RUNNER_TEMP"
           ct="https://github.com/helm/chart-testing/releases/download/v${CT_VERSION}"
-          curl -fsSLO "$ct/chart-testing_${CT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSLO --retry 5 --retry-all-errors "$ct/chart-testing_${CT_VERSION}_linux_amd64.tar.gz"
           echo "${CT_SHA256}  chart-testing_${CT_VERSION}_linux_amd64.tar.gz" | sha256sum -c -
           mkdir ct && tar xzf "chart-testing_${CT_VERSION}_linux_amd64.tar.gz" -C ct
           kc="https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}"
-          curl -fsSLO "$kc/kubeconform-linux-amd64.tar.gz"
+          curl -fsSLO --retry 5 --retry-all-errors "$kc/kubeconform-linux-amd64.tar.gz"
           echo "${KUBECONFORM_SHA256}  kubeconform-linux-amd64.tar.gz" | sha256sum -c -
           tar xzf kubeconform-linux-amd64.tar.gz kubeconform
           python3 -m venv venv
@@ -343,6 +343,22 @@ jobs:
           ct lint --config .github/ct.yaml \
             --lint-conf "$RUNNER_TEMP/ct/etc/lintconf.yaml" --chart-yaml-schema "$RUNNER_TEMP/ct/etc/chart_schema.yaml" $extra
 
+      # The schemas kubeconform checks against, pinned and cached: with them on disk the check below needs no network. Two main builds failed on
+      # Dec 28, 2026 because it downloaded them on every run.
+      - name: Cache the Kubernetes schemas
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/chart-schemas
+          key: chart-schemas-${{ env.KUBE_VERSION }}-${{ hashFiles('.github/scripts/chart-schemas.sh') }}-${{ hashFiles('deploy/helm/**') }}
+          restore-keys: chart-schemas-${{ env.KUBE_VERSION }}-${{ hashFiles('.github/scripts/chart-schemas.sh') }}-
+
+      - name: Fetch the schemas the cache does not have
+        run: |
+          set -o pipefail
+          bash .github/scripts/chart-schemas.test.sh
+          for f in "$CHART"/ci/*-values.yaml; do helm template rivolt "$CHART" -f "$f"; echo ---; done \
+            | REPO_SCHEMAS="$CHART/ci/schemas" .github/scripts/chart-schemas.sh "$RUNNER_TEMP/chart-schemas"
+
       - name: helm lint --strict and kubeconform, per values case
         run: |
           set -o pipefail
@@ -351,9 +367,8 @@ jobs:
             helm lint --strict "$CHART" -f "$f"
             helm template rivolt "$CHART" -f "$f" \
               | kubeconform -strict -summary -kubernetes-version "$KUBE_VERSION" \
-                  -schema-location default \
                   -schema-location "$CHART/ci/schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
-                  -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+                  -schema-location "$RUNNER_TEMP/chart-schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
             echo "::endgroup::"
           done
 

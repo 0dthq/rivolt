@@ -111,6 +111,9 @@ var Entries = []Entry{
 	{Name: flags.ServiceTrackerName, Label: "Service visits", Group: "Features", Affects: "users", Risk: RiskNormal, Shape: ShapeAudience, Editable: true,
 		Description: "Users who can see their Rivian service requests, visits, warranty and maintenance. Read from Rivian when the page is opened, never stored.",
 		validate:    audience, summary: audienceSummary},
+	{Name: flags.SendToTruckName, Label: "Send to truck", Group: "Features", Affects: "users", Risk: RiskNormal, Shape: ShapeAudience, Editable: true,
+		Description: "Users who can send a planned trip to their truck's navigation. One send per tap; the only thing Rivolt writes at Rivian besides signing in.",
+		validate:    audience, summary: audienceSummary},
 
 	{Name: flags.DCFCAutoNetworkName, Label: "DC fast charge network detection", Group: "Features", Affects: "users", Risk: RiskNormal, Shape: ShapeAudience, Editable: true,
 		Description: "Detects the network of a DC fast charge and asks the user to confirm it.",

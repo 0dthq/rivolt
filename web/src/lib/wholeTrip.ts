@@ -1,6 +1,7 @@
 // The whole-trip page (design key whole_trip): GET /api/ledger/trips, the detected trips, and GET /api/ledger/trips/{id}, one of them there and
 // back, by day. The server owns every total and every sentence that depends on the data; this only words units and dates.
 import { api, type Charge, type PvaComparison } from "./api";
+import { appPath } from "./demo";
 import { displayTimeZone } from "./format";
 import { formatMoney } from "./ledger";
 import { MI_PER_KM, type DistanceUnit } from "./preferences";
@@ -21,7 +22,10 @@ export type RoadTrip = {
   estimated_share: number | null;
   unpriced_sessions: number;
   efficiency_mi_per_kwh: number | null;
+  own?: boolean; // put together by the user (design key own_trips)
 };
+
+export type OwnTripRef = { trip_id: string; name?: string; started_at?: string; ended_at?: string };
 
 export type WholeTripPlan = { saved_trip_id: string; name: string; day?: number; status: "linked" | "suggested"; comparison: PvaComparison };
 
@@ -67,6 +71,8 @@ export type WholeTrip = {
   days: WholeTripDay[];
   insights: TripInsight[];
   trouble: ChargingTrouble[];
+  own?: { missing_drives: number; missing_charges: number; gaps: boolean }; // only on a trip the user put together
+  replaced_by?: OwnTripRef; // the user's own trip that is listed instead of this automatic one
 };
 
 const zone = () => displayTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -92,7 +98,39 @@ export function fetchRoadTrips(start: Date | null, end: Date | null) {
   );
 }
 
-export const wholeTripPath = (id: string) => `/activity/trips/${encodeURIComponent(id)}`;
+export const wholeTripPath = (id: string) => appPath(`/activity/trips/${encodeURIComponent(id)}`);
+export const NEW_TRIP_PATH = "/activity/trips/new";
+export const editTripPath = (id: string) => `${wholeTripPath(id)}/edit`;
+// A trip from before the history the plan shows comes without its name and dates.
+export const refName = (r: OwnTripRef) => r.name || (r.started_at && r.ended_at ? tripDates(r.started_at, r.ended_at) : "an earlier trip");
+
+// A drive or charge that can be picked for an own road trip; trip is the own trip that already has it.
+export type TripActivity = {
+  kind: "drive" | "charge";
+  id: string;
+  vehicle_id: string;
+  date: string;
+  started_at: string;
+  ended_at: string;
+  miles?: number;
+  kwh_added?: number;
+  place?: "fast" | "home" | "away";
+  failed?: boolean;
+  name?: string; // where it was: a charger, its network or an area. None at home (place) or when it isn't known.
+  trip?: OwnTripRef;
+};
+export const TRIP_MAX_DAYS = 366;
+export const TRIP_MAX_ACTIVITIES = 500;
+export const fetchTripActivities = (from: string, to: string) =>
+  api.get<{ activities: TripActivity[] }>(`/api/ledger/activities?from=${from}&to=${to}&tz=${encodeURIComponent(zone())}`);
+
+export type OwnTripChoice = { title: string; drive_ids: string[]; charge_ids: string[] };
+// id: the own trip to change; without one a new trip is made.
+export const saveOwnTrip = (id: string | null, c: OwnTripChoice) =>
+  id ? api.put<{ trip_id: string }>(`/api/ledger/trips/${encodeURIComponent(id)}`, c) : api.post<{ trip_id: string }>("/api/ledger/trips", c);
+export const deleteOwnTrip = (id: string) => api.del<void>(`/api/ledger/trips/${encodeURIComponent(id)}`);
+
+export const plural = (n: number, one: string) => `${n.toLocaleString()} ${n === 1 ? one : `${one}s`}`;
 
 // A calendar day from the server (YYYY-MM-DD), never shifted by the reader's zone.
 export function tripDayLabel(date: string): string {

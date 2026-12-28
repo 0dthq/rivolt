@@ -281,3 +281,26 @@ func TestPickOwn_AgreesWithThePages(t *testing.T) {
 		t.Errorf("a duplicate: %+v", p)
 	}
 }
+
+func TestOwnActivities(t *testing.T) {
+	in := wholeTripInput()
+	dup := in.Drives[0]
+	dup.ID, dup.Source = "imp", "electrafi_import"
+	in.Drives = append(in.Drives, dup)
+	in.Own = []OwnTrip{ownTrip(in, "a", []string{"d3"}, nil)}
+	var got []string
+	for _, a := range OwnActivities(in, ts("2026-10-03T05:00:00Z"), ts("2026-10-06T05:00:00Z"), chicago) {
+		s := a.Date[8:] + " " + a.ID + " " + a.Place
+		if a.Failed {
+			s += " failed"
+		}
+		if a.Trip != nil {
+			s += " " + a.Trip.TripID
+		}
+		got = append(got, s)
+	}
+	want := []string{"03 d1 ", "03 f1 away failed", "03 f2 away failed", "03 f3 away failed", "03 ok1 fast", "03 d2 ", "05 d3  own_a", "05 hotel away"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}

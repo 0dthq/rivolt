@@ -16,9 +16,9 @@ import { PlanSelectionProvider } from "../plan/selection";
 import { ReserveProvider, reservePct } from "../plan/reserve";
 import { ConnectHint } from "../components/DemoBanner";
 import { appPath, inDemo } from "../lib/demo";
-import { useQuery } from "@tanstack/react-query";
+import { useIsMutating, useQuery } from "@tanstack/react-query";
 import { PlanVsActualSection } from "../components/PlanVsActual";
-import { ApiError, backend, vehicleNeedsTeslaAdapter, type DemoTripPreset, type GeocodeResult, type SavedMultidayPlan, type SavedTrip, type TripPlan } from "../lib/api";
+import { ApiError, backend, vehicleNeedsTeslaAdapter, type DemoTripPreset, type GeocodeResult, type SavedMultidayPlan, type SavedTrip, type TripPlan, type TripPlanMultidayDay, type TripRoute } from "../lib/api";
 import { Card, ErrorBoundary, ErrorBox, Spinner } from "../components/ui";
 import ConnectRivianPrompt from "../components/ConnectRivianPrompt";
 
@@ -27,8 +27,10 @@ import { StopAdder } from "../plan/tripTypes";
 import { multiDayFirst, suggestedTripName, tripSubtitle, tripTag } from "../plan/tripSubtitle";
 import { isAIOff, useAIConsent } from "../lib/aiConsent";
 import { SaveTripBar } from "../plan/SaveTripBar";
+import { SendToTruck } from "../plan/SendToTruck";
+import { dayPlaces, plannedTripOf, rememberPlanned, routesOfDays, tripStops, tripToSend } from "../plan/sendTrip";
 import { MultidayResult } from "../plan/MultidayResult";
-import { ReplanFromHere } from "../plan/ReplanFromHere";
+import { REPLAN_KEY, ReplanFromHere } from "../plan/ReplanFromHere";
 import { ProNote, ProTag } from "../components/ProTag";
 import { TripPlanResult } from "../plan/TripPlanResult";
 import { withNight } from "../plan/stays";
@@ -449,11 +451,24 @@ export default function TripPlanPage() {
         onShowSaved={() => setPlanTab("saved")}
       />
     ) : null;
+  const replanning = useIsMutating({ mutationKey: REPLAN_KEY }) > 0;
+  // "Send to truck" for one route: the trip, or one day of it. A simulated plan is of a sample truck and has none.
+  const sendEl = (route: TripRoute | undefined, simulated: boolean | undefined, dayOf?: TripPlanMultidayDay) => {
+    if (!route || simulated || !firstVehicle || inDemo()) return null;
+    const made = plannedTripOf(route);
+    if (!made) return null;
+    const planned = { ...made, avoidAdapter: needsAdapter && made.avoidAdapter };
+    const trip = tripToSend(tripStops(route, dayOf ? dayPlaces(dayOf) : planned.places), planned);
+    return <SendToTruck key={JSON.stringify(trip)} vehicleID={firstVehicle.rivian_vehicle_id} vehicleName={firstVehicle.display_name || firstVehicle.model || "your truck"} trip={trip} planning={planning || replanning} />;
+  };
+  const shownPlan = loadedSnapshot?.plan ?? planMutation.data;
+  const sendTripEl = !multiday ? sendEl(shownPlan?.Routes?.[0], shownPlan?.simulated) : null;
   // plan_v2: Save trip sits directly under the itinerary, inside the route card (and a phone's sheet); a multi-day plan has no single card, so it keeps it last.
   const saveInCard = v2 && !multiday && ((loadedSnapshot?.plan ?? planMutation.data)?.Routes.length ?? 0) > 0;
   const resultEl = (
     <>
       {!v2 && saveBarEl}
+      {!v2 && sendTripEl}
 
       {multiday && (
         <div data-plan-wide data-plan-beside={inDemo() ? "" : undefined} className="space-y-3">
@@ -462,9 +477,11 @@ export default function TripPlanPage() {
               tripId={activeTripId}
               days={multidaySnapshot.response.days}
               base={replanBase}
-              onPlanned={(merged, info) =>
-                setMultidaySnapshot((prev) => (prev ? { ...prev, response: merged, replan: { fromDay: info.fromDay, position: info.position, mid: info.mid } } : prev))
-              }
+              onPlanned={(merged, info) => {
+                const was = plannedTripOf(multidaySnapshot.response.days[0]?.plan.Routes?.[0]);
+                if (was) rememberPlanned(routesOfDays(merged.days), was);
+                setMultidaySnapshot((prev) => (prev ? { ...prev, response: merged, replan: { fromDay: info.fromDay, position: info.position, mid: info.mid } } : prev));
+              }}
             />
           )}
           {multidaySnapshot && !multidaySnapshot.replan && (
@@ -487,6 +504,7 @@ export default function TripPlanPage() {
             stays={Object.fromEntries(extraStops.filter((_, i) => overnightFlags[i]).map((st) => [st.label, { hookup: optsFor(st).hookup, kw: optsFor(st).l2Kw, campground: optsFor(st).campground }]))}
             needsAdapter={needsAdapter}
             replan={multidaySnapshot?.replan}
+            dayAction={(d) => sendEl(d.plan.Routes?.[0], multiday.simulated || d.plan.simulated, d)}
           />
         </div>
       )}
@@ -699,7 +717,7 @@ export default function TripPlanPage() {
               onAddOvernight={pickOvernightNow}
               departureAt={departureAt}
               adviceLast={v2}
-              afterItinerary={saveInCard ? saveBarEl : undefined}
+              afterItinerary={saveInCard ? <>{saveBarEl}{sendTripEl}</> : undefined}
             />
           </ErrorBoundary>
         );
