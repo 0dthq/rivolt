@@ -126,17 +126,26 @@ test("a save that is refused says which trip has the activities, and keeps the c
   await expect(page.getByTestId("trip-picked")).toHaveText("2 drives, 1 charge, 2 failed plug-ins · 249 mi");
 });
 
-test("typing the days changes neither day by itself", async ({ page }) => {
+test("typing the days changes neither day by itself", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Playwright's WebKit doesn't take typed dates");
   await setup(page);
   await page.goto("/activity/trips/new");
   await page.getByTestId("trip-first").click();
-  await page.getByTestId("trip-first").pressSequentially("10032026");
+  await page.keyboard.type("10032026"); // to whatever has the focus, as a person types
   await page.getByTestId("trip-last").click();
   await expect(page.getByTestId("trip-last")).toHaveValue("2026-10-03");
-  await page.getByTestId("trip-last").pressSequentially("10052026");
+  await page.keyboard.type("10052026");
   await expect(page.getByTestId("trip-first")).toHaveValue("2026-10-03");
   await expect(page.getByTestId("trip-last")).toHaveValue("2026-10-05");
   await expect(page.getByTestId("trip-picked")).toContainText("4 drives");
+  // And with Tab from one to the other, on a new page.
+  await page.reload();
+  await page.getByTestId("trip-first").click();
+  await page.keyboard.type("10032026");
+  while (await page.getByTestId("trip-first").evaluate((e) => e === document.activeElement)) await page.keyboard.press("Tab");
+  await page.keyboard.type("10042026");
+  await expect(page.getByTestId("trip-first")).toHaveValue("2026-10-03");
+  await expect(page.getByTestId("trip-last")).toHaveValue("2026-10-04");
 });
 
 test("nothing is saved while the list can't be shown", async ({ page }) => {

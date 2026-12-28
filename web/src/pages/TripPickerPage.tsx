@@ -107,11 +107,11 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
           </label>
           <label className="min-w-0 text-xs text-neutral-400">
             First day
-            <input type="date" value={first} max={today} data-testid="trip-first" className={FIELD} onChange={(e) => setFirst(e.target.value)} onBlur={() => { if (first && !last) setLast(first); }} />
+            <input type="date" value={first} max={today} data-testid="trip-first" className={FIELD} onChange={(e) => setFirst(e.target.value)} />
           </label>
           <label className="min-w-0 text-xs text-neutral-400">
             Last day
-            <input type="date" value={last} min={first || undefined} max={today} data-testid="trip-last" className={FIELD} onChange={(e) => setLast(e.target.value)} />
+            <input type="date" value={last} min={first || undefined} max={today} data-testid="trip-last" className={FIELD} onChange={(e) => setLast(e.target.value)} onFocus={() => { if (first && !last) setLast(first); }} />
           </label>
           {!trip && present.length > 1 && (
             <label className="col-span-2 text-xs text-neutral-400">
@@ -147,7 +147,7 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
         {save.isError && <SaveError error={save.error} />}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <p role="status" className="text-sm tabular-nums text-neutral-300" data-testid="trip-picked">
-            {!shown || picked.length === 0 ? "Nothing ticked" : `${pickedText(picked)} · ${tripDistance(drives.reduce((s, a) => s + (a.miles ?? 0), 0), distanceUnit)}`}
+            {q.isError ? "The list isn't loaded" : !shown || picked.length === 0 ? "Nothing ticked" : `${pickedText(picked)} · ${tripDistance(drives.reduce((s, a) => s + (a.miles ?? 0), 0), distanceUnit)}`}
             {shown && charges.length > 0 && drives.length === 0 && <span className="block text-xs text-amber-300">Tick at least one drive.</span>}
             {tooMany && <span className="block text-xs text-amber-300">A road trip can hold at most {TRIP_MAX_ACTIVITIES} drives and charges. Untick some, or choose fewer days.</span>}
           </p>
