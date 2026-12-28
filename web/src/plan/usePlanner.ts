@@ -1,3 +1,4 @@
+import { requestAfter } from "./replan";
 import { DEFAULT_OVERNIGHT_KW, hookupById } from "./hookups";
 import { noRoutePrefs, routePrefsFromInputs, routePrefsWire, type RoutePrefs } from "./routePrefs";
 import { buildDays, stopKey, type OvernightOptions } from "./days";
@@ -672,6 +673,11 @@ export function usePlanner() {
     loadedSnapshot,
     multiday,
     multidaySnapshot,
+    // After a re-plan the request to save, and to re-plan from next time, has the stops that were sent.
+    noteReplan: (fromDay: number, sent: TripPlanMultidayRequest) => {
+      const was = lastMultidayRequest.current ?? buildMultidayRequest();
+      if (was) lastMultidayRequest.current = requestAfter(was, fromDay, sent);
+    },
     replanBase: () => lastMultidayRequest.current ?? buildMultidayRequest(),
     setMultidaySnapshot,
     setLoadedSnapshot,

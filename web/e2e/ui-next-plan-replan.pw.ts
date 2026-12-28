@@ -46,13 +46,13 @@ const POSITION = { lat: 41.0, lon: -90.0, soc: 61, at: new Date(e2eNow()).toISOS
 
 type Body = { origin_from_vehicle?: boolean; start_at?: string; starting_soc?: number; vehicle_id?: string; days: { vias?: unknown[] }[] };
 
-async function open(page: Page, active: object, replan?: { status?: number; body: object }) {
+async function open(page: Page, active: object, replan?: { status?: number; body: object }, days: object[] = DAYS) {
   const reqs: Body[] = [];
   await page.route("**/api/trips/saved", (r) =>
     r.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify([{ id: "st-md", name: "Chicago to Denver", inputs: { origin: pt("Chicago", 41.88, -87.63), destination: pt("Denver", 39.74, -104.99), extra_stops: [pt("Peoria", 40.69, -89.59), pt("Des Moines", 41.59, -93.62), pt("North Platte", 41.12, -100.77)], overnight_flags: [false, true, true] }, plan: { kind: "multiday", request: REQUEST, days: DAYS, total: TOTAL }, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }]),
+      body: JSON.stringify([{ id: "st-md", name: "Chicago to Denver", inputs: { origin: pt("Chicago", 41.88, -87.63), destination: pt("Denver", 39.74, -104.99), extra_stops: [pt("Peoria", 40.69, -89.59), pt("Des Moines", 41.59, -93.62), pt("North Platte", 41.12, -100.77)], overnight_flags: [false, true, true] }, plan: { kind: "multiday", request: REQUEST, days, total: TOTAL }, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }]),
     }),
   );
   await page.route("**/api/trips/saved/st-md/active", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ version: 1, saved_trip_id: "st-md", kind: "multiday", day_count: 3, remaining_days: 3, ...active }) }));
@@ -135,6 +135,60 @@ test("re-plan on the night: plans the next day from its departure with the proje
   await expect(page.getByText("Day 3", { exact: true }).first()).toBeVisible();
   await ctx.close();
 });
+
+// Design key hotel_backup: the truck stands at the hotel of day 1, in the morning after the saved departure, and its charger failed.
+for (const v of [
+  { n: "phone 393px dark", vp: { width: 393, height: 852 }, scheme: "dark" as const },
+  { n: "phone 393px light", vp: { width: 393, height: 852 }, scheme: "light" as const },
+  { n: "desktop 1440px dark", vp: { width: 1440, height: 900 }, scheme: "dark" as const },
+  { n: "desktop 1440px light", vp: { width: 1440, height: 900 }, scheme: "light" as const },
+]) {
+  test(`the hotel charger did not work: plans the next day from the backup, on a tap · ${v.n}`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: v.vp, colorScheme: v.scheme, timezoneId: "America/Chicago" });
+    const page = await ctx.newPage();
+    await stubApi(page, { designPreview: ["hotel_backup"] });
+    const here = { ...POSITION, lat: 41.0, lon: -93.0, soc: 22 };
+    const backup = { charger: { name: "Example City, IA - Mill Road - Tesla Supercharger", lat: 41.01, lon: -93.01, distance_m: 1400 }, within_km: 48, needs_soc_pct: 6, reach: "ok" };
+    const reqs = await open(
+      page,
+      { state: "active", current_day: 2, phase: "driving", position: here },
+      { body: { days: [day(1, "2026-10-21T15:00:00Z", "Current location", "North Platte", "North Platte"), day(2, "2026-10-22T12:30:00Z", "North Platte", "Denver")], total: TOTAL, from_position: here } },
+      [{ ...DAYS[0], overnight_backup: backup }, { ...DAYS[1], end: { latitude: 41, longitude: -100, label: "North Platte" } }, DAYS[2]],
+    );
+    const panel = page.locator("[data-replan]");
+    await panel.getByRole("button", { name: "The hotel charger did not work" }).click();
+    await expect(panel).toContainText("Rivolt will plan day 2 from your truck's current location and charge (22%), going by Mill Road Supercharger.");
+    await expect(panel).toContainText("Rivolt can't check whether Mill Road Supercharger is working or free. Check in the new plan that it charges there.");
+    expect(reqs).toHaveLength(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect((await new AxeBuilder({ page }).include("[data-replan]").analyze()).violations.filter((x) => x.impact === "serious" || x.impact === "critical")).toEqual([]);
+    await panel.screenshot({ path: path.join(SHOTS, `hotel-failed-${v.n.replaceAll(" ", "-")}.png`) });
+    await panel.getByRole("button", { name: "Re-plan", exact: true }).click();
+    await expect(page.locator("[data-replan-note]")).toContainText("Re-planned from day 2: from your truck at 22%");
+    expect(reqs).toHaveLength(1);
+    expect(reqs[0].days).toHaveLength(2);
+    expect(reqs[0].days[0].vias).toEqual([{ lat: 41.01, lon: -93.01, label: "Example City, IA - Mill Road - Tesla Supercharger" }]);
+    expect(reqs[0].origin_from_vehicle).toBe(true);
+    expect(reqs[0]).not.toHaveProperty("starting_soc");
+    await expect(page.locator("[data-day-card]")).toHaveCount(3);
+    // Saved, the trip's request has the backup too, so the next re-plan knows the day's stops.
+    const saved: { plan: { request: Body } }[] = [];
+    await page.route("**/api/trips/saved/st-md", (r) => {
+      saved.push(r.request().postDataJSON());
+      return r.fulfill({ json: { id: "st-md", name: "Chicago to Denver", inputs: {}, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-22T00:00:00Z" } });
+    });
+    const submit = page.locator("form", { has: page.getByRole("button", { name: "Cancel" }) }).locator("button[type=submit]").last();
+    // The new days may still be moving the page: tap again until the form is there.
+    await expect(async () => {
+      if (!(await submit.isVisible())) await page.getByRole("button", { name: "Update saved trip" }).click({ timeout: 1000 });
+      await expect(submit).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    await submit.click();
+    await expect.poll(() => saved[0]?.plan.request.days.map((d) => d.vias?.length ?? 0)).toEqual([1, 1, 0]);
+    expect(saved[0].plan.request.days[1].vias).toEqual(reqs[0].days[0].vias);
+    await ctx.close();
+  });
+}
 
 test("no recent reading: the button is off with the reason, and a refusal shows the server's words", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });

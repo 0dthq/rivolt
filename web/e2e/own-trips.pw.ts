@@ -18,8 +18,8 @@ const LIST = [
 type Trip = { trip_id: string; title: string; drive_ids: string[]; charge_ids: string[]; own: boolean };
 const AUTO: Trip = { trip_id: "trip_d1", title: "", drive_ids: ["d1", "d2", "d3"], charge_ids: ["f1", "f2", "c1", "c2"], own: false };
 
-function page_(t: Trip, extra: object = {}) {
-  const mine = LIST.filter((a) => (a.kind === "drive" ? t.drive_ids : t.charge_ids).includes(a.id));
+function page_(t: Trip, extra: object = {}, list: typeof LIST = LIST) {
+  const mine = list.filter((a) => (a.kind === "drive" ? t.drive_ids : t.charge_ids).includes(a.id));
   const dates = [...new Set(mine.map((a) => a.date))];
   const miles = mine.reduce((s, a) => s + ((a as { miles?: number }).miles ?? 0), 0);
   const trip = { trip_id: t.trip_id, name: t.title || undefined, own: t.own || undefined, vehicle_id: VEHICLE_ID, started_at: mine[0].started_at, ended_at: mine[mine.length - 1].ended_at, miles, drive_ids: t.drive_ids, charge_ids: t.charge_ids, fast_sessions: 1, kwh_used: miles / 2.4, kwh_added: 66, cost: 29, estimated_share: 0, unpriced_sessions: 0, efficiency_mi_per_kwh: 2.4 };
@@ -44,7 +44,7 @@ async function setup(page: Page, o: { trips?: Trip[]; keys?: string[]; list?: ob
     const at = trips.findIndex((t) => t.trip_id === id);
     const mine = trips.find((t) => t.own);
     if (q.method() === "GET" && id === AUTO.trip_id && at < 0 && mine) return r.fulfill(j(page_(AUTO, { replaced_by: { trip_id: mine.trip_id } })));
-    if (q.method() === "GET") return r.fulfill(!id ? j({ version: 1, tz: "UTC", currency: "USD", trips: trips.map((t) => page_(t).trip) }) : at < 0 ? j({ error: "not found" }, 404) : j(page_(trips[at], o.extra)));
+    if (q.method() === "GET") return r.fulfill(!id ? j({ version: 1, tz: "UTC", currency: "USD", trips: trips.map((t) => page_(t, {}, (o.list ?? LIST) as typeof LIST).trip) }) : at < 0 ? j({ error: "not found" }, 404) : j(page_(trips[at], o.extra, (o.list ?? LIST) as typeof LIST)));
     if (refuse) { const x = refuse; refuse = undefined; return r.fulfill(j(x.body, x.status)); }
     if (q.method() === "DELETE") { trips.splice(at, 1, AUTO); return r.fulfill({ status: 204 }); }
     const t = { trip_id: id || "own_new", own: true, ...q.postDataJSON() } as Trip;
@@ -181,6 +181,7 @@ test("with two vehicles in these days, one is chosen", async ({ page }) => {
   await expect(page.getByTestId("trip-picked")).toHaveText("1 drive, 0 charges · 11 mi");
   await page.getByTestId("trip-save").click();
   await expect.poll(() => calls[0]?.body?.drive_ids).toEqual(["x1"]);
+  await expect(page).toHaveURL(/\/activity\/trips\/own_new$/); // the saved trip opens, so its own request is answered too
 });
 
 test("activities that are gone are said on the trip and before it is saved", async ({ page }) => {
