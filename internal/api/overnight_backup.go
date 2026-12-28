@@ -152,27 +152,29 @@ func archiveBackup(a *chargers.Archive, router pathRouter, hotel bool) backupFin
 	return func(ctx context.Context, lat, lon float64, noTesla bool) (*overnightBackup, error) {
 		// An archive that isn't loaded answers "nothing here" (and starts loading in the background): that is not "none listed".
 		loaded := !a.LoadedAt().IsZero()
-		fc, err := overnight.BackupChargerFor(ctx, a, lat, lon, hotel && noTesla)
+		id, err := overnight.ListingAt(ctx, a, lat, lon)
+		var backup overnight.Backup
+		if err == nil {
+			backup, err = overnight.BackupFor(ctx, a, lat, lon, id, hotel && noTesla)
+		}
 		if err == nil && !loaded {
 			err = errListingNotLoaded
 		}
 		if err != nil {
 			return nil, err
 		}
-		backup := overnight.Backup{Charger: fc, WithinKm: overnight.BackupKm}
 		if hotel {
 			if !read {
 				own, read = ownChargesFrom(ctx), true
 			}
 			// Own charges that can't be placed leave the listed backup as it is.
 			backup, _ = overnight.WithOwnCharge(ctx, a, backup, own, lat, lon, noTesla)
-			fc = backup.Charger
 		}
 		b := &overnightBackup{Backup: backup}
 		if hotel {
 			// Not knowing the stop's connector only leaves the word on it out.
 			b.TeslaCharger, _ = overnight.TeslaChargerAt(a, lat, lon)
-			if fc != nil {
+			if fc := backup.Charger; fc != nil {
 				b.DriveM = roadMeters(ctx, router, lat, lon, fc)
 			}
 		}

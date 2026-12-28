@@ -64,6 +64,12 @@ describe("MultidayResult", () => {
     expect(line({ charger: null, within_km: 48 })).toBe("This charger isn't confirmed. No fast charger is listed within 30 mi.");
     expect(line({ charger: null, within_km: 48, tesla_charger: true })).toBe("Tesla charger: may not work with a Rivian, even with an adapter. No fast charger is listed within 30 mi.");
     expect(line({ charger: null, within_km: 48, tesla_charger: true }, false)).toBe("Tesla charger: may not work with a Rivian. No fast charger is listed within 30 mi.");
+    // The stop's own fast charger is said apart from the backup, which is another site.
+    const site = { on_site: { max_power_kw: 150 }, within_km: 48 };
+    expect(line({ ...site, charger: { name: "Example Fast", distance_m: 16_093 } })).toBe("This charger isn't confirmed. This place also lists a fast charger (150 kW). Backup: Example Fast, 10 mi away.");
+    expect(line({ ...site, charger: null })).toBe("This charger isn't confirmed. This place also lists a fast charger (150 kW). No other fast charger is listed within 30 mi.");
+    expect(line({ on_site: { tesla_only: true }, within_km: 48, charger: null })).toContain("also lists a fast charger (NACS adapter needed). No other");
+    expect(line({ on_site: { tesla_only: true }, within_km: 48, charger: null }, false)).toContain("also lists a fast charger. No other");
     const reach = (r: string, more = {}) => line({ ...more, charger: { name: "Example Fast", distance_m: 16_093 }, within_km: 48, needs_soc_pct: 14, reach: r });
     expect(reach("ok")).toBe("This charger isn't confirmed. Backup: Example Fast, 10 mi away. You arrive with enough charge to reach it (about 14% needed).");
     expect(reach("added")).toContain("This plan charges more on the way so you can reach it (about 14% needed).");

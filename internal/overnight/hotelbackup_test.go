@@ -187,8 +187,8 @@ func (w within) Within(_, _, _ float64, _ chargers.Filter) ([]chargers.NearPOI, 
 	return w.near, w.err
 }
 
-func TestBackupChargerForReadsErrors(t *testing.T) {
-	if _, err := BackupChargerFor(context.Background(), &fakeArchive{err: errors.New("x")}, 41, -100, true); err == nil {
+func TestBackupForReadsErrors(t *testing.T) {
+	if _, err := backupCharger(context.Background(), &fakeArchive{err: errors.New("x")}, 41, -100, true); err == nil {
 		t.Error("a listing that couldn't be read is not \"none\"")
 	}
 }
