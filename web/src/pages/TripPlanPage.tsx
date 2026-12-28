@@ -503,6 +503,7 @@ export default function TripPlanPage() {
             onAddOvernight={pickOvernightNow}
             stays={Object.fromEntries(extraStops.filter((_, i) => overnightFlags[i]).map((st) => [st.label, { hookup: optsFor(st).hookup, kw: optsFor(st).l2Kw, campground: optsFor(st).campground }]))}
             needsAdapter={needsAdapter}
+            hasAdapter={hasAdapter}
             replan={multidaySnapshot?.replan}
             dayAction={(d) => sendEl(d.plan.Routes?.[0], multiday.simulated || d.plan.simulated, d)}
           />
@@ -715,6 +716,8 @@ export default function TripPlanPage() {
                 setOvernightFlags((prev) => [...prev, false]);
               }}
               onAddOvernight={pickOvernightNow}
+              needsAdapter={needsAdapter}
+              hasAdapter={hasAdapter}
               departureAt={departureAt}
               adviceLast={v2}
               afterItinerary={saveInCard ? <>{saveBarEl}{sendTripEl}</> : undefined}

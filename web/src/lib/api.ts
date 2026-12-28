@@ -3056,6 +3056,8 @@ export type TripPlanMultidayRequest = {
   origin: TripPoint;
   days: TripPlanDayRequest[];
   max_overnight_soc_pct?: number;
+  // As in OvernightCandidatesRequest.
+  tesla_ok?: boolean;
   // Re-plan from here: the origin and the starting charge are the truck's latest reading.
   origin_from_vehicle?: boolean;
 };
@@ -3109,6 +3111,8 @@ export type OvernightCandidatesRequest = {
   budget_miles?: number;
   // Stays to suggest. Omitted: hotels only.
   kinds?: ("hotel" | "campground")[];
+  // false: the truck can't charge at a Tesla connector (no NACS port, no adapter), so a backup with only those doesn't count.
+  tesla_ok?: boolean;
 };
 
 export type OvernightCandidate = {
@@ -3128,6 +3132,9 @@ export type OvernightCandidate = {
   // How far along the day the stop is, in metres.
   along_m: number;
   dcfc_nearby?: { name: string; distance_m: number; max_power_kw: number } | null;
+  // Design key hotel_backup: a hotel that lists Tesla connectors only, and the fast charger to fall back on.
+  tesla_charger?: boolean;
+  backup?: OvernightBackup;
   // Absent on a hotel from an older server.
   kind?: "hotel" | "campground";
   // Campgrounds only (Recreation.gov, RIDB).
@@ -3186,6 +3193,14 @@ export type OvernightFallbackStay = {
   attribution: string;
 };
 
+// The nearest listed fast charger to an overnight stop, null when none is within `within_km`. tesla_charger: the stop's own listed charger
+// has Tesla connectors only (on a suggested stay that is a field of the stay).
+export type OvernightBackup = {
+  charger: { name?: string; lat: number; lon: number; distance_m: number; max_power_kw?: number; tesla_only?: boolean } | null;
+  within_km: number;
+  tesla_charger?: boolean;
+};
+
 export type TripPlanWaypointEcho = { latitude: number; longitude: number; label?: string; entity_id?: string };
 
 export type TripPlanMultidayDay = {
@@ -3206,8 +3221,8 @@ export type TripPlanMultidayDay = {
   weather_adjustment?: TripWeatherAdjustment;
   elevation_profile?: ElevationProfile;
   costs?: TripCostEstimate[];
-  // A night the plan charges on (design key whole_trip): the nearest listed fast charger, null when none is within `within_km`.
-  overnight_backup?: { charger: { name?: string; distance_m: number; max_power_kw?: number; tesla_only?: boolean } | null; within_km: number };
+  // A night the plan charges on (design key whole_trip or hotel_backup).
+  overnight_backup?: OvernightBackup;
 };
 
 export type TripPlanOvernightResult = {

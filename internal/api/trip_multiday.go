@@ -70,6 +70,8 @@ type tripPlanMultidayRequest struct {
 	OriginFromVehicle  bool                 `json:"origin_from_vehicle"`
 	Days               []tripPlanDayRequest `json:"days"`
 	MaxOvernightSoCPct float64              `json:"max_overnight_soc_pct"`
+	// TeslaOK false says the truck can't charge at a Tesla connector (no NACS port, no adapter), for the overnight backup. Omitted: it can.
+	TeslaOK *bool `json:"tesla_ok,omitempty"`
 
 	// Legacy shape.
 	Destination tripPoint                   `json:"destination"`
@@ -191,7 +193,7 @@ type tripPlanMultidayDay struct {
 	// ElevationProfile is that day's own terrain profile, same rules as on the single-day response.
 	ElevationProfile *elevationProfileDTO      `json:"elevation_profile,omitempty"`
 	Costs            []tripadvice.CostEstimate `json:"costs,omitempty"`
-	// OvernightBackup is set on a night the plan charges on (design key whole_trip); see addOvernightBackups.
+	// OvernightBackup is set on a night the plan charges on (design key whole_trip or hotel_backup); see addOvernightBackups.
 	OvernightBackup *overnightBackup `json:"overnight_backup,omitempty"`
 }
 
@@ -416,7 +418,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				addLegRadar(radarCtx, day.WeatherAdjustment, day.Day.Plan)
 			}
 		}
-		addOvernightBackups(r.Context(), resp.Days)
+		addOvernightBackups(r.Context(), resp.Days, req.TeslaOK != nil && !*req.TeslaOK)
 		if out.FailedDay > 0 {
 			resp.FailedDay, resp.Error = out.FailedDay, out.Error
 			if out.FailedErr != nil {

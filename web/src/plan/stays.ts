@@ -1,6 +1,7 @@
 // Campgrounds from Recreation.gov (RIDB): what to say about one, and the only links we draw from the data.
 import type { HookupId } from "./hookups";
 import type { POI } from "../lib/poi";
+import type { OvernightBackup } from "../lib/api";
 import { drivingHoursLabel } from "./drivingBudget";
 
 export const CAMP_WARNING = "Reservation required. Listed, not guaranteed. Some parks don't allow EV charging; ask first.";
@@ -120,12 +121,18 @@ export function shortChargerName(name: string, distanceM: number): string {
 }
 
 // Under a night the plan charges on: a listing isn't proof the charger works or is free, so the plan says so and names a way out.
-export function overnightBackupLine(b: { charger: { name?: string; distance_m: number; tesla_only?: boolean } | null; within_km: number }, fmtKm: (km: number) => string, needsAdapter: boolean): string {
-  const lead = "This charger isn't confirmed.";
-  if (!b.charger) return `${lead} No fast charger is listed within ${fmtKm(b.within_km)}.`;
+export function overnightBackupLine(b: OvernightBackup, fmtKm: (km: number) => string, needsAdapter: boolean): string {
+  return `${b.tesla_charger ? teslaChargerLine(needsAdapter) : "This charger isn't confirmed."} ${backupLine(b, fmtKm, needsAdapter)}`;
+}
+
+// A hotel whose listing names Tesla connectors only. It may work or not: never said to be either.
+export const teslaChargerLine = (needsAdapter: boolean) => `Tesla charger: may not work with a Rivian${needsAdapter ? ", even with an adapter" : ""}.`;
+
+export function backupLine(b: OvernightBackup, fmtKm: (km: number) => string, needsAdapter: boolean): string {
+  if (!b.charger) return `No fast charger is listed within ${fmtKm(b.within_km)}.`;
   const { name, distance_m, tesla_only } = b.charger;
   const away = distance_m < 150 ? "right next to it" : `${fmtKm(distance_m / 1000).replace(/^0 /, "under 1 ")} away`;
-  return `${lead} Backup: ${name ? shortChargerName(name, distance_m) : "a fast charger"}, ${away}${tesla_only && needsAdapter ? " (NACS adapter needed)" : ""}.`;
+  return `Backup: ${name ? shortChargerName(name, distance_m) : "a fast charger"}, ${away}${tesla_only && needsAdapter ? " (NACS adapter needed)" : ""}.`;
 }
 
 // The ODbL licence page, used when the answer carries no licence link of its own.

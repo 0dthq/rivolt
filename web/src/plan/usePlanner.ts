@@ -4,7 +4,7 @@ import { buildDays, stopKey, type OvernightOptions } from "./days";
 import { useEffect, useRef, useState } from "react";
 import { formatRouteSummary, useRouteBarState } from "./routeBar";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { backend, isSavedMultiday, type FromPosition, type PlannerFavorite, type SavedMultidayPlan, type SavedTrip, type TripAdvice, type TripPlan, type TripPlanMultidayRequest, type TripPlanMultidayResponse } from "../lib/api";
+import { backend, isSavedMultiday, vehicleNeedsTeslaAdapter, type FromPosition, type PlannerFavorite, type SavedMultidayPlan, type SavedTrip, type TripAdvice, type TripPlan, type TripPlanMultidayRequest, type TripPlanMultidayResponse } from "../lib/api";
 import { useAIEnabled } from "../lib/config";
 import { track } from "../lib/track";
 import { inDemo } from "../lib/demo";
@@ -363,6 +363,7 @@ export function usePlanner() {
       tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
       drive_mode: driveMode || undefined,
       has_adapter: hasAdapter,
+      tesla_ok: hasAdapter || !vehicleNeedsTeslaAdapter(profileQuery.data, firstVehicle?.model_year),
       route_preferences: routePrefsWire(routePrefs),
       target_arrival_soc_percent: target,
       origin: { lat: origin.lat, lon: origin.lon, label: origin.label },

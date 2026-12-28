@@ -137,6 +137,46 @@ for (const v of [
   });
 }
 
+// Design key hotel_backup: the server names the backup of each stay, so the page needs no key of its own.
+for (const v of [
+  { w: 393, h: 852, scheme: "dark" as const },
+  { w: 393, h: 852, scheme: "light" as const },
+  { w: 1440, h: 900, scheme: "dark" as const },
+  { w: 1440, h: 900, scheme: "light" as const },
+]) {
+  test(`each suggested hotel names its backup fast charger · ${v.w}px ${v.scheme}`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: v.w, height: v.h }, colorScheme: v.scheme, timezoneId: "America/Los_Angeles" });
+    const page = await ctx.newPage();
+    await open(page, []);
+    const hotel = { kind: "hotel", lat: 37.36, lon: -118.4, l2_kw: 7, l2_kw_assumed: true, detour_m: 800, along_m: 300000 };
+    const body = {
+      ...CANDIDATES,
+      candidates: [
+        { ...hotel, name: "Sample Inn", backup: { charger: { name: "Example City, CA - Main Street - Tesla Supercharger", lat: 37.37, lon: -118.4, distance_m: 1400, tesla_only: true }, within_km: 48 } },
+        { ...hotel, name: "Sample Lodge", lat: 37.46, backup: { charger: null, within_km: 48 } },
+        { ...hotel, name: "Sample Suites", lat: 37.56, tesla_charger: true, backup: { charger: null, within_km: 48 } },
+      ],
+    };
+    await page.route("**/api/trips/overnight-candidates", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) }));
+    await page.reload();
+    await page.getByRole("tab", { name: "Saved" }).click();
+    await page.getByRole("button", { name: /Pasadena to Mammoth/ }).click();
+    await page.getByRole("tab", { name: "Planner" }).click();
+    await page.getByRole("button", { name: "Plan 2-day trip" }).click();
+    const card = page.locator("[data-overnight-suggestions]");
+    const lines = card.locator("[data-stay-backup]");
+    await expect(lines).toHaveCount(3);
+    await expect(lines.first()).toContainText("Backup: Main Street Supercharger");
+    await expect(lines.nth(1)).toHaveText("No fast charger is listed within 30 mi.");
+    await expect(card.locator('[data-stay-card="hotel"]').nth(2)).toContainText("Tesla charger: may not work with a Rivian, even with an adapter.");
+    await expect(card.locator('[data-stay-card="hotel"]').nth(1)).not.toContainText("Tesla charger");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect((await new AxeBuilder({ page }).include("[data-overnight-suggestions]").analyze()).violations.filter((x) => x.impact === "serious" || x.impact === "critical")).toEqual([]);
+    await card.screenshot({ path: path.join(SHOTS, `hotel-backup-${v.w}-${v.scheme}.png`) });
+    await ctx.close();
+  });
+}
+
 test("using a campground re-plans with it as the night, its outlet and the hookup", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark", timezoneId: "America/Los_Angeles" });
   const page = await ctx.newPage();

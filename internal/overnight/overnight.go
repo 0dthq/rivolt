@@ -56,6 +56,11 @@ type Request struct {
 	// FindLodging, when set, lets the search fall back to hotels and motels with no charger listed (from OpenStreetMap), each paired
 	// with the nearest fast charger, when no stay with a listed charger is in range. nil: no fallback.
 	FindLodging LodgingFinder
+	// Backup sets a backup fast charger on every stay (Candidate.Backup) and puts the stays that have a usable one first (design key
+	// hotel_backup). Off, the answer is as before.
+	Backup bool
+	// NoTesla is a truck that can't charge at a Tesla connector (no NACS port and no adapter): a Tesla-only backup is then no usable one.
+	NoTesla bool
 }
 
 // Lodging is a place to sleep from outside the charger listing.
@@ -139,6 +144,18 @@ type Candidate struct {
 	AlongM float64 `json:"along_m"`
 	// DCFCNearby is the closest fast charger within a few miles, if any.
 	DCFCNearby *DCFC `json:"dcfc_nearby"`
+	// TeslaCharger is a hotel whose listing names a Tesla connector and no J1772 one: it may refuse a Rivian, even with an adapter. Set
+	// only when the request asked for backups.
+	TeslaCharger bool `json:"tesla_charger,omitempty"`
+	// Backup is the fast charger to fall back on; nil when the request didn't ask or the listing couldn't be read.
+	Backup *Backup `json:"backup,omitempty"`
+}
+
+// Backup is the way out of a stay whose charger can't be used.
+type Backup struct {
+	// Charger is the nearest listed fast charger; null when none is listed within WithinKm. The distance is a straight line.
+	Charger  *FastCharger `json:"charger"`
+	WithinKm float64      `json:"within_km"`
 }
 
 // Target is the point the budget reaches.
@@ -280,15 +297,26 @@ func Suggest(a Archive, req Request) (*Result, error) {
 		return nil, err
 	}
 	for i, w := range searchWindows {
+		if len(res.Candidates) > 0 && w.beforeMin > backupWidenMin {
+			break
+		}
 		lo := math.Max(0, target-w.beforeMin*60/secPerM)
 		hi := math.Min(pth.total, target+w.afterMin*60/secPerM)
-		res.Target.WindowBeforeMin, res.Target.WindowAfterMin = w.beforeMin, w.afterMin
-		found, err := search(a, pth, kinds, lo, hi, target, i > 0)
+		found, err := search(a, pth, kinds, lo, hi, target, i > 0, req)
 		if err != nil {
 			return nil, err
 		}
-		if len(found) > 0 {
-			res.Candidates = found
+		if len(res.Candidates) > 0 {
+			// The closer stays have no backup: stays with one go before the best of them, which stays on the list. None here either: look on.
+			found = withCloserStay(found, res.Candidates[0], req.NoTesla)
+			if len(found) == 1 {
+				continue
+			}
+		}
+		res.Target.WindowBeforeMin, res.Target.WindowAfterMin = w.beforeMin, w.afterMin
+		res.Candidates = found
+		// With backups asked for, stays that all lack one are worth a slightly wider look before they are offered.
+		if len(found) > 0 && (!req.Backup || usableBackup(found[0], req.NoTesla)) {
 			break
 		}
 	}
@@ -397,11 +425,82 @@ func nearestFastCharger(a Archive, lat, lon, maxKm float64) *FastCharger {
 // and quietly narrows a wider request, so more than that would say "none listed" about chargers it never looked at.
 const BackupKm = 48.0
 
+// backupWidenMin is how far (minutes of driving either side) the search goes on looking for a stay with a backup when the closer ones have none.
+const backupWidenMin = 120
+
 // BackupCharger is the closest listed fast charger within BackupKm of an overnight stop, for when the charger there can't be used; nil when
 // none is listed. A CHAdeMO-only station is left out, because a Rivian can't charge there; a Tesla-only one is marked, because
 // not every Rivian can use it without an adapter.
 func BackupCharger(ctx context.Context, a Archive, lat, lon float64) (*FastCharger, error) {
-	return nearestFast(ctx, a, lat, lon, BackupKm, func(p chargers.POI) bool { return p.SocketChademo && !p.SocketCCS1 && !p.SocketTesla })
+	return nearestFast(ctx, a, lat, lon, BackupKm, chademoOnly)
+}
+
+func chademoOnly(p chargers.POI) bool { return p.SocketChademo && !p.SocketCCS1 && !p.SocketTesla }
+
+// BackupChargerFor is BackupCharger for a truck that may not be able to use a Tesla connector (noTesla): then the closest charger it can
+// use, and a Tesla-only one, marked, only when nothing else is listed.
+func BackupChargerFor(ctx context.Context, a Archive, lat, lon float64, noTesla bool) (*FastCharger, error) {
+	if noTesla {
+		fc, err := nearestFast(ctx, a, lat, lon, BackupKm, func(p chargers.POI) bool { return chademoOnly(p) || (p.SocketTesla && !p.SocketCCS1) })
+		if fc != nil || err != nil {
+			return fc, err
+		}
+	}
+	return BackupCharger(ctx, a, lat, lon)
+}
+
+// TeslaChargerAt reports whether the Level 2 charger listed at a stop has Tesla connectors and no J1772 one. A suggested hotel's place is
+// its listing's place, so only a listing right there counts, and any J1772 there clears it.
+func TeslaChargerAt(a interface {
+	Within(lat, lon, maxM float64, filter chargers.Filter) ([]chargers.NearPOI, error)
+}, lat, lon float64) (bool, error) {
+	near, err := a.Within(lat, lon, sameListingM, chargers.FilterL2)
+	if err != nil {
+		return false, err
+	}
+	tesla := false
+	for _, p := range near {
+		if p.SocketJ1772 {
+			return false, nil
+		}
+		tesla = tesla || teslaL2(p.POI)
+	}
+	return tesla, nil
+}
+
+const sameListingM = 60.0 // a listing within this of a stop is the stop's own
+
+func teslaL2(p chargers.POI) bool {
+	return p.IsL2 && p.SocketTesla && !p.SocketJ1772 && !p.SocketNEMA1450
+}
+
+// usableBackup: the stay has a backup fast charger this truck can plug into.
+func usableBackup(c Candidate, noTesla bool) bool {
+	return c.Backup != nil && c.Backup.Charger != nil && !(noTesla && c.Backup.Charger.TeslaOnly)
+}
+
+// backupClass orders the stays when backups are asked for: a usable backup first (whatever the hotel's charger does, the night has a way
+// out), then a charger that isn't Tesla-only.
+func backupClass(c Candidate, noTesla bool) int {
+	n := 0
+	if !usableBackup(c, noTesla) {
+		n += 2
+	}
+	if c.TeslaCharger {
+		n++
+	}
+	return n
+}
+
+// withCloserStay is up to two of the stays found in a wider look that have a usable backup, then the best of the closer ones, which have none.
+func withCloserStay(found []Candidate, closer Candidate, noTesla bool) []Candidate {
+	var out []Candidate
+	for _, c := range found {
+		if len(out) < maxCandidates-1 && usableBackup(c, noTesla) {
+			out = append(out, c)
+		}
+	}
+	return append(out, closer)
 }
 
 func nearestFast(ctx context.Context, a Archive, lat, lon, maxKm float64, skip func(chargers.POI) bool) (*FastCharger, error) {
@@ -432,7 +531,7 @@ func nearestFast(ctx context.Context, a Archive, lat, lon, maxKm float64, skip f
 // answer when the windows found nothing. Stays after the point are reported as they are: this is information for the person
 // deciding, and OffsetSec says how far past the budget they are.
 func nearest(a Archive, pth *path, kinds []string, target, secPerM float64) (*Nearest, error) {
-	all, err := collect(a, pth, kinds, 0, pth.total)
+	all, err := collect(a, pth, kinds, 0, pth.total, false)
 	if err != nil {
 		return nil, err
 	}
@@ -468,7 +567,7 @@ var searchWindows = []struct{ beforeMin, afterMin float64 }{{30, 30}, {60, 60}, 
 // search finds the ranked stays between lo and hi metres along the route. In a widened window (byDist) the stays
 // nearest the budget point come first, an earlier stop winning a tie; in the first window they are ranked on the
 // listing as always.
-func search(a Archive, pth *path, kinds []string, lo, hi, target float64, byDist bool) ([]Candidate, error) {
+func search(a Archive, pth *path, kinds []string, lo, hi, target float64, byDist bool, req Request) ([]Candidate, error) {
 	less := rankBefore
 	if byDist {
 		less = func(x, y scored) bool {
@@ -482,7 +581,16 @@ func search(a Archive, pth *path, kinds []string, lo, hi, target float64, byDist
 			return x.c.EntityID+x.c.Name < y.c.EntityID+y.c.Name
 		}
 	}
-	all, err := collect(a, pth, kinds, lo, hi)
+	if req.Backup {
+		inner := less
+		less = func(x, y scored) bool {
+			if cx, cy := backupClass(x.c, req.NoTesla), backupClass(y.c, req.NoTesla); cx != cy {
+				return cx < cy
+			}
+			return inner(x, y)
+		}
+	}
+	all, err := collect(a, pth, kinds, lo, hi, req.Backup)
 	if err != nil {
 		return nil, err
 	}
@@ -510,6 +618,12 @@ func search(a Archive, pth *path, kinds []string, lo, hi, target float64, byDist
 	for i := range all {
 		all[i].c.DCFCNearby = nearbyDCFC(a, all[i].c)
 		all[i].score = score(all[i].c, all[i].c.DCFCNearby != nil)
+		if req.Backup {
+			// A lookup that fails leaves the backup out: "none listed" is said only when the listing was read.
+			if fc, err := BackupChargerFor(context.Background(), a, all[i].c.Lat, all[i].c.Lon, req.NoTesla); err == nil {
+				all[i].c.Backup = &Backup{Charger: fc, WithinKm: BackupKm}
+			}
+		}
 	}
 	sort.SliceStable(all, func(i, j int) bool { return less(all[i], all[j]) })
 	top := all
@@ -531,8 +645,9 @@ func search(a Archive, pth *path, kinds []string, lo, hi, target float64, byDist
 	return out, nil
 }
 
-// collect is every stay of the wanted kinds within the corridor of the route between lo and hi metres along it, unranked.
-func collect(a Archive, pth *path, kinds []string, lo, hi float64) ([]scored, error) {
+// collect is every stay of the wanted kinds within the corridor of the route between lo and hi metres along it, unranked. markTesla says
+// which hotels list a Tesla charger only.
+func collect(a Archive, pth *path, kinds []string, lo, hi float64, markTesla bool) ([]scored, error) {
 	sub := pth.slice(lo, hi)
 	if len(sub) < 2 {
 		return nil, nil
@@ -577,6 +692,7 @@ func collect(a Archive, pth *path, kinds []string, lo, hi float64) ([]scored, er
 				c = Candidate{
 					Name: cleanHotelName(p.Name), Lat: p.Lat, Lon: p.Lon, EntityID: p.EntityID, FacilityType: p.FacilityType,
 					Kind: KindHotel, L2KW: round1(kw), L2KWAssumed: assumed, L2Count: p.L2Count,
+					TeslaCharger: markTesla && teslaL2(p),
 				}
 			}
 			c.DetourM, c.AlongM = math.Round(2*off), math.Round(along)

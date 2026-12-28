@@ -84,6 +84,7 @@ export function MultidayResult({
   onAddOvernight,
   stays,
   needsAdapter = true,
+  hasAdapter,
   replan,
   dayAction,
 }: {
@@ -96,6 +97,7 @@ export function MultidayResult({
   stays?: Record<string, StayChoice>;
   // Whether the truck needs an adapter at a Tesla connector (vehicleNeedsTeslaAdapter).
   needsAdapter?: boolean;
+  hasAdapter?: boolean;
   // Set when the days from `fromDay` on were planned from the truck's position.
   replan?: { fromDay: number; position: FromPosition; mid: boolean };
   // Drawn at the end of each day that has a route, with the names of its two ends.
@@ -242,7 +244,7 @@ export function MultidayResult({
                 )}
                 {r && dayAction?.(d)}
               </div>
-              {r && !d.overnight && <OvernightSuggestions route={r} day={d.index} onUse={onAddOvernight} />}
+              {r && !d.overnight && <OvernightSuggestions route={r} day={d.index} onUse={onAddOvernight} needsAdapter={needsAdapter} hasAdapter={hasAdapter} />}
               <OvernightRow day={d} stay={d.overnight?.name ? stays?.[d.overnight.name] : undefined} needsAdapter={needsAdapter} />
             </div>
           );

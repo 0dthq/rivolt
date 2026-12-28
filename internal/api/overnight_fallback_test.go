@@ -48,7 +48,7 @@ func TestOvernightHandlerFallsBackToLodgingWithAFastCharger(t *testing.T) {
 	lodging := &fakeLodging{on: true, list: []geocoding.Lodging{{Name: "Example Motor Inn", Lat: 34 + 800/111.195, Lon: -118.01, ID: "osm:node:42", Locality: "Exampleton"}}}
 	body := map[string]any{"path": straight(1000), "drive_sec": 36000, "budget_hours": 8, "kinds": []string{"hotel", "campground"}}
 
-	rec := postOvernight(overnightHandlerWith(arch, nil, lodging, noLoad), body)
+	rec := postOvernight(overnightHandlerWith(arch, nil, lodging, nil, noLoad), body)
 	var out struct {
 		Candidates    []any  `json:"candidates"`
 		Source        string `json:"source"`
@@ -81,19 +81,19 @@ func TestOvernightHandlerFallsBackToLodgingWithAFastCharger(t *testing.T) {
 	}
 
 	// No lodging source: no fallback, and the response keeps its shape.
-	rec = postOvernight(overnightHandlerWith(arch, nil, nil, noLoad), body)
+	rec = postOvernight(overnightHandlerWith(arch, nil, nil, nil, noLoad), body)
 	if strings.Contains(rec.Body.String(), "fallback_stays") || strings.Contains(rec.Body.String(), "OpenStreetMap") {
 		t.Errorf("without a lodging source: %s", rec.Body.String())
 	}
 	// Photon down: the same, and no error.
-	rec = postOvernight(overnightHandlerWith(arch, nil, &fakeLodging{on: true, err: errors.New("photon: HTTP 502")}, noLoad), body)
+	rec = postOvernight(overnightHandlerWith(arch, nil, &fakeLodging{on: true, err: errors.New("photon: HTTP 502")}, nil, noLoad), body)
 	if rec.Code != 200 || strings.Contains(rec.Body.String(), "fallback_stays") {
 		t.Errorf("Photon down: %d %s", rec.Code, rec.Body.String())
 	}
 	// A stay with a listed charger is in range: Photon is never asked.
 	listed := fastArchive{hotelArchive: hotelArchive{pois: []chargers.POI{{Name: "Roadside Inn", EntityID: "e1", Lat: 34 + 800/111.195, Lon: -118.003, IsL2: true, MaxPowerKW: 7.2, FacilityType: "HOTEL"}}}, fast: arch.fast}
 	l2 := &fakeLodging{on: true, list: lodging.list}
-	rec = postOvernight(overnightHandlerWith(listed, nil, l2, noLoad), body)
+	rec = postOvernight(overnightHandlerWith(listed, nil, l2, nil, noLoad), body)
 	if l2.calls != 0 || strings.Contains(rec.Body.String(), "fallback_stays") || !strings.Contains(rec.Body.String(), "Roadside Inn") {
 		t.Errorf("with a listed stay: lookups %d, %s", l2.calls, rec.Body.String())
 	}
