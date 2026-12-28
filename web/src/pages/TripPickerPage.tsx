@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { DateField } from "../components/DateField";
 import { ProLimitNotice } from "../components/ProLimitNotice";
 import { Card, ErrorBox, PageHeader, Spinner } from "../components/ui";
 import { ApiError, backend } from "../lib/api";
 import { displayTimeZone, durationSeconds } from "../lib/format";
+import { planDate } from "../lib/plan";
 import { usePreferences, type DistanceUnit } from "../lib/preferences";
 import { proLimitOf, retryUnlessLimit } from "../lib/proLimit";
 import { activityKey, isPicked, pickDays, pickedText, rowLabel, takenBy, type Before, type PickRow } from "../lib/tripPicker";
 import {
-  editTripPath, fetchTripActivities, fetchWholeTrip, minutesText, refName, saveOwnTrip, TRIP_MAX_ACTIVITIES, TRIP_MAX_DAYS, TRIP_NAME_MAX, tripDates, tripDayLabel, tripDistance, wholeTripPath,
+  editTripPath, fetchLatestDrive, fetchTripActivities, fetchVisibleActivities, fetchWholeTrip, minutesText, refName, saveOwnTrip, TRIP_MAX_ACTIVITIES, TRIP_MAX_DAYS, TRIP_NAME_MAX, tripDates, tripDayLabel, tripDistance, wholeTripPath,
   type OwnTripRef, type TripActivity, type WholeTrip,
 } from "../lib/wholeTrip";
 
@@ -21,6 +23,8 @@ const BUTTON = "min-h-11 rounded-md px-4 text-sm focus-visible:outline-none focu
 
 const zone = () => displayTimeZone();
 const ymd = (d: Date) => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: zone() }).format(d);
+const plusDays = (d: string, n: number) => new Date(Date.parse(d) + n * 86_400_000).toISOString().slice(0, 10);
+const RECENT_DAYS = 14; // how far back from the latest drive the list goes before any days are chosen
 
 // Makes a road trip from drives and charges the user picks, or changes one: /activity/trips/new and /activity/trips/:id/edit. Changing an automatic
 // trip saves the user's own version of it.
@@ -64,7 +68,14 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
   const tooLong = !!first && !!last && (Date.parse(last) - Date.parse(first)) / 86_400_000 + 1 > TRIP_MAX_DAYS;
   const backwards = !!first && !!last && last < first;
   const ready = !!first && !!last && first >= "2000" && !backwards && !tooLong; // a year being typed passes through 0002
-  const q = useQuery({ queryKey: ["ledger", "activities", first, last], queryFn: () => fetchTripActivities(first, last), enabled: ready, staleTime: 60_000, retry: retryUnlessLimit(1) });
+  // Until both days are chosen a new trip lists the latest days that have drives, with nothing ticked.
+  const recent = !trip && !ready && !backwards && !tooLong;
+  const latestQ = useQuery({ queryKey: ["drives", "latest"], queryFn: fetchLatestDrive, enabled: !trip, staleTime: 60_000 });
+  const latest = latestQ.data?.at && ymd(new Date(latestQ.data.at));
+  const until = latest && plusDays(latest, RECENT_DAYS - 1);
+  const [from, to] = !recent ? [first, last] : latest && until ? [plusDays(latest, 1 - RECENT_DAYS), until < today ? until : today] : ["", ""];
+  const listed = ready || (recent && !!latest);
+  const q = useQuery({ queryKey: ["ledger", "activities", ...(recent ? ["visible"] : []), from, to], queryFn: () => (recent ? fetchVisibleActivities : fetchTripActivities)(from, to), enabled: listed, staleTime: 60_000, retry: retryUnlessLimit(1) });
 
   const vehiclesQ = useQuery({ queryKey: ["vehicles", "owned"], queryFn: () => backend.listOwnedVehicles(), staleTime: 5 * 60_000 });
   const vehicles = vehiclesQ.data?.vehicles;
@@ -77,13 +88,18 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
   const truckName = (v: string) => { const x = vehicles?.find((o) => o.rivian_vehicle_id === v); return x?.display_name || x?.model || "Another vehicle"; };
 
   const list = useMemo(() => all.filter((a) => a.vehicle_id === truck), [all, truck]);
-  const days = useMemo(() => pickDays(list), [list]);
-  const picked = list.filter((a) => isPicked(a, touched, before));
+  const days = useMemo(() => (recent ? pickDays(list).reverse() : pickDays(list)), [list, recent]);
+  const ticked = (a: TripActivity) => isPicked(a, touched, before, !recent);
+  const picked = list.filter(ticked);
   const drives = picked.filter((a) => a.kind === "drive");
   const charges = picked.filter((a) => a.kind === "charge");
-  const shown = ready && q.isSuccess; // only what can be seen is saved
+  const shown = listed && q.isSuccess; // only what can be seen is saved
   const tooMany = picked.length > TRIP_MAX_ACTIVITIES;
-  const set = (as: TripActivity[], on: boolean) => setTouched((m) => new Map([...m, ...as.map((a) => [activityKey(a), on] as const)]));
+  const set = (as: TripActivity[], on: boolean) => setTouched((m) => {
+    const next = new Map(m);
+    for (const a of as) if (recent && !on) next.delete(activityKey(a)); else next.set(activityKey(a), on); // nothing is ticked there to begin with, so nothing is left out
+    return next;
+  });
 
   const save = useMutation({
     mutationFn: () => saveOwnTrip(trip?.own ? trip.trip.trip_id : null, { title, drive_ids: drives.map((a) => a.id), charge_ids: charges.map((a) => a.id) }),
@@ -109,14 +125,8 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
             Title
             <input value={title} maxLength={TRIP_NAME_MAX} autoComplete="off" enterKeyHint="done" placeholder="The dates, if left empty" onChange={(e) => setTitle(e.target.value)} data-testid="trip-title" className={FIELD} />
           </label>
-          <label className="min-w-0 text-xs text-neutral-400">
-            First day
-            <input type="date" value={first} max={today} data-testid="trip-first" className={DATE_FIELD} onChange={(e) => setFirst(e.target.value)} />
-          </label>
-          <label className="min-w-0 text-xs text-neutral-400">
-            Last day
-            <input type="date" value={last} min={first || undefined} max={today} data-testid="trip-last" className={DATE_FIELD} onChange={(e) => setLast(e.target.value)} onFocus={() => { if (first && !last) setLast(first); }} />
-          </label>
+          <DateField label="First day" value={first} max={today} start={latest} testId="trip-first" className={DATE_FIELD} onChange={setFirst} />
+          <DateField label="Last day" value={last} min={first || undefined} max={today} start={first || latest} testId="trip-last" className={DATE_FIELD} onChange={setLast} onFocus={() => { if (first && !last) setLast(first); }} right />
           {!trip && present.length > 1 && (
             <label className="col-span-2 text-xs text-neutral-400">
               Vehicle
@@ -126,10 +136,19 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
             </label>
           )}
         </div>
-        <p className="mt-3 text-sm text-neutral-400">{backwards ? "The last day is before the first day." : tooLong ? `A road trip can cover at most ${TRIP_MAX_DAYS} days. Choose a later first day or an earlier last day.` : ready ? (trip ? "Tick what belongs to the trip. Days you add come ticked." : "Everything in these days is ticked. Untick what doesn't belong to the trip.") : "Choose the first and last day to see your drives and charges."}</p>
+        <p className="mt-3 text-sm text-neutral-400">{backwards ? "The last day is before the first day." : tooLong ? `A road trip can cover at most ${TRIP_MAX_DAYS} days. Choose a later first day or an earlier last day.` : ready ? (trip ? "Tick what belongs to the trip. Days you add come ticked." : "Everything in these days is ticked. Untick what doesn't belong to the trip.") : recent && latest ? "Tick what belongs to the trip below, or choose the first and last day to tick everything between them." : "Choose the first and last day to see your drives and charges."}</p>
         {missing > 0 && <p className="mt-2 text-sm text-amber-300">{`${missing} ${missing === 1 ? "activity" : "activities"}`} of this trip {missing === 1 ? "is" : "are"} no longer in your history. Saving takes {missing === 1 ? "it" : "them"} out of the trip.</p>}
       </Card>
-      {!ready ? null : q.isPending ? <Spinner /> : limit ? <ProLimitNotice limit={limit} /> : q.isError ? (
+      {recent && latestQ.isSuccess && !latest ? (
+        <Card><p className="text-sm text-neutral-400" data-testid="trip-no-drives">{latestQ.data.since
+          ? `There are no drives to pick since ${planDate(latestQ.data.since)}, as far back as the free plan shows. Any older ones are kept, and Pro shows them.`
+          : "There are no drives to pick yet. A road trip is made from drives that Rivolt recorded or that you imported."}</p></Card>
+      ) : recent && latestQ.isError ? (
+        <div className="space-y-2">
+          <ErrorBox title="Couldn't load your drives and charges" detail="Try again in a moment." />
+          <button type="button" onClick={() => void latestQ.refetch()} disabled={latestQ.isFetching} className={`${BUTTON} border border-neutral-700 text-neutral-200 hover:border-neutral-500`}>Try again</button>
+        </div>
+      ) : !listed && !recent ? null : q.isPending ? <Spinner /> : limit ? <ProLimitNotice limit={limit} /> : q.isError ? (
         <div className="space-y-2">
           <ErrorBox title="Couldn't load your drives and charges" detail={q.error instanceof ApiError && q.error.status === 400 ? q.error.message : "What you ticked is kept."} />
           <button type="button" onClick={() => void q.refetch()} disabled={q.isFetching} className={`${BUTTON} border border-neutral-700 text-neutral-200 hover:border-neutral-500`}>Try again</button>
@@ -138,11 +157,11 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
         <Card><p className="text-sm text-neutral-400">No drives or charges in these days.</p></Card>
       ) : days.map((d) => {
         const free = d.rows.flatMap((r) => r.activities).filter((a) => !takenBy(a, before));
-        const on = free.filter((a) => isPicked(a, touched, before)).length;
+        const on = free.filter(ticked).length;
         return (
           <Card key={d.date} title={free.length === 0 ? tripDayLabel(d.date) : <DayTick label={tripDayLabel(d.date)} on={on} of={free.length} onChange={(v) => set(free, v)} />}>
             <ul className="-my-2 divide-y divide-neutral-800" data-pick-day={d.date}>
-              {d.rows.map((r) => <Row key={r.key} r={r} unit={distanceUnit} taken={takenBy(r.activities[0], before)} on={r.activities.some((a) => isPicked(a, touched, before))} onChange={(v) => set(r.activities, v)} />)}
+              {d.rows.map((r) => <Row key={r.key} r={r} dim={!recent} unit={distanceUnit} taken={takenBy(r.activities[0], before)} on={r.activities.some(ticked)} onChange={(v) => set(r.activities, v)} />)}
             </ul>
           </Card>
         );
@@ -193,16 +212,17 @@ function DayTick({ label, on, of, onChange }: { label: string; on: number; of: n
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: zone() });
 
-function Row({ r, unit, taken, on, onChange }: { r: PickRow; unit: DistanceUnit; taken: OwnTripRef | null; on: boolean; onChange: (v: boolean) => void }) {
+function Row({ r, dim, unit, taken, on, onChange }: { r: PickRow; dim: boolean; unit: DistanceUnit; taken: OwnTripRef | null; on: boolean; onChange: (v: boolean) => void }) {
   const a = r.activities[0];
+  const bright = on || (!dim && !taken); // where nothing is ticked yet, a row must not look out of use
   const length = minutesText(durationSeconds(a.started_at, a.ended_at) / 60);
   const amount = a.kind === "drive" ? tripDistance(a.miles ?? 0, unit) : a.failed || !a.kwh_added ? "" : `${Math.round(a.kwh_added)} kWh`;
   return (
     <li className="py-1 text-sm">
       <label className={`flex min-h-11 items-center gap-3 py-1 ${taken ? "" : "cursor-pointer"}`}>
         <input type="checkbox" checked={on} disabled={!!taken} onChange={(e) => onChange(e.target.checked)} className="h-5 w-5 shrink-0 accent-emerald-600 disabled:opacity-40" />
-        <span className={`min-w-0 flex-1 ${on ? "text-neutral-200" : "text-neutral-500"}`}>{rowLabel(r)}<span className={`block text-xs ${on ? "text-neutral-400" : ""}`}>{clock(a.started_at)}{!a.failed && `, ${length}`}</span></span>
-        <span className={`shrink-0 whitespace-nowrap tabular-nums ${on ? "text-neutral-200" : "text-neutral-500"}`}>{amount}</span>
+        <span className={`min-w-0 flex-1 ${bright ? "text-neutral-200" : "text-neutral-500"}`}>{rowLabel(r)}<span className={`block text-xs ${bright ? "text-neutral-400" : ""}`}>{clock(a.started_at)}{!a.failed && `, ${length}`}</span></span>
+        <span className={`shrink-0 whitespace-nowrap tabular-nums ${bright ? "text-neutral-200" : "text-neutral-500"}`}>{amount}</span>
       </label>
       {taken && <p className="mb-1 ml-8 text-xs text-neutral-500">In {taken.started_at ? "your trip " : ""}<Link to={wholeTripPath(taken.trip_id)} className="underline underline-offset-2">{refName(taken)}</Link></p>}
     </li>
