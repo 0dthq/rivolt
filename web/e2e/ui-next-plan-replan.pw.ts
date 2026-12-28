@@ -177,7 +177,13 @@ for (const v of [
       saved.push(r.request().postDataJSON());
       return r.fulfill({ json: { id: "st-md", name: "Chicago to Denver", inputs: {}, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-22T00:00:00Z" } });
     });
-    await page.getByRole("button", { name: "Update saved trip" }).click();
+    const submit = page.locator("form", { has: page.getByRole("button", { name: "Cancel" }) }).locator("button[type=submit]").last();
+    // The new days may still be moving the page: tap again until the form is there.
+    await expect(async () => {
+      if (!(await submit.isVisible())) await page.getByRole("button", { name: "Update saved trip" }).click({ timeout: 1000 });
+      await expect(submit).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    await submit.click();
     await expect.poll(() => saved[0]?.plan.request.days.map((d) => d.vias?.length ?? 0)).toEqual([1, 1, 0]);
     expect(saved[0].plan.request.days[1].vias).toEqual(reqs[0].days[0].vias);
     await ctx.close();
