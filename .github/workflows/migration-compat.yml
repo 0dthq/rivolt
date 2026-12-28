@@ -91,6 +91,14 @@ jobs:
         run: |
           mkdir -p old/internal/web/dist
           touch old/internal/web/dist/.keep
+      - name: Rivian's names lead back to this runner
+        run: |
+          # A tag from before the guard in internal/rivian (refuseInTest) can have a test that calls the real address. Here it finds nobody.
+          echo '127.0.0.1 rivian.com www.rivian.com api.rivian.com' | sudo tee -a /etc/hosts > /dev/null
+          for h in rivian.com api.rivian.com; do
+            got=$(getent ahosts "$h" | awk '{print $1}' | sort -u)
+            [ "$got" = 127.0.0.1 ] || { echo "$h is not on this runner: $got" >&2; exit 1; }
+          done
       - name: The old tag's integration suite on the new schema
         working-directory: old
         run: |
