@@ -42,8 +42,7 @@ it; counts come from the billing table only.
 - **Free, always:** the demo, the full export of everything, and account deletion.
 - **Pro:** recording your truck, unlimited history and trends, range near a temperature, multi-day
   plans with hotel and campground overnights, re-plan from where the truck is,
-  plan-vs-actual, unlimited saved trips, every vehicle shown, and every iPhone widget
-  except the small Now widget.
+  plan-vs-actual, unlimited saved trips, every vehicle shown, and every iPhone widget.
 - **New accounts** get 30 days of Pro on their own truck, with no card; the
   30 days start when the truck is connected. Then a 7-day grace period, then
   recording pauses until the account subscribes. Nothing is deleted, and
@@ -410,8 +409,8 @@ What it does today:
 
 - **Now** — charge level, range, what the truck is doing and how fresh that
   is, with a switcher when you have more than one truck.
-- **Widgets** — the small Now widget (charge, range and charging status) is free;
-  the other widgets, on the Home Screen and the Lock Screen, are Pro. A widget
+- **Widgets** — charge, range and charging status on the Home Screen and the Lock
+  Screen, part of Pro. A widget
   that can't refresh says how old its numbers are instead of looking current.
 - **Notifications** — charging complete, software updates and anomalies, plus the
   plug-in reminder and milestones if you turn them on in the app.

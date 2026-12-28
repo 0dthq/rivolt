@@ -25,6 +25,8 @@ describe("ProSheet", () => {
     ["trial", { kind: "trial", endsOn: "2027-01-10T00:00:00Z", endsDay: "2027-01-10" }],
     ["grace", { kind: "grace", endsOn: "2027-01-17", from: "trial" }],
     ["paused", { kind: "paused", endedOn: "2027-01-17" }],
+    ["founding", { kind: "pro", source: "founding", periodEnd: "2027-11-17T00:00:00Z" }],
+    ["free year", { kind: "pro", source: "grant", periodEnd: "2027-12-28T23:59:59Z" }],
   ] as const)("%s account: lists recording as Pro and never calls it free or names a free tier", (_n, state) => {
     renderSheet(state as Parameters<typeof ProSheet>[0]["state"]);
     expect(screen.getByText(PRO_ONLY.subtitle)).toBeInTheDocument();
