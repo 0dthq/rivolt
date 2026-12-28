@@ -45,7 +45,7 @@ async function planned(page: Page, o: { on?: boolean; canSend?: boolean; answer?
   );
   await page.goto("/trips/plan");
   const bar = page.locator("[data-plan-bar]");
-  await bar.locator("[data-plan-field][data-heading='From']").getByRole("button", { name: /Home/ }).click();
+  await expect(bar.locator("[data-plan-field][data-heading='From']")).toContainText("Home"); // filled in: the truck is parked there
   await bar.locator("[data-plan-field][data-heading='To']").getByPlaceholder(/To/).fill("Omaha");
   await page.getByRole("button", { name: /Omaha/ }).first().click();
   if (o.days) {
