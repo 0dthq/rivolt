@@ -337,7 +337,9 @@ while you sleep.
   connectors only says that it may not work with a Rivian. The listing
   can't tell which Superchargers are open to a Rivian. A multi-day plan
   arrives with enough charge to reach the backup, with about 5% left, or
-  says that it does not. This is off until you add
+  says that it does not. If the hotel charger does not work, a saved
+  trip can plan the next day again with the backup as its first stop.
+  This is off until you add
   `hotel_backup` to `RIVOLT_DESIGN_PREVIEW`, or to
   `liveKeys.designPreview` in the Helm chart.
 - **Day by day.** Each day is its own section with its date, departure
