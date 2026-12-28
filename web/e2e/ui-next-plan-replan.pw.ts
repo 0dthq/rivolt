@@ -153,12 +153,12 @@ for (const v of [
       page,
       { state: "active", current_day: 2, phase: "driving", position: here },
       { body: { days: [day(1, "2026-10-21T15:00:00Z", "Current location", "North Platte", "North Platte"), day(2, "2026-10-22T12:30:00Z", "North Platte", "Denver")], total: TOTAL, from_position: here } },
-      [{ ...DAYS[0], overnight_backup: backup }, ...DAYS.slice(1)],
+      [{ ...DAYS[0], overnight_backup: backup }, { ...DAYS[1], end: { latitude: 41, longitude: -100, label: "North Platte" } }, DAYS[2]],
     );
     const panel = page.locator("[data-replan]");
     await panel.getByRole("button", { name: "The hotel charger did not work" }).click();
-    await expect(panel).toContainText("Rivolt will plan day 2 from your truck's current location and charge (22%), with Mill Road Supercharger as the first stop.");
-    await expect(panel).toContainText("Rivolt can't check whether Mill Road Supercharger is working or free.");
+    await expect(panel).toContainText("Rivolt will plan day 2 from your truck's current location and charge (22%), going by Mill Road Supercharger.");
+    await expect(panel).toContainText("Rivolt can't check whether Mill Road Supercharger is working or free. Check in the new plan that it charges there.");
     expect(reqs).toHaveLength(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     expect((await new AxeBuilder({ page }).include("[data-replan]").analyze()).violations.filter((x) => x.impact === "serious" || x.impact === "critical")).toEqual([]);
@@ -171,6 +171,15 @@ for (const v of [
     expect(reqs[0].origin_from_vehicle).toBe(true);
     expect(reqs[0]).not.toHaveProperty("starting_soc");
     await expect(page.locator("[data-day-card]")).toHaveCount(3);
+    // Saved, the trip's request has the backup too, so the next re-plan knows the day's stops.
+    const saved: { plan: { request: Body } }[] = [];
+    await page.route("**/api/trips/saved/st-md", (r) => {
+      saved.push(r.request().postDataJSON());
+      return r.fulfill({ json: { id: "st-md", name: "Chicago to Denver", inputs: {}, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-22T00:00:00Z" } });
+    });
+    await page.getByRole("button", { name: "Update saved trip" }).click();
+    await expect.poll(() => saved[0]?.plan.request.days.map((d) => d.vias?.length ?? 0)).toEqual([1, 1, 0]);
+    expect(saved[0].plan.request.days[1].vias).toEqual(reqs[0].days[0].vias);
     await ctx.close();
   });
 }

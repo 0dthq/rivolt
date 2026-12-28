@@ -24,7 +24,7 @@ export function ReplanFromHere({
   days: TripPlanMultidayDay[];
   // The request the trip was planned with, or one rebuilt from the form for an older save.
   base: () => TripPlanMultidayRequest | null;
-  onPlanned: (merged: TripPlanMultidayResponse, info: { fromDay: number; position: FromPosition; mid: boolean }) => void;
+  onPlanned: (merged: TripPlanMultidayResponse, info: { fromDay: number; position: FromPosition; mid: boolean; sent: TripPlanMultidayRequest }) => void;
 }) {
   // What the person is asked to confirm: a plan from here, or one that starts at the backup because the hotel charger failed.
   const [asked, setConfirming] = useState<"here" | "backup" | null>(null);
@@ -47,22 +47,23 @@ export function ReplanFromHere({
     const b = base();
     return b ? backupRequest(b, days, a) : null;
   })() : null;
-  // A question about a backup that is no longer on offer (the truck has left) is taken back.
-  const confirming = asked === "backup" && !backup ? null : asked;
   const run = useMutation({
     mutationKey: REPLAN_KEY,
-    mutationFn: async () => {
-      const p = confirming === "backup" ? backup : prepared;
-      if (!p) throw new Error("nothing to re-plan");
+    mutationFn: async (p: { req: TripPlanMultidayRequest; fromDay: number; backup: ReturnType<typeof backupRequest> }) => {
       const resp = await backend.planTripMultiday(p.req);
-      return { resp, fromDay: p.fromDay, mid: confirming !== "backup" && a?.phase !== "overnight" };
+      return { resp, fromDay: p.fromDay, sent: p.req, mid: !p.backup && a?.phase !== "overnight" };
     },
-    onSuccess: ({ resp, fromDay, mid }) => {
+    onSuccess: ({ resp, fromDay, sent, mid }) => {
       setConfirming(null);
       const position = resp.from_position ?? a?.position;
-      if (position) onPlanned(mergeReplan(days, fromDay, resp), { fromDay, position, mid });
+      if (position) onPlanned(mergeReplan(days, fromDay, resp), { fromDay, position, mid, sent });
     },
   });
+  // A question about a backup that is no longer on offer (the truck has left) is taken back for good. One that was answered stays until the
+  // plan is here.
+  if (asked === "backup" && !backup && !run.isPending) setConfirming(null);
+  const confirming = run.isPending ? (run.variables.backup ? "backup" : "here") : asked;
+  const shown = run.isPending ? run.variables.backup : backup;
   if (!a || a.kind !== "multiday" || a.state !== "active" || !a.current_day || !prepared) return null;
   const night = a.phase === "overnight" && !!a.next_day;
   const noPosition = !a.position;
@@ -104,13 +105,13 @@ export function ReplanFromHere({
       )}
       {confirming && (
         <div className="mt-3 space-y-2" role="group" aria-label="Confirm re-plan">
-          {confirming === "backup" && backup ? (
+          {confirming === "backup" && shown ? (
             <>
               <p className="text-neutral-300">
-                Rivolt will plan day {backup.fromDay} from your truck&apos;s current location and charge ({Math.round(a.position?.soc ?? 0)}%), with {backup.name} as the first stop. The original plan is kept for comparison.
+                Rivolt will plan day {shown.fromDay} from your truck&apos;s current location and charge ({Math.round(a.position?.soc ?? 0)}%), going by {shown.name}. The original plan is kept for comparison.
               </p>
-              {backup.short && <p className="text-xs text-amber-400">Your truck may not have enough charge to get there. Look for a closer charger first, or any outlet.</p>}
-              <p className="text-xs text-neutral-400">Rivolt can&apos;t check whether {backup.name} is working or free.</p>
+              {shown.short && <p className="text-xs text-amber-400">Your truck may not have enough charge to get there. Look for a closer charger first, or any outlet.</p>}
+              <p className="text-xs text-neutral-400">Rivolt can&apos;t check whether {shown.name} is working or free. Check in the new plan that it charges there.</p>
             </>
           ) : <p className="text-neutral-300">
             Rivolt will plan the rest of {night ? "the trip" : "today"} from your truck&apos;s current location and charge ({Math.round(prepared.soc ?? 0)}%). The original plan is kept for comparison.
@@ -122,7 +123,10 @@ export function ReplanFromHere({
             <button
               type="button"
               disabled={run.isPending}
-              onClick={() => run.mutate()}
+              onClick={() => {
+                const p = confirming === "backup" ? backup : prepared;
+                if (p) run.mutate({ req: p.req, fromDay: p.fromDay, backup: confirming === "backup" ? backup : null });
+              }}
               className="rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
             >
               {run.isPending ? "Re-planning…" : "Re-plan"}

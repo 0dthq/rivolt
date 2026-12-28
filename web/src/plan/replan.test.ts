@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SavedTripActive, TripPlanMultidayDay, TripPlanMultidayRequest } from "../lib/api";
-import { backupRequest, mergeReplan, replanRequest } from "./replan";
+import { backupRequest, mergeReplan, replanRequest, requestAfter } from "./replan";
 
 const pt = (label: string) => ({ lat: 1, lon: 2, label });
 const base: TripPlanMultidayRequest = {
@@ -22,16 +22,33 @@ const active = (over: Partial<SavedTripActive>): SavedTripActive => ({
 
 describe("replanRequest", () => {
   it("plans from the truck, dropping the vias already passed and the truck and charge it was first planned with", () => {
-    const r = replanRequest(base, active({ vias_passed: [1] }), new Date("2026-10-20T16:05:00Z"))!;
+    // 300 km west to east: v1 at 100 km, v2 at 200 km, the truck at 150 km.
+    const at = (label: string, lon: number) => ({ lat: 0, lon, label });
+    const road = { ...base, origin: at("A", 0), days: [{ ...base.days[0], vias: [at("v1", 0.9), at("v2", 1.8)], end: at("N1", 2.7) }, ...base.days.slice(1)] };
+    // The server's numbers are of the saved days: [2] here would drop the wrong stop.
+    const r = replanRequest(road, active({ vias_passed: [2], position: { lat: 0, lon: 1.35, soc: 61, at: "2026-10-20T16:00:00Z" } }), new Date("2026-10-20T16:05:00Z"))!;
     expect(r.fromDay).toBe(1);
     expect(r.passed).toEqual(["v1"]);
     expect(r.req.origin_from_vehicle).toBe(true);
-    expect(r.req.days[0].vias).toEqual([pt("v2")]);
+    expect(r.req.days[0].vias).toEqual([at("v2", 1.8)]);
     expect(r.req.days[0].depart_at).toBeUndefined();
     expect(r.req).not.toHaveProperty("vehicle_id");
     expect(r.req).not.toHaveProperty("starting_soc");
     expect(r.req.start_at).toBe("2026-10-20T16:05:00.000Z");
     expect(r.soc).toBe(61);
+  });
+  it("keeps a stop that lies the other way while the truck is where the day starts, and drops it once the truck is on its way", () => {
+    const at = (label: string, lon: number) => ({ lat: 0, lon, label });
+    const saved = { ...base, days: [{ ...base.days[0], end: at("N1", 1) }, { end: at("N2", 3), vias: [at("A", 2)] }, base.days[2]] };
+    // Planned again by way of a backup 16 km behind the hotel: the request to save has it, and the other days as they were.
+    const sent = { ...saved, days: [{ end: at("N2", 3), vias: [at("backup", 0.85), at("A", 2)] }, base.days[2]] };
+    const after = requestAfter(saved, 2, sent);
+    expect(after.days.map((d) => d.vias?.map((v) => v.label))).toEqual([["v1", "v2"], ["backup", "A"], undefined]);
+    expect(after.days[0]).toBe(saved.days[0]);
+    const from = (lon: number) => replanRequest(after, active({ current_day: 2, vias_passed: [1], position: { lat: 0, lon, soc: 30, at: "2026-10-21T14:00:00Z" } }))!;
+    expect(from(1.001).passed).toEqual([]);
+    expect(from(1.5).passed).toEqual(["backup"]);
+    expect(from(1.5).req.days[0].vias).toEqual([at("A", 2)]);
   });
   it("on the night, starts the next day when it leaves with the projected charge", () => {
     const r = replanRequest(base, active({ phase: "overnight", next_day: 2, next_depart_at: "2026-10-21T13:00:00Z", projected_soc: 80 }))!;
@@ -83,6 +100,16 @@ describe("backupRequest", () => {
     const two = [day(1, 41, { charger }), day(2, 41, { charger }), day(3, 43)];
     expect(backupRequest(base, two, active({ current_day: 2, phase: "driving", position: at(41) }), evening)?.fromDay).toBe(2);
     expect(backupRequest(base, two, active({ current_day: 2, phase: "overnight", position: at(41) }), evening)?.fromDay).toBe(3);
+  });
+  it("two nights at one hotel, back early from a day out: plans the day after, not the one just driven", () => {
+    const out = { ...day(2, 41, { charger }), depart_at: "2026-10-21T13:00:00Z", arrive_at: "2026-10-21T23:00:00Z" };
+    const at41 = active({ current_day: 2, phase: "driving", position: at(41) });
+    expect(backupRequest(base, [day(1, 41, { charger }), out, day(3, 43)], at41, new Date("2026-10-21T21:30:00Z"))?.fromDay).toBe(3);
+    expect(backupRequest(base, [day(1, 41, { charger }), out, day(3, 43)], at41, new Date("2026-10-21T14:00:00Z"))?.fromDay).toBe(2);
+  });
+  it("is not offered for a day that has as many stops as the planner takes", () => {
+    const full = { ...base, days: [base.days[0], { ...base.days[1], vias: Array.from({ length: 8 }, (_, i) => pt(`s${i}`)) }, base.days[2]] };
+    expect(backupRequest(full, days, active({ position: at(41) }), evening)).toBeNull();
   });
   it("offers nothing away from the hotel, with no backup, or with one the truck can't use", () => {
     expect(backupRequest(base, days, active({ position: at(41.5) }), evening)).toBeNull();
