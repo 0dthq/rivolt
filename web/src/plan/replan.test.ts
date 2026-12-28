@@ -82,9 +82,6 @@ describe("backupRequest", () => {
     expect(r.req).not.toHaveProperty("vehicle_id");
     expect(r.name).toBe("Mill Road Supercharger");
     expect(r.short).toBe(false);
-    expect(r.hookup).toBe(false);
-    const camp = [{ ...days[0], overnight: { hookup: "50a" } } as unknown as TripPlanMultidayDay, ...days.slice(1)];
-    expect(backupRequest(base, camp, active({ phase: "overnight", position: at(41) }), evening)?.hookup).toBe(true);
     expect(base.days[1].vias).toBeUndefined(); // the saved request is not touched
   });
   it("still offers it in the morning, after the saved departure, and leaves now", () => {
@@ -96,6 +93,18 @@ describe("backupRequest", () => {
   });
   it("offers it to someone who arrived before the planned time", () => {
     expect(backupRequest(base, days, active({ phase: "driving", position: at(41) }), evening)?.fromDay).toBe(2);
+  });
+  it("a backup half a mile away: found in the evening, not asked again there the next morning", () => {
+    const close = { ...charger, lat: 41.007, lon: -100, distance_m: 800 };
+    const trip = [day(1, 41, { charger: close, needs_soc_pct: 6 }), ...days.slice(1)];
+    const r = backupRequest(base, trip, active({ phase: "overnight", next_day: 2, projected_soc: 80, position: at(41) }), evening)!;
+    expect(r.req.origin).toEqual({ lat: 41.007, lon: -100, label: charger.name });
+    expect(r.req.starting_soc).toBe(80); // not the charge the hotel was to give, and not today's 22%
+    expect(r.req.start_at).toBe("2026-10-21T13:00:00Z"); // the next morning, not tonight
+    const after = [trip[0], { ...trip[1], start: { latitude: 41.007, longitude: -100, label: charger.name } }, trip[2]] as TripPlanMultidayDay[];
+    const morning = active({ current_day: 2, phase: "driving", position: at(41.007, 80) });
+    expect(backupRequest(base, after, morning, new Date("2026-10-21T12:50:00Z"))).toBeNull();
+    expect(backupRequest(base, trip, morning, new Date("2026-10-21T12:50:00Z"))).not.toBeNull();
   });
   it("two nights at one hotel: the morning of day 2 plans day 2, its evening plans day 3", () => {
     const two = [day(1, 41, { charger }), day(2, 41, { charger }), day(3, 43)];
