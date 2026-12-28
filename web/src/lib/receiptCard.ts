@@ -89,11 +89,7 @@ function draw(g: CanvasRenderingContext2D, m: ReceiptModel, map: Basemap | null)
     else drawRoute(g, route, L, y + 10, MAP_BOX.w, MAP_BOX.h - 20, INK);
     y += MAP_BOX.h + 20;
   }
-  const paths = m.sketch ? routePaths(m.sketch) : [];
-  if (paths.length > 0) {
-    drawRoute(g, paths, L, y + 10, inner, 200, INK);
-    y += 240;
-  } else y += 20;
+  y += 20;
   rule(g, y);
   y += 60;
   for (const l of m.lines) {

@@ -1,0 +1,25 @@
+/** The parts of a shared trip image the user can add. All off is "Private", all on "Full details". */
+export type TripCardParts = { name: boolean; places: boolean; map: boolean; exact: boolean; cost: boolean };
+export const PRIVATE_CARD: TripCardParts = { name: false, places: false, map: false, exact: false, cost: false };
+export const FULL_CARD: TripCardParts = { name: true, places: true, map: true, exact: true, cost: true };
+
+/** The two images with these choices: a road trip that was driven, and the receipt of a saved plan. Each keeps its own last choice. */
+export type ShareCard = "tripCard" | "tripReceipt";
+
+// The last choice, on this device and for this account only: another device, or another account on this one, starts at Private.
+const key = (card: ShareCard, userID: string) => `rivolt.${card}.${userID}`;
+export function rememberedParts(card: ShareCard, userID: string | undefined): TripCardParts {
+  try {
+    const o = (userID && JSON.parse(window.localStorage.getItem(key(card, userID)) || "null")) || {};
+    return { name: o.name === true, places: o.places === true, map: o.map === true, exact: o.exact === true, cost: o.cost === true };
+  } catch {
+    return PRIVATE_CARD;
+  }
+}
+export function rememberParts(card: ShareCard, userID: string | undefined, p: TripCardParts) {
+  try {
+    if (userID) window.localStorage.setItem(key(card, userID), JSON.stringify(p));
+  } catch {
+    /* private mode: the next open starts at Private */
+  }
+}

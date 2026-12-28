@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
 
-// Share this trip as a receipt (design key trip_receipt): the Saved tab's Share opens an image made on the device, never the link sheet. The
-// route sketch and the cost are off on every open.
+// Share this trip as a receipt (design key trip_receipt): the Saved tab's Share opens an image made on the device, never the link sheet. It
+// starts Private; the user adds places, the map, exact figures and the cost, and the choice is kept on the device.
 const j = (b: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(b) });
 const pt = (label: string, lat: number, lon: number) => ({ lat, lon, label });
 const INPUTS = { origin: pt("Chicago", 41.88, -87.63), destination: pt("Denver", 39.74, -104.99), extra_stops: [], overnight_flags: [] };
@@ -23,7 +23,7 @@ const WITH_LINE = { ...DEMO_PLAN, Routes: [{ ...DEMO_PLAN.Routes[0], Geometry: "
 async function open(page: Page, key: boolean, plan: unknown = WITH_LINE) {
   await stubApi(page, { tripShare: true, designPreview: key ? ["trip_receipt"] : [] });
   await page.route("**/api/trips/saved", (r) => r.fulfill(j([{ id: "st-a", name: "Home to Denver", inputs: INPUTS, plan, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }])));
-  const bodies: { sketch: boolean; metric: boolean }[] = [];
+  const bodies: { sketch: boolean; metric: boolean; exact: boolean }[] = [];
   await page.route("**/api/trips/saved/st-a/receipt", (r) => {
     bodies.push(r.request().postDataJSON());
     return r.fulfill(j(RECEIPT));
@@ -35,7 +35,7 @@ async function open(page: Page, key: boolean, plan: unknown = WITH_LINE) {
   return { bodies, links: () => links };
 }
 
-test("Share on a saved trip opens the receipt, not the link sheet, with sketch and cost off every time @webkit", async ({ page }) => {
+test("Share on a saved trip opens the receipt, not the link sheet: Private first, then what the user picked @webkit", async ({ page }) => {
   const { bodies, links } = await open(page, true);
   const share = page.getByTestId("trip-share-open");
   const box = await share.boundingBox();
@@ -45,16 +45,19 @@ test("Share on a saved trip opens the receipt, not the link sheet, with sketch a
   const sheet = page.getByTestId("trip-receipt-sheet");
   await expect(sheet).toBeVisible();
   await expect(page.getByTestId("trip-share-sheet")).toHaveCount(0);
-  await expect(sheet.getByTestId("trip-receipt-says")).toContainText(/start and destination areas, your departure day and time, and the charging stops/);
-  await expect(sheet.getByTestId("trip-receipt-says")).toContainText(/Stops you added show only as an area/);
-  await expect(sheet.getByTestId("trip-receipt-sketch")).not.toBeChecked();
-  await expect(sheet.getByTestId("trip-receipt-cost")).not.toBeChecked();
-  await expect.poll(() => bodies.length).toBe(1);
-  expect(bodies[0].sketch).toBe(false);
-  await sheet.getByTestId("trip-receipt-sketch").check();
-  await expect.poll(() => bodies.length).toBe(2);
-  expect(bodies[1].sketch).toBe(true);
-  await sheet.getByTestId("trip-receipt-cost").check();
+  const card = sheet.getByTestId("trip-receipt-canvas");
+  await expect(sheet.getByRole("button", { name: "Private" })).toHaveAttribute("aria-pressed", "true");
+  await expect(sheet.getByTestId("trip-receipt-says")).toContainText("No places and no map.");
+  await expect(card).toHaveAttribute("aria-label", /DRIVE · ~100 mi/);
+  await expect(card).not.toHaveAttribute("aria-label", /area|Example|Home to Denver|Route map/);
+  expect(bodies.map((b) => b.exact)).toEqual([false]);
+  await sheet.getByRole("button", { name: "Full details" }).click();
+  await expect.poll(() => bodies.map((b) => b.exact)).toEqual([false, true]);
+  for (const k of ["name", "places", "map", "exact", "cost"]) await expect(sheet.getByTestId(`trip-card-${k}`)).toBeChecked();
+  await expect(card).toHaveAttribute("aria-label", /Home to Denver.*Route map.*Pasadena area → Las Vegas area.*Charging cost \(estimate\)/);
+  await expect(sheet.getByTestId("trip-receipt-says")).toContainText("start and destination areas, chargers and estimated charging cost");
+  await sheet.getByTestId("trip-card-places").uncheck();
+  await expect(card).not.toHaveAttribute("aria-label", /area|Example/);
   await expect(sheet.getByRole("button", { name: "Save image" })).toBeEnabled();
   const dl = page.waitForEvent("download");
   await sheet.getByRole("button", { name: "Save image" }).click();
@@ -64,10 +67,10 @@ test("Share on a saved trip opens the receipt, not the link sheet, with sketch a
   await page.screenshot({ path: "e2e/__screenshots__/trip-receipt-sheet.png" });
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
-  // Reopened: both toggles are off again.
+  // Reopened: the last choice.
   await share.click();
-  await expect(sheet.getByTestId("trip-receipt-sketch")).not.toBeChecked();
-  await expect(sheet.getByTestId("trip-receipt-cost")).not.toBeChecked();
+  await expect(sheet.getByTestId("trip-card-places")).not.toBeChecked();
+  await expect(sheet.getByTestId("trip-card-map")).toBeChecked();
   expect(links()).toBe(0);
 });
 
@@ -95,7 +98,7 @@ test("a 409 from the server leaves the reason and Close, no switches", async ({ 
   await page.getByTestId("trip-share-open").click();
   const sheet = page.getByTestId("trip-receipt-sheet");
   await expect(sheet.getByTestId("trip-receipt-error")).toBeVisible();
-  await expect(sheet.getByTestId("trip-receipt-sketch")).toHaveCount(0);
+  await expect(sheet.getByTestId("trip-card-map")).toHaveCount(0);
   await expect(sheet.getByTestId("trip-receipt-says")).toHaveCount(0);
   await expect(sheet.getByRole("button", { name: "Save image" })).toHaveCount(0);
   await sheet.getByRole("button", { name: "Close" }).click();

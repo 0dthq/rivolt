@@ -114,6 +114,36 @@ func TestReceiptRounding(t *testing.T) {
 	}
 }
 
+// The user asked for exact figures: nothing is rounded, and names and the sketch's cut stay as they are.
+func TestReceiptExact(t *testing.T) {
+	line := eastLine(36.9, -104.5, 1000, 121)
+	build := func(exact bool) *Receipt {
+		rec, err := BuildReceipt(context.Background(), ReceiptInput{
+			Input:  Input{Plan: planJSON(t, line, receiptWps(line), nil), DepartAt: "2026-11-21T15:00:00Z", PlannedAt: time.Unix(1, 0), CutM: 4000},
+			Sketch: true, Exact: exact, Name: func(context.Context, float64, float64) string { return "Somewhere area" },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rec
+	}
+	rec, rounded := build(true), build(false)
+	if d := rec.Legs[0]; d.Rounded || d.DistM != 36111 || d.DurS != 31*60 {
+		t.Errorf("first leg %+v, want 36111 m and 31 min, not rounded", d)
+	}
+	if tot := rec.Totals; tot.DistM != 118400 || tot.DriveS != (31+30+43)*60 || tot.TripS != 127*60 || tot.ArriveAt != "2026-11-21T17:07:00Z" {
+		t.Errorf("totals %+v are not the planned figures", tot)
+	}
+	if fmt.Sprint(rec.Sketch) != fmt.Sprint(rounded.Sketch) || len(rec.Sketch) == 0 {
+		t.Errorf("exact figures changed the sketch")
+	}
+	for i := range rec.Legs {
+		if a, b := rec.Legs[i], rounded.Legs[i]; a.Name != b.Name || a.From != b.From || a.To != b.To {
+			t.Errorf("exact figures changed a name: %+v, %+v", a, b)
+		}
+	}
+}
+
 // Two public chargers in a row: the leg between them stays exact.
 func TestReceiptChargerToChargerLegStaysExact(t *testing.T) {
 	line := eastLine(36.9, -104.5, 1000, 121)

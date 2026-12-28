@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { receiptText } from "./tripReceipt";
 import type { WholeTrip } from "./wholeTrip";
-import { buildTripCard, FULL_CARD, PRIVATE_CARD, rememberedParts, rememberParts, tripCardSays } from "./wholeTripCard";
+import { FULL_CARD, PRIVATE_CARD, rememberedParts, rememberParts } from "./shareParts";
+import { buildTripCard, tripCardSays } from "./wholeTripCard";
 
 const day = (o: object) => ({ date: "2026-10-03", drive_ids: [], charge_ids: [], miles: 0, estimated_cost: 0, plan_status: "none", plans: [], ...o });
 const plan = (status: string) => ({ saved_trip_id: "s", name: "Secret Lake cabin", status, comparison: { status: "complete", stops: [], metrics: [
@@ -37,7 +38,7 @@ describe("buildTripCard", () => {
   it("names no place or plan, and carries no route", () => {
     const m = buildTripCard(T, { ...o, parts: { ...PRIVATE_CARD, cost: true } });
     expect(receiptText(m)).not.toMatch(/Secret|cabin/);
-    expect(m.sketch).toBeNull();
+    expect(m.map).toBeNull();
   });
   it("has a cost only when asked, marked as an estimate in words", () => {
     expect(buildTripCard(T, o).cost).toBeNull();
@@ -100,15 +101,16 @@ describe("the parts the user can add", () => {
   describe("remembered on this device", () => {
     beforeEach(() => window.localStorage.clear());
     it("per account, and Private until something is chosen or when the store is damaged", () => {
-      expect(rememberedParts("a")).toEqual(PRIVATE_CARD);
-      rememberParts("a", { ...PRIVATE_CARD, map: true });
-      expect(rememberedParts("a").map).toBe(true);
-      expect(rememberedParts("b")).toEqual(PRIVATE_CARD);
-      expect(rememberedParts(undefined)).toEqual(PRIVATE_CARD);
+      expect(rememberedParts("tripCard", "a")).toEqual(PRIVATE_CARD);
+      rememberParts("tripCard", "a", { ...PRIVATE_CARD, map: true });
+      expect(rememberedParts("tripCard", "a").map).toBe(true);
+      expect(rememberedParts("tripCard", "b")).toEqual(PRIVATE_CARD);
+      expect(rememberedParts("tripReceipt", "a")).toEqual(PRIVATE_CARD); // the other image has its own choice
+      expect(rememberedParts("tripCard", undefined)).toEqual(PRIVATE_CARD);
       window.localStorage.setItem("rivolt.tripCard.a", "{");
-      expect(rememberedParts("a")).toEqual(PRIVATE_CARD);
+      expect(rememberedParts("tripCard", "a")).toEqual(PRIVATE_CARD);
       window.localStorage.setItem("rivolt.tripCard.a", '{"map":"yes","cost":1}');
-      expect(rememberedParts("a")).toEqual(PRIVATE_CARD);
+      expect(rememberedParts("tripCard", "a")).toEqual(PRIVATE_CARD);
     });
   });
 });
