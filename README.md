@@ -21,6 +21,8 @@ affiliated with, endorsed by or sponsored by Rivian.
   number shown (billed, home rate, network estimate, or entered by you).
 - **Trip planner** that estimates what a road trip will cost, with weather
   and efficiency analysis, and live weather radar on the map.
+- **Road trips on one page:** the whole trip there and back, with what it
+  cost, each day, and how it went against the plan you saved.
 - **Lease miles:** enter your allowance and term and see projected miles
   at lease return and the overage cost.
 - **Efficiency** (mi/kWh) broken down by temperature, speed and drive mode.
@@ -186,6 +188,28 @@ others against the cost Rivian reports.
 
 ![Activity](docs/screenshots/activity.png)
 
+#### Road trips — the whole trip on one page
+
+After a longer trip away from home with a fast charge on the way, a
+**Road trips** list appears by itself at the top of Activity on the
+website. It follows the period you pick. Open a trip to see:
+
+- the map there and back, with the charging stops;
+- the totals: distance, energy, efficiency, charging time and cost, and
+  how many charges have no price yet;
+- what stood out, for example a planned stop you skipped;
+- each day's drives and charges, beside the plan you saved for that day;
+- charging trouble: plug-ins that failed and what worked in the end.
+
+You can give the trip a name. **Share** makes a picture on your device. It
+starts on Private, with no name, places, map or cost until you switch them
+on, and remembers your last choice on that device.
+
+Self-hosted, the page is off until you add `whole_trip` to
+`RIVOLT_DESIGN_PREVIEW` in the container's environment, or to
+`liveKeys.designPreview` in the Helm chart.
+The demo does not show road trips.
+
 ### Money — what charging actually cost
 
 A monthly statement: spend for the month, how it compares with the
@@ -220,8 +244,9 @@ your own data, downloaded straight from your Rivolt; nothing is sent anywhere.
 
 Any month, drive or milestone can become a square image you share from
 your phone or save. It is made on your device and shows figures only:
-no places, no map, no VIN and no dollars unless you switch on
-"Include cost" for that card. Rivolt never uploads or posts the image.
+no places and no VIN, and no map or dollars unless you switch them on for
+that card. A road trip's picture has its own choices, described under
+Activity. Rivolt never uploads or posts the image.
 
 <img src="docs/screenshots/share-sheet.png" width="390" alt="The share sheet on the demo: a month card for the sample truck with distance, energy and efficiency, and Include cost switched off">
 
