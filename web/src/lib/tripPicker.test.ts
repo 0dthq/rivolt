@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPicked, pickDays, takenBy, type Before } from "./tripPicker";
+import { isPicked, pickDays, pickedText, rowLabel, takenBy, type Before } from "./tripPicker";
 import type { TripActivity } from "./wholeTrip";
 
 const act = (id: string, date: string, o: Partial<TripActivity> = {}): TripActivity => ({ kind: "drive", id, vehicle_id: "v", date, started_at: `${date}T12:00:00Z`, ended_at: `${date}T13:00:00Z`, ...o });
@@ -27,5 +27,15 @@ describe("picking activities", () => {
     const f = (id: string, date: string) => act(id, date, { kind: "charge", failed: true });
     const days = pickDays([act("a", "2026-10-03"), f("f1", "2026-10-03"), f("f2", "2026-10-03"), act("c", "2026-10-03", { kind: "charge" }), f("f3", "2026-10-03"), f("f4", "2026-10-04")]);
     expect(days.map((d) => d.rows.map((r) => r.activities.map((a) => a.id)))).toEqual([[["a"], ["f1", "f2"], ["c"], ["f3"]], [["f4"]]]);
+  });
+
+  it("says where a row was and counts failed plug-ins apart", () => {
+    const c = (id: string, o: Partial<TripActivity>) => act(id, "2026-10-03", { kind: "charge", ...o });
+    const list = [act("a", "2026-10-03", { name: "Pine Hollow area" }), act("b", "2026-10-03", { place: "home" }), act("c", "2026-10-03"),
+      c("f1", { failed: true, place: "fast", name: "Example Charging" }), c("f2", { failed: true, place: "fast", name: "Example Charging" }), c("f3", { failed: true, place: "fast", name: "Other" }),
+      c("d", { place: "fast", name: "Example Charging Midway" }), c("e", { place: "home" })];
+    expect(pickDays(list)[0].rows.map(rowLabel)).toEqual(["Drive to the Pine Hollow area", "Drive home", "Drive", "2 failed plug-ins, Example Charging", "1 failed plug-in, Other", "Fast charge, Example Charging Midway", "Home charge"]);
+    expect(pickedText(list)).toBe("3 drives, 2 charges, 3 failed plug-ins");
+    expect(pickedText(list.slice(0, 1))).toBe("1 drive, 0 charges");
   });
 });

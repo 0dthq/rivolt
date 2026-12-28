@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -9,14 +10,17 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/apohor/rivolt/internal/auth"
+	"github.com/apohor/rivolt/internal/dcfcrates"
 	"github.com/apohor/rivolt/internal/histwin"
 	"github.com/apohor/rivolt/internal/ledger"
+	"github.com/apohor/rivolt/internal/tripshare"
 )
 
 // ownTripsKey is the design key for road trips a person puts together (preview first). It needs wholeTripKey too: their page is that one.
@@ -220,6 +224,83 @@ func ownTripID(s string) (uuid.UUID, bool) {
 type ownTripsAPI struct {
 	db     *sql.DB
 	ledger ledgerAPI
+	// area and charger name places as on the share card (wholeTripAPI); nil leaves the names out.
+	area    func(ctx context.Context, lat, lon float64) string
+	charger func(lat, lon float64, network string) string
+}
+
+const (
+	// pickNamesWait bounds all area lookups of one list together: a slow geocoder costs names, not the list.
+	pickNamesWait = 3 * time.Second
+	// maxPickAreas is how many different areas one list asks for. A list with more (months of driving) leaves the rest unnamed.
+	maxPickAreas = 150
+)
+
+// pickable is an activity in the list with the place it was at: a charger's name, its network or an area.
+type pickable struct {
+	ledger.OwnActivity
+	Name string `json:"name,omitempty"`
+}
+
+// names says where each activity was, so that drives of the same length can be told apart: where a drive ended, and which charger it was.
+// Home needs no name.
+func (a ownTripsAPI) names(ctx context.Context, list []pickable) {
+	type point = [2]float64
+	var points []point
+	found := map[point]string{}
+	ask := func(x *pickable, n tripshare.AreaNamer) string { return tripshare.AreaName(ctx, n, x.At.Lat, x.At.Lon) }
+	var unnamed []*pickable
+	for i := range list {
+		x := &list[i]
+		network := x.Network
+		x.Network = dcfcrates.StationQuery(network, "") // some are stored as codes
+		if x.Place == "home" {
+			continue
+		}
+		if x.Place == "fast" && x.At != nil && a.charger != nil {
+			x.Name = a.charger(x.At.Lat, x.At.Lon, network)
+		}
+		if x.Name != "" {
+			continue
+		}
+		if x.At == nil || a.area == nil {
+			x.Name = x.Network
+			continue
+		}
+		unnamed = append(unnamed, x)
+		ask(x, func(_ context.Context, lat, lon float64) string { // only collects the rounded points
+			p := point{lat, lon}
+			if _, ok := found[p]; !ok && len(points) < maxPickAreas {
+				found[p], points = "", append(points, p)
+			}
+			return ""
+		})
+	}
+	ctx, cancel := context.WithTimeout(ctx, pickNamesWait)
+	defer cancel()
+	names := make([]string, len(points))
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for range min(8, len(points)) {
+		wg.Go(func() {
+			for i := range next {
+				if ctx.Err() == nil {
+					names[i] = a.area(ctx, points[i][0], points[i][1])
+				}
+			}
+		})
+	}
+	for i := range points {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	for i, p := range points {
+		found[p] = names[i]
+	}
+	for _, x := range unnamed {
+		x.Name = cmp.Or(ask(x, func(_ context.Context, lat, lon float64) string { return found[point{lat, lon}] }), x.Network)
+	}
 }
 
 // activities serves GET /api/ledger/activities?from=&to=[&tz][&vehicle_id]: what can be picked for an own trip, by the day it began. from and to are
@@ -260,10 +341,12 @@ func (a ownTripsAPI) activities(uid uuid.UUID, w http.ResponseWriter, r *http.Re
 		a.fail(w, r, err)
 		return
 	}
-	list := ledger.OwnActivities(ledger.Input{Charges: cs, Drives: ds, Config: cfg, Now: a.ledger.now(), Own: own}, from, to, p.loc)
-	for i := range list {
-		list[i].Trip = refInWindow(ctx, list[i].Trip)
+	list := []pickable{}
+	for _, x := range ledger.OwnActivities(ledger.Input{Charges: cs, Drives: ds, Config: cfg, Now: a.ledger.now(), Own: own}, from, to, p.loc) {
+		x.Trip = refInWindow(ctx, x.Trip)
+		list = append(list, pickable{OwnActivity: x})
 	}
+	a.names(ctx, list)
 	writeJSON(w, http.StatusOK, map[string]any{"activities": list})
 }
 

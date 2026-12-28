@@ -10,10 +10,10 @@ const end = (start: string, min: number) => new Date(Date.parse(start) + min * 6
 const act = (kind: "drive" | "charge", id: string, start: string, min: number, o: object) => ({ kind, id, vehicle_id: VEHICLE_ID, date: start.slice(0, 10), started_at: start, ended_at: end(start, min), ...o });
 const LAKE = { trip_id: "own_lake", name: "Lake again", started_at: "2026-10-05T14:00:00Z", ended_at: "2026-10-05T15:00:00Z" };
 const LIST = [
-  act("drive", "d1", "2026-10-03T14:00:00Z", 125, { miles: 128 }), act("charge", "f1", "2026-10-03T16:08:00Z", 1, { place: "fast", failed: true }), act("charge", "f2", "2026-10-03T16:12:00Z", 1, { place: "fast", failed: true }),
-  act("charge", "c1", "2026-10-03T16:20:00Z", 42, { place: "fast", kwh_added: 66 }), act("drive", "d2", "2026-10-03T17:10:00Z", 120, { miles: 121 }),
-  act("drive", "d3", "2026-10-04T18:00:00Z", 20, { miles: 9 }), act("charge", "c2", "2026-10-04T19:00:00Z", 540, { place: "away", kwh_added: 58 }),
-  act("drive", "d4", "2026-10-05T14:00:00Z", 60, { miles: 40, trip: LAKE }), act("drive", "d5", "2026-10-05T20:00:00Z", 30, { miles: 14 }),
+  act("drive", "d1", "2026-10-03T14:00:00Z", 125, { miles: 128, name: "Pine Hollow area" }), act("charge", "f1", "2026-10-03T16:08:00Z", 1, { place: "fast", failed: true, name: "Example Charging Pine Hollow" }), act("charge", "f2", "2026-10-03T16:12:00Z", 1, { place: "fast", failed: true, name: "Example Charging Pine Hollow" }),
+  act("charge", "c1", "2026-10-03T16:20:00Z", 42, { place: "fast", kwh_added: 66, name: "Example Charging Pine Hollow" }), act("drive", "d2", "2026-10-03T17:10:00Z", 120, { miles: 121, name: "Lake Foo area" }),
+  act("drive", "d3", "2026-10-04T18:00:00Z", 20, { miles: 9, name: "Lake Foo area" }), act("charge", "c2", "2026-10-04T19:00:00Z", 540, { place: "away", kwh_added: 58, name: "Lake Foo area" }),
+  act("drive", "d4", "2026-10-05T14:00:00Z", 60, { miles: 40, name: "Cedar Bend area", trip: LAKE }), act("drive", "d5", "2026-10-05T20:00:00Z", 30, { miles: 14, place: "home" }),
 ];
 type Trip = { trip_id: string; title: string; drive_ids: string[]; charge_ids: string[]; own: boolean };
 const AUTO: Trip = { trip_id: "trip_d1", title: "", drive_ids: ["d1", "d2", "d3"], charge_ids: ["f1", "f2", "c1", "c2"], own: false };
@@ -62,14 +62,15 @@ test("a road trip is made from the days between two dates, without what doesn't 
   await expect(page.getByText("Choose the first and last day")).toBeVisible();
   await page.getByTestId("trip-title").fill("Two days north");
   await days(page, "2026-10-03", "2026-10-05");
-  await expect(page.getByTestId("trip-picked")).toHaveText("4 drives, 4 charges · 272 mi");
+  await expect(page.getByTestId("trip-picked")).toHaveText("4 drives, 2 charges, 2 failed plug-ins · 272 mi");
   // Another trip has the first drive of the 5th: it is named, and can't be ticked.
   await expect(onDay(page, "2026-10-05").getByRole("checkbox").first()).toBeDisabled();
   await expect(onDay(page, "2026-10-05").getByRole("link", { name: "Lake again" })).toHaveAttribute("href", "/activity/trips/own_lake");
-  await expect(onDay(page, "2026-10-03")).toContainText("2 failed plug-ins");
+  await expect(onDay(page, "2026-10-03")).toContainText("2 failed plug-ins, Example Charging Pine Hollow");
+  await expect(onDay(page, "2026-10-03")).toContainText("Drive to the Lake Foo area");
   await page.getByRole("checkbox", { name: /Everything on .*Oct 5/ }).uncheck();
   await onDay(page, "2026-10-04").getByRole("checkbox", { name: /Away charge/ }).uncheck();
-  await expect(page.getByTestId("trip-picked")).toHaveText("3 drives, 3 charges · 258 mi");
+  await expect(page.getByTestId("trip-picked")).toHaveText("3 drives, 1 charge, 2 failed plug-ins · 258 mi");
   await page.getByTestId("trip-save").click();
   await expect(page).toHaveURL(/\/activity\/trips\/own_new$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Two days north");
@@ -84,9 +85,9 @@ test("an automatic trip is changed into the user's own, and deleting that brings
   await expect(page.getByText("Saving makes your own version")).toBeVisible();
   await expect(page.getByTestId("trip-first")).toHaveValue("2026-10-03");
   await expect(page.getByTestId("trip-last")).toHaveValue("2026-10-04");
-  await expect(page.getByTestId("trip-picked")).toHaveText("3 drives, 4 charges · 258 mi");
+  await expect(page.getByTestId("trip-picked")).toHaveText("3 drives, 2 charges, 2 failed plug-ins · 258 mi");
   await page.getByTestId("trip-last").fill("2026-10-05"); // the added day comes ticked
-  await expect(page.getByTestId("trip-picked")).toHaveText("4 drives, 4 charges · 272 mi");
+  await expect(page.getByTestId("trip-picked")).toHaveText("4 drives, 2 charges, 2 failed plug-ins · 272 mi");
   await onDay(page, "2026-10-04").getByRole("checkbox", { name: /Drive/ }).uncheck();
   await page.getByTestId("trip-save").click();
   await expect(page).toHaveURL(/own_new$/);
@@ -116,14 +117,22 @@ test("a save that is refused says which trip has the activities, and keeps the c
   await page.getByTestId("trip-save").click();
   await expect(page.getByRole("alert")).toContainText("in another trip now: Lake again");
   await expect(page.getByTestId("trip-title")).toHaveValue("Kept");
-  await expect(page.getByTestId("trip-picked")).toHaveText("2 drives, 3 charges · 249 mi");
+  await expect(page.getByTestId("trip-picked")).toHaveText("2 drives, 1 charge, 2 failed plug-ins · 249 mi");
+});
+
+test("more than 366 days is said in plain words, and nothing is asked", async ({ page }) => {
+  await setup(page);
+  await page.goto("/activity/trips/new");
+  await days(page, "2025-06-01", "2026-06-30");
+  await expect(page.getByText("A road trip can cover at most 366 days.")).toBeVisible();
+  await expect(page.getByTestId("trip-save")).toBeDisabled();
 });
 
 test("with two vehicles in these days, one is chosen", async ({ page }) => {
   const calls = await setup(page, { list: [...LIST.slice(0, 5), { ...act("drive", "x1", "2026-10-03T10:00:00Z", 30, { miles: 11 }), vehicle_id: "veh-sample-2" }] });
   await page.goto("/activity/trips/new");
   await days(page, "2026-10-03", "2026-10-03");
-  await expect(page.getByTestId("trip-picked")).toHaveText("2 drives, 3 charges · 249 mi");
+  await expect(page.getByTestId("trip-picked")).toHaveText("2 drives, 1 charge, 2 failed plug-ins · 249 mi");
   await page.getByTestId("trip-truck").selectOption("veh-sample-2");
   await expect(page.getByTestId("trip-picked")).toHaveText("1 drive, 0 charges · 11 mi");
   await page.getByTestId("trip-save").click();

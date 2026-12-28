@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -381,12 +382,23 @@ type OwnActivity struct {
 	EndedAt   time.Time `json:"ended_at"`
 	Miles     float64   `json:"miles,omitempty"`
 	KWhAdded  float64   `json:"kwh_added,omitempty"`
-	// Place is fast, home, away or "" (a charge whose place isn't known), as charges are labelled everywhere.
+	// Place is fast, home, away or "" (a charge whose place isn't known), as charges are labelled everywhere. For a drive it is home when it
+	// ended there, else "".
 	Place string `json:"place,omitempty"`
 	// Failed: a plug-in that added nothing.
 	Failed bool `json:"failed,omitempty"`
 	// Trip is the own trip that has it.
 	Trip *OwnTripRef `json:"trip,omitempty"`
+	// At is where the charge was or the drive ended, for the caller to name.
+	At      *LatLon `json:"-"`
+	Network string  `json:"-"`
+}
+
+func pointOf(lat, lon *float64) *LatLon {
+	if lat == nil || lon == nil || (*lat == 0 && *lon == 0) {
+		return nil
+	}
+	return &LatLon{Lat: *lat, Lon: *lon}
 }
 
 // OwnActivities lists what can be picked for an own trip: the drives and charges that began in [from, to), oldest first, each row once, with the
@@ -406,8 +418,13 @@ func OwnActivities(in Input, from, to time.Time, loc *time.Location) []OwnActivi
 			a := OwnActivity{Kind: KindCharge, VehicleID: v, Date: e.start.In(loc).Format("2006-01-02"), StartedAt: e.start.UTC(), EndedAt: e.end.UTC()}
 			if e.drive != nil {
 				a.Kind, a.ID, a.Miles = KindDrive, e.drive.ID, round1(val(e.drive.DistanceMi))
+				a.At = pointOf(e.drive.EndLat, e.drive.EndLon)
+				if isHomePoint(e.drive.EndLat, e.drive.EndLon, in.Config.Home) {
+					a.Place = "home"
+				}
 			} else {
 				a.ID, a.KWhAdded, a.Failed = e.charge.ID, round1(val(e.charge.EnergyKWh)), failedPlugIn(*e.charge)
+				a.At, a.Network = pointOf(e.charge.Lat, e.charge.Lon), strings.TrimSpace(e.charge.Network)
 				switch p, _ := place(*e.charge, in.Config.Home); {
 				case isDCFC(*e.charge):
 					a.Place = "fast"

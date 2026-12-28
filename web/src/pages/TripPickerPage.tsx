@@ -7,9 +7,9 @@ import { ApiError, backend } from "../lib/api";
 import { displayTimeZone, durationSeconds } from "../lib/format";
 import { usePreferences, type DistanceUnit } from "../lib/preferences";
 import { proLimitOf, retryUnlessLimit } from "../lib/proLimit";
-import { activityKey, isPicked, pickDays, takenBy, type Before, type PickRow } from "../lib/tripPicker";
+import { activityKey, isPicked, pickDays, pickedText, rowLabel, takenBy, type Before, type PickRow } from "../lib/tripPicker";
 import {
-  editTripPath, fetchTripActivities, fetchWholeTrip, minutesText, plural, refName, saveOwnTrip, TRIP_NAME_MAX, tripDates, tripDayLabel, tripDistance, wholeTripPath,
+  editTripPath, fetchTripActivities, fetchWholeTrip, minutesText, refName, saveOwnTrip, TRIP_MAX_ACTIVITIES, TRIP_MAX_DAYS, TRIP_NAME_MAX, tripDates, tripDayLabel, tripDistance, wholeTripPath,
   type OwnTripRef, type TripActivity, type WholeTrip,
 } from "../lib/wholeTrip";
 
@@ -58,7 +58,8 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
   const [last, setLast] = useState(before?.last ?? "");
   const [touched, setTouched] = useState<ReadonlyMap<string, boolean>>(new Map());
   const today = ymd(new Date());
-  const ready = !!first && !!last && first <= last;
+  const tooLong = !!first && !!last && (Date.parse(last) - Date.parse(first)) / 86_400_000 + 1 > TRIP_MAX_DAYS;
+  const ready = !!first && !!last && first <= last && !tooLong;
   const q = useQuery({ queryKey: ["ledger", "activities", first, last], queryFn: () => fetchTripActivities(first, last), enabled: ready, staleTime: 60_000, retry: retryUnlessLimit(1) });
 
   const vehiclesQ = useQuery({ queryKey: ["vehicles", "owned"], queryFn: () => backend.listOwnedVehicles(), staleTime: 5 * 60_000 });
@@ -76,6 +77,7 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
   const picked = list.filter((a) => isPicked(a, touched, before));
   const drives = picked.filter((a) => a.kind === "drive");
   const charges = picked.filter((a) => a.kind === "charge");
+  const tooMany = picked.length > TRIP_MAX_ACTIVITIES;
   const set = (as: TripActivity[], on: boolean) => setTouched((m) => new Map([...m, ...as.map((a) => [activityKey(a), on] as const)]));
 
   const save = useMutation({
@@ -90,7 +92,7 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
   const limit = q.isError ? proLimitOf(q.error) : null;
   const missing = (trip?.own?.missing_drives ?? 0) + (trip?.own?.missing_charges ?? 0);
   return (
-    <form className="space-y-4" data-testid="trip-picker" onSubmit={(e) => { e.preventDefault(); if (!save.isPending && drives.length > 0) save.mutate(); }}>
+    <form className="space-y-4" data-testid="trip-picker" onSubmit={(e) => { e.preventDefault(); if (!save.isPending && drives.length > 0 && !tooMany) save.mutate(); }}>
       <PageHeader title={trip ? "Edit activities" : "New road trip"} wrap subtitle={trip ? trip.trip.name || tripDates(trip.trip.started_at, trip.trip.ended_at) : undefined} />
       {trip && !trip.own && <p className="text-sm text-neutral-400">Rivolt found this trip by itself. Saving makes your own version, which is listed instead.</p>}
       <Card title="Trip">
@@ -116,7 +118,7 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
             </label>
           )}
         </div>
-        <p className="mt-3 text-sm text-neutral-400">{ready ? (trip ? "Tick what belongs to the trip. Days you add come ticked." : "Everything in these days is ticked. Untick what doesn't belong to the trip.") : "Choose the first and last day to see your drives and charges."}</p>
+        <p className="mt-3 text-sm text-neutral-400">{tooLong ? `A road trip can cover at most ${TRIP_MAX_DAYS} days. Choose a later first day or an earlier last day.` : ready ? (trip ? "Tick what belongs to the trip. Days you add come ticked." : "Everything in these days is ticked. Untick what doesn't belong to the trip.") : "Choose the first and last day to see your drives and charges."}</p>
         {missing > 0 && <p className="mt-2 text-sm text-amber-300">{`${missing} ${missing === 1 ? "activity" : "activities"}`} of this trip {missing === 1 ? "is" : "are"} no longer in your history. Saving takes {missing === 1 ? "it" : "them"} out of the trip.</p>}
       </Card>
       {!ready ? null : q.isPending ? <Spinner /> : limit ? <ProLimitNotice limit={limit} /> : q.isError ? (
@@ -138,12 +140,13 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
         {save.isError && <SaveError error={save.error} />}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <p role="status" className="text-sm tabular-nums text-neutral-300" data-testid="trip-picked">
-            {picked.length === 0 ? "Nothing ticked" : `${plural(drives.length, "drive")}, ${plural(charges.length, "charge")} · ${tripDistance(drives.reduce((s, a) => s + (a.miles ?? 0), 0), distanceUnit)}`}
+            {picked.length === 0 ? "Nothing ticked" : `${pickedText(picked)} · ${tripDistance(drives.reduce((s, a) => s + (a.miles ?? 0), 0), distanceUnit)}`}
             {charges.length > 0 && drives.length === 0 && <span className="block text-xs text-amber-300">Tick at least one drive.</span>}
+            {tooMany && <span className="block text-xs text-amber-300">A road trip can hold at most {TRIP_MAX_ACTIVITIES} drives and charges. Untick some, or choose fewer days.</span>}
           </p>
           <span className="flex gap-2">
             <Link to={cancel} className={`${BUTTON} inline-flex items-center text-neutral-300 hover:text-neutral-100`}>Cancel</Link>
-            <button type="submit" disabled={drives.length === 0 || save.isPending} data-testid="trip-save" className={`${BUTTON} bg-emerald-600 font-medium text-white hover:bg-emerald-500`}>{save.isPending ? "Saving" : "Save trip"}</button>
+            <button type="submit" disabled={drives.length === 0 || tooMany || save.isPending} data-testid="trip-save" className={`${BUTTON} bg-emerald-600 font-medium text-white hover:bg-emerald-500`}>{save.isPending ? "Saving" : "Save trip"}</button>
           </span>
         </div>
       </div>
@@ -178,21 +181,19 @@ function DayTick({ label, on, of, onChange }: { label: string; on: number; of: n
 }
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: zone() });
-const CHARGE = { fast: "Fast charge", home: "Home charge", away: "Away charge" } as const;
 
 function Row({ r, unit, taken, on, onChange }: { r: PickRow; unit: DistanceUnit; taken: OwnTripRef | null; on: boolean; onChange: (v: boolean) => void }) {
   const a = r.activities[0];
   const length = minutesText(durationSeconds(a.started_at, a.ended_at) / 60);
-  const what = a.kind === "drive" ? `Drive, ${length}` : a.failed ? `${plural(r.activities.length, "failed plug-in")}` : `${a.place ? CHARGE[a.place] : "Charge"}, ${length}`;
   const amount = a.kind === "drive" ? tripDistance(a.miles ?? 0, unit) : a.failed || !a.kwh_added ? "" : `${Math.round(a.kwh_added)} kWh`;
   return (
     <li className="py-1 text-sm">
-      <label className={`flex min-h-11 items-center gap-3 ${taken ? "" : "cursor-pointer"}`}>
+      <label className={`flex min-h-11 items-center gap-3 py-1 ${taken ? "" : "cursor-pointer"}`}>
         <input type="checkbox" checked={on} disabled={!!taken} onChange={(e) => onChange(e.target.checked)} className="h-5 w-5 shrink-0 accent-emerald-600 disabled:opacity-40" />
-        <span className={`min-w-0 flex-1 ${on ? "text-neutral-200" : "text-neutral-500"}`}>{clock(a.started_at)} <span className={on ? "text-neutral-400" : ""}>{what}</span></span>
+        <span className={`min-w-0 flex-1 ${on ? "text-neutral-200" : "text-neutral-500"}`}>{rowLabel(r)}<span className={`block text-xs ${on ? "text-neutral-400" : ""}`}>{clock(a.started_at)}{!a.failed && `, ${length}`}</span></span>
         <span className={`shrink-0 whitespace-nowrap tabular-nums ${on ? "text-neutral-200" : "text-neutral-500"}`}>{amount}</span>
       </label>
-      {taken && <p className="-mt-1 mb-1 ml-8 text-xs text-neutral-500">In {taken.started_at ? "your trip " : ""}<Link to={wholeTripPath(taken.trip_id)} className="underline underline-offset-2">{refName(taken)}</Link></p>}
+      {taken && <p className="mb-1 ml-8 text-xs text-neutral-500">In {taken.started_at ? "your trip " : ""}<Link to={wholeTripPath(taken.trip_id)} className="underline underline-offset-2">{refName(taken)}</Link></p>}
     </li>
   );
 }

@@ -115,8 +115,11 @@ export type TripActivity = {
   kwh_added?: number;
   place?: "fast" | "home" | "away";
   failed?: boolean;
+  name?: string; // where it was: a charger, its network or an area. None at home (place) or when it isn't known.
   trip?: OwnTripRef;
 };
+export const TRIP_MAX_DAYS = 366;
+export const TRIP_MAX_ACTIVITIES = 500;
 export const fetchTripActivities = (from: string, to: string) =>
   api.get<{ activities: TripActivity[] }>(`/api/ledger/activities?from=${from}&to=${to}&tz=${encodeURIComponent(zone())}`);
 
