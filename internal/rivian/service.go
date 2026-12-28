@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,34 +37,52 @@ const (
 	maxServiceMemoEntries = 16
 )
 
-var serviceReads = map[string]string{
-	opServiceAccount: `query getUserInfo { currentUser { id vehicles { id vin } } }`,
-	opServiceRequests: `query GetActiveRequests($input: ConsumerServiceRequestsInput!) {
+// DefaultVehicleServiceEndpoint is Rivian's vehicle service gateway: where its own app sends the requests, visits, estimate and warranty reads.
+// The general gateway answers those with HTTP 400.
+const DefaultVehicleServiceEndpoint = "https://rivian.com/api/vs/gql-gateway"
+
+// vehicleServiceEndpoint keeps a client whose endpoint was replaced (a fake server) off the real address.
+func (c *LiveClient) vehicleServiceEndpoint() string {
+	if c.endpoint != "" && c.endpoint != DefaultEndpoint {
+		return c.endpoint
+	}
+	return DefaultVehicleServiceEndpoint
+}
+
+// serviceRead is one read: where it is sent and what it asks. The entries below name no fields, so one without an address doesn't compile.
+type serviceRead struct {
+	at  func(*LiveClient) string
+	doc string
+}
+
+var serviceReads = map[string]serviceRead{
+	opServiceAccount: {(*LiveClient).receiptsEndpoint, `query getUserInfo { currentUser { id vehicles { id vin } } }`},
+	opServiceRequests: {(*LiveClient).vehicleServiceEndpoint, `query GetActiveRequests($input: ConsumerServiceRequestsInput!) {
   consumerServiceRequests(input: $input) {
     result { title createdAt interpretations { ... on SRInterpretations { isAwaitingReview isScheduled isWorkStarted isConcluded isCustomerVisible } } }
   }
-}`,
-	opServiceVisits: `query getAppointments($rivianId: String!) {
+}`},
+	opServiceVisits: {(*LiveClient).vehicleServiceEndpoint, `query getAppointments($rivianId: String!) {
   workOrders: queryByRivianId(id: $rivianId) {
     id workOrderType completedAt appointmentStartAtIso appointmentEndAtIso
     vehicle { id }
     interpretations { ... on WOInterpretations { isAwaitingAuthorization isBeingWorkedOn isCustomerVisible isEstimateApproved isHandedOver isReadyForHandover } }
     technicianAppointment { location { name locationDisplayName } }
   }
-}`,
-	opServiceEstimate: `query QueryByWorkOrderId($workOrderId: String!) {
+}`},
+	opServiceEstimate: {(*LiveClient).vehicleServiceEndpoint, `query QueryByWorkOrderId($workOrderId: String!) {
   queryByWorkOrderId(id: $workOrderId) { orderDetails { currency total } }
-}`,
-	opServiceWarranty: `query warrantyPolicyFromSAP($vin: String!) {
+}`},
+	opServiceWarranty: {(*LiveClient).vehicleServiceEndpoint, `query warrantyPolicyFromSAP($vin: String!) {
   warrantyPolicyFromSAP(vin: $vin) {
     warrantyPolicies { warrantyTypeName warrantyPolicyStatus coverageEndDate coverageDistance distanceUnitOfMeasure }
   }
-}`,
-	opServiceMaintenance: `query VehiclesAndEnrollments {
+}`},
+	opServiceMaintenance: {(*LiveClient).receiptsEndpoint, `query VehiclesAndEnrollments {
   currentUser { vehicles { id vehicle { maintenanceSchedule { sections {
     items { description isDue }
   } } } } }
-}`,
+}`},
 }
 
 // States of one part of ServiceInfo.
@@ -159,7 +178,7 @@ func isServiceRead(ctx context.Context) bool {
 // callService sends one of serviceReads. Its error carries the operation, class and code only: the cause can hold a slice of the answer.
 func callService[T any](ctx context.Context, c *LiveClient, op string, vars map[string]any) (T, error) {
 	var zero T
-	doc, ok := serviceReads[op]
+	read, ok := serviceReads[op]
 	if !ok {
 		return zero, fmt.Errorf("rivian: %q is not a service read", op)
 	}
@@ -169,10 +188,10 @@ func callService[T any](ctx context.Context, c *LiveClient, op string, vars map[
 	}
 	ctx, cancel := context.WithTimeout(withServiceRead(ctx), serviceCallTimeout)
 	defer cancel()
-	out, err := doGraphQLAt[T](ctx, c, c.receiptsEndpoint(), graphQLRequest{OperationName: op, Query: doc, Variables: vars}, headers)
+	out, err := doGraphQLAt[T](ctx, c, read.at(c), graphQLRequest{OperationName: op, Query: read.doc, Variables: vars}, headers)
 	var ue *UpstreamError
 	if errors.As(err, &ue) {
-		err = &UpstreamError{Class: ue.Class, Op: ue.Op, HTTPStatus: ue.HTTPStatus, ExtCode: ue.ExtCode, Reason: ue.Reason}
+		err = &UpstreamError{Class: ue.Class, Op: ue.Op, HTTPStatus: ue.HTTPStatus, ExtCode: ue.ExtCode, Reason: ue.Reason, bodyCode: ue.bodyCode}
 	}
 	return out, err
 }
@@ -207,13 +226,46 @@ func isUpstream(err error) bool {
 	return errors.As(err, &ue)
 }
 
-// serviceProblem is a failed read for the log: its operation and error class.
+// serviceProblem is a failed read for the log: its operation, error class, HTTP status and GraphQL error code. Nothing else Rivian sent.
 func serviceProblem(op string, err error) string {
 	var ue *UpstreamError
-	if errors.As(err, &ue) {
-		return op + " " + ue.Class.String()
+	if !errors.As(err, &ue) {
+		return op + " not_sent"
 	}
-	return op + " not_sent"
+	line := op + " " + ue.Class.String()
+	if ue.HTTPStatus != 0 {
+		line += " http=" + strconv.Itoa(ue.HTTPStatus)
+	}
+	code := ue.ExtCode
+	if code == "" {
+		code = ue.bodyCode
+	}
+	switch {
+	case code == "":
+	case logCode.MatchString(code):
+		line += " code=" + code
+	default:
+		line += " code=other" // not the shape of an error code, so it could be anything
+	}
+	return line
+}
+
+// logCode is the shape of a GraphQL error code. No digits: an id or a VIN doesn't match.
+var logCode = regexp.MustCompile(`^[A-Z_]{1,48}$`)
+
+// errorBodyCode is the GraphQL error code in the body of an HTTP error, or "".
+func errorBodyCode(raw []byte) string {
+	var body struct {
+		Errors []struct {
+			Extensions struct {
+				Code string `json:"code"`
+			} `json:"extensions"`
+		} `json:"errors"`
+	}
+	if json.Unmarshal(raw, &body) != nil || len(body.Errors) == 0 {
+		return ""
+	}
+	return body.Errors[0].Extensions.Code
 }
 
 type serviceMemo struct {
