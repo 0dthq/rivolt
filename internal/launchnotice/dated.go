@@ -13,14 +13,19 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apohor/rivolt/internal/email"
+	"github.com/apohor/rivolt/internal/entitlements"
 )
 
-// The dated notices (Rivolt Pro, Sprint 14, item 11): the founding-year-end notice, at least 30 days before each founding row ends, and the
-// yearly-renewal reminder, at least 30 days before an annual subscription renews. Both are the same machinery as the launch notice: a row in
+// The dated notices (Rivolt Pro, Sprint 14, item 11): the founding-year-end notice, at least 30 days before each founding row ends, the same
+// notice for the free year of the older accounts (a grant row, entitlements.FreeYearGrantSQL), and the yearly-renewal reminder, at least 30 days before an annual subscription renews. Both are the same machinery as the launch notice: a row in
 // account_notices per (account, kind), an in-app notice, and a service email that is claimed, sent and marked, ignoring engagement settings.
 
 // KindFoundingEnd is the founding-year-end notice.
 const KindFoundingEnd = "founding_end"
+
+// KindFreeYearEnd is the same notice for an account created before the Pro-only switch whose free year (a grant) ends: its own kind, so an
+// account is told once about each.
+const KindFreeYearEnd = "free_year_end"
 
 // Notice windows. The promise (Terms section 5 and the launch email) is "at least 30 days before that date"; the job starts sending at
 // 45 days so an outage of a few days cannot eat the margin.
@@ -61,7 +66,7 @@ const (
 // Outcomes lists them; MetricKinds lists the kinds. Add a new outcome here and the metric and its test follow.
 var (
 	Outcomes    = []string{OutcomeSent, OutcomeInApp, OutcomeSkipped, OutcomeFailed, OutcomeLate, OutcomeRefused}
-	MetricKinds = []string{KindFoundingEnd, KindAnnualRenewal, KindBillingPurchase, KindBillingPaymentFailed, KindBillingTrialEnding, KindBillingPaused}
+	MetricKinds = []string{KindFoundingEnd, KindFreeYearEnd, KindAnnualRenewal, KindBillingPurchase, KindBillingPaymentFailed, KindBillingTrialEnding, KindBillingPaused}
 )
 
 // FoundingParams are the dates a founding-year-end notice states.
@@ -74,6 +79,8 @@ type FoundingParams struct {
 	// NextCharge is, for a subscribed account, the subscription's current period end (YYYY-MM-DD): the date of its next charge. Empty when
 	// the subscription has no end date to state.
 	NextCharge string `json:"next_charge,omitempty"`
+	// FreeYear: the free year of an account that was on the free tier (KindFreeYearEnd), not a founding year.
+	FreeYear bool `json:"free_year,omitempty"`
 }
 
 // FoundingShowsUntil is the end of the day the founding year ends.
@@ -114,15 +121,27 @@ func RenderFoundingEmail(p FoundingParams) string {
 		if p.NextCharge != "" {
 			charge = " and your next charge is on " + long(p.NextCharge) + ", at the price shown on your Plan card"
 		}
-		return "Hi,\n\nYour free founding year of Rivolt Pro ends on " + end + ". Your Rivolt Pro subscription continues from that day, so nothing changes for you: Pro stays on" + charge + ".\n\n" +
+		return "Hi,\n\nYour free " + p.year() + " of Rivolt Pro ends on " + end + ". Your Rivolt Pro subscription continues from that day, so nothing changes for you: Pro stays on" + charge + ".\n\n" +
 			extended +
 			"Your Plan card (sign in first): " + PlanURL + "\nExport everything any time: " + ExportURL + "\n" +
 			emailFooter
 	}
-	return "Hi,\n\nYour account has had Rivolt Pro at no charge since Pro launched. That ends on " + end + ". Nothing is charged and nothing is deleted.\n\n" +
-		extended +
+	since, back := " since Pro launched", ""
+	if p.FreeYear {
+		since, back = "", "Your account does not go back to the free plan it had before.\n\n"
+	}
+	return "Hi,\n\nYour account has had Rivolt Pro at no charge" + since + ". That ends on " + end + ". Nothing is charged and nothing is deleted.\n\n" +
+		extended + back +
 		foundingBody +
 		emailFooter
+}
+
+// year names the free year in the subscribed variants.
+func (p FoundingParams) year() string {
+	if p.FreeYear {
+		return "year"
+	}
+	return "founding year"
 }
 
 // RenderFoundingInApp is the in-app notice for the founding-year end.
@@ -131,7 +150,7 @@ func RenderFoundingInApp(p FoundingParams) InApp {
 	body := "Your free year of Rivolt Pro ends on " + end + ". Then a 7-day grace period starts, and recording pauses until you subscribe from the Plan card. Nothing is charged and nothing is deleted; the full export stays free."
 	links := []Link{{Label: "What changes", Href: "/support#free-and-pro"}, {Label: "Plan", Href: "/settings#plan"}, {Label: "Export", Href: "/settings#export"}}
 	if p.Subscribed {
-		body = "Your free founding year ends on " + end + ". Your subscription continues"
+		body = "Your free " + p.year() + " ends on " + end + ". Your subscription continues"
 		if p.NextCharge != "" {
 			body += "; next charge on " + long(p.NextCharge)
 		}
@@ -158,14 +177,35 @@ type Mailer interface {
 	Send(ctx context.Context, m email.Message) error
 }
 
-// FoundingCandidate is one account with a running founding year.
+// FoundingCandidate is one account with a running founding year, or free year, that ends soon.
 type FoundingCandidate struct {
+	Kind       string // KindFoundingEnd (also when empty) or KindFreeYearEnd
 	UserID     uuid.UUID
 	Email      string
 	Verified   bool
-	End        time.Time  // the founding row's current_period_end
-	Subscribed bool       // a paid subscription that outlasts the founding year
+	End        time.Time  // the row's current_period_end
+	Subscribed bool       // a paid subscription that renews at or after that end
 	NextCharge *time.Time // that subscription's current period end, when it has one
+}
+
+func (c FoundingCandidate) kind() string {
+	if c.Kind == "" {
+		return KindFoundingEnd
+	}
+	return c.Kind
+}
+
+// source is the entitlement row the notice is about.
+func (c FoundingCandidate) source() string {
+	if c.kind() == KindFreeYearEnd {
+		return entitlements.SourceGrant
+	}
+	return entitlements.SourceFounding
+}
+
+// emailKey is the email's idempotency key.
+func (c FoundingCandidate) emailKey() string {
+	return strings.ReplaceAll(c.kind(), "_", "-") + "-" + c.UserID.String()
 }
 
 // Prepared is what a founding-year-end notice states, fixed in the same transaction that claimed it.
@@ -180,7 +220,7 @@ type Prepared struct {
 
 // DatedStore is what the job needs from the database, so tests run on a fake.
 type DatedStore interface {
-	// FoundingCandidates lists accounts whose founding year ends within SendFrom and that still need a notice (or, for a verified address, an email).
+	// FoundingCandidates lists accounts whose founding year, or free year, ends within SendFrom and that still need a notice (or, for a verified address, an email).
 	FoundingCandidates(ctx context.Context, now time.Time) ([]FoundingCandidate, error)
 	// PrepareFounding, in one transaction, extends a year that is under 30 days from ending to now + 30 days, fixes the notice's dates in
 	// account_notices and (when wantEmail) claims the email. Nothing is changed when the email is wanted but cannot be claimed.
@@ -198,7 +238,7 @@ type DatedStats struct {
 	WorstShortfall                           time.Duration // the largest shortfall among them
 }
 
-// DatedJob sends the founding-year-end notices.
+// DatedJob sends the founding-year-end and free-year-end notices.
 type DatedJob struct {
 	Store  DatedStore
 	Mailer Mailer
@@ -232,7 +272,7 @@ func (j *DatedJob) log() *slog.Logger {
 	return slog.Default()
 }
 
-// RunOnce gives every account whose founding year ends within 45 days its notice: in-app for all, the email too for a verified address.
+// RunOnce gives every account whose founding year or free year ends within 45 days its notice: in-app for all, the email too for a verified address.
 // It is safe on every replica (the claim is a database row) and idempotent (an account is noticed once, and an email retried only after a
 // failure). A year under 30 days from its end is extended to 30 days from now first, so the promise is kept, and counted as late.
 func (j *DatedJob) RunOnce(ctx context.Context) (DatedStats, error) {
@@ -254,7 +294,7 @@ func (j *DatedJob) RunOnce(ctx context.Context) (DatedStats, error) {
 		prep, err := j.Store.PrepareFounding(ctx, c, now, wantEmail)
 		if err != nil {
 			st.Failed++
-			j.observe(KindFoundingEnd, OutcomeFailed)
+			j.observe(c.kind(), OutcomeFailed)
 			j.log().Warn("founding notice: not prepared", "user_id", c.UserID.String(), "err", errString(err))
 			continue
 		}
@@ -263,7 +303,7 @@ func (j *DatedJob) RunOnce(ctx context.Context) (DatedStats, error) {
 			if prep.Shortfall > st.WorstShortfall {
 				st.WorstShortfall = prep.Shortfall
 			}
-			j.observe(KindFoundingEnd, OutcomeLate)
+			j.observe(c.kind(), OutcomeLate)
 			j.log().Warn("founding notice: late; the year was extended to keep 30 days' notice", "late", true,
 				"user_id", c.UserID.String(), "shortfall_days", int(prep.Shortfall.Hours()/24), "new_end", prep.Params.End)
 			if j.OnExtend != nil {
@@ -272,40 +312,40 @@ func (j *DatedJob) RunOnce(ctx context.Context) (DatedStats, error) {
 		}
 		if !wantEmail {
 			st.InApp++
-			j.observe(KindFoundingEnd, OutcomeInApp)
+			j.observe(c.kind(), OutcomeInApp)
 			continue
 		}
 		if !prep.Claimed {
 			st.Skipped++
-			j.observe(KindFoundingEnd, OutcomeSkipped)
+			j.observe(c.kind(), OutcomeSkipped)
 			continue
 		}
 		err = j.Mailer.Send(ctx, email.Message{
 			To: strings.TrimSpace(c.Email), Subject: FoundingSubject(prep.Params), Text: RenderFoundingEmail(prep.Params), HTML: RenderFoundingEmailHTML(prep.Params),
-			IdempotencyKey: "founding-end-" + c.UserID.String(),
+			IdempotencyKey: c.emailKey(),
 		})
 		if errors.Is(err, email.ErrRecipientRefused) {
-			_ = j.Store.MarkRefused(ctx, c.UserID, KindFoundingEnd)
+			_ = j.Store.MarkRefused(ctx, c.UserID, c.kind())
 			st.Skipped++
-			j.observe(KindFoundingEnd, OutcomeRefused)
-			j.log().Warn("founding notice: recipient suppressed, not retried", "kind", KindFoundingEnd, "user_id", c.UserID.String())
+			j.observe(c.kind(), OutcomeRefused)
+			j.log().Warn("founding notice: recipient suppressed, not retried", "kind", c.kind(), "user_id", c.UserID.String())
 			continue
 		}
 		if err != nil {
-			_ = j.Store.ReleaseClaim(ctx, c.UserID, KindFoundingEnd)
+			_ = j.Store.ReleaseClaim(ctx, c.UserID, c.kind())
 			st.Failed++
-			j.observe(KindFoundingEnd, OutcomeFailed)
+			j.observe(c.kind(), OutcomeFailed)
 			j.log().Warn("founding notice: send failed", "user_id", c.UserID.String(), "err", errString(err))
 			continue
 		}
-		if err := j.Store.MarkSent(ctx, c.UserID, KindFoundingEnd); err != nil {
+		if err := j.Store.MarkSent(ctx, c.UserID, c.kind()); err != nil {
 			st.Failed++
 			j.log().Error("founding notice: sent but not recorded", "user_id", c.UserID.String(), "err", errString(err))
 			return st, err
 		}
 		st.Sent++
 		st.InApp++
-		j.observe(KindFoundingEnd, OutcomeSent)
+		j.observe(c.kind(), OutcomeSent)
 	}
 	return st, nil
 }
@@ -320,24 +360,31 @@ func errString(err error) string {
 // ---- Postgres
 
 // PGDated is DatedStore over the system pool.
-type PGDated struct{ DB *sql.DB }
+type PGDated struct {
+	DB *sql.DB
+	// Policy tells which grants are a free year (entitlements.FreeYearGrantSQL). The zero value: none, only founding years are noticed.
+	Policy entitlements.Policy
+}
 
 func (s PGDated) FoundingCandidates(ctx context.Context, now time.Time) ([]FoundingCandidate, error) {
+	// A subscription bought during the free time is in Stripe's trial until that time ends, so its period ends at that very instant: it
+	// renews then, and counts. One set to stop does not renew, and does not count.
 	rows, err := s.DB.QueryContext(ctx, `
-		SELECT e.user_id, COALESCE(u.email, ''), u.email_verified, e.current_period_end,
+		SELECT n2.kind, e.user_id, COALESCE(u.email, ''), u.email_verified, e.current_period_end,
 		       EXISTS (SELECT 1 FROM entitlements p
 		                WHERE p.user_id = e.user_id AND p.source IN ('stripe', 'apple') AND NOT p.sandbox AND p.status IN ('active', 'past_due')
-		                  AND (p.current_period_end IS NULL OR p.current_period_end > e.current_period_end)),
+		                  AND NOT p.cancel_at_period_end AND (p.current_period_end IS NULL OR p.current_period_end >= e.current_period_end)),
 		       (SELECT MAX(p.current_period_end) FROM entitlements p
 		         WHERE p.user_id = e.user_id AND p.source IN ('stripe', 'apple') AND NOT p.sandbox AND p.status IN ('active', 'past_due')
-		           AND p.current_period_end > e.current_period_end)
+		           AND NOT p.cancel_at_period_end AND p.current_period_end >= e.current_period_end)
 		  FROM entitlements e
 		  JOIN users u ON u.id = e.user_id
-		  LEFT JOIN account_notices n ON n.user_id = e.user_id AND n.kind = $3
-		 WHERE e.source = 'founding' AND e.status = 'active' AND NOT u.disabled
+		 CROSS JOIN LATERAL (SELECT CASE e.source WHEN 'founding' THEN $3 ELSE $4 END::text AS kind) n2
+		  LEFT JOIN account_notices n ON n.user_id = e.user_id AND n.kind = n2.kind
+		 WHERE (e.source = 'founding' OR `+entitlements.FreeYearGrantSQL(s.Policy, "e", "u")+`) AND e.status = 'active' AND NOT u.disabled
 		   AND e.current_period_end > $1 AND e.current_period_end <= $2
 		   AND (n.user_id IS NULL OR (n.email_sent_at IS NULL AND u.email_verified AND COALESCE(u.email, '') <> ''))
-		 ORDER BY e.current_period_end, e.user_id`, now, now.Add(SendFrom), KindFoundingEnd)
+		 ORDER BY e.current_period_end, e.user_id`, now, now.Add(SendFrom), KindFoundingEnd, KindFreeYearEnd)
 	if err != nil {
 		return nil, err
 	}
@@ -346,7 +393,7 @@ func (s PGDated) FoundingCandidates(ctx context.Context, now time.Time) ([]Found
 	for rows.Next() {
 		var c FoundingCandidate
 		var next sql.NullTime
-		if err := rows.Scan(&c.UserID, &c.Email, &c.Verified, &c.End, &c.Subscribed, &next); err != nil {
+		if err := rows.Scan(&c.Kind, &c.UserID, &c.Email, &c.Verified, &c.End, &c.Subscribed, &next); err != nil {
 			return nil, err
 		}
 		if next.Valid {
@@ -364,7 +411,7 @@ func (s PGDated) PrepareFounding(ctx context.Context, c FoundingCandidate, now t
 	}
 	defer func() { _ = tx.Rollback() }()
 	var end time.Time
-	err = tx.QueryRowContext(ctx, `SELECT current_period_end FROM entitlements WHERE user_id = $1 AND source = 'founding' AND status = 'active' FOR UPDATE`, c.UserID).Scan(&end)
+	err = tx.QueryRowContext(ctx, `SELECT current_period_end FROM entitlements WHERE user_id = $1 AND source = $2 AND status = 'active' FOR UPDATE`, c.UserID, c.source()).Scan(&end)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Prepared{}, nil
 	}
@@ -377,13 +424,13 @@ func (s PGDated) PrepareFounding(ctx context.Context, c FoundingCandidate, now t
 	// The dates already fixed for this account (an earlier run created the in-app notice).
 	var old FoundingParams
 	var raw []byte
-	switch err := tx.QueryRowContext(ctx, `SELECT params FROM account_notices WHERE user_id = $1 AND kind = $2`, c.UserID, KindFoundingEnd).Scan(&raw); {
+	switch err := tx.QueryRowContext(ctx, `SELECT params FROM account_notices WHERE user_id = $1 AND kind = $2`, c.UserID, c.kind()).Scan(&raw); {
 	case err == nil:
 		_ = json.Unmarshal(raw, &old)
 	case !errors.Is(err, sql.ErrNoRows):
 		return Prepared{}, err
 	}
-	p := FoundingParams{End: end.UTC().Format("2006-01-02"), ExtendedFrom: old.ExtendedFrom, Subscribed: c.Subscribed}
+	p := FoundingParams{End: end.UTC().Format("2006-01-02"), ExtendedFrom: old.ExtendedFrom, Subscribed: c.Subscribed, FreeYear: c.kind() == KindFreeYearEnd}
 	if c.Subscribed && c.NextCharge != nil {
 		p.NextCharge = c.NextCharge.UTC().Format("2006-01-02")
 	}
@@ -395,7 +442,7 @@ func (s PGDated) PrepareFounding(ctx context.Context, c FoundingCandidate, now t
 			p.ExtendedFrom = end.UTC().Format("2006-01-02")
 		}
 		p.End = newEnd.UTC().Format("2006-01-02")
-		if _, err := tx.ExecContext(ctx, `UPDATE entitlements SET current_period_end = $2, updated_at = now() WHERE user_id = $1 AND source = 'founding'`, c.UserID, newEnd); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE entitlements SET current_period_end = $2, updated_at = now() WHERE user_id = $1 AND source = $3`, c.UserID, newEnd, c.source()); err != nil {
 			return Prepared{}, err
 		}
 	}
@@ -407,7 +454,7 @@ func (s PGDated) PrepareFounding(ctx context.Context, c FoundingCandidate, now t
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO account_notices (user_id, kind, params, shows_until) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (user_id, kind) DO UPDATE SET params = EXCLUDED.params, shows_until = EXCLUDED.shows_until
-		WHERE account_notices.email_sent_at IS NULL`, c.UserID, KindFoundingEnd, rawP, until); err != nil {
+		WHERE account_notices.email_sent_at IS NULL`, c.UserID, c.kind(), rawP, until); err != nil {
 		return Prepared{}, err
 	}
 	prep.Params = p
@@ -417,7 +464,7 @@ func (s PGDated) PrepareFounding(ctx context.Context, c FoundingCandidate, now t
 			UPDATE account_notices SET email_claimed_at = now()
 			 WHERE user_id = $1 AND kind = $2 AND email_sent_at IS NULL
 			   AND (email_claimed_at IS NULL OR email_claimed_at < now() - make_interval(secs => $3))
-			RETURNING 1`, c.UserID, KindFoundingEnd, ClaimStale.Seconds()).Scan(&one)
+			RETURNING 1`, c.UserID, c.kind(), ClaimStale.Seconds()).Scan(&one)
 		if errors.Is(err, sql.ErrNoRows) {
 			// Another run holds the email: change nothing (an extension without a notice would be a silent change).
 			return Prepared{}, nil
@@ -434,13 +481,13 @@ func (s PGDated) PrepareFounding(ctx context.Context, c FoundingCandidate, now t
 }
 
 func (s PGDated) MarkSent(ctx context.Context, uid uuid.UUID, kind string) error {
-	return Store(s).MarkSent(ctx, uid, kind)
+	return Store{DB: s.DB}.MarkSent(ctx, uid, kind)
 }
 
 func (s PGDated) MarkRefused(ctx context.Context, uid uuid.UUID, kind string) error {
-	return Store(s).MarkRefused(ctx, uid, kind)
+	return Store{DB: s.DB}.MarkRefused(ctx, uid, kind)
 }
 
 func (s PGDated) ReleaseClaim(ctx context.Context, uid uuid.UUID, kind string) error {
-	return Store(s).ReleaseClaim(ctx, uid, kind)
+	return Store{DB: s.DB}.ReleaseClaim(ctx, uid, kind)
 }

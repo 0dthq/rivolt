@@ -685,7 +685,7 @@ func runServer() {
 		logger.Error("refusing to start: " + err.Error())
 		os.Exit(1)
 	}
-	proOnly, err := entitlements.ParsePolicy(os.Getenv(entitlements.ProOnlyFromEnv), os.Getenv(entitlements.TrialDaysEnv), os.Getenv(entitlements.TrialGraceDaysEnv))
+	proOnly, err := entitlements.ParsePolicy(os.Getenv(entitlements.ProOnlyFromEnv), os.Getenv(entitlements.TrialDaysEnv), os.Getenv(entitlements.TrialGraceDaysEnv), os.Getenv(entitlements.FreeYearEndEnv))
 	if err != nil {
 		logger.Error("refusing to start: " + err.Error())
 		os.Exit(1)
@@ -694,7 +694,7 @@ func runServer() {
 	// not used. One condition, read by every query that picks sessions or vehicles to stream. Unset: no gate, every query as it was.
 	if proOnly.On() && rivian.ParseBoolEnv(os.Getenv("RIVOLT_BILLING")) {
 		recordgate.Set(entitlements.RecordingAllowedSQL(proOnly, "now()", demo.UserID(), recordgate.Alias))
-		logger.Info("pro-only model on: a paused account is not recorded", "from", proOnly.From, "trial_days", int(proOnly.Trial.Hours()/24), "grace_days", int(proOnly.Grace.Hours()/24))
+		logger.Info("pro-only model on: a paused account is not recorded", "from", proOnly.From, "trial_days", int(proOnly.Trial.Hours()/24), "grace_days", int(proOnly.Grace.Hours()/24), "free_year_end", proOnly.FreeYearEnd)
 	}
 	entitlementsSvc := entitlements.New(pgPool, entitlements.Config{PlannerProFrom: plannerProFrom, Policy: proOnly, Billing: rivian.ParseBoolEnv(os.Getenv("RIVOLT_BILLING")), Demo: demo.UserID(), Log: logger, StripeManage: stripePortalConfigured(os.Getenv, publicBaseURL),
 		OnLookupError: func() { appMetrics.EntitlementsLookupErrors.Inc() }})
