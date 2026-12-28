@@ -132,7 +132,7 @@ test("typing the days changes neither day by itself", async ({ page, browserName
   await page.goto("/activity/trips/new");
   await page.getByTestId("trip-first").click();
   await page.keyboard.type("10032026"); // to whatever has the focus, as a person types
-  await page.getByTestId("trip-last").click();
+  await page.getByTestId("trip-last").click({ position: { x: 20, y: 20 } }); // on the month: a click there is lost when the value changes under it
   await expect(page.getByTestId("trip-last")).toHaveValue("2026-10-03");
   await page.keyboard.type("10052026");
   await expect(page.getByTestId("trip-first")).toHaveValue("2026-10-03");
