@@ -33,6 +33,7 @@ const ServiceReportPage = lazy(pageLoaders.serviceReport);
 const ServiceTrackerPage = lazy(pageLoaders.serviceTracker);
 const ActivityPage = lazy(pageLoaders.activity);
 const WholeTripPage = lazy(pageLoaders.wholeTrip);
+const TripPickerPage = lazy(pageLoaders.tripPicker);
 const SettingsPage = lazy(pageLoaders.settings);
 const AdminPage = lazy(pageLoaders.admin);
 const LoginPage = lazy(pageLoaders.login);
@@ -70,6 +71,12 @@ export function adminSitePath(p: string): boolean {
 function TripPlanGuard() {
   const enabled = useTripPlannerEnabled();
   return enabled ? <TripPlanPage /> : <NotFoundPage />;
+}
+
+// Making and changing an own road trip (design key own_trips; its page is the whole-trip page).
+function TripPickerGuard() {
+  const on = useDesignPreview("own_trips");
+  return useDesignPreview("whole_trip") && on ? <TripPickerPage /> : <NotFoundPage />;
 }
 
 // The whole-trip page is preview only (design key whole_trip); off, the address is a 404 as on the server.
@@ -197,7 +204,9 @@ export default function App() {
         <Route path="truck/service" element={<ServiceReportPage />} />
         <Route path="truck/service-visits" element={<ServiceTrackerPage />} />
         <Route path="activity" element={<ActivityPage />} />
+        <Route path="activity/trips/new" element={<TripPickerGuard />} />
         <Route path="activity/trips/:id" element={<WholeTripGuard />} />
+        <Route path="activity/trips/:id/edit" element={<TripPickerGuard />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
