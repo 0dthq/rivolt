@@ -147,6 +147,8 @@ var errListingNotLoaded = errors.New("the charger listing is not loaded")
 
 // archiveBackup reads the listing. hotel adds what design key hotel_backup brings: the truck's own connector, the stop's, and the drive there.
 func archiveBackup(a *chargers.Archive, router pathRouter, hotel bool) backupFinder {
+	var own []overnight.OwnCharge
+	read := false // the account's own charges, once per request (a finder belongs to one)
 	return func(ctx context.Context, lat, lon float64, noTesla bool) (*overnightBackup, error) {
 		// An archive that isn't loaded answers "nothing here" (and starts loading in the background): that is not "none listed".
 		loaded := !a.LoadedAt().IsZero()
@@ -157,7 +159,16 @@ func archiveBackup(a *chargers.Archive, router pathRouter, hotel bool) backupFin
 		if err != nil {
 			return nil, err
 		}
-		b := &overnightBackup{Backup: overnight.Backup{Charger: fc, WithinKm: overnight.BackupKm}}
+		backup := overnight.Backup{Charger: fc, WithinKm: overnight.BackupKm}
+		if hotel {
+			if !read {
+				own, read = ownChargesFrom(ctx), true
+			}
+			// Own charges that can't be placed leave the listed backup as it is.
+			backup, _ = overnight.WithOwnCharge(ctx, a, backup, own, lat, lon, noTesla)
+			fc = backup.Charger
+		}
+		b := &overnightBackup{Backup: backup}
 		if hotel {
 			// Not knowing the stop's connector only leaves the word on it out.
 			b.TeslaCharger, _ = overnight.TeslaChargerAt(a, lat, lon)
