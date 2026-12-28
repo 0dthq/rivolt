@@ -130,7 +130,7 @@ struct ActivityView: View {
                 controls
                 // Trips are neither drives nor charges: only under All, as on the web.
                 if showsRoadTrips, filter == .all, let trips = roadTrips.list {
-                    RoadTripsSection(list: trips, cut: roadTrips.cut, calendar: calendar) { Task { await loadRoadTrips(force: true) } }
+                    RoadTripsSection(list: trips, cut: roadTrips.cut, vehicles: vehicles, calendar: calendar) { Task { await loadRoadTrips(force: true) } }
                 }
                 status
                 ForEach(days) { day in

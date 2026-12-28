@@ -4,6 +4,8 @@ import SwiftUI
 /// (design key whole_trip), as the web's page. The person can give it a name; everything else on it is read only.
 struct WholeTripView: View {
     let id: String
+    /// Activity's list, for the truck's model on the shared image. Not read here: each read makes the server ask Rivian.
+    var vehicles: [Vehicle] = []
     var calendar: Calendar = .current
     var onRenamed: () -> Void = {}
 
@@ -12,7 +14,6 @@ struct WholeTripView: View {
     @State private var model = WholeTripModel()
     @State private var naming = false
     @State private var sharing = false
-    @State private var vehicles: [Vehicle] = []
     /// The price revision the page was read at: a price set on one of its charges reads it again, coming back from a drive does not.
     @State private var readAt: Int?
 
@@ -60,8 +61,6 @@ struct WholeTripView: View {
                     .followsAppearance()
             }
         }
-        // The truck's model for the shared image; without it the image names none.
-        .task { if !state.isDemo, vehicles.isEmpty { vehicles = (try? await state.client.vehicles()) ?? [] } }
     }
 
     @ViewBuilder

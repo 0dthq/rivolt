@@ -5,6 +5,7 @@ struct RoadTripsSection: View {
     let list: RoadTripList
     /// These are from the last year of a longer period.
     let cut: Bool
+    var vehicles: [Vehicle] = []
     var calendar: Calendar = .current
     var onRenamed: () -> Void = {}
     @State private var all = false
@@ -16,7 +17,7 @@ struct RoadTripsSection: View {
                 ForEach(Array((all ? list.trips : Array(list.trips.prefix(WholeTripLogic.listRows))).enumerated()), id: \.element.id) { i, t in
                     if i > 0 { Divider().overlay(Theme.border) }
                     NavigationLink {
-                        WholeTripView(id: t.tripId, calendar: calendar, onRenamed: onRenamed)
+                        WholeTripView(id: t.tripId, vehicles: vehicles, calendar: calendar, onRenamed: onRenamed)
                     } label: {
                         RoadTripRow(trip: t, currency: list.currency, calendar: calendar)
                     }
