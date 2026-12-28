@@ -155,6 +155,7 @@ final class FixtureURLProtocol: URLProtocol {
         case ("GET", "/api/activity") where ProcessInfo.processInfo.arguments.contains("-uitest-whole-trip"): return "whole_trip_activity"
         case ("GET", "/api/drives") where ProcessInfo.processInfo.arguments.contains("-uitest-whole-trip"): return "whole_trip_drives"
         case ("GET", "/api/charges") where ProcessInfo.processInfo.arguments.contains("-uitest-whole-trip"): return "whole_trip_charges"
+        case ("GET", _) where path.hasPrefix("/api/ledger/trips/") && path.hasSuffix("/card") && ProcessInfo.processInfo.arguments.contains("-uitest-whole-trip"): return "whole_trip_card"
         case ("GET", _) where path.hasPrefix("/api/ledger/trips/") && ProcessInfo.processInfo.arguments.contains("-uitest-whole-trip"): return "whole_trip"
         case ("PUT", _) where path.hasPrefix("/api/ledger/trips/") && path.hasSuffix("/name") && ProcessInfo.processInfo.arguments.contains("-uitest-whole-trip"): return "whole_trip_name"
         case ("GET", "/api/activity"): return "activity"

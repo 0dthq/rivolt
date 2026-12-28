@@ -71,6 +71,7 @@ import tripSharesLive from "../../../ios/RivoltTests/Fixtures/trip_shares_live.j
 import tripSharesLiveAfterOff from "../../../ios/RivoltTests/Fixtures/trip_shares_live_after_off.json";
 import roadTrips from "../../../ios/RivoltTests/Fixtures/road_trips.json";
 import wholeTrip from "../../../ios/RivoltTests/Fixtures/whole_trip.json";
+import wholeTripCard from "../../../ios/RivoltTests/Fixtures/whole_trip_card.json";
 import yearNotYet from "../../../ios/RivoltTests/Fixtures/year_in_rivolt_not_yet.json";
 import tripStartParked from "../../../ios/RivoltTests/Fixtures/trip_start_parked.json";
 import tripStartFresh from "../../../ios/RivoltTests/Fixtures/trip_start_fresh.json";
@@ -84,7 +85,7 @@ import type {
 import type { LedgerMonth, LedgerSummary } from "../lib/ledger";
 import type { ProLimitBody } from "../lib/proLimit";
 import type { SavingsResponse } from "../lib/savings";
-import type { RoadTrip, WholeTrip } from "../lib/wholeTrip";
+import type { RoadTrip, TripCardExtras, WholeTrip } from "../lib/wholeTrip";
 
 // Fixtures are JSON, so every string is `string` and a union such as "mi" | "km" would never match. Wide<T> compares what the
 // contract is about: which fields exist, which are required, and whether each is a string, number, boolean, array or object.
@@ -174,6 +175,7 @@ export const _tripSharesLive: Wide<{ links: TripShareLink[] }> = tripSharesLive;
 export const _tripSharesLiveAfterOff: Wide<{ links: TripShareLink[] }> = tripSharesLiveAfterOff;
 export const _roadTrips: Wide<{ currency: string; trips: RoadTrip[] }> = roadTrips;
 export const _wholeTrip: Wide<WholeTrip> = wholeTrip;
+export const _wholeTripCard: Wide<TripCardExtras> = wholeTripCard;
 
 // Fixtures with no web type to check, each with why. The guard in fixtures.contract.test.ts fails for a fixture that is neither
 // imported above nor listed here, so a new fixture cannot skip this check.

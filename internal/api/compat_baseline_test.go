@@ -74,7 +74,7 @@ func requestFixtureTargets() map[string]any {
 		"receipts_put.json": &struct {
 			OptIn bool `json:"opt_in"`
 		}{},
-		"trip_name.json":               &tripNameRequest{},
+		"trip_name.json":                &tripNameRequest{},
 		"stepup_begin.json":             &stepUpRequest{},
 		"passkey_begin.json":            &passkeyBeginRequest{},
 		"passkey_finish.json":           &passkeyFinishRequest{},

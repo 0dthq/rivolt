@@ -70,4 +70,33 @@ final class WholeTripUITests: XCTestCase {
         for i in 0..<10 where !(trouble.exists && trouble.isHittable) { app.swipeUp(velocity: .slow); shot(app, "whole-trip-light-\(i + 1)") }
         XCTAssertTrue(trouble.isHittable, "the charging trouble is the last block")
     }
+
+    func testAWholeTripIsSharedAsChosen() {
+        let app = launch("light")
+        openTrip(app)
+        app.buttons["trip-share"].firstMatch.tap()
+        let card = app.descendants(matching: .any)["trip-receipt-preview"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 20), "the image is on screen")
+        func reads(_ format: String, _ word: String, _ why: String) {
+            let p = NSPredicate(format: format, word)
+            XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: card)], timeout: 20), .completed, "\(why): \(card.label)")
+        }
+        // The choice is kept on the phone, so one left by an earlier run is put back to Private first.
+        app.buttons["Private"].firstMatch.tap()
+        reads("label CONTAINS %@", "DAY 1", "the image has the days")
+        reads("NOT label CONTAINS %@", "area", "Private names no place")
+        XCTAssertFalse(card.label.contains("Route"), card.label)
+        XCTAssertTrue(app.staticTexts["share-says"].firstMatch.label.contains("No places and no map."))
+        shot(app, "trip-share-private")
+
+        app.buttons["Full details"].firstMatch.tap()
+        reads("label CONTAINS %@", "Pine Hollow area to Lake Foo area", "Full details names the areas")
+        reads("label CONTAINS %@", "Route map", "and has the map")
+        shot(app, "trip-share-full")
+        app.swipeUp()
+        shot(app, "trip-share-full-image")
+        app.swipeDown()
+        app.buttons["Private"].firstMatch.tap()
+        reads("NOT label CONTAINS %@", "area", "back to Private, the places are gone from the image")
+    }
 }

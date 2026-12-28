@@ -109,6 +109,21 @@ struct WholeTrip: Decodable, Equatable {
     let trouble: [Trouble]
 }
 
+/// `GET /api/ledger/trips/{id}/card`: what the share card adds for places and the map. The server already cut it to what may be shared: areas and
+/// public chargers' names, and the route without its private ends.
+struct TripCardExtras: Decodable, Equatable {
+    struct Stop: Decodable, Equatable {
+        let chargeId: String
+        let name: String
+    }
+
+    let start: String
+    /// The furthest stop, or where the trip ended when it never turned back.
+    let end: String
+    let stops: [Stop]
+    let segments: [String]
+}
+
 /// The body and the answer of `PUT /api/ledger/trips/{id}/name`. Sent empty, the trip goes by its dates again.
 struct TripNameBody: Codable, Equatable {
     var name: String

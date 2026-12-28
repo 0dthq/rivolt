@@ -509,6 +509,11 @@ actor APIClient {
         try await request("GET", "/api/ledger/trips/\(pathID(id))?tz=\(queryValue(timeZone))")
     }
 
+    /// The places and the route for the trip's share card, asked only when the person turns one of them on.
+    func tripCard(id: String) async throws -> TripCardExtras {
+        try await request("GET", "/api/ledger/trips/\(pathID(id))/card")
+    }
+
     /// Names a road trip (empty: it goes by its dates again) and answers with the name as kept.
     func renameTrip(id: String, name: String) async throws -> String {
         let kept: TripNameBody = try await request("PUT", "/api/ledger/trips/\(pathID(id))/name", body: TripNameBody(name: name))

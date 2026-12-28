@@ -11,6 +11,8 @@ struct WholeTripView: View {
     @Environment(AppState.self) private var state
     @State private var model = WholeTripModel()
     @State private var naming = false
+    @State private var sharing = false
+    @State private var vehicles: [Vehicle] = []
     /// The price revision the page was read at: a price set on one of its charges reads it again, coming back from a drive does not.
     @State private var readAt: Int?
 
@@ -51,6 +53,15 @@ struct WholeTripView: View {
                 .followsAppearance()
             }
         }
+        .sheet(isPresented: $sharing) {
+            if let t = model.trip {
+                TripCardSheet(trip: t, vehicleModel: vehicles.first { $0.id == t.trip.vehicleId }?.model ?? "",
+                              cost: WholeTripLogic.cost(t, charges: model.charges), calendar: calendar, userID: state.lastMe?.userId)
+                    .followsAppearance()
+            }
+        }
+        // The truck's model for the shared image; without it the image names none.
+        .task { if !state.isDemo, vehicles.isEmpty { vehicles = (try? await state.client.vehicles()) ?? [] } }
     }
 
     @ViewBuilder
@@ -95,6 +106,7 @@ struct WholeTripView: View {
     @ViewBuilder private var actions: some View {
         if model.trip != nil && !state.isDemo {
             action("Rename") { naming = true }.accessibilityIdentifier("trip-rename")
+            action("Share") { sharing = true }.accessibilityIdentifier("trip-share")
         }
         Button { dismiss() } label: {
             Label("all activity", systemImage: "arrow.left").font(Theme.sans(ThemeTokens.typeValue, .regular, relativeTo: .body))

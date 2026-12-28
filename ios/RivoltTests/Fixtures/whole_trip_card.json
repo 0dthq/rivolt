@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "start": "Pine Hollow area",
+  "end": "Lake Foo area",
+  "stops": [
+    {"charge_id": "chg_mid", "name": "Example Plaza"},
+    {"charge_id": "chg_inn", "name": "Lake Foo area"},
+    {"charge_id": "chg_mid_2", "name": "Example Plaza"}
+  ],
+  "segments": ["_izlhA~rlgdF_ibE_ibE_ibE_seK", "_izlhA~rlgdF_seK_ibE"]
+}

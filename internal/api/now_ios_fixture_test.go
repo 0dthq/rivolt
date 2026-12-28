@@ -146,6 +146,7 @@ func iosFixtureTargets() map[string]any {
 		// The road trips list and one whole trip (design key whole_trip), with the drives and charges its days name.
 		"road_trips.json":          &ledger.TripsResponse{},
 		"whole_trip.json":          &wholeTripResponse{},
+		"whole_trip_card.json":     &tripCard{},
 		"whole_trip_activity.json": &activityResponse{},
 		// The demo's live answer, trimmed: microsecond timestamps, a null trailer, an AC charge with no network (the shapes the app's decoder met).
 		"activity_live_shape.json": &activityResponse{},
