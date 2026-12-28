@@ -82,6 +82,13 @@ export function dayPlaces(d: Partial<Pick<TripPlanMultidayDay, "start" | "vias" 
   return [p(d.start), ...(d.vias ?? []).map((v) => p(v)), p(d.end, d.overnight?.name)];
 }
 
+// withBackupStop is a day's stops when that day starts at the backup of the night before (backupStart): the truck is still at the night's place,
+// so that is the start and the backup is the first stop. With no stops there is nothing to send, as before.
+export function withBackupStop(stops: TripStop[], night: Place, backup: Place): TripStop[] {
+  if (stops.length === 0) return stops;
+  return [{ name: shortPlace(night.label) || night.label, lat: night.lat, lon: night.lon }, { name: backup.label, lat: backup.lat, lon: backup.lon }, ...stops.slice(1)];
+}
+
 // tripToSend is null when there is no trip to send.
 export function tripToSend(stops: TripStop[], planned: PlannedTrip): TripToSend | null {
   if (stops.length < 2) return null;
