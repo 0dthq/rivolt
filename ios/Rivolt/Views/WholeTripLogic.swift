@@ -225,7 +225,9 @@ enum WholeTripLogic {
 
     /// Why the name wasn't saved. Never the server's own text.
     static func nameFailure(_ error: Error) -> String {
-        if case APIError.server(let status, _, _) = error {
+        if case APIError.server(let status, let message, _) = error {
+            // A server older than this app refuses the app this write, or has no such route.
+            if status == 405 || status == 501 || status == 403 && message != APIError.termsRequiredMessage { return "This server needs an update before the app can rename trips." }
             if status == 404 { return "This trip has changed. Open it again from Activity." }
             if status == 400 { return "This name can't be used. Remove any special characters and save again." }
         }
