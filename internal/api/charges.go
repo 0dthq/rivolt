@@ -20,7 +20,7 @@ import (
 	"github.com/apohor/rivolt/internal/settings"
 )
 
-func handleCharges(store *charges.Store, settingsStore *settings.Store, billed func(context.Context) bool) http.HandlerFunc {
+func handleCharges(store *charges.Store, settingsStore *settings.Store, billed func(context.Context) bool, decor ...chargeDecor) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if store == nil {
 			writeJSON(w, http.StatusOK, []any{})
@@ -47,6 +47,9 @@ func handleCharges(store *charges.Store, settingsStore *settings.Store, billed f
 		decorated := decorateCharges(r.Context(), out, settingsStore, on)
 		if on {
 			addReceiptPlaces(r.Context(), store, "", decorated)
+		}
+		for _, d := range decor {
+			d(r.Context(), "", decorated)
 		}
 		decorated = windowRows(r.Context(), decorated, func(c chargeResponse) time.Time { return c.StartedAt })
 		writeJSON(w, http.StatusOK, decorated)
@@ -439,7 +442,7 @@ func handleConfirmChargeNetwork(store networkConfirmer, settingsStore *settings.
 }
 
 // handleGetCharge serves GET /api/charges/{id}.
-func handleGetCharge(store networkConfirmer, settingsStore *settings.Store, billed func(context.Context) bool) http.HandlerFunc {
+func handleGetCharge(store networkConfirmer, settingsStore *settings.Store, billed func(context.Context) bool, decor ...chargeDecor) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c, err := store.GetByExternalID(r.Context(), strings.TrimSpace(chi.URLParam(r, "id")))
 		if err != nil {
@@ -458,6 +461,9 @@ func handleGetCharge(store networkConfirmer, settingsStore *settings.Store, bill
 		one := decorateCharges(r.Context(), []charges.Charge{*c}, settingsStore, on)
 		if p, ok := store.(receiptPlacer); ok && on {
 			addReceiptPlaces(r.Context(), p, c.ID, one)
+		}
+		for _, d := range decor {
+			d(r.Context(), c.ID, one)
 		}
 		writeJSON(w, http.StatusOK, one[0])
 	}
@@ -493,6 +499,16 @@ type chargeResponse struct {
 	// with Rivian receipts on, never for a home charger.
 	BilledVendor  string `json:"billed_vendor,omitempty"`
 	BilledCharger string `json:"billed_charger,omitempty"`
+	// A fast charger the person named, and whether to ask which it was (own_chargers.go).
+	ChargerName string `json:"charger_name,omitempty"`
+	ChargerID   string `json:"charger_id,omitempty"`
+	ChargerAsk  bool   `json:"charger_ask,omitempty"`
+	// The person said not to ask about this charge; the page still offers to name it.
+	ChargerSkipped bool `json:"charger_skipped,omitempty"`
+	// ChargerOffer: something is already known ("billed" charger or "network"), so only a quiet link to name it. ChargerListed: the
+	// downloaded list's charger at the spot, on a single charge only.
+	ChargerOffer  string `json:"charger_offer,omitempty"`
+	ChargerListed string `json:"charger_listed,omitempty"`
 	BilledCity    string `json:"billed_city,omitempty"`
 }
 

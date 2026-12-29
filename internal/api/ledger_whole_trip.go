@@ -54,6 +54,8 @@ type wholeTripAPI struct {
 	// known; "" when there is no name. Both are for the share card only.
 	area    tripshare.AreaNamer
 	charger func(lat, lon float64, network string) string
+	// typed are the networks (lower case) the caller typed while naming chargers: theirs, so never printed on a share card. nil = none.
+	typed func(ctx context.Context, uid uuid.UUID) (map[string]bool, error)
 }
 
 type planDayKey struct {
@@ -92,6 +94,18 @@ func newWholeTripAPI(d Deps, la ledgerAPI) *wholeTripAPI {
 		a.area = func(ctx context.Context, lat, lon float64) string {
 			n, _ := d.Photon.ReverseArea(ctx, lat, lon) // no name leaves the place out
 			return n
+		}
+	}
+	if d.Charges != nil {
+		a.typed = func(ctx context.Context, uid uuid.UUID) (map[string]bool, error) {
+			own, err := d.Charges.For(uid).OwnChargers(ctx)
+			out := map[string]bool{}
+			for _, o := range own {
+				if o.Network != "" {
+					out[strings.ToLower(o.Network)] = true
+				}
+			}
+			return out, err
 		}
 	}
 	if d.ChargersArchive != nil {

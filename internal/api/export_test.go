@@ -319,3 +319,20 @@ func TestExport_OwnTrips(t *testing.T) {
 		t.Errorf("own trips are missing: %v", some["export.json"])
 	}
 }
+
+// Named chargers are in both export forms of an account that has any.
+func TestExport_OwnChargers(t *testing.T) {
+	e := sampleExport()
+	e.OwnChargers = []exportOwnCharger{{OwnCharger: charges.OwnCharger{ID: "o1", Name: "Springfield Motors"}, ChargeIDs: []string{"c1"}}}
+	var z, j bytes.Buffer
+	if err := writeExportZip(&z, e); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeExportJSON(&j, e); err != nil {
+		t.Fatal(err)
+	}
+	files := readZip(t, z.Bytes())
+	if !strings.Contains(files["own_chargers.json"], "Springfield Motors") || !strings.Contains(files["README.txt"], "own_chargers.json") || !strings.Contains(files["export.json"], `"own_chargers": 1`) || !strings.Contains(j.String(), "Springfield Motors") {
+		t.Errorf("named chargers are missing: %v", files["export.json"])
+	}
+}
