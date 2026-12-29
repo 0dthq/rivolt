@@ -136,7 +136,8 @@ function SharedTripView({ trip }: { trip: SharedTrip }) {
     ...trip.stops.map((s) => ({ arrive: s.arrive_soc, depart: s.depart_soc, name: (s.name || "the next stop").split(",")[0].trim() })),
     { arrive: t.arrival_soc, depart: t.arrival_soc, name: "the destination" },
   ];
-  const why = trip.stops.map((_, i) => whyStopLine(whyPoints, i));
+  // A plan that arrives with nothing does not describe a trip that works: no lines.
+  const why = trip.stops.map((_, i) => (t.arrival_soc > 0 ? whyStopLine(whyPoints, i) : null));
   return (
     <article className="space-y-6" data-testid="shared-trip">
       <div>

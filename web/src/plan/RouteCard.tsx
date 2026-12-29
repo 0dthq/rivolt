@@ -3,7 +3,6 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "re
 import { EDIT_EVENT, type EditEventDetail } from "./routeBar";
 import { StopCard } from "./StopCard";
 import { whyStopLine, type WhyPoint } from "./whyStop";
-import { useReservePct } from "./reserve";
 import { SummaryStrip } from "./SummaryStrip";
 import { arrivalMs, formatDuration, formatWaypointTime } from "./format";
 import { tripClocks, type TripZones } from "./zones";
@@ -320,15 +319,15 @@ export function RouteCard({
     : undefined;
   // The places after each charging stop, the destination last, for what each stop is for. A plan that does not reach its destination
   // says nothing: its figures do not describe a trip that works.
-  const reserve = useReservePct();
   const whyPoints: WhyPoint[] = [...between.map(({ w, i }) => ({ i, w })), ...(dest ? [{ i: destIdx, w: dest }] : [])].map(({ i, w }) => ({
     arrive: w.ArrivalSoC,
     depart: i === destIdx ? w.ArrivalSoC : w.DepartureSoC,
     name: (i === destIdx ? destLabel || w.Name || "your destination" : w.Name || "the next stop").split(",")[0].trim(),
+    corrected: adjustment?.adjusted_arrival_soc?.[i - 1],
     source: w.Source,
   }));
   const whyFor = (idx: number) =>
-    route.DestinationReached && dest ? whyStopLine(whyPoints, between.findIndex((b) => b.i === idx), reserve) : null;
+    route.DestinationReached && dest ? whyStopLine(whyPoints, between.findIndex((b) => b.i === idx)) : null;
   const row = (idx: number, kind: "start" | "stop" | "via" | "end", name: string, n?: number) => (
     <StopCard
       weather={legWeatherFacts(legTo(idx), temperatureUnit, distanceUnit, forecastOn)}

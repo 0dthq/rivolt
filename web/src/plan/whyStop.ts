@@ -2,34 +2,39 @@
 // the destination) had it not charged here. Nothing is asked of anyone and nothing is guessed: no figures, no line.
 
 export type WhyPoint = {
-  // Charge on arrival and on leaving, %.
+  // Charge on arrival and on leaving, %. 0 is also what a missing figure reads as.
   arrive: number;
   depart: number;
   name: string;
-  // "via": the person added it; "overnight": the night's charge. Absent where the plan does not say (a shared trip).
+  // The arrival corrected for weather and the truck's setup, where the page has one for this place.
+  corrected?: number;
+  // "via": the person added it. Absent where the plan does not say (a shared trip).
   source?: string;
 };
 
 // The truck charges here: what it leaves with is more than it came with.
 const charges = (p: WhyPoint) => p.depart - p.arrive > 0.5;
 
-// The arrival below which a stop explains itself, when the plan names no target of its own.
-const DEFAULT_FLOOR = 10;
+// Reaching the next place with this much or more without the charge does not say why the stop is there, so nothing is said.
+// One figure for every page: a shared trip has no target of its own, and it must say what the planner says.
+const EXPLAINS_BELOW = 10;
 
-// points are the plan's places in route order, the destination last. floor is the person's target arrival charge, if they set one:
-// reaching the next place with that much or more without this charge does not say why the stop is there, so nothing is said.
-export function whyStopLine(points: WhyPoint[], i: number, floor?: number | null): string | null {
+// points are the plan's places in route order, the destination last.
+export function whyStopLine(points: WhyPoint[], i: number): string | null {
   const p = points[i];
-  if (!p || i === points.length - 1 || !charges(p)) return null;
+  if (!p || i === points.length - 1 || !charges(p) || !(p.arrive > 0)) return null;
   if (p.source === "via") return "You added this stop.";
-  if (p.source === "overnight") return "Overnight charge.";
   let j = i + 1;
-  while (j < points.length - 1 && !charges(points[j])) j++;
+  // A place on the way with no departure figure may or may not be a charge: the next place to charge is not known.
+  for (; j < points.length - 1 && !charges(points[j]); j++) if (!(points[j].depart > 0)) return null;
   const next = points[j];
-  // 0 is also what a missing figure reads as.
-  if (!next.name || !(next.arrive > 0) || !(p.arrive >= 0)) return null;
-  const without = next.arrive - (p.depart - p.arrive);
-  if (without <= 0) return `Without charging here you wouldn't reach ${next.name}.`;
-  if (without >= (floor ?? DEFAULT_FLOOR)) return null;
+  if (!next.name || !(next.arrive > 0)) return null;
+  const added = p.depart - p.arrive;
+  // Where the page shows a corrected arrival that differs, no percentage is true to both, and only "wouldn't reach" by both is said.
+  const corrected = next.corrected != null && Math.abs(next.corrected - next.arrive) >= 1;
+  const without = (corrected ? Math.max(next.arrive, next.corrected!) : next.arrive) - added;
+  // The figures are rounded, so a result within a point below zero is too close to call either way.
+  if (without <= -1) return `Without charging here you wouldn't reach ${next.name}.`;
+  if (corrected || without <= 0 || without >= EXPLAINS_BELOW) return null;
   return `Without charging here you'd reach ${next.name} with ${without < 0.5 ? "under 1" : Math.round(without)}%.`;
 }
