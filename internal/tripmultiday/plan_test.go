@@ -649,3 +649,16 @@ func TestReplanThatDoesNotHelpIsNotKept(t *testing.T) {
 		t.Errorf("day 1 arrival %v problem %q, want the first plan's 10 with a problem", d.ArrivalSoC, d.Problem)
 	}
 }
+
+// A leg planned for an earlier departure (cached, or planned as "now") arrives as long after this day's departure as it did after its own.
+func TestArrivalOfAPlanFromAnEarlierDeparture(t *testing.T) {
+	planned := time.Date(2027, 1, 20, 8, 0, 0, 0, time.UTC)
+	rt := rivian.TripRoute{Waypoints: []rivian.PlannedWaypoint{
+		{DepartureTimeUTC: planned.Format(time.RFC3339)},
+		{ArrivalTimeUTC: planned.Add(5 * time.Hour).Format(time.RFC3339)},
+	}}
+	got := arrivalOf(rt, planned.Add(7*time.Minute))
+	if want := planned.Add(5*time.Hour + 7*time.Minute); !got.Equal(want) {
+		t.Fatalf("arrival = %s, want %s", got, want)
+	}
+}

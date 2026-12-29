@@ -139,6 +139,39 @@ test("phone: the peek is the title; the totals are said once on the map pill, no
   await page.screenshot({ path: path.join(SHOTS, "item9-peek-393.png") });
 });
 
+// The charging stop is reached with 2% where Rivian said 11%: a phone says so in the peek, without a scroll, and a tap opens the whole warning.
+const LOW_STOP = {
+  ...CORRECTED,
+  Routes: [{ ...CORRECTED.Routes[0], Waypoints: CORRECTED.Routes[0].Waypoints.map((w, i) => (i === 1 ? { ...w, ArrivalSoC: 2, PlannedArrivalSoC: 11 } : w)) }],
+};
+for (const scheme of ["light", "dark"] as const) {
+  test(`@webkit phone: the peek names a stop barely reached, and opens the warning · ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, LOW_STOP, ["plan_v2"], 393);
+    const line = page.locator("[data-low-point-line]");
+    await expect(line).toHaveText("Only 2% at Sample Fast Charge, Barstow");
+    await expect(line).toBeInViewport({ ratio: 1 });
+    await page.waitForTimeout(1500); // the map and the sheet settle, for the picture
+    await page.screenshot({ path: path.join(SHOTS, `low-peek-${scheme}.png`) });
+    await line.click();
+    await expect(page.locator("[data-low-point]")).toBeInViewport({ ratio: 1 });
+    await page.waitForTimeout(600); // the sheet's slide, for the picture
+    await page.screenshot({ path: path.join(SHOTS, `low-open-${scheme}.png`) });
+    // The open sheet has the warning in full, so the short line goes; Map brings it back.
+    await expect(line).toHaveCount(0);
+    await page.getByRole("button", { name: "Map", exact: true }).click();
+    await expect(line).toBeVisible();
+    // Half and back: the peek grows again for the line, and the map's credit stays above the sheet.
+    await page.locator("[data-plan-sheet-handle]").click();
+    await expect(page.locator("[data-plan-sheet]")).toHaveAttribute("data-snap", "half");
+    await expect(line).toHaveCount(0);
+    await page.getByRole("button", { name: "Map", exact: true }).click();
+    await expect(line).toBeInViewport({ ratio: 1 });
+    const top = () => page.locator("[data-plan-sheet]").evaluate((e) => e.getBoundingClientRect().top);
+    await expect.poll(async () => (await page.locator(".maplibregl-ctrl-attrib").evaluate((e) => e.getBoundingClientRect().bottom)) - (await top())).toBeLessThanOrEqual(1);
+  });
+}
+
 test("phone, key off: the peek keeps its totals line", async ({ page }) => {
   await open(page, CORRECTED, [], 393);
   await expect(page.locator("[data-plan-sheet-title]")).toContainText(/driving|charging/);
@@ -158,17 +191,24 @@ for (const u of [
     test(`@webkit the weather warning reads in ${u.n} units${same ? ", and says no feels like when the two temperatures are equal" : ", feels like and a headwind"}`, async ({ page }) => {
       await page.addInitScript((p) => localStorage.setItem("rivolt.preferences.v1", JSON.stringify(p)), u.prefs);
       await open(page, same ? chipFor(8, 8) : chipFor(5, 8), ["plan_v2"]);
-      const chip = page.getByText("Weather pushes arrival below your target").locator("..");
+      const chip = page.locator("[data-low-point]");
       await expect(chip).toBeVisible();
       if (same) {
-        await expect(chip).toContainText(`Correcting for ${u.air}`);
+        await expect(chip).toContainText(`This counts ${u.air}`);
         await expect(chip).not.toContainText("feels like");
       } else {
-        await expect(chip).toContainText(`Correcting for ${u.feels}`);
+        await expect(chip).toContainText(`This counts ${u.feels}`);
       }
-      await expect(chip).toContainText("the realistic arrival is 18%");
+      await expect(chip).toContainText("with only 18%");
       await chip.scrollIntoViewIfNeeded();
       await page.screenshot({ path: path.join(SHOTS, `weather-chip-${u.n}-${same ? "equal" : "feels"}.png`) });
     });
   }
 }
+
+test("@webkit the weather warning is the recommended route's: an alternative has none", async ({ page }) => {
+  await open(page, { ...CORRECTED, Routes: [CORRECTED.Routes[0], CORRECTED.Routes[0]] }, ["plan_v2"]);
+  await expect(page.locator("[data-low-point]")).toBeVisible();
+  await page.getByRole("radio", { name: /Alternative 1/ }).click();
+  await expect(page.locator("[data-low-point]")).toHaveCount(0);
+});
