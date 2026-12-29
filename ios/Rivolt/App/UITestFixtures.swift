@@ -445,6 +445,8 @@ final class FixtureURLProtocol: URLProtocol {
     nonisolated(unsafe) static var sharesTurnedOff = false
     /// The own road trip as it was last sent.
     nonisolated(unsafe) static var ownTrip: [String: Any]?
+    /// The saved trips as they were last saved (`-uitest-saved-stops`).
+    nonisolated(unsafe) static var savedTrips: [[String: Any]]?
 
     /// The first path segments under /api that the server's paused gate answers 402 (internal/api/paused_gate.go, pausedGatedSegments).
     static let pausedGated: Set<String> = ["activity", "charge-split", "charges", "chart-points", "drives", "insights", "ledger", "live-destination", "live-drive",
@@ -496,6 +498,7 @@ final class FixtureURLProtocol: URLProtocol {
         if let r = passkeysAndDevices(method, c) { return r }
         if let r = messageSettings(method, c) { return r }
         if method == "DELETE", c.first == "saved" { return (204, Data()) }
+        if ProcessInfo.processInfo.arguments.contains("-uitest-saved-stops"), let r = savedStopsAnswer(method, c) { return r }
         if ProcessInfo.processInfo.arguments.contains("-uitest-own-trips"), let r = ownTripsAnswer(method, url) { return r }
         // An account with a truck has its Rivian connected.
         if method == "GET", c == ["settings", "rivian"], ProcessInfo.processInfo.environment[UITestLaunch.noTruckVariable] == nil {
@@ -518,6 +521,25 @@ final class FixtureURLProtocol: URLProtocol {
         guard request.value(forHTTPHeaderField: StepUpProof.header) != nil else { return (403, Data(#"{"error":"step_up_required"}"#.utf8)) }
         if ProcessInfo.processInfo.environment[UITestLaunch.stepUpVariable] == "noanswer" { return (nil, Data()) }
         return (answer.isEmpty ? 204 : 200, answer)
+    }
+
+    /// Saved trips that keep what is saved (`-uitest-saved-stops`); the first one goes past a diner.
+    private func savedStopsAnswer(_ method: String, _ c: [String]) -> (Int?, Data)? {
+        func said(_ o: Any) -> (Int?, Data) { (200, (try? JSONSerialization.data(withJSONObject: o)) ?? Data()) }
+        if method == "POST", c == ["trips", "plan"] { return data(named: "trip_plan").map { (200, $0) } }
+        if Self.savedTrips == nil, var list = data(named: "trip_saved_list").flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] }) {
+            var inputs = list[0]["inputs"] as? [String: Any] ?? [:]
+            inputs["extra_stops"] = [["lat": 47.3, "lon": -120.0, "label": "Example Diner"] as [String: Any]]
+            list[0]["inputs"] = inputs
+            Self.savedTrips = list
+        }
+        guard var list = Self.savedTrips else { return nil }
+        if method == "GET", c == ["trips", "saved"] { return said(list) }
+        guard method == "PUT", c.first == "saved", let i = list.firstIndex(where: { $0["id"] as? String == c[1] }),
+              let sent = (try? JSONSerialization.jsonObject(with: sentBody() ?? Data())) as? [String: Any] else { return nil }
+        list[i].merge(sent) { _, new in new }
+        Self.savedTrips = list
+        return said(list[i])
     }
 
     /// Own road trips (`-uitest-own-trips`): one can be made, changed and deleted, and the trip of the same drives is listed only while there is none.

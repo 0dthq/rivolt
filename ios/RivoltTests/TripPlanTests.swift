@@ -758,13 +758,16 @@ extension TripPlanModelTests {
         XCTAssertEqual(src.requests.last?.waypoints.count, 2)
     }
 
-    func testANewTripStartsWithNoStops() async throws {
+    func testPlanningTheTripAgainKeepsItsStopsAndATripElsewhereHasNone() async throws {
         let src = FakeTrips()
         src.plan = try Fixture.decode(TripPlan.self, "trip_plan")
         let m = TripPlanModel()
         await planned(src, m)
         await m.addVia(AlongCharger(lat: 47.3, lon: -120.0, name: "X"), source: src)
+        await m.plan(source: src)
         XCTAssertEqual(m.vias.count, 1)
+        XCTAssertEqual(src.requests.last?.waypoints.count, 3)
+        m.destination = seattle
         await m.plan(source: src)
         XCTAssertTrue(m.vias.isEmpty)
     }

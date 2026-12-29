@@ -92,23 +92,25 @@ enum SavedTripLogic {
     /// typed is kept. `departure_at` is on the phone's clock, as every version reads it; `departure_local` and `departure_tz` say the same
     /// moment on the clock where the trip starts.
     static func inputs(origin: (lat: Double, lon: Double, label: String), destination: (lat: Double, lon: Double, label: String),
-                       stay: OvernightCandidates.Candidate?, startingSoc: Double?, departure: TripDeparture?, timeZone: TimeZone = .current,
+                       vias: [PlanVia] = [], stay: OvernightCandidates.Candidate?, startingSoc: Double?, departure: TripDeparture?, timeZone: TimeZone = .current,
                        target: Double = TripPlanLogic.arrivalTargetPercent) -> JSONValue {
+        var stops = vias.map { point($0.lat, $0.lon, $0.name) }, flags = vias.map { _ in JSONValue.bool(false) }
+        if let stay {
+            let night = TripPlanLogic.nightIndex(vias, origin: (origin.lat, origin.lon), stay: (stay.lat, stay.lon), destination: (destination.lat, destination.lon))
+            stops.insert(point(stay.lat, stay.lon, stay.name), at: night)
+            flags.insert(.bool(true), at: night)
+        }
         var o: [String: JSONValue] = [
             "origin": point(origin.lat, origin.lon, origin.label),
             "destination": point(destination.lat, destination.lon, destination.label),
-            "extra_stops": .array(stay.map { [point($0.lat, $0.lon, $0.name)] } ?? []),
+            "extra_stops": .array(stops),
             "target_soc": .string(String(Int(target.rounded()))),
             "starting_soc": .string(startingSoc.map { String(Int($0.rounded())) } ?? ""),
-            "departure_at": .string(departureText(departure?.at, timeZone: timeZone)),
         ]
-        if let departure, let local = departure.local {
-            o["departure_local"] = .string(local)
-            if let zone = departure.zone { o["departure_tz"] = .string(zone.identifier) }
-        }
+        o.merge(departureInputs(departure, timeZone: timeZone)) { $1 }
         if let stay {
             let kw = stay.l2Kw ?? 0
-            o["overnight_flags"] = .array([.bool(true)])
+            o["overnight_flags"] = .array(flags)
             o["max_overnight_soc_pct"] = .number(80)
             o["overnight_l2_kw"] = .number(kw)
             o["overnight_departure_local"] = .string("08:00")
@@ -117,6 +119,23 @@ enum SavedTripLogic {
             ])])
         }
         return .object(o)
+    }
+
+    private static func departureInputs(_ departure: TripDeparture?, timeZone: TimeZone = .current) -> [String: JSONValue] {
+        var o: [String: JSONValue] = ["departure_at": .string(departureText(departure?.at, timeZone: timeZone))]
+        if let departure, let local = departure.local {
+            o["departure_local"] = .string(local)
+            if let zone = departure.zone { o["departure_tz"] = .string(zone.identifier) }
+        }
+        return o
+    }
+
+    /// The inputs of a trip still as it was opened: all it came with, also what this app has no control for. Only the departure is the
+    /// screen's, as one that has passed is not saved again.
+    static func inputs(opened: [String: JSONValue], departure: TripDeparture?) -> JSONValue {
+        var o = opened
+        for k in ["departure_local", "departure_tz"] { o[k] = nil }
+        return .object(o.merging(departureInputs(departure)) { $1 })
     }
 
     /// The plan to keep: a two-day trip as the web keeps one (the days and totals as the planner answered), else the single plan as it came.
@@ -136,6 +155,10 @@ enum SavedTripLogic {
         var plan: TripPlan
         var multiday: TripMultiday?
         var stay: OvernightCandidates.Candidate?
+        /// The places it goes past, in order (its nights are not among them).
+        var vias: [PlanVia] = []
+        /// The saved inputs, whole.
+        var inputs: [String: JSONValue] = [:]
         /// The arrival target it was planned with (the saved `target_soc`), when it has one.
         var target: Double?
         /// When it was saved to leave; nil for "now".
@@ -150,10 +173,21 @@ enum SavedTripLogic {
             if let day = trip.days.first(where: { $0.overnight != nil }), let la = day.end?.latitude, let lo = day.end?.longitude {
                 stay = .init(name: day.overnight?.name ?? day.end?.label ?? "Stay", lat: la, lon: lo, l2Kw: day.overnight?.l2Kw)
             }
-            return Restored(origin: o, destination: d, plan: first, multiday: trip, stay: stay, target: target(inputs), departure: departure(inputs))
+            return Restored(origin: o, destination: d, plan: first, multiday: trip, stay: stay, vias: vias(inputs), inputs: inputs, target: target(inputs), departure: departure(inputs))
         }
         guard let plan = blob.decoded(TripPlan.self), plan.best != nil else { return nil }
-        return Restored(origin: o, destination: d, plan: plan, multiday: nil, stay: nil, target: target(inputs), departure: departure(inputs))
+        return Restored(origin: o, destination: d, plan: plan, multiday: nil, stay: nil, vias: vias(inputs), inputs: inputs, target: target(inputs), departure: departure(inputs))
+    }
+
+    /// The saved stops that are not a night.
+    private static func vias(_ inputs: [String: JSONValue]) -> [PlanVia] {
+        guard case .array(let stops)? = inputs["extra_stops"] else { return [] }
+        var flags: [JSONValue] = []
+        if case .array(let f)? = inputs["overnight_flags"] { flags = f }
+        return stops.enumerated().compactMap { i, s in
+            if flags.indices.contains(i), flags[i] == .bool(true) { return nil }
+            return place(s).map { PlanVia(lat: $0.latitude, lon: $0.longitude, name: $0.name) }
+        }
     }
 
     /// The saved departure. On the start's clock when it was saved with one (a picked time, so it keeps its reading if the zone's name is

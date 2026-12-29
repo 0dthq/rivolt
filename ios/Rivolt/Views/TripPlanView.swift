@@ -223,6 +223,11 @@ struct TripPlanResult: View {
             HStack(spacing: 8) { ProgressView().tint(Theme.textSecondary); Text("Asking the planner…").themeText(.value, color: Theme.textSecondary) }
         case .failed(let words):
             Text(words).themeText(.value, color: Theme.estimate).fixedSize(horizontal: false, vertical: true)
+            // A stop may be why, and the list to take it out of is only on a plan.
+            if !model.vias.isEmpty {
+                Button("Plan without \(model.vias.map(\.name).formatted(.list(type: .and)))") { Task { await model.planWithoutStops(source: state.client) } }
+                    .buttonStyle(ThemeSecondaryButtonStyle())
+            }
         case .planned(let plan):
             if let route = plan.best { content(route, plan: plan) }
         }

@@ -140,8 +140,15 @@ final class TripPlanModel {
         case unavailable
     }
 
-    /// The places the person added for the route to pass through (a charger picked on the map). New trips start with none.
+    /// The places the person added for the route to pass through (a charger picked on the map, or a saved trip's stops). They stay with the trip when
+    /// it is planned again; a trip to another place starts with none.
     private(set) var vias: [PlanVia] = []
+    /// Where the trip with those stops goes.
+    private var viasTo: String?
+    /// The inputs of the saved trip on screen, until something in it is planned again.
+    private var opened: [String: JSONValue]?
+    /// Counts the trips put on screen: an answer asked for before the newest one is not shown.
+    private var trip = 0
     /// The stops of a re-plan under way, so the map can draw its own line through them at once.
     private(set) var pendingVias: [PlanVia]?
     /// A place the person dropped a pin on (a long press): a pin and a callout with Add as a stop, until they add it or close it.
@@ -198,6 +205,7 @@ final class TripPlanModel {
         guard let destination, let start = lastStart, !updating, plan != nil else { return }
         updating = true
         updateProblem = nil
+        let asked = trip
         let ordered = keepOrder || customOrder ? next : TripPlanLogic.orderedVias(next, along: roadLine)
         pendingVias = ordered
         defer { updating = false; pendingVias = nil }
@@ -207,8 +215,10 @@ final class TripPlanModel {
             startingSoc: useTruckCharge ? nil : startingSoc, departAt: leave?.at, departLocal: leave?.local, packKwh: packKwh, target: plannedTarget, vias: ordered)
         do {
             let answer = try await TripPlanLogic.retryOnceAfterReconnect { try await source.planTrip(body) }
+            guard asked == trip else { return }
             guard answer.best != nil else { updateProblem = "The planner found no route with that stop. The route is unchanged."; return }
             vias = ordered
+            opened = nil
             if keepOrder { customOrder = true }
             night = .none
             if leave == nil { plannedDeparture = nil } // planned from now: a departure that has passed is not this plan's
@@ -217,7 +227,7 @@ final class TripPlanModel {
             clearPreview()
             state = .planned(answer)
         } catch {
-            if Task.isCancelled { return }
+            if Task.isCancelled || asked != trip { return }
             updateProblem = "That stop couldn't be planned: \(TripPlanLogic.failure(error)) The route is unchanged."
         }
     }
@@ -626,13 +636,17 @@ final class TripPlanModel {
 
     func plan(source: some TripSource) async {
         guard let destination, state != .planning else { return }
+        trip += 1
+        let asked = trip
         state = .planning
         night = .none
         focusedStop = nil
         roadLine = []
         along = .off
-        vias = []
-        customOrder = false
+        let to = Self.pointID((destination.latitude, destination.longitude))
+        if viasTo != to { vias = []; customOrder = false }
+        viasTo = to
+        opened = nil
         updateProblem = nil
         // The day and time shown at the tap are the ones planned, whatever the form does meanwhile.
         let tapped = leaveNow ? nil : departure
@@ -642,6 +656,7 @@ final class TripPlanModel {
             start = (origin.latitude, origin.longitude)
         } else {
             if let id = vehicleID { truckStart = await Self.start(source: source, id: id) }
+            guard asked == trip else { return }
             guard let s = truckStart else {
                 state = .failed("The truck hasn't reported where it is. Pick a starting place.")
                 return
@@ -651,7 +666,9 @@ final class TripPlanModel {
         lastStart = start
         plannedDeparture = nil
         if let tapped {
-            let zone = await zone(at: start, source: source) ?? (zoneFor == from ? tapped.zone : nil)
+            let found = await zone(at: start, source: source)
+            guard asked == trip else { return }
+            let zone = found ?? (zoneFor == from ? tapped.zone : nil)
             let leave = tapped.on(zone)
             if startID == from, departure == tapped { departure = leave; zoneFor = from }
             plannedDeparture = leave
@@ -660,15 +677,25 @@ final class TripPlanModel {
         plannedTarget = arrivalTarget
         let body = TripPlanLogic.request(
             vehicleID: vehicleID, origin: start, destination: (destination.latitude, destination.longitude),
-            startingSoc: useTruckCharge ? nil : startingSoc, departAt: plannedDeparture?.at, departLocal: plannedDeparture?.local, packKwh: packKwh, target: plannedTarget)
+            startingSoc: useTruckCharge ? nil : startingSoc, departAt: plannedDeparture?.at, departLocal: plannedDeparture?.local, packKwh: packKwh, target: plannedTarget, vias: vias)
         do {
             let plan = try await TripPlanLogic.retryOnceAfterReconnect { try await source.planTrip(body) }
+            guard asked == trip else { return }
             if plan.best != nil { learnZone(plan.startTz, at: start, from: from, tapped: tapped) }
             state = plan.best == nil ? .failed("The planner found no route for that trip.") : .planned(plan)
         } catch {
+            guard asked == trip else { return }
             if Task.isCancelled { state = .idle; return }
             state = .failed(TripPlanLogic.failure(error, singleDay: true))
         }
+    }
+
+    /// Plans the trip with none of its stops, after it couldn't be planned with them.
+    func planWithoutStops(source: some TripSource) async {
+        guard state != .planning else { return }
+        vias = []
+        customOrder = false
+        await plan(source: source)
     }
 
     /// The daily limit changed: a list of stays found for the old one no longer fits.
@@ -680,8 +707,10 @@ final class TripPlanModel {
     func findNight(source: some TripSource) async {
         guard let route = plan?.best, night == .none || isFailedNight else { return }
         night = .looking
+        let asked = trip
         do {
             let found = try await source.overnightCandidates(TripPlanLogic.overnightRequest(route, roadLine: roadLine))
+            guard asked == trip else { return }
             if found.target?.reachesEnd == true {
                 night = .failed("This trip fits in one day.")
             } else if found.candidates.isEmpty, !found.fallbackStays.isEmpty {
@@ -694,6 +723,7 @@ final class TripPlanModel {
                 night = .choose(Array(found.candidates.prefix(5)))
             }
         } catch {
+            guard asked == trip else { return }
             if Task.isCancelled { night = .none; return }
             night = .failed(TripPlanLogic.failure(error))
         }
@@ -704,28 +734,42 @@ final class TripPlanModel {
         guard let destination, let start = lastStart else { return }
         night = .planning
         chosenStay = stay
+        let asked = trip
         let leave = plannedDeparture.flatMap { $0.at == lastLeave ? $0 : nil }
         let body = TripPlanLogic.multidayRequest(
             vehicleID: vehicleID, startingSoc: useTruckCharge ? nil : startingSoc, packKwh: packKwh, startAt: lastLeave,
             startLocal: leave?.local,
-            origin: start, destination: (destination.latitude, destination.longitude), stay: stay, morningCharger: morning,
+            origin: start, destination: (destination.latitude, destination.longitude), stay: stay, morningCharger: morning, vias: vias,
             target: plannedTarget)
         do {
             let result = try await TripPlanLogic.retryOnceAfterReconnect { try await source.planMultiday(body) }
+            guard asked == trip else { return }
+            if !result.days.isEmpty { opened = nil }
             if !result.days.isEmpty, leave == nil { plannedDeparture = nil } // planned from now, as above
             night = result.days.isEmpty ? .failed("The planner found no route for that trip.") : .planned(result)
             focusedStop = nil
         } catch {
+            guard asked == trip else { return }
             if Task.isCancelled { night = .none; return }
             night = .failed(TripPlanLogic.failure(error))
         }
     }
 
     /// Back to one day. The pins are numbered differently on the one route than on the two days, so a picked pin is let go either way.
-    func clearNight() { night = .none; chosenStay = nil; focusedStop = nil }
+    func clearNight() { night = .none; chosenStay = nil; focusedStop = nil; opened = nil }
 
     /// Shows a saved trip as it was saved, with no planner call. The form takes its places, so planning again starts from them.
     func open(_ r: SavedTripLogic.Restored) {
+        trip += 1
+        cancelMove()
+        closeCallout()
+        updateProblem = nil
+        pendingVias = nil
+        if plan?.raw != r.plan.raw { roadLine = []; along = .off } // the map does not report the same line twice
+        vias = r.vias
+        customOrder = false
+        viasTo = Self.pointID((r.destination.latitude, r.destination.longitude))
+        opened = r.inputs
         origin = r.origin
         destination = r.destination
         lastStart = (r.origin.latitude, r.origin.longitude)
@@ -739,11 +783,12 @@ final class TripPlanModel {
 
     /// What to save for the trip on screen; nil until there is a plan and a place to leave from.
     func savedInputs() -> JSONValue? {
+        if let opened { return SavedTripLogic.inputs(opened: opened, departure: plannedDeparture) }
         guard let destination, let start = lastStart else { return nil }
         let from = origin?.line ?? "Where the truck was"
         return SavedTripLogic.inputs(
             origin: (start.lat, start.lon, from), destination: (destination.latitude, destination.longitude, destination.line),
-            stay: planned2Days ? chosenStay : nil, startingSoc: useTruckCharge ? nil : startingSoc, departure: plannedDeparture,
+            vias: vias, stay: planned2Days ? chosenStay : nil, startingSoc: useTruckCharge ? nil : startingSoc, departure: plannedDeparture,
             target: plannedTarget)
     }
 
