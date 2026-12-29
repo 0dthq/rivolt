@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/http"
 	"regexp"
@@ -96,12 +97,12 @@ var serviceReads = map[string]serviceRead{
 	opServiceAccount: {generalHost, `query getUserInfo { currentUser { id vehicles { id vin } } }`},
 	opServiceRequests: {vehicleHost, `query GetActiveRequests($input: ConsumerServiceRequestsInput!) {
   consumerServiceRequests(input: $input) {
-    result { title createdAt interpretations { ... on SRInterpretations { isAwaitingReview isScheduled isWorkStarted isConcluded isCustomerVisible } } }
+    result { title createdAt status interpretations { ... on SRInterpretations { isAwaitingReview isScheduled isWorkStarted isConcluded isCustomerVisible } } }
   }
 }`},
 	opServiceVisits: {vehicleHost, `query getAppointments($rivianId: String!) {
   workOrders: queryByRivianId(id: $rivianId) {
-    id workOrderType completedAt appointmentStartAtIso appointmentEndAtIso
+    id workOrderType status subStatus completedAt appointmentStartAtIso appointmentEndAtIso
     vehicle { id }
     interpretations { ... on WOInterpretations { isAwaitingAuthorization isBeingWorkedOn isCustomerVisible isEstimateApproved isHandedOver isReadyForHandover } }
     technicianAppointment { location { name locationDisplayName } }
@@ -151,7 +152,7 @@ type ServiceInfo struct {
 type ServiceRequest struct {
 	Title     string     `json:"title"`
 	CreatedAt *time.Time `json:"created_at"`
-	Status    string     `json:"status"` // awaiting_review | scheduled | in_progress | "" (not said)
+	Status    string     `json:"status"` // awaiting_review | scheduled | in_progress | on_hold | draft | "" (not said)
 }
 
 // ServiceVisit is an appointment or a visit that is over.
@@ -161,7 +162,7 @@ type ServiceVisit struct {
 	EndsAt      *time.Time `json:"ends_at"`
 	CompletedAt *time.Time `json:"completed_at"`
 	Location    string     `json:"location"`
-	Status      string     `json:"status"` // awaiting_approval | in_progress | ready | done | ""
+	Status      string     `json:"status"` // draft | scheduled | confirmed | awaiting_approval | in_progress | ready | done | ""
 	// EstimateState is "" for a visit whose estimate wasn't asked for. EstimateTotal is nil when Rivian has none.
 	EstimateState string   `json:"estimate_state,omitempty"`
 	EstimateTotal *float64 `json:"estimate_total"`
@@ -181,6 +182,25 @@ type ServiceWarranty struct {
 // ServiceMaintenance is an item that is due.
 type ServiceMaintenance struct {
 	Description string `json:"description"`
+}
+
+// serviceCounts is how many of the account's requests and visits Rivian returned, how many are listed, and why the rest were left out.
+// Numbers only: it goes to the log.
+type serviceCounts struct{ got, shown, closed, cancelled, notVisible, otherVehicle int }
+
+// logServiceCounts writes one line per read, so an item missing from the page can be told from one Rivian didn't return.
+func logServiceCounts(ctx context.Context, info *ServiceInfo, requests, visits serviceCounts) {
+	part := func(state, ok string) string {
+		if state != ServiceOK {
+			return state
+		}
+		return ok
+	}
+	slog.InfoContext(ctx, "service tracker: read",
+		"requests", part(info.RequestsState, fmt.Sprintf("got=%d shown=%d closed=%d not_visible=%d", requests.got, requests.shown, requests.closed, requests.notVisible)),
+		"visits", part(info.VisitsState, fmt.Sprintf("got=%d shown=%d cancelled=%d not_visible=%d other_vehicle=%d", visits.got, visits.shown, visits.cancelled, visits.notVisible, visits.otherVehicle)),
+		"warranty", part(info.WarrantyState, strconv.Itoa(len(info.Warranty))),
+		"maintenance", part(info.MaintenanceState, strconv.Itoa(len(info.Maintenance))))
 }
 
 // ServiceSource is what the service tracker needs from a Rivian account.
@@ -452,6 +472,7 @@ func (c *LiveClient) readService(ctx context.Context, vehicleID string) (*Servic
 		slots           = slotMaintenance + 1
 	)
 	var problems [slots]string
+	var requestCounts, visitCounts serviceCounts // each written by its own part
 	// read runs one part and returns its state; a part that would start after a stop is left as failed without a call.
 	read := func(slot int, op string, fn func() error) string {
 		mu.Lock()
@@ -516,7 +537,7 @@ func (c *LiveClient) readService(ctx context.Context, vehicleID string) (*Servic
 	}
 	run(slotRequests, opServiceRequests, func() {
 		info.RequestsState = read(slotRequests, opServiceRequests, func() (err error) {
-			info.Requests, err = c.serviceRequests(ctx, vehicleID)
+			info.Requests, requestCounts, err = c.serviceRequests(ctx, vehicleID)
 			return err
 		})
 	})
@@ -525,7 +546,7 @@ func (c *LiveClient) readService(ctx context.Context, vehicleID string) (*Servic
 	} else {
 		run(slotVisits, opServiceVisits, func() {
 			info.VisitsState = read(slotVisits, opServiceVisits, func() (err error) {
-				info.Visits, err = c.serviceVisits(ctx, acct, vehicleID)
+				info.Visits, visitCounts, err = c.serviceVisits(ctx, acct, vehicleID)
 				return err
 			})
 			asked := 0
@@ -571,6 +592,7 @@ func (c *LiveClient) readService(ctx context.Context, vehicleID string) (*Servic
 		return nil, &NoServiceAnswerError{Parts: info.Problems}
 	}
 	info.FetchedAt = time.Now().UTC()
+	logServiceCounts(ctx, info, requestCounts, visitCounts)
 	return info, nil
 }
 
@@ -611,13 +633,16 @@ func (c *LiveClient) serviceAccount(ctx context.Context, vehicleID string) (serv
 	return a, nil
 }
 
-func (c *LiveClient) serviceRequests(ctx context.Context, vehicleID string) ([]ServiceRequest, error) {
-	out := []ServiceRequest{}
+// What is listed follows the app (3.18.0): it lists a request that is awaiting review whatever else is said about it, and a work order it
+// can't see it doesn't list. Where the app's two ways of judging differ, the item is shown.
+func (c *LiveClient) serviceRequests(ctx context.Context, vehicleID string) ([]ServiceRequest, serviceCounts, error) {
+	out, n := []ServiceRequest{}, serviceCounts{}
 	data, err := callService[struct {
 		Requests *struct {
 			Result []struct {
 				Title     *string `json:"title"`
 				CreatedAt *string `json:"createdAt"`
+				Status    *string `json:"status"`
 				Is        *struct {
 					AwaitingReview  *bool `json:"isAwaitingReview"`
 					Scheduled       *bool `json:"isScheduled"`
@@ -627,41 +652,63 @@ func (c *LiveClient) serviceRequests(ctx context.Context, vehicleID string) ([]S
 				} `json:"interpretations"`
 			} `json:"result"`
 		} `json:"consumerServiceRequests"`
-	}](ctx, c, opServiceRequests, map[string]any{"input": map[string]any{"filter": map[string]any{"assetId": vehicleID}}})
+	}](ctx, c, opServiceRequests, map[string]any{"input": map[string]any{"filter": map[string]any{"assetId": []string{vehicleID}}}})
 	if err != nil {
-		return out, err
+		return out, n, err
 	}
 	if data.Requests == nil {
-		return out, errServiceEmpty
+		return out, n, errServiceEmpty
 	}
+	n.got = len(data.Requests.Result)
 	for _, r := range data.Requests.Result {
 		q := ServiceRequest{Title: serviceText(r.Title), CreatedAt: serviceTime(r.CreatedAt)}
+		status := serviceWord(r.Status)
+		open := strings.HasPrefix(status, "OPEN_")
+		var reviewing, scheduled, started, concluded, hidden bool
 		if r.Is != nil {
-			if yes(r.Is.Concluded) || no(r.Is.CustomerVisible) {
-				continue
-			}
-			switch {
-			case yes(r.Is.WorkStarted):
-				q.Status = "in_progress"
-			case yes(r.Is.Scheduled):
-				q.Status = "scheduled"
-			case yes(r.Is.AwaitingReview):
-				q.Status = "awaiting_review"
-			}
+			reviewing, scheduled, started = yes(r.Is.AwaitingReview), yes(r.Is.Scheduled), yes(r.Is.WorkStarted)
+			concluded, hidden = yes(r.Is.Concluded), no(r.Is.CustomerVisible)
 		}
-		if out = append(out, q); len(out) == maxServiceItems {
-			break
+		reviewing = reviewing || status == "OPEN_IN_REVIEW" || status == "OPEN_STAGED" || status == "OPEN_READY"
+		switch {
+		case strings.HasPrefix(status, "CLOSED_") || (concluded && !open):
+			n.closed++
+			continue
+		case hidden && !reviewing && !open:
+			n.notVisible++
+			continue
+		}
+		switch {
+		case started || status == "OPEN_IN_PROGRESS":
+			q.Status = "in_progress"
+		case scheduled || status == "OPEN_SCHEDULED":
+			q.Status = "scheduled"
+		case reviewing:
+			q.Status = "awaiting_review"
+		case status == "OPEN_ON_HOLD":
+			q.Status = "on_hold"
+		case status == "OPEN_DRAFT":
+			q.Status = "draft"
+		}
+		if len(out) < maxServiceItems {
+			out = append(out, q)
 		}
 	}
-	return out, nil
+	n.shown = len(out)
+	return out, n, nil
 }
 
-func (c *LiveClient) serviceVisits(ctx context.Context, acct serviceAccount, vehicleID string) ([]ServiceVisit, error) {
-	out := []ServiceVisit{}
+// appWorkOrderStatuses are the statuses the app lists a work order under when it judges by status.
+var appWorkOrderStatuses = map[string]bool{"SCHEDULED": true, "PENDING_APPROVAL": true, "CONFIRMED": true, "IN_PROGRESS": true, "DELIVERED": true, "INVOICE_PAID": true}
+
+func (c *LiveClient) serviceVisits(ctx context.Context, acct serviceAccount, vehicleID string) ([]ServiceVisit, serviceCounts, error) {
+	out, n := []ServiceVisit{}, serviceCounts{}
 	data, err := callService[struct {
 		WorkOrders *[]struct {
 			ID          string  `json:"id"`
 			Type        *string `json:"workOrderType"`
+			State       *string `json:"status"`
+			SubState    *string `json:"subStatus"`
 			CompletedAt *string `json:"completedAt"`
 			Start       *string `json:"appointmentStartAtIso"`
 			End         *string `json:"appointmentEndAtIso"`
@@ -685,14 +732,30 @@ func (c *LiveClient) serviceVisits(ctx context.Context, acct serviceAccount, veh
 		} `json:"workOrders"`
 	}](ctx, c, opServiceVisits, map[string]any{"rivianId": acct.id})
 	if err != nil {
-		return out, err
+		return out, n, err
 	}
 	if data.WorkOrders == nil {
-		return out, errServiceEmpty
+		return out, n, errServiceEmpty
 	}
+	n.got = len(*data.WorkOrders)
 	for _, w := range *data.WorkOrders {
 		// The answer is the whole account's. Which id Rivian puts here isn't known, so only another of its vehicles is left out.
 		if w.Vehicle != nil && w.Vehicle.ID != vehicleID && acct.others[w.Vehicle.ID] {
+			n.otherVehicle++
+			continue
+		}
+		status, sub := serviceWord(w.State), serviceWord(w.SubState)
+		var awaiting, approved, working, hidden, handedOver, ready bool
+		if w.Is != nil {
+			awaiting, approved, working = yes(w.Is.AwaitingAuthorization), yes(w.Is.EstimateApproved), yes(w.Is.BeingWorkedOn)
+			hidden, handedOver, ready = no(w.Is.CustomerVisible), yes(w.Is.HandedOver), yes(w.Is.ReadyForHandover)
+		}
+		switch {
+		case status == "CANCELLED" || sub == "CANCELLED":
+			n.cancelled++
+			continue
+		case hidden && !appWorkOrderStatuses[status]:
+			n.notVisible++
 			continue
 		}
 		v := ServiceVisit{id: w.ID, StartsAt: serviceTime(w.Start), EndsAt: serviceTime(w.End), CompletedAt: serviceTime(w.CompletedAt)}
@@ -709,25 +772,28 @@ func (c *LiveClient) serviceVisits(ctx context.Context, acct serviceAccount, veh
 				v.Location = serviceText(a.Location.Name)
 			}
 		}
-		if w.Is != nil && no(w.Is.CustomerVisible) {
-			continue
-		}
 		switch {
-		case v.CompletedAt != nil || (w.Is != nil && yes(w.Is.HandedOver)):
+		case v.CompletedAt != nil || handedOver || status == "DELIVERED":
 			v.Status = "done"
-		case w.Is == nil:
-		case yes(w.Is.ReadyForHandover):
+		case ready || status == "INVOICE_PAID" || sub == "INVOICE_PAID" || (status == "IN_PROGRESS" && sub == "WORK_COMPLETE"):
 			v.Status = "ready"
-		case yes(w.Is.AwaitingAuthorization) && !yes(w.Is.EstimateApproved):
+		case (awaiting && !approved) || status == "PENDING_APPROVAL":
 			v.Status = "awaiting_approval"
-		case yes(w.Is.BeingWorkedOn):
+		case working || status == "IN_PROGRESS":
 			v.Status = "in_progress"
+		case status == "CONFIRMED":
+			v.Status = "confirmed"
+		case status == "SCHEDULED":
+			v.Status = "scheduled"
+		case status == "DRAFT":
+			v.Status = "draft"
 		}
-		if out = append(out, v); len(out) == maxServiceItems {
-			break
+		if len(out) < maxServiceItems {
+			out = append(out, v)
 		}
 	}
-	return out, nil
+	n.shown = len(out)
+	return out, n, nil
 }
 
 func (c *LiveClient) serviceEstimate(ctx context.Context, workOrderID string) (*float64, string, error) {
@@ -849,6 +915,14 @@ func (c *LiveClient) serviceMaintenance(ctx context.Context, vehicleID string) (
 		return out, nil
 	}
 	return out, errServiceEmpty
+}
+
+// serviceWord is one of Rivian's state words.
+func serviceWord(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return strings.ToUpper(strings.TrimSpace(*s))
 }
 
 func yes(b *bool) bool { return b != nil && *b }

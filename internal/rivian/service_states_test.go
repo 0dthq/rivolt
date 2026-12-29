@@ -1,0 +1,123 @@
+package rivian
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+	"testing"
+)
+
+// One request per state: which are listed and with what word. The titles name the case.
+func TestServiceRequestStates(t *testing.T) {
+	cases := []struct {
+		name, status, flags, want string // want "" with listed false: left out
+		listed                    bool
+	}{
+		{"just sent, not marked visible", "OPEN_IN_REVIEW", `{"isAwaitingReview":true,"isCustomerVisible":false}`, "awaiting_review", true},
+		{"awaiting review, no status", "", `{"isAwaitingReview":true,"isCustomerVisible":false}`, "awaiting_review", true},
+		{"in review, no flags", "OPEN_IN_REVIEW", `null`, "awaiting_review", true},
+		{"staged", "OPEN_STAGED", `null`, "awaiting_review", true},
+		{"ready", "OPEN_READY", `null`, "awaiting_review", true},
+		{"scheduled", "OPEN_SCHEDULED", `{"isCustomerVisible":false}`, "scheduled", true},
+		{"in progress", "OPEN_IN_PROGRESS", `null`, "in_progress", true},
+		{"on hold", "OPEN_ON_HOLD", `null`, "on_hold", true},
+		{"draft", "OPEN_DRAFT", `{"isCustomerVisible":false}`, "draft", true},
+		{"a state we don't know", "OPEN_SOMETHING", `null`, "", true},
+		{"no state at all", "", `null`, "", true},
+		{"open though marked concluded", "OPEN_IN_REVIEW", `{"isConcluded":true}`, "awaiting_review", true},
+		{"resolved", "CLOSED_RESOLVED", `null`, "", false},
+		{"work complete", "CLOSED_WORK_COMPLETE", `null`, "", false},
+		{"self resolved", "CLOSED_SELF_RESOLVED", `null`, "", false},
+		{"cancelled", "CLOSED_CANCELLED", `{"isAwaitingReview":true}`, "", false},
+		{"concluded, no status", "", `{"isConcluded":true}`, "", false},
+		{"not visible and nothing says open", "", `{"isCustomerVisible":false}`, "", false},
+	}
+	for _, c := range cases {
+		status := "null"
+		if c.status != "" {
+			status = `"` + c.status + `"`
+		}
+		g := newServiceGateway(t, map[string]string{opServiceRequests: fmt.Sprintf(
+			`{"data":{"consumerServiceRequests":{"result":[{"title":"t","status":%s,"interpretations":%s}]}}}`, status, c.flags)})
+		got, err := g.client().ServiceInfo(context.Background(), "v-1", false)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if listed := len(got.Requests) == 1; listed != c.listed || (listed && got.Requests[0].Status != c.want) {
+			t.Errorf("%s: %+v, want listed=%v word %q", c.name, got.Requests, c.listed, c.want)
+		}
+	}
+}
+
+func TestServiceVisitStates(t *testing.T) {
+	cases := []struct {
+		name, status, sub, flags, want string
+		listed                         bool
+	}{
+		{"draft", "DRAFT", "CREATED", `null`, "draft", true},
+		{"scheduled", "SCHEDULED", "SCHEDULED", `null`, "scheduled", true},
+		{"scheduled though not marked visible", "SCHEDULED", "", `{"isCustomerVisible":false}`, "scheduled", true},
+		{"confirmed", "CONFIRMED", "CONFIRMED", `{"isCustomerVisible":true}`, "confirmed", true},
+		{"waiting for approval", "PENDING_APPROVAL", "HOLD_FOR_APPROVAL", `null`, "awaiting_approval", true},
+		{"in progress", "IN_PROGRESS", "WORK_IN_PROGRESS", `null`, "in_progress", true},
+		{"work complete", "IN_PROGRESS", "WORK_COMPLETE", `null`, "ready", true},
+		{"invoice paid", "INVOICE_PAID", "", `null`, "ready", true},
+		{"delivered", "DELIVERED", "DELIVERED", `null`, "done", true},
+		{"a state we don't know", "SOMETHING", "", `null`, "", true},
+		{"cancelled", "CANCELLED", "", `{"isCustomerVisible":true}`, "", false},
+		{"cancelled by sub-status", "SCHEDULED", "CANCELLED", `null`, "", false},
+		{"not visible draft", "DRAFT", "", `{"isCustomerVisible":false}`, "", false},
+		{"not visible, no status", "", "", `{"isCustomerVisible":false}`, "", false},
+	}
+	for _, c := range cases {
+		g := newServiceGateway(t, map[string]string{opServiceVisits: fmt.Sprintf(
+			`{"data":{"workOrders":[{"id":"w","status":%q,"subStatus":%q,"vehicle":{"id":"v-1"},"interpretations":%s}]}}`, c.status, c.sub, c.flags)})
+		got, err := g.client().ServiceInfo(context.Background(), "v-1", false)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if listed := len(got.Visits) == 1; listed != c.listed || (listed && got.Visits[0].Status != c.want) {
+			t.Errorf("%s: %+v, want listed=%v word %q", c.name, got.Visits, c.listed, c.want)
+		}
+	}
+}
+
+// One line per read, with numbers only; none for a held answer.
+func TestServiceReadLogsCountsOnly(t *testing.T) {
+	logs := &bytes.Buffer{}
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	g := newServiceGateway(t, nil)
+	c := g.client()
+	for range 2 {
+		if _, err := c.ServiceInfo(context.Background(), "v-1", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var lines []string
+	for _, l := range strings.Split(logs.String(), "\n") {
+		if strings.Contains(l, `msg="service tracker: read"`) {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) != 1 {
+		t.Fatalf("%d lines, want 1: %v", len(lines), lines)
+	}
+	want := `msg="service tracker: read" requests="got=2 shown=1 closed=1 not_visible=0" visits="got=5 shown=2 cancelled=0 not_visible=1 other_vehicle=2" warranty=2 maintenance=1`
+	if !strings.HasSuffix(lines[0], want) {
+		t.Errorf("line %q, want it to end %q", lines[0], want)
+	}
+
+	logs.Reset()
+	g = newServiceGateway(t, map[string]string{opServiceRequests: svcForbidden})
+	if _, err := g.client().ServiceInfo(context.Background(), "v-1", false); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "requests=refused ") {
+		t.Errorf("a part without an answer: %s", logs.String())
+	}
+}
