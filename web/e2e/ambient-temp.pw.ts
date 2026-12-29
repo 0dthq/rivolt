@@ -57,7 +57,7 @@ for (const v of [
     await page.screenshot({ path: path.join(SHOTS, `ambient-settings-${v.n}-dark.png`) });
     await sw.click();
     await expect(sw).toHaveAttribute("aria-checked", "true");
-    expect(puts).toEqual([{ enabled: true }]);
+    await expect.poll(() => puts).toEqual([{ enabled: true }]); // the switch turns before the save arrives
     await ctx.close();
   });
 }

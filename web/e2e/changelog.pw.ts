@@ -47,8 +47,8 @@ for (const theme of ["dark", "light"] as const) {
       await page.goto("/changelog");
       const doc = page.locator("[data-changelog]");
       await expect(doc.getByRole("heading", { name: "What's new in Rivolt", level: 1 })).toBeVisible();
-      const ids = await doc.locator("section").evaluateAll((els) => els.map((e) => e.id));
-      expect(ids).toEqual(["v0.36.21", "v0.36.20"]);
+      // The title stands before the releases have arrived.
+      await expect.poll(() => doc.locator("section").evaluateAll((els) => els.map((e) => e.id))).toEqual(["v0.36.21", "v0.36.20"]);
       await expect(doc.locator("#v0\\.36\\.21").getByRole("heading", { level: 3, name: "Fixes" })).toBeVisible();
       await expect(doc.locator("#v0\\.36\\.21")).toContainText("October 18, 2026");
       // Raw HTML in the notes is never rendered.
