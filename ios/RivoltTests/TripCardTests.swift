@@ -95,13 +95,11 @@ final class TripCardTests: XCTestCase {
         XCTAssertFalse(m.lines.contains { $0.sub == "Planned" })
     }
 
-    /// "No plan saved" is said only beside a day that has one.
-    func testNoPlanSavedIsLeftOutWhenNoDayHasAPlan() throws {
-        func said(_ t: WholeTrip) throws -> Int { try model(t, .priv).lines.filter { $0.sub == "No plan saved" }.count }
-        XCTAssertEqual(try said(trip()), 2)
-        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Fixture.data("whole_trip")) as? [String: Any])
-        json["days"] = try XCTUnwrap(json["days"] as? [[String: Any]]).map { $0.merging(["plan_status": "none", "plans": [Any]()]) { _, new in new } }
-        XCTAssertEqual(try said(JSON.decoder().decode(WholeTrip.self, from: JSONSerialization.data(withJSONObject: json))), 0)
+    /// A day without a plan has its heading and its chargers, no remark about the plan it doesn't have.
+    func testADayWithoutAPlanSaysNothingAboutIt() throws {
+        let t = try trip()
+        XCTAssertTrue(t.days.contains { $0.planStatus == "none" && $0.miles > 0 } && t.days.contains { $0.planStatus != "none" }, "a trip with both kinds of day")
+        for parts in [ShareParts.priv, .full] { XCTAssertFalse(try model(t, parts).lines.contains { "\($0.title) \($0.sub)".localizedCaseInsensitiveContains("no plan") }) }
     }
 
     func testPlacesGoWithTheirDay() throws {
