@@ -53,7 +53,7 @@ for (const theme of ["dark", "light"] as const) {
     await page.goto("/trips/plan");
     await expect(page.getByRole("button", { name: "Plan trip" })).toBeVisible();
     const n = 1;
-    await expect(page.getByRole("slider", { name: "Starting SoC" })).toHaveCount(n);
+    await expect(page.getByRole("slider", { name: "Charge at start" })).toHaveCount(n);
     await expect(page.getByRole("button", { name: /Swap From and To/ })).toHaveCount(n);
     // The mode chips live under "More options" (collapsed until opened) in the new look.
     await expect(page.getByRole("radiogroup", { name: "Drive mode" })).toHaveCount(0);
