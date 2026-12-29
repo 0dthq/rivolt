@@ -115,6 +115,11 @@ export function WhichCharger({ charge }: { charge: Charge }) {
               <button type="button" onClick={() => skip.mutate()} disabled={skip.isPending} className={`text-xs text-neutral-500 ${link}`}>
                 Don't ask for this charge
               </button>
+              {guesses.length > 0 && (
+                <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener noreferrer" className="w-full text-[11px] text-neutral-600 hover:text-neutral-400">
+                  Business names: Overture Maps
+                </a>
+              )}
             </>
           )}
         </p>
