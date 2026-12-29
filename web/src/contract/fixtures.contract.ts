@@ -199,6 +199,7 @@ export const iosOnlyFixtures: Record<string, string> = {
   "error_offpeak_field.json": "the iPhone's Settings → Charging cards (generated from the server types, settings_fixtures_test.go); the web reads these through its own types in lib/api.ts and lib/offpeak.ts",
   "settings_networks.json": "the iPhone's Settings → Charging cards (generated from the server types, settings_fixtures_test.go); the web reads these through its own types in lib/api.ts and lib/offpeak.ts",
   "settings_membership_terms.json": "the iPhone's Settings → Charging cards (generated from the server types, settings_fixtures_test.go); the web reads these through its own types in lib/api.ts and lib/offpeak.ts",
+  "planner_favorites.json": "the iPhone's saved places (generated from the server type, settings_fixtures_test.go); the web reads them as PlannerFavorite in lib/api.ts",
   "settings_planner.json": "the iPhone's Settings → Charging cards (generated from the server types, settings_fixtures_test.go); the web reads these through its own types in lib/api.ts and lib/offpeak.ts",
   "activity_live_shape.json": "the demo's live activity answer, trimmed (microsecond timestamps, a null trailer): the iPhone's decoder is tested against it",
   "trip_plan.json": "the trip planner's iPhone fixture, generated from the server type (trip_fixtures_test.go); the web's TripPlan/SavedTrip types are checked against it in a follow-up",

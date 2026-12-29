@@ -1,0 +1,15 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-0000000000c1",
+    "label": "Cabin",
+    "latitude": 47.5,
+    "longitude": -120.5,
+    "address": "Cabin, Elm Street, Leavenworth, WA"
+  },
+  {
+    "id": "00000000-0000-4000-8000-0000000000c2",
+    "label": "Work",
+    "latitude": 47.6205,
+    "longitude": -122.3493
+  }
+]

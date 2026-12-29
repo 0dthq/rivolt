@@ -52,6 +52,7 @@ func iosFixtureTargets() map[string]any {
 		"settings_networks.json":         &[]settings.ChargingNetwork{},
 		"settings_membership_terms.json": &struct{ Terms []membershipTermJSON }{},
 		"settings_planner.json":          &settings.PlannerPrefs{},
+		"planner_favorites.json":         &[]settings.PlannerFavorite{},
 		// The trip planner on the phone (trip_fixtures_test.go regenerates these from the same types).
 		"trip_plan.json":                  &tripPlanResponse{},
 		"trip_plan_rivian_shape.json":     &tripPlanResponse{},

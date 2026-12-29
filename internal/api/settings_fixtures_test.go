@@ -48,6 +48,10 @@ func settingsFixtures(t *testing.T) map[string]any {
 		"settings_networks.json":         nets,
 		"settings_membership_terms.json": map[string]any{"terms": terms},
 		"settings_planner.json":          settings.PlannerPrefs{DriveMode: "EVERYDAY", HasAdapter: &yes}.WithDefaults(),
+		"planner_favorites.json": []settings.PlannerFavorite{
+			{ID: "00000000-0000-4000-8000-0000000000c1", Label: "Cabin", Latitude: 47.5, Longitude: -120.5, Address: "Cabin, Elm Street, Leavenworth, WA"},
+			{ID: "00000000-0000-4000-8000-0000000000c2", Label: "Work", Latitude: 47.6205, Longitude: -122.3493}, // saved before addresses were kept
+		},
 	}
 }
 

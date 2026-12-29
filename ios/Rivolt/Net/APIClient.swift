@@ -828,6 +828,11 @@ actor APIClient {
         try await request("PUT", "/api/settings/planner", body: prefs)
     }
 
+    /// The account's saved places, in the order they were saved.
+    func savedPlaces() async throws -> [SavedPlace] {
+        try await request("GET", "/api/settings/planner/favorites")
+    }
+
     // MARK: Trip planner
 
     /// A plan for one outing. The server passes Rivian's planner through, so this can answer 401 with a `class` (Rivian needs
