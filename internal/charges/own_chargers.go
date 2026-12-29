@@ -239,17 +239,17 @@ func (s *Store) NameCharger(ctx context.Context, externalID string, req NameRequ
 	return id, filled, tx.Commit()
 }
 
-// linkCharge puts the charger on one charge. The network is filled only where the charge has none, and then the "which network?" question
-// that was open for it is answered too.
+// linkCharge puts the charger on one charge. The network is filled only where the charge has none (or still holds what naming put there,
+// which then goes with the name), and then the "which network?" question that was open for it is answered too.
 func (s *Store) linkCharge(ctx context.Context, tx *sql.Tx, externalID, id, network string, filled bool) error {
 	_, err := tx.ExecContext(ctx, `
 		UPDATE charges
 		SET own_charger_id = $3,
 		    own_charger_skip = FALSE,
 		    own_charger_filled = $5,
-		    own_charger_set_network = own_charger_set_network OR (COALESCE(network, '') = '' AND $4 <> ''),
+		    own_charger_set_network = (own_charger_set_network OR COALESCE(network, '') = '') AND $4 <> '',
 		    network_state = CASE WHEN COALESCE(network, '') = '' AND $4 <> '' AND network_state = 'needs_confirmation' THEN NULL ELSE network_state END,
-		    network = CASE WHEN COALESCE(network, '') = '' THEN NULLIF($4, '') ELSE network END,
+		    network = CASE WHEN own_charger_set_network OR COALESCE(network, '') = '' THEN NULLIF($4, '') ELSE network END,
 		    updated_at = NOW()
 		WHERE user_id = $1 AND external_id = $2`, s.userID, externalID, id, network, filled)
 	return err

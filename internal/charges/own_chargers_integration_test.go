@@ -157,6 +157,39 @@ func TestOwnChargers(t *testing.T) {
 		t.Errorf("skip = %v %v", links, err)
 	}
 
+	// Undo leaves what the person changed after the fill: a price and network they saved, and a name they corrected.
+	add("fill-priced", 4, 31, 90, "")
+	add("fill-renamed", 5, 31, 90, "")
+	add("fill-untouched", 6, 31, 90, "")
+	add("fill-asked", 7, 31, 90, "")
+	spot, n, err := store.NameCharger(ctx, "fill-asked", charges.NameRequest{Name: "Corner", Network: "Volta", FillEarlier: true})
+	if err != nil || n != 3 {
+		t.Fatalf("fill: %d %v", n, err)
+	}
+	if _, err := store.SetNetworkPrice(ctx, "fill-priced", "Mine", "USD", 0.6); err != nil {
+		t.Fatal(err)
+	}
+	priced := *get("fill-priced")
+	corrected, _, err := store.NameCharger(ctx, "fill-renamed", charges.NameRequest{Name: "Next door"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := get("fill-renamed"); c.Network != "" {
+		t.Errorf("the old charger's network stayed: %q", c.Network)
+	}
+	if n, err := store.UnfillOwnCharger(ctx, spot); err != nil || n != 2 {
+		t.Fatalf("unfill after changes: %d %v", n, err)
+	}
+	if c := get("fill-priced"); c.Network != "Mine" || c.Cost != priced.Cost || c.PricePerKWh != priced.PricePerKWh || c.CostSource != priced.CostSource {
+		t.Errorf("priced: %q %v %v %q", c.Network, c.Cost, c.PricePerKWh, c.CostSource)
+	}
+	if c := get("fill-untouched"); c.Network != "" || c.Cost != 12.5 {
+		t.Errorf("untouched: %q %v", c.Network, c.Cost)
+	}
+	if links, err := store.ChargerLinks(ctx, "fill-renamed"); err != nil || links["fill-renamed"].OwnID != corrected {
+		t.Errorf("corrected name: %v %v", links, err)
+	}
+
 	// Deleting history takes the charger with its last charge.
 	if _, _, err := store.NameCharger(ctx, "asked", charges.NameRequest{Name: "Again"}); err != nil {
 		t.Fatal(err)
