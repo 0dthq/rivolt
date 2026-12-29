@@ -7,3 +7,8 @@ export function billedWhere(c: { billed_vendor?: string | null; billed_charger?:
   const city = c.billed_city?.trim() ?? "";
   return [vendor && !said(vendor) ? vendor : "", name, city && !said(city) ? city : ""].filter(Boolean).join(" · ");
 }
+
+// The charger to show for a charge: the name the person gave, else what Rivian's receipt says.
+export function chargeWhere(c: Parameters<typeof billedWhere>[0] & { charger_name?: string | null }): string {
+  return c.charger_name?.trim() || billedWhere(c);
+}

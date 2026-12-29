@@ -54,7 +54,10 @@ type wholeTripAPI struct {
 	// known; "" when there is no name. Both are for the share card only.
 	area    tripshare.AreaNamer
 	charger func(lat, lon float64, network string) string
-	town    func(ctx context.Context, lat, lon float64) string // the town of a public charger's address, with its state
+	// stop is that charger as the share card writes it: its town, then its network.
+	stop func(lat, lon float64, network string) string
+	// typed are the networks (lower case) the caller typed while naming chargers: theirs, so never printed on a share card. nil = none.
+	typed func(ctx context.Context, uid uuid.UUID) (map[string]bool, error)
 }
 
 type planDayKey struct {
@@ -94,19 +97,29 @@ func newWholeTripAPI(d Deps, la ledgerAPI) *wholeTripAPI {
 			n, _ := d.Photon.ReverseArea(ctx, lat, lon) // no name leaves the place out
 			return n
 		}
-		a.town = func(ctx context.Context, lat, lon float64) string {
-			r, _ := d.Photon.Reverse(ctx, lat, lon) // no address leaves the charger's listed name
-			return townOf(r)
+	}
+	if d.Charges != nil {
+		a.typed = func(ctx context.Context, uid uuid.UUID) (map[string]bool, error) {
+			own, err := d.Charges.For(uid).OwnChargers(ctx)
+			out := map[string]bool{}
+			for _, o := range own {
+				if o.Network != "" {
+					out[strings.ToLower(o.Network)] = true
+				}
+			}
+			return out, err
 		}
 	}
 	if d.ChargersArchive != nil {
-		a.charger = func(lat, lon float64, network string) string {
-			near, err := d.ChargersArchive.Within(lat, lon, chargerNameM, chargers.FilterDCFC)
+		near := func(lat, lon float64, network string) *chargers.NearPOI {
+			at, err := d.ChargersArchive.Within(lat, lon, chargerNameM, chargers.FilterDCFC)
 			if err != nil {
-				return ""
+				return nil
 			}
-			return stationName(near, network)
+			return stationOf(at, network)
 		}
+		a.charger = func(lat, lon float64, network string) string { return stationName(near(lat, lon, network)) }
+		a.stop = func(lat, lon float64, network string) string { return cardStopName(near(lat, lon, network)) }
 	}
 	if d.Trips != nil {
 		a.saved = func(ctx context.Context, uid uuid.UUID) ([]trips.SavedTrip, error) { return d.Trips.For(uid).List(ctx) }

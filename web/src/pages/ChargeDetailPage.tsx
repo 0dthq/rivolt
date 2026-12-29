@@ -6,6 +6,8 @@ import { monthLabelShort } from "../lib/ledger";
 import { safeTrackerUrl } from "../lib/planCost";
 import { chargesAllQuery } from "../lib/activityLists";
 import { billedWhere } from "../lib/billedWhere";
+import { useDesignPreview } from "../lib/config";
+import { WhichCharger } from "../components/WhichCharger";
 import { DCFC_MIN_KW, fetchLedgerMonth, formatMoney, type Receipt } from "../lib/ledger";
 import { appPath, inDemo, listPath } from "../lib/demo";
 import { useId, useMemo, useState, type ReactNode } from "react";
@@ -420,6 +422,8 @@ export default function ChargeDetailPage() {
           {billedWhere(charge)}
         </p>
       )}
+
+      <WhichCharger charge={charge} />
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <Stat
@@ -1359,7 +1363,12 @@ function PricingCard({
   // active in Settings, prefill the member rate (e.g. $0.36 EA Pass+)
   // instead of the guest $0.48. Falls back to guest when no member tier
   // exists or the toggle is off. Fills the form only; Save applies it.
+  // With named chargers on, the network picked in "Prefill from network" is saved with the price, so the charge keeps it. Typing a rate or a
+  // total by hand drops the pick: the figure is no longer that network's.
+  const keepsName = useDesignPreview("named_chargers");
+  const [picked, setPicked] = useState("");
   const prefill = (n: import("../lib/api").ChargingNetwork) => {
+    setPicked(n.name);
     const effective =
       n.member_active && (n.member_price_per_kwh ?? 0) > 0 ? n.member_price_per_kwh! : n.price_per_kwh;
     setRate(effective.toFixed(3));
@@ -1411,6 +1420,7 @@ function PricingCard({
             cost: previewCost,
             currency: currency.trim().toUpperCase(),
             price_per_kwh: ppkNum > 0 ? ppkNum : 0,
+            ...(keepsName && picked && ppkNum > 0 && charge.EnergyAddedKWh > 0 ? { network: picked } : {}),
           });
         }}
       >
@@ -1486,7 +1496,10 @@ function PricingCard({
             min="0"
             inputMode="decimal"
             value={ppk}
-            onChange={(e) => setRate(e.target.value)}
+            onChange={(e) => {
+              setPicked("");
+              setRate(e.target.value);
+            }}
             placeholder="e.g. 0.43"
             className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-sm text-neutral-200 tabular-nums focus:border-emerald-500/60 focus:outline-hidden"
           />
@@ -1503,7 +1516,10 @@ function PricingCard({
             data-testid="total-paid"
             value={total}
             disabled={!(energy > 0)}
-            onChange={(e) => setTotalPaid(e.target.value)}
+            onChange={(e) => {
+              setPicked("");
+              setTotalPaid(e.target.value);
+            }}
             placeholder="e.g. 18.40"
             className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-sm text-neutral-200 tabular-nums focus:border-emerald-500/60 focus:outline-hidden disabled:opacity-50"
           />

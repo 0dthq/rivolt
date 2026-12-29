@@ -21,7 +21,7 @@ describe("buildTripCard", () => {
       { title: "DAY 1 · Sat, Oct 3", right: "250 mi", sub: "", subRight: "" },
       { title: "Time", right: "5 h 10 min", sub: "Planned", subRight: "4 h 40 min" },
       { title: "Arrival charge", right: "38%", sub: "Planned", subRight: "46%" },
-      { title: "", right: "", sub: "1 day without a drive", subRight: "" },
+      { title: "", right: "", sub: "1 day in between", subRight: "" },
       { title: "DAY 3 · Mon, Oct 5", right: "260 mi", sub: "", subRight: "" },
       { title: "DAY 4 · Tue, Oct 6", right: "10 mi", sub: "", subRight: "" },
     ]);
@@ -92,12 +92,9 @@ describe("the parts the user can add", () => {
     expect(way(false)).toBe("Pine Hollow area to Lake Foo area");
     expect(way(true, false)).toBeUndefined();
   });
-  it("one quiet line for the days between, and no claim about drives when some are left out of the trip", () => {
+  it("one quiet line for the days between, which doesn't say nobody drove", () => {
     const days = [day({ date: "2026-10-30", miles: 90 }), day({ date: "2026-11-06", miles: 80 })]; // over the change of the clocks
-    const line = (own?: object) => buildTripCard({ ...T, days, own } as WholeTrip, o).lines[1];
-    expect(line()).toEqual({ title: "", right: "", sub: "6 days without a drive", subRight: "" });
-    expect(line({ missing_drives: 0, missing_charges: 0, gaps: true }).sub).toBe("6 days in between");
-    expect(line({ missing_drives: 0, missing_charges: 0, gaps: false }).sub).toBe("6 days without a drive");
+    expect(buildTripCard({ ...T, days } as WholeTrip, o).lines[1]).toEqual({ title: "", right: "", sub: "6 days in between", subRight: "" });
   });
   it("lists each place of a day once, one per line", () => {
     const stops = [{ charge_id: "c1", name: "Pine Hollow, CO" }, { charge_id: "c2", name: "Lake Foo, NM" }, { charge_id: "c3", name: "Pine Hollow, CO" }];

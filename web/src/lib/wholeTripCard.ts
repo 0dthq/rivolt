@@ -39,8 +39,8 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
   const heading = (d: WholeTripDay, i: number, right: string, sub: string): ReceiptLine[] => {
     const between = before ? Math.round((Date.parse(d.date) - Date.parse(before)) / 86_400_000) - 1 : 0;
     before = d.date;
-    // On a trip the user put together, drives may be left out in between: only that there were days is known.
-    const quiet = `${between} ${between === 1 ? "day" : "days"} ${t.own?.gaps || t.own?.missing_drives ? "in between" : "without a drive"}`;
+    // Only that there were days: a drive left out, one past midnight or one of unknown length can fall on them.
+    const quiet = `${between} ${between === 1 ? "day" : "days"} in between`;
     const day = new Date(`${d.date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
     return [...(between > 0 ? [{ title: "", right: "", sub: quiet, subRight: "" }] : []), { title: `DAY ${i + 1} · ${day}`, right, sub, subRight: "" }];
   };
