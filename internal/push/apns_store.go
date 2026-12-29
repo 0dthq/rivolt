@@ -277,6 +277,7 @@ type Notification struct {
 var notificationKinds = map[string]bool{
 	"charging_done": true, "plug_in_reminder": true, "anomaly": true, "software_update": true, "milestone": true,
 	"left_open": true, "tire_low": true,
+	"network_confirm": true, "trip_recap": true,
 	"test": true, // the user's own "send a test" (SendAPNsTest)
 }
 
@@ -304,7 +305,7 @@ func (s *Store) CreateNotification(ctx context.Context, kind, title, body, url s
 	id := uuid.New()
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO push_notifications (id, user_id, kind, title, body, url) VALUES ($1, $2, $3, $4, $5, $6)`,
-		id, s.userID, kind, truncate(title, 200), truncate(body, 500), SafeNotificationURL(url))
+		id, s.userID, kind, truncate(title, 200), truncate(body, 500), appNotificationURL(url))
 	return id, err
 }
 
@@ -346,4 +347,11 @@ func (s *Store) APNsPrefs(ctx context.Context, token string) (Preferences, bool,
 		return Preferences{}, false, nil
 	}
 	return p, err == nil, err
+}
+
+// appNotificationURL is the tap target as the app reads it: without the fragment the web uses to scroll (the app takes a path and query, and
+// "/charges/<id>#pricing" would open Home).
+func appNotificationURL(u string) string {
+	u, _, _ = strings.Cut(u, "#")
+	return SafeNotificationURL(u)
 }

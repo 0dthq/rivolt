@@ -741,3 +741,39 @@ func TestSwitchOffAllReachesIPhones(t *testing.T) {
 		}
 	}
 }
+
+// The DC fast charge "confirm the network" prompt and the trip recap reach the iPhone: each asks Apple once and leaves a text the app can
+// fetch, with a tap target the app reads (no fragment).
+func TestNetworkConfirmAndTripRecapReachTheIPhone(t *testing.T) {
+	ctx, pool := apnsDB(t)
+	uid, _ := db.EnsureUser(ctx, pool, "apns-kinds-a")
+	st, _ := OpenStore(pool, uid)
+	if err := st.UpsertAPNsDevice(ctx, session(t, ctx, pool, uid), APNsDevice{Token: tok(0), Env: EnvProduction, BundleID: "me.apoh.rivolt"}); err != nil {
+		t.Fatal(err)
+	}
+	key, pemKey := testKey(t)
+	var hits int32
+	a := apnsServer(t, key, pemKey, func(http.ResponseWriter, *http.Request) { atomic.AddInt32(&hits, 1) })
+	svc := &Service{apns: a, logger: untimedLogger(&bytes.Buffer{})}
+	stored := func(kind, wantURL string) {
+		t.Helper()
+		var url string
+		if err := pool.QueryRowContext(ctx, `SELECT url FROM push_notifications WHERE user_id = $1 AND kind = $2`, uid, kind).Scan(&url); err != nil {
+			t.Fatalf("%s: no stored text: %v", kind, err)
+		}
+		if url != wantURL {
+			t.Errorf("%s: tap target %q, want %q", kind, url, wantURL)
+		}
+	}
+
+	svc.broadcast(st, NetworkConfirmPayload(NetworkConfirm{ChargeID: "ab-12", KWh: 40}), selectNetworkConfirm)
+	if got := atomic.LoadInt32(&hits); got != 1 {
+		t.Fatalf("network_confirm: %d calls to Apple, want 1", got)
+	}
+	stored("network_confirm", "/charges/ab-12")
+
+	if n, err := svc.DeliverTripRecap(ctx, st, TripRecapPayload("Arrived.", "cd-34")); err != nil || n != 1 {
+		t.Fatalf("trip recap: %d sent, %v; want 1", n, err)
+	}
+	stored("trip_recap", "/plan?trip=cd-34&tab=pva")
+}
