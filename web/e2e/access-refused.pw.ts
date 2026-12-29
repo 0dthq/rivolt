@@ -31,7 +31,8 @@ for (const theme of ["dark", "light"] as const) {
       await page.screenshot({ path: path.join(SHOTS, `access-refused-${label}-${theme}.png`) });
       const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
       const summary = ax.violations.map((x) => `${x.id}: ${x.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
-      expect(summary, summary.join("\n")).toEqual([]);
+      const why = ax.violations.flatMap((x) => x.nodes.slice(0, 3).map((n) => `${n.target.join(" ")}: ${n.failureSummary}`));
+      expect(summary, [...summary, ...why].join("\n")).toEqual([]);
       await ctx.close();
     });
   }
