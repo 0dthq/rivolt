@@ -37,7 +37,7 @@ func (s *RivianAccountSource) States(ctx context.Context, uids []uuid.UUID) (map
 		ids[i] = u.String()
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT u.id, COALESCE(u.needs_reauth, FALSE), COALESCE(u.needs_reauth_reason, ''), us.updated_at
+		SELECT u.id, COALESCE(u.needs_reauth, FALSE), COALESCE(u.needs_reauth_reason, ''), us.updated_at, u.rivian_signed_in_at
 		FROM users u
 		LEFT JOIN user_secrets us ON us.user_id = u.id AND us.name = $2
 		WHERE u.id = ANY($1::uuid[])`, "{"+strings.Join(ids, ",")+"}", rivianSessionName)
@@ -50,12 +50,16 @@ func (s *RivianAccountSource) States(ctx context.Context, uids []uuid.UUID) (map
 			id      uuid.UUID
 			st      rivian.AccountDBState
 			updated sql.NullTime
+			signed  sql.NullTime
 		)
-		if err := rows.Scan(&id, &st.NeedsReauth, &st.Reason, &updated); err != nil {
+		if err := rows.Scan(&id, &st.NeedsReauth, &st.Reason, &updated, &signed); err != nil {
 			return nil, fmt.Errorf("rivian account states: %w", err)
 		}
 		if updated.Valid {
 			st.SessionVersion = updated.Time
+			if signed.Valid && !signed.Time.Equal(RivianSignedInUnknown) {
+				st.SignedInAt = signed.Time
+			}
 		} else {
 			st.SessionVersion = time.Time{}
 		}
