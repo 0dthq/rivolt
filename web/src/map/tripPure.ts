@@ -11,6 +11,8 @@ import { cumulative, pointAtShare } from "../plan/elevation";
 import { formatDuration } from "../lib/format";
 import { wholeDistance } from "../plan/units";
 import type { DistanceUnit } from "../lib/preferences";
+import { nextDay } from "../plan/plannerHelpers";
+import { wallOf } from "../plan/zones";
 import { MAP_CAPTION_PX } from "../lib/mapCaption";
 
 // PreviewResult mirrors the shape returned by the trip planner page's onPreviewStop callback (the popup shows "+18 min · +$4 · arrives 7% higher").
@@ -24,6 +26,8 @@ export type PreviewResult = {
   stops_dropped: number;
   stops_added: number;
   substituted_for?: string;
+  // Set when a plan doesn't get there: with the stop it breaks, gets fixed, or neither plan does. The deltas mean nothing then.
+  reach?: "breaks" | "fixes" | "neither";
 };
 
 // The callout for a pin dropped with a long press (touch) or a right click: nothing is planned until "Add as a stop" is pressed, because a plan asks
@@ -62,9 +66,11 @@ export function waypointTooltip(w: PlannedWaypoint, i: number, total: number, en
     if (w.MaxPowerKW > 0) {
       lines.push(`<div>${escapeHTML(stationLine(chargerKindOfKw(w.MaxPowerKW) ?? "medium", w.MaxPowerKW))}</div>`);
     }
-    if (w.ChargeDurationSec > 0) {
+    if (w.NotReached) {
+      lines.push(`<div>Not reached</div>`);
+    } else if (w.ChargeDurationSec > 0) {
       lines.push(
-        `<div>Charge ${Math.round(w.ChargeDurationSec / 60)} min · ${w.ArrivalSoC.toFixed(0)}% → ${w.DepartureSoC.toFixed(0)}%</div>`,
+        `<div>Charge ${Math.round(w.ChargeDurationSec / 60)}${w.ChargeLonger ? "+" : ""} min · ${w.ArrivalSoC.toFixed(0)}% → ${w.DepartureSoC.toFixed(0)}%</div>`,
       );
     }
     // Only surface the adapter warning when the station name actually
@@ -86,7 +92,7 @@ export function waypointTooltip(w: PlannedWaypoint, i: number, total: number, en
       lines.push(`<div style="color:#a3a3a3;margin-top:3px">Chosen by the planner.</div>`);
     }
   } else if (isLast) {
-    lines.push(`<div>Arrive at ${w.ArrivalSoC.toFixed(0)}%</div>`);
+    lines.push(`<div>${w.NotReached ? "Not reached" : `Arrive at ${w.ArrivalSoC.toFixed(0)}%`}</div>`);
   } else {
     lines.push(`<div>Depart at ${w.DepartureSoC.toFixed(0)}%</div>`);
   }
@@ -127,13 +133,14 @@ export function chargerCircleStyle(variant: "dcfc" | "l2" | "hotel" | "camp") {
 // ID is appended when the operator has set RIVOLT_BOOKING_AFFILIATE_ID
 // so the operator captures commission on user bookings; missing
 // affiliate is harmless (link still opens, just unattributed).
-export function bookingDeepLink(poi: POI, departureAt: string | undefined): string {
+export function bookingDeepLink(poi: POI, departureAt: string | undefined, zone?: string): string {
   const name = poi.name || poi.network || "";
   if (!name) return "";
   const baseDate = departureAt ? new Date(departureAt) : new Date();
   if (isNaN(baseDate.getTime())) return "";
-  const checkin = isoDate(baseDate);
-  const checkout = isoDate(new Date(baseDate.getTime() + 24 * 60 * 60 * 1000));
+  // The day it is where the trip leaves from.
+  const checkin = wallOf(baseDate.getTime(), zone).slice(0, 10);
+  const checkout = nextDay(checkin);
   const url = new URL("https://www.booking.com/searchresults.html");
   // Pin the search to the POI's coordinates. Without lat/lon
   // Booking.com matches the `ss` text against its destination
@@ -156,13 +163,6 @@ export function bookingDeepLink(poi: POI, departureAt: string | undefined): stri
   const aid = bookingAffiliateID();
   if (aid) url.searchParams.set("aid", aid);
   return url.toString();
-}
-
-export function isoDate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
 }
 
 // A hotel listing without a power rating is taken as a 7 kW Level 2 charger.
@@ -290,6 +290,12 @@ export function chargerPopupHTML(
   return out.join("");
 }
 
+const REACH_WORDS = {
+  breaks: "With this stop the truck doesn't get there",
+  fixes: "With this stop the truck gets there",
+  neither: "The truck doesn't get there, with or without this stop",
+};
+
 // chargerPreviewBodyHTML is the popup contents AFTER the preview
 // resolves. Same outer .charger-popup-body so subsequent re-clicks
 // still hit the wired buttons. Format mirrors the alternative-route
@@ -342,11 +348,14 @@ export function chargerPreviewBodyHTML(poi: POI, r: PreviewResult): string {
   if (r.stops_kept > 0) {
     planChanges.push(`keeps ${r.stops_kept} planned stop${r.stops_kept === 1 ? "" : "s"}`);
   }
+  const verdict = r.reach ? REACH_WORDS[r.reach] : "";
   return [
     `<div style="font-weight:600;margin-bottom:3px">${escapeHTML(name)}</div>`,
-    parts.length > 0
-      ? `<div style="color:${tone};margin:4px 0">${parts.join(" · ")}</div>`
-      : `<div style="color:#a3a3a3;margin:4px 0">No meaningful change</div>`,
+    verdict
+      ? `<div style="color:${r.reach === "fixes" ? "#34d399" : "#fbbf24"};margin:4px 0">${verdict}</div>`
+      : parts.length > 0
+        ? `<div style="color:${tone};margin:4px 0">${parts.join(" · ")}</div>`
+        : `<div style="color:#a3a3a3;margin:4px 0">No meaningful change</div>`,
     planChanges.length > 0
       ? `<div style="color:#a3a3a3;font-size:11px;margin:2px 0 4px">${planChanges.join(" · ")}</div>`
       : "",
@@ -447,12 +456,12 @@ export function decodePolyline6(s: string | undefined | null): [number, number][
 
 // tripCardText is the plan map's one-line stats card: "Day 2 · 228 mi · 1 charging stop · 4h 05m". The Day part only on a multi-day plan, the stop
 // part only when there are stops; the plan's own distance, stop count and total time, in the account's units. Parts the plan lacks are left out.
-export function tripCardText(p: { day?: string; meters: number; stops: number; seconds: number; unit: DistanceUnit }): string {
+export function tripCardText(p: { day?: string; meters: number; stops: number; seconds: number; unit: DistanceUnit; longer?: boolean }): string {
   const parts: string[] = [];
   if (p.day) parts.push(p.day);
   if (p.meters > 0) parts.push(wholeDistance(p.meters, p.unit));
   if (p.stops > 0) parts.push(`${p.stops} charging stop${p.stops === 1 ? "" : "s"}`);
-  if (p.seconds > 0) parts.push(formatDuration(p.seconds));
+  if (p.seconds > 0) parts.push(`${formatDuration(p.seconds)}${p.longer ? " or more" : ""}`);
   return parts.join(" · ");
 }
 

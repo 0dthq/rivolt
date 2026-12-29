@@ -46,13 +46,13 @@ const POSITION = { lat: 41.0, lon: -90.0, soc: 61, at: new Date(e2eNow()).toISOS
 
 type Body = { origin_from_vehicle?: boolean; start_at?: string; starting_soc?: number; vehicle_id?: string; days: { vias?: unknown[] }[] };
 
-async function open(page: Page, active: object, replan?: { status?: number; body: object }, days: object[] = DAYS) {
+async function open(page: Page, active: object, replan?: { status?: number; body: object }, days: object[] = DAYS, saved: { request?: object; inputs?: object } = { request: REQUEST }) {
   const reqs: Body[] = [];
   await page.route("**/api/trips/saved", (r) =>
     r.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify([{ id: "st-md", name: "Chicago to Denver", inputs: { origin: pt("Chicago", 41.88, -87.63), destination: pt("Denver", 39.74, -104.99), extra_stops: [pt("Peoria", 40.69, -89.59), pt("Des Moines", 41.59, -93.62), pt("North Platte", 41.12, -100.77)], overnight_flags: [false, true, true] }, plan: { kind: "multiday", request: REQUEST, days, total: TOTAL }, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }]),
+      body: JSON.stringify([{ id: "st-md", name: "Chicago to Denver", inputs: { origin: pt("Chicago", 41.88, -87.63), destination: pt("Denver", 39.74, -104.99), extra_stops: [pt("Peoria", 40.69, -89.59), pt("Des Moines", 41.59, -93.62), pt("North Platte", 41.12, -100.77)], overnight_flags: [false, true, true], ...saved.inputs }, plan: { kind: "multiday", request: saved.request, days, total: TOTAL }, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }]),
     }),
   );
   await page.route("**/api/trips/saved/st-md/active", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ version: 1, saved_trip_id: "st-md", kind: "multiday", day_count: 3, remaining_days: 3, ...active }) }));
@@ -111,6 +111,22 @@ for (const v of [
   });
 }
 
+test("re-plan without a connected truck: says what is missing and keeps the saved days", async ({ page }) => {
+  await stubApi(page, { rivian: "disconnected" });
+  await page.route("**/api/vehicles/owned", (r) => r.fulfill({ json: { vehicles: [{ rivian_vehicle_id: "sample", display_name: "Sample R1S", model: "R1S", pack_kwh: 135 }] } }));
+  await open(
+    page,
+    { state: "active", current_day: 1, phase: "driving", position: POSITION },
+    { body: { days: [], total: { distance_meters: 0, drive_duration_sec: 0, charging_duration_sec: 0 }, failed_day: 1, error: "day 1 could not be planned: the vehicle's owner did not answer", error_class: "outage" } },
+  );
+  const panel = page.locator("[data-replan]");
+  await panel.getByRole("button", { name: "Re-plan from here" }).click();
+  await panel.getByRole("button", { name: "Re-plan", exact: true }).click();
+  await expect(panel.locator("[data-no-truck='disconnected']")).toContainText("Your Rivian is no longer connected. Reconnect it");
+  await expect(page.locator("[data-replan-note]")).toHaveCount(0);
+  await expect(page.locator("[data-day-card]")).toHaveCount(3);
+});
+
 test("re-plan on the night: plans the next day from its departure with the projected charge, keeping day 1", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark", timezoneId: "America/Chicago" });
   const page = await ctx.newPage();
@@ -133,6 +149,25 @@ test("re-plan on the night: plans the next day from its departure with the proje
   // Day 1 stays as saved; the new days are numbered 2 and 3.
   await expect(page.locator("[data-day-card]")).toHaveCount(3);
   await expect(page.getByText("Day 3", { exact: true }).first()).toBeVisible();
+  await ctx.close();
+});
+
+test("a trip saved without its request is re-planned from now, not from the clock time it was to leave at", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: "America/Chicago" });
+  const page = await ctx.newPage();
+  await stubApi(page);
+  const reqs = await open(
+    page,
+    { state: "active", current_day: 1, phase: "overnight", next_day: 2, next_depart_at: "2026-10-21T13:00:00Z", projected_soc: 80, position: POSITION },
+    { body: { days: [day(1, "2026-10-21T13:00:00Z", "Des Moines", "North Platte", "North Platte"), day(2, "2026-10-22T12:30:00Z", "North Platte", "Denver")], total: TOTAL, from_position: POSITION } },
+    DAYS,
+    { inputs: { departure_at: "2026-10-20T08:00", departure_local: "2026-10-20T07:00", departure_tz: "America/Denver" } },
+  );
+  await page.locator("[data-replan]").getByRole("button", { name: "Re-plan from here" }).click();
+  await page.locator("[data-replan]").getByRole("button", { name: "Re-plan", exact: true }).click();
+  await expect(page.locator("[data-replan-note]")).toBeVisible();
+  expect(reqs[0].start_at).toBe("2026-10-21T13:00:00Z");
+  expect(reqs[0]).not.toHaveProperty("start_local");
   await ctx.close();
 });
 
