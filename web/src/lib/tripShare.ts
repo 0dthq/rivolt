@@ -1,3 +1,4 @@
+import { sameClock } from "../plan/zones";
 import { ApiError, type SharedTrip } from "./api";
 
 // Shared trip links. The address is /s#<token>: the token is in the fragment so it never reaches a server log, a Referer or a tile host. The
@@ -86,13 +87,15 @@ export function shareLinkState(l: { expires_at: string | null; revoked_at: strin
   return "live";
 }
 
-// stopTime formats a time in the trip's own zone (the snapshot's tz), else the browser's.
+// tripTime formats a time in the trip's own zone (the snapshot's tz), else the browser's. A time of day names the zone when its clock is not the
+// reader's own.
 export function tripTime(iso: string | undefined, tz: string | undefined, opts: Intl.DateTimeFormatOptions): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   try {
-    return d.toLocaleString(undefined, { ...opts, ...(tz ? { timeZone: tz } : {}) });
+    const named = !!tz && !!opts.hour && !sameClock(d.getTime(), tz, undefined);
+    return d.toLocaleString(undefined, { ...opts, ...(tz ? { timeZone: tz } : {}), ...(named ? { timeZoneName: "short" as const } : {}) });
   } catch {
     return d.toLocaleString(undefined, opts);
   }

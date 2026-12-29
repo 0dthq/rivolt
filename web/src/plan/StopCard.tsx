@@ -4,6 +4,7 @@ import { useEffect, useRef, type CSSProperties } from "react";
 import { chargerKindOfKw, chargerLabel } from "../lib/chargerLabels";
 import type { TripCostStop, TripRoute } from "../lib/api";
 import { formatWaypointTime } from "./format";
+import type { Clock } from "./zones";
 import { revealStop } from "./reveal";
 import { Unit } from "./Unit";
 import { StopPriceNote } from "./StopPrice";
@@ -27,6 +28,7 @@ export function StopCard({
   stopCost,
   currency,
   timeShiftMs,
+  clock,
   selected,
   onSelect,
   showLeg,
@@ -45,6 +47,8 @@ export function StopCard({
   stopCost?: TripCostStop;
   currency: string;
   timeShiftMs: number;
+  // The clock this row's times are on (tripClocks); the viewer's own when left out.
+  clock?: Clock;
   selected: boolean;
   onSelect: () => void;
   showLeg: boolean;
@@ -64,8 +68,8 @@ export function StopCard({
   const { distanceUnit } = usePreferences();
   const reserve = useReservePct();
   const money = (v: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: currency || "USD" }).format(v);
-  const arr = formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, true);
-  const dep = formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, true);
+  const arr = formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, true, clock);
+  const dep = formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, true, clock);
   const leg = showLeg && prev ? (w.DistanceFromOriginMeters ?? 0) - (prev.DistanceFromOriginMeters ?? 0) : 0;
   const adapter = w.AdapterRequired && /\bTesla\b|\[Tesla\]/i.test(w.Name);
   const costText = stopCost ? (stopCostText(stopCost, money) ?? "—") : null;

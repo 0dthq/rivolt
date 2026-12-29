@@ -259,7 +259,10 @@ func planMFA(st secrets.RivianSignInState) mfaPlan {
 // tellAppConnected mails the account when it was the app that connected.
 func tellAppConnected(r *http.Request, uid uuid.UUID, replaced bool) {
 	if l := rivianLinkFrom(r.Context()); l != nil && l.connected != nil && fromAppSession(r) {
-		l.connected(r.Context(), uid, replaced)
+		// The phone may be gone by now; the mail goes all the same.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 15*time.Second)
+		defer cancel()
+		l.connected(ctx, uid, replaced)
 	}
 }
 

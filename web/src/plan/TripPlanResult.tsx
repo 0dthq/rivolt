@@ -99,6 +99,7 @@ export function TripPlanResult({
               onAddOvernight={onAddOvernight}
               onPreviewStop={onPreviewStop}
               departureAt={departureAt}
+              zones={{ arrive: plan.destination_tz }}
               cost={plan.costs?.[i]}
               primaryCost={plan.costs?.[0]}
               elevation={i === 0 ? plan.elevation_profile : undefined}
