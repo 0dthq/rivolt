@@ -277,9 +277,10 @@ jobs:
       # AdminPage chunk and every chunk only it reaches apart, under their own 60 KB cap (27.3 KB when split), because drivers never load them.
       # 455 for #3001 only (own road trips calendar, lead ruling Dec 28); 445 again since the map's worker is minified (#3005).
       # 460 (lead ruling Dec 29): planner time zones, own road trips, plan offer. The first-load check is unchanged.
+      # 465 (lead ruling Dec 29, in place of 460): the old plan stays on screen while a new one is made, the start charge, the trip pictures.
       - name: Bundle total vs the pre-MapLibre baseline
         working-directory: web
-        run: node scripts/bundle-total.mjs ../internal/web/dist --baseline bundle-baseline.json 460 --admin 60
+        run: node scripts/bundle-total.mjs ../internal/web/dist --baseline bundle-baseline.json 465 --admin 60
 
       # The build ships no polyfills: nothing in it may use an API newer than the supported browsers (vite.config.ts modernTargets).
       - name: No API newer than the supported browsers

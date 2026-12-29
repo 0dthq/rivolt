@@ -66,7 +66,7 @@ func httpStatusForUpstream(err error) int {
 	if errors.Is(err, rivian.ErrUpstreamPaused) {
 		return http.StatusServiceUnavailable
 	}
-	if errors.Is(err, syntheticplan.ErrRouteService) {
+	if errors.Is(err, syntheticplan.ErrRouteService) || errors.Is(err, errOwnerBusy) {
 		return http.StatusServiceUnavailable
 	}
 	var ue *rivian.UpstreamError
@@ -141,6 +141,12 @@ func upstreamErrorBody(err error) (int, map[string]any) {
 	if errors.Is(err, syntheticplan.ErrRouteService) {
 		// Our own service, not Rivian: its class lets the page say so. The error text names an internal address, so it is not sent.
 		return status, map[string]any{"error": routeServiceDown, "class": classRouteService}
+	}
+	if errors.Is(err, errOwnerBusy) {
+		return status, map[string]any{"error": ownerBusy, "class": classOwnerBusy}
+	}
+	if errors.Is(err, errPlanTooLong) {
+		return status, map[string]any{"error": errPlanTooLong.Error(), "class": classPlanTooLong}
 	}
 	var ue *rivian.UpstreamError
 	switch {
