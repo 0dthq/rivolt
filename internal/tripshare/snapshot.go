@@ -4,19 +4,19 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/apohor/rivolt/internal/maps"
 )
 
-// Snapshot is what a shared link serves: built field by field from the saved plan (an allowlist, never the stored JSON passed through), so
+// Snapshot is what a shared link stores, and PublicView serves without its dates: built field by field from the saved plan (an allowlist, never the stored JSON passed through), so
 // a field added to the plan later is not shared by accident. The wire contract is in _shared/share-trip-design.md.
 type Snapshot struct {
 	Version   int       `json:"version"`
 	Title     string    `json:"title"`
 	PlannedAt time.Time `json:"planned_at"`
-	DepartAt  string    `json:"depart_at,omitempty"`
 	TZ        string    `json:"tz,omitempty"`
 	StartSoC  float64   `json:"start_soc"`
 	Totals    Totals    `json:"totals"`
@@ -32,6 +32,8 @@ type Totals struct {
 	DriveS     int     `json:"drive_s"`
 	ChargeS    int     `json:"charge_s"`
 	ArrivalSoC float64 `json:"arrival_soc"`
+	// NotReached: the plan does not get to its destination; no arrival or times.
+	NotReached bool `json:"not_reached,omitempty"`
 }
 
 // Area is a place shown only as a region: coordinates rounded to areaStepDeg.
@@ -53,6 +55,8 @@ type Stop struct {
 	DepartSoC float64 `json:"depart_soc"`
 	ChargeS   int     `json:"charge_s,omitempty"`
 	MaxKW     float64 `json:"max_kw,omitempty"`
+	// NotReached: the plan does not get to this stop; no charge figures.
+	NotReached bool `json:"not_reached,omitempty"`
 }
 
 type RouteOut struct {
@@ -87,8 +91,9 @@ var (
 
 // Input is everything Build needs; Plan is the saved plan JSON as stored.
 type Input struct {
-	Title     string
-	Plan      json.RawMessage
+	Title string
+	Plan  json.RawMessage
+	// DepartAt is read by the receipt only, never by the snapshot.
 	DepartAt  string
 	PlannedAt time.Time
 	// Home is the saved home place, when one is set (RadiusM is its radius).
@@ -135,6 +140,7 @@ type planWaypoint struct {
 	ArrivalTimeUTC    string
 	DepartureTimeUTC  string
 	Source            string
+	NotReached        bool
 	// DistanceFromOriginMeters is read by the receipt only, never by the snapshot.
 	DistanceFromOriginMeters float64
 }
@@ -206,13 +212,13 @@ func Build(in Input) (*Snapshot, error) {
 		Version:   1,
 		Title:     in.Title,
 		PlannedAt: in.PlannedAt.UTC().Truncate(time.Second),
-		DepartAt:  in.DepartAt,
 		TZ:        p.DestinationTZ,
 		Totals: Totals{
 			DistanceM:  int(math.Round(rt.TotalDriveDistanceMeters/1000)) * 1000,
 			DriveS:     rt.TotalDriveDurationSec,
 			ChargeS:    rt.TotalChargingDurationSec,
 			ArrivalSoC: rt.ArrivalSoC,
+			NotReached: slices.ContainsFunc(rt.Waypoints, func(w planWaypoint) bool { return w.NotReached }),
 		},
 		Start: Area{"Start area", roundArea(startLat), roundArea(startLon)},
 		End:   Area{"Destination area", roundArea(endLat), roundArea(endLon)},
@@ -231,7 +237,7 @@ func Build(in Input) (*Snapshot, error) {
 			Lat: w.Latitude, Lon: w.Longitude,
 			ArriveAt: w.ArrivalTimeUTC, DepartAt: w.DepartureTimeUTC,
 			ArriveSoC: w.ArrivalSoC, DepartSoC: w.DepartureSoC,
-			ChargeS: w.ChargeDurationSec, MaxKW: w.MaxPowerKW,
+			ChargeS: w.ChargeDurationSec, MaxKW: w.MaxPowerKW, NotReached: w.NotReached,
 		}
 		if private[i] || inAny(circles, w.Latitude, w.Longitude) {
 			// A generic stop at a rounded point: no name, no exact position.

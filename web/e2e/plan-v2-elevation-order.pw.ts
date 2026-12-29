@@ -20,7 +20,7 @@ async function openSaved(page: Page, key: boolean, plan: unknown) {
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /LA to Las Vegas/ }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await expect(page.locator("[data-plan-area='map'] .maplibregl-marker").first()).toBeVisible();
 }
 
@@ -90,7 +90,7 @@ test("key on, multi-day: the day cards carry no profile, as before", async ({ pa
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Chicago to Denver/ }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await page.getByRole("button", { name: /Plan 2-day trip/ }).click();
   await expect(page.getByText(/Day 2/).first()).toBeVisible();
   // The day cards have no profile today (only a single-day plan does), so there is nothing to move and nothing to break.

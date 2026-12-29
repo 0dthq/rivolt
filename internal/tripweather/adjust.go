@@ -32,11 +32,9 @@ type Leg struct {
 	Weather *weather.Snapshot
 }
 
-// Adjustment is the output. AdjustedArrivalSoC[i] is the corrected
-// SoC at waypoint i, in percent. Multipliers[i] is the leg multiplier
-// for the leg ending at waypoint i+1 (so Multipliers has len == len-1
-// of the waypoint slice). For the origin waypoint, AdjustedArrivalSoC
-// equals the input StartingSoC.
+// Adjustment is the output. AdjustedArrivalSoC[i] is the corrected arrival at
+// waypoint i+1 (the origin has none), in percent, and Multipliers[i] the
+// multiplier of the leg that ends there.
 type Adjustment struct {
 	AdjustedArrivalSoC []float64
 	Multipliers        []float64
@@ -44,6 +42,10 @@ type Adjustment struct {
 	// below TargetArrivalSoCPercent. Caller renders the warning chip
 	// based on this single boolean — keeps the SPA decision local.
 	BelowTarget bool
+	// Stranded is true when the corrected charge does not cover some leg.
+	Stranded bool
+	// StrandedLeg is the first leg not covered; only meaningful when Stranded.
+	StrandedLeg int
 	// FinalArrivalSoC is a convenience alias for the last entry of
 	// AdjustedArrivalSoC so callers don't have to index.
 	FinalArrivalSoC float64
@@ -67,16 +69,7 @@ func Multiplier(s *weather.Snapshot) float64 {
 		return 1.0
 	}
 	m := 1.0
-	// Prefer apparent temp (captures wind-chill) over raw; fall back
-	// to TempC when ApparentTempC isn't reported.
-	temp, hasTemp := 0.0, false
-	switch {
-	case s.HasApparent:
-		temp, hasTemp = s.ApparentTempC, true
-	case s.HasTemp:
-		temp, hasTemp = s.TempC, true
-	}
-	if hasTemp {
+	if temp, ok := feels(s); ok {
 		if temp < 21 {
 			m *= 1 + 0.008*(21-temp)
 		}
@@ -104,54 +97,146 @@ func Multiplier(s *weather.Snapshot) float64 {
 	return m
 }
 
-// Adjust re-runs the cumulative SoC subtraction with per-leg
-// multipliers applied. startingSoC + waypointArrivalSoC describe the
-// uncorrected plan; len(legs) must equal len(waypointArrivalSoC)
-// (one leg per arrival), and waypointArrivalSoC[i] is the SoC
-// Rivian forecast at waypoint i+1 (origin is implied).
+// Waypoint is what the plan says about one place on the route, in percent: the
+// charge the truck arrives with and the charge it leaves with. 0 is also what
+// a missing figure reads as.
+type Waypoint struct {
+	ArrivalSoC   float64
+	DepartureSoC float64
+}
+
+// chargeSoC is the rise at a place, in percent, from which it counts as a
+// charge; less is a figure's noise.
+const chargeSoC = 0.5
+
+// The weather is named only when a person on the road would call it that.
+const (
+	coldC       = 5.0  // at or below: "cold" (41 °F)
+	heatC       = 30.0 // at or above: "heat" (86 °F)
+	headwindKPH = 15.0
+	rainMM      = 0.5
+)
+
+// Cause names what adds most to the energy over these legs: "cold", "heat",
+// "headwind" or "rain"; "weather" when none of them stands out. weights is what
+// each leg uses (its planned charge), in the legs' order.
+func Cause(snaps []*weather.Snapshot, weights []float64) string {
+	total := map[string]float64{}
+	for i, s := range snaps {
+		if s == nil || i >= len(weights) || weights[i] <= 0 {
+			continue
+		}
+		w := weights[i]
+		if temp, ok := feels(s); ok {
+			switch {
+			case temp <= coldC:
+				total["cold"] += w * 0.008 * (21 - temp)
+			case temp >= heatC:
+				total["heat"] += w * 0.004 * (temp - 27)
+			}
+		}
+		if s.HasHeadwind && s.HeadwindKPH >= headwindKPH {
+			total["headwind"] += w * 0.012 * math.Min(s.HeadwindKPH, 30)
+		}
+		if s.HasPrecip && s.PrecipMM > rainMM {
+			total["rain"] += w * 0.05
+		}
+	}
+	cause, most := "weather", 0.0
+	for _, name := range []string{"cold", "heat", "headwind", "rain"} {
+		if total[name] > most {
+			cause, most = name, total[name]
+		}
+	}
+	return cause
+}
+
+// feels is the temperature the model reads: the apparent one (it has the wind
+// chill), else the air's.
+func feels(s *weather.Snapshot) (float64, bool) {
+	switch {
+	case s.HasApparent:
+		return s.ApparentTempC, true
+	case s.HasTemp:
+		return s.TempC, true
+	}
+	return 0, false
+}
+
+// Adjust drives the plan again with each leg's energy scaled. waypoints are the
+// plan's places in order, the origin first; len(legs) must be one less, leg i
+// ending at waypoint i+1.
 //
-// targetArrivalSoC is the user's floor; the returned BelowTarget is
-// true when the corrected final arrival is below it.
+// A leg uses what the plan says the truck left the place before with, less what
+// it arrives with: that, and only that, is scaled. At a charge the truck leaves
+// with the plan's departure figure (it charges to the level the plan names, so
+// a cold leg costs charging time, which is not counted here), or with what it
+// has if that is already more. A place without a charge changes nothing.
 //
-// baseMultiplier is a trip-wide multiplier applied to every leg's
-// consumption on top of the per-leg weather multiplier. Pass 1.0
-// when there's no profile correction. Profile contribution
-// (wheels, tires, accessories, payload) comes through here from
-// internal/tripprofile so the pipeline stays single-pass.
-func Adjust(startingSoC float64, waypointArrivalSoC []float64, legs []Leg, targetArrivalSoC, baseMultiplier float64) *Adjustment {
-	if len(legs) != len(waypointArrivalSoC) {
+// A leg the corrected charge does not cover ends at 0, and so does everything
+// after it: the plan's later charges are no use to a truck that has not got
+// there.
+//
+// baseMultiplier is a trip-wide multiplier applied to every leg on top of its
+// weather multiplier (the profile correction, internal/tripprofile); 1.0 when
+// there is none. BelowTarget is true when the corrected final arrival is below
+// targetArrivalSoC.
+func Adjust(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrivalSoC, baseMultiplier float64) *Adjustment {
+	if len(waypoints) < 2 || len(legs) != len(waypoints)-1 {
 		return nil
 	}
 	if baseMultiplier <= 0 {
 		baseMultiplier = 1.0
 	}
 	out := &Adjustment{
-		AdjustedArrivalSoC: make([]float64, len(waypointArrivalSoC)),
+		AdjustedArrivalSoC: make([]float64, len(legs)),
 		Multipliers:        make([]float64, len(legs)),
 	}
-	soc := startingSoC
-	prev := startingSoC
-	for i, arr := range waypointArrivalSoC {
-		delta := prev - arr // SoC drop on this leg
-		// Charging stops produce arr > prev (Rivian's arrival here is
-		// post-charging in some response shapes). Don't multiply a
-		// negative delta - that would amplify the charge instead of
-		// the consumption.
+	left := waypoints[0].DepartureSoC // what the plan says the truck left the last place with
+	if left <= 0 {
+		left = startingSoC
+	}
+	have := startingSoC // what it really left with
+	stranded := false
+	for i, w := range waypoints[1:] {
 		mult := Multiplier(legs[i].Weather) * baseMultiplier
 		out.Multipliers[i] = mult
-		if delta > 0 {
-			soc -= delta * mult
+		last := i == len(legs)-1
+		// A place on the way with no figures at all: the leg runs on to the next one.
+		if stranded || (!last && w.ArrivalSoC <= 0 && w.DepartureSoC <= 0) {
+			continue
+		}
+		// No arrival figure where the truck leaves with one: this leg cannot be
+		// read. What was already lost stays lost.
+		if !last && w.ArrivalSoC <= 0 {
+			left, have = w.DepartureSoC, math.Max(0, w.DepartureSoC-math.Max(0, left-have))
+			continue
+		}
+		var arrive float64
+		if used := left - w.ArrivalSoC; used >= 0 {
+			arrive = have - used*mult
 		} else {
-			soc = arr // pass through charging deltas verbatim
+			// The plan arrives with more than it left with, so a figure is missing
+			// on the way: what was already lost stays lost.
+			arrive = w.ArrivalSoC - math.Max(0, left-have)
 		}
-		if soc < 0 {
-			soc = 0
+		if arrive < 0 {
+			stranded, out.StrandedLeg = true, i
+			continue
 		}
-		out.AdjustedArrivalSoC[i] = soc
-		prev = arr
+		out.AdjustedArrivalSoC[i] = arrive
+		switch {
+		case w.DepartureSoC <= 0: // no departure figure: take it as no charge
+			left, have = w.ArrivalSoC, arrive
+		case w.DepartureSoC > w.ArrivalSoC+chargeSoC:
+			left, have = w.DepartureSoC, math.Max(w.DepartureSoC, arrive)
+		default:
+			left, have = w.DepartureSoC, math.Max(0, arrive-math.Max(0, w.ArrivalSoC-w.DepartureSoC))
+		}
 	}
 	out.FinalArrivalSoC = out.AdjustedArrivalSoC[len(out.AdjustedArrivalSoC)-1]
-	out.BelowTarget = out.FinalArrivalSoC < targetArrivalSoC
+	out.Stranded = stranded
+	out.BelowTarget = stranded || out.FinalArrivalSoC < targetArrivalSoC
 	return out
 }
 

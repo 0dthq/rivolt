@@ -12,6 +12,7 @@ import type { GeoJSONSource, Map as MLMap, Marker, Popup } from "maplibre-gl";
 import { inDemo } from "../lib/demo";
 import { ensureConfig, tilesPMTilesURL, useDesignPreview, valhallaBase } from "../lib/config";
 import { appMapFlavor, onAppMapFlavor } from "../lib/mapTheme";
+import { followContextLoss } from "./contextLoss";
 import { findChargersOfNetworks, findLayersAlongPath, HOTEL_FACILITY_TYPES } from "../lib/poi";
 import { layerFiltersOf, usePlannerPrefs, useSavePlannerPrefs } from "../lib/plannerPrefs";
 import type { LayerKind, POI } from "../lib/poi";
@@ -39,6 +40,7 @@ import { foldCredits, tripCard, tilesNotice } from "./controls";
 import { drawLegBadges, type BadgesHandle, type LegWeatherInfo } from "./legBadges";
 import { legWeatherTags } from "../plan/legWeather";
 import { chargePillText } from "./pillText";
+import { firstLonger, notReached } from "../plan/corrected";
 import { chargeRingLabel, chargeRingSvg } from "../plan/chargeRing";
 import { END_COLOR, START_COLOR } from "../plan/endpointColors";
 import { MapUnavailable, TILES_UNAVAILABLE_TEXT } from "./Unavailable";
@@ -139,6 +141,7 @@ export function TripRouteMap({
   hoverIdx,
   onHoverStop,
   departureAt,
+  departZone,
   arriveZone,
   dayLabel,
   planV2 = false,
@@ -162,6 +165,8 @@ export function TripRouteMap({
   onAddOvernight?: AddOvernight;
   // ISO 8601 departure datetime from the planner form, for the check-in date on hotel Booking.com links. Empty falls back to today.
   departureAt?: string;
+  // The zone where this route starts: the check-in date is the day it is there at departure.
+  departZone?: string;
   // The zone where this route ends, as the plan names it: the preview of an added stop says the arrival on that clock.
   arriveZone?: string;
   // When provided, the charger popup gains a "Preview impact" button that fires a hypothetical replan and shows the deltas before the user commits.
@@ -211,6 +216,8 @@ export function TripRouteMap({
   const pois = useRef<POI[]>([]);
   const departureAtRef = useRef(departureAt);
   departureAtRef.current = departureAt;
+  const departZoneRef = useRef(departZone);
+  departZoneRef.current = departZone;
   const arriveZoneRef = useRef(arriveZone);
   arriveZoneRef.current = arriveZone;
   const [routePath, setRoutePath] = useState<LatLng[]>([]);
@@ -345,25 +352,28 @@ export function TripRouteMap({
       const f = await fetchRadarFrame(ac.signal);
       if (!alive) return;
       if (f === RADAR_DENIED) {
+        radarRedrawRef.current = null;
         hideRadar(map);
         setRadarDenied(true);
         return;
       }
       if (!f) { // feed down or stale: show nothing rather than an old picture
+        radarRedrawRef.current = null;
         hideRadar(map);
         setRadarLabel("Radar unavailable");
         setRadarSpokenLabel("Radar unavailable");
         return;
       }
+      radarRedrawRef.current = () => drawRadar(map, f.frameUnix); // a new style drops the layer: style.load calls this again
       drawRadar(map, f.frameUnix);
       setRadarLabel(radarAsOf(f.frameUnix));
       setRadarSpokenLabel(radarSpoken(f.frameUnix));
     };
     // styleReadyRef, not isStyleLoaded(): that is false while any tile is in flight, and the one style.load had already fired, so the first plan never drew.
-    const drawRadar = (m: MLMap, t: number) => { if (styleReadyRef.current) addRadar(m, t); else m.once("style.load", () => alive && addRadar(m, t)); };
+    const drawRadar = (m: MLMap, t: number) => { if (styleReadyRef.current) addRadar(m, t); }; // else style.load draws it through radarRedrawRef
     void refresh();
     const timer = window.setInterval(() => void refresh(), RADAR_REFRESH_MS);
-    return () => { alive = false; ac.abort(); window.clearInterval(timer); hideRadar(map); setRadarLabel(""); setRadarSpokenLabel(""); };
+    return () => { alive = false; radarRedrawRef.current = null; ac.abort(); window.clearInterval(timer); hideRadar(map); setRadarLabel(""); setRadarSpokenLabel(""); };
   }, [mapReady, radarOn, showRadar, forecastWaiting, forecastMode]);
   // The forecast radar: for a Pro account the radar button shows the forecast for an hour of the trip instead of the live
   // picture. The server decides who has it (402 for a free account, 404 where there is no forecast): then it stays the live radar, nothing said.
@@ -407,6 +417,7 @@ export function TripRouteMap({
   const drawnFh = forecastMode && forecast?.kind === "ok" && inside ? (drawnSlot?.fh ?? null) : null;
   const forecastCycle = forecast?.kind === "ok" ? forecast.data.cycle : "";
   const forecastRedrawRef = useRef<(() => void) | null>(null);
+  const radarRedrawRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     const map = mapReady;
     if (!map) return;
@@ -822,7 +833,7 @@ export function TripRouteMap({
       let card: ReturnType<typeof tripCard> | undefined;
       let cardOn = false;
       const cardText = () =>
-        (planV2 ? tripTotalsText : tripCardText)({ day: dayLabel, meters: route.TotalDriveDistanceMeters, stops: chargingStopCount(route), seconds: route.TotalTripDurationSec, unit: km });
+        (planV2 ? tripTotalsText : tripCardText)({ day: dayLabel, meters: route.TotalDriveDistanceMeters, stops: chargingStopCount(route), seconds: notReached(route) ? 0 : route.TotalTripDurationSec, unit: km, longer: firstLonger(route) >= 0 });
       const draw = () => {
         const c = RAMPS[flavor].speed[1];
         setDriveRoute(map, { track, stops: [0, c, 1, c] }, flavor, firstLabelLayer(map));
@@ -903,7 +914,7 @@ export function TripRouteMap({
           const w = ws[i];
           const ll: [number, number] = [w.Longitude, w.Latitude];
           const min = Math.round(w.ChargeDurationSec / 60);
-          const text = w.ChargeDurationSec > 0 ? chargePillText(min, w.ArrivalSoC, w.DepartureSoC) : shortName(w.Name || "Stop");
+          const text = w.ChargeDurationSec > 0 || w.NotReached ? chargePillText(min, w.ArrivalSoC, w.DepartureSoC, !!w.ChargeLonger, w.NotReached) : shortName(w.Name || "Stop");
           const size = measurePill(text);
           const usual = pillSide(map, ll);
           const pin = map.project(ll);
@@ -923,13 +934,16 @@ export function TripRouteMap({
       map.on("move", () => updatePills());
       map.on("moveend", () => updatePills());
       updatePillsRef.current = updatePills;
+      const context = followContextLoss(map, () => flavor, () => { styleReadyRef.current = false; });
       map.on("style.load", () => {
+        if (context.lost) return;
         styleReadyRef.current = true;
-        cardOn = false; // setStyle keeps controls only on the same map; the card goes back
-        draw();
+        pillKeyRef.key = ""; // a new style has no pills: place them though nothing about them changed
+        draw(); // the card is a control, not part of the style: it is still there, and draw() recolours it
         // The charger overlay goes back too.
         addChargerLayer(map);
         forecastRedrawRef.current?.(); // and the forecast layer
+        radarRedrawRef.current?.(); // or the live radar
       });
 
       // Waypoint markers: click selects the stops-table row; hovering shows the tooltip.
@@ -956,7 +970,7 @@ export function TripRouteMap({
           // The ring is the whole marker now (no number): its label says the order and the charge.
           element.style.width = element.style.height = "34px"; // a touch target above today's 28 px, around the 30 px ring and its halo
           element.setAttribute("role", "button");
-          element.setAttribute("aria-label", chargeRingLabel(chargeNumber(origIdx), chargingStopCount(route), w.ArrivalSoC, w.DepartureSoC));
+          element.setAttribute("aria-label", chargeRingLabel(chargeNumber(origIdx), chargingStopCount(route), w.ArrivalSoC, w.DepartureSoC) + (w.NotReached ? ", not reached" : ""));
           // A mouse hovers; a tap fires no matching leave, so touch and pen never set the highlight (their tap selects).
           element.addEventListener("pointerenter", (ev) => { if (ev.pointerType === "mouse") onHoverStopRef.current?.(origIdx); });
           element.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") onHoverStopRef.current?.(null); });
@@ -1065,7 +1079,7 @@ export function TripRouteMap({
         flavor = f;
         styleReadyRef.current = false;
         el.setAttribute("data-flavor", f);
-        map.setStyle(styleFor(f));
+        if (!context.lost) map.setStyle(styleFor(f));
       }));
 
       // Containers sized after mount (a freshly revealed card, a lazy chunk): resize, and fit if it could not before.
@@ -1078,6 +1092,7 @@ export function TripRouteMap({
         roRaf = requestAnimationFrame(() => {
           roRaf = 0;
           if (!alive || mapRef.current !== map) return;
+          if (context.lost) return;
           map.resize();
           if (!fitted) fit(fitZoom);
         });
@@ -1127,6 +1142,8 @@ export function TripRouteMap({
       cleanups.push(() => {
         popupRef.current?.remove();
         popupRef.current = null;
+        // Nothing may draw on a map that is gone: an effect that runs before the next map is ready still holds this one.
+        styleReadyRef.current = false;
         map.remove();
         mapRef.current = null;
         setMapReady(null);
@@ -1192,7 +1209,7 @@ export function TripRouteMap({
         const { isHotel, camp } = chargerVariant(poi);
         const html = camp
           ? campPopupHTML(poi, camp, !!onAddOvernightRef.current, offRouteLine(poi.offKm, localUnits().distanceUnit))
-          : chargerPopupHTML(poi, !!onAddStopRef.current, !!onPreviewStopRef.current, isHotel ? bookingDeepLink(poi, departureAtRef.current) : "", isHotel && !!onAddOvernightRef.current, offRouteLine(poi.offKm, localUnits().distanceUnit));
+          : chargerPopupHTML(poi, !!onAddStopRef.current, !!onPreviewStopRef.current, isHotel ? bookingDeepLink(poi, departureAtRef.current, departZoneRef.current) : "", isHotel && !!onAddOvernightRef.current, offRouteLine(poi.offKm, localUnits().distanceUnit));
         const popup = new ml.Popup({ closeButton: true, offset: 8, maxWidth: "280px", className: "rivolt-popup" });
         keepClearOfChips(map, popup, { lng: poi.lon, lat: poi.lat });
         popup.setLngLat([poi.lon, poi.lat]).setHTML(html).addTo(map);

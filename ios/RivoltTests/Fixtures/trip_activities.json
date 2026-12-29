@@ -1,0 +1,135 @@
+{
+  "activities": [
+    {
+      "kind": "drive",
+      "id": "drv_near",
+      "vehicle_id": "veh-fixture",
+      "date": "2026-06-10",
+      "started_at": "2026-06-10T13:00:00Z",
+      "ended_at": "2026-06-10T13:25:00Z",
+      "miles": 11,
+      "place": "home"
+    },
+    {
+      "kind": "drive",
+      "id": "drv_out_1",
+      "vehicle_id": "veh-fixture",
+      "date": "2026-06-12",
+      "started_at": "2026-06-12T14:00:00Z",
+      "ended_at": "2026-06-12T16:05:00Z",
+      "miles": 128,
+      "name": "Pine Hollow area"
+    },
+    {
+      "kind": "charge",
+      "id": "chg_fail_1",
+      "vehicle_id": "veh-fixture",
+      "date": "2026-06-12",
+      "started_at": "2026-06-12T16:08:00Z",
+      "ended_at": "2026-06-12T16:10:00Z",
+      "place": "fast",
+      "failed": true,
+      "name": "Example Charging Pine Hollow"
+    },
+    {
+      "kind": "charge",
+      "id": "chg_fail_2",
+      "vehicle_id": "veh-fixture",
+      "date": "2026-06-12",
+      "started_at": "2026-06-12T16:12:00Z",
+      "ended_at": "2026-06-12T16:14:00Z",
+      "place": "fast",
+      "failed": true,
+      "name": "Example Charging Pine Hollow"
+    },
+    {
+      "kind": "charge",
+      "id": "chg_mid",
+      "vehicle_id": "veh-fixture",
+      "date": "2026-06-12",
+      "started_at": "2026-06-12T16:20:00Z",
+      "ended_at": "2026-06-12T17:02:00Z",
+      "kwh_added": 66,
+      "place": "fast",
+      "name": "Example Charging Pine Hollow"
+    },
+    {
+      "kind": "drive",
+      "id": "drv_out_2",
+      "vehicle_id": "veh-fixture",
+      "date": "2026-06-12",
+      "started_at": "2026-06-12T17:10:00Z",
+      "ended_at": "2026-06-12T19:10:00Z",
+      "miles": 121,
+      "name": "Lake Foo area"
+    },
+    {
+      "kind": "drive",
+      "id": "drv_there",
+      "vehicle_id": "veh-fixture",
+      "date": "2026-06-13",
+      "started_at": "2026-06-13T18:00:00Z",
+      "ended_at": "2026-06-13T18:20:00Z",
+      "miles": 9,
+      "name": "Lake Foo area"
+    },
+    {
+      "kind": "charge",
+      "id": "chg_inn",
+      "vehicle_id": "veh-fixture",
+      "date": "2026-06-13",
+      "started_at": "2026-06-13T19:00:00Z",
+      "ended_at": "2026-06-14T04:00:00Z",
+      "kwh_added": 58,
+      "place": "away",
+      "name": "Lake Foo area"
+    },
+    {
+      "kind": "drive",
+      "id": "drv_lake",
+      "vehicle_id": "veh-fixture",
+      "date": "2026-06-14",
+      "started_at": "2026-06-14T15:00:00Z",
+      "ended_at": "2026-06-14T16:00:00Z",
+      "miles": 40,
+      "name": "Cedar Bend area",
+      "trip": {
+        "trip_id": "own_00000000-0000-4000-8000-0000000000b2",
+        "name": "Lake again",
+        "started_at": "2026-06-14T15:00:00Z",
+        "ended_at": "2026-06-14T16:00:00Z"
+      }
+    },
+    {
+      "kind": "drive",
+      "id": "drv_back_1",
+      "vehicle_id": "veh-fixture",
+      "date": "2026-06-15",
+      "started_at": "2026-06-15T15:00:00Z",
+      "ended_at": "2026-06-15T17:10:00Z",
+      "miles": 130,
+      "name": "Pine Hollow area"
+    },
+    {
+      "kind": "charge",
+      "id": "chg_mid_2",
+      "vehicle_id": "veh-fixture",
+      "date": "2026-06-15",
+      "started_at": "2026-06-15T17:15:00Z",
+      "ended_at": "2026-06-15T17:53:00Z",
+      "kwh_added": 60,
+      "place": "fast",
+      "name": "Example Charging Pine Hollow"
+    },
+    {
+      "kind": "drive",
+      "id": "drv_back_2",
+      "vehicle_id": "veh-fixture",
+      "date": "2026-06-15",
+      "started_at": "2026-06-15T18:00:00Z",
+      "ended_at": "2026-06-15T20:05:00Z",
+      "miles": 128,
+      "place": "home"
+    }
+  ]
+}

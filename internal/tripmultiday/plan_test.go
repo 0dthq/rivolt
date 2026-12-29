@@ -55,6 +55,32 @@ func approx(a, b, eps float64) bool { return math.Abs(a-b) < eps }
 
 func f64(v float64) *float64 { return &v }
 
+// The same rule on both sides of UTC and of the equator.
+func TestClockTimeOnTheDaysTheClocksChange(t *testing.T) {
+	for _, tc := range []struct{ zone, wall, want string }{
+		{"America/Denver", "2027-03-14T02:30", "2027-03-14T09:30"}, // skipped: 03:30 MDT
+		{"America/Denver", "2026-11-01T01:30", "2026-11-01T07:30"}, // twice: the first, MDT
+		{"America/Denver", "2026-11-01T02:00", "2026-11-01T09:00"},
+		{"Europe/Berlin", "2027-03-28T02:30", "2027-03-28T01:30"}, // 03:30 CEST
+		{"Europe/Berlin", "2026-10-25T02:30", "2026-10-25T00:30"}, // the first, CEST
+		{"Europe/Berlin", "2026-10-25T03:00", "2026-10-25T02:00"},
+		{"Europe/London", "2027-03-28T01:30", "2027-03-28T01:30"},    // 02:30 BST
+		{"Europe/London", "2026-10-25T01:30", "2026-10-25T00:30"},    // the first, BST
+		{"Australia/Sydney", "2026-10-04T02:30", "2026-10-03T16:30"}, // 03:30 AEDT
+		{"Australia/Sydney", "2027-04-04T02:30", "2027-04-03T15:30"}, // the first, AEDT
+		{"Asia/Kolkata", "2026-10-25T08:00", "2026-10-25T02:30"},
+	} {
+		loc, err := time.LoadLocation(tc.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wall, _ := time.Parse("2006-01-02T15:04", tc.wall)
+		if got := ClockTime(wall, loc).UTC().Format("2006-01-02T15:04"); got != tc.want {
+			t.Errorf("%s %s: %s, want %s", tc.zone, tc.wall, got, tc.want)
+		}
+	}
+}
+
 func at(h, m int) time.Time { return time.Date(2026, 10, 20, h, m, 0, 0, time.UTC) }
 
 func wp(n float64) Waypoint { return Waypoint{Latitude: n, Longitude: n} }
@@ -184,6 +210,10 @@ func TestNextDepartureRules(t *testing.T) {
 		if got := nextDeparture(c.arrive, &Overnight{Until: "08:00", Loc: den}, nil, la); !got.Equal(c.want) {
 			t.Errorf("Denver stop, %s: %v, want %v", c.name, got, c.want)
 		}
+	}
+	// A leave time the clocks skip that night follows ClockTime too: 03:30 MDT, not 01:30 MST.
+	if got, want := nextDeparture(time.Date(2027, 3, 14, 1, 0, 0, 0, time.UTC), &Overnight{Until: "02:30", Loc: den}, nil, la), time.Date(2027, 3, 14, 9, 30, 0, 0, time.UTC); !got.Equal(want) {
+		t.Errorf("a skipped leave time: %v, want %v", got, want)
 	}
 }
 
@@ -593,5 +623,42 @@ func TestArrivalFloorKeepsTheDaysOwnRules(t *testing.T) {
 	dep := at(13, 0)
 	if resp, _ := run(10, 12, 100, 25, 0, &dep); resp.FailedDay != 0 || resp.Days[0].RaisedForFloor || resp.Days[0].ArrivalSoC != 12 {
 		t.Errorf("fixed departure: failed day %d, %+v", resp.FailedDay, resp.Days[0])
+	}
+}
+
+// A raised reserve that leaves the corrected arrival where it was (a leg the charge does not cover) is not kept: its figures look better
+// than the trip is.
+func TestReplanThatDoesNotHelpIsNotKept(t *testing.T) {
+	calls := 0
+	p := planFunc(func(_ context.Context, in rivian.PlanTripInput) (*rivian.TripPlan, error) {
+		calls++
+		return &rivian.TripPlan{Status: "OK", Routes: []rivian.TripRoute{{
+			DestinationReached: true, ArrivalSoC: 10 * float64(calls), TotalDriveDurationSec: 3600, TotalTripDurationSec: 3600,
+			Waypoints: []rivian.PlannedWaypoint{{DepartureTimeUTC: in.DepartureTime.UTC().Format(time.RFC3339)}, {ArrivalTimeUTC: in.DepartureTime.Add(time.Hour).UTC().Format(time.RFC3339)}},
+		}}}, nil
+	})
+	resp, err := Plan(context.Background(), p, Request{
+		PackKWh: 100, StartingSoC: 80, StartAt: at(8, 0), Origin: wp(1), TargetArrivalSoCPct: f64(20),
+		Days:          []DayInput{{End: wp(2), Overnight: &Overnight{L2KW: f64(0)}}, {End: wp(3)}},
+		AdjustArrival: func(context.Context, int, *rivian.TripPlan, float64, *float64) (float64, bool) { return 0, true },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := resp.Days[0]; d.ArrivalSoC != 10 || d.Problem == "" {
+		t.Errorf("day 1 arrival %v problem %q, want the first plan's 10 with a problem", d.ArrivalSoC, d.Problem)
+	}
+}
+
+// A leg planned for an earlier departure (cached, or planned as "now") arrives as long after this day's departure as it did after its own.
+func TestArrivalOfAPlanFromAnEarlierDeparture(t *testing.T) {
+	planned := time.Date(2027, 1, 20, 8, 0, 0, 0, time.UTC)
+	rt := rivian.TripRoute{Waypoints: []rivian.PlannedWaypoint{
+		{DepartureTimeUTC: planned.Format(time.RFC3339)},
+		{ArrivalTimeUTC: planned.Add(5 * time.Hour).Format(time.RFC3339)},
+	}}
+	got := arrivalOf(rt, planned.Add(7*time.Minute))
+	if want := planned.Add(5*time.Hour + 7*time.Minute); !got.Equal(want) {
+		t.Fatalf("arrival = %s, want %s", got, want)
 	}
 }

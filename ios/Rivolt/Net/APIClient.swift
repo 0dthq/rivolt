@@ -520,6 +520,37 @@ actor APIClient {
         return kept.name
     }
 
+    /// What one truck's own road trip can be made of: the drives and charges that began from the first day to the last (YYYY-MM-DD, both included, at
+    /// most 366 days).
+    func tripActivities(from: String, to: String, timeZone: String, vehicleID: String) async throws -> [TripActivity] {
+        let r: TripActivityList = try await request("GET", "/api/ledger/activities?" + ledgerQuery([("from", from), ("to", to), ("tz", timeZone), ("vehicle_id", vehicleID)]))
+        return r.activities
+    }
+
+    /// When a truck's newest drive began; nil without one the account can see. Not asked with a limit of 1: the server leaves out short moves on the
+    /// spot after the limit.
+    func latestDriveStart(vehicleID: String) async throws -> Date? {
+        let rows: [LatestDrive] = try await request("GET", "/api/drives?limit=50&slim=1&vehicle_id=\(queryValue(vehicleID))")
+        return rows.map(\.startedAt).max()
+    }
+
+    /// Makes a road trip of these drives and charges; answers with its id.
+    func createOwnTrip(_ choice: OwnTripChoice) async throws -> String {
+        let r: OwnTripSaved = try await request("POST", "/api/ledger/trips", body: choice)
+        return r.tripId
+    }
+
+    /// Replaces an own trip's title and its drives and charges. 409 when another own trip has one of them.
+    func updateOwnTrip(id: String, _ choice: OwnTripChoice) async throws -> String {
+        let r: OwnTripSaved = try await request("PUT", "/api/ledger/trips/\(pathID(id))", body: choice)
+        return r.tripId
+    }
+
+    /// Deletes an own trip's grouping and name. Its drives and charges stay.
+    func deleteOwnTrip(id: String) async throws {
+        let _: Empty = try await request("DELETE", "/api/ledger/trips/\(pathID(id))")
+    }
+
     /// The same for every truck on the account (Money finds a charge by when it started).
     func activity(since: Date, until: Date) async throws -> ActivityResponse {
         try await request("GET", "/api/activity?since=\(queryValue(rfc3339(since)))&until=\(queryValue(rfc3339(until)))")
