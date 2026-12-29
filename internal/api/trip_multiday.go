@@ -18,8 +18,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/planleg"
 	"github.com/apohor/rivolt/internal/rivian"
 	"github.com/apohor/rivolt/internal/settings"
+	"github.com/apohor/rivolt/internal/syntheticplan"
 	"github.com/apohor/rivolt/internal/tripadvice"
 	"github.com/apohor/rivolt/internal/tripmultiday"
 	"github.com/apohor/rivolt/internal/weather"
@@ -452,7 +454,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				badRequest(w, re.Error())
 				return
 			}
-			slog.WarnContext(r.Context(), "multi-day plan failed", "vehicle_id", rv.VehicleID, "days", len(days), "class", errClass(err))
+			slog.WarnContext(r.Context(), "multi-day plan failed", "vehicle_id", rv.VehicleID, "days", len(days), "class", errClass(err), "stage", planStage(err))
 			writeUpstreamError(w, err)
 			return
 		}
@@ -538,7 +540,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				if out.PlannerFailure {
 					// Only the class is logged: no gateway text, no coordinates.
 					slog.WarnContext(r.Context(), "multi-day plan: a day could not be planned",
-						"vehicle_id", rv.VehicleID, "failed_day", out.FailedDay, "class", errClass(out.FailedErr))
+						"vehicle_id", rv.VehicleID, "failed_day", out.FailedDay, "class", errClass(out.FailedErr), "stage", planStage(out.FailedErr))
 					resp.Error = out.Error + ": " + plainPlanReason(out.FailedErr)
 				}
 			}
@@ -618,6 +620,8 @@ func plainPlanReason(err error) string {
 		return "no sample plan for this trip"
 	case errors.Is(err, errOwnerUnavailable):
 		return "the planner is busy, try again in a moment"
+	case errors.Is(err, syntheticplan.ErrRouteService):
+		return routeServiceDown + ", try again in a few minutes"
 	}
 	return "the planner could not plan this day"
 }
@@ -735,6 +739,27 @@ func (req *tripPlanMultidayRequest) validate(now time.Time) string {
 		}
 	}
 	return ""
+}
+
+// planStage says for logs which step failed a plan: "rivian" only when a call to Rivian failed, "route_service" and "chargers" for our own,
+// "owner" when the pod holding the truck's connection did not answer, "quota" for our own limit.
+func planStage(err error) string {
+	var ue *rivian.UpstreamError
+	var rl *rivian.ErrRateLimited
+	_, quota := planleg.IsQuota(err)
+	switch {
+	case errors.Is(err, syntheticplan.ErrRouteService):
+		return "route_service"
+	case errors.Is(err, syntheticplan.ErrChargers):
+		return "chargers"
+	case errors.Is(err, errOwnerUnavailable), rivian.IsNotHeld(err):
+		return "owner"
+	case quota, errors.As(err, &rl):
+		return "quota"
+	case errors.As(err, &ue), errors.Is(err, rivian.ErrNeedsReauth), errors.Is(err, rivian.ErrNotAuthenticated):
+		return "rivian"
+	}
+	return "planner"
 }
 
 // errClass is the failure class of a planner error for logs: the upstream
