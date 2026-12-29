@@ -44,6 +44,8 @@ export function watchRequests(page: Page): void {
   const waiting = new Set<Request>();
   open.set(page, waiting);
   page.on("request", (r) => {
+    // A new page: what the old one was still waiting for is never answered.
+    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) waiting.clear();
     if (r.resourceType() !== "eventsource") waiting.add(r); // a stream stays open for as long as the page does
   });
   page.on("requestfinished", (r) => waiting.delete(r));
@@ -57,24 +59,41 @@ export function watchRequests(page: Page): void {
 export async function quiet(page: Page): Promise<void> {
   const waiting = open.get(page);
   if (!waiting) throw new Error("quiet(page) needs watchRequests(page) before the first request (stubApi does it)");
-  let last = "";
+  let last: string[] = [];
   let same = 0;
-  await expect
-    .poll(
-      async () => {
-        const now = await page.evaluate(() => {
-          const moving = document.getAnimations().filter((a) => a.playState === "running" && a.effect?.getTiming().iterations !== Infinity).length;
-          const boxes = [...document.querySelectorAll("body *")].map((el) => {
-            const r = el.getBoundingClientRect();
-            return `${Math.round(r.top)},${Math.round(r.left)},${Math.round(r.width)},${Math.round(r.height)}`;
+  let why = "no look was taken";
+  try {
+    await expect
+      .poll(
+        async () => {
+          const now = await page.evaluate(() => {
+            const name = (el: Element | null | undefined) => (el ? `${el.tagName.toLowerCase()} "${el.getAttribute("class")?.slice(0, 60) ?? ""}"` : "?");
+            const running = document.getAnimations().filter((a) => a.playState === "running");
+            const target = (a: Animation) => (a.effect as KeyframeEffect | null)?.target;
+            // What never stops (a spinner, a pulse) is not waited for, and neither is anything inside it.
+            const forever = running.filter((a) => a.effect?.getTiming().iterations === Infinity).map(target);
+            const moving = running.filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => name(target(a)));
+            const boxes = [...document.querySelectorAll("body *")]
+              .filter((el) => !forever.some((f) => f?.contains(el)))
+              .map((el) => {
+                const r = el.getBoundingClientRect();
+                return `${name(el)} at ${Math.round(r.top)},${Math.round(r.left)} ${Math.round(r.width)}x${Math.round(r.height)}`;
+              });
+            return [`moving: ${moving.join("; ")}`, `scroll: ${window.scrollX},${window.scrollY}`, `text: ${document.body.textContent}`, ...boxes];
           });
-          return `${moving}|${window.scrollX},${window.scrollY}|${document.body.textContent}|${boxes.join(";")}`;
-        });
-        same = !waiting.size && now === last && now.startsWith("0|") ? same + 1 : 0;
-        last = now;
-        return same >= 3;
-      },
-      { intervals: [50, 100], message: `the page never went quiet (${waiting.size} requests unanswered)` },
-    )
-    .toBe(true);
+          const changed = now.findIndex((line, i) => line !== last[i]);
+          const still = changed < 0 && now.length === last.length;
+          if (waiting.size) why = `unanswered: ${[...waiting].map((r) => r.url()).join(" ")}`;
+          else if (now[0] !== "moving: ") why = now[0];
+          else if (!still && last.length) why = `changed: ${String(last[changed]).slice(0, 200)} -> ${String(now[changed]).slice(0, 200)}`;
+          same = !waiting.size && still && now[0] === "moving: " ? same + 1 : 0;
+          last = now;
+          return same >= 3;
+        },
+        { intervals: [50, 100] },
+      )
+      .toBe(true);
+  } catch {
+    throw new Error(`the page never went quiet. Last seen ${why}`);
+  }
 }
