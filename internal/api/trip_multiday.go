@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
@@ -353,10 +354,10 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			adj   *tripWeatherAdjustmentDTO
 			costs []tripadvice.CostEstimate
 		}
-		extras := map[int]dayExtras{}
+		extras := map[*rivian.TripPlan]dayExtras{} // by plan: a day can be planned more than once, and not all are kept
 		mreq.AdjustArrival = func(ctx context.Context, day int, plan *rivian.TripPlan, startSoC float64, target *float64) (float64, bool) {
 			adj, costs := enr.enrich(ctx, plan, startSoC, target)
-			extras[day] = dayExtras{adj, costs}
+			extras[plan] = dayExtras{adj, costs}
 			if adj == nil {
 				return 0, false
 			}
@@ -373,7 +374,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				if err != nil {
 					return 0
 				}
-				return b.needPct(plan, extras[day].adj, noTesla) - 0.5 // it is judged in whole percents
+				return b.needPct(plan, extras[plan].adj, noTesla) - 0.5 // it is judged in whole percents
 			}
 		}
 
@@ -409,7 +410,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 		labelled := make([]*rivian.TripPlan, len(out.Days))
 		for i, d := range out.Days {
 			day := tripPlanMultidayDay{Day: d, StartTZ: zonelookup.For(d.Start.Latitude, d.Start.Longitude), EndTZ: zonelookup.For(d.End.Latitude, d.End.Longitude)}
-			if ex, ok := extras[d.Index]; ok {
+			if ex, ok := extras[d.Plan]; ok {
 				day.WeatherAdjustment, day.Costs = ex.adj, ex.costs
 			} else {
 				// The last day is not chained from, so it was not corrected on the way.
@@ -419,11 +420,16 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				}
 				day.WeatherAdjustment, day.Costs = enr.enrich(r.Context(), d.Plan, d.DepartureSoC, target)
 			}
+			if day.WeatherAdjustment != nil && day.WeatherAdjustment.stranded {
+				day.Plan = unreachable(day.Plan)
+				day.DestinationReached, day.ArrivalSoC = false, 0
+				day.Problem = fmt.Sprintf("With the weather and your truck's setup counted, the truck can't reach the end of day %d. Charge more before it, or add a stop.", d.Index)
+			}
 			var vias []rivian.ViaPoint
 			for _, v := range d.Vias {
 				vias = append(vias, rivian.ViaPoint{Lat: v.Latitude, Lon: v.Longitude, EntityID: v.EntityID})
 			}
-			labelled[i] = rivian.LabelStops(d.Plan, vias, d.Overnight != nil)
+			labelled[i] = rivian.LabelStops(day.Day.Plan, vias, d.Overnight != nil) // the plan as served, not the planner's
 			resp.Days = append(resp.Days, day)
 		}
 		for i, p := range withGeometryAll(r.Context(), labelled, routeOptsOf(req.RoutePreferences.toRivian())) {

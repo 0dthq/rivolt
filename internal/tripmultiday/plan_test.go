@@ -625,3 +625,27 @@ func TestArrivalFloorKeepsTheDaysOwnRules(t *testing.T) {
 		t.Errorf("fixed departure: failed day %d, %+v", resp.FailedDay, resp.Days[0])
 	}
 }
+
+// A raised reserve that leaves the corrected arrival where it was (a leg the charge does not cover) is not kept: its figures look better
+// than the trip is.
+func TestReplanThatDoesNotHelpIsNotKept(t *testing.T) {
+	calls := 0
+	p := planFunc(func(_ context.Context, in rivian.PlanTripInput) (*rivian.TripPlan, error) {
+		calls++
+		return &rivian.TripPlan{Status: "OK", Routes: []rivian.TripRoute{{
+			DestinationReached: true, ArrivalSoC: 10 * float64(calls), TotalDriveDurationSec: 3600, TotalTripDurationSec: 3600,
+			Waypoints: []rivian.PlannedWaypoint{{DepartureTimeUTC: in.DepartureTime.UTC().Format(time.RFC3339)}, {ArrivalTimeUTC: in.DepartureTime.Add(time.Hour).UTC().Format(time.RFC3339)}},
+		}}}, nil
+	})
+	resp, err := Plan(context.Background(), p, Request{
+		PackKWh: 100, StartingSoC: 80, StartAt: at(8, 0), Origin: wp(1), TargetArrivalSoCPct: f64(20),
+		Days:          []DayInput{{End: wp(2), Overnight: &Overnight{L2KW: f64(0)}}, {End: wp(3)}},
+		AdjustArrival: func(context.Context, int, *rivian.TripPlan, float64, *float64) (float64, bool) { return 0, true },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := resp.Days[0]; d.ArrivalSoC != 10 || d.Problem == "" {
+		t.Errorf("day 1 arrival %v problem %q, want the first plan's 10 with a problem", d.ArrivalSoC, d.Problem)
+	}
+}

@@ -2880,6 +2880,9 @@ export type TripCostEstimate = {
 
 export type TripWeatherAdjustment = {
   adjusted_arrival_soc: number[];
+  // Set when the plan reaches the destination but the corrected charge does not cover some leg: the waypoint not reached and what
+  // makes the difference.
+  unreachable?: { waypoint: number; cause: "cold" | "heat" | "headwind" | "rain" | "weather" | "setup" };
   final_arrival_soc: number;
   below_target: boolean;
   target_arrival_soc: number;
