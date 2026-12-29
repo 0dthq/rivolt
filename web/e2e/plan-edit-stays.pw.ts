@@ -5,7 +5,8 @@ import { DEMO_PLAN, stubApi } from "./stub";
 // A plan that arrives brings the map into view. Edit pressed before that scroll begins, or during it, wins: the page stays at the form, whose buttons
 // must not move away under the finger (a lost tap on Swap left the old direction in a saved trip).
 type W = { asked: number };
-for (const width of [390, 1280]) for (const when of ["before the scroll", "during the scroll"] as const) {
+// On a desktop the map of an opened trip is already in view beside the folded form: the page does not scroll there, so there is no "during".
+for (const [width, when] of [[390, "before the scroll"], [390, "during the scroll"], [1280, "before the scroll"]] as const) {
   test(`Edit ${when} to the map keeps the page at the form · ${width < 600 ? "phone" : "desktop"} · @webkit`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width < 600, colorScheme: "dark", reducedMotion: "no-preference", timezoneId: "America/Chicago" });
     const page = await ctx.newPage();
