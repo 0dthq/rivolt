@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -201,6 +203,70 @@ type tripPlanMultidayDay struct {
 	OvernightBackup *overnightBackup `json:"overnight_backup,omitempty"`
 }
 
+// holdArrival keeps the end of a day the night and the next day start from at
+// the figure they were planned with: a corrected arrival above it (a tailwind)
+// would show more than the next day leaves with. Everything served for the day
+// is read off the adjustment, so it is held there, on a copy.
+func holdArrival(adj *tripWeatherAdjustmentDTO, soc float64) *tripWeatherAdjustmentDTO {
+	n := len(adj.AdjustedArrivalSoC)
+	if adj.stranded || n == 0 || adj.FinalArrivalSoC <= soc {
+		return adj
+	}
+	out := *adj
+	out.AdjustedArrivalSoC = slices.Clone(adj.AdjustedArrivalSoC)
+	out.AdjustedArrivalSoC[n-1], out.FinalArrivalSoC = soc, soc
+	out.BelowTarget = soc < out.TargetArrivalSoC
+	return &out
+}
+
+// endAtNotReached ends the trip with the first day the truck does not get
+// through: no night after it, no days after it, and totals of the days before.
+// The app has words for a trip cut short by failed_day.
+func endAtNotReached(resp *tripPlanMultidayResponse, asked int) {
+	k := slices.IndexFunc(resp.Days, func(d tripPlanMultidayDay) bool { return d.notReached() })
+	if k < 0 {
+		return
+	}
+	resp.Days = resp.Days[:k+1]
+	last := &resp.Days[k]
+	last.Overnight, last.OvernightBackup, last.Costs = nil, nil, nil
+	resp.Total = tripmultiday.Totals{}
+	for _, d := range resp.Days[:k] {
+		if d.Plan == nil || len(d.Plan.Routes) == 0 {
+			continue
+		}
+		rt := d.Plan.Routes[0]
+		resp.Total.DistanceMeters += rt.TotalDriveDistanceMeters
+		resp.Total.DriveDurationSec += rt.TotalDriveDurationSec
+		resp.Total.ChargingDurationSec += rt.TotalChargingDurationSec
+	}
+	resp.ErrorClass, resp.ErrorReason = "", ""
+	// failed_day is the one warning the shipped app shows for several days, so
+	// it is set on the last day too (there it names that day).
+	resp.FailedDay, resp.Error = last.Index, fmt.Sprintf("Day %d doesn't get there.", last.Index)
+	if k+1 < asked {
+		resp.FailedDay = last.Index + 1
+		resp.Error = fmt.Sprintf("Day %d doesn't get there, so the days after it are left out.", last.Index)
+	}
+}
+
+func (d tripPlanMultidayDay) notReached() bool {
+	return d.Plan != nil && len(d.Plan.Routes) > 0 && d.Plan.Routes[0].NotReached()
+}
+
+// MarshalJSON writes no arrival for a day the truck does not get through.
+func (d tripPlanMultidayDay) MarshalJSON() ([]byte, error) {
+	type plain tripPlanMultidayDay
+	if !d.notReached() {
+		return json.Marshal(plain(d))
+	}
+	return json.Marshal(struct {
+		plain
+		ArriveAt   *time.Time `json:"arrive_at"`
+		ArrivalSoC *float64   `json:"arrival_soc"`
+	}{plain: plain(d)})
+}
+
 // handleTripPlanMultiday wraps the tripmultiday orchestrator.
 func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql.DB, uid uuid.UUID, mgr *settings.Manager, settingsStore *settings.Store, wc *weather.Client, mc *weather.MemCache) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -353,10 +419,10 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			adj   *tripWeatherAdjustmentDTO
 			costs []tripadvice.CostEstimate
 		}
-		extras := map[int]dayExtras{}
+		extras := map[*rivian.TripPlan]dayExtras{} // by plan: a day can be planned more than once, and not all are kept
 		mreq.AdjustArrival = func(ctx context.Context, day int, plan *rivian.TripPlan, startSoC float64, target *float64) (float64, bool) {
 			adj, costs := enr.enrich(ctx, plan, startSoC, target)
-			extras[day] = dayExtras{adj, costs}
+			extras[plan] = dayExtras{adj, costs}
 			if adj == nil {
 				return 0, false
 			}
@@ -373,7 +439,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				if err != nil {
 					return 0
 				}
-				return b.needPct(plan, extras[day].adj, noTesla) - 0.5 // it is judged in whole percents
+				return b.needPct(plan, extras[plan].adj, noTesla) - 0.5 // it is judged in whole percents
 			}
 		}
 
@@ -407,9 +473,10 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 		// climb and radar of each day, which read that line. One climb and one radar deadline for every day of the response, not one per day.
 		resp.Days = make([]tripPlanMultidayDay, 0, len(out.Days))
 		labelled := make([]*rivian.TripPlan, len(out.Days))
+		adjFor := make([]*tripWeatherAdjustmentDTO, len(out.Days))
 		for i, d := range out.Days {
 			day := tripPlanMultidayDay{Day: d, StartTZ: zonelookup.For(d.Start.Latitude, d.Start.Longitude), EndTZ: zonelookup.For(d.End.Latitude, d.End.Longitude)}
-			if ex, ok := extras[d.Index]; ok {
+			if ex, ok := extras[d.Plan]; ok {
 				day.WeatherAdjustment, day.Costs = ex.adj, ex.costs
 			} else {
 				// The last day is not chained from, so it was not corrected on the way.
@@ -418,6 +485,11 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 					target = req.Days[i].TargetArrivalSocPct
 				}
 				day.WeatherAdjustment, day.Costs = enr.enrich(r.Context(), d.Plan, d.DepartureSoC, target)
+			}
+			adjFor[i] = day.WeatherAdjustment
+			if day.WeatherAdjustment != nil && day.WeatherAdjustment.stranded {
+				day.DestinationReached, day.ArrivalSoC = false, 0
+				day.Problem = fmt.Sprintf("With the weather and your truck's setup counted, the truck can't reach the end of day %d. Charge more before it, or add a stop.", d.Index)
 			}
 			var vias []rivian.ViaPoint
 			for _, v := range d.Vias {
@@ -441,7 +513,23 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			}
 		}
 		addOvernightBackups(r.Context(), find, resp.Days, noTesla)
-		if out.FailedDay > 0 {
+		// Last: the climb, the radar and the backups read the planner's own figures.
+		for i := range resp.Days {
+			day := &resp.Days[i]
+			if adj := adjFor[i]; adj != nil {
+				if day.Overnight != nil {
+					adj = holdArrival(adj, day.Day.ArrivalSoC)
+					day.WeatherAdjustment = adj
+				}
+				day.Day.Plan = correctedPlan(day.Day.Plan, adj)
+				day.Costs = enr.price(day.Day.Plan, day.Costs)
+				if rt := day.Day.Plan.Routes; len(rt) > 0 && rt[0].DestinationReached {
+					day.Day.ArrivalSoC = rt[0].ArrivalSoC
+				}
+			}
+		}
+		endAtNotReached(&resp, len(days))
+		if out.FailedDay > 0 && !slices.ContainsFunc(resp.Days, func(d tripPlanMultidayDay) bool { return d.notReached() }) {
 			resp.FailedDay, resp.Error = out.FailedDay, out.Error
 			if out.FailedErr != nil {
 				_, body := upstreamErrorBody(out.FailedErr)
