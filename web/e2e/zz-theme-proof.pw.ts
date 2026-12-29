@@ -72,7 +72,12 @@ test("axe during the theme fade: the old call reads mid-fade colours, the new on
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     const fading = await page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSTransition && a.playState === "running").length);
     console.log(`DIAG fading=${fading}, axe starts`);
+    const report = () => page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSTransition && a.playState !== "finished").map((a) => { const t = (a.effect as KeyframeEffect).target!; return `${t.tagName}.${(t.getAttribute("class") ?? "").slice(0, 50)} ${(a as CSSTransition).transitionProperty} ${a.playState} at ${a.currentTime}`; }));
+    const late = setTimeout(async () => console.log(`DIAG still unfinished after 15 s: ${JSON.stringify((await report()).slice(0, 8))}`), 15_000);
+    const before = Date.now();
     const ax = await new Axe({ page }).withTags(RULES).exclude(".maplibregl-map").analyze();
+    clearTimeout(late);
+    console.log(`DIAG axe took ${Date.now() - before} ms`);
     await ctx.close();
     return { fading, violations: ax.violations.map((v) => `${v.id}:${v.nodes.length}`) };
   };
