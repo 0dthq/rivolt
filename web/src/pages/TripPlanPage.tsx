@@ -11,7 +11,7 @@ import { PlanTabPanel, PlanTabs, usePlanTab, type PlanTabSpec } from "../plan/Pl
 import { usePlanner } from "../plan/usePlanner";
 import { NoTruckError } from "../plan/noTruck";
 import { NoTruckNotice } from "../plan/NoTruckNotice";
-import { haversineMeters, nextDay, nextLocalOccurrence, NotPlannedError, planErrorCopy, relabelIfHome, saveErrorText, type Selection } from "../plan/plannerHelpers";
+import { freeTripName, haversineMeters, nextDay, nextLocalOccurrence, NotPlannedError, planErrorCopy, relabelIfHome, saveErrorText, type Selection } from "../plan/plannerHelpers";
 import { sameClock, wallOf, zoneShort, type DepartureClock } from "../plan/zones";
 import { PlannerNetworks } from "../plan/PlannerNetworks";
 import { RouteBar } from "../plan/RouteBarPanel";
@@ -31,6 +31,7 @@ import { StopAdder } from "../plan/tripTypes";
 import { multiDayFirst, suggestedTripName, tripSubtitle, tripTag } from "../plan/tripSubtitle";
 import { isAIOff, useAIConsent } from "../lib/aiConsent";
 import { SaveTripBar } from "../plan/SaveTripBar";
+import { ChangedNote, EarlierVersions, RestoreNote } from "../plan/EarlierVersions";
 import { SendToTruck } from "../plan/SendToTruck";
 import { dayPlaces, plannedEnds, plannedTripOf, tripStops, tripToSend, withBackupStop } from "../plan/sendTrip";
 import { backupStart } from "../plan/replan";
@@ -60,7 +61,7 @@ import { notReached } from "../plan/corrected";
 const SearchNearContext = createContext<{ lat: number; lon: number } | null>(null);
 
 export default function TripPlanPage() {
-  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, applyReplan, opened, activeTripId, saveTripMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
+  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, earlierVersions, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
   const [planTab, setPlanTab] = usePlanTab();
   // A free account for which all trip planning is Pro: the Planner tab says so in place of the form (Saved still lists and deletes its trips).
   const plannerGated = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 }).data?.planner_pro_only === true;
@@ -491,19 +492,35 @@ export default function TripPlanPage() {
   // By the list: a trip deleted on another device is not there to update.
   const activeTripName = savedTripsQuery.data?.find((t) => t.id === activeTripId)?.name ?? null;
   const savingName = saveTripMutation.variables?.name ?? "";
+  // A save, an undo or a "bring back" is on its way, or what it would store is about to change.
+  const busySaving = saveTripMutation.isPending || restoreMutation.isPending || planning || replanning;
+  const openSaved = (t: SavedTrip) => {
+    loadSavedTrip(t);
+    setPlanTab("planner");
+  };
+  const changedEl = <ChangedNote error={saveTripMutation.error} busy={busySaving} onOpen={openSaved} onSaveNew={() => saveTripMutation.mutate({ name: freeTripName(savingName, savedTripsQuery.data ?? []), id: null })} />;
+  const onUndo = undoId ? () => restoreMutation.mutate(undoId) : undefined;
+  const activeTrip = savedTripsQuery.data?.find((t) => t.id === activeTripId);
+  // The open saved trip's earlier versions, and how bringing one back went. A trip past the free plan's cap is read-only.
+  const versionsEl = activeTrip && !inDemo() && !activeTrip.read_only && (
+    <>
+      <RestoreNote done={restoreMutation.data?.trip ?? null} error={restoreMutation.error} onOpen={openSaved} />
+      <EarlierVersions versions={earlierVersions} name={activeTrip.name} busy={busySaving} onBringBack={(id) => restoreMutation.mutate(id)} />
+    </>
+  );
   const savedEl = (
     <>
       <SavedTripsCard
+        changedNote={changedEl}
+        savedName={saveTripMutation.isSuccess && !restoreMutation.data ? saveTripMutation.data.name : undefined}
+        onUndo={onUndo}
         trips={savedTripsQuery.data ?? []}
         loading={savedTripsQuery.isLoading}
         activeId={activeTripId}
         canSave={!!origin && !!destination}
-        saveDisabled={saveTripMutation.isPending || planning || replanning}
+        saveDisabled={busySaving}
         suggestedName={origin && destination ? defaultTripName : undefined}
-        onLoad={(t) => {
-          loadSavedTrip(t);
-          setPlanTab("planner");
-        }}
+        onLoad={openSaved}
         readOnly={inDemo()}
         vehicleModel={firstVehicle?.model ?? ""}
         onDelete={(id) => deleteTripMutation.mutate(id)}
@@ -519,7 +536,7 @@ export default function TripPlanPage() {
       <SaveTripBar
         defaultName={defaultTripName}
         activeName={activeTripName}
-        saving={saveTripMutation.isPending}
+        saving={saveTripMutation.isPending || restoreMutation.isPending}
         planning={planning || replanning}
         error={proLimitOf(saveTripMutation.error) ? null : saveErrorText(saveTripMutation.error, savingName)}
         limit={proLimitOf(saveTripMutation.error)}
@@ -527,7 +544,11 @@ export default function TripPlanPage() {
         savedName={saveTripMutation.isSuccess ? saveTripMutation.data.name : null}
         onSave={(name) => saveTripMutation.mutate({ name, id: activeTripName === name ? activeTripId : null })}
         onShowSaved={() => setPlanTab("saved")}
-      />
+        onUndo={onUndo}
+      >
+        {changedEl}
+        {versionsEl}
+      </SaveTripBar>
     ) : null;
   // "Send to truck" for one route: the trip, or one day of it. A simulated plan is of a sample truck and has none.
   const sendEl = (route: TripRoute | undefined, simulated: boolean | undefined, dayOf?: TripPlanMultidayDay) => {
@@ -818,6 +839,10 @@ export default function TripPlanPage() {
       })()}
       {/* plan_v2: Save trip follows the summary and itinerary instead of leading them. */}
       {v2 && !saveInCard && saveBarEl}
+      {/* A trip stored without a plan has no Save here; what it held before is still one press away. */}
+      {!hasResult && !planning && versionsEl && (earlierVersions.length > 0 || restoreMutation.data || restoreMutation.error) && (
+        <div data-plan-wide className="rounded-lg border border-neutral-800 bg-neutral-950/40 px-3 py-2">{versionsEl}</div>
+      )}
     </>
   );
 
@@ -1068,9 +1093,16 @@ function SavedTripsCard({
   saveLimitTrip,
   readOnly = false,
   vehicleModel = "",
+  changedNote,
+  savedName,
+  onUndo,
 }: {
   readOnly?: boolean;
   vehicleModel?: string;
+  changedNote?: React.ReactNode;
+  // The trip was just saved, and what it held before can be brought back.
+  savedName?: string;
+  onUndo?: () => void;
   trips: SavedTrip[];
   loading: boolean;
   activeId: string | null;
@@ -1206,6 +1238,15 @@ function SavedTripsCard({
       )}
       {saveError && (
         <p className="mt-2 text-xs text-red-400">{saveError}</p>
+      )}
+      {changedNote}
+      {savedName && onUndo && (
+        <p role="status" className="mt-2 text-xs text-emerald-300">
+          Saved as &ldquo;{savedName}&rdquo;.{" "}
+          <button type="button" onClick={onUndo} disabled={saveDisabled} className="ml-1 underline hover:text-emerald-200 disabled:opacity-50">
+            Undo
+          </button>
+        </p>
       )}
       {saveLimit && (
         <div className="mt-3">

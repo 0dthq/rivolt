@@ -583,7 +583,7 @@ func handleSavedTripRestore(store *trips.Store, ent *entitlements.Service, uid u
 	}
 }
 
-// handleSavedTripVersions lists a trip's earlier versions, newest first: when each was saved and replaced, and its name.
+// handleSavedTripVersions lists a trip's earlier versions, newest first: when each was saved and replaced, its name and its inputs.
 func handleSavedTripVersions(store *trips.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if store == nil {

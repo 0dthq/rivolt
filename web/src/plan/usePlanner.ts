@@ -7,7 +7,7 @@ import { formatRouteSummary, useRouteBarState } from "./routeBar";
 import { departureMoment, departureWire, departureZoneName } from "./zones";
 import { useZones, zoneKey } from "./useZones";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { backend, isSavedMultiday, vehicleNeedsTeslaAdapter, type FromPosition, type PlannerFavorite, type SavedMultidayPlan, type SavedTrip, type SavedTripInputs, type TripAdvice, type TripPlan, type TripPlanMultidayRequest, type TripPlanMultidayResponse } from "../lib/api";
+import { backend, isSavedMultiday, vehicleNeedsTeslaAdapter, type FromPosition, type PlannerFavorite, type SavedMultidayPlan, type SavedTrip, type SavedTripChanged, type SavedTripInputs, type SavedTripVersion, type TripAdvice, type TripPlan, type TripPlanMultidayRequest, type TripPlanMultidayResponse } from "../lib/api";
 import { useAIEnabled } from "../lib/config";
 import { track } from "../lib/track";
 import { inDemo } from "../lib/demo";
@@ -16,7 +16,7 @@ import type { ReplanAnswer } from "./ReplanFromHere";
 import { chargingStopCount, stopsBucket } from "./waypoints";
 import { orNoTruck } from "./noTruck";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
-import { DriveMode, incompletePlan, inputsToStore, type FormFields, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, writeLastTrip } from "./plannerHelpers";
+import { DriveMode, changedTrip, incompletePlan, inputsToStore, type FormFields, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, writeLastTrip } from "./plannerHelpers";
 
 // Not a form's trip: see madeForRef.
 const PART = "part";
@@ -33,6 +33,9 @@ type OpenTrip = {
   plan: { shown: object; stored: TripPlan | SavedMultidayPlan; advice?: TripAdvice } | null;
   // It has, or had, a plan: it is not saved without one.
   hadPlan: boolean;
+  // SavedTrip.version of what this page has: from when the trip was opened or last saved here, never from the list, which is read again
+  // and would then name a change this page has not seen.
+  version?: string;
 };
 const NO_TRIP: OpenTrip = { seq: 0, id: null, opened: null, plan: null, hadPlan: false };
 
@@ -327,6 +330,8 @@ export function usePlanner() {
   const madeForRef = useRef(new WeakMap<object, string>());
   const tripDays = extraStops.filter((_, i) => overnightFlags[i]).length + 1;
   const savingRef = useRef(false);
+  // The form as it was last saved: Undo is offered until it is changed again.
+  const savedFormRef = useRef("");
   const fields: FormFields = {
     origin,
     destination,
@@ -548,6 +553,7 @@ export function usePlanner() {
   const saveTripMutation = useMutation({
     onMutate: () => {
       savingRef.current = true;
+      restoreMutation.reset();
     },
     onSettled: () => {
       savingRef.current = false;
@@ -630,14 +636,52 @@ export function usePlanner() {
         plan: own?.stored ?? multiday ?? plan,
         advice: own?.advice ?? (multiday ? undefined : advice),
       };
-      const saved = await (vars.id ? backend.savedTripUpdate(vars.id, body) : backend.savedTripCreate(body));
+      const saved: SavedTripChanged = await (vars.id ? backend.savedTripUpdate(vars.id, vars.id === trip.id && trip.version ? { ...body, version: trip.version } : body) : backend.savedTripCreate(body));
+      savedFormRef.current = formTrip;
       // From here on this is the open trip, with what was stored for it, unless another one was opened meanwhile.
       if (trip.seq === tripRef.current.seq) {
-        setTrip({ id: saved.id, opened: { inputs, fields }, plan: shown && body.plan ? { shown, stored: body.plan, advice: body.advice } : null });
+        setTrip({ id: saved.id, opened: { inputs, fields }, plan: shown && body.plan ? { shown, stored: body.plan, advice: body.advice } : null, version: saved.version });
       }
       return saved;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["savedTrips"] }),
+    onSuccess: (saved) => {
+      qc.invalidateQueries({ queryKey: ["savedTrips"] });
+      qc.invalidateQueries({ queryKey: ["savedTripVersions", saved.id] });
+    },
+  });
+  const openId = tripRef.current.id;
+  const versionsQuery = useQuery({
+    queryKey: ["savedTripVersions", openId],
+    queryFn: () => backend.savedTripVersions(openId!),
+    enabled: !!openId && !demo,
+    staleTime: 30 * 1000,
+  });
+  // The version last asked for: once it is back it is not in the list any more.
+  const askedRef = useRef<SavedTripVersion | null>(null);
+  // Undo and "Bring back": an earlier version of the open trip is stored again, and shown.
+  const restoreMutation = useMutation({
+    mutationFn: async (versionId: string) => {
+      const { id, version, seq } = tripRef.current;
+      if (!id || !version) throw new Error("open the trip again first");
+      const listed = versionsQuery.data?.find((v) => v.id === versionId);
+      if (listed) askedRef.current = listed;
+      const wanted = askedRef.current?.id === versionId ? askedRef.current : null;
+      try {
+        return { seq, trip: await backend.savedTripRestore(id, { id: versionId, version }) };
+      } catch (e) {
+        // Asked a second time because the first answer got lost: it is done.
+        const now = changedTrip(e);
+        if (now && wanted && now.name === wanted.name && JSON.stringify(now.inputs) === JSON.stringify(wanted.inputs)) return { seq, trip: now };
+        throw e;
+      }
+    },
+    onSuccess: ({ seq, trip }) => {
+      if (seq === tripRef.current.seq) openTrip(trip);
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["savedTrips"] });
+      qc.invalidateQueries({ queryKey: ["savedTripVersions"] });
+    },
   });
   const deleteTripMutation = useMutation({
     mutationFn: (id: string) => backend.savedTripDelete(id),
@@ -652,6 +696,10 @@ export function usePlanner() {
   });
 
   const loadSavedTrip = (t: SavedTrip) => {
+    restoreMutation.reset();
+    openTrip(t);
+  };
+  const openTrip = (t: SavedTrip) => {
     // The one place where a saved trip becomes the open one: the record is replaced whole, and every field of the form is set.
     // How the save of the trip before went is not about this one. One still on its way goes on, and says its trip's name when it is done.
     if (!savingRef.current) saveTripMutation.reset();
@@ -724,7 +772,7 @@ export function usePlanner() {
       setLoadedSnapshot(null);
     }
     justOpenedRef.current = i;
-    setTrip({ seq: tripRef.current.seq + 1, id: t.id, opened: null, plan: t.plan && shown ? { shown, stored: t.plan, advice: t.advice } : null, hadPlan: !!t.plan });
+    setTrip({ seq: tripRef.current.seq + 1, id: t.id, opened: null, plan: t.plan && shown ? { shown, stored: t.plan, advice: t.advice } : null, hadPlan: !!t.plan, version: t.version });
   };
 
   // When the plan on screen leaves, and the clock at its start. A From picked since then on another clock does not move it: it leaves when it was
@@ -860,6 +908,10 @@ export function usePlanner() {
     setLoadedSnapshot,
     activeTripId: tripRef.current.id,
     saveTripMutation,
+    // The version the last save replaced, while the form is still what was saved.
+    undoId: saveTripMutation.data && saveTripMutation.data.id === tripRef.current.id && savedFormRef.current === formTrip ? saveTripMutation.data.previous_id : undefined,
+    earlierVersions: versionsQuery.data ?? [],
+    restoreMutation,
     deleteTripMutation,
     loadSavedTrip,
     fireAdvice,

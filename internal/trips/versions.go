@@ -20,12 +20,13 @@ const KeptVersions = 5
 // ErrChanged is returned when the caller changes a trip from another version than the stored one. The stored trip comes with it.
 var ErrChanged = errors.New("trips: changed since it was opened")
 
-// Version is what a saved trip held before it was overwritten, without its contents.
+// Version is what a saved trip held before it was overwritten, without its plan and advice.
 type Version struct {
-	ID         uuid.UUID `json:"id"`
-	Name       string    `json:"name"`
-	SavedAt    time.Time `json:"saved_at"`
-	ReplacedAt time.Time `json:"replaced_at"`
+	ID         uuid.UUID       `json:"id"`
+	Name       string          `json:"name"`
+	Inputs     json.RawMessage `json:"inputs"` // the page names its places and days
+	SavedAt    time.Time       `json:"saved_at"`
+	ReplacedAt time.Time       `json:"replaced_at"`
 }
 
 // Fingerprint names the content of a trip: name, inputs, plan and advice as Postgres gives them back. It is worked out from the row, so it also
@@ -217,7 +218,7 @@ func (s *Store) Versions(ctx context.Context, id uuid.UUID) ([]Version, error) {
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, name, saved_at, replaced_at FROM saved_trip_versions
+		SELECT id, name, inputs, saved_at, replaced_at FROM saved_trip_versions
 		 WHERE user_id = $1 AND trip_id = $2 ORDER BY replaced_at DESC, id`, s.userID, id)
 	if err != nil {
 		return nil, err
@@ -226,9 +227,11 @@ func (s *Store) Versions(ctx context.Context, id uuid.UUID) ([]Version, error) {
 	out := []Version{}
 	for rows.Next() {
 		var v Version
-		if err := rows.Scan(&v.ID, &v.Name, &v.SavedAt, &v.ReplacedAt); err != nil {
+		var in []byte
+		if err := rows.Scan(&v.ID, &v.Name, &in, &v.SavedAt, &v.ReplacedAt); err != nil {
 			return nil, err
 		}
+		v.Inputs = in
 		out = append(out, v)
 	}
 	return out, rows.Err()
