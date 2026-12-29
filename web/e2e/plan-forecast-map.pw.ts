@@ -478,6 +478,16 @@ for (const keys of [[], ["plan_v2"]]) {
   });
 }
 
+// From here on, how often the page scrolled itself. Its position does not tell: Chromium shifts by itself to keep the content in place when a line wraps.
+const countMoves = async (page: Page) => {
+  await page.evaluate(() => {
+    const w = window as unknown as { moved: number }, real = window.scrollTo.bind(window);
+    w.moved = 0;
+    window.scrollTo = ((o: ScrollToOptions) => { w.moved++; real(o); }) as typeof window.scrollTo;
+  });
+  return () => page.evaluate(() => (window as unknown as { moved: number }).moved);
+};
+
 test("@webkit phone: a turned phone rests on the map again, also when turned back at once, and a page scrolled elsewhere stays there", async ({ browser }) => {
   const up = { width: 393, height: 852 }, flat = { width: 852, height: 393 };
   await tapPhone(browser, up, ["plan_v2"], async (page) => {
@@ -490,9 +500,10 @@ test("@webkit phone: a turned phone rests on the map again, also when turned bac
     expect(await y()).toBe(rest);
     await page.evaluate(() => window.scrollTo(0, 300));
     await page.waitForTimeout(300);
+    const moved = await countMoves(page);
     await page.setViewportSize({ width: 375, height: 852 });
     await page.waitForTimeout(800);
-    expect(await y()).toBe(300);
+    expect(await moved()).toBe(0);
   });
 });
 
@@ -510,13 +521,12 @@ test("@webkit phone: a phone turned while Edit is open stays at the form, and re
     expect(await y()).toBeLessThanOrEqual(open + 60);
     await turn(up);
     expect(await y()).toBeLessThanOrEqual(open + 60);
-    // Scrolled down to the map with the form open: the page is not moved there either (counted, as Chromium shifts by itself to keep the content in place).
+    // Scrolled down to the map with the form open: the page is not moved there either.
     await page.locator("[data-plan-area='map']").evaluate((e) => window.scrollTo(0, Math.round(e.getBoundingClientRect().top + scrollY - document.querySelector("header.sticky")!.getBoundingClientRect().height - 8)));
     await page.waitForTimeout(300);
-    await page.evaluate(() => { const w = window as unknown as { moved: number }; w.moved = 0; const real = window.scrollTo.bind(window); window.scrollTo = ((o: ScrollToOptions) => { w.moved++; real(o); }) as typeof window.scrollTo; });
+    const moved = await countMoves(page);
     await turn({ width: 375, height: 659 });
     await turn(up);
-    const moved = () => page.evaluate(() => (window as unknown as { moved: number }).moved);
     expect(await moved()).toBe(0);
     await page.evaluate((top) => document.documentElement.scrollTo(0, top), rest);
     await page.waitForTimeout(100);
