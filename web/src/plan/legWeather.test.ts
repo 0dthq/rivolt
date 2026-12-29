@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { climbLine, legEstimateLine, legWeatherFacts, legWeatherTags } from "./legWeather";
+import { climbLine, legEstimateLine, legWet, legWeatherFacts, legWeatherTags } from "./legWeather";
 
 describe("legWeatherFacts", () => {
   it("states temperature and a headwind in the account's units", () => {
@@ -41,6 +41,12 @@ describe("legEstimateLine", () => {
     expect(legEstimateLine(1.14, false)).toBe("Weather: +14% (estimate)");
     expect(legEstimateLine(0.92, false)).toBe("Weather: −8% (estimate)");
     expect(legEstimateLine(1.003, false)).toBeNull();
+    // Rivian's own figures hold the temperature and the wind: only rain and the setup are left to name.
+    expect(legEstimateLine(1.05, false, true, "rain")).toBe("Rain: +5% (estimate)");
+    expect(legEstimateLine(1.08, true, true, null)).toBe("Your setup: +8% (estimate)");
+    expect(legEstimateLine(1.13, true, true, "rain")).toBe("Rain and your setup: +13% (estimate)");
+    expect(legEstimateLine(1.05, false, true, legWet({ precip_mm: 1.2, snow: true }))).toBe("Snow: +5% (estimate)");
+    expect(legWet({ precip_mm: 0.2, snow: true })).toBeNull();
   });
 });
 

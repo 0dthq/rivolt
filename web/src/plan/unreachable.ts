@@ -1,6 +1,6 @@
 import type { TripRoute, TripWeatherAdjustment } from "../lib/api";
 
-const BECAUSE = { cold: "In this cold", heat: "In this heat", headwind: "Into this headwind", rain: "In this rain", weather: "In this weather", setup: "With your truck's setup" };
+const BECAUSE = { cold: "In this cold", heat: "In this heat", headwind: "Into this headwind", rain: "In this rain", snow: "In this snow", weather: "In this weather", setup: "With your truck's setup" };
 
 // Why a corrected plan does not get there, in one sentence; null when the correction is not what stops it.
 export function unreachableLine(route: TripRoute | undefined, adj: TripWeatherAdjustment | undefined, destination?: string): string | null {

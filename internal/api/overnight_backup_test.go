@@ -96,6 +96,7 @@ type floorPlanner struct {
 
 func (p *floorPlanner) PlanTrip(ctx context.Context, in rivian.PlanTripInput) (*rivian.TripPlan, error) {
 	plan, err := p.daysPlanner.PlanTrip(ctx, in)
+	plan.Simulated = true // the range in meters is its consumption
 	arr := 12.0
 	if in.TargetArrivalSocPercent != nil {
 		arr = min(max(arr, *in.TargetArrivalSocPercent), p.most)
@@ -179,7 +180,7 @@ func TestRoadMeters(t *testing.T) {
 
 func TestBackupReachAtLowCharge(t *testing.T) {
 	plan := func(arr float64) *rivian.TripPlan {
-		return &rivian.TripPlan{Routes: []rivian.TripRoute{{DestinationReached: true, ArrivalSoC: arr, ArrivalReachableMeters: arr * 9000, // near empty the range is noise
+		return &rivian.TripPlan{Simulated: true, Routes: []rivian.TripRoute{{DestinationReached: true, ArrivalSoC: arr, ArrivalReachableMeters: arr * 9000, // near empty the range is noise
 			Waypoints: []rivian.PlannedWaypoint{{WaypointType: "ORIGIN", DepartureSoC: 80, DepartureReachableMeters: 200_000}}}}}
 	}
 	reach := func(arr, driveM float64, adj *tripWeatherAdjustmentDTO) *overnightBackup {
@@ -199,5 +200,37 @@ func TestBackupReachAtLowCharge(t *testing.T) {
 	// Judged on the corrected arrival, which is then named.
 	if b := reach(18, 25_000, &tripWeatherAdjustmentDTO{FinalArrivalSoC: 14, Legs: []tripWeatherAdjLegDTO{{Multiplier: 1.3}}}); b.Reach != reachShort || b.NeedsPct != 18 || b.CorrectedPct == nil || *b.CorrectedPct != 14 {
 		t.Errorf("corrected: %+v", b)
+	}
+}
+
+// The way to the backup costs what the plan's own legs cost per mile. Rivian's range in meters is the same per percent in the cold as in the
+// warm, so it can't be used. Made-up plans with that fixed range.
+func TestBackupNeedsWhatTheLegsUse(t *testing.T) {
+	const perPct = 4000.0
+	wp := func(arr, dep, at float64) rivian.PlannedWaypoint {
+		return rivian.PlannedWaypoint{ArrivalSoC: arr, DepartureSoC: dep, DistanceFromOriginMeters: at, ArrivalReachableMeters: arr * perPct, DepartureReachableMeters: dep * perPct}
+	}
+	for _, c := range []struct {
+		name string
+		wps  []rivian.PlannedWaypoint
+		mult float64
+		want float64
+	}{
+		{"warm leg, 4 km per percent", []rivian.PlannedWaypoint{wp(0, 80, 0), wp(30, 0, 200_000)}, 1, 15},
+		{"cold leg, 2.5 km per percent", []rivian.PlannedWaypoint{wp(0, 90, 0), wp(10, 0, 200_000)}, 1, 21},
+		{"the last legs, not the warm morning", []rivian.PlannedWaypoint{wp(0, 90, 0), wp(40, 70, 200_000), wp(20, 0, 325_000)}, 1, 21},
+		{"a short last leg is read with the one before", []rivian.PlannedWaypoint{wp(0, 90, 0), wp(12, 12, 195_000), wp(10, 0, 200_000)}, 1, 21},
+		{"setup on top", []rivian.PlannedWaypoint{wp(0, 90, 0), wp(10, 0, 200_000)}, 1.25, 25},
+		{"arrives empty", []rivian.PlannedWaypoint{wp(0, 80, 0), wp(0, 0, 200_000)}, 1, 21},
+		{"an easy leg asks for no less than the range", []rivian.PlannedWaypoint{wp(0, 60, 0), wp(35, 0, 200_000)}, 1, 15},
+		{"a short day", []rivian.PlannedWaypoint{wp(0, 60, 0), wp(59, 0, 12_000)}, 1, 15},
+		{"no distances: the range", []rivian.PlannedWaypoint{wp(0, 90, 0), wp(10, 0, 0)}, 1, 15},
+	} {
+		b := backupOf(&overnight.FastCharger{Name: "x"})
+		b.DriveM = 40_000
+		adj := &tripWeatherAdjustmentDTO{Legs: []tripWeatherAdjLegDTO{{Multiplier: c.mult}}}
+		if got := b.needPct(&rivian.TripPlan{Routes: []rivian.TripRoute{{DestinationReached: true, Waypoints: c.wps}}}, adj, false); got != c.want {
+			t.Errorf("%s: needs %v, want %v", c.name, got, c.want)
+		}
 	}
 }

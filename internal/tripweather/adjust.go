@@ -1,9 +1,12 @@
-// Package tripweather corrects a Rivian trip plan's per-waypoint SoC
-// curve for weather conditions Rivian's planner doesn't see. The
-// gateway models pack + base efficiency from the account-side vehicle
-// config, but its `planTripWithMultiStopV2` operation accepts no
-// weather inputs — so a cold day or a strong headwind silently turns
-// a "comfortable 5% arrival margin" plan into a stranded one.
+// Package tripweather corrects a trip plan's per-waypoint SoC curve for
+// conditions its planner did not count.
+//
+// Which those are depends on the planner. Rivian's takes no weather in the
+// request, but its figures follow the temperature and the wind on the road at
+// the departure it is asked for (measured December 2026): counting them here
+// again would count them twice, so a plan from Rivian is corrected with
+// NotCountedByRivian's part of the weather only. Our own planners (the demo's
+// and preview's, TripPlan.Simulated) know no weather and get all of it.
 //
 // Adjust takes the plan's waypoint sequence plus a parallel slice of
 // per-leg weather snapshots, applies an energy multiplier per leg,
@@ -97,6 +100,16 @@ func Multiplier(s *weather.Snapshot) float64 {
 	return m
 }
 
+// NotCountedByRivian is the part of a leg's weather that Rivian's own figures
+// are not known to hold: rain and snow. Temperature and wind are left out. This
+// is the one place that decides it.
+func NotCountedByRivian(s *weather.Snapshot) *weather.Snapshot {
+	if s == nil {
+		return nil
+	}
+	return &weather.Snapshot{HasPrecip: s.HasPrecip, PrecipMM: s.PrecipMM, HasConditions: s.HasConditions, Conditions: s.Conditions}
+}
+
 // Waypoint is what the plan says about one place on the route, in percent: the
 // charge the truck arrives with and the charge it leaves with. 0 is also what
 // a missing figure reads as.
@@ -118,7 +131,7 @@ const (
 )
 
 // Cause names what adds most to the energy over these legs: "cold", "heat",
-// "headwind" or "rain"; "weather" when none of them stands out. weights is what
+// "headwind", "rain" or "snow"; "weather" when none of them stands out. weights is what
 // each leg uses (its planned charge), in the legs' order.
 func Cause(snaps []*weather.Snapshot, weights []float64) string {
 	total := map[string]float64{}
@@ -139,11 +152,15 @@ func Cause(snaps []*weather.Snapshot, weights []float64) string {
 			total["headwind"] += w * 0.012 * math.Min(s.HeadwindKPH, 30)
 		}
 		if s.HasPrecip && s.PrecipMM > rainMM {
-			total["rain"] += w * 0.05
+			wet := "rain"
+			if s.Snowing() {
+				wet = "snow"
+			}
+			total[wet] += w * 0.05
 		}
 	}
 	cause, most := "weather", 0.0
-	for _, name := range []string{"cold", "heat", "headwind", "rain"} {
+	for _, name := range []string{"cold", "heat", "headwind", "rain", "snow"} {
 		if total[name] > most {
 			cause, most = name, total[name]
 		}
