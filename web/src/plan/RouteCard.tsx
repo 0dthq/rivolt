@@ -441,6 +441,7 @@ export function RouteCard({
               destLabel={destLabel}
               legWeather={legWeather}
               sheetSnap={sheetSnap}
+              editing={editingForm}
               cursorShare={profile ? cursorShare : null}
               onCursorShare={profile ? setCursorShare : undefined}
             />

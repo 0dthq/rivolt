@@ -139,8 +139,11 @@ final class PlanSheetUITests: XCTestCase {
         expect(grabber, "half", "it opens at half")
         let day2 = app.buttons["Day 2"].firstMatch
         XCTAssertTrue(day2.waitForExistence(timeout: 10))
+        let summary = app.staticTexts["plan-sheet-summary"].firstMatch
+        XCTAssertTrue(summary.label.hasPrefix("900 km"), "the line under the name is for both days: \(summary.label)")
         day2.tap()
         XCTAssertTrue(day2.becomesSelected(), "the day chip took the tap")
+        XCTAssertTrue(summary.label.hasPrefix("450 km"), "and now for day 2: \(summary.label)")
         expect(grabber, "half", "and the sheet stayed where it was")
         app.buttons["Edit"].firstMatch.tap()
         // The form is the proof the tap landed: wait for it, then for the sheet to leave. A slow runner took 2 s to show the form and kept the sheet in

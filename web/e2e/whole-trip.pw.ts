@@ -300,6 +300,16 @@ test("a trip gets a name, the list and the page say it, a private card doesn't, 
   expect(sent).toEqual(["Pine Hollow weekend", ""]);
 });
 
+test("several charges with no price: one link, to the first of them", async ({ page }) => {
+  const insights = [{ code: "unpriced", detail: "2 charges have no price, so the cost is incomplete.", charge_ids: ["hotel", "ok2"] }];
+  await setup(page, true, { ...TRIP, insights });
+  await page.goto("/activity/trips/trip_d1");
+  const row = page.locator('[data-insight="unpriced"]');
+  await expect(row).toHaveText("2 charges have no price, so the cost is incomplete. Add the first price");
+  await expect(row.getByRole("link")).toHaveCount(1);
+  await expect(row.getByRole("link")).toHaveAttribute("href", "/charges/hotel");
+});
+
 test("in the demo: the list opens the page, everything stays under /demo, and nothing can be changed", async ({ page }) => {
   const days = TRIP.days.map((d) => ({ ...d, plans: (d.plans as object[]).map((p) => ({ ...p, status: "suggested" })) }));
   const calls = await setup(page, true, { ...TRIP, days }, CHARGES, true);
@@ -314,7 +324,7 @@ test("in the demo: the list opens the page, everything stays under /demo, and no
   await expect(page.locator('[data-trip-plan="suggested"]')).toContainText("it isn't confirmed.");
   await expect(page.locator('[data-insight="unpriced"]')).toContainText("1 charge has no price");
   await expect(trip.getByRole("button", { name: /^(Rename|Share|Delete trip)$/ })).toHaveCount(0);
-  await expect(trip.getByRole("link", { name: /Edit activities|Add its price|Confirm it/ })).toHaveCount(0);
+  await expect(trip.getByRole("link", { name: /Edit activities|Add its price|Add the first price|Confirm it/ })).toHaveCount(0);
   const hrefs = await trip.getByRole("link").evaluateAll((a) => a.map((x) => x.getAttribute("href") ?? ""));
   expect(hrefs.length).toBeGreaterThan(5);
   expect(hrefs.filter((h) => !h.startsWith("/demo/"))).toEqual([]);

@@ -442,3 +442,99 @@ for (const keys of [[], ["plan_forecast_map"], ["plan_v2"]]) {
     await ctx.close();
   });
 }
+
+// How far the sheet's top is below the credits button, the trip card and the lowest pin.
+const aboveSheet = (page: Page) => page.evaluate(() => {
+  const sheet = document.querySelector("[data-plan-sheet]")!.getBoundingClientRect().top;
+  const low = (q: string) => Math.max(...Array.from(document.querySelectorAll(`[data-trip-map] ${q}`)).map((e) => e.getBoundingClientRect().bottom));
+  return Math.round(sheet - Math.max(...[".maplibregl-ctrl-attrib-button", ".rivolt-trip-card", ".maplibregl-marker"].map(low)));
+});
+
+test("@webkit phone: the sheet raised while Edit is open, then Done, leaves the route, the card and the credits above the sheet", async ({ browser }) => {
+  await tapPhone(browser, { width: 393, height: 659 }, ["plan_v2"], async (page) => {
+    const before = await framed(page), rest = await page.evaluate(() => scrollY);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator("[data-plan-edit]").click();
+    await expect(page.locator('[data-plan-sheet][data-snap="min"]')).toHaveCount(1);
+    await page.locator("[data-plan-sheet] button").first().press("ArrowUp");
+    await expect(page.locator('[data-plan-sheet][data-snap="peek"]')).toHaveCount(1);
+    await page.waitForTimeout(600);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator("[data-plan-edit]").click();
+    await page.waitForTimeout(600);
+    await page.evaluate((y) => window.scrollTo(0, y), rest);
+    await expect.poll(() => framed(page)).toBe(before);
+    expect(await aboveSheet(page)).toBeGreaterThanOrEqual(0);
+  });
+});
+
+for (const keys of [[], ["plan_v2"]]) {
+  test(`@webkit phone: a plan made in landscape, turned to portrait, has its card and credits above the sheet · ${keys[0] ?? "no key"}`, async ({ browser }) => {
+    await tapPhone(browser, { width: 734, height: 343 }, keys, async (page) => {
+      await page.setViewportSize({ width: 393, height: 659 });
+      await page.waitForTimeout(1000);
+      expect(await aboveSheet(page)).toBeGreaterThanOrEqual(0);
+    });
+  });
+}
+
+// From here on, how often the page scrolled itself. Its position does not tell: Chromium shifts by itself to keep the content in place when a line wraps.
+const countMoves = async (page: Page) => {
+  await page.evaluate(() => {
+    const w = window as unknown as { moved: number }, real = window.scrollTo.bind(window);
+    w.moved = 0;
+    window.scrollTo = ((o: ScrollToOptions) => { w.moved++; real(o); }) as typeof window.scrollTo;
+  });
+  return () => page.evaluate(() => (window as unknown as { moved: number }).moved);
+};
+
+test("@webkit phone: a turned phone rests on the map again, also when turned back at once, and a page scrolled elsewhere stays there", async ({ browser }) => {
+  const up = { width: 393, height: 852 }, flat = { width: 852, height: 393 };
+  await tapPhone(browser, up, ["plan_v2"], async (page) => {
+    const y = () => page.evaluate(() => Math.round(scrollY));
+    const rest = await y();
+    await page.setViewportSize(flat);
+    await page.waitForTimeout(50);
+    await page.setViewportSize(up);
+    await page.waitForTimeout(800);
+    expect(await y()).toBe(rest);
+    await page.evaluate(() => window.scrollTo(0, 300));
+    await page.waitForTimeout(300);
+    const moved = await countMoves(page);
+    await page.setViewportSize({ width: 375, height: 852 });
+    await page.waitForTimeout(800);
+    expect(await moved()).toBe(0);
+  });
+});
+
+test("@webkit phone: a phone turned while Edit is open stays at the form, and rests on the map again once Edit is closed there", async ({ browser }) => {
+  const up = { width: 393, height: 659 }, flat = { width: 734, height: 343 };
+  await tapPhone(browser, up, ["plan_v2"], async (page) => {
+    const y = () => page.evaluate(() => Math.round(scrollY));
+    const rest = await y();
+    const edit = page.locator("[data-plan-edit]");
+    const turn = async (view: { width: number; height: number }) => { await page.setViewportSize(view); await page.waitForTimeout(700); };
+    await edit.click(); // from the resting place: the form opens without a scroll
+    await page.waitForTimeout(600);
+    const open = await y();
+    await turn(flat);
+    expect(await y()).toBeLessThanOrEqual(open + 60);
+    await turn(up);
+    expect(await y()).toBeLessThanOrEqual(open + 60);
+    // Scrolled down to the map with the form open: the page is not moved there either.
+    await page.locator("[data-plan-area='map']").evaluate((e) => window.scrollTo(0, Math.round(e.getBoundingClientRect().top + scrollY - document.querySelector("header.sticky")!.getBoundingClientRect().height - 8)));
+    await page.waitForTimeout(300);
+    const moved = await countMoves(page);
+    await turn({ width: 375, height: 659 });
+    await turn(up);
+    expect(await moved()).toBe(0);
+    await page.evaluate((top) => document.documentElement.scrollTo(0, top), rest);
+    await page.waitForTimeout(100);
+    await edit.click(); // closed at the resting place, again without a scroll
+    await page.waitForTimeout(600);
+    await turn(flat);
+    await turn(up);
+    expect(await y()).toBe(rest);
+    expect(await moved()).toBeGreaterThan(0);
+  });
+});

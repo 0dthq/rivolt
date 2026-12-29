@@ -12,7 +12,7 @@ import { usePlanner } from "../plan/usePlanner";
 import { haversineMeters, nextLocalOccurrence, planErrorCopy, relabelIfHome, type Selection } from "../plan/plannerHelpers";
 import { PlannerNetworks } from "../plan/PlannerNetworks";
 import { RouteBar } from "../plan/RouteBarPanel";
-import { countNonDefaultOptions, formatResultSummaryParts, geocodePlace, useRouteBarCollapse } from "../plan/routeBar";
+import { countNonDefaultOptions, formatResultSummaryParts, geocodePlace, useRouteBarCollapse, EDIT_EVENT } from "../plan/routeBar";
 import { PlanSelectionProvider } from "../plan/selection";
 import { ReserveProvider, reservePct } from "../plan/reserve";
 import { ConnectHint } from "../components/DemoBanner";
@@ -129,6 +129,49 @@ export default function TripPlanPage() {
       stop();
     };
   }, [resultKey, planTab, v2]);
+  // A turned phone: the browser keeps the scroll position, but the map's place on the page has moved. A page that rested on the map rests on it again;
+  // one scrolled elsewhere is left alone, and so is one with its form open.
+  useEffect(() => {
+    const wide = () => document.documentElement.clientWidth; // not innerWidth: a pinch zoom changes that in iPhone Safari
+    let width = wide();
+    let resting = false;
+    let t = 0;
+    let edited = 0;
+    const onScroll = () => {
+      if (t || wide() !== width) return; // the browser's own move on the turn
+      const top = restScroll(v2);
+      resting = top !== null && Math.abs(window.scrollY - top) <= 2;
+    };
+    // Edit unfolds the form above the map, or folds it, often without a scroll: look again once the page has its new layout.
+    const onEdit = () => {
+      window.clearTimeout(t);
+      window.clearTimeout(edited);
+      t = 0;
+      resting = false;
+      edited = window.setTimeout(onScroll, 100);
+    };
+    const onResize = () => {
+      if (wide() === width) return;
+      width = wide();
+      window.clearTimeout(t);
+      t = 0;
+      if (!resting || window.innerWidth >= 1024 || !document.querySelector("[data-plan-bar][data-collapsed='true']")) return;
+      t = window.setTimeout(() => {
+        t = 0;
+        window.scrollTo({ top: restScroll(v2) ?? window.scrollY, behavior: "auto" });
+      }, 150);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onResize);
+    window.addEventListener(EDIT_EVENT, onEdit);
+    return () => {
+      window.clearTimeout(t);
+      window.clearTimeout(edited);
+      window.removeEventListener(EDIT_EVENT, onEdit);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [v2]);
   // The form's pieces, laid out by the map-first route bar (RouteBar).
   const departureEl = <DeparturePicker value={departureAt} onChange={setDepartureAt} />;
   const targetSocEl = (

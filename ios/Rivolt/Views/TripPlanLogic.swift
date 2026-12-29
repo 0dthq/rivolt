@@ -25,8 +25,9 @@ enum TripPlanLogic {
     static func zone(_ name: String?) -> TimeZone? { name.flatMap { $0.isEmpty ? nil : TimeZone(identifier: $0) } }
 
     /// A time of day in `timeZone`, with the day in front when it is not the day of `since` (read in `sinceZone`), and the zone's
-    /// abbreviation after it when `labelAgainst` is given and its clock differs.
-    static func when(_ at: Date, since: Date?, timeZone: TimeZone = .current, sinceZone: TimeZone? = nil, labelAgainst: TimeZone? = nil) -> String {
+    /// abbreviation after it when `labelAgainst` is given and its clock differs, or always when `named`.
+    static func when(_ at: Date, since: Date?, timeZone: TimeZone = .current, sinceZone: TimeZone? = nil, labelAgainst: TimeZone? = nil,
+                     named: Bool = false) -> String {
         func parts(_ d: Date, _ z: TimeZone) -> DateComponents {
             var cal = Calendar(identifier: .gregorian)
             cal.timeZone = z
@@ -46,7 +47,8 @@ enum TripPlanLogic {
                 }
             }
         }
-        if let other = labelAgainst, other.secondsFromGMT(for: at) != timeZone.secondsFromGMT(for: at), let abbr = timeZone.abbreviation(for: at) {
+        let differs = labelAgainst.map { $0.secondsFromGMT(for: at) != timeZone.secondsFromGMT(for: at) } ?? false
+        if named || differs, let abbr = timeZone.abbreviation(for: at) {
             text += " \(abbr)"
         }
         return text
@@ -200,13 +202,17 @@ enum TripPlanLogic {
     }
 
     /// "Leave 8:43 AM · arrive 5:10 PM at about 18%" for one day. The day leaves on the clock of `departZone` and arrives on the
-    /// clock of `arriveZone` (the day's `end_tz`); a zone that is not the phone's is named.
+    /// clock of `arriveZone` (the day's `end_tz`). When the two clocks differ both zones are named, the phone's too: "Leave 5:56 PM · arrive
+    /// 5:40 PM PST" reads as an arrival before the start. When they agree, the zone is named only if it is not the phone's.
     static func dayLine(_ day: TripMultiday.Day, since: Date?, departZone: TimeZone = .current, arriveZone: TimeZone = .current,
                         phoneZone: TimeZone = .current) -> String {
         var parts: [String] = []
-        if let d = day.departAt?.date { parts.append("Leave \(when(d, since: since, timeZone: departZone, sinceZone: phoneZone, labelAgainst: phoneZone))") }
+        let apart = day.departAt?.date != nil && day.arriveAt?.date.map { departZone.secondsFromGMT(for: $0) != arriveZone.secondsFromGMT(for: $0) } == true
+        if let d = day.departAt?.date {
+            parts.append("Leave \(when(d, since: since, timeZone: departZone, sinceZone: phoneZone, labelAgainst: phoneZone, named: apart))")
+        }
         if let a = day.arriveAt?.date {
-            parts.append("arrive \(when(a, since: day.departAt?.date, timeZone: arriveZone, sinceZone: departZone, labelAgainst: phoneZone))")
+            parts.append("arrive \(when(a, since: day.departAt?.date, timeZone: arriveZone, sinceZone: departZone, labelAgainst: phoneZone, named: apart))")
         }
         var line = parts.joined(separator: " · ")
         if let soc = day.arrivalSoc { line += "\(line.isEmpty ? "A" : " a")t about \(Int(soc.rounded()))%" }
@@ -250,11 +256,30 @@ enum TripPlanLogic {
 
     /// The one-line summary under the route: how long it takes and how far.
     static func summary(_ route: TripRoute, metric: Bool) -> String {
+        summary(meters: route.totalDriveDistanceMeters, driveSec: route.totalDriveDurationSec, chargeSec: route.totalChargingDurationSec, metric: metric)
+    }
+
+    private static func summary(meters: Double?, driveSec: Double?, chargeSec: Double?, metric: Bool) -> String {
         var parts: [String] = []
-        if let d = route.totalDriveDistanceMeters { parts.append(distance(meters: d, metric: metric)) }
-        if let t = route.totalDriveDurationSec { parts.append("\(duration(t)) driving") }
-        if let c = route.totalChargingDurationSec, c > 0 { parts.append("\(duration(c)) charging") }
+        if let meters { parts.append(distance(meters: meters, metric: metric)) }
+        if let driveSec { parts.append("\(duration(driveSec)) driving") }
+        if let chargeSec, chargeSec > 0 { parts.append("\(duration(chargeSec)) charging") }
         return parts.joined(separator: " · ")
+    }
+
+    /// The line under the trip's name on the map screen, for what the day chips show: all the days together, or the day picked. `days` is nil
+    /// for a trip of one day, which has only `plan`. (A trip of several days keeps its first day in `plan` too.)
+    static func summary(plan: TripPlan?, days: [TripMultiday.Day]?, day: Int?, metric: Bool) -> String? {
+        guard let days else { return plan?.best.map { summary($0, metric: metric) } }
+        let routes = days.filter { day == nil || $0.index == day }.compactMap(\.plan.best)
+        guard !routes.isEmpty else { return nil }
+        // A figure one of the days lacks is left out: the rest would read as the whole trip's.
+        func sum(_ v: (TripRoute) -> Double?) -> Double? {
+            let known = routes.compactMap(v)
+            return known.count == routes.count ? known.reduce(0, +) : nil
+        }
+        return summary(meters: sum { $0.totalDriveDistanceMeters }, driveSec: sum { $0.totalDriveDurationSec },
+                       chargeSec: routes.compactMap(\.totalChargingDurationSec).reduce(0, +), metric: metric)
     }
 
     /// "1 charging stop", "3 charging stops", or "No charging stop needed".

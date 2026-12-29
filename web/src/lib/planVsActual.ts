@@ -95,25 +95,34 @@ function signed(n: number, unit: string, digits = 0): string {
   return `${s}${Math.abs(n).toFixed(digits)}${unit}`;
 }
 
+// The difference between the two figures as they are shown, so that it always adds up; null where the server gave none.
+function shownDelta(m: PvaMetric): number | null {
+  if (m.delta == null || m.actual == null || m.planned == null) return null;
+  const step = m.metric === "cost" ? 100 : 1;
+  return (Math.round(m.actual * step) - Math.round(m.planned * step)) / step;
+}
+
 function deltaText(m: PvaMetric, cur: string): string | null {
-  if (m.delta == null || m.delta === 0) return null;
+  const d = shownDelta(m);
+  if (d == null || d === 0) return null;
   switch (m.metric) {
     case "cost":
-      return `${m.delta > 0 ? "+" : "−"}${money(Math.abs(m.delta), cur)}`;
+      return `${d > 0 ? "+" : "−"}${money(Math.abs(d), cur)}`;
     case "energy_kwh":
-      return signed(m.delta, " kWh");
+      return signed(d, " kWh");
     case "dcfc_stops":
-      return signed(m.delta, "");
+      return signed(d, "");
     case "arrival_soc":
-      return signed(m.delta, " pts");
+      return signed(d, " pts");
     case "duration":
-      return signed(m.delta, " min");
+      return signed(d, " min");
   }
 }
 
 function toneOf(m: PvaMetric): Row["tone"] {
-  if (m.delta == null || m.delta === 0) return "neutral";
-  if (m.metric === "cost" || m.metric === "duration") return m.delta < 0 ? "good" : "watch";
+  const d = shownDelta(m);
+  if (d == null || d === 0) return "neutral";
+  if (m.metric === "cost" || m.metric === "duration") return d < 0 ? "good" : "watch";
   return "neutral";
 }
 
@@ -151,7 +160,8 @@ export function costHeader(c: NonNullable<PlanVsActual["comparison"]>): string |
   }
   if (m.actual_complete === false) {
     const known = m.actual_known != null ? `${money(m.actual_known, c.currency)} so far; ` : "";
-    return `Not final yet. ${known}${m.unpriced_sessions ?? 0} charges aren't priced yet.`;
+    const n = m.unpriced_sessions ?? 0;
+    return `Not final yet. ${known}${n === 1 ? "1 charge isn't" : `${n} charges aren't`} priced yet.`;
   }
   if (m.actual == null) return null;
   const paid = `${money(m.actual, c.currency)}${(m.actual_sources?.network_estimate ?? 0) > 0 ? " (estimated)" : ""}`;
