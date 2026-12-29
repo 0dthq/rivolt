@@ -1,3 +1,4 @@
+import { billedWhere } from "../lib/billedWhere";
 import { formatMoney } from "../lib/ledger";
 import { ENERGY_ESTIMATED_NOTE, ESTIMATED_FIGURE, isEnergyEstimated } from "../lib/energyEstimated";
 import { appPath } from "../lib/demo";
@@ -139,6 +140,11 @@ export function ChargeTable({
               </td>
               <td data-col="location" className="py-2 pr-4 whitespace-nowrap">
                 <LocationBadge label={labelByID.get(c.ID) ?? ""} />
+                {billedWhere(c) && (
+                  <span data-billed-where className="mt-0.5 block max-w-[16rem] truncate text-xs text-neutral-500" title={billedWhere(c)}>
+                    {billedWhere(c)}
+                  </span>
+                )}
               </td>
               <td data-col="duration" className="py-2 pr-4 text-neutral-400 tabular-nums">
                 {formatDuration(chargingSeconds(c))}

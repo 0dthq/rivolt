@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -42,7 +43,11 @@ func handleCharges(store *charges.Store, settingsStore *settings.Store, billed f
 			return
 		}
 		// Classified over every row read, then narrowed to the free window: a free account's labels are a Pro account's for the same rows.
-		decorated := decorateCharges(r.Context(), out, settingsStore, billed != nil && billed(r.Context()))
+		on := billed != nil && billed(r.Context())
+		decorated := decorateCharges(r.Context(), out, settingsStore, on)
+		if on {
+			addReceiptPlaces(r.Context(), store, "", decorated)
+		}
 		decorated = windowRows(r.Context(), decorated, func(c chargeResponse) time.Time { return c.StartedAt })
 		writeJSON(w, http.StatusOK, decorated)
 	}
@@ -441,7 +446,12 @@ func handleGetCharge(store networkConfirmer, settingsStore *settings.Store, bill
 			writeOutsideFreeWindow(w, r)
 			return
 		}
-		writeJSON(w, http.StatusOK, decorateCharges(r.Context(), []charges.Charge{*c}, settingsStore, billed != nil && billed(r.Context()))[0])
+		on := billed != nil && billed(r.Context())
+		one := decorateCharges(r.Context(), []charges.Charge{*c}, settingsStore, on)
+		if p, ok := store.(receiptPlacer); ok && on {
+			addReceiptPlaces(r.Context(), p, c.ID, one)
+		}
+		writeJSON(w, http.StatusOK, one[0])
 	}
 }
 
@@ -471,6 +481,30 @@ type chargeResponse struct {
 	// unknown. Shown next to the user's own place so they see what
 	// clearing it would do.
 	PlaceAuto string `json:"place_auto,omitempty"`
+	// Where Rivian's receipt says a billed session was (its network, the charger's name, the city). Only for a user
+	// with Rivian receipts on, never for a home charger.
+	BilledVendor  string `json:"billed_vendor,omitempty"`
+	BilledCharger string `json:"billed_charger,omitempty"`
+	BilledCity    string `json:"billed_city,omitempty"`
+}
+
+// receiptPlacer is the slice of *charges.Store that reads where a receipt says a session was.
+type receiptPlacer interface {
+	ReceiptPlaces(ctx context.Context, externalID string) (map[string]charges.ReceiptPlace, error)
+}
+
+// addReceiptPlaces fills the billed_* place fields. A failed read leaves them out: the charges themselves still answer.
+func addReceiptPlaces(ctx context.Context, store receiptPlacer, externalID string, rows []chargeResponse) {
+	places, err := store.ReceiptPlaces(ctx, externalID)
+	if err != nil {
+		slog.WarnContext(ctx, "receipt places not read", "err", err)
+		return
+	}
+	for i := range rows {
+		if p, ok := places[rows[i].ID]; ok {
+			rows[i].BilledVendor, rows[i].BilledCharger, rows[i].BilledCity = p.Vendor, p.Charger, p.City
+		}
+	}
 }
 
 func decorateCharge(c charges.Charge, cfg settings.ChargingConfig, home rivian.HomeLookup) chargeResponse {
