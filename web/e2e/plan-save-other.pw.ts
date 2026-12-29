@@ -267,8 +267,8 @@ test("settings and fields the page does not show are kept, and a new destination
   await page.getByRole("button", { name: /Omaha/ }).first().click();
   await update(page);
   await expect.poll(() => seen.order).toEqual(["save", "plan", "save"]);
-  // Planned again with a mode the page can ask for: that is the plan's, so that is what is stored.
-  expect(seen.saves[1].body.inputs).toMatchObject({ ...set, drive_mode: "EVERYDAY", extra_stops: [{ label: "Omaha" }], destination: { label: "Omaha, US" } });
+  // The drive mode was not touched: it stays the trip's own, also when the page cannot show it.
+  expect(seen.saves[1].body.inputs).toMatchObject({ ...set, extra_stops: [{ label: "Omaha" }], destination: { label: "Omaha, US" } });
 });
 
 test("a plan is stored with the settings it was made with: a changed one is planned first · @webkit", async ({ page }) => {
@@ -392,3 +392,73 @@ for (const [what, status, json] of [
     go();
     await expect(bar(page)).toContainText(status === 402 ? "“Alpha” wasn't saved." : "Couldn't save “Alpha”: ");
   });
+
+const save = async (page: Page, name: string) => {
+  await bar(page).getByRole("button", { name: "Update saved trip" }).click();
+  await page.locator("#save-trip-name").fill(name);
+  await bar(page).getByRole("button", { name: /^(Save|Update)$/ }).click();
+};
+
+test("every kind of trip, opened in turn and updated unchanged, is stored exactly as it was · @webkit", async ({ page }) => {
+  const kind = (id: string, name: string, plan: J | null, inputs: J, x: J = {}) => ({ id, name, created_at: T, updated_at: T, inputs, ...(plan ? { plan } : {}), ...x });
+  const one = (tag: string) => ({ ...DEMO_PLAN, made_for: tag });
+  const days = (tag: string, x: J = {}) => ({ kind: "multiday", request: asked(tag, DENVER, CHICAGO), days: [dayOf(1, tag), dayOf(2, tag)], total, ...x });
+  const settings = { max_overnight_soc_pct: 95, overnight_l2_kw: 0, overnight_departure_local: "05:15" };
+  const trips = [
+    kind("st-a", "Web nights", days("a"), { origin: DENVER, destination: CHICAGO, extra_stops: [OMAHA], target_soc: "35", starting_soc: "88", drive_mode: "DISTANCE", has_adapter: true, departure_at: "2027-03-02T09:00", departure_local: "2027-03-02T08:00", departure_tz: "America/Denver", route_preferences: { avoid_tolls: true, avoid_ferries: false, avoid_highways: false }, overnight_flags: [true], ...settings, overnight_settings: [{ lat: OMAHA.lat, lon: OMAHA.lon, until: "05:15", l2_kw: 0, max_soc_pct: 95 }] }),
+    kind("st-b", "App nights", days("b", { far_future: true }), { origin: BOSTON, destination: MIAMI, extra_stops: [OMAHA], target_soc: "20", starting_soc: "", departure_at: "", overnight_flags: [true] }),
+    kind("st-c", "Sport", one("c"), { origin: DENVER, destination: MIAMI, extra_stops: [], drive_mode: "SPORT", has_adapter: false, target_soc: "", starting_soc: "71", departure_at: "", a_later_field: 7 }),
+    kind("st-d", "App day", one("d"), { origin: CHICAGO, destination: BOSTON, extra_stops: [], target_soc: "20", starting_soc: "", departure_at: "" }),
+    kind("st-e", "Old nights", days("e", { request: undefined, total: undefined, a_later_field: 1 }), { origin: DENVER, destination: BOSTON, extra_stops: [OMAHA], overnight_flags: [true], max_overnight_soc_pct: 90, overnight_limit_mode: "hours", overnight_parked_hours: 10 }),
+    kind("st-f", "Web day", one("f"), { origin: BOSTON, destination: CHICAGO, extra_stops: [OMAHA], target_soc: "15", starting_soc: "", drive_mode: "EVERYDAY", has_adapter: true, departure_at: "2027-01-05T07:30", overnight_flags: [false] }),
+    kind("st-g", "Old day", one("g"), { origin: MIAMI, destination: CHICAGO }),
+    kind("st-h", "Never planned", null, { origin: MIAMI, destination: DENVER, extra_stops: [], overnight_flags: [] }),
+  ];
+  const was = trips.map(({ name, inputs, plan }) => JSON.stringify({ name, inputs, plan }));
+  const seen = await open(page, trips, {}, (p) => p.route(/\/api\/settings\/planner$/, (r) => r.fulfill({ json: { drive_mode: "DISTANCE", has_adapter: true } })));
+  for (const [i, t] of trips.entries()) {
+    const zone = t.inputs.departure_local ? page.waitForResponse("**/api/trips/zones") : null;
+    await openTrip(page, new RegExp(t.name));
+    await zone;
+    if (t.plan) await update(page);
+    else {
+      await page.getByRole("tab", { name: /^Saved/ }).click();
+      await page.getByRole("button", { name: "Update", exact: true }).last().click();
+    }
+    await expect.poll(() => seen.saves.length).toBe(i + 1);
+  }
+  expect(seen.order).toEqual(trips.map(() => "save"));
+  seen.saves.forEach(({ url, body }, i) => {
+    expect(url).toBe(`/trips/saved/${trips[i].id}`);
+    expect(JSON.stringify({ name: body.name, inputs: body.inputs, plan: body.plan }), trips[i].name).toBe(was[i]);
+    expect(Object.keys(body).sort()).toEqual(trips[i].plan ? ["inputs", "name", "plan"] : ["inputs", "name"]);
+  });
+});
+
+test("a trip saved under a new name takes all of its own along, and the next trip none of it · @webkit", async ({ page }) => {
+  const sport = { drive_mode: "SPORT", a_later_field: 7 };
+  const seen = await open(page, [single("st-a", "Alpha", DENVER, CHICAGO, sport), single("st-b", "Bravo", BOSTON, MIAMI)]);
+  await openTrip(page, /Alpha/);
+  await save(page, "Charlie");
+  await expect(bar(page)).toContainText("Saved as");
+  expect(seen.saves[0]).toMatchObject({ method: "POST", body: { name: "Charlie", inputs: sport, plan: { made_for: "Alpha" } } });
+  await openTrip(page, /Bravo/);
+  await save(page, "Delta");
+  await expect.poll(() => seen.saves.length).toBe(2);
+  expect(seen.saves[1]).toMatchObject({ method: "POST", body: { name: "Delta", plan: { made_for: "Bravo" } } });
+  expect(seen.saves[1].body.inputs).toEqual(single("st-b", "Bravo", BOSTON, MIAMI).inputs);
+  expect(seen.order).toEqual(["save", "save"]);
+});
+
+test("only what the person changes is written to a trip that names little · @webkit", async ({ page }) => {
+  const seen = await open(page, [{ ...single("st-a", "Alpha", DENVER, CHICAGO), inputs: { origin: DENVER, destination: CHICAGO } }]);
+  await openTrip(page, /Alpha/);
+  const more = page.locator("[data-plan-more-toggle]");
+  if (await more.isHidden()) await page.locator("[data-plan-edit]").click();
+  await more.click();
+  await page.getByRole("radio", { name: "Conserve" }).click();
+  await update(page);
+  await expect.poll(() => seen.order).toEqual(["plan", "save"]);
+  expect(seen.plans[0].drive_mode).toBe("DISTANCE");
+  expect(seen.saves[0].body.inputs).toEqual({ origin: DENVER, destination: CHICAGO, drive_mode: "DISTANCE" });
+});

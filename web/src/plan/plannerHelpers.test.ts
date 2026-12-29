@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ApiError } from "../lib/api";
-import { collectInputs, nextLocalOccurrence, planErrorCopy, readLastTrip, replanFromWords, retryOnceAfterReconnect, storedPlace, truckStartLabel, writeLastTrip } from "./plannerHelpers";
+import { ApiError, type SavedTripInputs } from "../lib/api";
+import { collectInputs, inputsToStore, type FormFields, nextLocalOccurrence, planErrorCopy, readLastTrip, replanFromWords, retryOnceAfterReconnect, storedPlace, truckStartLabel, writeLastTrip } from "./plannerHelpers";
 
 describe("planErrorCopy", () => {
   it("names the wait on a quota error", () => {
@@ -148,5 +148,23 @@ describe("nextLocalOccurrence", () => {
   it("is tomorrow for the current minute, as on the server", () => {
     expect(nextLocalOccurrence("10:40", at(10, 40, 30))).toBe("2027-01-01T10:40");
     expect(nextLocalOccurrence("10:41", at(10, 40, 30))).toBe("2026-12-31T10:41");
+  });
+});
+
+describe("inputsToStore", () => {
+  const place = (label: string) => ({ lat: 1, lon: 2, label });
+  const fields: FormFields = { origin: place("A"), destination: place("B"), stops: [], target: "20", charge: "", mode: "EVERYDAY", adapter: false, roads: {}, departure: ["", "yours"], nights: [] };
+  const form = { origin: place("A"), destination: place("B"), extra_stops: [], target_soc: "20", starting_soc: "", drive_mode: "EVERYDAY", has_adapter: false, departure_at: "" } as SavedTripInputs;
+  const inputs = { origin: place("A"), destination: place("B"), drive_mode: "SPORT", departure_at: "2027-01-01T08:00", departure_local: "2027-01-01T08:00", later: 7 } as unknown as SavedTripInputs;
+
+  it("stores the form when no saved trip was opened", () => {
+    expect(inputsToStore(null, fields, form)).toEqual(form);
+  });
+  it("leaves an untouched trip as it was, to the byte", () => {
+    expect(JSON.stringify(inputsToStore({ inputs, fields }, fields, form))).toBe(JSON.stringify(inputs));
+  });
+  it("writes only what changed, and drops what belongs to it", () => {
+    const now = { ...fields, departure: ["", "start"], target: "30" };
+    expect(inputsToStore({ inputs, fields }, now, { ...form, target_soc: "30" })).toEqual({ origin: place("A"), destination: place("B"), drive_mode: "SPORT", departure_at: "", later: 7, target_soc: "30" });
   });
 });
