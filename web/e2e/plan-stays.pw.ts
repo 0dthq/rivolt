@@ -169,3 +169,25 @@ for (const days of [1, 3] as const) test(`Re-plan now on a saved trip, ${days ==
   expect(await sameMaps(page)).toBe(true);
   await expect(page.getByText(/Showing saved snapshot/)).toBeVisible();
 });
+
+// The page glides to the Plan button while it plans. A plan that comes during the glide, or before it began, still folds the form and ends with the
+// map under the top bar, and the page does not glide on.
+for (const days of [1, 3] as const) for (const when of ["at once", "during the glide"] as const) test(`Re-plan now, ${days === 1 ? "one day" : "by days"}: a plan that arrives ${when} ends folded, with the map under the top bar · @webkit`, async ({ page }) => {
+  const net = await open(page, days, "opened from Saved");
+  await remember(page);
+  net.answer = when === "at once" ? "plan" : "wait";
+  const from = await page.evaluate(() => window.scrollY);
+  await page.getByRole("button", { name: "Re-plan now" }).evaluate((b) => (b as HTMLElement).click());
+  if (when === "during the glide") {
+    await page.waitForFunction((y) => window.scrollY !== y, from, { polling: "raf" });
+    net.answer = "plan";
+    net.let();
+  }
+  await expect(page.getByText(/Showing saved snapshot/)).toHaveCount(0);
+  await expect(go(page)).toBeHidden();
+  await expect.poll(() => sameMaps(page)).toBe(false);
+  const gap = () => page.evaluate(() => Math.round(document.querySelector("[data-plan-bar]")!.getBoundingClientRect().top - document.querySelector("header.sticky")!.getBoundingClientRect().bottom));
+  await expect.poll(gap).toBe(8);
+  await page.waitForTimeout(600);
+  expect(await gap()).toBe(8);
+});
