@@ -115,10 +115,15 @@ for (const width of [390, 1280]) for (const how of ["a saved trip is opened", "a
     const line = page.locator("[data-plan-edit]");
     await expect(line).toHaveAttribute("aria-expanded", "false");
     await page.waitForTimeout(1500);
-    await expect(page.locator("[data-plan-edit] .invisible")).toHaveCount(1);
+    // An opened trip names its plan's own charge at once. A new plan starts at the truck's charge, so the line keeps room for it.
+    const own = how === "a saved trip is opened";
+    if (own) await expect(line).toContainText(/· \d+% charge(?! now)/);
+    await expect(page.locator("[data-plan-edit] .invisible")).toHaveCount(own ? 0 : 1);
+    const read = page.waitForResponse((r) => /\/api\/state\//.test(r.url()));
     battery();
+    await read;
     await expect(page.locator("[data-plan-edit] .invisible")).toHaveCount(0);
-    await expect(line).toContainText("% charge now");
+    await expect(line).toContainText(own ? /· \d+% charge(?! now)/ : "% charge now");
     await page.waitForTimeout(500);
     const { seen, moved } = await page.evaluate(() => { const w = window as unknown as S; return { seen: w.seen.size, moved: Object.fromEntries(Object.entries(w.moved).map(([k, v]) => [k, [...new Set(v)]])) }; });
     expect(seen).toBeGreaterThan(5);
