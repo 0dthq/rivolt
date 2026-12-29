@@ -57,7 +57,8 @@ final class WholeTripTests: XCTestCase {
 
     func testTheListSaysWhatTheWebsDoes() throws {
         let l = try list()
-        func line(_ i: Int) -> String { WholeTripLogic.listLine(l.trips[i], currency: l.currency, metric: false, calendar: utc) }
+        func line(_ i: Int) -> String { WholeTripLogic.listLine(l.trips[i], currency: l.currency, metric: false, calendar: utc).replacingOccurrences(of: "·\u{00A0}", with: "· ") }
+        XCTAssertFalse(WholeTripLogic.listLine(l.trips[0], currency: "USD", metric: false, calendar: utc).contains("· "), "a line can break before a dot, not after it")
         XCTAssertEqual(line(0), "516 mi · 2 fast charges · 1 with no price · Includes $26.40 estimated")
         XCTAssertEqual(line(1), "May 22 to May 25 · 412 mi · 1 fast charge")
         XCTAssertEqual(line(2), "301 mi · 1 fast charge · 1 with no price")

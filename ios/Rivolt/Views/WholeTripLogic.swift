@@ -122,7 +122,7 @@ enum WholeTripLogic {
         if t.unpricedSessions > 0 { parts.append("\(t.unpricedSessions) with no price") }
         let c = listCost(t, currency: currency)
         if c.estimated, t.cost > 0, let note = c.notes.first { parts.append(note) }
-        return parts.joined(separator: " · ")
+        return parts.joined(separator: " ·\u{00A0}") // The dot stays with what follows it, so no line ends with one.
     }
 
     static func listCost(_ t: RoadTrip, currency: String) -> Cost {

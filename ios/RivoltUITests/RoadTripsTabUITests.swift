@@ -38,6 +38,22 @@ final class RoadTripsTabUITests: XCTestCase {
         XCTAssertEqual(Set(choices.map { $0.frame.minY }).count, 1, "one row")
         XCTAssertLessThanOrEqual(choices[3].frame.maxX, app.frame.maxX - 16, "that fits")
 
+        // Neither row moves under the finger: the choices are in the same place in All, Trips and back from Efficiency, the views in List and Efficiency.
+        let place = choices[3].frame, views = app.buttons["View, Efficiency"].firstMatch, viewsPlace = views.frame
+        XCTAssertLessThan(place.maxY, viewsPlace.minY, "the choices are above the views")
+        choices[3].tap()
+        XCTAssertTrue(app.buttons["new-road-trip"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertEqual(choices[3].frame, place, "Trips is where it was tapped")
+        choices[0].tap()
+        XCTAssertTrue(views.waitForExistence(timeout: 10))
+        XCTAssertEqual(choices[3].frame, place)
+        views.tap()
+        XCTAssertTrue(app.buttons["Drives"].firstMatch.waitForNonExistence(timeout: 10), "Efficiency has no filter")
+        XCTAssertEqual(views.frame, viewsPlace, "and its button is where it was tapped")
+        app.buttons["View, List"].firstMatch.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        XCTAssertEqual(choices[3].frame, place)
+
         app.buttons["Drives"].firstMatch.tap()
         XCTAssertFalse(row.exists, "a trip isn't a drive")
 

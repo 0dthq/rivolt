@@ -277,8 +277,9 @@ struct ActivityView: View {
     }
 }
 
-/// The view (List, Map, Efficiency) on a row of its own, the filter (All, Drives, Charges, Trips) under it; no filter in
-/// Efficiency, which is drives only, and no view under Trips, which are a list only.
+/// The filter (All, Drives, Charges, Trips), and the view (List, Map, Efficiency) on a row of its own under it, as on the web.
+/// Trips are a list only: no view row. Efficiency is drives only: the filter is hidden but keeps its place, so neither row moves
+/// under the finger that taps it.
 struct ActivityControls: View {
     @Binding var mode: ActivityMode
     @Binding var filter: ActivityFilter
@@ -290,6 +291,8 @@ struct ActivityControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2 * Theme.unit) {
+            let choices = ThemeSegmented(options: ActivityFilter.choices(roadTrips: roadTrips).map { ThemeSegmented<ActivityFilter>.Option(id: $0, label: $0.label) }, selection: $filter)
+            if mode == .efficiency && !onlyTrips { choices.hidden() } else { choices }
             if onlyTrips {
                 EmptyView()
             } else if typeSize.isAccessibilitySize {
@@ -297,9 +300,6 @@ struct ActivityControls: View {
             } else {
                 ThemeSegmented(options: ActivityMode.allCases.map { ThemeSegmented<ActivityMode>.Option(id: $0, label: $0.label) }, selection: $mode,
                                accessibilityName: "View", fillsWidth: true)
-            }
-            if mode != .efficiency || onlyTrips {
-                ThemeSegmented(options: ActivityFilter.choices(roadTrips: roadTrips).map { ThemeSegmented<ActivityFilter>.Option(id: $0, label: $0.label) }, selection: $filter)
             }
         }
     }

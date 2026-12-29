@@ -7,6 +7,8 @@ import { costView, fetchRoadTrips, NEW_TRIP_PATH, roadTripsCut, tripDates, tripD
 import { Card, ErrorBox, Spinner } from "./ui";
 
 const NONE: RoadTrip[] = [];
+// The dot stays with what follows it (a no-break space), so no line ends with one.
+const DOT = " ·\u00a0";
 
 /** The trips of a period (design key whole_trip), newest first; empty until they are read, and where they are off. */
 export function useRoadTrips(start: Date | null, end: Date | null, wanted: boolean) {
@@ -75,10 +77,10 @@ export function RoadTripLine({ t, currency, fromList }: { t: RoadTrip; currency:
           {t.cost > 0 && <span className={`shrink-0 text-sm tabular-nums text-neutral-200 ${cost.estimated ? "underline decoration-dotted underline-offset-4" : ""}`}>{cost.text}</span>}
         </span>
         <span className="mt-1 block text-xs text-neutral-500">
-          {t.name && `${tripDates(t.started_at, t.ended_at)} · `}
-          {tripDistance(t.miles, distanceUnit)} · {t.fast_sessions} fast {t.fast_sessions === 1 ? "charge" : "charges"}
-          {t.unpriced_sessions > 0 && ` · ${t.unpriced_sessions} with no price`}
-          {cost.estimated && t.cost > 0 && ` · ${cost.notes[0]}`}
+          {t.name && `${tripDates(t.started_at, t.ended_at)}${DOT}`}
+          {tripDistance(t.miles, distanceUnit)}{DOT}{t.fast_sessions} fast {t.fast_sessions === 1 ? "charge" : "charges"}
+          {t.unpriced_sessions > 0 && `${DOT}${t.unpriced_sessions} with no price`}
+          {cost.estimated && t.cost > 0 && `${DOT}${cost.notes[0]}`}
         </span>
       </span>
     </Link>
