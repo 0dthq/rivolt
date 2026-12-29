@@ -301,4 +301,32 @@ final class WholeTripTests: XCTestCase {
         XCTAssertFalse(model.failed)
         XCTAssertEqual(model.list?.trips.map(\.tripId), ["trip_drv_out_1", "trip_old_1", "trip_old_2"], "the trip that began after May is the server's to leave out")
     }
+
+    /// The screen shows only what is about its own period: another one is picked before its trips are asked for.
+    func testTheTripsHeldAreAboutOnePeriodAndTruck() async throws {
+        let s = try source(), model = RoadTripsModel()
+        s.list = .success(try list())
+        let june = Period(containing: Date(timeIntervalSince1970: 1_781_000_000), calendar: utc), may = june.shifted(by: -1, calendar: utc)
+        XCTAssertFalse(model.isAbout(vehicleID: "v", period: june), "nothing is read yet")
+        await model.load(source: s, vehicleID: "v", period: june, calendar: utc)
+        XCTAssertTrue(model.isAbout(vehicleID: "v", period: june))
+        XCTAssertFalse(model.isAbout(vehicleID: "v", period: may))
+        XCTAssertFalse(model.isAbout(vehicleID: "w", period: june))
+    }
+
+    func testWithoutATruckThereAreNoTripsAndATruckListThatFailsIsSaid() async throws {
+        let s = try source(), model = RoadTripsModel()
+        s.list = .success(try list())
+        let june = Period(containing: Date(timeIntervalSince1970: 1_781_000_000), calendar: utc)
+        model.noVehicle(period: june, error: CancellationError())
+        XCTAssertFalse(model.isAbout(vehicleID: nil, period: june), "a read given up says nothing")
+        model.noVehicle(period: june, error: APIError.transport("x"))
+        XCTAssertTrue(model.isAbout(vehicleID: nil, period: june) && model.failed)
+        XCTAssertNil(model.list)
+        model.noVehicle(period: june)
+        XCTAssertFalse(model.failed)
+        XCTAssertEqual(model.list?.trips.count, 0)
+        await model.load(source: s, vehicleID: "v", period: june, calendar: utc)
+        XCTAssertEqual(model.list?.trips.map(\.tripId), ["trip_drv_out_1"])
+    }
 }

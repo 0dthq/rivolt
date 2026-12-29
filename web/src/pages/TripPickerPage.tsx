@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { DateField } from "../components/DateField";
 import { ProLimitNotice } from "../components/ProLimitNotice";
 import { Card, ErrorBox, PageHeader, Spinner } from "../components/ui";
@@ -31,6 +31,7 @@ const RECENT_DAYS = 14; // how far back from the latest drive the list goes befo
 // trip saves the user's own version of it.
 export default function TripPickerPage() {
   const { id } = useParams();
+  const { state } = useLocation();
   const q = useQuery({ queryKey: ["ledger", "trip", id], queryFn: () => fetchWholeTrip(id!), enabled: !!id, staleTime: 60_000, retry: retryUnlessLimit(1) });
   if (!id) return <Picker trip={null} />;
   if (q.isPending) return <Spinner />;
@@ -44,7 +45,7 @@ export default function TripPickerPage() {
       </div>
     );
   }
-  if (q.data.replaced_by) return <Navigate to={editTripPath(q.data.replaced_by.trip_id)} replace />;
+  if (q.data.replaced_by) return <Navigate to={editTripPath(q.data.replaced_by.trip_id)} state={state} replace />;
   return <Picker key={q.data.trip.trip_id} trip={q.data} />;
 }
 
@@ -59,6 +60,9 @@ function beforeOf(t: WholeTrip): Before {
 function Picker({ trip }: { trip: WholeTrip | null }) {
   const { distanceUnit } = usePreferences();
   const navigate = useNavigate();
+  const location = useLocation();
+  // The trip's page leads back to where the trip was opened from; a new one is made from the Trips list.
+  const state = trip ? location.state : { roadTrips: true };
   const qc = useQueryClient();
   const before = useMemo(() => trip && beforeOf(trip), [trip]);
   const bar = usePinnedBar<HTMLDivElement>();
@@ -109,7 +113,7 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
       // Not read again here: this page would follow an automatic trip to the version just saved. The trip's page is read before it opens.
       await qc.invalidateQueries({ queryKey: ["ledger"], refetchType: "none" });
       await qc.fetchQuery({ queryKey: ["ledger", "trip", r.trip_id], queryFn: () => fetchWholeTrip(r.trip_id) }).catch(() => undefined); // its page says what is wrong
-      navigate(wholeTripPath(r.trip_id), { replace: true });
+      navigate(wholeTripPath(r.trip_id), { replace: true, state });
       window.scrollTo(0, 0); // Save is under a long list; the trip opens at its top
     },
     onError: (e) => { if (e instanceof ApiError && e.status === 409) void q.refetch(); },
@@ -177,7 +181,7 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
             {tooMany && <span className="block text-xs text-amber-300">A trip can hold at most {TRIP_MAX_ACTIVITIES} drives and charges. Untick some, or choose fewer days.</span>}
           </p>
           <span className="flex shrink-0 gap-2">
-            <Link to={cancel} className={`${BUTTON} inline-flex items-center text-neutral-300 hover:text-neutral-100`}>Cancel</Link>
+            <Link to={cancel} state={state} className={`${BUTTON} inline-flex items-center text-neutral-300 hover:text-neutral-100`}>Cancel</Link>
             <button type="submit" disabled={!shown || drives.length === 0 || tooMany || save.isPending} data-testid="trip-save" className={`${BUTTON} bg-emerald-600 font-medium text-white hover:bg-emerald-500`}>{save.isPending ? "Saving" : "Save trip"}</button>
           </span>
         </div>

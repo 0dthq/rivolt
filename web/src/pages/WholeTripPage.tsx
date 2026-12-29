@@ -90,6 +90,7 @@ function Loaded({ t, unit, back }: { t: WholeTrip; unit: DistanceUnit; back: Rea
 // What only own road trips add: changing the choice, removing the grouping, and saying what is missing from it (design key own_trips).
 function OwnTrip({ t }: { t: WholeTrip }) {
   const on = useDesignPreview("own_trips") && !inDemo();
+  const { state } = useLocation(); // where "Back to Activity" leads, also after the change
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [asking, setAsking] = useState(false);
@@ -113,7 +114,7 @@ function OwnTrip({ t }: { t: WholeTrip }) {
     <div className="space-y-3">
       {gone && <p role="status" className="text-sm text-amber-300" data-testid="trip-missing">{gone} of this trip {one ? "is" : "are"} no longer in your history, so the figures leave {one ? "it" : "them"} out.</p>}
       <div className="-ml-2 flex flex-wrap items-center gap-2">
-        <Link to={editTripPath(t.trip.trip_id)} data-testid="trip-edit" className={`${ACTION} inline-flex items-center`}>Edit activities</Link>
+        <Link to={editTripPath(t.trip.trip_id)} state={state} data-testid="trip-edit" className={`${ACTION} inline-flex items-center`}>Edit activities</Link>
         {t.own && <button ref={ask} type="button" aria-expanded={asking} onClick={() => setAsking(true)} data-testid="trip-delete" className={ACTION}>Delete trip</button>}
       </div>
       {asking && (

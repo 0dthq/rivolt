@@ -24,14 +24,28 @@ final class RoadTripsModel {
     /// The last read failed and there is nothing to show for this period.
     private(set) var failed = false
     private var key: String?
+    /// What `list` and `failed` are about; a period just picked is not read yet.
+    private var about: String?
     private var readAt = Date.distantPast
 
+    private static func key(_ vehicleID: String?, _ period: Period) -> String { "\(vehicleID ?? "")|\(period.key)" }
+
+    /// What it holds is about this truck and period, not about the one shown before.
+    func isAbout(vehicleID: String?, period: Period) -> Bool { about == Self.key(vehicleID, period) }
+
+    /// There is no truck to ask for: the account has none, so it has no trips, or the trucks couldn't be read (`error`).
+    func noVehicle(period: Period, error: Error? = nil) {
+        if let error, WholeTripModel.cancelled(error) { return }
+        (key, about, cut) = (nil, Self.key(nil, period), false)
+        (list, failed) = (error == nil ? RoadTripList(currency: "USD", trips: []) : nil, error != nil)
+    }
+
     func load(source: some RoadTripsSource, vehicleID: String, period: Period, force: Bool = false, now: Date = .now, calendar: Calendar = .current) async {
-        let k = "\(vehicleID)|\(period.key)"
+        let k = Self.key(vehicleID, period)
         // Read again when it is as old as the list below may get.
         if k == key, !force, now.timeIntervalSince(readAt) < ActivityModel.lifetime { return }
-        if k != key { list = nil }
-        (key, failed) = (k, false)
+        if k != about { list = nil }
+        (key, about, failed) = (k, k, false)
         let (since, until) = period.range(calendar: calendar)
         let r = WholeTripLogic.range(since, until, now: now)
         do {

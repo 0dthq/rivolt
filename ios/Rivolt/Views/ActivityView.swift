@@ -34,11 +34,14 @@ struct ActivityView: View {
     private var days: [ActivityDay] {
         guard let r = model.response else { return [] }
         let days = ActivityLogic.days(r, filter: filter, calendar: calendar)
-        guard showsRoadTrips, filter == .all, let trips = roadTrips.list?.trips else { return days }
+        guard showsRoadTrips, filter == .all, let trips = shownTrips?.trips else { return days }
         return ActivityLogic.days(days, roadTrips: trips, until: month.end, calendar: calendar)
     }
 
     private var onlyTrips: Bool { showsRoadTrips && filter == .trips }
+    /// The trips of the period on screen; nil until they are read, not those of the period before.
+    private var tripsAreRead: Bool { roadTrips.isAbout(vehicleID: vehicleID, period: month) }
+    private var shownTrips: RoadTripList? { tripsAreRead ? roadTrips.list : nil }
     /// Road trips are a list only; `mode` stays as it was, so leaving them brings the earlier view back.
     private var shownMode: ActivityMode { onlyTrips ? .list : mode }
 
@@ -148,8 +151,8 @@ struct ActivityView: View {
                 if ProTagLogic.shows(isDemo: state.isDemo) { ProNote(text: ProTagLogic.history) }
                 controls
                 if onlyTrips {
-                    RoadTripsList(list: roadTrips.list, failed: roadTrips.failed, cut: roadTrips.cut, when: month.inPhrase(calendar: calendar), calendar: calendar,
-                                  onOpen: { openTrip = $0 }, onNew: state.ownTripsOn ? { makingTrip = true } : nil) { Task { await loadRoadTrips(force: true) } }
+                    RoadTripsList(list: shownTrips, failed: tripsAreRead && roadTrips.failed, cut: roadTrips.cut, when: month.inPhrase(calendar: calendar), calendar: calendar,
+                                  onOpen: { openTrip = $0 }, onNew: state.ownTripsOn && vehicleID != nil ? { makingTrip = true } : nil) { Task { await loadRoadTrips(force: true) } }
                 } else {
                     status
                 }
@@ -265,8 +268,10 @@ struct ActivityView: View {
 
     private func loadRoadTrips(force: Bool = false) async {
         guard showsRoadTrips else { return }
-        if vehicles.isEmpty { vehicles = (try? await state.client.vehicles()) ?? [] }
-        guard let id = vehicleID else { return }
+        if vehicles.isEmpty {
+            do { vehicles = try await state.client.vehicles() } catch { return roadTrips.noVehicle(period: month, error: error) }
+        }
+        guard let id = vehicleID else { return roadTrips.noVehicle(period: month) }
         await roadTrips.load(source: state.client, vehicleID: id, period: month, force: force, calendar: calendar)
     }
 

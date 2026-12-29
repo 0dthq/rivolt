@@ -82,6 +82,20 @@ test("a trip is made from the days between two dates, without what doesn't belon
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Two days north");
   expect(await page.evaluate(() => window.scrollY)).toBe(0); // Save is under a long list: the trip opens at its top
   expect(calls).toEqual([{ method: "POST", path: "/api/ledger/trips", body: { title: "Two days north", drive_ids: ["d1", "d2", "d3"], charge_ids: ["f1", "f2", "c1"] } }]);
+  await page.getByRole("link", { name: "Back to Activity" }).click();
+  await expect(page).toHaveURL(/\/activity\?f=trips$/);
+});
+
+test("a trip opened from Trips leads back there after a change, and after one given up", async ({ page }) => {
+  await setup(page);
+  for (const button of ["Cancel", "Save trip"]) {
+    await page.goto("/activity?f=trips");
+    await page.getByTestId("road-trips").getByRole("link").first().click();
+    await page.getByTestId("trip-edit").click();
+    await page.getByRole(button === "Cancel" ? "link" : "button", { name: button }).click();
+    await page.getByRole("link", { name: "Back to Activity" }).click();
+    await expect(page).toHaveURL(/\/activity\?f=trips$/);
+  }
 });
 
 test("before any days are chosen the latest days are listed, and a trip can be made from them", async ({ page }) => {
