@@ -84,12 +84,12 @@ function Tracker({ vehicleID }: { vehicleID: string }) {
         </p>
       )}
 
-      <Part title="Appointments" part="visits" state={d.visits_state} kept={kept("visits")} count={open.length} empty="No open visits.">
+      <Part title="Appointments" part="visits" what="your appointments" state={d.visits_state} kept={kept("visits")} count={open.length} empty="No open visits.">
         {open.map((v, i) => (
           <Row key={i} title={visitTitle(v)} lines={visitLines(v, tz)} />
         ))}
       </Part>
-      <Part title="Open requests" part="requests" state={d.requests_state} kept={kept("requests")} count={d.requests.length} empty="No open requests.">
+      <Part title="Open requests" part="requests" what="your open requests" state={d.requests_state} kept={kept("requests")} count={d.requests.length} empty="No open requests.">
         {d.requests.map((r, i) => (
           <Row key={i} title={r.title || "Service request"} lines={[requestLine(r, tz)]} />
         ))}
@@ -104,19 +104,19 @@ function Tracker({ vehicleID }: { vehicleID: string }) {
         </Card>
       )}
 
-      <Part title="Warranty" part="warranty" state={d.warranty_state} kept={kept("warranty")} count={d.warranty.length} empty="Rivian listed no warranties.">
+      <Part title="Warranty" part="warranty" what="your warranty" state={d.warranty_state} kept={kept("warranty")} count={d.warranty.length} empty="Rivian listed no warranties.">
         {d.warranty.map((w, i) => {
           const t = warrantyText(w, odometerMi, distanceUnit, new Date());
           return <Row key={i} title={w.name} lines={[t.left, t.ends]} />;
         })}
       </Part>
-      <Part title="Maintenance due" part="maintenance" state={d.maintenance_state} kept={kept("maintenance")} count={d.maintenance.length} empty="Rivian lists nothing as due.">
+      <Part title="Maintenance due" part="maintenance" what="maintenance" state={d.maintenance_state} kept={kept("maintenance")} count={d.maintenance.length} empty="Rivian lists nothing as due.">
         {d.maintenance.map((m, i) => (
           <Row key={i} title={m.description} lines={[]} />
         ))}
       </Part>
       {past.length > 0 && (
-        <Part title="Past visits" part="past" state="ok" count={past.length} empty="">
+        <Part title="Past visits" part="past" what="past visits" state="ok" count={past.length} empty="">
           {past.slice(0, MAX_PAST).map((v, i) => (
             <Row key={i} title={visitTitle(v)} lines={visitLines(v, tz)} />
           ))}
@@ -130,9 +130,9 @@ function Tracker({ vehicleID }: { vehicleID: string }) {
   );
 }
 
-type PartProps = { title: string; part: string; state: PartState; kept?: string; count: number; empty: string; children: ReactNode };
-function Part({ title, part, state, kept, count, empty, children }: PartProps) {
-  const note = partNote(state, count, empty);
+type PartProps = { title: string; part: string; what: string; state: PartState; kept?: string; count: number; empty: string; children: ReactNode };
+function Part({ title, part, what, state, kept, count, empty, children }: PartProps) {
+  const note = partNote(state, count, empty, what);
   return (
     <Card title={title}>
       <div data-service-part={part}>

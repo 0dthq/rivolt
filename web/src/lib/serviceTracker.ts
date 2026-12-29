@@ -41,10 +41,10 @@ export type ServiceTracker = {
   since_failed?: boolean;
 };
 
-// What a part says when there is nothing to list, or null when there is.
-export function partNote(state: PartState, count: number, empty: string): string | null {
+// What a part says when there is nothing to list, or null when there is. what names the part to the reader.
+export function partNote(state: PartState, count: number, empty: string, what: string): string | null {
   if (state === "refused") return "Rivian didn't share this with your account.";
-  if (state !== "ok") return "This part didn't load. Refresh to try again.";
+  if (state !== "ok") return `No answer from Rivian for ${what}. Refresh to try again.`;
   return count === 0 ? empty : null;
 }
 
@@ -85,7 +85,7 @@ export function visitLines(v: ServiceVisit, tz: string): string[] {
   if (VISIT_STATUS[v.status]) out.push(VISIT_STATUS[v.status]);
   if (v.estimate_state === "ok") out.push(v.estimate_total != null && v.currency ? `Estimate total: ${formatMoney(v.estimate_total, v.currency)}` : "No estimate total yet");
   else if (v.estimate_state === "refused") out.push("Rivian didn't share the estimate with your account");
-  else if (v.estimate_state === "failed") out.push("The estimate didn't load");
+  else if (v.estimate_state === "failed") out.push("No answer from Rivian for the estimate");
   return out;
 }
 
