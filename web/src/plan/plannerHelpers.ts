@@ -1,6 +1,7 @@
 import { ApiError, isReconnecting, type FromPosition, type SavedTripInputs, type TripPlanMultidayDay, type TripPlanMultidayResponse } from "../lib/api";
 import { formatAgo } from "../lib/nowState";
 import { routePrefsWire, type RoutePrefs } from "./routePrefs";
+import { wallMs, wallOf, type DepartureClock } from "./zones";
 
 // Selection is what the form actually plans against. lat/lon are
 // resolved (search result, preset, or current vehicle position);
@@ -132,6 +133,8 @@ export function collectInputs(s: {
   driveMode: DriveMode;
   hasAdapter: boolean;
   departureAt: string;
+  departureClock: DepartureClock;
+  startZone?: string;
   routePrefs?: RoutePrefs;
 }): SavedTripInputs {
   const hasOvernight = s.overnightFlags.some(Boolean);
@@ -143,7 +146,14 @@ export function collectInputs(s: {
     starting_soc: s.startingSoc,
     drive_mode: s.driveMode,
     has_adapter: s.hasAdapter,
-    departure_at: s.departureAt,
+    // An installed app reads departure_at on the phone's clock: it keeps naming the same moment there.
+    ...(s.departureClock === "start" && s.departureAt
+      ? {
+          departure_at: s.startZone ? wallOf(wallMs(s.departureAt, s.startZone), undefined) : s.departureAt,
+          departure_local: s.departureAt,
+          ...(s.startZone ? { departure_tz: s.startZone } : {}),
+        }
+      : { departure_at: s.departureAt }),
     ...(s.routePrefs && routePrefsWire(s.routePrefs) ? { route_preferences: routePrefsWire(s.routePrefs) } : {}),
     // Only persist multi-day fields when actually used — single-day
     // saves stay byte-compatible with the pre-multi-day schema.
@@ -247,11 +257,14 @@ export function totalsOf(days: TripPlanMultidayDay[]): TripPlanMultidayResponse[
   return sum;
 }
 
-// nextLocalOccurrence gives the next moment the browser's clock shows `time` ("HH:MM"), as a datetime-local string: today, or tomorrow
-// when that time is not still to come. The same rule as the server's leave-by time after an overnight (tripmultiday nextDeparture).
-export function nextLocalOccurrence(time: string, now: Date = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const passed = time <= `${pad(now.getHours())}:${pad(now.getMinutes())}`;
-  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (passed ? 1 : 0));
-  return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}T${time}`;
+// nextLocalOccurrence gives the next moment the clock in `zone` (the browser's when omitted) shows `time` ("HH:MM"), as a datetime-local string:
+// today, or tomorrow when that time is not still to come. The same rule as the server's leave-by time after an overnight (tripmultiday nextDeparture).
+export function nextLocalOccurrence(time: string, now: Date = new Date(), zone?: string): string {
+  const [today, clock] = wallOf(now.getTime(), zone).split("T");
+  return `${time <= clock ? nextDay(today) : today}T${time}`;
+}
+
+// nextDay is the calendar day after a "2027-01-20".
+export function nextDay(date: string): string {
+  return new Date(Date.parse(`${date}T00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 }
