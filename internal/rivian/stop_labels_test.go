@@ -104,19 +104,3 @@ func TestLabelStopsWireNames(t *testing.T) {
 		t.Errorf("unlabelled plan grew keys: %s", plain)
 	}
 }
-
-// Each served stop says the zone it is in, so a time there is shown on the clock there.
-func TestLabelStopsNamesEachStopsZone(t *testing.T) {
-	plan := &TripPlan{Routes: []TripRoute{{Waypoints: []PlannedWaypoint{
-		{WaypointType: "origin", Latitude: 35.47, Longitude: -97.52},
-		{Latitude: 35.17, Longitude: -103.72},
-		{WaypointType: "destination", Latitude: 0, Longitude: -140},
-	}}}}
-	w := LabelStops(plan, nil, false).Routes[0].Waypoints
-	if w[0].Zone != "America/Chicago" || w[1].Zone != "America/Denver" {
-		t.Fatalf("zones = %q, %q", w[0].Zone, w[1].Zone)
-	}
-	if plan.Routes[0].Waypoints[1].Zone != "" {
-		t.Fatal("the planner's own plan was changed")
-	}
-}

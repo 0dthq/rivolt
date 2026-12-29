@@ -54,8 +54,10 @@ for (const v of [
     const ctx = await browser.newContext({ viewport: v.vp, timezoneId: "America/Chicago" });
     const page = await ctx.newPage();
     await stubApi(page, { designPreview: ["plan_v2"] });
+    const asked: string[] = [];
     await page.route("**/api/trips/zones", (r) => {
       const lons = (r.request().postDataJSON() as { points: { lon: number }[] }).points.map((p) => String(p.lon));
+      asked.push(...lons);
       return v.sent && lons.includes("-103.72") ? r.fulfill({ status: 429, json: { error: "x" } }) : r.fulfill({ json: { zones: lons.map((l) => ZONES[l] ?? "") } });
     });
     const named = { ...BODY, days: BODY.days.map((d) => ({ ...d, plan: { ...d.plan, Routes: [{ ...route, Waypoints: route.Waypoints.map((w) => ({ ...w, Zone: ZONES[String(w.Longitude)] })) }] } })) };
@@ -80,6 +82,7 @@ for (const v of [
     await expect(card).toContainText(/1 stop · \d+ min or more/);
     await expect(page.getByText("109 min or more")).toBeVisible();
     await expect(card.locator("[data-low-point]")).toContainText("with only 14%");
+    if (v.sent) expect(asked).not.toContain("-103.72"); // the plan named the stop's zone
     await card.screenshot({ path: path.join(SHOTS, `multiday-times-${v.n}.png`) });
     await ctx.close();
   });

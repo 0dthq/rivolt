@@ -1,10 +1,6 @@
 package rivian
 
-import (
-	"strings"
-
-	"github.com/apohor/rivolt/internal/zonelookup"
-)
+import "strings"
 
 // Where a returned stop came from. The planner's response lists origin, destination and its own charging picks; a via the user asked for
 // is told apart from a pick by where it is, because only coordinates go upstream (buildPlanTrip2Query), never a type or an entity id.
@@ -39,7 +35,6 @@ func LabelStops(plan *TripPlan, vias []ViaPoint, overnightEnd bool) *TripPlan {
 		last := len(r.Waypoints) - 1
 		for j := range r.Waypoints {
 			w := &r.Waypoints[j]
-			w.Zone = zonelookup.For(w.Latitude, w.Longitude)
 			t := strings.ToLower(w.WaypointType)
 			switch {
 			case t == "origin" || (t == "" && j == 0):
