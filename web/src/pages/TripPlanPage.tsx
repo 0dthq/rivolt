@@ -130,14 +130,15 @@ export default function TripPlanPage() {
     };
   }, [resultKey, planTab, v2]);
   // A turned phone: the browser keeps the scroll position, but the map's place on the page has moved. A page that rested on the map rests on it again;
-  // one scrolled elsewhere is left alone.
+  // one scrolled elsewhere is left alone, and so is one with its form open.
   useEffect(() => {
-    let width = window.innerWidth;
+    const wide = () => document.documentElement.clientWidth; // not innerWidth: a pinch zoom changes that in iPhone Safari
+    let width = wide();
     let resting = false;
     let t = 0;
     let edited = 0;
     const onScroll = () => {
-      if (t || window.innerWidth !== width) return; // the browser's own move on the turn
+      if (t || wide() !== width) return; // the browser's own move on the turn
       const top = restScroll(v2);
       resting = top !== null && Math.abs(window.scrollY - top) <= 2;
     };
@@ -150,11 +151,11 @@ export default function TripPlanPage() {
       edited = window.setTimeout(onScroll, 100);
     };
     const onResize = () => {
-      if (window.innerWidth === width) return;
-      width = window.innerWidth;
+      if (wide() === width) return;
+      width = wide();
       window.clearTimeout(t);
       t = 0;
-      if (!resting || width >= 1024) return;
+      if (!resting || window.innerWidth >= 1024 || !document.querySelector("[data-plan-bar][data-collapsed='true']")) return;
       t = window.setTimeout(() => {
         t = 0;
         window.scrollTo({ top: restScroll(v2) ?? window.scrollY, behavior: "auto" });

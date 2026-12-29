@@ -510,12 +510,21 @@ test("@webkit phone: a phone turned while Edit is open stays at the form, and re
     expect(await y()).toBeLessThanOrEqual(open + 60);
     await turn(up);
     expect(await y()).toBeLessThanOrEqual(open + 60);
-    await page.evaluate((top) => window.scrollTo(0, top), rest);
+    // Scrolled down to the map with the form open: the page is not moved there either (counted, as Chromium shifts by itself to keep the content in place).
+    await page.locator("[data-plan-area='map']").evaluate((e) => window.scrollTo(0, Math.round(e.getBoundingClientRect().top + scrollY - document.querySelector("header.sticky")!.getBoundingClientRect().height - 8)));
+    await page.waitForTimeout(300);
+    await page.evaluate(() => { const w = window as unknown as { moved: number }; w.moved = 0; const real = window.scrollTo.bind(window); window.scrollTo = ((o: ScrollToOptions) => { w.moved++; real(o); }) as typeof window.scrollTo; });
+    await turn({ width: 375, height: 659 });
+    await turn(up);
+    const moved = () => page.evaluate(() => (window as unknown as { moved: number }).moved);
+    expect(await moved()).toBe(0);
+    await page.evaluate((top) => document.documentElement.scrollTo(0, top), rest);
     await page.waitForTimeout(100);
     await edit.click(); // closed at the resting place, again without a scroll
     await page.waitForTimeout(600);
     await turn(flat);
     await turn(up);
     expect(await y()).toBe(rest);
+    expect(await moved()).toBeGreaterThan(0);
   });
 });
