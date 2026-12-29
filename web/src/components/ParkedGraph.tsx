@@ -82,7 +82,7 @@ function useTextScale(): number {
   return (typeof document !== "undefined" ? parseFloat(getComputedStyle(document.documentElement).fontSize) || 16 : 16) / 16;
 }
 
-export function ParkedGraph({ series, unit, nowPct, old = false }: { series: ParkedSeries; unit: "mi" | "km"; nowPct: number | null; old?: boolean }) {
+export function ParkedGraph({ series, unit, nowPct, oldAt = null }: { series: ParkedSeries; unit: "mi" | "km"; nowPct: number | null; oldAt?: number | null }) {
   const [ref, { w, h }] = useBox();
   const light = useIsLight();
   const ink = useSoftInk();
@@ -140,8 +140,10 @@ export function ParkedGraph({ series, unit, nowPct, old = false }: { series: Par
   // Near the right edge (a short parked stretch) the pill ends at the card edge instead of being left out; the marker line still points at the time.
   const pillEnd = parkedX != null && parkedX + pillW / 2 > w - PAD.r;
   const pill = parkedX != null ? parkedLabel : null;
-  const showMid = w >= 240 * scale;
-  const ariaLabel = `Battery while parked, ${Math.round(start.soc)}% ${sinceIn != null ? `at ${clock(sinceIn)}` : "24 hours ago"} to ${Math.round(last.soc)}% ${old ? "last known" : "now"}, ${change.value.replace("−", "minus ")} ${change.since}, ${series.sleeps.length} ${series.sleeps.length === 1 ? "sleep" : "sleeps"}, ${series.wakes.length} ${series.wakes.length === 1 ? "wake-up" : "wake-ups"}`;
+  // An old reading's edge names its time, where that time stands on the axis (left out before the labels at the left).
+  const oldX = oldAt != null ? Math.min(sx(oldAt), w - PAD.r) : null;
+  const showMid = w >= 240 * scale && (oldX == null || oldX - 70 * scale > (PAD.l + w - PAD.r) / 2 + 20);
+  const ariaLabel = `Battery while parked, ${Math.round(start.soc)}% ${sinceIn != null ? `at ${clock(sinceIn)}` : "24 hours ago"} to ${Math.round(last.soc)}% ${oldAt != null ? "last known" : "now"}, ${change.value.replace("−", "minus ")} ${change.since}, ${series.sleeps.length} ${series.sleeps.length === 1 ? "sleep" : "sleeps"}, ${series.wakes.length} ${series.wakes.length === 1 ? "wake-up" : "wake-ups"}`;
 
   return (
     <div data-testid="now-parked-graph" className="flex min-w-0 flex-col min-[900px]:h-full">
@@ -223,14 +225,16 @@ export function ParkedGraph({ series, unit, nowPct, old = false }: { series: Par
                 12 h
               </text>
             )}
-            <text x={w - PAD.r} y={h - 6} textAnchor="end" className="fill-neutral-500 text-xs">
-              {old ? clock(t1) : "now"}
-            </text>
+            {(oldX == null || oldX - 60 * scale > PAD.l + 60) && (
+              <text x={oldX ?? w - PAD.r} y={h - 6} textAnchor="end" className="fill-neutral-500 text-xs">
+                {oldAt != null ? clock(oldAt) : "now"}
+              </text>
+            )}
           </svg>
         )}
       </div>
       <TilesRow figures={text.figures} />
-      {text.projection && !old && (
+      {text.projection && oldAt == null && (
         <p data-testid="now-parked-projection" className="mt-3 flex items-start gap-2 text-sm text-neutral-400">
           <i aria-hidden className="mt-2 inline-block h-0.5 w-3.5 shrink-0 rounded" style={{ background: ink.line, opacity: 0.6 }} />
           {text.projection}

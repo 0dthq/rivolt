@@ -1,3 +1,4 @@
+import { hadDestination, rememberDestination } from "../lib/nowCardSize";
 import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { backend, DETAIL_SAMPLE_LIMIT, type Sample } from "../lib/api";
@@ -76,16 +77,6 @@ export function useDriveSeriesState(vehicleId: string, enabled: boolean, started
 // Where the truck's own navigation is taking it (the endpoint's own answer: a 404 is off and nothing is shown, a 204 no trip). Read while the
 // drive is on screen and nothing is kept after. `known` is false until it has answered, and when the read is off or failed: the card then
 // says nothing about a destination.
-// Whether the truck had a destination at the last answer (only that, never the place): the next visit keeps the way line's room.
-const HAD_KEY = "rivolt.now.hadDestination.";
-const hadDestination = (id: string) => {
-  try {
-    return localStorage.getItem(HAD_KEY + id) === "1";
-  } catch {
-    return false;
-  }
-};
-
 export function useDriveDestination(vehicleId: string, enabled: boolean): { destination: LiveDestination | null; known: boolean; expected: boolean } {
   const q = useQuery<LiveDestination | null | "off">({
     queryKey: ["live-destination", vehicleId],
@@ -101,13 +92,9 @@ export function useDriveDestination(vehicleId: string, enabled: boolean): { dest
   const has = answered ? !!q.data : null;
   useEffect(() => {
     if (has == null) return;
-    try {
-      localStorage.setItem(HAD_KEY + vehicleId, has ? "1" : "0");
-    } catch {
-      /* a full or blocked storage only costs the kept room */
-    }
+    rememberDestination(vehicleId, has);
   }, [has, vehicleId]);
-  return { destination: answered && q.data ? (q.data as LiveDestination) : null, known: answered, expected: enabled && q.data === undefined && !q.isError && hadDestination(vehicleId) };
+  return { destination: answered && q.data ? (q.data as LiveDestination) : null, known: answered, expected: q.data === undefined && !q.isError && hadDestination(vehicleId) };
 }
 
 // The way to the truck's destination, by the clock: driven part solid to where the truck is, the rest dotted to a ring at the end.

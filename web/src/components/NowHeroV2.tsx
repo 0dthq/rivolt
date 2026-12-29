@@ -171,7 +171,7 @@ export default function NowHeroV2({
       data-testid="now-pill"
       data-now-chip
       className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm ${
-        pillTone === "live" || charging
+        pillTone === "live" || (charging && !view.stale)
           ? "border-emerald-500/40 text-emerald-300"
           : pillTone === "warn"
             ? "border-amber-500/40 text-amber-300"
@@ -284,7 +284,7 @@ export default function NowHeroV2({
         data-now-soft="true"
         data-ui-hero="true"
         data-live={!live ? undefined : charging ? "charging" : driving ? "driving" : undefined}
-        className={`relative rounded-2xl border bg-neutral-900/60 p-5 ${critical ? "border-rose-500/50" : charging ? "border-emerald-500/30" : "border-neutral-800"}`}
+        className={`relative rounded-2xl border bg-neutral-900/60 p-5 ${critical ? "border-rose-500/50" : charging && !view.stale ? "border-emerald-500/30" : "border-neutral-800"}`}
       >
         <div className="pointer-events-none relative z-10 mb-3 flex items-center justify-between gap-3 max-[359px]:gap-2 [&_[data-now-chip]]:min-w-0 max-[430px]:[&_[data-now-chip]]:px-2.5 max-[430px]:[&_[data-now-chip]]:text-xs">
           {chipEl}
@@ -364,7 +364,7 @@ export default function NowHeroV2({
       data-now-tidy="true"
       data-ui-hero="true"
       data-live={charging ? "charging" : view.kind === "driving" ? "driving" : undefined}
-      className={`relative rounded-2xl border bg-neutral-900/60 p-5 ${critical ? "border-rose-500/50" : charging ? "border-emerald-500/30" : "border-neutral-800"}`}
+      className={`relative rounded-2xl border bg-neutral-900/60 p-5 ${critical ? "border-rose-500/50" : charging && !view.stale ? "border-emerald-500/30" : "border-neutral-800"}`}
     >
       {/* The one status line: the state and since when, with the Live button on the same row. */}
       <div className="pointer-events-none relative z-10 mb-4 flex items-center justify-between gap-3 max-[359px]:gap-2 [&_[data-now-chip]]:min-w-0 max-[359px]:[&_[data-now-chip]]:px-2.5 max-[359px]:[&_[data-now-chip]]:text-xs">

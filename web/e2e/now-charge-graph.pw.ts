@@ -167,12 +167,15 @@ test("a paused charge (no power) keeps the layout and draws the graph @webkit", 
 });
 
 // How old the reading is never changes the layout: it says how old, and drops what claims "now".
-for (const [name, min] of [["stale", 5], ["offline", 60]] as const) {
+for (const [name, min, chip, line] of [["stale", 5, /Last seen 5 min ago/, null], ["offline", 60, /Offline/, /Last contact .* ago/]] as const) {
   test(`a ${name} charge keeps the new card, says how old it is and no power or finish time @webkit`, async ({ page }) => {
     await stubApi(page, { scenario: "charging", nowEndpoint: true, chargeCase: CASES.ac });
     await page.clock.setFixedTime(e2eNow() + min * 60_000);
     await page.goto("/");
-    await expect(page.getByTestId("now-pill")).toContainText(/Last seen .* ago/);
+    await expect(page.getByTestId("now-pill")).toContainText(chip);
+    // The age is said once: by the chip, else by the card's last line.
+    if (line) await expect(page.getByTestId("now-freshness")).toContainText(line);
+    else await expect(page.locator("[data-now-v2]")).not.toContainText(/Updated .* ago/);
     await expect(page.getByTestId("now-answer")).toContainText("Range");
     await expect(page.getByTestId("now-answer")).not.toContainText("Reaches");
     await expect(page.getByTestId("now-charge-graph")).toBeVisible();

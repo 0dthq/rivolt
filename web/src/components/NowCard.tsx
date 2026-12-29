@@ -33,7 +33,7 @@ import { useDesignPreview } from "../lib/config";
 import { inDemo } from "../lib/demo";
 import { cabinValue, comfortParts } from "../lib/comfort";
 import { otaNowLine, otaStepFromState } from "../lib/truckHealth";
-import { cardHeight, cardKind, placeholderHeight, rememberCardHeight } from "../lib/nowCardSize";
+import { cardHeight, cardKind, placeholderHeight, rememberCardHeight, hadDestination } from "../lib/nowCardSize";
 import { formatDistance, usePreferences, type DistanceUnit } from "../lib/preferences";
 
 // The Now card (ux-slice-spec §3): one state-driven hero for the
@@ -204,10 +204,13 @@ export default function NowCard({
     });
   }, [state, nowMs, tracker, openCharge, server, packKwh, homeQ.data, chargingQ.data]);
 
+  // An old reading keeps the layout of what the truck was doing (lib/nowState shapeView).
+  const old = view != null && isOld(view);
+  const shape = view != null ? shapeView(view) : null;
   const driveQ = useQuery({
     queryKey: ["rivian", "live-drive", vehicleID],
     queryFn: () => backend.liveDrive(vehicleID),
-    enabled: view?.kind === "driving",
+    enabled: shape?.kind === "driving",
     refetchInterval: 15_000,
     retry: 0,
   });
@@ -223,8 +226,6 @@ export default function NowCard({
 
   // Design "now_parked_graph": the last 24 hours of the battery on a parked, plugged or asleep truck, with the sleeps and
   // wake-ups. Without a line to draw (parked a few minutes, no data, an older server) the card is as it was.
-  const old = view != null && isOld(view);
-  const shape = view != null ? shapeView(view) : null;
   const parkedKind = shape != null && (shape.kind === "parked" || shape.kind === "plugged" || shape.kind === "asleep");
   const parkedKindOn = useDesignPreview("now_parked_graph") && parkedKind;
   const { series: parkedSeries, pending: parkedPending, waiting: parkedWaiting, fresh: parkedFresh } = useParkedSeries(vehicleID, parkedKindOn, state?.odometer_km, state?.battery_level_pct);
@@ -389,6 +390,10 @@ export default function NowCard({
     />
   );
 
+  const chipText = nowChip(chipView ?? view, chipAsleepSince, pill.text, { charger: chargerLabel(view.chargeFlavor, !!sessionQ.data?.is_rivian_charger), unit: distanceUnit });
+  // The chip says the age of an old reading ("Last seen 14 min ago"); when it does not ("Offline", asleep), the last line does.
+  const oldLine = old ? freshnessLine(view, !chipText.includes(" ago")) : "";
+
   const alertList = alerts.map((a) => {
         const cls =
           a.tone === "rose"
@@ -416,15 +421,15 @@ export default function NowCard({
         images={images}
         model={model}
         stateSlot={showSlot ? slotNode : null}
-        chip={nowChip(chipView ?? view, chipAsleepSince, pill.text, { charger: chargerLabel(view.chargeFlavor, !!sessionQ.data?.is_rivian_charger), unit: distanceUnit })}
+        chip={chipText}
         holdHeight={holdHeight}
         holdPending={parkedPending || (driveGraphOn && (drivePending || driveQ.isPending))}
         soft={answerFirst}
-        between={soft ? <ChargePowerRow powerKw={shape.powerKw} /> : way ?? (driveDest.expected ? <div aria-hidden className="h-[34px]" /> : null)}
+        between={soft ? <ChargePowerRow powerKw={shape.powerKw} /> : way ?? (driveGraphOn && (old ? hadDestination(vehicleID) : driveDest.expected) ? <div aria-hidden className="h-[34px]" /> : null)}
         destination={driveDest}
         parkedChange={parkedSeries ? parkedSummary(parkedSeries, view.soc > 0 ? view.soc : null) : null}
         placeRow={parkedMapGone && !!parkedPlace && !!fix}
-        graph={soft ? <NowChargeGraph nowMs={nowMs} nowPct={view.soc} targetPct={view.limitPct} etaHours={shape.etaHours} tempUnit={temperatureUnit} old={old} /> : parkedSeries ? <ParkedGraph series={parkedSeries} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} old={old} /> : parkedPending ? <ParkedGraphPlaceholder /> : driveFrame ? <DriveGraph series={driveSeries} startedMs={driveStartedMs} nowMs={nowMs} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} note={legendNote(old ? undefined : state.gear, state.drive_mode)} startNamed={way != null} old={old} /> : null}
+        graph={soft ? <NowChargeGraph nowMs={nowMs} nowPct={view.soc} targetPct={view.limitPct} etaHours={shape.etaHours} tempUnit={temperatureUnit} old={old} /> : parkedSeries ? <ParkedGraph series={parkedSeries} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} oldAt={old ? view.lastContactMs : null} /> : parkedPending ? <ParkedGraphPlaceholder /> : driveFrame ? <DriveGraph series={driveSeries} startedMs={driveStartedMs} nowMs={nowMs} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} note={legendNote(old ? undefined : state.gear, state.drive_mode)} startNamed={way != null} old={old} /> : null}
         parkedRows={parkedSeries ? <ParkedRows series={parkedSeries} unit={distanceUnit} /> : null}
         nowMs={nowMs}
         // The graph's figures say the time asleep today.
@@ -463,9 +468,9 @@ export default function NowCard({
         }
         // Only when the picture is old; a live truck's chip already says the state and since when.
         footer={
-          old && freshnessLine(view, false) ? (
+          oldLine ? (
             <p data-testid="now-freshness" className="pointer-events-none relative mt-3 text-xs text-neutral-500">
-              {freshnessLine(view, false)}
+              {oldLine}
             </p>
           ) : null
         }
