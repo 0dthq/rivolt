@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ensureConfig } from "../lib/config";
 import { MAP_BOX, paintReceipt, receiptBlob } from "../lib/receiptCard";
-import { usePictureFonts } from "../lib/pictureFonts";
+import { PREVIEW_CANVAS, usePictureFonts } from "../lib/pictureFonts";
 import { receiptText, type ReceiptModel } from "../lib/tripReceipt";
 import { renderShareBasemap, type Basemap } from "../map/shareBasemap";
 
@@ -118,7 +118,7 @@ export function ReceiptSheet({ model, says, file, error = null, refused = false,
         {error ? (
           <p role="alert" className="text-sm text-amber-300" data-testid="trip-receipt-error">{error}</p>
         ) : (
-          <canvas ref={canvas} role="img" aria-label={model ? `Preview of the trip receipt. ${receiptText(model).replace(/\n/g, ". ")}` : "Preview of the trip receipt"} data-testid="trip-receipt-canvas" className="w-full rounded-lg border border-neutral-800" style={{ aspectRatio: "1080 / 1500" }} />
+          <canvas ref={canvas} role="img" aria-label={model ? `Preview of the trip receipt. ${receiptText(model).replace(/\n/g, ". ")}` : "Preview of the trip receipt"} data-testid="trip-receipt-canvas" className="w-full rounded-lg border border-neutral-800" style={{ ...PREVIEW_CANVAS, aspectRatio: "1080 / 1500" }} />
         )}
         {!choicesFirst && choices}
         {!refused && (

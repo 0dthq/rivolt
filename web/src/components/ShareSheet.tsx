@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { loadPictureFonts, usePictureFonts } from "../lib/pictureFonts";
+import { loadPictureFonts, PREVIEW_CANVAS, usePictureFonts } from "../lib/pictureFonts";
 import { paintShareCard, shareCardBlob, shareMapBand, type ShareCardModel } from "../lib/shareCard";
 import { renderShareBasemap, type Basemap } from "../map/shareBasemap";
 import { ensureConfig } from "../lib/config";
@@ -151,7 +151,7 @@ export function ShareSheet({
         <h2 id="share-sheet-title" className="text-base font-semibold text-neutral-100">
           Share a card
         </h2>
-        <canvas ref={canvas} role="img" aria-label="Preview of the card" className="aspect-square w-full rounded-lg border border-neutral-800" />
+        <canvas ref={canvas} role="img" aria-label="Preview of the card" style={PREVIEW_CANVAS} className="aspect-square w-full rounded-lg border border-neutral-800" />
         {withCostToggle && (
           <label className="flex items-start gap-2 text-sm text-neutral-200">
             <input type="checkbox" className="mt-1 accent-emerald-500" checked={includeCost} onChange={(e) => setIncludeCost(e.target.checked)} />

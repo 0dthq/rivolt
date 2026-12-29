@@ -36,5 +36,7 @@ describe("loadPictureFonts", () => {
     const p = loadPictureFonts("receipt");
     await vi.advanceTimersByTimeAsync(5000);
     await expect(p).resolves.toBeUndefined();
+    // Not waited for a second time.
+    await expect(loadPictureFonts("receipt")).resolves.toBeUndefined();
   });
 });

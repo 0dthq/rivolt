@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { allTime, stubApi } from "./stub";
 
@@ -23,6 +24,7 @@ async function shareMonth(page: Page) {
   await page.getByRole("button", { name: "Share statement" }).click();
   const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("dialog").getByRole("button", { name: "Save image" }).click()]);
   expect(file.suggestedFilename()).toMatch(/\.png$/);
+  return fs.readFileSync(await file.path()).toString("base64");
 }
 
 test("no text of a shared picture is drawn before our fonts are loaded @webkit", async ({ page }) => {
@@ -42,4 +44,24 @@ test("without our fonts the picture is still made @webkit", async ({ page }) => 
   await page.route(/\.woff2/, (r) => r.abort());
   await shareMonth(page);
   expect((await texts(page)).length).toBeGreaterThan(3);
+});
+
+test("the saved picture is the one in the preview @webkit", async ({ page }) => {
+  const saved = await shareMonth(page);
+  // Compared as pixels: the page's own font features used to make the preview's figures wider than the file's.
+  const differ = await page.evaluate(async (png) => {
+    const preview = document.querySelector<HTMLCanvasElement>("[role=dialog] canvas")!;
+    const img = new Image();
+    img.src = `data:image/png;base64,${png}`;
+    await img.decode();
+    const c = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height });
+    const g = c.getContext("2d")!;
+    g.drawImage(img, 0, 0);
+    const a = g.getImageData(0, 0, c.width, c.height).data;
+    const b = preview.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+    let n = preview.width === c.width && preview.height === c.height ? 0 : 1;
+    for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 8) n++;
+    return n;
+  }, saved);
+  expect(differ).toBe(0);
 });
