@@ -64,7 +64,7 @@ struct TripPlanView: View {
             }
             // The tab stays alive once visited: read /me again each time it is shown and each time the app comes back, so an account that
             // bought Pro (here or on the web) gets the form without a restart.
-            .task(id: "\(tabActive)|\(scenePhase == .active)") { if tabActive, scenePhase == .active, !state.isDemo { _ = try? await state.readMe(); gateRead = true } }
+            .task(id: "\(tabActive)|\(scenePhase == .active)") { if tabActive, scenePhase == .active, !state.isDemo { _ = try? await state.readMe(); gateRead = true; await model.readSettingsNow(source: state.client) } }
             .task {
                 if state.isDemo { await demoTrips.load(source: state.client); return }
                 let vehicles = (try? await state.client.vehicles()) ?? []

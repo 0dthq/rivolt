@@ -279,6 +279,8 @@ final class SavedStopsTests: XCTestCase {
     func testSettingsTheFormDoesNotShowAreSaidAndCanBeLeftOut() async throws {
         let roads: JSONValue = .object(["avoid_tolls": .bool(true), "avoid_ferries": .bool(true), "avoid_highways": .bool(false)])
         let src = Planner(), (_, m) = try opened(inputs([diner], ["drive_mode": .string("DISTANCE"), "has_adapter": .bool(true), "route_preferences": roads, "later": .number(1)]))
+        XCTAssertEqual(m.savedSettings, "Planned as saved: avoiding tolls and ferries, Conserve drive mode.", "nothing about an adapter the person said nothing about")
+        await m.readSettingsNow(source: Now(prefs: .init(driveMode: "EVERYDAY", hasAdapter: false)))
         XCTAssertEqual(m.savedSettings, "Planned as saved: avoiding tolls and ferries, Conserve drive mode, with a Tesla NACS adapter.")
         m.destination = place("Elsewhere", 35, -90)
         await m.plan(source: src)
@@ -291,14 +293,50 @@ final class SavedStopsTests: XCTestCase {
         src.failure = nil
         await m.planWithoutSavedSettings(source: src)
         XCTAssertNil(m.savedSettings)
-        XCTAssertNil(src.asked.last?.driveMode)
-        XCTAssertNil(src.asked.last?.hasAdapter)
+        XCTAssertEqual(src.asked.last?.driveMode, "EVERYDAY", "the person's own")
+        XCTAssertEqual(src.asked.last?.hasAdapter, false)
         XCTAssertNil(src.asked.last?.routePreferences)
         let o = fields(m.savedInputs())
         XCTAssertNil(o["route_preferences"])
         XCTAssertEqual(o["later"], .number(1), "what this app doesn't know stays")
         let (_, plain) = try opened(inputs([], ["drive_mode": .string("EVERYDAY"), "has_adapter": .bool(false)]))
         XCTAssertNil(plain.savedSettings, "nothing to say about the ordinary ones")
+        await plain.readSettingsNow(source: Now(prefs: .init(driveMode: "DISTANCE", hasAdapter: true)))
+        XCTAssertEqual(plain.savedSettings, "Planned as saved: All-Purpose drive mode, without a Tesla NACS adapter.")
+        let (_, same) = try opened(inputs([], ["drive_mode": .string("DISTANCE"), "has_adapter": .bool(true)]))
+        await same.readSettingsNow(source: Now(prefs: .init(driveMode: "DISTANCE", hasAdapter: true)))
+        XCTAssertNil(same.savedSettings, "saved with what they have now")
+    }
+
+    /// A stop changed while an Update is on its way: the plan with it may come in before or after the save's answer.
+    func testAStopChangedWhileTheTripIsSavedLeavesTheRightOnesToAskAbout() async throws {
+        let museum = AlongCharger(lat: 40.5, lon: -100, name: "Museum")
+        for planLast in [true, false] {
+            let src = Planner(), list = SavedTripsModel(), saves = SlowSaves(), (_, m) = try opened(inputs([diner, lake]))
+            await m.removeVia(at: 0, source: src)
+            let sent = m.shown
+            if planLast {
+                let answer = SavedTrip(id: "a", name: "x", inputs: sent.savedInputs, plan: sent.savedPlan)
+                src.during = { m.saved(answer, for: sent) }
+                await m.addVia(museum, source: src)
+            } else {
+                saves.during = { await m.addVia(museum, source: src) }
+                await list.update(sent, on: m, source: saves)
+            }
+            XCTAssertEqual(names(m.shown.saved?.inputs), ["Lake"])
+            XCTAssertEqual(Set(m.vias.map(\.name)), ["Lake", "Museum"])
+            XCTAssertEqual(m.shown.losses, [])
+            m.destination = place("Example Destination, exactly", 41.001, -95)
+            await m.plan(source: src)
+            XCTAssertEqual(m.shown.losses, ["Lake"])
+        }
+        // Taken out while the save that has it is on its way: still their doing.
+        let src = Planner(), list = SavedTripsModel(), saves = SlowSaves(), (_, m) = try opened(inputs([diner, lake]))
+        await m.plan(source: src)
+        saves.during = { await m.removeVia(at: 0, source: src) }
+        await list.update(m.shown, on: m, source: saves)
+        XCTAssertEqual(names(m.shown.saved?.inputs), ["Diner", "Lake"])
+        XCTAssertEqual(m.shown.losses, [])
     }
 
     /// Saved with a clock time and no zone, starting where the clock isn't the phone's.
@@ -329,7 +367,6 @@ final class SavedStopsTests: XCTestCase {
         await m.removeVia(at: 0, source: src)
         await list.update(m.shown, on: m, source: saves)
         XCTAssertEqual(names(saves.put.last?.body.inputs), ["Lake"])
-        XCTAssertEqual(m.shown.inputs?.takenOut, [])
         XCTAssertEqual(m.shown.losses, [])
         m.destination = place("Example Destination, exactly", 41.001, -95)
         await m.plan(source: src)
@@ -637,6 +674,7 @@ final class SavedStopsTests: XCTestCase {
     }
 }
 
+private struct Now: PlannerPrefsSource { var prefs: PlannerPrefs; func plannerPrefs() async throws -> PlannerPrefs { prefs } }
 private struct NoPreview: WhatIfSource { func whatIf(_ body: WhatIfRequest) async throws -> WhatIfResponse { throw APIError.server(status: 404, message: "") } }
 
 /// Saves that keep what was sent. `during` runs once before an answer.
