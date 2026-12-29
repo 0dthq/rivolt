@@ -306,6 +306,20 @@ final class SavedStopsTests: XCTestCase {
         let (_, same) = try opened(inputs([], ["drive_mode": .string("DISTANCE"), "has_adapter": .bool(true)]))
         await same.readSettingsNow(source: Now(prefs: .init(driveMode: "DISTANCE", hasAdapter: true)))
         XCTAssertNil(same.savedSettings, "saved with what they have now")
+        // Never set, or no longer offered: All-Purpose.
+        for mode in ["", "SPORT"] {
+            let now = Now(prefs: .init(driveMode: mode, hasAdapter: nil))
+            let (_, usual) = try opened(inputs([], ["drive_mode": .string("EVERYDAY")]))
+            await usual.readSettingsNow(source: now)
+            XCTAssertNil(usual.savedSettings, mode)
+            let planner = Planner(), (_, other) = try opened(inputs([], ["drive_mode": .string("DISTANCE")]))
+            await other.readSettingsNow(source: now)
+            XCTAssertEqual(other.savedSettings, "Planned as saved: Conserve drive mode.", mode)
+            await other.planWithoutSavedSettings(source: planner)
+            XCTAssertNil(other.savedSettings, mode)
+            XCTAssertEqual(planner.asked.last?.driveMode, "EVERYDAY", mode)
+            XCTAssertEqual(fields(other.savedInputs())["drive_mode"], .string("EVERYDAY"), mode)
+        }
     }
 
     /// A stop changed while an Update is on its way: the plan with it may come in before or after the save's answer.

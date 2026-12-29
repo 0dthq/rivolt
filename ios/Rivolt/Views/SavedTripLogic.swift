@@ -103,6 +103,9 @@ enum SavedTripLogic {
             }
         }
 
+        /// The drive mode the person plans with: none set, or one that is no longer offered, is All-Purpose, as on the web.
+        private static func mode(_ now: PlannerPrefs?) -> String { now?.driveMode == "DISTANCE" ? "DISTANCE" : "EVERYDAY" }
+
         /// "Planned as saved: avoiding tolls, Conserve drive mode.", for the plan they shaped: only those that differ from what the person has now
         /// in the Trip planner settings (`now`; nil: not known). Nil when none does. An adapter is only compared with one the person has set.
         func words(now: PlannerPrefs?) -> String? {
@@ -111,7 +114,7 @@ enum SavedTripLogic {
                 let roads = [avoid.avoidTolls ? "tolls" : nil, avoid.avoidFerries ? "ferries" : nil, avoid.avoidHighways ? "highways" : nil].compactMap { $0 }
                 parts.append("avoiding \(roads.formatted(.list(type: .and)))")
             }
-            if let driveMode, driveMode != now?.driveMode ?? "EVERYDAY", let title = PlannerDefaultsForm.driveModes.first(where: { $0.value == driveMode })?.title { parts.append("\(title) drive mode") }
+            if let driveMode, driveMode != Self.mode(now), let title = PlannerDefaultsForm.driveModes.first(where: { $0.value == driveMode })?.title { parts.append("\(title) drive mode") }
             if let hasAdapter, let mine = now?.hasAdapter, hasAdapter != mine { parts.append("\(hasAdapter ? "with" : "without") a Tesla NACS adapter") }
             return parts.isEmpty ? nil : "Planned as saved: \(parts.joined(separator: ", "))."
         }
@@ -121,7 +124,7 @@ enum SavedTripLogic {
             var o = inputs
             let saved = Settings(inputs)
             if saved.avoid != nil { o["route_preferences"] = nil }
-            if let mode = saved.driveMode, mode != now?.driveMode ?? "EVERYDAY" { o["drive_mode"] = .string(now?.driveMode ?? "EVERYDAY") }
+            if let mode = saved.driveMode, mode != Self.mode(now) { o["drive_mode"] = .string(Self.mode(now)) }
             if saved.hasAdapter != nil, let mine = now?.hasAdapter { o["has_adapter"] = .bool(mine) }
             return o
         }
