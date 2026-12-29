@@ -44,6 +44,15 @@ export function WhichCharger({ charge }: { charge: Charge }) {
       done();
     },
   });
+  // "Probably at X": one tap for yes. The server guesses only where no listed charger is near.
+  const guesses = choices.data?.guesses ?? [];
+  const yes = useMutation({
+    mutationFn: (guess: string) => backend.nameCharger(charge.ID, { name: guess }),
+    onSuccess: (r) => {
+      setAfter({ id: r.charger_id, filled: 0, earlier: choices.data?.earlier ?? 0 });
+      done();
+    },
+  });
   // A settled network of the charge is offered in the form, where the person sees it and can change it. Never one a named charger or a
   // guess put there.
   const settled = !charge.charger_name && (charge.cost_source === "user" || charge.cost_source === "rivian" || charge.network_state === "confirmed");
@@ -61,6 +70,8 @@ export function WhichCharger({ charge }: { charge: Charge }) {
     setNetwork(c.network ?? "");
   };
   const earlier = choices.data?.earlier ?? 0;
+  // "Somewhere else" turned the first guess down: offer the others.
+  const others = choices.data?.likely ? guesses.slice(1) : guesses;
 
   return (
     <div data-which-charger className="-mt-2 text-sm">
@@ -87,12 +98,47 @@ export function WhichCharger({ charge }: { charge: Charge }) {
             </>
           ) : (
             <>
-              <button type="button" onClick={openForm} className={`text-neutral-200 ${link}`}>
-                Which charger was this?
-              </button>
-              <button type="button" onClick={() => skip.mutate()} disabled={skip.isPending} className={`text-xs text-neutral-500 ${link}`}>
-                Don't ask for this charge
-              </button>
+              {guesses.length > 0 && choices.data?.likely ? (
+                <>
+                  <span className="min-w-0 break-words text-neutral-200">Probably at {guesses[0]}. Is that right?</span>
+                  <button type="button" onClick={() => yes.mutate(guesses[0])} disabled={yes.isPending} className="rounded-md bg-emerald-600 px-3 py-0.5 text-sm text-white disabled:opacity-50">
+                    Yes
+                  </button>
+                  <button type="button" onClick={openForm} className={`text-xs text-neutral-400 ${link}`}>
+                    Somewhere else
+                  </button>
+                </>
+              ) : guesses.length > 0 ? (
+                // Not sure enough to claim one: up to three names at once, best first; a tap saves.
+                <>
+                  <span className="w-full text-neutral-200">Which charger was this?</span>
+                  {guesses.map((g) => (
+                    <button key={g} type="button" onClick={() => yes.mutate(g)} disabled={yes.isPending} className="max-w-full break-words rounded-full border border-neutral-700 px-3 py-1 text-left text-sm text-neutral-200 hover:border-emerald-500 disabled:opacity-50">
+                      {g}
+                    </button>
+                  ))}
+                </>
+              ) : (
+                <button type="button" onClick={openForm} className={`text-neutral-200 ${link}`}>
+                  Which charger was this?
+                </button>
+              )}
+              {/* Under several names these get their own line, or a link beside the last one reads as one more name. */}
+              <span className={guesses.length > 0 && !choices.data?.likely ? "flex w-full flex-wrap items-baseline gap-x-3" : "contents"}>
+                {guesses.length > 0 && !choices.data?.likely && (
+                  <button type="button" onClick={openForm} className={`text-xs text-neutral-400 ${link}`}>
+                    Somewhere else
+                  </button>
+                )}
+                <button type="button" onClick={() => skip.mutate()} disabled={skip.isPending} className={`text-xs text-neutral-500 ${link}`}>
+                  Don't ask for this charge
+                </button>
+              </span>
+              {guesses.length > 0 && (
+                <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener noreferrer" className="w-full text-[11px] text-neutral-600 hover:text-neutral-400">
+                  Business names: Overture Maps
+                </a>
+              )}
             </>
           )}
         </p>
@@ -126,6 +172,15 @@ export function WhichCharger({ charge }: { charge: Charge }) {
           }}
         >
           <p className="text-neutral-200">Which charger was this?</p>
+          {others.length > 0 && (
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Places nearby">
+              {others.map((g) => (
+                <button key={g} type="button" onClick={() => pick({ name: g })} aria-pressed={name === g} className="rounded-full border border-neutral-700 px-3 py-1 text-xs text-neutral-300 aria-pressed:border-emerald-500 aria-pressed:text-emerald-300">
+                  {g}
+                </button>
+              ))}
+            </div>
+          )}
           {(choices.data?.choices.length ?? 0) > 0 && (
             <div className="flex flex-wrap gap-2" role="group" aria-label="Chargers known nearby">
               {choices.data!.choices.map((c) => (

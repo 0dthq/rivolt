@@ -1507,6 +1507,10 @@ func runServer() {
 	// hundreds of HTTP range requests per planner re-render. Lazy
 	// load: the first /api/maps/chargers-along call drives Reload.
 	var chargersArchive *chargers.Archive
+	var hostPlaces *chargers.Ranged // read in pieces, on demand
+	if url := hostsURL(os.Getenv); url != "" {
+		hostPlaces = chargers.NewRanged(url)
+	}
 	if base := strings.TrimSpace(os.Getenv("RIVOLT_TILES_BASE_URL")); base != "" {
 		url := strings.TrimRight(base, "/") + "/chargers.pmtiles"
 		chargersArchive = chargers.New(url)
@@ -3797,6 +3801,7 @@ func runServer() {
 		Radar:            radarHandler,
 		DemoRadar:        demoRadarHandler,
 		ChargersArchive:  chargersArchive,
+		HostPlaces:       hostPlaces,
 		Photon:           photonClient,
 		GeocodeOpenMeteo: rivian.ParseBoolEnv(os.Getenv("RIVOLT_GEOCODE_OPEN_METEO")),
 		PlanElevation:    planElevation,
@@ -4469,4 +4474,16 @@ func aiTasteCeilingUSD(logger *slog.Logger) float64 {
 		return aitaste.DefaultDailyCeilingUSD
 	}
 	return f
+}
+
+// hostsURL is where the business-names file for the charger guess is read from: its own setting, so it can live apart from the
+// map tiles, else beside them. Empty means no guess.
+func hostsURL(env func(string) string) string {
+	if u := strings.TrimSpace(env("RIVOLT_HOSTS_URL")); u != "" {
+		return u
+	}
+	if base := strings.TrimSpace(env("RIVOLT_TILES_BASE_URL")); base != "" {
+		return strings.TrimRight(base, "/") + "/hosts.pmtiles"
+	}
+	return ""
 }
