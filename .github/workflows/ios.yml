@@ -333,9 +333,10 @@ jobs:
 
   # The app driven like a person would (RivoltUITests: the signed-in planner, its layer chips and day chips, the (i)), every call answered from fixtures
   # (ios/Rivolt/App/UITestFixtures.swift, Debug only), so no server is involved. A job of its own so the unit tests above stay as quick as they were.
-  # Three jobs by test class, about even by the tests' own time (each class timed once on Dec 24: 633, 626 and 612 s). Not more: every job first
+  # Four jobs by test class. "data" and "trips" were one: on a slow Mac it ran over its 55 minutes on Dec 29 (run 52560076455), with one test that hung
+  # and Xcode's own test code crashing twice. By that run's times, "data" is about 1,110 s of tests and "trips" about 1,000. Not more jobs: each first
   # spends 7 to 12 minutes on packages, the build and the simulator, and GitHub rarely gives us more than three or four Macs at once.
-  # "plan" is the planner, "data" the longest others, "rest" every other class (-skip-testing of both lists), so a class added later
+  # "plan" is the planner, "data" and "trips" the longest others, "rest" every other class (-skip-testing of the three lists), so a class added later
   # lands in "rest" and no test is left out.
   ui-tests:
     name: ui-tests (${{ matrix.shard }})
@@ -362,6 +363,9 @@ jobs:
             select: >-
               -only-testing:RivoltUITests/DataActionsUITests
               -only-testing:RivoltUITests/ScrollBackUITests
+          - shard: trips
+            device: iPhone
+            select: >-
               -only-testing:RivoltUITests/ChargeDetailUITests
               -only-testing:RivoltUITests/OwnTripsUITests
               -only-testing:RivoltUITests/SavedStopsUITests
