@@ -432,7 +432,7 @@ export default function TripPlanPage() {
                     {planButtonEl}
                     {planSpinnerEl}
                   </div>
-                  {needsStop && <p role="alert" data-plan-needs-stop className="text-sm text-neutral-400">Add a stop to plan a round trip.</p>}
+                  {needsStop && <p role="alert" data-plan-needs-stop className="text-sm text-neutral-400">From and To are the same place. Add a stop to plan a round trip.</p>}
                   {/* Right under the button that was pressed, not under the result area far below it; it stays in the flow when the button is pinned. */}
                   {(planMutation.error || multidayMutation.isError) && (
                     <div data-plan-submit-error>
