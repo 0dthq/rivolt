@@ -6,6 +6,7 @@ import { monthLabelShort } from "../lib/ledger";
 import { safeTrackerUrl } from "../lib/planCost";
 import { chargesAllQuery } from "../lib/activityLists";
 import { billedWhere } from "../lib/billedWhere";
+import { WhichCharger } from "../components/WhichCharger";
 import { DCFC_MIN_KW, fetchLedgerMonth, formatMoney, type Receipt } from "../lib/ledger";
 import { appPath, inDemo, listPath } from "../lib/demo";
 import { useId, useMemo, useState, type ReactNode } from "react";
@@ -420,6 +421,8 @@ export default function ChargeDetailPage() {
           {billedWhere(charge)}
         </p>
       )}
+
+      <WhichCharger charge={charge} />
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <Stat
@@ -1359,7 +1362,10 @@ function PricingCard({
   // active in Settings, prefill the member rate (e.g. $0.36 EA Pass+)
   // instead of the guest $0.48. Falls back to guest when no member tier
   // exists or the toggle is off. Fills the form only; Save applies it.
+  // The network picked in "Prefill from network" is saved with the price, so the charge keeps its name.
+  const [picked, setPicked] = useState("");
   const prefill = (n: import("../lib/api").ChargingNetwork) => {
+    setPicked(n.name);
     const effective =
       n.member_active && (n.member_price_per_kwh ?? 0) > 0 ? n.member_price_per_kwh! : n.price_per_kwh;
     setRate(effective.toFixed(3));
@@ -1411,6 +1417,7 @@ function PricingCard({
             cost: previewCost,
             currency: currency.trim().toUpperCase(),
             price_per_kwh: ppkNum > 0 ? ppkNum : 0,
+            ...(picked && ppkNum > 0 ? { network: picked } : {}),
           });
         }}
       >
