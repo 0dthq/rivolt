@@ -49,6 +49,7 @@ struct SendTripButton: View {
         let going = SendTripLogic.going(trip, withCharging: withCharging), planned = trip.stops.contains(where: \.planned)
         let tooMany = going.count > SendTripLogic.maxStops
         Text("Send this trip to \(model.truckName)?").themeText(.title, color: Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
+        if sending.earlierWasUnclear { Text(SendTripLogic.earlierUnclear).themeText(.subline, color: Theme.estimate).fixedSize(horizontal: false, vertical: true) }
         row("From", trip.stops.first?.name ?? "")
         row("Stops", SendTripLogic.between(going))
         row("To", trip.stops.last?.name ?? "")

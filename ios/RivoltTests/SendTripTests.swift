@@ -140,7 +140,7 @@ final class SendTripTests: XCTestCase {
     }
 
     func testOnlyARequestTurnedDownCountsAsNotSent() {
-        XCTAssertTrue(SendTripLogic.words(SendTripLogic.outcome(of: APIError.server(status: 429, message: ""))).text.hasPrefix("The trip was not sent. Rivolt takes only so many"))
+        XCTAssertTrue(SendTripLogic.words(SendTripLogic.outcome(of: APIError.server(status: 429, message: ""))).text.hasPrefix("The trip was not sent. Too many requests in a short time."))
         for e in [APIError.server(status: 400, message: ""), .server(status: 403, message: ""), .server(status: 404, message: ""), .server(status: 429, message: ""), .rivianReauth] {
             XCTAssertEqual(SendTripLogic.outcome(of: e).result, "not_sent", "\(e)")
         }
@@ -218,6 +218,54 @@ final class SendTripTests: XCTestCase {
         await m.send(trip, withCharging: false, source: s)
         XCTAssertEqual(s.sent.count, 2)
         XCTAssertNotEqual(s.sent[0].body.sendId, s.sent[1].body.sendId)
+    }
+
+    func testTheNextSendSaysThatAnEarlierOneGotNoClearAnswer() async {
+        let s = Source(), m = SendTripModel()
+        await m.check(vehicleID: "v1", source: s)
+        func send(_ result: String) async { s.answer = .init(result: result); m.ask(trip); await m.send(trip, withCharging: true, source: s) }
+        await send("sent")
+        XCTAssertFalse(m.earlierWasUnclear)
+        await send("unknown")
+        m.ask(trip)
+        XCTAssertTrue(m.earlierWasUnclear, "still said once the button is pressed again")
+        m.clear()
+        XCTAssertTrue(m.earlierWasUnclear, "and under another trip")
+        for r in ["not_sent", "refused"] {
+            await send(r)
+            XCTAssertTrue(m.earlierWasUnclear, "\(r): nothing went, so the one before is as unclear as it was")
+        }
+        await m.check(vehicleID: "v2", source: s)
+        XCTAssertFalse(m.earlierWasUnclear, "nothing went to this truck")
+        await m.check(vehicleID: "v1", source: s)
+        XCTAssertTrue(m.earlierWasUnclear)
+        await send("sent")
+        XCTAssertFalse(m.earlierWasUnclear)
+    }
+
+    func testTheTruckPickedOnNowIsPlannedForAndSentTo() async throws {
+        let m = TripPlanModel(), planner = Trips(plans: true), s = Source(), trucks = try Fixture.decode([Vehicle].self, "vehicles")
+        await m.loadTruck(source: planner, vehicles: trucks, chosen: trucks[1].id)
+        XCTAssertEqual(m.vehicleID, trucks[1].id)
+        XCTAssertEqual(m.truckName, "Second")
+        m.destination = PlaceMatch(name: "Lake", latitude: 41, longitude: -95, admin1: nil, country: nil)
+        await m.plan(source: planner)
+        await m.checkSending(source: s)
+        XCTAssertNotNil(m.tripToSend())
+        XCTAssertNil(m.cantSend)
+        // Another truck is picked: the plan on screen isn't its own.
+        await m.loadTruck(source: planner, vehicles: trucks, chosen: trucks[0].id)
+        await m.checkSending(source: s)
+        XCTAssertEqual(m.sending.allowedFor, trucks[0].id)
+        XCTAssertNil(m.tripToSend())
+        XCTAssertEqual(m.cantSend, SendTripLogic.otherTruck)
+        await m.addVia(AlongCharger(lat: 40.5, lon: -100, name: "Diner"), source: planner)
+        XCTAssertNil(m.tripToSend(), "it still starts where the other truck was")
+        await m.plan(source: planner)
+        let trip = try XCTUnwrap(m.tripToSend())
+        m.sending.ask(trip)
+        await m.sending.send(trip, withCharging: true, source: s)
+        XCTAssertEqual(s.sent.map(\.vehicle), [trucks[0].id])
     }
 
     func testMoreThanTheServerTakesIsNeverSent() async {

@@ -11,6 +11,8 @@ struct TripInputs: Equatable {
     var origin: PlaceMatch?
     /// nil until it is known where the truck is.
     var start: Point?
+    /// The truck (its id) it was planned for; nil for a trip as it was saved. Not saved with it.
+    var truck: String?
     var destination: PlaceMatch
     /// The charge the person typed; nil: the truck's own.
     var soc: Double?
