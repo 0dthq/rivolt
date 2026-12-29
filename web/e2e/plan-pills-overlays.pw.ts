@@ -27,14 +27,21 @@ const SIX = {
 type Box = [number, number, number, number];
 const hit = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
-// `late`: the page's scroll to the map comes a second late and the card slides slowly, as on a busy machine. Before #3029 the card then stopped 107 px too
-// high, on a pill placed while it was still sliding (1 or 2 runs in 12).
+// `late`: the page scrolls to the map only once the trip card has slid to its place, and the card slides slowly. Before #3029 the card then stayed as much
+// too high as the page had still to scroll (107 px), now and then on a pill placed while it was sliding.
 for (const late of [false, true]) test(`phone 393: the pills stay clear of the Chargers chips and the totals card, also after the chips grow on a moved map${late ? " · the page reaches the map late" : ""}`, async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 852 });
   if (late) {
     await page.addInitScript(() => {
       const real = window.scrollTo.bind(window);
-      window.scrollTo = ((o: ScrollToOptions) => { setTimeout(() => real(o), 1000); }) as typeof window.scrollTo;
+      window.scrollTo = ((o: ScrollToOptions) => {
+        const go = () => {
+          const map = document.querySelector<HTMLElement>("[data-plan-area='map'] .maplibregl-map"), corner = map?.querySelector(".maplibregl-ctrl-bottom-left");
+          if (map?.style.getPropertyValue("--plan-map-cover") && corner?.querySelector(".rivolt-trip-card") && !corner.getAnimations().length) real(o);
+          else setTimeout(go, 100);
+        };
+        go();
+      }) as typeof window.scrollTo;
       document.addEventListener("DOMContentLoaded", () => {
         const s = document.createElement("style");
         s.textContent = ".maplibregl-ctrl-bottom-left { transition-duration: 2s !important }";
@@ -59,8 +66,12 @@ for (const late of [false, true]) test(`phone 393: the pills stay clear of the C
     return os.flatMap((o) => ps.filter((p) => hit(p, o)).map((p) => `pill ${p} under overlay ${o}`));
   };
   await expect.poll(async () => (await pills()).length).toBeGreaterThan(0);
-  // The card slides to its place above the sheet: looked at before it stops, it is still clear of a pill it ends on.
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(90); // the page rests on the map
+  // The card slides to its place, just above the sheet: looked at before it gets there, it is still clear of a pill it ends on.
+  await expect.poll(async () => {
+    const gap = await map.evaluate((el) => Math.round(document.querySelector("[data-plan-sheet]")!.getBoundingClientRect().top - el.querySelector(".rivolt-trip-card")!.getBoundingClientRect().bottom));
+    return gap > 12 && gap < 40 ? "at the sheet" : `${gap} px above the sheet`;
+  }, { message: "where the trip card stops" }).toBe("at the sheet");
   await map.evaluate((el) => Promise.allSettled((el.querySelector(".maplibregl-ctrl-bottom-left")?.getAnimations() ?? []).map((a) => a.finished)));
   // Polled: the totals card and the chips can still settle (fonts, the sheet's first layout) after the first pills are
   // drawn, and the pills are placed again round the new boxes (#2530). A one-shot check read that first frame.
