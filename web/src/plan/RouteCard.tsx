@@ -25,7 +25,7 @@ import { routeDiff, routeLabel } from "./RouteChooser";
 import { StopPriceNote, stopCostOrDash } from "./StopPrice";
 import { estimateLabel, fmtRange, spendView } from "../lib/planCost";
 import { Stat } from "./Stat";
-import { climbLine, legEstimateLine, legWeatherFacts } from "./legWeather";
+import { climbLine, legWet, legEstimateLine, legWeatherFacts } from "./legWeather";
 import type { LegWeatherInfo } from "../map/legBadges";
 import { TERRAIN_ATTRIBUTION } from "../map/style";
 import { sameSpot } from "../map/tripPure";
@@ -317,7 +317,7 @@ export function RouteCard({
     const climb = climbLine(leg.climb_m, leg.descent_m, distanceUnit);
     return [
       facts?.feels ? `Feels like ${facts.feels}` : null,
-      legEstimateLine(leg.multiplier, (adjustment?.profile_multiplier ?? 1) !== 1),
+      legEstimateLine(leg.multiplier, (adjustment?.profile_multiplier ?? 1) !== 1, adjustment?.planner_weather, legWet(leg)),
       climb,
       // The terrain data asks to be credited wherever the climb shows: in the map's popup, and once under the itinerary (not under every stop).
       climb && withCredit ? TERRAIN_ATTRIBUTION : null,

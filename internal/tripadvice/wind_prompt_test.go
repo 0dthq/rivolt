@@ -30,3 +30,14 @@ func TestPromptLabelsWindAgainstTheFirstLeg(t *testing.T) {
 		}
 	}
 }
+
+// Rivian's figures hold the temperature and the wind already; our own planners' do not.
+func TestPromptSaysWhenThePlanCountsTheWeather(t *testing.T) {
+	for _, simulated := range []bool{false, true} {
+		plan := &rivian.TripPlan{Status: "OK", Simulated: simulated, Routes: []rivian.TripRoute{{DestinationReached: true}}}
+		_, prompt := buildPrompt(plan, Context{StartingSoC: 90, Weather: &weather.Snapshot{TempC: -5, HasTemp: true}}, CostEstimate{})
+		if got := strings.Contains(prompt, "already count the temperature and the wind"); got == simulated {
+			t.Errorf("simulated %v: said %v", simulated, got)
+		}
+	}
+}
