@@ -56,6 +56,17 @@ describe("WhichCharger", () => {
     await waitFor(() => expect(unfill).toHaveBeenCalledWith("o1"));
   });
 
+  it("puts a settled network of the charge in the form, and not a guessed one", () => {
+    vi.spyOn(backend, "chargerChoices").mockResolvedValue({ choices: [], earlier: 0 });
+    show({ charger_offer: "network", network: "EVgo", cost_source: "user" });
+    fireEvent.click(screen.getByRole("button", { name: "Name the charger" }));
+    expect((screen.getByRole("textbox", { name: /Network/ }) as HTMLInputElement).value).toBe("EVgo");
+    cleanup();
+    show({ charger_offer: "network", network: "EVgo", network_state: "estimated" });
+    fireEvent.click(screen.getByRole("button", { name: "Name the charger" }));
+    expect((screen.getByRole("textbox", { name: /Network/ }) as HTMLInputElement).value).toBe("");
+  });
+
   it("only offers a quiet link where a network or a billed charger is known", () => {
     show({ charger_offer: "network" });
     expect(screen.getByRole("button", { name: "Name the charger" })).toBeTruthy();
