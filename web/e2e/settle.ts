@@ -30,3 +30,14 @@ export async function settled(page: Page, selectors: string[], { frames = 8, tim
     { selectors, frames, timeoutMs },
   );
 }
+
+// Resolves when the page wears the asked theme and no colour transition is running: what an accessibility check reads is then what a person sees.
+// The app switches to light after it loads on a device that has not shown it before, and controls with transition-colors fade across for 150 ms;
+// a busy headless WebKit draws no frame on its own, so a fixed wait can end with the fade not begun (dark text measured on the light page).
+export async function themed(page: Page, theme: "light" | "dark"): Promise<void> {
+  await page.waitForFunction(
+    (light) => (document.documentElement.getAttribute("data-theme") === "light") === light && !document.getAnimations().some((a) => a instanceof CSSTransition),
+    theme === "light",
+    { timeout: 10_000 },
+  );
+}

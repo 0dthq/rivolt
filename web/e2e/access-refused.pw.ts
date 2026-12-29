@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { themed } from "./settle";
 import { stubApi } from "./stub";
 
 // Now: Rivian refuses the account this truck (/now says access: "refused"). A calm banner with a button to Settings; nothing otherwise.
@@ -27,7 +28,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect(note).toContainText("sign out of Rivian in Rivolt Settings and sign back in");
       await expect(page.getByTestId("access-refused").getByRole("link", { name: "Open Settings" })).toHaveAttribute("href", "/settings?tab=account");
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
-      await page.waitForTimeout(500);
+      await themed(page, theme);
       await page.screenshot({ path: path.join(SHOTS, `access-refused-${label}-${theme}.png`) });
       const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
       const summary = ax.violations.map((x) => `${x.id}: ${x.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
