@@ -16,7 +16,7 @@ import { freeTripName, haversineMeters, nextDay, nextLocalOccurrence, NotPlanned
 import { sameClock, wallOf, zoneShort, type DepartureClock } from "../plan/zones";
 import { PlannerNetworks } from "../plan/PlannerNetworks";
 import { RouteBar } from "../plan/RouteBarPanel";
-import { countNonDefaultOptions, formatResultSummaryParts, geocodePlace, useRouteBarCollapse, EDIT_EVENT, type EditEventDetail } from "../plan/routeBar";
+import { countNonDefaultOptions, formatResultSummaryParts, geocodePlace, useRouteBarCollapse, EDIT_EVENT } from "../plan/routeBar";
 import { PlanSelectionProvider } from "../plan/selection";
 import { ReserveProvider, reservePct } from "../plan/reserve";
 import { ConnectHint } from "../components/DemoBanner";
@@ -73,11 +73,10 @@ export default function TripPlanPage() {
   const aiConsent = useAIConsent();
   // When a plan arrives, bring it into view. Phones: the map (or the multi-day result) up under the top bar so
   // it fills the space above the sheet's peek. Wide screens: only when the result starts well below the fold
-  // (a multi-day trip under a tall form); a map or a result beside the form is already in sight. Smooth unless
-  // the user prefers reduced motion; focus is not moved (the results announcement keeps it).
-  // It scrolls once, as soon as the page above the result has stood still for 100 ms (form folded, banner in), and does not look again. A person who
-  // has scrolled or typed since Plan was pressed keeps the page where it is; so does a page still moving after a second: a late scroll would surprise
-  // a reader. Opening the form (Edit) ends it too, also halfway: the page would leave the form, with its buttons moving under the finger.
+  // (a multi-day trip under a tall form); a map or a result beside the form is already in sight. Focus is not moved (the results announcement keeps it).
+  // The page is put there before the result is first painted: from the moment Edit can be pressed, nothing glides away under the finger. If something above
+  // the map still changes its height in the first second (a banner), the page goes along, so what is on the screen stays where it is. A person who has
+  // scrolled or typed since Plan was pressed, or moved the page since, keeps it where it is; an open form is left alone.
   const planning = planMutation.isPending || multidayMutation.isPending;
   const replanning = useIsMutating({ mutationKey: replanKey(opened) }) > 0;
   const askedAtRef = useRef<number | null>(null);
@@ -89,47 +88,29 @@ export default function TripPlanPage() {
   const openedPlan = !!(loadedSnapshot || (multidaySnapshot && !multidaySnapshot.replan));
   const openedPlanRef = useRef(openedPlan);
   openedPlanRef.current = openedPlan;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!resultKey || planTab !== "planner") return;
     // A saved plan was opened, not asked for: what counts is from now on.
     const from = (openedPlanRef.current ? null : askedAtRef.current) ?? performance.now();
     askedAtRef.current = null;
+    const start = performance.now();
     let frame = 0;
-    let start = 0;
-    let since = 0;
-    let top: number | null = null;
-    let going = false;
-    const look = (now: number) => {
+    let put: number | null = null; // where this effect left the page
+    const look = () => {
       if (scrolledAtRef.current > from) return;
-      if (!start) start = now;
-      const next = restScroll(v2);
-      if (next === null || next !== top) {
-        top = next;
-        since = now;
-      } else if (now - since >= 100) {
+      const top = document.querySelector("[data-plan-bar][data-collapsed='true']") ? restScroll(v2) : null;
+      if (top !== null) {
         const el = document.querySelector("[data-plan-area='map']:not([data-empty]), [data-plan-wide]");
-        if (!el || (window.innerWidth >= 1024 && el.getBoundingClientRect().top < window.innerHeight * 0.7)) return;
-        const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        going = !reduce;
-        return window.scrollTo({ top, behavior: reduce ? "auto" : "smooth" });
+        if (put === null && window.innerWidth >= 1024 && el && el.getBoundingClientRect().top < window.innerHeight * 0.7) return;
+        const off = (y: number) => Math.abs(window.scrollY - y) > 1;
+        if (put !== null && off(put) && off(top)) return; // moved by a person, also by the iPhone's clock
+        if (off(top)) window.scrollTo({ top, behavior: "instant" });
+        put = window.scrollY;
       }
-      if (now - start <= 1000) frame = requestAnimationFrame(look);
+      if (performance.now() - start <= 1000) frame = requestAnimationFrame(look);
     };
-    const onEdit = (e: Event) => {
-      if (!(e as CustomEvent<EditEventDetail>).detail?.open) return;
-      cancelAnimationFrame(frame);
-      if (going && scrolledAtRef.current <= from) window.scrollTo({ top: window.scrollY, behavior: "instant" });
-      going = false;
-    };
-    const arrived = () => { going = false; };
-    frame = requestAnimationFrame(look);
-    window.addEventListener(EDIT_EVENT, onEdit);
-    window.addEventListener("scrollend", arrived);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener(EDIT_EVENT, onEdit);
-      window.removeEventListener("scrollend", arrived);
-    };
+    look();
+    return () => cancelAnimationFrame(frame);
   }, [resultKey, planTab, v2]);
   // A turned phone: the browser keeps the scroll position, but the map's place on the page has moved. A page that rested on the map rests on it again;
   // one scrolled elsewhere is left alone, and so is one with its form open.

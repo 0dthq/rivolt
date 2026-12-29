@@ -40,11 +40,9 @@ for (const theme of ["dark", "light"] as const) {
   });
 }
 
-// When a plan arrives the page scrolls once, after the page above the map has stood still for a moment, and does not look again. Earlier versions kept
-// correcting the scroll for 3 s and had to guess whether a person or the browser had moved the page; on a busy phone they guessed wrong (#3062).
-type W = { shown?: number; stood?: boolean; scrolls: { at: number; top: number }[] };
-// evenFrames: every frame tells the page it came 16 ms after the last one, so that a busy runner's long frames can't use up the page's 100 ms or its second.
-async function openPlanner(browser: Browser, evenFrames = false) {
+// When a plan arrives the page is put at the map at once. For a second it goes along with what changes above the map, as long as nobody has moved it.
+type W = { shown?: number; scrolls: { at: number; top: number }[] };
+async function openPlanner(browser: Browser) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark", reducedMotion: "no-preference" });
   const page = await ctx.newPage();
   // Notes when the map has its plan, and every scroll the page itself asks for.
@@ -60,13 +58,6 @@ async function openPlanner(browser: Browser, evenFrames = false) {
       window.dispatchEvent(new Event("plan-shown"));
     }).observe(document, { childList: true, subtree: true, attributes: true });
   });
-  if (evenFrames) await page.addInitScript(() => {
-    const own = window.requestAnimationFrame.bind(window);
-    let frame = 0;
-    const count = () => { frame++; own(count); };
-    own(count);
-    window.requestAnimationFrame = (cb) => own(() => cb(frame * 16));
-  });
   await stubApi(page, { demo: true, signedIn: false });
   await page.goto("/demo/trips/plan");
   await expect(page.locator("main h1")).toBeVisible();
@@ -77,8 +68,8 @@ async function openPlanner(browser: Browser, evenFrames = false) {
   return { ctx, page, plan };
 }
 
-for (const [what, height] of [["grows", "160px"], ["shrinks", "0px"]] as const) test(`@webkit phone: the page above the map ${what} just after the plan arrives, and the one scroll still ends with the map under the top bar`, async ({ browser }) => {
-  const { ctx, page, plan } = await openPlanner(browser, true);
+for (const [what, height] of [["grows", "160px"], ["shrinks", "0px"]] as const) test(`@webkit phone: the page above the map ${what} just after the plan arrives, and the map still ends under the top bar`, async ({ browser }) => {
+  const { ctx, page, plan } = await openPlanner(browser);
   await page.evaluate((height) => {
     const h = document.querySelector("main h1") as HTMLElement;
     h.style.height = "60px";
@@ -90,25 +81,20 @@ for (const [what, height] of [["grows", "160px"], ["shrinks", "0px"]] as const) 
   await page.waitForTimeout(500);
   expect(await gap()).toBeGreaterThanOrEqual(6);
   expect(await gap()).toBeLessThanOrEqual(10);
-  expect(await page.evaluate(() => (window as unknown as W).scrolls.length)).toBe(1);
   await ctx.close();
 });
 
 // A late scroll would surprise someone who is already reading.
-test("@webkit phone: a page that keeps moving after the plan arrives is not scrolled at all", async ({ browser }) => {
-  const { ctx, page, plan } = await openPlanner(browser, true);
-  await page.evaluate(() => {
-    const h = document.querySelector("main h1") as HTMLElement;
-    let n = 0;
-    window.addEventListener("plan-shown", () => {
-      const move = () => { h.style.marginBottom = `${10 + (n++ % 2) * 20}px`; if (n < 90) requestAnimationFrame(move); else (window as unknown as W).stood = true; };
-      move();
-    });
-  });
+test("@webkit phone: what changes above the map later than a second after the plan does not scroll the page", async ({ browser }) => {
+  const { ctx, page, plan } = await openPlanner(browser);
   await plan();
-  await page.waitForFunction(() => (window as unknown as W).stood);
-  await page.waitForTimeout(1000);
-  expect(await page.evaluate(() => [window.scrollY, (window as unknown as W).scrolls.length])).toEqual([0, 0]);
+  await page.waitForTimeout(1500);
+  const asked = () => page.evaluate(() => (window as unknown as W).scrolls.length);
+  const before = await asked();
+  expect(before).toBeGreaterThan(0);
+  await page.evaluate(() => { (document.querySelector("main h1") as HTMLElement).style.height = "160px"; });
+  await page.waitForTimeout(500);
+  expect(await asked()).toBe(before);
   await ctx.close();
 });
 
