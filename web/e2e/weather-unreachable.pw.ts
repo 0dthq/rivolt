@@ -40,6 +40,14 @@ for (const scheme of ["light", "dark"] as const) {
       await page.waitForTimeout(500);
       await expect(why).toBeInViewport();
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/unreachable-${name}-${scheme}.png` });
+      // Said once, also with the phone's sheet raised.
+      if (name === "phone") {
+        await why.click();
+        await expect(page.locator("[data-plan-sheet]")).toHaveAttribute("data-snap", "full");
+        await expect(page.locator("[data-weather-unreachable]").filter({ visible: true })).toHaveCount(1);
+        await page.waitForTimeout(600);
+        if (SHOTS) await page.screenshot({ path: `${SHOTS}/unreachable-open-${scheme}.png` });
+      }
       await ctx.close();
     });
   }

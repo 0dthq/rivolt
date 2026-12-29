@@ -123,6 +123,8 @@ export function RouteCard({
   // The phone sheet's height, kept across re-renders and new plans (a re-plan does not drop the sheet back); the map follows it once it settles.
   const [sheetSnap, setSheetSnap] = useState<Snap>("peek");
   const [editingForm, setEditingForm] = useState(false);
+  // The open sheet shows each warning in full, so the peek drops its short line.
+  const sheetOpen = sheetSnap === "half" || sheetSnap === "full";
   const snapBeforeEdit = useRef<Snap>("peek");
   // Edit opens the form above the result: the sheet lowers to its handle so the whole form shows, and Done brings it back to where it was.
   useEffect(() => {
@@ -397,8 +399,8 @@ export function RouteCard({
               {/* One line each, cut short, on a phone at its usual text size; narrower than 360 CSS px (Safari's aA at 200 % and up) two lines
                   each, so the peek (which grows to fit, up to its cap) still ends in a whole line. The full figures are in the sheet. */}
               <h2 className="max-[360px]:line-clamp-2 text-base font-semibold text-neutral-100 [overflow-wrap:anywhere] min-[360px]:truncate">{sheetTitle}</h2>
-              {stoppedBy && <p data-weather-unreachable className="text-sm font-medium text-rose-300">{stoppedBy}</p>}
-              {lowLine && <p data-low-point-line className="truncate text-sm font-medium text-amber-400">{lowLine}</p>}
+              {!sheetOpen && stoppedBy && <p data-weather-unreachable className="text-sm font-medium text-rose-300">{stoppedBy}</p>}
+              {!sheetOpen && lowLine && <p data-low-point-line className="truncate text-sm font-medium text-amber-400">{lowLine}</p>}
               {!stoppedBy && (sheetLine || !route.DestinationReached) && (
                 <p className="max-[360px]:line-clamp-2 text-sm text-neutral-400 [overflow-wrap:anywhere] min-[360px]:truncate">
                   {sheetLine}
