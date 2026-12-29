@@ -130,12 +130,14 @@ export function newSendID(): string {
 
 // outcomeOfError: a request our server turned down sent nothing. Anything else (no connection, a gateway error) says nothing about the trip.
 export function outcomeOfError(e: unknown): SendTripOutcome {
+  if (e instanceof ApiError && e.status === 429) return { result: "not_sent", reason: "limit" };
   return { result: e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408 ? "not_sent" : "unknown" };
 }
 
 const NOT_SENT: Record<string, string> = {
   paused: "Rivolt has paused its requests to Rivian for now. Try again later.",
   busy: "Rivolt is making many requests to Rivian right now. Try again in a minute.",
+  limit: "Rivolt takes only so many trips in an hour. Try again later.",
   sign_in: "Your Rivian sign-in has ended. Connect Rivian again in Settings.",
   role: "Rivolt couldn't see that your Rivian account is an owner or a driver of this truck.",
 };

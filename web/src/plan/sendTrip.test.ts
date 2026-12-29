@@ -96,6 +96,7 @@ describe("outcomes", () => {
     expect(outcomeOfError(new TypeError("Failed to fetch")).result).toBe("unknown");
     expect(outcomeOfError(new ApiError(502, "")).result).toBe("unknown");
     expect(outcomeOfError(new ApiError(400, "")).result).toBe("not_sent");
+    expect(outcomeWords(outcomeOfError(new ApiError(429, ""))).text).toMatch(/^The trip was not sent\. Rivolt takes only so many/);
   });
   it("never says the trip is on the screen", () => {
     expect(outcomeWords({ result: "sent" }).text).toMatch(/^Rivian accepted the trip\./);
