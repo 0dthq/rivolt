@@ -185,9 +185,13 @@ test("the Trends title and range control share one row at 393 px", async ({ brow
   const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, colorScheme: "dark" });
   const page = await ctx.newPage();
   await open(page, SPREAD);
-  const title = await page.getByRole("heading", { name: "Trends for your truck" }).boundingBox();
-  const range = await page.locator("[data-trends-range]").boundingBox();
-  expect(title && range && Math.abs(title.y + title.height / 2 - (range.y + range.height / 2)) < 6, `title ${JSON.stringify(title)} range ${JSON.stringify(range)}`).toBe(true);
+  // Both boxes are read in one step, and again until the cards above have arrived and stopped moving them.
+  const title = page.getByRole("heading", { name: "Trends for your truck" });
+  await expect(title).toBeVisible();
+  await expect.poll(() => title.evaluate((t) => {
+    const a = t.getBoundingClientRect(), b = document.querySelector("[data-trends-range]")!.getBoundingClientRect();
+    return Math.abs(a.top + a.height / 2 - (b.top + b.height / 2)) < 6;
+  })).toBe(true);
   // The selected range is drawn as selected, and every button keeps its vertical padding.
   const sel = await page.locator("[data-trends-range] button[aria-pressed=true]").evaluate((el) => {
     const c = getComputedStyle(el);
