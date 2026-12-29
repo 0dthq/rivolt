@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ProLimitNotice } from "../components/ProLimitNotice";
 import type { ProLimit } from "../lib/proLimit";
 
@@ -12,10 +12,13 @@ export function SaveTripBar({
   planning,
   error,
   savedName,
+  otherSaved,
   limit,
   limitTrip,
   onSave,
   onShowSaved,
+  onUndo,
+  children,
 }: {
   defaultName: string;
   // The saved trip this result came from or was last saved as, if any: Save then updates it.
@@ -27,12 +30,17 @@ export function SaveTripBar({
   error: string | null;
   // The name it was just saved under, until the next change.
   savedName: string | null;
+  // The trip before this one was still being saved when this one was opened, and now it is: its name.
+  otherSaved?: string | null;
   // A free account's cap on saved trips was hit (HTTP 402): the note replaces the error line.
   limit?: ProLimit | null;
   // The trip that was refused: another one may be open by now.
   limitTrip?: string;
   onSave: (name: string) => void;
   onShowSaved: () => void;
+  // Brings back what the last save replaced; absent when there is nothing to bring back.
+  onUndo?: () => void;
+  children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -91,6 +99,19 @@ export function SaveTripBar({
               <button type="button" onClick={onShowSaved} className="underline hover:text-emerald-200">
                 See Saved trips
               </button>
+              {onUndo && (
+                <>
+                  {" "}
+                  <button type="button" onClick={onUndo} disabled={saving} className="ml-1 underline hover:text-emerald-200 disabled:opacity-50">
+                    Undo
+                  </button>
+                </>
+              )}
+            </span>
+          )}
+          {otherSaved && !error && (
+            <span role="status" className="text-xs text-neutral-400">
+              &ldquo;{otherSaved}&rdquo; was saved.
             </span>
           )}
         </div>
@@ -106,6 +127,7 @@ export function SaveTripBar({
           {error}
         </p>
       )}
+      {children}
     </div>
   );
 }
