@@ -1491,7 +1491,11 @@ func handleDataAccountDelete(d Deps) http.HandlerFunc {
 			return
 		}
 		if err := db.DeleteUserAccount(delCtx, d.sysDB(), uid); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			if d.Logger != nil {
+				d.Logger.Error("self-delete failed", "id", uid.String(), "err", err.Error())
+			}
+			// The steps before it can be done twice: revoking a revoked token and closing a closed customer succeed, or are queued.
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "your account was not deleted; please try again"})
 			return
 		}
 		if d.PurgeUserCaches != nil {

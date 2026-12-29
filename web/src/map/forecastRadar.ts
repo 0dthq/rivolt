@@ -2,6 +2,7 @@
 // server's same-origin tile route (the browser never calls NOAA). Pure helpers first, then the map layer.
 import type { Map as MLMap } from "maplibre-gl";
 import { radarBeforeId } from "./radar";
+import { quietly } from "./quietly";
 
 const SOURCE = "rivolt-forecast-radar";
 const LAYER = "rivolt-forecast-radar-layer";
@@ -89,18 +90,21 @@ export function hourLabel(t: number): string {
 
 export function showForecast(map: MLMap, cycle: string, fh: number): void {
   const tiles = [forecastTileURL(location.origin, cycle, fh)];
-  const src = map.getSource(SOURCE) as (unknown & { setTiles?: (t: string[]) => void }) | undefined;
-  if (src?.setTiles) {
-    src.setTiles(tiles);
-    return;
-  }
-  if (src) hideForecast(map);
-  map.addSource(SOURCE, { type: "raster", tiles, tileSize: 256, minzoom: FORECAST_MIN_ZOOM, maxzoom: FORECAST_MAX_ZOOM, attribution: "Radar forecast: NOAA RRFS" });
-  map.addLayer({ id: LAYER, type: "raster", source: SOURCE, paint: { "raster-opacity": FORECAST_OPACITY, "raster-fade-duration": 0 } }, radarBeforeId(map));
+  // Source and layer each on their own: adding twice is harmless, and one that is there already does not stop the other.
+  quietly(() => {
+    const src = map.getSource(SOURCE) as (unknown & { setTiles?: (t: string[]) => void }) | undefined;
+    if (src) src.setTiles?.(tiles);
+    else map.addSource(SOURCE, { type: "raster", tiles, tileSize: 256, minzoom: FORECAST_MIN_ZOOM, maxzoom: FORECAST_MAX_ZOOM, attribution: "Radar forecast: NOAA RRFS" });
+  });
+  quietly(() => {
+    if (!map.getLayer(LAYER)) map.addLayer({ id: LAYER, type: "raster", source: SOURCE, paint: { "raster-opacity": FORECAST_OPACITY, "raster-fade-duration": 0 } }, radarBeforeId(map));
+  });
 }
 
 export function hideForecast(map: MLMap): void {
-  if (!map.getStyle()) return;
-  if (map.getLayer(LAYER)) map.removeLayer(LAYER);
-  if (map.getSource(SOURCE)) map.removeSource(SOURCE);
+  quietly(() => {
+    if (!map.getStyle()) return;
+    if (map.getLayer(LAYER)) map.removeLayer(LAYER);
+    if (map.getSource(SOURCE)) map.removeSource(SOURCE);
+  });
 }
