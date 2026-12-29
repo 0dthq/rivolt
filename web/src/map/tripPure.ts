@@ -26,6 +26,8 @@ export type PreviewResult = {
   stops_dropped: number;
   stops_added: number;
   substituted_for?: string;
+  // Set when a plan doesn't get there: with the stop it breaks, gets fixed, or neither plan does. The deltas mean nothing then.
+  reach?: "breaks" | "fixes" | "neither";
 };
 
 // The callout for a pin dropped with a long press (touch) or a right click: nothing is planned until "Add as a stop" is pressed, because a plan asks
@@ -288,6 +290,12 @@ export function chargerPopupHTML(
   return out.join("");
 }
 
+const REACH_WORDS = {
+  breaks: "With this stop the truck doesn't get there",
+  fixes: "With this stop the truck gets there",
+  neither: "The truck doesn't get there, with or without this stop",
+};
+
 // chargerPreviewBodyHTML is the popup contents AFTER the preview
 // resolves. Same outer .charger-popup-body so subsequent re-clicks
 // still hit the wired buttons. Format mirrors the alternative-route
@@ -340,11 +348,14 @@ export function chargerPreviewBodyHTML(poi: POI, r: PreviewResult): string {
   if (r.stops_kept > 0) {
     planChanges.push(`keeps ${r.stops_kept} planned stop${r.stops_kept === 1 ? "" : "s"}`);
   }
+  const verdict = r.reach ? REACH_WORDS[r.reach] : "";
   return [
     `<div style="font-weight:600;margin-bottom:3px">${escapeHTML(name)}</div>`,
-    parts.length > 0
-      ? `<div style="color:${tone};margin:4px 0">${parts.join(" · ")}</div>`
-      : `<div style="color:#a3a3a3;margin:4px 0">No meaningful change</div>`,
+    verdict
+      ? `<div style="color:${r.reach === "fixes" ? "#34d399" : "#fbbf24"};margin:4px 0">${verdict}</div>`
+      : parts.length > 0
+        ? `<div style="color:${tone};margin:4px 0">${parts.join(" · ")}</div>`
+        : `<div style="color:#a3a3a3;margin:4px 0">No meaningful change</div>`,
     planChanges.length > 0
       ? `<div style="color:#a3a3a3;font-size:11px;margin:2px 0 4px">${planChanges.join(" · ")}</div>`
       : "",

@@ -740,7 +740,9 @@ export default function TripPlanPage() {
                   const c0 = displayPlan.costs?.[0];
                   const c1 = hypo.costs?.[0];
                   // A plan that doesn't get there has no time, arrival or cost to compare.
-                  const short = notReached(r0) || notReached(r1);
+                  const lost0 = notReached(r0) || !r0.DestinationReached;
+                  const lost1 = notReached(r1) || !r1.DestinationReached;
+                  const short = lost0 || lost1;
                   // An unpriced side is not zero dollars: no cost delta then.
                   const spend0 = comparableSpend(c0);
                   const spend1 = comparableSpend(c1);
@@ -754,6 +756,7 @@ export default function TripPlanPage() {
                     stops_dropped: droppedNames.length,
                     stops_added: added,
                     substituted_for: substitutedFor || undefined,
+                    reach: !short ? undefined : !lost0 ? "breaks" : !lost1 ? "fixes" : "neither",
                   };
                 } catch {
                   return null;

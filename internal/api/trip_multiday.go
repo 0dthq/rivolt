@@ -203,6 +203,20 @@ type tripPlanMultidayDay struct {
 	OvernightBackup *overnightBackup `json:"overnight_backup,omitempty"`
 }
 
+// holdArrival keeps the end of a day the night and the next day start from at
+// the figure they were planned with: a corrected arrival above it (a tailwind)
+// would show more than the next day leaves with. rt is correctedPlan's copy.
+func holdArrival(rt *rivian.TripRoute, soc float64) {
+	rt.ArrivalSoC = soc
+	if n := len(rt.Waypoints); n > 0 {
+		w := &rt.Waypoints[n-1]
+		if w.PlannedArrivalSoC > 0 { // corrected: put both figures back
+			w.DepartureSoC = math.Max(0, w.DepartureSoC+soc-w.ArrivalSoC)
+			w.ArrivalSoC, w.PlannedArrivalSoC = soc, 0
+		}
+	}
+}
+
 // endAtNotReached ends the trip with the first day the truck does not get
 // through: no night after it, no days after it, and totals of the days before.
 // The app has words for a trip cut short by failed_day.
@@ -504,11 +518,15 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				day.Day.Plan = correctedPlan(day.Day.Plan, adj)
 				day.Costs = enr.price(day.Day.Plan, day.Costs)
 				if rt := day.Day.Plan.Routes; len(rt) > 0 && rt[0].DestinationReached {
-					day.Day.ArrivalSoC = rt[0].ArrivalSoC
+					if day.Overnight != nil && rt[0].ArrivalSoC > day.Day.ArrivalSoC {
+						holdArrival(&rt[0], day.Day.ArrivalSoC)
+					} else {
+						day.Day.ArrivalSoC = rt[0].ArrivalSoC
+					}
 				}
 			}
 		}
-		endAtNotReached(&resp, len(req.Days))
+		endAtNotReached(&resp, len(days))
 		if out.FailedDay > 0 && !slices.ContainsFunc(resp.Days, func(d tripPlanMultidayDay) bool { return d.notReached() }) {
 			resp.FailedDay, resp.Error = out.FailedDay, out.Error
 			if out.FailedErr != nil {

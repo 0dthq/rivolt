@@ -86,3 +86,26 @@ func TestMultidayStrandedDayAndRouteAgree(t *testing.T) {
 		t.Errorf("route reached %v arrival %v", rt.DestinationReached, rt.ArrivalSoC)
 	}
 }
+
+// A tailwind corrects a day's end upward; the night and the next day were
+// planned from the lower figure, so the day keeps that one.
+func TestHoldArrivalKeepsTheChainsFigure(t *testing.T) {
+	rt := rivian.TripRoute{ArrivalSoC: 33, Waypoints: []rivian.PlannedWaypoint{{DepartureSoC: 90}, {ArrivalSoC: 33, DepartureSoC: 33, PlannedArrivalSoC: 20}}}
+	holdArrival(&rt, 20)
+	if w := rt.Waypoints[1]; rt.ArrivalSoC != 20 || w.ArrivalSoC != 20 || w.DepartureSoC != 20 || w.PlannedArrivalSoC != 0 {
+		t.Errorf("route %v waypoint %+v", rt.ArrivalSoC, w)
+	}
+}
+
+// The shipped app warns about several days only through failed_day, so the last
+// day sets it too.
+func TestEndAtNotReachedOnTheLastDay(t *testing.T) {
+	day := func(index int, lost bool) tripPlanMultidayDay {
+		return tripPlanMultidayDay{Day: tripmultiday.Day{Index: index, Plan: &rivian.TripPlan{Routes: []rivian.TripRoute{{Waypoints: []rivian.PlannedWaypoint{{NotReached: lost}}}}}}}
+	}
+	resp := tripPlanMultidayResponse{Days: []tripPlanMultidayDay{day(1, false), day(2, true)}}
+	endAtNotReached(&resp, 2)
+	if len(resp.Days) != 2 || resp.FailedDay != 2 || resp.Error != "Day 2 doesn't get there." {
+		t.Errorf("days %d failed_day %d error %q", len(resp.Days), resp.FailedDay, resp.Error)
+	}
+}
