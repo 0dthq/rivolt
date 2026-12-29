@@ -647,7 +647,7 @@ export function DisplayPreferences() {
     <div className="space-y-4 text-sm">
       <div>
         <div className="text-neutral-400 mb-1">Temperature</div>
-        <div className="inline-flex rounded-md border border-neutral-700 overflow-hidden">
+        <div className="inline-flex max-w-full flex-wrap rounded-md border border-neutral-700 overflow-hidden">
           {options.map((opt) => {
             const active = opt.value === temperatureUnit;
             return (
@@ -674,7 +674,7 @@ export function DisplayPreferences() {
 
       <div>
         <div className="text-neutral-400 mb-1">Distance</div>
-        <div className="inline-flex rounded-md border border-neutral-700 overflow-hidden">
+        <div className="inline-flex max-w-full flex-wrap rounded-md border border-neutral-700 overflow-hidden">
           {distanceOptions.map((opt) => {
             const active = opt.value === distanceUnit;
             return (
@@ -2409,7 +2409,7 @@ export function HomeLocationPanel() {
             }}
             aria-label="Latitude"
             placeholder="Latitude, e.g. 32.77666"
-            className="w-44 pointer-coarse:w-60 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 focus:border-neutral-500 focus:outline-hidden"
+            className="w-44 pointer-coarse:w-60 max-w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 focus:border-neutral-500 focus:outline-hidden"
           />
           <input
             type="text"
@@ -2418,7 +2418,7 @@ export function HomeLocationPanel() {
             onChange={(e) => setLon(e.target.value)}
             aria-label="Longitude"
             placeholder="Longitude, e.g. -96.79699"
-            className="w-44 pointer-coarse:w-60 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 focus:border-neutral-500 focus:outline-hidden"
+            className="w-44 pointer-coarse:w-60 max-w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 focus:border-neutral-500 focus:outline-hidden"
           />
           <button
             type="button"
