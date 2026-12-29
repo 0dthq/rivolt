@@ -88,6 +88,12 @@ describe("WeatherAdjustmentChip lowest point", () => {
     expect(text).toContain("cold (36°F)");
     expect(text).not.toContain("14°F");
   });
+  it("does not take a stop driven through for a charge", () => {
+    const p = trip(30, 2);
+    // The server's departure ends a hair above the arrival where nothing was charged.
+    p.Routes[0].Waypoints[1].DepartureSoC = 30.000000000000004;
+    expect(said(p)).toContain("cold (14°F)");
+  });
   it("warns about a stop going from 11 to 2 percent, whatever the target", () => {
     expect(said(trip(2, 30, 20))).toContain("You'd reach Elm Road with only 2%");
   });

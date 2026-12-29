@@ -54,7 +54,8 @@ export function WeatherAdjustmentChip({ plan, destLabel }: { plan: TripPlan; des
   const place = end ? destLabel?.split(",")[0] || w.Name || "your destination" : w.Name || "your stop";
   // Only what was driven since the last charge made this point low.
   let from = low.i - 1;
-  while (from > 0 && !(waypoints[from].DepartureSoC > waypoints[from].ArrivalSoC)) from--;
+  // A charge leaves more than half a point over the arrival, as the server judges it; less is rounding at a stop driven through.
+  while (from > 0 && !(waypoints[from].DepartureSoC > waypoints[from].ArrivalSoC + 0.5)) from--;
   const driven = adj.legs.slice(from, low.i);
   const reasons = (() => {
     // Pick the worst leg and describe its dominant weather factor(s).
