@@ -480,7 +480,7 @@ export function RivianAccountPanel({ onLater, v2 = false, focusOnMount = false }
             • <strong>What we keep:</strong> your Rivian email and encrypted session tokens. Your password is never stored; it is used once to sign in to Rivian.
           </li>
           <li>
-            • <strong>Read-only:</strong> Rivolt reads telemetry, drives and charging. It can&apos;t control your truck.
+            • <strong>What it does:</strong> Rivolt reads telemetry, drives and charging. It can&apos;t drive, unlock or start your truck. It sends a trip only when you press Send.
           </li>
           <li>
             • <strong>Undo any time:</strong> sign out of Rivian here in Settings (the stored session is deleted), or remove the driver in the Rivian app.
