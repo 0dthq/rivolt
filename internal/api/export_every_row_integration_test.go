@@ -234,4 +234,35 @@ func TestBackupAndExportHoldEveryStoredRow(t *testing.T) {
 	if got, items := count(dst, "own_trips"), count(dst, "own_trip_items"); got != 1 || items != 2 {
 		t.Errorf("after bad own trips: %d trips with %d activities, want 1 with 2", got, items)
 	}
+	// Named chargers from a hand-made or old file: no row ends the restore, a charger that is still there keeps its name and network, and
+	// a network the person confirmed since stays theirs.
+	exec(`UPDATE charges SET network = 'Own Choice', network_state = 'confirmed', own_charger_id = NULL, own_charger_set_network = FALSE WHERE user_id = $1 AND external_id = 'c-sub'`, dst)
+	exec(`UPDATE own_chargers SET name = 'Renamed', network = 'Volta' WHERE user_id = $1`, dst)
+	const id = "7b0c1a52-0000-4000-8000-0000000000aa"
+	bad = `{"drives":[],"own_chargers":[
+		{"id":"urn:uuid:` + id + `","name":"Old","network":"EVgo","lat":33,"lon":-100,"created_at":"2026-03-10T00:00:00Z","links":[{"charge_id":"c-sub","set_network":true},{"charge_id":"a\u0000b"}]},
+		{"id":"nope","name":"x","lat":33,"lon":-100,"created_at":"2026-03-10T00:00:00Z","links":[]}],
+		"own_charger_skips":["a\u0000b","c-sub"]}`
+	restoreBad := func(what string) {
+		t.Helper()
+		exec(`UPDATE users SET last_restore_at = NULL WHERE id = $1`, dst)
+		rec = httptest.NewRecorder()
+		handleDataRestore(deps)(rec, httptest.NewRequest("POST", "/api/data/restore", strings.NewReader(bad)).WithContext(auth.WithUser(ctx, dst)))
+		if ev, st, _ := final(t, rec); ev != "done" {
+			t.Fatalf("restore of %s ended %q (status %d): %s", what, ev, st, strings.TrimSpace(rec.Body.String()))
+		}
+	}
+	restoreBad("bad chargers")
+	var got string
+	if err := pool.QueryRowContext(ctx, `SELECT o.name || '/' || o.network || '/' || c.network || '/' || c.own_charger_set_network || c.own_charger_skip
+		FROM charges c JOIN own_chargers o ON o.user_id = c.user_id AND o.id = c.own_charger_id WHERE c.user_id = $1 AND c.external_id = 'c-sub'`, dst).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != "Renamed/Volta/Own Choice/falsefalse" {
+		t.Errorf("after bad chargers: %q", got)
+	}
+	// One too many: left out, and the restore goes on.
+	exec(`INSERT INTO own_chargers (user_id, name, lat, lon) SELECT $1, 'n' || g, 33, -100 FROM generate_series(1, 600) g`, dst)
+	bad = `{"drives":[],"own_chargers":[{"id":"7b0c1a52-0000-4000-8000-0000000000bb","name":"Extra","lat":33,"lon":-100,"created_at":"2026-03-10T00:00:00Z","links":[]}]}`
+	restoreBad("too many chargers")
 }

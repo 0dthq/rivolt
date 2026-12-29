@@ -1264,14 +1264,24 @@ func restoreStream(ctx context.Context, dec *json.Decoder, ds *drives.Store, cs 
 					return wrap(err)
 				}
 				v.Name, v.Network = cleanText(v.Name, ownChargerNameMax), cleanText(v.Network, ownChargerNetworkMax)
-				if _, err := uuid.Parse(v.ID); err != nil || v.Name == "" || math.Abs(v.Lat) > 90 || math.Abs(v.Lon) > 180 || (v.Lat == 0 && v.Lon == 0) {
+				id, idErr := uuid.Parse(v.ID)
+				if idErr != nil || v.Name == "" || math.Abs(v.Lat) > 90 || math.Abs(v.Lon) > 180 || (v.Lat == 0 && v.Lon == 0) {
 					gate.skipped.Add(1) // not a charger this app could have stored
 					return nil
 				}
+				v.ID = id.String() // one spelling: Postgres doesn't take every form uuid.Parse does
 				if !gate.timesOK(v.CreatedAt) {
 					return nil
 				}
-				return extras.put(ctx, prog, func(*sql.DB, uuid.UUID) error { return cs.RestoreOwnCharger(ctx, v) })
+				return extras.put(ctx, prog, func(*sql.DB, uuid.UUID) error {
+					// One charger too many is left out; it must not end the restore, which has the samples still to come.
+					if err := cs.RestoreOwnCharger(ctx, v); errors.Is(err, charges.ErrTooManyChargers) {
+						gate.skipped.Add(1)
+					} else if err != nil {
+						return err
+					}
+					return nil
+				})
 			})
 		case "own_charger_skips":
 			err = array(func() error {

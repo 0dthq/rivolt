@@ -96,6 +96,7 @@ var notOwnerSide = map[string]string{
 	"charges.Store.unlink":                 "user action (part of UnfillOwnCharger and DeleteOwnCharger)",
 	"charges.Store.SkipChargerQuestion":    "user action (api/own_chargers.go)",
 	"charges.Store.RestoreOwnCharger":      "user action (restore from backup, api/data.go)",
+	"charges.Store.RestoreSkip":            "user action (restore from backup, api/data.go)",
 	"charges.Store.EditOwnCharger":         "user action (api/own_chargers.go)",
 	"charges.Store.DeleteOwnCharger":       "user action (api/own_chargers.go)",
 	"drives.Store.InsertImported":          "history import (internal/imports): a user-started commit of an uploaded file, not the recorder; rows are insert-only and carry an import_id",
