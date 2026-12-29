@@ -8,10 +8,10 @@ const now = new Date(2026, 9, 20, 9);
 
 describe("service tracker", () => {
   it("tells refused, not loaded and empty apart", () => {
-    expect(partNote("refused", 0, "None.")).toBe("Rivian didn't share this with your account.");
-    expect(partNote("failed", 0, "None.")).toContain("didn't load");
-    expect(partNote("ok", 0, "None.")).toBe("None.");
-    expect(partNote("ok", 2, "None.")).toBeNull();
+    expect(partNote("refused", 0, "None.", "your warranty")).toBe("Rivian didn't share this with your account.");
+    expect(partNote("failed", 0, "None.", "your warranty")).toBe("No answer from Rivian for your warranty. Refresh to try again.");
+    expect(partNote("ok", 0, "None.", "your warranty")).toBe("None.", "your warranty");
+    expect(partNote("ok", 2, "None.", "your warranty")).toBeNull();
   });
 
   it("puts open visits first, soonest first, one without a time last", () => {

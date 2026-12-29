@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -51,6 +52,7 @@ type serviceGateway struct {
 	mu      sync.Mutex
 	ops     []string
 	bodies  []string
+	headers map[string]http.Header
 	answers map[string]string
 	status  map[string]int
 	breaker *Breaker
@@ -92,6 +94,10 @@ func newServiceGateway(t *testing.T, change map[string]string) *serviceGateway {
 		_ = json.Unmarshal(raw, &b)
 		g.mu.Lock()
 		g.ops, g.bodies = append(g.ops, b.OperationName), append(g.bodies, string(raw))
+		if g.headers == nil {
+			g.headers = map[string]http.Header{}
+		}
+		g.headers[b.OperationName] = r.Header.Clone()
 		g.mu.Unlock()
 		if g.onCall != nil {
 			g.onCall(b.OperationName)
@@ -240,10 +246,15 @@ func TestServiceInfoStopsWhenPausedOrLimited(t *testing.T) {
 		t.Errorf("paused: err %v after %d requests", err, len(g.calls()))
 	}
 	g = newServiceGateway(t, nil)
-	g.status[opServiceRequests] = http.StatusTooManyRequests
+	g.status[opServiceAccount] = http.StatusTooManyRequests
+	if _, err := g.client().ServiceInfo(context.Background(), "v-1", true); err == nil || len(g.calls()) != 1 {
+		t.Errorf("rate limited: err %v, calls %v; want nothing sent after it", err, g.calls())
+	}
+	g = newServiceGateway(t, nil)
+	g.status[opServiceVisits] = http.StatusTooManyRequests
 	got, err := g.client().ServiceInfo(context.Background(), "v-1", true)
-	if err != nil || len(g.calls()) != 2 || got.VisitsState != ServiceFailed || got.MaintenanceState != ServiceFailed {
-		t.Errorf("rate limited: %+v, err %v, calls %v; want nothing sent after it", got, err, g.calls())
+	if err != nil || got.VisitsState != ServiceFailed || slices.Contains(g.calls(), opServiceEstimate) {
+		t.Errorf("visits rate limited: %+v, err %v, calls %v", got, err, g.calls())
 	}
 	signedOut := NewLive().WithEndpoint(g.srv.URL)
 	if _, err := signedOut.ServiceInfo(context.Background(), "v-1", true); err == nil {
@@ -282,13 +293,13 @@ func TestServiceRefreshThatFailsKeepsTheAnswer(t *testing.T) {
 	n = len(g.calls())
 	ctx, cancel := context.WithCancel(context.Background())
 	g.onCall = func(op string) {
-		if op == opServiceRequests {
+		if op == opServiceAccount {
 			cancel()
 			time.Sleep(20 * time.Millisecond) // the client gives up before this answers
 		}
 	}
-	if _, err := c.ServiceInfo(ctx, "v-1", true); !errors.Is(err, context.Canceled) || len(g.calls()) != n+2 {
-		t.Errorf("cancelled: err %v after %d requests, want it stopped at the second", err, len(g.calls())-n)
+	if _, err := c.ServiceInfo(ctx, "v-1", true); !errors.Is(err, context.Canceled) || len(g.calls()) != n+1 {
+		t.Errorf("cancelled: err %v after %d requests, want it stopped at the first", err, len(g.calls())-n)
 	}
 	g.onCall = nil
 	if again, err := c.ServiceInfo(context.Background(), "v-1", false); err != nil || again != good {
@@ -397,11 +408,93 @@ func TestServiceProblemLineCarriesStatusAndCode(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(got.Problems) != 1 || got.Problems[0] != want {
-			t.Errorf("problems %q, want %q", got.Problems, want)
+		if len(got.Problems) != 1 || !regexp.MustCompile("^"+regexp.QuoteMeta(want)+` \d+ms$`).MatchString(got.Problems[0]) {
+			t.Errorf("problems %q, want %q and the time", got.Problems, want)
 		}
 		if got.RequestsState != ServiceFailed {
 			t.Errorf("requests %s", got.RequestsState)
+		}
+	}
+}
+
+// hang holds every answer to the named operations until release is closed or the client gives up.
+func (g *serviceGateway) hang(release <-chan struct{}, ops ...string) {
+	g.onCall = func(op string) {
+		if slices.Contains(ops, op) {
+			<-release
+		}
+	}
+}
+
+func shortServiceLimits(t *testing.T, general, vehicle, all time.Duration) {
+	a, b, c := serviceCallTimeout, serviceVehicleCallTimeout, serviceReadTimeout
+	serviceCallTimeout, serviceVehicleCallTimeout, serviceReadTimeout = general, vehicle, all
+	t.Cleanup(func() { serviceCallTimeout, serviceVehicleCallTimeout, serviceReadTimeout = a, b, c })
+}
+
+// A vehicle service gateway that answers nothing doesn't cost the maintenance read, which is asked at once, and each cut read is logged as
+// our time limit with how long it waited.
+func TestServiceSlowVehicleGatewayLeavesMaintenance(t *testing.T) {
+	shortServiceLimits(t, 2*time.Second, 300*time.Millisecond, 3*time.Second)
+	g := newServiceGateway(t, nil)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	g.hang(release, opServiceRequests, opServiceVisits, opServiceWarranty)
+	got, err := g.client().ServiceInfo(context.Background(), "v-1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.MaintenanceState != ServiceOK || len(got.Maintenance) != 1 || got.RequestsState != ServiceFailed || got.VisitsState != ServiceFailed || got.WarrantyState != ServiceFailed {
+		t.Errorf("states %+v", got)
+	}
+	want := regexp.MustCompile(`^GetActiveRequests transient timeout \d{3,}ms\|getAppointments transient timeout \d{3,}ms\|warrantyPolicyFromSAP transient timeout \d{3,}ms$`)
+	if line := strings.Join(got.Problems, "|"); !want.MatchString(line) {
+		t.Errorf("problems %q", line)
+	}
+	if g.reauth != 0 || g.breaker.State() != BreakerClosed {
+		t.Errorf("reauth %d, breaker %v", g.reauth, g.breaker.State())
+	}
+}
+
+// One part that hangs takes nothing else with it, estimate included.
+func TestServiceOneHangingPart(t *testing.T) {
+	shortServiceLimits(t, 2*time.Second, 300*time.Millisecond, 3*time.Second)
+	g := newServiceGateway(t, nil)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	g.hang(release, opServiceRequests)
+	got, err := g.client().ServiceInfo(context.Background(), "v-1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.RequestsState != ServiceFailed || got.VisitsState != ServiceOK || got.WarrantyState != ServiceOK || got.MaintenanceState != ServiceOK ||
+		len(got.Visits) != 2 || got.Visits[0].EstimateState != ServiceOK || len(got.Problems) != 1 {
+		t.Errorf("states %+v", got)
+	}
+}
+
+// The vehicle service gateway gets the headers of the app's client for it; the general gateway keeps ours.
+func TestServiceHeadersPerGateway(t *testing.T) {
+	g := newServiceGateway(t, nil)
+	if _, err := g.client().ServiceInfo(context.Background(), "v-1", false); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{opServiceRequests, opServiceVisits, opServiceEstimate, opServiceWarranty} {
+		h := g.headers[op]
+		if h.Get("u-sess") != "tok" || !strings.HasPrefix(h.Get("dc-cid"), "m-android-") || h.Get("apollographql-client-name") != DefaultClientName ||
+			h.Get("apollographql-client-version") != "3.18.0-5066" {
+			t.Errorf("%s: %v", op, h)
+		}
+		for _, k := range []string{"a-sess", "csrf-token", "Accept-Language", "X-Rivolt-Version"} {
+			if h.Get(k) != "" {
+				t.Errorf("%s sends %s", op, k)
+			}
+		}
+	}
+	for _, op := range []string{opServiceAccount, opServiceMaintenance} {
+		h := g.headers[op]
+		if h.Get("a-sess") != "app" || h.Get("csrf-token") != "csrf" || h.Get("u-sess") != "tok" || h.Get("dc-cid") != "" {
+			t.Errorf("%s: %v", op, h)
 		}
 	}
 }

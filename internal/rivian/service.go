@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // Rivian's service data, for the service tracker (flag service_tracker): open requests, visits, the estimate total, warranty and maintenance
@@ -21,20 +24,28 @@ import (
 // Whether Rivian answers these for every account isn't known, so each part stands alone: one that is refused or fails says so and the rest go
 // on. None of them can mark the account as needing a new sign-in, move the shared breaker or take its probe (withServiceRead).
 const (
-	opServiceAccount      = "getUserInfo"
-	opServiceRequests     = "GetActiveRequests"
-	opServiceVisits       = "getAppointments"
-	opServiceEstimate     = "QueryByWorkOrderId"
-	opServiceWarranty     = "warrantyPolicyFromSAP"
-	opServiceMaintenance  = "VehiclesAndEnrollments"
-	serviceTTL            = 10 * time.Minute // an answer is reused this long when the page is opened again
-	serviceRefreshGap     = 30 * time.Second // and this long even when the user taps Refresh
-	serviceCallTimeout    = 5 * time.Second
-	serviceReadTimeout    = 16 * time.Second // all of them, under the forward kind's 20 s
+	opServiceAccount     = "getUserInfo"
+	opServiceRequests    = "GetActiveRequests"
+	opServiceVisits      = "getAppointments"
+	opServiceEstimate    = "QueryByWorkOrderId"
+	opServiceWarranty    = "warrantyPolicyFromSAP"
+	opServiceMaintenance = "VehiclesAndEnrollments"
+	serviceTTL           = 10 * time.Minute // an answer is reused this long when the page is opened again
+	serviceRefreshGap    = 30 * time.Second // and this long even when the user taps Refresh
+	// serviceAppVersion is the app version whose headers the vehicle service gateway gets (3.18.0, build 5066).
+	serviceAppVersion     = "3.18.0-5066"
 	maxServiceEstimates   = 3
 	maxServiceItems       = 50
 	maxServiceTextLen     = 200
 	maxServiceMemoEntries = 16
+)
+
+// Time limits of the reads. Variables so a test can shorten them. The app allows its vehicle service gateway 60 s; we can't: all reads
+// together must end under the 20 s of the forward kind (forward.KindServiceInfo), with room for the reply to travel.
+var (
+	serviceCallTimeout        = 5 * time.Second  // a read on the general gateway
+	serviceVehicleCallTimeout = 12 * time.Second // a read on the vehicle service gateway
+	serviceReadTimeout        = 17 * time.Second // all of them
 )
 
 // DefaultVehicleServiceEndpoint is Rivian's vehicle service gateway: where its own app sends the requests, visits, estimate and warranty reads.
@@ -49,20 +60,44 @@ func (c *LiveClient) vehicleServiceEndpoint() string {
 	return DefaultVehicleServiceEndpoint
 }
 
-// serviceRead is one read: where it is sent and what it asks. The entries below name no fields, so one without an address doesn't compile.
+// serviceHost is a gateway the reads go to.
+type serviceHost struct {
+	url   func(*LiveClient) string
+	limit *time.Duration
+	// appHeaders: send what the app's client for this gateway sends and nothing of the other gateway's (vehicleServiceHeaders).
+	appHeaders bool
+}
+
+var (
+	generalHost = serviceHost{(*LiveClient).receiptsEndpoint, &serviceCallTimeout, false}
+	vehicleHost = serviceHost{(*LiveClient).vehicleServiceEndpoint, &serviceVehicleCallTimeout, true}
+)
+
+// vehicleServiceHeaders are the headers of the app's vehicle service client: dc-cid (a new one each request), u-sess and the apollographql
+// name and version. It sends no a-sess, no csrf-token and no Accept-Language there. Content-Type, Accept and User-Agent are ours.
+func (c *LiveClient) vehicleServiceHeaders(h http.Header) {
+	h.Set("Content-Type", "application/json")
+	h.Set("Accept", DefaultAccept)
+	h.Set("User-Agent", DefaultUserAgent)
+	h.Set("apollographql-client-name", c.clientName)
+	h.Set("apollographql-client-version", serviceAppVersion)
+	h.Set("dc-cid", "m-android-"+uuid.NewString())
+}
+
+// serviceRead is one read: where it is sent and what it asks. The entries below name no fields, so one without a gateway doesn't compile.
 type serviceRead struct {
-	at  func(*LiveClient) string
+	on  serviceHost
 	doc string
 }
 
 var serviceReads = map[string]serviceRead{
-	opServiceAccount: {(*LiveClient).receiptsEndpoint, `query getUserInfo { currentUser { id vehicles { id vin } } }`},
-	opServiceRequests: {(*LiveClient).vehicleServiceEndpoint, `query GetActiveRequests($input: ConsumerServiceRequestsInput!) {
+	opServiceAccount: {generalHost, `query getUserInfo { currentUser { id vehicles { id vin } } }`},
+	opServiceRequests: {vehicleHost, `query GetActiveRequests($input: ConsumerServiceRequestsInput!) {
   consumerServiceRequests(input: $input) {
     result { title createdAt interpretations { ... on SRInterpretations { isAwaitingReview isScheduled isWorkStarted isConcluded isCustomerVisible } } }
   }
 }`},
-	opServiceVisits: {(*LiveClient).vehicleServiceEndpoint, `query getAppointments($rivianId: String!) {
+	opServiceVisits: {vehicleHost, `query getAppointments($rivianId: String!) {
   workOrders: queryByRivianId(id: $rivianId) {
     id workOrderType completedAt appointmentStartAtIso appointmentEndAtIso
     vehicle { id }
@@ -70,15 +105,15 @@ var serviceReads = map[string]serviceRead{
     technicianAppointment { location { name locationDisplayName } }
   }
 }`},
-	opServiceEstimate: {(*LiveClient).vehicleServiceEndpoint, `query QueryByWorkOrderId($workOrderId: String!) {
+	opServiceEstimate: {vehicleHost, `query QueryByWorkOrderId($workOrderId: String!) {
   queryByWorkOrderId(id: $workOrderId) { orderDetails { currency total } }
 }`},
-	opServiceWarranty: {(*LiveClient).vehicleServiceEndpoint, `query warrantyPolicyFromSAP($vin: String!) {
+	opServiceWarranty: {vehicleHost, `query warrantyPolicyFromSAP($vin: String!) {
   warrantyPolicyFromSAP(vin: $vin) {
     warrantyPolicies { warrantyTypeName warrantyPolicyStatus coverageEndDate coverageDistance distanceUnitOfMeasure }
   }
 }`},
-	opServiceMaintenance: {(*LiveClient).receiptsEndpoint, `query VehiclesAndEnrollments {
+	opServiceMaintenance: {generalHost, `query VehiclesAndEnrollments {
   currentUser { vehicles { id vehicle { maintenanceSchedule { sections {
     items { description isDue }
   } } } } }
@@ -186,12 +221,16 @@ func callService[T any](ctx context.Context, c *LiveClient, op string, vars map[
 	if err != nil {
 		return zero, err
 	}
-	ctx, cancel := context.WithTimeout(withServiceRead(ctx), serviceCallTimeout)
+	if read.on.appHeaders {
+		headers = map[string]string{"u-sess": headers["u-sess"]}
+	}
+	ctx, cancel := context.WithTimeout(withServiceRead(ctx), *read.on.limit)
 	defer cancel()
-	out, err := doGraphQLAt[T](ctx, c, read.at(c), graphQLRequest{OperationName: op, Query: read.doc, Variables: vars}, headers)
+	out, err := doGraphQLAt[T](ctx, c, read.on.url(c), graphQLRequest{OperationName: op, Query: read.doc, Variables: vars, appHeaders: read.on.appHeaders}, headers)
 	var ue *UpstreamError
 	if errors.As(err, &ue) {
-		err = &UpstreamError{Class: ue.Class, Op: ue.Op, HTTPStatus: ue.HTTPStatus, ExtCode: ue.ExtCode, Reason: ue.Reason, bodyCode: ue.bodyCode}
+		err = &UpstreamError{Class: ue.Class, Op: ue.Op, HTTPStatus: ue.HTTPStatus, ExtCode: ue.ExtCode, Reason: ue.Reason, bodyCode: ue.bodyCode,
+			timedOut: errors.Is(ctx.Err(), context.DeadlineExceeded)}
 	}
 	return out, err
 }
@@ -226,13 +265,18 @@ func isUpstream(err error) bool {
 	return errors.As(err, &ue)
 }
 
-// serviceProblem is a failed read for the log: its operation, error class, HTTP status and GraphQL error code. Nothing else Rivian sent.
-func serviceProblem(op string, err error) string {
+// serviceProblem is a failed read for the log: its operation, error class, whether our time limit cut it, HTTP status, GraphQL error code
+// and how long it took. Nothing else Rivian sent.
+func serviceProblem(op string, err error, took time.Duration) string {
+	ms := " " + strconv.FormatInt(took.Milliseconds(), 10) + "ms"
 	var ue *UpstreamError
 	if !errors.As(err, &ue) {
-		return op + " not_sent"
+		return op + " not_sent" + ms
 	}
 	line := op + " " + ue.Class.String()
+	if ue.timedOut {
+		line += " timeout"
+	}
 	if ue.HTTPStatus != 0 {
 		line += " http=" + strconv.Itoa(ue.HTTPStatus)
 	}
@@ -247,7 +291,7 @@ func serviceProblem(op string, err error) string {
 	default:
 		line += " code=other" // not the shape of an error code, so it could be anything
 	}
-	return line
+	return line + ms
 }
 
 // logCode is the shape of a GraphQL error code. No digits: an id or a VIN doesn't match.
@@ -384,81 +428,130 @@ func (i *ServiceInfo) partial() bool {
 	return false
 }
 
+// readService asks the account first, then everything else at the same time, so a slow or hanging part costs only itself.
 func (c *LiveClient) readService(ctx context.Context, vehicleID string) (*ServiceInfo, error) {
 	info := &ServiceInfo{
 		RequestsState: ServiceFailed, VisitsState: ServiceFailed, WarrantyState: ServiceFailed, MaintenanceState: ServiceFailed,
 		Requests: []ServiceRequest{}, Visits: []ServiceVisit{}, Warranty: []ServiceWarranty{}, Maintenance: []ServiceMaintenance{},
 	}
-	var stopErr error
-	answered := false
-	// read runs one part and returns its state; after a stop the rest are left as failed without a call.
-	read := func(op string, fn func() error) string {
-		if stopErr != nil || ctx.Err() != nil {
+	var (
+		mu       sync.Mutex // stopErr, answered and the slots
+		stopErr  error
+		answered bool
+	)
+	// A slot per log line, in a fixed order whatever order the answers come in.
+	const (
+		slotAccount = iota
+		slotRequests
+		slotVisits
+		slotEstimates
+		slotWarranty    = slotEstimates + maxServiceEstimates
+		slotMaintenance = slotWarranty + 1
+		slots           = slotMaintenance + 1
+	)
+	var problems [slots]string
+	// read runs one part and returns its state; a part that would start after a stop is left as failed without a call.
+	read := func(slot int, op string, fn func() error) string {
+		mu.Lock()
+		stopped := stopErr != nil
+		mu.Unlock()
+		if stopped || ctx.Err() != nil {
 			return ServiceFailed
 		}
+		start := time.Now()
 		err := fn()
+		took := time.Since(start)
+		mu.Lock()
+		defer mu.Unlock()
 		if err == nil {
 			answered = true
 			return ServiceOK
 		}
 		if errors.Is(err, errServiceEmpty) {
 			answered = true
-			info.Problems = append(info.Problems, op+" empty")
+			problems[slot] = op + " empty"
 			return ServiceRefused
 		}
 		state, stop := serviceState(err)
 		answered = answered || state == ServiceRefused
-		if stop {
+		// Of several, keep one of our own gates: it says why the others weren't sent.
+		if stop && (stopErr == nil || !isUpstream(err)) {
 			stopErr = err
 		}
-		info.Problems = append(info.Problems, serviceProblem(op, err))
+		problems[slot] = serviceProblem(op, err, took)
 		return state
 	}
 
 	var acct serviceAccount
-	account := read(opServiceAccount, func() (err error) {
+	var sessionOver bool
+	account := read(slotAccount, opServiceAccount, func() (err error) {
 		acct, err = c.serviceAccount(ctx, vehicleID)
 		// Any signed-in account can read itself, so a refusal here means the session is over and the rest would only repeat it. It is still not
 		// marked: the recording's own calls decide that. After this has answered, a refusal is about the one part.
-		if serviceSessionEnded(err) {
-			stopErr = ErrNeedsReauth
-		}
+		sessionOver = serviceSessionEnded(err)
 		return err
 	})
-	if errors.Is(stopErr, ErrNeedsReauth) {
-		return nil, stopErr
+	if sessionOver {
+		return nil, ErrNeedsReauth
 	}
-	info.RequestsState = read(opServiceRequests, func() (err error) {
-		info.Requests, err = c.serviceRequests(ctx, vehicleID)
-		return err
+
+	var wg sync.WaitGroup
+	run := func(f func()) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			f()
+		}()
+	}
+	run(func() {
+		info.RequestsState = read(slotRequests, opServiceRequests, func() (err error) {
+			info.Requests, err = c.serviceRequests(ctx, vehicleID)
+			return err
+		})
 	})
 	info.VisitsState, info.WarrantyState = account, account
 	if account == ServiceOK {
-		info.VisitsState = read(opServiceVisits, func() (err error) {
-			info.Visits, err = c.serviceVisits(ctx, acct, vehicleID)
-			return err
-		})
-		asked := 0
-		for i := range info.Visits {
-			v := &info.Visits[i]
-			if v.id == "" || v.Status == "done" || asked == maxServiceEstimates {
-				continue
-			}
-			asked++
-			v.EstimateState = read(opServiceEstimate, func() (err error) {
-				v.EstimateTotal, v.Currency, err = c.serviceEstimate(ctx, v.id)
+		run(func() {
+			info.VisitsState = read(slotVisits, opServiceVisits, func() (err error) {
+				info.Visits, err = c.serviceVisits(ctx, acct, vehicleID)
 				return err
 			})
-		}
-		info.WarrantyState = read(opServiceWarranty, func() (err error) {
-			info.Warranty, err = c.serviceWarranty(ctx, acct.vin)
-			return err
+			asked := 0
+			for i := range info.Visits {
+				v := &info.Visits[i]
+				if v.id == "" || v.Status == "done" || asked == maxServiceEstimates {
+					continue
+				}
+				slot := slotEstimates + asked
+				asked++
+				run(func() {
+					v.EstimateState = read(slot, opServiceEstimate, func() (err error) {
+						v.EstimateTotal, v.Currency, err = c.serviceEstimate(ctx, v.id)
+						return err
+					})
+				})
+			}
+		})
+		run(func() {
+			info.WarrantyState = read(slotWarranty, opServiceWarranty, func() (err error) {
+				info.Warranty, err = c.serviceWarranty(ctx, acct.vin)
+				return err
+			})
 		})
 	}
-	info.MaintenanceState = read(opServiceMaintenance, func() (err error) {
-		info.Maintenance, err = c.serviceMaintenance(ctx, vehicleID)
-		return err
+	run(func() {
+		info.MaintenanceState = read(slotMaintenance, opServiceMaintenance, func() (err error) {
+			info.Maintenance, err = c.serviceMaintenance(ctx, vehicleID)
+			return err
+		})
 	})
+	wg.Wait()
+
+	for _, p := range problems {
+		if p != "" {
+			info.Problems = append(info.Problems, p)
+		}
+	}
 	if !answered {
 		if stopErr != nil && !isUpstream(stopErr) {
 			return nil, stopErr
