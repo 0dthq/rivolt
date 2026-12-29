@@ -4,6 +4,8 @@ import { noRoutePrefs, routePrefsFromInputs, routePrefsWire, type RoutePrefs } f
 import { buildDays, stopKey, type OvernightOptions } from "./days";
 import { useEffect, useRef, useState } from "react";
 import { formatRouteSummary, useRouteBarState } from "./routeBar";
+import { departureWire, departureZoneName } from "./zones";
+import { useZones, zoneKey } from "./useZones";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend, isSavedMultiday, vehicleNeedsTeslaAdapter, type FromPosition, type PlannerFavorite, type SavedMultidayPlan, type SavedTrip, type TripAdvice, type TripPlan, type TripPlanMultidayRequest, type TripPlanMultidayResponse } from "../lib/api";
 import { useAIEnabled } from "../lib/config";
@@ -60,10 +62,16 @@ export function usePlanner() {
   const [driveMode, setDriveMode] = useState<DriveMode>("EVERYDAY");
   const [hasAdapter, setHasAdapter] = useState<boolean>(false);
   const [routePrefs, setRoutePrefs] = useState<RoutePrefs>(noRoutePrefs);
-  // departureAt is a datetime-local string (local time, no timezone).
-  // Empty = depart now; Rivian's planner always plans from "now", so
-  // we store this and shift displayed waypoint times client-side.
-  const { departureAt, setDepartureAt } = routeBar;
+  // departureAt is a datetime-local string, on the clock at the start (departureClock "start") or, for a trip saved without that, on the
+  // viewer's. Empty = depart now; Rivian's planner always plans from "now", so we store this and shift displayed waypoint times client-side.
+  const { departureAt, departureClock, setDepartureAt } = routeBar;
+  const zoneOf = useZones([...(origin ? [origin] : []), ...extraStops.filter((_, i) => overnightFlags[i])]);
+  const startZone = zoneOf(origin);
+  // A plan names its start's zone: the form knows it from then on, also when its own lookup failed.
+  const learnZone = (p: { lat: number; lon: number }, zone: string | undefined) => {
+    if (zone) qc.setQueryData(zoneKey(p), zone);
+  };
+  const leaves = departureWire(departureAt, departureClock, startZone);
   const aiEnabled = useAIEnabled();
 
   const ownedQuery = useQuery({
@@ -161,7 +169,7 @@ export function usePlanner() {
   // asset-guard is about to reload this tab (a JS chunk went missing in a deploy): keep the form across it (plannerDraft.ts). The latest
   // values are read through a ref so the listener is added once.
   const draftRef = useRef<PlannerDraft | null>(null);
-  draftRef.current = { origin, destination, extraStops, overnightFlags, overnightOpts, maxOvernightSoCPct, overnightDepartureLocal, overnightL2Kw, targetSoc, startingSoc, driveMode, hasAdapter, departureAt, routePrefs };
+  draftRef.current = { origin, destination, extraStops, overnightFlags, overnightOpts, maxOvernightSoCPct, overnightDepartureLocal, overnightL2Kw, targetSoc, startingSoc, driveMode, hasAdapter, departureAt, departureClock, routePrefs };
   useEffect(() => {
     const save = () => {
       if (draftRef.current) savePlannerDraft(draftRef.current);
@@ -199,7 +207,7 @@ export function usePlanner() {
       setStartingSoc(draft.startingSoc ?? "");
       setDriveMode(normalizeDriveMode(draft.driveMode));
       setHasAdapter(!!draft.hasAdapter);
-      setDepartureAt(draft.departureAt ?? "");
+      setDepartureAt(draft.departureAt ?? "", draft.departureClock ?? "yours");
       setRoutePrefs({ ...noRoutePrefs, ...draft.routePrefs });
       return;
     }
@@ -290,7 +298,7 @@ export function usePlanner() {
         starting_soc: soc,
         origin_bearing: 0,
         // The date and time picked in the bar: without it the plan was always for now.
-        ...(departureAt ? { depart_at: new Date(departureAt).toISOString() } : {}),
+        ...(leaves ? { depart_at: leaves.at, ...(leaves.local ? { depart_local: leaves.local } : {}) } : {}),
         target_arrival_soc_percent: target,
         drive_mode: driveMode || undefined,
         has_adapter: hasAdapter,
@@ -310,6 +318,7 @@ export function usePlanner() {
         ],
       })).then((r) => {
         rememberPlanned([r.Routes?.[0]], from);
+        learnZone(origin, r.start_tz);
         return r;
       });
     },
@@ -348,7 +357,8 @@ export function usePlanner() {
   const lastMultidayRequest = useRef<TripPlanMultidayRequest | undefined>(undefined);
   // A saved multi-day trip opened from the list: shown as it was saved, until a new plan replaces it.
   const [multidaySnapshot, setMultidaySnapshot] = useState<{ response: TripPlanMultidayResponse; name: string; updatedAt: string; replan?: { fromDay: number; position?: FromPosition; mid: boolean; from?: string } } | null>(null);
-  // The multi-day request the form describes now (null until it has a start and an end).
+  // The multi-day request the form describes now (null until it has a start and an end). It names its start as a moment only: saves and
+  // re-plans are built on it, and the clock time of this start must not overrule their own.
   const buildMultidayRequest = (): TripPlanMultidayRequest | null => {
     if (!origin || !destination) return null;
     const liveSoc = stateQuery.data?.battery_level_pct;
@@ -360,7 +370,7 @@ export function usePlanner() {
       ...(vid ? { vehicle_id: vid } : {}),
       ...(soc ? { starting_soc: soc } : {}),
       ...(firstVehicle?.pack_kwh ? { pack_kwh: firstVehicle.pack_kwh } : {}),
-      start_at: departureAt ? new Date(departureAt).toISOString() : new Date().toISOString(),
+      start_at: leaves?.at ?? new Date().toISOString(),
       tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
       drive_mode: driveMode || undefined,
       has_adapter: hasAdapter,
@@ -380,8 +390,11 @@ export function usePlanner() {
       lastMultidayRequest.current = req;
       plannedTargetRef.current = targetSoc;
       const from: PlannedTrip = { places: [origin, ...extraStops, destination], target: targetSoc, avoidAdapter: !hasAdapter, prefs: routePrefsWire(routePrefs) };
-      return retryOnceAfterReconnect(() => backend.planTripMultiday(req)).then((r) => {
+      return retryOnceAfterReconnect(() => backend.planTripMultiday({ ...req, ...(leaves?.local ? { start_local: leaves.local } : {}) })).then((r) => {
+        // What a save or a re-plan starts from is the moment the server read.
+        lastMultidayRequest.current = { ...req, start_at: r.days[0]?.depart_at || req.start_at };
         rememberPlanned(routesOfDays(r.days), from);
+        learnZone(origin, r.days[0]?.start_tz);
         return r;
       });
     },
@@ -458,6 +471,8 @@ export function usePlanner() {
         driveMode,
         hasAdapter,
         departureAt,
+        departureClock,
+        startZone,
         routePrefs,
       });
       // A multi-day trip is saved as the planner answered: its days and totals, and the
@@ -539,7 +554,10 @@ export function usePlanner() {
     if (typeof i.drive_mode === "string") setDriveMode(normalizeDriveMode(i.drive_mode));
     if (typeof i.has_adapter === "boolean") setHasAdapter(i.has_adapter);
     setRoutePrefs(routePrefsFromInputs(i));
-    if (typeof i.departure_at === "string") setDepartureAt(i.departure_at);
+    if (i.departure_local) {
+      if (i.departure_tz) qc.setQueryData(zoneKey(i.origin), i.departure_tz);
+      setDepartureAt(i.departure_local);
+    } else if (typeof i.departure_at === "string") setDepartureAt(i.departure_at, "yours");
     setActiveTripId(t.id);
     planMutation.reset();
     adviceMutation.reset();
@@ -589,7 +607,7 @@ export function usePlanner() {
         profileQuery.data.tire_placard_psi > 0
           ? profileQuery.data.tire_placard_psi
           : undefined,
-      departure_datetime: departureAt ? new Date(departureAt).toISOString() : undefined,
+      departure_datetime: leaves?.at,
     });
   };
 
@@ -610,7 +628,8 @@ export function usePlanner() {
   // (so Tab and screen readers reach it first), then Plan vs actual and saved trips.
   const multiday = multidayMutation.data ?? multidaySnapshot?.response;
   const hasResult = !!(loadedSnapshot?.plan ?? planMutation.data ?? multiday);
-  const routeSummary = formatRouteSummary(routeBar);
+  const departureZone = departureZoneName(departureAt, departureClock, startZone);
+  const routeSummary = formatRouteSummary({ ...routeBar, departureZone });
   const resultKey = loadedSnapshot?.plan ?? planMutation.data ?? multiday ?? null;
   return {
     routeBar,
@@ -690,6 +709,11 @@ export function usePlanner() {
     onSubmit,
     hasResult,
     routeSummary,
+    departureZone,
+    departureClock,
+    leaves,
+    startZone,
+    zoneOf,
     resultKey,
   };
 }
