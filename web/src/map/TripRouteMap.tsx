@@ -454,6 +454,10 @@ export function TripRouteMap({
   // Effect: the sheet's height changed; once its move is over (0.22 s in CSS), the map follows it. Not while it is still moving: one refit, on settle.
   // The same when the map's width changed (a turned phone).
   const followSheetRef = useRef<((snap: "min" | "peek" | "half" | "full") => void) | null>(null);
+  // The radar's row moves the map down under the sheet, without a new frame: only the credits and the trip card go up by as much.
+  const stripRows = radarOn && showRadar ? (forecastWaiting || forecastMode ? 2 : 1) : undefined;
+  const coverRef = useRef<(() => void) | null>(null);
+  useEffect(() => { coverRef.current?.(); }, [stripRows]);
   const [turns, setTurns] = useState(0); // counted, not the width itself: a phone turned and turned back at once ends at the width it had
   useEffect(() => {
     if (!sheetSnap) return;
@@ -784,8 +788,10 @@ export function TripRouteMap({
         const away = rest === null ? 0 : Math.min(rest, document.documentElement.scrollHeight - window.innerHeight) - window.scrollY;
         return Math.round(Math.min(Math.max(0, r.bottom - away - sheet.getBoundingClientRect().top), Math.max(0, el.clientHeight - 32)));
       };
+      coverRef.current = () => el.style.setProperty("--plan-map-cover", `${sheetCover()}px`);
+      cleanups.push(() => { coverRef.current = null; });
       const liftCredits = () => {
-        el.style.setProperty("--plan-map-cover", `${sheetCover()}px`);
+        coverRef.current?.();
         el.parentElement?.toggleAttribute("data-map-tight", tight());
         setTightNow(tight());
       };
@@ -1058,7 +1064,7 @@ export function TripRouteMap({
       let roRaf = 0;
       let width = el.clientWidth;
       const ro = new ResizeObserver(() => {
-        if (el.clientWidth !== width) setTurns((n) => n + 1);
+        if (el.clientWidth !== width && sheetEdge()) setTurns((n) => n + 1);
         width = el.clientWidth;
         if (roRaf) return;
         roRaf = requestAnimationFrame(() => {
@@ -1512,7 +1518,7 @@ export function TripRouteMap({
         </div>
   );
   return (
-    <div data-trip-map data-trip-map-fill={fill ? "" : undefined} data-strip-rows={radarOn && showRadar ? (forecastWaiting || forecastMode ? 2 : 1) : undefined} className={fill ? "relative isolate h-full" : "isolate"}>
+    <div data-trip-map data-trip-map-fill={fill ? "" : undefined} data-strip-rows={stripRows} className={fill ? "relative isolate h-full" : "isolate"}>
       {/* The chips and, under them, the radar strip: one column at the map's top left, so the strip never lands on the route. */}
       <div className={fill ? "pointer-events-none absolute left-14 right-2 top-3 z-[500] flex flex-col items-start gap-1 max-[200px]:left-12 max-[200px]:right-1" : "contents"}>
       {!noChargerSource && chargerChips(false)}
