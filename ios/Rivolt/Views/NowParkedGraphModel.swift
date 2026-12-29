@@ -45,16 +45,28 @@ struct NowParkedGraphModel: Equatable {
     let since: String
     /// The reading's own time when the header measures from the parked marker.
     let sinceAt: Date?
+    /// The battery was charged right before the span began, or nothing is known from before it: the truck may have stood here longer than that.
+    let afterCharge: Bool
     let figures: [Figure]
     let projection: String?
     let sleepCount: Int
     let wakeCount: Int
+    /// The labels under the plot. They say "now" only for a current graph; an older one names the days and times it runs between.
+    var axis = Axis(left: "24 h ago", middle: "12 h", right: "now")
+    /// The forecast an old reading leaves out: not shown or said, only the room it took.
+    var heldProjection: String?
+
+    struct Axis: Equatable {
+        let left: String
+        let middle: String?
+        let right: String
+    }
 
     static func == (a: Self, b: Self) -> Bool {
         a.line == b.line && a.sleeps == b.sleeps && a.wakes == b.wakes && a.parkedX == b.parkedX && a.parkedLabel == b.parkedLabel
             && a.start.pt == b.start.pt && a.start.pct == b.start.pct && a.last.pt == b.last.pt && a.last.pct == b.last.pct
-            && a.change == b.change && a.since == b.since && a.sinceAt == b.sinceAt && a.figures == b.figures && a.projection == b.projection
-            && a.sleepCount == b.sleepCount && a.wakeCount == b.wakeCount
+            && a.change == b.change && a.since == b.since && a.sinceAt == b.sinceAt && a.afterCharge == b.afterCharge && a.figures == b.figures && a.projection == b.projection
+            && a.sleepCount == b.sleepCount && a.wakeCount == b.wakeCount && a.axis == b.axis && a.heldProjection == b.heldProjection
     }
 
     /// The graph draws only when there is a line to draw: a few readings over the window.
@@ -84,6 +96,9 @@ struct NowParkedGraphModel: Equatable {
         return (value, since.map { "since \(clock($0))" } ?? "in 24 h")
     }
 
+    /// The span in the card's words: "since parked" when it began with the parking, the time after a charge, "in 24 h" when it began before the window.
+    var sinceWords: String { sinceAt == nil || afterCharge ? since : "since parked" }
+
     /// The start of the sleep an asleep truck is in, from the series: a time; `.some(nil)` when that sleep began before the 24 h window (its start is
     /// not known); `nil` when the series has no open sleep.
     static func openSleepSince(_ s: ParkedSeries) -> Date?? {
@@ -93,6 +108,9 @@ struct NowParkedGraphModel: Equatable {
 
     /// "Parked 5:20 PM": the chip's own time, so the card says one parked time.
     static func parkedAtLabel(_ at: Date) -> String { "Parked \(clock(at))" }
+
+    /// "Tue 1:55 PM".
+    static func dayClock(_ d: Date) -> String { "\(d.formatted(.dateTime.weekday(.abbreviated))) \(clock(d))" }
 
     static func clock(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
 
@@ -126,14 +144,16 @@ struct NowParkedGraphModel: Equatable {
     // MARK: Plot
 
     /// Nil while there is no line to draw. `nowPct` is the ring's value: the line ends there instead of at the last stored reading.
-    static func make(series s: ParkedSeries, nowPct: Double?, metric: Bool) -> NowParkedGraphModel? {
+    /// `asOf` is the time of an old reading: the graph then ends there, with its times named and without the forecast.
+    static func make(series s: ParkedSeries, nowPct: Double?, metric: Bool, asOf: Date? = nil) -> NowParkedGraphModel? {
         guard drawable(s), let lastStored = s.points.last else { return nil }
         let t0 = s.from.timeIntervalSince1970
-        let t1 = s.to.timeIntervalSince1970
+        let to = asOf.map { max(min($0, s.to), lastStored.t) } ?? s.to
+        let t1 = to.timeIntervalSince1970
         guard t1 > t0 else { return nil }
         var pts = s.points
         if let nowPct, nowPct > 0 {
-            pts = pts.filter { s.to.timeIntervalSince($0.t) > 60 } + [.init(t: s.to, soc: nowPct, seg: lastStored.seg)]
+            pts = pts.filter { to.timeIntervalSince($0.t) > 60 } + [.init(t: to, soc: nowPct, seg: lastStored.seg)]
         }
         guard let first = pts.first, let last = pts.last else { return nil }
         let hi = pts.map(\.soc).max() ?? last.soc
@@ -145,35 +165,42 @@ struct NowParkedGraphModel: Equatable {
         let sx = { (d: Date) in (d.timeIntervalSince1970 - t0) / (t1 - t0) }
         let sy = { (v: Double) in (v - yLo) / (yHi - yLo) }
         let parkedAt = s.parkedSince
-        let parkedX = parkedAt.flatMap { $0 > s.from && $0 < s.to ? sx($0) : nil }
+        let parkedX = parkedAt.flatMap { $0 > s.from && $0 < to ? sx($0) : nil }
         // Only readings from the parked marker on count toward the change: a drive or a charge earlier in the window is not "while parked".
         let sinceIn = parkedAt.flatMap { $0 > s.from ? $0 : nil }
         let curSeg = pts.filter { $0.seg == last.seg }
         let base = sinceIn != nil ? (curSeg.first ?? first) : first
+        let before = pts.last { $0.t < base.t }
         let c = parkedChange(base: base.soc, now: last.soc, since: sinceIn)
         let sleeps: [Sleep] = s.sleeps.compactMap { sl in
             let a = max(sl.from, s.from)
-            let b = min(sl.to, s.to)
+            let b = min(sl.to, to)
             guard b > a else { return nil }
             return Sleep(x0: sx(a), x1: sx(b), label: "☾ \(bandDuration(b.timeIntervalSince(a)))")
         }
-        return NowParkedGraphModel(
+        var model = NowParkedGraphModel(
             line: pts.map { Pt(x: sx($0.t), y: sy($0.soc)) },
             sleeps: sleeps,
-            wakes: s.wakes.map { Pt(x: sx($0.t), y: sy($0.socAfter)) },
+            wakes: s.wakes.filter { $0.t <= to }.map { Pt(x: sx($0.t), y: sy($0.socAfter)) },
             parkedX: parkedX,
             parkedLabel: parkedAt.map(parkedAtLabel),
             start: (Pt(x: sx(base.t), y: sy(base.soc)), base.soc),
             last: (Pt(x: sx(last.t), y: sy(last.soc)), last.soc),
-            change: c.value, since: c.since, sinceAt: sinceIn,
-            figures: figures(s, metric: metric), projection: projectionText(s),
+            change: c.value, since: c.since, sinceAt: sinceIn, afterCharge: sinceIn != nil && (before.map { base.soc - $0.soc >= 1 } ?? true),
+            figures: figures(s, metric: metric), projection: asOf == nil ? projectionText(s) : nil,
             sleepCount: s.sleeps.count, wakeCount: s.wakes.count)
+        if asOf != nil {
+            model.axis = Axis(left: dayClock(s.from), middle: nil, right: dayClock(to))
+            model.heldProjection = projectionText(s)
+        }
+        return model
     }
 
     /// For VoiceOver.
     var spoken: String {
-        let from = sinceAt.map { "at \(Self.clock($0))" } ?? "24 hours ago"
-        return "Battery while parked, \(NumberText.fixed(start.pct, 0)) percent \(from) to \(NumberText.fixed(last.pct, 0)) percent now, "
+        let current = axis.right == "now"
+        let from = sinceAt.map { "at \(Self.clock($0))" } ?? (current ? "24 hours ago" : axis.left)
+        return "Battery while parked, \(NumberText.fixed(start.pct, 0)) percent \(from) to \(NumberText.fixed(last.pct, 0)) percent \(current ? "now" : "on \(axis.right)"), "
             + "\(change.replacingOccurrences(of: "−", with: "minus ")) \(since), \(sleepCount) \(sleepCount == 1 ? "sleep" : "sleeps"), "
             + "\(wakeCount) \(wakeCount == 1 ? "wake-up" : "wake-ups")."
     }

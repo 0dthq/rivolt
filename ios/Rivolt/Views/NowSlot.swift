@@ -60,6 +60,12 @@ struct NowSlotModel: Equatable {
     /// A session's peak at or over this is a fast charger.
     static let fastPeakKw = 50.0
 
+    /// The charger's power as the card shows it; nil (a dash) with none.
+    var power: String? {
+        if case .figures(let big, "kW", _, _, _) = content, !big.isEmpty { return big }
+        return nil
+    }
+
     var isParked: Bool {
         if case .parked = content { return true }
         return false
@@ -111,19 +117,22 @@ struct NowSlotModel: Equatable {
         return nil
     }
 
-    /// Nil when the state has no slot, so the picture stays: charging without a power reading, driving without a speed, parked without a fix.
+    /// Nil when the state has no slot, so the picture stays: charging without a power reading (the soft card keeps its place with a dash), driving without a speed, parked without a fix.
+    /// With `live` false the reading is old: no power, speed, rate, time so far or time left, which would read as now. `clock` is then the reading's own time.
     static func make(summary: NowSummary, snapshot: NowSnapshot?, session: LiveSession?, charge: ChargeBrief?, liveDrive: LiveDrive?,
                      fix: (lat: Double, lon: Double)?, home: Home?, gear: String? = nil, mode: String? = nil,
-                     soft: Bool = false, parkedGraph: Bool = false, metric: Bool = NowFormat.usesMetric, clock: Date, calendar: Calendar = .current) -> NowSlotModel? {
+                     soft: Bool = false, parkedGraph: Bool = false, live: Bool = true, metric: Bool = NowFormat.usesMetric, clock: Date, calendar: Calendar = .current) -> NowSlotModel? {
         let atHome = home != nil && fix != nil && ChargerPin.distanceM(home!.lat, home!.lon, fix!.lat, fix!.lon) <= homeRadiusM
         switch summary.kind {
         case .charging:
-            guard let detail = ChargingDetail.make(summary: summary, session: session, charge: charge), let kw = detail.powerKw else { return nil }
-            let kind = chargerTag(kw: kw, snapshot: snapshot, session: session, fix: fix, home: home)
-            return NowSlotModel(content: charging(summary: summary, detail: detail, kw: kw, snapshot: snapshot, soft: soft, clock: clock),
+            guard let detail = ChargingDetail.make(summary: summary, session: session, charge: charge), soft || detail.powerKw != nil else { return nil }
+            let kw = live ? detail.powerKw : nil
+            let kind = chargerTag(kw: kw ?? 0, snapshot: snapshot, session: session, fix: fix, home: home)
+            return NowSlotModel(content: charging(summary: summary, detail: detail, kw: kw, snapshot: snapshot, soft: soft, live: live, clock: clock),
                                 chips: kind.map { [Chip(text: $0, accent: true)] } ?? [])
         case .driving:
-            guard let kph = summary.speedKph else { return nil }
+            let kph = live ? summary.speedKph : nil
+            guard soft || kph != nil else { return nil }
             var chips: [Chip] = []
             if let gear, !gear.isEmpty { chips.append(Chip(text: gear.uppercased(), accent: false)) }
             if let mode, !mode.isEmpty { chips.append(Chip(text: driveModeWords(mode), accent: true)) }
@@ -153,22 +162,37 @@ struct NowSlotModel: Equatable {
     private static let costNotes = ["rivian": "billed by Rivian", "user": "your price", "home_rate": "at your home rate",
                                     "network_estimate": "network rate", "observed_estimate": "from similar sessions"]
 
-    private static func charging(summary: NowSummary, detail: ChargingDetail, kw: Double, snapshot: NowSnapshot?, soft: Bool, clock: Date) -> Content {
+    private static func charging(summary: NowSummary, detail: ChargingDetail, kw: Double?, snapshot: NowSnapshot?, soft: Bool, live: Bool, clock: Date) -> Content {
         var sub: String?
         var small: String?
-        if let eta = summary.chargeEta {
+        if live, let eta = summary.chargeEta {
             let when = clock.addingTimeInterval(TimeInterval(eta.minutes) * 60).formatted(date: .omitted, time: .shortened)
             let limit = summary.chargeTargetPct
             if soft { sub = nil } else if let limit, limit < 100 { sub = "Reaches \(Int(limit.rounded()))% at \(when)" } else { sub = "Full at \(when)" }
             small = "\(NowFormat.duration(TimeInterval(eta.minutes) * 60)) left\(eta.source == .truck ? "" : " (est.)")"
                 + (soft ? "" : limit.map { " · target \(Int($0.rounded()))%" } ?? "")
         }
-        let stats = chargingStats(summary: summary, detail: detail, snapshot: snapshot, soft: soft, clock: clock)
-        return .figures(big: NumberText.fixed(kw, kw < 10 ? 1 : 0), unit: "kW", sub: sub, small: small, stats: stats)
+        let stats = chargingStats(summary: summary, detail: detail, snapshot: snapshot, soft: soft, clock: clock).map {
+            // Left out of an old reading with an empty value, so its place stays.
+            live || !["Rate", "Elapsed"].contains($0.label) ? $0 : Stat(label: $0.label, value: "", note: nil, estimated: $0.estimated)
+        }
+        return .figures(big: kw.map { NumberText.fixed($0, $0 < 10 ? 1 : 0) } ?? "", unit: "kW", sub: sub, small: small, stats: stats)
     }
 
     /// The charge's figures: the truck's own when its session reports them, else worked out from the battery (est.), the Now card's rule. The Live screen
     /// shows the same figures (`liveStats`).
+    /// The compact card's split of the charge's figures: the cells shown three across (added, range added, cost), and the rate and the time
+    /// so far as one line ("295 mi/h · 25 min so far"); nil when there is neither, empty when an
+    /// old reading leaves them out. Every figure lands in one of the two.
+    static func compactFigures(_ stats: [Stat], markEstimates: Bool) -> (cells: [Stat], line: String?) {
+        let small = ["Rate", "Elapsed"]
+        let own = stats.filter { small.contains($0.label) }
+        let parts: [String] = own.filter { !$0.value.isEmpty }.map { s in
+            s.label == "Elapsed" ? "\(s.value) so far" : s.value + (markEstimates && s.estimated ? " est." : "")
+        }
+        return (stats.filter { !small.contains($0.label) }, own.isEmpty ? nil : parts.joined(separator: " · "))
+    }
+
     static func chargingStats(summary: NowSummary, detail: ChargingDetail, snapshot: NowSnapshot?, soft: Bool, clock: Date) -> [Stat] {
         var stats: [Stat] = []
         if let kwh = detail.energyKwh, kwh > 0 {
@@ -232,7 +256,7 @@ struct NowSlotModel: Equatable {
         return Drive(distanceMi: d.distanceMi, elapsedSec: d.elapsedSec, energyKwh: d.energyUsedKwh > 0 ? d.energyUsedKwh : nil, miPerKwh: eff)
     }
 
-    private static func driving(kph: Double, drive: Drive?) -> Content {
+    private static func driving(kph: Double?, drive: Drive?) -> Content {
         let metric = NowFormat.usesMetric
         var stats: [Stat] = []
         if let d = drive {
@@ -241,7 +265,7 @@ struct NowSlotModel: Equatable {
             if let eff = d.miPerKwh, eff > 0 { stats.append(Stat(label: "Efficiency", value: NowFormat.efficiency(miPerKwh: eff), note: nil)) }
             if let kwh = d.energyKwh, kwh > 0 { stats.append(Stat(label: "Energy used", value: "\(NowFormat.oneDecimal(kwh)) kWh", note: nil)) }
         }
-        return .figures(big: NumberText.fixed(metric ? kph : kph / 1.609344, 0), unit: metric ? "km/h" : "mph",
+        return .figures(big: kph.map { NumberText.fixed(metric ? $0 : $0 / 1.609344, 0) } ?? "", unit: metric ? "km/h" : "mph",
                         sub: stats.isEmpty ? nil : "This drive so far", small: nil, stats: stats)
     }
 
@@ -275,10 +299,14 @@ struct NowSlotModel: Equatable {
     }
 
     /// For VoiceOver: the slot as sentences, from the figures it shows (units and symbols as words).
-    var spoken: String {
+    var spoken: String { words() }
+
+    /// `answered`: the card's answer has said the finish time, so the slot's own lines on it are left out.
+    /// `map`: the parked slot is drawn with its map.
+    func words(answered: Bool = false, map: Bool = true) -> String {
         switch content {
         case .parked(_, _, let label, let weather):
-            var parts = [label.map { "Map of where the truck is, at \($0)." } ?? "Map of where the truck is."]
+            var parts = map ? [label.map { "Map of where the truck is, at \($0)." } ?? "Map of where the truck is."] : []
             for st in sleep { parts.append("\(st.label), \(SpokenText.words(st.value)).") }
             if let w = weather {
                 parts.append("\(SpokenText.words(w.temp)).")
@@ -287,11 +315,11 @@ struct NowSlotModel: Equatable {
             }
             return parts.joined(separator: " ")
         case .figures(let big, let unit, let sub, let small, let stats):
-            var parts = ["\(SpokenText.words("\(big) \(unit)"))."]
+            var parts = big.isEmpty ? [] : ["\(SpokenText.words("\(big) \(unit)"))."]
             parts.append(contentsOf: chips.map { "\(SpokenText.words($0.text))." })
-            if let sub { parts.append("\(SpokenText.words(sub)).") }
-            if let small { parts.append("\(SpokenText.words(small)).") }
-            for st in stats {
+            if !answered, let sub { parts.append("\(SpokenText.words(sub)).") }
+            if !answered, let small { parts.append("\(SpokenText.words(small)).") }
+            for st in stats where !st.value.isEmpty {
                 parts.append("\(st.label), \(st.estimated && st.label != "Cost so far" ? "estimated " : "")\(SpokenText.words(st.value))\(st.note.map { ", \($0)" } ?? "").")
             }
             return parts.joined(separator: " ")

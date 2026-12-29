@@ -1,95 +1,147 @@
 import SwiftUI
 
-/// The Now card's charging graph (design_preview key now_charge_graph), in the soft look of the web's: the open charge's battery as one soft line
-/// with a glow, the charger's power as a quieter second line, and the way on to the target as a soft dotted continuation with its finish time in a
-/// small pill. Too little to draw: one line says so, and no frame. Read-only; the figures come from NowChargeGraphModel.
+/// The Now card's charging graph (design_preview key now_charge_graph): the open charge's battery alone in the plot, one soft line with a glow,
+/// and the way on to the limit as a soft dotted continuation ending in a small pill that names the level. Under it the battery's temperature as
+/// a small figure with a slim line of its own (`NowChargeMeasure`; the card draws the charger's power the same way, large, above the graph).
+/// Too little to draw: one line says so in the plot's place, so nothing on the card moves when the graph arrives. Read-only; the figures come from NowChargeGraphModel.
 struct NowChargeGraph: View {
     /// Nil while the charge has too little to draw.
     let model: NowChargeGraphModel?
 
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var typeSize
     /// How much larger the graph's text is than at the default size: the label boxes below are laid out in points, so they grow with it.
     @ScaledMetric(relativeTo: .caption) private var textScale: CGFloat = 1
 
-    private let padT: CGFloat = 30
-    private let padB: CGFloat = 26
-    private let padL: CGFloat = 6
-    private let padR: CGFloat = 10
+    static let padT: CGFloat = 28
+    static let padB: CGFloat = 22
+    static let padL: CGFloat = 6
+    static let padR: CGFloat = 10
+    /// Flat enough that the whole card, the cost included, fits on the screen.
+    static let plotHeight: CGFloat = 104
+    private var padT: CGFloat { Self.padT }
+    private var padL: CGFloat { Self.padL }
+    private var padR: CGFloat { Self.padR }
 
-    /// The pack temperature's own colour, as the web's `ink.pack`.
-    private var packInk: Color { scheme == .light ? Color(red: 0.486, green: 0.227, blue: 0.929) : Color(red: 0.769, green: 0.71, blue: 0.992) }
+    /// The battery temperature's own colour, as the web's `ink.pack`.
+    static func packInk(_ scheme: ColorScheme) -> Color { scheme == .light ? Color(red: 0.486, green: 0.227, blue: 0.929) : Color(red: 0.769, green: 0.71, blue: 0.992) }
 
     private var band: Color { scheme == .light ? Color(red: 0.388, green: 0.4, blue: 0.945) : Color(red: 0.506, green: 0.549, blue: 0.973) }
 
     var body: some View {
-        if let model {
-            VStack(alignment: .leading, spacing: 4) {
-                header(model)
-                plot(model).frame(height: 150)
-                legend(model)
+        // The same three rows with and without a graph: the header, the plot's place and the battery temperature's row.
+        VStack(alignment: .leading, spacing: 4) {
+            header(model)
+            if let model {
+                plot(model).frame(height: Self.plotHeight)
+            } else {
+                Text("Collecting this charge's first minutes. The graph appears shortly.")
+                    .themeText(.subline, color: Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: Self.plotHeight, alignment: .leading)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(model.spoken)
-            .accessibilityIdentifier("now-charge-graph")
-        } else {
-            Text("Collecting this charge's first minutes. The graph appears shortly.")
-                .themeText(.subline, color: Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("now-charge-graph-collecting")
+            packRow
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(model?.spoken ?? "Collecting this charge's first minutes.")
+        .accessibilityIdentifier(model == nil ? "now-charge-graph-collecting" : "now-charge-graph")
     }
 
-    private func header(_ m: NowChargeGraphModel) -> some View {
+    /// The battery's temperature; a dash holds the place while the truck has sent none.
+    private var packRow: some View {
+        let shown = model.flatMap { $0.showsPack ? $0 : nil }
+        return NowChargeMeasure(value: shown?.packNow, unit: nil, note: shown == nil ? "Battery temperature" : "Battery" + (shown?.packStart.map { " · from \($0)" } ?? ""),
+                                pts: shown?.pack ?? [], color: Self.packInk(scheme), big: false)
+            .padding(.top, 2)
+            .accessibilityIdentifier("now-charge-graph-pack")
+    }
+
+    private func header(_ m: NowChargeGraphModel?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text("Battery while charging").themeText(.label)
             Spacer(minLength: 0)
-            if let change = m.change {
-                (Text(change).font(Theme.sans(ThemeTokens.typeSubline, .semibold, relativeTo: .footnote)).foregroundColor(Theme.textPrimary)
-                    + Text(" \(m.since)").font(Theme.sans(ThemeTokens.typeCaption, .regular, relativeTo: .caption)).foregroundColor(Theme.textSecondary))
-                    .monospacedDigit()
-                    .accessibilityIdentifier("now-charge-graph-change")
-            }
+            // With no change to show yet a blank in the same type keeps the row's height.
+            let change = m?.change
+            (Text(change ?? " ").font(Theme.sans(ThemeTokens.typeSubline, .semibold, relativeTo: .footnote)).foregroundColor(Theme.textPrimary)
+                + Text(change == nil ? " " : " \(m?.since ?? "")").font(Theme.sans(ThemeTokens.typeCaption, .regular, relativeTo: .caption)).foregroundColor(Theme.textSecondary))
+                .monospacedDigit()
+                .accessibilityIdentifier("now-charge-graph-change")
         }
+    }
+
+    /// Where the plot's points and labels go, worked out apart from the drawing so a test can check that no two labels touch.
+    struct Layout {
+        var soc: [CGPoint]
+        var now: CGPoint
+        var end: CGPoint?
+        /// The start value ("15%"): its centre; nil when the charge is too young to have room for it.
+        var start: CGPoint?
+        var startText: String
+        /// The value now ("44%"): the x of its leading or trailing edge and its centre's y.
+        var nowText: String
+        var nowX: CGFloat
+        var nowY: CGFloat
+        var nowLeading: Bool
+        var nowWidth: CGFloat
+        /// The limit's pill ("80%"), right-aligned at the plot's padding: its top, and its width for the checks.
+        var pill: String?
+        var pillTop: CGFloat
+        var pillWidth: CGFloat
+        /// "now" under the dot, when it is clear of the plug-in time.
+        var axisNow: Bool
+
+        /// The boxes of the labels inside the plot (start value, value now, pill), for the checks.
+        func boxes(w: CGFloat, textScale: CGFloat = 1) -> [CGRect] {
+            var out: [CGRect] = []
+            if let start { out.append(NowGraphLabelPlacement.box(start, NowGraphLabelPlacement.size(of: startText))) }
+            out.append(CGRect(x: nowLeading ? nowX : nowX - nowWidth, y: nowY - 8 * textScale, width: nowWidth, height: 16 * textScale))
+            if pill != nil { out.append(CGRect(x: w - NowChargeGraph.padR - pillWidth, y: pillTop, width: pillWidth, height: 22 * textScale)) }
+            return out
+        }
+    }
+
+    static func layout(_ m: NowChargeGraphModel, w: CGFloat, h: CGFloat, textScale: CGFloat = 1) -> Layout {
+        let base = h - padB
+        let at = { (p: NowChargeGraphModel.Pt) in CGPoint(x: padL + p.x * (w - padL - padR), y: padT + (1 - p.y) * (base - padT)) }
+        let soc = m.soc.map(at)
+        let now = at(m.last)
+        let end = m.estimate.map { at($0.end) }
+        // The card's answer already says the time: the pill names the level only.
+        let pill = m.estimate.map { String($0.pill.prefix { $0 != " " }) }
+        let pillWidth = CGFloat(pill?.count ?? 0) * 6.5 * textScale + 24
+        let pillLeft = w - padR - pillWidth
+        let pillTop = max((end?.y ?? 0) - 30, 2)
+        let nowText = "\(m.nowShown)%"
+        let nowW = CGFloat(nowText.count) * 8.4 * textScale
+        let valueLeft = now.x - padL > 60
+        // Near the end of a charge the value now would sit under the limit's pill: it goes below the dot then, inside the card's right edge.
+        let aboveY = max(now.y - 12, 12)
+        let aboveX0 = valueLeft ? now.x - 10 - nowW : now.x + 10
+        let nowBelow = end != nil && aboveY + 8 * textScale > pillTop - 4 && aboveY - 8 * textScale < pillTop + 22 * textScale + 4 && aboveX0 + nowW > pillLeft - 6
+        let nowLeading = !valueLeft || nowBelow
+        let nowX = nowBelow ? min(now.x + 8, w - padR - nowW) : (valueLeft ? now.x - 10 : now.x + 10)
+        let nowY = nowBelow ? now.y + 24 : aboveY
+        // The start value stays by the start point, off the battery line; a young charge has no room for it beside the value now.
+        var start: CGPoint?
+        let startText = "\(m.startShown)%"
+        if now.x - padL > 90, let first = soc.first {
+            let size = NowGraphLabelPlacement.size(of: startText)
+            start = NowGraphLabelPlacement.place(preferred: CGPoint(x: first.x + 2 + size.width / 2, y: max(first.y - 14, 12)), size: size, lines: [soc],
+                                                 bounds: CGRect(x: 0, y: 0, width: w, height: base - 2), maxDx: 20, maxDy: 30)
+        }
+        return Layout(soc: soc, now: now, end: end, start: start, startText: startText, nowText: nowText, nowX: nowX, nowY: nowY, nowLeading: nowLeading, nowWidth: nowW,
+                      pill: pill, pillTop: pillTop, pillWidth: pillWidth, axisNow: now.x - padL > 170)
     }
 
     private func plot(_ m: NowChargeGraphModel) -> some View {
         GeometryReader { geo in
             let w = geo.size.width
             let h = geo.size.height
-            let base = h - padB
-            let at = { (p: NowChargeGraphModel.Pt) in CGPoint(x: padL + p.x * (w - padL - padR), y: padT + (1 - p.y) * (base - padT)) }
-            let soc = m.soc.map(at)
-            let pow = m.power.map(at)
-            let pack = m.pack.map(at)
-            let now = at(m.last)
-            let end = m.estimate.map { at($0.end) }
+            let base = h - Self.padB
+            let l = Self.layout(m, w: w, h: h, textScale: textScale)
+            let soc = l.soc
+            let now = l.now
+            let end = l.end
             let startText = m.startedAt.formatted(date: .omitted, time: .shortened)
-            let labelNow = now.x - padL > 170
-            let labelStartValue = now.x - padL > 90
-            let valueLeft = now.x - padL > 60
-            // Near the end of a charge the "now" value would sit under the finish pill: it goes below the dot then.
-            let pillWidth = CGFloat((m.estimate?.pill.count ?? 0)) * 6.5 * textScale + 24
-            let pillLeft = w - padR - pillWidth
-            let pillMidY = max((end?.y ?? 0) - 30, 2) + 11
-            let valueEdge = valueLeft ? now.x - 10 : now.x + 40
-            let nowBelow = end != nil && m.estimate?.pill != nil && abs(max(now.y - 12, 12) - pillMidY) < 20 && valueEdge > pillLeft - 6
-            let nowText = "\(m.nowShown)%"
-            let nowW = CGFloat(nowText.count) * 8.4 * textScale
-            // The now value under the dot stays inside the card's right edge.
-            let belowX = min(now.x + 8, w - padR - nowW)
-            let nowAnchorLeft = !valueLeft || nowBelow
-            let nowTextY = nowBelow ? now.y + 24 : max(now.y - 12, 12)
-            let nowBox = Self.box(x: nowBelow ? belowX : (valueLeft ? now.x - 10 : now.x + 10), y: nowTextY, tw: nowW, leading: nowAnchorLeft)
-            // The start value ("40%") is moved off the pack and power lines when its first spot is on one.
-            let startSize = NowGraphLabelPlacement.size(of: "\(m.startShown)%")
-            let startPref = CGPoint(x: (soc.first?.x ?? 0) + 2 + startSize.width / 2, y: max((soc.first?.y ?? 0) - 14, 12))
-            let startAt = NowGraphLabelPlacement.place(preferred: startPref, size: startSize, lines: [soc, pack, pow], bounds: CGRect(x: 0, y: 0, width: w, height: base - 2), maxDx: 20, maxDy: 30)
-            let startX = startAt.x - startSize.width / 2
-            let startY = startAt.y
-            let packSpot = Self.packSpot(m: m, pack: pack, soc: soc, pow: pow, now: now, nowBox: nowBox, end: end, pillLeft: pillLeft, pillMidY: pillMidY,
-                                         startBox: labelStartValue ? soc.first.map { _ in Self.box(x: startX, y: startY, tw: CGFloat("\(m.startShown)%".count) * 7 * textScale, leading: true) } : nil,
-                                         w: w, h: h, base: base, padL: padL, padR: padR, textScale: textScale)
             ZStack(alignment: .topLeading) {
                 Canvas { ctx, _ in
                     if let end {
@@ -106,12 +158,6 @@ struct NowChargeGraph: View {
                     fill.closeSubpath()
                     ctx.fill(fill, with: .linearGradient(Gradient(colors: [Theme.accent.opacity(0.18), Theme.accent.opacity(0)]),
                                                         startPoint: CGPoint(x: 0, y: padT), endPoint: CGPoint(x: 0, y: base)))
-                    if pow.count > 1 {
-                        ctx.stroke(Self.path(pow), with: .color(Theme.estimate.opacity(0.6)), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
-                    }
-                    if pack.count > 1 {
-                        ctx.stroke(Self.path(pack), with: .color(packInk), style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
-                    }
                     var glow = ctx
                     glow.addFilter(.blur(radius: 4))
                     glow.stroke(line, with: .color(Theme.accent.opacity(0.5)), style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round))
@@ -132,25 +178,17 @@ struct NowChargeGraph: View {
                     }
                     if let s = soc.first { Self.dot(&ctx, s, big: false) }
                     Self.dot(&ctx, now, big: true)
-                    if let p = pack.last, pack.count > 1 { ctx.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)), with: .color(packInk)) }
                 }
-                if let end, let pill = m.estimate?.pill {
-                    pillView(pill).padding(.trailing, padR).padding(.top, max(end.y - 30, 2)).frame(width: w, height: h, alignment: .topTrailing)
+                if end != nil, let pill = l.pill {
+                    pillView(pill).padding(.trailing, padR).padding(.top, l.pillTop).frame(width: w, height: h, alignment: .topTrailing)
+                        .accessibilityIdentifier("now-charge-graph-estimate")
                 }
-                if labelStartValue, soc.first != nil {
-                    text("\(m.startShown)%", x: startX, y: startY, anchor: .leading, w: w, h: h, color: Theme.textSecondary, strong: false)
+                if let s = l.start {
+                    text(l.startText, x: s.x, y: s.y, anchor: .center, w: w, h: h, color: Theme.textSecondary, strong: false)
                 }
-                if let spot = packSpot, let packNow = m.packNow {
-                    text(packNow, x: spot.x, y: spot.y, anchor: spot.leading ? .leading : .trailing, w: w, h: h, color: packInk, strong: true)
-                        .accessibilityIdentifier("now-charge-graph-pack-now")
-                }
-                if nowBelow {
-                    text("\(m.nowShown)%", x: belowX, y: now.y + 24, anchor: .leading, w: w, h: h, color: Theme.textPrimary, strong: true)
-                } else {
-                    text("\(m.nowShown)%", x: valueLeft ? now.x - 10 : now.x + 10, y: max(now.y - 12, 12), anchor: valueLeft ? .trailing : .leading, w: w, h: h, color: Theme.textPrimary, strong: true)
-                }
+                text(l.nowText, x: l.nowX, y: l.nowY, anchor: l.nowLeading ? .leading : .trailing, w: w, h: h, color: Theme.textPrimary, strong: true)
                 text(w >= 260 ? "Plugged in \(startText)" : startText, x: padL, y: h - 8, anchor: .leading, w: w, h: h, color: Theme.textTertiary, strong: false)
-                if labelNow { text("now", x: now.x, y: h - 8, anchor: .center, w: w, h: h, color: Theme.textTertiary, strong: false) }
+                if l.axisNow { text(m.edge, x: m.edge == "now" ? now.x : w, y: h - 8, anchor: m.edge == "now" ? .center : .trailing, w: w, h: h, color: Theme.textTertiary, strong: false) }
             }
         }
     }
@@ -175,89 +213,7 @@ struct NowChargeGraph: View {
             .frame(width: w, height: h, alignment: .topLeading)
     }
 
-    private func legend(_ m: NowChargeGraphModel) -> some View {
-        let items: [(color: Color, dash: Bool, label: String, id: String?)] =
-            [(Theme.accent, false, "Battery", nil)]
-            + (m.powerNow.map { [(Theme.estimate, false, "Power \($0) kW", nil)] } ?? [])
-            + (m.packNow.map { [(packInk, false, "Pack \($0)", "now-charge-graph-pack")] } ?? [])
-            + (m.estimate != nil ? [(Theme.accent, true, "Estimate", "now-charge-graph-estimate")] : [])
-        return FlowLayout(spacing: 16) {
-            ForEach(items.indices, id: \.self) { i in
-                HStack(spacing: 6) {
-                    if items[i].dash {
-                        Path { p in p.move(to: CGPoint(x: 0, y: 1)); p.addLine(to: CGPoint(x: 14, y: 1)) }
-                            .stroke(items[i].color, style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0.1, 4])).frame(width: 14, height: 2)
-                    } else {
-                        Capsule().fill(items[i].color).frame(width: 14, height: 2)
-                    }
-                    Text(items[i].label).themeText(.caption, color: Theme.textSecondary)
-                }
-                .accessibilityIdentifier(items[i].id ?? "")
-            }
-        }
-        .padding(.top, 4)
-    }
-
-    private struct Box {
-        var x0: CGFloat, x1: CGFloat, y0: CGFloat, y1: CGFloat
-    }
-
-    private static func box(x: CGFloat, y: CGFloat, tw: CGFloat, leading: Bool, fs: CGFloat = 14) -> Box {
-        Box(x0: leading ? x : x - tw, x1: leading ? x + tw : x, y0: y - fs, y1: y + 4)
-    }
-
-    /// Where the pack's value goes: the first candidate near the end of its line that touches no other label, pill or dot and sits on neither the
-    /// battery nor the pack line. Nil when there is none: the legend alone carries the value, as on the web.
-    private static func packSpot(m: NowChargeGraphModel, pack: [CGPoint], soc: [CGPoint], pow: [CGPoint], now: CGPoint, nowBox: Box, end: CGPoint?,
-                                 pillLeft: CGFloat, pillMidY: CGFloat, startBox: Box?, w: CGFloat, h: CGFloat, base: CGFloat, padL: CGFloat, padR: CGFloat, textScale: CGFloat) -> (x: CGFloat, y: CGFloat, leading: Bool)? {
-        guard let packNow = m.packNow, let last = pack.last, pack.count > 1 else { return nil }
-        let tw = CGFloat(packNow.count) * 8.4 * textScale
-        var taken: [Box] = [nowBox, Box(x0: padL, x1: padL + 60, y0: h - 20, y1: h), Box(x0: now.x - 10, x1: now.x + 10, y0: now.y - 10, y1: now.y + 10)]
-        // The power line runs level across the top; a label on it is hard to read.
-        if pow.count > 1, let lo = pow.map(\.y).min(), let hi = pow.map(\.y).max() { taken.append(Box(x0: padL, x1: now.x, y0: lo - 1, y1: hi + 1)) }
-        if let startBox { taken.append(startBox) }
-        if m.estimate != nil { taken.append(Box(x0: pillLeft, x1: w - padR, y0: pillMidY - 10, y1: pillMidY + 10)) }
-        if let end { taken.append(Box(x0: end.x - 12, x1: end.x + 12, y0: end.y - 12, y1: end.y + 12)) }
-        let powTop = (pow.count > 1 ? pow.map(\.y).min() : nil).map { $0 - 8 } ?? last.y
-        // First choice, as the web's: above its own line, left of the dot, ending where the line has risen to that spot's height, so it reads as the pack's.
-        func packYAt(_ x: CGFloat) -> CGFloat {
-            for i in 1..<pack.count where pack[i].x >= x {
-                return pack[i - 1].y + (pack[i].y - pack[i - 1].y) * (x - pack[i - 1].x) / max(1, pack[i].x - pack[i - 1].x)
-            }
-            return last.y
-        }
-        let spots: [(CGFloat, CGFloat, Bool)] = [28, 48, 72, 100].map { (last.x - $0, packYAt(last.x - $0) - 9, false) } + [
-            (last.x - 10, last.y - 10, false), (last.x - 10, last.y + 18, false), (last.x + 10, last.y + 4, true), (last.x + 10, last.y - 10, true),
-            (last.x + 10, last.y + 18, true), (last.x - 56, last.y - 10, false), (last.x - 56, last.y + 18, false), (last.x - 110, last.y - 10, false),
-            (last.x - 110, last.y + 18, false), (last.x - 10, powTop, false), (last.x - 70, powTop, false),
-        ]
-        // Each line on its own (no joins between battery, pack and the dotted way on), the dotted way as a straight run from "now" to the end dot.
-        let estimateLine: [CGPoint] = end.map { e in stride(from: 0.0, through: 1.0, by: 0.125).map { CGPoint(x: now.x + (e.x - now.x) * $0, y: now.y + (e.y - now.y) * $0) } } ?? []
-        func onLine(_ b: Box) -> Bool {
-            for line in [soc, pack, estimateLine] {
-                for (i, p) in line.enumerated() {
-                    let q = i + 1 < line.count ? line[i + 1] : p
-                    for t in stride(from: 0.0, through: 1.0, by: 0.1) {
-                        let x = p.x + (q.x - p.x) * t
-                        let y = p.y + (q.y - p.y) * t
-                        if x > b.x0 - 3, x < b.x1 + 3, y > b.y0 - 2, y < b.y1 + 2 { return true }
-                    }
-                }
-            }
-            return false
-        }
-        for (x, y, leading) in spots {
-            let b = box(x: x, y: y, tw: tw, leading: leading)
-            // Well apart from the now value: 24 pt across or 14 pt up and down, so the two numbers never read as one.
-            let apart = b.x0 > nowBox.x1 + 24 || b.x1 < nowBox.x0 - 24 || b.y0 > nowBox.y1 + 14 || b.y1 < nowBox.y0 - 14
-            let clear = apart && b.x0 >= padL && b.x1 <= w - padR && b.y0 >= 0 && b.y1 <= base + 2
-                && !taken.contains { b.x0 < $0.x1 + 3 && b.x1 > $0.x0 - 3 && b.y0 < $0.y1 + 2 && b.y1 > $0.y0 - 2 }
-            if clear, !onLine(b) { return (x, y, leading) }
-        }
-        return nil
-    }
-
-    private static func path(_ pts: [CGPoint]) -> Path {
+    static func path(_ pts: [CGPoint]) -> Path {
         var p = Path()
         guard let first = pts.first else { return p }
         p.move(to: first)
@@ -274,5 +230,54 @@ struct NowChargeGraph: View {
         layer.fill(Path(ellipseIn: CGRect(x: p.x - halo, y: p.y - halo, width: halo * 2, height: halo * 2)), with: .color(Theme.accent.opacity(big ? 0.35 : 0.3)))
         let r: CGFloat = big ? 4.5 : 3
         ctx.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)), with: .color(Theme.accent))
+    }
+}
+
+/// One measure of the charge beside its own slim line: the value now (large for the charger's power, the card's second main figure; small for
+/// the battery's temperature), under it its name and the value it started from, and to the right the line on its own scale. The figure's
+/// column has a fixed width and the row a fixed height, so nothing moves when the value or the line arrives.
+struct NowChargeMeasure: View {
+    /// "101", "95°F"; nil until there is a reading: a dash holds the place.
+    let value: String?
+    /// "kW", set smaller beside the value.
+    let unit: String?
+    /// "Power · from 226 kW".
+    let note: String
+    let pts: [NowChargeGraphModel.Pt]
+    let color: Color
+    let big: Bool
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: big ? 0 : 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(value ?? "–")
+                        .font(big ? Theme.sans(ThemeTokens.typeTitle * 1.5, .semibold, relativeTo: .largeTitle) : Theme.sans(ThemeTokens.typeSubline, .semibold, relativeTo: .footnote))
+                        .foregroundStyle(Theme.textPrimary).monospacedDigit()
+                    if let unit { Text(unit).themeText(.value, color: Theme.textSecondary) }
+                }
+                .lineLimit(1).minimumScaleFactor(0.7)
+                Text(note).themeText(.caption, color: Theme.textSecondary).monospacedDigit().lineLimit(1).minimumScaleFactor(0.9)
+            }
+            .frame(width: typeSize.isAccessibilitySize ? nil : 132, alignment: .leading)
+            Canvas { ctx, size in
+                let line = Self.line(pts, in: size)
+                guard let e = line.last else { return }
+                ctx.stroke(NowChargeGraph.path(line), with: .color(color.opacity(0.9)), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                ctx.fill(Path(ellipseIn: CGRect(x: e.x - 3, y: e.y - 3, width: 6, height: 6)), with: .color(color))
+            }
+            .frame(maxWidth: .infinity).frame(height: big ? 40 : 26)
+        }
+    }
+
+    /// The row's line across its whole width: from the first reading at the left edge to the latest at the right, whatever share of the charge
+    /// has passed (the battery graph keeps the time axis to the finish; this row only shows how the value has moved so far).
+    static func line(_ pts: [NowChargeGraphModel.Pt], in size: CGSize) -> [CGPoint] {
+        let x0 = pts.map(\.x).min() ?? 0, x1 = pts.map(\.x).max() ?? 1
+        let lo = pts.map(\.y).min() ?? 0, hi = pts.map(\.y).max() ?? 1
+        let xSpan = max(x1 - x0, 0.0001), span = max(hi - lo, 0.08)
+        return pts.map { CGPoint(x: 2 + ($0.x - x0) / xSpan * (size.width - 8), y: 5 + (1 - ($0.y - lo) / span) * (size.height - 10)) }
     }
 }

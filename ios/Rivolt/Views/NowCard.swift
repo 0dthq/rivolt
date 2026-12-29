@@ -46,6 +46,10 @@ struct NowCard: View {
     var chip: String?
     var chipTone: ThemePill.Tone = .neutral
     var destination: LiveDestination?
+    /// The truck answered that no trip is set; false while that is not known.
+    var noTrip = false
+    /// The newest destination reads were answered. False: `destination` is an older answer, shown only while its arrival is still to come.
+    var destinationRead = true
     /// The charging graph (design_preview key now_charge_graph, with ios_now_tidy and now_slot): the stored samples of the open charge, the card in the
     /// soft look, and the pack temperature from the newest sample. Nil without the key.
     var chargeSeries: NowChargeSeriesModel?
@@ -55,19 +59,26 @@ struct NowCard: View {
     /// The driving graph (design_preview key now_drive_graph, with ios_now_tidy and now_slot): the stored samples of the drive in progress. Nil without
     /// the key; a drive too short to draw leaves the card as it was.
     var driveSeries: NowDriveSeriesModel?
+    /// The key is on and the drive's start is still being read: the graph's place is held.
+    var driveAwaited = false
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var colorScheme
     @Environment(AppState.self) private var appState: AppState?
     @ScaledMetric(relativeTo: .largeTitle) private var gaugeWidth = CGFloat(ThemeTokens.gaugeSize)
     @State private var outsideInfo = false
-    @State private var cardWidth: CGFloat = 0
 
     private var offline: Bool { summary.presence == .offline }
     private var charging: Bool { summary.kind == .charging && !offline }
     private var driving: Bool { summary.kind == .driving && !offline }
     private var plugged: Bool { summary.kind == .plugged && !offline }
-    private var isLive: Bool { summary.presence == .live && summary.freshness != .needsReconnect && summary.freshness != .paused }
+    private var isLive: Bool { summary.isCurrent }
+    /// The moment the card's figures are from. A sleeping truck that is silent is healthy: its sleep and its day run on to now.
+    private var asOf: Date { quietlyAsleep ? clock : summary.asOf(clock) }
+    private var quietlyAsleep: Bool {
+        (summary.kind == .asleep || summary.sleeping) && summary.kind != .charging && summary.kind != .driving
+            && summary.freshness != .needsReconnect && summary.freshness != .paused
+    }
     /// Under 10%, as on the web.
     private var critical: Bool { Self.isCritical(summary) }
 
@@ -89,7 +100,7 @@ struct NowCard: View {
         VStack(alignment: .leading, spacing: 16) {
             header
             gaugeRow
-            if charging || driving || summary.outsideTempC != nil || summary.liveComfort != nil || summary.liveInstall != nil { detailRows }
+            if charging || driving || summary.outsideTempC != nil || summary.liveComfort != nil || summary.liveInstall != nil { detailRows() }
             Text(footer).themeText(.subline)
         }
         .themeHero(live: liveKind, critical: critical)
@@ -99,62 +110,64 @@ struct NowCard: View {
 
     // MARK: The redesigned hero (now_v2)
 
-    /// The slot's content, only while the data is current (a stale or offline card keeps the picture), except for a sleeping truck.
+    /// The one choice between the cards (`NowLayout`).
+    var layout: NowLayout {
+        guard tidy, slotOn else { return .older }
+        return NowLayout.decide(doing: summary.kind, sleeping: summary.sleeping, charge: chargeSeries != nil, drive: driveSeries?.startedAt != nil || driveAwaited,
+                                parked: parkedSeries.map { $0.awaits(vehicle.id) || $0.series(for: vehicle.id) != nil } ?? false)
+    }
+
+    /// The slot's content: with the older card only while the data is current (a stale or offline one keeps the picture), except for a sleeping truck.
     private var slot: NowSlotModel? {
-        guard slotOn, NowSlotModel.shown(summary: summary) else { return nil }
+        let layout = self.layout
+        guard slotOn, layout != .older || NowSlotModel.shown(summary: summary) else { return nil }
         let fix = NowSlotModel.fix(snapshot: snapshot, truck: truckFix)
         return NowSlotModel.make(summary: summary, snapshot: snapshot, session: session, charge: charge, liveDrive: liveDrive, fix: fix,
-                                 home: home, gear: gear, mode: driveMode, soft: soft, parkedGraph: parkedSoft, clock: clock)
+                                 home: home, gear: gear, mode: driveMode, soft: layout == .charging || layout == .driving, parkedGraph: layout == .parked,
+                                 live: layout == .older || isLive, clock: layout == .older ? clock : asOf)
     }
 
-    /// The charging card in its soft look: the key on, the slot and the calm hero showing, a charge in progress.
-    private var soft: Bool { chargeSeries != nil && slotOn && tidy && charging }
-
-    /// The parked card in its soft look: the key on, the slot and the calm hero showing, a parked, plugged or sleeping truck with a line to draw.
-    private var parkedSoft: Bool { parkedModel != nil }
-
-    /// The map is gone with the graph, and also while the graph's answer is awaited, so the card does not open on a map and then collapse to one line.
-    private var parkedNoMap: Bool {
-        if parkedSoft { return true }
-        guard tidy, slotOn, !charging, !driving, [.parked, .plugged, .asleep].contains(summary.kind) || summary.sleeping, let m = parkedSeries else { return false }
-        return !m.settled || (m.vehicleID != nil && m.vehicleID != vehicle.id)
+    /// The parked graph's numbers; the ring's value is the end label. Nil holds the graph's place.
+    var parkedModel: NowParkedGraphModel? {
+        guard let series = parkedSeries?.series(for: vehicle.id) else { return nil }
+        // A parked truck reports every few minutes, which is "now" on a day's graph; past the offline limit the graph names its own times.
+        let old = (summary.presence == .offline && !quietlyAsleep) || summary.freshness == .needsReconnect || summary.freshness == .paused
+            || clock.timeIntervalSince(series.to) > Self.parkedGap
+        // The card's battery belongs at the end of the line only when it was read by then.
+        return NowParkedGraphModel.make(series: series, nowPct: readAfterParkedSeries ? nil : summary.socPct, metric: NowFormat.usesMetric, asOf: old ? min(asOf, series.to) : nil)
     }
 
-    /// The parked graph's numbers; the ring's value is the end label.
-    private var parkedModel: NowParkedGraphModel? {
-        guard tidy, slotOn, !charging, !driving, [.parked, .plugged, .asleep].contains(summary.kind) || summary.sleeping,
-              let series = parkedSeries?.series else { return nil }
-        return NowParkedGraphModel.make(series: series, nowPct: summary.socPct, metric: NowFormat.usesMetric)
+    private static let parkedGap: TimeInterval = 15 * 60
+
+    /// The card's reading is newer than the graph (the graph's read keeps failing).
+    private var readAfterParkedSeries: Bool {
+        parkedSeries?.series(for: vehicle.id).map { summary.asOf(clock).timeIntervalSince($0.to) > Self.parkedGap } ?? false
     }
 
     /// The graph's numbers, from the stored samples and the figures the card shows (the ring's value is the end label).
     private var graphModel: NowChargeGraphModel? {
         guard let series = chargeSeries, let soc = summary.socPct else { return nil }
-        let eta = summary.chargeEta.map { Double($0.minutes) / 60 }
-        return NowChargeGraphModel.make(series: series.series, startPct: series.startPct, nowPct: soc, target: summary.chargeTargetPct, etaHours: eta, powerKw: summary.chargePowerKw, packC: chargeSeries?.packTempC(now: clock), now: clock)
+        let eta = isLive ? summary.chargeEta.map { Double($0.minutes) / 60 } : nil
+        return NowChargeGraphModel.make(series: series.series, startPct: series.startPct, nowPct: soc, target: summary.chargeTargetPct, etaHours: eta, powerKw: isLive ? summary.chargePowerKw : nil, packC: series.packTempC(now: asOf), now: asOf, live: isLive)
     }
 
     /// The driving graph's numbers; the ring's value is the change's end.
     private var driveModel: NowDriveGraphModel? {
-        guard tidy, slotOn, driving, isLive, let series = driveSeries, let start = series.startedAt else { return nil }
-        return NowDriveGraphModel.make(samples: series.samples, startedAt: start, nowPct: summary.socPct, metric: NowFormat.usesMetric)
-    }
-
-    /// The drive's own start while it is on and there is not yet a line to draw: the graph's frame is there with "Drive just started".
-    private var driveStart: Date? {
-        guard tidy, slotOn, driving, isLive, driveModel == nil else { return nil }
-        return driveSeries?.startedAt
+        guard let series = driveSeries, let start = series.startedAt else { return nil }
+        return NowDriveGraphModel.make(samples: series.samples, startedAt: start, nowPct: summary.socPct, metric: NowFormat.usesMetric, asOf: isLive ? nil : asOf)
     }
 
     private var heroV2: some View {
+        let layout = self.layout
         let slot = self.slot
-        let drive = driveModel
-        let start = driveStart
         // The slot carries the session and the drive; the rows stay for the comfort and install lines (and all of them under the picture).
         let sessionRows = slot == nil || slot?.isParked == true
-        let showRows = (driving && sessionRows) || summary.liveInstall != nil || !(summary.liveComfort?.lineText.isEmpty ?? true) || (chargingRowsV2 && sessionRows)
-        return VStack(alignment: .leading, spacing: soft ? 8 : 12) {
-            if tidy, let chip = tidyChip.map({ soft ? Self.softChip($0, wide: cardWidth >= Self.wideCard) : $0 }) {
+        let comfort = summary.liveComfort ?? (holdsLines ? summary.comfort : nil)
+        let comfortRow = !(comfort?.lineText.isEmpty ?? true)
+        let installRow = summary.liveInstall != nil || (holdsLines && summary.update?.key == "installing")
+        let showRows = comfortRow || installRow || (sessionRows && (driving || chargingRowsV2))
+        return VStack(alignment: .leading, spacing: layout == .charging ? 8 : 12) {
+            if let chip = shownChip {
                 // Beside the chip when both fit on one line; on their own rows when the text is large or the chip does not leave room, so the word never wraps or goes.
                 let beside = HStack(alignment: .center, spacing: 8) {
                     ThemePill(text: chip, tone: chipTone, identifier: "now-chip", oneLine: true).layoutPriority(1)
@@ -166,52 +179,188 @@ struct NowCard: View {
                 }
                 if typeSize.isAccessibilitySize { stacked } else { ViewThatFits(in: .horizontal) { beside; stacked } }
             } else if let onLive { HStack { Spacer(minLength: 0); liveButton(onLive) } }
-            VStack(alignment: .leading, spacing: soft ? 8 : 12) {
+            switch layout {
+            case .charging:
+                // Charging: the answer first (when it is done), the battery's graph, then the session's figures.
+                // The charger's power is the second main figure, right under the first; its place is held from the first second.
+                VStack(alignment: .leading, spacing: 10) {
+                    answerBlock(chargeAnswer, limit: summary.chargeTargetPct, id: "now-charge-answer")
+                    NowChargeMeasure(value: slot?.power, unit: "kW", note: NowChargeAnswer.powerNote(start: graphModel?.powerStart, now: slot?.power),
+                                     pts: graphModel?.power ?? [], color: Theme.estimate, big: true)
+                        .accessibilityIdentifier("now-charge-power")
+                    NowChargeGraph(model: graphModel)
+                    Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
+                    if let slot { NowSlotView(model: slot, soft: true, statsOnly: true, compact: true) }
+                    if showRows { detailRows(session: sessionRows) }
+                    if let note = freshnessNote { Text(note).themeText(.subline) }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spoken)
+            case .driving:
+                // Driving: the answer first (when the truck arrives), how far along the way it is, the drive's graph, then its figures.
+                let trip = self.trip
+                let start = driveSeries?.startedAt
+                let note = NowDriveAnswer.legendNote(gear: isLive ? gear : nil, mode: driveMode)
+                let way = NowDriveAnswer.progress(start: start, eta: trip?.eta, clock: clock)
+                VStack(alignment: .leading, spacing: 12) {
+                    answerBlock(driveAnswer, limit: nil, id: "now-drive-answer")
+                    if let way, let trip, let start {
+                        NowWayLine(progress: way, start: start.formatted(date: .omitted, time: .shortened), toGo: NowDriveAnswer.toGo(eta: trip.eta, clock: clock))
+                    } else if !(isLive && destinationRead), trip == nil, let start, let d = destination, d.hasFix, d.eta.timeIntervalSince(start) > 60 {
+                        NowWayLine(progress: 0, start: " ", toGo: nil).hidden()  // the old reading had the line: its place stays
+                    }
+                    Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
+                    if let drive = driveModel {
+                        NowDriveGraph(model: drive, destination: trip.map { NowDriveGraphModel.destinationLine($0) }, note: note,
+                                      nowPct: summary.socPct.map { Int($0.rounded()) }, startNamed: way != nil)
+                    } else if let start {
+                        NowDriveStart(since: "since \(start.formatted(date: .omitted, time: .shortened))", speedUnit: NowFormat.usesMetric ? "km/h" : "mph",
+                                      justStarted: NowDriveGraphModel.justStarted(startedAt: start, now: asOf),
+                                      destination: trip.map { NowDriveGraphModel.destinationLine($0) }, note: note)
+                    } else {
+                        NowDriveStart(since: nil, speedUnit: NowFormat.usesMetric ? "km/h" : "mph", note: note)
+                    }
+                    Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
+                    if let slot { NowSlotView(model: slot, statsOnly: true) }
+                    if showRows { detailRows(session: sessionRows) }
+                    if let note = freshnessNote { Text(note).themeText(.subline) }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spoken)
+            case .parked:
+                let parked = parkedModel
+                // Parked: the range first and what the battery lost since it parked, the battery's day, then where the truck is.
+                VStack(alignment: .leading, spacing: 10) {
+                    answerBlock(parked.map(parkedAnswer) ?? NowParkedAnswer.waiting(range: rangeText, line: subline), limit: plugged ? summary.chargeTargetPct : nil, id: "now-parked-answer", subID: "now-parked-change")
+                    Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
+                    if let parked { NowParkedGraph(model: parked, compact: true) } else { NowParkedGraphPlace() }
+                    if let slot {
+                        Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
+                        NowSlotView(model: slot, noMap: true, pulse: pulseState, compact: true)
+                    }
+                    if showRows { detailRows(session: sessionRows) }
+                    if let note = freshnessNote { Text(note).themeText(.subline) }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spoken)
+            case .older:
+            VStack(alignment: .leading, spacing: 12) {
                 heroGaugeV2(pictureShown: slot == nil)
-                if parkedSoft, let line = subline { Text(line).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true) }
                 // Now keeps the drive's summary (speed, figures, graph with the destination line); the route map and the destination block are Live's,
                 // so the two screens no longer show the same frame. Without a graph the destination is one block of text, no map.
-                if tidy, driving, isLive, let destination, destination.hasFix, (drive == nil && start == nil) || slot == nil {
+                if tidy, driving, let trip {
                     Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
-                    NowDestinationBlock(destination: destination)
+                    NowDestinationBlock(destination: trip)
                 }
                 if let slot {
                     // The rule between the gauge and the slot, as the web's.
                     Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
-                    if let parked = parkedModel, slot.isParked {
-                        NowParkedGraph(model: parked)
-                        Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
-                    }
-                    // The charging card: the graph first, the session's figures after it (as the web's phone card).
-                    if soft { NowChargeGraph(model: graphModel); Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true) }
-                    NowSlotView(model: slot, soft: soft, noMap: parkedNoMap, pulse: pulseState)
-                    if let drive, !slot.isParked {
-                        Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
-                        NowDriveGraph(model: drive, destination: isLive ? destination.flatMap { $0.hasFix ? NowDriveGraphModel.destinationLine($0) : nil } : nil)
-                    }
-                    if let start, !slot.isParked {
-                        Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
-                        NowDriveStart(since: "since \(start.formatted(date: .omitted, time: .shortened))", speedUnit: NowFormat.usesMetric ? "km/h" : "mph",
-                                      justStarted: NowDriveGraphModel.justStarted(startedAt: start, now: clock),
-                                      destination: destination.flatMap { $0.hasFix ? NowDriveGraphModel.destinationLine($0) : nil })
-                    }
+                    NowSlotView(model: slot, pulse: pulseState)
                 }
-                if let line = subline, !parkedSoft, slot == nil || slot?.isParked == true { Text(line).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true) }
-                if showRows { detailRows }
+                if let line = subline, slot == nil || slot?.isParked == true { Text(line).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true) }
+                if showRows { detailRows(session: sessionRows) }
                 if let note = freshnessNote { Text(note).themeText(.subline) }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spoken)
+            }
             // Outside the combined element above, so VoiceOver reaches the (i) button and the note it opens.
             if temperaturesLine(outside: !(slot?.isParked ?? false)) != nil { temperatures(outside: !(slot?.isParked ?? false)) }
+            else if holdsLines, summary.comfort?.cabinValue != nil { temperatures(outside: false).hidden() }
         }
         .themeHero(live: liveKind, critical: critical)
-        .background(GeometryReader { g in Color.clear.onAppear { cardWidth = g.size.width }.onChange(of: g.size.width) { cardWidth = $1 } })
+    }
+
+    // MARK: The answer first (charging and driving)
+
+    private var rangeText: String? {
+        let metric = NowFormat.usesMetric
+        return summary.rangeKm.map { "\(NumberText.fixed(metric ? $0 : $0 / 1.609344, 0)) \(metric ? "km" : "mi")" }
+    }
+
+    /// The top of the charging card: when the charge is done. The words come from `NowChargeAnswer`.
+    private var chargeAnswer: NowAnswer {
+        let done = NowChargeAnswer.whenDone(socPct: summary.socPct, rangeKm: summary.rangeKm, limitPct: summary.chargeTargetPct, metric: NowFormat.usesMetric)
+        return NowChargeAnswer.make(eta: summary.chargeEta, live: isLive, offline: offline, limitPct: summary.chargeTargetPct, range: rangeText, whenDone: done, clock: clock)
+    }
+
+    /// On the answer-first cards a line that is left out because the reading is old keeps its place, blank: nothing moves when the truck answers again.
+    private var holdsLines: Bool { layout != .older && !isLive }
+
+    /// Still in touch, though perhaps not this minute.
+    private var inTouch: Bool { !offline && summary.freshness != .needsReconnect && summary.freshness != .paused }
+
+    /// The trip to show: one with a position. The arrival is the truck's own clock time, which does not age, so it stays on an older reading
+    /// until the truck is offline or that time has passed.
+    private var trip: LiveDestination? {
+        guard inTouch, let d = destination, d.hasFix, (isLive && destinationRead) || d.eta > clock else { return nil }
+        return d
+    }
+
+    private var driveAnswer: NowAnswer {
+        NowDriveAnswer.make(destination: trip, noTrip: noTrip && destination == nil, held: !(isLive && destinationRead) && trip == nil && (destination?.hasFix == true || (noTrip && !inTouch)), range: rangeText, metric: NowFormat.usesMetric)
+    }
+
+    private func parkedAnswer(_ parked: NowParkedGraphModel) -> NowAnswer {
+        // A new range beside an old graph: the graph's loss is not up to date, so its line stays empty.
+        readAfterParkedSeries ? NowParkedAnswer.waiting(range: rangeText, line: subline)
+            : NowParkedAnswer.make(range: rangeText, change: parked.change, since: parked.sinceWords, line: subline)
+    }
+
+    /// The answer the card leads with now, for VoiceOver; the same cases as `heroV2`. Nil where the older layout is drawn.
+    private var leadingAnswer: NowAnswer? {
+        switch layout {
+        case .charging: return chargeAnswer
+        case .driving: return driveAnswer
+        case .parked: return parkedModel.map(parkedAnswer)
+        case .older: return nil
+        }
+    }
+
+    /// The chip as the card shows it: the charging card has its own power line, so its chip names the charger instead. An old reading's chip says its age alone.
+    var shownChip: String? {
+        guard tidy, let chip = tidyChip else { return nil }
+        return layout == .charging && isLive ? NowChargeAnswer.chip(chip, charger: slot?.chips.first?.text, powerOnGraph: true) : chip
+    }
+
+    /// One shape in both states: a quiet label, the answer large, a line under it (and a quieter one where there is a figure to keep), and the
+    /// battery ring beside it, smaller, with the range under it unless the range is the answer itself.
+    private func answerBlock(_ a: NowAnswer, limit: Double?, id: String, subID: String = "now-answer-sub") -> some View {
+        let range = rangeText
+        let words = VStack(alignment: .leading, spacing: 4) {
+            Text(a.label).themeText(.label)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(a.big).themeText(.hero).monospacedDigit()
+                if let unit = a.unit { Text(unit).themeText(.value, color: Theme.textSecondary) }
+            }
+            .lineLimit(1).minimumScaleFactor(0.6)
+            .accessibilityIdentifier(id)
+            // A long place name is cut with dots, never wrapped: the card keeps its height.
+            if let sub = a.sub { Text(sub.isEmpty ? " " : sub).themeText(.value, color: a.subQuiet ? Theme.textSecondary : Theme.textPrimary).monospacedDigit().lineLimit(1).truncationMode(.tail).accessibilityIdentifier(subID) }
+            if let third = a.third { Text(third.isEmpty ? " " : third).themeText(.subline, color: Theme.textSecondary).lineLimit(1) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        let ring = VStack(spacing: 0) {
+            ThemeGauge(value: summary.socPct ?? 0, limit: limit, live: charging && isLive, tone: tone, width: gaugeWidth * 0.62) {
+                HStack(alignment: .firstTextBaseline, spacing: 1) {
+                    Text(summary.socPct.map { "\(Int($0.rounded()))" } ?? "–")
+                        .font(Theme.sans(ThemeTokens.typeTitle, .semibold, relativeTo: .title2))
+                        .foregroundStyle(critical ? Theme.critical : offline ? Theme.textTertiary : Theme.textPrimary).monospacedDigit()
+                    Text("%").themeText(.caption, color: Theme.textSecondary)
+                }
+            }
+            // The line keeps its height when the range is the answer, so the ring does not move between the two.
+            Text(range.map { "\($0) range" } ?? " ").themeText(.subline, color: Theme.textSecondary).lineLimit(1).fixedSize().padding(.top, -8)
+                .opacity(a.rangeUnderRing && range != nil ? 1 : 0)
+        }
+        // At the largest text sizes the ring goes under the words instead of squeezing them.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .center, spacing: 16))
+        return layout { words; ring }
     }
 
     /// The status chip with the key on. While the charging card is shown it carries the power and the finish time, so the chip is just the state.
     private var tidyChip: String? {
-        Self.tidyChip(chip, kind: summary.kind, chargingCardShown: slot != nil, soft: soft)
+        Self.tidyChip(chip, kind: summary.kind, chargingCardShown: slot != nil, soft: layout == .charging)
     }
 
     static func tidyChip(_ chip: String?, kind: NowSnapshot.State, chargingCardShown: Bool, soft: Bool = false) -> String? {
@@ -219,15 +368,11 @@ struct NowCard: View {
         return kind == .charging && chargingCardShown && !soft ? "Charging" : chip
     }
 
-    /// A card this wide or wider (a 431 pt screen less the page margins, as the web's breakpoint) keeps the finish time in the chip.
-    static let wideCard: CGFloat = 399
-
-    /// "Charging · 11 kW · done by 3:24 PM" in full on a wide card; without the finish time on a narrow one (the card says it in its own line).
-    static func softChip(_ chip: String, wide: Bool) -> String {
-        guard !wide, let r = chip.range(of: " · done by ") else { return chip }
+    /// "Charging · 11 kW · done by 3:24 PM" (or "full by") without the finish time: the card says it in its own line.
+    static func softChip(_ chip: String) -> String {
+        guard let r = chip.range(of: " · done by ") ?? chip.range(of: " · full by ") else { return chip }
         return String(chip[..<r.lowerBound])
     }
-
 
     /// The pill that opens Live: a bordered button with a pulse dot while charging or driving, as the web's. The word stays on one line.
     private func liveButton(_ action: @escaping () -> Void) -> some View {
@@ -238,10 +383,12 @@ struct NowCard: View {
                     .lineLimit(1).fixedSize(horizontal: true, vertical: false)
                 Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(Theme.textSecondary)
             }
-            .padding(.horizontal, 16).frame(minWidth: 44, minHeight: 44)
+            // Drawn 30 pt tall so it does not outweigh the chip beside it; the touch area stays 44 pt.
+            .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 30)
             .background(Theme.card, in: Capsule())
             .overlay(Capsule().strokeBorder(Theme.borderStrong, lineWidth: 1))
-            .contentShape(Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Live")
@@ -254,19 +401,22 @@ struct NowCard: View {
         if charging {
             guard let limit = summary.chargeTargetPct else { return nil }
             var text = "Charging to \(Int(limit.rounded()))%"
-            if let soc = summary.socPct, soc > 0, let km = summary.rangeKm {
-                let atLimit = km / soc * limit
-                text += " · \(Int((NowFormat.usesMetric ? atLimit : atLimit / 1.609344).rounded())) \(NowFormat.usesMetric ? "km" : "mi") when done"
-            }
+            if let done = NowChargeAnswer.whenDone(socPct: summary.socPct, rangeKm: summary.rangeKm, limitPct: limit, metric: NowFormat.usesMetric) { text += " · \(done)" }
             return text
         }
         guard let full = fullChargeRange else { return nil }
         return "Full charge today \(full) \(NowFormat.usesMetric ? "km" : "mi")"
     }
 
+    /// An old reading's age is said once: by a chip that names it ("Last seen 14 min ago"), else by the last line ("Offline" and
+    /// "Asleep · since 9:30 PM" do not say it). A line that says what to do instead of an age always stays.
+    private var ageOnChip: Bool {
+        tidy && chip?.hasPrefix("Last seen ") == true && summary.freshness != .needsReconnect && summary.freshness != .paused
+    }
+
     /// The chip already says the state and since when, so the footer shows only when the picture is old or the link is down.
-    private var freshnessNote: String? {
-        (offline || summary.presence == .stale || summary.freshness == .needsReconnect || summary.freshness == .paused) ? footer : nil
+    var freshnessNote: String? {
+        ageOnChip ? nil : (offline || summary.presence == .stale || summary.freshness == .needsReconnect || summary.freshness == .paused) ? footer : nil
     }
 
     /// Added and Cost so far remain while charging; Power and Time left repeat the chip.
@@ -316,22 +466,20 @@ struct NowCard: View {
         let stacked = VStack(alignment: .leading, spacing: 8) {
             if pictureShown { car(maxHeight: 128) }
             compactGaugeColumn
-            if soft, let line = subline { Text(line).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true) }
         }
         if typeSize.isAccessibilitySize {
             stacked
         } else {
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: soft ? 12 : 16) {
-                    // The charging card's ring is three quarters of the usual, the range and the limit line beside it on tighter lines.
-                    ThemeGauge(value: summary.socPct ?? 0, limit: charging || plugged ? summary.chargeTargetPct : nil, live: charging && isLive, tone: tone, width: soft ? gaugeWidth * 0.75 : gaugeWidth) {
+                HStack(alignment: .center, spacing: 16) {
+                    ThemeGauge(value: summary.socPct ?? 0, limit: charging || plugged ? summary.chargeTargetPct : nil, live: charging && isLive, tone: tone, width: gaugeWidth) {
                         HStack(alignment: .firstTextBaseline, spacing: 2) {
                             Text(summary.socPct.map { "\(Int($0.rounded()))" } ?? "–")
                                 .themeText(.hero, color: critical ? Theme.critical : (offline || summary.socPct == nil) ? Theme.textTertiary : nil)
                             Text("%").themeText(.value, color: Theme.textSecondary)
                         }
                     }
-                    VStack(alignment: .leading, spacing: soft ? 2 : 4) {
+                    VStack(alignment: .leading, spacing: 4) {
                         if pictureShown { car(maxHeight: 96) }
                         if let km = summary.rangeKm {
                             let range = NowFormat.usesMetric ? km : km / 1.609344
@@ -339,7 +487,6 @@ struct NowCard: View {
                                 + Text(" \(NowFormat.usesMetric ? "km" : "mi") range").font(Theme.sans(ThemeTokens.typeSubline, .regular, relativeTo: .footnote)).foregroundColor(Theme.textSecondary))
                                 .lineLimit(1)
                         }
-                        if soft, let line = subline { Text(line).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true) }
                     }
                 }
                 stacked
@@ -361,7 +508,7 @@ struct NowCard: View {
         VStack(alignment: .leading, spacing: 8) {
             Rectangle().fill(Theme.border).frame(height: 1)
             HStack(spacing: 0) {
-                Text(temperaturesLine(outside: outside) ?? "").themeText(.value, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                Text(temperaturesLine(outside: outside) ?? " ").themeText(.value, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                 if outside, summary.outsideTempC != nil {
                     Button { outsideInfo.toggle() } label: {
                         Image(systemName: "info.circle").font(.body).foregroundStyle(Theme.textTertiary).frame(width: 44, height: 44)
@@ -480,22 +627,23 @@ struct NowCard: View {
         return e.source == .truck ? Self.plainEta(minutes: e.minutes) : "\(Self.eta(minutes: e.minutes)) · est."
     }
 
+    /// `session` false: the slot shows the charge's or the drive's figures, so they are not repeated here.
     @ViewBuilder
-    private var detailRows: some View {
+    private func detailRows(session sessionRows: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if charging { chargingRows }
-            if driving { drivingRows }
+            if sessionRows, charging { chargingRows }
+            if sessionRows, driving { drivingRows }
             if !v2, let temp = summary.outsideTempC {
                 readout("Outside", NowComfort.wholeDegrees(celsius: temp))
             }
             if !v2, let cabin = summary.liveComfort?.cabinValue {
                 readout("Cabin", cabin)
             }
-            if let install = summary.liveInstall {
-                Text(install.nowLine).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+            if let install = summary.liveInstall ?? (holdsLines && summary.update?.key == "installing" ? summary.update : nil) {
+                Text(install.nowLine).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true).opacity(summary.liveInstall == nil ? 0 : 1)
             }
-            if let comfort = summary.liveComfort, !comfort.lineText.isEmpty {
-                Text(comfort.lineText).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+            if let comfort = summary.liveComfort ?? (holdsLines ? summary.comfort : nil), !comfort.lineText.isEmpty {
+                Text(comfort.lineText).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true).opacity(summary.liveComfort == nil ? 0 : 1)
             }
         }
     }
@@ -551,10 +699,12 @@ struct NowCard: View {
             parts.append("Range \(NowFormat.distance(mi: km / 1.609344, spoken: true)).")
         }
         let slot = self.slot
-        if driving, slot == nil, let kph = summary.speedKph { parts.append("Speed \(NowFormat.speed(mph: kph / 1.609344, spoken: true)).") }
+        // The redesigned card shows no speed, power or time left from an old reading, so none is said.
+        let sayNow = isLive || !v2
+        if driving, slot == nil, sayNow, let kph = summary.speedKph { parts.append("Speed \(NowFormat.speed(mph: kph / 1.609344, spoken: true)).") }
         if charging, slot == nil {
-            if let kw = summary.chargePowerKw { parts.append("\(NowFormat.oneDecimal(kw)) kilowatts.") }
-            if let e = summary.chargeEta {
+            if sayNow, let kw = summary.chargePowerKw { parts.append("\(NowFormat.oneDecimal(kw)) kilowatts.") }
+            if sayNow, let e = summary.chargeEta {
                 parts.append(e.source == .truck ? "\(ChartMath.spokenMinutes(Double(e.minutes))) left." : "About \(ChartMath.spokenMinutes(Double(e.minutes))) left, an estimate.")
             }
             if let added = summary.chargeAddedPct, let pack = summary.packKwh, added > 0 {
@@ -569,14 +719,17 @@ struct NowCard: View {
             if d.distanceMi >= 1, d.energyUsedKwh > 0, d.miPerKwh > 0 { parts.append("\(NowFormat.efficiency(miPerKwh: d.miPerKwh, spoken: true)).") }
         }
         // The slot's own words, from the figures it shows; the parked slot's weather replaces the outside temperature.
-        if let slot { parts.append(slot.spoken); if parkedNoMap, let place = slot.place { parts.append("\(SpokenText.words(place)).") } }
-        if soft { parts.append(graphModel?.spoken ?? "Collecting this charge's first minutes.") }
+        let layout = self.layout
+        let answer = leadingAnswer
+        if let answer { parts.append(answer.spoken) }
+        if let slot { parts.append(slot.words(answered: layout == .charging, map: layout == .older)); if layout == .parked, let place = slot.place { parts.append("\(SpokenText.words(place)).") } }
+        if layout == .charging { parts.append(graphModel?.words(finish: false, power: false) ?? "Collecting this charge's first minutes.") }
         if let temp = summary.outsideTempC, !(slot?.isParked ?? false) {
             parts.append("\(NowComfort.wholeDegrees(celsius: temp, spoken: true)) outside.")
         }
         if let install = summary.liveInstall { parts.append(install.nowLine + ".") }
         if let comfort = summary.liveComfort { parts.append(comfort.spokenText + ".") }
-        parts.append(SpokenText.words(footer) + ".")
+        if !ageOnChip { parts.append(SpokenText.words(footer) + ".") }
         return parts.joined(separator: " ")
     }
 

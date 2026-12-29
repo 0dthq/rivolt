@@ -174,4 +174,24 @@ final class NowRefreshTests: XCTestCase {
             XCTAssertFalse(line.contains("not a date"), "the offending value is not logged")
         }
     }
+
+    /// The app switcher and the first moment back: the truck's own figures stay when a read fails or is cancelled.
+    @MainActor
+    func testTheChargesOwnFiguresStayOnAFailedRead() async {
+        let own = LiveSession(active: true, powerKw: 11, rangeAddedKm: 12)
+        let m = NowSessionModel()
+        await m.load(vehicleID: "a", startedAt: nil) { own }
+        await m.load(vehicleID: "a", startedAt: t0) { throw CancellationError() }
+        XCTAssertEqual(m.value, own, "cancelled, and the charge's start is only now known")
+        await m.load(vehicleID: "a", startedAt: t0) { throw URLError(.timedOut) }
+        XCTAssertEqual(m.value, own)
+        await m.load(vehicleID: "a", startedAt: t0.addingTimeInterval(7_200)) { throw URLError(.timedOut) }
+        XCTAssertNil(m.value, "another charge")
+        await m.load(vehicleID: "a", startedAt: t0) { own }
+        await m.load(vehicleID: "b", startedAt: t0) { throw URLError(.timedOut) }
+        XCTAssertNil(m.value, "another truck")
+        await m.load(vehicleID: "b", startedAt: t0) { own }
+        await m.load(vehicleID: "b", startedAt: t0) { nil }
+        XCTAssertNil(m.value, "the server answered that there is none")
+    }
 }

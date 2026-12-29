@@ -61,11 +61,11 @@ struct NowSummary: Equatable {
     /// none, so an old "Pet mode on" is never read as current.
     /// The software update, only while the truck says it is installing and the frame is live: it explains why the truck may stop answering.
     var liveInstall: OtaStep? {
-        presence == .live && freshness != .needsReconnect && freshness != .paused && update?.key == "installing" ? update : nil
+        isCurrent && update?.key == "installing" ? update : nil
     }
 
     var liveComfort: NowComfort? {
-        presence == .live && freshness != .needsReconnect && freshness != .paused ? comfort : nil
+        isCurrent ? comfort : nil
     }
 
     /// The few fields the card works from. The widget builds this directly from
