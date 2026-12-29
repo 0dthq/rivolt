@@ -224,19 +224,31 @@ export default function NowHeroV2({
         );
     // A range is set as its number with the unit small beside it, as a clock time is with its AM/PM.
     const [big, unit] = answer.unit == null && answer.big.includes(" ") ? answer.big.split(" ") : [answer.big, answer.unit];
-    const condBlock = items.length > 0 && (
-      // One line of temperatures (each label before its value).
+    const cond = (c: CondItem, cls = "") => (
+      <p key={c.k} data-testid={`now-cond-${c.k.split(" ")[0].toLowerCase()}`} className={`flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1.5 ${cls}`}>
+        <span className="flex items-center text-neutral-400">
+          {c.k}
+          {infoBtn(c)}
+        </span>
+        <span className="font-semibold tabular-nums text-neutral-100">{c.v}</span>
+        {c.note && <span className="text-xs text-neutral-400">{c.note}</span>}
+      </p>
+    );
+    const ordered = [...items].sort((a, b) => Number(b.k === "Cabin") - Number(a.k === "Cabin"));
+    // One line of temperatures (each label before its value).
+    const condBlock = ordered.length > 0 && (
       <div data-testid="now-temps" className="pointer-events-none relative flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
-        {[...items].sort((a, b) => Number(b.k === "Cabin") - Number(a.k === "Cabin")).map((c) => (
-          <p key={c.k} data-testid={`now-cond-${c.k.split(" ")[0].toLowerCase()}`} className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1.5">
-            <span className="flex items-center text-neutral-400">
-              {c.k}
-              {infoBtn(c)}
-            </span>
-            <span className="font-semibold tabular-nums text-neutral-100">{c.v}</span>
-            {c.note && <span className="text-xs text-neutral-400">{c.note}</span>}
-          </p>
-        ))}
+        {ordered.map((c) => cond(c))}
+      </div>
+    );
+    // Parked: where the truck is and the temperature outside share a row; the cabin and the wind go under it.
+    const outside = ordered.find((c) => c.k === "Outside");
+    const placeBlock = (
+      <div data-testid="now-temps" className="relative flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+        <div className="min-w-0 [&>div]:w-auto">{stateSlot}</div>
+        {outside && cond(outside, "pointer-events-none ml-auto")}
+        <span aria-hidden className="h-0 basis-full" />
+        {ordered.filter((c) => c !== outside).map((c) => cond(c, "pointer-events-none"))}
       </div>
     );
     const infoText = info && (
@@ -295,7 +307,7 @@ export default function NowHeroV2({
                 label={view.soc > 0 ? `Battery ${Math.round(view.soc)} percent` : "Battery level unknown"}
                 live={charging}
                 tone={offline ? "idle" : critical ? "critical" : "ok"}
-                limit={charging || view.kind === "plugged" ? view.limitPct : null}
+                limit={view.limitPct}
               >
                 {(shown) => (
                   <span className={`font-semibold leading-none tabular-nums ${tone}`}>
@@ -316,9 +328,8 @@ export default function NowHeroV2({
           )}
           {parkedRows && <div className={`${left} pointer-events-none relative`}>{parkedRows}</div>}
           {placeRow ? (
-            <div className={`${left} ${rule} flex flex-wrap items-center justify-between gap-x-4 gap-y-2`}>
-              {stateSlot}
-              {condBlock}
+            <div className={`${left} ${rule} space-y-2`}>
+              {placeBlock}
               {infoText}
             </div>
           ) : (
