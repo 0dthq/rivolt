@@ -149,13 +149,25 @@ test("a second tap during the reveal still lands @webkit", async ({ browser }) =
     const b = (await sw.getByRole("radio", { name }).boundingBox())!;
     return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
   };
+  await page.evaluate(() => {
+    const log: string[] = ((window as unknown as { __log: string[] }).__log = []);
+    const t0 = performance.now();
+    const say = (m: string) => log.push(`${Math.round(performance.now() - t0)} ${m}`);
+    for (const ev of ["pointerdown", "pointerup", "click"]) document.addEventListener(ev, (e) => { const el = e.target as Element; say(`${ev} ${el.tagName} ${el.closest("button")?.getAttribute("aria-label") ?? el.closest("button")?.textContent ?? ""}`); }, true);
+    new MutationObserver(() => say(`theme=${document.documentElement.getAttribute("data-theme")}`)).observe(document.documentElement, { attributeFilter: ["data-theme"] });
+    const d = document as unknown as { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void>; skipTransition?: () => void } };
+    const real = d.startViewTransition?.bind(document);
+    if (real) d.startViewTransition = (cb) => { say("start"); const t = real(() => { say("update"); cb(); }); t.ready.then(() => say("ready"), () => say("skipped")); t.finished.then(() => say("finished"), () => say("finished-rejected")); return t; };
+  });
   const light = await at("Light");
   const dark = await at("Dark");
   await page.mouse.click(light.x, light.y);
   await page.waitForTimeout(100);
   await page.mouse.click(dark.x, dark.y);
   await page.waitForTimeout(800);
-  await expect(html(page)).not.toHaveAttribute("data-theme", "light");
+  await expect(html(page)).not.toHaveAttribute("data-theme", "light").catch(async () => {
+    throw new Error(`DIAG ${JSON.stringify(await page.evaluate(() => (window as unknown as { __log: string[] }).__log))}`);
+  });
   await expect(sw.getByRole("radio", { name: "Dark" })).toHaveAttribute("aria-checked", "true");
   await ctx.close();
 });
