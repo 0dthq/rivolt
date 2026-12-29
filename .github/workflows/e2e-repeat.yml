@@ -188,5 +188,7 @@ jobs:
         env:
           SHARES: ${{ needs.split.outputs.shares }}
           SPEC: ${{ inputs.spec }}
-        # A single artifact is put into results/ itself.
-        run: node web/scripts/e2e-repeat.mjs "$(jq length <<<"$SHARES")" "$(jq 'map(.times) | add' <<<"$SHARES")" "$SPEC" results/results.json results/*/results.json | tee -a "$GITHUB_STEP_SUMMARY"; exit "${PIPESTATUS[0]}"
+        # Here too: "Re-run failed jobs" runs this step again but not split. A single artifact is put into results/ itself.
+        run: |
+          [ "$GITHUB_RUN_ATTEMPT" = 1 ] || { echo "::error::start a new run instead of running this one again"; exit 1; }
+          node web/scripts/e2e-repeat.mjs "$(jq length <<<"$SHARES")" "$(jq 'map(.times) | add' <<<"$SHARES")" "$SPEC" results/results.json results/*/results.json | tee -a "$GITHUB_STEP_SUMMARY"; exit "${PIPESTATUS[0]}"
