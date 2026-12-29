@@ -104,7 +104,8 @@ export function StopCard({
   // From the row above, as the drive time is: a place the list leaves out is inside both.
   const leg = !showLeg || !prev ? 0 : time ? time.driveM : (w.DistanceFromOriginMeters ?? 0) - (prev.DistanceFromOriginMeters ?? 0);
   const adapter = w.AdapterRequired && /\bTesla\b|\[Tesla\]/i.test(w.Name);
-  const costText = stopCost ? (stopCostText(stopCost, money) ?? "—") : null;
+  // No known price: the row says nothing, the detail and the trip's total say where it stands.
+  const costText = stopCostText(stopCost, money);
   const inSoc = Math.max(0, Math.min(100, w.ArrivalSoC));
   const outSoc = Math.max(0, Math.min(100, w.DepartureSoC));
   const isStop = kind === "stop";
@@ -177,7 +178,8 @@ export function StopCard({
                   {raised ? " or more" : w.ChargeLonger && <span className="text-amber-300">, {longerNote(w.ChargeLonger)}</span>}
                 </span>
               </span>
-              {costText != null && <span className="text-neutral-200">{costText}{w.ChargeLonger && costText !== "—" ? " or more" : ""}</span>}
+              {costText != null && <span data-stop-cost className="text-neutral-200">{costText}{w.ChargeLonger ? " or more" : ""}</span>}
+              {weatherTags.length > 0 && <span data-leg-weather>{weatherTags.join(" · ")}</span>}
             </>
           )}
           {kind === "via" && unreached && <span data-not-reached className="text-rose-300">Not reached</span>}
@@ -210,7 +212,7 @@ export function StopCard({
             );
           })()}
         </span>
-        {weatherTags.length > 0 && (
+        {weatherTags.length > 0 && (!isStop || unreached) && (
           <span data-leg-weather className="pt-sub mt-0.5 block text-neutral-400">{weatherTags.join(" · ")}</span>
         )}
         {isStop && !unreached && (
@@ -269,7 +271,7 @@ export function StopCard({
             <div className="col-span-2">
               <dt className="ui-label">Cost</dt>
               <dd className="pt-value text-neutral-100">
-                {costText}
+                {costText ?? "—"}
                 <StopPriceNote stop={stopCost} money={money} className="pt-sub mt-1 font-normal text-neutral-400" />
               </dd>
             </div>
