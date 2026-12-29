@@ -64,7 +64,7 @@ for (const name of ["ac", "dc"]) {
     expect(when).toMatch(/^\d{1,2}:\d{2} [AP]M$/);
     await expect(page.getByTestId("now-pill")).not.toContainText(/\d{1,2}:\d{2}|kW/);
     await expect(page.getByTestId("now-charge-graph")).not.toContainText(when);
-    await expect(page.getByTestId("now-charge-power")).toContainText(/\d+(\.\d)? kW/);
+    await expect(page.getByTestId("now-charge-power")).toContainText(/\d+(\.\d)?\s?kW/);
   });
 }
 
@@ -186,6 +186,23 @@ for (const [name, min, chip, line] of [["stale", 5, /Last seen 5 min ago/, null]
     await expect(page.getByTestId("now-slot-rate")).toHaveCount(0);
   });
 }
+
+// An offline truck may have stopped charging since: nothing says it still is or what it will have when done, and both lines keep their place.
+test("an offline charge says neither that it is charging nor when done, to a screen reader too @webkit", async ({ page }) => {
+  await stubApi(page, { scenario: "charging", nowEndpoint: true, chargeCase: CASES.ac });
+  await page.goto("/");
+  await expect(page.getByTestId("now-subline")).toContainText("when done");
+  const fresh = (await page.getByTestId("now-answer").boundingBox())!.height;
+  await page.clock.setFixedTime(e2eNow() + 60 * 60_000);
+  await page.reload();
+  await expect(page.getByTestId("now-pill")).toHaveText("Offline");
+  await expect(page.getByTestId("now-charge-graph")).toBeVisible();
+  const card = page.locator("[data-now-v2]");
+  await expect(card).not.toContainText("Charging to");
+  await expect(card).not.toContainText("when done");
+  await expect(page.getByTestId("now-charge-graph").getByRole("img")).not.toHaveAttribute("aria-label", /charging to/);
+  expect((await page.getByTestId("now-answer").boundingBox())!.height).toBe(fresh);
+});
 
 test("it reads the stored samples at the card's pace, never /api/vehicles @webkit", async ({ page }) => {
   const seen: string[] = [];

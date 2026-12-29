@@ -19,8 +19,8 @@ const PAD = { t: 28, b: 22, l: 6, r: 10 };
 // The open charge's series, read once for the card: the graph draws it and the temperatures row takes the pack's reading from it.
 const SeriesContext = createContext<ReturnType<typeof useOpenChargeSeries> | null>(null);
 
-export function ChargeSeriesProvider({ vehicleId, enabled, children }: { vehicleId: string; enabled: boolean; children: ReactNode }) {
-  return <SeriesContext.Provider value={useOpenChargeSeries(vehicleId, enabled)}>{children}</SeriesContext.Provider>;
+export function ChargeSeriesProvider({ vehicleId, enabled, asOfMs, children }: { vehicleId: string; enabled: boolean; asOfMs?: number; children: ReactNode }) {
+  return <SeriesContext.Provider value={useOpenChargeSeries(vehicleId, enabled, asOfMs)}>{children}</SeriesContext.Provider>;
 }
 
 // Whether the charge's series is still on its way (the card keeps its height until it has answered).
@@ -123,7 +123,7 @@ function PackRow({ nowMs, sinceMs, tempUnit }: { nowMs: number; sinceMs: number 
   );
 }
 
-export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = "c", old = false }: { nowMs: number; nowPct: number; targetPct: number | null; etaHours: number | null; tempUnit?: TemperatureUnit; old?: boolean }) {
+export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = "c", old = false, offline = false }: { nowMs: number; nowPct: number; targetPct: number | null; etaHours: number | null; tempUnit?: TemperatureUnit; old?: boolean; offline?: boolean }) {
   const series = useContext(SeriesContext);
   const { open, soc, startPct } = series ?? { open: undefined, soc: [], startPct: null };
   const [ref, { w, h }] = useBox();
@@ -210,7 +210,7 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
             height={h}
             viewBox={`0 0 ${w} ${h}`}
             role="img"
-            aria-label={`Battery from ${startShown}% to ${nowShown}% since ${clock(first.x)}${pill ? `, charging to ${pill}` : ""}`}
+            aria-label={`Battery from ${startShown}% to ${nowShown}% since ${clock(first.x)}${pill && !offline ? `, charging to ${pill}` : ""}`}
             className="block overflow-visible"
           >
             <SoftDefs id={id} ink={ink} />

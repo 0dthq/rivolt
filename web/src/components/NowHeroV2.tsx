@@ -221,7 +221,7 @@ export default function NowHeroV2({
     const range = view.rangeMi != null ? dist(view.rangeMi) : null;
     const dest = destination?.destination;
     const answer: NowAnswer = charging
-      ? chargeAnswer({ etaHours: view.etaHours, etaSource: view.etaSource, live, limitPct: view.limitPct, range, nowMs })
+      ? chargeAnswer({ etaHours: view.etaHours, etaSource: view.etaSource, live, offline, limitPct: view.limitPct, range, nowMs })
       : driving
         ? driveAnswer({
             destination: live && dest ? { name: dest.name, eta: dest.eta, left: destinationLeft(dest, distanceUnit) } : null,
@@ -231,7 +231,7 @@ export default function NowHeroV2({
         : parkedAnswer({ range, change: parkedChange });
     const whenDone = charging ? rangeAtLimit(view.soc, view.rangeMi, view.limitPct) : null;
     const third = charging
-      ? whenDone != null && `${dist(whenDone)} when done`
+      ? !offline && whenDone != null && `${dist(whenDone)} when done`
       : !driving && fullCharge != null && (
           <>
             Full charge today {fullCharge} {distanceUnit}
