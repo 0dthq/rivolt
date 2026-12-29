@@ -45,10 +45,10 @@ struct TripReceiptModel: Equatable {
 }
 
 enum TripReceiptLogic {
-    /// What the image reveals, in plain words, for the parts that are really on it. A plan saved with no departure has no times of day.
-    static func says(_ p: ShareParts, _ r: TripReceipt?) -> String {
+    /// What the image reveals, in plain words, for the parts that are really on it. The departure is there in Full details only, and comes first.
+    static func says(_ p: ShareParts, _ r: TripReceipt?, full: Bool) -> String {
         let has = ShareParts.sentence([
-            r?.departAt == nil ? nil : "your departure day and time", r?.totals.arriveAt == nil ? nil : "arrival time",
+            !full || r?.departAt == nil ? nil : "your departure day and time", r?.totals.arriveAt == nil ? nil : "arrival time",
             p.name ? "the trip name as you saved it" : nil, p.exact ? "exact distances and times" : "distances and times", "charge levels",
             p.places ? "start and destination areas" : nil, p.places ? "chargers" : "charging stops", p.cost ? "estimated charging cost" : nil,
         ])
@@ -80,7 +80,7 @@ enum TripReceiptLogic {
         return v == 0 ? "< \(rounded ? 5 : 1) \(unit)" : "\(rounded ? "~" : "")\(v.formatted(.number.locale(Locale(identifier: "en_US")))) \(unit)"
     }
 
-    /// The clock in a zone, always with the zone's short name: the leave time is in the viewer's zone and the arrival in the destination's, so a
+    /// The clock in a zone, always with the zone's short name: the leave time is in the start's zone and the arrival in the destination's, so a
     /// reader can reconcile the two with the total time.
     static func clock(_ date: Date, zone: TimeZone, locale: Locale) -> String {
         let f = DateFormatter()
@@ -90,7 +90,7 @@ enum TripReceiptLogic {
         return f.string(from: date)
     }
 
-    /// "Sat, Nov 21" in the viewer's zone; "" for a plan saved with no departure.
+    /// "Sat, Nov 21" where the trip starts; "" when the receipt has no departure.
     private static func leaveDay(_ r: TripReceipt, zone: TimeZone, locale: Locale) -> String {
         guard let d = r.departAt else { return "" }
         let f = DateFormatter()
@@ -112,9 +112,13 @@ enum TripReceiptLogic {
 
     /// A part is on the card only when the person asked for it. The totals are the sums of the rows as shown, so the card adds up; the time on the
     /// right is the whole trip, leave to arrive. `name` is the saved name as it may be shared ("" when it may not).
-    static func model(_ r: TripReceipt, name: String, vehicle: String, metric: Bool, parts: ShareParts, cost: TripCost?,
+    /// `full` is Full details: only then does the card say when the trip leaves.
+    static func model(_ receipt: TripReceipt, name: String, vehicle: String, metric: Bool, parts: ShareParts, cost: TripCost?, full: Bool,
                       viewerZone: TimeZone = .current, locale: Locale = .current) -> TripReceiptModel {
         func battery(_ row: TripReceipt.Row) -> String { "\(pct(row.fromSoc)) → \(pct(row.toSoc))" }
+        var r = receipt
+        if !full { r.departAt = nil }
+        let startZone = r.departTz.flatMap(TimeZone.init(identifier:)) ?? viewerZone
         let places = parts.places
         let lines: [TripReceiptModel.Line] = r.rows.map { row in
             let dur = row.durS ?? 0
@@ -152,11 +156,11 @@ enum TripReceiptLogic {
             totals.append(.init(label: "Arrive", value: "\(parts.exact ? "" : "~")\(clock(arrive, zone: zone, locale: locale)) · \(pct(t.arrivalSoc))"))
         }
         let way = places ? "\(r.start) → \(r.end)" : ""
-        let day = leaveDay(r, zone: viewerZone, locale: locale)
+        let day = leaveDay(r, zone: startZone, locale: locale)
         let title = [parts.name ? name : "", way, day].first { !$0.isEmpty } ?? "Trip plan"
         var sub = "Start with \(pct(r.startSoc))"
         if let leave = r.departAt {
-            sub = "Leave \(title == day ? "" : "\(day) · ")\(clock(leave, zone: viewerZone, locale: locale)) · start with \(pct(r.startSoc))"
+            sub = "Leave \(title == day ? "" : "\(day) · ")\(clock(leave, zone: startZone, locale: locale)) · start with \(pct(r.startSoc))"
         }
         return TripReceiptModel(
             head: ("RIVOLT · TRIP PLAN", vehicle),

@@ -20,7 +20,7 @@ export type ReceiptModel = {
   footer: string[];
 };
 
-/** What the image reveals, in plain words, for the parts that are really on it. A plan saved with no departure has no times of day. */
+/** What the image reveals, in plain words, for the parts that are really on it. The departure is there in Full details only, and comes first. */
 export function receiptSays(p: TripCardParts, r?: Pick<TripReceipt, "depart_at" | "totals">): string {
   const has = [r?.depart_at && "your departure day and time", r?.totals.arrive_at && "arrival time", p.name && "the trip name as you saved it", p.exact ? "exact distances and times" : "distances and times", "charge levels", p.places && "start and destination areas", p.places ? "chargers" : "charging stops", p.cost && "estimated charging cost"].filter(Boolean) as string[];
   const round = p.exact ? "" : " Distances and times near the start, the destination and your stops are rounded.";
@@ -54,7 +54,7 @@ export const hmin = (s: number) => {
 };
 const pct = (v: number) => `${Math.round(v)}%`;
 
-// The clock in a zone, always with the zone's short name: the leave time is in the viewer's zone and the arrival in the destination's, so a
+// The clock in a zone, always with the zone's short name: the leave time is in the start's zone and the arrival in the destination's, so a
 // reader can reconcile the two with the total time.
 function clock(iso: string, zone: string): string {
   const d = new Date(iso);
@@ -88,8 +88,9 @@ export function receiptCost(c: TripCostEstimate | null | undefined): ReceiptMode
 }
 
 // buildReceiptModel: a part is on the image only when the user asked for it. The totals are the sums of the rows as shown, so the card adds up;
-// the time on the right is the whole trip, leave to arrive.
-export function buildReceiptModel(r: TripReceipt, o: { name: string; model: string; unit: DistanceUnit; parts: TripCardParts; cost?: TripCostEstimate | null; viewerTZ?: string }): ReceiptModel {
+// the time on the right is the whole trip, leave to arrive. `full` is Full details: only then does it say when the trip leaves.
+export function buildReceiptModel(receipt: TripReceipt, o: { full: boolean; name: string; model: string; unit: DistanceUnit; parts: TripCardParts; cost?: TripCostEstimate | null; viewerTZ?: string }): ReceiptModel {
+  const r: TripReceipt = o.full ? receipt : { ...receipt, depart_at: undefined };
   const { places } = o.parts;
   const units = (m: number) => Math.round(m / (o.unit === "km" ? KM : MI));
   const step = (isRounded: boolean | undefined) => (isRounded ? 5 : 1);
@@ -128,9 +129,10 @@ export function buildReceiptModel(r: TripReceipt, o: { name: string; model: stri
   ];
   if (t.arrive_at) totals.push({ label: "Arrive", value: `${about(!o.parts.exact)}${clock(t.arrive_at, r.tz || viewerTZ)} · ${pct(t.arrival_soc)}` });
   const way = places ? `${r.start} → ${r.end}` : "";
-  const day = leaveDay(r, viewerTZ);
+  const startTZ = r.depart_tz || viewerTZ;
+  const day = leaveDay(r, startTZ);
   const title = (o.parts.name && o.name) || way || day || "Trip plan";
-  const leave = day ? `Leave ${title === day ? "" : `${day} · `}${clock(r.depart_at!, viewerTZ)} · start with ${pct(r.start_soc)}` : `Start with ${pct(r.start_soc)}`;
+  const leave = day ? `Leave ${title === day ? "" : `${day} · `}${clock(r.depart_at!, startTZ)} · start with ${pct(r.start_soc)}` : `Start with ${pct(r.start_soc)}`;
   return {
     head: ["RIVOLT · TRIP PLAN", o.model],
     title,

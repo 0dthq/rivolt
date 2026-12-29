@@ -25,7 +25,7 @@ final class RequestFixturesTests: XCTestCase {
                 targetArrivalSocPercent: 10, origin: place,
                 days: [TripDayRequest(vias: nil, end: end, targetArrivalSocPct: 20, overnight: .init(l2Kw: 7, until: "08:00", maxSocPct: 90, name: "Example Inn"))],
                 maxOvernightSocPct: 90)),
-            ("trip_receipt", TripReceiptRequest(sketch: true, metric: false, exact: true)),
+            ("trip_receipt", TripReceiptRequest(sketch: true, metric: false, exact: true, departure: true, viewerTz: "America/Chicago")),
             ("saved_trip_body", saved),
             ("charging_rates_patch", ChargingRatesPatch(homePricePerKwh: 0.15, homeCurrency: "USD", gasPricePerGallon: nil, comparisonMpg: nil)),
             ("offpeak_put", OffpeakPut(tz: "America/Los_Angeles", windows: [OffpeakWindow(days: "all", start: "21:00", end: "06:00", rate: 0.09, label: nil)])),

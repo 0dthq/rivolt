@@ -13,7 +13,9 @@ import (
 // saved plan, like Snapshot, and never stored. Places are areas only (AreaNamer on the point rounded to areaStepDeg), and every figure that
 // could narrow the exact start or destination is rounded. The rules are DA's R1-R11 (trip receipt ruling, Nov 20).
 type Receipt struct {
+	// DepartAt is the moment the trip leaves and DepartTZ the zone it leaves in, only when asked for (ReceiptInput.Departure).
 	DepartAt string       `json:"depart_at,omitempty"`
+	DepartTZ string       `json:"depart_tz,omitempty"`
 	TZ       string       `json:"tz,omitempty"`
 	StartSoC float64      `json:"start_soc"`
 	Start    string       `json:"start"`
@@ -63,7 +65,10 @@ type ReceiptInput struct {
 	Sketch bool
 	Metric bool
 	Exact  bool
-	Name   AreaNamer
+	// Departure puts the departure on the receipt. Without it DepartAt only moves the arrival to the trip's own time.
+	Departure bool
+	DepartTZ  string
+	Name      AreaNamer
 }
 
 // ErrNoLegs is a plan without the per-stop distances the legs are made from (a plan saved before they were recorded).
@@ -145,7 +150,11 @@ func BuildReceipt(ctx context.Context, in ReceiptInput) (*Receipt, error) {
 	if origin == nil || dest == nil || len(mids) != len(snap.Stops) {
 		return nil, ErrUnsupported
 	}
-	r := &Receipt{DepartAt: in.DepartAt, TZ: snap.TZ, StartSoC: origin.DepartureSoC}
+	r := &Receipt{TZ: snap.TZ, StartSoC: origin.DepartureSoC}
+	if in.Departure && in.DepartAt != "" {
+		r.DepartAt, r.DepartTZ = in.DepartAt, in.DepartTZ
+	}
+	arriveAt := arrival(in.DepartAt, origin.DepartureTimeUTC, dest.ArrivalTimeUTC)
 	r.Start = areaName(ctx, in.Name, snap.Start.Lat, snap.Start.Lon)
 	r.End = areaName(ctx, in.Name, snap.End.Lat, snap.End.Lon)
 	stops = append(stops, place{w: *origin, name: r.Start})
@@ -252,24 +261,35 @@ func BuildReceipt(ctx context.Context, in ReceiptInput) (*Receipt, error) {
 	}
 	r.Totals.ArrivalSoC = rt.ArrivalSoC
 	if dist := dest.DistanceFromOriginMeters - origin.DistanceFromOriginMeters; in.Exact {
-		r.Totals.DistM, r.Totals.ArriveAt = int(math.Round(dist)), dest.ArrivalTimeUTC
+		r.Totals.DistM, r.Totals.ArriveAt = int(math.Round(dist)), arriveAt
 	} else {
-		r.Totals.DistM, r.Totals.ArriveAt = roundDist(dist, in.Metric), roundTime(dest.ArrivalTimeUTC)
+		r.Totals.DistM, r.Totals.ArriveAt = roundDist(dist, in.Metric), roundTime(arriveAt)
 		r.Totals.DriveS = roundSecs(float64(r.Totals.DriveS))
 	}
 	// The whole trip is Arrive minus Leave, so the card's Leave + total = Arrive holds whatever the stops (added ones included) took; the
 	// sum of driving and charging stands in only when either time is missing.
 	r.Totals.TripS = tripS
-	if dep, arr := parseTime(r.DepartAt), parseTime(r.Totals.ArriveAt); !dep.IsZero() && !arr.IsZero() && arr.After(dep) {
+	if dep, arr := parseTime(in.DepartAt), parseTime(r.Totals.ArriveAt); !dep.IsZero() && !arr.IsZero() && arr.After(dep) {
 		r.Totals.TripS = int(arr.Sub(dep).Seconds())
 	}
-	if !in.Exact && (first > 0 || last < len(stops)-1 || anyRounded) {
+	// Without the departure on it, a rounded receipt never holds a total to the minute: with the arrival it would say when the trip leaves.
+	if !in.Exact && (first > 0 || last < len(stops)-1 || anyRounded || !in.Departure) {
 		r.Totals.TripS = roundSecs(float64(r.Totals.TripS))
 	}
 	if in.Sketch {
 		r.Sketch = snap.Route.Segments
 	}
 	return r, nil
+}
+
+// arrival is the plan's arrival for a trip that leaves at leave: a plan made for another time than the saved departure is moved, as the trip page
+// shows it.
+func arrival(leave, planned, arrive string) string {
+	to, from, at := parseTime(leave), parseTime(planned), parseTime(arrive)
+	if to.IsZero() || from.IsZero() || at.IsZero() {
+		return arrive
+	}
+	return at.Add(to.Sub(from)).UTC().Format(time.RFC3339)
 }
 
 func parseTime(iso string) time.Time {

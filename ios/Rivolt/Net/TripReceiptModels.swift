@@ -29,7 +29,9 @@ struct TripReceipt: Decodable, Equatable {
         var arrivalSoc: Double
     }
 
+    /// When it leaves and the zone (IANA) it leaves in: only when Full details asked for it.
     var departAt: Date?
+    var departTz: String?
     /// The destination's zone (IANA), for the arrival clock.
     var tz: String?
     var startSoc: Double
@@ -46,4 +48,8 @@ struct TripReceiptRequest: Encodable, Equatable {
     var metric: Bool
     /// The figures as planned instead of rounded near the ends (a server that predates it answers rounded ones, marked as such).
     var exact: Bool
+    /// When the trip leaves: asked for in Full details only.
+    var departure: Bool
+    /// The clock a trip saved without its start's zone is on (IANA).
+    var viewerTz: String
 }

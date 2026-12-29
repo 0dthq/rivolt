@@ -7,7 +7,7 @@ const j = (b: unknown, status = 200) => ({ status, contentType: "application/jso
 const pt = (label: string, lat: number, lon: number) => ({ lat, lon, label });
 const INPUTS = { origin: pt("Chicago", 41.88, -87.63), destination: pt("Denver", 39.74, -104.99), extra_stops: [], overnight_flags: [] };
 const RECEIPT = {
-  depart_at: "2026-11-21T15:00:00Z", tz: "America/Los_Angeles", start_soc: 90, start: "Pasadena area", end: "Las Vegas area",
+  tz: "America/Los_Angeles", start_soc: 90, start: "Pasadena area", end: "Las Vegas area",
   rows: [
     { kind: "drive", from: "Pasadena area", to: "Example Fast Charge", dist_m: 160934, dur_s: 6000, from_soc: 90, to_soc: 41, rounded: true },
     { kind: "charge", name: "Example Fast Charge · Barstow", dur_s: 1080, from_soc: 41, to_soc: 80, max_kw: 250 },
@@ -23,10 +23,11 @@ const WITH_LINE = { ...DEMO_PLAN, Routes: [{ ...DEMO_PLAN.Routes[0], Geometry: "
 async function open(page: Page, key: boolean, plan: unknown = WITH_LINE) {
   await stubApi(page, { tripShare: true, designPreview: key ? ["trip_receipt"] : [] });
   await page.route("**/api/trips/saved", (r) => r.fulfill(j([{ id: "st-a", name: "Home to Denver", inputs: INPUTS, plan, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }])));
-  const bodies: { sketch: boolean; metric: boolean; exact: boolean }[] = [];
+  const bodies: { sketch: boolean; metric: boolean; exact: boolean; departure: boolean; viewer_tz: string }[] = [];
   await page.route("**/api/trips/saved/st-a/receipt", (r) => {
-    bodies.push(r.request().postDataJSON());
-    return r.fulfill(j(RECEIPT));
+    const asked = r.request().postDataJSON() as (typeof bodies)[number];
+    bodies.push(asked);
+    return r.fulfill(j(asked.departure ? { ...RECEIPT, depart_at: "2026-11-21T15:00:00Z", depart_tz: "America/Denver" } : RECEIPT));
   });
   let links = 0;
   await page.route("**/api/trips/saved/st-a/share*", (r) => { links++; return r.fulfill(j({ links: [] })); });
@@ -50,14 +51,24 @@ test("Share on a saved trip opens the receipt, not the link sheet: Private first
   await expect(sheet.getByTestId("trip-receipt-says")).toContainText("No places and no map.");
   await expect(card).toHaveAttribute("aria-label", /DRIVE · ~100 mi/);
   await expect(card).not.toHaveAttribute("aria-label", /area|Example|Home to Denver|Route map/);
-  expect(bodies.map((b) => b.exact)).toEqual([false]);
+  expect(bodies.map((b) => [b.exact, b.departure])).toEqual([[false, false]]);
+  expect(bodies[0].viewer_tz).toMatch(/./);
+  await expect(card).not.toHaveAttribute("aria-label", /Leave|Nov/);
+  await expect(sheet.getByTestId("trip-receipt-says")).toHaveText(/^Shows arrival time, /);
   await sheet.getByRole("button", { name: "Full details" }).click();
-  await expect.poll(() => bodies.map((b) => b.exact)).toEqual([false, true]);
+  await expect.poll(() => bodies.map((b) => [b.exact, b.departure])).toEqual([[false, false], [true, true]]);
+  await expect(card).toHaveAttribute("aria-label", /Leave Sat, Nov 21 · 8:00\sAM\sMST/);
+  await expect(sheet.getByTestId("trip-receipt-says")).toHaveText(/^Shows your departure day and time, arrival time, /);
   for (const k of ["name", "places", "map", "exact", "cost"]) await expect(sheet.getByTestId(`trip-card-${k}`)).toBeChecked();
   await expect(card).toHaveAttribute("aria-label", /Home to Denver.*Route map.*Pasadena area → Las Vegas area.*Charging cost \(estimate\)/);
   await expect(sheet.getByTestId("trip-receipt-says")).toContainText("start and destination areas, chargers and estimated charging cost");
   await sheet.getByTestId("trip-card-places").uncheck();
   await expect(card).not.toHaveAttribute("aria-label", /area|Example/);
+  // One part off is no longer Full details: the departure goes with it.
+  await expect(card).toHaveAttribute("aria-label", /DRIVE/);
+  await expect(card).not.toHaveAttribute("aria-label", /Leave|Nov/);
+  await expect(sheet.getByTestId("trip-receipt-says")).toHaveText(/^Shows arrival time, /);
+  expect(bodies.at(-1)).toMatchObject({ exact: true, departure: false });
   await expect(sheet.getByRole("button", { name: "Save image" })).toBeEnabled();
   const dl = page.waitForEvent("download");
   await sheet.getByRole("button", { name: "Save image" }).click();

@@ -222,7 +222,7 @@ func TestReceiptFoldsTheHomeStart(t *testing.T) {
 	namer := func(_ context.Context, lat, lon float64) string { return fmt.Sprintf("Area %.2f,%.2f", lat, lon) }
 	rec, err := BuildReceipt(context.Background(), ReceiptInput{
 		Input: Input{Title: "Trip", Plan: planJSON(t, line, wps, nil), DepartAt: "2026-11-21T15:00:00Z", PlannedAt: time.Unix(1, 0),
-			Home: &Circle{Lat: line[0][0], Lon: line[0][1], RadiusM: 9000}, CutM: 4000},
+			Home: &Circle{Lat: line[0][0], Lon: line[0][1], RadiusM: 9000}, CutM: 4000}, Departure: true,
 		Name: namer,
 	})
 	if err != nil {
@@ -272,7 +272,7 @@ func TestReceiptFoldsTheHomeEnd(t *testing.T) {
 	}
 	rec, err := BuildReceipt(context.Background(), ReceiptInput{
 		Input: Input{Title: "Trip", Plan: planJSON(t, line, wps, nil), DepartAt: "2026-11-21T15:00:00Z", PlannedAt: time.Unix(1, 0),
-			Home: &Circle{Lat: last[0], Lon: last[1], RadiusM: 9000}, CutM: 4000},
+			Home: &Circle{Lat: last[0], Lon: last[1], RadiusM: 9000}, CutM: 4000}, Departure: true,
 		Name: func(_ context.Context, lat, lon float64) string { return fmt.Sprintf("Area %.2f,%.2f", lat, lon) },
 	})
 	if err != nil {
@@ -307,8 +307,8 @@ func TestReceiptTotalReachesArriveWithAnAddedStop(t *testing.T) {
 	}
 	namer := func(_ context.Context, lat, lon float64) string { return fmt.Sprintf("Area %.2f,%.2f", lat, lon) }
 	rec, err := BuildReceipt(context.Background(), ReceiptInput{
-		Input: Input{Title: "Trip", Plan: planJSON(t, line, wps, nil), DepartAt: "2026-11-21T15:00:00Z", PlannedAt: time.Unix(1, 0), CutM: 4000},
-		Name:  namer,
+		Input: Input{Title: "Trip", Plan: planJSON(t, line, wps, nil), DepartAt: "2026-11-21T15:00:00Z", PlannedAt: time.Unix(1, 0), CutM: 4000}, Departure: true,
+		Name: namer,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -320,5 +320,38 @@ func TestReceiptTotalReachesArriveWithAnAddedStop(t *testing.T) {
 	}
 	if rec.Totals.TripS != 155*60 {
 		t.Errorf("total %d s, want 155 min: the 35 min added stop is in it", rec.Totals.TripS)
+	}
+}
+
+// The departure is on the receipt only when asked for; the arrival is the saved trip's own either way, also when the plan was made for another time.
+func TestReceiptDeparture(t *testing.T) {
+	line := eastLine(36.9, -104.5, 1000, 121)
+	build := func(departAt string, asked bool) *Receipt {
+		rec, err := BuildReceipt(context.Background(), ReceiptInput{
+			Input: Input{Plan: planJSON(t, line, receiptWps(line), nil), DepartAt: departAt, PlannedAt: time.Unix(1, 0), CutM: 4000},
+			Exact: true, Departure: asked, DepartTZ: "America/Denver", Name: func(context.Context, float64, float64) string { return "" },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rec
+	}
+	// Planned to leave 15:00Z and arrive 17:07Z; saved to leave two days later at 14:00Z.
+	const leave, arrive = "2026-11-23T14:00:00Z", "2026-11-23T16:07:00Z"
+	for _, asked := range []bool{true, false} {
+		rec := build(leave, asked)
+		if rec.Totals.ArriveAt != arrive || rec.Totals.TripS != 127*60 {
+			t.Errorf("asked %v: arrive %s after %d s, want %s after 127 min", asked, rec.Totals.ArriveAt, rec.Totals.TripS, arrive)
+		}
+		b, _ := json.Marshal(rec)
+		if has := strings.Contains(string(b), "depart_"); has != asked {
+			t.Errorf("asked %v, the answer holds a departure: %v: %s", asked, has, b)
+		}
+	}
+	if rec := build(leave, true); rec.DepartAt != leave || rec.DepartTZ != "America/Denver" {
+		t.Errorf("leave %q in %q", rec.DepartAt, rec.DepartTZ)
+	}
+	if rec := build("", true); rec.DepartAt != "" || rec.DepartTZ != "" || rec.Totals.ArriveAt != "2026-11-21T17:07:00Z" {
+		t.Errorf("a trip saved with no departure: %+v", rec)
 	}
 }
