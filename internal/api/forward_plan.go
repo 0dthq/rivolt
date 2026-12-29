@@ -9,6 +9,7 @@ import (
 
 	"github.com/apohor/rivolt/internal/forward"
 	"github.com/apohor/rivolt/internal/rivian"
+	"github.com/apohor/rivolt/internal/syntheticplan"
 )
 
 // planFailureClass marks an owner's reply that carries a planFailure body (a planner error the requester rebuilds).
@@ -57,7 +58,7 @@ func (p *forwardPlanner) PlanTrip(ctx context.Context, in rivian.PlanTripInput) 
 
 // planFailure is a planner error on the wire: enough to rebuild an error that behaves the same under errors.Is/As in the handlers.
 type planFailure struct {
-	Kind    string `json:"kind"` // upstream | rate_limit | invalid_trip | no_planner | no_fixture | needs_reauth | not_authenticated | other
+	Kind    string `json:"kind"` // upstream | rate_limit | invalid_trip | no_planner | no_fixture | needs_reauth | not_authenticated | route_service | chargers | other
 	Msg     string `json:"msg"`
 	Class   string `json:"class,omitempty"`
 	Op      string `json:"op,omitempty"`
@@ -89,6 +90,10 @@ func planFailureOf(err error) planFailure {
 		f.Kind = "needs_reauth"
 	case errors.Is(err, rivian.ErrNotAuthenticated):
 		f.Kind = "not_authenticated"
+	case errors.Is(err, syntheticplan.ErrRouteService):
+		f.Kind = "route_service"
+	case errors.Is(err, syntheticplan.ErrChargers):
+		f.Kind = "chargers"
 	case errors.As(err, &ue):
 		f.Kind, f.Class, f.Op, f.HTTP, f.Ext, f.Reason = "upstream", ue.Class.String(), ue.Op, ue.HTTPStatus, ue.ExtCode, ue.Reason
 	}
@@ -130,6 +135,10 @@ func (f planFailure) err() error {
 		e.errs = []error{rivian.ErrNeedsReauth}
 	case "not_authenticated":
 		e.errs = []error{rivian.ErrNotAuthenticated}
+	case "route_service":
+		e.errs = []error{syntheticplan.ErrRouteService}
+	case "chargers":
+		e.errs = []error{syntheticplan.ErrChargers}
 	}
 	return e
 }

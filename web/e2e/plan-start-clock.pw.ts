@@ -81,7 +81,7 @@ for (const look of [{ keys: ["plan_v2"] }, { keys: ["plan_v2"], scheme: "light" 
     await plan(page);
     await expect.poll(() => plans.length).toBe(1);
     expect(plans[0]).toMatchObject({ depart_local: "2026-11-18T08:00", depart_at: "2026-11-18T15:00:00.000Z" });
-    await expect(page.locator("[data-plan-timeline] li").first()).toContainText("08:00 AM MST depart");
+    await expect(page.locator("[data-plan-timeline] li").first()).toContainText("8:00 AM MST depart");
     await page.context().close();
   });
 }
@@ -104,7 +104,7 @@ test("a trip saved without the start's clock keeps its moment until a time is pi
   await expect.poll(() => plans.length).toBe(1);
   expect(plans[0].depart_at).toBe("2026-11-18T14:00:00.000Z");
   expect(plans[0]).not.toHaveProperty("depart_local");
-  await expect(page.locator("[data-plan-timeline] li").first()).toContainText("07:00 AM MST depart");
+  await expect(page.locator("[data-plan-timeline] li").first()).toContainText("7:00 AM MST depart");
   await page.context().close();
 });
 
@@ -125,7 +125,7 @@ test("when the zone is not known, the server still gets the time as picked · ip
   await expect.poll(() => plans.length).toBe(1);
   expect(plans[0].depart_local).toBe("2026-11-18T08:00");
   // The plan's own start says the clock from here on.
-  await expect(page.locator("[data-plan-timeline] li").first()).toContainText("08:00 AM MST depart");
+  await expect(page.locator("[data-plan-timeline] li").first()).toContainText("8:00 AM MST depart");
   await page.context().close();
 });
 
@@ -276,9 +276,9 @@ test("another start picked after a plan works a time with no date out again: nev
 
 const stops = (page: Page) => page.locator("[data-plan-timeline] li");
 for (const [what, saved, first] of [
-  ["plan", null, /Denver.*08:00 AM MST depart/],
-  ["saved plan opened again", { departure_at: "2026-11-18T09:00" }, /Denver.*09:00 AM depart/],
-  ["saved plan that only the trip has a zone for", { departure_at: "2026-11-18T09:00", departure_local: "2026-11-18T08:00", departure_tz: "America/Denver" }, /Denver.*08:00 AM MST depart/],
+  ["plan", null, /Denver.*8:00 AM MST depart/],
+  ["saved plan opened again", { departure_at: "2026-11-18T09:00" }, /Denver.*9:00 AM depart/],
+  ["saved plan that only the trip has a zone for", { departure_at: "2026-11-18T09:00", departure_local: "2026-11-18T08:00", departure_tz: "America/Denver" }, /Denver.*8:00 AM MST depart/],
 ] as const) {
   test(`a ${what} keeps its own names after a swap, until there is a new one · iphone`, async ({ browser }) => {
     const { page, plans } = await open(browser, saved ?? {}, { savedPlan: !!saved });

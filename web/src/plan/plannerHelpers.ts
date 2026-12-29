@@ -66,6 +66,9 @@ export function truckStartLabel(p: Pick<FromPosition, "at" | "last_known">, nowM
   return `Parked truck, last seen ${formatAgo(Number.isFinite(at) ? (nowMs - at) / 1000 : NaN)}`;
 }
 
+// isTruckStart: the From row was filled in from the truck, not picked by the person (the labels above, also as storedPlace keeps them).
+export const isTruckStart = (label: string): boolean => label === "Current vehicle position" || label === "Parked truck" || /^Parked truck, last seen /.test(label);
+
 // storedPlace is a place as it is kept (a saved trip, the remembered last trip): a last-known truck start keeps "Parked truck" without
 // its age, which would read wrong when the trip is opened later.
 export function storedPlace<T extends { label: string }>(sel: T): T {
@@ -84,6 +87,8 @@ export function replanFromWords(p: Pick<FromPosition, "soc" | "at" | "last_known
 }
 
 export type LastTrip = {
+  // The truck it was planned for; not on trips kept before Dec 2026.
+  vehicle?: string;
   origin: NonNullable<Selection>;
   destination: NonNullable<Selection>;
   extraStops: NonNullable<Selection>[];
@@ -228,12 +233,25 @@ export async function retryOnceAfterReconnect<T>(
   }
 }
 
+// plannerDown names who isn't answering. The server gives a failed call to Rivian one of its classes and our own route service "route_service"; without
+// a class nobody knows who it was, so nobody is named.
+function plannerDown(cls: string | undefined): string {
+  if (cls === "route_service") return "Our route service isn't answering right now";
+  return `${cls ? "Rivian's" : "The"} planner isn't answering right now`;
+}
+
+// The start kept from last time turned out to be another truck's place once the truck list came, after Plan was pressed.
+export class OtherTruckStartError extends Error {}
+
 // planErrorCopy turns a failed plan request into one sentence of cause and one
 // of what to do, in plain words.
 export function planErrorCopy(err: unknown): { title: string; detail: string } {
   // The server that holds this account's Rivian connection did not answer (a 503 that says when to retry): a few seconds, not an outage.
   if (isReconnecting(err)) {
     return { title: "Reconnecting to Rivian.", detail: "Nothing is wrong with your trip. Try again in a moment." };
+  }
+  if (err instanceof OtherTruckStartError) {
+    return { title: "The start was your other truck's place.", detail: "Check the start and plan again." };
   }
   if (err instanceof ApiError) {
     // The truck has not reported lately: the server's own sentence says what to do.
@@ -271,7 +289,7 @@ export function planErrorCopy(err: unknown): { title: string; detail: string } {
     return { title: "We couldn't reach Rivolt.", detail: "Check your connection and try again." };
   }
   return {
-    title: "Rivian's planner isn't answering right now.",
+    title: `${plannerDown(err instanceof ApiError ? (err.body as { class?: string } | null)?.class : undefined)}.`,
     detail: "Nothing is wrong with your trip. Try again in a few minutes.",
   };
 }
@@ -311,7 +329,7 @@ export function incompletePlan(made: TripPlan | TripPlanMultidayResponse, days: 
   if (made.days.length >= days) return null;
   const last = made.days[made.days.length - 1];
   if (last?.destination_reached === false) return new IncompletePlanError(`Day ${last.index} doesn't get there.`);
-  const why = made.error_reason || (made.error_class === "outage" ? "Rivian's planner isn't answering right now" : "Rivian's planner didn't return a route");
+  const why = made.error_reason || (["outage", "route_service"].includes(made.error_class ?? "") ? plannerDown(made.error_class) : `${made.error_class ? "Rivian's" : "The"} planner didn't return a route`);
   return new IncompletePlanError(`Day ${made.failed_day ?? made.days.length + 1} couldn't be planned: ${why.replace(/\.$/, "")}.`);
 }
 

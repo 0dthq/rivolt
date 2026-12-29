@@ -67,8 +67,8 @@ account that has not accepted yet ticks the same box on the app's own
 **One more step** screen (the Terms and the Privacy Policy open over the
 app), and the app records it with the same call as the web. You then land
 on **Your account is ready** (on the iPhone, **Connect your Rivian**),
-which says what connecting means (read-only, never sends commands to your
-truck, your Rivian password isn't stored), with two choices:
+which says what connecting means (reads your truck's data, sends nothing to
+your truck unless you ask, your Rivian password isn't stored), with two choices:
 
 - **Add my truck** (about 2 minutes): the next step, below.
 - **Try the demo truck first**: opens the demo, a generated truck with
@@ -91,8 +91,8 @@ Tip: connect a dedicated Authorized Driver account (see
 
 1. **Add my truck** opens one short form, the same one on **Now** until
    you're connected and under **Settings → Account → Rivian account**:
-   "Use your Rivian app login. Read-only, and your password is never
-   stored." It also says "Safer: use a separate driver account" with a
+   "Use your Rivian app login. Rivolt reads your data and never stores
+   your password." It also says "Safer: use a separate driver account" with a
    **How** link to the steps below.
 2. Enter the email + password you use in the Rivian app (your own login by
    default; the driver account below is the safer option).

@@ -72,8 +72,8 @@ describe("signup_v2 copy", () => {
     const sample = screen.getByRole("link", { name: /^Try the demo truck first/ });
     expect(sample.getAttribute("href")).toBe("/demo?from=app");
     // The App Store Trust screenshot's words, before the choice.
-    expect(screen.getByText("Read-only.")).toBeTruthy();
-    expect(screen.getByText("Never sends commands to your truck.")).toBeTruthy();
+    expect(screen.getByText("Reads your truck's data.")).toBeTruthy();
+    expect(screen.getByText("Sends nothing to your truck unless you ask.")).toBeTruthy();
     expect(screen.getByText("Your Rivian password isn't stored.")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Connect your Rivian" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Add my truck/ }));

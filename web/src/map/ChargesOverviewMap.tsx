@@ -1,6 +1,8 @@
 // ChargesOverviewMap draws one dot per charge on the self-hosted MapLibre basemap, coloured by power class, with a hover tooltip summarising
 // the session; a click calls onSelect (the detail page). Pins at one spot (home charging) stack; they are not clustered. The dots are one
 // GeoJSON circle layer, so hundreds of charges cost no DOM nodes. Without WebGL it says the map is unavailable.
+import { chargeAddedNothing, NO_ENERGY_TEXT } from "../lib/activityFeed";
+import type { Charge } from "../lib/api";
 import { chargerLabel } from "../lib/chargerLabels";
 import { AC_MAX_KW, DCFC_MIN_KW } from "../lib/ledger";
 import { useEffect, useMemo, useRef } from "react";
@@ -46,7 +48,7 @@ export function ChargesOverviewMap({
   onSelect,
   height = 360,
 }: {
-  charges: { ID: string; Lat: number; Lon: number; StartedAt: string; EnergyAddedKWh: number; MaxPowerKW: number }[];
+  charges: { ID: string; Lat: number; Lon: number; StartedAt: string; EnergyAddedKWh: number; MaxPowerKW: number; StartSoCPct?: number; EndSoCPct?: number; FinalState?: string }[];
   onSelect?: (id: string) => void;
   height?: number;
 }) {
@@ -84,7 +86,7 @@ export function ChargesOverviewMap({
             `<div style="font:11px/1.3 ui-sans-serif,system-ui">` +
               `<div style="color:${CHARGE_BUCKET_COLOR[bucket]};font-weight:600">${BUCKET_LABEL[bucket]} · ${c.MaxPowerKW.toFixed(1)} kW</div>` +
               `<div style="color:#a3a3a3">${when}</div>` +
-              `<div style="color:#d4d4d4">${c.EnergyAddedKWh.toFixed(1)} kWh added</div></div>`,
+              `<div style="color:#d4d4d4">${chargeAddedNothing(c as Charge) ? NO_ENERGY_TEXT : `${c.EnergyAddedKWh.toFixed(1)} kWh added`}</div></div>`,
           );
           return { type: "Feature" as const, geometry: { type: "Point" as const, coordinates: [c.Lon, c.Lat] }, properties: { id: c.ID, color: CHARGE_BUCKET_COLOR[bucket] } };
         }),

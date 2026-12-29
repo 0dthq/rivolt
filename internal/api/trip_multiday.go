@@ -18,8 +18,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/planleg"
 	"github.com/apohor/rivolt/internal/rivian"
 	"github.com/apohor/rivolt/internal/settings"
+	"github.com/apohor/rivolt/internal/syntheticplan"
 	"github.com/apohor/rivolt/internal/tripadvice"
 	"github.com/apohor/rivolt/internal/tripmultiday"
 	"github.com/apohor/rivolt/internal/weather"
@@ -175,7 +177,7 @@ type tripPlanMultidayResponse struct {
 	// FromPosition is set when the plan started from the truck's position.
 	FromPosition *fromPosition `json:"from_position,omitempty"`
 	// FarFuture is true when the trip starts more than 30 days out: the stops,
-	// chargers and times come from today's network and conditions and no
+	// chargers and times come from today's network and today's weather and no
 	// weather forecast was used.
 	FarFuture bool `json:"far_future,omitempty"`
 	// DestinationTZ is the IANA zone at the trip's final destination ("America/Denver"), for showing the last arrival on its own
@@ -452,7 +454,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				badRequest(w, re.Error())
 				return
 			}
-			slog.WarnContext(r.Context(), "multi-day plan failed", "vehicle_id", rv.VehicleID, "days", len(days), "class", errClass(err))
+			slog.WarnContext(r.Context(), "multi-day plan failed", "vehicle_id", rv.VehicleID, "days", len(days), "class", errClass(err), "stage", planStage(err))
 			writeUpstreamError(w, err)
 			return
 		}
@@ -489,7 +491,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			adjFor[i] = day.WeatherAdjustment
 			if day.WeatherAdjustment != nil && day.WeatherAdjustment.stranded {
 				day.DestinationReached, day.ArrivalSoC = false, 0
-				day.Problem = fmt.Sprintf("With the weather and your truck's setup counted, the truck can't reach the end of day %d. Charge more before it, or add a stop.", d.Index)
+				day.Problem = strandedDayText(day.WeatherAdjustment, d.Index)
 			}
 			var vias []rivian.ViaPoint
 			for _, v := range d.Vias {
@@ -523,7 +525,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				}
 				day.Day.Plan = correctedPlan(day.Day.Plan, adj)
 				day.Costs = enr.price(day.Day.Plan, day.Costs)
-				if rt := day.Day.Plan.Routes; len(rt) > 0 && rt[0].DestinationReached {
+				if rt := day.Day.Plan.Routes; len(rt) > 0 {
 					day.Day.ArrivalSoC = rt[0].ArrivalSoC
 				}
 			}
@@ -538,7 +540,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				if out.PlannerFailure {
 					// Only the class is logged: no gateway text, no coordinates.
 					slog.WarnContext(r.Context(), "multi-day plan: a day could not be planned",
-						"vehicle_id", rv.VehicleID, "failed_day", out.FailedDay, "class", errClass(out.FailedErr))
+						"vehicle_id", rv.VehicleID, "failed_day", out.FailedDay, "class", errClass(out.FailedErr), "stage", planStage(out.FailedErr))
 					resp.Error = out.Error + ": " + plainPlanReason(out.FailedErr)
 				}
 			}
@@ -618,6 +620,8 @@ func plainPlanReason(err error) string {
 		return "no sample plan for this trip"
 	case errors.Is(err, errOwnerUnavailable):
 		return "the planner is busy, try again in a moment"
+	case errors.Is(err, syntheticplan.ErrRouteService):
+		return routeServiceDown + ", try again in a few minutes"
 	}
 	return "the planner could not plan this day"
 }
@@ -737,6 +741,27 @@ func (req *tripPlanMultidayRequest) validate(now time.Time) string {
 	return ""
 }
 
+// planStage says for logs which step failed a plan: "rivian" only when a call to Rivian failed, "route_service" and "chargers" for our own,
+// "owner" when the pod holding the truck's connection did not answer, "quota" for our own limit.
+func planStage(err error) string {
+	var ue *rivian.UpstreamError
+	var rl *rivian.ErrRateLimited
+	_, quota := planleg.IsQuota(err)
+	switch {
+	case errors.Is(err, syntheticplan.ErrRouteService):
+		return "route_service"
+	case errors.Is(err, syntheticplan.ErrChargers):
+		return "chargers"
+	case errors.Is(err, errOwnerUnavailable), rivian.IsNotHeld(err):
+		return "owner"
+	case quota, errors.As(err, &rl):
+		return "quota"
+	case errors.As(err, &ue), errors.Is(err, rivian.ErrNeedsReauth), errors.Is(err, rivian.ErrNotAuthenticated):
+		return "rivian"
+	}
+	return "planner"
+}
+
 // errClass is the failure class of a planner error for logs: the upstream
 // class when there is one, else "internal". Never the error text, which can
 // carry the gateway's wording.
@@ -750,4 +775,21 @@ func errClass(err error) string {
 		return c
 	}
 	return "other"
+}
+
+// strandedDayText says why a day does not get there, naming only what our correction counted: on a plan from Rivian that is never the
+// temperature or the wind, and nothing at all when the planner itself does not get there.
+func strandedDayText(adj *tripWeatherAdjustmentDTO, day int) string {
+	var with string
+	switch u := adj.Unreachable; {
+	case !adj.PlannerWeather:
+		with = "With the weather and your truck's setup counted, the"
+	case u != nil && (u.Cause == "rain" || u.Cause == "snow"):
+		with = "With the " + u.Cause + " counted, the"
+	case u != nil && adj.ProfileMultiplier > 1:
+		with = "With your truck's setup counted, the"
+	default:
+		with = "The"
+	}
+	return fmt.Sprintf("%s truck can't reach the end of day %d. Charge more before it, or add a stop.", with, day)
 }
