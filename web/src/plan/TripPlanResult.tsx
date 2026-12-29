@@ -105,6 +105,7 @@ export function TripPlanResult({
               primaryCost={plan.costs?.[0]}
               elevation={i === 0 ? plan.elevation_profile : undefined}
               adjustment={i === 0 ? plan.weather_adjustment : undefined}
+              chargeLimit={plan.weather_adjustment?.charge_limit_pct}
               credit={i === 0 && plan.weather_adjustment ? <WeatherCredit className="mt-3 text-xs text-neutral-500" /> : undefined}
               chooser={
                 plan.Routes.length > 1 ? (

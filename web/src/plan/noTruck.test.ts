@@ -44,6 +44,15 @@ describe("orNoTruck", () => {
     expect(await refusal(err)).toBe(err);
   });
 
+  it("does not ask about the account when Rivolt itself was the reason", async () => {
+    const asked = account({ authenticated: false }, none);
+    for (const cls of ["route_service", "busy"]) {
+      const err = new ApiError(503, { error: "x", class: cls });
+      expect(await refusal(err)).toBe(err);
+    }
+    expect(asked).not.toHaveBeenCalled();
+  });
+
   it("reads the same refusals from a plan by days, which answers 200 with no day planned", async () => {
     const byDays = (a: unknown) => orNoTruck(new QueryClient(), () => Promise.resolve(a)).catch((e: unknown) => (e instanceof NoTruckError ? e.reason : e));
     account({ authenticated: false });

@@ -58,3 +58,37 @@ it("says so while the trucks load or when they can't be, and offers nothing unti
   rerender(view(qc, "ready", "c"));
   await waitFor(() => expect(go().disabled).toBe(true));
 });
+
+// The server answers 200 also when a day could not be planned.
+const two = [{ index: 1, plan: {} }, { index: 2, plan: {} }] as never[];
+const replan = async (resp: object) => {
+  vi.spyOn(backend, "savedTripActive").mockResolvedValue(active(61));
+  vi.spyOn(backend, "planTripMultiday").mockResolvedValue({ total: { distance_meters: 0, drive_duration_sec: 0, charging_duration_sec: 0 }, ...resp } as never);
+  const planned = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>
+        <ReplanFromHere tripId="s" vehicleID="b" trucks="ready" opened={1} days={two} base={() => base} onPlanned={planned} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Re-plan from here" }));
+  fireEvent.click(screen.getByRole("button", { name: "Re-plan" }));
+  await waitFor(() => expect(backend.planTripMultiday).toHaveBeenCalled());
+  return planned;
+};
+it.each([
+  ["a later day failed", { days: [{ index: 1, plan: {} }], failed_day: 2, error_reason: "No charger in range." }, "Day 2 couldn't be planned: No charger in range."],
+  ["nothing could be planned", { days: [], failed_day: 1, error_class: "rate_limited" }, "Day 1 couldn't be planned: Rivian's planner didn't return a route."],
+])("keeps the days on screen and says why when %s", async (_, resp, says) => {
+  const planned = await replan(resp);
+  expect(await screen.findByText(says)).toBeTruthy();
+  expect(planned).not.toHaveBeenCalled();
+});
+it.each([
+  ["all its days", { days: [{ index: 1, plan: {} }, { index: 2, plan: {} }] }],
+  ["a day the truck doesn't get through", { days: [{ index: 1, plan: {}, destination_reached: false }], failed_day: 2 }],
+])("shows an answer with %s", async (_, resp) => {
+  const planned = await replan(resp);
+  await waitFor(() => expect(planned).toHaveBeenCalledOnce());
+});

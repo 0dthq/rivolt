@@ -5,7 +5,7 @@ import { countNonDefaultOptions } from "./routeBar";
 
 afterEach(cleanup);
 
-function setup(over: Partial<{ value: string; live: number | null; moreCount: number }> = {}) {
+function setup(over: Partial<{ value: string; live: number | null; limit: number; auto: { soc: number; is: "now" | "limit" | ""; line: string }; moreCount: number }> = {}) {
   const onSwap = vi.fn();
   const onSoc = vi.fn();
   render(
@@ -14,7 +14,7 @@ function setup(over: Partial<{ value: string; live: number | null; moreCount: nu
       to={<input aria-label="To field" />}
       onSwap={onSwap}
       when={<button type="button">Now</button>}
-      soc={{ value: over.value ?? "", live: over.live === undefined ? 62 : over.live, onChange: onSoc }}
+      soc={{ value: over.value ?? "", live: over.live === undefined ? 62 : over.live, limit: over.limit, auto: over.auto, onChange: onSoc }}
       moreCount={over.moreCount ?? 0}
       more={<button type="button">Target arrival SoC</button>}
       submit={<div data-plan-submit><button type="submit">Plan trip</button></div>}
@@ -69,30 +69,43 @@ describe("RouteBar", () => {
     const slider = screen.getByRole("slider", { name: "Charge at start" });
     expect(slider).toHaveValue("62");
     expect(slider).toHaveAttribute("aria-valuetext", "62 percent, live");
-    expect(document.querySelector("[data-plan-soc] output")).toHaveTextContent("62% (live)");
-    expect(screen.queryByRole("button", { name: "Use live" })).toBeNull();
+    expect(document.querySelector("[data-plan-soc] output")).toHaveTextContent("62%");
+    expect(screen.getByRole("button", { name: "100%" })).toHaveAttribute("aria-pressed", "false");
     fireEvent.change(slider, { target: { value: "80" } });
     expect(onSoc).toHaveBeenCalledWith("80");
   });
 
-  it("a typed SoC shows with a 'Use live' reset that clears it", () => {
+  it("a typed SoC stays, and a button says the truck's charge, its limit or a full battery", () => {
     cleanup();
-    const { onSoc } = setup({ value: "85", live: 62 });
+    const { onSoc } = setup({ value: "85", live: 62, limit: 80 });
     expect(screen.getByRole("slider", { name: "Charge at start" })).toHaveValue("85");
     expect(document.querySelector("[data-plan-soc] output")).toHaveTextContent("85%");
-    expect(document.querySelector("[data-plan-soc] output")).not.toHaveTextContent("live");
-    fireEvent.click(screen.getByRole("button", { name: "Use live" }));
-    expect(onSoc).toHaveBeenCalledWith("");
+    for (const [name, value] of [["Now 62%", "62"], ["Charge limit 80%", "80"], ["100%", "100"]]) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(onSoc).toHaveBeenLastCalledWith(value);
+    }
+  });
+
+  it("presses one button for what is assumed and says it, until the person chooses", () => {
+    const auto = { soc: 80, is: "limit" as const, line: "Assumes you charge to 80% before you leave." };
+    setup({ live: 52, limit: 80, auto });
+    expect(screen.getByRole("button", { name: "Charge limit 80%" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Now 52%" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("slider", { name: "Charge at start" })).toHaveValue("80");
+    expect(screen.getByText(auto.line)).toBeInTheDocument();
+    cleanup();
+    setup({ value: "52", live: 52, limit: 80, auto });
+    expect(screen.getByRole("button", { name: "Now 52%" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText(auto.line)).toBeNull();
   });
 
   it("with no typed value and no live state it asks for a charge, offers no live value, and Clear after a typed one", () => {
     setup({ live: null });
     expect(document.querySelector("[data-plan-soc] output")).toHaveTextContent("set a charge");
     expect(screen.getByRole("slider", { name: "Charge at start" })).toHaveAttribute("aria-valuetext", "not set");
-    expect(screen.queryByRole("button", { name: /Use live|Clear/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Now \d|Charge limit|100%|Clear/ })).toBeNull();
     cleanup();
     const { onSoc } = setup({ value: "70", live: null });
-    expect(screen.queryByRole("button", { name: "Use live" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(onSoc).toHaveBeenCalledWith("");
   });

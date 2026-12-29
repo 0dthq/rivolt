@@ -219,7 +219,8 @@ struct PlanMapScreen: View {
         if leg != nil { model.closeCallout() }
     }
 
-    private var plannedDays: [TripMultiday.Day]? { if case .planned(let trip) = model.night { trip.days } else { nil } }
+    private var plannedTrip: TripMultiday? { if case .planned(let trip) = model.night { trip } else { nil } }
+    private var plannedDays: [TripMultiday.Day]? { plannedTrip?.days }
 
     @ViewBuilder
     private func map(coverHeight: CGFloat) -> some View {
@@ -241,10 +242,12 @@ struct PlanMapScreen: View {
 
     private var summary: String? { TripPlanLogic.summary(plan: model.plan, days: plannedDays, day: day, metric: metric) }
 
+    /// The whole trip's places, or those of the day picked.
+    private var title: String { PlanSheetLogic.title(origin: model.shownOrigin?.line, destination: model.shownDestination?.line, trip: plannedTrip, day: day) }
+
     /// The peek: the title and the trip's one-line summary, with Edit (at accessibility sizes only the title; the rest is in the content).
     @ViewBuilder
     private var peek: some View {
-        let title = PlanSheetLogic.title(origin: model.shownOrigin?.line, destination: model.shownDestination?.line)
         if ax {
             // At the full detent the whole name is the first thing of the details (axControls), so it scrolls away with them: pinned, a long name
             // at the largest size fills the small phone's sheet and leaves the day chips no room to scroll into view.
@@ -270,7 +273,7 @@ struct PlanMapScreen: View {
     private var axControls: some View {
         VStack(alignment: .leading, spacing: 8) {
             if detent == .full {
-                PlanSheetCompactHeader(title: PlanSheetLogic.title(origin: model.shownOrigin?.line, destination: model.shownDestination?.line), wraps: true)
+                PlanSheetCompactHeader(title: title, wraps: true)
             }
             VStack(alignment: .leading, spacing: 8) {
                 // The day chips first: wrapped at this size they are two rows, and under the summary and Edit the second row sat beneath the tab
@@ -390,6 +393,20 @@ enum PlanSheetLogic {
         let to = destination.flatMap { $0.isEmpty ? nil : shortPlace($0) } ?? "Your trip"
         guard let origin, !origin.isEmpty else { return "To \(to)" }
         return "\(shortPlace(origin)) → \(to)"
+    }
+
+    /// With a day picked, that day's own places, as the website names them: from the night before (or the charger its backup starts the day at)
+    /// to its own night, and the trip's start and destination at the two ends.
+    static func title(origin: String?, destination: String?, trip: TripMultiday?, day: Int?) -> String {
+        guard let days = trip?.days, let i = days.firstIndex(where: { $0.index == day }) else { return title(origin: origin, destination: destination) }
+        /// Where the day ends on the way: its night, else the place the plan stops at.
+        func stay(_ d: TripMultiday.Day) -> String { [d.overnight?.name, d.end?.label].compactMap { $0 }.first { !$0.isEmpty } ?? "Overnight \(d.index)" }
+        let before = i > 0 ? days[i - 1] : nil
+        let from = TripPlanLogic.backupStart(days[i], after: before).map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? before.map(stay)
+        // A trip cut short, with a day after this one that couldn't be planned, ends before the destination.
+        let cut = days[i].destinationReached == false && (trip?.failedDay ?? 0) > days[i].index
+        let arrives = days[i].overnight == nil && i == days.count - 1 && !cut
+        return title(origin: from ?? origin, destination: arrives ? destination : stay(days[i]))
     }
 
     /// The first part of a place line ("Seattle, Washington, United States" → "Seattle").

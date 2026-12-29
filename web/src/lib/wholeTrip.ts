@@ -83,7 +83,7 @@ export const TRIP_NAME_MAX = 80;
 export const renameTrip = (id: string, name: string) => api.put<{ name: string }>(`/api/ledger/trips/${encodeURIComponent(id)}/name`, { name });
 
 /** What the share card adds for places and the map, as the server allows it: areas and public chargers' names, and the route already cut. */
-export type TripCardExtras = { start: string; end: string; stops: { charge_id: string; name: string }[]; segments: string[] };
+export type TripCardExtras = { start: string; end: string; back?: boolean; stops: { charge_id: string; name: string }[]; segments: string[] };
 export const fetchTripCard = (id: string) => api.get<TripCardExtras>(`/api/ledger/trips/${encodeURIComponent(id)}/card`);
 
 export const fetchWholeTrip = (id: string) => api.get<WholeTrip>(`/api/ledger/trips/${encodeURIComponent(id)}?tz=${encodeURIComponent(zone())}`);

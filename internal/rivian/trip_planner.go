@@ -188,6 +188,9 @@ type PlannedWaypoint struct {
 	PlannedArrivalSoC float64 `json:"PlannedArrivalSoC,omitempty"`
 	ChargeLonger      string  `json:"ChargeLonger,omitempty"`
 	NotReached        bool    `json:"NotReached,omitempty"`
+	// PlannedDepartureSoC is the planner's level for a charge that was raised to cover the way after it; DepartureSoC is then the raised one,
+	// and ChargeLonger says why.
+	PlannedDepartureSoC float64 `json:"PlannedDepartureSoC,omitempty"`
 }
 
 // NotReached reports whether the served route holds a place the truck does not
