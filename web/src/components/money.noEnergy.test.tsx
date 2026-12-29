@@ -54,8 +54,18 @@ describe("a receipt for a plug-in that added nothing", () => {
   ])("asks nothing for a trace try folded with a good charge, %s", (_, o) => {
     const trace = session("trace", { kwh: 0.03, cost: 0.01, ...o });
     const good = session("good", { soc_end: 68, kwh: 36.4, cost: 5.1, price_per_kwh: 0.14, cost_source: "rivian" });
-    const c = show(receipt([trace, good], { soc_end: 68, kwh: 36.4, cost: 5.11, rate: 0.14, cost_source: "mixed", flags: o.cost_source === "home_rate" ? ["home_rate_away"] : [] }));
+    const c = show(receipt([trace, good], { soc_end: 68, kwh: 36.4, cost: 5.11, rate: 0.14, cost_source: "mixed", network_state: (o as { network_state?: string }).network_state, flags: o.cost_source === "home_rate" ? ["home_rate_away"] : [] }));
     expect(c.textContent).not.toMatch(/add price|set your rate|confirm|fix price|likely wrong/i);
+  });
+  it.each([
+    ["their traces add up past the crumb", [0.02, 0.02, 0.02], 41],
+    ["the battery reads a point higher later", [0, 0, 0], 42],
+  ])("treats several tries with nothing else as nothing added when %s", (_, kwh, end) => {
+    const tries = kwh.map((k, i) => session(`t${i}`, { kwh: k }));
+    const c = show(receipt(tries, { kwh: kwh.reduce((a, b) => a + b, 0), soc_end: end, flags: [] }));
+    expect(c.textContent).not.toMatch(PRICE_ASK);
+    expect(c.textContent).toContain("No energy added");
+    expect(c.textContent).not.toMatch(/[1-9]\d*\.\d kWh|0\.\d kWh/);
   });
   it("does not call a charge that is still running a failed try", () => {
     const good = session("good", { soc_end: 68, kwh: 36.4, cost: 5.1, cost_source: "rivian" });

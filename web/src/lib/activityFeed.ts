@@ -5,6 +5,7 @@
 
 import { formatMoney } from "./ledger";
 import type { Charge, Drive } from "./api";
+import { isOpenNetworkState } from "./autoNetwork";
 import { displayTimeZone, isActiveCharge } from "./format";
 import { addedNoEnergy, NO_ENERGY_TEXT, realPrice } from "./noEnergy";
 import { isEnergyEstimated } from "./energyEstimated";
@@ -145,6 +146,12 @@ export function chargeAddedNothing(c: Charge): boolean {
 // A failed try with no charged or typed price: no price is shown, asked or estimated for it, anywhere.
 export function chargeNoPrice(c: Charge): boolean {
   return chargeAddedNothing(c) && !realPrice(c.cost_source_effective ?? c.CostSource, c.Cost);
+}
+
+// The server's "to confirm" count includes failed tries, which the list leaves out: take them off, or it never reaches zero.
+// The count and the list both cover every truck.
+export function confirmCount(server: number, charges: Charge[]): number {
+  return Math.max(0, server - charges.filter((c) => isOpenNetworkState(c.network_state) && chargeAddedNothing(c)).length);
 }
 
 // chargeCostLine reads the server's effective classification

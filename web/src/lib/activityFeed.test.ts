@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Charge, Drive } from "./api";
-import { buildFeed, chargeCostLine, chargeNoPrice, driveMissingEnergy } from "./activityFeed";
+import { buildFeed, chargeCostLine, chargeNoPrice, confirmCount, driveMissingEnergy } from "./activityFeed";
 
 const HOME = { latitude: 40, longitude: -90 };
 function drive(id: string, start: string, mi: number, p: Partial<Drive> = {}): Drive {
@@ -138,5 +138,15 @@ describe("a trace try priced by our own estimate", () => {
     const c = charge("x", "2026-10-02T10:00:00Z", { EnergyAddedKWh: 0.02, StartSoCPct: 41, EndSoCPct: 41, Cost: 0.002, cost_source_effective: "home_rate", FinalState: "charging_station_err" });
     expect(chargeNoPrice(c)).toBe(true);
     expect(chargeCostLine(c).text).toBe("");
+  });
+});
+
+describe("the to-confirm count", () => {
+  it("leaves out failed tries on any truck", () => {
+    const open = { network_state: "needs_confirmation" as const, FinalState: "charging_station_err", StartSoCPct: 41 };
+    const failed = charge("a", "2026-10-02T10:00:00Z", { ...open, VehicleID: "other", EnergyAddedKWh: 0, EndSoCPct: 41 });
+    const real = charge("b", "2026-10-02T11:00:00Z", { ...open, EnergyAddedKWh: 20, EndSoCPct: 60 });
+    expect(confirmCount(2, [failed, real])).toBe(1);
+    expect(confirmCount(1, [failed])).toBe(0);
   });
 });

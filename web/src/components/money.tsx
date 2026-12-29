@@ -2,7 +2,7 @@ import { DCFC_MIN_KW } from "../lib/ledger";
 import { addedNoEnergy, NO_ENERGY_TEXT, realPrice } from "../lib/noEnergy";
 import { appPath, detailPath } from "../lib/demo";
 import { ENERGY_ESTIMATED_NOTE, ESTIMATED_FIGURE } from "../lib/energyEstimated";
-import { hasOpenNetworkState } from "../lib/autoNetwork";
+import { hasOpenNetworkState, isOpenNetworkState } from "../lib/autoNetwork";
 import { useQuery } from "@tanstack/react-query";
 import { backend } from "../lib/api";
 import { networkNameFromSlug } from "../lib/networkRates";
@@ -265,7 +265,9 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   // Failed tries folded in with a good charge ask for nothing: what the row asks and links to comes from the other sessions.
   const live = r.sessions.filter((x) => !failedTry(x));
   const gone = r.sessions.filter(failedTry);
-  const rl: Receipt = gone.length === 0 ? r : { ...r, sessions: live, flags: r.flags.filter((f) => live.some((x) => x.flags?.includes(f)) || !gone.some((x) => x.flags?.includes(f))) };
+  // The server copies the network state from any session, so take it from the ones that are left.
+  const state = (live.find((x) => isOpenNetworkState(x.network_state)) ?? live[0])?.network_state ?? null;
+  const rl: Receipt = gone.length === 0 ? r : { ...r, sessions: live, network_state: state, flags: r.flags.filter((f) => live.some((x) => x.flags?.includes(f)) || !gone.some((x) => x.flags?.includes(f))) };
   const g = grammarFor(rl);
   // Rivian receipts are on for this user when the server sends the matched counts.
   const billedMode = r.billed_sessions != null;
@@ -275,7 +277,8 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   const partly = billedMode && r.billed_cost == null && (r.billed_sessions ?? 0) > 0 && (r.estimated_sessions ?? 0) > 0 && billedPart > 0;
   const parentID = r.sessions[0]?.charge_id ?? r.receipt_id.replace(/^rcpt_/, "");
   // A failed try says one thing: no price asked for, no source, no second note about the energy.
-  const nothing = !r.flags.includes("open_session") && addedNoEnergy(r.kwh, r.soc_start, r.soc_end);
+  // Several tries with nothing else count as nothing too, whatever their traces add up to or the battery reads between them.
+  const nothing = !r.flags.includes("open_session") && (addedNoEnergy(r.kwh, r.soc_start, r.soc_end) || (r.sessions.length > 0 && r.sessions.every(nothingAdded)));
   const unpriced = nothing && !realPrice(r.cost_source, r.cost, r.billed_cost) && !r.sessions.some((x) => realPrice(x.cost_source, x.cost, x.billed_cost));
   // The "no energy recorded" note is for a lost count; it is left out when only failed tries lack energy.
   const lostCount = r.sessions.some((x) => !(x.kwh != null && x.kwh >= 0.05) && !addedNoEnergy(x.kwh ?? 0, x.soc_start, x.soc_end));
