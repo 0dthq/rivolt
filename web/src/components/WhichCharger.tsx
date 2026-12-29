@@ -53,6 +53,13 @@ export function WhichCharger({ charge }: { charge: Charge }) {
       done();
     },
   });
+  // A settled network of the charge is offered in the form, where the person sees it and can change it. Never one a named charger or a
+  // guess put there.
+  const settled = !charge.charger_name && (charge.cost_source === "user" || charge.cost_source === "rivian" || charge.network_state === "confirmed");
+  const openForm = () => {
+    if (settled && !network) setNetwork(charge.network ?? "");
+    setOpen(true);
+  };
   const skip = useMutation({ mutationFn: () => backend.skipChargerQuestion(charge.ID), onSuccess: done });
 
   const known = charge.charger_name || charge.charger_listed;
@@ -72,20 +79,20 @@ export function WhichCharger({ charge }: { charge: Charge }) {
         <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           {charge.charger_offer && !charge.charger_name ? (
             // A bill's charger is shown in its own line above; a network alone leaves the name open.
-            <button type="button" onClick={() => setOpen(true)} className={`text-xs text-neutral-400 ${link}`}>
+            <button type="button" onClick={openForm} className={`text-xs text-neutral-400 ${link}`}>
               {charge.charger_offer === "billed" ? "Not this one?" : "Name the charger"}
             </button>
           ) : charge.charger_skipped && !charge.charger_name ? (
             <>
               <span className="text-xs text-neutral-500">Not asking about this charge.</span>
-              <button type="button" onClick={() => setOpen(true)} className={`text-xs text-neutral-400 ${link}`}>
+              <button type="button" onClick={openForm} className={`text-xs text-neutral-400 ${link}`}>
                 Name the charger
               </button>
             </>
           ) : known ? (
             <>
               <span className="min-w-0 break-words text-neutral-200">{known}</span>
-              <button type="button" onClick={() => setOpen(true)} className={`text-xs text-neutral-400 ${link}`}>
+              <button type="button" onClick={openForm} className={`text-xs text-neutral-400 ${link}`}>
                 Not this one?
               </button>
             </>
@@ -97,7 +104,7 @@ export function WhichCharger({ charge }: { charge: Charge }) {
                   <button type="button" onClick={() => yes.mutate(guesses[0])} disabled={yes.isPending} className="rounded-md bg-emerald-600 px-3 py-0.5 text-sm text-white disabled:opacity-50">
                     Yes
                   </button>
-                  <button type="button" onClick={() => setOpen(true)} className={`text-xs text-neutral-400 ${link}`}>
+                  <button type="button" onClick={openForm} className={`text-xs text-neutral-400 ${link}`}>
                     Somewhere else
                   </button>
                 </>
@@ -110,18 +117,23 @@ export function WhichCharger({ charge }: { charge: Charge }) {
                       {g}
                     </button>
                   ))}
-                  <button type="button" onClick={() => setOpen(true)} className={`text-xs text-neutral-400 ${link}`}>
-                    Somewhere else
-                  </button>
                 </>
               ) : (
-                <button type="button" onClick={() => setOpen(true)} className={`text-neutral-200 ${link}`}>
+                <button type="button" onClick={openForm} className={`text-neutral-200 ${link}`}>
                   Which charger was this?
                 </button>
               )}
-              <button type="button" onClick={() => skip.mutate()} disabled={skip.isPending} className={`text-xs text-neutral-500 ${link}`}>
-                Don't ask for this charge
-              </button>
+              {/* Under several names these get their own line, or a link beside the last one reads as one more name. */}
+              <span className={guesses.length > 0 && !choices.data?.likely ? "flex w-full flex-wrap items-baseline gap-x-3" : "contents"}>
+                {guesses.length > 0 && !choices.data?.likely && (
+                  <button type="button" onClick={openForm} className={`text-xs text-neutral-400 ${link}`}>
+                    Somewhere else
+                  </button>
+                )}
+                <button type="button" onClick={() => skip.mutate()} disabled={skip.isPending} className={`text-xs text-neutral-500 ${link}`}>
+                  Don't ask for this charge
+                </button>
+              </span>
               {guesses.length > 0 && (
                 <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener noreferrer" className="w-full text-[11px] text-neutral-600 hover:text-neutral-400">
                   Business names: Overture Maps

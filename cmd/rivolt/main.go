@@ -1508,10 +1508,12 @@ func runServer() {
 	// load: the first /api/maps/chargers-along call drives Reload.
 	var chargersArchive *chargers.Archive
 	var hostPlaces *chargers.Ranged // read in pieces, on demand
+	if url := hostsURL(os.Getenv); url != "" {
+		hostPlaces = chargers.NewRanged(url)
+	}
 	if base := strings.TrimSpace(os.Getenv("RIVOLT_TILES_BASE_URL")); base != "" {
 		url := strings.TrimRight(base, "/") + "/chargers.pmtiles"
 		chargersArchive = chargers.New(url)
-		hostPlaces = chargers.NewRanged(strings.TrimRight(base, "/") + "/hosts.pmtiles")
 		// Warm at startup, best-effort. A failed warm doesn't block
 		// boot — the endpoint will retry on demand.
 		role.start("chargers_warm", func() {
@@ -4472,4 +4474,16 @@ func aiTasteCeilingUSD(logger *slog.Logger) float64 {
 		return aitaste.DefaultDailyCeilingUSD
 	}
 	return f
+}
+
+// hostsURL is where the business-names file for the charger guess is read from: its own setting, so it can live apart from the
+// map tiles, else beside them. Empty means no guess.
+func hostsURL(env func(string) string) string {
+	if u := strings.TrimSpace(env("RIVOLT_HOSTS_URL")); u != "" {
+		return u
+	}
+	if base := strings.TrimSpace(env("RIVOLT_TILES_BASE_URL")); base != "" {
+		return strings.TrimRight(base, "/") + "/hosts.pmtiles"
+	}
+	return ""
 }
