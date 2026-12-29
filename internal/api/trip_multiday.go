@@ -205,16 +205,18 @@ type tripPlanMultidayDay struct {
 
 // holdArrival keeps the end of a day the night and the next day start from at
 // the figure they were planned with: a corrected arrival above it (a tailwind)
-// would show more than the next day leaves with. rt is correctedPlan's copy.
-func holdArrival(rt *rivian.TripRoute, soc float64) {
-	rt.ArrivalSoC = soc
-	if n := len(rt.Waypoints); n > 0 {
-		w := &rt.Waypoints[n-1]
-		if w.PlannedArrivalSoC > 0 { // corrected: put both figures back
-			w.DepartureSoC = math.Max(0, w.DepartureSoC+soc-w.ArrivalSoC)
-			w.ArrivalSoC, w.PlannedArrivalSoC = soc, 0
-		}
+// would show more than the next day leaves with. Everything served for the day
+// is read off the adjustment, so it is held there, on a copy.
+func holdArrival(adj *tripWeatherAdjustmentDTO, soc float64) *tripWeatherAdjustmentDTO {
+	n := len(adj.AdjustedArrivalSoC)
+	if adj.stranded || n == 0 || adj.FinalArrivalSoC <= soc {
+		return adj
 	}
+	out := *adj
+	out.AdjustedArrivalSoC = slices.Clone(adj.AdjustedArrivalSoC)
+	out.AdjustedArrivalSoC[n-1], out.FinalArrivalSoC = soc, soc
+	out.BelowTarget = soc < out.TargetArrivalSoC
+	return &out
 }
 
 // endAtNotReached ends the trip with the first day the truck does not get
@@ -515,14 +517,14 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 		for i := range resp.Days {
 			day := &resp.Days[i]
 			if adj := adjFor[i]; adj != nil {
+				if day.Overnight != nil {
+					adj = holdArrival(adj, day.Day.ArrivalSoC)
+					day.WeatherAdjustment = adj
+				}
 				day.Day.Plan = correctedPlan(day.Day.Plan, adj)
 				day.Costs = enr.price(day.Day.Plan, day.Costs)
 				if rt := day.Day.Plan.Routes; len(rt) > 0 && rt[0].DestinationReached {
-					if day.Overnight != nil && rt[0].ArrivalSoC > day.Day.ArrivalSoC {
-						holdArrival(&rt[0], day.Day.ArrivalSoC)
-					} else {
-						day.Day.ArrivalSoC = rt[0].ArrivalSoC
-					}
+					day.Day.ArrivalSoC = rt[0].ArrivalSoC
 				}
 			}
 		}

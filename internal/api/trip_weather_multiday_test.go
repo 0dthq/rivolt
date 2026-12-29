@@ -88,12 +88,47 @@ func TestMultidayStrandedDayAndRouteAgree(t *testing.T) {
 }
 
 // A tailwind corrects a day's end upward; the night and the next day were
-// planned from the lower figure, so the day keeps that one.
-func TestHoldArrivalKeepsTheChainsFigure(t *testing.T) {
-	rt := rivian.TripRoute{ArrivalSoC: 33, Waypoints: []rivian.PlannedWaypoint{{DepartureSoC: 90}, {ArrivalSoC: 33, DepartureSoC: 33, PlannedArrivalSoC: 20}}}
-	holdArrival(&rt, 20)
-	if w := rt.Waypoints[1]; rt.ArrivalSoC != 20 || w.ArrivalSoC != 20 || w.DepartureSoC != 20 || w.PlannedArrivalSoC != 0 {
-		t.Errorf("route %v waypoint %+v", rt.ArrivalSoC, w)
+// planned from the lower figure, so everything served for the day says that one.
+// A made-up mild day with the wind behind a route going north.
+func TestMultidayTailwindDayKeepsTheChainsFigure(t *testing.T) {
+	om := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"hourly":{"time":["2026-01-01T00:00"],"temperature_2m":[20],"apparent_temperature":[20],"wind_speed_10m":[25],"wind_direction_10m":[180]}}`))
+	}))
+	defer om.Close()
+	mgr, err := settings.NewManager(context.Background(), weatherOnKV{}, settings.AIConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wc := &weather.Client{HTTP: om.Client(), BaseURL: om.URL, ForecastURL: om.URL}
+	c := plannerClient{Client: rivian.NewStub(), TripPlanner: oneDayPlanner{}}
+	rec := httptest.NewRecorder()
+	body := `{` + mdVehicle + `"origin":{"latitude":40,"longitude":-100},"days":[{"end":{"latitude":42,"longitude":-100}},{"end":{"latitude":44,"longitude":-100}}]}`
+	handleTripPlanMultiday(c, nil, nil, uuid.New(), mgr, nil, wc, weather.NewMemCache(0, 0))(rec,
+		httptest.NewRequest(http.MethodPost, "/api/trips/plan-multiday", bytes.NewBufferString(body)))
+	var out struct {
+		Days []struct {
+			ArrivalSoC float64         `json:"arrival_soc"`
+			Plan       rivian.TripPlan `json:"plan"`
+			Weather    struct {
+				Adjusted []float64 `json:"adjusted_arrival_soc"`
+				Final    float64   `json:"final_arrival_soc"`
+			} `json:"weather_adjustment"`
+		} `json:"days"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Days) != 2 {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	day, last := out.Days[0], out.Days[1]
+	rt := day.Plan.Routes[0]
+	got := []float64{day.ArrivalSoC, rt.ArrivalSoC, rt.Waypoints[len(rt.Waypoints)-1].ArrivalSoC, day.Weather.Final, day.Weather.Adjusted[len(day.Weather.Adjusted)-1]}
+	for i, v := range got {
+		if v != 20 {
+			t.Errorf("figure %d of the day with a night = %v, want 20", i, v)
+		}
+	}
+	// The last day is not chained from, so the wind shows there.
+	if last.Weather.Final <= 21 || last.ArrivalSoC != last.Weather.Final {
+		t.Errorf("last day arrival %v, adjustment %v: the tailwind made no difference", last.ArrivalSoC, last.Weather.Final)
 	}
 }
 
