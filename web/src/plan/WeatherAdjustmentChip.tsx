@@ -20,7 +20,9 @@ export function WeatherAdjustmentChip({ plan }: { plan: TripPlan }) {
   if (!adj) return null;
   // A plan the correction stops is said by the route itself (RouteCard), where a phone shows it.
   if (adj.unreachable) return null;
-  const rivianArrival = plan.Routes[0]?.ArrivalSoC ?? 0;
+  // The planner's own arrival: the served one is corrected where the two differ.
+  const last = plan.Routes[0]?.Waypoints?.[plan.Routes[0].Waypoints.length - 1];
+  const rivianArrival = last?.PlannedArrivalSoC ?? plan.Routes[0]?.ArrivalSoC ?? 0;
   // Only fire when WEATHER is what crossed the target line. If Rivian's
   // own plan was already below the target, the existing SoCBelowLimit
   // banner / Rivian-side warning is the right surface — this chip

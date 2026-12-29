@@ -298,9 +298,6 @@ func handleTripPlan(c rivian.Client, mon *rivian.StateMonitor, pool *sql.DB, uid
 			vehicleID: req.VehicleID, packKWh: req.PackKWh, noWeather: farFuture}
 		enr.load(r.Context())
 		resp.WeatherAdjustment, resp.Costs = enr.enrich(r.Context(), plan, in.StartingSoC, in.TargetArrivalSocPercent)
-		if resp.WeatherAdjustment != nil && resp.WeatherAdjustment.stranded {
-			resp.TripPlan = unreachable(resp.TripPlan)
-		}
 		cctx, cancelClimb := withClimbBudget(r.Context())
 		resp.ElevationProfile = addLegClimb(cctx, resp.WeatherAdjustment, resp.TripPlan)
 		cancelClimb()
@@ -309,6 +306,8 @@ func handleTripPlan(c rivian.Client, mon *rivian.StateMonitor, pool *sql.DB, uid
 			addLegRadar(rctx, resp.WeatherAdjustment, resp.TripPlan)
 			cancelRadar()
 		}
+		// Last: the climb and the radar read the planner's own times.
+		resp.TripPlan, resp.Costs = enr.serve(r.Context(), resp.TripPlan, resp.WeatherAdjustment, resp.Costs, in.StartingSoC, in.TargetArrivalSocPercent)
 		writeJSON(w, http.StatusOK, resp)
 	}
 }
@@ -368,8 +367,13 @@ type tripWeatherAdjustmentDTO struct {
 	// Unreachable is set when the plan itself reaches the destination but the
 	// corrected charge does not cover some leg.
 	Unreachable *tripUnreachableDTO `json:"unreachable,omitempty"`
-	// stranded: the corrected charge does not cover some leg (unreachable).
-	stranded bool
+	// stranded: the corrected charge does not cover some leg, the one ending at
+	// waypoint strandedAt.
+	stranded   bool
+	strandedAt int
+	// cause is what adds most to the energy: "cold", "heat", "headwind",
+	// "rain", "weather", or "setup" when the weather adds nothing.
+	cause             string
 	Legs              []tripWeatherAdjLegDTO `json:"legs"`
 	ProfileMultiplier float64                `json:"profile_multiplier,omitempty"`
 	ProfileReasons    []string               `json:"profile_reasons,omitempty"`
@@ -491,12 +495,27 @@ func computeTripWeatherAdjustment(
 		BelowTarget:        adj.BelowTarget,
 		TargetArrivalSoC:   targetArrivalSoC,
 		stranded:           adj.Stranded,
+		strandedAt:         adj.StrandedLeg + 1,
 		Legs:               make([]tripWeatherAdjLegDTO, len(adj.Multipliers)),
 	}
+	// What each leg uses of the planner's own charge: the weight its weather has in naming the cause.
+	used := make([]float64, len(points)-1)
+	weather := false
+	for i := range used {
+		used[i] = math.Max(0, points[i].DepartureSoC-points[i+1].ArrivalSoC)
+		weather = weather || tripweather.Multiplier(snaps[i]) > 1
+	}
+	switch {
+	case weather:
+		dto.cause = tripweather.Cause(snaps, used)
+	case profileMult > 1:
+		dto.cause = "setup"
+	}
 	if adj.Stranded && plan.Routes[0].DestinationReached {
-		cause := tripweather.Cause(snaps[adj.StrandedLeg])
-		// Weather is named only if it makes the difference.
-		if alone := tripweather.Adjust(startingSoC, points, make([]tripweather.Leg, len(twLegs)), targetArrivalSoC, profileMult); alone.Stranded {
+		to := adj.StrandedLeg + 1
+		cause := tripweather.Cause(snaps[:to], used[:to])
+		// Weather is named only if it makes the difference: not when the setup alone stops the truck as early.
+		if alone := tripweather.Adjust(startingSoC, points, make([]tripweather.Leg, len(twLegs)), targetArrivalSoC, profileMult); alone.Stranded && alone.StrandedLeg <= adj.StrandedLeg {
 			cause = "setup"
 		}
 		dto.Unreachable = &tripUnreachableDTO{Waypoint: adj.StrandedLeg + 1, Cause: cause}
@@ -517,21 +536,59 @@ func computeTripWeatherAdjustment(
 	return dto
 }
 
-// unreachable is the plan as it is served when the corrected charge does not
-// cover a leg: its first route (the one corrected) does not reach the
-// destination and arrives with nothing, which the web and the app both warn
-// about. A copy, because the plan may be a cached one.
-func unreachable(plan *rivian.TripPlan) *rivian.TripPlan {
-	if plan == nil || len(plan.Routes) == 0 {
+// correctedDiff is the difference, in percent, from which a corrected figure
+// replaces the planner's.
+const correctedDiff = 1.0
+
+// correctedPlan is the plan as it is served: the first route's arrival charges
+// are the corrected ones, so that every place that shows one (the web, the app,
+// a saved or shared trip) shows the same. A place without a charge leaves with
+// what it arrived with; a charge still ends at the level the plan names.
+//
+// From the first waypoint the truck does not get to, there are no charges and
+// no times, and the route does not reach its destination. A copy, because the
+// plan may be a cached one.
+func correctedPlan(plan *rivian.TripPlan, adj *tripWeatherAdjustmentDTO) *rivian.TripPlan {
+	if plan == nil || len(plan.Routes) == 0 || adj == nil {
 		return plan
 	}
 	out := *plan
 	out.Routes = slices.Clone(plan.Routes)
 	rt := &out.Routes[0]
-	rt.DestinationReached, rt.ArrivalSoC = false, 0
 	rt.Waypoints = slices.Clone(rt.Waypoints)
-	if n := len(rt.Waypoints); n > 0 {
-		rt.Waypoints[n-1].ArrivalSoC = 0
+	n := len(rt.Waypoints)
+	if n < 2 || len(adj.AdjustedArrivalSoC) != n-1 {
+		return plan
+	}
+	for i := 1; i < n; i++ {
+		w := &rt.Waypoints[i]
+		if adj.stranded && i >= adj.strandedAt {
+			w.ArrivalSoC, w.DepartureSoC, w.NotReached = 0, 0, true
+			w.ArrivalTimeUTC, w.DepartureTimeUTC = "", ""
+			w.ChargeDurationSec = 0
+			continue
+		}
+		planned, now := w.ArrivalSoC, adj.AdjustedArrivalSoC[i-1]
+		if planned <= 0 || now <= 0 || math.Abs(now-planned) < correctedDiff {
+			continue
+		}
+		w.PlannedArrivalSoC, w.ArrivalSoC = planned, now
+		switch {
+		case w.DepartureSoC <= 0:
+		case w.DepartureSoC <= planned+0.5: // no charge here
+			w.DepartureSoC = math.Max(0, w.DepartureSoC+now-planned)
+		default: // a charge to the plan's level
+			w.DepartureSoC = math.Max(w.DepartureSoC, now)
+			if now < planned {
+				w.ChargeLonger = adj.cause
+			}
+		}
+	}
+	switch {
+	case adj.stranded:
+		rt.DestinationReached, rt.ArrivalSoC = false, 0
+	case math.Abs(adj.FinalArrivalSoC-rt.ArrivalSoC) >= correctedDiff:
+		rt.ArrivalSoC = adj.FinalArrivalSoC
 	}
 	return &out
 }

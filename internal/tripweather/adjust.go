@@ -109,25 +109,43 @@ type Waypoint struct {
 // charge; less is a figure's noise.
 const chargeSoC = 0.5
 
-// Cause names what adds most to a leg's energy in its weather: "cold", "heat",
-// "headwind" or "rain"; "weather" when nothing stands out (no snapshot).
-func Cause(s *weather.Snapshot) string {
-	cause, most := "weather", 0.0
-	add := func(name string, share float64) {
-		if share > most {
-			cause, most = name, share
+// The weather is named only when a person on the road would call it that.
+const (
+	coldC       = 5.0  // at or below: "cold" (41 °F)
+	heatC       = 30.0 // at or above: "heat" (86 °F)
+	headwindKPH = 15.0
+	rainMM      = 0.5
+)
+
+// Cause names what adds most to the energy over these legs: "cold", "heat",
+// "headwind" or "rain"; "weather" when none of them stands out. weights is what
+// each leg uses (its planned charge), in the legs' order.
+func Cause(snaps []*weather.Snapshot, weights []float64) string {
+	total := map[string]float64{}
+	for i, s := range snaps {
+		if s == nil || i >= len(weights) || weights[i] <= 0 {
+			continue
+		}
+		w := weights[i]
+		if temp, ok := feels(s); ok {
+			switch {
+			case temp <= coldC:
+				total["cold"] += w * 0.008 * (21 - temp)
+			case temp >= heatC:
+				total["heat"] += w * 0.004 * (temp - 27)
+			}
+		}
+		if s.HasHeadwind && s.HeadwindKPH >= headwindKPH {
+			total["headwind"] += w * 0.012 * math.Min(s.HeadwindKPH, 30)
+		}
+		if s.HasPrecip && s.PrecipMM > rainMM {
+			total["rain"] += w * 0.05
 		}
 	}
-	if s != nil {
-		if temp, ok := feels(s); ok {
-			add("cold", 0.008*(21-temp))
-			add("heat", 0.004*(temp-27))
-		}
-		if s.HasHeadwind {
-			add("headwind", 0.012*math.Min(s.HeadwindKPH, 30))
-		}
-		if s.HasPrecip && s.PrecipMM > 0.5 {
-			add("rain", 0.05)
+	cause, most := "weather", 0.0
+	for _, name := range []string{"cold", "heat", "headwind", "rain"} {
+		if total[name] > most {
+			cause, most = name, total[name]
 		}
 	}
 	return cause
