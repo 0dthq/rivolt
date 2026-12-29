@@ -34,6 +34,9 @@ func TestNoRealVehicleIDsInTheTree(t *testing.T) {
 			}
 			return nil
 		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return nil // a linked web/node_modules in a worktree: not part of the tree, and reading a linked folder fails
+		}
 		rel, _ := filepath.Rel(root, path)
 		rel = filepath.ToSlash(rel)
 		info, err := d.Info()

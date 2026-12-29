@@ -18,7 +18,7 @@ base=$(git merge-base HEAD origin/main 2>/dev/null) || { echo "precheck: no orig
 changed=$({ git diff --name-only --no-renames "$base"; git ls-files --others --exclude-standard; } | sort -u)
 present=$(while read -r f; do [ -f "$f" ] && echo "$f"; done <<<"$changed")
 go_changed=$(grep -E '\.go$|^go\.(mod|sum)$|^(cmd|internal)/' <<<"$changed")
-web_changed=$(grep -E '^web/' <<<"$changed" | grep -vE '^web/e2e/|^web/[^/]*\.md$')
+web_changed=$(grep -E '^web/|^ios/RivoltTests/Fixtures/|^internal/dcfcrates/testdata/' <<<"$changed" | grep -vE '^web/e2e/|^web/[^/]*\.md$')
 e2e_changed=$(grep -E '^web/e2e/' <<<"$changed")
 
 failed=()
@@ -36,7 +36,7 @@ step() {
 
 step "rules: fences and modules" go test ./internal/fence ./internal/arch ./internal/entitlements ./internal/privacy
 # The contract tests, and every test that reads the web or iOS tree (a change there, with no Go change, can fail one). Picked from the files themselves.
-contract_files=$({ ls internal/api/contract*_test.go internal/api/*fixtures*_test.go cmd/rivolt/*_test.go; grep -lE '"(\.\./)+(web|ios)/' internal/*/*_test.go; } 2>/dev/null | grep -v '_integration_test' | sort -u)
+contract_files=$({ ls internal/api/contract*_test.go internal/api/*fixture*_test.go cmd/rivolt/*_test.go; grep -lE '"(\.\./)+(web|ios)/|Join\([^)]*"(web|ios)"' internal/*/*_test.go; } 2>/dev/null | grep -v '_integration_test' | sort -u)
 # shellcheck disable=SC2086
 contract_names=$(sed -nE 's/^func (Test[A-Za-z0-9_]*)\(.*/\1/p' $contract_files | grep -v '^TestMain$' | paste -sd'|' -)
 # shellcheck disable=SC2046
@@ -88,7 +88,7 @@ ci_line() { grep -E "^ *run: node scripts/$1 " .github/workflows/build.yml | sed
 
 if [ -n "$web_changed" ]; then
   step "types" bash -c 'cd web && npx --no-install tsc --noEmit'
-  related=$(grep -E '^web/src/.*\.(ts|tsx|md|json|css)$' <<<"$present" | sed 's|^web/||')
+  related=$(grep -E '^web/src/.*\.(ts|tsx|md|json|css)$' <<<"$present" | sed 's|^web/||'; grep -E '^(ios/RivoltTests/Fixtures|internal/dcfcrates/testdata)/' <<<"$present" | sed 's|^|../|'; cd web && grep -rlE 'readFileSync|readdirSync|\?raw' src --include='*.test.ts' --include='*.test.tsx')
   # shellcheck disable=SC2086
   step "web tests (contract, changed)" bash -c 'cd web && npx --no-install vitest related --run src/contract/fixtures.contract.test.ts "$@"' - $related
   step "web build" bash -c 'cd web && npm run build'
