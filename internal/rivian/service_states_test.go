@@ -176,6 +176,9 @@ func TestServiceAccountEmailAndRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got.AccountRole != "driver" {
+		t.Errorf("role %q", got.AccountRole)
+	}
 	if got.AccountEmail != "driver@example.com" || c.Email() != "driver@example.com" {
 		t.Errorf("email %q, session %q", got.AccountEmail, c.Email())
 	}
