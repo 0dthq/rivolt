@@ -232,6 +232,8 @@ export function chargerPopupHTML(
         : `<div>${chargerLabel("hotel")} · listed charger, power not listed (${HOTEL_L2_ASSUMED_KW} kW assumed)</div>`,
       `<div style="color:#fbbf24;margin-top:3px">Listed, not guaranteed. Chargers can be in use, broken or guests-only; check with the hotel before you rely on it.</div>`,
     );
+  } else if (poi.seenKW && poi.seenKW > 0) {
+    out.push(`<div>You got up to ${Math.round(poi.seenKW)} kW here</div>`);
   } else if (poi.maxPowerKW && poi.maxPowerKW > 0) {
     out.push(`<div>${escapeHTML(stationLine(chargerKindOfKw(poi.maxPowerKW, stationIsDc(poi.socketTypes)) ?? "medium", poi.maxPowerKW))}</div>`);
   }

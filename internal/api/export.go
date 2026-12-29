@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -126,7 +127,9 @@ type exportData struct {
 	// each drive, and milestones.
 	SavedTrips []savedTripRow
 	TripNames  []tripName
-	OwnTrips   []ledger.OwnTrip
+	// OwnChargers are the fast chargers the person named, each with the charges that carry the name.
+	OwnChargers []exportOwnCharger
+	OwnTrips    []ledger.OwnTrip
 	// SavedTripVersions are what saved trips held before they were overwritten.
 	SavedTripVersions []savedTripVersionRow
 	Recaps            []driveRecapRow
@@ -357,6 +360,9 @@ Times are UTC (RFC 3339). Empty cells mean "not recorded". Raw telemetry
 samples are not part of this export; Settings > Data > Backup has them.
 `
 
+// ownChargersReadme goes into the README of an account that has any.
+const ownChargersReadme = "own_chargers.json  the fast chargers you named (name, network, where it is) and the charges that carry each name\n"
+
 // tripVersionsReadme goes into the README of an account that has any.
 const tripVersionsReadme = `saved_trip_versions.json  what your saved trips held before you changed them: name, inputs
                       and dates (their earlier plans are not in this file)
@@ -375,6 +381,9 @@ func (e exportData) meta() map[string]any {
 	}
 	if len(e.OwnTrips) > 0 {
 		m["counts"].(map[string]int)["own_trips"] = len(e.OwnTrips)
+	}
+	if len(e.OwnChargers) > 0 {
+		m["counts"].(map[string]int)["own_chargers"] = len(e.OwnChargers)
 	}
 	if len(e.SavedTripVersions) > 0 {
 		m["counts"].(map[string]int)["saved_trip_versions"] = len(e.SavedTripVersions)
@@ -429,6 +438,9 @@ func writeExportZip(w io.Writer, e exportData) error {
 	if len(e.SavedTripVersions) > 0 {
 		readme = strings.Replace(readme, "trip_names.json ", tripVersionsReadme+"trip_names.json ", 1)
 	}
+	if len(e.OwnChargers) > 0 {
+		readme = strings.Replace(readme, "drive_recaps.json ", ownChargersReadme+"drive_recaps.json ", 1)
+	}
 	steps := []step{
 		{"README.txt", func(w io.Writer) error { _, err := io.WriteString(w, readme); return err }},
 		{"charges.csv", func(w io.Writer) error { return writeChargesCSV(w, e) }},
@@ -449,6 +461,9 @@ func writeExportZip(w io.Writer, e exportData) error {
 	}
 	if len(e.OwnTrips) > 0 {
 		steps = append(steps, step{"own_trips.json", jsonFile(e.OwnTrips)})
+	}
+	if len(e.OwnChargers) > 0 {
+		steps = append(steps, step{"own_chargers.json", jsonFile(e.OwnChargers)})
 	}
 	if len(e.SavedTripVersions) > 0 {
 		steps = append(steps, step{"saved_trip_versions.json", jsonFile(e.SavedTripVersions)})
@@ -494,12 +509,44 @@ func writeExportJSON(w io.Writer, e exportData) error {
 	if len(e.OwnTrips) > 0 {
 		out["own_trips"] = e.OwnTrips
 	}
+	if len(e.OwnChargers) > 0 {
+		out["own_chargers"] = e.OwnChargers
+	}
 	if len(e.SavedTripVersions) > 0 {
 		out["saved_trip_versions"] = e.SavedTripVersions
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(out)
+}
+
+type exportOwnCharger struct {
+	charges.OwnCharger
+	ChargeIDs []string `json:"charge_ids"`
+}
+
+func ownChargersForExport(ctx context.Context, cs *charges.Store) ([]exportOwnCharger, error) {
+	own, err := cs.OwnChargers(ctx)
+	if err != nil || len(own) == 0 {
+		return nil, err
+	}
+	links, err := cs.ChargerLinks(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	byCharger := map[string][]string{}
+	for chargeID, l := range links {
+		if l.OwnID != "" {
+			byCharger[l.OwnID] = append(byCharger[l.OwnID], chargeID)
+		}
+	}
+	out := make([]exportOwnCharger, len(own))
+	for i, o := range own {
+		ids := byCharger[o.ID]
+		slices.Sort(ids)
+		out[i] = exportOwnCharger{OwnCharger: o, ChargeIDs: nonNil(ids)}
+	}
+	return out, nil
 }
 
 // loadExport gathers one user's export (errors before any byte is
@@ -537,6 +584,11 @@ func loadExport(ctx context.Context, d Deps, uid uuid.UUID, now time.Time) (expo
 	}
 	e.Classes = ledger.ClassifyAll(lc, cfg)
 
+	if d.DB != nil {
+		if e.OwnChargers, err = ownChargersForExport(ctx, cs); err != nil {
+			return e, fmt.Errorf("list named chargers: %w", err)
+		}
+	}
 	if d.DB != nil {
 		collect := func(what string, each func() error) error {
 			if err := each(); err != nil {
