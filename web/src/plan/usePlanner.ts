@@ -9,6 +9,7 @@ import { backend, isSavedMultiday, vehicleNeedsTeslaAdapter, type FromPosition, 
 import { useAIEnabled } from "../lib/config";
 import { track } from "../lib/track";
 import { inDemo } from "../lib/demo";
+import { preloadTripMap } from "./loadTripMap";
 import { rememberPlanned, routesOfDays, type PlannedTrip } from "./sendTrip";
 import { chargingStopCount, stopsBucket } from "./waypoints";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
@@ -269,9 +270,11 @@ export function usePlanner() {
   // not against the field, which the person may edit before planning again.
   const plannedTargetRef = useRef("");
   const planMutation = useMutation({
-    // A single-day plan replaces any multi-day answer on screen.
+    // The answer on screen, a saved trip's too, gives way while a new plan is made: its route is not the one being asked for.
     onMutate: () => {
+      setLoadedSnapshot(null);
       setMultidaySnapshot(null);
+      preloadTripMap();
       multidayMutation.reset();
     },
     mutationFn: () => {
@@ -309,7 +312,7 @@ export function usePlanner() {
           { latitude: destination.lat, longitude: destination.lon, waypoint_type: "OTHER" },
         ],
       })).then((r) => {
-        rememberPlanned([r.Routes?.[0]], from);
+        rememberPlanned(r.Routes ?? [], from);
         return r;
       });
     },
@@ -373,7 +376,11 @@ export function usePlanner() {
     };
   };
   const multidayMutation = useMutation({
-    onMutate: () => setMultidaySnapshot(null),
+    onMutate: () => {
+      setLoadedSnapshot(null);
+      setMultidaySnapshot(null);
+      preloadTripMap();
+    },
     mutationFn: () => {
       const req = buildMultidayRequest();
       if (!req || !origin || !destination) return Promise.reject(new Error("origin + destination required"));
@@ -527,7 +534,7 @@ export function usePlanner() {
     if (typeof i.overnight_departure_local === "string") setOvernightDepartureLocal(i.overnight_departure_local);
     plannedTargetRef.current = typeof i.target_soc === "string" ? i.target_soc : "";
     if (t.plan) {
-      rememberPlanned(isSavedMultiday(t.plan) ? routesOfDays(t.plan.days) : [t.plan.Routes?.[0]], {
+      rememberPlanned(isSavedMultiday(t.plan) ? routesOfDays(t.plan.days) : (t.plan.Routes ?? []), {
         places: [i.origin, ...stops, i.destination],
         target: plannedTargetRef.current,
         avoidAdapter: i.has_adapter === false,

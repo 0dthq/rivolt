@@ -358,26 +358,33 @@ export function chargerPreviewBodyHTML(poi: POI, r: PreviewResult): string {
 }
 
 
-// valhallaMultiRoute POSTs every waypoint as a single trip and
-// stitches the per-leg polyline6 shapes into one polyline. Returns
-// null on any failure so the caller keeps the straight-line
-// placeholder.
+// The road types a plan avoids, as the plan request names them.
+export type RouteAvoid = { avoid_tolls?: boolean; avoid_ferries?: boolean; avoid_highways?: boolean };
+
+// storedLine is the road line a route came with: a sample trip's own, else the one the server drew for the plan. Empty when it has none.
+export function storedLine(route: Pick<TripRoute, "route_polyline" | "Geometry" | "GeometryPrecision">): [number, number][] {
+  const own = route.route_polyline ? decodePolyline6(route.route_polyline) : [];
+  if (own.length >= 2) return own;
+  const drawn = route.Geometry && (route.GeometryPrecision || 6) === 6 ? decodePolyline6(route.Geometry) : [];
+  return drawn.length >= 2 ? drawn : [];
+}
+
+// valhallaMultiRoute asks for the road line of a route that came without one (an older saved plan, or a plan whose line the server could not
+// draw), the way the server asks: every waypoint is a stop, so a charger is left the way it was reached instead of round a block, and the road
+// types the plan avoids are avoided here too. Null on any failure.
 export async function valhallaMultiRoute(
   ws: PlannedWaypoint[],
   signal: AbortSignal,
+  avoid?: RouteAvoid,
 ): Promise<[number, number][] | null> {
   const base = valhallaBase();
   if (base === "" || ws.length < 2) return null;
   const body = {
-    locations: ws.map((w, i) => ({
-      lat: w.Latitude,
-      lon: w.Longitude,
-      // Origin/destination are hard breaks; intermediate charging stops
-      // use "through" so Valhalla doesn't fail if it can't snap a charger
-      // location to the exact road network.
-      type: i === 0 || i === ws.length - 1 ? "break" : "through",
-    })),
+    locations: ws.map((w) => ({ lat: w.Latitude, lon: w.Longitude, type: "break" })),
     costing: "auto",
+    ...(avoid?.avoid_tolls || avoid?.avoid_ferries || avoid?.avoid_highways
+      ? { costing_options: { auto: { ...(avoid.avoid_tolls ? { use_tolls: 0 } : {}), ...(avoid.avoid_ferries ? { use_ferry: 0 } : {}), ...(avoid.avoid_highways ? { use_highways: 0 } : {}) } } }
+      : {}),
     directions_options: { units: "miles" },
   };
   try {
