@@ -29,7 +29,9 @@ const (
 	ownChargerNetworkMax = 40
 	ownChargerChoiceM    = 500.0
 	listedChoiceM        = 300.0
-	chargerChoicesMax    = 6
+	// A listed charger this near is taken to be the one used.
+	listedSameM       = 100.0
+	chargerChoicesMax = 6
 )
 
 // chargeDecor adds to charge answers. externalID is "" for a list.
@@ -40,8 +42,9 @@ type ownChargerReader interface {
 	ChargerLinks(context.Context, string) (map[string]charges.ChargerLink, error)
 }
 
-// ownChargerNames fills charger_name, charger_id and charger_ask. A failed read leaves them out: the charges themselves still answer.
-func ownChargerNames(store ownChargerReader) chargeDecor {
+// ownChargerNames fills the charger_* fields. A failed read leaves them out: the charges themselves still answer. listed is asked only for
+// a single charge's page.
+func ownChargerNames(store ownChargerReader, listed listedChargers) chargeDecor {
 	return func(ctx context.Context, externalID string, rows []chargeResponse) {
 		own, err := store.OwnChargers(ctx)
 		if err != nil {
@@ -55,6 +58,13 @@ func ownChargerNames(store ownChargerReader) chargeDecor {
 		}
 		for i := range rows {
 			nameCharge(&rows[i], own, links[rows[i].ID])
+			if externalID != "" && rows[i].ChargerAsk {
+				if near := listed(rows[i].Lat, rows[i].Lon); len(near) > 0 && near[0].DistM <= listedSameM {
+					if name := cleanText(near[0].Name, ownChargerNameMax); name != "" {
+						rows[i].ChargerListed, rows[i].ChargerAsk = name, false
+					}
+				}
+			}
 		}
 	}
 }
@@ -73,10 +83,18 @@ func nameCharge(r *chargeResponse, own []charges.OwnCharger, link charges.Charge
 			}
 		}
 	}
-	if !fastAway(*r) || r.BilledCharger != "" {
+	if !fastAway(*r) {
 		return
 	}
-	r.ChargerSkipped, r.ChargerAsk = link.Skip, !link.Skip
+	// The question only where neither a charger's name nor a network is known. A price typed by hand says neither.
+	switch {
+	case r.BilledCharger != "":
+		r.ChargerOffer = "billed"
+	case r.Network != "" || r.BilledVendor != "":
+		r.ChargerOffer = "network"
+	default:
+		r.ChargerSkipped, r.ChargerAsk = link.Skip, !link.Skip
+	}
 }
 
 type chargerChoice struct {
@@ -295,7 +313,21 @@ func ownChargerDecor(d Deps, st *charges.Store) []chargeDecor {
 	if st == nil || !designPreviewOn(d, ownChargersKey) {
 		return nil
 	}
-	return []chargeDecor{ownChargerNames(st)}
+	return []chargeDecor{ownChargerNames(st, listedAround(d, listedSameM))}
+}
+
+// listedAround reads the downloaded charger list near a point, nearest first. No list: nothing.
+func listedAround(d Deps, maxM float64) listedChargers {
+	return func(lat, lon float64) []chargers.NearPOI {
+		if d.ChargersArchive == nil {
+			return nil
+		}
+		near, err := d.ChargersArchive.Within(lat, lon, maxM, chargers.FilterDCFC)
+		if err != nil {
+			return nil
+		}
+		return near
+	}
 }
 
 // mountOwnChargers adds the routes; with the key off each is the router's own 404.
@@ -311,16 +343,7 @@ func mountOwnChargers(r chi.Router, d Deps, read ...func(http.Handler) http.Hand
 			h(st)(w, r)
 		})
 	}
-	listed := func(lat, lon float64) []chargers.NearPOI {
-		if d.ChargersArchive == nil {
-			return nil
-		}
-		near, err := d.ChargersArchive.Within(lat, lon, listedChoiceM, chargers.FilterDCFC)
-		if err != nil {
-			return nil // no list: the person types the name
-		}
-		return near
-	}
+	listed := listedAround(d, listedChoiceM)
 	r.With(on).With(read...).Get("/charges/{id}/charger", with(func(s ownChargerStore) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			handleChargerChoices(s, listed, hostPlacesAround(r.Context(), d.HostPlaces))(w, r)

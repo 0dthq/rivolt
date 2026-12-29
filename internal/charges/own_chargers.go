@@ -225,7 +225,7 @@ func (s *Store) NameCharger(ctx context.Context, externalID string, req NameRequ
 	}
 	filled := 0
 	if req.FillEarlier {
-		ids, err := s.earlierUnnamed(ctx, tx, externalID, lat, lon)
+		ids, err := s.earlierUnnamed(ctx, tx, externalID, lat, lon, "FOR UPDATE OF c")
 		if err != nil {
 			return "", 0, err
 		}
@@ -262,18 +262,19 @@ type querier interface {
 
 // EarlierUnnamed counts the older fast charges at this charge's spot that have no name yet: what "name the earlier ones too" would fill.
 func (s *Store) EarlierUnnamed(ctx context.Context, externalID string, lat, lon float64) (int, error) {
-	ids, err := s.earlierUnnamed(ctx, s.db, externalID, lat, lon)
+	ids, err := s.earlierUnnamed(ctx, s.db, externalID, lat, lon, "")
 	return len(ids), err
 }
 
-func (s *Store) earlierUnnamed(ctx context.Context, q querier, externalID string, lat, lon float64) ([]string, error) {
+// earlierUnnamed reads them; lock is the row lock clause, for the fill only.
+func (s *Store) earlierUnnamed(ctx context.Context, q querier, externalID string, lat, lon float64, lock string) ([]string, error) {
 	rows, err := q.QueryContext(ctx, `
 		SELECT c.external_id, c.lat, c.lon
 		FROM charges c
 		LEFT JOIN rivian_receipts rr ON rr.user_id = c.user_id AND rr.transaction_id = c.receipt_txn_id
 		WHERE `+unnamedFast+` AND COALESCE(c.network, '') = '' AND c.external_id <> $3
 		  AND c.started_at < (SELECT started_at FROM charges WHERE user_id = $1 AND external_id = $3)
-		FOR UPDATE OF c`, s.userID, OwnChargerMinKW, externalID)
+		`+lock, s.userID, OwnChargerMinKW, externalID)
 	if err != nil {
 		return nil, err
 	}
@@ -345,7 +346,11 @@ func (s *Store) unlink(ctx context.Context, tx *sql.Tx, id string, filledOnly bo
 		SET own_charger_id = NULL,
 		    own_charger_filled = FALSE,
 		    network = CASE WHEN own_charger_set_network THEN NULL ELSE network END,
-		    network_state = CASE WHEN own_charger_set_network AND own_charger_was_asking AND network_state IS NULL THEN 'needs_confirmation' ELSE network_state END,
+		    -- The "which network?" question naming answered opens again only if the charge is left without a network, and the person or
+		    -- a bill has not priced it since.
+		    network_state = CASE WHEN own_charger_was_asking AND (own_charger_set_network OR COALESCE(network, '') = '') AND network_state IS NULL
+		                              AND COALESCE(cost_source, '') NOT IN ('user', 'rivian') AND COALESCE(receipt_txn_id, '') = ''
+		                         THEN 'needs_confirmation' ELSE network_state END,
 		    own_charger_set_network = FALSE,
 		    own_charger_was_asking = FALSE,
 		    updated_at = NOW()

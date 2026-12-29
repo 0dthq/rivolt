@@ -504,8 +504,12 @@ type chargeResponse struct {
 	ChargerID   string `json:"charger_id,omitempty"`
 	ChargerAsk  bool   `json:"charger_ask,omitempty"`
 	// The person said not to ask about this charge; the page still offers to name it.
-	ChargerSkipped bool   `json:"charger_skipped,omitempty"`
-	BilledCity     string `json:"billed_city,omitempty"`
+	ChargerSkipped bool `json:"charger_skipped,omitempty"`
+	// ChargerOffer: something is already known ("billed" charger or "network"), so only a quiet link to name it. ChargerListed: the
+	// downloaded list's charger at the spot, on a single charge only.
+	ChargerOffer  string `json:"charger_offer,omitempty"`
+	ChargerListed string `json:"charger_listed,omitempty"`
+	BilledCity    string `json:"billed_city,omitempty"`
 }
 
 // receiptPlacer is the slice of *charges.Store that reads where a receipt says a session was.

@@ -1,5 +1,6 @@
-// "Which charger was this?" (design key named_chargers): one line on the charge page for a fast charge away from home that has no name,
-// also after a price was typed. Never a popup. "Don't ask" is for this charge only, and leaves a link to name it after all.
+// "Which charger was this?" (design key named_chargers): one line on the charge page for a fast charge away from home where neither the
+// charger nor its network is known, also after a price was typed. Never a popup. "Don't ask" is for this charge only, and leaves a link to
+// name it after all. Where something is known, only a quiet link to say otherwise.
 // The name is all that's needed.
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -54,7 +55,8 @@ export function WhichCharger({ charge }: { charge: Charge }) {
   });
   const skip = useMutation({ mutationFn: () => backend.skipChargerQuestion(charge.ID), onSuccess: done });
 
-  if (!charge.charger_name && !charge.charger_ask && !charge.charger_skipped) return null;
+  const known = charge.charger_name || charge.charger_listed;
+  if (!known && !charge.charger_ask && !charge.charger_skipped && !charge.charger_offer) return null;
   const pick = (c: ChargerChoice) => {
     setOwnID(c.own_id ?? "");
     setName(c.name);
@@ -68,16 +70,21 @@ export function WhichCharger({ charge }: { charge: Charge }) {
     <div data-which-charger className="-mt-2 text-sm">
       {!open && (
         <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          {charge.charger_skipped && !charge.charger_name ? (
+          {charge.charger_offer && !charge.charger_name ? (
+            // A bill's charger is shown in its own line above; a network alone leaves the name open.
+            <button type="button" onClick={() => setOpen(true)} className={`text-xs text-neutral-400 ${link}`}>
+              {charge.charger_offer === "billed" ? "Not this one?" : "Name the charger"}
+            </button>
+          ) : charge.charger_skipped && !charge.charger_name ? (
             <>
               <span className="text-xs text-neutral-500">Not asking about this charge.</span>
               <button type="button" onClick={() => setOpen(true)} className={`text-xs text-neutral-400 ${link}`}>
                 Name the charger
               </button>
             </>
-          ) : charge.charger_name ? (
+          ) : known ? (
             <>
-              <span className="min-w-0 break-words text-neutral-200">{charge.charger_name}</span>
+              <span className="min-w-0 break-words text-neutral-200">{known}</span>
               <button type="button" onClick={() => setOpen(true)} className={`text-xs text-neutral-400 ${link}`}>
                 Not this one?
               </button>

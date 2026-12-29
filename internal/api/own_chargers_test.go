@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -63,6 +64,54 @@ func TestNameCharge(t *testing.T) {
 		if c.ChargerAsk || c.ChargerName != "" || c.ChargerSkipped != link.Skip {
 			t.Errorf("case %d = %+v", i, c)
 		}
+	}
+}
+
+type fakeOwnReader struct{}
+
+func (fakeOwnReader) OwnChargers(context.Context) ([]charges.OwnCharger, error) { return nil, nil }
+func (fakeOwnReader) ChargerLinks(context.Context, string) (map[string]charges.ChargerLink, error) {
+	return nil, nil
+}
+
+func TestChargerQuestionOnlyWhenNothingIsKnown(t *testing.T) {
+	at := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	dist := 40.0
+	listed := func(float64, float64) []chargers.NearPOI {
+		return []chargers.NearPOI{{POI: chargers.POI{Name: "Mall lot"}, DistM: dist}}
+	}
+	decor := ownChargerNames(fakeOwnReader{}, listed)
+	one := func(id string, c chargeResponse) chargeResponse {
+		rows := []chargeResponse{c}
+		decor(context.Background(), id, rows)
+		return rows[0]
+	}
+	priced := fastCharge(at, olat)
+	priced.Charge.Cost, priced.Charge.CostSource = 12, "user"
+	network := fastCharge(at, olat)
+	network.Network = "EVgo"
+	vendor := fastCharge(at, olat)
+	vendor.BilledVendor = "EVgo"
+	billed := fastCharge(at, olat)
+	billed.BilledCharger = "Mall lot"
+	for name, want := range map[string]struct {
+		c     chargeResponse
+		offer string
+	}{"network": {network, "network"}, "vendor": {vendor, "network"}, "billed": {billed, "billed"}} {
+		if got := one("c", want.c); got.ChargerAsk || got.ChargerOffer != want.offer || got.ChargerListed != "" {
+			t.Errorf("%s = %+v", name, got)
+		}
+	}
+	if got := one("c", priced); got.ChargerListed != "Mall lot" || got.ChargerAsk {
+		t.Errorf("listed = %+v", got)
+	}
+	// The list is read for one charge's page only, and only a charger at the spot counts.
+	if got := one("", priced); got.ChargerListed != "" || !got.ChargerAsk {
+		t.Errorf("in the list page = %+v", got)
+	}
+	dist = 120
+	if got := one("c", priced); got.ChargerListed != "" || !got.ChargerAsk {
+		t.Errorf("a charger 120 m off = %+v", got)
 	}
 }
 
