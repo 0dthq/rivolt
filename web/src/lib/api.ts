@@ -1824,7 +1824,7 @@ export const backend = {
   chargeClusters: () =>
     api.get<ChargeCluster[]>("/api/charges/clusters"),
   drives: (limit = 50) => api.get<Drive[]>(`/api/drives?limit=${limit}`),
-  charges: (limit = 50) => api.get<Charge[]>(`/api/charges?limit=${limit}`),
+  charges: (limit = 50, vehicleId?: string) => api.get<Charge[]>(`/api/charges?limit=${limit}${vehicleId ? `&vehicle_id=${encodeURIComponent(vehicleId)}` : ""}`),
   // `allDrives` / `allCharges` pull enough history to drive the
   // overview analytics and detail-page lookups without paginating.
   // The store queries cap out at a few hundred rows so this stays cheap.

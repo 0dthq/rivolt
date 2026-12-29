@@ -63,6 +63,39 @@ describe("the start of the last trip", () => {
   });
 });
 
+describe("both trucks' changes together", () => {
+  const home = { set: true, latitude: 35, longitude: -90, label: "Casa" };
+
+  it("asks for a stop when a change of truck leaves the form from Home to Home", async () => {
+    vi.spyOn(backend, "homeLocationGet").mockResolvedValue(home as never);
+    const plan = vi.spyOn(backend, "planTrip");
+    // Planned with the other truck, from where it was, to home. The picked one stands at home.
+    writeLastTrip({ ...last(TRUCK, { vehicle: "a" }), destination: { ...at.b, label: "Casa" } });
+    const r = await open();
+    await waitFor(() => expect(r.current.origin?.lat).toBe(35));
+    expect(r.current.destination?.lat).toBe(35);
+    let said: unknown;
+    await act(async () => { said = await r.current.planForm().catch((e: unknown) => e); });
+    expect((said as Error).message).toBe("Add a stop to plan a round trip.");
+    expect(r.current.needsStop).toBe(true);
+    expect(plan).not.toHaveBeenCalled();
+  });
+
+  it("starts at the charge of the picked truck, by its own limit and home charges", async () => {
+    vi.spyOn(backend, "homeLocationGet").mockResolvedValue(home as never);
+    const states: Record<string, object> = { a: { battery_level_pct: 90, charge_target_pct: 95 }, b: { battery_level_pct: 40, charge_target_pct: 70 } };
+    vi.spyOn(backend, "vehicleState").mockImplementation(async (id: string) => states[id] as never);
+    const charges = vi.spyOn(backend, "charges").mockResolvedValue([{ VehicleID: "b", place_auto: "home", EnergyAddedKWh: 20, AvgPowerKW: 11 }] as never);
+    const plan = vi.spyOn(backend, "planTrip").mockResolvedValue({ Routes: [{ Waypoints: [] }] } as never);
+    writeLastTrip(last("Work", { vehicle: "b" }));
+    const r = await open();
+    act(() => { r.current.setOrigin({ ...at.b, label: "Casa" }); r.current.setDepartureAt(new Date(Date.now() + 48 * 3_600_000).toISOString().slice(0, 16)); });
+    await act(async () => { await r.current.planForm(); });
+    expect(new Set(charges.mock.calls.map((c) => c[1]))).toEqual(new Set(["b"]));
+    expect(plan.mock.calls[0][0]).toMatchObject({ vehicle_id: "b", pack_kwh: 105, starting_soc: 70 });
+  });
+});
+
 it("plans the rest of a trip saved with another truck for the picked one", async () => {
   const request = { vehicle_id: "a", pack_kwh: 135, starting_soc: 70, start_at: "2026-10-20T13:00:00Z", tz: "UTC", tesla_ok: false, origin: { ...at.a, label: "A" }, days: [{ end: { lat: 40, lon: -99, label: "N" } }, { end: { lat: 39, lon: -98, label: "X" } }] };
   const saved = { id: "s", name: "T", inputs: { origin: request.origin, destination: { lat: 39, lon: -98, label: "X" }, extra_stops: [{ lat: 40, lon: -99, label: "N" }], overnight_flags: [true] }, plan: { kind: "multiday", request, days: [{ index: 1 }, { index: 2 }], total: {} }, created_at: "", updated_at: "" };
