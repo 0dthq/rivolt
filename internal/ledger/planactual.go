@@ -71,7 +71,7 @@ type planJSON struct {
 	Routes []struct {
 		TotalTripDurationSec     float64
 		TotalDriveDistanceMeters float64
-		ArrivalSoC               float64
+		ArrivalSoC               *float64
 		EnergyConsumptionKWh     float64
 		Waypoints                []struct {
 			WaypointType      string
@@ -144,8 +144,9 @@ func ParsePlan(inputs, plan json.RawMessage, createdAt time.Time) (Plan, error) 
 		p.EnergyKWh = posPtr(r.EnergyConsumptionKWh)
 		p.DistanceMi = posPtr(r.TotalDriveDistanceMeters / 1609.344)
 		p.DurationMin = posPtr(r.TotalTripDurationSec / 60)
-		if r.ArrivalSoC > 0 || r.EnergyConsumptionKWh > 0 {
-			v := r.ArrivalSoC
+		// null: the saved plan does not get there.
+		if r.ArrivalSoC != nil && (*r.ArrivalSoC > 0 || r.EnergyConsumptionKWh > 0) {
+			v := *r.ArrivalSoC
 			p.ArrivalSoC = &v
 		}
 		for _, w := range r.Waypoints {
