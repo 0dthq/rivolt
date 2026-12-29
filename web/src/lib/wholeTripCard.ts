@@ -34,6 +34,8 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
   const time = (min: number) => hmin(Math.round(min / step) * step * 60);
   const dist = (miles: number) => rounded(miles, o.unit, step);
   const places = o.parts.places ? o.extras : null;
+  // With no plan on any day there is nothing to set the days against: none of them says so.
+  const planned = t.days.some((d) => d.plan_status !== "none");
   let compared = false, legShown = false;
   const lines = t.days.flatMap((d, i): ReceiptLine[] => {
     const at = [...new Set((places?.stops ?? []).filter((s) => d.charge_ids.includes(s.charge_id)).map((s) => s.name))];
@@ -42,7 +44,7 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
     // Only a plan the owner confirmed: a likely match may be another trip's.
     const plans = d.plans.filter((p) => p.status === "linked" && p.comparison.status !== "in_progress").flatMap((p) => planLines(p, time));
     // A plan's time and arrival are for its whole leg, so a day that is still on that leg says where they are.
-    const sub = d.plan_status === "none" ? "No plan saved" : d.plan_status === "continues" && legShown ? "Part of the plan above" : "";
+    const sub = d.plan_status === "none" ? (planned ? "No plan saved" : "") : d.plan_status === "continues" && legShown ? "Part of the plan above" : "";
     if (d.plan_status !== "continues") legShown = plans.length > 0;
     compared ||= plans.length > 0;
     return [{ title: `DAY ${i + 1}`, right: said(dist(d.miles), o.unit, step), sub, subRight: "" }, ...plans, ...charged];

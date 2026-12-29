@@ -45,6 +45,8 @@ enum TripCardLogic {
             return [.init(title: title, right: word(actual), sub: "Planned", subRight: word(planned))]
         }
         let places = parts.places ? extras : nil
+        // With no plan on any day there is nothing to set the days against: none of them says so.
+        let planned = t.days.contains { $0.planStatus != "none" }
         var compared = false, legShown = false
         var lines: [TripReceiptModel.Line] = []
         for (i, d) in t.days.enumerated() {
@@ -59,7 +61,7 @@ enum TripCardLogic {
             let plans = d.plans.filter { $0.status == "linked" }.compactMap(\.comparison).filter { $0.status != "in_progress" }
                 .flatMap { planLine($0, "Time", "duration", time) + planLine($0, "Arrival charge", "arrival_soc", pct) }
             // A plan's time and arrival are for its whole leg, so a day that is still on that leg says where they are.
-            let sub = d.planStatus == "none" ? "No plan saved" : d.planStatus == "continues" && legShown ? "Part of the plan above" : ""
+            let sub = d.planStatus == "none" ? (planned ? "No plan saved" : "") : d.planStatus == "continues" && legShown ? "Part of the plan above" : ""
             if d.planStatus != "continues" { legShown = !plans.isEmpty }
             if !plans.isEmpty { compared = true }
             lines += [.init(title: "DAY \(i + 1)", right: said(dist(d.miles)), sub: sub, subRight: "")] + plans + charged

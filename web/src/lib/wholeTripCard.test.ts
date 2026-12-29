@@ -53,6 +53,11 @@ describe("buildTripCard", () => {
     for (const d of [day({ miles: 9 }), day({ miles: 9, plan_status: "pro" }), day({ miles: 9, plan_status: "compared", plans: [plan("suggested")] })])
       expect(buildTripCard({ ...T, days: [d] } as WholeTrip, o).sub).toBe("Distance by day");
   });
+  it("leaves No plan saved out when no day has a plan", () => {
+    const subs = (days: object[]) => buildTripCard({ ...T, days } as WholeTrip, o).lines.filter((l) => l.title.startsWith("DAY")).map((l) => l.sub);
+    expect(subs([day({ miles: 249 }), day({ miles: 0 }), day({ miles: 258 })])).toEqual(["", ""]);
+    expect(subs([day({ miles: 249, plan_status: "compared", plans: [plan("linked")] }), day({ miles: 258 })])).toEqual(["", "No plan saved"]);
+  });
   it("a day still on the leg above says so, and only when that leg is on the card", () => {
     const next = day({ miles: 90, plan_status: "continues" });
     const sub = (status: string) => buildTripCard({ ...T, days: [day({ miles: 249, plan_status: "compared", plans: [plan(status)] }), next] } as WholeTrip, o).lines.at(-1);
