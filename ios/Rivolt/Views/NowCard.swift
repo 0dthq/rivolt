@@ -147,7 +147,7 @@ struct NowCard: View {
     /// The graph's numbers, from the stored samples and the figures the card shows (the ring's value is the end label).
     private var graphModel: NowChargeGraphModel? {
         guard let series = chargeSeries, let soc = summary.socPct else { return nil }
-        let eta = isLive ? summary.chargeEta.map { Double($0.minutes) / 60 } : nil
+        let eta = isLive && !noPower ? summary.chargeEta.map { Double($0.minutes) / 60 } : nil
         return NowChargeGraphModel.make(series: series.series, startPct: series.startPct, nowPct: soc, target: summary.chargeTargetPct, etaHours: eta, powerKw: isLive ? summary.chargePowerKw : nil, packC: series.packTempC(now: asOf), now: asOf, live: isLive)
     }
 
@@ -188,6 +188,7 @@ struct NowCard: View {
                     NowChargeMeasure(value: slot?.power, unit: "kW", note: NowChargeAnswer.powerNote(start: graphModel?.powerStart, now: slot?.power),
                                      pts: graphModel?.power ?? [], color: Theme.estimate, big: true)
                         .accessibilityIdentifier("now-charge-power")
+                        .opacity(noPower ? 0 : 1)  // no empty "– kW"; its place stays
                     NowChargeGraph(model: graphModel)
                     Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
                     if let slot { NowSlotView(model: slot, soft: true, statsOnly: true, compact: true) }
@@ -278,10 +279,15 @@ struct NowCard: View {
         return summary.rangeKm.map { "\(NumberText.fixed(metric ? $0 : $0 / 1.609344, 0)) \(metric ? "km" : "mi")" }
     }
 
+    /// The truck is live on a charger that gives nothing: paused, waiting or just starting. No power, finish or "Charging to" then.
+    private var noPower: Bool {
+        charging && isLive && (ChargingDetail.make(summary: summary, session: session, charge: charge)?.powerKw ?? 0) <= 0.3
+    }
+
     /// The top of the charging card: when the charge is done. The words come from `NowChargeAnswer`.
-    private var chargeAnswer: NowAnswer {
+    var chargeAnswer: NowAnswer {
         let done = NowChargeAnswer.whenDone(socPct: summary.socPct, rangeKm: summary.rangeKm, limitPct: summary.chargeTargetPct, metric: NowFormat.usesMetric)
-        return NowChargeAnswer.make(eta: summary.chargeEta, live: isLive, offline: offline, limitPct: summary.chargeTargetPct, range: rangeText, whenDone: done, clock: clock)
+        return NowChargeAnswer.make(eta: summary.chargeEta, live: isLive, offline: offline, idle: noPower ? Self.headline(for: summary) : nil, limitPct: summary.chargeTargetPct, range: rangeText, whenDone: done, clock: clock)
     }
 
     /// On the answer-first cards a line that is left out because the reading is old keeps its place, blank: nothing moves when the truck answers again.
@@ -721,7 +727,7 @@ struct NowCard: View {
         // The slot's own words, from the figures it shows; the parked slot's weather replaces the outside temperature.
         let layout = self.layout
         let answer = leadingAnswer
-        if let answer { parts.append(answer.spoken) }
+        if let answer, !(layout == .charging && noPower) { parts.append(answer.spoken) }  // its line is the headline, already said
         if let slot { parts.append(slot.words(answered: layout == .charging, map: layout == .older)); if layout == .parked, let place = slot.place { parts.append("\(SpokenText.words(place)).") } }
         if layout == .charging { parts.append(graphModel?.words(finish: false, power: false) ?? "Collecting this charge's first minutes.") }
         if let temp = summary.outsideTempC, !(slot?.isParked ?? false) {

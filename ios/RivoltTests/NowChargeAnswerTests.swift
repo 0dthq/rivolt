@@ -229,6 +229,18 @@ final class NowChargeAnswerTests: XCTestCase {
         XCTAssertEqual(c.shownChip, "Charging", "the power has its own line")
     }
 
+    func testAChargerThatGivesNothingIsNotSaidToBeCharging() throws {
+        for kw: Double? in [nil, 0] {
+            let c = try card(kw: kw)
+            XCTAssertEqual(c.chargeAnswer.sub, "Starting to charge…")
+            XCTAssertEqual(c.chargeAnswer.label, "Range", "no finish time")
+            XCTAssertEqual(c.chargeAnswer.third, "", "no \"when done\"; the line keeps its place")
+            XCTAssertFalse(c.spoken.contains("Charging to") || c.spoken.contains("when done") || c.spoken.contains("Reaches"), c.spoken)
+            XCTAssertEqual(c.spoken.components(separatedBy: "Starting to charge").count, 2, "said once: \(c.spoken)")
+        }
+        XCTAssertNotEqual(try card(kw: 11).chargeAnswer.sub, "Starting to charge…")
+    }
+
     func testTheChipOfTheChargingCardDropsAFullBy() {
         XCTAssertEqual(NowCard.softChip("Charging · 11 kW · full by 3:24 PM"), "Charging · 11 kW")
     }

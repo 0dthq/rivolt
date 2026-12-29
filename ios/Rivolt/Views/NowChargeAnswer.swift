@@ -30,8 +30,10 @@ struct NowAnswer: Equatable {
 enum NowChargeAnswer {
     /// `live` is false while the reading is old or the link is down: a finish time counted from now would then move on by itself, so it is not shown.
     /// An `offline` truck may have stopped charging since: nothing says that it still is.
-    static func make(eta: ChargeETA.Result?, live: Bool, offline: Bool = false, limitPct: Double?, range: String?, whenDone: String?, clock: Date) -> NowAnswer {
+    /// `idle` is the state in words while a live charger gives no power: it takes the place of "Charging to …", and no finish is named.
+    static func make(eta: ChargeETA.Result?, live: Bool, offline: Bool = false, idle: String? = nil, limitPct: Double?, range: String?, whenDone: String?, clock: Date) -> NowAnswer {
         let limit = limitPct.map { Int($0.rounded()) }
+        if let idle { return NowAnswer(label: "Range", big: range ?? "–", unit: nil, sub: idle, subQuiet: true, third: whenDone.map { _ in "" }, rangeUnderRing: false) }
         guard let eta, live, eta.minutes > 0 else {
             let sub = offline ? nil : limit.map { "Charging to \($0)%" }
             let held = !live && (limit != nil || eta != nil) ? "" : nil
