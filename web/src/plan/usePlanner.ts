@@ -67,6 +67,10 @@ export function usePlanner() {
   const { departureAt, departureClock, setDepartureAt } = routeBar;
   const zoneOf = useZones([...(origin ? [origin] : []), ...extraStops.filter((_, i) => overnightFlags[i])]);
   const startZone = zoneOf(origin);
+  // A plan names its start's zone: the form knows it from then on, also when its own lookup failed.
+  const learnZone = (p: { lat: number; lon: number }, zone: string | undefined) => {
+    if (zone) qc.setQueryData(zoneKey(p), zone);
+  };
   const leaves = departureWire(departureAt, departureClock, startZone);
   const aiEnabled = useAIEnabled();
 
@@ -314,6 +318,7 @@ export function usePlanner() {
         ],
       })).then((r) => {
         rememberPlanned([r.Routes?.[0]], from);
+        learnZone(origin, r.start_tz);
         return r;
       });
     },
@@ -389,6 +394,7 @@ export function usePlanner() {
         // What a save or a re-plan starts from is the moment the server read.
         lastMultidayRequest.current = { ...req, start_at: r.days[0]?.depart_at || req.start_at };
         rememberPlanned(routesOfDays(r.days), from);
+        learnZone(origin, r.days[0]?.start_tz);
         return r;
       });
     },

@@ -163,8 +163,9 @@ export function TripRouteMap({
   onAddOvernight?: AddOvernight;
   // ISO 8601 departure datetime from the planner form, for the check-in date on hotel Booking.com links. Empty falls back to today.
   departureAt?: string;
-  // The zone where this route ends, as the plan names it: the preview of an added stop says the arrival on that clock.
+  // The zone where this route starts: the check-in date is the day it is there at departure.
   departZone?: string;
+  // The zone where this route ends, as the plan names it: the preview of an added stop says the arrival on that clock.
   arriveZone?: string;
   // When provided, the charger popup gains a "Preview impact" button that fires a hypothetical replan and shows the deltas before the user commits.
   onPreviewStop?: PreviewStop;

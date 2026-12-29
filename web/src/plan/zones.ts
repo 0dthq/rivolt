@@ -75,7 +75,7 @@ export function wallMs(wall: string, zone: string | undefined): number {
 
 /**
  * Whose clock a departure in the form is on: the start's, or the viewer's own for a trip saved before the start's clock was kept (it goes on
- * meaning the moment it always did, until the person picks a time).
+ * meaning the moment it always did, until the person picks a time), and for "+1h" while the start's zone is not known: that is a moment.
  */
 export type DepartureClock = "start" | "yours";
 
@@ -91,10 +91,13 @@ export function departureWire(wall: string, clock: DepartureClock, startZone: st
   return at ? { at, ...(clock === "start" ? { local: wall } : {}) } : null;
 }
 
+/** A zone's short name at that moment ("PST"). */
+export const zoneShort = (ms: number, zone: string | undefined): string =>
+  new Intl.DateTimeFormat("en-US", { timeZone: knownZone(zone), timeZoneName: "short" }).formatToParts(ms).find((x) => x.type === "timeZoneName")?.value ?? "";
+
 /** The zone's short name when the form's departure needs one: the start's clock and the viewer's differ then. "" otherwise. */
 export function departureZoneName(wall: string, clock: DepartureClock, startZone: string | undefined): string {
   const at = departureMoment(wall, clock, startZone);
   if (!at || !knownZone(startZone) || sameClock(Date.parse(at), startZone, undefined)) return "";
-  const zone = clock === "start" ? startZone : undefined;
-  return new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "short" }).formatToParts(Date.parse(at)).find((x) => x.type === "timeZoneName")?.value ?? "";
+  return zoneShort(Date.parse(at), clock === "start" ? startZone : undefined);
 }

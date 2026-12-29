@@ -10,7 +10,7 @@ import { useLocation } from "react-router-dom";
 import { PlanTabPanel, PlanTabs, usePlanTab, type PlanTabSpec } from "../plan/PlanTabs";
 import { usePlanner } from "../plan/usePlanner";
 import { haversineMeters, nextDay, nextLocalOccurrence, planErrorCopy, relabelIfHome, type Selection } from "../plan/plannerHelpers";
-import { departureMoment, sameClock, wallOf, type DepartureClock } from "../plan/zones";
+import { departureMoment, sameClock, wallOf, zoneShort, type DepartureClock } from "../plan/zones";
 import { PlannerNetworks } from "../plan/PlannerNetworks";
 import { RouteBar } from "../plan/RouteBarPanel";
 import { countNonDefaultOptions, formatResultSummaryParts, geocodePlace, useRouteBarCollapse, EDIT_EVENT } from "../plan/routeBar";
@@ -764,8 +764,12 @@ export default function TripPlanPage() {
               onAddOvernight={pickOvernightNow}
               needsAdapter={needsAdapter}
               hasAdapter={hasAdapter}
-              // The plan's own start says the clock: another From picked since then does not move a plan on screen.
-              departureAt={departureMoment(departureAt, departureClock, displayPlan.start_tz ?? startZone)}
+              // A From picked since then on another clock does not move the plan on screen: it leaves when it was planned to.
+              departureAt={
+                displayPlan.depart_at && displayPlan.start_tz && startZone && startZone !== displayPlan.start_tz
+                  ? displayPlan.depart_at
+                  : departureMoment(departureAt, departureClock, displayPlan.start_tz ?? startZone)
+              }
               departZone={departureClock === "start" ? startZone : undefined}
               adviceLast={v2}
               afterItinerary={saveInCard ? <>{saveBarEl}{sendTripEl}</> : undefined}
@@ -1184,7 +1188,7 @@ function DeparturePicker({
   clock,
 }: {
   value: string;
-  onChange: (v: string) => void;
+  onChange: (v: string, clock?: DepartureClock) => void;
   zone?: string;
   named: string;
   clock: DepartureClock;
@@ -1195,23 +1199,25 @@ function DeparturePicker({
   // minute) until the person picks a date or a preset, or the picker is opened anew (a saved trip, another tab).
   const guessed = useRef("");
   // What a preset or a guessed date was worked out from: another start, on another clock, works it out again.
-  const worked = useRef<{ value: string; from: (zone?: string) => string } | null>(null);
-  const work = (from: (zone?: string) => string) => {
-    worked.current = { value: from(zone), from };
+  // `moment`: "+1h" is a moment, not a time read off a clock, so while the start's zone is not known it is kept on the viewer's.
+  const worked = useRef<{ value: string; from: (zone?: string) => string; moment: boolean } | null>(null);
+  const work = (from: (zone?: string) => string, moment = false) => {
+    worked.current = { value: from(zone), from, moment };
     return worked.current.value;
   };
+  const clockFor = (moment: boolean): DepartureClock => (moment && !zone ? "yours" : "start");
   useEffect(() => {
     const w = worked.current;
     if (!w || w.value !== value) return;
     const wasGuess = guessed.current === value;
-    const now = work(w.from);
+    const now = work(w.from, w.moment);
     if (wasGuess) guessed.current = now;
-    if (now !== value) onChange(now);
+    if (now !== value || clockFor(w.moment) !== clock) onChange(now, clockFor(w.moment));
     // Only the start's clock changing asks for this, not a value the person picks.
   }, [zone]); // eslint-disable-line react-hooks/exhaustive-deps
-  const choose = (v: string) => {
+  const choose = (v: string, clock?: DepartureClock) => {
     guessed.current = "";
-    onChange(v);
+    onChange(v, clock);
   };
   const setDate = (d: string) => {
     worked.current = null;
@@ -1225,13 +1231,14 @@ function DeparturePicker({
     guessed.current = work((z) => nextLocalOccurrence(t, new Date(), z));
     onChange(guessed.current);
   };
-  const presets: { label: string; build: () => string }[] = [
+  const presets: { label: string; build: () => string; moment?: boolean }[] = [
     {
       label: "+1h",
       build: () => {
         const at = Date.now() + 60 * 60 * 1000;
-        return work((z) => wallOf(at, z));
+        return work((z) => wallOf(at, z), true);
       },
+      moment: true,
     },
     {
       label: "Tomorrow 8am",
@@ -1247,7 +1254,7 @@ function DeparturePicker({
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-plan-when-picks={v2 ? "" : undefined}>
         <button type="button" aria-pressed={!value} data-plan-chip onClick={() => choose("")}>Now</button>
         {presets.map((p) => (
-          <button key={p.label} type="button" data-plan-chip onClick={() => choose(p.build())}>
+          <button key={p.label} type="button" data-plan-chip onClick={() => choose(p.build(), clockFor(!!p.moment))}>
             {p.label}
           </button>
         ))}
@@ -1787,7 +1794,7 @@ function OvernightList({
                   onChange={(e) => onChange(stop, { until: e.target.value || "08:00" })}
                   className={fieldCls}
                 />
-                {!sameClock(at, zoneOf(stop), undefined) && <span className="text-neutral-400">{o.campground ? "campground time" : "hotel time"}</span>}
+                {!sameClock(at, zoneOf(stop), undefined) && <span className="text-neutral-400">{o.campground ? "campground time" : "hotel time"} ({zoneShort(at, zoneOf(stop))})</span>}
               </label>
               <label className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
                 <span className="text-neutral-400">Hookup at the stop</span>

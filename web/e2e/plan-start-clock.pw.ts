@@ -35,8 +35,12 @@ async function open(browser: Browser, inputs: Saved, { width = 393, scheme = "da
   await page.route("**/api/trips/plan", (r) => {
     const req = r.request().postDataJSON() as Saved;
     plans.push(req);
+    // As the server reads it: the wall-clock time where the trip starts wins over the moment.
+    const denver = (req.waypoints as { longitude: number }[])[0].longitude === DENVER.lon;
+    const start_tz = denver ? "America/Denver" : "America/Chicago";
+    const depart_at = req.depart_local ? new Date(`${req.depart_local}:00${denver ? "-07:00" : "-06:00"}`).toISOString() : req.depart_at;
     const [first, ...rest] = DEMO_PLAN.Routes[0].Waypoints;
-    return r.fulfill({ json: { ...DEMO_PLAN, start_tz: "America/Denver", destination_tz: "America/Chicago", Routes: [{ ...DEMO_PLAN.Routes[0], Waypoints: [{ ...first, DepartureTimeUTC: "2026-11-18T15:00:00Z" }, ...rest] }] } });
+    return r.fulfill({ json: { ...DEMO_PLAN, start_tz, depart_at, destination_tz: "America/Chicago", Routes: [{ ...DEMO_PLAN.Routes[0], Waypoints: [{ ...first, DepartureTimeUTC: "2026-11-18T15:00:00Z" }, ...rest] }] } });
   });
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
@@ -106,10 +110,55 @@ test("when the zone is not known, the server still gets the time as picked · ip
   await page.context().close();
 });
 
+test("\"+1h\" is an hour from now also when the zone is not known, and a save then names the plan's moment · iphone", async ({ browser }) => {
+  const { page, plans, saves } = await open(browser, {}, { zones: false });
+  await page.getByRole("button", { name: "+1h", exact: true }).click();
+  await plan(page);
+  await expect.poll(() => plans.length).toBe(1);
+  expect(plans[0].depart_at).toBe("2026-11-17T19:42:00.000Z");
+  expect(plans[0]).not.toHaveProperty("depart_local");
+  // The plan named its start's zone: the form is on that clock now, at the same moment.
+  await expect(whose(page)).toHaveText("start's time (MST)");
+  await page.getByRole("tab", { name: "Saved" }).click();
+  await page.getByPlaceholder(/^(Update|Save current)/).fill("West");
+  await page.getByRole("button", { name: /^(Save|Update|Save as new)$/ }).first().click();
+  await expect.poll(() => saves.length).toBe(1);
+  expect(saves[0].inputs).toMatchObject({ departure_at: "2026-11-17T13:42", departure_local: "2026-11-17T12:42", departure_tz: "America/Denver" });
+  await page.context().close();
+});
+
+for (const preset of ["+1h", "Tomorrow 8am"]) {
+  test(`another start picked after planning does not move the plan on screen, ${preset} · iphone`, async ({ browser }) => {
+    const { page, plans } = await open(browser, {});
+    await page.getByRole("button", { name: preset, exact: true }).click();
+    await plan(page);
+    const first = page.locator("[data-plan-timeline] li").first();
+    await expect(first).toContainText(/[AP]M MST depart/);
+    const before = (await first.textContent())!.match(/\d+:\d+ [AP]M MST depart/)![0];
+    if (await page.getByRole("button", { name: /swap/i }).isHidden()) await page.locator("[data-plan-edit]").click();
+    await page.getByRole("button", { name: /swap/i }).click();
+    await expect(whose(page)).toHaveCount(0);
+    // On a phone the form covers the plan while it is open, so read what the plan holds, not what is in view.
+    await expect(first).toContainText(before);
+    expect(plans).toHaveLength(1);
+    await page.context().close();
+  });
+}
+
+test("the demo never asks for a zone: it answers no such request", async ({ page }) => {
+  await stubApi(page, { demo: true, signedIn: false });
+  const asked: string[] = [];
+  page.on("request", (r) => void (/\/api\/trips\/zones/.test(r.url()) && asked.push(r.url())));
+  await page.goto("/demo/trips/plan");
+  await page.getByTestId("demo-presets").getByRole("button").first().click();
+  await expect(page.getByText(/Sample plan/).first()).toBeVisible();
+  expect(asked).toEqual([]);
+});
+
 test("a night's leave time says it is the hotel's only on another clock · iphone", async ({ browser }) => {
   const night = (stop: typeof VEGAS) => ({ extra_stops: [stop], overnight_flags: [true], overnight_settings: [{ lat: stop.lat, lon: stop.lon, until: "07:30", l2_kw: 7, max_soc_pct: 80 }] });
   const away = await open(browser, night(VEGAS));
-  await expect(away.page.locator("[data-overnight-stop]")).toContainText("hotel time");
+  await expect(away.page.locator("[data-overnight-stop]")).toContainText("hotel time (PST)");
   await away.page.locator("[data-overnight-stop]").scrollIntoViewIfNeeded();
   await away.page.screenshot({ path: path.join(SHOTS, "plan-start-clock-night.png") });
   await away.page.context().close();
