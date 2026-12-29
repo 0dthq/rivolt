@@ -252,9 +252,8 @@ overnight, opt in once per device:
    permission prompt.
 3. Click **Send test** to verify the channel end-to-end.
 4. Toggle the events you care about:
-   - **Charging session completes** — fires when a session ends.
+   - **Charge finished** — fires when a session ends, if its cost is known.
    - **Plug-in reminder** *(planned)*.
-   - **Anomaly detected** *(planned)*.
 
 iOS Safari requires the site to be **added to the home screen**
 before push works (Share → Add to Home Screen).

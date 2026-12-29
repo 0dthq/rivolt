@@ -81,8 +81,8 @@ for (const v of [
     await expect.poll(() => optins.at(-1)).toEqual({ endpoint: "https://push.test/device-1", on_plug_in_reminder: true });
     await expect.poll(() => puts.at(-1)).toEqual({ timezone: "America/Chicago" });
     // A re-save of the other switches sends all five and cannot turn the reminder on by itself.
-    await page.getByRole("checkbox", { name: "Software updates" }).uncheck();
-    await expect.poll(() => subscribes.at(-1)).toMatchObject({ on_software_update: false });
+    await page.getByRole("checkbox", { name: /Charge finished/ }).uncheck();
+    await expect.poll(() => subscribes.at(-1)).toMatchObject({ on_charging_done: false });
     expect(Object.keys(subscribes.at(-1)!).sort()).toEqual(["on_anomaly", "on_charging_done", "on_milestones", "on_plug_in_reminder", "on_software_update"]);
     // No home place saved: say where the reminder fires.
     await expect(page.locator("[data-plug-reminder]")).toContainText("Set your home place in Settings → Places first");

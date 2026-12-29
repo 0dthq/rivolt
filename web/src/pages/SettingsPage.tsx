@@ -1864,8 +1864,8 @@ export function NotificationsPanel() {
   return (
     <div className="space-y-4 max-w-2xl">
       <p className="text-sm text-neutral-400">
-        Receive a notification on this device when an event fires (charging
-        done, plug-in reminder, vehicle anomaly). Each device subscribes
+        Receive a notification on this device when an event fires (a finished
+        charge and its cost, plug-in reminder). Each device subscribes
         independently — enable here on every browser / phone you want pinged.
       </p>
 
@@ -1894,9 +1894,7 @@ export function NotificationsPanel() {
         <legend className="px-1 text-xs text-neutral-500">Notify me when… (on this device)</legend>
         {(
           [
-            ["on_charging_done", "Charging session completes", ""],
-            ["on_software_update", "Software updates", ""],
-            ["on_anomaly", "An anomaly is detected", ""],
+            ["on_charging_done", "Charge finished", "What a charge cost, when it finishes. Nothing is sent if Rivolt has no price for it."],
             ["on_plug_in_reminder", "Plug-in reminder", "One notification in the evening if the truck is parked at home, unplugged, and below the level you set."],
             ["on_milestones", "Milestones", "A notification when you pass one, like your first 1,000 miles or your 100th charge. Off until you turn it on."],
             ["on_left_open", "Left open", "A notification if a door, the frunk, the liftgate, the tailgate or the tonneau stays open for 15 minutes after the truck is parked and left. Not windows. It can be missed if the truck is offline, so never count on it to tell you the truck is closed. Off until you turn it on."],
