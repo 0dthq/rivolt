@@ -190,7 +190,9 @@ enum TripPlanLogic {
     static func multidayRequest(vehicleID: String?, startingSoc: Double?, packKwh: Double?, startAt: Date, startLocal: String? = nil,
                                 origin: (lat: Double, lon: Double), destination: (lat: Double, lon: Double),
                                 stay: OvernightCandidates.Candidate, morningCharger: OvernightCandidates.FastCharger? = nil,
-                                vias: [PlanVia] = [], timeZone: TimeZone = .current, target: Double = arrivalTargetPercent) -> TripMultidayRequest {
+                                vias: [PlanVia] = [], timeZone: TimeZone = .current, target: Double = arrivalTargetPercent,
+                                settings: SavedTripLogic.Settings = .init(), saved: SavedTripLogic.Night? = nil) -> TripMultidayRequest {
+        let rest = saved ?? SavedTripLogic.Night(stay)
         // A stay with no charger of its own starts the next day at a fast charger, planned as that day's first stop.
         let morning = morningCharger.flatMap { c in c.lat.flatMap { la in c.lon.map { TripPoint(lat: la, lon: $0, label: c.name, entityId: c.entityId) } } }
         let night = nightIndex(vias, origin: origin, stay: (stay.lat, stay.lon), destination: destination)
@@ -198,13 +200,13 @@ enum TripPlanLogic {
         func some(_ p: [TripPoint]) -> [TripPoint]? { p.isEmpty ? nil : p }
         return TripMultidayRequest(
             vehicleId: vehicleID, startingSoc: startingSoc, packKwh: packKwh, startAt: rfc3339(startAt), startLocal: startLocal, tz: timeZone.identifier,
-            targetArrivalSocPercent: target, origin: TripPoint(lat: origin.lat, lon: origin.lon),
+            driveMode: settings.driveMode, hasAdapter: settings.hasAdapter, routePreferences: settings.avoid, targetArrivalSocPercent: target, origin: TripPoint(lat: origin.lat, lon: origin.lon),
             days: [
                 TripDayRequest(vias: some(Array(points[..<night])), end: TripPoint(lat: stay.lat, lon: stay.lon, label: stay.name), targetArrivalSocPct: target,
-                               overnight: .init(l2Kw: stay.l2Kw ?? 0, until: "08:00", maxSocPct: 80, name: stay.name)),
+                               overnight: .init(l2Kw: rest.l2Kw, until: rest.until, maxSocPct: rest.maxSoc, name: stay.name, hookup: rest.hookup)),
                 TripDayRequest(vias: some((morning.map { [$0] } ?? []) + points[night...]), end: TripPoint(lat: destination.lat, lon: destination.lon), targetArrivalSocPct: target),
             ],
-            maxOvernightSocPct: 80)
+            maxOvernightSocPct: rest.maxSoc)
     }
 
     /// "Leave 8:43 AM · arrive 5:10 PM at about 18%" for one day. The day leaves on the clock of `departZone` and arrives on the
@@ -386,14 +388,14 @@ enum TripPlanLogic {
     /// The request for a trip: the truck's charge only when the person set one, the departure only when it is not now.
     static func request(vehicleID: String?, origin: (lat: Double, lon: Double), destination: (lat: Double, lon: Double),
                         startingSoc: Double?, departAt: Date?, departLocal: String? = nil, packKwh: Double?, target: Double = arrivalTargetPercent,
-                        vias: [PlanVia] = []) -> TripPlanRequest {
+                        vias: [PlanVia] = [], settings: SavedTripLogic.Settings = .init()) -> TripPlanRequest {
         // The person's own stops go between the two ends, as waypoints the route passes through.
         let between = vias.map { TripPlanWaypoint(latitude: $0.lat, longitude: $0.lon, waypointType: "waypoint", entityId: $0.entityID) }
         return TripPlanRequest(
             vehicleId: vehicleID, startingSoc: startingSoc, originBearing: 0, departAt: departAt.map(rfc3339), departLocal: departLocal,
             waypoints: [TripPlanWaypoint(latitude: origin.lat, longitude: origin.lon, waypointType: "origin")] + between
                 + [TripPlanWaypoint(latitude: destination.lat, longitude: destination.lon, waypointType: "destination")],
-            targetArrivalSocPercent: target, packKwh: packKwh)
+            targetArrivalSocPercent: target, driveMode: settings.driveMode, hasAdapter: settings.hasAdapter, routePreferences: settings.avoid, packKwh: packKwh)
     }
 
     /// How many of the stops, kept in their order, come before the night at `stay`: the split that makes the whole way shortest.
@@ -416,9 +418,9 @@ enum TripPlanLogic {
         return vias.sorted { index($0) < index($1) }
     }
 
-    /// The stops with one moved a place earlier (-1) or later (1); nil at the ends or when it is not there.
-    static func moved(_ vias: [PlanVia], id: String, by step: Int) -> [PlanVia]? {
-        guard let i = vias.firstIndex(where: { $0.id == id }), step == -1 || step == 1 else { return nil }
+    /// The stops with the one at `i` moved a place earlier (-1) or later (1); nil at the ends or when it is not there.
+    static func moved(_ vias: [PlanVia], at i: Int, by step: Int) -> [PlanVia]? {
+        guard vias.indices.contains(i), step == -1 || step == 1 else { return nil }
         let j = i + step
         guard vias.indices.contains(j) else { return nil }
         var out = vias

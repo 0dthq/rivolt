@@ -19,12 +19,12 @@ final class SavedStopsUITests: XCTestCase {
         add(a)
     }
 
-    private func launched(_ appearance: String) -> XCUIApplication {
+    private func launched(_ appearance: String, _ more: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
                                                           here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
-        app.launchArguments += ["-uitest-saved-stops", "-rivolt.appearance", appearance]
+        app.launchArguments += ["-uitest-saved-stops", "-rivolt.appearance", appearance] + more
         app.launch()
         let tab = app.buttons["Plan"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 20))
@@ -41,6 +41,8 @@ final class SavedStopsUITests: XCTestCase {
 
     /// Opens a saved trip and goes to the page with everything on it.
     private func open(_ name: String, in app: XCUIApplication) {
+        // A plan that arrives goes back to the map; the list is on the page behind Edit.
+        if !app.buttons[name].firstMatch.exists, app.buttons["Edit"].firstMatch.exists { edit(app) }
         reach(app.buttons[name].firstMatch, in: app, name)
         app.buttons[name].firstMatch.tap()
         edit(app)
@@ -53,19 +55,61 @@ final class SavedStopsUITests: XCTestCase {
         reach(app.buttons["Plan the trip"].firstMatch, in: app, "the form's Plan button")
         app.buttons["Plan the trip"].firstMatch.tap()
         edit(app)
+        let night = app.buttons["Back to one day"].firstMatch, fewer = app.buttons["Update without it"].firstMatch
+        /// Taps Update, which asks, and says no: nothing is saved.
+        func refuse(_ picture: String) {
+            let update = app.buttons["Update \u{201C}\(name)\u{201D}"].firstMatch
+            reach(update, in: app, "Update")
+            update.tap()
+            XCTAssertTrue(fewer.waitForExistence(timeout: 10), "a night would go: asked first")
+            shot(app, "\(picture)-\(appearance)")
+            let cancel = app.buttons["Cancel"].firstMatch
+            if cancel.exists { cancel.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap() }
+            XCTAssertTrue(fewer.waitForNonExistence(timeout: 10))
+            XCTAssertFalse(app.staticTexts["Saved as \u{201C}\(name)\u{201D}."].exists)
+        }
+        refuse("saved-night-asked")
+        open(name, in: app)
+        XCTAssertTrue(night.exists, "planned again: the saved trip still has its night")
+        reach(night, in: app, "Back to one day")
+        shot(app, "saved-night-kept-\(appearance)")
+        night.tap()
+        XCTAssertTrue(night.waitForNonExistence(timeout: 10), "the plan of the whole way in one day is on screen")
+        refuse("saved-night-one-day")
+        open(name, in: app)
+        XCTAssertTrue(night.exists, "back to one day: the saved trip still has its night")
+        // Said yes: it is saved without.
+        reach(night, in: app, "Back to one day")
+        night.tap()
         let update = app.buttons["Update \u{201C}\(name)\u{201D}"].firstMatch
         reach(update, in: app, "Update")
         update.tap()
-        XCTAssertTrue(app.buttons["Update with fewer nights"].firstMatch.waitForExistence(timeout: 10), "a night would go: asked first")
-        shot(app, "saved-night-asked-\(appearance)")
-        let cancel = app.buttons["Cancel"].firstMatch
-        if cancel.exists { cancel.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap() }
-        XCTAssertTrue(app.buttons["Update with fewer nights"].firstMatch.waitForNonExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["Saved as \u{201C}\(name)\u{201D}."].exists)
+        XCTAssertTrue(fewer.waitForExistence(timeout: 10))
+        fewer.tap()
+        XCTAssertTrue(app.staticTexts["Saved as \u{201C}\(name)\u{201D}."].waitForExistence(timeout: 10))
         open(name, in: app)
-        XCTAssertTrue(app.buttons["Back to one day"].firstMatch.exists, "the saved trip still has its night")
-        reach(app.buttons["Back to one day"].firstMatch, in: app, "Back to one day")
-        shot(app, "saved-night-kept-\(appearance)")
+        XCTAssertFalse(night.exists)
+    }
+
+    /// A form that was changed is planned again before anything is saved.
+    func testAChangedFormIsPlannedAgainBeforeItIsSaved() {
+        let app = launched("dark"), said = app.staticTexts["The trip was changed after this plan was made. Plan it again to save it."]
+        open("Seattle to Spokane", in: app)
+        let update = app.buttons["Update \u{201C}Seattle to Spokane\u{201D}"].firstMatch, more = app.steppers.firstMatch.buttons["Increment"].firstMatch
+        XCTAssertTrue(update.isEnabled)
+        XCTAssertFalse(said.exists)
+        reach(more, in: app, "the arrival battery's plus")
+        more.tap()
+        reach(said, in: app, "said beside Update")
+        XCTAssertFalse(update.isEnabled)
+        shot(app, "saved-plan-again-dark")
+        reach(app.buttons["Plan the trip"].firstMatch, in: app, "the form's Plan button")
+        app.buttons["Plan the trip"].firstMatch.tap()
+        edit(app)
+        XCTAssertFalse(said.exists)
+        reach(update, in: app, "Update")
+        update.tap()
+        XCTAssertTrue(app.staticTexts["Saved as \u{201C}Seattle to Spokane\u{201D}."].waitForExistence(timeout: 10))
     }
 
     private func walk(_ appearance: String) {
@@ -87,6 +131,36 @@ final class SavedStopsUITests: XCTestCase {
         XCTAssertFalse(stop.exists, "another trip opens without it")
         open("Seattle to Spokane", in: app)
         XCTAssertTrue(stop.exists, "and it was saved with the trip")
+    }
+
+    func testASaveThatIsStillRunningLeavesTheNextTripAlone() {
+        let app = launched("dark", ["-uitest-slow"])
+        open("Seattle to Spokane", in: app)
+        let first = app.buttons["Update \u{201C}Seattle to Spokane\u{201D}"].firstMatch
+        reach(first, in: app, "Update")
+        first.tap()
+        open("Two days to Spokane", in: app)
+        XCTAssertTrue(app.staticTexts["Saved as \u{201C}Seattle to Spokane\u{201D}."].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Update \u{201C}Two days to Spokane\u{201D}"].firstMatch.exists, "Update is about the trip on screen")
+        XCTAssertFalse(first.exists)
+        reach(app.buttons["Update \u{201C}Two days to Spokane\u{201D}"].firstMatch, in: app, "Update")
+        shot(app, "saved-other-trip-dark")
+    }
+
+    func testAStopCannotGoWhileANightIsPlanned() {
+        let app = launched("dark", ["-uitest-slow"])
+        open("Long way to Spokane", in: app)
+        let remove = app.buttons["Remove Example Diner from the route"].firstMatch, sleep = app.buttons["Find a place to sleep"].firstMatch
+        XCTAssertTrue(remove.isEnabled)
+        reach(sleep, in: app, "Find a place to sleep")
+        sleep.tap()
+        let stay = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Example Hotel")).firstMatch
+        reach(stay, in: app, "a stay")
+        stay.tap()
+        XCTAssertTrue(app.staticTexts["Asking the planner\u{2026}"].waitForExistence(timeout: 5))
+        XCTAssertTrue(remove.exists)
+        XCTAssertFalse(remove.isEnabled, "not while the night is planned")
+        XCTAssertTrue(app.buttons["Back to one day"].firstMatch.waitForExistence(timeout: 20))
     }
 
     override func setUp() { continueAfterFailure = true }

@@ -88,34 +88,100 @@ enum SavedTripLogic {
         return f.string(from: date)
     }
 
+    /// What a saved trip says about the drive and this app has no control for: kept, and planned with.
+    struct Settings: Equatable {
+        var driveMode: String?
+        var hasAdapter: Bool?
+        var avoid: RoutePreferences?
+
+        init(_ inputs: [String: JSONValue] = [:]) {
+            if case .string(let m)? = inputs["drive_mode"], m == "EVERYDAY" || m == "DISTANCE" { driveMode = m }
+            if case .bool(let a)? = inputs["has_adapter"] { hasAdapter = a }
+            if case .object(let p)? = inputs["route_preferences"] {
+                let r = RoutePreferences(avoidTolls: p["avoid_tolls"] == .bool(true), avoidFerries: p["avoid_ferries"] == .bool(true), avoidHighways: p["avoid_highways"] == .bool(true))
+                if r.avoidTolls || r.avoidFerries || r.avoidHighways { avoid = r }
+            }
+        }
+    }
+
+    /// How the truck spends a night: this app's own values, or those saved for that place.
+    struct Night: Equatable {
+        var until = "08:00"
+        var l2Kw = 0.0
+        var maxSoc = 80.0
+        var hookup: String?
+        /// The saved entry, whole.
+        var entry: JSONValue?
+        /// "(leaving 06:30, charging to 95%)", for a night that isn't as this app sets one.
+        var words: String {
+            let parts = [until == "08:00" ? nil : "leaving \(until)", maxSoc == 80 ? nil : "charging to \(Int(maxSoc.rounded()))%"].compactMap { $0 }
+            return parts.isEmpty ? "" : " (\(parts.joined(separator: ", ")))"
+        }
+
+        init(_ stay: OvernightCandidates.Candidate) { l2Kw = stay.l2Kw ?? 0 }
+
+        /// The night a trip was saved with at the same place; nil when it had none there.
+        init?(savedIn inputs: [String: JSONValue], at stay: OvernightCandidates.Candidate) {
+            func here(_ v: JSONValue) -> [String: JSONValue]? { SavedTripLogic.isAt(v, stay.lat, stay.lon) }
+            var o: [String: JSONValue]
+            if case .array(let nights)? = inputs["overnight_settings"], let i = nights.firstIndex(where: { here($0) != nil }) {
+                entry = nights[i]
+                o = here(nights[i]) ?? [:]
+            } else if case .array(let stops)? = inputs["extra_stops"], case .array(let flags)? = inputs["overnight_flags"],
+                      zip(stops, flags).contains(where: { here($0) != nil && $1 == .bool(true) }) {
+                o = ["until": "overnight_departure_local", "l2_kw": "overnight_l2_kw", "max_soc_pct": "max_overnight_soc_pct"].compactMapValues { inputs[$0] }
+            } else { return nil }
+            l2Kw = stay.l2Kw ?? 0
+            if case .string(let u)? = o["until"], !u.isEmpty { until = u }
+            if case .number(let k)? = o["l2_kw"] { l2Kw = k }
+            if case .number(let m)? = o["max_soc_pct"] { maxSoc = m }
+            if case .string(let h)? = o["hookup"], !h.isEmpty { hookup = h }
+        }
+    }
+
+    /// The saved place `v` when it is at that spot.
+    private static func isAt(_ v: JSONValue, _ lat: Double, _ lon: Double) -> [String: JSONValue]? {
+        guard case .object(let o) = v, case .number(let la)? = o["lat"], case .number(let lo)? = o["lon"], abs(la - lat) < 1e-6, abs(lo - lon) < 1e-6 else { return nil }
+        return o
+    }
+
     /// The inputs of a trip. The truck's own charge is left empty (a re-plan reads it live, as the web's does); a charge the person
     /// typed is kept. `departure_at` is on the phone's clock, as every version reads it; `departure_local` and `departure_tz` say the same
     /// moment on the clock where the trip starts.
     static func inputs(origin: (lat: Double, lon: Double, label: String), destination: (lat: Double, lon: Double, label: String),
                        vias: [PlanVia] = [], stay: OvernightCandidates.Candidate?, startingSoc: Double?, departure: TripDeparture?, timeZone: TimeZone = .current,
-                       target: Double = TripPlanLogic.arrivalTargetPercent) -> JSONValue {
+                       target: Double = TripPlanLogic.arrivalTargetPercent, base: [String: JSONValue] = [:]) -> JSONValue {
+        // A place the trip was saved with keeps all it was saved with.
+        var before = [base["origin"], base["destination"]].compactMap { $0 }
+        if case .array(let s)? = base["extra_stops"] { before += s }
+        func point(_ lat: Double, _ lon: Double, _ label: String) -> JSONValue {
+            before.first { isAt($0, lat, lon) != nil } ?? Self.point(lat, lon, label)
+        }
         var stops = vias.map { point($0.lat, $0.lon, $0.name) }, flags = vias.map { _ in JSONValue.bool(false) }
         if let stay {
             let night = TripPlanLogic.nightIndex(vias, origin: (origin.lat, origin.lon), stay: (stay.lat, stay.lon), destination: (destination.lat, destination.lon))
             stops.insert(point(stay.lat, stay.lon, stay.name), at: night)
             flags.insert(.bool(true), at: night)
         }
-        var o: [String: JSONValue] = [
+        var o = base
+        for k in ["overnight_flags", "max_overnight_soc_pct", "overnight_l2_kw", "overnight_departure_local", "overnight_settings", "departure_local", "departure_tz"] { o[k] = nil }
+        o.merge([
             "origin": point(origin.lat, origin.lon, origin.label),
             "destination": point(destination.lat, destination.lon, destination.label),
             "extra_stops": .array(stops),
-            "target_soc": .string(String(Int(target.rounded()))),
-            "starting_soc": .string(startingSoc.map { String(Int($0.rounded())) } ?? ""),
-        ]
+        ]) { $1 }
+        // Written only when it says something else than what was saved.
+        if o["target_soc"] == nil || (self.target(base) ?? TripPlanLogic.arrivalTargetPercent) != target { o["target_soc"] = .string(String(Int(target.rounded()))) }
+        if o["starting_soc"] == nil || percent(base["starting_soc"]) != startingSoc { o["starting_soc"] = .string(startingSoc.map { String(Int($0.rounded())) } ?? "") }
         o.merge(departureInputs(departure, timeZone: timeZone)) { $1 }
         if let stay {
-            let kw = stay.l2Kw ?? 0
+            let night = Night(savedIn: base, at: stay) ?? Night(stay)
             o["overnight_flags"] = .array(flags)
-            o["max_overnight_soc_pct"] = .number(80)
-            o["overnight_l2_kw"] = .number(kw)
-            o["overnight_departure_local"] = .string("08:00")
-            o["overnight_settings"] = .array([.object([
-                "lat": .number(stay.lat), "lon": .number(stay.lon), "until": .string("08:00"), "l2_kw": .number(kw), "max_soc_pct": .number(80),
+            o["max_overnight_soc_pct"] = .number(night.maxSoc)
+            o["overnight_l2_kw"] = .number(night.l2Kw)
+            o["overnight_departure_local"] = .string(night.until)
+            o["overnight_settings"] = .array([night.entry ?? .object([
+                "lat": .number(stay.lat), "lon": .number(stay.lon), "until": .string(night.until), "l2_kw": .number(night.l2Kw), "max_soc_pct": .number(night.maxSoc),
             ])])
         }
         return .object(o)
@@ -141,6 +207,7 @@ enum SavedTripLogic {
     /// The plan to keep: a two-day trip as the web keeps one (the days and totals as the planner answered), else the single plan as it came.
     static func planBlob(plan: TripPlan?, multiday: TripMultiday?) -> JSONValue? {
         if let raw = multiday?.raw, case .object(let o) = raw, let days = o["days"] {
+            if o["kind"] == .string("multiday") { return raw } // saved before: whole, with what this app does not read
             var out: [String: JSONValue] = ["kind": .string("multiday"), "days": days]
             for k in ["total", "simulated", "far_future"] { if let v = o[k] { out[k] = v } }
             return .object(out)
@@ -148,20 +215,61 @@ enum SavedTripLogic {
         return plan?.raw
     }
 
-    /// What to ask before a saved trip is written over by one with fewer nights or days; nil when none of them would go.
-    static func nightsLost(_ saved: SavedTrip, inputs: JSONValue?, plan: JSONValue?) -> String? {
-        func flagged(_ v: JSONValue?) -> Int {
-            guard case .object(let o)? = v, case .array(let flags)? = o["overnight_flags"] else { return 0 }
-            return flags.filter { $0 == .bool(true) }.count
+    /// What `saved` has that would be gone with `inputs` and `plan` written over it, by name: its stops, its nights, and how a night was set. A stop
+    /// that was moved keeps its name and is not gone.
+    static func losses(_ saved: SavedTrip, inputs: JSONValue?, plan: JSONValue?) -> [String] {
+        struct Place { var name: String; var lat: Double; var lon: Double }
+        func read(_ inputs: JSONValue?, _ plan: JSONValue?) -> (inputs: [String: JSONValue], stops: [Place], nights: [Place], days: Int) {
+            guard case .object(let o)? = inputs else { return ([:], [], [], 0) }
+            var flags: [JSONValue] = [], stops: [Place] = [], nights: [Place] = [], days = 0
+            if case .array(let f)? = o["overnight_flags"] { flags = f }
+            if case .array(let all)? = o["extra_stops"] {
+                for (i, s) in all.enumerated() {
+                    guard let p = place(s) else { continue }
+                    let at = Place(name: p.name, lat: p.latitude, lon: p.longitude)
+                    if flags.indices.contains(i), flags[i] == .bool(true) { nights.append(at) } else { stops.append(at) }
+                }
+            }
+            if let trip = plan?.decoded(TripMultiday.self) {
+                days = trip.days.count
+                // A trip whose inputs do not say where its nights are.
+                if nights.isEmpty {
+                    nights = trip.days.filter { $0.overnight != nil }.map {
+                        Place(name: $0.overnight?.name ?? $0.end?.label ?? "the stay", lat: $0.end?.latitude ?? .nan, lon: $0.end?.longitude ?? .nan)
+                    }
+                }
+            }
+            return (o, stops, nights, days)
         }
-        func planned(_ v: JSONValue?) -> Int {
-            guard case .object(let o)? = v, case .array(let days)? = o["days"] else { return 0 }
-            return max(days.count - 1, 0)
+        /// Those of `had` with no match of their own in `has`.
+        func gone(_ had: [Place], _ has: [Place]) -> [Place] {
+            var left = has
+            let away = had.filter { p in
+                guard let i = left.firstIndex(where: { abs($0.lat - p.lat) < 1e-6 && abs($0.lon - p.lon) < 1e-6 }) else { return true }
+                left.remove(at: i)
+                return false
+            }
+            return away.filter { p in
+                guard let i = left.firstIndex(where: { $0.name == p.name }) else { return true }
+                left.remove(at: i)
+                return false
+            }
         }
-        let had = (flagged(saved.inputs), planned(saved.plan)), has = (flagged(inputs), planned(plan))
-        guard has.0 < had.0 || has.1 < had.1 else { return nil }
-        let was = max(had.0, had.1), now = min(has.0, has.1)
-        return "It is saved with \(was) \(was == 1 ? "night" : "nights"). The plan on screen has \(now == 0 ? "none" : "\(now)"). To keep \(was == 1 ? "it" : "them"), save this plan as a new trip."
+        func night(_ p: Place, _ inputs: [String: JSONValue]) -> Night? { Night(savedIn: inputs, at: .init(name: p.name, lat: p.lat, lon: p.lon)) }
+        let had = read(saved.inputs, saved.plan), has = read(inputs, plan)
+        // Days that couldn't be planned take their nights with them.
+        let slept = Array(has.nights.prefix(max(has.days - 1, 0))), away = gone(had.nights, slept)
+        var out = away.map { "the night at \($0.name)\(night($0, had.inputs)?.words ?? "")" }
+        for p in had.nights where !away.contains(where: { $0.lat == p.lat && $0.lon == p.lon }) {
+            guard let a = night(p, had.inputs), let b = slept.first(where: { $0.name == p.name }).flatMap({ night($0, has.inputs) }) else { continue }
+            if (a.until, a.maxSoc, a.hookup) != (b.until, b.maxSoc, b.hookup) { out.append("the settings of the night at \(p.name)\(a.words)") }
+        }
+        return out + gone(had.stops, has.stops).map(\.name)
+    }
+
+    /// The question before a saved trip is written over with something of it gone.
+    static func lossWords(_ losses: [String]) -> String {
+        "It is saved with \(losses.formatted(.list(type: .and))), which the plan on screen doesn't have. To keep \(losses.count == 1 ? "it" : "them"), save this plan as a new trip."
     }
 
     /// What a saved trip opens as. Nil when its inputs or plan do not read (a trip from somewhere else): it is then shown by name only.
@@ -175,6 +283,8 @@ enum SavedTripLogic {
         var vias: [PlanVia] = []
         /// The saved inputs, whole.
         var inputs: [String: JSONValue] = [:]
+        /// The charge to start with, when the person typed one.
+        var startingSoc: Double?
         /// The arrival target it was planned with (the saved `target_soc`), when it has one.
         var target: Double?
         /// When it was saved to leave; nil for "now".
@@ -189,10 +299,10 @@ enum SavedTripLogic {
             if let day = trip.days.first(where: { $0.overnight != nil }), let la = day.end?.latitude, let lo = day.end?.longitude {
                 stay = .init(name: day.overnight?.name ?? day.end?.label ?? "Stay", lat: la, lon: lo, l2Kw: day.overnight?.l2Kw)
             }
-            return Restored(origin: o, destination: d, plan: first, multiday: trip, stay: stay, vias: vias(inputs), inputs: inputs, target: target(inputs), departure: departure(inputs))
+            return Restored(origin: o, destination: d, plan: first, multiday: trip, stay: stay, vias: vias(inputs), inputs: inputs, startingSoc: percent(inputs["starting_soc"]), target: target(inputs), departure: departure(inputs))
         }
         guard let plan = blob.decoded(TripPlan.self), plan.best != nil else { return nil }
-        return Restored(origin: o, destination: d, plan: plan, multiday: nil, stay: nil, vias: vias(inputs), inputs: inputs, target: target(inputs), departure: departure(inputs))
+        return Restored(origin: o, destination: d, plan: plan, multiday: nil, stay: nil, vias: vias(inputs), inputs: inputs, startingSoc: percent(inputs["starting_soc"]), target: target(inputs), departure: departure(inputs))
     }
 
     /// The saved stops that are not a night.
@@ -215,6 +325,12 @@ enum SavedTripLogic {
             if let at = TripDeparture.moment(local, in: zone ?? phone) { return TripDeparture(at: at, zone: zone, picked: true) }
         }
         return text("departure_at").flatMap { TripDeparture.moment($0, in: phone) }.map { TripDeparture(at: $0) }
+    }
+
+    /// A saved charge, "77" or 77.
+    private static func percent(_ v: JSONValue?) -> Double? {
+        let n: Double? = switch v { case .string(let s)?: Double(s); case .number(let d)?: d; default: nil }
+        return n.flatMap { $0 > 0 && $0 <= 100 ? $0 : nil }
     }
 
     /// The saved arrival target (a string like "20"), inside the server's range; nil when absent or unreadable.

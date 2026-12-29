@@ -1,0 +1,72 @@
+import Foundation
+
+/// Everything a trip is planned from, complete: what the form asked for, the stops, and what the trip was saved with.
+struct TripInputs: Equatable {
+    struct Point: Equatable {
+        var lat: Double
+        var lon: Double
+    }
+
+    /// The place picked to start from; nil: the truck, at `start`.
+    var origin: PlaceMatch?
+    /// nil until it is known where the truck is.
+    var start: Point?
+    var destination: PlaceMatch
+    /// The charge the person typed; nil: the truck's own.
+    var soc: Double?
+    var target = TripPlanLogic.arrivalTargetPercent
+    /// nil for "now"; `leaving` is then the moment it was planned.
+    var departure: TripDeparture?
+    var leaving = Date()
+    /// The places the route passes through, its nights not among them.
+    var vias: [PlanVia] = []
+    /// The stops are in an order of their own (the person's, or a saved trip's), not by where they fall along the road.
+    var customOrder = false
+    /// The saved inputs, whole. What this app has no control for is planned with and saved again from here.
+    var kept: [String: JSONValue] = [:]
+
+    var end: Point { Point(lat: destination.latitude, lon: destination.longitude) }
+}
+
+/// The trip on screen, as one value: the saved trip it is, the inputs, and the plan made from exactly those inputs. It is only ever replaced
+/// in one step, so a plan is never next to the stops, the night or the id of another trip.
+struct ShownTrip: Equatable {
+    struct Night: Equatable {
+        var stay: OvernightCandidates.Candidate?
+        var days: TripMultiday
+    }
+
+    struct Answer: Equatable {
+        var plan: TripPlan
+        var night: Night?
+        /// `plan` is only the first day of a trip opened with its nights, not a plan of the whole way.
+        var planIsFirstDay = false
+        /// Nothing was planned since the trip was opened: it is saved back as it came.
+        var asSaved = false
+    }
+
+    /// Another trip has another id; planning this one again, or saving it, keeps it.
+    var id = UUID()
+    /// The trip as the server has it; nil: it isn't saved.
+    var saved: SavedTrip?
+    var inputs: TripInputs?
+    /// nil while there is no plan made from `inputs`.
+    var answer: Answer?
+
+    /// What to save; nil until there is a plan and a place to leave from.
+    var savedInputs: JSONValue? {
+        guard let inputs, let answer, let start = inputs.start else { return nil }
+        if answer.asSaved { return SavedTripLogic.inputs(opened: inputs.kept, departure: inputs.departure) }
+        return SavedTripLogic.inputs(
+            origin: (start.lat, start.lon, inputs.origin?.line ?? "Where the truck was"), destination: (inputs.end.lat, inputs.end.lon, inputs.destination.line),
+            vias: inputs.vias, stay: answer.night?.stay, startingSoc: inputs.soc, departure: inputs.departure, target: inputs.target, base: inputs.kept)
+    }
+
+    var savedPlan: JSONValue? { answer.flatMap { SavedTripLogic.planBlob(plan: $0.plan, multiday: $0.night?.days) } }
+
+    /// What the saved trip has and would lose if this one were written over it, by name.
+    var losses: [String] {
+        guard let saved, let answer, !answer.asSaved else { return [] }
+        return SavedTripLogic.losses(saved, inputs: savedInputs, plan: savedPlan)
+    }
+}

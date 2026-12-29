@@ -290,16 +290,18 @@ struct SavedTrip: Decodable, Equatable, Identifiable {
     var name: String
     var inputs: JSONValue?
     var plan: JSONValue?
+    /// The web's written advice on `plan`, which this app does not show.
+    var advice: JSONValue?
     var createdAt: Date?
     var updatedAt: Date?
     /// On a free account, a trip past the free cap: it can be opened and deleted, not edited. Absent otherwise.
     var readOnly: Bool?
 
-    init(id: String, name: String, inputs: JSONValue? = nil, plan: JSONValue? = nil, createdAt: Date? = nil, updatedAt: Date? = nil, readOnly: Bool? = nil) {
-        self.id = id; self.name = name; self.inputs = inputs; self.plan = plan; self.createdAt = createdAt; self.updatedAt = updatedAt; self.readOnly = readOnly
+    init(id: String, name: String, inputs: JSONValue? = nil, plan: JSONValue? = nil, advice: JSONValue? = nil, createdAt: Date? = nil, updatedAt: Date? = nil, readOnly: Bool? = nil) {
+        self.id = id; self.name = name; self.inputs = inputs; self.plan = plan; self.advice = advice; self.createdAt = createdAt; self.updatedAt = updatedAt; self.readOnly = readOnly
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, inputs, plan, createdAt, updatedAt, readOnly }
+    private enum CodingKeys: String, CodingKey { case id, name, inputs, plan, advice, createdAt, updatedAt, readOnly }
 }
 
 /// Any JSON value, kept as it came (so a saved trip's blobs round-trip without the app knowing their shape).
@@ -373,8 +375,16 @@ struct TripPlanRequest: Encodable, Equatable {
     var driveMode: String?
     /// Whether the truck uses a Tesla adapter (CCS truck at a NACS charger).
     var hasAdapter: Bool?
+    var routePreferences: RoutePreferences? = nil
     /// The usable pack, so the server can price the stops.
     var packKwh: Double?
+}
+
+/// Road types a trip avoids. Sent only when there is one.
+struct RoutePreferences: Encodable, Equatable {
+    var avoidTolls: Bool
+    var avoidFerries: Bool
+    var avoidHighways: Bool
 }
 
 struct TripPlanWaypoint: Encodable, Equatable {
@@ -391,6 +401,7 @@ struct SavedTripBody: Encodable, Equatable {
     var name: String
     var inputs: JSONValue
     var plan: JSONValue?
+    var advice: JSONValue? = nil
 }
 
 /// A place in a multi-day request.
@@ -411,6 +422,8 @@ struct TripDayRequest: Encodable, Equatable {
         /// Cap on the charge after the night, percent.
         var maxSocPct: Double
         var name: String
+        /// The connector of a stay the person described themselves on the web.
+        var hookup: String? = nil
     }
 
     /// Stops on the way to this day's end (a fast charger to start the morning with, say).
@@ -431,6 +444,9 @@ struct TripMultidayRequest: Encodable, Equatable {
     var startLocal: String? = nil
     /// The phone's zone, which the "until" times and the day boundaries are read in.
     var tz: String
+    var driveMode: String? = nil
+    var hasAdapter: Bool? = nil
+    var routePreferences: RoutePreferences? = nil
     var targetArrivalSocPercent: Double?
     var origin: TripPoint
     var days: [TripDayRequest]

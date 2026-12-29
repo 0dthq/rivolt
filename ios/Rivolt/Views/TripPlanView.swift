@@ -100,7 +100,7 @@ struct TripPlanView: View {
                             }
                             TripPlanResult(model: model, metric: NowFormat.usesMetric)
                             if model.plan != nil { SaveTripSection(model: model, saved: saved) }
-                            if let active = saved.active { PlanVsActualSection(saved: active) }
+                            if let active = model.shown.saved { PlanVsActualSection(saved: active) }
                             SavedTripsList(model: model, saved: saved)
                         }
                     }
@@ -112,6 +112,8 @@ struct TripPlanView: View {
                 }
                 // A plan that arrives (planned, or a saved trip opened) goes back to the map.
                 .onChange(of: model.state) { _, new in if case .planned = new { editing = false } }
+                // Also when it is the trip that was on screen already.
+                .onChange(of: model.shown.id) { _, _ in if model.shown.saved != nil { editing = false } }
                 // App Store screenshots only: open a sample trip (on its map, with the radar on).
                 .task(id: demoTrips.phase) {
                     guard StoreShots.name == "plan", case .loaded(let presets) = demoTrips.phase, demoTrips.openedID == nil,
@@ -391,7 +393,7 @@ struct LongDriveSection: View {
                         }
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).disabled(model.updating)
                 }
                 Text("Listings only. Rivolt can't tell whether a charger is free or working.").themeText(.subline, color: Theme.textSecondary)
             }
@@ -409,7 +411,7 @@ struct LongDriveSection: View {
                         }
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).disabled(model.updating)
                 }
                 OpenStreetMapCredit(found: found)
             }
@@ -501,8 +503,10 @@ struct SaveTripSection: View {
     let model: TripPlanModel
     let saved: SavedTripsModel
     @State private var name = ""
-    /// What an update would take out of the saved trip, asked first.
-    @State private var losing: String?
+    /// The update asked about first, as something saved would go with it.
+    @State private var asking: ShownTrip?
+
+    private var saving: Bool { saved.saveState == .saving }
 
     var body: some View {
         ThemeSection(title: "Save this trip") {
@@ -511,24 +515,27 @@ struct SaveTripSection: View {
                 .padding(.horizontal, 3 * Theme.unit).frame(minHeight: 44)
                 .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.radiusInner, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Theme.radiusInner, style: .continuous).strokeBorder(Theme.borderStrong, lineWidth: 1))
-            Button(saved.saveState == .saving ? "Saving…" : "Save as a new trip") { Task { await save(overwrite: false) } }
+            Button(saving ? "Saving…" : "Save as a new trip") { Task { await saved.saveNew(name: name, on: model, source: state.client) } }
                 .buttonStyle(ThemeSecondaryButtonStyle())
-                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || saved.saveState == .saving)
-            if let active = saved.active {
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || saving || !model.upToDate)
+            if let active = model.shown.saved {
                 Button("Update “\(active.name)”") {
-                    losing = SavedTripLogic.nightsLost(active, inputs: model.savedInputs(), plan: model.savedPlan())
-                    if losing == nil { Task { await save(overwrite: true) } }
+                    let trip = model.shown
+                    if trip.losses.isEmpty { update(trip) } else { asking = trip }
                 }
                     .buttonStyle(ThemeSecondaryButtonStyle())
-                    .confirmationDialog("Update “\(active.name)” with fewer nights?", isPresented: Binding(get: { losing != nil }, set: { if !$0 { losing = nil } }),
-                                        titleVisibility: .visible, presenting: losing) { _ in
-                        Button("Update with fewer nights", role: .destructive) { Task { await save(overwrite: true) } }
+                    .confirmationDialog("Update “\(active.name)”?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+                                        titleVisibility: .visible, presenting: asking) { trip in
+                        Button("Update without \(trip.losses.count == 1 ? "it" : "them")", role: .destructive) { update(trip) }
                         Button("Cancel", role: .cancel) {}
-                    } message: { Text($0) }
-                    .disabled(saved.saveState == .saving || active.readOnly == true)
+                    } message: { Text(SavedTripLogic.lossWords($0.losses)) }
+                    .disabled(saving || active.readOnly == true || !model.upToDate)
                 if active.readOnly == true {
                     Text("This trip is past the free tier's saved trips, so it is read-only: open it, or save it under a new name.").themeText(.subline, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
                 }
+            }
+            if !model.upToDate, !model.busy {
+                Text("The trip was changed after this plan was made. Plan it again to save it.").themeText(.subline, color: Theme.estimate).fixedSize(horizontal: false, vertical: true)
             }
             switch saved.saveState {
             case .saved(let n): Text("Saved as “\(n)”.").themeText(.subline, color: Theme.textSecondary)
@@ -536,14 +543,12 @@ struct SaveTripSection: View {
             default: EmptyView()
             }
         }
-        .onAppear { if name.isEmpty { name = saved.active?.name ?? model.suggestedName ?? "" } }
-        .onChange(of: model.destination) { _, _ in if saved.active == nil { name = model.suggestedName ?? "" } }
+        .onAppear { if name.isEmpty { name = model.shown.saved?.name ?? model.suggestedName ?? "" } }
+        .onChange(of: model.shown.id) { _, _ in if let saved = model.shown.saved { name = saved.name } }
+        .onChange(of: model.shownDestination) { _, _ in if model.shown.saved == nil { name = model.suggestedName ?? "" } }
     }
 
-    private func save(overwrite: Bool) async {
-        guard let inputs = model.savedInputs() else { return }
-        await saved.save(source: state.client, name: overwrite ? (saved.active?.name ?? name) : name, inputs: inputs, plan: model.savedPlan(), overwrite: overwrite)
-    }
+    private func update(_ trip: ShownTrip) { Task { await saved.update(trip, on: model, source: state.client) } }
 }
 
 /// The saved trips, newest first as the server lists them. A tap shows one as it was saved, with no planner call.
@@ -560,7 +565,7 @@ struct SavedTripsList: View {
         Group { content }
             .confirmationDialog(deleting.map { "Delete “\($0.name)”?" } ?? "", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                                 titleVisibility: .visible, presenting: deleting) { trip in
-                Button("Delete saved trip", role: .destructive) { Task { await saved.delete(trip, source: state.client) } }
+                Button("Delete saved trip", role: .destructive) { Task { await saved.delete(trip, on: model, source: state.client) } }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
                 Text("You can't undo this. Any public link to the trip stops working.")
@@ -584,7 +589,7 @@ struct SavedTripsList: View {
                         HStack(spacing: 0) {
                             Button { open(trip) } label: {
                                 HStack(spacing: 8) {
-                                    Text(trip.name).themeText(.value, color: saved.active?.id == trip.id ? Theme.accent : Theme.textPrimary)
+                                    Text(trip.name).themeText(.value, color: model.shown.saved?.id == trip.id ? Theme.accent : Theme.textPrimary)
                                         .multilineTextAlignment(.leading)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                     if trip.readOnly == true { Text("Pro to edit").themeText(.caption, color: Theme.textTertiary) }
@@ -627,13 +632,7 @@ struct SavedTripsList: View {
     }
 
     private func open(_ trip: SavedTrip) {
-        guard let r = SavedTripLogic.restore(trip) else {
-            message = "“\(trip.name)” can't be opened in the app. Plan it again to save it in a form that can."
-            return
-        }
-        message = nil
-        model.open(r)
-        saved.opened(trip)
+        message = saved.open(trip, on: model) ? nil : "“\(trip.name)” can't be opened in the app. Plan it again to save it in a form that can."
     }
 }
 
@@ -893,7 +892,7 @@ struct YourStopsSection: View {
 
     var body: some View {
         ThemeSection(title: "Your stops") {
-            ForEach(Array(model.vias.enumerated()), id: \.element.id) { i, v in
+            ForEach(Array(model.vias.enumerated()), id: \.offset) { i, v in
                 if i > 0 { Divider().overlay(Theme.border) }
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -903,25 +902,25 @@ struct YourStopsSection: View {
                     Spacer(minLength: 8)
                     if model.vias.count > 1 {
                         VStack(spacing: 0) {
-                            Button { Task { await model.reorderVia(v.id, by: -1, source: state.client) } } label: { Image(systemName: "chevron.up").frame(minWidth: 44, minHeight: 22) }
-                                .disabled(i == 0 || model.updating)
+                            Button { Task { await model.reorderVia(at: i, by: -1, source: state.client) } } label: { Image(systemName: "chevron.up").frame(minWidth: 44, minHeight: 22) }
+                                .disabled(i == 0 || model.busy)
                                 .accessibilityLabel("Visit \(v.name) earlier")
-                            Button { Task { await model.reorderVia(v.id, by: 1, source: state.client) } } label: { Image(systemName: "chevron.down").frame(minWidth: 44, minHeight: 22) }
-                                .disabled(i == model.vias.count - 1 || model.updating)
+                            Button { Task { await model.reorderVia(at: i, by: 1, source: state.client) } } label: { Image(systemName: "chevron.down").frame(minWidth: 44, minHeight: 22) }
+                                .disabled(i == model.vias.count - 1 || model.busy)
                                 .accessibilityLabel("Visit \(v.name) later")
                         }
                         .tint(Theme.accent)
                     }
-                    Button("Move") { model.startMove(v) }
+                    Button("Move") { model.startMove(at: i) }
                         .font(Theme.sans(ThemeTokens.typeValue, .medium, relativeTo: .body)).tint(Theme.accent)
                         .frame(minWidth: 44, minHeight: 44)
-                        .disabled(model.updating)
+                        .disabled(model.busy)
                         .accessibilityLabel("Move \(v.name)")
                         .accessibilityHint("Pan the map to the new place, then tap Done")
-                    Button("Remove") { Task { await model.removeVia(v.id, source: state.client) } }
+                    Button("Remove") { Task { await model.removeVia(at: i, source: state.client) } }
                         .font(Theme.sans(ThemeTokens.typeValue, .medium, relativeTo: .body)).tint(Theme.accent)
                         .frame(minWidth: 44, minHeight: 44)
-                        .disabled(model.updating)
+                        .disabled(model.busy)
                         .accessibilityLabel("Remove \(v.name) from the route")
                 }
             }

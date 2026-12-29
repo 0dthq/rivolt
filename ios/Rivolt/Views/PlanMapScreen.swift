@@ -115,7 +115,7 @@ struct PlanMapScreen: View {
                 if let c = model.pickedCharger {
                     PlanPinCallout(charger: c, offRoute: TripPlanLogic.offRouteLine(c.offKm.map { $0 * 1000 } ?? TripPlanLogic.offRouteMeters(lat: c.lat, lon: c.lon, line: model.roadLine), metric: metric),
                                    previewLines: PlanSheetLogic.previewLines(model, metric: metric), previewing: model.preview == .loading,
-                                   adding: model.updating, onAdd: { Task { await model.addVia(c, source: state.client) } }, onClose: { model.closeCallout() })
+                                   adding: model.busy, onAdd: { Task { await model.addVia(c, source: state.client) } }, onClose: { model.closeCallout() })
                         .padding(.horizontal, 12)
                         .padding(.bottom, over)
                         .frame(maxHeight: .infinity, alignment: .bottom)
@@ -244,7 +244,7 @@ struct PlanMapScreen: View {
     /// The peek: the title and the trip's one-line summary, with Edit (at accessibility sizes only the title; the rest is in the content).
     @ViewBuilder
     private var peek: some View {
-        let title = PlanSheetLogic.title(origin: model.origin?.line, destination: model.destination?.line)
+        let title = PlanSheetLogic.title(origin: model.shownOrigin?.line, destination: model.shownDestination?.line)
         if ax {
             // At the full detent the whole name is the first thing of the details (axControls), so it scrolls away with them: pinned, a long name
             // at the largest size fills the small phone's sheet and leaves the day chips no room to scroll into view.
@@ -270,7 +270,7 @@ struct PlanMapScreen: View {
     private var axControls: some View {
         VStack(alignment: .leading, spacing: 8) {
             if detent == .full {
-                PlanSheetCompactHeader(title: PlanSheetLogic.title(origin: model.origin?.line, destination: model.destination?.line), wraps: true)
+                PlanSheetCompactHeader(title: PlanSheetLogic.title(origin: model.shownOrigin?.line, destination: model.shownDestination?.line), wraps: true)
             }
             VStack(alignment: .leading, spacing: 8) {
                 // The day chips first: wrapped at this size they are two rows, and under the summary and Edit the second row sat beneath the tab

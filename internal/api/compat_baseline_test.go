@@ -89,17 +89,20 @@ func requestFixtureTargets() map[string]any {
 		"planner_prefs_full.json":       &settings.PlannerPrefs{},
 		"planner_prefs_old.json":        &settings.PlannerPrefs{}, // an older client: only drive_mode and has_adapter; the rest must stay accepted as absent
 		"saved_trip_body.json":          &savedTripBody{},
+		"saved_trip_body_advice.json":   &savedTripBody{},
 		"trip_receipt.json": &struct {
 			Sketch bool `json:"sketch"`
 			Metric bool `json:"metric"`
 			Exact  bool `json:"exact"`
 		}{},
-		"statement_email_put.json":         &statementSettingsPut{},
-		"trip_multiday_request.json":       &tripPlanMultidayRequest{},
-		"trip_plan_request.json":           &tripPlanRequest{},
-		"trip_plan_request_local.json":     &tripPlanRequest{},
-		"trip_multiday_request_local.json": &tripPlanMultidayRequest{},
-		"trip_zones_request.json":          &tripZonesRequest{},
+		"statement_email_put.json":            &statementSettingsPut{},
+		"trip_multiday_request.json":          &tripPlanMultidayRequest{},
+		"trip_plan_request.json":              &tripPlanRequest{},
+		"trip_plan_request_local.json":        &tripPlanRequest{},
+		"trip_multiday_request_local.json":    &tripPlanMultidayRequest{},
+		"trip_plan_request_settings.json":     &tripPlanRequest{},
+		"trip_multiday_request_settings.json": &tripPlanMultidayRequest{},
+		"trip_zones_request.json":             &tripZonesRequest{},
 	}
 }
 

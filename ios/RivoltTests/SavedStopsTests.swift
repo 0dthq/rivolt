@@ -53,7 +53,7 @@ final class SavedStopsTests: XCTestCase {
         m.open(try saved(inputs([])))
         await m.addVia(AlongCharger(lat: 40.2, lon: -102, name: "Diner"), source: src)
         XCTAssertEqual(names(m.savedInputs()), ["Diner"])
-        await m.removeVia(m.vias[0].id, source: src)
+        await m.removeVia(at: 0, source: src)
         XCTAssertEqual(names(m.savedInputs()), [])
     }
 
@@ -76,30 +76,50 @@ final class SavedStopsTests: XCTestCase {
         XCTAssertEqual(o["overnight_flags"], .array([.bool(false), .bool(true), .bool(false)]))
     }
 
-    /// A trip saved with its nights, and the model it is opened in.
-    private func openedWithNights() throws -> (SavedTrip, TripPlanModel) {
-        let plan = SavedTripLogic.planBlob(plan: nil, multiday: try Fixture.decode(TripMultiday.self, "trip_plan_multiday"))
-        let trip = SavedTrip(id: "a", name: "x", inputs: inputs([diner, inn, lake], ["overnight_flags": .array([.bool(false), .bool(true), .bool(false)])]), plan: plan)
-        let m = TripPlanModel()
-        m.open(try XCTUnwrap(SavedTripLogic.restore(trip)))
+    /// A saved trip, and the model it is opened in.
+    private func opened(_ inputs: JSONValue, days: Bool = false) throws -> (SavedTrip, TripPlanModel) {
+        let plan = days ? SavedTripLogic.planBlob(plan: nil, multiday: try Fixture.decode(TripMultiday.self, "trip_plan_multiday"))
+                        : SavedTripLogic.planBlob(plan: try Fixture.decode(TripPlan.self, "trip_plan"), multiday: nil)
+        let trip = SavedTrip(id: "a", name: "x", inputs: inputs, plan: plan), m = TripPlanModel()
+        XCTAssertTrue(SavedTripsModel().open(trip, on: m))
         return (trip, m)
     }
+    private func openedWithNights() throws -> (SavedTrip, TripPlanModel) {
+        try opened(inputs([diner, inn, lake], ["overnight_flags": .array([.bool(false), .bool(true), .bool(false)])]), days: true)
+    }
 
-    func testAnUpdateThatWouldDropANightIsAskedFirst() async throws {
-        let src = Planner(), (trip, m) = try openedWithNights()
-        func lost() -> String? { SavedTripLogic.nightsLost(trip, inputs: m.savedInputs(), plan: m.savedPlan()) }
-        XCTAssertNil(lost(), "nothing goes from a trip saved as it was opened")
+    func testWhatAnUpdateWouldLoseIsNamed() async throws {
+        let src = Planner(), (_, m) = try openedWithNights()
+        XCTAssertEqual(m.shown.losses, [], "nothing goes from a trip saved as it was opened")
         await m.plan(source: src)
-        XCTAssertEqual(lost(), "It is saved with 1 night. The plan on screen has none. To keep it, save this plan as a new trip.")
+        XCTAssertEqual(m.shown.losses, ["the night at Inn"])
+        XCTAssertEqual(SavedTripLogic.lossWords(m.shown.losses), "It is saved with the night at Inn, which the plan on screen doesn't have. To keep it, save this plan as a new trip.")
         src.days = try Fixture.decode(TripMultiday.self, "trip_plan_multiday")
-        await m.planNight(source: src, at: .init(name: "Other Inn", lat: 40.5, lon: -100, l2Kw: 7))
-        XCTAssertNil(lost(), "another place for the same night is a choice")
+        await m.planNight(source: src, at: .init(name: "Other Inn", lat: 40.6, lon: -100, l2Kw: 7))
+        XCTAssertEqual(m.shown.losses, ["the night at Inn"], "a night somewhere else is not the saved one")
+        await m.clearNight(source: src)
+        await m.planNight(source: src, at: .init(name: "Inn", lat: 40.5, lon: -100, l2Kw: 7))
+        XCTAssertEqual(m.shown.losses, [])
+        await m.removeVia(at: 0, source: src)
+        XCTAssertEqual(m.shown.losses, ["the night at Inn", "Diner"])
+        XCTAssertTrue(SavedTripLogic.lossWords(["A", "B"]).hasSuffix("To keep them, save this plan as a new trip."))
+    }
 
-        let three = SavedTrip(id: "a", name: "x", inputs: inputs([inn, lake], ["overnight_flags": .array([.bool(true), .bool(true)])]), plan: nil)
-        XCTAssertEqual(SavedTripLogic.nightsLost(three, inputs: m.savedInputs(), plan: m.savedPlan()),
-                       "It is saved with 2 nights. The plan on screen has 1. To keep them, save this plan as a new trip.")
-        XCTAssertNotNil(SavedTripLogic.nightsLost(trip, inputs: trip.inputs, plan: nil), "the days of the plan count too")
-        XCTAssertNil(SavedTripLogic.nightsLost(SavedTrip(id: "b", name: "y", inputs: inputs([diner])), inputs: inputs([]), plan: nil))
+    func testTheSettingsOfANightThatGoesAreNamed() async throws {
+        let entry: JSONValue = .object(["lat": .number(40.5), "lon": .number(-100), "until": .string("06:30"), "l2_kw": .number(7), "max_soc_pct": .number(95)])
+        let (trip, m) = try opened(inputs([inn], ["overnight_flags": .array([.bool(true)]), "overnight_settings": .array([entry])]), days: true)
+        await m.plan(source: Planner())
+        XCTAssertEqual(m.shown.losses, ["the night at Inn (leaving 06:30, charging to 95%)"])
+        let plain = inputs([inn], ["overnight_flags": .array([.bool(true)])])
+        XCTAssertEqual(SavedTripLogic.losses(trip, inputs: plain, plan: trip.plan), ["the settings of the night at Inn (leaving 06:30, charging to 95%)"])
+    }
+
+    func testDaysThatAreMissingTakeTheirNightsWithThem() throws {
+        let two = inputs([inn, lake], ["overnight_flags": .array([.bool(true), .bool(true)])])
+        let trip = SavedTrip(id: "a", name: "x", inputs: two, plan: nil)
+        let plan = SavedTripLogic.planBlob(plan: nil, multiday: try Fixture.decode(TripMultiday.self, "trip_plan_multiday"))
+        XCTAssertEqual(SavedTripLogic.losses(trip, inputs: two, plan: plan), ["the night at Lake"], "two days have one night")
+        XCTAssertEqual(SavedTripLogic.losses(SavedTrip(id: "a", name: "x", inputs: inputs([]), plan: plan), inputs: inputs([]), plan: nil).count, 1, "a night only the plan names")
     }
 
     func testAChangedDailyLimitLeavesTheNightsOfAnOpenedTrip() throws {
@@ -122,6 +142,318 @@ final class SavedStopsTests: XCTestCase {
         XCTAssertFalse(m.planned2Days)
         XCTAssertEqual(m.plan?.raw, try Fixture.decode(TripPlan.self, "trip_plan_rivian_shape").raw)
         XCTAssertEqual(names(m.savedInputs()), ["Diner", "Lake"])
+    }
+
+    private func fields(_ inputs: JSONValue?) -> [String: JSONValue] { if case .object(let o)? = inputs { return o } else { return [:] } }
+    private func place(_ name: String, _ lat: Double, _ lon: Double) -> PlaceMatch { PlaceMatch(name: name, latitude: lat, longitude: lon, admin1: nil, country: nil) }
+
+    func testAPlannedAgainTripKeepsTheWebsSettingsAndIsPlannedWithThem() async throws {
+        let src = Planner(), m = TripPlanModel()
+        src.days = try Fixture.decode(TripMultiday.self, "trip_plan_multiday")
+        let avoid: JSONValue = .object(["avoid_tolls": .bool(true), "avoid_ferries": .bool(false), "avoid_highways": .bool(false)])
+        var named = fields(diner)
+        named["place"] = .string("node/1")
+        let more: [String: JSONValue] = ["drive_mode": .string("DISTANCE"), "has_adapter": .bool(false), "route_preferences": avoid, "some_new_key": .number(3)]
+        m.open(try saved(inputs([.object(named)], more)))
+        await m.addVia(AlongCharger(lat: 40.8, lon: -97, name: "Lake"), source: src)
+        var o = fields(m.savedInputs())
+        for (k, v) in more { XCTAssertEqual(o[k], v, k) }
+        XCTAssertEqual(o["starting_soc"], .string("77"))
+        XCTAssertEqual(o["target_soc"], .string("30"))
+        XCTAssertEqual(o["extra_stops"], .array([.object(named), lake]), "a saved stop keeps all it came with")
+        let asked = try XCTUnwrap(src.asked.last)
+        XCTAssertEqual(asked.driveMode, "DISTANCE")
+        XCTAssertEqual(asked.hasAdapter, false)
+        XCTAssertEqual(asked.routePreferences, RoutePreferences(avoidTolls: true, avoidFerries: false, avoidHighways: false))
+        XCTAssertEqual(asked.startingSoc, 77)
+        await m.planNight(source: src, at: .init(name: "Inn", lat: 40.5, lon: -100, l2Kw: 7))
+        XCTAssertEqual(src.askedDays.last?.routePreferences, asked.routePreferences)
+        XCTAssertEqual(src.askedDays.last?.hasAdapter, false)
+        XCTAssertEqual(src.askedDays.last?.driveMode, "DISTANCE")
+        o = fields(m.savedInputs())
+        for (k, v) in more { XCTAssertEqual(o[k], v, k) }
+    }
+
+    func testAnUntouchedTripSavesItsPlanBackWhole() throws {
+        var blob = fields(SavedTripLogic.planBlob(plan: nil, multiday: try Fixture.decode(TripMultiday.self, "trip_plan_multiday")))
+        blob["request"] = .object(["tz": .string("America/Denver")])
+        let trip = SavedTrip(id: "a", name: "x", inputs: inputs([]), plan: .object(blob)), m = TripPlanModel()
+        m.open(try XCTUnwrap(SavedTripLogic.restore(trip)))
+        XCTAssertEqual(m.savedPlan(), trip.plan)
+    }
+
+    func testStopsThatGoWithTheDestinationAreNamed() async throws {
+        let src = Planner(), (_, m) = try opened(inputs([diner, lake]))
+        m.destination = place("Example Destination, exactly", 41.001, -95)
+        await m.plan(source: src)
+        XCTAssertEqual(m.vias, [])
+        XCTAssertEqual(m.shown.losses, ["Diner", "Lake"])
+        let (_, moved) = try opened(inputs([diner, lake, diner]))
+        moved.startMove(at: 1)
+        moved.moveCenter(.init(lat: 40.7, lon: -98), source: NoPreview())
+        await moved.confirmMove(source: src)
+        XCTAssertEqual(moved.shown.losses, [], "a stop that was moved is still there")
+        await moved.removeVia(at: 0, source: src)
+        XCTAssertEqual(moved.shown.losses, ["Diner"], "one of two at the same place")
+    }
+
+    func testStopsAndTheNightAreNotChangedAtTheSameTime() async throws {
+        let src = Planner(), m = TripPlanModel(), stay = OvernightCandidates.Candidate(name: "Inn", lat: 40.5, lon: -100, l2Kw: 7)
+        src.days = try Fixture.decode(TripMultiday.self, "trip_plan_multiday")
+        m.open(try saved(inputs([diner, lake])))
+        src.during = {
+            XCTAssertTrue(m.busy)
+            await m.removeVia(at: 0, source: src)
+            m.startMove(at: 0)
+            await m.replanKeepingStops(source: src)
+        }
+        await m.planNight(source: src, at: stay)
+        XCTAssertEqual(src.asked.count, 0)
+        XCTAssertNil(m.moving)
+        XCTAssertNotNil(m.updateProblem, "a new setting that did not get into the plan is said")
+        XCTAssertEqual(src.askedDays.last?.days.map { $0.vias?.map(\.label) }, [["Diner"], ["Lake"]])
+        XCTAssertEqual(names(m.savedInputs()), ["Diner", "Inn", "Lake"])
+        XCTAssertTrue(m.planned2Days)
+
+        m.open(try saved(inputs([diner, lake])))
+        src.during = { await m.planNight(source: src, at: stay) }
+        await m.removeVia(at: 0, source: src)
+        XCTAssertEqual(src.askedDays.count, 1, "no night is planned for stops about to change")
+        XCTAssertEqual(names(m.savedInputs()), ["Lake"])
+        XCTAssertFalse(m.busy)
+    }
+
+    func testAChangedFormDoesNotChangeTheTripOnScreen() async throws {
+        let src = Planner(), m = TripPlanModel()
+        m.open(try saved(inputs([diner])))
+        m.leaveNow = true
+        await m.plan(source: src)
+        m.destination = place("Elsewhere", 35, -90)
+        m.origin = place("Other Start", 36, -91)
+        m.useTruckCharge = false
+        m.startingSoc = 40
+        func check(_ when: String) {
+            let o = fields(m.savedInputs())
+            XCTAssertEqual(fields(o["destination"])["label"], .string("Example Destination"), when)
+            XCTAssertEqual(fields(o["origin"])["label"], .string("Example Origin"), when)
+            XCTAssertEqual(o["starting_soc"], .string("77"), when)
+            XCTAssertEqual(m.shownDestination?.name, "Example Destination", when)
+        }
+        check("the form changed")
+        await m.addVia(AlongCharger(lat: 40.8, lon: -97, name: "Lake"), source: src)
+        check("a stop was added")
+        XCTAssertEqual(src.asked.last?.waypoints.map(\.latitude), [40, 40.2, 40.8, 41])
+        XCTAssertEqual(src.asked.last?.startingSoc, 77)
+        await m.plan(source: src)
+        XCTAssertEqual(src.asked.last?.waypoints.map(\.latitude), [36, 35], "Plan takes the form")
+        XCTAssertEqual(fields(fields(m.savedInputs())["destination"])["label"], .string("Elsewhere"))
+    }
+
+    func testAnOpenedTripSetsTheFormsChargeAndTarget() async throws {
+        let src = Planner(), m = TripPlanModel()
+        m.useTruckCharge = false
+        m.startingSoc = 55
+        m.arrivalTarget = 45
+        m.open(try saved(inputs([], ["target_soc": .string("")])))
+        XCTAssertEqual([m.startingSoc, m.arrivalTarget, m.plannedTarget], [77, 20, 20])
+        await m.plan(source: src)
+        XCTAssertEqual(src.asked.last?.startingSoc, 77)
+        XCTAssertEqual(src.asked.last?.targetArrivalSocPercent, 20)
+        m.open(try saved(inputs([], ["starting_soc": .string("")])))
+        XCTAssertTrue(m.useTruckCharge)
+        await m.plan(source: src)
+        XCTAssertNil(src.asked.last?.startingSoc)
+    }
+
+    func testTheSameStayKeepsItsSavedNight() async throws {
+        let src = Planner(), stay = OvernightCandidates.Candidate(name: "Inn", lat: 40.5, lon: -100, l2Kw: 7)
+        src.days = try Fixture.decode(TripMultiday.self, "trip_plan_multiday")
+        let entry: JSONValue = .object(["lat": .number(40.5), "lon": .number(-100), "until": .string("06:30"), "l2_kw": .number(7.2), "max_soc_pct": .number(95), "hookup": .string("nema_14_50"), "campground": .bool(true)])
+        let flags: JSONValue = .array([.bool(true)])
+        let old: [String: JSONValue] = ["overnight_flags": flags, "max_overnight_soc_pct": .number(95), "overnight_l2_kw": .number(7.2), "overnight_departure_local": .string("06:30")]
+        for (more, hookup) in [(["overnight_flags": flags, "overnight_settings": .array([entry])], "nema_14_50"), (old, nil)] as [([String: JSONValue], String?)] {
+            let m = TripPlanModel()
+            m.open(try saved(inputs([inn], more), days: true))
+            await m.plan(source: src)
+            XCTAssertNil(fields(m.savedInputs())["overnight_settings"], "no night, none of its settings")
+            await m.planNight(source: src, at: stay)
+            let night = try XCTUnwrap(src.askedDays.last?.days.first?.overnight)
+            XCTAssertEqual(night, .init(l2Kw: 7.2, until: "06:30", maxSocPct: 95, name: "Inn", hookup: hookup))
+            let o = fields(m.savedInputs())
+            XCTAssertEqual(o["max_overnight_soc_pct"], .number(95))
+            XCTAssertEqual(o["overnight_departure_local"], .string("06:30"))
+            if hookup != nil { XCTAssertEqual(o["overnight_settings"], .array([entry])) }
+            await m.clearNight(source: src)
+            await m.planNight(source: src, at: .init(name: "Other Inn", lat: 40.6, lon: -99, l2Kw: 11))
+            XCTAssertEqual(src.askedDays.last?.days.first?.overnight, .init(l2Kw: 11, until: "08:00", maxSocPct: 80, name: "Other Inn"))
+        }
+    }
+
+    func testTheSavedOrderStaysAndANewStopGoesWhereItFits() async throws {
+        let src = Planner(), m = TripPlanModel()
+        m.open(try saved(inputs([lake, diner])))
+        m.roadLine = [.init(lat: 40, lon: -105), .init(lat: 40.2, lon: -102), .init(lat: 40.8, lon: -97), .init(lat: 41, lon: -95)]
+        await m.replanKeepingStops(source: src)
+        XCTAssertEqual(m.vias.map(\.name), ["Lake", "Diner"])
+        m.open(try saved(inputs([diner, lake])))
+        await m.addVia(AlongCharger(lat: 40.5, lon: -100, name: "Midway"), source: src)
+        XCTAssertEqual(m.vias.map(\.name), ["Diner", "Midway", "Lake"])
+    }
+
+    func testOneOfTwoStopsAtTheSamePlaceIsChangedAlone() async throws {
+        let src = Planner(), m = TripPlanModel(), trip = try saved(inputs([diner, lake, diner]))
+        m.open(trip)
+        await m.removeVia(at: 2, source: src)
+        XCTAssertEqual(m.vias.map(\.name), ["Diner", "Lake"])
+        m.open(trip)
+        await m.reorderVia(at: 2, by: -1, source: src)
+        XCTAssertEqual(m.vias.map(\.name), ["Diner", "Diner", "Lake"])
+        m.open(trip)
+        m.startMove(at: 2)
+        m.moveCenter(.init(lat: 40.3, lon: -101), source: NoPreview())
+        await m.confirmMove(source: src)
+        XCTAssertEqual(m.vias.map(\.lat), [40.2, 40.8, 40.3])
+    }
+
+    func testASaveThatEndsAfterAnotherTripOpenedLeavesThatOneToUpdate() async throws {
+        let list = SavedTripsModel(), src = SlowSaves(), (first, m) = try opened(inputs([diner]))
+        var a = first, b = first
+        a.advice = .string("words")
+        (b.id, b.name, b.inputs) = ("b", "B", inputs([lake]))
+        XCTAssertTrue(list.open(a, on: m))
+        src.during = { [b] in
+            XCTAssertTrue(list.open(b, on: m))
+            XCTAssertEqual(list.saveState, .saving)
+            await list.update(m.shown, on: m, source: src)
+        }
+        await list.update(m.shown, on: m, source: src)
+        XCTAssertEqual(src.put.map(\.id), ["a"], "one save at a time")
+        XCTAssertEqual(src.put.first?.body.advice, .string("words"), "the advice stays with an unchanged plan")
+        XCTAssertEqual(m.shown.saved, b)
+        XCTAssertEqual(names(m.savedInputs()), ["Lake"])
+        await m.addVia(AlongCharger(lat: 40.2, lon: -102, name: "Diner"), source: Planner())
+        await list.update(m.shown, on: m, source: src)
+        XCTAssertEqual(src.put.map(\.id), ["a", "b"])
+        XCTAssertNil(src.put.last?.body.advice)
+        src.during = { [a] in XCTAssertTrue(list.open(a, on: m)) }
+        src.failure = APIError.server(status: 500, message: "")
+        await list.update(m.shown, on: m, source: src)
+        guard case .failed(let words) = list.saveState else { return XCTFail("\(list.saveState)") }
+        XCTAssertTrue(words.hasPrefix("“B” wasn't saved."), words)
+        XCTAssertEqual(m.shown.saved?.id, "a")
+    }
+
+    func testAnAnswerToAnUpdateOfOneTripIsNotSentForAnother() async throws {
+        let list = SavedTripsModel(), src = SlowSaves(), (a, m) = try opened(inputs([diner]))
+        let asked = m.shown
+        var b = a
+        b.id = "b"
+        XCTAssertTrue(list.open(b, on: m))
+        await list.update(asked, on: m, source: src)
+        XCTAssertTrue(src.put.isEmpty, "the question was about the trip before")
+        XCTAssertTrue(list.open(a, on: m))
+        src.during = { m.deletedSaved("a") }
+        await list.update(m.shown, on: m, source: src)
+        XCTAssertNil(m.shown.saved, "deleted while it was saved: not the one to update any more")
+    }
+
+    func testATripDeletedSomewhereElseCanBeSavedAgain() async throws {
+        let list = SavedTripsModel(), src = SlowSaves(), (a, m) = try opened(inputs([diner]))
+        src.listed = [a]
+        await list.load(source: src)
+        src.failure = APIError.server(status: 404, message: "")
+        await list.update(m.shown, on: m, source: src)
+        XCTAssertEqual(list.saveState, .failed("That saved trip is gone. Save this one as a new trip."))
+        XCTAssertNil(m.shown.saved, "nothing left to update")
+        XCTAssertEqual(list.trips, [])
+        src.failure = nil
+        src.saves = true
+        await list.saveNew(name: a.name, on: m, source: src)
+        XCTAssertEqual(list.saveState, .saved(a.name))
+        XCTAssertEqual(m.shown.saved?.id, "new")
+        XCTAssertEqual(m.shown.saved?.inputs, a.inputs)
+        XCTAssertEqual(m.shown.saved?.plan, a.plan)
+    }
+
+    func testAChangedStartTakesTheDepartureToItsOwnClock() async throws {
+        let morning = TripDeparture.wall(Date().addingTimeInterval(3 * 86_400), in: .gmt).prefix(11) + "08:00"
+        let east = try XCTUnwrap(TimeZone(identifier: "America/New_York")), west = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        let first = try XCTUnwrap(TripDeparture.moment(String(morning), in: east))
+        for known in [true, false] {
+            let src = Planner(), (_, m) = try opened(inputs([diner], [
+                "departure_at": .string(TripDeparture.wall(first, in: .current)), "departure_local": .string(String(morning)), "departure_tz": .string(east.identifier)]))
+            if known { src.zone = west.identifier }
+            m.origin = place("Other Start", 36, -119)
+            await m.plan(source: src)
+            let o = fields(m.savedInputs()), planned = try XCTUnwrap(m.plannedDeparture)
+            XCTAssertEqual(o["departure_tz"], known ? .string(west.identifier) : nil, "never the zone of the start before")
+            if known { XCTAssertEqual(planned.at, TripDeparture.moment(String(morning), in: west)) }
+            XCTAssertEqual(src.asked.last?.departAt, TripPlanLogic.rfc3339(planned.at))
+            let again = try XCTUnwrap(SavedTripLogic.departure(o))
+            XCTAssertEqual(again.at, planned.at, "opened again, it leaves when it was planned to")
+            XCTAssertTrue(m.upToDate)
+        }
+    }
+
+    func testOnlyAPlanMadeFromTheFormIsSaved() async throws {
+        let src = SlowSaves(), planner = Planner(), list = SavedTripsModel()
+        planner.days = try Fixture.decode(TripMultiday.self, "trip_plan_multiday")
+        let changes: [(String, @MainActor (TripPlanModel) -> Void)] = [
+            ("destination", { $0.destination = PlaceMatch(name: "Elsewhere", latitude: 35, longitude: -90) }), ("no destination", { $0.destination = nil }),
+            ("origin", { $0.origin = nil }), ("charge", { $0.startingSoc = 40 }), ("the truck's charge", { $0.useTruckCharge = true }),
+            ("target", { $0.arrivalTarget = 45 }), ("departure", { $0.leaveNow = false }),
+        ]
+        for (what, change) in changes {
+            let (_, m) = try opened(inputs([diner]))
+            XCTAssertTrue(m.upToDate, what)
+            change(m)
+            XCTAssertFalse(m.upToDate, what)
+            await list.update(m.shown, on: m, source: src)
+            await list.saveNew(name: "New", on: m, source: src)
+            XCTAssertEqual(src.put.count + src.created, 0, what)
+        }
+        let (_, m) = try opened(inputs([diner], ["target_soc": .string("33")]))
+        XCTAssertTrue(m.upToDate, "a target between the steps")
+        m.arrivalTarget = 45
+        await m.plan(source: planner)
+        XCTAssertTrue(m.upToDate, "planned again")
+        m.leaveNow = false
+        m.pickDeparture(Date().addingTimeInterval(86_400))
+        await m.plan(source: planner)
+        XCTAssertTrue(m.upToDate)
+        await m.planNight(source: planner, at: .init(name: "Inn", lat: 40.5, lon: -100, l2Kw: 7))
+        XCTAssertTrue(m.upToDate)
+        planner.during = { XCTAssertFalse(m.upToDate, "not while it is planned again") }
+        await m.addVia(AlongCharger(lat: 40.8, lon: -97, name: "Lake"), source: planner)
+        XCTAssertTrue(m.upToDate)
+        await list.update(m.shown, on: m, source: src)
+        XCTAssertEqual(src.put.count, 1)
+        XCTAssertEqual(names(src.put.last?.body.inputs), ["Diner", "Lake"])
+    }
+
+    func testSavedValuesThisAppReadsDifferentlyStayAsTheyWere() async throws {
+        let (_, m) = try opened(inputs([], ["target_soc": .string("a lot"), "starting_soc": .number(77), "drive_mode": .string("NEW")]))
+        await m.plan(source: Planner())
+        XCTAssertEqual(fields(m.savedInputs())["target_soc"], .string("a lot"))
+        XCTAssertEqual(fields(m.savedInputs())["starting_soc"], .number(77))
+        XCTAssertEqual(fields(m.savedInputs())["drive_mode"], .string("NEW"))
+        m.arrivalTarget = 45
+        await m.plan(source: Planner())
+        XCTAssertEqual(fields(m.savedInputs())["target_soc"], .string("45"))
+    }
+
+    func testAnotherTripIsNotHeldUpByTheOneBefore() async throws {
+        let src = Planner(), (a, m) = try opened(inputs([diner, lake]))
+        src.during = {
+            XCTAssertTrue(m.updating)
+            XCTAssertTrue(SavedTripsModel().open(a, on: m))
+            XCTAssertFalse(m.busy)
+            XCTAssertNil(m.pendingVias)
+            await m.removeVia(at: 1, source: src)
+        }
+        await m.removeVia(at: 0, source: src)
+        XCTAssertEqual(m.vias.map(\.name), ["Diner"], "the later change is the one that counts")
+        XCTAssertFalse(m.busy)
     }
 
     func testATripThatFailsWithItsStopsKeepsThemAndCanBePlannedWithout() async throws {
@@ -166,6 +498,33 @@ final class SavedStopsTests: XCTestCase {
     }
 }
 
+private struct NoPreview: WhatIfSource { func whatIf(_ body: WhatIfRequest) async throws -> WhatIfResponse { throw APIError.server(status: 404, message: "") } }
+
+/// Saves that keep what was sent. `during` runs once before an answer.
+private final class SlowSaves: SavedTripSource, @unchecked Sendable {
+    var put: [(id: String, body: SavedTripBody)] = []
+    var failure: Error?
+    var during: (@MainActor () async -> Void)?
+    var listed: [SavedTrip] = []
+    func savedTrips() async throws -> [SavedTrip] { listed }
+    var created = 0
+    var saves = false
+    func saveTrip(_ body: SavedTripBody) async throws -> SavedTrip { 
+        created += 1
+        guard saves else { throw APIError.server(status: 500, message: "") }
+        return SavedTrip(id: "new", name: body.name, inputs: body.inputs, plan: body.plan)
+    }
+    func updateSavedTrip(id: String, _ body: SavedTripBody) async throws -> SavedTrip {
+        put.append((id, body))
+        let run = during
+        during = nil
+        await run?()
+        if let failure { throw failure }
+        return SavedTrip(id: id, name: body.name, inputs: body.inputs, plan: body.plan, advice: body.advice)
+    }
+    func deleteSavedTrip(id: String) async throws {}
+}
+
 /// A planner that keeps what it was asked. `meanwhile` runs once before an answer.
 private final class Planner: TripSource, @unchecked Sendable {
     var asked: [TripPlanRequest] = []
@@ -173,10 +532,14 @@ private final class Planner: TripSource, @unchecked Sendable {
     var days: TripMultiday?
     var failure: Error?
     var meanwhile: (@MainActor () -> Void)?
+    var during: (@MainActor () async -> Void)?
     private func pause() async {
         let run = meanwhile
         meanwhile = nil
         if let run { await run() }
+        let more = during
+        during = nil
+        await more?()
     }
     func planTrip(_ body: TripPlanRequest) async throws -> TripPlan {
         asked.append(body)
@@ -189,7 +552,11 @@ private final class Planner: TripSource, @unchecked Sendable {
         await pause()
         return try XCTUnwrap(days)
     }
-    func tripZones(_ body: TripZonesRequest) async throws -> TripZones { throw APIError.server(status: 404, message: "") }
+    var zone: String?
+    func tripZones(_ body: TripZonesRequest) async throws -> TripZones {
+        guard let zone else { throw APIError.server(status: 404, message: "") }
+        return TripZones(zones: [zone])
+    }
     func geocode(_ q: String, count: Int, near: (latitude: Double, longitude: Double)?) async throws -> [PlaceMatch] { [] }
     func vehicleState(id: String) async throws -> VehicleState { throw APIError.server(status: 404, message: "") }
     func truckPosition(id: String) async throws -> TruckPosition { throw APIError.server(status: 404, message: "") }

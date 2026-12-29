@@ -753,7 +753,7 @@ extension TripPlanModelTests {
         XCTAssertTrue(m.updateProblem?.contains("The route is unchanged") == true)
         // Taking the stop out plans again without it.
         src.planError = nil
-        await m.removeVia(m.vias[0].id, source: src)
+        await m.removeVia(at: 0, source: src)
         XCTAssertTrue(m.vias.isEmpty)
         XCTAssertEqual(src.requests.last?.waypoints.count, 2)
     }
