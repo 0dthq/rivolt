@@ -352,7 +352,8 @@ export function usePlanner() {
   const lastMultidayRequest = useRef<TripPlanMultidayRequest | undefined>(undefined);
   // A saved multi-day trip opened from the list: shown as it was saved, until a new plan replaces it.
   const [multidaySnapshot, setMultidaySnapshot] = useState<{ response: TripPlanMultidayResponse; name: string; updatedAt: string; replan?: { fromDay: number; position?: FromPosition; mid: boolean; from?: string } } | null>(null);
-  // The multi-day request the form describes now (null until it has a start and an end).
+  // The multi-day request the form describes now (null until it has a start and an end). It names its start as a moment only: saves and
+  // re-plans are built on it, and the clock time of this start must not overrule their own.
   const buildMultidayRequest = (): TripPlanMultidayRequest | null => {
     if (!origin || !destination) return null;
     const liveSoc = stateQuery.data?.battery_level_pct;
@@ -365,7 +366,6 @@ export function usePlanner() {
       ...(soc ? { starting_soc: soc } : {}),
       ...(firstVehicle?.pack_kwh ? { pack_kwh: firstVehicle.pack_kwh } : {}),
       start_at: leaves?.at ?? new Date().toISOString(),
-      ...(leaves?.local ? { start_local: leaves.local } : {}),
       tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
       drive_mode: driveMode || undefined,
       has_adapter: hasAdapter,
@@ -385,10 +385,9 @@ export function usePlanner() {
       lastMultidayRequest.current = req;
       plannedTargetRef.current = targetSoc;
       const from: PlannedTrip = { places: [origin, ...extraStops, destination], target: targetSoc, avoidAdapter: !hasAdapter, prefs: routePrefsWire(routePrefs) };
-      return retryOnceAfterReconnect(() => backend.planTripMultiday(req)).then((r) => {
-        // What a save or a re-plan starts from is the moment the trip leaves, so a later start_at is never overruled by this one's clock.
-        const { start_local: _local, ...sent } = req;
-        lastMultidayRequest.current = { ...sent, start_at: r.days[0]?.depart_at || sent.start_at };
+      return retryOnceAfterReconnect(() => backend.planTripMultiday({ ...req, ...(leaves?.local ? { start_local: leaves.local } : {}) })).then((r) => {
+        // What a save or a re-plan starts from is the moment the server read.
+        lastMultidayRequest.current = { ...req, start_at: r.days[0]?.depart_at || req.start_at };
         rememberPlanned(routesOfDays(r.days), from);
         return r;
       });
