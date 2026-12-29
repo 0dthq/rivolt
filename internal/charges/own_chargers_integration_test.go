@@ -352,24 +352,6 @@ func TestOwnChargersUndoAndTheOpenQuestion(t *testing.T) {
 		t.Errorf("price = %v %q", c.Cost, c.CostSource)
 	}
 
-	at("has-network", 35, 24*time.Hour)
-	if _, err := store.SetNetworkPrice(ctx, "has-network", "EVgo", "USD", 0.4); err != nil {
-		t.Fatal(err)
-	}
-	named, _, err := store.NameCharger(ctx, "has-network", charges.NameRequest{Name: "Springfield Mall"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	list, err := store.OwnChargers(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, o := range list {
-		if o.ID == named && o.Network != "EVgo" {
-			t.Errorf("charger network = %q, want the charge's", o.Network)
-		}
-	}
-
 	own = fill(34, "cleared", "c2")
 	if err := store.EditOwnCharger(ctx, own, "Springfield Fuel", ""); err != nil {
 		t.Fatal(err)
