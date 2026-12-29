@@ -74,20 +74,32 @@ for (const cut of [false, true]) test(`@webkit phone: the map ends just under th
 
 // The page above the map grows while the smooth scroll runs: the browser first moves the scroll along with the page, then the smooth scroll goes on from
 // its own, lower place. That is not a person scrolling back; the map still ends under the top bar.
-for (const at of [80, 130, 180]) test(`@webkit phone: the map ends just under the top bar when the page above it grows ${at} ms into the scroll`, async ({ browser }) => {
+// On a busy phone it also stalls there, half way: that is no scroll back either.
+for (const [at, stalls] of [[80, false], [130, false], [180, false], [80, true], [130, true], [180, true]] as const) test(`@webkit phone: the map ends just under the top bar when the page above it grows ${at} ms into the scroll${stalls ? " and stalls" : ""}`, async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark", reducedMotion: "no-preference" });
   const page = await ctx.newPage();
   await stubApi(page, { demo: true, signedIn: false });
   await page.goto("/demo/trips/plan");
   await expect(page.locator("main h1")).toBeVisible();
-  await page.evaluate((at) => {
+  await page.evaluate(([at, stalls]) => {
     const grow = () => {
       if (window.scrollY === 0) return;
       window.removeEventListener("scroll", grow);
-      window.setTimeout(() => { (document.querySelector("main h1") as HTMLElement).style.marginBottom = "120px"; }, at);
+      window.setTimeout(() => {
+        (document.querySelector("main h1") as HTMLElement).style.marginBottom = "120px";
+        let last = window.scrollY;
+        const stall = () => {
+          const y = window.scrollY;
+          if (y >= last) return void (last = y);
+          window.removeEventListener("scroll", stall);
+          const end = performance.now() + 300;
+          while (performance.now() < end);
+        };
+        if (stalls) window.addEventListener("scroll", stall);
+      }, at);
     };
     window.addEventListener("scroll", grow);
-  }, at);
+  }, [at, stalls] as const);
   await page.getByTestId("demo-presets").getByRole("button", { name: /LA to Las Vegas/ }).click();
   await expect(page.locator("main h1")).toHaveCSS("margin-bottom", "120px");
   const gap = () => page.evaluate(() => Math.round(document.querySelector("[data-plan-area='map']")!.getBoundingClientRect().top - document.querySelector("header.sticky")!.getBoundingClientRect().bottom));
