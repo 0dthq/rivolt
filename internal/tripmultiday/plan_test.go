@@ -211,6 +211,10 @@ func TestNextDepartureRules(t *testing.T) {
 			t.Errorf("Denver stop, %s: %v, want %v", c.name, got, c.want)
 		}
 	}
+	// A leave time the clocks skip that night follows ClockTime too: 03:30 MDT, not 01:30 MST.
+	if got, want := nextDeparture(time.Date(2027, 3, 14, 1, 0, 0, 0, time.UTC), &Overnight{Until: "02:30", Loc: den}, nil, la), time.Date(2027, 3, 14, 9, 30, 0, 0, time.UTC); !got.Equal(want) {
+		t.Errorf("a skipped leave time: %v, want %v", got, want)
+	}
 }
 
 func TestViasAreKeptAndOrdered(t *testing.T) {
