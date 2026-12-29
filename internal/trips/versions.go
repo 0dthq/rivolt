@@ -70,7 +70,7 @@ func sizeOf(plan []byte) *PlanSize {
 		out.Meters += r.TotalDriveDistanceMeters
 		for _, w := range r.Waypoints {
 			switch strings.ToUpper(w.WaypointType) {
-			case "ORIGIN", "DESTINATION", "OTHER": // OTHER: a stop the person added
+			case "ORIGIN", "DESTINATION", "WAYPOINT", "OTHER": // the last two: a stop the person added (web: isChargingWaypoint)
 			default:
 				out.ChargingStops++
 			}

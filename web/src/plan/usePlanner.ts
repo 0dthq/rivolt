@@ -7,7 +7,7 @@ import { formatRouteSummary, useRouteBarState } from "./routeBar";
 import { departureMoment, departureWire, departureZoneName } from "./zones";
 import { useZones, zoneKey } from "./useZones";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { backend, isSavedMultiday, vehicleNeedsTeslaAdapter, type FromPosition, type PlannerFavorite, type SavedMultidayPlan, type SavedTrip, type SavedTripChanged, type SavedTripInputs, type SavedTripVersion, type TripAdvice, type TripPlan, type TripPlanMultidayRequest, type TripPlanMultidayResponse } from "../lib/api";
+import { ApiError, backend, isSavedMultiday, vehicleNeedsTeslaAdapter, type FromPosition, type PlannerFavorite, type SavedMultidayPlan, type SavedTrip, type SavedTripChanged, type SavedTripInputs, type SavedTripVersion, type TripAdvice, type TripPlan, type TripPlanMultidayRequest, type TripPlanMultidayResponse } from "../lib/api";
 import { useAIEnabled } from "../lib/config";
 import { track } from "../lib/track";
 import { inDemo } from "../lib/demo";
@@ -651,6 +651,10 @@ export function usePlanner() {
       qc.invalidateQueries({ queryKey: ["savedTrips"] });
       qc.invalidateQueries({ queryKey: ["savedTripVersions", saved.id] });
     },
+    onError: (e) => {
+      // Changed elsewhere: the list still has it as it was, name and all.
+      if (changedTrip(e)) qc.invalidateQueries({ queryKey: ["savedTrips"] });
+    },
   });
   const openId = tripRef.current.id;
   const versionsQuery = useQuery({
@@ -659,27 +663,28 @@ export function usePlanner() {
     enabled: !!openId && !demo,
     staleTime: 30 * 1000,
   });
-  // The version last asked for: once it is back it is not in the list any more.
-  const askedRef = useRef<SavedTripVersion | null>(null);
+  // The version asked for when no answer came: it may be back, and then it is not in the list any more.
+  const unansweredRef = useRef<SavedTripVersion | null>(null);
   // Undo and "Bring back": an earlier version of the open trip is stored again, and shown.
   const restoreMutation = useMutation({
     mutationFn: async (versionId: string) => {
       const { id, version, seq } = tripRef.current;
       if (!id || !version) throw new Error("open the trip again first");
-      const listed = versionsQuery.data?.find((v) => v.id === versionId);
-      if (listed) askedRef.current = listed;
-      const wanted = askedRef.current?.id === versionId ? askedRef.current : null;
+      const before = unansweredRef.current?.id === versionId ? unansweredRef.current : null;
+      const wanted = before ?? versionsQuery.data?.find((v) => v.id === versionId) ?? null;
+      unansweredRef.current = null;
       try {
         return { seq, trip: await backend.savedTripRestore(id, { id: versionId, version }) };
       } catch (e) {
         // Asked a second time because the first answer got lost: it is done.
         const now = changedTrip(e);
-        if (now && wanted && now.name === wanted.name && JSON.stringify(now.inputs) === JSON.stringify(wanted.inputs)) return { seq, trip: now };
+        if (now && before && now.name === before.name && JSON.stringify(now.inputs) === JSON.stringify(before.inputs)) return { seq, trip: now };
+        if (!(e instanceof ApiError) || e.status >= 500) unansweredRef.current = wanted;
         throw e;
       }
     },
     onSuccess: ({ seq, trip }) => {
-      if (seq === tripRef.current.seq) openTrip(trip);
+      if (seq === tripRef.current.seq && trip.id === tripRef.current.id) openTrip(trip);
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ["savedTrips"] });
@@ -691,6 +696,9 @@ export function usePlanner() {
     onSuccess: (_, id) => {
       qc.invalidateQueries({ queryKey: ["savedTrips"] });
       if (tripRef.current.id === id) {
+        // What was said about saving it, and its Undo, go with it.
+        if (!savingRef.current) saveTripMutation.reset();
+        restoreMutation.reset();
         setLoadedSnapshot(null);
         // With no plan left the places are like a trip that never had one.
         setTrip({ id: null, ...(!planMutation.data && !multidayMutation.data && !multidaySnapshot ? { plan: null, hadPlan: false } : {}) });
@@ -912,9 +920,11 @@ export function usePlanner() {
     activeTripId: tripRef.current.id,
     saveTripMutation,
     // The version the last save replaced, while the form is still what was saved.
-    undoId: saveTripMutation.data && saveSeqRef.current === tripRef.current.seq && savedFormRef.current === formTrip ? saveTripMutation.data.previous_id : undefined,
+    undoId: saveTripMutation.data && saveTripMutation.data.id === tripRef.current.id && saveSeqRef.current === tripRef.current.seq && savedFormRef.current === formTrip ? saveTripMutation.data.previous_id : undefined,
     saveIsOfOpenTrip: saveSeqRef.current === tripRef.current.seq,
     earlierVersions: versionsQuery.data ?? [],
+    // The open saved trip has changes that are not stored: bringing a version back would drop them.
+    unsavedChanges: !!tripRef.current.opened && JSON.stringify(tripRef.current.opened.fields) !== JSON.stringify(fields),
     restoreMutation,
     deleteTripMutation,
     loadSavedTrip,

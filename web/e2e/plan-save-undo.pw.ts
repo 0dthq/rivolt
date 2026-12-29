@@ -12,7 +12,7 @@ const inputs = (a: J, b: J, x: J = {}) => ({ origin: a, destination: b, extra_st
 async function open(page: Page, o: { versions?: J[]; plan?: boolean; width?: number } = {}) {
   await page.setViewportSize({ width: o.width ?? 1280, height: 900 });
   let n = 1;
-  const db = { trip: { id: "st-a", name: "Way back", created_at: T, updated_at: T, version: "v1", inputs: inputs(DENVER, CHICAGO), ...(o.plan === false ? {} : { plan: { ...DEMO_PLAN, made_for: "old" } }) } as J, others: [] as J[], versions: o.versions ?? ([] as J[]), saves: [] as J[], restores: [] as J[], loseAnswer: false, hold: undefined as Promise<void> | undefined };
+  const db = { trip: { id: "st-a", name: "Way back", created_at: T, updated_at: T, version: "v1", inputs: inputs(DENVER, CHICAGO), ...(o.plan === false ? {} : { plan: { ...DEMO_PLAN, made_for: "old" } }) } as J, others: [] as J[], versions: o.versions ?? ([] as J[]), saves: [] as J[], restores: [] as J[], loseAnswer: false, fail: false, hold: undefined as Promise<void> | undefined };
   const put = (now: J) => {
     const was = db.trip;
     db.versions.unshift({ id: `old-${n}`, name: was.name, inputs: was.inputs, saved_at: was.updated_at, replaced_at: T, trip: was });
@@ -27,9 +27,14 @@ async function open(page: Page, o: { versions?: J[]; plan?: boolean; width?: num
     const m = r.request().method();
     const body = m === "GET" ? {} : (r.request().postDataJSON() as J);
     if (path.endsWith("/versions")) return r.fulfill({ json: db.versions.map((v) => ({ ...v, trip: undefined })) });
-    if (m === "GET") return r.fulfill({ json: [db.trip, ...db.others] });
+    if (m === "GET") return r.fulfill({ json: [db.trip, ...db.others].filter(Boolean) });
+    if (m === "DELETE") {
+      db.trip = null as unknown as J;
+      return r.fulfill({ status: 204 });
+    }
     if (path.endsWith("/restore")) {
       db.restores.push(body);
+      if (db.fail) return r.fulfill({ status: 500, json: { error: "could not save the trip" } });
       if (body.version !== db.trip.version) return r.fulfill({ status: 409, json: { error: "x", class: "changed", trip: db.trip } });
       const v = db.versions.splice(db.versions.findIndex((x) => x.id === body.id), 1)[0];
       const answer = put({ plan: undefined, ...(v.trip ?? { name: v.name, inputs: v.inputs, plan: DEMO_PLAN }) });
@@ -180,4 +185,55 @@ test("a trip stored without its plan offers its earlier versions, with places an
   await expect(list).toContainText(/Saved Oct 17/);
   await list.getByRole("button", { name: /^Bring back/ }).click();
   await expect(bar(page)).toContainText("The earlier version of “Before” is back.");
+});
+
+test("on the Saved tab too, an Undo says how it went, and goes with a deleted trip · iphone · @webkit", async ({ page }) => {
+  const { db, put } = await open(page, { width: 393, plan: false });
+  const saved = page.getByRole("tab", { name: /^Saved/ });
+  const undo = page.getByRole("button", { name: "Undo" });
+  const updateThere = async () => {
+    await swap(page);
+    await saved.click();
+    await page.getByRole("button", { name: "Update", exact: true }).click();
+    await expect(undo).toBeVisible();
+  };
+  await updateThere();
+  db.fail = true;
+  await undo.click();
+  await expect(page.getByRole("alert")).toContainText("Couldn't bring the earlier version back");
+  db.fail = false;
+  await undo.click();
+  await expect(page.getByText("The earlier version of “Way back” is back.")).toBeVisible();
+  await expect(undo).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "Planner" }).click();
+  await updateThere();
+  put({ name: "Way back", inputs: inputs(OMAHA, CHICAGO) }); // on another device
+  await undo.click();
+  await expect(page.getByRole("alert")).toContainText("so nothing was brought back");
+  await page.getByRole("button", { name: "Open the saved version" }).click();
+
+  await updateThere();
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "delete" }).click();
+  await expect(page.getByText(/No saved trips yet/)).toBeVisible();
+  await expect(undo).toHaveCount(0);
+  await expect(page.getByText(/Saved as/)).toHaveCount(0);
+});
+
+test("a refused Bring back is not called done, and one that would drop changes asks first · desktop", async ({ page }) => {
+  const { db, put } = await open(page, { versions: [{ id: "old-0", name: "Way back", inputs: inputs(DENVER, CHICAGO), plan: { meters: 1000, charging_stops: 9 }, saved_at: T, replaced_at: T }] });
+  await page.getByText("Earlier versions (1)").click();
+  const back = page.getByRole("button", { name: /^Bring back/ });
+  await swap(page);
+  const asked: string[] = [];
+  page.once("dialog", (d) => (asked.push(d.message()), d.dismiss()));
+  await back.click();
+  expect(asked).toEqual(["Bring this version back? Your changes since the last save will be lost."]);
+  expect(db.restores).toEqual([]);
+  await swap(page);
+  put({ name: "Way back", inputs: inputs(DENVER, CHICAGO), plan: DEMO_PLAN }); // the same places with another plan, on another device
+  await back.click(); // no dialog: nothing is unsaved
+  await expect(page.getByRole("alert")).toContainText("so nothing was brought back");
+  await expect(page.getByText(/is back\./)).toHaveCount(0);
 });

@@ -3,7 +3,7 @@ package trips
 import "testing"
 
 func TestSizeOf(t *testing.T) {
-	day := `{"Routes":[{"TotalDriveDistanceMeters":1000,"Waypoints":[{"WaypointType":"ORIGIN"},{"WaypointType":"OTHER"},{"WaypointType":"CHARGER"},{"WaypointType":"DESTINATION"}]}]}`
+	day := `{"Routes":[{"TotalDriveDistanceMeters":1000,"Waypoints":[{"WaypointType":"ORIGIN"},{"WaypointType":"OTHER"},{"WaypointType":"waypoint"},{"WaypointType":"CHARGER"},{"WaypointType":"DESTINATION"}]}]}`
 	for in, want := range map[string]*PlanSize{
 		"": nil, "null": nil, `{}`: nil, `{"Routes":[]}`: nil, `"x"`: nil,
 		day: {1000, 1},

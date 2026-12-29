@@ -62,7 +62,7 @@ import { notReached } from "../plan/corrected";
 const SearchNearContext = createContext<{ lat: number; lon: number } | null>(null);
 
 export default function TripPlanPage() {
-  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, saveIsOfOpenTrip, earlierVersions, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
+  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, saveIsOfOpenTrip, earlierVersions, unsavedChanges, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
   const [planTab, setPlanTab] = usePlanTab();
   // A free account for which all trip planning is Pro: the Planner tab says so in place of the form (Saved still lists and deletes its trips).
   const plannerGated = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 }).data?.planner_pro_only === true;
@@ -455,17 +455,19 @@ export default function TripPlanPage() {
   const changedEl = <ChangedNote error={saveTripMutation.error} busy={busySaving} onOpen={openSaved} onSaveNew={saveIsOfOpenTrip ? () => saveTripMutation.mutate({ name: freeTripName(savingName, savedTripsQuery.data ?? []), id: null }) : undefined} />;
   const onUndo = undoId ? () => restoreMutation.mutate(undoId) : undefined;
   const activeTrip = savedTripsQuery.data?.find((t) => t.id === activeTripId);
-  // The open saved trip's earlier versions, and how bringing one back went. A trip past the free plan's cap is read-only.
-  const versionsEl = activeTrip && !inDemo() && !activeTrip.read_only && (
-    <>
-      <RestoreNote done={restoreMutation.data?.trip ?? null} error={restoreMutation.error} onOpen={openSaved} />
-      <EarlierVersions versions={earlierVersions} name={activeTrip.name} busy={busySaving} onBringBack={(id) => restoreMutation.mutate(id)} />
-    </>
+  // How an Undo or a "Bring back" went: on both tabs, as Undo is.
+  const restoreEl = (restoreMutation.data || restoreMutation.error) && <RestoreNote done={restoreMutation.data?.trip ?? null} error={restoreMutation.error} onOpen={openSaved} />;
+  const bringBack = (id: string) => {
+    if (!unsavedChanges || confirm("Bring this version back? Your changes since the last save will be lost.")) restoreMutation.mutate(id);
+  };
+  // The open saved trip's earlier versions. A trip past the free plan's cap is read-only.
+  const versionsEl = activeTrip && !inDemo() && !activeTrip.read_only && earlierVersions.length > 0 && (
+    <EarlierVersions versions={earlierVersions} name={activeTrip.name} busy={busySaving} onBringBack={bringBack} />
   );
   const savedEl = (
     <>
       <SavedTripsCard
-        changedNote={changedEl}
+        changedNote={<>{changedEl}{restoreEl}</>}
         savedName={saveTripMutation.isSuccess && !restoreMutation.data ? saveTripMutation.data.name : undefined}
         onUndo={onUndo}
         trips={savedTripsQuery.data ?? []}
@@ -502,6 +504,7 @@ export default function TripPlanPage() {
         onUndo={onUndo}
       >
         {changedEl}
+        {restoreEl}
         {versionsEl}
       </SaveTripBar>
     ) : null;
@@ -795,8 +798,8 @@ export default function TripPlanPage() {
       {/* plan_v2: Save trip follows the summary and itinerary instead of leading them. */}
       {v2 && !saveInCard && saveBarEl}
       {/* A trip stored without a plan has no Save here; what it held before is still one press away. */}
-      {!hasResult && !planning && versionsEl && (earlierVersions.length > 0 || restoreMutation.data || restoreMutation.error) && (
-        <div data-plan-wide className="rounded-lg border border-neutral-800 bg-neutral-950/40 px-3 py-2">{versionsEl}</div>
+      {!hasResult && !planning && (versionsEl || restoreEl) && (
+        <div data-plan-wide className="rounded-lg border border-neutral-800 bg-neutral-950/40 px-3 py-2">{restoreEl}{versionsEl}</div>
       )}
     </>
   );

@@ -25,7 +25,6 @@ export function versionDetails(v: SavedTripVersion, unit: DistanceUnit): string 
 // What the open saved trip held before it was changed, folded away. Bringing one back keeps the trip as it is now as an earlier version.
 export function EarlierVersions({ versions, name, busy, onBringBack }: { versions: SavedTripVersion[]; name: string; busy: boolean; onBringBack: (id: string) => void }) {
   const { distanceUnit } = usePreferences();
-  if (versions.length === 0) return null;
   return (
     <details data-earlier-versions className="mt-2 text-xs">
       <summary className="cursor-pointer py-1 text-neutral-400 hover:text-neutral-200">Earlier versions ({versions.length})</summary>
