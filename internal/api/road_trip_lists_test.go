@@ -74,6 +74,9 @@ func TestRoadTrips_NoNullLists(t *testing.T) {
 	for i, d := range ds {
 		bare[i] = ledger.Drive{ID: d.ID, VehicleID: d.VehicleID, StartedAt: d.StartedAt, EndedAt: d.EndedAt, Source: d.Source, DistanceMi: d.DistanceMi}
 	}
+	failed := ledger.Charge{ID: "f1", VehicleID: "veh-1", StartedAt: cs[0].StartedAt.Add(-5 * time.Minute), EndedAt: cs[0].StartedAt.Add(-3 * time.Minute),
+		FinalState: "charging_station_error", Source: "live", Lat: cs[0].Lat, Lon: cs[0].Lon}
+	base, _ := full.plans.input(context.Background(), uuid.Nil, time.Time{}, time.Time{})
 	item := func(kind, id string, from, to time.Time) ledger.OwnItem {
 		return ledger.OwnItem{Kind: kind, ID: id, StartedAt: from, EndedAt: to}
 	}
@@ -81,12 +84,17 @@ func TestRoadTrips_NoNullLists(t *testing.T) {
 	charge := item("charge", cs[0].ID, cs[0].StartedAt, cs[0].EndedAt)
 	gone := item("drive", "gone", ds[1].StartedAt, ds[1].EndedAt)
 
-	for name, in := range map[string]rows{"all": {cs, ds}, "no charge": {nil, ds}, "bare drives": {nil, bare}, "bare drives and a charge": {cs, bare}, "nothing": {}} {
+	for name, in := range map[string]rows{"all": {cs, ds}, "failed plug-in": {[]ledger.Charge{failed, cs[0]}, ds}, "no charge": {nil, ds}, "bare drives": {nil, bare}, "bare drives and a charge": {cs, bare}, "nothing": {}} {
 		for _, link := range []string{"none", "suggested", "linked", "free account"} {
 			for own, items := range map[string][]ledger.OwnItem{"": nil, "own drive": {drive}, "own charge": {charge}, "own drive and charge": {drive, charge}, "own with one gone": {drive, gone}} {
 				a, st := wholeTripFixture()
 				a.ledger.load = func(context.Context, uuid.UUID, string, time.Time, time.Time) ([]ledger.Charge, []ledger.Drive, error) {
 					return in.cs, in.ds, nil
+				}
+				a.plans.input = func(context.Context, uuid.UUID, time.Time, time.Time) (ledger.Input, error) {
+					i := base
+					i.Charges, i.Drives = in.cs, in.ds
+					return i, nil
 				}
 				id := "trip_d1"
 				if items != nil {
@@ -102,6 +110,9 @@ func TestRoadTrips_NoNullLists(t *testing.T) {
 					a.saved = func(context.Context, uuid.UUID) ([]trips.SavedTrip, error) { return nil, nil }
 				case "linked":
 					conf := 0.9
+					a.linkedDays = func(context.Context, uuid.UUID, time.Time, time.Time) (map[planDayKey]bool, error) {
+						return map[planDayKey]bool{{st.ID, 0}: true}, nil
+					}
 					a.plans.links = &fakePlanLinks{rows: []planLink{{TripID: "trip_d1", Status: "linked", Confidence: &conf, StartedAt: ds[0].StartedAt,
 						EndedAt: ds[1].EndedAt, Snapshot: planSnapshot{Inputs: st.Inputs, Plan: st.Plan}}}}
 				case "free account":
@@ -112,6 +123,13 @@ func TestRoadTrips_NoNullLists(t *testing.T) {
 				if rec.Code == 200 {
 					if bad := nullLists(reflect.ValueOf(page), "page"); len(bad) > 0 {
 						t.Errorf("%s: null for %v", at, bad)
+					}
+					// The cases must reach what they are named after.
+					if name == "all" && own == "" && (link == "suggested" || link == "linked") && (len(page.Days[0].Plans) != 1 || page.Days[0].Plans[0].Status != link) {
+						t.Errorf("%s: plans = %+v", at, page.Days[0].Plans)
+					}
+					if name == "failed plug-in" && own == "" && len(page.Trouble) != 1 {
+						t.Errorf("%s: trouble = %+v", at, page.Trouble)
 					}
 				} else if name == "all" || rec.Code != 404 {
 					t.Errorf("%s: page = %d %s", at, rec.Code, rec.Body)
