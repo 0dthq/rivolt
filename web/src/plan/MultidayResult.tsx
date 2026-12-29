@@ -34,8 +34,9 @@ export type StayChoice = { hookup?: HookupId; kw: number; campground?: boolean }
 const fmtDate = (iso: string, zone?: string) =>
   new Date(iso).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric", timeZone: knownZone(zone) });
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-// A day leaves on the clock of the place the night before ended at (the viewer's own on day 1) and arrives on the clock where it ends.
-const dayZones = (day: TripPlanMultidayDay, before?: TripPlanMultidayDay): TripZones => ({ depart: before?.end_tz, arrive: day.end_tz });
+// A day leaves on the clock of the place it starts at and arrives on the clock where it ends. A plan saved before start_tz has the night before's
+// end instead, and the viewer's own clock on day 1.
+const dayZones = (day: TripPlanMultidayDay, before?: TripPlanMultidayDay): TripZones => ({ depart: day.start_tz ?? before?.end_tz, arrive: day.end_tz });
 // How a day's arrival reads: corrected figures make it the earliest it could be, or not at all.
 function arriveWords(day: TripPlanMultidayDay, before?: TripPlanMultidayDay) {
   const r = day.plan.Routes?.[0];
@@ -127,14 +128,17 @@ export function MultidayResult({
   dayAction?: (day: TripPlanMultidayDay) => React.ReactNode;
 }) {
   const { distanceUnit } = usePreferences();
-  // A trip with a day the truck does not get through has no totals, and the server leaves out what follows that day.
-  const short = response.days.some((d) => d.plan.Routes?.[0] && notReached(d.plan.Routes[0]));
   const totalHrs = response.total.drive_duration_sec / 3600;
   const chargeMin = Math.round(response.total.charging_duration_sec / 60);
   const failed = response.failed_day;
+  // A trip with a day the truck does not get through has no totals, and the server leaves out what follows that day.
+  const stopped = response.days.find((d) => d.plan.Routes?.[0] && notReached(d.plan.Routes[0]));
+  const short = !!stopped;
+  const cut = !!stopped && (failed ?? 0) > stopped.index;
   // A trip that ends where it began is a round trip, not "Los Angeles → Los Angeles".
-  const title =
-    originLabel && originLabel === destLabel
+  const title = short
+    ? `Trip: ${originLabel || "Origin"} → ${destLabel || "Destination"}`
+    : originLabel && originLabel === destLabel
       ? `${response.days.length}-day round trip from ${originLabel}`
       : `${response.days.length}-day trip: ${originLabel || "Origin"} → ${destLabel || "Destination"}`;
   const cause = response.error_reason || response.error || "Rivian's planner didn't return a route";
@@ -168,6 +172,11 @@ export function MultidayResult({
           <p className="mt-1 text-xs text-neutral-400">Simulated plan. {SIMULATED_NOTE}</p>
         </div>
       )}
+      {cut && (
+        <p role="alert" data-days-left-out className="mb-3 rounded-md border border-amber-700/50 bg-amber-950/30 p-3 text-sm text-amber-200">
+          Day {stopped.index} doesn&apos;t get there, so the days after it are left out.
+        </p>
+      )}
       {failed && !short ? (
         <div role="alert" className="mb-3 rounded-md border border-amber-700/50 bg-amber-950/30 p-3 text-sm text-amber-200">
           <div className="font-semibold">
@@ -192,7 +201,9 @@ export function MultidayResult({
             : i === 0
             ? (originLabel || "Origin")
             : (response.days[i - 1].overnight?.name || `Overnight ${i}`);
+          // The day a cut trip ends on has no night: it still ends where the night would have been.
           const dayDest = d.overnight?.name
+            ?? (cut && stopped.index === d.index ? d.end?.label || `Overnight ${i + 1}` : undefined)
             ?? (i === response.days.length - 1 ? (destLabel || "Destination") : `Overnight ${i + 1}`);
           const miles = r ? r.TotalDriveDistanceMeters / 1609.344 : 0; // the long-day rule is in miles whatever the display unit
           const hrs = r ? r.TotalDriveDurationSec / 3600 : 0;
@@ -208,7 +219,7 @@ export function MultidayResult({
                     <span className="rounded-sm bg-emerald-900/40 px-1.5 py-0.5 text-xs font-semibold text-emerald-200">
                       Day {d.index}
                     </span>
-                    {d.depart_at && <span className="text-sm font-medium text-neutral-100">{fmtDate(d.depart_at, response.days[i - 1]?.end_tz)}</span>}
+                    {d.depart_at && <span className="text-sm font-medium text-neutral-100">{fmtDate(d.depart_at, dayZones(d, response.days[i - 1]).depart)}</span>}
                     {isLongDay && (
                       <span
                         className="rounded-sm bg-amber-900/40 px-1.5 py-0.5 text-xs text-amber-300"

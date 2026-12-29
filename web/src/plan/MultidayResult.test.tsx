@@ -42,7 +42,8 @@ describe("MultidayResult", () => {
     render(<MultidayResult response={{ ...resp({ failed_day: 2, error: "Day 1 doesn't get there" }), days: [{ ...day(1, "2026-10-20T15:00:00Z") as object, plan: { Routes: [route] }, overnight: undefined, arrive_at: null, arrival_soc: null }] } as never} originLabel="A" destLabel="B" />);
     expect(document.body.textContent).not.toContain("you arrive with about");
     expect(document.body.textContent).not.toContain("h driving");
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toBe("Day 1 doesn't get there, so the days after it are left out.");
+    expect(document.body.textContent).toContain("Trip: A → B");
   });
 
   it("puts the overnight between the days with arrival, parked hours and the charge", () => {

@@ -95,6 +95,7 @@ describe("collectInputs: the night's hookup", () => {
       driveMode: "EVERYDAY",
       hasAdapter: false,
       departureAt: "",
+      departureClock: "start",
     });
     expect(saved.overnight_settings).toEqual([{ lat: 37.99, lon: -119.11, until: "08:00", l2_kw: 7.2, max_soc_pct: 80, hookup: "nema_14_50" }]);
   });

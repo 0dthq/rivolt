@@ -224,7 +224,10 @@ func endAtNotReached(resp *tripPlanMultidayResponse, asked int) {
 		resp.Total.DriveDurationSec += rt.TotalDriveDurationSec
 		resp.Total.ChargingDurationSec += rt.TotalChargingDurationSec
 	}
-	resp.FailedDay, resp.Error, resp.ErrorClass, resp.ErrorReason = 0, "", "", ""
+	resp.ErrorClass, resp.ErrorReason = "", ""
+	// failed_day is the one warning the shipped app shows for several days, so
+	// it is set on the last day too (there it names that day).
+	resp.FailedDay, resp.Error = last.Index, fmt.Sprintf("Day %d doesn't get there.", last.Index)
 	if k+1 < asked {
 		resp.FailedDay = last.Index + 1
 		resp.Error = fmt.Sprintf("Day %d doesn't get there, so the days after it are left out.", last.Index)

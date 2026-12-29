@@ -11,6 +11,8 @@ import { cumulative, pointAtShare } from "../plan/elevation";
 import { formatDuration } from "../lib/format";
 import { wholeDistance } from "../plan/units";
 import type { DistanceUnit } from "../lib/preferences";
+import { nextDay } from "../plan/plannerHelpers";
+import { wallOf } from "../plan/zones";
 import { MAP_CAPTION_PX } from "../lib/mapCaption";
 
 // PreviewResult mirrors the shape returned by the trip planner page's onPreviewStop callback (the popup shows "+18 min · +$4 · arrives 7% higher").
@@ -129,13 +131,14 @@ export function chargerCircleStyle(variant: "dcfc" | "l2" | "hotel" | "camp") {
 // ID is appended when the operator has set RIVOLT_BOOKING_AFFILIATE_ID
 // so the operator captures commission on user bookings; missing
 // affiliate is harmless (link still opens, just unattributed).
-export function bookingDeepLink(poi: POI, departureAt: string | undefined): string {
+export function bookingDeepLink(poi: POI, departureAt: string | undefined, zone?: string): string {
   const name = poi.name || poi.network || "";
   if (!name) return "";
   const baseDate = departureAt ? new Date(departureAt) : new Date();
   if (isNaN(baseDate.getTime())) return "";
-  const checkin = isoDate(baseDate);
-  const checkout = isoDate(new Date(baseDate.getTime() + 24 * 60 * 60 * 1000));
+  // The day it is where the trip leaves from.
+  const checkin = wallOf(baseDate.getTime(), zone).slice(0, 10);
+  const checkout = nextDay(checkin);
   const url = new URL("https://www.booking.com/searchresults.html");
   // Pin the search to the POI's coordinates. Without lat/lon
   // Booking.com matches the `ss` text against its destination
@@ -158,13 +161,6 @@ export function bookingDeepLink(poi: POI, departureAt: string | undefined): stri
   const aid = bookingAffiliateID();
   if (aid) url.searchParams.set("aid", aid);
   return url.toString();
-}
-
-export function isoDate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
 }
 
 // A hotel listing without a power rating is taken as a 7 kW Level 2 charger.

@@ -108,7 +108,7 @@ export function routeDiff(
   // Only when both routes' fast-charging cost is a complete estimate: a route with an unpriced stop can't be called cheaper.
   const spendA = comparableSpend(primaryCost);
   const spendB = comparableSpend(cost);
-  const dCost = spendA != null && spendB != null ? spendA - spendB : 0;
+  const dCost = !(notReached(route) || notReached(primary)) && spendA != null && spendB != null ? spendA - spendB : 0;
   if (Math.abs(dCost) >= 0.5) {
     parts.push(dCost > 0 ? `saves ${fmtMoney(dCost)}` : `+${fmtMoney(Math.abs(dCost))}`);
   }

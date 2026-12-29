@@ -447,6 +447,7 @@ export function RouteCard({
               onHoverStop={setHoverStop}
               onSelectStop={(idx) => setSelectedStop(idx)}
               departureAt={departureAt}
+              departZone={zones?.depart}
               arriveZone={zones?.arrive}
               dayLabel={dayLabel}
               planV2={planV2}
@@ -524,6 +525,7 @@ export function RouteCard({
             onHoverStop={setHoverStop}
             onSelectStop={(idx) => setSelectedStop(idx)}
             departureAt={departureAt}
+            departZone={zones?.depart}
             arriveZone={zones?.arrive}
             dayLabel={dayLabel}
             planV2={planV2}
