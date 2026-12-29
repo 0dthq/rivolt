@@ -1,4 +1,5 @@
 import { restScroll } from "../plan/mapRest";
+import { onPersonScrolls } from "../plan/personScrolls";
 import "../styles/next-plan.css";
 import { endpointColor, endpointGlow } from "../plan/endpointColors";
 import { movableVia, moveVia, viaMoveLabel, viaPosition, viaRemoveLabel } from "../plan/reorderVias";
@@ -74,41 +75,45 @@ export default function TripPlanPage() {
   // (a multi-day trip under a tall form); a map or a result beside the form is already in sight. Smooth unless
   // the user prefers reduced motion; focus is not moved (the results announcement keeps it).
   // It scrolls once, as soon as the page above the result has stood still for 100 ms (form folded, banner in), and does not look again. A person who
-  // touches, scrolls or types first keeps the page where it is; so does a page still moving after a second: a late scroll would surprise a reader.
+  // has scrolled or typed since Plan was pressed keeps the page where it is; so does a page still moving after a second: a late scroll would surprise
+  // a reader.
+  const planning = planMutation.isPending || multidayMutation.isPending;
+  const replanning = useIsMutating({ mutationKey: replanKey(opened) }) > 0;
+  const askedAtRef = useRef<number | null>(null);
+  const scrolledAtRef = useRef(0);
+  useEffect(() => onPersonScrolls(() => { scrolledAtRef.current = performance.now(); }), []);
+  useEffect(() => {
+    if (planning || replanning) askedAtRef.current = performance.now();
+  }, [planning, replanning]);
+  const openedPlan = !!(loadedSnapshot || (multidaySnapshot && !multidaySnapshot.replan));
+  const openedPlanRef = useRef(openedPlan);
+  openedPlanRef.current = openedPlan;
   useEffect(() => {
     if (!resultKey || planTab !== "planner") return;
+    // A saved plan was opened, not asked for: what counts is from now on.
+    const from = (openedPlanRef.current ? null : askedAtRef.current) ?? performance.now();
+    askedAtRef.current = null;
     let frame = 0;
     let start = 0;
     let since = 0;
     let top: number | null = null;
-    let y = window.scrollY;
-    const stop = () => {
-      cancelAnimationFrame(frame);
-      for (const t of inputs) window.removeEventListener(t, stop);
-    };
-    const inputs = ["touchstart", "pointerdown", "wheel", "keydown"] as const;
     const look = (now: number) => {
+      if (scrolledAtRef.current > from) return;
       if (!start) start = now;
       const next = restScroll(v2);
       if (next === null || next !== top) {
         top = next;
         since = now;
-      } else if (window.scrollY !== y) {
-        return stop(); // scrolled while the layout stood still: a dragged scrollbar, a tap on the iPhone's clock
       } else if (now - since >= 100) {
-        stop();
         const el = document.querySelector("[data-plan-area='map']:not([data-empty]), [data-plan-wide]");
         if (!el || (window.innerWidth >= 1024 && el.getBoundingClientRect().top < window.innerHeight * 0.7)) return;
         const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         return window.scrollTo({ top, behavior: reduce ? "auto" : "smooth" });
       }
-      y = window.scrollY;
-      if (now - start > 1000) return stop();
-      frame = requestAnimationFrame(look);
+      if (now - start <= 1000) frame = requestAnimationFrame(look);
     };
-    for (const t of inputs) window.addEventListener(t, stop, { passive: true });
     frame = requestAnimationFrame(look);
-    return stop;
+    return () => cancelAnimationFrame(frame);
   }, [resultKey, planTab, v2]);
   // A turned phone: the browser keeps the scroll position, but the map's place on the page has moved. A page that rested on the map rests on it again;
   // one scrolled elsewhere is left alone, and so is one with its form open.
@@ -290,8 +295,6 @@ export default function TripPlanPage() {
   // Use from the result (a "Where to sleep" pick or the map popup): with the form folded away an
   // edit alone shows nothing, so the trip re-plans with the night at once. The demo can't re-plan.
   // One plan per tap (a double click must not spend the shared quota twice); the name shows while it plans.
-  const planning = planMutation.isPending || multidayMutation.isPending;
-  const replanning = useIsMutating({ mutationKey: replanKey(opened) }) > 0;
   // A ref, not the pending flag: the second click of a double click lands before that renders.
   const [usingNight, setUsingNight] = useState<string | null>(null);
   const pickBusyRef = useRef(false);
