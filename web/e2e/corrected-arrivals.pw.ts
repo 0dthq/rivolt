@@ -1,0 +1,83 @@
+import { expect, test, type Page } from "@playwright/test";
+import { DEMO_PLAN, stubApi } from "./stub";
+
+// A corrected plan shows the corrected charge everywhere, and words a longer charge and an unreached stop. All figures are made up.
+const SHOTS = process.env.SHOTS_DIR;
+const j = (b: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(b) });
+const pt = (label: string, lat: number, lon: number) => ({ lat, lon, label });
+const INPUTS = { origin: pt("Los Angeles", 34.05, -118.24), destination: pt("Las Vegas", 36.17, -115.14), extra_stops: [], overnight_flags: [] };
+
+const route = DEMO_PLAN.Routes[0];
+const leg = { multiplier: 1.12, temp_c: -7, air_temp_c: -5 };
+const adj = { below_target: false, target_arrival_soc: 10, legs: [leg, leg] };
+const times = ["2026-10-20T15:00:00Z", "2026-10-20T17:00:00Z", "2026-10-20T19:05:00Z"];
+const plan = (waypoints: Record<string, unknown>[], over: object, weather: object) => ({
+  ...DEMO_PLAN,
+  Routes: [{ ...route, ...over, Waypoints: route.Waypoints.map((w, i) => ({ ...w, ...waypoints[i] })) }],
+  weather_adjustment: { ...adj, ...weather },
+});
+
+const LONGER = plan(
+  [
+    { DepartureTimeUTC: times[0] },
+    { ArrivalTimeUTC: times[1], ArrivalSoC: 31, PlannedArrivalSoC: 38, DepartureSoC: 72, ChargeLonger: "cold" },
+    { ArrivalTimeUTC: times[2], ArrivalSoC: 17, PlannedArrivalSoC: 24, DepartureSoC: 17 },
+  ],
+  { ArrivalSoC: 17 },
+  { adjusted_arrival_soc: [31, 17], final_arrival_soc: 17 },
+);
+const SHORT = plan(
+  [
+    { DepartureTimeUTC: times[0] },
+    { ArrivalSoC: null, DepartureSoC: null, ChargeDurationSec: null, NotReached: true },
+    { ArrivalSoC: null, DepartureSoC: null, ChargeDurationSec: null, NotReached: true },
+  ],
+  { DestinationReached: false, ArrivalSoC: 0 },
+  { adjusted_arrival_soc: [0, 0], final_arrival_soc: 0, below_target: true, unreachable: { waypoint: 1, cause: "cold" } },
+);
+
+async function open(page: Page, body: unknown) {
+  await stubApi(page, { designPreview: ["plan_v2"] });
+  await page.route("**/api/trips/saved", (r) => r.fulfill(j([{ id: "st-a", name: "Weekend trip", inputs: INPUTS, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }])));
+  await page.route("**/api/trips/plan", (r) => r.fulfill(j(body)));
+  await page.goto("/trips/plan");
+  await page.getByRole("tab", { name: "Saved" }).click();
+  await page.getByRole("button", { name: /Weekend trip/ }).click();
+  await page.getByRole("tab", { name: "Planner" }).click();
+  await page.getByRole("button", { name: "Plan trip" }).click();
+  await expect(page.locator("[data-plan-hero]").first()).toBeAttached();
+}
+
+for (const scheme of ["light", "dark"] as const) {
+  for (const [name, size] of [["phone", { width: 390, height: 844 }], ["desktop", { width: 1280, height: 900 }]] as const) {
+    for (const [kind, body] of [["longer", LONGER], ["short", SHORT]] as const) {
+      test(`corrected plan · ${kind} · ${name} · ${scheme}`, async ({ browser }) => {
+        const ctx = await browser.newContext({ viewport: size, colorScheme: scheme });
+        const page = await ctx.newPage();
+        await open(page, body);
+        const list = page.locator("[data-plan-timeline]").first();
+        if (kind === "longer") {
+          await expect(list).toContainText("Charge to 72%");
+          await expect(list).toContainText("25min, longer in this cold");
+          await expect(list).toContainText("or later");
+          await expect(list).not.toContainText("38%");
+        } else {
+          await expect(list.locator("[data-not-reached]")).toHaveCount(2);
+          await expect(list).not.toContainText("65%");
+          await expect(page.locator("[data-plan-arrive]").first()).toHaveText("Not reached");
+        }
+        if (SHOTS) {
+          // The phone's sheet starts low: show the top of it, then the stops.
+          await page.waitForTimeout(800);
+          await page.screenshot({ path: `${SHOTS}/${kind}-${name}-${scheme}.png` });
+          const handle = page.locator("[data-plan-sheet] button").first();
+          if (name === "phone") await handle.click();
+          await list.locator("li").nth(1).scrollIntoViewIfNeeded();
+          await page.waitForTimeout(500);
+          await page.screenshot({ path: `${SHOTS}/${kind}-${name}-${scheme}-stops.png` });
+        }
+        await ctx.close();
+      });
+    }
+  }
+}

@@ -1,6 +1,7 @@
 import { formatDuration } from "./format";
 import { type TripCostEstimate, type TripRoute } from "../lib/api";
 import { comparableSpend, fmtRange, spendView } from "../lib/planCost";
+import { notReached } from "./corrected";
 
 
 // planForTable trims a verbose plan label down to what fits the
@@ -60,7 +61,7 @@ export function RouteChooser({
             <span className="block text-sm font-medium text-neutral-100">{routeLabel(i, routes)}</span>
             <span className="mt-0.5 block tabular-nums text-neutral-400">
               {chipSpend(c, money)}
-              {formatDuration(r.TotalTripDurationSec)} · {countChargingStops(r)} {countChargingStops(r) === 1 ? "stop" : "stops"}
+              {notReached(r) ? "Not reached" : formatDuration(r.TotalTripDurationSec)} · {countChargingStops(r)} {countChargingStops(r) === 1 ? "stop" : "stops"}
             </span>
             {diff.length > 0 && <span className="mt-0.5 block text-[11px] text-neutral-500">{diff.slice(0, 2).join(" · ")}</span>}
           </button>
@@ -107,11 +108,13 @@ export function routeDiff(
   // Only when both routes' fast-charging cost is a complete estimate: a route with an unpriced stop can't be called cheaper.
   const spendA = comparableSpend(primaryCost);
   const spendB = comparableSpend(cost);
-  const dCost = spendA != null && spendB != null ? spendA - spendB : 0;
+  const dCost = !(notReached(route) || notReached(primary)) && spendA != null && spendB != null ? spendA - spendB : 0;
   if (Math.abs(dCost) >= 0.5) {
     parts.push(dCost > 0 ? `saves ${fmtMoney(dCost)}` : `+${fmtMoney(Math.abs(dCost))}`);
   }
-  const dTime = primary.TotalTripDurationSec - route.TotalTripDurationSec;
+  // A route the truck doesn't get through has no time or arrival to compare.
+  const short = notReached(route) || notReached(primary);
+  const dTime = short ? 0 : primary.TotalTripDurationSec - route.TotalTripDurationSec;
   if (Math.abs(dTime) >= 120) {
     parts.push(
       dTime > 0 ? `${formatDuration(dTime)} faster` : `${formatDuration(-dTime)} slower`,
@@ -125,7 +128,7 @@ export function routeDiff(
         : `${-dStops} more stop${dStops === -1 ? "" : "s"}`,
     );
   }
-  const dArr = route.ArrivalSoC - primary.ArrivalSoC;
+  const dArr = short ? 0 : route.ArrivalSoC - primary.ArrivalSoC;
   if (Math.abs(dArr) >= 2) {
     parts.push(
       dArr > 0

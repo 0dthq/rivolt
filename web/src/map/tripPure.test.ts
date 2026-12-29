@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import vectors from "./testdata/position-at.json";
 import type { PlannedWaypoint } from "../lib/api";
-import { positionAt, tripTimes, campPopupHTML, chargerPopupHTML, decodePolyline6, DROPPED_PIN_LABEL, droppedPinPopupHTML, sameSpot, tripCardText, waypointTooltip } from "./tripPure";
+import { positionAt, tripTimes, campPopupHTML, chargerPopupHTML, decodePolyline6, DROPPED_PIN_LABEL, droppedPinPopupHTML, sameSpot, tripCardText, waypointTooltip, chargerPreviewBodyHTML } from "./tripPure";
 import { campgroundOfPoi } from "../plan/stays";
 import type { POI } from "../lib/poi";
 
@@ -197,3 +197,18 @@ function encodePolyline6(pts: [number, number][]): string {
   }
   return out;
 }
+
+describe("charger preview for a plan that doesn't get there", () => {
+  const none = { delta_total_time_sec: 0, delta_arrival_soc_pct: 0, delta_stop_count: 1, delta_cost: 0, currency: "USD", stops_kept: 0, stops_dropped: 0, stops_added: 1 };
+  const poi = { name: "A charger", lat: 40, lon: -100 } as POI;
+
+  it("says what the stop does instead of comparing figures", () => {
+    const breaks = chargerPreviewBodyHTML(poi, { ...none, reach: "breaks" });
+    expect(breaks).toContain("With this stop the truck doesn't get there");
+    expect(breaks).not.toContain("+1 stop");
+    expect(breaks).not.toContain("No meaningful change");
+    expect(chargerPreviewBodyHTML(poi, { ...none, reach: "fixes" })).toContain("With this stop the truck gets there");
+    expect(chargerPreviewBodyHTML(poi, { ...none, reach: "neither" })).toContain("with or without this stop");
+    expect(chargerPreviewBodyHTML(poi, none)).toContain("+1 stop");
+  });
+});

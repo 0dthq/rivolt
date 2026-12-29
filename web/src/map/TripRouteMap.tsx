@@ -39,6 +39,7 @@ import { foldCredits, tripCard, tilesNotice } from "./controls";
 import { drawLegBadges, type BadgesHandle, type LegWeatherInfo } from "./legBadges";
 import { legWeatherTags } from "../plan/legWeather";
 import { chargePillText } from "./pillText";
+import { firstLonger, notReached } from "../plan/corrected";
 import { chargeRingLabel, chargeRingSvg } from "../plan/chargeRing";
 import { END_COLOR, START_COLOR } from "../plan/endpointColors";
 import { MapUnavailable, TILES_UNAVAILABLE_TEXT } from "./Unavailable";
@@ -139,6 +140,7 @@ export function TripRouteMap({
   hoverIdx,
   onHoverStop,
   departureAt,
+  departZone,
   arriveZone,
   dayLabel,
   planV2 = false,
@@ -162,6 +164,8 @@ export function TripRouteMap({
   onAddOvernight?: AddOvernight;
   // ISO 8601 departure datetime from the planner form, for the check-in date on hotel Booking.com links. Empty falls back to today.
   departureAt?: string;
+  // The zone where this route starts: the check-in date is the day it is there at departure.
+  departZone?: string;
   // The zone where this route ends, as the plan names it: the preview of an added stop says the arrival on that clock.
   arriveZone?: string;
   // When provided, the charger popup gains a "Preview impact" button that fires a hypothetical replan and shows the deltas before the user commits.
@@ -211,6 +215,8 @@ export function TripRouteMap({
   const pois = useRef<POI[]>([]);
   const departureAtRef = useRef(departureAt);
   departureAtRef.current = departureAt;
+  const departZoneRef = useRef(departZone);
+  departZoneRef.current = departZone;
   const arriveZoneRef = useRef(arriveZone);
   arriveZoneRef.current = arriveZone;
   const [routePath, setRoutePath] = useState<LatLng[]>([]);
@@ -822,7 +828,7 @@ export function TripRouteMap({
       let card: ReturnType<typeof tripCard> | undefined;
       let cardOn = false;
       const cardText = () =>
-        (planV2 ? tripTotalsText : tripCardText)({ day: dayLabel, meters: route.TotalDriveDistanceMeters, stops: chargingStopCount(route), seconds: route.TotalTripDurationSec, unit: km });
+        (planV2 ? tripTotalsText : tripCardText)({ day: dayLabel, meters: route.TotalDriveDistanceMeters, stops: chargingStopCount(route), seconds: notReached(route) ? 0 : route.TotalTripDurationSec, unit: km, longer: firstLonger(route) >= 0 });
       const draw = () => {
         const c = RAMPS[flavor].speed[1];
         setDriveRoute(map, { track, stops: [0, c, 1, c] }, flavor, firstLabelLayer(map));
@@ -903,7 +909,7 @@ export function TripRouteMap({
           const w = ws[i];
           const ll: [number, number] = [w.Longitude, w.Latitude];
           const min = Math.round(w.ChargeDurationSec / 60);
-          const text = w.ChargeDurationSec > 0 ? chargePillText(min, w.ArrivalSoC, w.DepartureSoC) : shortName(w.Name || "Stop");
+          const text = w.ChargeDurationSec > 0 || w.NotReached ? chargePillText(min, w.ArrivalSoC, w.DepartureSoC, !!w.ChargeLonger, w.NotReached) : shortName(w.Name || "Stop");
           const size = measurePill(text);
           const usual = pillSide(map, ll);
           const pin = map.project(ll);
@@ -956,7 +962,7 @@ export function TripRouteMap({
           // The ring is the whole marker now (no number): its label says the order and the charge.
           element.style.width = element.style.height = "34px"; // a touch target above today's 28 px, around the 30 px ring and its halo
           element.setAttribute("role", "button");
-          element.setAttribute("aria-label", chargeRingLabel(chargeNumber(origIdx), chargingStopCount(route), w.ArrivalSoC, w.DepartureSoC));
+          element.setAttribute("aria-label", chargeRingLabel(chargeNumber(origIdx), chargingStopCount(route), w.ArrivalSoC, w.DepartureSoC) + (w.NotReached ? ", not reached" : ""));
           // A mouse hovers; a tap fires no matching leave, so touch and pen never set the highlight (their tap selects).
           element.addEventListener("pointerenter", (ev) => { if (ev.pointerType === "mouse") onHoverStopRef.current?.(origIdx); });
           element.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") onHoverStopRef.current?.(null); });
@@ -1192,7 +1198,7 @@ export function TripRouteMap({
         const { isHotel, camp } = chargerVariant(poi);
         const html = camp
           ? campPopupHTML(poi, camp, !!onAddOvernightRef.current, offRouteLine(poi.offKm, localUnits().distanceUnit))
-          : chargerPopupHTML(poi, !!onAddStopRef.current, !!onPreviewStopRef.current, isHotel ? bookingDeepLink(poi, departureAtRef.current) : "", isHotel && !!onAddOvernightRef.current, offRouteLine(poi.offKm, localUnits().distanceUnit));
+          : chargerPopupHTML(poi, !!onAddStopRef.current, !!onPreviewStopRef.current, isHotel ? bookingDeepLink(poi, departureAtRef.current, departZoneRef.current) : "", isHotel && !!onAddOvernightRef.current, offRouteLine(poi.offKm, localUnits().distanceUnit));
         const popup = new ml.Popup({ closeButton: true, offset: 8, maxWidth: "280px", className: "rivolt-popup" });
         keepClearOfChips(map, popup, { lng: poi.lon, lat: poi.lat });
         popup.setLngLat([poi.lon, poi.lat]).setHTML(html).addTo(map);

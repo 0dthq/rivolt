@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend, type FromPosition, type TripPlanMultidayDay, type TripPlanMultidayRequest, type TripPlanMultidayResponse } from "../lib/api";
 import { inDemo } from "../lib/demo";
+import { NoTruckError, orNoTruck } from "./noTruck";
+import { NoTruckNotice } from "./NoTruckNotice";
 import { planErrorCopy } from "./plannerHelpers";
 import { backupRequest, mergeReplan, replanRequest } from "./replan";
 import { useDesignPreview } from "../lib/config";
@@ -28,6 +30,7 @@ export function ReplanFromHere({
 }) {
   // What the person is asked to confirm: a plan from here, or one that starts at the backup because the hotel charger failed.
   const [asked, setConfirming] = useState<"here" | "backup" | null>(null);
+  const qc = useQueryClient();
   const backupOn = useDesignPreview("hotel_backup");
   const active = useQuery({
     queryKey: ["trips", "active", tripId],
@@ -50,7 +53,7 @@ export function ReplanFromHere({
   const run = useMutation({
     mutationKey: REPLAN_KEY,
     mutationFn: async (p: { req: TripPlanMultidayRequest; fromDay: number; backup: ReturnType<typeof backupRequest> }) => {
-      const resp = await backend.planTripMultiday(p.req);
+      const resp = await orNoTruck(qc, () => backend.planTripMultiday(p.req));
       return { resp, fromDay: p.fromDay, sent: p.req, from: p.backup ? `leaving ${p.backup.name} with ${p.backup.soc}%` : undefined, mid: !p.backup && a?.phase !== "overnight" };
     },
     onSuccess: ({ resp, fromDay, sent, mid, from }) => {
@@ -147,7 +150,7 @@ export function ReplanFromHere({
           </div>
         </div>
       )}
-      {err && (
+      {run.error instanceof NoTruckError ? <div className="mt-2"><NoTruckNotice error={run.error} /></div> : err && (
         <p role="alert" className="mt-2 text-xs text-rose-300">
           <span className="font-medium">{err.title}</span> {err.detail}
         </p>

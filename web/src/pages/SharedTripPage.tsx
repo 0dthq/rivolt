@@ -143,9 +143,9 @@ function SharedTripView({ trip }: { trip: SharedTrip }) {
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           ["Distance", dist(t.distance_m)],
-          ["Driving", formatDuration(t.drive_s)],
-          ["Charging", t.charge_s > 0 ? formatDuration(t.charge_s) : "None"],
-          ["Arrive with", `${Math.round(t.arrival_soc)}%`],
+          ["Driving", t.not_reached ? "—" : formatDuration(t.drive_s)],
+          ["Charging", t.not_reached ? "—" : t.charge_s > 0 ? formatDuration(t.charge_s) : "None"],
+          ["Arrive with", t.not_reached ? "Not reached" : `${Math.round(t.arrival_soc)}%`],
         ].map(([k, v]) => (
           <div key={k} className="rounded-lg border border-neutral-800 bg-neutral-900/40 px-3 py-2">
             <dt className="text-xs text-neutral-500">{k}</dt>
@@ -190,7 +190,7 @@ function SharedTripView({ trip }: { trip: SharedTrip }) {
                 </div>
                 <div className="mt-0.5 text-neutral-400">
                   {s.arrive && <>Arrive {stopTime(s.arrive, trip.tz)}{s.depart && <>, leave {stopTime(s.depart, trip.tz, s.arrive.day)}</>} · </>}
-                  {Math.round(s.arrive_soc)}% to {Math.round(s.depart_soc)}%
+                  {s.not_reached ? "Not reached" : <>{Math.round(s.arrive_soc)}% to {Math.round(s.depart_soc)}%</>}
                   {s.charge_s ? <> · {formatDuration(s.charge_s)}</> : null}
                   {s.max_kw ? <> · up to {Math.round(s.max_kw)} kW</> : null}
                 </div>
