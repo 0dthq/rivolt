@@ -35,10 +35,18 @@ resolve() {
 # Boots UDID and waits until it is fully up (bootstatus -b boots it when it is not).
 boot() { xcrun simctl bootstatus "$1" -b >/dev/null; }
 
+# The test run prints a line when each suite and test starts and ends, with its time, and the failures: not the whole log, and not -quiet, which left a
+# run cut off by the step's time limit with no test's name. Returns xcodebuild's own status.
+test_run() {
+  xcodebuild test-without-building "$@" 2>&1 |
+    { grep --line-buffered -E '^(Test [Ss]uite|Test [Cc]ase|Testing |Restarting after|Failing tests)|error:|exceeded execution time|^\*\* TEST' || true; }
+  return "${PIPESTATUS[0]}"
+}
+
 ui_tests() {
   local udid=$1; shift
   local common=(-project ios/Rivolt.xcodeproj -scheme RivoltUITests -destination "id=$udid" -derivedDataPath "$tmp/dd"
-    CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= -quiet)
+    CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=)
   local run=(-test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 240
     -retry-tests-on-failure -test-iterations 2)
 
@@ -46,12 +54,12 @@ ui_tests() {
   # In the background: simctl boot waits for the device, and a first boot on a GitHub runner took 5 minutes in front of the build (Dec 11).
   xcrun simctl boot "$udid" >/dev/null 2>&1 &
   resolve RivoltUITests || return 1
-  xcodebuild build-for-testing "${common[@]}" || return 1
+  xcodebuild build-for-testing "${common[@]}" -quiet || return 1
   boot "$udid" || return 1
 
   local rc=0
   rm -rf "$first" "$again"
-  xcodebuild test-without-building "${common[@]}" "${run[@]}" -resultBundlePath "$first" "$@" || rc=$?
+  test_run "${common[@]}" "${run[@]}" -resultBundlePath "$first" "$@" || rc=$?
   [ "$rc" = 0 ] && return 0
 
   local failed total n
@@ -74,7 +82,7 @@ ui_tests() {
   xcrun simctl shutdown "$udid" 2>/dev/null || true
   xcrun simctl erase "$udid" || return "$rc"
   boot "$udid" || return "$rc"
-  xcodebuild test-without-building "${common[@]}" "${run[@]}" -resultBundlePath "$again" "${select[@]}"
+  test_run "${common[@]}" "${run[@]}" -resultBundlePath "$again" "${select[@]}"
 }
 
 # The summary of one bundle into $2 (JSON), printed with its failures and any runner-level problem. Fails when the bundle cannot be read.
