@@ -1079,7 +1079,7 @@ export type PushPreferences = {
   // The left-open alert: an opt-in. Optional so the subscribe call (which never sends it) and older stubs keep their shape;
   // the server returns it when it reads a device's switches back.
   on_left_open?: boolean;
-  // The low-tire alert: an opt-in, optional for the same reasons.
+  // The low-tire alert: on unless the person turns it off; optional for the same reasons.
   on_tire_low?: boolean;
 };
 

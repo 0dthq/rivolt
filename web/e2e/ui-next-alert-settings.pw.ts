@@ -11,7 +11,7 @@ test.beforeAll(() => fs.mkdirSync(SHOTS, { recursive: true }));
 
 type Body = Record<string, unknown>;
 
-async function open(page: Page, opts: { off?: number; putStatus?: number; home?: boolean } = {}) {
+async function open(page: Page, opts: { off?: number; putStatus?: number; home?: boolean; tireLow?: boolean } = {}) {
   await page.addInitScript(() => {
     // A device that is already subscribed: the panel reads its switches back from the server.
     const sub = { endpoint: "https://push.test/device-1", toJSON: () => ({ endpoint: "https://push.test/device-1", keys: { p256dh: "a", auth: "b" } }), unsubscribe: async () => true };
@@ -27,7 +27,7 @@ async function open(page: Page, opts: { off?: number; putStatus?: number; home?:
   await page.route("**/api/push/status", (r) => r.fulfill(json({ enabled: true, subscription_count: 1 })));
   await page.route("**/api/push/vapid-key", (r) => r.fulfill(json({ public_key: "BAAA" })));
   await page.route("**/api/push/device", (r) =>
-    r.fulfill(json({ preferences: { on_charging_done: true, on_plug_in_reminder: false, on_anomaly: true, on_software_update: true, on_milestones: false } })),
+    r.fulfill(json({ preferences: { on_charging_done: true, on_plug_in_reminder: false, on_anomaly: true, on_software_update: true, on_milestones: false, on_tire_low: opts.tireLow } })),
   );
   await page.route("**/api/push/subscribe", (r) => {
     const b = r.request().postDataJSON() as { preferences: Body };
@@ -181,21 +181,23 @@ test("Left open is off until the user turns it on, goes through its own opt-in c
   await ctx.close();
 });
 
-test("Low tire pressure is off until the user turns it on, goes through its own opt-in call, and says where it stops", async ({ browser }) => {
+test("Low tire pressure is on as stored, goes through its own opt-in call both ways, and says where it stops", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark", timezoneId: "America/Chicago" });
   const page = await ctx.newPage();
-  const { offs, optins, puts, subscribes } = await open(page, { off: 200, home: true });
-  await expect(tireLow(page)).not.toBeChecked();
+  const { offs, optins, puts, subscribes } = await open(page, { off: 200, home: true, tireLow: true });
+  await expect(tireLow(page)).toBeChecked();
   // The help says it repeats the truck, is no replacement for the truck's own warning, and can be missed.
   await expect(page.getByText(/doesn't replace the truck's own warning, which you should always follow, and it can be missed if the truck is offline or asleep/)).toBeVisible();
+  await page.getByRole("button", { name: "Stop low-tire notifications" }).click();
+  await expect.poll(() => offs.at(-1)).toEqual({ kind: "tire_low" });
+  await expect(tireLow(page)).not.toBeChecked();
   await tireLow(page).check();
   await expect.poll(() => optins.at(-1)).toEqual({ endpoint: "https://push.test/device-1", on_tire_low: true });
   // No time zone is saved for it (it is not scheduled), and the subscribe call never carries it.
   expect(puts).toEqual([]);
   for (const s of subscribes) expect(Object.keys(s)).not.toContain("on_tire_low");
-  await page.getByRole("button", { name: "Stop low-tire notifications" }).click();
-  await expect.poll(() => offs.at(-1)).toEqual({ kind: "tire_low" });
-  await expect(tireLow(page)).not.toBeChecked();
+  await tireLow(page).uncheck();
+  await expect.poll(() => optins.at(-1)).toEqual({ endpoint: "https://push.test/device-1", on_tire_low: false });
   await ctx.close();
 });
 

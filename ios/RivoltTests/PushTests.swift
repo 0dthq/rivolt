@@ -402,7 +402,7 @@ final class PushPreferencesTests: XCTestCase {
         // missed, and is off until turned on. It promises nothing and gives no number or advice.
         let help = try XCTUnwrap(PushKind.tireLow.help)
         XCTAssertTrue(help.contains("repeats the truck's own low-pressure warning") && help.contains("doesn't replace the truck's own warning, which you should always follow")
-                      && help.contains("can be missed if the truck is offline or asleep") && help.contains("Off until you turn it on"), help)
+                      && help.contains("can be missed if the truck is offline or asleep") && help.contains("On unless you turn it off"), help)
         XCTAssertEqual(PushKind.tireLow.title, "Low tire pressure")
         XCTAssertEqual(PushKind.tireLow.wireKey, "on_tire_low")
     }

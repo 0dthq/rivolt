@@ -53,15 +53,14 @@ func TestKindsOnCountsBrowsersAndSignedInIPhones(t *testing.T) {
 	}
 	check(st, false, true, false)
 
-	// The low-tire alert is counted too, so it can be stopped from a browser that does not have it.
-	on, err := st.KindsOn(ctx)
-	if err != nil || on["tire_low"] {
-		t.Fatalf("tire low before it is on: %v %v", on, err)
+	// The low-tire alert is on unless turned off, and counted, so it can be stopped from a browser that does not have it.
+	if on, err := st.KindsOn(ctx); err != nil || !on["tire_low"] {
+		t.Fatalf("tire low on a new subscription: %v %v", on, err)
 	}
-	if _, err := pool.ExecContext(ctx, `UPDATE push_subscriptions SET on_tire_low = TRUE WHERE user_id = $1`, uid); err != nil {
+	if _, err := st.SwitchOffAll(ctx, "tire_low"); err != nil {
 		t.Fatal(err)
 	}
-	if on, err = st.KindsOn(ctx); err != nil || !on["tire_low"] {
-		t.Fatalf("tire low after it is on: %v %v", on, err)
+	if on, err := st.KindsOn(ctx); err != nil || on["tire_low"] {
+		t.Fatalf("tire low after it is turned off: %v %v", on, err)
 	}
 }

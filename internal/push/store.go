@@ -26,7 +26,7 @@ type Subscription struct {
 	OnMilestones bool
 	// OnLeftOpen is the opt-in push for a door, the frunk, the liftgate, the tailgate or the tonneau left open (default off).
 	OnLeftOpen bool
-	// OnTireLow is the opt-in push for a tire the truck itself reports low (default off).
+	// OnTireLow is the push for a tire the truck itself reports low (on unless turned off).
 	OnTireLow bool
 	UserAgent string
 	CreatedAt time.Time
@@ -148,7 +148,7 @@ func (s *Store) SetLeftOpen(ctx context.Context, endpoint string, on bool) (bool
 	return n == 1, err
 }
 
-// SetTireLow sets the tire-low switch (off until the user's own control turns it on) on one of the user's
+// SetTireLow sets the tire-low switch (on unless the user's own control turns it off) on one of the user's
 // subscriptions. Reports whether the endpoint is the user's.
 func (s *Store) SetTireLow(ctx context.Context, endpoint string, on bool) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `

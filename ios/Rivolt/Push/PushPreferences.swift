@@ -17,7 +17,7 @@ struct PushPreferences: Codable, Equatable {
     /// not send it (a server without it): the row is then hidden.
     var onLeftOpen = false
     var leftOpenKnown = false
-    /// The low-tire alert: off until the person turns it on, per iPhone. `tireLowKnown` is false when the server did not
+    /// The low-tire alert: on unless the person turns it off (the server's default), per iPhone. `tireLowKnown` is false when the server did not
     /// send it (a server without it): the row is then hidden.
     var onTireLow = false
     var tireLowKnown = false
@@ -99,7 +99,7 @@ enum PushKind: CaseIterable, Identifiable {
         case .leftOpen:
             return "A notification if a door, the frunk, the liftgate, the tailgate or the tonneau stays open for 15 minutes after the truck is parked and left. Not windows. It can be missed if the truck is offline, so never count on it to tell you the truck is closed. Off until you turn it on."
         case .tireLow:
-            return "A notification that repeats the truck's own low-pressure warning (or a possible puncture) when Rivolt sees it, after 30 minutes and only while the truck is in Park. It doesn't replace the truck's own warning, which you should always follow, and it can be missed if the truck is offline or asleep. Off until you turn it on."
+            return "A notification that repeats the truck's own low-pressure warning (or a possible puncture) when Rivolt sees it, after 30 minutes and only while the truck is in Park. It doesn't replace the truck's own warning, which you should always follow, and it can be missed if the truck is offline or asleep. On unless you turn it off."
         case .chargingLive:
             return "Shows charge level, power and time to your target on the Lock Screen and in the Dynamic Island while a charge is running. While it's on, Apple's push service gets your charge level, charging power and minutes to target during a charge, but never your truck's location, name or VIN. Off by default; this iPhone only."
         default:

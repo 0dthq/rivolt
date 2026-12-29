@@ -166,7 +166,15 @@ func TestPushOptInsOnlyThroughOptIn(t *testing.T) {
 	if p, m := flags(ep); !p || m {
 		t.Errorf("after opt-in plug=%v milestones=%v, want true/false", p, m)
 	}
-	call(handlePushSubscribe(st), uid, legacy, false)
+	// The answer is what is stored: the low-tire alert is on for a new subscription, the reminder stays as turned on.
+	rec := httptest.NewRecorder()
+	handlePushSubscribe(st)(rec, httptest.NewRequest("POST", "/x", bytes.NewBufferString(legacy)).WithContext(auth.WithUser(ctx, uid)))
+	var out struct {
+		Preferences push.Preferences `json:"preferences"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || !out.Preferences.OnTireLow || !out.Preferences.OnPlugInReminder || out.Preferences.OnMilestones {
+		t.Errorf("subscribe answered %s (%v), want the stored switches", rec.Body.String(), err)
+	}
 	if p, _ := flags(ep); !p {
 		t.Error("a legacy re-subscribe changed the stored switch")
 	}
