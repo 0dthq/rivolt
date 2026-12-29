@@ -70,24 +70,7 @@ for (const width of [393, 1280]) {
       expect(asked).toHaveLength(2);
     });
 
-    test("a changed plan takes the saved trip's line off the map until the new one is there", async ({ page }) => {
-      await openSaved(page, withLine(DEMO_PLAN));
-      await drawn(page);
-      let go = () => {};
-      const wait = new Promise<void>((res) => { go = res; });
-      await page.route("**/api/trips/plan", async (r) => { await wait; return ok(r, withLine(DEMO_PLAN)); });
-      const update = page.getByRole("button", { name: "Update plan" });
-      await page.getByText("Edit", { exact: true }).click();
-      await update.click();
-      await expect(page.locator("[data-map-canvas]")).toHaveCount(0);
-      // A phone has no empty map to say it in: there the open form shows the button at work.
-      if (width === 393) await expect(page.locator("[data-plan-submit] .animate-spin")).toBeVisible();
-      else await expect(page.getByText("Planning your route…")).toBeVisible();
-      go();
-      await drawn(page);
-    });
-
-    // The old route is gone, so the form is all that is left of the change: it keeps every part of it.
+    // The saved plan stays below the reason; the form keeps every part of the change.
     for (const night of [false, true]) test(`a changed plan that fails keeps the whole change in the form, and one tap plans it again${night ? ", with a night" : ""}`, async ({ page }) => {
       const stop = (label: string, lat: number, lon: number) => ({ label, lat, lon });
       await openSaved(page, withLine(DEMO_PLAN), { extra_stops: [stop("Barstow", 34.9, -117.02), stop("Baker", 35.27, -116.07)], overnight_flags: [false, night] });
@@ -113,7 +96,8 @@ for (const width of [393, 1280]) {
       const go = page.locator("[data-plan-submit] button").first();
       await go.click();
       await expect(page.locator("[data-plan-submit-error]")).toBeInViewport();
-      await expect(page.locator("[data-map-canvas]")).toHaveCount(0);
+      await drawn(page);
+      await expect(page.locator("[data-route-line]")).toHaveCount(0);
 
       await openMore();
       const form = page.locator("[data-plan-form]");

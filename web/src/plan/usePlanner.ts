@@ -352,9 +352,8 @@ export function usePlanner() {
     justOpenedRef.current = null;
   });
   const planMutation = useMutation({
-    // The answer on screen, a saved trip's too, gives way while a new plan is made: its route is not the one being asked for.
+    // A single-day plan replaces any multi-day answer on screen.
     onMutate: () => {
-      setLoadedSnapshot(null);
       setMultidaySnapshot(null);
       preloadTripMap();
       multidayMutation.reset();
@@ -470,7 +469,6 @@ export function usePlanner() {
   };
   const multidayMutation = useMutation({
     onMutate: () => {
-      setLoadedSnapshot(null);
       setMultidaySnapshot(null);
       preloadTripMap();
       forgetNotPlanned();
