@@ -238,7 +238,7 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
               {startText}
             </text>
             {labelNow && (
-              <text x={lx} y={h - 6} textAnchor="middle" className="fill-neutral-500 text-xs">
+              <text x={old ? lx + 6 : lx} y={h - 6} textAnchor={old ? "end" : "middle"} className="fill-neutral-500 text-xs">
                 {old ? clock(last.x) : "now"}
               </text>
             )}

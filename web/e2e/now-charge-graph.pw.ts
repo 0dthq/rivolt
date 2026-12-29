@@ -197,6 +197,10 @@ test("an offline charge says neither that it is charging nor when done, to a scr
   await page.reload();
   await expect(page.getByTestId("now-pill")).toHaveText("Offline");
   await expect(page.getByTestId("now-charge-graph")).toBeVisible();
+  // The reading's time at the end of the graph stays inside it.
+  const svg = page.getByTestId("now-charge-graph").getByRole("img");
+  const [box, end] = [(await svg.boundingBox())!, (await svg.locator("text").last().boundingBox())!];
+  expect(end.x + end.width).toBeLessThanOrEqual(box.x + box.width + 0.5);
   const card = page.locator("[data-now-v2]");
   await expect(card).not.toContainText("Charging to");
   await expect(card).not.toContainText("when done");

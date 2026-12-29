@@ -218,7 +218,7 @@ export function DriveGraph({ series, startedMs, nowMs, unit, nowPct, note = null
               {w >= 260 && !startNamed ? `Left ${clock(series.startedMs)}` : clock(series.startedMs)}
             </text>
             {lx - PAD.l > 170 && (
-              <text x={lx} y={h - 6} textAnchor="middle" className="fill-neutral-500 text-xs">
+              <text x={old ? lx + 6 : lx} y={h - 6} textAnchor={old ? "end" : "middle"} className="fill-neutral-500 text-xs">
                 {old ? clock(last.x) : "now"}
               </text>
             )}

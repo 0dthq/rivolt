@@ -43,6 +43,7 @@ test("charging with no power reading shows the charging card, not the picture or
   const hero = page.locator("[data-now-v2]");
   await expect(hero).not.toContainText("Charging to");
   await expect(hero).not.toContainText("when done");
+  await expect(hero).not.toContainText("mi/h");
   await expect(page.getByTestId("now-car")).toHaveCount(0);
   await expect(page.getByTestId("now-car-sketch")).toHaveCount(0);
 });

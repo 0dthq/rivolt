@@ -88,8 +88,8 @@ export function slotStats(i: SlotInput): Stat[] {
     if (rangeKm != null) out.push({ k: "Range added", v: `+${dist(rangeKm / KM_PER_MI)}`, est: truckRangeKm == null });
     const truckRate = s && s.kilometers_charged_per_hour > 0 ? s.kilometers_charged_per_hour : null;
     const rate = truckRate ?? (rangeKm != null && elapsedSec != null && elapsedSec >= 300 ? rangeKm / (elapsedSec / 3600) : null);
-    // The rate and the time so far claim "now": an old reading has neither.
-    if (rate != null && !i.old) out.push({ k: "Rate", v: `${dist(rate / KM_PER_MI)}/h`, est: truckRate == null });
+    // The rate and the time so far claim "now": an old reading has neither. A charge with no power has no rate.
+    if (rate != null && !i.old && !v.starting) out.push({ k: "Rate", v: `${dist(rate / KM_PER_MI)}/h`, est: truckRate == null });
     // An old reading's time so far runs to that reading, not to now.
     const soFar = !i.old ? elapsedSec : Number.isFinite(startedMs) && v.lastContactMs > startedMs ? (v.lastContactMs - startedMs) / 1000 : null;
     if (soFar != null) out.push({ k: "Elapsed", v: duration(soFar) });

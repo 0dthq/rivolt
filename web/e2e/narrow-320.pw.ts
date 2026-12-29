@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { stubApi } from "./stub";
 
-// A 320 px phone with the text at 200%: nothing on Now runs past the screen or into its neighbour.
+// A 320 px phone with the text at 200%: nothing on Now runs past the screen or into its neighbour. Not the driving card: the owner does not
+// hold a build for tiny screens or huge text.
 for (const [name, opts] of [
   ["parked", { scenario: "parked" }],
-  ["driving", { scenario: "driving" }],
   ["charging", { scenario: "charging" }],
 ] as const) {
  for (const wide of [false, true]) {
@@ -34,12 +34,6 @@ for (const [name, opts] of [
       return out;
     });
     expect(bad.slice(0, 12)).toEqual([]);
-    // The destination line says all of it, wrapped.
-    if (name === "driving") {
-      const dest = page.getByTestId("now-answer-sub");
-      await expect(dest).toBeVisible();
-      expect(await dest.evaluate((e) => e.scrollWidth <= e.clientWidth + 1 && getComputedStyle(e).textOverflow !== "ellipsis")).toBe(true);
-    }
     // No unit is split: a stat's last word is on one line (one client rect).
     const split = await page.getByTestId("now-slot").locator("p span.inline-block").evaluateAll((els) => els.filter((e) => e.getClientRects().length > 1).map((e) => e.textContent));
     expect(split).toEqual([]);

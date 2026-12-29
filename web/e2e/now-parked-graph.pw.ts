@@ -37,6 +37,8 @@ test("an overnight park draws the line, the sleeps, the wake-ups and the three f
 async function headerDelta(page: Page, parkedCase: ParkedCase) {
   const fix = parkedSeriesFixture(parkedCase);
   const cur = fix.points.filter((p) => p.seg === fix.points[fix.points.length - 1].seg);
+  // The line is on the card before the series answers: wait for the figure.
+  await expect(page.getByTestId("now-answer-sub")).toContainText("%");
   const head = (await page.getByTestId("now-answer-sub").textContent())!;
   const delta = parseFloat(head.replace("\u2212", "-"));
   return { head, delta, sinceParked: cur[cur.length - 1].soc - cur[0].soc, windowWide: fix.points[fix.points.length - 1].soc - fix.points[0].soc };
