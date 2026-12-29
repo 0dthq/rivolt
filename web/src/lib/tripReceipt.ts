@@ -15,7 +15,8 @@ export type ReceiptModel = {
   map: string[] | null;
   lines: ReceiptLine[];
   totals: { label: string; value: string }[];
-  cost: { label: string; value: string } | null;
+  // `note` is a small line of its own under the amount.
+  cost: { label: string; value: string; note?: string } | null;
   big: [string, string];
   footer: string[];
 };
@@ -124,9 +125,8 @@ export function buildReceiptModel(receipt: TripReceipt, o: { full: boolean; name
   const span = (clockMin(t.arrive_at) - clockMin(r.depart_at)) * 60;
   const tripS = o.parts.exact && span > 0 ? span : t.trip_s ?? t.drive_s + t.charge_s;
   // A charge that takes longer than planned makes these the least they could be, in the words of the trip page.
-  // A "+" where there is no room for words: the large time, and the cost beside its long label ("CA$110–CA$140").
+  // The cost says it on a line of its own: beside its long label there is no room ("CA$110–CA$140").
   const orMore = t.longer ? " or more" : "";
-  const atLeast = t.longer ? "+" : "";
   const cost = o.parts.cost ? receiptCost(o.cost) : null;
   const totals = [
     { label: "Driving", value: `${about(rounded)}${hmin(minutes("drive"))}` },
@@ -145,13 +145,13 @@ export function buildReceiptModel(receipt: TripReceipt, o: { full: boolean; name
     map: o.parts.map && r.sketch?.length ? r.sketch : null,
     lines: way && title !== way ? [{ title: "Route", right: "", sub: way, subRight: "" }, ...lines] : lines,
     totals,
-    cost: cost && { ...cost, value: cost.value + atLeast },
-    big: [miles === 0 ? `< ${step(rounded)} ${o.unit}` : `${about(rounded)}${miles.toLocaleString()} ${o.unit}`, `${about(!o.parts.exact)}${hmin(tripS)}${atLeast}`],
+    cost: cost && (t.longer ? { ...cost, note: "or more" } : cost),
+    big: [miles === 0 ? `< ${step(rounded)} ${o.unit}` : `${about(rounded)}${miles.toLocaleString()} ${o.unit}`, `${about(!o.parts.exact)}${hmin(tripS)}${t.longer ? "+" : ""}`],
     footer: RECEIPT_FOOTER,
   };
 }
 
 // receiptText is every word the card says, for tests and the preview's accessible label.
 export function receiptText(m: ReceiptModel): string {
-  return [m.head.join(" "), m.title, m.sub, m.map ? "Route map" : "", ...m.lines.flatMap((l) => [l.title, l.right, l.sub, l.subRight]), ...m.totals.flatMap((x) => [x.label, x.value]), m.cost ? `${m.cost.label} ${m.cost.value}` : "", m.big.join(" "), ...m.footer].join("\n");
+  return [m.head.join(" "), m.title, m.sub, m.map ? "Route map" : "", ...m.lines.flatMap((l) => [l.title, l.right, l.sub, l.subRight]), ...m.totals.flatMap((x) => [x.label, x.value]), m.cost ? `${m.cost.label} ${m.cost.value}${m.cost.note ? ` ${m.cost.note}` : ""}` : "", m.big.join(" "), ...m.footer].join("\n");
 }

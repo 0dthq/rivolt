@@ -150,6 +150,12 @@ function draw(g: CanvasRenderingContext2D, m: ReceiptModel, map: Basemap | null)
     g.textAlign = "right";
     g.font = `700 32px ${MONO}`;
     g.fillText(m.cost.value, R, y);
+    if (m.cost.note) {
+      y += 38;
+      g.fillStyle = MUTED;
+      g.font = `400 27px ${MONO}`;
+      g.fillText(m.cost.note, R, y);
+    }
     y += 52;
   }
   y += 4;

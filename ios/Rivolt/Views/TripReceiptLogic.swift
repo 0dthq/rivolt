@@ -13,6 +13,8 @@ struct TripReceiptModel: Equatable {
     struct Total: Equatable {
         var label: String
         var value: String
+        /// A small line of its own under the value; only the cost has one.
+        var note: String?
     }
 
     var head: (String, String)
@@ -37,7 +39,7 @@ struct TripReceiptModel: Equatable {
         if map != nil { words.append("Route map") }
         for l in lines { words += [l.title, l.right, l.sub, l.subRight] }
         for t in totals { words += [t.label, t.value] }
-        if let cost { words.append("\(cost.label) \(cost.value)") }
+        if let cost { words.append([cost.label, cost.value, cost.note].compactMap { $0 }.joined(separator: " ")) }
         words += [big.0, big.1]
         words += footer
         return words.joined(separator: "\n")
@@ -152,9 +154,8 @@ enum TripReceiptLogic {
         }
         // A charge that takes longer than planned makes these the least they could be, in the words of the trip page.
         let longer = t.longer == true
-        // A "+" where there is no room for words: the large time, and the cost beside its long label ("CA$110–CA$140").
+        // The cost says it on a line of its own: beside its long label there is no room ("CA$110–CA$140").
         let orMore = longer ? " or more" : ""
-        let atLeast = longer ? "+" : ""
         var totals: [TripReceiptModel.Total] = [
             .init(label: "Driving", value: "\(rounded ? "~" : "")\(hmin(seconds("drive")))"),
             .init(label: "Charging · \(t.stops) \(t.stops == 1 ? "stop" : "stops")", value: hmin(seconds("charge")) + orMore),
@@ -177,8 +178,8 @@ enum TripReceiptLogic {
             map: parts.map && !(r.sketch ?? []).isEmpty ? r.sketch : nil,
             lines: !way.isEmpty && title != way ? [.init(title: "Route", right: "", sub: way, subRight: "")] + lines : lines,
             totals: totals,
-            cost: parts.cost ? costLine(cost).map { TripReceiptModel.Total(label: $0.label, value: $0.value + atLeast) } : nil,
-            big: (dist(drives.reduce(0) { $0 + units($1.distM ?? 0, metric: metric) }, rounded: rounded, metric: metric), "\(parts.exact ? "" : "~")\(hmin(tripS))\(atLeast)"),
+            cost: parts.cost ? costLine(cost).map { TripReceiptModel.Total(label: $0.label, value: $0.value, note: longer ? "or more" : nil) } : nil,
+            big: (dist(drives.reduce(0) { $0 + units($1.distM ?? 0, metric: metric) }, rounded: rounded, metric: metric), "\(parts.exact ? "" : "~")\(hmin(tripS))\(longer ? "+" : "")"),
             footer: footer)
     }
 

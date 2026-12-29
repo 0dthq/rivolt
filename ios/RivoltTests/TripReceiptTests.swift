@@ -80,7 +80,9 @@ final class TripReceiptTests: XCTestCase {
         XCTAssertEqual(m.totals[1].value, "18 min or more")
         XCTAssertEqual(said(m.totals[2].value), "9:05 AM PST or later · 32%")
         XCTAssertEqual(m.big.1, "2 h 05 min+")
-        XCTAssertEqual(m.cost?.value, "$10–$14+")
+        XCTAssertEqual(m.cost?.value, "$10–$14")
+        XCTAssertEqual(m.cost?.note, "or more")
+        XCTAssertTrue(m.text.contains("$10–$14 or more"))
     }
 
     func testMetricAndTheUnderOneStepLeg() throws {

@@ -178,6 +178,10 @@ struct TripReceiptCanvas: View {
         if let c = m.cost {
             text(ctx, c.label, 32, .regular, .mono, ink, x: l, y: y)
             text(ctx, c.value, 32, .bold, .mono, ink, x: r, y: y, align: .trailing)
+            if let note = c.note {
+                y += 38
+                text(ctx, note, 27, .regular, .mono, muted, x: r, y: y, align: .trailing)
+            }
             y += 52
         }
         y += 4
