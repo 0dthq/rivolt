@@ -149,6 +149,38 @@ extension TripPlanMapTests {
         XCTAssertEqual(TripPlanLogic.stopsTitle(route), "No charging stop needed")
     }
 
+    /// Beside "This route doesn't reach the destination", "No charging stop needed" says the opposite.
+    func testAPlanThatDoesntGetThereNeverSaysNoChargingIsNeeded() throws {
+        var route = try XCTUnwrap(try rivianPlan().best)
+        route.waypoints = route.waypoints.filter { !$0.isCharger }
+        route.totalChargingDurationSec = 0
+        XCTAssertEqual(TripPlanLogic.noStopsLine(route), "The battery reaches the destination without charging.")
+        for (reached, short) in [(false, 0.0), (true, 40_000), (false, 40_000)] {
+            route.destinationReached = reached
+            route.batteryEmptyToDestMeters = short
+            XCTAssertNotNil(TripPlanLogic.shortfall(route, metric: false))
+            XCTAssertEqual(TripPlanLogic.stopsTitle(route), "No charging stop")
+            XCTAssertEqual(TripPlanLogic.noStopsLine(route), "The battery doesn't reach the destination, and this plan has no stop to charge at.")
+        }
+    }
+
+    /// The server's three answers: the last day asked for doesn't get there (failed_day is that day), an earlier one doesn't (the day after it),
+    /// and a day that couldn't be planned at all.
+    func testATripCutShortSaysDaysAreLeftOutOnlyWhenThereWereSome() throws {
+        var trip = try Fixture.decode(TripMultiday.self, "trip_plan_multiday")
+        XCTAssertNil(TripPlanLogic.stoppedLine(trip), "every day gets there")
+        let n = trip.days.count - 1, last = trip.days[n].index
+        trip.days[n].plan.routes[0].destinationReached = false
+        trip.failedDay = last
+        XCTAssertEqual(TripPlanLogic.stoppedLine(trip), "Day \(last) doesn't get there.")
+        trip.failedDay = nil
+        XCTAssertEqual(TripPlanLogic.stoppedLine(trip), "Day \(last) doesn't get there.", "said even when the server names no day")
+        trip.failedDay = last + 1
+        XCTAssertEqual(TripPlanLogic.stoppedLine(trip), "Day \(last) doesn't get there, so the days after it are left out.")
+        let partial = try Fixture.decode(TripMultiday.self, "trip_plan_multiday_partial")
+        XCTAssertEqual(TripPlanLogic.stoppedLine(partial), "Day 2 couldn't be planned. Try another place to sleep.")
+    }
+
     func testTheSleepSearchRunsAlongTheRoadLineWhenThereIsOne() throws {
         let route = try XCTUnwrap(try rivianPlan().best)
         let road = (0..<5000).map { RouteSnap.Coord(lat: 45.5 - Double($0) * 0.001, lon: -122.6) }

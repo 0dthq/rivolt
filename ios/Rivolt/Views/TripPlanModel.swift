@@ -183,6 +183,9 @@ final class TripPlanModel {
         }
     }
 
+    /// The last key given to a stop added here, past any place in a saved trip's list.
+    private var newKey = 1_000_000
+
     /// Adds a charger picked on the map as a stop on the route, and plans again. The route on screen stays until the new one comes.
     func addVia(_ c: AlongCharger, source: some TripSource) async {
         var v = PlanVia(lat: c.lat, lon: c.lon, name: c.name ?? "Fast charger", entityID: nil)
@@ -190,14 +193,16 @@ final class TripPlanModel {
         closeCallout()
         var next = vias
         // A saved stop put back is that one again: if it goes another way later, that is asked about.
-        v.savedAt = SavedTripLogic.numbered([v], in: shown.saved).first?.savedAt.flatMap { i in vias.contains { $0.savedAt == i } ? nil : i }
+        let gone = zip(shown.savedKeys, SavedTripLogic.vias(of: shown.saved)).first { key, saved in SavedTripLogic.samePlace(saved, v) && !vias.contains { $0.key == key } }
+        newKey += 1
+        v.key = gone?.0 ?? newKey
         // In an order of its own, a new stop goes where the way is shortest.
         var i: Int?
         if let t = shown.inputs, t.customOrder, let start = t.start {
             i = TripPlanLogic.nightIndex(vias, origin: (start.lat, start.lon), stay: (v.lat, v.lon), destination: (t.end.lat, t.end.lon))
         }
         next.insert(v, at: i ?? vias.count)
-        await replan(adding: next, takenOut: v.savedAt.flatMap { shown.inputs?.takenOut.subtracting([$0]) }, source: source)
+        await replan(adding: next, takenOut: v.key.flatMap { shown.inputs?.takenOut.subtracting([$0]) }, source: source)
     }
 
     /// Plans the same trip again with the same stops (after a setting the planner reads changed, such as the preferred networks).
@@ -209,7 +214,7 @@ final class TripPlanModel {
     func removeVia(at i: Int, source: some TripSource) async {
         guard vias.indices.contains(i) else { return }
         var next = vias
-        let out = next.remove(at: i).savedAt
+        let out = next.remove(at: i).key
         await replan(adding: next, takenOut: out.flatMap { shown.inputs?.takenOut.union([$0]) }, source: source)
     }
 
@@ -219,14 +224,21 @@ final class TripPlanModel {
         await replan(adding: next, keepOrder: true, source: source)
     }
 
-    /// What the trip was saved with and the form doesn't show, for the plan on screen (`SavedTripLogic.Settings.words`).
-    var savedSettings: String? { shown.inputs.flatMap { SavedTripLogic.Settings($0.kept).words } }
+    /// The Trip planner settings as the person has them now; nil: not read (never in the demo).
+    private var settingsNow: PlannerPrefs?
 
-    /// Plans the same trip again without them.
+    /// Read again each time the planner is shown and when Settings closes over it: they may have been changed meanwhile.
+    func readSettingsNow(source: some PlannerPrefsSource) async {
+        if let now = try? await source.plannerPrefs() { settingsNow = now }
+    }
+
+    /// What the trip was saved with, the form doesn't show and the person has otherwise now, for the plan on screen (`SavedTripLogic.Settings.words`).
+    var savedSettings: String? { shown.inputs.flatMap { SavedTripLogic.Settings($0.kept).words(now: settingsNow) } }
+
+    /// Plans the same trip again with the person's own.
     func planWithoutSavedSettings(source: some TripSource) async {
-        guard var kept = shown.inputs?.kept else { return }
-        for k in SavedTripLogic.Settings.keys { kept[k] = nil }
-        await replan(adding: vias, kept: kept, asked: .settings, source: source)
+        guard let kept = shown.inputs?.kept else { return }
+        await replan(adding: vias, kept: SavedTripLogic.Settings.replaced(in: kept, now: settingsNow), asked: .settings, source: source)
     }
 
     /// The planner is at work on this trip's stops or its night: neither can be changed until it answers.
@@ -426,7 +438,7 @@ final class TripPlanModel {
     func confirmMove(source: some TripSource) async {
         guard let m = moving, let to = moveTo, vias.indices.contains(movingAt) else { cancelMove(); return }
         var next = vias
-        next[movingAt] = PlanVia(lat: to.lat, lon: to.lon, name: m.name, entityID: nil, savedAt: m.savedAt)
+        next[movingAt] = PlanVia(lat: to.lat, lon: to.lon, name: m.name, entityID: nil, key: m.key)
         moving = nil
         moveTo = nil
         await replan(adding: next, source: source)
@@ -718,7 +730,7 @@ final class TripPlanModel {
         let from = startID
         var next = TripInputs(origin: origin, destination: destination, soc: useTruckCharge ? nil : startingSoc, target: arrivalTarget, departure: tapped,
                               takenOut: shown.inputs?.takenOut ?? [], kept: shown.inputs?.kept ?? [:])
-        if let stops { next.vias = stops; next.takenOut.formUnion(without.compactMap(\.savedAt)) } else if let before = shown.inputs, before.end == next.end {
+        if let stops { next.vias = stops; next.takenOut.formUnion(without.compactMap(\.key)) } else if let before = shown.inputs, before.end == next.end {
             next.vias = before.vias
             next.customOrder = before.customOrder
         }
@@ -869,6 +881,7 @@ final class TripPlanModel {
         let ahead = r.departure.flatMap { $0.at > Date() ? $0 : nil }
         shown = ShownTrip(
             saved: saved,
+            savedKeys: r.vias.map(\.key),
             inputs: TripInputs(origin: r.origin, start: .init(lat: r.origin.latitude, lon: r.origin.longitude), destination: r.destination, soc: r.startingSoc,
                                target: r.target ?? TripPlanLogic.arrivalTargetPercent, departure: ahead, leaving: ahead?.at ?? Date(),
                                vias: r.vias, customOrder: !r.vias.isEmpty, kept: r.inputs),
@@ -884,13 +897,11 @@ final class TripPlanModel {
         openDeparture(ahead, at: r.origin)
     }
 
-    /// The server has the trip `id` as `trip` now. When another is on screen, nothing changes there.
-    func saved(_ trip: SavedTrip, for id: UUID) {
-        guard shown.id == id else { return }
+    /// The server has `sent` as `trip` now. When another is on screen, nothing changes there. The stops may have been changed since it was sent.
+    func saved(_ trip: SavedTrip, for sent: ShownTrip) {
+        guard shown.id == sent.id else { return }
         shown.saved = trip
-        let stops = SavedTripLogic.numbered(vias, in: trip)
-        shown.inputs?.vias = stops
-        shown.inputs?.takenOut = []
+        shown.savedKeys = SavedTripLogic.keys(of: trip, sent: sent.inputs?.vias ?? [])
     }
 
     /// The saved trip `id` was deleted: what is on screen stays, as one that isn't saved, and no late answer makes it a saved one again.
