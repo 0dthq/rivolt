@@ -76,7 +76,7 @@ export function SummaryStrip({
         {(shown) => (
           <span className={`font-semibold leading-none tabular-nums ${low && arrSoCNext >= 15 ? "text-amber-300" : "text-neutral-100"}`} data-under-reserve={low ? "" : undefined}>
             <span className="pt-hero">{known ? Math.round(shown) : "—"}</span>
-            <Unit>%</Unit>
+            {known && <Unit>%</Unit>}
           </span>
         )}
       </ArcGauge>

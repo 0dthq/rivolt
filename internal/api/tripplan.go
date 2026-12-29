@@ -498,22 +498,24 @@ func computeTripWeatherAdjustment(
 		strandedAt:         adj.StrandedLeg + 1,
 		Legs:               make([]tripWeatherAdjLegDTO, len(adj.Multipliers)),
 	}
-	worst, most := -1, 1.0
-	for i, s := range snaps {
-		if m := tripweather.Multiplier(s); m > most {
-			worst, most = i, m
-		}
+	// What each leg uses of the planner's own charge: the weight its weather has in naming the cause.
+	used := make([]float64, len(points)-1)
+	weather := false
+	for i := range used {
+		used[i] = math.Max(0, points[i].DepartureSoC-points[i+1].ArrivalSoC)
+		weather = weather || tripweather.Multiplier(snaps[i]) > 1
 	}
 	switch {
-	case worst >= 0:
-		dto.cause = tripweather.Cause(snaps[worst])
+	case weather:
+		dto.cause = tripweather.Cause(snaps, used)
 	case profileMult > 1:
 		dto.cause = "setup"
 	}
 	if adj.Stranded && plan.Routes[0].DestinationReached {
-		cause := tripweather.Cause(snaps[adj.StrandedLeg])
-		// Weather is named only if it makes the difference.
-		if alone := tripweather.Adjust(startingSoC, points, make([]tripweather.Leg, len(twLegs)), targetArrivalSoC, profileMult); alone.Stranded {
+		to := adj.StrandedLeg + 1
+		cause := tripweather.Cause(snaps[:to], used[:to])
+		// Weather is named only if it makes the difference: not when the setup alone stops the truck as early.
+		if alone := tripweather.Adjust(startingSoC, points, make([]tripweather.Leg, len(twLegs)), targetArrivalSoC, profileMult); alone.Stranded && alone.StrandedLeg <= adj.StrandedLeg {
 			cause = "setup"
 		}
 		dto.Unreachable = &tripUnreachableDTO{Waypoint: adj.StrandedLeg + 1, Cause: cause}

@@ -957,7 +957,7 @@ export function TripRouteMap({
           // The ring is the whole marker now (no number): its label says the order and the charge.
           element.style.width = element.style.height = "34px"; // a touch target above today's 28 px, around the 30 px ring and its halo
           element.setAttribute("role", "button");
-          element.setAttribute("aria-label", chargeRingLabel(chargeNumber(origIdx), chargingStopCount(route), w.ArrivalSoC, w.DepartureSoC));
+          element.setAttribute("aria-label", chargeRingLabel(chargeNumber(origIdx), chargingStopCount(route), w.ArrivalSoC, w.DepartureSoC) + (w.NotReached ? ", not reached" : ""));
           // A mouse hovers; a tap fires no matching leave, so touch and pen never set the highlight (their tap selects).
           element.addEventListener("pointerenter", (ev) => { if (ev.pointerType === "mouse") onHoverStopRef.current?.(origIdx); });
           element.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") onHoverStopRef.current?.(null); });

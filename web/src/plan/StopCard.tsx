@@ -162,11 +162,11 @@ export function StopCard({
             const nw = correctedArrival != null ? "whitespace-nowrap" : undefined;
             return (
               <span>
-                {/* plan_v2: each piece wraps as a whole and the separator opens the piece after it, so a line never ends on a dot. */}
-                <span data-arrival-piece className={nw}>{arr && <>{arr} </>}arrive{(correctedArrival != null || own > 0) && <> at <span className={low ? "text-amber-300" : "text-neutral-200"} data-under-reserve={low ? "" : undefined} title={low ? `Under your ${Math.round(reserve ?? 0)}% target` : undefined}>{shown.toFixed(0)}<Unit>%</Unit></span></>}</span>
+                {/* plan_v2: the target and the planner's own figure each take a line, so none starts or ends on a dot. */}
+                <span data-arrival-piece className={nw}>{arr && <>{arr}{later && " ·"} </>}arrive{(correctedArrival != null || own > 0) && <> at <span className={low ? "text-amber-300" : "text-neutral-200"} data-under-reserve={low ? "" : undefined} title={low ? `Under your ${Math.round(reserve ?? 0)}% target` : undefined}>{shown.toFixed(0)}<Unit>%</Unit></span></>}</span>
                 {(correctedArrival != null || own > 0) && <>
-                  {low && <>{" "}<span data-arrival-piece className={`text-amber-300 ${nw ?? ""}`}>· under your {Math.round(reserve ?? 0)}% target</span></>}
-                  {differs && <>{" "}<span data-rivian-arrival data-arrival-piece className={`pt-sub text-neutral-500 ${nw ?? ""}`}>· Rivian's planner: {own.toFixed(0)}%</span></>}
+                  {low && <>{" "}<span data-arrival-piece className="block text-amber-300">under your {Math.round(reserve ?? 0)}% target</span></>}
+                  {differs && <>{" "}<span data-rivian-arrival data-arrival-piece className="pt-sub block text-neutral-500">Rivian's planner: {own.toFixed(0)}%</span></>}
                 </>}
               </span>
             );

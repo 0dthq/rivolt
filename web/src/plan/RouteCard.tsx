@@ -670,7 +670,7 @@ export function RouteCard({
                     {formatWaypointTime(dest.ArrivalTimeUTC, timeShiftMs, false, clocks.arrive) && (
                       <div className="text-xs text-neutral-500">{formatWaypointTime(dest.ArrivalTimeUTC, timeShiftMs, false, clocks.arrive)}</div>
                     )}
-                    {dest.ArrivalSoC > 0 ? `${dest.ArrivalSoC.toFixed(0)}%` : "—"}
+                    {dest.NotReached ? "Not reached" : dest.ArrivalSoC > 0 ? `${dest.ArrivalSoC.toFixed(0)}%` : "—"}
                   </td>
                   <td className="px-2 py-2">—</td>
                   <td className="px-2 py-2">—</td>
