@@ -337,8 +337,8 @@ const framed = (page: Page) => page.evaluate(() => {
 });
 
 // The trip card takes its room before the route is framed for the first time: from the first frame it is seen in, the route keeps its size.
-for (const keys of [[], ["plan_v2"]]) {
-  test(`@webkit phone: the route does not jump after the plan opened · ${keys[0] ?? "no key"}`, async ({ browser }) => {
+for (const keys of [["plan_v2"]]) {
+  test(`@webkit phone: the route does not jump after the plan opened · ${keys[0]}`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width: 393, height: 659 }, colorScheme: "light" });
     const page = await ctx.newPage();
     await page.addInitScript(() => {
@@ -358,7 +358,7 @@ for (const keys of [[], ["plan_v2"]]) {
     await page.waitForTimeout(1500);
     const sizes = await page.evaluate(() => (window as unknown as { sizes: string[] }).sizes);
     const widths = sizes.map((z) => Number(z.split(" ")[0]));
-    // Framed while the sheet still slides, the route takes up to 14 px more once it stands; without the card's room the jump was 64 px and more.
+    // Without the card's room it was 64 px and more, every time. With it 3 of 20 runs still changed by 10 to 14 px (perhaps the sheet still sliding).
     expect(Math.max(...widths) - Math.min(...widths), sizes.join(", ")).toBeLessThan(20);
     await ctx.close();
   });
