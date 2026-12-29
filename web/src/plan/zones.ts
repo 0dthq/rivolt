@@ -40,13 +40,13 @@ export const plainClock: Clock = clockIn(undefined, false);
 
 /**
  * The clock at the start and the one at the end of a route, and `at` for a stop on the way in the stop's own zone (the start's when that is not
- * known). Every time is named when any two of these clocks differ.
+ * known). Every time is named when any two of these clocks differ, and when a stop's zone is not known: its time is then never taken for local.
  */
 export function tripClocks(zones: TripZones | undefined, arriveMs: number | null | undefined, stops: (string | undefined)[] = []): { depart: Clock; arrive: Clock; at: (zone: string | undefined) => Clock } {
   const depart = knownZone(zones?.depart);
   const arrive = knownZone(zones?.arrive);
   const known = arriveMs != null && Number.isFinite(arriveMs);
-  const apart = known && [zones?.arrive, ...stops.filter(Boolean)].some((z) => !sameClock(arriveMs, depart, knownZone(z)));
+  const apart = known && (stops.some((z) => !z) || [zones?.arrive, ...stops].some((z) => !sameClock(arriveMs, depart, knownZone(z))));
   return { depart: clockIn(depart, apart), arrive: clockIn(arrive, apart), at: (zone) => clockIn(knownZone(zone) ?? depart, apart) };
 }
 
