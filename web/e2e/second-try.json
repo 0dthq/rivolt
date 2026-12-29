@@ -120,16 +120,6 @@
     "cause": "cause not known yet"
   },
   {
-    "file": "setup-sheet.pw.ts",
-    "title": "setup sheet: home from the truck, the state average, then notifications · desktop · dark",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "setup-sheet.pw.ts",
-    "title": "setup sheet: home from the truck, the state average, then notifications · desktop · light",
-    "cause": "cause not known yet"
-  },
-  {
     "file": "theme.pw.ts",
     "title": "a second tap during the reveal still lands @webkit",
     "cause": "cause not known yet"
