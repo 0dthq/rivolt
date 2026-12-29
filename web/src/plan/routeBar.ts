@@ -112,7 +112,9 @@ export function formatResultSummaryParts(
 // folds to its one-line summary (resultKey identifies the result; a NEW result
 // folds it again even if it was open for editing, so replanning from the open
 // bar returns to the result); without one it is open. The Edit/Done button
-// toggles it, and bodyId is the id the button controls.
+// toggles it, and bodyId is the id the button controls. While the trip on screen
+// is planned again (planning) it opens: the Plan button shows that it works, and
+// why it failed is said there.
 // EDIT_EVENT: fired on window when Edit opens the form over a result (detail.open true) and when it closes again (false), so the phone's details
 // sheet (a sibling, not a child) lowers to its handle while the form is open and comes back to where it was.
 export const EDIT_EVENT = "rivolt:plan-edit";
@@ -121,7 +123,7 @@ function announceEdit(open: boolean) {
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<EditEventDetail>(EDIT_EVENT, { detail: { open } }));
 }
 
-export function useRouteBarCollapse(hasResult: boolean, resultKey: unknown) {
+export function useRouteBarCollapse(hasResult: boolean, resultKey: unknown, planning = false) {
   const [editing, setEditing] = useState(false);
   const bodyId = useId();
   const wasEditing = useRef(false);
@@ -131,6 +133,11 @@ export function useRouteBarCollapse(hasResult: boolean, resultKey: unknown) {
     if (wasEditing.current) announceEdit(false);
     setEditing(false);
   }, [resultKey, hasResult]);
+  useEffect(() => {
+    if (!planning || !hasResult || wasEditing.current) return;
+    announceEdit(true);
+    setEditing(true);
+  }, [planning]); // eslint-disable-line react-hooks/exhaustive-deps
   const collapsed = hasResult && !editing;
   const toggle = useCallback(() => {
     if (hasResult) announceEdit(!editing);

@@ -22,7 +22,7 @@ struct TripInputs: Equatable {
     var vias: [PlanVia] = []
     /// The stops are in an order of their own (the person's, or a saved trip's), not by where they fall along the road.
     var customOrder = false
-    /// The saved stops (`PlanVia.savedAt`) the person took out since the trip was opened or saved: they know those are gone.
+    /// The stops (`PlanVia.key`) the person took out since the trip was opened: they know those are gone.
     var takenOut: Set<Int> = []
     /// The saved inputs, whole. What this app has no control for is planned with and saved again from here.
     var kept: [String: JSONValue] = [:]
@@ -51,6 +51,9 @@ struct ShownTrip: Equatable {
     var id = UUID()
     /// The trip as the server has it; nil: it isn't saved.
     var saved: SavedTrip?
+    /// Which stop each of `saved`'s is (`SavedTripLogic.vias`, in that order). Not part of `inputs`: a plan asked for before a save answers brings
+    /// back the inputs it was asked with.
+    var savedKeys: [Int?] = []
     var inputs: TripInputs?
     /// nil while there is no plan made from `inputs`.
     var answer: Answer?
@@ -69,6 +72,7 @@ struct ShownTrip: Equatable {
     /// What the saved trip has and would lose if this one were written over it, by name; not what the person took out.
     var losses: [String] {
         guard let saved, let answer, !answer.asSaved else { return [] }
-        return SavedTripLogic.losses(saved, inputs: savedInputs, plan: savedPlan, settled: (inputs?.takenOut ?? []).union(inputs?.vias.compactMap(\.savedAt) ?? []))
+        let settled = (inputs?.takenOut ?? []).union(inputs?.vias.compactMap(\.key) ?? [])
+        return SavedTripLogic.losses(saved, inputs: savedInputs, plan: savedPlan, settled: Set(savedKeys.indices.filter { savedKeys[$0].map(settled.contains) ?? false }))
     }
 }

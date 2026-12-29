@@ -32,6 +32,8 @@ type Result struct {
 	Status int
 	Class  string
 	Body   json.RawMessage
+	// Busy: set by the requester on a 503 of its own when the owner was there but the user already had its limit of calls running (never on the wire).
+	Busy bool
 }
 
 // Runner executes a kind for a user on this pod: the same code the handler runs today. args is what the kind's Validate returned.
