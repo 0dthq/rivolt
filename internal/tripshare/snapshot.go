@@ -10,13 +10,12 @@ import (
 	"github.com/apohor/rivolt/internal/maps"
 )
 
-// Snapshot is what a shared link serves: built field by field from the saved plan (an allowlist, never the stored JSON passed through), so
+// Snapshot is what a shared link stores, and PublicView serves without its dates: built field by field from the saved plan (an allowlist, never the stored JSON passed through), so
 // a field added to the plan later is not shared by accident. The wire contract is in _shared/share-trip-design.md.
 type Snapshot struct {
 	Version   int       `json:"version"`
 	Title     string    `json:"title"`
 	PlannedAt time.Time `json:"planned_at"`
-	DepartAt  string    `json:"depart_at,omitempty"`
 	TZ        string    `json:"tz,omitempty"`
 	StartSoC  float64   `json:"start_soc"`
 	Totals    Totals    `json:"totals"`
@@ -87,8 +86,9 @@ var (
 
 // Input is everything Build needs; Plan is the saved plan JSON as stored.
 type Input struct {
-	Title     string
-	Plan      json.RawMessage
+	Title string
+	Plan  json.RawMessage
+	// DepartAt is read by the receipt only, never by the snapshot.
 	DepartAt  string
 	PlannedAt time.Time
 	// Home is the saved home place, when one is set (RadiusM is its radius).
@@ -206,7 +206,6 @@ func Build(in Input) (*Snapshot, error) {
 		Version:   1,
 		Title:     in.Title,
 		PlannedAt: in.PlannedAt.UTC().Truncate(time.Second),
-		DepartAt:  in.DepartAt,
 		TZ:        p.DestinationTZ,
 		Totals: Totals{
 			DistanceM:  int(math.Round(rt.TotalDriveDistanceMeters/1000)) * 1000,

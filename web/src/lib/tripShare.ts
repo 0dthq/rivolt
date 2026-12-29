@@ -1,5 +1,5 @@
-import { sameClock } from "../plan/zones";
-import { ApiError, type SharedTrip } from "./api";
+import { knownZone, sameClock } from "../plan/zones";
+import { ApiError, type SharedClock, type SharedTrip } from "./api";
 
 // Shared trip links. The address is /s#<token>: the token is in the fragment so it never reaches a server log, a Referer or a tile host. The
 // public page takes it out of the address bar the moment it reads it (so nothing that reports the address later, an error report or a
@@ -87,16 +87,18 @@ export function shareLinkState(l: { expires_at: string | null; revoked_at: strin
   return "live";
 }
 
-// tripTime formats a time in the trip's own zone (the snapshot's tz), else the browser's. A time of day names the zone when its clock is not the
-// reader's own.
-export function tripTime(iso: string | undefined, tz: string | undefined, opts: Intl.DateTimeFormatOptions): string {
-  if (!iso) return "";
+// tripDay formats a day in the trip's own zone (the snapshot's tz), else the browser's.
+export function tripDay(iso: string, tz: string | undefined): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  try {
-    const named = !!tz && !!opts.hour && !sameClock(d.getTime(), tz, undefined);
-    return d.toLocaleString(undefined, { ...opts, ...(tz ? { timeZone: tz } : {}), ...(named ? { timeZoneName: "short" as const } : {}) });
-  } catch {
-    return d.toLocaleString(undefined, opts);
-  }
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: knownZone(tz) });
+}
+
+// stopTime writes a stop's time as the clock reads there. The zone is named unless it is a clock that always reads as the reader's own (with no
+// date to compare at, that means summer and winter), and the day from the second on, unless `said` is the day the line already named.
+export function stopTime(c: SharedClock, tz: string | undefined, said = 1): string {
+  const time = new Date(`2000-01-01T${c.time}`).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const year = new Date().getUTCFullYear();
+  const own = !!knownZone(tz) && [0, 6].every((month) => sameClock(Date.UTC(year, month, 15), tz, undefined));
+  return `${time}${own ? "" : ` ${c.zone}`}${c.day !== said ? ` on day ${c.day}` : ""}`;
 }
