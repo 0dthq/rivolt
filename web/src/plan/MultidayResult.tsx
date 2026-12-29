@@ -1,4 +1,5 @@
 import { hookupById, hookupNote, stayLine, type HookupId } from "./hookups";
+import { unreachableLine } from "./unreachable";
 import { RidbCredit } from "./StayCard";
 import { CAMP_WARNING, campPowerLine, outletLabel, overnightBackupLine } from "./stays";
 import { Suspense } from "react";
@@ -32,8 +33,9 @@ export type StayChoice = { hookup?: HookupId; kw: number; campground?: boolean }
 const fmtDate = (iso: string, zone?: string) =>
   new Date(iso).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric", timeZone: knownZone(zone) });
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-// A day leaves on the clock of the place the night before ended at (the viewer's own on day 1) and arrives on the clock where it ends.
-const dayZones = (day: TripPlanMultidayDay, before?: TripPlanMultidayDay): TripZones => ({ depart: before?.end_tz, arrive: day.end_tz });
+// A day leaves on the clock of the place it starts at and arrives on the clock where it ends. A plan saved before start_tz has the night before's
+// end instead, and the viewer's own clock on day 1.
+const dayZones = (day: TripPlanMultidayDay, before?: TripPlanMultidayDay): TripZones => ({ depart: day.start_tz ?? before?.end_tz, arrive: day.end_tz });
 function dayTimes(day: TripPlanMultidayDay, before?: TripPlanMultidayDay): { depart: string; arrive: string } {
   const at = (iso?: string) => (iso ? new Date(iso).getTime() : NaN);
   const clocks = tripClocks(dayZones(day, before), at(day.arrive_at));
@@ -196,7 +198,7 @@ export function MultidayResult({
                     <span className="rounded-sm bg-emerald-900/40 px-1.5 py-0.5 text-xs font-semibold text-emerald-200">
                       Day {d.index}
                     </span>
-                    {d.depart_at && <span className="text-sm font-medium text-neutral-100">{fmtDate(d.depart_at, response.days[i - 1]?.end_tz)}</span>}
+                    {d.depart_at && <span className="text-sm font-medium text-neutral-100">{fmtDate(d.depart_at, dayZones(d, response.days[i - 1]).depart)}</span>}
                     {isLongDay && (
                       <span
                         className="rounded-sm bg-amber-900/40 px-1.5 py-0.5 text-xs text-amber-300"
@@ -225,11 +227,17 @@ export function MultidayResult({
                 )}
                 {d.destination_reached === false && (
                   <div role="alert" className="mb-3 rounded-md border border-rose-900 bg-rose-950/40 p-2.5 text-sm text-rose-200">
-                    <div className="font-semibold">Day {d.index} can't reach {dayDest} on available chargers.</div>
-                    <div className="mt-0.5 text-rose-300/80">
-                      {shortM ? `The battery would run out about ${wholeDistance(shortM, distanceUnit)} before ${dayDest}. ` : ""}
-                      Add an overnight or a via near a fast charger.
-                    </div>
+                    {unreachableLine(r, d.weather_adjustment, dayDest) ? (
+                      <div data-weather-unreachable className="font-semibold">Day {d.index}: {unreachableLine(r, d.weather_adjustment, dayDest)}</div>
+                    ) : (
+                      <>
+                        <div className="font-semibold">Day {d.index} can't reach {dayDest} on available chargers.</div>
+                        <div className="mt-0.5 text-rose-300/80">
+                          {shortM ? `The battery would run out about ${wholeDistance(shortM, distanceUnit)} before ${dayDest}. ` : ""}
+                          Add an overnight or a via near a fast charger.
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
                 {r && stops === 0 && (

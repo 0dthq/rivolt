@@ -141,6 +141,7 @@ export function TripRouteMap({
   hoverIdx,
   onHoverStop,
   departureAt,
+  departZone,
   arriveZone,
   dayLabel,
   planV2 = false,
@@ -167,6 +168,8 @@ export function TripRouteMap({
   onAddOvernight?: AddOvernight;
   // ISO 8601 departure datetime from the planner form, for the check-in date on hotel Booking.com links. Empty falls back to today.
   departureAt?: string;
+  // The zone where this route starts: the check-in date is the day it is there at departure.
+  departZone?: string;
   // The zone where this route ends, as the plan names it: the preview of an added stop says the arrival on that clock.
   arriveZone?: string;
   // When provided, the charger popup gains a "Preview impact" button that fires a hypothetical replan and shows the deltas before the user commits.
@@ -216,6 +219,8 @@ export function TripRouteMap({
   const pois = useRef<POI[]>([]);
   const departureAtRef = useRef(departureAt);
   departureAtRef.current = departureAt;
+  const departZoneRef = useRef(departZone);
+  departZoneRef.current = departZone;
   const arriveZoneRef = useRef(arriveZone);
   arriveZoneRef.current = arriveZone;
   const [routePath, setRoutePath] = useState<LatLng[]>([]);
@@ -1218,7 +1223,7 @@ export function TripRouteMap({
         const { isHotel, camp } = chargerVariant(poi);
         const html = camp
           ? campPopupHTML(poi, camp, !!onAddOvernightRef.current, offRouteLine(poi.offKm, localUnits().distanceUnit))
-          : chargerPopupHTML(poi, !!onAddStopRef.current, !!onPreviewStopRef.current, isHotel ? bookingDeepLink(poi, departureAtRef.current) : "", isHotel && !!onAddOvernightRef.current, offRouteLine(poi.offKm, localUnits().distanceUnit));
+          : chargerPopupHTML(poi, !!onAddStopRef.current, !!onPreviewStopRef.current, isHotel ? bookingDeepLink(poi, departureAtRef.current, departZoneRef.current) : "", isHotel && !!onAddOvernightRef.current, offRouteLine(poi.offKm, localUnits().distanceUnit));
         const popup = new ml.Popup({ closeButton: true, offset: 8, maxWidth: "280px", className: "rivolt-popup" });
         keepClearOfChips(map, popup, { lng: poi.lon, lat: poi.lat });
         popup.setLngLat([poi.lon, poi.lat]).setHTML(html).addTo(map);

@@ -1688,6 +1688,8 @@ export const backend = {
   // current list (possibly empty); PUT replaces it wholesale.
   getChargingNetworks: () =>
     api.get<ChargingNetwork[]>("/api/settings/charging/networks"),
+  // The IANA zone at each point, in the order asked ("" where there is none). Looked up offline on the server, stored nowhere.
+  tripZones: (points: { lat: number; lon: number }[]) => api.post<{ zones: string[] }>("/api/trips/zones", { points }),
   whatIf: (req: WhatIfRequest, signal?: AbortSignal) => api.post<WhatIfResponse>("/api/trips/what-if", req, signal),
   setChargingNetworks: (networks: ChargingNetwork[]) =>
     api.put<ChargingNetwork[]>("/api/settings/charging/networks", networks),
@@ -2785,6 +2787,8 @@ export type TripPlanRequest = {
   // RFC 3339: when the trip leaves. The server plans for that time (weather, ETAs) and marks a far-off departure
   // far_future. Omit to leave now.
   depart_at?: string;
+  // The same departure as the clock at the start reads ("2027-01-20T08:00"); wins over depart_at, which stays for a start that names no zone.
+  depart_local?: string;
   waypoints: TripPlanInputWaypoint[];
   target_arrival_soc_percent?: number;
   drive_mode?: string;
@@ -2841,6 +2845,9 @@ export type TripPlan = {
   // true when the trip leaves more than 30 days from now: planned from today's network and
   // conditions, with no weather forecast (the server plans such a trip at today's date).
   far_future?: boolean;
+  // The IANA zone at the start, and the moment the trip leaves (absent: now).
+  start_tz?: string;
+  depart_at?: string;
   // The IANA zone at the destination ("America/Denver"), for showing an arrival on its own clock with a zone label.
   destination_tz?: string;
   // costs is aligned with Routes - costs[i] is the DCFC + home
@@ -2873,6 +2880,9 @@ export type TripCostEstimate = {
 
 export type TripWeatherAdjustment = {
   adjusted_arrival_soc: number[];
+  // Set when the plan reaches the destination but the corrected charge does not cover some leg: the waypoint not reached and what
+  // makes the difference.
+  unreachable?: { waypoint: number; cause: "cold" | "heat" | "headwind" | "rain" | "weather" | "setup" };
   final_arrival_soc: number;
   below_target: boolean;
   target_arrival_soc: number;
@@ -3027,14 +3037,14 @@ export type TripPlanDayRequest = {
   // Stops on the way to this day's end (not overnights).
   vias?: TripPoint[];
   end: TripPoint;
-  // RFC 3339; omitted: the next local `overnight.until` after the previous day's arrival (day 1: start_at).
+  // RFC 3339; omitted: the next `overnight.until` after the previous day's arrival (day 1: start_at).
   depart_at?: string;
   target_arrival_soc_pct?: number;
   // The stay that ends this day (ignored on the last day).
   overnight?: {
     // Available AC power in kW; 0 means no charging; omitted means the server's default (7).
     l2_kw?: number;
-    // Local time ("15:04") the truck is wanted the next morning.
+    // Time ("15:04") the truck is wanted the next morning, on the clock of the place the night is spent at.
     until?: string;
     // Cap on the post-charge SoC %; 0 or omitted: the request's max_overnight_soc_pct (default 80).
     max_soc_pct?: number;
@@ -3047,7 +3057,9 @@ export type TripPlanMultidayRequest = {
   starting_soc?: number;
   pack_kwh?: number;
   start_at: string; // RFC 3339
-  tz?: string; // IANA zone of the browser, used for "until" and the day boundaries
+  // start_at as the clock at the start reads, as depart_local on a single-day request. Not kept with a plan: its start_at is the moment used.
+  start_local?: string;
+  tz?: string; // IANA zone of the browser, for "until" where the night's place names no zone
   drive_mode?: string;
   has_adapter?: boolean;
   route_preferences?: { avoid_tolls: boolean; avoid_ferries: boolean; avoid_highways: boolean };
@@ -3228,6 +3240,8 @@ export type TripPlanMultidayDay = {
   end: TripPlanWaypointEcho;
   // The IANA zone where this day ends (an overnight can be in another zone than the start).
   end_tz?: string;
+  // The IANA zone where the day starts.
+  start_tz?: string;
   departure_soc: number;
   arrival_soc: number;
   destination_reached: boolean;
@@ -3332,7 +3346,11 @@ export type SavedTripInputs = {
   drive_mode?: string;
   has_adapter?: boolean;
   route_preferences?: { avoid_tolls: boolean; avoid_ferries: boolean; avoid_highways: boolean };
+  // The departure as a datetime-local string on the clock of whoever saved it: what installed apps and older saves have.
   departure_at?: string;
+  // The same departure on the start's clock, and that zone. Absent: departure_at is read as it always was.
+  departure_local?: string;
+  departure_tz?: string;
   // Multi-day overnight metadata. overnight_flags is a parallel
   // array to extra_stops; any `true` flips the saved trip into the
   // multi-day flow on load. The other fields control the overnight
