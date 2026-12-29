@@ -215,3 +215,32 @@ func TestLongestTripIsPlannedSavedOpenedAndUpdated(t *testing.T) {
 	}
 	check("opened", list[0].Plan.Days)
 }
+
+// longRoad is a road north with small bends and wide ones, the wider the further out, as real roads have: thinned to 10 m it keeps about half
+// the points it has at 3 m. A vertex every 80 m.
+func longRoad(from, to [2]float64) [][2]float64 {
+	n := int((to[0] - from[0]) * 111_195 / 80)
+	out := make([][2]float64, 0, n+1)
+	for i := range n + 1 {
+		f := float64(i) / float64(n)
+		la, m := from[0]+(to[0]-from[0])*f, 0.0
+		for wave := 500.0; wave < 9000; wave *= 2 {
+			m += 5 * math.Pow(wave/500, 1.7) * math.Sin(2*math.Pi*la*111_195/wave+wave)
+		}
+		m *= math.Min(1, 40*math.Min(f, 1-f)) // straight into the stops
+		out = append(out, [2]float64{la, from[1] + m/111_195/math.Cos(la*math.Pi/180)})
+	}
+	out[0], out[n] = from, to
+	return out
+}
+
+// windingRouter answers with such a road between every two stops.
+type windingRouter struct{ fakeGeoRouter }
+
+func (*windingRouter) RouteChecked(_ context.Context, locs [][2]float64, _ maps.RouteOpts) (maps.Route, error) {
+	var rt maps.Route
+	for i := 0; i+1 < len(locs); i++ {
+		rt.Legs = append(rt.Legs, maps.RouteLeg{Shape: longRoad(locs[i], locs[i+1])})
+	}
+	return rt, nil
+}
