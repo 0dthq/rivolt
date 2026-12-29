@@ -18,7 +18,7 @@ async function openSaved(page: Page, key: boolean, plan: unknown = DEMO_PLAN) {
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /LA to Las Vegas/ }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await expect(page.locator("[data-plan-area='map'] .maplibregl-marker").first()).toBeVisible();
 }
 // The dot a row draws on the rail (its ::before), and the dot a map pin draws.
@@ -112,7 +112,7 @@ for (const [name, w, h] of [["393", 393, 852], ["1440", 1440, 900]] as const) {
     await page.goto("/trips/plan");
     await page.getByRole("tab", { name: "Saved" }).click();
     await page.getByRole("button", { name: /Chicago to Denver/ }).click();
-    await page.getByRole("tab", { name: "Planner" }).click();
+    await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
     await page.getByRole("button", { name: /Plan 2-day trip/ }).click();
     await expect(page.getByText(/Day 2/).first()).toBeVisible();
     const dots = await page.locator("[data-plan-timeline] > li[data-kind=start], [data-plan-timeline] > li[data-kind=end]").evaluateAll((lis) => lis.map((li) => [li.getAttribute("data-kind"), getComputedStyle(li, "::before").backgroundColor]));

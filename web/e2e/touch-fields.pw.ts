@@ -97,7 +97,7 @@ const PAGES: [string, number, (page: Page) => Promise<unknown>][] = [
     await page.goto("/trips/plan");
     await page.getByRole("tab", { name: "Saved" }).click();
     await page.getByRole("button", { name: /Chicago to Denver/ }).click();
-    await page.getByRole("tab", { name: "Planner" }).click();
+    await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
     const bar = page.locator("[data-plan-bar]");
     await bar.getByRole("button", { name: "+ Add an overnight" }).click();
     await bar.getByPlaceholder("Search city or place…").fill("Sample Lake");
