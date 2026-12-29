@@ -12,6 +12,7 @@ import type { GeoJSONSource, Map as MLMap, Marker, Popup } from "maplibre-gl";
 import { inDemo } from "../lib/demo";
 import { ensureConfig, tilesPMTilesURL, useDesignPreview, valhallaBase } from "../lib/config";
 import { appMapFlavor, onAppMapFlavor } from "../lib/mapTheme";
+import { followContextLoss } from "./contextLoss";
 import { findChargersOfNetworks, findLayersAlongPath, HOTEL_FACILITY_TYPES } from "../lib/poi";
 import { layerFiltersOf, usePlannerPrefs, useSavePlannerPrefs } from "../lib/plannerPrefs";
 import type { LayerKind, POI } from "../lib/poi";
@@ -929,7 +930,9 @@ export function TripRouteMap({
       map.on("move", () => updatePills());
       map.on("moveend", () => updatePills());
       updatePillsRef.current = updatePills;
+      const context = followContextLoss(map, () => flavor, () => { styleReadyRef.current = false; });
       map.on("style.load", () => {
+        if (context.lost) return;
         styleReadyRef.current = true;
         cardOn = false; // setStyle keeps controls only on the same map; the card goes back
         draw();
@@ -1071,7 +1074,7 @@ export function TripRouteMap({
         flavor = f;
         styleReadyRef.current = false;
         el.setAttribute("data-flavor", f);
-        map.setStyle(styleFor(f));
+        if (!context.lost) map.setStyle(styleFor(f));
       }));
 
       // Containers sized after mount (a freshly revealed card, a lazy chunk): resize, and fit if it could not before.
