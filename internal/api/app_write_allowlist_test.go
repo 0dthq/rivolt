@@ -269,6 +269,7 @@ func TestAppWriteAllowlistMatching(t *testing.T) {
 		{"PUT", "/api/trips/saved/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/", 403},
 		{"PUT", "/api/trips/saved/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/link", 403},
 		{"POST", "/api/trips/saved/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/other", 403},
+		{"POST", "/api/trips/saved/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/restore", 403}, // the app has no Undo yet
 		{"POST", "/api/trips/saved/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/link/x", 403},
 		{"GET", "/api/trips/saved", 204},
 		{"PUT", "/api/settings/home-location", 204}, // Essential Settings on iPhone

@@ -39,7 +39,7 @@ for (const who of ["signed-in", "demo"] as const) {
           await page.goto("/trips/plan");
           await page.getByRole("tab", { name: "Saved" }).click();
           await page.getByRole("button", { name: /LA to Las Vegas/ }).click();
-          await page.getByRole("tab", { name: "Planner" }).click();
+          await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
           await expect(page.locator("[data-plan-chips]")).toBeVisible();
         }
         await page.waitForTimeout(1500);

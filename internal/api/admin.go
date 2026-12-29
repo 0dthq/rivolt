@@ -426,7 +426,10 @@ func handleAdminUserDelete(d *sql.DB, ac idp.UserProvider, apple preDeleter, pur
 			return
 		}
 		if err := db.DeleteUserAccount(delCtx, d, target); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			if log != nil {
+				log.Error("admin: delete account failed", "id", target.String(), "err", err.Error())
+			}
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "the account was not deleted; please try again"})
 			return
 		}
 		if purge != nil {

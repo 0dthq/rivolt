@@ -1,4 +1,5 @@
 import { restScroll } from "../plan/mapRest";
+import { onPersonScrolls } from "../plan/personScrolls";
 import "../styles/next-plan.css";
 import { endpointColor, endpointGlow } from "../plan/endpointColors";
 import { movableVia, moveVia, viaMoveLabel, viaPosition, viaRemoveLabel } from "../plan/reorderVias";
@@ -11,7 +12,7 @@ import { PlanTabPanel, PlanTabs, usePlanTab, type PlanTabSpec } from "../plan/Pl
 import { usePlanner } from "../plan/usePlanner";
 import { NoTruckError } from "../plan/noTruck";
 import { NoTruckNotice } from "../plan/NoTruckNotice";
-import { haversineMeters, nextDay, nextLocalOccurrence, planErrorCopy, relabelIfHome, type Selection } from "../plan/plannerHelpers";
+import { freeTripName, haversineMeters, nextDay, nextLocalOccurrence, NotPlannedError, planErrorCopy, relabelIfHome, saveErrorText, type Selection } from "../plan/plannerHelpers";
 import { sameClock, wallOf, zoneShort, type DepartureClock } from "../plan/zones";
 import { PlannerNetworks } from "../plan/PlannerNetworks";
 import { RouteBar } from "../plan/RouteBarPanel";
@@ -31,11 +32,12 @@ import { StopAdder } from "../plan/tripTypes";
 import { multiDayFirst, suggestedTripName, tripSubtitle, tripTag } from "../plan/tripSubtitle";
 import { isAIOff, useAIConsent } from "../lib/aiConsent";
 import { SaveTripBar } from "../plan/SaveTripBar";
+import { ChangedNote, EarlierVersions, RestoreNote } from "../plan/EarlierVersions";
 import { SendToTruck } from "../plan/SendToTruck";
-import { dayPlaces, plannedEnds, plannedTripOf, rememberPlanned, routesOfDays, tripStops, tripToSend, withBackupStop } from "../plan/sendTrip";
+import { dayPlaces, plannedEnds, plannedTripOf, tripStops, tripToSend, withBackupStop } from "../plan/sendTrip";
 import { backupStart } from "../plan/replan";
 import { MultidayResult } from "../plan/MultidayResult";
-import { REPLAN_KEY, ReplanFromHere } from "../plan/ReplanFromHere";
+import { replanKey, ReplanFromHere } from "../plan/ReplanFromHere";
 import { ProNote, ProTag } from "../components/ProTag";
 import { TripPlanResult } from "../plan/TripPlanResult";
 import { withNight } from "../plan/stays";
@@ -60,7 +62,7 @@ import { notReached } from "../plan/corrected";
 const SearchNearContext = createContext<{ lat: number; lon: number } | null>(null);
 
 export default function TripPlanPage() {
-  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, noteReplan, activeTripId, saveTripMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
+  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, saveIsOfOpenTrip, earlierVersions, unsavedChanges, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
   const [planTab, setPlanTab] = usePlanTab();
   // A free account for which all trip planning is Pro: the Planner tab says so in place of the form (Saved still lists and deletes its trips).
   const plannerGated = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 }).data?.planner_pro_only === true;
@@ -73,65 +75,46 @@ export default function TripPlanPage() {
   // it fills the space above the sheet's peek. Wide screens: only when the result starts well below the fold
   // (a multi-day trip under a tall form); a map or a result beside the form is already in sight. Smooth unless
   // the user prefers reduced motion; focus is not moved (the results announcement keeps it).
-  // The page above the result can still change height while the smooth scroll runs (#1984: the map ended 34 px under the top bar, its Layers button
-  // hidden at Safari's 300% text). The scroll goes to where it was aimed, so while the page is still there (the person has not scrolled it), it is
-  // aimed again, without animation, when the scroll comes to rest and when the layout moves in the next 3 s.
+  // It scrolls once, as soon as the page above the result has stood still for 100 ms (form folded, banner in), and does not look again. A person who
+  // has scrolled or typed since Plan was pressed keeps the page where it is; so does a page still moving after a second: a late scroll would surprise
+  // a reader.
+  const planning = planMutation.isPending || multidayMutation.isPending;
+  const replanning = useIsMutating({ mutationKey: replanKey(opened) }) > 0;
+  const askedAtRef = useRef<number | null>(null);
+  const scrolledAtRef = useRef(0);
+  useEffect(() => onPersonScrolls(() => { scrolledAtRef.current = performance.now(); }), []);
+  useEffect(() => {
+    if (planning || replanning) askedAtRef.current = performance.now();
+  }, [planning, replanning]);
+  const openedPlan = !!(loadedSnapshot || (multidaySnapshot && !multidaySnapshot.replan));
+  const openedPlanRef = useRef(openedPlan);
+  openedPlanRef.current = openedPlan;
   useEffect(() => {
     if (!resultKey || planTab !== "planner") return;
-    const wide = window.innerWidth >= 1024;
-    const target = () => restScroll(v2);
-    let r2 = 0;
-    let idle = 0;
-    let deadline = 0;
-    let aim = 0;
-    let from = 0;
-    let ro: ResizeObserver | null = null;
-    const reaim = () => {
-      window.clearTimeout(idle);
-      idle = window.setTimeout(() => {
-        const y = window.scrollY;
-        // Outside the way from where the scroll started to its aim: the page was scrolled elsewhere; leave it be.
-        if (y < Math.min(from, aim) - 2 || y > Math.max(from, aim) + 2) return stop();
-        const top = target();
-        if (top === null) return;
-        // Still on the way (the smooth scroll stalled 150 ms on a busy phone, or was cut short), or the map moved.
-        if (Math.abs(y - aim) <= 2 && Math.abs(top - aim) <= 1) return;
-        from = aim = top;
-        window.scrollTo({ top, behavior: "auto" });
-      }, 150);
-    };
-    const stop = () => {
-      window.clearTimeout(idle);
-      window.clearTimeout(deadline);
-      ro?.disconnect();
-      window.removeEventListener("scroll", reaim);
-      for (const t of inputs) window.removeEventListener(t, stop);
-    };
-    // A touch, wheel or key is the person taking over.
-    const inputs = ["touchstart", "wheel", "keydown"] as const;
-    const r1 = requestAnimationFrame(() => {
-      r2 = requestAnimationFrame(() => {
+    // A saved plan was opened, not asked for: what counts is from now on.
+    const from = (openedPlanRef.current ? null : askedAtRef.current) ?? performance.now();
+    askedAtRef.current = null;
+    let frame = 0;
+    let start = 0;
+    let since = 0;
+    let top: number | null = null;
+    const look = (now: number) => {
+      if (scrolledAtRef.current > from) return;
+      if (!start) start = now;
+      const next = restScroll(v2);
+      if (next === null || next !== top) {
+        top = next;
+        since = now;
+      } else if (now - since >= 100) {
         const el = document.querySelector("[data-plan-area='map']:not([data-empty]), [data-plan-wide]");
-        if (!el) return;
-        if (wide && el.getBoundingClientRect().top < window.innerHeight * 0.7) return;
+        if (!el || (window.innerWidth >= 1024 && el.getBoundingClientRect().top < window.innerHeight * 0.7)) return;
         const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        from = window.scrollY;
-        aim = target() ?? 0;
-        window.scrollTo({ top: aim, behavior: reduce ? "auto" : "smooth" });
-        window.addEventListener("scroll", reaim, { passive: true });
-        for (const t of inputs) window.addEventListener(t, stop, { passive: true });
-        if (typeof ResizeObserver !== "undefined") {
-          ro = new ResizeObserver(reaim);
-          ro.observe(document.body);
-        }
-        deadline = window.setTimeout(stop, 3000);
-      });
-    });
-    return () => {
-      cancelAnimationFrame(r1);
-      cancelAnimationFrame(r2);
-      stop();
+        return window.scrollTo({ top, behavior: reduce ? "auto" : "smooth" });
+      }
+      if (now - start <= 1000) frame = requestAnimationFrame(look);
     };
+    frame = requestAnimationFrame(look);
+    return () => cancelAnimationFrame(frame);
   }, [resultKey, planTab, v2]);
   // A turned phone: the browser keeps the scroll position, but the map's place on the page has moved. A page that rested on the map rests on it again;
   // one scrolled elsewhere is left alone, and so is one with its form open.
@@ -313,7 +296,6 @@ export default function TripPlanPage() {
   // Use from the result (a "Where to sleep" pick or the map popup): with the form folded away an
   // edit alone shows nothing, so the trip re-plans with the night at once. The demo can't re-plan.
   // One plan per tap (a double click must not spend the shared quota twice); the name shows while it plans.
-  const planning = planMutation.isPending || multidayMutation.isPending;
   // A ref, not the pending flag: the second click of a double click lands before that renders.
   const [usingNight, setUsingNight] = useState<string | null>(null);
   const pickBusyRef = useRef(false);
@@ -428,7 +410,7 @@ export default function TripPlanPage() {
                     {adapterEl}
                   </div>
                   <AvoidToggles value={routePrefs} onChange={setRoutePrefs} />
-                  {!inDemo() && <PlannerNetworks action={!firstVehicle || !origin || !destination || multiday ? "save" : hasResult ? "again" : "plan"} onSaved={() => { if (firstVehicle && origin && destination && !multiday) planMutation.mutate(); }} />}
+                  {!inDemo() && <PlannerNetworks action={!firstVehicle || !origin || !destination || multiday ? "save" : hasResult ? "again" : "plan"} onSaved={() => { if (firstVehicle && origin && destination && !multiday) planForm().catch(() => undefined); }} />}
                   {planTipEl}
                 </>
               }
@@ -441,6 +423,8 @@ export default function TripPlanPage() {
                   {/* Right under the button that was pressed, not under the result area far below it; it stays in the flow when the button is pinned. */}
                   {(planMutation.error || multidayMutation.isError) && (
                     <div data-plan-submit-error>
+                      {/* A save plans changed places first; with no result left on screen this is where it says that nothing was saved. */}
+                      {!hasResult && saveTripMutation.error instanceof NotPlannedError && <p className="mb-2 text-xs text-red-400">The trip wasn&apos;t saved.</p>}
                       <PlanError error={planMutation.error ?? multidayMutation.error} overnight={!planMutation.error && hasOvernightStops} />
                     </div>
                   )}
@@ -459,26 +443,47 @@ export default function TripPlanPage() {
   );
   // The trip being shown, named for a Save that is one tap on the result.
   const defaultTripName = suggestedTripName(origin?.label, destination?.label, overnightFlags.filter(Boolean).length + 1);
+  // By the list: a trip deleted on another device is not there to update.
   const activeTripName = savedTripsQuery.data?.find((t) => t.id === activeTripId)?.name ?? null;
+  const savingName = saveTripMutation.variables?.name ?? "";
+  // A save, an undo or a "bring back" is on its way, or what it would store is about to change.
+  const busySaving = saveTripMutation.isPending || restoreMutation.isPending || planning || replanning;
+  const openSaved = (t: SavedTrip) => {
+    loadSavedTrip(t);
+    setPlanTab("planner");
+  };
+  const changedEl = <ChangedNote error={saveTripMutation.error} busy={busySaving} onOpen={openSaved} onSaveNew={saveIsOfOpenTrip ? () => saveTripMutation.mutate({ name: freeTripName(savingName, savedTripsQuery.data ?? []), id: null }) : undefined} />;
+  const onUndo = undoId ? () => restoreMutation.mutate(undoId) : undefined;
+  const activeTrip = savedTripsQuery.data?.find((t) => t.id === activeTripId);
+  // How an Undo or a "Bring back" went: on both tabs, as Undo is.
+  const restoreEl = (restoreMutation.data || restoreMutation.error) && <RestoreNote done={restoreMutation.data?.trip ?? null} error={restoreMutation.error} onOpen={openSaved} />;
+  const bringBack = (id: string) => {
+    if (!unsavedChanges || confirm("Bring this version back? Your changes since the last save will be lost.")) restoreMutation.mutate(id);
+  };
+  // The open saved trip's earlier versions. A trip past the free plan's cap is read-only.
+  const versionsEl = activeTrip && !inDemo() && !activeTrip.read_only && earlierVersions.length > 0 && (
+    <EarlierVersions versions={earlierVersions} name={activeTrip.name} busy={busySaving} onBringBack={bringBack} />
+  );
   const savedEl = (
     <>
       <SavedTripsCard
+        changedNote={<>{changedEl}{restoreEl}</>}
+        savedName={saveTripMutation.isSuccess && !restoreMutation.data ? saveTripMutation.data.name : undefined}
+        onUndo={onUndo}
         trips={savedTripsQuery.data ?? []}
         loading={savedTripsQuery.isLoading}
         activeId={activeTripId}
         canSave={!!origin && !!destination}
-        saveDisabled={saveTripMutation.isPending}
+        saveDisabled={busySaving}
         suggestedName={origin && destination ? defaultTripName : undefined}
-        onLoad={(t) => {
-          loadSavedTrip(t);
-          setPlanTab("planner");
-        }}
+        onLoad={openSaved}
         readOnly={inDemo()}
         vehicleModel={firstVehicle?.model ?? ""}
         onDelete={(id) => deleteTripMutation.mutate(id)}
         onSave={(name, id) => saveTripMutation.mutate({ name, id })}
-        saveError={proLimitOf(saveTripMutation.error) ? undefined : (saveTripMutation.error as Error | null)?.message}
+        saveError={proLimitOf(saveTripMutation.error) ? undefined : (saveErrorText(saveTripMutation.error, savingName) ?? undefined)}
         saveLimit={proLimitOf(saveTripMutation.error)}
+        saveLimitTrip={savingName}
       />
     </>
   );
@@ -487,15 +492,22 @@ export default function TripPlanPage() {
       <SaveTripBar
         defaultName={defaultTripName}
         activeName={activeTripName}
-        saving={saveTripMutation.isPending}
-        error={saveTripMutation.error && !proLimitOf(saveTripMutation.error) ? (saveTripMutation.error as Error).message : null}
+        saving={saveTripMutation.isPending || restoreMutation.isPending}
+        planning={planning || replanning}
+        error={proLimitOf(saveTripMutation.error) ? null : saveErrorText(saveTripMutation.error, savingName)}
         limit={proLimitOf(saveTripMutation.error)}
-        savedName={saveTripMutation.isSuccess ? saveTripMutation.data.name : null}
+        limitTrip={savingName}
+        savedName={saveTripMutation.isSuccess && saveIsOfOpenTrip ? saveTripMutation.data.name : null}
+        otherSaved={saveTripMutation.isSuccess && !saveIsOfOpenTrip ? saveTripMutation.data.name : null}
         onSave={(name) => saveTripMutation.mutate({ name, id: activeTripName === name ? activeTripId : null })}
         onShowSaved={() => setPlanTab("saved")}
-      />
+        onUndo={onUndo}
+      >
+        {changedEl}
+        {restoreEl}
+        {versionsEl}
+      </SaveTripBar>
     ) : null;
-  const replanning = useIsMutating({ mutationKey: REPLAN_KEY }) > 0;
   // "Send to truck" for one route: the trip, or one day of it. A simulated plan is of a sample truck and has none.
   const sendEl = (route: TripRoute | undefined, simulated: boolean | undefined, dayOf?: TripPlanMultidayDay) => {
     if (!route || simulated || !firstVehicle || inDemo()) return null;
@@ -523,15 +535,12 @@ export default function TripPlanPage() {
         <div data-plan-wide data-plan-beside={inDemo() ? "" : undefined} className="space-y-3">
           {multidaySnapshot && activeTripId && !inDemo() && (
             <ReplanFromHere
+              key={opened}
               tripId={activeTripId}
+              opened={opened}
               days={multidaySnapshot.response.days}
               base={replanBase}
-              onPlanned={(merged, info) => {
-                noteReplan(info.fromDay, info.sent);
-                const was = plannedTripOf(multidaySnapshot.response.days[0]?.plan.Routes?.[0]);
-                if (was) rememberPlanned(routesOfDays(merged.days), was);
-                setMultidaySnapshot((prev) => (prev ? { ...prev, response: merged, replan: { fromDay: info.fromDay, position: info.position, mid: info.mid, from: info.from } } : prev));
-              }}
+              onPlanned={applyReplan}
             />
           )}
           {multidaySnapshot && !multidaySnapshot.replan && (
@@ -540,9 +549,9 @@ export default function TripPlanPage() {
               updatedAt={multidaySnapshot.updatedAt}
               onReplan={() => {
                 setMultidaySnapshot(null);
-                multidayMutation.mutate();
+                planForm().catch(() => undefined); // the failure shows from the mutation
               }}
-              replanPending={multidayMutation.isPending}
+              replanPending={planning}
             />
           )}
           <MultidayResult
@@ -609,9 +618,9 @@ export default function TripPlanPage() {
                 updatedAt={loadedSnapshot.updatedAt}
                 onReplan={() => {
                   setLoadedSnapshot(null);
-                  planMutation.mutate();
+                  planForm().catch(() => undefined);
                 }}
-                replanPending={planMutation.isPending}
+                replanPending={planning}
               />
             )}
             <TripPlanResult
@@ -788,6 +797,10 @@ export default function TripPlanPage() {
       })()}
       {/* plan_v2: Save trip follows the summary and itinerary instead of leading them. */}
       {v2 && !saveInCard && saveBarEl}
+      {/* A trip stored without a plan has no Save here; what it held before is still one press away. */}
+      {!hasResult && !planning && (versionsEl || restoreEl) && (
+        <div data-plan-wide className="rounded-lg border border-neutral-800 bg-neutral-950/40 px-3 py-2">{restoreEl}{versionsEl}</div>
+      )}
     </>
   );
 
@@ -1035,11 +1048,19 @@ function SavedTripsCard({
   onSave,
   saveError,
   saveLimit,
+  saveLimitTrip,
   readOnly = false,
   vehicleModel = "",
+  changedNote,
+  savedName,
+  onUndo,
 }: {
   readOnly?: boolean;
   vehicleModel?: string;
+  changedNote?: React.ReactNode;
+  // The trip was just saved, and what it held before can be brought back.
+  savedName?: string;
+  onUndo?: () => void;
   trips: SavedTrip[];
   loading: boolean;
   activeId: string | null;
@@ -1053,6 +1074,7 @@ function SavedTripsCard({
   saveError?: string;
   // The free plan's cap on saved trips was hit by a save (HTTP 402 with the limit).
   saveLimit?: ProLimit | null;
+  saveLimitTrip?: string;
 }) {
   const [name, setName] = useState("");
   const tripShare = useTripShare();
@@ -1175,8 +1197,18 @@ function SavedTripsCard({
       {saveError && (
         <p className="mt-2 text-xs text-red-400">{saveError}</p>
       )}
+      {changedNote}
+      {savedName && onUndo && (
+        <p role="status" className="mt-2 text-xs text-emerald-300">
+          Saved as &ldquo;{savedName}&rdquo;.{" "}
+          <button type="button" onClick={onUndo} disabled={saveDisabled} className="ml-1 underline hover:text-emerald-200 disabled:opacity-50">
+            Undo
+          </button>
+        </p>
+      )}
       {saveLimit && (
         <div className="mt-3">
+          {saveLimitTrip && <p className="mb-1 text-xs text-neutral-300">{`“${saveLimitTrip}” wasn't saved.`}</p>}
           <ProLimitNotice limit={saveLimit} feature="saved-trips" />
         </div>
       )}

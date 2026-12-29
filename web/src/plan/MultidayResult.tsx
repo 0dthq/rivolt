@@ -1,10 +1,12 @@
 import { hookupById, hookupNote, stayLine, type HookupId } from "./hookups";
 import { unreachableLine } from "./unreachable";
+import { WeatherAdjustmentChip } from "./WeatherAdjustmentChip";
 import { firstLonger, notReached } from "./corrected";
+import { arrivalMs } from "./format";
 import { RidbCredit } from "./StayCard";
 import { CAMP_WARNING, campPowerLine, outletLabel, overnightBackupLine } from "./stays";
 import { Suspense } from "react";
-import { type FromPosition, type TripPlanMultidayDay, type TripPlanMultidayResponse } from "../lib/api";
+import { type FromPosition, type TripPlan, type TripPlanMultidayDay, type TripPlanMultidayResponse } from "../lib/api";
 import { Card } from "../components/ui";
 import { ProNote, ProTag } from "../components/ProTag";
 import { RouteCard } from "./RouteCard";
@@ -46,10 +48,17 @@ function arriveWords(day: TripPlanMultidayDay, before?: TripPlanMultidayDay) {
 }
 
 function dayTimes(day: TripPlanMultidayDay, before?: TripPlanMultidayDay): { depart: string; arrive: string } {
-  const at = (iso?: string) => (iso ? new Date(iso).getTime() : NaN);
-  const clocks = tripClocks(dayZones(day, before), at(day.arrive_at));
+  const at = (iso?: string) => (iso ? Math.round(new Date(iso).getTime() / 60_000) * 60_000 : NaN);
+  // The arrival is the one the day's card works out from its route, so the header, the night and the list agree. A plan kept from an earlier
+  // request has the planner's times from then; the card moves them to this day's departure.
+  const r = day.plan.Routes?.[0];
+  const origin = r?.Waypoints[0];
+  const dest = r?.Waypoints[r.Waypoints.length - 1];
+  const shift = day.depart_at && origin?.DepartureTimeUTC ? new Date(day.depart_at).getTime() - new Date(origin.DepartureTimeUTC).getTime() : 0;
+  const arriveMs = (r && dest?.ArrivalTimeUTC ? arrivalMs(r, origin, dest, shift, true) : null) ?? at(day.arrive_at);
+  const clocks = tripClocks(dayZones(day, before), arriveMs);
   const write = (ms: number, clock: typeof clocks.depart) => (Number.isFinite(ms) ? clock(ms, "numeric") : "");
-  return { depart: write(at(day.depart_at), clocks.depart), arrive: write(at(day.arrive_at), clocks.arrive) };
+  return { depart: write(at(day.depart_at), clocks.depart), arrive: write(arriveMs, clocks.arrive) };
 }
 
 // OvernightRow is the night between two days: where, when you get in, and what
@@ -130,6 +139,8 @@ export function MultidayResult({
   const { distanceUnit } = usePreferences();
   const totalHrs = response.total.drive_duration_sec / 3600;
   const chargeMin = Math.round(response.total.charging_duration_sec / 60);
+  // A longer charge on any day makes the trip's charging time the least it could be.
+  const chargingLonger = response.days.some((d) => !!d.plan.Routes?.[0] && firstLonger(d.plan.Routes[0]) >= 0);
   const failed = response.failed_day;
   // A trip with a day the truck does not get through has no totals, and the server leaves out what follows that day.
   const stopped = response.days.find((d) => d.plan.Routes?.[0] && notReached(d.plan.Routes[0]));
@@ -149,7 +160,7 @@ export function MultidayResult({
         <Stat label="Days" value={short ? "—" : String(response.days.length)} />
         <Stat label="Total distance" value={short ? "—" : wholeDistance(response.total.distance_meters, distanceUnit)} />
         <Stat label="Drive time" value={short ? "—" : `${totalHrs.toFixed(1)} h`} />
-        <Stat label="Charging" value={short ? "—" : `${chargeMin} min`} />
+        <Stat label="Charging" value={short ? "—" : `${chargeMin} min${chargingLonger ? " or more" : ""}`} />
       </dl>
       {replan && (
         <p data-replan-note className="mb-3 rounded-md border border-emerald-900/50 bg-emerald-950/20 px-3 py-2 text-sm text-neutral-200">
@@ -265,6 +276,11 @@ export function MultidayResult({
                   <p className="mb-2 text-xs text-neutral-400">
                     No charging stop needed on this day; you arrive with about {d.arrival_soc.toFixed(0)}%.
                   </p>
+                )}
+                {r && (
+                  <div className="mb-2 empty:hidden">
+                    <WeatherAdjustmentChip plan={{ Routes: [r], weather_adjustment: d.weather_adjustment } as TripPlan} destLabel={dayDest} />
+                  </div>
                 )}
                 {r ? (
                   <Suspense

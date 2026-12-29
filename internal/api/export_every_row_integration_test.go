@@ -51,6 +51,7 @@ func TestBackupAndExportHoldEveryStoredRow(t *testing.T) {
 		($1,$2,'c-sub',$3::timestamptz,$3::timestamptz + interval '15 seconds',0.2,'live')`, src, vid, base.Add(30*time.Hour))
 
 	exec(`INSERT INTO saved_trips (user_id, name, inputs, plan) VALUES ($1,'Austin to Dallas','{"origin":"A"}','{"ok":true}'), ($1,'Weekend','{"origin":"B"}',NULL)`, src)
+	exec(`INSERT INTO saved_trip_versions (user_id, trip_id, name, inputs, plan, saved_at) SELECT user_id, id, 'Weekend before', '{"origin":"earlier"}', '{"earlier":"plan"}', created_at FROM saved_trips WHERE user_id = $1 AND name = 'Weekend'`, src)
 	exec(`INSERT INTO trip_names (user_id, vehicle_id, started_at, ended_at, name) VALUES ($1,'rv-a',$2::timestamptz,$2::timestamptz + interval '3 days','Lake weekend')`, src, base)
 	exec(`INSERT INTO own_trips (user_id, id, vehicle_id, title) VALUES ($1,'7b0c1a52-0000-4000-8000-000000000001','rv-a','Lake again')`, src)
 	exec(`INSERT INTO own_trip_items (user_id, vehicle_id, kind, activity_id, trip_id, started_at, ended_at) VALUES
@@ -135,6 +136,7 @@ func TestBackupAndExportHoldEveryStoredRow(t *testing.T) {
 	var ex struct {
 		Drives, Charges []json.RawMessage
 		SavedTrips      []json.RawMessage `json:"saved_trips"`
+		TripVersions    []json.RawMessage `json:"saved_trip_versions"`
 		TripNames       []json.RawMessage `json:"trip_names"`
 		OwnTrips        []json.RawMessage `json:"own_trips"`
 		DriveRecaps     []json.RawMessage `json:"drive_recaps"`
@@ -153,6 +155,13 @@ func TestBackupAndExportHoldEveryStoredRow(t *testing.T) {
 		len(ex.DriveAnalyses) != wantExtra["drive_analyses"] || len(ex.Milestones) != wantExtra["milestones"] {
 		t.Errorf("export extras = %d trips, %d recaps, %d analyses, %d milestones; the tables hold %v",
 			len(ex.SavedTrips), len(ex.DriveRecaps), len(ex.DriveAnalyses), len(ex.Milestones), wantExtra)
+	}
+	// Earlier versions of a trip: in the export, without their plan; not in the backup, which could not put them back.
+	if len(ex.TripVersions) != 1 || !strings.Contains(string(ex.TripVersions[0]), "Weekend before") || strings.Contains(string(ex.TripVersions[0]), "plan") {
+		t.Errorf("earlier versions in the export = %s", ex.TripVersions)
+	}
+	if bytes.Contains(backup, []byte("Weekend before")) {
+		t.Error("the backup carries earlier versions")
 	}
 	if len(ex.Drives) != want["drives"] || len(ex.Charges) != want["charges"] {
 		t.Errorf("export rows = %d drives, %d charges; the tables hold %d and %d", len(ex.Drives), len(ex.Charges), want["drives"], want["charges"])

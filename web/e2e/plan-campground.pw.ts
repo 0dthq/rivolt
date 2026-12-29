@@ -83,7 +83,7 @@ async function open(page: Page, asked: { kinds?: string[] }[], key = false) {
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Pasadena to Mammoth/ }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await page.getByRole("button", { name: "Plan 2-day trip" }).click();
   await expect(page.locator("[data-overnight-row]")).toBeVisible();
 }
@@ -161,7 +161,7 @@ for (const v of [
     await page.reload();
     await page.getByRole("tab", { name: "Saved" }).click();
     await page.getByRole("button", { name: /Pasadena to Mammoth/ }).click();
-    await page.getByRole("tab", { name: "Planner" }).click();
+    await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
     await page.getByRole("button", { name: "Plan 2-day trip" }).click();
     const card = page.locator("[data-overnight-suggestions]");
     const lines = card.locator("[data-stay-backup]");
@@ -212,7 +212,7 @@ test("using a campground re-plans with it as the night, its outlet and the hooku
   await expect(page.locator("[data-overnight-row]")).toBeVisible();
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Pasadena to Mammoth/ }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await page.waitForTimeout(500);
   expect(reqs.length).toBe(2);
   await ctx.close();

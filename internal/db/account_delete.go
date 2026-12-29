@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math/rand/v2"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // DeleteUserAccount is the account-deletion path (self-service and
@@ -23,15 +25,39 @@ func DeleteUserAccount(ctx context.Context, d *sql.DB, uid uuid.UUID) error {
 	if d == nil || uid == uuid.Nil {
 		return nil
 	}
-	tx, err := d.BeginTx(ctx, nil)
-	if err != nil {
-		return err
+	return retryDeadlock(ctx, d, func(tx *sql.Tx) error { return deleteUserAccountTx(ctx, tx, uid) })
+}
+
+// deleteTries bounds how often an account's delete runs when the database keeps choosing it as a deadlock's victim.
+const deleteTries = 5
+
+// retryDeadlock runs fn in a transaction, and again in a fresh one after a deadlock (40P01: rolled back whole). A delete touches every table of an
+// account while its truck, its pages and its phone still write to them; steps outside the database (Apple, Stripe) are done by then, so the person
+// must not be left with an error over a lock that is free a moment later.
+func retryDeadlock(ctx context.Context, d *sql.DB, fn func(*sql.Tx) error) error {
+	once := func() error {
+		tx, err := d.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback() //nolint:errcheck // no-op after Commit
+		if err := fn(tx); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
-	defer tx.Rollback() //nolint:errcheck // no-op after Commit
-	if err := deleteUserAccountTx(ctx, tx, uid); err != nil {
-		return err
+	for try := 1; ; try++ {
+		err := once()
+		var pg *pgconn.PgError
+		if try == deleteTries || !errors.As(err, &pg) || pg.Code != "40P01" {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Duration(50+rand.IntN(200)) * time.Millisecond):
+		}
 	}
-	return tx.Commit()
 }
 
 // deleteUserAccountTx is DeleteUserAccount's body inside a caller's

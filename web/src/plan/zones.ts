@@ -38,12 +38,16 @@ const clockIn = (zone: string | undefined, named: boolean): Clock => (ms, hour =
 /** The browser's own clock, never named. */
 export const plainClock: Clock = clockIn(undefined, false);
 
-/** The clock at the start (also for the stops on the way, whose own zones the plan does not say) and the one at the end of a route. */
-export function tripClocks(zones: TripZones | undefined, arriveMs: number | null | undefined): { depart: Clock; arrive: Clock } {
+/**
+ * The clock at the start and the one at the end of a route, and `at` for a stop on the way in the stop's own zone (the start's when that is not
+ * known). Every time is named when any two of these clocks differ, and when a stop's zone is not known: its time is then never taken for local.
+ */
+export function tripClocks(zones: TripZones | undefined, arriveMs: number | null | undefined, stops: (string | undefined)[] = []): { depart: Clock; arrive: Clock; at: (zone: string | undefined) => Clock } {
   const depart = knownZone(zones?.depart);
   const arrive = knownZone(zones?.arrive);
-  const apart = arriveMs != null && Number.isFinite(arriveMs) && !sameClock(arriveMs, depart, arrive);
-  return { depart: clockIn(depart, apart), arrive: clockIn(arrive, apart) };
+  const known = arriveMs != null && Number.isFinite(arriveMs);
+  const apart = known && (stops.some((z) => !z) || [zones?.arrive, ...stops].some((z) => !sameClock(arriveMs, depart, knownZone(z))));
+  return { depart: clockIn(depart, apart), arrive: clockIn(arrive, apart), at: (zone) => clockIn(knownZone(zone) ?? depart, apart) };
 }
 
 /** What a zone's clock shows at that moment, as a datetime-local string ("2027-01-20T08:00"). */
