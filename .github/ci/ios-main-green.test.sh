@@ -47,7 +47,7 @@ case_() { # name sha want-exit want-text runs...   (main's runs and the PRs' run
   local IFS=,; printf '{"workflow_runs":[%s]}' "$*" >"$t/all.json"
   jq '.workflow_runs |= map(select(.event != "pull_request"))' "$t/all.json" >"$t/runs.json"
   jq '.workflow_runs |= map(select(.event == "pull_request"))' "$t/all.json" >"$t/pr.json"
-  out=$(MAIN_REF="${on:-main}" RUNS_JSON="$t/runs.json" PR_RUNS_JSON="$t/pr.json" JOBS_DIR="$t/jobs" bash "$here/ios-main-green.sh" "$sha" 2>&1); code=$?
+  out=$(MAIN_REF="${on:-main}" RUNS_JSON="$t/runs.json" PR_RUNS_JSON="$t/pr.json" JOBS_DIR="$t/jobs" bash "$here/ios-main-green.sh" ${mode:-} "$sha" ${ended:-} 2>&1); code=$?
   if [ "$code" = "$want" ] && grep -q -- "$text" <<<"$out"; then echo "ok   $name"; else echo "FAIL $name: exit $code (want $want):"; echo "$out"; fail=1; fi
 }
 none="No full iOS run"
@@ -161,7 +161,58 @@ cut success success cancelled failure skipped; jq '.jobs[1].name = "ui-tests (re
 statuses "$p" "$(st 1 build-test success)"; refused "a build-test stopped the same way stays refused"
 cut success success cancelled failure skipped; statuses "$p" "$(st 1 "$R" success)"
 case_ "and the same UI group still counts after all that" "$m" 0 "maintainer.*: ui-tests (rest)$" "$(pr 33 "$p" cancelled)"
-case_ "a run that has not finished does not count" "$m" 1 "$none" "$(run 8 "$p" pull_request in_progress "")"
+case_ "a run that has not finished does not count" "$m" 1 "merged PR's full iOS run for this app has not finished: .*runs/8" "$(run 8 "$p" pull_request in_progress "")"
 case_ "a job that failed and then passed on GitHub counts" "$m" 0 "runs/8" "$(pr 30 "$p" failure)" "$(pr 8 "$p")"
 case_ "no local pass helps on main's own run" "$m" 1 "$none" "$(run 22 "$m" push completed cancelled)"
+
+# Main's own run (--twin): skipped only while the merged PR's full run is going or once it passed, for the same iPhone files.
+cancelled() { jobs "$1" "$(job unit-tests-ios-26-compat skipped macos-26 "")" "$(job build-test skipped xcode-27 "")" "$(job 'ui-tests (${{ matrix.shard }})' skipped xcode-27 "")"; }
+statuses "$p"
+jobs 40 "$unit" "$build" "$plan" "$(job "$R" "")"; jobs 41 "$unit" "$build" "$plan" "$(job "$R" "")" "$(job "ui-tests (data)" failure)"; cancelled 42; jobs 43 "$(job already-tested "" ubuntu-latest)"
+going() { run "$1" "$2" pull_request in_progress ""; }
+skip="testing the same app\|passed on the merged PR" main="main runs the suite"
+git checkout -q main; git checkout -q -b q "$m"; mkdir -p web/src/content web/src/map/testdata deploy docs internal
+git checkout -q -b q0; echo q >ios/q; q=$(save "PR q"); git checkout -q q
+grow() { # file: main gets it after PR q left, then q is merged; the merge
+  git checkout -q -B g "$m"; mkdir -p "$(dirname "$1")"; echo new >"$1"; save "main: $1" >/dev/null; git merge -q --no-ff -m merge "$q"; git rev-parse HEAD
+}
+twin() { mode=--twin on=${3:-g} case_ "main: $1" "$2" "${@:4}"; }
+g=$(grow internal/a.go)
+twin "skips for a PR run that passed" "$g" g 0 "$skip" "$(pr 8 "$q")"
+twin "skips for one that is going with nothing failed" "$g" g 0 "$skip" "$(going 40 "$q")"
+twin "runs when a job of it has failed already" "$g" g 1 "$main" "$(going 41 "$q")"
+twin "runs when it failed" "$g" g 1 "$main" "$(pr 30 "$q" failure)"
+twin "runs when it was cancelled or never got a Mac" "$g" g 1 "$main" "$(pr 22 "$q" cancelled)"
+twin "runs when the PR had no full run" "$g" g 1 "$main" "$(pr 42 "$q")"
+twin "runs when the PR's jobs are not listed yet" "$g" g 1 "$main" "$(going 43 "$q")"
+twin "runs when there is no PR run" "$g" g 1 "$main"
+twin "runs for a PR that is not merged" "$g" g 1 "$main" "$(pr 8 "$u")"
+for f in web/src/a.tsx web/src/b.css web/e2e/a.spec.ts web/package-lock.json docs/a.md internal/db/migrations/1_a.sql .github/workflows/build.yml; do
+  g=$(grow $f); twin "skips although main changed $f" "$g" g 0 "$skip" "$(pr 8 "$q")"
+done
+for f in web/src/content/terms.ts web/src/map/testdata/a.ts web/package.json web/public/a.json scripts/new.sh deploy/a.yaml .github/workflows/new.yml internal/a.json ios/other; do
+  g=$(grow $f); twin "runs because main changed $f" "$g" g 1 "$main" "$(pr 8 "$q")"
+done
+
+# A main run whose Mac jobs were skipped is no pass and no red one.
+g=$(grow internal/a.go); on=g
+case_ "a skipped main run is not a pass" "$g" 1 "$none" "$(run 42 "$g" push completed success)"
+case_ "nor while the PR's run is going: not finished" "$g" 1 "has not finished: .*runs/40" "$(run 42 "$g" push completed success)" "$(going 40 "$q")"
+case_ "nor when that failed" "$g" 1 "$none" "$(run 42 "$g" push completed success)" "$(pr 30 "$q" failure)"
+case_ "main's run started after that counts" "$g" 0 "on main.*runs/9" "$(run 9 "$g" workflow_dispatch completed success)" "$(run 42 "$g" push completed success)" "$(pr 30 "$q" failure)"
+
+# The PR's run ended (--start): main's run starts when it was skipped for it and nothing else covers this app.
+start() { mode=--start ended=${E:-$q} case_ "after the PR's run: $1" "${T:-$g}" "${@:2}"; }
+skipped=$(run 42 "$g" push completed success)
+start "failed, main was skipped: start" 0 "main runs it now" "$skipped" "$(pr 30 "$q" failure)"
+start "cancelled, main was skipped: start" 0 "main runs it now" "$skipped" "$(pr 22 "$q" cancelled)"
+start "it passed: no" 3 "Not needed" "$skipped" "$(pr 8 "$q")"
+start "another run of it is going: no" 3 "Not needed" "$skipped" "$(pr 30 "$q" failure)" "$(going 40 "$q")"
+start "main ran the suite itself: no" 3 "Not needed" "$(run 2 "$g" push completed failure)" "$(pr 30 "$q" failure)"
+start "main was started already: no" 3 "Not needed" "$(run 40 "$g" workflow_dispatch in_progress "")" "$skipped" "$(pr 30 "$q" failure)"
+start "main has not decided: ask again" 2 "not decided" "$(run 43 "$g" push in_progress "")" "$(pr 30 "$q" failure)"
+start "main's run is not listed: ask again" 2 "No run on main" "$(pr 30 "$q" failure)"
+E=$u start "a PR that is not merged: no" 3 "Not needed" "$skipped" "$(pr 30 "$u" failure)"
+git checkout -q g; echo more >ios/more; later=$(save "ios/ changed again")
+T=$later start "main's app changed since: no" 3 "Not needed" "$skipped" "$(pr 30 "$q" failure)"
 exit $fail

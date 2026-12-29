@@ -28,6 +28,11 @@ on:
       - ".github/workflows/ios.yml"
       - "scripts/ios-ci.sh"
   workflow_dispatch:
+    inputs:
+      suite_only:
+        description: "Only the full suite: no screenshots, no App Store pictures"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -106,11 +111,39 @@ jobs:
           python3 -I ios/store/test_rank_check.py -v
           python3 -I ios/store/check_listing.py ios/store/listing.md
 
+  # Main only: a merged PR's own full run (label full-ci) tests the same iPhone files, so running all of it again on main is a second set of
+  # Macs for the same answer. Skipped only while that run is going or once it passed (ios-main-green.sh --twin says when). If it then fails, is
+  # cancelled or never gets a Mac, ios-main-after-pr.yml starts main's run. Anything unclear, this job failing included, runs the Mac jobs.
+  already-tested:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      statuses: read   # local/<job> passes on the PR's head
+      checks: read     # who cancelled a job: its annotations
+    outputs:
+      skip: ${{ steps.twin.outputs.skip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0   # the PR's head and main, to compare their files
+      - name: Does the merged PR's own full run test this commit's app?
+        id: twin
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if why=$(bash .github/ci/ios-main-green.sh --twin "$GITHUB_SHA"); then echo "skip=true" >> "$GITHUB_OUTPUT"; fi
+          echo "$why" | tee -a "$GITHUB_STEP_SUMMARY"
+
   # Compatibility run: the unit tests on the older toolchain and iOS 26.2 simulator,
   # because every other job here runs on 27.2 and the app's deployment target is 17.4.
   # Not the required check (build-test is); unit tests only, no UI tests, no screenshots.
   unit-tests-ios-26-compat:
-    if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
+    needs: already-tested
+    if: "!cancelled() && needs.already-tested.outputs.skip != 'true' && (github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')))"
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -186,7 +219,8 @@ jobs:
   # full suite (main, manual runs, PRs labelled full-ci), not the PR path: a compile break or a red unit test shows up on main, in the
   # "iOS red on main" issue.
   build-test:
-    if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
+    needs: already-tested
+    if: "!cancelled() && needs.already-tested.outputs.skip != 'true' && (github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')))"
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -339,7 +373,8 @@ jobs:
   # lands in "rest" and no test is left out.
   ui-tests:
     name: ui-tests (${{ matrix.shard }})
-    if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
+    needs: already-tested
+    if: "!cancelled() && needs.already-tested.outputs.skip != 'true' && (github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')))"
     runs-on: xcode-27
     timeout-minutes: 65
     strategy:
@@ -486,7 +521,8 @@ jobs:
   # shared steps' `|| '...'` values are this job's.
   ui-tests-small:
     name: ui-tests (plan-small)
-    if: github.event_name != 'pull_request'
+    needs: already-tested
+    if: "!cancelled() && needs.already-tested.outputs.skip != 'true' && github.event_name != 'pull_request'"
     runs-on: xcode-27
     timeout-minutes: 65
     steps: *ui-steps
@@ -496,7 +532,8 @@ jobs:
   ios-report:
     name: ios-report
     needs: [build-test, ui-tests, ui-tests-small, unit-tests-ios-26-compat]
-    if: "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    # Not when the Mac jobs were skipped (already-tested): nothing ran, so there is no green to report.
+    if: "!cancelled() && needs.build-test.result != 'skipped' && (github.event_name == 'push' || inputs.suite_only) && github.ref == 'refs/heads/main'"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     continue-on-error: true   # an issue-tracker blip must never turn main red
@@ -530,7 +567,7 @@ jobs:
     # Rule (DA): a PR touching ios/project.yml, any *.entitlements, the
     # AppIcon asset or ios/check-app-store-basics.sh gets the ios-screens
     # label before merge, so the App Store basics check runs on it.
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ios-screens') && (github.event.action != 'labeled' || github.event.label.name == 'ios-screens'))
+    if: (github.event_name == 'workflow_dispatch' && !inputs.suite_only) || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ios-screens') && (github.event.action != 'labeled' || github.event.label.name == 'ios-screens'))
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -684,7 +721,7 @@ jobs:
     # Rule (DA): a PR touching ios/project.yml, any *.entitlements, the
     # AppIcon asset or ios/check-app-store-basics.sh gets the ios-screens
     # label before merge, so the App Store basics check runs on it.
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ios-screens') && (github.event.action != 'labeled' || github.event.label.name == 'ios-screens'))
+    if: (github.event_name == 'workflow_dispatch' && !inputs.suite_only) || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ios-screens') && (github.event.action != 'labeled' || github.event.label.name == 'ios-screens'))
     runs-on: xcode-27
     timeout-minutes: 30
     steps:

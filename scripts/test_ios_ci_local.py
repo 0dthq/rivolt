@@ -54,9 +54,11 @@ class T(unittest.TestCase):
             self.skipTest("no yq")
         w = json.loads(subprocess.check_output(["yq", "-o=json", ".", os.path.join(ROOT, ".github/workflows/ios.yml")]))
         names = [c[0] for c in r.checks(w)]
-        for n in ("build-test", "unit-tests-ios-26-compat", "ui-tests (plan)", "ui-tests (rest)"):
+        for n in ("build-test", "unit-tests-ios-26-compat", "ui-tests (plan)", "ui-tests (rest)", "ui-tests (data)"):
             self.assertIn(n, names)
         self.assertNotIn("tools", names)
+        self.assertNotIn("already-tested", names)
+        self.assertNotIn("ui-tests (plan-small)", names)
         self.assertNotIn("screenshots", names)
         self.assertNotIn("appstore", names)
         self.assertFalse([n for n in names if "${{" in n])

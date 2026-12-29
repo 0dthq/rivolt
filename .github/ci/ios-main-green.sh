@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Did the full iOS suite pass for the iOS app at SHA? Used by ios-testflight.yml before anything reaches TestFlight.
 #
-#   .github/ci/ios-main-green.sh SHA
+#   .github/ci/ios-main-green.sh SHA                 exit 0: yes
+#   .github/ci/ios-main-green.sh --twin SHA          may main's own run for SHA be skipped? (ios.yml) exit 0: yes
+#   .github/ci/ios-main-green.sh --start SHA HEAD    the PR run for HEAD ended: must main's run start after all? (ios-main-after-pr.yml) exit 0: yes, 3: no, 2: ask again
 #
 # One full run is enough. Either of these passes:
 #   1. The merged PR's own full run (label full-ci): SHA is on main's first-parent line, the PR head is an ancestor of it, ios/, ios.yml and scripts/ios-ci.sh are
@@ -19,11 +21,19 @@
 # When neither passes it fails, naming the main run to look at. A red run turns green by re-running its failed jobs (Actions: Re-run failed
 # jobs); then run the TestFlight job again.
 #
+# Main's run is skipped (--twin) when the merged PR's full run passed, or is going and nothing in it has failed, for the same iPhone files: what 1 asks,
+# and every other file main changed since the PR's head is one no iPhone job reads (HARMLESS). A skipped run is never a pass above: only the PR's run
+# can give that. While that run is going the answer here is "not finished"; when it ends without a pass, --start has main run the suite.
+#
 # Env: GH_REPO (owner/name) and GH_TOKEN for the API. For the tests, files instead of the API: RUNS_JSON (main's runs), PR_RUNS_JSON (PR runs)
 # and JOBS_DIR (<run id>.json, a run's jobs; status-<sha>.json, a commit's statuses; notes-<job id>.json and log-<job id>.txt, a job's annotations and log); MAIN_REF instead of origin/main.
 set -euo pipefail
 
-sha=${1:?usage: ios-main-green.sh SHA}
+mode=release
+case "${1:-}" in --twin|--start) mode=${1#--}; shift ;; esac
+sha=${1:?usage: ios-main-green.sh [--twin|--start] SHA [HEAD]}
+ended=${2:-}
+[ "$mode" != start ] || [ -n "$ended" ] || { echo "--start needs the PR run's head" >&2; exit 1; }
 want=$(git rev-parse "$sha:ios")
 main_ref=${MAIN_REF:-origin/main}
 suite_paths=(ios .github/workflows/ios.yml scripts/ios-ci.sh)
@@ -128,22 +138,85 @@ same_suite() {
   others=$(git rev-list --full-history --no-merges "$1..$sha" -- "${suite_paths[@]}") && [ -z "$others" ]
 }
 
+# Files no iPhone job builds from, runs or reads. A subset of the list in rivolt-infra (ops/merge/ios_carry.py, which also says why); the web files the
+# app's tests read are taken out below. A file that is not here only costs a second run.
+HARMLESS='^((internal|cmd)/.+\.go|internal/db/migrations/[^/]+\.sql|web/src/.+\.(ts|tsx|css)|web/e2e/.+\.ts|web/package-lock\.json|(docs|release-notes)/.+\.md|\.github/workflows/(build|release)\.yml)$'
+READ_BY_APP='^web/src/(content|map/testdata)/'
+# The PR's run was of its head merged with an earlier main. Everything main changed since the head left it is on the list.
+same_for_iphone() {
+  local files f
+  files=$(git -c core.quotePath=true diff --name-only --no-renames "$1" "$sha") || return 1
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    [[ $f =~ $HARMLESS ]] && ! [[ $f =~ $READ_BY_APP ]] || return 1
+  done <<<"$files"
+}
+
+# Run $1's Mac jobs a release needs, in one word: passing (all of them there, each passed or still to end), skipped (all of them), none (not decided yet), other.
+mac_state() {
+  local jobs
+  jobs=$(jobs_of "$1") || return 1
+  jq -er '
+    [.jobs[] | select(any(.labels[]; startswith("ubuntu")) | not)
+             | select(.name | IN("screenshots", "appstore", "ui-tests (plan-small)") | not)] as $mac
+    | if .total_count != (.jobs | length) then "other"
+      elif ($mac | length) == 0 then "none"
+      elif all($mac[]; .conclusion == "skipped") then "skipped"
+      elif all($mac[]; .conclusion == null or .conclusion == "success") and any($mac[]; .name == "build-test")
+        and any($mac[]; .name == "unit-tests-ios-26-compat") and any($mac[]; .name | startswith("ui-tests (")) then "passing"
+      else "other" end' <<<"$jobs"
+}
+
 if [ -n "${PR_RUNS_JSON:-}" ]; then pr_runs=$(cat "$PR_RUNS_JSON"); else pr_runs=$(runs_api -f event=pull_request); fi
 # On main's own line of commits, not just somewhere in its history: a merged PR's head is in the history too, and the run listed under it
 # tested more than it holds (the merge with main). No grep -q: under pipefail its early exit can read as a miss.
 on_main=0; git rev-list --first-parent "$main_ref" | grep -xF "$(git rev-parse "$sha^{commit}")" >/dev/null && on_main=1
-while IFS=$'\t' read -r id head url; do
+going=""
+while IFS=$'\t' read -r id head status url; do
   [ -n "$id" ] && [ "$on_main" = 1 ] || continue
   git merge-base --is-ancestor "$head" "$sha" 2>/dev/null || continue   # merged, and in this app's history
   same_suite "$head" || continue
+  [ "$mode" != twin ] || same_for_iphone "$head" || continue
+  if [ "$status" != completed ]; then
+    [ -n "$going" ] || [ "$(mac_state "$id")" != passing ] || going="$url"
+    continue
+  fi
   here=$(pr_suite_passed "$id" "$head") || continue
+  [ "$mode" != start ] || { echo "Not needed: the merged PR's run passed: $url"; exit 3; }
   echo "The full iOS suite passed on the merged PR for this app: $url (commit ${head:0:7})"
   [ -z "$here" ] || echo "Not run by GitHub, passed on a maintainer's Mac for that same commit (local/... statuses): $here"
   exit 0
-done < <(jq -r '.workflow_runs[] | select(.event == "pull_request" and .status == "completed")
-                | [.id, .head_sha, .html_url] | @tsv' <<<"$pr_runs")
+done < <(jq -r '.workflow_runs[] | select(.event == "pull_request")
+                | [.id, .head_sha, .status, .html_url] | @tsv' <<<"$pr_runs")
+
+if [ "$mode" = twin ]; then
+  if [ -n "$going" ]; then echo "The merged PR's full run is testing the same app: $going. Main runs the suite itself if that one does not pass."; exit 0; fi
+  echo "No full run of the merged PR passed or is going for exactly this app: main runs the suite."
+  exit 1
+fi
 
 if [ -n "${RUNS_JSON:-}" ]; then runs=$(cat "$RUNS_JSON"); else runs=$(runs_api -f branch=main); fi
+
+if [ "$mode" = start ]; then
+  if [ "$on_main" != 1 ] || ! git merge-base --is-ancestor "$ended" "$sha" 2>/dev/null || ! same_suite "$ended"; then
+    echo "Not needed: ${ended:0:7} is not merged, or main's app has changed since and has its own run."; exit 3
+  fi
+  [ -z "$going" ] || { echo "Not needed: another run of the merged PR is going: $going"; exit 3; }
+  seen=""
+  while IFS=$'\t' read -r id head event status url; do
+    [ -n "$id" ] || continue
+    case "$event" in push|workflow_dispatch) ;; *) continue ;; esac
+    [ "$(git rev-parse -q --verify "$head:ios" 2>/dev/null || true)" = "$want" ] || continue
+    case $(mac_state "$id" || echo other) in
+      skipped) seen=1 ;;
+      none) [ "$status" = completed ] || { echo "Main's run has not decided yet whether to skip: $url"; exit 2; } ;;
+      *) echo "Not needed: main ran, or is running, the suite itself: $url"; exit 3 ;;
+    esac
+  done < <(jq -r '.workflow_runs[] | [.id, .head_sha, .event, .status, .html_url] | @tsv' <<<"$runs")
+  [ -n "$seen" ] || { echo "No run on main for this app yet."; exit 2; }
+  echo "Main skipped the suite for the merged PR's run, and that run did not pass: main runs it now."
+  exit 0
+fi
 
 # Newest first: the first run of a matching tree is the one that counts for a red or a running result, but any green one passes.
 red="" running=""
@@ -158,13 +231,15 @@ while IFS=$'\t' read -r id head event status conclusion url; do
   fi
   if [ "$status" != completed ]; then
     [ -n "$running" ] || running="$url"
-  elif [ "$conclusion" != cancelled ] && [ "$conclusion" != skipped ]; then
+  elif [ "$conclusion" != cancelled ] && [ "$conclusion" != skipped ] && [ "$(mac_state "$id" || echo other)" != skipped ]; then
     [ -n "$red" ] || red="$url ($conclusion)"
   fi
 done < <(jq -r '.workflow_runs[] | [.id, .head_sha, .event, .status, (.conclusion // "none"), .html_url] | @tsv' <<<"$runs")
 
 if [ -n "$running" ]; then
   echo "The iOS suite on main for this app has not finished: $running. Run this again once it is green." >&2
+elif [ -n "$going" ]; then
+  echo "The merged PR's full iOS run for this app has not finished: $going. Run this again once it is green." >&2
 elif [ -n "$red" ]; then
   echo "The iOS suite on main for this app is red: $red. Fix it, or re-run its failed jobs if they were flaky, then run this again." >&2
 else

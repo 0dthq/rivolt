@@ -1,0 +1,49 @@
+name: ios-main-after-pr
+
+# Main skips its own iPhone suite while the merged PR's full run (label full-ci) tests the same files (ios.yml, already-tested). When that run
+# ends without a pass (it failed, was cancelled, or never got a Mac), the suite has to run on main after all: this starts it.
+# Runs with main's own files, never the PR's; of the PR it takes only the commit the run was for.
+on:
+  workflow_run:
+    workflows: [ios]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-main-after-pr-${{ github.event.workflow_run.head_sha }}   # one at a time: a second one sees the run the first one started
+  cancel-in-progress: false
+
+jobs:
+  start:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write   # start ios.yml
+      statuses: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Start main's suite if it was skipped for this run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -uo pipefail
+          # 0: start it, 3: not needed. Anything else (main's run is still deciding, or not listed yet; GitHub did not answer): ask again, for about
+          # five minutes, then start it: a second run costs Macs, a missing one would leave main untested.
+          for i in $(seq 1 20); do
+            git fetch -q origin main
+            bash .github/ci/ios-main-green.sh --start origin/main "$HEAD_SHA"; rc=$?
+            case $rc in 0|3) break ;; esac
+            sleep 15
+          done
+          [ "$rc" != 3 ] || exit 0
+          gh workflow run ios.yml --ref main -f suite_only=true
