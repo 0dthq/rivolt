@@ -193,7 +193,7 @@ export function usePlanner() {
   // no longer than the planner waits elsewhere (noTruck.ts). Without them it starts at the charge now.
   const startForPlan = async () => {
     let auto = autoStart;
-    if (startingSoc.trim() === "" && fromHome && hoursUntil > 0 && !demo && liveSoc != null && chargeLimit != null && chargeLimit > liveSoc && firstVehicle?.pack_kwh) {
+    if (startingSoc.trim() === "" && fromHome && hoursUntil > 0 && !demo && liveSoc != null && chargeLimit != null && chargeLimit > liveSoc && vehicle?.pack_kwh) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<undefined>((done) => { timer = setTimeout(done, ASK_LIMIT_MS); });
       auto = startWith(await Promise.race([qcEarly.ensureQueryData(homeCharges).catch(() => undefined), late]).finally(() => clearTimeout(timer)));

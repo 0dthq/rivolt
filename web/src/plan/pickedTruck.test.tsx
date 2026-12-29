@@ -143,6 +143,17 @@ describe("Plan pressed before the truck list is here", () => {
     const made = plannedTripOf(routeOf(t.result.current, nights))!;
     expect([forThisTruck(made, 2), forThisTruck(made, 1)]).toEqual([false, true]);
   });
+  it.each([[false], [true]])("leaves the start charge to the server instead of taking another truck's (nights: %s)", async (nights) => {
+    vi.spyOn(backend, "homeLocationGet").mockResolvedValue({ set: true, latitude: 35, longitude: -90, label: "Casa" } as never);
+    vi.spyOn(backend, "vehicleState").mockImplementation(async (id: string) => (id === "a" ? { battery_level_pct: 90, charge_target_pct: 95 } : { battery_level_pct: 40, charge_target_pct: 70 }) as never);
+    const t = await early({ ...last("Casa", { vehicle: "b" }), origin: { ...at.b, label: "Casa" } }, nights);
+    await t.come();
+    expect(t.sent.mock.calls[0][0]).toMatchObject({ vehicle_id: "b" });
+    expect((t.sent.mock.calls[0][0] as { starting_soc?: number }).starting_soc).toBeUndefined();
+    // Once the truck is known the line says that truck's charge, never the other one's.
+    await waitFor(() => expect(t.result.current.stateQuery.data?.battery_level_pct).toBe(40));
+    expect(t.result.current.lineSoc).toBe("");
+  });
   it("takes the page's list when only the press's own request fails", async () => {
     const t = await early(last("Work", { vehicle: "b" }), false);
     await t.onlyPage();
