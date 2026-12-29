@@ -189,6 +189,10 @@ func TestSavedTripKeepsWhatAnUpdateOverwrites(t *testing.T) {
 	if first.PreviousID == "" || second.PreviousID != first.PreviousID || second.Version != first.Version || b.kept(made.ID) != 2 {
 		t.Errorf("retried save: %+v then %+v, %d versions", first, second, b.kept(made.ID))
 	}
+	// Sent from yet another version it is stored as well, but what is kept is not what that page had: nothing to undo to.
+	if other := b.do(u, 200, "PUT", path, strings.Replace(sent, before.Version, made.Version, 1)); other.PreviousID != "" || other.Version != first.Version || b.kept(made.ID) != 2 {
+		t.Errorf("the same content from another version: %+v, %d versions", other, b.kept(made.ID))
+	}
 	if x := b.do(u, 200, "PUT", path, `{"name":"Lake 2","inputs":{"o":1.0},"plan":{"overnight_backup":{"charger":{"n":1}}},"version":"`+first.Version+`"}`); x.PreviousID == "" || x.Version == first.Version {
 		t.Errorf("1.0 for 1.00 keeps the version %q but not what was there: %+v", first.Version, x)
 	}
