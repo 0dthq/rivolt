@@ -71,6 +71,18 @@ final class TripReceiptTests: XCTestCase {
         XCTAssertEqual(said(ny.totals.last?.value), "9:05 AM PST · 32%", "the arrival is the destination's")
     }
 
+    func testALongerChargeMakesTheTimesAndTheCostTheLeastTheyCouldBe() throws {
+        var r = try receipt()
+        let plain = model(r, parts: .full, cost: try cost(10, 14))
+        XCTAssertFalse((plain.totals.map(\.value) + [plain.big.1, plain.cost?.value ?? ""]).contains { $0.contains("or ") || $0.contains("+") })
+        r.totals.longer = true
+        let m = model(r, parts: .full, cost: try cost(10, 14))
+        XCTAssertEqual(m.totals[1].value, "18 min or more")
+        XCTAssertEqual(said(m.totals[2].value), "9:05 AM PST or later · 32%")
+        XCTAssertEqual(m.big.1, "2 h 05 min+")
+        XCTAssertEqual(m.cost?.value, "$10–$14 or more")
+    }
+
     func testMetricAndTheUnderOneStepLeg() throws {
         let rows = """
         [{"kind":"drive","from":"A area","to":"B area","dist_m":300,"dur_s":120,"from_soc":90,"to_soc":89,"rounded":true},

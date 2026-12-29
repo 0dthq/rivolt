@@ -147,13 +147,16 @@ enum TripReceiptLogic {
             let span = ((arrive.timeIntervalSince1970 / 60).rounded(.down) - (leave.timeIntervalSince1970 / 60).rounded(.down)) * 60
             if span > 0 { tripS = span }
         }
+        // A charge that takes longer than planned makes these the least they could be, in the words of the trip page.
+        let longer = t.longer == true
+        let orMore = longer ? " or more" : ""
         var totals: [TripReceiptModel.Total] = [
             .init(label: "Driving", value: "\(rounded ? "~" : "")\(hmin(seconds("drive")))"),
-            .init(label: "Charging · \(t.stops) \(t.stops == 1 ? "stop" : "stops")", value: hmin(seconds("charge"))),
+            .init(label: "Charging · \(t.stops) \(t.stops == 1 ? "stop" : "stops")", value: hmin(seconds("charge")) + orMore),
         ]
         if let arrive = t.arriveAt {
             let zone = r.tz.flatMap(TimeZone.init(identifier:)) ?? viewerZone
-            totals.append(.init(label: "Arrive", value: "\(parts.exact ? "" : "~")\(clock(arrive, zone: zone, locale: locale)) · \(pct(t.arrivalSoc))"))
+            totals.append(.init(label: "Arrive", value: "\(parts.exact ? "" : "~")\(clock(arrive, zone: zone, locale: locale))\(longer ? " or later" : "") · \(pct(t.arrivalSoc))"))
         }
         let way = places ? "\(r.start) → \(r.end)" : ""
         let day = leaveDay(r, zone: startZone, locale: locale)
@@ -169,8 +172,8 @@ enum TripReceiptLogic {
             map: parts.map && !(r.sketch ?? []).isEmpty ? r.sketch : nil,
             lines: !way.isEmpty && title != way ? [.init(title: "Route", right: "", sub: way, subRight: "")] + lines : lines,
             totals: totals,
-            cost: parts.cost ? costLine(cost) : nil,
-            big: (dist(drives.reduce(0) { $0 + units($1.distM ?? 0, metric: metric) }, rounded: rounded, metric: metric), "\(parts.exact ? "" : "~")\(hmin(tripS))"),
+            cost: parts.cost ? costLine(cost).map { TripReceiptModel.Total(label: $0.label, value: $0.value + orMore) } : nil,
+            big: (dist(drives.reduce(0) { $0 + units($1.distM ?? 0, metric: metric) }, rounded: rounded, metric: metric), "\(parts.exact ? "" : "~")\(hmin(tripS))\(longer ? "+" : "")"),
             footer: footer)
     }
 

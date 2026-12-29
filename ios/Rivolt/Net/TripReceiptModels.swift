@@ -25,6 +25,8 @@ struct TripReceipt: Decodable, Equatable {
         /// The whole trip, folded home charges included; absent from a server that predates it.
         var tripS: Double?
         var stops: Int
+        /// A charge takes longer than planned: the times after it, and the time on the road, are the least they could be.
+        var longer: Bool?
         var arriveAt: Date?
         var arrivalSoc: Double
     }

@@ -322,6 +322,25 @@ func TestReceiptTotalReachesArriveWithAnAddedStop(t *testing.T) {
 	}
 }
 
+// A charge that takes longer than planned is said on the totals, asked for the departure or not.
+func TestReceiptSaysAChargeTakesLonger(t *testing.T) {
+	line := eastLine(36.9, -104.5, 1000, 121)
+	for _, cause := range []string{"", "cold"} {
+		wps := receiptWps(line)
+		wps[2].ChargeLonger = cause
+		rec, err := BuildReceipt(context.Background(), ReceiptInput{
+			Input: Input{Title: "Trip", Plan: planJSON(t, line, wps, nil), PlannedAt: time.Unix(1, 0), CutM: 4000},
+			Name:  func(context.Context, float64, float64) string { return "Area" },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rec.Totals.Longer != (cause != "") {
+			t.Errorf("cause %q: longer = %v", cause, rec.Totals.Longer)
+		}
+	}
+}
+
 // A time of day is on the receipt only when the departure is asked for; the arrival is then the saved trip's own, also when the plan was made for
 // another time. How long the whole trip takes is there either way.
 func TestReceiptDeparture(t *testing.T) {

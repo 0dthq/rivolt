@@ -80,6 +80,16 @@ describe("buildReceiptModel", () => {
     expect(m.totals[2].value).toMatch(/^9:40\sAM\sPST/);
     expect(m.big[1]).toBe("2 h 40 min"); // 9:00 to 11:40 CST
   });
+  it("a charge that takes longer than planned makes the times and the cost the least they could be", () => {
+    const cost = { currency: "USD", dcfc_spend_low: 10, dcfc_spend_high: 14 } as never;
+    const card = (longer?: boolean) => buildReceiptModel({ ...R, totals: { ...R.totals, longer } }, { ...o, full: true, parts: FULL_CARD, cost });
+    const m = card(true);
+    expect(m.totals[1].value).toBe("18 min or more");
+    expect(m.totals[2].value).toMatch(/^1:00\sPM\sPST or later · 30%$/);
+    expect(m.big[1]).toBe("6 h 00 min+");
+    expect(m.cost?.value).toBe("$10–$14 or more");
+    expect(receiptText(card())).not.toMatch(/or more|or later|\+/);
+  });
   it("the sentence matches the image", () => {
     expect(receiptSays(PRIVATE_CARD, { totals: R.totals })).toBe("Shows arrival time, distances and times, charge levels and charging stops. Distances and times near the start, the destination and your stops are rounded. No places and no map.");
     expect(receiptSays(PRIVATE_CARD, { totals: { ...R.totals, arrive_at: undefined } })).toMatch(/^Shows distances and times,/);

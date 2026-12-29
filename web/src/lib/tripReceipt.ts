@@ -123,11 +123,14 @@ export function buildReceiptModel(receipt: TripReceipt, o: { full: boolean; name
   const clockMin = (iso?: string) => Math.floor(new Date(iso ?? "").getTime() / 60_000);
   const span = (clockMin(t.arrive_at) - clockMin(r.depart_at)) * 60;
   const tripS = o.parts.exact && span > 0 ? span : t.trip_s ?? t.drive_s + t.charge_s;
+  // A charge that takes longer than planned makes these the least they could be, in the words of the trip page.
+  const orMore = t.longer ? " or more" : "";
+  const cost = o.parts.cost ? receiptCost(o.cost) : null;
   const totals = [
     { label: "Driving", value: `${about(rounded)}${hmin(minutes("drive"))}` },
-    { label: `Charging · ${t.stops} ${t.stops === 1 ? "stop" : "stops"}`, value: hmin(minutes("charge")) },
+    { label: `Charging · ${t.stops} ${t.stops === 1 ? "stop" : "stops"}`, value: `${hmin(minutes("charge"))}${orMore}` },
   ];
-  if (t.arrive_at) totals.push({ label: "Arrive", value: `${about(!o.parts.exact)}${clock(t.arrive_at, r.tz || viewerTZ)} · ${pct(t.arrival_soc)}` });
+  if (t.arrive_at) totals.push({ label: "Arrive", value: `${about(!o.parts.exact)}${clock(t.arrive_at, r.tz || viewerTZ)}${t.longer ? " or later" : ""} · ${pct(t.arrival_soc)}` });
   const way = places ? `${r.start} → ${r.end}` : "";
   const startTZ = r.depart_tz || viewerTZ;
   const day = leaveDay(r, startTZ);
@@ -140,8 +143,8 @@ export function buildReceiptModel(receipt: TripReceipt, o: { full: boolean; name
     map: o.parts.map && r.sketch?.length ? r.sketch : null,
     lines: way && title !== way ? [{ title: "Route", right: "", sub: way, subRight: "" }, ...lines] : lines,
     totals,
-    cost: o.parts.cost ? receiptCost(o.cost) : null,
-    big: [miles === 0 ? `< ${step(rounded)} ${o.unit}` : `${about(rounded)}${miles.toLocaleString()} ${o.unit}`, `${about(!o.parts.exact)}${hmin(tripS)}`],
+    cost: cost && { ...cost, value: cost.value + orMore },
+    big: [miles === 0 ? `< ${step(rounded)} ${o.unit}` : `${about(rounded)}${miles.toLocaleString()} ${o.unit}`, `${about(!o.parts.exact)}${hmin(tripS)}${t.longer ? "+" : ""}`],
     footer: RECEIPT_FOOTER,
   };
 }

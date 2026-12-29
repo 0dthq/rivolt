@@ -52,6 +52,8 @@ type ReceiptTotal struct {
 	// figures were asked for: not rounded, so that gap is the hidden stop.
 	TripS int `json:"trip_s"`
 	Stops int `json:"stops"`
+	// Longer: a charge takes longer than planned, so every time after it and the time on the road are the least they could be.
+	Longer bool `json:"longer,omitempty"`
 	// ArriveAt is there only when the departure was asked for: with TripS it says when the trip leaves.
 	ArriveAt   string  `json:"arrive_at,omitempty"`
 	ArrivalSoC float64 `json:"arrival_soc"`
@@ -263,6 +265,7 @@ func BuildReceipt(ctx context.Context, in ReceiptInput) (*Receipt, error) {
 		}
 	}
 	r.Totals.ArrivalSoC = rt.ArrivalSoC
+	r.Totals.Longer = slices.ContainsFunc(rt.Waypoints, func(w planWaypoint) bool { return w.ChargeLonger != "" })
 	if dist := dest.DistanceFromOriginMeters - origin.DistanceFromOriginMeters; in.Exact {
 		r.Totals.DistM = int(math.Round(dist))
 	} else {
