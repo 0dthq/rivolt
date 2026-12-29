@@ -14,6 +14,14 @@ for (const [width, when] of [[390, "before the scroll"], [390, "during the scrol
     await stubApi(page, { designPreview: ["plan_v2"] });
     await page.route("**/api/trips/zones", (r) => r.fulfill({ json: { zones: (r.request().postDataJSON() as { points: unknown[] }).points.map(() => "America/Chicago") } }));
     await page.route("**/api/trips/saved", (r) => r.fulfill({ json: [{ id: "st-a", name: "Way back", created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z", inputs: { origin: from, destination: to, extra_stops: [], departure_at: "" }, plan: DEMO_PLAN }] }));
+    // Every frame tells the page it came 16 ms after the last one: on a busy runner two real frames can use up the 100 ms the page waits before its scroll.
+    await page.addInitScript(() => {
+      const own = window.requestAnimationFrame.bind(window);
+      let frame = 0;
+      const count = () => { frame++; own(count); };
+      own(count);
+      window.requestAnimationFrame = (cb) => own(() => cb(frame * 16));
+    });
     // Edit is pressed by the page itself, at the frame in question: a press from outside comes too late on a busy machine.
     await page.addInitScript((when) => {
       const w = window as unknown as W;
