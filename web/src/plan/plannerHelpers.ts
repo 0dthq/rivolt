@@ -171,23 +171,21 @@ export function collectInputs(s: {
   };
 }
 
-/** What the form shows, by the inputs it stands for: a save compares it with what the form showed when the trip was opened. */
+/** What the form shows, by the groups of inputs that belong together: a save compares it with what the form showed when the trip was opened. */
 export type FormFields = Record<keyof typeof FIELD_INPUTS, unknown>;
 const FIELD_INPUTS = {
   origin: ["origin"],
   destination: ["destination"],
   stops: ["extra_stops"],
-  target: ["target_soc"],
-  charge: ["starting_soc"],
-  mode: ["drive_mode"],
-  adapter: ["has_adapter"],
+  // What the truck was planned with: charge at the start and at the end, drive mode, adapter.
+  truck: ["target_soc", "starting_soc", "drive_mode", "has_adapter"],
   roads: ["route_preferences"],
   departure: ["departure_at", "departure_local", "departure_tz"],
   // One group: a night's settings only mean something with its flag. The last two are of an older version.
   nights: ["overnight_flags", "max_overnight_soc_pct", "overnight_l2_kw", "overnight_departure_local", "overnight_settings", "overnight_limit_mode", "overnight_parked_hours"],
 } as const;
 
-/** The inputs a save stores. Those of the opened trip as they are, and from the form only what the person changed: what the trip does not name
+/** The inputs a save stores. Those of the opened trip as they are, and from the form only the groups the person changed something in, whole: what the trip does not name
  *  stays unnamed, and what this page does not know, or cannot show (an older drive mode), stays what it was. */
 export function inputsToStore(opened: { inputs: SavedTripInputs; fields: FormFields } | null, fields: FormFields, form: SavedTripInputs): SavedTripInputs {
   if (!opened) return form;

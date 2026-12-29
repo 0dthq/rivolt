@@ -153,7 +153,7 @@ describe("nextLocalOccurrence", () => {
 
 describe("inputsToStore", () => {
   const place = (label: string) => ({ lat: 1, lon: 2, label });
-  const fields: FormFields = { origin: place("A"), destination: place("B"), stops: [], target: "20", charge: "", mode: "EVERYDAY", adapter: false, roads: {}, departure: ["", "yours"], nights: [] };
+  const fields: FormFields = { origin: place("A"), destination: place("B"), stops: [], truck: ["20", "", "EVERYDAY", false], roads: {}, departure: ["", "yours"], nights: [] };
   const form = { origin: place("A"), destination: place("B"), extra_stops: [], target_soc: "20", starting_soc: "", drive_mode: "EVERYDAY", has_adapter: false, departure_at: "" } as SavedTripInputs;
   const inputs = { origin: place("A"), destination: place("B"), drive_mode: "SPORT", departure_at: "2027-01-01T08:00", departure_local: "2027-01-01T08:00", later: 7 } as unknown as SavedTripInputs;
 
@@ -163,8 +163,10 @@ describe("inputsToStore", () => {
   it("leaves an untouched trip as it was, to the byte", () => {
     expect(JSON.stringify(inputsToStore({ inputs, fields }, fields, form))).toBe(JSON.stringify(inputs));
   });
-  it("writes only what changed, and drops what belongs to it", () => {
-    const now = { ...fields, departure: ["", "start"], target: "30" };
-    expect(inputsToStore({ inputs, fields }, now, { ...form, target_soc: "30" })).toEqual({ origin: place("A"), destination: place("B"), drive_mode: "SPORT", departure_at: "", later: 7, target_soc: "30" });
+  it("writes a changed group whole, drops what it no longer has, and leaves the others", () => {
+    const now = { ...fields, departure: ["", "start"] };
+    expect(inputsToStore({ inputs, fields }, now, form)).toEqual({ origin: place("A"), destination: place("B"), drive_mode: "SPORT", departure_at: "", later: 7 });
+    const truck = { ...fields, truck: ["30", "", "EVERYDAY", false] };
+    expect(inputsToStore({ inputs, fields }, truck, { ...form, target_soc: "30" })).toEqual({ ...inputs, target_soc: "30", starting_soc: "", drive_mode: "EVERYDAY", has_adapter: false });
   });
 });

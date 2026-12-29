@@ -331,10 +331,7 @@ export function usePlanner() {
     origin,
     destination,
     stops: extraStops,
-    target: targetSoc,
-    charge: startingSoc,
-    mode: driveMode,
-    adapter: hasAdapter,
+    truck: [targetSoc, startingSoc, driveMode, hasAdapter],
     roads: routePrefs,
     // On the clock at the start it is another moment at another start.
     departure: [departureAt, departureClock, ...(departureAt && departureClock === "start" ? [origin?.lat, origin?.lon] : [])],

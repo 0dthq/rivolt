@@ -450,7 +450,7 @@ test("a trip saved under a new name takes all of its own along, and the next tri
   expect(seen.order).toEqual(["save", "save"]);
 });
 
-test("only what the person changes is written to a trip that names little · @webkit", async ({ page }) => {
+test("a changed drive mode is written with the other truck settings, and nothing else · @webkit", async ({ page }) => {
   const seen = await open(page, [{ ...single("st-a", "Alpha", DENVER, CHICAGO), inputs: { origin: DENVER, destination: CHICAGO } }]);
   await openTrip(page, /Alpha/);
   const more = page.locator("[data-plan-more-toggle]");
@@ -460,7 +460,7 @@ test("only what the person changes is written to a trip that names little · @we
   await update(page);
   await expect.poll(() => seen.order).toEqual(["plan", "save"]);
   expect(seen.plans[0].drive_mode).toBe("DISTANCE");
-  expect(seen.saves[0].body.inputs).toEqual({ origin: DENVER, destination: CHICAGO, drive_mode: "DISTANCE" });
+  expect(seen.saves[0].body.inputs).toEqual({ origin: DENVER, destination: CHICAGO, drive_mode: "DISTANCE", has_adapter: false, target_soc: "20", starting_soc: "" });
 });
 
 test("a new start takes the departure to its own clock, also when the trip is opened again · @webkit", async ({ page }) => {
@@ -496,4 +496,38 @@ test("a trip deleted on another device is saved as a new one · @webkit", async 
   await bar(page).getByRole("button", { name: "Save trip" }).click();
   await bar(page).getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => seen.saves.map((s) => s.method)).toEqual(["POST"]);
+});
+
+const KEARNEY = pt("Kearney", 40.7, -99.08);
+// An older trip: a stop, then a night that names its charge limit only.
+const oldNight = () => ({ ...night("st-a", "Alpha", DENVER, CHICAGO), inputs: { origin: DENVER, destination: CHICAGO, extra_stops: [KEARNEY, OMAHA], drive_mode: "SPORT", overnight_flags: [false, true], max_overnight_soc_pct: 90, a_later_field: 7 } });
+const openForm = async (page: Page, what: ReturnType<Page["locator"]>) => {
+  if (await what.isHidden()) await page.locator("[data-plan-edit]").click();
+  await expect(what).toBeVisible();
+};
+
+test("a changed night is written with all of its settings, and nothing else · @webkit", async ({ page }) => {
+  const seen = await open(page, [oldNight()]);
+  await openTrip(page, /Alpha/);
+  const leave = page.locator("[data-overnight-stop] input[type=time]");
+  await openForm(page, leave);
+  await leave.fill("06:15");
+  await update(page);
+  await expect.poll(() => seen.order).toEqual(["plan-multi", "save"]);
+  expect(seen.plans[0].days.map((d: J) => d.overnight?.until)).toEqual(["06:15", undefined]);
+  expect(seen.saves[0].body.inputs).toEqual({ ...oldNight().inputs, overnight_l2_kw: 7, overnight_departure_local: "06:15", overnight_settings: [{ lat: OMAHA.lat, lon: OMAHA.lon, until: "06:15", l2_kw: 7, max_soc_pct: 90 }] });
+});
+
+test("a stop taken out takes its place among the nights with it, and nothing else changes · @webkit", async ({ page }) => {
+  const seen = await open(page, [oldNight()]);
+  await openTrip(page, /Alpha/);
+  const remove = page.getByRole("button", { name: "remove stop 1: Kearney" });
+  const more = page.locator("[data-plan-more-toggle]");
+  await openForm(page, more);
+  await more.click();
+  await remove.click();
+  await update(page);
+  await expect.poll(() => seen.order).toEqual(["plan-multi", "save"]);
+  expect(seen.plans[0].days).toHaveLength(2);
+  expect(seen.saves[0].body.inputs).toEqual({ ...oldNight().inputs, extra_stops: [OMAHA], overnight_flags: [true], overnight_l2_kw: 7, overnight_departure_local: "08:00", overnight_settings: [{ lat: OMAHA.lat, lon: OMAHA.lon, until: "08:00", l2_kw: 7, max_soc_pct: 90 }] });
 });
