@@ -11,7 +11,8 @@ import { PlanTabPanel, PlanTabs, usePlanTab, type PlanTabSpec } from "../plan/Pl
 import { usePlanner } from "../plan/usePlanner";
 import { NoTruckError } from "../plan/noTruck";
 import { NoTruckNotice } from "../plan/NoTruckNotice";
-import { haversineMeters, nextLocalOccurrence, planErrorCopy, relabelIfHome, type Selection } from "../plan/plannerHelpers";
+import { haversineMeters, nextDay, nextLocalOccurrence, planErrorCopy, relabelIfHome, type Selection } from "../plan/plannerHelpers";
+import { departureMoment, sameClock, wallOf, zoneShort, type DepartureClock } from "../plan/zones";
 import { PlannerNetworks } from "../plan/PlannerNetworks";
 import { RouteBar } from "../plan/RouteBarPanel";
 import { countNonDefaultOptions, formatResultSummaryParts, geocodePlace, useRouteBarCollapse, EDIT_EVENT } from "../plan/routeBar";
@@ -58,7 +59,7 @@ import { usePinnedBar } from "../lib/usePinnedBar";
 const SearchNearContext = createContext<{ lat: number; lon: number } | null>(null);
 
 export default function TripPlanPage() {
-  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departureAt, setDepartureAt, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, noteReplan, activeTripId, saveTripMutation, deleteTripMutation, loadSavedTrip, fireAdvice, aiEnabled, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
+  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, noteReplan, activeTripId, saveTripMutation, deleteTripMutation, loadSavedTrip, fireAdvice, aiEnabled, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
   const [planTab, setPlanTab] = usePlanTab();
   // A free account for which all trip planning is Pro: the Planner tab says so in place of the form (Saved still lists and deletes its trips).
   const plannerGated = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 }).data?.planner_pro_only === true;
@@ -82,20 +83,31 @@ export default function TripPlanPage() {
     let idle = 0;
     let deadline = 0;
     let aim = 0;
-    let from = 0;
+    // The nearest the scroll has come to its aim, and to the map where it was then.
+    let nearAim = 0;
+    let nearMap = 0;
     let ro: ResizeObserver | null = null;
+    // A page that got shorter leaves the scroll at its end, short of the aim: how near it had come no longer counts.
+    const cutShort = () => window.scrollY <= aim && window.scrollY >= document.documentElement.scrollHeight - window.innerHeight - 2;
     const reaim = () => {
+      const at = target();
+      const cut = cutShort();
+      nearAim = Math.min(cut ? Infinity : nearAim, Math.abs(window.scrollY - aim));
+      if (at !== null) nearMap = Math.min(cut ? Infinity : nearMap, Math.abs(window.scrollY - at));
       window.clearTimeout(idle);
       idle = window.setTimeout(() => {
         const y = window.scrollY;
-        // Outside the way from where the scroll started to its aim: the page was scrolled elsewhere; leave it be.
-        if (y < Math.min(from, aim) - 2 || y > Math.max(from, aim) + 2) return stop();
         const top = target();
         if (top === null) return;
         // Still on the way (the smooth scroll stalled 150 ms on a busy phone, or was cut short), or the map moved.
         if (Math.abs(y - aim) <= 2 && Math.abs(top - aim) <= 1) return;
-        from = aim = top;
+        // At rest farther from its aim and from the map than it had come: the page was scrolled elsewhere; leave it be. That needs no touch, wheel or
+        // key: a tap on the iPhone's clock (to the top) and a dragged scrollbar send none. When the layout moves, the browser moves the scroll along
+        // and the map stays as near.
+        if (!cutShort() && Math.abs(y - aim) > nearAim + 2 && Math.abs(y - top) > nearMap + 2) return stop();
+        aim = top;
         window.scrollTo({ top, behavior: "auto" });
+        nearAim = nearMap = Math.abs(window.scrollY - top);
       }, 150);
     };
     const stop = () => {
@@ -105,7 +117,7 @@ export default function TripPlanPage() {
       window.removeEventListener("scroll", reaim);
       for (const t of inputs) window.removeEventListener(t, stop);
     };
-    // A touch, wheel or key is the person taking over.
+    // A touch, wheel or key is the person taking over; so is a scroll back (above).
     const inputs = ["touchstart", "wheel", "keydown"] as const;
     const r1 = requestAnimationFrame(() => {
       r2 = requestAnimationFrame(() => {
@@ -113,8 +125,8 @@ export default function TripPlanPage() {
         if (!el) return;
         if (wide && el.getBoundingClientRect().top < window.innerHeight * 0.7) return;
         const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        from = window.scrollY;
         aim = target() ?? 0;
+        nearAim = nearMap = Math.abs(window.scrollY - aim);
         window.scrollTo({ top: aim, behavior: reduce ? "auto" : "smooth" });
         window.addEventListener("scroll", reaim, { passive: true });
         for (const t of inputs) window.addEventListener(t, stop, { passive: true });
@@ -175,7 +187,7 @@ export default function TripPlanPage() {
     };
   }, [v2]);
   // The form's pieces, laid out by the map-first route bar (RouteBar).
-  const departureEl = <DeparturePicker value={departureAt} onChange={setDepartureAt} />;
+  const departureEl = <DeparturePicker value={departureAt} onChange={setDepartureAt} zone={startZone} named={departureZone} clock={departureClock} />;
   const targetSocEl = (
 <label className="flex flex-col gap-1 text-sm">
               <span className="text-neutral-400">Target arrival SoC %</span>
@@ -340,6 +352,8 @@ export default function TripPlanPage() {
         setOvernightFlags((prev) => prev.filter((_, j) => j !== i));
       }}
       onAdd={addOvernightStop}
+      zoneOf={zoneOf}
+      at={leaves ? Date.parse(leaves.at) : Date.now()}
     />
   );
   const toEl = (
@@ -396,7 +410,7 @@ export default function TripPlanPage() {
       {inDemo() ? (
         <DemoPresetPicker activeId={activeTripId} onOpen={loadSavedTrip} />
       ) : (
-      <FormShell hasResult={hasResult} resultKey={resultKey} v2={v2} summary={routeSummary} v2Summary={v2 ? formatResultSummaryParts(routeBar, typeof stateQuery.data?.battery_level_pct === "number" ? stateQuery.data.battery_level_pct : null) : undefined}>
+      <FormShell hasResult={hasResult} resultKey={resultKey} v2={v2} summary={routeSummary} v2Summary={v2 ? formatResultSummaryParts({ ...routeBar, departureZone }, typeof stateQuery.data?.battery_level_pct === "number" ? stateQuery.data.battery_level_pct : null) : undefined}>
         {firstVehicle && (
           <p className="mb-3 text-xs text-neutral-500">
             Vehicle: <span className="font-mono">{firstVehicle.display_name || firstVehicle.rivian_vehicle_id}</span>
@@ -544,7 +558,7 @@ export default function TripPlanPage() {
             response={multiday}
             originLabel={origin?.label ?? ""}
             destLabel={destination?.label ?? ""}
-            departureAt={departureAt}
+            departureAt={leaves?.at}
             onAddOvernight={pickOvernightNow}
             stays={Object.fromEntries(extraStops.filter((_, i) => overnightFlags[i]).map((st) => [st.label, { hookup: optsFor(st).hookup, kw: optsFor(st).l2Kw, campground: optsFor(st).campground }]))}
             needsAdapter={needsAdapter}
@@ -631,7 +645,7 @@ export default function TripPlanPage() {
                     vehicle_id: vid,
                     starting_soc: soc,
                     origin_bearing: 0,
-                    ...(departureAt ? { depart_at: new Date(departureAt).toISOString() } : {}),
+                    ...(leaves ? { depart_at: leaves.at, ...(leaves.local ? { depart_local: leaves.local } : {}) } : {}),
                     target_arrival_soc_percent: target,
                     drive_mode: driveMode || undefined,
                     has_adapter: hasAdapter,
@@ -763,7 +777,13 @@ export default function TripPlanPage() {
               onAddOvernight={pickOvernightNow}
               needsAdapter={needsAdapter}
               hasAdapter={hasAdapter}
-              departureAt={departureAt}
+              // A From picked since then on another clock does not move the plan on screen: it leaves when it was planned to.
+              departureAt={
+                displayPlan.depart_at && displayPlan.start_tz && startZone && startZone !== displayPlan.start_tz
+                  ? displayPlan.depart_at
+                  : departureMoment(departureAt, departureClock, displayPlan.start_tz ?? startZone)
+              }
+              departZone={departureClock === "start" ? startZone : undefined}
               adviceLast={v2}
               afterItinerary={saveInCard ? <>{saveBarEl}{sendTripEl}</> : undefined}
             />
@@ -1170,48 +1190,75 @@ function SavedTripsCard({
 
 // DeparturePicker splits the departure datetime into native date + time
 // pickers and exposes "Now" / "+1h" / "Tomorrow 8am" presets. Stores the
-// combined value as a datetime-local string ("" = depart now).
+// combined value as a datetime-local string ("" = depart now), read on the
+// clock at the start (`zone`). `named` is that clock's short name when the
+// viewer's reads differently, and then the row says whose time it is.
 function DeparturePicker({
   value,
   onChange,
+  zone,
+  named,
+  clock,
 }: {
   value: string;
-  onChange: (v: string) => void;
+  onChange: (v: string, clock?: DepartureClock) => void;
+  zone?: string;
+  named: string;
+  clock: DepartureClock;
 }) {
   const v2 = useDesignPreview("plan_v2");
   const [date, time] = value.split("T");
   // A time picked with no date is for the next time the clock shows it. That guessed date follows the time (the hour, then the
   // minute) until the person picks a date or a preset, or the picker is opened anew (a saved trip, another tab).
   const guessed = useRef("");
-  const choose = (v: string) => {
-    guessed.current = "";
-    onChange(v);
+  // What a preset or a guessed date was worked out from: another start, on another clock, works it out again.
+  // `moment`: "+1h" is a moment, not a time read off a clock, so while the start's zone is not known it is kept on the viewer's.
+  const worked = useRef<{ value: string; from: (zone?: string) => string; moment: boolean } | null>(null);
+  const work = (from: (zone?: string) => string, moment = false) => {
+    worked.current = { value: from(zone), from, moment };
+    return worked.current.value;
   };
-  const setDate = (d: string) => choose(d ? `${d}T${time || "08:00"}` : "");
+  const clockFor = (moment: boolean): DepartureClock => (moment && !zone ? "yours" : "start");
+  useEffect(() => {
+    const w = worked.current;
+    if (!w || w.value !== value) return;
+    const wasGuess = guessed.current === value;
+    const now = work(w.from, w.moment);
+    if (wasGuess) guessed.current = now;
+    if (now !== value || clockFor(w.moment) !== clock) onChange(now, clockFor(w.moment));
+    // Only the start's clock changing asks for this, not a value the person picks.
+  }, [zone]); // eslint-disable-line react-hooks/exhaustive-deps
+  const choose = (v: string, clock?: DepartureClock) => {
+    guessed.current = "";
+    onChange(v, clock);
+  };
+  const setDate = (d: string) => {
+    worked.current = null;
+    choose(d ? `${d}T${time || "08:00"}` : "");
+  };
   const setTime = (t: string) => {
-    if (date && value !== guessed.current) return onChange(`${date}T${t}`);
-    guessed.current = nextLocalOccurrence(t);
+    if (date && value !== guessed.current) {
+      worked.current = null;
+      return onChange(`${date}T${t}`);
+    }
+    guessed.current = work((z) => nextLocalOccurrence(t, new Date(), z));
     onChange(guessed.current);
   };
-  const toLocalDT = (d: Date) => {
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  };
-  const presets: { label: string; build: () => string }[] = [
+  const presets: { label: string; build: () => string; moment?: boolean }[] = [
     {
       label: "+1h",
-      build: () => toLocalDT(new Date(Date.now() + 60 * 60 * 1000)),
+      build: () => {
+        const at = Date.now() + 60 * 60 * 1000;
+        return work((z) => wallOf(at, z), true);
+      },
+      moment: true,
     },
     {
       label: "Tomorrow 8am",
-      build: () => {
-        const d = new Date();
-        d.setDate(d.getDate() + 1);
-        d.setHours(8, 0, 0, 0);
-        return toLocalDT(d);
-      },
+      build: () => work((z) => `${nextDay(wallOf(Date.now(), z).slice(0, 10))}T08:00`),
     },
   ];
+  const whose = named && <span data-plan-when-clock className="text-xs text-neutral-400">{clock === "start" ? "start's time" : "your time"} ({named})</span>;
   // One compact chip row: Now, quick picks, then the exact date and time.
   return (
     <div data-plan-when-inner role="group" aria-label="Departure">
@@ -1220,17 +1267,19 @@ function DeparturePicker({
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-plan-when-picks={v2 ? "" : undefined}>
         <button type="button" aria-pressed={!value} data-plan-chip onClick={() => choose("")}>Now</button>
         {presets.map((p) => (
-          <button key={p.label} type="button" data-plan-chip onClick={() => choose(p.build())}>
+          <button key={p.label} type="button" data-plan-chip onClick={() => choose(p.build(), clockFor(!!p.moment))}>
             {p.label}
           </button>
         ))}
         {!v2 && <DatePopover value={date || ""} onChange={setDate} />}
         {!v2 && <TimePopover value={time || ""} onChange={setTime} />}
+        {!v2 && whose}
       </div>
       {v2 && (
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-plan-when-exact>
           <DatePopover value={date || ""} onChange={setDate} />
           <TimePopover value={time || ""} onChange={setTime} />
+          {whose}
         </div>
       )}
     </div>
@@ -1719,6 +1768,8 @@ function OvernightList({
   onChange,
   onRemove,
   onAdd,
+  zoneOf,
+  at,
 }: {
   stops: NonNullable<Selection>[];
   overnightFlags: boolean[];
@@ -1726,6 +1777,9 @@ function OvernightList({
   onChange: (s: { lat: number; lon: number }, patch: Partial<OvernightOptions>) => void;
   onRemove: (i: number) => void;
   onAdd: StopAdder;
+  zoneOf: (s: { lat: number; lon: number }) => string | undefined;
+  // About when the trip is, to compare the clocks of a night and the viewer.
+  at: number;
 }) {
   const v2 = useDesignPreview("plan_v2");
   const [adding, setAdding] = useState(false);
@@ -1763,6 +1817,7 @@ function OvernightList({
                   onChange={(e) => onChange(stop, { until: e.target.value || "08:00" })}
                   className={fieldCls}
                 />
+                {!sameClock(at, zoneOf(stop), undefined) && <span className="text-neutral-400">{o.campground ? "campground time" : "hotel time"} ({zoneShort(at, zoneOf(stop))})</span>}
               </label>
               <label className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
                 <span className="text-neutral-400">Hookup at the stop</span>

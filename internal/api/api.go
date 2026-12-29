@@ -1961,6 +1961,8 @@ func New(d Deps) http.Handler {
 					handleOvernightCandidates(d.ChargersArchive, d.pathRouter(), d.lodgingSource(), func() bool { return designPreviewOn(d, hotelBackupKey) })(w, r.WithContext(withOwnCharges(r.Context(), d, uid)))
 				}))
 			}
+			// The time zone at each point of a trip, for whose clock a time is on: an offline lookup (trip_zones.go).
+			r.With(requireTripPlannerEnabledMW(d.Flags), ls.user("trips-zones", tripsZonesPerMin).Middleware).Post("/trips/zones", handleTripZones)
 			// The no-commit "what if" preview of a via edit: our own Valhalla only, no Rivian call, nothing stored (trip_whatif.go).
 			r.With(requireTripPlannerEnabledMW(d.Flags), plannerProMiddleware(d.Entitlements), ls.user("trips-what-if", tripsWhatIfPerMin).Middleware).Post("/trips/what-if", handleTripWhatIf(d.geometryRouter(), d.Metrics))
 			r.With(requireTripPlannerEnabledMW(d.Flags), plannerProMiddleware(d.Entitlements)).Post("/trips/plan", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {

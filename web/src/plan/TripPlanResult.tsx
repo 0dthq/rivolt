@@ -30,6 +30,7 @@ export function TripPlanResult({
   hasAdapter,
   onPreviewStop,
   departureAt,
+  departZone,
   adviceLast = false,
   afterItinerary,
 }: {
@@ -52,7 +53,9 @@ export function TripPlanResult({
   needsAdapter?: boolean;
   hasAdapter?: boolean;
   onPreviewStop?: StopPreviewer;
+  // The moment the trip leaves (none: now), and the zone at its start for a plan that does not say it.
   departureAt?: string;
+  departZone?: string;
   // plan_v2: the trip analysis follows the summary and itinerary instead of leading them.
   adviceLast?: boolean;
   // plan_v2: Save trip, shown right under the itinerary (before the elevation profile).
@@ -99,7 +102,7 @@ export function TripPlanResult({
               onAddOvernight={onAddOvernight}
               onPreviewStop={onPreviewStop}
               departureAt={departureAt}
-              zones={{ arrive: plan.destination_tz }}
+              zones={{ depart: plan.start_tz ?? departZone, arrive: plan.destination_tz }}
               cost={plan.costs?.[i]}
               primaryCost={plan.costs?.[0]}
               elevation={i === 0 ? plan.elevation_profile : undefined}

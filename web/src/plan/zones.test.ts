@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { tripTime } from "../lib/tripShare";
+import { stopTime, tripDay } from "../lib/tripShare";
 import { arrivalMs, formatWaypointTime } from "./format";
-import { knownZone, plainClock, sameClock, tripClocks } from "./zones";
+import { collectInputs, nextLocalOccurrence } from "./plannerHelpers";
+import { bookingDeepLink } from "../map/tripPure";
+import { departureWire, departureZoneName, knownZone, plainClock, sameClock, tripClocks, wallMs, wallOf } from "./zones";
 
 const at = (iso: string) => new Date(iso).getTime();
 const flat = (s: string) => s.replace(/\s/g, " ");
@@ -73,11 +75,79 @@ describe("the times of a route", () => {
 });
 
 describe("a shared trip's times", () => {
-  const clock = { hour: "numeric", minute: "2-digit" } as const;
-  it("names the trip's zone for a reader on another clock, and only then", () => {
-    expect(flat(tripTime("2026-11-14T15:00:00Z", "America/Los_Angeles", clock))).toBe("7:00 AM PST");
-    expect(flat(tripTime("2026-11-14T15:00:00Z", "America/Chicago", clock))).toBe("9:00 AM");
-    expect(flat(tripTime("2026-11-14T15:00:00Z", undefined, clock))).toBe("9:00 AM");
-    expect(tripTime("2026-11-14T15:00:00Z", "America/Los_Angeles", { month: "short", day: "numeric" })).toBe("Nov 14");
+  const stop = { time: "10:40", zone: "PST", day: 1 };
+  it("names the trip's zone unless its clock is always the reader's own", () => {
+    expect(flat(stopTime(stop, "America/Los_Angeles"))).toBe("10:40 AM PST");
+    expect(flat(stopTime({ ...stop, zone: "CST" }, "America/Chicago"))).toBe("10:40 AM");
+    expect(flat(stopTime(stop, undefined))).toBe("10:40 AM PST");
+    viewer("America/Los_Angeles"); // reads as Phoenix in summer only
+    expect(flat(stopTime({ ...stop, zone: "MST" }, "America/Phoenix"))).toBe("10:40 AM MST");
+  });
+  it("says the day from the second on, once a line", () => {
+    const later = { time: "00:15", zone: "PST", day: 2 };
+    expect(flat(stopTime(later, "America/Los_Angeles"))).toBe("12:15 AM PST on day 2");
+    expect(flat(stopTime(later, "America/Los_Angeles", 2))).toBe("12:15 AM PST");
+  });
+  it("the day the plan was saved is the day it was there", () => {
+    expect(tripDay("2026-11-14T05:00:00Z", "America/Los_Angeles")).toBe("Nov 13, 2026");
+    expect(tripDay("2026-11-14T15:00:00Z", undefined)).toBe("Nov 14, 2026");
+  });
+});
+
+// The moments are the server's, in internal/api/trip_zones_test.go: the form shows the plan at the moment the server used.
+describe("a departure on the start's clock", () => {
+  it.each([
+    ["an ordinary day", "2026-10-24T08:00", "2026-10-24T14:00:00Z"],
+    ["the morning the clocks go back", "2026-11-01T08:00", "2026-11-01T15:00:00Z"],
+    ["the morning they go forward", "2027-03-14T08:00", "2027-03-14T14:00:00Z"],
+    ["a time they skip", "2027-03-14T02:30", "2027-03-14T09:30:00Z"],
+    ["a time they show twice", "2026-11-01T01:30", "2026-11-01T07:30:00Z"],
+  ])("%s", (_, wall, want) => {
+    expect(wallMs(wall, "America/Denver")).toBe(at(want));
+  });
+  it("reads a zone's clock, and a zone that is not known as the viewer's own", () => {
+    expect(wallOf(at("2026-10-24T14:00:00Z"), "America/Denver")).toBe("2026-10-24T08:00");
+    expect(wallOf(at("2026-10-24T05:00:00Z"), undefined)).toBe("2026-10-24T00:00");
+    expect(wallMs("2026-10-24T08:00", undefined)).toBe(at("2026-10-24T13:00:00Z"));
+    expect(wallMs("", "America/Denver")).toBeNaN();
+  });
+  it("goes to the server as the clock reads; one from an older save goes as the moment it always was", () => {
+    expect(departureWire("2026-10-24T08:00", "start", "America/Denver")).toEqual({ at: "2026-10-24T14:00:00.000Z", local: "2026-10-24T08:00" });
+    expect(departureWire("2026-10-24T08:00", "start", undefined)).toEqual({ at: "2026-10-24T13:00:00.000Z", local: "2026-10-24T08:00" });
+    expect(departureWire("2026-10-24T08:00", "yours", "America/Denver")).toEqual({ at: "2026-10-24T13:00:00.000Z" });
+    expect(departureWire("", "start", "America/Denver")).toBeNull();
+  });
+  it("names the zone only when the start's clock and the viewer's differ then", () => {
+    expect(departureZoneName("2026-10-24T08:00", "start", "America/Denver")).toBe("MDT");
+    expect(departureZoneName("2026-10-24T08:00", "yours", "America/Denver")).toBe("CDT");
+    expect(departureZoneName("2026-10-24T08:00", "start", "America/Menominee")).toBe("");
+    expect(departureZoneName("2026-10-24T08:00", "start", undefined)).toBe("");
+    expect(departureZoneName("", "start", "America/Denver")).toBe("");
+    viewer("America/Los_Angeles"); // agrees with Phoenix in summer, not in winter
+    expect(departureZoneName("2026-10-24T08:00", "start", "America/Phoenix")).toBe("");
+    expect(departureZoneName("2026-12-24T08:00", "start", "America/Phoenix")).toBe("MST");
+  });
+  it("a time with no date is the next one on that clock", () => {
+    const now = new Date("2026-10-24T13:30:00Z"); // 08:30 in Chicago, 07:30 in Denver
+    expect(nextLocalOccurrence("08:00", now)).toBe("2026-10-25T08:00");
+    expect(nextLocalOccurrence("08:00", now, "America/Denver")).toBe("2026-10-24T08:00");
+  });
+  it("is saved with its zone, beside the same moment on the phone's clock for an installed app", () => {
+    const p = { lat: 1, lon: 1, label: "A" };
+    const save = (departureClock: "start" | "yours", startZone?: string) => {
+      const { departure_at, departure_local, departure_tz } = collectInputs({
+        origin: p, destination: p, extraStops: [], overnightFlags: [], maxOvernightSoCPct: 80, overnightL2Kw: 7, overnightDepartureLocal: "08:00",
+        overnightSettings: [], targetSoc: "", startingSoc: "", driveMode: "EVERYDAY", hasAdapter: false, departureAt: "2026-10-24T08:00", departureClock, startZone,
+      });
+      return { departure_at, departure_local, departure_tz };
+    };
+    expect(save("start", "America/Denver")).toEqual({ departure_at: "2026-10-24T09:00", departure_local: "2026-10-24T08:00", departure_tz: "America/Denver" });
+    expect(save("start")).toEqual({ departure_at: "2026-10-24T08:00", departure_local: "2026-10-24T08:00", departure_tz: undefined });
+    expect(save("yours", "America/Denver")).toEqual({ departure_at: "2026-10-24T08:00", departure_local: undefined, departure_tz: undefined });
+  });
+  it("a hotel is looked up for the day it is at the start", () => {
+    const link = (zone?: string) => new URL(bookingDeepLink({ name: "Example Inn", lat: 1, lon: 1 } as never, "2026-10-24T05:30:00Z", zone)).searchParams;
+    expect([link().get("checkin"), link().get("checkout")]).toEqual(["2026-10-24", "2026-10-25"]);
+    expect([link("America/Denver").get("checkin"), link("America/Denver").get("checkout")]).toEqual(["2026-10-23", "2026-10-24"]);
   });
 });
