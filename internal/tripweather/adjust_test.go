@@ -186,15 +186,23 @@ func TestAdjust_LengthMismatchReturnsNil(t *testing.T) {
 }
 
 func TestCause(t *testing.T) {
-	for want, s := range map[string]*weather.Snapshot{
-		"cold":     {HasApparent: true, ApparentTempC: -10, HasHeadwind: true, HeadwindKPH: 5},
-		"heat":     {HasTemp: true, TempC: 40},
-		"headwind": {HasApparent: true, ApparentTempC: 18, HasHeadwind: true, HeadwindKPH: 25},
-		"rain":     {HasApparent: true, ApparentTempC: 21, HasPrecip: true, PrecipMM: 3},
-		"weather":  nil,
+	cold := &weather.Snapshot{HasApparent: true, ApparentTempC: -10, HasHeadwind: true, HeadwindKPH: 5}
+	mild := &weather.Snapshot{HasApparent: true, ApparentTempC: 16}
+	for name, c := range map[string]struct {
+		want    string
+		snaps   []*weather.Snapshot
+		weights []float64
+	}{
+		"cold":               {"cold", []*weather.Snapshot{cold}, []float64{20}},
+		"61 F is not cold":   {"weather", []*weather.Snapshot{mild}, []float64{20}},
+		"cold, then mild":    {"cold", []*weather.Snapshot{cold, mild}, []float64{30, 5}},
+		"heat":               {"heat", []*weather.Snapshot{{HasTemp: true, TempC: 40}}, []float64{20}},
+		"wind on a mild day": {"headwind", []*weather.Snapshot{{HasApparent: true, ApparentTempC: 16, HasHeadwind: true, HeadwindKPH: 25}}, []float64{20}},
+		"rain":               {"rain", []*weather.Snapshot{{HasApparent: true, ApparentTempC: 21, HasPrecip: true, PrecipMM: 3}}, []float64{20}},
+		"nothing known":      {"weather", []*weather.Snapshot{nil}, []float64{20}},
 	} {
-		if got := Cause(s); got != want {
-			t.Errorf("Cause = %q, want %q", got, want)
+		if got := Cause(c.snaps, c.weights); got != c.want {
+			t.Errorf("%s: Cause = %q, want %q", name, got, c.want)
 		}
 	}
 }
