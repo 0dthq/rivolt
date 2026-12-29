@@ -541,6 +541,37 @@ final class TripPlanModelTests: XCTestCase {
         XCTAssertEqual(trip.days.first?.endTz, "America/Los_Angeles")
     }
 
+    func testTheLineUnderTheTripsNameIsForTheWholeTripOrTheDayPicked() throws {
+        let json = """
+        {"days":[
+          {"index":1,"plan":{"Routes":[{"TotalDriveDistanceMeters":185000,"TotalDriveDurationSec":6180,"TotalChargingDurationSec":0}]}},
+          {"index":2,"plan":{"Routes":[{"TotalDriveDistanceMeters":321869,"TotalDriveDurationSec":10800,"TotalChargingDurationSec":1500}]}}]}
+        """
+        let days = try JSON.decoder().decode(TripMultiday.self, from: Data(json.utf8)).days
+        func line(_ day: Int?, metric: Bool = false) -> String? { TripPlanLogic.summary(plan: days[0].plan, days: days, day: day, metric: metric) }
+        XCTAssertEqual(line(nil), "315 mi · 4 h 43 min driving · 25 min charging")
+        XCTAssertEqual(line(1), "115 mi · 1 h 43 min driving")
+        XCTAssertEqual(line(2), "200 mi · 3 h 0 min driving · 25 min charging")
+        XCTAssertEqual(line(nil, metric: true), "510 km · 4 h 43 min driving · 25 min charging")
+        XCTAssertEqual(TripPlanLogic.summary(plan: days[0].plan, days: nil, day: nil, metric: false), "115 mi · 1 h 43 min driving", "a trip of one day")
+        XCTAssertNil(TripPlanLogic.summary(plan: nil, days: nil, day: nil, metric: false))
+    }
+
+    func testADayBetweenTwoTimeZonesNamesBoth() throws {
+        let la = TimeZone(identifier: "America/Los_Angeles")!, chicago = TimeZone(identifier: "America/Chicago")!
+        let json = """
+        {"days":[{"index":1,"plan":{"Routes":[]},"depart_at":"2026-12-28T23:56:00Z","arrive_at":"2026-12-29T01:40:00Z","arrival_soc":32}]}
+        """
+        let day = try XCTUnwrap(JSON.decoder().decode(TripMultiday.self, from: Data(json.utf8)).days.first)
+        func line(_ from: TimeZone, _ to: TimeZone, phone: TimeZone) -> String? {
+            plain(TripPlanLogic.dayLine(day, since: day.departAt?.date, departZone: from, arriveZone: to, phoneZone: phone))
+        }
+        XCTAssertEqual(line(chicago, la, phone: chicago), "Leave 5:56 PM CST · arrive 5:40 PM PST at about 32%")
+        XCTAssertEqual(line(la, chicago, phone: chicago), "Leave 3:56 PM PST · arrive 7:40 PM CST at about 32%")
+        XCTAssertEqual(line(chicago, chicago, phone: chicago), "Leave 5:56 PM · arrive 7:40 PM at about 32%", "the phone's own zone needs no name")
+        XCTAssertEqual(line(la, la, phone: chicago), "Leave 3:56 PM PST · arrive 5:40 PM PST at about 32%")
+    }
+
     /// A trip whose hotel charger failed, planned again on the web: day 2 starts at the backup.
     private func replanned(startLabel: String, startLat: Double, backupName: String? = "Sample City, UT - Mill Road - Tesla Supercharger") throws -> [TripMultiday.Day] {
         let name = backupName.map { "\"name\":\"\($0)\"," } ?? ""

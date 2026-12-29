@@ -192,9 +192,10 @@ function Insights({ t, unit }: { t: WholeTrip; unit: DistanceUnit }) {
           <li key={k} data-insight={i.code}>
             {i.date && <span className="text-neutral-500">{tripDayLabel(i.date)}: </span>}
             {insightText(i, unit)}
-            {i.code === "unpriced" && !inDemo() && (i.charge_ids ?? []).map((id, n, all) => (
-              <span key={id}> <Link to={detailPath("charges", id)} className="text-emerald-400 underline underline-offset-2">{all.length === 1 ? "Add its price" : `Add price ${n + 1}`}</Link></span>
-            ))}
+            {/* One link, to the first of them: each day marks its own charges that have no price. */}
+            {i.code === "unpriced" && !inDemo() && i.charge_ids?.[0] && (
+              <> <Link to={detailPath("charges", i.charge_ids[0])} className="text-emerald-400 underline underline-offset-2">{i.charge_ids.length === 1 ? "Add its price" : "Add the first price"}</Link></>
+            )}
           </li>
         ))}
       </ul>
