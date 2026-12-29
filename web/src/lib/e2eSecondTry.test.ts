@@ -4,7 +4,7 @@ import { added, check } from "../../scripts/e2e-second-try.mjs";
 
 const entry = { file: "a.pw.ts", title: "known", cause: "cause not known yet" };
 const report = (...tests: [string, string][]) => ({
-  suites: [{ file: "a.pw.ts", suites: [{ specs: tests.map(([title, status]) => ({ title, tests: [{ status }] })) }] }],
+  suites: [{ file: "a.pw.ts", specs: tests.map(([title, status]) => ({ title, tests: [{ status }] })) }],
 });
 
 describe("a pass on the second try", () => {
