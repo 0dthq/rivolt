@@ -1,9 +1,9 @@
-// Counts a repeated spec (.github/workflows/e2e-repeat.yml):   node scripts/e2e-repeat.mjs <machines> <results.json>...
-// Prints a Markdown table, failed X of N for each test, then the errors with how often each came. Exit 1 when a test failed, when a machine's report
-// is missing (its runs are not in the numbers, which is said), or when no test ran.
+// Counts a repeated spec (.github/workflows/e2e-repeat.yml):   node scripts/e2e-repeat.mjs <machines> <times> "<spec> <spec>" <results.json>...
+// Prints a Markdown table, failed X of N for each test, then the errors with how often each came. Exit 1 when a test failed or
+// did not run <times> times, when a spec has no test that ran, or when a machine's report is missing. Each is said: "0 failed" must not hide it.
 import fs from "node:fs";
 
-const [machines, ...paths] = process.argv.slice(2);
+const [machines, times, specs, ...paths] = process.argv.slice(2);
 const reports = paths.filter((p) => fs.existsSync(p)).map((p) => JSON.parse(fs.readFileSync(p, "utf8")));
 const seen = new Map();
 const walk = (suite, titles) => {
@@ -41,4 +41,9 @@ for (const [name, t] of all.filter(([, t]) => t.failed)) {
 }
 if (missing > 0) console.log(`\n**${missing} of ${machines} machines gave no result: their runs are not counted.**`);
 for (const e of new Set(broken)) console.log(`\nError outside a test: \`${e.replace(/`/g, "'")}\``);
-process.exit(!all.length || sum("failed") || missing > 0 || broken.length ? 1 : 0);
+// A test that skips itself in this browser every time is not in the table; one that skipped on some machines only is short like any other.
+const short = all.filter(([, t]) => t.ran !== Number(times));
+if (short.length) console.log(`\n**Not run ${times} times: ${short.map(([name, t]) => `${name} (${t.ran})`).join(", ")}**`);
+const none = specs.split(" ").filter((s) => !all.some(([name]) => name.startsWith(`${s}.pw.ts › `)));
+if (none.length) console.log(`\n**No test of ${none.join(", ")} ran.** WebKit runs phone and @webkit tests only.`);
+process.exit(!all.length || short.length || none.length || sum("failed") || missing > 0 || broken.length ? 1 : 0);

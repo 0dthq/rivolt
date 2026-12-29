@@ -4,7 +4,8 @@
 #   ... -f spec=plan-edit-stays -f ref=v1.5.46-rc.1 -f spec_from=<branch>     a new test against an older build
 #
 # The run's summary counts every test: failed X of N, with the first line of each error. No retries, no trace (it slows the page and can hide a lost
-# tap). Red when a test failed at all, when a machine's result is missing, or when nothing ran. 0 failed of N is a sample, not a proof.
+# tap). Red when a test failed at all, ran fewer times than asked, or when a spec or a machine's result is missing. 0 failed of N is a sample, not a proof.
+# WebKit runs only the phone tests and those tagged @webkit (web/playwright.config.ts): a spec without one is red there.
 # Linux WebKit is not Safari and these machines have 4 slow cores: for time and frame rates use the Mac.
 name: e2e repeat
 
@@ -24,8 +25,10 @@ on:
         description: "Only tests whose title matches (regular expression; empty: all)"
         default: ""
       browser:
+        description: "webkit runs the phone and @webkit tests only"
         type: choice
         options: [webkit, chromium]
+        default: webkit
       times:
         description: "Times each test runs, over all machines"
         default: "40"
@@ -41,12 +44,17 @@ run-name: "e2e repeat: ${{ inputs.spec }} on ${{ inputs.ref }}, ${{ inputs.times
 permissions:
   contents: read
 
+# Code of any branch runs here in a run that belongs to main: it must not write a cache that main would read.
+cache-mode: none
+
 jobs:
   split:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       shares: ${{ steps.split.outputs.shares }}
+      ref: ${{ steps.commits.outputs.ref }}
+      spec_from: ${{ steps.commits.outputs.spec_from }}
     steps:
       - name: Check the numbers and split the runs
         id: split
@@ -57,6 +65,8 @@ jobs:
           WORKERS: ${{ inputs.workers }}
         run: |
           no() { echo "::error::$1"; exit 1; }
+          # "Re-run failed jobs" would replace only the machines that saw a failure, and 1 of 120 could end as 0 of 120.
+          [ "$GITHUB_RUN_ATTEMPT" = 1 ] || no "start a new run instead of running this one again"
           [[ "$SPEC" =~ ^[A-Za-z0-9_-]+(\ [A-Za-z0-9_-]+)*$ ]] || no "spec: names in web/e2e without .pw.ts, separated by one space"
           [[ "$TIMES" =~ ^[1-9][0-9]{0,2}$ ]] || no "times: 1 to 999"
           [[ "$MACHINES" =~ ^[1-8]$ ]] || no "machines: 1 to 8"
@@ -65,6 +75,20 @@ jobs:
           shares=""
           for ((i = 0; i < MACHINES; i++)); do shares+="${shares:+,}{\"n\":$((i + 1)),\"times\":$((TIMES / MACHINES + (i < TIMES % MACHINES)))}"; done
           echo "shares=[$shares]" >> "$GITHUB_OUTPUT"
+
+      # Looked up once: a push while the machines start must not put two builds into one count.
+      - name: Look up the commits
+        id: commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.ref }}
+          SPEC_FROM: ${{ inputs.spec_from }}
+        run: |
+          sha() { gh api -X GET "repos/$GITHUB_REPOSITORY/commits" -f sha="$1" -f per_page=1 --jq '.[0].sha' || { echo "::error::no branch, tag or commit $1" >&2; return 1; }; }
+          ref=$(sha "$REF"); from=""
+          [ -z "$SPEC_FROM" ] || from=$(sha "$SPEC_FROM")
+          { echo "ref=$ref"; echo "spec_from=$from"; } >> "$GITHUB_OUTPUT"
+          echo "Built from \`$ref\`${from:+, tests from \`$from\`}" >> "$GITHUB_STEP_SUMMARY"
 
   repeat:
     name: machine ${{ matrix.share.n }} (${{ matrix.share.times }} times)
@@ -78,16 +102,15 @@ jobs:
       matrix:
         share: ${{ fromJSON(needs.split.outputs.shares) }}
     steps:
-      # Code of any branch runs here in a run that belongs to main: no token stays in the checkout, and no cache is written that main would read.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ needs.split.outputs.ref }}
           persist-credentials: false
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: inputs.spec_from != ''
         with:
-          ref: ${{ inputs.spec_from }}
+          ref: ${{ needs.split.outputs.spec_from }}
           path: spec-from
           sparse-checkout: web/e2e
           persist-credentials: false
@@ -146,7 +169,7 @@ jobs:
 
   count:
     needs: [split, repeat]
-    if: always() && needs.split.result == 'success' && needs.repeat.result != 'cancelled'
+    if: ${{ !cancelled() && needs.split.result == 'success' }}   # also when one machine ran out of time
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -164,4 +187,6 @@ jobs:
       - name: Count
         env:
           SHARES: ${{ needs.split.outputs.shares }}
-        run: node web/scripts/e2e-repeat.mjs "$(jq length <<<"$SHARES")" results/*/results.json | tee -a "$GITHUB_STEP_SUMMARY"; exit "${PIPESTATUS[0]}"
+          SPEC: ${{ inputs.spec }}
+        # A single artifact is put into results/ itself.
+        run: node web/scripts/e2e-repeat.mjs "$(jq length <<<"$SHARES")" "$(jq 'map(.times) | add' <<<"$SHARES")" "$SPEC" results/results.json results/*/results.json | tee -a "$GITHUB_STEP_SUMMARY"; exit "${PIPESTATUS[0]}"
