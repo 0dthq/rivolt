@@ -44,7 +44,7 @@ function nothingPlanned(answer: unknown): boolean {
 }
 
 // The refusal itself must not be held back for long by the question about the account.
-const ASK_LIMIT_MS = 4000;
+export const ASK_LIMIT_MS = 4000;
 
 // noTruckReason asks Rivolt (not Rivian) how the account stands now. Null when a truck is connected, or when that cannot be told.
 export async function noTruckReason(qc: QueryClient): Promise<NoTruckReason | null> {

@@ -106,3 +106,25 @@ test("Plan pressed before the home charges are in waits for them", async ({ page
   expect(asked[0].starting_soc).toBe(80);
   await expect(page.getByText(/80% charge(?! now)/).first()).toBeVisible();
 });
+
+for (const [what, pick, soc] of [["a charge picked by hand does not wait for them", "100%", 100], ["without them the plan goes ahead at the charge now", null, 52]] as const) {
+  test(`the home charges never answer: ${what}`, async ({ page }) => {
+    await truckAtHome(page);
+    await page.route("**/api/charges?*", () => new Promise(() => {}));
+    await page.route("**/api/settings/planner/favorites", (r) => r.fulfill(j([{ label: "Cabin", latitude: 44.08, longitude: -103.23 }])));
+    const asked: { starting_soc?: number }[] = [];
+    await page.route("**/api/trips/plan", (r) => {
+      asked.push(r.request().postDataJSON());
+      return r.fulfill(j(DEMO_PLAN));
+    });
+    await page.goto("/trips/plan");
+    await expect(page.getByRole("button", { name: "Now 52%" })).toBeVisible();
+    await page.getByRole("button", { name: "Tomorrow 8am" }).click();
+    if (pick) await page.getByRole("button", { name: pick, exact: true }).click();
+    await page.locator('[data-plan-field][data-heading="To"] [data-plan-chip]').filter({ hasText: "Cabin" }).click();
+    await page.getByRole("button", { name: "Plan trip" }).click();
+    // Picked by hand, the plan is asked for at once; otherwise after the planner's own wait of 4 seconds.
+    await expect.poll(() => asked.length, { timeout: pick ? 2000 : 8000 }).toBe(1);
+    expect(asked[0].starting_soc).toBe(soc);
+  });
+}

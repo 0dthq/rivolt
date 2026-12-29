@@ -17,7 +17,7 @@ import { chosenOwned, readStoredID } from "../lib/selectedVehicle";
 import { plannedEnds, plannedTripOf, rememberPlanned, routesOfDays, type PlannedTrip } from "./sendTrip";
 import type { ReplanAnswer } from "./ReplanFromHere";
 import { chargingStopCount, stopsBucket } from "./waypoints";
-import { orNoTruck } from "./noTruck";
+import { ASK_LIMIT_MS, orNoTruck } from "./noTruck";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
 import { askPlaceName, atHome } from "./places";
 import { assumedStart, usualHomeKw, type StartCharge } from "./startCharge";
@@ -189,9 +189,15 @@ export function usePlanner() {
   // The start charge as a save keeps it: typed, or assumed. "" when it is the truck's charge now, which is read again each time.
   const keptSoc = (auto: StartCharge | null) => (startingSoc.trim() === "" && auto && auto.is !== "now" ? String(auto.soc) : startingSoc);
   const formSoc = keptSoc(autoStart);
-  // What a plan is made with: a Plan pressed before the home charges are in waits for them. Without them it starts at the charge now.
+  // What a plan is made with: a Plan pressed before the home charges are in waits for them, only where they can raise the start charge, and
+  // no longer than the planner waits elsewhere (noTruck.ts). Without them it starts at the charge now.
   const startForPlan = async () => {
-    const auto = fromHome && hoursUntil > 0 && !demo ? startWith(await qcEarly.ensureQueryData(homeCharges).catch(() => undefined)) : autoStart;
+    let auto = autoStart;
+    if (startingSoc.trim() === "" && fromHome && hoursUntil > 0 && !demo && liveSoc != null && chargeLimit != null && chargeLimit > liveSoc && firstVehicle?.pack_kwh) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<undefined>((done) => { timer = setTimeout(done, ASK_LIMIT_MS); });
+      auto = startWith(await Promise.race([qcEarly.ensureQueryData(homeCharges).catch(() => undefined), late]).finally(() => clearTimeout(timer)));
+    }
     return { soc: startingSoc.trim() !== "" ? Number(startingSoc) : auto?.soc, kept: keptSoc(auto) };
   };
   // What each plan was made with, for saving it: the assumption can move on while the plan stays on screen.
