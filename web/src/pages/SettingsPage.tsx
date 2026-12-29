@@ -50,6 +50,7 @@ import { PrimaryVehicleCard } from "../components/PrimaryVehicleCard";
 import { DeleteHistoryCard } from "../components/DeleteHistoryCard";
 import { RivianReceiptsCard } from "../components/RivianReceiptsCard";
 import { SignOutButton } from "../components/SignOutButton";
+import { AccountAvatar } from "../components/AccountAvatar";
 import { track } from "../lib/track";
 import { originOf, useThemeChoice, useThemeLocked, type ThemeChoice } from "../lib/theme";
 import { useImpersonationTarget } from "../lib/impersonation";
@@ -65,7 +66,7 @@ import {
   type TemperatureUnit,
 } from "../lib/preferences";
 
-type TabId = "account" | "security" | "vehicle" | "charging" | "planner" | "notifications" | "data";
+type TabId = "account" | "security" | "vehicle" | "charging" | "planner" | "notifications" | "app" | "data";
 
 // Which tab "owns" a given section anchor id — used so a deep link
 // like /settings#rivian still auto-selects the right tab on mount.
@@ -77,11 +78,11 @@ const HASH_TO_TAB: Record<string, TabId> = {
   rivian: "account",
   "import-history": "data",
   imports: "data",
-  "ai-features": "account",
-  "r2-arrival": "account",
+  "ai-features": "data",
+  "r2-arrival": "notifications",
   plan: "account",
-  "ambient-temp": "account",
-  receipts: "account",
+  "ambient-temp": "vehicle",
+  receipts: "charging",
   security: "security",
   passkeys: "security",
   apple: "security",
@@ -130,6 +131,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "charging", label: "Charging" },
   { id: "planner", label: "Trip planner" },
   { id: "notifications", label: "Notifications" },
+  { id: "app", label: "App" },
   { id: "data", label: "Data" },
 ];
 
@@ -240,21 +242,14 @@ function SettingsPageInner() {
 
       {tab === "account" && (
         <>
-          <PlanCard />
-          <ServiceNoticesCard />
+          {/* Who is signed in and how the Rivian connection is doing, then the connection itself, the plan and the notices. Everything
+              else that used to sit here is in the group where one looks for it: Vehicle, Charging, Notifications, App, Data. */}
+          <AccountIdentityCard />
           <Card title="Rivian account" id="rivian">
             <RivianAccountPanel v2={signupV2} />
           </Card>
-          <R2ArrivalControl where="settings" />
-          <RivianReceiptsCard />
-          <AIFeaturesCard />
-          <AmbientTempCard />
-          <AppearanceCard />
-          <IosAppCard />
-          {/* The tab-bar shell's header has no Sign out; it lives here. */}
-          <Card title="Rivolt account">
-            <SignOutButton label="Sign out of Rivolt" solid />
-          </Card>
+          <PlanCard />
+          <ServiceNoticesCard />
         </>
       )}
 
@@ -277,12 +272,13 @@ function SettingsPageInner() {
           <Card title="Lease" id="lease">
             <LeasePanel />
           </Card>
-          <Card title="Display" id="display">
-            <DisplayPreferences />
-          </Card>
           <Card title="Home location" id="home">
             <HomeLocationPanel />
           </Card>
+          <Card title="Units" id="display">
+            <DisplayPreferences />
+          </Card>
+          <AmbientTempCard />
         </>
       )}
 
@@ -295,6 +291,7 @@ function SettingsPageInner() {
             <OffpeakPanel />
           </Card>
           {networksCard}
+          <RivianReceiptsCard />
         </>
       )}
 
@@ -320,6 +317,14 @@ function SettingsPageInner() {
           <WeeklyRecapCard />
           <TripRecapCard />
           <OnboardingEmailCard />
+          <R2ArrivalControl where="settings" />
+        </>
+      )}
+
+      {tab === "app" && (
+        <>
+          <AppearanceCard />
+          <IosAppCard />
         </>
       )}
 
@@ -335,6 +340,7 @@ function SettingsPageInner() {
           <Card title="Import ElectraFi CSV" id="import">
             <ImportPanel />
           </Card>
+          <AIFeaturesCard />
           <DeleteHistoryCard />
           <Card title="Danger zone" id="danger">
             <DangerZonePanel />
@@ -346,6 +352,48 @@ function SettingsPageInner() {
 }
 
 // previewReason: why last month's email would not be sent, in plain words.
+// The first card of Settings: who is signed in (the same circle as the header's button) and, in one line, how the Rivian connection is
+// doing. Sign out sits here, beside the name it signs out. The line reads the same status the Rivian account card below works with.
+export function rivianLine(r?: { enabled?: boolean; authenticated?: boolean; mfa_pending?: boolean; needs_reauth?: boolean; paused?: boolean; email?: string; session_days_left?: number }): {
+  tone: "ok" | "warn" | "off";
+  text: string;
+} | null {
+  if (!r || r.enabled === false) return null;
+  if (r.paused) return { tone: "warn", text: "Rivian connection paused by Rivolt" };
+  if (r.mfa_pending) return { tone: "warn", text: "Rivian is waiting for your verification code" };
+  if (r.needs_reauth) return { tone: "warn", text: "Rivian sign-in expired. Reconnect to keep recording" };
+  if (!r.authenticated) return { tone: "off", text: "Rivian is not connected" };
+  const days = r.session_days_left;
+  const left = days == null ? "" : days <= 0 ? " · sign-in ends today" : ` · sign-in lasts ${days} more ${days === 1 ? "day" : "days"}`;
+  return { tone: days != null && days <= 7 ? "warn" : "ok", text: `Rivian connected${left}` };
+}
+
+function AccountIdentityCard() {
+  const me = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 });
+  const status = useQuery({ queryKey: ["rivian", "status"], queryFn: () => backend.rivianStatus() });
+  const line = rivianLine(status.data);
+  const dot = line?.tone === "ok" ? "bg-emerald-400" : line?.tone === "warn" ? "bg-amber-400" : "bg-neutral-500";
+  return (
+    <Card id="you">
+      <div data-account-identity className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <AccountAvatar name={me.data?.username} size={48} />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-base font-semibold text-neutral-100">{me.data?.username ?? "\u00a0"}</div>
+          <div className="mt-0.5 flex min-h-5 items-center gap-2 text-sm text-neutral-400">
+            {line && (
+              <>
+                <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
+                <span>{line.text}</span>
+              </>
+            )}
+          </div>
+        </div>
+        <SignOutButton label="Sign out" />
+      </div>
+    </Card>
+  );
+}
+
 function previewReason(reason?: string): string {
   switch (reason) {
     case "not_opted_in":
