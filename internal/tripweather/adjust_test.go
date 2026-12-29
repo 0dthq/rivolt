@@ -142,6 +142,8 @@ func TestAdjust(t *testing.T) {
 		{"a place with no figures: the leg runs on", []Waypoint{start(80), {}, end(30)}, []*weather.Snapshot{cold, cold}, []float64{0, 80 - 50*c}, false},
 		{"no departure figure where it did not charge", []Waypoint{start(80), {ArrivalSoC: 55}, end(30)}, []*weather.Snapshot{cold, cold}, []float64{80 - 25*c, 80 - 50*c}, false},
 		{"no departure figure at a charge: what was lost stays lost", []Waypoint{start(80), {ArrivalSoC: 30}, end(50)}, []*weather.Snapshot{cold, cold}, []float64{80 - 50*c, 50 - 50*(c-1)}, false},
+		{"a rise too small to be a charge changes nothing", []Waypoint{start(80), charge(55, 55.2), end(30)}, []*weather.Snapshot{cold, cold}, []float64{80 - 25*c, 80 - 25*c - 25.2*c}, false},
+		{"no arrival figure at a charge: that leg cannot be read", []Waypoint{start(80), charge(30, 70), {DepartureSoC: 65}, end(40)}, []*weather.Snapshot{cold, cold, cold}, []float64{80 - 50*c, 0, 65 - 25*c}, false},
 		{"no departure figure at the start", []Waypoint{{}, end(30)}, []*weather.Snapshot{cold}, []float64{80 - 50*c}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

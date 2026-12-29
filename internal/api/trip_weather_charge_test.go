@@ -25,3 +25,24 @@ func TestTripWeatherAdjustment_AfterACharge(t *testing.T) {
 		t.Errorf("final %.2f below=%v, want %.2f below the 40%% target", adj.FinalArrivalSoC, adj.BelowTarget, want)
 	}
 }
+
+// A leg the corrected charge does not cover is served as unreachable, which the web and the app already warn about, on a copy.
+func TestTripWeatherAdjustment_StrandedIsUnreachable(t *testing.T) {
+	plan := &rivian.TripPlan{Routes: []rivian.TripRoute{{DestinationReached: true, ArrivalSoC: 20, Waypoints: []rivian.PlannedWaypoint{
+		{WaypointType: "origin", DepartureSoC: 90},
+		{ArrivalSoC: 15, DepartureSoC: 65},
+		{WaypointType: "destination", ArrivalSoC: 20},
+	}}}}
+	adj := computeTripWeatherAdjustment(context.Background(), plan, 90, 10, nil, nil, 1.224, nil, false)
+	if adj == nil || !adj.stranded || adj.FinalArrivalSoC != 0 || !adj.BelowTarget {
+		t.Fatalf("adjustment = %+v, want stranded", adj)
+	}
+	out := unreachable(plan)
+	rt := out.Routes[0]
+	if rt.DestinationReached || rt.ArrivalSoC != 0 || rt.Waypoints[2].ArrivalSoC != 0 {
+		t.Errorf("served route = %+v", rt)
+	}
+	if !plan.Routes[0].DestinationReached || plan.Routes[0].Waypoints[2].ArrivalSoC != 20 {
+		t.Error("the planner's own plan was changed")
+	}
+}

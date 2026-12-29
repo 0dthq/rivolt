@@ -42,6 +42,8 @@ type Adjustment struct {
 	// below TargetArrivalSoCPercent. Caller renders the warning chip
 	// based on this single boolean — keeps the SPA decision local.
 	BelowTarget bool
+	// Stranded is true when the corrected charge does not cover some leg.
+	Stranded bool
 	// FinalArrivalSoC is a convenience alias for the last entry of
 	// AdjustedArrivalSoC so callers don't have to index.
 	FinalArrivalSoC float64
@@ -110,6 +112,10 @@ type Waypoint struct {
 	DepartureSoC float64
 }
 
+// chargeSoC is the rise at a place, in percent, from which it counts as a
+// charge; less is a figure's noise.
+const chargeSoC = 0.5
+
 // Adjust drives the plan again with each leg's energy scaled. waypoints are the
 // plan's places in order, the origin first; len(legs) must be one less, leg i
 // ending at waypoint i+1.
@@ -153,6 +159,12 @@ func Adjust(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrival
 		if stranded || (!last && w.ArrivalSoC <= 0 && w.DepartureSoC <= 0) {
 			continue
 		}
+		// No arrival figure where the truck leaves with one: this leg cannot be
+		// read. What was already lost stays lost.
+		if !last && w.ArrivalSoC <= 0 {
+			left, have = w.DepartureSoC, math.Max(0, w.DepartureSoC-math.Max(0, left-have))
+			continue
+		}
 		var arrive float64
 		if used := left - w.ArrivalSoC; used >= 0 {
 			arrive = have - used*mult
@@ -169,13 +181,14 @@ func Adjust(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrival
 		switch {
 		case w.DepartureSoC <= 0: // no departure figure: take it as no charge
 			left, have = w.ArrivalSoC, arrive
-		case w.DepartureSoC > w.ArrivalSoC:
+		case w.DepartureSoC > w.ArrivalSoC+chargeSoC:
 			left, have = w.DepartureSoC, math.Max(w.DepartureSoC, arrive)
 		default:
-			left, have = w.DepartureSoC, math.Max(0, arrive-(w.ArrivalSoC-w.DepartureSoC))
+			left, have = w.DepartureSoC, math.Max(0, arrive-math.Max(0, w.ArrivalSoC-w.DepartureSoC))
 		}
 	}
 	out.FinalArrivalSoC = out.AdjustedArrivalSoC[len(out.AdjustedArrivalSoC)-1]
+	out.Stranded = stranded
 	out.BelowTarget = stranded || out.FinalArrivalSoC < targetArrivalSoC
 	return out
 }

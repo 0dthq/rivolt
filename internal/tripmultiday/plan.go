@@ -336,7 +336,8 @@ func Plan(ctx context.Context, p Planner, req Request) (*Response, error) {
 					break
 				}
 				a2, ok2 := req.AdjustArrival(ctx, i+1, p2, soc, target)
-				if !ok2 {
+				// A re-plan is kept only if the corrected arrival is better for it.
+				if !ok2 || a2 <= adj {
 					break
 				}
 				plan, adj, in = p2, a2, in2
@@ -361,7 +362,8 @@ func Plan(ctx context.Context, p Planner, req Request) (*Response, error) {
 					next := req.Days[i+1].DepartAt
 					return next != nil && arrivalOf(rt, depart).After(*next)
 				}
-				if err == nil && p2 != nil && len(p2.Routes) > 0 && p2.Routes[0].DestinationReached && p2.Routes[0].ArrivalSoC > raw && !late(p2.Routes[0]) {
+				if err == nil && p2 != nil && len(p2.Routes) > 0 && p2.Routes[0].DestinationReached && p2.Routes[0].ArrivalSoC > raw && !late(p2.Routes[0]) &&
+					betterCorrected(ctx, req, i+1, p2, soc, target, adj, adjOK) {
 					// The planner judged this plan by the raised reserve: judge it by the day's own. A copy, because the plan may be a cached one.
 					kept := *p2
 					kept.SoCBelowLimit = p2.SoCBelowLimit && (plan.SoCBelowLimit || p2.Routes[0].ArrivalSoC < wantReserve(target))
@@ -588,6 +590,16 @@ func OvernightSoC(arrSoC, hours float64, l2kw *float64, packKWh, capPct float64)
 
 // chargesOvernight: no power given is a Level 2 charger (DefaultL2KW), 0 is a night with none.
 func chargesOvernight(ov *Overnight) bool { return ov == nil || ov.L2KW == nil || *ov.L2KW > 0 }
+
+// betterCorrected says whether a re-plan's corrected arrival is above the
+// kept plan's. With no correction there is nothing to compare.
+func betterCorrected(ctx context.Context, req Request, day int, plan *rivian.TripPlan, soc float64, target *float64, have float64, haveOK bool) bool {
+	if req.AdjustArrival == nil || !haveOK {
+		return true
+	}
+	a, ok := req.AdjustArrival(ctx, day, plan, soc, target)
+	return ok && a > have
+}
 
 func wantReserve(target *float64) float64 {
 	if target != nil {
