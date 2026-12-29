@@ -162,6 +162,8 @@ var routeClasses = map[string]windowClass{
 	"POST /api/public/trips/share":                {"exempt", "public: serves a frozen plan copy for a token, no account and no history"},
 	"POST /api/trips/saved":                       {"exempt", "saved trips are capped by count, not by date: a free account at the cap gets 402 pro_required (handler-level)"},
 	"PUT /api/trips/saved/{id}":                   {"exempt", "saved trips are capped by count, not by date: a trip past the free cap is read-only, 402 pro_required (handler-level)"},
+	"GET /api/trips/saved/{id}/versions":          {"exempt", "names and dates of what the caller's own saved trip held before; a plan, not history"},
+	"POST /api/trips/saved/{id}/restore":          {"exempt", "as PUT: a trip past the free cap is read-only, 402 pro_required (handler-level)"},
 	"DELETE /api/trips/saved/{id}":                {"exempt", always + ": deleting the user's own trip"},
 	"POST /api/trips/plan":                        {"exempt", "the single-day planner is free"},
 	"POST /api/trips/zones":                       {"exempt", "the time zone at points in the request: an offline lookup, reads and stores nothing"},

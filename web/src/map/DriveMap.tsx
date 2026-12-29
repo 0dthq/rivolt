@@ -10,6 +10,7 @@ import { appMapFlavor, onAppMapFlavor } from "../lib/mapTheme";
 import { loadMapLibre } from "./loader";
 import { webglAvailable } from "./webgl";
 import { styleFor } from "./base";
+import { followContextLoss } from "./contextLoss";
 import { MapUnavailable, TILES_UNAVAILABLE_TEXT } from "./Unavailable";
 import { BASEMAP_ATTRIBUTION, type MapFlavor } from "./style";
 import { boundsOf, firstLabelLayer, gapProgress, setDriveGradient, setDriveRoute, type LatLng } from "./route";
@@ -140,7 +141,7 @@ export function DriveMap({
         el.setAttribute("data-flavor", f);
         styleReady = false;
         picker.refresh(f);
-        map.setStyle(styleFor(f));
+        if (!context.lost) map.setStyle(styleFor(f));
       };
       // ---- the colour modes: which the drive supports, the active one, and the gradient it paints
       const samples: Sample[] = valid.map((p) => ({ lat: p.lat, lon: p.lon, t: p.t, s: p.s, alt: p.alt, soc: p.soc, odo: p.odo }));
@@ -250,7 +251,8 @@ export function DriveMap({
       };
       const drawn = watchDrawn(map, el, "rivolt-track-main");
       cleanups.push(drawn.stop);
-      map.on("style.load", () => { styleReady = true; draw(); });
+      const context = followContextLoss(map, () => flavor, () => { styleReady = false; });
+      map.on("style.load", () => { if (context.lost) return; styleReady = true; draw(); });
 
       if (!hasSpread && latlngs.length > 0) map.jumpTo({ center: [latlngs[0][1], latlngs[0][0]], zoom: 16 });
 
@@ -326,7 +328,7 @@ export function DriveMap({
       }
 
       // The container may be sized after mount (a freshly revealed card): resize and refit whenever it changes.
-      const ro = new ResizeObserver(() => { if (!alive || mapRef.current !== map) return; map.resize(); fit(); });
+      const ro = new ResizeObserver(() => { if (!alive || mapRef.current !== map || context.lost) return; map.resize(); fit(); });
       ro.observe(el);
       cleanups.push(() => ro.disconnect());
       map.once("load", fit);

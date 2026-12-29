@@ -85,6 +85,39 @@ func eachSavedTrip(ctx context.Context, d *sql.DB, uid uuid.UUID, fn func(savedT
 	return rows.Err()
 }
 
+// savedTripVersionRow is an earlier version of a saved trip in the export. Without its plan and advice: the export is held in memory whole, and
+// every trip can have trips.KeptVersions of them. The backup file has none of this: restoring one does not bring earlier versions back.
+type savedTripVersionRow struct {
+	Trip       string          `json:"trip"` // the trip's name now
+	Name       string          `json:"name"`
+	Inputs     json.RawMessage `json:"inputs"`
+	SavedAt    time.Time       `json:"saved_at"`
+	ReplacedAt time.Time       `json:"replaced_at"`
+}
+
+func eachSavedTripVersion(ctx context.Context, d *sql.DB, uid uuid.UUID, fn func(savedTripVersionRow) error) error {
+	rows, err := d.QueryContext(ctx, `
+		SELECT t.name, v.name, v.inputs, v.saved_at, v.replaced_at
+		  FROM saved_trip_versions v JOIN saved_trips t ON t.id = v.trip_id AND t.user_id = v.user_id
+		 WHERE v.user_id = $1 ORDER BY t.name, v.replaced_at, v.id`, uid)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var r savedTripVersionRow
+		var in []byte
+		if err := rows.Scan(&r.Trip, &r.Name, &in, &r.SavedAt, &r.ReplacedAt); err != nil {
+			return err
+		}
+		r.Inputs, r.SavedAt, r.ReplacedAt = nullJSON(in), r.SavedAt.UTC(), r.ReplacedAt.UTC()
+		if err := fn(r); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
 func eachDriveRecap(ctx context.Context, d *sql.DB, uid uuid.UUID, fn func(driveRecapRow) error) error {
 	rows, err := d.QueryContext(ctx, `SELECT drive_id, model, recap, input_tokens, output_tokens, generated_at FROM drive_recaps WHERE user_id = $1 ORDER BY drive_id`, uid)
 	if err != nil {
@@ -166,18 +199,16 @@ func jsonOrDefault(b json.RawMessage, def string) []byte {
 func upsertSavedTrip(ctx context.Context, d *sql.DB, uid uuid.UUID, r savedTripRow) error {
 	plan, adv := []byte(nil), []byte(nil)
 	if len(r.Plan) > 0 && string(r.Plan) != "null" {
-		plan = trips.WithoutOwnCharges(sanitizeRestoredJSON(r.Plan))
+		plan = sanitizeRestoredJSON(r.Plan)
 	}
 	if len(r.Advice) > 0 && string(r.Advice) != "null" {
 		adv = sanitizeRestoredJSON(r.Advice)
 	}
-	_, err := d.ExecContext(ctx, `
-		INSERT INTO saved_trips (user_id, name, inputs, plan, advice, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7)
-		ON CONFLICT (user_id, name) DO UPDATE SET inputs = EXCLUDED.inputs, plan = EXCLUDED.plan,
-		       advice = EXCLUDED.advice, created_at = EXCLUDED.created_at, updated_at = EXCLUDED.updated_at`,
-		uid, r.Name, jsonOrDefault(r.Inputs, "{}"), plan, adv, r.CreatedAt, r.UpdatedAt)
-	return err
+	store, err := trips.OpenStore(d, uid)
+	if err != nil {
+		return err
+	}
+	return store.PutFromBackup(ctx, r.Name, []byte(jsonOrDefault(r.Inputs, "{}")), plan, adv, r.CreatedAt, r.UpdatedAt)
 }
 
 func upsertDriveRecap(ctx context.Context, d *sql.DB, uid uuid.UUID, r driveRecapRow) error {
