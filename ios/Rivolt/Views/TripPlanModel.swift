@@ -98,6 +98,8 @@ final class TripPlanModel {
     /// "R1T": the truck's model, which the trip receipt names (never the nickname).
     private(set) var vehicleModel: String?
     private var vehicleYear: Int?
+    /// How many trucks the person has.
+    private var trucks = 0
     /// "Send to truck" for the trip on screen.
     let sending = SendTripModel()
     /// The truck's charge and pack right now, when known.
@@ -269,7 +271,7 @@ final class TripPlanModel {
         if let takenOut { next.takenOut = takenOut }
         if let kept { next.kept = kept }
         // From where another truck was, it stays that truck's trip.
-        if next.origin != nil { next.truck = vehicleID }
+        if next.origin != nil { next.plan(for: vehicleID) }
         // Planned from now: a departure that has passed is not this plan's.
         if let d = before, d.at <= Date() { next.departure = nil }
         pending = (asked, next.vias)
@@ -317,12 +319,16 @@ final class TripPlanModel {
     var cantSend: String? {
         guard plan != nil, plan?.simulated != true, let vehicleID, sending.allowedFor == vehicleID else { return nil }
         if forAnotherTruck { return SendTripLogic.otherTruck }
+        if forAnyTruck { return SendTripLogic.anyTruck }
         guard settingsUnread, needsAdapter, shown.made?.hasAdapter == nil else { return nil }
         return SendTripLogic.adapterUnknown
     }
 
     /// The plan on screen was made for a truck that is no longer the one picked: its charge, and maybe its start, are not this one's.
     private var forAnotherTruck: Bool { shown.inputs?.truck.map { $0 != vehicleID } ?? false }
+
+    /// The plan on screen was made without naming a truck, and the person has more than one: its charge may be another's.
+    private var forAnyTruck: Bool { trucks > 1 && shown.inputs?.anyTruck == true }
 
     private var needsAdapter: Bool { PlannerDefaultsForm.askAdapter(modelYears: [vehicleYear]) }
 
@@ -339,7 +345,7 @@ final class TripPlanModel {
     }
 
     private func sendable(_ stops: [TripToSend.Stop], _ made: PlannedTrip) -> TripToSend? {
-        guard let vehicleID, sending.allowedFor == vehicleID, !forAnotherTruck else { return nil }
+        guard let vehicleID, sending.allowedFor == vehicleID, !forAnotherTruck, !forAnyTruck else { return nil }
         // Not known whether the person has one: no button, as it would go out as "none" (`cantSend`).
         if needsAdapter, made.hasAdapter == nil, settingsNow == nil { return nil }
         return SendTripLogic.trip(stops, from: made, hasAdapter: settingsNow?.hasAdapter, needsAdapter: needsAdapter)
@@ -701,6 +707,7 @@ final class TripPlanModel {
             truckStart = nil
             sending.clear()
         }
+        trucks = vehicles.count
         vehicleID = v.id
         vehicleName = v.name
         vehicleModel = v.model
@@ -826,7 +833,7 @@ final class TripPlanModel {
             start = (s.lat, s.lon)
         }
         next.start = .init(lat: start.lat, lon: start.lon)
-        next.truck = vehicleID
+        next.plan(for: vehicleID)
         if let tapped {
             let found = await zone(at: start, source: source)
             guard asked == turn else { return }
@@ -901,7 +908,7 @@ final class TripPlanModel {
         // As the one-day plan: a trip planned again from now does not go back to the departure that passed.
         let leave = before.flatMap { $0.at == next.leaving ? $0 : nil }
         next.departure = leave
-        if next.origin != nil { next.truck = vehicleID }
+        if next.origin != nil { next.plan(for: vehicleID) }
         let body = TripPlanLogic.multidayRequest(
             vehicleID: vehicleID, startingSoc: next.soc, packKwh: packKwh, startAt: next.leaving,
             startLocal: leave?.local,

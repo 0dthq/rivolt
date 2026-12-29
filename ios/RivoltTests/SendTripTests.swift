@@ -268,6 +268,23 @@ final class SendTripTests: XCTestCase {
         XCTAssertEqual(s.sent.map(\.vehicle), [trucks[0].id])
     }
 
+    func testAPlanMadeBeforeTheTrucksWereLoadedIsPlannedAgainWhenThereAreMore() async throws {
+        let trucks = try Fixture.decode([Vehicle].self, "vehicles")
+        for (list, sendable) in [(trucks, false), ([trucks[0]], true)] {
+            let m = TripPlanModel(), planner = Trips(plans: true), s = Source()
+            m.origin = PlaceMatch(name: "Town", latitude: 40, longitude: -105, admin1: nil, country: nil)
+            m.destination = PlaceMatch(name: "Lake", latitude: 41, longitude: -95, admin1: nil, country: nil)
+            await m.plan(source: planner)
+            await m.loadTruck(source: planner, vehicles: list)
+            await m.checkSending(source: s)
+            XCTAssertEqual(m.tripToSend() != nil, sendable)
+            XCTAssertEqual(m.cantSend, sendable ? nil : SendTripLogic.anyTruck)
+            await m.plan(source: planner)
+            XCTAssertNotNil(m.tripToSend(), "planned again, for the truck on screen")
+            XCTAssertNil(m.cantSend)
+        }
+    }
+
     func testMoreThanTheServerTakesIsNeverSent() async {
         let s = Source(), m = SendTripModel()
         var long = trip

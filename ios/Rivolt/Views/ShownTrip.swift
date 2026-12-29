@@ -13,6 +13,8 @@ struct TripInputs: Equatable {
     var start: Point?
     /// The truck (its id) it was planned for; nil for a trip as it was saved. Not saved with it.
     var truck: String?
+    /// Planned without naming a truck, because the list could not be loaded: the server took one of the person's.
+    var anyTruck = false
     var destination: PlaceMatch
     /// The charge the person typed; nil: the truck's own.
     var soc: Double?
@@ -28,6 +30,11 @@ struct TripInputs: Equatable {
     var takenOut: Set<Int> = []
     /// The saved inputs, whole. What this app has no control for is planned with and saved again from here.
     var kept: [String: JSONValue] = [:]
+
+    mutating func plan(for truck: String?) {
+        self.truck = truck
+        anyTruck = truck == nil
+    }
 
     var end: Point { Point(lat: destination.latitude, lon: destination.longitude) }
 }

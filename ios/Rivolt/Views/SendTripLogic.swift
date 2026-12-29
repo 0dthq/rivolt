@@ -161,6 +161,8 @@ enum SendTripLogic {
 
     static let otherTruck = "This trip was planned for another truck. Plan it again to send it to this one."
 
+    static let anyTruck = "Your trucks couldn't be loaded when this was planned. Plan again to send it to your truck."
+
     /// Said again before each next send, until one has gone through.
     static let earlierUnclear = "An earlier send got no clear answer. Check the truck's screen first."
 
