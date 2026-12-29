@@ -54,6 +54,10 @@ type wholeTripAPI struct {
 	// known; "" when there is no name. Both are for the share card only.
 	area    tripshare.AreaNamer
 	charger func(lat, lon float64, network string) string
+	// stop is that charger as the share card writes it: its town, then its network.
+	stop func(lat, lon float64, network string) string
+	// typed are the networks (lower case) the caller typed while naming chargers: theirs, so never printed on a share card. nil = none.
+	typed func(ctx context.Context, uid uuid.UUID) (map[string]bool, error)
 }
 
 type planDayKey struct {
@@ -94,14 +98,28 @@ func newWholeTripAPI(d Deps, la ledgerAPI) *wholeTripAPI {
 			return n
 		}
 	}
-	if d.ChargersArchive != nil {
-		a.charger = func(lat, lon float64, network string) string {
-			near, err := d.ChargersArchive.Within(lat, lon, chargerNameM, chargers.FilterDCFC)
-			if err != nil {
-				return ""
+	if d.Charges != nil {
+		a.typed = func(ctx context.Context, uid uuid.UUID) (map[string]bool, error) {
+			own, err := d.Charges.For(uid).OwnChargers(ctx)
+			out := map[string]bool{}
+			for _, o := range own {
+				if o.Network != "" {
+					out[strings.ToLower(o.Network)] = true
+				}
 			}
-			return stationName(near, network)
+			return out, err
 		}
+	}
+	if d.ChargersArchive != nil {
+		near := func(lat, lon float64, network string) *chargers.NearPOI {
+			at, err := d.ChargersArchive.Within(lat, lon, chargerNameM, chargers.FilterDCFC)
+			if err != nil {
+				return nil
+			}
+			return stationOf(at, network)
+		}
+		a.charger = func(lat, lon float64, network string) string { return stationName(near(lat, lon, network)) }
+		a.stop = func(lat, lon float64, network string) string { return cardStopName(near(lat, lon, network)) }
 	}
 	if d.Trips != nil {
 		a.saved = func(ctx context.Context, uid uuid.UUID) ([]trips.SavedTrip, error) { return d.Trips.For(uid).List(ctx) }

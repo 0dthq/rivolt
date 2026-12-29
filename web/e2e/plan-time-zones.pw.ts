@@ -64,9 +64,9 @@ const arriveCell = (page: Page) =>
 
 // What each viewer reads: start, stop, end.
 const VIEWERS = [
-  { zone: "America/Chicago", start: "09:00 AM CST", stop: "12:00 PM CST", out: "12:25 PM CST", end: "03:40 PM PST" },
-  { zone: "America/New_York", start: "10:00 AM EST", stop: "01:00 PM EST", out: "01:25 PM EST", end: "03:40 PM PST" },
-  { zone: "America/Los_Angeles", start: "07:00 AM", stop: "10:00 AM", out: "10:25 AM", end: "03:40 PM" },
+  { zone: "America/Chicago", start: "9:00 AM CST", stop: "12:00 PM CST", out: "12:25 PM CST", end: "3:40 PM PST" },
+  { zone: "America/New_York", start: "10:00 AM EST", stop: "1:00 PM EST", out: "1:25 PM EST", end: "3:40 PM PST" },
+  { zone: "America/Los_Angeles", start: "7:00 AM", stop: "10:00 AM", out: "10:25 AM", end: "3:40 PM" },
 ] as const;
 
 for (const v of VIEWERS) {
@@ -76,10 +76,12 @@ for (const v of VIEWERS) {
       await page.getByRole("button", { name: "Plan trip" }).click();
       const rows = page.locator("[data-plan-timeline] li");
       await expect(rows.first()).toContainText(`${v.start} depart`);
-      await expect(rows.nth(1)).toContainText(v.stop);
-      await expect(rows.last()).toContainText(`${v.end} arrive`);
+      const stop = page.locator("[data-plan-timeline] li[data-kind='stop']");
+      await expect(stop).toContainText(v.stop);
+      // The list names no zone at the end: it says where the clock changes.
+      await expect(rows.last()).toContainText(`${v.end.replace(" PST", "")} arrive`);
       await expect(page.locator("[data-plan-hero]")).toContainText(`Arrive${v.end}`);
-      await rows.nth(1).getByRole("button").first().click();
+      await stop.getByRole("button").first().click();
       await expect(page.locator("[data-plan-stop-detail]")).toContainText(`Leave${v.out}`);
       if (v.zone === "America/Los_Angeles") expect(await page.locator("[data-plan-contents]").innerText()).not.toMatch(/\d [AP]M [A-Z]{3}\b/);
       await page.context().close();
@@ -96,9 +98,9 @@ test("a saved trip with a hotel night reopens with each day on the clock of its 
   await expect(days.nth(1)).toContainText(/Depart 8:00\sAM\sMST at 80%.*arrive about 3:40\sPM\sPST at 24%/);
   // The day's own itinerary says the same.
   const rows = days.nth(1).locator("[data-plan-timeline] li");
-  await expect(rows.first()).toContainText("08:00 AM MST depart");
-  await expect(rows.nth(1)).toContainText("11:00 AM MST");
-  await expect(rows.last()).toContainText("03:40 PM PST arrive");
+  await expect(rows.first()).toContainText("8:00 AM MST depart");
+  await expect(days.nth(1).locator("[data-plan-timeline] li[data-kind='stop']")).toContainText("11:00 AM MST");
+  await expect(rows.last()).toContainText("3:40 PM arrive");
   await page.context().close();
 });
 
@@ -113,7 +115,7 @@ test("a saved trip from before the plan named zones stays on the viewer's clock"
 test("the arrival with its zone stays in its own column at every desktop width", async ({ browser }) => {
   const page = await opened(browser, {}, { zone: "America/Chicago" });
   await page.getByRole("button", { name: "Plan trip" }).click();
-  await expect(page.locator("[data-plan-arrive]")).toHaveText("03:40 PM PST");
+  await expect(page.locator("[data-plan-arrive]")).toHaveText("3:40 PM PST");
   for (const width of [700, 820, 1024, 1280, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     expect((await arriveCell(page)).inside, `at ${width}`).toBe(true);
@@ -125,7 +127,7 @@ for (const scheme of ["light", "dark"] as const) {
   test(`the named zones fit on a phone, one line each · ${scheme}`, async ({ browser }) => {
     const page = await opened(browser, {}, { zone: "America/Chicago", width: 393, scheme });
     await page.getByRole("button", { name: "Plan trip" }).click();
-    await expect(page.locator("[data-plan-arrive]")).toHaveText("03:40 PM PST");
+    await expect(page.locator("[data-plan-arrive]")).toHaveText("3:40 PM PST");
     await page.locator("[data-plan-sheet-handle]").click();
     expect(await arriveCell(page)).toEqual({ lines: 1, inside: true });
     await noOverflow(page);
@@ -137,7 +139,7 @@ for (const scheme of ["light", "dark"] as const) {
   test(`the zones on a desktop plan and a two-day trip, pictures · ${scheme}`, async ({ browser }) => {
     const one = await opened(browser, {}, { zone: "America/Chicago", scheme });
     await one.getByRole("button", { name: "Plan trip" }).click();
-    await expect(one.locator("[data-plan-hero]")).toContainText("03:40 PM PST");
+    await expect(one.locator("[data-plan-hero]")).toContainText("3:40 PM PST");
     await one.waitForTimeout(900);
     await one.screenshot({ path: path.join(SHOTS, `plan-zones-desktop-${scheme}.png`) });
     await one.context().close();

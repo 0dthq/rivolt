@@ -56,7 +56,17 @@ func (s *pgSource) Latest(uid uuid.UUID, rivianID string) (*rivian.State, time.T
 func (s *pgSource) Claim(ctx context.Context, uid, vehicleID uuid.UUID, newest time.Time, wheels []string) (bool, error) {
 	// One alert per (vehicle, newest-wheel time), and none while a recent alert already named every one of these wheels
 	// (a pod change restarts the in-memory clocks). A wheel that no recent alert named gets its own.
-	res, err := s.db.ExecContext(ctx, `
+	// Copies that count the same wheel from their own starts would each pass "no recent alert" at once: claims for one vehicle
+	// take turns, and each sees what the one before it committed.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('tire_low:' || $1::text, 0))`, vehicleID.String()); err != nil {
+		return false, err
+	}
+	res, err := tx.ExecContext(ctx, `
 		INSERT INTO tire_low_alerts (user_id, vehicle_id, episode_started_at, wheels)
 		SELECT $1, $2, $3, $4::text
 		 WHERE NOT EXISTS (SELECT 1 FROM tire_low_alerts
@@ -68,7 +78,13 @@ func (s *pgSource) Claim(ctx context.Context, uid, vehicleID uuid.UUID, newest t
 		return false, err
 	}
 	n, err := res.RowsAffected()
-	return n == 1, err
+	if err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return n == 1, nil
 }
 
 func (s *pgSource) Prune(ctx context.Context, before time.Time) (int64, error) {

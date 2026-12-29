@@ -26,3 +26,28 @@ describe("StopCard charger badge", () => {
     expect(badge).toHaveClass("inline-block", "max-w-full");
   });
 });
+
+describe("StopCard times", () => {
+  afterEach(cleanup);
+  const time = (arrive: string, leave: string) => ({ arrive, leave, driveSec: 27_600, driveM: 600_000, change: "", date: "" });
+  const stop = { ...w, WaypointType: "charger", Source: "charger", ChargeDurationSec: 1500, DistanceFromOriginMeters: 780_000 } as PlannedWaypoint;
+  const prev = { ...w, DistanceFromOriginMeters: 600_000 } as PlannedWaypoint;
+  const card = (p: Partial<Parameters<typeof StopCard>[0]>) =>
+    render(<ol><StopCard kind="stop" name="S" waypoint={stop} prev={prev} currency="USD" timeShiftMs={0} selected={false} onSelect={() => {}} showLeg {...p} /></ol>).container;
+  it("shows one time at a stop you pass through", () => {
+    const text = card({ kind: "via", name: w.Name, waypoint: w, time: time("10:00 PM", "10:00 PM") }).textContent!;
+    expect(text.match(/10:00 PM/g)).toHaveLength(1);
+  });
+  it("measures the miles over the same stretch as the drive time", () => {
+    const drive = card({ time: time("1:00 PM", "1:25 PM") }).querySelector("[data-leg-drive]")!.textContent;
+    expect(drive).toBe("7h 40m · 373 mi");
+  });
+  it("says or later once, after both times, behind a longer charge", () => {
+    const stay = card({ time: time("1:00 PM", "1:25 PM"), later: true }).querySelector("[data-stay-times]")!.textContent!;
+    expect(stay).toBe("arrive 1:00 PM → , leave 1:25 PM or later");
+  });
+  it("the stop with the longer charge is left later itself, and reached on time", () => {
+    const stay = card({ time: time("1:00 PM", "1:25 PM"), waypoint: { ...stop, ArrivalSoC: 18, DepartureSoC: 74, PlannedDepartureSoC: 62, ChargeLonger: "rain" } as PlannedWaypoint }).querySelector("[data-stay-times]")!.textContent!;
+    expect(stay).toBe("arrive 1:00 PM → , leave 1:25 PM or later");
+  });
+});

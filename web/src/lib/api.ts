@@ -524,6 +524,9 @@ export type PackHealthResponse = {
   };
 };
 
+export type ChargerChoice = { own_id?: string; name: string; network?: string; power_kw?: number };
+export type OwnCharger = { id: string; name: string; lat: number; lon: number; network?: string; max_power_kw?: number; charges: number; filled: number };
+
 export type Charge = {
   ID: string;
   VehicleID: string;
@@ -570,6 +573,18 @@ export type Charge = {
   LocationOverride?: "" | "recorded";
   // What Auto gives this charge from the current home; absent when the home or position is unknown.
   place_auto?: "home" | "away";
+  // Where Rivian's receipt says a billed session was. Only with Rivian receipts on; never for a home charger.
+  billed_vendor?: string;
+  billed_charger?: string;
+  billed_city?: string;
+  // A fast charger the person named (design key named_chargers), and whether to ask which charger this one was.
+  charger_name?: string;
+  charger_id?: string;
+  charger_ask?: boolean;
+  charger_offer?: "billed" | "network" | "failed";
+  charger_listed?: string;
+  // "Don't ask" was tapped on this charge; the page still offers to name it.
+  charger_skipped?: boolean;
   // Wall-clock seconds the session actually spent charging (charger
   // power above the idle floor), accumulated by the live recorder from
   // the same gated dt that feeds the energy integral. Distinct from
@@ -597,6 +612,9 @@ export type Charge = {
   cost_source_derived?: boolean;
   // DCFC auto-network pricing; null until dcfc_auto_network is on.
   network_state?: import("./autoNetwork").NetworkState | null;
+  // The server's verdict on a failed try: nothing added, and (no_price) nothing charged or typed for it either.
+  no_energy?: boolean;
+  no_price?: boolean;
   network_confidence?: number | null;
   network_evidence?: import("./autoNetwork").NetworkEvidence | null;
   kind?: "ac" | "dcfc";
@@ -1806,7 +1824,7 @@ export const backend = {
   chargeClusters: () =>
     api.get<ChargeCluster[]>("/api/charges/clusters"),
   drives: (limit = 50) => api.get<Drive[]>(`/api/drives?limit=${limit}`),
-  charges: (limit = 50) => api.get<Charge[]>(`/api/charges?limit=${limit}`),
+  charges: (limit = 50, vehicleId?: string) => api.get<Charge[]>(`/api/charges?limit=${limit}${vehicleId ? `&vehicle_id=${encodeURIComponent(vehicleId)}` : ""}`),
   // `allDrives` / `allCharges` pull enough history to drive the
   // overview analytics and detail-page lookups without paginating.
   // The store queries cap out at a few hundred rows so this stays cheap.
@@ -1892,6 +1910,16 @@ export const backend = {
     },
   ) =>
     api.patch<void>(`/api/charges/${encodeURIComponent(id)}/pricing`, body),
+  // Chargers the person named (design key named_chargers).
+  chargerChoices: (chargeId: string) =>
+    api.get<{ choices: ChargerChoice[]; guesses?: string[]; likely?: boolean; earlier: number }>(`/api/charges/${encodeURIComponent(chargeId)}/charger`),
+  nameCharger: (chargeId: string, body: { own_id?: string; name?: string; network?: string; fill_earlier?: boolean }) =>
+    api.put<{ charger_id: string; filled: number }>(`/api/charges/${encodeURIComponent(chargeId)}/charger`, body),
+  skipChargerQuestion: (chargeId: string) => api.post<void>(`/api/charges/${encodeURIComponent(chargeId)}/charger/skip`, {}),
+  ownChargers: (signal?: AbortSignal) => api.get<{ chargers: OwnCharger[] }>("/api/own-chargers", signal),
+  editOwnCharger: (id: string, body: { name: string; network: string }) => api.patch<void>(`/api/own-chargers/${encodeURIComponent(id)}`, body),
+  unfillOwnCharger: (id: string) => api.post<{ removed: number }>(`/api/own-chargers/${encodeURIComponent(id)}/unfill`, {}),
+  deleteOwnCharger: (id: string) => api.del<void>(`/api/own-chargers/${encodeURIComponent(id)}`),
   // Confirm the auto-detected network as is (409 if nothing to confirm).
   confirmChargePricing: (id: string) =>
     api.post<void>(`/api/charges/${encodeURIComponent(id)}/pricing/confirm`, null),
@@ -2045,9 +2073,10 @@ export const backend = {
   // user re-plan against current station / weather state.
   savedTripsList: () => api.get<SavedTrip[]>("/api/trips/saved"),
   // Read-only and cheap (no Rivian call). Null on 404 (not the user's trip).
-  savedTripActive: async (id: string): Promise<SavedTripActive | null> => {
+  // vehicleID: the truck to read, one of the user's; without it the server takes any.
+  savedTripActive: async (id: string, vehicleID?: string): Promise<SavedTripActive | null> => {
     try {
-      return await api.get<SavedTripActive>(`/api/trips/saved/${encodeURIComponent(id)}/active`);
+      return await api.get<SavedTripActive>(`/api/trips/saved/${encodeURIComponent(id)}/active${vehicleID ? `?vehicle_id=${encodeURIComponent(vehicleID)}` : ""}`);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) return null;
       throw e;
@@ -2073,7 +2102,19 @@ export const backend = {
   savedTripCreate: (body: SavedTripBody) =>
     api.post<SavedTrip>("/api/trips/saved", body),
   savedTripUpdate: (id: string, body: SavedTripBody) =>
-    api.put<SavedTrip>(`/api/trips/saved/${encodeURIComponent(id)}`, body),
+    api.put<SavedTripChanged>(`/api/trips/saved/${encodeURIComponent(id)}`, body),
+  // None on 404: not the user's trip, or a server from before there were versions.
+  savedTripVersions: async (id: string): Promise<SavedTripVersion[]> => {
+    try {
+      return await api.get<SavedTripVersion[]>(`/api/trips/saved/${encodeURIComponent(id)}/versions`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return [];
+      throw e;
+    }
+  },
+  // body.version is the trip's version as this page has it: a save made meanwhile elsewhere is not overwritten (409).
+  savedTripRestore: (id: string, body: { id: string; version: string }) =>
+    api.post<SavedTripChanged>(`/api/trips/saved/${encodeURIComponent(id)}/restore`, body),
   savedTripDelete: (id: string) =>
     api.del<void>(`/api/trips/saved/${encodeURIComponent(id)}`),
   // Shared trip links (features.trip_share). The token comes back once, from the create; the page address is /s#<token>.
@@ -2414,7 +2455,7 @@ export type AuthUser = {
   // True when this server offers passkeys to the user (absent where they are off): the Passkeys card asks nothing otherwise.
   passkeys?: boolean;
   // The Pro prompts this account turned away with "Not now" and that stay hidden now ("planner", "lapse_banner"); absent: none. A failed read lists
-  // them all. Free accounts only. Used under design key pro_entry.
+  // them all. Pro prompts: free accounts only, under design key pro_entry. "plan_offer" (Now's "Plan a trip" card): any account.
   pro_prompts_hidden?: string[];
   // The plan fields of GET /api/auth/me (Sprint 14, item 1). Absent only when the server's entitlement lookup failed: show nothing, gate nothing.
   plan?: "free" | "pro";
@@ -2734,6 +2775,8 @@ export const PLANNER_DEFAULTS = {
 export type PlannerFavorite = {
   id: string;
   label: string;
+  // The address the place was picked by, to tell two of the same name apart. Absent on places saved before.
+  address?: string;
   latitude: number;
   longitude: number;
 };
@@ -2832,9 +2875,9 @@ export type TripPlan = {
   Routes: TripRoute[];
   // From preview or sample data, not from Rivian's planner.
   simulated?: boolean;
-  // weather_adjustment is the rivolt-side post-correction. Rivian's
-  // planner doesn't know about temperature, wind, or precipitation —
-  // this annotation reapplies a per-leg energy multiplier and
+  // weather_adjustment is the rivolt-side post-correction for what the
+  // planner did not count (rain, the truck's setup; on our own sample
+  // planners all of the weather): a per-leg energy multiplier that
   // surfaces "below target SoC" when the corrected arrival is worse
   // than the user's floor. Server-omitted (and thus undefined here)
   // when the weather toggle is off or every leg's fetch failed.
@@ -2843,7 +2886,7 @@ export type TripPlan = {
   // adjustment (toggle off), without a DEM, or when any leg could not be read: never partial.
   elevation_profile?: ElevationProfile;
   // true when the trip leaves more than 30 days from now: planned from today's network and
-  // conditions, with no weather forecast (the server plans such a trip at today's date).
+  // weather, with no forecast (the server plans such a trip at today's date).
   far_future?: boolean;
   // The IANA zone at the start, and the moment the trip leaves (absent: now).
   start_tz?: string;
@@ -2881,8 +2924,12 @@ export type TripCostEstimate = {
 export type TripWeatherAdjustment = {
   adjusted_arrival_soc: number[];
   // Set when the plan reaches the destination but the corrected charge does not cover some leg: the waypoint not reached and what
-  // makes the difference.
-  unreachable?: { waypoint: number; cause: "cold" | "heat" | "headwind" | "rain" | "weather" | "setup" };
+  // makes the difference. leave_with: the charge to start with that gets it there; add_stop: more charge does not help. Neither on a trip saved before.
+  unreachable?: { waypoint: number; cause: "cold" | "heat" | "headwind" | "rain" | "snow" | "weather" | "setup"; leave_with?: number; add_stop?: boolean };
+  // The charge to start with, where the way from the start is reached with too little.
+  leave_with?: number;
+  // The truck's charge limit as last read, only where a raised charge on one of the plan's routes goes over it.
+  charge_limit_pct?: number;
   final_arrival_soc: number;
   below_target: boolean;
   target_arrival_soc: number;
@@ -2894,6 +2941,8 @@ export type TripWeatherAdjustment = {
   // chip uses to explain what's contributing.
   profile_multiplier?: number;
   profile_reasons?: string[];
+  // The planner's own figures already hold the temperature and the wind, so the multipliers don't and no text may name them as a reason.
+  planner_weather?: boolean;
   // Free accounts only (forecast radar is Pro): how many legs have rain or snow likely, of the legs the forecast could read. Names no leg.
   radar_teaser?: { wet_legs: number; legs: number };
 };
@@ -2950,8 +2999,10 @@ export type PlannedWaypoint = {
   // Set on a served plan whose figures are corrected: ArrivalSoC is the corrected one and PlannedArrivalSoC the planner's;
   // ChargeLonger names why a charge takes longer than ChargeDurationSec; NotReached: the truck does not get here.
   PlannedArrivalSoC?: number;
-  ChargeLonger?: "cold" | "heat" | "headwind" | "rain" | "weather" | "setup";
+  ChargeLonger?: "cold" | "heat" | "headwind" | "rain" | "snow" | "weather" | "setup";
   NotReached?: boolean;
+  // Set when the server raised this charge so that the next leg is covered: what the planner had it leave with. DepartureSoC is the raised one.
+  PlannedDepartureSoC?: number;
   DepartureSoC: number;
   ArrivalReachableMeters: number;
   DepartureReachableMeters: number;
@@ -3491,13 +3542,23 @@ export type SavedTrip = {
   updated_at: string;
   // On a free account, a trip past the free cap: it can be opened and deleted, not edited. Absent otherwise.
   read_only?: boolean;
+  // Names the stored content. An update that says which one it was made from is refused when another one is stored by then.
+  version?: string;
 };
+
+// An update's and a restore's answer: previous_id is the version it replaced, absent when nothing changed.
+export type SavedTripChanged = SavedTrip & { previous_id?: string };
+
+// What a saved trip held before it was changed (GET /api/trips/saved/{id}/versions), newest first.
+export type SavedTripVersion = { id: string; name: string; inputs: SavedTripInputs; plan?: { meters: number; charging_stops: number }; saved_at: string; replaced_at: string };
 
 export type SavedTripBody = {
   name: string;
   inputs: SavedTripInputs;
   plan?: TripPlan | SavedMultidayPlan;
   advice?: TripAdvice;
+  // On an update: the version of the trip it was made from.
+  version?: string;
 };
 
 // POST /api/trips/saved/{id}/receipt (design key trip_receipt). Every place is an area ("Pasadena area") or a public charger's own name; figures

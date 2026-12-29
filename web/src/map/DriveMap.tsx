@@ -328,7 +328,15 @@ export function DriveMap({
       }
 
       // The container may be sized after mount (a freshly revealed card): resize and refit whenever it changes.
-      const ro = new ResizeObserver(() => { if (!alive || mapRef.current !== map || context.lost) return; map.resize(); fit(); });
+      let resizedWhileLost = false;
+      const ro = new ResizeObserver(() => {
+        if (!alive || mapRef.current !== map) return;
+        if (context.lost) { resizedWhileLost = true; return; }
+        map.resize();
+        fit();
+      });
+      // followContextLoss listens first, so the context counts as back by now.
+      map.on("webglcontextrestored", () => { if (resizedWhileLost) { resizedWhileLost = false; map.resize(); fit(); } });
       ro.observe(el);
       cleanups.push(() => ro.disconnect());
       map.once("load", fit);

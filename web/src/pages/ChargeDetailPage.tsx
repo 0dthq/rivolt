@@ -5,6 +5,9 @@ import { ENERGY_ESTIMATED_NOTE, isEnergyEstimated } from "../lib/energyEstimated
 import { monthLabelShort } from "../lib/ledger";
 import { safeTrackerUrl } from "../lib/planCost";
 import { chargesAllQuery } from "../lib/activityLists";
+import { billedWhere } from "../lib/billedWhere";
+import { useDesignPreview } from "../lib/config";
+import { WhichCharger } from "../components/WhichCharger";
 import { DCFC_MIN_KW, fetchLedgerMonth, formatMoney, type Receipt } from "../lib/ledger";
 import { appPath, inDemo, listPath } from "../lib/demo";
 import { useId, useMemo, useState, type ReactNode } from "react";
@@ -14,6 +17,7 @@ import { ProLimitNotice } from "../components/ProLimitNotice";
 import { proLimitOf } from "../lib/proLimit";
 import { forVehicle } from "../lib/vehicleSamples";
 import { backend, type Sample, DETAIL_SAMPLE_LIMIT } from "../lib/api";
+import { chargeAddedNothing, chargeNoPrice, NO_ENERGY_TEXT } from "../lib/activityFeed";
 import { Card, ErrorBox, PageHeader, Spinner } from "../components/ui";
 import { rateBasisLabel, whyLine, type NetworkState } from "../lib/autoNetwork";
 import { LineChart } from "../components/charts";
@@ -414,6 +418,14 @@ export default function ChargeDetailPage() {
         }
       />
 
+      {billedWhere(charge) && (
+        <p data-billed-where className="-mt-3 break-words text-sm text-neutral-300">
+          {billedWhere(charge)}
+        </p>
+      )}
+
+      <WhichCharger charge={charge} />
+
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <Stat
           label="Duration"
@@ -430,7 +442,7 @@ export default function ChargeDetailPage() {
         />
         <Stat
           label="Energy"
-          value={isEnergyEstimated(charge) && charge.EnergyAddedKWh > 0 ? `~${num(charge.EnergyAddedKWh, 1, "kWh")}` : num(charge.EnergyAddedKWh, 1, "kWh")}
+          value={chargeAddedNothing(charge) ? NO_ENERGY_TEXT : isEnergyEstimated(charge) && charge.EnergyAddedKWh > 0 ? `~${num(charge.EnergyAddedKWh, 1, "kWh")}` : num(charge.EnergyAddedKWh, 1, "kWh")}
           hint={isEnergyEstimated(charge) ? ENERGY_ESTIMATED_NOTE : receiptEnergyNote(charge)}
         />
         <Stat label="Max kW" value={num(charge.MaxPowerKW, 1, "kW")} />
@@ -678,7 +690,7 @@ export default function ChargeDetailPage() {
       ) : null}
 
       {/* The public demo is read-only: no pricing edits, no delete. */}
-      {!demo && (
+      {!demo && !chargeNoPrice(charge) && (
         <PricingCard
           // Reseed the manual price fields when the server's pricing changes
           // (Change network, Confirm); useState alone would keep the old value.
@@ -803,6 +815,7 @@ function chargeCostLabel(c: import("../lib/api").Charge): string {
   if (isFreeCharge(c)) return "Free";
   // The ledger's verdict: not priced (away AC, unknown DCFC) or a legacy
   // home-rate stamp on a fast charge that Money shows as pending.
+  if (chargeNoPrice(c)) return "—";
   if (c.cost_source_effective === "home_rate_misapplied") return "Pending";
   if (c.cost_source_effective === "unknown") return "—";
   if (c.Cost > 0) return formatMoney(c.Cost, c.Currency || "USD");
@@ -819,6 +832,7 @@ function chargeCostLabel(c: import("../lib/api").Charge): string {
 export function chargeCostHint(c: import("../lib/api").Charge, readOnly = false, open = false): string | undefined {
   if (c.classification_unavailable) return "price classification unavailable right now";
   if (isFreeCharge(c)) return "marked free by you";
+  if (chargeNoPrice(c)) return undefined;
   if (c.cost_source_effective === "home_rate_misapplied") return "estimate pending · was priced at your home rate";
   // The price editor is not shown in the read-only demo.
   // An open charge can't be priced yet (the server answers 409), so it doesn't point at the form below.
@@ -992,7 +1006,7 @@ function SessionInsights({
           />
           <Row
             label="Energy added"
-            value={isEnergyEstimated(charge) && charge.EnergyAddedKWh > 0 ? `~${num(charge.EnergyAddedKWh, 2, "kWh")}` : num(charge.EnergyAddedKWh, 2, "kWh")}
+            value={chargeAddedNothing(charge) ? NO_ENERGY_TEXT : isEnergyEstimated(charge) && charge.EnergyAddedKWh > 0 ? `~${num(charge.EnergyAddedKWh, 2, "kWh")}` : num(charge.EnergyAddedKWh, 2, "kWh")}
           />
           {receiptEnergyNote(charge) ? <Row label="Energy source" value={receiptEnergyNote(charge) ?? ""} /> : null}
           <Row
@@ -1189,7 +1203,7 @@ function computeSessionInsights(
   // Cost-per-X favours the persisted Cost; falls back to the home-
   // rate estimate so legacy / un-billed sessions still surface a
   // ballpark number with the right currency code.
-  const cost = charge.Cost > 0 ? charge.Cost : charge.estimated_cost || 0;
+  const cost = chargeNoPrice(charge) ? 0 : charge.Cost > 0 ? charge.Cost : charge.estimated_cost || 0;
   const costCurrency =
     charge.Cost > 0 ? charge.Currency : charge.estimated_currency || "";
   const costPerMile =
@@ -1352,7 +1366,12 @@ function PricingCard({
   // active in Settings, prefill the member rate (e.g. $0.36 EA Pass+)
   // instead of the guest $0.48. Falls back to guest when no member tier
   // exists or the toggle is off. Fills the form only; Save applies it.
+  // With named chargers on, the network picked in "Prefill from network" is saved with the price, so the charge keeps it. Typing a rate or a
+  // total by hand drops the pick: the figure is no longer that network's.
+  const keepsName = useDesignPreview("named_chargers");
+  const [picked, setPicked] = useState("");
   const prefill = (n: import("../lib/api").ChargingNetwork) => {
+    setPicked(n.name);
     const effective =
       n.member_active && (n.member_price_per_kwh ?? 0) > 0 ? n.member_price_per_kwh! : n.price_per_kwh;
     setRate(effective.toFixed(3));
@@ -1404,6 +1423,7 @@ function PricingCard({
             cost: previewCost,
             currency: currency.trim().toUpperCase(),
             price_per_kwh: ppkNum > 0 ? ppkNum : 0,
+            ...(keepsName && picked && ppkNum > 0 && charge.EnergyAddedKWh > 0 ? { network: picked } : {}),
           });
         }}
       >
@@ -1479,7 +1499,10 @@ function PricingCard({
             min="0"
             inputMode="decimal"
             value={ppk}
-            onChange={(e) => setRate(e.target.value)}
+            onChange={(e) => {
+              setPicked("");
+              setRate(e.target.value);
+            }}
             placeholder="e.g. 0.43"
             className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-sm text-neutral-200 tabular-nums focus:border-emerald-500/60 focus:outline-hidden"
           />
@@ -1496,7 +1519,10 @@ function PricingCard({
             data-testid="total-paid"
             value={total}
             disabled={!(energy > 0)}
-            onChange={(e) => setTotalPaid(e.target.value)}
+            onChange={(e) => {
+              setPicked("");
+              setTotalPaid(e.target.value);
+            }}
             placeholder="e.g. 18.40"
             className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-sm text-neutral-200 tabular-nums focus:border-emerald-500/60 focus:outline-hidden disabled:opacity-50"
           />

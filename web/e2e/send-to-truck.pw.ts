@@ -52,7 +52,7 @@ async function changeTo(page: Page, to: string) {
   await page.getByRole("button", { name: new RegExp(to) }).first().click();
 }
 
-async function planned(page: Page, o: { on?: boolean; canSend?: boolean; answer?: object; days?: boolean; failedDay2?: boolean } = {}) {
+async function planned(page: Page, o: { on?: boolean; canSend?: boolean; answer?: object; days?: boolean; trucks?: 2; failedDay2?: boolean } = {}) {
   await stubApi(page);
   const sent: Sent[] = [];
   const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
@@ -62,7 +62,9 @@ async function planned(page: Page, o: { on?: boolean; canSend?: boolean; answer?
     sent.push(r.request().postDataJSON() as Sent);
     return r.fulfill(json(o.answer ?? { result: "sent" }));
   });
-  await page.route("**/api/vehicles/owned", (r) => r.fulfill(json({ vehicles: [{ id: "o1", rivian_vehicle_id: VEHICLE_ID, display_name: "Sample R1S", model: "R1S" }] })));
+  await page.route("**/api/vehicles/owned", (r) => r.fulfill(json({ vehicles: [{ id: "o1", rivian_vehicle_id: VEHICLE_ID, display_name: "Sample R1S", model: "R1S" }, ...(o.trucks ? [{ id: "o2", rivian_vehicle_id: "second-truck", display_name: "Sample R1T", model: "R1T" }] : [])] })));
+  // The stub knows where the first truck is; the second one is parked at home too.
+  await page.route("**/api/trips/start/second-truck", (r) => r.fulfill(json({ position: { lat: HOME.lat, lon: HOME.lon, soc: 80, at: new Date().toISOString() } })));
   await page.route("**/api/geocode*", (r) => {
     const q = new URL(r.request().url()).searchParams.get("q") ?? "";
     return r.fulfill(json([{ name: q, admin1: "US", country: "", latitude: q.startsWith("Des") ? 41.59 : 41.26, longitude: -95 }]));
@@ -77,6 +79,7 @@ async function planned(page: Page, o: { on?: boolean; canSend?: boolean; answer?
   await page.goto("/trips/plan");
   const bar = page.locator("[data-plan-bar]");
   await expect(bar.locator("[data-plan-field][data-heading='From']")).toContainText("Home"); // filled in: the truck is parked there
+  await expect(bar.getByRole("button", { name: "Clear From" })).toBeVisible(); // not just the Home chip of an empty row
   await bar.locator("[data-plan-field][data-heading='To']").getByPlaceholder(/To/).fill("Omaha");
   await page.getByRole("button", { name: /Omaha/ }).first().click();
   if (o.days) {
@@ -241,6 +244,27 @@ for (const width of [393, 1280]) test(`a trip whose days come with one route is 
   expect(await look(1)).toEqual(three);
 });
 
+test("with two trucks the trip goes to the one picked on Now", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("rivolt.selectedVehicleID", "second-truck"));
+  const to: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().includes("/api/send-to-truck/")) to.push(new URL(r.url()).pathname);
+  });
+  const planFors: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/trips/plan")) planFors.push((r.postDataJSON() as { vehicle_id: string }).vehicle_id);
+  });
+  await planned(page, { trucks: 2 });
+  await expect(page.getByRole("link", { name: "Pick another on Now" })).toBeVisible();
+  const box = page.locator("[data-send-to-truck]");
+  await box.getByRole("button", { name: "Send to truck" }).click();
+  await expect(box.getByText("Send this trip to Sample R1T?")).toBeVisible();
+  await box.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(box.getByRole("status")).toBeVisible();
+  expect(to).toEqual(["/api/send-to-truck/second-truck"]);
+  expect(planFors).toEqual(["second-truck"]);
+});
+
 // Save used to store changed places with the plan made before the change; such trips are still in people's lists.
 test("no button on an old plan that was saved with another destination", async ({ page }) => {
   await planned(page);
@@ -277,7 +301,7 @@ test("after a re-plan from here a day starts at the truck", async ({ page }) => 
     total: TOTAL,
   };
   await page.route("**/api/trips/saved", (r) => r.fulfill({ json: [{ id: "st-md", name: "Two days", inputs: { origin: HOME, destination: OMAHA, extra_stops: [DES_MOINES], overnight_flags: [true] }, plan, created_at: WHEN, updated_at: WHEN }] }));
-  await page.route("**/api/trips/saved/st-md/active", (r) => r.fulfill({ json: { version: 1, saved_trip_id: "st-md", kind: "multiday", day_count: 2, remaining_days: 2, state: "active", current_day: 1, phase: "driving", position, vias_passed: [] } }));
+  await page.route("**/api/trips/saved/st-md/active*", (r) => r.fulfill({ json: { version: 1, saved_trip_id: "st-md", kind: "multiday", day_count: 2, remaining_days: 2, state: "active", current_day: 1, phase: "driving", position, vias_passed: [] } }));
   let answer = () => {};
   const waiting = new Promise<void>((ok) => (answer = ok));
   await page.route("**/api/trips/plan-multiday", async (r) => {

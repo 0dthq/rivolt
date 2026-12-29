@@ -15,8 +15,8 @@ import (
 // "now", which the gateway query leaves out; later days keep their spacing), and
 // every time in the answer is moved forward by S again. The orchestrator, the
 // local-time "until" rules and the response all work in the dates the user
-// asked for. The plan itself reflects today's chargers and conditions; the
-// response says so with far_future.
+// asked for. The plan itself reflects today's chargers and today's weather
+// (Rivian counts that of the time it is asked for); the response says so with far_future.
 
 // farFutureAfter is how far ahead a departure may be before it is shifted;
 // it is the gateway layer's own limit (rivian.MaxDepartureAhead stays the

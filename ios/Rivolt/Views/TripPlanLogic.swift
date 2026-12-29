@@ -16,9 +16,12 @@ enum TripPlanLogic {
     /// "Arrive 3:20 PM" at the last waypoint, or nil when the plan has no times. The time is the destination's own clock (`timeZone`,
     /// the plan's `destination_tz`; the phone's when the plan names none), with the zone said ("MDT") when it is not the phone's.
     /// When the arrival is not on the day of departure it names the day: "Sat 2:45 AM", or "Oct 31, 2:45 AM" from a week out.
-    static func arrival(_ route: TripRoute, departure: Date? = nil, timeZone: TimeZone = .current, phoneZone: TimeZone = .current) -> String? {
+    /// The zone is said too when the start's clock (`startZone`) shows another time, as a day's line does.
+    static func arrival(_ route: TripRoute, departure: Date? = nil, timeZone: TimeZone = .current, phoneZone: TimeZone = .current,
+                        startZone: TimeZone? = nil) -> String? {
         guard let at = route.waypoints.last?.arrivalTimeUTC?.date else { return nil }
-        return when(at, since: departure ?? route.waypoints.first?.departureTimeUTC?.date, timeZone: timeZone, sinceZone: phoneZone, labelAgainst: phoneZone)
+        return when(at, since: departure ?? route.waypoints.first?.departureTimeUTC?.date, timeZone: timeZone, sinceZone: startZone ?? phoneZone, labelAgainst: phoneZone,
+                    named: startZone.map { $0.secondsFromGMT(for: at) != timeZone.secondsFromGMT(for: at) } ?? false)
     }
 
     /// A zone from a plan's IANA name; nil when it names none or an unknown one (the caller then keeps the phone's).
@@ -184,32 +187,37 @@ enum TripPlanLogic {
     }
 
     /// Two days, split at the stay the person picked. The charge and the truck are the server's to fill in.
-    static func multidayRequest(vehicleID: String?, startingSoc: Double?, packKwh: Double?, startAt: Date,
+    static func multidayRequest(vehicleID: String?, startingSoc: Double?, packKwh: Double?, startAt: Date, startLocal: String? = nil,
                                 origin: (lat: Double, lon: Double), destination: (lat: Double, lon: Double),
                                 stay: OvernightCandidates.Candidate, morningCharger: OvernightCandidates.FastCharger? = nil,
-                                timeZone: TimeZone = .current, target: Double = arrivalTargetPercent) -> TripMultidayRequest {
+                                vias: [PlanVia] = [], timeZone: TimeZone = .current, target: Double = arrivalTargetPercent,
+                                settings: SavedTripLogic.Settings = .init(), saved: SavedTripLogic.Night? = nil) -> TripMultidayRequest {
+        let rest = saved ?? SavedTripLogic.Night(stay)
         // A stay with no charger of its own starts the next day at a fast charger, planned as that day's first stop.
         let morning = morningCharger.flatMap { c in c.lat.flatMap { la in c.lon.map { TripPoint(lat: la, lon: $0, label: c.name, entityId: c.entityId) } } }
+        let night = nightIndex(vias, origin: origin, stay: (stay.lat, stay.lon), destination: destination)
+        let points = vias.map { TripPoint(lat: $0.lat, lon: $0.lon, label: $0.name, entityId: $0.entityID) }
+        func some(_ p: [TripPoint]) -> [TripPoint]? { p.isEmpty ? nil : p }
         return TripMultidayRequest(
-            vehicleId: vehicleID, startingSoc: startingSoc, packKwh: packKwh, startAt: rfc3339(startAt), tz: timeZone.identifier,
-            targetArrivalSocPercent: target, origin: TripPoint(lat: origin.lat, lon: origin.lon),
+            vehicleId: vehicleID, startingSoc: startingSoc, packKwh: packKwh, startAt: rfc3339(startAt), startLocal: startLocal, tz: timeZone.identifier,
+            driveMode: settings.driveMode, hasAdapter: settings.hasAdapter, routePreferences: settings.avoid, targetArrivalSocPercent: target, origin: TripPoint(lat: origin.lat, lon: origin.lon),
             days: [
-                TripDayRequest(end: TripPoint(lat: stay.lat, lon: stay.lon, label: stay.name), targetArrivalSocPct: target,
-                               overnight: .init(l2Kw: stay.l2Kw ?? 0, until: "08:00", maxSocPct: 80, name: stay.name)),
-                TripDayRequest(vias: morning.map { [$0] }, end: TripPoint(lat: destination.lat, lon: destination.lon), targetArrivalSocPct: target),
+                TripDayRequest(vias: some(Array(points[..<night])), end: TripPoint(lat: stay.lat, lon: stay.lon, label: stay.name), targetArrivalSocPct: target,
+                               overnight: .init(l2Kw: rest.l2Kw, until: rest.until, maxSocPct: rest.maxSoc, name: stay.name, hookup: rest.hookup)),
+                TripDayRequest(vias: some((morning.map { [$0] } ?? []) + points[night...]), end: TripPoint(lat: destination.lat, lon: destination.lon), targetArrivalSocPct: target),
             ],
-            maxOvernightSocPct: 80)
+            maxOvernightSocPct: rest.maxSoc)
     }
 
     /// "Leave 8:43 AM · arrive 5:10 PM at about 18%" for one day. The day leaves on the clock of `departZone` and arrives on the
     /// clock of `arriveZone` (the day's `end_tz`). When the two clocks differ both zones are named, the phone's too: "Leave 5:56 PM · arrive
     /// 5:40 PM PST" reads as an arrival before the start. When they agree, the zone is named only if it is not the phone's.
     static func dayLine(_ day: TripMultiday.Day, since: Date?, departZone: TimeZone = .current, arriveZone: TimeZone = .current,
-                        phoneZone: TimeZone = .current) -> String {
+                        phoneZone: TimeZone = .current, sinceZone: TimeZone? = nil) -> String {
         var parts: [String] = []
         let apart = day.departAt?.date != nil && day.arriveAt?.date.map { departZone.secondsFromGMT(for: $0) != arriveZone.secondsFromGMT(for: $0) } == true
         if let d = day.departAt?.date {
-            parts.append("Leave \(when(d, since: since, timeZone: departZone, sinceZone: phoneZone, labelAgainst: phoneZone, named: apart))")
+            parts.append("Leave \(when(d, since: since, timeZone: departZone, sinceZone: sinceZone ?? phoneZone, labelAgainst: phoneZone, named: apart))")
         }
         if let a = day.arriveAt?.date {
             parts.append("arrive \(when(a, since: day.departAt?.date, timeZone: arriveZone, sinceZone: departZone, labelAgainst: phoneZone, named: apart))")
@@ -254,6 +262,15 @@ enum TripPlanLogic {
         return "Drive to \(start) and charge\(to) first. This day doesn't count that drive or charge."
     }
 
+    /// What stopped a trip of several days; nil when nothing did. The server ends the days at one the truck doesn't get through, and `failedDay` is
+    /// then that day when it is the last one asked for, else the one after it. Any other failed day couldn't be planned at all.
+    static func stoppedLine(_ trip: TripMultiday) -> String? {
+        if let last = trip.days.last, last.destinationReached == false || last.plan.best.map(getsThere) == false {
+            return (trip.failedDay ?? 0) > last.index ? "Day \(last.index) doesn't get there, so the days after it are left out." : "Day \(last.index) doesn't get there."
+        }
+        return trip.failedDay.map { "Day \($0) couldn't be planned. Try another place to sleep." }
+    }
+
     /// The one-line summary under the route: how long it takes and how far.
     static func summary(_ route: TripRoute, metric: Bool) -> String {
         summary(meters: route.totalDriveDistanceMeters, driveSec: route.totalDriveDurationSec, chargeSec: route.totalChargingDurationSec, metric: metric)
@@ -282,11 +299,14 @@ enum TripPlanLogic {
                        chargeSec: routes.compactMap(\.totalChargingDurationSec).reduce(0, +), metric: metric)
     }
 
-    /// "1 charging stop", "3 charging stops", or "No charging stop needed".
+    /// The plan says the truck gets to the end of this route.
+    static func getsThere(_ route: TripRoute) -> Bool { route.destinationReached != false && (route.batteryEmptyToDestMeters ?? 0) <= 0 }
+
+    /// "1 charging stop", "3 charging stops", or "No charging stop needed"; one that doesn't get there never says none is needed.
     static func stopsTitle(_ route: TripRoute) -> String {
         let n = route.chargingStops.count
         if n == 0 && (route.totalChargingDurationSec ?? 0) > 0 { return "Charging" }
-        return n == 0 ? "No charging stop needed" : "\(n) charging \(n == 1 ? "stop" : "stops")"
+        return n == 0 ? (getsThere(route) ? "No charging stop needed" : "No charging stop") : "\(n) charging \(n == 1 ? "stop" : "stops")"
     }
 
     /// Under the stops title when there are no stops to list. A plan that charges never says the battery needs none: if its stops
@@ -295,7 +315,7 @@ enum TripPlanLogic {
         if let c = route.totalChargingDurationSec, c > 0 {
             return "This plan charges for about \(duration(c)), but its stops aren't listed here."
         }
-        return "The battery reaches the destination without charging."
+        return getsThere(route) ? "The battery reaches the destination without charging." : "The battery doesn't reach the destination, and this plan has no stop to charge at."
     }
 
     /// "200 kW · 25 min · 31% to 72%", leaving out what the plan did not say.
@@ -348,7 +368,7 @@ enum TripPlanLogic {
 
     /// What to say when the battery would not reach the destination; nil when it does (or the plan does not say).
     static func shortfall(_ route: TripRoute, metric: Bool) -> String? {
-        guard route.destinationReached == false || (route.batteryEmptyToDestMeters ?? 0) > 0 else { return nil }
+        guard !getsThere(route) else { return nil }
         if let m = route.batteryEmptyToDestMeters, m > 0 {
             return "The battery would run out about \(distance(meters: m, metric: metric)) before the destination. Start with more charge, or add a stop."
         }
@@ -379,15 +399,26 @@ enum TripPlanLogic {
 
     /// The request for a trip: the truck's charge only when the person set one, the departure only when it is not now.
     static func request(vehicleID: String?, origin: (lat: Double, lon: Double), destination: (lat: Double, lon: Double),
-                        startingSoc: Double?, departAt: Date?, packKwh: Double?, target: Double = arrivalTargetPercent,
-                        vias: [PlanVia] = []) -> TripPlanRequest {
+                        startingSoc: Double?, departAt: Date?, departLocal: String? = nil, packKwh: Double?, target: Double = arrivalTargetPercent,
+                        vias: [PlanVia] = [], settings: SavedTripLogic.Settings = .init()) -> TripPlanRequest {
         // The person's own stops go between the two ends, as waypoints the route passes through.
         let between = vias.map { TripPlanWaypoint(latitude: $0.lat, longitude: $0.lon, waypointType: "waypoint", entityId: $0.entityID) }
         return TripPlanRequest(
-            vehicleId: vehicleID, startingSoc: startingSoc, originBearing: 0, departAt: departAt.map(rfc3339),
+            vehicleId: vehicleID, startingSoc: startingSoc, originBearing: 0, departAt: departAt.map(rfc3339), departLocal: departLocal,
             waypoints: [TripPlanWaypoint(latitude: origin.lat, longitude: origin.lon, waypointType: "origin")] + between
                 + [TripPlanWaypoint(latitude: destination.lat, longitude: destination.lon, waypointType: "destination")],
-            targetArrivalSocPercent: target, packKwh: packKwh)
+            targetArrivalSocPercent: target, driveMode: settings.driveMode, hasAdapter: settings.hasAdapter, routePreferences: settings.avoid, packKwh: packKwh)
+    }
+
+    /// How many of the stops, kept in their order, come before the night at `stay`: the split that makes the whole way shortest.
+    static func nightIndex(_ vias: [PlanVia], origin: (lat: Double, lon: Double), stay: (lat: Double, lon: Double), destination: (lat: Double, lon: Double)) -> Int {
+        let way = [origin] + vias.map { ($0.lat, $0.lon) } + [destination]
+        func apart(_ a: (lat: Double, lon: Double), _ b: (lat: Double, lon: Double)) -> Double {
+            let x = (a.lon - b.lon) * cos((a.lat + b.lat) / 2 * .pi / 180), y = a.lat - b.lat
+            return (x * x + y * y).squareRoot()
+        }
+        func detour(_ i: Int) -> Double { apart(way[i], stay) + apart(stay, way[i + 1]) - apart(way[i], way[i + 1]) }
+        return (0...vias.count).min { detour($0) < detour($1) } ?? 0
     }
 
     /// The vias in the order the route reaches them: by the nearest point of the road line (the order they were added when there is no line).
@@ -399,9 +430,9 @@ enum TripPlanLogic {
         return vias.sorted { index($0) < index($1) }
     }
 
-    /// The stops with one moved a place earlier (-1) or later (1); nil at the ends or when it is not there.
-    static func moved(_ vias: [PlanVia], id: String, by step: Int) -> [PlanVia]? {
-        guard let i = vias.firstIndex(where: { $0.id == id }), step == -1 || step == 1 else { return nil }
+    /// The stops with the one at `i` moved a place earlier (-1) or later (1); nil at the ends or when it is not there.
+    static func moved(_ vias: [PlanVia], at i: Int, by step: Int) -> [PlanVia]? {
+        guard vias.indices.contains(i), step == -1 || step == 1 else { return nil }
         let j = i + step
         guard vias.indices.contains(j) else { return nil }
         var out = vias
@@ -513,6 +544,9 @@ struct PlanVia: Equatable, Identifiable {
     var lon: Double
     var name: String
     var entityID: String?
+    /// The same stop has the same key as long as the trip is on screen, also after it was moved or saved: its place in the opened trip's
+    /// `extra_stops`, else a number of its own (`ShownTrip.savedKeys` has those of the saved trip).
+    var key: Int?
     var id: String { "\(lat),\(lon)" }
 }
 

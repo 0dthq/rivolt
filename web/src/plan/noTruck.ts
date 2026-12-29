@@ -30,6 +30,7 @@ export class NoTruckError extends Error {
 // for is still held, and its plan comes back as a 401 with class user_action.
 function mayBeNoTruck(err: unknown): boolean {
   if (!(err instanceof ApiError)) return false;
+  if (["route_service", "busy"].includes((err.body as { class?: string } | null)?.class ?? "")) return false; // ours, whatever the account
   if (err.status === 400) return /starting soc|vehicle|pack/i.test(err.message);
   if (err.status === 401) return (err.body as { class?: string } | null)?.class === "user_action";
   return err.status === 409 || err.status === 502 || err.status === 503;
@@ -43,7 +44,7 @@ function nothingPlanned(answer: unknown): boolean {
 }
 
 // The refusal itself must not be held back for long by the question about the account.
-const ASK_LIMIT_MS = 4000;
+export const ASK_LIMIT_MS = 4000;
 
 // noTruckReason asks Rivolt (not Rivian) how the account stands now. Null when a truck is connected, or when that cannot be told.
 export async function noTruckReason(qc: QueryClient): Promise<NoTruckReason | null> {

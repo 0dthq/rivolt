@@ -2,7 +2,9 @@ import SwiftUI
 import XCTest
 @testable import Rivolt
 
-private final class LiveFakeServer: PushServer, @unchecked Sendable {
+/// On the main actor, as the tests that read it are: a registration comes from a task of its own.
+@MainActor
+private final class LiveFakeServer: PushServer {
     var registered: [String] = []
     var ended: [String] = []
 
@@ -190,7 +192,7 @@ final class LiveActivityManagerTests: XCTestCase {
         m.attach(server: server)
         await m.sync(summary: try charging(), switchOn: true, vehicleID: "veh-1", deviceToken: "dev")
         backend.onToken?("tok-r")
-        try await Task.sleep(nanoseconds: 300_000_000)
+        for _ in 0..<100 where server.registered.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertEqual(server.registerCalls, 3)
         XCTAssertEqual(server.registered, ["tok-r"])
     }

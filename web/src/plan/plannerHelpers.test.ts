@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError, type SavedTripInputs } from "../lib/api";
-import { collectInputs, inputsToStore, type FormFields, nextLocalOccurrence, planErrorCopy, readLastTrip, replanFromWords, retryOnceAfterReconnect, storedPlace, truckStartLabel, writeLastTrip } from "./plannerHelpers";
+import { collectInputs, incompletePlan, inputsToStore, type FormFields, nextLocalOccurrence, planErrorCopy, readLastTrip, replanFromWords, retryOnceAfterReconnect, storedPlace, truckStartLabel, writeLastTrip } from "./plannerHelpers";
 
 describe("planErrorCopy", () => {
   it("names the wait on a quota error", () => {
@@ -26,8 +26,19 @@ describe("planErrorCopy", () => {
   it("blames the network, not the trip, when the request never arrived", () => {
     expect(planErrorCopy(new TypeError("Failed to fetch")).title).toBe("We couldn't reach Rivolt.");
   });
-  it("falls back to the planner being unavailable", () => {
-    expect(planErrorCopy(new ApiError(502, "bad gateway")).title).toBe("Rivian's planner isn't answering right now.");
+  it("names Rivian only when the server says the call to Rivian failed", () => {
+    for (const cls of ["transient", "outage"]) expect(planErrorCopy(new ApiError(502, { error: "x", class: cls })).title).toBe("Rivian's planner isn't answering right now.");
+    expect(planErrorCopy(new ApiError(503, { error: "x", class: "route_service" })).title).toBe("Our route service isn't answering right now.");
+    expect(planErrorCopy(new ApiError(502, "bad gateway")).title).toBe("The planner isn't answering right now.");
+    expect(planErrorCopy(new Error("?")).title).toBe("The planner isn't answering right now.");
+  });
+  it("says the same for a day of a longer trip", () => {
+    const day2 = (error_class?: string) => incompletePlan({ days: [{ index: 1 }], total: {}, failed_day: 2, error_class } as never, 3)?.message;
+    expect(day2("outage")).toBe("Day 2 couldn't be planned: Rivian's planner isn't answering right now.");
+    expect(day2("route_service")).toBe("Day 2 couldn't be planned: Our route service isn't answering right now.");
+    expect(day2("busy")).toBe("Day 2 couldn't be planned: Rivolt is still working on your other requests.");
+    expect(day2("too_long")).toBe("Day 2 couldn't be planned: Planning took too long, try again.");
+    expect(day2()).toBe("Day 2 couldn't be planned: The planner didn't return a route.");
   });
   it("says reconnecting, not an outage, on a 503 that says when to retry (the vehicle's owner did not answer)", () => {
     const e = new ApiError(503, { error: "the vehicle's owner did not answer", class: "outage" });
@@ -36,6 +47,10 @@ describe("planErrorCopy", () => {
     expect(c.title).toBe("Reconnecting to Rivian.");
     expect(c.detail).toContain("Try again in a moment");
     expect(c.detail).not.toMatch(/Rivian|minutes/);
+  });
+  it("says Rivolt is busy, not reconnecting, when the account's other calls hold the slots", () => {
+    const e = Object.assign(new ApiError(503, { error: "x", class: "busy" }), { retryAfter: 5 });
+    expect(planErrorCopy(e)).toEqual({ title: "Rivolt is still working on your other requests.", detail: "Nothing is wrong with your trip. Try again in a moment." });
   });
   it("keeps the planner copy for a 503 without Retry-After (a Rivian outage or a pause)", () => {
     expect(planErrorCopy(new ApiError(503, { error: "outage", class: "outage" })).title).toBe("Rivian's planner isn't answering right now.");

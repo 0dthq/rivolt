@@ -14,6 +14,8 @@ export const DRAFT_MAX_AGE_MS = 10 * 60 * 1000;
 const DRAFT_VERSION = 1;
 
 export type PlannerDraft = {
+  // The truck the form was on.
+  vehicle?: string;
   origin: Selection;
   destination: Selection;
   extraStops: NonNullable<Selection>[];

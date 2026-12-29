@@ -382,7 +382,7 @@ export function TripRouteMap({
       setRadarSpokenLabel(radarSpoken(f.frameUnix));
     };
     // styleReadyRef, not isStyleLoaded(): that is false while any tile is in flight, and the one style.load had already fired, so the first plan never drew.
-    const drawRadar = (m: MLMap, t: number) => { if (styleReadyRef.current) addRadar(m, t); else m.once("style.load", () => alive && addRadar(m, t)); };
+    const drawRadar = (m: MLMap, t: number) => { if (styleReadyRef.current) addRadar(m, t); }; // else style.load draws it through radarRedrawRef
     void refresh();
     const timer = window.setInterval(() => void refresh(), RADAR_REFRESH_MS);
     return () => { alive = false; radarRedrawRef.current = null; ac.abort(); window.clearInterval(timer); hideRadar(map); setRadarLabel(""); setRadarSpokenLabel(""); };

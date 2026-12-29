@@ -85,7 +85,7 @@ for (const [name, go] of MAPS) {
       await page.waitForTimeout(500);
       await page.evaluate(() => (window as unknown as { lost: { restoreContext: () => void } }).lost.restoreContext());
       const got = await shot("after");
-      expect(await differ(page, want, got)).toBeLessThan(0.002) // a missing pill or dot is a few thousandths;
+      expect(await differ(page, want, got)).toBeLessThan(0.002); // a missing pill or dot is a few thousandths
       expect(errors).toEqual([]);
     });
   }

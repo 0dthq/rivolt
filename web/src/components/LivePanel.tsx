@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { ApiError, backend, isReconnecting, type Charge, type Drive, type LiveDrive, type LiveSession, type Vehicle, type VehicleState } from "../lib/api";
+import { chargeAddedNothing, NO_ENERGY_TEXT } from "../lib/activityFeed";
 import { Card, ErrorBox, Spinner } from "./ui";
 import { num, pct } from "../lib/format";
 import { formatMoney } from "../lib/ledger";
@@ -813,7 +814,9 @@ function ParkedSummary({
               className="block hover:text-emerald-300"
             >
               <div className="tabular-nums text-neutral-200">
-                {isEnergyEstimated(lastCharge) && lastCharge.EnergyAddedKWh > 0 ? (
+                {chargeAddedNothing(lastCharge) ? (
+                  NO_ENERGY_TEXT
+                ) : isEnergyEstimated(lastCharge) && lastCharge.EnergyAddedKWh > 0 ? (
                   <span className={ESTIMATED_FIGURE} title={ENERGY_ESTIMATED_NOTE} data-energy-estimated="true">
                     ~{num(lastCharge.EnergyAddedKWh, 1, "kWh")}
                   </span>

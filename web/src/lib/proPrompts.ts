@@ -4,7 +4,7 @@ import { backend, type AuthUser } from "./api";
 
 // A Pro prompt that can be turned away with "Not now" (design key pro_entry; the store is the server's, per account). The account's list of
 // hidden prompts comes with /api/auth/me. `me` is the caller's own /api/auth/me read. `dismiss` hides the prompt at once and tells the server; when the server refuses, the list is read again.
-export type ProPromptWhere = "planner" | "lapse_banner";
+export type ProPromptWhere = "planner" | "lapse_banner" | "plan_offer";
 
 export function useProPrompt(where: ProPromptWhere, me: AuthUser | null | undefined) {
   const qc = useQueryClient();

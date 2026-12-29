@@ -20,6 +20,7 @@ import (
 	"github.com/apohor/rivolt/internal/metrics"
 	"github.com/apohor/rivolt/internal/rivian"
 	"github.com/apohor/rivolt/internal/secrets"
+	"github.com/apohor/rivolt/internal/syntheticplan"
 
 	"github.com/google/uuid"
 )
@@ -63,6 +64,9 @@ func httpStatusForUpstream(err error) int {
 	// rivolt side, not "upstream wobble." 503 lets the SPA back off
 	// instead of treating it as a retryable network blip.
 	if errors.Is(err, rivian.ErrUpstreamPaused) {
+		return http.StatusServiceUnavailable
+	}
+	if errors.Is(err, syntheticplan.ErrRouteService) || errors.Is(err, errOwnerBusy) {
 		return http.StatusServiceUnavailable
 	}
 	var ue *rivian.UpstreamError
@@ -120,6 +124,12 @@ func setRetryAfterIfUnheld(w http.ResponseWriter, err error) {
 // upstreamRetryAfterSec is the wait suggested with a rate-limited upstream answer (Retry-After).
 const upstreamRetryAfterSec = 60
 
+// classRouteService is the class of a plan that failed at Rivolt's own route service.
+const (
+	classRouteService = "route_service"
+	routeServiceDown  = "our route service isn't answering right now"
+)
+
 // upstreamErrorBody is the status and JSON body writeUpstreamError sends: the
 // error text plus, when known, the failure class and reason the SPA reads.
 func upstreamErrorBody(err error) (int, map[string]any) {
@@ -127,6 +137,16 @@ func upstreamErrorBody(err error) (int, map[string]any) {
 	body := map[string]any{"error": err.Error()}
 	if errors.Is(err, rivian.ErrRecordingPaused) {
 		return status, map[string]any{"error": "pro_required", "reason": "paused"}
+	}
+	if errors.Is(err, syntheticplan.ErrRouteService) {
+		// Our own service, not Rivian: its class lets the page say so. The error text names an internal address, so it is not sent.
+		return status, map[string]any{"error": routeServiceDown, "class": classRouteService}
+	}
+	if errors.Is(err, errOwnerBusy) {
+		return status, map[string]any{"error": ownerBusy, "class": classOwnerBusy}
+	}
+	if errors.Is(err, errPlanTooLong) {
+		return status, map[string]any{"error": errPlanTooLong.Error(), "class": classPlanTooLong}
 	}
 	var ue *rivian.UpstreamError
 	switch {

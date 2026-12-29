@@ -25,6 +25,30 @@ export function spendView(c: TripCostEstimate | undefined): SpendView {
   return { kind: "range", low: c.dcfc_spend_low ?? 0, high: c.dcfc_spend_high ?? c.dcfc_spend_low ?? 0, priced, unpriced, older: false };
 }
 
+// A trip of several days: the sum of its days' priced fast-charging stops, and whether some stop is left out of it. Null when no day
+// has a priced stop, so there is nothing to add up.
+export function tripSpend(costs: (TripCostEstimate | undefined)[]): { low: number; high: number; currency: string; unpriced: boolean } | null {
+  let low = 0;
+  let high = 0;
+  let priced = false;
+  let unpriced = false;
+  let currency = "";
+  for (const c of costs) {
+    const v = spendView(c);
+    if (v.kind === "unpriced") unpriced = true;
+    if (v.kind !== "range") continue;
+    priced = true;
+    low += v.low;
+    high += v.high;
+    currency ||= c!.currency;
+    if (v.unpriced > 0) unpriced = true;
+  }
+  return priced ? { low, high, currency: currency || "USD", unpriced } : null;
+}
+
+// A total with a stop left out of it is the least the trip costs: it reads "or more".
+export const someUnpriced = (v: SpendView): boolean => v.kind === "range" && v.unpriced > 0;
+
 // One value when the ends round to the same amount, else "low–high".
 export function fmtRange(low: number, high: number, fmt: (v: number) => string): string {
   const a = fmt(low);

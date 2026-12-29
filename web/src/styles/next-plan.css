@@ -180,6 +180,9 @@
   position: relative;
   --node: oklch(80% 0.15 75);
 }
+:root [data-plan-timeline] > li[data-list-note]::before {
+  display: none;
+}
 :root [data-plan-timeline] > li[data-kind='start'] {
   --node: oklch(76% 0.12 235);
 }
@@ -575,7 +578,7 @@
 /* Start SoC. */
 :root [data-plan-soc-head] {
   display: flex;
-  flex-wrap: wrap; /* at the largest text "Starting SoC", "set a charge" and Clear wrap rather than run past the screen */
+  flex-wrap: wrap; /* at the largest text "Charge at start", "set a charge" and Clear wrap rather than run past the screen */
   align-items: baseline;
   gap: 0.25rem 0.75rem;
 }

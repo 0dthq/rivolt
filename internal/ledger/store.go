@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -233,11 +234,40 @@ func CountToConfirm(ctx context.Context, d *sql.DB, userID uuid.UUID) (open, att
 	if t, ok := histwin.Since(ctx); ok {
 		since = &t
 	}
-	err = d.QueryRowContext(ctx, `
-		SELECT count(*), count(*) FILTER (WHERE network_state = 'needs_confirmation')
+	rows, err := d.QueryContext(ctx, `
+		SELECT network_state, energy_added_kwh, start_soc_pct, end_soc_pct, cost, COALESCE(cost_source, ''), COALESCE(final_state, '')
 		FROM charges
 		WHERE user_id = $1 AND network_state IN ('estimated', 'needs_confirmation')
 		  AND ($2::timestamptz IS NULL OR started_at >= $2::timestamptz)`,
-		userID, since).Scan(&open, &attention)
-	return open, attention, err
+		userID, since)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var state, source, final string
+		var kwh, startSoC, endSoC, cost sql.NullFloat64
+		if err := rows.Scan(&state, &kwh, &startSoC, &endSoC, &cost, &source, &final); err != nil {
+			return 0, 0, err
+		}
+		c := Charge{FinalState: final}
+		if kwh.Valid {
+			c.EnergyKWh = &kwh.Float64
+		}
+		if startSoC.Valid {
+			c.StartSoC = &startSoC.Float64
+		}
+		if endSoC.Valid {
+			c.EndSoC = &endSoC.Float64
+		}
+		// A failed try with no real price is not in the to-confirm list, so it is not in the count.
+		if addedNothing(c) && !chargedOrTyped(strings.ToLower(source), &cost.Float64) {
+			continue
+		}
+		open++
+		if state == "needs_confirmation" {
+			attention++
+		}
+	}
+	return open, attention, rows.Err()
 }

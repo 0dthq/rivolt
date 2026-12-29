@@ -5,14 +5,14 @@
 import type { DistanceUnit } from "./preferences";
 import { saysNot, type TripCardParts } from "./shareParts";
 import { hmin, type ReceiptLine, type ReceiptModel } from "./tripReceipt";
-import { tripDates, type CostView, type TripCardExtras, type WholeTrip, type WholeTripPlan } from "./wholeTrip";
+import { tripDates, type CostView, type TripCardExtras, type WholeTrip, type WholeTripDay, type WholeTripPlan } from "./wholeTrip";
 
 export const TRIP_CARD_FILE = "rivolt-road-trip.png";
 
 /** What the image reveals, in plain words, for the parts that are really on it. */
 export function tripCardSays(p: TripCardParts): string {
   const has = ["the dates", p.name && "name", p.exact ? "exact distances and times" : "rounded distances and times", "charge levels", p.places && "start and furthest town", p.places && "chargers", p.cost && "charging cost"].filter(Boolean) as string[];
-  const map = p.map ? " The map leaves out a few miles around home, the start, the end and your stops, except fast chargers." : "";
+  const map = p.map ? `${p.places ? " The map names states and larger cities. It" : " The map"} leaves out a few miles around home, the start, the end and your stops, except fast chargers.` : "";
   return `Shows ${has.slice(0, -1).join(", ")} and ${has[has.length - 1]}.${map}${saysNot(p)}`;
 }
 
@@ -35,36 +35,46 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
   const dist = (miles: number) => rounded(miles, o.unit, step);
   const places = o.parts.places ? o.extras : null;
   let compared = false, legShown = false;
+  let before = ""; // the date of the day above
+  const heading = (d: WholeTripDay, i: number, right: string, sub: string): ReceiptLine[] => {
+    const between = before ? Math.round((Date.parse(d.date) - Date.parse(before)) / 86_400_000) - 1 : 0;
+    before = d.date;
+    // Only that there were days: a drive left out, one past midnight or one of unknown length can fall on them.
+    const quiet = `${between} ${between === 1 ? "day" : "days"} in between`;
+    const day = new Date(`${d.date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+    return [...(between > 0 ? [{ title: "", right: "", sub: quiet, subRight: "" }] : []), { title: `DAY ${i + 1} · ${day}`, right, sub, subRight: "" }];
+  };
   const lines = t.days.flatMap((d, i): ReceiptLine[] => {
     const at = [...new Set((places?.stops ?? []).filter((s) => d.charge_ids.includes(s.charge_id)).map((s) => s.name))];
-    const charged: ReceiptLine[] = at.length > 0 ? [{ title: "Charged at", right: "", sub: at.join(", "), subRight: "" }] : [];
-    if (d.miles <= 0) return at.length > 0 ? [{ title: `DAY ${i + 1}`, right: "", sub: "", subRight: "" }, ...charged] : [];
+    const charged: ReceiptLine[] = at.length > 0 ? [{ title: "Charged at", right: "", sub: at.join("\n"), subRight: "" }] : [];
+    if (d.miles <= 0) return at.length > 0 ? [...heading(d, i, "", ""), ...charged] : [];
     // Only a plan the owner confirmed: a likely match may be another trip's.
     const plans = d.plans.filter((p) => p.status === "linked" && p.comparison.status !== "in_progress").flatMap((p) => planLines(p, time));
     // A plan's time and arrival are for its whole leg, so a day that is still on that leg says where they are.
-    const sub = d.plan_status === "none" ? "No plan saved" : d.plan_status === "continues" && legShown ? "Part of the plan above" : "";
+    const sub = d.plan_status === "continues" && legShown ? "Part of the plan above" : "";
     if (d.plan_status !== "continues") legShown = plans.length > 0;
     compared ||= plans.length > 0;
-    return [{ title: `DAY ${i + 1}`, right: said(dist(d.miles), o.unit, step), sub, subRight: "" }, ...plans, ...charged];
+    return [...heading(d, i, said(dist(d.miles), o.unit, step), sub), ...plans, ...charged];
   });
   const totals = [{ label: "Energy used", value: `${Math.round(t.trip.kwh_used)} kWh` }];
   if (t.charging_min > 0) totals.push({ label: "Charging time", value: time(t.charging_min) });
   const estimate = !o.cost.estimated ? "" : o.cost.notes[0] === "Estimated" ? " (estimate)" : " (part estimate)";
-  const n = t.days.length;
+  const n = t.days.filter((d) => d.miles > 0 || d.drive_ids.length > 0).length;
   const dates = tripDates(t.trip.started_at, t.trip.ended_at);
   const name = o.parts.name ? t.trip.name : "";
   const kind = t.in_progress ? "Still on the way" : compared ? "Planned and actual" : "Distance by day";
   const from = places?.start ?? "", to = places?.end ?? "";
-  const way = from && to && from !== to ? `${from} to ${to}` : from || to;
+  const way = from && to && from !== to ? `${from} to ${to}${places?.back ? " and back" : ""}` : from || to;
   return {
     head: ["RIVOLT · ROAD TRIP", o.model],
     title: name || dates,
     sub: name ? `${dates} · ${kind}` : kind,
     map: o.parts.map && o.extras?.segments.length ? o.extras.segments : null,
+    mapNames: o.parts.places,
     lines: way ? [{ title: "Route", right: "", sub: way, subRight: "" }, ...lines] : lines,
     totals,
     cost: o.parts.cost && o.cost.text ? { label: `${o.cost.complete ? "Charging cost" : "Priced charges"}${estimate}`, value: o.cost.text } : null,
-    big: [said(o.parts.exact ? dist(t.trip.miles) : t.days.reduce((sum, d) => sum + dist(d.miles), 0), o.unit, step), `${n} ${n === 1 ? "day" : "days"}`],
+    big: [said(o.parts.exact ? dist(t.trip.miles) : t.days.reduce((sum, d) => sum + dist(d.miles), 0), o.unit, step), n > 0 ? `${n} driving ${n === 1 ? "day" : "days"}` : ""],
     footer: ["Recorded with Rivolt · rivolt.dev", "Not affiliated with Rivian."],
   };
 }
