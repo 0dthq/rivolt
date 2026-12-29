@@ -70,15 +70,13 @@ final class SavedStopsUITests: XCTestCase {
             XCTAssertTrue(fewer.waitForNonExistence(timeout: 10))
             XCTAssertFalse(app.staticTexts["Saved as \u{201C}\(name)\u{201D}."].exists)
         }
-        refuse("saved-night-asked")
-        open(name, in: app)
-        XCTAssertTrue(night.exists, "planned again: the saved trip still has its night")
+        XCTAssertTrue(night.exists, "planned again with its night")
         reach(night, in: app, "Back to one day")
         shot(app, "saved-night-kept-\(appearance)")
-        guard appearance == "dark" else { return } // the rest is the same in light
         night.tap()
         XCTAssertTrue(night.waitForNonExistence(timeout: 10), "the plan of the whole way in one day is on screen")
-        refuse("saved-night-one-day")
+        refuse("saved-night-asked")
+        guard appearance == "dark" else { return } // the rest is the same in light
         open(name, in: app)
         XCTAssertTrue(night.exists, "back to one day: the saved trip still has its night")
     }

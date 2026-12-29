@@ -72,7 +72,7 @@ final class PlannerApplyTests: XCTestCase {
         var none = try Fixture.decode(TripPlan.self, "trip_plan_rivian_shape")
         none.routes = []
         let from = PlaceMatch(name: "Example Origin", latitude: 45.52, longitude: -122.68, admin1: nil, country: nil)
-        m.open(SavedTripLogic.Restored(origin: from, destination: from, plan: none, multiday: nil, stay: nil))
+        m.open(SavedTripLogic.Restored(origin: from, destination: from, plan: none, multiday: nil))
         await m.reloadLayers(source: src)
         src.release()
         await first.value
@@ -90,7 +90,7 @@ final class PlannerApplyTests: XCTestCase {
         let m = TripPlanModel()
         let from = PlaceMatch(name: "Example Origin", latitude: 45.52, longitude: -122.68, admin1: nil, country: nil)
         let to = PlaceMatch(name: "Example Destination", latitude: 38.58, longitude: -121.49, admin1: nil, country: nil)
-        m.open(SavedTripLogic.Restored(origin: from, destination: to, plan: try Fixture.decode(TripPlan.self, "trip_plan_rivian_shape"), multiday: nil, stay: nil))
+        m.open(SavedTripLogic.Restored(origin: from, destination: to, plan: try Fixture.decode(TripPlan.self, "trip_plan_rivian_shape"), multiday: nil))
         if fastOn { await m.setLayer(.chargers, on: true, source: Fake()) }
         return m
     }

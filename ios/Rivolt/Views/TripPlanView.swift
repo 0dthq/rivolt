@@ -238,6 +238,9 @@ struct TripPlanResult: View {
                 Button("Plan without \(model.vias.map(\.name).formatted(.list(type: .and)))") { Task { await model.planWithoutStops(source: state.client) } }
                     .buttonStyle(ThemeSecondaryButtonStyle())
             }
+            if !model.nights.isEmpty {
+                Button("Plan it in one day") { Task { await model.planInOneDay(source: state.client) } }.buttonStyle(ThemeSecondaryButtonStyle())
+            }
         case .planned(let plan):
             if let route = plan.best { content(route, plan: plan) }
         }
@@ -248,8 +251,7 @@ struct TripPlanResult: View {
         if let words = model.savedSettings {
             VStack(alignment: .leading, spacing: 4) {
                 Text(words).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
-                // With nights it would plan them away: back to one day comes first.
-                if !model.planned2Days, !state.isDemo {
+                if !state.isDemo {
                     Button("Plan without the saved settings") { Task { await model.planWithoutSavedSettings(source: state.client) } }
                         .themeText(.value, color: Theme.accent).frame(minHeight: 44).disabled(model.busy)
                 }

@@ -425,7 +425,7 @@ final class TripPlanModelTests: XCTestCase {
         XCTAssertEqual(one.targetArrivalSocPercent, 35)
         let stay = OvernightCandidates.Candidate(name: "Sample Inn", lat: 45.52, lon: -122.68, l2Kw: 7, l2KwAssumed: true)
         let two = TripPlanLogic.multidayRequest(vehicleID: nil, startingSoc: nil, packKwh: nil, startAt: Date(timeIntervalSince1970: 1_800_000_000),
-                                                origin: (47.6, -122.3), destination: (47.7, -117.4), stay: stay, target: 35)
+                                                origin: (47.6, -122.3), destination: (47.7, -117.4), nights: [.init(stay: stay)], target: 35)
         XCTAssertEqual(two.targetArrivalSocPercent, 35)
         XCTAssertEqual(two.days.map(\.targetArrivalSocPct), [35, 35], "every day's own target")
         XCTAssertNil(TripPlanLogic.lowArrival(35, target: 35))
@@ -450,7 +450,7 @@ final class TripPlanModelTests: XCTestCase {
         let stay = OvernightCandidates.Candidate(name: "Sample Inn", lat: 45.52, lon: -122.68, l2Kw: 7, l2KwAssumed: true)
         let req = TripPlanLogic.multidayRequest(
             vehicleID: nil, startingSoc: nil, packKwh: nil, startAt: Date(timeIntervalSince1970: 1_800_000_000),
-            origin: (47.6, -122.3), destination: (47.7, -117.4), stay: stay, timeZone: TimeZone(identifier: "America/Los_Angeles")!)
+            origin: (47.6, -122.3), destination: (47.7, -117.4), nights: [.init(stay: stay)], timeZone: TimeZone(identifier: "America/Los_Angeles")!)
         XCTAssertEqual(req.days.count, 2)
         XCTAssertEqual(req.days[0].end, TripPoint(lat: 45.52, lon: -122.68, label: "Sample Inn"))
         XCTAssertEqual(req.days[0].overnight?.l2Kw, 7)
@@ -682,7 +682,7 @@ final class TripPlanModelTests: XCTestCase {
         let stay = try XCTUnwrap(found.fallbackStays.first)
         let req = TripPlanLogic.multidayRequest(
             vehicleID: nil, startingSoc: nil, packKwh: nil, startAt: Date(timeIntervalSince1970: 1_800_000_000),
-            origin: (45.52, -122.68), destination: (38.58, -121.49), stay: TripPlanLogic.candidate(stay), morningCharger: stay.fastCharger)
+            origin: (45.52, -122.68), destination: (38.58, -121.49), nights: [.init(stay: TripPlanLogic.candidate(stay), morning: stay.fastCharger)])
         XCTAssertEqual(req.days[0].overnight?.l2Kw, 0)
         XCTAssertNil(req.days[0].vias)
         XCTAssertEqual(req.days[1].vias, [TripPoint(lat: 43.51, lon: -120.49, label: "Sample Fast Charge A", entityId: "e1")])
@@ -691,7 +691,7 @@ final class TripPlanModelTests: XCTestCase {
         let text = String(decoding: try encoder.encode(req), as: UTF8.self)
         XCTAssertTrue(text.contains(#""entity_id":"e1""#), text)
         let plain = TripPlanLogic.multidayRequest(vehicleID: nil, startingSoc: nil, packKwh: nil, startAt: Date(), origin: (45.52, -122.68), destination: (38.58, -121.49),
-                                                  stay: .init(name: "Sample Inn", lat: 45.9, lon: -121.0, l2Kw: 7))
+                                                  nights: [.init(stay: .init(name: "Sample Inn", lat: 45.9, lon: -121.0, l2Kw: 7))])
         XCTAssertNil(plain.days[1].vias, "a stay with a charger starts the day as before")
     }
 

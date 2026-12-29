@@ -238,7 +238,7 @@ final class TripDepartureTests: XCTestCase {
         let there = try XCTUnwrap(TripDeparture.moment(morning.wall, in: away))
         let plan = try Fixture.decode(TripPlan.self, "trip_plan")
         func opened(_ extra: [String: JSONValue]) throws -> TripPlanModel {
-            guard case .object(var o) = SavedTripLogic.inputs(origin: (40, -105, "A"), destination: (41, -88, "B"), stay: nil, startingSoc: nil, departure: nil) else { throw XCTSkip("") }
+            guard case .object(var o) = SavedTripLogic.inputs(origin: (40, -105, "A"), destination: (41, -88, "B"), startingSoc: nil, departure: nil) else { throw XCTSkip("") }
             o.merge(extra) { $1 }
             let m = TripPlanModel()
             m.open(try XCTUnwrap(SavedTripLogic.restore(SavedTrip(id: "x", name: "T", inputs: .object(o), plan: plan.raw))))

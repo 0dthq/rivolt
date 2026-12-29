@@ -91,7 +91,7 @@ final class SavedStopsTests: XCTestCase {
     func testWhatAnUpdateWouldLoseIsNamed() async throws {
         let src = Planner(), (_, m) = try openedWithNights()
         XCTAssertEqual(m.shown.losses, [], "nothing goes from a trip saved as it was opened")
-        await m.plan(source: src)
+        await m.clearNight(source: src)
         XCTAssertEqual(m.shown.losses, ["the night at Inn"])
         XCTAssertEqual(SavedTripLogic.lossWords(m.shown.losses), "It is saved with the night at Inn, which the plan on screen doesn't have. To keep it, save this plan as a new trip.")
         src.days = try Fixture.decode(TripMultiday.self, "trip_plan_multiday")
@@ -101,14 +101,87 @@ final class SavedStopsTests: XCTestCase {
         await m.planNight(source: src, at: .init(name: "Inn", lat: 40.5, lon: -100, l2Kw: 7))
         XCTAssertEqual(m.shown.losses, [])
         await m.removeVia(at: 0, source: src)
-        XCTAssertEqual(m.shown.losses, ["the night at Inn"], "the night went with it, and the person only took out the stop")
+        XCTAssertEqual(m.shown.losses, [], "the person took out the stop, and the night stays")
         XCTAssertTrue(SavedTripLogic.lossWords(["A", "B"]).hasSuffix("To keep them, save this plan as a new trip."))
+    }
+
+    /// As on the website: a change to the trip plans its days again, with the same nights.
+    func testPlanningAgainKeepsTheNights() async throws {
+        let src = Planner(), entry: JSONValue = .object(["lat": .number(40.5), "lon": .number(-100), "until": .string("06:30"), "l2_kw": .number(7), "max_soc_pct": .number(95)])
+        src.days = try Fixture.decode(TripMultiday.self, "trip_plan_multiday")
+        let (_, m) = try opened(inputs([diner, inn, lake], ["overnight_flags": .array([.bool(false), .bool(true), .bool(false)]), "overnight_settings": .array([entry])]), days: true)
+        func check(_ when: String, _ stops: [[String]?]) throws {
+            let asked = try XCTUnwrap(src.askedDays.last, when)
+            XCTAssertEqual(asked.days.map { $0.vias?.compactMap(\.label) }, stops, when)
+            XCTAssertEqual(asked.days.first?.end.label, "Inn", when)
+            XCTAssertEqual(asked.days.first?.overnight, .init(l2Kw: 7, until: "06:30", maxSocPct: 95, name: "Inn", hookup: nil), when)
+            XCTAssertTrue(m.planned2Days, when)
+            XCTAssertEqual(m.shown.losses, [], when)
+        }
+        await m.plan(source: src)
+        try check("Plan", [["Diner"], ["Lake"]])
+        await m.addVia(AlongCharger(lat: 40.3, lon: -101, name: "Cafe"), source: src)
+        try check("a stop before the night", [["Diner", "Cafe"], ["Lake"]])
+        XCTAssertEqual(names(m.savedInputs()), ["Diner", "Cafe", "Inn", "Lake"])
+        await m.removeVia(at: 2, source: src)
+        try check("the only stop of day 2 taken out", [["Diner", "Cafe"], nil])
+        await m.replanKeepingStops(source: src)
+        try check("another setting", [["Diner", "Cafe"], nil])
+        m.arrivalTarget = 40
+        await m.plan(source: src)
+        try check("another target", [["Diner", "Cafe"], nil])
+        XCTAssertEqual(src.askedDays.last?.targetArrivalSocPercent, 40)
+        XCTAssertTrue(src.asked.isEmpty, "never as one day")
+    }
+
+    func testEveryNightOfASavedTripIsPlannedAgainInItsOrder() async throws {
+        let src = Planner(), far = stop("Lodge", 40.9, -96)
+        src.days = try Fixture.decode(TripMultiday.self, "trip_plan_multiday")
+        let (_, m) = try opened(inputs([diner, inn, lake, far], ["overnight_flags": .array([.bool(false), .bool(true), .bool(false), .bool(true)])]), days: true)
+        await m.plan(source: src)
+        let asked = try XCTUnwrap(src.askedDays.last)
+        XCTAssertEqual(asked.days.map(\.end.label), ["Inn", "Lodge", nil])
+        XCTAssertEqual(asked.days.map { $0.vias?.compactMap(\.label) }, [["Diner"], ["Lake"], nil])
+        XCTAssertEqual(asked.days.map { $0.overnight != nil }, [true, true, false])
+        XCTAssertEqual(names(m.savedInputs()), ["Diner", "Inn", "Lake", "Lodge"])
+        XCTAssertEqual(fields(m.savedInputs())["overnight_flags"], .array([.bool(false), .bool(true), .bool(false), .bool(true)]))
+    }
+
+    func testANightWithNoChargerKeepsItsMorningCharger() async throws {
+        let src = Planner(), m = TripPlanModel()
+        src.days = try Fixture.decode(TripMultiday.self, "trip_plan_multiday")
+        m.open(try saved(inputs([])))
+        let charger = try JSON.decoder().decode(OvernightCandidates.FastCharger.self, from: Data(#"{"name":"Sample Fast Charge","lat":40.51,"lon":-99.9,"entity_id":"e1"}"#.utf8))
+        await m.planNight(source: src, at: .init(name: "Inn", lat: 40.5, lon: -100, l2Kw: 0), morning: charger)
+        let first = src.askedDays.last?.days.last?.vias
+        XCTAssertEqual(first?.count, 1)
+        await m.plan(source: src)
+        XCTAssertEqual(src.askedDays.count, 2)
+        XCTAssertEqual(src.askedDays.last?.days.last?.vias, first)
+    }
+
+    func testNightsGoWithTheDestinationAndCanBeLeftOutWhenTheyCantBePlanned() async throws {
+        let src = Planner(), (_, m) = try openedWithNights()
+        src.failure = APIError.server(status: 400, message: "")
+        await m.plan(source: src)
+        XCTAssertNil(m.plan)
+        XCTAssertEqual(m.nights.map(\.stay.name), ["Inn"], "the next try has them still")
+        src.failure = nil
+        await m.planInOneDay(source: src)
+        XCTAssertEqual(src.asked.last?.waypoints.map(\.latitude), [40, 40.2, 40.8, 41])
+        XCTAssertFalse(m.planned2Days)
+        XCTAssertEqual(m.nights, [])
+        let (_, other) = try openedWithNights()
+        other.destination = place("Elsewhere", 35, -90)
+        await other.plan(source: src)
+        XCTAssertEqual(src.askedDays.count, 1, "a trip to another place starts with no nights, as with no stops")
+        XCTAssertEqual(other.shown.losses, ["the night at Inn", "Diner", "Lake"])
     }
 
     func testTheSettingsOfANightThatGoesAreNamed() async throws {
         let entry: JSONValue = .object(["lat": .number(40.5), "lon": .number(-100), "until": .string("06:30"), "l2_kw": .number(7), "max_soc_pct": .number(95)])
         let (trip, m) = try opened(inputs([inn], ["overnight_flags": .array([.bool(true)]), "overnight_settings": .array([entry])]), days: true)
-        await m.plan(source: Planner())
+        await m.clearNight(source: Planner())
         XCTAssertEqual(m.shown.losses, ["the night at Inn (leaving 06:30, charging to 95%)"])
         let plain = inputs([inn], ["overnight_flags": .array([.bool(true)])])
         XCTAssertEqual(SavedTripLogic.losses(trip, inputs: plain, plan: trip.plan), ["the settings of the night at Inn (leaving 06:30, charging to 95%)"])
@@ -271,7 +344,7 @@ final class SavedStopsTests: XCTestCase {
     func testAnotherNightOfTheSameNameIsNotTheSavedOne() async throws {
         let src = Planner(), (_, m) = try openedWithNights()
         src.days = try Fixture.decode(TripMultiday.self, "trip_plan_multiday")
-        await m.plan(source: src)
+        await m.clearNight(source: src)
         await m.planNight(source: src, at: .init(name: "Inn", lat: 40.7, lon: -98, l2Kw: 7))
         XCTAssertEqual(m.shown.losses, ["the night at Inn"])
     }
@@ -464,7 +537,7 @@ final class SavedStopsTests: XCTestCase {
         for (more, hookup) in [(["overnight_flags": flags, "overnight_settings": .array([entry])], "nema_14_50"), (old, nil)] as [([String: JSONValue], String?)] {
             let m = TripPlanModel()
             m.open(try saved(inputs([inn], more), days: true))
-            await m.plan(source: src)
+            await m.clearNight(source: src)
             XCTAssertNil(fields(m.savedInputs())["overnight_settings"], "no night, none of its settings")
             await m.planNight(source: src, at: stay)
             let night = try XCTUnwrap(src.askedDays.last?.days.first?.overnight)
@@ -618,7 +691,7 @@ final class SavedStopsTests: XCTestCase {
         XCTAssertTrue(m.upToDate)
         await list.update(m.shown, on: m, source: src)
         XCTAssertEqual(src.put.count, 1)
-        XCTAssertEqual(names(src.put.last?.body.inputs), ["Diner", "Lake"])
+        XCTAssertEqual(names(src.put.last?.body.inputs), ["Diner", "Inn", "Lake"], "the night stays when a stop is added")
     }
 
     func testSavedValuesThisAppReadsDifferentlyStayAsTheyWere() async throws {
@@ -741,6 +814,7 @@ private final class Planner: TripSource, @unchecked Sendable {
     func planMultiday(_ body: TripMultidayRequest) async throws -> TripMultiday {
         askedDays.append(body)
         await pause()
+        if let failure { throw failure }
         return try XCTUnwrap(days)
     }
     var zone: String?

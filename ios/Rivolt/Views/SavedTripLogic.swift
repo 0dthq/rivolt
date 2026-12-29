@@ -177,7 +177,7 @@ enum SavedTripLogic {
     /// typed is kept. `departure_at` is on the phone's clock, as every version reads it; `departure_local` and `departure_tz` say the same
     /// moment on the clock where the trip starts.
     static func inputs(origin: (lat: Double, lon: Double, label: String), destination: (lat: Double, lon: Double, label: String),
-                       vias: [PlanVia] = [], stay: OvernightCandidates.Candidate?, startingSoc: Double?, departure: TripDeparture?, timeZone: TimeZone = .current,
+                       vias: [PlanVia] = [], stays: [OvernightCandidates.Candidate] = [], startingSoc: Double?, departure: TripDeparture?, timeZone: TimeZone = .current,
                        target: Double = TripPlanLogic.arrivalTargetPercent, base: [String: JSONValue] = [:]) -> JSONValue {
         // A place the trip was saved with keeps all it was saved with.
         var before = [base["origin"], base["destination"]].compactMap { $0 }
@@ -186,10 +186,10 @@ enum SavedTripLogic {
             before.first { isAt($0, lat, lon) != nil } ?? Self.point(lat, lon, label)
         }
         var stops = vias.map { point($0.lat, $0.lon, $0.name) }, flags = vias.map { _ in JSONValue.bool(false) }
-        if let stay {
-            let night = TripPlanLogic.nightIndex(vias, origin: (origin.lat, origin.lon), stay: (stay.lat, stay.lon), destination: (destination.lat, destination.lon))
-            stops.insert(point(stay.lat, stay.lon, stay.name), at: night)
-            flags.insert(.bool(true), at: night)
+        let splits = TripPlanLogic.nightIndices(vias, origin: (origin.lat, origin.lon), stays: stays, destination: (destination.lat, destination.lon))
+        for (n, (stay, split)) in zip(stays, splits).enumerated() {
+            stops.insert(point(stay.lat, stay.lon, stay.name), at: split + n)
+            flags.insert(.bool(true), at: split + n)
         }
         var o = base
         for k in ["overnight_flags", "max_overnight_soc_pct", "overnight_l2_kw", "overnight_departure_local", "overnight_settings", "departure_local", "departure_tz"] { o[k] = nil }
@@ -202,15 +202,17 @@ enum SavedTripLogic {
         if o["target_soc"] == nil || (self.target(base) ?? TripPlanLogic.arrivalTargetPercent) != target { o["target_soc"] = .string(String(Int(target.rounded()))) }
         if o["starting_soc"] == nil || percent(base["starting_soc"]) != startingSoc { o["starting_soc"] = .string(startingSoc.map { String(Int($0.rounded())) } ?? "") }
         o.merge(departureInputs(departure, timeZone: timeZone)) { $1 }
-        if let stay {
-            let night = Night(savedIn: base, at: stay) ?? Night(stay)
+        let nights = stays.map { Night(savedIn: base, at: $0) ?? Night($0) }
+        if let night = nights.first {
             o["overnight_flags"] = .array(flags)
             o["max_overnight_soc_pct"] = .number(night.maxSoc)
             o["overnight_l2_kw"] = .number(night.l2Kw)
             o["overnight_departure_local"] = .string(night.until)
-            o["overnight_settings"] = .array([night.entry ?? .object([
-                "lat": .number(stay.lat), "lon": .number(stay.lon), "until": .string(night.until), "l2_kw": .number(night.l2Kw), "max_soc_pct": .number(night.maxSoc),
-            ])])
+            o["overnight_settings"] = .array(zip(stays, nights).map { stay, night in
+                night.entry ?? .object([
+                    "lat": .number(stay.lat), "lon": .number(stay.lon), "until": .string(night.until), "l2_kw": .number(night.l2Kw), "max_soc_pct": .number(night.maxSoc),
+                ])
+            })
         }
         return .object(o)
     }
@@ -306,7 +308,7 @@ enum SavedTripLogic {
         var destination: PlaceMatch
         var plan: TripPlan
         var multiday: TripMultiday?
-        var stay: OvernightCandidates.Candidate?
+        var nights: [PlannedNight] = []
         /// The places it goes past, in order (its nights are not among them).
         var vias: [PlanVia] = []
         /// The saved inputs, whole.
@@ -323,14 +325,26 @@ enum SavedTripLogic {
         guard case .object(let inputs)? = saved.inputs, let o = place(inputs["origin"]), let d = place(inputs["destination"]), let blob = saved.plan else { return nil }
         if case .object(let p) = blob, case .string("multiday")? = p["kind"] {
             guard let trip = blob.decoded(TripMultiday.self), let first = trip.days.first?.plan, first.best != nil else { return nil }
-            var stay: OvernightCandidates.Candidate?
-            if let day = trip.days.first(where: { $0.overnight != nil }), let la = day.end?.latitude, let lo = day.end?.longitude {
-                stay = .init(name: day.overnight?.name ?? day.end?.label ?? "Stay", lat: la, lon: lo, l2Kw: day.overnight?.l2Kw)
-            }
-            return Restored(origin: o, destination: d, plan: first, multiday: trip, stay: stay, vias: vias(inputs), inputs: inputs, startingSoc: percent(inputs["starting_soc"]), target: target(inputs), departure: departure(inputs))
+            return Restored(origin: o, destination: d, plan: first, multiday: trip, nights: nights(inputs, trip), vias: vias(inputs), inputs: inputs, startingSoc: percent(inputs["starting_soc"]), target: target(inputs), departure: departure(inputs))
         }
         guard let plan = blob.decoded(TripPlan.self), plan.best != nil else { return nil }
-        return Restored(origin: o, destination: d, plan: plan, multiday: nil, stay: nil, vias: vias(inputs), inputs: inputs, startingSoc: percent(inputs["starting_soc"]), target: target(inputs), departure: departure(inputs))
+        return Restored(origin: o, destination: d, plan: plan, multiday: nil, vias: vias(inputs), inputs: inputs, startingSoc: percent(inputs["starting_soc"]), target: target(inputs), departure: departure(inputs))
+    }
+
+    /// The nights of a saved trip: the stops flagged as one, also those of days that couldn't be planned; else those its days name.
+    private static func nights(_ inputs: [String: JSONValue], _ trip: TripMultiday) -> [PlannedNight] {
+        let slept: [OvernightCandidates.Candidate] = trip.days.compactMap { day in
+            guard let night = day.overnight, let la = day.end?.latitude, let lo = day.end?.longitude else { return nil }
+            return .init(name: night.name ?? day.end?.label ?? "Stay", lat: la, lon: lo, l2Kw: night.l2Kw)
+        }
+        var flagged: [OvernightCandidates.Candidate] = []
+        if case .array(let stops)? = inputs["extra_stops"], case .array(let flags)? = inputs["overnight_flags"] {
+            flagged = zip(stops, flags).compactMap { stop, flag in flag == .bool(true) ? place(stop) : nil }.map { p in
+                .init(name: p.name, lat: p.latitude, lon: p.longitude,
+                      l2Kw: slept.first { abs($0.lat - p.latitude) < 1e-6 && abs($0.lon - p.longitude) < 1e-6 }?.l2Kw)
+            }
+        }
+        return (flagged.isEmpty ? slept : flagged).map { PlannedNight(stay: $0) }
     }
 
     /// The saved stops that are not a night.
