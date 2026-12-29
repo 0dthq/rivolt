@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -133,6 +134,17 @@ func (a *wholeTripAPI) card(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 		}
 		out.End = area(far[0], far[1])
 	}
+	// A network typed while naming a charger is the person's own words: never on a shared picture. Unread means no network at all.
+	var typed map[string]bool
+	typedRead := a.typed == nil
+	if a.typed != nil {
+		var err error
+		if typed, err = a.typed(r.Context(), uid); err != nil {
+			slog.WarnContext(r.Context(), "trip card: own networks", "err", err.Error())
+		} else {
+			typedRead = true
+		}
+	}
 	radius := tripshare.EffectiveCut(cut, home)
 	hidden := private
 	if home != nil {
@@ -149,8 +161,8 @@ func (a *wholeTripAPI) card(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 			if a.charger != nil {
 				name = a.charger(*c.Lat, *c.Lon, c.Network)
 			}
-			if name == "" {
-				name = strings.TrimSpace(c.Network)
+			if n := strings.TrimSpace(c.Network); name == "" && typedRead && !typed[strings.ToLower(n)] {
+				name = n
 			}
 		}
 		if name == "" {
