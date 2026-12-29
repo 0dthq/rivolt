@@ -22,7 +22,7 @@ for (const route of ["/settings?tab=account", "/onboarding"] as const) {
         await expect(box).toBeVisible();
         await expect(box).toContainText("separate, free Authorized Driver account");
         await expect(box).toContainText("Your password is never stored");
-        await expect(box).toContainText("can't control your truck");
+        await expect(box).toContainText("It sends a trip only when you press Send.");
         await expect(box).toContainText("remove the driver in the Rivian app");
         const guide = box.getByRole("link", { name: "How to set one up" });
         await expect(guide).toHaveAttribute("href", /docs\/SIGNUP\.md#recommended-connect-a-dedicated-authorized-driver-account$/);

@@ -11,6 +11,8 @@ const TONE = { ok: "text-emerald-300", bad: "text-red-400", unsure: "text-amber-
 export function SendToTruck({ vehicleID, vehicleName, trip, planning = false }: { vehicleID: string; vehicleName: string; trip: TripToSend | null; planning?: boolean }) {
   const [asking, setAsking] = useState(false);
   const [withCharging, setWithCharging] = useState(true);
+  // A send had no clear answer: said again before each next one, until one is known to have gone through.
+  const [unsure, setUnsure] = useState(false);
   // Set in the press itself: two quick presses are both handled before the button is drawn disabled.
   const sending = useRef(false);
   const on = useQuery({ queryKey: ["service", "enabled"], queryFn: () => backend.serviceEnabled(), staleTime: 5 * 60_000, retry: 0, enabled: !inDemo() });
@@ -25,6 +27,9 @@ export function SendToTruck({ vehicleID, vehicleName, trip, planning = false }: 
     mutationFn: (body: SendTripBody) => sendAPI.sendTrip(vehicleID, body).catch(outcomeOfError),
     retry: false,
     networkMode: "always", // offline: fail now, not a send of its own once the connection is back
+    onSuccess: (o) => {
+      if (o.result === "unknown" || o.result === "sent") setUnsure(o.result === "unknown");
+    },
     onSettled: () => {
       sending.current = false;
     },
@@ -61,9 +66,10 @@ export function SendToTruck({ vehicleID, vehicleName, trip, planning = false }: 
             </label>
           )}
           <p className="text-xs text-neutral-400">
-            {planned && withCharging && "Rivolt's charging stops go as places to stop. We don't know yet if the truck treats them as charging stops. "}
+            {planned && withCharging && "Rivolt's charging stops go along as charging stops. "}
             The truck may add or change charging stops. If it is already on a route, this trip may replace it.
           </p>
+          {unsure && <p className="text-xs text-amber-300">An earlier send got no clear answer. Check the truck&apos;s screen first.</p>}
           {tooMany && <p className="text-xs text-amber-300">A trip can have at most {MAX_SEND_STOPS} places, start and end included.</p>}
           <div className="flex items-center gap-3">
             <button type="button" onClick={press} disabled={tooMany || planning} className="disabled:opacity-50 rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800">

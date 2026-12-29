@@ -84,6 +84,7 @@ describe("SendToTruck", () => {
     expect(screen.getByText("Send this trip to Rowan?")).toBeTruthy();
     expect(screen.getByText("2: Diner, Fast charger")).toBeTruthy();
     expect(screen.getByText("Lake")).toBeTruthy();
+    expect(screen.getByText(/^Rivolt's charging stops go along as charging stops\. The truck may add or change/)).toBeTruthy();
     fireEvent.click(screen.getByText("Cancel"));
     expect(mocks.sendTrip).not.toHaveBeenCalled();
   });
@@ -97,8 +98,22 @@ describe("SendToTruck", () => {
       send.click();
     });
     expect((await screen.findByRole("status")).textContent).toMatch(/^Rivian accepted the trip\./);
+    fireEvent.click(screen.getByText("Send to truck"));
+    expect(screen.queryByText(/no clear answer/)).toBeNull();
     expect(mocks.sendTrip).toHaveBeenCalledTimes(1);
     expect(mocks.sendTrip).toHaveBeenCalledWith("v1", { ...trip, stops: sentStops, send_id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+  });
+
+  it.each([["not_sent", "limit"], ["refused", undefined], ["sent", undefined]] as const)("says an earlier send is unclear until one went through: then %s %s", async (result, reason) => {
+    mocks.sendTrip.mockResolvedValueOnce({ result: "unknown" }).mockResolvedValue({ result, reason });
+    show();
+    for (const answer of [/may or may not/, result === "sent" ? /accepted/ : result === "refused" ? /refused/ : /not sent/]) {
+      fireEvent.click(await screen.findByText("Send to truck"));
+      fireEvent.click(screen.getByText("Send"));
+      await screen.findByText(answer);
+    }
+    fireEvent.click(screen.getByText("Send to truck"));
+    expect(!!screen.queryByText(/^An earlier send got no clear answer/)).toBe(result !== "sent");
   });
 
   it("leaves Rivolt's charging stops out when the switch is off", async () => {
@@ -121,7 +136,12 @@ describe("SendToTruck", () => {
     expect((await screen.findByRole("status")).textContent).toMatch(/may or may not/);
     await settle();
     expect(mocks.sendTrip).toHaveBeenCalledTimes(1);
+    const check = "An earlier send got no clear answer. Check the truck's screen first.";
     fireEvent.click(screen.getByText("Send to truck"));
+    expect(screen.getByText(check)).toBeTruthy();
+    fireEvent.click(screen.getByText("Cancel")); // looked at and left: still said the next time
+    fireEvent.click(screen.getByText("Send to truck"));
+    expect(screen.getByText(check)).toBeTruthy();
     fireEvent.click(screen.getByText("Send"));
     await waitFor(() => expect(mocks.sendTrip).toHaveBeenCalledTimes(2));
     expect(mocks.sendTrip.mock.calls[0][1].send_id).not.toBe(mocks.sendTrip.mock.calls[1][1].send_id);
