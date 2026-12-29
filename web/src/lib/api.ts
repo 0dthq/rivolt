@@ -570,6 +570,10 @@ export type Charge = {
   LocationOverride?: "" | "recorded";
   // What Auto gives this charge from the current home; absent when the home or position is unknown.
   place_auto?: "home" | "away";
+  // Where Rivian's receipt says a billed session was. Only with Rivian receipts on; never for a home charger.
+  billed_vendor?: string;
+  billed_charger?: string;
+  billed_city?: string;
   // Wall-clock seconds the session actually spent charging (charger
   // power above the idle floor), accumulated by the live recorder from
   // the same gated dt that feeds the energy integral. Distinct from
