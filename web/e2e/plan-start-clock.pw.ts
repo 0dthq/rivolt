@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { quiet } from "./settle";
 import { DEMO_PLAN, stubApi } from "./stub";
 
 // "Leave at 8:00" is 8:00 where the trip starts, and a night's leave time is the hotel's. The form says so only where the clock is not the
@@ -50,6 +51,8 @@ async function open(browser: Browser, inputs: Saved, { width = 393, scheme = "da
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Way back/ }).click();
   await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
+  // A time picked before the start's zone is known is read on the viewer's clock: wait for the answer, unless the test holds or refuses it.
+  if (zones === true) await quiet(page);
   return { page, plans, saves };
 }
 const whose = (page: Page) => page.locator("[data-plan-when-clock]");
