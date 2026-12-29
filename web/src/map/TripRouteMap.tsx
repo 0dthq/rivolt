@@ -352,16 +352,19 @@ export function TripRouteMap({
       const f = await fetchRadarFrame(ac.signal);
       if (!alive) return;
       if (f === RADAR_DENIED) {
+        radarRedrawRef.current = null;
         hideRadar(map);
         setRadarDenied(true);
         return;
       }
       if (!f) { // feed down or stale: show nothing rather than an old picture
+        radarRedrawRef.current = null;
         hideRadar(map);
         setRadarLabel("Radar unavailable");
         setRadarSpokenLabel("Radar unavailable");
         return;
       }
+      radarRedrawRef.current = () => drawRadar(map, f.frameUnix); // a new style drops the layer: style.load calls this again
       drawRadar(map, f.frameUnix);
       setRadarLabel(radarAsOf(f.frameUnix));
       setRadarSpokenLabel(radarSpoken(f.frameUnix));
@@ -370,7 +373,7 @@ export function TripRouteMap({
     const drawRadar = (m: MLMap, t: number) => { if (styleReadyRef.current) addRadar(m, t); else m.once("style.load", () => alive && addRadar(m, t)); };
     void refresh();
     const timer = window.setInterval(() => void refresh(), RADAR_REFRESH_MS);
-    return () => { alive = false; ac.abort(); window.clearInterval(timer); hideRadar(map); setRadarLabel(""); setRadarSpokenLabel(""); };
+    return () => { alive = false; radarRedrawRef.current = null; ac.abort(); window.clearInterval(timer); hideRadar(map); setRadarLabel(""); setRadarSpokenLabel(""); };
   }, [mapReady, radarOn, showRadar, forecastWaiting, forecastMode]);
   // The forecast radar: for a Pro account the radar button shows the forecast for an hour of the trip instead of the live
   // picture. The server decides who has it (402 for a free account, 404 where there is no forecast): then it stays the live radar, nothing said.
@@ -414,6 +417,7 @@ export function TripRouteMap({
   const drawnFh = forecastMode && forecast?.kind === "ok" && inside ? (drawnSlot?.fh ?? null) : null;
   const forecastCycle = forecast?.kind === "ok" ? forecast.data.cycle : "";
   const forecastRedrawRef = useRef<(() => void) | null>(null);
+  const radarRedrawRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     const map = mapReady;
     if (!map) return;
@@ -934,10 +938,12 @@ export function TripRouteMap({
       map.on("style.load", () => {
         if (context.lost) return;
         styleReadyRef.current = true;
+        pillKeyRef.key = ""; // a new style has no pills: place them though nothing about them changed
         draw(); // the card is a control, not part of the style: it is still there, and draw() recolours it
         // The charger overlay goes back too.
         addChargerLayer(map);
         forecastRedrawRef.current?.(); // and the forecast layer
+        radarRedrawRef.current?.(); // or the live radar
       });
 
       // Waypoint markers: click selects the stops-table row; hovering shows the tooltip.
@@ -1086,6 +1092,7 @@ export function TripRouteMap({
         roRaf = requestAnimationFrame(() => {
           roRaf = 0;
           if (!alive || mapRef.current !== map) return;
+          if (context.lost) return;
           map.resize();
           if (!fitted) fit(fitZoom);
         });

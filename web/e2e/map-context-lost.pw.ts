@@ -63,6 +63,7 @@ for (const [name, go] of MAPS) {
       const map = page.locator(".maplibregl-map").first();
       await expect(map.locator("canvas").first()).toBeVisible();
       const shot = async (label: string) => {
+        await page.mouse.move(0, 0); // a marker under the pointer is drawn hovered
         await page.waitForTimeout(1500);
         return map.screenshot({ path: process.env.SHOTS_DIR && `${process.env.SHOTS_DIR}/${name.replace(/\W+/g, "-")}-${flip ? "flip" : "same"}-${label}.png` });
       };
@@ -84,7 +85,7 @@ for (const [name, go] of MAPS) {
       await page.waitForTimeout(500);
       await page.evaluate(() => (window as unknown as { lost: { restoreContext: () => void } }).lost.restoreContext());
       const got = await shot("after");
-      expect(await differ(page, want, got)).toBeLessThan(0.01);
+      expect(await differ(page, want, got)).toBeLessThan(0.002) // a missing pill or dot is a few thousandths;
       expect(errors).toEqual([]);
     });
   }
