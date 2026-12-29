@@ -357,11 +357,12 @@ Times are UTC (RFC 3339). Empty cells mean "not recorded". Raw telemetry
 samples are not part of this export; Settings > Data > Backup has them.
 `
 
-// ownTripsReadme goes into the README of an account that has any.
+// tripVersionsReadme goes into the README of an account that has any.
 const tripVersionsReadme = `saved_trip_versions.json  what your saved trips held before you changed them: name, inputs
                       and dates (their earlier plans are not in this file)
 `
 
+// ownTripsReadme goes into the README of an account that has any.
 const ownTripsReadme = "own_trips.json    the road trips you put together yourself, with their drives and charges\n"
 
 func (e exportData) meta() map[string]any {

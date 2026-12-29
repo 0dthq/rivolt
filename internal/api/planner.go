@@ -373,7 +373,8 @@ type savedTripBody struct {
 }
 
 // savedTripMaxBytes bounds one saved trip (name, inputs, plan and advice together). A real multi-day plan is a few KB to a few tens
-// of KB; the cap leaves headroom for a long one and bounds what a leaked phone token can store: MaxPerUser trips of this size.
+// of KB; the cap leaves headroom for a long one and bounds what a leaked phone token can store: MaxPerUser trips of this size,
+// each with trips.KeptVersions earlier ones of it.
 const (
 	savedTripMaxBytes = 256 << 10
 	savedTripSlack    = 4 << 10 // the JSON around the four fields
@@ -463,6 +464,10 @@ func handleSavedTripCreate(store *trips.Store, ent *entitlements.Service, uid uu
 		t, err := store.Create(r.Context(), name, b.Inputs, b.Plan, b.Advice)
 		if errors.Is(err, trips.ErrLimit) {
 			tripError(w, http.StatusUnprocessableEntity, "trip_limit", fmt.Sprintf("you can keep up to %d saved trips; delete one on the web to save another", trips.MaxPerUser))
+			return
+		}
+		if errors.Is(err, trips.ErrNotFound) { // the account was deleted a moment ago
+			tripError(w, http.StatusUnauthorized, "no_user", "no user")
 			return
 		}
 		if err != nil {

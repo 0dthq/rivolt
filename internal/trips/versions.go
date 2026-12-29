@@ -102,9 +102,19 @@ func (t *SavedTrip) Fingerprint() string {
 	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
-// lockUser serialises one account's saves to the end of the transaction. It needs no grant beyond the table's.
+// lockUser serialises one account's saves to the end of the transaction, and comes before any lock on a trip. The account's row is first: deleting
+// the account locks it and then the trips, and a kept version needs it for its foreign key, so a save that held a trip by then would deadlock with
+// the delete. ErrNotFound when the account is gone.
 func lockUser(ctx context.Context, tx *sql.Tx, userID uuid.UUID) error {
-	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('saved_trips:' || $1::text, 0))`, userID)
+	var one int
+	err := tx.QueryRowContext(ctx, `SELECT 1 FROM users WHERE id = $1 FOR KEY SHARE`, userID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('saved_trips:' || $1::text, 0))`, userID)
 	return err
 }
 
