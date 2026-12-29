@@ -44,4 +44,6 @@ struct TripReceipt: Decodable, Equatable {
 struct TripReceiptRequest: Encodable, Equatable {
     var sketch: Bool
     var metric: Bool
+    /// The figures as planned instead of rounded near the ends (a server that predates it answers rounded ones, marked as such).
+    var exact: Bool
 }

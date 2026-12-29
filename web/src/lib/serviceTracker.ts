@@ -63,6 +63,9 @@ const KIND: Record<string, string> = { service_center: "Service center visit", m
 export const visitTitle = (v: ServiceVisit) => v.location || KIND[v.kind] || "Service visit";
 
 const VISIT_STATUS: Record<string, string> = {
+  draft: "Not confirmed yet",
+  scheduled: "Scheduled",
+  confirmed: "Confirmed",
   awaiting_approval: "Estimate waiting for your approval",
   in_progress: "Work in progress",
   ready: "Ready for pickup",
@@ -89,7 +92,13 @@ export function visitLines(v: ServiceVisit, tz: string): string[] {
   return out;
 }
 
-const REQUEST_STATUS: Record<string, string> = { awaiting_review: "Waiting for review", scheduled: "Scheduled", in_progress: "Work in progress" };
+const REQUEST_STATUS: Record<string, string> = {
+  awaiting_review: "Sent, waiting for Rivian",
+  scheduled: "Scheduled",
+  in_progress: "Work in progress",
+  on_hold: "On hold",
+  draft: "Draft, not sent yet",
+};
 export function requestLine(r: ServiceRequest, tz: string): string {
   return [r.created_at ? `Sent ${dayText(r.created_at, tz)}` : "", REQUEST_STATUS[r.status] ?? ""].filter(Boolean).join(". ");
 }

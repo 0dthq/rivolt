@@ -29,6 +29,10 @@ enum Theme {
     static let accent = color(ThemeTokens.accent)
     /// Text on a filled accent pill (the demo's Pro tag): 12.6:1 on the dark accent, 6.7:1 white on the light one.
     static let onAccentPill = color(ThemeTokens.Pair(dark: ThemeTokens.Rgba(0x0B0F15, 1), light: ThemeTokens.Rgba(0xFFFFFF, 1)))
+    /// A road trip's routes by the way they went, the web's DIRECTION_COLOR (the same on the dark and the light map).
+    static let tripOut = color(ThemeTokens.Pair(dark: ThemeTokens.Rgba(0x34D399, 1), light: ThemeTokens.Rgba(0x34D399, 1)))
+    static let tripBack = color(ThemeTokens.Pair(dark: ThemeTokens.Rgba(0x60A5FA, 1), light: ThemeTokens.Rgba(0x60A5FA, 1)))
+    static let tripLocal = color(ThemeTokens.Pair(dark: ThemeTokens.Rgba(0xA3A3A3, 1), light: ThemeTokens.Rgba(0xA3A3A3, 1)))
     static let brandMark = color(ThemeTokens.brandMark)
     static let accentFill = color(ThemeTokens.accentFill)
     static let accentButton = color(ThemeTokens.accentButton)

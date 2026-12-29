@@ -1,0 +1,52 @@
+[
+  {
+    "ID": "chg_fail_1",
+    "VehicleID": "veh-fixture",
+    "StartedAt": "2026-06-12T16:08:00Z",
+    "EndedAt": "2026-06-12T16:10:00Z",
+    "Lat": 42.5,
+    "Lon": -101.8,
+    "MaxPowerKW": 180,
+    "kind": "dcfc"
+  },
+  {
+    "ID": "chg_fail_2",
+    "VehicleID": "veh-fixture",
+    "StartedAt": "2026-06-12T16:12:00Z",
+    "EndedAt": "2026-06-12T16:14:00Z",
+    "Lat": 42.5,
+    "Lon": -101.8,
+    "MaxPowerKW": 180,
+    "kind": "dcfc"
+  },
+  {
+    "ID": "chg_mid",
+    "VehicleID": "veh-fixture",
+    "StartedAt": "2026-06-12T16:20:00Z",
+    "EndedAt": "2026-06-12T17:02:00Z",
+    "Lat": 42.5,
+    "Lon": -101.8,
+    "MaxPowerKW": 180,
+    "kind": "dcfc"
+  },
+  {
+    "ID": "chg_inn",
+    "VehicleID": "veh-fixture",
+    "StartedAt": "2026-06-13T19:00:00Z",
+    "EndedAt": "2026-06-14T04:00:00Z",
+    "Lat": 44,
+    "Lon": -101.2,
+    "MaxPowerKW": 9,
+    "kind": "ac"
+  },
+  {
+    "ID": "chg_mid_2",
+    "VehicleID": "veh-fixture",
+    "StartedAt": "2026-06-15T17:15:00Z",
+    "EndedAt": "2026-06-15T17:53:00Z",
+    "Lat": 42.5,
+    "Lon": -101.8,
+    "MaxPowerKW": 180,
+    "kind": "dcfc"
+  }
+]

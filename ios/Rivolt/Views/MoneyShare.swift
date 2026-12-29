@@ -142,6 +142,27 @@ struct MoneyShareCardCanvas: View {
         .accessibilityHidden(true)
     }
 
+    /// The map picture filling the box, with the route it was framed to over it and the credit in the corner. The trip receipt draws its map with it too.
+    static func drawBasemap(_ ctx: GraphicsContext, _ basemap: ShareBasemap.Picture, x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) {
+        let dy = (h - basemap.size.height) / 2
+        let box = CGRect(x: x, y: y, width: w, height: h)
+        var c = ctx
+        c.clip(to: Path(roundedRect: box, cornerRadius: 12))
+        c.draw(Image(uiImage: basemap.image), in: CGRect(x: x, y: y + dy, width: basemap.size.width, height: basemap.size.height))
+        for casing in [true, false] {
+            for p in basemap.lines {
+                var line = Path()
+                for (i, pt) in p.enumerated() {
+                    let q = CGPoint(x: x + pt.x, y: y + dy + pt.y)
+                    if i == 0 { line.move(to: q) } else { line.addLine(to: q) }
+                }
+                c.stroke(line, with: .color(casing ? Theme.shareCardBackground : Theme.shareCardValue),
+                         style: StrokeStyle(lineWidth: casing ? 13 : 7, lineCap: .round, lineJoin: .round))
+            }
+        }
+        text(c, "© OpenStreetMap", size: 22, weight: .regular, color: Theme.shareCardMuted, x: x + w - 14, baseline: y + h - 12, trailing: true)
+    }
+
     /// The paths fitted into the box (equirectangular, so a mile north is as long as a mile east), each its own line so the
     /// cut-off stretches are never joined. Bare: no marker or label. With a basemap the picture fills the box (cropped evenly top and
     /// bottom when the box is shorter) and the same segments run over it in its own pixels, light on a dark casing, with the credit
@@ -149,23 +170,7 @@ struct MoneyShareCardCanvas: View {
     private static func drawRoute(_ ctx: GraphicsContext, _ paths: [[DriveRoute.Point]], x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat,
                                   basemap: ShareBasemap.Picture? = nil) {
         if let basemap {
-            let dy = (h - basemap.size.height) / 2
-            let box = CGRect(x: x, y: y, width: w, height: h)
-            var c = ctx
-            c.clip(to: Path(roundedRect: box, cornerRadius: 12))
-            c.draw(Image(uiImage: basemap.image), in: CGRect(x: x, y: y + dy, width: basemap.size.width, height: basemap.size.height))
-            for casing in [true, false] {
-                for p in basemap.lines {
-                    var line = Path()
-                    for (i, pt) in p.enumerated() {
-                        let q = CGPoint(x: x + pt.x, y: y + dy + pt.y)
-                        if i == 0 { line.move(to: q) } else { line.addLine(to: q) }
-                    }
-                    c.stroke(line, with: .color(casing ? Theme.shareCardBackground : Theme.shareCardValue),
-                             style: StrokeStyle(lineWidth: casing ? 13 : 7, lineCap: .round, lineJoin: .round))
-                }
-            }
-            text(c, "© OpenStreetMap", size: 22, weight: .regular, color: Theme.shareCardMuted, x: x + w - 14, baseline: y + h - 12, trailing: true)
+            drawBasemap(ctx, basemap, x: x, y: y, w: w, h: h)
             return
         }
         let all = paths.flatMap { $0 }
