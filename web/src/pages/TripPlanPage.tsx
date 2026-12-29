@@ -36,7 +36,7 @@ import { isAIOff, useAIConsent } from "../lib/aiConsent";
 import { SaveTripBar } from "../plan/SaveTripBar";
 import { ChangedNote, EarlierVersions, RestoreNote } from "../plan/EarlierVersions";
 import { SendToTruck } from "../plan/SendToTruck";
-import { dayPlaces, plannedEnds, plannedTripOf, tripStops, tripToSend, withBackupStop } from "../plan/sendTrip";
+import { dayPlaces, forThisTruck, plannedEnds, plannedTripOf, tripStops, tripToSend, withBackupStop } from "../plan/sendTrip";
 import { backupStart } from "../plan/replan";
 import { MultidayResult } from "../plan/MultidayResult";
 import { replanKey, ReplanFromHere } from "../plan/ReplanFromHere";
@@ -64,7 +64,7 @@ import { notReached } from "../plan/corrected";
 const SearchNearContext = createContext<{ lat: number; lon: number } | null>(null);
 
 export default function TripPlanPage() {
-  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, emptyOrigin, homeUnset, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, saveIsOfOpenTrip, earlierVersions, unsavedChanges, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
+  const { ownedQuery, routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, vehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, emptyOrigin, homeUnset, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, saveIsOfOpenTrip, earlierVersions, unsavedChanges, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
   const [planTab, setPlanTab] = usePlanTab();
   // A free account for which all trip planning is Pro: the Planner tab says so in place of the form (Saved still lists and deletes its trips).
   const plannerGated = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 }).data?.planner_pro_only === true;
@@ -210,7 +210,7 @@ export default function TripPlanPage() {
                 </div>
               </div>
             );
-  const needsAdapter = vehicleNeedsTeslaAdapter(profileQuery.data, firstVehicle?.model_year);
+  const needsAdapter = vehicleNeedsTeslaAdapter(profileQuery.data, vehicle?.model_year);
   const adapterEl = needsAdapter ? (
 
               <div className="flex flex-col gap-1 text-sm">
@@ -404,9 +404,10 @@ export default function TripPlanPage() {
         <DemoPresetPicker activeId={activeTripId} onOpen={loadSavedTrip} />
       ) : (
       <FormShell hasResult={hasResult} resultKey={resultKey} v2={v2} summary={routeSummary} v2Summary={v2 ? formatResultSummaryParts({ ...routeBar, departureZone }, typeof stateQuery.data?.battery_level_pct === "number" ? stateQuery.data.battery_level_pct : null) : undefined}>
-        {firstVehicle && (
+        {vehicle && (
           <p className="mb-3 text-xs text-neutral-500">
-            Vehicle: <span className="font-mono">{firstVehicle.display_name || firstVehicle.rivian_vehicle_id}</span>
+            Vehicle: <span className="font-mono">{vehicle.display_name || vehicle.rivian_vehicle_id}</span>
+            {(ownedQuery.data?.vehicles?.length ?? 0) > 1 && <> · <Link to="/" className="underline underline-offset-2 hover:text-neutral-300">Pick another on Now</Link></>}
           </p>
         )}
         <form onSubmit={onSubmit} className="space-y-4" data-plan-form>
@@ -431,7 +432,7 @@ export default function TripPlanPage() {
                     {adapterEl}
                   </div>
                   <AvoidToggles value={routePrefs} onChange={setRoutePrefs} />
-                  {!inDemo() && <PlannerNetworks action={!firstVehicle || !origin || !destination || multiday ? "save" : hasResult ? "again" : "plan"} onSaved={() => { if (firstVehicle && origin && destination && !multiday) planForm().catch(() => undefined); }} />}
+                  {!inDemo() && <PlannerNetworks action={!vehicle || !origin || !destination || multiday ? "save" : hasResult ? "again" : "plan"} onSaved={() => { if (vehicle && origin && destination && !multiday) planForm().catch(() => undefined); }} />}
                   {planTipEl}
                 </>
               }
@@ -499,7 +500,7 @@ export default function TripPlanPage() {
         suggestedName={origin && destination ? defaultTripName : undefined}
         onLoad={openSaved}
         readOnly={inDemo()}
-        vehicleModel={firstVehicle?.model ?? ""}
+        vehicleModel={vehicle?.model ?? ""}
         onDelete={(id) => deleteTripMutation.mutate(id)}
         onSave={(name, id) => saveTripMutation.mutate({ name, id })}
         saveError={proLimitOf(saveTripMutation.error) ? undefined : (saveErrorText(saveTripMutation.error, savingName) ?? undefined)}
@@ -531,7 +532,7 @@ export default function TripPlanPage() {
     ) : null;
   // "Send to truck" for one route: the trip, or one day of it. A simulated plan is of a sample truck and has none.
   const sendEl = (route: TripRoute | undefined, simulated: boolean | undefined, dayOf?: TripPlanMultidayDay) => {
-    if (!route || simulated || !firstVehicle || inDemo()) return null;
+    if (!route || simulated || !vehicle || inDemo()) return null;
     const made = plannedTripOf(route);
     if (!made) return null;
     const planned = { ...made, avoidAdapter: needsAdapter && made.avoidAdapter };
@@ -540,7 +541,7 @@ export default function TripPlanPage() {
     const stops = tripStops(route, dayOf ? dayPlaces(dayOf) : planned.places);
     const night = before && dayPlaces(before).pop();
     const trip = tripToSend(backup && night ? withBackupStop(stops, night, { lat: backup.lat, lon: backup.lon, label: backup.name }) : stops, planned);
-    return <SendToTruck key={JSON.stringify(trip)} vehicleID={firstVehicle.rivian_vehicle_id} vehicleName={firstVehicle.display_name || firstVehicle.model || "your truck"} trip={trip} planning={planning || replanning} />;
+    return <SendToTruck key={JSON.stringify(trip)} vehicleID={vehicle.rivian_vehicle_id} vehicleName={vehicle.display_name || vehicle.model || "your truck"} trip={trip} planning={planning || replanning} planAgain={!forThisTruck(made, ownedQuery.data?.vehicles.length ?? 0)} />;
   };
   const daysEnds = plannedEnds(multiday?.days[0]?.plan.Routes?.[0], { origin, destination });
   const shownPlan = loadedSnapshot?.plan ?? planMutation.data;
@@ -558,6 +559,9 @@ export default function TripPlanPage() {
             <ReplanFromHere
               key={opened}
               tripId={activeTripId}
+              vehicleID={vehicle?.rivian_vehicle_id}
+              trucks={ownedQuery.data ? "ready" : ownedQuery.isFetching ? "loading" : "failed"}
+              onRetryTrucks={() => void ownedQuery.refetch()}
               opened={opened}
               days={multidaySnapshot.response.days}
               base={replanBase}
@@ -659,7 +663,7 @@ export default function TripPlanPage() {
               onPreviewStop={async (stop) => {
                 if (!origin || !destination) return null;
                 const target = targetSoc.trim() === "" ? undefined : Number(targetSoc);
-                const vid = firstVehicle?.rivian_vehicle_id;
+                const vid = vehicle?.rivian_vehicle_id;
                 const liveSoc = stateQuery.data?.battery_level_pct;
                 const manualSoc = startingSoc.trim() !== "" ? Number(startingSoc) : undefined;
                 const soc = manualSoc ?? (typeof liveSoc === "number" && liveSoc > 0 ? liveSoc : undefined);
@@ -673,8 +677,8 @@ export default function TripPlanPage() {
                     drive_mode: driveMode || undefined,
                     has_adapter: hasAdapter,
                     pack_kwh:
-                      typeof firstVehicle?.pack_kwh === "number" && firstVehicle.pack_kwh > 0
-                        ? firstVehicle.pack_kwh
+                      typeof vehicle?.pack_kwh === "number" && vehicle.pack_kwh > 0
+                        ? vehicle.pack_kwh
                         : undefined,
                     waypoints: [
                       { latitude: origin.lat, longitude: origin.lon, waypoint_type: "OTHER" },

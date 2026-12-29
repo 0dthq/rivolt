@@ -120,14 +120,21 @@ type chargerDetailsData struct {
 	} `json:"chargerByIds"`
 }
 
-// ChargerDetails reads one charger's network; nil when Rivian returns no charger for the id.
-func (c *LiveClient) ChargerDetails(ctx context.Context, chargerID, vehicleID string) (*ChargerInfo, error) {
+// chargerAnswer is the shape of a details answer, no values: what the log says when the answer names no network.
+type chargerAnswer struct {
+	Entries    int  // how many chargers came back
+	Station    bool // the picked one had a chargingStation
+	RivianOnly bool // the picked one reported rivianOnly
+}
+
+// ChargerDetails reads one charger's network; nil when Rivian returns no charger for the id or no network for it.
+func (c *LiveClient) ChargerDetails(ctx context.Context, chargerID, vehicleID string) (*ChargerInfo, chargerAnswer, error) {
 	if strings.TrimSpace(chargerID) == "" {
-		return nil, errors.New("rivian: charger id is required")
+		return nil, chargerAnswer{}, errors.New("rivian: charger id is required")
 	}
 	headers, err := c.sessionHeaders()
 	if err != nil {
-		return nil, err
+		return nil, chargerAnswer{}, err
 	}
 	vars := map[string]any{"ids": []string{chargerID}}
 	if vehicleID != "" {
@@ -139,15 +146,17 @@ func (c *LiveClient) ChargerDetails(ctx context.Context, chargerID, vehicleID st
 		Variables:     vars,
 	}, headers)
 	if err != nil {
-		return nil, fmt.Errorf("ChargerDetails: %w", err)
+		return nil, chargerAnswer{}, fmt.Errorf("ChargerDetails: %w", err)
 	}
-	return parseChargerDetails(data, chargerID), nil
+	ci, answer := parseChargerDetails(data, chargerID)
+	return ci, answer, nil
 }
 
 // parseChargerDetails picks the charger asked for (the first one when none carries its id) and returns nil when the
-// answer names no network at all.
-func parseChargerDetails(data chargerDetailsData, chargerID string) *ChargerInfo {
+// answer names no network at all. The chargerAnswer is filled either way.
+func parseChargerDetails(data chargerDetailsData, chargerID string) (*ChargerInfo, chargerAnswer) {
 	var pick *ChargerInfo
+	answer := chargerAnswer{Entries: len(data.ChargerByIDs)}
 	for i, r := range data.ChargerByIDs {
 		ci := &ChargerInfo{ID: trimPtr(r.ID), RivianOnly: r.RivianOnly}
 		if r.ChargingStation != nil {
@@ -155,15 +164,16 @@ func parseChargerDetails(data chargerDetailsData, chargerID string) *ChargerInfo
 		}
 		if ci.ID == chargerID || (i == 0 && pick == nil) {
 			pick = ci
+			answer.Station, answer.RivianOnly = r.ChargingStation != nil, r.RivianOnly != nil
 		}
 		if ci.ID == chargerID {
 			break
 		}
 	}
 	if pick == nil || (pick.Network == "" && pick.NetworkID == "" && pick.RivianOnly == nil) {
-		return nil
+		return nil, answer
 	}
-	return pick
+	return pick, answer
 }
 
 // NetworkRivianWaypoints is the display name for Rivian's destination (AC) chargers.
@@ -227,7 +237,7 @@ const chargerLookupSettle = 30 * time.Second
 // chargerLookup is the two reads, injectable for tests.
 type chargerLookup struct {
 	status  func(ctx context.Context, vehicleID string) (*ChargingSessionStatus, error)
-	details func(ctx context.Context, chargerID, vehicleID string) (*ChargerInfo, error)
+	details func(ctx context.Context, chargerID, vehicleID string) (*ChargerInfo, chargerAnswer, error)
 }
 
 func (m *StateMonitor) chargerLookupFetcher(ctx context.Context, vehicleID string) {
@@ -319,7 +329,12 @@ func (m *StateMonitor) lookupCharger(ctx context.Context, vehicleID string, look
 	if !ok {
 		return
 	}
-	ci, err := look.details(dctx, id, vehicleID)
+	// Which of the two ids was asked, so answers can be compared by it.
+	idKind := "location"
+	if st.SiteID != "" {
+		idKind = "site"
+	}
+	ci, answer, err := look.details(dctx, id, vehicleID)
 	dcancel()
 	if err != nil {
 		if ctx.Err() == nil {
@@ -328,11 +343,12 @@ func (m *StateMonitor) lookupCharger(ctx context.Context, vehicleID string, look
 		return
 	}
 	if ci == nil {
-		m.logger.Info("charger lookup: no network for the charging location; charger left unknown", "vehicle", shortVehicle(vehicleID))
+		m.logger.Info("charger lookup: no network for the charging location; charger left unknown", "vehicle", shortVehicle(vehicleID),
+			"id_kind", idKind, "entries", answer.Entries, "has_station", answer.Station, "has_rivian_only", answer.RivianOnly)
 		return
 	}
 	isRivian, known := ci.RivianCharger()
-	m.logger.Info("charger lookup", "vehicle", shortVehicle(vehicleID), "rivian_charger", isRivian, "known", known, "network", ci.DisplayNetwork())
+	m.logger.Info("charger lookup", "vehicle", shortVehicle(vehicleID), "rivian_charger", isRivian, "known", known, "network", ci.DisplayNetwork(), "id_kind", idKind)
 	m.applyChargerInfo(ctx, vehicleID, ci)
 }
 
