@@ -214,8 +214,8 @@ test("@webkit iphone-390: the leg tooltip refits its height when the map moves u
   await ctx.close();
 });
 
-// With radar on, the radar strip rides the top of the phone's sheet: a tooltip that opens below its point stops above the strip, not under it.
-test("@webkit small phone: a tooltip opening downwards stops above the radar strip", async ({ browser }) => {
+// With radar on: a tooltip that opens below its point stops above the phone's sheet, not under it.
+test("@webkit small phone: a tooltip opening downwards stops above the sheet", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 375, height: 600 }, colorScheme: "dark" });
   const page = await ctx.newPage();
   await stubApi(page);
@@ -260,10 +260,10 @@ test("@webkit small phone: a tooltip opening downwards stops above the radar str
     const r = document.querySelector("[data-leg-popup]") as HTMLElement;
     const pop = r.closest(".maplibregl-popup") as HTMLElement;
     const c = (r.closest(".maplibregl-popup-content") as HTMLElement).getBoundingClientRect();
-    const strip = document.querySelector("[data-radar-label]")!.getBoundingClientRect();
-    return { below: pop.className.includes("anchor-top"), cardBottom: Math.round(c.bottom), stripTop: Math.round(strip.top) };
+    const sheet = document.querySelector("[data-plan-sheet]")!.getBoundingClientRect();
+    return { below: pop.className.includes("anchor-top"), cardBottom: Math.round(c.bottom), sheetTop: Math.round(sheet.top) };
   });
   expect(g.below, JSON.stringify(g)).toBe(true);
-  expect(g.cardBottom, JSON.stringify(g)).toBeLessThanOrEqual(g.stripTop);
+  expect(g.cardBottom, JSON.stringify(g)).toBeLessThanOrEqual(g.sheetTop);
   await ctx.close();
 });

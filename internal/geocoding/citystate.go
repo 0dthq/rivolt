@@ -1,6 +1,9 @@
 package geocoding
 
-import "strings"
+import (
+	"context"
+	"strings"
+)
 
 // USStateNames spells a US state code the way the OpenStreetMap place rows do ("TX" is "Texas"), so rows from other sources read alike.
 var USStateNames = map[string]string{"AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California", "CO": "Colorado", "CT": "Connecticut", "DE": "Delaware", "DC": "District of Columbia", "FL": "Florida", "GA": "Georgia", "HI": "Hawaii", "ID": "Idaho", "IL": "Illinois", "IN": "Indiana", "IA": "Iowa", "KS": "Kansas", "KY": "Kentucky", "LA": "Louisiana", "ME": "Maine", "MD": "Maryland", "MA": "Massachusetts", "MI": "Michigan", "MN": "Minnesota", "MS": "Mississippi", "MO": "Missouri", "MT": "Montana", "NE": "Nebraska", "NV": "Nevada", "NH": "New Hampshire", "NJ": "New Jersey", "NM": "New Mexico", "NY": "New York", "NC": "North Carolina", "ND": "North Dakota", "OH": "Ohio", "OK": "Oklahoma", "OR": "Oregon", "PA": "Pennsylvania", "RI": "Rhode Island", "SC": "South Carolina", "SD": "South Dakota", "TN": "Tennessee", "TX": "Texas", "UT": "Utah", "VT": "Vermont", "VA": "Virginia", "WA": "Washington", "WV": "West Virginia", "WI": "Wisconsin", "WY": "Wyoming"}
@@ -50,4 +53,50 @@ func cityStateFirst(out, plain []Result) ([]Result, bool) {
 		return res[:min(len(res), max(len(out), 1))], true
 	}
 	return out, false
+}
+
+// cutSaint reads a name that starts with Saint, St. or St; ok is false for any other ("Stamford", "Main St").
+func cutSaint(name string) (first, rest string, ok bool) {
+	first, rest, ok = strings.Cut(strings.TrimSpace(name), " ")
+	switch strings.ToLower(first) {
+	case "saint", "st.", "st":
+		return first, strings.TrimSpace(rest), ok
+	}
+	return "", "", false
+}
+
+// saintSpelled writes a leading St. or St out: the map has "Saint Louis" and "St. George", and people type either.
+func saintSpelled(name string) string {
+	if _, rest, ok := cutSaint(name); ok {
+		return "Saint " + rest
+	}
+	return strings.TrimSpace(name)
+}
+
+// withOtherSaint adds the city typed with its state when the map spells its Saint the other way and so left it out ("St. Paul, MN" has no Saint
+// Paul in its answer): one more search with that spelling, only then, and only the city is taken from it.
+func (c *PhotonClient) withOtherSaint(ctx context.Context, name string, plain []Result) []Result {
+	first, rest, ok := cutSaint(name)
+	if city, _ := splitCityState(name); !ok || city == "" {
+		return plain
+	}
+	for _, r := range plain {
+		if r.CityState {
+			return plain
+		}
+	}
+	other := "Saint "
+	if strings.EqualFold(first, "saint") {
+		other = "St. "
+	}
+	rows, err := c.searchRows(ctx, other+rest, maxPhotonRows, nil)
+	if err != nil {
+		return plain
+	}
+	for _, r := range rows {
+		if r.CityState {
+			return append([]Result{r}, plain...)
+		}
+	}
+	return plain
 }

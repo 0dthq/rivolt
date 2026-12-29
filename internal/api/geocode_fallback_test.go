@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -300,5 +301,38 @@ func TestMergeHotelResultsPutsACityTypedWithItsStateAboveTheHotels(t *testing.T)
 	got := mergeHotelResults(hotels, []geocoding.Result{city, {Name: "San Francisco Street"}})
 	if len(got) != 4 || got[0].Name != "San Francisco" || got[1].Name != "101 California Street Garage" || got[3].Name != "San Francisco Street" {
 		t.Errorf("got %+v, want the city, the hotels, the rest", got)
+	}
+}
+
+// Rows as the search answers "Hilton New York".
+func TestBigCityHotelsGoAboveTheSmallTown(t *testing.T) {
+	ny := func(name, city string, hotel, ev bool) geocoding.Result {
+		return geocoding.Result{Name: name, Locality: city, Admin1: "New York", Hotel: hotel, EVCharging: ev}
+	}
+	town := geocoding.Result{Name: "Hilton", Admin1: "New York", CityState: true, Exact: true, Town: true}
+	others := []geocoding.Result{
+		ny("DoubleTree by Hilton, Utica", "Utica", true, false), ny("New York Hilton Midtown", "New York", false, true), ny("Hilton New York Midtown", "New York", true, false),
+		ny("Hilton Avenue, New York", "New York", false, false), ny("Hiltonia Inn, New York", "New York", true, false),
+	}
+	names := func(rows []geocoding.Result) (out []string) {
+		for _, r := range rows {
+			out = append(out, r.Name)
+		}
+		return out
+	}
+	want := []string{"New York Hilton Midtown", "Hilton New York Midtown", "Hilton", "DoubleTree by Hilton, Utica", "Hilton Avenue, New York", "Hiltonia Inn, New York"}
+	if got := names(bigCityHotelsFirst("Hilton New York", append([]geocoding.Result{town}, others...))); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := names(bigCityHotelsFirst("Hilton, New York", append([]geocoding.Result{town}, others...))); got[0] != "Hilton" || got[2] != "New York Hilton Midtown" || len(got) != 6 {
+		t.Errorf("a town written with a comma stays first, the rest as it was: %q", got)
+	}
+	city := town
+	city.Town = false
+	if got := names(bigCityHotelsFirst("Hilton New York", append([]geocoding.Result{city}, others...))); got[0] != "Hilton" || len(got) != 6 {
+		t.Errorf("a city typed with its state stays first: %q", got)
+	}
+	if got := bigCityHotelsFirst("Hilton New York", others); got[0].Name != others[0].Name || len(got) != 5 {
+		t.Errorf("no town on top, nothing moved: %q", names(got))
 	}
 }
