@@ -335,7 +335,7 @@ jobs:
   # (ios/Rivolt/App/UITestFixtures.swift, Debug only), so no server is involved. A job of its own so the unit tests above stay as quick as they were.
   # Three jobs by test class, about even by the tests' own time (each class timed once on Dec 24: 633, 626 and 612 s). Not more: every job first
   # spends 7 to 12 minutes on packages, the build and the simulator, and GitHub rarely gives us more than three or four Macs at once.
-  # "plan" is the planner, "data" the three longest others, "rest" every other class (-skip-testing of both lists), so a class added later
+  # "plan" is the planner, "data" the longest others, "rest" every other class (-skip-testing of both lists), so a class added later
   # lands in "rest" and no test is left out.
   ui-tests:
     name: ui-tests (${{ matrix.shard }})
@@ -363,6 +363,8 @@ jobs:
               -only-testing:RivoltUITests/DataActionsUITests
               -only-testing:RivoltUITests/ScrollBackUITests
               -only-testing:RivoltUITests/ChargeDetailUITests
+              -only-testing:RivoltUITests/OwnTripsUITests
+              -only-testing:RivoltUITests/SavedStopsUITests
           - shard: rest
             device: iPhone
             select: >-
@@ -377,6 +379,8 @@ jobs:
               -skip-testing:RivoltUITests/DataActionsUITests
               -skip-testing:RivoltUITests/ScrollBackUITests
               -skip-testing:RivoltUITests/ChargeDetailUITests
+              -skip-testing:RivoltUITests/OwnTripsUITests
+              -skip-testing:RivoltUITests/SavedStopsUITests
     steps: &ui-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
