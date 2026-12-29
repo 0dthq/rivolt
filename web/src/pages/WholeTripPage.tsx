@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { PlanCompare } from "../components/PlanVsActual";
 import { TripCardSheet } from "../components/TripCardSheet";
 import { TripNameForm } from "../components/TripNameForm";
@@ -16,7 +16,7 @@ import { displayTimeZone, durationSeconds } from "../lib/format";
 import { usePreferences, type DistanceUnit } from "../lib/preferences";
 import { proLimitOf, retryUnlessLimit } from "../lib/proLimit";
 import {
-  addedCharge, costView, deleteOwnTrip, DIRECTION_COLOR, editTripPath, fetchWholeTrip, hasMeteredEnergy, insightText, minutesText, plural, refName, tripDates, tripDayLabel, tripDistance, troubleTitle, unknownCosts, wholeTripPath,
+  addedCharge, costView, deleteOwnTrip, DIRECTION_COLOR, editTripPath, fetchWholeTrip, hasMeteredEnergy, insightText, minutesText, plural, refName, ROAD_TRIPS_PATH, tripDates, tripDayLabel, tripDistance, troubleTitle, unknownCosts, wholeTripPath,
   type ChargingTrouble, type CostView, type WholeTrip, type WholeTripDay,
 } from "../lib/wholeTrip";
 import { DrivesOverviewMap } from "../map/DrivesOverviewMap";
@@ -27,14 +27,15 @@ export default function WholeTripPage() {
   const { id = "" } = useParams();
   const { distanceUnit } = usePreferences();
   const q = useQuery({ queryKey: ["ledger", "trip", id], queryFn: () => fetchWholeTrip(id), staleTime: 60_000, retry: retryUnlessLimit(1) });
-  const back = <Link to={appPath("/activity")} className="text-sm text-neutral-400 hover:text-neutral-200">Back to Activity</Link>;
+  const fromList = (useLocation().state as { roadTrips?: boolean } | null)?.roadTrips;
+  const back = <Link to={appPath(fromList ? ROAD_TRIPS_PATH : "/activity")} className="text-sm text-neutral-400 hover:text-neutral-200">Back to Activity</Link>;
   if (q.isPending) return <Spinner />;
   if (q.isError) {
     const limit = proLimitOf(q.error);
     const missing = q.error instanceof ApiError && q.error.status === 404;
     return (
       <div className="space-y-4">
-        <PageHeader title="Road trip" actions={back} />
+        <PageHeader title="Trip" actions={back} />
         {limit ? <ProLimitNotice limit={limit} /> : <ErrorBox title={missing ? "This trip can't be found" : "Couldn't load this trip"} detail={missing ? "Its drives may have been merged, edited or deleted." : "Try again in a moment."} />}
       </div>
     );
@@ -65,7 +66,7 @@ function Loaded({ t, unit, back }: { t: WholeTrip; unit: DistanceUnit; back: Rea
       <PageHeader
         title={t.trip.name || dates}
         wrap
-        subtitle={t.trip.name ? undefined : `Road trip, ${length}`}
+        subtitle={t.trip.name ? undefined : `Trip, ${length}`}
         actions={inDemo() ? back : <span className="flex items-center gap-4"><button ref={rename} type="button" onClick={() => setNaming(true)} aria-expanded={naming} data-testid="trip-rename" className={ACTION}>Rename</button><button type="button" onClick={() => setSharing(true)} data-testid="trip-card-open" className={ACTION}>Share</button>{back}</span>}
       />
       {naming && <TripNameForm id={t.trip.trip_id} name={t.trip.name ?? ""} dates={dates} onDone={() => { setNaming(false); rename.current?.focus(); }} />}
@@ -96,7 +97,7 @@ function OwnTrip({ t }: { t: WholeTrip }) {
   const del = useMutation({
     mutationFn: () => deleteOwnTrip(t.trip.trip_id),
     onSuccess: () => {
-      navigate("/activity", { replace: true });
+      navigate(ROAD_TRIPS_PATH, { replace: true });
       void qc.invalidateQueries({ queryKey: ["ledger"], refetchType: "none" }); // read again where they are shown next, not here, where this trip is gone
     },
   });
@@ -116,9 +117,9 @@ function OwnTrip({ t }: { t: WholeTrip }) {
         {t.own && <button ref={ask} type="button" aria-expanded={asking} onClick={() => setAsking(true)} data-testid="trip-delete" className={ACTION}>Delete trip</button>}
       </div>
       {asking && (
-        <div role="alertdialog" aria-label="Delete this road trip?" aria-describedby="trip-delete-what" onKeyDown={(e) => { if (e.key === "Escape" && !del.isPending) keep(); }} className="rounded-md border border-rose-500/40 bg-rose-500/10 p-3 text-sm">
-          <p className="font-medium text-neutral-100">Delete this road trip?</p>
-          <p id="trip-delete-what" className="mt-1 text-neutral-300">Only the grouping and its name go. Your drives and charges stay. If Rivolt finds a road trip in them by itself, that one is listed again.</p>
+        <div role="alertdialog" aria-label="Delete this trip?" aria-describedby="trip-delete-what" onKeyDown={(e) => { if (e.key === "Escape" && !del.isPending) keep(); }} className="rounded-md border border-rose-500/40 bg-rose-500/10 p-3 text-sm">
+          <p className="font-medium text-neutral-100">Delete this trip?</p>
+          <p id="trip-delete-what" className="mt-1 text-neutral-300">Only the grouping and its name go. Your drives and charges stay. If Rivolt finds a trip in them by itself, that one is listed again.</p>
           {del.isError && <p role="alert" className="mt-2 text-red-400">The trip wasn't deleted. Try again in a moment.</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" disabled={del.isPending} onClick={() => del.mutate()} data-testid="trip-delete-yes" className="min-h-11 rounded-md bg-rose-700 px-3 text-sm font-medium text-white hover:bg-rose-600 disabled:opacity-50">{del.isPending ? "Deleting" : "Delete trip"}</button>

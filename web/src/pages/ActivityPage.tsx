@@ -3,7 +3,7 @@ import { ENERGY_ESTIMATED_NOTE, ESTIMATED_FIGURE, energyKWhText, isEnergyEstimat
 import { formatMoney } from "../lib/ledger";
 import { PeriodPicker } from "../components/PeriodPicker";
 import { ProNote } from "../components/ProTag";
-import { earlyMonthFallback, filterByRange, LAST_30, periodLabel, periodRange, usePeriod } from "../lib/period";
+import { earlyMonthFallback, filterByRange, LAST_30, periodLabel, periodPhrase, periodRange, usePeriod } from "../lib/period";
 import { EarlyMonthNote, NEW_ACCOUNT_LINE, emptyMonthLine } from "../components/EarlyMonthNote";
 import { displayTimeZone } from "../lib/format";
 import { detailPath } from "../lib/demo";
@@ -15,12 +15,13 @@ import { VehicleScopeNote } from "../components/VehicleScopeNote";
 import { Card, ErrorBox, PageHeader, Spinner } from "../components/ui";
 import { collapseRoundTrips, driveHasTrailer } from "../lib/drives";
 import { EfficiencyView } from "../components/EfficiencyView";
+import { useDesignPreview } from "../lib/config";
 import { useSelectedVehicle } from "../lib/selectedVehicle";
 import { ACTIVITY_VIEWS, parseActivityView, withActivityView, type ActivityView } from "../lib/activityView";
 import { ChargeTable, DriveTable, labelMap } from "../components/ActivityTables";
 import { chargePlaceLabel } from "../lib/chargePlace";
 import { ChargesOverviewMap } from "../map/ChargesOverviewMap";
-import { RoadTrips } from "../components/RoadTrips";
+import { RoadTripLine, RoadTripsTab, useRoadTrips } from "../components/RoadTrips";
 import { RouteThumb } from "../components/RouteThumb";
 import { DrivesOverviewMap } from "../map/DrivesOverviewMap";
 import { usePreferences } from "../lib/preferences";
@@ -31,6 +32,7 @@ import {
   chargeCostLine,
   NO_ENERGY_TEXT,
   driveMissingEnergy,
+  withRoadTrips,
   type ChargeItem,
   type DriveItem,
   type ErrandItem,
@@ -38,13 +40,13 @@ import {
 } from "../lib/activityFeed";
 
 // Activity v1 (ux-report S3): one day-grouped feed of drives and
-// charges as cards. Auto-trips and plan-vs-actual wait on a backend
-// trips contract.
+// charges as cards, with a line for each road trip on the day it ended.
 
-const FILTERS: { key: Filter; label: string }[] = [
+const FILTERS: { key: Filter | "trips"; label: string }[] = [
   { key: "all", label: "All" },
   { key: "drives", label: "Drives" },
   { key: "charges", label: "Charges" },
+  { key: "trips", label: "Trips" },
 ];
 const PAGE = 40;
 
@@ -52,6 +54,10 @@ export default function ActivityPage() {
   const [params, setParams] = useSearchParams();
   const raw = params.get("f");
   const filter: Filter = raw === "drives" || raw === "charges" ? raw : "all";
+  // The road trips of the period, a choice of its own (?f=trips). Where they aren't switched on it isn't offered, and its address is All.
+  const tripsOn = useDesignPreview("whole_trip");
+  const onlyTrips = tripsOn && raw === "trips";
+  const chosen = onlyTrips ? "trips" : filter;
   const [shown, setShown] = useState(PAGE);
   const navigate = useNavigate();
   const { roundTripsEnabled, roundTripRadiusMeters, roundTripMaxGapMinutes } = usePreferences();
@@ -59,7 +65,8 @@ export default function ActivityPage() {
   // A first visit opens on the last 30 days (the feed wants what is recent); a choice made on this device wins.
   const [period, setPeriod] = usePeriod(LAST_30);
   const baseRange = useMemo(() => periodRange(period), [period]);
-  const view: ActivityView = parseActivityView(params.get("view"));
+  // Road trips are a list only. ?view stays in the address, so leaving them brings the earlier view back.
+  const view: ActivityView = onlyTrips ? "feed" : parseActivityView(params.get("view"));
   // Efficiency view: the selected truck's breakdowns for the period.
   const vehiclesQ = useQuery({ queryKey: ["vehicles"], queryFn: () => backend.vehicles(), enabled: view === "efficiency", staleTime: 5 * 60_000 });
   const { selectedID: effVehicleID } = useSelectedVehicle(vehiclesQ.data);
@@ -131,21 +138,24 @@ export default function ActivityPage() {
     });
   }, [drivesQ.data, chargesQ.data, homeQ.data, filter, range, roundTripsEnabled, roundTripRadiusMeters, roundTripMaxGapMinutes]);
 
+  const roadTrips = useRoadTrips(range.start ?? null, range.end ?? null, view === "feed" && filter === "all");
+
   const total = days.reduce((n, d) => n + d.items.length, 0);
   let budget = shown;
-  const visible = days
+  const visibleDays = days
     .map((d) => {
       const items = d.items.slice(0, Math.max(0, budget));
       budget -= items.length;
       return { ...d, items };
     })
     .filter((d) => d.items.length > 0);
+  const visible = withRoadTrips(visibleDays, filter === "all" ? roadTrips.trips : [], { end: range.end ?? null, more: shown < total });
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="Activity"
-        subtitle="Drives and charges, newest first"
+        subtitle={onlyTrips ? "Trips, newest first" : tripsOn && filter === "all" && view === "feed" ? "Drives, charges and trips, newest first" : "Drives and charges, newest first"}
         // The table pages are signed-in only: no links to them in the demo.
         actions={
 <PeriodPicker value={period} onChange={(p) => { setPeriod(p); setShown(PAGE); }} />
@@ -156,12 +166,12 @@ export default function ActivityPage() {
       {early && <EarlyMonthNote />}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div role="tablist" aria-label="Filter" className={`${view === "efficiency" ? "invisible " : ""}inline-flex rounded-lg border border-neutral-800 bg-neutral-900/60 p-0.5 text-sm`}>
-          {FILTERS.map((f) => (
+          {FILTERS.filter((f) => f.key !== "trips" || tripsOn).map((f) => (
             <button
               key={f.key}
               type="button"
               role="tab"
-              aria-selected={filter === f.key}
+              aria-selected={chosen === f.key}
               onClick={() => {
                 // Keep every other param: in the demo, `tab=activity` is what
                 // keeps this view open.
@@ -171,13 +181,13 @@ export default function ActivityPage() {
                 setParams(next, { replace: true });
                 setShown(PAGE);
               }}
-              className={`rounded-md px-3 py-1.5 ${filter === f.key ? "bg-neutral-800 text-neutral-100" : "text-neutral-400 hover:text-neutral-100"}`}
+              className={`rounded-md px-3 py-1.5 ${chosen === f.key ? "bg-neutral-800 text-neutral-100" : "text-neutral-400 hover:text-neutral-100"}`}
             >
               {f.label}
             </button>
           ))}
         </div>
-        <div role="group" aria-label="View" data-activity-views className="inline-flex rounded-lg border border-neutral-800 bg-neutral-900/60 p-0.5 text-sm">
+        {!onlyTrips && <div role="group" aria-label="View" data-activity-views className="inline-flex rounded-lg border border-neutral-800 bg-neutral-900/60 p-0.5 text-sm">
           {ACTIVITY_VIEWS.map((v) => (
             <button
               key={v.key}
@@ -189,12 +199,12 @@ export default function ActivityPage() {
               {v.label}
             </button>
           ))}
-        </div>
+        </div>}
       </div>
 
-      {view === "feed" && filter === "all" && <RoadTrips start={range.start ?? null} end={range.end ?? null} />}
-
-      {view === "efficiency" ? (
+      {onlyTrips ? (
+        <RoadTripsTab list={roadTrips} when={early ? "in the last 30 days" : periodPhrase(period)} />
+      ) : view === "efficiency" ? (
         <EfficiencyView rivianVehicleID={effVehicleID} since={range.start ? range.start.toISOString() : undefined} until={range.end ? range.end.toISOString() : undefined} />
       ) : drivesQ.isLoading || chargesQ.isLoading ? (
         <Spinner />
@@ -255,7 +265,7 @@ export default function ActivityPage() {
             )}
           </div>
         )
-      ) : total === 0 ? (
+      ) : visible.length === 0 ? (
         <Card>
           <p className="text-sm text-neutral-400">
             {emptyText}
@@ -272,6 +282,7 @@ export default function ActivityPage() {
             <section key={d.day} aria-label={d.day}>
               <h2 className="mb-2 text-xs uppercase tracking-wide text-neutral-500">{dayLabel(d.day)}</h2>
               <ul className="space-y-2">
+                {d.trips.map((t) => <li key={t.trip_id} data-kind="trip"><RoadTripLine t={t} currency={roadTrips.currency} /></li>)}
                 {d.items.map((it) =>
                   it.kind === "drive" ? (
                     <li key={it.drive.ID} data-kind="drive"><DriveCard item={it} /></li>

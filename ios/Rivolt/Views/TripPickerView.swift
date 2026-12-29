@@ -29,7 +29,7 @@ struct TripPickerView: View {
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom, spacing: 0) { bar }
             .themePage()
-            .navigationTitle(model.trip == nil ? "New road trip" : "Edit activities")
+            .navigationTitle(model.trip == nil ? "New trip" : "Edit activities")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Theme.bar, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
@@ -73,7 +73,7 @@ struct TripPickerView: View {
     }
 
     private var hint: String {
-        if model.tooLong { return "A road trip can cover at most \(TripPickerLogic.maxDays) days. Choose a later first day or an earlier last day." }
+        if model.tooLong { return "A trip can cover at most \(TripPickerLogic.maxDays) days. Choose a later first day or an earlier last day." }
         if model.trip != nil { return "Tick what belongs to the trip. Days you add come ticked." }
         return model.chosen ? "Everything in these days is ticked. Untick what doesn't belong to the trip."
             : "Tick what belongs to the trip below, or change the first or last day to tick everything between them."
@@ -105,7 +105,7 @@ struct TripPickerView: View {
         if let from = model.earliest, let day = PlanLogic.date(from) {
             return "There are no drives to pick since \(day), as far back as the free plan shows. Any older ones are kept, and Pro shows them."
         }
-        return "There are no drives to pick yet. A road trip is made from drives that Rivolt recorded or that you imported."
+        return "There are no drives to pick yet. A trip is made from drives that Rivolt recorded or that you imported."
     }
 
     // MARK: Save
@@ -121,7 +121,7 @@ struct TripPickerView: View {
                     if !drives.isEmpty { Text(WholeTripLogic.distance(drives.reduce(0) { $0 + ($1.miles ?? 0) }, metric: NowFormat.usesMetric)).themeText(.subline) }
                     if !picked.isEmpty && drives.isEmpty { Text("Tick at least one drive.").themeText(.subline, color: Theme.estimate) }
                     if model.tooMany {
-                        Text("A road trip can hold at most \(TripPickerLogic.maxActivities) drives and charges. Untick some, or choose fewer days.").themeText(.subline, color: Theme.estimate)
+                        Text("A trip can hold at most \(TripPickerLogic.maxActivities) drives and charges. Untick some, or choose fewer days.").themeText(.subline, color: Theme.estimate)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)

@@ -21,6 +21,8 @@ final class RoadTripsModel {
     private(set) var list: RoadTripList?
     /// The period was longer than a year, so these are from its last one.
     private(set) var cut = false
+    /// The last read failed and there is nothing to show for this period.
+    private(set) var failed = false
     private var key: String?
     private var readAt = Date.distantPast
 
@@ -29,16 +31,17 @@ final class RoadTripsModel {
         // Read again when it is as old as the list below may get.
         if k == key, !force, now.timeIntervalSince(readAt) < ActivityModel.lifetime { return }
         if k != key { list = nil }
-        key = k
+        (key, failed) = (k, false)
         let (since, until) = period.range(calendar: calendar)
         let r = WholeTripLogic.range(since, until, now: now)
         do {
-            let fresh = try await source.roadTrips(from: r.from, to: r.to, timeZone: calendar.timeZone.identifier, vehicleID: vehicleID)
+            let fresh = try await source.roadTrips(from: WholeTripLogic.asked(r), to: r.to, timeZone: calendar.timeZone.identifier, vehicleID: vehicleID)
             guard key == k else { return }
-            (list, cut, readAt) = (fresh, r.cut, now)
+            (list, cut, readAt) = (WholeTripLogic.endedIn(fresh, since: since), r.cut, now)
         } catch {
             // What is shown for the same period stays; the next time the list appears it asks again.
-            if key == k { key = nil }
+            guard key == k else { return }
+            (key, failed) = (nil, list == nil && !WholeTripModel.cancelled(error))
         }
     }
 }
@@ -131,7 +134,7 @@ final class WholeTripModel {
         return .other
     }
 
-    private static func cancelled(_ error: Error) -> Bool {
+    fileprivate static func cancelled(_ error: Error) -> Bool {
         Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 

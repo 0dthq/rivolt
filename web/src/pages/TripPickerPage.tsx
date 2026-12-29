@@ -12,7 +12,7 @@ import { proLimitOf, retryUnlessLimit } from "../lib/proLimit";
 import { usePinnedBar } from "../lib/usePinnedBar";
 import { activityKey, isPicked, pickDays, pickedText, rowLabel, takenBy, type Before, type PickRow } from "../lib/tripPicker";
 import {
-  editTripPath, fetchLatestDrive, fetchTripActivities, fetchVisibleActivities, fetchWholeTrip, minutesText, refName, saveOwnTrip, TRIP_MAX_ACTIVITIES, TRIP_MAX_DAYS, TRIP_NAME_MAX, tripDates, tripDayLabel, tripDistance, wholeTripPath,
+  editTripPath, fetchLatestDrive, fetchTripActivities, fetchVisibleActivities, fetchWholeTrip, minutesText, refName, ROAD_TRIPS_PATH, saveOwnTrip, TRIP_MAX_ACTIVITIES, TRIP_MAX_DAYS, TRIP_NAME_MAX, tripDates, tripDayLabel, tripDistance, wholeTripPath,
   type OwnTripRef, type TripActivity, type WholeTrip,
 } from "../lib/wholeTrip";
 
@@ -114,12 +114,12 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
     },
     onError: (e) => { if (e instanceof ApiError && e.status === 409) void q.refetch(); },
   });
-  const cancel = trip ? wholeTripPath(trip.trip.trip_id) : "/activity";
+  const cancel = trip ? wholeTripPath(trip.trip.trip_id) : ROAD_TRIPS_PATH;
   const limit = q.isError ? proLimitOf(q.error) : null;
   const missing = (trip?.own?.missing_drives ?? 0) + (trip?.own?.missing_charges ?? 0);
   return (
     <form className="space-y-4" data-testid="trip-picker" onSubmit={(e) => { e.preventDefault(); if (shown && !save.isPending && drives.length > 0 && !tooMany) save.mutate(); }}>
-      <PageHeader title={trip ? "Edit activities" : "New road trip"} wrap subtitle={trip ? trip.trip.name || tripDates(trip.trip.started_at, trip.trip.ended_at) : undefined} />
+      <PageHeader title={trip ? "Edit activities" : "New trip"} wrap subtitle={trip ? trip.trip.name || tripDates(trip.trip.started_at, trip.trip.ended_at) : undefined} />
       {trip && !trip.own && <p className="text-sm text-neutral-400">Rivolt found this trip by itself. Saving makes your own version, which is listed instead.</p>}
       <Card title="Trip">
         <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:max-w-xl">
@@ -138,13 +138,13 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
             </label>
           )}
         </div>
-        <p className="mt-3 text-sm text-neutral-400">{backwards ? "The last day is before the first day." : tooLong ? `A road trip can cover at most ${TRIP_MAX_DAYS} days. Choose a later first day or an earlier last day.` : ready ? (trip ? "Tick what belongs to the trip. Days you add come ticked." : "Everything in these days is ticked. Untick what doesn't belong to the trip.") : recent && latest ? "Tick what belongs to the trip below, or choose the first and last day to tick everything between them." : "Choose the first and last day to see your drives and charges."}</p>
+        <p className="mt-3 text-sm text-neutral-400">{backwards ? "The last day is before the first day." : tooLong ? `A trip can cover at most ${TRIP_MAX_DAYS} days. Choose a later first day or an earlier last day.` : ready ? (trip ? "Tick what belongs to the trip. Days you add come ticked." : "Everything in these days is ticked. Untick what doesn't belong to the trip.") : recent && latest ? "Tick what belongs to the trip below, or choose the first and last day to tick everything between them." : "Choose the first and last day to see your drives and charges."}</p>
         {missing > 0 && <p className="mt-2 text-sm text-amber-300">{`${missing} ${missing === 1 ? "activity" : "activities"}`} of this trip {missing === 1 ? "is" : "are"} no longer in your history. Saving takes {missing === 1 ? "it" : "them"} out of the trip.</p>}
       </Card>
       {recent && latestQ.isSuccess && !latest ? (
         <Card><p className="text-sm text-neutral-400" data-testid="trip-no-drives">{latestQ.data.since
           ? `There are no drives to pick since ${planDate(latestQ.data.since)}, as far back as the free plan shows. Any older ones are kept, and Pro shows them.`
-          : "There are no drives to pick yet. A road trip is made from drives that Rivolt recorded or that you imported."}</p></Card>
+          : "There are no drives to pick yet. A trip is made from drives that Rivolt recorded or that you imported."}</p></Card>
       ) : recent && latestQ.isError ? (
         <div className="space-y-2">
           <ErrorBox title="Couldn't load your drives and charges" detail="Try again in a moment." />
@@ -174,7 +174,7 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
           <p role="status" className="min-w-0 text-sm tabular-nums text-neutral-300" data-testid="trip-picked">
             {q.isError ? "The list isn't loaded" : !shown || picked.length === 0 ? "Nothing ticked" : <>{pickedText(picked)}<span className="max-sm:hidden"> · </span><span className="max-sm:block">{tripDistance(drives.reduce((s, a) => s + (a.miles ?? 0), 0), distanceUnit)}</span></>}
             {shown && charges.length > 0 && drives.length === 0 && <span className="block text-xs text-amber-300">Tick at least one drive.</span>}
-            {tooMany && <span className="block text-xs text-amber-300">A road trip can hold at most {TRIP_MAX_ACTIVITIES} drives and charges. Untick some, or choose fewer days.</span>}
+            {tooMany && <span className="block text-xs text-amber-300">A trip can hold at most {TRIP_MAX_ACTIVITIES} drives and charges. Untick some, or choose fewer days.</span>}
           </p>
           <span className="flex shrink-0 gap-2">
             <Link to={cancel} className={`${BUTTON} inline-flex items-center text-neutral-300 hover:text-neutral-100`}>Cancel</Link>

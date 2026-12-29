@@ -5,9 +5,8 @@ import Foundation
 enum WholeTripLogic {
     /// As many characters as the server keeps of a name.
     static let nameMax = 80
-    /// Rows a day shows before "Show N more", and trips the list shows.
+    /// Rows a day shows before "Show N more".
     static let dayRows = 6
-    static let listRows = 3
 
     // MARK: Dates, distances and times
 
@@ -55,7 +54,7 @@ enum WholeTripLogic {
 
     /// Under the title: the dates when the title is a name, else what this is.
     static func subtitle(_ t: WholeTrip, calendar: Calendar) -> String {
-        t.trip.shownName == nil ? "Road trip, \(length(t))" : "\(dates(t.trip, calendar: calendar)), \(length(t))"
+        t.trip.shownName == nil ? "Trip, \(length(t))" : "\(dates(t.trip, calendar: calendar)), \(length(t))"
     }
 
     // MARK: What a charge did (the server's own rule)
@@ -128,6 +127,18 @@ enum WholeTripLogic {
 
     static func listCost(_ t: RoadTrip, currency: String) -> Cost {
         cost(t.cost, estimated: t.cost * (t.estimatedShare ?? 0), unpriced: t.unpricedSessions, currency: currency)
+    }
+
+    /// How much earlier than the period the server is asked from: it lists the trips that began in a range, and one that began before the period and
+    /// ended in it belongs to the period too (`endedIn` leaves out the others).
+    private static let lookBack: TimeInterval = 60 * 86_400
+
+    static func asked(_ r: (from: Date, to: Date, cut: Bool)) -> Date {
+        r.cut ? r.from : min(r.from, max(r.from.addingTimeInterval(-lookBack), r.to.addingTimeInterval(-365 * 86_400)))
+    }
+
+    static func endedIn(_ list: RoadTripList, since: Date) -> RoadTripList {
+        RoadTripList(currency: list.currency, trips: list.trips.filter { $0.endedAt >= since })
     }
 
     /// The server answers for at most 366 days: a longer period shows its last year.

@@ -31,6 +31,7 @@ function page_(t: Trip, extra: object = {}, list: typeof LIST = LIST) {
 }
 
 async function setup(page: Page, o: { trips?: Trip[]; keys?: string[]; list?: object[]; extra?: object; refuse?: { status: number; body: unknown }; listFails?: () => boolean; freeFrom?: string } = {}) {
+  await page.addInitScript(() => localStorage.setItem("rivolt.period", JSON.stringify({ kind: "custom", offset: 0, from: "2026-10-01", to: "2026-10-31" }))); // the made-up trips' month
   await stubApi(page, { designPreview: o.keys ?? ["whole_trip", "own_trips"] });
   const newest = [...((o.list ?? LIST) as typeof LIST)].reverse().find((a) => a.kind === "drive");
   await page.route(/\/api\/(drives|charges)\?/, (r) => r.fulfill(j(/\/drives\?limit=50&slim=1$/.test(r.request().url()) && newest ? [{ ID: newest.id, VehicleID: newest.vehicle_id, StartedAt: newest.started_at, EndedAt: newest.ended_at }] : [])));
@@ -58,11 +59,11 @@ async function setup(page: Page, o: { trips?: Trip[]; keys?: string[]; list?: ob
 const days = async (page: Page, first: string, last: string) => { await page.getByTestId("trip-first").fill(first); await page.getByTestId("trip-last").fill(last); };
 const onDay = (page: Page, d: string) => page.locator(`[data-pick-day="${d}"]`);
 
-test("a road trip is made from the days between two dates, without what doesn't belong", async ({ page }) => {
+test("a trip is made from the days between two dates, without what doesn't belong", async ({ page }) => {
   const calls = await setup(page, { trips: [] });
-  await page.goto("/activity");
+  await page.goto("/activity?f=trips");
   await expect(page.getByTestId("road-trips-none")).toContainText("you can make your own");
-  await page.getByRole("link", { name: "New road trip" }).click();
+  await page.getByRole("link", { name: "New trip" }).click();
   await expect(page.getByTestId("trip-save")).toBeDisabled();
   await expect(page.getByText("choose the first and last day")).toBeVisible();
   await page.getByTestId("trip-title").fill("Two days north");
@@ -194,7 +195,7 @@ test("an automatic trip is changed into the user's own, and deleting that brings
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await page.getByTestId("trip-delete").click();
   await page.getByTestId("trip-delete-yes").click();
-  await expect(page).toHaveURL(/\/activity$/);
+  await expect(page).toHaveURL(/\/activity\?f=trips$/);
   await expect(page.getByTestId("road-trips").getByRole("link")).toHaveAttribute("href", "/activity/trips/trip_d1");
 });
 
@@ -250,7 +251,7 @@ test("more than 366 days is said in plain words, and nothing is asked", async ({
   await setup(page);
   await page.goto("/activity/trips/new");
   await days(page, "2025-06-01", "2026-06-30");
-  await expect(page.getByText("A road trip can cover at most 366 days.")).toBeVisible();
+  await expect(page.getByText("A trip can cover at most 366 days.")).toBeVisible();
   await expect(page.getByTestId("trip-save")).toBeDisabled();
 });
 
@@ -333,9 +334,9 @@ test("an automatic trip that was replaced points to the user's own", async ({ pa
 
 test("with the key off nothing of it shows", async ({ page }) => {
   await setup(page, { keys: ["whole_trip"] });
-  await page.goto("/activity");
+  await page.goto("/activity?f=trips");
   await expect(page.getByTestId("road-trips")).toBeVisible();
-  await expect(page.getByRole("link", { name: "New road trip" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "New trip" })).toHaveCount(0);
   await page.goto("/activity/trips/trip_d1");
   await expect(page.getByTestId("trip-totals")).toBeVisible();
   await expect(page.getByTestId("trip-edit")).toHaveCount(0);
@@ -353,10 +354,10 @@ for (const [name, size] of [["phone", { width: 390, height: 844 }], ["desktop", 
       await page.emulateMedia({ colorScheme: scheme });
       const shot = (n: string) => page.screenshot({ path: path.join(SHOTS!, `${n}-${name}-${scheme}.png`) });
       await setup(page);
-      await page.goto("/activity");
+      await page.goto("/activity?f=trips");
       await expect(page.getByTestId("road-trips")).toBeVisible();
       await shot("activity");
-      await page.getByRole("link", { name: "New road trip" }).click();
+      await page.getByRole("link", { name: "New trip" }).click();
       await expect(page.locator("[data-pick-day]").first()).toBeVisible();
       await shot("picker-recent");
       await page.getByTestId("trip-first").click();
