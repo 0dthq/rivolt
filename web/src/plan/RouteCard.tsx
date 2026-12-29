@@ -392,9 +392,8 @@ export function RouteCard({
     </ol>
   );
   // The phone sheet's peek, as on the iPhone: "Seattle → Spokane" and the trip on one line, cut short rather than wrapped so the peek stays small.
-  const shortName = (s: string | undefined) => (s ?? "").split(",")[0].trim();
-  const fromName = shortName(originLabel || origin?.Name);
-  const toName = shortName(destLabel || dest?.Name) || "Your trip";
+  const fromName = placeOnly(originLabel || origin?.Name);
+  const toName = placeOnly(destLabel || dest?.Name) || "Your trip";
   const sheetTitle = fromName ? `${fromName} → ${toName}` : `To ${toName}`;
   // plan_v2: the map's pill already says "378 mi · 2 charging stops · 6h 22m" and the TIME cell says the time, so the peek keeps the title only.
   const sheetLine = planV2

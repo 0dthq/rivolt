@@ -27,13 +27,15 @@ const H0 = Date.parse("2026-12-01T16:00:00Z") / 1000;
 const HOURS = { cycle: "2026120112", credit: "NOAA RRFS", bounds: [-125, 21, -66, 53], hours: [0, 1, 2].map((fh) => ({ fh, valid_unix: H0 + fh * 3600 })), horizon_unix: H0 + 2 * 3600 };
 const ME = { user_id: "u-sample", username: "sample@example.com", role: "user", onboarding_completed: true, billing_enabled: true, history_days: null, plan_trial_ends: null, plan_cancels_at: null, plan_grace_ends: null, plan_ended_at: null, plan_ended_source: null };
 
-type Opts = { keys?: string[]; hours?: { status: number; body?: unknown }; view?: { width: number; height: number }; scheme?: "light" | "dark"; untimed?: boolean; flaky?: boolean; ai?: boolean; radarOff?: boolean };
+type Opts = { keys?: string[]; hours?: { status: number; body?: unknown }; view?: { width: number; height: number }; scheme?: "light" | "dark"; untimed?: boolean; flaky?: boolean; ai?: boolean; radarOff?: boolean; chargersWait?: boolean; noTruck?: boolean };
 async function open(page: Page, o: Opts = {}) {
   const keys = o.keys ?? ["plan_forecast_map"];
   const tiles: string[] = [];
   let frames = 0;
   let hoursCalls = 0;
   await stubApi(page, { designPreview: keys });
+  if (o.chargersWait) await page.route("**/api/maps/corridor-layers", () => {}); // never answered: a line more in the Chargers panel frames the route again, on purpose
+  if (o.noTruck) await page.route("**/api/vehicles/owned", (r) => r.fulfill(j({ vehicles: [] })));
   await page.route("**/api/config", (r) =>
     r.fulfill(j({
       features: { trip_planner_enabled: true, landing_enabled: false, demo_enabled: false, signup_enabled: true, design_preview: keys },
@@ -221,10 +223,10 @@ const settle = async (page: Page) => {
   await expect.poll(async () => { const y = await page.evaluate(() => scrollY), same = y > 40 && y === last; last = y; return same; }, { intervals: [300] }).toBe(true);
   await page.keyboard.press("Shift");
 };
-const tapPhone = async (browser: Browser, view: { width: number; height: number }, keys: string[], run: (page: Page) => Promise<void>) => {
+const tapPhone = async (browser: Browser, view: { width: number; height: number }, keys: string[], run: (page: Page) => Promise<void>, noTruck = false) => {
   const ctx = await browser.newContext({ viewport: view, colorScheme: "light" });
   const page = await ctx.newPage();
-  await open(page, { keys, ai: true });
+  await open(page, { keys, ai: true, noTruck });
   await settle(page);
   await run(page);
   await ctx.close();
@@ -269,7 +271,7 @@ test("@webkit phone: in landscape, with the strip showing, the side menu takes a
 });
 
 // The route is drawn as large, and as far from the map's top left, as it was before the strip had a row of its own (width x height at left, top of the pins).
-// With no numbers, only the radar's switch is checked: there the Chargers panel's lines, and so the route's room, depend on the system's font.
+// Without a truck, so the summary line keeps no room for a battery figure. With no numbers, only the radar's switch is checked: there the Chargers panel's lines, and so the route's room, depend on the system's font.
 for (const c of [
   { view: { width: 375, height: 667 }, keys: [], route: [293, 244, 24, 117] },
   { view: { width: 393, height: 852 }, keys: [], route: [311, 261, 24, 201] },
@@ -285,6 +287,8 @@ for (const c of [
         return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), Math.min(...xs), Math.min(...ys)];
       });
       const off = async (want: number[]) => Math.max(...(await place()).map((g, i) => Math.abs(g - want[i])));
+      await expect(page.locator("[data-map-chips]")).toContainText("No chargers in this area"); // the panel's last line: the route is framed again under it
+      await page.waitForTimeout(400);
       if (c.route) await expect.poll(() => off(c.route)).toBeLessThan(3);
       const before = await place();
       // The radar switched off takes the row away and moves the map up by it; the route stays as it is in the map, and again when it comes back.
@@ -297,7 +301,7 @@ for (const c of [
         await page.waitForTimeout(400);
         expect(await off(before)).toBeLessThan(1);
       }
-    });
+    }, true);
   });
 }
 
@@ -331,6 +335,34 @@ const framed = (page: Page) => page.evaluate(() => {
   const chips = document.querySelector<HTMLElement>("[data-map-chips]")!.offsetHeight;
   return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), chips].map(Math.round).join(" ");
 });
+
+// The trip card takes its room before the route is framed for the first time: from the first frame it is seen in, the route keeps its size.
+for (const keys of [["plan_v2"]]) {
+  test(`@webkit phone: the route does not jump after the plan opened · ${keys[0]}`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 393, height: 659 }, colorScheme: "light" });
+    const page = await ctx.newPage();
+    await page.addInitScript(() => {
+      const w = window as unknown as { sizes: string[] };
+      w.sizes = [];
+      const look = () => {
+        const p = Array.from(document.querySelectorAll("[data-trip-map] .maplibregl-marker")).map((e) => e.getBoundingClientRect());
+        const xs = p.map((r) => r.left), ys = p.map((r) => r.top);
+        const size = p.length < 2 ? "" : [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)].map(Math.round).join(" ");
+        if (size && size !== w.sizes[w.sizes.length - 1]) w.sizes.push(size);
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await open(page, { keys, ai: true, noTruck: true, chargersWait: true });
+    await expect(page.locator("[data-map-drawn]:not([data-map-drawn='0'])")).toHaveCount(1);
+    await page.waitForTimeout(1500);
+    const sizes = await page.evaluate(() => (window as unknown as { sizes: string[] }).sizes);
+    const widths = sizes.map((z) => Number(z.split(" ")[0]));
+    // Without the card's room it was 64 px and more, every time. With it 3 of 20 runs still changed by 10 to 14 px (perhaps the sheet still sliding).
+    expect(Math.max(...widths) - Math.min(...widths), sizes.join(", ")).toBeLessThan(20);
+    await ctx.close();
+  });
+}
 
 for (const keys of [[], ["plan_v2"]]) {
   test(`@webkit phone: turned to landscape and back, the map has its controls and the route its size again · ${keys[0] ?? "no key"}`, async ({ browser }) => {
