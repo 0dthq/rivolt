@@ -1386,6 +1386,7 @@ func New(d Deps) http.Handler {
 				}
 				if d.StateForward != nil && d.GroupOfUser != nil {
 					r.Use(withVehiclesPrime(&primeForward{fw: d.StateForward, groupOf: d.GroupOfUser}))
+					r.Use(withAccountEmails(&accountEmails{fw: d.StateForward, groupOf: d.GroupOfUser}))
 				}
 				if d.ReceiptsSignedIn != nil {
 					r.Use(withReceiptsSignIn(d.ReceiptsSignedIn))

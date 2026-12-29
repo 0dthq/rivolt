@@ -37,6 +37,9 @@ const (
 	// have reached Rivian. The owner claims SendID in Redis before it sends, so a message that is delivered or run twice sends once. Like
 	// plan_legs, the request carries the places of the trip.
 	KindSendTrip Kind = "send_trip"
+	// KindAccountEmail is the email of the user's Rivian session, for the Settings panel of a pod that holds no tokens. No Rivian call. Args:
+	// none. Its reply is sealed.
+	KindAccountEmail Kind = "account_email"
 )
 
 // Spec is what the allowlist holds for a kind.
@@ -92,6 +95,10 @@ var Kinds = map[Kind]Spec{
 			}
 			return ""
 		}},
+	// account_email: the panel waits for it, so the waits are short.
+	KindAccountEmail: {Timeout: 3 * time.Second, DrainWait: time.Second, Retry: false, Sealed: true,
+		Validate: func(a json.RawMessage) (any, error) { return decodeArgs[AccountEmailArgs](a) },
+		Subject:  func(any) string { return "" }},
 	// send_trip: the owner's work stops at 17 s (5 s for the account's roles, 12 s for the send).
 	KindSendTrip:  {Timeout: 20 * time.Second, DrainWait: 4 * time.Second, Retry: false, Validate: func(a json.RawMessage) (any, error) { return decodeArgs[SendTripArgs](a) }},
 	KindLiveDrive: {Timeout: 4 * time.Second, DrainWait: 4 * time.Second, Retry: true, Validate: func(a json.RawMessage) (any, error) { return decodeArgs[LiveDriveArgs](a) }},
@@ -255,6 +262,11 @@ func (a *AdoptArgs) validate() error { return nil }
 type VehiclesPrimeArgs struct{}
 
 func (a *VehiclesPrimeArgs) validate() error { return nil }
+
+// AccountEmailArgs: nothing. The message's user and group are the whole content.
+type AccountEmailArgs struct{}
+
+func (a *AccountEmailArgs) validate() error { return nil }
 
 // ReceiptsSyncArgs: nothing. The message's user and group are the whole content; no credential ever rides it.
 type ReceiptsSyncArgs struct{}

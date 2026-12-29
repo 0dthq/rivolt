@@ -69,6 +69,8 @@ func (r *forwardRunner) Run(ctx context.Context, kind forward.Kind, user, group 
 		return r.receiptsSync(ctx, user)
 	case forward.KindVehiclesPrime:
 		return r.vehiclesPrime(ctx, user, group)
+	case forward.KindAccountEmail:
+		return r.accountEmail(ctx, user)
 	}
 	return forward.Result{Status: 501, Class: "not_implemented"}, nil
 }
@@ -257,6 +259,27 @@ func (r *forwardRunner) vehiclesPrime(ctx context.Context, user, group string) (
 	}
 	// Request-pool rules: the user rides in the context, or the upsert would run for nobody.
 	return api.ServeVehiclesPrime(auth.WithUser(ctx, uid), acct, r.db, uid, r.logger), nil
+}
+
+// accountEmail answers the email of the user's Rivian session: the client's, or the stored session's when the client isn't signed in yet.
+func (r *forwardRunner) accountEmail(ctx context.Context, user string) (forward.Result, error) {
+	uid, err := uuid.Parse(user)
+	if err != nil || r.secrets == nil || r.accounts == nil {
+		return forward.Result{Status: 400, Class: "bad_request"}, nil
+	}
+	acct := r.accounts.For(uid)
+	if acct == nil {
+		return forward.Result{Status: 503, Class: "not_owner", Body: json.RawMessage(`{}`)}, nil
+	}
+	email := acct.Email()
+	if email == "" {
+		sess, err := secrets.LoadRivianSession(secrets.WithSite(ctx, "settings"), r.secrets, uid)
+		if err != nil {
+			return forward.Result{}, err
+		}
+		email = sess.Email
+	}
+	return api.ServeAccountEmail(email), nil
 }
 
 func (r *forwardRunner) adopt(ctx context.Context, user string) (forward.Result, error) {

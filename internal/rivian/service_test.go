@@ -34,6 +34,10 @@ func TestServiceClientOnlyReads(t *testing.T) {
 		if !strings.HasPrefix(doc, "query "+op) || strings.Count(doc, "query "+op) != 1 {
 			t.Errorf("%s: the document isn't one query of that name", op)
 		}
+		if op == opServiceAccount {
+			// The signed-in account's own email, which the page names to its own user when both lists are empty.
+			doc = strings.Replace(doc, "id email vehicles", "id vehicles", 1)
+		}
 		if m := banned.FindString(doc); m != "" {
 			t.Errorf("%s asks for %q", op, m)
 		}
@@ -340,9 +344,10 @@ func TestServiceSessionOverAndRefusalsAreNotAlerts(t *testing.T) {
 		want   error
 		calls  int
 	}{
-		"session over":  {0, svcExpired, ErrNeedsReauth, 1},
-		"http 401":      {http.StatusUnauthorized, "", ErrNeedsReauth, 1},
-		"all forbidden": {http.StatusForbidden, "", nil, 3},
+		"session over": {0, svcExpired, ErrNeedsReauth, 1},
+		"http 401":     {http.StatusUnauthorized, "", ErrNeedsReauth, 1},
+		// The account read is tried once more without the newer fields.
+		"all forbidden": {http.StatusForbidden, "", nil, 4},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newServiceGateway(t, nil)
