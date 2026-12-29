@@ -140,6 +140,23 @@ describe("back from Stripe", () => {
   });
 });
 
+describe("back from Apple", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, "", "/");
+  });
+
+  // The card takes ?apple= out of the address, which drops the link's #security with it: the group and the message must stay.
+  it("the message stays on screen after the card has tidied the address", async () => {
+    window.history.replaceState(null, "", "/settings?apple=linked#security");
+    await mount(BROWSER, {}, { "/api/auth/apple-link": { body: { available: true, linked: true, has_password: true } } });
+    await waitFor(() => expect(window.location.search).not.toContain("apple="));
+    await waitFor(() => expect(document.querySelector("[data-apple-note]")).not.toBeNull());
+    expect(open()).toEqual(["Security"]);
+  });
+});
+
 describe("the App group", () => {
   afterEach(() => {
     cleanup();
