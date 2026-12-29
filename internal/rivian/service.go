@@ -135,7 +135,9 @@ const (
 // ServiceInfo is what Rivian returned about service for one vehicle. It is held in memory for serviceTTL and never stored.
 type ServiceInfo struct {
 	// AccountEmail is the Rivian account that was read, as Rivian names it: for its own user, never logged.
-	AccountEmail     string               `json:"account_email,omitempty"`
+	AccountEmail string `json:"account_email,omitempty"`
+	// AccountRole is that account's role on the truck as a fixed word (roleWord), so the page can say why a driver may see no visits.
+	AccountRole      string               `json:"account_role,omitempty"`
 	FetchedAt        time.Time            `json:"fetched_at"`
 	RequestsState    string               `json:"requests_state"`
 	Requests         []ServiceRequest     `json:"requests"`
@@ -557,7 +559,7 @@ func (c *LiveClient) readService(ctx context.Context, vehicleID string) (*Servic
 			return err
 		})
 	})
-	info.AccountEmail = acct.email
+	info.AccountEmail, info.AccountRole = acct.email, acct.role
 	if account != ServiceOK {
 		info.VisitsState, info.WarrantyState = account, account
 	} else {

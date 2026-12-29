@@ -268,6 +268,36 @@ func TestMultidayTimezoneFallsBackToUTC(t *testing.T) {
 	}
 }
 
+// "until" is read on the clock of the place the night is spent at, night by night, whatever zone the client says: an app that
+// sends the phone's zone gets it right without an update. A place with no zone keeps the client's.
+func TestMultidayUntilIsReadOnTheHotelsClock(t *testing.T) {
+	body := func(start, tz, night2 string) string {
+		return `{` + mdVehicle + `"start_at":"` + start + `","tz":"` + tz + `","origin":{"lat":41.88,"lon":-87.63},"days":[
+		 {"end":{"lat":39.74,"lon":-104.99},"overnight":{"until":"07:30","l2_kw":0}},
+		 {"end":` + night2 + `,"overnight":{"until":"07:30","l2_kw":0}},
+		 {"end":{"lat":34.05,"lon":-118.24}}]}`
+	}
+	vegas := `{"lat":36.17,"lon":-115.14}`
+	const day1 = "2026-10-20T13:00:00Z"
+	for name, tc := range map[string]struct{ start, tz, night2, day2, day3 string }{
+		"planned in Chicago":        {day1, "America/Chicago", vegas, "2026-10-21T13:30:00Z", "2026-10-22T14:30:00Z"}, // 07:30 MDT, then 07:30 PDT
+		"planned in New York":       {day1, "America/New_York", vegas, "2026-10-21T13:30:00Z", "2026-10-22T14:30:00Z"},
+		"client zone unknown":       {day1, "Mars/Base", vegas, "2026-10-21T13:30:00Z", "2026-10-22T14:30:00Z"},
+		"clocks go back on night 1": {"2026-10-31T13:00:00Z", "America/Chicago", vegas, "2026-11-01T14:30:00Z", "2026-11-02T15:30:00Z"}, // 07:30 MST, then PST
+		"night 2 names no zone":     {day1, "America/Chicago", `{"lat":2,"lon":2}`, "2026-10-21T13:30:00Z", "2026-10-22T12:30:00Z"},     // then 07:30 CDT
+	} {
+		code, out := runMultiday(t, &daysPlanner{}, body(tc.start, tc.tz, tc.night2))
+		if code != 200 {
+			t.Errorf("%s: %d %v", name, code, out)
+			continue
+		}
+		days := out["days"].([]any)
+		if d2, d3 := days[1].(map[string]any)["depart_at"], days[2].(map[string]any)["depart_at"]; d2 != tc.day2 || d3 != tc.day3 {
+			t.Errorf("%s: days 2 and 3 depart %v and %v, want %v and %v", name, d2, d3, tc.day2, tc.day3)
+		}
+	}
+}
+
 // A failed day's message is for the person planning: no router, gateway or
 // package names. The detail stays in the log.
 func TestFailedDayMessageHasNoInternals(t *testing.T) {
