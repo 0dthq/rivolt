@@ -47,6 +47,7 @@ import { useDesignPreview, useTripShare } from "../lib/config";
 import { CalendarIcon, ClockIcon, HomeIcon } from "../plan/lineIcons";
 import { proLimitOf, type ProLimit } from "../lib/proLimit";
 import { usePinnedBar } from "../lib/usePinnedBar";
+import { notReached } from "../plan/corrected";
 
 
 // Preset destinations come from the user's saved favorites
@@ -741,16 +742,24 @@ export default function TripPlanPage() {
                   }
                   const c0 = displayPlan.costs?.[0];
                   const c1 = hypo.costs?.[0];
+                  // A plan that doesn't get there has no time, arrival or cost to compare.
+                  const lost0 = notReached(r0) || !r0.DestinationReached;
+                  const lost1 = notReached(r1) || !r1.DestinationReached;
+                  const short = lost0 || lost1;
+                  // An unpriced side is not zero dollars: no cost delta then.
+                  const spend0 = comparableSpend(c0);
+                  const spend1 = comparableSpend(c1);
                   return {
-                    delta_total_time_sec: r1.TotalTripDurationSec - r0.TotalTripDurationSec,
-                    delta_arrival_soc_pct: r1.ArrivalSoC - r0.ArrivalSoC,
+                    delta_total_time_sec: short ? 0 : r1.TotalTripDurationSec - r0.TotalTripDurationSec,
+                    delta_arrival_soc_pct: short ? 0 : r1.ArrivalSoC - r0.ArrivalSoC,
                     delta_stop_count: newStops.length - origStops.length,
-                    delta_cost: (comparableSpend(c1) ?? 0) - (comparableSpend(c0) ?? 0),
+                    delta_cost: short || spend0 == null || spend1 == null ? 0 : spend1 - spend0,
                     currency: c1?.currency || c0?.currency || "USD",
                     stops_kept: kept,
                     stops_dropped: droppedNames.length,
                     stops_added: added,
                     substituted_for: substitutedFor || undefined,
+                    reach: !short ? undefined : !lost0 ? "breaks" : !lost1 ? "fixes" : "neither",
                   };
                 } catch {
                   return null;

@@ -7,6 +7,8 @@ import { arrivalMs, formatDuration, formatWaypointTime } from "./format";
 import { tripClocks, type TripZones } from "./zones";
 import { CostEstimateNote } from "./CostEstimateNote";
 import { BottomSheet, type Snap } from "./BottomSheet";
+import { unreachableLine } from "./unreachable";
+import { firstLonger, longerNote, notReached } from "./corrected";
 import { useSelectedStop } from "./selection";
 import { formatDistance, usePreferences } from "../lib/preferences";
 import { wholeDistance } from "./units";
@@ -278,6 +280,8 @@ export function RouteCard({
       )}
     </span>
   );
+  // The correction is what stops this plan: say why and where, in place of the bare "unreachable".
+  const stoppedBy = unreachableLine(route, adjustment, destLabel);
   const hero = (
     <SummaryStrip
       route={route}
@@ -335,6 +339,7 @@ export function RouteCard({
       ring={planV2 && kind === "stop" && n != null}
       hovered={hoverStop === idx}
       onHover={(on) => setHoverStop(on ? idx : null)}
+      later={firstLonger(route) >= 0 && idx > firstLonger(route)}
       correctedArrival={planV2 && kind === "end" ? adjustment?.final_arrival_soc : undefined}
       nodeColor={planV2 && (kind === "start" || kind === "end") ? endpointColor(kind, roundTrip) : undefined}
     />
@@ -387,7 +392,8 @@ export function RouteCard({
               {/* One line each, cut short, on a phone at its usual text size; narrower than 360 CSS px (Safari's aA at 200 % and up) two lines
                   each, so the peek (which grows to fit, up to its cap) still ends in a whole line. The full figures are in the sheet. */}
               <h2 className="max-[360px]:line-clamp-2 text-base font-semibold text-neutral-100 [overflow-wrap:anywhere] min-[360px]:truncate">{sheetTitle}</h2>
-              {(sheetLine || !route.DestinationReached) && (
+              {stoppedBy && <p data-weather-unreachable className="text-sm font-medium text-rose-300">{stoppedBy}</p>}
+              {!stoppedBy && (sheetLine || !route.DestinationReached) && (
                 <p className="max-[360px]:line-clamp-2 text-sm text-neutral-400 [overflow-wrap:anywhere] min-[360px]:truncate">
                   {sheetLine}
                   {!route.DestinationReached && <span className="text-amber-400">{sheetLine ? " · " : ""}destination unreachable</span>}
@@ -398,7 +404,8 @@ export function RouteCard({
         >
             <section data-plan-area="summary" aria-label="Trip summary">
               {chooser}
-              {!route.DestinationReached && (
+              {stoppedBy && <p role="alert" data-weather-unreachable className="mb-3 text-sm font-medium text-rose-300">{stoppedBy}</p>}
+              {!stoppedBy && !route.DestinationReached && (
                 <p className="mb-3 text-sm text-amber-400">
                   Destination unreachable
                   {route.BatteryEmptyToDestMeters > 0 && <> — battery empty {formatDistance(route.BatteryEmptyToDestMeters / 1000, distanceUnit, { fine: true })} short</>}
@@ -548,7 +555,9 @@ export function RouteCard({
           label="Arrival"
           value={
             (() => {
-              const t = arriveMs == null ? "" : clocks.arrive(arriveMs);
+              if (notReached(route)) return "Not reached";
+              const at = arriveMs == null ? "" : clocks.arrive(arriveMs);
+              const t = at && firstLonger(route) >= 0 ? `${at} or later` : at;
               // Prefer the corrected arrival SoC when the
               // adjustment pipeline ran (weather and/or profile);
               // it's the realistic number the user will actually
@@ -564,7 +573,7 @@ export function RouteCard({
           label="Charging"
           value={
             charging.length > 0
-              ? `${charging.length} stop${charging.length === 1 ? "" : "s"} · ${totalChargeMin} min`
+              ? `${charging.length} stop${charging.length === 1 ? "" : "s"}${notReached(route) ? "" : ` · ${totalChargeMin} min`}`
               : "0 stops"
           }
         />
@@ -627,15 +636,15 @@ export function RouteCard({
                       {formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, false, clocks.depart) && (
                         <div className="text-xs text-neutral-500">{formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, false, clocks.depart)}</div>
                       )}
-                      {w.ArrivalSoC.toFixed(0)}%
+                      {w.NotReached ? "Not reached" : `${w.ArrivalSoC.toFixed(0)}%`}
                     </td>
                     <td className="px-2 py-2 font-mono">
                       {formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, false, clocks.depart) && (
                         <div className="text-xs text-neutral-500">{formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, false, clocks.depart)}</div>
                       )}
-                      {w.DepartureSoC.toFixed(0)}%
+                      {w.NotReached ? "—" : `${w.DepartureSoC.toFixed(0)}%`}
                     </td>
-                    <td className="px-2 py-2 font-mono">{Math.round(w.ChargeDurationSec / 60)} min</td>
+                    <td className="px-2 py-2 font-mono">{w.NotReached ? "—" : `${Math.round(w.ChargeDurationSec / 60)} min`}{w.ChargeLonger ? `, ${longerNote(w.ChargeLonger)}` : ""}</td>
                     <td className="px-2 py-2 font-mono">{w.MaxPowerKW > 0 ? w.MaxPowerKW.toFixed(0) : "—"}</td>
                     {stopBreakdown.length > 0 && (
                       <td className="px-2 py-2 font-mono text-right">
@@ -663,7 +672,7 @@ export function RouteCard({
                     {formatWaypointTime(dest.ArrivalTimeUTC, timeShiftMs, false, clocks.arrive) && (
                       <div className="text-xs text-neutral-500">{formatWaypointTime(dest.ArrivalTimeUTC, timeShiftMs, false, clocks.arrive)}</div>
                     )}
-                    {dest.ArrivalSoC > 0 ? `${dest.ArrivalSoC.toFixed(0)}%` : "—"}
+                    {dest.NotReached ? "Not reached" : dest.ArrivalSoC > 0 ? `${dest.ArrivalSoC.toFixed(0)}%` : "—"}
                   </td>
                   <td className="px-2 py-2">—</td>
                   <td className="px-2 py-2">—</td>
