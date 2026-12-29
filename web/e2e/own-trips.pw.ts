@@ -275,7 +275,7 @@ test("the save bar is laid out again when the phone's keyboard closes", async ({
   await setup(page);
   await page.goto("/activity/trips/new");
   const save = page.getByTestId("trip-save");
-  await expect(save).toBeVisible();
+  await expect(page.locator("[data-pick-day]")).toHaveCount(3); // until the list is in, the page is short and the bar stands higher
   const at = (await save.boundingBox())!.y;
   const seen = await save.evaluate(async (e) => {
     const bar = e.closest<HTMLElement>(".sticky")!, vv = window.visualViewport!, full = vv.height, out: string[] = [];

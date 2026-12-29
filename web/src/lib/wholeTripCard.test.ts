@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { receiptText } from "./tripReceipt";
-import type { WholeTrip } from "./wholeTrip";
+import { tripDistance, type WholeTrip } from "./wholeTrip";
 import { FULL_CARD, PRIVATE_CARD, rememberedParts, rememberParts } from "./shareParts";
 import { buildTripCard, tripCardSays } from "./wholeTripCard";
 
@@ -63,7 +63,7 @@ describe("buildTripCard", () => {
 
 describe("the parts the user can add", () => {
   const extras = { start: "Pine Hollow area", end: "Lake Foo area", segments: ["abc"], stops: [{ charge_id: "c1", name: "Example Plaza" }, { charge_id: "c2", name: "Example Plaza" }, { charge_id: "c3", name: "Lake Foo area" }] };
-  const trip = { ...T, trip: { ...T.trip, name: "North loop" }, days: [day({ miles: 87.6, charge_ids: ["c1", "c2"], plan_status: "compared", plans: [plan("linked")] }), day({ miles: 0, charge_ids: ["c3"] }), day({ miles: 87.6 })] } as WholeTrip;
+  const trip = { ...T, trip: { ...T.trip, name: "North loop", miles: 175.2 }, days: [day({ miles: 87.6, charge_ids: ["c1", "c2"], plan_status: "compared", plans: [plan("linked")] }), day({ miles: 0, charge_ids: ["c3"] }), day({ miles: 87.6 })] } as WholeTrip;
   const card = (p: Partial<typeof PRIVATE_CARD>) => buildTripCard(trip, { ...o, extras, parts: { ...PRIVATE_CARD, ...p } });
 
   it("Private carries none of them, even when the data is at hand", () => {
@@ -85,10 +85,12 @@ describe("the parts the user can add", () => {
       { title: "DAY 3", right: "90 mi", sub: "No plan saved", subRight: "" },
     ]);
   });
-  it("exact shows whole miles and minutes, and the total is still the days shown", () => {
+  it("exact shows whole miles and minutes, and the total is the one on the trip's page", () => {
     const m = card({ exact: true });
     expect(m.lines.filter((l) => l.title.startsWith("DAY")).map((l) => l.right)).toEqual(["88 mi", "88 mi"]);
-    expect(m.big[0]).toBe("176 mi"); // 88 + 88, not 175.2 rounded
+    expect(m.big[0]).toBe("175 mi"); // the trip's own 175.2, not 88 + 88
+    expect(m.big[0]).toBe(tripDistance(trip.trip.miles, "mi"));
+    expect(buildTripCard(trip, { ...o, unit: "km", extras, parts: { ...PRIVATE_CARD, exact: true } }).big[0]).toBe(tripDistance(trip.trip.miles, "km"));
     expect(m.lines.find((l) => l.title === "Time")).toMatchObject({ right: "5 h 12 min", subRight: "4 h 41 min" });
   });
   it("the sentence matches the image", () => {

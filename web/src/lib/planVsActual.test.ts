@@ -39,6 +39,18 @@ describe("rows", () => {
     expect(r.duration.deltaText).toBe("+60 min");
     expect(r.duration.tone).toBe("watch");
   });
+  it("takes the difference from the two figures shown, so it adds up", () => {
+    const r = Object.fromEntries(
+      rows(cmp([m("energy_kwh", 178.4, 169.6), m("duration", 375.4, 375.6), m("arrival_soc", 15.6, 13.4), m("cost", 10.004, 12.006)])).map((x) => [x.key, x]),
+    );
+    expect([r.energy_kwh.planned, r.energy_kwh.actual, r.energy_kwh.deltaText]).toEqual(["178 kWh", "170 kWh", "−8 kWh"]);
+    expect([r.duration.planned, r.duration.actual, r.duration.deltaText]).toEqual(["6 h 15 m", "6 h 16 m", "+1 min"]);
+    expect([r.arrival_soc.planned, r.arrival_soc.actual, r.arrival_soc.deltaText]).toEqual(["16%", "13%", "−3 pts"]);
+    expect(r.cost.deltaText).toMatch(/2\.01$/);
+    // Two figures that read the same have no difference and no color.
+    const same = rows(cmp([m("duration", 375.1, 375.4)]))[0];
+    expect([same.deltaText, same.tone]).toEqual([null, "neutral"]);
+  });
   it("never shows an incomplete cost as the actual", () => {
     const r = rows(cmp([m("cost", 50, null, { actual_complete: false, actual_known: 21.1, unpriced_sessions: 2 })]))[0];
     expect(r.actual).toBeNull();
@@ -117,6 +129,7 @@ describe("costHeader", () => {
     expect(h(m("cost", 50, null, { actual_complete: false, actual_known: 20, unpriced_sessions: 2 }))).toMatch(
       /^Not final yet\..*2 charges aren't priced yet\./,
     );
+    expect(h(m("cost", 50, null, { actual_complete: false, actual_known: 0, unpriced_sessions: 1 }))).toMatch(/ 1 charge isn't priced yet\.$/);
     expect(h(m("cost", null, 40, { actual_complete: true }))).toMatch(/^No cost in the plan\./);
     expect(h(m("cost", 50, null, { reasons: [{ code: "currency_mismatch" }] }))).toMatch(/^Can't compare\./);
   });

@@ -51,8 +51,15 @@ enum PlanVsActualLogic {
         }
     }
 
+    /// The difference between the two figures as they are shown, so that it always adds up; nil where the server gave none.
+    private static func shownDelta(_ m: PlanVsActual.Metric) -> Double? {
+        guard m.delta != nil, let actual = m.actual, let planned = m.planned else { return nil }
+        let step: Double = m.metric == "cost" ? 100 : 1
+        return ((actual * step).rounded() - (planned * step).rounded()) / step
+    }
+
     private static func delta(_ m: PlanVsActual.Metric, currency: String) -> String? {
-        guard let d = m.delta, d != 0, let key = m.metric else { return nil }
+        guard let d = shownDelta(m), d != 0, let key = m.metric else { return nil }
         let sign = d > 0 ? "+" : "−"
         switch key {
         case "cost": return "\(sign)\(NumberText.money(abs(d), currency))"
@@ -109,11 +116,16 @@ enum PlanVsActualLogic {
                 // An incomplete cost is never shown as "the actual".
                 actual: incomplete ? nil : value(m, m.actual, currency: currency),
                 delta: incomplete ? nil : delta(m, currency: currency),
-                watch: !incomplete && (key == "cost" || key == "duration") && (m.delta ?? 0) > 0,
+                watch: !incomplete && (key == "cost" || key == "duration") && (shownDelta(m) ?? 0) > 0,
                 estimated: key == "cost" && (m.actualSources?["network_estimate"] ?? 0) > 0,
-                incomplete: incomplete ? "\(known.map { "\($0) so far; " } ?? "")\(m.unpricedSessions ?? 0) charges aren't priced yet" : nil,
+                incomplete: incomplete ? "\(known.map { "\($0) so far; " } ?? "")\(unpriced(m))" : nil,
                 reasons: incomplete ? [] : reasons(m))
         }
+    }
+
+    private static func unpriced(_ m: PlanVsActual.Metric) -> String {
+        let n = m.unpricedSessions ?? 0
+        return n == 1 ? "1 charge isn't priced yet" : "\(n) charges aren't priced yet"
     }
 
     /// The one-line verdict above the figures; nil when there is nothing honest to say yet.
@@ -125,7 +137,7 @@ enum PlanVsActualLogic {
         }
         if m.actualComplete == false {
             let known = m.actualKnown.map { "\(NumberText.money($0, currency)) so far; " } ?? ""
-            return "Not final yet. \(known)\(m.unpricedSessions ?? 0) charges aren't priced yet."
+            return "Not final yet. \(known)\(unpriced(m))."
         }
         guard let actual = m.actual else { return nil }
         let paid = NumberText.money(actual, currency) + ((m.actualSources?["network_estimate"] ?? 0) > 0 ? " (estimated)" : "")
