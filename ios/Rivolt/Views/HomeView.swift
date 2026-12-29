@@ -2,7 +2,7 @@ import SwiftUI
 import WidgetKit
 
 /// Home: the Now card for one truck, with a switcher when the account has
-/// more than one. Read-only: the app never sends anything to the truck.
+/// more than one. Nothing here sends anything to the truck.
 ///
 /// Refresh: on appear, on pull-to-refresh, and when the selected truck
 /// changes. `/state` and `/now` load in parallel; without `/now` (an older

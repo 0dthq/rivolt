@@ -459,8 +459,8 @@ Signing in uses a browser sheet on **rivolt.dev**, the same sign-in as the web
 app, followed by one confirmation page ("Sign in to the Rivolt iPhone app?":
 tap Continue), so the app never sees your Rivolt password there and keeps only a revocable
 session token in the iPhone Keychain. Signing out removes it, and you can revoke it from the web.
-The iPhone app is read-only: it never sends anything to your
-truck.
+The iPhone app sends something to your truck only when you ask it to,
+for example a planned trip.
 
 If you run your own server, "Other server" on the sign-in screen accepts an
 https address and checks that it is a Rivolt server; your server turns app
