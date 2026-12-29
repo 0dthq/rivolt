@@ -11,7 +11,8 @@ final class SettingsTests: XCTestCase {
             ["Account", "Rivian account", "Connection details", "Sign out"],
             ["Security", "Signed-in devices", "Passkeys"],
             ["Vehicle", "Vehicle profile", "Lease", "Home location", "Units"],
-            ["Charging", "Charging rates", "Off-peak schedule", "Charging networks", "Trip planner"],
+            ["Charging", "Charging rates", "Off-peak schedule", "Charging networks"],
+            ["Trip planner", "Planning and costs"],
             ["Notifications", "Notifications"],
             ["App", "Appearance"],
             ["Data", "Export your data", "Delete older history", "Delete account"],
@@ -21,7 +22,7 @@ final class SettingsTests: XCTestCase {
 
     func testNotificationsIsLeftOutWhereTheServerCannotPush() {
         let titles = SettingsLogic.groups(notificationsOffered: false).map(\.title)
-        XCTAssertEqual(titles, ["Account", "Security", "Vehicle", "Charging", "App", "Data", "About"])
+        XCTAssertEqual(titles, ["Account", "Security", "Vehicle", "Charging", "Trip planner", "App", "Data", "About"])
     }
 
     func testTheMonthlyStatementIsListedOnlyWhereTheServerOffersIt() {
@@ -44,11 +45,10 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(rows("Vehicle", false)?.last, .units)
     }
 
-    func testWithTheThemeSwitchAppearanceLeavesTheListForTheTopPicker() {
-        let on = SettingsLogic.groups(notificationsOffered: true, themeSwitch: true).map(\.title)
-        XCTAssertEqual(on, ["Account", "Security", "Vehicle", "Charging", "Notifications", "Data", "About"])
-        let off = SettingsLogic.groups(notificationsOffered: true, themeSwitch: false).map(\.title)
-        XCTAssertEqual(off, ["Account", "Security", "Vehicle", "Charging", "Notifications", "App", "Data", "About"])
+    func testAppearanceIsInTheAppGroupAsOnTheWeb() {
+        let groups = SettingsLogic.groups(notificationsOffered: true)
+        XCTAssertEqual(groups.map(\.title), ["Account", "Security", "Vehicle", "Charging", "Trip planner", "Notifications", "App", "Data", "About"])
+        XCTAssertEqual(groups.first { $0.title == "App" }?.rows, [.appearance])
     }
 
     func testDeleteAccountIsTheLastRowOfData() {
@@ -75,5 +75,43 @@ extension SettingsTests {
         XCTAssertEqual(rows, [.privacy, .terms, .support, .acknowledgements])
         XCTAssertEqual(SettingsLogic.Row.support.title, "Support")
         XCTAssertFalse(SettingsLogic.Row.support.symbol.isEmpty)
+    }
+
+    func testTheAccountsCircleShowsTheFirstLetterOfTheSignInName() {
+        XCTAssertEqual(AccountMark.initial("sample@example.com"), "S")
+        XCTAssertEqual(AccountMark.initial("  émile"), "É")
+        XCTAssertEqual(AccountMark.initial("_7up"), "7")
+        XCTAssertNil(AccountMark.initial("  "))
+        XCTAssertNil(AccountMark.initial(nil))
+    }
+
+    func testTheFirstCardAsksAboutThePickedTruckWhenOpenedWithoutOne() {
+        XCTAssertEqual(SettingsLogic.truck(opened: "a", picked: "b"), "a")
+        XCTAssertEqual(SettingsLogic.truck(opened: nil, picked: "b"), "b")
+        XCTAssertNil(SettingsLogic.truck(opened: nil, picked: ""))
+    }
+
+    func testTheRivianLineSaysHowTheConnectionIsDoing() {
+        XCTAssertNil(AccountMark.rivianLine(nil))
+        XCTAssertNil(AccountMark.rivianLine(RivianStatus(enabled: false)))
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: false))?.text, "Rivian is not connected")
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, needsReauth: true))?.text, "Rivian sign-in expired. Reconnect to keep recording")
+        let ok = AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, sessionDaysLeft: 120))
+        XCTAssertEqual(ok?.text, "Rivian connected · 120 days left")
+        XCTAssertEqual(ok?.tone, .ok)
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, sessionDaysLeft: 1))?.text, "Rivian connected · 1 day left")
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, sessionDaysLeft: 5))?.tone, .warn, "the last week is flagged")
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true))?.text, "Rivian connected")
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, sessionDaysLeft: 0))?.text, "Rivian connected · ends today")
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: false))?.tone, .off, "nothing connected is not a warning, as on the web")
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: false, mfaPending: true))?.text, "Rivian is waiting for your verification code")
+        let refused = AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, sessionDaysLeft: 120), refused: true)
+        XCTAssertEqual(refused?.text, "Rivian isn't giving access to this truck")
+        XCTAssertEqual(refused?.tone, .warn)
+        // While the truck's read is out nothing is said that it might take back; what the sign-in itself says needs no wait.
+        XCTAssertNil(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, sessionDaysLeft: 120), refused: nil))
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, needsReauth: true), refused: nil)?.text, "Rivian sign-in expired. Reconnect to keep recording")
+        // Paused comes before anything the sign-in says.
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, needsReauth: true, paused: true))?.text, "Rivian connection paused by Rivolt")
     }
 }
