@@ -178,7 +178,7 @@ type PlannedWaypoint struct {
 	Source      string `json:"Source,omitempty"`
 	ViaIndex    *int   `json:"ViaIndex,omitempty"`
 	ViaEntityID string `json:"ViaEntityID,omitempty"`
-	// Zone is the IANA time zone at the stop, for showing its times on its own clock. Set by LabelStops; empty where the place names none.
+	// Zone is the IANA time zone at the stop, for showing its times on its own clock. Set where the plan is served (internal/api); empty where the place names none.
 	Zone string `json:"Zone,omitempty"`
 	// Set when the served plan carries figures corrected for weather or the
 	// truck's setup (the planner itself never sets these). ArrivalSoC is then
