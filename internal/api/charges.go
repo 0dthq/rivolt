@@ -53,6 +53,14 @@ func handleCharges(store *charges.Store, settingsStore *settings.Store, billed f
 	}
 }
 
+// atHome is the charge's place as the statement counts it: the classification when there is one, else the stored one.
+func atHome(r chargeResponse) bool {
+	if r.Classification != nil {
+		return r.Classification.Place == "home"
+	}
+	return r.Place == "home"
+}
+
 // decorateCharges turns stored charges into their wire shape: the
 // classification the Money tab uses plus the legacy local estimate.
 //
@@ -493,7 +501,9 @@ type receiptPlacer interface {
 	ReceiptPlaces(ctx context.Context, externalID string) (map[string]charges.ReceiptPlace, error)
 }
 
-// addReceiptPlaces fills the billed_* place fields. A failed read leaves them out: the charges themselves still answer.
+// addReceiptPlaces fills the billed_* place fields, never on a home charge (the receipt's own home flag is unknown
+// until its detail is read, so the charge's place decides too, as on the Money tab). A failed read leaves them out:
+// the charges themselves still answer.
 func addReceiptPlaces(ctx context.Context, store receiptPlacer, externalID string, rows []chargeResponse) {
 	places, err := store.ReceiptPlaces(ctx, externalID)
 	if err != nil {
@@ -501,7 +511,7 @@ func addReceiptPlaces(ctx context.Context, store receiptPlacer, externalID strin
 		return
 	}
 	for i := range rows {
-		if p, ok := places[rows[i].ID]; ok {
+		if p, ok := places[rows[i].ID]; ok && !atHome(rows[i]) {
 			rows[i].BilledVendor, rows[i].BilledCharger, rows[i].BilledCity = p.Vendor, p.Charger, p.City
 		}
 	}

@@ -137,11 +137,17 @@ export function ChargeTable({
             >
               <td data-col="start" className="py-2 pr-4 text-neutral-300 whitespace-nowrap">
                 {formatDateTime(c.StartedAt)}
+                {/* The Location column is hidden on a phone, so the name goes under the start there. */}
+                {billedWhere(c) && (
+                  <span data-billed-where="phone" className="mt-0.5 block max-w-[12rem] whitespace-normal break-words text-xs text-neutral-500 sm:hidden">
+                    {billedWhere(c)}
+                  </span>
+                )}
               </td>
               <td data-col="location" className="py-2 pr-4 whitespace-nowrap">
                 <LocationBadge label={labelByID.get(c.ID) ?? ""} />
                 {billedWhere(c) && (
-                  <span data-billed-where className="mt-0.5 block max-w-[16rem] truncate text-xs text-neutral-500" title={billedWhere(c)}>
+                  <span data-billed-where="wide" className="mt-0.5 block max-w-[16rem] truncate text-xs text-neutral-500" title={billedWhere(c)}>
                     {billedWhere(c)}
                   </span>
                 )}

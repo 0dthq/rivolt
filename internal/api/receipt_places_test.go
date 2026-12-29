@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/apohor/rivolt/internal/charges"
+	"github.com/apohor/rivolt/internal/ledger"
 )
 
 type fakePlacer struct {
@@ -22,6 +23,16 @@ func TestAddReceiptPlaces(t *testing.T) {
 	addReceiptPlaces(context.Background(), fakePlacer{places: map[string]charges.ReceiptPlace{"a": {Vendor: "Electrify America", Charger: "Mall lot", City: "Springfield"}}}, "", rows)
 	if rows[0].BilledVendor != "Electrify America" || rows[0].BilledCharger != "Mall lot" || rows[0].BilledCity != "Springfield" || rows[1].BilledCharger != "" {
 		t.Errorf("rows = %+v", rows)
+	}
+	// A home charge says nothing, whether or not the receipt's detail has been read.
+	places := fakePlacer{places: map[string]charges.ReceiptPlace{"a": {Vendor: "Rivian", City: "Springfield"}, "b": {Vendor: "Rivian", City: "Springfield"}}}
+	home := []chargeResponse{
+		{Charge: charges.Charge{ID: "a", Place: "home"}},
+		{Charge: charges.Charge{ID: "b"}, Classification: &ledger.Classification{Place: "home"}},
+	}
+	addReceiptPlaces(context.Background(), places, "", home)
+	if home[0].BilledCity != "" || home[1].BilledCity != "" {
+		t.Errorf("home = %+v", home)
 	}
 	// A failed read leaves the charges as they were.
 	bare := []chargeResponse{{Charge: charges.Charge{ID: "a"}}}
