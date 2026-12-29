@@ -46,6 +46,32 @@ describe("MultidayResult", () => {
     expect(row.textContent).toContain("(capped)");
   });
 
+  it("writes each day and the night on the clock of the place, both zones named where they differ", () => {
+    const own = process.env.TZ;
+    process.env.TZ = "America/Chicago";
+    try {
+      const base = resp({});
+      const [d1, d2] = base.days;
+      const flat = () => document.body.textContent!.replace(/\s/g, " ");
+      // Day 1 ends in Pacific time at 01:40Z, day 2 leaves there at 06:30Z: still the evening before for the place, after midnight in Chicago.
+      const days = [{ ...d1, arrive_at: "2026-10-21T01:40:00Z", end_tz: "America/Los_Angeles" }, { ...d2, depart_at: "2026-10-21T06:30:00Z", arrive_at: "2026-10-21T20:00:00Z", end_tz: "America/Los_Angeles" }];
+      const { unmount } = render(<MultidayResult response={{ ...base, days }} originLabel="A" destLabel="B" />);
+      expect(flat()).toContain("Depart 10:00 AM CDT at 80%");
+      expect(flat()).toContain("arrive about 6:40 PM PDT at 20%");
+      expect(document.querySelector("[data-overnight-row]")!.textContent!.replace(/\s/g, " ")).toContain("Arrive about 6:40 PM PDT at 20%");
+      expect(flat()).toContain("Depart 11:30 PM PDT at 80%");
+      expect(flat()).toContain("arrive about 1:00 PM PDT at 20%");
+      expect(screen.getAllByText("Tuesday, Oct 20")).toHaveLength(2);
+      unmount();
+      render(<MultidayResult response={{ ...base, days: days.map((d) => ({ ...d, end_tz: "America/Chicago" })) }} originLabel="A" destLabel="B" />);
+      expect(flat()).toContain("arrive about 8:40 PM at 20%");
+      expect(flat()).not.toMatch(/[CP][SD]T/);
+    } finally {
+      if (own === undefined) delete process.env.TZ;
+      else process.env.TZ = own;
+    }
+  });
+
   it("says an overnight charge can't be confirmed, with the nearest fast charger as a backup", () => {
     const line = (backup: unknown, needsAdapter?: boolean) => {
       cleanup();

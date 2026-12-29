@@ -1,6 +1,7 @@
 import type { PlannedWaypoint, TripRoute, WhatIfRequest, WhatIfResponse, WhatIfStop } from "../lib/api";
 import { formatDistance, type DistanceUnit } from "../lib/preferences";
 import { decodePolyline6 } from "../map/tripPure";
+import { tripClocks } from "./zones";
 
 // The what-if preview of adding a stop: our own router's estimate, shown before anything is committed. The change leads (time, distance), a clock time
 // is secondary, the battery is a change only, warnings are one-way. The Rivian re-plan only happens when the person adds the stop.
@@ -61,6 +62,7 @@ export function signedDuration(sec: number | null | undefined): string | null {
   return (sec < 0 ? "−" : "+") + body;
 }
 
+// zone: the destination's, as the plan names it.
 export function whatIfLines(r: WhatIfResponse, unit: DistanceUnit, zone?: string): string[] {
   const out: string[] = [];
   const lead: string[] = [];
@@ -71,7 +73,7 @@ export function whatIfLines(r: WhatIfResponse, unit: DistanceUnit, zone?: string
   if (r.estimated) out.push(WHAT_IF_ROUGH);
   const at = r.destination?.arrival_at ? new Date(r.destination.arrival_at) : null;
   if (at && !Number.isNaN(at.getTime())) {
-    out.push(`About ${at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: zone })} at the destination (estimate)`);
+    out.push(`About ${tripClocks({ arrive: zone }, at.getTime()).arrive(at.getTime(), "numeric")} at the destination (estimate)`);
   }
   const drop = r.next_charge?.soc_drop_pts;
   if (drop != null && drop >= 1) out.push(`About ${Math.round(drop)} ${Math.round(drop) === 1 ? "point" : "points"} lower at ${r.next_charge?.is_destination ? "the destination" : "the next charger"}`);
