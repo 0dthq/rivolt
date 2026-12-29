@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
 
 // The planner map's forecast radar (design key plan_forecast_map). Pro with the key on: the Radar button draws NOAA RRFS for an hour of the trip, with
@@ -211,192 +211,79 @@ for (const [name, view] of [["phone-393", { width: 393, height: 852 }], ["deskto
   }
 }
 
-// The strip is part of the map: it was once fixed on the screen, and lay over whatever was there (the advice button, the form, the landscape menu) and
-// took its taps. Real mouse clicks on the screen; no scrollIntoView, and no scroll at all where a person needs none.
+// On a phone the strip was fixed on the screen and took the taps of what lay under it. It has a row of its own above the map now: the page's own
+// buttons take a real tap at their place on the screen, with the strip showing.
 // After a plan the page scrolls to its map, and keeps at it until a person touches, scrolls or types: wait for it to rest, then take over with a key.
 const settle = async (page: Page) => {
+  await expect(page.locator("[data-map-strip] [data-radar-label]")).toBeVisible();
   let last = -1;
   await expect.poll(async () => { const y = await page.evaluate(() => scrollY), same = y > 40 && y === last; last = y; return same; }, { intervals: [300] }).toBe(true);
   await page.keyboard.press("Shift");
 };
-const VIEWS = [{ width: 375, height: 667 }, { width: 393, height: 852 }];
-const insideMap = (page: Page) =>
-  page.evaluate(() => {
-    const m = document.querySelector("[data-trip-map]")!.getBoundingClientRect();
-    return Array.from(document.querySelectorAll("[data-trip-map] [data-radar-label], [data-trip-map] [data-forecast-row]")).every((e) => {
-      const r = e.getBoundingClientRect();
-      if (r.width === 0) return true; // taken away: too little of the map is left for it
-      return r.top >= m.top - 1 && r.bottom <= m.bottom + 1 && r.left >= m.left - 1 && r.right <= m.right + 1;
-    });
-  });
-// The strip as a person sees it: at its middle, itself and not the sheet or anything else.
-const onTop = (page: Page, sel: string) =>
-  page.evaluate((q) => {
-    const e = document.querySelector(q);
-    if (!e) return false;
-    const r = e.getBoundingClientRect();
-    return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest(q);
-  }, sel);
-
-for (const o of [{ n: "forecast slider", keys: ["plan_forecast_map"] }, { n: "live radar legend", keys: [] }]) {
-  test(`@webkit phone: the strip is above the sheet, and scrolled past the map the page's buttons work · ${o.n}`, async ({ browser }) => {
-    const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, colorScheme: "light" });
-    const page = await ctx.newPage();
-    let asked = 0;
-    await open(page, { keys: o.keys, ai: true });
-    await page.route("**/api/trips/plan/advice", (r) => { asked++; return r.fulfill(j({ headline: "Sample", cost: [], efficiency: [], weather: [], vehicle: [], model: "test" })); });
-    const sel = o.keys.length ? "[data-forecast-row]" : "[data-radar-label]";
-    await expect.poll(() => onTop(page, sel)).toBe(true);
-    await expect.poll(() => onTop(page, "[data-radar-label]")).toBe(true);
-    expect(await insideMap(page)).toBe(true);
-    const s = (await page.locator(sel).boundingBox())!;
-    const at = { x: s.x + 40, y: s.y + s.height / 2 };
-    const button = page.getByRole("button", { name: "Get AI advice" });
-    const off = async () => { const b = (await button.boundingBox())!; return Math.round(b.y + b.height / 2 - at.y); };
-    await expect(async () => {
-      await page.evaluate((d) => window.scrollBy(0, d), await off());
-      expect(Math.abs(await off())).toBeLessThan(6);
-    }).toPass();
-    expect(await insideMap(page)).toBe(true);
-    await page.mouse.click(at.x, at.y);
-    await expect.poll(() => asked).toBe(1);
-    await ctx.close();
-  });
-}
-
-// The map scrolls under the sheet: at every scroll the strip is on the sheet's edge, seen whole, and its line is not cut.
-for (const view of VIEWS) for (const keys of [[], ["plan_forecast_map"]]) {
-  test(`@webkit phone: scrolled to the top and back the strip stays on the sheet's edge · ${view.width}x${view.height} ${keys}`, async ({ browser }) => {
-    const ctx = await browser.newContext({ viewport: view, colorScheme: "light" });
-    const page = await ctx.newPage();
-    await open(page, { keys });
-    const all = ["[data-radar-label]", ...(keys.length ? ["[data-forecast-row]"] : [])];
-    const seen = async (what: string) => {
-      for (const sel of all) await expect.poll(() => onTop(page, sel), { message: `${what}: ${sel}` }).toBe(true);
-      const gap = () => page.evaluate(() => document.querySelector("[data-plan-sheet]")!.getBoundingClientRect().top - document.querySelector("[data-trip-map] [data-radar-label]")!.getBoundingClientRect().bottom);
-      await expect.poll(gap, { message: `${what}: above the sheet` }).toBeGreaterThanOrEqual(0);
-      await expect.poll(gap, { message: `${what}: on its edge` }).toBeLessThan(16);
-    };
-    await settle(page);
-    await seen("at rest");
-    expect(await page.locator("[data-trip-map] [data-radar-label]").evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
-    const rest = await page.evaluate(() => scrollY);
-    expect(rest).toBeGreaterThan(40);
-    await page.evaluate((y) => window.scrollTo(0, y - 40), rest);
-    await seen("up a little");
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await seen("at the top");
-    // The sheet opened and closed there must not leave its height behind.
-    const handle = page.locator("[data-plan-sheet-handle]");
-    await handle.focus();
-    const sheet = page.locator("[data-plan-sheet]");
-    await page.keyboard.press("ArrowUp");
-    await expect(sheet).toHaveAttribute("data-snap", "half");
-    // On the small phone too little of the map is left there for a strip.
-    if (view.height > 700) await seen("half open at the top");
-    await page.keyboard.press("Home");
-    await expect(sheet).toHaveAttribute("data-snap", "peek");
-    await seen("closed at the top");
-    await page.evaluate((y) => window.scrollTo(0, y), rest);
-    await seen("back at rest");
-    await ctx.close();
-  });
-}
-
-for (const view of VIEWS) {
-  for (const keys of [[], ["plan_v2"]]) test(`@webkit phone: the route keeps its size and place when Edit opens and closes · ${view.width}x${view.height} · ${keys[0] ?? "no key"}`, async ({ browser }) => {
-    const ctx = await browser.newContext({ viewport: view, colorScheme: "light" });
-    const page = await ctx.newPage();
-    await open(page, { keys });
-    await settle(page);
-    const rest = await page.evaluate(() => scrollY);
-    // Where the route's pins are in the map's own box.
-    const pins = () => page.evaluate(() => {
-      const m = document.querySelector("[data-trip-map]")!.getBoundingClientRect();
-      return Array.from(document.querySelectorAll("[data-trip-map] .maplibregl-marker")).map((e) => { const r = e.getBoundingClientRect(); return [Math.round((r.left - m.left) / 4), Math.round((r.top - m.top) / 4)]; });
-    });
-    await page.locator("[data-map-loaded]").waitFor({ state: "attached" }); // its first full load frames the route once more
-    const before = await pins();
-    expect(before.length).toBeGreaterThan(1);
-    const edit = page.locator("[data-plan-edit]");
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await edit.click();
-    await page.waitForTimeout(500);
-    expect(await pins()).toEqual(before);
-    for (const y of [rest, rest * 2, 0]) { await page.evaluate((y) => window.scrollTo(0, y), y); await page.waitForTimeout(300); }
-    await expect(page.locator("[data-plan-bar-body]")).toBeVisible();
-    await edit.click();
-    await expect(page.locator("[data-plan-bar-body]")).toBeHidden();
-    await page.evaluate((y) => window.scrollTo(0, y), rest);
-    await page.waitForTimeout(500);
-    expect(await pins()).toEqual(before);
-    await ctx.close();
-  });
-}
-
-for (const view of VIEWS) {
-  test(`@webkit phone: with the form open every option takes a tap, without a scroll · ${view.width}x${view.height}`, async ({ browser }) => {
-    const ctx = await browser.newContext({ viewport: view, colorScheme: "light" });
-    const page = await ctx.newPage();
-    await open(page, { keys: [] });
-    await expect(page.locator("[data-radar-label]")).toBeVisible();
-    await settle(page);
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await page.getByRole("button", { name: /Edit/ }).first().click();
-    await page.getByRole("button", { name: /More options/ }).click();
-    await expect(page.getByRole("button", { name: /More options/ })).toHaveAttribute("aria-expanded", "true");
-    expect(await insideMap(page)).toBe(true);
-    // Every control of the form now on the screen gets its own tap: nothing of the map is over it.
-    const covered = await page.evaluate(() =>
-      Array.from(document.querySelectorAll<HTMLElement>("[data-plan-bar-body] :is(button, a, input, label)")).filter((e) => {
-        const r = e.getBoundingClientRect();
-        const x = r.left + r.width / 2, y = r.top + r.height / 2;
-        return r.width > 0 && y > 60 && y < innerHeight && !!document.elementFromPoint(x, y)?.closest("[data-trip-map]");
-      }).map((e) => e.textContent || e.getAttribute("aria-label")));
-    expect(covered).toEqual([]);
-    // The form pushed the map down without a scroll: the strip followed, as long as there is room for it above the sheet.
-    const behind = () => page.evaluate(() => {
-      const r = document.querySelector("[data-trip-map] [data-radar-label]")?.getBoundingClientRect();
-      const top = document.querySelector("[data-trip-map]")!.getBoundingClientRect().top, sheet = document.querySelector("[data-plan-sheet]")!.getBoundingClientRect().top;
-      return !!r && r.width > 0 && sheet - top > 76 && r.bottom > document.querySelector("[data-plan-sheet]")!.getBoundingClientRect().top;
-    });
-    await expect.poll(behind).toBe(false);
-    const tolls = page.getByText("Tolls", { exact: true });
-    const b = (await tolls.boundingBox())!;
-    const pressed = () => tolls.evaluate((e) => { const c = e.closest("label")?.querySelector("input"); return c ? String(c.checked) : e.closest("button")?.getAttribute("aria-pressed"); });
-    const sheetTop = (await page.locator("[data-plan-sheet]").boundingBox())!.y;
-    // On the small phone it is under the sheet until a person scrolls; on the other its upper half shows.
-    if (view.height > 700) {
-      expect(b.y + 6).toBeLessThan(sheetTop);
-      const before = await pressed();
-      expect(["true", "false"]).toContain(before);
-      await page.mouse.click(b.x + b.width / 2, b.y + 6);
-      await expect.poll(pressed).not.toBe(before);
-    }
-    await ctx.close();
-  });
-}
-
-test("@webkit phone: turned to landscape the side menu works, and turned back the strip is above the sheet", async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, colorScheme: "light" });
+const tapPhone = async (browser: Browser, view: { width: number; height: number }, keys: string[], run: (page: Page) => Promise<void>) => {
+  const ctx = await browser.newContext({ viewport: view, colorScheme: "light" });
   const page = await ctx.newPage();
-  await open(page, { keys: [] });
-  await expect.poll(() => onTop(page, "[data-radar-label]")).toBe(true);
-  // A map the person has moved is not framed again.
-  await page.mouse.move(200, 400);
-  await page.mouse.down();
-  await page.mouse.move(230, 420, { steps: 5 });
-  await page.mouse.up();
-  await page.setViewportSize({ width: 852, height: 393 });
-  await expect.poll(() => insideMap(page)).toBe(true);
-  await page.evaluate(() => window.scrollBy(0, 10));
-  await page.setViewportSize({ width: 393, height: 852 });
-  await expect.poll(() => onTop(page, "[data-radar-label]")).toBe(true);
-  expect(await insideMap(page)).toBe(true);
-  await page.setViewportSize({ width: 852, height: 393 });
-  await expect.poll(() => insideMap(page)).toBe(true);
-  const truck = (await page.getByRole("link", { name: "Truck" }).first().boundingBox())!;
-  await page.mouse.click(truck.x + truck.width / 2, truck.y + truck.height / 2);
-  await expect(page).not.toHaveURL(/trips\/plan/);
+  await open(page, { keys, ai: true });
+  await settle(page);
+  await run(page);
   await ctx.close();
+};
+const middle = async (l: Locator) => { const b = (await l.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+
+for (const keys of [[], ["plan_forecast_map"]]) {
+  test(`@webkit phone: with the strip showing, Tolls and Get AI advice take a tap · ${keys[0] ?? "live radar"}`, async ({ browser }) => {
+    await tapPhone(browser, { width: 393, height: 852 }, keys, async (page) => {
+      let asked = 0;
+      await page.route("**/api/trips/plan/advice", (r) => { asked++; return r.fulfill(j({ headline: "Sample", cost: [], efficiency: [], weather: [], vehicle: [], model: "test" })); });
+      // The button scrolled to where the strip was: just above the sheet.
+      const advice = page.getByRole("button", { name: "Get AI advice" });
+      const edge = (await page.locator("[data-plan-sheet]").boundingBox())!.y - (keys.length ? 45 : 16);
+      await expect(async () => {
+        await page.evaluate((d) => window.scrollBy(0, d), Math.round((await middle(advice)).y - edge));
+        expect(Math.abs((await middle(advice)).y - edge)).toBeLessThan(6);
+      }).toPass();
+      const a = await middle(advice);
+      await page.mouse.click(a.x, a.y);
+      await expect.poll(() => asked).toBe(1);
+
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.locator("[data-plan-edit]").click();
+      await page.getByRole("button", { name: /More options/ }).click();
+      const tolls = page.locator("label", { hasText: "Tolls" }).first();
+      const on = await tolls.locator("input").isChecked();
+      const b = (await tolls.boundingBox())!;
+      expect(b.y + 6).toBeLessThan((await page.locator("[data-plan-sheet]").boundingBox())!.y); // on the screen without a scroll
+      await page.mouse.click(b.x + b.width / 2, b.y + 6);
+      await expect(tolls.locator("input")).toBeChecked({ checked: !on });
+    });
+  });
+}
+
+test("@webkit phone: in landscape, with the strip showing, the side menu takes a tap", async ({ browser }) => {
+  await tapPhone(browser, { width: 852, height: 393 }, [], async (page) => {
+    const t = await middle(page.getByRole("link", { name: "Truck" }).first());
+    await page.mouse.click(t.x, t.y);
+    await expect(page).toHaveURL(/\/truck/);
+  });
 });
+
+// The route is drawn as large, and as far from the map's top left, as it was before the strip had a row of its own (width x height at left, top of the pins).
+for (const c of [
+  { view: { width: 375, height: 667 }, keys: [], route: [293, 244, 24, 117] },
+  { view: { width: 393, height: 852 }, keys: [], route: [311, 261, 24, 201] },
+  { view: { width: 375, height: 667 }, keys: ["plan_v2"], route: [213, 178, 64, 136] },
+  { view: { width: 393, height: 852 }, keys: ["plan_v2"], route: [331, 277, 14, 179] },
+]) {
+  test(`@webkit phone: the strip's row takes nothing from the route · ${c.view.width}x${c.view.height} ${c.keys}`, async ({ browser }) => {
+    await tapPhone(browser, c.view, c.keys, async (page) => {
+      const off = () => page.evaluate((want) => {
+        const m = document.querySelector("[data-map-canvas]")!.getBoundingClientRect();
+        const p = Array.from(document.querySelectorAll("[data-trip-map] .maplibregl-marker")).map((e) => e.getBoundingClientRect());
+        const xs = p.map((r) => r.left + r.width / 2 - m.left), ys = p.map((r) => r.top + r.height / 2 - m.top);
+        const got = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), Math.min(...xs), Math.min(...ys)];
+        return Math.max(...got.map((g, i) => Math.abs(g - want[i])));
+      }, c.route);
+      await expect.poll(off).toBeLessThan(3);
+    });
+  });
+}

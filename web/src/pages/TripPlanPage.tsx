@@ -42,6 +42,7 @@ import { receiptPossible } from "../lib/tripReceipt";
 import { useDesignPreview, useTripShare } from "../lib/config";
 import { CalendarIcon, ClockIcon, HomeIcon } from "../plan/lineIcons";
 import { proLimitOf, type ProLimit } from "../lib/proLimit";
+import { usePinnedBar } from "../lib/usePinnedBar";
 
 
 // Preset destinations come from the user's saved favorites
@@ -277,6 +278,7 @@ export default function TripPlanPage() {
   // A ref, not the pending flag: the second click of a double click lands before that renders.
   const [usingNight, setUsingNight] = useState<string | null>(null);
   const pickBusyRef = useRef(false);
+  const submitBar = usePinnedBar<HTMLDivElement>();
   useEffect(() => {
     if (planning) return;
     pickBusyRef.current = false;
@@ -391,7 +393,7 @@ export default function TripPlanPage() {
               }
               submit={
                 <>
-                  <div className="flex items-center gap-3" data-plan-submit>
+                  <div className="flex items-center gap-3" data-plan-submit ref={submitBar}>
                     {planButtonEl}
                     {planSpinnerEl}
                   </div>

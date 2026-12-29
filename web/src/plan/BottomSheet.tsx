@@ -377,7 +377,7 @@ export function BottomSheet({
   // Map: from half and full back to the peek; on the short screen also from the peek down to the handle.
   const mapTo: Snap | null = expanded ? "peek" : snap === "peek" && lowerable ? "min" : null;
   return (
-    <SheetClearance height={height} peek={heights.peek} dragging={dragH !== null}>
+    <SheetClearance height={height} peek={heights.peek}>
       {/* The room the sheet has: the same limits as its own fixed box, measured. */}
       <div ref={setRoomEl} data-plan-sheet-room aria-hidden="true" />
       {/* The room the open sheet has: the same, except on a very short screen, where it also takes the top bar's. */}
@@ -427,25 +427,19 @@ export function BottomSheet({
 }
 
 // SheetClearance tells the page how tall the fixed sheet is right now (--plan-sheet-h on the root) and how tall its peek is (--plan-sheet-peek-h),
-// so the page can leave that much room under its content (at a raised sheet the last card must still be scrollable above it), size the map to end
-// at the peek, and keep what rides the sheet's edge (the radar strip) on it. data-plan-sheet-dragging on the root turns their transitions off while a
-// finger moves the sheet. Removed again when the sheet goes away.
-function SheetClearance({ height, peek, dragging, children }: { height: number; peek: number; dragging: boolean; children: ReactNode }) {
+// so the page can leave that much room under its content (at a raised sheet the last card must still be scrollable above it) and size the map to end
+// at the peek. Removed again when the sheet goes away.
+function SheetClearance({ height, peek, children }: { height: number; peek: number; children: ReactNode }) {
   useEffect(() => {
     document.documentElement.style.setProperty("--plan-sheet-h", `${height}px`);
   }, [height]);
   useEffect(() => {
     document.documentElement.style.setProperty("--plan-sheet-peek-h", `${peek}px`);
   }, [peek]);
-  useEffect(() => {
-    if (dragging) document.documentElement.setAttribute("data-plan-sheet-dragging", "");
-    else document.documentElement.removeAttribute("data-plan-sheet-dragging");
-  }, [dragging]);
   useEffect(
     () => () => {
       document.documentElement.style.removeProperty("--plan-sheet-h");
       document.documentElement.style.removeProperty("--plan-sheet-peek-h");
-      document.documentElement.removeAttribute("data-plan-sheet-dragging");
     },
     [],
   );

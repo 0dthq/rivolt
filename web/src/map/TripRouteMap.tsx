@@ -5,7 +5,7 @@ import "../styles/next-plan.css";
 // says the map is unavailable and the itinerary beside it stands.
 import { fetchForecastHours, forecastLabel, hourLabel, forecastSlots, hideForecast, inBounds, LINE_DOWN, showForecast, slotLine, FORECAST_CREDIT, FORECAST_DEBOUNCE_MS, type HoursResult } from "./forecastRadar";
 import { fetchRadarFrame, hideRadar, RADAR_DENIED, radarAsOf, radarEnabled, radarSpoken, RADAR_REFRESH_MS, showRadar as addRadar } from "./radar";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import type { GeoJSONSource, Map as MLMap, Marker, Popup } from "maplibre-gl";
 import { inDemo } from "../lib/demo";
@@ -147,7 +147,6 @@ export function TripRouteMap({
   destPlace,
   legWeather,
   sheetSnap,
-  sheetMoves = 0,
   cursorShare = null,
   onCursorShare,
 }: {
@@ -185,7 +184,6 @@ export function TripRouteMap({
   legWeather?: (LegWeatherInfo | null)[];
   // The phone's bottom sheet height (peek, half, full): once it settles, the map's fit and its credits follow the sheet's edge.
   sheetSnap?: "min" | "peek" | "half" | "full";
-  sheetMoves?: number;
   // The elevation chart's cursor, as a share (0 to 1) of the way along the route: drawn as a dot on the line. A tap on the line reports its share.
   cursorShare?: number | null;
   onCursorShare?: (share: number) => void;
@@ -284,9 +282,11 @@ export function TripRouteMap({
   const radarOn = radarEnabled() && !radarDenied;
   // The weather chip (it shows with the radar too, as before); plan_v2 has none: the weather is in the itinerary.
   const weatherChip = !planV2 && (hasWeather || radarOn);
-  // The map's fit reads the radar row's room through this, so a refused radar stops reserving it.
-  const radarOnRef = useRef(radarOn);
-  radarOnRef.current = radarOn;
+  // Beside the phone's sheet the strip has a row of its own above the map (next-plan.css), not a place on it.
+  const ownRow = !!fill && window.innerWidth < 1024 && window.innerWidth >= 320;
+  // The map's fit reads the radar row's room on the map through this, so a refused radar stops reserving it.
+  const radarOnRef = useRef(radarOn && !ownRow);
+  radarOnRef.current = radarOn && !ownRow;
   // The forecast scrubber stacks a row over the strip: its room (44 px) is reserved wherever the strip's is, whether or not the hours have loaded yet.
   const scrubRoomRef = useRef(0);
   // Reframes the route with the current padding (null until the map is up); called once the radar row goes away.
@@ -322,7 +322,8 @@ export function TripRouteMap({
   const [forecast, setForecast] = useState<HoursResult | null>(null);
   const times = useMemo(() => tripTimes(route), [route]);
   const slots = useMemo(() => (forecast?.kind === "ok" ? forecastSlots(forecast.data.hours, times.depart, times.arrive) : []), [forecast, times]);
-  scrubRoomRef.current = forecastKey && radarOn ? 44 : 0;
+  const scrubRoom = forecastKey && radarOn ? 44 : 0;
+  scrubRoomRef.current = ownRow ? 0 : scrubRoom;
   const forecastWaiting = forecastKey && radarOn && showRadar && forecast === null;
   const forecastMode = forecastKey && radarOn && showRadar && forecast !== null && forecast.kind !== "hidden" && !(forecast.kind === "ok" && slots.length === 0); // a plan without times has no hours to show: the live radar stays
   // Effect: while the radar button is on, draw the newest frame under the route and look for a newer one every few minutes.
@@ -450,19 +451,12 @@ export function TripRouteMap({
   // and that must not close it. It closes when the weather goes off, on another tap, and with the map.
   const legPopupRef = useRef<Popup | null>(null);
   // Effect: the sheet's height changed; once its move is over (0.22 s in CSS), the map follows it. Not while it is still moving: one refit, on settle.
-  // The route is framed again only for the person's own move of the sheet or for a new plan: when Edit moves the sheet, the page can be scrolled
-  // anywhere, and the route would keep the size that happened to fit there.
-  const followSheetRef = useRef<((snap: "min" | "peek" | "half" | "full", frame: boolean) => void) | null>(null);
-  const framedFor = useRef<{ route: TripRoute | null; moves: number }>({ route: null, moves: 0 });
+  const followSheetRef = useRef<((snap: "min" | "peek" | "half" | "full") => void) | null>(null);
   useEffect(() => {
     if (!sheetSnap) return;
-    const t = window.setTimeout(() => {
-      const last = framedFor.current;
-      framedFor.current = { route, moves: sheetMoves };
-      followSheetRef.current?.(sheetSnap, last.route !== route || last.moves !== sheetMoves);
-    }, 260);
+    const t = window.setTimeout(() => followSheetRef.current?.(sheetSnap), 260);
     return () => window.clearTimeout(t);
-  }, [sheetSnap, sheetMoves, route]);
+  }, [sheetSnap]);
   // The radar strip says light, moderate and heavy on one line; where that does not fit, "moderate" goes (data-short, CSS), never a wrap. Measured
   // with it in, every time, so a wider window brings it back.
   const stripRef = useRef<HTMLSpanElement | null>(null);
@@ -778,30 +772,20 @@ export function TripRouteMap({
         const r = el.getBoundingClientRect();
         return Math.round(Math.min(Math.max(0, r.bottom - sheet.getBoundingClientRect().top), Math.max(0, el.clientHeight - 32)));
       };
-      // On the map's box: the credits in the canvas and the radar strip beside it both sit above what the sheet covers.
-      const setCover = (glide: boolean) => {
-        el.parentElement?.style.setProperty("--plan-map-glide", glide ? "0.22s" : "0s");
-        el.parentElement?.style.setProperty("--plan-map-cover", `${sheetCover()}px`);
-      };
-      const liftCredits = (glide = true) => {
-        setCover(glide);
+      const liftCredits = () => {
+        el.style.setProperty("--plan-map-cover", `${sheetCover()}px`);
         el.parentElement?.toggleAttribute("data-map-tight", tight());
         setTightNow(tight());
       };
       let fitPath: LatLng[] = wpLatLngs;
       let fitted = false;
-      let fitCover = 0; // how much the sheet covered when the route was last framed
       const fit = (maxZoom: number) => {
         liftCredits();
         if (!(el.clientWidth > 0 && el.clientHeight > 0)) { fitted = false; return; }
         map.fitBounds(boundsOfPath(fitPath), { padding: padding(), maxZoom, animate: false });
         fitted = true;
-        fitCover = sheetCover();
         updatePills();
       };
-      // Framing it again by itself (the map loaded, the chips grew) is for a better view, never for a smaller one: with the page scrolled up or Edit open
-      // more of the map is covered for the moment, and the route would stay small after.
-      const refit = () => { if (!touched && sheetCover() <= fitCover) fit(fitZoom); };
       let fitZoom = 12;
 
       // The route in one colour (the accent teal of the drive ramp), with the drive map's glow and casing, straight legs first and the real geometry
@@ -1067,23 +1051,9 @@ export function TripRouteMap({
           if (!alive || mapRef.current !== map) return;
           map.resize();
           if (!fitted) fit(fitZoom);
-          else liftCredits(); // turned: a map the person has moved is not framed again
         });
       });
       ro.observe(el);
-      // The map scrolls with the page and the sheet does not: how much is covered changes with every scroll, and when the form over the map opens.
-      let scrollRaf = 0;
-      const onScroll = () => {
-        if (scrollRaf || !sheetEdge()) return;
-        scrollRaf = requestAnimationFrame(() => {
-          scrollRaf = 0;
-          if (alive && mapRef.current === map) liftCredits(false); // hides or shows the chips and the strip too, which frames nothing (roChips)
-        });
-      };
-      window.addEventListener("scroll", onScroll, { passive: true });
-      const roPage = new ResizeObserver(onScroll);
-      for (let p = fill ? el.parentElement : null; p && p !== document.documentElement; p = p.parentElement) roPage.observe(p);
-      cleanups.push(() => { roPage.disconnect(); window.removeEventListener("scroll", onScroll); if (scrollRaf) cancelAnimationFrame(scrollRaf); });
       // The chips grow when their "no chargers here" note appears (after the fit): reframe so the route still clears them, until the user moves
       // the map themselves.
       let touched = false;
@@ -1094,10 +1064,9 @@ export function TripRouteMap({
       const chipsEl = fill ? el.parentElement?.querySelector<HTMLElement>("[data-map-chips]") : null;
       let chipsH = chipsEl?.offsetHeight ?? 0;
       const roChips = new ResizeObserver(() => {
-        if (!alive || mapRef.current !== map || touched || !chipsEl || chipsEl.offsetHeight === 0) return; // 0: hidden (tight), which is no reason to move the route
-        if (chipsEl.offsetHeight === chipsH) return;
+        if (!alive || mapRef.current !== map || touched || !chipsEl || chipsEl.offsetHeight === chipsH) return;
         chipsH = chipsEl.offsetHeight;
-        refit();
+        fit(fitZoom);
       });
       if (chipsEl) roChips.observe(chipsEl);
       // What floats over the map changed size (the chips' note wraps to more lines, the radar row opens): the pills are placed again round it, even when
@@ -1113,22 +1082,19 @@ export function TripRouteMap({
       
       el.parentElement?.querySelectorAll("[data-map-chips], [data-radar-label]").forEach((o) => roOverlays.observe(o));
       cleanups.push(() => { roOverlays.disconnect(); if (roPill) cancelAnimationFrame(roPill); });
-      // The sheet settled at another height: lift the credits to its edge and, if asked, reframe the route above it, unless the person has moved the map (a new
+      // The sheet settled at another height: lift the credits to its edge and reframe the route above it, unless the person has moved the map (a new
       // plan starts this effect again, unmoved). Fully open, the map is out of sight: it keeps its frame.
-      followSheetRef.current = (snap, frame) => {
+      followSheetRef.current = (snap) => {
         if (!alive || mapRef.current !== map) return;
         liftCredits();
-        if (frame && !touched && snap !== "full") fit(fitZoom);
+        if (!touched && snap !== "full") fit(fitZoom);
       };
       cleanups.push(() => { followSheetRef.current = null; });
-      reframeRef.current = () => { if (alive && mapRef.current === map) refit(); };
+      reframeRef.current = () => { if (alive && mapRef.current === map && !touched) fit(fitZoom); };
       cleanups.push(() => { reframeRef.current = null; });
       cleanups.push(() => { ro.disconnect(); roChips.disconnect(); if (roRaf) cancelAnimationFrame(roRaf); });
       // The map's first full load can land after the person (or our own popup nudge) has already moved it: do not reframe it back.
-      map.once("load", () => {
-        refit();
-        el.setAttribute("data-map-loaded", ""); // for the browser tests
-      });
+      map.once("load", () => { if (!touched) fit(fitZoom); });
       cleanups.push(() => {
         popupRef.current?.remove();
         popupRef.current = null;
@@ -1413,7 +1379,7 @@ export function TripRouteMap({
     );
   }
 
-  // The radar legend: on the map it sits at the very bottom, inside it (bottom left, under the trip card; on a phone CSS lifts it above what the sheet covers);
+  // The radar legend: on the map it sits at the very bottom, inside it (bottom left, under the trip card; on a phone CSS puts it on the sheet's edge);
   // in the flow layout it sits above the map.
   const scrub = forecastMode && forecast?.kind === "ok" && slots.length > 1;
   const radarPill = showRadar && stripLabel ? (
@@ -1531,7 +1497,7 @@ export function TripRouteMap({
         </div>
   );
   return (
-    <div data-trip-map data-trip-map-fill={fill ? "" : undefined} className={fill ? "relative isolate h-full" : "isolate"}>
+    <div data-trip-map data-trip-map-fill={fill ? "" : undefined} style={{ "--strip-row": `${(radarOn ? 28 : 0) + scrubRoom}px` } as CSSProperties} className={fill ? "relative isolate h-full" : "isolate"}>
       {/* The chips and, under them, the radar strip: one column at the map's top left, so the strip never lands on the route. */}
       <div className={fill ? "pointer-events-none absolute left-14 right-2 top-3 z-[500] flex flex-col items-start gap-1 max-[200px]:left-12 max-[200px]:right-1" : "contents"}>
       {!noChargerSource && chargerChips(false)}
@@ -1571,6 +1537,7 @@ export function TripRouteMap({
       )}
       {fill && !layersOpen && (
         // At the bottom edge of the map, left: the trip card (a map control at the bottom left) is lifted above it (next-plan.css), the credits are bottom right.
+        // Beside the phone's sheet: in its own row above the map.
         <div data-map-strip className="pointer-events-none absolute bottom-2 left-2.5 right-14 z-[500]">{radarStrip}</div>
       )}
       {fill && (radarOn || !noChargerSource) && (
