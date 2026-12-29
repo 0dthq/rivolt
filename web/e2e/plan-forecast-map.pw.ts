@@ -538,3 +538,26 @@ test("@webkit phone: a phone turned while Edit is open stays at the form, and re
     expect(await moved()).toBeGreaterThan(0);
   });
 });
+
+const state = (page: Page) => page.evaluate(() => {
+  const m = document.querySelector("[data-map-canvas]")!.getBoundingClientRect();
+  const ps = Array.from(document.querySelectorAll("[data-trip-map] .maplibregl-marker")).map((e) => e.getBoundingClientRect());
+  const xs = ps.map((r) => r.left), ys = ps.map((r) => r.top);
+  const h = (q: string) => { const e = document.querySelector<HTMLElement>(q); const r = e?.getBoundingClientRect(); return e && r ? [Math.round(r.top - m.top), Math.round(r.height), e.getClientRects().length] : null; };
+  const sheet = document.querySelector("[data-plan-sheet]")!;
+  const cover = Array.from(document.querySelectorAll<HTMLElement>("[data-trip-map], [data-trip-map] *")).map((e) => e.style.getPropertyValue("--plan-map-cover")).find(Boolean);
+  return JSON.stringify({ size: [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), Math.min(...ys) - m.top].map(Math.round), pins: ps.length, map: [Math.round(m.top), Math.round(m.height)], card: h(".rivolt-trip-card"), chips: h("[data-map-chips]"), sheet: h("[data-plan-sheet]"), snap: sheet.getAttribute("data-snap"), anim: sheet.getAnimations().length, y: Math.round(scrollY), doc: document.documentElement.scrollHeight, cover });
+});
+for (const keys of [[], ["plan_v2"]]) {
+  test(`@webkit probe ${keys[0] ?? "no key"}`, async ({ browser }) => {
+    await tapPhone(browser, { width: 393, height: 659 }, keys, async (page) => {
+      const t0 = Date.now();
+      for (const w of [0, 100, 300, 600, 1500, 1500]) { await page.waitForTimeout(w); console.log("PROBE rest", Date.now() - t0, await state(page)); }
+      await page.setViewportSize({ width: 734, height: 343 });
+      await expect(page.locator("[data-map-tight]")).toHaveCount(1);
+      await page.setViewportSize({ width: 393, height: 659 });
+      await page.waitForTimeout(1500);
+      console.log("PROBE turned", await state(page));
+    });
+  });
+}
