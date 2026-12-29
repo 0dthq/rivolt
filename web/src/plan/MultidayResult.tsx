@@ -223,7 +223,7 @@ export function MultidayResult({
                   </div>
                   <div className="mt-0.5 text-xs text-neutral-400">
                     {d.depart_at ? `Depart ${times.depart} at ${d.departure_soc.toFixed(0)}%` : `Start at ${d.departure_soc.toFixed(0)}%`}
-                    {r && ` · ${wholeDistance(r.TotalDriveDistanceMeters, distanceUnit)} ${notReached(r) ? "" : ` · ${hrs.toFixed(1)} h driving`} · ${stops} charging stop${stops === 1 ? "" : "s"}`}
+                    {r && ` · ${wholeDistance(r.TotalDriveDistanceMeters, distanceUnit)}${notReached(r) ? "" : ` · ${hrs.toFixed(1)} h driving`} · ${stops} charging stop${stops === 1 ? "" : "s"}`}
                     {d.arrive_at && ` · ${arriveWords(d, response.days[i - 1]).replace(/^A/, "a")}`}
                   </div>
                 </div>
