@@ -35,11 +35,13 @@ resolve() {
 # Boots UDID and waits until it is fully up (bootstatus -b boots it when it is not).
 boot() { xcrun simctl bootstatus "$1" -b >/dev/null; }
 
-# The test run prints a line when each suite and test starts and ends, with its time, and the failures: not the whole log, and not -quiet, which left a
-# run cut off by the step's time limit with no test's name. Returns xcodebuild's own status.
+# The test run prints a line when each suite and test starts and ends, with its time, the failures and their reasons: not the whole log, and not
+# -quiet, which left a run cut off by the step's time limit with no test's name. "Writing result bundle at path:" must stay: without it
+# .github/ci/ios-main-green.sh takes a cancelled group for one that never started its tests. Unbuffered, so a cut-off run keeps its last lines.
+# Returns xcodebuild's own status.
 test_run() {
-  xcodebuild test-without-building "$@" 2>&1 |
-    { grep --line-buffered -E '^(Test [Ss]uite|Test [Cc]ase|Testing |Restarting after|Failing tests)|error:|exceeded execution time|^\*\* TEST' || true; }
+  NSUnbufferedIO=YES xcodebuild test-without-building "$@" 2>&1 |
+    { grep --line-buffered -E -e '^(Test [Ss]uite|Test [Cc]ase|Testing |Restarting after|Failing tests)|^Writing result bundle at path:|error:|exceeded execution time|^\*\* TEST' -e $'^\t' || true; }
   return "${PIPESTATUS[0]}"
 }
 
