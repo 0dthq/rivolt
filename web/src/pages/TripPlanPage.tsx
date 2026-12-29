@@ -12,7 +12,7 @@ import { usePlanner } from "../plan/usePlanner";
 import { haversineMeters, nextLocalOccurrence, planErrorCopy, relabelIfHome, type Selection } from "../plan/plannerHelpers";
 import { PlannerNetworks } from "../plan/PlannerNetworks";
 import { RouteBar } from "../plan/RouteBarPanel";
-import { countNonDefaultOptions, formatResultSummaryParts, geocodePlace, useRouteBarCollapse } from "../plan/routeBar";
+import { countNonDefaultOptions, formatResultSummaryParts, geocodePlace, useRouteBarCollapse, EDIT_EVENT } from "../plan/routeBar";
 import { PlanSelectionProvider } from "../plan/selection";
 import { ReserveProvider, reservePct } from "../plan/reserve";
 import { ConnectHint } from "../components/DemoBanner";
@@ -135,16 +135,26 @@ export default function TripPlanPage() {
     let width = window.innerWidth;
     let resting = false;
     let t = 0;
+    let edited = 0;
     const onScroll = () => {
       if (t || window.innerWidth !== width) return; // the browser's own move on the turn
       const top = restScroll(v2);
       resting = top !== null && Math.abs(window.scrollY - top) <= 2;
     };
+    // Edit unfolds the form above the map, or folds it, often without a scroll: look again once the page has its new layout.
+    const onEdit = () => {
+      window.clearTimeout(t);
+      window.clearTimeout(edited);
+      t = 0;
+      resting = false;
+      edited = window.setTimeout(onScroll, 100);
+    };
     const onResize = () => {
       if (window.innerWidth === width) return;
       width = window.innerWidth;
-      if (!resting || width >= 1024) return;
       window.clearTimeout(t);
+      t = 0;
+      if (!resting || width >= 1024) return;
       t = window.setTimeout(() => {
         t = 0;
         window.scrollTo({ top: restScroll(v2) ?? window.scrollY, behavior: "auto" });
@@ -152,8 +162,11 @@ export default function TripPlanPage() {
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onResize);
+    window.addEventListener(EDIT_EVENT, onEdit);
     return () => {
       window.clearTimeout(t);
+      window.clearTimeout(edited);
+      window.removeEventListener(EDIT_EVENT, onEdit);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onResize);
     };

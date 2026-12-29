@@ -495,3 +495,27 @@ test("@webkit phone: a turned phone rests on the map again, also when turned bac
     expect(await y()).toBe(300);
   });
 });
+
+test("@webkit phone: a phone turned while Edit is open stays at the form, and rests on the map again once Edit is closed there", async ({ browser }) => {
+  const up = { width: 393, height: 659 }, flat = { width: 734, height: 343 };
+  await tapPhone(browser, up, ["plan_v2"], async (page) => {
+    const y = () => page.evaluate(() => Math.round(scrollY));
+    const rest = await y();
+    const edit = page.locator("[data-plan-edit]");
+    const turn = async (view: { width: number; height: number }) => { await page.setViewportSize(view); await page.waitForTimeout(700); };
+    await edit.click(); // from the resting place: the form opens without a scroll
+    await page.waitForTimeout(600);
+    const open = await y();
+    await turn(flat);
+    expect(await y()).toBeLessThanOrEqual(open + 60);
+    await turn(up);
+    expect(await y()).toBeLessThanOrEqual(open + 60);
+    await page.evaluate((top) => window.scrollTo(0, top), rest);
+    await page.waitForTimeout(100);
+    await edit.click(); // closed at the resting place, again without a scroll
+    await page.waitForTimeout(600);
+    await turn(flat);
+    await turn(up);
+    expect(await y()).toBe(rest);
+  });
+});
