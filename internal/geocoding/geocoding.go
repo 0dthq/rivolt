@@ -53,6 +53,9 @@ type Result struct {
 	Settlement bool `json:"-"`
 	// CityState marks a city or town typed with its state ("Denver, Colorado"); together with Exact it is the first row. It never leaves the server.
 	CityState bool `json:"-"`
+	// Town marks a place=town, and Hotel a hotel or motel of the map's own data; neither leaves the server.
+	Town  bool `json:"-"`
+	Hotel bool `json:"-"`
 }
 
 // Client is a thin wrapper around the geocoding endpoint.

@@ -2,6 +2,7 @@ package api
 
 import (
 	"strings"
+	"unicode"
 
 	"github.com/apohor/rivolt/internal/geocoding"
 	"github.com/apohor/rivolt/internal/overnight"
@@ -108,6 +109,33 @@ func mergeHotelResults(hotels, photon []geocoding.Result) []geocoding.Result {
 		out = append(out[:pos], append([]geocoding.Result{*exact}, out[pos:]...)...)
 	}
 	return out
+}
+
+// bigCityHotelsFirst settles a search that names a small town and its state but reads as a hotel in the big city of the state's name: "Hilton New
+// York" is a Hilton in New York City before it is the town of Hilton, New York. The hotels of that name in that city go above the town, in their
+// order; a city (Buffalo, New York) stays first.
+func bigCityHotelsFirst(rows []geocoding.Result) []geocoding.Result {
+	if len(rows) == 0 || !rows[0].CityState || !rows[0].Town {
+		return rows
+	}
+	town := rows[0]
+	var hotels, rest []geocoding.Result
+	for _, r := range rows[1:] {
+		if (r.Hotel || r.EVCharging) && strings.EqualFold(r.Locality, town.Admin1) && hasWords(r.Name, town.Name) {
+			hotels = append(hotels, r)
+		} else {
+			rest = append(rest, r)
+		}
+	}
+	return append(append(hotels, town), rest...)
+}
+
+// hasWords reports that name holds words as whole words, "New York Hilton Midtown" for "Hilton".
+func hasWords(name, words string) bool {
+	flat := func(s string) string {
+		return " " + strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), " ") + " "
+	}
+	return strings.Contains(flat(name), flat(words))
 }
 
 func sameHotelRow(hotels []geocoding.Result, p geocoding.Result) bool {

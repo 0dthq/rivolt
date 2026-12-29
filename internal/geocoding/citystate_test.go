@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -78,6 +79,52 @@ func TestACityTypedWithItsStateComesFirst(t *testing.T) {
 			if err != nil || len(far) == 0 || far[0].Latitude != tc.lat || !far[0].Exact || !strings.EqualFold(far[0].Country, "") {
 				t.Errorf("%q with no point: %+v, %v", tc.q, far, err)
 			}
+		}
+		srv.Close()
+	}
+}
+
+// The map has "Saint Louis" and "St. George"; a search for one spelling may leave the city of the other out.
+func TestSaintAndStAreOneNameForACityTypedWithItsState(t *testing.T) {
+	row := func(name, key, value, state string, lat float64) string {
+		return fmt.Sprintf(`{"geometry":{"coordinates":[-93,%v]},"properties":{"name":%q,"state":%q,"countrycode":"US","osm_key":%q,"osm_value":%q}}`, lat, name, state, key, value)
+	}
+	louis, airport := row("Saint Louis", "place", "city", "Missouri", 38.6), row("St. Louis Airport", "aeroway", "aerodrome", "Missouri", 38.7)
+	paul, seminary := row("Saint Paul", "place", "city", "Minnesota", 44.95), row("St. Paul Seminary", "amenity", "university", "Minnesota", 44.94)
+	george, street := row("St. George", "place", "city", "Utah", 37.1), row("Saint George Boulevard", "highway", "primary", "Utah", 37.11)
+	regis, mountain := row("St Regis", "tourism", "hotel", "New York", 40.76), row("Saint Regis Mountain", "natural", "peak", "New York", 44.4)
+	answers := map[string]string{
+		"St. Louis, MO": airport + "," + louis, "St. Paul, MN": seminary, "Saint Paul, MN": paul, "St. George, UT": george, "Saint George, UT": street,
+		"St. Regis New York": regis, "Saint Regis New York": mountain, "Main St, MN": seminary,
+	}
+	for _, tc := range []struct {
+		q     string
+		lat   float64
+		rows  int
+		asked int
+	}{
+		{"St. Louis, MO", 38.6, 2, 1},
+		{"St. Paul, MN", 44.95, 1, 2},
+		{"Saint Paul, MN", 44.95, 1, 1},
+		{"St. George, UT", 37.1, 1, 1},
+		{"Saint George, UT", 37.1, 1, 2},
+		{"St. Regis New York", 40.76, 1, 2}, // a hotel: the other spelling has no city either, so nothing changes
+		{"Main St, MN", 44.94, 1, 1},
+	} {
+		var asked atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			asked.Add(1)
+			_, _ = w.Write([]byte(`{"features":[` + answers[r.URL.Query().Get("q")] + `]}`))
+		}))
+		c := NewPhotonClient(srv.URL)
+		far, err := c.SearchNear(context.Background(), tc.q, 5, nil)
+		if err != nil || len(far) != tc.rows || far[0].Latitude != tc.lat || int(asked.Load()) != tc.asked {
+			t.Errorf("%q: %+v, %v after %d searches; want latitude %v first of %d after %d", tc.q, far, err, asked.Load(), tc.lat, tc.rows, tc.asked)
+		}
+		asked.Store(0)
+		near, err := c.SearchNear(context.Background(), tc.q, 5, &Near{Lat: 32.7, Lon: -117.1})
+		if err != nil || len(near) != tc.rows || near[0].Latitude != tc.lat || int(asked.Load()) != tc.asked+1 {
+			t.Errorf("%q near a point: %+v, %v after %d searches; want latitude %v first of %d after %d", tc.q, near, err, asked.Load(), tc.lat, tc.rows, tc.asked+1)
 		}
 		srv.Close()
 	}
