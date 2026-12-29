@@ -2940,6 +2940,11 @@ export type PlannedWaypoint = {
   MaxPowerKW: number;
   ChargeDurationSec: number;
   ArrivalSoC: number;
+  // Set on a served plan whose figures are corrected: ArrivalSoC is the corrected one and PlannedArrivalSoC the planner's;
+  // ChargeLonger names why a charge takes longer than ChargeDurationSec; NotReached: the truck does not get here.
+  PlannedArrivalSoC?: number;
+  ChargeLonger?: "cold" | "heat" | "headwind" | "rain" | "weather" | "setup";
+  NotReached?: boolean;
   DepartureSoC: number;
   ArrivalReachableMeters: number;
   DepartureReachableMeters: number;

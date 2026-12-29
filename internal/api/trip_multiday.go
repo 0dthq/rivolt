@@ -446,7 +446,11 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			if !farFuture {
 				addLegRadar(radarCtx, day.WeatherAdjustment, day.Day.Plan)
 			}
-			// Last: the climb and the radar read the planner's own times.
+		}
+		addOvernightBackups(r.Context(), find, resp.Days, noTesla)
+		// Last: the climb, the radar and the backups read the planner's own figures.
+		for i := range resp.Days {
+			day := &resp.Days[i]
 			if adj := adjFor[i]; adj != nil {
 				day.Day.Plan = correctedPlan(day.Day.Plan, adj)
 				if rt := day.Day.Plan.Routes; len(rt) > 0 && rt[0].DestinationReached {
@@ -454,7 +458,6 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				}
 			}
 		}
-		addOvernightBackups(r.Context(), find, resp.Days, noTesla)
 		if out.FailedDay > 0 {
 			resp.FailedDay, resp.Error = out.FailedDay, out.Error
 			if out.FailedErr != nil {

@@ -367,16 +367,13 @@ type tripWeatherAdjustmentDTO struct {
 	// Unreachable is set when the plan itself reaches the destination but the
 	// corrected charge does not cover some leg.
 	Unreachable *tripUnreachableDTO `json:"unreachable,omitempty"`
-	// PlannedArrivalSoC is the planner's own arrival at each waypoint after the
-	// origin: the plan is served with the corrected ones (see correctedPlan).
-	PlannedArrivalSoC []float64 `json:"planned_arrival_soc"`
-	// Cause is what adds most to the energy: "cold", "heat", "headwind",
-	// "rain", "weather", or "setup" when the weather adds nothing.
-	Cause string `json:"cause,omitempty"`
 	// stranded: the corrected charge does not cover some leg, the one ending at
 	// waypoint strandedAt.
-	stranded          bool
-	strandedAt        int
+	stranded   bool
+	strandedAt int
+	// cause is what adds most to the energy: "cold", "heat", "headwind",
+	// "rain", "weather", or "setup" when the weather adds nothing.
+	cause             string
 	Legs              []tripWeatherAdjLegDTO `json:"legs"`
 	ProfileMultiplier float64                `json:"profile_multiplier,omitempty"`
 	ProfileReasons    []string               `json:"profile_reasons,omitempty"`
@@ -497,23 +494,21 @@ func computeTripWeatherAdjustment(
 		FinalArrivalSoC:    adj.FinalArrivalSoC,
 		BelowTarget:        adj.BelowTarget,
 		TargetArrivalSoC:   targetArrivalSoC,
-		PlannedArrivalSoC:  make([]float64, len(points)-1),
 		stranded:           adj.Stranded,
 		strandedAt:         adj.StrandedLeg + 1,
 		Legs:               make([]tripWeatherAdjLegDTO, len(adj.Multipliers)),
 	}
 	worst, most := -1, 1.0
 	for i, s := range snaps {
-		dto.PlannedArrivalSoC[i] = points[i+1].ArrivalSoC
 		if m := tripweather.Multiplier(s); m > most {
 			worst, most = i, m
 		}
 	}
 	switch {
 	case worst >= 0:
-		dto.Cause = tripweather.Cause(snaps[worst])
+		dto.cause = tripweather.Cause(snaps[worst])
 	case profileMult > 1:
-		dto.Cause = "setup"
+		dto.cause = "setup"
 	}
 	if adj.Stranded && plan.Routes[0].DestinationReached {
 		cause := tripweather.Cause(snaps[adj.StrandedLeg])
@@ -566,7 +561,7 @@ func correctedPlan(plan *rivian.TripPlan, adj *tripWeatherAdjustmentDTO) *rivian
 	for i := 1; i < n; i++ {
 		w := &rt.Waypoints[i]
 		if adj.stranded && i >= adj.strandedAt {
-			w.ArrivalSoC, w.DepartureSoC = 0, 0
+			w.ArrivalSoC, w.DepartureSoC, w.NotReached = 0, 0, true
 			w.ArrivalTimeUTC, w.DepartureTimeUTC = "", ""
 			continue
 		}
@@ -574,13 +569,16 @@ func correctedPlan(plan *rivian.TripPlan, adj *tripWeatherAdjustmentDTO) *rivian
 		if planned <= 0 || now <= 0 || math.Abs(now-planned) < correctedDiff {
 			continue
 		}
-		w.ArrivalSoC = now
+		w.PlannedArrivalSoC, w.ArrivalSoC = planned, now
 		switch {
 		case w.DepartureSoC <= 0:
 		case w.DepartureSoC <= planned+0.5: // no charge here
 			w.DepartureSoC = math.Max(0, w.DepartureSoC+now-planned)
 		default: // a charge to the plan's level
 			w.DepartureSoC = math.Max(w.DepartureSoC, now)
+			if now < planned {
+				w.ChargeLonger = adj.cause
+			}
 		}
 	}
 	switch {

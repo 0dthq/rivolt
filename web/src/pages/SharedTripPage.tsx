@@ -190,7 +190,7 @@ function SharedTripView({ trip }: { trip: SharedTrip }) {
                 </div>
                 <div className="mt-0.5 text-neutral-400">
                   {s.arrive && <>Arrive {stopTime(s.arrive, trip.tz)}{s.depart && <>, leave {stopTime(s.depart, trip.tz, s.arrive.day)}</>} · </>}
-                  {Math.round(s.arrive_soc)}% to {Math.round(s.depart_soc)}%
+                  {s.arrive_soc > 0 || s.depart_soc > 0 ? <>{Math.round(s.arrive_soc)}% to {Math.round(s.depart_soc)}%</> : "Not reached"}
                   {s.charge_s ? <> · {formatDuration(s.charge_s)}</> : null}
                   {s.max_kw ? <> · up to {Math.round(s.max_kw)} kW</> : null}
                 </div>

@@ -37,6 +37,14 @@ describe("MultidayResult", () => {
     expect(screen.getByRole("alert").textContent).toContain("Day 3 failed: no route. Fix day 3 and plan again; earlier days are kept.");
   });
 
+  it("shows no day after one the truck doesn't get through", () => {
+    const first = day(1, "2026-10-20T15:00:00Z");
+    const route = { Waypoints: [{ NotReached: true, WaypointType: "destination" }], ArrivalSoC: 0, DestinationReached: false, TotalDriveDistanceMeters: 1000, TotalDriveDurationSec: 60, BatteryEmptyToDestMeters: 0 };
+    render(<MultidayResult response={{ ...resp({}), days: [{ ...first, plan: { Routes: [route] } }, day(2, "2026-10-21T15:00:00Z")] } as never} originLabel="A" destLabel="B" />);
+    expect(document.querySelector("[data-day-not-reached]")?.textContent).toBe("Day 2: not reached. Fix day 1 first.");
+    expect(document.querySelector("[data-overnight-row]")).toBeNull();
+  });
+
   it("puts the overnight between the days with arrival, parked hours and the charge", () => {
     render(<MultidayResult response={resp({})} originLabel="A" destLabel="B" />);
     const row = document.querySelector("[data-overnight-row]")!;

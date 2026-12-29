@@ -73,7 +73,10 @@ func TestCorrectedPlan_ServesCorrectedArrivals(t *testing.T) {
 	if rt.Waypoints[1].DepartureSoC != 52 || rt.Waypoints[2].DepartureSoC != 80 || math.Abs(rt.ArrivalSoC-36.8) > 1e-6 {
 		t.Errorf("leaves %v and %v, arrives %v", rt.Waypoints[1].DepartureSoC, rt.Waypoints[2].DepartureSoC, rt.ArrivalSoC)
 	}
-	if adj.Cause != "setup" || len(adj.PlannedArrivalSoC) != 3 || adj.PlannedArrivalSoC[1] != 40 || plan.Routes[0].Waypoints[2].ArrivalSoC != 40 {
-		t.Errorf("cause %q planned %v, or the planner's plan was changed", adj.Cause, adj.PlannedArrivalSoC)
+	if w := rt.Waypoints[2]; w.ChargeLonger != "setup" || w.PlannedArrivalSoC != 40 || rt.Waypoints[1].ChargeLonger != "" {
+		t.Errorf("the charge: longer %q planned %v", w.ChargeLonger, w.PlannedArrivalSoC)
+	}
+	if plan.Routes[0].Waypoints[2].ArrivalSoC != 40 {
+		t.Error("the planner's plan was changed")
 	}
 }

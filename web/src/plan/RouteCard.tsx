@@ -8,6 +8,7 @@ import { tripClocks, type TripZones } from "./zones";
 import { CostEstimateNote } from "./CostEstimateNote";
 import { BottomSheet, type Snap } from "./BottomSheet";
 import { unreachableLine } from "./unreachable";
+import { firstLonger, longerNote, notReached } from "./corrected";
 import { useSelectedStop } from "./selection";
 import { formatDistance, usePreferences } from "../lib/preferences";
 import { wholeDistance } from "./units";
@@ -338,6 +339,7 @@ export function RouteCard({
       ring={planV2 && kind === "stop" && n != null}
       hovered={hoverStop === idx}
       onHover={(on) => setHoverStop(on ? idx : null)}
+      later={firstLonger(route) >= 0 && idx > firstLonger(route)}
       correctedArrival={planV2 && kind === "end" ? adjustment?.final_arrival_soc : undefined}
       nodeColor={planV2 && (kind === "start" || kind === "end") ? endpointColor(kind, roundTrip) : undefined}
     />
@@ -551,7 +553,9 @@ export function RouteCard({
           label="Arrival"
           value={
             (() => {
-              const t = arriveMs == null ? "" : clocks.arrive(arriveMs);
+              if (notReached(route)) return "Not reached";
+              const at = arriveMs == null ? "" : clocks.arrive(arriveMs);
+              const t = at && firstLonger(route) >= 0 ? `${at} or later` : at;
               // Prefer the corrected arrival SoC when the
               // adjustment pipeline ran (weather and/or profile);
               // it's the realistic number the user will actually
@@ -630,15 +634,15 @@ export function RouteCard({
                       {formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, false, clocks.depart) && (
                         <div className="text-xs text-neutral-500">{formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, false, clocks.depart)}</div>
                       )}
-                      {w.ArrivalSoC.toFixed(0)}%
+                      {w.NotReached ? "Not reached" : `${w.ArrivalSoC.toFixed(0)}%`}
                     </td>
                     <td className="px-2 py-2 font-mono">
                       {formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, false, clocks.depart) && (
                         <div className="text-xs text-neutral-500">{formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, false, clocks.depart)}</div>
                       )}
-                      {w.DepartureSoC.toFixed(0)}%
+                      {w.NotReached ? "—" : `${w.DepartureSoC.toFixed(0)}%`}
                     </td>
-                    <td className="px-2 py-2 font-mono">{Math.round(w.ChargeDurationSec / 60)} min</td>
+                    <td className="px-2 py-2 font-mono">{w.NotReached ? "—" : `${Math.round(w.ChargeDurationSec / 60)} min`}{w.ChargeLonger ? `, ${longerNote(w.ChargeLonger)}` : ""}</td>
                     <td className="px-2 py-2 font-mono">{w.MaxPowerKW > 0 ? w.MaxPowerKW.toFixed(0) : "—"}</td>
                     {stopBreakdown.length > 0 && (
                       <td className="px-2 py-2 font-mono text-right">

@@ -62,9 +62,11 @@ export function waypointTooltip(w: PlannedWaypoint, i: number, total: number, en
     if (w.MaxPowerKW > 0) {
       lines.push(`<div>${escapeHTML(stationLine(chargerKindOfKw(w.MaxPowerKW) ?? "medium", w.MaxPowerKW))}</div>`);
     }
-    if (w.ChargeDurationSec > 0) {
+    if (w.NotReached) {
+      lines.push(`<div>Not reached</div>`);
+    } else if (w.ChargeDurationSec > 0) {
       lines.push(
-        `<div>Charge ${Math.round(w.ChargeDurationSec / 60)} min · ${w.ArrivalSoC.toFixed(0)}% → ${w.DepartureSoC.toFixed(0)}%</div>`,
+        `<div>Charge ${Math.round(w.ChargeDurationSec / 60)}${w.ChargeLonger ? "+" : ""} min · ${w.ArrivalSoC.toFixed(0)}% → ${w.DepartureSoC.toFixed(0)}%</div>`,
       );
     }
     // Only surface the adapter warning when the station name actually
@@ -86,7 +88,7 @@ export function waypointTooltip(w: PlannedWaypoint, i: number, total: number, en
       lines.push(`<div style="color:#a3a3a3;margin-top:3px">Chosen by the planner.</div>`);
     }
   } else if (isLast) {
-    lines.push(`<div>Arrive at ${w.ArrivalSoC.toFixed(0)}%</div>`);
+    lines.push(`<div>${w.NotReached ? "Not reached" : `Arrive at ${w.ArrivalSoC.toFixed(0)}%`}</div>`);
   } else {
     lines.push(`<div>Depart at ${w.DepartureSoC.toFixed(0)}%</div>`);
   }
@@ -447,12 +449,12 @@ export function decodePolyline6(s: string | undefined | null): [number, number][
 
 // tripCardText is the plan map's one-line stats card: "Day 2 · 228 mi · 1 charging stop · 4h 05m". The Day part only on a multi-day plan, the stop
 // part only when there are stops; the plan's own distance, stop count and total time, in the account's units. Parts the plan lacks are left out.
-export function tripCardText(p: { day?: string; meters: number; stops: number; seconds: number; unit: DistanceUnit }): string {
+export function tripCardText(p: { day?: string; meters: number; stops: number; seconds: number; unit: DistanceUnit; longer?: boolean }): string {
   const parts: string[] = [];
   if (p.day) parts.push(p.day);
   if (p.meters > 0) parts.push(wholeDistance(p.meters, p.unit));
   if (p.stops > 0) parts.push(`${p.stops} charging stop${p.stops === 1 ? "" : "s"}`);
-  if (p.seconds > 0) parts.push(formatDuration(p.seconds));
+  if (p.seconds > 0) parts.push(`${formatDuration(p.seconds)}${p.longer ? " or more" : ""}`);
   return parts.join(" · ");
 }
 

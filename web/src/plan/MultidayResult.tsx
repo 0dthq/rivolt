@@ -1,5 +1,6 @@
 import { hookupById, hookupNote, stayLine, type HookupId } from "./hookups";
 import { unreachableLine } from "./unreachable";
+import { firstLonger, notReached } from "./corrected";
 import { RidbCredit } from "./StayCard";
 import { CAMP_WARNING, campPowerLine, outletLabel, overnightBackupLine } from "./stays";
 import { Suspense } from "react";
@@ -35,6 +36,14 @@ const fmtDate = (iso: string, zone?: string) =>
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 // A day leaves on the clock of the place the night before ended at (the viewer's own on day 1) and arrives on the clock where it ends.
 const dayZones = (day: TripPlanMultidayDay, before?: TripPlanMultidayDay): TripZones => ({ depart: before?.end_tz, arrive: day.end_tz });
+// How a day's arrival reads: corrected figures make it the earliest it could be, or not at all.
+function arriveWords(day: TripPlanMultidayDay, before?: TripPlanMultidayDay) {
+  const r = day.plan.Routes?.[0];
+  if (r && notReached(r)) return "Arrival not reached";
+  const later = !!r && firstLonger(r) >= 0;
+  return `Arrive ${later ? "" : "about "}${dayTimes(day, before).arrive}${later ? " or later" : ""} at ${day.arrival_soc.toFixed(0)}%`;
+}
+
 function dayTimes(day: TripPlanMultidayDay, before?: TripPlanMultidayDay): { depart: string; arrive: string } {
   const at = (iso?: string) => (iso ? new Date(iso).getTime() : NaN);
   const clocks = tripClocks(dayZones(day, before), at(day.arrive_at));
@@ -63,7 +72,7 @@ export function OvernightRow({ day, before, stay, needsAdapter, failedFor }: { d
         {hk && <div data-stay-note className="text-xs text-neutral-500">{camp ? campPowerLine(hk.id, kw) : hookupNote(hk.id, kw)}</div>}
         {camp && <div data-stay-warning className="text-xs text-amber-400">{CAMP_WARNING}</div>}
         <div className="text-neutral-400">
-          Arrive about {dayTimes(day, before).arrive} at {day.arrival_soc.toFixed(0)}%. Parked about {o.parked_hours.toFixed(0)} h.
+          {arriveWords(day, before)}. Parked about {o.parked_hours.toFixed(0)} h.
         </div>
         <div className="text-neutral-400">
           {failedFor ? (
@@ -170,6 +179,14 @@ export function MultidayResult({
       <div className="space-y-3">
         {response.days.map((d, i) => {
           const r = d.plan.Routes?.[0];
+          // A day after one the truck does not get through is not shown as if the trip went on.
+          const stoppedOn = response.days.slice(0, i).find((e) => e.plan.Routes?.[0] && notReached(e.plan.Routes[0]));
+          if (stoppedOn)
+            return (
+              <p key={d.index} data-day-not-reached className="rounded-lg border border-neutral-800 p-3 text-sm text-neutral-400">
+                Day {d.index}: not reached. Fix day {stoppedOn.index} first.
+              </p>
+            );
           // Per-day origin label = previous day's overnight name, or
           // the trip origin on Day 1. Destination label = this day's
           // overnight name, or the trip destination on the last day.
@@ -213,7 +230,7 @@ export function MultidayResult({
                   <div className="mt-0.5 text-xs text-neutral-400">
                     {d.depart_at ? `Depart ${times.depart} at ${d.departure_soc.toFixed(0)}%` : `Start at ${d.departure_soc.toFixed(0)}%`}
                     {r && ` · ${wholeDistance(r.TotalDriveDistanceMeters, distanceUnit)} · ${hrs.toFixed(1)} h driving · ${stops} charging stop${stops === 1 ? "" : "s"}`}
-                    {d.arrive_at && ` · arrive about ${times.arrive} at ${d.arrival_soc.toFixed(0)}%`}
+                    {d.arrive_at && ` · ${arriveWords(d, response.days[i - 1]).replace(/^A/, "a")}`}
                   </div>
                 </div>
                 {from && (
@@ -258,6 +275,7 @@ export function MultidayResult({
                       originLabel={dayOrigin}
                       destLabel={dayDest}
                       dayLabel={`Day ${d.index}`}
+                      adjustment={d.weather_adjustment}
                       // Only the first day, from home, "leaves charged": a day that starts at an overnight, or at the truck's position, shows the
                       // chargers near its start.
                       startsAtOrigin={i === 0 && !(replan?.mid && d.index === replan.fromDay)}
@@ -275,7 +293,7 @@ export function MultidayResult({
                 {r && dayAction?.(d)}
               </div>
               {r && !d.overnight && <OvernightSuggestions route={r} day={d.index} onUse={onAddOvernight} needsAdapter={needsAdapter} hasAdapter={hasAdapter} />}
-              <OvernightRow day={d} before={response.days[i - 1]} stay={d.overnight?.name ? stays?.[d.overnight.name] : undefined} needsAdapter={needsAdapter} failedFor={response.days[i + 1] ? backupStart(d, response.days[i + 1])?.name : undefined} />
+              {!(r && notReached(r)) && <OvernightRow day={d} before={response.days[i - 1]} stay={d.overnight?.name ? stays?.[d.overnight.name] : undefined} needsAdapter={needsAdapter} failedFor={response.days[i + 1] ? backupStart(d, response.days[i + 1])?.name : undefined} />}
             </div>
           );
         })}

@@ -39,6 +39,7 @@ import { foldCredits, tripCard, tilesNotice } from "./controls";
 import { drawLegBadges, type BadgesHandle, type LegWeatherInfo } from "./legBadges";
 import { legWeatherTags } from "../plan/legWeather";
 import { chargePillText } from "./pillText";
+import { firstLonger, notReached } from "../plan/corrected";
 import { chargeRingLabel, chargeRingSvg } from "../plan/chargeRing";
 import { END_COLOR, START_COLOR } from "../plan/endpointColors";
 import { MapUnavailable, TILES_UNAVAILABLE_TEXT } from "./Unavailable";
@@ -822,7 +823,7 @@ export function TripRouteMap({
       let card: ReturnType<typeof tripCard> | undefined;
       let cardOn = false;
       const cardText = () =>
-        (planV2 ? tripTotalsText : tripCardText)({ day: dayLabel, meters: route.TotalDriveDistanceMeters, stops: chargingStopCount(route), seconds: route.TotalTripDurationSec, unit: km });
+        (planV2 ? tripTotalsText : tripCardText)({ day: dayLabel, meters: route.TotalDriveDistanceMeters, stops: chargingStopCount(route), seconds: notReached(route) ? 0 : route.TotalTripDurationSec, unit: km, longer: firstLonger(route) >= 0 });
       const draw = () => {
         const c = RAMPS[flavor].speed[1];
         setDriveRoute(map, { track, stops: [0, c, 1, c] }, flavor, firstLabelLayer(map));
@@ -903,7 +904,7 @@ export function TripRouteMap({
           const w = ws[i];
           const ll: [number, number] = [w.Longitude, w.Latitude];
           const min = Math.round(w.ChargeDurationSec / 60);
-          const text = w.ChargeDurationSec > 0 ? chargePillText(min, w.ArrivalSoC, w.DepartureSoC) : shortName(w.Name || "Stop");
+          const text = w.ChargeDurationSec > 0 ? chargePillText(min, w.ArrivalSoC, w.DepartureSoC, !!w.ChargeLonger, w.NotReached) : shortName(w.Name || "Stop");
           const size = measurePill(text);
           const usual = pillSide(map, ll);
           const pin = map.project(ll);

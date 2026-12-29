@@ -177,6 +177,14 @@ type PlannedWaypoint struct {
 	Source      string `json:"Source,omitempty"`
 	ViaIndex    *int   `json:"ViaIndex,omitempty"`
 	ViaEntityID string `json:"ViaEntityID,omitempty"`
+	// Set when the served plan carries figures corrected for weather or the
+	// truck's setup (the planner itself never sets these). ArrivalSoC is then
+	// the corrected one and PlannedArrivalSoC the planner's. ChargeLonger, on a
+	// charge the truck arrives at with less, names why it takes longer than
+	// ChargeDurationSec says. NotReached: the truck does not get here.
+	PlannedArrivalSoC float64 `json:"PlannedArrivalSoC,omitempty"`
+	ChargeLonger      string  `json:"ChargeLonger,omitempty"`
+	NotReached        bool    `json:"NotReached,omitempty"`
 }
 
 // PlanTrip runs the gateway's planTripWithMultiStop operation and
@@ -342,30 +350,30 @@ type planTripPlanRow struct {
 }
 
 type planTripSummaryRow struct {
-	DestinationReachable        bool    `json:"destinationReachable"`
-	SocBelowLimitAtDestination  bool    `json:"socBelowLimitAtDestination"`
-	TotalChargeDurationSeconds  int     `json:"totalChargeDurationSeconds"`
-	TotalDriveDurationSeconds   int     `json:"totalDriveDurationSeconds"`
-	TotalDriveDistanceMeters    float64 `json:"totalDriveDistanceMeters"`
-	TotalTripDurationSeconds    int     `json:"totalTripDurationSeconds"`
-	ArrivalSOCPercent           float64 `json:"arrivalSOCPercent"`
-	ArrivalRangeMeters          float64 `json:"arrivalRangeMeters"`
-	ArrivalEnergyKwh            float64 `json:"arrivalEnergyKwh"`
+	DestinationReachable       bool    `json:"destinationReachable"`
+	SocBelowLimitAtDestination bool    `json:"socBelowLimitAtDestination"`
+	TotalChargeDurationSeconds int     `json:"totalChargeDurationSeconds"`
+	TotalDriveDurationSeconds  int     `json:"totalDriveDurationSeconds"`
+	TotalDriveDistanceMeters   float64 `json:"totalDriveDistanceMeters"`
+	TotalTripDurationSeconds   int     `json:"totalTripDurationSeconds"`
+	ArrivalSOCPercent          float64 `json:"arrivalSOCPercent"`
+	ArrivalRangeMeters         float64 `json:"arrivalRangeMeters"`
+	ArrivalEnergyKwh           float64 `json:"arrivalEnergyKwh"`
 }
 
 type planTripWaypointRow struct {
-	WaypointType                string             `json:"waypointType"`
-	Latitude                    float64            `json:"latitude"`
-	Longitude                   float64            `json:"longitude"`
-	ArrivalSOCPercent           float64            `json:"arrivalSOCPercent"`
-	DepartureSOCPercent         float64            `json:"departureSOCPercent"`
-	ArrivalRangeMeters          float64            `json:"arrivalRangeMeters"`
-	DepartureRangeMeters        float64            `json:"departureRangeMeters"`
-	TotalTimeAtWaypointSeconds  int                `json:"totalTimeAtWaypointSeconds"`
-	ArrivalTimeUTC              string             `json:"arrivalTimeUTC"`
-	DepartureTimeUTC            string             `json:"departureTimeUTC"`
-	DistanceFromOriginMeters    float64            `json:"distanceFromOriginMeters"`
-	Charger                     *planTripChargerRow `json:"charger,omitempty"`
+	WaypointType               string              `json:"waypointType"`
+	Latitude                   float64             `json:"latitude"`
+	Longitude                  float64             `json:"longitude"`
+	ArrivalSOCPercent          float64             `json:"arrivalSOCPercent"`
+	DepartureSOCPercent        float64             `json:"departureSOCPercent"`
+	ArrivalRangeMeters         float64             `json:"arrivalRangeMeters"`
+	DepartureRangeMeters       float64             `json:"departureRangeMeters"`
+	TotalTimeAtWaypointSeconds int                 `json:"totalTimeAtWaypointSeconds"`
+	ArrivalTimeUTC             string              `json:"arrivalTimeUTC"`
+	DepartureTimeUTC           string              `json:"departureTimeUTC"`
+	DistanceFromOriginMeters   float64             `json:"distanceFromOriginMeters"`
+	Charger                    *planTripChargerRow `json:"charger,omitempty"`
 }
 
 type planTripChargerRow struct {
@@ -526,7 +534,7 @@ func (c *LiveClient) PlanTripRaw(ctx context.Context, variables map[string]any) 
 		// gives a real error instead of "undefined variable".
 		// Useful for keeping old diag entries returning the
 		// same comparison shape.
-		Query: legacyPlanTripMultiStopQuery,
+		Query:     legacyPlanTripMultiStopQuery,
 		Variables: raw,
 	}, c.authHeaders())
 	if err != nil {
