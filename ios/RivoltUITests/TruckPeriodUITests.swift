@@ -51,7 +51,7 @@ final class TruckPeriodUITests: XCTestCase {
         let tab = app.buttons["Truck"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 30)); tab.tap()
 
-        let heading = app.staticTexts["Sleep and idle-awake"].firstMatch, back = app.buttons["Previous month"]
+        let heading = app.staticTexts["Sleep and idle-awake"].firstMatch, back = app.buttons.matching(NSPredicate(format: "label == %@", "Previous month"))
         XCTAssertTrue(heading.waitForExistence(timeout: 20), "the sleep card is there")
         XCTAssertEqual(back.count, 1, "one picker on the page")
         for _ in 0..<15 where !(back.firstMatch.isHittable && back.firstMatch.frame.maxY < app.frame.height * 0.8) { app.swipeUp(velocity: .slow) }
