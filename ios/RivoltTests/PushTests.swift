@@ -362,8 +362,8 @@ final class PushPreferencesTests: XCTestCase {
     }
 
     func testEveryKindHasItsWebWordingAndWireKey() {
-        XCTAssertEqual(PushKind.allCases.count, 7)
-        XCTAssertEqual(PushKind.chargingDone.title, "Charging session completes")
+        XCTAssertEqual(PushKind.allCases.count, 4)
+        XCTAssertEqual(PushKind.chargingDone.title, "What a charge cost")
         XCTAssertEqual(PushKind.plugInReminder.wireKey, "on_plug_in_reminder")
         XCTAssertEqual(PushKind.leftOpen.wireKey, "on_left_open")
         var p = PushPreferences()
