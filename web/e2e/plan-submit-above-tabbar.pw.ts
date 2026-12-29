@@ -91,7 +91,7 @@ test("the pinned Plan trip button is laid out again when the phone's keyboard cl
     const vv = window.visualViewport!, full = vv.height, out: string[] = [];
     const to = (h: number) => { Object.defineProperty(vv, "height", { value: h, configurable: true }); vv.dispatchEvent(new Event("resize")); out.push(getComputedStyle(e).bottom); };
     to(full - 60); to(full); to(full - 300); to(full); // Safari's own bars, then the keyboard
-    await new Promise((r) => setTimeout(r, 200));
+    for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)); // it goes back after two frames, however long they take
     return [...out, getComputedStyle(e).bottom];
   });
   expect(seen).toEqual(["56px", "56px", "56px", "57px", "56px"]);
@@ -103,7 +103,10 @@ test("phone 320x568: a plan error is not pinned with the button", async ({ page 
   await stubApi(page, { designPreview: ["plan_v2"], rivian: "disconnected", parkedPlace: "unknown" });
   await page.route("**/api/vehicles", (r) => r.fulfill(j([])));
   await page.route("**/api/settings/planner/favorites", (r) => r.fulfill(j([])));
-  await page.route("**/api/geocode*", (r) => r.fulfill({ json: [{ name: new URL(r.request().url()).searchParams.get("q") ?? "", admin1: "CA", country: "US", latitude: 34.1, longitude: -118.2 }] }));
+  await page.route("**/api/geocode*", (r) => {
+    const q = new URL(r.request().url()).searchParams.get("q") ?? "";
+    return r.fulfill({ json: [{ name: q, admin1: "CA", country: "US", latitude: q === "Mammoth" ? 37.6 : 34.1, longitude: -118.2 }] }); // two places: one place twice asks for a stop
+  });
   await page.route("**/api/trips/plan", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "planner unavailable" }) }));
   await page.goto("/trips/plan");
   for (const [heading, q] of [["From", "Pasadena"], ["To", "Mammoth"]]) {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/apohor/rivolt/internal/db"
+	"github.com/apohor/rivolt/internal/rivian"
 )
 
 // The glance row is the newest stored row of this user's vehicle, range in km, with the state the Now card uses; another user's row,
@@ -56,5 +57,22 @@ func TestGlanceRowFromStoredState(t *testing.T) {
 	}
 	if got, err := row(ctx, alice, "rv-glance-bob", now.Add(-time.Hour)); err != nil || got != nil {
 		t.Errorf("another user's vehicle answered: %v, %v", got, err)
+	}
+
+	// The planner says to set the limit higher only when a raised charge goes over it: read from the user's own truck.
+	if l := (&planEnricher{pool: pool, uid: alice, vehicleID: "rv-glance"}).chargeLimit(ctx); l != 80 {
+		t.Errorf("charge limit = %v, want 80", l)
+	}
+	if l := (&planEnricher{pool: pool, uid: alice, vehicleID: "rv-glance-bob"}).chargeLimit(ctx); l != 0 {
+		t.Errorf("another user's charge limit answered: %v", l)
+	}
+	for limit, want := range map[float64]float64{70: 70, 74: 0, 80: 0} {
+		e := &planEnricher{limitPct: limit, limitLoaded: true, profileMult: 1.2}
+		plan := &rivian.TripPlan{Routes: []rivian.TripRoute{{DestinationReached: true, ArrivalSoC: 10, Waypoints: []rivian.PlannedWaypoint{
+			{WaypointType: "ORIGIN", DepartureSoC: 90}, {ArrivalSoC: 60, DepartureSoC: 63}, {WaypointType: "DESTINATION", ArrivalSoC: 10},
+		}}}}
+		if adj, _ := e.enrich(ctx, plan, 90, nil); adj == nil || adj.raised[1] != 74 || adj.ChargeLimitPct != want {
+			t.Errorf("limit %v: %+v, want %v served", limit, adj, want)
+		}
 	}
 }

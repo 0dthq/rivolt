@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,7 +35,8 @@ const (
 type tripCard struct {
 	Version  int            `json:"version"`
 	Start    string         `json:"start"`
-	End      string         `json:"end"` // the furthest stop; where the trip ended when it never turned back
+	End      string         `json:"end"`  // the furthest stop; where the trip ended when it never turned back
+	Back     bool           `json:"back"` // it ended in the area it began in, having been elsewhere
 	Stops    []tripCardStop `json:"stops"`
 	Segments []string       `json:"segments"` // polyline6
 }
@@ -132,7 +135,16 @@ func (a *wholeTripAPI) card(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 				far = [2]float64{*d.EndLat, *d.EndLon}
 			}
 		}
+		last := ends[len(ends)-1][0]
 		out.End = area(far[0], far[1])
+		if out.End == out.Start && area(last[0], last[1]) == out.Start {
+			// A round trip whose way there and back isn't known, such as an own trip with drives left out: the furthest place the truck stayed.
+			if p, ok := furthestStay(t.Trip.DriveIDs, ends, in.Drives, home); ok {
+				far = p
+			}
+			out.End = area(far[0], far[1])
+		}
+		out.Back = out.Start != "" && out.End != "" && out.End != out.Start && area(last[0], last[1]) == out.Start
 	}
 	// A network typed while naming a charger is the person's own words: never on a shared picture. Unread means no network at all.
 	var typed map[string]bool
@@ -158,9 +170,10 @@ func (a *wholeTripAPI) card(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 		name := ""
 		// A charger beside a private place would say where that place is: only its area is named.
 		if ledger.IsFast(c) && !nearAny([2]float64{*c.Lat, *c.Lon}, hidden, radius) {
-			if a.charger != nil {
-				name = a.charger(*c.Lat, *c.Lon, c.Network)
+			if a.stop != nil {
+				name = a.stop(*c.Lat, *c.Lon, c.Network)
 			}
+			// A charger that isn't listed is named by its network alone: its town could be a village.
 			if n := strings.TrimSpace(c.Network); name == "" && typedRead && !typed[strings.ToLower(n)] {
 				name = n
 			}
@@ -201,18 +214,84 @@ func nearAny(p [2]float64, of [][2]float64, m float64) bool {
 	return false
 }
 
-// stationName is the nearest listed charger's name; of the charge's own network when that is known, because two networks can share a car park.
-func stationName(near []chargers.NearPOI, network string) string {
+// furthestStay is the place furthest from where the trip began at which the truck stood longer than a charge takes, away from home. The time is
+// from one recorded drive of the truck to its next, whether or not both are in the trip: a stop before a drive that was left out is as short as it was.
+func furthestStay(ids []string, ends [][][2]float64, all []ledger.Drive, home *tripshare.Circle) (far [2]float64, ok bool) {
+	at := map[string]int{}
+	for i, id := range ids {
+		at[id] = i
+	}
+	byVehicle := map[string][]ledger.Drive{}
+	for _, d := range all {
+		byVehicle[d.VehicleID] = append(byVehicle[d.VehicleID], d)
+	}
+	best := 0.0
+	take := func(points [][2]float64) {
+		if len(points) == 0 || (home != nil && tripshare.DistM(points[0][0], points[0][1], home.Lat, home.Lon) <= home.RadiusM) {
+			return
+		}
+		if m := tripshare.DistM(points[0][0], points[0][1], ends[0][0][0], ends[0][0][1]); m > best {
+			best, far, ok = m, points[0], true
+		}
+	}
+	for _, ds := range byVehicle {
+		slices.SortFunc(ds, func(a, b ledger.Drive) int { return a.StartedAt.Compare(b.StartedAt) })
+		for k := 1; k < len(ds); k++ {
+			if ds[k].StartedAt.Sub(ds[k-1].EndedAt) <= chargerStopMax {
+				continue
+			}
+			if i, in := at[ds[k-1].ID]; in && i < len(ids)-1 {
+				take(ends[2*i+1])
+			}
+			if i, in := at[ds[k].ID]; in && i > 0 {
+				take(ends[2*i])
+			}
+		}
+	}
+	return far, ok
+}
+
+// stationOf is the nearest listed charger; of the charge's own network when that is known, because two networks can share a car park.
+func stationOf(near []chargers.NearPOI, network string) *chargers.NearPOI {
 	// The archive writes some networks as codes: RIVIAN_ADVENTURE for Rivian Adventure Network.
 	plain := func(s string) string {
 		return strings.ToLower(strings.TrimSpace(strings.ReplaceAll(s, "_", " ")))
 	}
 	n := plain(network)
-	for _, p := range near {
+	for i, p := range near {
 		ev := plain(p.EVNetwork)
 		if n == "" || (ev != "" && (strings.Contains(n, ev) || strings.Contains(ev, n))) || strings.Contains(strings.ToLower(p.Name), n) {
-			return strings.TrimSpace(p.Name)
+			return &near[i]
 		}
 	}
-	return ""
+	return nil
+}
+
+func stationName(p *chargers.NearPOI) string {
+	if p == nil {
+		return ""
+	}
+	return strings.TrimSpace(p.Name)
+}
+
+// nameWithTown is a listed name that begins with its town, "Pine Hollow, CO - Tesla Supercharger", or is only that.
+var nameWithTown = regexp.MustCompile(`^([^,]+, [A-Z]{2})(?:\s+[-–—]\s.*)?$`)
+
+// cardStopName writes a listed charger in one form, its town and then its network ("Pine Hollow, CO · Tesla Supercharger"), both from the listing.
+// With either one missing nothing is made up: the listed name stays.
+func cardStopName(p *chargers.NearPOI) string {
+	if p == nil {
+		return ""
+	}
+	town := ""
+	if p.City != "" && p.State != "" {
+		town = p.City + ", " + p.State
+	} else if m := nameWithTown.FindStringSubmatch(strings.TrimSpace(p.Name)); m != nil {
+		town = m[1]
+	}
+	net, known := stationNetwork(p.POI)
+	if town == "" || !known {
+		return stationName(p)
+	}
+	return town + " · " + net.DisplayName
 }

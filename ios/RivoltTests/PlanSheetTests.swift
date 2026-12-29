@@ -73,6 +73,34 @@ final class PlanSheetTests: XCTestCase {
         XCTAssertEqual(PlanSheetLogic.title(origin: nil, destination: nil), "To Your trip")
     }
 
+    /// Three days, as saved on the web: the name and the line under it for the whole trip and for each day.
+    func testADayPickedNamesItsOwnPlacesAndFigures() throws {
+        func trip(end: String = "Salt Lake City, Utah", _ last: String = "", _ more: String = "", night: String = #"{"name":"Omaha Example Hotel"}"#) throws -> TripMultiday {
+            let json = """
+            {"days":[
+              {"index":1,"start":{"label":"Chicago, Illinois"},"end":{"label":"Omaha, Nebraska"},"overnight":\(night),
+               "overnight_backup":{"charger":{"name":"example Fast Charger","lat":41.2,"lon":-96.1}},
+               "plan":{"Routes":[{"TotalDriveDistanceMeters":755000,"TotalDriveDurationSec":25200,"TotalChargingDurationSec":3600}]}},
+              {"index":2,"start":{"label":"Omaha, Nebraska"},"end":{"label":"Cheyenne, Wyoming"},"overnight":{"name":"Cheyenne Example Inn"},
+               "plan":{"Routes":[{"TotalDriveDistanceMeters":800000,"TotalDriveDurationSec":27000,"TotalChargingDurationSec":4200}]}},
+              {"index":3,"start":{"label":"Cheyenne, Wyoming"},"end":{"label":"\(end)"}\(last),
+               "plan":{"Routes":[{"TotalDriveDistanceMeters":710000,"TotalDriveDurationSec":23400,"TotalChargingDurationSec":1800}]}}]\(more)}
+            """
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            return try decoder.decode(TripMultiday.self, from: Data(json.utf8))
+        }
+        func name(_ t: TripMultiday?, _ day: Int?) -> String { PlanSheetLogic.title(origin: "Chicago, Illinois", destination: "Salt Lake City, Utah", trip: t, day: day) }
+        func line(_ t: TripMultiday, _ day: Int?) -> String? { TripPlanLogic.summary(plan: t.days[0].plan, days: t.days, day: day, metric: false) }
+        let t = try trip()
+        XCTAssertEqual([nil, 1, 2, 3].map { name(t, $0) }, ["Chicago → Salt Lake City", "Chicago → Omaha Example Hotel", "Omaha Example Hotel → Cheyenne Example Inn", "Cheyenne Example Inn → Salt Lake City"])
+        XCTAssertEqual([nil, 1, 2, 3].map { line(t, $0) }, ["1405 mi · 21 h 0 min driving · 2 h 40 min charging", "470 mi · 7 h 0 min driving · 1 h 0 min charging",
+                                                           "495 mi · 7 h 30 min driving · 1 h 10 min charging", "440 mi · 6 h 30 min driving · 30 min charging"])
+        XCTAssertEqual(name(try trip(night: "{}"), 1), "Chicago → Omaha", "a night with no name: where the day ends")
+        XCTAssertEqual(name(try trip(end: "Evanston, Wyoming", #","destination_reached":false"#, #","failed_day":4"#), 3), "Cheyenne Example Inn → Evanston", "the place the plan stops at")
+        XCTAssertEqual(name(nil, nil), "Chicago → Salt Lake City", "a trip of one day")
+    }
+
     /// The sheet at each height over a stand-in map, light and dark, at the default and a large text size.
     func testRender() throws {
         Theme.registerFonts()
