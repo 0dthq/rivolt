@@ -274,7 +274,8 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   // A failed try says one thing: no price asked for, no source, no second note about the energy.
   const nothing = !!r.no_energy;
   const unpriced = !!r.no_price;
-  const notes = r.flags.map((f) => FLAG_TEXT[f]).filter(Boolean) as string[];
+  // "No energy recorded" is for a lost count, so failed tries alone don't raise it.
+  const notes = r.flags.filter((f) => f !== "null_energy" || r.sessions.some((x) => !x.no_energy && x.flags?.includes(f))).map((f) => FLAG_TEXT[f]).filter(Boolean) as string[];
   if (r.spans_days > 1) notes.unshift(`${r.spans_days} days`);
   const extra = r.session_count - 1;
   // One action per row. A missing or pending price outranks a likely

@@ -332,11 +332,13 @@ type Spend struct {
 
 // Energy is energy added by charging.
 type Energy struct {
-	Sessions           int                 `json:"sessions"`
-	KWhAdded           float64             `json:"kwh_added"`
-	NullEnergySessions int                 `json:"null_energy_sessions"`
-	ByKind             map[string]KindLine `json:"by_kind"`
-	ByPlace            map[string]KindLine `json:"by_place"`
+	Sessions           int     `json:"sessions"`
+	KWhAdded           float64 `json:"kwh_added"`
+	NullEnergySessions int     `json:"null_energy_sessions"`
+	// NoEnergySessions: the ones among them that were failed tries, so no count was lost.
+	NoEnergySessions int                 `json:"no_energy_sessions,omitempty"`
+	ByKind           map[string]KindLine `json:"by_kind"`
+	ByPlace          map[string]KindLine `json:"by_place"`
 	// ByPlaceKind is the place × kind cross-tab of the same per-session
 	// classification: summed over places it equals ByKind, over kinds
 	// ByPlace. All six cells are always present.
@@ -776,12 +778,9 @@ const CrumbKWh = 0.05
 // hasEnergy reports whether a session delivered more than a crumb.
 func hasEnergy(c Charge) bool { return val(c.EnergyKWh) >= CrumbKWh }
 
-// rose: the charge level went up by a point or more. With no energy that is a lost count, not a failed try.
-func rose(start, end *float64) bool { return val(end)-val(start) >= 1 }
-
 // addedNothing: a finished plug-in that put nothing into the battery.
 func addedNothing(c Charge) bool {
-	return !isOpen(c.FinalState) && !hasEnergy(c) && !rose(c.StartSoC, c.EndSoC)
+	return !isOpen(c.FinalState) && !addedCharge(c)
 }
 
 // chargedOrTyped: money that was really charged or that the person typed (Free included), as against our estimate on a
@@ -871,8 +870,9 @@ type sessionView struct {
 	kmHome  *float64
 	flags   []string
 	spendOK bool // counts toward spend (priced, same currency)
-	// noEnergy: a failed try (addedNothing). noPrice: one with no charged or typed price, so none is shown, asked,
-	// estimated or counted, and its detected network does not wait to be confirmed.
+	// noEnergy: a failed try (addedNothing). noPrice: one with no charged or typed price, so none is asked for it and its
+	// detected network does not wait to be confirmed. Its cost, source and null_energy stay as they are: the iPhone app
+	// reads them and does not know these two yet.
 	noEnergy, noPrice bool
 	// needsRate: an unpriced fast charge the user's own rate would price.
 	needsRate bool
@@ -901,8 +901,7 @@ func viewOf(c Charge, cfg Config) sessionView {
 		v.flags = append(v.flags, FlagUnpriced)
 		v.needsRate = v.kind == "dcfc"
 	}
-	// null_energy is for a lost count; a failed try has none to lose.
-	if !hasEnergy(c) && !v.noEnergy {
+	if !hasEnergy(c) {
 		v.flags = append(v.flags, FlagNullEnergy)
 	}
 	if isOpen(c.FinalState) {
@@ -926,7 +925,6 @@ func viewOf(c Charge, cfg Config) sessionView {
 	}
 	v.spendOK = isPriced(v.source) && c.Cost != nil && currencyMatches(c, cfg)
 	if v.noPrice {
-		v.spendOK, v.needsRate = false, false
 		v.flags = slices.DeleteFunc(v.flags, func(f string) bool {
 			return f == FlagEstimatePending || f == FlagHomeRateOnDCFC || f == FlagHomeRateAway
 		})
@@ -1154,6 +1152,9 @@ func Build(in Input, p Period, withReceipts bool) Monthly {
 		}
 		if !hasEnergy(c) {
 			out.Energy.NullEnergySessions++
+		}
+		if v.noEnergy {
+			out.Energy.NoEnergySessions++
 		}
 		var cost float64
 		switch {
@@ -1416,7 +1417,7 @@ func receiptFor(group []Charge, cfg Config, p Period) (Receipt, bool) {
 			r.Network = networkOf(c)
 		}
 		allNothing = allNothing && v.noEnergy
-		allNoPrice = allNoPrice && (v.noPrice || !v.spendOK && !hasEnergy(c))
+		allNoPrice = allNoPrice && v.noPrice
 		open = open || isOpen(c.FinalState)
 		// A try with nothing to price has nothing to confirm either.
 		st, confidence, evidence := networkStateOf(c), c.NetworkConfidence, evidenceOf(c)
@@ -1496,7 +1497,7 @@ func receiptFor(group []Charge, cfg Config, p Period) (Receipt, bool) {
 	}
 	r.EndedAt = end.UTC()
 	// Several tries count as nothing too, whatever their traces add up to or the battery reads between them.
-	r.NoEnergy = !open && (allNothing || r.KWh < CrumbKWh && !rose(r.SoCStart, r.SoCEnd))
+	r.NoEnergy = !open && (allNothing || !addedCharge(Charge{EnergyKWh: &r.KWh, StartSoC: r.SoCStart, EndSoC: r.SoCEnd}))
 	r.NoPrice = r.NoEnergy && allNoPrice && r.BilledCost == nil
 	if priced {
 		c := round4(cost)

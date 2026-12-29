@@ -9,12 +9,12 @@ afterEach(cleanup);
 
 const session = (id: string, o: object = {}) => ({
   charge_id: id, started_at: "2026-10-12T16:00:00Z", ended_at: "2026-10-12T16:04:00Z", soc_start: 41, soc_end: 41, kwh: null, peak_kw: null,
-  cost: null, price_per_kwh: null, cost_source: "unknown", place: "away", kind: "ac", flags: [], no_energy: true, no_price: true, ...o,
+  cost: null, price_per_kwh: null, cost_source: "unknown", place: "away", kind: "ac", flags: ["null_energy"], no_energy: true, no_price: true, ...o,
 });
 const receipt = (sessions: ReturnType<typeof session>[], o: object = {}) => ({
   receipt_id: "rcpt_1", vehicle_id: "v", kind: "ac", place: "away", km_from_home: 5, started_at: "2026-10-12T16:00:00Z", ended_at: "2026-10-12T18:00:00Z",
   local_date: "2026-10-12", spans_days: 1, soc_start: 41, soc_end: 41, kwh: 0, peak_kw: null, cost: null, cost_source: "unknown", rate: null,
-  session_count: sessions.length, flags: [], sessions, ...o,
+  session_count: sessions.length, flags: ["null_energy"], sessions, ...o,
 }) as unknown as Receipt;
 
 function show(r: Receipt): HTMLElement {

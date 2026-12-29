@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -42,21 +43,34 @@ func TestReceiptFailedTries(t *testing.T) {
 		"battery reads a point higher on": {try("a", 0, 0, 41), try("b", 2*time.Minute, 0, 41), later},
 	} {
 		r := receipt(cs...)
-		if !r.NoEnergy || !r.NoPrice || r.Cost != nil || r.NetworkState != nil || r.NeedsRate || r.UnpricedSessions != 0 {
+		if !r.NoEnergy || !r.NoPrice || r.NetworkState != nil || r.NeedsRate || r.UnpricedSessions != 0 {
 			t.Errorf("%s: %+v", name, r)
 		}
 		for _, f := range r.Flags {
-			if f == FlagUnpriced || f == FlagNullEnergy || f == FlagEstimatePending {
+			if f == FlagUnpriced || f == FlagEstimatePending || f == FlagHomeRateAway {
 				t.Errorf("%s: flag %s", name, f)
 			}
 		}
+	}
+
+	// The fields the iPhone app reads stay as they were: the estimate, its source and null_energy.
+	old := receipt(trace)
+	if old.Cost == nil || *old.Cost != 0.01 || old.CostSource != SourceNetworkEstimate || !slices.Contains(old.Flags, FlagNullEnergy) {
+		t.Errorf("old fields: %+v", old)
+	}
+
+	// A price typed in another currency is still a price, folded with another try.
+	foreign := try("f", 0, 0, 41)
+	foreign.Cost, foreign.CostSource, foreign.Currency = 5, "user", "EUR"
+	if r := receipt(foreign, try("b", 2*time.Minute, 0, 41)); r.NoPrice || !r.NoEnergy {
+		t.Errorf("foreign typed price: %+v", r)
 	}
 
 	// A try folded with a good, confirmed charge leaves that charge's state.
 	good := try("g", 2*time.Minute, 30, 70)
 	good.Cost, good.PricePerKWh, good.CostSource, good.NetworkState = 15, 0.5, "rivian", "confirmed"
 	r := receipt(trace, good)
-	if r.NoEnergy || r.NoPrice || r.Cost == nil || *r.Cost != 15 || r.NetworkState == nil || *r.NetworkState != "confirmed" {
+	if r.NoEnergy || r.NoPrice || r.Cost == nil || *r.Cost != 15.01 || r.NetworkState == nil || *r.NetworkState != "confirmed" {
 		t.Errorf("with a good charge: %+v", r)
 	}
 	if r.Sessions[0].NetworkState != nil || !r.Sessions[0].NoPrice || r.Sessions[1].NoPrice {
