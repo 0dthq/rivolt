@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -171,6 +172,7 @@ func (f *Forwarder) Do(ctx context.Context, c Call, local func(context.Context) 
 	}
 	attempts := 0
 	var sawBusy, waited bool
+	var busyUntil time.Time
 	for {
 		attempts++
 		res, outcome := f.attempt(ctx, c, owner)
@@ -204,15 +206,26 @@ func (f *Forwarder) Do(ctx context.Context, c Call, local func(context.Context) 
 			owner = next
 			continue
 		case "busy":
+			attempts-- // the owner was reached and ran nothing: this is not the one retry a lease change gets
 			if sawBusy {
-				return f.fallback(ctx, c, "local_busy", false, local)
+				if !time.Now().Before(busyUntil) {
+					res, outcome, err := f.fallback(ctx, c, "local_busy", false, local)
+					res.Busy = outcome == "unavailable" || outcome == "no_local"
+					return res, outcome, err
+				}
+			} else if f.cfg.NoLocal || f.cfg.AcquireOnRequest {
+				busyUntil = time.Now().Add(BusyBudget(ctx, c.Kind))
 			}
 			sawBusy = true
+			from := time.Now()
 			select {
 			case <-ctx.Done():
 				f.count(c.Kind, "timeout")
 				return Result{Status: StatusUnavailable, Class: ClassUnavailable}, "timeout", nil
-			case <-time.After(f.cfg.Jitter()):
+			case <-time.After(f.cfg.Jitter()): // short every time: the calls that hold the slots ask again as soon as one ends (the days of a long trip)
+			}
+			if b, ok := ctx.Value(busyWaitKey{}).(*atomic.Int64); ok {
+				b.Add(-int64(time.Since(from)))
 			}
 			continue
 		case "moved", "timeout":
@@ -479,6 +492,32 @@ func WaitBudget(kind Kind, remaining, ceiling time.Duration) time.Duration {
 		return 0
 	}
 	return wait
+}
+
+// BusyBudget is how long a call of kind may keep asking an owner that answers busy: what the request's deadline leaves after the kind's own
+// timeout and 2 s of slack, at most that timeout, because by then every call that held a slot has ended, and at most what the request has left
+// of its shared wait (WithSharedBusyWait). 0 for a kind without BusyWait and for a request with no known deadline.
+func BusyBudget(ctx context.Context, kind Kind) time.Duration {
+	spec := Kinds[kind]
+	dl, ok := ctx.Deadline()
+	if !spec.BusyWait || !ok {
+		return 0
+	}
+	left := spec.Timeout
+	if b, ok := ctx.Value(busyWaitKey{}).(*atomic.Int64); ok {
+		left = min(left, time.Duration(b.Load()))
+	}
+	return max(0, min(left, time.Until(dl)-spec.Timeout-2*time.Second))
+}
+
+type busyWaitKey struct{}
+
+// WithSharedBusyWait gives all the calls made with the context one wait of d for a busy owner together, not one each: a request that makes a call
+// per day would otherwise wait again for every day.
+func WithSharedBusyWait(ctx context.Context, d time.Duration) context.Context {
+	b := new(atomic.Int64)
+	b.Store(int64(d))
+	return context.WithValue(ctx, busyWaitKey{}, b)
 }
 
 // drainPoll is the shared wait for one draining owner: one goroutine watches, every waiter reads the result.

@@ -70,6 +70,7 @@ export async function quiet(page: Page): Promise<void> {
     await expect
       .poll(
         async () => {
+          // A page that navigates during a look throws here: look again.
           const now = await page.evaluate(() => {
             const name = (el: Element | null | undefined) => (el ? `${el.tagName.toLowerCase()} "${el.getAttribute("class")?.slice(0, 60) ?? ""}"` : "?");
             // An animation that follows the scroll position has no end of its own: what it moves is seen by the boxes below.
@@ -85,7 +86,12 @@ export async function quiet(page: Page): Promise<void> {
                 return `${name(el)} at ${Math.round(r.top)},${Math.round(r.left)} ${Math.round(r.width)}x${Math.round(r.height)}`;
               });
             return [`moving: ${moving.join("; ")}`, `scroll: ${window.scrollX},${window.scrollY}`, `text: ${document.body.textContent}`, ...boxes];
-          });
+          }).catch((e: Error) => e);
+          if (now instanceof Error) {
+            why = now.message;
+            same = 0;
+            return false;
+          }
           const changed = now.findIndex((line, i) => line !== last[i]);
           const still = changed < 0 && now.length === last.length;
           if (waiting.size) why = `unanswered: ${[...waiting].map((r) => r.url()).join(" ")}`;
