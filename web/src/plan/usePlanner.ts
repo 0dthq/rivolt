@@ -13,6 +13,7 @@ import { track } from "../lib/track";
 import { inDemo } from "../lib/demo";
 import { rememberPlanned, routesOfDays, type PlannedTrip } from "./sendTrip";
 import { chargingStopCount, stopsBucket } from "./waypoints";
+import { orNoTruck } from "./noTruck";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
 import { DriveMode, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, writeLastTrip } from "./plannerHelpers";
 
@@ -300,7 +301,7 @@ export function usePlanner() {
       const liveSoc = stateQuery.data?.battery_level_pct;
       const manualSoc = startingSoc.trim() !== "" ? Number(startingSoc) : undefined;
       const soc = manualSoc ?? (typeof liveSoc === "number" && liveSoc > 0 ? liveSoc : undefined);
-      return retryOnceAfterReconnect(() => backend.planTrip({
+      return retryOnceAfterReconnect(() => orNoTruck(qc, () => backend.planTrip({
         vehicle_id: vid,
         starting_soc: soc,
         origin_bearing: 0,
@@ -323,7 +324,7 @@ export function usePlanner() {
           })),
           { latitude: destination.lat, longitude: destination.lon, waypoint_type: "OTHER" },
         ],
-      })).then((r) => {
+      }))).then((r) => {
         rememberPlanned([r.Routes?.[0]], from);
         learnZone(origin, r.start_tz);
         return r;
@@ -398,7 +399,7 @@ export function usePlanner() {
       plannedTargetRef.current = targetSoc;
       plannedDepartureRef.current = { lat: origin.lat, lon: origin.lon, at: departureAt };
       const from: PlannedTrip = { places: [origin, ...extraStops, destination], target: targetSoc, avoidAdapter: !hasAdapter, prefs: routePrefsWire(routePrefs) };
-      return retryOnceAfterReconnect(() => backend.planTripMultiday({ ...req, ...(leaves?.local ? { start_local: leaves.local } : {}) })).then((r) => {
+      return retryOnceAfterReconnect(() => orNoTruck(qc, () => backend.planTripMultiday({ ...req, ...(leaves?.local ? { start_local: leaves.local } : {}) }))).then((r) => {
         // What a save or a re-plan starts from is the moment the server read.
         lastMultidayRequest.current = { ...req, start_at: r.days[0]?.depart_at || req.start_at };
         rememberPlanned(routesOfDays(r.days), from);
