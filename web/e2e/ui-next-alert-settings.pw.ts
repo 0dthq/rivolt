@@ -85,7 +85,7 @@ for (const v of [
     await expect.poll(() => subscribes.at(-1)).toMatchObject({ on_software_update: false });
     expect(Object.keys(subscribes.at(-1)!).sort()).toEqual(["on_anomaly", "on_charging_done", "on_milestones", "on_plug_in_reminder", "on_software_update"]);
     // No home place saved: say where the reminder fires.
-    await expect(page.locator("[data-plug-reminder]")).toContainText("Set your home place in Settings → Places first");
+    await expect(page.locator("[data-plug-reminder]")).toContainText("Set your home place in Settings → Vehicle first");
 
     // Level and time are account-wide and carry the zone too.
     const level = page.getByLabel("Remind me below");
