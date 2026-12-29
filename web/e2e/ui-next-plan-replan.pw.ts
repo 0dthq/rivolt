@@ -48,6 +48,7 @@ type Body = { origin_from_vehicle?: boolean; start_at?: string; starting_soc?: n
 
 async function open(page: Page, active: object, replan?: { status?: number; body: object }, days: object[] = DAYS, saved: { request?: object; inputs?: object } = { request: REQUEST }) {
   const reqs: Body[] = [];
+  await page.route("**/api/vehicles/owned", (r) => r.fulfill({ json: { vehicles: [{ rivian_vehicle_id: "sample", display_name: "Sample R1S", model: "R1S", pack_kwh: 135 }] } }));
   await page.route("**/api/trips/saved", (r) =>
     r.fulfill({
       status: 200,
@@ -96,7 +97,7 @@ for (const v of [
     expect(reqs[0].origin_from_vehicle).toBe(true);
     expect(reqs[0].days).toHaveLength(3);
     expect(reqs[0].days[0].vias).toBeUndefined();
-    expect(reqs[0]).not.toHaveProperty("vehicle_id");
+    expect(reqs[0].vehicle_id).toBe("sample");
     expect(reqs[0]).not.toHaveProperty("starting_soc");
     // The old snapshot warning is replaced by the re-plan note.
     await expect(page.getByText(/Showing saved snapshot/)).toHaveCount(0);
@@ -113,7 +114,6 @@ for (const v of [
 
 test("re-plan without a connected truck: says what is missing and keeps the saved days", async ({ page }) => {
   await stubApi(page, { rivian: "disconnected" });
-  await page.route("**/api/vehicles/owned", (r) => r.fulfill({ json: { vehicles: [{ rivian_vehicle_id: "sample", display_name: "Sample R1S", model: "R1S", pack_kwh: 135 }] } }));
   const asked = page.waitForRequest(/st-md\/active\?vehicle_id=sample$/);
   const reqs = await open(
     page,
