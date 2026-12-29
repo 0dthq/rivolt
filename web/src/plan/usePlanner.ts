@@ -4,7 +4,7 @@ import { noRoutePrefs, routePrefsFromInputs, routePrefsWire, type RoutePrefs } f
 import { buildDays, stopKey, type OvernightOptions } from "./days";
 import { useEffect, useRef, useState } from "react";
 import { formatRouteSummary, useRouteBarState } from "./routeBar";
-import { departureWire, departureZoneName } from "./zones";
+import { departureMoment, departureWire, departureZoneName } from "./zones";
 import { useZones, zoneKey } from "./useZones";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend, isSavedMultiday, vehicleNeedsTeslaAdapter, type FromPosition, type PlannerFavorite, type SavedMultidayPlan, type SavedTrip, type TripAdvice, type TripPlan, type TripPlanMultidayRequest, type TripPlanMultidayResponse } from "../lib/api";
@@ -12,7 +12,7 @@ import { useAIEnabled } from "../lib/config";
 import { track } from "../lib/track";
 import { inDemo } from "../lib/demo";
 import { preloadTripMap } from "./loadTripMap";
-import { rememberPlanned, routesOfDays, type PlannedTrip } from "./sendTrip";
+import { plannedEnds, rememberPlanned, routesOfDays, type PlannedTrip } from "./sendTrip";
 import { chargingStopCount, stopsBucket } from "./waypoints";
 import { orNoTruck } from "./noTruck";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
@@ -600,16 +600,23 @@ export function usePlanner() {
     }
   };
 
+  // When the plan on screen leaves, and the clock at its start. A From picked since then on another clock does not move it: it leaves when it was
+  // planned to.
+  const departureOf = (plan: TripPlan): { at: string | undefined; zone: string | undefined } => {
+    const zone = plan.start_tz ?? zoneOf(plannedEnds(plan.Routes?.[0], { origin, destination }).origin);
+    return { zone, at: plan.depart_at && zone && startZone && startZone !== zone ? plan.depart_at : departureMoment(departureAt, departureClock, zone) };
+  };
   // fireAdvice packages everything the advice handler needs to build
   // the LLM prompt. Reused by the auto-fire path on plan success AND
   // the explicit Analyze button on the result card.
   const fireAdvice = (plan: TripPlan) => {
-    if (!origin || !destination) return;
+    const ends = plannedEnds(plan.Routes?.[0], { origin, destination });
+    if (!ends.origin || !ends.destination) return;
     const sd = stateQuery.data;
     adviceMutation.mutate({
       plan,
-      origin: origin.label,
-      destination: destination.label,
+      origin: ends.origin.label,
+      destination: ends.destination.label,
       drive_mode: driveMode || undefined,
       starting_soc: (startingSoc.trim() !== "" ? Number(startingSoc) : undefined) ?? sd?.battery_level_pct,
       has_adapter: hasAdapter,
@@ -623,7 +630,7 @@ export function usePlanner() {
         profileQuery.data.tire_placard_psi > 0
           ? profileQuery.data.tire_placard_psi
           : undefined,
-      departure_datetime: leaves?.at,
+      departure_datetime: departureOf(plan).at,
     });
   };
 
@@ -723,6 +730,7 @@ export function usePlanner() {
     deleteTripMutation,
     loadSavedTrip,
     fireAdvice,
+    departureOf,
     onSubmit,
     hasResult,
     routeSummary,
