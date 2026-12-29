@@ -1,13 +1,15 @@
 import SwiftUI
 
 /// One road trip, there and back: the map, the totals, what stood out, each day with the saved plan that covers it, and the charging trouble
-/// (design key whole_trip), as the web's page. The person can give it a name; everything else on it is read only.
+/// (design key whole_trip), as the web's page. The person can give it a name, and change or delete a trip of
+/// their own (design key own_trips); everything else on it is read only.
 struct WholeTripView: View {
     let id: String
     /// Activity's list, for the truck's model on the shared image. Not read here: each read makes the server ask Rivian.
     var vehicles: [Vehicle] = []
     var calendar: Calendar = .current
-    var onRenamed: () -> Void = {}
+    /// The trip was renamed, changed or deleted.
+    var onChanged: () -> Void = {}
 
     @Environment(\.dismiss) private var dismiss
     @Environment(AppState.self) private var state
@@ -16,6 +18,15 @@ struct WholeTripView: View {
     @State private var sharing = false
     /// The price revision the page was read at: a price set on one of its charges reads it again, coming back from a drive does not.
     @State private var readAt: Int?
+    /// The own trip shown instead of `id`: the version the person made of it.
+    @State private var ownID: String?
+    @State private var editing = false
+    /// The trip just saved, until the screen that saved it has closed.
+    @State private var savedID: String?
+    /// Counts the trips opened on this page, so a change reads the trip again.
+    @State private var opened = 0
+
+    private var shownID: String { ownID ?? id }
 
     private var title: String {
         guard let t = model.trip else { return "Road trip" }
@@ -31,7 +42,14 @@ struct WholeTripView: View {
                 case .failed(let why):
                     failed(why)
                 case .loaded(let t):
-                    WholeTripContent(trip: t, model: model, calendar: calendar)
+                    WholeTripContent(trip: t, model: model, calendar: calendar) {
+                        if state.ownTripsOn {
+                            OwnTripBar(trip: t, calendar: calendar, onOpen: open, onEdit: { editing = true }) {
+                                onChanged()
+                                dismiss()
+                            }
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 4 * Theme.unit).padding(.vertical, 4 * Theme.unit)
@@ -39,19 +57,27 @@ struct WholeTripView: View {
         .background(ThemePageBackground().ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .top, spacing: 0) { header }
-        .task(id: state.pricingRevision) {
+        .task(id: "\(opened)|\(state.pricingRevision)") {
             let revision = state.pricingRevision
             guard readAt != revision || model.trip == nil else { return }
-            await model.load(source: state.client, id: id, calendar: calendar)
+            await model.load(source: state.client, id: shownID, calendar: calendar)
             if !Task.isCancelled { readAt = revision }
         }
         .sheet(isPresented: $naming) {
             if let t = model.trip {
                 TripNameSheet(name: t.trip.shownName ?? "", dates: WholeTripLogic.dates(t.trip, calendar: calendar)) { name in
                     try await model.rename(source: state.client, to: name)
-                    onRenamed()
+                    onChanged()
                 }
                 .followsAppearance()
+            }
+        }
+        .sheet(isPresented: $editing, onDismiss: {
+            if let saved = savedID { savedID = nil; open(saved) }
+        }) {
+            if let t = model.trip {
+                TripPickerView(trip: t, vehicleID: t.trip.vehicleId, earliest: state.historyStart, calendar: calendar) { savedID = $0; onChanged() }
+                    .followsAppearance()
             }
         }
         .sheet(isPresented: $sharing) {
@@ -61,6 +87,13 @@ struct WholeTripView: View {
                     .followsAppearance()
             }
         }
+    }
+
+    /// Shows an own trip on this page, read from the start: its drives, rows and map can all be others.
+    private func open(_ trip: String) {
+        (ownID, readAt) = (trip, nil)
+        model = WholeTripModel()
+        opened += 1
     }
 
     @ViewBuilder
@@ -73,7 +106,7 @@ struct WholeTripView: View {
             Text("Its drives may have been merged, edited or deleted.").themeText(.subline)
         case .other:
             Text("Couldn't load this trip. Try again in a moment.").themeText(.value, color: Theme.estimate)
-            Button("Try again") { Task { await model.load(source: state.client, id: id, calendar: calendar) } }.buttonStyle(ThemeSecondaryButtonStyle())
+            Button("Try again") { Task { await model.load(source: state.client, id: shownID, calendar: calendar) } }.buttonStyle(ThemeSecondaryButtonStyle())
         }
     }
 
@@ -127,10 +160,11 @@ struct WholeTripView: View {
 }
 
 /// The loaded page.
-private struct WholeTripContent: View {
+private struct WholeTripContent<Own: View>: View {
     let trip: WholeTrip
     let model: WholeTripModel
     let calendar: Calendar
+    @ViewBuilder let own: Own
 
     var body: some View {
         let metric = NowFormat.usesMetric
@@ -144,6 +178,7 @@ private struct WholeTripContent: View {
             if model.mapFailed { Text("The map couldn't be loaded. The totals are not affected.").themeText(.subline, color: Theme.estimate) }
         }
         .fixedSize(horizontal: false, vertical: true)
+        own
         WholeTripMap(routes: model.routes, stops: model.stops, failed: model.mapFailed)
         PairGrid(items: WholeTripLogic.totals(trip, cost: cost, metric: metric)) { KpiTileView(tile: $0) }
             .accessibilityElement(children: .contain).accessibilityIdentifier("trip-totals")
@@ -226,6 +261,70 @@ private struct WholeTripContent: View {
             }
         } else {
             Text("No session worked here.").themeText(.value, color: Theme.textBody)
+        }
+    }
+}
+
+/// What own road trips add to the page: changing the choice, deleting the grouping, and saying what is missing from it.
+private struct OwnTripBar: View {
+    let trip: WholeTrip
+    let calendar: Calendar
+    let onOpen: (String) -> Void
+    let onEdit: () -> Void
+    let onDeleted: () -> Void
+    @Environment(AppState.self) private var state
+    @State private var asking = false
+    @State private var deleting = false
+    @State private var problem: String?
+
+    var body: some View {
+        if let mine = trip.replacedBy {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("You made your own trip from these drives and charges.").themeText(.subline).fixedSize(horizontal: false, vertical: true)
+                button("Open \(TripPickerLogic.name(mine, calendar: calendar))", color: Theme.accent) { onOpen(mine.tripId) }.accessibilityIdentifier("trip-replaced")
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                if let gone = TripPickerLogic.missing(trip.own) {
+                    Text(gone).themeText(.subline, color: Theme.estimate).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("trip-missing")
+                }
+                HStack(spacing: 20) {
+                    button("Edit activities", color: Theme.accent, onEdit).accessibilityIdentifier("trip-edit")
+                    if trip.own != nil { button(deleting ? "Deleting" : "Delete trip", color: Theme.textBody) { asking = true }.accessibilityIdentifier("trip-delete") }
+                }
+                .disabled(deleting)
+                if let problem { Text(problem).themeText(.subline, color: Theme.estimate).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("trip-delete-problem") }
+            }
+            .alert("Delete \"\(name)\"?", isPresented: $asking) {
+                Button("Delete trip", role: .destructive) { delete() }
+                Button("Keep it", role: .cancel) {}
+            } message: {
+                Text("Only the road trip and its name go. Your drives and charges stay. If Rivolt finds a road trip in them by itself, that one is listed again.")
+            }
+        }
+    }
+
+    private func button(_ label: String, color: Color, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Text(label).font(Theme.sans(ThemeTokens.typeValue, .medium, relativeTo: .body)).multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .foregroundStyle(color)
+    }
+
+    private var name: String { trip.trip.shownName ?? WholeTripLogic.dates(trip.trip, calendar: calendar) }
+
+    private func delete() {
+        (deleting, problem) = (true, nil)
+        Task {
+            defer { deleting = false }
+            do {
+                try await state.client.deleteOwnTrip(id: trip.trip.tripId)
+                onDeleted()
+            } catch APIError.server(404, _, _) {
+                onDeleted() // deleted somewhere else already
+            } catch {
+                problem = TripPickerLogic.deleteProblem(error)
+            }
         }
     }
 }

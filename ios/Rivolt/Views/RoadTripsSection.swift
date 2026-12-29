@@ -1,24 +1,28 @@
 import SwiftUI
 
-/// The period's road trips above the Activity list, each opening its whole-trip page (design key whole_trip). Nothing when there are none.
+/// The period's road trips above the Activity list, each opening its whole-trip page (design key whole_trip). Without any there is nothing,
+/// unless the person can make their own (design key own_trips).
 struct RoadTripsSection: View {
     let list: RoadTripList
     /// These are from the last year of a longer period.
     let cut: Bool
-    var vehicles: [Vehicle] = []
     var calendar: Calendar = .current
-    var onRenamed: () -> Void = {}
+    /// Not a link in the row: an own version takes the row's place while the trip's page is open, which must not close it.
+    let onOpen: (String) -> Void
+    /// Opens the screen that makes an own trip; nil where that is off.
+    var onNew: (() -> Void)?
     @State private var all = false
 
     var body: some View {
-        if !list.trips.isEmpty {
-            ThemeSection(title: "Road trips") {
-                if cut { Text("From the last 12 months of this period.").themeText(.subline, color: Theme.textTertiary) }
+        if !list.trips.isEmpty || onNew != nil {
+            ThemeSection(title: "Road trips", action: onNew.map { ThemeSectionAction(label: "New road trip", id: "new-road-trip", run: $0) }) {
+                if list.trips.isEmpty {
+                    Text("None in this period. A road trip appears by itself after a longer drive with a fast charge, or you can make your own from any drives and charges.")
+                        .themeText(.subline).fixedSize(horizontal: false, vertical: true)
+                } else if cut { Text("From the last 12 months of this period.").themeText(.subline, color: Theme.textTertiary) }
                 ForEach(Array((all ? list.trips : Array(list.trips.prefix(WholeTripLogic.listRows))).enumerated()), id: \.element.id) { i, t in
                     if i > 0 { Divider().overlay(Theme.border) }
-                    NavigationLink {
-                        WholeTripView(id: t.tripId, vehicles: vehicles, calendar: calendar, onRenamed: onRenamed)
-                    } label: {
+                    Button { onOpen(t.tripId) } label: {
                         RoadTripRow(trip: t, currency: list.currency, calendar: calendar)
                     }
                     .buttonStyle(.plain)
