@@ -356,7 +356,10 @@ for (const keys of [[], ["plan_v2"]]) {
     await open(page, { keys, ai: true, noTruck: true, chargersWait: true });
     await expect(page.locator("[data-map-drawn]:not([data-map-drawn='0'])")).toHaveCount(1);
     await page.waitForTimeout(1500);
-    expect(await page.evaluate(() => (window as unknown as { sizes: string[] }).sizes)).toHaveLength(1);
+    const sizes = await page.evaluate(() => (window as unknown as { sizes: string[] }).sizes);
+    const widths = sizes.map((z) => Number(z.split(" ")[0]));
+    // Framed while the sheet still slides, the route takes up to 14 px more once it stands; without the card's room the jump was 64 px and more.
+    expect(Math.max(...widths) - Math.min(...widths), sizes.join(", ")).toBeLessThan(20);
     await ctx.close();
   });
 }
