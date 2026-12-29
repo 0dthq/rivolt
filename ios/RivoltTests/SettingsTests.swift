@@ -11,7 +11,8 @@ final class SettingsTests: XCTestCase {
             ["Account", "Rivian account", "Connection details", "Sign out"],
             ["Security", "Signed-in devices", "Passkeys"],
             ["Vehicle", "Vehicle profile", "Lease", "Home location", "Units"],
-            ["Charging", "Charging rates", "Off-peak schedule", "Charging networks", "Trip planner"],
+            ["Charging", "Charging rates", "Off-peak schedule", "Charging networks"],
+            ["Trip planner", "Planning and costs"],
             ["Notifications", "Notifications"],
             ["App", "Appearance"],
             ["Data", "Export your data", "Delete older history", "Delete account"],
@@ -21,7 +22,7 @@ final class SettingsTests: XCTestCase {
 
     func testNotificationsIsLeftOutWhereTheServerCannotPush() {
         let titles = SettingsLogic.groups(notificationsOffered: false).map(\.title)
-        XCTAssertEqual(titles, ["Account", "Security", "Vehicle", "Charging", "App", "Data", "About"])
+        XCTAssertEqual(titles, ["Account", "Security", "Vehicle", "Charging", "Trip planner", "App", "Data", "About"])
     }
 
     func testTheMonthlyStatementIsListedOnlyWhereTheServerOffersIt() {
@@ -46,9 +47,9 @@ final class SettingsTests: XCTestCase {
 
     func testWithTheThemeSwitchAppearanceLeavesTheListForTheTopPicker() {
         let on = SettingsLogic.groups(notificationsOffered: true, themeSwitch: true).map(\.title)
-        XCTAssertEqual(on, ["Account", "Security", "Vehicle", "Charging", "Notifications", "Data", "About"])
+        XCTAssertEqual(on, ["Account", "Security", "Vehicle", "Charging", "Trip planner", "Notifications", "Data", "About"])
         let off = SettingsLogic.groups(notificationsOffered: true, themeSwitch: false).map(\.title)
-        XCTAssertEqual(off, ["Account", "Security", "Vehicle", "Charging", "Notifications", "App", "Data", "About"])
+        XCTAssertEqual(off, ["Account", "Security", "Vehicle", "Charging", "Trip planner", "Notifications", "App", "Data", "About"])
     }
 
     func testDeleteAccountIsTheLastRowOfData() {
@@ -75,5 +76,26 @@ extension SettingsTests {
         XCTAssertEqual(rows, [.privacy, .terms, .support, .acknowledgements])
         XCTAssertEqual(SettingsLogic.Row.support.title, "Support")
         XCTAssertFalse(SettingsLogic.Row.support.symbol.isEmpty)
+    }
+
+    func testTheAccountsCircleShowsTheFirstLetterOfTheSignInName() {
+        XCTAssertEqual(AccountMark.initial("sample@example.com"), "S")
+        XCTAssertEqual(AccountMark.initial("  émile"), "É")
+        XCTAssertEqual(AccountMark.initial("_7up"), "7")
+        XCTAssertNil(AccountMark.initial("  "))
+        XCTAssertNil(AccountMark.initial(nil))
+    }
+
+    func testTheRivianLineSaysHowTheConnectionIsDoing() {
+        XCTAssertNil(AccountMark.rivianLine(nil))
+        XCTAssertNil(AccountMark.rivianLine(RivianStatus(enabled: false)))
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: false))?.text, "Rivian is not connected")
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, needsReauth: true))?.text, "Rivian sign-in expired. Reconnect to keep recording")
+        let ok = AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, sessionDaysLeft: 120))
+        XCTAssertEqual(ok?.text, "Rivian connected · sign-in lasts 120 more days")
+        XCTAssertEqual(ok?.ok, true)
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, sessionDaysLeft: 1))?.text, "Rivian connected · sign-in lasts 1 more day")
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, sessionDaysLeft: 5))?.ok, false, "the last week is flagged")
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true))?.text, "Rivian connected")
     }
 }

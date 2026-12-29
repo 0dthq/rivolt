@@ -25,7 +25,7 @@ enum SettingsLogic {
             case .offpeak: return "Off-peak schedule"
             case .chargingNetworks: return "Charging networks"
             case .receipts: return "Rivian charging receipts"
-            case .plannerDefaults: return "Trip planner"
+            case .plannerDefaults: return "Planning and costs"
             case .notifications: return "Notifications"
             case .recaps: return "Recaps and emails"
             case .statement: return "Monthly statement"
@@ -83,16 +83,18 @@ enum SettingsLogic {
         var id: String { title }
     }
 
-    /// Account, Security, Vehicle, Charging, Notifications (only what this server can send), App, Data and About, as the web's tabs.
+    /// Account, Security, Vehicle, Charging, Trip planner, Notifications (only what this server can send), App, Data and About: the same
+    /// groups, in the same order and under the same names as the web's Settings.
     /// "Rivolt Pro" is listed only where the server bills (the account carries a plan); with billing off nothing mentions a plan, except that a
     /// free-tier account still gets its primary-vehicle row (the server limits it however the build bills). `accountOffered`: a real account, not
     /// the demo, which has no mail and no truck of its own to set these for.
     static func groups(notificationsOffered: Bool, planOffered: Bool = false, primaryVehicleOffered: Bool = false, noticesOffered: Bool = false, statementOffered: Bool = false, accountOffered: Bool = false, receiptsOffered: Bool = false, themeSwitch: Bool = false) -> [Group] {
         var out = [
-            Group(title: "Account", rows: (planOffered ? [.plan] : []) + (noticesOffered ? [.notices] : []) + [.rivian, .connection, .signOut]),
+            Group(title: "Account", rows: [.rivian, .connection] + (planOffered ? [.plan] : []) + (noticesOffered ? [.notices] : []) + [.signOut]),
             Group(title: "Security", rows: [.devices, .passkeys]),
             Group(title: "Vehicle", rows: [.vehicleProfile] + (primaryVehicleOffered ? [.primaryVehicle] : []) + [.lease, .homeLocation, .units] + (accountOffered ? [.outsideTemperature] : [])),
-            Group(title: "Charging", rows: [.chargingRates, .offpeak, .chargingNetworks] + (receiptsOffered ? [.receipts] : []) + [.plannerDefaults]),
+            Group(title: "Charging", rows: [.chargingRates, .offpeak, .chargingNetworks] + (receiptsOffered ? [.receipts] : [])),
+            Group(title: "Trip planner", rows: [.plannerDefaults]),
         ]
         let notify: [Row] = (notificationsOffered ? [.notifications] : []) + (accountOffered ? [.recaps] : [])
             + (statementOffered ? [.statement] : []) + (accountOffered ? [.r2Month] : [])
@@ -132,11 +134,32 @@ struct SettingsView: View {
     @State private var statementOffered = false
     /// On, or this server reads receipts for the account: one that is on can be turned off whatever the server does now.
     @State private var receiptsOffered = false
+    @State private var rivian: RivianStatus?
     private var themeSwitch: Bool { state.designPreview.contains("theme_switch") }
 
     var body: some View {
         NavigationStack {
             List {
+                // Who is signed in and how the Rivian connection is doing, as the first card of the web's Settings.
+                if let name = state.signedInName {
+                    Section {
+                        HStack(spacing: 3 * Theme.unit) {
+                            AccountAvatar(name: name, size: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(name).themeText(.value, color: Theme.textPrimary).lineLimit(1).truncationMode(.middle)
+                                if let line = AccountMark.rivianLine(rivian) {
+                                    HStack(spacing: 6) {
+                                        Circle().fill(line.ok ? Theme.accent : Theme.estimate).frame(width: 7, height: 7).accessibilityHidden(true)
+                                        Text(line.text).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("settings-identity")
+                    }
+                    .listRowBackground(Theme.card)
+                }
                 // Light, dark or Auto, first in the list so it is one tap from any screen (the person icon opens this).
                 if themeSwitch {
                     Section { AppearancePicker() }
@@ -171,6 +194,7 @@ struct SettingsView: View {
             .sheet(isPresented: $showDelete) { DeleteAccountSheet(billing: plan != .off).followsAppearance() }
             .task {
                 guard !state.isDemo else { return }
+                async let connection = try? state.client.rivianStatus()
                 let me = try? await state.readMe()
                 plan = PlanLogic.state(me)
                 primaryVehicleLimited = PlanLogic.primaryVehicleLimited(me)
@@ -180,6 +204,7 @@ struct SettingsView: View {
                 hasNotices = !((try? await state.client.notices()) ?? []).isEmpty
                 statementOffered = await statement?.available == true
                 receiptsOffered = await receipts.map { $0.available || $0.optIn } ?? false
+                rivian = await connection
             }
         }
         .environment(\.inSettings, true)

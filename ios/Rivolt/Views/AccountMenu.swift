@@ -6,7 +6,7 @@ enum AccountMenuLogic {
     static let tapSize: CGFloat = 44
 }
 
-/// The person icon at the end of every screen's top bar: one tap opens Settings (which holds Sign out too). Refreshing is pull-to-refresh on
+/// The account's circle at the end of every screen's top bar: one tap opens Settings (which holds Sign out too). Refreshing is pull-to-refresh on
 /// the screen itself. The demo keeps its own short menu (nothing to change, nothing to sign out of). Each screen only places it.
 struct AccountMenu: View {
     @Environment(AppState.self) private var state
@@ -38,9 +38,8 @@ struct AccountMenu: View {
 
     private var settingsButton: some View {
         Button { showSettings = true } label: {
-            Image(systemName: "person.crop.circle").font(.title3).foregroundStyle(Theme.textSecondary)
-                // The icon stays inside its tap square at the largest text sizes (two of them side by side would overlap).
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            // The account's circle with its initial, as the web's header; a fixed size, so it stays inside its tap square at any text size.
+            AccountAvatar(name: state.signedInName, size: 30)
                 .frame(width: AccountMenuLogic.tapSize, height: AccountMenuLogic.tapSize)
                 .contentShape(Rectangle())
         }

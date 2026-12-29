@@ -23,6 +23,12 @@ final class AppState {
         case demo
     }
 
+    /// The name the person signed in with; nil while signed out and in the demo.
+    var signedInName: String? {
+        if case .loggedIn(let username) = phase, !isDemo { return username }
+        return nil
+    }
+
     /// What the server said about signing in from the app, so the sign-in button
     /// can say it can't work before it is tapped. `unknown` (not asked yet, or no
     /// answer) leaves the button enabled: tapping it checks again and says why.
