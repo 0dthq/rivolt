@@ -157,5 +157,7 @@ enum SendTripLogic {
             + "The truck may add or change charging stops. If it is already on a route, this trip may replace it."
     }
 
+    static let adapterUnknown = "This trip can't be sent to the truck right now, because Rivolt couldn't read whether you use a Tesla adapter."
+
     static let tooMany = "A trip can have at most \(maxStops) places, start and end included."
 }

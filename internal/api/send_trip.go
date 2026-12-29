@@ -30,8 +30,8 @@ const (
 	sendTripClaimOp  = 2 * time.Second
 	// claimPending: taken, and not known yet how it ended.
 	claimPending = "pending"
-	// sendTripPerHour is how many sends one person may make in an hour, from the web and the app together: each day of the longest trip (10), and
-	// some again. Asking whether they may is not counted.
+	// sendTripPerHour is how many sends one person may make at once, from the web and the app together: each day of the longest trip (10), and some
+	// again. After that one more every 4 minutes (userHourly). Asking whether they may is not counted.
 	sendTripPerHour = 15
 )
 

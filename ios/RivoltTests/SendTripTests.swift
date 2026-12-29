@@ -2,11 +2,13 @@ import XCTest
 @testable import Rivolt
 
 /// The server, made up here: nothing in these tests reaches one, let alone Rivian.
-private final class Source: SendTripSource, @unchecked Sendable {
+private final class Source: SendTripSource, PlannerPrefsSource, @unchecked Sendable {
     var on: Bool? = true
     var may: Bool? = true
     var failure: Error?
     var adapter: Bool?
+    var prefsFailure: Error?
+    private(set) var prefsRead = 0
     var answer = SendTripOutcome(result: "sent")
     var sendFailure: Error?
     /// Runs while a send is on its way.
@@ -27,7 +29,11 @@ private final class Source: SendTripSource, @unchecked Sendable {
         if let sendFailure { throw sendFailure }
         return answer
     }
-    func plannerPrefs() async throws -> PlannerPrefs { PlannerPrefs(driveMode: "", hasAdapter: adapter) }
+    func plannerPrefs() async throws -> PlannerPrefs {
+        prefsRead += 1
+        if let prefsFailure { throw prefsFailure }
+        return PlannerPrefs(driveMode: "", hasAdapter: adapter)
+    }
 }
 
 @MainActor
@@ -235,7 +241,7 @@ final class SendTripTests: XCTestCase {
         await m.loadTruck(source: Trips(), vehicles: try Fixture.decode([Vehicle].self, "vehicles"))
         m.open(r)
         XCTAssertNil(m.tripToSend(), "not before the account may send")
-        await m.sending.check(vehicleID: try XCTUnwrap(m.vehicleID), source: s)
+        await m.checkSending(source: s)
         let before = try XCTUnwrap(m.tripToSend())
         XCTAssertEqual(before.stops.first?.name, SavedTripLogic.shortPlace(r.origin.line))
         XCTAssertEqual(before.stops.last?.name, SavedTripLogic.shortPlace(r.destination.line))
@@ -256,7 +262,7 @@ final class SendTripTests: XCTestCase {
     func testAFreshPlanARePlanAndTwoDaysGoWithWhatEachWasMadeFrom() async throws {
         let m = TripPlanModel(), planner = Trips(plans: true)
         await m.loadTruck(source: planner, vehicles: try Fixture.decode([Vehicle].self, "vehicles"))
-        await m.sending.check(vehicleID: try XCTUnwrap(m.vehicleID), source: Source())
+        await m.checkSending(source: Source())
         m.destination = PlaceMatch(name: "Lake", latitude: 41, longitude: -95, admin1: nil, country: nil)
         await m.plan(source: planner)
         XCTAssertEqual(m.tripToSend()?.stops.map(\.name), ["Truck", "Lake"])
@@ -276,6 +282,62 @@ final class SendTripTests: XCTestCase {
         XCTAssertEqual(m.tripToSend()?.stops.map(\.name), ["Truck", "Diner", "Lake"], "planned again with its stop")
     }
 
+    private func planned(_ planner: Trips) async throws -> TripPlanModel {
+        let m = TripPlanModel()
+        await m.loadTruck(source: planner, vehicles: try Fixture.decode([Vehicle].self, "vehicles"))
+        m.destination = PlaceMatch(name: "Lake", latitude: 41, longitude: -95, admin1: nil, country: nil)
+        await m.plan(source: planner)
+        return m
+    }
+
+    func testAnAdapterThatIsNotKnownNeverGoesAsNoneAndIsAskedAgain() async throws {
+        for failure in [URLError(.timedOut), CancellationError()] as [Error] {
+            let s = Source(), m = try await planned(Trips(plans: true))
+            (s.adapter, s.prefsFailure) = (true, failure)
+            await m.checkSending(source: s)
+            XCTAssertNotNil(m.sending.allowedFor)
+            XCTAssertNil(m.tripToSend(), "\(failure)")
+            XCTAssertEqual(m.cantSend, failure is CancellationError ? nil : SendTripLogic.adapterUnknown, "said when it failed, not when the screen was left")
+            s.prefsFailure = nil
+            await m.checkSending(source: s)
+            XCTAssertEqual(s.prefsRead, 2, "asked again at once, not after five minutes")
+            XCTAssertEqual(m.tripToSend()?.avoidAdapter, false)
+            XCTAssertNil(m.cantSend)
+        }
+    }
+
+    func testAnAdapterSwitchedOnInSettingsCountsAtOnce() async throws {
+        let s = Source(), m = try await planned(Trips(plans: true))
+        await m.checkSending(source: s)
+        XCTAssertEqual(m.tripToSend()?.avoidAdapter, true, "read, and not set: none")
+        s.adapter = true
+        await m.readSettingsNow(source: s) // as when Settings closes
+        XCTAssertEqual(m.tripToSend()?.avoidAdapter, false)
+    }
+
+    func testAnOldAnswerIsGoneWhenTheTripIsPlannedAgain() async throws {
+        let s = Source(), planner = Trips(plans: true), m = try await planned(planner)
+        await m.checkSending(source: s)
+        let trip = try XCTUnwrap(m.tripToSend())
+        m.sending.ask(trip)
+        await m.sending.send(trip, withCharging: true, source: s)
+        XCTAssertEqual(m.sending.phase(trip), .ended(.init(result: "sent")))
+        await m.plan(source: planner)
+        XCTAssertEqual(m.tripToSend(), trip)
+        XCTAssertEqual(m.sending.phase(trip), .ready)
+        m.sending.ask(trip)
+        s.onSend = { m.sending.clear(); XCTAssertEqual(m.sending.phase(trip), .sending, "on its way: no second one") }
+        await m.sending.send(trip, withCharging: true, source: s)
+    }
+
+    func testATripPlannedFromTheTruckSavedAndOpenedStillStartsAtTheTruck() async throws {
+        let m = try await planned(Trips(plans: true))
+        let inputs = try XCTUnwrap(m.savedInputs()), plan = try XCTUnwrap(m.savedPlan())
+        let again = TripPlanModel()
+        again.open(try XCTUnwrap(SavedTripLogic.restore(SavedTrip(id: "a", name: "x", inputs: inputs, plan: plan))))
+        XCTAssertEqual(again.shown.made?.places.first?.label, "Truck")
+    }
+
     func testASavedTripRemembersItsStopsAdapterAndRoads() async throws {
         var saved = try Fixture.decode(SavedTrip.self, "trip_saved_one")
         guard case .object(var o)? = saved.inputs else { return XCTFail("no inputs") }
@@ -288,7 +350,7 @@ final class SendTripTests: XCTestCase {
         saved.inputs = .object(o)
         let m = TripPlanModel(), planner = Trips(plans: true), tolls = RoutePreferences(avoidTolls: true, avoidFerries: false, avoidHighways: false)
         await m.loadTruck(source: planner, vehicles: try Fixture.decode([Vehicle].self, "vehicles"))
-        await m.sending.check(vehicleID: try XCTUnwrap(m.vehicleID), source: Source())
+        await m.checkSending(source: Source())
         m.open(try XCTUnwrap(SavedTripLogic.restore(saved)), saved: saved)
         let made = try XCTUnwrap(m.shown.made)
         XCTAssertEqual(Array(made.places.dropFirst().dropLast()), [TripPlace(lat: 47, lon: -120, label: "Diner, Main St"), TripPlace(lat: 47.1, lon: -119, label: "Example Inn")])

@@ -25,6 +25,8 @@ enum SavedTripLogic {
     }
 
     static let suggestedNameMax = 60
+    /// The start of a saved trip that was planned from the truck.
+    static let truckStart = "Where the truck was"
 
     /// "Seattle to Spokane": the first part of each place's name, short enough for a name field.
     static func suggestedName(origin: String?, destination: String) -> String {

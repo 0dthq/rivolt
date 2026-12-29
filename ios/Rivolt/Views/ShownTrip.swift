@@ -63,7 +63,7 @@ struct ShownTrip: Equatable {
         guard let inputs, let answer, let start = inputs.start else { return nil }
         if answer.asSaved { return SavedTripLogic.inputs(opened: inputs.kept, departure: inputs.departure) }
         return SavedTripLogic.inputs(
-            origin: (start.lat, start.lon, inputs.origin?.line ?? "Where the truck was"), destination: (inputs.end.lat, inputs.end.lon, inputs.destination.line),
+            origin: (start.lat, start.lon, inputs.origin?.line ?? SavedTripLogic.truckStart), destination: (inputs.end.lat, inputs.end.lon, inputs.destination.line),
             vias: inputs.vias, stay: answer.night?.stay, startingSoc: inputs.soc, departure: inputs.departure, target: inputs.target, base: inputs.kept)
     }
 
@@ -73,7 +73,8 @@ struct ShownTrip: Equatable {
     var made: PlannedTrip? {
         guard let inputs, let answer, let start = inputs.start else { return nil }
         func at(_ p: PlaceMatch) -> TripPlace { TripPlace(lat: p.latitude, lon: p.longitude, label: p.line) }
-        let from = TripPlace(lat: start.lat, lon: start.lon, label: inputs.origin?.line ?? "Truck"), settings = SavedTripLogic.Settings(inputs.kept)
+        let name = inputs.origin.map(\.line).flatMap { $0 == SavedTripLogic.truckStart ? nil : $0 } ?? "Truck"
+        let from = TripPlace(lat: start.lat, lon: start.lon, label: name), settings = SavedTripLogic.Settings(inputs.kept)
         // As it was saved: all its nights too, and no target when it was saved with none.
         let stops = answer.asSaved ? SavedTripLogic.stops(inputs.kept).map(at)
             : inputs.vias.map { TripPlace(lat: $0.lat, lon: $0.lon, label: $0.name) } + [answer.night?.stay].compactMap { $0.map { TripPlace(lat: $0.lat, lon: $0.lon, label: $0.name) } }

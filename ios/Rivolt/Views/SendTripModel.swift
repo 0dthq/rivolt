@@ -6,7 +6,6 @@ protocol SendTripSource: Sendable {
     func serviceEnabled() async throws -> ServiceEnabled
     func canSendTrip(vehicleID: String) async throws -> SendTripCheck
     func sendTrip(vehicleID: String, body: SendTripBody) async throws -> SendTripOutcome
-    func plannerPrefs() async throws -> PlannerPrefs
 }
 
 extension APIClient: SendTripSource {}
@@ -22,8 +21,6 @@ final class SendTripModel {
 
     /// The truck this account may send to; nil: no button.
     private(set) var allowedFor: String?
-    /// The account's setting: whether it has a Tesla adapter.
-    private(set) var hasAdapter: Bool?
     /// By the trip itself, so an answer never stands under another one, and one is still there after the sheet showed another day.
     private var phases: [TripToSend: Phase] = [:]
     private var checked: (vehicle: String, at: Date)?
@@ -39,11 +36,13 @@ final class SendTripModel {
             var may = false
             do { may = try await source.serviceEnabled().sendToTruck == true } catch APIError.server(404, _, _) {}
             if may { may = try await source.canSendTrip(vehicleID: vehicleID).canSend == true }
-            if may, let prefs = try? await source.plannerPrefs() { hasAdapter = prefs.hasAdapter }
             allowedFor = may ? vehicleID : nil
             checked = (vehicleID, now)
         } catch {}
     }
+
+    /// Another trip was opened or planned: no old answer and no open question stands under it. One on its way stays, so it can't go twice.
+    func clear() { phases = phases.filter { $0.value == .sending } }
 
     func ask(_ trip: TripToSend) { if phase(trip) != .sending { phases[trip] = .asking } }
     func cancel(_ trip: TripToSend) { if phase(trip) == .asking { phases[trip] = .ready } }

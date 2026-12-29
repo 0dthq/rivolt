@@ -63,9 +63,9 @@ struct TripPlanView: View {
                 .followsAppearance()
             }
             // Whether "Send to truck" is there, asked once there is a trip to send.
-            .task(id: "\(model.plan != nil)|\(model.vehicleID ?? "")|\(tabActive)|\(scenePhase == .active)") {
-                guard model.plan != nil, let id = model.vehicleID, tabActive, scenePhase == .active, !state.isDemo else { return }
-                await model.sending.check(vehicleID: id, source: state.client)
+            .task(id: "\(model.plan != nil)|\(model.shown.id)|\(model.vehicleID ?? "")|\(tabActive)|\(scenePhase == .active)") {
+                guard model.plan != nil, tabActive, scenePhase == .active, !state.isDemo else { return }
+                await model.checkSending(source: state.client)
             }
             // The tab stays alive once visited: read /me again each time it is shown and each time the app comes back, so an account that
             // bought Pro (here or on the web) gets the form without a restart.
@@ -505,7 +505,7 @@ struct MultidaySections: View {
                 }
                 if let send = model.tripToSend(day: day, of: trip) {
                     Divider().overlay(Theme.border)
-                    SendTripButton(model: model, trip: send)
+                    SendTripButton(model: model, trip: send).id(send)
                 }
             }
         }

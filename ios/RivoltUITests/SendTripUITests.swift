@@ -2,7 +2,7 @@ import XCTest
 
 /// "Send to truck" on a planned trip. Every answer is made inside the app (`UITestFixtures`): nothing here reaches a server, let alone Rivian.
 final class SendTripUITests: XCTestCase {
-    private func open(_ appearance: String, on: Bool = true) -> XCUIApplication {
+    private func open(_ appearance: String, _ name: String = "Seattle to Spokane", on: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
@@ -12,7 +12,7 @@ final class SendTripUITests: XCTestCase {
         let tab = app.buttons["Plan"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 20))
         tab.tap()
-        let trip = app.buttons["Seattle to Spokane"].firstMatch
+        let trip = app.buttons[name].firstMatch
         XCTAssertTrue(trip.waitForExistence(timeout: 20))
         for _ in 0..<5 where !trip.isHittable { app.swipeUp(velocity: .slow) }
         trip.tap()
@@ -58,6 +58,21 @@ final class SendTripUITests: XCTestCase {
 
     func testLookAtTheTripSendItOnceReadTheAnswerDark() { sendOnce("dark") }
     func testLookAtTheTripSendItOnceReadTheAnswerLight() { sendOnce("light") }
+
+    func testEachDayHasItsOwn() {
+        let app = open("dark", "Two days to Spokane")
+        XCTAssertTrue(app.buttons["Send to truck"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons.matching(identifier: "Send to truck").count, 2)
+        let button = app.buttons["Send to truck"].firstMatch
+        for _ in 0..<12 where !button.isHittable { app.swipeDown(velocity: .slow) }
+        if !button.isHittable { reach(button, in: app) }
+        shot(app, "send-day-button-dark")
+        button.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Send this trip to '")).firstMatch.waitForExistence(timeout: 5))
+        reach(app.buttons["Send"].firstMatch, in: app)
+        shot(app, "send-day-confirm-dark")
+        XCTAssertEqual(app.buttons.matching(identifier: "Send to truck").count, 1, "the other day's is untouched")
+    }
 
     func testNoButtonWithTheSwitchOff() {
         let app = open("dark", on: false)
