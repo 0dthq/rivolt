@@ -495,7 +495,7 @@ type Deps struct {
 	ChargersArchive *chargers.Archive
 	// HostPlaces is the file of businesses a fast charger is likely to stand at (hosts.pmtiles), for the named-charger guess. It may be nil
 	// or not there yet: the question is then asked without a suggestion.
-	HostPlaces *chargers.Archive
+	HostPlaces *chargers.Ranged
 	// Photon is the self-hosted geocoder client. Empty BaseURL on
 	// the client disables; /api/geocode falls through to
 	// Open-Meteo's city-level service.

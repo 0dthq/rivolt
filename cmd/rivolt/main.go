@@ -1507,11 +1507,11 @@ func runServer() {
 	// hundreds of HTTP range requests per planner re-render. Lazy
 	// load: the first /api/maps/chargers-along call drives Reload.
 	var chargersArchive *chargers.Archive
-	var hostPlaces *chargers.Archive // loaded on first use
+	var hostPlaces *chargers.Ranged // read in pieces, on demand
 	if base := strings.TrimSpace(os.Getenv("RIVOLT_TILES_BASE_URL")); base != "" {
 		url := strings.TrimRight(base, "/") + "/chargers.pmtiles"
 		chargersArchive = chargers.New(url)
-		hostPlaces = chargers.New(strings.TrimRight(base, "/") + "/hosts.pmtiles")
+		hostPlaces = chargers.NewRanged(strings.TrimRight(base, "/") + "/hosts.pmtiles")
 		// Warm at startup, best-effort. A failed warm doesn't block
 		// boot — the endpoint will retry on demand.
 		role.start("chargers_warm", func() {

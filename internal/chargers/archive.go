@@ -859,6 +859,11 @@ func (a *Archive) tilePOIs(z uint8, x, y uint32) ([]POI, error) {
 	if err != nil || len(raw) == 0 {
 		return nil, err
 	}
+	return decodePOIs(raw, z, x, y)
+}
+
+// decodePOIs reads the features of one tile's decompressed bytes.
+func decodePOIs(raw []byte, z uint8, x, y uint32) ([]POI, error) {
 	layers, err := mvt.Unmarshal(raw)
 	if err != nil {
 		return nil, fmt.Errorf("mvt unmarshal z%d/%d/%d: %w", z, x, y, err)

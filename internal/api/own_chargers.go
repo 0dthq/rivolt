@@ -176,20 +176,20 @@ func handleChargerChoices(store ownChargerStore, listed, places listedChargers) 
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		choices, guesses, earlier := []chargerChoice{}, []string{}, 0
+		choices, guesses, likely, earlier := []chargerChoice{}, []string{}, false, 0
 		if c.Lat != 0 || c.Lon != 0 {
 			near := listed(c.Lat, c.Lon)
 			choices = chargerChoices(c.Lat, c.Lon, own, near)
 			// The guess from the places around is only for a charger nobody lists.
 			if len(choices) == 0 && c.MaxPowerKW >= charges.OwnChargerMinKW {
-				guesses = hostGuesses(places(c.Lat, c.Lon))
+				guesses, likely = hostGuesses(places(c.Lat, c.Lon))
 			}
 			if earlier, err = store.EarlierUnnamed(r.Context(), id, c.Lat, c.Lon); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"choices": choices, "guesses": guesses, "earlier": earlier})
+		writeJSON(w, http.StatusOK, map[string]any{"choices": choices, "guesses": guesses, "likely": likely, "earlier": earlier})
 	}
 }
 

@@ -62,7 +62,7 @@ export function WhichCharger({ charge }: { charge: Charge }) {
   };
   const earlier = choices.data?.earlier ?? 0;
   // "Somewhere else" turned the first guess down: offer the others.
-  const others = guesses.slice(1);
+  const others = choices.data?.likely ? guesses.slice(1) : guesses;
 
   return (
     <div data-which-charger className="-mt-2 text-sm">
@@ -84,12 +84,25 @@ export function WhichCharger({ charge }: { charge: Charge }) {
             </>
           ) : (
             <>
-              {guesses.length > 0 ? (
+              {guesses.length > 0 && choices.data?.likely ? (
                 <>
                   <span className="min-w-0 break-words text-neutral-200">Probably at {guesses[0]}. Is that right?</span>
                   <button type="button" onClick={() => yes.mutate(guesses[0])} disabled={yes.isPending} className="rounded-md bg-emerald-600 px-3 py-0.5 text-sm text-white disabled:opacity-50">
                     Yes
                   </button>
+                  <button type="button" onClick={() => setOpen(true)} className={`text-xs text-neutral-400 ${link}`}>
+                    Somewhere else
+                  </button>
+                </>
+              ) : guesses.length > 0 ? (
+                // Not sure enough to claim one: up to three names at once, best first; a tap saves.
+                <>
+                  <span className="w-full text-neutral-200">Which charger was this?</span>
+                  {guesses.map((g) => (
+                    <button key={g} type="button" onClick={() => yes.mutate(g)} disabled={yes.isPending} className="max-w-full break-words rounded-full border border-neutral-700 px-3 py-1 text-left text-sm text-neutral-200 hover:border-emerald-500 disabled:opacity-50">
+                      {g}
+                    </button>
+                  ))}
                   <button type="button" onClick={() => setOpen(true)} className={`text-xs text-neutral-400 ${link}`}>
                     Somewhere else
                   </button>

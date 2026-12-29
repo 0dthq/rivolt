@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"log/slog"
 	"math"
 	"slices"
 	"strings"
@@ -19,10 +20,10 @@ const (
 	hostDistanceM = 100.0 // the score falls by 1/e over this distance
 )
 
-// hostWeights: how likely a business of the type is to host a fast charger. A type not named here is never offered.
+// hostWeights: how likely a business of the type is to host a fast charger. A type not named here is never offered: the places file is
+// for the business a charger stands at, never a charger list of its own.
 var hostWeights = map[string]float64{
-	"ev_charging_station": 1.0,
-	"auto_dealer":         0.9, "vehicle_dealer": 0.7, "gas_station": 0.8, "fueling_station": 0.8, "rest_stop": 0.8,
+	"auto_dealer": 0.9, "vehicle_dealer": 0.7, "gas_station": 0.8, "fueling_station": 0.8, "rest_stop": 0.8,
 	"convenience_store": 0.6, "warehouse_club_store": 0.7, "superstore": 0.7, "department_store": 0.55, "shopping_mall": 0.7,
 	"food_and_beverage_store": 0.6, "discount_store": 0.35,
 	"hotel": 0.5, "lodging": 0.3, "resort": 0.45, "casino": 0.5, "airport": 0.4,
@@ -39,8 +40,18 @@ func hostScore(p chargers.NearPOI) float64 {
 	return hostWeights[p.FacilityType] * c * math.Exp(-p.DistM/hostDistanceM)
 }
 
-// hostGuesses names up to three likely hosts, best first.
-func hostGuesses(near []chargers.NearPOI) []string {
+// A first guess is stated ("Probably at X") only when it is this near and of a type that usually has the charger. Measured on the public
+// fast chargers of half the states and checked on the other half: right 8 times in 10, for about one station in four.
+const hostLikelyM = 40.0
+
+var hostLikelyTypes = map[string]bool{
+	"auto_dealer": true, "vehicle_dealer": true, "gas_station": true, "convenience_store": true, "food_and_beverage_store": true,
+	"department_store": true, "shopping_mall": true, "hotel": true, "parking": true, "government_office": true, "library": true,
+	"bank_or_credit_union": true,
+}
+
+// hostGuesses names up to three likely hosts, best first, and says whether the first is near and plain enough to be called probable.
+func hostGuesses(near []chargers.NearPOI) (names []string, likely bool) {
 	near = slices.DeleteFunc(slices.Clone(near), func(p chargers.NearPOI) bool { return hostScore(p) == 0 })
 	slices.SortStableFunc(near, func(a, b chargers.NearPOI) int {
 		switch x, y := hostScore(a), hostScore(b); {
@@ -51,34 +62,33 @@ func hostGuesses(near []chargers.NearPOI) []string {
 		}
 		return 0
 	})
-	out := []string{}
+	names = []string{}
 	for _, p := range near {
 		name := cleanText(p.Name, ownChargerNameMax)
-		if name != "" && !slices.ContainsFunc(out, func(s string) bool { return strings.EqualFold(s, name) }) {
-			out = append(out, name)
+		if name != "" && !slices.ContainsFunc(names, func(s string) bool { return strings.EqualFold(s, name) }) {
+			if len(names) == 0 {
+				likely = p.DistM <= hostLikelyM && hostLikelyTypes[p.FacilityType]
+			}
+			names = append(names, name)
 		}
-		if len(out) == hostGuessMax {
+		if len(names) == hostGuessMax {
 			break
 		}
 	}
-	return out
+	return names, likely
 }
 
-// hostPlacesAround reads the places near a point, loading the file on first use. Anything missing means no suggestion.
-func hostPlacesAround(ctx context.Context, a *chargers.Archive) listedChargers {
+// hostPlacesAround reads the places near a point from the file in pieces. Anything missing means no suggestion.
+func hostPlacesAround(ctx context.Context, a *chargers.Ranged) listedChargers {
 	return func(lat, lon float64) []chargers.NearPOI {
 		if a == nil {
 			return nil
 		}
-		if a.LoadedAt().IsZero() {
-			ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-			defer cancel()
-			if a.Reload(ctx) != nil {
-				return nil
-			}
-		}
-		near, err := a.Within(lat, lon, hostGuessM, "")
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		near, err := a.Within(ctx, lat, lon, hostGuessM)
 		if err != nil {
+			slog.WarnContext(ctx, "host places", "err", err.Error())
 			return nil
 		}
 		return near

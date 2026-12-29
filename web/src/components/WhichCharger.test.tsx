@@ -34,7 +34,7 @@ describe("WhichCharger", () => {
   });
 
   it("offers the guess as a question and saves it only on yes", async () => {
-    vi.spyOn(backend, "chargerChoices").mockResolvedValue({ choices: [], guesses: ["Springfield Motors"], earlier: 0 });
+    vi.spyOn(backend, "chargerChoices").mockResolvedValue({ choices: [], guesses: ["Springfield Motors"], likely: true, earlier: 0 });
     const save = vi.spyOn(backend, "nameCharger").mockResolvedValue({ charger_id: "o1", filled: 0 });
     show({ charger_ask: true });
     await screen.findByText("Probably at Springfield Motors. Is that right?");
@@ -44,7 +44,7 @@ describe("WhichCharger", () => {
   });
 
   it("says how many earlier charges it can name, names them on a second tap and can undo", async () => {
-    vi.spyOn(backend, "chargerChoices").mockResolvedValue({ choices: [], guesses: ["Springfield Motors"], earlier: 2 });
+    vi.spyOn(backend, "chargerChoices").mockResolvedValue({ choices: [], guesses: ["Springfield Motors"], likely: true, earlier: 2 });
     const save = vi.spyOn(backend, "nameCharger").mockResolvedValueOnce({ charger_id: "o1", filled: 0 }).mockResolvedValueOnce({ charger_id: "o1", filled: 2 });
     const unfill = vi.spyOn(backend, "unfillOwnCharger").mockResolvedValue({ removed: 2 });
     const client = new QueryClient();
@@ -64,13 +64,22 @@ describe("WhichCharger", () => {
   });
 
   it("offers the other guesses after Somewhere else, not the one turned down", async () => {
-    vi.spyOn(backend, "chargerChoices").mockResolvedValue({ choices: [], guesses: ["Springfield Motors", "Fuel Stop", "Mall"], earlier: 0 });
+    vi.spyOn(backend, "chargerChoices").mockResolvedValue({ choices: [], guesses: ["Springfield Motors", "Fuel Stop", "Mall"], likely: true, earlier: 0 });
     show({ charger_ask: true });
     fireEvent.click(await screen.findByText("Somewhere else"));
     expect(screen.queryByRole("button", { name: "Springfield Motors" })).toBeNull();
     screen.getByRole("button", { name: "Fuel Stop" });
     screen.getByRole("button", { name: "Mall" });
     screen.getByRole("textbox", { name: "Name" });
+  });
+
+  it("asks openly with up to three names when none is probable, and a tap saves", async () => {
+    vi.spyOn(backend, "chargerChoices").mockResolvedValue({ choices: [], guesses: ["Springfield Motors", "Fuel Stop", "Mall"], likely: false, earlier: 0 });
+    const save = vi.spyOn(backend, "nameCharger").mockResolvedValue({ charger_id: "o1", filled: 0 });
+    show({ charger_ask: true });
+    fireEvent.click(await screen.findByRole("button", { name: "Fuel Stop" }));
+    expect(screen.queryByText(/Probably/)).toBeNull();
+    await waitFor(() => expect(save).toHaveBeenCalledWith("c1", { name: "Fuel Stop" }));
   });
 
   it("still lets a turned-down charge be named", () => {
