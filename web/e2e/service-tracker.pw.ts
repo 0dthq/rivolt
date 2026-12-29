@@ -63,9 +63,14 @@ test("a part Rivian refuses says so and the rest stay", async ({ page }) => {
   await expect(page.locator("[data-service-since]")).toHaveCount(0);
 });
 
-test("empty lists are said for the connected account only, not as no visits at all", async ({ page }) => {
+test("empty lists name the account that was read, not no visits at all", async ({ page }) => {
+  await open(page, { answers: [{ body: { ...SERVICE_TRACKER, account_email: "driver@example.com", visits: [], requests: [] } }] });
+  await expect(part(page, "visits")).toHaveText("Rivian lists no open visits for driver@example.com. If you see one in the Rivian app, check that it's signed in with the same account.");
+  await expect(part(page, "requests")).toHaveText("Rivian lists no open requests for driver@example.com.");
+});
+
+test("empty lists without an email say the connected account", async ({ page }) => {
   await open(page, { answers: [{ body: { ...SERVICE_TRACKER, visits: [], requests: [] } }] });
-  await expect(part(page, "visits")).toHaveText("Rivian lists no open visits for the connected Rivian account. A visit booked with another account, such as the owner's, doesn't show here.");
   await expect(part(page, "requests")).toHaveText("Rivian lists no open requests for the connected Rivian account.");
 });
 

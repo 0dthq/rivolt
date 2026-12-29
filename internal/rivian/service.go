@@ -94,7 +94,9 @@ type serviceRead struct {
 }
 
 var serviceReads = map[string]serviceRead{
-	opServiceAccount: {generalHost, `query getUserInfo { currentUser { id vehicles { id vin } } }`},
+	// email and roles are fields the app asks for (CurrentUserForLogin and VehiclesAndEnrollments, 3.18.0); serviceAccountPlain is the read without
+	// them, for when they are refused.
+	opServiceAccount: {generalHost, `query getUserInfo { currentUser { id email vehicles { id vin roles } } }`},
 	opServiceRequests: {vehicleHost, `query GetActiveRequests($input: ConsumerServiceRequestsInput!) {
   consumerServiceRequests(input: $input) {
     result { title createdAt status interpretations { ... on SRInterpretations { isAwaitingReview isScheduled isWorkStarted isConcluded isCustomerVisible } } }
@@ -132,6 +134,8 @@ const (
 
 // ServiceInfo is what Rivian returned about service for one vehicle. It is held in memory for serviceTTL and never stored.
 type ServiceInfo struct {
+	// AccountEmail is the Rivian account that was read, as Rivian names it: for its own user, never logged.
+	AccountEmail     string               `json:"account_email,omitempty"`
 	FetchedAt        time.Time            `json:"fetched_at"`
 	RequestsState    string               `json:"requests_state"`
 	Requests         []ServiceRequest     `json:"requests"`
@@ -189,14 +193,18 @@ type ServiceMaintenance struct {
 type serviceCounts struct{ got, shown, closed, cancelled, notVisible, otherVehicle int }
 
 // logServiceCounts writes one line per read, so an item missing from the page can be told from one Rivian didn't return.
-func logServiceCounts(ctx context.Context, info *ServiceInfo, requests, visits serviceCounts) {
+func logServiceCounts(ctx context.Context, info *ServiceInfo, role string, requests, visits serviceCounts) {
 	part := func(state, ok string) string {
 		if state != ServiceOK {
 			return state
 		}
 		return ok
 	}
+	if role == "" {
+		role = "unknown"
+	}
 	slog.InfoContext(ctx, "service tracker: read",
+		"role", role,
 		"requests", part(info.RequestsState, fmt.Sprintf("got=%d shown=%d closed=%d not_visible=%d", requests.got, requests.shown, requests.closed, requests.notVisible)),
 		"visits", part(info.VisitsState, fmt.Sprintf("got=%d shown=%d cancelled=%d not_visible=%d other_vehicle=%d", visits.got, visits.shown, visits.cancelled, visits.notVisible, visits.otherVehicle)),
 		"warranty", part(info.WarrantyState, strconv.Itoa(len(info.Warranty))),
@@ -234,10 +242,18 @@ func isServiceRead(ctx context.Context) bool {
 
 // callService sends one of serviceReads. Its error carries the operation, class and code only: the cause can hold a slice of the answer.
 func callService[T any](ctx context.Context, c *LiveClient, op string, vars map[string]any) (T, error) {
+	return callServiceDoc[T](ctx, c, op, "", vars)
+}
+
+// callServiceDoc is callService with another document for the same operation; "" is the one in serviceReads.
+func callServiceDoc[T any](ctx context.Context, c *LiveClient, op, doc string, vars map[string]any) (T, error) {
 	var zero T
 	read, ok := serviceReads[op]
 	if !ok {
 		return zero, fmt.Errorf("rivian: %q is not a service read", op)
+	}
+	if doc != "" {
+		read.doc = doc
 	}
 	headers, err := c.sessionHeaders()
 	if err != nil {
@@ -541,6 +557,7 @@ func (c *LiveClient) readService(ctx context.Context, vehicleID string) (*Servic
 			return err
 		})
 	})
+	info.AccountEmail = acct.email
 	if account != ServiceOK {
 		info.VisitsState, info.WarrantyState = account, account
 	} else {
@@ -592,28 +609,60 @@ func (c *LiveClient) readService(ctx context.Context, vehicleID string) (*Servic
 		return nil, &NoServiceAnswerError{Parts: info.Problems}
 	}
 	info.FetchedAt = time.Now().UTC()
-	logServiceCounts(ctx, info, requestCounts, visitCounts)
+	logServiceCounts(ctx, info, acct.role, requestCounts, visitCounts)
 	return info, nil
 }
 
 // errServiceEmpty: a well-formed answer with nothing where the part should be, which is how a gateway can say "not for you".
 var errServiceEmpty = errors.New("rivian: no service data in the answer")
 
+// serviceAccountPlain is the account read without the fields only the page's words and the log need.
+const serviceAccountPlain = `query getUserInfo { currentUser { id vehicles { id vin } } }`
+
+// serviceRoles are the app's driver roles (3.18.0), highest first. Only these words are ever logged.
+var serviceRoles = []string{"primary-owner", "owner", "driver", "passenger", "closures-only", "delivery", "valet", "driver-engineering",
+	"viewer-engineering", "driver-limited", "provisioning-admin", "id-admin"}
+
+// roleWord is the highest of the account's roles on the truck as a fixed word: "none" when Rivian gave none, "other" for one the app doesn't have.
+func roleWord(roles []permissiveString) string {
+	for _, known := range serviceRoles {
+		for _, r := range roles {
+			if string(r) == known {
+				return known
+			}
+		}
+	}
+	for _, r := range roles {
+		if r != "" {
+			return "other"
+		}
+	}
+	return "none"
+}
+
 type serviceAccount struct {
 	id, vin string
+	email   string          // of this account, for its own user's page; never logged
+	role    string          // roleWord
 	others  map[string]bool // ids and VINs of the account's other vehicles
 }
 
 func (c *LiveClient) serviceAccount(ctx context.Context, vehicleID string) (serviceAccount, error) {
-	data, err := callService[struct {
+	type answer = struct {
 		CurrentUser *struct {
-			ID       string `json:"id"`
+			ID       string           `json:"id"`
+			Email    permissiveString `json:"email"`
 			Vehicles []struct {
-				ID  string `json:"id"`
-				VIN string `json:"vin"`
+				ID    string             `json:"id"`
+				VIN   string             `json:"vin"`
+				Roles []permissiveString `json:"roles"`
 			} `json:"vehicles"`
 		} `json:"currentUser"`
-	}](ctx, c, opServiceAccount, nil)
+	}
+	data, err := callService[answer](ctx, c, opServiceAccount, nil)
+	if refusedQuery(ctx, err) {
+		data, err = callServiceDoc[answer](ctx, c, opServiceAccount, serviceAccountPlain, nil)
+	}
 	if err != nil {
 		return serviceAccount{}, err
 	}
@@ -621,7 +670,9 @@ func (c *LiveClient) serviceAccount(ctx context.Context, vehicleID string) (serv
 	if data.CurrentUser == nil || data.CurrentUser.ID == "" {
 		return a, errServiceEmpty
 	}
-	a.id = data.CurrentUser.ID
+	a.id, a.email = data.CurrentUser.ID, string(data.CurrentUser.Email)
+	c.keepEmail(a.email)
+	var roles []permissiveString
 	for _, v := range data.CurrentUser.Vehicles {
 		if v.ID == vehicleID {
 			a.vin = v.VIN
@@ -631,10 +682,28 @@ func (c *LiveClient) serviceAccount(ctx context.Context, vehicleID string) (serv
 	for _, v := range data.CurrentUser.Vehicles {
 		if v.ID != vehicleID && (a.vin == "" || v.VIN != a.vin) {
 			a.others[v.ID], a.others[v.VIN] = true, true
+		} else {
+			roles = append(roles, v.Roles...)
 		}
 	}
+	a.role = roleWord(roles)
 	delete(a.others, "")
 	return a, nil
+}
+
+// refusedQuery: Rivian answered the call with something other than a session end or a request to slow down, so a smaller query may still work.
+func refusedQuery(ctx context.Context, err error) bool {
+	var ue *UpstreamError
+	return ctx.Err() == nil && errors.As(err, &ue) && !ue.timedOut && ue.Class != ClassRateLimited && ue.Class != ClassOutage && !serviceSessionEnded(err)
+}
+
+// keepEmail fills in the session's email from Rivian's own answer when it has none.
+func (c *LiveClient) keepEmail(email string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.email == "" && c.userSessionToken != "" {
+		c.email = email
+	}
 }
 
 // What is listed follows the app (3.18.0): it lists a request that is awaiting review whatever else is said about it, and a work order it
