@@ -18,6 +18,8 @@ export function WeatherAdjustmentChip({ plan }: { plan: TripPlan }) {
   const { temperatureUnit, distanceUnit } = usePreferences();
   const adj = plan.weather_adjustment;
   if (!adj) return null;
+  // A plan the correction stops is said by the route itself (RouteCard), where a phone shows it.
+  if (adj.unreachable) return null;
   const rivianArrival = plan.Routes[0]?.ArrivalSoC ?? 0;
   // Only fire when WEATHER is what crossed the target line. If Rivian's
   // own plan was already below the target, the existing SoCBelowLimit

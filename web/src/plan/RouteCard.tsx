@@ -7,6 +7,7 @@ import { arrivalMs, formatDuration, formatWaypointTime } from "./format";
 import { tripClocks, type TripZones } from "./zones";
 import { CostEstimateNote } from "./CostEstimateNote";
 import { BottomSheet, type Snap } from "./BottomSheet";
+import { unreachableLine } from "./unreachable";
 import { useSelectedStop } from "./selection";
 import { formatDistance, usePreferences } from "../lib/preferences";
 import { wholeDistance } from "./units";
@@ -278,6 +279,8 @@ export function RouteCard({
       )}
     </span>
   );
+  // The correction is what stops this plan: say why and where, in place of the bare "unreachable".
+  const stoppedBy = unreachableLine(route, adjustment, destLabel);
   const hero = (
     <SummaryStrip
       route={route}
@@ -387,7 +390,8 @@ export function RouteCard({
               {/* One line each, cut short, on a phone at its usual text size; narrower than 360 CSS px (Safari's aA at 200 % and up) two lines
                   each, so the peek (which grows to fit, up to its cap) still ends in a whole line. The full figures are in the sheet. */}
               <h2 className="max-[360px]:line-clamp-2 text-base font-semibold text-neutral-100 [overflow-wrap:anywhere] min-[360px]:truncate">{sheetTitle}</h2>
-              {(sheetLine || !route.DestinationReached) && (
+              {stoppedBy && <p data-weather-unreachable className="text-sm font-medium text-rose-300">{stoppedBy}</p>}
+              {!stoppedBy && (sheetLine || !route.DestinationReached) && (
                 <p className="max-[360px]:line-clamp-2 text-sm text-neutral-400 [overflow-wrap:anywhere] min-[360px]:truncate">
                   {sheetLine}
                   {!route.DestinationReached && <span className="text-amber-400">{sheetLine ? " · " : ""}destination unreachable</span>}
@@ -398,7 +402,8 @@ export function RouteCard({
         >
             <section data-plan-area="summary" aria-label="Trip summary">
               {chooser}
-              {!route.DestinationReached && (
+              {stoppedBy && <p role="alert" data-weather-unreachable className="mb-3 text-sm font-medium text-rose-300">{stoppedBy}</p>}
+              {!stoppedBy && !route.DestinationReached && (
                 <p className="mb-3 text-sm text-amber-400">
                   Destination unreachable
                   {route.BatteryEmptyToDestMeters > 0 && <> — battery empty {formatDistance(route.BatteryEmptyToDestMeters / 1000, distanceUnit, { fine: true })} short</>}
