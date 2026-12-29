@@ -98,7 +98,7 @@ describe("both trucks' changes together", () => {
 
 it("plans the rest of a trip saved with another truck for the picked one", async () => {
   const request = { vehicle_id: "a", pack_kwh: 135, starting_soc: 70, start_at: "2026-10-20T13:00:00Z", tz: "UTC", tesla_ok: false, origin: { ...at.a, label: "A" }, days: [{ end: { lat: 40, lon: -99, label: "N" } }, { end: { lat: 39, lon: -98, label: "X" } }] };
-  const saved = { id: "s", name: "T", inputs: { origin: request.origin, destination: { lat: 39, lon: -98, label: "X" }, extra_stops: [{ lat: 40, lon: -99, label: "N" }], overnight_flags: [true] }, plan: { kind: "multiday", request, days: [{ index: 1 }, { index: 2 }], total: {} }, created_at: "", updated_at: "" };
+  const saved = { id: "s", name: "T", inputs: { origin: request.origin, destination: { lat: 39, lon: -98, label: "X" }, extra_stops: [{ lat: 40, lon: -99, label: "N" }], overnight_flags: [true] }, plan: { kind: "multiday", request, days: [{ index: 1, plan: {} }, { index: 2, plan: {} }], total: {} }, created_at: "", updated_at: "" };
   const r = await open();
   act(() => r.current.loadSavedTrip(saved as unknown as SavedTrip));
   await waitFor(() => expect(r.current.multidaySnapshot).toBeTruthy());
