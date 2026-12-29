@@ -89,9 +89,10 @@ enum SavedTripLogic {
     }
 
     /// The inputs of a trip. The truck's own charge is left empty (a re-plan reads it live, as the web's does); a charge the person
-    /// typed is kept.
+    /// typed is kept. `departure_at` is on the phone's clock, as every version reads it; `departure_local` and `departure_tz` say the same
+    /// moment on the clock where the trip starts.
     static func inputs(origin: (lat: Double, lon: Double, label: String), destination: (lat: Double, lon: Double, label: String),
-                       stay: OvernightCandidates.Candidate?, startingSoc: Double?, departAt: Date?, timeZone: TimeZone = .current,
+                       stay: OvernightCandidates.Candidate?, startingSoc: Double?, departure: TripDeparture?, timeZone: TimeZone = .current,
                        target: Double = TripPlanLogic.arrivalTargetPercent) -> JSONValue {
         var o: [String: JSONValue] = [
             "origin": point(origin.lat, origin.lon, origin.label),
@@ -99,8 +100,12 @@ enum SavedTripLogic {
             "extra_stops": .array(stay.map { [point($0.lat, $0.lon, $0.name)] } ?? []),
             "target_soc": .string(String(Int(target.rounded()))),
             "starting_soc": .string(startingSoc.map { String(Int($0.rounded())) } ?? ""),
-            "departure_at": .string(departureText(departAt, timeZone: timeZone)),
+            "departure_at": .string(departureText(departure?.at, timeZone: timeZone)),
         ]
+        if let departure, let zone = departure.zone, let local = departure.local {
+            o["departure_local"] = .string(local)
+            o["departure_tz"] = .string(zone.identifier)
+        }
         if let stay {
             let kw = stay.l2Kw ?? 0
             o["overnight_flags"] = .array([.bool(true)])
@@ -133,6 +138,8 @@ enum SavedTripLogic {
         var stay: OvernightCandidates.Candidate?
         /// The arrival target it was planned with (the saved `target_soc`), when it has one.
         var target: Double?
+        /// When it was saved to leave; nil for "now".
+        var departure: TripDeparture?
     }
 
     static func restore(_ saved: SavedTrip) -> Restored? {
@@ -143,10 +150,21 @@ enum SavedTripLogic {
             if let day = trip.days.first(where: { $0.overnight != nil }), let la = day.end?.latitude, let lo = day.end?.longitude {
                 stay = .init(name: day.overnight?.name ?? day.end?.label ?? "Stay", lat: la, lon: lo, l2Kw: day.overnight?.l2Kw)
             }
-            return Restored(origin: o, destination: d, plan: first, multiday: trip, stay: stay, target: target(inputs))
+            return Restored(origin: o, destination: d, plan: first, multiday: trip, stay: stay, target: target(inputs), departure: departure(inputs))
         }
         guard let plan = blob.decoded(TripPlan.self), plan.best != nil else { return nil }
-        return Restored(origin: o, destination: d, plan: plan, multiday: nil, stay: nil, target: target(inputs))
+        return Restored(origin: o, destination: d, plan: plan, multiday: nil, stay: nil, target: target(inputs), departure: departure(inputs))
+    }
+
+    /// The saved departure. On the start's clock when it was saved with one (a picked time, so it keeps its reading if the zone's name is
+    /// missing and gets known later); a trip saved without that names a moment on the phone's clock.
+    static func departure(_ inputs: [String: JSONValue], phone: TimeZone = .current) -> TripDeparture? {
+        func text(_ k: String) -> String? { if case .string(let s)? = inputs[k], !s.isEmpty { return s } else { return nil } }
+        if let local = text("departure_local") {
+            let zone = TripPlanLogic.zone(text("departure_tz"))
+            if let at = TripDeparture.moment(local, in: zone ?? phone) { return TripDeparture(at: at, zone: zone, picked: true) }
+        }
+        return text("departure_at").flatMap { TripDeparture.moment($0, in: phone) }.map { TripDeparture(at: $0) }
     }
 
     /// The saved arrival target (a string like "20"), inside the server's range; nil when absent or unreadable.

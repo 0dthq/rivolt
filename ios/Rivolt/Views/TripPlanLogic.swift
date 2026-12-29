@@ -16,9 +16,12 @@ enum TripPlanLogic {
     /// "Arrive 3:20 PM" at the last waypoint, or nil when the plan has no times. The time is the destination's own clock (`timeZone`,
     /// the plan's `destination_tz`; the phone's when the plan names none), with the zone said ("MDT") when it is not the phone's.
     /// When the arrival is not on the day of departure it names the day: "Sat 2:45 AM", or "Oct 31, 2:45 AM" from a week out.
-    static func arrival(_ route: TripRoute, departure: Date? = nil, timeZone: TimeZone = .current, phoneZone: TimeZone = .current) -> String? {
+    /// The zone is said too when the start's clock (`startZone`) shows another time, as a day's line does.
+    static func arrival(_ route: TripRoute, departure: Date? = nil, timeZone: TimeZone = .current, phoneZone: TimeZone = .current,
+                        startZone: TimeZone? = nil) -> String? {
         guard let at = route.waypoints.last?.arrivalTimeUTC?.date else { return nil }
-        return when(at, since: departure ?? route.waypoints.first?.departureTimeUTC?.date, timeZone: timeZone, sinceZone: phoneZone, labelAgainst: phoneZone)
+        return when(at, since: departure ?? route.waypoints.first?.departureTimeUTC?.date, timeZone: timeZone, sinceZone: startZone ?? phoneZone, labelAgainst: phoneZone,
+                    named: startZone.map { $0.secondsFromGMT(for: at) != timeZone.secondsFromGMT(for: at) } ?? false)
     }
 
     /// A zone from a plan's IANA name; nil when it names none or an unknown one (the caller then keeps the phone's).
@@ -184,14 +187,14 @@ enum TripPlanLogic {
     }
 
     /// Two days, split at the stay the person picked. The charge and the truck are the server's to fill in.
-    static func multidayRequest(vehicleID: String?, startingSoc: Double?, packKwh: Double?, startAt: Date,
+    static func multidayRequest(vehicleID: String?, startingSoc: Double?, packKwh: Double?, startAt: Date, startLocal: String? = nil,
                                 origin: (lat: Double, lon: Double), destination: (lat: Double, lon: Double),
                                 stay: OvernightCandidates.Candidate, morningCharger: OvernightCandidates.FastCharger? = nil,
                                 timeZone: TimeZone = .current, target: Double = arrivalTargetPercent) -> TripMultidayRequest {
         // A stay with no charger of its own starts the next day at a fast charger, planned as that day's first stop.
         let morning = morningCharger.flatMap { c in c.lat.flatMap { la in c.lon.map { TripPoint(lat: la, lon: $0, label: c.name, entityId: c.entityId) } } }
         return TripMultidayRequest(
-            vehicleId: vehicleID, startingSoc: startingSoc, packKwh: packKwh, startAt: rfc3339(startAt), tz: timeZone.identifier,
+            vehicleId: vehicleID, startingSoc: startingSoc, packKwh: packKwh, startAt: rfc3339(startAt), startLocal: startLocal, tz: timeZone.identifier,
             targetArrivalSocPercent: target, origin: TripPoint(lat: origin.lat, lon: origin.lon),
             days: [
                 TripDayRequest(end: TripPoint(lat: stay.lat, lon: stay.lon, label: stay.name), targetArrivalSocPct: target,
@@ -205,11 +208,11 @@ enum TripPlanLogic {
     /// clock of `arriveZone` (the day's `end_tz`). When the two clocks differ both zones are named, the phone's too: "Leave 5:56 PM · arrive
     /// 5:40 PM PST" reads as an arrival before the start. When they agree, the zone is named only if it is not the phone's.
     static func dayLine(_ day: TripMultiday.Day, since: Date?, departZone: TimeZone = .current, arriveZone: TimeZone = .current,
-                        phoneZone: TimeZone = .current) -> String {
+                        phoneZone: TimeZone = .current, sinceZone: TimeZone? = nil) -> String {
         var parts: [String] = []
         let apart = day.departAt?.date != nil && day.arriveAt?.date.map { departZone.secondsFromGMT(for: $0) != arriveZone.secondsFromGMT(for: $0) } == true
         if let d = day.departAt?.date {
-            parts.append("Leave \(when(d, since: since, timeZone: departZone, sinceZone: phoneZone, labelAgainst: phoneZone, named: apart))")
+            parts.append("Leave \(when(d, since: since, timeZone: departZone, sinceZone: sinceZone ?? phoneZone, labelAgainst: phoneZone, named: apart))")
         }
         if let a = day.arriveAt?.date {
             parts.append("arrive \(when(a, since: day.departAt?.date, timeZone: arriveZone, sinceZone: departZone, labelAgainst: phoneZone, named: apart))")
@@ -379,12 +382,12 @@ enum TripPlanLogic {
 
     /// The request for a trip: the truck's charge only when the person set one, the departure only when it is not now.
     static func request(vehicleID: String?, origin: (lat: Double, lon: Double), destination: (lat: Double, lon: Double),
-                        startingSoc: Double?, departAt: Date?, packKwh: Double?, target: Double = arrivalTargetPercent,
+                        startingSoc: Double?, departAt: Date?, departLocal: String? = nil, packKwh: Double?, target: Double = arrivalTargetPercent,
                         vias: [PlanVia] = []) -> TripPlanRequest {
         // The person's own stops go between the two ends, as waypoints the route passes through.
         let between = vias.map { TripPlanWaypoint(latitude: $0.lat, longitude: $0.lon, waypointType: "waypoint", entityId: $0.entityID) }
         return TripPlanRequest(
-            vehicleId: vehicleID, startingSoc: startingSoc, originBearing: 0, departAt: departAt.map(rfc3339),
+            vehicleId: vehicleID, startingSoc: startingSoc, originBearing: 0, departAt: departAt.map(rfc3339), departLocal: departLocal,
             waypoints: [TripPlanWaypoint(latitude: origin.lat, longitude: origin.lon, waypointType: "origin")] + between
                 + [TripPlanWaypoint(latitude: destination.lat, longitude: destination.lon, waypointType: "destination")],
             targetArrivalSocPercent: target, packKwh: packKwh)

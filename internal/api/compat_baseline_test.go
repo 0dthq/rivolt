@@ -94,9 +94,12 @@ func requestFixtureTargets() map[string]any {
 			Metric bool `json:"metric"`
 			Exact  bool `json:"exact"`
 		}{},
-		"statement_email_put.json":   &statementSettingsPut{},
-		"trip_multiday_request.json": &tripPlanMultidayRequest{},
-		"trip_plan_request.json":     &tripPlanRequest{},
+		"statement_email_put.json":         &statementSettingsPut{},
+		"trip_multiday_request.json":       &tripPlanMultidayRequest{},
+		"trip_plan_request.json":           &tripPlanRequest{},
+		"trip_plan_request_local.json":     &tripPlanRequest{},
+		"trip_multiday_request_local.json": &tripPlanMultidayRequest{},
+		"trip_zones_request.json":          &tripZonesRequest{},
 	}
 }
 

@@ -63,12 +63,14 @@ func departureOf(wall, moment string, start tripmultiday.Waypoint) (time.Time, e
 	return tripmultiday.ClockTime(read, loc), nil
 }
 
+type tripZonesRequest struct {
+	Points []tripPoint `json:"points"`
+}
+
 // handleTripZones names the zone at each point, "" where there is none, so the planner can say whose clock a time is on before there is
 // a plan. Computed from the request alone: nothing is stored, logged or sent on.
 func handleTripZones(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Points []tripPoint `json:"points"`
-	}
+	var req tripZonesRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
 		badRequest(w, "invalid body")
 		return

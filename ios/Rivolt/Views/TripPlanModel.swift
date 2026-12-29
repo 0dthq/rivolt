@@ -57,6 +57,7 @@ protocol TripSource: Sendable {
     func truckPosition(id: String) async throws -> TruckPosition
     func planStart(id: String) async throws -> PlanStart
     func planMultiday(_ body: TripMultidayRequest) async throws -> TripMultiday
+    func tripZones(_ body: TripZonesRequest) async throws -> TripZones
     func overnightCandidates(_ body: OvernightCandidatesRequest) async throws -> OvernightCandidates
 }
 
@@ -85,7 +86,12 @@ final class TripPlanModel {
     var arrivalTarget = TripPlanLogic.arrivalTargetPercent
     /// The target the plan on screen was made with, so its warning matches what was asked even if the control moves after.
     private(set) var plannedTarget = TripPlanLogic.arrivalTargetPercent
-    var departAt = Date().addingTimeInterval(3600)
+    /// When to leave, on the start's clock once its zone is known.
+    private(set) var departure = TripDeparture(at: Date().addingTimeInterval(3600))
+    /// The start `departure.zone` was found for (`startID`); nil before any answer.
+    private var zoneFor: String?
+    /// The zones found, by place; "" where the server names none.
+    private var zones: [String: String] = [:]
 
     private(set) var vehicleID: String?
     private(set) var vehicleName: String?
@@ -195,9 +201,10 @@ final class TripPlanModel {
         let ordered = keepOrder || customOrder ? next : TripPlanLogic.orderedVias(next, along: roadLine)
         pendingVias = ordered
         defer { updating = false; pendingVias = nil }
+        let leave = plannedDeparture.flatMap { $0.at > Date() ? $0 : nil }
         let body = TripPlanLogic.request(
             vehicleID: vehicleID, origin: start, destination: (destination.latitude, destination.longitude),
-            startingSoc: useTruckCharge ? nil : startingSoc, departAt: lastLeave > Date() ? lastLeave : nil, packKwh: packKwh, target: plannedTarget, vias: ordered)
+            startingSoc: useTruckCharge ? nil : startingSoc, departAt: leave?.at, departLocal: leave?.local, packKwh: packKwh, target: plannedTarget, vias: ordered)
         do {
             let answer = try await TripPlanLogic.retryOnceAfterReconnect { try await source.planTrip(body) }
             guard answer.best != nil else { updateProblem = "The planner found no route with that stop. The route is unchanged."; return }
@@ -212,6 +219,61 @@ final class TripPlanModel {
             if Task.isCancelled { return }
             updateProblem = "That stop couldn't be planned: \(TripPlanLogic.failure(error)) The route is unchanged."
         }
+    }
+
+    // MARK: Whose clock the departure is on
+
+    /// Which start the form has: the place picked, or the truck.
+    private var startID: String { origin.map { Self.pointID(($0.latitude, $0.longitude)) } ?? "truck" }
+    private static func pointID(_ p: (lat: Double, lon: Double)) -> String { "\(p.lat),\(p.lon)" }
+    private var startPoint: (lat: Double, lon: Double)? { origin.map { ($0.latitude, $0.longitude) } ?? truckStart.map { ($0.lat, $0.lon) } }
+    /// Changes when the form's start does: the form looks the zone up again then.
+    var startKey: String { "\(startID)|\(startPoint.map(Self.pointID) ?? "")" }
+
+    /// The person set the date or the time.
+    func pickDeparture(_ at: Date) {
+        departure.at = at
+        departure.picked = true
+    }
+
+    /// "start's time (MST)" beside the departure; nil on the phone's own clock, and while the zone is not known.
+    var departureClockNote: String? { zoneFor == startID ? departure.clockNote() : nil }
+
+    /// The zone at a place, asked once per place; nil when it isn't known (no answer, or a place with none).
+    private func zone(at p: (lat: Double, lon: Double), source: some TripSource) async -> TimeZone? {
+        let id = Self.pointID(p)
+        if zones[id] == nil, let name = try? await source.tripZones(TripZonesRequest(points: [TripPoint(lat: p.lat, lon: p.lon)])).zones.first { zones[id] = name }
+        return TripPlanLogic.zone(zones[id])
+    }
+
+    /// The form's start changed: its departure goes on the clock there, or back on the phone's when that isn't known.
+    func lookUpStartZone(source: some TripSource) async {
+        let key = startKey
+        let found: TimeZone? = if let p = startPoint { await zone(at: p, source: source) } else { nil }
+        guard key == startKey, !Task.isCancelled else { return }
+        // The truck moved a little and the lookup failed: the clock it is on stands.
+        if found == nil, zoneFor == startID, departure.zone != nil { return }
+        departure = departure.on(found)
+        zoneFor = startID
+    }
+
+    /// The plan names its start's zone: kept, and when the departure went out as a moment, that moment is now on the start's clock.
+    private func learnZone(_ name: String?, at p: (lat: Double, lon: Double), from: String) {
+        guard let zone = TripPlanLogic.zone(name) else { return }
+        zones[Self.pointID(p)] = name
+        if plannedDeparture?.zone == nil { plannedDeparture?.zone = zone }
+        if startID == from, departure.zone == nil { departure = departure.on(zone); zoneFor = from }
+    }
+
+    /// A saved trip's departure: planned and saved again as it is, and in the form when it is still to come.
+    private func openDeparture(_ d: TripDeparture?, at p: PlaceMatch) {
+        plannedDeparture = d
+        let ahead = d.flatMap { $0.at > Date() ? $0 : nil }
+        lastLeave = ahead?.at ?? Date()
+        leaveNow = ahead == nil
+        departure = ahead ?? TripDeparture(at: Date().addingTimeInterval(3600))
+        if let zone = departure.zone { zones[Self.pointID((p.latitude, p.longitude))] = zone.identifier }
+        zoneFor = departure.zone == nil ? nil : startID
     }
 
     // MARK: What-if preview of adding a stop
@@ -464,6 +526,8 @@ final class TripPlanModel {
     /// The stay the two-day version was planned around.
     private(set) var chosenStay: OvernightCandidates.Candidate?
     private var lastLeave = Date()
+    /// The departure the plan on screen was made for, and what a save keeps; nil for "now".
+    private(set) var plannedDeparture: TripDeparture?
 
     var plan: TripPlan? { if case .planned(let p) = state { return p } else { return nil } }
 
@@ -558,6 +622,9 @@ final class TripPlanModel {
         vias = []
         customOrder = false
         updateProblem = nil
+        // The day and time shown at the tap are the ones planned, whatever the form does meanwhile.
+        let tapped = leaveNow ? nil : departure
+        let from = startID
         let start: (lat: Double, lon: Double)
         if let origin {
             start = (origin.latitude, origin.longitude)
@@ -570,13 +637,23 @@ final class TripPlanModel {
             start = (s.lat, s.lon)
         }
         lastStart = start
-        lastLeave = leaveNow ? Date() : departAt
+        plannedDeparture = nil
+        if let tapped {
+            let zone = await zone(at: start, source: source) ?? (zoneFor == from ? tapped.zone : nil)
+            var leave = tapped.on(zone)
+            // Sent as a moment: a zone known later says whose clock it is on and does not move it.
+            if zone == nil { leave.picked = false }
+            plannedDeparture = leave
+            if startID == from, departure == tapped { departure = leave; zoneFor = from }
+        }
+        lastLeave = plannedDeparture?.at ?? Date()
         plannedTarget = arrivalTarget
         let body = TripPlanLogic.request(
             vehicleID: vehicleID, origin: start, destination: (destination.latitude, destination.longitude),
-            startingSoc: useTruckCharge ? nil : startingSoc, departAt: leaveNow ? nil : departAt, packKwh: packKwh, target: plannedTarget)
+            startingSoc: useTruckCharge ? nil : startingSoc, departAt: plannedDeparture?.at, departLocal: plannedDeparture?.local, packKwh: packKwh, target: plannedTarget)
         do {
             let plan = try await TripPlanLogic.retryOnceAfterReconnect { try await source.planTrip(body) }
+            learnZone(plan.startTz, at: start, from: from)
             state = plan.best == nil ? .failed("The planner found no route for that trip.") : .planned(plan)
         } catch {
             if Task.isCancelled { state = .idle; return }
@@ -619,6 +696,7 @@ final class TripPlanModel {
         chosenStay = stay
         let body = TripPlanLogic.multidayRequest(
             vehicleID: vehicleID, startingSoc: useTruckCharge ? nil : startingSoc, packKwh: packKwh, startAt: lastLeave,
+            startLocal: plannedDeparture?.at == lastLeave ? plannedDeparture?.local : nil,
             origin: start, destination: (destination.latitude, destination.longitude), stay: stay, morningCharger: morning,
             target: plannedTarget)
         do {
@@ -642,6 +720,7 @@ final class TripPlanModel {
         focusedStop = nil
         chosenStay = r.stay
         if let t = r.target { arrivalTarget = TripPlanLogic.clampedTarget(t); plannedTarget = t }
+        openDeparture(r.departure, at: r.origin)
         state = .planned(r.plan)
         night = r.multiday.map { .planned($0) } ?? .none
     }
@@ -652,7 +731,7 @@ final class TripPlanModel {
         let from = origin?.line ?? "Where the truck was"
         return SavedTripLogic.inputs(
             origin: (start.lat, start.lon, from), destination: (destination.latitude, destination.longitude, destination.line),
-            stay: planned2Days ? chosenStay : nil, startingSoc: useTruckCharge ? nil : startingSoc, departAt: leaveNow ? nil : departAt,
+            stay: planned2Days ? chosenStay : nil, startingSoc: useTruckCharge ? nil : startingSoc, departure: plannedDeparture,
             target: plannedTarget)
     }
 

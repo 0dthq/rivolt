@@ -173,6 +173,7 @@ final class FixtureURLProtocol: URLProtocol {
             }
             // The stays near where a day's driving runs out, and the two days with a night at one (not spelled as paths: see startLoading).
             if method == "POST", path.hasSuffix("/trips/overnight-candidates") { return "trip_overnight_candidates" }
+            if method == "POST", path.hasSuffix("/trips/zones") { return ProcessInfo.processInfo.arguments.contains("-uitest-start-clock") ? "trip_zones" : nil }
             if method == "POST", path.hasSuffix("/trips/plan-multiday") { return "trip_plan_multiday_apart" }
             if method == "GET", path.hasPrefix("/api/drives/rt-leg-"), ProcessInfo.processInfo.arguments.contains("-uitest-round-trip") { return "drive_" + path.dropFirst("/api/drives/".count) }
             // The share sheet's map toggle (design-preview key share_map) needs a trimmed route for the drive.

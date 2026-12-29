@@ -27,11 +27,13 @@ struct TripPlan: Decodable, Equatable {
     var elevationProfile: ElevationProfile? = nil
     /// The destination's IANA zone ("America/Denver"); absent when the coordinates name none, and on plans from before it existed.
     var destinationTz: String?
+    /// The start's IANA zone, the clock the trip leaves on; absent like `destinationTz`.
+    var startTz: String?
     /// The answer exactly as it came, for saving it back as the web does.
     var raw: JSONValue?
 
     enum CodingKeys: String, CodingKey {
-        case destinationTz, weatherAdjustment, elevationProfile, status = "Status", chargeStationsAvailable = "ChargeStationsAvailable", soCBelowLimit = "SoCBelowLimit", routes = "Routes", costs
+        case startTz, destinationTz, weatherAdjustment, elevationProfile, status = "Status", chargeStationsAvailable = "ChargeStationsAvailable", soCBelowLimit = "SoCBelowLimit", routes = "Routes", costs
     }
 
     init(from decoder: Decoder) throws {
@@ -42,6 +44,7 @@ struct TripPlan: Decodable, Equatable {
         routes = (try? c.decode([TripRoute].self, forKey: .routes)) ?? []
         costs = try? c.decode([TripCost].self, forKey: .costs)
         destinationTz = try? c.decode(String.self, forKey: .destinationTz)
+        startTz = try? c.decode(String.self, forKey: .startTz)
         weatherAdjustment = try? c.decode(TripWeatherAdjustment.self, forKey: .weatherAdjustment)
         elevationProfile = try? c.decode(ElevationProfile.self, forKey: .elevationProfile)
         raw = try? JSONValue(from: decoder)
@@ -238,6 +241,8 @@ struct TripMultiday: Decodable, Equatable {
         var overnightBackup: OvernightBackup?
         /// The day's fast-charging cost estimate, with a price per stop.
         var costs: [TripCost]?
+        /// The IANA zone where this day starts; absent on plans from before it existed.
+        var startTz: String?
         /// The IANA zone where this day ends.
         var endTz: String?
         /// The day's weather: the server puts it beside the day's plan, not in it.
@@ -360,6 +365,8 @@ struct TripPlanRequest: Encodable, Equatable {
     var originBearing: Double = 0
     /// RFC 3339: when the trip leaves; omitted, now.
     var departAt: String?
+    /// The same departure as the clock at the start shows it ("2027-01-20T08:00"); the server reads it there and it wins. Omitted while the zone isn't known.
+    var departLocal: String? = nil
     var waypoints: [TripPlanWaypoint]
     /// The charge to arrive with, percent.
     var targetArrivalSocPercent: Double?
@@ -420,12 +427,23 @@ struct TripMultidayRequest: Encodable, Equatable {
     var packKwh: Double?
     /// RFC 3339.
     var startAt: String
+    /// `startAt` as the clock at the start shows it, as `departLocal` on a one-day request.
+    var startLocal: String? = nil
     /// The phone's zone, which the "until" times and the day boundaries are read in.
     var tz: String
     var targetArrivalSocPercent: Double?
     var origin: TripPoint
     var days: [TripDayRequest]
     var maxOvernightSocPct: Double?
+}
+
+/// `POST /api/trips/zones`: the IANA zone at each point, "" where there is none.
+struct TripZonesRequest: Encodable, Equatable {
+    var points: [TripPoint]
+}
+
+struct TripZones: Decodable, Equatable {
+    var zones: [String]
 }
 
 /// `POST /api/trips/overnight-candidates`: stays near where a day's driving budget runs out.

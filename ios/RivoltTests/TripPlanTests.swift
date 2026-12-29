@@ -51,6 +51,7 @@ private final class FakeTrips: TripSource, @unchecked Sendable {
         if let stayError { throw stayError }
         return stays
     }
+    func tripZones(_ body: TripZonesRequest) async throws -> TripZones { TripZones(zones: [""]) }
     func planMultiday(_ body: TripMultidayRequest) async throws -> TripMultiday {
         dayRequests.append(body)
         return days ?? TripMultiday()

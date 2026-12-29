@@ -1,0 +1,17 @@
+{
+  "depart_at" : "2027-01-12T15:00:00Z",
+  "depart_local" : "2027-01-12T08:00",
+  "origin_bearing" : 0,
+  "waypoints" : [
+    {
+      "latitude" : 40,
+      "longitude" : -105,
+      "waypoint_type" : "origin"
+    },
+    {
+      "latitude" : 41,
+      "longitude" : -88,
+      "waypoint_type" : "destination"
+    }
+  ]
+}

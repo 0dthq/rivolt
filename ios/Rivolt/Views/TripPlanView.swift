@@ -137,6 +137,7 @@ struct PlannerGatedCard: View {
 }
 
 struct TripPlanForm: View {
+    @Environment(AppState.self) private var state
     @Environment(\.dynamicTypeSize) private var typeSize
     @Bindable var model: TripPlanModel
     let onPick: (TripPlanView.Picking) -> Void
@@ -169,8 +170,14 @@ struct TripPlanForm: View {
             Toggle(isOn: $model.leaveNow) { Text("Leave now").themeText(.value, color: Theme.textPrimary) }
                 .tint(Theme.accent).frame(minHeight: 44)
             if !model.leaveNow {
-                DatePicker("Leave at", selection: $model.departAt, in: Date()..., displayedComponents: [.date, .hourAndMinute])
-                    .themeText(.value, color: Theme.textPrimary).frame(minHeight: 44)
+                DatePicker(selection: Binding(get: { model.departure.at }, set: { model.pickDeparture($0) }), in: Date()..., displayedComponents: [.date, .hourAndMinute]) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Leave at").themeText(.value, color: Theme.textPrimary)
+                        if let note = model.departureClockNote { Text(note).themeText(.subline, color: Theme.textSecondary).accessibilityIdentifier("leave-at-clock") }
+                    }
+                }
+                .environment(\.timeZone, model.departure.zone ?? .current)
+                .frame(minHeight: 44)
             }
             Button(action: onPlan) {
                 Text(model.state == .planning ? "Planning…" : "Plan the trip").frame(maxWidth: .infinity)
@@ -179,6 +186,7 @@ struct TripPlanForm: View {
             .disabled(!model.canPlan)
             .accessibilityHint("Asks Rivian's planner for the route and the charging stops")
         }
+        .task(id: model.startKey) { await model.lookUpStartZone(source: state.client) }
     }
 
     private func placeRow(label: String, value: String, action: @escaping () -> Void, clear: (() -> Void)?, placeholder: Bool = false) -> some View {
@@ -228,7 +236,7 @@ struct TripPlanResult: View {
             if showsMap { PlanMap(content: .route(.init(route: route)), focus: model.focusedStop, onStop: { model.focusedStop = $0 }, cursorShare: model.elevationCursor, onCursorShare: PlanElevation.shown(plan.elevationProfile, designPreview: state.designPreview) == nil ? nil : { model.elevationCursor = $0 }, along: model.chargers, onLine: { line, _ in model.roadLine = line }) }
             if showsMap, !state.isDemo { AlongToggle(model: model) }
             ThemeSection(title: "The plan") {
-                if let arrive = TripPlanLogic.arrival(route, timeZone: TripPlanLogic.zone(plan.destinationTz) ?? .current) {
+                if let arrive = TripPlanLogic.arrival(route, timeZone: TripPlanLogic.zone(plan.destinationTz) ?? .current, startZone: TripPlanLogic.zone(plan.startTz)) {
                     Text("Arrive \(arrive)").themeText(.title, color: Theme.textPrimary)
                 }
                 Text(TripPlanLogic.summary(route, metric: metric)).themeText(.value, color: Theme.textBody)
@@ -431,7 +439,8 @@ struct MultidaySections: View {
                 let previous = trip.days.first { $0.index == day.index - 1 }
                 let line = TripPlanLogic.dayLine(
                     day, since: trip.days.first?.departAt?.date,
-                    departZone: TripPlanLogic.zone(previous?.endTz) ?? .current, arriveZone: TripPlanLogic.zone(day.endTz) ?? .current)
+                    departZone: TripPlanLogic.zone(day.startTz ?? previous?.endTz) ?? .current, arriveZone: TripPlanLogic.zone(day.endTz) ?? .current,
+                    sinceZone: TripPlanLogic.zone(trip.days.first?.startTz))
                 if !line.isEmpty { Text(line).themeText(.title, color: Theme.textPrimary).fixedSize(horizontal: false, vertical: true) }
                 if let first = TripPlanLogic.backupFirstLine(day, after: previous) {
                     Text(first).themeText(.value, color: Theme.estimate).fixedSize(horizontal: false, vertical: true)
