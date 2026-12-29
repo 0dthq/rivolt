@@ -114,7 +114,7 @@ for (const days of [1, 3] as const) for (const made of ["just made", "opened fro
     net.answer = "fail";
     const before = net.asked;
     await go(page).click();
-    await expect(reason(page)).toContainText("Rivian's planner isn't answering right now.");
+    await expect(reason(page)).toContainText("The planner isn't answering right now.");
     expect(net.asked).toBeGreaterThan(before);
     await whole();
     await inView(page, "[data-plan-submit-error]");
