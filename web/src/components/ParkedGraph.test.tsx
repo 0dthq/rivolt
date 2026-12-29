@@ -12,7 +12,7 @@ const series = (since: string) => ({ version: 1, from: pts[0].t, to: pts[4].t, p
 function setup() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
-  return renderHook(({ id, on, km }: { id: string; on: boolean; km?: number }) => useParkedSeries(id, on, km), { wrapper, initialProps: { id: "a", on: true, km: 100 } as { id: string; on: boolean; km?: number } });
+  return renderHook(({ id, on, km, soc }: { id: string; on: boolean; km?: number; soc?: number }) => useParkedSeries(id, on, km, soc), { wrapper, initialProps: { id: "a", on: true, km: 100 } as { id: string; on: boolean; km?: number; soc?: number } });
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -46,6 +46,15 @@ describe("useParkedSeries: the chip waits for an answer asked for after it was e
     await act(async () => fail(new Error("down")));
     await waitFor(() => expect(h.result.current.pending).toBe(false));
     expect(h.result.current.series).toBeNull();
+  });
+
+  it("drops the saved series from before a charge where the truck stands", async () => {
+    vi.spyOn(backend, "vehicleParkedSeries").mockResolvedValueOnce(series("2026-11-20T01:00:00Z")).mockImplementationOnce(() => new Promise(() => {}));
+    const h = setup();
+    await waitFor(() => expect(h.result.current.series).not.toBeNull());
+    h.rerender({ id: "a", on: false, km: 100 });
+    h.rerender({ id: "a", on: true, km: 100, soc: 99 });
+    expect(h.result.current).toMatchObject({ series: null, pending: true });
   });
 
   it("asks again when a truck is switched back to within the app's 30 s fresh window", async () => {

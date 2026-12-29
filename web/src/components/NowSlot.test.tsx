@@ -3,6 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach } from "vitest";
 import NowSlot, { pickFix, slotAvailable, slotShown, slotView, slotStats, weatherView, type SlotInput } from "./NowSlot";
 import type { NowView } from "../lib/nowState";
+import { shapeView } from "../lib/nowState";
 
 const charging = { kind: "charging", powerKw: 7.4, etaHours: 1.2, etaSource: "truck", limitPct: 80, energyKwh: 18.24, chargeFlavor: "home_l2", speedMph: null } as unknown as NowView;
 const driving = { kind: "driving", speedMph: 62, powerKw: null } as unknown as NowView;
@@ -107,8 +108,8 @@ describe("NowSlot", () => {
     expect(km[2].v).toBe("4.7 km/kWh");
     expect(slotStats(base(driving))).toEqual([]);
   });
-  it("has no slot without the big figure or in other states", () => {
-    expect(slotAvailable({ kind: "charging", powerKw: null } as unknown as NowView)).toBe(false);
+  it("has a slot for a charge before the power is known, and none for a parked truck without a fix", () => {
+    expect(slotAvailable({ kind: "charging", powerKw: null } as unknown as NowView)).toBe(true);
     expect(slotAvailable({ kind: "parked" } as unknown as NowView)).toBe(false);
     expect(slotAvailable(charging)).toBe(true);
   });
@@ -142,27 +143,17 @@ describe("parked slot weather", () => {
     expect(pickFix({ lat: 9, lon: 8 }, 1, 2, last)).toEqual({ lat: 9, lon: 8 });
     expect(pickFix(undefined, 0, 0, null)).toBeNull();
   });
-  it("a sleeping truck keeps its slot past the stale and offline limits; an offline truck that is not asleep keeps the picture", () => {
+  it("how old the reading is never takes the slot away: what the truck was doing decides", () => {
     const fix = { lat: 1, lon: 2 };
-    const asleep = (extra: object) => ({ kind: "asleep", sleeping: true, stale: false, ...extra }) as unknown as NowView;
-    expect(slotShown(asleep({}), fix)).toBe(true);
-    // about 31 min: stale
-    expect(slotShown(asleep({ stale: true, ageSec: 31 * 60 }), fix)).toBe(true);
-    // about 3 h: the view reads offline, but the newest frame says asleep
     const long = { kind: "offline", sleeping: true, stale: false, ageSec: 3 * 3600 } as unknown as NowView;
-    expect(slotShown(long, fix)).toBe(true);
     expect(slotView(long).kind).toBe("asleep");
+    expect(slotShown(long, fix)).toBe(true);
     expect(slotShown(long, null)).toBe(false);
-    // plugged in and asleep, stale
-    expect(slotShown({ kind: "plugged", sleeping: true, stale: true } as unknown as NowView, fix)).toBe(true);
-    // not asleep: stale or offline hides it, as before
-    expect(slotShown({ kind: "offline", sleeping: false, stale: false } as unknown as NowView, fix)).toBe(false);
-    expect(slotShown({ kind: "parked", sleeping: false, stale: true } as unknown as NowView, fix)).toBe(false);
-    expect(slotShown({ kind: "plugged", sleeping: false, stale: true } as unknown as NowView, fix)).toBe(false);
-    // charging and driving are unchanged
-    expect(slotShown({ ...charging, stale: true } as unknown as NowView, fix)).toBe(false);
-    expect(slotShown({ ...driving, kind: "offline", stale: false } as unknown as NowView, fix)).toBe(false);
-    expect(slotShown({ ...charging, stale: false } as unknown as NowView, null)).toBe(true);
+    for (const v of [{ ...charging, stale: true }, { ...driving, stale: true }, { kind: "parked", sleeping: false, stale: true }]) expect(slotShown(v as unknown as NowView, fix)).toBe(true);
+    const gone = shapeView({ ...driving, kind: "offline", last: "driving", stale: false } as unknown as NowView);
+    expect(gone).toMatchObject({ kind: "driving", stale: true, speedMph: null });
+    expect(slotShown(gone, fix)).toBe(true);
+    expect(shapeView({ ...charging, stale: true } as unknown as NowView)).toMatchObject({ kind: "charging", powerKw: null, etaHours: null });
   });
   it("without a fix nothing renders", () => {
     const { container } = render(<NowSlot {...base({ kind: "parked" } as unknown as NowView)} />);

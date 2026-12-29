@@ -123,7 +123,7 @@ function PackRow({ nowMs, sinceMs, tempUnit }: { nowMs: number; sinceMs: number 
   );
 }
 
-export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = "c" }: { nowMs: number; nowPct: number; targetPct: number | null; etaHours: number | null; tempUnit?: TemperatureUnit }) {
+export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = "c", old = false }: { nowMs: number; nowPct: number; targetPct: number | null; etaHours: number | null; tempUnit?: TemperatureUnit; old?: boolean }) {
   const series = useContext(SeriesContext);
   const { open, soc, startPct } = series ?? { open: undefined, soc: [], startPct: null };
   const [ref, { w, h }] = useBox();
@@ -147,7 +147,7 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
   const target = targetPct != null && targetPct > nowPct ? targetPct : null;
   // The estimate ends at the card's own finish time (chargeFinishMs: the shown whole minutes from now, never from the last stored sample).
   const endX = target != null && etaHours != null && etaHours > 0 ? chargeFinishMs(etaHours, nowMs) : null;
-  const pulse = chargePulseState(pulseKey, series?.power[series.power.length - 1]?.y ?? null, false) === "charging";
+  const pulse = chargePulseState(pulseKey, series?.power[series.power.length - 1]?.y ?? null, false) === "charging" && !old;
   // The two numbers the graph shows are the first stored reading and the card's own battery figure (the ring), so the change is exactly their difference.
   const startShown = Math.round(startPct ?? first.y);
   const nowShown = Math.round(nowPct);
@@ -239,7 +239,7 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
             </text>
             {labelNow && (
               <text x={lx} y={h - 6} textAnchor="middle" className="fill-neutral-500 text-xs">
-                now
+                {old ? clock(last.x) : "now"}
               </text>
             )}
           </svg>

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { backend, DETAIL_SAMPLE_LIMIT, type Sample } from "../lib/api";
 import { clock } from "../lib/nowState";
@@ -76,7 +76,17 @@ export function useDriveSeriesState(vehicleId: string, enabled: boolean, started
 // Where the truck's own navigation is taking it (the endpoint's own answer: a 404 is off and nothing is shown, a 204 no trip). Read while the
 // drive is on screen and nothing is kept after. `known` is false until it has answered, and when the read is off or failed: the card then
 // says nothing about a destination.
-export function useDriveDestination(vehicleId: string, enabled: boolean): { destination: LiveDestination | null; known: boolean } {
+// Whether the truck had a destination at the last answer (only that, never the place): the next visit keeps the way line's room.
+const HAD_KEY = "rivolt.now.hadDestination.";
+const hadDestination = (id: string) => {
+  try {
+    return localStorage.getItem(HAD_KEY + id) === "1";
+  } catch {
+    return false;
+  }
+};
+
+export function useDriveDestination(vehicleId: string, enabled: boolean): { destination: LiveDestination | null; known: boolean; expected: boolean } {
   const q = useQuery<LiveDestination | null | "off">({
     queryKey: ["live-destination", vehicleId],
     enabled,
@@ -88,7 +98,16 @@ export function useDriveDestination(vehicleId: string, enabled: boolean): { dest
     gcTime: 0,
   });
   const answered = enabled && q.data !== undefined && q.data !== "off";
-  return { destination: answered && q.data ? (q.data as LiveDestination) : null, known: answered };
+  const has = answered ? !!q.data : null;
+  useEffect(() => {
+    if (has == null) return;
+    try {
+      localStorage.setItem(HAD_KEY + vehicleId, has ? "1" : "0");
+    } catch {
+      /* a full or blocked storage only costs the kept room */
+    }
+  }, [has, vehicleId]);
+  return { destination: answered && q.data ? (q.data as LiveDestination) : null, known: answered, expected: enabled && q.data === undefined && !q.isError && hadDestination(vehicleId) };
 }
 
 // The way to the truck's destination, by the clock: driven part solid to where the truck is, the rest dotted to a ring at the end.
@@ -124,7 +143,7 @@ export function legendNote(gear: string | undefined, mode: string | undefined): 
   return parts.length ? parts.join(" · ") : null;
 }
 
-export function DriveGraph({ series, startedMs, nowMs, unit, nowPct, note = null, startNamed = false }: { series: DriveSeries | null; startedMs: number; nowMs: number; unit: "mi" | "km"; nowPct: number | null; note?: string | null; startNamed?: boolean }) {
+export function DriveGraph({ series, startedMs, nowMs, unit, nowPct, note = null, startNamed = false, old = false }: { series: DriveSeries | null; startedMs: number; nowMs: number; unit: "mi" | "km"; nowPct: number | null; note?: string | null; startNamed?: boolean; old?: boolean }) {
   const [ref, { w, h }] = useBox();
   const ink = useSoftInk();
   const id = useSoftId();
@@ -185,7 +204,7 @@ export function DriveGraph({ series, startedMs, nowMs, unit, nowPct, note = null
             height={h}
             viewBox={`0 0 ${w} ${h}`}
             role="img"
-            aria-label={`Speed since ${clock(first.x)}, ${nowSpeed} ${speedUnit} now, top ${Math.round(peak)} ${speedUnit}${used != null && used > 0 ? `, battery down ${used} percent` : ""}`}
+            aria-label={`Speed since ${clock(first.x)}, ${nowSpeed} ${speedUnit} ${old ? `at ${clock(last.x)}` : "now"}, top ${Math.round(peak)} ${speedUnit}${used != null && used > 0 ? `, battery down ${used} percent` : ""}`}
             className="block overflow-visible"
           >
             <SoftDefs id={id} ink={ink} />
@@ -213,7 +232,7 @@ export function DriveGraph({ series, startedMs, nowMs, unit, nowPct, note = null
             </text>
             {lx - PAD.l > 170 && (
               <text x={lx} y={h - 6} textAnchor="middle" className="fill-neutral-500 text-xs">
-                now
+                {old ? clock(last.x) : "now"}
               </text>
             )}
           </svg>

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { e2eNow } from "./clock";
 import { stubApi } from "./stub";
 
 // The Now card of a charging truck: the finish time first, the power on a row of its own, then the open charge so far (the battery, a dotted
@@ -160,10 +161,28 @@ test("a charge just started says it is collecting, with no graph @webkit", async
   await expect(page.getByTestId("now-charge-graph-pack")).toContainText(/^–\s*Battery temperature$/);
 });
 
-test("a paused charge (no power) leaves the card without a slot, so no graph @webkit", async ({ page }) => {
-  await open(page, CASES.paused, true, false);
-  await expect(page.getByTestId("now-charge-graph")).toHaveCount(0);
+test("a paused charge (no power) keeps the layout and draws the graph @webkit", async ({ page }) => {
+  await open(page, CASES.paused);
+  await expect(page.getByTestId("now-charge-graph")).toBeVisible();
 });
+
+// How old the reading is never changes the layout: it says how old, and drops what claims "now".
+for (const [name, min] of [["stale", 5], ["offline", 60]] as const) {
+  test(`a ${name} charge keeps the new card, says how old it is and no power or finish time @webkit`, async ({ page }) => {
+    await stubApi(page, { scenario: "charging", nowEndpoint: true, chargeCase: CASES.ac });
+    await page.clock.setFixedTime(e2eNow() + min * 60_000);
+    await page.goto("/");
+    await expect(page.getByTestId("now-pill")).toContainText(/Last seen .* ago/);
+    await expect(page.getByTestId("now-answer")).toContainText("Range");
+    await expect(page.getByTestId("now-answer")).not.toContainText("Reaches");
+    await expect(page.getByTestId("now-charge-graph")).toBeVisible();
+    await expect(page.getByTestId("now-charge-graph")).not.toContainText("now");
+    await expect(page.getByTestId("now-charge-graph-estimate-line")).toHaveCount(0);
+    await expect(page.getByTestId("now-slot-big")).not.toContainText(/\d/);
+    await expect(page.getByTestId("now-slot-added")).toBeVisible();
+    await expect(page.getByTestId("now-slot-rate")).toHaveCount(0);
+  });
+}
 
 test("it reads the stored samples at the card's pace, never /api/vehicles @webkit", async ({ page }) => {
   const seen: string[] = [];

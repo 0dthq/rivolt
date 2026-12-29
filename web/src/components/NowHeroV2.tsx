@@ -25,6 +25,8 @@ export function nowChip(
 ): string {
   if (v.kind === "asleep" && asleepSinceMs != null)
     return `Asleep · since ${clock(asleepSinceMs)}`;
+  // An old charge or drive says how old it is, where its state stood.
+  if (v.stale && (v.kind === "charging" || v.kind === "driving")) return pillText;
   if (v.kind === "charging") return charger ? `Charging · ${charger}` : "Charging";
   if (v.kind === "driving")
     return v.speedMph != null
@@ -60,6 +62,7 @@ function LiveLink({ pulse }: { pulse: boolean }) {
 
 export default function NowHeroV2({
   view,
+  idle = false,
   vehicleID,
   chip,
   pillTone,
@@ -86,6 +89,8 @@ export default function NowHeroV2({
   holdHeight = null,
   holdPending = false,
 }: {
+  // The truck has not been heard from (the view itself keeps the shape of what it was doing).
+  idle?: boolean;
   view: NowView;
   vehicleID: string;
   chip: string;
@@ -132,7 +137,7 @@ export default function NowHeroV2({
   const dist = (mi: number) =>
     `${Math.round(distanceUnit === "km" ? mi * 1.609344 : mi)} ${distanceUnit}`;
   const amb = useAmbientTemp();
-  const offline = view.kind === "offline";
+  const offline = idle || view.kind === "offline";
   const charging = view.kind === "charging";
   const cold = useColdRange(
     vehicleID,
@@ -278,13 +283,13 @@ export default function NowHeroV2({
         data-now-tidy="true"
         data-now-soft="true"
         data-ui-hero="true"
-        data-live={charging ? "charging" : driving ? "driving" : undefined}
+        data-live={!live ? undefined : charging ? "charging" : driving ? "driving" : undefined}
         className={`relative rounded-2xl border bg-neutral-900/60 p-5 ${critical ? "border-rose-500/50" : charging ? "border-emerald-500/30" : "border-neutral-800"}`}
       >
         <div className="pointer-events-none relative z-10 mb-3 flex items-center justify-between gap-3 max-[359px]:gap-2 [&_[data-now-chip]]:min-w-0 max-[430px]:[&_[data-now-chip]]:px-2.5 max-[430px]:[&_[data-now-chip]]:text-xs">
           {chipEl}
           {telemetryLink && (
-            <LiveLink pulse={charging || driving} />
+            <LiveLink pulse={live && (charging || driving)} />
           )}
         </div>
         {/* One column on a phone, in this order; from 900 px the graph takes the right side and the last row takes the height left over. */}
@@ -308,7 +313,7 @@ export default function NowHeroV2({
                 size={112}
                 value={view.soc}
                 label={view.soc > 0 ? `Battery ${Math.round(view.soc)} percent` : "Battery level unknown"}
-                live={charging}
+                live={charging && live}
                 tone={offline ? "idle" : critical ? "critical" : "ok"}
                 limit={view.limitPct}
               >

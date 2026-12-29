@@ -14,6 +14,8 @@ export type SlotCharge = { started_at: string; soc_start?: number | null; cost?:
 // effMiPerKwh is the distance shown over the energy shown, or null while it would be absurd (a short drive, a state of charge that has not dropped).
 export type SlotDrive = { tripMi: number; elapsed_sec: number; energy_used_kwh: number | null; effMiPerKwh: number | null };
 export type SlotInput = {
+  // The reading is old (lib/nowState isOld).
+  old?: boolean;
   view: NowView;
   nowMs: number;
   unit: DistanceUnit;
@@ -86,8 +88,11 @@ export function slotStats(i: SlotInput): Stat[] {
     if (rangeKm != null) out.push({ k: "Range added", v: `+${dist(rangeKm / KM_PER_MI)}`, est: truckRangeKm == null });
     const truckRate = s && s.kilometers_charged_per_hour > 0 ? s.kilometers_charged_per_hour : null;
     const rate = truckRate ?? (rangeKm != null && elapsedSec != null && elapsedSec >= 300 ? rangeKm / (elapsedSec / 3600) : null);
-    if (rate != null) out.push({ k: "Rate", v: `${dist(rate / KM_PER_MI)}/h`, est: truckRate == null });
-    if (elapsedSec != null) out.push({ k: "Elapsed", v: duration(elapsedSec) });
+    // The rate and the time so far claim "now": an old reading has neither.
+    if (rate != null && !i.old) out.push({ k: "Rate", v: `${dist(rate / KM_PER_MI)}/h`, est: truckRate == null });
+    // An old reading's time so far runs to that reading, not to now.
+    const soFar = !i.old ? elapsedSec : Number.isFinite(startedMs) && v.lastContactMs > startedMs ? (v.lastContactMs - startedMs) / 1000 : null;
+    if (soFar != null) out.push({ k: "Elapsed", v: duration(soFar) });
     if (c && c.cost != null) {
       const est = c.cost_is_estimate !== false;
       out.push({ k: "Cost so far", v: formatMoney(c.cost, c.currency || i.currency), note: [est ? "estimate" : "", costNote(c.cost_source, est)].filter(Boolean).join(" · ") || undefined, est });
@@ -156,17 +161,14 @@ export function slotView(v: NowView): NowView {
   return v.kind === "offline" && v.sleeping ? { ...v, kind: "asleep" } : v;
 }
 
-// Whether the Now card shows the slot: an asleep truck always (when it has a fix); every other state only while its frame is live.
+// Whether the Now card shows the slot, by what the truck does and never by how old the reading is: charging and driving always, parked with a fix.
 export function slotShown(v: NowView, fix: SlotFix | null): boolean {
-  const sv = slotView(v);
-  const sleepy = sv.kind === "asleep" || (sv.kind === "plugged" && sv.sleeping);
-  if (!sleepy && (v.kind === "offline" || v.stale)) return false;
-  return slotAvailable(sv, fix);
+  return slotAvailable(slotView(v), fix);
 }
 
-// Whether the slot has its big figure (or, parked, a map to draw); when not, the picture stays.
+// Parked, there must be a map to draw.
 export function slotAvailable(v: NowView, fix: SlotFix | null = null): boolean {
-  return (v.kind === "charging" && v.powerKw != null) || (v.kind === "driving" && v.speedMph != null) || (isParkedKind(v.kind) && fix != null);
+  return v.kind === "charging" || v.kind === "driving" || (isParkedKind(v.kind) && fix != null);
 }
 
 const CONDITIONS: Record<string, string> = {

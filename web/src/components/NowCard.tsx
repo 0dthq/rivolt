@@ -18,7 +18,7 @@ import {
   statusPill,
   SLEEP_HYSTERESIS_SEC,
   type NowView,
-  type OdoTrack,
+  type OdoTrack, isOld, shapeView
 } from "../lib/nowState";
 import { formatMoney } from "../lib/ledger";
 import AccessRefusedNotice, { accessRefused } from "./AccessRefusedNotice";
@@ -223,13 +223,15 @@ export default function NowCard({
 
   // Design "now_parked_graph": the last 24 hours of the battery on a parked, plugged or asleep truck, with the sleeps and
   // wake-ups. Without a line to draw (parked a few minutes, no data, an older server) the card is as it was.
-  const parkedKind = view != null && (view.kind === "parked" || view.kind === "plugged" || view.kind === "asleep" || (view.kind === "offline" && view.sleeping));
+  const old = view != null && isOld(view);
+  const shape = view != null ? shapeView(view) : null;
+  const parkedKind = shape != null && (shape.kind === "parked" || shape.kind === "plugged" || shape.kind === "asleep");
   const parkedKindOn = useDesignPreview("now_parked_graph") && parkedKind;
-  const { series: parkedSeries, pending: parkedPending, waiting: parkedWaiting, fresh: parkedFresh } = useParkedSeries(vehicleID, parkedKindOn, state?.odometer_km);
+  const { series: parkedSeries, pending: parkedPending, waiting: parkedWaiting, fresh: parkedFresh } = useParkedSeries(vehicleID, parkedKindOn, state?.odometer_km, state?.battery_level_pct);
   // Driving: the speed from the start of the drive to now, the battery as a second line, read from
   // the stored samples at the card's own pace. Too short a drive: no graph, and the card is as it was.
-  const driveGraphOn = view?.kind === "driving";
-  const driveDest = useDriveDestination(vehicleID, driveGraphOn);
+  const driveGraphOn = shape?.kind === "driving";
+  const driveDest = useDriveDestination(vehicleID, driveGraphOn && !old);
   const driveStartedMs = driveQ.data ? Date.parse(driveQ.data.started_at) : NaN;
   const { series: driveSeries, pending: drivePending } = useDriveSeriesState(vehicleID, driveGraphOn, driveStartedMs);
   // The frame is there from the first moment the drive is known, with "Drive just started" until the line has enough to draw, so the card does not change height a minute in.
@@ -257,7 +259,7 @@ export default function NowCard({
   const fromSeries = asleepOn && parkedSeries && parkedFresh ? openSleepSince(parkedSeries) : undefined;
   const chipAsleepSince = asleepOn && parkedWaiting ? null : fromSeries === undefined ? tracker.asleepSinceMs : fromSeries;
 
-  const kind = cardKind(view?.kind ?? "parked");
+  const kind = cardKind(shape?.kind ?? "parked");
   // The card's height as drawn (it grows when the graph arrives): remembered for the next load's placeholder. On a wide screen the card is
   // `display: contents` (its parts sit in the page grid): then it is the parts' span, and the parts are what is watched.
   const measureRef = useCallback(
@@ -297,7 +299,7 @@ export default function NowCard({
     [vehicleID, kind],
   );
   if (stateQ.isLoading) return <NowCardSkeleton vehicleID={vehicleID} />;
-  if (!state || !view) {
+  if (!state || !view || !shape) {
     return (
       <section aria-label="Now" className="space-y-2">
         {accessRefused(server) && <AccessRefusedNotice />}
@@ -339,12 +341,12 @@ export default function NowCard({
   // Parked, the map sits on the state's fix (the demo has none of its own, so the server sends its public sample point).
   // The server's sample point (the demo), then the live state's fix; a sleeping truck may have none (a restart while asleep), so the server's last recorded position comes last.
   const fix = pickFix(server?.location, state.latitude, state.longitude, server?.last_fix);
-  const showSlot = slotShown(view, fix);
+  const showSlot = slotShown(shape, fix);
   // With the parked graph (or while its first answer is awaited) the graph is the card's content: the map gives way to one line.
   const holdHeight = !holdOver ? cardHeight(vehicleID, true, kind, true) : null;
   const parkedMapGone = parkedKindOn && (parkedSeries != null || parkedPending);
   // Charging: the figures as rows beside the graph, the truck picture and the chip that says power and finish time, as on the iPhone.
-  const soft = showSlot && view.kind === "charging";
+  const soft = showSlot && shape.kind === "charging";
   const dq = driveQ.data ?? null;
   // The drive so far comes from /now (the recorder's open drive row, the same for a real and a simulated drive); the Live read stands in for
   // a server that does not send it yet. Efficiency is the distance shown over the energy shown.
@@ -366,10 +368,11 @@ export default function NowCard({
   const progress = driveFrame ? driveProgress(driveStartedMs, etaMs, nowMs) : null;
   const way = progress != null ? <DriveWayLine progress={progress} startedMs={driveStartedMs} toGo={toGo(etaMs, nowMs)} /> : null;
   const parkedPlace = parkedPlaceText(view, homeQ.data?.label, distanceUnit);
-  const answerFirst = soft || view.kind === "driving" ? showSlot : parkedSeries != null || parkedPending || (parkedKind && showSlot);
+  const answerFirst = soft || shape.kind === "driving" ? showSlot : parkedSeries != null || parkedPending || (parkedKind && showSlot);
   const slotNode = (
     <NowSlot
-      view={slotView(view)}
+      view={slotView(shape)}
+      old={old}
       nowMs={nowMs}
       unit={distanceUnit}
       currency={currency}
@@ -407,7 +410,8 @@ export default function NowCard({
     <section ref={measureRef} aria-label="Now" data-ui-area="hero" className="space-y-2">
       <ChargeSeriesProvider vehicleId={vehicleID} enabled={soft}>
       <NowHeroV2
-        view={view}
+        view={shape}
+        idle={offline}
         vehicleID={vehicleID}
         images={images}
         model={model}
@@ -416,11 +420,11 @@ export default function NowCard({
         holdHeight={holdHeight}
         holdPending={parkedPending || (driveGraphOn && (drivePending || driveQ.isPending))}
         soft={answerFirst}
-        between={soft ? <ChargePowerRow powerKw={view.powerKw} /> : way}
+        between={soft ? <ChargePowerRow powerKw={shape.powerKw} /> : way ?? (driveDest.expected ? <div aria-hidden className="h-[34px]" /> : null)}
         destination={driveDest}
         parkedChange={parkedSeries ? parkedSummary(parkedSeries, view.soc > 0 ? view.soc : null) : null}
         placeRow={parkedMapGone && !!parkedPlace && !!fix}
-        graph={soft ? <NowChargeGraph nowMs={nowMs} nowPct={view.soc} targetPct={view.limitPct} etaHours={view.etaHours} tempUnit={temperatureUnit} /> : parkedSeries ? <ParkedGraph series={parkedSeries} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} /> : parkedPending ? <ParkedGraphPlaceholder /> : driveFrame ? <DriveGraph series={driveSeries} startedMs={driveStartedMs} nowMs={nowMs} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} note={legendNote(state.gear, state.drive_mode)} startNamed={way != null} /> : null}
+        graph={soft ? <NowChargeGraph nowMs={nowMs} nowPct={view.soc} targetPct={view.limitPct} etaHours={shape.etaHours} tempUnit={temperatureUnit} old={old} /> : parkedSeries ? <ParkedGraph series={parkedSeries} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} old={old} /> : parkedPending ? <ParkedGraphPlaceholder /> : driveFrame ? <DriveGraph series={driveSeries} startedMs={driveStartedMs} nowMs={nowMs} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} note={legendNote(old ? undefined : state.gear, state.drive_mode)} startNamed={way != null} old={old} /> : null}
         parkedRows={parkedSeries ? <ParkedRows series={parkedSeries} unit={distanceUnit} /> : null}
         nowMs={nowMs}
         // The graph's figures say the time asleep today.
@@ -434,6 +438,12 @@ export default function NowCard({
         rows={showSlot ? [] : details(view, tracker, driveQ.data ?? null, nowMs, currency)}
         extra={
           <>
+            {/* The gear and the drive mode sit under the drive graph; with none drawn they are said here. */}
+            {driveGraphOn && !driveFrame && legendNote(old ? undefined : state.gear, state.drive_mode) && (
+              <p data-testid="now-drive-note" className="mt-2 text-xs text-neutral-300">
+                {legendNote(old ? undefined : state.gear, state.drive_mode)}
+              </p>
+            )}
             {scheduleText && (
               <p data-testid="now-schedule" className="mt-2 text-xs text-neutral-400">
                 {scheduleText}
@@ -453,9 +463,9 @@ export default function NowCard({
         }
         // Only when the picture is old; a live truck's chip already says the state and since when.
         footer={
-          offline || view.stale ? (
+          old && freshnessLine(view, false) ? (
             <p data-testid="now-freshness" className="pointer-events-none relative mt-3 text-xs text-neutral-500">
-              {freshnessLine(view)}
+              {freshnessLine(view, false)}
             </p>
           ) : null
         }

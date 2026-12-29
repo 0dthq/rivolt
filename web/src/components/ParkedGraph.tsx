@@ -19,15 +19,16 @@ const LABEL_MIN_W = 58;
 // How long the chip waits for the series before it falls back to the state's own parked time.
 const SERIES_WAIT_MS = 3000;
 
-// A saved answer from before the truck moved this far shows an earlier parking.
+// A saved answer from before the truck moved this far, or before it took this much charge, shows an earlier stretch.
 const MOVED_KM = 0.5;
+const CHARGED_PCT = 1;
 
 // The series for the card. A saved answer for the same truck is drawn at once on return and the new one replaces it (a slow or failed
-// read keeps it), unless the truck has moved since it was read: then it is an earlier parking's. series is null with no line to draw.
-// pending: nothing saved and no answer yet, so the graph holds its place (the card must not fall back to its other layout meanwhile).
+// read keeps it), unless the truck has moved or charged since it was read. series is null with no line to draw.
+// pending: nothing saved and no answer yet (for SERIES_WAIT_MS at most: a read that hangs leaves no empty frame), so the graph holds its place (the card must not fall back to its other layout meanwhile).
 // waiting is true from the enable until an answer asked for after it, a failure, or SERIES_WAIT_MS: the chip shows no time meanwhile, so
 // it never changes by hours as the answer arrives. fresh: the series shown is such an answer.
-export function useParkedSeries(vehicleID: string, enabled: boolean, odometerKm = 0): { series: ParkedSeries | null; pending: boolean; waiting: boolean; fresh: boolean } {
+export function useParkedSeries(vehicleID: string, enabled: boolean, odometerKm = 0, soc = 0): { series: ParkedSeries | null; pending: boolean; waiting: boolean; fresh: boolean } {
   const odometer = useRef(odometerKm);
   odometer.current = odometerKm;
   const q = useQuery({
@@ -52,10 +53,12 @@ export function useParkedSeries(vehicleID: string, enabled: boolean, odometerKm 
   const fresh = q.dataUpdatedAt >= gate.at;
   const answered = fresh || q.errorUpdatedAt >= gate.at;
   const moved = !!q.data && q.data.odometerKm > 0 && odometerKm > 0 && Math.abs(odometerKm - q.data.odometerKm) > MOVED_KM;
-  const saved = q.data && (fresh || !moved) ? q.data.series : null;
+  const points = q.data?.series?.points;
+  const charged = !!points?.length && soc - points[points.length - 1].soc > CHARGED_PCT;
+  const saved = q.data && (fresh || !(moved || charged)) ? q.data.series : null;
   return {
     series: enabled && parkedDrawable(saved) ? saved : null,
-    pending: enabled && !saved && !answered,
+    pending: enabled && !saved && !answered && lateFor !== gate.at,
     waiting: enabled && !answered && lateFor !== gate.at,
     fresh,
   };
@@ -79,7 +82,7 @@ function useTextScale(): number {
   return (typeof document !== "undefined" ? parseFloat(getComputedStyle(document.documentElement).fontSize) || 16 : 16) / 16;
 }
 
-export function ParkedGraph({ series, unit, nowPct }: { series: ParkedSeries; unit: "mi" | "km"; nowPct: number | null }) {
+export function ParkedGraph({ series, unit, nowPct, old = false }: { series: ParkedSeries; unit: "mi" | "km"; nowPct: number | null; old?: boolean }) {
   const [ref, { w, h }] = useBox();
   const light = useIsLight();
   const ink = useSoftInk();
@@ -132,13 +135,13 @@ export function ParkedGraph({ series, unit, nowPct }: { series: ParkedSeries; un
   const valueLeft = lx - PAD.l > 60;
   // The current value sits left of and below the dot, and drops below any reading of the line under it (a dip right before "now").
   const valueY = Math.min(Math.max(ly + 22, ...line.filter((q) => q.x > lx - 56 && q.x < lx).map((q) => q.y + 18)), sleepBase - 14);
-  // The "Parked 5:20 PM" pill needs room clear of the start value and the edges; the header says the same time when it is left out.
+  // The "Parked 5:20 PM" pill is the one place the parked time always shows, so near an edge it is moved inside, never left out.
   const pillW = labelWidth(parkedLabel ?? "");
   // Near the right edge (a short parked stretch) the pill ends at the card edge instead of being left out; the marker line still points at the time.
   const pillEnd = parkedX != null && parkedX + pillW / 2 > w - PAD.r;
-  const pill = scale <= 1.25 && parkedX != null && parkedX - pillW / 2 > PAD.l ? parkedLabel : null;
+  const pill = parkedX != null ? parkedLabel : null;
   const showMid = w >= 240 * scale;
-  const ariaLabel = `Battery while parked, ${Math.round(start.soc)}% ${sinceIn != null ? `at ${clock(sinceIn)}` : "24 hours ago"} to ${Math.round(last.soc)}% now, ${change.value.replace("−", "minus ")} ${change.since}, ${series.sleeps.length} ${series.sleeps.length === 1 ? "sleep" : "sleeps"}, ${series.wakes.length} ${series.wakes.length === 1 ? "wake-up" : "wake-ups"}`;
+  const ariaLabel = `Battery while parked, ${Math.round(start.soc)}% ${sinceIn != null ? `at ${clock(sinceIn)}` : "24 hours ago"} to ${Math.round(last.soc)}% ${old ? "last known" : "now"}, ${change.value.replace("−", "minus ")} ${change.since}, ${series.sleeps.length} ${series.sleeps.length === 1 ? "sleep" : "sleeps"}, ${series.wakes.length} ${series.wakes.length === 1 ? "wake-up" : "wake-ups"}`;
 
   return (
     <div data-testid="now-parked-graph" className="flex min-w-0 flex-col min-[900px]:h-full">
@@ -205,7 +208,7 @@ export function ParkedGraph({ series, unit, nowPct }: { series: ParkedSeries; un
               </g>
             ))}
             <HaloDot id={id} x={lx} y={ly} color={ink.line} big />
-            {pill && parkedX != null && <Pill x={pillEnd ? w - PAD.r : parkedX} y={12} text={pill} w={pillW} anchor={pillEnd ? "end" : "middle"} />}
+            {pill && parkedX != null && <Pill x={pillEnd ? w - PAD.r : Math.max(parkedX, PAD.l + pillW / 2)} y={12} text={pill} w={pillW} anchor={pillEnd ? "end" : "middle"} />}
             {showStart && <text x={startX + (startRight ? -4 : 2)} textAnchor={startRight ? "end" : "start"} y={sinceIn != null ? sy(start.soc) + 20 : Math.max(sy(start.soc) - 14, 12)} className="fill-neutral-300 text-xs">
               {`${start.soc.toFixed(1)}%`}
             </text>}
@@ -221,13 +224,13 @@ export function ParkedGraph({ series, unit, nowPct }: { series: ParkedSeries; un
               </text>
             )}
             <text x={w - PAD.r} y={h - 6} textAnchor="end" className="fill-neutral-500 text-xs">
-              now
+              {old ? clock(t1) : "now"}
             </text>
           </svg>
         )}
       </div>
       <TilesRow figures={text.figures} />
-      {text.projection && (
+      {text.projection && !old && (
         <p data-testid="now-parked-projection" className="mt-3 flex items-start gap-2 text-sm text-neutral-400">
           <i aria-hidden className="mt-2 inline-block h-0.5 w-3.5 shrink-0 rounded" style={{ background: ink.line, opacity: 0.6 }} />
           {text.projection}
