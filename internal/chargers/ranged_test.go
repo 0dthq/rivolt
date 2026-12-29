@@ -3,7 +3,9 @@ package chargers
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/paulmach/orb/maptile"
+	pm "github.com/protomaps/go-pmtiles/pmtiles"
 )
 
 func TestRangedWithin(t *testing.T) {
@@ -61,5 +64,49 @@ func TestRangedWithin(t *testing.T) {
 	// Far away: nothing.
 	if got, err := r.Within(context.Background(), at.Lat()+1, at.Lon(), 200); err != nil || len(got) != 0 {
 		t.Errorf("far = %v %v", got, err)
+	}
+}
+
+// A damaged or made-up file gives an error, never a panic or a runaway loop, and a missing one is not asked for on every question.
+func TestRangedDamagedFiles(t *testing.T) {
+	const x, y = 3000, 6000
+	at := maptile.New(x, y, 14).Bound().Center()
+	good := archiveAt(t, []station{{x: x, y: y, props: map[string]any{"name": "a", "facility_type": "gas_station"}}})
+	with := func(change func(b []byte)) []byte {
+		b := bytes.Clone(good)
+		change(b)
+		return b
+	}
+	root := binary.LittleEndian.Uint64(good[8:])
+	for name, file := range map[string][]byte{
+		"damaged directory":   with(func(b []byte) { b[root], b[root+1] = 0, 0 }),
+		"unknown compression": with(func(b []byte) { b[97] = 99 }),
+		"huge count": with(func(b []byte) {
+			b[97] = byte(pm.NoCompression)
+			copy(b[root:], []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x0f})
+		}),
+		"offset that wraps": with(func(b []byte) { binary.LittleEndian.PutUint64(b[8:], math.MaxUint64-4) }),
+		"not a file":        []byte("<html>"),
+	} {
+		var asked atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			asked.Add(1)
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(file))
+		}))
+		r := NewRanged(srv.URL)
+		for range 3 {
+			if _, err := r.Within(context.Background(), at.Lat(), at.Lon(), 200); err == nil {
+				t.Errorf("%s: no error", name)
+			}
+		}
+		if n := asked.Load(); n != 1 {
+			t.Errorf("%s: asked %d times", name, n)
+		}
+		for _, lat := range []float64{89.999, 90, -90, math.NaN()} {
+			if got, err := r.Within(context.Background(), lat, 0, 200); err != nil || got != nil {
+				t.Errorf("off the map at %v: %v %v", lat, got, err)
+			}
+		}
+		srv.Close()
 	}
 }
