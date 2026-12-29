@@ -11,7 +11,7 @@ const route = DEMO_PLAN.Routes[0];
 const leg = { multiplier: 1.12, temp_c: -7, air_temp_c: -5 };
 const adj = { below_target: false, target_arrival_soc: 10, legs: [leg, leg] };
 const times = ["2026-10-20T15:00:00Z", "2026-10-20T17:00:00Z", "2026-10-20T19:05:00Z"];
-const plan = (waypoints: Partial<(typeof route.Waypoints)[number] & Record<string, unknown>>[], over: object, weather: object) => ({
+const plan = (waypoints: Record<string, unknown>[], over: object, weather: object) => ({
   ...DEMO_PLAN,
   Routes: [{ ...route, ...over, Waypoints: route.Waypoints.map((w, i) => ({ ...w, ...waypoints[i] })) }],
   weather_adjustment: { ...adj, ...weather },
@@ -29,8 +29,8 @@ const LONGER = plan(
 const SHORT = plan(
   [
     { DepartureTimeUTC: times[0] },
-    { ArrivalSoC: 0, DepartureSoC: 0, NotReached: true },
-    { ArrivalSoC: 0, DepartureSoC: 0, NotReached: true },
+    { ArrivalSoC: null, DepartureSoC: null, ChargeDurationSec: null, NotReached: true },
+    { ArrivalSoC: null, DepartureSoC: null, ChargeDurationSec: null, NotReached: true },
   ],
   { DestinationReached: false, ArrivalSoC: 0 },
   { adjusted_arrival_soc: [0, 0], final_arrival_soc: 0, below_target: true, unreachable: { waypoint: 1, cause: "cold" } },

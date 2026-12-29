@@ -904,7 +904,7 @@ export function TripRouteMap({
           const w = ws[i];
           const ll: [number, number] = [w.Longitude, w.Latitude];
           const min = Math.round(w.ChargeDurationSec / 60);
-          const text = w.ChargeDurationSec > 0 ? chargePillText(min, w.ArrivalSoC, w.DepartureSoC, !!w.ChargeLonger, w.NotReached) : shortName(w.Name || "Stop");
+          const text = w.ChargeDurationSec > 0 || w.NotReached ? chargePillText(min, w.ArrivalSoC, w.DepartureSoC, !!w.ChargeLonger, w.NotReached) : shortName(w.Name || "Stop");
           const size = measurePill(text);
           const usual = pillSide(map, ll);
           const pin = map.project(ll);

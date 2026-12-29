@@ -187,6 +187,22 @@ type PlannedWaypoint struct {
 	NotReached        bool    `json:"NotReached,omitempty"`
 }
 
+// MarshalJSON writes no charge figures for a place the truck does not get to:
+// null, not 0, so that an app which knows nothing of NotReached leaves them
+// out instead of printing "0% to 0%".
+func (w PlannedWaypoint) MarshalJSON() ([]byte, error) {
+	type plain PlannedWaypoint
+	if !w.NotReached {
+		return json.Marshal(plain(w))
+	}
+	return json.Marshal(struct {
+		plain
+		ArrivalSoC        *float64
+		DepartureSoC      *float64
+		ChargeDurationSec *int
+	}{plain: plain(w)})
+}
+
 // PlanTrip runs the gateway's planTripWithMultiStop operation and
 // returns a flattened, JSON-friendly TripPlan. Per-user — the
 // authenticated session must own the vehicleId.

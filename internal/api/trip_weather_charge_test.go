@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/apohor/rivolt/internal/rivian"
@@ -78,5 +80,18 @@ func TestCorrectedPlan_ServesCorrectedArrivals(t *testing.T) {
 	}
 	if plan.Routes[0].Waypoints[2].ArrivalSoC != 40 {
 		t.Error("the planner's plan was changed")
+	}
+}
+
+// An unreached place is served without charge figures.
+func TestPlannedWaypoint_NotReachedHasNoFigures(t *testing.T) {
+	b, err := json.Marshal(rivian.PlannedWaypoint{NotReached: true, ChargeDurationSec: 1500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"ArrivalSoC":null`, `"DepartureSoC":null`, `"ChargeDurationSec":null`, `"NotReached":true`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("%s not in %s", want, b)
+		}
 	}
 }
