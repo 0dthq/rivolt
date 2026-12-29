@@ -612,6 +612,9 @@ export type Charge = {
   cost_source_derived?: boolean;
   // DCFC auto-network pricing; null until dcfc_auto_network is on.
   network_state?: import("./autoNetwork").NetworkState | null;
+  // The server's verdict on a failed try: nothing added, and (no_price) nothing charged or typed for it either.
+  no_energy?: boolean;
+  no_price?: boolean;
   network_confidence?: number | null;
   network_evidence?: import("./autoNetwork").NetworkEvidence | null;
   kind?: "ac" | "dcfc";

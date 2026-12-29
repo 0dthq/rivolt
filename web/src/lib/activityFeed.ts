@@ -135,6 +135,17 @@ function foldErrands(list: FeedItem[]): FeedItem[] {
 
 export type CostLine = { text: string; tone: "ok" | "est" | "missing" };
 
+export const NO_ENERGY_TEXT = "No energy added";
+
+export function chargeAddedNothing(c: Charge): boolean {
+  return !!c.no_energy;
+}
+
+// A failed try with no charged or typed price: no price is shown, asked or estimated for it, anywhere.
+export function chargeNoPrice(c: Charge): boolean {
+  return !!c.no_price;
+}
+
 // chargeCostLine reads the server's effective classification
 // (cost_source_effective) so the feed agrees with Money. Builds that
 // predate it fall back to the stored fields, where homeRate lets legacy
@@ -143,6 +154,8 @@ export type CostLine = { text: string; tone: "ok" | "est" | "missing" };
 // has no price to mark.
 export function chargeCostLine(c: Charge, homeRate?: number | null): CostLine {
   const line = baseChargeCostLine(c, homeRate);
+  // Nothing was added: no price to ask for, and no estimate on a trace.
+  if (chargeNoPrice(c)) return { text: "", tone: "ok" };
   if (isEnergyEstimated(c) && line.tone === "ok" && line.text !== "Free" && line.text !== "Charging now") {
     return { text: line.text, tone: "est" };
   }
