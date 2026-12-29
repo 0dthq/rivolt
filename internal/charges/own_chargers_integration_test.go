@@ -32,9 +32,11 @@ func TestOwnChargers(t *testing.T) {
 	f := charges.NewFactory(pool, db.NewVehicleResolverFactory(pool))
 	store, theirs := f.For(uid), f.For(other)
 	base := time.Now().UTC().Add(-96 * time.Hour).Truncate(time.Second)
+	made := 0
 	add := func(id string, day int, lat, kw float64, network string) {
 		t.Helper()
-		c := sampleCharge(id, "own-rv", base.Add(time.Duration(day)*24*time.Hour), "charging_complete")
+		made++ // live charges of one vehicle cannot overlap
+		c := sampleCharge(id, "own-rv", base.Add(time.Duration(day)*24*time.Hour-time.Duration(40-made)*time.Hour), "charging_complete")
 		c.Lat, c.Lon, c.MaxPowerKW, c.Place, c.Network = lat, -100, kw, "away", network
 		c.Cost, c.Currency, c.PricePerKWh, c.CostSource = 12.5, "USD", 0.4, "user"
 		if network != "" {
@@ -260,7 +262,7 @@ func TestOwnChargersQuestionAndBill(t *testing.T) {
 	}
 
 	// A network nobody has a rate for, typed while naming, is not site memory.
-	quiet := sampleCharge("quiet", "own-rv", at, "charging_complete")
+	quiet := sampleCharge("quiet", "own-rv", at.Add(time.Hour), "charging_complete")
 	quiet.Lat, quiet.Lon, quiet.MaxPowerKW, quiet.Place, quiet.Network = 33, -100, 90, "away", ""
 	quiet.CostSource = ""
 	if err := store.Upsert(ctx, quiet); err != nil {
@@ -306,9 +308,11 @@ func TestOwnChargersUndoAndTheOpenQuestion(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := charges.NewFactory(pool, db.NewVehicleResolverFactory(pool)).For(uid)
+	made := 0
 	at := func(id string, lat float64, ago time.Duration) {
 		t.Helper()
-		start := time.Now().UTC().Add(-ago).Truncate(time.Second)
+		made++ // live charges of one vehicle cannot overlap
+		start := time.Now().UTC().Add(-ago + time.Duration(made)*time.Hour).Truncate(time.Second)
 		c := sampleCharge(id, "own-rv", start, "charging_complete")
 		c.Lat, c.Lon, c.MaxPowerKW, c.Place, c.Network, c.NetworkState, c.CostSource = lat, -100, 90, "away", "", "needs_confirmation", ""
 		if err := store.Upsert(ctx, c); err != nil {
