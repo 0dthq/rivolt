@@ -5,6 +5,7 @@ import { ENERGY_ESTIMATED_NOTE, isEnergyEstimated } from "../lib/energyEstimated
 import { monthLabelShort } from "../lib/ledger";
 import { safeTrackerUrl } from "../lib/planCost";
 import { chargesAllQuery } from "../lib/activityLists";
+import { billedWhere } from "../lib/billedWhere";
 import { DCFC_MIN_KW, fetchLedgerMonth, formatMoney, type Receipt } from "../lib/ledger";
 import { appPath, inDemo, listPath } from "../lib/demo";
 import { useId, useMemo, useState, type ReactNode } from "react";
@@ -413,6 +414,12 @@ export default function ChargeDetailPage() {
           </Link>
         }
       />
+
+      {billedWhere(charge) && (
+        <p data-billed-where className="-mt-3 break-words text-sm text-neutral-300">
+          {billedWhere(charge)}
+        </p>
+      )}
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <Stat
