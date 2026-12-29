@@ -206,6 +206,23 @@ struct TripMultiday: Decodable, Equatable {
         var capped: Bool?
     }
 
+    /// The fast charger the plan names for when the night's own does not work. Anything unexpected in it reads as no backup: it never keeps a
+    /// saved trip from opening.
+    struct OvernightBackup: Decodable, Equatable {
+        struct Charger: Decodable, Equatable {
+            var name: String?
+            var lat: Double?
+            var lon: Double?
+        }
+
+        var charger: Charger?
+        private enum CodingKeys: String, CodingKey { case charger }
+
+        init(from decoder: Decoder) throws {
+            charger = try? decoder.container(keyedBy: CodingKeys.self).decodeIfPresent(Charger.self, forKey: .charger)
+        }
+    }
+
     struct Day: Decodable, Equatable, Identifiable {
         var index: Int
         var plan: TripPlan
@@ -218,6 +235,7 @@ struct TripMultiday: Decodable, Equatable {
         var destinationReached: Bool?
         var socBelowLimit: Bool?
         var overnight: Overnight?
+        var overnightBackup: OvernightBackup?
         /// The day's fast-charging cost estimate, with a price per stop.
         var costs: [TripCost]?
         /// The IANA zone where this day ends.

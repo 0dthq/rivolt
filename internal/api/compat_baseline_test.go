@@ -74,6 +74,7 @@ func requestFixtureTargets() map[string]any {
 		"receipts_put.json": &struct {
 			OptIn bool `json:"opt_in"`
 		}{},
+		"trip_name.json":                &tripNameRequest{},
 		"stepup_begin.json":             &stepUpRequest{},
 		"passkey_begin.json":            &passkeyBeginRequest{},
 		"passkey_finish.json":           &passkeyFinishRequest{},
@@ -88,9 +89,14 @@ func requestFixtureTargets() map[string]any {
 		"planner_prefs_full.json":       &settings.PlannerPrefs{},
 		"planner_prefs_old.json":        &settings.PlannerPrefs{}, // an older client: only drive_mode and has_adapter; the rest must stay accepted as absent
 		"saved_trip_body.json":          &savedTripBody{},
-		"statement_email_put.json":      &statementSettingsPut{},
-		"trip_multiday_request.json":    &tripPlanMultidayRequest{},
-		"trip_plan_request.json":        &tripPlanRequest{},
+		"trip_receipt.json": &struct {
+			Sketch bool `json:"sketch"`
+			Metric bool `json:"metric"`
+			Exact  bool `json:"exact"`
+		}{},
+		"statement_email_put.json":   &statementSettingsPut{},
+		"trip_multiday_request.json": &tripPlanMultidayRequest{},
+		"trip_plan_request.json":     &tripPlanRequest{},
 	}
 }
 

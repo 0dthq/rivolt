@@ -10,6 +10,27 @@ protocol ActivityMapSource: Sendable {
 
 extension APIClient: ActivityMapSource {}
 
+/// Which way a road trip's drive went (the server's direction), for the colour of its line.
+enum TripWay: String, CaseIterable {
+    case out, back, local
+
+    var label: String {
+        switch self {
+        case .out: return "Way there"
+        case .back: return "Way back"
+        case .local: return "While there"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .out: return Theme.tripOut
+        case .back: return Theme.tripBack
+        case .local: return Theme.tripLocal
+        }
+    }
+}
+
 /// The Activity map's drives and charges for one truck and month: read when the Map view opens, filtered to the month
 /// on the phone (as the web does), at most `maxRows` of each (as /api/activity), each route simplified, and held in
 /// memory only. A new month or truck drops the old rows before anything else; sign-out and a switch to another server
@@ -22,6 +43,8 @@ final class ActivityMapModel {
         let id: String
         let startedAt: Date
         let points: [DriveRoute.Point]
+        /// Only on a road trip's map: its line then has the way's colour.
+        var way: TripWay?
     }
 
     /// /api/activity's cap per kind.
@@ -121,6 +144,11 @@ struct ActivityMapView: View {
     let drives: [ActivityMapModel.Drive]
     let charges: [MapCharge]
     let filter: ActivityFilter
+    /// False for a picture inside a page that scrolls.
+    var interactive = true
+    /// Bumped to fit everything again.
+    var recenter = 0
+    var label = "Map of the drives and charges in this period"
     var onPick: (ActivityMapPick) -> Void = { _ in }
 
     @Environment(AppState.self) private var state
@@ -133,14 +161,14 @@ struct ActivityMapView: View {
     var body: some View {
         ZStack {
             if health != .failed, let style = MapStyle.json(dark: scheme == .dark, server: state.mapServer) {
-                ActivityMapRepresentable(styleJSON: style, drives: drives, charges: charges, filter: filter,
+                ActivityMapRepresentable(styleJSON: style, drives: drives, charges: charges, filter: filter, interactive: interactive, recenter: recenter,
                                          onHealth: { health = $0 }, onPick: onPick)
                     .accessibilityElement()
-                    .accessibilityLabel("Map of the drives and charges in this period")
+                    .accessibilityLabel(label)
                     // The legend above the credit, each at most two lines.
                     .overlay(alignment: .bottom) {
                         VStack(alignment: .leading, spacing: Theme.unit) {
-                            ActivityMapLegend(drives: showsDrives, charges: showsCharges ? Set(charges.map(\.bucket)) : [])
+                            ActivityMapLegend(drives: showsDrives, ways: Set(drives.compactMap(\.way)), charges: showsCharges ? Set(charges.map(\.bucket)) : [])
                             HStack {
                                 Spacer(minLength: 0)
                                 MapAttribution()
@@ -184,17 +212,15 @@ struct ChargeBucketMark: View {
 /// What the marks mean: the drives' line and the charge buckets on the map. Wraps at large text, two lines at most.
 struct ActivityMapLegend: View {
     let drives: Bool
+    /// A road trip's lines, by the way they went, in place of the one line for drives.
+    var ways: Set<TripWay> = []
     let charges: Set<MapCharge.Bucket>
 
     var body: some View {
         if drives || !charges.isEmpty {
             ThemeFlow(spacing: 2 * Theme.unit, rowSpacing: Theme.unit) {
-                if drives {
-                    HStack(spacing: Theme.unit) {
-                        Capsule().fill(Theme.mapDrive).frame(width: 3 * Theme.unit, height: 2 * ThemeTokens.mapRouteWidth)
-                        Text("Drives").lineLimit(1)
-                    }
-                }
+                if drives && ways.isEmpty { line(Theme.mapDrive, "Drives") }
+                if drives { ForEach(TripWay.allCases.filter { ways.contains($0) }, id: \.self) { line($0.color, $0.label) } }
                 ForEach(MapCharge.Bucket.allCases.filter { charges.contains($0) }, id: \.rawValue) { b in
                     HStack(spacing: Theme.unit) {
                         ChargeBucketMark(bucket: b)
@@ -210,6 +236,13 @@ struct ActivityMapLegend: View {
             .accessibilityElement(children: .combine)
         }
     }
+
+    private func line(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: Theme.unit) {
+            Capsule().fill(color).frame(width: 3 * Theme.unit, height: 2 * ThemeTokens.mapRouteWidth)
+            Text(text).lineLimit(1)
+        }
+    }
 }
 
 /// MapLibre's view of the month: every drive's line with its start and end dots, and every charge's mark. Pan and
@@ -220,6 +253,8 @@ struct ActivityMapRepresentable: UIViewRepresentable {
     let drives: [ActivityMapModel.Drive]
     let charges: [MapCharge]
     let filter: ActivityFilter
+    var interactive = true
+    var recenter = 0
     var onHealth: (MapHealth) -> Void = { _ in }
     var onPick: (ActivityMapPick) -> Void = { _ in }
 
@@ -247,7 +282,7 @@ struct ActivityMapRepresentable: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> MLNMapView {
-        let map = MLNMapView.displayOnly(styleJSON: styleJSON, watch: context.coordinator, interactive: true)
+        let map = MLNMapView.displayOnly(styleJSON: styleJSON, watch: context.coordinator, interactive: interactive)
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
         for r in map.gestureRecognizers ?? [] where (r as? UITapGestureRecognizer)?.numberOfTapsRequired == 2 {
             tap.require(toFail: r)
@@ -260,6 +295,7 @@ struct ActivityMapRepresentable: UIViewRepresentable {
         context.coordinator.onPick = onPick
         context.coordinator.setStyle(styleJSON, on: map)
         context.coordinator.update(drives: drives, charges: charges, filter: filter, on: map)
+        context.coordinator.recenter(recenter, on: map)
     }
 
     final class Coordinator: MapLoadWatch {
@@ -269,6 +305,7 @@ struct ActivityMapRepresentable: UIViewRepresentable {
         var onPick: (ActivityMapPick) -> Void
         private var sources: [String: MLNShapeSource] = [:]
         private var fitted = false
+        private var recentered = 0
 
         init(drives: [ActivityMapModel.Drive], charges: [MapCharge], filter: ActivityFilter, onHealth: @escaping (MapHealth) -> Void,
              onPick: @escaping (ActivityMapPick) -> Void = { _ in }) {
@@ -289,10 +326,11 @@ struct ActivityMapRepresentable: UIViewRepresentable {
             let lines: [MLNPolylineFeature] = drives.map { d in
                 var c = d.points.map(Self.coordinate)
                 let f = MLNPolylineFeature(coordinates: &c, count: UInt(c.count))
-                f.attributes = ["id": d.id, "at": d.startedAt.timeIntervalSince1970]
+                f.attributes = ["id": d.id, "at": d.startedAt.timeIntervalSince1970, "way": d.way?.rawValue ?? ""]
                 return f
             }
-            let ends: [MLNPointFeature] = drives.flatMap { d -> [MLNPointFeature] in
+            // A road trip's lines meet end to end: dots at every one of them would hide the ways.
+            let ends: [MLNPointFeature] = drives.filter { $0.way == nil }.flatMap { d -> [MLNPointFeature] in
                 [(d.points.first, "start"), (d.points.last, "end")].compactMap { p, end in
                     guard let p else { return nil }
                     let f = MLNPointFeature()
@@ -327,7 +365,9 @@ struct ActivityMapRepresentable: UIViewRepresentable {
                 sources[name] = s
             }
             let line = MLNLineStyleLayer(identifier: Self.layerID("drives"), source: sources["drives"]!)
-            line.lineColor = NSExpression(forConstantValue: UIColor(Theme.mapDrive))
+            line.lineColor = NSExpression(forMLNMatchingKey: NSExpression(forKeyPath: "way"),
+                                          in: Dictionary(uniqueKeysWithValues: TripWay.allCases.map { (NSExpression(forConstantValue: $0.rawValue), NSExpression(forConstantValue: UIColor($0.color))) }),
+                                          default: NSExpression(forConstantValue: UIColor(Theme.mapDrive)))
             line.lineWidth = NSExpression(forConstantValue: ThemeTokens.mapRouteWidth)
             line.lineOpacity = NSExpression(forConstantValue: ThemeTokens.mapRouteOpacity)
             line.lineCap = NSExpression(forConstantValue: "round")
@@ -377,6 +417,12 @@ struct ActivityMapRepresentable: UIViewRepresentable {
             fit(map)
         }
 
+        func recenter(_ count: Int, on map: MLNMapView) {
+            guard count != recentered else { return }
+            recentered = count
+            fit(map)
+        }
+
         private func applyFilter(_ style: MLNStyle) {
             for id in Self.driveLayers { style.layer(withIdentifier: id)?.isVisible = filter != .charges }
             for id in Self.chargeLayers { style.layer(withIdentifier: id)?.isVisible = filter != .drives }
@@ -400,7 +446,9 @@ struct ActivityMapRepresentable: UIViewRepresentable {
                 return
             }
             let pad = 6 * Theme.unit
-            map.setVisibleCoordinates(&coords, count: UInt(coords.count), edgePadding: UIEdgeInsets(top: pad, left: pad, bottom: pad, right: pad), animated: false)
+            // A road trip's start sits at the map's edge: the legend and the credit must not lie over it.
+            let bottom = drives.contains { $0.way != nil } ? 18 * Theme.unit : pad
+            map.setVisibleCoordinates(&coords, count: UInt(coords.count), edgePadding: UIEdgeInsets(top: pad, left: pad, bottom: bottom, right: pad), animated: false)
             if map.zoomLevel > ActivityMapRepresentable.maxFitZoom {
                 map.setZoomLevel(ActivityMapRepresentable.maxFitZoom, animated: false)
             }
