@@ -272,6 +272,32 @@ func TestOwnerSilentPlanIs503RetryAfter5(t *testing.T) {
 	}
 }
 
+// An owner that is there but at the user's limit is its own answer: still a 503 with Retry-After 5, but class busy and words that do not say
+// anything is reconnecting or that Rivian failed.
+func TestOwnerBusyPlanSaysBusy(t *testing.T) {
+	inner := planFuncAPI(func(context.Context, rivian.PlanTripInput) (*rivian.TripPlan, error) {
+		t.Error("planned on this pod")
+		return samplePlan(), nil
+	})
+	sf := &stateForward{fw: &planForwarder{res: forward.Result{Status: forward.StatusUnavailable, Class: forward.ClassUnavailable, Busy: true}},
+		user: uuid.New(), groupOf: func(string) (string, bool) { return "g", true }}
+	p := &forwardPlanner{inner: inner, sf: sf}
+	rec := httptest.NewRecorder()
+	handleTripPlan(plannerClient{Client: rivian.NewStub(), TripPlanner: p}, nil, nil, uuid.New(), nil, nil, nil, nil)(rec,
+		httptest.NewRequest(http.MethodPost, "/api/trips/plan", bytes.NewBufferString(planBody)))
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "5" || body["class"] != "busy" || body["error"] != ownerBusy {
+		t.Fatalf("status %d Retry-After %q: %s", rec.Code, rec.Header().Get("Retry-After"), rec.Body)
+	}
+	_, err := p.PlanTrip(context.Background(), sampleInput())
+	if got := plainPlanReason(err); got != ownerBusy+", try again in a moment" || planStage(err) != "busy" || errClass(err) != "busy" {
+		t.Errorf("multi-day reason %q, stage %q, class %q", got, planStage(err), errClass(err))
+	}
+}
+
 // gatedRunner holds every call until released, so an owner can be kept at its per-user cap.
 type gatedRunner struct {
 	gate chan struct{}

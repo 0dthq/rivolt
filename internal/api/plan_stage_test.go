@@ -63,6 +63,7 @@ func TestPlanStage(t *testing.T) {
 		"chargers":      syntheticplan.ErrChargers,
 		"rivian":        &rivian.UpstreamError{Class: rivian.ClassTransient, Op: "PlanTrip"},
 		"quota":         &rivian.ErrRateLimited{},
+		"paused":        rivian.ErrUpstreamPaused,
 		"planner":       errors.New("something else"),
 	} {
 		if got := planStage(err); got != want {
@@ -71,6 +72,10 @@ func TestPlanStage(t *testing.T) {
 		if got := planStage(planFailureOf(err).err()); got != want {
 			t.Errorf("forwarded: planStage(%v) = %q, want %q", err, got, want)
 		}
+	}
+	// Rivian failed often enough that we stopped asking for a moment: still Rivian's failure.
+	if got := planStage(planFailureOf(rivian.ErrUpstreamBreakerOpen).err()); got != "rivian" {
+		t.Errorf("breaker: %q", got)
 	}
 	if got := planStage(errOwnerUnavailable); got != "owner" {
 		t.Errorf("owner: %q", got)

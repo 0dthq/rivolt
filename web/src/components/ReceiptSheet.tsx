@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ensureConfig } from "../lib/config";
 import { MAP_BOX, paintReceipt, receiptBlob } from "../lib/receiptCard";
+import { PREVIEW_CANVAS, usePictureFonts } from "../lib/pictureFonts";
 import { receiptText, type ReceiptModel } from "../lib/tripReceipt";
 import { renderShareBasemap, type Basemap } from "../map/shareBasemap";
 
@@ -17,28 +18,30 @@ export function ReceiptSheet({ model, says, file, error = null, refused = false,
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const canvas = useRef<HTMLCanvasElement | null>(null);
-  // The map picture of the route, drawn once per route; null when it couldn't be (the card then has the plain line).
+  const fonts = usePictureFonts("receipt");
+  // The map picture of the route, drawn once per route and choice of names; null when it couldn't be (the card then has the plain line).
   const route = model?.map ?? null;
-  const [drawn, setDrawn] = useState<{ route: string[]; map: Basemap | null } | null>(null);
+  const names = !!model?.mapNames;
+  const [drawn, setDrawn] = useState<{ route: string[]; names: boolean; map: Basemap | null } | null>(null);
   useEffect(() => {
     if (!route) return;
     const stop = new AbortController();
     void ensureConfig()
-      .then(() => renderShareBasemap(route, MAP_BOX.w, MAP_BOX.h, stop.signal))
+      .then(() => renderShareBasemap(route, MAP_BOX.w, MAP_BOX.h, { paper: true, names }, stop.signal))
       .catch(() => null)
       .then((map) => {
-        if (!stop.signal.aborted) setDrawn({ route, map });
+        if (!stop.signal.aborted) setDrawn({ route, names, map });
       });
     return () => stop.abort();
-  }, [route]);
-  const mapPending = !!route && drawn?.route !== route;
-  const map = route && drawn?.route === route ? drawn.map : null;
+  }, [route, names]);
+  const mapPending = !!route && (drawn?.route !== route || drawn.names !== names);
+  const map = route && !mapPending && drawn ? drawn.map : null;
   const dialog = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
-    if (!model || !canvas.current) return;
+    if (!model || !fonts || !canvas.current) return;
     if (paintReceipt(canvas.current, model, map)) canvas.current.style.aspectRatio = `${canvas.current.width} / ${canvas.current.height}`;
-  }, [model, map]);
+  }, [model, map, fonts]);
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
@@ -92,7 +95,7 @@ export function ReceiptSheet({ model, says, file, error = null, refused = false,
       <p className="text-xs text-neutral-400" data-testid="trip-receipt-says">{says} Made on your device. Nothing is uploaded or posted, and no link is made.</p>
     </>
   );
-  const ready = !!model && !busy && !waiting && !mapPending;
+  const ready = !!model && fonts && !busy && !waiting && !mapPending;
 
   return createPortal(
     <div className="fixed inset-0 z-[1200] flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={onClose}>
@@ -115,7 +118,7 @@ export function ReceiptSheet({ model, says, file, error = null, refused = false,
         {error ? (
           <p role="alert" className="text-sm text-amber-300" data-testid="trip-receipt-error">{error}</p>
         ) : (
-          <canvas ref={canvas} role="img" aria-label={model ? `Preview of the trip receipt. ${receiptText(model).replace(/\n/g, ". ")}` : "Preview of the trip receipt"} data-testid="trip-receipt-canvas" className="w-full rounded-lg border border-neutral-800" style={{ aspectRatio: "1080 / 1500" }} />
+          <canvas ref={canvas} role="img" aria-label={model ? `Preview of the trip receipt. ${receiptText(model).replace(/\n/g, ". ")}` : "Preview of the trip receipt"} data-testid="trip-receipt-canvas" className="w-full rounded-lg border border-neutral-800" style={{ ...PREVIEW_CANVAS, aspectRatio: "1080 / 1500" }} />
         )}
         {!choicesFirst && choices}
         {!refused && (

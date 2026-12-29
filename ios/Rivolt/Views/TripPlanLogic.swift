@@ -262,6 +262,15 @@ enum TripPlanLogic {
         return "Drive to \(start) and charge\(to) first. This day doesn't count that drive or charge."
     }
 
+    /// What stopped a trip of several days; nil when nothing did. The server ends the days at one the truck doesn't get through, and `failedDay` is
+    /// then that day when it is the last one asked for, else the one after it. Any other failed day couldn't be planned at all.
+    static func stoppedLine(_ trip: TripMultiday) -> String? {
+        if let last = trip.days.last, last.destinationReached == false || last.plan.best.map(getsThere) == false {
+            return (trip.failedDay ?? 0) > last.index ? "Day \(last.index) doesn't get there, so the days after it are left out." : "Day \(last.index) doesn't get there."
+        }
+        return trip.failedDay.map { "Day \($0) couldn't be planned. Try another place to sleep." }
+    }
+
     /// The one-line summary under the route: how long it takes and how far.
     static func summary(_ route: TripRoute, metric: Bool) -> String {
         summary(meters: route.totalDriveDistanceMeters, driveSec: route.totalDriveDurationSec, chargeSec: route.totalChargingDurationSec, metric: metric)
@@ -290,11 +299,14 @@ enum TripPlanLogic {
                        chargeSec: routes.compactMap(\.totalChargingDurationSec).reduce(0, +), metric: metric)
     }
 
-    /// "1 charging stop", "3 charging stops", or "No charging stop needed".
+    /// The plan says the truck gets to the end of this route.
+    static func getsThere(_ route: TripRoute) -> Bool { route.destinationReached != false && (route.batteryEmptyToDestMeters ?? 0) <= 0 }
+
+    /// "1 charging stop", "3 charging stops", or "No charging stop needed"; one that doesn't get there never says none is needed.
     static func stopsTitle(_ route: TripRoute) -> String {
         let n = route.chargingStops.count
         if n == 0 && (route.totalChargingDurationSec ?? 0) > 0 { return "Charging" }
-        return n == 0 ? "No charging stop needed" : "\(n) charging \(n == 1 ? "stop" : "stops")"
+        return n == 0 ? (getsThere(route) ? "No charging stop needed" : "No charging stop") : "\(n) charging \(n == 1 ? "stop" : "stops")"
     }
 
     /// Under the stops title when there are no stops to list. A plan that charges never says the battery needs none: if its stops
@@ -303,7 +315,7 @@ enum TripPlanLogic {
         if let c = route.totalChargingDurationSec, c > 0 {
             return "This plan charges for about \(duration(c)), but its stops aren't listed here."
         }
-        return "The battery reaches the destination without charging."
+        return getsThere(route) ? "The battery reaches the destination without charging." : "The battery doesn't reach the destination, and this plan has no stop to charge at."
     }
 
     /// "200 kW · 25 min · 31% to 72%", leaving out what the plan did not say.
@@ -356,7 +368,7 @@ enum TripPlanLogic {
 
     /// What to say when the battery would not reach the destination; nil when it does (or the plan does not say).
     static func shortfall(_ route: TripRoute, metric: Bool) -> String? {
-        guard route.destinationReached == false || (route.batteryEmptyToDestMeters ?? 0) > 0 else { return nil }
+        guard !getsThere(route) else { return nil }
         if let m = route.batteryEmptyToDestMeters, m > 0 {
             return "The battery would run out about \(distance(meters: m, metric: metric)) before the destination. Start with more charge, or add a stop."
         }
@@ -532,8 +544,9 @@ struct PlanVia: Equatable, Identifiable {
     var lon: Double
     var name: String
     var entityID: String?
-    /// Which stop of the saved trip it is (its place in `extra_stops`), also after it was moved; nil for one the trip isn't saved with.
-    var savedAt: Int?
+    /// The same stop has the same key as long as the trip is on screen, also after it was moved or saved: its place in the opened trip's
+    /// `extra_stops`, else a number of its own (`ShownTrip.savedKeys` has those of the saved trip).
+    var key: Int?
     var id: String { "\(lat),\(lon)" }
 }
 

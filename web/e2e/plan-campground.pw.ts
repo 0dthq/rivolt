@@ -193,7 +193,9 @@ test("using a campground re-plans with it as the night, its outlet and the hooku
   const use = page.getByRole("button", { name: "Use Convict Lake Campground (campground) as the overnight stop" });
   await use.dblclick();
   await expect(page.getByRole("status").filter({ hasText: "Re-planning with Convict Lake Campground (campground) as the night" })).toBeAttached();
-  await expect(page.locator("[data-plan-area=map][data-empty]")).toContainText("Re-planning with Convict Lake Campground (campground) as the night");
+  // The plan on screen stays; what is being planned is said beside the button.
+  await expect(page.locator("[data-plan-submit]").getByText("Re-planning with Convict Lake Campground (campground) as the night")).toBeVisible();
+  await expect(page.locator("[data-overnight-suggestions]")).toBeVisible();
   await page.waitForTimeout(300);
   release();
   await expect.poll(() => reqs.length).toBe(1);
