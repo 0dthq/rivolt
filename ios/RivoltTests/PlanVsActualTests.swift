@@ -67,6 +67,26 @@ final class PlanVsActualTests: XCTestCase {
         XCTAssertEqual(row.incomplete, "$9.50 so far; 2 charges aren't priced yet")
     }
 
+    func testOneUnpricedChargeIsSaidInTheSingular() throws {
+        let p = try pva(#"{"status":"linked","link":{"trip_id":"o1"},"comparison":{"status":"complete","currency":"USD","metrics":[{"metric":"cost","planned":12.75,"actual":null,"actual_complete":false,"actual_known":0,"unpriced_sessions":1,"reasons":[]}]}}"#)
+        let c = try XCTUnwrap(p.comparison)
+        XCTAssertEqual(PlanVsActualLogic.costHeader(c), "Not final yet. $0.00 so far; 1 charge isn't priced yet.")
+        XCTAssertEqual(PlanVsActualLogic.rows(c).first?.incomplete, "$0.00 so far; 1 charge isn't priced yet")
+    }
+
+    func testADifferenceIsTakenFromTheTwoFiguresShown() throws {
+        let p = try pva(#"{"status":"linked","link":{"trip_id":"o1"},"comparison":{"status":"complete","currency":"USD","metrics":[{"metric":"energy_kwh","planned":178.4,"actual":169.6,"delta":-8.8},{"metric":"duration","planned":375.4,"actual":375.6,"delta":0.2},{"metric":"arrival_soc","planned":15.6,"actual":13.4,"delta":-2.2},{"metric":"cost","planned":10.004,"actual":12.006,"actual_complete":true,"delta":2.002}]}}"#)
+        let rows = PlanVsActualLogic.rows(try XCTUnwrap(p.comparison))
+        XCTAssertEqual(rows.map(\.planned), ["178 kWh", "6 h 15 m", "16%", "$10.00"])
+        XCTAssertEqual(rows.map(\.actual), ["170 kWh", "6 h 16 m", "13%", "$12.01"])
+        XCTAssertEqual(rows.map(\.delta), ["−8 kWh", "+1 min", "−3 pts", "+$2.01"])
+        // Two figures that read the same have no difference and no warning color.
+        let same = try pva(#"{"status":"linked","link":{"trip_id":"o1"},"comparison":{"status":"complete","currency":"USD","metrics":[{"metric":"duration","planned":375.1,"actual":375.4,"delta":0.3}]}}"#)
+        let row = try XCTUnwrap(PlanVsActualLogic.rows(try XCTUnwrap(same.comparison)).first)
+        XCTAssertNil(row.delta)
+        XCTAssertFalse(row.watch)
+    }
+
     func testPlannedEnergyOfZeroIsMissingNotAPlan() throws {
         let p = try pva(#"{"status":"linked","link":{"trip_id":"o1"},"comparison":{"status":"complete","currency":"USD","metrics":[{"metric":"energy_kwh","planned":0,"actual":98.4,"delta":98.4,"reasons":[{"code":"extra_stop"}]}]}}"#)
         let row = try XCTUnwrap(PlanVsActualLogic.rows(try XCTUnwrap(p.comparison)).first)

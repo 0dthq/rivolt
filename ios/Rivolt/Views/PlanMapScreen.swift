@@ -239,6 +239,8 @@ struct PlanMapScreen: View {
         }
     }
 
+    private var summary: String? { TripPlanLogic.summary(plan: model.plan, days: plannedDays, day: day, metric: metric) }
+
     /// The peek: the title and the trip's one-line summary, with Edit (at accessibility sizes only the title; the rest is in the content).
     @ViewBuilder
     private var peek: some View {
@@ -248,7 +250,7 @@ struct PlanMapScreen: View {
             // at the largest size fills the small phone's sheet and leaves the day chips no room to scroll into view.
             if detent == .full { Color.clear.frame(height: 0) } else { PlanSheetCompactHeader(title: title, wraps: false) }
         } else {
-            PlanSheetHeader(title: title, summary: model.plan?.best.map { TripPlanLogic.summary($0, metric: metric) }, editTitle: state.isDemo ? "Sample trips" : "Edit", onEdit: onEdit)
+            PlanSheetHeader(title: title, summary: summary, editTitle: state.isDemo ? "Sample trips" : "Edit", onEdit: onEdit)
         }
     }
 
@@ -274,7 +276,7 @@ struct PlanMapScreen: View {
                 // The day chips first: wrapped at this size they are two rows, and under the summary and Edit the second row sat beneath the tab
                 // bar on the smallest phone (iPhone 17e), out of reach until the details were scrolled.
                 if case .planned(let trip) = model.night, trip.days.count > 1 { dayChips(trip) }
-                if let summary = model.plan?.best.map({ TripPlanLogic.summary($0, metric: metric) }) {
+                if let summary {
                     Text(summary).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Button(state.isDemo ? "Sample trips" : "Edit", action: onEdit).font(Theme.sans(ThemeTokens.typeValue, .medium, relativeTo: .body)).tint(Theme.accent)
@@ -320,7 +322,7 @@ struct PlanSheetHeader: View {
         let titles = VStack(alignment: .leading, spacing: 2) {
             Text(title).themeText(.title, color: Theme.textPrimary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            if let summary { Text(summary).themeText(.subline, color: Theme.textSecondary).lineLimit(1).truncationMode(.tail) }
+            if let summary { Text(summary).themeText(.subline, color: Theme.textSecondary).lineLimit(1).truncationMode(.tail).accessibilityIdentifier("plan-sheet-summary") }
         }
         let edit = Button(editTitle, action: onEdit).font(Theme.sans(ThemeTokens.typeValue, .medium, relativeTo: .body)).tint(Theme.accent)
             .frame(minWidth: 44, minHeight: 44)

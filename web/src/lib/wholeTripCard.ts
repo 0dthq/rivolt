@@ -1,6 +1,7 @@
 // The share card of a whole trip (design key whole_trip): the receipt image, with planned and actual time and arrival charge per day. By
 // default it names no place and carries no trip or plan name, map or coordinate, and distances are rounded to 5 and times to 5 minutes, as on the
-// trip receipt. The user can add each of those parts. The total is the sum of the days as shown, so the card adds up either way.
+// trip receipt. The user can add each of those parts. Rounded, the total is the sum of the days as shown; exact, it is the
+// trip's own distance, the same figure as on its page (the days, each rounded, can add up to a little more or less).
 import type { DistanceUnit } from "./preferences";
 import { saysNot, type TripCardParts } from "./shareParts";
 import { hmin, type ReceiptLine, type ReceiptModel } from "./tripReceipt";
@@ -63,7 +64,7 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
     lines: way ? [{ title: "Route", right: "", sub: way, subRight: "" }, ...lines] : lines,
     totals,
     cost: o.parts.cost && o.cost.text ? { label: `${o.cost.complete ? "Charging cost" : "Priced charges"}${estimate}`, value: o.cost.text } : null,
-    big: [said(t.days.reduce((sum, d) => sum + dist(d.miles), 0), o.unit, step), `${n} ${n === 1 ? "day" : "days"}`],
+    big: [said(o.parts.exact ? dist(t.trip.miles) : t.days.reduce((sum, d) => sum + dist(d.miles), 0), o.unit, step), `${n} ${n === 1 ? "day" : "days"}`],
     footer: ["Recorded with Rivolt · rivolt.dev", "Not affiliated with Rivian."],
   };
 }
