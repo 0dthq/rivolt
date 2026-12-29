@@ -43,10 +43,10 @@ struct TripDeparture: Equatable {
         return out
     }
 
-    /// The clock reading for the server, which reads it at the start; nil (the moment alone counts) while the zone isn't known, and in the hour
-    /// the clocks show a second time, which the reading can't name.
+    /// The clock reading for the server, which reads it at the start. While the zone isn't known only a picked time has one, as the person set it
+    /// ("8:00" stays 8:00 there); an hour from now is a moment. Nil also in the hour the clocks show a second time, which a reading can't name.
     var local: String? {
-        guard let zone else { return nil }
+        guard let zone = zone ?? (picked ? .current : nil) else { return nil }
         let wall = Self.wall(at, in: zone)
         guard let read = Self.moment(wall, in: zone), abs(read.timeIntervalSince(at)) < 60 else { return nil }
         return wall

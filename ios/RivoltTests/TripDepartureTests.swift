@@ -10,7 +10,7 @@ private final class Source: TripSource, @unchecked Sendable {
     var startTz: String?
     /// Asked when a lookup comes in, before it answers.
     var onLookup: (@MainActor () -> Void)?
-    var days: TripMultiday?
+    var failure: Error?
     private(set) var asked: [TripZonesRequest] = []
     private(set) var plans: [TripPlanRequest] = []
     private(set) var dayRequests: [TripMultidayRequest] = []
@@ -23,11 +23,16 @@ private final class Source: TripSource, @unchecked Sendable {
     }
     func planTrip(_ body: TripPlanRequest) async throws -> TripPlan {
         plans.append(body)
+        if let failure { throw failure }
         var p = try Fixture.decode(TripPlan.self, "trip_plan")
         p.startTz = startTz
         return p
     }
-    func planMultiday(_ body: TripMultidayRequest) async throws -> TripMultiday { dayRequests.append(body); return try Fixture.decode(TripMultiday.self, "trip_plan_multiday") }
+    func planMultiday(_ body: TripMultidayRequest) async throws -> TripMultiday {
+        dayRequests.append(body)
+        if let failure { throw failure }
+        return try Fixture.decode(TripMultiday.self, "trip_plan_multiday")
+    }
     func geocode(_ q: String, count: Int, near: (latitude: Double, longitude: Double)?) async throws -> [PlaceMatch] { [] }
     func vehicleState(id: String) async throws -> VehicleState { throw APIError.server(status: 404, message: "") }
     func truckPosition(id: String) async throws -> TruckPosition { throw APIError.server(status: 404, message: "") }
@@ -57,7 +62,7 @@ final class TripDepartureTests: XCTestCase {
     func testTheSecondOfTwoEqualHoursIsSentAsAMomentOnly() {
         XCTAssertEqual(TripDeparture(at: utc("2026-11-01T07:30:00Z"), zone: denver).local, "2026-11-01T01:30")
         XCTAssertNil(TripDeparture(at: utc("2026-11-01T08:30:00Z"), zone: denver).local)
-        XCTAssertNil(TripDeparture(at: utc("2027-01-20T15:00:00Z")).local, "no zone, no reading")
+        XCTAssertNil(TripDeparture(at: utc("2027-01-20T15:00:00Z")).local, "no zone and not picked: a moment")
     }
 
     func testAPickedTimeKeepsItsReadingAndAnHourFromNowKeepsItsMoment() {
@@ -140,19 +145,68 @@ final class TripDepartureTests: XCTestCase {
         XCTAssertEqual(try saved(n)["departure_local"], .string(morning.wall))
     }
 
-    func testWithoutAZoneTheTimeIsAMomentAndThePlansOwnZoneDoesNotMoveIt() async throws {
+    func testWithoutAZoneAPickedTimeIsSentAsPickedAndStaysItOnThePlansClock() async throws {
         let src = Source(), m = model(picked: morning.at)
-        src.startTz = away.identifier
         await m.lookUpStartZone(source: src)
         XCTAssertNil(m.departureClockNote)
+        // The plan names no zone either: saved as picked, with no zone.
+        await m.plan(source: src)
+        XCTAssertEqual(src.plans.first?.departLocal, morning.wall)
+        XCTAssertEqual(try saved(m)["departure_local"], .string(morning.wall))
+        XCTAssertNil(try saved(m)["departure_tz"])
+        src.startTz = away.identifier
+        await m.plan(source: src)
+        XCTAssertEqual(src.plans.last?.departLocal, morning.wall)
+        XCTAssertNotNil(m.departureClockNote, "the plan said whose clock it is")
+        XCTAssertEqual(m.departure.local, morning.wall)
+        let o = try saved(m), there = try XCTUnwrap(TripDeparture.moment(morning.wall, in: away))
+        XCTAssertEqual(o["departure_at"], .string(TripDeparture.wall(there, in: phone)))
+        XCTAssertEqual(o["departure_local"], .string(morning.wall))
+        XCTAssertEqual(o["departure_tz"], .string(away.identifier))
+        await m.planNight(source: src, at: .init(name: "Sample Inn", lat: 41, lon: -96))
+        XCTAssertEqual(src.dayRequests.first?.startAt, TripPlanLogic.rfc3339(there), "the night is planned from the same moment")
+        XCTAssertEqual(src.dayRequests.first?.startLocal, morning.wall)
+    }
+
+    func testWithoutAZoneAnHourFromNowIsAMoment() async throws {
+        let src = Source(), m = model()
+        src.startTz = away.identifier
+        let at = m.departure.at
         await m.plan(source: src)
         XCTAssertNil(src.plans.first?.departLocal)
-        XCTAssertEqual(src.plans.first?.departAt, TripPlanLogic.rfc3339(morning.at))
+        XCTAssertEqual(src.plans.first?.departAt, TripPlanLogic.rfc3339(at))
+        XCTAssertEqual(m.departure.at, at)
+        XCTAssertEqual(try saved(m)["departure_local"], .string(TripDeparture.wall(at, in: away)))
+    }
+
+    func testAFailedTryKeepsThePickedTimeForTheNextOne() async throws {
+        let src = Source(), m = model(picked: morning.at)
+        src.failure = APIError.server(status: 503, message: "")
+        await m.lookUpStartZone(source: src)
+        await m.plan(source: src)
+        XCTAssertNil(m.plan)
         XCTAssertEqual(m.departure.at, morning.at)
-        XCTAssertNotNil(m.departureClockNote, "the plan said whose clock it is")
-        let o = try saved(m)
-        XCTAssertEqual(o["departure_at"], .string(morning.wall))
-        XCTAssertEqual(o["departure_local"], .string(TripDeparture.wall(morning.at, in: away)))
+        src.failure = nil
+        src.zone = away.identifier
+        await m.plan(source: src)
+        XCTAssertEqual(src.plans.last?.departLocal, morning.wall, "the time they picked, not its moment on the other clock")
+        XCTAssertEqual(m.departure.local, morning.wall)
+        XCTAssertEqual(try saved(m)["departure_local"], .string(morning.wall))
+    }
+
+    func testAPlanMadeFromNowDropsADepartureThatHasPassed() async throws {
+        let src = Source(), m = model(picked: Date().addingTimeInterval(-60))
+        await m.plan(source: src)
+        XCTAssertNotNil(m.plannedDeparture)
+        src.failure = APIError.server(status: 503, message: "")
+        await m.replanKeepingStops(source: src)
+        XCTAssertNotNil(m.plannedDeparture, "nothing new was planned")
+        src.failure = nil
+        await m.replanKeepingStops(source: src)
+        XCTAssertNil(src.plans.last?.departAt)
+        XCTAssertNil(src.plans.last?.departLocal)
+        XCTAssertEqual(try saved(m)["departure_at"], .string(""))
+        XCTAssertNil(try saved(m)["departure_local"])
     }
 
     func testNowSendsAndSavesNoTime() async throws {
@@ -206,11 +260,14 @@ final class TripDepartureTests: XCTestCase {
         XCTAssertEqual(old.departure.at, morning.at)
         XCTAssertEqual(try saved(old)["departure_at"], .string(morning.wall))
 
-        // One that has passed is kept in the saved trip, and the form leaves now.
+        // One that has passed is neither planned nor saved again: the trip leaves now.
         let past = try opened(["departure_at": .string("2026-01-05T08:00")])
         XCTAssertTrue(past.leaveNow)
         XCTAssertGreaterThan(past.departure.at, Date())
-        XCTAssertEqual(try saved(past)["departure_at"], .string("2026-01-05T08:00"))
+        XCTAssertEqual(try saved(past)["departure_at"], .string(""))
+        await past.planNight(source: src, at: .init(name: "Sample Inn", lat: 41, lon: -96))
+        XCTAssertNil(src.dayRequests.last?.startLocal)
+        XCTAssertEqual(try saved(past)["departure_at"], .string(""))
         XCTAssertTrue(try opened([:]).leaveNow)
     }
 

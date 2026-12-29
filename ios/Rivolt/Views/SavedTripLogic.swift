@@ -102,9 +102,9 @@ enum SavedTripLogic {
             "starting_soc": .string(startingSoc.map { String(Int($0.rounded())) } ?? ""),
             "departure_at": .string(departureText(departure?.at, timeZone: timeZone)),
         ]
-        if let departure, let zone = departure.zone, let local = departure.local {
+        if let departure, let local = departure.local {
             o["departure_local"] = .string(local)
-            o["departure_tz"] = .string(zone.identifier)
+            if let zone = departure.zone { o["departure_tz"] = .string(zone.identifier) }
         }
         if let stay {
             let kw = stay.l2Kw ?? 0
