@@ -51,4 +51,10 @@ it("says so while the trucks load or when they can't be, and offers nothing unti
   expect(screen.queryByRole("status")).toBeNull();
   fireEvent.click(button());
   expect(screen.getByRole("group", { name: "Confirm re-plan" }).textContent).toContain("(61%)");
+
+  // The picked truck turns out to be another one with the question open.
+  const go = () => screen.getByRole<HTMLButtonElement>("button", { name: "Re-plan" });
+  expect(go().disabled).toBe(false);
+  rerender(view(qc, "ready", "c"));
+  await waitFor(() => expect(go().disabled).toBe(true));
 });

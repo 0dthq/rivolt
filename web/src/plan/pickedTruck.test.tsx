@@ -6,7 +6,8 @@ import { MemoryRouter } from "react-router-dom";
 import type { ReactNode } from "react";
 import { backend, type SavedTrip } from "../lib/api";
 import { savePlannerDraft, type PlannerDraft } from "./plannerDraft";
-import { writeLastTrip, type LastTrip } from "./plannerHelpers";
+import { planErrorCopy, writeLastTrip, type LastTrip } from "./plannerHelpers";
+import { forThisTruck, plannedTripOf } from "./sendTrip";
 import { usePlanner } from "./usePlanner";
 
 // Two trucks, the second one picked on Now: what is planned is planned from it and for it.
@@ -69,4 +70,51 @@ it("plans the rest of a trip saved with another truck for the picked one", async
   act(() => r.current.loadSavedTrip(saved as unknown as SavedTrip));
   await waitFor(() => expect(r.current.multidaySnapshot).toBeTruthy());
   expect(r.current.replanBase()).toMatchObject({ vehicle_id: "b", pack_kwh: 105, days: request.days });
+});
+
+describe("Plan pressed before the truck list is here", () => {
+  const trucks = { vehicles: [{ id: "1", rivian_vehicle_id: "a", pack_kwh: 135 }, { id: "2", rivian_vehicle_id: "b", pack_kwh: 105 }] };
+  const early = async (trip: LastTrip, nights: boolean) => {
+    const asked: { come: () => void; fail: () => void }[] = []; // the page's own and the press's
+    vi.spyOn(backend, "listOwnedVehicles").mockImplementation(() => new Promise((res, rej) => { asked.push({ come: () => res(trucks as never), fail: () => rej(new Error("down")) }); }));
+    const one = vi.spyOn(backend, "planTrip").mockResolvedValue({ Routes: [{ Waypoints: [] }] } as never);
+    const days = vi.spyOn(backend, "planTripMultiday").mockResolvedValue({ days: [{ index: 1, plan: { Routes: [{ Waypoints: [] }] } }], total: {} } as never);
+    writeLastTrip(trip);
+    const { result } = renderHook(() => usePlanner(), { wrapper });
+    await waitFor(() => expect(result.current.destination?.label).toBe("X"));
+    if (nights) act(() => { result.current.setExtraStops([{ lat: 40.5, lon: -99.5, label: "N" }]); result.current.setOvernightFlags([true]); });
+    let done: Promise<unknown> = Promise.resolve();
+    await act(async () => { done = result.current.planForm().catch((e: unknown) => e); await new Promise((r) => setTimeout(r, 20)); });
+    const sent = nights ? days : one;
+    expect(sent).not.toHaveBeenCalled();
+    return { result, sent, come: () => act(async () => { asked.forEach((a) => a.come()); await done; }), fail: () => act(async () => { asked.forEach((a) => a.fail()); await done; }), done: () => done };
+  };
+  const routeOf = (r: ReturnType<typeof usePlanner>, nights: boolean) => (nights ? r.multidayMutation.data?.days[0].plan.Routes?.[0] : r.planMutation.data?.Routes?.[0]);
+
+  it.each([[false], [true]])("waits and plans for the picked one (nights: %s)", async (nights) => {
+    const t = await early(last("Work", { vehicle: "b" }), nights);
+    await t.come();
+    expect(await t.done()).not.toBeInstanceOf(Error);
+    expect(t.sent).toHaveBeenCalledOnce();
+    expect(t.sent.mock.calls[0][0]).toMatchObject({ vehicle_id: "b", pack_kwh: 105 });
+    await waitFor(() => expect(plannedTripOf(routeOf(t.result.current, nights))).toBeTruthy());
+    expect(plannedTripOf(routeOf(t.result.current, nights))?.anyTruck).toBeUndefined();
+    expect(forThisTruck(plannedTripOf(routeOf(t.result.current, nights))!, 2)).toBe(true);
+  });
+  it.each([[false], [true]])("still plans when the list fails, and marks the plan as for any truck (nights: %s)", async (nights) => {
+    const t = await early(last("Work", { vehicle: "b" }), nights);
+    await t.fail();
+    expect(t.sent).toHaveBeenCalledOnce();
+    expect((t.sent.mock.calls[0][0] as { vehicle_id?: string }).vehicle_id).toBeUndefined();
+    await waitFor(() => expect(plannedTripOf(routeOf(t.result.current, nights))?.anyTruck).toBe(true));
+    const made = plannedTripOf(routeOf(t.result.current, nights))!;
+    expect([forThisTruck(made, 2), forThisTruck(made, 1)]).toEqual([false, true]);
+  });
+  it("does not plan from the other truck's place", async () => {
+    const t = await early(last(TRUCK, { vehicle: "a" }), false);
+    await t.come();
+    expect(t.sent).not.toHaveBeenCalled();
+    expect(planErrorCopy(await t.done()).title).toBe("The start was your other truck's place.");
+    await waitFor(() => expect(t.result.current.origin?.lat).toBe(35));
+  });
 });

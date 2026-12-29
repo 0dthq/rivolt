@@ -160,7 +160,7 @@ export function ReplanFromHere({
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={run.isPending}
+              disabled={run.isPending || waiting}
               onClick={() => {
                 const p = confirming === "backup" ? backup : prepared;
                 // The page may have been open for a while: a start that has passed is now.

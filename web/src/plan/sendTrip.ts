@@ -16,6 +16,8 @@ export type PlannedTrip = {
   places: Place[];
   target: string;
   avoidAdapter: boolean;
+  // Planned without naming a truck, because the list could not be loaded: the server took one of the person's.
+  anyTruck?: true;
   prefs?: SendTripBody["route_preferences"];
 };
 
@@ -28,6 +30,9 @@ export function rememberPlanned(routes: (TripRoute | undefined)[], trip: Planned
 }
 
 export const plannedTripOf = (route: TripRoute | undefined): PlannedTrip | undefined => (route ? plannedFrom.get(route) : undefined);
+
+// A plan made for any truck is not offered for sending to the picked one when the person has more than one: its charge may be another's.
+export const forThisTruck = (made: PlannedTrip, trucks: number) => !made.anyTruck || trucks <= 1;
 
 // plannedEnds are the start and the end a plan on screen was made with; the form's only for a plan that has none. The form can hold other places
 // by now (picked, swapped), and a plan keeps its own until there is a new one.

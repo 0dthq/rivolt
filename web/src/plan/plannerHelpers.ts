@@ -233,12 +233,18 @@ export async function retryOnceAfterReconnect<T>(
   }
 }
 
+// The start kept from last time turned out to be another truck's place once the truck list came, after Plan was pressed.
+export class OtherTruckStartError extends Error {}
+
 // planErrorCopy turns a failed plan request into one sentence of cause and one
 // of what to do, in plain words.
 export function planErrorCopy(err: unknown): { title: string; detail: string } {
   // The server that holds this account's Rivian connection did not answer (a 503 that says when to retry): a few seconds, not an outage.
   if (isReconnecting(err)) {
     return { title: "Reconnecting to Rivian.", detail: "Nothing is wrong with your trip. Try again in a moment." };
+  }
+  if (err instanceof OtherTruckStartError) {
+    return { title: "The start was your other truck's place.", detail: "Check the start and plan again." };
   }
   if (err instanceof ApiError) {
     // The truck has not reported lately: the server's own sentence says what to do.

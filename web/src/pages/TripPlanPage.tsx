@@ -34,7 +34,7 @@ import { isAIOff, useAIConsent } from "../lib/aiConsent";
 import { SaveTripBar } from "../plan/SaveTripBar";
 import { ChangedNote, EarlierVersions, RestoreNote } from "../plan/EarlierVersions";
 import { SendToTruck } from "../plan/SendToTruck";
-import { dayPlaces, plannedEnds, plannedTripOf, tripStops, tripToSend, withBackupStop } from "../plan/sendTrip";
+import { dayPlaces, forThisTruck, plannedEnds, plannedTripOf, tripStops, tripToSend, withBackupStop } from "../plan/sendTrip";
 import { backupStart } from "../plan/replan";
 import { MultidayResult } from "../plan/MultidayResult";
 import { replanKey, ReplanFromHere } from "../plan/ReplanFromHere";
@@ -528,7 +528,7 @@ export default function TripPlanPage() {
   const sendEl = (route: TripRoute | undefined, simulated: boolean | undefined, dayOf?: TripPlanMultidayDay) => {
     if (!route || simulated || !vehicle || inDemo()) return null;
     const made = plannedTripOf(route);
-    if (!made) return null;
+    if (!made || !forThisTruck(made, ownedQuery.data?.vehicles.length ?? 0)) return null;
     const planned = { ...made, avoidAdapter: needsAdapter && made.avoidAdapter };
     const before = dayOf && multiday?.days.find((d) => d.index === dayOf.index - 1);
     const backup = before && backupStart(before, dayOf);
