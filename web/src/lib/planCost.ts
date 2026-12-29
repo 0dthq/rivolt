@@ -46,6 +46,9 @@ export function tripSpend(costs: (TripCostEstimate | undefined)[]): { low: numbe
   return priced ? { low, high, currency: currency || "USD", unpriced } : null;
 }
 
+// A total with a stop left out of it is the least the trip costs: it reads "or more".
+export const someUnpriced = (v: SpendView): boolean => v.kind === "range" && v.unpriced > 0;
+
 // One value when the ends round to the same amount, else "low–high".
 export function fmtRange(low: number, high: number, fmt: (v: number) => string): string {
   const a = fmt(low);
