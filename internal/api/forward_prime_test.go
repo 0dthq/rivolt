@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -175,5 +176,84 @@ func TestConnectOutcomeText(t *testing.T) {
 	}
 	if _, outcome := connectOutcomeText(-1, true); strings.Contains(outcome, "failed") {
 		t.Errorf("a lookup left to the owner reads as failed: %q", outcome)
+	}
+}
+
+// ownerLater is a pod that serves nothing locally (the api role) asking about a group no pod holds yet: `no_local` until the lead pass gives it
+// an owner, `missing` times in a row.
+type ownerLater struct {
+	primeFake
+	missing int
+}
+
+func (f *ownerLater) Do(ctx context.Context, c forward.Call, local func(context.Context) (forward.Result, error)) (forward.Result, string, error) {
+	if f.missing > 0 {
+		f.missing--
+		f.calls = append(f.calls, c)
+		return forward.UnavailableResult(), "no_local", nil
+	}
+	return f.primeFake.Do(ctx, c, local)
+}
+
+// A first connect's group has no owner for a few seconds: the sign-in asks again until one answers, and gives up after a bounded wait.
+func TestPrimeForwardWaitsForTheFirstOwner(t *testing.T) {
+	body, _ := json.Marshal(vehiclesPrimeWire{Count: 1})
+	for _, tc := range []struct {
+		name            string
+		missing, calls  int
+		n               int
+		pending, cancel bool
+	}{
+		{name: "owner appears", missing: 2, calls: 3, n: 1},
+		{name: "owner never appears", missing: 100, pending: true},
+		{name: "request ends while waiting", missing: 100, calls: 1, pending: true, cancel: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fw := &ownerLater{primeFake: primeFake{res: forward.Result{Status: 200, Body: body}}, missing: tc.missing}
+			p := newPrimeForward(fw, "g1", true)
+			p.every, p.wait = 20*time.Millisecond, 100*time.Millisecond
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.cancel {
+				p.every = time.Hour
+				cancel()
+			}
+			n, handled, err := p.prime(ctx, primeUser, nil)
+			if !handled || n != tc.n || errors.Is(err, errPrimePending) != tc.pending || (tc.calls > 0 && len(fw.calls) != tc.calls) || len(fw.calls) > 6 {
+				t.Fatalf("n=%d handled=%v err=%v calls=%d, want n=%d pending=%v calls=%d", n, handled, err, len(fw.calls), tc.n, tc.pending, tc.calls)
+			}
+		})
+	}
+}
+
+// One slow ask (Redis down, a draining owner) uses up the wait: no second one, or the sign-in would pass its route deadline.
+func TestPrimeForwardDoesNotStackSlowAsks(t *testing.T) {
+	fw := &ownerLater{missing: 100}
+	p := newPrimeForward(&slowAsk{fw, 60 * time.Millisecond}, "g1", true)
+	p.every, p.wait = 20*time.Millisecond, 50*time.Millisecond
+	if _, _, err := p.prime(context.Background(), primeUser, nil); !errors.Is(err, errPrimePending) || len(fw.calls) != 1 {
+		t.Fatalf("err=%v asks=%d, want pending after 1", err, len(fw.calls))
+	}
+}
+
+type slowAsk struct {
+	*ownerLater
+	d time.Duration
+}
+
+func (s *slowAsk) Do(ctx context.Context, c forward.Call, local func(context.Context) (forward.Result, error)) (forward.Result, string, error) {
+	time.Sleep(s.d)
+	return s.ownerLater.Do(ctx, c, local)
+}
+
+// The app or browser gave up while the sign-in waited: the session is stored, so what follows the lookup still runs.
+func TestFinishRivianConnectOutlivesTheRequest(t *testing.T) {
+	var nudged error = errors.New("not nudged")
+	ctx := context.WithValue(context.Background(), signInNudgeKey{}, func(c context.Context, _ uuid.UUID) { nudged = c.Err() })
+	ctx, cancel := context.WithCancel(ctx)
+	cancel()
+	finishRivianConnect(ctx, nil, nil, nil, nil, nil, primeUser, false, nil)
+	if nudged != nil {
+		t.Fatalf("nudge context: %v, want live", nudged)
 	}
 }
