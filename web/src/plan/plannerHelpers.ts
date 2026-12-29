@@ -1,4 +1,4 @@
-import { ApiError, isReconnecting, type FromPosition, type SavedTripInputs, type TripPlanMultidayDay, type TripPlanMultidayResponse } from "../lib/api";
+import { ApiError, isReconnecting, type FromPosition, type SavedTripInputs, type TripPlan, type TripPlanMultidayDay, type TripPlanMultidayResponse } from "../lib/api";
 import { formatAgo } from "../lib/nowState";
 import { proLimitOf } from "../lib/proLimit";
 import { NoTruckError } from "./noTruck";
@@ -271,9 +271,26 @@ export function nextDay(date: string): string {
   return new Date(Date.parse(`${date}T00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 }
 
-/** A save that plans the changed trip first, and could not: nothing was saved. `cause` is why the planning failed. */
+/** An answer that is not a plan of the whole trip: no route, or days missing. The message says why, in whole sentences. */
+export class IncompletePlanError extends Error {}
+
+/** Why this answer is not a plan of the whole trip, null when it is one. `days` is how many days the trip has. A trip with all its days whose last
+ *  one ends short of the destination is a plan: the page says so, and it is saved as such, like a trip of one day. */
+export function incompletePlan(made: TripPlan | TripPlanMultidayResponse, days: number): IncompletePlanError | null {
+  if (!("days" in made)) return made.Routes?.length ? null : new IncompletePlanError("Rivian's planner didn't return a route.");
+  if (made.days.length >= days) return null;
+  const last = made.days[made.days.length - 1];
+  if (last?.destination_reached === false) return new IncompletePlanError(`Day ${last.index} doesn't get there.`);
+  const why = made.error_reason || (made.error_class === "outage" ? "Rivian's planner isn't answering right now" : "Rivian's planner didn't return a route");
+  return new IncompletePlanError(`Day ${made.failed_day ?? made.days.length + 1} couldn't be planned: ${why.replace(/\.$/, "")}.`);
+}
+
+/** A save whose trip could not be planned: nothing was saved. `cause` is why the planning failed, `trip` the name it was to be saved under. */
 export class NotPlannedError extends Error {
-  constructor(readonly cause: unknown) {
+  constructor(
+    readonly cause: unknown,
+    readonly trip: string,
+  ) {
     super("the trip could not be planned");
     this.name = "NotPlannedError";
   }
@@ -283,6 +300,7 @@ export class NotPlannedError extends Error {
 export function saveErrorText(err: unknown): string | null {
   if (!err) return null;
   if (!(err instanceof NotPlannedError)) return `Couldn't save the trip: ${(err as Error).message}`;
-  const { title, detail } = proLimitOf(err.cause) ? { title: "This plan is part of the Pro tier.", detail: "" } : err.cause instanceof NoTruckError ? { title: err.cause.message, detail: "" } : planErrorCopy(err.cause);
-  return ["Not saved: the trip couldn't be planned with your changes.", title, detail].filter(Boolean).join(" ");
+  // Named, because another trip may have been opened since.
+  const { title, detail } = err.cause instanceof IncompletePlanError ? { title: err.cause.message, detail: "" } : proLimitOf(err.cause) ? { title: "This plan is part of the Pro tier.", detail: "" } : err.cause instanceof NoTruckError ? { title: err.cause.message, detail: "" } : planErrorCopy(err.cause);
+  return [`“${err.trip}” wasn't saved: the trip couldn't be planned.`, title, detail].filter(Boolean).join(" ");
 }

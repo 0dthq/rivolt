@@ -15,7 +15,10 @@ import { plannedEnds, rememberPlanned, routesOfDays, type PlannedTrip } from "./
 import { chargingStopCount, stopsBucket } from "./waypoints";
 import { orNoTruck } from "./noTruck";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
-import { DriveMode, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, writeLastTrip } from "./plannerHelpers";
+import { DriveMode, incompletePlan, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, writeLastTrip } from "./plannerHelpers";
+
+// Not a form's trip: see plannedForRef.
+const PART = "part";
 
 // usePlanner: the planner's state, queries, mutations and handlers, so TripPlanPage is layout.
 export function usePlanner() {
@@ -289,7 +292,16 @@ export function usePlanner() {
     departureAt,
     departureClock,
   ]);
+  // PART: what came back was not a plan of the whole trip, so a save plans again.
   const plannedForRef = useRef<string | null>(null);
+  const tripDays = extraStops.filter((_, i) => overnightFlags[i]).length + 1;
+  // Goes up with every saved trip opened: an answer for the trip before it must not touch what is on screen now.
+  const openedCount = useRef(0);
+  const savingRef = useRef(false);
+  // That a save could not be planned is over with the next plan, unless the save itself is what plans.
+  const forgetNotPlanned = () => {
+    if (!savingRef.current && saveTripMutation.error instanceof NotPlannedError) saveTripMutation.reset();
+  };
   // A saved trip was opened: once the form holds it, the form is what its plan was made for.
   const openedRef = useRef(false);
   useEffect(() => {
@@ -302,8 +314,11 @@ export function usePlanner() {
     onMutate: () => {
       setMultidaySnapshot(null);
       multidayMutation.reset();
+      forgetNotPlanned();
+      return openedCount.current;
     },
     mutationFn: () => {
+      const opened = openedCount.current;
       if (!origin || !destination) {
         return Promise.reject(new Error("origin + destination required"));
       }
@@ -340,16 +355,19 @@ export function usePlanner() {
         ],
       }))).then((r) => {
         rememberPlanned([r.Routes?.[0]], from);
-        plannedForRef.current = formTrip;
+        // One day's plan is no plan of a trip with nights.
+        if (opened === openedCount.current) plannedForRef.current = hasOvernightStops || incompletePlan(r, 1) ? PART : formTrip;
         learnZone(origin, r.start_tz);
         return r;
       });
     },
-    onSuccess: (plan) => {
+    onSuccess: (plan, _, opened) => {
       // One count per plan run, with the number of charging stops in the first route in three buckets: no places, no amounts.
       if (!inDemo()) track("plan_run", { stops_bucket: stopsBucket(plan.Routes?.[0] ? chargingStopCount(plan.Routes[0]) : 0) });
-      adviceMutation.reset();
-      setLoadedSnapshot(null);
+      if (opened === openedCount.current) {
+        adviceMutation.reset();
+        setLoadedSnapshot(null);
+      }
       // Persist the inputs that produced this plan so reopening the
       // page restores the same starting state.
       if (origin && destination) {
@@ -378,6 +396,8 @@ export function usePlanner() {
   const hasOvernightStops = overnightFlags.some(Boolean);
   // The request behind the multi-day answer on screen, kept so a save can store it with the days.
   const lastMultidayRequest = useRef<TripPlanMultidayRequest | undefined>(undefined);
+  // The same for each answer, for a save that planned it: by then another trip may be on screen.
+  const requestsRef = useRef(new WeakMap<TripPlanMultidayResponse, TripPlanMultidayRequest>());
   // A saved multi-day trip opened from the list: shown as it was saved, until a new plan replaces it.
   const [multidaySnapshot, setMultidaySnapshot] = useState<{ response: TripPlanMultidayResponse; name: string; updatedAt: string; replan?: { fromDay: number; position?: FromPosition; mid: boolean; from?: string } } | null>(null);
   // The multi-day request the form describes now (null until it has a start and an end). It names its start as a moment only: saves and
@@ -406,8 +426,12 @@ export function usePlanner() {
     };
   };
   const multidayMutation = useMutation({
-    onMutate: () => setMultidaySnapshot(null),
+    onMutate: () => {
+      setMultidaySnapshot(null);
+      forgetNotPlanned();
+    },
     mutationFn: () => {
+      const opened = openedCount.current;
       const req = buildMultidayRequest();
       if (!req || !origin || !destination) return Promise.reject(new Error("origin + destination required"));
       lastMultidayRequest.current = req;
@@ -416,9 +440,13 @@ export function usePlanner() {
       const from: PlannedTrip = { places: [origin, ...extraStops, destination], target: targetSoc, avoidAdapter: !hasAdapter, prefs: routePrefsWire(routePrefs) };
       return retryOnceAfterReconnect(() => orNoTruck(qc, () => backend.planTripMultiday({ ...req, ...(leaves?.local ? { start_local: leaves.local } : {}) }))).then((r) => {
         // What a save or a re-plan starts from is the moment the server read.
-        lastMultidayRequest.current = { ...req, start_at: r.days[0]?.depart_at || req.start_at };
+        const asked = { ...req, start_at: r.days[0]?.depart_at || req.start_at };
+        requestsRef.current.set(r, asked);
         rememberPlanned(routesOfDays(r.days), from);
-        plannedForRef.current = formTrip;
+        if (opened === openedCount.current) {
+          lastMultidayRequest.current = asked;
+          plannedForRef.current = incompletePlan(r, tripDays) ? PART : formTrip;
+        }
         learnZone(origin, r.days[0]?.start_tz);
         return r;
       });
@@ -455,7 +483,7 @@ export function usePlanner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [extraStops, overnightFlags, replanNonce]);
 
-  // Plans what the form says now.
+  // Plans what the form says now: by days when it has nights.
   const planForm = (): Promise<TripPlan | TripPlanMultidayResponse> => {
     adviceMutation.reset();
     if (hasOvernightStops) {
@@ -482,6 +510,13 @@ export function usePlanner() {
   >(null);
   const [activeTripId, setActiveTripId] = useState<string | null>(null);
   const saveTripMutation = useMutation({
+    onMutate: () => {
+      savingRef.current = true;
+      return openedCount.current;
+    },
+    onSettled: () => {
+      savingRef.current = false;
+    },
     mutationFn: async (vars: { name: string; id: string | null }) => {
       if (!origin || !destination) {
         throw new Error("plan a trip before saving");
@@ -498,9 +533,15 @@ export function usePlanner() {
           md = "days" in made ? made : undefined;
           advice = undefined;
         } catch (e) {
-          throw new NotPlannedError(e);
+          throw new NotPlannedError(e, vars.name);
         }
+        const part = incompletePlan(md ?? plan!, tripDays);
+        if (part) throw new NotPlannedError(part, vars.name);
       }
+      // Re-planned from the truck, and only some of the days came back.
+      const part = md?.failed_day ? incompletePlan(md, tripDays) : null;
+      if (part) throw new NotPlannedError(part, vars.name);
+      const asked = (md && requestsRef.current.get(md)) ?? lastMultidayRequest.current;
       const inputs = collectInputs({
         origin,
         destination,
@@ -528,11 +569,11 @@ export function usePlanner() {
       // request that produced them, so reopening shows it with no planner call.
       // The stored request leaves out the truck and its charge: a re-plan reads both live, and a
       // saved SoC would be stale by then.
-      const { vehicle_id: _vehicle, starting_soc: _soc, ...request } = lastMultidayRequest.current ?? ({} as Partial<TripPlanMultidayRequest>);
+      const { vehicle_id: _vehicle, starting_soc: _soc, ...request } = asked ?? ({} as Partial<TripPlanMultidayRequest>);
       const multiday: SavedMultidayPlan | undefined = md
         ? {
             kind: "multiday",
-            request: lastMultidayRequest.current ? (request as TripPlanMultidayRequest) : undefined,
+            request: asked ? (request as TripPlanMultidayRequest) : undefined,
             days: md.days,
             total: md.total,
             ...(md.simulated ? { simulated: true } : {}),
@@ -549,9 +590,9 @@ export function usePlanner() {
         ? backend.savedTripUpdate(vars.id, body)
         : backend.savedTripCreate(body);
     },
-    onSuccess: (t) => {
+    onSuccess: (t, _, opened) => {
       qc.invalidateQueries({ queryKey: ["savedTrips"] });
-      setActiveTripId(t.id);
+      if (opened === openedCount.current) setActiveTripId(t.id);
     },
   });
   const deleteTripMutation = useMutation({
@@ -561,11 +602,16 @@ export function usePlanner() {
       if (activeTripId === id) {
         setActiveTripId(null);
         setLoadedSnapshot(null);
+        // With no plan left the places are like a trip that never had one.
+        if (!planMutation.data && !multidayMutation.data && !multidaySnapshot) plannedForRef.current = null;
       }
     },
   });
 
   const loadSavedTrip = (t: SavedTrip) => {
+    openedCount.current++;
+    // How the save of the trip before went is not about this one. One still on its way goes on, and says its trip's name when it is done.
+    if (!savingRef.current) saveTripMutation.reset();
     const i = t.inputs;
     setOrigin(i.origin);
     setDestination(i.destination);
@@ -605,7 +651,7 @@ export function usePlanner() {
     if (i.departure_local) {
       if (i.departure_tz) qc.setQueryData(zoneKey(i.origin), i.departure_tz);
       setDepartureAt(i.departure_local);
-    } else if (typeof i.departure_at === "string") setDepartureAt(i.departure_at, "yours");
+    } else setDepartureAt(i.departure_at ?? "", "yours"); // an old trip names none: not the one of the trip before it
     setActiveTripId(t.id);
     openedRef.current = !!t.plan;
     plannedForRef.current = null;
@@ -681,11 +727,6 @@ export function usePlanner() {
   const departureZone = departureZoneName(departureAt, departureClock, startZone);
   const routeSummary = formatRouteSummary({ ...routeBar, departureZone });
   const resultKey = loadedSnapshot?.plan ?? planMutation.data ?? multiday ?? null;
-  // Another plan is on screen: that an earlier change could not be planned, and so not saved, is over.
-  useEffect(() => {
-    if (saveTripMutation.error instanceof NotPlannedError) saveTripMutation.reset();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resultKey]);
   return {
     routeBar,
     departurePlanned,
@@ -750,6 +791,7 @@ export function usePlanner() {
     multidaySnapshot,
     // After a re-plan the request to save, and to re-plan from next time, has the stops that were sent.
     noteReplan: (fromDay: number, sent: TripPlanMultidayRequest) => {
+      forgetNotPlanned();
       const was = lastMultidayRequest.current ?? buildMultidayRequest();
       if (was) lastMultidayRequest.current = requestAfter(was, fromDay, sent);
     },
@@ -763,6 +805,7 @@ export function usePlanner() {
     loadSavedTrip,
     fireAdvice,
     departureOf,
+    planForm,
     onSubmit,
     hasResult,
     routeSummary,

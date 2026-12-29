@@ -38,7 +38,7 @@ async function open(browser: Browser, { width = 393, night = false }: { width?: 
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Way back/ }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it
   await expect(page.locator("[data-save-trip]")).toBeVisible();
   return { page, seen };
 }
@@ -127,7 +127,7 @@ test("when the change cannot be planned nothing is saved and the page says why �
   // The saved plan is still on screen: the reason is at the button.
   await swap(page);
   await update(page);
-  await expect(page.locator("[data-save-trip]").getByRole("alert")).toHaveText(/^Not saved: the trip couldn't be planned with your changes\. Rivian's planner isn't answering right now\./);
+  await expect(page.locator("[data-save-trip]").getByRole("alert")).toHaveText(/^“Way back” wasn't saved: the trip couldn't be planned\. Rivian's planner isn't answering right now\./);
   expect(seen.saves).toHaveLength(0);
   // A fresh plan is gone once planning it anew fails: the reason is in the form, and a second try from Saved does not store the trip without a plan.
   seen.fail = false;
@@ -140,7 +140,7 @@ test("when the change cannot be planned nothing is saved and the page says why �
   await expect(page.locator("[data-plan-submit-error]")).toContainText("Rivian's planner isn't answering right now.");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: "Update", exact: true }).click();
-  await expect(page.getByText(/^Not saved: the trip couldn't be planned/)).toBeVisible();
+  await expect(page.getByText(/^“Way back” wasn't saved: the trip couldn't be planned/)).toBeVisible();
   expect(seen.saves).toHaveLength(0);
   await page.context().close();
 });
