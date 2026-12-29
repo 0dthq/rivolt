@@ -272,6 +272,7 @@ func (s *Store) MarkFree(ctx context.Context, externalID, currency string) (int6
 		    currency = NULLIF($3, ''),
 		    cost_source = 'user',
 		    network = NULL,
+		    own_charger_set_network = FALSE,
 		    network_state = NULL,
 		    estimate_month = NULL,
 		    estimate_url = NULL,
@@ -348,7 +349,9 @@ const chargeOnConflict = `
 			-- user's own price does, until Rivian's bill arrives. The
 			-- detection record survives a re-save that carries none
 			-- (only the detector sets it); Rivian's bill ends the state.
-			network          = CASE WHEN charges.cost_source = 'user' OR (charges.network_state = 'confirmed' AND EXCLUDED.cost_source IS DISTINCT FROM 'rivian') THEN charges.network ELSE EXCLUDED.network END,
+			-- A network naming filled gives way to the one on Rivian's bill.
+			own_charger_set_network = charges.own_charger_set_network AND NOT (EXCLUDED.cost_source IS NOT DISTINCT FROM 'rivian' AND EXCLUDED.network IS NOT NULL),
+			network          = CASE WHEN (charges.own_charger_set_network AND NOT (EXCLUDED.cost_source IS NOT DISTINCT FROM 'rivian' AND EXCLUDED.network IS NOT NULL)) OR charges.cost_source = 'user' OR (charges.network_state = 'confirmed' AND EXCLUDED.cost_source IS DISTINCT FROM 'rivian') THEN charges.network ELSE EXCLUDED.network END,
 			network_state      = CASE WHEN charges.cost_source = 'user' THEN charges.network_state
 			                          WHEN EXCLUDED.cost_source = 'rivian' THEN NULL
 			                          WHEN charges.network_state = 'confirmed' THEN charges.network_state
@@ -1048,6 +1051,7 @@ func (s *Store) ConfirmNetwork(ctx context.Context, externalID string) (int64, e
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE charges
 		SET network_state = 'confirmed',
+		    own_charger_set_network = FALSE,
 		    updated_at = NOW()
 		WHERE user_id = $1 AND external_id = $2
 		  AND cost_source = 'network_estimate'
@@ -1072,6 +1076,7 @@ func (s *Store) SetNetworkPrice(ctx context.Context, externalID, network, curren
 		    cost = round($3::numeric * energy_added_kwh::numeric, 4),
 		    currency = COALESCE(NULLIF($5, ''), currency),
 		    network = NULLIF($4, ''),
+		    own_charger_set_network = FALSE,
 		    cost_source = 'user',
 		    network_state = 'confirmed',
 		    estimate_month = NULL,
@@ -1107,6 +1112,7 @@ func (s *Store) ApplyNetworkRate(ctx context.Context, slug, network, currency st
 		    cost = round($4::numeric * energy_added_kwh::numeric, 4),
 		    currency = $5,
 		    network = $3,
+		    own_charger_set_network = FALSE,
 		    cost_source = 'network_estimate',
 		    estimate_month = NULL,
 		    estimate_url = NULL,
@@ -1250,8 +1256,8 @@ type VerifiedNetwork struct {
 // radiusM of (lat, lon) whose network is settled: confirmed, or a user
 // price that names a network. It is auto-detection's site memory, so a
 // co-located site the user already resolved isn't asked about again.
-// ok=false when there is none (or no position).
-func (s *Store) NearestVerifiedNetwork(ctx context.Context, lat, lon, radiusM float64) (VerifiedNetwork, bool, error) {
+// rated says whether a rate is known for a network. ok=false when there is none (or no position).
+func (s *Store) NearestVerifiedNetwork(ctx context.Context, lat, lon, radiusM float64, rated func(string) bool) (VerifiedNetwork, bool, error) {
 	if (lat == 0 && lon == 0) || radiusM <= 0 {
 		return VerifiedNetwork{}, false, nil
 	}
@@ -1259,11 +1265,11 @@ func (s *Store) NearestVerifiedNetwork(ctx context.Context, lat, lon, radiusM fl
 	dLat := radiusM / 111_320.0
 	dLon := dLat / math.Max(math.Cos(lat*math.Pi/180), 0.01)
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT network, lat, lon
+		SELECT network, lat, lon, COALESCE(network_state = 'confirmed' OR cost_source = 'user', FALSE)
 		FROM charges
 		WHERE user_id = $1
 		  AND COALESCE(network, '') <> ''
-		  AND (network_state = 'confirmed' OR cost_source = 'user')
+		  AND (network_state = 'confirmed' OR cost_source = 'user' OR own_charger_set_network)
 		  AND COALESCE(max_power_kw, 0) >= 50
 		  AND lat BETWEEN $2::float8 AND $3::float8
 		  AND lon BETWEEN $4::float8 AND $5::float8
@@ -1277,8 +1283,13 @@ func (s *Store) NearestVerifiedNetwork(ctx context.Context, lat, lon, radiusM fl
 	for rows.Next() {
 		var n string
 		var la, lo float64
-		if err := rows.Scan(&n, &la, &lo); err != nil {
+		var chosen bool
+		if err := rows.Scan(&n, &la, &lo, &chosen); err != nil {
 			return VerifiedNetwork{}, false, err
+		}
+		// A network only typed while naming a charger must be one we know a rate for, or there would be nothing to confirm.
+		if !chosen && !rated(n) {
+			continue
 		}
 		if d := haversineM(lat, lon, la, lo); d <= radiusM && (!found || d < best.DistM) {
 			best, found = VerifiedNetwork{Network: n, DistM: d}, true

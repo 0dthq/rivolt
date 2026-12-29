@@ -11,6 +11,7 @@ import { ApiError, backend, isSavedMultiday, vehicleNeedsTeslaAdapter, type From
 import { useAIEnabled } from "../lib/config";
 import { track } from "../lib/track";
 import { inDemo } from "../lib/demo";
+import { useProPrompt } from "../lib/proPrompts";
 import { plannedEnds, plannedTripOf, rememberPlanned, routesOfDays, type PlannedTrip } from "./sendTrip";
 import type { ReplanAnswer } from "./ReplanFromHere";
 import { chargingStopCount, stopsBucket } from "./waypoints";
@@ -314,6 +315,12 @@ export function usePlanner() {
   // The Target arrival SoC the result on screen was planned with (sent with the request, or saved with the trip): the result is judged against it,
   // not against the field, which the person may edit before planning again.
   const plannedTargetRef = useRef("");
+  // A first plan ends Now's "Plan a trip" offer, on every device.
+  const account = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 }).data;
+  const planOffer = useProPrompt("plan_offer", account);
+  const endPlanOffer = () => {
+    if (!inDemo() && account && !planOffer.hidden) void planOffer.dismiss();
+  };
   // The trip the form describes: places, nights, departure and settings.
   const formTrip = JSON.stringify([
     [origin, ...extraStops, destination].map((p, i) => [p?.lat, p?.lon, ...(p && i > 0 && overnightFlags[i - 1] && i <= extraStops.length ? [optsFor(p)] : [])]),
@@ -413,6 +420,7 @@ export function usePlanner() {
     onSuccess: (plan, _, opened) => {
       // One count per plan run, with the number of charging stops in the first route in three buckets: no places, no amounts.
       if (!inDemo()) track("plan_run", { stops_bucket: stopsBucket(plan.Routes?.[0] ? chargingStopCount(plan.Routes[0]) : 0) });
+      endPlanOffer();
       if (opened === tripRef.current.seq) {
         adviceMutation.reset();
         setLoadedSnapshot(null);
@@ -495,6 +503,7 @@ export function usePlanner() {
         return r;
       });
     },
+    onSuccess: endPlanOffer,
   });
 
   // Auto-replan trigger: when extraStops grows from the map (preview

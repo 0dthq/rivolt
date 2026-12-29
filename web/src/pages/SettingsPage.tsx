@@ -37,6 +37,7 @@ import { VehicleProfilePanel } from "../components/VehicleProfilePanel";
 import { LeasePanel } from "../components/LeasePanel";
 import { OffpeakPanel } from "../components/OffpeakCard";
 import { MembershipTerms } from "../components/MembershipTerms";
+import { OwnChargersPanel } from "../components/OwnChargers";
 import { IosAppCard } from "../components/IosAppCard";
 import { useHomeRecheck } from "../components/HomeRecheck";
 import { formatNetworkLocation, parseNetworkLocation } from "../lib/networkLocation";
@@ -211,6 +212,7 @@ function SettingsPageInner() {
   const networksCard = (
     <Card title="Charging networks" id="networks">
       <ChargingNetworksPanel />
+      <OwnChargersPanel />
       <MembershipTerms />
     </Card>
   );

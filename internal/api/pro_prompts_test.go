@@ -47,3 +47,10 @@ func TestParsePromptStateTolerant(t *testing.T) {
 		}
 	}
 }
+
+// Now's "Plan a trip" card: one "Hide this" holds for good, plan changes included.
+func TestPlanOfferStaysHidden(t *testing.T) {
+	if !validPromptWhere(promptPlanOffer) {
+		t.Fatal("plan_offer is not accepted")
+	}
+}
