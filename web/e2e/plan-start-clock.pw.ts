@@ -26,6 +26,7 @@ async function open(browser: Browser, inputs: Saved, { width = 393, scheme = "da
   await page.clock.setFixedTime(new Date(now));
   await page.route("**/api/trips/zones", async (r) => {
     if (typeof zones === "object") await zones; // the answer comes when the test says
+    else await new Promise((done) => setTimeout(done, 1500)); // forced proof: a late zone answer
     return zones ? r.fulfill({ json: { zones: (r.request().postDataJSON() as { points: { lon: number }[] }).points.map((p) => ZONES[String(p.lon)] ?? "") } }) : r.fulfill({ status: 503, json: { error: "x" } });
   });
   await page.route("**/api/trips/saved", (r) => {
