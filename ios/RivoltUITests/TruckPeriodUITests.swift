@@ -7,22 +7,31 @@ final class TruckPeriodUITests: XCTestCase {
         return text.split(separator: "\n").filter { $0.contains(" GET ") && $0.hasSuffix("/api/sleep-activity") }.count
     }
 
-    /// Large (not accessibility) text, so that "All time" fits beside the card's title and a month doesn't, on every width of phone.
+    /// The one a finger can reach: Now's page, with a picker of its own, stays alive behind Truck.
+    private func shown(_ q: XCUIElementQuery) -> XCUIElement { q.allElementsBoundByIndex.first { $0.isHittable } ?? q.firstMatch }
+
+    private func labelled(_ app: XCUIApplication, _ label: String) -> XCUIElementQuery { app.buttons.matching(NSPredicate(format: "label == %@", label)) }
+
+    private func bring(_ heading: XCUIElement, up app: XCUIApplication) {
+        for _ in 0..<20 where !(heading.isHittable && heading.frame.maxY < app.frame.height * 0.7) { app.swipeUp(velocity: .slow) }
+    }
+
+    /// The largest text before the accessibility sizes, so that "All time" fits beside the card's title and a month doesn't.
     func testTheSheetStaysOpenWhenANewLabelMovesThePicker() {
         let app = XCUIApplication()
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
                                                           here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
-        app.launchArguments += ["-rivolt.review.days", "()", "-uitest-now-v2", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXL"]
+        app.launchArguments += ["-rivolt.review.days", "()", "-uitest-now-v2", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
         app.launch()
         let tab = app.buttons["Truck"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 30)); tab.tap()
-        let heading = app.staticTexts["Sleep and idle-awake"].firstMatch, back = app.buttons["Previous month"].firstMatch
+        let heading = app.staticTexts["Sleep and idle-awake"].firstMatch
         XCTAssertTrue(heading.waitForExistence(timeout: 20))
-        for _ in 0..<20 where !(back.isHittable && back.frame.maxY < app.frame.height * 0.8) { app.swipeUp(velocity: .slow) }
-        XCTAssertGreaterThan(back.frame.midY, heading.frame.maxY, "a month is on its own line")
+        bring(heading, up: app)
+        XCTAssertGreaterThan(shown(labelled(app, "Previous month")).frame.midY, heading.frame.maxY, "a month is on its own line")
 
-        app.buttons.matching(NSPredicate(format: "label MATCHES '^[A-Z][a-z]+ [0-9]{4}$'")).firstMatch.tap()
+        shown(app.buttons.matching(NSPredicate(format: "label MATCHES '^[A-Z][a-z]+ [0-9]{4}$'"))).tap()
         let done = app.buttons["Done"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 10))
         for name in ["30 days", "Month", "Custom", "All time"] {
@@ -31,7 +40,7 @@ final class TruckPeriodUITests: XCTestCase {
         }
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 10))
-        let allTime = app.buttons["all time"].firstMatch
+        let allTime = shown(labelled(app, "all time"))
         XCTAssertLessThan(abs(allTime.frame.midY - heading.frame.midY), 30, "All time is beside the title")
         // The choice is kept on the phone: back to the month for the tests after this one.
         allTime.tap()
@@ -51,29 +60,32 @@ final class TruckPeriodUITests: XCTestCase {
         let tab = app.buttons["Truck"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 30)); tab.tap()
 
-        let heading = app.staticTexts["Sleep and idle-awake"].firstMatch, back = app.buttons.matching(NSPredicate(format: "label == %@", "Previous month"))
+        let heading = app.staticTexts["Sleep and idle-awake"].firstMatch
         XCTAssertTrue(heading.waitForExistence(timeout: 20), "the sleep card is there")
-        XCTAssertEqual(back.count, 1, "one picker on the page")
-        for _ in 0..<15 where !(back.firstMatch.isHittable && back.firstMatch.frame.maxY < app.frame.height * 0.8) { app.swipeUp(velocity: .slow) }
-        XCTAssertEqual(back.firstMatch.frame.midY, heading.frame.midY, accuracy: 60, "in the header of the sleep card")
+        bring(heading, up: app)
+        let backs = labelled(app, "Previous month").allElementsBoundByIndex.filter(\.isHittable)
+        XCTAssertEqual(backs.count, 1, "one picker on the page")
+        XCTAssertEqual(shown(labelled(app, "Previous month")).frame.midY, heading.frame.midY, accuracy: 60, "in the header of the sleep card")
 
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "truck-period"; shot.lifetime = .keepAlways; add(shot)
+        // Two read these days: this card, and the charts of Now, which stays alive behind Truck and shows the same period.
+        func reach(_ n: Int) { let end = Date().addingTimeInterval(20); while reads(trace) < n && Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.25)) } }
+        reach(2)
         let before = reads(trace)
-        back.firstMatch.tap()
-        XCTAssertTrue(app.buttons["Next month"].firstMatch.isEnabled, "the month before is shown")
-        let end = Date().addingTimeInterval(20)
-        while reads(trace) == before && Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.25)) }
-        XCTAssertEqual(reads(trace), before + 1, "and its days are read")
+        shown(labelled(app, "Previous month")).tap()
+        XCTAssertTrue(shown(labelled(app, "Next month")).isEnabled, "the month before is shown")
+        reach(before + 2)
+        XCTAssertEqual(reads(trace), before + 2, "and its days are read, once for each")
     }
 
-    /// The same in Now's month strip, at normal text size: the strip's title is the period too, so a range of dates moves the picker under it.
+    /// The same in Now's month strip: its title is the period too, so a range of dates moves the picker under it.
     func testTheSheetStaysOpenOnNowWhenARangeMovesThePicker() {
         let app = XCUIApplication()
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
                                                           here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
-        app.launchArguments += ["-rivolt.review.days", "()", "-uitest-now-v2"]
+        app.launchArguments += ["-rivolt.review.days", "()", "-uitest-now-v2", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
         app.launch()
         let strip = app.descendants(matching: .any)["now-month"].firstMatch
         XCTAssertTrue(strip.waitForExistence(timeout: 30), "the month strip is there")
