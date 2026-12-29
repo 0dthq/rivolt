@@ -200,11 +200,12 @@ export function RouteCard({
     return userDep - rivianDep;
   })();
   const arriveMs = arrivalMs(route, origin, dest, timeShiftMs, true);
-  // A stop's time is on the clock where the stop is. The plan names no zone for it, so it is asked for by its place; only for a plan that names zones.
-  const stopPlaces = zones?.depart ? route.Waypoints.slice(1, -1).map((w) => ({ lat: w.Latitude, lon: w.Longitude })) : [];
+  // A stop's time is on the clock where the stop is. The plan names each stop's zone; one saved before it did is asked for by place. Only for a
+  // plan that names zones.
+  const stopPlaces = zones?.depart ? route.Waypoints.slice(1, -1).filter((w) => !w.Zone).map((w) => ({ lat: w.Latitude, lon: w.Longitude })) : [];
   const zoneOf = useZones(stopPlaces);
-  const stopZone = (w: TripRoute["Waypoints"][number]) => (zones?.depart ? zoneOf({ lat: w.Latitude, lon: w.Longitude }) : undefined);
-  const clocks = tripClocks(zones, arriveMs, route.Waypoints.slice(1, -1).map(stopZone));
+  const stopZone = (w: TripRoute["Waypoints"][number]) => (zones?.depart ? w.Zone || zoneOf({ lat: w.Latitude, lon: w.Longitude }) : undefined);
+  const clocks = tripClocks(zones, arriveMs, zones?.depart ? route.Waypoints.slice(1, -1).map(stopZone) : []);
   const fmtCurrency = (v: number) =>
     new Intl.NumberFormat(undefined, {
       style: "currency",
