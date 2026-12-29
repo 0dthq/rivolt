@@ -113,6 +113,11 @@ func newLedgerAPI(pool *sql.DB, settingsF *settings.Factory) ledgerAPI {
 	}
 }
 
+// LedgerConfig is the Money tab's configuration for one user, for senders outside the API that must show the same cost.
+func LedgerConfig(ctx context.Context, store *settings.Store) (ledger.Config, error) {
+	return ledgerConfig(ctx, store)
+}
+
 func ledgerConfig(ctx context.Context, store *settings.Store) (ledger.Config, error) {
 	cc, err := settings.GetChargingConfig(ctx, store)
 	if err != nil {

@@ -7,9 +7,11 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/api"
 	"github.com/apohor/rivolt/internal/charges"
 	"github.com/apohor/rivolt/internal/engage"
 	"github.com/apohor/rivolt/internal/push"
+	"github.com/apohor/rivolt/internal/settings"
 )
 
 // networkConfirmFor maps a just-closed charge to the confirm-or-change
@@ -65,4 +67,44 @@ func claimNetworkConfirm(ctx context.Context, claims engage.Store, uid uuid.UUID
 		return false, noop
 	}
 	return true, func(status string) { _ = claims.Mark(ctx, uid, networkConfirmKind, chargeID, status, time.Now()) }
+}
+
+const chargeCostKind = "charge_cost"
+
+// sendChargeCost sends the "charge cost" notification when the Money tab has a cost for the session, once per charge across all copies of
+// the server (a claim that cannot be made sends nothing). No cost, or settings that cannot be read, sends nothing.
+func sendChargeCost(svc *push.Service, to *push.Store, claims engage.Store, st *settings.Store, uid uuid.UUID, c charges.Charge) {
+	if st == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cfg, err := api.LedgerConfig(ctx, st)
+	if err != nil {
+		return
+	}
+	cc, err := settings.GetChargingConfig(ctx, st)
+	if err != nil {
+		return
+	}
+	p, ok := push.ChargeCostPayload(c, cfg, push.GasCompare{PricePerGallon: cc.GasPricePerGallon, MPG: cc.ComparisonMPG})
+	if !ok {
+		return
+	}
+	if !claimChargeCost(ctx, claims, uid, c.ID, time.Now()) {
+		return
+	}
+	svc.NotifyChargingDone(to, p)
+	_ = claims.Mark(ctx, uid, chargeCostKind, c.ID, "sent", time.Now())
+}
+
+// claimChargeCost is true for the one copy that sends this charge's cost. Unlike the confirm prompt it fails closed: with no claim there is
+// no send, so two copies can never both send.
+func claimChargeCost(ctx context.Context, claims engage.Store, uid uuid.UUID, chargeID string, now time.Time) bool {
+	if claims == nil || chargeID == "" {
+		return false
+	}
+	msg := engage.Msg{User: uid, Kind: chargeCostKind, Key: chargeID, Channel: engage.Push, Utility: true}
+	claimed, _, err := claims.Claim(ctx, msg, now, now.Add(-engage.BudgetWindow), engage.MonthlyBudget)
+	return err == nil && claimed
 }

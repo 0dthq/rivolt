@@ -1757,11 +1757,7 @@ func runServer() {
 							return
 						}
 					}
-					summary := fmt.Sprintf(
-						"Ended at %d%% · %.1f kWh added",
-						int(c.EndSoCPct), c.EnergyAddedKWh,
-					)
-					pushSvc.NotifyChargingDone(userStore, c.ID, summary)
+					sendChargeCost(pushSvc, userStore, confirmClaims, settingsFactory.For(uid), uid, c)
 				}
 			})
 			logger.Info("charge close hook: charging-done notifications enabled")
@@ -1834,11 +1830,6 @@ func runServer() {
 			// exist), stored in vehicles.metadata and served by /api/vehicles.
 			otaSyncer = otadetails.New(pgPool, accountRegistry,
 				func(ctx context.Context) ([]uuid.UUID, error) { return db.ListUsersWithRivianSession(ctx, pgPool) }, logger)
-			if pushSvc != nil && pushFactory != nil {
-				otaSyncer.SetNotifier(func(u otadetails.Update) {
-					pushSvc.NotifySoftwareUpdate(pushFactory.For(u.UserID), u.Vehicle, u.Version, u.Installed)
-				})
-			}
 			otaSyncer.SetFence(&liveFence) // before Run and before the first OnConnect; it reads the lease store once installed
 			role.start("ota_sync", func() { otaSyncer.Run(ctx) })
 			// What every monitor starts from: the vehicle info stored in Postgres (columns and vehicle_info), read without a Rivian call.
