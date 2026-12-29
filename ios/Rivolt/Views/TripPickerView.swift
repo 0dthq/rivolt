@@ -38,7 +38,7 @@ struct TripPickerView: View {
             }
         }
         .interactiveDismissDisabled(model.saving || model.hasChanges)
-        .task(id: model.rangeKey) { await model.load(source: state.client) }
+        .task(id: model.readKey) { await model.load(source: state.client) }
     }
 
     // MARK: Title and days
@@ -117,7 +117,7 @@ struct TripPickerView: View {
             problem
             HStack(alignment: .center, spacing: 3 * Theme.unit) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(picked.isEmpty ? "Nothing ticked" : TripPickerLogic.pickedText(picked)).themeText(.value, color: Theme.textBody)
+                    Text(model.readFailed ? "The list isn't loaded" : picked.isEmpty ? "Nothing ticked" : TripPickerLogic.pickedText(picked)).themeText(.value, color: Theme.textBody)
                     if !drives.isEmpty { Text(WholeTripLogic.distance(drives.reduce(0) { $0 + ($1.miles ?? 0) }, metric: NowFormat.usesMetric)).themeText(.subline) }
                     if !picked.isEmpty && drives.isEmpty { Text("Tick at least one drive.").themeText(.subline, color: Theme.estimate) }
                     if model.tooMany {
@@ -194,7 +194,7 @@ private struct TripPickerDay: View {
         let bright = on || (!model.chosen && taken == nil)
         let text = TripPickerLogic.label(r), time = TripPickerLogic.time(r, calendar: model.calendar)
         let amount = TripPickerLogic.amount(r, metric: NowFormat.usesMetric)
-        let inTrip = taken.map { "In your trip \(TripPickerLogic.name($0, calendar: model.calendar))" }
+        let inTrip = taken.map { TripPickerLogic.inTrip($0, calendar: model.calendar) }
         TickRow(mark: on ? .on : .off, name: [text, time, amount, inTrip].compactMap { $0 }.joined(separator: ", ")) { model.set(r.activities, !on) } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(text).themeText(.value, color: bright ? Theme.textPrimary : Theme.textTertiary)

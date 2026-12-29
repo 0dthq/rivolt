@@ -122,6 +122,12 @@ enum TripPickerLogic {
         return WholeTripLogic.dates(a, b, calendar: calendar)
     }
 
+    /// Why a row can't be ticked. Only a trip from before the history the plan shows comes without a name and dates.
+    static func inTrip(_ r: OwnTripRef, calendar: Calendar) -> String {
+        if (r.name ?? "").isEmpty, r.startedAt == nil || r.endedAt == nil { return "In an earlier trip" }
+        return "In your trip \(name(r, calendar: calendar))"
+    }
+
     static func count(_ n: Int, _ one: String) -> String { "\(n) \(n == 1 ? one : one + "s")" }
 
     /// "2 drives and 1 charge of this trip are no longer in your history, so the figures leave them out."; nil when nothing is gone.

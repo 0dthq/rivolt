@@ -56,8 +56,13 @@ final class TripPickerModel {
 
     var tooLong: Bool { if let first, let last { TripPickerLogic.tooLong(first, last, calendar: calendar) } else { false } }
 
-    /// Changes when other days have to be read.
+    /// The days on screen.
     var rangeKey: String { "\(first.map { ymd($0) } ?? "")|\(last.map { ymd($0) } ?? "")" }
+
+    var readFailed: Bool { if case .failed = phase { true } else { false } }
+
+    /// Changes when the person chose other days. Finding the days to begin with doesn't change it: that read goes on.
+    var readKey: String { chosen ? rangeKey : "recent" }
 
     /// Only what can be seen is saved.
     var shown: Bool { phase == .loaded && loadedKey == rangeKey && !tooLong }
@@ -76,7 +81,11 @@ final class TripPickerModel {
     var canSave: Bool { !saving && !tooMany && picked.contains { $0.kind == .drive } }
 
     /// Closing by a swipe would lose something.
-    var hasChanges: Bool { !touched.isEmpty || title != (trip?.trip.shownName ?? "") || chosen != (trip != nil) }
+    var hasChanges: Bool {
+        if !touched.isEmpty || title != (trip?.trip.shownName ?? "") { return true }
+        guard let before else { return chosen }
+        return rangeKey != "\(before.first)|\(before.last)"
+    }
 
     // MARK: What the person does
 

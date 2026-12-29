@@ -132,6 +132,24 @@ final class TripPickerTests: XCTestCase {
         XCTAssertFalse(m.tooLong, "366 days are fine")
     }
 
+    func testFindingTheFirstDaysReadsTheListOnce() async throws {
+        let s = try source(), m = model(), key = m.readKey
+        await m.load(source: s)
+        XCTAssertEqual(m.readKey, key, "the screen doesn't read again by itself")
+        XCTAssertEqual(s.asked.count, 1)
+        m.chooseLast(day("2026-06-14"))
+        XCTAssertNotEqual(m.readKey, key)
+    }
+
+    func testOtherDaysAloneAreAChange() throws {
+        let m = model(try ownTrip())
+        XCTAssertFalse(m.hasChanges)
+        m.chooseFirst(day("2026-06-10"))
+        XCTAssertTrue(m.hasChanges)
+        m.chooseFirst(day("2026-06-12"))
+        XCTAssertFalse(m.hasChanges)
+    }
+
     func testAFreeAccountsListStartsWithItsHistory() async throws {
         let s = try source(), m = model(earliest: day("2026-06-12"))
         await m.load(source: s)
@@ -233,6 +251,13 @@ final class TripPickerTests: XCTestCase {
         XCTAssertEqual(TripPickerLogic.time(days[1].rows[0], calendar: utc).replacingOccurrences(of: "\u{202F}", with: " "), "2:00 PM, 2 h 5 min")
         XCTAssertFalse(TripPickerLogic.time(days[1].rows[1], calendar: utc).contains("min"))
         XCTAssertEqual(days[1].rows.map { TripPickerLogic.amount($0, metric: false) }, ["128 mi", nil, "66 kWh", "121 mi"])
+    }
+
+    func testATakenRowNamesItsTrip() {
+        let a = day("2026-06-14")
+        XCTAssertEqual(TripPickerLogic.inTrip(OwnTripRef(tripId: "own_a", name: "Lake again", startedAt: a, endedAt: a), calendar: utc), "In your trip Lake again")
+        XCTAssertEqual(TripPickerLogic.inTrip(OwnTripRef(tripId: "own_a", startedAt: a, endedAt: a), calendar: utc), "In your trip Jun 14")
+        XCTAssertEqual(TripPickerLogic.inTrip(OwnTripRef(tripId: "own_a"), calendar: utc), "In an earlier trip")
     }
 
     func testWhatIsMissingIsCounted() {
