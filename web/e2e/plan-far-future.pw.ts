@@ -59,6 +59,9 @@ test("single-day plan for a far trip shows the note; a near trip does not", asyn
   await expect(note).toBeVisible();
   await expect(note).toContainText(NOTE);
   await expect(note).toContainText(/within a month of leaving/);
+  // The map comes in after the plan, with every charger chip off; the planner settings then switch Fast on, and its colour fades over. Until that has
+  // begun there is no animation to wait for, and axe caught it half way (Dec 28).
+  await expect(page.locator("[data-map-chips]").getByRole("button", { name: "Fast" })).toHaveAttribute("aria-pressed", "true");
   // axe reads colours as they are drawn: text mid-transition (the sheet and the plan coming in) is part transparent and
   // fails color-contrast (7 runs Dec 3 to Dec 10). Check the settled page; endless animations (a spinner) are not waited for.
   await page.evaluate(() =>
