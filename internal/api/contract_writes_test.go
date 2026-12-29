@@ -21,7 +21,11 @@ var appWritesNotCheckedByAllowlist = map[string]string{
 // appAllowedButNotYetSent lists allowlist entries (and patterns) that no app source calls today, each with why it stays. An
 // entry that the app does call fails the test, so this list shrinks as the app catches up. An allowed write nothing sends is attack
 // surface with no benefit, so each reason carries a deadline: the end of Sprint 11.
-var appAllowedButNotYetSent = map[string]string{}
+var appAllowedButNotYetSent = map[string]string{
+	"POST /api/ledger/trips":        "own road trips: the app's trip picker, the next PR",
+	"PUT /api/ledger/trips/{id}":    "own road trips: the app's trip picker, the next PR",
+	"DELETE /api/ledger/trips/{id}": "own road trips: the app's whole trip page, the next PR",
+}
 
 // samplePaths gives the spellings a {x} in an app path can take, so the pattern rules (a UUID, a vehicle id) are exercised.
 func samplePaths(p string) []string {
@@ -32,6 +36,7 @@ func samplePaths(p string) []string {
 		strings.ReplaceAll(p, "{x}", "3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b"),
 		strings.ReplaceAll(p, "{x}", "veh-fixture"),
 		strings.ReplaceAll(p, "{x}", "trip_d1"),
+		strings.ReplaceAll(p, "{x}", "own_3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b"),
 	}
 }
 
@@ -77,7 +82,8 @@ func TestAppWritesAreAllowedByTheServer(t *testing.T) {
 		entries = append(entries, k)
 	}
 	entries = append(entries, "POST /api/app/export", "POST /api/data/delete-range", "DELETE /api/data/account") // stepUpRoutes
-	entries = append(entries, "DELETE /api/auth/sessions/{x}", "PUT /api/vehicles/{id}/profile", "PUT /api/trips/saved/{id}", "POST /api/trips/saved/{id}/link", "POST /api/trips/saved/{id}/unlink", "POST /api/trips/saved/{id}/receipt", "PUT /api/ledger/trips/{id}/name")
+	entries = append(entries, "DELETE /api/auth/sessions/{x}", "PUT /api/vehicles/{id}/profile", "PUT /api/trips/saved/{id}", "POST /api/trips/saved/{id}/link", "POST /api/trips/saved/{id}/unlink", "POST /api/trips/saved/{id}/receipt", "PUT /api/ledger/trips/{id}/name",
+		"POST /api/ledger/trips", "PUT /api/ledger/trips/{id}", "DELETE /api/ledger/trips/{id}")
 	sort.Strings(entries)
 	for _, e := range entries {
 		called := seen[e] || seen[strings.ReplaceAll(e, "{id}", "{x}")]
@@ -95,7 +101,7 @@ func TestAppWritesAreAllowedByTheServer(t *testing.T) {
 			id = "3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b"
 		}
 		if strings.Contains(e, "/ledger/trips/") {
-			id = "trip_d1"
+			id = "own_3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b"
 		}
 		if !appWriteAllowed(strings.SplitN(e, " ", 2)[0], strings.NewReplacer("{id}", id).Replace(strings.SplitN(e, " ", 2)[1])) {
 			t.Errorf("appAllowedButNotYetSent %q (%s) is not on the allowlist at all: delete it", e, why)
