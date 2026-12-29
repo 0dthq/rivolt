@@ -1,5 +1,5 @@
 import { restScroll } from "../plan/mapRest";
-import { onHandsOn, onPersonScrolls } from "../plan/personScrolls";
+import { onPersonScrolls } from "../plan/personScrolls";
 import "../styles/next-plan.css";
 import { endpointColor, endpointGlow } from "../plan/endpointColors";
 import { movableVia, moveVia, viaMoveLabel, viaPosition, viaRemoveLabel } from "../plan/reorderVias";
@@ -16,7 +16,7 @@ import { freeTripName, haversineMeters, nextDay, nextLocalOccurrence, NotPlanned
 import { sameClock, wallOf, zoneShort, type DepartureClock } from "../plan/zones";
 import { PlannerNetworks } from "../plan/PlannerNetworks";
 import { RouteBar } from "../plan/RouteBarPanel";
-import { countNonDefaultOptions, formatResultSummaryParts, geocodePlace, useRouteBarCollapse, EDIT_EVENT } from "../plan/routeBar";
+import { countNonDefaultOptions, formatResultSummaryParts, geocodePlace, useRouteBarCollapse, EDIT_EVENT, type EditEventDetail } from "../plan/routeBar";
 import { PlanSelectionProvider } from "../plan/selection";
 import { ReserveProvider, reservePct } from "../plan/reserve";
 import { ConnectHint } from "../components/DemoBanner";
@@ -77,8 +77,7 @@ export default function TripPlanPage() {
   // the user prefers reduced motion; focus is not moved (the results announcement keeps it).
   // It scrolls once, as soon as the page above the result has stood still for 100 ms (form folded, banner in), and does not look again. A person who
   // has scrolled or typed since Plan was pressed keeps the page where it is; so does a page still moving after a second: a late scroll would surprise
-  // a reader. Once the plan is there, anything a person touches ends it for good, also halfway: the page must not move under a finger. (A tap while the
-  // plan is still being made does not: people tap while they wait.)
+  // a reader. Opening the form (Edit) ends it too, also halfway: the page would leave the form, with its buttons moving under the finger.
   const planning = planMutation.isPending || multidayMutation.isPending;
   const replanning = useIsMutating({ mutationKey: replanKey(opened) }) > 0;
   const askedAtRef = useRef<number | null>(null);
@@ -116,15 +115,20 @@ export default function TripPlanPage() {
       }
       if (now - start <= 1000) frame = requestAnimationFrame(look);
     };
-    const off = onHandsOn(() => {
-      off();
+    const onEdit = (e: Event) => {
+      if (!(e as CustomEvent<EditEventDetail>).detail?.open) return;
       cancelAnimationFrame(frame);
-      if (going) window.scrollTo({ top: window.scrollY, behavior: "instant" });
-    });
+      if (going && scrolledAtRef.current <= from) window.scrollTo({ top: window.scrollY, behavior: "instant" });
+      going = false;
+    };
+    const arrived = () => { going = false; };
     frame = requestAnimationFrame(look);
+    window.addEventListener(EDIT_EVENT, onEdit);
+    window.addEventListener("scrollend", arrived);
     return () => {
-      off();
       cancelAnimationFrame(frame);
+      window.removeEventListener(EDIT_EVENT, onEdit);
+      window.removeEventListener("scrollend", arrived);
     };
   }, [resultKey, planTab, v2]);
   // A turned phone: the browser keeps the scroll position, but the map's place on the page has moved. A page that rested on the map rests on it again;
