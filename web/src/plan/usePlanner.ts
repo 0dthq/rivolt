@@ -1035,6 +1035,7 @@ export function usePlanner() {
     ownedQuery,
     vehicle,
     stateQuery,
+    socLoading: ownedQuery.isLoading || stateQuery.isLoading,
     profileQuery,
     startQuery,
     currentPosition,

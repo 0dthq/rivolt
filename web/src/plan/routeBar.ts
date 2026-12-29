@@ -125,25 +125,30 @@ function announceEdit(open: boolean) {
 }
 
 export function useRouteBarCollapse(hasResult: boolean, resultKey: unknown, planning = false) {
-  const [editing, setEditing] = useState(false);
+  // The result the form was opened over. Another result finds it folded in its very first render, before the page is put at the map.
+  const [openOver, setOpenOver] = useState<{ key: unknown } | null>(null);
   const bodyId = useId();
+  const editing = hasResult && openOver !== null && openOver.key === resultKey;
   const wasEditing = useRef(false);
-  wasEditing.current = editing;
   useEffect(() => {
     // A new result (or none) closes the form without Done: the sheet comes back all the same.
     if (wasEditing.current) announceEdit(false);
-    setEditing(false);
+    wasEditing.current = false;
+    setOpenOver(null);
   }, [resultKey, hasResult]);
   useEffect(() => {
     if (!planning || !hasResult || wasEditing.current) return;
     announceEdit(true);
-    setEditing(true);
+    wasEditing.current = true;
+    setOpenOver({ key: resultKey });
   }, [planning]); // eslint-disable-line react-hooks/exhaustive-deps
   const collapsed = hasResult && !editing;
   const toggle = useCallback(() => {
-    if (hasResult) announceEdit(!editing);
-    setEditing((v) => !v);
-  }, [hasResult, editing]);
+    if (!hasResult) return;
+    announceEdit(!editing);
+    wasEditing.current = !editing;
+    setOpenOver(editing ? null : { key: resultKey });
+  }, [hasResult, editing, resultKey]);
   return { collapsed, toggle, bodyId };
 }
 
