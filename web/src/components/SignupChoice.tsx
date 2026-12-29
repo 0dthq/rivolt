@@ -6,7 +6,7 @@ import { useDemoEnabled } from "../lib/config";
 // (in-app /demo where the install has it), opened with ?from=app so its banner can bring the user back. Nothing done there is saved.
 const DEMO_HOST = "https://demo.rivolt.dev";
 const card = "block rounded-xl border p-4 transition hover:border-emerald-500";
-export const CONNECT_REASSURANCE = ["Read-only.", "Never sends commands to your truck.", "Your Rivian password isn't stored."];
+export const CONNECT_REASSURANCE = ["Reads your truck's data.", "Sends nothing to your truck unless you ask.", "Your Rivian password isn't stored."];
 export const DEMO_FIRST = "Try the demo truck first";
 
 export function SignupChoice({ onAdd }: { onAdd: () => void }) {
@@ -21,7 +21,7 @@ export function SignupChoice({ onAdd }: { onAdd: () => void }) {
         Your account is ready
       </h2>
       <p className="text-sm text-neutral-400">Add your truck now{sample ? ", or look around with the demo truck first. You can do both." : "."}</p>
-      {/* What connecting means, in the App Store Trust screenshot's words (owner, Dec 11, for 1.5.22). */}
+      {/* What connecting means, in the owner's words (Dec 29). */}
       <ul data-connect-reassurance className="space-y-1 text-sm text-neutral-200">
         {CONNECT_REASSURANCE.map((line) => (
           <li key={line} className="flex items-baseline gap-2">

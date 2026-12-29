@@ -2073,9 +2073,10 @@ export const backend = {
   // user re-plan against current station / weather state.
   savedTripsList: () => api.get<SavedTrip[]>("/api/trips/saved"),
   // Read-only and cheap (no Rivian call). Null on 404 (not the user's trip).
-  savedTripActive: async (id: string): Promise<SavedTripActive | null> => {
+  // vehicleID: the truck to read, one of the user's; without it the server takes any.
+  savedTripActive: async (id: string, vehicleID?: string): Promise<SavedTripActive | null> => {
     try {
-      return await api.get<SavedTripActive>(`/api/trips/saved/${encodeURIComponent(id)}/active`);
+      return await api.get<SavedTripActive>(`/api/trips/saved/${encodeURIComponent(id)}/active${vehicleID ? `?vehicle_id=${encodeURIComponent(vehicleID)}` : ""}`);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) return null;
       throw e;

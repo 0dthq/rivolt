@@ -326,7 +326,8 @@ test("a night added and planned, then planned again and that fails: Save does no
 
 const underWay = async (page: Page) => {
   const at = new Date().toISOString();
-  await page.route("**/api/trips/saved/*/active", (r) => {
+  await page.route("**/api/vehicles/owned", (r) => r.fulfill({ json: { vehicles: [{ rivian_vehicle_id: "sample", display_name: "Sample R1S", model: "R1S" }] } }));
+  await page.route("**/api/trips/saved/*/active*", (r) => {
     const alpha = r.request().url().includes("st-a");
     return r.fulfill({ json: { version: 1, saved_trip_id: alpha ? "st-a" : "st-b", kind: "multiday", day_count: 2, remaining_days: 2, state: alpha ? "active" : "upcoming", ...(alpha ? { current_day: 1, phase: "driving", position: { lat: 41, lon: -90, soc: 61, at }, vias_passed: [] } : {}) } });
   });

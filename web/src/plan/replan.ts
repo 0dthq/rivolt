@@ -10,7 +10,7 @@ type At = { lat: number; lon: number };
 const metres = (a: At, b: At) => haversineM({ latitude: a.lat, longitude: a.lon }, { latitude: b.lat, longitude: b.lon });
 
 // The request that plans the rest of a saved multi-day trip from where the truck is now. `base` is
-// the request the trip was planned with (or one rebuilt from the form for an older save).
+// the request the trip was planned with (or one rebuilt from the form for an older save), for the truck the planner is on.
 export function replanRequest(
   base: TripPlanMultidayRequest,
   active: SavedTripActive,
@@ -38,8 +38,8 @@ export function replanRequest(
     if (kept.length) days[0].vias = kept;
     else delete days[0].vias;
   }
-  // The truck and its charge are read live: never the values the trip was first planned with.
-  const { vehicle_id: _vehicle, starting_soc: _soc, ...rest } = base;
+  // The truck's charge is read live: never the value the trip was first planned with.
+  const { starting_soc: _soc, ...rest } = base;
   const projected = overnight ? active.projected_soc : undefined;
   const req: TripPlanMultidayRequest = {
     ...rest,
@@ -87,7 +87,7 @@ export function backupRequest(
   const name = label === UNNAMED ? "the backup fast charger" : shortChargerName(label, c.distance_m);
   const soc = Math.max(Math.min(base.days[night.index - 1]?.overnight?.max_soc_pct ?? BACKUP_SOC, BACKUP_SOC), Math.round(pos.soc));
   const leave = days.find((d) => d.index === night.index + 1)?.depart_at;
-  const { vehicle_id: _vehicle, origin_from_vehicle: _here, ...kept } = base;
+  const { origin_from_vehicle: _here, ...kept } = base;
   return {
     req: {
       ...kept,
