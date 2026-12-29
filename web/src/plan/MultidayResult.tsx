@@ -1,4 +1,5 @@
 import { hookupById, hookupNote, stayLine, type HookupId } from "./hookups";
+import { unreachableLine } from "./unreachable";
 import { RidbCredit } from "./StayCard";
 import { CAMP_WARNING, campPowerLine, outletLabel, overnightBackupLine } from "./stays";
 import { Suspense } from "react";
@@ -225,11 +226,17 @@ export function MultidayResult({
                 )}
                 {d.destination_reached === false && (
                   <div role="alert" className="mb-3 rounded-md border border-rose-900 bg-rose-950/40 p-2.5 text-sm text-rose-200">
-                    <div className="font-semibold">Day {d.index} can't reach {dayDest} on available chargers.</div>
-                    <div className="mt-0.5 text-rose-300/80">
-                      {shortM ? `The battery would run out about ${wholeDistance(shortM, distanceUnit)} before ${dayDest}. ` : ""}
-                      Add an overnight or a via near a fast charger.
-                    </div>
+                    {unreachableLine(r, d.weather_adjustment, dayDest) ? (
+                      <div data-weather-unreachable className="font-semibold">Day {d.index}: {unreachableLine(r, d.weather_adjustment, dayDest)}</div>
+                    ) : (
+                      <>
+                        <div className="font-semibold">Day {d.index} can't reach {dayDest} on available chargers.</div>
+                        <div className="mt-0.5 text-rose-300/80">
+                          {shortM ? `The battery would run out about ${wholeDistance(shortM, distanceUnit)} before ${dayDest}. ` : ""}
+                          Add an overnight or a via near a fast charger.
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
                 {r && stops === 0 && (

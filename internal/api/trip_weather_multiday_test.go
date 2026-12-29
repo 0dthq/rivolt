@@ -54,6 +54,9 @@ func TestMultidayStrandedDayAndRouteAgree(t *testing.T) {
 			Reached *bool           `json:"destination_reached"`
 			Arrival float64         `json:"arrival_soc"`
 			Plan    rivian.TripPlan `json:"plan"`
+			Weather struct {
+				Unreachable *tripUnreachableDTO `json:"unreachable"`
+			} `json:"weather_adjustment"`
 		} `json:"days"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Days) != 1 {
@@ -62,6 +65,9 @@ func TestMultidayStrandedDayAndRouteAgree(t *testing.T) {
 	d := out.Days[0]
 	if d.Reached == nil || *d.Reached || d.Arrival != 0 {
 		t.Errorf("day reached %v arrival %v", d.Reached, d.Arrival)
+	}
+	if u := d.Weather.Unreachable; u == nil || u.Waypoint != 1 || u.Cause != "cold" {
+		t.Errorf("unreachable = %+v, want the first stop, cold", u)
 	}
 	rt := d.Plan.Routes[0]
 	if rt.DestinationReached || rt.ArrivalSoC != 0 || rt.Waypoints[len(rt.Waypoints)-1].ArrivalSoC != 0 {

@@ -345,6 +345,15 @@ type tripPlanResponse struct {
 	Costs []tripadvice.CostEstimate `json:"costs,omitempty"`
 }
 
+// tripUnreachableDTO says where the truck would not get to and why: the index
+// of the waypoint it does not reach, and what makes the difference ("cold",
+// "heat", "headwind", "rain", "weather", or "setup" when the truck's setup is
+// enough on its own).
+type tripUnreachableDTO struct {
+	Waypoint int    `json:"waypoint"`
+	Cause    string `json:"cause"`
+}
+
 // tripWeatherAdjustmentDTO is the wire shape. Per-leg metadata lets
 // the SPA explain *why* the arrival SoC moved (cold, wind, wet,
 // plus profile factors) rather than just showing the corrected
@@ -356,8 +365,11 @@ type tripWeatherAdjustmentDTO struct {
 	FinalArrivalSoC    float64   `json:"final_arrival_soc"`
 	BelowTarget        bool      `json:"below_target"`
 	TargetArrivalSoC   float64   `json:"target_arrival_soc"`
+	// Unreachable is set when the plan itself reaches the destination but the
+	// corrected charge does not cover some leg.
+	Unreachable *tripUnreachableDTO `json:"unreachable,omitempty"`
 	// stranded: the corrected charge does not cover some leg (unreachable).
-	stranded          bool
+	stranded bool
 	Legs              []tripWeatherAdjLegDTO `json:"legs"`
 	ProfileMultiplier float64                `json:"profile_multiplier,omitempty"`
 	ProfileReasons    []string               `json:"profile_reasons,omitempty"`
@@ -480,6 +492,14 @@ func computeTripWeatherAdjustment(
 		TargetArrivalSoC:   targetArrivalSoC,
 		stranded:           adj.Stranded,
 		Legs:               make([]tripWeatherAdjLegDTO, len(adj.Multipliers)),
+	}
+	if adj.Stranded && plan.Routes[0].DestinationReached {
+		cause := tripweather.Cause(snaps[adj.StrandedLeg])
+		// Weather is named only if it makes the difference.
+		if alone := tripweather.Adjust(startingSoC, points, make([]tripweather.Leg, len(twLegs)), targetArrivalSoC, profileMult); alone.Stranded {
+			cause = "setup"
+		}
+		dto.Unreachable = &tripUnreachableDTO{Waypoint: adj.StrandedLeg + 1, Cause: cause}
 	}
 	if profileMult != 1.0 {
 		dto.ProfileMultiplier = profileMult

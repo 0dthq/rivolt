@@ -37,6 +37,9 @@ func TestTripWeatherAdjustment_StrandedIsUnreachable(t *testing.T) {
 	if adj == nil || !adj.stranded || adj.FinalArrivalSoC != 0 || !adj.BelowTarget {
 		t.Fatalf("adjustment = %+v, want stranded", adj)
 	}
+	if u := adj.Unreachable; u == nil || u.Waypoint != 1 || u.Cause != "setup" {
+		t.Errorf("unreachable = %+v, want the first stop, the truck's setup", u)
+	}
 	out := unreachable(plan)
 	rt := out.Routes[0]
 	if rt.DestinationReached || rt.ArrivalSoC != 0 || rt.Waypoints[2].ArrivalSoC != 0 {

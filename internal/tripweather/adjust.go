@@ -44,6 +44,8 @@ type Adjustment struct {
 	BelowTarget bool
 	// Stranded is true when the corrected charge does not cover some leg.
 	Stranded bool
+	// StrandedLeg is the first leg not covered; only meaningful when Stranded.
+	StrandedLeg int
 	// FinalArrivalSoC is a convenience alias for the last entry of
 	// AdjustedArrivalSoC so callers don't have to index.
 	FinalArrivalSoC float64
@@ -67,16 +69,7 @@ func Multiplier(s *weather.Snapshot) float64 {
 		return 1.0
 	}
 	m := 1.0
-	// Prefer apparent temp (captures wind-chill) over raw; fall back
-	// to TempC when ApparentTempC isn't reported.
-	temp, hasTemp := 0.0, false
-	switch {
-	case s.HasApparent:
-		temp, hasTemp = s.ApparentTempC, true
-	case s.HasTemp:
-		temp, hasTemp = s.TempC, true
-	}
-	if hasTemp {
+	if temp, ok := feels(s); ok {
 		if temp < 21 {
 			m *= 1 + 0.008*(21-temp)
 		}
@@ -115,6 +108,42 @@ type Waypoint struct {
 // chargeSoC is the rise at a place, in percent, from which it counts as a
 // charge; less is a figure's noise.
 const chargeSoC = 0.5
+
+// Cause names what adds most to a leg's energy in its weather: "cold", "heat",
+// "headwind" or "rain"; "weather" when nothing stands out (no snapshot).
+func Cause(s *weather.Snapshot) string {
+	cause, most := "weather", 0.0
+	add := func(name string, share float64) {
+		if share > most {
+			cause, most = name, share
+		}
+	}
+	if s != nil {
+		if temp, ok := feels(s); ok {
+			add("cold", 0.008*(21-temp))
+			add("heat", 0.004*(temp-27))
+		}
+		if s.HasHeadwind {
+			add("headwind", 0.012*math.Min(s.HeadwindKPH, 30))
+		}
+		if s.HasPrecip && s.PrecipMM > 0.5 {
+			add("rain", 0.05)
+		}
+	}
+	return cause
+}
+
+// feels is the temperature the model reads: the apparent one (it has the wind
+// chill), else the air's.
+func feels(s *weather.Snapshot) (float64, bool) {
+	switch {
+	case s.HasApparent:
+		return s.ApparentTempC, true
+	case s.HasTemp:
+		return s.TempC, true
+	}
+	return 0, false
+}
 
 // Adjust drives the plan again with each leg's energy scaled. waypoints are the
 // plan's places in order, the origin first; len(legs) must be one less, leg i
@@ -174,7 +203,7 @@ func Adjust(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrival
 			arrive = w.ArrivalSoC - math.Max(0, left-have)
 		}
 		if arrive < 0 {
-			stranded = true
+			stranded, out.StrandedLeg = true, i
 			continue
 		}
 		out.AdjustedArrivalSoC[i] = arrive

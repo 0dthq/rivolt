@@ -184,3 +184,17 @@ func TestAdjust_LengthMismatchReturnsNil(t *testing.T) {
 		t.Errorf("mismatched lengths should return nil, got %+v", adj)
 	}
 }
+
+func TestCause(t *testing.T) {
+	for want, s := range map[string]*weather.Snapshot{
+		"cold":     {HasApparent: true, ApparentTempC: -10, HasHeadwind: true, HeadwindKPH: 5},
+		"heat":     {HasTemp: true, TempC: 40},
+		"headwind": {HasApparent: true, ApparentTempC: 18, HasHeadwind: true, HeadwindKPH: 25},
+		"rain":     {HasApparent: true, ApparentTempC: 21, HasPrecip: true, PrecipMM: 3},
+		"weather":  nil,
+	} {
+		if got := Cause(s); got != want {
+			t.Errorf("Cause = %q, want %q", got, want)
+		}
+	}
+}
