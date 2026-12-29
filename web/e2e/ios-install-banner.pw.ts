@@ -21,7 +21,7 @@ test("shown once on Now, not on other screens, and not on the next visit", async
   // The next visit does not show it.
   await page.reload();
   await expect(page.getByRole("heading", { name: /Now|Rivolt/ }).first()).toBeVisible().catch(() => undefined);
-  await quiet(page);
+  await quiet(page, { stillFor: 800 });
   await expect(banner).toHaveCount(0);
   await ctx.close();
 });
@@ -31,7 +31,7 @@ test("a browser that is not an iPhone never shows it", async ({ browser }) => {
   const page = await ctx.newPage();
   await stubApi(page);
   await page.goto("/");
-  await quiet(page);
+  await quiet(page, { stillFor: 800 });
   await expect(page.getByText(/Add to Home Screen/)).toHaveCount(0);
   await ctx.close();
 });

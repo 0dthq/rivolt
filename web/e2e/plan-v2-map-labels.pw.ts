@@ -143,10 +143,10 @@ test("key on, no mouse: compatibility mouse events from a tap leave no ring high
   const lit = () => page.locator("[data-charge-ring][data-on]").count();
   expect(await lit()).toBe(0);
   await page.locator(ROW).first().evaluate((li) => li.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, relatedTarget: document.body })));
-  await quiet(page);
+  await quiet(page, { stillFor: 300 });
   expect(await lit()).toBe(0);
   await page.locator(".maplibregl-marker:has([data-charge-ring])").first().evaluate((m) => m.dispatchEvent(new MouseEvent("mouseenter")));
-  await quiet(page);
+  await quiet(page, { stillFor: 300 });
   expect(await lit()).toBe(0);
   await ctx.close();
 });

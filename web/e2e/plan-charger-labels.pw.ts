@@ -45,7 +45,7 @@ for (const v of [
     await expect.poll(() => layerReqs.length).toBe(before + 1);
     expect(layerReqs[layerReqs.length - 1]).toEqual(["hotels"]);
     await chips.getByRole("button", { name: "Hotel", exact: true }).click(); // off again: none
-    await quiet(page);
+    await quiet(page, { stillFor: 500 });
     expect(layerReqs.length).toBe(before + 1);
     await expect(chips).not.toContainText(/Level 2|Hotels with|Fast charging/);
     // The (i): a tap opens one sentence per type, Escape closes it and gives focus back.

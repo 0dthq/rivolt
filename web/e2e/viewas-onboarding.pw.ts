@@ -52,7 +52,7 @@ test("a viewed user who has not accepted the Terms does not trap the admin behin
   await open(page, { terms: true });
   await page.goto("/");
   await expect(page.getByText("Viewing as")).toBeVisible();
-  await quiet(page);
+  await quiet(page, { stillFor: 400 });
   await expect(page.locator("[data-terms-gate]")).toHaveCount(0);
 });
 

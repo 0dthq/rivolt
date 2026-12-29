@@ -38,7 +38,7 @@ for (const flip of [true, false]) test(`the drive's map loses its WebGL context,
   await expect(map).toBeVisible();
   await expect(page.getByTitle("Truck")).toBeVisible();
   await expect(map.locator(`[data-flavor=${flip ? "light" : "dark"}]`)).toBeAttached();
-  await quiet(page);
+  await quiet(page, { stillFor: 1500 });
   if (process.env.SHOTS_DIR) await map.screenshot({ path: `${process.env.SHOTS_DIR}/live-${flip ? "flipped" : "same"}.png` });
   expect(errors).toEqual([]);
 });

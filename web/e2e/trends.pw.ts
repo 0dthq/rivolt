@@ -119,7 +119,7 @@ test("a server without the endpoint shows no card; an error offers a retry", asy
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   const a = await ctx.newPage();
   await open(a, { error: "not found" }, 404);
-  await quiet(a);
+  await quiet(a, { stillFor: 800 });
   await expect(a.locator("[data-trends]")).toHaveCount(0);
   const b = await ctx.newPage();
   await open(b, { error: "boom" }, 500);

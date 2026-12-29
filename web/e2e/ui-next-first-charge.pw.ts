@@ -63,7 +63,7 @@ for (const v of [
     await card.getByRole("button", { name: "Hide this" }).click();
     await expect(page.locator("[data-first-charge]")).toHaveCount(0);
     await page.reload();
-    await quiet(page);
+    await quiet(page, { stillFor: 800 });
     await expect(page.locator("[data-first-charge]")).toHaveCount(0);
     await ctx.close();
   });
@@ -96,7 +96,7 @@ test("after a week, or with a lease already added, the card or its row is gone",
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   const page = await ctx.newPage();
   const old = await open(page, { charges: [charge({ StartedAt: ago(9 * 86_400_000) })], drives: [drive({ StartedAt: ago(9 * 86_400_000) })] });
-  await quiet(page);
+  await quiet(page, { stillFor: 800 });
   await expect(old).toHaveCount(0);
   await ctx.close();
   const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });

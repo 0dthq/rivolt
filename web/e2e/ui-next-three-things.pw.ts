@@ -57,7 +57,7 @@ for (const v of [
     await expect(page.locator("[data-three-things]")).toHaveCount(0);
     await expect.poll(() => events.filter((e) => e.name === "alert_dismiss")).toEqual([{ name: "alert_dismiss", props: { kind: "three_things" } }]);
     await page.reload();
-    await quiet(page);
+    await quiet(page, { stillFor: 800 });
     await expect(page.locator("[data-three-things]")).toHaveCount(0);
     await ctx.close();
   });
@@ -78,7 +78,7 @@ test("with all three on, or push not offered, there is no card", async ({ browse
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   const page = await ctx.newPage();
   const { card, events } = await open(page, { subs: 1, lease: true, statement: { available: true, enabled: true } });
-  await quiet(page);
+  await quiet(page, { stillFor: 1200 });
   await expect(card).toHaveCount(0);
   expect(events.filter((e) => e.name === "alert_shown")).toEqual([]);
   await ctx.close();

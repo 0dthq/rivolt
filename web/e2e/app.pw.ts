@@ -264,7 +264,7 @@ test("the public demo makes no session or Rivian-account calls", async ({ browse
   await expect(page.getByRole("heading", { name: /Rivolt demo/ })).toBeVisible();
   for (const tab of ["Money", "Activity", "Now"]) {
     await page.getByRole("link", { name: tab }).first().click();
-    await quiet(page);
+    await quiet(page, { stillFor: 400 });
   }
   expect(paths).not.toContain("/api/auth/me");
   expect(paths).not.toContain("/api/settings/rivian/");

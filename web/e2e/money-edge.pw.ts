@@ -134,7 +134,7 @@ for (const sc of SCENARIOS) {
       if (sc.name.startsWith("no-charges") || sc.name === "brand-new-user") await expect(page.getByText(/No charges recorded yet|Nothing priced yet/).first()).toBeVisible();
       else await expect(page.getByRole("region", { name: "Statement" })).toBeVisible();
       for (const t of sc.text) await expect(page.getByText(t).first()).toBeVisible();
-      await quiet(page);
+      await quiet(page, { stillFor: 500 });
       const body = await page.locator("main").innerText();
       for (const a of sc.absent ?? []) expect(body, String(a)).not.toMatch(a);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

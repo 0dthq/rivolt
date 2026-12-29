@@ -128,7 +128,7 @@ test("Money: the notice shows once, then stays gone on this device", async ({ br
   await notice.getByRole("button", { name: "Got it" }).click();
   await expect(notice).toHaveCount(0);
   await page.reload();
-  await quiet(page);
+  await quiet(page, { stillFor: 600 });
   await expect(page.locator("[data-observed-notice]")).toHaveCount(0);
   await ctx.close();
 });

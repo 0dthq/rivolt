@@ -149,7 +149,7 @@ for (const scheme of ["dark", "light"] as const) {
       test(`${name}: every field is 16 px and shows its value`, async ({ page }) => {
         await open(page);
         await expect(page.locator(FIELDS).filter({ visible: true })).toHaveCount(count);
-        await quiet(page);
+        await quiet(page, { stillFor: 800 });
         const { sizes, wrong } = await look(page);
         expect(sizes).toHaveLength(count);
         if (SHOTS) {

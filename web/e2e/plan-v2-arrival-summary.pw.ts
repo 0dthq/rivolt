@@ -156,7 +156,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.screenshot({ path: path.join(SHOTS, `low-peek-${scheme}.png`) });
     await line.click();
     await expect(page.locator("[data-low-point]")).toBeInViewport({ ratio: 1 });
-    await quiet(page); // the sheet's slide, for the picture
+    await quiet(page, { stillFor: 600 }); // the sheet's slide, for the picture
     await page.screenshot({ path: path.join(SHOTS, `low-open-${scheme}.png`) });
     // The open sheet has the warning in full, so the short line goes; Map brings it back.
     await expect(line).toHaveCount(0);

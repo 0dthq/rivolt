@@ -198,7 +198,7 @@ test("using a campground re-plans with it as the night, its outlet and the hooku
   // The plan on screen stays; what is being planned is said beside the button.
   await expect(page.locator("[data-plan-submit]").getByText("Re-planning with Convict Lake Campground (campground) as the night")).toBeVisible();
   await expect(page.locator("[data-overnight-suggestions]")).toBeVisible();
-  await quiet(page, { held: /\/api\/trips\/plan-multiday/ });
+  await quiet(page, { stillFor: 300, held: /\/api\/trips\/plan-multiday/ });
   release();
   await expect.poll(() => reqs.length).toBe(1);
   const sent = reqs[0].days.map((d) => d.overnight).filter(Boolean);

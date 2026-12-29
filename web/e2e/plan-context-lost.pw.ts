@@ -34,7 +34,7 @@ for (const flip of [true, false]) test(`the planner's map loses its WebGL contex
   if (flip) await page.emulateMedia({ colorScheme: "light" });
   await quiet(page);
   await page.evaluate(() => (window as unknown as { lost: { restoreContext: () => void } }).lost.restoreContext());
-  await quiet(page);
+  await quiet(page, { stillFor: 1500 });
   if (process.env.SHOTS_DIR) await map.screenshot({ path: `${process.env.SHOTS_DIR}/plan-${flip ? "flipped" : "same"}.png` });
   await expect(page.getByText("Trip view crashed")).toHaveCount(0);
   await expect(map.locator(".rivolt-trip-card").first()).toBeVisible();

@@ -42,7 +42,7 @@ test("iphone: the activity maps make no third-party request and trip no CSP rule
   // The charges layer too.
   await page.getByRole("group", { name: "Map layer" }).getByRole("button", { name: /Charges/ }).click();
   await expect(page.locator("[data-activity-view='map'] section[aria-label='Charges'] .maplibregl-canvas")).toBeVisible();
-  await quiet(page);
+  await quiet(page, { stillFor: 1000 });
   expect(foreign).toEqual([]);
   expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);
 });

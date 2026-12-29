@@ -59,7 +59,7 @@ test("the place search box waits for a pause and three characters, and names a 4
   await page.goto("/trips/plan");
   const to = page.getByPlaceholder("To — city or address");
   await to.pressSequentially("de", { delay: 20 });
-  await quiet(page);
+  await quiet(page, { stillFor: 700 });
   expect(asked, "two characters send nothing").toEqual([]);
   await to.pressSequentially("nver", { delay: 20 });
   await expect(page.getByRole("button", { name: /Denver/ })).toBeVisible();
@@ -68,6 +68,6 @@ test("the place search box waits for a pause and three characters, and names a 4
   await to.fill("");
   await to.fill("boise");
   await expect(page.getByText("Too many searches, wait a moment")).toBeVisible();
-  await quiet(page);
+  await quiet(page, { stillFor: 1500 });
   expect(asked.filter((q) => q === "boise"), "a 429 is not retried").toHaveLength(1);
 });

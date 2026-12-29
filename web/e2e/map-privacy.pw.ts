@@ -65,7 +65,7 @@ test("iphone: drive map makes no third-party request and trips no CSP rule", asy
   await expect(page.locator(".rivolt-flavor-control").first()).toBeVisible();
   await expect(page.locator(".maplibregl-canvas").first()).toBeVisible();
   // Let the style and first tiles settle.
-  await quiet(page);
+  await quiet(page, { stillFor: 1500 });
 
   expect(foreign).toEqual([]);
   expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);

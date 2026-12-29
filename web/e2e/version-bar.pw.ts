@@ -32,6 +32,6 @@ test("a failing health check shows nothing (offline shell keeps working)", async
   await page.goto("/");
   await expect(page.getByRole("region", { name: "Now" })).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await quiet(page);
+  await quiet(page, { stillFor: 500 });
   await expect(page.getByTestId("version-bar")).toHaveCount(0);
 });

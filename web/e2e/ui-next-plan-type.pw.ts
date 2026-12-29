@@ -69,14 +69,14 @@ for (const theme of ["dark", "light"] as const) {
         await expect(page.locator("[data-plan-sheet]")).toHaveAttribute("data-snap", "half");
       }
       await page.getByRole("button", { name: /Sample Fast Charge, Barstow/ }).click();
-      await quiet(page);
+      await quiet(page, { stillFor: 600 });
       await page.screenshot({ path: path.join(SHOTS, `plan-type-${v.name}-${theme}-after.png`), fullPage: v.name === "iphone" });
       expect(await audit(page), "planner tab").toEqual([]);
       await page.getByRole("tab", { name: "Saved" }).click();
-      await quiet(page);
+      await quiet(page, { stillFor: 300 });
       expect(await audit(page), "saved tab").toEqual([]);
       await page.getByRole("tab", { name: "Plan vs actual" }).click();
-      await quiet(page);
+      await quiet(page, { stillFor: 500 });
       expect(await audit(page), "plan vs actual tab").toEqual([]);
       await ctx.close();
     });
@@ -89,7 +89,7 @@ test("planner type scale · signed-in form", async ({ browser }) => {
   await stubApi(page);
   await page.goto("/trips/plan");
   await expect(page.getByRole("button", { name: "Plan trip" })).toBeVisible();
-  await quiet(page);
+  await quiet(page, { stillFor: 500 });
   expect(await audit(page)).toEqual([]);
   await ctx.close();
 });

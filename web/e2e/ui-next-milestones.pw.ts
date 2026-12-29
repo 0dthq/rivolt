@@ -60,7 +60,7 @@ test("a server without milestones shows nothing", async ({ browser }) => {
   const page = await ctx.newPage();
   await open(page, { status: 404 });
   await expect(page.getByRole("heading", { name: /Now|Rivolt/ }).first()).toBeVisible().catch(() => undefined);
-  await quiet(page);
+  await quiet(page, { stillFor: 800 });
   await expect(page.locator("[data-milestone]")).toHaveCount(0);
   await ctx.close();
 });

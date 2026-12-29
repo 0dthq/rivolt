@@ -327,7 +327,7 @@ for (const [w, zoom] of [[393, false], [320, true]] as const) {
     if (zoom) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
     const g = page.getByTestId("now-charge-graph");
     await expect(g).toBeVisible();
-    await quiet(page);
+    await quiet(page, { stillFor: 400 });
     const split = await g.getByTestId("now-graph-legend").locator("> span").evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height > parseFloat(getComputedStyle(e).lineHeight) * 1.5).map((e) => e.textContent));
     expect(split).toEqual([]);
   });
