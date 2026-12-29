@@ -115,6 +115,8 @@ export function RouteCard({
   const [expanded, setExpanded] = useState(!defaultCollapsed);
   // The phone sheet's height, kept across re-renders and new plans (a re-plan does not drop the sheet back); the map follows it once it settles.
   const [sheetSnap, setSheetSnap] = useState<Snap>("peek");
+  // How often the person moved the sheet themselves: only that frames the route again, not Edit lowering the sheet and raising it.
+  const [sheetMoves, setSheetMoves] = useState(0);
   const [editingForm, setEditingForm] = useState(false);
   const snapBeforeEdit = useRef<Snap>("peek");
   // Edit opens the form above the result: the sheet lowers to its handle so the whole form shows, and Done brings it back to where it was.
@@ -372,7 +374,7 @@ export function RouteCard({
         <BottomSheet
           label="Trip details"
           snap={sheetSnap}
-          onSnapChange={setSheetSnap}
+          onSnapChange={(s) => { setSheetSnap(s); setSheetMoves((n) => n + 1); }}
           lowerable={editingForm}
           peek={
             <div data-plan-sheet-title>
@@ -441,6 +443,7 @@ export function RouteCard({
               destLabel={destLabel}
               legWeather={legWeather}
               sheetSnap={sheetSnap}
+              sheetMoves={sheetMoves}
               cursorShare={profile ? cursorShare : null}
               onCursorShare={profile ? setCursorShare : undefined}
             />

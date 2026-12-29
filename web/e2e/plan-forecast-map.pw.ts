@@ -304,10 +304,10 @@ for (const view of VIEWS) for (const keys of [[], ["plan_forecast_map"]]) {
 }
 
 for (const view of VIEWS) {
-  test(`@webkit phone: the route keeps its size and place when Edit opens and closes · ${view.width}x${view.height}`, async ({ browser }) => {
+  for (const keys of [[], ["plan_v2"]]) test(`@webkit phone: the route keeps its size and place when Edit opens and closes · ${view.width}x${view.height} · ${keys[0] ?? "no key"}`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: view, colorScheme: "light" });
     const page = await ctx.newPage();
-    await open(page, { keys: [] });
+    await open(page, { keys });
     await settle(page);
     const rest = await page.evaluate(() => scrollY);
     // Where the route's pins are in the map's own box.
