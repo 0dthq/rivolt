@@ -410,8 +410,10 @@ export function clock(ms: number): string {
 // that claim "now" (power, speed, finish time).
 export const isOld = (v: NowView) => v.kind === "offline" || v.stale;
 export function shapeView(v: NowView): NowView {
-  if (!isOld(v)) return v;
-  return { ...v, kind: v.kind === "offline" ? (v.last ?? v.kind) : v.kind, stale: true, powerKw: null, speedMph: null, etaHours: null, etaSource: null, starting: false };
+  // A charge with no power has no finish time, whatever time left the truck last sent. `starting` stays on an old reading (it is never
+  // set for an offline one, which may have started since).
+  if (!isOld(v)) return v.starting ? { ...v, etaHours: null, etaSource: null } : v;
+  return { ...v, kind: v.kind === "offline" ? (v.last ?? v.kind) : v.kind, stale: true, powerKw: null, speedMph: null, etaHours: null, etaSource: null };
 }
 
 // sayAge false: the chip above already says how old the reading is, so the line does not say it again.
