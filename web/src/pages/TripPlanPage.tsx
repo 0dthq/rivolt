@@ -61,7 +61,7 @@ import { notReached } from "../plan/corrected";
 const SearchNearContext = createContext<{ lat: number; lon: number } | null>(null);
 
 export default function TripPlanPage() {
-  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, applyReplan, opened, activeTripId, saveTripMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
+  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, shownPlan, daysWith, replanBase, applyReplan, opened, activeTripId, saveTripMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
   const [planTab, setPlanTab] = usePlanTab();
   // A free account for which all trip planning is Pro: the Planner tab says so in place of the form (Saved still lists and deletes its trips).
   const plannerGated = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 }).data?.planner_pro_only === true;
@@ -299,6 +299,22 @@ export default function TripPlanPage() {
   const [usingNight, setUsingNight] = useState<string | null>(null);
   const pickBusyRef = useRef(false);
   const submitBar = usePinnedBar<HTMLDivElement>();
+  // The result on screen stays while the trip is planned again, also from the result itself (Re-plan now, a stop or a night added there), so the
+  // page goes to the Plan button that shows it, and to the reason when it failed. Save plans too and says both at its own button.
+  const planningHere = planning && !saveTripMutation.isPending;
+  const planFailed = planMutation.error ?? multidayMutation.error;
+  useEffect(() => {
+    if (!hasResult || !(planningHere || (planFailed && !saveTripMutation.isPending && !(saveTripMutation.error instanceof NotPlannedError)))) return;
+    const frame = requestAnimationFrame(() => {
+      const el = document.querySelector(planFailed ? "[data-plan-submit-error]" : "[data-plan-submit]");
+      const box = el?.getBoundingClientRect();
+      const top = document.querySelector("[data-plan-sheet]")?.getBoundingClientRect().top ?? window.innerHeight;
+      if (!el || !box || (box.top >= 64 && box.bottom <= Math.min(top, window.innerHeight))) return;
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      el.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [planningHere, planFailed]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (planning) return;
     pickBusyRef.current = false;
@@ -356,7 +372,12 @@ export default function TripPlanPage() {
                 : hasOvernightStops ? `Plan ${overnightFlags.filter(Boolean).length + 1}-day trip` : "Plan trip"}
             </button>
   );
-  const planSpinnerEl = (planMutation.isPending || multidayMutation.isPending) && <Spinner />;
+  const planSpinnerEl = (planMutation.isPending || multidayMutation.isPending) && (
+    <>
+      <Spinner />
+      {hasResult && usingNight && <span aria-hidden="true" className="text-xs text-neutral-400">Re-planning with {usingNight} as the night…</span>}
+    </>
+  );
   const planTipEl = (
       <span className="text-xs text-neutral-500">
               Tip: configure your charging settings in{" "}
@@ -381,7 +402,7 @@ export default function TripPlanPage() {
       {inDemo() ? (
         <DemoPresetPicker activeId={activeTripId} onOpen={loadSavedTrip} />
       ) : (
-      <FormShell hasResult={hasResult} resultKey={resultKey} v2={v2} summary={routeSummary} v2Summary={v2 ? formatResultSummaryParts({ ...routeBar, departureZone }, typeof stateQuery.data?.battery_level_pct === "number" ? stateQuery.data.battery_level_pct : null) : undefined}>
+      <FormShell hasResult={hasResult} resultKey={resultKey} planning={planningHere} v2={v2} summary={routeSummary} v2Summary={v2 ? formatResultSummaryParts({ ...routeBar, departureZone }, typeof stateQuery.data?.battery_level_pct === "number" ? stateQuery.data.battery_level_pct : null) : undefined}>
         {firstVehicle && (
           <p className="mb-3 text-xs text-neutral-500">
             Vehicle: <span className="font-mono">{firstVehicle.display_name || firstVehicle.rivian_vehicle_id}</span>
@@ -497,10 +518,9 @@ export default function TripPlanPage() {
     return <SendToTruck key={JSON.stringify(trip)} vehicleID={firstVehicle.rivian_vehicle_id} vehicleName={firstVehicle.display_name || firstVehicle.model || "your truck"} trip={trip} planning={planning || replanning} />;
   };
   const daysEnds = plannedEnds(multiday?.days[0]?.plan.Routes?.[0], { origin, destination });
-  const shownPlan = loadedSnapshot?.plan ?? planMutation.data;
   const sendTripEl = !multiday ? sendEl(shownPlan?.Routes?.[0], shownPlan?.simulated) : null;
   // plan_v2: Save trip sits directly under the itinerary, inside the route card (and a phone's sheet); a multi-day plan has no single card, so it keeps it last.
-  const saveInCard = v2 && !multiday && ((loadedSnapshot?.plan ?? planMutation.data)?.Routes.length ?? 0) > 0;
+  const saveInCard = v2 && !multiday && (shownPlan?.Routes.length ?? 0) > 0;
   const resultEl = (
     <>
       {!v2 && saveBarEl}
@@ -516,6 +536,7 @@ export default function TripPlanPage() {
               days={multidaySnapshot.response.days}
               base={replanBase}
               onPlanned={applyReplan}
+              planning={planning}
             />
           )}
           {multidaySnapshot && !multidaySnapshot.replan && (
@@ -523,7 +544,6 @@ export default function TripPlanPage() {
               name={multidaySnapshot.name}
               updatedAt={multidaySnapshot.updatedAt}
               onReplan={() => {
-                setMultidaySnapshot(null);
                 planForm().catch(() => undefined); // the failure shows from the mutation
               }}
               replanPending={planning}
@@ -533,9 +553,9 @@ export default function TripPlanPage() {
             response={multiday}
             originLabel={daysEnds.origin?.label ?? ""}
             destLabel={daysEnds.destination?.label ?? ""}
-            departureAt={leaves?.at}
+            departureAt={daysWith?.at}
             onAddOvernight={pickOvernightNow}
-            stays={Object.fromEntries(extraStops.filter((_, i) => overnightFlags[i]).map((st) => [st.label, { hookup: optsFor(st).hookup, kw: optsFor(st).l2Kw, campground: optsFor(st).campground }]))}
+            stays={daysWith?.stays}
             needsAdapter={needsAdapter}
             hasAdapter={hasAdapter}
             replan={multidaySnapshot?.replan}
@@ -548,7 +568,7 @@ export default function TripPlanPage() {
         // Don't render the single-day card if the user just produced
         // a multi-day plan — the form's current state is multi-day.
         if (multiday) return null;
-        const displayPlan = loadedSnapshot?.plan ?? planMutation.data;
+        const displayPlan = shownPlan;
         const displayAdvice = loadedSnapshot?.advice ?? adviceMutation.data;
         if (!displayPlan) return null;
         const ends = plannedEnds(displayPlan.Routes?.[0], { origin, destination });
@@ -592,7 +612,6 @@ export default function TripPlanPage() {
                 name={loadedSnapshot.name}
                 updatedAt={loadedSnapshot.updatedAt}
                 onReplan={() => {
-                  setLoadedSnapshot(null);
                   planForm().catch(() => undefined);
                 }}
                 replanPending={planning}
@@ -612,6 +631,10 @@ export default function TripPlanPage() {
               adviceError={adviceMutation.error && !isAIOff(adviceMutation.error) ? (adviceMutation.error as Error).message : null}
               onPreviewStop={async (stop) => {
                 if (!origin || !destination) return null;
+                // The form names other places by now: a plan of those says nothing about a stop on this one.
+                const made = plannedTripOf(displayPlan.Routes[0])?.places;
+                const spots = (ps: { lat: number; lon: number }[]) => ps.map((p) => `${p.lat},${p.lon}`).join(";");
+                if (made && spots(made) !== spots([origin, ...extraStops, destination])) return null;
                 const target = targetSoc.trim() === "" ? undefined : Number(targetSoc);
                 const vid = firstVehicle?.rivian_vehicle_id;
                 const liveSoc = stateQuery.data?.battery_level_pct;
@@ -791,7 +814,7 @@ export default function TripPlanPage() {
       <PlanTabPanel tab="planner" active={planTab === "planner"}>
         {/* One selected stop for the whole result: the itinerary, the map and
             anything that follows the selection. A new plan clears it. */}
-        <PlanSelectionProvider routeKey={loadedSnapshot?.plan ?? planMutation.data ?? multiday ?? null}>
+        <PlanSelectionProvider routeKey={resultKey}>
         <ReserveProvider value={v2 ? plannedReserve : null}>
         {plannerGated && !hasResult ? (
           <div data-planner-gated className="mx-auto max-w-xl py-6">
@@ -897,8 +920,8 @@ function EmptyMap({ text }: { text: string }) {
 
 // FormShell: the classic card, or otherwise the compact route bar. On a
 // phone the bar collapses to a one-line summary once there is a plan.
-function FormShell({ hasResult, resultKey, summary, v2Summary, v2, children }: { hasResult: boolean; resultKey: unknown; summary: string; v2Summary?: { route: string; facts: string; full: string }; v2?: boolean; children: React.ReactNode }) {
-  const { collapsed, toggle, bodyId } = useRouteBarCollapse(hasResult, resultKey);
+function FormShell({ hasResult, resultKey, planning, summary, v2Summary, v2, children }: { hasResult: boolean; resultKey: unknown; planning: boolean; summary: string; v2Summary?: { route: string; facts: string; full: string }; v2?: boolean; children: React.ReactNode }) {
+  const { collapsed, toggle, bodyId } = useRouteBarCollapse(hasResult, resultKey, planning);
   return (
     <div data-plan-bar data-collapsed={collapsed ? "true" : undefined} data-plan-bar-v2={v2 ? "" : undefined}>
       {hasResult && (

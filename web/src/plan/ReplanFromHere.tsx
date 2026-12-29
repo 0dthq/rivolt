@@ -36,6 +36,7 @@ export function ReplanFromHere({
   days,
   base,
   onPlanned,
+  planning = false,
 }: {
   tripId: string;
   opened: number;
@@ -43,6 +44,8 @@ export function ReplanFromHere({
   // The request the trip was planned with, or one rebuilt from the form for an older save.
   base: () => TripPlanMultidayRequest | null;
   onPlanned: (answer: ReplanAnswer) => void;
+  // The whole trip is being planned anew: no second plan beside it.
+  planning?: boolean;
 }) {
   // What the person is asked to confirm: a plan from here, or one that starts at the backup because the hotel charger failed.
   const [asked, setConfirming] = useState<"here" | "backup" | null>(null);
@@ -108,7 +111,7 @@ export function ReplanFromHere({
             )}
             <button
               type="button"
-              disabled={noPosition}
+              disabled={noPosition || planning}
               onClick={() => setConfirming("here")}
               className="rounded-md border border-emerald-700/50 bg-emerald-900/30 px-3 py-1.5 text-xs text-emerald-300 hover:bg-emerald-900/50 disabled:opacity-50"
             >
@@ -141,7 +144,7 @@ export function ReplanFromHere({
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={run.isPending}
+              disabled={run.isPending || planning}
               onClick={() => {
                 const p = confirming === "backup" ? backup : prepared;
                 // The page may have been open for a while: a start that has passed is now.
