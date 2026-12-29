@@ -17,7 +17,7 @@ test(`@webkit phone at aA 300%: the route shows in the strip of map above the sh
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Old trip/ }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await page.getByRole("button", { name: "Plan trip" }).click();
   const sheet = page.locator("[data-plan-sheet]");
   await expect(sheet).toHaveAttribute("data-snap", "peek");
