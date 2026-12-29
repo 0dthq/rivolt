@@ -138,21 +138,35 @@ same_suite() {
   others=$(git rev-list --full-history --no-merges "$1..$sha" -- "${suite_paths[@]}") && [ -z "$others" ]
 }
 
-# Files no iPhone job builds from, runs or reads. A subset of the list in rivolt-infra (ops/merge/ios_carry.py, which also says why); the web files the
-# app's tests read are taken out below. A file that is not here only costs a second run.
+# For --twin only: files no iPhone job builds from, runs or reads. The same list as in rivolt-infra (ops/merge/ios_carry.py, which also says why); the
+# web files the app's tests read are taken out below. A file that is not here only costs a second run.
 HARMLESS='^((internal|cmd)/.+\.go|internal/db/migrations/[^/]+\.sql|web/src/.+\.(ts|tsx|css)|web/e2e/.+\.ts|web/package-lock\.json|(docs|release-notes)/.+\.md|\.github/workflows/(build|release)\.yml)$'
-READ_BY_APP='^web/src/(content|map/testdata)/'
-# The PR's run was of its head merged with an earlier main. Everything main changed since the head left it is on the list.
+READ_BY_APP='web/src/(content|map/testdata)'
+FOLDERS='(web|internal|cmd|docs|release-notes)'   # the folders of the list, as ios/ would name them
+# The PR's run was of its head merged with an earlier main. Everything main changed since the head left it, also what it changed back, is on the list.
 same_for_iphone() {
   local files f
-  files=$(git -c core.quotePath=true diff --name-only --no-renames "$1" "$sha") || return 1
+  files=$(git -c core.quotePath=true diff --name-only --no-renames "$1" "$sha" && git -c core.quotePath=true log --no-merges --no-renames --name-only --format= "$1..$sha") || return 1
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    [[ $f =~ $HARMLESS ]] && ! [[ $f =~ $READ_BY_APP ]] || return 1
+    [[ $f =~ $HARMLESS ]] && ! [[ $f =~ ^$READ_BY_APP/ ]] || return 1
   done <<<"$files"
 }
+# The list only holds while the app names no other file of those folders: 0 when neither its code, its project nor its jobs do.
+app_reads_only_known() {
+  local out rc=0
+  out=$(git grep -hoE "[\"/)]$FOLDERS/[^\"]*|append[A-Za-z]*\([^)\"]*\"[./]*$FOLDERS\"" "$sha" -- 'ios/*.swift') || rc=$?
+  [ "$rc" -le 1 ] || return 1
+  rc=0; grep -vE "^[\"/)]$READ_BY_APP(/|\$)" <<<"$out" | grep . >/dev/null || rc=$?
+  [ "$rc" = 1 ] || return 1
+  rc=0; git grep -qE '\.\./' "$sha" -- ios/project.yml 'ios/*.xcconfig' 'ios/*Package.swift' || rc=$?
+  [ "$rc" = 1 ] || return 1
+  rc=0; git grep -qE "(^|[^A-Za-z0-9_-])$FOLDERS/" "$sha" -- .github/workflows/ios.yml scripts/ios-ci.sh || rc=$?
+  [ "$rc" = 1 ]
+}
 
-# Run $1's Mac jobs a release needs, in one word: passing (all of them there, each passed or still to end), skipped (all of them), none (not decided yet), other.
+# Run $1's Mac jobs a release needs, in one word: failed (one of them), passing (all of them there,
+# each passed or still to end), skipped (all of them), none (not decided yet), other. Nothing and an error when GitHub does not answer.
 mac_state() {
   local jobs
   jobs=$(jobs_of "$1") || return 1
@@ -161,6 +175,7 @@ mac_state() {
              | select(.name | IN("screenshots", "appstore", "ui-tests (plan-small)") | not)] as $mac
     | if .total_count != (.jobs | length) then "other"
       elif ($mac | length) == 0 then "none"
+      elif any($mac[]; .conclusion | IN("failure", "timed_out", "startup_failure")) then "failed"
       elif all($mac[]; .conclusion == "skipped") then "skipped"
       elif all($mac[]; .conclusion == null or .conclusion == "success") and any($mac[]; .name == "build-test")
         and any($mac[]; .name == "unit-tests-ios-26-compat") and any($mac[]; .name | startswith("ui-tests (")) then "passing"
@@ -172,13 +187,22 @@ if [ -n "${PR_RUNS_JSON:-}" ]; then pr_runs=$(cat "$PR_RUNS_JSON"); else pr_runs
 # tested more than it holds (the merge with main). No grep -q: under pipefail its early exit can read as a miss.
 on_main=0; git rev-list --first-parent "$main_ref" | grep -xF "$(git rev-parse "$sha^{commit}")" >/dev/null && on_main=1
 going=""
-while IFS=$'\t' read -r id head status url; do
+[ "$mode" != twin ] || app_reads_only_known || { echo "The app may read files outside ios/ that are not known here: main runs the suite."; exit 1; }
+while IFS=$'\t' read -r id head status repo url; do
   [ -n "$id" ] && [ "$on_main" = 1 ] || continue
   git merge-base --is-ancestor "$head" "$sha" 2>/dev/null || continue   # merged, and in this app's history
   same_suite "$head" || continue
-  [ "$mode" != twin ] || same_for_iphone "$head" || continue
+  if [ "$mode" != release ]; then   # the newest run that says anything decides: a failure is not excused by an earlier pass
+    [ "$repo" = "$GH_REPO" ] || continue   # a fork's run: ios-main-after-pr.yml does not follow those
+    [ "$mode" != twin ] || same_for_iphone "$head" || continue
+    state=$(mac_state "$id") || { [ "$mode" != start ] || { echo "GitHub did not say how $url went."; exit 2; }; break; }
+    [ "$state" != failed ] || break
+  fi
   if [ "$status" != completed ]; then
-    [ -n "$going" ] || [ "$(mac_state "$id")" != passing ] || going="$url"
+    [ "$mode" != release ] || state=$(mac_state "$id") || state=""
+    [ "$state" = passing ] || continue
+    [ -n "$going" ] || going="$url"
+    [ "$mode" = release ] || break
     continue
   fi
   here=$(pr_suite_passed "$id" "$head") || continue
@@ -187,7 +211,7 @@ while IFS=$'\t' read -r id head status url; do
   [ -z "$here" ] || echo "Not run by GitHub, passed on a maintainer's Mac for that same commit (local/... statuses): $here"
   exit 0
 done < <(jq -r '.workflow_runs[] | select(.event == "pull_request")
-                | [.id, .head_sha, .status, .html_url] | @tsv' <<<"$pr_runs")
+                | [.id, .head_sha, .status, (.head_repository.full_name // "none"), .html_url] | @tsv' <<<"$pr_runs")
 
 if [ "$mode" = twin ]; then
   if [ -n "$going" ]; then echo "The merged PR's full run is testing the same app: $going. Main runs the suite itself if that one does not pass."; exit 0; fi
@@ -206,8 +230,11 @@ if [ "$mode" = start ]; then
   while IFS=$'\t' read -r id head event status url; do
     [ -n "$id" ] || continue
     case "$event" in push|workflow_dispatch) ;; *) continue ;; esac
-    [ "$(git rev-parse -q --verify "$head:ios" 2>/dev/null || true)" = "$want" ] || continue
-    case $(mac_state "$id" || echo other) in
+    for p in "${suite_paths[@]}"; do   # a run of the same app with other CI files is not a run of this
+      [ "$(git rev-parse -q --verify "$head:$p" 2>/dev/null || true)" = "$(git rev-parse "$sha:$p")" ] || continue 2
+    done
+    state=$(mac_state "$id") || { echo "GitHub did not say how main's run went: $url"; exit 2; }
+    case $state in
       skipped) seen=1 ;;
       none) [ "$status" = completed ] || { echo "Main's run has not decided yet whether to skip: $url"; exit 2; } ;;
       *) echo "Not needed: main ran, or is running, the suite itself: $url"; exit 3 ;;

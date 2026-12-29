@@ -39,15 +39,15 @@ for i in 1 4 5 8 9; do full "$i"; done
 for i in 2 3 6 7; do jobs "$i" "$unit" "$build" "$plan" "$(job "ui-tests (rest)" failure)"; done
 
 run() { # id sha event status conclusion
-  printf '{"id":%s,"head_sha":"%s","event":"%s","status":"%s","conclusion":%s,"html_url":"https://x/runs/%s"}' \
-    "$1" "$2" "$3" "$4" "$( [ -n "$5" ] && printf '"%s"' "$5" || echo null)" "$1"
+  printf '{"id":%s,"head_sha":"%s","event":"%s","status":"%s","conclusion":%s,"html_url":"https://x/runs/%s","head_repository":{"full_name":"%s"}}' \
+    "$1" "$2" "$3" "$4" "$( [ -n "$5" ] && printf '"%s"' "$5" || echo null)" "$1" "${repo:-o/r}"
 }
 case_() { # name sha want-exit want-text runs...   (main's runs and the PRs' runs, split as the API does)
   local name=$1 sha=$2 want=$3 text=$4; shift 4
   local IFS=,; printf '{"workflow_runs":[%s]}' "$*" >"$t/all.json"
   jq '.workflow_runs |= map(select(.event != "pull_request"))' "$t/all.json" >"$t/runs.json"
   jq '.workflow_runs |= map(select(.event == "pull_request"))' "$t/all.json" >"$t/pr.json"
-  out=$(MAIN_REF="${on:-main}" RUNS_JSON="$t/runs.json" PR_RUNS_JSON="$t/pr.json" JOBS_DIR="$t/jobs" bash "$here/ios-main-green.sh" ${mode:-} "$sha" ${ended:-} 2>&1); code=$?
+  out=$(GH_REPO=o/r MAIN_REF="${on:-main}" RUNS_JSON="$t/runs.json" PR_RUNS_JSON="$t/pr.json" JOBS_DIR="$t/jobs" bash "$here/ios-main-green.sh" ${mode:-} "$sha" ${ended:-} 2>&1); code=$?
   if [ "$code" = "$want" ] && grep -q -- "$text" <<<"$out"; then echo "ok   $name"; else echo "FAIL $name: exit $code (want $want):"; echo "$out"; fail=1; fi
 }
 none="No full iOS run"
@@ -204,15 +204,58 @@ case_ "main's run started after that counts" "$g" 0 "on main.*runs/9" "$(run 9 "
 # The PR's run ended (--start): main's run starts when it was skipped for it and nothing else covers this app.
 start() { mode=--start ended=${E:-$q} case_ "after the PR's run: $1" "${T:-$g}" "${@:2}"; }
 skipped=$(run 42 "$g" push completed success)
+start "main's run cannot be read: ask again" 2 "did not say" "$(run 999 "$g" push completed success)" "$(pr 30 "$q" failure)"
 start "failed, main was skipped: start" 0 "main runs it now" "$skipped" "$(pr 30 "$q" failure)"
 start "cancelled, main was skipped: start" 0 "main runs it now" "$skipped" "$(pr 22 "$q" cancelled)"
 start "it passed: no" 3 "Not needed" "$skipped" "$(pr 8 "$q")"
-start "another run of it is going: no" 3 "Not needed" "$skipped" "$(pr 30 "$q" failure)" "$(going 40 "$q")"
+start "a newer run of it is going: no" 3 "Not needed" "$skipped" "$(going 40 "$q")" "$(pr 30 "$q" failure)"
 start "main ran the suite itself: no" 3 "Not needed" "$(run 2 "$g" push completed failure)" "$(pr 30 "$q" failure)"
 start "main was started already: no" 3 "Not needed" "$(run 40 "$g" workflow_dispatch in_progress "")" "$skipped" "$(pr 30 "$q" failure)"
 start "main has not decided: ask again" 2 "not decided" "$(run 43 "$g" push in_progress "")" "$(pr 30 "$q" failure)"
 start "main's run is not listed: ask again" 2 "No run on main" "$(pr 30 "$q" failure)"
 E=$u start "a PR that is not merged: no" 3 "Not needed" "$skipped" "$(pr 30 "$u" failure)"
+
+git checkout -q -B y0 "$g"; echo wy >.github/workflows/ios.yml; y=$(save "PR y: only ios.yml"); git checkout -q -B yy "$g"; git merge -q --no-ff -m merge "$y"; ym=$(git rev-parse HEAD)
+on=yy E=$y T=$ym start "an older main run of the same app with another ios.yml does not cover it: start" 0 "main runs it now" "$(run 42 "$ym" push completed success)" "$(run 2 "$g" push completed failure)" "$(pr 30 "$y" failure)"
+# Two heads of PR q with the same iPhone files; the newest that says anything decides.
+git checkout -q -B h2 "$q"; mkdir -p web/src; echo n >web/src/n.tsx; h=$(save "PR q, second head"); git checkout -q -B hh "$m"; git merge -q --no-ff -m merge "$h"; hm=$(git rev-parse HEAD)
+twin "runs when the newest head failed, whatever an earlier one says" "$hm" hh 1 "$main" "$(pr 30 "$h" failure)" "$(pr 8 "$q")"
+twin "skips when only an earlier head failed" "$hm" hh 0 "$skip" "$(pr 8 "$h")" "$(pr 30 "$q" failure)"
+twin "skips for an earlier head's run when the newest had none" "$hm" hh 0 "$skip" "$(pr 42 "$h")" "$(pr 8 "$q")"
+on=hh E=$h T=$hm start "the newest head failed after the merge, an earlier one passed: start" 0 "main runs it now" "$(run 42 "$hm" push completed success)" "$(pr 30 "$h" failure)" "$(pr 8 "$q")"
+twin "runs for a fork's run, which nobody follows up" "$g" g 1 "$main" "$(repo=someone/r going 40 "$q")"
+git checkout -q -B rv "$m"; mkdir -p web/src/content; echo a >web/src/content/t.ts; save c >/dev/null; git rm -q web/src/content/t.ts; save r >/dev/null; git merge -q --no-ff -m merge "$q"; r2=$(git rev-parse HEAD)
+twin "runs when main changed a file the app reads and changed it back" "$r2" rv 1 "$main" "$(pr 8 "$q")"
+reads() { # Swift line: PR z adds it, main has changed a web file; the merge
+  git checkout -q -B z "$m"; mkdir -p ios/T; echo "$1" >ios/T/New.swift; z=$(save "PR z"); git checkout -q -B zz "$m"; mkdir -p web/src; echo c >web/src/new.ts; save "main: web" >/dev/null
+  git merge -q --no-ff -m merge "$z"; zm=$(git rev-parse HEAD)
+}
+for l in 'root.appendingPathComponent("web/src/new.ts")' '"../../web/src/new.ts"' '"\(root)/internal/a.go"' 'root.appending(path: "web").appending(path: "src")'; do
+  reads "$l"; twin "runs when the app names $l" "$zm" zz 1 "$main" "$(pr 8 "$z")"
+done
+for l in 'root.appendingPathComponent("web/src/map/testdata/a.json")' '"../../web/src/content"' 'kind: "web"' '"https://example.org/docs"'; do
+  reads "$l"; twin "skips when the app names $l" "$zm" zz 0 "$skip" "$(pr 8 "$z")"
+done
+
+# ios-main-start.sh, with a canned answer per try and stubs for git, gh and sleep.
+mkdir "$t/s" "$t/bin"; cp "$here/ios-main-start.sh" "$t/s/"
+printf '#!/bin/sh\nn=$(($(cat "%s/n") + 1)); echo $n >"%s/n"; set -- $ANSWERS; [ $n -le $# ] || n=$#; eval "exit \${$n}"\n' "$t" "$t" >"$t/s/ios-main-green.sh"
+for c in git sleep; do printf '#!/bin/sh\n' >"$t/bin/$c"; done
+printf '#!/bin/sh\necho "$*" >>"%s/gh"; [ "$(grep -c . "%s/gh")" -gt "${GH_FAILS:-0}" ]\n' "$t" "$t" >"$t/bin/gh"; chmod +x "$t"/bin/*
+starts() { # name answers gh-fails want-exit want-tries want-starts
+  echo 0 >"$t/n"; : >"$t/gh"
+  ANSWERS=$2 GH_FAILS=$3 PATH="$t/bin:$PATH" bash -e "$t/s/ios-main-start.sh" abc >/dev/null 2>&1; code=$?
+  got="$code $(cat "$t/n") $(grep -c "^workflow run ios.yml --ref main -f suite_only=true$" "$t/gh")"
+  if [ "$got" = "$4 $5 $6" ]; then echo "ok   start: $1"; else echo "FAIL start: $1: got $got, want $4 $5 $6"; fail=1; fi
+}
+starts "yes at once" "0" 0 0 1 1
+starts "not needed" "3" 0 0 1 0
+starts "asks again, then yes" "2 2 0" 0 0 3 1
+starts "asks again, then not needed" "2 1 3" 0 0 3 0
+starts "no answer for long: starts it" "2" 0 0 20 1
+starts "GitHub refuses the first two starts" "0" 2 0 1 3
+starts "and says so when it never can" "0" 9 1 1 5
+
 git checkout -q g; echo more >ios/more; later=$(save "ios/ changed again")
 T=$later start "main's app changed since: no" 3 "Not needed" "$skipped" "$(pr 30 "$q" failure)"
 exit $fail
