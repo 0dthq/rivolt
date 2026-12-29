@@ -1,7 +1,7 @@
 # One browser spec, many times, on GitHub's Linux machines: how often does this test fail, and did a fix change that? Started by hand; gates nothing.
 #
-#   gh workflow run e2e-repeat.yml -R 0dthq/rivolt -f spec=plan-start-clock -f ref=<branch, tag or commit> -f times=120
-#   ... -f spec=plan-edit-stays -f ref=v1.5.46-rc.1 -f spec_from=<branch>     a new test against an older build
+#   gh workflow run e2e-repeat.yml -R 0dthq/rivolt -f spec=plan-start-clock -f grep="<test name>" -f ref=<branch, tag or commit>
+#   ... -f spec=plan-edit-stays -f grep="stands still" -f ref=v1.5.46-rc.1 -f spec_from=<branch>     a new test against an older build
 #
 # The run's summary counts every test: failed X of N, with the first line of each error. No retries, no trace (it slows the page and can hide a lost
 # tap). Red when a test failed at all, ran fewer times than asked, or when a spec or a machine's result is missing. 0 failed of N is a sample, not a proof.
@@ -22,16 +22,16 @@ on:
         description: "Take web/e2e from this branch, tag or commit instead (empty: from ref)"
         default: ""
       grep:
-        description: "Only tests whose title matches (regular expression; empty: all)"
-        default: ""
+        description: "The test: only those whose title matches (regular expression)"
+        required: true
       browser:
         description: "webkit runs the phone and @webkit tests only"
         type: choice
         options: [webkit, chromium]
         default: webkit
       times:
-        description: "Times each test runs, over all machines"
-        default: "40"
+        description: "Times each test runs, over all machines, 1 to 30"
+        default: "20"
       machines:
         description: "Machines, 1 to 8"
         default: "4"
@@ -60,15 +60,17 @@ jobs:
         id: split
         env:
           SPEC: ${{ inputs.spec }}
+          GREP: ${{ inputs.grep }}
           TIMES: ${{ inputs.times }}
           MACHINES: ${{ inputs.machines }}
           WORKERS: ${{ inputs.workers }}
         run: |
           no() { echo "::error::$1"; exit 1; }
-          # "Re-run failed jobs" would replace only the machines that saw a failure, and 1 of 120 could end as 0 of 120.
+          # "Re-run failed jobs" would replace only the machines that saw a failure, and 1 of 30 could end as 0 of 30.
           [ "$GITHUB_RUN_ATTEMPT" = 1 ] || no "start a new run instead of running this one again"
           [[ "$SPEC" =~ ^[A-Za-z0-9_-]+(\ [A-Za-z0-9_-]+)*$ ]] || no "spec: names in web/e2e without .pw.ts, separated by one space"
-          [[ "$TIMES" =~ ^[1-9][0-9]{0,2}$ ]] || no "times: 1 to 999"
+          [[ "$GREP" =~ [A-Za-z0-9]{3} ]] || no "grep: name the test, not the whole file"
+          [[ "$TIMES" =~ ^([1-9]|[12][0-9]|30)$ ]] || no "times: 1 to 30"
           [[ "$MACHINES" =~ ^[1-8]$ ]] || no "machines: 1 to 8"
           [[ "$WORKERS" =~ ^[1-8]$ ]] || no "workers: 1 to 8"
           [ "$MACHINES" -le "$TIMES" ] || MACHINES=$TIMES
