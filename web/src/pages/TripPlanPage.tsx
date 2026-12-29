@@ -549,10 +549,11 @@ export default function TripPlanPage() {
 
       {multiday && (
         <div data-plan-wide data-plan-beside={inDemo() ? "" : undefined} className="space-y-3">
-          {multidaySnapshot && activeTripId && !inDemo() && (
+          {multidaySnapshot && activeTripId && !inDemo() && !ownedQuery.isLoading && (
             <ReplanFromHere
               key={opened}
               tripId={activeTripId}
+              vehicleID={vehicle?.rivian_vehicle_id}
               opened={opened}
               days={multidaySnapshot.response.days}
               base={replanBase}

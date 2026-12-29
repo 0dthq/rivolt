@@ -66,6 +66,9 @@ export function truckStartLabel(p: Pick<FromPosition, "at" | "last_known">, nowM
   return `Parked truck, last seen ${formatAgo(Number.isFinite(at) ? (nowMs - at) / 1000 : NaN)}`;
 }
 
+// isTruckStart: the From row was filled in from the truck, not picked by the person (the labels above, also as storedPlace keeps them).
+export const isTruckStart = (label: string): boolean => label === "Current vehicle position" || label === "Parked truck" || /^Parked truck, last seen /.test(label);
+
 // storedPlace is a place as it is kept (a saved trip, the remembered last trip): a last-known truck start keeps "Parked truck" without
 // its age, which would read wrong when the trip is opened later.
 export function storedPlace<T extends { label: string }>(sel: T): T {
@@ -84,6 +87,8 @@ export function replanFromWords(p: Pick<FromPosition, "soc" | "at" | "last_known
 }
 
 export type LastTrip = {
+  // The truck it was planned for; not on trips kept before Dec 2026.
+  vehicle?: string;
   origin: NonNullable<Selection>;
   destination: NonNullable<Selection>;
   extraStops: NonNullable<Selection>[];

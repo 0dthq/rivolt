@@ -104,6 +104,18 @@ describe("SendToTruck", () => {
     expect(mocks.sendTrip).toHaveBeenCalledWith("v1", { ...trip, stops: sentStops, send_id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
   });
 
+  it.each([["not_sent", "limit"], ["refused", undefined], ["sent", undefined]] as const)("says an earlier send is unclear until one went through: then %s %s", async (result, reason) => {
+    mocks.sendTrip.mockResolvedValueOnce({ result: "unknown" }).mockResolvedValue({ result, reason });
+    show();
+    for (const answer of [/may or may not/, result === "sent" ? /accepted/ : result === "refused" ? /refused/ : /not sent/]) {
+      fireEvent.click(await screen.findByText("Send to truck"));
+      fireEvent.click(screen.getByText("Send"));
+      await screen.findByText(answer);
+    }
+    fireEvent.click(screen.getByText("Send to truck"));
+    expect(!!screen.queryByText(/^An earlier send got no clear answer/)).toBe(result !== "sent");
+  });
+
   it("leaves Rivolt's charging stops out when the switch is off", async () => {
     show();
     fireEvent.click(await screen.findByText("Send to truck"));
@@ -124,7 +136,7 @@ describe("SendToTruck", () => {
     expect((await screen.findByRole("status")).textContent).toMatch(/may or may not/);
     await settle();
     expect(mocks.sendTrip).toHaveBeenCalledTimes(1);
-    const check = "The last send got no clear answer. Check the truck's screen first.";
+    const check = "An earlier send got no clear answer. Check the truck's screen first.";
     fireEvent.click(screen.getByText("Send to truck"));
     expect(screen.getByText(check)).toBeTruthy();
     fireEvent.click(screen.getByText("Cancel")); // looked at and left: still said the next time

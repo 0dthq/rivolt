@@ -18,7 +18,7 @@ import type { ReplanAnswer } from "./ReplanFromHere";
 import { chargingStopCount, stopsBucket } from "./waypoints";
 import { orNoTruck } from "./noTruck";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
-import { DriveMode, changedTrip, incompletePlan, inputsToStore, type FormFields, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, writeLastTrip } from "./plannerHelpers";
+import { DriveMode, changedTrip, incompletePlan, inputsToStore, type FormFields, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, isTruckStart, writeLastTrip } from "./plannerHelpers";
 
 // Not a form's trip: see madeForRef.
 const PART = "part";
@@ -202,7 +202,7 @@ export function usePlanner() {
   // asset-guard is about to reload this tab (a JS chunk went missing in a deploy): keep the form across it (plannerDraft.ts). The latest
   // values are read through a ref so the listener is added once.
   const draftRef = useRef<PlannerDraft | null>(null);
-  draftRef.current = { origin, destination, extraStops, overnightFlags, overnightOpts, maxOvernightSoCPct, overnightDepartureLocal, overnightL2Kw, targetSoc, startingSoc, driveMode, hasAdapter, departureAt, departureClock, routePrefs };
+  draftRef.current = { vehicle: vehicle?.rivian_vehicle_id, origin, destination, extraStops, overnightFlags, overnightOpts, maxOvernightSoCPct, overnightDepartureLocal, overnightL2Kw, targetSoc, startingSoc, driveMode, hasAdapter, departureAt, departureClock, routePrefs };
   useEffect(() => {
     const save = () => {
       if (draftRef.current) savePlannerDraft(draftRef.current);
@@ -229,6 +229,17 @@ export function usePlanner() {
     tripRef.current = { ...tripRef.current, ...t };
     renderTrip((n) => n + 1);
   };
+  // A start that is where another truck was is not brought back: the picked truck's own fills the row below. One kept without its truck is
+  // taken for another's when there are more. A place the person picked stays; one at home may be either, so it goes too.
+  const otherTrucksStart = (p: NonNullable<Selection>, from: string | undefined) =>
+    !!vehicle && (from ? from !== vehicle.rivian_vehicle_id : (ownedQuery.data?.vehicles?.length ?? 0) > 1) && (isTruckStart(p.label) || !!relabelIfHome({ ...p, label: "" }, home).label);
+  const restoredStartRef = useRef<{ place: NonNullable<Selection>; from: string | undefined } | null>(null);
+  const restoreStart = (p: NonNullable<Selection>, from: string | undefined) => {
+    if (otherTrucksStart(p, from)) return;
+    const place = relabelIfHome(p, home);
+    restoredStartRef.current = { place, from };
+    setOrigin(place);
+  };
   useEffect(() => {
     if (lastTripApplied) return;
     if (homeQuery.isLoading) return;
@@ -237,7 +248,7 @@ export function usePlanner() {
     if (tripRef.current.seq > 0) return;
     if (draft) {
       draftRestoredRef.current = true;
-      setOrigin(draft.origin ? relabelIfHome(draft.origin, home) : null);
+      if (draft.origin) restoreStart(draft.origin, draft.vehicle);
       setDestination(draft.destination ? relabelIfHome(draft.destination, home) : null);
       setExtraStops(draft.extraStops.map((s) => relabelIfHome(s, home)));
       setOvernightFlags(draft.overnightFlags);
@@ -255,7 +266,7 @@ export function usePlanner() {
     }
     const last = readLastTrip();
     if (!last) return;
-    setOrigin(relabelIfHome(last.origin, home));
+    restoreStart(last.origin, last.vehicle);
     setDestination(relabelIfHome(last.destination, home));
     {
       const restored = (last.extraStops ?? []).map((s) => relabelIfHome(s, home));
@@ -266,7 +277,14 @@ export function usePlanner() {
     if (last.driveMode) setDriveMode(normalizeDriveMode(last.driveMode));
     if (typeof last.hasAdapter === "boolean") setHasAdapter(last.hasAdapter);
     if (last.routePrefs) setRoutePrefs({ ...noRoutePrefs, ...last.routePrefs });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, with what is known then; the trucks may come in later, see below
   }, [lastTripApplied, homeQuery.isLoading, home]);
+  // The trucks came in after the start was brought back, and it is not the picked one's.
+  useEffect(() => {
+    const r = restoredStartRef.current;
+    if (r && origin === r.place && otherTrucksStart(r.place, r.from)) setOrigin(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vehicle?.rivian_vehicle_id]);
 
   // Pre-fill origin to current vehicle position once on mount when
   // the user hasn't already picked something. Skipped when the
@@ -432,6 +450,7 @@ export function usePlanner() {
       // page restores the same starting state.
       if (origin && destination) {
         writeLastTrip({
+          vehicle: vehicle?.rivian_vehicle_id,
           origin,
           destination,
           extraStops,
@@ -844,7 +863,20 @@ export function usePlanner() {
   // The saved trip by days on screen, for an answer that comes in after it left.
   const snapshotRef = useRef(multidaySnapshot);
   snapshotRef.current = multidaySnapshot;
-  const replanBase = () => (multidaySnapshot ? requestsRef.current.get(multidaySnapshot.response) : undefined) ?? buildMultidayRequest();
+  // The trip's request, for the truck picked now: a saved one can be from another truck, with its pack and plug.
+  const replanBase = (): TripPlanMultidayRequest | null => {
+    const planned = (multidaySnapshot ? requestsRef.current.get(multidaySnapshot.response) : undefined) ?? buildMultidayRequest();
+    if (!planned) return null;
+    const { vehicle_id: from, pack_kwh: _pack, ...rest } = planned;
+    if (!vehicle) return rest;
+    if (from === vehicle.rivian_vehicle_id) return planned;
+    return {
+      ...rest,
+      vehicle_id: vehicle.rivian_vehicle_id,
+      ...(vehicle.pack_kwh ? { pack_kwh: vehicle.pack_kwh } : {}),
+      tesla_ok: !!rest.has_adapter || !vehicleNeedsTeslaAdapter(profileQuery.data, vehicle.model_year),
+    };
+  };
   const hasResult = !!(loadedSnapshot?.plan ?? planMutation.data ?? multiday);
   const departureZone = departureZoneName(departureAt, departureClock, startZone);
   const routeSummary = formatRouteSummary({ ...routeBar, departureZone });

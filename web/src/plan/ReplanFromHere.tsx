@@ -32,12 +32,15 @@ export type ReplanAnswer = {
 
 export function ReplanFromHere({
   tripId,
+  vehicleID,
   opened,
   days,
   base,
   onPlanned,
 }: {
   tripId: string;
+  // The truck the planner is on: where it is, and what `base` plans for.
+  vehicleID?: string;
   opened: number;
   days: TripPlanMultidayDay[];
   // The request the trip was planned with, or one rebuilt from the form for an older save.
@@ -49,8 +52,8 @@ export function ReplanFromHere({
   const qc = useQueryClient();
   const backupOn = useDesignPreview("hotel_backup");
   const active = useQuery({
-    queryKey: ["trips", "active", tripId],
-    queryFn: () => backend.savedTripActive(tripId),
+    queryKey: ["trips", "active", tripId, vehicleID],
+    queryFn: () => backend.savedTripActive(tripId, vehicleID),
     enabled: !inDemo(),
     retry: 0,
     staleTime: 30_000,

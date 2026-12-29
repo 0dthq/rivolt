@@ -137,7 +137,7 @@ export function outcomeOfError(e: unknown): SendTripOutcome {
 const NOT_SENT: Record<string, string> = {
   paused: "Rivolt has paused its requests to Rivian for now. Try again later.",
   busy: "Rivolt is making many requests to Rivian right now. Try again in a minute.",
-  limit: "Rivolt takes only so many trips in an hour. Try again later.",
+  limit: "Too many requests in a short time. Try again in a few minutes.",
   sign_in: "Your Rivian sign-in has ended. Connect Rivian again in Settings.",
   role: "Rivolt couldn't see that your Rivian account is an owner or a driver of this truck.",
 };

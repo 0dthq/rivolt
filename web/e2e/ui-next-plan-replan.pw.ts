@@ -55,7 +55,7 @@ async function open(page: Page, active: object, replan?: { status?: number; body
       body: JSON.stringify([{ id: "st-md", name: "Chicago to Denver", inputs: { origin: pt("Chicago", 41.88, -87.63), destination: pt("Denver", 39.74, -104.99), extra_stops: [pt("Peoria", 40.69, -89.59), pt("Des Moines", 41.59, -93.62), pt("North Platte", 41.12, -100.77)], overnight_flags: [false, true, true], ...saved.inputs }, plan: { kind: "multiday", request: saved.request, days, total: TOTAL }, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }]),
     }),
   );
-  await page.route("**/api/trips/saved/st-md/active", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ version: 1, saved_trip_id: "st-md", kind: "multiday", day_count: 3, remaining_days: 3, ...active }) }));
+  await page.route("**/api/trips/saved/st-md/active*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ version: 1, saved_trip_id: "st-md", kind: "multiday", day_count: 3, remaining_days: 3, ...active }) }));
   await page.route("**/api/trips/plan-multiday", (r) => {
     reqs.push(r.request().postDataJSON() as Body);
     return r.fulfill({ status: replan?.status ?? 200, contentType: "application/json", body: JSON.stringify(replan?.body ?? { days: [], total: TOTAL }) });
@@ -114,7 +114,8 @@ for (const v of [
 test("re-plan without a connected truck: says what is missing and keeps the saved days", async ({ page }) => {
   await stubApi(page, { rivian: "disconnected" });
   await page.route("**/api/vehicles/owned", (r) => r.fulfill({ json: { vehicles: [{ rivian_vehicle_id: "sample", display_name: "Sample R1S", model: "R1S", pack_kwh: 135 }] } }));
-  await open(
+  const asked = page.waitForRequest(/st-md\/active\?vehicle_id=sample$/);
+  const reqs = await open(
     page,
     { state: "active", current_day: 1, phase: "driving", position: POSITION },
     { body: { days: [], total: { distance_meters: 0, drive_duration_sec: 0, charging_duration_sec: 0 }, failed_day: 1, error: "day 1 could not be planned: the vehicle's owner did not answer", error_class: "outage" } },
@@ -123,6 +124,8 @@ test("re-plan without a connected truck: says what is missing and keeps the save
   await panel.getByRole("button", { name: "Re-plan from here" }).click();
   await panel.getByRole("button", { name: "Re-plan", exact: true }).click();
   await expect(panel.locator("[data-no-truck='disconnected']")).toContainText("Your Rivian is no longer connected. Reconnect it");
+  await asked; // where that truck is, and planned for it
+  expect(reqs[0].vehicle_id).toBe("sample");
   await expect(page.locator("[data-replan-note]")).toHaveCount(0);
   await expect(page.locator("[data-day-card]")).toHaveCount(3);
 });

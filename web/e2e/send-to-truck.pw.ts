@@ -220,7 +220,7 @@ test("after a re-plan from here a day starts at the truck", async ({ page }) => 
     total: TOTAL,
   };
   await page.route("**/api/trips/saved", (r) => r.fulfill({ json: [{ id: "st-md", name: "Two days", inputs: { origin: HOME, destination: OMAHA, extra_stops: [DES_MOINES], overnight_flags: [true] }, plan, created_at: WHEN, updated_at: WHEN }] }));
-  await page.route("**/api/trips/saved/st-md/active", (r) => r.fulfill({ json: { version: 1, saved_trip_id: "st-md", kind: "multiday", day_count: 2, remaining_days: 2, state: "active", current_day: 1, phase: "driving", position, vias_passed: [] } }));
+  await page.route("**/api/trips/saved/st-md/active*", (r) => r.fulfill({ json: { version: 1, saved_trip_id: "st-md", kind: "multiday", day_count: 2, remaining_days: 2, state: "active", current_day: 1, phase: "driving", position, vias_passed: [] } }));
   let answer = () => {};
   const waiting = new Promise<void>((ok) => (answer = ok));
   await page.route("**/api/trips/plan-multiday", async (r) => {
