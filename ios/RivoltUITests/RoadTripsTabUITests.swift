@@ -26,6 +26,12 @@ final class RoadTripsTabUITests: XCTestCase {
 
     private func trips(_ app: XCUIApplication) -> XCUIElementQuery { app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'road-trip-'")) }
 
+    /// In the same place to within a point: the word that is picked is a little bolder, so a little wider.
+    private func stays(_ e: XCUIElement, _ place: CGRect, _ why: String = "in the same place", line: UInt = #line) {
+        XCTAssertEqual(e.frame.midX, place.midX, accuracy: 1, why, line: line)
+        XCTAssertEqual(e.frame.midY, place.midY, accuracy: 1, why, line: line)
+    }
+
     private func theChoice(_ appearance: String) {
         let app = launch(appearance)
         let row = app.buttons["road-trip-trip_drv_out_1"].firstMatch
@@ -43,15 +49,15 @@ final class RoadTripsTabUITests: XCTestCase {
         XCTAssertLessThan(place.maxY, viewsPlace.minY, "the choices are above the views")
         choices[3].tap()
         XCTAssertTrue(app.buttons["new-road-trip"].firstMatch.waitForExistence(timeout: 20))
-        XCTAssertEqual(choices[3].frame, place, "Trips is where it was tapped")
+        stays(choices[3], place, "Trips is where it was tapped")
         choices[0].tap()
         XCTAssertTrue(views.waitForExistence(timeout: 10))
-        XCTAssertEqual(choices[3].frame, place)
+        stays(choices[3], place)
         views.tap()
-        XCTAssertEqual(views.frame, viewsPlace, "and its button is where it was tapped")
+        stays(views, viewsPlace, "and its button is where it was tapped")
         XCTAssertTrue(app.staticTexts["By outside temperature"].firstMatch.waitForExistence(timeout: 20))
         XCTAssertEqual(choices.map(\.isSelected), [false, true, false, false], "Efficiency is drives only")
-        XCTAssertEqual(choices[3].frame, place)
+        stays(choices[3], place)
         shot(app, "activity-efficiency-\(appearance)")
         app.buttons["View, List"].firstMatch.tap()
         XCTAssertTrue(row.waitForExistence(timeout: 20))
