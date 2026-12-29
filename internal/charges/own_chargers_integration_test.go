@@ -1,0 +1,146 @@
+//go:build integration
+
+package charges_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/apohor/rivolt/internal/charges"
+	"github.com/apohor/rivolt/internal/db"
+)
+
+// Naming fills only what is empty, never a price, can be undone, is per user and goes with the data. Made-up places.
+func TestOwnChargers(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	pool, err := db.Open(ctx, pgDSN(ctx, t))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	uid, err := db.EnsureUser(ctx, pool, "own-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := db.EnsureUser(ctx, pool, "own-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := charges.NewFactory(pool, db.NewVehicleResolverFactory(pool))
+	store, theirs := f.For(uid), f.For(other)
+	base := time.Now().UTC().Add(-96 * time.Hour).Truncate(time.Second)
+	add := func(id string, day int, lat, kw float64, network string) {
+		t.Helper()
+		c := sampleCharge(id, "own-rv", base.Add(time.Duration(day)*24*time.Hour), "charging_complete")
+		c.Lat, c.Lon, c.MaxPowerKW, c.Place, c.Network = lat, -100, kw, "away", network
+		c.Cost, c.Currency, c.PricePerKWh, c.CostSource = 12.5, "USD", 0.4, "user"
+		if network != "" {
+			c.CostSource = "user"
+		}
+		if err := store.Upsert(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("old-bare", 0, 30.0001, 90, "")
+	add("old-network", 1, 30.0002, 90, "Other Net")
+	add("old-slow", 1, 30.0001, 11, "")
+	add("old-far", 1, 30.01, 90, "")
+	add("asked", 2, 30, 90, "")
+	add("newer", 3, 30, 90, "")
+	get := func(id string) *charges.Charge {
+		t.Helper()
+		c, err := store.GetByExternalID(ctx, id)
+		if err != nil || c == nil {
+			t.Fatalf("get %s: %v %v", id, c, err)
+		}
+		return c
+	}
+
+	if n, err := store.EarlierUnnamed(ctx, "asked", 30, -100); err != nil || n != 2 {
+		t.Fatalf("earlier = %d %v", n, err)
+	}
+	if _, _, err := theirs.NameCharger(ctx, "asked", charges.NameRequest{Name: "x"}); !errors.Is(err, charges.ErrNoCharge) {
+		t.Fatalf("another user's name: %v", err)
+	}
+	id, filled, err := store.NameCharger(ctx, "asked", charges.NameRequest{Name: "Springfield Motors", Network: "Volta", FillEarlier: true})
+	if err != nil || filled != 2 {
+		t.Fatalf("name: %d %v", filled, err)
+	}
+	for charge, network := range map[string]string{"asked": "Volta", "old-bare": "Volta", "old-network": "Other Net", "old-slow": "", "old-far": "", "newer": ""} {
+		c := get(charge)
+		if c.Network != network || c.Cost != 12.5 || c.PricePerKWh != 0.4 || c.CostSource != "user" {
+			t.Errorf("%s: network %q cost %v %q", charge, c.Network, c.Cost, c.CostSource)
+		}
+	}
+	// A re-recorded row keeps the network naming filled.
+	again := *get("asked")
+	again.Network = ""
+	if err := store.Upsert(ctx, again); err != nil {
+		t.Fatal(err)
+	}
+	if c := get("asked"); c.Network != "Volta" {
+		t.Errorf("after upsert network %q", c.Network)
+	}
+	// Another user sees and changes nothing.
+	if own, err := theirs.OwnChargers(ctx); err != nil || len(own) != 0 {
+		t.Errorf("their list = %v %v", own, err)
+	}
+	if err := theirs.DeleteOwnCharger(ctx, id); !errors.Is(err, charges.ErrNoOwnCharger) {
+		t.Errorf("their delete: %v", err)
+	}
+
+	if err := store.EditOwnCharger(ctx, id, "Springfield Ford", "Flo"); err != nil {
+		t.Fatal(err)
+	}
+	if get("asked").Network != "Flo" || get("old-network").Network != "Other Net" {
+		t.Errorf("after edit: %q %q", get("asked").Network, get("old-network").Network)
+	}
+	if n, err := store.UnfillOwnCharger(ctx, id); err != nil || n != 2 {
+		t.Fatalf("unfill: %d %v", n, err)
+	}
+	if get("old-bare").Network != "" || get("old-network").Network != "Other Net" || get("asked").Network != "Flo" {
+		t.Error("unfill touched what it should not")
+	}
+	own, err := store.OwnChargers(ctx)
+	if err != nil || len(own) != 1 || own[0].Name != "Springfield Ford" || own[0].Charges != 1 || own[0].Filled != 0 {
+		t.Fatalf("list = %+v %v", own, err)
+	}
+
+	// A network the person set afterwards stays when the charger is deleted.
+	if _, err := store.SetNetworkPrice(ctx, "asked", "Mine", "USD", 0.5); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeleteOwnCharger(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if c := get("asked"); c.Network != "Mine" {
+		t.Errorf("after delete network %q", c.Network)
+	}
+	if links, err := store.ChargerLinks(ctx, ""); err != nil || len(links) != 0 {
+		t.Errorf("links = %v %v", links, err)
+	}
+
+	if err := store.SkipChargerQuestion(ctx, "newer"); err != nil {
+		t.Fatal(err)
+	}
+	if links, err := store.ChargerLinks(ctx, "newer"); err != nil || !links["newer"].Skip {
+		t.Errorf("skip = %v %v", links, err)
+	}
+
+	// Deleting history takes the charger with its last charge.
+	if _, _, err := store.NameCharger(ctx, "asked", charges.NameRequest{Name: "Again"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Reset(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteUserHistoryBefore(ctx, pool, uid, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if own, err := store.OwnChargers(ctx); err != nil || len(own) != 0 {
+		t.Errorf("after reset = %v %v", own, err)
+	}
+}

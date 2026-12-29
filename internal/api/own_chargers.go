@@ -12,8 +12,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/apohor/rivolt/internal/charges"
 	"github.com/apohor/rivolt/internal/chargers"
+	"github.com/apohor/rivolt/internal/charges"
+	"github.com/apohor/rivolt/internal/histwin"
 )
 
 // "Which charger was this?" (design key named_chargers): a person names a fast charger the lists don't know. The names and positions are
@@ -144,7 +145,7 @@ func ownChargerError(w http.ResponseWriter, err error) {
 	case errors.Is(err, charges.ErrNoPosition), errors.Is(err, charges.ErrTooManyChargers):
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 	default:
-		writeError(w, http.StatusInternalServerError, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }
 
@@ -155,23 +156,27 @@ func handleChargerChoices(store ownChargerStore, listed listedChargers) http.Han
 		id := chi.URLParam(r, "id")
 		c, err := store.GetByExternalID(r.Context(), id)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		if c == nil {
 			http.NotFound(w, r)
 			return
 		}
+		if !histwin.Allows(r.Context(), c.StartedAt) {
+			writeOutsideFreeWindow(w, r)
+			return
+		}
 		own, err := store.OwnChargers(r.Context())
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		choices, earlier := []chargerChoice{}, 0
 		if c.Lat != 0 || c.Lon != 0 {
 			choices = chargerChoices(c.Lat, c.Lon, own, listed(c.Lat, c.Lon))
 			if earlier, err = store.EarlierUnnamed(r.Context(), id, c.Lat, c.Lon); err != nil {
-				writeError(w, http.StatusInternalServerError, err)
+				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
 		}
@@ -230,7 +235,7 @@ func handleOwnChargers(store ownChargerStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		own, err := store.OwnChargers(r.Context())
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"chargers": own})
@@ -276,8 +281,16 @@ func handleDeleteOwnCharger(store ownChargerStore) http.HandlerFunc {
 	}
 }
 
+// ownChargerDecor is the charge answers' part of the feature: nothing while the key is off.
+func ownChargerDecor(d Deps, st *charges.Store) []chargeDecor {
+	if st == nil || !designPreviewOn(d, ownChargersKey) {
+		return nil
+	}
+	return []chargeDecor{ownChargerNames(st)}
+}
+
 // mountOwnChargers adds the routes; with the key off each is the router's own 404.
-func mountOwnChargers(r chi.Router, d Deps) {
+func mountOwnChargers(r chi.Router, d Deps, read ...func(http.Handler) http.Handler) {
 	on := requireDesignKeyMW(d, ownChargersKey)
 	with := func(h func(ownChargerStore) http.HandlerFunc) http.HandlerFunc {
 		return withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
@@ -299,7 +312,7 @@ func mountOwnChargers(r chi.Router, d Deps) {
 		}
 		return near
 	}
-	r.With(on).Get("/charges/{id}/charger", with(func(s ownChargerStore) http.HandlerFunc { return handleChargerChoices(s, listed) }))
+	r.With(on).With(read...).Get("/charges/{id}/charger", with(func(s ownChargerStore) http.HandlerFunc { return handleChargerChoices(s, listed) }))
 	r.With(on).Put("/charges/{id}/charger", with(handleNameCharger))
 	r.With(on).Post("/charges/{id}/charger/skip", with(handleSkipCharger))
 	r.With(on).Get("/own-chargers", with(handleOwnChargers))

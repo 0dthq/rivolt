@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -126,7 +127,9 @@ type exportData struct {
 	// each drive, and milestones.
 	SavedTrips []savedTripRow
 	TripNames  []tripName
-	OwnTrips   []ledger.OwnTrip
+	// OwnChargers are the fast chargers the person named, each with the charges that carry the name.
+	OwnChargers []exportOwnCharger
+	OwnTrips    []ledger.OwnTrip
 	// SavedTripVersions are what saved trips held before they were overwritten.
 	SavedTripVersions []savedTripVersionRow
 	Recaps            []driveRecapRow
@@ -502,6 +505,35 @@ func writeExportJSON(w io.Writer, e exportData) error {
 	return enc.Encode(out)
 }
 
+type exportOwnCharger struct {
+	charges.OwnCharger
+	ChargeIDs []string `json:"charge_ids"`
+}
+
+func ownChargersForExport(ctx context.Context, cs *charges.Store) ([]exportOwnCharger, error) {
+	own, err := cs.OwnChargers(ctx)
+	if err != nil || len(own) == 0 {
+		return nil, err
+	}
+	links, err := cs.ChargerLinks(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	byCharger := map[string][]string{}
+	for chargeID, l := range links {
+		if l.OwnID != "" {
+			byCharger[l.OwnID] = append(byCharger[l.OwnID], chargeID)
+		}
+	}
+	out := make([]exportOwnCharger, len(own))
+	for i, o := range own {
+		ids := byCharger[o.ID]
+		slices.Sort(ids)
+		out[i] = exportOwnCharger{OwnCharger: o, ChargeIDs: nonNil(ids)}
+	}
+	return out, nil
+}
+
 // loadExport gathers one user's export (errors before any byte is
 // written, so the response can still be a clean 500).
 func loadExport(ctx context.Context, d Deps, uid uuid.UUID, now time.Time) (exportData, error) {
@@ -537,6 +569,11 @@ func loadExport(ctx context.Context, d Deps, uid uuid.UUID, now time.Time) (expo
 	}
 	e.Classes = ledger.ClassifyAll(lc, cfg)
 
+	if d.DB != nil {
+		if e.OwnChargers, err = ownChargersForExport(ctx, cs); err != nil {
+			return e, fmt.Errorf("list named chargers: %w", err)
+		}
+	}
 	if d.DB != nil {
 		collect := func(what string, each func() error) error {
 			if err := each(); err != nil {

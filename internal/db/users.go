@@ -556,6 +556,8 @@ func DeleteUserHistoryBefore(ctx context.Context, d *sql.DB, uid uuid.UUID, cuto
 		// because every statement here is run with both arguments).
 		`DELETE FROM own_trip_items WHERE user_id = $1 AND started_at < $2`,
 		`DELETE FROM own_trips t WHERE t.user_id = $1 AND $2::timestamptz IS NOT NULL AND NOT EXISTS (SELECT 1 FROM own_trip_items i WHERE i.user_id = t.user_id AND i.trip_id = t.id)`,
+		// A charger the person named goes with the last charge that carries it ($2 is named for the same reason as above).
+		`DELETE FROM own_chargers o WHERE o.user_id = $1 AND $2::timestamptz IS NOT NULL AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.user_id = o.user_id AND c.own_charger_id = o.id)`,
 		`DELETE FROM push_notifications WHERE user_id = $1 AND created_at < $2`,
 		`DELETE FROM left_open_alerts WHERE user_id = $1 AND episode_started_at < $2`,
 	} {
