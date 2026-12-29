@@ -102,6 +102,11 @@ describe("WeatherAdjustmentChip lowest point", () => {
     p.Routes[0].Waypoints[1].PlannedArrivalSoC = 10;
     expect(said(p)).toBe("");
   });
+  it("is silent about a destination the planner itself already had under the target", () => {
+    const p = trip(30, 12, 20);
+    p.Routes[0].Waypoints[2].PlannedArrivalSoC = 15;
+    expect(said(p)).toBe("");
+  });
   it("compares the whole percents shown", () => {
     expect(said(trip(4.6, 30))).toBe("");
     cleanup();

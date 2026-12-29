@@ -4,7 +4,6 @@ import { inDemo } from "../lib/demo";
 import { type TripAdvice, type TripPlan } from "../lib/api";
 import { Card, ErrorBox } from "../components/ui";
 import { OvernightAdder, StopAdder, StopPreviewer } from "./tripTypes";
-import { WeatherAdjustmentChip } from "./WeatherAdjustmentChip";
 import { WeatherCredit } from "../components/WeatherCredit";
 import { RouteChooser } from "./RouteChooser";
 import { RouteCard } from "./RouteCard";
@@ -81,8 +80,6 @@ export function TripPlanResult({
     <div className="space-y-4" data-plan-contents="">
       {!adviceLast && adviceCard}
       <FarFutureNote show={plan.far_future} />
-      {/* The correction is the recommended route's; an alternative has none. */}
-      {active === 0 && <WeatherAdjustmentChip plan={plan} destLabel={destLabel} />}
       {(() => {
           const i = Math.min(active, plan.Routes.length - 1);
           const route = plan.Routes[i];

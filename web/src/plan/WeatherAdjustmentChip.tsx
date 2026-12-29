@@ -34,6 +34,13 @@ export function lowestShort(plan: TripPlan): { i: number; charge: number; planne
   return low;
 }
 
+// The name of the point lowestShort found, as the warning and the phone sheet's peek line say it.
+export function lowPointPlace(plan: TripPlan, i: number, destLabel?: string): string {
+  const waypoints = plan.Routes[0].Waypoints;
+  const name = waypoints[i].Name;
+  return i === waypoints.length - 1 ? destLabel?.split(",")[0] || name || "your destination" : name || "your stop";
+}
+
 // WeatherAdjustmentChip is the one warning for a low point the correction for
 // weather (and the truck's setup) makes. Rivian's planner doesn't see
 // temperature / wind / precip, so cold days and headwind days silently turn
@@ -50,8 +57,7 @@ export function WeatherAdjustmentChip({ plan, destLabel }: { plan: TripPlan; des
   if (!low) return null;
   const waypoints = plan.Routes[0].Waypoints;
   const end = low.i === waypoints.length - 1;
-  const w = waypoints[low.i];
-  const place = end ? destLabel?.split(",")[0] || w.Name || "your destination" : w.Name || "your stop";
+  const place = lowPointPlace(plan, low.i, destLabel);
   // Only what was driven since the last charge made this point low.
   let from = low.i - 1;
   // A charge leaves more than half a point over the arrival, as the server judges it; less is rounding at a stop driven through.

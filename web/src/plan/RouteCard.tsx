@@ -8,6 +8,7 @@ import { tripClocks, type TripZones } from "./zones";
 import { CostEstimateNote } from "./CostEstimateNote";
 import { BottomSheet, type Snap } from "./BottomSheet";
 import { unreachableLine } from "./unreachable";
+import { lowestShort, lowPointPlace, WeatherAdjustmentChip } from "./WeatherAdjustmentChip";
 import { firstLonger, longerNote, notReached } from "./corrected";
 import { useSelectedStop } from "./selection";
 import { formatDistance, usePreferences } from "../lib/preferences";
@@ -366,6 +367,10 @@ export function RouteCard({
     route.TotalDriveDurationSec > 0 ? `${formatDuration(route.TotalDriveDurationSec)} driving` : null,
     route.TotalChargingDurationSec > 0 ? `${formatDuration(route.TotalChargingDurationSec)} charging` : null,
   ].filter((p): p is string => !!p).join(" · ");
+  // The low-charge warning sits in the sheet, and one line of it in the peek, where a phone shows it without a scroll.
+  const adjusted = adjustment && !stoppedBy ? ({ Routes: [route], weather_adjustment: adjustment } as TripPlan) : null;
+  const low = adjusted ? lowestShort(adjusted) : null;
+  const lowLine = adjusted && low ? `Only ${low.charge.toFixed(0)}% ${low.i === route.Waypoints.length - 1 ? "on arrival" : `at ${lowPointPlace(adjusted, low.i)}`}` : "";
   const elevationChart = profile ? (
     <ElevationChart
       profile={profile}
@@ -393,6 +398,7 @@ export function RouteCard({
                   each, so the peek (which grows to fit, up to its cap) still ends in a whole line. The full figures are in the sheet. */}
               <h2 className="max-[360px]:line-clamp-2 text-base font-semibold text-neutral-100 [overflow-wrap:anywhere] min-[360px]:truncate">{sheetTitle}</h2>
               {stoppedBy && <p data-weather-unreachable className="text-sm font-medium text-rose-300">{stoppedBy}</p>}
+              {lowLine && <p data-low-point-line className="truncate text-sm font-medium text-amber-400">{lowLine}</p>}
               {!stoppedBy && (sheetLine || !route.DestinationReached) && (
                 <p className="max-[360px]:line-clamp-2 text-sm text-neutral-400 [overflow-wrap:anywhere] min-[360px]:truncate">
                   {sheetLine}
@@ -404,6 +410,11 @@ export function RouteCard({
         >
             <section data-plan-area="summary" aria-label="Trip summary">
               {chooser}
+              {adjusted && low && (
+                <div className="mb-3">
+                  <WeatherAdjustmentChip plan={adjusted} destLabel={toName} />
+                </div>
+              )}
               {stoppedBy && <p role="alert" data-weather-unreachable className="mb-3 text-sm font-medium text-rose-300">{stoppedBy}</p>}
               {!stoppedBy && !route.DestinationReached && (
                 <p className="mb-3 text-sm text-amber-400">

@@ -139,6 +139,27 @@ test("phone: the peek is the title; the totals are said once on the map pill, no
   await page.screenshot({ path: path.join(SHOTS, "item9-peek-393.png") });
 });
 
+// The charging stop is reached with 2% where Rivian said 11%: a phone says so in the peek, without a scroll, and a tap opens the whole warning.
+const LOW_STOP = {
+  ...CORRECTED,
+  Routes: [{ ...CORRECTED.Routes[0], Waypoints: CORRECTED.Routes[0].Waypoints.map((w, i) => (i === 1 ? { ...w, ArrivalSoC: 2, PlannedArrivalSoC: 11 } : w)) }],
+};
+for (const scheme of ["light", "dark"] as const) {
+  test(`@webkit phone: the peek names a stop barely reached, and opens the warning · ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page, LOW_STOP, ["plan_v2"], 393);
+    const line = page.locator("[data-low-point-line]");
+    await expect(line).toHaveText("Only 2% at Sample Fast Charge, Barstow");
+    await expect(line).toBeInViewport({ ratio: 1 });
+    await page.waitForTimeout(1500); // the map and the sheet settle, for the picture
+    await page.screenshot({ path: path.join(SHOTS, `low-peek-${scheme}.png`) });
+    await line.click();
+    await expect(page.locator("[data-low-point]")).toBeInViewport({ ratio: 1 });
+    await page.waitForTimeout(600); // the sheet's slide, for the picture
+    await page.screenshot({ path: path.join(SHOTS, `low-open-${scheme}.png`) });
+  });
+}
+
 test("phone, key off: the peek keeps its totals line", async ({ page }) => {
   await open(page, CORRECTED, [], 393);
   await expect(page.locator("[data-plan-sheet-title]")).toContainText(/driving|charging/);
