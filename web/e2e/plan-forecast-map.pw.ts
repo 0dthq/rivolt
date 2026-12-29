@@ -27,13 +27,14 @@ const H0 = Date.parse("2026-12-01T16:00:00Z") / 1000;
 const HOURS = { cycle: "2026120112", credit: "NOAA RRFS", bounds: [-125, 21, -66, 53], hours: [0, 1, 2].map((fh) => ({ fh, valid_unix: H0 + fh * 3600 })), horizon_unix: H0 + 2 * 3600 };
 const ME = { user_id: "u-sample", username: "sample@example.com", role: "user", onboarding_completed: true, billing_enabled: true, history_days: null, plan_trial_ends: null, plan_cancels_at: null, plan_grace_ends: null, plan_ended_at: null, plan_ended_source: null };
 
-type Opts = { keys?: string[]; hours?: { status: number; body?: unknown }; view?: { width: number; height: number }; scheme?: "light" | "dark"; untimed?: boolean; flaky?: boolean; ai?: boolean; radarOff?: boolean; noTruck?: boolean };
+type Opts = { keys?: string[]; hours?: { status: number; body?: unknown }; view?: { width: number; height: number }; scheme?: "light" | "dark"; untimed?: boolean; flaky?: boolean; ai?: boolean; radarOff?: boolean; chargersWait?: boolean; noTruck?: boolean };
 async function open(page: Page, o: Opts = {}) {
   const keys = o.keys ?? ["plan_forecast_map"];
   const tiles: string[] = [];
   let frames = 0;
   let hoursCalls = 0;
   await stubApi(page, { designPreview: keys });
+  if (o.chargersWait) await page.route("**/api/maps/chargers-along", () => {}); // never answered: a line more in the Chargers panel frames the route again, on purpose
   if (o.noTruck) await page.route("**/api/vehicles/owned", (r) => r.fulfill(j({ vehicles: [] })));
   await page.route("**/api/config", (r) =>
     r.fulfill(j({
@@ -286,6 +287,7 @@ for (const c of [
         return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), Math.min(...xs), Math.min(...ys)];
       });
       const off = async (want: number[]) => Math.max(...(await place()).map((g, i) => Math.abs(g - want[i])));
+      await expect(page.locator("[data-map-chips]")).toContainText("No chargers in this area"); // the panel's last line: the route is framed again under it
       if (c.route) await expect.poll(() => off(c.route)).toBeLessThan(3);
       const before = await place();
       // The radar switched off takes the row away and moves the map up by it; the route stays as it is in the map, and again when it comes back.
@@ -350,7 +352,7 @@ for (const keys of [[], ["plan_v2"]]) {
       };
       requestAnimationFrame(look);
     });
-    await open(page, { keys, ai: true, noTruck: true });
+    await open(page, { keys, ai: true, noTruck: true, chargersWait: true });
     await expect(page.locator("[data-map-drawn]:not([data-map-drawn='0'])")).toHaveCount(1);
     await page.waitForTimeout(1500);
     expect(await page.evaluate(() => (window as unknown as { sizes: string[] }).sizes)).toHaveLength(1);

@@ -174,6 +174,7 @@ for (const days of [1, 3] as const) test(`Re-plan now on a saved trip, ${days ==
 // map under the top bar, and the page does not glide on.
 for (const days of [1, 3] as const) for (const when of ["at once", "during the glide"] as const) test(`Re-plan now, ${days === 1 ? "one day" : "by days"}: a plan that arrives ${when} ends folded, with the map under the top bar · @webkit`, async ({ page }) => {
   const net = await open(page, days, "opened from Saved");
+  await page.setViewportSize({ width: 393, height: 659 }); // Safari with its bars: the Plan button is under the sheet, so the page has to glide
   await remember(page);
   net.answer = when === "at once" ? "plan" : "wait";
   const from = await page.evaluate(() => window.scrollY);
