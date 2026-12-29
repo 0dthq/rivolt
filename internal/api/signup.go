@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -244,7 +245,7 @@ type meResponse struct {
 	// Settings shows the card only where it can work. Absent (false) where passkeys are off, such as prod today.
 	Passkeys bool `json:"passkeys,omitempty"`
 	// ProPromptsHidden lists the Pro prompts the person turned away with "Not now" and that stay hidden now (pro_prompts.go); absent when
-	// none is. A failed read lists every place (fail closed). Only a free account has it.
+	// none is. A failed read lists every place (fail closed). Only a free account has the Pro prompts; any account can have "plan_offer".
 	ProPromptsHidden []string `json:"pro_prompts_hidden,omitempty"`
 	// The plan (Rivolt Pro): see PlanFields. Absent when the entitlement lookup failed, which a client treats as "unchanged behaviour,
 	// no paywall".
@@ -436,6 +437,10 @@ func handleMeEnrichedPlan(svc *auth.Service, d *sql.DB, hideAdmin bool, unitsFor
 				}
 				me.ProPromptsHidden = hiddenPrompts(r.Context(), d, uid, changed, time.Now())
 			}
+		}
+		// The plan offer is for every plan, so an account that is not free hears of its own "Hide this" too.
+		if me.ProPromptsHidden == nil && d != nil && slices.Contains(hiddenPrompts(r.Context(), d, uid, time.Time{}, time.Now()), promptPlanOffer) {
+			me.ProPromptsHidden = []string{promptPlanOffer}
 		}
 		_ = json.NewEncoder(w).Encode(me)
 	}

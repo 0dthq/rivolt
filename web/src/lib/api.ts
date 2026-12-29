@@ -570,6 +570,10 @@ export type Charge = {
   LocationOverride?: "" | "recorded";
   // What Auto gives this charge from the current home; absent when the home or position is unknown.
   place_auto?: "home" | "away";
+  // Where Rivian's receipt says a billed session was. Only with Rivian receipts on; never for a home charger.
+  billed_vendor?: string;
+  billed_charger?: string;
+  billed_city?: string;
   // Wall-clock seconds the session actually spent charging (charger
   // power above the idle floor), accumulated by the live recorder from
   // the same gated dt that feeds the energy integral. Distinct from
@@ -2426,7 +2430,7 @@ export type AuthUser = {
   // True when this server offers passkeys to the user (absent where they are off): the Passkeys card asks nothing otherwise.
   passkeys?: boolean;
   // The Pro prompts this account turned away with "Not now" and that stay hidden now ("planner", "lapse_banner"); absent: none. A failed read lists
-  // them all. Free accounts only. Used under design key pro_entry.
+  // them all. Pro prompts: free accounts only, under design key pro_entry. "plan_offer" (Now's "Plan a trip" card): any account.
   pro_prompts_hidden?: string[];
   // The plan fields of GET /api/auth/me (Sprint 14, item 1). Absent only when the server's entitlement lookup failed: show nothing, gate nothing.
   plan?: "free" | "pro";
