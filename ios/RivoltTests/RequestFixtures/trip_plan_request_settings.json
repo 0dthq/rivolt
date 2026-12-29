@@ -1,0 +1,22 @@
+{
+  "drive_mode" : "DISTANCE",
+  "has_adapter" : false,
+  "origin_bearing" : 0,
+  "route_preferences" : {
+    "avoid_ferries" : false,
+    "avoid_highways" : true,
+    "avoid_tolls" : true
+  },
+  "waypoints" : [
+    {
+      "latitude" : 40,
+      "longitude" : -105,
+      "waypoint_type" : "origin"
+    },
+    {
+      "latitude" : 41,
+      "longitude" : -88,
+      "waypoint_type" : "destination"
+    }
+  ]
+}

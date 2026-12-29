@@ -57,6 +57,7 @@ protocol TripSource: Sendable {
     func truckPosition(id: String) async throws -> TruckPosition
     func planStart(id: String) async throws -> PlanStart
     func planMultiday(_ body: TripMultidayRequest) async throws -> TripMultiday
+    func tripZones(_ body: TripZonesRequest) async throws -> TripZones
     func overnightCandidates(_ body: OvernightCandidatesRequest) async throws -> OvernightCandidates
 }
 
@@ -84,8 +85,13 @@ final class TripPlanModel {
     /// The charge to arrive with, asked of the planner (the web's "Target arrival SoC %"), starting at its 20.
     var arrivalTarget = TripPlanLogic.arrivalTargetPercent
     /// The target the plan on screen was made with, so its warning matches what was asked even if the control moves after.
-    private(set) var plannedTarget = TripPlanLogic.arrivalTargetPercent
-    var departAt = Date().addingTimeInterval(3600)
+    var plannedTarget: Double { shown.inputs?.target ?? TripPlanLogic.arrivalTargetPercent }
+    /// When to leave, on the start's clock once its zone is known.
+    private(set) var departure = TripDeparture(at: Date().addingTimeInterval(3600))
+    /// The start `departure.zone` was found for (`startID`); nil before any answer.
+    private var zoneFor: String?
+    /// The zones found, by place; "" where the server names none.
+    private var zones: [String: String] = [:]
 
     private(set) var vehicleID: String?
     private(set) var vehicleName: String?
@@ -94,7 +100,17 @@ final class TripPlanModel {
     /// The truck's charge and pack right now, when known.
     private(set) var liveSoc: Double?
     private(set) var packKwh: Double?
-    private(set) var state = PlanState.idle
+    /// The trip on screen: which saved trip it is, its inputs, and the plan made from them. The form above it is only what Plan will ask next.
+    private(set) var shown = ShownTrip()
+    private enum Work: Equatable { case idle, planning, failed(String) }
+    private var work = Work.idle
+    var state: PlanState {
+        switch work {
+        case .planning: .planning
+        case .failed(let words): .failed(words)
+        case .idle: plan.map { .planned($0) } ?? .idle
+        }
+    }
     private(set) var results: [PlaceMatch] = []
     private(set) var searchMessage: String?
     private(set) var searching = false
@@ -117,7 +133,9 @@ final class TripPlanModel {
         case failed(String)
     }
 
-    private(set) var night = NightState.none
+    /// Looking for a night and choosing one; the days themselves are the trip's.
+    private var nightStep = NightState.none
+    var night: NightState { nightStep == .none ? shown.answer?.night.map { .planned($0.days) } ?? .none : nightStep }
     /// The charging stop (index in the plan's stops) a tap on the map pointed at; the list scrolls to it.
     var focusedStop: Int?
     /// Where the elevation chart's cursor is, 0 to 1 along the route (the map shows a dot there); nil: none. Cleared when the plan changes.
@@ -134,14 +152,19 @@ final class TripPlanModel {
         case unavailable
     }
 
-    /// The places the person added for the route to pass through (a charger picked on the map). New trips start with none.
-    private(set) var vias: [PlanVia] = []
+    /// The places the person added for the route to pass through (a charger picked on the map, or a saved trip's stops). They stay with the trip when
+    /// it is planned again; a trip to another place starts with none.
+    var vias: [PlanVia] { shown.inputs?.vias ?? [] }
+    /// Counts what was put on screen: an answer asked for before the newest is not shown.
+    private var turn = 0
     /// The stops of a re-plan under way, so the map can draw its own line through them at once.
-    private(set) var pendingVias: [PlanVia]?
+    var pendingVias: [PlanVia]? { updating ? pending?.vias : nil }
+    /// A re-plan, for the turn it was asked in: once something else is on screen it is none of that trip's.
+    private var pending: (turn: Int, vias: [PlanVia])?
     /// A place the person dropped a pin on (a long press): a pin and a callout with Add as a stop, until they add it or close it.
     private(set) var dropped: AlongCharger?
     /// A re-plan with a changed set of stops is under way: the old route stays on the map until the new one arrives.
-    private(set) var updating = false
+    var updating: Bool { pending?.turn == turn }
     /// Said when the last change could not be planned (the route is unchanged).
     private(set) var updateProblem: String?
 
@@ -162,56 +185,175 @@ final class TripPlanModel {
 
     /// Adds a charger picked on the map as a stop on the route, and plans again. The route on screen stays until the new one comes.
     func addVia(_ c: AlongCharger, source: some TripSource) async {
-        let v = PlanVia(lat: c.lat, lon: c.lon, name: c.name ?? "Fast charger", entityID: nil)
+        var v = PlanVia(lat: c.lat, lon: c.lon, name: c.name ?? "Fast charger", entityID: nil)
         guard !vias.contains(where: { $0.id == v.id }) else { return }
         closeCallout()
-        await replan(adding: vias + [v], source: source)
+        var next = vias
+        // A saved stop put back is that one again: if it goes another way later, that is asked about.
+        v.savedAt = SavedTripLogic.numbered([v], in: shown.saved).first?.savedAt.flatMap { i in vias.contains { $0.savedAt == i } ? nil : i }
+        // In an order of its own, a new stop goes where the way is shortest.
+        var i: Int?
+        if let t = shown.inputs, t.customOrder, let start = t.start {
+            i = TripPlanLogic.nightIndex(vias, origin: (start.lat, start.lon), stay: (v.lat, v.lon), destination: (t.end.lat, t.end.lon))
+        }
+        next.insert(v, at: i ?? vias.count)
+        await replan(adding: next, takenOut: v.savedAt.flatMap { shown.inputs?.takenOut.subtracting([$0]) }, source: source)
     }
 
     /// Plans the same trip again with the same stops (after a setting the planner reads changed, such as the preferred networks).
     func replanKeepingStops(source: some TripSource) async {
+        if nightStep == .planning { updateProblem = "The night was still being planned. Plan the trip again to use the new setting."; return }
         await replan(adding: vias, source: source)
     }
 
-    func removeVia(_ id: String, source: some TripSource) async {
-        await replan(adding: vias.filter { $0.id != id }, source: source)
+    func removeVia(at i: Int, source: some TripSource) async {
+        guard vias.indices.contains(i) else { return }
+        var next = vias
+        let out = next.remove(at: i).savedAt
+        await replan(adding: next, takenOut: out.flatMap { shown.inputs?.takenOut.union([$0]) }, source: source)
     }
 
-    /// The person put their stops in an order of their own: the route visits them as listed instead of by where they fall along the road.
-    private(set) var customOrder = false
-
     /// Moves one of the person's stops a place earlier (-1) or later (1) in the order the route visits them, and plans again.
-    func reorderVia(_ id: String, by step: Int, source: some TripSource) async {
-        guard let next = TripPlanLogic.moved(vias, id: id, by: step) else { return }
+    func reorderVia(at i: Int, by step: Int, source: some TripSource) async {
+        guard let next = TripPlanLogic.moved(vias, at: i, by: step) else { return }
         await replan(adding: next, keepOrder: true, source: source)
     }
 
+    /// What the trip was saved with and the form doesn't show, for the plan on screen (`SavedTripLogic.Settings.words`).
+    var savedSettings: String? { shown.inputs.flatMap { SavedTripLogic.Settings($0.kept).words } }
+
+    /// Plans the same trip again without them.
+    func planWithoutSavedSettings(source: some TripSource) async {
+        guard var kept = shown.inputs?.kept else { return }
+        for k in SavedTripLogic.Settings.keys { kept[k] = nil }
+        await replan(adding: vias, kept: kept, asked: .settings, source: source)
+    }
+
+    /// The planner is at work on this trip's stops or its night: neither can be changed until it answers.
+    var busy: Bool { updating || nightStep == .planning }
+
+    /// What a re-plan is for, as its failure says it.
+    private enum Change { case stop, oneDay, settings }
+
     /// Plans the same trip with another set of stops, keeping the plan on screen until the answer is in; if it cannot be planned, the plan and
     /// the stops stay as they were and the problem is said.
-    private func replan(adding next: [PlanVia], keepOrder: Bool = false, source: some TripSource) async {
-        guard let destination, let start = lastStart, !updating, plan != nil else { return }
-        updating = true
+    private func replan(adding stops: [PlanVia], takenOut: Set<Int>? = nil, kept: [String: JSONValue]? = nil, keepOrder: Bool = false, asked change: Change = .stop,
+                        source: some TripSource) async {
+        guard var next = shown.inputs, let start = next.start, !busy, plan != nil else { return }
         updateProblem = nil
-        let ordered = keepOrder || customOrder ? next : TripPlanLogic.orderedVias(next, along: roadLine)
-        pendingVias = ordered
-        defer { updating = false; pendingVias = nil }
+        let asked = turn, before = next.departure
+        next.customOrder = keepOrder || next.customOrder
+        next.vias = next.customOrder ? stops : TripPlanLogic.orderedVias(stops, along: roadLine)
+        if let takenOut { next.takenOut = takenOut }
+        if let kept { next.kept = kept }
+        // Planned from now: a departure that has passed is not this plan's.
+        if let d = before, d.at <= Date() { next.departure = nil }
+        pending = (asked, next.vias)
+        defer { if pending?.turn == asked { pending = nil } }
         let body = TripPlanLogic.request(
-            vehicleID: vehicleID, origin: start, destination: (destination.latitude, destination.longitude),
-            startingSoc: useTruckCharge ? nil : startingSoc, departAt: lastLeave > Date() ? lastLeave : nil, packKwh: packKwh, target: plannedTarget, vias: ordered)
+            vehicleID: vehicleID, origin: (start.lat, start.lon), destination: (next.end.lat, next.end.lon),
+            startingSoc: next.soc, departAt: next.departure?.at, departLocal: next.departure?.local, packKwh: packKwh, target: next.target, vias: next.vias,
+            settings: .init(next.kept))
         do {
             let answer = try await TripPlanLogic.retryOnceAfterReconnect { try await source.planTrip(body) }
-            guard answer.best != nil else { updateProblem = "The planner found no route with that stop. The route is unchanged."; return }
-            vias = ordered
-            if keepOrder { customOrder = true }
-            night = .none
+            guard asked == turn else { return }
+            guard answer.best != nil else {
+                let how = switch change { case .stop: "with that stop"; case .oneDay: "in one day"; case .settings: "without the saved settings" }
+                updateProblem = "The planner found no route \(how). The route is unchanged."
+                return
+            }
+            turn += 1 // stays looked for along the route before are not for this one
+            shown.inputs = next
+            shown.answer = .init(plan: answer)
+            nightStep = .none
+            leaveNowIfPassed(before)
+            readOnStartClock()
             roadLine = []
             dropped = nil
             clearPreview()
-            state = .planned(answer)
         } catch {
-            if Task.isCancelled { return }
-            updateProblem = "That stop couldn't be planned: \(TripPlanLogic.failure(error)) The route is unchanged."
+            if Task.isCancelled || asked != turn { return }
+            let what = switch change { case .stop: "That stop"; case .oneDay: "One day"; case .settings: "The trip without the saved settings" }
+            updateProblem = "\(what) couldn't be planned: \(TripPlanLogic.failure(error)) The route is unchanged."
         }
+    }
+
+    /// The trip was planned from now because its departure `d` has passed: the form says so too, unless the person has set another.
+    private func leaveNowIfPassed(_ d: TripDeparture?) {
+        if let d, shown.inputs?.departure == nil, !leaveNow, departure.at == d.at { leaveNow = true }
+    }
+
+    // MARK: Whose clock the departure is on
+
+    /// Which start the form has: the place picked, or the truck.
+    private var startID: String { origin.map { Self.pointID(($0.latitude, $0.longitude)) } ?? "truck" }
+    private static func pointID(_ p: (lat: Double, lon: Double)) -> String { "\(p.lat),\(p.lon)" }
+    private var startPoint: (lat: Double, lon: Double)? { origin.map { ($0.latitude, $0.longitude) } ?? truckStart.map { ($0.lat, $0.lon) } }
+    /// Changes when the form's start does: the form looks the zone up again then.
+    var startKey: String { "\(startID)|\(startPoint.map(Self.pointID) ?? "")" }
+
+    /// The person set the date or the time.
+    func pickDeparture(_ at: Date) {
+        departure.at = at
+        departure.picked = true
+    }
+
+    /// "start's time (MST)" beside the departure; nil on the phone's own clock, and while the zone is not known.
+    var departureClockNote: String? { zoneFor == startID ? departure.clockNote() : nil }
+
+    /// The zone at a place, asked once per place; nil when it isn't known (no answer, or a place with none).
+    private func zone(at p: (lat: Double, lon: Double), source: some TripSource) async -> TimeZone? {
+        let id = Self.pointID(p)
+        if zones[id] == nil, let name = try? await source.tripZones(TripZonesRequest(points: [TripPoint(lat: p.lat, lon: p.lon)])).zones.first { zones[id] = name }
+        return TripPlanLogic.zone(zones[id])
+    }
+
+    /// The form's start changed: its departure goes on the clock there, or back on the phone's when that isn't known.
+    func lookUpStartZone(source: some TripSource) async {
+        let key = startKey
+        let found: TimeZone? = if let p = startPoint { await zone(at: p, source: source) } else { nil }
+        guard key == startKey, !Task.isCancelled else { return }
+        // The truck moved a little and the lookup failed: the clock it is on stands.
+        if found == nil, zoneFor == startID, departure.zone != nil { return }
+        departure = departure.on(found)
+        zoneFor = startID
+        readOnStartClock()
+    }
+
+    /// The start's zone got known for the form after the trip on screen was opened or planned. When the form still has that trip's departure, the
+    /// trip's is on the same clock: nobody changed it.
+    private func readOnStartClock() {
+        guard let t = shown.inputs, let d = t.departure, d.zone == nil, let zone = departure.zone, departure == d.on(zone),
+              origin?.latitude == t.origin?.latitude, origin?.longitude == t.origin?.longitude else { return }
+        shown.inputs?.departure = departure
+        shown.inputs?.leaving = departure.at
+    }
+
+    /// A plan came back and names its start's zone: the departure it was made for is on that clock, read there as the server did, and so is the
+    /// form's when the person has not changed it since the tap.
+    private func learnZone(_ name: String?, at p: (lat: Double, lon: Double), from: String, tapped: TripDeparture?) {
+        if TripPlanLogic.zone(name) != nil { zones[Self.pointID(p)] = name }
+        let zone = TripPlanLogic.zone(zones[Self.pointID(p)])
+        if let sent = shown.inputs?.departure, sent.zone == nil {
+            let read = sent.on(zone, now: .distantPast)
+            shown.inputs?.departure = read
+            shown.inputs?.leaving = read.at
+        }
+        guard startID == from else { return }
+        if let plannedDeparture, let tapped, departure == tapped.on(departure.zone) {
+            departure = plannedDeparture
+        } else if departure.zone == nil {
+            departure = departure.on(zone)
+        }
+        zoneFor = from
+    }
+
+    /// A saved trip's departure, when it is still to come. One that has passed is not planned or saved again: the form leaves now.
+    private func openDeparture(_ ahead: TripDeparture?, at p: PlaceMatch) {
+        leaveNow = ahead == nil
+        departure = ahead ?? TripDeparture(at: Date().addingTimeInterval(3600))
+        if let zone = departure.zone { zones[Self.pointID((p.latitude, p.longitude))] = zone.identifier }
+        zoneFor = departure.zone == nil ? nil : startID
     }
 
     // MARK: What-if preview of adding a stop
@@ -255,12 +397,14 @@ final class TripPlanModel {
 
     /// The stop being moved, and where the crosshair at the middle of the map has it now. The plan is asked for only on Done.
     private(set) var moving: PlanVia?
+    private var movingAt = 0
     private(set) var moveTo: RouteSnap.Coord?
 
-    func startMove(_ v: PlanVia) {
-        guard plan != nil, !updating else { return }
+    func startMove(at i: Int) {
+        guard plan != nil, !busy, vias.indices.contains(i) else { return }
         closeCallout()
-        moving = v
+        moving = vias[i]
+        movingAt = i
         moveTo = nil
     }
 
@@ -280,8 +424,9 @@ final class TripPlanModel {
 
     /// Done: plan the trip again with the stop at the crosshair (the one call to the planner; the preview was only an estimate).
     func confirmMove(source: some TripSource) async {
-        guard let m = moving, let to = moveTo else { cancelMove(); return }
-        let next = vias.map { $0.id == m.id ? PlanVia(lat: to.lat, lon: to.lon, name: m.name, entityID: nil) : $0 }
+        guard let m = moving, let to = moveTo, vias.indices.contains(movingAt) else { cancelMove(); return }
+        var next = vias
+        next[movingAt] = PlanVia(lat: to.lat, lon: to.lon, name: m.name, entityID: nil, savedAt: m.savedAt)
         moving = nil
         moveTo = nil
         await replan(adding: next, source: source)
@@ -459,13 +604,23 @@ final class TripPlanModel {
         dropped = nil
         clearPreview()
     }
-    /// Where the last plan started and left, kept so the two-day version is planned from the same place at the same time.
-    private var lastStart: (lat: Double, lon: Double)?
+    /// The ends to name over the plan on screen.
+    var shownOrigin: PlaceMatch? { shown.inputs == nil ? origin : shown.inputs?.origin }
+    var shownDestination: PlaceMatch? { shown.inputs?.destination ?? destination }
     /// The stay the two-day version was planned around.
-    private(set) var chosenStay: OvernightCandidates.Candidate?
-    private var lastLeave = Date()
+    var chosenStay: OvernightCandidates.Candidate? { shown.answer?.night?.stay }
+    /// The departure the plan on screen was made for, and what a save keeps; nil for "now".
+    var plannedDeparture: TripDeparture? { shown.inputs?.departure }
 
-    var plan: TripPlan? { if case .planned(let p) = state { return p } else { return nil } }
+    var plan: TripPlan? { work == .idle ? shown.answer?.plan : nil }
+
+    /// The plan on screen was made from what the form says now. Only then is it saved.
+    var upToDate: Bool {
+        guard let t = shown.inputs, plan != nil, !busy else { return false }
+        func spot(_ p: PlaceMatch?) -> TripInputs.Point? { p.map { .init(lat: $0.latitude, lon: $0.longitude) } }
+        return spot(destination) == t.end && spot(origin) == spot(t.origin) && (useTruckCharge ? nil : startingSoc) == t.soc && arrivalTarget == t.target
+            && (leaveNow ? nil : departure.at) == t.departure?.at
+    }
 
     func loadTruck(source: some TripSource, vehicles: [Vehicle]) async {
         guard let v = vehicles.first else { return }
@@ -549,126 +704,213 @@ final class TripPlanModel {
     var canPlan: Bool { destination != nil && state != .planning }
 
     func plan(source: some TripSource) async {
-        guard let destination, state != .planning else { return }
-        state = .planning
-        night = .none
+        await plan(source: source, stops: nil)
+    }
+
+    /// `stops`: the places to pass through; nil: those of the trip on screen, when it goes to the same place.
+    /// `without`: those the person asked to leave out.
+    private func plan(source: some TripSource, stops: [PlanVia]?, without: [PlanVia] = []) async {
+        guard let destination, work != .planning else { return }
+        turn += 1
+        let asked = turn
+        // The day and time shown at the tap are the ones planned, whatever the form does meanwhile.
+        let tapped = leaveNow ? nil : departure
+        let from = startID
+        var next = TripInputs(origin: origin, destination: destination, soc: useTruckCharge ? nil : startingSoc, target: arrivalTarget, departure: tapped,
+                              takenOut: shown.inputs?.takenOut ?? [], kept: shown.inputs?.kept ?? [:])
+        if let stops { next.vias = stops; next.takenOut.formUnion(without.compactMap(\.savedAt)) } else if let before = shown.inputs, before.end == next.end {
+            next.vias = before.vias
+            next.customOrder = before.customOrder
+        }
+        shown.inputs = next
+        shown.answer = nil
+        work = .planning
+        nightStep = .none
         focusedStop = nil
         roadLine = []
         along = .off
-        vias = []
-        customOrder = false
         updateProblem = nil
         let start: (lat: Double, lon: Double)
-        if let origin {
+        if let origin = next.origin {
             start = (origin.latitude, origin.longitude)
         } else {
             if let id = vehicleID { truckStart = await Self.start(source: source, id: id) }
+            guard asked == turn else { return }
             guard let s = truckStart else {
-                state = .failed("The truck hasn't reported where it is. Pick a starting place.")
+                work = .failed("The truck hasn't reported where it is. Pick a starting place.")
                 return
             }
             start = (s.lat, s.lon)
         }
-        lastStart = start
-        lastLeave = leaveNow ? Date() : departAt
-        plannedTarget = arrivalTarget
+        next.start = .init(lat: start.lat, lon: start.lon)
+        if let tapped {
+            let found = await zone(at: start, source: source)
+            guard asked == turn else { return }
+            let zone = found ?? (zoneFor == from ? tapped.zone : nil)
+            let leave = tapped.on(zone)
+            if startID == from, departure == tapped { departure = leave; zoneFor = from }
+            next.departure = leave
+        }
+        next.leaving = next.departure?.at ?? Date()
+        shown.inputs = next
         let body = TripPlanLogic.request(
-            vehicleID: vehicleID, origin: start, destination: (destination.latitude, destination.longitude),
-            startingSoc: useTruckCharge ? nil : startingSoc, departAt: leaveNow ? nil : departAt, packKwh: packKwh, target: plannedTarget)
+            vehicleID: vehicleID, origin: start, destination: (next.end.lat, next.end.lon),
+            startingSoc: next.soc, departAt: next.departure?.at, departLocal: next.departure?.local, packKwh: packKwh, target: next.target, vias: next.vias,
+            settings: .init(next.kept))
         do {
             let plan = try await TripPlanLogic.retryOnceAfterReconnect { try await source.planTrip(body) }
-            state = plan.best == nil ? .failed("The planner found no route for that trip.") : .planned(plan)
+            guard asked == turn else { return }
+            guard plan.best != nil else { work = .failed("The planner found no route for that trip."); return }
+            learnZone(plan.startTz, at: start, from: from, tapped: tapped)
+            shown.answer = .init(plan: plan)
+            work = .idle
         } catch {
-            if Task.isCancelled { state = .idle; return }
-            state = .failed(TripPlanLogic.failure(error, singleDay: true))
+            guard asked == turn else { return }
+            if Task.isCancelled { work = .idle; return }
+            work = .failed(TripPlanLogic.failure(error, singleDay: true))
         }
     }
 
-    /// The daily limit changed: a list of stays found for the old one no longer fits.
+    /// Plans the trip with none of its stops, after it couldn't be planned with them.
+    func planWithoutStops(source: some TripSource) async {
+        await plan(source: source, stops: [], without: vias)
+    }
+
+    /// The daily limit changed: a list of stays found for the old one no longer fits. The nights of a saved trip stay.
     func drivingLimitChanged() {
-        if night != .looking { night = .none }
+        guard nightStep != .looking, shown.answer?.planIsFirstDay != true else { return }
+        nightStep = .none
+        dropNight()
     }
 
     /// Looks for stays near where a day's driving runs out, for the person to choose from.
     func findNight(source: some TripSource) async {
         guard let route = plan?.best, night == .none || isFailedNight else { return }
-        night = .looking
+        nightStep = .looking
+        let asked = turn
         do {
             let found = try await source.overnightCandidates(TripPlanLogic.overnightRequest(route, roadLine: roadLine))
+            guard asked == turn else { return }
             if found.target?.reachesEnd == true {
-                night = .failed("This trip fits in one day.")
+                nightStep = .failed("This trip fits in one day.")
             } else if found.candidates.isEmpty, !found.fallbackStays.isEmpty {
                 var shown = found
                 shown.fallbackStays = Array(found.fallbackStays.prefix(5))
-                night = .chooseFallback(shown)
+                nightStep = .chooseFallback(shown)
             } else if found.candidates.isEmpty {
-                night = .failed(TripPlanLogic.noStaysMessage(found, driveSec: route.totalDriveDurationSec, metric: NowFormat.usesMetric))
+                nightStep = .failed(TripPlanLogic.noStaysMessage(found, driveSec: route.totalDriveDurationSec, metric: NowFormat.usesMetric))
             } else {
-                night = .choose(Array(found.candidates.prefix(5)))
+                nightStep = .choose(Array(found.candidates.prefix(5)))
             }
         } catch {
-            if Task.isCancelled { night = .none; return }
-            night = .failed(TripPlanLogic.failure(error))
+            guard asked == turn else { return }
+            if Task.isCancelled { nightStep = .none; return }
+            nightStep = .failed(TripPlanLogic.failure(error))
         }
     }
 
     /// Plans two days with the night at `stay`.
     func planNight(source: some TripSource, at stay: OvernightCandidates.Candidate, morning: OvernightCandidates.FastCharger? = nil) async {
-        guard let destination, let start = lastStart else { return }
-        night = .planning
-        chosenStay = stay
+        guard var next = shown.inputs, let start = next.start, plan != nil, !busy, !planned2Days else { return }
+        nightStep = .planning
+        let asked = turn, before = next.departure
+        // As the one-day plan: a trip planned again from now does not go back to the departure that passed.
+        let leave = before.flatMap { $0.at == next.leaving ? $0 : nil }
+        next.departure = leave
         let body = TripPlanLogic.multidayRequest(
-            vehicleID: vehicleID, startingSoc: useTruckCharge ? nil : startingSoc, packKwh: packKwh, startAt: lastLeave,
-            origin: start, destination: (destination.latitude, destination.longitude), stay: stay, morningCharger: morning,
-            target: plannedTarget)
+            vehicleID: vehicleID, startingSoc: next.soc, packKwh: packKwh, startAt: next.leaving,
+            startLocal: leave?.local,
+            origin: (start.lat, start.lon), destination: (next.end.lat, next.end.lon), stay: stay, morningCharger: morning, vias: next.vias,
+            target: next.target, settings: .init(next.kept), saved: .init(savedIn: next.kept, at: stay))
         do {
             let result = try await TripPlanLogic.retryOnceAfterReconnect { try await source.planMultiday(body) }
-            night = result.days.isEmpty ? .failed("The planner found no route for that trip.") : .planned(result)
+            guard asked == turn else { return }
             focusedStop = nil
+            guard !result.days.isEmpty else { nightStep = .failed("The planner found no route for that trip."); return }
+            shown.inputs = next
+            shown.answer?.night = .init(stay: stay, days: result)
+            shown.answer?.asSaved = false
+            leaveNowIfPassed(before)
+            readOnStartClock()
+            nightStep = .none
         } catch {
-            if Task.isCancelled { night = .none; return }
-            night = .failed(TripPlanLogic.failure(error))
+            guard asked == turn else { return }
+            if Task.isCancelled { nightStep = .none; return }
+            nightStep = .failed(TripPlanLogic.failure(error))
         }
     }
 
     /// Back to one day. The pins are numbered differently on the one route than on the two days, so a picked pin is let go either way.
-    func clearNight() { night = .none; chosenStay = nil; focusedStop = nil }
+    /// A saved trip opened with its nights has no plan of the whole way in one day yet, so one is asked for; until it is in, the days stay.
+    func clearNight(source: some TripSource) async {
+        focusedStop = nil
+        if shown.answer?.planIsFirstDay == true {
+            await replan(adding: vias, asked: .oneDay, source: source)
+            return
+        }
+        nightStep = .none
+        dropNight()
+    }
 
-    /// Shows a saved trip as it was saved, with no planner call. The form takes its places, so planning again starts from them.
-    func open(_ r: SavedTripLogic.Restored) {
+    private func dropNight() {
+        guard shown.answer?.night != nil else { return }
+        shown.answer?.night = nil
+        shown.answer?.asSaved = false
+    }
+
+    /// Shows a saved trip as it was saved, with no planner call. The form takes its inputs, so planning again starts from them. `saved` is the
+    /// trip an update writes to; nil: a sample, which is not the person's.
+    func open(_ r: SavedTripLogic.Restored, saved: SavedTrip? = nil) {
+        turn += 1
+        cancelMove()
+        closeCallout()
+        updateProblem = nil
+        if plan?.raw != r.plan.raw { roadLine = []; along = .off } // the map does not report the same line twice
+        let ahead = r.departure.flatMap { $0.at > Date() ? $0 : nil }
+        shown = ShownTrip(
+            saved: saved,
+            inputs: TripInputs(origin: r.origin, start: .init(lat: r.origin.latitude, lon: r.origin.longitude), destination: r.destination, soc: r.startingSoc,
+                               target: r.target ?? TripPlanLogic.arrivalTargetPercent, departure: ahead, leaving: ahead?.at ?? Date(),
+                               vias: r.vias, customOrder: !r.vias.isEmpty, kept: r.inputs),
+            answer: .init(plan: r.plan, night: r.multiday.map { .init(stay: r.stay, days: $0) }, planIsFirstDay: r.multiday != nil, asSaved: true))
+        work = .idle
+        nightStep = .none
+        focusedStop = nil
         origin = r.origin
         destination = r.destination
-        lastStart = (r.origin.latitude, r.origin.longitude)
-        focusedStop = nil
-        chosenStay = r.stay
-        if let t = r.target { arrivalTarget = TripPlanLogic.clampedTarget(t); plannedTarget = t }
-        state = .planned(r.plan)
-        night = r.multiday.map { .planned($0) } ?? .none
+        useTruckCharge = r.startingSoc == nil
+        if let soc = r.startingSoc { startingSoc = soc }
+        arrivalTarget = plannedTarget
+        openDeparture(ahead, at: r.origin)
     }
 
-    /// What to save for the trip on screen; nil until there is a plan and a place to leave from.
-    func savedInputs() -> JSONValue? {
-        guard let destination, let start = lastStart else { return nil }
-        let from = origin?.line ?? "Where the truck was"
-        return SavedTripLogic.inputs(
-            origin: (start.lat, start.lon, from), destination: (destination.latitude, destination.longitude, destination.line),
-            stay: planned2Days ? chosenStay : nil, startingSoc: useTruckCharge ? nil : startingSoc, departAt: leaveNow ? nil : departAt,
-            target: plannedTarget)
+    /// The server has the trip `id` as `trip` now. When another is on screen, nothing changes there.
+    func saved(_ trip: SavedTrip, for id: UUID) {
+        guard shown.id == id else { return }
+        shown.saved = trip
+        let stops = SavedTripLogic.numbered(vias, in: trip)
+        shown.inputs?.vias = stops
+        shown.inputs?.takenOut = []
     }
 
-    func savedPlan() -> JSONValue? {
-        if case .planned(let trip) = night { return SavedTripLogic.planBlob(plan: plan, multiday: trip) }
-        return SavedTripLogic.planBlob(plan: plan, multiday: nil)
+    /// The saved trip `id` was deleted: what is on screen stays, as one that isn't saved, and no late answer makes it a saved one again.
+    func deletedSaved(_ id: String) {
+        guard shown.saved?.id == id else { return }
+        shown.saved = nil
+        shown.id = UUID()
     }
+
+    func savedInputs() -> JSONValue? { shown.savedInputs }
+    func savedPlan() -> JSONValue? { shown.savedPlan }
 
     var planned2Days: Bool { if case .planned = night { return true } else { return false } }
 
     /// "Seattle to Spokane", for a name field.
     var suggestedName: String? {
-        destination.map { SavedTripLogic.suggestedName(origin: origin?.line, destination: $0.line) }
+        shownDestination.map { SavedTripLogic.suggestedName(origin: shownOrigin?.line, destination: $0.line) }
     }
 
-    private var isFailedNight: Bool { if case .failed = night { return true } else { return false } }
+    private var isFailedNight: Bool { if case .failed = nightStep { return true } else { return false } }
 }
 
 
