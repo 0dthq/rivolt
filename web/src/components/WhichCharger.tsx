@@ -78,7 +78,7 @@ export function WhichCharger({ charge }: { charge: Charge }) {
       {!open && (
         <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           {charge.charger_offer && !charge.charger_name ? (
-            // A bill's charger is shown in its own line above; a network alone leaves the name open.
+            // A bill's charger is shown in its own line above; a network alone, or a try that added nothing, leaves the name open.
             <button type="button" onClick={openForm} className={`text-xs text-neutral-400 ${link}`}>
               {charge.charger_offer === "billed" ? "Not this one?" : "Name the charger"}
             </button>

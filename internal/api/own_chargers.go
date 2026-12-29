@@ -92,9 +92,17 @@ func nameCharge(r *chargeResponse, own []charges.OwnCharger, link charges.Charge
 		r.ChargerOffer = "billed"
 	case r.Network != "" || r.BilledVendor != "":
 		r.ChargerOffer = "network"
+	case addedNothing(r.Charge):
+		// A failed try isn't worth a question, but "this one didn't work" is worth naming by hand: only the quiet link.
+		r.ChargerOffer = "failed"
 	default:
 		r.ChargerSkipped, r.ChargerAsk = link.Skip, !link.Skip
 	}
+}
+
+// addedNothing: a plug-in that put nothing into the battery.
+func addedNothing(c charges.Charge) bool {
+	return c.EnergyAddedKWh <= 0 && c.EndSoCPct-c.StartSoCPct < 1
 }
 
 type chargerChoice struct {
