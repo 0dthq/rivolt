@@ -381,7 +381,7 @@ function AccountIdentityCard() {
     <Card id="you">
       <div data-account-identity className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <AccountAvatar name={me.data?.username} size={48} />
-        <div className="min-w-[13rem] flex-1">
+        <div className="min-w-[min(13rem,100%)] flex-1">
           <div className="truncate text-base font-semibold text-neutral-100">{me.data?.username ?? "\u00a0"}</div>
           <div className="mt-0.5 flex min-h-5 items-start gap-2 text-sm text-neutral-400">
             {line && (
@@ -702,6 +702,7 @@ export function DisplayPreferences() {
       <div>
         <div className="text-neutral-400 mb-1">Time zone</div>
         <select
+          aria-label="Time zone"
           value={timeZone}
           onChange={(e) => setTimeZone(e.target.value)}
           className="rounded-md border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 focus:border-emerald-500/60 focus:outline-hidden"
@@ -2039,6 +2040,7 @@ function DangerZonePanel() {
         <input
           ref={restoreRef}
           type="file"
+          aria-label="Backup file to restore"
           accept="application/json,application/gzip,.json,.gz"
           onChange={(e) => {
             const f = e.target.files?.[0];

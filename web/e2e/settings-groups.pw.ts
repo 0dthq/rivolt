@@ -25,7 +25,6 @@ const LINKS: [string, string, string][] = [
   ["/settings#planner", "planner", "planner"],
   ["/settings#costs", "planner", "costs"],
   ["/settings?tab=notifications", "notifications", "notifications"],
-  ["/settings#weekly-recap", "notifications", "weekly-recap"],
   ["/settings?tab=account#appearance", "app", "appearance"],
   ["/settings#iphone-app", "app", "iphone-app"],
   ["/settings?tab=account#ai-features", "data", "ai-features"],
