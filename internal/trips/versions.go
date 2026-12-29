@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,9 +25,58 @@ var ErrChanged = errors.New("trips: changed since it was opened")
 type Version struct {
 	ID         uuid.UUID       `json:"id"`
 	Name       string          `json:"name"`
-	Inputs     json.RawMessage `json:"inputs"` // the page names its places and days
+	Inputs     json.RawMessage `json:"inputs"` // the page names its places, days and departure
+	Plan       *PlanSize       `json:"plan,omitempty"`
 	SavedAt    time.Time       `json:"saved_at"`
 	ReplacedAt time.Time       `json:"replaced_at"`
+}
+
+// PlanSize tells two versions between the same places apart: how far the plan drives and how often it charges.
+type PlanSize struct {
+	Meters        float64 `json:"meters"`
+	ChargingStops int     `json:"charging_stops"`
+}
+
+// sizeOf reads a stored plan, of one day or by days. Nil when there is none, or none it can read.
+func sizeOf(plan []byte) *PlanSize {
+	type onePlan struct {
+		Routes []struct {
+			TotalDriveDistanceMeters float64
+			Waypoints                []struct{ WaypointType string }
+		}
+	}
+	var p struct {
+		onePlan
+		Days []struct {
+			Plan onePlan `json:"plan"`
+		} `json:"days"`
+	}
+	if len(plan) == 0 || json.Unmarshal(plan, &p) != nil {
+		return nil
+	}
+	parts := []onePlan{p.onePlan}
+	if len(p.Days) > 0 {
+		parts = parts[:0]
+		for _, d := range p.Days {
+			parts = append(parts, d.Plan)
+		}
+	}
+	var out PlanSize
+	for _, one := range parts {
+		if len(one.Routes) == 0 {
+			return nil
+		}
+		r := one.Routes[0]
+		out.Meters += r.TotalDriveDistanceMeters
+		for _, w := range r.Waypoints {
+			switch strings.ToUpper(w.WaypointType) {
+			case "ORIGIN", "DESTINATION", "OTHER": // OTHER: a stop the person added
+			default:
+				out.ChargingStops++
+			}
+		}
+	}
+	return &out
 }
 
 // Fingerprint names the content of a trip: name, inputs, plan and advice as Postgres gives them back. It is worked out from the row, so it also
@@ -218,7 +268,7 @@ func (s *Store) Versions(ctx context.Context, id uuid.UUID) ([]Version, error) {
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, name, inputs, saved_at, replaced_at FROM saved_trip_versions
+		SELECT id, name, inputs, plan, saved_at, replaced_at FROM saved_trip_versions
 		 WHERE user_id = $1 AND trip_id = $2 ORDER BY replaced_at DESC, id`, s.userID, id)
 	if err != nil {
 		return nil, err
@@ -227,11 +277,11 @@ func (s *Store) Versions(ctx context.Context, id uuid.UUID) ([]Version, error) {
 	out := []Version{}
 	for rows.Next() {
 		var v Version
-		var in []byte
-		if err := rows.Scan(&v.ID, &v.Name, &in, &v.SavedAt, &v.ReplacedAt); err != nil {
+		var in, plan []byte
+		if err := rows.Scan(&v.ID, &v.Name, &in, &plan, &v.SavedAt, &v.ReplacedAt); err != nil {
 			return nil, err
 		}
-		v.Inputs = in
+		v.Inputs, v.Plan = in, sizeOf(plan)
 		out = append(out, v)
 	}
 	return out, rows.Err()

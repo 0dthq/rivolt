@@ -148,10 +148,12 @@ test("an Undo whose answer got lost is done when it is asked again · desktop", 
 });
 
 test("a trip stored without its plan offers its earlier versions, with places and days · iphone", async ({ page }) => {
-  await open(page, { width: 393, plan: false, versions: [{ id: "old-0", name: "Before", inputs: inputs(DENVER, CHICAGO, { extra_stops: [OMAHA], overnight_flags: [true] }), saved_at: T, replaced_at: T }] });
-  await page.getByText("Earlier versions (1)").click();
+  await open(page, { width: 393, plan: false, versions: [{ id: "old-0", name: "Before", inputs: inputs(DENVER, CHICAGO, { departure_local: "2026-10-19T08:00", departure_tz: "America/Denver", extra_stops: [OMAHA], overnight_flags: [true] }), plan: { meters: 1625440, charging_stops: 3 }, saved_at: T, replaced_at: T }] });
   const list = page.locator("[data-earlier-versions]");
+  await expect(list.getByRole("button", { name: /^Bring back/ })).toBeHidden(); // folded away at first
+  await page.getByText("Earlier versions (1)").click();
   await expect(list).toContainText("“Before” · Denver → Chicago · 2 days · overnight in Omaha");
+  await expect(list).toContainText("3 charging stops · 1010 mi · leaves Mon, Oct 19, 8:00 AM");
   await expect(list).toContainText(/Saved Oct 17/);
   await list.getByRole("button", { name: /^Bring back/ }).click();
   await expect(bar(page)).toContainText("The earlier version of “Before” is back.");

@@ -3511,7 +3511,7 @@ export type SavedTrip = {
 export type SavedTripChanged = SavedTrip & { previous_id?: string };
 
 // What a saved trip held before it was changed (GET /api/trips/saved/{id}/versions), newest first.
-export type SavedTripVersion = { id: string; name: string; inputs: SavedTripInputs; saved_at: string; replaced_at: string };
+export type SavedTripVersion = { id: string; name: string; inputs: SavedTripInputs; plan?: { meters: number; charging_stops: number }; saved_at: string; replaced_at: string };
 
 export type SavedTripBody = {
   name: string;
