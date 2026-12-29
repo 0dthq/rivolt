@@ -73,91 +73,42 @@ export default function TripPlanPage() {
   // it fills the space above the sheet's peek. Wide screens: only when the result starts well below the fold
   // (a multi-day trip under a tall form); a map or a result beside the form is already in sight. Smooth unless
   // the user prefers reduced motion; focus is not moved (the results announcement keeps it).
-  // The page above the result can still change height while the smooth scroll runs (#1984: the map ended 34 px under the top bar, its Layers button
-  // hidden at Safari's 300% text). The scroll goes to where it was aimed, so while the page is still there (the person has not scrolled it), it is
-  // aimed again, without animation, when the scroll comes to rest and when the layout moves in the next 3 s.
+  // It scrolls once, as soon as the page above the result has stood still for 100 ms (form folded, banner in), and does not look again. A person who
+  // touches, scrolls or types first keeps the page where it is; so does a page still moving after a second: a late scroll would surprise a reader.
   useEffect(() => {
     if (!resultKey || planTab !== "planner") return;
-    const wide = window.innerWidth >= 1024;
-    const target = () => restScroll(v2);
-    let r2 = 0;
-    let idle = 0;
-    let deadline = 0;
-    let aim = 0;
-    // How the page tells a person's scroll from its own, without a touch, wheel or key (a tap on the iPhone's clock and a dragged scrollbar send none):
-    // the page had arrived on the map and leaves it while the map has not moved, or it goes away from its aim and from the map three scroll events
-    // in a row. One step back is not enough: when the page above the map grows, the browser moves the scroll along and the smooth scroll then goes
-    // on from its own, lower place. A page at rest short of its aim is no sign either: on a busy phone the smooth scroll stalls and goes on later.
-    let arrived: number | null = null;
-    let lastY = 0;
-    let lastTop = 0;
-    let away = 0;
-    let ro: ResizeObserver | null = null;
-    const onMap = (top: number) => Math.abs(window.scrollY - top) <= 2;
-    const settle = () => {
-      window.clearTimeout(idle);
-      idle = window.setTimeout(() => {
-        const top = target();
-        if (top === null || (onMap(aim) && Math.abs(top - aim) <= 1)) return;
-        // The person may have left right now: the page has moved, and its scroll event is still to come.
-        if (top === arrived && !onMap(top)) return stop();
-        aim = top;
-        window.scrollTo({ top, behavior: "auto" });
-      }, 150);
-    };
-    const onScroll = () => {
-      const y = window.scrollY;
-      const top = target();
-      if (top !== null) {
-        const off = Math.abs(y - top);
-        if (top === arrived && !onMap(top)) return stop();
-        if (onMap(top) && onMap(aim)) arrived = top;
-        away = top === lastTop && off > Math.abs(lastY - top) && Math.abs(y - aim) > Math.abs(lastY - aim) ? away + 1 : 0;
-        if (away === 3) return stop();
-        lastTop = top;
-      }
-      lastY = y;
-      settle();
-    };
-    // The window changed its height (the iPhone's toolbar folds). The browser may move the scroll with it: off the map, the page has to arrive again.
-    const onSize = () => {
-      const top = target();
-      arrived = top !== null && onMap(top) && onMap(aim) ? top : null;
-      settle();
-    };
+    let frame = 0;
+    let start = 0;
+    let since = 0;
+    let top: number | null = null;
+    let y = window.scrollY;
     const stop = () => {
-      window.clearTimeout(idle);
-      window.clearTimeout(deadline);
-      ro?.disconnect();
-      window.removeEventListener("scroll", onScroll);
+      cancelAnimationFrame(frame);
       for (const t of inputs) window.removeEventListener(t, stop);
     };
-    // A touch, wheel or key is the person taking over; so is a scroll away from the map (above).
-    const inputs = ["touchstart", "wheel", "keydown"] as const;
-    const r1 = requestAnimationFrame(() => {
-      r2 = requestAnimationFrame(() => {
+    const inputs = ["touchstart", "pointerdown", "wheel", "keydown"] as const;
+    const look = (now: number) => {
+      if (!start) start = now;
+      const next = restScroll(v2);
+      if (next === null || next !== top) {
+        top = next;
+        since = now;
+      } else if (window.scrollY !== y) {
+        return stop(); // scrolled while the layout stood still: a dragged scrollbar, a tap on the iPhone's clock
+      } else if (now - since >= 100) {
+        stop();
         const el = document.querySelector("[data-plan-area='map']:not([data-empty]), [data-plan-wide]");
-        if (!el) return;
-        if (wide && el.getBoundingClientRect().top < window.innerHeight * 0.7) return;
+        if (!el || (window.innerWidth >= 1024 && el.getBoundingClientRect().top < window.innerHeight * 0.7)) return;
         const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        aim = target() ?? 0;
-        lastY = window.scrollY;
-        lastTop = aim;
-        window.scrollTo({ top: aim, behavior: reduce ? "auto" : "smooth" });
-        window.addEventListener("scroll", onScroll, { passive: true });
-        for (const t of inputs) window.addEventListener(t, stop, { passive: true });
-        if (typeof ResizeObserver !== "undefined") {
-          ro = new ResizeObserver(onSize);
-          ro.observe(document.body);
-        }
-        deadline = window.setTimeout(stop, 3000);
-      });
-    });
-    return () => {
-      cancelAnimationFrame(r1);
-      cancelAnimationFrame(r2);
-      stop();
+        return window.scrollTo({ top, behavior: reduce ? "auto" : "smooth" });
+      }
+      y = window.scrollY;
+      if (now - start > 1000) return stop();
+      frame = requestAnimationFrame(look);
     };
+    for (const t of inputs) window.addEventListener(t, stop, { passive: true });
+    frame = requestAnimationFrame(look);
+    return stop;
   }, [resultKey, planTab, v2]);
   // A turned phone: the browser keeps the scroll position, but the map's place on the page has moved. A page that rested on the map rests on it again;
   // one scrolled elsewhere is left alone, and so is one with its form open.
