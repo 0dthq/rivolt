@@ -29,6 +29,10 @@ describe("buildTripCard", () => {
     expect(receiptText(m)).not.toMatch(/no plan/i); // days with and without a plan side by side
     expect(m.big).toEqual(["520 mi", "3 driving days"]); // 250 + 260 + 10, not the trip's own 516 rounded
   });
+  it("a trip of charges only says no number of driving days", () => {
+    const m = buildTripCard({ ...T, days: [day({ charge_ids: ["c1"] })] } as WholeTrip, o);
+    expect(m.big[1]).toBe("");
+  });
   it("the total is the sum of the days as shown, in either unit", () => {
     for (const unit of ["mi", "km"] as const) {
       const m = buildTripCard({ ...T, days: [2.4, 87.6, 87.6, 102.5].map((miles) => day({ miles })) } as WholeTrip, { ...o, unit });

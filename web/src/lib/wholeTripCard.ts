@@ -74,7 +74,7 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
     lines: way ? [{ title: "Route", right: "", sub: way, subRight: "" }, ...lines] : lines,
     totals,
     cost: o.parts.cost && o.cost.text ? { label: `${o.cost.complete ? "Charging cost" : "Priced charges"}${estimate}`, value: o.cost.text } : null,
-    big: [said(o.parts.exact ? dist(t.trip.miles) : t.days.reduce((sum, d) => sum + dist(d.miles), 0), o.unit, step), `${n} driving ${n === 1 ? "day" : "days"}`],
+    big: [said(o.parts.exact ? dist(t.trip.miles) : t.days.reduce((sum, d) => sum + dist(d.miles), 0), o.unit, step), n > 0 ? `${n} driving ${n === 1 ? "day" : "days"}` : ""],
     footer: ["Recorded with Rivolt · rivolt.dev", "Not affiliated with Rivian."],
   };
 }
