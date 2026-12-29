@@ -398,7 +398,8 @@ export function usePlanner() {
     // Asked directly: joining the page's own query would wait for all its tries when the first one fails.
     const owned = await Promise.race([backend.listOwnedVehicles().catch(() => undefined), late]).finally(() => clearTimeout(timer));
     if (owned) qc.setQueryData(["vehicles", "owned"], owned);
-    const list = owned?.vehicles;
+    // The page's own may have come in where this one failed or was late.
+    const list = (owned ?? qc.getQueryData<Awaited<ReturnType<typeof backend.listOwnedVehicles>>>(["vehicles", "owned"]))?.vehicles;
     const r = restoredStartRef.current;
     if (r && origin === r.place && otherTrucksStart(r.place, r.from, list)) throw new OtherTruckStartError();
     return chosenOwned(list, storedVehicle);

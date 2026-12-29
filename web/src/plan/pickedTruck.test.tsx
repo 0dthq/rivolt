@@ -87,7 +87,7 @@ describe("Plan pressed before the truck list is here", () => {
     await act(async () => { done = result.current.planForm().catch((e: unknown) => e); await new Promise((r) => setTimeout(r, 20)); });
     const sent = nights ? days : one;
     expect(sent).not.toHaveBeenCalled();
-    return { result, sent, come: () => act(async () => { asked.forEach((a) => a.come()); await done; }), fail: () => act(async () => { asked.forEach((a) => a.fail()); await done; }), done: () => done };
+    return { result, sent, onlyPage: () => act(async () => { asked[0].come(); await Promise.resolve(); asked.slice(1).forEach((a) => a.fail()); await done; }), come: () => act(async () => { asked.forEach((a) => a.come()); await done; }), fail: () => act(async () => { asked.forEach((a) => a.fail()); await done; }), done: () => done };
   };
   const routeOf = (r: ReturnType<typeof usePlanner>, nights: boolean) => (nights ? r.multidayMutation.data?.days[0].plan.Routes?.[0] : r.planMutation.data?.Routes?.[0]);
 
@@ -109,6 +109,11 @@ describe("Plan pressed before the truck list is here", () => {
     await waitFor(() => expect(plannedTripOf(routeOf(t.result.current, nights))?.anyTruck).toBe(true));
     const made = plannedTripOf(routeOf(t.result.current, nights))!;
     expect([forThisTruck(made, 2), forThisTruck(made, 1)]).toEqual([false, true]);
+  });
+  it("takes the page's list when only the press's own request fails", async () => {
+    const t = await early(last("Work", { vehicle: "b" }), false);
+    await t.onlyPage();
+    expect(t.sent.mock.calls[0][0]).toMatchObject({ vehicle_id: "b", pack_kwh: 105 });
   });
   it("does not plan from the other truck's place", async () => {
     const t = await early(last(TRUCK, { vehicle: "a" }), false);

@@ -7,8 +7,9 @@ import { MAX_SEND_STOPS, newSendID, outcomeOfError, outcomeWords, sendAPI, sendT
 const TONE = { ok: "text-emerald-300", bad: "text-red-400", unsure: "text-amber-300" };
 
 // SendToTruck sends the trip on screen to the truck's navigation: once per press of Send, after a look at what goes. It shows nothing unless the
-// account has the feature and is an owner or a driver of the truck, and is off while a plan is being worked out (planning). Give it a key that changes with the trip, so an answer never stands under another one.
-export function SendToTruck({ vehicleID, vehicleName, trip, planning = false }: { vehicleID: string; vehicleName: string; trip: TripToSend | null; planning?: boolean }) {
+// account has the feature and is an owner or a driver of the truck, and is off while a plan is being worked out (planning). With planAgain the plan was made
+// for no truck in particular (forThisTruck): a sentence stands where the button would be. Give it a key that changes with the trip, so an answer never stands under another one.
+export function SendToTruck({ vehicleID, vehicleName, trip, planning = false, planAgain = false }: { vehicleID: string; vehicleName: string; trip: TripToSend | null; planning?: boolean; planAgain?: boolean }) {
   const [asking, setAsking] = useState(false);
   const [withCharging, setWithCharging] = useState(true);
   // A send had no clear answer: said again before each next one, until one is known to have gone through.
@@ -35,6 +36,7 @@ export function SendToTruck({ vehicleID, vehicleName, trip, planning = false }: 
     },
   });
   if (inDemo() || !trip || on.data?.sendToTruck !== true || may.data !== true) return null;
+  if (planAgain) return <p data-send-to-truck className="mt-2 text-xs text-neutral-400">Your trucks couldn&apos;t be loaded when this was planned. Plan again to send it to your truck.</p>;
 
   const press = () => {
     if (sending.current || planning) return;

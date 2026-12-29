@@ -528,14 +528,14 @@ export default function TripPlanPage() {
   const sendEl = (route: TripRoute | undefined, simulated: boolean | undefined, dayOf?: TripPlanMultidayDay) => {
     if (!route || simulated || !vehicle || inDemo()) return null;
     const made = plannedTripOf(route);
-    if (!made || !forThisTruck(made, ownedQuery.data?.vehicles.length ?? 0)) return null;
+    if (!made) return null;
     const planned = { ...made, avoidAdapter: needsAdapter && made.avoidAdapter };
     const before = dayOf && multiday?.days.find((d) => d.index === dayOf.index - 1);
     const backup = before && backupStart(before, dayOf);
     const stops = tripStops(route, dayOf ? dayPlaces(dayOf) : planned.places);
     const night = before && dayPlaces(before).pop();
     const trip = tripToSend(backup && night ? withBackupStop(stops, night, { lat: backup.lat, lon: backup.lon, label: backup.name }) : stops, planned);
-    return <SendToTruck key={JSON.stringify(trip)} vehicleID={vehicle.rivian_vehicle_id} vehicleName={vehicle.display_name || vehicle.model || "your truck"} trip={trip} planning={planning || replanning} />;
+    return <SendToTruck key={JSON.stringify(trip)} vehicleID={vehicle.rivian_vehicle_id} vehicleName={vehicle.display_name || vehicle.model || "your truck"} trip={trip} planning={planning || replanning} planAgain={!forThisTruck(made, ownedQuery.data?.vehicles.length ?? 0)} />;
   };
   const daysEnds = plannedEnds(multiday?.days[0]?.plan.Routes?.[0], { origin, destination });
   const shownPlan = loadedSnapshot?.plan ?? planMutation.data;

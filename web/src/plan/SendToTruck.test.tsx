@@ -16,10 +16,10 @@ const trip = {
   avoid_adapter_required: false,
 };
 const sentStops = [trip.stops[0], trip.stops[1], { name: "Fast charger", place_id: "c-1", lat: 2.5, lon: 2.5 }, trip.stops[3]];
-const show = () =>
+const show = (planAgain = false) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <SendToTruck vehicleID="v1" vehicleName="Rowan" trip={trip} />
+      <SendToTruck vehicleID="v1" vehicleName="Rowan" trip={trip} planAgain={planAgain} />
     </QueryClientProvider>,
   );
 const settle = () => act(() => new Promise((r) => setTimeout(r, 20)));
@@ -32,6 +32,17 @@ describe("SendToTruck", () => {
     mocks.sendTrip.mockReset().mockResolvedValue({ result: "sent" });
   });
   afterEach(cleanup);
+
+  it("says to plan again where a plan was made without the truck list, only to those who have the button", async () => {
+    show(true);
+    expect(await screen.findByText("Your trucks couldn't be loaded when this was planned. Plan again to send it to your truck.")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+    cleanup();
+    mocks.serviceEnabled.mockResolvedValue({ prep: false, tracker: false, sendToTruck: false });
+    show(true);
+    await settle();
+    expect(screen.queryByText(/Plan again/)).toBeNull();
+  });
 
   it("is absent in the demo, without the flag, and when the account may not send", async () => {
     mocks.demo = true;
