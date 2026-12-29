@@ -5,6 +5,7 @@ import { StopCard } from "./StopCard";
 import { SummaryStrip } from "./SummaryStrip";
 import { arrivalMs, formatDuration, formatWaypointTime } from "./format";
 import { tripClocks, type TripZones } from "./zones";
+import { useZones } from "./useZones";
 import { CostEstimateNote } from "./CostEstimateNote";
 import { BottomSheet, type Snap } from "./BottomSheet";
 import { unreachableLine } from "./unreachable";
@@ -198,8 +199,12 @@ export function RouteCard({
       : Date.now();
     return userDep - rivianDep;
   })();
-  const arriveMs = arrivalMs(route, origin, dest, timeShiftMs);
-  const clocks = tripClocks(zones, arriveMs);
+  const arriveMs = arrivalMs(route, origin, dest, timeShiftMs, true);
+  // A stop's time is on the clock where the stop is. The plan names no zone for it, so it is asked for by its place; only for a plan that names zones.
+  const stopPlaces = zones?.depart ? route.Waypoints.slice(1, -1).map((w) => ({ lat: w.Latitude, lon: w.Longitude })) : [];
+  const zoneOf = useZones(stopPlaces);
+  const stopZone = (w: TripRoute["Waypoints"][number]) => (zones?.depart ? zoneOf({ lat: w.Latitude, lon: w.Longitude }) : undefined);
+  const clocks = tripClocks(zones, arriveMs, route.Waypoints.slice(1, -1).map(stopZone));
   const fmtCurrency = (v: number) =>
     new Intl.NumberFormat(undefined, {
       style: "currency",
@@ -255,6 +260,8 @@ export function RouteCard({
     );
   };
   const label = routeLabel(index, allRoutes);
+  // A charge that takes longer than planned makes the time, the charging and the price the least they could be.
+  const orMore = firstLonger(route) >= 0 ? " or more" : "";
   // Title is JSX so the member price can render in green inline
   // without a verbal "with Membership" suffix - color carries the
   // meaning. Falls back to a single number when no savings exist.
@@ -266,7 +273,7 @@ export function RouteCard({
           · <span
             className="text-neutral-200 font-mono cursor-help"
             title="Fast-charging stops on this route, at the price shown on each stop."
-          >{fmtRange(spend.low, spend.high, fmtCurrency)}</span>
+          >{fmtRange(spend.low, spend.high, fmtCurrency)}{orMore}</span>
           {gasEquiv > 0.5 && (
             <>
               {" / "}
@@ -336,7 +343,7 @@ export function RouteCard({
       stopCost={kind === "stop" && n != null ? stopBreakdown[n] : undefined}
       currency={cost?.currency || "USD"}
       timeShiftMs={timeShiftMs}
-      clock={kind === "end" ? clocks.arrive : clocks.depart}
+      clock={kind === "end" ? clocks.arrive : kind === "start" ? clocks.depart : clocks.at(stopZone(route.Waypoints[idx]))}
       selected={selectedStop === idx}
       onSelect={() => toggleStop(idx)}
       ring={planV2 && kind === "stop" && n != null}
@@ -561,7 +568,7 @@ export function RouteCard({
         <Stat
           label="Total time"
           value={route.TotalTripDurationSec > 0
-            ? formatDuration(route.TotalTripDurationSec)
+            ? `${formatDuration(route.TotalTripDurationSec)}${orMore}`
             : "—"}
         />
         <Stat
@@ -586,7 +593,7 @@ export function RouteCard({
           label="Charging"
           value={
             charging.length > 0
-              ? `${charging.length} stop${charging.length === 1 ? "" : "s"}${notReached(route) ? "" : ` · ${totalChargeMin} min`}`
+              ? `${charging.length} stop${charging.length === 1 ? "" : "s"}${notReached(route) ? "" : ` · ${totalChargeMin} min${orMore}`}`
               : "0 stops"
           }
         />
@@ -646,14 +653,14 @@ export function RouteCard({
                     <td className="px-2 py-2">{w.Name || `(${w.Latitude.toFixed(3)}, ${w.Longitude.toFixed(3)})`}</td>
                     {haveDistances && distanceCell(wpIdx)}
                     <td className="px-2 py-2 font-mono">
-                      {formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, false, clocks.depart) && (
-                        <div className="text-xs text-neutral-500">{formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, false, clocks.depart)}</div>
+                      {formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, false, clocks.at(stopZone(w))) && (
+                        <div className="text-xs text-neutral-500">{formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, false, clocks.at(stopZone(w)))}</div>
                       )}
                       {w.NotReached ? "Not reached" : `${w.ArrivalSoC.toFixed(0)}%`}
                     </td>
                     <td className="px-2 py-2 font-mono">
-                      {formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, false, clocks.depart) && (
-                        <div className="text-xs text-neutral-500">{formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, false, clocks.depart)}</div>
+                      {formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, false, clocks.at(stopZone(w))) && (
+                        <div className="text-xs text-neutral-500">{formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, false, clocks.at(stopZone(w)))}</div>
                       )}
                       {w.NotReached ? "—" : `${w.DepartureSoC.toFixed(0)}%`}
                     </td>
@@ -692,7 +699,7 @@ export function RouteCard({
                   <td className="px-2 py-2">—</td>
                   {stopBreakdown.length > 0 && (
                     <td className="px-2 py-2 font-mono text-right text-neutral-200">
-                      {spend.kind === "range" ? fmtRange(spend.low, spend.high, fmtCurrency) : "—"}
+                      {spend.kind === "range" ? `${fmtRange(spend.low, spend.high, fmtCurrency)}${orMore}` : "—"}
                     </td>
                   )}
                   <td className="px-2 py-2"></td>
