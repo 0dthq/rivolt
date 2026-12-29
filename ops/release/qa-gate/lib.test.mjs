@@ -37,14 +37,14 @@ test("ignored console noise does not fail", () => {
   assert.equal(status(evaluateCapture(manifest, manifest.screens[0], cap({ console: ["tiles 416"] })), "no-console-errors"), PASS);
 });
 
-test("state lines apply only to the state the slot showed; unseen states become NOT SEEN", () => {
+test("state lines apply only to the state the slot showed; a seen state gets its own PASS, an unseen one NOT SEEN", () => {
   const seenCharging = cap({ state: "charging", text: "Charging 11 kW" });
   const l = evaluateCapture(manifest, manifest.screens[0], seenCharging);
   assert.equal(status(l, "shows /kW/"), PASS);
   assert.equal(status(l, "state charging"), PASS);
   assert.equal(l.find((x) => x.check === "shows /mph/"), undefined);
   const ns = stateLines(manifest, [seenCharging]);
-  assert.deepEqual(ns.map((x) => [x.check, x.status]), [["state driving", NOT_SEEN]]);
+  assert.deepEqual(ns.map((x) => [x.check, x.status]), [["state charging", PASS], ["state driving", NOT_SEEN]]);
 });
 
 test("a charging state without its text fails", () => {

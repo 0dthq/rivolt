@@ -98,6 +98,23 @@ describe("MultidayResult", () => {
     }
   });
 
+  it("gives a day one arrival time when its plan is from an earlier departure", () => {
+    const route = { Waypoints: [{ WaypointType: "origin", DepartureTimeUTC: "2026-10-20T14:53:00Z" }, { WaypointType: "destination", ArrivalTimeUTC: "2026-10-20T19:53:20Z" }], DestinationReached: true, TotalTripDurationSec: 18000, TotalDriveDistanceMeters: 1000, TotalDriveDurationSec: 3600, BatteryEmptyToDestMeters: 0 };
+    const d = { ...(day(1, "2026-10-20T15:00:00Z") as object), plan: { Routes: [route] }, arrive_at: "2026-10-20T19:53:20Z", start_tz: "UTC", end_tz: "UTC" };
+    render(<MultidayResult response={{ ...resp({}), days: [d] } as never} originLabel="A" destLabel="B" />);
+    const flat = document.body.textContent!.replace(/\s/g, " ");
+    expect(flat).toMatch(/arrive about 8:00 PM/);
+    expect(flat).toMatch(/Arrive about 8:00 PM/);
+  });
+
+  it("warns about a stop a day barely reaches, under that day", () => {
+    const route = { Waypoints: [{ WaypointType: "origin" }, { Name: "Elm Road", WaypointType: "charge_station", ArrivalSoC: 2, PlannedArrivalSoC: 11 }, { WaypointType: "destination", ArrivalSoC: 9 }], ArrivalSoC: 9, DestinationReached: true };
+    const weather_adjustment = { adjusted_arrival_soc: [2, 9], final_arrival_soc: 9, target_arrival_soc: 5, legs: [{ multiplier: 1.2 }, { multiplier: 1.1 }] };
+    const base = resp({});
+    render(<MultidayResult response={{ ...base, days: [{ ...base.days[0], plan: { Routes: [route] }, weather_adjustment }] } as never} originLabel="A" destLabel="B" />);
+    expect(document.querySelector("[data-low-point]")!.textContent).toContain("You'd reach Elm Road with only 2%");
+  });
+
   it("says an overnight charge can't be confirmed, with the nearest fast charger as a backup", () => {
     const line = (backup: unknown, needsAdapter?: boolean) => {
       cleanup();

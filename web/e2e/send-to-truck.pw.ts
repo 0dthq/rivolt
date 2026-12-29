@@ -242,20 +242,14 @@ for (const width of [393, 1280]) test(`a trip whose days come with one route is 
   expect(await look(1)).toEqual(three);
 });
 
+// Save used to store changed places with the plan made before the change; such trips are still in people's lists.
 test("no button on an old plan that was saved with another destination", async ({ page }) => {
   await planned(page);
   const trip = { id: "st-a", name: "Old trip", inputs: { origin: HOME, destination: DES_MOINES, extra_stops: [] }, plan: planFor(HOME, DES_MOINES), created_at: WHEN, updated_at: WHEN };
   await page.route("**/api/trips/saved", (r) => r.fulfill({ json: [trip] }));
-  await page.route("**/api/trips/saved/st-a", (r) => {
-    Object.assign(trip, r.request().postDataJSON());
-    return r.fulfill({ json: trip });
-  });
   await openSaved(page, /Old trip/);
   await expect(page.locator("[data-send-to-truck]")).toBeVisible();
-  await changeTo(page, "Omaha");
-  await page.getByRole("button", { name: "Update saved trip" }).click();
-  await page.locator("form", { has: page.getByRole("button", { name: "Cancel" }) }).locator("button[type=submit]").last().click();
-  await expect.poll(() => trip.inputs.destination.label).toContain("Omaha");
+  trip.inputs = { ...trip.inputs, destination: OMAHA };
   await openSaved(page, /Old trip/);
   await expect(page.getByRole("button", { name: "Update saved trip" })).toBeVisible();
   await expect(page.locator("[data-send-to-truck]")).toHaveCount(0);
