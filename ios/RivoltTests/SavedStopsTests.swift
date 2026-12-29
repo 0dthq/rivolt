@@ -241,6 +241,89 @@ final class SavedStopsTests: XCTestCase {
         XCTAssertEqual(night.shown.losses, ["the night at Inn"], "Back to one day doesn't say that the saved night goes")
     }
 
+    /// Every pin dropped on the map has the same name, and so do chargers without one.
+    func testAStopTakenOutDoesNotAnswerForAnotherOfTheSameName() async throws {
+        let src = Planner(), pin = PlanSheetLogic.droppedName, one = stop(pin, 40.2, -102)
+        let other = AlongCharger(lat: 40.8, lon: -97, name: pin), exactly = place("Example Destination, exactly", 41.001, -95)
+        let (_, m) = try opened(inputs([one]))
+        await m.addVia(other, source: src)
+        await m.removeVia(at: 1, source: src)
+        XCTAssertEqual(m.vias.map(\.lat), [40.2])
+        XCTAssertEqual(m.shown.losses, [])
+        m.destination = exactly
+        await m.plan(source: src)
+        XCTAssertEqual(m.shown.losses, [pin], "they took out the other pin")
+        await m.addVia(other, source: src)
+        XCTAssertEqual(m.shown.losses, [pin], "nor does a new pin stand for the saved one")
+        await m.addVia(AlongCharger(lat: 40.2, lon: -102, name: pin), source: src)
+        XCTAssertEqual(m.shown.losses, [], "the saved one is back")
+        let (_, two) = try opened(inputs([one, stop(pin, 40.8, -97)]))
+        two.startMove(at: 0)
+        two.moveCenter(.init(lat: 40.3, lon: -101), source: NoPreview())
+        await two.confirmMove(source: src)
+        await two.removeVia(at: 0, source: src)
+        XCTAssertEqual(two.shown.losses, [], "moved, then taken out")
+        two.destination = exactly
+        await two.plan(source: src)
+        XCTAssertEqual(two.shown.losses, [pin], "only the second")
+    }
+
+    func testAnotherNightOfTheSameNameIsNotTheSavedOne() async throws {
+        let src = Planner(), (_, m) = try openedWithNights()
+        src.days = try Fixture.decode(TripMultiday.self, "trip_plan_multiday")
+        await m.plan(source: src)
+        await m.planNight(source: src, at: .init(name: "Inn", lat: 40.7, lon: -98, l2Kw: 7))
+        XCTAssertEqual(m.shown.losses, ["the night at Inn"])
+    }
+
+    func testSettingsTheFormDoesNotShowAreSaidAndCanBeLeftOut() async throws {
+        let roads: JSONValue = .object(["avoid_tolls": .bool(true), "avoid_ferries": .bool(true), "avoid_highways": .bool(false)])
+        let src = Planner(), (_, m) = try opened(inputs([diner], ["drive_mode": .string("DISTANCE"), "has_adapter": .bool(true), "route_preferences": roads, "later": .number(1)]))
+        XCTAssertEqual(m.savedSettings, "Planned as saved: avoiding tolls and ferries, Conserve drive mode, with a Tesla NACS adapter.")
+        m.destination = place("Elsewhere", 35, -90)
+        await m.plan(source: src)
+        XCTAssertNotNil(m.savedSettings, "still planned with them, and said")
+        XCTAssertEqual(src.asked.last?.driveMode, "DISTANCE")
+        src.failure = APIError.server(status: 500, message: "")
+        await m.planWithoutSavedSettings(source: src)
+        XCTAssertTrue(m.updateProblem?.hasPrefix("The trip without the saved settings couldn't be planned") == true)
+        XCTAssertNotNil(m.savedSettings, "couldn't be planned: the plan has them still")
+        src.failure = nil
+        await m.planWithoutSavedSettings(source: src)
+        XCTAssertNil(m.savedSettings)
+        XCTAssertNil(src.asked.last?.driveMode)
+        XCTAssertNil(src.asked.last?.hasAdapter)
+        XCTAssertNil(src.asked.last?.routePreferences)
+        let o = fields(m.savedInputs())
+        XCTAssertNil(o["route_preferences"])
+        XCTAssertEqual(o["later"], .number(1), "what this app doesn't know stays")
+        let (_, plain) = try opened(inputs([], ["drive_mode": .string("EVERYDAY"), "has_adapter": .bool(false)]))
+        XCTAssertNil(plain.savedSettings, "nothing to say about the ordinary ones")
+    }
+
+    /// Saved with a clock time and no zone, starting where the clock isn't the phone's.
+    func testAnUntouchedTripIsNotChangedByItsStartsZone() async throws {
+        let far = try XCTUnwrap(TimeZone(identifier: TimeZone.current.secondsFromGMT() == 9 * 3600 ? "America/New_York" : "Asia/Tokyo"))
+        let morning = String(TripDeparture.wall(Date().addingTimeInterval(3 * 86_400), in: .gmt).prefix(11) + "08:00")
+        let src = Planner(), (_, m) = try opened(inputs([diner], ["departure_at": .string(morning), "departure_local": .string(morning)]))
+        XCTAssertTrue(m.upToDate)
+        src.zone = far.identifier
+        await m.lookUpStartZone(source: src)
+        XCTAssertEqual(m.departure.at, TripDeparture.moment(morning, in: far))
+        XCTAssertTrue(m.upToDate, "nobody changed it")
+        XCTAssertEqual(fields(m.savedInputs())["departure_local"], .string(morning))
+        XCTAssertEqual(fields(m.savedInputs())["departure_tz"], .string(far.identifier))
+        m.pickDeparture(m.departure.at.addingTimeInterval(3600))
+        await m.lookUpStartZone(source: src)
+        XCTAssertFalse(m.upToDate, "now the person did")
+        // The zone comes in while a stop is planned.
+        let (_, busy) = try opened(inputs([diner], ["departure_at": .string(morning), "departure_local": .string(morning)]))
+        src.during = { await busy.lookUpStartZone(source: src) }
+        await busy.replanKeepingStops(source: src)
+        XCTAssertEqual(busy.departure.zone, far)
+        XCTAssertTrue(busy.upToDate)
+    }
+
     func testAfterASaveTheTripStartsAfresh() async throws {
         let src = Planner(), list = SavedTripsModel(), saves = SlowSaves(), (_, m) = try opened(inputs([diner, lake]))
         await m.removeVia(at: 0, source: src)
@@ -248,6 +331,9 @@ final class SavedStopsTests: XCTestCase {
         XCTAssertEqual(names(saves.put.last?.body.inputs), ["Lake"])
         XCTAssertEqual(m.shown.inputs?.takenOut, [])
         XCTAssertEqual(m.shown.losses, [])
+        m.destination = place("Example Destination, exactly", 41.001, -95)
+        await m.plan(source: src)
+        XCTAssertEqual(m.shown.losses, ["Lake"], "of what is saved now")
     }
 
     func testStopsAndTheNightAreNotChangedAtTheSameTime() async throws {

@@ -163,8 +163,24 @@ final class SavedStopsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Back to one day"].firstMatch.waitForExistence(timeout: 20))
     }
 
+    /// What a trip was saved with and the form doesn't show is said on the plan, and the plan can be made without it.
+    private func walkSettings(_ appearance: String) {
+        let app = launched(appearance), said = app.staticTexts["Planned as saved: avoiding tolls."].firstMatch, without = app.buttons["Plan without the saved settings"].firstMatch
+        open("Long way to Spokane", in: app)
+        reach(said, in: app, "said on the plan")
+        reach(without, in: app, "the way out of it")
+        shot(app, "saved-settings-\(appearance)")
+        without.tap()
+        XCTAssertTrue(said.waitForNonExistence(timeout: 20))
+        XCTAssertFalse(without.exists)
+        open("Seattle to Spokane", in: app)
+        XCTAssertFalse(said.exists, "another trip has no such settings")
+    }
+
     override func setUp() { continueAfterFailure = true }
 
+    func testSavedSettingsAreSaidDark() { walkSettings("dark") }
+    func testSavedSettingsAreSaidLight() { walkSettings("light") }
     func testASavedTripKeepsItsStopsDark() { walk("dark") }
     func testASavedTripKeepsItsStopsLight() { walk("light") }
     func testAnUpdateAsksBeforeANightGoesDark() { walkNights("dark") }

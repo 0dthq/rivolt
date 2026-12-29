@@ -524,7 +524,7 @@ final class FixtureURLProtocol: URLProtocol {
     }
 
     /// Saved trips that keep what is saved (`-uitest-saved-stops`); the first one goes past a diner. With `-uitest-slow` a save and a night take a while,
-    /// and the long one goes past it too.
+    /// and the long one, which avoids tolls, goes past it too.
     private func savedStopsAnswer(_ method: String, _ c: [String]) -> (Int?, Data)? {
         func said(_ o: Any) -> (Int?, Data) { (200, (try? JSONSerialization.data(withJSONObject: o)) ?? Data()) }
         let slow = ProcessInfo.processInfo.arguments.contains("-uitest-slow")
@@ -534,7 +534,11 @@ final class FixtureURLProtocol: URLProtocol {
             var inputs = list[0]["inputs"] as? [String: Any] ?? [:]
             inputs["extra_stops"] = [["lat": 47.3, "lon": -120.0, "label": "Example Diner"] as [String: Any]]
             list[0]["inputs"] = inputs
-            if slow, let i = list.firstIndex(where: { $0["name"] as? String == "Long way to Spokane" }) { list[i]["inputs"] = inputs }
+            if let i = list.firstIndex(where: { $0["name"] as? String == "Long way to Spokane" }) {
+                var long = slow ? inputs : list[i]["inputs"] as? [String: Any] ?? [:]
+                long["route_preferences"] = ["avoid_tolls": true]
+                list[i]["inputs"] = long
+            }
             Self.savedTrips = list
         }
         guard var list = Self.savedTrips else { return nil }

@@ -237,6 +237,16 @@ struct TripPlanResult: View {
 
     @ViewBuilder
     private func content(_ route: TripRoute, plan: TripPlan) -> some View {
+        if let words = model.savedSettings {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(words).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                // With nights it would plan them away: back to one day comes first.
+                if !model.planned2Days, !state.isDemo {
+                    Button("Plan without the saved settings") { Task { await model.planWithoutSavedSettings(source: state.client) } }
+                        .themeText(.value, color: Theme.accent).frame(minHeight: 44).disabled(model.busy)
+                }
+            }
+        }
         if case .planned = model.night {
             LongDriveSection(model: model, metric: metric, showsMap: showsMap, onlyDay: onlyDay)
         } else {

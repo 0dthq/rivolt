@@ -102,6 +102,20 @@ enum SavedTripLogic {
                 if r.avoidTolls || r.avoidFerries || r.avoidHighways { avoid = r }
             }
         }
+
+        static let keys = ["drive_mode", "has_adapter", "route_preferences"]
+
+        /// "Planned as saved: avoiding tolls, Conserve drive mode.", for the plan they shaped; nil when they are the ordinary ones.
+        var words: String? {
+            var parts: [String] = []
+            if let avoid {
+                let roads = [avoid.avoidTolls ? "tolls" : nil, avoid.avoidFerries ? "ferries" : nil, avoid.avoidHighways ? "highways" : nil].compactMap { $0 }
+                parts.append("avoiding \(roads.formatted(.list(type: .and)))")
+            }
+            if let driveMode, driveMode != "EVERYDAY", let title = PlannerDefaultsForm.driveModes.first(where: { $0.value == driveMode })?.title { parts.append("\(title) drive mode") }
+            if hasAdapter == true { parts.append("with a Tesla NACS adapter") }
+            return parts.isEmpty ? nil : "Planned as saved: \(parts.joined(separator: ", "))."
+        }
     }
 
     /// How the truck spends a night: this app's own values, or those saved for that place.
@@ -215,19 +229,19 @@ enum SavedTripLogic {
         return plan?.raw
     }
 
-    /// What `saved` has that would be gone with `inputs` and `plan` written over it, by name: its stops, its nights, and how a night was set. A stop
-    /// that was moved keeps its name and is not gone; one the person took out (`takenOut`) needs no question.
-    static func losses(_ saved: SavedTrip, inputs: JSONValue?, plan: JSONValue?, takenOut: [PlanVia] = []) -> [String] {
+    /// What `saved` has that would be gone with `inputs` and `plan` written over it, by name: its stops, its nights, and how a night was set.
+    /// `settled`: the saved stops (`PlanVia.savedAt`) that are still there, moved or not, or that the person took out. Never told by name: every pin
+    /// dropped on the map has the same one.
+    static func losses(_ saved: SavedTrip, inputs: JSONValue?, plan: JSONValue?, settled: Set<Int> = []) -> [String] {
         struct Place { var name: String; var lat: Double; var lon: Double }
-        func read(_ inputs: JSONValue?, _ plan: JSONValue?) -> (inputs: [String: JSONValue], stops: [Place], nights: [Place], days: Int) {
-            guard case .object(let o)? = inputs else { return ([:], [], [], 0) }
-            var flags: [JSONValue] = [], stops: [Place] = [], nights: [Place] = [], days = 0
+        func read(_ inputs: JSONValue?, _ plan: JSONValue?) -> (inputs: [String: JSONValue], nights: [Place], days: Int) {
+            guard case .object(let o)? = inputs else { return ([:], [], 0) }
+            var flags: [JSONValue] = [], nights: [Place] = [], days = 0
             if case .array(let f)? = o["overnight_flags"] { flags = f }
             if case .array(let all)? = o["extra_stops"] {
                 for (i, s) in all.enumerated() {
-                    guard let p = place(s) else { continue }
-                    let at = Place(name: p.name, lat: p.latitude, lon: p.longitude)
-                    if flags.indices.contains(i), flags[i] == .bool(true) { nights.append(at) } else { stops.append(at) }
+                    guard flags.indices.contains(i), flags[i] == .bool(true), let p = place(s) else { continue }
+                    nights.append(Place(name: p.name, lat: p.latitude, lon: p.longitude))
                 }
             }
             if let trip = plan?.decoded(TripMultiday.self) {
@@ -239,9 +253,9 @@ enum SavedTripLogic {
                     }
                 }
             }
-            return (o, stops, nights, days)
+            return (o, nights, days)
         }
-        /// Those of `had` with no match of their own in `has`.
+        /// Those of `had` with no match of their own in `has`: by name only where a night's place isn't known.
         func gone(_ had: [Place], _ has: [Place]) -> [Place] {
             var left = has
             let away = had.filter { p in
@@ -250,7 +264,7 @@ enum SavedTripLogic {
                 return false
             }
             return away.filter { p in
-                guard let i = left.firstIndex(where: { $0.name == p.name }) else { return true }
+                guard let i = left.firstIndex(where: { $0.name == p.name && (p.lat.isNaN || $0.lat.isNaN) }) else { return true }
                 left.remove(at: i)
                 return false
             }
@@ -264,7 +278,7 @@ enum SavedTripLogic {
             guard let a = night(p, had.inputs), let b = slept.first(where: { $0.name == p.name }).flatMap({ night($0, has.inputs) }) else { continue }
             if (a.until, a.maxSoc, a.hookup) != (b.until, b.maxSoc, b.hookup) { out.append("the settings of the night at \(p.name)\(a.words)") }
         }
-        return out + gone(gone(had.stops, has.stops), takenOut.map { Place(name: $0.name, lat: $0.lat, lon: $0.lon) }).map(\.name)
+        return out + vias(had.inputs).filter { v in !settled.contains { $0 == v.savedAt } }.map(\.name)
     }
 
     /// The question before a saved trip is written over with something of it gone.
@@ -306,13 +320,25 @@ enum SavedTripLogic {
     }
 
     /// The saved stops that are not a night.
-    private static func vias(_ inputs: [String: JSONValue]) -> [PlanVia] {
+    static func vias(_ inputs: [String: JSONValue]) -> [PlanVia] {
         guard case .array(let stops)? = inputs["extra_stops"] else { return [] }
         var flags: [JSONValue] = []
         if case .array(let f)? = inputs["overnight_flags"] { flags = f }
         return stops.enumerated().compactMap { i, s in
             if flags.indices.contains(i), flags[i] == .bool(true) { return nil }
-            return place(s).map { PlanVia(lat: $0.latitude, lon: $0.longitude, name: $0.name) }
+            return place(s).map { PlanVia(lat: $0.latitude, lon: $0.longitude, name: $0.name, savedAt: i) }
+        }
+    }
+
+    /// `vias` with each told which stop of `saved` it is, by where it is.
+    static func numbered(_ vias: [PlanVia], in saved: SavedTrip?) -> [PlanVia] {
+        guard case .object(let inputs)? = saved?.inputs else { return vias.map { var v = $0; v.savedAt = nil; return v } }
+        var left = Self.vias(inputs)
+        return vias.map { v in
+            var v = v
+            let i = left.firstIndex { abs($0.lat - v.lat) < 1e-6 && abs($0.lon - v.lon) < 1e-6 }
+            v.savedAt = i.flatMap { left.remove(at: $0).savedAt }
+            return v
         }
     }
 

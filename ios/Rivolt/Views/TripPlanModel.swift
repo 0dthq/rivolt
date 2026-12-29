@@ -185,18 +185,19 @@ final class TripPlanModel {
 
     /// Adds a charger picked on the map as a stop on the route, and plans again. The route on screen stays until the new one comes.
     func addVia(_ c: AlongCharger, source: some TripSource) async {
-        let v = PlanVia(lat: c.lat, lon: c.lon, name: c.name ?? "Fast charger", entityID: nil)
+        var v = PlanVia(lat: c.lat, lon: c.lon, name: c.name ?? "Fast charger", entityID: nil)
         guard !vias.contains(where: { $0.id == v.id }) else { return }
         closeCallout()
         var next = vias
+        // A saved stop put back is that one again: if it goes another way later, that is asked about.
+        v.savedAt = SavedTripLogic.numbered([v], in: shown.saved).first?.savedAt.flatMap { i in vias.contains { $0.savedAt == i } ? nil : i }
         // In an order of its own, a new stop goes where the way is shortest.
         var i: Int?
         if let t = shown.inputs, t.customOrder, let start = t.start {
             i = TripPlanLogic.nightIndex(vias, origin: (start.lat, start.lon), stay: (v.lat, v.lon), destination: (t.end.lat, t.end.lon))
         }
         next.insert(v, at: i ?? vias.count)
-        // One put back is there again: if it goes another way later, that is asked about.
-        await replan(adding: next, takenOut: shown.inputs?.takenOut.filter { $0.id != v.id && $0.name != v.name }, source: source)
+        await replan(adding: next, takenOut: v.savedAt.flatMap { shown.inputs?.takenOut.subtracting([$0]) }, source: source)
     }
 
     /// Plans the same trip again with the same stops (after a setting the planner reads changed, such as the preferred networks).
@@ -208,8 +209,8 @@ final class TripPlanModel {
     func removeVia(at i: Int, source: some TripSource) async {
         guard vias.indices.contains(i) else { return }
         var next = vias
-        let out = next.remove(at: i)
-        await replan(adding: next, takenOut: (shown.inputs?.takenOut ?? []) + [out], source: source)
+        let out = next.remove(at: i).savedAt
+        await replan(adding: next, takenOut: out.flatMap { shown.inputs?.takenOut.union([$0]) }, source: source)
     }
 
     /// Moves one of the person's stops a place earlier (-1) or later (1) in the order the route visits them, and plans again.
@@ -218,18 +219,33 @@ final class TripPlanModel {
         await replan(adding: next, keepOrder: true, source: source)
     }
 
+    /// What the trip was saved with and the form doesn't show, for the plan on screen (`SavedTripLogic.Settings.words`).
+    var savedSettings: String? { shown.inputs.flatMap { SavedTripLogic.Settings($0.kept).words } }
+
+    /// Plans the same trip again without them.
+    func planWithoutSavedSettings(source: some TripSource) async {
+        guard var kept = shown.inputs?.kept else { return }
+        for k in SavedTripLogic.Settings.keys { kept[k] = nil }
+        await replan(adding: vias, kept: kept, asked: .settings, source: source)
+    }
+
     /// The planner is at work on this trip's stops or its night: neither can be changed until it answers.
     var busy: Bool { updating || nightStep == .planning }
 
+    /// What a re-plan is for, as its failure says it.
+    private enum Change { case stop, oneDay, settings }
+
     /// Plans the same trip with another set of stops, keeping the plan on screen until the answer is in; if it cannot be planned, the plan and
     /// the stops stay as they were and the problem is said.
-    private func replan(adding stops: [PlanVia], takenOut: [PlanVia]? = nil, keepOrder: Bool = false, toOneDay: Bool = false, source: some TripSource) async {
+    private func replan(adding stops: [PlanVia], takenOut: Set<Int>? = nil, kept: [String: JSONValue]? = nil, keepOrder: Bool = false, asked change: Change = .stop,
+                        source: some TripSource) async {
         guard var next = shown.inputs, let start = next.start, !busy, plan != nil else { return }
         updateProblem = nil
         let asked = turn, before = next.departure
         next.customOrder = keepOrder || next.customOrder
         next.vias = next.customOrder ? stops : TripPlanLogic.orderedVias(stops, along: roadLine)
         if let takenOut { next.takenOut = takenOut }
+        if let kept { next.kept = kept }
         // Planned from now: a departure that has passed is not this plan's.
         if let d = before, d.at <= Date() { next.departure = nil }
         pending = (asked, next.vias)
@@ -241,18 +257,24 @@ final class TripPlanModel {
         do {
             let answer = try await TripPlanLogic.retryOnceAfterReconnect { try await source.planTrip(body) }
             guard asked == turn else { return }
-            guard answer.best != nil else { updateProblem = "The planner found no route \(toOneDay ? "in one day" : "with that stop"). The route is unchanged."; return }
+            guard answer.best != nil else { 
+                let how = switch change { case .stop: "with that stop"; case .oneDay: "in one day"; case .settings: "without the saved settings" }
+                updateProblem = "The planner found no route \(how). The route is unchanged."
+                return
+            }
             turn += 1 // stays looked for along the route before are not for this one
             shown.inputs = next
             shown.answer = .init(plan: answer)
             nightStep = .none
             leaveNowIfPassed(before)
+            readOnStartClock()
             roadLine = []
             dropped = nil
             clearPreview()
         } catch {
             if Task.isCancelled || asked != turn { return }
-            updateProblem = "\(toOneDay ? "One day" : "That stop") couldn't be planned: \(TripPlanLogic.failure(error)) The route is unchanged."
+            let what = switch change { case .stop: "That stop"; case .oneDay: "One day"; case .settings: "The trip without the saved settings" }
+            updateProblem = "\(what) couldn't be planned: \(TripPlanLogic.failure(error)) The route is unchanged."
         }
     }
 
@@ -295,6 +317,16 @@ final class TripPlanModel {
         if found == nil, zoneFor == startID, departure.zone != nil { return }
         departure = departure.on(found)
         zoneFor = startID
+        readOnStartClock()
+    }
+
+    /// The start's zone got known for the form after the trip on screen was opened or planned. When the form still has that trip's departure, the
+    /// trip's is on the same clock: nobody changed it.
+    private func readOnStartClock() {
+        guard let t = shown.inputs, let d = t.departure, d.zone == nil, let zone = departure.zone, departure == d.on(zone),
+              origin?.latitude == t.origin?.latitude, origin?.longitude == t.origin?.longitude else { return }
+        shown.inputs?.departure = departure
+        shown.inputs?.leaving = departure.at
     }
 
     /// A plan came back and names its start's zone: the departure it was made for is on that clock, read there as the server did, and so is the
@@ -394,7 +426,7 @@ final class TripPlanModel {
     func confirmMove(source: some TripSource) async {
         guard let m = moving, let to = moveTo, vias.indices.contains(movingAt) else { cancelMove(); return }
         var next = vias
-        next[movingAt] = PlanVia(lat: to.lat, lon: to.lon, name: m.name, entityID: nil)
+        next[movingAt] = PlanVia(lat: to.lat, lon: to.lon, name: m.name, entityID: nil, savedAt: m.savedAt)
         moving = nil
         moveTo = nil
         await replan(adding: next, source: source)
@@ -686,7 +718,7 @@ final class TripPlanModel {
         let from = startID
         var next = TripInputs(origin: origin, destination: destination, soc: useTruckCharge ? nil : startingSoc, target: arrivalTarget, departure: tapped,
                               takenOut: shown.inputs?.takenOut ?? [], kept: shown.inputs?.kept ?? [:])
-        if let stops { next.vias = stops; next.takenOut += without } else if let before = shown.inputs, before.end == next.end {
+        if let stops { next.vias = stops; next.takenOut.formUnion(without.compactMap(\.savedAt)) } else if let before = shown.inputs, before.end == next.end {
             next.vias = before.vias
             next.customOrder = before.customOrder
         }
@@ -799,6 +831,7 @@ final class TripPlanModel {
             shown.answer?.night = .init(stay: stay, days: result)
             shown.answer?.asSaved = false
             leaveNowIfPassed(before)
+            readOnStartClock()
             nightStep = .none
         } catch {
             guard asked == turn else { return }
@@ -812,7 +845,7 @@ final class TripPlanModel {
     func clearNight(source: some TripSource) async {
         focusedStop = nil
         if shown.answer?.planIsFirstDay == true {
-            await replan(adding: vias, toOneDay: true, source: source)
+            await replan(adding: vias, asked: .oneDay, source: source)
             return
         }
         nightStep = .none
@@ -855,6 +888,8 @@ final class TripPlanModel {
     func saved(_ trip: SavedTrip, for id: UUID) {
         guard shown.id == id else { return }
         shown.saved = trip
+        let stops = SavedTripLogic.numbered(vias, in: trip)
+        shown.inputs?.vias = stops
         shown.inputs?.takenOut = []
     }
 

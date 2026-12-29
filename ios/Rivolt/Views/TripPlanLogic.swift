@@ -532,6 +532,8 @@ struct PlanVia: Equatable, Identifiable {
     var lon: Double
     var name: String
     var entityID: String?
+    /// Which stop of the saved trip it is (its place in `extra_stops`), also after it was moved; nil for one the trip isn't saved with.
+    var savedAt: Int?
     var id: String { "\(lat),\(lon)" }
 }
 
