@@ -1,3 +1,4 @@
+import type { StartCharge } from "./startCharge";
 import "../styles/next-plan.css";
 import { useId, useState, type ReactNode } from "react";
 import { useDesignPreview } from "../lib/config";
@@ -36,6 +37,9 @@ export function RouteBar({
     value: string;
     // The vehicle's live SoC, shown when value is empty (null: unknown).
     live: number | null;
+    // The charge limit set in the truck (null: unknown), and what is assumed while nothing is chosen.
+    limit?: number | null;
+    auto?: StartCharge | null;
     onChange: (v: string) => void;
   };
   // The disclosure body: via stops, overnight limits, target SoC, drive mode,
@@ -50,9 +54,19 @@ export function RouteBar({
   const v2 = useDesignPreview("plan_v2");
   const [open, setOpen] = useState(false);
   const moreId = useId();
-  const typed = soc.value.trim() !== "" ? Number(soc.value) : null;
-  const shown = typed != null && Number.isFinite(typed) ? typed : soc.live;
-  const live = typed == null || !Number.isFinite(typed);
+  const typed = soc.value.trim() !== "" && Number.isFinite(Number(soc.value)) ? Number(soc.value) : null;
+  const shown = typed ?? soc.auto?.soc ?? soc.live;
+  // The slider's figure is the truck's own only while nothing else is chosen or assumed.
+  const live = typed == null && (soc.auto == null || soc.auto.is === "now");
+  const now = soc.live == null ? null : Math.round(soc.live);
+  const limit = soc.limit ?? null;
+  const choices = [
+    now == null ? null : { key: "now", label: `Now ${now}%`, value: now },
+    limit == null ? null : { key: "limit", label: `Charge limit ${limit}%`, value: limit },
+    now == null && limit == null ? null : { key: "full", label: "100%", value: 100 },
+  ].filter((c) => c != null);
+  // One button at a time, also when two stand for the same charge.
+  const pressed = typed == null ? soc.auto?.is || undefined : choices.find((c) => c.value === typed)?.key;
   // No truck: there is no live charge to fall back on (and the server needs a charge to plan), so the slider says to set one, with no "Use live".
   return (
     <>
@@ -69,14 +83,23 @@ export function RouteBar({
         <div data-plan-soc-head>
           <span id={`${moreId}-soc`}>Charge at start</span>
           <output aria-live="polite" htmlFor={`${moreId}-soc-range`}>
-            {shown == null ? "set a charge" : `${Math.round(shown)}%${live ? " (live)" : ""}`}
+            {shown == null ? "set a charge" : `${Math.round(shown)}%`}
           </output>
-          {!live && (
+          {typed != null && soc.live == null && (
             <button type="button" data-plan-soc-reset onClick={() => soc.onChange("")}>
-              {soc.live == null ? "Clear" : "Use live"}
+              Clear
             </button>
           )}
         </div>
+        {choices.length > 0 && (
+          <div data-plan-soc-choices role="group" aria-label="Charge at start" className="mb-1 mt-1.5 flex flex-wrap gap-1.5">
+            {choices.map((c) => (
+              <button key={c.key} type="button" data-plan-chip aria-pressed={pressed === c.key} onClick={() => soc.onChange(String(c.value))}>
+                {c.label}
+              </button>
+            ))}
+          </div>
+        )}
         <input
           id={`${moreId}-soc-range`}
           type="range"
@@ -91,6 +114,7 @@ export function RouteBar({
           className="ui-range"
           style={{ "--fill": `${Math.max(0, Math.min(100, (((shown ?? 5) - 5) / 95) * 100))}%` } as React.CSSProperties}
         />
+        {typed == null && soc.auto?.line && <p data-plan-soc-assumed className="mt-1 text-xs text-neutral-400">{soc.auto.line}</p>}
       </div>
       <div data-plan-more data-open={open ? "true" : undefined}>
         <button

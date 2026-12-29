@@ -64,7 +64,7 @@ import { notReached } from "../plan/corrected";
 const SearchNearContext = createContext<{ lat: number; lon: number } | null>(null);
 
 export default function TripPlanPage() {
-  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, emptyOrigin, homeUnset, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, saveIsOfOpenTrip, earlierVersions, unsavedChanges, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
+  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, startSoc, autoStart, chargeLimit, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, emptyOrigin, homeUnset, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, saveIsOfOpenTrip, earlierVersions, unsavedChanges, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
   const [planTab, setPlanTab] = usePlanTab();
   // A free account for which all trip planning is Pro: the Planner tab says so in place of the form (Saved still lists and deletes its trips).
   const plannerGated = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 }).data?.planner_pro_only === true;
@@ -419,6 +419,8 @@ export default function TripPlanPage() {
               soc={{
                 value: startingSoc,
                 live: typeof stateQuery.data?.battery_level_pct === "number" ? stateQuery.data.battery_level_pct : null,
+                limit: chargeLimit,
+                auto: autoStart,
                 onChange: setStartingSoc,
               }}
               moreCount={moreCount}
@@ -660,9 +662,7 @@ export default function TripPlanPage() {
                 if (!origin || !destination) return null;
                 const target = targetSoc.trim() === "" ? undefined : Number(targetSoc);
                 const vid = firstVehicle?.rivian_vehicle_id;
-                const liveSoc = stateQuery.data?.battery_level_pct;
-                const manualSoc = startingSoc.trim() !== "" ? Number(startingSoc) : undefined;
-                const soc = manualSoc ?? (typeof liveSoc === "number" && liveSoc > 0 ? liveSoc : undefined);
+                const soc = startSoc;
                 try {
                   const hypo = await backend.planTrip({
                     vehicle_id: vid,

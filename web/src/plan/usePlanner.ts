@@ -17,7 +17,8 @@ import type { ReplanAnswer } from "./ReplanFromHere";
 import { chargingStopCount, stopsBucket } from "./waypoints";
 import { orNoTruck } from "./noTruck";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
-import { askPlaceName } from "./places";
+import { askPlaceName, atHome } from "./places";
+import { assumedStart, usualHomeKw } from "./startCharge";
 import { DriveMode, changedTrip, incompletePlan, inputsToStore, type FormFields, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, writeLastTrip } from "./plannerHelpers";
 
 // Not a form's trip: see madeForRef.
@@ -162,6 +163,27 @@ export function usePlanner() {
     staleTime: 60 * 1000,
   });
   const favorites = favoritesQuery.data ?? [];
+  // The charge a plan starts with when the person hasn't chosen one (startCharge.ts).
+  const liveSoc = typeof stateQuery.data?.battery_level_pct === "number" && stateQuery.data.battery_level_pct > 0 ? stateQuery.data.battery_level_pct : null;
+  const limitPct = stateQuery.data?.charge_target_pct;
+  const chargeLimit = typeof limitPct === "number" && limitPct > 0 && limitPct <= 100 ? Math.round(limitPct) : null;
+  const hoursUntil = leaves ? (Date.parse(leaves.at) - Date.now()) / 3_600_000 : 0;
+  const fromHome = !!currentPosition && !!origin && atHome(currentPosition, home) && atHome(origin, home);
+  const homeChargesQuery = useQuery({
+    queryKey: ["charges", "planStart"],
+    queryFn: () => backend.charges(100),
+    enabled: fromHome && hoursUntil > 0 && !demo,
+    staleTime: 5 * 60_000,
+  });
+  const autoStart = assumedStart({
+    live: liveSoc,
+    limit: chargeLimit,
+    atHome: fromHome,
+    hoursUntil,
+    homeKw: usualHomeKw(homeChargesQuery.data ?? []),
+    packKwh: firstVehicle?.pack_kwh ?? null,
+  });
+  const startSoc = startingSoc.trim() !== "" ? Number(startingSoc) : autoStart?.soc;
   const favoritesMutation = useMutation({
     mutationFn: (list: PlannerFavorite[]) => backend.plannerFavoritesPut(list),
     onSuccess: (data) => {
@@ -390,9 +412,7 @@ export function usePlanner() {
       const from: PlannedTrip = { places: [origin, ...extraStops, destination], target: targetSoc, avoidAdapter: !hasAdapter, prefs: routePrefsWire(routePrefs) };
       const target = targetSoc.trim() === "" ? undefined : Number(targetSoc);
       const vid = firstVehicle?.rivian_vehicle_id;
-      const liveSoc = stateQuery.data?.battery_level_pct;
-      const manualSoc = startingSoc.trim() !== "" ? Number(startingSoc) : undefined;
-      const soc = manualSoc ?? (typeof liveSoc === "number" && liveSoc > 0 ? liveSoc : undefined);
+      const soc = startSoc;
       return retryOnceAfterReconnect(() => orNoTruck(qc, () => backend.planTrip({
         vehicle_id: vid,
         starting_soc: soc,
@@ -467,9 +487,7 @@ export function usePlanner() {
   // re-plans are built on it, and the clock time of this start must not overrule their own.
   const buildMultidayRequest = (): TripPlanMultidayRequest | null => {
     if (!origin || !destination) return null;
-    const liveSoc = stateQuery.data?.battery_level_pct;
-    const manualSoc = startingSoc.trim() !== "" ? Number(startingSoc) : undefined;
-    const soc = manualSoc ?? (typeof liveSoc === "number" && liveSoc > 0 ? liveSoc : undefined);
+    const soc = startSoc;
     const target = targetSoc.trim() === "" ? undefined : Number(targetSoc);
     const vid = firstVehicle?.rivian_vehicle_id;
     return {
@@ -623,7 +641,8 @@ export function usePlanner() {
             return { lat: st.lat, lon: st.lon, until: o.until, l2_kw: o.l2Kw, max_soc_pct: o.maxSocPct, ...(o.hookup ? { hookup: o.hookup } : {}), ...(o.campground ? { campground: true } : {}) };
           }),
         targetSoc,
-        startingSoc,
+        // A saved trip keeps the charge it was planned with, also an assumed one.
+        startingSoc: startingSoc.trim() === "" && autoStart && autoStart.is !== "now" ? String(autoStart.soc) : startingSoc,
         driveMode,
         hasAdapter,
         departureAt,
@@ -821,7 +840,7 @@ export function usePlanner() {
       origin: ends.origin.label,
       destination: ends.destination.label,
       drive_mode: driveMode || undefined,
-      starting_soc: (startingSoc.trim() !== "" ? Number(startingSoc) : undefined) ?? sd?.battery_level_pct,
+      starting_soc: startSoc ?? sd?.battery_level_pct,
       has_adapter: hasAdapter,
       tire_fl_bar: typeof sd?.tire_pressure_fl_bar === "number" && sd.tire_pressure_fl_bar > 0 ? sd.tire_pressure_fl_bar : undefined,
       tire_fr_bar: typeof sd?.tire_pressure_fr_bar === "number" && sd.tire_pressure_fr_bar > 0 ? sd.tire_pressure_fr_bar : undefined,
@@ -878,6 +897,9 @@ export function usePlanner() {
     plannedTargetRef,
     startingSoc,
     setStartingSoc,
+    startSoc,
+    autoStart,
+    chargeLimit,
     driveMode,
     setDriveMode,
     hasAdapter,
