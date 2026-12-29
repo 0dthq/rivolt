@@ -1,11 +1,13 @@
 import SwiftUI
 
-/// "Send to truck" for the one-day plan on screen; each day of a longer trip has its own (`MultidaySections`).
+/// "Send to truck" for the one-day plan on screen; each day of a longer trip has its own (`MultidaySections`). Why neither can go is said here once.
 struct SendTripSection: View {
     let model: TripPlanModel
 
     var body: some View {
-        if let trip = model.tripToSend() { ThemeSection(title: "Your truck") { SendTripButton(model: model, trip: trip) } }
+        if let trip = model.tripToSend() { ThemeSection(title: "Your truck") { SendTripButton(model: model, trip: trip).id(trip) } } else if let why = model.cantSend {
+            ThemeSection(title: "Your truck") { Text(why).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true) }
+        }
     }
 }
 

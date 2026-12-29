@@ -229,10 +229,17 @@ final class TripPlanModel {
 
     /// The Trip planner settings as the person has them now; nil: not read (never in the demo).
     private var settingsNow: PlannerPrefs?
+    /// They were asked for and couldn't be read.
+    private var settingsUnread = false
 
     /// Read again each time the planner is shown and when Settings closes over it: they may have been changed meanwhile.
     func readSettingsNow(source: some PlannerPrefsSource) async {
-        if let now = try? await source.plannerPrefs() { settingsNow = now }
+        do {
+            settingsNow = try await source.plannerPrefs()
+            settingsUnread = false
+        } catch {
+            settingsUnread = settingsNow == nil && !Task.isCancelled && !(error is CancellationError)
+        }
     }
 
     /// What the trip was saved with, the form doesn't show and the person has otherwise now, for the plan on screen (`SavedTripLogic.Settings.words`).
@@ -280,6 +287,7 @@ final class TripPlanModel {
             turn += 1 // stays looked for along the route before are not for this one
             shown.inputs = next
             shown.answer = .init(plan: answer)
+            sending.clear()
             nightStep = .none
             leaveNowIfPassed(before)
             readOnStartClock()
@@ -303,6 +311,14 @@ final class TripPlanModel {
     /// The truck as the person knows it.
     var truckName: String { [vehicleName, vehicleModel].compactMap { $0 }.first { !$0.isEmpty } ?? "your truck" }
 
+    /// Why a trip this account could send has no button; nil when it has one, or while that is still being read.
+    var cantSend: String? {
+        guard settingsUnread, plan != nil, plan?.simulated != true, let vehicleID, sending.allowedFor == vehicleID, needsAdapter, shown.made?.hasAdapter == nil else { return nil }
+        return SendTripLogic.adapterUnknown
+    }
+
+    private var needsAdapter: Bool { PlannerDefaultsForm.askAdapter(modelYears: [vehicleYear]) }
+
     /// The one-day plan on screen as it can go to the truck; nil when there is none, or this account may not send.
     func tripToSend() -> TripToSend? {
         guard !planned2Days, let made = shown.made, let plan, plan.simulated != true, let route = plan.best else { return nil }
@@ -317,7 +333,16 @@ final class TripPlanModel {
 
     private func sendable(_ stops: [TripToSend.Stop], _ made: PlannedTrip) -> TripToSend? {
         guard let vehicleID, sending.allowedFor == vehicleID else { return nil }
-        return SendTripLogic.trip(stops, from: made, hasAdapter: sending.hasAdapter, needsAdapter: PlannerDefaultsForm.askAdapter(modelYears: [vehicleYear]))
+        // Not known whether the person has one: no button, as it would go out as "none" (`cantSend`).
+        if needsAdapter, made.hasAdapter == nil, settingsNow == nil { return nil }
+        return SendTripLogic.trip(stops, from: made, hasAdapter: settingsNow?.hasAdapter, needsAdapter: needsAdapter)
+    }
+
+    /// Whether this account may send to the truck, and the settings a send goes with when they couldn't be read before.
+    func checkSending(source: some SendTripSource & PlannerPrefsSource) async {
+        guard let vehicleID else { return }
+        await sending.check(vehicleID: vehicleID, source: source)
+        if sending.allowedFor != nil, settingsNow == nil { await readSettingsNow(source: source) }
     }
 
     // MARK: Whose clock the departure is on
@@ -762,6 +787,7 @@ final class TripPlanModel {
         }
         shown.inputs = next
         shown.answer = nil
+        sending.clear()
         work = .planning
         nightStep = .none
         focusedStop = nil
@@ -903,6 +929,7 @@ final class TripPlanModel {
         cancelMove()
         closeCallout()
         updateProblem = nil
+        sending.clear()
         if plan?.raw != r.plan.raw { roadLine = []; along = .off } // the map does not report the same line twice
         let ahead = r.departure.flatMap { $0.at > Date() ? $0 : nil }
         shown = ShownTrip(
