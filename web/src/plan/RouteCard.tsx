@@ -342,7 +342,7 @@ export function RouteCard({
       const w = route.Waypoints[i];
       const at = (utc?: string) => (w.NotReached ? null : waypointMs(utc, timeShiftMs, true));
       return {
-        arriveMs: i === originIdx ? null : i === destIdx ? (w.NotReached ? null : arriveMs) : at(w.ArrivalTimeUTC),
+        arriveMs: i === originIdx ? null : i === destIdx ? (w.NotReached || !(w.ArrivalTimeUTC || origin?.DepartureTimeUTC) ? null : arriveMs) : at(w.ArrivalTimeUTC), // never a time counted from "now"
         leaveMs: i === destIdx ? null : at(w.DepartureTimeUTC),
         distanceM: w.DistanceFromOriginMeters,
         zone: i === originIdx ? zones?.depart : i === destIdx ? zones?.arrive : stopZone(w),

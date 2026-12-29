@@ -76,10 +76,12 @@ for (const v of VIEWERS) {
       await page.getByRole("button", { name: "Plan trip" }).click();
       const rows = page.locator("[data-plan-timeline] li");
       await expect(rows.first()).toContainText(`${v.start} depart`);
-      await expect(rows.nth(1)).toContainText(v.stop);
-      await expect(rows.last()).toContainText(`${v.end} arrive`);
+      const stop = page.locator("[data-plan-timeline] li[data-kind='stop']");
+      await expect(stop).toContainText(v.stop);
+      // The list names no zone at the end: it says where the clock changes.
+      await expect(rows.last()).toContainText(`${v.end.replace(" PST", "")} arrive`);
       await expect(page.locator("[data-plan-hero]")).toContainText(`Arrive${v.end}`);
-      await rows.nth(1).getByRole("button").first().click();
+      await stop.getByRole("button").first().click();
       await expect(page.locator("[data-plan-stop-detail]")).toContainText(`Leave${v.out}`);
       if (v.zone === "America/Los_Angeles") expect(await page.locator("[data-plan-contents]").innerText()).not.toMatch(/\d [AP]M [A-Z]{3}\b/);
       await page.context().close();
@@ -97,8 +99,8 @@ test("a saved trip with a hotel night reopens with each day on the clock of its 
   // The day's own itinerary says the same.
   const rows = days.nth(1).locator("[data-plan-timeline] li");
   await expect(rows.first()).toContainText("8:00 AM MST depart");
-  await expect(rows.nth(1)).toContainText("11:00 AM MST");
-  await expect(rows.last()).toContainText("3:40 PM PST arrive");
+  await expect(days.nth(1).locator("[data-plan-timeline] li[data-kind='stop']")).toContainText("11:00 AM MST");
+  await expect(rows.last()).toContainText("3:40 PM arrive");
   await page.context().close();
 });
 

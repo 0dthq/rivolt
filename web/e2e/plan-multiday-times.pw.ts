@@ -74,7 +74,7 @@ for (const v of [
     // 22:53 moved by the 7 minutes: 4:00 PM where the day ends, in the header, the night, the figures and the list.
     await expect(card).toContainText("arrive 4:00 PM MST or later at 14%");
     await expect(page.locator("[data-overnight-row]")).toContainText("Arrive 4:00 PM MST or later at 14%");
-    await expect(card.getByText("4:00 PM or later · 14%")).toBeVisible();
+    await expect(card.getByText("4:00 PM MST or later · 14%")).toBeVisible();
     await expect(card.locator("[data-plan-timeline] li").last()).toContainText("4:00 PM or later");
     // The stop is in New Mexico: the list says where the clock changes, then writes the stop's own times.
     await expect(card.locator("[data-zone-change]")).toHaveText("Mountain Time · clocks go back 1 hour");

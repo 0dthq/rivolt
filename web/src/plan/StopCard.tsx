@@ -26,7 +26,7 @@ type Waypoint = TripRoute["Waypoints"][number];
 function Stay({ arrive, leave }: { arrive: string; leave: string }) {
   if (!arrive && !leave) return null;
   return (
-    <span data-stay-times className="whitespace-nowrap">
+    <span data-stay-times className="min-[200px]:whitespace-nowrap">
       {arrive && <><span className="sr-only">arrive </span>{arrive}</>}
       {arrive && leave && <span aria-hidden="true"> → </span>}
       {leave && <><span className="sr-only">{arrive ? ", leave " : "leave "}</span>{leave}</>}
@@ -143,8 +143,8 @@ export function StopCard({
             )}
           </span>
           {(leg > 0 || (time && time.driveSec > 0 && !unreached)) && (
-            <span data-leg-drive className="pt-sub shrink-0 text-neutral-400">
-              {time && time.driveSec > 0 && !unreached && <>{formatDuration(time.driveSec)}{leg > 0 && " · "}</>}
+            <span data-leg-drive className="pt-sub shrink-0 whitespace-nowrap text-neutral-400">
+              {time && time.driveSec > 0 && !unreached && <span className="max-[200px]:hidden">{formatDuration(time.driveSec)}{leg > 0 && " · "}</span>}
               {leg > 0 && <>{distanceIn(leg, distanceUnit).toFixed(0)} <Unit>{distanceUnit}</Unit></>}
             </span>
           )}

@@ -41,10 +41,11 @@ export function changeLine(ms: number, from: string, to: string): string {
  * these places do not (one day of a longer trip).
  */
 export function stopTimes(places: TimedPlace[], startZone: string | undefined, manyClocks = false): StopTime[] {
-  const start = knownZone(startZone);
+  // A start whose zone is not known leaves on the viewer's clock, as long as some place names one.
+  const start = knownZone(startZone) ?? (places.some((p) => knownZone(p.zone)) ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined);
   const zones = places.map((p) => (start ? knownZone(p.zone) : undefined));
   const at = (i: number) => places[i].arriveMs ?? places[i].leaveMs;
-  const many = manyClocks || (!!start && places.some((_, i) => known(at(i)) && (!zones[i] || !sameClock(at(i)!, start, zones[i]))));
+  const many = manyClocks || (!!start && places.some((_, i) => known(at(i)) && (zones[i] ? !sameClock(at(i)!, start, zones[i]) : !!knownZone(startZone))));
   const date = (ms: number, zone: string | undefined) => wallOf(ms, zone).slice(0, 10);
   const leftAt = places[0]?.leaveMs;
   let dayShown = known(leftAt) ? date(leftAt, start) : ""; // the day the list is on

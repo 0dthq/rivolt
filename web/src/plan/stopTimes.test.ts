@@ -50,7 +50,13 @@ describe("stopTimes", () => {
     const [, b] = stopTimes([{ leaveMs: trip[0].leaveMs, zone: CENTRAL }, { arriveMs: trip[1].arriveMs }], CENTRAL);
     expect(b.arrive).toMatch(/CST/);
   });
-  it("with no start zone everything is on the viewer's clock, unnamed", () => {
-    expect(stopTimes(trip, undefined).every((r) => r.change === "")).toBe(true);
+  it("a start whose zone is not known is on the viewer's clock, and a later zone still changes it", () => {
+    const viewer = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const [a, b] = stopTimes([{ leaveMs: trip[0].leaveMs }, trip[1]], undefined);
+    expect(b.change).toBe(changeLine(trip[1].arriveMs!, viewer, MOUNTAIN));
+    expect(a.leave).not.toBe("");
+  });
+  it("with no zone at all everything is on the viewer's clock, unnamed", () => {
+    expect(stopTimes(trip.map((p) => ({ ...p, zone: undefined })), undefined).every((r) => r.change === "" && !/[A-Z]{3}$/.test(r.leave))).toBe(true);
   });
 });
