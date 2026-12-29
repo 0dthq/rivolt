@@ -60,7 +60,13 @@ const swap = async (page: Page) => {
     if (await button.isHidden()) await page.locator("[data-plan-edit]").click({ timeout: 1000 });
     await expect(button).toBeVisible({ timeout: 1000 });
   }).toPass({ timeout: 15000 });
-  await button.click();
+  // The press can miss as well while the page scrolls: pressed again only when the form still has the old way.
+  const way = page.locator("[data-plan-edit]");
+  const was = (await way.textContent())!;
+  await expect(async () => {
+    if ((await way.textContent()) === was) await button.click({ timeout: 1000 });
+    await expect(way).not.toHaveText(was, { timeout: 1000 });
+  }).toPass({ timeout: 15000 });
 };
 const plan = (page: Page) => page.getByRole("button", { name: /^(Plan (trip|\d+-day trip)|Update plan)$/ }).click();
 
