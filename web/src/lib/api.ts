@@ -3513,6 +3513,9 @@ export type TripShareLink = {
 // The create answer: the only place the token appears. path is "/s#<token>".
 export type TripShareCreated = TripShareLink & { token: string; path: string };
 
+// A time with no date: what the clock reads there ("10:40"), its zone's short name, and the day of the trip, counted from the first stop's.
+export type SharedClock = { time: string; zone: string; day: number };
+
 // A shared trip as the public page gets it (POST /api/public/trips/share). SI units; the start and end are generalised by the server.
 export type SharedTripStop = {
   kind: "charger" | "stop";
@@ -3520,8 +3523,8 @@ export type SharedTripStop = {
   lat: number;
   lon: number;
   at_m: number | null;
-  arrive_at?: string;
-  depart_at?: string;
+  arrive?: SharedClock;
+  depart?: SharedClock;
   arrive_soc: number;
   depart_soc: number;
   charge_s?: number;
@@ -3532,7 +3535,6 @@ export type SharedTrip = {
   version: number;
   title: string;
   planned_at: string;
-  depart_at?: string;
   tz?: string;
   start_soc: number;
   totals: { distance_m: number; drive_s: number; charge_s: number; arrival_soc: number };

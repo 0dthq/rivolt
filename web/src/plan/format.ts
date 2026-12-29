@@ -1,13 +1,32 @@
-// formatWaypointTime formats a UTC ISO string to local HH:MM, applying
-// an optional millisecond shift (user departure offset vs Rivian's "now").
+import type { TripRoute } from "../lib/api";
+import { plainClock, type Clock } from "./zones";
+
+type Waypoint = TripRoute["Waypoints"][number];
+
+// waypointMs is a planned UTC time with an optional millisecond shift (user departure offset vs Rivian's "now"), or null when there is none.
 // `round` rounds to the nearest minute (the new look): a 3:37:40 arrival then reads 3:38 PM,
 // matching "10:00 AM + 5 h 38 min" instead of truncating the seconds.
-export function formatWaypointTime(utcStr: string | undefined, shiftMs: number, round = false): string {
-  if (!utcStr) return "";
-  let ms = new Date(utcStr).getTime() + shiftMs;
-  if (round) ms = Math.round(ms / 60_000) * 60_000;
-  const d = new Date(ms);
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+export function waypointMs(utcStr: string | undefined, shiftMs: number, round = false): number | null {
+  if (!utcStr) return null;
+  const ms = new Date(utcStr).getTime() + shiftMs;
+  if (!Number.isFinite(ms)) return null;
+  return round ? Math.round(ms / 60_000) * 60_000 : ms;
+}
+
+// formatWaypointTime writes that time as HH:MM on the given clock (the browser's when none is given).
+export function formatWaypointTime(utcStr: string | undefined, shiftMs: number, round = false, clock: Clock = plainClock): string {
+  const ms = waypointMs(utcStr, shiftMs, round);
+  return ms == null ? "" : clock(ms);
+}
+
+// arrivalMs is when a route arrives: Rivian's own arrival time when present, else the departure plus the total trip time (Rivian sometimes
+// omits arrivalTimeUTC on the destination waypoint). Null when the route says neither.
+export function arrivalMs(route: Pick<TripRoute, "TotalTripDurationSec">, origin: Waypoint | undefined, dest: Waypoint | undefined, shiftMs: number, round = false): number | null {
+  const at = waypointMs(dest?.ArrivalTimeUTC, shiftMs, round);
+  if (at != null || !(route.TotalTripDurationSec > 0)) return at;
+  const left = origin?.DepartureTimeUTC ? new Date(origin.DepartureTimeUTC).getTime() : Date.now();
+  const ms = left + route.TotalTripDurationSec * 1000 + shiftMs;
+  return round ? Math.round(ms / 60_000) * 60_000 : ms;
 }
 
 // formatDuration turns a seconds count into "Hh Mm" / "Mm" suitable

@@ -170,6 +170,21 @@ func TestNextDepartureRules(t *testing.T) {
 	if want := time.Date(2026, 11, 1, 16, 0, 0, 0, time.UTC); !got.Equal(want) { // Sun 08:00 PST = 16:00Z
 		t.Errorf("across the DST change: %v, want %v", got, want)
 	}
+	// The stop's own zone wins over the request's, in the kind of time it has that morning.
+	den, _ := time.LoadLocation("America/Denver")
+	for _, c := range []struct {
+		name         string
+		arrive, want time.Time
+	}{
+		{"summer time", arrive, time.Date(2026, 10, 21, 14, 0, 0, 0, time.UTC)},                                                              // 08:00 MDT
+		{"the clocks go back that night", arr, time.Date(2026, 11, 1, 15, 0, 0, 0, time.UTC)},                                                // 08:00 MST
+		{"the clocks go forward that night", time.Date(2027, 3, 14, 1, 0, 0, 0, time.UTC), time.Date(2027, 3, 14, 14, 0, 0, 0, time.UTC)},    // 08:00 MDT
+		{"already the next day at the stop", time.Date(2026, 10, 21, 6, 30, 0, 0, time.UTC), time.Date(2026, 10, 21, 14, 0, 0, 0, time.UTC)}, // in at 00:30 MDT, still the 20th in California
+	} {
+		if got := nextDeparture(c.arrive, &Overnight{Until: "08:00", Loc: den}, nil, la); !got.Equal(c.want) {
+			t.Errorf("Denver stop, %s: %v, want %v", c.name, got, c.want)
+		}
+	}
 }
 
 func TestViasAreKeptAndOrdered(t *testing.T) {

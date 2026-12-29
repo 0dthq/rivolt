@@ -230,9 +230,11 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				return
 			}
 		}
-		// "until" times are read in the client's zone (an IANA name, what the
-		// browser reports). A missing or unrecognised zone falls back to UTC
-		// rather than failing the plan; the response says which was used.
+		// "until" times are read on the clock of the place the night is spent at
+		// (dayInputs); where that names no zone, in the client's zone (an IANA
+		// name, what the browser reports). A missing or unrecognised client zone
+		// falls back to UTC rather than failing the plan; the response says which
+		// was used.
 		loc, tzUsed := time.UTC, "UTC"
 		if req.TZ != "" {
 			if l, err := time.LoadLocation(req.TZ); err == nil {
@@ -474,7 +476,7 @@ func (req *tripPlanMultidayRequest) dayInputs() ([]tripmultiday.DayInput, error)
 					d := r.defaultKW
 					kw = &d
 				}
-				di.Overnight = &tripmultiday.Overnight{L2KW: kw, Until: o.Until, MaxSoCPct: o.MaxSoCPct, Name: o.Name, Hookup: o.Hookup, L2KWGiven: o.L2KW != nil}
+				di.Overnight = &tripmultiday.Overnight{L2KW: kw, Until: o.Until, MaxSoCPct: o.MaxSoCPct, Name: o.Name, Hookup: o.Hookup, L2KWGiven: o.L2KW != nil, Loc: zoneAt(di.End)}
 			}
 			out[i] = di
 		}
@@ -493,6 +495,19 @@ func (req *tripPlanMultidayRequest) dayInputs() ([]tripmultiday.DayInput, error)
 	}
 	out = append(out, tripmultiday.DayInput{End: req.Destination.waypoint()})
 	return out, nil
+}
+
+// zoneAt is the zone at a place, the one the day's end_tz names; nil when the place names none.
+func zoneAt(w tripmultiday.Waypoint) *time.Location {
+	name := zonelookup.For(w.Latitude, w.Longitude)
+	if name == "" {
+		return nil
+	}
+	l, err := time.LoadLocation(name)
+	if err != nil {
+		return nil
+	}
+	return l
 }
 
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }

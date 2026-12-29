@@ -28,6 +28,7 @@ export type ProblemsSince = {
 export type ServiceTracker = {
   fetched_at: string;
   account_email?: string; // the Rivian account that was read
+  account_role?: string; // that account's role on the truck, as Rivian names it ("primary-owner", "driver", ...)
   requests_state: PartState;
   requests: ServiceRequest[];
   visits_state: PartState;
