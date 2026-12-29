@@ -172,11 +172,23 @@ for (const days of [1, 3] as const) test(`Re-plan now on a saved trip, ${days ==
 
 // The page glides to the Plan button while it plans. A plan that comes during the glide, or before it began, still folds the form and ends with the
 // map under the top bar, and the page does not glide on.
-for (const days of [1, 3] as const) for (const when of ["at once", "during the glide"] as const) test(`Re-plan now, ${days === 1 ? "one day" : "by days"}: a plan that arrives ${when} ends folded, with the map under the top bar · @webkit`, async ({ page }) => {
+for (const days of [1, 3] as const) for (const when of ["at once", "as the glide begins", "during the glide"] as const) test(`Re-plan now, ${days === 1 ? "one day" : "by days"}: a plan that arrives ${when} ends folded, with the map under the top bar · @webkit`, async ({ page }) => {
   const net = await open(page, days, "opened from Saved");
   await page.setViewportSize({ width: 393, height: 659 }); // Safari with its bars: the Plan button is under the sheet, so the page has to glide
   await remember(page);
-  net.answer = when === "at once" ? "plan" : "wait";
+  net.answer = when === "during the glide" ? "wait" : "plan";
+  if (when === "as the glide begins") await page.evaluate(() => {
+    // The page has the answer already and gets it in the same moment the glide is asked for, before the first px of it.
+    const own = window.fetch.bind(window), glide = Element.prototype.scrollIntoView;
+    const begun = new Promise<void>((ok) => { Element.prototype.scrollIntoView = function (o) { glide.call(this, o); ok(); }; });
+    window.fetch = async (...a) => {
+      const r = await own(...a);
+      if (!/\/api\/trips\/plan(-multiday)?$/.test(r.url)) return r;
+      const text = await r.text();
+      await begun;
+      return new Response(text, { status: r.status, headers: r.headers });
+    };
+  });
   const from = await page.evaluate(() => window.scrollY);
   await page.getByRole("button", { name: "Re-plan now" }).evaluate((b) => (b as HTMLElement).click());
   if (when === "during the glide") {

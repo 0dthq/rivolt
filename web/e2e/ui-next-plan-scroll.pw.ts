@@ -84,6 +84,25 @@ for (const [what, height] of [["grows", "160px"], ["shrinks", "0px"]] as const) 
   await ctx.close();
 });
 
+// A slow phone: one long frame right after the plan, and the page grows in the frame after it.
+for (const ms of [150, 1200]) test(`@webkit phone: the page above the map grows after a frame of ${ms} ms, and the map still ends under the top bar`, async ({ browser }) => {
+  const { ctx, page, plan } = await openPlanner(browser);
+  await page.evaluate((ms) => {
+    const h = document.querySelector("main h1") as HTMLElement;
+    h.style.height = "60px";
+    window.addEventListener("plan-shown", () => { requestAnimationFrame(() => {
+      for (const from = performance.now(); performance.now() - from < ms;);
+      requestAnimationFrame(() => requestAnimationFrame(() => { h.style.height = "160px"; }));
+    }); });
+  }, ms);
+  await plan();
+  await page.waitForTimeout(1000);
+  const gap = await page.evaluate(() => Math.round(document.querySelector("[data-plan-area='map']")!.getBoundingClientRect().top - document.querySelector("header.sticky")!.getBoundingClientRect().bottom));
+  expect(gap).toBeGreaterThanOrEqual(6);
+  expect(gap).toBeLessThanOrEqual(10);
+  await ctx.close();
+});
+
 // A late scroll would surprise someone who is already reading.
 test("@webkit phone: what changes above the map later than a second after the plan does not scroll the page", async ({ browser }) => {
   const { ctx, page, plan } = await openPlanner(browser);
