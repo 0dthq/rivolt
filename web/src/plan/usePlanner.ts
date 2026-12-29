@@ -565,11 +565,11 @@ export function usePlanner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [extraStops, overnightFlags, replanNonce]);
 
-  // Plans what the form says now: by days when it has nights.
   // The same place at both ends is a round trip only with a stop between; planning without one says so.
   const needsStopNow = !!origin && !!destination && extraStops.length === 0 && haversineMeters(origin, destination) <= HOME_LABEL_RADIUS_M;
   const [askedForStop, setAskedForStop] = useState(false);
   if (askedForStop && !needsStopNow) setAskedForStop(false);
+  // Plans what the form says now: by days when it has nights.
   const planForm = (): Promise<TripPlan | TripPlanMultidayResponse> => {
     if (needsStopNow) {
       setAskedForStop(true);
@@ -665,7 +665,12 @@ export function usePlanner() {
         startZone: startZone ?? (md ? md.days[0]?.start_tz : plan?.start_tz),
         routePrefs,
       });
+      // The plan it was opened with goes back as it was stored.
+      const shown = md ?? plan;
+      const own = trip.plan && trip.plan.shown === shown ? trip.plan : null;
       const inputs = inputsToStore(trip.opened, fields, form);
+      // A new plan's start charge is stored also where nothing in the form changed: an opened trip that named none, planned again.
+      if (!own && shown && form.starting_soc) inputs.starting_soc = form.starting_soc;
       // A multi-day trip is saved as the planner answered: its days and totals, and the
       // request that produced them, so reopening shows it with no planner call.
       // The stored request leaves out the truck and its charge: a re-plan reads both live, and a
@@ -681,9 +686,6 @@ export function usePlanner() {
             ...(md.far_future ? { far_future: true } : {}),
           }
         : undefined;
-      const shown = md ?? plan;
-      // The plan it was opened with goes back as it was stored.
-      const own = trip.plan && trip.plan.shown === shown ? trip.plan : null;
       const body = {
         name: vars.name,
         inputs,
@@ -886,7 +888,12 @@ export function usePlanner() {
   const replanBase = () => (multidaySnapshot ? requestsRef.current.get(multidaySnapshot.response) : undefined) ?? buildMultidayRequest();
   const hasResult = !!(loadedSnapshot?.plan ?? planMutation.data ?? multiday);
   const departureZone = departureZoneName(departureAt, departureClock, startZone);
-  const routeSummary = formatRouteSummary({ ...routeBar, startingSoc: formSoc, departureZone });
+  // The line over a result names the charge that plan was made with, not what the form would assume now. An opened trip's plan says its own.
+  const shownPlan = loadedSnapshot?.plan ?? planMutation.data ?? multiday;
+  const openedPlan = !!shownPlan && (shownPlan === loadedSnapshot?.plan || shownPlan === multidaySnapshot?.response);
+  const departsAt = !shownPlan ? undefined : "days" in shownPlan ? shownPlan.days[0]?.departure_soc : shownPlan.Routes?.[0]?.Waypoints?.[0]?.DepartureSoC;
+  const lineSoc = !shownPlan ? formSoc : openedPlan && departsAt ? String(Math.round(departsAt)) : (madeSocRef.current.get(shownPlan) ?? formSoc);
+  const routeSummary = formatRouteSummary({ ...routeBar, startingSoc: lineSoc, departureZone });
   const resultKey = loadedSnapshot?.plan ?? planMutation.data ?? multiday ?? null;
   return {
     routeBar,
@@ -913,7 +920,7 @@ export function usePlanner() {
     startingSoc,
     setStartingSoc,
     startSoc,
-    formSoc,
+    lineSoc,
     autoStart,
     chargeLimit,
     driveMode,
