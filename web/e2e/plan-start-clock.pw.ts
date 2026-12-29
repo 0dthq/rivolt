@@ -15,7 +15,9 @@ const VEGAS = pt("Las Vegas Inn", 36.17, -115.14);
 const ZONES: Record<string, string> = { "-104.99": "America/Denver", "-87.63": "America/Chicago", "-115.14": "America/Los_Angeles" };
 
 type Saved = Record<string, unknown>;
-async function open(browser: Browser, inputs: Saved, { width = 393, scheme = "dark", keys = ["plan_v2"], zones = true, viewer = "America/Chicago", now = "2026-11-17T18:42:00Z" }: { width?: number; scheme?: "light" | "dark"; keys?: string[]; zones?: boolean | Promise<void>; viewer?: string; now?: string } = {}) {
+// A plan saved before plans named their start's zone.
+const OLDER_PLAN = { ...DEMO_PLAN, Routes: [{ ...DEMO_PLAN.Routes[0], Waypoints: DEMO_PLAN.Routes[0].Waypoints.map((w, i) => (i ? w : { ...w, DepartureTimeUTC: "2026-11-18T15:00:00Z" })) }] };
+async function open(browser: Browser, inputs: Saved, { width = 393, scheme = "dark", keys = ["plan_v2"], zones = true, viewer = "America/Chicago", now = "2026-11-17T18:42:00Z", savedPlan = false }: { width?: number; scheme?: "light" | "dark"; keys?: string[]; zones?: boolean | Promise<void>; viewer?: string; now?: string; savedPlan?: boolean } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: 852 }, colorScheme: scheme, timezoneId: viewer });
   const page = await ctx.newPage();
   const plans: Saved[] = [];
@@ -31,7 +33,7 @@ async function open(browser: Browser, inputs: Saved, { width = 393, scheme = "da
       saves.push(r.request().postDataJSON());
       return r.fulfill({ json: { id: "st-new", ...r.request().postDataJSON(), created_at: "2026-11-17T00:00:00Z", updated_at: "2026-11-17T00:00:00Z" } });
     }
-    return r.fulfill({ json: [{ id: "st-a", name: "Way back", created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z", inputs: { origin: DENVER, destination: CHICAGO, extra_stops: [], overnight_flags: [], departure_at: "", ...inputs } }] });
+    return r.fulfill({ json: [{ id: "st-a", name: "Way back", created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z", inputs: { origin: DENVER, destination: CHICAGO, extra_stops: [], overnight_flags: [], departure_at: "", ...inputs }, ...(savedPlan ? { plan: OLDER_PLAN } : {}) }] });
   });
   await page.route("**/api/trips/plan", (r) => {
     const req = r.request().postDataJSON() as Saved;
@@ -230,6 +232,13 @@ test("a trip of two days sends the start's clock and keeps the moment for a re-p
   const kept = (saves[0] as unknown as { plan: { request: Saved } }).plan.request;
   expect(kept.start_at).toBe("2026-11-18T15:00:00Z");
   expect(kept).not.toHaveProperty("start_local");
+  // Swapped, the plan on screen still names the trip it is for.
+  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByText("2-day trip: Denver → Chicago")).toHaveCount(1);
+  if (await page.getByRole("button", { name: /swap/i }).isHidden()) await page.locator("[data-plan-edit]").click();
+  await page.getByRole("button", { name: /swap/i }).click();
+  await expect(page.locator("[data-plan-edit]")).toContainText("Chicago → Denver");
+  await expect(page.getByText("2-day trip: Denver → Chicago")).toHaveCount(1);
   await page.context().close();
 });
 
@@ -251,3 +260,27 @@ test("another start picked after a plan works a time with no date out again: nev
   expect(plans[1].depart_at).toBe("2026-11-19T05:45:00.000Z"); // half past midnight in Chicago: 11:45 PM is tonight's
   await page.context().close();
 });
+
+const stops = (page: Page) => page.locator("[data-plan-timeline] li");
+for (const saved of [false, true]) {
+  test(`a ${saved ? "saved plan opened again" : "plan"} keeps its own names after a swap, until there is a new one · iphone`, async ({ browser }) => {
+    const { page, plans } = await open(browser, saved ? { departure_at: "2026-11-18T09:00" } : {}, { savedPlan: saved });
+    if (!saved) {
+      await page.getByRole("button", { name: "Tomorrow 8am" }).click();
+      await plan(page);
+    }
+    await expect(stops(page).first()).toContainText(saved ? /Denver.*09:00 AM depart/ : /Denver.*08:00 AM MST depart/);
+    await expect(stops(page).last()).toContainText("Chicago");
+    const before = await stops(page).first().textContent();
+    if (await page.getByRole("button", { name: /swap/i }).isHidden()) await page.locator("[data-plan-edit]").click();
+    await page.getByRole("button", { name: /swap/i }).click();
+    await expect(page.locator("[data-plan-edit]")).toContainText("Chicago → Denver"); // the form has the new way
+    await expect(stops(page).first()).toHaveText(before!);
+    await expect(stops(page).last()).toContainText("Chicago");
+    await plan(page);
+    await expect.poll(() => plans.length).toBe(saved ? 1 : 2);
+    await expect(stops(page).first()).toContainText(/Chicago.*AM depart/);
+    await expect(stops(page).last()).toContainText("Denver");
+    await page.context().close();
+  });
+}

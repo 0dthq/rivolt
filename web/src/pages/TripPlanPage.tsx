@@ -32,7 +32,7 @@ import { multiDayFirst, suggestedTripName, tripSubtitle, tripTag } from "../plan
 import { isAIOff, useAIConsent } from "../lib/aiConsent";
 import { SaveTripBar } from "../plan/SaveTripBar";
 import { SendToTruck } from "../plan/SendToTruck";
-import { dayPlaces, plannedTripOf, rememberPlanned, routesOfDays, tripStops, tripToSend, withBackupStop } from "../plan/sendTrip";
+import { dayPlaces, plannedEnds, plannedTripOf, rememberPlanned, routesOfDays, tripStops, tripToSend, withBackupStop } from "../plan/sendTrip";
 import { backupStart } from "../plan/replan";
 import { MultidayResult } from "../plan/MultidayResult";
 import { REPLAN_KEY, ReplanFromHere } from "../plan/ReplanFromHere";
@@ -519,6 +519,7 @@ export default function TripPlanPage() {
     const trip = tripToSend(backup && night ? withBackupStop(stops, night, { lat: backup.lat, lon: backup.lon, label: backup.name }) : stops, planned);
     return <SendToTruck key={JSON.stringify(trip)} vehicleID={firstVehicle.rivian_vehicle_id} vehicleName={firstVehicle.display_name || firstVehicle.model || "your truck"} trip={trip} planning={planning || replanning} />;
   };
+  const daysEnds = plannedEnds(multiday?.days[0]?.plan.Routes?.[0], { origin, destination });
   const shownPlan = loadedSnapshot?.plan ?? planMutation.data;
   const sendTripEl = !multiday ? sendEl(shownPlan?.Routes?.[0], shownPlan?.simulated) : null;
   // plan_v2: Save trip sits directly under the itinerary, inside the route card (and a phone's sheet); a multi-day plan has no single card, so it keeps it last.
@@ -556,8 +557,8 @@ export default function TripPlanPage() {
           )}
           <MultidayResult
             response={multiday}
-            originLabel={origin?.label ?? ""}
-            destLabel={destination?.label ?? ""}
+            originLabel={daysEnds.origin?.label ?? ""}
+            destLabel={daysEnds.destination?.label ?? ""}
             departureAt={leaves?.at}
             onAddOvernight={pickOvernightNow}
             stays={Object.fromEntries(extraStops.filter((_, i) => overnightFlags[i]).map((st) => [st.label, { hookup: optsFor(st).hookup, kw: optsFor(st).l2Kw, campground: optsFor(st).campground }]))}
@@ -576,6 +577,8 @@ export default function TripPlanPage() {
         const displayPlan = loadedSnapshot?.plan ?? planMutation.data;
         const displayAdvice = loadedSnapshot?.advice ?? adviceMutation.data;
         if (!displayPlan) return null;
+        const ends = plannedEnds(displayPlan.Routes?.[0], { origin, destination });
+        const planZone = displayPlan.start_tz ?? zoneOf(ends.origin);
         // The plan + advice shapes have evolved over releases; a
         // snapshot saved against an older schema can throw during
         // render. resetKey on activeTripId clears the boundary when
@@ -623,10 +626,10 @@ export default function TripPlanPage() {
             )}
             <TripPlanResult
               plan={displayPlan}
-              originLabel={origin?.label ?? ""}
-              destLabel={destination?.label ?? ""}
-              originPlace={origin?.place}
-              destPlace={destination?.place}
+              originLabel={ends.origin?.label ?? ""}
+              destLabel={ends.destination?.label ?? ""}
+              originPlace={ends.origin?.place}
+              destPlace={ends.destination?.place}
               advice={displayAdvice}
               adviceLoading={adviceMutation.isPending}
               onAnalyze={() => fireAdvice(displayPlan)}
@@ -779,11 +782,11 @@ export default function TripPlanPage() {
               hasAdapter={hasAdapter}
               // A From picked since then on another clock does not move the plan on screen: it leaves when it was planned to.
               departureAt={
-                displayPlan.depart_at && displayPlan.start_tz && startZone && startZone !== displayPlan.start_tz
+                displayPlan.depart_at && planZone && startZone && startZone !== planZone
                   ? displayPlan.depart_at
-                  : departureMoment(departureAt, departureClock, displayPlan.start_tz ?? startZone)
+                  : departureMoment(departureAt, departureClock, planZone)
               }
-              departZone={departureClock === "start" ? startZone : undefined}
+              departZone={departureClock === "start" ? planZone : undefined}
               adviceLast={v2}
               afterItinerary={saveInCard ? <>{saveBarEl}{sendTripEl}</> : undefined}
             />
