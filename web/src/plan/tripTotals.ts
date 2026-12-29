@@ -4,12 +4,12 @@ import type { DistanceUnit } from "../lib/preferences";
 
 // tripTotalsText is the plan_v2 one-line totals, the same words on the map's card and in the sheet's peek: "Day 2 · 228 mi · 1 charging stop · 4h 5m".
 // The time is the plan's total, written as the summary strip writes it (plan/format), so the three places never show a total in different forms.
-export function tripTotalsText(p: { day?: string; meters: number; stops: number; seconds: number; unit: DistanceUnit }): string {
+export function tripTotalsText(p: { day?: string; meters: number; stops: number; seconds: number; unit: DistanceUnit; longer?: boolean }): string {
   const parts: string[] = [];
   if (p.day) parts.push(p.day);
   if (p.meters > 0) parts.push(wholeDistance(p.meters, p.unit));
   if (p.stops > 0) parts.push(`${p.stops} charging stop${p.stops === 1 ? "" : "s"}`);
-  if (p.seconds > 0) parts.push(formatDuration(p.seconds));
+  if (p.seconds > 0) parts.push(`${formatDuration(p.seconds)}${p.longer ? " or more" : ""}`);
   return parts.join(" · ");
 }
 

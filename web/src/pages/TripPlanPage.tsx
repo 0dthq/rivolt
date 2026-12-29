@@ -47,6 +47,7 @@ import { useDesignPreview, useTripShare } from "../lib/config";
 import { CalendarIcon, ClockIcon, HomeIcon } from "../plan/lineIcons";
 import { proLimitOf, type ProLimit } from "../lib/proLimit";
 import { usePinnedBar } from "../lib/usePinnedBar";
+import { notReached } from "../plan/corrected";
 
 
 // Preset destinations come from the user's saved favorites
@@ -83,31 +84,20 @@ export default function TripPlanPage() {
     let idle = 0;
     let deadline = 0;
     let aim = 0;
-    // The nearest the scroll has come to its aim, and to the map where it was then.
-    let nearAim = 0;
-    let nearMap = 0;
+    let from = 0;
     let ro: ResizeObserver | null = null;
-    // A page that got shorter leaves the scroll at its end, short of the aim: how near it had come no longer counts.
-    const cutShort = () => window.scrollY <= aim && window.scrollY >= document.documentElement.scrollHeight - window.innerHeight - 2;
     const reaim = () => {
-      const at = target();
-      const cut = cutShort();
-      nearAim = Math.min(cut ? Infinity : nearAim, Math.abs(window.scrollY - aim));
-      if (at !== null) nearMap = Math.min(cut ? Infinity : nearMap, Math.abs(window.scrollY - at));
       window.clearTimeout(idle);
       idle = window.setTimeout(() => {
         const y = window.scrollY;
+        // Outside the way from where the scroll started to its aim: the page was scrolled elsewhere; leave it be.
+        if (y < Math.min(from, aim) - 2 || y > Math.max(from, aim) + 2) return stop();
         const top = target();
         if (top === null) return;
         // Still on the way (the smooth scroll stalled 150 ms on a busy phone, or was cut short), or the map moved.
         if (Math.abs(y - aim) <= 2 && Math.abs(top - aim) <= 1) return;
-        // At rest farther from its aim and from the map than it had come: the page was scrolled elsewhere; leave it be. That needs no touch, wheel or
-        // key: a tap on the iPhone's clock (to the top) and a dragged scrollbar send none. When the layout moves, the browser moves the scroll along
-        // and the map stays as near.
-        if (!cutShort() && Math.abs(y - aim) > nearAim + 2 && Math.abs(y - top) > nearMap + 2) return stop();
-        aim = top;
+        from = aim = top;
         window.scrollTo({ top, behavior: "auto" });
-        nearAim = nearMap = Math.abs(window.scrollY - top);
       }, 150);
     };
     const stop = () => {
@@ -117,7 +107,7 @@ export default function TripPlanPage() {
       window.removeEventListener("scroll", reaim);
       for (const t of inputs) window.removeEventListener(t, stop);
     };
-    // A touch, wheel or key is the person taking over; so is a scroll back (above).
+    // A touch, wheel or key is the person taking over.
     const inputs = ["touchstart", "wheel", "keydown"] as const;
     const r1 = requestAnimationFrame(() => {
       r2 = requestAnimationFrame(() => {
@@ -125,8 +115,8 @@ export default function TripPlanPage() {
         if (!el) return;
         if (wide && el.getBoundingClientRect().top < window.innerHeight * 0.7) return;
         const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        from = window.scrollY;
         aim = target() ?? 0;
-        nearAim = nearMap = Math.abs(window.scrollY - aim);
         window.scrollTo({ top: aim, behavior: reduce ? "auto" : "smooth" });
         window.addEventListener("scroll", reaim, { passive: true });
         for (const t of inputs) window.addEventListener(t, stop, { passive: true });
@@ -738,16 +728,24 @@ export default function TripPlanPage() {
                   }
                   const c0 = displayPlan.costs?.[0];
                   const c1 = hypo.costs?.[0];
+                  // A plan that doesn't get there has no time, arrival or cost to compare.
+                  const lost0 = notReached(r0) || !r0.DestinationReached;
+                  const lost1 = notReached(r1) || !r1.DestinationReached;
+                  const short = lost0 || lost1;
+                  // An unpriced side is not zero dollars: no cost delta then.
+                  const spend0 = comparableSpend(c0);
+                  const spend1 = comparableSpend(c1);
                   return {
-                    delta_total_time_sec: r1.TotalTripDurationSec - r0.TotalTripDurationSec,
-                    delta_arrival_soc_pct: r1.ArrivalSoC - r0.ArrivalSoC,
+                    delta_total_time_sec: short ? 0 : r1.TotalTripDurationSec - r0.TotalTripDurationSec,
+                    delta_arrival_soc_pct: short ? 0 : r1.ArrivalSoC - r0.ArrivalSoC,
                     delta_stop_count: newStops.length - origStops.length,
-                    delta_cost: (comparableSpend(c1) ?? 0) - (comparableSpend(c0) ?? 0),
+                    delta_cost: short || spend0 == null || spend1 == null ? 0 : spend1 - spend0,
                     currency: c1?.currency || c0?.currency || "USD",
                     stops_kept: kept,
                     stops_dropped: droppedNames.length,
                     stops_added: added,
                     substituted_for: substitutedFor || undefined,
+                    reach: !short ? undefined : !lost0 ? "breaks" : !lost1 ? "fixes" : "neither",
                   };
                 } catch {
                   return null;
