@@ -180,8 +180,9 @@ func (s *Store) NameCharger(ctx context.Context, externalID string, req NameRequ
 	defer func() { _ = tx.Rollback() }()
 
 	var lat, lon, kw float64
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(lat, 0), COALESCE(lon, 0), COALESCE(max_power_kw, 0) FROM charges
-		WHERE user_id = $1 AND external_id = $2 FOR UPDATE`, s.userID, externalID).Scan(&lat, &lon, &kw)
+	var known string // the network the charge already has
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(lat, 0), COALESCE(lon, 0), COALESCE(max_power_kw, 0), COALESCE(network, '') FROM charges
+		WHERE user_id = $1 AND external_id = $2 FOR UPDATE`, s.userID, externalID).Scan(&lat, &lon, &kw, &known)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", 0, ErrNoCharge
 	}
@@ -206,6 +207,10 @@ func (s *Store) NameCharger(ctx context.Context, externalID string, req NameRequ
 			return "", 0, err
 		}
 	} else {
+		// A new charger takes the charge's network along, so later charges there with that network carry the name.
+		if network == "" {
+			network = known
+		}
 		var n int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM own_chargers WHERE user_id = $1`, s.userID).Scan(&n); err != nil {
 			return "", 0, err
