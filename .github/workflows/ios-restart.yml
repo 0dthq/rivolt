@@ -10,6 +10,8 @@ on:
 permissions:
   contents: read
   actions: write
+  checks: read      # a job's annotations say why it has no Mac
+  statuses: read    # local/<job>: passed on a maintainer's Mac
 
 jobs:
   restart:

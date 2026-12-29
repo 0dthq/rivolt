@@ -59,7 +59,7 @@ env:
 # a = compat + ui rest, b = build-test + ui plan, c = ui data + ui trips. A lane runs one job and holds the other back until it ends; a held
 # job asks for no Mac, so it can't be dropped while it waits. Which of a pair starts first is GitHub's choice. A third job in one group would
 # cancel the one already waiting: a new macOS job needs its own pairing (.github/ci/ios-lanes.test.sh checks it). No `needs` between them, so
-# a red or dropped job never stops another, and re-running one job re-runs only that job. ios-restart.yml re-runs dropped jobs by itself.
+# a red or dropped job never stops another. Re-running one job repeats no other macOS job of a PR (on main the small-phone group follows the UI matrix). ios-restart.yml re-runs dropped jobs by itself.
 jobs:
   cancel-superseded:
     # Same-repo branches only: a fork PR's token cannot cancel runs. Never runs for workflow_dispatch or main pushes.

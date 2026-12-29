@@ -11,6 +11,8 @@ path=$2; filter=.; [ "${3:-}" = --jq ] && filter=$4
 if [ "$method" = POST ]; then echo "$path" >> "$STUB/posts"; exit 0; fi
 case "$path" in
   */annotations*) id=${path%/annotations*}; jq -r "$filter" "$STUB/notes-${id##*/}.json" ;;
+  */statuses*) cat "$STUB/statuses.json" ;;
+  */workflows/*) jq -r "$filter" "$STUB/runs.json" ;;
   */jobs*) cat "$STUB/jobs.json" ;;
   */commits/*) jq -r "$filter" <<<"{\"sha\":\"$(cat "$STUB/branch-sha")\"}" ;;
   *) cat "$STUB/run.json" ;;
@@ -19,15 +21,18 @@ STUB
 chmod +x "$t/gh"
 
 fails=0
-job() { printf '{"id":%s,"conclusion":"%s","runner_name":"%s"}' "$1" "$2" "$3"; }
+job() { printf '{"id":%s,"name":"%s","conclusion":"%s","runner_name":"%s","run_attempt":%s}' "$1" "$2" "$3" "$4" "${5:-1}"; }
 note() { printf '[{"message":"%s"}]' "$2" > "$t/notes-$1.json"; }
-# check NAME ATTEMPT BRANCH_SHA WANT_POSTS JOB...
+# check NAME WANT_POSTS JOB...; the run is set by the variables below.
 check() {
-  local name=$1 attempt=$2 now=$3 want=$4; shift 4
+  local name=$1 want=$2; shift 2
   : > "$t/posts"
-  printf '{"run_attempt":%s,"head_branch":"b","head_sha":"aaaaaaaa"}' "$attempt" > "$t/run.json"
+  printf '{"run_attempt":%s,"event":"%s","head_branch":"b","head_sha":"aaaaaaaa","run_number":5,"conclusion":"%s"}' \
+    "${attempt:-1}" "${event:-pull_request}" "${conclusion:-failure}" > "$t/run.json"
   local IFS=,; printf '{"jobs":[%s]}' "$*" > "$t/jobs.json"; unset IFS
-  echo "$now" > "$t/branch-sha"
+  echo "${now:-aaaaaaaa}" > "$t/branch-sha"
+  printf '{"workflow_runs":[{"run_number":%s}]}' "${latest:-5}" > "$t/runs.json"
+  echo "${statuses:-[]}" > "$t/statuses.json"
   local got
   if ! STUB="$t" PATH="$t:$PATH" GH_REPO=o/r bash "$here/ios-restart.sh" 7 >"$t/out" 2>&1; then echo "FAIL $name: exit"; cat "$t/out"; fails=1; return; fi
   got=$(paste -sd' ' "$t/posts")
@@ -36,12 +41,23 @@ check() {
 
 dropped='The job was not acquired by Runner of type hosted even after multiple attempts'
 note 1 "$dropped"; note 2 "$dropped"; note 3 "The run was canceled by @someone."; note 4 "Process completed with exit code 65."
+echo '[]' > "$t/notes-11.json"
 all=repos/o/r/actions/runs/7/rerun-failed-jobs
-check "dropped jobs only: rerun-failed-jobs"      1 aaaaaaaa "$all" "$(job 1 cancelled '')" "$(job 2 cancelled '')" "$(job 9 success mac)"
-check "a real failure beside it: only the dropped job" 1 aaaaaaaa repos/o/r/actions/jobs/1/rerun "$(job 4 failure mac)" "$(job 1 cancelled '')"
-check "nothing dropped: a failed test stays failed" 1 aaaaaaaa "" "$(job 4 failure mac)"
-check "cancelled by a person before a Mac"         1 aaaaaaaa "" "$(job 3 cancelled '')"
-check "green run"                                  1 aaaaaaaa "" "$(job 9 success mac)"
-check "fourth attempt is the last"                 4 aaaaaaaa "" "$(job 1 cancelled '')"
-check "a newer push"                               1 bbbbbbbb "" "$(job 1 cancelled '')"
+one=repos/o/r/actions/jobs
+d1=$(job 1 plan cancelled '') d2=$(job 2 data cancelled '') red=$(job 4 rest failure mac) ok=$(job 9 compat success mac)
+check "dropped jobs only: rerun-failed-jobs" "$all" "$d1" "$d2" "$ok"
+check "a real failure beside it: only the dropped job" "$one/1/rerun" "$red" "$d1"
+check "a later attempt's copy has no annotations: the first try's count" "$one/11/rerun" "$red" "$d1" "$(job 11 plan cancelled '' 2)"
+check "a dropped job that has since passed" "" "$d1" "$(job 11 plan success mac 2)"
+check "nothing dropped: a failed test stays failed" "" "$red"
+check "cancelled by a person before a Mac" "" "$(job 3 plan cancelled '')"
+conclusion=cancelled check "a cancelled run stays cancelled, dropped job or not" "" "$d1"
+check "green run" "" "$ok"
+attempt=4 check "fourth attempt is the last" "" "$d1"
+now=bbbbbbbb check "a newer push to the PR" "" "$d1"
+event=push now=bbbbbbbb check "main moved on without a new iOS run" "$all" "$d1"
+event=push latest=6 check "main has a newer iOS run" "" "$d1"
+local_ok='[{"id":1,"context":"local/plan","state":"success","creator":{"type":"User"}}]'
+statuses=$local_ok check "passed on a maintainer's Mac: not run again" "" "$d1"
+statuses=$local_ok check "the other dropped job still comes back, alone" "$one/2/rerun" "$d1" "$d2"
 exit "$fails"
