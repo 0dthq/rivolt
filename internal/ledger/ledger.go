@@ -777,6 +777,9 @@ const CrumbKWh = 0.05
 // hasEnergy reports whether a session delivered more than a crumb.
 func hasEnergy(c Charge) bool { return val(c.EnergyKWh) >= CrumbKWh }
 
+// AddedNothing is the one rule for a failed charge ("No energy added"), for callers outside the statement.
+func AddedNothing(c Charge) bool { return addedNothing(c) }
+
 // addedNothing: a finished plug-in that put nothing into the battery.
 func addedNothing(c Charge) bool {
 	return !isOpen(c.FinalState) && !addedCharge(c)

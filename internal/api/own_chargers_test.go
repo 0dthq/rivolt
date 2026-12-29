@@ -112,6 +112,12 @@ func TestChargerQuestionOnlyWhenNothingIsKnown(t *testing.T) {
 	if got := one("c", failed); got.ChargerAsk || got.ChargerOffer != "failed" {
 		t.Errorf("failed try = %+v", got)
 	}
+	// The same rule as the charge page's "No energy added": a crumb is a failed try too.
+	crumb := failed
+	crumb.EnergyAddedKWh = 0.03
+	if got := one("c", crumb); got.ChargerAsk || got.ChargerOffer != "failed" {
+		t.Errorf("crumb of 0.03 kWh = %+v", got)
+	}
 	// Where the list knows the charger, a failed try shows its name.
 	dist = 40
 	if got := one("c", failed); got.ChargerListed != "Mall lot" || got.ChargerOffer != "" || got.ChargerAsk {
