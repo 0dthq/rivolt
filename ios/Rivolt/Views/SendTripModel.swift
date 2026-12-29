@@ -23,6 +23,9 @@ final class SendTripModel {
     private(set) var allowedFor: String?
     /// By the trip itself, so an answer never stands under another one, and one is still there after the sheet showed another day.
     private var phases: [TripToSend: Phase] = [:]
+    /// The trucks with a send that got no clear answer and none accepted since: said before the next one, whatever trip that is.
+    private var unclear: Set<String> = []
+    var earlierWasUnclear: Bool { allowedFor.map(unclear.contains) ?? false }
     private var checked: (vehicle: String, at: Date)?
     static let checkEvery: TimeInterval = 5 * 60
 
@@ -51,10 +54,13 @@ final class SendTripModel {
     func send(_ trip: TripToSend, withCharging: Bool, source: some SendTripSource) async {
         guard let vehicleID = allowedFor, phase(trip) == .asking, SendTripLogic.going(trip, withCharging: withCharging).count <= SendTripLogic.maxStops else { return }
         phases[trip] = .sending
+        let outcome: SendTripOutcome
         do {
-            phases[trip] = .ended(try await source.sendTrip(vehicleID: vehicleID, body: SendTripLogic.body(trip, withCharging: withCharging, sendID: SendTripLogic.newSendID())))
+            outcome = try await source.sendTrip(vehicleID: vehicleID, body: SendTripLogic.body(trip, withCharging: withCharging, sendID: SendTripLogic.newSendID()))
         } catch {
-            phases[trip] = .ended(SendTripLogic.outcome(of: error))
+            outcome = SendTripLogic.outcome(of: error)
         }
+        phases[trip] = .ended(outcome)
+        if SendTripLogic.words(outcome).tone == .unsure { unclear.insert(vehicleID) } else if outcome.result == "sent" { unclear.remove(vehicleID) }
     }
 }

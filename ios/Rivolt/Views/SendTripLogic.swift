@@ -136,7 +136,7 @@ enum SendTripLogic {
             let why = switch o.reason {
             case "paused": "Rivolt has paused its requests to Rivian for now. Try again later."
             case "busy": "Rivolt is making many requests to Rivian right now. Try again in a minute."
-            case "limit": "Rivolt takes only so many trips in an hour. Try again later."
+            case "limit": "Too many requests in a short time. Try again in a few minutes."
             case "sign_in": "Your Rivian sign-in has ended. Connect Rivian again in Settings."
             case "role": "Rivolt couldn't see that your Rivian account is an owner or a driver of this truck."
             default: "Try again."
@@ -153,11 +153,16 @@ enum SendTripLogic {
     }
 
     static func note(planned: Bool, withCharging: Bool) -> String {
-        (planned && withCharging ? "Rivolt's charging stops go as places to stop. We don't know yet if the truck treats them as charging stops. " : "")
+        (planned && withCharging ? "Rivolt's charging stops go along as charging stops. " : "")
             + "The truck may add or change charging stops. If it is already on a route, this trip may replace it."
     }
 
     static let adapterUnknown = "This trip can't be sent to the truck right now, because Rivolt couldn't read whether you use a Tesla adapter."
+
+    static let otherTruck = "This trip was planned for another truck. Plan it again to send it to this one."
+
+    /// Said again before each next send, until one has gone through.
+    static let earlierUnclear = "An earlier send got no clear answer. Check the truck's screen first."
 
     static let tooMany = "A trip can have at most \(maxStops) places, start and end included."
 }

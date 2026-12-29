@@ -8,6 +8,8 @@ struct TripPlanView: View {
     @State private var model = TripPlanModel()
     @State private var saved = SavedTripsModel()
     @State private var demoTrips = DemoTripsModel()
+    @State private var vehicles: [Vehicle] = []
+    @AppStorage("rivolt.selected_vehicle") private var selectedID = ""
     @State private var picking: Picking?
     /// The daily driving limit: a change redraws the plan (whether the drive is offered over two days depends on it).
     @AppStorage(DrivingBudget.key) private var drivingHours = DrivingBudget.standard
@@ -70,11 +72,12 @@ struct TripPlanView: View {
             // The tab stays alive once visited: read /me again each time it is shown and each time the app comes back, so an account that
             // bought Pro (here or on the web) gets the form without a restart.
             .task(id: "\(tabActive)|\(scenePhase == .active)") { if tabActive, scenePhase == .active, !state.isDemo { _ = try? await state.readMe(); gateRead = true; await model.readSettingsNow(source: state.client) } }
-            .task {
-                if state.isDemo { await demoTrips.load(source: state.client); return }
-                let vehicles = (try? await state.client.vehicles()) ?? []
-                await model.loadTruck(source: state.client, vehicles: vehicles)
-                await saved.load(source: state.client)
+            .task { if state.isDemo { await demoTrips.load(source: state.client) } else { await saved.load(source: state.client) } }
+            // Again when another truck is picked on Now; the list itself is read once.
+            .task(id: selectedID) {
+                guard !state.isDemo else { return }
+                if vehicles.isEmpty { vehicles = (try? await state.client.vehicles()) ?? [] }
+                await model.loadTruck(source: state.client, vehicles: vehicles, chosen: selectedID)
             }
         }
     }
