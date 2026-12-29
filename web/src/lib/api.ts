@@ -570,6 +570,10 @@ export type Charge = {
   LocationOverride?: "" | "recorded";
   // What Auto gives this charge from the current home; absent when the home or position is unknown.
   place_auto?: "home" | "away";
+  // Where Rivian's receipt says a billed session was. Only with Rivian receipts on; never for a home charger.
+  billed_vendor?: string;
+  billed_charger?: string;
+  billed_city?: string;
   // Wall-clock seconds the session actually spent charging (charger
   // power above the idle floor), accumulated by the live recorder from
   // the same gated dt that feeds the energy integral. Distinct from
@@ -2073,7 +2077,19 @@ export const backend = {
   savedTripCreate: (body: SavedTripBody) =>
     api.post<SavedTrip>("/api/trips/saved", body),
   savedTripUpdate: (id: string, body: SavedTripBody) =>
-    api.put<SavedTrip>(`/api/trips/saved/${encodeURIComponent(id)}`, body),
+    api.put<SavedTripChanged>(`/api/trips/saved/${encodeURIComponent(id)}`, body),
+  // None on 404: not the user's trip, or a server from before there were versions.
+  savedTripVersions: async (id: string): Promise<SavedTripVersion[]> => {
+    try {
+      return await api.get<SavedTripVersion[]>(`/api/trips/saved/${encodeURIComponent(id)}/versions`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return [];
+      throw e;
+    }
+  },
+  // body.version is the trip's version as this page has it: a save made meanwhile elsewhere is not overwritten (409).
+  savedTripRestore: (id: string, body: { id: string; version: string }) =>
+    api.post<SavedTripChanged>(`/api/trips/saved/${encodeURIComponent(id)}/restore`, body),
   savedTripDelete: (id: string) =>
     api.del<void>(`/api/trips/saved/${encodeURIComponent(id)}`),
   // Shared trip links (features.trip_share). The token comes back once, from the create; the page address is /s#<token>.
@@ -2414,7 +2430,7 @@ export type AuthUser = {
   // True when this server offers passkeys to the user (absent where they are off): the Passkeys card asks nothing otherwise.
   passkeys?: boolean;
   // The Pro prompts this account turned away with "Not now" and that stay hidden now ("planner", "lapse_banner"); absent: none. A failed read lists
-  // them all. Free accounts only. Used under design key pro_entry.
+  // them all. Pro prompts: free accounts only, under design key pro_entry. "plan_offer" (Now's "Plan a trip" card): any account.
   pro_prompts_hidden?: string[];
   // The plan fields of GET /api/auth/me (Sprint 14, item 1). Absent only when the server's entitlement lookup failed: show nothing, gate nothing.
   plan?: "free" | "pro";
@@ -3491,13 +3507,23 @@ export type SavedTrip = {
   updated_at: string;
   // On a free account, a trip past the free cap: it can be opened and deleted, not edited. Absent otherwise.
   read_only?: boolean;
+  // Names the stored content. An update that says which one it was made from is refused when another one is stored by then.
+  version?: string;
 };
+
+// An update's and a restore's answer: previous_id is the version it replaced, absent when nothing changed.
+export type SavedTripChanged = SavedTrip & { previous_id?: string };
+
+// What a saved trip held before it was changed (GET /api/trips/saved/{id}/versions), newest first.
+export type SavedTripVersion = { id: string; name: string; inputs: SavedTripInputs; plan?: { meters: number; charging_stops: number }; saved_at: string; replaced_at: string };
 
 export type SavedTripBody = {
   name: string;
   inputs: SavedTripInputs;
   plan?: TripPlan | SavedMultidayPlan;
   advice?: TripAdvice;
+  // On an update: the version of the trip it was made from.
+  version?: string;
 };
 
 // POST /api/trips/saved/{id}/receipt (design key trip_receipt). Every place is an area ("Pasadena area") or a public charger's own name; figures

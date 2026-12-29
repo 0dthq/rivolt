@@ -58,7 +58,7 @@ async function radarOffTrip(page: Page, lost: boolean) {
   return { on, off: await picture(page) };
 }
 
-async function roadMatchDrive(page: Page, lost: boolean) {
+async function drive(page: Page, lost: boolean, change: (answer: () => void) => Promise<void>) {
   const start = e2eNow() - 3 * 3_600_000;
   await stubApi(page);
   let answer = () => {};
@@ -71,11 +71,14 @@ async function roadMatchDrive(page: Page, lost: boolean) {
   await page.waitForTimeout(1500);
   if (lost) await lose(page);
   await page.waitForTimeout(300);
-  answer(); // the road match lands now
+  await change(answer);
   await page.waitForTimeout(1000);
   if (lost) await restore(page);
   return picture(page);
 }
+
+const roadMatchDrive = (page: Page, lost: boolean) => drive(page, lost, async (answer) => answer());
+const narrowedDrive = (page: Page, lost: boolean) => drive(page, lost, () => page.setViewportSize({ width: 420, height: 720 }));
 
 const twice = async <T>(page: Page, run: (p: Page, lost: boolean) => Promise<T>) => {
   const other = await page.context().newPage();
@@ -99,4 +102,13 @@ test("a road match that arrives while the context is lost leaves the drive's map
   const { want, got } = await twice(page, roadMatchDrive);
   expect(await differ(page, want, got)).toBeLessThan(0.002);
   expect(errors).toEqual([]);
+});
+
+test("a drive's map narrowed while the context is lost is fitted again", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const other = await page.context().newPage();
+  await other.setViewportSize({ width: 1280, height: 720 });
+  const want = await narrowedDrive(other, false);
+  await other.close();
+  expect(await differ(page, want, await narrowedDrive(page, true))).toBeLessThan(0.002);
 });

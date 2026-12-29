@@ -151,7 +151,7 @@ func TestSavedTripKeepsWhatAnUpdateOverwrites(t *testing.T) {
 	if app.PreviousID == "" || app.Version == made.Version || len(app.Advice) != 0 || string(app.Plan) != `{"p":2}` {
 		t.Fatalf("update without a version: %+v", app)
 	}
-	if v := b.versions(u, made.ID); len(v) != 1 || v[0].ID.String() != app.PreviousID || v[0].Name != "Lake" || !v[0].SavedAt.Equal(made.UpdatedAt) {
+	if v := b.versions(u, made.ID); len(v) != 1 || v[0].ID.String() != app.PreviousID || v[0].Name != "Lake" || string(v[0].Inputs) != `{"o":1.0}` || !v[0].SavedAt.Equal(made.UpdatedAt) {
 		t.Fatalf("versions after an update: %+v", v)
 	}
 	undone := b.do(u, 200, "POST", path+"/restore", restore(app.PreviousID, app.Version))
