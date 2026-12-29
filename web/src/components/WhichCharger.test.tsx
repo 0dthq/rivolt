@@ -33,6 +33,16 @@ describe("WhichCharger", () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith("c1", { name: "Springfield Motors", network: "", fill_earlier: false }));
   });
 
+  it("offers the guess as a question and saves it only on yes", async () => {
+    vi.spyOn(backend, "chargerChoices").mockResolvedValue({ choices: [], guesses: ["Springfield Motors"], earlier: 0 });
+    const save = vi.spyOn(backend, "nameCharger").mockResolvedValue({ charger_id: "o1", filled: 0 });
+    show({ charger_ask: true });
+    await screen.findByText("Probably at Springfield Motors. Is that right?");
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Yes"));
+    await waitFor(() => expect(save).toHaveBeenCalledWith("c1", { name: "Springfield Motors" }));
+  });
+
   it("can be turned down for good", async () => {
     const skip = vi.spyOn(backend, "skipChargerQuestion").mockResolvedValue(undefined);
     show({ charger_ask: true });

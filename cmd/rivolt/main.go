@@ -1507,9 +1507,11 @@ func runServer() {
 	// hundreds of HTTP range requests per planner re-render. Lazy
 	// load: the first /api/maps/chargers-along call drives Reload.
 	var chargersArchive *chargers.Archive
+	var hostPlaces *chargers.Archive // loaded on first use
 	if base := strings.TrimSpace(os.Getenv("RIVOLT_TILES_BASE_URL")); base != "" {
 		url := strings.TrimRight(base, "/") + "/chargers.pmtiles"
 		chargersArchive = chargers.New(url)
+		hostPlaces = chargers.New(strings.TrimRight(base, "/") + "/hosts.pmtiles")
 		// Warm at startup, best-effort. A failed warm doesn't block
 		// boot — the endpoint will retry on demand.
 		role.start("chargers_warm", func() {
@@ -3797,6 +3799,7 @@ func runServer() {
 		Radar:            radarHandler,
 		DemoRadar:        demoRadarHandler,
 		ChargersArchive:  chargersArchive,
+		HostPlaces:       hostPlaces,
 		Photon:           photonClient,
 		GeocodeOpenMeteo: rivian.ParseBoolEnv(os.Getenv("RIVOLT_GEOCODE_OPEN_METEO")),
 		PlanElevation:    planElevation,

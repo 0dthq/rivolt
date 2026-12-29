@@ -525,7 +525,7 @@ export type PackHealthResponse = {
 };
 
 export type ChargerChoice = { own_id?: string; name: string; network?: string; power_kw?: number };
-export type OwnCharger = { id: string; name: string; network?: string; max_power_kw?: number; charges: number; filled: number };
+export type OwnCharger = { id: string; name: string; lat: number; lon: number; network?: string; max_power_kw?: number; charges: number; filled: number };
 
 export type Charge = {
   ID: string;
@@ -1905,11 +1905,11 @@ export const backend = {
     api.patch<void>(`/api/charges/${encodeURIComponent(id)}/pricing`, body),
   // Chargers the person named (design key named_chargers).
   chargerChoices: (chargeId: string) =>
-    api.get<{ choices: ChargerChoice[]; earlier: number }>(`/api/charges/${encodeURIComponent(chargeId)}/charger`),
+    api.get<{ choices: ChargerChoice[]; guesses?: string[]; earlier: number }>(`/api/charges/${encodeURIComponent(chargeId)}/charger`),
   nameCharger: (chargeId: string, body: { own_id?: string; name?: string; network?: string; fill_earlier?: boolean }) =>
     api.put<{ charger_id: string; filled: number }>(`/api/charges/${encodeURIComponent(chargeId)}/charger`, body),
   skipChargerQuestion: (chargeId: string) => api.post<void>(`/api/charges/${encodeURIComponent(chargeId)}/charger/skip`, {}),
-  ownChargers: () => api.get<{ chargers: OwnCharger[] }>("/api/own-chargers"),
+  ownChargers: (signal?: AbortSignal) => api.get<{ chargers: OwnCharger[] }>("/api/own-chargers", signal),
   editOwnCharger: (id: string, body: { name: string; network: string }) => api.patch<void>(`/api/own-chargers/${encodeURIComponent(id)}`, body),
   unfillOwnCharger: (id: string) => api.post<{ removed: number }>(`/api/own-chargers/${encodeURIComponent(id)}/unfill`, {}),
   deleteOwnCharger: (id: string) => api.del<void>(`/api/own-chargers/${encodeURIComponent(id)}`),

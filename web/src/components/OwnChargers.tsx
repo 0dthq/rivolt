@@ -9,7 +9,7 @@ const link = "text-xs underline underline-offset-2 text-neutral-400 hover:text-n
 
 export function OwnChargersPanel() {
   const on = useDesignPreview("named_chargers");
-  const q = useQuery({ queryKey: ["own-chargers"], queryFn: () => backend.ownChargers(), enabled: on });
+  const q = useQuery({ queryKey: ["own-chargers"], queryFn: ({ signal }) => backend.ownChargers(signal), enabled: on });
   if (!on || !q.data?.chargers.length) return null;
   return (
     <section data-own-chargers className="mt-6 border-t border-neutral-800 pt-4">

@@ -151,7 +151,7 @@ func ownChargerError(w http.ResponseWriter, err error) {
 
 type listedChargers func(lat, lon float64) []chargers.NearPOI
 
-func handleChargerChoices(store ownChargerStore, listed listedChargers) http.HandlerFunc {
+func handleChargerChoices(store ownChargerStore, listed, places listedChargers) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
 		c, err := store.GetByExternalID(r.Context(), id)
@@ -172,15 +172,20 @@ func handleChargerChoices(store ownChargerStore, listed listedChargers) http.Han
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		choices, earlier := []chargerChoice{}, 0
+		choices, guesses, earlier := []chargerChoice{}, []string{}, 0
 		if c.Lat != 0 || c.Lon != 0 {
-			choices = chargerChoices(c.Lat, c.Lon, own, listed(c.Lat, c.Lon))
+			near := listed(c.Lat, c.Lon)
+			choices = chargerChoices(c.Lat, c.Lon, own, near)
+			// The guess from the places around is only for a charger nobody lists.
+			if len(choices) == 0 && c.MaxPowerKW >= charges.OwnChargerMinKW {
+				guesses = hostGuesses(places(c.Lat, c.Lon))
+			}
 			if earlier, err = store.EarlierUnnamed(r.Context(), id, c.Lat, c.Lon); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"choices": choices, "earlier": earlier})
+		writeJSON(w, http.StatusOK, map[string]any{"choices": choices, "guesses": guesses, "earlier": earlier})
 	}
 }
 
@@ -312,7 +317,9 @@ func mountOwnChargers(r chi.Router, d Deps, read ...func(http.Handler) http.Hand
 		}
 		return near
 	}
-	r.With(on).With(read...).Get("/charges/{id}/charger", with(func(s ownChargerStore) http.HandlerFunc { return handleChargerChoices(s, listed) }))
+	r.With(on).With(read...).Get("/charges/{id}/charger", with(func(s ownChargerStore) http.HandlerFunc {
+		return handleChargerChoices(s, listed, hostPlacesAround(d.HostPlaces))
+	}))
 	r.With(on).Put("/charges/{id}/charger", with(handleNameCharger))
 	r.With(on).Post("/charges/{id}/charger/skip", with(handleSkipCharger))
 	r.With(on).Get("/own-chargers", with(handleOwnChargers))

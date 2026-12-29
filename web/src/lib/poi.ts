@@ -431,11 +431,51 @@ export async function findLayersAlongPath(path: [number, number][], kinds: Layer
   if (inDemo()) return null;
   try {
     const r = await backend.corridorLayers({ path: thinPath(path), kinds, ...filters }, signal);
-    return { pois: r.pois.map(serverChargerToPOI), total: r.total };
+    const own = kinds.includes("dcfc") ? await ownChargersAlong(path, filters?.min_fast_kw ?? 0, signal) : [];
+    return { pois: [...r.pois.map(serverChargerToPOI), ...own], total: r.total + own.length };
   } catch (e: unknown) {
     if (e instanceof ApiError && e.status === 404) return null;
     throw e;
   }
+}
+
+// The fast chargers the person named (design key named_chargers) that lie within 8 km of the route, offered to them only and marked as
+// theirs: nothing says they work or are free. The power is the most a charge there reached.
+export async function ownChargersAlong(path: [number, number][], minKW: number, signal?: AbortSignal): Promise<POI[]> {
+  if (!(await ensureConfig()).designPreview.includes("named_chargers")) return [];
+  try {
+    const r = await backend.ownChargers(signal);
+    return r.chargers
+      .filter((c) => (c.max_power_kw ?? 0) >= minKW && nearPath(path, c.lat, c.lon, 8))
+      .map((c) => ({
+        lat: c.lat,
+        lon: c.lon,
+        name: `${c.name} (yours)`,
+        kind: "charging_station",
+        distanceM: 0,
+        source: "chargers",
+        isDCFC: true,
+        network: c.network,
+        maxPowerKW: c.max_power_kw,
+      }));
+  } catch {
+    return []; // the route's chargers still show
+  }
+}
+
+// nearPath: whether the point is within km of the line through path ([lat, lon] pairs). Flat-earth, fine at this range.
+export function nearPath(path: [number, number][], lat: number, lon: number, km: number): boolean {
+  const kx = 111.32 * Math.cos((lat * Math.PI) / 180);
+  const ky = 110.57;
+  return path.slice(1).some((b, i) => {
+    const a = path[i];
+    const ax = (a[1] - lon) * kx;
+    const ay = (a[0] - lat) * ky;
+    const dx = (b[1] - a[1]) * kx;
+    const dy = (b[0] - a[0]) * ky;
+    const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(ax + t * dx, ay + t * dy) <= km;
+  });
 }
 
 // The fast chargers along a route that belong to the given networks (slugs), from the corridor query. Null when the install has no archive.
