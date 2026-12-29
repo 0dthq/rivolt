@@ -92,9 +92,9 @@ extension SettingsTests {
         XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: false))?.text, "Rivian is not connected")
         XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, needsReauth: true))?.text, "Rivian sign-in expired. Reconnect to keep recording")
         let ok = AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, sessionDaysLeft: 120))
-        XCTAssertEqual(ok?.text, "Rivian connected · sign-in lasts 120 more days")
+        XCTAssertEqual(ok?.text, "Rivian connected · 120 days left")
         XCTAssertEqual(ok?.ok, true)
-        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, sessionDaysLeft: 1))?.text, "Rivian connected · sign-in lasts 1 more day")
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, sessionDaysLeft: 1))?.text, "Rivian connected · 1 day left")
         XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, sessionDaysLeft: 5))?.ok, false, "the last week is flagged")
         XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true))?.text, "Rivian connected")
     }

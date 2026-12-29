@@ -108,6 +108,10 @@ const HASH_TO_TAB: Record<string, TabId> = {
   danger: "data",
   "delete-history": "data",
   "primary-vehicle": "vehicle",
+  you: "account",
+  appearance: "app",
+  "iphone-app": "app",
+  "trip-recap": "notifications",
 };
 
 // How far down the sticky bars reach once stuck: the top nav and, in the new look, the page's own title row
@@ -364,7 +368,7 @@ export function rivianLine(r?: { enabled?: boolean; authenticated?: boolean; mfa
   if (r.needs_reauth) return { tone: "warn", text: "Rivian sign-in expired. Reconnect to keep recording" };
   if (!r.authenticated) return { tone: "off", text: "Rivian is not connected" };
   const days = r.session_days_left;
-  const left = days == null ? "" : days <= 0 ? " · sign-in ends today" : ` · sign-in lasts ${days} more ${days === 1 ? "day" : "days"}`;
+  const left = days == null ? "" : days <= 0 ? " · ends today" : ` · ${days} ${days === 1 ? "day" : "days"} left`;
   return { tone: days != null && days <= 7 ? "warn" : "ok", text: `Rivian connected${left}` };
 }
 
@@ -377,12 +381,12 @@ function AccountIdentityCard() {
     <Card id="you">
       <div data-account-identity className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <AccountAvatar name={me.data?.username} size={48} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[13rem] flex-1">
           <div className="truncate text-base font-semibold text-neutral-100">{me.data?.username ?? "\u00a0"}</div>
-          <div className="mt-0.5 flex min-h-5 items-center gap-2 text-sm text-neutral-400">
+          <div className="mt-0.5 flex min-h-5 items-start gap-2 text-sm text-neutral-400">
             {line && (
               <>
-                <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
+                <span aria-hidden="true" className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${dot}`} />
                 <span>{line.text}</span>
               </>
             )}
@@ -2219,7 +2223,7 @@ export function AppearanceCard() {
     { key: "dark", label: "Dark" },
   ];
   return (
-    <Card title="Appearance">
+    <Card title="Appearance" id="appearance">
       <div role="radiogroup" aria-label="Theme" data-theme-choice className="inline-flex max-w-full flex-wrap rounded-lg border border-neutral-800 bg-neutral-900/60 p-0.5 text-sm">
         {opts.map((o) => (
           <button

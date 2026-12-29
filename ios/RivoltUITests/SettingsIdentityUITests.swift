@@ -33,7 +33,7 @@ final class SettingsIdentityUITests: XCTestCase {
         let identity = app.descendants(matching: .any)["settings-identity"].firstMatch
         XCTAssertTrue(identity.waitForExistence(timeout: 10), "Settings starts with who is signed in")
         XCTAssertTrue(identity.label.contains("sample-owner"), identity.label)
-        let connected = NSPredicate(format: "label CONTAINS %@", "Rivian connected · sign-in lasts 120 more days")
+        let connected = NSPredicate(format: "label CONTAINS %@", "Rivian connected · 120 days left")
         expectation(for: connected, evaluatedWith: identity)
         waitForExpectations(timeout: 10)
         shot(app, "settings-list-\(mode)")

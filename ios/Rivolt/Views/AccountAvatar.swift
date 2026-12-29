@@ -16,8 +16,8 @@ enum AccountMark {
         if s.needsReauth == true { return (false, "Rivian sign-in expired. Reconnect to keep recording") }
         guard s.authenticated == true else { return (false, "Rivian is not connected") }
         guard let days = s.sessionDaysLeft else { return (true, "Rivian connected") }
-        if days <= 0 { return (false, "Rivian connected · sign-in ends today") }
-        return (days > 7, "Rivian connected · sign-in lasts \(days) more \(days == 1 ? "day" : "days")")
+        if days <= 0 { return (false, "Rivian connected · ends today") }
+        return (days > 7, "Rivian connected · \(days) \(days == 1 ? "day" : "days") left")
     }
 }
 
