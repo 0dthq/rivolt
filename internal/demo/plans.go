@@ -295,6 +295,8 @@ func SeedPlans(ctx context.Context, d *sql.DB, sf *settings.Factory, now time.Ti
 	}
 	n := 0
 	for _, p := range plans {
+		// This can change a trip's id, which saved_trip_versions would refuse for a trip with earlier versions. There are none: the demo
+		// account's saves are blocked.
 		res, err := d.ExecContext(ctx, `
 			INSERT INTO saved_trips (id, user_id, name, inputs, plan, created_at, updated_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $6)

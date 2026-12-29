@@ -407,15 +407,7 @@ func DeleteUser(ctx context.Context, d *sql.DB, uid uuid.UUID) error {
 	if d == nil || uid == uuid.Nil {
 		return nil
 	}
-	tx, err := d.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback() //nolint:errcheck // no-op after Commit
-	if err := deleteUserTx(ctx, tx, uid); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return retryDeadlock(ctx, d, func(tx *sql.Tx) error { return deleteUserTx(ctx, tx, uid) })
 }
 
 // deleteUserTx is DeleteUser's body inside a caller's transaction.

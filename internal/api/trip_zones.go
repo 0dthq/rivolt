@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/apohor/rivolt/internal/rivian"
 	"github.com/apohor/rivolt/internal/tripmultiday"
 	"github.com/apohor/rivolt/internal/zonelookup"
 )
@@ -20,6 +21,20 @@ const (
 	// wallTimeLayout is a date and time as read off a clock, with no zone: what a date-time field gives.
 	wallTimeLayout = "2006-01-02T15:04"
 )
+
+// nameStopZones sets each stop's zone on a plan, so its times are shown on the clock there. The plan is changed in place: pass a labelled
+// copy, never the planner's own.
+func nameStopZones(plan *rivian.TripPlan) *rivian.TripPlan {
+	if plan == nil {
+		return nil
+	}
+	for _, r := range plan.Routes {
+		for i := range r.Waypoints {
+			r.Waypoints[i].Zone = zonelookup.For(r.Waypoints[i].Latitude, r.Waypoints[i].Longitude)
+		}
+	}
+	return plan
+}
 
 // zoneAt is the zone at a place, the one the plan names there; nil when the place names none.
 func zoneAt(w tripmultiday.Waypoint) *time.Location {

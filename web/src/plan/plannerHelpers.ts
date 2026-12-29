@@ -1,4 +1,4 @@
-import { ApiError, isReconnecting, type FromPosition, type SavedTripInputs, type TripPlan, type TripPlanMultidayDay, type TripPlanMultidayResponse } from "../lib/api";
+import { ApiError, isReconnecting, type FromPosition, type SavedTrip, type SavedTripInputs, type TripPlan, type TripPlanMultidayDay, type TripPlanMultidayResponse } from "../lib/api";
 import { formatAgo } from "../lib/nowState";
 import { proLimitOf } from "../lib/proLimit";
 import { NoTruckError } from "./noTruck";
@@ -326,9 +326,25 @@ export class NotPlannedError extends Error {
   }
 }
 
+/** The trip an update or a restore was refused for, as it is stored now: it was changed since this page opened it. Null for any other error. */
+export function changedTrip(err: unknown): SavedTrip | null {
+  if (!(err instanceof ApiError) || err.status !== 409) return null;
+  const b = err.body as { class?: string; trip?: SavedTrip } | null;
+  return b?.class === "changed" && b.trip ? b.trip : null;
+}
+
+/** name, or "name (2)" and so on when a saved trip has it. */
+export function freeTripName(name: string, trips: { name: string }[]): string {
+  const taken = new Set(trips.map((t) => t.name));
+  if (!taken.has(name)) return name;
+  let n = 2;
+  while (taken.has(`${name} (${n})`)) n++;
+  return `${name} (${n})`;
+}
+
 /** Why a trip was not saved, as whole sentences; null when there is no error. */
 export function saveErrorText(err: unknown, trip: string): string | null {
-  if (!err) return null;
+  if (!err || changedTrip(err)) return null; // a changed trip has its own note, with what to do about it
   // Named, because another trip may have been opened since.
   if (!(err instanceof NotPlannedError)) return `Couldn't save “${trip}”: ${(err as Error).message}`;
   const { title, detail } = err.cause instanceof IncompletePlanError ? { title: err.cause.message, detail: "" } : proLimitOf(err.cause) ? { title: "This plan is part of the Pro tier.", detail: "" } : err.cause instanceof NoTruckError ? { title: err.cause.message, detail: "" } : planErrorCopy(err.cause);
