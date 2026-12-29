@@ -26,7 +26,6 @@ const LINKS: [string, string, string][] = [
   ["/settings#costs", "planner", "costs"],
   ["/settings?tab=notifications", "notifications", "notifications"],
   ["/settings?tab=account#appearance", "app", "appearance"],
-  ["/settings?tab=account#ai-features", "data", "ai-features"],
   ["/settings#export", "data", "export"],
   ["/settings?tab=data#import", "data", "import"],
   ["/settings#danger", "data", "danger"],

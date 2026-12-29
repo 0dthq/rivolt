@@ -705,7 +705,7 @@ export function DisplayPreferences() {
           aria-label="Time zone"
           value={timeZone}
           onChange={(e) => setTimeZone(e.target.value)}
-          className="rounded-md border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 focus:border-emerald-500/60 focus:outline-hidden"
+          className="max-w-full rounded-md border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 focus:border-emerald-500/60 focus:outline-hidden"
         >
           <option value="auto">Auto — browser ({browserZone})</option>
           {zones.map((z) => (
@@ -1375,7 +1375,7 @@ function ImportPanel() {
         </div>
       </div>
 
-      <div className="flex items-center gap-2 text-xs text-neutral-400">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
         <label htmlFor="pack-kwh" className="whitespace-nowrap">
           Pack capacity
         </label>
@@ -1389,7 +1389,7 @@ function ImportPanel() {
           onChange={(e) => setPackKWh(e.target.value)}
           className="w-20 rounded-sm border border-neutral-700 bg-neutral-900 px-2 py-1 text-neutral-200 tabular-nums"
         />
-        <span>
+        <span className="min-w-0">
           kWh · leave blank to use{" "}
           {resolvedPackKWh ? (
             <span className="text-emerald-400">{resolvedPackKWh} kWh from your vehicle</span>
@@ -2047,7 +2047,7 @@ function DangerZonePanel() {
             if (f) restore.mutate(f);
           }}
           disabled={restore.isPending}
-          className="text-xs text-neutral-400 file:mr-3 file:px-3 file:py-1.5 file:text-xs file:rounded-md file:border file:border-neutral-700 file:bg-neutral-800 file:text-neutral-200 hover:file:bg-neutral-700 file:cursor-pointer disabled:opacity-50"
+          className="max-w-full text-xs text-neutral-400 file:mr-3 file:px-3 file:py-1.5 file:text-xs file:rounded-md file:border file:border-neutral-700 file:bg-neutral-800 file:text-neutral-200 hover:file:bg-neutral-700 file:cursor-pointer disabled:opacity-50"
         />
         {restore.isPending && (
           <p className="mt-2 text-xs text-neutral-400" role="status">
@@ -2392,7 +2392,7 @@ export function HomeLocationPanel() {
         </div>
       )}
 
-      <fieldset className="space-y-2" aria-label="Home coordinates">
+      <fieldset className="min-w-0 space-y-2" aria-label="Home coordinates">
         <legend className="text-xs text-neutral-400">Or enter exact coordinates</legend>
         <div className="flex flex-wrap items-center gap-2">
           <input

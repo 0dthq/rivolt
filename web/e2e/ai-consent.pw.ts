@@ -49,7 +49,8 @@ for (const v of [
     const ctx = await browser.newContext({ viewport: v.vp, colorScheme: "dark" });
     const page = await ctx.newPage();
     const { puts } = await open(page, { enabled: false });
-    await page.goto("/settings?tab=data");
+    await page.goto("/settings?tab=account#ai-features");
+    await expect(page).toHaveURL(/[?&]tab=data/);
     const toggle = page.getByRole("switch", { name: "AI trip advice and drive analysis" });
     await expect(toggle).toHaveAttribute("aria-checked", "false");
     await expect(page.getByText(/Nothing is sent until you tap, and the text you type is never sent\./)).toBeVisible();
