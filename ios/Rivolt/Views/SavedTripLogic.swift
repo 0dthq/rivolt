@@ -342,6 +342,12 @@ enum SavedTripLogic {
         }
     }
 
+    /// Every saved stop, the nights among them.
+    static func stops(_ inputs: [String: JSONValue]) -> [PlaceMatch] {
+        guard case .array(let stops)? = inputs["extra_stops"] else { return [] }
+        return stops.compactMap(place)
+    }
+
     /// The stops of a saved trip that are not a night.
     static func vias(of saved: SavedTrip?) -> [PlanVia] {
         guard case .object(let inputs)? = saved?.inputs else { return [] }

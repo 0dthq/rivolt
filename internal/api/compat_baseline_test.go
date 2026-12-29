@@ -103,6 +103,7 @@ func requestFixtureTargets() map[string]any {
 		"trip_plan_request_settings.json":     &tripPlanRequest{},
 		"trip_multiday_request_settings.json": &tripPlanMultidayRequest{},
 		"trip_zones_request.json":             &tripZonesRequest{},
+		"send_trip.json":                      &sendTripRequest{},
 	}
 }
 

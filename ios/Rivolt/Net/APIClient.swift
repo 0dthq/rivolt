@@ -841,6 +841,21 @@ actor APIClient {
         try await request("POST", "/api/trips/zones", body: body)
     }
 
+    /// The features switched on for this account one by one.
+    func serviceEnabled() async throws -> ServiceEnabled {
+        try await request("GET", "/api/service/enabled")
+    }
+
+    /// Whether this account may send trips to the truck (the server asks Rivian, seldom).
+    func canSendTrip(vehicleID: String) async throws -> SendTripCheck {
+        try await request("GET", "/api/send-to-truck/\(pathID(vehicleID))")
+    }
+
+    /// Sends the trip to the truck. One call is one send: never call it from anything but the person's press, and never again by itself.
+    func sendTrip(vehicleID: String, body: SendTripBody) async throws -> SendTripOutcome {
+        try await request("POST", "/api/send-to-truck/\(pathID(vehicleID))", body: body, patience: .long)
+    }
+
     /// The sample trips the demo offers (static, read only).
     func demoTrips() async throws -> DemoTrips {
         try await request("GET", "/api/demo/trips")
