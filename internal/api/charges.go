@@ -58,7 +58,7 @@ func atHome(r chargeResponse) bool {
 	if r.Classification != nil {
 		return r.Classification.Place == "home"
 	}
-	return r.Place == "home"
+	return r.Charge.Place == "home"
 }
 
 // decorateCharges turns stored charges into their wire shape: the
