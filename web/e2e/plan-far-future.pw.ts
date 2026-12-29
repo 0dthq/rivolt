@@ -46,7 +46,7 @@ async function setup(page: Page, trips: object[]) {
 
 async function openSaved(page: Page, name: RegExp) {
   await page.getByRole("button", { name }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
 }
 
 // Wait for the page's finite animations and fades to end.

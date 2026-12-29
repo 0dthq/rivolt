@@ -5,6 +5,7 @@ import type { Map as MLMap } from "maplibre-gl";
 import { tilesPMTilesURL } from "../lib/config";
 import { appMapFlavor, onAppMapFlavor } from "../lib/mapTheme";
 import { styleFor } from "./base";
+import { followContextLoss } from "./contextLoss";
 import { foldCredits, tilesNotice } from "./controls";
 import type { MapLibreModule } from "./loader";
 import { BASEMAP_ATTRIBUTION, type MapFlavor } from "./style";
@@ -50,7 +51,9 @@ export function mountBaseMap(ml: MapLibreModule, el: HTMLElement, init: { center
   // Not map.isStyleLoaded(): that is false while any source is loading a tile.
   let ready = false;
   const handlers: ((f: MapFlavor) => void)[] = [];
+  const context = followContextLoss(map, () => flavor, () => { ready = false; });
   map.on("style.load", () => {
+    if (context.lost) return;
     ready = true;
     for (const h of handlers) h(flavor);
   });
@@ -59,9 +62,9 @@ export function mountBaseMap(ml: MapLibreModule, el: HTMLElement, init: { center
     flavor = f;
     ready = false;
     el.setAttribute("data-flavor", f);
-    map.setStyle(styleFor(f));
+    if (!context.lost) map.setStyle(styleFor(f));
   });
-  const ro = new ResizeObserver(() => map.resize());
+  const ro = new ResizeObserver(() => { if (!context.lost) map.resize(); });
   ro.observe(el);
 
   return {

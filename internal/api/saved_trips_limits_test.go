@@ -73,12 +73,13 @@ func TestSavedTripWritesAreLimitedPerUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := uuid.NewString()
-	for _, c := range []struct{ method, path string }{
-		{http.MethodPost, "/api/trips/saved"},
-		{http.MethodPut, "/api/trips/saved/" + id},
-		{http.MethodDelete, "/api/trips/saved/" + id},
+	for _, c := range []struct{ method, path, kind string }{
+		{http.MethodPost, "/api/trips/saved", sessions.KindApp},
+		{http.MethodPut, "/api/trips/saved/" + id, sessions.KindApp},
+		{http.MethodPost, "/api/trips/saved/" + id + "/restore", sessions.KindWeb}, // not a call the app may make
+		{http.MethodDelete, "/api/trips/saved/" + id, sessions.KindApp},
 	} {
-		h := asSession(New(Deps{Auth: svc}), sessions.KindApp) // one user per route
+		h := asSession(New(Deps{Auth: svc}), c.kind) // one user per route
 		passed, limited := 0, 0
 		for i := 0; i < 60; i++ {
 			rec := httptest.NewRecorder()

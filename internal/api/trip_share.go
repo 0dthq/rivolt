@@ -146,12 +146,8 @@ func (a *tripShareAPI) create(uid uuid.UUID, w http.ResponseWriter, r *http.Requ
 		}
 	}
 	cut := tripshare.RandomCut(randFloat())
-	var departAt struct {
-		DepartAt string `json:"depart_at"`
-	}
-	_ = json.Unmarshal(saved.Inputs, &departAt)
 	snap, err := tripshare.Build(tripshare.Input{
-		Title: title, Plan: saved.Plan, DepartAt: departAt.DepartAt, PlannedAt: saved.UpdatedAt, Home: home, CutM: cut,
+		Title: title, Plan: saved.Plan, PlannedAt: saved.UpdatedAt, Home: home, CutM: cut,
 	})
 	if errors.Is(err, tripshare.ErrUnsupported) || errors.Is(err, tripshare.ErrTooShort) {
 		a.count("refused")
@@ -286,6 +282,9 @@ func (a *tripShareAPI) view(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), shareLookupTimeout)
 	defer cancel()
 	snap, err := a.store.Lookup(ctx, tripshare.HashToken(body.Token))
+	if err == nil {
+		snap, err = tripshare.PublicView(snap)
+	}
 	switch {
 	case errors.Is(err, tripshare.ErrNotFound):
 		a.count("miss")

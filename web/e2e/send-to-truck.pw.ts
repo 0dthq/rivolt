@@ -43,7 +43,7 @@ async function openSaved(page: Page, name: RegExp) {
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: /^Saved/ }).click();
   await page.getByRole("button", { name }).first().click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
 }
 
 async function changeTo(page: Page, to: string) {
@@ -163,20 +163,14 @@ for (const running of [true, false]) {
   });
 }
 
+// Save used to store changed places with the plan made before the change; such trips are still in people's lists.
 test("no button on an old plan that was saved with another destination", async ({ page }) => {
   await planned(page);
   const trip = { id: "st-a", name: "Old trip", inputs: { origin: HOME, destination: DES_MOINES, extra_stops: [] }, plan: planFor(HOME, DES_MOINES), created_at: WHEN, updated_at: WHEN };
   await page.route("**/api/trips/saved", (r) => r.fulfill({ json: [trip] }));
-  await page.route("**/api/trips/saved/st-a", (r) => {
-    Object.assign(trip, r.request().postDataJSON());
-    return r.fulfill({ json: trip });
-  });
   await openSaved(page, /Old trip/);
   await expect(page.locator("[data-send-to-truck]")).toBeVisible();
-  await changeTo(page, "Omaha");
-  await page.getByRole("button", { name: "Update saved trip" }).click();
-  await page.locator("form", { has: page.getByRole("button", { name: "Cancel" }) }).locator("button[type=submit]").last().click();
-  await expect.poll(() => trip.inputs.destination.label).toContain("Omaha");
+  trip.inputs = { ...trip.inputs, destination: OMAHA };
   await openSaved(page, /Old trip/);
   await expect(page.getByRole("button", { name: "Update saved trip" })).toBeVisible();
   await expect(page.locator("[data-send-to-truck]")).toHaveCount(0);

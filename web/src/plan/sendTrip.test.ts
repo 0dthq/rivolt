@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError, type TripPlanMultidayDay, type TripRoute } from "../lib/api";
-import { dayPlaces, newSendID, outcomeOfError, outcomeWords, sendTripBody, tripStops, tripToSend, withBackupStop } from "./sendTrip";
+import { dayPlaces, newSendID, outcomeOfError, outcomeWords, plannedEnds, rememberPlanned, sendTripBody, tripStops, tripToSend, withBackupStop } from "./sendTrip";
 
 const wp = (Name: string, Latitude: number, Longitude: number, Source?: string, more: object = {}) => ({ Name, Latitude, Longitude, Source, WaypointType: "waypoint", ...more });
 const route = (...w: object[]) => ({ Waypoints: w }) as unknown as Pick<TripRoute, "Waypoints">;
@@ -9,6 +9,17 @@ const places = [
   { lat: 2, lon: 2, label: "Diner" },
   { lat: 3, lon: 3, label: "Lake, Shore Rd" },
 ];
+
+describe("plannedEnds", () => {
+  it("are what the plan was made with, whatever the form holds now; the form's for a plan that has none", () => {
+    const made = {} as TripRoute;
+    rememberPlanned([made], { places, target: "20", avoidAdapter: false });
+    const form = { origin: places[2], destination: places[0] };
+    expect(plannedEnds(made, form)).toEqual({ origin: places[0], destination: places[2] });
+    expect(plannedEnds({} as TripRoute, form)).toBe(form);
+    expect(plannedEnds(undefined, form)).toBe(form);
+  });
+});
 
 describe("withBackupStop", () => {
   it("sends a day that starts at the backup from the hotel, with the backup as a stop that is always sent", () => {

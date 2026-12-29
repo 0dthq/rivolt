@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/apohor/rivolt/internal/rivian"
 	"github.com/apohor/rivolt/internal/settings"
 	"github.com/apohor/rivolt/internal/tripadvice"
+	"github.com/apohor/rivolt/internal/tripmultiday"
 	"github.com/apohor/rivolt/internal/tripprofile"
 	"github.com/apohor/rivolt/internal/tripweather"
 	"github.com/apohor/rivolt/internal/weather"
@@ -51,6 +53,8 @@ type tripPlanRequest struct {
 	// DepartAt (RFC3339) is when the trip leaves, for ETAs on a future
 	// trip. Empty or in the past means now.
 	DepartAt string `json:"depart_at,omitempty"`
+	// DepartLocal ("2027-01-20T08:00") is the departure on the clock at the start, and wins over DepartAt (departureOf).
+	DepartLocal string `json:"depart_local,omitempty"`
 	// PackKWh is the vehicle's usable pack capacity. The SPA already
 	// has it from /api/vehicles/.../profile; the handler uses it for
 	// per-route DCFC cost computation. Zero means "don't price the
@@ -167,20 +171,19 @@ func handleTripPlan(c rivian.Client, mon *rivian.StateMonitor, pool *sql.DB, uid
 			settings.DriveModeOffRoadAuto:
 			drive = req.DriveMode
 		}
-		var departAt time.Time
-		if req.DepartAt != "" {
-			t, err := time.Parse(time.RFC3339, req.DepartAt)
-			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "depart_at must be an RFC 3339 time"})
-				return
-			}
-			if err := departureWindowErr(t, planNow()); err != nil {
-				badRequest(w, "depart_at "+err.Error())
-				return
-			}
-			departAt = t
+		departAt, err := departureOf(req.DepartLocal, req.DepartAt, tripmultiday.Waypoint{Latitude: req.Waypoints[0].Latitude, Longitude: req.Waypoints[0].Longitude})
+		if err == nil && !departAt.IsZero() {
+			err = departureWindowErr(departAt, planNow())
 		}
-		if req.OriginFromVehicle && departAt.Before(time.Now()) {
+		if err != nil {
+			field := "depart_at "
+			if req.DepartLocal != "" {
+				field = "depart_local "
+			}
+			badRequest(w, field+err.Error())
+			return
+		}
+		if req.OriginFromVehicle && departAt.Before(planNow()) {
 			departAt = time.Time{} // from where the truck is, leaving now
 		}
 		in := rivian.PlanTripInput{
@@ -283,9 +286,13 @@ func handleTripPlan(c rivian.Client, mon *rivian.StateMonitor, pool *sql.DB, uid
 				vias = append(vias, rivian.ViaPoint{Lat: wp.Latitude, Lon: wp.Longitude, EntityID: wp.EntityID})
 			}
 		}
-		resp := tripPlanResponse{TripPlan: withGeometry(r.Context(), rivian.LabelStops(plan, vias, false), routeOptsOf(req.RoutePreferences.toRivian())), FromPosition: fromPos, FarFuture: farFuture}
+		resp := tripPlanResponse{TripPlan: withGeometry(r.Context(), nameStopZones(rivian.LabelStops(plan, vias, false)), routeOptsOf(req.RoutePreferences.toRivian())), FromPosition: fromPos, FarFuture: farFuture}
 		if n := len(in.Waypoints); n > 0 {
+			resp.StartTZ = zonelookup.For(in.Waypoints[0].Latitude, in.Waypoints[0].Longitude)
 			resp.DestinationTZ = zonelookup.For(in.Waypoints[n-1].Latitude, in.Waypoints[n-1].Longitude) // the last waypoint is the destination
+		}
+		if !departAt.IsZero() {
+			resp.DepartAt = &departAt
 		}
 		enr := &planEnricher{pool: pool, uid: uid, mgr: mgr, settingsStore: settingsStore, wc: wc, mc: mc,
 			vehicleID: req.VehicleID, packKWh: req.PackKWh, noWeather: farFuture}
@@ -299,6 +306,8 @@ func handleTripPlan(c rivian.Client, mon *rivian.StateMonitor, pool *sql.DB, uid
 			addLegRadar(rctx, resp.WeatherAdjustment, resp.TripPlan)
 			cancelRadar()
 		}
+		// Last: the climb and the radar read the planner's own times.
+		resp.TripPlan, resp.Costs = enr.serve(r.Context(), resp.TripPlan, resp.WeatherAdjustment, resp.Costs, in.StartingSoC, in.TargetArrivalSocPercent)
 		writeJSON(w, http.StatusOK, resp)
 	}
 }
@@ -321,6 +330,10 @@ type tripPlanResponse struct {
 	// weather forecast was used. The UI says so and suggests re-planning
 	// within a month of leaving.
 	FarFuture bool `json:"far_future,omitempty"`
+	// DepartAt is the moment the trip was planned to leave, when the request named one (depart_local is read on the start's clock here).
+	DepartAt *time.Time `json:"depart_at,omitempty"`
+	// StartTZ is the IANA zone at the trip's start, looked up like DestinationTZ.
+	StartTZ string `json:"start_tz,omitempty"`
 	// DestinationTZ is the IANA zone at the trip's destination ("America/Denver"), so an arrival time can be shown on the
 	// destination's clock with a zone label. Looked up offline from the destination's coordinates; absent when they name no zone.
 	DestinationTZ string `json:"destination_tz,omitempty"`
@@ -331,6 +344,15 @@ type tripPlanResponse struct {
 	Costs []tripadvice.CostEstimate `json:"costs,omitempty"`
 }
 
+// tripUnreachableDTO says where the truck would not get to and why: the index
+// of the waypoint it does not reach, and what makes the difference ("cold",
+// "heat", "headwind", "rain", "weather", or "setup" when the truck's setup is
+// enough on its own).
+type tripUnreachableDTO struct {
+	Waypoint int    `json:"waypoint"`
+	Cause    string `json:"cause"`
+}
+
 // tripWeatherAdjustmentDTO is the wire shape. Per-leg metadata lets
 // the SPA explain *why* the arrival SoC moved (cold, wind, wet,
 // plus profile factors) rather than just showing the corrected
@@ -338,13 +360,23 @@ type tripPlanResponse struct {
 // payload don't vary by leg) and surfaces in the chip's reason
 // list alongside the weather factors.
 type tripWeatherAdjustmentDTO struct {
-	AdjustedArrivalSoC []float64              `json:"adjusted_arrival_soc"`
-	FinalArrivalSoC    float64                `json:"final_arrival_soc"`
-	BelowTarget        bool                   `json:"below_target"`
-	TargetArrivalSoC   float64                `json:"target_arrival_soc"`
-	Legs               []tripWeatherAdjLegDTO `json:"legs"`
-	ProfileMultiplier  float64                `json:"profile_multiplier,omitempty"`
-	ProfileReasons     []string               `json:"profile_reasons,omitempty"`
+	AdjustedArrivalSoC []float64 `json:"adjusted_arrival_soc"`
+	FinalArrivalSoC    float64   `json:"final_arrival_soc"`
+	BelowTarget        bool      `json:"below_target"`
+	TargetArrivalSoC   float64   `json:"target_arrival_soc"`
+	// Unreachable is set when the plan itself reaches the destination but the
+	// corrected charge does not cover some leg.
+	Unreachable *tripUnreachableDTO `json:"unreachable,omitempty"`
+	// stranded: the corrected charge does not cover some leg, the one ending at
+	// waypoint strandedAt.
+	stranded   bool
+	strandedAt int
+	// cause is what adds most to the energy: "cold", "heat", "headwind",
+	// "rain", "weather", or "setup" when the weather adds nothing.
+	cause             string
+	Legs              []tripWeatherAdjLegDTO `json:"legs"`
+	ProfileMultiplier float64                `json:"profile_multiplier,omitempty"`
+	ProfileReasons    []string               `json:"profile_reasons,omitempty"`
 	// RadarTeaser is the free account's view of the forecast radar (Pro): present instead of every leg's Radar. See addLegRadar.
 	RadarTeaser *radarTeaserDTO `json:"radar_teaser,omitempty"`
 }
@@ -390,14 +422,14 @@ func computeTripWeatherAdjustment(
 	if len(wps) < 2 {
 		return nil
 	}
-	// Drop the origin entry — arrivals start at waypoint index 1.
+	// One leg per waypoint after the origin.
 	type legCtx struct {
 		lat, lon, bearing float64
 		hasBearing        bool
 		at                time.Time
 	}
 	legs := make([]legCtx, 0, len(wps)-1)
-	arrivals := make([]float64, 0, len(wps)-1)
+	points := []tripweather.Waypoint{{ArrivalSoC: wps[0].ArrivalSoC, DepartureSoC: wps[0].DepartureSoC}}
 	for i := 1; i < len(wps); i++ {
 		from := wps[i-1]
 		to := wps[i]
@@ -417,7 +449,7 @@ func computeTripWeatherAdjustment(
 			bearing: bearing, hasBearing: true,
 			at: at,
 		})
-		arrivals = append(arrivals, to.ArrivalSoC)
+		points = append(points, tripweather.Waypoint{ArrivalSoC: to.ArrivalSoC, DepartureSoC: to.DepartureSoC})
 	}
 
 	// Parallel fetch with a 3s budget - Rivian's plan already cost
@@ -453,7 +485,7 @@ func computeTripWeatherAdjustment(
 	if profileMult <= 0 {
 		profileMult = 1.0
 	}
-	adj := tripweather.Adjust(startingSoC, arrivals, twLegs, targetArrivalSoC, profileMult)
+	adj := tripweather.Adjust(startingSoC, points, twLegs, targetArrivalSoC, profileMult)
 	if adj == nil {
 		return nil
 	}
@@ -462,7 +494,31 @@ func computeTripWeatherAdjustment(
 		FinalArrivalSoC:    adj.FinalArrivalSoC,
 		BelowTarget:        adj.BelowTarget,
 		TargetArrivalSoC:   targetArrivalSoC,
+		stranded:           adj.Stranded,
+		strandedAt:         adj.StrandedLeg + 1,
 		Legs:               make([]tripWeatherAdjLegDTO, len(adj.Multipliers)),
+	}
+	// What each leg uses of the planner's own charge: the weight its weather has in naming the cause.
+	used := make([]float64, len(points)-1)
+	weather := false
+	for i := range used {
+		used[i] = math.Max(0, points[i].DepartureSoC-points[i+1].ArrivalSoC)
+		weather = weather || tripweather.Multiplier(snaps[i]) > 1
+	}
+	switch {
+	case weather:
+		dto.cause = tripweather.Cause(snaps, used)
+	case profileMult > 1:
+		dto.cause = "setup"
+	}
+	if adj.Stranded && plan.Routes[0].DestinationReached {
+		to := adj.StrandedLeg + 1
+		cause := tripweather.Cause(snaps[:to], used[:to])
+		// Weather is named only if it makes the difference: not when the setup alone stops the truck as early.
+		if alone := tripweather.Adjust(startingSoC, points, make([]tripweather.Leg, len(twLegs)), targetArrivalSoC, profileMult); alone.Stranded && alone.StrandedLeg <= adj.StrandedLeg {
+			cause = "setup"
+		}
+		dto.Unreachable = &tripUnreachableDTO{Waypoint: adj.StrandedLeg + 1, Cause: cause}
 	}
 	if profileMult != 1.0 {
 		dto.ProfileMultiplier = profileMult
@@ -478,6 +534,63 @@ func computeTripWeatherAdjustment(
 		dto.Legs[i] = legDTO(m, snaps[i])
 	}
 	return dto
+}
+
+// correctedDiff is the difference, in percent, from which a corrected figure
+// replaces the planner's.
+const correctedDiff = 1.0
+
+// correctedPlan is the plan as it is served: the first route's arrival charges
+// are the corrected ones, so that every place that shows one (the web, the app,
+// a saved or shared trip) shows the same. A place without a charge leaves with
+// what it arrived with; a charge still ends at the level the plan names.
+//
+// From the first waypoint the truck does not get to, there are no charges and
+// no times, and the route does not reach its destination. A copy, because the
+// plan may be a cached one.
+func correctedPlan(plan *rivian.TripPlan, adj *tripWeatherAdjustmentDTO) *rivian.TripPlan {
+	if plan == nil || len(plan.Routes) == 0 || adj == nil {
+		return plan
+	}
+	out := *plan
+	out.Routes = slices.Clone(plan.Routes)
+	rt := &out.Routes[0]
+	rt.Waypoints = slices.Clone(rt.Waypoints)
+	n := len(rt.Waypoints)
+	if n < 2 || len(adj.AdjustedArrivalSoC) != n-1 {
+		return plan
+	}
+	for i := 1; i < n; i++ {
+		w := &rt.Waypoints[i]
+		if adj.stranded && i >= adj.strandedAt {
+			w.ArrivalSoC, w.DepartureSoC, w.NotReached = 0, 0, true
+			w.ArrivalTimeUTC, w.DepartureTimeUTC = "", ""
+			w.ChargeDurationSec = 0
+			continue
+		}
+		planned, now := w.ArrivalSoC, adj.AdjustedArrivalSoC[i-1]
+		if planned <= 0 || now <= 0 || math.Abs(now-planned) < correctedDiff {
+			continue
+		}
+		w.PlannedArrivalSoC, w.ArrivalSoC = planned, now
+		switch {
+		case w.DepartureSoC <= 0:
+		case w.DepartureSoC <= planned+0.5: // no charge here
+			w.DepartureSoC = math.Max(0, w.DepartureSoC+now-planned)
+		default: // a charge to the plan's level
+			w.DepartureSoC = math.Max(w.DepartureSoC, now)
+			if now < planned {
+				w.ChargeLonger = adj.cause
+			}
+		}
+	}
+	switch {
+	case adj.stranded:
+		rt.DestinationReached, rt.ArrivalSoC = false, 0
+	case math.Abs(adj.FinalArrivalSoC-rt.ArrivalSoC) >= correctedDiff:
+		rt.ArrivalSoC = adj.FinalArrivalSoC
+	}
+	return &out
 }
 
 // legDTO is one leg of the adjustment as the client gets it: the multiplier and what the leg's weather snapshot (nil: none) says.

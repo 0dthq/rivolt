@@ -9,7 +9,7 @@ import { useIosAppUrl } from "../lib/config";
 import { appLinkKind } from "../lib/appLink";
 import type { DistanceUnit } from "../lib/preferences";
 import type { SharedTrip } from "../lib/api";
-import { fetchSharedTrip, readShareToken, tripTime, type SharedTripResult } from "../lib/tripShare";
+import { fetchSharedTrip, readShareToken, stopTime, tripDay, type SharedTripResult } from "../lib/tripShare";
 
 // /s#<token>: a trip someone shared, read-only, no account. The token is read from the address and cleared from it at once (see
 // lib/tripShare.ts); this page sends no analytics event and no error report, and loads no map tiles (the route is drawn as plain SVG). The one
@@ -129,15 +129,13 @@ function SharedTripView({ trip }: { trip: SharedTrip }) {
     const marks: Pt[] = [[trip.start.lat, trip.start.lon], [trip.end.lat, trip.end.lon], ...trip.stops.map((s): Pt => [s.lat, s.lon])];
     return projectSegments(segs, marks);
   }, [trip]);
-  const day = { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" } as const;
-  const clock = { hour: "numeric", minute: "2-digit" } as const;
   const t = trip.totals;
   return (
     <article className="space-y-6" data-testid="shared-trip">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight text-neutral-50">{trip.title}</h1>
         <p className="mt-1 text-sm text-neutral-400">
-          {trip.depart_at ? `Leaves ${tripTime(trip.depart_at, trip.tz, day)}` : `Planned ${tripTime(trip.planned_at, trip.tz, { month: "short", day: "numeric", year: "numeric" })}`}
+          {`Planned ${tripDay(trip.planned_at, trip.tz)}`}
           {" · "}
           <button type="button" onClick={() => setUnit(unit === "mi" ? "km" : "mi")} className="underline underline-offset-2 hover:text-neutral-200" data-testid="shared-trip-unit">Show {unit === "mi" ? "km" : "mi"}</button>
         </p>
@@ -145,9 +143,9 @@ function SharedTripView({ trip }: { trip: SharedTrip }) {
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           ["Distance", dist(t.distance_m)],
-          ["Driving", formatDuration(t.drive_s)],
-          ["Charging", t.charge_s > 0 ? formatDuration(t.charge_s) : "None"],
-          ["Arrive with", `${Math.round(t.arrival_soc)}%`],
+          ["Driving", t.not_reached ? "—" : formatDuration(t.drive_s)],
+          ["Charging", t.not_reached ? "—" : t.charge_s > 0 ? formatDuration(t.charge_s) : "None"],
+          ["Arrive with", t.not_reached ? "Not reached" : `${Math.round(t.arrival_soc)}%`],
         ].map(([k, v]) => (
           <div key={k} className="rounded-lg border border-neutral-800 bg-neutral-900/40 px-3 py-2">
             <dt className="text-xs text-neutral-500">{k}</dt>
@@ -191,8 +189,8 @@ function SharedTripView({ trip }: { trip: SharedTrip }) {
                   {s.at_m != null && <span className="shrink-0 text-xs text-neutral-500">{dist(s.at_m)} in</span>}
                 </div>
                 <div className="mt-0.5 text-neutral-400">
-                  {s.arrive_at && <>Arrive {tripTime(s.arrive_at, trip.tz, clock)}{s.depart_at && <>, leave {tripTime(s.depart_at, trip.tz, clock)}</>} · </>}
-                  {Math.round(s.arrive_soc)}% to {Math.round(s.depart_soc)}%
+                  {s.arrive && <>Arrive {stopTime(s.arrive, trip.tz)}{s.depart && <>, leave {stopTime(s.depart, trip.tz, s.arrive.day)}</>} · </>}
+                  {s.not_reached ? "Not reached" : <>{Math.round(s.arrive_soc)}% to {Math.round(s.depart_soc)}%</>}
                   {s.charge_s ? <> · {formatDuration(s.charge_s)}</> : null}
                   {s.max_kw ? <> · up to {Math.round(s.max_kw)} kW</> : null}
                 </div>
@@ -202,7 +200,7 @@ function SharedTripView({ trip }: { trip: SharedTrip }) {
         )}
       </section>
       <p className="text-xs text-neutral-500">
-        A frozen copy of the plan, made {tripTime(trip.planned_at, trip.tz, { month: "short", day: "numeric", year: "numeric" })} with {Math.round(trip.start_soc)}% to start. Real conditions change it. Terrain is shown for context only.
+        A frozen copy of the plan, made {tripDay(trip.planned_at, trip.tz)} with {Math.round(trip.start_soc)}% to start. Real conditions change it. Terrain is shown for context only.
       </p>
     </article>
   );

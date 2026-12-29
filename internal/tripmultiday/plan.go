@@ -336,7 +336,8 @@ func Plan(ctx context.Context, p Planner, req Request) (*Response, error) {
 					break
 				}
 				a2, ok2 := req.AdjustArrival(ctx, i+1, p2, soc, target)
-				if !ok2 {
+				// A re-plan is kept only if the corrected arrival is better for it.
+				if !ok2 || a2 <= adj {
 					break
 				}
 				plan, adj, in = p2, a2, in2
@@ -361,7 +362,8 @@ func Plan(ctx context.Context, p Planner, req Request) (*Response, error) {
 					next := req.Days[i+1].DepartAt
 					return next != nil && arrivalOf(rt, depart).After(*next)
 				}
-				if err == nil && p2 != nil && len(p2.Routes) > 0 && p2.Routes[0].DestinationReached && p2.Routes[0].ArrivalSoC > raw && !late(p2.Routes[0]) {
+				if err == nil && p2 != nil && len(p2.Routes) > 0 && p2.Routes[0].DestinationReached && p2.Routes[0].ArrivalSoC > raw && !late(p2.Routes[0]) &&
+					betterCorrected(ctx, req, i+1, p2, soc, target, adj, adjOK) {
 					// The planner judged this plan by the raised reserve: judge it by the day's own. A copy, because the plan may be a cached one.
 					kept := *p2
 					kept.SoCBelowLimit = p2.SoCBelowLimit && (plan.SoCBelowLimit || p2.Routes[0].ArrivalSoC < wantReserve(target))
@@ -458,6 +460,11 @@ func dayWaypoints(start Waypoint, d DayInput) []rivian.PlanTripWaypoint {
 func arrivalOf(rt rivian.TripRoute, depart time.Time) time.Time {
 	if n := len(rt.Waypoints); n > 0 {
 		if t, err := time.Parse(time.RFC3339, rt.Waypoints[n-1].ArrivalTimeUTC); err == nil {
+			// The planner's times may be for an earlier departure than this one (a leg is cached by the quarter hour, and a departure
+			// that has passed is planned as now), so what counts is the time from the plan's departure to its arrival.
+			if left, err := time.Parse(time.RFC3339, rt.Waypoints[0].DepartureTimeUTC); err == nil {
+				return depart.Add(t.Sub(left))
+			}
 			return t
 		}
 	}
@@ -480,14 +487,34 @@ func nextDeparture(arrive time.Time, ov *Overnight, explicit *time.Time, loc *ti
 	if ov.Until != "" {
 		if h, m, err := parseClock(ov.Until); err == nil {
 			a := arrive.In(loc)
-			t := time.Date(a.Year(), a.Month(), a.Day(), h, m, 0, 0, loc)
+			t := ClockTime(time.Date(a.Year(), a.Month(), a.Day(), h, m, 0, 0, time.UTC), loc)
 			if !t.After(a) {
-				t = time.Date(a.Year(), a.Month(), a.Day()+1, h, m, 0, 0, loc)
+				t = ClockTime(time.Date(a.Year(), a.Month(), a.Day()+1, h, m, 0, 0, time.UTC), loc)
 			}
 			return t
 		}
 	}
 	return arrive.Add(time.Duration(defaultParkedHrs * float64(time.Hour)))
+}
+
+// ClockTime is the moment the clocks in loc read what wall reads (its own zone is ignored). On a day they change, a time they skip is the
+// hour after and a time they show twice is the first: both are the time by the clock of before the change. (time.Date picks either.)
+func ClockTime(wall time.Time, loc *time.Location) time.Time {
+	read := time.Date(wall.Year(), wall.Month(), wall.Day(), wall.Hour(), wall.Minute(), wall.Second(), 0, time.UTC)
+	by := func(near time.Time) (time.Time, bool) { // read with the offset in force at near, and whether the clock then really says so
+		_, off := near.In(loc).Zone()
+		t := read.Add(-time.Duration(off) * time.Second).In(loc)
+		_, got := t.Zone()
+		return t, got == off
+	}
+	before, ok := by(read.Add(-24 * time.Hour))
+	if ok {
+		return before
+	}
+	if after, ok := by(read.Add(24 * time.Hour)); ok {
+		return after
+	}
+	return before
 }
 
 func parseClock(s string) (h, m int, err error) {
@@ -568,6 +595,16 @@ func OvernightSoC(arrSoC, hours float64, l2kw *float64, packKWh, capPct float64)
 
 // chargesOvernight: no power given is a Level 2 charger (DefaultL2KW), 0 is a night with none.
 func chargesOvernight(ov *Overnight) bool { return ov == nil || ov.L2KW == nil || *ov.L2KW > 0 }
+
+// betterCorrected says whether a re-plan's corrected arrival is above the
+// kept plan's. With no correction there is nothing to compare.
+func betterCorrected(ctx context.Context, req Request, day int, plan *rivian.TripPlan, soc float64, target *float64, have float64, haveOK bool) bool {
+	if req.AdjustArrival == nil || !haveOK {
+		return true
+	}
+	a, ok := req.AdjustArrival(ctx, day, plan, soc, target)
+	return ok && a > have
+}
 
 func wantReserve(target *float64) float64 {
 	if target != nil {

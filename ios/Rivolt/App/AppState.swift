@@ -546,6 +546,12 @@ final class AppState {
     /// field, and when the call fails.
     private(set) var designPreview: Set<String> = []
 
+    /// Making, changing and deleting own road trips (as the web: both keys, and never in the demo, which is read only).
+    var ownTripsOn: Bool { designPreview.isSuperset(of: ["whole_trip", "own_trips"]) && !isDemo }
+
+    /// The first day a free account's history shows; nil when it shows everything.
+    var historyStart: Date? { lastMe?.historyFrom.flatMap(PlanLogic.calendarDate).map { Calendar.current.startOfDay(for: $0) } }
+
     /// Reads the keys again. A failed call leaves the keys the screens already have (it never blanks them); `retries` waits
     /// 2 s, then 6 s, and tries again, so one dropped call at launch doesn't leave the session on the classic screens.
     func refreshDesignPreview(retries: Bool = true) async {

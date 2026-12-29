@@ -2,39 +2,73 @@ import { type TripPlan } from "../lib/api";
 import { usePreferences } from "../lib/preferences";
 import { tempText, windText } from "./legWeather";
 
-// WeatherAdjustmentChip renders a callout when the rivolt-side
-// weather correction predicts the corrected arrival SoC will fall
-// below the user's target floor. Rivian's planner doesn't see
-// temperature / wind / precip, so cold days and headwind days
-// silently turn comfortable plans into stranded ones; this chip is
-// the user's warning that they should add a stop or pad the target.
+// A charging stop is worth a warning under this arrival charge. Lower than the destination's target on purpose: the planner routinely plans stops
+// at around 10%, and a warning on nearly every plan would be ignored.
+const STOP_FLOOR_PCT = 5;
+
+// lowestShort is the point to warn about: a stop under STOP_FLOOR_PCT, or the destination under the person's target when the planner had it at or
+// above. Either way the correction for weather and setup is what took 2 points or more off the planner's own figure there. The lower of the two
+// when both apply; null when neither does. The figures are the ones the stop rows show. A trip saved before the stops were corrected has only the
+// destination's figure to go on.
+export function lowestShort(plan: TripPlan): { i: number; charge: number; planned: number } | null {
+  const adj = plan.weather_adjustment;
+  const route = plan.Routes[0];
+  const waypoints = route?.Waypoints ?? [];
+  if (!adj) return null;
+  const end = waypoints.length - 1;
+  // Whole percents, as shown.
+  const short = (i: number, charge: number, planned: number) =>
+    planned - charge >= 2 && (i === end ? planned >= adj.target_arrival_soc && Math.round(charge) < adj.target_arrival_soc : Math.round(charge) < STOP_FLOOR_PCT);
+  if (!waypoints.some((w) => w.PlannedArrivalSoC != null)) {
+    const planned = route?.ArrivalSoC ?? 0;
+    return short(end, adj.final_arrival_soc, planned) ? { i: end, charge: adj.final_arrival_soc, planned } : null;
+  }
+  let low: { i: number; charge: number; planned: number } | null = null;
+  for (const [i, w] of waypoints.entries()) {
+    const planned = w.PlannedArrivalSoC;
+    // The destination is last, and takes the place of a stop it is as low as.
+    if (planned != null && short(i, w.ArrivalSoC, planned) && (!low || w.ArrivalSoC < low.charge || (i === end && w.ArrivalSoC === low.charge))) {
+      low = { i, charge: w.ArrivalSoC, planned };
+    }
+  }
+  return low;
+}
+
+// The name of the point lowestShort found, as the warning and the phone sheet's peek line say it.
+export function lowPointPlace(plan: TripPlan, i: number, destLabel?: string): string {
+  const waypoints = plan.Routes[0].Waypoints;
+  const name = waypoints[i].Name;
+  return i === waypoints.length - 1 ? destLabel?.split(",")[0] || name || "your destination" : name || "your stop";
+}
+
+// WeatherAdjustmentChip is the one warning for a low point the correction for
+// weather (and the truck's setup) makes. Rivian's planner doesn't see
+// temperature / wind / precip, so cold days and headwind days silently turn
+// comfortable plans into stranded ones.
 //
 // Temperature and wind read in the account's units (Settings); the thresholds stay metric, as the server's numbers are.
-//
-// Renders nothing when there's no adjustment (toggle off, fetch
-// failed on every leg), or when the adjustment confirms the plan is
-// still above target (cold day with extra margin).
-export function WeatherAdjustmentChip({ plan }: { plan: TripPlan }) {
+export function WeatherAdjustmentChip({ plan, destLabel }: { plan: TripPlan; destLabel?: string }) {
   const { temperatureUnit, distanceUnit } = usePreferences();
   const adj = plan.weather_adjustment;
   if (!adj) return null;
-  const rivianArrival = plan.Routes[0]?.ArrivalSoC ?? 0;
-  // Only fire when WEATHER is what crossed the target line. If Rivian's
-  // own plan was already below the target, the existing SoCBelowLimit
-  // banner / Rivian-side warning is the right surface — this chip
-  // claiming weather is to blame would be misleading. Likewise if the
-  // weather correction didn't meaningfully move the number (< 2pp),
-  // showing the chip just adds noise.
-  if (!adj.below_target) return null;
-  if (rivianArrival < adj.target_arrival_soc) return null;
-  const delta = rivianArrival - adj.final_arrival_soc;
-  if (delta < 2) return null;
+  // A plan the correction stops is said by the route itself (RouteCard), where a phone shows it.
+  if (adj.unreachable) return null;
+  const low = lowestShort(plan);
+  if (!low) return null;
+  const waypoints = plan.Routes[0].Waypoints;
+  const end = low.i === waypoints.length - 1;
+  const place = lowPointPlace(plan, low.i, destLabel);
+  // Only what was driven since the last charge made this point low.
+  let from = low.i - 1;
+  // A charge leaves more than half a point over the arrival, as the server judges it; less is rounding at a stop driven through.
+  while (from > 0 && !(waypoints[from].DepartureSoC > waypoints[from].ArrivalSoC + 0.5)) from--;
+  const driven = adj.legs.slice(from, low.i);
   const reasons = (() => {
     // Pick the worst leg and describe its dominant weather factor(s).
     // Profile reasons (wheels/tires/accessories/payload) are
     // trip-wide so they slot in alongside per-leg weather.
-    let worst = adj.legs[0];
-    adj.legs.forEach((leg) => {
+    let worst = driven[0];
+    driven.forEach((leg) => {
       if (leg.multiplier > worst.multiplier) worst = leg;
     });
     const out: string[] = [];
@@ -50,43 +84,15 @@ export function WeatherAdjustmentChip({ plan }: { plan: TripPlan }) {
     if (adj.profile_reasons) out.push(...adj.profile_reasons);
     return out;
   })();
-  // Title leans on the dominant signal: profile-only correction
-  // reads "Your vehicle config..."; pure weather reads "Weather...";
-  // both reads as a combined headline.
-  const hasProfile = (adj.profile_reasons?.length ?? 0) > 0;
-  const hasWeather = adj.legs.some(
-    (l) =>
-      (l.temp_c != null && (l.temp_c < 10 || l.temp_c > 30)) ||
-      (l.headwind_kph != null && l.headwind_kph > 10) ||
-      (l.precip_mm != null && l.precip_mm > 0.5),
-  );
-  const title = hasProfile && hasWeather
-    ? "Weather + your config push arrival below target"
-    : hasProfile
-      ? "Your vehicle config pushes arrival below target"
-      : "Weather pushes arrival below your target";
+  const title = `You'd reach ${place} with only ${low.charge.toFixed(0)}%`;
   return (
-    <div className="rounded-lg border border-amber-700/50 bg-amber-950/30 p-3 text-sm">
+    <div data-low-point className="rounded-lg border border-amber-700/50 bg-amber-950/30 p-3 text-sm">
       <div className="font-medium text-amber-200">{title}</div>
       <div className="mt-1 text-amber-300/80">
-        Rivian's planner shows{" "}
-        <span className="font-semibold text-amber-100">{rivianArrival.toFixed(0)}%</span>{" "}
-        at the destination. Correcting for{" "}
-        {reasons.length > 0 ? reasons.join(" + ") : "conditions along the route"},
-        the realistic arrival is{" "}
-        <span className="font-semibold text-amber-100">
-          {adj.final_arrival_soc.toFixed(0)}%
-        </span>{" "}
-        - below your {adj.target_arrival_soc.toFixed(0)}% target. Consider
-        adding a stop or padding the target.
+        Rivian's planner shows <span className="font-semibold text-amber-100">{low.planned.toFixed(0)}%</span> there
+        {end ? ` and your target is ${adj.target_arrival_soc.toFixed(0)}%` : ""}. This counts {reasons.length > 0 ? reasons.join(" + ") : "conditions along the route"}.{" "}
+        {end ? "Leave with more charge or add a stop." : "Leave with more charge or stop earlier."}
       </div>
     </div>
   );
 }
-
-// planForTable trims a verbose plan label down to what fits the
-// narrow Cost column. "Pass+ - $7/mo" -> "Pass+". Tesla's "Supercharging
-// Membership" is the one outlier where the bare plan word is already
-// generic enough that the network name in the Stop column carries
-// the meaning - collapse to "Membership" so "Tesla Supercharger -
-// X" / "$Y with Supercharging Membership" stops being a stutter.
