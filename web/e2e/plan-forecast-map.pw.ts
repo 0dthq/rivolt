@@ -356,3 +356,22 @@ test("@webkit phone: Edit opened and closed leaves the route its size on the map
     expect(await framed(page)).toBe(before);
   });
 });
+
+test("@webkit phone: a sheet still moving when the map would follow it leaves the route framed for where the sheet ends", async ({ browser }) => {
+  await tapPhone(browser, { width: 393, height: 852 }, [], async (page) => {
+    const handle = page.locator("[data-plan-sheet] button").first();
+    const half = async () => {
+      await handle.press("ArrowUp");
+      await expect(page.locator('[data-plan-sheet][data-snap="half"]')).toHaveCount(1);
+      await page.waitForTimeout(2000);
+      return framed(page);
+    };
+    const low = await framed(page);
+    const want = await half();
+    expect(want).not.toBe(low);
+    await handle.press("ArrowDown");
+    await expect.poll(() => framed(page)).toBe(low);
+    await page.addStyleTag({ content: "[data-plan-sheet] { transition-duration: 1s !important; }" }); // a slow phone
+    expect(await half()).toBe(want);
+  });
+});

@@ -461,12 +461,16 @@ export function TripRouteMap({
   const framedForRef = useRef("");
   useEffect(() => {
     if (!sheetSnap) return;
-    const t = window.setTimeout(() => {
+    let off = false;
+    const t = window.setTimeout(async () => {
+      // A slow phone can still be moving the sheet by now: the route would be framed for a sheet halfway, and stay so.
+      await Promise.allSettled((document.querySelector("[data-plan-sheet]")?.getAnimations?.() ?? []).map((a) => a.finished));
+      if (off) return;
       const now = `${sheetMoves} ${turns}`;
       followSheetRef.current?.(sheetSnap !== "full" && framedForRef.current !== now);
       framedForRef.current = now;
     }, 260);
-    return () => window.clearTimeout(t);
+    return () => { off = true; window.clearTimeout(t); };
   }, [sheetSnap, sheetMoves, turns]);
   // The radar strip says light, moderate and heavy on one line; where that does not fit, "moderate" goes (data-short, CSS), never a wrap. Measured
   // with it in, every time, so a wider window brings it back.
