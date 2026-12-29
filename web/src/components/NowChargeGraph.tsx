@@ -95,15 +95,16 @@ export function ChargePowerRow({ powerKw }: { powerKw: number | null }) {
   );
 }
 
-// The battery's temperature: only the measured part, with two readings of which the newest is recent. No flat fake line.
-function PackRow({ nowMs, sinceMs, tempUnit }: { nowMs: number; sinceMs: number; tempUnit: TemperatureUnit }) {
+// The battery's temperature: only the measured part, with two readings of which the newest is recent. No flat fake line; without them
+// (and while the graph is still collecting, `sinceMs` null) a dash holds the row's place, as in the app.
+function PackRow({ nowMs, sinceMs, tempUnit }: { nowMs: number; sinceMs: number | null; tempUnit: TemperatureUnit }) {
   const series = useContext(SeriesContext);
   const ink = useSoftInk();
-  const pts = (series?.packLine ?? []).filter((p) => p.x >= sinceMs);
+  const read = sinceMs == null ? [] : (series?.packLine ?? []).filter((p) => p.x >= sinceMs);
+  const pts = read.length >= 2 && nowMs - read[read.length - 1].x <= PACK_FRESH_MS ? read : [];
   const last = pts[pts.length - 1];
-  if (pts.length < 2 || nowMs - last.x > PACK_FRESH_MS) return null;
-  const now = formatTemperature(last.y, tempUnit);
-  const delta = Math.round((last.y - pts[0].y) * (tempUnit === "f" ? 1.8 : 1));
+  const now = last ? formatTemperature(last.y, tempUnit) : null;
+  const delta = last ? Math.round((last.y - pts[0].y) * (tempUnit === "f" ? 1.8 : 1)) : 0;
   return (
     <div className="mt-2">
       <Measure
@@ -111,8 +112,8 @@ function PackRow({ nowMs, sinceMs, tempUnit }: { nowMs: number; sinceMs: number;
         big={false}
         value={now}
         unit={null}
-        note={`Battery · from ${formatTemperature(pts[0].y, tempUnit)}`}
-        label={`Battery temperature ${now} now, ${delta === 0 ? "unchanged" : `${delta > 0 ? "up" : "down"} ${Math.abs(delta)} degrees`} over the charge`}
+        note={last ? `Battery · from ${formatTemperature(pts[0].y, tempUnit)}` : "Battery temperature"}
+        label={last ? `Battery temperature ${now} now, ${delta === 0 ? "unchanged" : `${delta > 0 ? "up" : "down"} ${Math.abs(delta)} degrees`} over the charge` : "Battery temperature not known yet"}
         pts={pts}
         minSpan={PACK_MIN_SPAN_C}
         color={ink.pack}
@@ -133,11 +134,13 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
   const first = soc[0];
   const last = soc[soc.length - 1];
   if (!first || !last || soc.length < 3 || last.x - first.x < MIN_SPAN_MS) {
-    // As tall as the drawn graph with its temperature row, so the card does not grow when the line arrives.
+    // The same three rows as the drawn graph (header, the plot's place, the temperature row), so nothing moves when the line arrives.
     return (
-      <p data-testid="now-charge-graph-collecting" className="min-h-[11rem] text-xs text-neutral-400 min-[900px]:min-h-[17rem]">
-        Collecting this charge's first minutes. The graph appears shortly.
-      </p>
+      <div data-testid="now-charge-graph-collecting" className="flex min-w-0 flex-col">
+        <GraphHead title="Battery while charging" change={null} since="" />
+        <p className="flex h-[104px] items-center text-xs text-neutral-400 min-[900px]:h-[200px]">Collecting this charge's first minutes. The graph appears shortly.</p>
+        <PackRow nowMs={nowMs} sinceMs={null} tempUnit={tempUnit} />
+      </div>
     );
   }
   const target = targetPct != null && targetPct > nowPct ? targetPct : null;

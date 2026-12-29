@@ -157,6 +157,7 @@ test("a charge just started says it is collecting, with no graph @webkit", async
   await open(page, CASES.fresh);
   await expect(page.getByTestId("now-charge-graph-collecting")).toBeVisible();
   await expect(page.getByTestId("now-charge-graph")).toHaveCount(0);
+  await expect(page.getByTestId("now-charge-graph-pack")).toContainText(/^–\s*Battery temperature$/);
 });
 
 test("a paused charge (no power) leaves the card without a slot, so no graph @webkit", async ({ page }) => {
@@ -195,11 +196,12 @@ for (const [name, pack] of [
   ["a single pack sample", (m: number) => (m > 89.9 ? 30 : null)],
   ["a newest pack sample older than 15 minutes", (m: number) => (m < 70 ? warm(m) : null)],
 ] as const) {
-  test(`${name}: no temperature row, the graph stays @webkit`, async ({ page }) => {
+  test(`${name}: a dash holds the temperature row, the graph stays @webkit`, async ({ page }) => {
     await open(page, { ...CASES.ac, pack });
     const g = page.getByTestId("now-charge-graph");
     await expect(g.getByTestId("now-charge-graph-estimate")).toBeVisible();
-    await expect(page.getByTestId("now-charge-graph-pack")).toHaveCount(0);
+    await expect(page.getByTestId("now-charge-graph-pack")).toContainText(/^–\s*Battery temperature$/);
+    await expect(page.getByTestId("now-charge-graph-pack-line")).toHaveCount(0);
   });
 }
 
