@@ -1,6 +1,6 @@
 import { formatDuration } from "./format";
 import { type TripCostEstimate, type TripRoute } from "../lib/api";
-import { comparableSpend, fmtRange, spendView } from "../lib/planCost";
+import { comparableSpend, fmtRange, someUnpriced, spendView } from "../lib/planCost";
 import { notReached } from "./corrected";
 
 
@@ -39,7 +39,7 @@ export function RouteChooser({
   // The chip's cost: the range, or nothing when there is no price (the route card says why).
   const chipSpend = (c: TripCostEstimate | undefined, fmt: (v: number, cur?: string) => string) => {
     const v = spendView(c);
-    return v.kind === "range" ? `${fmtRange(v.low, v.high, (x) => fmt(x, c?.currency))} · ` : "";
+    return v.kind === "range" ? `${fmtRange(v.low, v.high, (x) => fmt(x, c?.currency))}${someUnpriced(v) ? " or more" : ""} · ` : "";
   };
   return (
     // Each choice is at most as wide as the row, its lines wrapping on a very narrow screen (Safari's aA 300 %): the row scrolls, a card never clips.
