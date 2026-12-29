@@ -5,7 +5,7 @@ import "../styles/next-plan.css";
 // says the map is unavailable and the itinerary beside it stands.
 import { fetchForecastHours, forecastLabel, hourLabel, forecastSlots, hideForecast, inBounds, LINE_DOWN, showForecast, slotLine, FORECAST_CREDIT, FORECAST_DEBOUNCE_MS, type HoursResult } from "./forecastRadar";
 import { fetchRadarFrame, hideRadar, RADAR_DENIED, radarAsOf, radarEnabled, radarSpoken, RADAR_REFRESH_MS, showRadar as addRadar } from "./radar";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { GeoJSONSource, Map as MLMap, Marker, Popup } from "maplibre-gl";
 import { inDemo } from "../lib/demo";
@@ -283,14 +283,14 @@ export function TripRouteMap({
   // The weather chip (it shows with the radar too, as before); plan_v2 has none: the weather is in the itinerary.
   const weatherChip = !planV2 && (hasWeather || radarOn);
   const [showRadar, setShowRadar] = useState(false);
-  // Beside the phone's sheet the strip has a row of its own above the map while the radar is on (next-plan.css), not a place on it. The row moves the
-  // map down by the room that is otherwise reserved on it, so the route is framed the same with the radar on or off.
-  const ownRow = !!fill && radarOn && showRadar && window.innerWidth < 1024 && window.innerWidth >= 320;
   // The map's fit reads the radar row's room on the map through this, so a refused radar stops reserving it.
-  const radarOnRef = useRef(radarOn && !ownRow);
-  radarOnRef.current = radarOn && !ownRow;
+  const radarOnRef = useRef(radarOn);
+  radarOnRef.current = radarOn;
   // The forecast scrubber stacks a row over the strip: its room (44 px) is reserved wherever the strip's is, whether or not the hours have loaded yet.
   const scrubRoomRef = useRef(0);
+  // The strip's room at the map's bottom. Beside the phone's sheet the strip has a row of its own above the map while the radar is on: next-plan.css alone
+  // decides where, by setting --strip-row. The map is moved down by that row, so it is taken off here, and the route is framed the same either way.
+  const stripRoom = (el: HTMLElement) => radarOnRef.current ? Math.max(0, 28 + scrubRoomRef.current - (parseFloat(getComputedStyle(el).getPropertyValue("--strip-row")) || 0)) : 0;
   // Reframes the route with the current padding (null until the map is up); called once the radar row goes away.
   const reframeRef = useRef<(() => void) | null>(null);
   useEffect(() => { if (radarDenied) reframeRef.current?.(); }, [radarDenied]);
@@ -323,7 +323,7 @@ export function TripRouteMap({
   const [forecast, setForecast] = useState<HoursResult | null>(null);
   const times = useMemo(() => tripTimes(route), [route]);
   const slots = useMemo(() => (forecast?.kind === "ok" ? forecastSlots(forecast.data.hours, times.depart, times.arrive) : []), [forecast, times]);
-  scrubRoomRef.current = forecastKey && radarOn && !ownRow ? 44 : 0;
+  scrubRoomRef.current = forecastKey && radarOn ? 44 : 0;
   const forecastWaiting = forecastKey && radarOn && showRadar && forecast === null;
   const forecastMode = forecastKey && radarOn && showRadar && forecast !== null && forecast.kind !== "hidden" && !(forecast.kind === "ok" && slots.length === 0); // a plan without times has no hours to show: the live radar stays
   // Effect: while the radar button is on, draw the newest frame under the route and look for a newer one every few minutes.
@@ -569,7 +569,7 @@ export function TripRouteMap({
   const mapRoomBottom = (map: MLMap) => {
     const top = map.getContainer().getBoundingClientRect?.().top ?? 0;
     const sheet = document.querySelector("[data-plan-sheet]")?.getBoundingClientRect().top;
-    const strip = (radarOnRef.current ? 28 : 0) + scrubRoomRef.current;
+    const strip = stripRoom(map.getContainer());
     return sheet != null && sheet > top ? Math.min(map.getContainer().clientHeight, sheet - top - strip) : map.getContainer().clientHeight;
   };
   // A pinned vertical side (top = below the point, bottom = above it) must still lean left or right near the map's edges, as MapLibre's own pick would,
@@ -748,7 +748,7 @@ export function TripRouteMap({
         const tripCardEl = el.querySelector<HTMLElement>(".rivolt-trip-card");
         const card = tripCardEl?.getClientRects().length ? tripCardEl : null;
         // The card rides above the radar strip at the map's bottom (on a phone, on the sheet's edge): room reserved whether or not the radar is on, as at the top.
-        const lift = card ? card.offsetHeight + (parseFloat(getComputedStyle(card).marginBottom) || 0) + 28 + (sheetEdge() ? sheetCover() : 0) + (fill && radarOnRef.current ? 28 + scrubRoomRef.current : 0) : 0;
+        const lift = card ? card.offsetHeight + (parseFloat(getComputedStyle(card).marginBottom) || 0) + 28 + (sheetEdge() ? sheetCover() : 0) + (fill ? stripRoom(el) : 0) : 0;
         // In the fill layout the charger chips float over the map's top: clear their real height (they wrap to several rows on a phone).
         const chips = fill ? el.parentElement?.querySelector<HTMLElement>("[data-map-chips]") : null;
         const chipsBottom = chips ? chips.getBoundingClientRect().bottom - el.getBoundingClientRect().top + (planV2 ? 34 : 12) : 0; // plan_v2: room for the end pill above a pin that sits just under the chips (#2530)
@@ -756,9 +756,9 @@ export function TripRouteMap({
         // On a phone the strip rides the sheet's edge instead, inside the bottom's room.
         const top = fill ? Math.max(narrow ? (planV2 ? 72 : 96) : 64, chipsBottom + (radarOnRef.current && !sheetEdge() ? 52 + scrubRoomRef.current : 0)) : 24;
         // Without a card the strip alone is the bottom's obstacle (22 px high, 8 px up).
-        const base = fill ? (narrow ? 40 : radarOnRef.current ? 40 : 24) : 24;
+        const base = fill ? (narrow || stripRoom(el) ? 40 : 24) : 24;
         // The phone's sheet covers the lower part of the map at half: the route clears it and the strip on its edge.
-        const cover = sheetEdge() ? sheetCover() + (radarOnRef.current ? 28 + scrubRoomRef.current : 0) + (planV2 ? 6 : 12) : 0;
+        const cover = sheetEdge() ? sheetCover() + stripRoom(el) + (planV2 ? 6 : 12) : 0;
         const bottom = Math.max(base, Math.min(Math.max(lift, cover), el.clientHeight - top - 60));
         // plan_v2 frames the route tighter: a smaller margin at the sides, and under the sheet only what its edge covers.
         const side = planV2 ? 14 : 24;
@@ -1497,7 +1497,7 @@ export function TripRouteMap({
         </div>
   );
   return (
-    <div data-trip-map data-trip-map-fill={fill ? "" : undefined} style={{ "--strip-row": ownRow ? (forecastWaiting || forecastMode ? "72px" : "28px") : "0px" } as CSSProperties} className={fill ? "relative isolate h-full" : "isolate"}>
+    <div data-trip-map data-trip-map-fill={fill ? "" : undefined} data-strip-rows={radarOn && showRadar ? (forecastWaiting || forecastMode ? 2 : 1) : undefined} className={fill ? "relative isolate h-full" : "isolate"}>
       {/* The chips and, under them, the radar strip: one column at the map's top left, so the strip never lands on the route. */}
       <div className={fill ? "pointer-events-none absolute left-14 right-2 top-3 z-[500] flex flex-col items-start gap-1 max-[200px]:left-12 max-[200px]:right-1" : "contents"}>
       {!noChargerSource && chargerChips(false)}

@@ -875,10 +875,17 @@
     transition: bottom 0.22s ease;
   }
   /* While the radar is on, its strip and the forecast's hours have a row of their own at the top of the map's area: never over the map, the form or the
-     sheet. The map moves down by the row and keeps its size (the area cuts its lowest part off), so the route is not framed again. */
+     sheet. The map moves down by the row and keeps its size (the area cuts its lowest part off), so the route is not framed again. --strip-row is set
+     only here; TripRouteMap's fit reads it. */
   @media (min-width: 320px) {
+    :root:has([data-plan-sheet]) [data-trip-map-fill][data-strip-rows='1'] {
+      --strip-row: 28px;
+    }
+    :root:has([data-plan-sheet]) [data-trip-map-fill][data-strip-rows='2'] {
+      --strip-row: 72px;
+    }
     :root:has([data-plan-sheet]) [data-trip-map-fill] {
-      top: var(--strip-row);
+      top: var(--strip-row, 0px);
     }
     :root:has([data-plan-sheet]) [data-trip-map-fill] > [data-map-strip] {
       left: 0.75rem;

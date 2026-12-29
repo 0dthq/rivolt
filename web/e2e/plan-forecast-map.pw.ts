@@ -299,3 +299,26 @@ for (const c of [
     });
   });
 }
+
+// The row comes and goes with the window's width, with no new render to help: a tablet turned with the radar on keeps its strip, in both layouts.
+for (const keys of [[], ["plan_forecast_map"]]) {
+  test(`@webkit phone: a tablet turned with the radar on keeps the strip in view · ${keys[0] ?? "live radar"}`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 }, colorScheme: "light" });
+    const page = await ctx.newPage();
+    await open(page, { keys, ai: true });
+    await expect(page.locator("[data-map-strip]")).toContainText("NOAA");
+    const at = () => page.evaluate(() => {
+      const s = document.querySelector("[data-map-strip]")!.firstElementChild!.getBoundingClientRect();
+      const m = document.querySelector("[data-map-canvas]")!.getBoundingClientRect();
+      const a = document.querySelector("[data-plan-area='map']")!.getBoundingClientRect();
+      if (s.height < 10 || s.top < a.top || s.bottom > a.bottom) return "cut off";
+      return s.bottom <= m.top + 1 ? "above the map" : "on the map";
+    });
+    await expect.poll(at).toBe("on the map");
+    for (const [size, where] of [[{ width: 768, height: 1024 }, "above the map"], [{ width: 1024, height: 768 }, "on the map"], [{ width: 768, height: 1024 }, "above the map"]] as const) {
+      await page.setViewportSize(size);
+      await expect.poll(at).toBe(where);
+    }
+    await ctx.close();
+  });
+}
