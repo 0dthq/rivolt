@@ -605,6 +605,8 @@ type graphQLRequest struct {
 	OperationName string `json:"operationName"`
 	Query         string `json:"query"`
 	Variables     any    `json:"variables"`
+	// appHeaders: the request carries the vehicle service client's headers in place of the base ones (service.go).
+	appHeaders bool
 }
 
 // graphQLError is one entry from a failed GraphQL response.
@@ -908,7 +910,11 @@ func doGraphQLAt[T any](ctx context.Context, c *LiveClient, url string, req grap
 	if err != nil {
 		return zero, fmt.Errorf("build request: %w", err)
 	}
-	c.applyBaseHeaders(httpReq.Header)
+	if req.appHeaders {
+		c.vehicleServiceHeaders(httpReq.Header)
+	} else {
+		c.applyBaseHeaders(httpReq.Header)
+	}
 	for k, v := range extraHeaders {
 		if v != "" {
 			httpReq.Header.Set(k, v)
