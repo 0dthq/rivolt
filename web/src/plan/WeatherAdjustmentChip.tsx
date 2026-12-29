@@ -63,6 +63,12 @@ export function WeatherAdjustmentChip({ plan, destLabel }: { plan: TripPlan; des
   // A charge leaves more than half a point over the arrival, as the server judges it; less is rounding at a stop driven through.
   while (from > 0 && !(waypoints[from].DepartureSoC > waypoints[from].ArrivalSoC + 0.5)) from--;
   const driven = adj.legs.slice(from, low.i);
+  const help =
+    from === 0 && adj.leave_with
+      ? `Leave with ${Math.round(adj.leave_with)}%.`
+      : waypoints[from].DepartureSoC > 99
+        ? "Even a full charge doesn't change that. Add a stop."
+        : `Leave with more charge or ${end ? "add a stop" : "stop earlier"}.`;
   const reasons = (() => {
     // Pick the worst leg and describe its dominant weather factor(s).
     // Profile reasons (wheels/tires/accessories/payload) are
@@ -93,7 +99,7 @@ export function WeatherAdjustmentChip({ plan, destLabel }: { plan: TripPlan; des
       <div className="mt-1 text-amber-300/80">
         Rivian's planner shows <span className="font-semibold text-amber-100">{low.planned.toFixed(0)}%</span> there
         {end ? ` and your target is ${adj.target_arrival_soc.toFixed(0)}%` : ""}. This counts {reasons.length > 0 ? reasons.join(" + ") : "conditions along the route"}.{" "}
-        {end ? "Leave with more charge or add a stop." : "Leave with more charge or stop earlier."}
+        {help}
       </div>
     </div>
   );
