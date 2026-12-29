@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { tripTime } from "../lib/tripShare";
+import { stopTime, tripDay } from "../lib/tripShare";
 import { arrivalMs, formatWaypointTime } from "./format";
 import { knownZone, plainClock, sameClock, tripClocks } from "./zones";
 
@@ -73,11 +73,21 @@ describe("the times of a route", () => {
 });
 
 describe("a shared trip's times", () => {
-  const clock = { hour: "numeric", minute: "2-digit" } as const;
-  it("names the trip's zone for a reader on another clock, and only then", () => {
-    expect(flat(tripTime("2026-11-14T15:00:00Z", "America/Los_Angeles", clock))).toBe("7:00 AM PST");
-    expect(flat(tripTime("2026-11-14T15:00:00Z", "America/Chicago", clock))).toBe("9:00 AM");
-    expect(flat(tripTime("2026-11-14T15:00:00Z", undefined, clock))).toBe("9:00 AM");
-    expect(tripTime("2026-11-14T15:00:00Z", "America/Los_Angeles", { month: "short", day: "numeric" })).toBe("Nov 14");
+  const stop = { time: "10:40", zone: "PST", day: 1 };
+  it("names the trip's zone unless its clock is always the reader's own", () => {
+    expect(flat(stopTime(stop, "America/Los_Angeles"))).toBe("10:40 AM PST");
+    expect(flat(stopTime({ ...stop, zone: "CST" }, "America/Chicago"))).toBe("10:40 AM");
+    expect(flat(stopTime(stop, undefined))).toBe("10:40 AM PST");
+    viewer("America/Los_Angeles"); // reads as Phoenix in summer only
+    expect(flat(stopTime({ ...stop, zone: "MST" }, "America/Phoenix"))).toBe("10:40 AM MST");
+  });
+  it("says the day from the second on, once a line", () => {
+    const later = { time: "00:15", zone: "PST", day: 2 };
+    expect(flat(stopTime(later, "America/Los_Angeles"))).toBe("12:15 AM PST on day 2");
+    expect(flat(stopTime(later, "America/Los_Angeles", 2))).toBe("12:15 AM PST");
+  });
+  it("the day the plan was saved is the day it was there", () => {
+    expect(tripDay("2026-11-14T05:00:00Z", "America/Los_Angeles")).toBe("Nov 13, 2026");
+    expect(tripDay("2026-11-14T15:00:00Z", undefined)).toBe("Nov 14, 2026");
   });
 });
