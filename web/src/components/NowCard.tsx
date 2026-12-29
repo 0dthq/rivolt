@@ -425,7 +425,7 @@ export default function NowCard({
         holdHeight={holdHeight}
         holdPending={parkedPending || (driveGraphOn && (drivePending || driveQ.isPending))}
         soft={answerFirst}
-        between={soft ? <div aria-hidden={shape.starting || undefined} className={shape.starting ? "invisible" : undefined}><ChargePowerRow powerKw={shape.powerKw} /></div> : way ?? (driveGraphOn && (old ? hadDestination(vehicleID) : driveDest.expected) ? <div aria-hidden className="h-[34px]" /> : null)}
+        between={soft ? (shape.powerKw != null ? <ChargePowerRow powerKw={shape.powerKw} /> : null) : way ?? (driveGraphOn && (old ? hadDestination(vehicleID) : driveDest.expected) ? <div aria-hidden className="h-[34px]" /> : null)}
         destination={driveDest}
         parkedChange={parkedSeries ? parkedSummary(parkedSeries, view.soc > 0 ? view.soc : null) : null}
         placeRow={parkedMapGone && !!parkedPlace && !!fix}

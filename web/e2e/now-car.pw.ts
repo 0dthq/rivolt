@@ -39,7 +39,7 @@ test("light theme picks the light design", async ({ page }) => {
 test("charging with no power reading shows the charging card, not the picture or the sketch", async ({ page }) => {
   await open(page, { scenario: "charging" });
   await expect(page.getByTestId("now-pill")).toHaveText("Starting to charge…");
-  await expect(page.getByTestId("now-charge-power")).toBeHidden();
+  await expect(page.getByTestId("now-charge-power")).toHaveCount(0);
   const hero = page.locator("[data-now-v2]");
   await expect(hero).not.toContainText("Charging to");
   await expect(hero).not.toContainText("when done");

@@ -158,7 +158,7 @@ test("a charge just started says it is collecting, with no graph @webkit", async
   await open(page, CASES.fresh);
   await expect(page.getByTestId("now-charge-graph-collecting")).toBeVisible();
   await expect(page.getByTestId("now-charge-graph")).toHaveCount(0);
-  await expect(page.getByTestId("now-charge-graph-pack")).toContainText(/^–\s*Battery temperature$/);
+  await expect(page.getByTestId("now-charge-graph-pack")).toHaveCount(0);
 });
 
 test("a paused charge (no power) keeps the layout and draws the graph @webkit", async ({ page }) => {
@@ -181,7 +181,7 @@ for (const [name, min, chip, line] of [["stale", 5, /Last seen 5 min ago/, null]
     await expect(page.getByTestId("now-charge-graph")).toBeVisible();
     await expect(page.getByTestId("now-charge-graph")).not.toContainText("now");
     await expect(page.getByTestId("now-charge-graph-estimate-line")).toHaveCount(0);
-    await expect(page.getByTestId("now-slot-big")).not.toContainText(/\d/);
+    await expect(page.getByTestId("now-charge-power")).toHaveCount(0);
     await expect(page.getByTestId("now-slot-added")).toBeVisible();
     await expect(page.getByTestId("now-slot-rate")).toHaveCount(0);
   });
@@ -202,6 +202,7 @@ test("an offline charge says neither that it is charging nor when done, to a scr
   const [box, end] = [(await svg.boundingBox())!, (await svg.locator("text").last().boundingBox())!];
   expect(end.x + end.width).toBeLessThanOrEqual(box.x + box.width + 0.5);
   const card = page.locator("[data-now-v2]");
+  await expect(page.getByTestId("now-charge-power")).toHaveCount(0);
   await expect(card).not.toContainText("Charging to");
   await expect(card).not.toContainText("when done");
   await expect(page.getByTestId("now-charge-graph").getByRole("img")).not.toHaveAttribute("aria-label", /charging to/);
@@ -239,11 +240,11 @@ for (const [name, pack] of [
   ["a single pack sample", (m: number) => (m > 89.9 ? 30 : null)],
   ["a newest pack sample older than 15 minutes", (m: number) => (m < 70 ? warm(m) : null)],
 ] as const) {
-  test(`${name}: a dash holds the temperature row, the graph stays @webkit`, async ({ page }) => {
+  test(`${name}: no temperature row, the graph stays @webkit`, async ({ page }) => {
     await open(page, { ...CASES.ac, pack });
     const g = page.getByTestId("now-charge-graph");
     await expect(g.getByTestId("now-charge-graph-estimate-line")).toBeAttached();
-    await expect(page.getByTestId("now-charge-graph-pack")).toContainText(/^–\s*Battery temperature$/);
+    await expect(page.getByTestId("now-charge-graph-pack")).toHaveCount(0);
     await expect(page.getByTestId("now-charge-graph-pack-line")).toHaveCount(0);
   });
 }

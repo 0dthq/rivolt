@@ -77,17 +77,18 @@ export function ChargePowerRow({ powerKw }: { powerKw: number | null }) {
   // Design "charge_pulse": the bolt beside the figure while power flows.
   const pulse = chargePulseState(useDesignPreview("charge_pulse"), powerKw, false);
   const pts = series?.open ? series.power : [];
-  // Only the live reading: a stored sample is the past, and a dash says there is none.
+  // Only the live reading: a stored sample is the past. Without one there is no row.
   const now = powerKw;
   const from = pts.length > 1 ? pts[0].y : null;
+  if (now == null) return null;
   return (
     <Measure
       testid="now-charge-power"
       big
-      value={now != null ? kwText(now) : null}
+      value={kwText(now)}
       unit="kW"
-      note={`Power${from != null && now != null && kwText(from) !== kwText(now) ? ` · from ${kwText(from)} kW` : ""}`}
-      label={now != null ? `Charging power ${kwText(now)} kilowatts` : "Charging power not known yet"}
+      note={`Power${from != null && kwText(from) !== kwText(now) ? ` · from ${kwText(from)} kW` : ""}`}
+      label={`Charging power ${kwText(now)} kilowatts`}
       pts={pts}
       minSpan={Math.max(...pts.map((p) => p.y), 1) * 0.25}
       color={ink.quiet}
@@ -97,7 +98,7 @@ export function ChargePowerRow({ powerKw }: { powerKw: number | null }) {
 }
 
 // The battery's temperature: only the measured part, with two readings of which the newest is recent. No flat fake line; without them
-// (and while the graph is still collecting, `sinceMs` null) a dash holds the row's place, as in the app.
+// (and while the graph is still collecting, `sinceMs` null) there is no row.
 function PackRow({ nowMs, sinceMs, tempUnit }: { nowMs: number; sinceMs: number | null; tempUnit: TemperatureUnit }) {
   const series = useContext(SeriesContext);
   const ink = useSoftInk();
@@ -106,6 +107,7 @@ function PackRow({ nowMs, sinceMs, tempUnit }: { nowMs: number; sinceMs: number 
   const last = pts[pts.length - 1];
   const now = last ? formatTemperature(last.y, tempUnit) : null;
   const delta = last ? Math.round((last.y - pts[0].y) * (tempUnit === "f" ? 1.8 : 1)) : 0;
+  if (!last) return null;
   return (
     <div className="mt-2">
       <Measure
@@ -113,8 +115,8 @@ function PackRow({ nowMs, sinceMs, tempUnit }: { nowMs: number; sinceMs: number 
         big={false}
         value={now}
         unit={null}
-        note={last ? `Battery · from ${formatTemperature(pts[0].y, tempUnit)}` : "Battery temperature"}
-        label={last ? `Battery temperature ${now} now, ${delta === 0 ? "unchanged" : `${delta > 0 ? "up" : "down"} ${Math.abs(delta)} degrees`} over the charge` : "Battery temperature not known yet"}
+        note={`Battery · from ${formatTemperature(pts[0].y, tempUnit)}`}
+        label={`Battery temperature ${now} now, ${delta === 0 ? "unchanged" : `${delta > 0 ? "up" : "down"} ${Math.abs(delta)} degrees`} over the charge`}
         pts={pts}
         minSpan={PACK_MIN_SPAN_C}
         color={ink.pack}
