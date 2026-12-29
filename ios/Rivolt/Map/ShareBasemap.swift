@@ -60,7 +60,7 @@ enum ShareBasemap {
     /// The picture for the postcard `segments`, or nil when it can't be drawn (no bundled style, a tile read that failed, no answer in
     /// time): the card then carries the plain line.
     @MainActor
-    static func render(segments: [String], height: Double, server: URL, token: String?) async -> Picture? {
+    static func render(segments: [String], width: Double = Self.width, height: Double, server: URL, token: String?) async -> Picture? {
         let size = CGSize(width: width, height: height)
         let paths = segments.map { DriveRoute.decode($0, precision: 6) }.filter { $0.count >= 2 }
         guard let frame = frame(paths, size: size), let style = style(server: server) else { return nil }

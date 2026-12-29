@@ -80,8 +80,11 @@ func (c *PhotonClient) SearchNear(ctx context.Context, name string, count int, n
 	}
 	if near == nil {
 		rows, err := c.searchRows(ctx, name, count, nil)
-		rows, _ = cityStateFirst(rows, rows)
-		return rows, err
+		if err != nil {
+			return nil, err
+		}
+		rows, _ = cityStateFirst(rows, c.withOtherSaint(ctx, name, rows))
+		return rows, nil
 	}
 	type answer struct {
 		res []Result
@@ -101,7 +104,7 @@ func (c *PhotonClient) SearchNear(ctx context.Context, name string, count int, n
 		return biased, nil
 	}
 	merged := mergeBiased(biased, plain.res, count)
-	if rows, ok := cityStateFirst(merged, plain.res); ok {
+	if rows, ok := cityStateFirst(merged, c.withOtherSaint(ctx, name, plain.res)); ok {
 		return rows, nil
 	}
 	return cityFirst(merged, plain.res), nil
@@ -109,7 +112,7 @@ func (c *PhotonClient) SearchNear(ctx context.Context, name string, count int, n
 
 // isTypedSettlement reports a city or town (place=city or place=town) whose name is the whole query, "Boston" for "boston".
 func isTypedSettlement(p photonProps, query string) bool {
-	return p.OSMKey == "place" && (p.OSMValue == "city" || p.OSMValue == "town") && p.Name != "" && strings.EqualFold(strings.TrimSpace(p.Name), strings.TrimSpace(query))
+	return p.OSMKey == "place" && (p.OSMValue == "city" || p.OSMValue == "town") && p.Name != "" && strings.EqualFold(saintSpelled(p.Name), saintSpelled(query))
 }
 
 // cityFirst keeps the bias order but makes sure the most important city or town typed in full (the plain list's first such row; Photon
@@ -230,6 +233,8 @@ func (c *PhotonClient) searchRows(ctx context.Context, name string, count int, n
 		r := searchResultFromProps(f.Properties, f.Geometry.Coordinates[1], f.Geometry.Coordinates[0])
 		r.Settlement = isTypedSettlement(f.Properties, name)
 		r.CityState = isTypedCityState(f.Properties, city, state)
+		r.Town = f.Properties.OSMKey == "place" && f.Properties.OSMValue == "town"
+		r.Hotel = f.Properties.OSMKey == "tourism" && (f.Properties.OSMValue == "hotel" || f.Properties.OSMValue == "motel")
 		if duplicateOf(out, r) {
 			continue
 		}

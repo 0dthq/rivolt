@@ -541,6 +541,63 @@ final class TripPlanModelTests: XCTestCase {
         XCTAssertEqual(trip.days.first?.endTz, "America/Los_Angeles")
     }
 
+    /// A trip whose hotel charger failed, planned again on the web: day 2 starts at the backup.
+    private func replanned(startLabel: String, startLat: Double, backupName: String? = "Sample City, UT - Mill Road - Tesla Supercharger") throws -> [TripMultiday.Day] {
+        let name = backupName.map { "\"name\":\"\($0)\"," } ?? ""
+        let json = """
+        {"days":[
+          {"index":1,"plan":{"Routes":[]},"arrival_soc":22,"end":{"latitude":41,"longitude":-93,"label":"Sample Inn"},
+           "overnight":{"name":"Sample Inn","parked_hours":15,"l2_kw":7,"added_kwh":70,"post_charge_soc_pct":80,"capped":true},
+           "overnight_backup":{"charger":{\(name)"lat":41.007,"lon":-93,"distance_m":800,"max_kw":250},"within_km":48,"needs_soc_pct":6,"reach":"ok"}},
+          {"index":2,"plan":{"Routes":[]},"departure_soc":80,"start":{"latitude":\(startLat),"longitude":-93,"label":"\(startLabel)"}}]}
+        """
+        return try JSON.decoder().decode(TripMultiday.self, from: Data(json.utf8)).days
+    }
+
+    func testANightWhoseChargerFailedShowsNoChargeAndTheNextDayStartsWithTheBackup() throws {
+        let days = try replanned(startLabel: "Sample City, UT - Mill Road - Tesla Supercharger", startLat: 41.007)
+        XCTAssertEqual(days.count, 2)
+        let night = try XCTUnwrap(days[0].overnight)
+        XCTAssertEqual(TripPlanLogic.nightLine(night, of: days[0], next: days[1]),
+                       "Parked about 15 h · You said the charger here did not work. Day 2 starts at Sample City, UT - Mill Road - Tesla Supercharger.")
+        XCTAssertEqual(TripPlanLogic.backupFirstLine(days[1], after: days[0]),
+                       "Drive to Sample City, UT - Mill Road - Tesla Supercharger and charge to 80% first. This day doesn't count that drive or charge.")
+        // A backup with no name, as the web labels it.
+        let unnamed = try replanned(startLabel: "Backup fast charger", startLat: 41.007, backupName: nil)
+        XCTAssertEqual(TripPlanLogic.backupStart(unnamed[1], after: unnamed[0]), "the backup fast charger")
+    }
+
+    func testAHotelThatIsItsOwnBackupIsNotAFailedCharger() throws {
+        // One listing with Level 2 and a fast charger: the server names it as the backup, and a normal day 2 starts there under the same name.
+        let days = try replanned(startLabel: "Sample Inn", startLat: 41.007, backupName: "Sample Inn")
+        XCTAssertNil(TripPlanLogic.backupStart(days[1], after: days[0]))
+        XCTAssertEqual(TripPlanLogic.nightLine(try XCTUnwrap(days[0].overnight), of: days[0], next: days[1]),
+                       "Parked about 15 h · Level 2 at 7 kW listed · to about 80%")
+        // Reported on the web, the day's start has the other label.
+        let failed = try replanned(startLabel: "Backup fast charger", startLat: 41.007, backupName: "Sample Inn")
+        XCTAssertEqual(TripPlanLogic.backupStart(failed[1], after: failed[0]), "the backup fast charger")
+    }
+
+    func testAnUnexpectedBackupNeverKeepsATripFromOpening() throws {
+        for odd in ["[]", "7", "null", "{}", #"{"charger":[]}"#, #"{"charger":{"name":5,"lat":"41","lon":-93}}"#] {
+            let json = #"{"days":[{"index":1,"plan":{"Routes":[]},"overnight_backup":\#(odd)}]}"#
+            let trip = try JSON.decoder().decode(TripMultiday.self, from: Data(json.utf8))
+            XCTAssertEqual(trip.days.count, 1, odd)
+            XCTAssertNil(trip.days.first?.overnightBackup?.charger, odd)
+        }
+    }
+
+    func testANightThatWorkedKeepsItsCharge() throws {
+        for (label, lat) in [("Sample Inn", 41.0), ("Current location", 41.007), ("Sample City, UT - Mill Road - Tesla Supercharger", 41.1)] {
+            let days = try replanned(startLabel: label, startLat: lat)
+            let night = try XCTUnwrap(days[0].overnight)
+            XCTAssertEqual(TripPlanLogic.nightLine(night, of: days[0], next: days[1]), "Parked about 15 h · Level 2 at 7 kW listed · to about 80%", label)
+            XCTAssertNil(TripPlanLogic.backupFirstLine(days[1], after: days[0]), label)
+        }
+        let days = try replanned(startLabel: "x", startLat: 41)
+        XCTAssertNil(TripPlanLogic.backupStart(days[0], after: nil))
+    }
+
     func testNoStaysSaysHowFarTheSearchLookedAsTheWebDoes() {
         // 10 m/s over the route: 30 min is 18 km, 60 min is 36 km.
         let found = OvernightCandidates(candidates: [], target: .init(reachesEnd: false, alongM: 288_000, windowBeforeMin: 30, windowAfterMin: 60), routeM: 36_000)

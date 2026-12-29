@@ -494,6 +494,32 @@ actor APIClient {
         try await request("GET", "/api/activity?since=\(queryValue(rfc3339(since)))&until=\(queryValue(rfc3339(until)))&vehicle_id=\(queryValue(vehicleID))")
     }
 
+    /// One road trip's drives and charges: every drive as it was driven, round trips not merged, so each id the trip names is there.
+    func tripActivity(since: Date, until: Date, vehicleID: String) async throws -> ActivityResponse {
+        try await request("GET", "/api/activity?since=\(queryValue(rfc3339(since)))&until=\(queryValue(rfc3339(until)))&vehicle_id=\(queryValue(vehicleID))&round_trips=0")
+    }
+
+    /// The road trips of one truck in `[from, to]` (at most 366 days), newest first.
+    func roadTrips(from: Date, to: Date, timeZone: String, vehicleID: String) async throws -> RoadTripList {
+        try await request("GET", "/api/ledger/trips?" + ledgerQuery([("from", rfc3339(from)), ("to", rfc3339(to)), ("tz", timeZone), ("vehicle_id", vehicleID)]))
+    }
+
+    /// One road trip, there and back, cut into days in `timeZone`. 404 when its drives were merged, edited or deleted since.
+    func wholeTrip(id: String, timeZone: String) async throws -> WholeTrip {
+        try await request("GET", "/api/ledger/trips/\(pathID(id))?tz=\(queryValue(timeZone))")
+    }
+
+    /// The places and the route for the trip's share card, asked only when the person turns one of them on.
+    func tripCard(id: String) async throws -> TripCardExtras {
+        try await request("GET", "/api/ledger/trips/\(pathID(id))/card")
+    }
+
+    /// Names a road trip (empty: it goes by its dates again) and answers with the name as kept.
+    func renameTrip(id: String, name: String) async throws -> String {
+        let kept: TripNameBody = try await request("PUT", "/api/ledger/trips/\(pathID(id))/name", body: TripNameBody(name: name))
+        return kept.name
+    }
+
     /// The same for every truck on the account (Money finds a charge by when it started).
     func activity(since: Date, until: Date) async throws -> ActivityResponse {
         try await request("GET", "/api/activity?since=\(queryValue(rfc3339(since)))&until=\(queryValue(rfc3339(until)))")
@@ -876,8 +902,8 @@ actor APIClient {
     }
 
     /// The data for the receipt image of a saved trip (409 when it has no receipt yet, 422 when it is too short, 404 when the preview key is off).
-    func tripReceipt(savedID: String, sketch: Bool, metric: Bool) async throws -> TripReceipt {
-        try await request("POST", "/api/trips/saved/\(pathID(savedID))/receipt", body: TripReceiptRequest(sketch: sketch, metric: metric))
+    func tripReceipt(savedID: String, sketch: Bool, metric: Bool, exact: Bool) async throws -> TripReceipt {
+        try await request("POST", "/api/trips/saved/\(pathID(savedID))/receipt", body: TripReceiptRequest(sketch: sketch, metric: metric, exact: exact))
     }
 
     /// A saved trip against the outing that was driven (one comparison, or one per day).

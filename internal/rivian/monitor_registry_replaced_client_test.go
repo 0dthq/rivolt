@@ -25,7 +25,11 @@ func TestEnsureOwnedRestartsAMonitorWhoseClientWasReplaced(t *testing.T) {
 		return NewLive().WithEndpoint(srv.URL).WithWSEndpoint("ws"+strings.TrimPrefix(srv.URL, "http"), srv.Client())
 	})
 	reg := NewMonitorRegistry(nil, accounts, nil, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	reg.SetParent(context.Background())
+	// The restarted monitor retries its subscriptions until it is cancelled. Left running, it outlives the server, and a later test whose
+	// server gets the same port receives them.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reg.SetParent(ctx)
 
 	old := accounts.For(uid).(*LiveClient)
 	oldMon := NewStateMonitor(old, nil)
