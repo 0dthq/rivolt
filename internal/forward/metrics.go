@@ -11,7 +11,7 @@ import "github.com/prometheus/client_golang/prometheus"
 //   - rejected: a message the owner dropped (bad signature, unknown kind, bad args, wrong size);
 //   - held: this pod holds the group, so the call ran here with no forwarding (the owner's own calls). Counted so total volume and the
 //     held:forwarded split are visible; it is not a fail-soft path and is left out of the local-share ratio;
-//   - local_busy: the owner answered `busy` twice (the user's concurrency cap) and the call was served on this pod (a pod that cannot serve
+//   - local_busy: the owner answered `busy` twice, for a plan until BusyBudget ran out (the user's concurrency cap) and the call was served on this pod (a pod that cannot serve
 //     locally answers unavailable instead);
 //   - no_group: this pod does not know the vehicle's group (not in the lease store's vehicle->group map), so the call ran here with no
 //     forwarding. A fail-soft path like local: a non-owner Rivian call the local-share ratio must see;

@@ -171,6 +171,7 @@ func (f *Forwarder) Do(ctx context.Context, c Call, local func(context.Context) 
 	}
 	attempts := 0
 	var sawBusy, waited bool
+	var busyUntil time.Time
 	for {
 		attempts++
 		res, outcome := f.attempt(ctx, c, owner)
@@ -204,15 +205,24 @@ func (f *Forwarder) Do(ctx context.Context, c Call, local func(context.Context) 
 			owner = next
 			continue
 		case "busy":
+			attempts-- // the owner was reached and ran nothing: this is not the one retry a lease change gets
+			pause := f.cfg.Jitter()
 			if sawBusy {
-				return f.fallback(ctx, c, "local_busy", false, local)
+				if !time.Now().Before(busyUntil) {
+					res, outcome, err := f.fallback(ctx, c, "local_busy", false, local)
+					res.Busy = outcome == "unavailable" || outcome == "no_local"
+					return res, outcome, err
+				}
+				pause *= 3 // asked twice already: the slot is held by a longer call
+			} else if f.cfg.NoLocal || f.cfg.AcquireOnRequest {
+				busyUntil = time.Now().Add(BusyBudget(ctx, c.Kind))
 			}
 			sawBusy = true
 			select {
 			case <-ctx.Done():
 				f.count(c.Kind, "timeout")
 				return Result{Status: StatusUnavailable, Class: ClassUnavailable}, "timeout", nil
-			case <-time.After(f.cfg.Jitter()):
+			case <-time.After(pause):
 			}
 			continue
 		case "moved", "timeout":
@@ -479,6 +489,18 @@ func WaitBudget(kind Kind, remaining, ceiling time.Duration) time.Duration {
 		return 0
 	}
 	return wait
+}
+
+// BusyBudget is how long a call of kind may keep asking an owner that answers busy: what the request's deadline leaves after the kind's own
+// timeout and 2 s of slack, and at most that timeout, because by then every call that held a slot has ended. 0 for a kind without BusyWait and
+// for a request with no known deadline.
+func BusyBudget(ctx context.Context, kind Kind) time.Duration {
+	spec := Kinds[kind]
+	dl, ok := ctx.Deadline()
+	if !spec.BusyWait || !ok {
+		return 0
+	}
+	return max(0, min(spec.Timeout, time.Until(dl)-spec.Timeout-2*time.Second))
 }
 
 // drainPoll is the shared wait for one draining owner: one goroutine watches, every waiter reads the result.

@@ -30,7 +30,7 @@ export class NoTruckError extends Error {
 // for is still held, and its plan comes back as a 401 with class user_action.
 function mayBeNoTruck(err: unknown): boolean {
   if (!(err instanceof ApiError)) return false;
-  if ((err.body as { class?: string } | null)?.class === "route_service") return false; // our own route service, whatever the account
+  if (["route_service", "busy"].includes((err.body as { class?: string } | null)?.class ?? "")) return false; // ours, whatever the account
   if (err.status === 400) return /starting soc|vehicle|pack/i.test(err.message);
   if (err.status === 401) return (err.body as { class?: string } | null)?.class === "user_action";
   return err.status === 409 || err.status === 502 || err.status === 503;

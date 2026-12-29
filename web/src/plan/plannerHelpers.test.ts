@@ -36,6 +36,7 @@ describe("planErrorCopy", () => {
     const day2 = (error_class?: string) => incompletePlan({ days: [{ index: 1 }], total: {}, failed_day: 2, error_class } as never, 3)?.message;
     expect(day2("outage")).toBe("Day 2 couldn't be planned: Rivian's planner isn't answering right now.");
     expect(day2("route_service")).toBe("Day 2 couldn't be planned: Our route service isn't answering right now.");
+    expect(day2("busy")).toBe("Day 2 couldn't be planned: Rivolt is still working on your other requests.");
     expect(day2()).toBe("Day 2 couldn't be planned: The planner didn't return a route.");
   });
   it("says reconnecting, not an outage, on a 503 that says when to retry (the vehicle's owner did not answer)", () => {
@@ -45,6 +46,10 @@ describe("planErrorCopy", () => {
     expect(c.title).toBe("Reconnecting to Rivian.");
     expect(c.detail).toContain("Try again in a moment");
     expect(c.detail).not.toMatch(/Rivian|minutes/);
+  });
+  it("says Rivolt is busy, not reconnecting, when the account's other calls hold the slots", () => {
+    const e = Object.assign(new ApiError(503, { error: "x", class: "busy" }), { retryAfter: 5 });
+    expect(planErrorCopy(e)).toEqual({ title: "Rivolt is still working on your other requests.", detail: "Nothing is wrong with your trip. Try again in a moment." });
   });
   it("keeps the planner copy for a 503 without Retry-After (a Rivian outage or a pause)", () => {
     expect(planErrorCopy(new ApiError(503, { error: "outage", class: "outage" })).title).toBe("Rivian's planner isn't answering right now.");
