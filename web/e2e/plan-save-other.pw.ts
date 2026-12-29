@@ -307,9 +307,9 @@ test("a night added and planned, then planned again and that fails: Save stores 
   await page.getByRole("button", { name: /Omaha/ }).first().click();
   const plan = page.locator("[data-plan-submit] button[type=submit]");
   await plan.click();
-  await expect(page.getByText(/2-day trip/).first()).toBeVisible();
+  await expect(plan).toBeHidden(); // the form folds for the new plan
   await page.route("**/api/trips/plan-multiday", (r) => (seen.order.push("fails"), r.fulfill({ status: 502, json: { error: "x" } })));
-  if (await plan.isHidden()) await page.locator("[data-plan-edit]").click();
+  await page.locator("[data-plan-edit]").click();
   await plan.click();
   await expect.poll(() => seen.order).toEqual(["plan-multi", "fails"]);
   await expect(page.locator("[data-plan-submit-error]")).toBeVisible();
