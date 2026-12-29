@@ -58,7 +58,7 @@ for (const scheme of ["light", "dark"] as const) {
         const list = page.locator("[data-plan-timeline]").first();
         if (kind === "longer") {
           await expect(list).toContainText("Charge to 72%");
-          await expect(list).toContainText("25min, longer in this cold");
+          await expect(list).toContainText("25 min, longer in this cold");
           await expect(list).toContainText("or later");
           await expect(list).not.toContainText("38%");
         } else {

@@ -90,10 +90,15 @@ export function StopCard({
   const money = (v: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: currency || "USD" }).format(v);
   const orLater = (t: string) => (t && later ? `${t} or later` : t);
   const arr = orLater(time ? time.arrive : formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, true, clock));
-  const dep = time ? time.leave : formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, true, clock);
+  const plainArr = time ? time.arrive : formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, true, clock);
+  const plainDep = time ? time.leave : formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, true, clock);
+  const dep = orLater(plainDep);
+  // "1:00 PM → 1:25 PM or later" says it once, for both.
+  const stayArr = plainDep ? plainArr : arr;
   // The truck does not get here on the corrected charge: no figures, times or price.
   const unreached = !!w.NotReached;
-  const leg = showLeg && prev ? (w.DistanceFromOriginMeters ?? 0) - (prev.DistanceFromOriginMeters ?? 0) : 0;
+  // From the row above, as the drive time is: a place the list leaves out is inside both.
+  const leg = !showLeg || !prev ? 0 : time ? time.driveM : (w.DistanceFromOriginMeters ?? 0) - (prev.DistanceFromOriginMeters ?? 0);
   const adapter = w.AdapterRequired && /\bTesla\b|\[Tesla\]/i.test(w.Name);
   const costText = stopCost ? (stopCostText(stopCost, money) ?? "—") : null;
   const inSoc = Math.max(0, Math.min(100, w.ArrivalSoC));
@@ -144,7 +149,7 @@ export function StopCard({
           </span>
           {(leg > 0 || (time && time.driveSec > 0 && !unreached)) && (
             <span data-leg-drive className="pt-sub shrink-0 whitespace-nowrap text-neutral-400">
-              {time && time.driveSec > 0 && !unreached && <span className="max-[200px]:hidden">{formatDuration(time.driveSec)}{leg > 0 && " · "}</span>}
+              {time && time.driveSec > 0 && !unreached && <span className="max-[200px]:hidden">{formatDuration(time.driveSec).replace(/ 0m$/, "")}{leg > 0 && " · "}</span>}
               {leg > 0 && <>{distanceIn(leg, distanceUnit).toFixed(0)} <Unit>{distanceUnit}</Unit></>}
             </span>
           )}
@@ -160,7 +165,7 @@ export function StopCard({
             <>
               {w.ChargeLonger && <span data-charge-to className="text-neutral-200">Charge to {w.DepartureSoC.toFixed(0)}<Unit>%</Unit></span>}
               <span>
-                <Stay arrive={arr} leave={dep} />
+                <Stay arrive={stayArr} leave={dep} />
                 <span className="text-neutral-200">
                   {(arr || dep) && " · "}{Math.round(w.ChargeDurationSec / 60)} <Unit>min</Unit>
                   {w.ChargeLonger && <span className="text-amber-300">, {longerNote(w.ChargeLonger)}</span>}
@@ -173,7 +178,8 @@ export function StopCard({
           {kind === "via" && !unreached && (
             <>
               <span className="rounded-sm bg-neutral-800 px-1.5 py-0.5 text-[11px] uppercase tracking-wide text-neutral-300">Your stop</span>
-              <Stay arrive={arr} leave={time ? dep : ""} />
+              {/* Passing through takes no time: one time, not the same one twice. */}
+              <Stay arrive={time && plainDep !== plainArr ? stayArr : arr} leave={time && plainDep !== plainArr ? dep : ""} />
               <span>The route passes through it</span>
             </>
           )}

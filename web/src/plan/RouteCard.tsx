@@ -372,7 +372,7 @@ export function RouteCard({
       hovered={hoverStop === idx}
       onHover={(on) => setHoverStop(on ? idx : null)}
       later={firstLonger(route) >= 0 && idx > firstLonger(route)}
-      correctedArrival={planV2 && kind === "end" ? adjustment?.final_arrival_soc : undefined}
+      correctedArrival={kind === "end" ? adjustment?.final_arrival_soc : undefined}
       nodeColor={planV2 && (kind === "start" || kind === "end") ? endpointColor(kind, roundTrip) : undefined}
     />
   );
