@@ -147,6 +147,7 @@ export function TripRouteMap({
   destPlace,
   legWeather,
   sheetSnap,
+  sheetMoves = 0,
   cursorShare = null,
   onCursorShare,
 }: {
@@ -184,6 +185,8 @@ export function TripRouteMap({
   legWeather?: (LegWeatherInfo | null)[];
   // The phone's bottom sheet height (peek, half, full): once it settles, the map's fit and its credits follow the sheet's edge.
   sheetSnap?: "min" | "peek" | "half" | "full";
+  /** How often the person moved that sheet themselves: the route is framed again for that, not when the page moves the sheet (Edit). */
+  sheetMoves?: number;
   // The elevation chart's cursor, as a share (0 to 1) of the way along the route: drawn as a dot on the line. A tap on the line reports its share.
   cursorShare?: number | null;
   onCursorShare?: (share: number) => void;
@@ -450,13 +453,21 @@ export function TripRouteMap({
   // The open leg tooltip belongs to the map, not to one drawing of the badges: the badges are drawn again when the route's path arrives or the map moves,
   // and that must not close it. It closes when the weather goes off, on another tap, and with the map.
   const legPopupRef = useRef<Popup | null>(null);
-  // Effect: the sheet's height changed; once its move is over (0.22 s in CSS), the map follows it. Not while it is still moving: one refit, on settle.
-  const followSheetRef = useRef<((snap: "min" | "peek" | "half" | "full") => void) | null>(null);
+  // Effect: the sheet's height or the map's width changed (a turned phone); once the sheet's move is over (0.22 s in CSS), the map follows it. Not while
+  // it is still moving: one refit, on settle. The route is framed again when the person moved the sheet or the width changed, not when Edit moves the
+  // sheet: the page can be scrolled anywhere then, and the route would be framed for the little map left in view, and stay so.
+  const followSheetRef = useRef<((frame: boolean) => void) | null>(null);
+  const [turns, setTurns] = useState(0); // counted, not the width itself: a phone turned and turned back at once ends at the width it had
+  const framedForRef = useRef("");
   useEffect(() => {
     if (!sheetSnap) return;
-    const t = window.setTimeout(() => followSheetRef.current?.(sheetSnap), 260);
+    const t = window.setTimeout(() => {
+      const now = `${sheetMoves} ${turns}`;
+      followSheetRef.current?.(sheetSnap !== "full" && framedForRef.current !== now);
+      framedForRef.current = now;
+    }, 260);
     return () => window.clearTimeout(t);
-  }, [sheetSnap]);
+  }, [sheetSnap, sheetMoves, turns]);
   // The radar strip says light, moderate and heavy on one line; where that does not fit, "moderate" goes (data-short, CSS), never a wrap. Measured
   // with it in, every time, so a wider window brings it back.
   const stripRef = useRef<HTMLSpanElement | null>(null);
@@ -1044,7 +1055,10 @@ export function TripRouteMap({
 
       // Containers sized after mount (a freshly revealed card, a lazy chunk): resize, and fit if it could not before.
       let roRaf = 0;
+      let width = el.clientWidth;
       const ro = new ResizeObserver(() => {
+        if (el.clientWidth !== width) setTurns((n) => n + 1);
+        width = el.clientWidth;
         if (roRaf) return;
         roRaf = requestAnimationFrame(() => {
           roRaf = 0;
@@ -1064,7 +1078,7 @@ export function TripRouteMap({
       const chipsEl = fill ? el.parentElement?.querySelector<HTMLElement>("[data-map-chips]") : null;
       let chipsH = chipsEl?.offsetHeight ?? 0;
       const roChips = new ResizeObserver(() => {
-        if (!alive || mapRef.current !== map || touched || !chipsEl || chipsEl.offsetHeight === chipsH) return;
+        if (!alive || mapRef.current !== map || touched || !chipsEl?.offsetHeight || chipsEl.offsetHeight === chipsH) return; // 0: hidden (tight), not smaller
         chipsH = chipsEl.offsetHeight;
         fit(fitZoom);
       });
@@ -1084,17 +1098,18 @@ export function TripRouteMap({
       cleanups.push(() => { roOverlays.disconnect(); if (roPill) cancelAnimationFrame(roPill); });
       // The sheet settled at another height: lift the credits to its edge and reframe the route above it, unless the person has moved the map (a new
       // plan starts this effect again, unmoved). Fully open, the map is out of sight: it keeps its frame.
-      followSheetRef.current = (snap) => {
+      followSheetRef.current = (frame) => {
         if (!alive || mapRef.current !== map) return;
         liftCredits();
-        if (!touched && snap !== "full") fit(fitZoom);
+        if (!touched && frame) fit(fitZoom);
       };
       cleanups.push(() => { followSheetRef.current = null; });
       reframeRef.current = () => { if (alive && mapRef.current === map && !touched) fit(fitZoom); };
       cleanups.push(() => { reframeRef.current = null; });
       cleanups.push(() => { ro.disconnect(); roChips.disconnect(); if (roRaf) cancelAnimationFrame(roRaf); });
-      // The map's first full load can land after the person (or our own popup nudge) has already moved it: do not reframe it back.
-      map.once("load", () => { if (!touched) fit(fitZoom); });
+      // The map's first full load can land after the person (or our own popup nudge) has already moved it: do not reframe it back. Nor when
+      // it has its frame: the page may be scrolled elsewhere by now (Edit open).
+      map.once("load", () => { if (!fitted && !touched) fit(fitZoom); else updatePills(); });
       cleanups.push(() => {
         popupRef.current?.remove();
         popupRef.current = null;

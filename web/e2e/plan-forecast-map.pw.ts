@@ -322,3 +322,37 @@ for (const keys of [[], ["plan_forecast_map"]]) {
     await ctx.close();
   });
 }
+
+// The route's size in px, how much the map's controls take, and whether they are there at all.
+const framed = (page: Page) => page.evaluate(() => {
+  const p = Array.from(document.querySelectorAll("[data-trip-map] .maplibregl-marker")).map((e) => e.getBoundingClientRect());
+  const xs = p.map((r) => r.left), ys = p.map((r) => r.top);
+  const chips = document.querySelector<HTMLElement>("[data-map-chips]")!.offsetHeight;
+  return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), chips].map(Math.round).join(" ");
+});
+
+for (const keys of [[], ["plan_v2"]]) {
+  test(`@webkit phone: turned to landscape and back, the map has its controls and the route its size again · ${keys[0] ?? "no key"}`, async ({ browser }) => {
+    await tapPhone(browser, { width: 393, height: 659 }, keys, async (page) => {
+      const before = await framed(page);
+      await page.setViewportSize({ width: 734, height: 343 });
+      await expect(page.locator("[data-map-tight]")).toHaveCount(1); // too little map for the controls
+      await page.setViewportSize({ width: 393, height: 659 });
+      await expect.poll(() => framed(page)).toBe(before);
+    });
+  });
+}
+
+test("@webkit phone: Edit opened and closed leaves the route its size on the map", async ({ browser }) => {
+  await tapPhone(browser, { width: 375, height: 667 }, ["plan_v2"], async (page) => {
+    const before = await framed(page);
+    const edit = page.locator("[data-plan-edit]");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await edit.click();
+    await page.waitForTimeout(600); // the sheet lowers, and the map would follow it
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await edit.click();
+    await page.waitForTimeout(600);
+    expect(await framed(page)).toBe(before);
+  });
+});
