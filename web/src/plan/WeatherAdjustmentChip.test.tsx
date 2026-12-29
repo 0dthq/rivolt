@@ -88,8 +88,20 @@ describe("WeatherAdjustmentChip lowest point", () => {
     expect(text).toContain("cold (36°F)");
     expect(text).not.toContain("14°F");
   });
-  it("is silent when the rounded figure is the target", () => {
-    expect(said(trip(19.6, 30, 20))).toBe("");
+  it("warns about a stop going from 11 to 2 percent, whatever the target", () => {
+    expect(said(trip(2, 30, 20))).toContain("You'd reach Elm Road with only 2%");
+  });
+  it("is silent about a stop going from 10 to 8 percent in mild weather", () => {
+    const p = trip(8, 30, 20);
+    p.Routes[0].Waypoints[1].PlannedArrivalSoC = 10;
+    expect(said(p)).toBe("");
+  });
+  it("compares the whole percents shown", () => {
+    expect(said(trip(4.6, 30))).toBe("");
+    cleanup();
+    const p = trip(30, 19.6, 20);
+    p.Routes[0].Waypoints[2].PlannedArrivalSoC = 25;
+    expect(said(p)).toBe("");
   });
   it("on a trip saved before the stops were corrected, speaks only of the destination", () => {
     const p = trip(12, 8);
@@ -104,6 +116,6 @@ describe("WeatherAdjustmentChip lowest point", () => {
   it("is silent at or above the target, and where the correction moves nothing", () => {
     expect(said(trip(6, 7))).toBe("");
     cleanup();
-    expect(said(trip(11, 8, 20))).toBe("");
+    expect(said(trip(11, 8))).toBe("");
   });
 });
