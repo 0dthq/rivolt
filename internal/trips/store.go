@@ -28,6 +28,8 @@ type SavedTrip struct {
 	UpdatedAt time.Time       `json:"updated_at"`
 	// ReadOnly is set on the list of a free account for a trip past the free plan's cap: it can be viewed and deleted, not edited.
 	ReadOnly bool `json:"read_only,omitempty"`
+	// Version is the Fingerprint, set by the saved-trip routes (not by the store: other readers of List have no use for it).
+	Version string `json:"version,omitempty"`
 }
 
 // MaxPerUser is how many saved trips one account may keep. A browser user never gets near it; the cap bounds what a leaked phone
@@ -141,7 +143,7 @@ func (s *Store) Create(ctx context.Context, name string, inputs, plan, advice js
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('saved_trips:' || $1::text, 0))`, s.userID); err != nil {
+	if err := lockUser(ctx, tx, s.userID); err != nil {
 		return nil, err
 	}
 	row := tx.QueryRowContext(ctx, `
@@ -164,28 +166,7 @@ func (s *Store) Create(ctx context.Context, name string, inputs, plan, advice js
 	return &t, nil
 }
 
-// Update overwrites name + inputs + plan + advice on an existing row.
-// Returns ErrNotFound if the id doesn't belong to this user.
-func (s *Store) Update(ctx context.Context, id uuid.UUID, name string, inputs, plan, advice json.RawMessage) (*SavedTrip, error) {
-	plan = WithoutOwnCharges(plan)
-	row := s.db.QueryRowContext(ctx, `
-		UPDATE saved_trips
-		   SET name = $3, inputs = $4, plan = $5, advice = $6, updated_at = NOW()
-		 WHERE user_id = $1 AND id = $2
-		RETURNING id, name, inputs, plan, advice, created_at, updated_at`,
-		s.userID, id, name, inputs, nilIfEmpty(plan), nilIfEmpty(advice),
-	)
-	t, err := scanRow(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &t, nil
-}
-
-// Delete removes a saved trip by id. Returns ErrNotFound if no row
+// Delete removes a saved trip by id, its earlier versions with it. Returns ErrNotFound if no row
 // matched so callers can return 404 instead of a silent 204.
 func (s *Store) Delete(ctx context.Context, id uuid.UUID) error {
 	res, err := s.db.ExecContext(ctx,

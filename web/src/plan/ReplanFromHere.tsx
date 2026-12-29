@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend, type FromPosition, type TripPlanMultidayDay, type TripPlanMultidayRequest, type TripPlanMultidayResponse } from "../lib/api";
 import { inDemo } from "../lib/demo";
+import { NoTruckError, orNoTruck } from "./noTruck";
+import { NoTruckNotice } from "./NoTruckNotice";
 import { planErrorCopy } from "./plannerHelpers";
-import { backupRequest, mergeReplan, replanRequest } from "./replan";
+import { backupRequest, replanRequest } from "./replan";
 import { useDesignPreview } from "../lib/config";
 
 const NO_POSITION_TITLE = "Your truck's position isn't available right now.";
@@ -11,23 +13,40 @@ const NO_POSITION_DETAIL = "Rivolt needs a recent reading from the truck to re-p
 
 // ReplanFromHere: for a saved multi-day trip that is under way, plan the rest of it from where the
 // truck is now. Only on an explicit tap: it asks Rivian's planner, so nothing here runs by itself.
-// The page looks for this while it runs: "Send to truck" is off until the new days are here.
-export const REPLAN_KEY = ["replan-from-here"];
+// The page looks for this while it runs: Save and "Send to truck" are off until the new days are here. By the opening of the trip, so the next
+// trip opened does not wait for it.
+export const replanKey = (opened: number) => ["replan-from-here", opened];
+
+// The new days, with the ones they were asked for and the opening of the trip those belong to.
+export type ReplanAnswer = {
+  resp: TripPlanMultidayResponse;
+  opened: number;
+  days: TripPlanMultidayDay[];
+  base: TripPlanMultidayRequest;
+  sent: TripPlanMultidayRequest;
+  fromDay: number;
+  position?: FromPosition;
+  mid: boolean;
+  from?: string;
+};
 
 export function ReplanFromHere({
   tripId,
+  opened,
   days,
   base,
   onPlanned,
 }: {
   tripId: string;
+  opened: number;
   days: TripPlanMultidayDay[];
   // The request the trip was planned with, or one rebuilt from the form for an older save.
   base: () => TripPlanMultidayRequest | null;
-  onPlanned: (merged: TripPlanMultidayResponse, info: { fromDay: number; position?: FromPosition; mid: boolean; sent: TripPlanMultidayRequest; from?: string }) => void;
+  onPlanned: (answer: ReplanAnswer) => void;
 }) {
   // What the person is asked to confirm: a plan from here, or one that starts at the backup because the hotel charger failed.
   const [asked, setConfirming] = useState<"here" | "backup" | null>(null);
+  const qc = useQueryClient();
   const backupOn = useDesignPreview("hotel_backup");
   const active = useQuery({
     queryKey: ["trips", "active", tripId],
@@ -48,15 +67,15 @@ export function ReplanFromHere({
     return b ? backupRequest(b, days, a) : null;
   })() : null;
   const run = useMutation({
-    mutationKey: REPLAN_KEY,
-    mutationFn: async (p: { req: TripPlanMultidayRequest; fromDay: number; backup: ReturnType<typeof backupRequest> }) => {
-      const resp = await backend.planTripMultiday(p.req);
-      return { resp, fromDay: p.fromDay, sent: p.req, from: p.backup ? `leaving ${p.backup.name} with ${p.backup.soc}%` : undefined, mid: !p.backup && a?.phase !== "overnight" };
+    mutationKey: replanKey(opened),
+    // Everything the answer belongs to is taken at the press: another trip may be here when it comes.
+    mutationFn: async (p: { req: TripPlanMultidayRequest; fromDay: number; backup: ReturnType<typeof backupRequest>; base: TripPlanMultidayRequest; days: TripPlanMultidayDay[]; opened: number }) => {
+      const resp = await orNoTruck(qc, () => backend.planTripMultiday(p.req));
+      return { resp, opened: p.opened, days: p.days, base: p.base, fromDay: p.fromDay, sent: p.req, position: resp.from_position ?? a?.position ?? undefined, from: p.backup ? `leaving ${p.backup.name} with ${p.backup.soc}%` : undefined, mid: !p.backup && a?.phase !== "overnight" };
     },
-    onSuccess: ({ resp, fromDay, sent, mid, from }) => {
+    onSuccess: (answer) => {
       setConfirming(null);
-      const position = resp.from_position ?? a?.position ?? undefined;
-      if (position || from) onPlanned(mergeReplan(days, fromDay, resp), { fromDay, position, mid, sent, from });
+      if (answer.position || answer.from) onPlanned(answer);
     },
   });
   // A question about a backup that is no longer on offer (the truck has left) is taken back for good. One that was answered stays until the
@@ -127,7 +146,8 @@ export function ReplanFromHere({
                 const p = confirming === "backup" ? backup : prepared;
                 // The page may have been open for a while: a start that has passed is now.
                 const start = new Date().toISOString();
-                if (p) run.mutate({ req: confirming === "backup" && Date.parse(p.req.start_at ?? start) < Date.parse(start) ? { ...p.req, start_at: start } : p.req, fromDay: p.fromDay, backup: confirming === "backup" ? backup : null });
+                const b = base();
+                if (p && b) run.mutate({ base: b, days, opened, req: confirming === "backup" && Date.parse(p.req.start_at ?? start) < Date.parse(start) ? { ...p.req, start_at: start } : p.req, fromDay: p.fromDay, backup: confirming === "backup" ? backup : null });
               }}
               className="rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
             >
@@ -147,7 +167,7 @@ export function ReplanFromHere({
           </div>
         </div>
       )}
-      {err && (
+      {run.error instanceof NoTruckError ? <div className="mt-2"><NoTruckNotice error={run.error} /></div> : err && (
         <p role="alert" className="mt-2 text-xs text-rose-300">
           <span className="font-medium">{err.title}</span> {err.detail}
         </p>

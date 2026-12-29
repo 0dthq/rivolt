@@ -173,6 +173,7 @@ final class FixtureURLProtocol: URLProtocol {
             }
             // The stays near where a day's driving runs out, and the two days with a night at one (not spelled as paths: see startLoading).
             if method == "POST", path.hasSuffix("/trips/overnight-candidates") { return "trip_overnight_candidates" }
+            if method == "POST", path.hasSuffix("/trips/zones") { return ProcessInfo.processInfo.arguments.contains("-uitest-start-clock") ? "trip_zones" : nil }
             if method == "POST", path.hasSuffix("/trips/plan-multiday") { return "trip_plan_multiday_apart" }
             if method == "GET", path.hasPrefix("/api/drives/rt-leg-"), ProcessInfo.processInfo.arguments.contains("-uitest-round-trip") { return "drive_" + path.dropFirst("/api/drives/".count) }
             // The share sheet's map toggle (design-preview key share_map) needs a trimmed route for the drive.
@@ -442,6 +443,10 @@ final class FixtureURLProtocol: URLProtocol {
 
     /// With RIVOLT_UITEST_PLAN_PHASE=paused: a link was turned off, so the list leaves it out.
     nonisolated(unsafe) static var sharesTurnedOff = false
+    /// The own road trip as it was last sent.
+    nonisolated(unsafe) static var ownTrip: [String: Any]?
+    /// The saved trips as they were last saved (`-uitest-saved-stops`).
+    nonisolated(unsafe) static var savedTrips: [[String: Any]]?
 
     /// The first path segments under /api that the server's paused gate answers 402 (internal/api/paused_gate.go, pausedGatedSegments).
     static let pausedGated: Set<String> = ["activity", "charge-split", "charges", "chart-points", "drives", "insights", "ledger", "live-destination", "live-drive",
@@ -493,6 +498,8 @@ final class FixtureURLProtocol: URLProtocol {
         if let r = passkeysAndDevices(method, c) { return r }
         if let r = messageSettings(method, c) { return r }
         if method == "DELETE", c.first == "saved" { return (204, Data()) }
+        if ProcessInfo.processInfo.arguments.contains("-uitest-saved-stops"), let r = savedStopsAnswer(method, c) { return r }
+        if ProcessInfo.processInfo.arguments.contains("-uitest-own-trips"), let r = ownTripsAnswer(method, url) { return r }
         // An account with a truck has its Rivian connected.
         if method == "GET", c == ["settings", "rivian"], ProcessInfo.processInfo.environment[UITestLaunch.noTruckVariable] == nil {
             return (200, Data((Self.rivianDisconnected ? #"{"enabled":true,"authenticated":false}"#
@@ -514,6 +521,78 @@ final class FixtureURLProtocol: URLProtocol {
         guard request.value(forHTTPHeaderField: StepUpProof.header) != nil else { return (403, Data(#"{"error":"step_up_required"}"#.utf8)) }
         if ProcessInfo.processInfo.environment[UITestLaunch.stepUpVariable] == "noanswer" { return (nil, Data()) }
         return (answer.isEmpty ? 204 : 200, answer)
+    }
+
+    /// Saved trips that keep what is saved (`-uitest-saved-stops`); the first one goes past a diner. With `-uitest-slow` a save and a night take a while,
+    /// and the long one, which avoids tolls, goes past it too.
+    private func savedStopsAnswer(_ method: String, _ c: [String]) -> (Int?, Data)? {
+        func said(_ o: Any) -> (Int?, Data) { (200, (try? JSONSerialization.data(withJSONObject: o)) ?? Data()) }
+        let slow = ProcessInfo.processInfo.arguments.contains("-uitest-slow")
+        if slow, method == "PUT" || c == ["trips", "plan-multiday"] { Thread.sleep(forTimeInterval: 8) }
+        if method == "POST", c == ["trips", "plan"] { return data(named: "trip_plan").map { (200, $0) } }
+        if Self.savedTrips == nil, var list = data(named: "trip_saved_list").flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] }) {
+            var inputs = list[0]["inputs"] as? [String: Any] ?? [:]
+            inputs["extra_stops"] = [["lat": 47.3, "lon": -120.0, "label": "Example Diner"] as [String: Any]]
+            list[0]["inputs"] = inputs
+            if let i = list.firstIndex(where: { $0["name"] as? String == "Long way to Spokane" }) {
+                var long = slow ? inputs : list[i]["inputs"] as? [String: Any] ?? [:]
+                long["route_preferences"] = ["avoid_tolls": true]
+                list[i]["inputs"] = long
+            }
+            Self.savedTrips = list
+        }
+        guard var list = Self.savedTrips else { return nil }
+        if method == "GET", c == ["trips", "saved"] { return said(list) }
+        guard method == "PUT", c.first == "saved", let i = list.firstIndex(where: { $0["id"] as? String == c[1] }),
+              let sent = (try? JSONSerialization.jsonObject(with: sentBody() ?? Data())) as? [String: Any] else { return nil }
+        list[i].merge(sent) { _, new in new }
+        Self.savedTrips = list
+        return said(list[i])
+    }
+
+    /// Own road trips (`-uitest-own-trips`): one can be made, changed and deleted, and the trip of the same drives is listed only while there is none.
+    private func ownTripsAnswer(_ method: String, _ url: URL) -> (Int?, Data)? {
+        let c = Array(url.pathComponents.dropFirst(2)), id = "own_00000000-0000-4000-8000-0000000000b1"
+        func json(_ name: String) -> [String: Any]? { data(named: name).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } }
+        func said(_ status: Int, _ o: [String: Any]) -> (Int?, Data) { (status, (try? JSONSerialization.data(withJSONObject: o)) ?? Data()) }
+        if method == "GET", c == ["config"] { return said(200, ["features": ["design_preview": ["whole_trip", "own_trips"]]]) }
+        guard c.first == "ledger", c.count > 1 else { return nil }
+        if method == "GET", c == ["ledger", "activities"], let rows = json("trip_activities")?["activities"] as? [[String: Any]] {
+            // Only the days asked for, as the server.
+            let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            func day(_ n: String) -> String { q.first { $0.name == n }?.value ?? "" }
+            return said(200, ["activities": rows.filter { let d = $0["date"] as? String ?? ""; return d >= day("from") && d <= day("to") }])
+        }
+        guard c[1] == "trips" else { return nil }
+        /// The trip's own fields as the person's version of it.
+        func mine(_ t: Any?) -> [String: Any]? {
+            guard var t = t as? [String: Any], let own = Self.ownTrip else { return nil }
+            (t["trip_id"], t["own"], t["name"]) = (id, true, own["title"])
+            (t["drive_ids"], t["charge_ids"]) = (own["drive_ids"], own["charge_ids"])
+            return t
+        }
+        switch (method, c.count) {
+        case ("POST", 2), ("PUT", 3):
+            guard let sent = (try? JSONSerialization.jsonObject(with: sentBody() ?? Data())) as? [String: Any], !(sent["drive_ids"] as? [String] ?? []).isEmpty,
+                  method == "POST" || c[2] == id else { return said(400, ["error": "pick at least one drive"]) }
+            Self.ownTrip = sent
+            return said(method == "POST" ? 201 : 200, ["trip_id": id])
+        case ("DELETE", 3):
+            guard Self.ownTrip != nil, c[2] == id else { return said(404, [:]) }
+            Self.ownTrip = nil
+            return (204, Data())
+        case ("GET", 2):
+            guard var list = json("road_trips"), var trips = list["trips"] as? [Any], let t = mine(trips.first) else { return nil }
+            trips[0] = t
+            list["trips"] = trips
+            return said(200, list)
+        case ("GET", 3) where c[2] == id:
+            guard var page = json("whole_trip"), let t = mine(page["trip"]) else { return said(404, [:]) }
+            page["trip"] = t
+            page["own"] = ["missing_drives": 0, "missing_charges": 0, "gaps": false]
+            return said(200, page)
+        default: return nil
+        }
     }
 
     /// The account's passkeys and devices as the server keeps them: a removed one is gone from the next list. The account password is "sample".

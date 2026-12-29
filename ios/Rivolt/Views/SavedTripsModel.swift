@@ -12,7 +12,7 @@ protocol SavedTripSource: Sendable {
 extension APIClient: SavedTripSource {}
 
 /// The person's saved trips: the list, saving the trip on screen as a new one or over the one it was opened from, and deleting
-/// one. Nothing is retried on its own.
+/// one. Which saved trip is on screen is the screen's to say (`TripPlanModel.shown`). Nothing is retried on its own.
 @MainActor
 @Observable
 final class SavedTripsModel {
@@ -36,8 +36,6 @@ final class SavedTripsModel {
     /// The trip being deleted right now, and what went wrong with the last one.
     private(set) var deleting: String?
     private(set) var deleteError: String?
-    /// The trip on screen was opened from this one (so "Update" has something to update).
-    private(set) var active: SavedTrip?
 
     func load(source: some SavedTripSource) async {
         guard phase != .loading else { return }
@@ -51,18 +49,16 @@ final class SavedTripsModel {
         }
     }
 
-    func opened(_ trip: SavedTrip) {
-        active = trip
-        saveState = .idle
-    }
-
-    func forget() {
-        active = nil
-        saveState = .idle
+    /// Puts a saved trip on `screen`; false when it can't be shown.
+    func open(_ trip: SavedTrip, on screen: TripPlanModel) -> Bool {
+        guard let r = SavedTripLogic.restore(trip) else { return false }
+        screen.open(r, saved: trip)
+        if saveState != .saving { saveState = .idle }
+        return true
     }
 
     /// One already gone counts as deleted. The plan on screen stays, as one that isn't saved.
-    func delete(_ trip: SavedTrip, source: some SavedTripSource) async {
+    func delete(_ trip: SavedTrip, on screen: TripPlanModel, source: some SavedTripSource) async {
         guard deleting == nil else { return }
         deleting = trip.id
         deleteError = nil
@@ -75,28 +71,44 @@ final class SavedTripsModel {
             return
         }
         trips.removeAll { $0.id == trip.id }
-        if active?.id == trip.id { forget() }
+        if screen.shown.saved?.id == trip.id {
+            screen.deletedSaved(trip.id)
+            if saveState != .saving { saveState = .idle }
+        }
     }
 
-    /// Saves as a new trip under `name`, or over the active one when `overwrite`.
-    func save(source: some SavedTripSource, name: String, inputs: JSONValue, plan: JSONValue?, overwrite: Bool) async {
+    /// Saves the trip on `screen` as a new one under `name`. A plan the form has moved on from is not saved: it is planned again first.
+    func saveNew(name: String, on screen: TripPlanModel, source: some SavedTripSource) async {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, saveState != .saving else { return }
+        guard !trimmed.isEmpty else { return }
+        await send(screen.shown, name: trimmed, on: screen) { try await source.saveTrip($0) }
+    }
+
+    /// Writes `trip` over the saved trip it is. `trip` is what the person was asked about: if anything else is on screen by now, nothing is sent.
+    func update(_ trip: ShownTrip, on screen: TripPlanModel, source: some SavedTripSource) async {
+        guard let saved = trip.saved, saved.readOnly != true else { return }
+        await send(trip, name: saved.name, updating: true, on: screen) { try await source.updateSavedTrip(id: saved.id, $0) }
+    }
+
+    private func send(_ trip: ShownTrip, name: String, updating: Bool = false, on screen: TripPlanModel, _ call: (SavedTripBody) async throws -> SavedTrip) async {
+        guard saveState != .saving, trip == screen.shown, screen.upToDate, let inputs = trip.savedInputs else { return }
         saveState = .saving
-        let body = SavedTripBody(name: trimmed, inputs: inputs, plan: plan)
+        var body = SavedTripBody(name: name, inputs: inputs, plan: trip.savedPlan)
+        // The advice stays with the plan it was written about.
+        if let saved = trip.saved, saved.plan == body.plan, saved.advice != .null { body.advice = saved.advice }
         do {
-            let saved: SavedTrip
-            if overwrite, let active {
-                saved = try await source.updateSavedTrip(id: active.id, body)
-            } else {
-                saved = try await source.saveTrip(body)
-            }
-            active = saved
+            let saved = try await call(body)
+            screen.saved(saved, for: trip.id)
             if let i = trips.firstIndex(where: { $0.id == saved.id }) { trips[i] = saved } else { trips.insert(saved, at: 0) }
             saveState = .saved(saved.name)
         } catch {
             if Task.isCancelled { saveState = .idle; return }
-            saveState = .failed(SavedTripLogic.failure(error))
+            saveState = .failed((trip.id == screen.shown.id ? "" : "“\(name)” wasn't saved. ") + SavedTripLogic.failure(error))
+            // Deleted somewhere else: what is on screen is a trip that isn't saved, to save as a new one.
+            if updating, case APIError.server(404, _, _) = error, let gone = trip.saved?.id {
+                trips.removeAll { $0.id == gone }
+                screen.deletedSaved(gone)
+            }
         }
     }
 }

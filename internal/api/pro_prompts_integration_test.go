@@ -96,6 +96,20 @@ func TestProPromptsAgainstPostgres(t *testing.T) {
 		t.Fatalf("a failed read must hide all, got %v", h)
 	}
 
+	// Now's "Plan a trip" card is not a Pro prompt: one "Hide this" holds past 90 days and past a plan change.
+	o, _ := db.EnsureUser(ctx, pool, "prompts-d")
+	if _, err := dismissPrompt(ctx, pool, o, promptPlanOffer, none, t0); err != nil {
+		t.Fatal(err)
+	}
+	for name, h := range map[string][]string{
+		"after 91 days":       hiddenPrompts(ctx, pool, o, none, t0.Add(91*24*time.Hour)),
+		"after a plan change": hiddenPrompts(ctx, pool, o, lapse, lapse.Add(time.Hour)),
+	} {
+		if len(h) != 1 || h[0] != promptPlanOffer {
+			t.Fatalf("plan offer %s: %v", name, h)
+		}
+	}
+
 	// Deleting the account deletes the state.
 	if err := db.DeleteUserAccount(ctx, pool, uid); err != nil {
 		t.Fatal(err)
@@ -187,5 +201,12 @@ func TestProPromptsThroughMeAndRoute(t *testing.T) {
 	// A Pro account has no list.
 	if _, has := me(pro)["pro_prompts_hidden"]; has {
 		t.Fatal("a Pro account must not carry pro_prompts_hidden")
+	}
+	// The plan offer is not a Pro prompt: a Pro account's "Hide this" is heard back, so it holds on its other devices.
+	if c := post(pro, "plan_offer"); c != http.StatusNoContent {
+		t.Fatalf("plan offer dismiss: %d", c)
+	}
+	if h := hidden(pro); len(h) != 1 || h[0] != "plan_offer" {
+		t.Fatalf("pro me after hiding the plan offer: %v", h)
 	}
 }

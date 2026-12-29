@@ -17,7 +17,7 @@ async function openSaved(page: Page, key: boolean) {
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /LA to Las Vegas/ }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await expect(page.locator("[data-plan-area='map'] .maplibregl-marker").first()).toBeVisible();
 }
 
@@ -102,7 +102,7 @@ test("key on, multi-day: each day shows one total, no split that could mislabel 
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Chicago to Denver/ }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await page.getByRole("button", { name: /Plan 2-day trip/ }).click();
   await expect(page.getByText(/Day 2/).first()).toBeVisible();
   // A multi-day result has no split strip: each day shows its total once (the rest included), so a rest is never labelled driving.
@@ -122,7 +122,7 @@ test("key on: a rest inside the total is shown as other, and driving is the plan
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /LA to Las Vegas/ }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   const handle = page.locator("[data-plan-sheet-handle]");
   await handle.click();
   await handle.click();

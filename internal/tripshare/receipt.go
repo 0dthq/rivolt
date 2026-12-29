@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"time"
 )
@@ -120,6 +121,10 @@ func BuildReceipt(ctx context.Context, in ReceiptInput) (*Receipt, error) {
 	var p plan
 	_ = json.Unmarshal(in.Plan, &p) // Build has parsed it
 	rt := p.Routes[0]
+	// A card of a trip that does not get there would print charge levels nobody arrives with.
+	if slices.ContainsFunc(rt.Waypoints, func(w planWaypoint) bool { return w.NotReached }) {
+		return nil, ErrUnsupported
+	}
 
 	type place struct {
 		w       planWaypoint

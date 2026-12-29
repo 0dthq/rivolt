@@ -13,8 +13,9 @@ vi.mock("../lib/config", () => ({
   tilesRadar: () => radarCfg,
   valhallaBase: () => (globalThis as { __valhalla?: string }).__valhalla ?? "",
   bookingAffiliateID: () => "",
-  useDesignPreview: () => false,
+  useDesignPreview: () => designPreview.on,
 }));
+const designPreview = vi.hoisted(() => ({ on: false }));
 const radarCfg = vi.hoisted(() => ({ url: "", frameUrl: "", minZoom: 3, maxZoom: 9 }));
 const findLayers = vi.hoisted(() => vi.fn());
 const findOfNetworks = vi.hoisted(() => vi.fn());
@@ -84,6 +85,19 @@ class FakeMap {
   queryRenderedFeatures() { return [{}]; }
   getCanvas() { return document.createElement("canvas"); }
   remove() { this.removed = true; }
+}
+// As MapLibre 6.22 does with a map that was removed: addSource finds no style, makes an empty one, which fires style.load inside the same call,
+// and only then adds the source.
+class RemovableMap extends FakeMap {
+  private styleless = false;
+  drawnAfterRemove: string[] = [];
+  addSource(id: string, spec?: { data?: unknown }) {
+    if (this.removed) this.drawnAfterRemove.push(id);
+    if (this.styleless) { this.styleless = false; this.fire("style.load"); }
+    if (this.sources.has(id)) throw new Error(`Source "${id}" already exists.`);
+    super.addSource(id, spec);
+  }
+  remove() { super.remove(); this.styleless = true; this.sources.clear(); this.layers.clear(); }
 }
 class FakeMarker {
   static all: { element: HTMLElement }[] = [];
@@ -420,5 +434,27 @@ describe("TripRouteMap", () => {
     await waitFor(() => expect(FakeMarker.all).toHaveLength(3));
     unmount();
     expect(FakeMap.last?.removed).toBe(true);
+  });
+
+  // The preview's crash, 'Source "rivolt-forecast-radar" already exists': a new plan whose first hour differs, on the same mounted map.
+  it("draws nothing on the map that is gone when a new plan leaves at another hour", async () => {
+    radarCfg.url = "/r";
+    radarCfg.frameUrl = "/f";
+    designPreview.on = true;
+    plannerState.prefs = { ...plannerState.prefs, radar_on: true };
+    loadMapLibre.mockResolvedValue({ Map: RemovableMap, Marker: FakeMarker, Popup: FakePopup, NavigationControl: FakeControl, AttributionControl: FakeControl });
+    const hours = [16, 17, 18, 19, 20].map((h, fh) => ({ fh, valid_unix: Date.UTC(2026, 11, 1, h) / 1000 }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ cycle: "2026120112", credit: "x", bounds: [-125, 21, -66, 53], hours, horizon_unix: 0 }), { status: 200 })));
+    const at = (h: number) => new Date(Date.UTC(2026, 11, 1, h)).toISOString();
+    const leaving = (h: number) => ({ Waypoints: [{ ...wp(40, -100, "A"), DepartureTimeUTC: at(h) }, { ...wp(41, -101, "B"), ArrivalTimeUTC: at(h + 3) }] }) as unknown as TripRoute;
+    const { rerender } = render(<TripRouteMap route={leaving(16)} />);
+    await waitFor(() => expect(FakeMap.last?.sources.has("rivolt-forecast-radar")).toBe(true));
+    const old = FakeMap.last as RemovableMap;
+    rerender(<TripRouteMap route={leaving(17)} />);
+    expect(old.removed).toBe(true);
+    expect(old.drawnAfterRemove).toEqual([]);
+    cleanup();
+    radarCfg.url = radarCfg.frameUrl = "";
+    designPreview.on = false;
   });
 });

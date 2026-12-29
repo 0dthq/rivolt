@@ -1,0 +1,146 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/apohor/rivolt/internal/rivian"
+	"github.com/apohor/rivolt/internal/settings"
+	"github.com/apohor/rivolt/internal/tripmultiday"
+	"github.com/apohor/rivolt/internal/weather"
+)
+
+type weatherOnKV struct{}
+
+func (weatherOnKV) GetAll(context.Context) (map[string]string, error) {
+	return map[string]string{"recap.weather_enabled": "true"}, nil
+}
+func (weatherOnKV) Set(context.Context, string, string) error { return nil }
+func (weatherOnKV) Delete(context.Context, string) error      { return nil }
+
+type oneDayPlanner struct{}
+
+func (oneDayPlanner) PlanTrip(context.Context, rivian.PlanTripInput) (*rivian.TripPlan, error) {
+	return &rivian.TripPlan{Status: "OK", Routes: []rivian.TripRoute{{DestinationReached: true, ArrivalSoC: 20, Waypoints: []rivian.PlannedWaypoint{
+		{WaypointType: "ORIGIN", Latitude: 40, Longitude: -100, DepartureSoC: 90},
+		{Latitude: 41, Longitude: -100, ArrivalSoC: 15, DepartureSoC: 65},
+		{WaypointType: "DESTINATION", Latitude: 42, Longitude: -100, ArrivalSoC: 20},
+	}}}}, nil
+}
+
+// The day and the route served inside it say the same thing when the corrected charge does not cover a leg. A made-up very cold day.
+func TestMultidayStrandedDayAndRouteAgree(t *testing.T) {
+	om := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"hourly":{"time":["2026-01-01T00:00"],"temperature_2m":[-30],"apparent_temperature":[-30]}}`))
+	}))
+	defer om.Close()
+	mgr, err := settings.NewManager(context.Background(), weatherOnKV{}, settings.AIConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wc := &weather.Client{HTTP: om.Client(), BaseURL: om.URL, ForecastURL: om.URL}
+	c := plannerClient{Client: rivian.NewStub(), TripPlanner: oneDayPlanner{}}
+	rec := httptest.NewRecorder()
+	body := `{` + mdVehicle + `"origin":{"latitude":40,"longitude":-100},"days":[{"end":{"latitude":42,"longitude":-100}},{"end":{"latitude":44,"longitude":-100}}]}`
+	handleTripPlanMultiday(c, nil, nil, uuid.New(), mgr, nil, wc, weather.NewMemCache(0, 0))(rec,
+		httptest.NewRequest(http.MethodPost, "/api/trips/plan-multiday", bytes.NewBufferString(body)))
+	// The trip ends with the day not got through: no night, arrival, price, or later day, and failed_day says it was cut.
+	var cut struct {
+		FailedDay int                 `json:"failed_day"`
+		Total     tripmultiday.Totals `json:"total"`
+		Days      []map[string]any    `json:"days"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &cut); err != nil || len(cut.Days) != 1 {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	if d := cut.Days[0]; cut.FailedDay != 2 || cut.Total != (tripmultiday.Totals{}) || d["arrive_at"] != nil || d["arrival_soc"] != nil || d["overnight"] != nil || d["costs"] != nil {
+		t.Errorf("failed_day %d total %+v day %v", cut.FailedDay, cut.Total, d)
+	}
+	var out struct {
+		Days []struct {
+			Reached *bool           `json:"destination_reached"`
+			Plan    rivian.TripPlan `json:"plan"`
+			Weather struct {
+				Unreachable *tripUnreachableDTO `json:"unreachable"`
+			} `json:"weather_adjustment"`
+		} `json:"days"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Days) != 1 {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	d := out.Days[0]
+	if d.Reached == nil || *d.Reached {
+		t.Errorf("day reached %v", d.Reached)
+	}
+	if u := d.Weather.Unreachable; u == nil || u.Waypoint != 1 || u.Cause != "cold" {
+		t.Errorf("unreachable = %+v, want the first stop, cold", u)
+	}
+	rt := d.Plan.Routes[0]
+	if rt.DestinationReached || rt.ArrivalSoC != 0 || rt.Waypoints[len(rt.Waypoints)-1].ArrivalSoC != 0 {
+		t.Errorf("route reached %v arrival %v", rt.DestinationReached, rt.ArrivalSoC)
+	}
+}
+
+// A tailwind corrects a day's end upward; the night and the next day were
+// planned from the lower figure, so everything served for the day says that one.
+// A made-up mild day with the wind behind a route going north.
+func TestMultidayTailwindDayKeepsTheChainsFigure(t *testing.T) {
+	om := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"hourly":{"time":["2026-01-01T00:00"],"temperature_2m":[20],"apparent_temperature":[20],"wind_speed_10m":[25],"wind_direction_10m":[180]}}`))
+	}))
+	defer om.Close()
+	mgr, err := settings.NewManager(context.Background(), weatherOnKV{}, settings.AIConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wc := &weather.Client{HTTP: om.Client(), BaseURL: om.URL, ForecastURL: om.URL}
+	c := plannerClient{Client: rivian.NewStub(), TripPlanner: oneDayPlanner{}}
+	rec := httptest.NewRecorder()
+	body := `{` + mdVehicle + `"origin":{"latitude":40,"longitude":-100},"days":[{"end":{"latitude":42,"longitude":-100}},{"end":{"latitude":44,"longitude":-100}}]}`
+	handleTripPlanMultiday(c, nil, nil, uuid.New(), mgr, nil, wc, weather.NewMemCache(0, 0))(rec,
+		httptest.NewRequest(http.MethodPost, "/api/trips/plan-multiday", bytes.NewBufferString(body)))
+	var out struct {
+		Days []struct {
+			ArrivalSoC float64         `json:"arrival_soc"`
+			Plan       rivian.TripPlan `json:"plan"`
+			Weather    struct {
+				Adjusted []float64 `json:"adjusted_arrival_soc"`
+				Final    float64   `json:"final_arrival_soc"`
+			} `json:"weather_adjustment"`
+		} `json:"days"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Days) != 2 {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	day, last := out.Days[0], out.Days[1]
+	rt := day.Plan.Routes[0]
+	got := []float64{day.ArrivalSoC, rt.ArrivalSoC, rt.Waypoints[len(rt.Waypoints)-1].ArrivalSoC, day.Weather.Final, day.Weather.Adjusted[len(day.Weather.Adjusted)-1]}
+	for i, v := range got {
+		if v != 20 {
+			t.Errorf("figure %d of the day with a night = %v, want 20", i, v)
+		}
+	}
+	// The last day is not chained from, so the wind shows there.
+	if last.Weather.Final <= 21 || last.ArrivalSoC != last.Weather.Final {
+		t.Errorf("last day arrival %v, adjustment %v: the tailwind made no difference", last.ArrivalSoC, last.Weather.Final)
+	}
+}
+
+// The shipped app warns about several days only through failed_day, so the last
+// day sets it too.
+func TestEndAtNotReachedOnTheLastDay(t *testing.T) {
+	day := func(index int, lost bool) tripPlanMultidayDay {
+		return tripPlanMultidayDay{Day: tripmultiday.Day{Index: index, Plan: &rivian.TripPlan{Routes: []rivian.TripRoute{{Waypoints: []rivian.PlannedWaypoint{{NotReached: lost}}}}}}}
+	}
+	resp := tripPlanMultidayResponse{Days: []tripPlanMultidayDay{day(1, false), day(2, true)}}
+	endAtNotReached(&resp, 2)
+	if len(resp.Days) != 2 || resp.FailedDay != 2 || resp.Error != "Day 2 doesn't get there." {
+		t.Errorf("days %d failed_day %d error %q", len(resp.Days), resp.FailedDay, resp.Error)
+	}
+}

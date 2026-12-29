@@ -13,6 +13,7 @@ import { usePreferences } from "../lib/preferences";
 import { distanceIn } from "./units";
 import { legWeatherTags, type LegWeatherFacts } from "./legWeather";
 import { underReserve, useReservePct } from "./reserve";
+import { longerNote } from "./corrected";
 
 // StopCard: one itinerary entry for the planner (start, charging
 // stop, arrival). A charging stop expands when selected (from here or from the
@@ -40,6 +41,7 @@ export function StopCard({
   correctedArrival,
   nodeColor,
   why,
+  later,
 }: {
   kind: "start" | "stop" | "via" | "end";
   name: string;
@@ -63,6 +65,8 @@ export function StopCard({
   onHover?: (on: boolean) => void;
   // plan_v2: the weather-corrected arrival charge the hero shows; the end row then says that figure (tinted against the target) with Rivian's own beside it.
   correctedArrival?: number;
+  // A charge before this place takes longer than planned: its times are the earliest they could be.
+  later?: boolean;
   // plan_v2: the colour of this row's dot, for a trip's start and end (the map's pin colours).
   nodeColor?: string;
   // What this charging stop is for (whyStop.ts); none when the figures do not say.
@@ -71,8 +75,11 @@ export function StopCard({
   const { distanceUnit } = usePreferences();
   const reserve = useReservePct();
   const money = (v: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: currency || "USD" }).format(v);
-  const arr = formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, true, clock);
+  const orLater = (t: string) => (t && later ? `${t} or later` : t);
+  const arr = orLater(formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, true, clock));
   const dep = formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, true, clock);
+  // The truck does not get here on the corrected charge: no figures, times or price.
+  const unreached = !!w.NotReached;
   const leg = showLeg && prev ? (w.DistanceFromOriginMeters ?? 0) - (prev.DistanceFromOriginMeters ?? 0) : 0;
   const adapter = w.AdapterRequired && /\bTesla\b|\[Tesla\]/i.test(w.Name);
   const costText = stopCost ? (stopCostText(stopCost, money) ?? "—") : null;
@@ -127,34 +134,42 @@ export function StopCard({
               {dep && <span>{dep}</span>} depart{w.DepartureSoC > 0 && <> at <span className="text-neutral-200">{w.DepartureSoC.toFixed(0)}<Unit>%</Unit></span></>}
             </span>
           )}
-          {isStop && (
+          {isStop && unreached && <span data-not-reached className="text-rose-300">Not reached</span>}
+          {isStop && !unreached && (
             <>
+              {w.ChargeLonger && <span data-charge-to className="text-neutral-200">Charge to {w.DepartureSoC.toFixed(0)}<Unit>%</Unit></span>}
               {arr && <span>{arr}</span>}
-              <span className="text-neutral-200">{Math.round(w.ChargeDurationSec / 60)}<Unit>min</Unit></span>
-              {costText != null && <span className="text-neutral-200">{costText}</span>}
+              <span className="text-neutral-200">
+                {Math.round(w.ChargeDurationSec / 60)}<Unit>min</Unit>
+                {w.ChargeLonger && <span className="text-amber-300">, {longerNote(w.ChargeLonger)}</span>}
+              </span>
+              {costText != null && <span className="text-neutral-200">{costText}{w.ChargeLonger && costText !== "—" ? " or more" : ""}</span>}
             </>
           )}
-          {kind === "via" && (
+          {kind === "via" && unreached && <span data-not-reached className="text-rose-300">Not reached</span>}
+          {kind === "via" && !unreached && (
             <>
               <span className="rounded-sm bg-neutral-800 px-1.5 py-0.5 text-[11px] uppercase tracking-wide text-neutral-300">Your stop</span>
               {arr && <span>{arr}</span>}
               <span>The route passes through it</span>
             </>
           )}
-          {kind === "end" && (() => {
-            const own = w.ArrivalSoC;
+          {kind === "end" && unreached && <span data-not-reached className="text-rose-300">Not reached</span>}
+          {kind === "end" && !unreached && (() => {
+            // Rivian's own figure: the served arrival is the corrected one where the two differ.
+            const own = w.PlannedArrivalSoC ?? w.ArrivalSoC;
             // The correction is used whenever it is there, 0 included: it clamps at 0 and the worst case must not read softer on the row than on the gauge.
-            const shown = correctedArrival ?? own;
-            const low = correctedArrival != null ? reserve != null && correctedArrival < reserve : underReserve(own, reserve);
+            const shown = correctedArrival ?? w.ArrivalSoC;
+            const low = correctedArrival != null ? reserve != null && correctedArrival < reserve : underReserve(w.ArrivalSoC, reserve);
             const differs = correctedArrival != null && own > 0 && Math.round(shown) !== Math.round(own);
             const nw = correctedArrival != null ? "whitespace-nowrap" : undefined;
             return (
               <span>
-                {/* plan_v2: each piece wraps as a whole and the separator opens the piece after it, so a line never ends on a dot. */}
-                <span data-arrival-piece className={nw}>{arr && <>{arr} </>}arrive{(correctedArrival != null || own > 0) && <> at <span className={low ? "text-amber-300" : "text-neutral-200"} data-under-reserve={low ? "" : undefined} title={low ? `Under your ${Math.round(reserve ?? 0)}% target` : undefined}>{shown.toFixed(0)}<Unit>%</Unit></span></>}</span>
+                {/* plan_v2: the target and the planner's own figure each take a line, so none starts or ends on a dot. */}
+                <span data-arrival-piece className={nw}>{arr && <>{arr}{later && " ·"} </>}arrive{(correctedArrival != null || own > 0) && <> at <span className={low ? "text-amber-300" : "text-neutral-200"} data-under-reserve={low ? "" : undefined} title={low ? `Under your ${Math.round(reserve ?? 0)}% target` : undefined}>{shown.toFixed(0)}<Unit>%</Unit></span></>}</span>
                 {(correctedArrival != null || own > 0) && <>
-                  {low && <>{" "}<span data-arrival-piece className={`text-amber-300 ${nw ?? ""}`}>· under your {Math.round(reserve ?? 0)}% target</span></>}
-                  {differs && <>{" "}<span data-rivian-arrival data-arrival-piece className={`pt-sub text-neutral-500 ${nw ?? ""}`}>· Rivian's planner: {own.toFixed(0)}%</span></>}
+                  {low && <>{" "}<span data-arrival-piece className="block text-amber-300">under your {Math.round(reserve ?? 0)}% target</span></>}
+                  {differs && <>{" "}<span data-rivian-arrival data-arrival-piece className="pt-sub block text-neutral-500">Rivian's planner: {own.toFixed(0)}%</span></>}
                 </>}
               </span>
             );
@@ -166,7 +181,7 @@ export function StopCard({
         {weatherTags.length > 0 && (
           <span data-leg-weather className="pt-sub mt-0.5 block text-neutral-400">{weatherTags.join(" · ")}</span>
         )}
-        {isStop && (
+        {isStop && !unreached && (
           <span className="pt-sub mt-1.5 flex items-center gap-2 text-neutral-400" data-plan-soc>
             <span className="w-10 shrink-0 text-right max-[200px]:w-auto">{inSoc.toFixed(0)}<Unit>%</Unit></span>
             <span className="relative h-1.5 flex-1 rounded-full bg-neutral-800/70" aria-hidden>
@@ -177,7 +192,7 @@ export function StopCard({
           </span>
         )}
       </button>
-      {detail && (
+      {detail && !unreached && (
         <dl data-plan-stop-detail className="pt-sub mx-3 mb-2 mt-1 grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border border-neutral-800 p-3">
           {weatherNote && weatherNote.length > 0 && (
             <div data-leg-weather-note className="col-span-2">
