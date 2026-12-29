@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ensureConfig } from "../lib/config";
 import { MAP_BOX, paintReceipt, receiptBlob } from "../lib/receiptCard";
+import { usePictureFonts } from "../lib/pictureFonts";
 import { receiptText, type ReceiptModel } from "../lib/tripReceipt";
 import { renderShareBasemap, type Basemap } from "../map/shareBasemap";
 
@@ -17,6 +18,7 @@ export function ReceiptSheet({ model, says, file, error = null, refused = false,
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const canvas = useRef<HTMLCanvasElement | null>(null);
+  const fonts = usePictureFonts("receipt");
   // The map picture of the route, drawn once per route and choice of names; null when it couldn't be (the card then has the plain line).
   const route = model?.map ?? null;
   const names = !!model?.mapNames;
@@ -37,9 +39,9 @@ export function ReceiptSheet({ model, says, file, error = null, refused = false,
   const dialog = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
-    if (!model || !canvas.current) return;
+    if (!model || !fonts || !canvas.current) return;
     if (paintReceipt(canvas.current, model, map)) canvas.current.style.aspectRatio = `${canvas.current.width} / ${canvas.current.height}`;
-  }, [model, map]);
+  }, [model, map, fonts]);
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
@@ -93,7 +95,7 @@ export function ReceiptSheet({ model, says, file, error = null, refused = false,
       <p className="text-xs text-neutral-400" data-testid="trip-receipt-says">{says} Made on your device. Nothing is uploaded or posted, and no link is made.</p>
     </>
   );
-  const ready = !!model && !busy && !waiting && !mapPending;
+  const ready = !!model && fonts && !busy && !waiting && !mapPending;
 
   return createPortal(
     <div className="fixed inset-0 z-[1200] flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={onClose}>

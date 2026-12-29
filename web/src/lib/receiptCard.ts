@@ -1,14 +1,13 @@
 import type { Basemap } from "../map/shareBasemap";
+import { loadPictureFonts, MONO, SANS } from "./pictureFonts";
 import { drawBasemap, drawRoute, routePaths } from "./shareCard";
 import type { ReceiptModel } from "./tripReceipt";
 
-// Paints the trip receipt (a till receipt on a dark ground, as tall as it needs to be). System fonts only: nothing is fetched, and the PNG
-// canvas.toBlob makes carries no metadata text.
+// Paints the trip receipt (a till receipt on a dark ground, as tall as it needs to be). The PNG canvas.toBlob makes carries no
+// metadata text. Load the fonts (pictureFonts.ts) before painting.
 const W = 1080;
 const PAD = 80;
 const EDGE = 36;
-const MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-const SANS = "system-ui, -apple-system, Segoe UI, sans-serif";
 // The box of the route map, in the card's pixels.
 export const MAP_BOX = { w: W - 2 * (EDGE + PAD), h: 560 };
 const PAPER = "#f5f2ea";
@@ -197,6 +196,7 @@ export function paintReceipt(canvas: HTMLCanvasElement, m: ReceiptModel, map: Ba
 }
 
 export async function receiptBlob(m: ReceiptModel, map: Basemap | null = null): Promise<Blob | null> {
+  await loadPictureFonts("receipt");
   const canvas = document.createElement("canvas");
   if (!paintReceipt(canvas, m, map)) return null;
   return new Promise((res) => canvas.toBlob((b) => res(b), "image/png"));

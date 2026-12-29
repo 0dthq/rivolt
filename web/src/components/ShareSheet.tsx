@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { loadPictureFonts, usePictureFonts } from "../lib/pictureFonts";
 import { paintShareCard, shareCardBlob, shareMapBand, type ShareCardModel } from "../lib/shareCard";
 import { renderShareBasemap, type Basemap } from "../map/shareBasemap";
 import { ensureConfig } from "../lib/config";
@@ -39,6 +40,7 @@ export function ShareSheet({
   const closeRef = useRef<HTMLButtonElement | null>(null);
 
   // The footer names the app once the app is listed; the config is awaited so a card opened early is drawn again with it.
+  const fonts = usePictureFonts("card");
   const [cfgReady, setCfgReady] = useState(false);
   useEffect(() => {
     let cancelled = false;
@@ -63,7 +65,7 @@ export function ShareSheet({
     return p;
   };
   useEffect(() => {
-    if (!canvas.current) return;
+    if (!canvas.current || !fonts) return;
     const model = build(includeCost, includeOffpeak, withMapToggle && includeMap);
     // The line first, the map as soon as its tiles are in.
     paintShareCard(canvas.current, model);
@@ -79,7 +81,7 @@ export function ShareSheet({
     return () => {
       cancelled = true;
     };
-  }, [build, includeCost, includeOffpeak, includeMap, withMapToggle, cfgReady]);
+  }, [build, includeCost, includeOffpeak, includeMap, withMapToggle, cfgReady, fonts]);
   const dialog = useRef<HTMLDivElement | null>(null);
   // Focus goes into the sheet, Tab stays inside it, and closing hands focus back to what opened it.
   useEffect(() => {
@@ -110,6 +112,7 @@ export function ShareSheet({
 
   async function blob(): Promise<Blob> {
     const model = build(includeCost, includeOffpeak, withMapToggle && includeMap);
+    await loadPictureFonts("card"); // the room for the map is measured with them
     const b = await shareCardBlob(model, await basemapFor(model));
     if (!b) throw new Error("Image export isn't available in this browser.");
     return b;
