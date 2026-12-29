@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // A phone drops a background page's WebGL context. The planner's map must come back with it: a layer switched and a theme change in between must
 // not take the trip view down. All figures are made up.
@@ -21,19 +22,19 @@ for (const flip of [true, false]) test(`the planner's map loses its WebGL contex
   await page.getByRole("button", { name: "Plan trip" }).click();
   const map = page.locator("[data-trip-map]").first();
   await expect(map.locator(".rivolt-trip-card")).toBeVisible();
-  await page.waitForTimeout(1000);
+  await quiet(page);
   await map.locator("canvas").first().evaluate((c: HTMLCanvasElement) => {
     const ext = (c.getContext("webgl2") ?? c.getContext("webgl"))!.getExtension("WEBGL_lose_context")!;
     (window as unknown as { lost: unknown }).lost = ext;
     ext.loseContext();
   });
-  await page.waitForTimeout(300);
+  await quiet(page);
   const chips = map.locator("xpath=..").locator("[data-map-chips] button[aria-pressed]");
-  for (let i = 0; i < Math.min(await chips.count(), 3); i++) { await chips.nth(i).click(); await page.waitForTimeout(300); }
+  for (let i = 0; i < Math.min(await chips.count(), 3); i++) { await chips.nth(i).click(); await quiet(page); }
   if (flip) await page.emulateMedia({ colorScheme: "light" });
-  await page.waitForTimeout(500);
+  await quiet(page);
   await page.evaluate(() => (window as unknown as { lost: { restoreContext: () => void } }).lost.restoreContext());
-  await page.waitForTimeout(1500);
+  await quiet(page);
   if (process.env.SHOTS_DIR) await map.screenshot({ path: `${process.env.SHOTS_DIR}/plan-${flip ? "flipped" : "same"}.png` });
   await expect(page.getByText("Trip view crashed")).toHaveCount(0);
   await expect(map.locator(".rivolt-trip-card").first()).toBeVisible();

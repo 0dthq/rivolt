@@ -1,4 +1,4 @@
-import { expect, type Page, type Request } from "@playwright/test";
+import { expect, type Page, type Request, type Locator } from "@playwright/test";
 
 // Resolves when the page has stopped moving: the scroll position and the boxes of everything matching `selectors` (and every
 // map marker on the page) are the same for `frames` animation frames in a row. A fixed wait is a guess at how long a
@@ -60,7 +60,7 @@ export function watchRequests(page: Page): void {
 // the page has changed for a few looks in a row. It stands where a test used to sleep for a while, before a picture, a
 // measurement or a check that something did not appear. It does not see a timer that has not fired: a check of what a timer
 // must not do sets the page's clock and runs it (page.clock). Asked from here, so it also works under an installed clock.
-export async function quiet(page: Page): Promise<void> {
+export async function quiet(page: Page, { held }: { held?: RegExp } = {}): Promise<void> {
   const waiting = open.get(page);
   if (!waiting) throw new Error("quiet(page) needs watchRequests(page) before the first request (stubApi does it)");
   let last: string[] = [];
@@ -94,10 +94,11 @@ export async function quiet(page: Page): Promise<void> {
           }
           const changed = now.findIndex((line, i) => line !== last[i]);
           const still = changed < 0 && now.length === last.length;
-          if (waiting.size) why = `unanswered: ${[...waiting].map((r) => r.url()).join(" ")}`;
+          const unanswered = [...waiting].filter((r) => !held?.test(r.url()));
+          if (unanswered.length) why = `unanswered: ${unanswered.map((r) => r.url()).join(" ")}`;
           else if (now[0] !== "moving: ") why = now[0];
           else if (!still && last.length) why = `changed: ${String(last[changed]).slice(0, 200)} -> ${String(now[changed]).slice(0, 200)}`;
-          same = !waiting.size && still && now[0] === "moving: " ? same + 1 : 0;
+          same = !unanswered.length && still && now[0] === "moving: " ? same + 1 : 0;
           last = now;
           return same >= 3;
         },
@@ -107,4 +108,24 @@ export async function quiet(page: Page): Promise<void> {
   } catch {
     throw new Error(`the page never went quiet. Last seen ${why}`);
   }
+}
+
+// The target's picture once the page is quiet and the picture has stopped changing: a map draws inside its canvas,
+// where quiet() cannot look.
+export async function stillPicture(page: Page, target: Locator, options: { held?: RegExp } = {}): Promise<Buffer> {
+  await quiet(page, options);
+  let last = await target.screenshot({ animations: "disabled" });
+  let same = 0;
+  await expect
+    .poll(
+      async () => {
+        const now = await target.screenshot({ animations: "disabled" });
+        same = now.equals(last) ? same + 1 : 0;
+        last = now;
+        return same >= 2;
+      },
+      { message: "the picture never stopped changing", intervals: [250], timeout: 10_000 },
+    )
+    .toBe(true);
+  return last;
 }

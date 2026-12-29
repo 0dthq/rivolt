@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The Now card's placeholder is as tall as the card, so what is under it does not jump down when the truck's state arrives.
 {
@@ -51,7 +52,7 @@ for (const kind of kinds) {
       // The height is stored once the card stops growing.
       await expect.poll(() => page.evaluate(() => window.localStorage.getItem("rivolt.nowCardHeights"))).not.toBeNull();
       if (alert) await expect(page.getByText(/woke up 4 times/)).toBeVisible();
-      await page.waitForTimeout(800);
+      await quiet(page);
       const drawn = await page.getByRole("region", { name: "Now" }).evaluate((el) => {
         if (getComputedStyle(el).display !== "contents") return el.getBoundingClientRect().height;
         const r = [...el.children].map((c) => c.getBoundingClientRect());
@@ -82,7 +83,7 @@ for (const kind of kinds) {
       });
       await page.reload();
       await expect(page.getByTestId(kind.graph)).toBeVisible({ timeout: 10_000 });
-      await page.waitForTimeout(800);
+      await quiet(page);
       const samples = await page.evaluate(() => (window as unknown as { __samples: { top: number | null; sk: number | null }[] }).__samples);
 
       const sk = samples.map((x) => x.sk).filter((h): h is number => h != null);
@@ -103,7 +104,7 @@ test("a remembered height that is too tall comes down over three loads", async (
   await page.goto("/");
   await expect(page.getByTestId("now-charge-graph")).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.localStorage.getItem("rivolt.nowCardHeights"))).not.toBeNull();
-  await page.waitForTimeout(800);
+  await quiet(page);
   const seed = await page.evaluate(() => {
     const all = JSON.parse(window.localStorage.getItem("rivolt.nowCardHeights")!) as Record<string, number | number[]>;
     for (const k of Object.keys(all).filter((x) => !x.endsWith(":r"))) {
@@ -120,7 +121,7 @@ test("a remembered height that is too tall comes down over three loads", async (
   for (let i = 0; i < 3; i++) {
     await page.reload();
     await expect(page.getByTestId("now-charge-graph")).toBeVisible({ timeout: 10_000 });
-    await page.waitForTimeout(800);
+    await quiet(page);
   }
   const top = await page.evaluate((keys) => {
     const all = JSON.parse(window.localStorage.getItem("rivolt.nowCardHeights")!) as Record<string, number>;

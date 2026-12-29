@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { e2eNow } from "./clock";
 import { DEMO_PLAN, stubApi, VEHICLE_ID } from "./stub";
+import { quiet, stillPicture } from "./settle";
 
 // What changes while a phone has taken the map's WebGL context must be on the map when it comes back: not what was on it before. Each case runs
 // once without the loss and once with it, and the two pictures must match. Made-up drive and trip.
@@ -26,10 +27,12 @@ const differ = (page: Page, a: Buffer, b: Buffer) => page.evaluate(async ([x, y]
   return n / (p.data.length / 4);
 }, [a.toString("base64"), b.toString("base64")]);
 
+// drive() holds the road match back until the test lets it through: not a request to wait for.
+const ROAD_MATCH = /\/api\/maps\/valhalla\//;
+
 const picture = async (page: Page) => {
   await page.mouse.move(0, 0); // a marker under the pointer is drawn hovered
-  await page.waitForTimeout(2000);
-  return page.locator(".maplibregl-map").first().screenshot();
+  return stillPicture(page, page.locator(".maplibregl-map").first(), { held: ROAD_MATCH });
 };
 
 // A 1x1 opaque red tile: radar that is on covers the map, so a layer left behind cannot be missed.
@@ -51,9 +54,9 @@ async function radarOffTrip(page: Page, lost: boolean) {
   await expect(chip).toHaveAttribute("aria-pressed", "true");
   const on = await picture(page);
   if (lost) await lose(page);
-  await page.waitForTimeout(300);
+  await quiet(page);
   await chip.click();
-  await page.waitForTimeout(500);
+  await quiet(page);
   if (lost) await restore(page);
   return { on, off: await picture(page) };
 }
@@ -68,16 +71,20 @@ async function drive(page: Page, lost: boolean, change: (answer: () => void) => 
   await page.route("**/api/samples**", (r) => r.fulfill({ json: Array.from({ length: 121 }, (_, i) => ({ VehicleID: VEHICLE_ID, At: new Date(start + i * 15_000).toISOString(), BatteryLevelPct: 80 - i * 0.083, RangeMi: 250, OdometerMi: 5000 + i / 6, Lat: 10 + i * 0.0016, Lon: 10 + i * 0.0016, SpeedMph: 40, ShiftState: "D", ChargingState: "", ChargerPowerKW: 0, ChargeLimitPct: 80, InsideTempC: 21, OutsideTempC: 11, DriveNumber: 1, ChargeNumber: 0, Source: "live" })) }));
   await page.goto("/drives/drive-1");
   await expect(page.locator("[data-map-drawn]").first()).toBeAttached();
-  await page.waitForTimeout(1500);
+  await quiet(page, { held: ROAD_MATCH });
   if (lost) await lose(page);
-  await page.waitForTimeout(300);
+  await quiet(page, { held: ROAD_MATCH });
   await change(answer);
-  await page.waitForTimeout(1000);
+  await quiet(page, { held: ROAD_MATCH });
   if (lost) await restore(page);
   return picture(page);
 }
 
-const roadMatchDrive = (page: Page, lost: boolean) => drive(page, lost, async (answer) => answer());
+const roadMatchDrive = (page: Page, lost: boolean) => drive(page, lost, async (answer) => {
+  const answered = page.waitForResponse(ROAD_MATCH);
+  answer();
+  await answered;
+});
 const narrowedDrive = (page: Page, lost: boolean) => drive(page, lost, () => page.setViewportSize({ width: 420, height: 720 }));
 
 const twice = async <T>(page: Page, run: (p: Page, lost: boolean) => Promise<T>) => {
