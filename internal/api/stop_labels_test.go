@@ -17,6 +17,7 @@ type labelledStop struct {
 	Source       string
 	ViaIndex     *int
 	ViaEntityID  string
+	Zone         string
 }
 
 func stopsOf(t *testing.T, raw any) []labelledStop {
@@ -52,6 +53,11 @@ func TestSinglePlanLabelsItsStops(t *testing.T) {
 	if ws[0].Source != "origin" || ws[2].Source != "destination" {
 		t.Errorf("ends: %q %q", ws[0].Source, ws[2].Source)
 	}
+	for _, s := range ws {
+		if s.Zone != "America/Los_Angeles" {
+			t.Errorf("zone = %q: %+v", s.Zone, s)
+		}
+	}
 	if ws[1].Source != "via" || ws[1].ViaIndex == nil || *ws[1].ViaIndex != 0 || ws[1].ViaEntityID != "poi-42" {
 		t.Errorf("the via: %+v", ws[1])
 	}
@@ -71,6 +77,9 @@ func TestMultidayPlanLabelsViasAndTheOvernightEnd(t *testing.T) {
 	d1 := stopsOf(t, days[0].(map[string]any)["plan"])
 	var sawVia bool
 	for _, s := range d1 {
+		if s.Zone == "" {
+			t.Errorf("day 1 has a stop with no zone: %+v", s)
+		}
 		if s.Source == "via" && s.ViaEntityID == "poi-7" {
 			sawVia = true
 		}

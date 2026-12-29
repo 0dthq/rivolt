@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import type { DepartureClock } from "./zones";
 
 // The planner's route bar: from, to, departure and starting SoC. The state
 // lives here, in one hook, so the classic form and the map-first bar share
@@ -10,13 +11,15 @@ export type RouteEnd = { lat: number; lon: number; label: string; place?: string
 export interface RouteBarState {
   origin: RouteEnd;
   destination: RouteEnd;
-  // datetime-local string (local time, no zone); "" departs now.
+  // datetime-local string (no zone); "" departs now. departureClock says whose clock it is on.
   departureAt: string;
+  departureClock: DepartureClock;
   // Percent as typed; "" means "use the live vehicle state".
   startingSoc: string;
   setOrigin: (v: RouteEnd) => void;
   setDestination: (v: RouteEnd) => void;
-  setDepartureAt: (v: string) => void;
+  // A departure the person picks is on the start's clock; one that is opened (a saved trip, a draft) says whose it is on.
+  setDepartureAt: (v: string, clock?: DepartureClock) => void;
   setStartingSoc: (v: string) => void;
   // swap exchanges from and to (the reverse trip).
   swap: () => void;
@@ -27,7 +30,8 @@ export interface RouteBarState {
 export function useRouteBarState(): RouteBarState {
   // Both ends in one state object, so swap is a single atomic update.
   const [ends, setEnds] = useState<{ origin: RouteEnd; destination: RouteEnd }>({ origin: null, destination: null });
-  const [departureAt, setDepartureAt] = useState("");
+  const [departure, setDeparture] = useState<{ at: string; clock: DepartureClock }>({ at: "", clock: "start" });
+  const setDepartureAt = useCallback((at: string, clock: DepartureClock = "start") => setDeparture({ at, clock }), []);
   const [startingSoc, setStartingSoc] = useState("");
   const setOrigin = useCallback((origin: RouteEnd) => setEnds((e) => ({ ...e, origin })), []);
   const setDestination = useCallback((destination: RouteEnd) => setEnds((e) => ({ ...e, destination })), []);
@@ -35,7 +39,8 @@ export function useRouteBarState(): RouteBarState {
   return {
     origin: ends.origin,
     destination: ends.destination,
-    departureAt,
+    departureAt: departure.at,
+    departureClock: departure.clock,
     startingSoc,
     setOrigin,
     setDestination,
@@ -46,11 +51,15 @@ export function useRouteBarState(): RouteBarState {
   };
 }
 
+// departureWords writes the departure as its clock reads, with the zone's short name when it needs one (departureZoneName).
+const departureWords = (d: Date, zone: string | undefined, locale?: string) =>
+  [d.toLocaleString(locale, { weekday: "short", hour: "numeric", minute: "2-digit" }), zone].filter(Boolean).join(" ");
+
 // formatRouteSummary is the one-line "From → To · 80% · Sat 8:00 AM" the
 // collapsed bar shows. Missing ends show "…"; SoC and departure are left out
 // when empty.
 export function formatRouteSummary(
-  s: Pick<RouteBarState, "origin" | "destination" | "startingSoc" | "departureAt">,
+  s: Pick<RouteBarState, "origin" | "destination" | "startingSoc" | "departureAt"> & { departureZone?: string },
   locale?: string,
 ): string {
   const parts = [`${s.origin?.label ?? "…"} → ${s.destination?.label ?? "…"}`];
@@ -58,7 +67,7 @@ export function formatRouteSummary(
   if (s.departureAt) {
     const d = new Date(s.departureAt);
     if (!Number.isNaN(d.getTime())) {
-      parts.push(d.toLocaleString(locale, { weekday: "short", hour: "numeric", minute: "2-digit" }));
+      parts.push(departureWords(d, s.departureZone, locale));
     }
   }
   return parts.join(" · ");
@@ -86,13 +95,13 @@ const city = (end: RouteEnd | undefined) => {
   return placeOfLabel(end?.label ?? "") || "…";
 };
 export function formatResultSummaryParts(
-  s: Pick<RouteBarState, "origin" | "destination" | "startingSoc" | "departureAt">,
+  s: Pick<RouteBarState, "origin" | "destination" | "startingSoc" | "departureAt"> & { departureZone?: string },
   liveSoc: number | null,
   locale?: string,
 ): { route: string; facts: string; full: string } {
   const facts: string[] = [];
   const d = s.departureAt ? new Date(s.departureAt) : null;
-  facts.push(d && !Number.isNaN(d.getTime()) ? d.toLocaleString(locale, { weekday: "short", hour: "numeric", minute: "2-digit" }) : "Leaves now");
+  facts.push(d && !Number.isNaN(d.getTime()) ? departureWords(d, s.departureZone, locale) : "Leaves now");
   if (s.startingSoc.trim()) facts.push(`${s.startingSoc.trim()}% charge`);
   else if (liveSoc != null) facts.push(`${Math.round(liveSoc)}% charge now`);
   const route = `${city(s.origin)} → ${city(s.destination)}`;

@@ -244,6 +244,7 @@ func TestAppWriteAllowlistMatching(t *testing.T) {
 		{"POST", "/api/maps/chargers-along", 204},
 		{"POST", "/api/maps/corridor-layers", 204},
 		{"POST", "/api/trips/what-if", 204},
+		{"POST", "/api/trips/zones", 204},
 		{"POST", "/api/trips/plan/", 403},
 		{"POST", "/api/trips/plan/advice", 403}, // the LLM route stays web-only
 		{"PUT", "/api/trips/plan", 403},
@@ -268,6 +269,7 @@ func TestAppWriteAllowlistMatching(t *testing.T) {
 		{"PUT", "/api/trips/saved/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/", 403},
 		{"PUT", "/api/trips/saved/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/link", 403},
 		{"POST", "/api/trips/saved/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/other", 403},
+		{"POST", "/api/trips/saved/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/restore", 403}, // the app has no Undo yet
 		{"POST", "/api/trips/saved/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/link/x", 403},
 		{"GET", "/api/trips/saved", 204},
 		{"PUT", "/api/settings/home-location", 204}, // Essential Settings on iPhone
@@ -419,9 +421,9 @@ func TestAppSessionMayTurnOffOneTripLinkOnly(t *testing.T) {
 	}
 }
 
-// The whole trip page may rename one road trip, and nothing else under /api/ledger/trips: putting a trip together, changing it and deleting it
-// stay web-only, whichever id they name.
-func TestAppSessionMayOnlyRenameARoadTrip(t *testing.T) {
+// Under /api/ledger/trips the app may rename a road trip, and make, change and delete the person's own ones. Nothing else: a trip Rivolt found has
+// nothing to change or delete.
+func TestAppSessionRoadTripWrites(t *testing.T) {
 	const base = "/api/ledger/trips"
 	id := uuid.NewString()
 	for _, c := range []struct {
@@ -431,11 +433,26 @@ func TestAppSessionMayOnlyRenameARoadTrip(t *testing.T) {
 		{"PUT", base + "/trip_d1/name", true},
 		{"PUT", base + "/trip_live_veh-1_d_1760000000/name", true},
 		{"PUT", base + "/own_" + id + "/name", true},
-		{"POST", base, false}, // an own trip: create, edit, delete
+		{"POST", base, true}, // an own trip: create, edit, delete
+		{"PUT", base + "/own_" + id, true},
+		{"DELETE", base + "/own_" + id, true},
 		{"PUT", base, false},
-		{"PUT", base + "/own_" + id, false},
+		{"DELETE", base, false},
+		{"POST", base + "/", false},
+		{"POST", base + "/own_" + id, false},
 		{"PATCH", base + "/own_" + id, false},
-		{"DELETE", base + "/own_" + id, false},
+		{"PUT", base + "/own_" + id + "/", false},
+		{"DELETE", base + "/own_" + id + "/", false},
+		{"DELETE", base + "/own_" + id + "/name", false},
+		{"DELETE", base + "/own_" + id + "/card", false},
+		{"PUT", base + "/own_", false},
+		{"DELETE", base + "/own_", false},
+		{"DELETE", base + "/own_d1", false},
+		{"DELETE", base + "/own_{" + id + "}", false},
+		{"DELETE", base + "/own_urn:uuid:" + id, false},
+		{"DELETE", base + "/own_" + strings.ReplaceAll(id, "-", ""), false},
+		{"DELETE", base + "/own_a" + strings.ToUpper(id)[1:], false},
+		{"DELETE", base + "/" + id, false},
 		{"PUT", base + "/trip_d1", false},
 		{"DELETE", base + "/trip_d1", false},
 		{"POST", base + "/trip_d1/name", false},
@@ -460,7 +477,7 @@ func TestAppSessionMayOnlyRenameARoadTrip(t *testing.T) {
 	}
 	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	h := asSession(appWriteAllowlistMW(ok), sessions.KindApp)
-	for path, want := range map[string]int{base + "/trip_d1/name": 204, base + "/trip_d1": 403, base + "/own_" + id: 403,
+	for path, want := range map[string]int{base + "/trip_d1/name": 204, base + "/trip_d1": 403, base + "/own_" + id: 204, base + "%2Fown_" + id: 403,
 		base + "/own_" + id + "%2Fname": 403, base + "/own_" + id + "%2fname": 403, base + "/trip_live_a%3Ab_d_1/name": 204} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest("PUT", "https://rivolt.dev"+path, nil))

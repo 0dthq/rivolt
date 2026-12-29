@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -51,10 +53,12 @@ func (p tripPoint) waypoint() tripmultiday.Waypoint {
 // older shape (destination plus overnights) is still accepted and is mapped
 // onto days with no vias.
 type tripPlanMultidayRequest struct {
-	VehicleID               *string               `json:"vehicle_id"`
-	StartingSoC             *float64              `json:"starting_soc"`
-	PackKWh                 float64               `json:"pack_kwh"`
-	StartAt                 string                `json:"start_at"`
+	VehicleID   *string  `json:"vehicle_id"`
+	StartingSoC *float64 `json:"starting_soc"`
+	PackKWh     float64  `json:"pack_kwh"`
+	StartAt     string   `json:"start_at"`
+	// StartLocal ("2027-01-20T08:00") is the departure on the clock at the start, and wins over StartAt (departureOf).
+	StartLocal              string                `json:"start_local,omitempty"`
 	TZ                      string                `json:"tz"`
 	DriveMode               string                `json:"drive_mode,omitempty"`
 	HasAdapter              *bool                 `json:"has_adapter,omitempty"`
@@ -166,7 +170,7 @@ type tripPlanMultidayResponse struct {
 	Days      []tripPlanMultidayDay `json:"days"`
 	Total     tripmultiday.Totals   `json:"total"`
 	Simulated bool                  `json:"simulated,omitempty"`
-	// TZ is the zone the overnight "until" times were read in.
+	// TZ is the zone the overnight "until" times are read in where the night's place names none.
 	TZ string `json:"tz"`
 	// FromPosition is set when the plan started from the truck's position.
 	FromPosition *fromPosition `json:"from_position,omitempty"`
@@ -187,6 +191,8 @@ type tripPlanMultidayResponse struct {
 
 type tripPlanMultidayDay struct {
 	tripmultiday.Day
+	// StartTZ is the IANA zone where this day starts, for the day's departure time.
+	StartTZ string `json:"start_tz,omitempty"`
 	// EndTZ is the IANA zone where this day ends (an overnight can be in another zone than the start), for the day's arrival time.
 	EndTZ             string                    `json:"end_tz,omitempty"`
 	WeatherAdjustment *tripWeatherAdjustmentDTO `json:"weather_adjustment,omitempty"`
@@ -195,6 +201,70 @@ type tripPlanMultidayDay struct {
 	Costs            []tripadvice.CostEstimate `json:"costs,omitempty"`
 	// OvernightBackup is set on a night the plan charges on (design key whole_trip or hotel_backup); see addOvernightBackups.
 	OvernightBackup *overnightBackup `json:"overnight_backup,omitempty"`
+}
+
+// holdArrival keeps the end of a day the night and the next day start from at
+// the figure they were planned with: a corrected arrival above it (a tailwind)
+// would show more than the next day leaves with. Everything served for the day
+// is read off the adjustment, so it is held there, on a copy.
+func holdArrival(adj *tripWeatherAdjustmentDTO, soc float64) *tripWeatherAdjustmentDTO {
+	n := len(adj.AdjustedArrivalSoC)
+	if adj.stranded || n == 0 || adj.FinalArrivalSoC <= soc {
+		return adj
+	}
+	out := *adj
+	out.AdjustedArrivalSoC = slices.Clone(adj.AdjustedArrivalSoC)
+	out.AdjustedArrivalSoC[n-1], out.FinalArrivalSoC = soc, soc
+	out.BelowTarget = soc < out.TargetArrivalSoC
+	return &out
+}
+
+// endAtNotReached ends the trip with the first day the truck does not get
+// through: no night after it, no days after it, and totals of the days before.
+// The app has words for a trip cut short by failed_day.
+func endAtNotReached(resp *tripPlanMultidayResponse, asked int) {
+	k := slices.IndexFunc(resp.Days, func(d tripPlanMultidayDay) bool { return d.notReached() })
+	if k < 0 {
+		return
+	}
+	resp.Days = resp.Days[:k+1]
+	last := &resp.Days[k]
+	last.Overnight, last.OvernightBackup, last.Costs = nil, nil, nil
+	resp.Total = tripmultiday.Totals{}
+	for _, d := range resp.Days[:k] {
+		if d.Plan == nil || len(d.Plan.Routes) == 0 {
+			continue
+		}
+		rt := d.Plan.Routes[0]
+		resp.Total.DistanceMeters += rt.TotalDriveDistanceMeters
+		resp.Total.DriveDurationSec += rt.TotalDriveDurationSec
+		resp.Total.ChargingDurationSec += rt.TotalChargingDurationSec
+	}
+	resp.ErrorClass, resp.ErrorReason = "", ""
+	// failed_day is the one warning the shipped app shows for several days, so
+	// it is set on the last day too (there it names that day).
+	resp.FailedDay, resp.Error = last.Index, fmt.Sprintf("Day %d doesn't get there.", last.Index)
+	if k+1 < asked {
+		resp.FailedDay = last.Index + 1
+		resp.Error = fmt.Sprintf("Day %d doesn't get there, so the days after it are left out.", last.Index)
+	}
+}
+
+func (d tripPlanMultidayDay) notReached() bool {
+	return d.Plan != nil && len(d.Plan.Routes) > 0 && d.Plan.Routes[0].NotReached()
+}
+
+// MarshalJSON writes no arrival for a day the truck does not get through.
+func (d tripPlanMultidayDay) MarshalJSON() ([]byte, error) {
+	type plain tripPlanMultidayDay
+	if !d.notReached() {
+		return json.Marshal(plain(d))
+	}
+	return json.Marshal(struct {
+		plain
+		ArriveAt   *time.Time `json:"arrive_at"`
+		ArrivalSoC *float64   `json:"arrival_soc"`
+	}{plain: plain(d)})
 }
 
 // handleTripPlanMultiday wraps the tripmultiday orchestrator.
@@ -223,16 +293,11 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			badRequest(w, "at least one day required (use /api/trips/plan for a single day)")
 			return
 		}
-		var startAt time.Time
-		if req.StartAt != "" {
-			if startAt, err = time.Parse(time.RFC3339, req.StartAt); err != nil {
-				badRequest(w, "start_at must be an RFC 3339 time")
-				return
-			}
-		}
-		// "until" times are read in the client's zone (an IANA name, what the
-		// browser reports). A missing or unrecognised zone falls back to UTC
-		// rather than failing the plan; the response says which was used.
+		// "until" times are read on the clock of the place the night is spent at
+		// (dayInputs); where that names no zone, in the client's zone (an IANA
+		// name, what the browser reports). A missing or unrecognised client zone
+		// falls back to UTC rather than failing the plan; the response says which
+		// was used.
 		loc, tzUsed := time.UTC, "UTC"
 		if req.TZ != "" {
 			if l, err := time.LoadLocation(req.TZ); err == nil {
@@ -262,11 +327,20 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			if req.StartingSoC == nil {
 				rv.StartingSoC = clampSoC(pos.SoC)
 			}
-			// Planning from where the truck is leaves now: a past start is stale.
-			if startAt.Before(time.Now()) {
-				startAt = time.Time{}
-			}
 			fromPos = pos.echo()
+		}
+		startAt, msg := req.start(origin, planNow())
+		if msg != "" {
+			badRequest(w, msg)
+			return
+		}
+		if msg := req.daysWindowErr(startAt, planNow()); msg != "" {
+			badRequest(w, msg)
+			return
+		}
+		// Planning from where the truck is leaves now: a past start is stale.
+		if req.OriginFromVehicle && startAt.Before(planNow()) {
+			startAt = time.Time{}
 		}
 		pack := req.PackKWh
 		if pack <= 0 {
@@ -345,10 +419,10 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			adj   *tripWeatherAdjustmentDTO
 			costs []tripadvice.CostEstimate
 		}
-		extras := map[int]dayExtras{}
+		extras := map[*rivian.TripPlan]dayExtras{} // by plan: a day can be planned more than once, and not all are kept
 		mreq.AdjustArrival = func(ctx context.Context, day int, plan *rivian.TripPlan, startSoC float64, target *float64) (float64, bool) {
 			adj, costs := enr.enrich(ctx, plan, startSoC, target)
-			extras[day] = dayExtras{adj, costs}
+			extras[plan] = dayExtras{adj, costs}
 			if adj == nil {
 				return 0, false
 			}
@@ -365,7 +439,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				if err != nil {
 					return 0
 				}
-				return b.needPct(plan, extras[day].adj, noTesla) - 0.5 // it is judged in whole percents
+				return b.needPct(plan, extras[plan].adj, noTesla) - 0.5 // it is judged in whole percents
 			}
 		}
 
@@ -399,9 +473,10 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 		// climb and radar of each day, which read that line. One climb and one radar deadline for every day of the response, not one per day.
 		resp.Days = make([]tripPlanMultidayDay, 0, len(out.Days))
 		labelled := make([]*rivian.TripPlan, len(out.Days))
+		adjFor := make([]*tripWeatherAdjustmentDTO, len(out.Days))
 		for i, d := range out.Days {
-			day := tripPlanMultidayDay{Day: d, EndTZ: zonelookup.For(d.End.Latitude, d.End.Longitude)}
-			if ex, ok := extras[d.Index]; ok {
+			day := tripPlanMultidayDay{Day: d, StartTZ: zonelookup.For(d.Start.Latitude, d.Start.Longitude), EndTZ: zonelookup.For(d.End.Latitude, d.End.Longitude)}
+			if ex, ok := extras[d.Plan]; ok {
 				day.WeatherAdjustment, day.Costs = ex.adj, ex.costs
 			} else {
 				// The last day is not chained from, so it was not corrected on the way.
@@ -411,11 +486,16 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				}
 				day.WeatherAdjustment, day.Costs = enr.enrich(r.Context(), d.Plan, d.DepartureSoC, target)
 			}
+			adjFor[i] = day.WeatherAdjustment
+			if day.WeatherAdjustment != nil && day.WeatherAdjustment.stranded {
+				day.DestinationReached, day.ArrivalSoC = false, 0
+				day.Problem = fmt.Sprintf("With the weather and your truck's setup counted, the truck can't reach the end of day %d. Charge more before it, or add a stop.", d.Index)
+			}
 			var vias []rivian.ViaPoint
 			for _, v := range d.Vias {
 				vias = append(vias, rivian.ViaPoint{Lat: v.Latitude, Lon: v.Longitude, EntityID: v.EntityID})
 			}
-			labelled[i] = rivian.LabelStops(d.Plan, vias, d.Overnight != nil)
+			labelled[i] = nameStopZones(rivian.LabelStops(d.Plan, vias, d.Overnight != nil))
 			resp.Days = append(resp.Days, day)
 		}
 		for i, p := range withGeometryAll(r.Context(), labelled, routeOptsOf(req.RoutePreferences.toRivian())) {
@@ -433,7 +513,23 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			}
 		}
 		addOvernightBackups(r.Context(), find, resp.Days, noTesla)
-		if out.FailedDay > 0 {
+		// Last: the climb, the radar and the backups read the planner's own figures.
+		for i := range resp.Days {
+			day := &resp.Days[i]
+			if adj := adjFor[i]; adj != nil {
+				if day.Overnight != nil {
+					adj = holdArrival(adj, day.Day.ArrivalSoC)
+					day.WeatherAdjustment = adj
+				}
+				day.Day.Plan = correctedPlan(day.Day.Plan, adj)
+				day.Costs = enr.price(day.Day.Plan, day.Costs)
+				if rt := day.Day.Plan.Routes; len(rt) > 0 && rt[0].DestinationReached {
+					day.Day.ArrivalSoC = rt[0].ArrivalSoC
+				}
+			}
+		}
+		endAtNotReached(&resp, len(days))
+		if out.FailedDay > 0 && !slices.ContainsFunc(resp.Days, func(d tripPlanMultidayDay) bool { return d.notReached() }) {
 			resp.FailedDay, resp.Error = out.FailedDay, out.Error
 			if out.FailedErr != nil {
 				_, body := upstreamErrorBody(out.FailedErr)
@@ -474,7 +570,7 @@ func (req *tripPlanMultidayRequest) dayInputs() ([]tripmultiday.DayInput, error)
 					d := r.defaultKW
 					kw = &d
 				}
-				di.Overnight = &tripmultiday.Overnight{L2KW: kw, Until: o.Until, MaxSoCPct: o.MaxSoCPct, Name: o.Name, Hookup: o.Hookup, L2KWGiven: o.L2KW != nil}
+				di.Overnight = &tripmultiday.Overnight{L2KW: kw, Until: o.Until, MaxSoCPct: o.MaxSoCPct, Name: o.Name, Hookup: o.Hookup, L2KWGiven: o.L2KW != nil, Loc: zoneAt(di.End)}
 			}
 			out[i] = di
 		}
@@ -526,6 +622,36 @@ func plainPlanReason(err error) string {
 	return "the planner could not plan this day"
 }
 
+// start is when the trip leaves origin, with the 400 message when the request's time is not usable.
+func (req *tripPlanMultidayRequest) start(origin tripmultiday.Waypoint, now time.Time) (time.Time, string) {
+	field := "start_at "
+	if req.StartLocal != "" {
+		field = "start_local "
+	}
+	at, err := departureOf(req.StartLocal, req.StartAt, origin)
+	if err == nil && !at.IsZero() {
+		err = departureWindowErr(at, now)
+	}
+	if err != nil {
+		return time.Time{}, field + err.Error()
+	}
+	return at, ""
+}
+
+// daysWindowErr is the 400 message for a day that leaves too long after the trip does. Days are planned in one shifted time frame
+// (far_future.go): none can leave more than 30 days after the trip starts.
+func (req *tripPlanMultidayRequest) daysWindowErr(startAt, now time.Time) string {
+	if startAt.Before(now) {
+		startAt = now
+	}
+	for i, d := range req.Days {
+		if t, err := time.Parse(time.RFC3339, d.DepartAt); err == nil && t.After(startAt.Add(farFutureAfter)) {
+			return "day " + itoa(i+1) + ": depart_at must be within 30 days of the trip's start"
+		}
+	}
+	return ""
+}
+
 // validate checks the request's numbers and places before anything is planned:
 // coordinates in range, percentages in range, times inside the departure
 // window. A non-empty result is the 400 message, naming the day.
@@ -542,15 +668,6 @@ func (req *tripPlanMultidayRequest) validate(now time.Time) string {
 	if req.MaxOvernightSoCPct < 0 || req.MaxOvernightSoCPct > 100 || math.IsNaN(req.MaxOvernightSoCPct) {
 		return "max_overnight_soc_pct must be between 0 and 100"
 	}
-	if req.StartAt != "" {
-		t, err := time.Parse(time.RFC3339, req.StartAt)
-		if err != nil {
-			return "start_at must be an RFC 3339 time"
-		}
-		if err := departureWindowErr(t, now); err != nil {
-			return "start_at " + err.Error()
-		}
-	}
 	pt := func(what string, p tripPoint) string {
 		w := p.waypoint()
 		if !validLatLon(w.Latitude, w.Longitude) {
@@ -560,6 +677,16 @@ func (req *tripPlanMultidayRequest) validate(now time.Time) string {
 	}
 	if !req.OriginFromVehicle {
 		if m := pt("origin", req.Origin); m != "" {
+			return m
+		}
+	}
+	// Whose clock start_local is on is not known yet for a trip from the truck: the handler checks its times once it knows where that is.
+	if !req.OriginFromVehicle || req.StartLocal == "" {
+		startAt, m := req.start(req.Origin.waypoint(), now)
+		if m != "" {
+			return m
+		}
+		if m := req.daysWindowErr(startAt, now); m != "" {
 			return m
 		}
 	}
@@ -580,15 +707,6 @@ func (req *tripPlanMultidayRequest) validate(now time.Time) string {
 			if t, err := time.Parse(time.RFC3339, d.DepartAt); err == nil {
 				if err := departureWindowErr(t, now); err != nil {
 					return n + ": depart_at " + err.Error()
-				}
-				// Days are planned in one shifted time frame (far_future.go): a
-				// day cannot leave more than 30 days after the trip starts.
-				start := now
-				if st, err := time.Parse(time.RFC3339, req.StartAt); err == nil && st.After(now) {
-					start = st
-				}
-				if t.After(start.Add(farFutureAfter)) {
-					return n + ": depart_at must be within 30 days of the trip's start"
 				}
 			}
 		}

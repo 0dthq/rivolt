@@ -9,7 +9,7 @@ export type TripStop = SendTripStop & { planned?: true };
 
 export type TripToSend = Omit<SendTripBody, "send_id" | "stops"> & { stops: TripStop[] };
 
-type Place = { lat: number; lon: number; label: string };
+type Place = { lat: number; lon: number; label: string; place?: string };
 
 // What a plan was made from.
 export type PlannedTrip = {
@@ -28,6 +28,13 @@ export function rememberPlanned(routes: (TripRoute | undefined)[], trip: Planned
 }
 
 export const plannedTripOf = (route: TripRoute | undefined): PlannedTrip | undefined => (route ? plannedFrom.get(route) : undefined);
+
+// plannedEnds are the start and the end a plan on screen was made with; the form's only for a plan that has none. The form can hold other places
+// by now (picked, swapped), and a plan keeps its own until there is a new one.
+export function plannedEnds(route: TripRoute | undefined, form: { origin: Place | null; destination: Place | null }): { origin: Place | null; destination: Place | null } {
+  const places = plannedTripOf(route)?.places;
+  return places?.length ? { origin: places[0], destination: places[places.length - 1] } : form;
+}
 
 export const routesOfDays = (days: { plan?: { Routes?: TripRoute[] } }[]): (TripRoute | undefined)[] => days.map((d) => d.plan?.Routes?.[0]);
 

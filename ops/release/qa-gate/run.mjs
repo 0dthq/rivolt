@@ -136,7 +136,7 @@ async function bookSim(browser, stage) {
   const adminBase = (a["admin-base"] ?? base.replace("//preview.", "//admin-preview.")).replace(/\/$/, "");
   const token = accessToken();
   const { first, second } = await bookPair({ browser, adminBase, token, login: (pg, root) => signInForm(pg, root) });
-  stage("sim pair booked");
+  stage(first.status === 200 && second.status === 200 ? "sim pair booked" : "sim pair refused");
   return pairLines(first, second);
 }
 

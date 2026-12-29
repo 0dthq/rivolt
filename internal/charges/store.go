@@ -1195,6 +1195,37 @@ func (s *Store) GetByExternalID(ctx context.Context, externalID string) (*Charge
 	return &c, rows.Err()
 }
 
+// ReceiptPlace is where Rivian's receipt says a billed session was: its network, the charger's name and the city.
+type ReceiptPlace struct {
+	Vendor, Charger, City string
+}
+
+// ReceiptPlaces is the receipt place of each of this user's charges that has one, by external id. A receipt Rivian
+// marks as a home charger is left out. externalID "" asks for every charge.
+func (s *Store) ReceiptPlaces(ctx context.Context, externalID string) (map[string]ReceiptPlace, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT c.external_id, COALESCE(rr.vendor, ''), COALESCE(rr.charger_name, ''), COALESCE(rr.city, '')
+		FROM charges c
+		JOIN rivian_receipts rr ON rr.user_id = c.user_id AND rr.transaction_id = c.receipt_txn_id
+		WHERE c.user_id = $1 AND ($2 = '' OR c.external_id = $2) AND rr.is_home_charger IS NOT TRUE`, s.userID, externalID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]ReceiptPlace{}
+	for rows.Next() {
+		var id string
+		var p ReceiptPlace
+		if err := rows.Scan(&id, &p.Vendor, &p.Charger, &p.City); err != nil {
+			return nil, err
+		}
+		if p != (ReceiptPlace{}) {
+			out[id] = p
+		}
+	}
+	return out, rows.Err()
+}
+
 // NetworkToConfirm counts this user's auto-detected charges still open
 // for verification: toConfirm covers both open states, needsAttention
 // only 'needs_confirmation'.

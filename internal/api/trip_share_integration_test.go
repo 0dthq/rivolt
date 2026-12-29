@@ -38,7 +38,8 @@ func shareTestPlan(t *testing.T, lat, lon float64) json.RawMessage {
 		Geometry: maps.EncodePolyline6(line), GeometryPrecision: 6,
 		Waypoints: []rivian.PlannedWaypoint{
 			{WaypointType: "origin", Source: "origin", Latitude: lat, Longitude: lon, Name: "742 Evergreen Terrace", EntityID: "ent-origin", DepartureSoC: 90},
-			{WaypointType: "charger", Source: "planner", Name: "Public Charger", Latitude: mid[0], Longitude: mid[1], ArrivalSoC: 20, DepartureSoC: 70, ChargeDurationSec: 900},
+			{WaypointType: "charger", Source: "planner", Name: "Public Charger", Latitude: mid[0], Longitude: mid[1], ArrivalSoC: 20, DepartureSoC: 70, ChargeDurationSec: 900,
+				ArrivalTimeUTC: "2026-11-20T15:45:00Z", DepartureTimeUTC: "2026-11-20T16:00:00Z"},
 			{WaypointType: "destination", Source: "destination", Latitude: last[0], Longitude: last[1], Name: "1 Destination Way", EntityID: "ent-dest"},
 		},
 	}
@@ -142,9 +143,24 @@ func TestTripShareLifecycleOnRequestPool(t *testing.T) {
 		t.Fatalf("view: %d %s", pub.Code, pub.Body.String())
 	}
 	var got tripshare.Snapshot
-	if err := json.Unmarshal(pub.Body.Bytes(), &got); err != nil || got.Title != "Vegas" || len(got.Route.Segments) == 0 || got.DepartAt != "2026-11-20T15:00:00Z" {
+	if err := json.Unmarshal(pub.Body.Bytes(), &got); err != nil || got.Title != "Vegas" || len(got.Route.Segments) == 0 {
 		t.Fatalf("snapshot: %v %+v", err, got)
 	}
+	// No date of the drive in the answer: neither for this new link, nor for one as it was stored before that rule, with its departure.
+	noDate := func(which, body string) {
+		t.Helper()
+		if strings.Contains(body, "2026-11-20") || !strings.Contains(body, `"arrive":{"time":"08:45","zone":"MST","day":1}`) {
+			t.Fatalf("%s link: %s", which, body)
+		}
+	}
+	if !bytes.Contains(snap, []byte("2026-11-20T15:45:00Z")) {
+		t.Fatal("the stored copy holds no stop time: the check below proves nothing")
+	}
+	noDate("new", pub.Body.String())
+	if _, err := owner.ExecContext(ctx, `UPDATE trip_shares SET snapshot = snapshot || '{"depart_at":"2026-11-20T15:00:00Z"}'::jsonb WHERE id = $1`, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	noDate("old", view(created.Token).Body.String())
 	// The home pin is on the origin: nothing of the line may come within the home radius plus 3 km of it.
 	for _, seg := range got.Route.Segments {
 		for _, p := range maps.DecodePolyline6(seg) {

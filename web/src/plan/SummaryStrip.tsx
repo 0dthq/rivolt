@@ -1,6 +1,8 @@
 import { ArcGauge } from "../components/ArcGauge";
 import type { TripCostEstimate, TripPlan, TripRoute } from "../lib/api";
-import { formatDuration, formatWaypointTime } from "./format";
+import { arrivalMs, formatDuration } from "./format";
+import { firstLonger, notReached } from "./corrected";
+import { plainClock, type Clock } from "./zones";
 import { CostEstimateNote } from "./CostEstimateNote";
 import { estimateLabel, fmtRange, NO_PRICE_TEXT, partialText, spendView } from "../lib/planCost";
 import { Unit } from "./Unit";
@@ -20,6 +22,7 @@ export function SummaryStrip({
   origin,
   dest,
   timeShiftMs,
+  arriveClock = plainClock,
   stopCount,
   chargeMinutes,
   compact = false,
@@ -31,6 +34,8 @@ export function SummaryStrip({
   origin?: Waypoint;
   dest?: Waypoint;
   timeShiftMs: number;
+  // The clock at the destination (tripClocks); the viewer's own when the plan names none.
+  arriveClock?: Clock;
   stopCount: number;
   chargeMinutes: number;
   compact?: boolean;
@@ -47,16 +52,15 @@ export function SummaryStrip({
   // plan_v2 only (the provider is not there otherwise): an arrival under the person's target is tinted amber and said in the label.
   const reserve = useReservePct();
   // With the key on, a corrected arrival of 0 is a real 0 (the correction clamps there), not "unknown": the gauge says 0% and is under the target.
-  const known = split && adjustment ? true : arrSoCNext > 0;
+  const known = !notReached(route) && (split && adjustment ? true : arrSoCNext > 0);
   const low = known && reserve != null && arrSoCNext < reserve;
-  const arriveAt = (() => {
-    let t = formatWaypointTime(dest?.ArrivalTimeUTC, timeShiftMs, true);
-    if (!t && route.TotalTripDurationSec > 0) {
-      const originDep = origin?.DepartureTimeUTC ? new Date(origin.DepartureTimeUTC).getTime() : Date.now();
-      t = new Date(Math.round((originDep + route.TotalTripDurationSec * 1000 + timeShiftMs) / 60_000) * 60_000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    }
-    return t;
-  })();
+  const arriveMs = arrivalMs(route, origin, dest, timeShiftMs, true);
+  // On a corrected plan a longer charge makes the planner's times the earliest they could be, and a trip that stops short has none.
+  const stops = notReached(route);
+  const later = !stops && firstLonger(route) >= 0;
+  const arriveText = arriveMs == null ? "" : arriveClock(arriveMs);
+  const arriveAt = stops ? "Not reached" : arriveText;
+  const orMore = (word: string) => later && <span data-or-more className="block text-xs font-normal">{word}</span>;
   const parts = split ? timeSplit(route.TotalTripDurationSec, route.TotalChargingDurationSec, route.TotalDriveDurationSec) : null;
   // The result as a hero (cost, arrival arc, time) over the map and a route timeline.
   return (
@@ -72,7 +76,7 @@ export function SummaryStrip({
         {(shown) => (
           <span className={`font-semibold leading-none tabular-nums ${low && arrSoCNext >= 15 ? "text-amber-300" : "text-neutral-100"}`} data-under-reserve={low ? "" : undefined}>
             <span className="pt-hero">{known ? Math.round(shown) : "—"}</span>
-            <Unit>%</Unit>
+            {known && <Unit>%</Unit>}
           </span>
         )}
       </ArcGauge>
@@ -82,17 +86,19 @@ export function SummaryStrip({
           className="pt-hero tabular-nums text-neutral-100"
           title="Fast-charging stops on this route, at the price shown on each stop."
         >
-          {spend.kind === "range" ? (
+          {stops ? (
+            "—"
+          ) : spend.kind === "range" ? (
             // A range is longer than one number: a little smaller, so it stays on one line.
-            <span className={fmtRange(spend.low, spend.high, fmtCurrency).includes("–") ? "text-[0.72em]" : undefined}>{fmtRange(spend.low, spend.high, fmtCurrency)}</span>
+            <span className={fmtRange(spend.low, spend.high, fmtCurrency).includes("–") ? "text-[0.72em]" : undefined}>{fmtRange(spend.low, spend.high, fmtCurrency)}{orMore("or more")}</span>
           ) : spend.kind === "unpriced" ? (
             "—"
           ) : (
             "No fast charging"
           )}
         </p>
-        {spend.kind === "unpriced" && <p data-cost-note className="mt-1 text-[11px] text-neutral-500">{NO_PRICE_TEXT}</p>}
-        {spend.kind === "range" && (
+        {!stops && spend.kind === "unpriced" && <p data-cost-note className="mt-1 text-[11px] text-neutral-500">{NO_PRICE_TEXT}</p>}
+        {!stops && spend.kind === "range" && (
           spend.older ? (
             <CostEstimateNote className="mt-1 text-[11px] text-neutral-500" />
           ) : (
@@ -102,7 +108,7 @@ export function SummaryStrip({
             </p>
           )
         )}
-        {gasEquiv > 0.5 && (
+        {!stops && gasEquiv > 0.5 && (
           <p className="mt-1.5 flex flex-wrap gap-x-3 text-xs">
             {gasEquiv > 0.5 && (
               <span className="text-neutral-400" title={`Same distance in a ${cost?.gas_mpg?.toFixed(0) ?? "20"} MPG ICE at ${fmtCurrency(cost?.gas_price_per_gallon ?? 0)}/gal.`}>
@@ -115,18 +121,19 @@ export function SummaryStrip({
       <dl className="grid w-full grid-cols-1 gap-x-4 gap-y-3 border-t border-neutral-800 pt-3 text-sm min-[180px]:grid-cols-2 min-[360px]:col-span-2 sm:grid-cols-4">
         <div>
           <dt className="ui-label">Time</dt>
-          <dd className="pt-value tabular-nums min-[360px]:whitespace-nowrap text-neutral-100">{route.TotalTripDurationSec > 0 ? formatDuration(route.TotalTripDurationSec) : "—"}</dd>
-          {parts && (
+          <dd className="pt-value tabular-nums min-[360px]:whitespace-nowrap text-neutral-100">{!stops && route.TotalTripDurationSec > 0 ? <>{formatDuration(route.TotalTripDurationSec)}{orMore("or more")}</> : "—"}</dd>
+          {parts && !stops && (
             <dd data-time-split className="mt-0.5 text-[11px] leading-snug text-neutral-500">
               <span className="block">{parts.driving} driving</span>
-              <span className="block">{parts.charging} charging</span>
+              <span className="block">{parts.charging}{later ? " or more" : ""} charging</span>
               {parts.other && <span className="block" data-time-other>{parts.other} other</span>}
             </dd>
           )}
         </div>
         <div>
           <dt className="ui-label">Arrive</dt>
-          <dd className="pt-value tabular-nums min-[360px]:whitespace-nowrap text-neutral-100">{arriveAt || "—"}</dd>
+          {/* Beside three others a named zone can be wider than its column: there it goes under the time instead of into the distance. */}
+          <dd data-plan-arrive className="pt-value tabular-nums min-[360px]:max-sm:whitespace-nowrap text-neutral-100">{arriveAt || "—"}{!!arriveText && orMore("or later")}</dd>
         </div>
         <div>
           <dt className="ui-label">Distance</dt>

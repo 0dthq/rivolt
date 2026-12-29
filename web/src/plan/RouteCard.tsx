@@ -3,9 +3,14 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "re
 import { EDIT_EVENT, type EditEventDetail } from "./routeBar";
 import { StopCard } from "./StopCard";
 import { SummaryStrip } from "./SummaryStrip";
-import { formatDuration, formatWaypointTime } from "./format";
+import { arrivalMs, formatDuration, formatWaypointTime } from "./format";
+import { tripClocks, type TripZones } from "./zones";
+import { useZones } from "./useZones";
 import { CostEstimateNote } from "./CostEstimateNote";
 import { BottomSheet, type Snap } from "./BottomSheet";
+import { unreachableLine } from "./unreachable";
+import { lowestShort, lowPointPlace, WeatherAdjustmentChip } from "./WeatherAdjustmentChip";
+import { firstLonger, longerNote, notReached } from "./corrected";
 import { useSelectedStop } from "./selection";
 import { formatDistance, usePreferences } from "../lib/preferences";
 import { wholeDistance } from "./units";
@@ -65,6 +70,7 @@ export function RouteCard({
   chooser,
   dayLabel,
   startsAtOrigin,
+  zones,
   elevation,
   afterItinerary,
 }: {
@@ -79,6 +85,8 @@ export function RouteCard({
   dayLabel?: string;
   // False for a line that does not start at the trip's origin (a later day, a re-plan from the truck): the map then ignores "hide chargers near the start".
   startsAtOrigin?: boolean;
+  // The zones this route starts and ends in, as the plan names them.
+  zones?: TripZones;
   onAddStop?: StopAdder;
   onAddOvernight?: OvernightAdder;
   onPreviewStop?: StopPreviewer;
@@ -116,6 +124,8 @@ export function RouteCard({
   // The phone sheet's height, kept across re-renders and new plans (a re-plan does not drop the sheet back); the map follows it once it settles.
   const [sheetSnap, setSheetSnap] = useState<Snap>("peek");
   const [editingForm, setEditingForm] = useState(false);
+  // The open sheet shows each warning in full, so the peek drops its short line.
+  const sheetOpen = sheetSnap === "half" || sheetSnap === "full";
   const snapBeforeEdit = useRef<Snap>("peek");
   // Edit opens the form above the result: the sheet lowers to its handle so the whole form shows, and Done brings it back to where it was.
   useEffect(() => {
@@ -189,6 +199,13 @@ export function RouteCard({
       : Date.now();
     return userDep - rivianDep;
   })();
+  const arriveMs = arrivalMs(route, origin, dest, timeShiftMs, true);
+  // A stop's time is on the clock where the stop is. The plan names each stop's zone; one saved before it did is asked for by place. Only for a
+  // plan that names zones.
+  const stopPlaces = zones?.depart ? route.Waypoints.slice(1, -1).filter((w) => !w.Zone).map((w) => ({ lat: w.Latitude, lon: w.Longitude })) : [];
+  const zoneOf = useZones(stopPlaces);
+  const stopZone = (w: TripRoute["Waypoints"][number]) => (zones?.depart ? w.Zone || zoneOf({ lat: w.Latitude, lon: w.Longitude }) : undefined);
+  const clocks = tripClocks(zones, arriveMs, zones?.depart ? route.Waypoints.slice(1, -1).map(stopZone) : []);
   const fmtCurrency = (v: number) =>
     new Intl.NumberFormat(undefined, {
       style: "currency",
@@ -244,6 +261,8 @@ export function RouteCard({
     );
   };
   const label = routeLabel(index, allRoutes);
+  // A charge that takes longer than planned makes the time, the charging and the price the least they could be.
+  const orMore = firstLonger(route) >= 0 ? " or more" : "";
   // Title is JSX so the member price can render in green inline
   // without a verbal "with Membership" suffix - color carries the
   // meaning. Falls back to a single number when no savings exist.
@@ -255,7 +274,7 @@ export function RouteCard({
           · <span
             className="text-neutral-200 font-mono cursor-help"
             title="Fast-charging stops on this route, at the price shown on each stop."
-          >{fmtRange(spend.low, spend.high, fmtCurrency)}</span>
+          >{fmtRange(spend.low, spend.high, fmtCurrency)}{orMore}</span>
           {gasEquiv > 0.5 && (
             <>
               {" / "}
@@ -272,6 +291,8 @@ export function RouteCard({
       )}
     </span>
   );
+  // The correction is what stops this plan: say why and where, in place of the bare "unreachable".
+  const stoppedBy = unreachableLine(route, adjustment, destLabel);
   const hero = (
     <SummaryStrip
       route={route}
@@ -280,6 +301,7 @@ export function RouteCard({
       origin={origin}
       dest={dest}
       timeShiftMs={timeShiftMs}
+      arriveClock={clocks.arrive}
       stopCount={charging.length}
       chargeMinutes={totalChargeMin}
       compact={next || stacked}
@@ -322,11 +344,13 @@ export function RouteCard({
       stopCost={kind === "stop" && n != null ? stopBreakdown[n] : undefined}
       currency={cost?.currency || "USD"}
       timeShiftMs={timeShiftMs}
+      clock={kind === "end" ? clocks.arrive : kind === "start" ? clocks.depart : clocks.at(stopZone(route.Waypoints[idx]))}
       selected={selectedStop === idx}
       onSelect={() => toggleStop(idx)}
       ring={planV2 && kind === "stop" && n != null}
       hovered={hoverStop === idx}
       onHover={(on) => setHoverStop(on ? idx : null)}
+      later={firstLonger(route) >= 0 && idx > firstLonger(route)}
       correctedArrival={planV2 && kind === "end" ? adjustment?.final_arrival_soc : undefined}
       nodeColor={planV2 && (kind === "start" || kind === "end") ? endpointColor(kind, roundTrip) : undefined}
     />
@@ -353,6 +377,10 @@ export function RouteCard({
     route.TotalDriveDurationSec > 0 ? `${formatDuration(route.TotalDriveDurationSec)} driving` : null,
     route.TotalChargingDurationSec > 0 ? `${formatDuration(route.TotalChargingDurationSec)} charging` : null,
   ].filter((p): p is string => !!p).join(" · ");
+  // The low-charge warning sits in the sheet, and one line of it in the peek, where a phone shows it without a scroll.
+  const adjusted = adjustment && !stoppedBy ? ({ Routes: [route], weather_adjustment: adjustment } as TripPlan) : null;
+  const low = adjusted ? lowestShort(adjusted) : null;
+  const lowLine = adjusted && low ? `Only ${low.charge.toFixed(0)}% ${low.i === route.Waypoints.length - 1 ? "on arrival" : `at ${lowPointPlace(adjusted, low.i)}`}` : "";
   const elevationChart = profile ? (
     <ElevationChart
       profile={profile}
@@ -379,7 +407,9 @@ export function RouteCard({
               {/* One line each, cut short, on a phone at its usual text size; narrower than 360 CSS px (Safari's aA at 200 % and up) two lines
                   each, so the peek (which grows to fit, up to its cap) still ends in a whole line. The full figures are in the sheet. */}
               <h2 className="max-[360px]:line-clamp-2 text-base font-semibold text-neutral-100 [overflow-wrap:anywhere] min-[360px]:truncate">{sheetTitle}</h2>
-              {(sheetLine || !route.DestinationReached) && (
+              {!sheetOpen && stoppedBy && <p data-weather-unreachable className="text-sm font-medium text-rose-300">{stoppedBy}</p>}
+              {!sheetOpen && lowLine && <p data-low-point-line className="truncate text-sm font-medium text-amber-400">{lowLine}</p>}
+              {!stoppedBy && (sheetLine || !route.DestinationReached) && (
                 <p className="max-[360px]:line-clamp-2 text-sm text-neutral-400 [overflow-wrap:anywhere] min-[360px]:truncate">
                   {sheetLine}
                   {!route.DestinationReached && <span className="text-amber-400">{sheetLine ? " · " : ""}destination unreachable</span>}
@@ -390,7 +420,13 @@ export function RouteCard({
         >
             <section data-plan-area="summary" aria-label="Trip summary">
               {chooser}
-              {!route.DestinationReached && (
+              {adjusted && low && (
+                <div className="mb-3">
+                  <WeatherAdjustmentChip plan={adjusted} destLabel={toName} />
+                </div>
+              )}
+              {stoppedBy && <p role="alert" data-weather-unreachable className="mb-3 text-sm font-medium text-rose-300">{stoppedBy}</p>}
+              {!stoppedBy && !route.DestinationReached && (
                 <p className="mb-3 text-sm text-amber-400">
                   Destination unreachable
                   {route.BatteryEmptyToDestMeters > 0 && <> — battery empty {formatDistance(route.BatteryEmptyToDestMeters / 1000, distanceUnit, { fine: true })} short</>}
@@ -432,6 +468,8 @@ export function RouteCard({
               onHoverStop={setHoverStop}
               onSelectStop={(idx) => setSelectedStop(idx)}
               departureAt={departureAt}
+              departZone={zones?.depart}
+              arriveZone={zones?.arrive}
               dayLabel={dayLabel}
               planV2={planV2}
               startsAtOrigin={startsAtOrigin}
@@ -508,6 +546,8 @@ export function RouteCard({
             onHoverStop={setHoverStop}
             onSelectStop={(idx) => setSelectedStop(idx)}
             departureAt={departureAt}
+            departZone={zones?.depart}
+            arriveZone={zones?.arrive}
             dayLabel={dayLabel}
             planV2={planV2}
               startsAtOrigin={startsAtOrigin}
@@ -529,25 +569,16 @@ export function RouteCard({
         <Stat
           label="Total time"
           value={route.TotalTripDurationSec > 0
-            ? formatDuration(route.TotalTripDurationSec)
+            ? `${formatDuration(route.TotalTripDurationSec)}${orMore}`
             : "—"}
         />
         <Stat
           label="Arrival"
           value={
             (() => {
-              // Prefer Rivian's per-waypoint arrival time when present.
-              // Fall back to (departure + totalTripDurationSec) so the
-              // stat always reads something useful — Rivian sometimes
-              // omits arrivalTimeUTC on the destination waypoint.
-              let t = formatWaypointTime(dest?.ArrivalTimeUTC, timeShiftMs);
-              if (!t && route.TotalTripDurationSec > 0) {
-                const originDep = origin?.DepartureTimeUTC
-                  ? new Date(origin.DepartureTimeUTC).getTime()
-                  : Date.now();
-                const arriveMs = originDep + route.TotalTripDurationSec * 1000 + timeShiftMs;
-                t = new Date(arriveMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-              }
+              if (notReached(route)) return "Not reached";
+              const at = arriveMs == null ? "" : clocks.arrive(arriveMs);
+              const t = at && firstLonger(route) >= 0 ? `${at} or later` : at;
               // Prefer the corrected arrival SoC when the
               // adjustment pipeline ran (weather and/or profile);
               // it's the realistic number the user will actually
@@ -563,7 +594,7 @@ export function RouteCard({
           label="Charging"
           value={
             charging.length > 0
-              ? `${charging.length} stop${charging.length === 1 ? "" : "s"} · ${totalChargeMin} min`
+              ? `${charging.length} stop${charging.length === 1 ? "" : "s"}${notReached(route) ? "" : ` · ${totalChargeMin} min${orMore}`}`
               : "0 stops"
           }
         />
@@ -598,8 +629,8 @@ export function RouteCard({
                   {haveDistances && distanceCell(originIdx)}
                   <td className="px-2 py-2">—</td>
                   <td className="px-2 py-2 font-mono text-neutral-100">
-                    {formatWaypointTime(origin.DepartureTimeUTC, timeShiftMs) && (
-                      <div className="text-xs text-neutral-500">{formatWaypointTime(origin.DepartureTimeUTC, timeShiftMs)}</div>
+                    {formatWaypointTime(origin.DepartureTimeUTC, timeShiftMs, false, clocks.depart) && (
+                      <div className="text-xs text-neutral-500">{formatWaypointTime(origin.DepartureTimeUTC, timeShiftMs, false, clocks.depart)}</div>
                     )}
                     {origin.DepartureSoC > 0 ? `${origin.DepartureSoC.toFixed(0)}%` : "—"}
                   </td>
@@ -623,18 +654,18 @@ export function RouteCard({
                     <td className="px-2 py-2">{w.Name || `(${w.Latitude.toFixed(3)}, ${w.Longitude.toFixed(3)})`}</td>
                     {haveDistances && distanceCell(wpIdx)}
                     <td className="px-2 py-2 font-mono">
-                      {formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs) && (
-                        <div className="text-xs text-neutral-500">{formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs)}</div>
+                      {formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, false, clocks.at(stopZone(w))) && (
+                        <div className="text-xs text-neutral-500">{formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, false, clocks.at(stopZone(w)))}</div>
                       )}
-                      {w.ArrivalSoC.toFixed(0)}%
+                      {w.NotReached ? "Not reached" : `${w.ArrivalSoC.toFixed(0)}%`}
                     </td>
                     <td className="px-2 py-2 font-mono">
-                      {formatWaypointTime(w.DepartureTimeUTC, timeShiftMs) && (
-                        <div className="text-xs text-neutral-500">{formatWaypointTime(w.DepartureTimeUTC, timeShiftMs)}</div>
+                      {formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, false, clocks.at(stopZone(w))) && (
+                        <div className="text-xs text-neutral-500">{formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, false, clocks.at(stopZone(w)))}</div>
                       )}
-                      {w.DepartureSoC.toFixed(0)}%
+                      {w.NotReached ? "—" : `${w.DepartureSoC.toFixed(0)}%`}
                     </td>
-                    <td className="px-2 py-2 font-mono">{Math.round(w.ChargeDurationSec / 60)} min</td>
+                    <td className="px-2 py-2 font-mono">{w.NotReached ? "—" : `${Math.round(w.ChargeDurationSec / 60)} min`}{w.ChargeLonger ? `, ${longerNote(w.ChargeLonger)}` : ""}</td>
                     <td className="px-2 py-2 font-mono">{w.MaxPowerKW > 0 ? w.MaxPowerKW.toFixed(0) : "—"}</td>
                     {stopBreakdown.length > 0 && (
                       <td className="px-2 py-2 font-mono text-right">
@@ -659,17 +690,17 @@ export function RouteCard({
                   <td className="px-2 py-2">{destLabel || dest.Name || "Destination"}</td>
                   {haveDistances && distanceCell(destIdx)}
                   <td className="px-2 py-2 font-mono text-neutral-100">
-                    {formatWaypointTime(dest.ArrivalTimeUTC, timeShiftMs) && (
-                      <div className="text-xs text-neutral-500">{formatWaypointTime(dest.ArrivalTimeUTC, timeShiftMs)}</div>
+                    {formatWaypointTime(dest.ArrivalTimeUTC, timeShiftMs, false, clocks.arrive) && (
+                      <div className="text-xs text-neutral-500">{formatWaypointTime(dest.ArrivalTimeUTC, timeShiftMs, false, clocks.arrive)}</div>
                     )}
-                    {dest.ArrivalSoC > 0 ? `${dest.ArrivalSoC.toFixed(0)}%` : "—"}
+                    {dest.NotReached ? "Not reached" : dest.ArrivalSoC > 0 ? `${dest.ArrivalSoC.toFixed(0)}%` : "—"}
                   </td>
                   <td className="px-2 py-2">—</td>
                   <td className="px-2 py-2">—</td>
                   <td className="px-2 py-2">—</td>
                   {stopBreakdown.length > 0 && (
                     <td className="px-2 py-2 font-mono text-right text-neutral-200">
-                      {spend.kind === "range" ? fmtRange(spend.low, spend.high, fmtCurrency) : "—"}
+                      {spend.kind === "range" ? `${fmtRange(spend.low, spend.high, fmtCurrency)}${orMore}` : "—"}
                     </td>
                   )}
                   <td className="px-2 py-2"></td>
