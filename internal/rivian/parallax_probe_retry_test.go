@@ -341,6 +341,12 @@ func runAccessProbe(t *testing.T, features string) (*StateMonitor, func(), *atom
 			_, _ = io.WriteString(w, features)
 			return
 		}
+		// The start's REST seed read must not succeed: a successful read ends a refusal and resets the FORBIDDEN counts (restState), so one
+		// that answered while a test was feeding endings to the tracker would undo them.
+		if strings.Contains(string(body), `"operationName":"GetVehicleState"`) {
+			_, _ = io.WriteString(w, `{"errors":[{"message":"boom"}]}`)
+			return
+		}
 		_, _ = io.WriteString(w, `{"data":{}}`)
 	}))
 	t.Cleanup(srv.Close)
