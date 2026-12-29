@@ -76,6 +76,17 @@ input[type="number"] {
   appearance: textfield;
 }
 
+/* iPhone Safari zooms the page in when a field under 16 px gets the focus, and leaves it zoomed. So on a touch screen every text field,
+   dropdown and text area is 16 px, or more if the reader's own text size is larger. !important, because the page styles set their own
+   smaller sizes; with a mouse those stay. */
+@media (pointer: coarse) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='file']),
+  select,
+  textarea {
+    font-size: max(16px, 1rem) !important;
+  }
+}
+
 /*
   Light theme (the app shell and the public pages; see lib/theme.ts). The app
   is authored dark. Neutrals are mirrored (100<->900, ...) so surfaces

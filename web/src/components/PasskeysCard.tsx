@@ -117,7 +117,7 @@ export function PasskeysCard() {
                         maxLength={60}
                         value={renaming.label}
                         onChange={(e) => setRenaming({ id: p.id, label: e.target.value })}
-                        className="rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-sm text-neutral-100"
+                        className="min-w-0 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-sm text-neutral-100"
                       />
                       <button type="submit" disabled={busy} className="rounded-md bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-600 disabled:opacity-50">
                         Save

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -146,7 +147,7 @@ func TestServiceReadLogsCountsOnly(t *testing.T) {
 	if len(lines) != 1 {
 		t.Fatalf("%d lines, want 1: %v", len(lines), lines)
 	}
-	want := `msg="service tracker: read" requests="got=2 shown=1 closed=1 not_visible=0" visits="got=5 shown=2 cancelled=0 not_visible=1 other_vehicle=2" warranty=2 maintenance=1`
+	want := `msg="service tracker: read" role=none requests="got=2 shown=1 closed=1 not_visible=0" visits="got=5 shown=2 cancelled=0 not_visible=1 other_vehicle=2" warranty=2 maintenance=1`
 	if !strings.HasSuffix(lines[0], want) {
 		t.Errorf("line %q, want it to end %q", lines[0], want)
 	}
@@ -158,5 +159,70 @@ func TestServiceReadLogsCountsOnly(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "requests=refused ") {
 		t.Errorf("a part without an answer: %s", logs.String())
+	}
+}
+
+// The account's email goes to the page and to a session that has none, never to the log; its role on the truck is logged as a fixed word.
+func TestServiceAccountEmailAndRole(t *testing.T) {
+	logs := &bytes.Buffer{}
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	g := newServiceGateway(t, map[string]string{opServiceAccount: `{"data":{"currentUser":{"id":"acct-1","email":"driver@example.com",
+		"vehicles":[{"id":"v-1","vin":"VIN1","roles":["driver"]},{"id":"v-2","vin":"VIN2","roles":["primary-owner"]}]}}}`})
+	c := g.client()
+	got, err := c.ServiceInfo(context.Background(), "v-1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.AccountEmail != "driver@example.com" || c.Email() != "driver@example.com" {
+		t.Errorf("email %q, session %q", got.AccountEmail, c.Email())
+	}
+	if !strings.Contains(logs.String(), "role=driver ") || strings.Contains(logs.String(), "example.com") {
+		t.Errorf("log %s", logs)
+	}
+
+	c.Restore(Session{Email: "signed-in@example.com", UserSessionToken: "tok"})
+	if _, err := c.ServiceInfo(context.Background(), "v-1", true); err != nil {
+		t.Fatal(err)
+	}
+	if c.Email() != "signed-in@example.com" {
+		t.Errorf("the sign-in's email was replaced by %q", c.Email())
+	}
+}
+
+// Refused newer fields cost one more call, and the page is read as before.
+func TestServiceAccountFallsBackWithoutNewFields(t *testing.T) {
+	g := newServiceGateway(t, nil)
+	answer := g.answers[opServiceAccount]
+	g.status[opServiceAccount], g.answers[opServiceAccount] = http.StatusBadRequest, `{"errors":[{"message":"no such field","extensions":{"code":"GRAPHQL_VALIDATION_FAILED"}}]}`
+	asked := 0
+	g.onCall = func(op string) {
+		if op != opServiceAccount {
+			return
+		}
+		if asked++; asked == 2 {
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			g.status[op], g.answers[op] = 0, answer
+		}
+	}
+	got, err := g.client().ServiceInfo(context.Background(), "v-1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asked != 2 || got.VisitsState != ServiceOK || got.WarrantyState != ServiceOK || got.AccountEmail != "" {
+		t.Errorf("%d account reads, %+v", asked, got)
+	}
+}
+
+func TestRoleWord(t *testing.T) {
+	for want, roles := range map[string][]permissiveString{
+		"none": nil, "other": {"someone@example.com"}, "primary-owner": {"driver", "primary-owner"}, "driver": {"x", "driver"},
+	} {
+		if got := roleWord(roles); got != want {
+			t.Errorf("%v: %q, want %q", roles, got, want)
+		}
 	}
 }
