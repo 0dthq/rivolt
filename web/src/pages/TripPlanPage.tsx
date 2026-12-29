@@ -549,11 +549,13 @@ export default function TripPlanPage() {
 
       {multiday && (
         <div data-plan-wide data-plan-beside={inDemo() ? "" : undefined} className="space-y-3">
-          {multidaySnapshot && activeTripId && !inDemo() && !ownedQuery.isLoading && (
+          {multidaySnapshot && activeTripId && !inDemo() && (
             <ReplanFromHere
               key={opened}
               tripId={activeTripId}
               vehicleID={vehicle?.rivian_vehicle_id}
+              trucks={ownedQuery.data ? "ready" : ownedQuery.isFetching ? "loading" : "failed"}
+              onRetryTrucks={() => void ownedQuery.refetch()}
               opened={opened}
               days={multidaySnapshot.response.days}
               base={replanBase}

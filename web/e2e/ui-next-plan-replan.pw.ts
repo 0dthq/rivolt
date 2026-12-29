@@ -287,6 +287,23 @@ test("no recent reading: the button is off with the reason, and a refusal shows 
   await ctx2.close();
 });
 
+test("the truck list slow, then failing: the panel says so, and Try again brings the re-plan back", async ({ page }) => {
+  await stubApi(page);
+  await open(page, { state: "active", current_day: 1, phase: "driving", position: POSITION });
+  let up = false;
+  await page.route("**/api/vehicles/owned", (r) => (up ? r.fallback() : r.fulfill({ status: 500, json: { error: "down" } })));
+  await page.reload();
+  await page.getByRole("tab", { name: "Saved" }).click();
+  await page.getByRole("button", { name: /Chicago to Denver/ }).click();
+  const panel = page.locator("[data-replan]");
+  await expect(panel.getByRole("status")).toHaveText("Loading your truck…");
+  await expect(panel.getByRole("button", { name: "Re-plan from here" })).toBeDisabled();
+  await expect(panel.getByRole("alert")).toContainText("Your trucks couldn't be loaded", { timeout: 20_000 }); // after the page's own retries
+  up = true;
+  await panel.getByRole("button", { name: "Try again" }).click();
+  await expect(panel.getByRole("button", { name: "Re-plan from here" })).toBeEnabled();
+});
+
 test("a trip that is not under way has no re-plan", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   const page = await ctx.newPage();

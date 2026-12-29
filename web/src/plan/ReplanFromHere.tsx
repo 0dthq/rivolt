@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend, type FromPosition, type TripPlanMultidayDay, type TripPlanMultidayRequest, type TripPlanMultidayResponse } from "../lib/api";
 import { inDemo } from "../lib/demo";
 import { NoTruckError, orNoTruck } from "./noTruck";
@@ -33,6 +33,8 @@ export type ReplanAnswer = {
 export function ReplanFromHere({
   tripId,
   vehicleID,
+  trucks = "ready",
+  onRetryTrucks,
   opened,
   days,
   base,
@@ -41,6 +43,9 @@ export function ReplanFromHere({
   tripId: string;
   // The truck the planner is on: where it is, and what `base` plans for.
   vehicleID?: string;
+  // The list that truck comes from. Until it is here nothing can be planned: the server would take any truck of the person's.
+  trucks?: "ready" | "loading" | "failed";
+  onRetryTrucks?: () => void;
   opened: number;
   days: TripPlanMultidayDay[];
   // The request the trip was planned with, or one rebuilt from the form for an older save.
@@ -56,16 +61,19 @@ export function ReplanFromHere({
     queryFn: () => backend.savedTripActive(tripId, vehicleID),
     enabled: !inDemo(),
     retry: 0,
+    placeholderData: keepPreviousData, // the panel stays while it is asked again for the picked truck
     staleTime: 30_000,
     // Cheap and read-only; refetches only while the page is visible.
     refetchInterval: 60_000,
   });
   const a = active.data;
+  // What is here may be another truck's place and charge: nothing is offered on it.
+  const waiting = trucks !== "ready" || active.isPlaceholderData;
   const prepared = a && a.kind === "multiday" && a.state === "active" ? (() => {
     const b = base();
     return b ? replanRequest(b, a) : null;
   })() : null;
-  const backup = backupOn && prepared && a ? (() => {
+  const backup = backupOn && prepared && a && !waiting ? (() => {
     const b = base();
     return b ? backupRequest(b, days, a) : null;
   })() : null;
@@ -88,7 +96,7 @@ export function ReplanFromHere({
   const shown = run.isPending ? run.variables.backup : backup;
   if (!a || a.kind !== "multiday" || a.state !== "active" || !a.current_day || !prepared) return null;
   const night = a.phase === "overnight" && !!a.next_day;
-  const noPosition = !a.position;
+  const noPosition = !waiting && !a.position;
   const err = run.error ? planErrorCopy(run.error) : null;
   return (
     <section data-replan className="rounded-lg border border-emerald-900/50 bg-emerald-950/20 p-3 text-sm" aria-label="Re-plan from here">
@@ -111,7 +119,7 @@ export function ReplanFromHere({
             )}
             <button
               type="button"
-              disabled={noPosition}
+              disabled={waiting || noPosition}
               onClick={() => setConfirming("here")}
               className="rounded-md border border-emerald-700/50 bg-emerald-900/30 px-3 py-1.5 text-xs text-emerald-300 hover:bg-emerald-900/50 disabled:opacity-50"
             >
@@ -120,6 +128,14 @@ export function ReplanFromHere({
           </div>
         )}
       </div>
+      {waiting && (trucks === "failed" ? (
+        <p role="alert" className="mt-2 text-xs text-rose-300">
+          Your trucks couldn&apos;t be loaded, so Rivolt can&apos;t re-plan from here.{" "}
+          <button type="button" onClick={onRetryTrucks} className="underline underline-offset-2">Try again</button>
+        </p>
+      ) : (
+        <p role="status" className="mt-2 text-xs text-neutral-400">Loading your truck…</p>
+      ))}
       {noPosition && (
         <p className="mt-2 text-xs text-neutral-400">
           <span className="font-medium text-neutral-300">{NO_POSITION_TITLE}</span> {NO_POSITION_DETAIL}
