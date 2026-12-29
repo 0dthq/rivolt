@@ -3,7 +3,7 @@
 // and driving and charging were each seen; the last lines say what is missing.
 //   node ops/release/qa-gate/pair.mjs --out DIR [--wait-slot MINUTES] [run.mjs options, passed on to every part; --validated, --rc and --wait-version to the full run only]
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FAIL } from "./lib.mjs";
@@ -20,13 +20,19 @@ export function pairTimes(lines) {
 // When each part looks: the truck shows driving a minute into the drive, charging 100 s into the charge, and is parked again 80 s after it.
 export const lookAt = ({ drive, charge }) => ({ drive: drive[0] + 60e3, charge: charge[0] + 100e3, after: charge[1] + 80e3 });
 
-// The next free slot a refusal names ("next bookable at HH:MMZ"), as the first such time after now; null when it names none.
+// When to try a refused booking again, or null when the refusal gives no time: the free slot it names ("next bookable at HH:MMZ", cut to the minute, so
+// the minute after it), else the end of the run under way. A time that has just passed is due now; one more than 12 h back is tomorrow's.
 export function nextSlot(lines, now) {
-  const m = lines.filter((l) => l.status === FAIL).map((l) => /next bookable at (\d\d):(\d\d)Z/.exec(l.detail ?? "")).find(Boolean);
-  if (!m) return null;
-  const t = new Date(now); t.setUTCHours(+m[1], +m[2], 40, 0);
-  if (t.getTime() < now - 60e3) t.setUTCDate(t.getUTCDate() + 1);
-  return t.getTime();
+  const said = lines.filter((l) => l.status === FAIL).map((l) => l.detail ?? "");
+  const m = said.map((d) => /next bookable at (\d\d):(\d\d)Z/.exec(d)).find(Boolean);
+  if (m) {
+    const t = new Date(now); t.setUTCHours(+m[1], +m[2] + 1, 5, 0);
+    if (t.getTime() < now - 12 * 3600e3) t.setUTCDate(t.getUTCDate() + 1);
+    if (t.getTime() > now + 12 * 3600e3) t.setUTCDate(t.getUTCDate() - 1);
+    return t.getTime();
+  }
+  const end = said.map((d) => Date.parse(/; under way: \S+ \S+ to (\S+)$/.exec(d)?.[1] ?? "")).find(Number.isFinite);
+  return end === undefined ? null : end + 5e3;
 }
 
 // What keeps a set of parts from counting: every FAIL, a part that ended badly or wrote nothing, and a state its part did not see.
@@ -42,7 +48,30 @@ export function problems(parts) {
     if (parts[name]?.lines?.length && find(parts[name].lines, `now/state:${state}`)?.status !== "PASS") out.push(`${name}: ${state} not seen`);
   }
   for (const name of ["full", "drive", "charge", "after"]) if (!parts[name]) out.push(`${name}: not run`);
+  const versions = [...new Set(Object.values(parts).filter((p) => p.lines?.length).map((p) => p.version ?? "unknown"))];
+  if (versions.length > 1) out.push(`parts ran on different versions: ${versions.join(", ")}`);
   return out;
+}
+
+// The four parts in order. A refused try keeps what else failed in it, under its own name, so a clean retry can't hide it.
+export async function runPair({ run, until, now = Date.now, slotMin = 45, log = console.log }) {
+  const hm = (t) => new Date(t).toISOString().slice(11, 19) + "Z", parts = {};
+  for (let tries = 1; ; tries++) {
+    const full = run("full", tries === 1 ? "full" : `full-${tries}`), lines = full.lines ?? [];
+    const slot = pairTimes(lines) ? null : nextSlot(lines, now());
+    const wait = slot && tries < 3 && slot - now() <= slotMin * 60e3;
+    if (!wait) { parts.full = full; if (slot) log(`PAIR  booking refused; the next free slot is ${hm(slot)}`); break; }
+    const others = lines.filter((l) => l.status !== FAIL || !l.id.startsWith("sim:"));
+    if (others.some((l) => l.status === FAIL)) parts[`full, try ${tries}`] = { ...full, lines: others };
+    log(`PAIR  booking refused; waiting for the next free slot, ${hm(slot)}`);
+    await until(slot);
+  }
+  const times = pairTimes(parts.full.lines ?? []);
+  if (times) for (const [name, t] of Object.entries(lookAt(times))) { await until(t); log(`PAIR  ${name} at ${hm(now())}`); parts[name] = run(name, name); }
+  const bad = problems(parts);
+  for (const b of bad) log(`PAIR  ${b}`);
+  log(bad.length ? `PAIR  does not count: ${bad.length} open` : "PAIR  PASS: no FAIL in any part, driving and charging seen");
+  return bad.length ? 1 : 0;
 }
 
 async function main(argv) {
@@ -50,31 +79,16 @@ async function main(argv) {
   const out = take("--out"), slotMin = Number(take("--wait-slot") ?? 45);
   if (!out || !Number.isFinite(slotMin)) { console.error("usage: pair.mjs --out DIR [--wait-slot MINUTES] [run.mjs options]"); return 2; }
   const full = ["--validated", "--rc", "--wait-version"].flatMap((f) => { const v = take(f); return v === undefined ? [] : [f, v]; });
-  const run = (name, extra = []) => {
-    const dir = join(resolve(out), name), t0 = Date.now();
-    const exit = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), "run.mjs"), "--out", dir, ...argv, ...extra], { stdio: "inherit" }).status;
+  const rest = argv.filter((x) => x !== "--sim"); // only the full run books
+  const run = (name, folder) => {
+    const dir = join(resolve(out), folder), t0 = Date.now();
+    const exit = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), "run.mjs"), "--out", dir, ...rest, ...(name === "full" ? [...full, "--sim"] : [])], { stdio: "inherit", timeout: 20 * 60e3 }).status;
     // Only this run's result counts, not one an earlier run left in the same folder.
-    let lines = [];
-    try { const r = JSON.parse(readFileSync(join(dir, "results.json"), "utf8")); if (Date.parse(r.meta.at) >= t0) lines = r.lines; } catch { /* no result: problems() says so */ }
-    return { exit, lines };
+    try { const r = JSON.parse(readFileSync(join(dir, "results.json"), "utf8")); if (Date.parse(r.meta.at) >= t0) return { exit, lines: r.lines, version: r.meta.version }; } catch { /* no result: problems() says so */ }
+    return { exit, lines: [] };
   };
-  const until = (t) => new Promise((ok) => setTimeout(ok, Math.max(0, t - Date.now())));
-  const hm = (t) => new Date(t).toISOString().slice(11, 19) + "Z";
-  const parts = {};
-  for (let tries = 1; ; tries++) {
-    parts.full = run("full", [...full, "--sim"]);
-    const slot = pairTimes(parts.full.lines) ? null : nextSlot(parts.full.lines, Date.now());
-    if (!slot) break;
-    if (tries === 3 || slot - Date.now() > slotMin * 60e3) { console.log(`PAIR  booking refused; the next free slot is ${hm(slot)}`); break; }
-    console.log(`PAIR  booking refused; waiting for the next free slot, ${hm(slot)}`);
-    await until(slot);
-  }
-  const times = pairTimes(parts.full.lines);
-  if (times) for (const [name, t] of Object.entries(lookAt(times))) { await until(t); console.log(`PAIR  ${name} at ${hm(Date.now())}`); parts[name] = run(name); }
-  const bad = problems(parts);
-  for (const b of bad) console.log(`PAIR  ${b}`);
-  console.log(bad.length ? `PAIR  does not count: ${bad.length} open` : "PAIR  PASS: no FAIL in any part, driving and charging seen");
-  return bad.length ? 1 : 0;
+  return runPair({ run, slotMin, until: (t) => new Promise((ok) => setTimeout(ok, Math.max(0, t - Date.now()))) });
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(await main(process.argv.slice(2)));
+// Both sides resolved: started through a linked folder (/tmp on a Mac) the plain paths differ, and nothing would run.
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) process.exit(await main(process.argv.slice(2)));
