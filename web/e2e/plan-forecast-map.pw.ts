@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
 
 // The planner map's forecast radar (design key plan_forecast_map). Pro with the key on: the Radar button draws NOAA RRFS for an hour of the trip, with
@@ -27,7 +27,7 @@ const H0 = Date.parse("2026-12-01T16:00:00Z") / 1000;
 const HOURS = { cycle: "2026120112", credit: "NOAA RRFS", bounds: [-125, 21, -66, 53], hours: [0, 1, 2].map((fh) => ({ fh, valid_unix: H0 + fh * 3600 })), horizon_unix: H0 + 2 * 3600 };
 const ME = { user_id: "u-sample", username: "sample@example.com", role: "user", onboarding_completed: true, billing_enabled: true, history_days: null, plan_trial_ends: null, plan_cancels_at: null, plan_grace_ends: null, plan_ended_at: null, plan_ended_source: null };
 
-type Opts = { keys?: string[]; hours?: { status: number; body?: unknown }; view?: { width: number; height: number }; scheme?: "light" | "dark"; untimed?: boolean; flaky?: boolean };
+type Opts = { keys?: string[]; hours?: { status: number; body?: unknown }; view?: { width: number; height: number }; scheme?: "light" | "dark"; untimed?: boolean; flaky?: boolean; ai?: boolean };
 async function open(page: Page, o: Opts = {}) {
   const keys = o.keys ?? ["plan_forecast_map"];
   const tiles: string[] = [];
@@ -37,6 +37,7 @@ async function open(page: Page, o: Opts = {}) {
   await page.route("**/api/config", (r) =>
     r.fulfill(j({
       features: { trip_planner_enabled: true, landing_enabled: false, demo_enabled: false, signup_enabled: true, design_preview: keys },
+      ...(o.ai ? { ai: { enabled: true } } : {}),
       tiles: { url: "/api/maps/tiles/us.pmtiles", chargers_url: "/api/maps/tiles/chargers.pmtiles", glyphs_url: "/api/maps/glyphs/{fontstack}/{range}.pbf", dem_url: "/api/maps/dem/{z}/{x}/{y}.png", dem_minzoom: 3, dem_maxzoom: 10, radar_url: "/api/maps/radar/{t}/{z}/{x}/{y}.png", radar_frame_url: "/api/maps/radar/frame", radar_minzoom: 3, radar_maxzoom: 9 },
       valhalla: { path: "/api/maps/valhalla" },
       impersonation: { disabled: true },
@@ -208,4 +209,116 @@ for (const [name, view] of [["phone-393", { width: 393, height: 852 }], ["deskto
       await ctx.close();
     });
   }
+}
+
+// On a phone the strip was fixed on the screen and took the taps of what lay under it. It has a row of its own above the map now: the page's own
+// buttons take a real tap at their place on the screen, with the strip showing.
+// After a plan the page scrolls to its map, and keeps at it until a person touches, scrolls or types: wait for it to rest, then take over with a key.
+const settle = async (page: Page) => {
+  await expect(page.locator("[data-trip-map] [data-radar-label]")).toBeVisible();
+  let last = -1;
+  await expect.poll(async () => { const y = await page.evaluate(() => scrollY), same = y > 40 && y === last; last = y; return same; }, { intervals: [300] }).toBe(true);
+  await page.keyboard.press("Shift");
+};
+const tapPhone = async (browser: Browser, view: { width: number; height: number }, keys: string[], run: (page: Page) => Promise<void>) => {
+  const ctx = await browser.newContext({ viewport: view, colorScheme: "light" });
+  const page = await ctx.newPage();
+  await open(page, { keys, ai: true });
+  await settle(page);
+  await run(page);
+  await ctx.close();
+};
+const middle = async (l: Locator) => { const b = (await l.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+
+for (const keys of [[], ["plan_forecast_map"]]) {
+  test(`@webkit phone: with the strip showing, Tolls and Get AI advice take a tap · ${keys[0] ?? "live radar"}`, async ({ browser }) => {
+    await tapPhone(browser, { width: 393, height: 852 }, keys, async (page) => {
+      let asked = 0;
+      await page.route("**/api/trips/plan/advice", (r) => { asked++; return r.fulfill(j({ headline: "Sample", cost: [], efficiency: [], weather: [], vehicle: [], model: "test" })); });
+      // The button scrolled to where the strip was: just above the sheet.
+      const advice = page.getByRole("button", { name: "Get AI advice" });
+      const edge = (await page.locator("[data-plan-sheet]").boundingBox())!.y - (keys.length ? 45 : 16);
+      await expect(async () => {
+        await page.evaluate((d) => window.scrollBy(0, d), Math.round((await middle(advice)).y - edge));
+        expect(Math.abs((await middle(advice)).y - edge)).toBeLessThan(6);
+      }).toPass();
+      const a = await middle(advice);
+      await page.mouse.click(a.x, a.y);
+      await expect.poll(() => asked).toBe(1);
+
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.locator("[data-plan-edit]").click();
+      await page.getByRole("button", { name: /More options/ }).click();
+      const tolls = page.locator("label", { hasText: "Tolls" }).first();
+      const on = await tolls.locator("input").isChecked();
+      const b = (await tolls.boundingBox())!;
+      expect(b.y + 6).toBeLessThan((await page.locator("[data-plan-sheet]").boundingBox())!.y); // on the screen without a scroll
+      await page.mouse.click(b.x + b.width / 2, b.y + 6);
+      await expect(tolls.locator("input")).toBeChecked({ checked: !on });
+    });
+  });
+}
+
+test("@webkit phone: in landscape, with the strip showing, the side menu takes a tap", async ({ browser }) => {
+  await tapPhone(browser, { width: 852, height: 393 }, [], async (page) => {
+    const t = await middle(page.getByRole("link", { name: "Truck" }).first());
+    await page.mouse.click(t.x, t.y);
+    await expect(page).toHaveURL(/\/truck/);
+  });
+});
+
+// The route is drawn as large, and as far from the map's top left, as it was before the strip had a row of its own (width x height at left, top of the pins).
+// With no numbers, only the radar's switch is checked: there the Chargers panel's lines, and so the route's room, depend on the system's font.
+for (const c of [
+  { view: { width: 375, height: 667 }, keys: [], route: [293, 244, 24, 117] },
+  { view: { width: 393, height: 852 }, keys: [], route: [311, 261, 24, 201] },
+  { view: { width: 375, height: 667 }, keys: ["plan_v2"], route: null },
+  { view: { width: 393, height: 852 }, keys: ["plan_v2"], route: [331, 277, 14, 179] },
+]) {
+  test(`@webkit phone: the strip's row takes nothing from the route · ${c.view.width}x${c.view.height} ${c.keys}`, async ({ browser }) => {
+    await tapPhone(browser, c.view, c.keys, async (page) => {
+      const place = () => page.evaluate(() => {
+        const m = document.querySelector("[data-map-canvas]")!.getBoundingClientRect();
+        const p = Array.from(document.querySelectorAll("[data-trip-map] .maplibregl-marker")).map((e) => e.getBoundingClientRect());
+        const xs = p.map((r) => r.left + r.width / 2 - m.left), ys = p.map((r) => r.top + r.height / 2 - m.top);
+        return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), Math.min(...xs), Math.min(...ys)];
+      });
+      const off = async (want: number[]) => Math.max(...(await place()).map((g, i) => Math.abs(g - want[i])));
+      if (c.route) await expect.poll(() => off(c.route)).toBeLessThan(3);
+      const before = await place();
+      // The radar switched off takes the row away and moves the map up by it; the route stays as it is in the map, and again when it comes back.
+      const row = () => page.evaluate(() => document.querySelector("[data-map-canvas]")!.getBoundingClientRect().top - document.querySelector("[data-plan-area='map']")!.getBoundingClientRect().top);
+      const chip = page.locator("[data-radar-chip]");
+      for (const on of [false, true]) {
+        await chip.click();
+        await expect(chip).toHaveAttribute("aria-pressed", String(on));
+        await expect.poll(row).toBeCloseTo(on ? 29 : 1, 0); // with the area's border
+        await page.waitForTimeout(400);
+        expect(await off(before)).toBeLessThan(1);
+      }
+    });
+  });
+}
+
+// The row comes and goes with the window's width, with no new render to help: a tablet turned with the radar on keeps its strip, in both layouts.
+for (const keys of [[], ["plan_forecast_map"]]) {
+  test(`@webkit phone: a tablet turned with the radar on keeps the strip in view · ${keys[0] ?? "live radar"}`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 }, colorScheme: "light" });
+    const page = await ctx.newPage();
+    await open(page, { keys, ai: true });
+    await expect(page.locator("[data-map-strip]")).toContainText("NOAA");
+    const at = () => page.evaluate(() => {
+      const s = document.querySelector("[data-map-strip]")!.firstElementChild!.getBoundingClientRect();
+      const m = document.querySelector("[data-map-canvas]")!.getBoundingClientRect();
+      const a = document.querySelector("[data-plan-area='map']")!.getBoundingClientRect();
+      if (s.height < 10 || s.top < a.top || s.bottom > a.bottom) return "cut off";
+      return s.bottom <= m.top + 1 ? "above the map" : "on the map";
+    });
+    await expect.poll(at).toBe("on the map");
+    for (const [size, where] of [[{ width: 768, height: 1024 }, "above the map"], [{ width: 1024, height: 768 }, "on the map"], [{ width: 768, height: 1024 }, "above the map"]] as const) {
+      await page.setViewportSize(size);
+      await expect.poll(at).toBe(where);
+    }
+    await ctx.close();
+  });
 }
