@@ -19,14 +19,6 @@ enum NowLayout: Equatable {
     }
 }
 
-extension NowSummary {
-    /// The reading may be spoken of as now: the frame is live and the truck's account is connected and recording.
-    var isCurrent: Bool { presence == .live && freshness != .needsReconnect && freshness != .paused }
-
-    /// The moment the figures are from: now for a current reading, else when the truck was last read.
-    func asOf(_ clock: Date) -> Date { isCurrent ? clock : min(lastSeen ?? clock, clock) }
-}
-
 extension NowSnapshot {
     /// Both reads say driving, but not the same drive (the truck parked and left again while the screen was away). A new start soon after the
     /// earlier read is the same drive with the gear in P or N for a moment: its graph stays.

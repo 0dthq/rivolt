@@ -239,3 +239,11 @@ struct NowSummary: Equatable {
         return .parked
     }
 }
+
+extension NowSummary {
+    /// The reading may be spoken of as now: the frame is live and the truck's account is connected and recording.
+    var isCurrent: Bool { presence == .live && freshness != .needsReconnect && freshness != .paused }
+
+    /// The moment the figures are from: now for a current reading, else when the truck was last read.
+    func asOf(_ clock: Date) -> Date { isCurrent ? clock : min(lastSeen ?? clock, clock) }
+}
