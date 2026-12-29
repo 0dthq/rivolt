@@ -50,6 +50,8 @@ export type POI = {
   capacity?: number;
   socketTypes?: string[];
   maxPowerKW?: number;
+  // The most the person's own truck drew at a charger they named; not the station's rating, so nothing plans with it.
+  seenKW?: number;
   // Recreation.gov (RIDB) campground fields.
   hookupAmps?: number;
   electricSites?: number;
@@ -431,7 +433,7 @@ export async function findLayersAlongPath(path: [number, number][], kinds: Layer
   if (inDemo()) return null;
   try {
     const r = await backend.corridorLayers({ path: thinPath(path), kinds, ...filters }, signal);
-    const own = kinds.includes("dcfc") ? await ownChargersAlong(path, filters?.min_fast_kw ?? 0, signal) : [];
+    const own = kinds.includes("dcfc") ? await ownChargersAlong(path, signal) : [];
     return { pois: [...r.pois.map(serverChargerToPOI), ...own], total: r.total + own.length };
   } catch (e: unknown) {
     if (e instanceof ApiError && e.status === 404) return null;
@@ -440,13 +442,14 @@ export async function findLayersAlongPath(path: [number, number][], kinds: Layer
 }
 
 // The fast chargers the person named (design key named_chargers) that lie within 8 km of the route, offered to them only and marked as
-// theirs: nothing says they work or are free. The power is the most a charge there reached.
-export async function ownChargersAlong(path: [number, number][], minKW: number, signal?: AbortSignal): Promise<POI[]> {
+// theirs: nothing says they work or are free. What a charge there reached is only shown: it is not the station's power, so no power filter
+// or plan uses it.
+export async function ownChargersAlong(path: [number, number][], signal?: AbortSignal): Promise<POI[]> {
   if (!(await ensureConfig()).designPreview.includes("named_chargers")) return [];
   try {
     const r = await backend.ownChargers(signal);
     return r.chargers
-      .filter((c) => (c.max_power_kw ?? 0) >= minKW && nearPath(path, c.lat, c.lon, 8))
+      .filter((c) => nearPath(path, c.lat, c.lon, 8))
       .map((c) => ({
         lat: c.lat,
         lon: c.lon,
@@ -456,7 +459,7 @@ export async function ownChargersAlong(path: [number, number][], minKW: number, 
         source: "chargers",
         isDCFC: true,
         network: c.network,
-        maxPowerKW: c.max_power_kw,
+        seenKW: c.max_power_kw,
       }));
   } catch {
     return []; // the route's chargers still show

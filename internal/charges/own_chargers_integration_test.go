@@ -48,6 +48,10 @@ func TestOwnChargers(t *testing.T) {
 	add("old-network", 1, 30.0002, 90, "Other Net")
 	add("old-slow", 1, 30.0001, 11, "")
 	add("old-far", 1, 30.01, 90, "")
+	add("old-named", 1, 30.0001, 90, "")
+	if _, _, err := store.NameCharger(ctx, "old-named", charges.NameRequest{Name: "Already"}); err != nil {
+		t.Fatal(err)
+	}
 	add("asked", 2, 30, 90, "")
 	add("newer", 3, 30, 90, "")
 	get := func(id string) *charges.Charge {
@@ -59,17 +63,17 @@ func TestOwnChargers(t *testing.T) {
 		return c
 	}
 
-	if n, err := store.EarlierUnnamed(ctx, "asked", 30, -100); err != nil || n != 2 {
+	if n, err := store.EarlierUnnamed(ctx, "asked", 30, -100); err != nil || n != 1 {
 		t.Fatalf("earlier = %d %v", n, err)
 	}
 	if _, _, err := theirs.NameCharger(ctx, "asked", charges.NameRequest{Name: "x"}); !errors.Is(err, charges.ErrNoCharge) {
 		t.Fatalf("another user's name: %v", err)
 	}
 	id, filled, err := store.NameCharger(ctx, "asked", charges.NameRequest{Name: "Springfield Motors", Network: "Volta", FillEarlier: true})
-	if err != nil || filled != 2 {
+	if err != nil || filled != 1 {
 		t.Fatalf("name: %d %v", filled, err)
 	}
-	for charge, network := range map[string]string{"asked": "Volta", "old-bare": "Volta", "old-network": "Other Net", "old-slow": "", "old-far": "", "newer": ""} {
+	for charge, network := range map[string]string{"asked": "Volta", "old-bare": "Volta", "old-network": "Other Net", "old-named": "", "old-slow": "", "old-far": "", "newer": ""} {
 		c := get(charge)
 		if c.Network != network || c.Cost != 12.5 || c.PricePerKWh != 0.4 || c.CostSource != "user" {
 			t.Errorf("%s: network %q cost %v %q", charge, c.Network, c.Cost, c.CostSource)
@@ -98,14 +102,37 @@ func TestOwnChargers(t *testing.T) {
 	if get("asked").Network != "Flo" || get("old-network").Network != "Other Net" {
 		t.Errorf("after edit: %q %q", get("asked").Network, get("old-network").Network)
 	}
-	if n, err := store.UnfillOwnCharger(ctx, id); err != nil || n != 2 {
+	if n, err := store.UnfillOwnCharger(ctx, id); err != nil || n != 1 {
 		t.Fatalf("unfill: %d %v", n, err)
 	}
 	if get("old-bare").Network != "" || get("old-network").Network != "Other Net" || get("asked").Network != "Flo" {
 		t.Error("unfill touched what it should not")
 	}
-	own, err := store.OwnChargers(ctx)
-	if err != nil || len(own) != 1 || own[0].Name != "Springfield Ford" || own[0].Charges != 1 || own[0].Filled != 0 {
+	// Charges made after naming carry the name without a tap, unless they have another network, are slow, far or skipped; the count agrees.
+	add("later", 200, 30, 90, "")
+	add("later-same-net", 201, 30, 90, "Flo")
+	add("later-other-net", 202, 30, 90, "Other Net")
+	add("later-slow", 203, 30, 11, "")
+	links, err := store.ChargerLinks(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for charge, want := range map[string]bool{"later": true, "later-same-net": true, "later-other-net": false, "later-slow": false, "newer": false, "old-network": false} {
+		if got := links[charge].OwnID == id; got != want {
+			t.Errorf("%s: linked %v, want %v", charge, got, want)
+		}
+	}
+	all, err := store.OwnChargers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var own []charges.OwnCharger
+	for _, o := range all {
+		if o.ID == id {
+			own = append(own, o)
+		}
+	}
+	if len(own) != 1 || own[0].Name != "Springfield Ford" || own[0].Charges != 3 || own[0].Filled != 0 {
 		t.Fatalf("list = %+v %v", own, err)
 	}
 
@@ -119,7 +146,7 @@ func TestOwnChargers(t *testing.T) {
 	if c := get("asked"); c.Network != "Mine" {
 		t.Errorf("after delete network %q", c.Network)
 	}
-	if links, err := store.ChargerLinks(ctx, ""); err != nil || len(links) != 0 {
+	if links, err := store.ChargerLinks(ctx, ""); err != nil || len(links) != 1 || links["old-named"].OwnID == "" {
 		t.Errorf("links = %v %v", links, err)
 	}
 

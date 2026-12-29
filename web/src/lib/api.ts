@@ -581,6 +581,8 @@ export type Charge = {
   charger_name?: string;
   charger_id?: string;
   charger_ask?: boolean;
+  // "Don't ask" was tapped on this charge; the page still offers to name it.
+  charger_skipped?: boolean;
   // Wall-clock seconds the session actually spent charging (charger
   // power above the idle floor), accumulated by the live recorder from
   // the same gated dt that feeds the energy integral. Distinct from

@@ -63,10 +63,26 @@ describe("WhichCharger", () => {
     await waitFor(() => expect(unfill).toHaveBeenCalledWith("o1"));
   });
 
-  it("can be turned down for good", async () => {
+  it("offers the other guesses after Somewhere else, not the one turned down", async () => {
+    vi.spyOn(backend, "chargerChoices").mockResolvedValue({ choices: [], guesses: ["Springfield Motors", "Fuel Stop", "Mall"], earlier: 0 });
+    show({ charger_ask: true });
+    fireEvent.click(await screen.findByText("Somewhere else"));
+    expect(screen.queryByRole("button", { name: "Springfield Motors" })).toBeNull();
+    screen.getByRole("button", { name: "Fuel Stop" });
+    screen.getByRole("button", { name: "Mall" });
+    screen.getByRole("textbox", { name: "Name" });
+  });
+
+  it("still lets a turned-down charge be named", () => {
+    show({ charger_skipped: true });
+    fireEvent.click(screen.getByText("Name the charger"));
+    screen.getByRole("textbox", { name: "Name" });
+  });
+
+  it("can be turned down for this charge", async () => {
     const skip = vi.spyOn(backend, "skipChargerQuestion").mockResolvedValue(undefined);
     show({ charger_ask: true });
-    fireEvent.click(screen.getByText("Don't ask"));
+    fireEvent.click(screen.getByText("Don't ask for this charge"));
     await waitFor(() => expect(skip).toHaveBeenCalledWith("c1"));
   });
 });

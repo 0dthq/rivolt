@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend, type OwnCharger } from "../lib/api";
 import { useDesignPreview } from "../lib/config";
 
-const input = "min-w-0 flex-1 rounded-sm border border-neutral-700 bg-neutral-900 px-2 py-1 text-sm text-neutral-100";
+const input = "w-full min-w-0 sm:w-auto sm:flex-1 rounded-sm border border-neutral-700 bg-neutral-900 px-2 py-1 text-sm text-neutral-100";
 const link = "text-xs underline underline-offset-2 text-neutral-400 hover:text-neutral-100";
 
 export function OwnChargersPanel() {
@@ -42,7 +42,7 @@ function Row({ charger }: { charger: OwnCharger }) {
     <li className="py-2 text-sm">
       {editing ? (
         <form
-          className="flex flex-wrap items-center gap-2"
+          className="flex flex-col items-start gap-2 sm:flex-row sm:flex-wrap sm:items-center"
           onSubmit={(e) => {
             e.preventDefault();
             if (name.trim()) edit.mutate();
@@ -50,12 +50,14 @@ function Row({ charger }: { charger: OwnCharger }) {
         >
           <input aria-label="Name" className={input} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
           <input aria-label="Network (optional)" placeholder="Network (optional)" className={input} value={network} maxLength={40} onChange={(e) => setNetwork(e.target.value)} />
-          <button type="submit" className={link}>
-            Save
-          </button>
-          <button type="button" onClick={() => setEditing(false)} className={link}>
-            Cancel
-          </button>
+          <div className="flex gap-3">
+            <button type="submit" className={link}>
+              Save
+            </button>
+            <button type="button" onClick={() => setEditing(false)} className={link}>
+              Cancel
+            </button>
+          </div>
         </form>
       ) : (
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">

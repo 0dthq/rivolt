@@ -35,11 +35,20 @@ type OwnCharger struct {
 	Filled  int `json:"filled"`
 }
 
-// ChargerLink is what a charge row holds about its own charger.
+// ChargerLink says which of the person's chargers a charge belongs to, or that they don't want to be asked about it.
 type ChargerLink struct {
 	OwnID string
 	Skip  bool
+	// Auto: the row holds no link; the name applies because the charge came after the person named a charger at this spot.
+	Auto bool
 }
+
+// unnamedFast selects the charges a name may be put on: a fast charge away from home with a position and no name, network or billed place.
+// $1 is the user, $2 the floor in kW.
+const unnamedFast = `c.user_id = $1 AND c.own_charger_id IS NULL AND NOT c.own_charger_skip
+		  AND COALESCE(c.max_power_kw, 0) >= $2 AND COALESCE(c.place, '') <> 'home'
+		  AND COALESCE(rr.charger_name, '') = '' AND COALESCE(rr.vendor, '') = ''
+		  AND c.lat IS NOT NULL AND c.lon IS NOT NULL AND (c.lat <> 0 OR c.lon <> 0)`
 
 var (
 	ErrNoCharge        = errors.New("charge not found")
@@ -57,7 +66,8 @@ func MetersBetween(lat1, lon1, lat2, lon2 float64) float64 {
 	return 2 * r * math.Asin(math.Min(1, math.Sqrt(a)))
 }
 
-// ChargerLinks maps external id to what the row holds; only rows that hold something. "" for externalID means every charge.
+// ChargerLinks maps external id to the person's charger on it (held by the row, or Auto) or to "don't ask". "" for externalID means every
+// charge. The list, the charge page, the counts and the export all read this, so they agree.
 func (s *Store) ChargerLinks(ctx context.Context, externalID string) (map[string]ChargerLink, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT external_id, COALESCE(own_charger_id::text, ''), own_charger_skip
@@ -76,7 +86,41 @@ func (s *Store) ChargerLinks(ctx context.Context, externalID string) (map[string
 		}
 		out[id] = l
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, s.autoLinks(ctx, externalID, out)
+}
+
+// autoLinks adds the charges made after the person named a charger at their spot, the nearest one winning. A charge with a network of its
+// own only counts when it is the charger's.
+func (s *Store) autoLinks(ctx context.Context, externalID string, out map[string]ChargerLink) error {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT c.external_id, o.id::text, c.lat, c.lon, o.lat, o.lon
+		FROM charges c
+		LEFT JOIN rivian_receipts rr ON rr.user_id = c.user_id AND rr.transaction_id = c.receipt_txn_id
+		JOIN own_chargers o ON o.user_id = c.user_id AND c.started_at >= o.created_at
+		  AND (COALESCE(c.network, '') = '' OR c.network = o.network)
+		  AND abs(o.lat - c.lat) < 0.01
+		WHERE `+unnamedFast+` AND ($3 = '' OR c.external_id = $3)`, s.userID, OwnChargerMinKW, externalID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	best := map[string]float64{}
+	for rows.Next() {
+		var id, own string
+		var la, lo, ola, olo float64
+		if err := rows.Scan(&id, &own, &la, &lo, &ola, &olo); err != nil {
+			return err
+		}
+		d := MetersBetween(la, lo, ola, olo)
+		if prev, ok := best[id]; d > OwnChargerM || (ok && prev <= d) {
+			continue
+		}
+		best[id], out[id] = d, ChargerLink{OwnID: own, Auto: true}
+	}
+	return rows.Err()
 }
 
 // OwnChargers lists the person's chargers with how many charges carry each name.
@@ -101,7 +145,21 @@ func (s *Store) OwnChargers(ctx context.Context) ([]OwnCharger, error) {
 		}
 		out = append(out, o)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	auto := map[string]ChargerLink{}
+	if err := s.autoLinks(ctx, "", auto); err != nil {
+		return nil, err
+	}
+	for _, l := range auto {
+		for i := range out {
+			if out[i].ID == l.OwnID {
+				out[i].Charges++
+			}
+		}
+	}
+	return out, nil
 }
 
 // NameRequest names the charger one charge used: an existing one of theirs (OwnID) or a new one (Name, Network).
@@ -212,12 +270,8 @@ func (s *Store) earlierUnnamed(ctx context.Context, q querier, externalID string
 		SELECT c.external_id, c.lat, c.lon
 		FROM charges c
 		LEFT JOIN rivian_receipts rr ON rr.user_id = c.user_id AND rr.transaction_id = c.receipt_txn_id
-		WHERE c.user_id = $1 AND c.external_id <> $2
-		  AND c.started_at < (SELECT started_at FROM charges WHERE user_id = $1 AND external_id = $2)
-		  AND c.own_charger_id IS NULL AND NOT c.own_charger_skip
-		  AND COALESCE(c.max_power_kw, 0) >= $3 AND COALESCE(c.place, '') <> 'home'
-		  AND COALESCE(rr.charger_name, '') = ''
-		  AND c.lat IS NOT NULL AND c.lon IS NOT NULL`, s.userID, externalID, OwnChargerMinKW)
+		WHERE `+unnamedFast+` AND COALESCE(c.network, '') = '' AND c.external_id <> $3
+		  AND c.started_at < (SELECT started_at FROM charges WHERE user_id = $1 AND external_id = $3)`, s.userID, OwnChargerMinKW, externalID)
 	if err != nil {
 		return nil, err
 	}

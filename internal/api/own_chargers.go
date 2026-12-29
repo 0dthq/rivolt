@@ -64,23 +64,18 @@ func fastAway(r chargeResponse) bool {
 }
 
 func nameCharge(r *chargeResponse, own []charges.OwnCharger, link charges.ChargerLink) {
-	for _, o := range own {
-		if o.ID == link.OwnID {
-			r.ChargerID, r.ChargerName = o.ID, o.Name
-			return
+	if !link.Auto || !atHome(*r) {
+		for _, o := range own {
+			if o.ID == link.OwnID {
+				r.ChargerID, r.ChargerName = o.ID, o.Name
+				return
+			}
 		}
 	}
-	if link.Skip || !fastAway(*r) || r.BilledCharger != "" {
+	if !fastAway(*r) || r.BilledCharger != "" {
 		return
 	}
-	// A charge after the person named the charger here gets the name without asking. Older ones only through "name the earlier ones too".
-	best := charges.OwnChargerM
-	for _, o := range own {
-		if d := charges.MetersBetween(r.Lat, r.Lon, o.Lat, o.Lon); d <= best && !r.StartedAt.Before(o.CreatedAt) {
-			best, r.ChargerID, r.ChargerName = d, o.ID, o.Name
-		}
-	}
-	r.ChargerAsk = r.ChargerID == ""
+	r.ChargerSkipped, r.ChargerAsk = link.Skip, !link.Skip
 }
 
 type chargerChoice struct {

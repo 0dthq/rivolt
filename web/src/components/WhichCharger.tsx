@@ -1,5 +1,6 @@
 // "Which charger was this?" (design key named_chargers): one line on the charge page for a fast charge away from home that has no name,
-// also after a price was typed. Never a popup, and "Don't ask" is for good. The name is all that's needed.
+// also after a price was typed. Never a popup. "Don't ask" is for this charge only, and leaves a link to name it after all.
+// The name is all that's needed.
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend, type Charge, type ChargerChoice } from "../lib/api";
@@ -53,19 +54,28 @@ export function WhichCharger({ charge }: { charge: Charge }) {
   });
   const skip = useMutation({ mutationFn: () => backend.skipChargerQuestion(charge.ID), onSuccess: done });
 
-  if (!charge.charger_name && !charge.charger_ask) return null;
+  if (!charge.charger_name && !charge.charger_ask && !charge.charger_skipped) return null;
   const pick = (c: ChargerChoice) => {
     setOwnID(c.own_id ?? "");
     setName(c.name);
     setNetwork(c.network ?? "");
   };
   const earlier = choices.data?.earlier ?? 0;
+  // "Somewhere else" turned the first guess down: offer the others.
+  const others = guesses.slice(1);
 
   return (
     <div data-which-charger className="-mt-2 text-sm">
       {!open && (
         <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          {charge.charger_name ? (
+          {charge.charger_skipped && !charge.charger_name ? (
+            <>
+              <span className="text-xs text-neutral-500">Not asking about this charge.</span>
+              <button type="button" onClick={() => setOpen(true)} className={`text-xs text-neutral-400 ${link}`}>
+                Name the charger
+              </button>
+            </>
+          ) : charge.charger_name ? (
             <>
               <span className="min-w-0 break-words text-neutral-200">{charge.charger_name}</span>
               <button type="button" onClick={() => setOpen(true)} className={`text-xs text-neutral-400 ${link}`}>
@@ -90,7 +100,7 @@ export function WhichCharger({ charge }: { charge: Charge }) {
                 </button>
               )}
               <button type="button" onClick={() => skip.mutate()} disabled={skip.isPending} className={`text-xs text-neutral-500 ${link}`}>
-                Don't ask
+                Don't ask for this charge
               </button>
             </>
           )}
@@ -125,9 +135,9 @@ export function WhichCharger({ charge }: { charge: Charge }) {
           }}
         >
           <p className="text-neutral-200">Which charger was this?</p>
-          {guesses.length > 0 && (
+          {others.length > 0 && (
             <div className="flex flex-wrap gap-2" role="group" aria-label="Places nearby">
-              {guesses.map((g) => (
+              {others.map((g) => (
                 <button key={g} type="button" onClick={() => pick({ name: g })} aria-pressed={name === g} className="rounded-full border border-neutral-700 px-3 py-1 text-xs text-neutral-300 aria-pressed:border-emerald-500 aria-pressed:text-emerald-300">
                   {g}
                 </button>

@@ -27,22 +27,23 @@ func TestNameCharge(t *testing.T) {
 	if r.ChargerName != "Springfield Motors" || r.ChargerID != "o1" || r.ChargerAsk {
 		t.Errorf("linked = %+v", r)
 	}
-	// A later charge at the spot gets it unasked; an older one is asked about.
-	r = fastCharge(later, olat+0.0005)
-	nameCharge(&r, own, charges.ChargerLink{})
+	// The store links a later charge at the spot itself (Auto); it shows, except where the ledger calls the charge home.
+	r = fastCharge(later, olat)
+	nameCharge(&r, own, charges.ChargerLink{OwnID: "o1", Auto: true})
 	if r.ChargerName != "Springfield Motors" || r.ChargerAsk {
 		t.Errorf("later = %+v", r)
 	}
+	r = fastCharge(later, olat)
+	r.Classification = &ledger.Classification{Place: "home"}
+	nameCharge(&r, own, charges.ChargerLink{OwnID: "o1", Auto: true})
+	if r.ChargerName != "" || r.ChargerAsk {
+		t.Errorf("auto at home = %+v", r)
+	}
+	// No link: ask.
 	r = fastCharge(earlier, olat)
 	nameCharge(&r, own, charges.ChargerLink{})
 	if r.ChargerName != "" || !r.ChargerAsk {
-		t.Errorf("earlier = %+v", r)
-	}
-	// Elsewhere: ask.
-	r = fastCharge(later, olat+0.01)
-	nameCharge(&r, own, charges.ChargerLink{})
-	if r.ChargerName != "" || !r.ChargerAsk {
-		t.Errorf("elsewhere = %+v", r)
+		t.Errorf("unlinked = %+v", r)
 	}
 	// Never asked: skipped, at home (either way the place is known), slow, billed with a name, or no position.
 	home := fastCharge(later, olat+0.01)
@@ -59,7 +60,7 @@ func TestNameCharge(t *testing.T) {
 	for i, c := range []chargeResponse{home, homeClass, slow, billed, nowhere, skipped} {
 		link := charges.ChargerLink{Skip: i == 5}
 		nameCharge(&c, own, link)
-		if c.ChargerAsk || c.ChargerName != "" {
+		if c.ChargerAsk || c.ChargerName != "" || c.ChargerSkipped != link.Skip {
 			t.Errorf("case %d = %+v", i, c)
 		}
 	}

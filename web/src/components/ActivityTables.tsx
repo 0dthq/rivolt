@@ -145,7 +145,8 @@ export function ChargeTable({
                 )}
               </td>
               <td data-col="location" className="py-2 pr-4 whitespace-nowrap">
-                <LocationBadge label={labelByID.get(c.ID) ?? ""} />
+                {/* A name takes the place of the dash. */}
+                {(labelByID.get(c.ID) || !chargeWhere(c)) && <LocationBadge label={labelByID.get(c.ID) ?? ""} />}
                 {chargeWhere(c) && (
                   <span data-billed-where="wide" className="mt-0.5 block max-w-[16rem] truncate text-xs text-neutral-500" title={chargeWhere(c)}>
                     {chargeWhere(c)}
