@@ -1,4 +1,5 @@
 import { DCFC_MIN_KW } from "../lib/ledger";
+import { addedNoEnergy, NO_ENERGY_TEXT } from "../lib/activityFeed";
 import { appPath, detailPath } from "../lib/demo";
 import { ENERGY_ESTIMATED_NOTE, ESTIMATED_FIGURE } from "../lib/energyEstimated";
 import { hasOpenNetworkState } from "../lib/autoNetwork";
@@ -267,7 +268,10 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   const billedPart = r.sessions.reduce((a, x) => a + (x.billed_cost ?? 0), 0);
   const partly = billedMode && r.billed_cost == null && (r.billed_sessions ?? 0) > 0 && (r.estimated_sessions ?? 0) > 0 && billedPart > 0;
   const parentID = r.sessions[0]?.charge_id ?? r.receipt_id.replace(/^rcpt_/, "");
-  const notes = r.flags.map((f) => FLAG_TEXT[f]).filter(Boolean) as string[];
+  // A failed try says one thing: no price asked for, no source, no second note about the energy.
+  const nothing = !r.flags.includes("open_session") && addedNoEnergy(r.kwh, r.soc_start, r.soc_end);
+  const unpriced = nothing && !r.billed_cost && !r.cost;
+  const notes = r.flags.filter((f) => !(nothing && f === "null_energy")).map((f) => FLAG_TEXT[f]).filter(Boolean) as string[];
   if (r.spans_days > 1) notes.unshift(`${r.spans_days} days`);
   const extra = r.session_count - 1;
   // One action per row. A missing or pending price outranks a likely
@@ -283,8 +287,8 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   const nets = useQuery({ queryKey: ["charging-networks"], queryFn: () => backend.getChargingNetworks(), staleTime: 60_000, enabled: needsRate && !(r.network || rateSession?.network) });
   const rateName = r.network || rateSession?.network || networkNameFromSlug(nets.data, rateSlug);
   const observed = r.cost_source === "observed_estimate" || r.sessions.some((x) => x.cost_source === "observed_estimate");
-  const rateAction = needsRate ? `Set your rate${rateName ? ` for ${rateName}` : ""} →` : observed ? "Set your rate →" : null;
-  const action = needsRate ? null : addPrice ? "Add price →" : g === "suspect" ? "Fix price →" : confirmPending ? "Confirm →" : null;
+  const rateAction = unpriced ? null : needsRate ? `Set your rate${rateName ? ` for ${rateName}` : ""} →` : observed ? "Set your rate →" : null;
+  const action = needsRate || unpriced ? null : addPrice ? "Add price →" : g === "suspect" ? "Fix price →" : confirmPending ? "Confirm →" : null;
   const target = addPrice
     ? r.sessions.find((x) => x.cost == null || x.cost_source === "unknown" || x.cost_source === "home_rate_misapplied")
     : r.sessions.find((x) => x.cost_source === "home_rate" && x.flags.includes("home_rate_away"));
@@ -302,10 +306,12 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
               {formatDateTime(r.started_at)}
               <span className={`ml-2 rounded-full border px-1.5 py-px text-[11px] ${chip.chip}`}>{chip.label}</span>
             </Link>
-            <MoneyValue r={r} currency={currency} className="shrink-0 text-sm font-medium tabular-nums text-neutral-100" />
+            {!unpriced && <MoneyValue r={r} currency={currency} className="shrink-0 text-sm font-medium tabular-nums text-neutral-100" />}
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-400">
-            {r.energy_estimated ? (
+            {nothing ? (
+              <span>{NO_ENERGY_TEXT}</span>
+            ) : r.energy_estimated ? (
               <span className={`tabular-nums ${ESTIMATED_FIGURE}`} title={ENERGY_ESTIMATED_NOTE} data-energy-estimated="true">
                 ~{r.kwh.toFixed(1)} kWh
               </span>
@@ -347,7 +353,7 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
                   {formatMoney(billedPart, r.sessions.find((x) => x.billed_cost != null)?.billed_currency || currency)} billed by Rivian
                 </span>
               </span>
-            ) : (
+            ) : unpriced ? null : (
               <span className={g === "suspect" || g === "pending" ? "text-amber-300/90" : "text-neutral-500"}>
                 {billedMode && r.cost_source !== "rivian" && g !== "unknown" && g !== "pending" && g !== "free" && (
                   <span data-price-label="estimated" className="font-medium text-neutral-300">Estimated · </span>
@@ -385,7 +391,7 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
                     {formatDateTime(x.started_at)} · {x.kwh != null ? `${x.energy_estimated ? "~" : ""}${x.kwh.toFixed(1)} kWh` : "— kWh"}
                     {x.kind === "dcfc" ? " · Fast" : ""}
                   </Link>
-                  <MoneyValue r={x} currency={currency} />
+                  {!(addedNoEnergy(x.kwh ?? 0, r.soc_start, r.soc_end) && !x.cost) && <MoneyValue r={x} currency={currency} />}
                 </li>
               ))}
             </ul>

@@ -118,3 +118,17 @@ describe("chargeCostLine: Charging now", () => {
   });
 });
 
+
+describe("a charge that added nothing", () => {
+  const failed = { EnergyAddedKWh: 0, StartSoCPct: 41, EndSoCPct: 41, cost_source_effective: "unknown" as const, FinalState: "charging_station_err" };
+  it("is not asked for a price", () => {
+    expect(chargeCostLine(charge("x", "2026-10-02T10:00:00Z", failed))).toEqual({ text: "", tone: "ok" });
+    expect(chargeCostLine(charge("x", "2026-10-02T10:00:00Z", { ...failed, EnergyAddedKWh: 0.02 })).text).toBe("");
+  });
+  it("is not a charge whose energy count was lost", () => {
+    expect(chargeCostLine(charge("x", "2026-10-02T10:00:00Z", { ...failed, EndSoCPct: 60 })).text).toBe("Unpriced");
+  });
+  it("keeps a price that was really charged", () => {
+    expect(chargeCostLine(charge("x", "2026-10-02T10:00:00Z", { ...failed, cost_source_effective: "user", Cost: 1 })).text).toContain("1");
+  });
+});

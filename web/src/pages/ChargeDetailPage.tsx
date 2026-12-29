@@ -14,6 +14,7 @@ import { ProLimitNotice } from "../components/ProLimitNotice";
 import { proLimitOf } from "../lib/proLimit";
 import { forVehicle } from "../lib/vehicleSamples";
 import { backend, type Sample, DETAIL_SAMPLE_LIMIT } from "../lib/api";
+import { chargeAddedNothing, NO_ENERGY_TEXT } from "../lib/activityFeed";
 import { Card, ErrorBox, PageHeader, Spinner } from "../components/ui";
 import { rateBasisLabel, whyLine, type NetworkState } from "../lib/autoNetwork";
 import { LineChart } from "../components/charts";
@@ -430,7 +431,7 @@ export default function ChargeDetailPage() {
         />
         <Stat
           label="Energy"
-          value={isEnergyEstimated(charge) && charge.EnergyAddedKWh > 0 ? `~${num(charge.EnergyAddedKWh, 1, "kWh")}` : num(charge.EnergyAddedKWh, 1, "kWh")}
+          value={chargeAddedNothing(charge) ? NO_ENERGY_TEXT : isEnergyEstimated(charge) && charge.EnergyAddedKWh > 0 ? `~${num(charge.EnergyAddedKWh, 1, "kWh")}` : num(charge.EnergyAddedKWh, 1, "kWh")}
           hint={isEnergyEstimated(charge) ? ENERGY_ESTIMATED_NOTE : receiptEnergyNote(charge)}
         />
         <Stat label="Max kW" value={num(charge.MaxPowerKW, 1, "kW")} />
@@ -803,7 +804,7 @@ function chargeCostLabel(c: import("../lib/api").Charge): string {
   if (isFreeCharge(c)) return "Free";
   // The ledger's verdict: not priced (away AC, unknown DCFC) or a legacy
   // home-rate stamp on a fast charge that Money shows as pending.
-  if (c.cost_source_effective === "home_rate_misapplied") return "Pending";
+  if (c.cost_source_effective === "home_rate_misapplied") return chargeAddedNothing(c) ? "—" : "Pending";
   if (c.cost_source_effective === "unknown") return "—";
   if (c.Cost > 0) return formatMoney(c.Cost, c.Currency || "USD");
   if (c.estimated_cost && c.estimated_cost > 0) {
@@ -819,6 +820,8 @@ function chargeCostLabel(c: import("../lib/api").Charge): string {
 export function chargeCostHint(c: import("../lib/api").Charge, readOnly = false, open = false): string | undefined {
   if (c.classification_unavailable) return "price classification unavailable right now";
   if (isFreeCharge(c)) return "marked free by you";
+  // Nothing was added, so nothing is asked about its price.
+  if ((c.cost_source_effective === "unknown" || c.cost_source_effective === "home_rate_misapplied") && chargeAddedNothing(c)) return undefined;
   if (c.cost_source_effective === "home_rate_misapplied") return "estimate pending · was priced at your home rate";
   // The price editor is not shown in the read-only demo.
   // An open charge can't be priced yet (the server answers 409), so it doesn't point at the form below.
@@ -992,7 +995,7 @@ function SessionInsights({
           />
           <Row
             label="Energy added"
-            value={isEnergyEstimated(charge) && charge.EnergyAddedKWh > 0 ? `~${num(charge.EnergyAddedKWh, 2, "kWh")}` : num(charge.EnergyAddedKWh, 2, "kWh")}
+            value={chargeAddedNothing(charge) ? NO_ENERGY_TEXT : isEnergyEstimated(charge) && charge.EnergyAddedKWh > 0 ? `~${num(charge.EnergyAddedKWh, 2, "kWh")}` : num(charge.EnergyAddedKWh, 2, "kWh")}
           />
           {receiptEnergyNote(charge) ? <Row label="Energy source" value={receiptEnergyNote(charge) ?? ""} /> : null}
           <Row

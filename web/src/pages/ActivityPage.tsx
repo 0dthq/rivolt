@@ -27,7 +27,9 @@ import { usePreferences } from "../lib/preferences";
 import { formatDuration, durationSeconds } from "../lib/format";
 import {
   buildFeed,
+  chargeAddedNothing,
   chargeCostLine,
+  NO_ENERGY_TEXT,
   driveMissingEnergy,
   type ChargeItem,
   type DriveItem,
@@ -355,7 +357,8 @@ function ChargeCard({ item, homeRate }: { item: ChargeItem; homeRate: number | n
     label === "Fast" ? "Fast charge" : label === "Home" ? "Home charge" : label === "Away" ? "Away charge"
     : item.fast ? "Fast charge" : item.atHome ? "Home charge" : "Charge";
   const energyEst = c.EnergyAddedKWh > 0 && isEnergyEstimated(c);
-  const energy = c.EnergyAddedKWh > 0 ? energyKWhText(c) : "no energy recorded";
+  const nothing = chargeAddedNothing(c);
+  const energy = nothing ? NO_ENERGY_TEXT : c.EnergyAddedKWh > 0 ? energyKWhText(c) : "no energy recorded";
   return (
     <Link to={detailPath("charges", c.ID)} className={CARD}>
       <div className="flex items-baseline justify-between gap-2">
@@ -364,7 +367,7 @@ function ChargeCard({ item, homeRate }: { item: ChargeItem; homeRate: number | n
           {where} <span className="text-neutral-500">{Math.round(c.StartSoCPct)}→{Math.round(c.EndSoCPct)}%</span>
         </span>
         <span
-          className={`tabular-nums text-sm ${c.EnergyAddedKWh > 0 ? "text-neutral-200" : "text-amber-300"} ${energyEst ? ESTIMATED_FIGURE : ""}`}
+          className={`tabular-nums text-sm ${nothing ? "text-neutral-400" : c.EnergyAddedKWh > 0 ? "text-neutral-200" : "text-amber-300"} ${energyEst ? ESTIMATED_FIGURE : ""}`}
           title={energyEst ? ENERGY_ESTIMATED_NOTE : undefined}
           data-energy-estimated={energyEst ? "true" : undefined}
         >
