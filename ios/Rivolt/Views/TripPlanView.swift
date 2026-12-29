@@ -52,7 +52,7 @@ struct TripPlanView: View {
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
-                    ThemeTopBar { AccountMenu(vehicleID: model.vehicleID, onSettingsClosed: { Task { _ = try? await state.readMe() } }) }
+                    ThemeTopBar { AccountMenu(vehicleID: model.vehicleID, onSettingsClosed: { Task { _ = try? await state.readMe(); if !state.isDemo { await model.readSettingsNow(source: state.client) } } }) }
                     ThemeTitleRow(title: "Plan") {}
                 }
             }

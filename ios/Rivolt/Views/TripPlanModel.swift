@@ -227,7 +227,7 @@ final class TripPlanModel {
     /// The Trip planner settings as the person has them now; nil: not read (never in the demo).
     private var settingsNow: PlannerPrefs?
 
-    /// Read again each time the planner is shown: they may have been changed meanwhile.
+    /// Read again each time the planner is shown and when Settings closes over it: they may have been changed meanwhile.
     func readSettingsNow(source: some PlannerPrefsSource) async {
         if let now = try? await source.plannerPrefs() { settingsNow = now }
     }
