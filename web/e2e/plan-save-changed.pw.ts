@@ -27,7 +27,7 @@ async function open(browser: Browser, { width = 393, night = false }: { width?: 
   });
   await page.route("**/api/trips/plan", (r) => {
     seen.order.push("plan");
-    if (seen.fail) return r.fulfill({ status: 502, json: { error: "x" } });
+    if (seen.fail) return r.fulfill({ status: 502, json: { error: "x", class: "transient" } });
     const w = (r.request().postDataJSON() as { waypoints: { longitude: number }[] }).waypoints[0];
     return r.fulfill({ json: { ...DEMO_PLAN, made_for: w.longitude === DENVER.lon ? "Denver" : "Chicago" } });
   });

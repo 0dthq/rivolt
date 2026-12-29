@@ -179,6 +179,15 @@ func TestToConfirm_CountsAndIsolation(t *testing.T) {
 	if err != nil || open != 2 || attention != 1 {
 		t.Errorf("counts = %d/%d, %v; want 2/1", open, attention, err)
 	}
+	// A failed try is not in the count; one with a typed price is.
+	mustExec(t, pool, `UPDATE charges SET energy_added_kwh = 0 WHERE external_id = 'a-est'`)
+	if open, attention, err := ledger.CountToConfirm(ctx, pool, alice); err != nil || open != 1 || attention != 1 {
+		t.Errorf("with a failed try = %d/%d, %v; want 1/1", open, attention, err)
+	}
+	mustExec(t, pool, `UPDATE charges SET cost_source = 'user' WHERE external_id = 'a-est'`)
+	if open, _, err := ledger.CountToConfirm(ctx, pool, alice); err != nil || open != 2 {
+		t.Errorf("with a typed price = %d, %v; want 2", open, err)
+	}
 	// The window loader carries the same fields.
 	p, _ := ledger.ParsePeriod("2026-03", time.UTC)
 	from, to := ledger.LoadWindow(p)

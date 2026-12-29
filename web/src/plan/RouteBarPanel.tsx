@@ -67,7 +67,7 @@ export function RouteBar({
       <div data-plan-when>{when}</div>
       <div data-plan-soc>
         <div data-plan-soc-head>
-          <span id={`${moreId}-soc`}>Starting SoC</span>
+          <span id={`${moreId}-soc`}>Charge at start</span>
           <output aria-live="polite" htmlFor={`${moreId}-soc-range`}>
             {shown == null ? "set a charge" : `${Math.round(shown)}%${live ? " (live)" : ""}`}
           </output>
@@ -83,7 +83,7 @@ export function RouteBar({
           min={5}
           max={100}
           step={1}
-          aria-label="Starting SoC"
+          aria-label="Charge at start"
           aria-valuetext={shown == null ? "not set" : `${Math.round(shown)} percent${live ? ", live" : ""}`}
           value={shown ?? 5}
           data-unset={shown == null ? "true" : undefined}

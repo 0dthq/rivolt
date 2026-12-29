@@ -63,7 +63,7 @@ describe("an answer without the whole trip", () => {
   for (const [what, failed, says] of [
     ["the second day failed", day2Failed, "Day 2 couldn't be planned: No charger in range."],
     ["the first day failed", day1Failed, "Day 1 couldn't be planned: Rivian's planner didn't return a route."],
-    ["a day is missing and none is named", { days: [day(1)], total }, "Day 2 couldn't be planned: Rivian's planner didn't return a route."],
+    ["a day is missing and none is named", { days: [day(1)], total }, "Day 2 couldn't be planned: The planner didn't return a route."],
   ] as const) {
     it(`leaves the days on screen and says why: ${what}`, async () => {
       const p = await planner();

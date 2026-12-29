@@ -256,7 +256,7 @@ func handleTripPlan(c rivian.Client, mon *rivian.StateMonitor, pool *sql.DB, uid
 			slog.WarnContext(r.Context(), "trip plan failed",
 				"vehicle_id", in.VehicleID,
 				"waypoints", len(in.Waypoints),
-				"class", errClass(err))
+				"class", errClass(err), "stage", planStage(err))
 			// Map upstream error class to an HTTP status the SPA
 			// can render. 4xx passes through Cloudflare cleanly;
 			// 5xx gets replaced with Cloudflare's HTML error page.
@@ -326,7 +326,7 @@ type tripPlanResponse struct {
 	// off), no DEM or no road line, and is never partial.
 	ElevationProfile *elevationProfileDTO `json:"elevation_profile,omitempty"`
 	// FarFuture is true for a departure more than 30 days out: the stops,
-	// chargers and times come from today's network and conditions, and no
+	// chargers and times come from today's network and today's weather, and no
 	// weather forecast was used. The UI says so and suggests re-planning
 	// within a month of leaving.
 	FarFuture bool `json:"far_future,omitempty"`
@@ -377,6 +377,9 @@ type tripWeatherAdjustmentDTO struct {
 	Legs              []tripWeatherAdjLegDTO `json:"legs"`
 	ProfileMultiplier float64                `json:"profile_multiplier,omitempty"`
 	ProfileReasons    []string               `json:"profile_reasons,omitempty"`
+	// PlannerWeather: the planner's own figures already hold the temperature and the wind (Rivian's do), so the legs' multipliers do not, and
+	// no text may give them as a reason. Absent on our own planners' plans and on trips saved before.
+	PlannerWeather bool `json:"planner_weather,omitempty"`
 	// RadarTeaser is the free account's view of the forecast radar (Pro): present instead of every leg's Radar. See addLegRadar.
 	RadarTeaser *radarTeaserDTO `json:"radar_teaser,omitempty"`
 }
@@ -478,6 +481,14 @@ func computeTripWeatherAdjustment(
 		wg.Wait()
 	}
 
+	// shown is each leg's weather as the client gets it; snaps, from here on, only what the energy still has to count.
+	shown := snaps
+	if !plan.Simulated {
+		snaps = make([]*weather.Snapshot, len(shown))
+		for i, s := range shown {
+			snaps[i] = tripweather.NotCountedByRivian(s)
+		}
+	}
 	twLegs := make([]tripweather.Leg, len(legs))
 	for i, s := range snaps {
 		twLegs[i] = tripweather.Leg{Weather: s}
@@ -489,6 +500,14 @@ func computeTripWeatherAdjustment(
 	if adj == nil {
 		return nil
 	}
+	// Under correctedDiff the plan keeps the planner's arrival (correctedPlan), so the correction ends with it too: one figure for the day, the
+	// night, the way to the backup and the last stop.
+	if last := len(adj.AdjustedArrivalSoC) - 1; !adj.Stranded && last >= 0 {
+		if planned := points[last+1].ArrivalSoC; planned > 0 && math.Abs(adj.FinalArrivalSoC-planned) < correctedDiff {
+			adj.AdjustedArrivalSoC[last], adj.FinalArrivalSoC = planned, planned
+			adj.BelowTarget = planned < targetArrivalSoC
+		}
+	}
 	dto := &tripWeatherAdjustmentDTO{
 		AdjustedArrivalSoC: adj.AdjustedArrivalSoC,
 		FinalArrivalSoC:    adj.FinalArrivalSoC,
@@ -497,16 +516,17 @@ func computeTripWeatherAdjustment(
 		stranded:           adj.Stranded,
 		strandedAt:         adj.StrandedLeg + 1,
 		Legs:               make([]tripWeatherAdjLegDTO, len(adj.Multipliers)),
+		PlannerWeather:     !plan.Simulated,
 	}
 	// What each leg uses of the planner's own charge: the weight its weather has in naming the cause.
 	used := make([]float64, len(points)-1)
-	weather := false
+	counts := false
 	for i := range used {
 		used[i] = math.Max(0, points[i].DepartureSoC-points[i+1].ArrivalSoC)
-		weather = weather || tripweather.Multiplier(snaps[i]) > 1
+		counts = counts || tripweather.Multiplier(snaps[i]) > 1
 	}
 	switch {
-	case weather:
+	case counts:
 		dto.cause = tripweather.Cause(snaps, used)
 	case profileMult > 1:
 		dto.cause = "setup"
@@ -531,7 +551,7 @@ func computeTripWeatherAdjustment(
 		dto.ProfileReasons = labels
 	}
 	for i, m := range adj.Multipliers {
-		dto.Legs[i] = legDTO(m, snaps[i])
+		dto.Legs[i] = legDTO(m, shown[i])
 	}
 	return dto
 }

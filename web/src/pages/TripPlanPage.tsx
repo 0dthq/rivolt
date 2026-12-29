@@ -8,11 +8,13 @@ import { type OvernightOptions } from "../plan/days";
 import { DEFAULT_OVERNIGHT_KW, HOOKUPS, type HookupId, KW_MAX, KW_MIN, clampKw, hookupById, hookupForKw, hookupNote } from "../plan/hookups";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { atHome, homeChip, savedPlaceChips, type PlaceChip } from "../plan/places";
+import type { HomePoint } from "../plan/plannerHelpers";
 import { PlanTabPanel, PlanTabs, usePlanTab, type PlanTabSpec } from "../plan/PlanTabs";
 import { usePlanner } from "../plan/usePlanner";
 import { NoTruckError } from "../plan/noTruck";
 import { NoTruckNotice } from "../plan/NoTruckNotice";
-import { freeTripName, haversineMeters, nextDay, nextLocalOccurrence, NotPlannedError, planErrorCopy, relabelIfHome, saveErrorText, type Selection } from "../plan/plannerHelpers";
+import { freeTripName, nextDay, nextLocalOccurrence, NotPlannedError, planErrorCopy, relabelIfHome, saveErrorText, type Selection } from "../plan/plannerHelpers";
 import { sameClock, wallOf, zoneShort, type DepartureClock } from "../plan/zones";
 import { PlannerNetworks } from "../plan/PlannerNetworks";
 import { RouteBar } from "../plan/RouteBarPanel";
@@ -62,7 +64,7 @@ import { notReached } from "../plan/corrected";
 const SearchNearContext = createContext<{ lat: number; lon: number } | null>(null);
 
 export default function TripPlanPage() {
-  const { ownedQuery, routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, vehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, shownPlan, daysWith, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, saveIsOfOpenTrip, earlierVersions, unsavedChanges, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
+  const { ownedQuery, routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, vehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, emptyOrigin, homeUnset, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, shownPlan, daysWith, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, saveIsOfOpenTrip, earlierVersions, unsavedChanges, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
   const [planTab, setPlanTab] = usePlanTab();
   // A free account for which all trip planning is Pro: the Planner tab says so in place of the form (Saved still lists and deletes its trips).
   const plannerGated = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 }).data?.planner_pro_only === true;
@@ -234,36 +236,47 @@ export default function TripPlanPage() {
               </div>
             
   ) : null;
-  // plan_v2: a place that is already the other end is no use as a chip (no "Home" to go to while the trip starts at Home).
-  const notAtOther = (other: Selection) => (p: { lat: number; lon: number }) =>
-    !(v2 && other && haversineMeters({ lat: p.lat, lon: p.lon }, { lat: other.lat, lon: other.lon }) < 100);
+  const saved = savedPlaceChips(favorites, home);
+  // Home picked as the destination of a trip that starts there: with a stop between it is a round trip; without one the start is asked for.
+  const [askStart, setAskStart] = useState(false);
+  const pickDestination = (s: Selection) => {
+    const picked = s ? relabelIfHome(s, home) : null;
+    setDestination(picked);
+    if (picked && origin && atHome(picked, home) && atHome(origin, home) && extraStops.length === 0) {
+      emptyOrigin();
+      setAskStart(true);
+    }
+  };
+  useEffect(() => {
+    if (!askStart || origin) return;
+    setAskStart(false);
+    document.querySelector<HTMLInputElement>('[data-plan-field][data-heading="From"] input')?.focus();
+  }, [askStart, origin]);
   const fromEl = (
 <LocationField
             heading="From"
             value={origin}
             onChange={(s) => setOrigin(s ? relabelIfHome(s, home) : null)}
             onSaveAsFavorite={saveAsFavorite}
+            home={home}
             presets={[
-              ...(currentPosition
+              // At home the truck's position is Home, listed once.
+              ...(currentPosition && !atHome(currentPosition, home)
                 ? [{
+                    key: "truck",
                     label: currentPosition.label,
                     lat: currentPosition.lat,
                     lon: currentPosition.lon,
                   }]
                 : []),
-              ...(home
-                ? [{ label: home.label || "Home", lat: home.latitude, lon: home.longitude }]
-                : []),
-              ...favorites.map((f) => ({
-                label: f.label,
-                lat: f.latitude,
-                lon: f.longitude,
-              })),
-            ].filter(notAtOther(destination))}
+              ...homeChip(home),
+              ...saved,
+            ]}
           />
   );
   const viaEl = (
 <ViaStopList
+            home={home}
             stops={extraStops}
             overnightFlags={overnightFlags}
             onRemove={(i) => {
@@ -363,18 +376,11 @@ export default function TripPlanPage() {
 <LocationField
             heading="To"
             value={destination}
-            onChange={(s) => setDestination(s ? relabelIfHome(s, home) : null)}
+            onChange={pickDestination}
             onSaveAsFavorite={saveAsFavorite}
-            presets={[
-              ...(home
-                ? [{ label: home.label || "Home", lat: home.latitude, lon: home.longitude }]
-                : []),
-              ...favorites.map((f) => ({
-                label: f.label,
-                lat: f.latitude,
-                lon: f.longitude,
-              })),
-            ].filter(notAtOther(origin))}
+            home={home}
+            offerSetHome={homeUnset && !inDemo()}
+            presets={[...homeChip(home), ...saved]}
           />
   );
   const planButtonEl = (
@@ -1635,11 +1641,15 @@ function LocationField({
   onChange,
   presets,
   onSaveAsFavorite,
+  home,
+  offerSetHome,
 }: {
   heading: string;
   value: Selection;
   onChange: (s: Selection) => void;
-  presets: { label: string; lat: number; lon: number }[];
+  presets: PlaceChip[];
+  home?: HomePoint | null;
+  offerSetHome?: boolean;
   onSaveAsFavorite?: (s: { lat: number; lon: number; label: string }) => void;
 }) {
   const v2 = useDesignPreview("plan_v2");
@@ -1666,13 +1676,19 @@ function LocationField({
           <LocationSearch
             placeholder={`${heading} — city or address`}
             onSelect={(r) => onChange({ lat: r.latitude, lon: r.longitude, label: formatGeocode(r), place: geocodePlace(r) })}
+            home={home}
+            onHome={(p) => onChange({ lat: p.lat, lon: p.lon, label: p.label, place: p.label })}
           />
         )}
-        {!value && presets.length > 0 && (
+        {!value && (presets.length > 0 || offerSetHome) && (
           <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {offerSetHome && (
+              <Link to={appPath("/settings#home")} className="self-center text-xs text-neutral-400 underline hover:text-neutral-200">Set home</Link>
+            )}
             {presets.map((p) => (
-              <button key={p.label} type="button" data-plan-chip data-home={p.label === "Home" ? "true" : undefined} onClick={() => onChange({ lat: p.lat, lon: p.lon, label: p.label, place: p.label })}>
-                {p.label === "Home" ? (v2 ? <HomeIcon /> : "🏠 ") : ""}{p.label}
+              // Keyed by the place, never by its name: two places of one name under one key left copies behind.
+              <button key={p.key} type="button" data-plan-chip data-home={p.home ? "true" : undefined} onClick={() => onChange({ lat: p.lat, lon: p.lon, label: p.label, place: p.label })}>
+                {p.home ? (v2 ? <HomeIcon /> : "🏠 ") : ""}{p.label}
               </button>
             ))}
           </div>
@@ -1697,9 +1713,13 @@ export function geocodeErrorText(error: unknown): string {
 function LocationSearch({
   placeholder,
   onSelect,
+  home,
+  onHome,
 }: {
   placeholder: string;
   onSelect: (r: GeocodeResult) => void;
+  home?: HomePoint | null;
+  onHome?: (p: PlaceChip) => void;
 }) {
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
@@ -1739,6 +1759,8 @@ function LocationSearch({
 
   const items = results.data ?? [];
   const showDropdown = open && query.trim().length >= GEOCODE_MIN_CHARS;
+  // Typing "home" finds the set home first, before anything the search says.
+  const homeHit = onHome && "home".startsWith(query.trim().toLowerCase()) ? homeChip(home)[0] : undefined;
 
   return (
     <div className="relative" ref={containerRef}>
@@ -1760,8 +1782,25 @@ function LocationSearch({
           </span>
         )}
       </div>
-      {showDropdown && (items.length > 0 ? (
+      {showDropdown && (items.length > 0 || homeHit ? (
         <ul className="absolute left-0 right-0 top-[calc(100%+2px)] z-10 max-h-64 overflow-y-auto rounded-md border border-neutral-700 bg-neutral-900 shadow-lg">
+          {homeHit && (
+            <li key="home">
+              <button
+                type="button"
+                data-search-home
+                onClick={() => {
+                  onHome!(homeHit);
+                  setQuery("");
+                  setOpen(false);
+                }}
+                className="block w-full px-3 py-2 text-left hover:bg-neutral-800"
+              >
+                <div className="text-neutral-100">{homeHit.label}</div>
+                <div className="text-xs text-neutral-500">Your saved home</div>
+              </button>
+            </li>
+          )}
           {items.map((r) => (
             <li key={`${r.latitude},${r.longitude}`}>
               <button
@@ -1980,7 +2019,9 @@ function ViaStopList({
   onRemove,
   onMove,
   onAdd,
+  home,
 }: {
+  home: HomePoint | null;
   stops: NonNullable<Selection>[];
   overnightFlags: boolean[];
   onRemove: (i: number) => void;
@@ -2040,7 +2081,19 @@ function ViaStopList({
               onAdd({ lat: r.latitude, lon: r.longitude, label: formatGeocode(r) });
               setAdding(false);
             }}
+            home={home}
+            onHome={(p) => {
+              onAdd({ lat: p.lat, lon: p.lon, label: p.label });
+              setAdding(false);
+            }}
           />
+          {home && (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <button type="button" data-plan-chip data-home="true" onClick={() => { onAdd({ lat: home.latitude, lon: home.longitude, label: home.label || "Home" }); setAdding(false); }}>
+                <HomeIcon />{home.label || "Home"}
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <button

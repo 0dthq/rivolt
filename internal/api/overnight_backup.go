@@ -46,13 +46,17 @@ const (
 	backupRouteTimeout = 3 * time.Second
 )
 
-// needPct is the charge (percent) the drive to the backup takes, at the consumption of the day's plan and, when known, the weather and vehicle
-// correction of its last leg; 0 when there is no backup this truck can use or the plan doesn't say how far a charge goes.
+// needPct is the charge (percent) the drive to the backup takes, at the consumption of the day's plan and, when known, the correction
+// of its last leg; 0 when there is no backup this truck can use or the plan doesn't say how far a charge goes.
 func (b *overnightBackup) needPct(plan *rivian.TripPlan, adj *tripWeatherAdjustmentDTO, noTesla bool) float64 {
 	if b == nil || b.Charger == nil || b.DriveM <= 0 || (noTesla && b.Charger.TeslaOnly) || plan == nil || len(plan.Routes) == 0 {
 		return 0
 	}
 	perM := pctPerMeter(plan.Routes[0])
+	if !plan.Simulated {
+		// Never less than the range says: a tailwind or a descent on the way to the hotel doesn't help on the way to the backup.
+		perM = math.Max(perM, drivenPctPerMeter(plan.Routes[0]))
+	}
 	if perM <= 0 {
 		return 0
 	}
@@ -63,7 +67,34 @@ func (b *overnightBackup) needPct(plan *rivian.TripPlan, adj *tripWeatherAdjustm
 	return math.Ceil(b.DriveM*mult*perM + backupSparePct)
 }
 
-// pctPerMeter is the consumption the plan reckons with: charge over range at the stop where the charge is highest, because near empty both are
+// enoughDriven is how much charge (percent) the legs must use to read a consumption from them: over a short leg the rounding is too much of it.
+const enoughDriven = 10.0
+
+// drivenPctPerMeter is the consumption of a plan from Rivian: what its last legs use over how long they are, as many of them as it takes for
+// enoughDriven. The legs hold the cold and the wind of that road. The range in meters does not: it is a fixed conversion of the percentage. A leg
+// that arrives with nothing says less than it uses, so it counts only when there is no other. 0 when the plan gives no distances.
+func drivenPctPerMeter(rt rivian.TripRoute) float64 {
+	read := func(empty bool) float64 {
+		used, m := 0.0, 0.0
+		for i := len(rt.Waypoints) - 1; i > 0 && used < enoughDriven; i-- {
+			from, to := rt.Waypoints[i-1], rt.Waypoints[i]
+			u, d := from.DepartureSoC-to.ArrivalSoC, to.DistanceFromOriginMeters-from.DistanceFromOriginMeters
+			if u > 0 && d > 0 && (empty || to.ArrivalSoC > 0) {
+				used, m = used+u, m+d
+			}
+		}
+		if m <= 0 {
+			return 0
+		}
+		return used / m
+	}
+	if p := read(false); p > 0 {
+		return p
+	}
+	return read(true)
+}
+
+// pctPerMeter is the consumption behind the range the plan gives (Rivian's is the same in any weather): charge over range at the stop where the charge is highest, because near empty both are
 // too small to divide, and at 0 % there is nothing to read. 0 when the plan gives no range.
 func pctPerMeter(rt rivian.TripRoute) float64 {
 	soc, m := 0.0, 0.0

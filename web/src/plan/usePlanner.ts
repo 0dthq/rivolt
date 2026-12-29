@@ -19,6 +19,7 @@ import type { ReplanAnswer } from "./ReplanFromHere";
 import { chargingStopCount, stopsBucket } from "./waypoints";
 import { orNoTruck } from "./noTruck";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
+import { askPlaceName } from "./places";
 import { DriveMode, changedTrip, failedOver, incompletePlan, inputsToStore, type FormFields, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, isTruckStart, OtherTruckStartError, writeLastTrip } from "./plannerHelpers";
 
 // Not a form's trip: see madeForRef.
@@ -191,15 +192,16 @@ export function usePlanner() {
     );
     if (dupe) return;
     const defaultName = sel.label.length > 30 ? "" : sel.label;
-    const name = window.prompt("Save as favorite — pick a short name:", defaultName);
-    if (!name || !name.trim()) return;
+    const name = askPlaceName(favorites, defaultName, (m, v) => window.prompt(m, v));
+    if (!name) return;
     const next: PlannerFavorite[] = [
       ...favorites,
       {
         id: crypto.randomUUID(),
-        label: name.trim(),
+        label: name,
         latitude: sel.lat,
         longitude: sel.lon,
+        ...(sel.label.includes(",") ? { address: sel.label.slice(0, 200) } : {}),
       },
     ];
     favoritesMutation.mutate(next);
@@ -299,8 +301,14 @@ export function usePlanner() {
   // last-trip hydrator above already supplied an origin. If the
   // vehicle is parked at home, label the prefill as "Home" instead
   // of the generic "Current vehicle position".
+  // Emptied on purpose (Home picked as the destination): the truck's position doesn't fill it again.
+  const originEmptied = useRef(false);
+  const emptyOrigin = () => {
+    originEmptied.current = true;
+    setOrigin(null);
+  };
   useEffect(() => {
-    if (origin) return;
+    if (origin || originEmptied.current) return;
     if (!currentPosition) return;
     setOrigin(
       relabelIfHome(
@@ -988,6 +996,8 @@ export function usePlanner() {
     favorites,
     favoritesMutation,
     saveAsFavorite,
+    emptyOrigin,
+    homeUnset: homeQuery.data?.set === false,
     lastTripApplied,
     setLastTripApplied,
     prefsQuery,

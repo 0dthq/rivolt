@@ -3,7 +3,8 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "re
 import { EDIT_EVENT, type EditEventDetail } from "./routeBar";
 import { StopCard } from "./StopCard";
 import { SummaryStrip } from "./SummaryStrip";
-import { arrivalMs, formatDuration, formatWaypointTime } from "./format";
+import { arrivalMs, formatDuration, formatWaypointTime, waypointMs } from "./format";
+import { stopTimes } from "./stopTimes";
 import { tripClocks, type TripZones } from "./zones";
 import { useZones } from "./useZones";
 import { CostEstimateNote } from "./CostEstimateNote";
@@ -25,7 +26,7 @@ import { routeDiff, routeLabel } from "./RouteChooser";
 import { StopPriceNote, stopCostOrDash } from "./StopPrice";
 import { estimateLabel, fmtRange, spendView } from "../lib/planCost";
 import { Stat } from "./Stat";
-import { climbLine, legEstimateLine, legWeatherFacts } from "./legWeather";
+import { climbLine, legWet, legEstimateLine, legWeatherFacts } from "./legWeather";
 import type { LegWeatherInfo } from "../map/legBadges";
 import { TERRAIN_ATTRIBUTION } from "../map/style";
 import { sameSpot } from "../map/tripPure";
@@ -71,6 +72,7 @@ export function RouteCard({
   dayLabel,
   startsAtOrigin,
   zones,
+  manyClocks,
   elevation,
   afterItinerary,
 }: {
@@ -87,6 +89,8 @@ export function RouteCard({
   startsAtOrigin?: boolean;
   // The zones this route starts and ends in, as the plan names them.
   zones?: TripZones;
+  // The whole trip has more than one clock (several days), so its start rows are named even on a day that has one.
+  manyClocks?: boolean;
   onAddStop?: StopAdder;
   onAddOvernight?: OvernightAdder;
   onPreviewStop?: StopPreviewer;
@@ -279,9 +283,9 @@ export function RouteCard({
             <>
               {" / "}
               <span
-                className="text-rose-400 font-mono cursor-help"
+                className="cursor-help"
                 title={`Same distance in a ${cost?.gas_mpg?.toFixed(0) ?? "20"} MPG ICE at ${fmtCurrency(cost?.gas_price_per_gallon ?? 0)}/gal (Settings → Trip planner → Costs).`}
-              >{fmtCurrency(gasEquiv)}</span>
+              ><span className="font-mono">{fmtCurrency(gasEquiv)}</span> in gas</span>
             </>
           )}
         </span>
@@ -317,7 +321,7 @@ export function RouteCard({
     const climb = climbLine(leg.climb_m, leg.descent_m, distanceUnit);
     return [
       facts?.feels ? `Feels like ${facts.feels}` : null,
-      legEstimateLine(leg.multiplier, (adjustment?.profile_multiplier ?? 1) !== 1),
+      legEstimateLine(leg.multiplier, (adjustment?.profile_multiplier ?? 1) !== 1, adjustment?.planner_weather, legWet(leg)),
       climb,
       // The terrain data asks to be credited wherever the climb shows: in the map's popup, and once under the itinerary (not under every stop).
       climb && withCredit ? TERRAIN_ATTRIBUTION : null,
@@ -331,8 +335,25 @@ export function RouteCard({
         return facts ? { facts, title: `${shortPlace(k)} to ${shortPlace(k + 1)}`, note: weatherNoteTo(k + 1, true) ?? [] } : null;
       })
     : undefined;
+  // Each row's times, on the clock where it is, in the order the list shows them.
+  const shown = [...(origin ? [originIdx] : []), ...between.map((b) => b.i), ...(dest ? [destIdx] : [])];
+  const times = stopTimes(
+    shown.map((i) => {
+      const w = route.Waypoints[i];
+      const at = (utc?: string) => (w.NotReached ? null : waypointMs(utc, timeShiftMs, true));
+      return {
+        arriveMs: i === originIdx ? null : i === destIdx ? (w.NotReached || !(w.ArrivalTimeUTC || origin?.DepartureTimeUTC) ? null : arriveMs) : at(w.ArrivalTimeUTC), // never a time counted from "now"
+        leaveMs: i === destIdx ? null : at(w.DepartureTimeUTC),
+        distanceM: w.DistanceFromOriginMeters,
+        zone: i === originIdx ? zones?.depart : i === destIdx ? zones?.arrive : stopZone(w),
+      };
+    }),
+    zones?.depart,
+    manyClocks,
+  );
   const row = (idx: number, kind: "start" | "stop" | "via" | "end", name: string, n?: number) => (
     <StopCard
+      time={times[shown.indexOf(idx)]}
       weather={legWeatherFacts(legTo(idx), temperatureUnit, distanceUnit, forecastOn)}
       weatherNote={weatherNoteTo(idx)}
       key={idx}
