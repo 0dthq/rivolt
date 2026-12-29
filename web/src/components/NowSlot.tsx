@@ -61,7 +61,7 @@ function timeLeft(hours: number, up = false): string {
 
 function duration(sec: number): string {
   const m = Math.max(0, Math.round(sec / 60));
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
 }
 
 export function slotStats(i: SlotInput): Stat[] {

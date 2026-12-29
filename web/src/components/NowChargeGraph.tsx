@@ -85,7 +85,7 @@ export function ChargePowerRow({ powerKw }: { powerKw: number | null }) {
       big
       value={now != null ? kwText(now) : null}
       unit="kW"
-      note={`Power${from != null ? ` · from ${kwText(from)} kW` : ""}`}
+      note={`Power${from != null && now != null && kwText(from) !== kwText(now) ? ` · from ${kwText(from)} kW` : ""}`}
       label={now != null ? `Charging power ${kwText(now)} kilowatts` : "Charging power not known yet"}
       pts={pts}
       minSpan={Math.max(...pts.map((p) => p.y), 1) * 0.25}

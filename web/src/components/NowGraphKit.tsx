@@ -154,17 +154,18 @@ export function SoftDefs({ id, ink }: { id: string; ink: SoftInk }) {
         <stop offset="0" stopColor={ink.band} stopOpacity=".08" />
         <stop offset="1" stopColor={ink.band} stopOpacity="0" />
       </linearGradient>
-      <filter id={`${id}-glow`} x="-20%" y="-80%" width="140%" height="260%">
+      {/* The glows reach past their own shape: a filter area sized from the shape cuts them off with a square edge (and a flat line has no height to size from). */}
+      <filter id={`${id}-glow`} filterUnits="userSpaceOnUse" x="-10%" y="-20%" width="120%" height="140%">
         <feGaussianBlur stdDeviation="4" result="b" />
         <feMerge>
           <feMergeNode in="b" />
           <feMergeNode in="SourceGraphic" />
         </feMerge>
       </filter>
-      <filter id={`${id}-soften`} x="-30%" y="-30%" width="160%" height="160%">
+      <filter id={`${id}-soften`} x="-60%" y="-60%" width="220%" height="220%">
         <feGaussianBlur stdDeviation="9" />
       </filter>
-      <filter id={`${id}-halo`}>
+      <filter id={`${id}-halo`} x="-150%" y="-150%" width="400%" height="400%">
         <feGaussianBlur stdDeviation="3" />
       </filter>
     </defs>

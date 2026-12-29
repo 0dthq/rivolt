@@ -43,6 +43,21 @@ export function nowChip(
   return pillText;
 }
 
+// Drawn as a flat pill; on touch the link around it is 44 px tall, its extra height taken out of the row by the margins.
+function LiveLink({ pulse }: { pulse: boolean }) {
+  return (
+    <Link to="/live" data-testid="now-live-link" className="group pointer-events-auto -my-1.5 inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center pointer-fine:my-0 pointer-fine:min-h-8 pointer-fine:min-w-8">
+      <span className="inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded-full border border-neutral-600 bg-neutral-800 px-3 text-xs font-medium text-neutral-100 shadow-sm transition-colors group-hover:border-neutral-400 group-hover:bg-neutral-700 group-active:scale-95 group-active:bg-neutral-600">
+        {pulse && <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" />}
+        Live
+        <svg aria-hidden className="max-[359px]:hidden" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m9 5 7 7-7 7" />
+        </svg>
+      </span>
+    </Link>
+  );
+}
+
 export default function NowHeroV2({
   view,
   vehicleID,
@@ -158,10 +173,6 @@ export default function NowHeroV2({
             : "border-neutral-700 text-neutral-300"
       }`}
     >
-      <span
-        aria-hidden
-        className={`h-2 w-2 shrink-0 rounded-full ${charging ? "bg-emerald-500" : "bg-neutral-500"}`}
-      />
       <span className="min-w-0 truncate">{chip}</span>
     </span>
   );
@@ -271,17 +282,7 @@ export default function NowHeroV2({
         <div className="pointer-events-none relative z-10 mb-3 flex items-center justify-between gap-3 max-[359px]:gap-2 [&_[data-now-chip]]:min-w-0 max-[430px]:[&_[data-now-chip]]:px-2.5 max-[430px]:[&_[data-now-chip]]:text-xs">
           {chipEl}
           {telemetryLink && (
-            <Link
-              to="/live"
-              data-testid="now-live-link"
-              className="pointer-events-auto inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-neutral-600 bg-neutral-800 px-4 text-sm font-medium pointer-fine:min-h-8 pointer-fine:min-w-8 pointer-fine:gap-1.5 pointer-fine:px-3 pointer-fine:text-xs text-neutral-100 shadow-sm transition-colors hover:border-neutral-400 hover:bg-neutral-700 active:scale-95 active:bg-neutral-600"
-            >
-              {(charging || driving) && <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" />}
-              Live
-              <svg aria-hidden className="max-[430px]:hidden" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                <path d="m9 5 7 7-7 7" />
-              </svg>
-            </Link>
+            <LiveLink pulse={charging || driving} />
           )}
         </div>
         {/* One column on a phone, in this order; from 900 px the graph takes the right side and the last row takes the height left over. */}
@@ -362,17 +363,7 @@ export default function NowHeroV2({
       <div className="pointer-events-none relative z-10 mb-4 flex items-center justify-between gap-3 max-[359px]:gap-2 [&_[data-now-chip]]:min-w-0 max-[359px]:[&_[data-now-chip]]:px-2.5 max-[359px]:[&_[data-now-chip]]:text-xs">
         {chipEl}
         {telemetryLink && (
-          <Link
-            to="/live"
-            data-testid="now-live-link"
-            className="pointer-events-auto inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-neutral-600 bg-neutral-800 px-4 text-sm font-medium pointer-fine:min-h-8 pointer-fine:min-w-8 pointer-fine:gap-1.5 pointer-fine:px-3 pointer-fine:text-xs text-neutral-100 shadow-sm transition-colors hover:border-neutral-400 hover:bg-neutral-700 active:scale-95 active:bg-neutral-600"
-          >
-            {(charging || view.kind === "driving") && <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" />}
-            Live
-            <svg aria-hidden className="max-[359px]:hidden" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-              <path d="m9 5 7 7-7 7" />
-            </svg>
-          </Link>
+          <LiveLink pulse={charging || view.kind === "driving"} />
         )}
       </div>
       <div className="min-[900px]:grid min-[900px]:grid-cols-[auto_minmax(0,1fr)] min-[900px]:items-center min-[900px]:gap-x-12">
