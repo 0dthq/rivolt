@@ -26,14 +26,13 @@ const SNAPSHOT = {
   version: 1,
   title: "Weekend trip",
   planned_at: "2026-11-13T10:00:00Z",
-  depart_at: "2026-11-14T16:00:00Z",
   tz: "America/Los_Angeles",
   start_soc: 90,
   totals: { distance_m: 424000, drive_s: 13570, charge_s: 1093, arrival_soc: 30.1 },
   start: { label: "Start area", lat: 34.05, lon: -118.25 },
   end: { label: "Destination area", lat: 36.15, lon: -115.15 },
   stops: [
-    { kind: "charger", name: "Example Fast Charge, CA", lat: 34.9, lon: -117.0, at_m: 164000, arrive_at: "2026-11-14T18:40:00Z", depart_at: "2026-11-14T19:00:00Z", arrive_soc: 58.4, depart_soc: 80, charge_s: 1093, max_kw: 250 },
+    { kind: "charger", name: "Example Fast Charge, CA", lat: 34.9, lon: -117.0, at_m: 164000, arrive: { time: "10:40", zone: "PST", day: 1 }, depart: { time: "11:00", zone: "PST", day: 1 }, arrive_soc: 58.4, depart_soc: 80, charge_s: 1093, max_kw: 250 },
     { kind: "stop", lat: 35.5, lon: -116.0, at_m: 300000, arrive_soc: 45, depart_soc: 45 },
   ],
   route: { segments: [enc([[34.1, -118.1], [34.5, -117.5], [34.9, -117.0]]), enc([[35.3, -116.4], [35.7, -115.8], [36.1, -115.2]])] },
@@ -73,8 +72,9 @@ for (const [name, size] of [["phone", { width: 393, height: 852 }], ["desktop", 
     await expect(page.locator("[data-stop=charger]")).toHaveCount(1);
     await expect(page.locator("[data-stop=stop]")).toHaveCount(1);
     await expect(page.getByText("Example Fast Charge, CA")).toBeVisible();
-    // Times are in the trip's own zone, named for a reader on another clock: 16:00Z is 8:00 AM in Los Angeles.
-    await expect(page.getByText(/Leaves .*8:00\sAM\sPST/)).toBeVisible();
+    // The day it was saved, never the day it leaves. Times are in the trip's own zone, named for a reader on another clock.
+    await expect(page.getByText(/^Planned Nov 13, 2026/)).toBeVisible();
+    await expect(page.getByTestId("shared-trip")).not.toContainText("Leaves");
     await expect(page.getByTestId("shared-trip-stops")).toContainText(/Arrive 10:40\sAM\sPST, leave 11:00\sAM\sPST/);
     await expect(page.getByText(/approximate/)).toBeVisible();
     // Phone: nothing sticks out sideways.
@@ -89,7 +89,7 @@ test("the shared trip page names no zone for a reader on the trip's own clock", 
   const ctx = await browser.newContext({ timezoneId: "America/Los_Angeles" });
   const page = await ctx.newPage();
   await openShared(page, j(SNAPSHOT));
-  await expect(page.getByText(/Leaves .*8:00\sAM/)).toBeVisible();
+  await expect(page.getByTestId("shared-trip-stops")).toContainText(/Arrive 10:40\sAM, leave 11:00\sAM/);
   await expect(page.getByTestId("shared-trip")).not.toContainText(/P[SD]T/);
   await ctx.close();
 });
@@ -147,10 +147,10 @@ test("Share on a saved trip says what the link shows, makes one, shows it once a
   });
   await page.getByTestId("trip-share-open").click();
   const sheet = page.getByTestId("trip-share-sheet");
-  // Q3: the sheet says the link shows the start area and the departure date and time.
+  // Q3: the sheet says the link shows the start area, and not the day of departure.
   await expect(sheet.getByTestId("trip-share-says")).toContainText(/start and destination areas/);
   await expect(sheet.getByTestId("trip-share-says")).toContainText(/stop you added yourself appears as an unnamed, approximate point, with its arrival and departure times/);
-  await expect(sheet.getByTestId("trip-share-says")).toContainText(/departure date and time/);
+  await expect(sheet.getByTestId("trip-share-says")).toContainText(/the day you saved the plan, but not the day you leave/);
   await expect(sheet.getByText("Older link")).toBeVisible();
   await sheet.getByLabel(/Title on the link/).fill("Weekend trip");
   await sheet.getByRole("radio", { name: "7 days" }).check();
