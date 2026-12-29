@@ -52,7 +52,7 @@ export function paperBasemapStyle(origin: string, tilesPath: string, glyphsPath:
       const state = l.id === "places_region";
       return with_(
         { "text-color": n.color, "text-halo-color": "#F7F8F5", "text-halo-width": 4 },
-        { "text-size": n.size, "text-font": ["Noto Sans Medium"], "text-padding": 10, ...(state ? { "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]], "text-letter-spacing": 0.08 } : { "text-variable-anchor": ["top", "bottom", "left", "right"], "text-radial-offset": 0.35 }) },
+        { "text-size": n.size, "text-font": ["Noto Sans Medium"], "text-padding": 10, ...(state ? { "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]], "text-letter-spacing": 0.08, "text-variable-anchor": ["center", "top", "bottom", "left", "right"] } : { "text-variable-anchor": ["left", "right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right"], "text-radial-offset": 0.8 }) },
       );
     }
     if (l.type === "background") return with_({ "background-color": PAPER_FILL.background });
@@ -64,10 +64,13 @@ export function paperBasemapStyle(origin: string, tilesPath: string, glyphsPath:
     return [l];
   });
   const line = (id: string, color: string, width: number) => ({ id, type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": color, "line-width": width } }) as LayerSpecification;
-  // The last layer gets its room first: a state's name has one place it can go, a city's can move around its point.
+  // The last layer gets its room first: a state's name before a city's.
   layers.sort((a, b) => Number(a.id === "places_region") - Number(b.id === "places_region"));
   const names = layers.findIndex((l) => l.type === "symbol");
   layers.splice(names < 0 ? layers.length : names, 0, line("route-casing", "#FFFFFF", 17), line("route", PAPER_ROUTE, 10));
+  // Unseen letters along the route take their room before any name does, so names keep off the line.
+  if (names >= 0)
+    layers.push({ id: "route-room", type: "symbol", source: "route", layout: { "symbol-placement": "line", "symbol-spacing": 14, "text-field": "o", "text-font": ["Noto Sans Medium"], "text-size": 10, "text-padding": 0, "text-allow-overlap": true }, paint: { "text-opacity": 0 } });
   const coordinates = paths.map((p) => p.map(([lat, lon]) => [lon, lat]));
   return { ...style, layers, sources: { ...style.sources, route: { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates } } } } };
 }

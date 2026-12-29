@@ -27,7 +27,7 @@ describe("buildTripCard", () => {
     ]);
     expect(JSON.stringify(buildTripCard({ ...T, trip: { ...T.trip, name: "Zz private name" } } as WholeTrip, o))).toBe(JSON.stringify(m)); // the name stays off a private card
     expect(receiptText(m)).not.toMatch(/no plan/i); // days with and without a plan side by side
-    expect(m.big).toEqual(["520 mi", "4 days"]); // 250 + 260 + 10, not the trip's own 516 rounded
+    expect(m.big).toEqual(["520 mi", "3 driving days"]); // 250 + 260 + 10, not the trip's own 516 rounded
   });
   it("the total is the sum of the days as shown, in either unit", () => {
     for (const unit of ["mi", "km"] as const) {
@@ -72,7 +72,7 @@ describe("the parts the user can add", () => {
     const m = card({});
     expect(receiptText(m)).not.toMatch(/North loop|Pine|Foo|Plaza|\$|Route/);
     expect(m.map).toBeNull();
-    expect(m.big).toEqual(["180 mi", "3 days"]); // 90 + 90
+    expect(m.big).toEqual(["180 mi", "2 driving days"]); // 90 + 90
   });
   it("each part comes alone", () => {
     expect(card({ name: true })).toMatchObject({ title: "North loop", sub: "Oct 3 to Oct 6 · Planned and actual" });

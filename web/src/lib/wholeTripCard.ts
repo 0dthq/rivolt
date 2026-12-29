@@ -59,7 +59,7 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
   const totals = [{ label: "Energy used", value: `${Math.round(t.trip.kwh_used)} kWh` }];
   if (t.charging_min > 0) totals.push({ label: "Charging time", value: time(t.charging_min) });
   const estimate = !o.cost.estimated ? "" : o.cost.notes[0] === "Estimated" ? " (estimate)" : " (part estimate)";
-  const n = t.days.length;
+  const n = t.days.filter((d) => d.miles > 0 || d.drive_ids.length > 0).length;
   const dates = tripDates(t.trip.started_at, t.trip.ended_at);
   const name = o.parts.name ? t.trip.name : "";
   const kind = t.in_progress ? "Still on the way" : compared ? "Planned and actual" : "Distance by day";
@@ -74,7 +74,7 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
     lines: way ? [{ title: "Route", right: "", sub: way, subRight: "" }, ...lines] : lines,
     totals,
     cost: o.parts.cost && o.cost.text ? { label: `${o.cost.complete ? "Charging cost" : "Priced charges"}${estimate}`, value: o.cost.text } : null,
-    big: [said(o.parts.exact ? dist(t.trip.miles) : t.days.reduce((sum, d) => sum + dist(d.miles), 0), o.unit, step), `${n} ${n === 1 ? "day" : "days"}`],
+    big: [said(o.parts.exact ? dist(t.trip.miles) : t.days.reduce((sum, d) => sum + dist(d.miles), 0), o.unit, step), `${n} driving ${n === 1 ? "day" : "days"}`],
     footer: ["Recorded with Rivolt · rivolt.dev", "Not affiliated with Rivian."],
   };
 }

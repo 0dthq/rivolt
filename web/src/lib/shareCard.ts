@@ -215,7 +215,7 @@ export function drawBasemap(g: CanvasRenderingContext2D, b: Basemap, x: number, 
   g.font = `400 22px ${FONT}`;
   g.textAlign = "right";
   g.textBaseline = "alphabetic";
-  g.fillStyle = b.paper ? "rgba(255,255,255,0.75)" : "rgba(10,10,10,0.55)";
+  g.fillStyle = b.paper ? "#F7F8F5" : "rgba(10,10,10,0.55)";
   const credit = "© OpenStreetMap";
   const cw = g.measureText(credit).width;
   g.fillRect(x + w - cw - 24, y + h - 36, cw + 24, 36);
