@@ -99,7 +99,7 @@ describe("MultidayResult", () => {
   });
 
   it("gives a day one arrival time when its plan is from an earlier departure", () => {
-    const route = { Waypoints: [{ DepartureTimeUTC: "2026-10-20T14:53:00Z" }, { ArrivalTimeUTC: "2026-10-20T19:53:20Z" }], DestinationReached: true, TotalTripDurationSec: 18000, TotalDriveDistanceMeters: 1000, TotalDriveDurationSec: 3600, BatteryEmptyToDestMeters: 0 };
+    const route = { Waypoints: [{ WaypointType: "origin", DepartureTimeUTC: "2026-10-20T14:53:00Z" }, { WaypointType: "destination", ArrivalTimeUTC: "2026-10-20T19:53:20Z" }], DestinationReached: true, TotalTripDurationSec: 18000, TotalDriveDistanceMeters: 1000, TotalDriveDurationSec: 3600, BatteryEmptyToDestMeters: 0 };
     const d = { ...(day(1, "2026-10-20T15:00:00Z") as object), plan: { Routes: [route] }, arrive_at: "2026-10-20T19:53:20Z", start_tz: "UTC", end_tz: "UTC" };
     render(<MultidayResult response={{ ...resp({}), days: [d] } as never} originLabel="A" destLabel="B" />);
     const flat = document.body.textContent!.replace(/\s/g, " ");
