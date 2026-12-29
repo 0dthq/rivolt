@@ -2,43 +2,46 @@ import { type TripPlan } from "../lib/api";
 import { usePreferences } from "../lib/preferences";
 import { tempText, windText } from "./legWeather";
 
-// WeatherAdjustmentChip renders a callout when the rivolt-side
-// weather correction predicts the corrected arrival SoC will fall
-// below the user's target floor. Rivian's planner doesn't see
-// temperature / wind / precip, so cold days and headwind days
-// silently turn comfortable plans into stranded ones; this chip is
-// the user's warning that they should add a stop or pad the target.
+// lowestShort is the lowest point of the plan, a stop or the destination, where the corrected charge is under the arrival target because of the
+// correction (2 points or more below the planner's own figure there). Null when there is none. The target is the one the destination is judged by.
+export function lowestShort(plan: TripPlan): { i: number; charge: number; planned: number } | null {
+  const adj = plan.weather_adjustment;
+  const waypoints = plan.Routes[0]?.Waypoints ?? [];
+  let low: { i: number; charge: number; planned: number } | null = null;
+  adj?.adjusted_arrival_soc.forEach((charge, leg) => {
+    const w = waypoints[leg + 1];
+    if (!w) return;
+    const planned = w.PlannedArrivalSoC ?? w.ArrivalSoC;
+    if (charge < adj.target_arrival_soc && planned - charge >= 2 && (!low || charge < low.charge)) low = { i: leg + 1, charge, planned };
+  });
+  return low;
+}
+
+// WeatherAdjustmentChip is the one warning for a low point the correction for
+// weather (and the truck's setup) makes. Rivian's planner doesn't see
+// temperature / wind / precip, so cold days and headwind days silently turn
+// comfortable plans into stranded ones.
 //
 // Temperature and wind read in the account's units (Settings); the thresholds stay metric, as the server's numbers are.
-//
-// Renders nothing when there's no adjustment (toggle off, fetch
-// failed on every leg), or when the adjustment confirms the plan is
-// still above target (cold day with extra margin).
-export function WeatherAdjustmentChip({ plan }: { plan: TripPlan }) {
+export function WeatherAdjustmentChip({ plan, destLabel }: { plan: TripPlan; destLabel?: string }) {
   const { temperatureUnit, distanceUnit } = usePreferences();
   const adj = plan.weather_adjustment;
   if (!adj) return null;
   // A plan the correction stops is said by the route itself (RouteCard), where a phone shows it.
   if (adj.unreachable) return null;
-  // The planner's own arrival: the served one is corrected where the two differ.
-  const last = plan.Routes[0]?.Waypoints?.[plan.Routes[0].Waypoints.length - 1];
-  const rivianArrival = last?.PlannedArrivalSoC ?? plan.Routes[0]?.ArrivalSoC ?? 0;
-  // Only fire when WEATHER is what crossed the target line. If Rivian's
-  // own plan was already below the target, the existing SoCBelowLimit
-  // banner / Rivian-side warning is the right surface — this chip
-  // claiming weather is to blame would be misleading. Likewise if the
-  // weather correction didn't meaningfully move the number (< 2pp),
-  // showing the chip just adds noise.
-  if (!adj.below_target) return null;
-  if (rivianArrival < adj.target_arrival_soc) return null;
-  const delta = rivianArrival - adj.final_arrival_soc;
-  if (delta < 2) return null;
+  const low = lowestShort(plan);
+  if (!low) return null;
+  const waypoints = plan.Routes[0].Waypoints;
+  const end = low.i === waypoints.length - 1;
+  const w = waypoints[low.i];
+  const place = end ? destLabel?.split(",")[0] || w.Name || "your destination" : w.Name || "your stop";
   const reasons = (() => {
     // Pick the worst leg and describe its dominant weather factor(s).
     // Profile reasons (wheels/tires/accessories/payload) are
     // trip-wide so they slot in alongside per-leg weather.
-    let worst = adj.legs[0];
-    adj.legs.forEach((leg) => {
+    const driven = adj.legs.slice(0, low.i);
+    let worst = driven[0];
+    driven.forEach((leg) => {
       if (leg.multiplier > worst.multiplier) worst = leg;
     });
     const out: string[] = [];
@@ -54,43 +57,15 @@ export function WeatherAdjustmentChip({ plan }: { plan: TripPlan }) {
     if (adj.profile_reasons) out.push(...adj.profile_reasons);
     return out;
   })();
-  // Title leans on the dominant signal: profile-only correction
-  // reads "Your vehicle config..."; pure weather reads "Weather...";
-  // both reads as a combined headline.
-  const hasProfile = (adj.profile_reasons?.length ?? 0) > 0;
-  const hasWeather = adj.legs.some(
-    (l) =>
-      (l.temp_c != null && (l.temp_c < 10 || l.temp_c > 30)) ||
-      (l.headwind_kph != null && l.headwind_kph > 10) ||
-      (l.precip_mm != null && l.precip_mm > 0.5),
-  );
-  const title = hasProfile && hasWeather
-    ? "Weather + your config push arrival below target"
-    : hasProfile
-      ? "Your vehicle config pushes arrival below target"
-      : "Weather pushes arrival below your target";
+  const title = `You'd reach ${place} with only ${low.charge.toFixed(0)}%`;
   return (
-    <div className="rounded-lg border border-amber-700/50 bg-amber-950/30 p-3 text-sm">
+    <div data-low-point className="rounded-lg border border-amber-700/50 bg-amber-950/30 p-3 text-sm">
       <div className="font-medium text-amber-200">{title}</div>
       <div className="mt-1 text-amber-300/80">
-        Rivian's planner shows{" "}
-        <span className="font-semibold text-amber-100">{rivianArrival.toFixed(0)}%</span>{" "}
-        at the destination. Correcting for{" "}
-        {reasons.length > 0 ? reasons.join(" + ") : "conditions along the route"},
-        the realistic arrival is{" "}
-        <span className="font-semibold text-amber-100">
-          {adj.final_arrival_soc.toFixed(0)}%
-        </span>{" "}
-        - below your {adj.target_arrival_soc.toFixed(0)}% target. Consider
-        adding a stop or padding the target.
+        Rivian's planner shows <span className="font-semibold text-amber-100">{low.planned.toFixed(0)}%</span> there and your target is{" "}
+        {adj.target_arrival_soc.toFixed(0)}%. This counts {reasons.length > 0 ? reasons.join(" + ") : "conditions along the route"}.{" "}
+        {end ? "Leave with more charge or add a stop." : "Leave with more charge or stop earlier."}
       </div>
     </div>
   );
 }
-
-// planForTable trims a verbose plan label down to what fits the
-// narrow Cost column. "Pass+ - $7/mo" -> "Pass+". Tesla's "Supercharging
-// Membership" is the one outlier where the bare plan word is already
-// generic enough that the network name in the Stop column carries
-// the meaning - collapse to "Membership" so "Tesla Supercharger -
-// X" / "$Y with Supercharging Membership" stops being a stutter.

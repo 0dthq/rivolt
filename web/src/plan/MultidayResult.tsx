@@ -1,10 +1,11 @@
 import { hookupById, hookupNote, stayLine, type HookupId } from "./hookups";
 import { unreachableLine } from "./unreachable";
+import { WeatherAdjustmentChip } from "./WeatherAdjustmentChip";
 import { firstLonger, notReached } from "./corrected";
 import { RidbCredit } from "./StayCard";
 import { CAMP_WARNING, campPowerLine, outletLabel, overnightBackupLine } from "./stays";
 import { Suspense } from "react";
-import { type FromPosition, type TripPlanMultidayDay, type TripPlanMultidayResponse } from "../lib/api";
+import { type FromPosition, type TripPlan, type TripPlanMultidayDay, type TripPlanMultidayResponse } from "../lib/api";
 import { Card } from "../components/ui";
 import { ProNote, ProTag } from "../components/ProTag";
 import { RouteCard } from "./RouteCard";
@@ -265,6 +266,11 @@ export function MultidayResult({
                   <p className="mb-2 text-xs text-neutral-400">
                     No charging stop needed on this day; you arrive with about {d.arrival_soc.toFixed(0)}%.
                   </p>
+                )}
+                {r && (
+                  <div className="mb-2 empty:hidden">
+                    <WeatherAdjustmentChip plan={{ Routes: [r], weather_adjustment: d.weather_adjustment } as TripPlan} destLabel={dayDest} />
+                  </div>
                 )}
                 {r ? (
                   <Suspense

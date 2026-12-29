@@ -81,7 +81,7 @@ export function TripPlanResult({
     <div className="space-y-4" data-plan-contents="">
       {!adviceLast && adviceCard}
       <FarFutureNote show={plan.far_future} />
-      <WeatherAdjustmentChip plan={plan} />
+      <WeatherAdjustmentChip plan={plan} destLabel={destLabel} />
       {(() => {
           const i = Math.min(active, plan.Routes.length - 1);
           const route = plan.Routes[i];
@@ -128,14 +128,3 @@ export function TripPlanResult({
     </div>
   );
 }
-
-// WeatherAdjustmentChip renders a callout when the rivolt-side
-// weather correction predicts the corrected arrival SoC will fall
-// below the user's target floor. Rivian's planner doesn't see
-// temperature / wind / precip, so cold days and headwind days
-// silently turn comfortable plans into stranded ones; this chip is
-// the user's warning that they should add a stop or pad the target.
-//
-// Renders nothing when there's no adjustment (toggle off, fetch
-// failed on every leg), or when the adjustment confirms the plan is
-// still above target (cold day with extra margin).

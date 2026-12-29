@@ -98,6 +98,14 @@ describe("MultidayResult", () => {
     }
   });
 
+  it("warns about a stop a day barely reaches, under that day", () => {
+    const route = { Waypoints: [{ WaypointType: "origin" }, { Name: "Elm Road", WaypointType: "charge_station", ArrivalSoC: 2, PlannedArrivalSoC: 11 }, { WaypointType: "destination", ArrivalSoC: 9 }], ArrivalSoC: 9, DestinationReached: true };
+    const weather_adjustment = { adjusted_arrival_soc: [2, 9], final_arrival_soc: 9, target_arrival_soc: 5, legs: [{ multiplier: 1.2 }, { multiplier: 1.1 }] };
+    const base = resp({});
+    render(<MultidayResult response={{ ...base, days: [{ ...base.days[0], plan: { Routes: [route] }, weather_adjustment }] } as never} originLabel="A" destLabel="B" />);
+    expect(document.querySelector("[data-low-point]")!.textContent).toContain("You'd reach Elm Road with only 2%");
+  });
+
   it("says an overnight charge can't be confirmed, with the nearest fast charger as a backup", () => {
     const line = (backup: unknown, needsAdapter?: boolean) => {
       cleanup();

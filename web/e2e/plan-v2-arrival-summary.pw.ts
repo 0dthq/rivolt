@@ -158,15 +158,15 @@ for (const u of [
     test(`@webkit the weather warning reads in ${u.n} units${same ? ", and says no feels like when the two temperatures are equal" : ", feels like and a headwind"}`, async ({ page }) => {
       await page.addInitScript((p) => localStorage.setItem("rivolt.preferences.v1", JSON.stringify(p)), u.prefs);
       await open(page, same ? chipFor(8, 8) : chipFor(5, 8), ["plan_v2"]);
-      const chip = page.getByText("Weather pushes arrival below your target").locator("..");
+      const chip = page.locator("[data-low-point]");
       await expect(chip).toBeVisible();
       if (same) {
-        await expect(chip).toContainText(`Correcting for ${u.air}`);
+        await expect(chip).toContainText(`This counts ${u.air}`);
         await expect(chip).not.toContainText("feels like");
       } else {
-        await expect(chip).toContainText(`Correcting for ${u.feels}`);
+        await expect(chip).toContainText(`This counts ${u.feels}`);
       }
-      await expect(chip).toContainText("the realistic arrival is 18%");
+      await expect(chip).toContainText("with only 18%");
       await chip.scrollIntoViewIfNeeded();
       await page.screenshot({ path: path.join(SHOTS, `weather-chip-${u.n}-${same ? "equal" : "feels"}.png`) });
     });
