@@ -2,6 +2,7 @@ import { hookupById, hookupNote, stayLine, type HookupId } from "./hookups";
 import { unreachableLine } from "./unreachable";
 import { WeatherAdjustmentChip } from "./WeatherAdjustmentChip";
 import { firstLonger, notReached } from "./corrected";
+import { fmtRange, tripSpend } from "../lib/planCost";
 import { arrivalMs } from "./format";
 import { RidbCredit } from "./StayCard";
 import { CAMP_WARNING, campPowerLine, outletLabel, overnightBackupLine } from "./stays";
@@ -141,6 +142,9 @@ export function MultidayResult({
   const chargeMin = Math.round(response.total.charging_duration_sec / 60);
   // A longer charge on any day makes the trip's charging time the least it could be.
   const chargingLonger = response.days.some((d) => !!d.plan.Routes?.[0] && firstLonger(d.plan.Routes[0]) >= 0);
+  const spend = tripSpend(response.days.map((d) => d.costs?.[0]));
+  const money = (v: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: spend?.currency ?? "USD" }).format(v);
+  const spendText = spend ? `${fmtRange(spend.low, spend.high, money)}${spend.unpriced || chargingLonger ? " or more" : ""}` : "";
   const failed = response.failed_day;
   // A trip with a day the truck does not get through has no totals, and the server leaves out what follows that day.
   const stopped = response.days.find((d) => d.plan.Routes?.[0] && notReached(d.plan.Routes[0]));
@@ -161,6 +165,7 @@ export function MultidayResult({
         <Stat label="Total distance" value={short ? "—" : wholeDistance(response.total.distance_meters, distanceUnit)} />
         <Stat label="Drive time" value={short ? "—" : `${totalHrs.toFixed(1)} h`} />
         <Stat label="Charging" value={short ? "—" : `${chargeMin} min${chargingLonger ? " or more" : ""}`} />
+        {spend && <Stat label="Charging cost (estimate)" value={short ? "—" : spendText} />}
       </dl>
       {replan && (
         <p data-replan-note className="mb-3 rounded-md border border-emerald-900/50 bg-emerald-950/20 px-3 py-2 text-sm text-neutral-200">
