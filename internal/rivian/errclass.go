@@ -99,6 +99,8 @@ type UpstreamError struct {
 	// bodyCode is the GraphQL code in an HTTP error's body, for the service tracker's log line only. It is not ExtCode, which decides
 	// what callers do.
 	bodyCode string
+	// timedOut: a service read our own time limit cut, for the same line.
+	timedOut bool
 }
 
 // Error implements error. Format is terse on purpose; the Class
