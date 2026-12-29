@@ -34,7 +34,7 @@ enum NotificationRoute: Equatable {
     /// The tab to show: this route's, or Now when that tab isn't offered here (no planner on this server).
     func tab(available: [String]) -> String { available.contains(tab) ? tab : "now" }
 
-    /// The route for a stored tap target. Ids are the hex-and-dash ids the server makes, nothing else.
+    /// The route for a stored tap target. Ids are the plain ids the server makes, nothing else.
     static func parse(_ target: String?) -> NotificationRoute {
         guard let target, target.hasPrefix("/"), !target.hasPrefix("//"), target.count <= 200 else { return .home }
         let parts = target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
@@ -58,7 +58,9 @@ enum NotificationRoute: Equatable {
         }
     }
 
+    /// A plain id, as the server's own check for one (`validDriveID`): a uuid, or "live_<vehicle>_c_<unix>" and the like. Never "." or "..".
     private static func isID(_ s: String) -> Bool {
-        !s.isEmpty && s.count <= 64 && s.allSatisfy { $0.isHexDigit || $0 == "-" }
+        !s.isEmpty && s.count <= 128 && s != "." && s != ".."
+            && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_:.".contains($0)) }
     }
 }

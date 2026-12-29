@@ -1,14 +1,13 @@
 import type { Basemap } from "../map/shareBasemap";
+import { loadPictureFonts, MONO, SANS } from "./pictureFonts";
 import { drawBasemap, drawRoute, routePaths } from "./shareCard";
 import type { ReceiptModel } from "./tripReceipt";
 
-// Paints the trip receipt (a till receipt on a dark ground, as tall as it needs to be). System fonts only: nothing is fetched, and the PNG
-// canvas.toBlob makes carries no metadata text.
+// Paints the trip receipt (a till receipt on a dark ground, as tall as it needs to be). The PNG canvas.toBlob makes carries no
+// metadata text. Load the fonts (pictureFonts.ts) before painting.
 const W = 1080;
 const PAD = 80;
 const EDGE = 36;
-const MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-const SANS = "system-ui, -apple-system, Segoe UI, sans-serif";
 // The box of the route map, in the card's pixels.
 export const MAP_BOX = { w: W - 2 * (EDGE + PAD), h: 560 };
 const PAPER = "#f5f2ea";
@@ -93,6 +92,13 @@ function draw(g: CanvasRenderingContext2D, m: ReceiptModel, map: Basemap | null)
   rule(g, y);
   y += 60;
   for (const l of m.lines) {
+    if (!l.title) {
+      g.fillStyle = MUTED;
+      g.font = `400 27px ${MONO}`;
+      g.fillText(clip(g, l.sub, inner), L, y);
+      y += 62;
+      continue;
+    }
     g.fillStyle = INK;
     g.font = `700 32px ${MONO}`;
     g.textAlign = "right";
@@ -108,7 +114,7 @@ function draw(g: CanvasRenderingContext2D, m: ReceiptModel, map: Basemap | null)
       g.fillText(l.subRight, R, y);
       const sw = g.measureText(l.subRight).width;
       g.textAlign = "left";
-      const lines = wrap(g, l.sub, inner - sw - 24);
+      const lines = l.sub.split("\n").flatMap((t) => wrap(g, t, inner - sw - 24));
       lines.forEach((t, i) => {
         g.fillText(clip(g, t, inner - sw - 24), L, y + i * 36);
       });
@@ -119,7 +125,7 @@ function draw(g: CanvasRenderingContext2D, m: ReceiptModel, map: Basemap | null)
   rule(g, y - 6);
   y += 50;
   g.font = `400 32px ${MONO}`;
-  for (const t of m.totals) {
+  for (const t of m.cost ? [...m.totals, m.cost] : m.totals) {
     g.fillStyle = INK;
     g.textAlign = "left";
     g.fillText(t.label, L, y);
@@ -141,15 +147,6 @@ function draw(g: CanvasRenderingContext2D, m: ReceiptModel, map: Basemap | null)
     g.font = `700 32px ${MONO}`;
     g.fillText(t.value, R, y);
     g.font = `400 32px ${MONO}`;
-    y += 52;
-  }
-  if (m.cost) {
-    g.textAlign = "left";
-    g.fillStyle = INK;
-    g.fillText(m.cost.label, L, y);
-    g.textAlign = "right";
-    g.font = `700 32px ${MONO}`;
-    g.fillText(m.cost.value, R, y);
     y += 52;
   }
   y += 4;
@@ -199,6 +196,7 @@ export function paintReceipt(canvas: HTMLCanvasElement, m: ReceiptModel, map: Ba
 }
 
 export async function receiptBlob(m: ReceiptModel, map: Basemap | null = null): Promise<Blob | null> {
+  await loadPictureFonts("receipt");
   const canvas = document.createElement("canvas");
   if (!paintReceipt(canvas, m, map)) return null;
   return new Promise((res) => canvas.toBlob((b) => res(b), "image/png"));

@@ -52,7 +52,7 @@ struct TripPlanView: View {
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
-                    ThemeTopBar { AccountMenu(vehicleID: model.vehicleID, onSettingsClosed: { Task { _ = try? await state.readMe() } }) }
+                    ThemeTopBar { AccountMenu(vehicleID: model.vehicleID, onSettingsClosed: { Task { _ = try? await state.readMe(); if !state.isDemo { await model.readSettingsNow(source: state.client) } } }) }
                     ThemeTitleRow(title: "Plan") {}
                 }
             }
@@ -64,7 +64,7 @@ struct TripPlanView: View {
             }
             // The tab stays alive once visited: read /me again each time it is shown and each time the app comes back, so an account that
             // bought Pro (here or on the web) gets the form without a restart.
-            .task(id: "\(tabActive)|\(scenePhase == .active)") { if tabActive, scenePhase == .active, !state.isDemo { _ = try? await state.readMe(); gateRead = true } }
+            .task(id: "\(tabActive)|\(scenePhase == .active)") { if tabActive, scenePhase == .active, !state.isDemo { _ = try? await state.readMe(); gateRead = true; await model.readSettingsNow(source: state.client) } }
             .task {
                 if state.isDemo { await demoTrips.load(source: state.client); return }
                 let vehicles = (try? await state.client.vehicles()) ?? []
@@ -500,8 +500,8 @@ struct MultidaySections: View {
                 }
             }
         }
-        if trip.failed {
-            Text("Day \(trip.failedDay ?? 0) couldn't be planned, so the days after it are missing. Try another place to sleep.")
+        if let stopped = TripPlanLogic.stoppedLine(trip) {
+            Text(stopped)
                 .themeText(.value, color: Theme.estimate).fixedSize(horizontal: false, vertical: true)
         }
     }

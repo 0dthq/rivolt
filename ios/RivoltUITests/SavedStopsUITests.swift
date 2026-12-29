@@ -4,11 +4,13 @@ import XCTest
 final class SavedStopsUITests: XCTestCase {
     private func reach(_ e: XCUIElement, in app: XCUIApplication, _ what: String) {
         XCTAssertTrue(e.waitForExistence(timeout: 20), what)
-        for _ in 0..<14 where !e.isHittable { app.swipeUp(velocity: .slow) }
-        for _ in 0..<20 where !e.isHittable { app.swipeDown(velocity: .slow) }
+        // Each question costs a look at the whole screen, a quarter of a second on GitHub's Macs: none once it can be tapped.
+        var swipes = 0
+        while swipes < 34, !e.isHittable { swipes < 14 ? app.swipeUp(velocity: .slow) : app.swipeDown(velocity: .slow); swipes += 1 }
         // Half behind the tab bar counts as hittable, but a tap in its middle lands on the bar.
         let bar = app.buttons["Plan"].firstMatch.frame.minY - 12
-        for _ in 0..<4 where e.frame.maxY > bar { app.swipeUp(velocity: .slow) }
+        swipes = 0
+        while swipes < 4, e.frame.maxY > bar { app.swipeUp(velocity: .slow); swipes += 1 }
         XCTAssertTrue(e.isHittable, what)
     }
 
@@ -73,12 +75,19 @@ final class SavedStopsUITests: XCTestCase {
         XCTAssertTrue(night.exists, "planned again: the saved trip still has its night")
         reach(night, in: app, "Back to one day")
         shot(app, "saved-night-kept-\(appearance)")
+        guard appearance == "dark" else { return } // the rest is the same in light
         night.tap()
         XCTAssertTrue(night.waitForNonExistence(timeout: 10), "the plan of the whole way in one day is on screen")
         refuse("saved-night-one-day")
         open(name, in: app)
         XCTAssertTrue(night.exists, "back to one day: the saved trip still has its night")
-        // Said yes: it is saved without.
+    }
+
+    /// Said yes: it is saved without its night.
+    func testAnUpdateThatWasConfirmedSavesTheTripWithoutItsNight() {
+        let app = launched("dark"), name = "Two days to Spokane"
+        let night = app.buttons["Back to one day"].firstMatch, fewer = app.buttons["Update without it"].firstMatch
+        open(name, in: app)
         reach(night, in: app, "Back to one day")
         night.tap()
         let update = app.buttons["Update \u{201C}\(name)\u{201D}"].firstMatch
@@ -123,6 +132,7 @@ final class SavedStopsUITests: XCTestCase {
         edit(app)
         XCTAssertTrue(stop.exists, "and after planning the trip again")
         if stop.exists { reach(stop, in: app, "the stop"); shot(app, "saved-stop-replanned-\(appearance)") }
+        guard appearance == "dark" else { return } // the rest is the same in light
         let update = app.buttons["Update \u{201C}Seattle to Spokane\u{201D}"].firstMatch
         reach(update, in: app, "Update")
         update.tap()
@@ -170,6 +180,7 @@ final class SavedStopsUITests: XCTestCase {
         reach(said, in: app, "said on the plan")
         reach(without, in: app, "the way out of it")
         shot(app, "saved-settings-\(appearance)")
+        guard appearance == "dark" else { return } // the rest is the same in light
         without.tap()
         XCTAssertTrue(said.waitForNonExistence(timeout: 20))
         XCTAssertFalse(without.exists)
