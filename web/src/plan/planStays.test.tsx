@@ -132,3 +132,17 @@ describe("an answer without the whole trip", () => {
     expect(p.result.current.multidayMutation.error).toBeNull();
   });
 });
+
+// Kept before plans named their zone, with a time on the person's own clock.
+it("an older saved plan keeps the clock and the moment it was planned with when the form's departure changes", async () => {
+  const p = await planner();
+  const saved = { id: "s", name: "T", created_at: "", updated_at: "", inputs: { origin: A, destination: B, extra_stops: [], overnight_flags: [], departure_at: "2026-11-18T09:00" }, plan: one };
+  act(() => p.result.current.loadSavedTrip(saved as never));
+  await waitFor(() => expect(p.result.current.shownPlan).toBeTruthy());
+  const plan = p.result.current.shownPlan!;
+  const was = p.result.current.departureOf(plan);
+  expect(was).toMatchObject({ clock: "yours", at: new Date("2026-11-18T09:00").toISOString() });
+  act(() => p.result.current.setDepartureAt("2026-11-19T10:00", "start"));
+  expect(p.result.current.departureClock).toBe("start");
+  expect(p.result.current.departureOf(plan)).toEqual(was);
+});

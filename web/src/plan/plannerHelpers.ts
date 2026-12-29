@@ -66,6 +66,9 @@ export function truckStartLabel(p: Pick<FromPosition, "at" | "last_known">, nowM
   return `Parked truck, last seen ${formatAgo(Number.isFinite(at) ? (nowMs - at) / 1000 : NaN)}`;
 }
 
+// isTruckStart: the From row was filled in from the truck, not picked by the person (the labels above, also as storedPlace keeps them).
+export const isTruckStart = (label: string): boolean => label === "Current vehicle position" || label === "Parked truck" || /^Parked truck, last seen /.test(label);
+
 // storedPlace is a place as it is kept (a saved trip, the remembered last trip): a last-known truck start keeps "Parked truck" without
 // its age, which would read wrong when the trip is opened later.
 export function storedPlace<T extends { label: string }>(sel: T): T {
@@ -84,6 +87,8 @@ export function replanFromWords(p: Pick<FromPosition, "soc" | "at" | "last_known
 }
 
 export type LastTrip = {
+  // The truck it was planned for; not on trips kept before Dec 2026.
+  vehicle?: string;
   origin: NonNullable<Selection>;
   destination: NonNullable<Selection>;
   extraStops: NonNullable<Selection>[];
@@ -228,6 +233,9 @@ export async function retryOnceAfterReconnect<T>(
   }
 }
 
+// The start kept from last time turned out to be another truck's place once the truck list came, after Plan was pressed.
+export class OtherTruckStartError extends Error {}
+
 // planErrorCopy turns a failed plan request into one sentence of cause and one
 // of what to do, in plain words.
 export function planErrorCopy(err: unknown): { title: string; detail: string } {
@@ -236,6 +244,9 @@ export function planErrorCopy(err: unknown): { title: string; detail: string } {
     return { title: "Reconnecting to Rivian.", detail: "Nothing is wrong with your trip. Try again in a moment." };
   }
   if (err instanceof IncompletePlanError) return { title: err.message, detail: "" };
+  if (err instanceof OtherTruckStartError) {
+    return { title: "The start was your other truck's place.", detail: "Check the start and plan again." };
+  }
   if (err instanceof ApiError) {
     // The truck has not reported lately: the server's own sentence says what to do.
     if (err.status === 409 && (err.body as { class?: string } | null)?.class === "no_position") {

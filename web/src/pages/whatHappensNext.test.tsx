@@ -62,7 +62,7 @@ describe("signup_v2 connected step", () => {
     expect(await screen.findByRole("heading", { name: "Connect your Rivian" })).toBeTruthy();
     expect(screen.getByText("Once connected, drives appear here automatically.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Connect Rivian" }).getAttribute("href")).toBe("/settings?tab=account#rivian");
-    expect(document.body.textContent).not.toMatch(/sample truck|sends no commands/i);
+    expect(document.body.textContent).not.toMatch(/sample truck|sends it a trip/i);
   });
 
   it("Now prompt: key off has no such link", async () => {

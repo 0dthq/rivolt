@@ -181,7 +181,7 @@ for (const theme of ["dark", "light"] as const) {
     await test.step("Plan trip, and what the server is asked", async () => {
       await page.getByRole("button", { name: "Plan trip" }).click();
       await expect(page.locator("[data-plan-bar]")).toBeVisible();
-      expect(planReqs.length).toBe(1);
+      await expect.poll(() => planReqs.length).toBe(1); // without a truck list the page asks for it first
       expect(planReqs[0]).toMatchObject({ starting_soc: 70, target_arrival_soc_percent: 15, drive_mode: "EVERYDAY", has_adapter: false });
       expect(planReqs[0]).not.toHaveProperty("depart_at");
       const wps = planReqs[0].waypoints as { latitude: number; longitude: number }[];

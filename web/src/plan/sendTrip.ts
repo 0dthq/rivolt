@@ -16,6 +16,8 @@ export type PlannedTrip = {
   places: Place[];
   target: string;
   avoidAdapter: boolean;
+  // Planned without naming a truck, because the list could not be loaded: the server took one of the person's.
+  anyTruck?: true;
   prefs?: SendTripBody["route_preferences"];
 };
 
@@ -28,6 +30,9 @@ export function rememberPlanned(routes: (TripRoute | undefined)[], trip: Planned
 }
 
 export const plannedTripOf = (route: TripRoute | undefined): PlannedTrip | undefined => (route ? plannedFrom.get(route) : undefined);
+
+// A plan made for any truck is not offered for sending to the picked one when the person has more than one: its charge may be another's.
+export const forThisTruck = (made: PlannedTrip, trucks: number) => !made.anyTruck || trucks <= 1;
 
 // plannedEnds are the start and the end a plan on screen was made with; the form's only for a plan that has none. The form can hold other places
 // by now (picked, swapped), and a plan keeps its own until there is a new one.
@@ -130,12 +135,14 @@ export function newSendID(): string {
 
 // outcomeOfError: a request our server turned down sent nothing. Anything else (no connection, a gateway error) says nothing about the trip.
 export function outcomeOfError(e: unknown): SendTripOutcome {
+  if (e instanceof ApiError && e.status === 429) return { result: "not_sent", reason: "limit" };
   return { result: e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408 ? "not_sent" : "unknown" };
 }
 
 const NOT_SENT: Record<string, string> = {
   paused: "Rivolt has paused its requests to Rivian for now. Try again later.",
   busy: "Rivolt is making many requests to Rivian right now. Try again in a minute.",
+  limit: "Too many requests in a short time. Try again in a few minutes.",
   sign_in: "Your Rivian sign-in has ended. Connect Rivian again in Settings.",
   role: "Rivolt couldn't see that your Rivian account is an owner or a driver of this truck.",
 };

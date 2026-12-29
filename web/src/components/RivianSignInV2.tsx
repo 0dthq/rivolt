@@ -126,7 +126,7 @@ export function RivianLoginV2({ email, setEmail, password, setPassword, pending,
           Connect your Rivian
         </h2>
       )}
-      <p>Use your Rivian app login. Read-only, and your password is never stored.</p>
+      <p>Use your Rivian app login. Rivolt reads your data and never stores your password.</p>
       <p data-connect-safer className="text-xs text-neutral-400">
         <strong className="text-neutral-200">Safer:</strong> use a separate driver account.{" "}
         <Link to="/driver-account" target="_blank" className={link}>

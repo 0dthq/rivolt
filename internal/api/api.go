@@ -1788,7 +1788,8 @@ func New(d Deps) http.Handler {
 				handleDriveWeatherBackfill(d, uid)(w, r)
 			}))
 			r.With(win, freeVeh, gz).Get("/charges", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
-				handleCharges(d.Charges.For(uid), d.Settings.For(uid), billedFor(d, uid))(w, r)
+				st := d.Charges.For(uid)
+				handleCharges(st, d.Settings.For(uid), billedFor(d, uid), ownChargerDecor(d, st)...)(w, r)
 			}))
 			// What the iPhone's Home charts plot: compact drive and charge points
 			// with no coordinates, ids, costs or places (chart_points.go).
@@ -1848,6 +1849,7 @@ func New(d Deps) http.Handler {
 			r.Patch("/charges/{id}/pricing", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				handlePatchChargePricing(d.Charges.For(uid), d.Settings.For(uid))(w, r)
 			}))
+			mountOwnChargers(r, d, win, chargeRow)
 			r.Post("/charges/{id}/pricing/confirm", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				st := d.Charges.For(uid)
 				if st == nil {
@@ -1862,7 +1864,7 @@ func New(d Deps) http.Handler {
 					http.Error(w, "charges disabled", http.StatusServiceUnavailable)
 					return
 				}
-				handleGetCharge(st, d.Settings.For(uid), billedFor(d, uid))(w, r)
+				handleGetCharge(st, d.Settings.For(uid), billedFor(d, uid), ownChargerDecor(d, st)...)(w, r)
 			}))
 			// The iPhone Money tab's "To confirm" list, coordinate-free (charges_to_confirm.go).
 			r.With(win, freeVeh, aggLimiter.Middleware).Get("/charges/to-confirm", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
@@ -1924,7 +1926,7 @@ func New(d Deps) http.Handler {
 			sendTrip := newSendTripAPI(d)
 			sendTripMWs := chi.Middlewares{requireUserFlagMW(sendToTruckOn), requireTripPlannerEnabledMW(d.Flags), plannerProMiddleware(d.Entitlements), ls.user("send-to-truck", 20).Middleware, vehicleScoped, vehicleGate}
 			r.With(sendTripMWs...).Get("/send-to-truck/{vehicleID}", withUser(sendTrip.check))
-			r.With(append(sendTripMWs, maxBodyBytes(16<<10))...).Post("/send-to-truck/{vehicleID}", withUser(sendTrip.send))
+			r.With(append(sendTripMWs, ls.userHourly("send-to-truck-sends", sendTripPerHour).Middleware, maxBodyBytes(16<<10))...).Post("/send-to-truck/{vehicleID}", withUser(sendTrip.send))
 			r.With(requireUserFlagMW(servicePrepOn), ls.user("service-prep", 20).Middleware, win, vehicleScoped, vehicleGate, gz).
 				Get("/service-prep/{vehicleID}", withUser(newServicePrepAPI(d).get))
 			r.With(requireUserFlagMW(serviceTrackerOn), ls.user("service-tracker", 20).Middleware, win, vehicleScoped, vehicleGate, gz).

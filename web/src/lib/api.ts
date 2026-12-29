@@ -524,6 +524,9 @@ export type PackHealthResponse = {
   };
 };
 
+export type ChargerChoice = { own_id?: string; name: string; network?: string; power_kw?: number };
+export type OwnCharger = { id: string; name: string; lat: number; lon: number; network?: string; max_power_kw?: number; charges: number; filled: number };
+
 export type Charge = {
   ID: string;
   VehicleID: string;
@@ -574,6 +577,14 @@ export type Charge = {
   billed_vendor?: string;
   billed_charger?: string;
   billed_city?: string;
+  // A fast charger the person named (design key named_chargers), and whether to ask which charger this one was.
+  charger_name?: string;
+  charger_id?: string;
+  charger_ask?: boolean;
+  charger_offer?: "billed" | "network";
+  charger_listed?: string;
+  // "Don't ask" was tapped on this charge; the page still offers to name it.
+  charger_skipped?: boolean;
   // Wall-clock seconds the session actually spent charging (charger
   // power above the idle floor), accumulated by the live recorder from
   // the same gated dt that feeds the energy integral. Distinct from
@@ -1896,6 +1907,16 @@ export const backend = {
     },
   ) =>
     api.patch<void>(`/api/charges/${encodeURIComponent(id)}/pricing`, body),
+  // Chargers the person named (design key named_chargers).
+  chargerChoices: (chargeId: string) =>
+    api.get<{ choices: ChargerChoice[]; earlier: number }>(`/api/charges/${encodeURIComponent(chargeId)}/charger`),
+  nameCharger: (chargeId: string, body: { own_id?: string; name?: string; network?: string; fill_earlier?: boolean }) =>
+    api.put<{ charger_id: string; filled: number }>(`/api/charges/${encodeURIComponent(chargeId)}/charger`, body),
+  skipChargerQuestion: (chargeId: string) => api.post<void>(`/api/charges/${encodeURIComponent(chargeId)}/charger/skip`, {}),
+  ownChargers: (signal?: AbortSignal) => api.get<{ chargers: OwnCharger[] }>("/api/own-chargers", signal),
+  editOwnCharger: (id: string, body: { name: string; network: string }) => api.patch<void>(`/api/own-chargers/${encodeURIComponent(id)}`, body),
+  unfillOwnCharger: (id: string) => api.post<{ removed: number }>(`/api/own-chargers/${encodeURIComponent(id)}/unfill`, {}),
+  deleteOwnCharger: (id: string) => api.del<void>(`/api/own-chargers/${encodeURIComponent(id)}`),
   // Confirm the auto-detected network as is (409 if nothing to confirm).
   confirmChargePricing: (id: string) =>
     api.post<void>(`/api/charges/${encodeURIComponent(id)}/pricing/confirm`, null),
@@ -2049,9 +2070,10 @@ export const backend = {
   // user re-plan against current station / weather state.
   savedTripsList: () => api.get<SavedTrip[]>("/api/trips/saved"),
   // Read-only and cheap (no Rivian call). Null on 404 (not the user's trip).
-  savedTripActive: async (id: string): Promise<SavedTripActive | null> => {
+  // vehicleID: the truck to read, one of the user's; without it the server takes any.
+  savedTripActive: async (id: string, vehicleID?: string): Promise<SavedTripActive | null> => {
     try {
-      return await api.get<SavedTripActive>(`/api/trips/saved/${encodeURIComponent(id)}/active`);
+      return await api.get<SavedTripActive>(`/api/trips/saved/${encodeURIComponent(id)}/active${vehicleID ? `?vehicle_id=${encodeURIComponent(vehicleID)}` : ""}`);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) return null;
       throw e;
