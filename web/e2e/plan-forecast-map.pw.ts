@@ -215,7 +215,7 @@ for (const [name, view] of [["phone-393", { width: 393, height: 852 }], ["deskto
 // buttons take a real tap at their place on the screen, with the strip showing.
 // After a plan the page scrolls to its map, and keeps at it until a person touches, scrolls or types: wait for it to rest, then take over with a key.
 const settle = async (page: Page) => {
-  await expect(page.locator("[data-map-strip] [data-radar-label]")).toBeVisible();
+  await expect(page.locator("[data-trip-map] [data-radar-label]")).toBeVisible();
   let last = -1;
   await expect.poll(async () => { const y = await page.evaluate(() => scrollY), same = y > 40 && y === last; last = y; return same; }, { intervals: [300] }).toBe(true);
   await page.keyboard.press("Shift");
