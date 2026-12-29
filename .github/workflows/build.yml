@@ -255,6 +255,18 @@ jobs:
         working-directory: web
         run: npm run lint
 
+      - name: The list of known second-try tests only gets shorter
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --quiet --depth=1 origin "$BASE"
+          # The base has no list only on the PR that brings it in.
+          if git cat-file -e "$BASE:web/e2e/second-try.json" 2>/dev/null; then
+            git show "$BASE:web/e2e/second-try.json" > "$RUNNER_TEMP/second-try.json"
+            node web/scripts/e2e-second-try.mjs shrink "$RUNNER_TEMP/second-try.json"
+          fi
+
       - name: Test web
         working-directory: web
         run: npm run test:run
@@ -671,6 +683,7 @@ jobs:
           restore-keys: e2e-timings-${{ matrix.project }}-
 
       - name: Playwright (${{ matrix.suite }}, ${{ matrix.project }})
+        id: pw
         working-directory: web
         env:
           CI: "true"
@@ -685,6 +698,12 @@ jobs:
           # Pull requests run the dark test of each light/dark pair (dark is the main scheme); main runs both.
           if [ "${{ github.event_name }}" = "pull_request" ]; then export "$(sh scripts/e2e-dark-only.sh)"; fi
           npx playwright test $(node scripts/e2e-shard.mjs ${{ matrix.shard }} ${{ matrix.total }}) --project=${{ matrix.project }} ${{ matrix.project == 'webkit' && '--pass-with-no-tests' || '' }}
+
+      # A test that failed and then passed on the retry is a red run, unless e2e/second-try.json names it.
+      - name: No pass on the second try
+        if: "!cancelled() && (steps.pw.outcome == 'success' || steps.pw.outcome == 'failure')"
+        working-directory: web
+        run: node scripts/e2e-second-try.mjs check e2e-results/results.json
 
       - name: Summary (flaky tests)
         if: always()
@@ -769,6 +788,7 @@ jobs:
           restore-keys: e2e-timings-webkit-
 
       - name: Playwright (WebKit)
+        id: pw
         working-directory: web
         env:
           CI: "true"
@@ -780,6 +800,12 @@ jobs:
           # The dark test of each light/dark pair only (dark is the main scheme); main and nightly run both.
           export "$(sh scripts/e2e-dark-only.sh)"
           npx playwright test $(node scripts/e2e-shard.mjs ${{ matrix.shard }} ${{ matrix.total }}) --project=webkit --pass-with-no-tests
+
+      # A test that failed and then passed on the retry is a red run, unless e2e/second-try.json names it.
+      - name: No pass on the second try
+        if: "!cancelled() && (steps.pw.outcome == 'success' || steps.pw.outcome == 'failure')"
+        working-directory: web
+        run: node scripts/e2e-second-try.mjs check e2e-results/results.json
 
       - name: Summary (flaky tests)
         if: always()
