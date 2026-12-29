@@ -52,6 +52,14 @@ type Adjustment struct {
 	// FinalArrivalSoC is a convenience alias for the last entry of
 	// AdjustedArrivalSoC so callers don't have to index.
 	FinalArrivalSoC float64
+	// Levels are the charges Raise changed, by waypoint: the level the truck is to charge to there, 0 where the plan's stands. nil from Adjust.
+	Levels []float64
+	// LeaveWith is the charge to start with when the way to the first charge (or the end) is too long for the one it has; 0 when that is
+	// not what is wrong, or more than a full charge would be needed.
+	LeaveWith float64
+
+	raw  []float64 // like AdjustedArrivalSoC, but below nothing where the truck does not get there
+	have []float64 // what the truck leaves each waypoint with
 }
 
 // Multiplier returns the per-leg energy multiplier for the given
@@ -121,6 +129,9 @@ type Waypoint struct {
 // chargeSoC is the rise at a place, in percent, from which it counts as a
 // charge; less is a figure's noise.
 const chargeSoC = 0.5
+
+// charges reports whether the plan charges here.
+func (w Waypoint) charges() bool { return w.ArrivalSoC > 0 && w.DepartureSoC > w.ArrivalSoC+chargeSoC }
 
 // The weather is named only when a person on the road would call it that.
 const (
@@ -199,6 +210,11 @@ func feels(s *weather.Snapshot) (float64, bool) {
 // there is none. BelowTarget is true when the corrected final arrival is below
 // targetArrivalSoC.
 func Adjust(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrivalSoC, baseMultiplier float64) *Adjustment {
+	return adjust(startingSoC, waypoints, legs, targetArrivalSoC, baseMultiplier, nil)
+}
+
+// adjust is Adjust with the charges in levels (by waypoint, 0 for the plan's own) in place of the plan's.
+func adjust(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrivalSoC, baseMultiplier float64, levels []float64) *Adjustment {
 	if len(waypoints) < 2 || len(legs) != len(waypoints)-1 {
 		return nil
 	}
@@ -208,7 +224,11 @@ func Adjust(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrival
 	out := &Adjustment{
 		AdjustedArrivalSoC: make([]float64, len(legs)),
 		Multipliers:        make([]float64, len(legs)),
+		Levels:             levels,
+		raw:                make([]float64, len(legs)),
+		have:               make([]float64, len(waypoints)),
 	}
+	out.have[0] = startingSoC
 	left := waypoints[0].DepartureSoC // what the plan says the truck left the last place with
 	if left <= 0 {
 		left = startingSoC
@@ -227,6 +247,7 @@ func Adjust(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrival
 		// read. What was already lost stays lost.
 		if !last && w.ArrivalSoC <= 0 {
 			left, have = w.DepartureSoC, math.Max(0, w.DepartureSoC-math.Max(0, left-have))
+			out.have[i+1] = have
 			continue
 		}
 		var arrive float64
@@ -237,6 +258,7 @@ func Adjust(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrival
 			// on the way: what was already lost stays lost.
 			arrive = w.ArrivalSoC - math.Max(0, left-have)
 		}
+		out.raw[i] = arrive
 		if arrive < 0 {
 			stranded, out.StrandedLeg = true, i
 			continue
@@ -245,11 +267,15 @@ func Adjust(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrival
 		switch {
 		case w.DepartureSoC <= 0: // no departure figure: take it as no charge
 			left, have = w.ArrivalSoC, arrive
-		case w.DepartureSoC > w.ArrivalSoC+chargeSoC:
+		case w.charges():
 			left, have = w.DepartureSoC, math.Max(w.DepartureSoC, arrive)
+			if levels != nil {
+				have = math.Max(have, levels[i+1])
+			}
 		default:
 			left, have = w.DepartureSoC, math.Max(0, arrive-math.Max(0, w.ArrivalSoC-w.DepartureSoC))
 		}
+		out.have[i+1] = have
 	}
 	out.FinalArrivalSoC = out.AdjustedArrivalSoC[len(out.AdjustedArrivalSoC)-1]
 	out.Stranded = stranded

@@ -9,5 +9,6 @@ export function unreachableLine(route: TripRoute | undefined, adj: TripWeatherAd
   const w = route.Waypoints[u.waypoint];
   const last = u.waypoint === route.Waypoints.length - 1;
   const name = ((last ? destination || w?.Name : w?.Name) || "").split(",")[0].trim() || (last ? "your destination" : "the next stop");
-  return `${BECAUSE[u.cause] ?? BECAUSE.weather} you wouldn't reach ${name}. Leave with more charge or add a stop.`;
+  const help = u.leave_with ? `Leave with ${Math.round(u.leave_with)}%.` : u.add_stop ? "Add a stop." : "Leave with more charge or add a stop.";
+  return `${BECAUSE[u.cause] ?? BECAUSE.weather} you wouldn't reach ${name}. ${help}`;
 }

@@ -10,7 +10,7 @@ import { CostEstimateNote } from "./CostEstimateNote";
 import { BottomSheet, type Snap } from "./BottomSheet";
 import { unreachableLine } from "./unreachable";
 import { lowestShort, lowPointPlace, WeatherAdjustmentChip } from "./WeatherAdjustmentChip";
-import { firstLonger, longerNote, notReached } from "./corrected";
+import { firstLonger, longerNote, notReached, raisedLine } from "./corrected";
 import { useSelectedStop } from "./selection";
 import { formatDistance, usePreferences } from "../lib/preferences";
 import { wholeDistance } from "./units";
@@ -665,7 +665,7 @@ export function RouteCard({
                       )}
                       {w.NotReached ? "—" : `${w.DepartureSoC.toFixed(0)}%`}
                     </td>
-                    <td className="px-2 py-2 font-mono">{w.NotReached ? "—" : `${Math.round(w.ChargeDurationSec / 60)} min`}{w.ChargeLonger ? `, ${longerNote(w.ChargeLonger)}` : ""}</td>
+                    <td className="px-2 py-2 font-mono">{w.NotReached ? "—" : `${Math.round(w.ChargeDurationSec / 60)} min`}{raisedLine(w) ? <> or more<div className="font-sans text-xs text-amber-300">{raisedLine(w)}</div></> : w.ChargeLonger ? `, ${longerNote(w.ChargeLonger)}` : ""}</td>
                     <td className="px-2 py-2 font-mono">{w.MaxPowerKW > 0 ? w.MaxPowerKW.toFixed(0) : "—"}</td>
                     {stopBreakdown.length > 0 && (
                       <td className="px-2 py-2 font-mono text-right">

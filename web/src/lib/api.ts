@@ -2921,8 +2921,10 @@ export type TripCostEstimate = {
 export type TripWeatherAdjustment = {
   adjusted_arrival_soc: number[];
   // Set when the plan reaches the destination but the corrected charge does not cover some leg: the waypoint not reached and what
-  // makes the difference.
-  unreachable?: { waypoint: number; cause: "cold" | "heat" | "headwind" | "rain" | "snow" | "weather" | "setup" };
+  // makes the difference. leave_with: the charge to start with that gets it there; add_stop: more charge does not help. Neither on a trip saved before.
+  unreachable?: { waypoint: number; cause: "cold" | "heat" | "headwind" | "rain" | "snow" | "weather" | "setup"; leave_with?: number; add_stop?: boolean };
+  // The charge to start with, where the way from the start is reached with too little.
+  leave_with?: number;
   final_arrival_soc: number;
   below_target: boolean;
   target_arrival_soc: number;
@@ -2994,6 +2996,8 @@ export type PlannedWaypoint = {
   PlannedArrivalSoC?: number;
   ChargeLonger?: "cold" | "heat" | "headwind" | "rain" | "snow" | "weather" | "setup";
   NotReached?: boolean;
+  // Set when the server raised this charge so that the next leg is covered: what the planner had it leave with. DepartureSoC is the raised one.
+  PlannedDepartureSoC?: number;
   DepartureSoC: number;
   ArrivalReachableMeters: number;
   DepartureReachableMeters: number;

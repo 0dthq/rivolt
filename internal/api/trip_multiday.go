@@ -791,5 +791,9 @@ func strandedDayText(adj *tripWeatherAdjustmentDTO, day int) string {
 	default:
 		with = "The"
 	}
-	return fmt.Sprintf("%s truck can't reach the end of day %d. Charge more before it, or add a stop.", with, day)
+	help := "Add a stop."
+	if u := adj.Unreachable; u != nil && u.LeaveWith > 0 {
+		help = fmt.Sprintf("Leave with %.0f%%.", u.LeaveWith)
+	}
+	return fmt.Sprintf("%s truck can't reach the end of day %d. %s", with, day, help)
 }

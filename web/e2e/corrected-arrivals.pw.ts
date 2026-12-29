@@ -26,6 +26,15 @@ const LONGER = plan(
   { ArrivalSoC: 17 },
   { adjusted_arrival_soc: [31, 17], final_arrival_soc: 17 },
 );
+const RAISED = plan(
+  [
+    { DepartureSoC: 90, DepartureTimeUTC: times[0] },
+    { ArrivalTimeUTC: times[1], ArrivalSoC: 18, PlannedArrivalSoC: 28, DepartureSoC: 74, PlannedDepartureSoC: 62, ChargeLonger: "cold" },
+    { ArrivalTimeUTC: times[2], ArrivalSoC: 10, DepartureSoC: 10 },
+  ],
+  { ArrivalSoC: 10 },
+  { adjusted_arrival_soc: [18, 10.6], final_arrival_soc: 10.6 },
+);
 const SHORT = plan(
   [
     { DepartureTimeUTC: times[0] },
@@ -50,7 +59,7 @@ async function open(page: Page, body: unknown) {
 
 for (const scheme of ["light", "dark"] as const) {
   for (const [name, size] of [["phone", { width: 390, height: 844 }], ["desktop", { width: 1280, height: 900 }]] as const) {
-    for (const [kind, body] of [["longer", LONGER], ["short", SHORT]] as const) {
+    for (const [kind, body] of [["longer", LONGER], ["raised", RAISED], ["short", SHORT]] as const) {
       test(`corrected plan · ${kind} · ${name} · ${scheme}`, async ({ browser }) => {
         const ctx = await browser.newContext({ viewport: size, colorScheme: scheme });
         const page = await ctx.newPage();
@@ -61,6 +70,11 @@ for (const scheme of ["light", "dark"] as const) {
           await expect(list).toContainText("25min, longer in this cold");
           await expect(list).toContainText("or later");
           await expect(list).not.toContainText("38%");
+        } else if (kind === "raised") {
+          await expect(list.locator("[data-charge-raised]")).toHaveText("Charge to 74% instead of 62%: cold");
+          await expect(list).toContainText("25min or more");
+          await expect(list).toContainText("or later");
+          await expect(page.locator("[data-weather-unreachable]")).toHaveCount(0);
         } else {
           await expect(list.locator("[data-not-reached]")).toHaveCount(2);
           await expect(list).not.toContainText("65%");

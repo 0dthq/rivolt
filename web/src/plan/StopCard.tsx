@@ -13,7 +13,7 @@ import { usePreferences } from "../lib/preferences";
 import { distanceIn } from "./units";
 import { legWeatherTags, type LegWeatherFacts } from "./legWeather";
 import { underReserve, useReservePct } from "./reserve";
-import { longerNote } from "./corrected";
+import { longerNote, raisedLine } from "./corrected";
 
 // StopCard: one itinerary entry for the planner (start, charging
 // stop, arrival). A charging stop expands when selected (from here or from the
@@ -85,6 +85,7 @@ export function StopCard({
   const isStop = kind === "stop";
   // The stop's own station rating says what kind of charger it is (Fast from 50 kW, else Medium); no rating, no word.
   const stopType = chargerKindOfKw(w.MaxPowerKW);
+  const raised = isStop ? raisedLine(w) : null;
   const detail = isStop && selected;
   const weatherTags = kind === "start" ? [] : legWeatherTags(weather ?? null);
   const cardRef = useRef<HTMLLIElement>(null);
@@ -134,11 +135,12 @@ export function StopCard({
           {isStop && unreached && <span data-not-reached className="text-rose-300">Not reached</span>}
           {isStop && !unreached && (
             <>
-              {w.ChargeLonger && <span data-charge-to className="text-neutral-200">Charge to {w.DepartureSoC.toFixed(0)}<Unit>%</Unit></span>}
+              {raised ? <span data-charge-raised className="basis-full text-amber-300">{raised}</span>
+                : w.ChargeLonger && <span data-charge-to className="text-neutral-200">Charge to {w.DepartureSoC.toFixed(0)}<Unit>%</Unit></span>}
               {arr && <span>{arr}</span>}
               <span className="text-neutral-200">
                 {Math.round(w.ChargeDurationSec / 60)}<Unit>min</Unit>
-                {w.ChargeLonger && <span className="text-amber-300">, {longerNote(w.ChargeLonger)}</span>}
+                {raised ? " or more" : w.ChargeLonger && <span className="text-amber-300">, {longerNote(w.ChargeLonger)}</span>}
               </span>
               {costText != null && <span className="text-neutral-200">{costText}{w.ChargeLonger && costText !== "—" ? " or more" : ""}</span>}
             </>
@@ -213,7 +215,7 @@ export function StopCard({
           </div>
           <div>
             <dt className="ui-label">Charge time</dt>
-            <dd className="pt-value text-neutral-100">{Math.round(w.ChargeDurationSec / 60)}<Unit>min</Unit></dd>
+            <dd className="pt-value text-neutral-100">{Math.round(w.ChargeDurationSec / 60)}<Unit>min</Unit>{w.ChargeLonger && " or more"}</dd>
           </div>
           {stopCost && (
             <div>
