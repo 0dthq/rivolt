@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -871,8 +870,8 @@ type sessionView struct {
 	flags   []string
 	spendOK bool // counts toward spend (priced, same currency)
 	// noEnergy: a failed try (addedNothing). noPrice: one with no charged or typed price, so none is asked for it and its
-	// detected network does not wait to be confirmed. Its cost, source and null_energy stay as they are: the iPhone app
-	// reads them and does not know these two yet.
+	// detected network does not wait to be confirmed. Everything else about it stays as it was: the iPhone app reads it
+	// and does not know these two yet.
 	noEnergy, noPrice bool
 	// needsRate: an unpriced fast charge the user's own rate would price.
 	needsRate bool
@@ -924,11 +923,6 @@ func viewOf(c Charge, cfg Config) sessionView {
 		v.flags = append(v.flags, FlagHomeRateAway)
 	}
 	v.spendOK = isPriced(v.source) && c.Cost != nil && currencyMatches(c, cfg)
-	if v.noPrice {
-		v.flags = slices.DeleteFunc(v.flags, func(f string) bool {
-			return f == FlagEstimatePending || f == FlagHomeRateOnDCFC || f == FlagHomeRateAway
-		})
-	}
 	sort.Strings(v.flags)
 	return v
 }
@@ -1169,7 +1163,7 @@ func Build(in Input, p Period, withReceipts bool) Monthly {
 				out.Spend.ObservedEstimateCost += cost
 				out.Spend.ObservedEstimateSessions++
 			}
-		case v.source == SourceHomeRateMisapplied && !v.noPrice:
+		case v.source == SourceHomeRateMisapplied:
 			out.Spend.EstimatePendingSessions++
 			out.Spend.EstimatePendingKWh += kwh
 		case !hasEnergy(c):

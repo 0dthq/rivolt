@@ -47,7 +47,7 @@ func TestReceiptFailedTries(t *testing.T) {
 			t.Errorf("%s: %+v", name, r)
 		}
 		for _, f := range r.Flags {
-			if f == FlagUnpriced || f == FlagEstimatePending || f == FlagHomeRateAway {
+			if f == FlagUnpriced {
 				t.Errorf("%s: flag %s", name, f)
 			}
 		}

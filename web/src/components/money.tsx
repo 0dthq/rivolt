@@ -262,7 +262,9 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   const chip = kindChip(r);
   // Failed tries folded in with a good charge ask for nothing: what the row asks and links to comes from the other sessions.
   const live = r.sessions.filter((x) => !x.no_price);
-  const rl: Receipt = live.length === r.sessions.length ? r : { ...r, sessions: live };
+  // The receipt's flags cover every session: leave out what only the failed tries raised.
+  const gone = r.sessions.filter((x) => x.no_price);
+  const rl: Receipt = gone.length === 0 ? r : { ...r, sessions: live, flags: r.flags.filter((f) => live.some((x) => x.flags?.includes(f)) || !gone.some((x) => x.flags?.includes(f))) };
   const g = grammarFor(rl);
   // Rivian receipts are on for this user when the server sends the matched counts.
   const billedMode = r.billed_sessions != null;
@@ -275,7 +277,7 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   const nothing = !!r.no_energy;
   const unpriced = !!r.no_price;
   // "No energy recorded" is for a lost count, so failed tries alone don't raise it.
-  const notes = r.flags.filter((f) => f !== "null_energy" || r.sessions.some((x) => !x.no_energy && x.flags?.includes(f))).map((f) => FLAG_TEXT[f]).filter(Boolean) as string[];
+  const notes = rl.flags.filter((f) => f !== "null_energy" || r.sessions.some((x) => !x.no_energy && x.flags?.includes(f))).map((f) => FLAG_TEXT[f]).filter(Boolean) as string[];
   if (r.spans_days > 1) notes.unshift(`${r.spans_days} days`);
   const extra = r.session_count - 1;
   // One action per row. A missing or pending price outranks a likely
