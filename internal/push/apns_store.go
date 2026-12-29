@@ -296,6 +296,15 @@ func SafeNotificationURL(u string) string {
 	return u
 }
 
+// appTarget is the tap target stored for the app. The fast charge confirm goes to Money, which lists the charges to confirm: installed apps
+// open Home for a recorded charge's id (their route takes hex and dashes, the id is "live_<vehicle>_c_<unix>"), and for the web's fragment.
+func appTarget(kind, url string) string {
+	if kind == "network_confirm" {
+		return "/money"
+	}
+	return SafeNotificationURL(url)
+}
+
 // CreateNotification stores a notification's text for NotificationTTL and returns
 // its random id. Only the known kinds are stored.
 func (s *Store) CreateNotification(ctx context.Context, kind, title, body, url string) (uuid.UUID, error) {
@@ -305,7 +314,7 @@ func (s *Store) CreateNotification(ctx context.Context, kind, title, body, url s
 	id := uuid.New()
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO push_notifications (id, user_id, kind, title, body, url) VALUES ($1, $2, $3, $4, $5, $6)`,
-		id, s.userID, kind, truncate(title, 200), truncate(body, 500), appNotificationURL(url))
+		id, s.userID, kind, truncate(title, 200), truncate(body, 500), appTarget(kind, url))
 	return id, err
 }
 
@@ -347,11 +356,4 @@ func (s *Store) APNsPrefs(ctx context.Context, token string) (Preferences, bool,
 		return Preferences{}, false, nil
 	}
 	return p, err == nil, err
-}
-
-// appNotificationURL is the tap target as the app reads it: without the fragment the web uses to scroll (the app takes a path and query, and
-// "/charges/<id>#pricing" would open Home).
-func appNotificationURL(u string) string {
-	u, _, _ = strings.Cut(u, "#")
-	return SafeNotificationURL(u)
 }

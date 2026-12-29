@@ -743,7 +743,7 @@ func TestSwitchOffAllReachesIPhones(t *testing.T) {
 }
 
 // The DC fast charge "confirm the network" prompt and the trip recap reach the iPhone: each asks Apple once and leaves a text the app can
-// fetch, with a tap target the app reads (no fragment).
+// fetch, with a tap target installed apps can open.
 func TestNetworkConfirmAndTripRecapReachTheIPhone(t *testing.T) {
 	ctx, pool := apnsDB(t)
 	uid, _ := db.EnsureUser(ctx, pool, "apns-kinds-a")
@@ -766,11 +766,11 @@ func TestNetworkConfirmAndTripRecapReachTheIPhone(t *testing.T) {
 		}
 	}
 
-	svc.broadcast(st, NetworkConfirmPayload(NetworkConfirm{ChargeID: "ab-12", KWh: 40}), selectNetworkConfirm)
+	svc.broadcast(st, NetworkConfirmPayload(NetworkConfirm{ChargeID: "live_01-234_c_1766000000", KWh: 40}), selectNetworkConfirm)
 	if got := atomic.LoadInt32(&hits); got != 1 {
 		t.Fatalf("network_confirm: %d calls to Apple, want 1", got)
 	}
-	stored("network_confirm", "/charges/ab-12")
+	stored("network_confirm", "/money")
 
 	if n, err := svc.DeliverTripRecap(ctx, st, TripRecapPayload("Arrived.", "cd-34")); err != nil || n != 1 {
 		t.Fatalf("trip recap: %d sent, %v; want 1", n, err)
