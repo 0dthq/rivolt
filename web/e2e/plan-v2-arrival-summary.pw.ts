@@ -161,6 +161,14 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(line).toHaveCount(0);
     await page.getByRole("button", { name: "Map", exact: true }).click();
     await expect(line).toBeVisible();
+    // Half and back: the peek grows again for the line, and the map's credit stays above the sheet.
+    await page.locator("[data-plan-sheet-handle]").click();
+    await expect(page.locator("[data-plan-sheet]")).toHaveAttribute("data-snap", "half");
+    await expect(line).toHaveCount(0);
+    await page.getByRole("button", { name: "Map", exact: true }).click();
+    await expect(line).toBeInViewport({ ratio: 1 });
+    const top = () => page.locator("[data-plan-sheet]").evaluate((e) => e.getBoundingClientRect().top);
+    await expect.poll(async () => (await page.locator(".maplibregl-ctrl-attrib").evaluate((e) => e.getBoundingClientRect().bottom)) - (await top())).toBeLessThanOrEqual(1);
   });
 }
 
