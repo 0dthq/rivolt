@@ -27,6 +27,8 @@ export function nowChip(
     return `Asleep · since ${clock(asleepSinceMs)}`;
   // An old charge or drive says how old it is, where its state stood.
   if (v.stale && (v.kind === "charging" || v.kind === "driving")) return pillText;
+  // Plugged in on a charge with no power (starting, or paused): the iPhone's words, and nothing says it is charging.
+  if (v.kind === "charging" && v.starting) return "Starting to charge…";
   if (v.kind === "charging") return charger ? `Charging · ${charger}` : "Charging";
   if (v.kind === "driving")
     return v.speedMph != null
@@ -171,14 +173,14 @@ export default function NowHeroV2({
       data-testid="now-pill"
       data-now-chip
       className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm ${
-        pillTone === "live" || (charging && !view.stale)
+        pillTone === "live" || (charging && !view.stale && !view.starting)
           ? "border-emerald-500/40 text-emerald-300"
           : pillTone === "warn"
             ? "border-amber-500/40 text-amber-300"
             : "border-neutral-700 text-neutral-300"
       }`}
     >
-      <span className="min-w-0 truncate">{chip}</span>
+      <span className="min-w-0">{chip}</span>
     </span>
   );
   const parked = stateSlot != null && parkedSlot;
@@ -221,7 +223,7 @@ export default function NowHeroV2({
     const range = view.rangeMi != null ? dist(view.rangeMi) : null;
     const dest = destination?.destination;
     const answer: NowAnswer = charging
-      ? chargeAnswer({ etaHours: view.etaHours, etaSource: view.etaSource, live, offline, limitPct: view.limitPct, range, nowMs })
+      ? chargeAnswer({ etaHours: view.etaHours, etaSource: view.etaSource, live, offline: offline || view.starting, limitPct: view.limitPct, range, nowMs })
       : driving
         ? driveAnswer({
             destination: live && dest ? { name: dest.name, eta: dest.eta, left: destinationLeft(dest, distanceUnit) } : null,
@@ -231,7 +233,7 @@ export default function NowHeroV2({
         : parkedAnswer({ range, change: parkedChange });
     const whenDone = charging ? rangeAtLimit(view.soc, view.rangeMi, view.limitPct) : null;
     const third = charging
-      ? !offline && whenDone != null && `${dist(whenDone)} when done`
+      ? !offline && !view.starting && whenDone != null && `${dist(whenDone)} when done`
       : !driving && fullCharge != null && (
           <>
             Full charge today {fullCharge} {distanceUnit}
@@ -283,13 +285,13 @@ export default function NowHeroV2({
         data-now-tidy="true"
         data-now-soft="true"
         data-ui-hero="true"
-        data-live={!live ? undefined : charging ? "charging" : driving ? "driving" : undefined}
-        className={`relative rounded-2xl border bg-neutral-900/60 p-5 ${critical ? "border-rose-500/50" : charging && !view.stale ? "border-emerald-500/30" : "border-neutral-800"}`}
+        data-live={!live || (charging && view.starting) ? undefined : charging ? "charging" : driving ? "driving" : undefined}
+        className={`relative rounded-2xl border bg-neutral-900/60 p-5 ${critical ? "border-rose-500/50" : charging && !view.stale && !view.starting ? "border-emerald-500/30" : "border-neutral-800"}`}
       >
-        <div className="pointer-events-none relative z-10 mb-3 flex items-center justify-between gap-3 max-[359px]:gap-2 [&_[data-now-chip]]:min-w-0 max-[430px]:[&_[data-now-chip]]:px-2.5 max-[430px]:[&_[data-now-chip]]:text-xs">
+        <div className="pointer-events-none relative z-10 mb-3 flex flex-wrap items-center justify-between gap-3 max-[359px]:gap-2 [&_[data-now-chip]]:min-w-0 max-[430px]:[&_[data-now-chip]]:px-2.5 max-[430px]:[&_[data-now-chip]]:text-xs">
           {chipEl}
           {telemetryLink && (
-            <LiveLink pulse={live && (charging || driving)} />
+            <LiveLink pulse={live && ((charging && !view.starting) || driving)} />
           )}
         </div>
         {/* One column on a phone, in this order; from 900 px the graph takes the right side and the last row takes the height left over. */}
@@ -313,7 +315,7 @@ export default function NowHeroV2({
                 size={112}
                 value={view.soc}
                 label={view.soc > 0 ? `Battery ${Math.round(view.soc)} percent` : "Battery level unknown"}
-                live={charging && live}
+                live={charging && live && !view.starting}
                 tone={offline ? "idle" : critical ? "critical" : "ok"}
                 limit={view.limitPct}
               >
@@ -364,10 +366,10 @@ export default function NowHeroV2({
       data-now-tidy="true"
       data-ui-hero="true"
       data-live={charging ? "charging" : view.kind === "driving" ? "driving" : undefined}
-      className={`relative rounded-2xl border bg-neutral-900/60 p-5 ${critical ? "border-rose-500/50" : charging && !view.stale ? "border-emerald-500/30" : "border-neutral-800"}`}
+      className={`relative rounded-2xl border bg-neutral-900/60 p-5 ${critical ? "border-rose-500/50" : charging && !view.stale && !view.starting ? "border-emerald-500/30" : "border-neutral-800"}`}
     >
       {/* The one status line: the state and since when, with the Live button on the same row. */}
-      <div className="pointer-events-none relative z-10 mb-4 flex items-center justify-between gap-3 max-[359px]:gap-2 [&_[data-now-chip]]:min-w-0 max-[359px]:[&_[data-now-chip]]:px-2.5 max-[359px]:[&_[data-now-chip]]:text-xs">
+      <div className="pointer-events-none relative z-10 mb-4 flex flex-wrap items-center justify-between gap-3 max-[359px]:gap-2 [&_[data-now-chip]]:min-w-0 max-[359px]:[&_[data-now-chip]]:px-2.5 max-[359px]:[&_[data-now-chip]]:text-xs">
         {chipEl}
         {telemetryLink && (
           <LiveLink pulse={charging || view.kind === "driving"} />

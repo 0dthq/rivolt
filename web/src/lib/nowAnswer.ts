@@ -32,7 +32,7 @@ export function minutesLeft(hours: number): string {
 
 // Charging: with a finish time the truck is live for, that time leads; without one, or while the reading is old (a finish time counted
 // from now would then move on by itself), the range leads and the layout stays the same. An `offline` truck may have stopped charging
-// since: nothing says that it still is.
+// since, and one with no power is not charging yet: for both (`offline`) nothing says that it is.
 export function chargeAnswer(i: { etaHours: number | null; etaSource: EtaSource | null; live: boolean; offline?: boolean; limitPct: number | null; range: string | null; nowMs: number }): NowAnswer {
   const limit = i.limitPct != null ? Math.round(i.limitPct) : null;
   if (i.etaHours == null || !(i.etaHours > 0) || !i.live) {

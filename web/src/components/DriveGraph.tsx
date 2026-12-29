@@ -239,10 +239,10 @@ export function DriveGraph({ series, startedMs, nowMs, unit, nowPct, note = null
 // The legend, with the drive mode (and the gear when it is not Drive) quiet at the end of its row.
 function LegendRow({ items, note }: { items: Parameters<typeof Legend>[0]["items"]; note: string | null }) {
   return (
-    <div className="mt-1 flex items-start justify-between gap-3">
+    <div className="mt-1 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
       <Legend bare items={items} />
       {note && (
-        <span data-testid="now-drive-mode" className="shrink-0 text-xs text-neutral-400">
+        <span data-testid="now-drive-mode" className="ml-auto min-w-0 text-xs text-neutral-400">
           {note}
         </span>
       )}
