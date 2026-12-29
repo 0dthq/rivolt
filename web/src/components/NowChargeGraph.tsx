@@ -77,7 +77,8 @@ export function ChargePowerRow({ powerKw }: { powerKw: number | null }) {
   // Design "charge_pulse": the bolt beside the figure while power flows.
   const pulse = chargePulseState(useDesignPreview("charge_pulse"), powerKw, false);
   const pts = series?.open ? series.power : [];
-  const now = powerKw ?? pts[pts.length - 1]?.y ?? null;
+  // Only the live reading: a stored sample is the past, and a dash says there is none.
+  const now = powerKw;
   const from = pts.length > 1 ? pts[0].y : null;
   return (
     <Measure

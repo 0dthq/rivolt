@@ -57,9 +57,9 @@ export function driveAnswer(i: { destination: { name: string; eta: string; left:
 }
 
 // Parked, plugged or asleep: the range leads, then what the battery lost since it parked (the parked graph's own figure, in percent).
-export function parkedAnswer(i: { range: string | null; change: { value: string; since: string } | null }): NowAnswer {
+export function parkedAnswer(i: { range: string | null; change: { value: string; since: string; afterCharge?: boolean } | null }): NowAnswer {
   const c = i.change;
-  const sub = !c ? null : c.since === "in 24 h" ? `${c.value} in 24 h` : `${c.value} since parked`;
+  const sub = !c ? null : c.since === "in 24 h" || c.afterCharge ? `${c.value} ${c.since}` : `${c.value} since parked`;
   return { label: "Range", big: i.range ?? "—", unit: null, sub, subQuiet: false, rangeUnderRing: false };
 }
 

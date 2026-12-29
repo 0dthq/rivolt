@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { chargeAnswer, clockParts, driveAnswer, driveProgress, minutesLeft, parkedAnswer, rangeAtLimit, toGo } from "./nowAnswer";
+import { parkedSummary } from "./parkedSeries";
+import type { ParkedSeries } from "./api";
 import { chargeFinishMs, clock } from "./nowState";
 
 const now = Date.UTC(2026, 0, 1, 12, 0, 20);
@@ -70,5 +72,17 @@ describe("parked", () => {
     expect(parkedAnswer({ range: "186 mi", change: { value: "−1.7%", since: "since 10:01 PM" } })).toMatchObject({ label: "Range", sub: "−1.7% since parked", rangeUnderRing: false });
     expect(parkedAnswer({ range: "186 mi", change: { value: "−2.0%", since: "in 24 h" } }).sub).toBe("−2.0% in 24 h");
     expect(parkedAnswer({ range: null, change: null })).toMatchObject({ big: "—", sub: null });
+  });
+});
+
+describe("the parked loss names its span", () => {
+  const at = (h: number) => new Date(Date.UTC(2026, 10, 20, h)).toISOString();
+  const series = (socs: number[]) =>
+    ({ from: at(0), to: at(5), parked_since: at(2), points: socs.map((soc, i) => ({ t: at(i + 1), soc, seg: i < 1 ? 0 : 1 })) }) as unknown as ParkedSeries;
+  const sub = (socs: number[]) => parkedAnswer({ range: null, change: parkedSummary(series(socs), null) }).sub;
+
+  it("says since parked, or the time when the truck was charged where it stands", () => {
+    expect(sub([70, 70, 69, 68])).toBe("\u22122.0% since parked");
+    expect(sub([60, 80, 79, 78])).toMatch(/^\u22122\.0% since \d{1,2}:\d{2}/);
   });
 });

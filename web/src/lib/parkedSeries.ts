@@ -87,7 +87,7 @@ export function openSleepSince(s: ParkedSeries): number | null | undefined {
 
 // The header's figure: the loss since the parked marker, up to the card's own battery (the ring). A drive or a charge earlier in the
 // window is another stretch and never counts.
-export function parkedSummary(series: ParkedSeries, nowPct: number | null): { value: string; since: string } {
+export function parkedSummary(series: ParkedSeries, nowPct: number | null): { value: string; since: string; afterCharge: boolean } {
   const to = Date.parse(series.to);
   const stored = series.points;
   const pts = nowPct != null && nowPct > 0 ? [...stored.filter((p) => to - Date.parse(p.t) > 60_000), { t: series.to, soc: nowPct, seg: stored[stored.length - 1].seg }] : stored;
@@ -95,5 +95,7 @@ export function parkedSummary(series: ParkedSeries, nowPct: number | null): { va
   const parked = series.parked_since ? Date.parse(series.parked_since) : null;
   const sinceIn = parked != null && parked > Date.parse(series.from) ? parked : null;
   const start = sinceIn != null ? pts.filter((p) => p.seg === last.seg)[0] : pts[0];
-  return parkedChange(start.soc, last.soc, sinceIn);
+  // Charged right before the span began: the truck may have stood here longer than that, so the card names the time, not "parked".
+  const before = sinceIn != null ? pts.filter((p) => Date.parse(p.t) < Date.parse(start.t)).pop() : undefined;
+  return { ...parkedChange(start.soc, last.soc, sinceIn), afterCharge: !!before && start.soc - before.soc >= 1 };
 }
