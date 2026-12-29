@@ -37,6 +37,10 @@ async function signedIn(page: Page, opts: Parameters<typeof stubApi>[1] = {}) {
   await stubApi(page, { admin: false, ...opts });
   // A server that offers the outside temperature, so its card is there.
   await page.route("**/api/settings/ambient-temp", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ enabled: false }) }));
+  // A server with the reminders, so the R2 month is there.
+  await page.route("**/api/settings/engagement", (r) =>
+    r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ timezone: "", timezone_stored: false, weekly_recap: false, trip_recap: false, plug_threshold_pct: 40, plug_remind_at: "20:00", r2_arrival_month: null }) }),
+  );
   // A server that bills, so the Plan card is there.
   await page.route("**/api/auth/me", (r) =>
     r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ user_id: "u-sample", username: "sample@example.com", role: "user", onboarding_completed: true, plan: "free", plan_source: null, plan_period_end: null, plan_trial_ends: null, plan_ended_at: null, plan_ended_source: null, billing_enabled: true, history_days: 90 }) }),

@@ -14,7 +14,7 @@ import { DELETE_APPLE_NOTE } from "../lib/proCopy";
 import { inDemo } from "../lib/demo";
 import DemoSettings from "./DemoSettings";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   ApiError,
   backend,
@@ -162,9 +162,17 @@ function SettingsPageInner() {
   const rootRef = useRef<HTMLDivElement>(null);
 
   const [tab, setTab] = useState<TabId>(() => tabFor(location.search, location.hash));
-  // Every link followed opens its own group, also while Settings is already open (the banner's "Reconnect"); between links the reader's
-  // choice stands, so a #card in the address never pulls them back.
+  // Every link followed opens its own group, also while Settings is already open (the banner's "Reconnect").
   useEffect(() => setTab(tabFor(location.search, location.hash)), [location.key, location.search, location.hash]);
+  // The reader's own choice takes the link's card out of the address: a reload, Back or a second tap then keeps the group and scrolls nowhere.
+  const navigate = useNavigate();
+  const choose = (t: TabId) => {
+    const sp = new URLSearchParams(location.search);
+    sp.delete("section");
+    sp.set("tab", t);
+    navigate({ search: `?${sp}`, hash: "" }, { replace: true });
+    setTab(t);
+  };
   // A group with nothing in it is not offered: the planner where it is off, App where the theme is fixed and no iPhone app is listed. A link
   // to one opens Account.
   const themeFixed = useThemeLocked();
@@ -234,7 +242,7 @@ function SettingsPageInner() {
           <button
             key={t.id}
             type="button"
-            onClick={() => setTab(t.id)}
+            onClick={() => choose(t.id)}
             className={`px-3 py-2 text-sm transition-colors ${
               shown === t.id
                 ? "border-b-2 border-emerald-500 text-neutral-100"
@@ -359,7 +367,7 @@ function SettingsPageInner() {
 
 // The first card of Settings: who is signed in (the same circle as the header's button) and, in one line, how the Rivian connection is
 // doing. Sign out sits here, beside the name it signs out. The line reads the same status the Rivian account card below works with.
-export function rivianLine(r?: { enabled?: boolean; authenticated?: boolean; mfa_pending?: boolean; needs_reauth?: boolean; paused?: boolean; email?: string; session_days_left?: number }, refused = false): {
+export function rivianLine(r?: { enabled?: boolean; authenticated?: boolean; mfa_pending?: boolean; needs_reauth?: boolean; paused?: boolean; email?: string; session_days_left?: number }, refused: boolean | null = false): {
   tone: "ok" | "warn" | "off";
   text: string;
 } | null {
@@ -368,6 +376,8 @@ export function rivianLine(r?: { enabled?: boolean; authenticated?: boolean; mfa
   if (r.mfa_pending) return { tone: "warn", text: "Rivian is waiting for your verification code" };
   if (r.needs_reauth) return { tone: "warn", text: "Rivian sign-in expired. Reconnect to keep recording" };
   if (!r.authenticated) return { tone: "off", text: "Rivian is not connected" };
+  // Whether Rivian lets the account read the truck is still being asked: say nothing rather than a "connected" that may be taken back.
+  if (refused === null) return null;
   // Signed in, but Rivian does not let the account read the truck (Now's banner says what to do): nothing is being recorded.
   if (refused) return { tone: "warn", text: "Rivian isn't giving access to this truck" };
   const days = r.session_days_left;
@@ -378,10 +388,12 @@ export function rivianLine(r?: { enabled?: boolean; authenticated?: boolean; mfa
 function AccountIdentityCard() {
   const me = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 });
   const status = useQuery({ queryKey: ["rivian", "status"], queryFn: () => backend.rivianStatus() });
-  const vehicles = useQuery({ queryKey: ["vehicles"], queryFn: () => backend.vehicles() });
+  const signedIn = !!status.data?.authenticated;
+  // Now's own two reads (same keys, same pace), so the line and Now's banner never disagree.
+  const vehicles = useQuery({ queryKey: ["rivian", "vehicles"], queryFn: () => backend.vehicles(), enabled: signedIn, staleTime: 5 * 60_000, retry: 1 });
   const { selectedID } = useSelectedVehicle(vehicles.data);
-  const now = useQuery({ queryKey: ["vehicle", "now", selectedID], queryFn: () => backend.vehicleNow(selectedID!), enabled: !!selectedID, retry: 0 });
-  const line = rivianLine(status.data, accessRefused(now.data));
+  const now = useQuery({ queryKey: ["vehicle", "now", selectedID], queryFn: () => backend.vehicleNow(selectedID!), enabled: signedIn && !!selectedID, refetchInterval: 15_000, retry: 0 });
+  const line = rivianLine(status.data, vehicles.isLoading || now.isLoading ? null : accessRefused(now.data));
   const dot = line?.tone === "ok" ? "bg-emerald-400" : line?.tone === "warn" ? "bg-amber-400" : "bg-neutral-500";
   return (
     <Card id="you">
