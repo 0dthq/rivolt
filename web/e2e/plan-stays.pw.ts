@@ -84,8 +84,12 @@ const sameMaps = (page: Page) => page.evaluate(() => {
   const now = [...document.querySelectorAll(".maplibregl-canvas")];
   return was.length > 0 && was.length === now.length && was.every((m, i) => m === now[i]);
 });
-// What Send to truck answers inside a day's card is not the plan.
-const says = async (page: Page) => (await page.locator("[data-day-card], [data-plan-timeline]").allTextContents()).map((t) => t.replace(/Rivian accepted the trip\..*$/, ""));
+// What Send to truck answers inside a day's card is not the plan, and neither are the map's own notes, which come when it is drawn (the map: sameMaps).
+const says = async (page: Page) => (await page.locator("[data-day-card], [data-plan-timeline]").evaluateAll((all) => all.map((e) => {
+  const copy = e.cloneNode(true) as Element;
+  copy.querySelectorAll("[data-trip-map]").forEach((m) => m.remove());
+  return copy.textContent ?? "";
+}))).map((t) => t.replace(/Rivian accepted the trip\..*$/, ""));
 const inView = (page: Page, selector: string) => expect.poll(() => page.evaluate((s) => {
   const b = document.querySelector(s)?.getBoundingClientRect();
   const sheet = document.querySelector("[data-plan-sheet]")?.getBoundingClientRect().top ?? window.innerHeight;
@@ -142,7 +146,7 @@ for (const days of [1, 3] as const) for (const made of ["just made", "opened fro
     net.let();
     await expect(card(page).first()).toContainText("Deltaport");
     await expect(card(page)).toHaveCount(days === 1 ? 1 : 2);
-    expect(await sameMaps(page)).toBe(false);
+    await expect.poll(() => sameMaps(page)).toBe(false); // the old plan names Deltaport too, so the lines above can pass before the new one is drawn
     expect((await says(page)).join()).not.toContain("Charlieburg");
     await expect(page.getByText(/Showing saved snapshot/)).toHaveCount(0);
     await expect(go(page)).toBeHidden(); // the form folds for the new plan

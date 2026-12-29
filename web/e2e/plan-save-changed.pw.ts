@@ -132,6 +132,7 @@ test("when the change cannot be planned nothing is saved and the page says why Â
   // The same with a fresh plan: it stays as well, the reason is at the button, and a second try from Saved does not store the new places with it.
   seen.fail = false;
   await plan(page);
+  await expect(page.locator("[data-plan-sheet]").getByRole("heading", { name: "Chicago â†’ Denver" })).toBeVisible(); // the new plan is here: failing from now on is not for this one
   await expect(page.locator("[data-save-trip]").getByRole("alert")).toHaveCount(0);
   seen.fail = true;
   await swap(page);
