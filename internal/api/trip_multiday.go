@@ -268,8 +268,12 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			badRequest(w, msg)
 			return
 		}
+		if msg := req.daysWindowErr(startAt, planNow()); msg != "" {
+			badRequest(w, msg)
+			return
+		}
 		// Planning from where the truck is leaves now: a past start is stale.
-		if req.OriginFromVehicle && startAt.Before(time.Now()) {
+		if req.OriginFromVehicle && startAt.Before(planNow()) {
 			startAt = time.Time{}
 		}
 		pack := req.PackKWh
@@ -546,6 +550,20 @@ func (req *tripPlanMultidayRequest) start(origin tripmultiday.Waypoint, now time
 	return at, ""
 }
 
+// daysWindowErr is the 400 message for a day that leaves too long after the trip does. Days are planned in one shifted time frame
+// (far_future.go): none can leave more than 30 days after the trip starts.
+func (req *tripPlanMultidayRequest) daysWindowErr(startAt, now time.Time) string {
+	if startAt.Before(now) {
+		startAt = now
+	}
+	for i, d := range req.Days {
+		if t, err := time.Parse(time.RFC3339, d.DepartAt); err == nil && t.After(startAt.Add(farFutureAfter)) {
+			return "day " + itoa(i+1) + ": depart_at must be within 30 days of the trip's start"
+		}
+	}
+	return ""
+}
+
 // validate checks the request's numbers and places before anything is planned:
 // coordinates in range, percentages in range, times inside the departure
 // window. A non-empty result is the 400 message, naming the day.
@@ -574,15 +592,13 @@ func (req *tripPlanMultidayRequest) validate(now time.Time) string {
 			return m
 		}
 	}
-	// The place a trip from the truck starts at is not known yet: start_at stands in here, and the handler reads start_local there.
-	asked := *req
-	if req.OriginFromVehicle && req.StartAt != "" {
-		asked.StartLocal = ""
-	}
-	startAt := time.Time{}
-	if !req.OriginFromVehicle || req.StartAt != "" {
-		var m string
-		if startAt, m = asked.start(req.Origin.waypoint(), now); m != "" {
+	// Whose clock start_local is on is not known yet for a trip from the truck: the handler checks its times once it knows where that is.
+	if !req.OriginFromVehicle || req.StartLocal == "" {
+		startAt, m := req.start(req.Origin.waypoint(), now)
+		if m != "" {
+			return m
+		}
+		if m := req.daysWindowErr(startAt, now); m != "" {
 			return m
 		}
 	}
@@ -603,15 +619,6 @@ func (req *tripPlanMultidayRequest) validate(now time.Time) string {
 			if t, err := time.Parse(time.RFC3339, d.DepartAt); err == nil {
 				if err := departureWindowErr(t, now); err != nil {
 					return n + ": depart_at " + err.Error()
-				}
-				// Days are planned in one shifted time frame (far_future.go): a
-				// day cannot leave more than 30 days after the trip starts.
-				start := now
-				if startAt.After(now) {
-					start = startAt
-				}
-				if t.After(start.Add(farFutureAfter)) {
-					return n + ": depart_at must be within 30 days of the trip's start"
 				}
 			}
 		}

@@ -55,6 +55,32 @@ func approx(a, b, eps float64) bool { return math.Abs(a-b) < eps }
 
 func f64(v float64) *float64 { return &v }
 
+// The same rule on both sides of UTC and of the equator.
+func TestClockTimeOnTheDaysTheClocksChange(t *testing.T) {
+	for _, tc := range []struct{ zone, wall, want string }{
+		{"America/Denver", "2027-03-14T02:30", "2027-03-14T09:30"}, // skipped: 03:30 MDT
+		{"America/Denver", "2026-11-01T01:30", "2026-11-01T07:30"}, // twice: the first, MDT
+		{"America/Denver", "2026-11-01T02:00", "2026-11-01T09:00"},
+		{"Europe/Berlin", "2027-03-28T02:30", "2027-03-28T01:30"}, // 03:30 CEST
+		{"Europe/Berlin", "2026-10-25T02:30", "2026-10-25T00:30"}, // the first, CEST
+		{"Europe/Berlin", "2026-10-25T03:00", "2026-10-25T02:00"},
+		{"Europe/London", "2027-03-28T01:30", "2027-03-28T01:30"},    // 02:30 BST
+		{"Europe/London", "2026-10-25T01:30", "2026-10-25T00:30"},    // the first, BST
+		{"Australia/Sydney", "2026-10-04T02:30", "2026-10-03T16:30"}, // 03:30 AEDT
+		{"Australia/Sydney", "2027-04-04T02:30", "2027-04-03T15:30"}, // the first, AEDT
+		{"Asia/Kolkata", "2026-10-25T08:00", "2026-10-25T02:30"},
+	} {
+		loc, err := time.LoadLocation(tc.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wall, _ := time.Parse("2006-01-02T15:04", tc.wall)
+		if got := ClockTime(wall, loc).UTC().Format("2006-01-02T15:04"); got != tc.want {
+			t.Errorf("%s %s: %s, want %s", tc.zone, tc.wall, got, tc.want)
+		}
+	}
+}
+
 func at(h, m int) time.Time { return time.Date(2026, 10, 20, h, m, 0, 0, time.UTC) }
 
 func wp(n float64) Waypoint { return Waypoint{Latitude: n, Longitude: n} }

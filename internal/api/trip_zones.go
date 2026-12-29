@@ -36,7 +36,7 @@ func zoneAt(w tripmultiday.Waypoint) *time.Location {
 
 // departureOf is when a trip leaves. wall ("2027-01-20T08:00") is read on the clock at the start and wins; moment (RFC 3339) is for a
 // client that sends no wall time (an installed app: exactly the moment it always was) and for a start that names no zone. The zero time
-// means the request names no departure. On a day the clocks go forward a time that is skipped reads as the hour after.
+// means the request names no departure. Days the clocks change: tripmultiday.ClockTime.
 func departureOf(wall, moment string, start tripmultiday.Waypoint) (time.Time, error) {
 	var at time.Time
 	if moment != "" {
@@ -60,12 +60,7 @@ func departureOf(wall, moment string, start tripmultiday.Waypoint) (time.Time, e
 		}
 		return at, nil
 	}
-	if at, err = time.ParseInLocation(wallTimeLayout, wall, loc); err != nil {
-		return time.Time{}, err
-	}
-	// A skipped time comes back an hour early; the same step the other way is the clock after the change.
-	_, off := at.Zone()
-	return at.Add(read.Sub(at.UTC().Add(time.Duration(off) * time.Second))), nil
+	return tripmultiday.ClockTime(read, loc), nil
 }
 
 // handleTripZones names the zone at each point, "" where there is none, so the planner can say whose clock a time is on before there is

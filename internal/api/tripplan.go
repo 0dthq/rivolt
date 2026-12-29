@@ -182,7 +182,7 @@ func handleTripPlan(c rivian.Client, mon *rivian.StateMonitor, pool *sql.DB, uid
 			badRequest(w, field+err.Error())
 			return
 		}
-		if req.OriginFromVehicle && departAt.Before(time.Now()) {
+		if req.OriginFromVehicle && departAt.Before(planNow()) {
 			departAt = time.Time{} // from where the truck is, leaving now
 		}
 		in := rivian.PlanTripInput{

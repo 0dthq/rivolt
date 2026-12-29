@@ -99,6 +99,17 @@ func TestDepartureFromTheTruckIsOnTheTrucksClock(t *testing.T) {
 	if code, out, _ := runPlan(t, when, denverPt); code != 400 || !strings.Contains(fmt.Sprint(out["error"]), "depart_local") {
 		t.Errorf("a departure outside the window: %d %v", code, out)
 	}
+	if code, out, _ := runPlan(t, `"depart_local":"2027-01-20T08:00","origin_from_vehicle":true,`, denverPt); code != 200 || utcOf(fmt.Sprint(out["depart_at"])) != "2027-01-20T16:00:00Z" {
+		t.Errorf("single: %d leaves %v, want 08:00 PST", code, out["depart_at"])
+	}
+	// The later days are measured from that start, not from now, and refused past it.
+	for day2, want := range map[string]int{"2027-02-15T16:00:00Z": 200, "2027-02-25T16:00:00Z": 400} {
+		code, out := runMultiday(t, &daysPlanner{}, `{`+mdVehicle+`"origin_from_vehicle":true,"start_local":"2027-01-20T08:00","days":[
+		  {"end":{"lat":36.17,"lon":-115.14},"overnight":{"l2_kw":0}},{"depart_at":"`+day2+`","end":{"lat":34.05,"lon":-118.24}}]}`)
+		if code != want {
+			t.Errorf("day 2 on %s: %d %v", day2, code, out["_body"])
+		}
+	}
 	req := tripPlanMultidayRequest{StartLocal: "2027-01-20T08:00", StartAt: "2027-01-20T14:00:00Z", OriginFromVehicle: true}
 	if m := req.validate(testNow); m != "" {
 		t.Fatal(m)
