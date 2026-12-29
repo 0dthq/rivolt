@@ -95,6 +95,7 @@ test("\"+1h\" is an hour from now wherever the trip starts, and follows a new st
   await page.getByRole("button", { name: "+1h", exact: true }).click(); // 12:42 in Denver
   await page.getByRole("button", { name: /swap/i }).click(); // now from Chicago: 13:42
   await expect(whose(page)).toHaveCount(0);
+  await quiet(page); // the new start's zone has arrived
   await plan(page);
   await expect.poll(() => plans.length).toBe(1);
   expect(plans[0]).toMatchObject({ depart_local: "2026-11-17T13:42", depart_at: "2026-11-17T19:42:00.000Z" });
