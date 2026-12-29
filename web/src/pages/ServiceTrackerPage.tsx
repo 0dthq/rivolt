@@ -68,6 +68,9 @@ function Tracker({ vehicleID }: { vehicleID: string }) {
   const visits = sortVisits(d.visits);
   const open = visits.filter((v) => !isDone(v));
   const past = visits.filter(isDone);
+  // With both lists empty, say which account was read: Rivian lists visits by account.
+  const noneListed = d.visits_state === "ok" && d.requests_state === "ok" && d.visits.length === 0 && d.requests.length === 0;
+  const forWhom = noneListed ? ` for ${d.account_email || "the connected Rivian account"}` : "";
   const kept = (part: TrackerPart) => (d.kept?.[part] ? keptText(d.kept[part], tz) : "");
   const odometerMi = (state.data?.odometer_km ?? 0) * MI_PER_KM;
   return (
@@ -84,12 +87,12 @@ function Tracker({ vehicleID }: { vehicleID: string }) {
         </p>
       )}
 
-      <Part title="Appointments" part="visits" what="your appointments" state={d.visits_state} kept={kept("visits")} count={open.length} empty="Rivian lists no open visits.">
+      <Part title="Appointments" part="visits" what="your appointments" state={d.visits_state} kept={kept("visits")} count={open.length} empty={`Rivian lists no open visits${forWhom}.${noneListed ? " If you see one in the Rivian app, check that it's signed in with the same account." : ""}`}>
         {open.map((v, i) => (
           <Row key={i} title={visitTitle(v)} lines={visitLines(v, tz)} />
         ))}
       </Part>
-      <Part title="Open requests" part="requests" what="your open requests" state={d.requests_state} kept={kept("requests")} count={d.requests.length} empty="Rivian lists no open requests.">
+      <Part title="Open requests" part="requests" what="your open requests" state={d.requests_state} kept={kept("requests")} count={d.requests.length} empty={`Rivian lists no open requests${forWhom}.`}>
         {d.requests.map((r, i) => (
           <Row key={i} title={r.title || "Service request"} lines={[requestLine(r, tz)]} />
         ))}

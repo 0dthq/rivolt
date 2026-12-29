@@ -27,6 +27,7 @@ export type ProblemsSince = {
 };
 export type ServiceTracker = {
   fetched_at: string;
+  account_email?: string; // the Rivian account that was read
   requests_state: PartState;
   requests: ServiceRequest[];
   visits_state: PartState;
