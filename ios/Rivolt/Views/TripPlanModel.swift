@@ -195,7 +195,8 @@ final class TripPlanModel {
             i = TripPlanLogic.nightIndex(vias, origin: (start.lat, start.lon), stay: (v.lat, v.lon), destination: (t.end.lat, t.end.lon))
         }
         next.insert(v, at: i ?? vias.count)
-        await replan(adding: next, source: source)
+        // One put back is there again: if it goes another way later, that is asked about.
+        await replan(adding: next, takenOut: shown.inputs?.takenOut.filter { $0.id != v.id && $0.name != v.name }, source: source)
     }
 
     /// Plans the same trip again with the same stops (after a setting the planner reads changed, such as the preferred networks).
@@ -207,8 +208,8 @@ final class TripPlanModel {
     func removeVia(at i: Int, source: some TripSource) async {
         guard vias.indices.contains(i) else { return }
         var next = vias
-        next.remove(at: i)
-        await replan(adding: next, source: source)
+        let out = next.remove(at: i)
+        await replan(adding: next, takenOut: (shown.inputs?.takenOut ?? []) + [out], source: source)
     }
 
     /// Moves one of the person's stops a place earlier (-1) or later (1) in the order the route visits them, and plans again.
@@ -222,12 +223,13 @@ final class TripPlanModel {
 
     /// Plans the same trip with another set of stops, keeping the plan on screen until the answer is in; if it cannot be planned, the plan and
     /// the stops stay as they were and the problem is said.
-    private func replan(adding stops: [PlanVia], keepOrder: Bool = false, toOneDay: Bool = false, source: some TripSource) async {
+    private func replan(adding stops: [PlanVia], takenOut: [PlanVia]? = nil, keepOrder: Bool = false, toOneDay: Bool = false, source: some TripSource) async {
         guard var next = shown.inputs, let start = next.start, !busy, plan != nil else { return }
         updateProblem = nil
         let asked = turn, before = next.departure
         next.customOrder = keepOrder || next.customOrder
         next.vias = next.customOrder ? stops : TripPlanLogic.orderedVias(stops, along: roadLine)
+        if let takenOut { next.takenOut = takenOut }
         // Planned from now: a departure that has passed is not this plan's.
         if let d = before, d.at <= Date() { next.departure = nil }
         pending = (asked, next.vias)
@@ -674,7 +676,8 @@ final class TripPlanModel {
     }
 
     /// `stops`: the places to pass through; nil: those of the trip on screen, when it goes to the same place.
-    private func plan(source: some TripSource, stops: [PlanVia]?) async {
+    /// `without`: those the person asked to leave out.
+    private func plan(source: some TripSource, stops: [PlanVia]?, without: [PlanVia] = []) async {
         guard let destination, work != .planning else { return }
         turn += 1
         let asked = turn
@@ -682,8 +685,8 @@ final class TripPlanModel {
         let tapped = leaveNow ? nil : departure
         let from = startID
         var next = TripInputs(origin: origin, destination: destination, soc: useTruckCharge ? nil : startingSoc, target: arrivalTarget, departure: tapped,
-                              kept: shown.inputs?.kept ?? [:])
-        if let stops { next.vias = stops } else if let before = shown.inputs, before.end == next.end {
+                              takenOut: shown.inputs?.takenOut ?? [], kept: shown.inputs?.kept ?? [:])
+        if let stops { next.vias = stops; next.takenOut += without } else if let before = shown.inputs, before.end == next.end {
             next.vias = before.vias
             next.customOrder = before.customOrder
         }
@@ -738,7 +741,7 @@ final class TripPlanModel {
 
     /// Plans the trip with none of its stops, after it couldn't be planned with them.
     func planWithoutStops(source: some TripSource) async {
-        await plan(source: source, stops: [])
+        await plan(source: source, stops: [], without: vias)
     }
 
     /// The daily limit changed: a list of stays found for the old one no longer fits. The nights of a saved trip stay.
@@ -850,7 +853,9 @@ final class TripPlanModel {
 
     /// The server has the trip `id` as `trip` now. When another is on screen, nothing changes there.
     func saved(_ trip: SavedTrip, for id: UUID) {
-        if shown.id == id { shown.saved = trip }
+        guard shown.id == id else { return }
+        shown.saved = trip
+        shown.inputs?.takenOut = []
     }
 
     /// The saved trip `id` was deleted: what is on screen stays, as one that isn't saved, and no late answer makes it a saved one again.

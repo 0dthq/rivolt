@@ -101,7 +101,7 @@ final class SavedStopsTests: XCTestCase {
         await m.planNight(source: src, at: .init(name: "Inn", lat: 40.5, lon: -100, l2Kw: 7))
         XCTAssertEqual(m.shown.losses, [])
         await m.removeVia(at: 0, source: src)
-        XCTAssertEqual(m.shown.losses, ["the night at Inn", "Diner"])
+        XCTAssertEqual(m.shown.losses, ["the night at Inn"], "the night went with it, and the person only took out the stop")
         XCTAssertTrue(SavedTripLogic.lossWords(["A", "B"]).hasSuffix("To keep them, save this plan as a new trip."))
     }
 
@@ -193,8 +193,61 @@ final class SavedStopsTests: XCTestCase {
         moved.moveCenter(.init(lat: 40.7, lon: -98), source: NoPreview())
         await moved.confirmMove(source: src)
         XCTAssertEqual(moved.shown.losses, [], "a stop that was moved is still there")
-        await moved.removeVia(at: 0, source: src)
-        XCTAssertEqual(moved.shown.losses, ["Diner"], "one of two at the same place")
+    }
+
+    func testAStopThePersonTookOutIsNotAskedAbout() async throws {
+        let src = Planner(), (_, m) = try opened(inputs([diner, lake]))
+        await m.removeVia(at: 0, source: src)
+        XCTAssertEqual(names(m.savedInputs()), ["Lake"])
+        XCTAssertEqual(m.shown.losses, [])
+        await m.plan(source: src)
+        XCTAssertEqual(m.shown.losses, [], "planned again, it is still their choice")
+        m.startMove(at: 0)
+        m.moveCenter(.init(lat: 40.7, lon: -98), source: NoPreview())
+        await m.confirmMove(source: src)
+        await m.removeVia(at: 0, source: src)
+        XCTAssertEqual(m.shown.losses, [], "moved, then taken out")
+        let (_, without) = try opened(inputs([diner, lake]))
+        await without.planWithoutStops(source: src)
+        XCTAssertEqual(without.shown.losses, [], "the button names the stops")
+        src.failure = APIError.server(status: 500, message: "")
+        let (_, failed) = try opened(inputs([diner, lake]))
+        await failed.removeVia(at: 0, source: src)
+        XCTAssertEqual(failed.shown.inputs?.takenOut, [], "couldn't be planned: it is still there")
+    }
+
+    func testWhatGoesWithoutThePersonsDoingIsStillAskedAbout() async throws {
+        let src = Planner(), (_, m) = try opened(inputs([diner, lake]))
+        await m.removeVia(at: 0, source: src)
+        m.destination = place("Example Destination, exactly", 41.001, -95)
+        await m.plan(source: src)
+        XCTAssertEqual(m.shown.losses, ["Lake"], "they took out only the diner")
+        let (_, back) = try opened(inputs([diner]))
+        await back.removeVia(at: 0, source: src)
+        await back.addVia(AlongCharger(lat: 40.2, lon: -102, name: "Diner"), source: src)
+        back.destination = place("Example Destination, exactly", 41.001, -95)
+        await back.plan(source: src)
+        XCTAssertEqual(back.shown.losses, ["Diner"], "taken out, put back, then gone with the destination")
+        let (_, twice) = try opened(inputs([diner, lake, diner]))
+        await twice.removeVia(at: 0, source: src)
+        XCTAssertEqual(twice.shown.losses, [], "one of two at the same place")
+        await twice.replanKeepingStops(source: src)
+        XCTAssertEqual(twice.shown.losses, [])
+        twice.destination = back.destination
+        await twice.plan(source: src)
+        XCTAssertEqual(twice.shown.losses, ["Lake", "Diner"], "the other one is not their doing")
+        let (_, night) = try openedWithNights()
+        await night.clearNight(source: src)
+        XCTAssertEqual(night.shown.losses, ["the night at Inn"], "Back to one day doesn't say that the saved night goes")
+    }
+
+    func testAfterASaveTheTripStartsAfresh() async throws {
+        let src = Planner(), list = SavedTripsModel(), saves = SlowSaves(), (_, m) = try opened(inputs([diner, lake]))
+        await m.removeVia(at: 0, source: src)
+        await list.update(m.shown, on: m, source: saves)
+        XCTAssertEqual(names(saves.put.last?.body.inputs), ["Lake"])
+        XCTAssertEqual(m.shown.inputs?.takenOut, [])
+        XCTAssertEqual(m.shown.losses, [])
     }
 
     func testStopsAndTheNightAreNotChangedAtTheSameTime() async throws {

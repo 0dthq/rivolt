@@ -216,8 +216,8 @@ enum SavedTripLogic {
     }
 
     /// What `saved` has that would be gone with `inputs` and `plan` written over it, by name: its stops, its nights, and how a night was set. A stop
-    /// that was moved keeps its name and is not gone.
-    static func losses(_ saved: SavedTrip, inputs: JSONValue?, plan: JSONValue?) -> [String] {
+    /// that was moved keeps its name and is not gone; one the person took out (`takenOut`) needs no question.
+    static func losses(_ saved: SavedTrip, inputs: JSONValue?, plan: JSONValue?, takenOut: [PlanVia] = []) -> [String] {
         struct Place { var name: String; var lat: Double; var lon: Double }
         func read(_ inputs: JSONValue?, _ plan: JSONValue?) -> (inputs: [String: JSONValue], stops: [Place], nights: [Place], days: Int) {
             guard case .object(let o)? = inputs else { return ([:], [], [], 0) }
@@ -264,7 +264,7 @@ enum SavedTripLogic {
             guard let a = night(p, had.inputs), let b = slept.first(where: { $0.name == p.name }).flatMap({ night($0, has.inputs) }) else { continue }
             if (a.until, a.maxSoc, a.hookup) != (b.until, b.maxSoc, b.hookup) { out.append("the settings of the night at \(p.name)\(a.words)") }
         }
-        return out + gone(had.stops, has.stops).map(\.name)
+        return out + gone(gone(had.stops, has.stops), takenOut.map { Place(name: $0.name, lat: $0.lat, lon: $0.lon) }).map(\.name)
     }
 
     /// The question before a saved trip is written over with something of it gone.

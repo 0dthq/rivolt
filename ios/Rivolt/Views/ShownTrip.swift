@@ -22,6 +22,8 @@ struct TripInputs: Equatable {
     var vias: [PlanVia] = []
     /// The stops are in an order of their own (the person's, or a saved trip's), not by where they fall along the road.
     var customOrder = false
+    /// The stops the person took out since the trip was opened or saved: they know those are gone.
+    var takenOut: [PlanVia] = []
     /// The saved inputs, whole. What this app has no control for is planned with and saved again from here.
     var kept: [String: JSONValue] = [:]
 
@@ -64,9 +66,9 @@ struct ShownTrip: Equatable {
 
     var savedPlan: JSONValue? { answer.flatMap { SavedTripLogic.planBlob(plan: $0.plan, multiday: $0.night?.days) } }
 
-    /// What the saved trip has and would lose if this one were written over it, by name.
+    /// What the saved trip has and would lose if this one were written over it, by name; not what the person took out.
     var losses: [String] {
         guard let saved, let answer, !answer.asSaved else { return [] }
-        return SavedTripLogic.losses(saved, inputs: savedInputs, plan: savedPlan)
+        return SavedTripLogic.losses(saved, inputs: savedInputs, plan: savedPlan, takenOut: inputs?.takenOut ?? [])
     }
 }
