@@ -447,6 +447,8 @@ final class FixtureURLProtocol: URLProtocol {
     nonisolated(unsafe) static var ownTrip: [String: Any]?
     /// The saved trips as they were last saved (`-uitest-saved-stops`).
     nonisolated(unsafe) static var savedTrips: [[String: Any]]?
+    /// A trip has gone to the truck in this launch.
+    nonisolated(unsafe) static var sentTrip = false
 
     /// The first path segments under /api that the server's paused gate answers 402 (internal/api/paused_gate.go, pausedGatedSegments).
     static let pausedGated: Set<String> = ["activity", "charge-split", "charges", "chart-points", "drives", "insights", "ledger", "live-destination", "live-drive",
@@ -500,6 +502,7 @@ final class FixtureURLProtocol: URLProtocol {
         if method == "DELETE", c.first == "saved" { return (204, Data()) }
         if ProcessInfo.processInfo.arguments.contains("-uitest-saved-stops"), let r = savedStopsAnswer(method, c) { return r }
         if ProcessInfo.processInfo.arguments.contains("-uitest-own-trips"), let r = ownTripsAnswer(method, url) { return r }
+        if ProcessInfo.processInfo.arguments.contains("-uitest-send-trip"), let r = sendTripAnswer(method, c) { return r }
         // An account with a truck has its Rivian connected.
         if method == "GET", c == ["settings", "rivian"], ProcessInfo.processInfo.environment[UITestLaunch.noTruckVariable] == nil {
             return (200, Data((Self.rivianDisconnected ? #"{"enabled":true,"authenticated":false}"#
@@ -548,6 +551,17 @@ final class FixtureURLProtocol: URLProtocol {
         list[i].merge(sent) { _, new in new }
         Self.savedTrips = list
         return said(list[i])
+    }
+
+    /// "Send to truck" (`-uitest-send-trip`), switched on. Nothing leaves the app: the first trip is accepted and any after it refused, so a test
+    /// sees a trip that went twice.
+    private func sendTripAnswer(_ method: String, _ c: [String]) -> (Int?, Data)? {
+        if method == "GET", c == ["service", "enabled"] { return (200, Data(#"{"prep":false,"tracker":false,"send_to_truck":true}"#.utf8)) }
+        guard c.count == 2, c[0] == "send-to-truck" else { return nil }
+        if method == "GET" { return (200, Data(#"{"can_send":true,"reason":""}"#.utf8)) }
+        guard method == "POST" else { return nil }
+        defer { Self.sentTrip = true }
+        return (200, Data((Self.sentTrip ? #"{"result":"refused"}"# : #"{"result":"sent"}"#).utf8))
     }
 
     /// Own road trips (`-uitest-own-trips`): one can be made, changed and deleted, and the trip of the same drives is listed only while there is none.

@@ -69,6 +69,18 @@ struct ShownTrip: Equatable {
 
     var savedPlan: JSONValue? { answer.flatMap { SavedTripLogic.planBlob(plan: $0.plan, multiday: $0.night?.days) } }
 
+    /// What the plan on screen was made from, as it may go to the truck; never the form's. Nil while there is no plan.
+    var made: PlannedTrip? {
+        guard let inputs, let answer, let start = inputs.start else { return nil }
+        func at(_ p: PlaceMatch) -> TripPlace { TripPlace(lat: p.latitude, lon: p.longitude, label: p.line) }
+        let from = TripPlace(lat: start.lat, lon: start.lon, label: inputs.origin?.line ?? "Truck"), settings = SavedTripLogic.Settings(inputs.kept)
+        // As it was saved: all its nights too, and no target when it was saved with none.
+        let stops = answer.asSaved ? SavedTripLogic.stops(inputs.kept).map(at)
+            : inputs.vias.map { TripPlace(lat: $0.lat, lon: $0.lon, label: $0.name) } + [answer.night?.stay].compactMap { $0.map { TripPlace(lat: $0.lat, lon: $0.lon, label: $0.name) } }
+        return PlannedTrip(places: [from] + stops + [at(inputs.destination)], target: answer.asSaved && inputs.kept["target_soc"] == nil ? nil : inputs.target,
+                           hasAdapter: settings.hasAdapter, preferences: settings.avoid)
+    }
+
     /// What the saved trip has and would lose if this one were written over it, by name; not what the person took out.
     var losses: [String] {
         guard let saved, let answer, !answer.asSaved else { return [] }

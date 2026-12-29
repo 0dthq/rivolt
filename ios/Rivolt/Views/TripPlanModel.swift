@@ -97,6 +97,9 @@ final class TripPlanModel {
     private(set) var vehicleName: String?
     /// "R1T": the truck's model, which the trip receipt names (never the nickname).
     private(set) var vehicleModel: String?
+    private var vehicleYear: Int?
+    /// "Send to truck" for the trip on screen.
+    let sending = SendTripModel()
     /// The truck's charge and pack right now, when known.
     private(set) var liveSoc: Double?
     private(set) var packKwh: Double?
@@ -293,6 +296,28 @@ final class TripPlanModel {
     /// The trip was planned from now because its departure `d` has passed: the form says so too, unless the person has set another.
     private func leaveNowIfPassed(_ d: TripDeparture?) {
         if let d, shown.inputs?.departure == nil, !leaveNow, departure.at == d.at { leaveNow = true }
+    }
+
+    // MARK: Send to truck
+
+    /// The truck as the person knows it.
+    var truckName: String { [vehicleName, vehicleModel].compactMap { $0 }.first { !$0.isEmpty } ?? "your truck" }
+
+    /// The one-day plan on screen as it can go to the truck; nil when there is none, or this account may not send.
+    func tripToSend() -> TripToSend? {
+        guard !planned2Days, let made = shown.made, let plan, plan.simulated != true, let route = plan.best else { return nil }
+        return sendable(SendTripLogic.stops(route, places: made.places), made)
+    }
+
+    /// One day of the trip on screen, likewise.
+    func tripToSend(day: TripMultiday.Day, of trip: TripMultiday) -> TripToSend? {
+        guard plan != nil, let made = shown.made, trip.simulated != true, day.plan.simulated != true else { return nil }
+        return sendable(SendTripLogic.stops(of: day, after: trip.days.first { $0.index == day.index - 1 }, known: made.places), made)
+    }
+
+    private func sendable(_ stops: [TripToSend.Stop], _ made: PlannedTrip) -> TripToSend? {
+        guard let vehicleID, sending.allowedFor == vehicleID else { return nil }
+        return SendTripLogic.trip(stops, from: made, hasAdapter: sending.hasAdapter, needsAdapter: PlannerDefaultsForm.askAdapter(modelYears: [vehicleYear]))
     }
 
     // MARK: Whose clock the departure is on
@@ -639,6 +664,7 @@ final class TripPlanModel {
         vehicleID = v.id
         vehicleName = v.name
         vehicleModel = v.model
+        vehicleYear = v.modelYear
         if let s = try? await source.vehicleState(id: v.id) {
             liveSoc = s.batteryLevelPct
             packKwh = s.batteryCapacityKwh.flatMap { $0 > 0 ? $0 : nil }

@@ -619,3 +619,28 @@ func TestAppMayRefreshRivianVehiclesWithinTheLimit(t *testing.T) {
 		t.Errorf("%d answered and %d limited of 12, want about 6 answered then limited", answered, limited)
 	}
 }
+
+// "Send to truck" is the one app write that reaches Rivian: exactly that path, for one vehicle, and only POST.
+func TestAppMaySendATripToOneTruckOnly(t *testing.T) {
+	const base = "/api/send-to-truck"
+	for _, c := range []struct {
+		method, path string
+		want         bool
+	}{
+		{"POST", base + "/01-234567890", true},
+		{"POST", base, false},
+		{"POST", base + "/", false},
+		{"POST", base + "/v1/", false},
+		{"POST", base + "/v1/x", false},
+		{"POST", base + "/..", false},
+		{"POST", base + "/v1%2Fx", false},
+		{"POST", base + "/" + strings.Repeat("a", 65), false},
+		{"PUT", base + "/v1", false},
+		{"PATCH", base + "/v1", false},
+		{"DELETE", base + "/v1", false},
+	} {
+		if got := appWriteAllowed(c.method, c.path); got != c.want {
+			t.Errorf("%s %s: allowed=%v, want %v", c.method, c.path, got, c.want)
+		}
+	}
+}

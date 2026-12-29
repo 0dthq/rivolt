@@ -224,6 +224,15 @@ func appOwnTripPath(method, p string) bool {
 	return err == nil && u.String() == id
 }
 
+// appSendTripPath reports whether p is exactly /api/send-to-truck/{id} with {id} the gateway's vehicle id shape: "Send to truck" on the iPhone, as the
+// web's (flag send_to_truck per user, 404 while it is off). It is the one write that reaches Rivian: a planned trip for the truck's navigation, no
+// other command. The worst a leaked token can do, and only for an account with the flag on, is put a route on the truck's screen, also in place of
+// the one being driven; Rivian's own role check, the send-to-truck rate limit and one send per id apply as to the web. The app asks before it sends.
+func appSendTripPath(p string) bool {
+	id, ok := strings.CutPrefix(p, "/api/send-to-truck/")
+	return ok && appVehicleID(id)
+}
+
 // foundTripIDRe is the id of a road trip Rivolt found: "trip_" and a drive id (letters, digits, dash, underscore, dot and colon; never a slash).
 var foundTripIDRe = regexp.MustCompile(`^trip_[A-Za-z0-9][A-Za-z0-9:._-]*$`)
 
@@ -255,7 +264,12 @@ func appVehiclePath(p, suffix string) bool {
 		return false
 	}
 	id, ok := strings.CutSuffix(rest, suffix)
-	if !ok || id == "" || len(id) > 64 {
+	return ok && appVehicleID(id)
+}
+
+// appVehicleID reports whether id has the gateway's vehicle id shape.
+func appVehicleID(id string) bool {
+	if id == "" || len(id) > 64 {
 		return false
 	}
 	for _, c := range id {
@@ -316,7 +330,8 @@ func appChargePricingPath(method, p string) bool {
 }
 
 // appWriteAllowed is the whole list: the exact routes in appWrites, signing one device out by its id, turning one trip link off by its
-// id, a vehicle's profile, a vehicle's lease terms, a saved trip by its id, a road trip's name, the person's own road trips, and one charge's price.
+// id, a vehicle's profile, a vehicle's lease terms, a saved trip by its id, a road trip's name, the person's own road trips, sending a trip
+// to the truck, and one charge's price.
 func appWriteAllowed(method, p string) bool {
 	return appWrites[method+" "+p] ||
 		(method == http.MethodDelete && appSessionRevokePath(p)) ||
@@ -329,6 +344,7 @@ func appWriteAllowed(method, p string) bool {
 		appSavedTripPath(method, p) ||
 		(method == http.MethodPut && appTripNamePath(p)) ||
 		appOwnTripPath(method, p) ||
+		(method == http.MethodPost && appSendTripPath(p)) ||
 		appChargePricingPath(method, p)
 }
 

@@ -62,6 +62,11 @@ struct TripPlanView: View {
                 }
                 .followsAppearance()
             }
+            // Whether "Send to truck" is there, asked once there is a trip to send.
+            .task(id: "\(model.plan != nil)|\(model.vehicleID ?? "")|\(tabActive)|\(scenePhase == .active)") {
+                guard model.plan != nil, let id = model.vehicleID, tabActive, scenePhase == .active, !state.isDemo else { return }
+                await model.sending.check(vehicleID: id, source: state.client)
+            }
             // The tab stays alive once visited: read /me again each time it is shown and each time the app comes back, so an account that
             // bought Pro (here or on the web) gets the form without a restart.
             .task(id: "\(tabActive)|\(scenePhase == .active)") { if tabActive, scenePhase == .active, !state.isDemo { _ = try? await state.readMe(); gateRead = true; await model.readSettingsNow(source: state.client) } }
@@ -99,7 +104,7 @@ struct TripPlanView: View {
                                 TripPlanForm(model: model, onPick: { picking = $0 }, onPlan: { editing = false; Task { await model.plan(source: state.client) } })
                             }
                             TripPlanResult(model: model, metric: NowFormat.usesMetric)
-                            if model.plan != nil { SaveTripSection(model: model, saved: saved) }
+                            if model.plan != nil { SaveTripSection(model: model, saved: saved); SendTripSection(model: model) }
                             if let active = model.shown.saved { PlanVsActualSection(saved: active) }
                             SavedTripsList(model: model, saved: saved)
                         }
@@ -497,6 +502,10 @@ struct MultidaySections: View {
                     }
                     .buttonStyle(.plain)
                     .id("stop-\(nightIndex)")
+                }
+                if let send = model.tripToSend(day: day, of: trip) {
+                    Divider().overlay(Theme.border)
+                    SendTripButton(model: model, trip: send)
                 }
             }
         }

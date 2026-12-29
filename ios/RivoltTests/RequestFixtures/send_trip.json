@@ -1,0 +1,29 @@
+{
+  "arrival_percent" : 20,
+  "avoid_adapter_required" : true,
+  "route_preferences" : {
+    "avoid_ferries" : false,
+    "avoid_highways" : false,
+    "avoid_tolls" : true
+  },
+  "send_id" : "00000000-0000-4000-8000-0000000000a1",
+  "stops" : [
+    {
+      "address" : "Example Origin, 1 Example St",
+      "lat" : 40,
+      "lon" : -105,
+      "name" : "Example Origin"
+    },
+    {
+      "lat" : 40.5,
+      "lon" : -100,
+      "name" : "Example Charger",
+      "place_id" : "example-charger"
+    },
+    {
+      "lat" : 41,
+      "lon" : -95,
+      "name" : "Example Destination"
+    }
+  ]
+}

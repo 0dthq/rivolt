@@ -29,11 +29,13 @@ struct TripPlan: Decodable, Equatable {
     var destinationTz: String?
     /// The start's IANA zone, the clock the trip leaves on; absent like `destinationTz`.
     var startTz: String?
+    /// A plan of a sample truck.
+    var simulated: Bool?
     /// The answer exactly as it came, for saving it back as the web does.
     var raw: JSONValue?
 
     enum CodingKeys: String, CodingKey {
-        case startTz, destinationTz, weatherAdjustment, elevationProfile, status = "Status", chargeStationsAvailable = "ChargeStationsAvailable", soCBelowLimit = "SoCBelowLimit", routes = "Routes", costs
+        case simulated, startTz, destinationTz, weatherAdjustment, elevationProfile, status = "Status", chargeStationsAvailable = "ChargeStationsAvailable", soCBelowLimit = "SoCBelowLimit", routes = "Routes", costs
     }
 
     init(from decoder: Decoder) throws {
@@ -45,6 +47,7 @@ struct TripPlan: Decodable, Equatable {
         costs = try? c.decode([TripCost].self, forKey: .costs)
         destinationTz = try? c.decode(String.self, forKey: .destinationTz)
         startTz = try? c.decode(String.self, forKey: .startTz)
+        simulated = try? c.decode(Bool.self, forKey: .simulated)
         weatherAdjustment = try? c.decode(TripWeatherAdjustment.self, forKey: .weatherAdjustment)
         elevationProfile = try? c.decode(ElevationProfile.self, forKey: .elevationProfile)
         raw = try? JSONValue(from: decoder)
@@ -232,6 +235,8 @@ struct TripMultiday: Decodable, Equatable {
         var departAt: LenientDate?
         var arriveAt: LenientDate?
         var start: Place?
+        /// The places the day was asked to pass.
+        var vias: [Place]?
         var end: Place?
         var departureSoc: Double?
         var arrivalSoc: Double?
@@ -260,10 +265,12 @@ struct TripMultiday: Decodable, Equatable {
     var error: String?
     var errorClass: String?
     var errorReason: String?
+    /// Days of a sample truck.
+    var simulated: Bool?
     /// The answer exactly as it came, for saving it back as the web does.
     var raw: JSONValue?
 
-    enum CodingKeys: String, CodingKey { case days, total, tz, destinationTz, failedDay, error, errorClass, errorReason }
+    enum CodingKeys: String, CodingKey { case days, total, tz, destinationTz, failedDay, error, errorClass, errorReason, simulated }
 
     init() {}
 
@@ -277,6 +284,7 @@ struct TripMultiday: Decodable, Equatable {
         error = try? c.decode(String.self, forKey: .error)
         errorClass = try? c.decode(String.self, forKey: .errorClass)
         errorReason = try? c.decode(String.self, forKey: .errorReason)
+        simulated = try? c.decode(Bool.self, forKey: .simulated)
         raw = try? JSONValue(from: decoder)
     }
 
@@ -381,7 +389,7 @@ struct TripPlanRequest: Encodable, Equatable {
 }
 
 /// Road types a trip avoids. Sent only when there is one.
-struct RoutePreferences: Encodable, Equatable {
+struct RoutePreferences: Encodable, Hashable {
     var avoidTolls: Bool
     var avoidFerries: Bool
     var avoidHighways: Bool
