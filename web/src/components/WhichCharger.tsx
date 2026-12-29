@@ -15,17 +15,42 @@ export function WhichCharger({ charge }: { charge: Charge }) {
   const [ownID, setOwnID] = useState("");
   const [fill, setFill] = useState(false);
   const choices = useQuery({ queryKey: ["charger-choices", charge.ID], queryFn: () => backend.chargerChoices(charge.ID), enabled: open || !!charge.charger_ask });
+  // What the last save did here: the charger, how many earlier charges got its name, and how many still could.
+  const [after, setAfter] = useState<{ id: string; filled: number; earlier: number } | null>(null);
   const done = () => {
     setOpen(false);
     for (const key of ["charges", "charge", "ledger", "own-chargers", "charger-choices"]) qc.invalidateQueries({ queryKey: [key] });
   };
   const save = useMutation({
     mutationFn: () => backend.nameCharger(charge.ID, ownID ? { own_id: ownID, fill_earlier: fill } : { name: name.trim(), network: network.trim(), fill_earlier: fill }),
-    onSuccess: done,
+    onSuccess: (r) => {
+      setAfter({ id: r.charger_id, filled: r.filled, earlier: fill ? 0 : (choices.data?.earlier ?? 0) });
+      done();
+    },
+  });
+  const fillRest = useMutation({
+    mutationFn: () => backend.nameCharger(charge.ID, { own_id: after!.id, fill_earlier: true }),
+    onSuccess: (r) => {
+      setAfter({ id: after!.id, filled: r.filled, earlier: 0 });
+      done();
+    },
+  });
+  const undo = useMutation({
+    mutationFn: () => backend.unfillOwnCharger(after!.id),
+    onSuccess: () => {
+      setAfter(null);
+      done();
+    },
   });
   // "Probably at X": one tap for yes. The server guesses only where no listed charger is near.
   const guesses = choices.data?.guesses ?? [];
-  const yes = useMutation({ mutationFn: (guess: string) => backend.nameCharger(charge.ID, { name: guess }), onSuccess: done });
+  const yes = useMutation({
+    mutationFn: (guess: string) => backend.nameCharger(charge.ID, { name: guess }),
+    onSuccess: (r) => {
+      setAfter({ id: r.charger_id, filled: 0, earlier: choices.data?.earlier ?? 0 });
+      done();
+    },
+  });
   const skip = useMutation({ mutationFn: () => backend.skipChargerQuestion(charge.ID), onSuccess: done });
 
   if (!charge.charger_name && !charge.charger_ask) return null;
@@ -69,6 +94,26 @@ export function WhichCharger({ charge }: { charge: Charge }) {
               </button>
             </>
           )}
+        </p>
+      )}
+      {!open && charge.charger_name && after && after.earlier > 0 && (
+        <p className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-neutral-300">
+          <span>
+            {after.earlier} earlier {after.earlier === 1 ? "charge was" : "charges were"} at this spot. Name {after.earlier === 1 ? "it" : "them"} too? Prices stay.
+          </span>
+          <button type="button" onClick={() => fillRest.mutate()} disabled={fillRest.isPending} className={`text-neutral-100 ${link}`}>
+            Name {after.earlier === 1 ? "it" : "them"}
+          </button>
+        </p>
+      )}
+      {!open && after && after.filled > 0 && (
+        <p className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-neutral-300">
+          <span>
+            Named {after.filled} earlier {after.filled === 1 ? "charge" : "charges"} too.
+          </span>
+          <button type="button" onClick={() => undo.mutate()} disabled={undo.isPending} className={link}>
+            Undo
+          </button>
         </p>
       )}
       {open && (

@@ -43,6 +43,26 @@ describe("WhichCharger", () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith("c1", { name: "Springfield Motors" }));
   });
 
+  it("says how many earlier charges it can name, names them on a second tap and can undo", async () => {
+    vi.spyOn(backend, "chargerChoices").mockResolvedValue({ choices: [], guesses: ["Springfield Motors"], earlier: 2 });
+    const save = vi.spyOn(backend, "nameCharger").mockResolvedValueOnce({ charger_id: "o1", filled: 0 }).mockResolvedValueOnce({ charger_id: "o1", filled: 2 });
+    const unfill = vi.spyOn(backend, "unfillOwnCharger").mockResolvedValue({ removed: 2 });
+    const client = new QueryClient();
+    const at = (c: Partial<Charge>) => (
+      <QueryClientProvider client={client}>
+        <WhichCharger charge={{ ID: "c1", ...c } as Charge} />
+      </QueryClientProvider>
+    );
+    const view = render(at({ charger_ask: true }));
+    fireEvent.click(await screen.findByText("Yes"));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    view.rerender(at({ charger_name: "Springfield Motors" }));
+    fireEvent.click(await screen.findByText("Name them"));
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith("c1", { own_id: "o1", fill_earlier: true }));
+    fireEvent.click(await screen.findByText("Undo"));
+    await waitFor(() => expect(unfill).toHaveBeenCalledWith("o1"));
+  });
+
   it("can be turned down for good", async () => {
     const skip = vi.spyOn(backend, "skipChargerQuestion").mockResolvedValue(undefined);
     show({ charger_ask: true });
