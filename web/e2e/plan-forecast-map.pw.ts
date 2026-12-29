@@ -333,6 +333,31 @@ const framed = (page: Page) => page.evaluate(() => {
   return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), chips].map(Math.round).join(" ");
 });
 
+// The trip card takes its room before the route is framed for the first time: from the first frame it is seen in, the route keeps its size.
+for (const keys of [[], ["plan_v2"]]) {
+  test(`@webkit phone: the route does not jump after the plan opened · ${keys[0] ?? "no key"}`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 393, height: 659 }, colorScheme: "light" });
+    const page = await ctx.newPage();
+    await page.addInitScript(() => {
+      const w = window as unknown as { sizes: string[] };
+      w.sizes = [];
+      const look = () => {
+        const p = Array.from(document.querySelectorAll("[data-trip-map] .maplibregl-marker")).map((e) => e.getBoundingClientRect());
+        const xs = p.map((r) => r.left), ys = p.map((r) => r.top);
+        const size = p.length < 2 ? "" : [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)].map(Math.round).join(" ");
+        if (size && size !== w.sizes[w.sizes.length - 1]) w.sizes.push(size);
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await open(page, { keys, ai: true, noTruck: true });
+    await expect(page.locator("[data-map-drawn]:not([data-map-drawn='0'])")).toHaveCount(1);
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(() => (window as unknown as { sizes: string[] }).sizes)).toHaveLength(1);
+    await ctx.close();
+  });
+}
+
 for (const keys of [[], ["plan_v2"]]) {
   test(`@webkit phone: turned to landscape and back, the map has its controls and the route its size again · ${keys[0] ?? "no key"}`, async ({ browser }) => {
     await tapPhone(browser, { width: 393, height: 659 }, keys, async (page) => {
