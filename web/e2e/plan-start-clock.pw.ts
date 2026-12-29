@@ -15,16 +15,17 @@ const VEGAS = pt("Las Vegas Inn", 36.17, -115.14);
 const ZONES: Record<string, string> = { "-104.99": "America/Denver", "-87.63": "America/Chicago", "-115.14": "America/Los_Angeles" };
 
 type Saved = Record<string, unknown>;
-async function open(browser: Browser, inputs: Saved, { width = 393, scheme = "dark", keys = ["plan_v2"], zones = true }: { width?: number; scheme?: "light" | "dark"; keys?: string[]; zones?: boolean } = {}) {
-  const ctx = await browser.newContext({ viewport: { width, height: 852 }, colorScheme: scheme, timezoneId: "America/Chicago" });
+async function open(browser: Browser, inputs: Saved, { width = 393, scheme = "dark", keys = ["plan_v2"], zones = true, viewer = "America/Chicago", now = "2026-11-17T18:42:00Z" }: { width?: number; scheme?: "light" | "dark"; keys?: string[]; zones?: boolean | Promise<void>; viewer?: string; now?: string } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height: 852 }, colorScheme: scheme, timezoneId: viewer });
   const page = await ctx.newPage();
   const plans: Saved[] = [];
   const saves: { inputs: Saved }[] = [];
   await stubApi(page, { designPreview: keys });
-  await page.clock.setFixedTime(new Date("2026-11-17T18:42:00Z"));
-  await page.route("**/api/trips/zones", (r) =>
-    zones ? r.fulfill({ json: { zones: (r.request().postDataJSON() as { points: { lon: number }[] }).points.map((p) => ZONES[String(p.lon)] ?? "") } }) : r.fulfill({ status: 503, json: { error: "x" } }),
-  );
+  await page.clock.setFixedTime(new Date(now));
+  await page.route("**/api/trips/zones", async (r) => {
+    if (typeof zones === "object") await zones; // the answer comes when the test says
+    return zones ? r.fulfill({ json: { zones: (r.request().postDataJSON() as { points: { lon: number }[] }).points.map((p) => ZONES[String(p.lon)] ?? "") } }) : r.fulfill({ status: 503, json: { error: "x" } });
+  });
   await page.route("**/api/trips/saved", (r) => {
     if (r.request().method() === "POST") {
       saves.push(r.request().postDataJSON());
@@ -49,7 +50,7 @@ async function open(browser: Browser, inputs: Saved, { width = 393, scheme = "da
   return { page, plans, saves };
 }
 const whose = (page: Page) => page.locator("[data-plan-when-clock]");
-const plan = (page: Page) => page.getByRole("button", { name: /^Plan (trip|\d+-day trip)$/ }).click();
+const plan = (page: Page) => page.getByRole("button", { name: /^(Plan (trip|\d+-day trip)|Update plan)$/ }).click();
 
 for (const look of [{ keys: ["plan_v2"] }, { keys: ["plan_v2"], scheme: "light" as const }, { keys: [], width: 1280 }]) {
   test(`a preset is on the start's clock and says so, ${look.scheme ?? "dark"}${look.keys.length ? " · iphone" : ", plan_v2 off"}`, async ({ browser }) => {
@@ -145,6 +146,43 @@ for (const preset of ["+1h", "Tomorrow 8am"]) {
   });
 }
 
+// Half past midnight in Chicago is half past eleven the evening before in Denver: a quick time's day is another one on the other clock. A zone
+// that is only known once Plan was pressed (the lookup failed, or answers late) must leave the day as shown: that is the day planned and saved.
+const MIDNIGHT = "2026-11-18T06:30:00Z";
+for (const way of [
+  { from: "Denver", viewer: "America/Chicago", ends: { origin: DENVER, destination: CHICAGO }, mark: "start's time (MST)", tomorrow: "2026-11-19", next: "2026-11-18" },
+  { from: "Chicago", viewer: "America/Denver", ends: { origin: CHICAGO, destination: DENVER }, mark: "start's time (CST)", tomorrow: "2026-11-18", next: "2026-11-17" },
+]) for (const late of [false, true]) for (const typed of [false, true]) {
+  test(`around midnight from ${way.from}, ${typed ? "a time with no date" : "Tomorrow 8am"}, ${late ? "late" : "failed"} lookup: the day shown is the day planned and saved · iphone`, async ({ browser }) => {
+    let answer = () => {};
+    const { page, plans, saves } = await open(browser, way.ends, { viewer: way.viewer, now: MIDNIGHT, zones: late && new Promise<void>((ok) => { answer = ok; }) });
+    const exact = page.locator("[data-plan-when-exact]");
+    if (typed) {
+      const time = exact.locator(":scope > div").nth(1).getByRole("button").first();
+      await time.click();
+      for (const [list, v] of [["Hour", "23"], ["Min", "45"]]) await page.getByRole("group", { name: list }).getByRole("button", { name: v, exact: true }).click();
+      await time.click(); // the list closes, off the Plan button
+    } else await page.getByRole("button", { name: "Tomorrow 8am" }).click();
+    const wall = typed ? `${way.next}T23:45` : `${way.tomorrow}T08:00`;
+    // The form folds away on a phone once there is a plan: what it holds is read, in view or not.
+    const date = exact.locator(":scope > div").first().locator("button").first();
+    const shown = (await date.textContent())!;
+    expect(shown).toMatch(new RegExp(`\\b${Number(wall.slice(8, 10))}\\b`));
+    await plan(page);
+    await expect.poll(() => plans.length).toBe(1);
+    expect(plans[0].depart_local).toBe(wall);
+    answer();
+    await expect(whose(page)).toHaveText(way.mark); // the zone is known now
+    await expect(date).toHaveText(shown);
+    await page.getByRole("tab", { name: "Saved" }).click();
+    await page.getByPlaceholder(/^(Update|Save current)/).fill("West");
+    await page.getByRole("button", { name: /^(Save|Update|Save as new)$/ }).first().click();
+    await expect.poll(() => saves.length).toBe(1);
+    expect(saves[0].inputs).toMatchObject({ departure_local: wall, departure_tz: way.from === "Denver" ? "America/Denver" : "America/Chicago" });
+    await page.context().close();
+  });
+}
+
 test("the demo never asks for a zone: it answers no such request", async ({ page }) => {
   await stubApi(page, { demo: true, signedIn: false });
   const asked: string[] = [];
@@ -192,5 +230,24 @@ test("a trip of two days sends the start's clock and keeps the moment for a re-p
   const kept = (saves[0] as unknown as { plan: { request: Saved } }).plan.request;
   expect(kept.start_at).toBe("2026-11-18T15:00:00Z");
   expect(kept).not.toHaveProperty("start_local");
+  await page.context().close();
+});
+
+test("another start picked after a plan works a time with no date out again: never one that has passed · iphone", async ({ browser }) => {
+  const { page, plans } = await open(browser, {}, { now: MIDNIGHT });
+  const time = page.locator("[data-plan-when-exact] > div").nth(1).getByRole("button").first();
+  await time.click();
+  for (const [list, v] of [["Hour", "23"], ["Min", "45"]]) await page.getByRole("group", { name: list }).getByRole("button", { name: v, exact: true }).click();
+  await time.click();
+  await plan(page);
+  await expect.poll(() => plans.length).toBe(1);
+  expect(plans[0].depart_local).toBe("2026-11-17T23:45"); // 11:30 PM in Denver
+  await expect(page.locator("[data-plan-timeline] li").first()).toContainText("depart");
+  if (await page.getByRole("button", { name: /swap/i }).isHidden()) await page.locator("[data-plan-edit]").click();
+  await page.getByRole("button", { name: /swap/i }).click();
+  await expect(whose(page)).toHaveCount(0);
+  await plan(page);
+  await expect.poll(() => plans.length).toBe(2);
+  expect(plans[1].depart_at).toBe("2026-11-19T05:45:00.000Z"); // half past midnight in Chicago: 11:45 PM is tonight's
   await page.context().close();
 });
