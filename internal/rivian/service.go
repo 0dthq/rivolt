@@ -625,12 +625,14 @@ func (c *LiveClient) serviceAccount(ctx context.Context, vehicleID string) (serv
 	for _, v := range data.CurrentUser.Vehicles {
 		if v.ID == vehicleID {
 			a.vin = v.VIN
-			continue
 		}
-		a.others[v.ID], a.others[v.VIN] = true, true
 	}
-	// A second entry for the same truck must not make its visits look like another truck's.
-	delete(a.others, a.vin)
+	// A second entry with this truck's VIN is this truck: its visits must not look like another truck's.
+	for _, v := range data.CurrentUser.Vehicles {
+		if v.ID != vehicleID && (a.vin == "" || v.VIN != a.vin) {
+			a.others[v.ID], a.others[v.VIN] = true, true
+		}
+	}
 	delete(a.others, "")
 	return a, nil
 }
@@ -956,7 +958,11 @@ func serviceTime(s *string) *time.Time {
 	}
 	t, err := parseInstant(*s)
 	if err != nil {
-		return nil
+		// The app reads appointment times without seconds.
+		if t, err = time.Parse("2006-01-02T15:04Z07:00", strings.TrimSpace(*s)); err != nil {
+			return nil
+		}
+		t = t.UTC()
 	}
 	return &t
 }

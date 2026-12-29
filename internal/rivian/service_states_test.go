@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 )
 
 // One request per state: which are listed and with what word. The titles name the case.
@@ -98,17 +99,21 @@ func TestServiceBookedVisitIsListed(t *testing.T) {
 		opServiceAccount: `{"data":{"currentUser":{"id":"acct-1","vehicles":[{"id":"v-1","vin":"VIN1"},{"id":"v-old","vin":"VIN1"}]}}}`,
 		opServiceVisits: `{"data":{"workOrders":[
 			{"id":"w-1","status":"SCHEDULED","vehicle":{"id":"VIN1"},"interpretations":{"isCustomerVisible":false},
-			 "appointmentStartAtIso":"2027-03-04T15:00:00Z","appointmentEndAtIso":"2027-03-04T16:00:00Z","technicianAppointment":{"location":{"locationDisplayName":"Example Service Center"}}},
+			 "appointmentStartAtIso":"2027-03-04T09:00-06:00","appointmentEndAtIso":"2027-03-04T16:00Z","technicianAppointment":{"location":{"locationDisplayName":"Example Service Center"}}},
 			{"id":"w-2","status":"SCHEDULED","vehicle":{"id":"v-1"},
-			 "technicianAppointment":{"visitStartAtIso":"2027-04-05T15:00:00Z","visitEndAtIso":"2027-04-05T16:00:00Z"}}]}}`})
+			 "technicianAppointment":{"visitStartAtIso":"2027-04-05T15:00:00Z","visitEndAtIso":"2027-04-05T16:00:00Z"}},
+			{"id":"w-3","status":"SCHEDULED","vehicle":{"id":"v-old"}}]}}`})
 	got, err := g.client().ServiceInfo(context.Background(), "v-1", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Visits) != 2 {
-		t.Fatalf("visits %+v, want both", got.Visits)
+	if len(got.Visits) != 3 {
+		t.Fatalf("visits %+v, want all three: the last is on the truck's second entry", got.Visits)
 	}
-	for _, v := range got.Visits {
+	if s := got.Visits[0].StartsAt; s == nil || !s.Equal(time.Date(2027, 3, 4, 15, 0, 0, 0, time.UTC)) {
+		t.Errorf("a time without seconds: %v", s)
+	}
+	for _, v := range got.Visits[:2] {
 		if v.Status != "scheduled" || v.StartsAt == nil || v.EndsAt == nil {
 			t.Errorf("visit %+v, want scheduled with its window", v)
 		}
