@@ -76,7 +76,7 @@ export default function TripPlanPage() {
   // When a plan arrives, bring it into view. Phones: the map (or the multi-day result) up under the top bar so
   // it fills the space above the sheet's peek. Wide screens: only when the result starts well below the fold
   // (a multi-day trip under a tall form); a map or a result beside the form is already in sight. Focus is not moved (the results announcement keeps it).
-  // The page is put there before the result is first painted: from the moment Edit can be pressed, nothing glides away under the finger. If something above
+  // The page is put there before the result is first painted: from the moment Edit can be pressed, nothing moves away under the finger. If something above
   // the map still changes its height in the first second (a banner), the page goes along, so what is on the screen stays where it is. A person who has
   // scrolled or typed since Plan was pressed, or moved the page since, keeps it where it is; an open form is left alone.
   const planning = planMutation.isPending || multidayMutation.isPending;
@@ -106,7 +106,7 @@ export default function TripPlanPage() {
         if (put === null && window.innerWidth >= 1024 && el && el.getBoundingClientRect().top < window.innerHeight * 0.7) return;
         const off = (y: number) => Math.abs(window.scrollY - y) > 1;
         if (put !== null && off(put) && off(top)) return; // moved by a person, also by the iPhone's clock
-        if (put === null || off(top)) window.scrollTo({ top, behavior: "instant" }); // the first time also when the page is there: it ends a glide to the Plan button that has just begun
+        if (off(top)) window.scrollTo({ top, behavior: "instant" });
         put = window.scrollY;
       }
       if (performance.now() - start <= 1000) frame = requestAnimationFrame(look);
@@ -301,14 +301,26 @@ export default function TripPlanPage() {
   const planFailed = planMutation.error ?? multidayMutation.error;
   useEffect(() => {
     if (!hasResult || !(planningHere || (planFailed && !saveTripMutation.isPending && !(saveTripMutation.error instanceof NotPlannedError)))) return;
-    const frame = requestAnimationFrame(() => {
+    const asked = performance.now();
+    let frame = 0;
+    let still = 0; // frames in a row with the button where it can be seen
+    // One jump, once the form has unfolded (a frame can come first, then the button is still hidden). The browser may move the page again as the
+    // form takes its room, so it looks for a few frames more. A person who moves the page keeps it.
+    const look = () => {
+      if (scrolledAtRef.current > asked) return;
       const el = document.querySelector(planFailed ? "[data-plan-submit-error]" : "[data-plan-submit]");
       const box = el?.getBoundingClientRect();
-      const top = document.querySelector("[data-plan-sheet]")?.getBoundingClientRect().top ?? window.innerHeight;
-      if (!el || !box || (box.top >= 64 && box.bottom <= Math.min(top, window.innerHeight))) return;
-      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      el.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
-    });
+      if (el && box?.height) {
+        const bottom = Math.min(document.querySelector("[data-plan-sheet]")?.getBoundingClientRect().top ?? window.innerHeight, window.innerHeight);
+        if (box.top >= 64 && box.bottom <= bottom) still++;
+        else {
+          still = 0;
+          el.scrollIntoView({ block: "center", behavior: "instant" });
+        }
+      }
+      if (still < 10 && performance.now() - asked < 1000) frame = requestAnimationFrame(look);
+    };
+    frame = requestAnimationFrame(look);
     return () => cancelAnimationFrame(frame);
   }, [planningHere, planFailed]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
