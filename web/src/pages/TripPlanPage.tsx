@@ -62,7 +62,7 @@ import { notReached } from "../plan/corrected";
 const SearchNearContext = createContext<{ lat: number; lon: number } | null>(null);
 
 export default function TripPlanPage() {
-  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, saveIsOfOpenTrip, earlierVersions, unsavedChanges, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
+  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, socLoading, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, saveIsOfOpenTrip, earlierVersions, unsavedChanges, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
   const [planTab, setPlanTab] = usePlanTab();
   // A free account for which all trip planning is Pro: the Planner tab says so in place of the form (Saved still lists and deletes its trips).
   const plannerGated = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 }).data?.planner_pro_only === true;
@@ -98,7 +98,7 @@ export default function TripPlanPage() {
     let put: number | null = null; // where this effect left the page
     const look = () => {
       if (scrolledAtRef.current > from) return;
-      const top = document.querySelector("[data-plan-bar][data-collapsed='true']") ? restScroll(v2) : null;
+      const top = document.querySelector("[data-plan-edit][aria-expanded='true']") ? null : restScroll(v2); // null too while the form is open over the plan
       if (top !== null) {
         const el = document.querySelector("[data-plan-area='map']:not([data-empty]), [data-plan-wide]");
         if (put === null && window.innerWidth >= 1024 && el && el.getBoundingClientRect().top < window.innerHeight * 0.7) return;
@@ -378,7 +378,7 @@ export default function TripPlanPage() {
       {inDemo() ? (
         <DemoPresetPicker activeId={activeTripId} onOpen={loadSavedTrip} />
       ) : (
-      <FormShell hasResult={hasResult} resultKey={resultKey} v2={v2} summary={routeSummary} v2Summary={v2 ? formatResultSummaryParts({ ...routeBar, departureZone }, typeof stateQuery.data?.battery_level_pct === "number" ? stateQuery.data.battery_level_pct : null) : undefined}>
+      <FormShell hasResult={hasResult} resultKey={resultKey} v2={v2} socLoading={socLoading && !startingSoc.trim()} summary={routeSummary} v2Summary={v2 ? formatResultSummaryParts({ ...routeBar, departureZone }, typeof stateQuery.data?.battery_level_pct === "number" ? stateQuery.data.battery_level_pct : null) : undefined}>
         {firstVehicle && (
           <p className="mb-3 text-xs text-neutral-500">
             Vehicle: <span className="font-mono">{firstVehicle.display_name || firstVehicle.rivian_vehicle_id}</span>
@@ -922,7 +922,7 @@ function EmptyMap({ text }: { text: string }) {
 
 // FormShell: the classic card, or otherwise the compact route bar. On a
 // phone the bar collapses to a one-line summary once there is a plan.
-function FormShell({ hasResult, resultKey, summary, v2Summary, v2, children }: { hasResult: boolean; resultKey: unknown; summary: string; v2Summary?: { route: string; facts: string; full: string }; v2?: boolean; children: React.ReactNode }) {
+function FormShell({ hasResult, resultKey, summary, v2Summary, v2, socLoading, children }: { hasResult: boolean; resultKey: unknown; socLoading?: boolean; summary: string; v2Summary?: { route: string; facts: string; full: string }; v2?: boolean; children: React.ReactNode }) {
   const { collapsed, toggle, bodyId } = useRouteBarCollapse(hasResult, resultKey);
   return (
     <div data-plan-bar data-collapsed={collapsed ? "true" : undefined} data-plan-bar-v2={v2 ? "" : undefined}>
@@ -939,7 +939,11 @@ function FormShell({ hasResult, resultKey, summary, v2Summary, v2, children }: {
             // The places are the city only and may wrap; the departure and the charge stay whole, on the line or under it, never cut.
             <span className="flex min-w-0 flex-wrap gap-x-1.5 text-neutral-100" title={v2Summary.full}>
               <span className="[overflow-wrap:anywhere]">{v2Summary.route}</span>
-              <span className="whitespace-nowrap">· {v2Summary.facts}</span>
+              <span className="whitespace-nowrap">
+                · {v2Summary.facts}
+                {/* Room for the charge while it loads: a second line that comes later would push every button below it down. */}
+                {socLoading && <span aria-hidden className="invisible"> · 88% charge now</span>}
+              </span>
             </span>
           ) : (
             <span className={`min-w-0 text-neutral-100 ${v2 ? "line-clamp-2 [overflow-wrap:anywhere]" : "truncate"}`}>{summary}</span>

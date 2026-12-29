@@ -873,6 +873,7 @@ export function usePlanner() {
     ownedQuery,
     firstVehicle,
     stateQuery,
+    socLoading: ownedQuery.isLoading || stateQuery.isLoading,
     profileQuery,
     startQuery,
     currentPosition,
