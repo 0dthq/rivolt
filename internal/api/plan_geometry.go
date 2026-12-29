@@ -2,10 +2,8 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -59,18 +57,6 @@ const geometryToleranceM = 3.0
 // long day fits, and past eight doublings the line is thinned evenly, the stops kept.
 const maxGeometryPoints = 4000
 
-// geometryTolerances are the steps, in meters, by which the lines of one answer are thinned until they fit geometryRoom together: the
-// recommended routes' and the alternatives', which give way first. All but trips of many long days with several routes each stay at the first.
-var geometryTolerances = [][2]float64{{geometryToleranceM, geometryToleranceM}, {geometryToleranceM, 12}, {6, 24}, {12, 48}, {24, 96}, {48, 192}}
-
-// geometryRoom is how many bytes of JSON the lines of these plans may take together. A trip is saved with all its days and their lines in it, and
-// a saved trip may have savedTripMaxBytes: a fifth is kept for what is added to a plan later (weather, radar, costs, the form), and the plans'
-// own stops come off.
-func geometryRoom(plans []*rivian.TripPlan) int {
-	own, _ := json.Marshal(plans)
-	return savedTripMaxBytes*8/10 - len(own)
-}
-
 // geometryBudget bounds all the routing of one response: every day of a multi-day plan shares it.
 var geometryBudget = 8 * time.Second // a var only so tests can move it
 
@@ -123,83 +109,21 @@ func withGeometryAll(ctx context.Context, ins []*rivian.TripPlan, opts maps.Rout
 	}
 	sem := make(chan struct{}, geometryConcurrency)
 	var wg sync.WaitGroup
-	roads := make([]*routeRoad, len(jobs))
-	for i, j := range jobs {
+	for _, j := range jobs {
 		sem <- struct{}{}
 		wg.Add(1)
 		go func(r *rivian.TripRoute) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			if roads[i] = routeGeometry(ctx, pg, r, opts); roads[i] != nil {
-				roads[i].rank = j.route
-			}
+			routeGeometry(ctx, pg, r, opts)
 		}(&outs[j.plan].Routes[j.route])
 	}
 	wg.Wait()
-	thinRoads(ctx, pg, roads, geometryRoom(outs))
 	return outs
 }
 
-// routeRoad is the road's own shape for one route, before it is thinned: a leg between every two stops.
-type routeRoad struct {
-	route *rivian.TripRoute
-	rank  int // 0 is the recommended one
-	stops [][2]float64
-	legs  [][][2]float64
-}
-
-// thinRoads fills Geometry and GeometryPrecision of the routes that have a road. The road has a vertex every few meters: it is thinned to
-// geometryToleranceM, or to the first of geometryTolerances at which all the lines fit the room, the stops kept, the points capped, and the
-// thinned legs are checked again with the same guard as the raw ones.
-func thinRoads(ctx context.Context, pg planGeometry, roads []*routeRoad, room int) {
-	thin := make([][][][2]float64, len(roads))
-	lines := make([]string, len(roads))
-	for _, tol := range geometryTolerances {
-		total := 0
-		for k, rd := range roads {
-			if rd == nil {
-				continue
-			}
-			thin[k] = maps.SimplifyLegs(rd.legs, tol[min(rd.rank, 1)], maxGeometryPoints)
-			lines[k] = ""
-			if line := maps.JoinLegs(thin[k]); len(line) >= 2 {
-				lines[k] = maps.EncodePolyline6(line)
-			}
-			total += len(lines[k]) + strings.Count(lines[k], `\`) // a backslash takes two bytes in JSON
-		}
-		if total <= room {
-			break
-		}
-	}
-	count := func(outcome string) {
-		if pg.metrics != nil {
-			pg.metrics.PlanGeometryRoutesTotal.WithLabelValues(outcome).Inc()
-		}
-	}
-	for k, rd := range roads {
-		if rd == nil {
-			continue
-		}
-		bad := false
-		for l, shape := range thin[k] {
-			if l+1 < len(rd.stops) && maps.CheckShape(shape, rd.stops[l], rd.stops[l+1]) != nil {
-				bad = true
-			}
-		}
-		if bad || lines[k] == "" {
-			count("failed")
-			if bad {
-				slog.WarnContext(ctx, "plan geometry: no line for a route", "class", "bad_shape_simplified")
-			}
-			continue
-		}
-		count("drawn")
-		rd.route.Geometry, rd.route.GeometryPrecision = lines[k], 6
-	}
-}
-
-// routeGeometry asks for the road of one route; nil when there is none, and the route stays without a line.
-func routeGeometry(ctx context.Context, pg planGeometry, r *rivian.TripRoute, opts maps.RouteOpts) *routeRoad {
+// routeGeometry fills Geometry and GeometryPrecision of one route, or leaves it as it was.
+func routeGeometry(ctx context.Context, pg planGeometry, r *rivian.TripRoute, opts maps.RouteOpts) {
 	locs := make([][2]float64, 0, len(r.Waypoints))
 	for _, w := range r.Waypoints {
 		if validLatLon(w.Latitude, w.Longitude) {
@@ -207,7 +131,7 @@ func routeGeometry(ctx context.Context, pg planGeometry, r *rivian.TripRoute, op
 		}
 	}
 	if len(locs) < 2 {
-		return nil
+		return
 	}
 	count := func(outcome string) {
 		if pg.metrics != nil {
@@ -217,14 +141,14 @@ func routeGeometry(ctx context.Context, pg planGeometry, r *rivian.TripRoute, op
 	if ctx.Err() != nil { // the response's shared budget ended before this route was asked for
 		count("budget")
 		slog.WarnContext(ctx, "plan geometry: no line for a route", "class", "budget")
-		return nil
+		return
 	}
 	rt, err := pg.router.RouteChecked(ctx, locs, opts)
 	if err != nil {
 		if ctx.Err() != nil { // asked, and the shared budget ended on it
 			count("budget")
 			slog.WarnContext(ctx, "plan geometry: no line for a route", "class", "budget")
-			return nil
+			return
 		}
 		count("failed")
 		var bad *maps.BadShapeError
@@ -232,13 +156,33 @@ func routeGeometry(ctx context.Context, pg planGeometry, r *rivian.TripRoute, op
 			pg.metrics.RoutePointRefusedTotal.WithLabelValues("plan_" + bad.Kind).Inc()
 		}
 		slog.WarnContext(ctx, "plan geometry: no line for a route", "class", geometryErrClass(err)) // no coordinates, no gateway text
-		return nil
+		return
 	}
-	legs := make([][][2]float64, len(rt.Legs))
+	// The road's own shape has a vertex every few meters: thin it to a tolerance the map cannot show, keep the stops, cap the points,
+	// and check the thinned legs again with the same guard as the raw ones.
+	shapes := make([][][2]float64, len(rt.Legs))
 	for k, leg := range rt.Legs {
-		legs[k] = leg.Shape
+		shapes[k] = leg.Shape
 	}
-	return &routeRoad{route: r, stops: locs, legs: legs}
+	thin := maps.SimplifyLegs(shapes, geometryToleranceM, maxGeometryPoints)
+	bad := false
+	for k, shape := range thin {
+		if k+1 < len(locs) && maps.CheckShape(shape, locs[k], locs[k+1]) != nil {
+			bad = true
+		}
+	}
+	if bad {
+		count("failed")
+		slog.WarnContext(ctx, "plan geometry: no line for a route", "class", "bad_shape_simplified")
+		return
+	}
+	line := maps.JoinLegs(thin)
+	if len(line) < 2 {
+		count("failed")
+		return
+	}
+	count("drawn")
+	r.Geometry, r.GeometryPrecision = maps.EncodePolyline6(line), 6
 }
 
 func geometryErrClass(err error) string {

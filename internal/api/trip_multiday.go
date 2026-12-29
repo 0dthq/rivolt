@@ -495,7 +495,13 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			for _, v := range d.Vias {
 				vias = append(vias, rivian.ViaPoint{Lat: v.Latitude, Lon: v.Longitude, EntityID: v.EntityID})
 			}
+			// A day is served with its recommended route only: the days are chained along it, and neither the page nor the app shows a day another.
+			// Each further one would take its own road line, and its share of what a saved trip may weigh.
 			labelled[i] = rivian.LabelStops(d.Plan, vias, d.Overnight != nil)
+			if p := labelled[i]; p != nil && len(p.Routes) > 1 {
+				p.Routes = p.Routes[:1:1]
+				day.Costs = day.Costs[:min(1, len(day.Costs))]
+			}
 			resp.Days = append(resp.Days, day)
 		}
 		for i, p := range withGeometryAll(r.Context(), labelled, routeOptsOf(req.RoutePreferences.toRivian())) {
@@ -529,6 +535,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			}
 		}
 		endAtNotReached(&resp, len(days))
+		fitDayLines(resp.Days)
 		if out.FailedDay > 0 && !slices.ContainsFunc(resp.Days, func(d tripPlanMultidayDay) bool { return d.notReached() }) {
 			resp.FailedDay, resp.Error = out.FailedDay, out.Error
 			if out.FailedErr != nil {

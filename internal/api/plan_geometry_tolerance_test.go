@@ -2,16 +2,13 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"math"
-	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/apohor/rivolt/internal/maps"
 	"github.com/apohor/rivolt/internal/radar"
 	"github.com/apohor/rivolt/internal/rivian"
-	"github.com/apohor/rivolt/internal/tripmultiday"
 )
 
 // windingRoad is a made-up mountain road northward from lat0 to lat1, a vertex about every 15 m, with bends of two sizes.
@@ -134,64 +131,6 @@ func (*windingRouter) RouteChecked(_ context.Context, locs [][2]float64, _ maps.
 		rt.Legs = append(rt.Legs, maps.RouteLeg{Shape: longRoad(locs[i], locs[i+1])})
 	}
 	return rt, nil
-}
-
-// longDays are days of a very long drive each, with that many routes a day and six stops a route.
-func longDays(days, routes int) []*rivian.TripPlan {
-	var out []*rivian.TripPlan
-	for range days {
-		var rt rivian.TripRoute
-		for w := range 8 {
-			lat := 30 + 0.7*float64(w)
-			rt.Waypoints = append(rt.Waypoints, rivian.PlannedWaypoint{WaypointType: "charger", EntityID: "00000000-0000-4000-8000-000000000000", Name: "A made-up fast charger, Sampletown",
-				Latitude: lat, Longitude: -100, MaxPowerKW: 200, ChargeDurationSec: 1234, ArrivalSoC: 12.345678, DepartureSoC: 76.543219, ArrivalReachableMeters: 123456.789, DepartureReachableMeters: 345678.912,
-				ArrivalTimeUTC: "2026-11-17T16:00:00Z", DepartureTimeUTC: "2026-11-17T16:20:00Z", DistanceFromOriginMeters: 456789.123, Source: "planner"})
-		}
-		p := &rivian.TripPlan{}
-		for range routes {
-			p.Routes = append(p.Routes, rt)
-		}
-		out = append(out, p)
-	}
-	return out
-}
-
-// A trip is saved with every line of every day in it, and what a person can plan they can save: the longest one, ten very long days with three
-// routes each, stays under the limit of a saved trip. The lines of a trip that is not that long stay at geometryToleranceM.
-func TestLongestTripCanBeSaved(t *testing.T) {
-	ctx := withPlanGeometry(context.Background(), &windingRouter{fakeGeoRouter{enabled: true}}, nil)
-	for _, c := range []struct {
-		days, routes int
-		full         bool
-	}{{3, 1, true}, {5, 1, true}, {3, 3, true}, {5, 3, false}, {tripmultiday.MaxDays, 1, false}, {tripmultiday.MaxDays, maxGeometryRoutes, false}} {
-		outs := withGeometryAll(ctx, longDays(c.days, c.routes), maps.RouteOpts{})
-		lines, off := 0, 0.0
-		for _, p := range outs {
-			for _, r := range p.Routes {
-				if r.Geometry == "" {
-					t.Fatalf("%d days of %d routes: a route has no line", c.days, c.routes)
-				}
-				q, _ := json.Marshal(r.Geometry)
-				lines += len(q)
-			}
-		}
-		line := maps.DecodePolyline6(outs[0].Routes[0].Geometry)
-		for _, p := range longRoad([2]float64{30, -100}, [2]float64{30.7, -100}) {
-			off = math.Max(off, distToLine(p, line[:min(len(line), 900)]))
-		}
-		days, _ := json.Marshal(outs)
-		body := savedTripBody{Name: "A long way", Inputs: json.RawMessage(`{}`), Plan: days}
-		t.Logf("%d days of %d routes: lines %d KB, all %d KB, up to %.1f m off the road", c.days, c.routes, lines>>10, len(days)>>10, off)
-		if c.full && off > geometryToleranceM+0.5 {
-			t.Errorf("%d days of %d routes: %.1f m off the road", c.days, c.routes, off)
-		}
-		if room := savedTripMaxBytes * 9 / 10; len(days) > room {
-			t.Errorf("%d days of %d routes take %d of the %d bytes a saved trip may have", c.days, c.routes, len(days), savedTripMaxBytes)
-		}
-		if w := httptest.NewRecorder(); savedTripTooLarge(w, body.Name, body) {
-			t.Errorf("%d days of %d routes cannot be saved: %s", c.days, c.routes, w.Body)
-		}
-	}
 }
 
 func BenchmarkClimbByTolerance(b *testing.B) {
