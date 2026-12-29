@@ -270,7 +270,7 @@ func TestOwnChargersQuestionAndBill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v, ok, err := store.NearestVerifiedNetwork(ctx, 33, -100, 150); err != nil || ok {
+	if v, ok, err := store.NearestVerifiedNetwork(ctx, 33, -100, 150, func(string) bool { return false }); err != nil || ok {
 		t.Errorf("site memory = %+v %v %v", v, ok, err)
 	}
 

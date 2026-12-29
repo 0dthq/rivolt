@@ -13,7 +13,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/apohor/rivolt/internal/dcfcrates"
 
 	"github.com/apohor/rivolt/internal/db"
 	"github.com/apohor/rivolt/internal/fence"
@@ -1258,8 +1257,8 @@ type VerifiedNetwork struct {
 // radiusM of (lat, lon) whose network is settled: confirmed, or a user
 // price that names a network. It is auto-detection's site memory, so a
 // co-located site the user already resolved isn't asked about again.
-// ok=false when there is none (or no position).
-func (s *Store) NearestVerifiedNetwork(ctx context.Context, lat, lon, radiusM float64) (VerifiedNetwork, bool, error) {
+// rated says whether a rate is known for a network. ok=false when there is none (or no position).
+func (s *Store) NearestVerifiedNetwork(ctx context.Context, lat, lon, radiusM float64, rated func(string) bool) (VerifiedNetwork, bool, error) {
 	if (lat == 0 && lon == 0) || radiusM <= 0 {
 		return VerifiedNetwork{}, false, nil
 	}
@@ -1290,7 +1289,7 @@ func (s *Store) NearestVerifiedNetwork(ctx context.Context, lat, lon, radiusM fl
 			return VerifiedNetwork{}, false, err
 		}
 		// A network only typed while naming a charger must be one we know a rate for, or there would be nothing to confirm.
-		if !chosen && dcfcrates.MatchNetwork(n).Slug == dcfcrates.UnmatchedNetwork.Slug {
+		if !chosen && !rated(n) {
 			continue
 		}
 		if d := haversineM(lat, lon, la, lo); d <= radiusM && (!found || d < best.DistM) {
