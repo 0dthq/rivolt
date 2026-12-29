@@ -712,6 +712,54 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # A new or changed browser test runs once in a slowed page (web/e2e/slow.ts: late answers, a slow processor), with no retry: that shows
+  # the usual causes of a test that fails now and then, on the pull request that brings it in. Once, never repeated.
+  e2e-slow:
+    name: e2e (new and changed tests, slowed)
+    needs: changes
+    if: "needs.changes.outputs.web == 'true' && github.event_name == 'pull_request'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2 # the merge commit and its base, to see which specs the pull request touches
+
+      - name: The browser tests this pull request adds or changes
+        id: specs
+        working-directory: web
+        run: |
+          files=$(git diff --name-only --diff-filter=d --relative HEAD^1 HEAD -- 'e2e/*.pw.ts' | tr '\n' ' ')
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+          echo "${files:-none}"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: steps.specs.outputs.files != ''
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install and build
+        if: steps.specs.outputs.files != ''
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install chromium
+          ./scripts/pw-system-deps.sh chromium
+          npm run build
+
+      - name: Playwright, slowed
+        if: steps.specs.outputs.files != ''
+        working-directory: web
+        env:
+          CI: "true"
+          E2E_SLOW: "1"
+          FILES: ${{ steps.specs.outputs.files }}
+        run: |
+          export "$(sh scripts/e2e-dark-only.sh)"
+          npx playwright test $FILES --project=chromium --retries=0 --timeout=60000
+
   # WebKit on pull requests (Maps 9a): the same specs as main's WebKit shards, four shards, in Playwright's image. A separate job and NOT in
   # e2e-ok's needs, so a Safari failure shows red on the PR (no continue-on-error: a failure is a failure) but does not block the merge button.
   # Since Dec 11 only on a PR labelled full-ci (the label is read when a push starts the run: add it, then push or re-run): the light PR path is
@@ -856,7 +904,7 @@ jobs:
   # failing (#39 sat unmerged). A cancelled run now leaves e2e-ok skipped.
   e2e-ok:
     name: e2e-ok
-    needs: [changes, e2e]
+    needs: [changes, e2e, e2e-slow]
     if: "!cancelled() && !startsWith(github.ref, 'refs/tags/v')"
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -865,11 +913,14 @@ jobs:
         env:
           CHANGES: ${{ needs.changes.result }}
           RESULT: ${{ needs.e2e.result }}
+          SLOWED: ${{ needs.e2e-slow.result }}
         run: |
           echo "changes: $CHANGES, e2e: $RESULT"
           # A failed `changes` skips e2e; that must not read as green.
           [ "$CHANGES" = "success" ] || exit 1
-          [ "$RESULT" = "success" ] || [ "$RESULT" = "skipped" ]
+          [ "$RESULT" = "success" ] || [ "$RESULT" = "skipped" ] || exit 1
+          echo "slowed run of new and changed tests: $SLOWED"
+          [ "$SLOWED" = "success" ] || [ "$SLOWED" = "skipped" ]
 
   # A failed WebKit shard on main (a push, or a manual run on main) opens or
   # comments on the "e2e red on main" issue, as the nightly run does; the next
