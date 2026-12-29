@@ -78,6 +78,25 @@ test("phone 320x568: tabbing through the form keeps the focused field above the 
   expect(seen).toBeGreaterThan(3);
 });
 
+// iPhone Safari looks for the pinned row in its old place after the keyboard closes until the row is laid out again (usePinnedBar). Chromium
+// doesn't have the fault, so this only checks that the row is moved for a moment and then stands where it stood; the touch is tried on a simulator.
+test("the pinned Plan trip button is laid out again when the phone's keyboard closes", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 760 });
+  await stubApi(page, { designPreview: ["plan_v2"], rivian: "disconnected", parkedPlace: "unknown" });
+  await page.route("**/api/vehicles", (r) => r.fulfill(j([])));
+  await page.goto("/trips/plan");
+  const row = page.locator("[data-plan-submit]");
+  await expect(row).toHaveCSS("position", "sticky");
+  const seen = await row.evaluate(async (e) => {
+    const vv = window.visualViewport!, full = vv.height, out: string[] = [];
+    const to = (h: number) => { Object.defineProperty(vv, "height", { value: h, configurable: true }); vv.dispatchEvent(new Event("resize")); out.push(getComputedStyle(e).bottom); };
+    to(full - 60); to(full); to(full - 300); to(full); // Safari's own bars, then the keyboard
+    await new Promise((r) => setTimeout(r, 200));
+    return [...out, getComputedStyle(e).bottom];
+  });
+  expect(seen).toEqual(["56px", "56px", "56px", "57px", "56px"]);
+});
+
 // A failed plan puts its error text under the button, in the flow: it is not inside the pinned row and not pinned itself.
 test("phone 320x568: a plan error is not pinned with the button", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
