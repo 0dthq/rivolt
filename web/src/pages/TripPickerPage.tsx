@@ -9,13 +9,15 @@ import { displayTimeZone, durationSeconds } from "../lib/format";
 import { planDate } from "../lib/plan";
 import { usePreferences, type DistanceUnit } from "../lib/preferences";
 import { proLimitOf, retryUnlessLimit } from "../lib/proLimit";
+import { usePinnedBar } from "../lib/usePinnedBar";
 import { activityKey, isPicked, pickDays, pickedText, rowLabel, takenBy, type Before, type PickRow } from "../lib/tripPicker";
 import {
   editTripPath, fetchLatestDrive, fetchTripActivities, fetchVisibleActivities, fetchWholeTrip, minutesText, refName, saveOwnTrip, TRIP_MAX_ACTIVITIES, TRIP_MAX_DAYS, TRIP_NAME_MAX, tripDates, tripDayLabel, tripDistance, wholeTripPath,
   type OwnTripRef, type TripActivity, type WholeTrip,
 } from "../lib/wholeTrip";
 
-const FIELD = "mt-1 block min-h-11 w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 text-base text-neutral-100 placeholder:text-neutral-500 focus:border-emerald-600 focus:outline-none";
+// iPhone Safari zooms the page in, and leaves it there, on a field under 16 px: inside the app text-base is 14 (next-type.css).
+const FIELD = "mt-1 block min-h-11 w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 text-sm text-neutral-100 pointer-coarse:text-[16px] placeholder:text-neutral-500 focus:border-emerald-600 focus:outline-none";
 // iPhone Safari draws a date field at a size of its own, wider than its column and too low, unless its native look is off. The date is
 // then at the top of the box: the padding puts it in the middle.
 const DATE_FIELD = `${FIELD} min-w-0 appearance-none py-[9px] [&::-webkit-date-and-time-value]:text-left`;
@@ -60,6 +62,7 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const before = useMemo(() => trip && beforeOf(trip), [trip]);
+  const bar = usePinnedBar<HTMLDivElement>();
   const [title, setTitle] = useState(trip?.trip.name ?? "");
   const [first, setFirst] = useState(before?.first ?? "");
   const [last, setLast] = useState(before?.last ?? "");
@@ -166,15 +169,15 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
           </Card>
         );
       })}
-      <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-1 rounded-lg border border-neutral-800 bg-neutral-950 p-3 md:bottom-0">
+      <div ref={bar} className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-1 rounded-lg border border-neutral-800 bg-neutral-950 p-3 md:bottom-0">
         {save.isError && <SaveError error={save.error} />}
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <p role="status" className="text-sm tabular-nums text-neutral-300" data-testid="trip-picked">
-            {q.isError ? "The list isn't loaded" : !shown || picked.length === 0 ? "Nothing ticked" : `${pickedText(picked)} · ${tripDistance(drives.reduce((s, a) => s + (a.miles ?? 0), 0), distanceUnit)}`}
+        <div className="flex items-center justify-between gap-x-3">
+          <p role="status" className="min-w-0 text-sm tabular-nums text-neutral-300" data-testid="trip-picked">
+            {q.isError ? "The list isn't loaded" : !shown || picked.length === 0 ? "Nothing ticked" : <>{pickedText(picked)}<span className="max-sm:hidden"> · </span><span className="max-sm:block">{tripDistance(drives.reduce((s, a) => s + (a.miles ?? 0), 0), distanceUnit)}</span></>}
             {shown && charges.length > 0 && drives.length === 0 && <span className="block text-xs text-amber-300">Tick at least one drive.</span>}
             {tooMany && <span className="block text-xs text-amber-300">A road trip can hold at most {TRIP_MAX_ACTIVITIES} drives and charges. Untick some, or choose fewer days.</span>}
           </p>
-          <span className="flex gap-2">
+          <span className="flex shrink-0 gap-2">
             <Link to={cancel} className={`${BUTTON} inline-flex items-center text-neutral-300 hover:text-neutral-100`}>Cancel</Link>
             <button type="submit" disabled={!shown || drives.length === 0 || tooMany || save.isPending} data-testid="trip-save" className={`${BUTTON} bg-emerald-600 font-medium text-white hover:bg-emerald-500`}>{save.isPending ? "Saving" : "Save trip"}</button>
           </span>

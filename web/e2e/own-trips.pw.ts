@@ -254,6 +254,56 @@ test("more than 366 days is said in plain words, and nothing is asked", async ({
   await expect(page.getByTestId("trip-save")).toBeDisabled();
 });
 
+test("on a phone the save bar is one row: what is ticked beside Cancel and Save trip", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await setup(page, { list: LIST.filter((a) => a.id[0] !== "f") });
+  await page.goto("/activity/trips/new");
+  await days(page, "2026-10-03", "2026-10-04");
+  const text = page.getByTestId("trip-picked"), save = page.getByTestId("trip-save");
+  await expect(text).toHaveText("3 drives, 2 charges · 258 mi");
+  const t = (await text.boundingBox())!, c = (await page.getByRole("link", { name: "Cancel" }).boundingBox())!, s = (await save.boundingBox())!;
+  expect(t.x + t.width).toBeLessThanOrEqual(c.x);
+  expect(t.height).toBeLessThanOrEqual(s.height); // two lines of text at most, no taller than the buttons
+  expect(Math.abs(t.y + t.height / 2 - (s.y + s.height / 2))).toBeLessThan(2);
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "save-bar-phone.png") });
+});
+
+// iPhone Safari looks for the bar in its old place after the keyboard closes until the bar is laid out again (usePinnedBar). Chromium doesn't have
+// the fault, so this only checks that the bar is moved for a moment and then stands where it stood; the touch itself is tried on the simulator.
+test("the save bar is laid out again when the phone's keyboard closes", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await setup(page);
+  await page.goto("/activity/trips/new");
+  const save = page.getByTestId("trip-save");
+  await expect(save).toBeVisible();
+  const at = (await save.boundingBox())!.y;
+  const seen = await save.evaluate(async (e) => {
+    const bar = e.closest<HTMLElement>(".sticky")!, vv = window.visualViewport!, full = vv.height, out: string[] = [];
+    const to = (h: number) => { Object.defineProperty(vv, "height", { value: h, configurable: true }); vv.dispatchEvent(new Event("resize")); out.push(getComputedStyle(bar).bottom); };
+    to(full - 60); to(full); to(full - 300); to(full); // Safari's own bars, then the keyboard
+    await new Promise((r) => setTimeout(r, 200));
+    return [...out, getComputedStyle(bar).bottom];
+  });
+  expect(seen).toEqual(["56px", "56px", "56px", "57px", "56px"]);
+  expect((await save.boundingBox())!.y).toBe(at);
+});
+
+test.describe("on a touch screen", () => {
+  test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
+  // iPhone Safari zooms in on a field under 16 px and stays there: the page is then cut off on the right.
+  test("every field is large enough that iPhone Safari doesn't zoom in", async ({ page }) => {
+    await setup(page, { trips: [{ ...AUTO, trip_id: "own_a", title: "Lake", own: true }] });
+    const sizes = () => page.locator("main").locator("input:not([type=checkbox]), select").evaluateAll((e) => e.map((x) => parseFloat(getComputedStyle(x).fontSize)));
+    await page.goto("/activity/trips/new");
+    await expect(page.getByTestId("trip-title")).toBeVisible();
+    expect(await sizes()).toEqual([16, 16, 16]);
+    await page.goto("/activity/trips/own_a");
+    await page.getByRole("button", { name: "Rename" }).click();
+    await expect(page.locator("main").getByRole("textbox")).toBeVisible();
+    expect(await sizes()).toEqual([16]);
+  });
+});
+
 test("with two vehicles in these days, one is chosen", async ({ page }) => {
   const calls = await setup(page, { list: [...LIST.slice(0, 5), { ...act("drive", "x1", "2026-10-03T10:00:00Z", 30, { miles: 11 }), vehicle_id: "veh-sample-2" }] });
   await page.goto("/activity/trips/new");
