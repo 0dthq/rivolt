@@ -257,7 +257,7 @@ final class TripPlanModel {
         do {
             let answer = try await TripPlanLogic.retryOnceAfterReconnect { try await source.planTrip(body) }
             guard asked == turn else { return }
-            guard answer.best != nil else { 
+            guard answer.best != nil else {
                 let how = switch change { case .stop: "with that stop"; case .oneDay: "in one day"; case .settings: "without the saved settings" }
                 updateProblem = "The planner found no route \(how). The route is unchanged."
                 return
