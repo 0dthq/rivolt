@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { routeInStrip } from "./routeStrip";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Safari's aA text at 300% lays an iPhone out 131 x 232 CSS px: the map above the sheet's peek is a strip some 60 px tall, less than its chips
 // and zoom buttons. The route must still show there, framed in the strip (rc gate, Nov 12): the controls step aside and the fit uses what is left.
@@ -27,12 +28,12 @@ test(`@webkit phone at aA 300%: the route shows in the strip of map above the sh
     if (step === "after Map") {
       await page.locator("[data-plan-sheet-handle]").click();
       await expect(sheet).toHaveAttribute("data-snap", "half");
-      await page.waitForTimeout(600);
+      await quiet(page);
       await page.locator("[data-plan-sheet-map]").click();
       await expect(sheet).toHaveAttribute("data-snap", "peek");
     }
     // The planner scrolls the map into view and the map refits once the sheet settles (0.26 s).
-    await page.waitForTimeout(1500);
+    await quiet(page);
     const shot = info.outputPath(`strip-300-${step.replace(" ", "-")}.png`);
     await page.screenshot({ path: shot });
     await info.attach(`strip-300-${step}`, { path: shot, contentType: "image/png" });

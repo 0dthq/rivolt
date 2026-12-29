@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi, VEHICLE_ID } from "./stub";
+import { quiet } from "./settle";
 
 // Truck tab "Trends for your truck": charts only when the server's rule is met, honest sentences otherwise,
 // and "can't be tracked" where the truck has no capacity signal.
@@ -118,7 +119,7 @@ test("a server without the endpoint shows no card; an error offers a retry", asy
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   const a = await ctx.newPage();
   await open(a, { error: "not found" }, 404);
-  await a.waitForTimeout(800);
+  await quiet(a);
   await expect(a.locator("[data-trends]")).toHaveCount(0);
   const b = await ctx.newPage();
   await open(b, { error: "boom" }, 500);

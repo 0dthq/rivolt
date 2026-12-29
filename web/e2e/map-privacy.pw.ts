@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi, VEHICLE_ID } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // The drive map is MapLibre on the app's own tiles, glyphs and terrain: no request leaves the origin, and it runs under the
 // server's real CSP (script-src/worker-src/connect-src 'self', no unsafe-eval, no blob: workers). The same spec runs in WebKit
@@ -64,7 +65,7 @@ test("iphone: drive map makes no third-party request and trips no CSP rule", asy
   await expect(page.locator(".rivolt-flavor-control").first()).toBeVisible();
   await expect(page.locator(".maplibregl-canvas").first()).toBeVisible();
   // Let the style and first tiles settle.
-  await page.waitForTimeout(1500);
+  await quiet(page);
 
   expect(foreign).toEqual([]);
   expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // #1981: at Safari's largest text (aA 300 %: 131 x 232 CSS px) the open sheet left its details 46 px under the title, less than one route card, so
 // the route choices and the itinerary could not be reached. The open sheet now also covers the top bar and drops the title there.
@@ -26,7 +27,7 @@ test("@webkit phone at aA 300%: the open sheet's route choices and itinerary can
   await handle.click();
   await handle.click();
   await expect(sheet).toHaveAttribute("data-snap", "full");
-  await page.waitForTimeout(500);
+  await quiet(page);
   const shot = info.outputPath("sheet-300-full.png");
   await page.screenshot({ path: shot });
   await info.attach("sheet-300-full", { path: shot, contentType: "image/png" });

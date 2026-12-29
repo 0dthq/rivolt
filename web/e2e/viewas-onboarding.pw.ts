@@ -1,6 +1,7 @@
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // "View as" a user who has not finished onboarding (or accepted the Terms): the admin must not be
 // sent to /onboarding or the gate, which need writes a read-only view refuses, and must always
@@ -34,7 +35,7 @@ for (const w of [390, 1280] as const) {
     await open(page);
     await page.goto("/");
     await expect(page.getByText("Viewing as")).toBeVisible();
-    await page.waitForTimeout(600);
+    await quiet(page);
     await expect(page).toHaveURL(/\/$/); // not sent to /onboarding
     // Landing on /onboarding directly (a bookmark, an old redirect) still has the banner and Exit.
     await page.goto("/onboarding");
@@ -51,7 +52,7 @@ test("a viewed user who has not accepted the Terms does not trap the admin behin
   await open(page, { terms: true });
   await page.goto("/");
   await expect(page.getByText("Viewing as")).toBeVisible();
-  await page.waitForTimeout(400);
+  await quiet(page);
   await expect(page.locator("[data-terms-gate]")).toHaveCount(0);
 });
 

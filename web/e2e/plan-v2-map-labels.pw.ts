@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_PLAN, DEMO_PRESETS, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // plan_v2, item 4 and the charge ring. The map carries the charge pills and one marker per charging stop, the same ring the itinerary's rail carries (no
 // numbers, no weather badges: the weather is in the itinerary rows). Pointing at or picking either the marker or its row highlights both.
@@ -48,7 +49,7 @@ for (const theme of ["dark", "light"] as const) {
       expect(arc).toBe(theme === "dark" ? "#f59e0b" : "#b45309");
       await expect(page.locator("[data-leg-badge]")).toHaveCount(0);
       await expect(page.locator("[data-weather-chip]")).toHaveCount(0);
-      await page.waitForTimeout(800);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `ring-${name}-${theme}.png`) });
       await ctx.close();
     });
@@ -128,7 +129,7 @@ for (const [name, w, h] of [["393", 393, 852], ["1440", 1440, 900]] as const) {
     expect(labels.map((l) => l!.split(",")[0])).toEqual([1, 2, 3, 4, 5, 6].map((n) => `Charging stop ${n} of 6`));
     expect(labels[1]).toBe("Charging stop 2 of 6, 0 to 100 percent");
     await expect(page.locator(`${ROW} [data-charge-ring-rail]`)).toHaveCount(6);
-    await page.waitForTimeout(800);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `ring-six-${name}.png`) });
   });
 }
@@ -142,10 +143,10 @@ test("key on, no mouse: compatibility mouse events from a tap leave no ring high
   const lit = () => page.locator("[data-charge-ring][data-on]").count();
   expect(await lit()).toBe(0);
   await page.locator(ROW).first().evaluate((li) => li.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, relatedTarget: document.body })));
-  await page.waitForTimeout(300);
+  await quiet(page);
   expect(await lit()).toBe(0);
   await page.locator(".maplibregl-marker:has([data-charge-ring])").first().evaluate((m) => m.dispatchEvent(new MouseEvent("mouseenter")));
-  await page.waitForTimeout(300);
+  await quiet(page);
   expect(await lit()).toBe(0);
   await ctx.close();
 });

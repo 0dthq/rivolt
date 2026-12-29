@@ -4,6 +4,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // Admin Status (/admin): one status line that names the worst thing with the action that fits it, then the health
 // rows, the Rivian detail and the recent admin actions. A part that could not be read is ?, never OK. On the admin
@@ -246,7 +247,7 @@ for (const [name, dr] of [
 test("a self-hosted install (no admin host): no failover row, no chip, no request", async ({ page }) => {
   const asked = await open(page, { adminOnly: false });
   await expect(line(page).getByRole("heading")).toHaveText("Everything is OK");
-  await page.waitForTimeout(300);
+  await quiet(page);
   await expect(row(page, "failover")).toHaveCount(0);
   await expect(page.locator("[data-failover-chip]")).toHaveCount(0);
   expect(asked.dr).toBe(0);

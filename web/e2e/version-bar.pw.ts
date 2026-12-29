@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { stubApi } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // A deploy while a tab is open: the next health check reports a new version, the
 // bar appears (both looks, flag-independent), and Reload reloads the page.
@@ -31,6 +32,6 @@ test("a failing health check shows nothing (offline shell keeps working)", async
   await page.goto("/");
   await expect(page.getByRole("region", { name: "Now" })).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await page.waitForTimeout(500);
+  await quiet(page);
   await expect(page.getByTestId("version-bar")).toHaveCount(0);
 });

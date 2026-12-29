@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi, VEHICLE_ID, vehicleState } from "./stub";
+import { quiet } from "./settle";
 
 // Now: plugged in but not charging, with a schedule for today that applies here and has not
 // started yet: "Plugged in · charging starts 11:00 PM (schedule)". Nothing otherwise.
@@ -43,7 +44,7 @@ for (const theme of ["dark", "light"] as const) {
       const line = page.getByTestId("now-schedule");
       await expect(page.locator("[data-now-chip]").first()).toContainText("Plugged in");
       await expect(line).toHaveText("charging starts 11:00 PM (schedule)");
-      await page.waitForTimeout(500);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `now-schedule-${w}-${theme}.png`) });
       const lines = await line.evaluate((el) => Math.round(el.getBoundingClientRect().height / (parseFloat(getComputedStyle(el).lineHeight) || 20)));
       expect(lines).toBeLessThanOrEqual(2);

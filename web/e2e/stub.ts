@@ -5,6 +5,7 @@
 import type { Page, Route } from "@playwright/test";
 import { ledgerMonthFixture, ledgerSummaryFixture, currentMonth } from "../src/lib/ledger";
 import { e2eNow, pinClock } from "./clock";
+import { watchRequests } from "./settle";
 import { filterUsers, type UserFilter } from "../src/lib/adminUsers";
 import type { AdminUserRow } from "../src/lib/api";
 import { parkedSeriesFixture, type ParkedCase } from "./parkedSeriesFixture";
@@ -237,6 +238,7 @@ export type StubOptions = {
 };
 
 export async function stubApi(page: Page, opts: StubOptions = {}) {
+  watchRequests(page); // for quiet(page), e2e/settle.ts
   // A live run (E2E_LIVE_URL, the rc smoke against preview) uses the real backend: stub nothing.
   if (process.env.E2E_LIVE_URL) return;
   const { failedSleeps6h = 0, scenario = "parked", signedIn = true, landing = false, admin = true, noTiles = false, tilesUrl = "", signupDisabled = false, rivian = "ok", nowEndpoint = false, demo = false, demoOnly = false, drain = "absent", historyImport = false, tripShare = false, designPreview = [], liveSamples = false, liveDestination, chargeCase, driveCase, parkedCase, parkedDelayMs = 0, parkedPlace = "home", noFix = false, accessRefused = false } = opts;

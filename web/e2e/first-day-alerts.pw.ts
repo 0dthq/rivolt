@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
 import path from "node:path";
 import { stubApi, VEHICLE_ID } from "./stub";
+import { quiet } from "./settle";
 
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
 
@@ -119,7 +120,7 @@ test("Not now hides the row and it stays hidden", async ({ page }) => {
 test("no row when the server has no push configured", async ({ page }) => {
   await open(page, { pushEnabled: false });
   await expect(page.locator("[data-first-day]")).toBeVisible();
-  await page.waitForTimeout(400);
+  await quiet(page);
   await expect(page.locator("[data-first-day-alerts]")).toHaveCount(0);
 });
 

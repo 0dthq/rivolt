@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { routeInStrip } from "./routeStrip";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // #1980: at Safari's largest text (aA 300 %: 131 x 232 CSS px) the strip of map above the sheet is too short for its controls (tight). The leg weather
 // badges covered the route there and could not be turned off, the radar legend and the layer toggles were out of reach (#1975, #1976), and Map was
@@ -49,7 +50,7 @@ test("@webkit phone at aA 300%: tight map hides the badges, its layers open in a
   await expect(page.locator("[data-trip-map][data-map-tight]")).toBeAttached();
   // Drawn once the map is up: the weather chip is on (the trip planner settings' default) and the plan has leg weather.
   await expect(page.locator("[data-map-drawn]:not([data-map-drawn='0'])")).toBeAttached();
-  await page.waitForTimeout(1500);
+  await quiet(page);
   // The page brought the map up just under the top bar, not under it with the Layers button hidden there (#1984).
   const gap = () => page.evaluate(() => Math.round(document.querySelector("[data-plan-area='map']")!.getBoundingClientRect().top - document.querySelector("header.sticky")!.getBoundingClientRect().bottom));
   await expect.poll(gap).toBeGreaterThanOrEqual(6);
@@ -92,7 +93,7 @@ test("@webkit phone at aA 300%: tight map hides the badges, its layers open in a
   await expect(map).toBeVisible();
   await map.click();
   await expect(sheet).toHaveAttribute("data-snap", "min");
-  await page.waitForTimeout(1500);
+  await quiet(page);
   await shot("tight-300-min");
   expect((await sheet.boundingBox())!.height).toBeLessThanOrEqual(40);
   await expect(map).toHaveCount(0);

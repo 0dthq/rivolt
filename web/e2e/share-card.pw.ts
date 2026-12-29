@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { allTime, stubApi, VEHICLE_ID } from "./stub";
+import { quiet } from "./settle";
 
 // The share sheet: masked by default (cost off every time it opens), generic file names, and nothing leaves the
 // device: no request is made while opening, painting, saving or copying.
@@ -63,7 +64,7 @@ test("a drive offers Share trip, with a generic file name and no request", async
   await openDemo(page, "/demo/activity");
   await page.locator('a[href^="/demo/drives/"]').first().click();
   await expect(page.getByRole("button", { name: "Share trip" })).toBeVisible();
-  await page.waitForTimeout(1500);
+  await quiet(page);
   const requests: string[] = [];
   page.on("request", (r) => requests.push(r.url()));
   await page.getByRole("button", { name: "Share trip" }).click();

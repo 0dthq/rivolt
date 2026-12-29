@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // axe (WCAG 2.0/2.1 A + AA) on every /demo route, iPhone and desktop, dark
 // and light. The page must be clean; the tile canvas is out of scope.
@@ -37,7 +38,7 @@ for (const [vpName, vp] of [
         await stubApi(page, { demo: true, signedIn: false });
         await page.goto(st.url);
         await st.ready(page);
-        await page.waitForTimeout(800);
+        await quiet(page);
         const res = await new AxeBuilder({ page }).withTags(TAGS).exclude(".maplibregl-map").analyze();
         const summary = res.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.length} × ${v.help} :: ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
         expect(summary, summary.join("\n")).toEqual([]);
@@ -54,7 +55,7 @@ for (const url of ["/demo", "/demo/trips/plan", "/demo/settings"]) {
     await page.setViewportSize({ width: 1280, height: 900 });
     await stubApi(page, { demo: true, signedIn: false });
     await page.goto(url);
-    await page.waitForTimeout(1000);
+    await quiet(page);
     const problems: string[] = [];
     const seen: string[] = [];
     for (let i = 0; i < 40; i++) {

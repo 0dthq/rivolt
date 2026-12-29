@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Calendar scope: Day | Week | Month | Custom (with This year and All time inside it) with
 // stepping; remembered per device and shared by Now, Activity and Truck.
@@ -84,12 +85,12 @@ for (const v of [
     );
     await page.goto("/");
     await expect(page.getByRole("group", { name: "Time scope" })).toBeVisible();
-    await page.waitForTimeout(800);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `uinext-period-custom-${v.name}.png`) });
     // On a phone the choices live behind the compact label.
     if (v.name === "iphone") await page.getByRole("group", { name: "Time scope" }).getByRole("button", { name: /^Time scope:/ }).click();
     await page.getByRole("group", { name: "Time scope" }).getByRole("button", { name: "Week" }).click();
-    await page.waitForTimeout(500);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `uinext-period-week-${v.name}.png`) });
     const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
     const summary = res.violations.map((x) => `${x.id}: ${x.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);

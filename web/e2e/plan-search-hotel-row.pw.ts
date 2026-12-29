@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // A hotel the server took from the charger list comes first in the place search and says "EV charging" under its name.
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
@@ -58,7 +59,7 @@ test("the place search box waits for a pause and three characters, and names a 4
   await page.goto("/trips/plan");
   const to = page.getByPlaceholder("To — city or address");
   await to.pressSequentially("de", { delay: 20 });
-  await page.waitForTimeout(700);
+  await quiet(page);
   expect(asked, "two characters send nothing").toEqual([]);
   await to.pressSequentially("nver", { delay: 20 });
   await expect(page.getByRole("button", { name: /Denver/ })).toBeVisible();
@@ -67,6 +68,6 @@ test("the place search box waits for a pause and three characters, and names a 4
   await to.fill("");
   await to.fill("boise");
   await expect(page.getByText("Too many searches, wait a moment")).toBeVisible();
-  await page.waitForTimeout(1500);
+  await quiet(page);
   expect(asked.filter((q) => q === "boise"), "a 429 is not retried").toHaveLength(1);
 });

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The Now card's charging slot draws the open charge so far (battery, power, the target, a dashed
 // estimate to it). Too few samples: a "collecting" line and no frame. Off, the card is as it was. SHOTS_DIR makes the image-gate shots.
@@ -22,7 +23,7 @@ async function open(page: Page, c: Curve, flag = true, slot = true) {
   await stubApi(page, { scenario: "charging", nowEndpoint: true, designPreview: flag ? [] : [], chargeCase: c });
   await page.goto("/");
   if (slot) await expect(page.getByTestId("now-slot")).toBeVisible();
-  else await page.waitForTimeout(800);
+  else await quiet(page);
 }
 
 test("an AC charge draws battery, power and the way to the target with its finish time @webkit", async ({ page }) => {
@@ -272,7 +273,7 @@ if (SHOTS) {
       await page.addInitScript((u) => localStorage.setItem("rivolt.preferences.v1", JSON.stringify({ distanceUnit: u })), unit);
       await open(page, CASES[name], true, name !== "paused");
       if (text === "200") await page.addStyleTag({ content: "html{font-size:200%}" });
-      await page.waitForTimeout(400);
+      await quiet(page);
       const b = await page.locator("div.rounded-2xl:has([data-testid='now-slot']), main div.rounded-2xl").first().boundingBox();
       if (!b) throw new Error("no card");
       await page.screenshot({ path: `${SHOTS}/${name}-${w}-${scheme}-t${text}-${unit}.png`, fullPage: true, clip: { x: Math.max(0, b.x - 8), y: b.y + (await page.evaluate(() => scrollY)) - 8, width: Math.min(w, b.width + 16), height: b.height + 16 } });
@@ -308,7 +309,7 @@ for (const name of ["ac", "dc", "end", "start"]) {
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
     const g = page.getByTestId("now-charge-graph");
     await expect(g).toBeVisible();
-    await page.waitForTimeout(600);
+    await quiet(page);
     const cut = await g.evaluate((root) => {
       const svg = root.querySelector("svg")!;
       const w = svg.getBoundingClientRect().width;
@@ -326,7 +327,7 @@ for (const [w, zoom] of [[393, false], [320, true]] as const) {
     if (zoom) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
     const g = page.getByTestId("now-charge-graph");
     await expect(g).toBeVisible();
-    await page.waitForTimeout(400);
+    await quiet(page);
     const split = await g.getByTestId("now-graph-legend").locator("> span").evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height > parseFloat(getComputedStyle(e).lineHeight) * 1.5).map((e) => e.textContent));
     expect(split).toEqual([]);
   });

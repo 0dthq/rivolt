@@ -2,6 +2,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_PLAN, stubApi, VEHICLE_ID } from "./stub";
 import { SERVICE_PROBLEMS } from "./service-fixture";
+import { quiet } from "./settle";
 
 // iPhone Safari zooms the page in when a field under 16 px gets the focus, and leaves it zoomed. On a touch screen every text field, dropdown
 // and text area is therefore 16 px (index.css), its value still fits in it, and the page doesn't scroll sideways. With a mouse nothing changes.
@@ -148,13 +149,13 @@ for (const scheme of ["dark", "light"] as const) {
       test(`${name}: every field is 16 px and shows its value`, async ({ page }) => {
         await open(page);
         await expect(page.locator(FIELDS).filter({ visible: true })).toHaveCount(count);
-        await page.waitForTimeout(800);
+        await quiet(page);
         const { sizes, wrong } = await look(page);
         expect(sizes).toHaveLength(count);
         if (SHOTS) {
           // Not a full-page picture: that one is taken without the touch screen, so with the mouse's sizes.
           await page.setViewportSize({ width: 393, height: Math.min(4000, await page.evaluate(() => document.documentElement.scrollHeight)) });
-          await page.waitForTimeout(300);
+          await quiet(page);
           await page.screenshot({ path: path.join(SHOTS, `${name.replace(/\W+/g, "-")}-${scheme}.png`) });
         }
         expect(wrong).toEqual([]);

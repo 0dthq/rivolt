@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // At Safari's aA 300% a phone is 131 x 232 CSS px. The page header (title and period, 80 to 100 px) pinned under the app bar, with the tab bar 57 px
 // below, left a strip for the content (#1965). On a viewport that short the page header scrolls with the page; at 390 x 844 it stays pinned.
@@ -16,7 +17,7 @@ for (const path of ["/", "/money", "/activity"]) {
     ]);
     expect(pos, "app bar pinned, page header not").toEqual(["sticky", "static"]);
     await page.evaluate(() => window.scrollTo(0, 400));
-    await page.waitForTimeout(200);
+    await quiet(page);
     const top = await page.evaluate(() => document.querySelector("[data-ui-header]")!.getBoundingClientRect().bottom);
     expect(top, "the header scrolled out of sight").toBeLessThanOrEqual(0);
     const shot = info.outputPath("header-aa300.png");

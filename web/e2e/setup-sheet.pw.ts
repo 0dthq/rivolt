@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
 import path from "node:path";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
 
@@ -76,7 +77,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect(sheet(page)).toContainText("Step 1 of 3");
       await expect(sheet(page).locator("[data-setup-place]")).toHaveText("Main St, Texas");
       expect(sent.home, "nothing is saved before the button").toEqual([]);
-      if (process.env.E2E_TILES) await page.waitForTimeout(4000); // the tiles load before the capture
+      if (process.env.E2E_TILES) await quiet(page); // the tiles load before the capture
       await page.screenshot({ path: path.join(SHOTS, `setup-1-home-${label}-${theme}.png`) });
       await sheet(page).getByRole("button", { name: "Set home here" }).click();
       expect(sent.home).toHaveLength(1);

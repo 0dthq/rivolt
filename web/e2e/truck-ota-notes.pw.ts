@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi, VEHICLE_ID, vehicleState } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // Truck software card: the installed and the pending update each link to their release
 // notes through our endpoint, which asks Rivian for a fresh link when it is clicked (Rivian's own
@@ -48,7 +49,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect(links.first()).toHaveAttribute("href", `/api/vehicles/${VEHICLE_ID}/ota/notes?which=current`);
       await expect(links.nth(1)).toHaveAttribute("href", `/api/vehicles/${VEHICLE_ID}/ota/notes?which=available`);
       await links.first().scrollIntoViewIfNeeded();
-      await page.waitForTimeout(400);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `truck-ota-${w}-${theme}.png`) });
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
       const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();

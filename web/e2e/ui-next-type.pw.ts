@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Type scale on Now, Truck, Money and Activity: Geist only, sizes
 // from 11/12/14/24/30/36 (inputs 16 so iOS doesn't zoom), weights 400-600.
@@ -25,7 +26,7 @@ for (const theme of ["dark", "light"] as const) {
       }, [theme]);
       await stubApi(page, { scenario: pg.scenario, drain: "ok" });
       await page.goto(pg.url);
-      await page.waitForTimeout(1800);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `type-${pg.name}-${theme}-after.png`), fullPage: true });
       const bad = await page.evaluate(() => {
         const out: string[] = [];

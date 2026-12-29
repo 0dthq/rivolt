@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "./axe";
-import { settled } from "./settle";
+import { quiet, settled } from "./settle";
 import { stubApi } from "./stub";
 
 // Plan (the demo's preset planner stands in for a signed-in
@@ -26,7 +26,7 @@ for (const v of VIEWS) {
       await page.goto("/demo/trips/plan");
       await page.getByTestId("demo-presets").getByRole("button", { name: /LA to Las Vegas/ }).click();
       await expect(page.getByText(/Sample Fast Charge, Barstow/).first()).toBeVisible();
-      await page.waitForTimeout(900);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `uinext-plan-${v.name}-${state}.png`), fullPage: v.name === "iphone" });
       const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
       const summary = res.violations.map((x) => `${x.id}: ${x.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);

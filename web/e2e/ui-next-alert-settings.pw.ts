@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Settings → Notifications: the plug-in reminder and milestones (per device, off by default), the
 // reminder's level and time (account-wide), the weekly recap, and the browser time zone on every save.
@@ -114,7 +115,7 @@ for (const v of [
     await expect.poll(() => puts.at(-1)).toEqual({ weekly_recap: true, timezone: "America/Chicago" });
     await expect(page.getByText(/Skipped on weeks with no driving\. Turn off any time\./)).toBeVisible();
     await expect(page.getByText(/haven.t visited/)).toHaveCount(0);
-    await page.waitForTimeout(600);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `alerts-${v.n}-dark.png`), fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();

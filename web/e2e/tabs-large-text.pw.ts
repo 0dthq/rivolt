@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Safari's aA text size zooms the page: at 200% a 390 px iPhone lays out 195 CSS px wide (300%: 130). The tabs other than Plan must not scroll
 // sideways there either: whatever does not fit wraps, shrinks or goes, and only a row made to scroll sideways (overflow-x auto) may be wider.
@@ -14,7 +15,7 @@ for (const [zoom, width, height] of [[200, 195, 422], [300, 130, 281]] as const)
       await page.goto(path);
       await page.locator("main").first().waitFor();
       await page.waitForLoadState("networkidle");
-      await page.waitForTimeout(500);
+      await quiet(page);
       const shot = info.outputPath(`tab${path.replace(/\//g, "-") || "-now"}-aa${zoom}.png`);
       await page.screenshot({ path: shot, fullPage: true });
       await info.attach(`tab ${path} aa${zoom}`, { path: shot, contentType: "image/png" });
@@ -64,7 +65,7 @@ test("@webkit phone at aA 300%: the gauge label stays inside the ring", async ({
   await page.goto("/");
   const gauge = page.locator(".ui-gauge").first();
   await expect(gauge).toBeVisible();
-  await page.waitForTimeout(300);
+  await quiet(page);
   const { ring, label } = await gauge.evaluate((el) => {
     const s = el.querySelector("svg")!.getBoundingClientRect();
     const t = (el.lastElementChild!.firstElementChild ?? el.lastElementChild!).getBoundingClientRect();

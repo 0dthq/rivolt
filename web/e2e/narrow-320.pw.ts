@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // A 320 px phone with the text at 200%: nothing on Now runs past the screen or into its neighbour.
 for (const [name, opts] of [
@@ -16,7 +17,7 @@ for (const [name, opts] of [
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" + (wide ? " body, body * { font-family: Georgia, serif !important; letter-spacing: 0.04em; }" : "") });
     const month = page.getByTestId("now-month");
     await expect(month).toBeVisible();
-    await page.waitForTimeout(500);
+    await quiet(page);
     // Fixed bars would sit over the shots.
     await page.addStyleTag({ content: ".fixed, .sticky, [class*='fixed'], [class*='sticky'] { visibility: hidden !important; }" });
     if (!wide) await page.screenshot({ path: `test-results/narrow-320-${name}.png`, fullPage: true, clip: { x: 0, y: 0, width: 320, height: 1800 } });

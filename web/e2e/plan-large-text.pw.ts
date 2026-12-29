@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Safari's aA text size zooms the page: at 200% a 390 px iPhone lays out 195 CSS px wide (300%: 130). The plan page must not scroll sideways there:
 // the trip cost and the summary wrap instead of being clipped, and the app header, the map's charger chips and the tab bar fit too.
@@ -29,7 +30,7 @@ for (const [zoom, width, height] of [[200, 195, 422], [300, 130, 281]] as const)
         await handle.click();
         await expect(page.locator("[data-plan-sheet]")).toHaveAttribute("data-snap", "full");
       }
-      await page.waitForTimeout(500);
+      await quiet(page);
       const shot = info.outputPath(`plan-aa${zoom}-${snap}.png`);
       await page.screenshot({ path: shot });
       await info.attach(`plan-aa${zoom}-${snap}`, { path: shot, contentType: "image/png" });

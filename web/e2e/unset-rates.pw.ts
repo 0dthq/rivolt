@@ -3,6 +3,7 @@ import AxeBuilder from "./axe";
 import { stubApi, VEHICLE_ID } from "./stub";
 import { e2eNow } from "./clock";
 import { currentMonth, ledgerMonthFixture, ledgerMonthFromReceipts, ledgerSummaryFixture } from "../src/lib/ledger";
+import { quiet } from "./settle";
 
 // The seeded network rates count as unset: Settings shows them blank with a note, "Save X/kWh" only when the user entered
 // both prices, and the one-click apply on a charge waits for the user's own rate.
@@ -127,7 +128,7 @@ test("Money: the notice shows once, then stays gone on this device", async ({ br
   await notice.getByRole("button", { name: "Got it" }).click();
   await expect(notice).toHaveCount(0);
   await page.reload();
-  await page.waitForTimeout(600);
+  await quiet(page);
   await expect(page.locator("[data-observed-notice]")).toHaveCount(0);
   await ctx.close();
 });

@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi, VEHICLE_ID } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // Lease tracker (new look): the Truck card (progress bar, plan standing, projected return and
 // overage, miles-a-day budget; hidden with no lease) and the Settings form.
@@ -62,7 +63,7 @@ for (const theme of ["dark", "light"] as const) {
       expect(g.fill.width).toBeGreaterThan(g.plan.left - g.track.left);
       expect(g.fill.width).toBeLessThan(g.track.width);
       await card.scrollIntoViewIfNeeded();
-      await page.waitForTimeout(400);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `lease-truck-${w}-${theme}.png`) });
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
       const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
@@ -185,7 +186,7 @@ for (const [name, status] of [["on-plan", ON_PLAN], ["over", STATUS], ["stale", 
         const card = page.locator("section", { has: page.locator("[data-lease-state]") });
         await expect(card).toBeVisible();
         if (name === "on-plan") await expect(page.locator("[data-lease-overage]")).toHaveText("None projected");
-        await page.waitForTimeout(400);
+        await quiet(page);
         await card.screenshot({ path: path.join(SHOTS, `lease-card-${name}-${w}-${theme}.png`) });
         await ctx.close();
       });
@@ -207,7 +208,7 @@ for (const theme of ["dark", "light"] as const) {
     await form.getByRole("button", { name: "Add lease" }).click();
     await expect(form.getByRole("alert")).toHaveCount(5);
     await form.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(300);
+    await quiet(page);
     await page.locator("section", { has: form }).screenshot({ path: path.join(SHOTS, `lease-form-errors-390-${theme}.png`) });
     await ctx.close();
   });
@@ -274,7 +275,7 @@ test("Settings: a slow lease keeps what was typed, and Saved stays @webkit", asy
   await form.getByRole("button", { name: "Save lease" }).click();
   await expect(form.locator("[data-lease-saved]")).toBeVisible();
   // Past the reload that follows a save.
-  await page.waitForTimeout(1500);
+  await quiet(page);
   await expect(form.locator("[data-lease-saved]")).toBeVisible();
   await page.locator("section", { has: form }).screenshot({ animations: "disabled", path: path.join(SHOTS, "lease-saved-390.png") });
   expect(stored.allowed_miles_total).toBe(45000);
