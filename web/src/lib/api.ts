@@ -581,7 +581,7 @@ export type Charge = {
   charger_name?: string;
   charger_id?: string;
   charger_ask?: boolean;
-  charger_offer?: "billed" | "network";
+  charger_offer?: "billed" | "network" | "failed";
   charger_listed?: string;
   // "Don't ask" was tapped on this charge; the page still offers to name it.
   charger_skipped?: boolean;

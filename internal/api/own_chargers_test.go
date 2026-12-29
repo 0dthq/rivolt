@@ -14,7 +14,7 @@ import (
 const olat, olon = 30.0, -100.0
 
 func fastCharge(at time.Time, lat float64) chargeResponse {
-	return chargeResponse{Charge: charges.Charge{ID: "c", Lat: lat, Lon: olon, MaxPowerKW: 90, StartedAt: at}}
+	return chargeResponse{Charge: charges.Charge{ID: "c", Lat: lat, Lon: olon, MaxPowerKW: 90, StartedAt: at, EnergyAddedKWh: 30}}
 }
 
 func TestNameCharge(t *testing.T) {
@@ -105,6 +105,18 @@ func TestChargerQuestionOnlyWhenNothingIsKnown(t *testing.T) {
 	if got := one("c", priced); got.ChargerListed != "Mall lot" || got.ChargerAsk {
 		t.Errorf("listed = %+v", got)
 	}
+	// A failed try (nothing went in) isn't asked about, but stays nameable by hand. A gain in percent alone counts as a charge.
+	failed := fastCharge(at, olat)
+	failed.EnergyAddedKWh, failed.StartSoCPct, failed.EndSoCPct = 0, 41, 41
+	dist = 500
+	if got := one("c", failed); got.ChargerAsk || got.ChargerOffer != "failed" {
+		t.Errorf("failed try = %+v", got)
+	}
+	failed.EndSoCPct = 60
+	if got := one("c", failed); !got.ChargerAsk {
+		t.Errorf("energy unrecorded but the battery filled = %+v", got)
+	}
+	dist = 40
 	// The list is read for one charge's page only, and only a charger at the spot counts.
 	if got := one("", priced); got.ChargerListed != "" || !got.ChargerAsk {
 		t.Errorf("in the list page = %+v", got)
