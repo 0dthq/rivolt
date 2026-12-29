@@ -1066,6 +1066,10 @@ jobs:
         run: bash .github/ci/notes-only-reuse.test.sh
       - name: The TestFlight gate (one full iOS run for this app)
         run: bash .github/ci/ios-main-green.test.sh
+      - name: iOS runs stay at three Macs
+        run: bash .github/ci/ios-lanes.test.sh
+      - name: iOS jobs that got no Mac are re-run
+        run: bash .github/ci/ios-restart.test.sh
       - name: The cloud pin wiring in bump-prod
         run: bash .github/ci/cloud-pin-wiring.test.sh
       - name: Policy text changed, date moved

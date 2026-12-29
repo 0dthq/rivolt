@@ -54,6 +54,12 @@ env:
   XCODEGEN_VERSION: 2.46.0
   XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
 
+# At most three Macs per run (test-speed, Dec 29): GitHub rarely gives us more, and a job that waits for one over about a quarter of an hour
+# can be dropped ("not acquired by Runner") with no test run. The macOS jobs are paired into three lanes by job-level concurrency groups:
+# a = compat + ui rest, b = build-test + ui plan, c = ui data + ui trips. A lane runs one job and holds the other back until it ends; a held
+# job asks for no Mac, so it can't be dropped while it waits. Which of a pair starts first is GitHub's choice. A third job in one group would
+# cancel the one already waiting: a new macOS job needs its own pairing (.github/ci/ios-lanes.test.sh checks it). No `needs` between them, so
+# a red or dropped job never stops another, and re-running one job re-runs only that job. ios-restart.yml re-runs dropped jobs by itself.
 jobs:
   cancel-superseded:
     # Same-repo branches only: a fork PR's token cannot cancel runs. Never runs for workflow_dispatch or main pushes.
@@ -110,6 +116,7 @@ jobs:
   # because every other job here runs on 27.2 and the app's deployment target is 17.4.
   # Not the required check (build-test is); unit tests only, no UI tests, no screenshots.
   unit-tests-ios-26-compat:
+    concurrency: { group: "ios-mac-${{ github.run_id }}-a" }
     if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
     runs-on: macos-26
     timeout-minutes: 45
@@ -164,6 +171,7 @@ jobs:
             -scheme Rivolt \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -only-testing:RivoltTests \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
             -resultBundlePath "$RUNNER_TEMP/ios26.xcresult" \
             -derivedDataPath "$RUNNER_TEMP/dd" \
             CODE_SIGN_STYLE=Manual \
@@ -186,6 +194,7 @@ jobs:
   # full suite (main, manual runs, PRs labelled full-ci), not the PR path: a compile break or a red unit test shows up on main, in the
   # "iOS red on main" issue.
   build-test:
+    concurrency: { group: "ios-mac-${{ github.run_id }}-b" }
     if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
     runs-on: xcode-27
     timeout-minutes: 45
@@ -278,6 +287,7 @@ jobs:
             -scheme Rivolt \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -resultBundlePath "$RUNNER_TEMP/ios.xcresult" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
             -derivedDataPath "$RUNNER_TEMP/dd" \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY=- \
@@ -340,6 +350,7 @@ jobs:
   # lands in "rest" and no test is left out.
   ui-tests:
     name: ui-tests (${{ matrix.shard }})
+    concurrency: { group: "ios-mac-${{ github.run_id }}-${{ matrix.lane }}" }
     if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
     runs-on: xcode-27
     timeout-minutes: 65
@@ -348,6 +359,7 @@ jobs:
       matrix:
         include:
           - shard: plan
+            lane: b
             device: iPhone
             select: >-
               -only-testing:RivoltUITests/PlanSheetUITests
@@ -359,17 +371,20 @@ jobs:
               -only-testing:RivoltUITests/ShareMapToggleUITests
               -only-testing:RivoltUITests/PlaceSearchUITests
           - shard: data
+            lane: c
             device: iPhone
             select: >-
               -only-testing:RivoltUITests/DataActionsUITests
               -only-testing:RivoltUITests/ScrollBackUITests
           - shard: trips
+            lane: c
             device: iPhone
             select: >-
               -only-testing:RivoltUITests/ChargeDetailUITests
               -only-testing:RivoltUITests/OwnTripsUITests
               -only-testing:RivoltUITests/SavedStopsUITests
           - shard: rest
+            lane: a
             device: iPhone
             select: >-
               -skip-testing:RivoltUITests/PlanSheetUITests
@@ -494,7 +509,8 @@ jobs:
   # shared steps' `|| '...'` values are this job's.
   ui-tests-small:
     name: ui-tests (plan-small)
-    if: github.event_name != 'pull_request'
+    needs: [ui-tests]
+    if: "!cancelled() && github.event_name != 'pull_request'"
     runs-on: xcode-27
     timeout-minutes: 65
     steps: *ui-steps
