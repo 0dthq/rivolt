@@ -25,6 +25,7 @@ const LINKS: [string, string, string][] = [
   ["/settings#planner", "planner", "planner"],
   ["/settings#costs", "planner", "costs"],
   ["/settings?tab=notifications", "notifications", "notifications"],
+  ["/settings?tab=account#r2-arrival", "notifications", "r2-arrival"],
   ["/settings?tab=account#appearance", "app", "appearance"],
   ["/settings#export", "data", "export"],
   ["/settings?tab=data#import", "data", "import"],
@@ -74,7 +75,7 @@ for (const w of [393, 1280] as const) {
     await signedIn(page);
     for (const [link, group, card] of LINKS) {
       await page.goto(link);
-      await expect(page.locator(`#${card}`), link).toBeVisible();
+      await expect(page.locator(`#${card}`), link).toBeInViewport();
       await expect(page, link).toHaveURL(new RegExp(`[?&]tab=${group}(&|#|$)`));
     }
   });
@@ -89,10 +90,13 @@ test("the reconnect state says so in the first card", async ({ page }) => {
 
 test("an account whose truck access was refused still reaches Settings from the circle", async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 852 });
-  await signedIn(page, { accessRefused: true });
+  await signedIn(page, { accessRefused: true, nowEndpoint: true });
   await page.goto("/");
+  await expect(page.getByTestId("access-refused")).toBeVisible();
   await page.locator("header").getByRole("link", { name: "Settings" }).click();
   await expect(page.locator("#you")).toContainText("sample@example.com");
+  await expect(page.locator("#you")).toContainText("Rivian isn't giving access to this truck");
+  await expect(page.locator("#you")).not.toContainText("Rivian connected");
 });
 
 for (const w of [393, 1280] as const) {

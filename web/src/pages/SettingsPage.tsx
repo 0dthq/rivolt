@@ -1,5 +1,5 @@
 import { UNSET_RATE_NOTE, memberSaving, networkRateSet } from "../lib/networkRates";
-import { useAIEnabled, useDesignPreview, useHistoryImport, useTripPlannerEnabled } from "../lib/config";
+import { useAIEnabled, useDesignPreview, useHistoryImport, useIosAppUrl, useTripPlannerEnabled } from "../lib/config";
 import { HistoryImportCard, ImportsListCard } from "../components/HistoryImport";
 import { usePlannerPrefs, useSavePlannerPrefs } from "../lib/plannerPrefs";
 import { ChargersOnMapCard, MapDefaultsCard } from "../components/TripPlannerSettings";
@@ -51,6 +51,9 @@ import { DeleteHistoryCard } from "../components/DeleteHistoryCard";
 import { RivianReceiptsCard } from "../components/RivianReceiptsCard";
 import { SignOutButton } from "../components/SignOutButton";
 import { AccountAvatar } from "../components/AccountAvatar";
+import { accessRefused } from "../components/AccessRefusedNotice";
+import { useSelectedVehicle } from "../lib/selectedVehicle";
+import { appLinkKind } from "../lib/appLink";
 import { track } from "../lib/track";
 import { originOf, useThemeChoice, useThemeLocked, type ThemeChoice } from "../lib/theme";
 import { useImpersonationTarget } from "../lib/impersonation";
@@ -139,6 +142,15 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "data", label: "Data" },
 ];
 
+// The group a link opens. The card it points at decides; without one ?tab=; else Account. An old link may name the group the card used to be in.
+function tabFor(search: string, hash: string): TabId {
+  const anchor = settingsAnchor(search, hash);
+  const owner = Object.prototype.hasOwnProperty.call(HASH_TO_TAB, anchor) ? HASH_TO_TAB[anchor] : undefined;
+  if (owner) return owner;
+  const t = new URLSearchParams(search).get("tab");
+  return TABS.find((x) => x.id === t)?.id ?? "account";
+}
+
 function SettingsPageInner() {
   const signupV2 = useDesignPreview("signup_v2");
   const location = useLocation();
@@ -149,33 +161,23 @@ function SettingsPageInner() {
   // parent, which does not exist yet) is what lets the anchor re-align once the target card has mounted.
   const rootRef = useRef<HTMLDivElement>(null);
 
-  // Tab state. Priority: ?tab=… query param > hash → owning tab >
-  // default "account". Query param wins so a bookmark like
-  // /settings?tab=charging always lands on the same tab.
-  const initialTab: TabId = (() => {
-    const sp = new URLSearchParams(location.search);
-    const t = sp.get("tab") as TabId | null;
-    if (t && TABS.some((x) => x.id === t)) return t;
-    const anchor = settingsAnchor(location.search, location.hash);
-    if (anchor) {
-      const owner = HASH_TO_TAB[anchor];
-      if (owner) return owner;
-    }
-    return "account";
-  })();
-  const [tab, setTab] = useState<TabId>(initialTab);
+  const [tab, setTab] = useState<TabId>(() => tabFor(location.search, location.hash));
+  // Every link followed opens its own group, also while Settings is already open (the banner's "Reconnect"); between links the reader's
+  // choice stands, so a #card in the address never pulls them back.
+  useEffect(() => setTab(tabFor(location.search, location.hash)), [location.key, location.search, location.hash]);
+  // A group with nothing in it is not offered: the planner where it is off, App where the theme is fixed and no iPhone app is listed. A link
+  // to one opens Account.
+  const themeFixed = useThemeLocked();
+  const appListed = appLinkKind(useIosAppUrl()) !== null;
+  const offered = (t: TabId) => (t === "planner" ? plannerOn : t === "app" ? !themeFixed || appListed : true);
+  const shown: TabId = offered(tab) ? tab : "account";
 
-  // Hash scroll inside the active tab. Same rAF dance as before;
-  // the target card only exists in the DOM once its owning tab is
-  // selected, so flip the tab first then scroll on the next frame.
+  // Hash scroll inside the active tab: the target card is in the page only while its own group is open.
   useEffect(() => {
     const id = settingsAnchor(location.search, location.hash);
     if (!id) return;
     const owner = HASH_TO_TAB[id];
-    if (owner && owner !== tab) {
-      setTab(owner);
-      return; // next render will re-run this effect (tab is in deps)
-    }
+    if (owner && owner !== shown) return;
     // Cards above the target (the vehicle profile, the lease terms) fill in after the first frame
     // and push it down, so keep it pinned to the top until the layout stops moving, the user takes
     // over the scroll, or a few seconds pass.
@@ -203,7 +205,7 @@ function SettingsPageInner() {
       clearTimeout(timer);
       stop();
     };
-  }, [location.hash, location.search, tab]);
+  }, [location.key, location.hash, location.search, shown]);
 
   // Reflect tab into ?tab= so reloads / back nav land on the same
   // pane. replace, not push, so each click doesn't fill history.
@@ -228,13 +230,13 @@ function SettingsPageInner() {
       <PageHeader title="Settings" />
 
       <div className="flex flex-wrap gap-1 border-b border-neutral-800 overflow-x-auto">
-        {TABS.filter((t) => t.id !== "planner" || plannerOn).map((t) => (
+        {TABS.filter((t) => offered(t.id)).map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
             className={`px-3 py-2 text-sm transition-colors ${
-              tab === t.id
+              shown === t.id
                 ? "border-b-2 border-emerald-500 text-neutral-100"
                 : "border-b-2 border-transparent text-neutral-400 hover:text-neutral-100"
             }`}
@@ -244,7 +246,7 @@ function SettingsPageInner() {
         ))}
       </div>
 
-      {tab === "account" && (
+      {shown === "account" && (
         <>
           {/* Who is signed in and how the Rivian connection is doing, then the connection itself, the plan and the notices. Everything
               else that used to sit here is in the group where one looks for it: Vehicle, Charging, Notifications, App, Data. */}
@@ -257,7 +259,7 @@ function SettingsPageInner() {
         </>
       )}
 
-      {tab === "security" && (
+      {shown === "security" && (
         <>
           <AccountSecurityCards />
           <PasskeysCard />
@@ -266,7 +268,7 @@ function SettingsPageInner() {
         </>
       )}
 
-      {tab === "vehicle" && (
+      {shown === "vehicle" && (
         <>
           <PrimaryVehicleCard />
           <Card title="Vehicle profile" id="profile">
@@ -286,7 +288,7 @@ function SettingsPageInner() {
         </>
       )}
 
-      {tab === "charging" && (
+      {shown === "charging" && (
         <>
           <Card title="Home charging cost" id="cost">
             <ChargingCostPanel />
@@ -299,7 +301,7 @@ function SettingsPageInner() {
         </>
       )}
 
-      {tab === "planner" && plannerOn && (
+      {shown === "planner" && (
         <>
           <ChargersOnMapCard />
           <Card title="Planning" id="planner">
@@ -312,7 +314,7 @@ function SettingsPageInner() {
         </>
       )}
 
-      {tab === "notifications" && (
+      {shown === "notifications" && (
         <>
           <Card title="Notifications" id="notifications">
             <NotificationsPanel />
@@ -325,14 +327,14 @@ function SettingsPageInner() {
         </>
       )}
 
-      {tab === "app" && (
+      {shown === "app" && (
         <>
           <AppearanceCard />
           <IosAppCard />
         </>
       )}
 
-      {tab === "data" && (
+      {shown === "data" && (
         <>
           <ExportCard />
           {historyImport && (
@@ -355,10 +357,9 @@ function SettingsPageInner() {
   );
 }
 
-// previewReason: why last month's email would not be sent, in plain words.
 // The first card of Settings: who is signed in (the same circle as the header's button) and, in one line, how the Rivian connection is
 // doing. Sign out sits here, beside the name it signs out. The line reads the same status the Rivian account card below works with.
-export function rivianLine(r?: { enabled?: boolean; authenticated?: boolean; mfa_pending?: boolean; needs_reauth?: boolean; paused?: boolean; email?: string; session_days_left?: number }): {
+export function rivianLine(r?: { enabled?: boolean; authenticated?: boolean; mfa_pending?: boolean; needs_reauth?: boolean; paused?: boolean; email?: string; session_days_left?: number }, refused = false): {
   tone: "ok" | "warn" | "off";
   text: string;
 } | null {
@@ -367,6 +368,8 @@ export function rivianLine(r?: { enabled?: boolean; authenticated?: boolean; mfa
   if (r.mfa_pending) return { tone: "warn", text: "Rivian is waiting for your verification code" };
   if (r.needs_reauth) return { tone: "warn", text: "Rivian sign-in expired. Reconnect to keep recording" };
   if (!r.authenticated) return { tone: "off", text: "Rivian is not connected" };
+  // Signed in, but Rivian does not let the account read the truck (Now's banner says what to do): nothing is being recorded.
+  if (refused) return { tone: "warn", text: "Rivian isn't giving access to this truck" };
   const days = r.session_days_left;
   const left = days == null ? "" : days <= 0 ? " · ends today" : ` · ${days} ${days === 1 ? "day" : "days"} left`;
   return { tone: days != null && days <= 7 ? "warn" : "ok", text: `Rivian connected${left}` };
@@ -375,14 +378,17 @@ export function rivianLine(r?: { enabled?: boolean; authenticated?: boolean; mfa
 function AccountIdentityCard() {
   const me = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 });
   const status = useQuery({ queryKey: ["rivian", "status"], queryFn: () => backend.rivianStatus() });
-  const line = rivianLine(status.data);
+  const vehicles = useQuery({ queryKey: ["vehicles"], queryFn: () => backend.vehicles() });
+  const { selectedID } = useSelectedVehicle(vehicles.data);
+  const now = useQuery({ queryKey: ["vehicle", "now", selectedID], queryFn: () => backend.vehicleNow(selectedID!), enabled: !!selectedID, retry: 0 });
+  const line = rivianLine(status.data, accessRefused(now.data));
   const dot = line?.tone === "ok" ? "bg-emerald-400" : line?.tone === "warn" ? "bg-amber-400" : "bg-neutral-500";
   return (
     <Card id="you">
       <div data-account-identity className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <AccountAvatar name={me.data?.username} size={48} />
         <div className="min-w-[min(13rem,100%)] flex-1">
-          <div className="truncate text-base font-semibold text-neutral-100">{me.data?.username ?? "\u00a0"}</div>
+          <div className="break-words text-base font-semibold text-neutral-100 [overflow-wrap:anywhere]">{me.data?.username ?? "\u00a0"}</div>
           <div className="mt-0.5 flex min-h-5 items-start gap-2 text-sm text-neutral-400">
             {line && (
               <>
@@ -398,6 +404,7 @@ function AccountIdentityCard() {
   );
 }
 
+// previewReason: why last month's email would not be sent, in plain words.
 function previewReason(reason?: string): string {
   switch (reason) {
     case "not_opted_in":
