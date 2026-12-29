@@ -222,6 +222,32 @@ enum TripPlanLogic {
         return parts.joined(separator: " · ")
     }
 
+    /// The backup fast charger `day` starts from because the charger of the night before did not work: the web plans such a day from there
+    /// ("The charger here did not work"). Read from the days themselves, so a saved trip says it too; nil for any other day. A backup that is
+    /// also the night's place (one listing with Level 2 and a fast charger) goes by "Backup fast charger": every normal trip starts there too.
+    static func backupStart(_ day: TripMultiday.Day, after before: TripMultiday.Day?) -> String? {
+        guard let c = before?.overnightBackup?.charger, let start = day.start, let label = start.label,
+              let lat = start.latitude, let lon = start.longitude, let cLat = c.lat, let cLon = c.lon else { return nil }
+        let name = c.name.flatMap { $0.isEmpty || $0 == before?.end?.label ? nil : $0 }
+        guard label == name ?? "Backup fast charger",
+              RouteSnap.haversine(.init(lat: lat, lon: lon), .init(lat: cLat, lon: cLon)) <= 50 else { return nil }
+        return name ?? "the backup fast charger"
+    }
+
+    /// Under a night: what it charges, or that its charger did not work and where the next day starts.
+    static func nightLine(_ o: TripMultiday.Overnight, of day: TripMultiday.Day, next: TripMultiday.Day?) -> String {
+        guard let next, let start = backupStart(next, after: day) else { return nightLine(o) }
+        let parked = o.parkedHours.flatMap { $0 > 0 ? "Parked about \(Int($0.rounded())) h · " : nil } ?? ""
+        return "\(parked)You said the charger here did not work. Day \(next.index) starts at \(start)."
+    }
+
+    /// Under a day that starts at the backup: the drive and the charge that come first.
+    static func backupFirstLine(_ day: TripMultiday.Day, after before: TripMultiday.Day?) -> String? {
+        guard let start = backupStart(day, after: before) else { return nil }
+        let to = day.departureSoc.map { " to \(Int($0.rounded()))%" } ?? ""
+        return "Drive to \(start) and charge\(to) first. This day doesn't count that drive or charge."
+    }
+
     /// The one-line summary under the route: how long it takes and how far.
     static func summary(_ route: TripRoute, metric: Bool) -> String {
         var parts: [String] = []

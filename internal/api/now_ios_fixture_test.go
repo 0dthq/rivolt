@@ -143,6 +143,11 @@ func iosFixtureTargets() map[string]any {
 		// Activity (item E): drives (one merged round trip) and charges for a
 		// window, with no coordinates.
 		"activity.json": &activityResponse{},
+		// The road trips list and one whole trip (design key whole_trip), with the drives and charges its days name.
+		"road_trips.json":          &ledger.TripsResponse{},
+		"whole_trip.json":          &wholeTripResponse{},
+		"whole_trip_card.json":     &tripCard{},
+		"whole_trip_activity.json": &activityResponse{},
 		// The demo's live answer, trimmed: microsecond timestamps, a null trailer, an AC charge with no network (the shapes the app's decoder met).
 		"activity_live_shape.json": &activityResponse{},
 		// The iPhone round-trip detail: a merged row with legs[] (parked_min_after is a float on the wire) and each leg's drive.

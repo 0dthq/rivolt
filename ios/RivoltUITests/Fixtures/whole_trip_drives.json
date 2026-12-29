@@ -1,0 +1,62 @@
+[
+  {
+    "ID": "drv_out_1",
+    "VehicleID": "veh-fixture",
+    "StartedAt": "2026-06-12T14:00:00Z",
+    "EndedAt": "2026-06-12T16:05:00Z",
+    "StartLat": 41,
+    "StartLon": -101,
+    "EndLat": 42.5,
+    "EndLon": -101.8,
+    "DistanceMi": 128,
+    "RoutePolyline": "_yfyF~pmgRkoFtcAkoFddGkoFdsMmoFtpNkoF|~HkoFv}AkoFzWkoFjhDkoFndKmoFb{MkoFhuIkoF`fBkoFg]koFvv@koFnoGkoFpyKmoFtkIkoFxbBkoFysAkoFq}@koFbfCkoFhzHmoFllHkoFf~AkoFi{BkoFudDkoF]koFxoEkoFvdGmoFjcBkoFweCkoF}iFkoFuqBkoFnlBkoFjaFmoF`{BkoFyiBkoFu_GkoFo|D"
+  },
+  {
+    "ID": "drv_out_2",
+    "VehicleID": "veh-fixture",
+    "StartedAt": "2026-06-12T17:10:00Z",
+    "EndedAt": "2026-06-12T19:10:00Z",
+    "StartLat": 42.5,
+    "StartLon": -101.8,
+    "EndLat": 44,
+    "EndLon": -101.2,
+    "DistanceMi": 121,
+    "RoutePolyline": "_xkbG~xilRkoF}lEkoFeLkoFnaEmoF``FkoFno@koFcnDkoFarFkoFk_BkoFb}BmoFnvEkoFpsAkoFqvCkoFoxGkoF__EkoFj[koFhiDmoFh_BkoFscCkoFgxHkoF}}GkoFetAkoF`bBmoFbxAkoFepBkoF}gIkoFumJkoFkeEkoFvMkoFteAmoFsvAkoFc_IkoF{`LkoFmfHkoFmdAkoF`p@moF}r@koF{xGkoFanLkoFqjJ"
+  },
+  {
+    "ID": "drv_there",
+    "VehicleID": "veh-fixture",
+    "StartedAt": "2026-06-13T18:00:00Z",
+    "EndedAt": "2026-06-13T18:20:00Z",
+    "StartLat": 44,
+    "StartLon": -101.2,
+    "EndLat": 44.1,
+    "EndLon": -101,
+    "DistanceMi": 9,
+    "RoutePolyline": "_wpkG~rthR_Oo{FaO_z@_ObuCaOxuD_O`H_OarEaO{qG_OkzBaOlgB_OtfEaOhjA_O_yC_OqsGaOkrD_Obp@aOffE_O|dC_OguAaOaaG_O{}EaOcK_O|sD_OtrDaO_M_Om|EaOczF_OcjA_OjpCaOfoE_Ohw@aOgiD_OseGaOmfC_Ov}A_OtwEaOnuB_OglBaOa`G_Oy{D"
+  },
+  {
+    "ID": "drv_back_1",
+    "VehicleID": "veh-fixture",
+    "StartedAt": "2026-06-15T15:00:00Z",
+    "EndedAt": "2026-06-15T17:10:00Z",
+    "StartLat": 44,
+    "StartLon": -101.2,
+    "EndLat": 42.5,
+    "EndLon": -101.8,
+    "DistanceMi": 130,
+    "RoutePolyline": "_wpkG~rthRjoFulJjoFsiDjoFrh@loF|mAjoFswAjoFclHjoF{bJjoFaaEjoFpl@loFtxCjoFfj@joF{iDjoFqtGjoFkbDjoFpqAjoF~yFloFhkEjoFdBjoFitCjoFs}AjoFnfCjoFzzIloFvlJjoFt}DjoFl@joFsIjoFfuDjoFtaLjoFtoNloFveJjoF`pCjoFl_AjoF|hEjoFfxLjoFvyPloFx}MjoFt~FjoF~mBjoFvsD"
+  },
+  {
+    "ID": "drv_back_2",
+    "VehicleID": "veh-fixture",
+    "StartedAt": "2026-06-15T18:00:00Z",
+    "EndedAt": "2026-06-15T20:05:00Z",
+    "StartLat": 42.5,
+    "StartLon": -101.8,
+    "EndLat": 41,
+    "EndLon": -101,
+    "DistanceMi": 128,
+    "RoutePolyline": "_xkbG~xilRjoFwzOjoF_xIjoFmdCloFc`BjoF{hGjoF__NjoFuwOjoF}wJjoF{jCloFka@joFurCjoF_lJjoF_zMjoFkkJjoFayBjoFpi@loF_GjoFatEjoFspJjoF_~HjoF}{AjoFnrBloFh`CjoFsp@joFsqFjoFkaGjoF_dAjoF`cDjoF|mFloFbaBjoFguBjoFkhEjoF_aAjoFjjDjoFjjHloF`mEjoF_QjoFibDjoF{|A"
+  }
+]
