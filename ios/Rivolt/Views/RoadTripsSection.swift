@@ -62,7 +62,8 @@ struct RoadTripRow: View {
                         Image(systemName: "road.lanes").font(.system(size: ThemeTokens.typeSubline)).foregroundStyle(Theme.accent).accessibilityLabel("Trip")
                         Text(trip.shownName ?? WholeTripLogic.dates(trip, calendar: calendar)).themeText(.value, color: Theme.textPrimary)
                     }
-                    Text(WholeTripLogic.listLine(trip, currency: currency, metric: NowFormat.usesMetric, calendar: calendar)).themeText(.subline)
+                    Text(WholeTripLogic.listLine(trip, metric: NowFormat.usesMetric, calendar: calendar)).themeText(.subline)
+                    if let estimate = WholeTripLogic.listEstimate(trip, currency: currency) { Text(estimate).themeText(.subline) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)

@@ -64,7 +64,8 @@ test("under All a trip is one line on the day it ended, above that day's drives"
   await expect(day(page, "2026-10-11").locator("[data-kind]")).toHaveCount(4); // the trip, two drives and a charge
   const north = day(page, "2026-10-11").locator("[data-road-trip]");
   await expect(north).toContainText("Oct 9 to Oct 11");
-  await expect(north).toContainText("316 mi · 2 fast charges · 1 with no price · Includes $13.50 estimated");
+  await expect(north).toContainText("316 mi · 2 fast charges · 1 with no price");
+  await expect(north.locator("[data-estimate]")).toHaveText("Includes $13.50 estimated"); // a line of its own, without a dot
   await expect(north).toContainText("$44.70");
   await expect(day(page, "2026-10-18").locator("[data-road-trip]")).toContainText("Lake weekend");
   await expect(page.locator("[data-road-trip]")).toHaveCount(2);

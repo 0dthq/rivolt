@@ -80,8 +80,8 @@ export function RoadTripLine({ t, currency, fromList }: { t: RoadTrip; currency:
           {t.name && `${tripDates(t.started_at, t.ended_at)}${DOT}`}
           {tripDistance(t.miles, distanceUnit)}{DOT}{t.fast_sessions} fast {t.fast_sessions === 1 ? "charge" : "charges"}
           {t.unpriced_sessions > 0 && `${DOT}${t.unpriced_sessions} with no price`}
-          {cost.estimated && t.cost > 0 && `${DOT}${cost.notes[0]}`}
         </span>
+        {cost.estimated && t.cost > 0 && <span className="mt-0.5 block text-xs text-neutral-500" data-estimate>{cost.notes[0]}</span>}
       </span>
     </Link>
   );

@@ -113,16 +113,20 @@ enum WholeTripLogic {
 
     // MARK: The list
 
-    /// "[Oct 3 to Oct 7 · ]516 mi · 2 fast charges[ · 1 with no price][ · Estimated]".
-    static func listLine(_ t: RoadTrip, currency: String, metric: Bool, calendar: Calendar) -> String {
+    /// "[Oct 3 to Oct 7 · ]516 mi · 2 fast charges[ · 1 with no price]"; what of the cost is estimated is a line of its own (`listEstimate`).
+    static func listLine(_ t: RoadTrip, metric: Bool, calendar: Calendar) -> String {
         var parts: [String] = []
         if t.shownName != nil { parts.append(dates(t, calendar: calendar)) }
         parts.append(distance(t.miles, metric: metric))
         parts.append("\(t.fastSessions) fast \(t.fastSessions == 1 ? "charge" : "charges")")
         if t.unpricedSessions > 0 { parts.append("\(t.unpricedSessions) with no price") }
-        let c = listCost(t, currency: currency)
-        if c.estimated, t.cost > 0, let note = c.notes.first { parts.append(note) }
         return parts.joined(separator: " ·\u{00A0}") // The dot stays with what follows it, so no line ends with one.
+    }
+
+    /// "Includes $26.40 estimated" or "Estimated"; nil when none of the cost is.
+    static func listEstimate(_ t: RoadTrip, currency: String) -> String? {
+        let c = listCost(t, currency: currency)
+        return c.estimated && t.cost > 0 ? c.notes.first : nil
     }
 
     static func listCost(_ t: RoadTrip, currency: String) -> Cost {
