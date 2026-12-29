@@ -124,7 +124,7 @@ for (const kind of ["one day", "by days"] as const) {
     await expect.poll(() => seen.plans.length).toBe(1);
     await openTrip(page, /Bravo/);
     go();
-    await expect(bar(page)).toContainText("Saved as “Alpha”");
+    await expect(bar(page)).toContainText("“Alpha” was saved.");
     expect(seen.saves[0]).toMatchObject({ url: "/trips/saved/st-a", body: { name: "Alpha", inputs: { origin: { label: "Chicago" } } } });
     if (kind === "by days") expect(seen.saves[0].body.plan.request.origin.label).toBe("Chicago");
     await update(page);
@@ -209,7 +209,7 @@ test("another trip opened while the save itself is on its way: the Saved tab the
   await update(page);
   await openTrip(page, /Bravo/);
   go();
-  await expect(bar(page)).toContainText("Saved as “Alpha”");
+  await expect(bar(page)).toContainText("“Alpha” was saved.");
   await page.getByRole("tab", { name: /^Saved/ }).click();
   await expect(page.getByPlaceholder(/^(Update|Save current)/)).toHaveValue("Bravo");
   await page.getByRole("button", { name: "Update", exact: true }).last().click();
