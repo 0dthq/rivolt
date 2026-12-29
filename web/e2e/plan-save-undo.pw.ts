@@ -12,7 +12,7 @@ const inputs = (a: J, b: J, x: J = {}) => ({ origin: a, destination: b, extra_st
 async function open(page: Page, o: { versions?: J[]; plan?: boolean; width?: number } = {}) {
   await page.setViewportSize({ width: o.width ?? 1280, height: 900 });
   let n = 1;
-  const db = { trip: { id: "st-a", name: "Way back", created_at: T, updated_at: T, version: "v1", inputs: inputs(DENVER, CHICAGO), ...(o.plan === false ? {} : { plan: { ...DEMO_PLAN, made_for: "old" } }) } as J, others: [] as J[], versions: o.versions ?? ([] as J[]), saves: [] as J[], restores: [] as J[], loseAnswer: false };
+  const db = { trip: { id: "st-a", name: "Way back", created_at: T, updated_at: T, version: "v1", inputs: inputs(DENVER, CHICAGO), ...(o.plan === false ? {} : { plan: { ...DEMO_PLAN, made_for: "old" } }) } as J, others: [] as J[], versions: o.versions ?? ([] as J[]), saves: [] as J[], restores: [] as J[], loseAnswer: false, hold: undefined as Promise<void> | undefined };
   const put = (now: J) => {
     const was = db.trip;
     db.versions.unshift({ id: `old-${n}`, name: was.name, inputs: was.inputs, saved_at: was.updated_at, replaced_at: T, trip: was });
@@ -37,6 +37,7 @@ async function open(page: Page, o: { versions?: J[]; plan?: boolean; width?: num
       return r.fulfill({ json: answer });
     }
     db.saves.push({ method: m, ...body });
+    await db.hold;
     if (m === "POST") {
       db.others.push({ id: "st-new", created_at: T, updated_at: T, version: "n1", ...body });
       return r.fulfill({ status: 201, json: db.others[0] });
@@ -134,6 +135,28 @@ test("a trip changed elsewhere can be opened as it is stored, from Saved as well
   expect(db.saves.map((s) => s.version)).toEqual(["v1", "v2"]);
 });
 
+for (const refused of [false, true])
+  test(`another trip opened while a save is on its way: ${refused ? "its refusal does not offer to save this one" : "no Undo on this one"} · desktop · @webkit`, async ({ page }) => {
+    const { db, put } = await open(page);
+    db.others.push({ id: "st-b", name: "Bravo", created_at: T, updated_at: T, version: "b1", inputs: inputs(OMAHA, DENVER), plan: DEMO_PLAN });
+    await page.reload();
+    await page.getByRole("tab", { name: /^Saved/ }).click();
+    await page.getByRole("button", { name: /^Way back/ }).click();
+    if (refused) put({ name: "Way back", inputs: inputs(CHICAGO, OMAHA), plan: DEMO_PLAN });
+    let go = () => {};
+    db.hold = new Promise<void>((r) => (go = r));
+    await update(page);
+    await page.getByRole("tab", { name: /^Saved/ }).click();
+    await page.getByRole("button", { name: /^Bravo/ }).click();
+    await expect(way(page)).toContainText(/Omaha.*Denver/);
+    go();
+    await expect(bar(page)).toContainText(refused ? "“Way back” was changed on another page" : "“Way back” was saved.");
+    await expect(bar(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
+    await expect(bar(page)).not.toContainText("Saved as");
+    await expect(page.getByRole("button", { name: "Save as a new trip" })).toHaveCount(0);
+    await expect(way(page)).toContainText(/Omaha.*Denver/);
+  });
+
 test("an Undo whose answer got lost is done when it is asked again · desktop", async ({ page }) => {
   const { db } = await open(page);
   await swap(page);
@@ -153,7 +176,7 @@ test("a trip stored without its plan offers its earlier versions, with places an
   await expect(list.getByRole("button", { name: /^Bring back/ })).toBeHidden(); // folded away at first
   await page.getByText("Earlier versions (1)").click();
   await expect(list).toContainText("“Before” · Denver → Chicago · 2 days · overnight in Omaha");
-  await expect(list).toContainText("3 charging stops · 1010 mi · leaves Mon, Oct 19, 8:00 AM");
+  await expect(list).toContainText(/3 charging stops · 1010 mi · leaves Mon, Oct 19(,| at) 8:00\sAM/);
   await expect(list).toContainText(/Saved Oct 17/);
   await list.getByRole("button", { name: /^Bring back/ }).click();
   await expect(bar(page)).toContainText("The earlier version of “Before” is back.");

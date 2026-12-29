@@ -50,8 +50,9 @@ export function EarlierVersions({ versions, name, busy, onBringBack }: { version
   );
 }
 
-// An update was refused: the trip was changed elsewhere since this page opened it. Nothing was stored, and the page still has its own trip.
-export function ChangedNote({ error, busy, onOpen, onSaveNew }: { error: unknown; busy: boolean; onOpen: (t: SavedTrip) => void; onSaveNew: () => void }) {
+// An update was refused: the trip was changed elsewhere since this page opened it. Nothing was stored, and the page still has its own trip. Without
+// onSaveNew when another trip was opened meanwhile: what would be saved is that one.
+export function ChangedNote({ error, busy, onOpen, onSaveNew }: { error: unknown; busy: boolean; onOpen: (t: SavedTrip) => void; onSaveNew?: () => void }) {
   const trip = changedTrip(error);
   if (!trip) return null;
   return (
@@ -61,9 +62,11 @@ export function ChangedNote({ error, busy, onOpen, onSaveNew }: { error: unknown
         <button type="button" disabled={busy} onClick={() => onOpen(trip)} className={BUTTON}>
           Open the saved version
         </button>
-        <button type="button" disabled={busy} onClick={onSaveNew} className={BUTTON}>
-          Save as a new trip
-        </button>
+        {onSaveNew && (
+          <button type="button" disabled={busy} onClick={onSaveNew} className={BUTTON}>
+            Save as a new trip
+          </button>
+        )}
       </div>
     </div>
   );

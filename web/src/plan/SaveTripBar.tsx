@@ -12,6 +12,7 @@ export function SaveTripBar({
   planning,
   error,
   savedName,
+  otherSaved,
   limit,
   limitTrip,
   onSave,
@@ -29,6 +30,8 @@ export function SaveTripBar({
   error: string | null;
   // The name it was just saved under, until the next change.
   savedName: string | null;
+  // The trip before this one was still being saved when this one was opened, and now it is: its name.
+  otherSaved?: string | null;
   // A free account's cap on saved trips was hit (HTTP 402): the note replaces the error line.
   limit?: ProLimit | null;
   // The trip that was refused: another one may be open by now.
@@ -104,6 +107,11 @@ export function SaveTripBar({
                   </button>
                 </>
               )}
+            </span>
+          )}
+          {otherSaved && !error && (
+            <span role="status" className="text-xs text-neutral-400">
+              &ldquo;{otherSaved}&rdquo; was saved.
             </span>
           )}
         </div>

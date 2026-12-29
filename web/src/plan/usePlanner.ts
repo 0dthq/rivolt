@@ -332,6 +332,8 @@ export function usePlanner() {
   const savingRef = useRef(false);
   // The form as it was last saved: Undo is offered until it is changed again.
   const savedFormRef = useRef("");
+  // The opened trip (OpenTrip.seq) the last save was for. What that save says and offers is not about another one opened since.
+  const saveSeqRef = useRef(0);
   const fields: FormFields = {
     origin,
     destination,
@@ -553,6 +555,7 @@ export function usePlanner() {
   const saveTripMutation = useMutation({
     onMutate: () => {
       savingRef.current = true;
+      saveSeqRef.current = tripRef.current.seq;
       restoreMutation.reset();
     },
     onSettled: () => {
@@ -909,7 +912,8 @@ export function usePlanner() {
     activeTripId: tripRef.current.id,
     saveTripMutation,
     // The version the last save replaced, while the form is still what was saved.
-    undoId: saveTripMutation.data && saveTripMutation.data.id === tripRef.current.id && savedFormRef.current === formTrip ? saveTripMutation.data.previous_id : undefined,
+    undoId: saveTripMutation.data && saveSeqRef.current === tripRef.current.seq && savedFormRef.current === formTrip ? saveTripMutation.data.previous_id : undefined,
+    saveIsOfOpenTrip: saveSeqRef.current === tripRef.current.seq,
     earlierVersions: versionsQuery.data ?? [],
     restoreMutation,
     deleteTripMutation,
