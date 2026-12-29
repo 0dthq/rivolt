@@ -69,10 +69,10 @@ test("empty lists name the account that was read, not no visits at all", async (
   await expect(part(page, "requests")).toHaveText("Rivian lists no open requests for driver@example.com.");
 });
 
-test("a driver account with nothing listed is told the owner's visits may not appear", async ({ page }) => {
+test("a driver account with no visits listed is told where the main account's visits are", async ({ page }) => {
   await open(page, { answers: [{ body: { ...SERVICE_TRACKER, account_email: "driver@example.com", account_role: "driver", visits: [], requests: [] } }] });
   await expect(part(page, "visits")).toHaveText(
-    "Rivian lists no open visits for driver@example.com. Rivian lists this account as a driver of the truck, not its owner. Visits booked from the owner's account may not appear here.",
+    "Rivolt is connected with a driver account, as we recommend. Rivian lists visits only for the account that booked them, so look in the Rivian app for visits booked with the main account.",
   );
 });
 

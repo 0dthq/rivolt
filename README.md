@@ -90,7 +90,8 @@ tab](https://demo.rivolt.dev/demo/trips/plan) has sample trips, including Los An
   with Apple, Google, GitHub or your email (the hosted service caps the number of accounts); see
   [`docs/SIGNUP.md`](docs/SIGNUP.md). We recommend connecting an Authorized
   Driver account, so Rivolt never holds your primary Rivian login and you
-  can revoke access from the Rivian app at any time.
+  can revoke access from the Rivian app at any time. Service visits booked
+  with your main account don't show up in Rivolt.
 - Rivolt uses Rivian's undocumented API, so it can break. It mostly
   reads: it sends something to Rivian or your truck only to sign you in and
   keep you connected, or when you ask it to, for example to send a planned

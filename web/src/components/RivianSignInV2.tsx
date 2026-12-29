@@ -132,6 +132,7 @@ export function RivianLoginV2({ email, setEmail, password, setPassword, pending,
         <Link to="/driver-account" target="_blank" className={link}>
           How
         </Link>
+        . Service visits booked with your main account won't show in Rivolt.
       </p>
       <div>
         <label htmlFor="rivian-email" className="mb-1 block text-xs font-medium text-neutral-400">

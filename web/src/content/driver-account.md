@@ -8,7 +8,7 @@ Rivolt reads your truck's data through a Rivian sign-in. Instead of giving it yo
 - Rivolt's requests count against the dedicated account, not your own.
 - Rivolt never holds your own Rivian login.
 
-Trade-offs: you need a second email address and a few minutes in the Rivian app, and an Authorized Driver account may not see all of the history your own account holds, such as charges the owner started. Live data from the moment you connect is complete. Rivian can change or block access at any time, with either kind of account. You can still connect your own account if you prefer: [Is it safe to connect?](/safe-to-connect) explains what Rivolt keeps.
+Trade-offs: you need a second email address and a few minutes in the Rivian app, and an Authorized Driver account may not see all of the history your own account holds, such as charges the owner started. Service visits booked with your main account don't show up in Rivolt. Live data from the moment you connect is complete. Rivian can change or block access at any time, with either kind of account. You can still connect your own account if you prefer: [Is it safe to connect?](/safe-to-connect) explains what Rivolt keeps.
 
 ## Steps
 

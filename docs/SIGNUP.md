@@ -137,6 +137,9 @@ Trade-offs, honestly:
   your primary account holds (for example charges started by the
   owner). Live data from the moment you connect is complete.
   <!-- VERIFY: exact visibility limits for Authorized Drivers -->
+- Service visits booked with your main account don't show up in Rivolt:
+  Rivian lists a visit only for the account that booked it. Rivolt also
+  can't compare your charging before and after such a visit.
 - Rivolt is independent of Rivian, and Rivian can change or block access at any
   time, with either kind of account.
 

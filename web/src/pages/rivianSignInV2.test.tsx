@@ -54,7 +54,7 @@ describe("signup_v2 Rivian sign-in", () => {
     expect(email.type).toBe("email");
     expect(pw.getAttribute("autocomplete")).toBe("current-password");
     const safer = document.querySelector("[data-connect-safer]") as HTMLElement;
-    expect(safer.textContent).toBe("Safer: use a separate driver account. How");
+    expect(safer.textContent).toBe("Safer: use a separate driver account. How. Service visits booked with your main account won't show in Rivolt.");
     expect(safer.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole("link", { name: "How" }).getAttribute("href")).toBe("/driver-account");
     const text = document.body.textContent ?? "";

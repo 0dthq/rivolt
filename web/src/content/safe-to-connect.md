@@ -21,7 +21,7 @@ You don't have to give Rivolt your main login. Create a second, free Rivian acco
 - To remove Rivolt, remove the driver in the Rivian app. You don't need to change your main password.
 - Rivolt's requests count against the dedicated account, not your main one.
 
-Trade-offs: you need a second email address and a few minutes in the Rivian app, and an Authorized Driver account may not see all of the history your main account holds, such as charges the owner started. Live data from the moment you connect is complete. You can still connect your main account if you prefer. The [step-by-step guide](https://github.com/apohor/rivolt/blob/main/docs/SIGNUP.md#recommended-connect-a-dedicated-authorized-driver-account) walks through it. If Rivolt finds no vehicle after you connect, the usual cause is a driver invite that has not been accepted yet: sign in to the Rivian app on a phone with that account once, then tap Check again.
+Trade-offs: you need a second email address and a few minutes in the Rivian app, and an Authorized Driver account may not see all of the history your main account holds, such as charges the owner started. Service visits booked with your main account don't show up in Rivolt. Live data from the moment you connect is complete. You can still connect your main account if you prefer. The [step-by-step guide](https://github.com/apohor/rivolt/blob/main/docs/SIGNUP.md#recommended-connect-a-dedicated-authorized-driver-account) walks through it. If Rivolt finds no vehicle after you connect, the usual cause is a driver invite that has not been accepted yet: sign in to the Rivian app on a phone with that account once, then tap Check again.
 
 ## How to undo it
 
