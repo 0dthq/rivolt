@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
 
 // Plan vs actual in the one look: a trip not driven yet and a trip still in progress each say so in a plain sentence, and a drive waiting

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
 
 // axe (WCAG 2.0/2.1 A + AA) on every /demo route, iPhone and desktop, dark

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi, VEHICLE_ID } from "./stub";
 
 // Early in the month, with nothing recorded in it yet, Now and Activity follow the last 30 days and say so, instead of

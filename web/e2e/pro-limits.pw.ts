@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi, VEHICLE_ID } from "./stub";
 
 // What a free account sees where the server answers HTTP 402 (outside_free_window, pro_required): a note that says why and that nothing is
