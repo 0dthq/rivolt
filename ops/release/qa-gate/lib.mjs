@@ -50,7 +50,7 @@ export function stateLines(manifest, caps) {
   for (const screen of manifest.screens) {
     for (const st of Object.keys(screen.states ?? {})) {
       const seen = caps.some((c) => c.screen === screen.id && c.state === st);
-      if (!seen) out.push({ id: `${screen.id}/state:${st}`, screen: screen.id, vp: "-", scheme: "-", check: `state ${st}`, status: NOT_SEEN, detail: "the sample truck was not in this state during the run" });
+      out.push({ id: `${screen.id}/state:${st}`, screen: screen.id, vp: "-", scheme: "-", check: `state ${st}`, status: seen ? PASS : NOT_SEEN, detail: seen ? "seen" : "the sample truck was not in this state during the run" });
     }
   }
   return out;
