@@ -2,7 +2,8 @@ import Foundation
 
 /// The share card of a whole trip (the web's lib/wholeTripCard.ts): the receipt image, with planned and actual time and arrival charge per day.
 /// By default it names no place and carries no trip or plan name, map or coordinate, and distances are rounded to 5 and times to 5 minutes. The
-/// person can add each of those parts. The total is the sum of the days as shown, so the card adds up either way.
+/// person can add each of those parts. Rounded, the total is the sum of the days as shown; exact, it is the
+/// trip's own distance, the same figure as on its page (the days, each rounded, can add up to a little more or less).
 enum TripCardLogic {
     /// No place, date or name: the file name says the kind and nothing else.
     static let fileName = "rivolt-road-trip.png"
@@ -80,7 +81,7 @@ enum TripCardLogic {
             lines: way.isEmpty ? lines : [.init(title: "Route", right: "", sub: way, subRight: "")] + lines,
             totals: totals,
             cost: parts.cost ? cost.text.map { .init(label: "\(cost.complete ? "Charging cost" : "Priced charges")\(estimate)", value: $0) } : nil,
-            big: (said(t.days.reduce(0) { $0 + dist($1.miles) }), "\(t.days.count) \(t.days.count == 1 ? "day" : "days")"),
+            big: (said(parts.exact ? dist(t.trip.miles) : t.days.reduce(0) { $0 + dist($1.miles) }), "\(t.days.count) \(t.days.count == 1 ? "day" : "days")"),
             footer: footer)
     }
 }

@@ -60,15 +60,28 @@ final class TripCardTests: XCTestCase {
         }
     }
 
-    func testTheTotalIsTheDaysAsShown() throws {
+    func testARoundedTotalIsTheDaysAsShown() throws {
         for metric in [false, true] {
-            for parts in [ShareParts.priv, ShareParts(exact: true)] {
-                let m = try model(trip(), parts, metric: metric)
-                let days = m.lines.filter { $0.title.hasPrefix("DAY") }.compactMap { Int($0.right.split(separator: " ")[0].replacingOccurrences(of: ",", with: "")) }
-                XCTAssertEqual(m.big.0, "\(days.reduce(0, +)) \(metric ? "km" : "mi")")
-                XCTAssertEqual(m.big.1, "4 days")
-            }
+            let m = try model(trip(), .priv, metric: metric)
+            let days = m.lines.filter { $0.title.hasPrefix("DAY") }.compactMap { Int($0.right.split(separator: " ")[0].replacingOccurrences(of: ",", with: "")) }
+            XCTAssertEqual(m.big.0, "\(days.reduce(0, +)) \(metric ? "km" : "mi")")
+            XCTAssertEqual(m.big.1, "4 days")
         }
+    }
+
+    /// People compare the image with the page, so with exact figures both say the same distance, even where the days add up to another.
+    func testAnExactTotalIsTheOneOnThePage() throws {
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Fixture.data("whole_trip")) as? [String: Any])
+        var own = try XCTUnwrap(json["trip"] as? [String: Any])
+        own["miles"] = 514.6 // the days shown add up to 516
+        json["trip"] = own
+        let t = try JSON.decoder().decode(WholeTrip.self, from: JSONSerialization.data(withJSONObject: json))
+        for metric in [false, true] {
+            let tile = try XCTUnwrap(WholeTripLogic.totals(t, cost: WholeTripLogic.cost(t, charges: nil), metric: metric).first { $0.id == "distance" })
+            XCTAssertEqual(try model(t, .full, metric: metric).big.0, "\(tile.value) \(metric ? "km" : "mi")")
+        }
+        XCTAssertEqual(try model(t, .full).big.0, "515 mi")
+        XCTAssertEqual(try model(t, .priv).big.0, "520 mi", "250 + 10 + 260")
     }
 
     func testOnlyAConfirmedPlanIsCompared() throws {

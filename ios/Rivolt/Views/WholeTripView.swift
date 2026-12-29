@@ -163,7 +163,7 @@ private struct WholeTripContent: View {
                             + Text(WholeTripLogic.text(i, metric: metric)).foregroundColor(Theme.textBody))
                             .font(Theme.sans(ThemeTokens.typeValue, .regular, relativeTo: .body))
                             .fixedSize(horizontal: false, vertical: true)
-                        if i.code == "unpriced" { priceLinks(i.chargeIds ?? []) }
+                        if i.code == "unpriced" { priceLink(i.chargeIds ?? []) }
                     }
                 }
             }
@@ -173,19 +173,14 @@ private struct WholeTripContent: View {
 
     @Environment(AppState.self) private var state
 
-    /// Each charge with no price opens its own page, where the price is set.
+    /// One link, to the page of the first charge with no price, where the price is set. Each day marks its own charges that have none.
     @ViewBuilder
-    private func priceLinks(_ ids: [String]) -> some View {
-        let found = ids.compactMap { model.charges?[$0] }
-        if !state.isDemo && !found.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(found.enumerated()), id: \.element.id) { n, c in
-                    NavigationLink(found.count == 1 ? "Add its price" : "Add price \(n + 1)") {
-                        ActivityDetailView(item: .charge(c), calendar: calendar, backTitle: "road trip")
-                    }
-                    .font(Theme.sans(ThemeTokens.typeValue, .medium, relativeTo: .body)).tint(Theme.accent)
-                }
+    private func priceLink(_ ids: [String]) -> some View {
+        if !state.isDemo, let first = ids.lazy.compactMap({ model.charges?[$0] }).first {
+            NavigationLink(ids.count == 1 ? "Add its price" : "Add the first price") {
+                ActivityDetailView(item: .charge(first), calendar: calendar, backTitle: "road trip")
             }
+            .font(Theme.sans(ThemeTokens.typeValue, .medium, relativeTo: .body)).tint(Theme.accent)
         }
     }
 
