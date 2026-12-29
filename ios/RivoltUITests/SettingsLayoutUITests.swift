@@ -49,7 +49,7 @@ final class SettingsLayoutUITests: XCTestCase {
 
     /// Every row's name starts at the same left edge. (The broken layout wrapped a long name back under its icon, so its text began left of the others.)
     private func assertRows(_ app: XCUIApplication) {
-        let edges = ["Signed-in devices", "Connection details", "Vehicle profile", "Home location", "Units", "Acknowledgements"].map { assertRowReads(app, $0) }
+        let edges = ["Connection details", "Signed-in devices", "Vehicle profile", "Home location", "Units", "Acknowledgements"].map { assertRowReads(app, $0) }
         XCTAssertLessThan((edges.max() ?? 0) - (edges.min() ?? 0), 2, "all rows' names share one left edge: \(edges)")
         // A single word stays on one line: a break inside it would make the frame about twice as tall as a one-line name.
         let one = heights["Units"] ?? 0

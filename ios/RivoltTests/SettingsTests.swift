@@ -92,9 +92,17 @@ extension SettingsTests {
         XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, needsReauth: true))?.text, "Rivian sign-in expired. Reconnect to keep recording")
         let ok = AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, sessionDaysLeft: 120))
         XCTAssertEqual(ok?.text, "Rivian connected · 120 days left")
-        XCTAssertEqual(ok?.ok, true)
+        XCTAssertEqual(ok?.tone, .ok)
         XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, sessionDaysLeft: 1))?.text, "Rivian connected · 1 day left")
-        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, sessionDaysLeft: 5))?.ok, false, "the last week is flagged")
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, sessionDaysLeft: 5))?.tone, .warn, "the last week is flagged")
         XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true))?.text, "Rivian connected")
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, sessionDaysLeft: 0))?.text, "Rivian connected · ends today")
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: false))?.tone, .off, "nothing connected is not a warning, as on the web")
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: false, mfaPending: true))?.text, "Rivian is waiting for your verification code")
+        let refused = AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, sessionDaysLeft: 120), refused: true)
+        XCTAssertEqual(refused?.text, "Rivian isn't giving access to this truck")
+        XCTAssertEqual(refused?.tone, .warn)
+        // Paused comes before anything the sign-in says.
+        XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, needsReauth: true, paused: true))?.text, "Rivian connection paused by Rivolt")
     }
 }

@@ -8,16 +8,21 @@ enum AccountMark {
         return String(c).uppercased()
     }
 
-    /// One line on how the Rivian connection is doing, the same words as the web's Settings; nil where the server has no Rivian sign-in.
-    static func rivianLine(_ s: RivianStatus?) -> (ok: Bool, text: String)? {
+    /// The line's dot: green, amber for something to do, grey when there is nothing connected.
+    enum Tone { case ok, warn, off }
+
+    /// One line on how the Rivian sign-in is doing, the same words as the web's Settings; nil where the server has no Rivian sign-in.
+    static func rivianLine(_ s: RivianStatus?, refused: Bool = false) -> (tone: Tone, text: String)? {
         guard let s, s.enabled != false else { return nil }
-        if s.paused == true { return (false, "Rivian connection paused by Rivolt") }
-        if s.mfaPending == true { return (false, "Rivian is waiting for your verification code") }
-        if s.needsReauth == true { return (false, "Rivian sign-in expired. Reconnect to keep recording") }
-        guard s.authenticated == true else { return (false, "Rivian is not connected") }
-        guard let days = s.sessionDaysLeft else { return (true, "Rivian connected") }
-        if days <= 0 { return (false, "Rivian connected · ends today") }
-        return (days > 7, "Rivian connected · \(days) \(days == 1 ? "day" : "days") left")
+        if s.paused == true { return (.warn, "Rivian connection paused by Rivolt") }
+        if s.mfaPending == true { return (.warn, "Rivian is waiting for your verification code") }
+        if s.needsReauth == true { return (.warn, "Rivian sign-in expired. Reconnect to keep recording") }
+        guard s.authenticated == true else { return (.off, "Rivian is not connected") }
+        // Signed in, but Rivian does not let the account read the truck (Now's banner says what to do): nothing is being recorded.
+        if refused { return (.warn, "Rivian isn't giving access to this truck") }
+        guard let days = s.sessionDaysLeft else { return (.ok, "Rivian connected") }
+        if days <= 0 { return (.warn, "Rivian connected · ends today") }
+        return (days > 7 ? .ok : .warn, "Rivian connected · \(days) \(days == 1 ? "day" : "days") left")
     }
 }
 
@@ -36,6 +41,7 @@ struct AccountAvatar: View {
             }
         }
         .frame(width: size, height: size)
+        .dynamicTypeSize(.large)  // a mark, not text: the letter keeps to its circle at any text size
         .accessibilityHidden(true)
     }
 }

@@ -64,7 +64,9 @@ struct AccountMenu: View {
             Divider()
             Button(state.demoResumesAccount ? "Back to my account" : "Sign in") { state.leaveDemo() }
         } label: {
-            Image(systemName: "person.crop.circle").font(.title3).foregroundStyle(Theme.textSecondary)
+            AccountAvatar(name: nil, size: 30)
+                .frame(width: AccountMenuLogic.tapSize, height: AccountMenuLogic.tapSize)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel("Account")
         .sheet(isPresented: $showAbout) { DemoAboutSheet().followsAppearance() }

@@ -116,7 +116,7 @@ enum SettingsLogic {
 }
 
 /// Settings: one grouped list, the screens it opens pushed on the same stack (no sheets on sheets), grouped and named as the web's
-/// Settings tabs. Opened from the person icon in the top bar.
+/// Settings tabs. Opened from the account's circle in the top bar.
 struct SettingsView: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
@@ -134,6 +134,8 @@ struct SettingsView: View {
     /// On, or this server reads receipts for the account: one that is on can be turned off whatever the server does now.
     @State private var receiptsOffered = false
     @State private var rivian: RivianStatus?
+    /// Rivian refuses the account this truck, as Now's banner says.
+    @State private var refused = false
     private var themeSwitch: Bool { state.designPreview.contains("theme_switch") }
 
     var body: some View {
@@ -141,15 +143,19 @@ struct SettingsView: View {
             List {
                 // Who is signed in and how the Rivian connection is doing, as the first card of the web's Settings.
                 if let name = state.signedInName {
+                    let line = AccountMark.rivianLine(rivian, refused: refused)
                     Section {
                         HStack(spacing: 3 * Theme.unit) {
                             AccountAvatar(name: name, size: 44)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(name).themeText(.value, color: Theme.textPrimary).lineLimit(1).truncationMode(.middle)
-                                if let line = AccountMark.rivianLine(rivian) {
+                                // The line's place is held until the status is read, so the list does not move under a finger.
+                                if rivian == nil || line != nil {
                                     HStack(spacing: 6) {
-                                        Circle().fill(line.ok ? Theme.accent : Theme.estimate).frame(width: 7, height: 7).accessibilityHidden(true)
-                                        Text(line.text).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                                        if let line {
+                                            Circle().fill(line.tone == .ok ? Theme.accent : line.tone == .warn ? Theme.estimate : Theme.textTertiary).frame(width: 7, height: 7).accessibilityHidden(true)
+                                        }
+                                        Text(line?.text ?? " ").themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                                     }
                                 }
                             }
@@ -186,9 +192,15 @@ struct SettingsView: View {
                 }
             }
             .sheet(isPresented: $showDelete) { DeleteAccountSheet(billing: plan != .off).followsAppearance() }
+            // On its own, so no other read holds it back; a failed one keeps the line that was there.
             .task {
                 guard !state.isDemo else { return }
-                async let connection = try? state.client.rivianStatus()
+                async let now = readNow()
+                if let read = try? await state.client.rivianStatus() { rivian = read }
+                if let now = await now { refused = AccessRefusedLogic.isRefused(now) }
+            }
+            .task {
+                guard !state.isDemo else { return }
                 let me = try? await state.readMe()
                 plan = PlanLogic.state(me)
                 primaryVehicleLimited = PlanLogic.primaryVehicleLimited(me)
@@ -198,10 +210,14 @@ struct SettingsView: View {
                 hasNotices = !((try? await state.client.notices()) ?? []).isEmpty
                 statementOffered = await statement?.available == true
                 receiptsOffered = await receipts.map { $0.available || $0.optIn } ?? false
-                rivian = await connection
             }
         }
         .environment(\.inSettings, true)
+    }
+
+    private func readNow() async -> NowSnapshot? {
+        guard let vehicleID else { return nil }
+        return (try? await state.client.vehicleNow(id: vehicleID)) ?? nil
     }
 
     private func label(_ row: SettingsLogic.Row, color: Color = Theme.textPrimary) -> some View {
