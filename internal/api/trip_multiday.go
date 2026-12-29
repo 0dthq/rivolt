@@ -429,7 +429,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			for _, v := range d.Vias {
 				vias = append(vias, rivian.ViaPoint{Lat: v.Latitude, Lon: v.Longitude, EntityID: v.EntityID})
 			}
-			labelled[i] = rivian.LabelStops(d.Plan, vias, d.Overnight != nil)
+			labelled[i] = rivian.LabelStops(day.Day.Plan, vias, d.Overnight != nil) // the plan as served, not the planner's
 			resp.Days = append(resp.Days, day)
 		}
 		for i, p := range withGeometryAll(r.Context(), labelled, routeOptsOf(req.RoutePreferences.toRivian())) {
