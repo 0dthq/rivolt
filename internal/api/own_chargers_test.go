@@ -112,6 +112,12 @@ func TestChargerQuestionOnlyWhenNothingIsKnown(t *testing.T) {
 	if got := one("c", failed); got.ChargerAsk || got.ChargerOffer != "failed" {
 		t.Errorf("failed try = %+v", got)
 	}
+	// Where the list knows the charger, a failed try shows its name.
+	dist = 40
+	if got := one("c", failed); got.ChargerListed != "Mall lot" || got.ChargerOffer != "" || got.ChargerAsk {
+		t.Errorf("failed try at a listed charger = %+v", got)
+	}
+	dist = 500
 	failed.EndSoCPct = 60
 	if got := one("c", failed); !got.ChargerAsk {
 		t.Errorf("energy unrecorded but the battery filled = %+v", got)

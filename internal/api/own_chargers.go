@@ -58,10 +58,10 @@ func ownChargerNames(store ownChargerReader, listed listedChargers) chargeDecor 
 		}
 		for i := range rows {
 			nameCharge(&rows[i], own, links[rows[i].ID])
-			if externalID != "" && rows[i].ChargerAsk {
+			if externalID != "" && (rows[i].ChargerAsk || rows[i].ChargerOffer == "failed") {
 				if near := listed(rows[i].Lat, rows[i].Lon); len(near) > 0 && near[0].DistM <= listedSameM {
 					if name := cleanText(near[0].Name, ownChargerNameMax); name != "" {
-						rows[i].ChargerListed, rows[i].ChargerAsk = name, false
+						rows[i].ChargerListed, rows[i].ChargerAsk, rows[i].ChargerOffer = name, false, ""
 					}
 				}
 			}
