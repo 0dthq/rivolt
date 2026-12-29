@@ -10,7 +10,6 @@
 import { hasOpenNetworkState, type NetworkState } from "./autoNetwork";
 import { DEMO_TZ, inDemo } from "./demo";
 import { api, ApiError } from "./api";
-import { addedNoEnergy, realPrice } from "./noEnergy";
 
 export const LEDGER_CONTRACT_VERSION = 1;
 
@@ -51,6 +50,9 @@ export type ReceiptFlag =
   | "currency_mismatch";
 
 export type ReceiptSession = {
+  // The server's verdict on a failed try: nothing added, and (no_price) nothing charged or typed for it either.
+  no_energy?: boolean;
+  no_price?: boolean;
   charge_id: string;
   started_at: string;
   ended_at: string;
@@ -87,6 +89,9 @@ export type ReceiptSession = {
 };
 
 export type Receipt = {
+  // The server's verdict on a failed try: nothing added, and (no_price) nothing charged or typed for it either.
+  no_energy?: boolean;
+  no_price?: boolean;
   receipt_id: string;
   vehicle_id: string;
   kind: ChargeKind;
@@ -378,22 +383,12 @@ function isSuspect(r: Priceable): boolean {
   return r.cost_source === "home_rate" && r.flags.includes("home_rate_away");
 }
 
-// A finished session that added nothing; one still charging has not failed.
-export function nothingAdded(x: ReceiptSession & { flags?: string[] }): boolean {
-  return !x.flags?.includes("open_session") && addedNoEnergy(x.kwh ?? 0, x.soc_start, x.soc_end);
-}
-
-// failedTry: a session that added nothing and carries no charged or typed price.
-export function failedTry(x: ReceiptSession): boolean {
-  return nothingAdded(x) && !realPrice(x.cost_source, x.cost, x.billed_cost);
-}
-
 // needsPrice: some session on the receipt has no usable price yet
 // (unpriced, or a pending legacy DCFC stamp), even if other sessions
 // are priced and the receipt shows a figure.
 export function needsPrice(r: Pick<Receipt, "flags" | "sessions">): boolean {
   // A failed try has nothing to price, alone or folded with a good charge.
-  const sessions = r.sessions.filter((x) => !failedTry(x));
+  const sessions = r.sessions.filter((x) => !x.no_price);
   if (r.sessions.length > 0 && sessions.length === 0) return false;
   return (
     r.flags.includes("unpriced") ||

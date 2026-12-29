@@ -1,5 +1,4 @@
 import { chargesAllQuery } from "../lib/activityLists";
-import { chargeAddedNothing, confirmCount } from "../lib/activityFeed";
 import { ENERGY_ESTIMATED_TOTAL_NOTE } from "../lib/energyEstimated";
 import { appPath, inDemo } from "../lib/demo";
 import { usePreferences } from "../lib/preferences";
@@ -125,7 +124,7 @@ export default function MoneyPage() {
   // The "To confirm" view spans every month, so it comes from the charge
   // list (the Money month only carries its own receipts).
   const chargesQ = useQuery({ ...chargesAllQuery(), enabled: (toConfirmN ?? 0) > 0 });
-  const confirmCharges = (chargesQ.data ?? []).filter((c) => isOpenNetworkState(c.network_state) && !chargeAddedNothing(c));
+  const confirmCharges = (chargesQ.data ?? []).filter((c) => isOpenNetworkState(c.network_state));
 
   // While the home rate is the setup's state-average default, home-rate prices read as estimates.
   const chargingQ = useQuery({ queryKey: ["charging-settings"], queryFn: () => backend.getChargingSettings(), staleTime: 60_000, retry: 0, enabled: !inDemo() });
@@ -181,7 +180,7 @@ export default function MoneyPage() {
       ) : monthQ.isError ? (
         <ErrorBox title="Couldn't load this month" detail={String(monthQ.error)} />
       ) : m ? (
-        <Statement vehicleID={vehicleID} toConfirm={toConfirmN == null ? null : confirmCount(toConfirmN, chargesQ.data ?? [])} confirmCharges={confirmCharges} askShare={params.get("share") === "1"} sample={isSample} m={m} months={months} metric={metric} onMetric={setMetric} filter={filter} onFilter={setFilter} />
+        <Statement vehicleID={vehicleID} toConfirm={summaryQ.data?.data.to_confirm_count ?? null} confirmCharges={confirmCharges} askShare={params.get("share") === "1"} sample={isSample} m={m} months={months} metric={metric} onMetric={setMetric} filter={filter} onFilter={setFilter} />
       ) : null}
     </div>
     </HomeRateEstimatedContext.Provider>

@@ -722,8 +722,14 @@ func TestClassifyFromCharge(t *testing.T) {
 		t.Errorf("Free session = %+v", c)
 	}
 	unpricedCrumb := charges.Charge{ID: "x", VehicleID: "veh-1", StartedAt: start, EndedAt: start.Add(time.Minute), Source: "live"}
-	if c := Classify(FromCharge(unpricedCrumb), cfg()); hasFlag(c.Flags, FlagUnpriced) || !hasFlag(c.Flags, FlagNullEnergy) {
-		t.Errorf("crumb = %+v", c)
+	if c := Classify(FromCharge(unpricedCrumb), cfg()); len(c.Flags) != 0 || !c.NoEnergy || !c.NoPrice {
+		t.Errorf("failed try = %+v", c)
+	}
+	// A charge level that rose with no energy is a lost count, not a failed try.
+	lost := unpricedCrumb
+	lost.StartSoCPct, lost.EndSoCPct = 40, 55
+	if c := Classify(FromCharge(lost), cfg()); !hasFlag(c.Flags, FlagNullEnergy) || c.NoEnergy || c.NoPrice {
+		t.Errorf("lost count = %+v", c)
 	}
 }
 

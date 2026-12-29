@@ -1,8 +1,8 @@
 import { DCFC_MIN_KW } from "../lib/ledger";
-import { addedNoEnergy, NO_ENERGY_TEXT, realPrice } from "../lib/noEnergy";
+import { NO_ENERGY_TEXT } from "../lib/activityFeed";
 import { appPath, detailPath } from "../lib/demo";
 import { ENERGY_ESTIMATED_NOTE, ESTIMATED_FIGURE } from "../lib/energyEstimated";
-import { hasOpenNetworkState, isOpenNetworkState } from "../lib/autoNetwork";
+import { hasOpenNetworkState } from "../lib/autoNetwork";
 import { useQuery } from "@tanstack/react-query";
 import { backend } from "../lib/api";
 import { networkNameFromSlug } from "../lib/networkRates";
@@ -12,8 +12,6 @@ import {
   formatMoney,
   grammarFor,
   needsPrice,
-  failedTry,
-  nothingAdded,
   sourceLabel,
   type ChargeKind,
   type KindTotals,
@@ -263,11 +261,8 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   const [open, setOpen] = useState(false);
   const chip = kindChip(r);
   // Failed tries folded in with a good charge ask for nothing: what the row asks and links to comes from the other sessions.
-  const live = r.sessions.filter((x) => !failedTry(x));
-  const gone = r.sessions.filter(failedTry);
-  // The server copies the network state from any session, so take it from the ones that are left.
-  const state = (live.find((x) => isOpenNetworkState(x.network_state)) ?? live[0])?.network_state ?? null;
-  const rl: Receipt = gone.length === 0 ? r : { ...r, sessions: live, network_state: state, flags: r.flags.filter((f) => live.some((x) => x.flags?.includes(f)) || !gone.some((x) => x.flags?.includes(f))) };
+  const live = r.sessions.filter((x) => !x.no_price);
+  const rl: Receipt = live.length === r.sessions.length ? r : { ...r, sessions: live };
   const g = grammarFor(rl);
   // Rivian receipts are on for this user when the server sends the matched counts.
   const billedMode = r.billed_sessions != null;
@@ -277,12 +272,9 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   const partly = billedMode && r.billed_cost == null && (r.billed_sessions ?? 0) > 0 && (r.estimated_sessions ?? 0) > 0 && billedPart > 0;
   const parentID = r.sessions[0]?.charge_id ?? r.receipt_id.replace(/^rcpt_/, "");
   // A failed try says one thing: no price asked for, no source, no second note about the energy.
-  // Several tries with nothing else count as nothing too, whatever their traces add up to or the battery reads between them.
-  const nothing = !r.flags.includes("open_session") && (addedNoEnergy(r.kwh, r.soc_start, r.soc_end) || (r.sessions.length > 0 && r.sessions.every(nothingAdded)));
-  const unpriced = nothing && !realPrice(r.cost_source, r.cost, r.billed_cost) && !r.sessions.some((x) => realPrice(x.cost_source, x.cost, x.billed_cost));
-  // The "no energy recorded" note is for a lost count; it is left out when only failed tries lack energy.
-  const lostCount = r.sessions.some((x) => !(x.kwh != null && x.kwh >= 0.05) && !addedNoEnergy(x.kwh ?? 0, x.soc_start, x.soc_end));
-  const notes = r.flags.filter((f) => !(f === "null_energy" && !lostCount)).map((f) => FLAG_TEXT[f]).filter(Boolean) as string[];
+  const nothing = !!r.no_energy;
+  const unpriced = !!r.no_price;
+  const notes = r.flags.map((f) => FLAG_TEXT[f]).filter(Boolean) as string[];
   if (r.spans_days > 1) notes.unshift(`${r.spans_days} days`);
   const extra = r.session_count - 1;
   // One action per row. A missing or pending price outranks a likely
@@ -297,7 +289,7 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   // The detection's network name isn't on an unpriced charge: name it from the user's networks list by its slug.
   const nets = useQuery({ queryKey: ["charging-networks"], queryFn: () => backend.getChargingNetworks(), staleTime: 60_000, enabled: needsRate && !(r.network || rateSession?.network) });
   const rateName = r.network || rateSession?.network || networkNameFromSlug(nets.data, rateSlug);
-  const observed = (gone.length === 0 && r.cost_source === "observed_estimate") || live.some((x) => x.cost_source === "observed_estimate");
+  const observed = (live.length === r.sessions.length && r.cost_source === "observed_estimate") || live.some((x) => x.cost_source === "observed_estimate");
   const rateAction = unpriced ? null : needsRate ? `Set your rate${rateName ? ` for ${rateName}` : ""} →` : observed ? "Set your rate →" : null;
   const action = needsRate || unpriced ? null : addPrice ? "Add price →" : g === "suspect" ? "Fix price →" : confirmPending ? "Confirm →" : null;
   const target = addPrice
@@ -399,10 +391,10 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
               {r.sessions.map((x) => (
                 <li key={x.charge_id} className="flex justify-between gap-3 tabular-nums">
                   <Link to={detailPath("charges", x.charge_id)} className="hover:text-neutral-200">
-                    {formatDateTime(x.started_at)} · {nothingAdded(x) ? NO_ENERGY_TEXT : x.kwh != null ? `${x.energy_estimated ? "~" : ""}${x.kwh.toFixed(1)} kWh` : "— kWh"}
+                    {formatDateTime(x.started_at)} · {x.no_energy ? NO_ENERGY_TEXT : x.kwh != null ? `${x.energy_estimated ? "~" : ""}${x.kwh.toFixed(1)} kWh` : "— kWh"}
                     {x.kind === "dcfc" ? " · Fast" : ""}
                   </Link>
-                  {!failedTry(x) && <MoneyValue r={x} currency={currency} />}
+                  {!x.no_price && <MoneyValue r={x} currency={currency} />}
                 </li>
               ))}
             </ul>

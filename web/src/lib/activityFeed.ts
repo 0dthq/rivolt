@@ -5,12 +5,8 @@
 
 import { formatMoney } from "./ledger";
 import type { Charge, Drive } from "./api";
-import { isOpenNetworkState } from "./autoNetwork";
 import { displayTimeZone, isActiveCharge } from "./format";
-import { addedNoEnergy, NO_ENERGY_TEXT, realPrice } from "./noEnergy";
 import { isEnergyEstimated } from "./energyEstimated";
-
-export { addedNoEnergy, NO_ENERGY_TEXT };
 
 export const ERRAND_MAX_MI = 3;
 export const HOME_RADIUS_M = 250;
@@ -139,19 +135,15 @@ function foldErrands(list: FeedItem[]): FeedItem[] {
 
 export type CostLine = { text: string; tone: "ok" | "est" | "missing" };
 
+export const NO_ENERGY_TEXT = "No energy added";
+
 export function chargeAddedNothing(c: Charge): boolean {
-  return !isActiveCharge(c) && addedNoEnergy(c.EnergyAddedKWh, c.StartSoCPct, c.EndSoCPct);
+  return !!c.no_energy;
 }
 
 // A failed try with no charged or typed price: no price is shown, asked or estimated for it, anywhere.
 export function chargeNoPrice(c: Charge): boolean {
-  return chargeAddedNothing(c) && !realPrice(c.cost_source_effective ?? c.CostSource, c.Cost);
-}
-
-// The server's "to confirm" count includes failed tries, which the list leaves out: take them off, or it never reaches zero.
-// The count and the list both cover every truck.
-export function confirmCount(server: number, charges: Charge[]): number {
-  return Math.max(0, server - charges.filter((c) => isOpenNetworkState(c.network_state) && chargeAddedNothing(c)).length);
+  return !!c.no_price;
 }
 
 // chargeCostLine reads the server's effective classification

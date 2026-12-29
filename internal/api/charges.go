@@ -82,6 +82,10 @@ func decorateCharges(ctx context.Context, out []charges.Charge, settingsStore *s
 		if classes != nil {
 			cl := classes[i]
 			resp.Classification = &cl
+			// A failed try has no detected network waiting to be confirmed (this also keeps it off the to-confirm list).
+			if cl.NoPrice && resp.NetworkStateOut != nil && isOpenNetworkState(*resp.NetworkStateOut) {
+				resp.NetworkStateOut, resp.NetworkConfidenceOut, resp.NetworkEvidenceOut = nil, nil, json.RawMessage("null")
+			}
 		} else {
 			resp.ClassificationUnavailable = true
 		}

@@ -12,13 +12,13 @@ function charge(id: string, minAgo: number, o: object = {}) {
   return {
     ID: id, VehicleID: "veh-sample-1", StartedAt: at(minAgo), EndedAt: at(minAgo - 4), StartSoCPct: 41, EndSoCPct: 41, EnergyAddedKWh: 0, MilesAdded: 0,
     MaxPowerKW: 0, AvgPowerKW: 0, FinalState: "charging_station_err", Lat: 41.2, Lon: -100.5, Source: "live", Cost: 0, Currency: "USD", PricePerKWh: 0,
-    CostSource: "", cost_source_effective: "unknown", place: "away", ...o,
+    CostSource: "", cost_source_effective: "unknown", place: "away", no_energy: true, no_price: true, ...o,
   };
 }
 const CHARGES = [
   charge("try-1", 60),
   charge("try-2", 90, { EnergyAddedKWh: 0.02, MaxPowerKW: 3 }),
-  charge("good", 200, { EndSoCPct: 68, EnergyAddedKWh: 36.4, MaxPowerKW: 7, FinalState: "charging_complete", Cost: 5.1, PricePerKWh: 0.14, cost_source_effective: "home_rate", place: "home" }),
+  charge("good", 200, { no_energy: false, no_price: false, EndSoCPct: 68, EnergyAddedKWh: 36.4, MaxPowerKW: 7, FinalState: "charging_complete", Cost: 5.1, PricePerKWh: 0.14, cost_source_effective: "home_rate", place: "home" }),
 ];
 
 async function setup(page: Page) {
@@ -31,8 +31,8 @@ async function setup(page: Page) {
   const first = base[0];
   const failed = {
     ...first, receipt_id: "rcpt_try-1", kind: "ac" as const, place: "away" as const, kwh: 0, peak_kw: null, soc_start: 41, soc_end: 41, cost: null, rate: null,
-    cost_source: "unknown" as const, network: null, needs_rate: false, flags: ["null_energy" as const, "unpriced" as const], session_count: 1,
-    sessions: [{ ...first.sessions[0], charge_id: "try-1", soc_start: 41, soc_end: 41, kwh: null, cost: null, cost_source: "unknown" as const, flags: ["null_energy" as const] }],
+    cost_source: "unknown" as const, network: null, needs_rate: false, flags: [], session_count: 1, no_energy: true, no_price: true,
+    sessions: [{ ...first.sessions[0], charge_id: "try-1", soc_start: 41, soc_end: 41, kwh: null, cost: null, cost_source: "unknown" as const, flags: [], no_energy: true, no_price: true }],
   };
   const m = ledgerMonthFromReceipts(month, [failed, ...base], { now: now() });
   await page.route("**/api/ledger/monthly**", (r) => r.fulfill({ json: m }));

@@ -1,6 +1,5 @@
 // The whole-trip page (design key whole_trip): GET /api/ledger/trips, the detected trips, and GET /api/ledger/trips/{id}, one of them there and
 // back, by day. The server owns every total and every sentence that depends on the data; this only words units and dates.
-import { CRUMB_KWH } from "./noEnergy";
 import { api, type Charge, type Drive, type PvaComparison } from "./api";
 import { appPath } from "./demo";
 import { displayTimeZone } from "./format";
@@ -185,6 +184,7 @@ export function minutesText(min: number): string {
 }
 
 // What a charge did, by the server's own rule (ledger addedCharge): under 0.05 kWh is nothing, and a lost meter count is told by the battery.
+const CRUMB_KWH = 0.05;
 export const hasMeteredEnergy = (c: Charge) => c.EnergyAddedKWh >= CRUMB_KWH;
 export const addedCharge = (c: Charge) => hasMeteredEnergy(c) || c.EndSoCPct - c.StartSoCPct >= 1;
 

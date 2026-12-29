@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -408,6 +409,10 @@ type Receipt struct {
 	BilledSessions    *int     `json:"billed_sessions,omitempty"`
 	EstimatedSessions *int     `json:"estimated_sessions,omitempty"`
 
+	// NoEnergy: the plug-in added nothing, whether one try or several. NoPrice: and nothing was charged or typed for it.
+	NoEnergy bool `json:"no_energy,omitempty"`
+	NoPrice  bool `json:"no_price,omitempty"`
+
 	// EstimateMonth / EstimateURL: the report behind the receipt's price
 	// when its cost source is observed_estimate. NeedsRate / RateSlug /
 	// Network: an unpriced fast charge the user's own rate would price.
@@ -447,6 +452,10 @@ type ReceiptSession struct {
 	EstimateURL       string          `json:"estimate_url,omitempty"`
 	NeedsRate         bool            `json:"needs_rate,omitempty"`
 	RateSlug          string          `json:"rate_slug,omitempty"`
+
+	// NoEnergy / NoPrice as in Classification.
+	NoEnergy bool `json:"no_energy,omitempty"`
+	NoPrice  bool `json:"no_price,omitempty"`
 
 	// Billed*: Rivian's receipt for this session (Config.Billed and a
 	// match only); vendor and charger are never set for a home charger.
@@ -767,6 +776,20 @@ const CrumbKWh = 0.05
 // hasEnergy reports whether a session delivered more than a crumb.
 func hasEnergy(c Charge) bool { return val(c.EnergyKWh) >= CrumbKWh }
 
+// rose: the charge level went up by a point or more. With no energy that is a lost count, not a failed try.
+func rose(start, end *float64) bool { return val(end)-val(start) >= 1 }
+
+// addedNothing: a finished plug-in that put nothing into the battery.
+func addedNothing(c Charge) bool {
+	return !isOpen(c.FinalState) && !hasEnergy(c) && !rose(c.StartSoC, c.EndSoC)
+}
+
+// chargedOrTyped: money that was really charged or that the person typed (Free included), as against our estimate on a
+// trace of energy.
+func chargedOrTyped(source string, cost *float64) bool {
+	return source == SourceUser || source == SourceRivian && val(cost) != 0
+}
+
 func isOpen(finalState string) bool {
 	return charges.IsOpenLiveFinalState(strings.ToLower(strings.TrimSpace(finalState)))
 }
@@ -848,6 +871,9 @@ type sessionView struct {
 	kmHome  *float64
 	flags   []string
 	spendOK bool // counts toward spend (priced, same currency)
+	// noEnergy: a failed try (addedNothing). noPrice: one with no charged or typed price, so none is shown, asked,
+	// estimated or counted, and its detected network does not wait to be confirmed.
+	noEnergy, noPrice bool
 	// needsRate: an unpriced fast charge the user's own rate would price.
 	needsRate bool
 }
@@ -866,13 +892,17 @@ func viewOf(c Charge, cfg Config) sessionView {
 	if !currencyMatches(c, cfg) {
 		v.flags = append(v.flags, FlagCurrencyMismatch)
 	}
+	v.noEnergy = addedNothing(c)
+	_, billed := billedCost(c, cfg)
+	v.noPrice = v.noEnergy && !billed && !chargedOrTyped(v.source, c.Cost)
 	// A session with no recorded energy (plug-in blip, abandoned stub)
 	// has nothing to price: it's counted as null_energy, not unpriced.
 	if v.source == SourceUnknown && hasEnergy(c) {
 		v.flags = append(v.flags, FlagUnpriced)
 		v.needsRate = v.kind == "dcfc"
 	}
-	if !hasEnergy(c) {
+	// null_energy is for a lost count; a failed try has none to lose.
+	if !hasEnergy(c) && !v.noEnergy {
 		v.flags = append(v.flags, FlagNullEnergy)
 	}
 	if isOpen(c.FinalState) {
@@ -895,6 +925,12 @@ func viewOf(c Charge, cfg Config) sessionView {
 		v.flags = append(v.flags, FlagHomeRateAway)
 	}
 	v.spendOK = isPriced(v.source) && c.Cost != nil && currencyMatches(c, cfg)
+	if v.noPrice {
+		v.spendOK, v.needsRate = false, false
+		v.flags = slices.DeleteFunc(v.flags, func(f string) bool {
+			return f == FlagEstimatePending || f == FlagHomeRateOnDCFC || f == FlagHomeRateAway
+		})
+	}
 	sort.Strings(v.flags)
 	return v
 }
@@ -913,6 +949,9 @@ type Classification struct {
 	// spend.total (priced, same currency).
 	CountsInSpend bool     `json:"counts_in_spend"`
 	Flags         []string `json:"ledger_flags"`
+	// NoEnergy: the plug-in added nothing to the battery. NoPrice: it also has no charged or typed price, so show and ask for none.
+	NoEnergy bool `json:"no_energy,omitempty"`
+	NoPrice  bool `json:"no_price,omitempty"`
 	// EstimateMonth / EstimateURL name the report behind an
 	// observed_estimate price. NeedsRate marks an unpriced fast charge the
 	// user's own rate would price; RateSlug is the network it most likely
@@ -933,6 +972,8 @@ func Classify(c Charge, cfg Config) Classification {
 		Place:             v.place,
 		KMFromHome:        v.kmHome,
 		CountsInSpend:     v.spendOK,
+		NoEnergy:          v.noEnergy,
+		NoPrice:           v.noPrice,
 		Flags:             nonNil(v.flags),
 		EstimateMonth:     estimateMonthOf(c, v.source),
 		EstimateURL:       estimateURLOf(c, v.source),
@@ -1127,7 +1168,7 @@ func Build(in Input, p Period, withReceipts bool) Monthly {
 				out.Spend.ObservedEstimateCost += cost
 				out.Spend.ObservedEstimateSessions++
 			}
-		case v.source == SourceHomeRateMisapplied:
+		case v.source == SourceHomeRateMisapplied && !v.noPrice:
 			out.Spend.EstimatePendingSessions++
 			out.Spend.EstimatePendingKWh += kwh
 		case !hasEnergy(c):
@@ -1339,6 +1380,7 @@ func receiptFor(group []Charge, cfg Config, p Period) (Receipt, bool) {
 	var billedSum float64
 	var billedN, estimatedN int
 	end := first.EndedAt
+	allNothing, allNoPrice, open := true, true, false
 	for _, c := range in {
 		v := viewOf(c, cfg)
 		if c.EndedAt.After(end) {
@@ -1373,8 +1415,16 @@ func receiptFor(group []Charge, cfg Config, p Period) (Receipt, bool) {
 		if r.Network == nil {
 			r.Network = networkOf(c)
 		}
-		if st := networkStateOf(c); st != nil && stateRank(*st) > stateRank(val2s(r.NetworkState)) {
-			r.NetworkState, r.NetworkConfidence, r.NetworkEvidence = st, c.NetworkConfidence, evidenceOf(c)
+		allNothing = allNothing && v.noEnergy
+		allNoPrice = allNoPrice && (v.noPrice || !v.spendOK && !hasEnergy(c))
+		open = open || isOpen(c.FinalState)
+		// A try with nothing to price has nothing to confirm either.
+		st, confidence, evidence := networkStateOf(c), c.NetworkConfidence, evidenceOf(c)
+		if v.noPrice && st != nil && *st != "confirmed" {
+			st, confidence, evidence = nil, nil, json.RawMessage("null")
+		}
+		if st != nil && stateRank(*st) > stateRank(val2s(r.NetworkState)) {
+			r.NetworkState, r.NetworkConfidence, r.NetworkEvidence = st, confidence, evidence
 		}
 		r.Sessions = append(r.Sessions, ReceiptSession{
 			ChargeID:          c.ID,
@@ -1390,9 +1440,11 @@ func receiptFor(group []Charge, cfg Config, p Period) (Receipt, bool) {
 			EnergyEstimated:   c.EnergyEstimated,
 			CostSourceDerived: v.derived,
 			Network:           networkOf(c),
-			NetworkState:      networkStateOf(c),
-			NetworkConfidence: c.NetworkConfidence,
-			NetworkEvidence:   evidenceOf(c),
+			NetworkState:      st,
+			NetworkConfidence: confidence,
+			NetworkEvidence:   evidence,
+			NoEnergy:          v.noEnergy,
+			NoPrice:           v.noPrice,
 			Kind:              v.kind,
 			Place:             v.place,
 			FinalState:        c.FinalState,
@@ -1443,6 +1495,9 @@ func receiptFor(group []Charge, cfg Config, p Period) (Receipt, bool) {
 		}
 	}
 	r.EndedAt = end.UTC()
+	// Several tries count as nothing too, whatever their traces add up to or the battery reads between them.
+	r.NoEnergy = !open && (allNothing || r.KWh < CrumbKWh && !rose(r.SoCStart, r.SoCEnd))
+	r.NoPrice = r.NoEnergy && allNoPrice && r.BilledCost == nil
 	if priced {
 		c := round4(cost)
 		r.Cost = &c
