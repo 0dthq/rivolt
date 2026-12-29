@@ -282,3 +282,27 @@ func TestTripCardOwnTripWithAGap(t *testing.T) {
 		}
 	}
 }
+
+// A network typed while naming a charger is the person's own words: the card says the area instead, and no network at all when they can't be read.
+func TestTripCard_TypedNetworkStaysPrivate(t *testing.T) {
+	a := cardFixture()
+	a.charger = func(float64, float64, string) string { return "" }
+	stop := func() string {
+		_, got := getCard(t, a, uuid.New(), context.Background())
+		return got.Stops[0].Name
+	}
+	if got := stop(); got != "Example Charging" {
+		t.Fatalf("a network nobody typed: %q", got)
+	}
+	for _, typed := range []func(context.Context, uuid.UUID) (map[string]bool, error){
+		func(context.Context, uuid.UUID) (map[string]bool, error) {
+			return map[string]bool{"example charging": true}, nil
+		},
+		func(context.Context, uuid.UUID) (map[string]bool, error) { return nil, errors.New("down") },
+	} {
+		a.typed = typed
+		if got := stop(); strings.Contains(got, "Example") {
+			t.Errorf("stop = %q", got)
+		}
+	}
+}
