@@ -31,7 +31,7 @@
   },
   {
     "file": "now-v2.pw.ts",
-    "title": "asleep, 1280 px: the status is said once, the conditions share one row of equal items, setup cards come last",
+    "title": "design now_tidy, phone and desktop › asleep, 1280 px: the status is said once, the conditions share one row of equal items, setup cards come last",
     "cause": "cause not known yet"
   },
   {
@@ -111,12 +111,17 @@
   },
   {
     "file": "plan-without-truck.pw.ts",
-    "title": "reauth: says what is missing, asks once, and both links work",
+    "title": "phone 393 px › reauth: says what is missing, asks once, and both links work",
     "cause": "cause not known yet"
   },
   {
     "file": "setup-sheet.pw.ts",
     "title": "setup sheet phone: every step skips, nothing is saved, and it does not come back",
+    "cause": "cause not known yet"
+  },
+  {
+    "file": "setup-sheet.pw.ts",
+    "title": "setup sheet: home from the truck, the state average, then notifications · desktop · dark",
     "cause": "cause not known yet"
   },
   {

@@ -12,17 +12,19 @@ import { pathToFileURL } from "node:url";
 const LIST = new URL("../e2e/second-try.json", import.meta.url);
 const key = (t) => `${t.file} › ${t.title}`;
 
-function secondTries(suite, file) {
+// A test's title here is its describe titles and its own, joined by " › ": two tests in one file can share the last part.
+// The report's outermost suite is the file.
+function secondTries(suite, file, describes) {
   const f = suite.file || file;
   const own = (suite.specs ?? []).flatMap((spec) =>
-    (spec.tests ?? []).filter((t) => t.status === "flaky").map(() => ({ file: path.basename(f), title: spec.title })),
+    (spec.tests ?? []).filter((t) => t.status === "flaky").map(() => ({ file: path.basename(f), title: [...describes, spec.title].join(" › ") })),
   );
-  return own.concat((suite.suites ?? []).flatMap((s) => secondTries(s, f)));
+  return own.concat((suite.suites ?? []).flatMap((s) => secondTries(s, f, [...describes, s.title])));
 }
 
 export function check(reports, list) {
   const known = new Set(list.map(key));
-  const seen = [...new Set(reports.flatMap((r) => (r.suites ?? []).flatMap((s) => secondTries(s, s.file))).map(key))];
+  const seen = [...new Set(reports.flatMap((r) => (r.suites ?? []).flatMap((s) => secondTries(s, s.file, []))).map(key))];
   return { unlisted: seen.filter((t) => !known.has(t)), listed: seen.filter((t) => known.has(t)) };
 }
 

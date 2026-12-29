@@ -14,6 +14,11 @@ describe("a pass on the second try", () => {
       listed: ["a.pw.ts › known"],
     });
   });
+  it("tells apart two tests that differ only in their describe block", () => {
+    const test = { title: "same", tests: [{ status: "flaky" }] };
+    const two = { suites: [{ file: "a.pw.ts", suites: [{ title: "phone", specs: [test] }, { title: "desktop", specs: [test] }] }] };
+    expect(check([two], [{ file: "a.pw.ts", title: "phone › same" }])).toEqual({ unlisted: ["a.pw.ts › desktop › same"], listed: ["a.pw.ts › phone › same"] });
+  });
   it("lets the list only get shorter", () => {
     expect(added([entry], [])).toEqual([]);
     expect(added([entry], [entry, { ...entry, title: "new" }])).toEqual(["a.pw.ts › new"]);

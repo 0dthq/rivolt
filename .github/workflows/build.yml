@@ -231,6 +231,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2 # the second-try list is compared with the base the merge commit was made on
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -257,13 +259,11 @@ jobs:
 
       - name: The list of known second-try tests only gets shorter
         if: github.event_name == 'pull_request'
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+        # HEAD is the merge commit, so its first parent is the base as it is now (the event's base.sha can be old).
         run: |
-          git fetch --quiet --depth=1 origin "$BASE"
           # The base has no list only on the PR that brings it in.
-          if git cat-file -e "$BASE:web/e2e/second-try.json" 2>/dev/null; then
-            git show "$BASE:web/e2e/second-try.json" > "$RUNNER_TEMP/second-try.json"
+          if git cat-file -e "HEAD^1:web/e2e/second-try.json" 2>/dev/null; then
+            git show "HEAD^1:web/e2e/second-try.json" > "$RUNNER_TEMP/second-try.json"
             node web/scripts/e2e-second-try.mjs shrink "$RUNNER_TEMP/second-try.json"
           fi
 
