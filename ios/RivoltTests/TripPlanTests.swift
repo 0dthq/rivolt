@@ -497,7 +497,7 @@ final class TripPlanModelTests: XCTestCase {
         guard case .planned(let trip) = m.night else { return XCTFail("\(m.night)") }
         XCTAssertFalse(trip.days.isEmpty)
         m.focusedStop = 2
-        m.clearNight()
+        await m.clearNight(source: src)
         XCTAssertEqual(m.night, .none)
         XCTAssertNil(m.focusedStop, "nor a pin of the two days on the one route")
     }

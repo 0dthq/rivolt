@@ -148,6 +148,22 @@ enum SavedTripLogic {
         return plan?.raw
     }
 
+    /// What to ask before a saved trip is written over by one with fewer nights or days; nil when none of them would go.
+    static func nightsLost(_ saved: SavedTrip, inputs: JSONValue?, plan: JSONValue?) -> String? {
+        func flagged(_ v: JSONValue?) -> Int {
+            guard case .object(let o)? = v, case .array(let flags)? = o["overnight_flags"] else { return 0 }
+            return flags.filter { $0 == .bool(true) }.count
+        }
+        func planned(_ v: JSONValue?) -> Int {
+            guard case .object(let o)? = v, case .array(let days)? = o["days"] else { return 0 }
+            return max(days.count - 1, 0)
+        }
+        let had = (flagged(saved.inputs), planned(saved.plan)), has = (flagged(inputs), planned(plan))
+        guard has.0 < had.0 || has.1 < had.1 else { return nil }
+        let was = max(had.0, had.1), now = min(has.0, has.1)
+        return "It is saved with \(was) \(was == 1 ? "night" : "nights"). The plan on screen has \(now == 0 ? "none" : "\(now)"). To keep \(was == 1 ? "it" : "them"), save this plan as a new trip."
+    }
+
     /// What a saved trip opens as. Nil when its inputs or plan do not read (a trip from somewhere else): it is then shown by name only.
     struct Restored: Equatable {
         var origin: PlaceMatch

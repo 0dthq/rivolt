@@ -147,6 +147,8 @@ final class TripPlanModel {
     private var viasTo: String?
     /// The inputs of the saved trip on screen, until something in it is planned again.
     private var opened: [String: JSONValue]?
+    /// `plan` is only the first day of a saved trip opened with its nights, not a plan of the whole way.
+    private var planIsFirstDay = false
     /// Counts the trips put on screen: an answer asked for before the newest one is not shown.
     private var trip = 0
     /// The stops of a re-plan under way, so the map can draw its own line through them at once.
@@ -201,7 +203,7 @@ final class TripPlanModel {
 
     /// Plans the same trip with another set of stops, keeping the plan on screen until the answer is in; if it cannot be planned, the plan and
     /// the stops stay as they were and the problem is said.
-    private func replan(adding next: [PlanVia], keepOrder: Bool = false, source: some TripSource) async {
+    private func replan(adding next: [PlanVia], keepOrder: Bool = false, toOneDay: Bool = false, source: some TripSource) async {
         guard let destination, let start = lastStart, !updating, plan != nil else { return }
         updating = true
         updateProblem = nil
@@ -216,7 +218,7 @@ final class TripPlanModel {
         do {
             let answer = try await TripPlanLogic.retryOnceAfterReconnect { try await source.planTrip(body) }
             guard asked == trip else { return }
-            guard answer.best != nil else { updateProblem = "The planner found no route with that stop. The route is unchanged."; return }
+            guard answer.best != nil else { updateProblem = "The planner found no route \(toOneDay ? "in one day" : "with that stop"). The route is unchanged."; return }
             vias = ordered
             opened = nil
             if keepOrder { customOrder = true }
@@ -225,10 +227,11 @@ final class TripPlanModel {
             roadLine = []
             dropped = nil
             clearPreview()
+            planIsFirstDay = false
             state = .planned(answer)
         } catch {
             if Task.isCancelled || asked != trip { return }
-            updateProblem = "That stop couldn't be planned: \(TripPlanLogic.failure(error)) The route is unchanged."
+            updateProblem = "\(toOneDay ? "One day" : "That stop") couldn't be planned: \(TripPlanLogic.failure(error)) The route is unchanged."
         }
     }
 
@@ -647,6 +650,7 @@ final class TripPlanModel {
         if viasTo != to { vias = []; customOrder = false }
         viasTo = to
         opened = nil
+        planIsFirstDay = false
         updateProblem = nil
         // The day and time shown at the tap are the ones planned, whatever the form does meanwhile.
         let tapped = leaveNow ? nil : departure
@@ -698,9 +702,9 @@ final class TripPlanModel {
         await plan(source: source)
     }
 
-    /// The daily limit changed: a list of stays found for the old one no longer fits.
+    /// The daily limit changed: a list of stays found for the old one no longer fits. The nights of a saved trip stay.
     func drivingLimitChanged() {
-        if night != .looking { night = .none }
+        if night != .looking, !planIsFirstDay { night = .none }
     }
 
     /// Looks for stays near where a day's driving runs out, for the person to choose from.
@@ -756,7 +760,17 @@ final class TripPlanModel {
     }
 
     /// Back to one day. The pins are numbered differently on the one route than on the two days, so a picked pin is let go either way.
-    func clearNight() { night = .none; chosenStay = nil; focusedStop = nil; opened = nil }
+    /// A saved trip opened with its nights has no plan of the whole way in one day yet, so one is asked for; until it is in, the days stay.
+    func clearNight(source: some TripSource) async {
+        focusedStop = nil
+        if planIsFirstDay {
+            await replan(adding: vias, toOneDay: true, source: source)
+            return
+        }
+        night = .none
+        chosenStay = nil
+        opened = nil
+    }
 
     /// Shows a saved trip as it was saved, with no planner call. The form takes its places, so planning again starts from them.
     func open(_ r: SavedTripLogic.Restored) {
@@ -778,6 +792,7 @@ final class TripPlanModel {
         if let t = r.target { arrivalTarget = TripPlanLogic.clampedTarget(t); plannedTarget = t }
         openDeparture(r.departure, at: r.origin)
         state = .planned(r.plan)
+        planIsFirstDay = r.multiday != nil
         night = r.multiday.map { .planned($0) } ?? .none
     }
 

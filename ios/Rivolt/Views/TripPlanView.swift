@@ -424,7 +424,12 @@ struct LongDriveSection: View {
             }
         case .planned(let trip):
             MultidaySections(trip: trip, metric: metric, model: model, showsMap: showsMap, onlyDay: onlyDay)
-            if !state.isDemo { Button("Back to one day") { model.clearNight() }.buttonStyle(ThemeSecondaryButtonStyle()) }
+            if !state.isDemo { Button(model.updating ? "Asking the planner…" : "Back to one day") { Task { await model.clearNight(source: state.client) } }
+                .buttonStyle(ThemeSecondaryButtonStyle()).disabled(model.updating) }
+            // The map screen says it on the map.
+            if showsMap, let problem = model.updateProblem {
+                Text(problem).themeText(.subline, color: Theme.estimate).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }
@@ -496,6 +501,8 @@ struct SaveTripSection: View {
     let model: TripPlanModel
     let saved: SavedTripsModel
     @State private var name = ""
+    /// What an update would take out of the saved trip, asked first.
+    @State private var losing: String?
 
     var body: some View {
         ThemeSection(title: "Save this trip") {
@@ -508,8 +515,16 @@ struct SaveTripSection: View {
                 .buttonStyle(ThemeSecondaryButtonStyle())
                 .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || saved.saveState == .saving)
             if let active = saved.active {
-                Button("Update “\(active.name)”") { Task { await save(overwrite: true) } }
+                Button("Update “\(active.name)”") {
+                    losing = SavedTripLogic.nightsLost(active, inputs: model.savedInputs(), plan: model.savedPlan())
+                    if losing == nil { Task { await save(overwrite: true) } }
+                }
                     .buttonStyle(ThemeSecondaryButtonStyle())
+                    .confirmationDialog("Update “\(active.name)” with fewer nights?", isPresented: Binding(get: { losing != nil }, set: { if !$0 { losing = nil } }),
+                                        titleVisibility: .visible, presenting: losing) { _ in
+                        Button("Update with fewer nights", role: .destructive) { Task { await save(overwrite: true) } }
+                        Button("Cancel", role: .cancel) {}
+                    } message: { Text($0) }
                     .disabled(saved.saveState == .saving || active.readOnly == true)
                 if active.readOnly == true {
                     Text("This trip is past the free tier's saved trips, so it is read-only: open it, or save it under a new name.").themeText(.subline, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true)

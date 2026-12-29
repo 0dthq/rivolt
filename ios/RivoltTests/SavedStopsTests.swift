@@ -76,6 +76,54 @@ final class SavedStopsTests: XCTestCase {
         XCTAssertEqual(o["overnight_flags"], .array([.bool(false), .bool(true), .bool(false)]))
     }
 
+    /// A trip saved with its nights, and the model it is opened in.
+    private func openedWithNights() throws -> (SavedTrip, TripPlanModel) {
+        let plan = SavedTripLogic.planBlob(plan: nil, multiday: try Fixture.decode(TripMultiday.self, "trip_plan_multiday"))
+        let trip = SavedTrip(id: "a", name: "x", inputs: inputs([diner, inn, lake], ["overnight_flags": .array([.bool(false), .bool(true), .bool(false)])]), plan: plan)
+        let m = TripPlanModel()
+        m.open(try XCTUnwrap(SavedTripLogic.restore(trip)))
+        return (trip, m)
+    }
+
+    func testAnUpdateThatWouldDropANightIsAskedFirst() async throws {
+        let src = Planner(), (trip, m) = try openedWithNights()
+        func lost() -> String? { SavedTripLogic.nightsLost(trip, inputs: m.savedInputs(), plan: m.savedPlan()) }
+        XCTAssertNil(lost(), "nothing goes from a trip saved as it was opened")
+        await m.plan(source: src)
+        XCTAssertEqual(lost(), "It is saved with 1 night. The plan on screen has none. To keep it, save this plan as a new trip.")
+        src.days = try Fixture.decode(TripMultiday.self, "trip_plan_multiday")
+        await m.planNight(source: src, at: .init(name: "Other Inn", lat: 40.5, lon: -100, l2Kw: 7))
+        XCTAssertNil(lost(), "another place for the same night is a choice")
+
+        let three = SavedTrip(id: "a", name: "x", inputs: inputs([inn, lake], ["overnight_flags": .array([.bool(true), .bool(true)])]), plan: nil)
+        XCTAssertEqual(SavedTripLogic.nightsLost(three, inputs: m.savedInputs(), plan: m.savedPlan()),
+                       "It is saved with 2 nights. The plan on screen has 1. To keep them, save this plan as a new trip.")
+        XCTAssertNotNil(SavedTripLogic.nightsLost(trip, inputs: trip.inputs, plan: nil), "the days of the plan count too")
+        XCTAssertNil(SavedTripLogic.nightsLost(SavedTrip(id: "b", name: "y", inputs: inputs([diner])), inputs: inputs([]), plan: nil))
+    }
+
+    func testAChangedDailyLimitLeavesTheNightsOfAnOpenedTrip() throws {
+        let (trip, m) = try openedWithNights()
+        m.drivingLimitChanged()
+        XCTAssertTrue(m.planned2Days)
+        XCTAssertEqual(m.savedPlan(), trip.plan)
+    }
+
+    func testBackToOneDayPlansTheWholeWayOfAnOpenedTrip() async throws {
+        let src = Planner(), (trip, m) = try openedWithNights()
+        src.failure = APIError.server(status: 400, message: "")
+        await m.clearNight(source: src)
+        XCTAssertTrue(m.planned2Days, "no answer: the days stay")
+        XCTAssertTrue(m.updateProblem?.hasPrefix("One day couldn't be planned") == true, m.updateProblem ?? "nil")
+        XCTAssertEqual(m.savedPlan(), trip.plan)
+        src.failure = nil
+        await m.clearNight(source: src)
+        XCTAssertEqual(src.asked.last?.waypoints.map(\.latitude), [40, 40.2, 40.8, 41], "to the destination, past the stops")
+        XCTAssertFalse(m.planned2Days)
+        XCTAssertEqual(m.plan?.raw, try Fixture.decode(TripPlan.self, "trip_plan_rivian_shape").raw)
+        XCTAssertEqual(names(m.savedInputs()), ["Diner", "Lake"])
+    }
+
     func testATripThatFailsWithItsStopsKeepsThemAndCanBePlannedWithout() async throws {
         let src = Planner(), m = TripPlanModel()
         m.open(try saved(inputs([diner])))
