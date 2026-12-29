@@ -12,6 +12,7 @@ import (
 
 	"github.com/apohor/rivolt/internal/rivian"
 	"github.com/apohor/rivolt/internal/settings"
+	"github.com/apohor/rivolt/internal/tripmultiday"
 	"github.com/apohor/rivolt/internal/weather"
 )
 
@@ -46,13 +47,24 @@ func TestMultidayStrandedDayAndRouteAgree(t *testing.T) {
 	wc := &weather.Client{HTTP: om.Client(), BaseURL: om.URL, ForecastURL: om.URL}
 	c := plannerClient{Client: rivian.NewStub(), TripPlanner: oneDayPlanner{}}
 	rec := httptest.NewRecorder()
-	body := `{` + mdVehicle + `"origin":{"latitude":40,"longitude":-100},"days":[{"end":{"latitude":42,"longitude":-100}}]}`
+	body := `{` + mdVehicle + `"origin":{"latitude":40,"longitude":-100},"days":[{"end":{"latitude":42,"longitude":-100}},{"end":{"latitude":44,"longitude":-100}}]}`
 	handleTripPlanMultiday(c, nil, nil, uuid.New(), mgr, nil, wc, weather.NewMemCache(0, 0))(rec,
 		httptest.NewRequest(http.MethodPost, "/api/trips/plan-multiday", bytes.NewBufferString(body)))
+	// The trip ends with the day not got through: no night, arrival, price, or later day, and failed_day says it was cut.
+	var cut struct {
+		FailedDay int                 `json:"failed_day"`
+		Total     tripmultiday.Totals `json:"total"`
+		Days      []map[string]any    `json:"days"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &cut); err != nil || len(cut.Days) != 1 {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	if d := cut.Days[0]; cut.FailedDay != 2 || cut.Total != (tripmultiday.Totals{}) || d["arrive_at"] != nil || d["arrival_soc"] != nil || d["overnight"] != nil || d["costs"] != nil {
+		t.Errorf("failed_day %d total %+v day %v", cut.FailedDay, cut.Total, d)
+	}
 	var out struct {
 		Days []struct {
 			Reached *bool           `json:"destination_reached"`
-			Arrival float64         `json:"arrival_soc"`
 			Plan    rivian.TripPlan `json:"plan"`
 			Weather struct {
 				Unreachable *tripUnreachableDTO `json:"unreachable"`
@@ -63,8 +75,8 @@ func TestMultidayStrandedDayAndRouteAgree(t *testing.T) {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
 	d := out.Days[0]
-	if d.Reached == nil || *d.Reached || d.Arrival != 0 {
-		t.Errorf("day reached %v arrival %v", d.Reached, d.Arrival)
+	if d.Reached == nil || *d.Reached {
+		t.Errorf("day reached %v", d.Reached)
 	}
 	if u := d.Weather.Unreachable; u == nil || u.Waypoint != 1 || u.Cause != "cold" {
 		t.Errorf("unreachable = %+v, want the first stop, cold", u)

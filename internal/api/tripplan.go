@@ -307,7 +307,7 @@ func handleTripPlan(c rivian.Client, mon *rivian.StateMonitor, pool *sql.DB, uid
 			cancelRadar()
 		}
 		// Last: the climb and the radar read the planner's own times.
-		resp.TripPlan = enr.serve(r.Context(), resp.TripPlan, resp.WeatherAdjustment, in.StartingSoC, in.TargetArrivalSocPercent)
+		resp.TripPlan, resp.Costs = enr.serve(r.Context(), resp.TripPlan, resp.WeatherAdjustment, resp.Costs, in.StartingSoC, in.TargetArrivalSocPercent)
 		writeJSON(w, http.StatusOK, resp)
 	}
 }
@@ -565,6 +565,7 @@ func correctedPlan(plan *rivian.TripPlan, adj *tripWeatherAdjustmentDTO) *rivian
 		if adj.stranded && i >= adj.strandedAt {
 			w.ArrivalSoC, w.DepartureSoC, w.NotReached = 0, 0, true
 			w.ArrivalTimeUTC, w.DepartureTimeUTC = "", ""
+			w.ChargeDurationSec = 0
 			continue
 		}
 		planned, now := w.ArrivalSoC, adj.AdjustedArrivalSoC[i-1]

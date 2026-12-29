@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -200,6 +201,51 @@ type tripPlanMultidayDay struct {
 	Costs            []tripadvice.CostEstimate `json:"costs,omitempty"`
 	// OvernightBackup is set on a night the plan charges on (design key whole_trip or hotel_backup); see addOvernightBackups.
 	OvernightBackup *overnightBackup `json:"overnight_backup,omitempty"`
+}
+
+// endAtNotReached ends the trip with the first day the truck does not get
+// through: no night after it, no days after it, and totals of the days before.
+// The app has words for a trip cut short by failed_day.
+func endAtNotReached(resp *tripPlanMultidayResponse, asked int) {
+	k := slices.IndexFunc(resp.Days, func(d tripPlanMultidayDay) bool { return d.notReached() })
+	if k < 0 {
+		return
+	}
+	resp.Days = resp.Days[:k+1]
+	last := &resp.Days[k]
+	last.Overnight, last.OvernightBackup, last.Costs = nil, nil, nil
+	resp.Total = tripmultiday.Totals{}
+	for _, d := range resp.Days[:k] {
+		if d.Plan == nil || len(d.Plan.Routes) == 0 {
+			continue
+		}
+		rt := d.Plan.Routes[0]
+		resp.Total.DistanceMeters += rt.TotalDriveDistanceMeters
+		resp.Total.DriveDurationSec += rt.TotalDriveDurationSec
+		resp.Total.ChargingDurationSec += rt.TotalChargingDurationSec
+	}
+	resp.FailedDay, resp.Error, resp.ErrorClass, resp.ErrorReason = 0, "", "", ""
+	if k+1 < asked {
+		resp.FailedDay = last.Index + 1
+		resp.Error = fmt.Sprintf("Day %d doesn't get there, so the days after it are left out.", last.Index)
+	}
+}
+
+func (d tripPlanMultidayDay) notReached() bool {
+	return d.Plan != nil && len(d.Plan.Routes) > 0 && d.Plan.Routes[0].NotReached()
+}
+
+// MarshalJSON writes no arrival for a day the truck does not get through.
+func (d tripPlanMultidayDay) MarshalJSON() ([]byte, error) {
+	type plain tripPlanMultidayDay
+	if !d.notReached() {
+		return json.Marshal(plain(d))
+	}
+	return json.Marshal(struct {
+		plain
+		ArriveAt   *time.Time `json:"arrive_at"`
+		ArrivalSoC *float64   `json:"arrival_soc"`
+	}{plain: plain(d)})
 }
 
 // handleTripPlanMultiday wraps the tripmultiday orchestrator.
@@ -453,12 +499,14 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			day := &resp.Days[i]
 			if adj := adjFor[i]; adj != nil {
 				day.Day.Plan = correctedPlan(day.Day.Plan, adj)
+				day.Costs = enr.price(day.Day.Plan, day.Costs)
 				if rt := day.Day.Plan.Routes; len(rt) > 0 && rt[0].DestinationReached {
 					day.Day.ArrivalSoC = rt[0].ArrivalSoC
 				}
 			}
 		}
-		if out.FailedDay > 0 {
+		endAtNotReached(&resp, len(req.Days))
+		if out.FailedDay > 0 && !slices.ContainsFunc(resp.Days, func(d tripPlanMultidayDay) bool { return d.notReached() }) {
 			resp.FailedDay, resp.Error = out.FailedDay, out.Error
 			if out.FailedErr != nil {
 				_, body := upstreamErrorBody(out.FailedErr)

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/apohor/rivolt/internal/rivian"
+	"github.com/apohor/rivolt/internal/tripadvice"
 )
 
 // A leg driven after a charge is corrected from what the truck left the charger with, not from what it arrived there with. All figures made up.
@@ -93,5 +94,15 @@ func TestPlannedWaypoint_NotReachedHasNoFigures(t *testing.T) {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("%s not in %s", want, b)
 		}
+	}
+}
+
+// The served plan is priced, not the planner's; a route not got through has no price. All figures made up.
+func TestPrice_ServedPlan(t *testing.T) {
+	e := &planEnricher{}
+	plan := &rivian.TripPlan{Routes: []rivian.TripRoute{{Waypoints: []rivian.PlannedWaypoint{{NotReached: true}}}}}
+	got := e.price(plan, []tripadvice.CostEstimate{{Currency: "USD", DCFCSpendLow: 20, PricedStops: 1}})
+	if got[0].Currency != "USD" || got[0].PricedStops != 0 || got[0].DCFCSpendLow != 0 {
+		t.Errorf("price = %+v", got[0])
 	}
 }

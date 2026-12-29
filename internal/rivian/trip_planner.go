@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -185,6 +186,28 @@ type PlannedWaypoint struct {
 	PlannedArrivalSoC float64 `json:"PlannedArrivalSoC,omitempty"`
 	ChargeLonger      string  `json:"ChargeLonger,omitempty"`
 	NotReached        bool    `json:"NotReached,omitempty"`
+}
+
+// NotReached reports whether the served route holds a place the truck does not
+// get to.
+func (r TripRoute) NotReached() bool {
+	return slices.ContainsFunc(r.Waypoints, func(w PlannedWaypoint) bool { return w.NotReached })
+}
+
+// MarshalJSON writes no arrival charge or times for such a route, for the same
+// reason as PlannedWaypoint's.
+func (r TripRoute) MarshalJSON() ([]byte, error) {
+	type plain TripRoute
+	if !r.NotReached() {
+		return json.Marshal(plain(r))
+	}
+	return json.Marshal(struct {
+		plain
+		ArrivalSoC               *float64
+		TotalTripDurationSec     *int
+		TotalDriveDurationSec    *int
+		TotalChargingDurationSec *int
+	}{plain: plain(r)})
 }
 
 // MarshalJSON writes no charge figures for a place the truck does not get to:

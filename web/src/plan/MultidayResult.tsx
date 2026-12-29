@@ -127,6 +127,8 @@ export function MultidayResult({
   dayAction?: (day: TripPlanMultidayDay) => React.ReactNode;
 }) {
   const { distanceUnit } = usePreferences();
+  // A trip with a day the truck does not get through has no totals, and the server leaves out what follows that day.
+  const short = response.days.some((d) => d.plan.Routes?.[0] && notReached(d.plan.Routes[0]));
   const totalHrs = response.total.drive_duration_sec / 3600;
   const chargeMin = Math.round(response.total.charging_duration_sec / 60);
   const failed = response.failed_day;
@@ -140,10 +142,10 @@ export function MultidayResult({
     <Card title={title}>
       <ProNote className="mb-3">Multi-day plans with overnights are part of Pro</ProNote>
       <dl className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="Days" value={String(response.days.length)} />
-        <Stat label="Total distance" value={wholeDistance(response.total.distance_meters, distanceUnit)} />
-        <Stat label="Drive time" value={`${totalHrs.toFixed(1)} h`} />
-        <Stat label="Charging" value={`${chargeMin} min`} />
+        <Stat label="Days" value={short ? "—" : String(response.days.length)} />
+        <Stat label="Total distance" value={short ? "—" : wholeDistance(response.total.distance_meters, distanceUnit)} />
+        <Stat label="Drive time" value={short ? "—" : `${totalHrs.toFixed(1)} h`} />
+        <Stat label="Charging" value={short ? "—" : `${chargeMin} min`} />
       </dl>
       {replan && (
         <p data-replan-note className="mb-3 rounded-md border border-emerald-900/50 bg-emerald-950/20 px-3 py-2 text-sm text-neutral-200">
@@ -166,7 +168,7 @@ export function MultidayResult({
           <p className="mt-1 text-xs text-neutral-400">Simulated plan. {SIMULATED_NOTE}</p>
         </div>
       )}
-      {failed ? (
+      {failed && !short ? (
         <div role="alert" className="mb-3 rounded-md border border-amber-700/50 bg-amber-950/30 p-3 text-sm text-amber-200">
           <div className="font-semibold">
             {failed > 1 ? `Planned through day ${failed - 1}.` : `Day ${failed} couldn't be planned.`}
@@ -179,14 +181,6 @@ export function MultidayResult({
       <div className="space-y-3">
         {response.days.map((d, i) => {
           const r = d.plan.Routes?.[0];
-          // A day after one the truck does not get through is not shown as if the trip went on.
-          const stoppedOn = response.days.slice(0, i).find((e) => e.plan.Routes?.[0] && notReached(e.plan.Routes[0]));
-          if (stoppedOn)
-            return (
-              <p key={d.index} data-day-not-reached className="rounded-lg border border-neutral-800 p-3 text-sm text-neutral-400">
-                Day {d.index}: not reached. Fix day {stoppedOn.index} first.
-              </p>
-            );
           // Per-day origin label = previous day's overnight name, or
           // the trip origin on Day 1. Destination label = this day's
           // overnight name, or the trip destination on the last day.
@@ -229,7 +223,7 @@ export function MultidayResult({
                   </div>
                   <div className="mt-0.5 text-xs text-neutral-400">
                     {d.depart_at ? `Depart ${times.depart} at ${d.departure_soc.toFixed(0)}%` : `Start at ${d.departure_soc.toFixed(0)}%`}
-                    {r && ` · ${wholeDistance(r.TotalDriveDistanceMeters, distanceUnit)} · ${hrs.toFixed(1)} h driving · ${stops} charging stop${stops === 1 ? "" : "s"}`}
+                    {r && ` · ${wholeDistance(r.TotalDriveDistanceMeters, distanceUnit)} ${notReached(r) ? "" : ` · ${hrs.toFixed(1)} h driving`} · ${stops} charging stop${stops === 1 ? "" : "s"}`}
                     {d.arrive_at && ` · ${arriveWords(d, response.days[i - 1]).replace(/^A/, "a")}`}
                   </div>
                 </div>
@@ -256,7 +250,7 @@ export function MultidayResult({
                     )}
                   </div>
                 )}
-                {r && stops === 0 && (
+                {r && stops === 0 && !notReached(r) && (
                   <p className="mb-2 text-xs text-neutral-400">
                     No charging stop needed on this day; you arrive with about {d.arrival_soc.toFixed(0)}%.
                   </p>
@@ -292,8 +286,8 @@ export function MultidayResult({
                 )}
                 {r && dayAction?.(d)}
               </div>
-              {r && !d.overnight && <OvernightSuggestions route={r} day={d.index} onUse={onAddOvernight} needsAdapter={needsAdapter} hasAdapter={hasAdapter} />}
-              {!(r && notReached(r)) && <OvernightRow day={d} before={response.days[i - 1]} stay={d.overnight?.name ? stays?.[d.overnight.name] : undefined} needsAdapter={needsAdapter} failedFor={response.days[i + 1] ? backupStart(d, response.days[i + 1])?.name : undefined} />}
+              {r && !d.overnight && !notReached(r) && <OvernightSuggestions route={r} day={d.index} onUse={onAddOvernight} needsAdapter={needsAdapter} hasAdapter={hasAdapter} />}
+              <OvernightRow day={d} before={response.days[i - 1]} stay={d.overnight?.name ? stays?.[d.overnight.name] : undefined} needsAdapter={needsAdapter} failedFor={response.days[i + 1] ? backupStart(d, response.days[i + 1])?.name : undefined} />
             </div>
           );
         })}

@@ -571,7 +571,7 @@ export function RouteCard({
           label="Charging"
           value={
             charging.length > 0
-              ? `${charging.length} stop${charging.length === 1 ? "" : "s"} · ${totalChargeMin} min`
+              ? `${charging.length} stop${charging.length === 1 ? "" : "s"}${notReached(route) ? "" : ` · ${totalChargeMin} min`}`
               : "0 stops"
           }
         />

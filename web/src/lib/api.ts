@@ -3537,6 +3537,7 @@ export type SharedTripStop = {
   depart_soc: number;
   charge_s?: number;
   max_kw?: number;
+  not_reached?: boolean;
 };
 
 export type SharedTrip = {
@@ -3545,7 +3546,7 @@ export type SharedTrip = {
   planned_at: string;
   tz?: string;
   start_soc: number;
-  totals: { distance_m: number; drive_s: number; charge_s: number; arrival_soc: number };
+  totals: { distance_m: number; drive_s: number; charge_s: number; arrival_soc: number; not_reached?: boolean };
   start: { label: string; lat: number; lon: number };
   end: { label: string; lat: number; lon: number };
   stops: SharedTripStop[];

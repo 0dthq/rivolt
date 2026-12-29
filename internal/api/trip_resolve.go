@@ -235,6 +235,9 @@ func (e *planEnricher) enrich(ctx context.Context, plan *rivian.TripPlan, starti
 	return adj, costs
 }
 
+// alternativesWeatherBudget is what correcting the alternative routes may add.
+const alternativesWeatherBudget = 3 * time.Second
+
 // planError is the one error shape of the trip-plan endpoints: JSON
 // {"error": "..."} with the status, whatever went wrong (a bad request, an
 // unknown route, an unreachable planner), never text/plain.
@@ -289,13 +292,17 @@ func ownsVehicle(ctx context.Context, mon *rivian.StateMonitor, pool *sql.DB, ui
 	return false
 }
 
-// serve is correctedPlan for every route of the plan: the first with the
-// adjustment already made for it, each alternative with its own.
-func (e *planEnricher) serve(ctx context.Context, plan *rivian.TripPlan, first *tripWeatherAdjustmentDTO, startingSoC float64, target *float64) *rivian.TripPlan {
+// serve is correctedPlan for every route of the plan (the first with the
+// adjustment already made for it, each alternative with its own), and the
+// costs of what is served. costs are those of the planner's plan.
+func (e *planEnricher) serve(ctx context.Context, plan *rivian.TripPlan, first *tripWeatherAdjustmentDTO, costs []tripadvice.CostEstimate, startingSoC float64, target *float64) (*rivian.TripPlan, []tripadvice.CostEstimate) {
 	if plan == nil || first == nil {
-		return plan
+		return plan, costs
 	}
 	out := correctedPlan(plan, first)
+	// One deadline for all the alternatives' weather, not one each.
+	ctx, cancel := context.WithTimeout(ctx, alternativesWeatherBudget)
+	defer cancel()
 	for i := 1; i < len(plan.Routes); i++ {
 		one := *plan
 		one.Routes = plan.Routes[i : i+1]
@@ -307,6 +314,23 @@ func (e *planEnricher) serve(ctx context.Context, plan *rivian.TripPlan, first *
 		served.Routes = slices.Clone(out.Routes)
 		served.Routes[i] = correctedPlan(&one, adj).Routes[0]
 		out = &served
+	}
+	return out, e.price(out, costs)
+}
+
+// price is the cost of each served route: a charge from a lower arrival takes
+// more energy. A route the truck does not get through has no price.
+func (e *planEnricher) price(plan *rivian.TripPlan, costs []tripadvice.CostEstimate) []tripadvice.CostEstimate {
+	if len(costs) != len(plan.Routes) {
+		return costs
+	}
+	out := make([]tripadvice.CostEstimate, len(costs))
+	for i := range plan.Routes {
+		if plan.Routes[i].NotReached() {
+			out[i] = tripadvice.CostEstimate{Currency: costs[i].Currency}
+			continue
+		}
+		out[i] = tripadvice.EstimateRoute(&plan.Routes[i], e.costs)
 	}
 	return out
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +32,8 @@ type Totals struct {
 	DriveS     int     `json:"drive_s"`
 	ChargeS    int     `json:"charge_s"`
 	ArrivalSoC float64 `json:"arrival_soc"`
+	// NotReached: the plan does not get to its destination; no arrival or times.
+	NotReached bool `json:"not_reached,omitempty"`
 }
 
 // Area is a place shown only as a region: coordinates rounded to areaStepDeg.
@@ -52,6 +55,8 @@ type Stop struct {
 	DepartSoC float64 `json:"depart_soc"`
 	ChargeS   int     `json:"charge_s,omitempty"`
 	MaxKW     float64 `json:"max_kw,omitempty"`
+	// NotReached: the plan does not get to this stop; no charge figures.
+	NotReached bool `json:"not_reached,omitempty"`
 }
 
 type RouteOut struct {
@@ -135,6 +140,7 @@ type planWaypoint struct {
 	ArrivalTimeUTC    string
 	DepartureTimeUTC  string
 	Source            string
+	NotReached        bool
 	// DistanceFromOriginMeters is read by the receipt only, never by the snapshot.
 	DistanceFromOriginMeters float64
 }
@@ -212,6 +218,7 @@ func Build(in Input) (*Snapshot, error) {
 			DriveS:     rt.TotalDriveDurationSec,
 			ChargeS:    rt.TotalChargingDurationSec,
 			ArrivalSoC: rt.ArrivalSoC,
+			NotReached: slices.ContainsFunc(rt.Waypoints, func(w planWaypoint) bool { return w.NotReached }),
 		},
 		Start: Area{"Start area", roundArea(startLat), roundArea(startLon)},
 		End:   Area{"Destination area", roundArea(endLat), roundArea(endLon)},
@@ -230,7 +237,7 @@ func Build(in Input) (*Snapshot, error) {
 			Lat: w.Latitude, Lon: w.Longitude,
 			ArriveAt: w.ArrivalTimeUTC, DepartAt: w.DepartureTimeUTC,
 			ArriveSoC: w.ArrivalSoC, DepartSoC: w.DepartureSoC,
-			ChargeS: w.ChargeDurationSec, MaxKW: w.MaxPowerKW,
+			ChargeS: w.ChargeDurationSec, MaxKW: w.MaxPowerKW, NotReached: w.NotReached,
 		}
 		if private[i] || inAny(circles, w.Latitude, w.Longitude) {
 			// A generic stop at a rounded point: no name, no exact position.
