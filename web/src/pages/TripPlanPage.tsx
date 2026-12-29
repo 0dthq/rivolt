@@ -129,6 +129,35 @@ export default function TripPlanPage() {
       stop();
     };
   }, [resultKey, planTab, v2]);
+  // A turned phone: the browser keeps the scroll position, but the map's place on the page has moved. A page that rested on the map rests on it again;
+  // one scrolled elsewhere is left alone.
+  useEffect(() => {
+    let width = window.innerWidth;
+    let resting = false;
+    let t = 0;
+    const onScroll = () => {
+      if (t || window.innerWidth !== width) return; // the browser's own move on the turn
+      const top = restScroll(v2);
+      resting = top !== null && Math.abs(window.scrollY - top) <= 2;
+    };
+    const onResize = () => {
+      if (window.innerWidth === width) return;
+      width = window.innerWidth;
+      if (!resting || width >= 1024) return;
+      window.clearTimeout(t);
+      t = window.setTimeout(() => {
+        t = 0;
+        window.scrollTo({ top: restScroll(v2) ?? window.scrollY, behavior: "auto" });
+      }, 150);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [v2]);
   // The form's pieces, laid out by the map-first route bar (RouteBar).
   const departureEl = <DeparturePicker value={departureAt} onChange={setDepartureAt} />;
   const targetSocEl = (

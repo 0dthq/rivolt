@@ -442,3 +442,56 @@ for (const keys of [[], ["plan_forecast_map"], ["plan_v2"]]) {
     await ctx.close();
   });
 }
+
+// How far the sheet's top is below the credits button, the trip card and the lowest pin.
+const aboveSheet = (page: Page) => page.evaluate(() => {
+  const sheet = document.querySelector("[data-plan-sheet]")!.getBoundingClientRect().top;
+  const low = (q: string) => Math.max(...Array.from(document.querySelectorAll(`[data-trip-map] ${q}`)).map((e) => e.getBoundingClientRect().bottom));
+  return Math.round(sheet - Math.max(...[".maplibregl-ctrl-attrib-button", ".rivolt-trip-card", ".maplibregl-marker"].map(low)));
+});
+
+test("@webkit phone: the sheet raised while Edit is open, then Done, leaves the route, the card and the credits above the sheet", async ({ browser }) => {
+  await tapPhone(browser, { width: 393, height: 659 }, ["plan_v2"], async (page) => {
+    const before = await framed(page), rest = await page.evaluate(() => scrollY);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator("[data-plan-edit]").click();
+    await expect(page.locator('[data-plan-sheet][data-snap="min"]')).toHaveCount(1);
+    await page.locator("[data-plan-sheet] button").first().press("ArrowUp");
+    await expect(page.locator('[data-plan-sheet][data-snap="peek"]')).toHaveCount(1);
+    await page.waitForTimeout(600);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator("[data-plan-edit]").click();
+    await page.waitForTimeout(600);
+    await page.evaluate((y) => window.scrollTo(0, y), rest);
+    await expect.poll(() => framed(page)).toBe(before);
+    expect(await aboveSheet(page)).toBeGreaterThanOrEqual(0);
+  });
+});
+
+for (const keys of [[], ["plan_v2"]]) {
+  test(`@webkit phone: a plan made in landscape, turned to portrait, has its card and credits above the sheet · ${keys[0] ?? "no key"}`, async ({ browser }) => {
+    await tapPhone(browser, { width: 734, height: 343 }, keys, async (page) => {
+      await page.setViewportSize({ width: 393, height: 659 });
+      await page.waitForTimeout(1000);
+      expect(await aboveSheet(page)).toBeGreaterThanOrEqual(0);
+    });
+  });
+}
+
+test("@webkit phone: a turned phone rests on the map again, also when turned back at once, and a page scrolled elsewhere stays there", async ({ browser }) => {
+  const up = { width: 393, height: 852 }, flat = { width: 852, height: 393 };
+  await tapPhone(browser, up, ["plan_v2"], async (page) => {
+    const y = () => page.evaluate(() => Math.round(scrollY));
+    const rest = await y();
+    await page.setViewportSize(flat);
+    await page.waitForTimeout(50);
+    await page.setViewportSize(up);
+    await page.waitForTimeout(800);
+    expect(await y()).toBe(rest);
+    await page.evaluate(() => window.scrollTo(0, 300));
+    await page.waitForTimeout(300);
+    await page.setViewportSize({ width: 375, height: 852 });
+    await page.waitForTimeout(800);
+    expect(await y()).toBe(300);
+  });
+});

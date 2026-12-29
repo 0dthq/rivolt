@@ -148,6 +148,7 @@ export function TripRouteMap({
   destPlace,
   legWeather,
   sheetSnap,
+  editing = false,
   cursorShare = null,
   onCursorShare,
 }: {
@@ -185,6 +186,8 @@ export function TripRouteMap({
   legWeather?: (LegWeatherInfo | null)[];
   // The phone's bottom sheet height (peek, half, full): once it settles, the map's fit and its credits follow the sheet's edge.
   sheetSnap?: "min" | "peek" | "half" | "full";
+  // The planner's form is open above the map (Edit): it moves the place where the page rests, so the fit follows its opening and closing too.
+  editing?: boolean;
   // The elevation chart's cursor, as a share (0 to 1) of the way along the route: drawn as a dot on the line. A tap on the line reports its share.
   cursorShare?: number | null;
   onCursorShare?: (share: number) => void;
@@ -468,7 +471,7 @@ export function TripRouteMap({
       if (!off) followSheetRef.current?.(sheetSnap);
     }, 260);
     return () => { off = true; window.clearTimeout(t); };
-  }, [sheetSnap, turns]);
+  }, [sheetSnap, turns, editing]);
   // The radar strip says light, moderate and heavy on one line; where that does not fit, "moderate" goes (data-short, CSS), never a wrap. Measured
   // with it in, every time, so a wider window brings it back.
   const stripRef = useRef<HTMLSpanElement | null>(null);
