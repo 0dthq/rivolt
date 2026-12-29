@@ -58,6 +58,7 @@ for (const [at, width] of [["phone", 393], ["desktop", 1280]] as const) {
     await page.getByRole("button", { name: "+ add via stop" }).click();
     await page.getByPlaceholder("Search city or place…").fill("Rapid");
     await page.getByRole("button", { name: /Rapid City/ }).click();
+    await chips(page, "To").first().click();
     await expect(page.locator("[data-plan-needs-stop]")).toHaveCount(0);
     await page.getByRole("button", { name: "Plan trip" }).click();
     await expect.poll(() => bodies.length).toBe(1);

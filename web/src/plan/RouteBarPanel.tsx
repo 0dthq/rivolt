@@ -65,6 +65,8 @@ export function RouteBar({
     limit == null ? null : { key: "limit", label: `Charge limit ${limit}%`, value: limit },
     now == null && limit == null ? null : { key: "full", label: "100%", value: 100 },
   ].filter((c) => c != null);
+  // "Now" while leaving now is what the plan takes by itself, so it types nothing and goes on following the truck.
+  const pick = (c: { key: string; value: number }) => soc.onChange(c.key === "now" && soc.auto && !soc.auto.line ? "" : String(c.value));
   // One button at a time, also when two stand for the same charge.
   const pressed = typed == null ? soc.auto?.is || undefined : choices.find((c) => c.value === typed)?.key;
   // No truck: there is no live charge to fall back on (and the server needs a charge to plan), so the slider says to set one, with no "Use live".
@@ -94,7 +96,7 @@ export function RouteBar({
         {choices.length > 0 && (
           <div data-plan-soc-choices role="group" aria-label="Charge at start" className="mb-1 mt-1.5 flex flex-wrap gap-1.5">
             {choices.map((c) => (
-              <button key={c.key} type="button" data-plan-chip aria-pressed={pressed === c.key} onClick={() => soc.onChange(String(c.value))}>
+              <button key={c.key} type="button" data-plan-chip aria-pressed={pressed === c.key} onClick={() => pick(c)}>
                 {c.label}
               </button>
             ))}

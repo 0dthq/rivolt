@@ -27,4 +27,8 @@ describe("usualHomeKw", () => {
     expect(usualHomeKw([c(7), c(11), c(10), c(150, "away"), c(2, "home", 0.5)])).toBe(10);
     expect(usualHomeKw([c(150, "away")])).toBeNull();
   });
+  it("is of the planning truck's charges, not another truck's", () => {
+    const of = (VehicleID: string, AvgPowerKW: number) => ({ VehicleID, AvgPowerKW, place_auto: "home", EnergyAddedKWh: 20 }) as never;
+    expect(usualHomeKw([of("mine", 7), of("other", 11), of("other", 11)], "mine")).toBe(7);
+  });
 });

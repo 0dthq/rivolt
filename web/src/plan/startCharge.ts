@@ -31,9 +31,9 @@ export function assumedStart(o: {
 }
 
 /** The power the truck usually charges at at home: the middle one of its own home charges. Null with none. */
-export function usualHomeKw(charges: Charge[]): number | null {
+export function usualHomeKw(charges: Charge[], vehicleId?: string): number | null {
   const kw = charges
-    .filter((c) => (c.PlaceOverride || c.place_auto) === "home" && c.EnergyAddedKWh > 1 && c.AvgPowerKW > 0)
+    .filter((c) => (!vehicleId || c.VehicleID === vehicleId) && (c.PlaceOverride || c.place_auto) === "home" && c.EnergyAddedKWh > 1 && c.AvgPowerKW > 0)
     .map((c) => c.AvgPowerKW)
     .sort((a, b) => a - b);
   return kw.length ? kw[Math.floor(kw.length / 2)] : null;

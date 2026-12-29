@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { stubApi } from "./stub";
+import { DEMO_PLAN, stubApi } from "./stub";
 
 const j = (b: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(b) });
 const HOME = { latitude: 44.37, longitude: -100.35 };
@@ -10,7 +10,15 @@ test("leaving tomorrow from home starts at the truck's charge limit and says so"
   await page.route("**/api/vehicles/owned", (r) => r.fulfill(j({ vehicles: [{ rivian_vehicle_id: "veh-sample", name: "Sample R1S", vin: "SAMPLE0000000001", display_name: "Sample R1S", model: "R1S", pack_kwh: 135 }] })));
   await page.route("**/api/state/*", (r) => r.fulfill(j({ vehicle_id: "veh-sample", at: new Date().toISOString(), battery_level_pct: 52, charge_target_pct: 80, latitude: HOME.latitude, longitude: HOME.longitude })));
   await page.route("**/api/trips/start/*", (r) => r.fulfill(j({ position: { lat: HOME.latitude, lon: HOME.longitude, soc: 52, at: new Date().toISOString() } })));
-  await page.route("**/api/charges?*", (r) => r.fulfill(j([1, 2, 3].map(() => ({ PlaceOverride: "", place_auto: "home", EnergyAddedKWh: 40, AvgPowerKW: 10.5, MaxPowerKW: 11 })))));
+  await page.route("**/api/charges?*", (r) => r.fulfill(j([1, 2, 3].map(() => ({ VehicleID: "veh-sample", PlaceOverride: "", place_auto: "home", EnergyAddedKWh: 40, AvgPowerKW: 10.5, MaxPowerKW: 11 })))));
+  await page.route("**/api/settings/planner/favorites", (r) => r.fulfill(j([{ label: "Cabin", latitude: 44.08, longitude: -103.23 }])));
+  await page.route("**/api/trips/plan", (r) => r.fulfill(j(DEMO_PLAN)));
+  const saved: { inputs?: { starting_soc?: string } }[] = [];
+  await page.route("**/api/trips/saved", (r) => {
+    if (r.request().method() !== "POST") return r.fulfill(j([]));
+    saved.push(r.request().postDataJSON());
+    return r.fulfill(j({ id: "trip-sample", name: "Sample", inputs: {} }));
+  });
   await page.goto("/trips/plan");
 
   const now = page.getByRole("button", { name: "Now 52%" });
@@ -27,8 +35,22 @@ test("leaving tomorrow from home starts at the truck's charge limit and says so"
   await expect(hour).toHaveAttribute("aria-pressed", "true");
   await expect(tomorrow).toHaveAttribute("aria-pressed", "false");
 
-  // Picking "Now" by hand stays through a change of date.
-  await now.click();
+  // The line over the result and the saved trip have the charge the plan was made with.
   await tomorrow.click();
+  await page.locator('[data-plan-field][data-heading="To"] [data-plan-chip]').filter({ hasText: "Cabin" }).click();
+  await page.getByRole("button", { name: "Plan trip" }).click();
+  await expect(page.getByText(/80% charge(?! now)/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Save trip" }).first().click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => saved.length).toBe(1);
+  expect(saved[0].inputs?.starting_soc).toBe("80");
+
+  await page.goto("/trips/plan");
+  await expect(now).toHaveAttribute("aria-pressed", "true");
+
+  // "Now" picked by hand stays through a change of date.
+  await tomorrow.click();
+  await now.click();
+  await page.getByRole("button", { name: "+1h" }).click();
   await expect(now).toHaveAttribute("aria-pressed", "true");
 });
