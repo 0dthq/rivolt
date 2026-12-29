@@ -269,6 +269,8 @@ export default function NowHeroV2({
     );
     const rule = "border-t border-neutral-800 pt-3";
     const left = "min-w-0 min-[900px]:col-start-1";
+    // Parked with no graph to draw, the map takes the graph's side on a wide screen, so the card keeps its height.
+    const mapBeside = !graph && !charging && !driving ? "min-[900px]:col-start-2! min-[900px]:row-span-6 min-[900px]:row-start-1 min-[900px]:border-t-0 min-[900px]:pt-0" : "";
     return (
       <div
         data-now-v2="true"
@@ -292,7 +294,7 @@ export default function NowHeroV2({
               <p className="ui-label">{answer.label}</p>
               <p data-testid="now-answer-big" className="whitespace-nowrap text-[2.75rem] font-semibold leading-[1.1] tabular-nums text-neutral-100 max-[359px]:text-[2rem]">
                 {big}
-                {unit && <span className="ml-1 text-lg font-normal text-neutral-400">{unit}</span>}
+                {unit && <>{" "}<span className="text-lg font-normal text-neutral-400">{unit}</span></>}
               </p>
               <p data-testid="now-answer-sub" className={`min-h-5 text-sm [overflow-wrap:anywhere] ${answer.subQuiet ? "text-neutral-400" : "text-neutral-200"}`}>
                 {answer.sub}
@@ -335,7 +337,7 @@ export default function NowHeroV2({
             </div>
           ) : (
             <>
-              {stateSlot && <div className={`${left} ${rule} empty:hidden`}>{stateSlot}</div>}
+              {stateSlot && <div className={`${left} ${rule} empty:hidden ${mapBeside}`}>{stateSlot}</div>}
               {(condBlock || info) && (
                 <div className={`${left} ${rule} space-y-2`}>
                   {condBlock}

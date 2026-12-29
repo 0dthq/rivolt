@@ -45,7 +45,7 @@ const nowViews: View[] = (["parked", "charging", "driving", "asleep", "offline"]
   opts: { scenario: s },
   text: {
     parked: ["Parked"],
-    charging: [/Charging to 80%/],
+    charging: [/Reaches 80% at/],
     driving: ["Driving"],
     asleep: ["Asleep"],
     offline: ["Offline"],

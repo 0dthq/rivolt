@@ -70,8 +70,8 @@ test("the header is the loss since the truck was parked, and says when @webkit",
   await open(page, "overnight");
   const { head, delta, sinceParked } = await headerDelta(page, "overnight");
   expect(delta).toBeCloseTo(sinceParked, 0);
-  const chip = (await page.getByTestId("now-pill").textContent())!.match(/since (\d+:\d+ [AP]M)/)![1];
-  expect(head).toContain(`since ${chip}`);
+  await expect(page.getByTestId("now-pill")).toContainText(/since \d+:\d+ [AP]M/);
+  expect(head).toContain("since parked");
 });
 
 test("a drive in the window does not count toward the header, the rate or the projection @webkit", async ({ page }) => {
@@ -232,10 +232,11 @@ test("a truck that never slept has no sleep spans, no wake-up dots and a faster 
   await expect(page.getByTestId("now-parked-tile-wakes")).toHaveCount(0);
 });
 
-test("parked a few minutes (no readings yet) leaves the card as it was @webkit", async ({ page }) => {
+test("parked a few minutes (no readings yet) has the range, the map and no graph @webkit", async ({ page }) => {
   await open(page, "minutes");
+  await expect(page.getByTestId("now-answer")).toContainText("Range");
+  await expect(page.getByTestId("now-slot-map")).toBeVisible();
   await expect(page.getByTestId("now-parked-graph")).toHaveCount(0);
-  await expect(page.locator("[data-now-soft]")).toHaveCount(0);
 });
 
 test("an older server without the endpoint leaves the card as it was @webkit", async ({ page }) => {
@@ -254,7 +255,7 @@ test("the hero wraps at 320 px and 200% text: the chip's words and the range lab
   const clipped = await page.evaluate(() => {
     const card = document.querySelector("[data-now-v2]")!.getBoundingClientRect();
     const chip = document.querySelector("[data-now-chip]")!;
-    const range = [...document.querySelectorAll("[data-now-v2] span")].find((e) => e.textContent === "range")!;
+    const range = document.querySelector('[data-testid="now-answer-big"]')!;
     const inside = (e: Element) => e.getBoundingClientRect().right <= card.right + 0.5;
     const cut = [...chip.querySelectorAll("span")].some((e) => e.scrollWidth > e.clientWidth + 1);
     return { chipCut: cut, chipIn: inside(chip), rangeIn: inside(range), chipText: chip.textContent };
@@ -340,8 +341,9 @@ for (const width of [320, 393, 1440]) {
     await expect(row).toBeVisible();
     await expect(row).not.toContainText("Next 3 h");
     await expect(page.locator("[data-now-v2]")).not.toContainText(/next 3 h/i);
-    const items = row.locator("> div");
-    expect(await items.count()).toBeGreaterThanOrEqual(2);
+    // Outside shares the place's row; the cabin and the wind share the one under it.
+    const items = row.locator('[data-testid="now-cond-cabin"], [data-testid="now-cond-wind"]');
+    expect(await items.count()).toBe(2);
     // The card settles as the weather and the cabin arrive: wait for the row, then check it.
     await expect
       .poll(async () => new Set(await items.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)))).size)
@@ -358,6 +360,8 @@ test("back on Now with the next answer held: the graph is there at once, not the
   await page.getByRole("link", { name: "Truck", exact: true }).first().click();
   await expect(page.getByTestId("now-parked-graph")).toHaveCount(0);
   await page.route(/\/parked-series/, () => {});
+  // The e2e clock is fixed: move it on, so the saved answer is older than this visit.
+  await page.clock.setFixedTime(e2eNow() + 40_000);
   await page.getByRole("link", { name: "Now", exact: true }).first().click();
   await expect(page.getByTestId("now-pill")).toBeVisible();
   // Past the chip's 3 s wait, when the old card came back with the map.

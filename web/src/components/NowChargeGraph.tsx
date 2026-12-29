@@ -50,13 +50,13 @@ function Measure({ value, unit, note, pts, minSpan, color, big, testid, label, e
   const end = line[line.length - 1];
   return (
     <div data-testid={testid} role="group" aria-label={label} className="flex min-w-0 items-center gap-3">
-      <div className="w-[8.75rem] shrink-0">
+      <div className="w-[8.75rem] max-w-full shrink-0">
         <p data-testid={big ? "now-slot-big" : undefined} className={`whitespace-nowrap font-semibold tabular-nums text-neutral-100 ${big ? "text-[2.75rem] leading-[1.1]" : "text-sm"}`}>
           {value ?? "–"}
           {unit && <span className="ml-1 text-base font-normal text-neutral-400">{unit}</span>}
           {extra}
         </p>
-        <p className="whitespace-nowrap text-xs tabular-nums text-neutral-400">{note}</p>
+        <p className="whitespace-nowrap text-xs tabular-nums text-neutral-400 max-[359px]:whitespace-normal">{note}</p>
       </div>
       <div ref={ref} className={`min-w-0 flex-1 ${big ? "h-10" : "h-7"}`}>
         {end && (

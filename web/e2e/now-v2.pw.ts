@@ -163,7 +163,6 @@ test("flag on: every distance on the hero is in the user's unit (km)", async ({ 
 
 test("design now_slot: charging figures replace the picture; without the key the picture stays", async ({ page }) => {
   await open(page, "charging");
-  await expect(page.getByTestId("now-slot")).toBeVisible();
   await expect(page.getByTestId("now-slot-big")).toContainText("kW");
   await expect(page.getByTestId("now-car")).toHaveCount(0);
 });

@@ -109,7 +109,7 @@ export function DriveWayLine({ progress, startedMs, toGo }: { progress: number; 
           </svg>
         )}
       </div>
-      <div className="flex justify-between gap-3 text-xs tabular-nums">
+      <div className="flex flex-wrap justify-between gap-x-3 text-xs tabular-nums">
         <span className="text-neutral-400">Left {clock(startedMs)}</span>
         {toGo && <span className="text-neutral-300">{toGo}</span>}
       </div>

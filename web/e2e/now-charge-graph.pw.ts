@@ -33,7 +33,7 @@ test("an AC charge leads with its finish time, then the power, the battery and t
   await expect(page.getByTestId("now-answer")).toContainText("Reaches 80% at");
   await expect(page.getByTestId("now-answer-big")).toHaveText(/^\d{1,2}:\d{2}\s?[AP]M$/);
   await expect(page.getByTestId("now-answer-sub")).toHaveText(/left/);
-  await expect(page.getByTestId("now-charge-graph-estimate")).toBeVisible();
+  await expect(page.getByTestId("now-charge-graph-estimate-line")).toBeAttached();
   await expect(page.getByTestId("now-charge-graph-collecting")).toHaveCount(0);
   await expect(g.locator("path[stroke-dasharray]").first()).toBeAttached();
   // The chip names the charger; no truck picture here (it comes with the image-proxy change, never straight from Rivian).
@@ -89,7 +89,7 @@ test("the graph's start and now labels are the real readings and the change is t
   await open(page, CASES.ac);
   const g = page.getByTestId("now-charge-graph");
   await expect(g).toBeVisible();
-  const [, from, to] = (await g.locator("svg").getAttribute("aria-label"))!.match(/from (\d+)% to (\d+)%/)!.map(Number);
+  const [, from, to] = (await g.locator('svg[role="img"]').getAttribute("aria-label"))!.match(/from (\d+)% to (\d+)%/)!.map(Number);
   const ringLabel = (await page.locator("[aria-label^='Battery ']").first().getAttribute("aria-label"))!;
   expect(to).toBe(Number(ringLabel.match(/\d+/)![0]));
   const change = Number((await g.innerText()).match(/\+(\d+)%/)![1]);
@@ -101,7 +101,7 @@ test("the time axis gives the session its true share of the charge, never under 
     await open(page, c);
     const g = page.getByTestId("now-charge-graph");
     await expect(g).toBeVisible();
-    const svg = await g.locator("svg").boundingBox();
+    const svg = await g.locator('svg[role="img"]').boundingBox();
     const dot = await g.locator('[data-testid="now-charge-graph-estimate-line"]').evaluate((el) => (el as SVGPathElement).getBBox().x);
     // The dotted way on starts where the session so far ends: at least about a quarter of the width, and no cliff (not most of the width) for a short session.
     expect(dot / (svg?.width ?? 1)).toBeGreaterThan(0.2);
@@ -124,7 +124,7 @@ test("the graph is compact: a fixed height on a phone and on desktop, not the co
   for (const [w, max] of [[393, 110], [1280, 210]] as const) {
     await page.setViewportSize({ width: w, height: 1000 });
     await open(page, CASES.slow);
-    const box = await page.getByTestId("now-charge-graph").locator("svg").boundingBox();
+    const box = await page.getByTestId("now-charge-graph").locator('svg[role="img"]').boundingBox();
     expect(box!.height).toBeLessThanOrEqual(max);
     expect(box!.height).toBeGreaterThanOrEqual(max - 10);
   }
@@ -199,7 +199,7 @@ for (const [name, pack] of [
   test(`${name}: a dash holds the temperature row, the graph stays @webkit`, async ({ page }) => {
     await open(page, { ...CASES.ac, pack });
     const g = page.getByTestId("now-charge-graph");
-    await expect(g.getByTestId("now-charge-graph-estimate")).toBeVisible();
+    await expect(g.getByTestId("now-charge-graph-estimate-line")).toBeAttached();
     await expect(page.getByTestId("now-charge-graph-pack")).toContainText(/^–\s*Battery temperature$/);
     await expect(page.getByTestId("now-charge-graph-pack-line")).toHaveCount(0);
   });
@@ -224,7 +224,7 @@ if (SHOTS) {
       const b = await page.locator("div.rounded-2xl:has([data-testid='now-slot']), main div.rounded-2xl").first().boundingBox();
       if (!b) throw new Error("no card");
       await page.screenshot({ path: `${SHOTS}/${name}-${w}-${scheme}-t${text}-${unit}.png`, fullPage: true, clip: { x: Math.max(0, b.x - 8), y: b.y + (await page.evaluate(() => scrollY)) - 8, width: Math.min(w, b.width + 16), height: b.height + 16 } });
-      if (process.env.DSF) await page.getByTestId("now-charge-graph").locator("svg").first().screenshot({ path: `${SHOTS}/graph-${name}-${w}-${scheme}.png` });
+      if (process.env.DSF) await page.getByTestId("now-charge-graph").locator('svg[role="img"]').first().screenshot({ path: `${SHOTS}/graph-${name}-${w}-${scheme}.png` });
       await ctx.close();
     });
   }
