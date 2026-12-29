@@ -74,3 +74,15 @@ func TestAccountEmailUnanswered(t *testing.T) {
 		t.Errorf("%d calls, want 2", len(fw.calls))
 	}
 }
+
+// A held answer is asked again after a while.
+func TestAccountEmailExpires(t *testing.T) {
+	body, _ := json.Marshal(accountEmailWire{Email: "new@example.com"})
+	fw := &primeFake{res: forward.Result{Status: http.StatusOK, Body: body}}
+	uid, session := uuid.New(), time.Unix(1_800_000_000, 0)
+	emails := &accountEmails{fw: fw, groupOf: func(context.Context, string) (string, bool, error) { return "g1", true, nil },
+		held: map[uuid.UUID]heldAccountEmail{uid: {session: session, asked: time.Now().Add(-accountEmailFor), email: "old@example.com"}}}
+	if got := emails.of(context.Background(), uid, session); got != "new@example.com" {
+		t.Errorf("email %q", got)
+	}
+}

@@ -659,6 +659,7 @@ func (c *LiveClient) serviceAccount(ctx context.Context, vehicleID string) (serv
 			} `json:"vehicles"`
 		} `json:"currentUser"`
 	}
+	asked := c.Snapshot().UserSessionToken
 	data, err := callService[answer](ctx, c, opServiceAccount, nil)
 	if refusedQuery(ctx, err) {
 		data, err = callServiceDoc[answer](ctx, c, opServiceAccount, serviceAccountPlain, nil)
@@ -671,7 +672,7 @@ func (c *LiveClient) serviceAccount(ctx context.Context, vehicleID string) (serv
 		return a, errServiceEmpty
 	}
 	a.id, a.email = data.CurrentUser.ID, string(data.CurrentUser.Email)
-	c.keepEmail(a.email)
+	c.keepEmail(asked, a.email)
 	var roles []permissiveString
 	for _, v := range data.CurrentUser.Vehicles {
 		if v.ID == vehicleID {
@@ -697,11 +698,11 @@ func refusedQuery(ctx context.Context, err error) bool {
 	return ctx.Err() == nil && errors.As(err, &ue) && !ue.timedOut && ue.Class != ClassRateLimited && ue.Class != ClassOutage && !serviceSessionEnded(err)
 }
 
-// keepEmail fills in the session's email from Rivian's own answer when it has none.
-func (c *LiveClient) keepEmail(email string) {
+// keepEmail fills in the session's email from Rivian's own answer when it has none, and it is still the session that asked.
+func (c *LiveClient) keepEmail(session, email string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.email == "" && c.userSessionToken != "" {
+	if c.email == "" && session != "" && c.userSessionToken == session {
 		c.email = email
 	}
 }

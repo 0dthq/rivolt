@@ -16,8 +16,12 @@ import (
 // connected Rivian account with. The owner of the user's group does: this asks it. The email is held in memory per stored session, so the
 // panel's polling asks once; it is never logged.
 
-// accountEmailRetry is how long an unanswered or empty question waits before it is asked again.
-const accountEmailRetry = time.Minute
+// accountEmailRetry is how long an unanswered or empty question waits before it is asked again, accountEmailFor how long an answer is held: an
+// owner that has not yet taken up a new sign-in answers with the old account.
+const (
+	accountEmailRetry = time.Minute
+	accountEmailFor   = 10 * time.Minute
+)
 
 type accountEmailWire struct {
 	Email string `json:"email"`
@@ -50,7 +54,11 @@ func (a *accountEmails) of(ctx context.Context, uid uuid.UUID, session time.Time
 	a.mu.Lock()
 	h, ok := a.held[uid]
 	a.mu.Unlock()
-	if ok && h.session.Equal(session) && (h.email != "" || time.Since(h.asked) < accountEmailRetry) {
+	keep := accountEmailRetry
+	if h.email != "" {
+		keep = accountEmailFor
+	}
+	if ok && h.session.Equal(session) && time.Since(h.asked) < keep {
 		return h.email
 	}
 	group, ok, err := a.groupOf(ctx, uid.String())
