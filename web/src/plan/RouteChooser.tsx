@@ -1,7 +1,7 @@
 import { formatDuration } from "./format";
 import { type TripCostEstimate, type TripRoute } from "../lib/api";
 import { comparableSpend, fmtRange, someUnpriced, spendView } from "../lib/planCost";
-import { notReached } from "./corrected";
+import { firstLonger, notReached } from "./corrected";
 
 
 // planForTable trims a verbose plan label down to what fits the
@@ -37,9 +37,9 @@ export function RouteChooser({
   const money = (v: number, cur?: string) =>
     new Intl.NumberFormat(undefined, { style: "currency", currency: cur || "USD", maximumFractionDigits: 0 }).format(v);
   // The chip's cost: the range, or nothing when there is no price (the route card says why).
-  const chipSpend = (c: TripCostEstimate | undefined, fmt: (v: number, cur?: string) => string) => {
+  const chipSpend = (c: TripCostEstimate | undefined, longer: boolean, fmt: (v: number, cur?: string) => string) => {
     const v = spendView(c);
-    return v.kind === "range" ? `${fmtRange(v.low, v.high, (x) => fmt(x, c?.currency))}${someUnpriced(v) ? " or more" : ""} · ` : "";
+    return v.kind === "range" ? `${fmtRange(v.low, v.high, (x) => fmt(x, c?.currency))}${someUnpriced(v) || longer ? " or more" : ""} · ` : "";
   };
   return (
     // Each choice is at most as wide as the row, its lines wrapping on a very narrow screen (Safari's aA 300 %): the row scrolls, a card never clips.
@@ -60,7 +60,7 @@ export function RouteChooser({
           >
             <span className="block text-sm font-medium text-neutral-100">{routeLabel(i, routes)}</span>
             <span className="mt-0.5 block tabular-nums text-neutral-400">
-              {chipSpend(c, money)}
+              {chipSpend(c, firstLonger(r) >= 0, money)}
               {notReached(r) ? "Not reached" : formatDuration(r.TotalTripDurationSec)} · {countChargingStops(r)} {countChargingStops(r) === 1 ? "stop" : "stops"}
             </span>
             {diff.length > 0 && <span className="mt-0.5 block text-[11px] text-neutral-500">{diff.slice(0, 2).join(" · ")}</span>}
