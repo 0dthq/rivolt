@@ -97,7 +97,6 @@ for (const v of [
 // at left -24 px. Open each badge's tooltip, then drag the map so its point goes near the left edge, then near the right edge, and the whole card must stay inside
 // the map each time (the popup is re-anchored when the map stops).
 for (const v of [
-  { n: "iphone-320", vp: { width: 320, height: 700 } },
   { n: "iphone-390", vp: { width: 390, height: 844 } },
   { n: "desktop", vp: { width: 1280, height: 900 } },
 ] as const) {

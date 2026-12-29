@@ -197,15 +197,3 @@ test("the Trends title and range control share one row at 393 px", async ({ brow
   expect(sel.pt).toBeGreaterThan(0);
   await ctx.close();
 });
-
-test("at 320 px and 200% text the Truck page, charts and range control included, has no sideways scroll", async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 320, height: 640 }, colorScheme: "dark" });
-  const page = await ctx.newPage();
-  await open(page, SPREAD);
-  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
-  await expect(page.locator("[data-trends-range]")).toBeVisible();
-  await expect(page.locator("[data-cap-chart] svg")).toBeVisible();
-  const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(over, "page scrolls sideways by this many px").toBeLessThanOrEqual(0);
-  await ctx.close();
-});

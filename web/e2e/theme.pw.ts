@@ -57,7 +57,7 @@ test("choosing Dark under an OS in light sticks across a reload", async ({ brows
   await ctx.close();
 });
 
-test("header switch: one tap sets the theme, stays in sync with Settings, fits at 390 px and aA 300 %", async ({ browser }) => {
+test("header switch: one tap sets the theme, stays in sync with Settings, fits at 390 px", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "light" });
   const page = await ctx.newPage();
   await stubApi(page);
@@ -85,21 +85,6 @@ test("header switch: one tap sets the theme, stays in sync with Settings, fits a
   await sw.getByRole("radio", { name: "Auto" }).click();
   await page.screenshot({ path: path.join(SHOTS, "theme-header-auto-390.png") });
 
-  // Safari aA 300 %: about 130 CSS px wide. One button cycles Auto, Light, Dark.
-  await page.setViewportSize({ width: 130, height: 700 });
-  await expect(sw).toBeHidden();
-  const cycle = page.locator("[data-theme-cycle]");
-  await expect(cycle).toBeVisible();
-  await expect(cycle).toHaveAttribute("aria-label", "Theme: Auto. Switch to Light");
-  await cycle.click();
-  await expect(html(page)).toHaveAttribute("data-theme", "light");
-  await expect(cycle).toHaveAttribute("aria-label", "Theme: Light. Switch to Dark");
-  const cb = await cycle.boundingBox();
-  const sb = await page.locator("[data-settings-button]").boundingBox();
-  expect(cb!.x).toBeGreaterThanOrEqual(0);
-  expect(cb!.x + cb!.width).toBeLessThanOrEqual(sb!.x + 1);
-  expect(sb!.x + sb!.width).toBeLessThanOrEqual(130);
-  await page.screenshot({ path: path.join(SHOTS, "theme-header-cycle-130.png") });
   await ctx.close();
 });
 

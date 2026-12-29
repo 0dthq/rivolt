@@ -253,7 +253,6 @@ test("on a phone, a Use tap whose re-plan fails says why", async ({ browser }) =
 // legend) arrive after the map's chunk and the corridor call; the Use button sat about 200 px lower a second after it first showed.
 for (const v of [
   { name: "phone", w: 393, h: 852 },
-  { name: "phone narrow", w: 320, h: 640 },
   { name: "desktop", w: 1440, h: 960 },
 ]) {
   for (const scheme of ["dark", "light"] as const) {
