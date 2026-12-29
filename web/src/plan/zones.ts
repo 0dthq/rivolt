@@ -27,7 +27,7 @@ export function sameClock(ms: number, a: string | undefined, b: string | undefin
   return a === b || reads(ms, knownZone(a)) === reads(ms, knownZone(b));
 }
 
-const clockIn = (zone: string | undefined, named: boolean): Clock => (ms, hour = "2-digit") =>
+const clockIn = (zone: string | undefined, named: boolean): Clock => (ms, hour = "numeric") =>
   new Date(ms).toLocaleTimeString([], {
     hour,
     minute: "2-digit",

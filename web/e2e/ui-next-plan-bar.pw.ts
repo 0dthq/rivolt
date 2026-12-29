@@ -62,7 +62,7 @@ test("route bar options at 390px: stacked, no overlap, labels on one line, no du
   await page.screenshot({ path: path.join(SHOTS, "bar-options-iphone-dark-after.png"), fullPage: true });
   // One starting-SoC control: the slider, no number input beside it.
   await expect(page.locator("[data-plan-bar] input[type='number'][placeholder]")).toHaveCount(0);
-  await expect(page.getByLabel("Starting SoC")).toHaveCount(1);
+  await expect(page.getByLabel("Charge at start")).toHaveCount(1);
   const res = await page.evaluate(() => {
     const body = document.querySelector("[data-plan-more-body]")!;
     const ctrls = [...body.querySelectorAll("input, select, button, [role='radio'], [role='switch']")].filter((e) => (e as HTMLElement).offsetParent);

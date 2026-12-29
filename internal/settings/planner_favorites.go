@@ -36,6 +36,8 @@ type PlannerFavorite struct {
 	Label     string  `json:"label"`
 	Latitude  float64 `json:"latitude"`
 	Longitude float64 `json:"longitude"`
+	// Address is what the place was picked by, so two of the same name can be told apart.
+	Address string `json:"address,omitempty"`
 }
 
 // GetPlannerFavorites returns the user's saved favorites. Returns
@@ -93,6 +95,7 @@ func SetPlannerFavorites(ctx context.Context, s *Store, list []PlannerFavorite) 
 			Label:     label,
 			Latitude:  f.Latitude,
 			Longitude: f.Longitude,
+			Address:   shortAddress(f.Address),
 		})
 		if len(cleaned) >= FavoritesMax {
 			break
@@ -103,4 +106,13 @@ func SetPlannerFavorites(ctx context.Context, s *Store, list []PlannerFavorite) 
 		return fmt.Errorf("planner favorites marshal: %w", err)
 	}
 	return s.Set(ctx, keyPlannerFavorites, string(buf))
+}
+
+// shortAddress trims an address to 200 bytes without splitting a character.
+func shortAddress(a string) string {
+	a = strings.TrimSpace(a)
+	if len(a) > 200 {
+		a = strings.ToValidUTF8(a[:200], "")
+	}
+	return a
 }

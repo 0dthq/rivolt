@@ -49,6 +49,11 @@ function writeStoredID(id: string | null) {
   }
 }
 
+// chosenOwned is the same choice for the list /api/vehicles/owned gives (the planner's): the truck picked on Now, Truck or Money, else the first.
+export function chosenOwned<V extends { rivian_vehicle_id: string }>(list: V[] | undefined, stored: string | null): V | undefined {
+  return list?.find((v) => v.rivian_vehicle_id === stored) ?? list?.[0];
+}
+
 export interface SelectedVehicle {
   // id of the vehicle the UI should act on, or undefined when
   // the user has no vehicles registered.

@@ -1929,7 +1929,7 @@ func New(d Deps) http.Handler {
 			sendTrip := newSendTripAPI(d)
 			sendTripMWs := chi.Middlewares{requireUserFlagMW(sendToTruckOn), requireTripPlannerEnabledMW(d.Flags), plannerProMiddleware(d.Entitlements), ls.user("send-to-truck", 20).Middleware, vehicleScoped, vehicleGate}
 			r.With(sendTripMWs...).Get("/send-to-truck/{vehicleID}", withUser(sendTrip.check))
-			r.With(append(sendTripMWs, maxBodyBytes(16<<10))...).Post("/send-to-truck/{vehicleID}", withUser(sendTrip.send))
+			r.With(append(sendTripMWs, ls.userHourly("send-to-truck-sends", sendTripPerHour).Middleware, maxBodyBytes(16<<10))...).Post("/send-to-truck/{vehicleID}", withUser(sendTrip.send))
 			r.With(requireUserFlagMW(servicePrepOn), ls.user("service-prep", 20).Middleware, win, vehicleScoped, vehicleGate, gz).
 				Get("/service-prep/{vehicleID}", withUser(newServicePrepAPI(d).get))
 			r.With(requireUserFlagMW(serviceTrackerOn), ls.user("service-tracker", 20).Middleware, win, vehicleScoped, vehicleGate, gz).
