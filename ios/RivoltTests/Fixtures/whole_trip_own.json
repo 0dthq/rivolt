@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "tz": "UTC",
+  "currency": "USD",
+  "trip": {
+    "trip_id": "own_00000000-0000-4000-8000-0000000000b1",
+    "vehicle_id": "veh-fixture",
+    "started_at": "2026-06-12T14:00:00Z",
+    "ended_at": "2026-06-12T19:10:00Z",
+    "miles": 249,
+    "drive_ids": [
+      "drv_out_1",
+      "drv_out_2"
+    ],
+    "charge_ids": [
+      "chg_fail_1",
+      "chg_fail_2",
+      "chg_mid"
+    ],
+    "fast_sessions": 2,
+    "max_km_from_home": 334,
+    "kwh_used": 215,
+    "kwh_added": 184,
+    "cost": 55.44,
+    "cost_source_mix": {
+      "rivian": 29.04,
+      "network_estimate": 26.4
+    },
+    "estimated_share": 0.4762,
+    "unpriced_sessions": 0,
+    "efficiency_mi_per_kwh": 2.4,
+    "plan": null,
+    "name": "North loop",
+    "own": true
+  },
+  "in_progress": false,
+  "charging_min": 620,
+  "fast_min": 80,
+  "directions": {
+    "drv_out_1": "out",
+    "drv_out_2": "out"
+  },
+  "days": [
+    {
+      "date": "2026-06-12",
+      "drive_ids": [
+        "drv_out_1",
+        "drv_out_2"
+      ],
+      "charge_ids": [
+        "chg_fail_1",
+        "chg_fail_2",
+        "chg_mid"
+      ],
+      "miles": 249,
+      "kwh_used": 104,
+      "kwh_added": 66,
+      "efficiency_mi_per_kwh": 2.39,
+      "charging_min": 42,
+      "fast_min": 42,
+      "cost": 29.04,
+      "estimated_cost": 0,
+      "unpriced_sessions": 0,
+      "start_soc": 71,
+      "end_soc": 38,
+      "plan_status": "none",
+      "plans": []
+    }
+  ],
+  "insights": [],
+  "trouble": [],
+  "own": {
+    "missing_drives": 2,
+    "missing_charges": 1,
+    "gaps": false
+  },
+  "replaced_by": {
+    "trip_id": "own_00000000-0000-4000-8000-0000000000b2",
+    "name": "Lake again",
+    "started_at": "2026-06-12T14:00:00Z",
+    "ended_at": "2026-06-12T19:10:00Z"
+  }
+}
