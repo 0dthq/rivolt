@@ -103,18 +103,30 @@ enum SavedTripLogic {
             }
         }
 
-        static let keys = ["drive_mode", "has_adapter", "route_preferences"]
+        /// The drive mode the person plans with: none set, or one that is no longer offered, is All-Purpose, as on the web.
+        private static func mode(_ now: PlannerPrefs?) -> String { now?.driveMode == "DISTANCE" ? "DISTANCE" : "EVERYDAY" }
 
-        /// "Planned as saved: avoiding tolls, Conserve drive mode.", for the plan they shaped; nil when they are the ordinary ones.
-        var words: String? {
+        /// "Planned as saved: avoiding tolls, Conserve drive mode.", for the plan they shaped: only those that differ from what the person has now
+        /// in the Trip planner settings (`now`; nil: not known). Nil when none does. An adapter is only compared with one the person has set.
+        func words(now: PlannerPrefs?) -> String? {
             var parts: [String] = []
             if let avoid {
                 let roads = [avoid.avoidTolls ? "tolls" : nil, avoid.avoidFerries ? "ferries" : nil, avoid.avoidHighways ? "highways" : nil].compactMap { $0 }
                 parts.append("avoiding \(roads.formatted(.list(type: .and)))")
             }
-            if let driveMode, driveMode != "EVERYDAY", let title = PlannerDefaultsForm.driveModes.first(where: { $0.value == driveMode })?.title { parts.append("\(title) drive mode") }
-            if hasAdapter == true { parts.append("with a Tesla NACS adapter") }
+            if let driveMode, driveMode != Self.mode(now), let title = PlannerDefaultsForm.driveModes.first(where: { $0.value == driveMode })?.title { parts.append("\(title) drive mode") }
+            if let hasAdapter, let mine = now?.hasAdapter, hasAdapter != mine { parts.append("\(hasAdapter ? "with" : "without") a Tesla NACS adapter") }
             return parts.isEmpty ? nil : "Planned as saved: \(parts.joined(separator: ", "))."
+        }
+
+        /// `inputs` with what `words` names as the person has it now.
+        static func replaced(in inputs: [String: JSONValue], now: PlannerPrefs?) -> [String: JSONValue] {
+            var o = inputs
+            let saved = Settings(inputs)
+            if saved.avoid != nil { o["route_preferences"] = nil }
+            if let mode = saved.driveMode, mode != Self.mode(now) { o["drive_mode"] = .string(Self.mode(now)) }
+            if saved.hasAdapter != nil, let mine = now?.hasAdapter { o["has_adapter"] = .bool(mine) }
+            return o
         }
     }
 
@@ -230,7 +242,7 @@ enum SavedTripLogic {
     }
 
     /// What `saved` has that would be gone with `inputs` and `plan` written over it, by name: its stops, its nights, and how a night was set.
-    /// `settled`: the saved stops (`PlanVia.savedAt`) that are still there, moved or not, or that the person took out. Never told by name: every pin
+    /// `settled`: the saved stops (by their place in `vias`) that are still there, moved or not, or that the person took out. Never told by name: every pin
     /// dropped on the map has the same one.
     static func losses(_ saved: SavedTrip, inputs: JSONValue?, plan: JSONValue?, settled: Set<Int> = []) -> [String] {
         struct Place { var name: String; var lat: Double; var lon: Double }
@@ -278,7 +290,7 @@ enum SavedTripLogic {
             guard let a = night(p, had.inputs), let b = slept.first(where: { $0.name == p.name }).flatMap({ night($0, has.inputs) }) else { continue }
             if (a.until, a.maxSoc, a.hookup) != (b.until, b.maxSoc, b.hookup) { out.append("the settings of the night at \(p.name)\(a.words)") }
         }
-        return out + vias(had.inputs).filter { v in !settled.contains { $0 == v.savedAt } }.map(\.name)
+        return out + vias(had.inputs).enumerated().filter { !settled.contains($0.offset) }.map(\.element.name)
     }
 
     /// The question before a saved trip is written over with something of it gone.
@@ -326,21 +338,23 @@ enum SavedTripLogic {
         if case .array(let f)? = inputs["overnight_flags"] { flags = f }
         return stops.enumerated().compactMap { i, s in
             if flags.indices.contains(i), flags[i] == .bool(true) { return nil }
-            return place(s).map { PlanVia(lat: $0.latitude, lon: $0.longitude, name: $0.name, savedAt: i) }
+            return place(s).map { PlanVia(lat: $0.latitude, lon: $0.longitude, name: $0.name, key: i) }
         }
     }
 
-    /// `vias` with each told which stop of `saved` it is, by where it is.
-    static func numbered(_ vias: [PlanVia], in saved: SavedTrip?) -> [PlanVia] {
-        guard case .object(let inputs)? = saved?.inputs else { return vias.map { var v = $0; v.savedAt = nil; return v } }
-        var left = Self.vias(inputs)
-        return vias.map { v in
-            var v = v
-            let i = left.firstIndex { abs($0.lat - v.lat) < 1e-6 && abs($0.lon - v.lon) < 1e-6 }
-            v.savedAt = i.flatMap { left.remove(at: $0).savedAt }
-            return v
-        }
+    /// The stops of a saved trip that are not a night.
+    static func vias(of saved: SavedTrip?) -> [PlanVia] {
+        guard case .object(let inputs)? = saved?.inputs else { return [] }
+        return vias(inputs)
     }
+
+    /// Which of `sent`, the stops a save was sent with, each stop of the trip it saved is (`PlanVia.key`), by where it is.
+    static func keys(of saved: SavedTrip, sent: [PlanVia]) -> [Int?] {
+        var left = sent
+        return vias(of: saved).map { v in left.firstIndex { samePlace($0, v) }.flatMap { left.remove(at: $0).key } }
+    }
+
+    static func samePlace(_ a: PlanVia, _ b: PlanVia) -> Bool { abs(a.lat - b.lat) < 1e-6 && abs(a.lon - b.lon) < 1e-6 }
 
     /// The saved departure. On the start's clock when it was saved with one (a picked time, so it keeps its reading if the zone's name is
     /// missing and gets known later); a trip saved without that names a moment on the phone's clock.

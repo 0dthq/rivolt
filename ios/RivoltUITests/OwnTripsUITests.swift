@@ -29,7 +29,8 @@ final class OwnTripsUITests: XCTestCase {
 
     private func reach(_ app: XCUIApplication, _ e: XCUIElement) {
         let bar = app.buttons["trip-save"].firstMatch
-        for _ in 0..<8 where !(e.exists && e.isHittable && e.frame.maxY < bar.frame.minY - 20) { app.swipeUp(velocity: .slow) }
+        var swipes = 0
+        while swipes < 8, !(e.exists && e.isHittable && e.frame.maxY < bar.frame.minY - 20) { app.swipeUp(velocity: .slow); swipes += 1 }
         XCTAssertTrue(e.isHittable, e.debugDescription)
     }
 
