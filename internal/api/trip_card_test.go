@@ -82,6 +82,9 @@ func TestTripCard_PlacesAndCutRoute(t *testing.T) {
 	if got.Start != "Pine Hollow area" || got.End != "Lake Foo area" {
 		t.Errorf("from %q to %q", got.Start, got.End)
 	}
+	if !got.Back {
+		t.Error("the trip came back to where it began")
+	}
 	// The public charger by name; the one at the cabin, and the fast one beside it, only as the area.
 	want := []tripCardStop{{"fast", "Example Charging Midway"}, {"cabin", "Lake Foo area"}, {"town", "Lake Foo area"}}
 	if !slices.Equal(got.Stops, want) {
@@ -107,6 +110,39 @@ func TestTripCard_PlacesAndCutRoute(t *testing.T) {
 	// Asked again, the cut is the same: two answers can't be laid over each other.
 	if _, again := getCard(t, a, uid, context.Background()); !slices.Equal(again.Segments, got.Segments) {
 		t.Error("a second answer is cut elsewhere")
+	}
+}
+
+// An own trip with a drive left out has no known way there and back: it still says the furthest place the truck stayed. A charging stop isn't one.
+func TestTripCard_OwnRoundTripSaysWhereItWent(t *testing.T) {
+	a := cardFixture()
+	load := a.ledger.load
+	a.ledger.load = func(ctx context.Context, u uuid.UUID, v string, from, to time.Time) ([]ledger.Charge, []ledger.Drive, error) {
+		cs, ds, err := load(ctx, u, v, from, to)
+		out := ds[1]
+		out.ID, out.StartedAt, out.EndedAt, out.StartLat, out.EndLat = "local", out.StartedAt.Add(24*time.Hour), out.EndedAt.Add(24*time.Hour), ds[1].EndLat, ds[1].EndLat
+		return cs, []ledger.Drive{ds[0], ds[1], out, ds[2]}, err
+	}
+	a.town = func(_ context.Context, lat, _ float64) string { return "Mid Town, TX" }
+	id := uuid.New()
+	_, ds, _ := a.ledger.load(context.Background(), id, "", time.Time{}, time.Time{})
+	own := ledger.OwnTrip{ID: id.String(), VehicleID: "veh-1"}
+	for _, d := range ds {
+		if d.ID != "local" {
+			own.Items = append(own.Items, ledger.OwnItem{Kind: ledger.KindDrive, ID: d.ID, StartedAt: d.StartedAt, EndedAt: d.EndedAt})
+		}
+	}
+	a.own = func(context.Context, uuid.UUID, uuid.UUID) (ledger.OwnTrip, error) { return own, nil }
+	r := chi.NewRouter()
+	r.Get("/api/ledger/trips/{id}/card", func(w http.ResponseWriter, r *http.Request) { a.card(uuid.New(), w, r) })
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest("GET", "/api/ledger/trips/own_"+id.String()+"/card", nil))
+	var got tripCard
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Start != "Pine Hollow area" || got.End != "Lake Foo area" || !got.Back {
+		t.Errorf("from %q to %q, back %v", got.Start, got.End, got.Back)
 	}
 }
 

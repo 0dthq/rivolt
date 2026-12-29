@@ -32,7 +32,8 @@ const (
 type tripCard struct {
 	Version  int            `json:"version"`
 	Start    string         `json:"start"`
-	End      string         `json:"end"` // the furthest stop; where the trip ended when it never turned back
+	End      string         `json:"end"`  // the furthest stop; where the trip ended when it never turned back
+	Back     bool           `json:"back"` // it ended in the area it began in, having been elsewhere
 	Stops    []tripCardStop `json:"stops"`
 	Segments []string       `json:"segments"` // polyline6
 }
@@ -131,7 +132,23 @@ func (a *wholeTripAPI) card(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 				far = [2]float64{*d.EndLat, *d.EndLon}
 			}
 		}
+		last := ends[len(ends)-1][0]
 		out.End = area(far[0], far[1])
+		if out.End == out.Start && area(last[0], last[1]) == out.Start {
+			// A round trip whose way there and back isn't known, such as an own trip with drives left out: the furthest place the truck stayed.
+			best := 0.0
+			for i, id := range t.Trip.DriveIDs[:len(t.Trip.DriveIDs)-1] {
+				at := ends[2*i+1]
+				if len(at) == 0 || byID[t.Trip.DriveIDs[i+1]].StartedAt.Sub(byID[id].EndedAt) <= chargerStopMax {
+					continue
+				}
+				if m := tripshare.DistM(at[0][0], at[0][1], ends[0][0][0], ends[0][0][1]); m > best {
+					best, far = m, at[0]
+				}
+			}
+			out.End = area(far[0], far[1])
+		}
+		out.Back = out.Start != "" && out.End != "" && out.End != out.Start && area(last[0], last[1]) == out.Start
 	}
 	radius := tripshare.EffectiveCut(cut, home)
 	hidden := private
@@ -149,9 +166,11 @@ func (a *wholeTripAPI) card(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 			if a.charger != nil {
 				name = a.charger(*c.Lat, *c.Lon, c.Network)
 			}
-			if name == "" {
-				name = strings.TrimSpace(c.Network)
+			town := ""
+			if a.town != nil && (name != "" || c.Network != "") {
+				town = a.town(ctx, *c.Lat, *c.Lon)
 			}
+			name = chargerStopName(name, c.Network, town)
 		}
 		if name == "" {
 			name = area(*c.Lat, *c.Lon)

@@ -5,7 +5,7 @@
 import type { DistanceUnit } from "./preferences";
 import { saysNot, type TripCardParts } from "./shareParts";
 import { hmin, type ReceiptLine, type ReceiptModel } from "./tripReceipt";
-import { tripDates, type CostView, type TripCardExtras, type WholeTrip, type WholeTripPlan } from "./wholeTrip";
+import { tripDates, type CostView, type TripCardExtras, type WholeTrip, type WholeTripDay, type WholeTripPlan } from "./wholeTrip";
 
 export const TRIP_CARD_FILE = "rivolt-road-trip.png";
 
@@ -35,17 +35,26 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
   const dist = (miles: number) => rounded(miles, o.unit, step);
   const places = o.parts.places ? o.extras : null;
   let compared = false, legShown = false;
+  let before = ""; // the date of the day above
+  const heading = (d: WholeTripDay, i: number, right: string, sub: string): ReceiptLine[] => {
+    const between = before ? Math.round((Date.parse(d.date) - Date.parse(before)) / 86_400_000) - 1 : 0;
+    before = d.date;
+    // On a trip the user put together, drives may be left out in between: only that there were days is known.
+    const quiet = `${between} ${between === 1 ? "day" : "days"} ${t.own?.gaps || t.own?.missing_drives ? "in between" : "without a drive"}`;
+    const day = new Date(`${d.date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+    return [...(between > 0 ? [{ title: "", right: "", sub: quiet, subRight: "" }] : []), { title: `DAY ${i + 1} · ${day}`, right, sub, subRight: "" }];
+  };
   const lines = t.days.flatMap((d, i): ReceiptLine[] => {
     const at = [...new Set((places?.stops ?? []).filter((s) => d.charge_ids.includes(s.charge_id)).map((s) => s.name))];
     const charged: ReceiptLine[] = at.length > 0 ? [{ title: "Charged at", right: "", sub: at.join("\n"), subRight: "" }] : [];
-    if (d.miles <= 0) return at.length > 0 ? [{ title: `DAY ${i + 1}`, right: "", sub: "", subRight: "" }, ...charged] : [];
+    if (d.miles <= 0) return at.length > 0 ? [...heading(d, i, "", ""), ...charged] : [];
     // Only a plan the owner confirmed: a likely match may be another trip's.
     const plans = d.plans.filter((p) => p.status === "linked" && p.comparison.status !== "in_progress").flatMap((p) => planLines(p, time));
     // A plan's time and arrival are for its whole leg, so a day that is still on that leg says where they are.
     const sub = d.plan_status === "continues" && legShown ? "Part of the plan above" : "";
     if (d.plan_status !== "continues") legShown = plans.length > 0;
     compared ||= plans.length > 0;
-    return [{ title: `DAY ${i + 1}`, right: said(dist(d.miles), o.unit, step), sub, subRight: "" }, ...plans, ...charged];
+    return [...heading(d, i, said(dist(d.miles), o.unit, step), sub), ...plans, ...charged];
   });
   const totals = [{ label: "Energy used", value: `${Math.round(t.trip.kwh_used)} kWh` }];
   if (t.charging_min > 0) totals.push({ label: "Charging time", value: time(t.charging_min) });
@@ -55,7 +64,7 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
   const name = o.parts.name ? t.trip.name : "";
   const kind = t.in_progress ? "Still on the way" : compared ? "Planned and actual" : "Distance by day";
   const from = places?.start ?? "", to = places?.end ?? "";
-  const way = from && to && from !== to ? `${from} to ${to}` : from || to;
+  const way = from && to && from !== to ? `${from} to ${to}${places?.back ? " and back" : ""}` : from || to;
   return {
     head: ["RIVOLT · ROAD TRIP", o.model],
     title: name || dates,

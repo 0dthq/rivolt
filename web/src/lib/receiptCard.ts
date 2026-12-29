@@ -93,6 +93,13 @@ function draw(g: CanvasRenderingContext2D, m: ReceiptModel, map: Basemap | null)
   rule(g, y);
   y += 60;
   for (const l of m.lines) {
+    if (!l.title) {
+      g.fillStyle = MUTED;
+      g.font = `400 27px ${MONO}`;
+      g.fillText(clip(g, l.sub, inner), L, y);
+      y += 62;
+      continue;
+    }
     g.fillStyle = INK;
     g.font = `700 32px ${MONO}`;
     g.textAlign = "right";
@@ -119,7 +126,7 @@ function draw(g: CanvasRenderingContext2D, m: ReceiptModel, map: Basemap | null)
   rule(g, y - 6);
   y += 50;
   g.font = `400 32px ${MONO}`;
-  for (const t of m.totals) {
+  for (const t of m.cost ? [...m.totals, m.cost] : m.totals) {
     g.fillStyle = INK;
     g.textAlign = "left";
     g.fillText(t.label, L, y);
@@ -141,15 +148,6 @@ function draw(g: CanvasRenderingContext2D, m: ReceiptModel, map: Basemap | null)
     g.font = `700 32px ${MONO}`;
     g.fillText(t.value, R, y);
     g.font = `400 32px ${MONO}`;
-    y += 52;
-  }
-  if (m.cost) {
-    g.textAlign = "left";
-    g.fillStyle = INK;
-    g.fillText(m.cost.label, L, y);
-    g.textAlign = "right";
-    g.font = `700 32px ${MONO}`;
-    g.fillText(m.cost.value, R, y);
     y += 52;
   }
   y += 4;

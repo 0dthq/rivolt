@@ -38,7 +38,7 @@ export function shareBasemapStyle(origin: string, tilesPath: string): StyleSpeci
 const PAPER_FILL: Record<string, string> = { background: "#E9EBE6", earth: "#E9EBE6", water: "#A9CBE3" };
 const PAPER_LINE: Record<string, [color: string, width: number]> = { water_river: ["#A9CBE3", 3], boundaries_country: ["#6B7280", 4], boundaries: ["#8A919C", 3] };
 export const PAPER_ROUTE = "#047857";
-const PAPER_NAMES: Record<string, { size: number; color: string }> = { places_region: { size: 27, color: "#6B7280" }, places_locality: { size: 31, color: "#1F2937" } };
+const PAPER_NAMES: Record<string, { size: number; color: string }> = { places_region: { size: 24, color: "#6B7280" }, places_locality: { size: 31, color: "#1F2937" } };
 
 // paperBasemapStyle is the map on the light receipts: the app's light basemap with the route in it, and names of states and larger cities on top when
 // `glyphsPath` is given. Without it there is no symbol layer at all.
@@ -52,7 +52,7 @@ export function paperBasemapStyle(origin: string, tilesPath: string, glyphsPath:
       const state = l.id === "places_region";
       return with_(
         { "text-color": n.color, "text-halo-color": "#F7F8F5", "text-halo-width": 4 },
-        { "text-size": n.size, "text-font": ["Noto Sans Medium"], "text-padding": 10, ...(state ? { "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]], "text-letter-spacing": 0.08 } : {}) },
+        { "text-size": n.size, "text-font": ["Noto Sans Medium"], "text-padding": 10, ...(state ? { "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]], "text-letter-spacing": 0.08 } : { "text-variable-anchor": ["top", "bottom", "left", "right"], "text-radial-offset": 0.35 }) },
       );
     }
     if (l.type === "background") return with_({ "background-color": PAPER_FILL.background });
@@ -64,6 +64,8 @@ export function paperBasemapStyle(origin: string, tilesPath: string, glyphsPath:
     return [l];
   });
   const line = (id: string, color: string, width: number) => ({ id, type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": color, "line-width": width } }) as LayerSpecification;
+  // The last layer gets its room first: a state's name has one place it can go, a city's can move around its point.
+  layers.sort((a, b) => Number(a.id === "places_region") - Number(b.id === "places_region"));
   const names = layers.findIndex((l) => l.type === "symbol");
   layers.splice(names < 0 ? layers.length : names, 0, line("route-casing", "#FFFFFF", 17), line("route", PAPER_ROUTE, 10));
   const coordinates = paths.map((p) => p.map(([lat, lon]) => [lon, lat]));

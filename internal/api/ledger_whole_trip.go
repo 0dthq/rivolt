@@ -54,6 +54,7 @@ type wholeTripAPI struct {
 	// known; "" when there is no name. Both are for the share card only.
 	area    tripshare.AreaNamer
 	charger func(lat, lon float64, network string) string
+	town    func(ctx context.Context, lat, lon float64) string // the town of a public charger's address, with its state
 }
 
 type planDayKey struct {
@@ -92,6 +93,10 @@ func newWholeTripAPI(d Deps, la ledgerAPI) *wholeTripAPI {
 		a.area = func(ctx context.Context, lat, lon float64) string {
 			n, _ := d.Photon.ReverseArea(ctx, lat, lon) // no name leaves the place out
 			return n
+		}
+		a.town = func(ctx context.Context, lat, lon float64) string {
+			r, _ := d.Photon.Reverse(ctx, lat, lon) // no address leaves the charger's listed name
+			return townOf(r)
 		}
 	}
 	if d.ChargersArchive != nil {

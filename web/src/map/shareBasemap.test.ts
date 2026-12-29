@@ -62,7 +62,7 @@ describe("paperBasemapStyle", () => {
   });
   it("with names has only states and larger cities, over the route, from our own fonts", async () => {
     const s = await make("/api/maps/glyphs/{fontstack}/{range}.pbf");
-    expect(s.layers.filter((l) => l.type === "symbol").map((l) => l.id)).toEqual(["places_region", "places_locality"]);
+    expect(s.layers.filter((l) => l.type === "symbol").map((l) => l.id)).toEqual(["places_locality", "places_region"]);
     expect(s.layers.findIndex((l) => l.id === "route")).toBeLessThan(s.layers.findIndex((l) => l.type === "symbol"));
     expect(styleURLs(s).every((u) => u.replace("pmtiles://", "").startsWith(ORIGIN + "/"))).toBe(true);
     for (const l of s.layers) if (l.type === "symbol") expect(l.layout!["text-font"]).toEqual(["Noto Sans Medium"]);
