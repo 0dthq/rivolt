@@ -13,6 +13,11 @@ describe("why a corrected plan does not get there", () => {
     expect(unreachableLine(route, adj(2, "setup"), "Las Vegas, NV")).toBe("With your truck's setup you wouldn't reach Las Vegas. Leave with more charge or add a stop.");
     expect(unreachableLine(route, adj(2, "headwind"))).toBe("Into this headwind you wouldn't reach your destination. Leave with more charge or add a stop.");
   });
+  it("says what helps: a figure, or only a stop", () => {
+    const u = (more: object) => ({ unreachable: { waypoint: 2, cause: "cold", ...more } }) as unknown as TripWeatherAdjustment;
+    expect(unreachableLine(route, u({ leave_with: 88 }))).toBe("In this cold you wouldn't reach your destination. Leave with 88%.");
+    expect(unreachableLine(route, u({ add_stop: true }))).toBe("In this cold you wouldn't reach your destination. Add a stop.");
+  });
   it("says nothing when the plan reaches it", () => {
     expect(unreachableLine(route, {} as TripWeatherAdjustment)).toBeNull();
     expect(unreachableLine(route, undefined)).toBeNull();

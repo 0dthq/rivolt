@@ -491,7 +491,10 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			adjFor[i] = day.WeatherAdjustment
 			if day.WeatherAdjustment != nil && day.WeatherAdjustment.stranded {
 				day.DestinationReached, day.ArrivalSoC = false, 0
-				day.Problem = strandedDayText(day.WeatherAdjustment, d.Index)
+				// A day the planner itself does not get through keeps the planner's text.
+				if day.WeatherAdjustment.Unreachable != nil || day.Problem == "" {
+					day.Problem = strandedDayText(day.WeatherAdjustment, d.Index)
+				}
 			}
 			var vias []rivian.ViaPoint
 			for _, v := range d.Vias {
@@ -791,5 +794,12 @@ func strandedDayText(adj *tripWeatherAdjustmentDTO, day int) string {
 	default:
 		with = "The"
 	}
-	return fmt.Sprintf("%s truck can't reach the end of day %d. Charge more before it, or add a stop.", with, day)
+	help := "Charge more before it, or add a stop."
+	switch u := adj.Unreachable; {
+	case u != nil && u.LeaveWith > 0:
+		help = fmt.Sprintf("Leave with %.0f%%.", u.LeaveWith)
+	case u != nil && u.AddStop:
+		help = "Add a stop."
+	}
+	return fmt.Sprintf("%s truck can't reach the end of day %d. %s", with, day, help)
 }

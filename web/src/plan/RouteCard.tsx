@@ -11,7 +11,7 @@ import { CostEstimateNote } from "./CostEstimateNote";
 import { BottomSheet, type Snap } from "./BottomSheet";
 import { unreachableLine } from "./unreachable";
 import { lowestShort, lowPointPlace, WeatherAdjustmentChip } from "./WeatherAdjustmentChip";
-import { firstLonger, longerNote, notReached } from "./corrected";
+import { firstLonger, longerNote, notReached, raisedLine } from "./corrected";
 import { useSelectedStop } from "./selection";
 import { formatDistance, usePreferences } from "../lib/preferences";
 import { wholeDistance } from "./units";
@@ -64,6 +64,7 @@ export function RouteCard({
   cost,
   primaryCost,
   adjustment,
+  chargeLimit = adjustment?.charge_limit_pct,
   credit,
   defaultCollapsed,
   forceNext = false,
@@ -98,6 +99,8 @@ export function RouteCard({
   cost?: TripCostEstimate;
   primaryCost?: TripCostEstimate;
   adjustment?: TripPlan["weather_adjustment"];
+  // The truck's charge limit as last read, where a raised charge goes over it: also for an alternative route, which has no adjustment here.
+  chargeLimit?: number;
   // The weather data's credit: with the itinerary (a phone's sheet), not under the fixed sheet where the page's other children land.
   credit?: React.ReactNode;
   // plan_v2: what follows the itinerary directly (Save trip), ahead of the elevation profile.
@@ -360,6 +363,7 @@ export function RouteCard({
       kind={kind}
       name={name}
       waypoint={route.Waypoints[idx]}
+      chargeLimit={chargeLimit}
       prev={idx > 0 ? route.Waypoints[idx - 1] : undefined}
       showLeg={haveDistances}
       stopCost={kind === "stop" && n != null ? stopBreakdown[n] : undefined}
@@ -686,7 +690,7 @@ export function RouteCard({
                       )}
                       {w.NotReached ? "—" : `${w.DepartureSoC.toFixed(0)}%`}
                     </td>
-                    <td className="px-2 py-2 font-mono">{w.NotReached ? "—" : `${Math.round(w.ChargeDurationSec / 60)} min`}{w.ChargeLonger ? `, ${longerNote(w.ChargeLonger)}` : ""}</td>
+                    <td className="px-2 py-2 font-mono">{w.NotReached ? "—" : `${Math.round(w.ChargeDurationSec / 60)} min`}{raisedLine(w, chargeLimit) ? <> or more<div className="font-sans text-xs text-amber-300">{raisedLine(w, chargeLimit)}</div></> : w.ChargeLonger ? `, ${longerNote(w.ChargeLonger)}` : ""}</td>
                     <td className="px-2 py-2 font-mono">{w.MaxPowerKW > 0 ? w.MaxPowerKW.toFixed(0) : "—"}</td>
                     {stopBreakdown.length > 0 && (
                       <td className="px-2 py-2 font-mono text-right">
