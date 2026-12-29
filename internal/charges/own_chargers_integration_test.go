@@ -148,7 +148,10 @@ func TestOwnChargers(t *testing.T) {
 	if c := get("asked"); c.Network != "Mine" {
 		t.Errorf("after delete network %q", c.Network)
 	}
-	if links, err := store.ChargerLinks(ctx, ""); err != nil || len(links) != 1 || links["old-named"].OwnID == "" {
+	// No link to the deleted one stays. The charger named first at this spot still has its charge, and the later charge there now shows it.
+	links, err = store.ChargerLinks(ctx, "")
+	first := links["old-named"].OwnID
+	if err != nil || len(links) != 2 || first == "" || first == id || links["later"].OwnID != first || !links["later"].Auto {
 		t.Errorf("links = %v %v", links, err)
 	}
 
