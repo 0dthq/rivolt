@@ -36,9 +36,13 @@ export function watchRequests(page: Page): void {
   if (open.has(page)) return;
   const waiting = new Set<Request>();
   open.set(page, waiting);
-  page.on("request", (r) => {
-    // A new page: what the old one was still waiting for is never answered.
+  // A new page: what the old one was still waiting for is never answered. Cleared when the new page's answer arrives, as the
+  // old one goes on asking until then.
+  page.on("response", (res) => {
+    const r = res.request();
     if (r.isNavigationRequest() && r.frame() === page.mainFrame()) waiting.clear();
+  });
+  page.on("request", (r) => {
     if (r.resourceType() !== "eventsource") waiting.add(r); // a stream stays open for as long as the page does
   });
   page.on("requestfinished", (r) => waiting.delete(r));
@@ -61,7 +65,8 @@ export async function quiet(page: Page): Promise<void> {
         async () => {
           const now = await page.evaluate(() => {
             const name = (el: Element | null | undefined) => (el ? `${el.tagName.toLowerCase()} "${el.getAttribute("class")?.slice(0, 60) ?? ""}"` : "?");
-            const running = document.getAnimations().filter((a) => a.playState === "running");
+            // An animation that follows the scroll position has no end of its own: what it moves is seen by the boxes below.
+            const running = document.getAnimations().filter((a) => a.playState === "running" && a.timeline === document.timeline);
             const target = (a: Animation) => (a.effect as KeyframeEffect | null)?.target;
             // What never stops (a spinner, a pulse) is not waited for, and neither is anything inside it.
             const forever = running.filter((a) => a.effect?.getTiming().iterations === Infinity).map(target);
