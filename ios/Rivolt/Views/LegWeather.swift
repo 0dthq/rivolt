@@ -84,11 +84,15 @@ enum LegWeather {
     }
 
     /// The one estimate line (the stop's detail): the server's per-leg multiplier, "Weather and your setup" when the plan used a driver profile. Under 1 %
-    /// either way it says nothing.
-    static func estimateLine(multiplier: Double, withSetup: Bool) -> String? {
-        let pct = Int(((multiplier - 1) * 100).rounded())
+    /// either way it says nothing. Where the planner's own figures hold the temperature and the wind (`plannerWeather`), only rain or snow is left of
+    /// the weather, and only what the leg has is named.
+    static func estimateLine(_ leg: TripWeatherLeg, withSetup: Bool, plannerWeather: Bool = false) -> String? {
+        let pct = Int(((leg.multiplier - 1) * 100).rounded())
         guard pct != 0 else { return nil }
-        return "\(withSetup ? "Weather and your setup" : "Weather"): \(pct < 0 ? "−" : "+")\(abs(pct))% (estimate)"
+        let wet: String? = (leg.precipMm ?? 0) > wetMm ? (leg.snow == true ? "Snow" : "Rain") : nil
+        let weather = plannerWeather ? wet : "Weather"
+        let what = weather.map { withSetup ? "\($0) and your setup" : $0 } ?? "Your setup"
+        return "\(what): \(pct < 0 ? "−" : "+")\(abs(pct))% (estimate)"
     }
 
     /// "Climb +1,900 ft · descent −2,200 ft", in the account's unit, once the server sends both.

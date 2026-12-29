@@ -112,8 +112,15 @@ struct TripWaypoint: Decodable, Equatable, Identifiable {
     /// Where the stop came from, set by the server: "origin", "destination", "via" (a place the request asked to pass), "planner" (a charging stop the
     /// planner chose) or "overnight". Absent on plans stored before it existed.
     var source: String?
+    /// The charge takes longer than its minutes say, and why: "cold", "heat", "headwind", "rain", "snow", "weather" or "setup".
+    var chargeLonger: String?
+    /// Set when the server raised this charge so that the next leg is covered: what the planner had it leave with. `departureSoC` is the raised one.
+    var plannedDepartureSoC: Double?
+    /// The truck doesn't get here on the corrected plan.
+    var notReached: Bool?
 
     enum CodingKeys: String, CodingKey {
+        case chargeLonger = "ChargeLonger", plannedDepartureSoC = "PlannedDepartureSoC", notReached = "NotReached"
         case source = "Source", waypointType = "WaypointType", entityID = "EntityID", name = "Name", latitude = "Latitude", longitude = "Longitude"
         case maxPowerKW = "MaxPowerKW", chargeDurationSec = "ChargeDurationSec", arrivalSoC = "ArrivalSoC", departureSoC = "DepartureSoC"
         case adapterRequired = "AdapterRequired", arrivalTimeUTC = "ArrivalTimeUTC", departureTimeUTC = "DepartureTimeUTC"
@@ -136,6 +143,9 @@ struct TripWaypoint: Decodable, Equatable, Identifiable {
         departureTimeUTC = try? c.decode(LenientDate.self, forKey: .departureTimeUTC)
         distanceFromOriginMeters = try? c.decode(Double.self, forKey: .distanceFromOriginMeters)
         source = try? c.decode(String.self, forKey: .source)
+        chargeLonger = try? c.decode(String.self, forKey: .chargeLonger)
+        plannedDepartureSoC = try? c.decode(Double.self, forKey: .plannedDepartureSoC)
+        notReached = try? c.decode(Bool.self, forKey: .notReached)
     }
 
     var id: String { "\(waypointType ?? "")|\(entityID ?? "")|\(latitude ?? 0)|\(longitude ?? 0)|\(distanceFromOriginMeters ?? 0)" }
@@ -756,6 +766,22 @@ struct TripWeatherAdjustment: Decodable, Equatable {
     var legs: [TripWeatherLeg]
     /// The trip-wide driver-profile multiplier; 1 or absent means the profile had no effect.
     var profileMultiplier: Double?
+    /// The planner's own figures already hold the temperature and the wind, so the multipliers don't, and no text may name them as a reason.
+    var plannerWeather: Bool?
+    /// The first place the truck doesn't get to when what the planner didn't count is counted; absent when it gets there.
+    var unreachable: Unreachable?
+    /// The truck's charge limit as last read, only where a raised charge goes over it.
+    var chargeLimitPct: Double?
+
+    struct Unreachable: Decodable, Equatable {
+        /// Its place in the route's waypoints.
+        var waypoint: Int
+        var cause: String
+        /// The charge to start with that gets it there.
+        var leaveWith: Double?
+        /// More charge doesn't help. Neither of the two on a trip saved before they existed.
+        var addStop: Bool?
+    }
 }
 
 struct TripWeatherLeg: Decodable, Equatable {

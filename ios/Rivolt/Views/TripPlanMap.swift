@@ -2,11 +2,12 @@ import SwiftUI
 
 /// The route of a plan on the map, kept apart from the view so a test can see what is drawn.
 enum PlanRouteLogic {
-    /// "to 72% · 25 min" over a charging stop's pin.
+    /// "to 72% · 25 min" over a charging stop's pin ("25 min or more" where it takes longer).
     static func stopLabel(_ s: TripWaypoint) -> String {
+        if s.notReached == true { return "not reached" }
         var parts: [String] = []
         if let d = s.departureSoC { parts.append("to \(Int(d.rounded()))%") }
-        if let c = s.chargeDurationSec, c > 0 { parts.append(NowFormat.duration(c)) }
+        if let c = s.chargeDurationSec, c > 0 { parts.append(NowFormat.duration(c) + (s.chargeLonger == nil ? "" : " or more")) }
         return parts.joined(separator: " · ")
     }
 
@@ -110,6 +111,8 @@ enum PlanRouteLogic {
         var celsius: Bool
         var metric: Bool
         var withSetup: Bool
+        /// The planner counted the temperature and the wind itself.
+        var plannerWeather = false
         /// Say the forecast radar's tags (design_preview key radar_forecast).
         var forecast = false
 
@@ -130,6 +133,7 @@ enum PlanRouteLogic {
             self.celsius = celsius
             self.metric = metric
             withSetup = (adj.profileMultiplier ?? 1) != 1
+            plannerWeather = adj.plannerWeather == true
         }
     }
 
@@ -206,7 +210,7 @@ enum PlanRouteLogic {
         return [
             tags.isEmpty ? nil : tags,
             facts?.feels.map { "Feels like \($0)" },
-            LegWeather.estimateLine(multiplier: leg.multiplier, withSetup: weather.withSetup),
+            LegWeather.estimateLine(leg, withSetup: weather.withSetup, plannerWeather: weather.plannerWeather),
             climb,
             climb == nil ? nil : LegWeather.terrainCredit,
         ].compactMap { $0 }

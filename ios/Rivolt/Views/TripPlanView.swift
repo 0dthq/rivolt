@@ -254,7 +254,7 @@ struct TripPlanResult: View {
             if showsMap, !state.isDemo { AlongToggle(model: model) }
             ThemeSection(title: "The plan") {
                 if let arrive = TripPlanLogic.arrival(route, timeZone: TripPlanLogic.zone(plan.destinationTz) ?? .current, startZone: TripPlanLogic.zone(plan.startTz)) {
-                    Text("Arrive \(arrive)").themeText(.title, color: Theme.textPrimary)
+                    Text("Arrive \(arrive)\(TripPlanLogic.chargesLonger(route) ? " or later" : "")").themeText(.title, color: Theme.textPrimary)
                 }
                 Text(TripPlanLogic.summary(route, metric: metric)).themeText(.value, color: Theme.textBody)
                 if let soc = route.arrivalSoC {
@@ -262,7 +262,7 @@ struct TripPlanResult: View {
                     Text("Arrive with about \(Int(soc.rounded()))%").themeText(.subline, color: low == nil ? Theme.textSecondary : Theme.estimate)
                     if let low { Text(low).themeText(.subline, color: Theme.estimate).fixedSize(horizontal: false, vertical: true) }
                 }
-                if let warning = TripPlanLogic.shortfall(route, metric: metric) {
+                if let warning = TripPlanLogic.unreachableLine(route, plan.weatherAdjustment, destination: model.shownDestination?.line) ?? TripPlanLogic.shortfall(route, metric: metric) {
                     Text(warning).themeText(.value, color: Theme.estimate).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -272,7 +272,7 @@ struct TripPlanResult: View {
             if TripPlanLogic.offersDrivingPerDay(route), !state.isDemo { DrivingPerDayRow(model: model) }
             if TripPlanLogic.isLongDrive(route), !state.isDemo { LongDriveSection(model: model, metric: metric) }
             ThemeSection(title: TripPlanLogic.stopsTitle(route)) {
-                StopRows(route: route, cost: plan.costs?.first, base: 0, focused: model.focusedStop, metric: metric, weather: PlanRouteLogic.Weather(plan)?.forecasting(state.designPreview.contains("radar_forecast"))) { model.focusedStop = $0 }
+                StopRows(route: route, cost: plan.costs?.first, base: 0, focused: model.focusedStop, metric: metric, weather: PlanRouteLogic.Weather(plan)?.forecasting(state.designPreview.contains("radar_forecast")), chargeLimit: plan.weatherAdjustment?.chargeLimitPct) { model.focusedStop = $0 }
                 if route.chargingStops.isEmpty { Text(TripPlanLogic.noStopsLine(route)).themeText(.value, color: Theme.textSecondary) }
             }
             // The terrain credit once per plan, wherever the climb shows: the elevation row (collapsed or open) and the stops' climb lines.
@@ -474,11 +474,14 @@ struct MultidaySections: View {
                         Text(TripPlanLogic.noStopsLine(route)).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                     } else {
                         Divider().overlay(Theme.border)
-                        StopRows(route: route, cost: day.costs?.first, base: offsets[n], focused: model.focusedStop, metric: metric, finish: "where the day ends") { model.focusedStop = $0 }
+                        StopRows(route: route, cost: day.costs?.first, base: offsets[n], focused: model.focusedStop, metric: metric, finish: "where the day ends", chargeLimit: (day.weatherAdjustment ?? day.plan.weatherAdjustment)?.chargeLimitPct) { model.focusedStop = $0 }
                     }
                     if let cost = TripPlanLogic.costLine(day.costs?.first) {
                         Text(cost).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                     }
+                }
+                if let why = day.plan.best.flatMap({ TripPlanLogic.unreachableLine($0, day.weatherAdjustment ?? day.plan.weatherAdjustment, destination: day.end?.label) }) {
+                    Text(why).themeText(.value, color: Theme.estimate).fixedSize(horizontal: false, vertical: true)
                 }
                 if let low = TripPlanLogic.lowArrival(day.arrivalSoc, target: model.plannedTarget) {
                     Text(low).themeText(.subline, color: Theme.estimate).fixedSize(horizontal: false, vertical: true)
@@ -768,6 +771,8 @@ struct StopRows: View {
     var finish = "the destination"
     /// The weather on the plan's legs (the first route's): a stop shows the weather on the leg that leads to it.
     var weather: PlanRouteLogic.Weather?
+    /// The truck's charge limit as last read, where a raised charge goes over it.
+    var chargeLimit: Double?
     let onPick: (Int) -> Void
 
     var body: some View {
@@ -782,6 +787,9 @@ struct StopRows: View {
                         .fixedSize(horizontal: false, vertical: true)
                     let detail = TripPlanLogic.stopDetail(stop)
                     if !detail.isEmpty { Text(detail).themeText(.subline, color: Theme.textSecondary) }
+                    if let raised = TripPlanLogic.raisedLine(stop, limit: chargeLimit) {
+                        Text(raised).themeText(.subline, color: Theme.estimate).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    }
                     if let leg = TripPlanLogic.legLine(i < legs.stops.count ? legs.stops[i] : nil, first: i == 0, metric: metric) {
                         Text(leg).themeText(.subline, color: Theme.textSecondary)
                     }
@@ -812,7 +820,7 @@ struct StopRows: View {
             if !tags.isEmpty { Text(tags.joined(separator: " · ")).themeText(.subline, color: Theme.textSecondary) }
             if selected {
                 if let feels = facts?.feels { Text("Feels like \(feels)").themeText(.subline, color: Theme.textSecondary) }
-                if let est = LegWeather.estimateLine(multiplier: leg.multiplier, withSetup: weather.withSetup) { Text(est).themeText(.subline, color: Theme.textSecondary) }
+                if let est = LegWeather.estimateLine(leg, withSetup: weather.withSetup, plannerWeather: weather.plannerWeather) { Text(est).themeText(.subline, color: Theme.textSecondary) }
                 if let climb = LegWeather.climbLine(climbM: leg.climbM, descentM: leg.descentM, metric: weather.metric) {
                     Text(climb).themeText(.subline, color: Theme.textSecondary)
                 }

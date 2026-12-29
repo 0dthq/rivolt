@@ -220,7 +220,7 @@ enum TripPlanLogic {
             parts.append("Leave \(when(d, since: since, timeZone: departZone, sinceZone: sinceZone ?? phoneZone, labelAgainst: phoneZone, named: apart))")
         }
         if let a = day.arriveAt?.date {
-            parts.append("arrive \(when(a, since: day.departAt?.date, timeZone: arriveZone, sinceZone: departZone, labelAgainst: phoneZone, named: apart))")
+            parts.append("arrive \(when(a, since: day.departAt?.date, timeZone: arriveZone, sinceZone: departZone, labelAgainst: phoneZone, named: apart))\(day.plan.best.map(chargesLonger) == true ? " or later" : "")")
         }
         var line = parts.joined(separator: " · ")
         if let soc = day.arrivalSoc { line += "\(line.isEmpty ? "A" : " a")t about \(Int(soc.rounded()))%" }
@@ -273,14 +273,17 @@ enum TripPlanLogic {
 
     /// The one-line summary under the route: how long it takes and how far.
     static func summary(_ route: TripRoute, metric: Bool) -> String {
-        summary(meters: route.totalDriveDistanceMeters, driveSec: route.totalDriveDurationSec, chargeSec: route.totalChargingDurationSec, metric: metric)
+        summary(meters: route.totalDriveDistanceMeters, driveSec: route.totalDriveDurationSec, chargeSec: route.totalChargingDurationSec, longer: chargesLonger(route), metric: metric)
     }
 
-    private static func summary(meters: Double?, driveSec: Double?, chargeSec: Double?, metric: Bool) -> String {
+    /// A charge on the way takes longer than the plan's minutes: those, and every time after it, are the least it could be.
+    static func chargesLonger(_ route: TripRoute) -> Bool { route.waypoints.contains { $0.chargeLonger != nil } }
+
+    private static func summary(meters: Double?, driveSec: Double?, chargeSec: Double?, longer: Bool, metric: Bool) -> String {
         var parts: [String] = []
         if let meters { parts.append(distance(meters: meters, metric: metric)) }
         if let driveSec { parts.append("\(duration(driveSec)) driving") }
-        if let chargeSec, chargeSec > 0 { parts.append("\(duration(chargeSec)) charging") }
+        if let chargeSec, chargeSec > 0 { parts.append("\(duration(chargeSec))\(longer ? " or more" : "") charging") }
         return parts.joined(separator: " · ")
     }
 
@@ -296,7 +299,7 @@ enum TripPlanLogic {
             return known.count == routes.count ? known.reduce(0, +) : nil
         }
         return summary(meters: sum { $0.totalDriveDistanceMeters }, driveSec: sum { $0.totalDriveDurationSec },
-                       chargeSec: routes.compactMap(\.totalChargingDurationSec).reduce(0, +), metric: metric)
+                       chargeSec: routes.compactMap(\.totalChargingDurationSec).reduce(0, +), longer: routes.contains(where: chargesLonger), metric: metric)
     }
 
     /// The plan says the truck gets to the end of this route.
@@ -318,14 +321,54 @@ enum TripPlanLogic {
         return getsThere(route) ? "The battery reaches the destination without charging." : "The battery doesn't reach the destination, and this plan has no stop to charge at."
     }
 
+    /// The causes the server names, as the reason a charge was raised.
+    private static let raisedBy = ["cold": "cold", "heat": "heat", "headwind": "headwind", "rain": "rain", "snow": "snow", "setup": "your truck's setup"]
+    private static let longerIn = ["cold": "longer in this cold", "heat": "longer in this heat", "headwind": "longer into this headwind", "rain": "longer in this rain",
+                                   "snow": "longer in this snow", "setup": "longer with your truck's setup"]
+    private static let because = ["cold": "In this cold", "heat": "In this heat", "headwind": "Into this headwind", "rain": "In this rain", "snow": "In this snow",
+                                  "setup": "With your truck's setup"]
+
+    /// "Charge to 74% instead of 62%: cold": a charge the server raised to cover the next leg; nil when it wasn't. Over 80% a fast charge slows down
+    /// a lot. `limit` is the truck's charge limit as last read: the truck stops there, so it has to be set higher first. The web's words.
+    static func raisedLine(_ s: TripWaypoint, limit: Double?) -> String? {
+        guard let d = s.departureSoC, let p = s.plannedDepartureSoC else { return nil }
+        let to = Int(d.rounded()), from = Int(p.rounded())
+        guard to > from else { return nil }
+        let slow = to > 80 ? ". The last part, over 80%, takes much longer" : ""
+        let first = (limit.map { $0 > 0 && Int($0.rounded()) < to } ?? false) ? ". Set the truck's charge limit to \(to)% first" : ""
+        return "Charge to \(to)% instead of \(from)%: \(raisedBy[s.chargeLonger ?? ""] ?? "the weather")\(slow)\(first)"
+    }
+
+    /// Why the corrected plan doesn't get there and what helps, in the web's words; nil when the correction isn't what stops it.
+    static func unreachableLine(_ route: TripRoute, _ adj: TripWeatherAdjustment?, destination: String?) -> String? {
+        guard let u = adj?.unreachable, route.waypoints.indices.contains(u.waypoint) else { return nil }
+        let last = u.waypoint == route.waypoints.count - 1
+        let own = placeOnly(route.waypoints[u.waypoint].name)
+        let name = last ? [placeOnly(destination), own].first { !$0.isEmpty } ?? "your destination" : own.isEmpty ? "the next stop" : own
+        let help = u.leaveWith.map { "Leave with \(Int($0.rounded()))%." } ?? (u.addStop == true ? "Add a stop." : "Leave with more charge or add a stop.")
+        return "\(because[u.cause] ?? "In this weather") you wouldn't reach \(name). \(help)"
+    }
+
+    /// A place's own name inside a sentence: "Sample Store (Pine Hollow, CO) [Example Charging]" is "Sample Store". What stands in brackets goes before
+    /// the text is cut at its first comma, which could be inside them.
+    static func placeOnly(_ name: String?) -> String {
+        let whole = (name ?? "").trimmingCharacters(in: .whitespaces)
+        let bare = whole.replacingOccurrences(of: #"\([^()]*\)|\[[^\[\]]*\]"#, with: "", options: .regularExpression)
+        let head = (bare.split(separator: ",", omittingEmptySubsequences: false).first ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return head.isEmpty ? whole : head
+    }
+
     /// "200 kW · 25 min · 31% to 72%", leaving out what the plan did not say.
     static func stopDetail(_ s: TripWaypoint) -> String {
+        /// A raised charge has its reason in a line of its own (`raisedLine`).
+        let longer = s.chargeLonger.map { raisedLine(s, limit: nil) != nil ? " or more" : ", \(longerIn[$0] ?? "longer in this weather")" } ?? ""
         var parts: [String] = []
         if let kw = s.maxPowerKW, kw > 0 {
             // The stop's own station rating, with its type word (Fast above the AC ceiling, else Medium).
             parts.append(ChargerLabels.kind(kw: kw).map { "\(ChargerLabels.label($0)) · \(Int(kw.rounded())) kW" } ?? "\(Int(kw.rounded())) kW")
         }
-        if let c = s.chargeDurationSec, c > 0 { parts.append(duration(c)) }
+        if s.notReached == true { return (parts + ["Not reached"]).joined(separator: " · ") }
+        if let c = s.chargeDurationSec, c > 0 { parts.append(duration(c) + longer) }
         if let a = s.arrivalSoC, let d = s.departureSoC { parts.append("\(Int(a.rounded()))% to \(Int(d.rounded()))%") }
         return parts.joined(separator: " · ")
     }

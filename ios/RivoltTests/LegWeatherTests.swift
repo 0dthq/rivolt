@@ -85,10 +85,10 @@ final class LegWeatherTests: XCTestCase {
     }
 
     func testTheOneEstimateLineWithOrWithoutASetupFactor() {
-        XCTAssertEqual(LegWeather.estimateLine(multiplier: 1.14, withSetup: true), "Weather and your setup: +14% (estimate)")
-        XCTAssertEqual(LegWeather.estimateLine(multiplier: 1.14, withSetup: false), "Weather: +14% (estimate)")
-        XCTAssertEqual(LegWeather.estimateLine(multiplier: 0.92, withSetup: false), "Weather: −8% (estimate)")
-        XCTAssertNil(LegWeather.estimateLine(multiplier: 1.003, withSetup: false))
+        XCTAssertEqual(LegWeather.estimateLine(TripWeatherLeg(multiplier: 1.14), withSetup: true), "Weather and your setup: +14% (estimate)")
+        XCTAssertEqual(LegWeather.estimateLine(TripWeatherLeg(multiplier: 1.14), withSetup: false), "Weather: +14% (estimate)")
+        XCTAssertEqual(LegWeather.estimateLine(TripWeatherLeg(multiplier: 0.92), withSetup: false), "Weather: −8% (estimate)")
+        XCTAssertNil(LegWeather.estimateLine(TripWeatherLeg(multiplier: 1.003), withSetup: false))
     }
 
     func testTheClimbLineInTheAccountsUnitAndWaitsForBothFigures() {
@@ -97,6 +97,14 @@ final class LegWeatherTests: XCTestCase {
         XCTAssertNil(LegWeather.climbLine(climbM: nil, descentM: 670, metric: false))
         XCTAssertTrue(LegWeather.terrainCredit.hasPrefix("Terrain: USGS 3DEP"))
         XCTAssertFalse(LegWeather.showsClimb(nil))
+    }
+
+    func testTheEstimateNamesOnlyWhatIsCountedWhereThePlannerCountsTheRest() {
+        func line(_ leg: TripWeatherLeg, _ setup: Bool) -> String? { LegWeather.estimateLine(leg, withSetup: setup, plannerWeather: true) }
+        XCTAssertEqual(line(TripWeatherLeg(multiplier: 1.05, precipMm: 2), false), "Rain: +5% (estimate)")
+        XCTAssertEqual(line(TripWeatherLeg(multiplier: 1.08, precipMm: 2, snow: true), true), "Snow and your setup: +8% (estimate)")
+        XCTAssertEqual(line(TripWeatherLeg(multiplier: 1.03, tempC: -10, headwindKph: 40), true), "Your setup: +3% (estimate)", "the cold and the wind are in the planner's own figures")
+        XCTAssertNil(line(TripWeatherLeg(multiplier: 1, precipMm: 2), false))
     }
 
     func testAPlanWithWeatherDecodesAndCarriesTheProfileFlag() throws {
