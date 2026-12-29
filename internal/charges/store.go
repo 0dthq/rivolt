@@ -272,6 +272,7 @@ func (s *Store) MarkFree(ctx context.Context, externalID, currency string) (int6
 		    currency = NULLIF($3, ''),
 		    cost_source = 'user',
 		    network = NULL,
+		    own_charger_set_network = FALSE,
 		    network_state = NULL,
 		    estimate_month = NULL,
 		    estimate_url = NULL,
@@ -348,7 +349,7 @@ const chargeOnConflict = `
 			-- user's own price does, until Rivian's bill arrives. The
 			-- detection record survives a re-save that carries none
 			-- (only the detector sets it); Rivian's bill ends the state.
-			network          = CASE WHEN charges.cost_source = 'user' OR (charges.network_state = 'confirmed' AND EXCLUDED.cost_source IS DISTINCT FROM 'rivian') THEN charges.network ELSE EXCLUDED.network END,
+			network          = CASE WHEN charges.own_charger_set_network OR charges.cost_source = 'user' OR (charges.network_state = 'confirmed' AND EXCLUDED.cost_source IS DISTINCT FROM 'rivian') THEN charges.network ELSE EXCLUDED.network END,
 			network_state      = CASE WHEN charges.cost_source = 'user' THEN charges.network_state
 			                          WHEN EXCLUDED.cost_source = 'rivian' THEN NULL
 			                          WHEN charges.network_state = 'confirmed' THEN charges.network_state
@@ -1072,6 +1073,7 @@ func (s *Store) SetNetworkPrice(ctx context.Context, externalID, network, curren
 		    cost = round($3::numeric * energy_added_kwh::numeric, 4),
 		    currency = COALESCE(NULLIF($5, ''), currency),
 		    network = NULLIF($4, ''),
+		    own_charger_set_network = FALSE,
 		    cost_source = 'user',
 		    network_state = 'confirmed',
 		    estimate_month = NULL,
@@ -1107,6 +1109,7 @@ func (s *Store) ApplyNetworkRate(ctx context.Context, slug, network, currency st
 		    cost = round($4::numeric * energy_added_kwh::numeric, 4),
 		    currency = $5,
 		    network = $3,
+		    own_charger_set_network = FALSE,
 		    cost_source = 'network_estimate',
 		    estimate_month = NULL,
 		    estimate_url = NULL,
@@ -1263,7 +1266,7 @@ func (s *Store) NearestVerifiedNetwork(ctx context.Context, lat, lon, radiusM fl
 		FROM charges
 		WHERE user_id = $1
 		  AND COALESCE(network, '') <> ''
-		  AND (network_state = 'confirmed' OR cost_source = 'user')
+		  AND (network_state = 'confirmed' OR cost_source = 'user' OR own_charger_id IS NOT NULL)
 		  AND COALESCE(max_power_kw, 0) >= 50
 		  AND lat BETWEEN $2::float8 AND $3::float8
 		  AND lon BETWEEN $4::float8 AND $5::float8
