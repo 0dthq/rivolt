@@ -502,6 +502,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				p.Routes = p.Routes[:1:1]
 				day.Costs = day.Costs[:min(1, len(day.Costs))]
 			}
+			labelled[i] = nameStopZones(labelled[i])
 			resp.Days = append(resp.Days, day)
 		}
 		for i, p := range withGeometryAll(r.Context(), labelled, routeOptsOf(req.RoutePreferences.toRivian())) {
