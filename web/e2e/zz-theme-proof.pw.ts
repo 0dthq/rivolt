@@ -54,6 +54,7 @@ for (const [name, saved] of [["saved light", "light"], ["auto on a light device"
 
 // The fade stretched to 4 s, so it is still running when axe is called.
 test("axe during the theme fade: the old call reads mid-fade colours, the new one waits · iphone", async ({ browser }) => {
+  test.setTimeout(120_000);
   const contrast = async (Axe: typeof AxeOld) => {
     const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, colorScheme: "light" });
     const page = await ctx.newPage();
@@ -70,6 +71,7 @@ test("axe during the theme fade: the old call reads mid-fade colours, the new on
     await expect(page.getByTestId("access-refused")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     const fading = await page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSTransition && a.playState === "running").length);
+    console.log(`DIAG fading=${fading}, axe starts`);
     const ax = await new Axe({ page }).withTags(RULES).exclude(".maplibregl-map").analyze();
     await ctx.close();
     return { fading, violations: ax.violations.map((v) => `${v.id}:${v.nodes.length}`) };
