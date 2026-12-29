@@ -462,3 +462,38 @@ test("only what the person changes is written to a trip that names little · @we
   expect(seen.plans[0].drive_mode).toBe("DISTANCE");
   expect(seen.saves[0].body.inputs).toEqual({ origin: DENVER, destination: CHICAGO, drive_mode: "DISTANCE" });
 });
+
+test("a new start takes the departure to its own clock, also when the trip is opened again · @webkit", async ({ page }) => {
+  const alpha = single("st-a", "Alpha", DENVER, BOSTON, { departure_at: "2027-03-02T09:00", departure_local: "2027-03-02T08:00", departure_tz: "America/Denver" });
+  const seen = await open(page, [alpha], {}, (p) =>
+    p.route("**/api/trips/zones", (r) => r.fulfill({ json: { zones: (r.request().postDataJSON() as { points: { lon?: number; longitude?: number }[] }).points.map((x) => ((x.lon ?? x.longitude)! < -100 ? "America/Denver" : "America/New_York")) } })),
+  );
+  await openTrip(page, /Alpha/);
+  const zone = page.waitForResponse("**/api/trips/zones");
+  await swap(page);
+  await zone;
+  await update(page);
+  await expect.poll(() => seen.saves.length).toBe(1);
+  expect(seen.saves[0].body.inputs).toMatchObject({ origin: { label: "Boston" }, departure_local: "2027-03-02T08:00", departure_tz: "America/New_York" });
+  await page.reload();
+  await openTrip(page, /Alpha/);
+  await page.getByRole("button", { name: "Re-plan now" }).click();
+  await expect.poll(() => seen.plans.length).toBe(2);
+  expect(seen.plans.map((p) => new Date(p.depart_at).toISOString())).toEqual(["2027-03-02T13:00:00.000Z", "2027-03-02T13:00:00.000Z"]);
+});
+
+test("a trip deleted on another device is saved as a new one · @webkit", async ({ page }) => {
+  const trips = [single("st-a", "Alpha", DENVER, CHICAGO), single("st-b", "Bravo", BOSTON, MIAMI)];
+  const seen = await open(page, trips);
+  await openTrip(page, /Alpha/);
+  trips.shift();
+  // Deleting the other one reads the list again.
+  page.on("dialog", (d) => void d.accept());
+  await page.getByRole("tab", { name: /^Saved/ }).click();
+  await page.getByRole("button", { name: "delete", exact: true }).last().click();
+  await expect(page.getByRole("button", { name: "delete", exact: true })).toHaveCount(0);
+  await page.getByRole("tab", { name: "Planner" }).click();
+  await bar(page).getByRole("button", { name: "Save trip" }).click();
+  await bar(page).getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => seen.saves.map((s) => s.method)).toEqual(["POST"]);
+});

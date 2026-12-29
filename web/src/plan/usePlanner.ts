@@ -27,7 +27,6 @@ type OpenTrip = {
   // Goes up with every saved trip opened. A plan, a re-plan or a save that was started for another one changes nothing here.
   seq: number;
   id: string | null;
-  name: string | null;
   // As they are stored, and what the form showed for them. Null for a trip that was not opened from a saved one.
   opened: { inputs: SavedTripInputs; fields: FormFields } | null;
   // The plan as it is stored, and the object that stands for it on screen.
@@ -35,7 +34,7 @@ type OpenTrip = {
   // It has, or had, a plan: it is not saved without one.
   hadPlan: boolean;
 };
-const NO_TRIP: OpenTrip = { seq: 0, id: null, name: null, opened: null, plan: null, hadPlan: false };
+const NO_TRIP: OpenTrip = { seq: 0, id: null, opened: null, plan: null, hadPlan: false };
 
 // usePlanner: the planner's state, queries, mutations and handlers, so TripPlanPage is layout.
 export function usePlanner() {
@@ -337,7 +336,8 @@ export function usePlanner() {
     mode: driveMode,
     adapter: hasAdapter,
     roads: routePrefs,
-    departure: [departureAt, departureClock],
+    // On the clock at the start it is another moment at another start.
+    departure: [departureAt, departureClock, ...(departureAt && departureClock === "start" ? [origin?.lat, origin?.lon] : [])],
     nights: extraStops.map((st, i) => (overnightFlags[i] ? [st.lat, st.lon, optsFor(st)] : null)),
   };
   // That a save could not be planned is over with the next plan, unless the save itself is what plans.
@@ -636,7 +636,7 @@ export function usePlanner() {
       const saved = await (vars.id ? backend.savedTripUpdate(vars.id, body) : backend.savedTripCreate(body));
       // From here on this is the open trip, with what was stored for it, unless another one was opened meanwhile.
       if (trip.seq === tripRef.current.seq) {
-        setTrip({ id: saved.id, name: vars.name, opened: { inputs, fields }, plan: shown && body.plan ? { shown, stored: body.plan, advice: body.advice } : null });
+        setTrip({ id: saved.id, opened: { inputs, fields }, plan: shown && body.plan ? { shown, stored: body.plan, advice: body.advice } : null });
       }
       return saved;
     },
@@ -649,7 +649,7 @@ export function usePlanner() {
       if (tripRef.current.id === id) {
         setLoadedSnapshot(null);
         // With no plan left the places are like a trip that never had one.
-        setTrip({ id: null, name: null, ...(!planMutation.data && !multidayMutation.data && !multidaySnapshot ? { plan: null, hadPlan: false } : {}) });
+        setTrip({ id: null, ...(!planMutation.data && !multidayMutation.data && !multidaySnapshot ? { plan: null, hadPlan: false } : {}) });
       }
     },
   });
@@ -727,7 +727,7 @@ export function usePlanner() {
       setLoadedSnapshot(null);
     }
     justOpenedRef.current = i;
-    setTrip({ seq: tripRef.current.seq + 1, id: t.id, name: t.name, opened: null, plan: t.plan && shown ? { shown, stored: t.plan, advice: t.advice } : null, hadPlan: !!t.plan });
+    setTrip({ seq: tripRef.current.seq + 1, id: t.id, opened: null, plan: t.plan && shown ? { shown, stored: t.plan, advice: t.advice } : null, hadPlan: !!t.plan });
   };
 
   // When the plan on screen leaves, and the clock at its start. A From picked since then on another clock does not move it: it leaves when it was
@@ -862,7 +862,6 @@ export function usePlanner() {
     setMultidaySnapshot,
     setLoadedSnapshot,
     activeTripId: tripRef.current.id,
-    activeTripName: tripRef.current.name,
     saveTripMutation,
     deleteTripMutation,
     loadSavedTrip,
