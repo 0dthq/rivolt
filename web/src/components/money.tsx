@@ -1,4 +1,5 @@
 import { DCFC_MIN_KW } from "../lib/ledger";
+import { NO_ENERGY_TEXT } from "../lib/activityFeed";
 import { appPath, detailPath } from "../lib/demo";
 import { ENERGY_ESTIMATED_NOTE, ESTIMATED_FIGURE } from "../lib/energyEstimated";
 import { hasOpenNetworkState } from "../lib/autoNetwork";
@@ -259,7 +260,12 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   const homeEstimated = useContext(HomeRateEstimatedContext);
   const [open, setOpen] = useState(false);
   const chip = kindChip(r);
-  const g = grammarFor(r);
+  // Failed tries folded in with a good charge ask for nothing: what the row asks and links to comes from the other sessions.
+  const live = r.sessions.filter((x) => !x.no_price);
+  // The receipt's flags cover every session: leave out what only the failed tries raised.
+  const gone = r.sessions.filter((x) => x.no_price);
+  const rl: Receipt = gone.length === 0 ? r : { ...r, sessions: live, flags: r.flags.filter((f) => live.some((x) => x.flags?.includes(f)) || !gone.some((x) => x.flags?.includes(f))) };
+  const g = grammarFor(rl);
   // Rivian receipts are on for this user when the server sends the matched counts.
   const billedMode = r.billed_sessions != null;
   // Some sessions matched a receipt and some did not: the row total is still our estimate, with
@@ -267,28 +273,32 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   const billedPart = r.sessions.reduce((a, x) => a + (x.billed_cost ?? 0), 0);
   const partly = billedMode && r.billed_cost == null && (r.billed_sessions ?? 0) > 0 && (r.estimated_sessions ?? 0) > 0 && billedPart > 0;
   const parentID = r.sessions[0]?.charge_id ?? r.receipt_id.replace(/^rcpt_/, "");
-  const notes = r.flags.map((f) => FLAG_TEXT[f]).filter(Boolean) as string[];
+  // A failed try says one thing: no price asked for, no source, no second note about the energy.
+  const nothing = !!r.no_energy;
+  const unpriced = !!r.no_price;
+  // "No energy recorded" is for a lost count, so failed tries alone don't raise it.
+  const notes = rl.flags.filter((f) => f !== "null_energy" || r.sessions.some((x) => !x.no_energy && x.flags?.includes(f))).map((f) => FLAG_TEXT[f]).filter(Boolean) as string[];
   if (r.spans_days > 1) notes.unshift(`${r.spans_days} days`);
   const extra = r.session_count - 1;
   // One action per row. A missing or pending price outranks a likely
   // wrong one; the link opens the first session with that problem.
   const addPrice = g === "unknown" || g === "pending" || needsPrice(r);
-  const confirmPending = hasOpenNetworkState(r);
+  const confirmPending = hasOpenNetworkState(rl);
   // A fast-charging session waiting on the user's own rate, or priced from the tracker's typical price: either way the way out is
   // their own rate in Settings (the seeded table is gone).
-  const rateSession = r.sessions.find((x) => x.needs_rate);
+  const rateSession = live.find((x) => x.needs_rate);
   const needsRate = !!r.needs_rate || !!rateSession;
   const rateSlug = r.rate_slug || rateSession?.rate_slug || null;
   // The detection's network name isn't on an unpriced charge: name it from the user's networks list by its slug.
   const nets = useQuery({ queryKey: ["charging-networks"], queryFn: () => backend.getChargingNetworks(), staleTime: 60_000, enabled: needsRate && !(r.network || rateSession?.network) });
   const rateName = r.network || rateSession?.network || networkNameFromSlug(nets.data, rateSlug);
-  const observed = r.cost_source === "observed_estimate" || r.sessions.some((x) => x.cost_source === "observed_estimate");
-  const rateAction = needsRate ? `Set your rate${rateName ? ` for ${rateName}` : ""} →` : observed ? "Set your rate →" : null;
-  const action = needsRate ? null : addPrice ? "Add price →" : g === "suspect" ? "Fix price →" : confirmPending ? "Confirm →" : null;
+  const observed = (live.length === r.sessions.length && r.cost_source === "observed_estimate") || live.some((x) => x.cost_source === "observed_estimate");
+  const rateAction = unpriced ? null : needsRate ? `Set your rate${rateName ? ` for ${rateName}` : ""} →` : observed ? "Set your rate →" : null;
+  const action = needsRate || unpriced ? null : addPrice ? "Add price →" : g === "suspect" ? "Fix price →" : confirmPending ? "Confirm →" : null;
   const target = addPrice
-    ? r.sessions.find((x) => x.cost == null || x.cost_source === "unknown" || x.cost_source === "home_rate_misapplied")
-    : r.sessions.find((x) => x.cost_source === "home_rate" && x.flags.includes("home_rate_away"));
-  const fixID = target?.charge_id ?? (confirmPending ? r.sessions.find((x) => hasOpenNetworkState(x))?.charge_id : undefined) ?? parentID;
+    ? live.find((x) => x.cost == null || x.cost_source === "unknown" || x.cost_source === "home_rate_misapplied")
+    : live.find((x) => x.cost_source === "home_rate" && x.flags?.includes("home_rate_away"));
+  const fixID = target?.charge_id ?? (confirmPending ? live.find((x) => hasOpenNetworkState(x))?.charge_id : undefined) ?? live[0]?.charge_id ?? parentID;
   return (
     <li className="py-1">
       <div className="flex items-start gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-neutral-900/70">
@@ -302,10 +312,12 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
               {formatDateTime(r.started_at)}
               <span className={`ml-2 rounded-full border px-1.5 py-px text-[11px] ${chip.chip}`}>{chip.label}</span>
             </Link>
-            <MoneyValue r={r} currency={currency} className="shrink-0 text-sm font-medium tabular-nums text-neutral-100" />
+            {!unpriced && <MoneyValue r={rl} currency={currency} className="shrink-0 text-sm font-medium tabular-nums text-neutral-100" />}
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-400">
-            {r.energy_estimated ? (
+            {nothing ? (
+              <span>{NO_ENERGY_TEXT}</span>
+            ) : r.energy_estimated ? (
               <span className={`tabular-nums ${ESTIMATED_FIGURE}`} title={ENERGY_ESTIMATED_NOTE} data-energy-estimated="true">
                 ~{r.kwh.toFixed(1)} kWh
               </span>
@@ -347,13 +359,13 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
                   {formatMoney(billedPart, r.sessions.find((x) => x.billed_cost != null)?.billed_currency || currency)} billed by Rivian
                 </span>
               </span>
-            ) : (
+            ) : unpriced ? null : (
               <span className={g === "suspect" || g === "pending" ? "text-amber-300/90" : "text-neutral-500"}>
                 {billedMode && r.cost_source !== "rivian" && g !== "unknown" && g !== "pending" && g !== "free" && (
                   <span data-price-label="estimated" className="font-medium text-neutral-300">Estimated · </span>
                 )}
-                {sourceLabel(r, currency)}
-                {homeEstimated && grammarFor(r) === "recorded" && fromHomeRate(r) && <span data-home-rate-estimated-label> · state average, estimated</span>}
+                {sourceLabel(rl, currency)}
+                {homeEstimated && g === "recorded" && fromHomeRate(rl) && <span data-home-rate-estimated-label> · state average, estimated</span>}
               </span>
             )}
             {rateAction && (
@@ -382,10 +394,10 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
               {r.sessions.map((x) => (
                 <li key={x.charge_id} className="flex justify-between gap-3 tabular-nums">
                   <Link to={detailPath("charges", x.charge_id)} className="hover:text-neutral-200">
-                    {formatDateTime(x.started_at)} · {x.kwh != null ? `${x.energy_estimated ? "~" : ""}${x.kwh.toFixed(1)} kWh` : "— kWh"}
+                    {formatDateTime(x.started_at)} · {x.no_energy ? NO_ENERGY_TEXT : x.kwh != null ? `${x.energy_estimated ? "~" : ""}${x.kwh.toFixed(1)} kWh` : "— kWh"}
                     {x.kind === "dcfc" ? " · Fast" : ""}
                   </Link>
-                  <MoneyValue r={x} currency={currency} />
+                  {!x.no_price && <MoneyValue r={x} currency={currency} />}
                 </li>
               ))}
             </ul>

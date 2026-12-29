@@ -82,7 +82,7 @@ var seoPages = map[string]map[string]seoPage{
 			title: "Is it safe to connect my Rivian account to Rivolt?",
 			desc:  "What Rivolt keeps, what it does, how to undo it, and why to connect a separate Authorized Driver account. " + notAffiliated,
 			summary: "Connect a separate Authorized Driver account if you can. Rivolt keeps your Rivian email and an encrypted session token, never your password. " +
-				"It is read-only and can't control your truck; sign out in Settings or remove the driver in the Rivian app to undo it. It is independent of Rivian and can break. " + notAffiliated,
+				"It reads your truck's data and sends nothing to your truck unless you ask. It can't drive, unlock or start it; sign out in Settings or remove the driver in the Rivian app to undo it. It is independent of Rivian and can break. " + notAffiliated,
 		},
 		pathNetworks: {
 			title: "Rivian fast-charging networks: plans and typical prices",

@@ -17,15 +17,15 @@ const renderLines = () =>
   );
 
 describe("the lines above the Rivian sign-in form", () => {
-  it("say what Rivolt does with the login: reads, sends no commands, never stores the password", () => {
+  it("say what Rivolt does with the login: reads, sends a trip only when asked, never stores the password", () => {
     vi.spyOn(config, "useDemoEnabled").mockReturnValue(false);
     renderLines();
     expect(screen.getByText(CONNECT_TRUST_LINE)).toBeInTheDocument();
-    expect(CONNECT_TRUST_LINE).toMatch(/sends no commands to your truck/);
+    expect(CONNECT_TRUST_LINE).toMatch(/sends it a trip only when you ask/);
     // It names location, the most sensitive thing read, and says "such as" so the list is not read as a promise (DA).
     expect(CONNECT_TRUST_LINE).toMatch(/such as drives, charges, battery and location/);
     expect(CONNECT_TRUST_LINE).toBe(
-      "Connect a Rivian account and Rivolt reads your truck's data, such as drives, charges, battery and location. It sends no commands to your truck, and your Rivian password is used once to sign in and never stored.",
+      "Connect a Rivian account and Rivolt reads your truck's data, such as drives, charges, battery and location. It can't drive, unlock or start your truck and sends it a trip only when you ask. Your Rivian password is used once to sign in and never stored.",
     );
     expect(CONNECT_TRUST_LINE).toMatch(/password is used once to sign in and never stored/);
     // No longer points people at their main login.

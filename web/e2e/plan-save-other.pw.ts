@@ -277,9 +277,7 @@ test("a plan is stored with the settings it was made with: a changed one is plan
   await openTrip(page, /Alpha/);
   await page.getByRole("button", { name: "Re-plan now" }).click();
   await expect.poll(() => seen.plans.length).toBe(1);
-  const more = page.locator("[data-plan-more-toggle]");
-  if (await more.isHidden()) await page.locator("[data-plan-edit]").click();
-  await more.click();
+  await page.locator("[data-plan-more-toggle]").click(); // planning again opens the form
   await page.getByRole("radio", { name: "Conserve" }).click();
   go();
   await expect(bar(page)).toBeVisible();
@@ -300,7 +298,7 @@ test("a trip saved without a departure does not take the one of the trip before 
   expect(seen.saves[0].body.inputs.departure_at ?? "").toBe("");
 });
 
-test("a night added and planned, then planned again and that fails: Save does not store the trip without its plan · @webkit", async ({ page }) => {
+test("a night added and planned, then planned again and that fails: Save stores the plan that is still on screen, made for the same trip · @webkit", async ({ page }) => {
   const seen = await open(page, [single("st-a", "Way back", DENVER, CHICAGO)]);
   await openTrip(page, /Way back/);
   await page.locator("[data-plan-edit]").click();
@@ -310,23 +308,22 @@ test("a night added and planned, then planned again and that fails: Save does no
   const plan = page.locator("[data-plan-submit] button[type=submit]");
   await plan.click();
   await expect(page.getByText(/2-day trip/).first()).toBeVisible();
-  let fails = true;
-  await page.route("**/api/trips/plan-multiday", (r) => (fails ? (seen.order.push("fails"), r.fulfill({ status: 502, json: { error: "x" } })) : r.fallback()));
+  await page.route("**/api/trips/plan-multiday", (r) => (seen.order.push("fails"), r.fulfill({ status: 502, json: { error: "x" } })));
   if (await plan.isHidden()) await page.locator("[data-plan-edit]").click();
   await plan.click();
   await expect.poll(() => seen.order).toEqual(["plan-multi", "fails"]);
-  await update(page);
-  await expect(bar(page).getByRole("alert")).toContainText("“Way back” wasn't saved");
-  expect(seen.saves).toHaveLength(0);
-  fails = false;
+  await expect(page.locator("[data-plan-submit-error]")).toBeVisible();
   await update(page);
   await expect.poll(() => seen.saves.length).toBe(1);
+  expect(seen.order.filter((x: string) => x === "fails")).toHaveLength(1);
   expect(seen.saves[0].body.plan.days.map((d: J) => d.tag)).toEqual(["new", "new"]);
+  expect(seen.saves[0].body.inputs.extra_stops).toHaveLength(1);
 });
 
 const underWay = async (page: Page) => {
   const at = new Date().toISOString();
-  await page.route("**/api/trips/saved/*/active", (r) => {
+  await page.route("**/api/vehicles/owned", (r) => r.fulfill({ json: { vehicles: [{ rivian_vehicle_id: "sample", display_name: "Sample R1S", model: "R1S" }] } }));
+  await page.route("**/api/trips/saved/*/active*", (r) => {
     const alpha = r.request().url().includes("st-a");
     return r.fulfill({ json: { version: 1, saved_trip_id: alpha ? "st-a" : "st-b", kind: "multiday", day_count: 2, remaining_days: 2, state: alpha ? "active" : "upcoming", ...(alpha ? { current_day: 1, phase: "driving", position: { lat: 41, lon: -90, soc: 61, at }, vias_passed: [] } : {}) } });
   });

@@ -8,7 +8,8 @@
 # <out-dir>/assets (plus <out-dir>/MANIFEST.json), which the image ships at /app/web-carry and the server reads for a chunk it lacks:
 #   - this build's own assets (<dist-dir>/assets);
 #   - the main builds of the last WINDOW_HOURS (48): the previous main image's carry, kept by each file's age;
-#   - the last two final releases, whatever their age (prod can sit on one for days): their images' carry, whole.
+#   - the last two final releases, whatever their age (prod can sit on one for days): the assets of their own build, not what their images
+#     carried from older ones. Taking their carry whole made every release hold everything the releases before it held: it only grew.
 # Each source is an image from the registry; its /app/web-carry is copied out with `docker create` + `docker cp` (nothing is run). Hashed names
 # never collide, so a file already collected is left alone. A source that cannot be copied (no network, the image is gone, or it predates the
 # carry) does NOT fail the build: it is listed under "missing" in the manifest, the server exports its count as
@@ -69,7 +70,8 @@ fetch() {
   return $rc
 }
 
-# take MODE LABEL REF: mode chain keeps files younger than the window (by the manifest's time), mode final keeps all.
+# take MODE LABEL REF: mode chain keeps files younger than the window (by the manifest's time); mode final keeps the files of that image's own
+# build (stamped with the manifest's built_at), whatever their age.
 take() {
   local mode=$1 label=$2 ref=$3 dir="$work/src-$2"
   if ! fetch "$ref" "$dir"; then
@@ -78,12 +80,14 @@ take() {
     return
   fi
   sources+=("$label")
-  local name t
+  local name t built
   if [ -f "$dir/MANIFEST.json" ] && command -v jq >/dev/null; then
+    built=$(jq -r '.built_at // empty' "$dir/MANIFEST.json")
     while IFS=$'\t' read -r name t; do
       [ -f "$dir/assets/$name" ] || continue
       case "$name" in */*|"") continue ;; esac
       if [ "$mode" = chain ] && [ $(( now - t )) -gt "$window" ]; then continue; fi
+      if [ "$mode" = final ] && [ -n "$built" ] && [ "$t" != "$built" ]; then continue; fi
       add_file "$dir" "$name" "$t"
     done < <(jq -r '.files | to_entries[] | "\(.key)\t\(.value)"' "$dir/MANIFEST.json" | sed 's#^assets/##')
   else

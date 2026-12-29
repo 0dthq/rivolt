@@ -338,9 +338,9 @@ func (j *InactivePurge) sendWarning(ctx context.Context, w db.InactiveWarning) e
 			"before then.\n\n" +
 			"Connect it here:\n\n  " + link + "\n\n" +
 			"Connecting takes about two minutes: you sign in with the same login you use in\n" +
-			"the Rivian app. Rivolt only reads your vehicle data and never sends commands to\n" +
-			"your car. If you no longer want the account, there is nothing to do: it will be\n" +
-			"removed automatically.\n",
+			"the Rivian app. Rivolt reads your vehicle data and sends nothing to your truck\n" +
+			"unless you ask. If you no longer want the account, there is nothing to do: it\n" +
+			"will be removed automatically.\n",
 	})
 }
 

@@ -32,7 +32,7 @@ describe("replanRequest", () => {
     expect(r.req.origin_from_vehicle).toBe(true);
     expect(r.req.days[0].vias).toEqual([at("v2", 1.8)]);
     expect(r.req.days[0].depart_at).toBeUndefined();
-    expect(r.req).not.toHaveProperty("vehicle_id");
+    expect(r.req.vehicle_id).toBe("v1");
     expect(r.req).not.toHaveProperty("starting_soc");
     expect(r.req.start_at).toBe("2026-10-20T16:05:00.000Z");
     expect(r.soc).toBe(61);
@@ -79,7 +79,7 @@ describe("backupRequest", () => {
     expect(r.req.days[0].vias).toBeUndefined();
     expect(r.req.start_at).toBe("2026-10-21T13:00:00Z");
     expect(r.req).not.toHaveProperty("origin_from_vehicle");
-    expect(r.req).not.toHaveProperty("vehicle_id");
+    expect(r.req.vehicle_id).toBe("v1");
     expect(r.name).toBe("Mill Road Supercharger");
     expect(r.short).toBe(false);
     expect(base.days[1].vias).toBeUndefined(); // the saved request is not touched

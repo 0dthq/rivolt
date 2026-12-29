@@ -48,19 +48,24 @@ func TestParseChargerDetails(t *testing.T) {
 	_ = json.Unmarshal([]byte(`{"chargerByIds":[
 		{"id":"other","chargingStation":{"network":"Tesla","networkId":"TESLA"},"rivianOnly":false},
 		{"id":"site-7","chargingStation":{"network":"Rivian Adventure Network","networkId":"RIVIAN_ADVENTURE"},"rivianOnly":false}]}`), &d)
-	ci := parseChargerDetails(d, "site-7")
+	ci, _ := parseChargerDetails(d, "site-7")
 	if ci == nil || ci.ID != "site-7" || ci.NetworkID != "RIVIAN_ADVENTURE" {
 		t.Fatalf("picked %+v", ci)
 	}
 	d = chargerDetailsData{}
 	_ = json.Unmarshal([]byte(`{"chargerByIds":[]}`), &d)
-	if parseChargerDetails(d, "x") != nil {
-		t.Error("no charger: want nil")
+	if ci, a := parseChargerDetails(d, "x"); ci != nil || a != (chargerAnswer{}) {
+		t.Errorf("no charger: want nil and an empty answer, got %+v %+v", ci, a)
 	}
 	d = chargerDetailsData{}
 	_ = json.Unmarshal([]byte(`{"chargerByIds":[{"id":"x","chargingStation":null,"rivianOnly":null}]}`), &d)
-	if parseChargerDetails(d, "x") != nil {
-		t.Error("a charger with no network says nothing: want nil")
+	if ci, a := parseChargerDetails(d, "x"); ci != nil || a != (chargerAnswer{Entries: 1}) {
+		t.Errorf("a charger with no network says nothing: want nil, got %+v %+v", ci, a)
+	}
+	d = chargerDetailsData{}
+	_ = json.Unmarshal([]byte(`{"chargerByIds":[{"id":"x","chargingStation":{"network":"","networkId":null},"rivianOnly":null}]}`), &d)
+	if ci, a := parseChargerDetails(d, "x"); ci != nil || a != (chargerAnswer{Entries: 1, Station: true}) {
+		t.Errorf("an empty station: got %+v %+v", ci, a)
 	}
 }
 
@@ -156,7 +161,7 @@ func TestChargerLookupRequestShape(t *testing.T) {
 	if err != nil || st.chargerID() != "site-7" {
 		t.Fatalf("status %+v, err %v", st, err)
 	}
-	ci, err := c.ChargerDetails(ctx, st.chargerID(), "veh")
+	ci, _, err := c.ChargerDetails(ctx, st.chargerID(), "veh")
 	if err != nil || ci == nil || ci.DisplayNetwork() != NetworkRivianAdventure {
 		t.Fatalf("details %+v, err %v", ci, err)
 	}
@@ -203,6 +208,7 @@ type lookupCounter struct {
 	statusErr       error
 	statusOut       *ChargingSessionStatus
 	info            *ChargerInfo
+	answer          chargerAnswer
 }
 
 func (l *lookupCounter) lookup() chargerLookup {
@@ -211,9 +217,9 @@ func (l *lookupCounter) lookup() chargerLookup {
 			l.status.Add(1)
 			return l.statusOut, l.statusErr
 		},
-		details: func(context.Context, string, string) (*ChargerInfo, error) {
+		details: func(context.Context, string, string) (*ChargerInfo, chargerAnswer, error) {
 			l.details.Add(1)
-			return l.info, nil
+			return l.info, l.answer, nil
 		},
 	}
 }
@@ -232,6 +238,27 @@ func waitUntil(t *testing.T, what string, ok func() bool) {
 			t.Fatalf("timed out waiting for %s", what)
 		}
 		time.Sleep(time.Millisecond)
+	}
+}
+
+// An answer that names no network logs its shape, never its values: which id was asked, how many entries, which parts.
+func TestChargerLookupNoNetworkLogsShape(t *testing.T) {
+	var buf syncBuffer
+	m := NewStateMonitor(nil, slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	l := &lookupCounter{statusOut: &ChargingSessionStatus{LocationID: "SECRET-LOC", SiteID: "SECRET-SITE"}, answer: chargerAnswer{Entries: 1, Station: true}}
+	cancel := runLookup(m, l)
+	defer cancel()
+
+	setCharging(m, "v", "charging_active", 1, 1)
+	waitUntil(t, "the log line", func() bool { return strings.Contains(buf.String(), "no network for the charging location") })
+	out := buf.String()
+	for _, want := range []string{"id_kind=site", "entries=1", "has_station=true", "has_rivian_only=false"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "SECRET") {
+		t.Errorf("ids must not be logged:\n%s", out)
 	}
 }
 

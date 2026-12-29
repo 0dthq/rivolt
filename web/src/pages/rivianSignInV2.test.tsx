@@ -58,7 +58,7 @@ describe("signup_v2 Rivian sign-in", () => {
     expect(safer.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole("link", { name: "How" }).getAttribute("href")).toBe("/driver-account");
     const text = document.body.textContent ?? "";
-    expect(text).toContain("Use your Rivian app login. Read-only, and your password is never stored.");
+    expect(text).toContain("Use your Rivian app login. Rivolt reads your data and never stores your password.");
     expect(text).toContain("Rivolt records your truck's location and vehicle data.");
     expect(screen.getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe("/privacy");
     expect(text).toContain("Not affiliated with Rivian.");

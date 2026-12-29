@@ -38,6 +38,7 @@ var inventory = map[string]string{
 	"internal/maps/proxy.go":              "not gated: reverse proxy to the in-cluster routing and tile services, read only, nothing leaves the cluster",
 	"internal/maps/valhalla.go":           "not gated: routing lookup, read only",
 	"internal/chargers/archive.go":        "not gated: charger data read",
+	"internal/chargers/ranged.go":         "not gated: public places file read",
 	"internal/geocoding/photon.go":        "not gated: place search read",
 	"internal/geocoding/geocoding.go":     "not gated: place search read",
 	"internal/elevation/resolver.go":      "not gated: elevation read",

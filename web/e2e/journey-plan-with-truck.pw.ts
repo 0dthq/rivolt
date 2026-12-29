@@ -116,7 +116,7 @@ for (const theme of ["dark", "light"] as const) {
     });
 
     await test.step("starting charge and the more options, opened and closed", async () => {
-      const soc = page.getByRole("slider", { name: "Starting SoC" });
+      const soc = page.getByRole("slider", { name: "Charge at start" });
       await soc.fill("85");
       await expect(soc).toHaveValue("85");
       await page.getByRole("button", { name: /^(Use live|Clear)$/ }).click(); // the stub sends no live charge here, so the reset reads Clear
@@ -151,7 +151,7 @@ for (const theme of ["dark", "light"] as const) {
     await test.step("Plan trip, and the result", async () => {
       await page.getByRole("button", { name: "Plan trip" }).click();
       await expect(page.locator("[data-plan-bar]")).toBeVisible();
-      expect(planReqs.length).toBe(1);
+      await expect.poll(() => planReqs.length).toBe(1); // without a truck list the page asks for it first
       // What the server is asked, after every button was pressed and undone: charge 85, arrival 15, everyday mode, no adapter, Home then the favorite, no via stop, no departure time.
       expect(planReqs[0]).toMatchObject({ starting_soc: 85, target_arrival_soc_percent: 15, drive_mode: "EVERYDAY", has_adapter: false });
       expect(planReqs[0]).not.toHaveProperty("depart_at");

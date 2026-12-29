@@ -1,4 +1,4 @@
-import { billedWhere } from "../lib/billedWhere";
+import { chargeWhere } from "../lib/billedWhere";
 import { formatMoney } from "../lib/ledger";
 import { ENERGY_ESTIMATED_NOTE, ESTIMATED_FIGURE, isEnergyEstimated } from "../lib/energyEstimated";
 import { appPath } from "../lib/demo";
@@ -15,6 +15,7 @@ import {
   num,
   pct,
 } from "../lib/format";
+import { chargeAddedNothing, chargeNoPrice, NO_ENERGY_TEXT } from "../lib/activityFeed";
 
 // The drive and charge tables shared by the Drives and Charges pages and the
 // Activity page's Table view.
@@ -138,17 +139,18 @@ export function ChargeTable({
               <td data-col="start" className="py-2 pr-4 text-neutral-300 whitespace-nowrap">
                 {formatDateTime(c.StartedAt)}
                 {/* The Location column is hidden on a phone, so the name goes under the start there. */}
-                {billedWhere(c) && (
+                {chargeWhere(c) && (
                   <span data-billed-where="phone" className="mt-0.5 block max-w-[12rem] whitespace-normal break-words text-xs text-neutral-500 sm:hidden">
-                    {billedWhere(c)}
+                    {chargeWhere(c)}
                   </span>
                 )}
               </td>
               <td data-col="location" className="py-2 pr-4 whitespace-nowrap">
-                <LocationBadge label={labelByID.get(c.ID) ?? ""} />
-                {billedWhere(c) && (
-                  <span data-billed-where="wide" className="mt-0.5 block max-w-[16rem] truncate text-xs text-neutral-500" title={billedWhere(c)}>
-                    {billedWhere(c)}
+                {/* A name the person gave takes the place of the dash. */}
+                {(labelByID.get(c.ID) || !c.charger_name) && <LocationBadge label={labelByID.get(c.ID) ?? ""} />}
+                {chargeWhere(c) && (
+                  <span data-billed-where="wide" className="mt-0.5 block max-w-[16rem] truncate text-xs text-neutral-500" title={chargeWhere(c)}>
+                    {chargeWhere(c)}
                   </span>
                 )}
               </td>
@@ -159,7 +161,9 @@ export function ChargeTable({
                 {pct(c.StartSoCPct)} → {pct(c.EndSoCPct)}
               </td>
               <td data-col="energy" className="py-2 pr-4 text-neutral-200 tabular-nums">
-                {isEnergyEstimated(c) && c.EnergyAddedKWh > 0 ? (
+                {chargeAddedNothing(c) ? (
+                  <span className="text-neutral-400">{NO_ENERGY_TEXT}</span>
+                ) : isEnergyEstimated(c) && c.EnergyAddedKWh > 0 ? (
                   <span className={ESTIMATED_FIGURE} title={ENERGY_ESTIMATED_NOTE} data-energy-estimated="true">
                     ~{num(c.EnergyAddedKWh, 1, "kWh")}
                   </span>
@@ -171,7 +175,9 @@ export function ChargeTable({
                 {num(c.MaxPowerKW, 1)}
               </td>
               <td data-col="cost" className="py-2 pr-4 text-neutral-400 tabular-nums">
-                {c.Cost > 0
+                {chargeNoPrice(c)
+                  ? "—"
+                  : c.Cost > 0
                   ? formatMoney(c.Cost, c.Currency || "USD")
                   : c.estimated_cost && c.estimated_cost > 0
                     ? formatMoney(c.estimated_cost, c.estimated_currency || "USD")

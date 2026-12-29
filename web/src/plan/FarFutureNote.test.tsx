@@ -8,7 +8,7 @@ describe("FarFutureNote", () => {
   it("says the plan is from today's network and to plan again within a month", () => {
     render(<FarFutureNote show />);
     const note = screen.getByRole("note");
-    expect(note).toHaveTextContent(/today's network and conditions, not the date you leave/);
+    expect(note).toHaveTextContent(/today's network and today's weather, not the date you leave/);
     expect(note).toHaveTextContent(/within a month of leaving/);
     expect(note.textContent).toBe(FAR_FUTURE_NOTE);
   });
