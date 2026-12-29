@@ -21,6 +21,7 @@ var importLike = regexp.MustCompile(`(?i)import|upload|restore|bulk`)
 // Routes that match importLike but are small, replayable writes (or not served through the edge at all). Each needs a reason.
 var notImports = map[string]string{
 	"/api/settings/home-location/restore": "one small JSON write, replayable",
+	"/api/trips/saved/{id}/restore":       "one small JSON write; sent again, it answers 409 changed and writes nothing",
 	"/api/admin/archive/restore":          "admin host only, never through the edge Worker",
 }
 

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Map as MLMap, Marker } from "maplibre-gl";
 import { ensureConfig, tilesPMTilesURL } from "../lib/config";
 import { appMapFlavor, onAppMapFlavor } from "../lib/mapTheme";
+import { followContextLoss } from "./contextLoss";
 import { loadMapLibre } from "./loader";
 import { webglAvailable } from "./webgl";
 import { styleFor } from "./base";
@@ -114,8 +115,9 @@ export function LiveDriveMap({ points, destination = null, height = 280 }: { poi
         if (p.x < w * 0.2 || p.x > w * 0.8 || p.y < h * 0.2 || p.y > h * 0.8) map.easeTo({ center: [here.lon, here.lat], duration: 600 });
       };
 
-      map.on("style.load", () => { styleReady = true; draw(); });
-      cleanups.push(onAppMapFlavor((f) => { flavor = f; box.setAttribute("data-flavor", f); styleReady = false; map.setStyle(styleFor(f)); }));
+      map.on("style.load", () => { if (context.lost) return; styleReady = true; draw(); });
+      const context = followContextLoss(map, () => flavor, () => { styleReady = false; });
+      cleanups.push(onAppMapFlavor((f) => { flavor = f; box.setAttribute("data-flavor", f); styleReady = false; if (!context.lost) map.setStyle(styleFor(f)); }));
       // A gesture by the person (not the app's own ease) ends the following.
       const stop = (e: { originalEvent?: unknown }) => { if (e.originalEvent) { followTruck = false; setFollowing(false); } };
       map.on("dragstart", stop);

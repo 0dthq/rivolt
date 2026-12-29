@@ -166,9 +166,10 @@ func TestUpdate(t *testing.T) {
 	}
 
 	// Update with new plan + advice.
-	updated, err := store.Update(
+	updated, _, err := store.Update(
 		ctx,
 		created.ID,
+		"",
 		"renamed",
 		json.RawMessage(`{"v":2}`),
 		json.RawMessage(`{"second":true}`),
@@ -185,9 +186,10 @@ func TestUpdate(t *testing.T) {
 
 	// Update again, clearing plan + advice. Without the v0.18.78 fix
 	// this would 500 with the RawBytes error.
-	cleared, err := store.Update(
+	cleared, _, err := store.Update(
 		ctx,
 		created.ID,
+		"",
 		"renamed again",
 		json.RawMessage(`{"v":3}`),
 		nil,
@@ -206,9 +208,10 @@ func TestUpdate(t *testing.T) {
 func TestUpdate_NotFound(t *testing.T) {
 	store := setupStore(t)
 	ctx := context.Background()
-	_, err := store.Update(
+	_, _, err := store.Update(
 		ctx,
 		uuid.New(),
+		"",
 		"ghost",
 		json.RawMessage(`{}`),
 		nil,
@@ -305,7 +308,7 @@ func TestCreateStopsAtThePerUserCap(t *testing.T) {
 	if _, err := sb.Create(ctx, "someone else's first", inputs, nil, nil); err != nil {
 		t.Errorf("another account is limited by this one: %v", err)
 	}
-	if _, err := sa.Update(ctx, first, "renamed at the cap", inputs, nil, nil); err != nil {
+	if _, _, err := sa.Update(ctx, first, "", "renamed at the cap", inputs, nil, nil); err != nil {
 		t.Errorf("an edit at the cap was refused: %v", err)
 	}
 	if err := sa.Delete(ctx, first); err != nil {
@@ -386,10 +389,10 @@ func TestStoreKeepsNoOwnCharges(t *testing.T) {
 		jsonEq(t, what, got.Plan, want)
 	}
 	read("created")
-	if _, err := store.Update(ctx, made.ID, "own", in, json.RawMessage(`{}`), nil); err != nil {
+	if _, _, err := store.Update(ctx, made.ID, "", "own", in, json.RawMessage(`{}`), nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Update(ctx, made.ID, "own", in, plan, nil); err != nil {
+	if _, _, err := store.Update(ctx, made.ID, "", "own", in, plan, nil); err != nil {
 		t.Fatal(err)
 	}
 	read("updated")
