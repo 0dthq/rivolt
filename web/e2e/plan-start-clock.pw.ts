@@ -20,6 +20,7 @@ const OLDER_PLAN = { ...DEMO_PLAN, Routes: [{ ...DEMO_PLAN.Routes[0], Waypoints:
 async function open(browser: Browser, inputs: Saved, { width = 393, scheme = "dark", keys = ["plan_v2"], zones = true, viewer = "America/Chicago", now = "2026-11-17T18:42:00Z", savedPlan = false, ai = false }: { width?: number; scheme?: "light" | "dark"; keys?: string[]; zones?: boolean | Promise<void>; viewer?: string; now?: string; savedPlan?: boolean; ai?: boolean } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: 852 }, colorScheme: scheme, timezoneId: viewer });
   const page = await ctx.newPage();
+  page.setDefaultTimeout(10_000); // a stuck press says what it waited for, not only that the test ran out of time
   const plans: Saved[] = [];
   const saves: { inputs: Saved }[] = [];
   await stubApi(page, { designPreview: keys });
