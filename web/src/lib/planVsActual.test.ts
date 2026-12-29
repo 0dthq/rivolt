@@ -163,8 +163,12 @@ describe("v1.1", () => {
     const link = { trip_id: "t", confidence: 0.9, band: "high" as const, linked_at: "", link_stale: true };
     expect(stateOf(pva({ link, comparison: null }))).toBe("link-lost");
   });
-  it("shows the leg miles in the driven line", () => {
+  it("shows the driven distance in the account's unit", () => {
     const c = { ...cmp([]), leg: { started_at: "2026-10-11T10:00:00Z", arrived_at: "2026-10-11T20:00:00Z", miles: 612 } };
-    expect(drivenText(c)).toMatch(/Driven .*11.* · 612 mi/);
+    expect(drivenText(c, "mi")).toMatch(/Driven .*11.* · 612 mi$/);
+    expect(drivenText(c, "km")).toMatch(/Driven .*11.* · 985 km$/);
+    const noMiles = { ...c, leg: { ...c.leg, miles: null } };
+    expect(drivenText(noMiles, "km", 100)).toMatch(/ · 161 km$/);
+    expect(drivenText(noMiles, "km")).not.toMatch(/km|mi$/);
   });
 });

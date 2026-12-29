@@ -38,7 +38,7 @@ enum PlanVsActualLogic {
     private static let labels = ["cost": "Fast-charging cost", "energy_kwh": "Energy used", "dcfc_stops": "Fast-charging stops",
                                  "arrival_soc": "Arrival battery", "duration": "Duration", "miles": "Distance"]
 
-    private static func value(_ m: PlanVsActual.Metric, _ v: Double?, currency: String) -> String? {
+    private static func value(_ m: PlanVsActual.Metric, _ v: Double?, currency: String, metric: Bool) -> String? {
         guard let v, let key = m.metric else { return nil }
         switch key {
         case "cost": return NumberText.money(v, currency)
@@ -46,20 +46,25 @@ enum PlanVsActualLogic {
         case "dcfc_stops": return NumberText.fixed(v, 0)
         case "arrival_soc": return "\(Int(v.rounded()))%"
         case "duration": return hm(v)
-        case "miles": return "\(NumberText.fixed(v, 0)) mi"
+        case "miles": return distance(mi: v, metric: metric)
         default: return nil
         }
     }
 
+    /// The server gives miles; shown whole, in the account's unit.
+    private static func distance(mi: Double, metric: Bool) -> String { "\(NumberText.fixed(shownMiles(mi, metric), 0)) \(metric ? "km" : "mi")" }
+    private static func shownMiles(_ mi: Double, _ metric: Bool) -> Double { metric ? mi * 1.609344 : mi }
+
     /// The difference between the two figures as they are shown, so that it always adds up; nil where the server gave none.
-    private static func shownDelta(_ m: PlanVsActual.Metric) -> Double? {
-        guard m.delta != nil, let actual = m.actual, let planned = m.planned else { return nil }
+    private static func shownDelta(_ m: PlanVsActual.Metric, metric: Bool = false) -> Double? {
+        guard m.delta != nil, var actual = m.actual, var planned = m.planned else { return nil }
+        if m.metric == "miles" { (actual, planned) = (shownMiles(actual, metric), shownMiles(planned, metric)) }
         let step: Double = m.metric == "cost" ? 100 : 1
         return ((actual * step).rounded() - (planned * step).rounded()) / step
     }
 
-    private static func delta(_ m: PlanVsActual.Metric, currency: String) -> String? {
-        guard let d = shownDelta(m), d != 0, let key = m.metric else { return nil }
+    private static func delta(_ m: PlanVsActual.Metric, currency: String, metric: Bool) -> String? {
+        guard let d = shownDelta(m, metric: metric), d != 0, let key = m.metric else { return nil }
         let sign = d > 0 ? "+" : "−"
         switch key {
         case "cost": return "\(sign)\(NumberText.money(abs(d), currency))"
@@ -67,7 +72,7 @@ enum PlanVsActualLogic {
         case "dcfc_stops": return "\(sign)\(NumberText.fixed(abs(d), 0))"
         case "arrival_soc": return "\(sign)\(NumberText.fixed(abs(d), 0)) pts"
         case "duration": return "\(sign)\(NumberText.fixed(abs(d), 0)) min"
-        case "miles": return "\(sign)\(NumberText.fixed(abs(d), 0)) mi"
+        case "miles": return "\(sign)\(NumberText.fixed(abs(d), 0)) \(metric ? "km" : "mi")"
         default: return nil
         }
     }
@@ -102,7 +107,7 @@ enum PlanVsActualLogic {
         return (withAmount + info).prefix(2).map(\.1)
     }
 
-    static func rows(_ c: PlanVsActual.Comparison) -> [Row] {
+    static func rows(_ c: PlanVsActual.Comparison, metric: Bool = DisplayUnits.distanceMetric) -> [Row] {
         let currency = c.currency ?? "USD"
         return (c.metrics ?? []).compactMap { raw in
             guard let key = raw.metric, let label = labels[key] else { return nil }
@@ -112,10 +117,10 @@ enum PlanVsActualLogic {
             let incomplete = key == "cost" && m.actualComplete == false
             let known = m.actualKnown.map { NumberText.money($0, currency) }
             return Row(
-                label: label, planned: value(m, m.planned, currency: currency),
+                label: label, planned: value(m, m.planned, currency: currency, metric: metric),
                 // An incomplete cost is never shown as "the actual".
-                actual: incomplete ? nil : value(m, m.actual, currency: currency),
-                delta: incomplete ? nil : delta(m, currency: currency),
+                actual: incomplete ? nil : value(m, m.actual, currency: currency, metric: metric),
+                delta: incomplete ? nil : delta(m, currency: currency, metric: metric),
                 watch: !incomplete && (key == "cost" || key == "duration") && (shownDelta(m) ?? 0) > 0,
                 estimated: key == "cost" && (m.actualSources?["network_estimate"] ?? 0) > 0,
                 incomplete: incomplete ? "\(known.map { "\($0) so far; " } ?? "")\(unpriced(m))" : nil,
@@ -147,12 +152,12 @@ enum PlanVsActualLogic {
         return "\(d) \(actual > planned ? "over" : "under") plan. Planned \(NumberText.money(planned, currency)), paid \(paid)."
     }
 
-    /// "Driven Oct 28 · 281 mi".
-    static func driven(_ c: PlanVsActual.Comparison, candidateMiles: Double? = nil, timeZone: TimeZone = .current) -> String {
+    /// "Driven Oct 28 · 281 mi", in the account's unit.
+    static func driven(_ c: PlanVsActual.Comparison, candidateMiles: Double? = nil, metric: Bool = DisplayUnits.distanceMetric, timeZone: TimeZone = .current) -> String {
         let miles = c.leg?.miles ?? candidateMiles
         var parts = ["Driven"]
         if let d = c.leg?.startedAt?.date { parts[0] += " " + d.formatted(Date.FormatStyle(timeZone: timeZone).month(.abbreviated).day()) }
-        if let miles, miles > 0 { parts.append("\(Int(miles.rounded())) mi") }
+        if let miles, miles > 0 { parts.append(distance(mi: miles, metric: metric)) }
         return parts.joined(separator: " · ")
     }
 

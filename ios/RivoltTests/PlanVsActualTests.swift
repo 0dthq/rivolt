@@ -26,13 +26,24 @@ final class PlanVsActualTests: XCTestCase {
         XCTAssertEqual(PlanVsActualLogic.state(linked), .linkedFull)
         let c = try XCTUnwrap(linked.comparison)
         XCTAssertEqual(PlanVsActualLogic.costHeader(c), "$2.45 over plan. Planned $12.75, paid $15.20.")
-        let rows = PlanVsActualLogic.rows(c)
+        let rows = PlanVsActualLogic.rows(c, metric: false)
         XCTAssertEqual(rows.map(\.label), ["Distance", "Fast-charging cost"])
         XCTAssertEqual(rows[1].delta, "+$2.45")
         XCTAssertTrue(rows[1].watch, "more cost than planned")
         XCTAssertEqual(rows[1].reasons, ["The charger's price was higher than the estimate."])
         XCTAssertEqual(rows[0].planned, "278 mi")
         XCTAssertFalse(rows[0].watch, "distance is neutral")
+    }
+
+    func testDistancesAreInTheAccountsUnitAndTheirDifferenceAddsUp() throws {
+        let c = try pva(#"{"status":"linked","link":{"trip_id":"o1"},"comparison":{"status":"complete","leg":{"started_at":"2026-10-28T16:00:00Z","miles":281.4},"metrics":[{"metric":"miles","unit":"mi","planned":278.4,"actual":281.4,"delta":3,"reasons":[]}]}}"#).comparison
+        let comparison = try XCTUnwrap(c), utc = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let mi = try XCTUnwrap(PlanVsActualLogic.rows(comparison, metric: false).first)
+        XCTAssertEqual([mi.planned, mi.actual, mi.delta], ["278 mi", "281 mi", "+3 mi"])
+        let km = try XCTUnwrap(PlanVsActualLogic.rows(comparison, metric: true).first)
+        XCTAssertEqual([km.planned, km.actual, km.delta], ["448 km", "453 km", "+5 km"])
+        XCTAssertTrue(PlanVsActualLogic.driven(comparison, metric: false, timeZone: utc).hasSuffix(" · 281 mi"))
+        XCTAssertTrue(PlanVsActualLogic.driven(comparison, metric: true, timeZone: utc).hasSuffix(" · 453 km"))
     }
 
     func testNoDriveYetAndAMultiDayAnswerHaveTheirOwnStates() throws {
