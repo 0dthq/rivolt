@@ -9,18 +9,19 @@ const T = "2026-10-17T00:00:00Z";
 const dayOf = (index: number, tag: string) => ({ index, tag, plan: DEMO_PLAN, depart_at: "2026-11-17T15:00:00Z", arrive_at: "2026-11-17T21:00:00Z", start: { latitude: 40, longitude: -100, label: "S" }, end: { latitude: 41, longitude: -95, label: "E" }, departure_soc: 90, arrival_soc: 24, destination_reached: true, soc_below_limit: false, ...(index === 1 ? { overnight: { name: "Omaha", parked_hours: 11, l2_kw: 7, added_kwh: 52, post_charge_soc_pct: 80, capped: true } } : {}), costs: DEMO_PLAN.costs });
 const total = { drive_duration_sec: 43200, charging_duration_sec: 0, distance_meters: 960000 };
 type J = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-async function open(page: Page, trips: J[], o: { multi?: J; single?: J; hold?: Promise<void> } = {}) {
+async function open(page: Page, trips: J[], o: { multi?: J; single?: J; hold?: Promise<void>; holdSave?: Promise<void> } = {}, before?: (p: Page) => Promise<void>) {
   await page.setViewportSize({ width: 1280, height: 900 });
   const seen = { order: [] as string[], saves: [] as { url: string; method: string; body: J }[], plans: [] as J[], o };
   await stubApi(page, { designPreview: ["plan_v2"] });
   await page.route("**/api/trips/zones", (r) => r.fulfill({ json: { zones: (r.request().postDataJSON() as J).points.map(() => "America/Chicago") } }));
   await page.route("**/api/geocode*", (r) => r.fulfill({ json: [{ name: "Omaha", admin1: "US", country: "", latitude: OMAHA.lat, longitude: OMAHA.lon }] }));
-  await page.route(/\/api\/trips\/saved(\/st-[a-z]+)?$/, (r) => {
+  await page.route(/\/api\/trips\/saved(\/st-[a-z]+)?$/, async (r) => {
     const m = r.request().method();
     if (m === "GET") return r.fulfill({ json: trips });
     const id = /st-[a-z]+$/.exec(r.request().url())?.[0];
     if (m === "DELETE") { trips.splice(trips.findIndex((t) => t.id === id), 1); return r.fulfill({ status: 204 }); }
     const body = r.request().postDataJSON() as J;
+    if (seen.saves.length === 0 && o.holdSave) await o.holdSave;
     seen.order.push("save"); seen.saves.push({ url: r.request().url().replace(/.*\/api/, ""), method: m, body });
     const t = trips.find((x) => x.id === id); if (t) Object.assign(t, body);
     return r.fulfill({ json: { ...(t ?? { id: "st-new", created_at: T, updated_at: T }), ...body } });
@@ -36,6 +37,7 @@ async function open(page: Page, trips: J[], o: { multi?: J; single?: J; hold?: P
     if (o.hold) await o.hold;
     return r.fulfill({ json: o.multi ?? { days: [dayOf(1, "new"), dayOf(2, "new")], total } });
   });
+  await before?.(page);
   await page.goto("/trips/plan");
   return seen;
 }
@@ -198,6 +200,85 @@ test("changed while Save plans: the places of the press go with their plan, and 
   await update(page);
   await expect.poll(() => seen.order).toEqual(["plan", "save", "plan", "save"]);
   expect(seen.saves.map((s) => [s.body.inputs.origin.label, s.body.plan.made_for])).toEqual([["Chicago", String(CHICAGO.lon)], ["Denver", String(DENVER.lon)]]);
+});
+
+test("another trip opened while the save itself is on its way: the Saved tab then updates that trip", async ({ page }) => {
+  const { hold, go } = gate();
+  const seen = await open(page, [single("st-a", "Alpha", DENVER, CHICAGO), single("st-b", "Bravo", BOSTON, MIAMI)], { holdSave: hold });
+  await openTrip(page, /Alpha/);
+  await update(page);
+  await openTrip(page, /Bravo/);
+  go();
+  await expect(bar(page)).toContainText("Saved as “Alpha”");
+  await page.getByRole("tab", { name: /^Saved/ }).click();
+  await expect(page.getByPlaceholder(/^(Update|Save current)/)).toHaveValue("Bravo");
+  await page.getByRole("button", { name: "Update", exact: true }).last().click();
+  await expect.poll(() => seen.saves.map((s) => [s.url, s.body.name, s.body.inputs.origin.label])).toEqual([["/trips/saved/st-a", "Alpha", "Denver"], ["/trips/saved/st-b", "Bravo", "Boston"]]);
+});
+
+test("a trip that names no settings, as the app saves it, does not take those of the trip before it", async ({ page }) => {
+  const bravo = { ...single("st-b", "Bravo", BOSTON, MIAMI), inputs: { origin: BOSTON, destination: MIAMI, extra_stops: [] } };
+  const seen = await open(page, [single("st-a", "Alpha", DENVER, CHICAGO, { drive_mode: "DISTANCE", has_adapter: true, target_soc: "35", starting_soc: "88", departure_at: "2026-12-30T08:00", route_preferences: { avoid_tolls: true, avoid_ferries: false, avoid_highways: false } }), bravo]);
+  await openTrip(page, /Alpha/);
+  await openTrip(page, /Bravo/);
+  await update(page);
+  await expect.poll(() => seen.order).toEqual(["save"]);
+  expect(seen.saves[0].body.inputs).toMatchObject({ drive_mode: "EVERYDAY", has_adapter: false, target_soc: "20", starting_soc: "", departure_at: "" });
+  expect(seen.saves[0].body.inputs.route_preferences).toBeUndefined();
+});
+
+test("a home place and defaults that come in late leave an opened trip alone", async ({ page }) => {
+  const { hold, go } = gate();
+  const seen = await open(page, [single("st-a", "Alpha", DENVER, CHICAGO, { drive_mode: "DISTANCE", has_adapter: true })], {}, async (p) => {
+    await p.addInitScript((v) => localStorage.setItem("rivolt:trip-planner:last-trip:v1", v), JSON.stringify({ origin: BOSTON, destination: MIAMI, extraStops: [] }));
+    await p.route(/\/api\/settings\/(home-location|planner)$/, async (r) => {
+      await hold;
+      return r.fulfill({ json: r.request().url().endsWith("planner") ? { drive_mode: "EVERYDAY", has_adapter: false } : { latitude: 30, longitude: -90, label: "Home" } });
+    });
+  });
+  await openTrip(page, /Alpha/);
+  const late = Promise.all(["home-location", "planner"].map((u) => page.waitForResponse((r) => r.url().endsWith(`/api/settings/${u}`))));
+  go();
+  await late;
+  await update(page);
+  await expect.poll(() => seen.order).toEqual(["save"]);
+  expect(seen.saves[0].body.inputs).toMatchObject({ origin: { label: "Denver" }, destination: { label: "Chicago" }, drive_mode: "DISTANCE", has_adapter: true });
+});
+
+test("settings and fields the page does not show are kept, and a new destination keeps the stops", async ({ page }) => {
+  const set = { drive_mode: "SPORT", has_adapter: true, target_soc: "35", starting_soc: "88", route_preferences: { avoid_tolls: true, avoid_ferries: false, avoid_highways: false }, a_later_field: 7 };
+  const seen = await open(page, [single("st-a", "Alpha", DENVER, CHICAGO, { ...set, extra_stops: [OMAHA], overnight_flags: [false] })]);
+  await openTrip(page, /Alpha/);
+  await update(page);
+  await expect(bar(page)).toContainText("Saved as");
+  expect(seen.saves[0].body.inputs).toMatchObject(set);
+  const clear = page.getByRole("button", { name: "clear" }).nth(1); // From, To, then the starting charge
+  if (await clear.isHidden()) await page.locator("[data-plan-edit]").click();
+  await clear.click();
+  await page.getByPlaceholder(/^To/).fill("Omaha");
+  await page.getByRole("button", { name: /Omaha/ }).first().click();
+  await update(page);
+  await expect.poll(() => seen.order).toEqual(["save", "plan", "save"]);
+  // Planned again with a mode the page can ask for: that is the plan's, so that is what is stored.
+  expect(seen.saves[1].body.inputs).toMatchObject({ ...set, drive_mode: "EVERYDAY", extra_stops: [{ label: "Omaha" }], destination: { label: "Omaha, US" } });
+});
+
+test("a plan is stored with the settings it was made with: a changed one is planned first", async ({ page }) => {
+  const { hold, go } = gate();
+  const seen = await open(page, [single("st-a", "Alpha", DENVER, CHICAGO, { drive_mode: "EVERYDAY" })], { hold });
+  await openTrip(page, /Alpha/);
+  await page.getByRole("button", { name: "Re-plan now" }).click();
+  await expect.poll(() => seen.plans.length).toBe(1);
+  const more = page.locator("[data-plan-more-toggle]");
+  if (await more.isHidden()) await page.locator("[data-plan-edit]").click();
+  await more.click();
+  await page.getByRole("radio", { name: "Conserve" }).click();
+  go();
+  await expect(bar(page)).toBeVisible();
+  await update(page);
+  await expect.poll(() => seen.order).toEqual(["plan", "plan", "save"]);
+  expect(seen.plans.map((p) => p.drive_mode)).toEqual(["EVERYDAY", "DISTANCE"]);
+  expect(seen.saves[0].body.inputs.drive_mode).toBe("DISTANCE");
 });
 
 test("a trip saved without a departure does not take the one of the trip before it", async ({ page }) => {

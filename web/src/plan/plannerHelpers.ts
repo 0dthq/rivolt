@@ -171,6 +171,20 @@ export function collectInputs(s: {
   };
 }
 
+/** What a saved trip was opened with that the form does not hold: fields this page does not know, and a drive mode it does not offer. A save keeps
+ *  them; the drive mode only while the trip still has the plan made with it (`replanned` false) and the form still shows what stood in for it. */
+export function keptInputs(opened: SavedTripInputs | null, now: SavedTripInputs, replanned: boolean): Partial<SavedTripInputs> {
+  if (!opened) return {};
+  const kept = Object.fromEntries(Object.entries(opened).filter(([k]) => !FORM_INPUTS.has(k))) as Partial<SavedTripInputs>;
+  if (!replanned && opened.drive_mode && normalizeDriveMode(opened.drive_mode) === now.drive_mode) kept.drive_mode = opened.drive_mode;
+  return kept;
+}
+// Left out of a save by collectInputs on purpose when the trip has none (or, for the last two, any more).
+const FORM_INPUTS = new Set([
+  "origin", "destination", "extra_stops", "target_soc", "starting_soc", "drive_mode", "has_adapter", "route_preferences", "departure_at", "departure_local", "departure_tz",
+  "overnight_flags", "max_overnight_soc_pct", "overnight_l2_kw", "overnight_departure_local", "overnight_settings", "overnight_limit_mode", "overnight_parked_hours",
+]);
+
 // DriveMode is restricted to the two values the dropdown surfaces.
 // Older saved-trip / planner-prefs payloads may still carry empty
 // or now-retired values (SPORT/WINTER/OFF_ROAD_AUTO); the

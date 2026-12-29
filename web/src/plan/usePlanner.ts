@@ -7,7 +7,7 @@ import { formatRouteSummary, useRouteBarState } from "./routeBar";
 import { departureMoment, departureWire, departureZoneName } from "./zones";
 import { useZones, zoneKey } from "./useZones";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { backend, isSavedMultiday, vehicleNeedsTeslaAdapter, type FromPosition, type PlannerFavorite, type SavedMultidayPlan, type SavedTrip, type TripAdvice, type TripPlan, type TripPlanMultidayRequest, type TripPlanMultidayResponse } from "../lib/api";
+import { backend, isSavedMultiday, vehicleNeedsTeslaAdapter, type FromPosition, type PlannerFavorite, type SavedMultidayPlan, type SavedTrip, type SavedTripInputs, type TripAdvice, type TripPlan, type TripPlanMultidayRequest, type TripPlanMultidayResponse } from "../lib/api";
 import { useAIEnabled } from "../lib/config";
 import { track } from "../lib/track";
 import { inDemo } from "../lib/demo";
@@ -15,10 +15,11 @@ import { plannedEnds, rememberPlanned, routesOfDays, type PlannedTrip } from "./
 import { chargingStopCount, stopsBucket } from "./waypoints";
 import { orNoTruck } from "./noTruck";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
-import { DriveMode, incompletePlan, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, writeLastTrip } from "./plannerHelpers";
+import { DriveMode, incompletePlan, keptInputs, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, writeLastTrip } from "./plannerHelpers";
 
 // Not a form's trip: see plannedForRef.
 const PART = "part";
+const NEW_TRIP_TARGET = "20";
 
 // usePlanner: the planner's state, queries, mutations and handlers, so TripPlanPage is layout.
 export function usePlanner() {
@@ -60,7 +61,7 @@ export function usePlanner() {
     setOvernightDepartureLocal(next.until);
     setMaxOvernightSoCPct(next.maxSocPct);
   };
-  const [targetSoc, setTargetSoc] = useState<string>("20");
+  const [targetSoc, setTargetSoc] = useState<string>(NEW_TRIP_TARGET);
   // Empty = auto from live vehicle state; user can override.
   const { startingSoc, setStartingSoc } = routeBar;
   const [driveMode, setDriveMode] = useState<DriveMode>("EVERYDAY");
@@ -198,11 +199,15 @@ export function usePlanner() {
   // user set their home location upgrades to the "Home" label on
   // re-open without forcing a re-plan.
   const [lastTripApplied, setLastTripApplied] = useState(false);
+  // Goes up with every saved trip opened: an answer for the trip before it must not touch what is on screen now. Nor may the last trip or the
+  // saved defaults, when they only come in after a saved trip was opened.
+  const openedCount = useRef(0);
   useEffect(() => {
     if (lastTripApplied) return;
     if (homeQuery.isLoading) return;
     const draft = takePlannerDraft();
     setLastTripApplied(true);
+    if (openedCount.current > 0) return;
     if (draft) {
       draftRestoredRef.current = true;
       setOrigin(draft.origin ? relabelIfHome(draft.origin, home) : null);
@@ -269,10 +274,10 @@ export function usePlanner() {
   useEffect(() => {
     if (prefsApplied) return;
     if (!prefsQuery.data) return;
-    if (prefsQuery.data.drive_mode && !draftRestoredRef.current) {
+    if (prefsQuery.data.drive_mode && !draftRestoredRef.current && openedCount.current === 0) {
       setDriveMode(normalizeDriveMode(prefsQuery.data.drive_mode));
     }
-    if (typeof prefsQuery.data.has_adapter === "boolean" && !draftRestoredRef.current) {
+    if (typeof prefsQuery.data.has_adapter === "boolean" && !draftRestoredRef.current && openedCount.current === 0) {
       setHasAdapter(prefsQuery.data.has_adapter);
     }
     setPrefsApplied(true);
@@ -286,18 +291,23 @@ export function usePlanner() {
   // The Target arrival SoC the result on screen was planned with (sent with the request, or saved with the trip): the result is judged against it,
   // not against the field, which the person may edit before planning again.
   const plannedTargetRef = useRef("");
-  // What the plan on screen was made for: its places, nights and departure. Null while there has been none. A save compares it with the form.
+  // What the plan on screen was made for: the places, nights, departure and settings it was asked with. Null while there has been none. A save
+  // compares it with the form, so a plan is only ever stored with its own inputs.
   const formTrip = JSON.stringify([
     [origin, ...extraStops, destination].map((p, i) => [p?.lat, p?.lon, ...(p && i > 0 && overnightFlags[i - 1] && i <= extraStops.length ? [optsFor(p)] : [])]),
     departureAt,
     departureClock,
+    targetSoc,
+    startingSoc,
+    driveMode,
+    hasAdapter,
+    routePrefs,
   ]);
   // PART: what came back was not a plan of the whole trip, so a save plans again.
   const plannedForRef = useRef<string | null>(null);
   const tripDays = extraStops.filter((_, i) => overnightFlags[i]).length + 1;
-  // Goes up with every saved trip opened: an answer for the trip before it must not touch what is on screen now.
-  const openedCount = useRef(0);
   const savingRef = useRef(false);
+  const openedInputsRef = useRef<SavedTripInputs | null>(null);
   // That a save could not be planned is over with the next plan, unless the save itself is what plans.
   const forgetNotPlanned = () => {
     if (!savingRef.current && saveTripMutation.error instanceof NotPlannedError) saveTripMutation.reset();
@@ -521,6 +531,8 @@ export function usePlanner() {
       if (!origin || !destination) {
         throw new Error("plan a trip before saving");
       }
+      const kept = vars.id ? openedInputsRef.current : null;
+      let replanned = !!(planMutation.data ?? multidayMutation.data);
       let plan = loadedSnapshot?.plan ?? planMutation.data ?? undefined;
       let advice = loadedSnapshot?.advice ?? adviceMutation.data ?? undefined;
       let md = multidayMutation.data ?? multidaySnapshot?.response;
@@ -532,6 +544,7 @@ export function usePlanner() {
           plan = "days" in made ? undefined : made;
           md = "days" in made ? made : undefined;
           advice = undefined;
+          replanned = true;
         } catch (e) {
           throw new NotPlannedError(e, vars.name);
         }
@@ -542,7 +555,7 @@ export function usePlanner() {
       const part = md?.failed_day ? incompletePlan(md, tripDays) : null;
       if (part) throw new NotPlannedError(part, vars.name);
       const asked = (md && requestsRef.current.get(md)) ?? lastMultidayRequest.current;
-      const inputs = collectInputs({
+      const form = collectInputs({
         origin,
         destination,
         extraStops,
@@ -565,6 +578,7 @@ export function usePlanner() {
         startZone: startZone ?? (md ? md.days[0]?.start_tz : plan?.start_tz),
         routePrefs,
       });
+      const inputs = { ...form, ...keptInputs(kept, form, replanned) };
       // A multi-day trip is saved as the planner answered: its days and totals, and the
       // request that produced them, so reopening shows it with no planner call.
       // The stored request leaves out the truck and its charge: a re-plan reads both live, and a
@@ -626,6 +640,8 @@ export function usePlanner() {
     } else {
       setOvernightFlags(stops.map(() => false));
     }
+    // What an older trip, or one saved in the app, does not name is what a new trip starts with: never what the trip before it had.
+    openedInputsRef.current = i;
     if (typeof i.max_overnight_soc_pct === "number") setMaxOvernightSoCPct(i.max_overnight_soc_pct);
     if (typeof i.overnight_l2_kw === "number") setOvernightL2Kw(i.overnight_l2_kw);
     setOvernightOpts(
@@ -643,10 +659,10 @@ export function usePlanner() {
         prefs: routePrefsWire(routePrefsFromInputs(i)),
       });
     }
-    if (typeof i.target_soc === "string") setTargetSoc(i.target_soc);
-    if (typeof i.starting_soc === "string") setStartingSoc(i.starting_soc);
-    if (typeof i.drive_mode === "string") setDriveMode(normalizeDriveMode(i.drive_mode));
-    if (typeof i.has_adapter === "boolean") setHasAdapter(i.has_adapter);
+    setTargetSoc(typeof i.target_soc === "string" ? i.target_soc : NEW_TRIP_TARGET);
+    setStartingSoc(typeof i.starting_soc === "string" ? i.starting_soc : "");
+    setDriveMode(normalizeDriveMode(typeof i.drive_mode === "string" ? i.drive_mode : prefsQuery.data?.drive_mode));
+    setHasAdapter(typeof i.has_adapter === "boolean" ? i.has_adapter : !!prefsQuery.data?.has_adapter);
     setRoutePrefs(routePrefsFromInputs(i));
     if (i.departure_local) {
       if (i.departure_tz) qc.setQueryData(zoneKey(i.origin), i.departure_tz);
