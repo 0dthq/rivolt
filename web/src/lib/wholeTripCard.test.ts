@@ -21,7 +21,7 @@ describe("buildTripCard", () => {
       { title: "DAY 1", right: "250 mi", sub: "", subRight: "" },
       { title: "Time", right: "5 h 10 min", sub: "Planned", subRight: "4 h 40 min" },
       { title: "Arrival charge", right: "38%", sub: "Planned", subRight: "46%" },
-      { title: "DAY 3", right: "260 mi", sub: "No plan saved", subRight: "" },
+      { title: "DAY 3", right: "260 mi", sub: "", subRight: "" },
       { title: "DAY 4", right: "10 mi", sub: "", subRight: "" },
     ]);
     expect(JSON.stringify(buildTripCard({ ...T, trip: { ...T.trip, name: "Zz private name" } } as WholeTrip, o))).toBe(JSON.stringify(m)); // the name stays off a private card
@@ -82,8 +82,18 @@ describe("the parts the user can add", () => {
       { title: "Route", right: "", sub: "Pine Hollow area to Lake Foo area", subRight: "" },
       { title: "Charged at", right: "", sub: "Example Plaza", subRight: "" },
       { title: "Charged at", right: "", sub: "Lake Foo area", subRight: "" },
-      { title: "DAY 3", right: "90 mi", sub: "No plan saved", subRight: "" },
     ]);
+  });
+  it("lists each place of a day once, one per line", () => {
+    const stops = [{ charge_id: "c1", name: "Pine Hollow, CO" }, { charge_id: "c2", name: "Lake Foo, NM" }, { charge_id: "c3", name: "Pine Hollow, CO" }];
+    const m = buildTripCard({ ...trip, days: [day({ miles: 80, charge_ids: ["c1", "c2", "c3"] })] } as WholeTrip, { ...o, extras: { ...extras, stops }, parts: { ...PRIVATE_CARD, places: true } });
+    expect(m.lines.find((l) => l.title === "Charged at")!.sub).toBe("Pine Hollow, CO\nLake Foo, NM");
+  });
+  it("the map has names only when the card names places, and the sentence says so", () => {
+    expect(card({ map: true }).mapNames).toBe(false);
+    expect(card({ map: true, places: true }).mapNames).toBe(true);
+    expect(tripCardSays({ ...PRIVATE_CARD, map: true })).toContain(" The map leaves out");
+    expect(tripCardSays(FULL_CARD)).toContain("The map names states and larger cities. It leaves out");
   });
   it("exact shows whole miles and minutes, and the total is the one on the trip's page", () => {
     const m = card({ exact: true });

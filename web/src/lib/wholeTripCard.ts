@@ -12,7 +12,7 @@ export const TRIP_CARD_FILE = "rivolt-road-trip.png";
 /** What the image reveals, in plain words, for the parts that are really on it. */
 export function tripCardSays(p: TripCardParts): string {
   const has = ["the dates", p.name && "name", p.exact ? "exact distances and times" : "rounded distances and times", "charge levels", p.places && "start and furthest town", p.places && "chargers", p.cost && "charging cost"].filter(Boolean) as string[];
-  const map = p.map ? " The map leaves out a few miles around home, the start, the end and your stops, except fast chargers." : "";
+  const map = p.map ? `${p.places ? " The map names states and larger cities. It" : " The map"} leaves out a few miles around home, the start, the end and your stops, except fast chargers.` : "";
   return `Shows ${has.slice(0, -1).join(", ")} and ${has[has.length - 1]}.${map}${saysNot(p)}`;
 }
 
@@ -37,12 +37,12 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
   let compared = false, legShown = false;
   const lines = t.days.flatMap((d, i): ReceiptLine[] => {
     const at = [...new Set((places?.stops ?? []).filter((s) => d.charge_ids.includes(s.charge_id)).map((s) => s.name))];
-    const charged: ReceiptLine[] = at.length > 0 ? [{ title: "Charged at", right: "", sub: at.join(", "), subRight: "" }] : [];
+    const charged: ReceiptLine[] = at.length > 0 ? [{ title: "Charged at", right: "", sub: at.join("\n"), subRight: "" }] : [];
     if (d.miles <= 0) return at.length > 0 ? [{ title: `DAY ${i + 1}`, right: "", sub: "", subRight: "" }, ...charged] : [];
     // Only a plan the owner confirmed: a likely match may be another trip's.
     const plans = d.plans.filter((p) => p.status === "linked" && p.comparison.status !== "in_progress").flatMap((p) => planLines(p, time));
     // A plan's time and arrival are for its whole leg, so a day that is still on that leg says where they are.
-    const sub = d.plan_status === "none" ? "No plan saved" : d.plan_status === "continues" && legShown ? "Part of the plan above" : "";
+    const sub = d.plan_status === "continues" && legShown ? "Part of the plan above" : "";
     if (d.plan_status !== "continues") legShown = plans.length > 0;
     compared ||= plans.length > 0;
     return [{ title: `DAY ${i + 1}`, right: said(dist(d.miles), o.unit, step), sub, subRight: "" }, ...plans, ...charged];
@@ -61,6 +61,7 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
     title: name || dates,
     sub: name ? `${dates} · ${kind}` : kind,
     map: o.parts.map && o.extras?.segments.length ? o.extras.segments : null,
+    mapNames: o.parts.places,
     lines: way ? [{ title: "Route", right: "", sub: way, subRight: "" }, ...lines] : lines,
     totals,
     cost: o.parts.cost && o.cost.text ? { label: `${o.cost.complete ? "Charging cost" : "Priced charges"}${estimate}`, value: o.cost.text } : null,

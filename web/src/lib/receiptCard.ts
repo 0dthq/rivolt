@@ -108,7 +108,7 @@ function draw(g: CanvasRenderingContext2D, m: ReceiptModel, map: Basemap | null)
       g.fillText(l.subRight, R, y);
       const sw = g.measureText(l.subRight).width;
       g.textAlign = "left";
-      const lines = wrap(g, l.sub, inner - sw - 24);
+      const lines = l.sub.split("\n").flatMap((t) => wrap(g, t, inner - sw - 24));
       lines.forEach((t, i) => {
         g.fillText(clip(g, t, inner - sw - 24), L, y + i * 36);
       });

@@ -17,22 +17,23 @@ export function ReceiptSheet({ model, says, file, error = null, refused = false,
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const canvas = useRef<HTMLCanvasElement | null>(null);
-  // The map picture of the route, drawn once per route; null when it couldn't be (the card then has the plain line).
+  // The map picture of the route, drawn once per route and choice of names; null when it couldn't be (the card then has the plain line).
   const route = model?.map ?? null;
-  const [drawn, setDrawn] = useState<{ route: string[]; map: Basemap | null } | null>(null);
+  const names = !!model?.mapNames;
+  const [drawn, setDrawn] = useState<{ route: string[]; names: boolean; map: Basemap | null } | null>(null);
   useEffect(() => {
     if (!route) return;
     const stop = new AbortController();
     void ensureConfig()
-      .then(() => renderShareBasemap(route, MAP_BOX.w, MAP_BOX.h, stop.signal))
+      .then(() => renderShareBasemap(route, MAP_BOX.w, MAP_BOX.h, { paper: true, names }, stop.signal))
       .catch(() => null)
       .then((map) => {
-        if (!stop.signal.aborted) setDrawn({ route, map });
+        if (!stop.signal.aborted) setDrawn({ route, names, map });
       });
     return () => stop.abort();
-  }, [route]);
-  const mapPending = !!route && drawn?.route !== route;
-  const map = route && drawn?.route === route ? drawn.map : null;
+  }, [route, names]);
+  const mapPending = !!route && (drawn?.route !== route || drawn.names !== names);
+  const map = route && !mapPending && drawn ? drawn.map : null;
   const dialog = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
