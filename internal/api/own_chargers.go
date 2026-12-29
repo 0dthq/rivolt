@@ -30,8 +30,8 @@ const (
 	ownChargerChoiceM    = 500.0
 	listedChoiceM        = 300.0
 	// A listed charger this near is taken to be the one used.
-	listedSameM = 100.0
-	chargerChoicesMax    = 6
+	listedSameM       = 100.0
+	chargerChoicesMax = 6
 )
 
 // chargeDecor adds to charge answers. externalID is "" for a list.
