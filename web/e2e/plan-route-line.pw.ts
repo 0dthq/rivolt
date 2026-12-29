@@ -23,6 +23,12 @@ async function openSaved(page: Page, plan: unknown, inputs: object = {}, onRoute
   await expect(page.locator("[data-map-canvas] .maplibregl-marker").first()).toBeVisible();
   return asked;
 }
+const day = (index: number, from: string, to: string, night?: string) => ({
+  index, plan: withLine(DEMO_PLAN), depart_at: `2026-11-1${7 + index}T16:00:00Z`, arrive_at: `2026-11-1${7 + index}T20:00:00Z`,
+  start: { latitude: 36.17, longitude: -115.14, label: from }, end: { latitude: 34.05, longitude: -118.24, label: to },
+  departure_soc: 80, arrival_soc: 24, destination_reached: true, costs: DEMO_PLAN.costs, soc_below_limit: false,
+  ...(night ? { overnight: { name: night, parked_hours: 11, l2_kw: 7, added_kwh: 52, post_charge_soc_pct: 80, capped: true } } : {}),
+});
 const drawn = (page: Page) => expect(page.locator("[data-map-canvas]")).toHaveAttribute("data-map-drawn", /^[1-9]/);
 const notDrawn = (page: Page) => expect(page.locator("[data-map-canvas]")).toHaveAttribute("data-map-drawn", "0");
 
@@ -79,6 +85,55 @@ for (const width of [393, 1280]) {
       else await expect(page.getByText("Planning your route…")).toBeVisible();
       go();
       await drawn(page);
+    });
+
+    // The old route is gone, so the form is all that is left of the change: it keeps every part of it.
+    for (const night of [false, true]) test(`a changed plan that fails keeps the whole change in the form, and one tap plans it again${night ? ", with a night" : ""}`, async ({ page }) => {
+      const stop = (label: string, lat: number, lon: number) => ({ label, lat, lon });
+      await openSaved(page, withLine(DEMO_PLAN), { extra_stops: [stop("Barstow", 34.9, -117.02), stop("Baker", 35.27, -116.07)], overnight_flags: [false, night] });
+      await drawn(page);
+      const sent: object[] = [];
+      let fail = true;
+      await page.route(night ? "**/api/trips/plan-multiday" : "**/api/trips/plan", (r) => {
+        sent.push(r.request().postDataJSON());
+        if (fail) return r.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ error: "planner did not answer" }) });
+        return ok(r, night ? { days: [day(1, "Las Vegas", "Baker", "Baker"), day(2, "Baker", "Los Angeles")], total: { distance_meters: 434_000, drive_duration_sec: 15_600, charging_duration_sec: 1_500 } } : withLine(DEMO_PLAN));
+      });
+      await page.getByText("Edit", { exact: true }).click();
+      await page.getByRole("button", { name: "Swap From and To" }).click();
+      const more = page.getByRole("button", { name: /More options/ });
+      const openMore = async () => { if ((await more.getAttribute("aria-expanded")) !== "true") await more.click(); };
+      await openMore();
+      await page.getByRole("button", { name: /^remove stop \d+: Barstow/ }).click();
+      await page.getByRole("button", { name: "Tomorrow 8am" }).click();
+      const leaves = page.getByRole("group", { name: "Departure" });
+      const when = await leaves.innerText();
+      await page.getByLabel("Starting SoC", { exact: true }).fill("64");
+      await page.getByLabel("Target arrival SoC %").fill("33");
+      const go = page.locator("[data-plan-submit] button").first();
+      await go.click();
+      await expect(page.locator("[data-plan-submit-error]")).toBeInViewport();
+      await expect(page.locator("[data-map-canvas]")).toHaveCount(0);
+
+      await openMore();
+      const form = page.locator("[data-plan-form]");
+      const text = (await form.innerText()).replace(/\s+/g, " ");
+      expect(text.indexOf("Las Vegas")).toBeLessThan(text.indexOf("Los Angeles"));
+      expect(text).toContain("Baker");
+      expect(text).not.toContain("Barstow");
+      expect(await leaves.innerText()).toBe(when);
+      await expect(page.getByLabel("Starting SoC", { exact: true })).toHaveValue("64");
+      await expect(page.getByLabel("Target arrival SoC %")).toHaveValue("33");
+      await page.screenshot({ path: path.join(SHOTS, `plan-route-line-replan-failed-${night ? "night-" : ""}${width}.png`) });
+
+      fail = false;
+      const before = sent.length;
+      await go.click();
+      if (night) await expect(page.getByText("2-day trip: Las Vegas → Los Angeles")).toHaveCount(1);
+      else await drawn(page);
+      await expect(page.locator("[data-plan-submit-error]")).toHaveCount(0);
+      expect(sent[before]).toEqual(sent[0]);
+      expect(sent[0]).toMatchObject({ starting_soc: 64 });
     });
   });
 }
