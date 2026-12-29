@@ -42,12 +42,12 @@ test("weather-corrected: the end row says the gauge's figure, tinted, with Rivia
   await expect(end).toContainText("arrive at 18%");
   await expect(end.locator("[data-under-reserve]").first()).toBeVisible();
   await expect(end).toContainText("under your 20% target");
-  await expect(end.locator("[data-rivian-arrival]")).toHaveText("· Rivian's planner: 24%");
+  await expect(end.locator("[data-rivian-arrival]")).toHaveText("Rivian's planner: 24%");
   await expect(page.locator("[data-plan-hero] svg[role='img']")).toHaveAttribute("aria-label", /Arrival battery 18 percent, under your 20 percent target/);
   await page.screenshot({ path: path.join(SHOTS, "item9-arrival-corrected.png") });
 });
 
-// The end row wraps by piece: "arrive at 18%", "· under your 20% target" and "· Rivian's planner: 24%" each stay on one line, whatever the width.
+// The end row's target and Rivian's figure each take a line of their own: none starts or ends on a dot.
 for (const width of [1440, 393]) {
   test(`the arrival line wraps by whole pieces, never ending on a dot · ${width}`, async ({ page }) => {
     await open(page, CORRECTED, ["plan_v2"], width);
@@ -81,8 +81,8 @@ for (const width of [1440, 393]) {
     // Whole pieces wrap onto the next line; none runs past the row's edge.
     expect(await end.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     for (const l of lines) expect(l.endsWith("·")).toBe(false);
-    expect(info[1].text).toBe("· under your 20% target");
-    expect(info[2].text).toBe("· Rivian's planner: 24%");
+    expect(info[1].text).toBe("under your 20% target");
+    expect(info[2].text).toBe("Rivian's planner: 24%");
     await end.evaluate((el) => el.scrollIntoView({ block: "center" }));
     await end.screenshot({ path: path.join(SHOTS, `item9-arrival-wrap-${width}.png`) });
   });
@@ -93,7 +93,7 @@ test("corrected to 0%: the row says 0%, amber, never Rivian's softer figure alon
   const end = page.locator("[data-plan-timeline] li").last();
   await expect(end).toContainText("arrive at 0%");
   await expect(end.locator("[data-under-reserve]").first()).toBeVisible();
-  await expect(end.locator("[data-rivian-arrival]")).toHaveText("· Rivian's planner: 24%");
+  await expect(end.locator("[data-rivian-arrival]")).toHaveText("Rivian's planner: 24%");
   await expect(page.locator("[data-plan-hero] svg[role='img']")).toHaveAttribute("aria-label", /Arrival battery 0 percent/);
 });
 

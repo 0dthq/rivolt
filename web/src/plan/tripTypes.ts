@@ -31,6 +31,8 @@ export type PreviewResult = {
   // charging list within proximity). Empty when no substitution
   // happened.
   substituted_for?: string;
+  // Set when a plan doesn't get there: with the stop it breaks, gets fixed, or neither plan does. The deltas mean nothing then.
+  reach?: "breaks" | "fixes" | "neither";
 };
 
 export type StopPreviewer = (

@@ -487,6 +487,10 @@ func buildPrompt(plan *rivian.TripPlan, tc Context, cost CostEstimate) (system, 
 		}
 		for j, w := range charging {
 			fmt.Fprintf(&sb, "  Stop %d: %s\n", j+1, stopLabel(w))
+			if w.NotReached {
+				fmt.Fprintln(&sb, "    Not reached: the truck runs out before this stop.")
+				continue
+			}
 			fmt.Fprintf(&sb, "    Arrive %.0f%% → depart %.0f%% (%d min", w.ArrivalSoC, w.DepartureSoC, w.ChargeDurationSec/60)
 			if w.MaxPowerKW > 0 {
 				fmt.Fprintf(&sb, ", max %.0f kW", w.MaxPowerKW)
