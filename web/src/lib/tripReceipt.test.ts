@@ -86,7 +86,9 @@ describe("buildReceiptModel", () => {
     const m = card(true);
     expect(m.totals[1].value).toBe("18 min or more");
     expect(m.totals[2].value).toMatch(/^1:00\sPM\sPST or later · 30%$/);
-    expect(m.big[1]).toBe("6 h 00 min+");
+    expect(m.big[1]).toBe("6 h 00 min");
+    expect(m.bigNote).toBe("or more");
+    expect(receiptText(m)).not.toContain("+");
     expect(m.cost).toMatchObject({ value: "$10–$14", note: "or more" });
     expect(receiptText(m)).toContain("$10–$14 or more");
     expect(receiptText(card())).not.toMatch(/or more|or later|\+/);

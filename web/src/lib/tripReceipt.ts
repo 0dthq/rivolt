@@ -18,6 +18,7 @@ export type ReceiptModel = {
   // `note` is a small line of its own under the amount.
   cost: { label: string; value: string; note?: string } | null;
   big: [string, string];
+  bigNote?: string; // a small line under the large time
   footer: string[];
 };
 
@@ -146,12 +147,13 @@ export function buildReceiptModel(receipt: TripReceipt, o: { full: boolean; name
     lines: way && title !== way ? [{ title: "Route", right: "", sub: way, subRight: "" }, ...lines] : lines,
     totals,
     cost: cost && (t.longer ? { ...cost, note: "or more" } : cost),
-    big: [miles === 0 ? `< ${step(rounded)} ${o.unit}` : `${about(rounded)}${miles.toLocaleString()} ${o.unit}`, `${about(!o.parts.exact)}${hmin(tripS)}${t.longer ? "+" : ""}`],
+    big: [miles === 0 ? `< ${step(rounded)} ${o.unit}` : `${about(rounded)}${miles.toLocaleString()} ${o.unit}`, `${about(!o.parts.exact)}${hmin(tripS)}`],
+    ...(t.longer && { bigNote: "or more" }),
     footer: RECEIPT_FOOTER,
   };
 }
 
 // receiptText is every word the card says, for tests and the preview's accessible label.
 export function receiptText(m: ReceiptModel): string {
-  return [m.head.join(" "), m.title, m.sub, m.map ? "Route map" : "", ...m.lines.flatMap((l) => [l.title, l.right, l.sub, l.subRight]), ...m.totals.flatMap((x) => [x.label, x.value]), m.cost ? `${m.cost.label} ${m.cost.value}${m.cost.note ? ` ${m.cost.note}` : ""}` : "", m.big.join(" "), ...m.footer].join("\n");
+  return [m.head.join(" "), m.title, m.sub, m.map ? "Route map" : "", ...m.lines.flatMap((l) => [l.title, l.right, l.sub, l.subRight]), ...m.totals.flatMap((x) => [x.label, x.value]), m.cost ? `${m.cost.label} ${m.cost.value}${m.cost.note ? ` ${m.cost.note}` : ""}` : "", `${m.big.join(" ")}${m.bigNote ? ` ${m.bigNote}` : ""}`, ...m.footer].join("\n");
 }

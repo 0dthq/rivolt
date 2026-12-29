@@ -74,12 +74,14 @@ final class TripReceiptTests: XCTestCase {
     func testALongerChargeMakesTheTimesAndTheCostTheLeastTheyCouldBe() throws {
         var r = try receipt()
         let plain = model(r, parts: .full, cost: try cost(10, 14))
-        XCTAssertFalse((plain.totals.map(\.value) + [plain.big.1, plain.cost?.value ?? ""]).contains { $0.contains("or ") || $0.contains("+") })
+        XCTAssertFalse((plain.totals.map(\.value) + [plain.text]).contains { $0.contains("or ") || $0.contains("+") })
         r.totals.longer = true
         let m = model(r, parts: .full, cost: try cost(10, 14))
         XCTAssertEqual(m.totals[1].value, "18 min or more")
         XCTAssertEqual(said(m.totals[2].value), "9:05 AM PST or later · 32%")
-        XCTAssertEqual(m.big.1, "2 h 05 min+")
+        XCTAssertEqual(m.big.1, "2 h 05 min")
+        XCTAssertEqual(m.bigNote, "or more")
+        XCTAssertFalse(m.text.contains("+"))
         XCTAssertEqual(m.cost?.value, "$10–$14")
         XCTAssertEqual(m.cost?.note, "or more")
         XCTAssertTrue(m.text.contains("$10–$14 or more"))

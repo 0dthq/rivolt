@@ -26,11 +26,13 @@ struct TripReceiptModel: Equatable {
     var totals: [Total]
     var cost: Total?
     var big: (String, String)
+    /// A small line under the large time.
+    var bigNote: String?
     var footer: [String]
 
     static func == (a: Self, b: Self) -> Bool {
         a.head == b.head && a.title == b.title && a.sub == b.sub && a.map == b.map && a.lines == b.lines && a.totals == b.totals
-            && a.cost == b.cost && a.big == b.big && a.footer == b.footer
+            && a.cost == b.cost && a.big == b.big && a.bigNote == b.bigNote && a.footer == b.footer
     }
 
     /// Every word the card says, for tests and the preview's accessible label.
@@ -40,7 +42,7 @@ struct TripReceiptModel: Equatable {
         for l in lines { words += [l.title, l.right, l.sub, l.subRight] }
         for t in totals { words += [t.label, t.value] }
         if let cost { words.append([cost.label, cost.value, cost.note].compactMap { $0 }.joined(separator: " ")) }
-        words += [big.0, big.1]
+        words += [big.0, [big.1, bigNote].compactMap { $0 }.joined(separator: " ")]
         words += footer
         return words.joined(separator: "\n")
     }
@@ -179,7 +181,8 @@ enum TripReceiptLogic {
             lines: !way.isEmpty && title != way ? [.init(title: "Route", right: "", sub: way, subRight: "")] + lines : lines,
             totals: totals,
             cost: parts.cost ? costLine(cost).map { TripReceiptModel.Total(label: $0.label, value: $0.value, note: longer ? "or more" : nil) } : nil,
-            big: (dist(drives.reduce(0) { $0 + units($1.distM ?? 0, metric: metric) }, rounded: rounded, metric: metric), "\(parts.exact ? "" : "~")\(hmin(tripS))\(longer ? "+" : "")"),
+            big: (dist(drives.reduce(0) { $0 + units($1.distM ?? 0, metric: metric) }, rounded: rounded, metric: metric), "\(parts.exact ? "" : "~")\(hmin(tripS))"),
+            bigNote: longer ? "or more" : nil,
             footer: footer)
     }
 
