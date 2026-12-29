@@ -43,15 +43,6 @@ export function WhichCharger({ charge }: { charge: Charge }) {
       done();
     },
   });
-  // "Probably at X": one tap for yes. The server guesses only where no listed charger is near.
-  const guesses = choices.data?.guesses ?? [];
-  const yes = useMutation({
-    mutationFn: (guess: string) => backend.nameCharger(charge.ID, { name: guess }),
-    onSuccess: (r) => {
-      setAfter({ id: r.charger_id, filled: 0, earlier: choices.data?.earlier ?? 0 });
-      done();
-    },
-  });
   const skip = useMutation({ mutationFn: () => backend.skipChargerQuestion(charge.ID), onSuccess: done });
 
   if (!charge.charger_name && !charge.charger_ask && !charge.charger_skipped) return null;
@@ -61,8 +52,6 @@ export function WhichCharger({ charge }: { charge: Charge }) {
     setNetwork(c.network ?? "");
   };
   const earlier = choices.data?.earlier ?? 0;
-  // "Somewhere else" turned the first guess down: offer the others.
-  const others = guesses.slice(1);
 
   return (
     <div data-which-charger className="-mt-2 text-sm">
@@ -84,21 +73,9 @@ export function WhichCharger({ charge }: { charge: Charge }) {
             </>
           ) : (
             <>
-              {guesses.length > 0 ? (
-                <>
-                  <span className="min-w-0 break-words text-neutral-200">Probably at {guesses[0]}. Is that right?</span>
-                  <button type="button" onClick={() => yes.mutate(guesses[0])} disabled={yes.isPending} className="rounded-md bg-emerald-600 px-3 py-0.5 text-sm text-white disabled:opacity-50">
-                    Yes
-                  </button>
-                  <button type="button" onClick={() => setOpen(true)} className={`text-xs text-neutral-400 ${link}`}>
-                    Somewhere else
-                  </button>
-                </>
-              ) : (
-                <button type="button" onClick={() => setOpen(true)} className={`text-neutral-200 ${link}`}>
-                  Which charger was this?
-                </button>
-              )}
+              <button type="button" onClick={() => setOpen(true)} className={`text-neutral-200 ${link}`}>
+                Which charger was this?
+              </button>
               <button type="button" onClick={() => skip.mutate()} disabled={skip.isPending} className={`text-xs text-neutral-500 ${link}`}>
                 Don't ask for this charge
               </button>
@@ -135,15 +112,6 @@ export function WhichCharger({ charge }: { charge: Charge }) {
           }}
         >
           <p className="text-neutral-200">Which charger was this?</p>
-          {others.length > 0 && (
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Places nearby">
-              {others.map((g) => (
-                <button key={g} type="button" onClick={() => pick({ name: g })} aria-pressed={name === g} className="rounded-full border border-neutral-700 px-3 py-1 text-xs text-neutral-300 aria-pressed:border-emerald-500 aria-pressed:text-emerald-300">
-                  {g}
-                </button>
-              ))}
-            </div>
-          )}
           {(choices.data?.choices.length ?? 0) > 0 && (
             <div className="flex flex-wrap gap-2" role="group" aria-label="Chargers known nearby">
               {choices.data!.choices.map((c) => (

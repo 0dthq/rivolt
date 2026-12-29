@@ -446,11 +446,9 @@ type POI struct {
 	AsOf   string `json:"asof,omitempty"`
 	// City, State and Country are the listing's address (NREL's city, state and country; two-letter state and country codes). Only the place
 	// search reads them, so they are not on the wire; the archive builds before this field was added carry none.
-	// Confidence is how sure the host-places file is that the place exists (0 to 1); zero in the charger archive.
-	Confidence float64 `json:"-"`
-	City       string  `json:"-"`
-	State      string  `json:"-"`
-	Country    string  `json:"-"`
+	City    string `json:"-"`
+	State   string `json:"-"`
+	Country string `json:"-"`
 }
 
 // Filter matches the SPA's ChargerFilter strings.
@@ -905,7 +903,6 @@ func (a *Archive) tilePOIs(z uint8, x, y uint32) ([]POI, error) {
 			poi.Source = stringProp(props, "source")
 			poi.RIDBID = firstStringProp(props, "ridb_id")
 			poi.AsOf = stringProp(props, "asof")
-			poi.Confidence, _ = props["confidence"].(float64)
 			poi.City = stringProp(props, "city")
 			poi.State = stringProp(props, "state")
 			poi.Country = stringProp(props, "country")
