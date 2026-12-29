@@ -671,10 +671,10 @@ func (c *LiveClient) serviceRequests(ctx context.Context, vehicleID string) ([]S
 		}
 		reviewing = reviewing || status == "OPEN_IN_REVIEW" || status == "OPEN_STAGED" || status == "OPEN_READY"
 		switch {
-		case strings.HasPrefix(status, "CLOSED_") || (concluded && !open):
+		case strings.HasPrefix(status, "CLOSED_") || (concluded && !open && !reviewing):
 			n.closed++
 			continue
-		case hidden && !reviewing && !open:
+		case hidden && !reviewing && !open && !scheduled && !started:
 			n.notVisible++
 			continue
 		}
@@ -777,13 +777,14 @@ func (c *LiveClient) serviceVisits(ctx context.Context, acct serviceAccount, veh
 			v.Status = "done"
 		case ready || status == "INVOICE_PAID" || sub == "INVOICE_PAID" || (status == "IN_PROGRESS" && sub == "WORK_COMPLETE"):
 			v.Status = "ready"
-		case (awaiting && !approved) || status == "PENDING_APPROVAL":
+		// As the app: its approval flag says so, or without any flags the status and sub-status together.
+		case (awaiting && !approved) || (w.Is == nil && status == "PENDING_APPROVAL" && sub == "HOLD_FOR_APPROVAL"):
 			v.Status = "awaiting_approval"
 		case working || status == "IN_PROGRESS":
 			v.Status = "in_progress"
 		case status == "CONFIRMED":
 			v.Status = "confirmed"
-		case status == "SCHEDULED":
+		case status == "SCHEDULED" || status == "PENDING_APPROVAL":
 			v.Status = "scheduled"
 		case status == "DRAFT":
 			v.Status = "draft"
