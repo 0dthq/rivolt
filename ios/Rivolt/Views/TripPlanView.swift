@@ -500,8 +500,8 @@ struct MultidaySections: View {
                 }
             }
         }
-        if trip.failed {
-            Text("Day \(trip.failedDay ?? 0) couldn't be planned, so the days after it are missing. Try another place to sleep.")
+        if let stopped = TripPlanLogic.stoppedLine(trip) {
+            Text(stopped)
                 .themeText(.value, color: Theme.estimate).fixedSize(horizontal: false, vertical: true)
         }
     }
