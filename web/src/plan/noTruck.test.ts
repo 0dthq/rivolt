@@ -6,6 +6,8 @@ import { retryOnceAfterReconnect } from "./plannerHelpers";
 
 const reconnecting = () => Object.assign(new ApiError(503, { error: "the vehicle's owner did not answer", class: "outage" }), { retryAfter: 5 });
 const noVehicle = () => new ApiError(400, { error: "vehicle_id required (no vehicle linked to this user)" });
+const signInAgain = () => new ApiError(401, { error: "re-authentication required", class: "user_action" });
+const noDay = (error_class?: string) => ({ days: [], total: {}, failed_day: 1, error: "day 1 could not be planned", ...(error_class ? { error_class } : {}) });
 const truck = { vehicles: [{ rivian_vehicle_id: "sample" }] } as Awaited<ReturnType<typeof backend.listOwnedVehicles>>;
 const none = { vehicles: [] };
 
@@ -26,6 +28,7 @@ describe("orNoTruck", () => {
     account({ authenticated: false });
     expect(await reasonOf(reconnecting())).toBe("disconnected");
     account({ authenticated: true, needs_reauth: true });
+    expect(await reasonOf(signInAgain())).toBe("reauth");
     expect(await reasonOf(reconnecting())).toBe("reauth");
     account({ authenticated: true }, none);
     expect(await reasonOf(noVehicle())).toBe("no_truck");
@@ -39,6 +42,22 @@ describe("orNoTruck", () => {
     expect(await refusal(err)).toBe(err);
     account({ authenticated: false }).mockRejectedValue(new TypeError("Failed to fetch"));
     expect(await refusal(err)).toBe(err);
+  });
+
+  it("reads the same refusals from a plan by days, which answers 200 with no day planned", async () => {
+    const byDays = (a: unknown) => orNoTruck(new QueryClient(), () => Promise.resolve(a)).catch((e: unknown) => (e instanceof NoTruckError ? e.reason : e));
+    account({ authenticated: false });
+    expect(await byDays(noDay("outage"))).toBe("disconnected");
+    expect(await byDays(noDay())).toBe("disconnected");
+    account({ authenticated: true, needs_reauth: true });
+    expect(await byDays(noDay("user_action"))).toBe("reauth");
+    // A connected truck keeps the answer, and so does a trip whose first days were planned or whose failure is about something else.
+    const connected = account({ authenticated: true });
+    const a = noDay("outage");
+    expect(await byDays(a)).toBe(a);
+    connected.mockClear();
+    for (const other of [{ ...noDay("outage"), failed_day: 2, days: [{}] }, noDay("rate_limited"), { days: [{}], total: {} }]) expect(await byDays(other)).toBe(other);
+    expect(connected).not.toHaveBeenCalled();
   });
 
   it("does not hold the refusal back when the account's answer never comes", async () => {
@@ -57,7 +76,7 @@ describe("orNoTruck", () => {
   it("does not look at the account for a plan that works or a refusal about the trip itself", async () => {
     const status = account({ authenticated: false }, none);
     expect(await orNoTruck(new QueryClient(), () => Promise.resolve("plan"))).toBe("plan");
-    for (const e of [new ApiError(400, { error: "at most 10 days" }), new ApiError(429, { error: "slow down" }), new ApiError(402, { error: "pro_required" })]) {
+    for (const e of [new ApiError(400, { error: "at most 10 days" }), new ApiError(401, { error: "sign in" }), new ApiError(429, { error: "slow down" }), new ApiError(402, { error: "pro_required" })]) {
       expect(await refusal(e)).toBe(e);
     }
     expect(status).not.toHaveBeenCalled();

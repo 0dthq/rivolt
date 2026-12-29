@@ -111,6 +111,22 @@ for (const v of [
   });
 }
 
+test("re-plan without a connected truck: says what is missing and keeps the saved days", async ({ page }) => {
+  await stubApi(page, { rivian: "disconnected" });
+  await page.route("**/api/vehicles/owned", (r) => r.fulfill({ json: { vehicles: [{ rivian_vehicle_id: "sample", display_name: "Sample R1S", model: "R1S", pack_kwh: 135 }] } }));
+  await open(
+    page,
+    { state: "active", current_day: 1, phase: "driving", position: POSITION },
+    { body: { days: [], total: { distance_meters: 0, drive_duration_sec: 0, charging_duration_sec: 0 }, failed_day: 1, error: "day 1 could not be planned: the vehicle's owner did not answer", error_class: "outage" } },
+  );
+  const panel = page.locator("[data-replan]");
+  await panel.getByRole("button", { name: "Re-plan from here" }).click();
+  await panel.getByRole("button", { name: "Re-plan", exact: true }).click();
+  await expect(panel.locator("[data-no-truck='disconnected']")).toContainText("Your Rivian is no longer connected. Reconnect it");
+  await expect(page.locator("[data-replan-note]")).toHaveCount(0);
+  await expect(page.locator("[data-day-card]")).toHaveCount(3);
+});
+
 test("re-plan on the night: plans the next day from its departure with the projected charge, keeping day 1", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark", timezoneId: "America/Chicago" });
   const page = await ctx.newPage();

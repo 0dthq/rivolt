@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { ApiError, backend } from "../lib/api";
+import { ApiError, backend, type TripPlanMultidayResponse } from "../lib/api";
 import { inDemo } from "../lib/demo";
 
 // Why a plan cannot work for this account whatever is typed: no Rivian connected, one that was connected and no longer is, one Rivian wants a new
@@ -26,11 +26,20 @@ export class NoTruckError extends Error {
 }
 
 // mayBeNoTruck: the refusals an account without a usable truck gets. The server keeps a disconnected account's vehicle on file, so such a plan is
-// passed on to a connection nobody holds and comes back as the 503 a truck that is really reconnecting gets.
+// passed on to a connection nobody holds and comes back as the 503 a truck that is really reconnecting gets. An account Rivian wants a new sign-in
+// for is still held, and its plan comes back as a 401 with class user_action.
 function mayBeNoTruck(err: unknown): boolean {
   if (!(err instanceof ApiError)) return false;
   if (err.status === 400) return /starting soc|vehicle|pack/i.test(err.message);
+  if (err.status === 401) return (err.body as { class?: string } | null)?.class === "user_action";
   return err.status === 409 || err.status === 502 || err.status === 503;
+}
+
+// nothingPlanned: a plan by days answers 200 whatever happens to a day, so the same refusals on its first day are an answer without any day.
+function nothingPlanned(answer: unknown): boolean {
+  const a = answer as Partial<TripPlanMultidayResponse> | null;
+  if (a?.failed_day !== 1 || (a.days?.length ?? 0) > 0) return false;
+  return !a.error_class || a.error_class === "outage" || a.error_class === "user_action";
 }
 
 // The refusal itself must not be held back for long by the question about the account.
@@ -61,10 +70,14 @@ export async function noTruckReason(qc: QueryClient): Promise<NoTruckReason | nu
 // orNoTruck runs a plan request. When it is refused in a way an account without a truck is refused, and the account has none, the error says so.
 // It asks after the refusal, never before: a stale "not connected" on the page must not stop a plan that works.
 export async function orNoTruck<T>(qc: QueryClient, run: () => Promise<T>): Promise<T> {
+  let answer: T;
   try {
-    return await run();
+    answer = await run();
   } catch (err) {
     const reason = mayBeNoTruck(err) ? await noTruckReason(qc) : null;
     throw reason ? new NoTruckError(reason) : err;
   }
+  const reason = nothingPlanned(answer) ? await noTruckReason(qc) : null;
+  if (reason) throw new NoTruckError(reason);
+  return answer;
 }
