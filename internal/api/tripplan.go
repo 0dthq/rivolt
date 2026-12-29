@@ -377,6 +377,8 @@ type tripWeatherAdjustmentDTO struct {
 	strandedAt int
 	// LeaveWith is the same for a place that is reached, but with too little, when the start is the last charge before it.
 	LeaveWith float64 `json:"leave_with,omitempty"`
+	// ChargeLimitPct is the truck's charge limit as last read, only where a raised charge goes over it: the limit has to be set higher first.
+	ChargeLimitPct float64 `json:"charge_limit_pct,omitempty"`
 	// raised is what a charge on the way was raised to, by waypoint, 0 where it was not (nil: none), and raisedBy why: a cause as below.
 	raised   []float64
 	raisedBy []string

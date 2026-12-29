@@ -25,6 +25,7 @@ export function StopCard({
   kind,
   name,
   waypoint: w,
+  chargeLimit,
   prev,
   stopCost,
   currency,
@@ -45,6 +46,8 @@ export function StopCard({
   kind: "start" | "stop" | "via" | "end";
   name: string;
   waypoint: Waypoint;
+  // The truck's charge limit as last read, where a raised charge goes over it.
+  chargeLimit?: number;
   prev?: Waypoint;
   stopCost?: TripCostStop;
   currency: string;
@@ -85,7 +88,7 @@ export function StopCard({
   const isStop = kind === "stop";
   // The stop's own station rating says what kind of charger it is (Fast from 50 kW, else Medium); no rating, no word.
   const stopType = chargerKindOfKw(w.MaxPowerKW);
-  const raised = isStop ? raisedLine(w) : null;
+  const raised = isStop ? raisedLine(w, chargeLimit) : null;
   const detail = isStop && selected;
   const weatherTags = kind === "start" ? [] : legWeatherTags(weather ?? null);
   const cardRef = useRef<HTMLLIElement>(null);

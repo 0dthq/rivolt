@@ -2925,6 +2925,8 @@ export type TripWeatherAdjustment = {
   unreachable?: { waypoint: number; cause: "cold" | "heat" | "headwind" | "rain" | "snow" | "weather" | "setup"; leave_with?: number; add_stop?: boolean };
   // The charge to start with, where the way from the start is reached with too little.
   leave_with?: number;
+  // The truck's charge limit as last read, only where a raised charge goes over it.
+  charge_limit_pct?: number;
   final_arrival_soc: number;
   below_target: boolean;
   target_arrival_soc: number;

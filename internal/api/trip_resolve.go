@@ -168,6 +168,22 @@ type planEnricher struct {
 	profileReasons []tripprofile.Reason
 	costs          tripadvice.Context
 	costsOn        bool
+
+	// The truck's charge limit as last read (0: none), loaded when a charge is first raised.
+	limitPct    float64
+	limitLoaded bool
+}
+
+// chargeLimit is the truck's charge limit as last read from it, 0 when there is none. From the database only.
+func (e *planEnricher) chargeLimit(ctx context.Context) float64 {
+	if e.limitLoaded || e.pool == nil || e.vehicleID == "" {
+		return e.limitPct
+	}
+	e.limitLoaded = true
+	if g, err := newGlanceRow(e.pool)(ctx, e.uid, e.vehicleID, time.Now().Add(-glanceLookback)); err == nil && g != nil && g.ChargeTargetPct != nil {
+		e.limitPct = *g.ChargeTargetPct
+	}
+	return e.limitPct
 }
 
 // load reads the vehicle profile and the charging settings once, so a request
@@ -224,6 +240,11 @@ func (e *planEnricher) enrich(ctx context.Context, plan *rivian.TripPlan, starti
 			target = *targetArrival
 		}
 		adj = computeTripWeatherAdjustment(ctx, plan, startingSoC, target, e.wc, e.mc, e.profileMult, e.profileReasons, weatherOn)
+		if adj != nil && len(adj.raised) > 0 {
+			if limit := e.chargeLimit(ctx); limit > 0 && limit < slices.Max(adj.raised) {
+				adj.ChargeLimitPct = limit
+			}
+		}
 	}
 	var costs []tripadvice.CostEstimate
 	if e.costsOn && plan != nil && len(plan.Routes) > 0 {

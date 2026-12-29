@@ -277,7 +277,7 @@ type raisePlanner struct{ calls int }
 
 func (p *raisePlanner) PlanTrip(_ context.Context, in rivian.PlanTripInput) (*rivian.TripPlan, error) {
 	p.calls++
-	return &rivian.TripPlan{Status: "OK", Routes: []rivian.TripRoute{{DestinationReached: true, ArrivalSoC: 10, Waypoints: []rivian.PlannedWaypoint{
+	return &rivian.TripPlan{Simulated: true, Status: "OK", Routes: []rivian.TripRoute{{DestinationReached: true, ArrivalSoC: 10, Waypoints: []rivian.PlannedWaypoint{
 		{WaypointType: "ORIGIN", Latitude: 40, Longitude: -100, DepartureSoC: in.StartingSoC},
 		{WaypointType: "DC_CHARGE_STATION", Latitude: 41, Longitude: -100, ArrivalSoC: in.StartingSoC - 30, DepartureSoC: 62, ChargeDurationSec: 900},
 		{WaypointType: "DESTINATION", Latitude: 42, Longitude: -100, ArrivalSoC: 10},

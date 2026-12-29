@@ -339,6 +339,7 @@ export function RouteCard({
       kind={kind}
       name={name}
       waypoint={route.Waypoints[idx]}
+      chargeLimit={adjustment?.charge_limit_pct}
       prev={idx > 0 ? route.Waypoints[idx - 1] : undefined}
       showLeg={haveDistances}
       stopCost={kind === "stop" && n != null ? stopBreakdown[n] : undefined}
@@ -665,7 +666,7 @@ export function RouteCard({
                       )}
                       {w.NotReached ? "—" : `${w.DepartureSoC.toFixed(0)}%`}
                     </td>
-                    <td className="px-2 py-2 font-mono">{w.NotReached ? "—" : `${Math.round(w.ChargeDurationSec / 60)} min`}{raisedLine(w) ? <> or more<div className="font-sans text-xs text-amber-300">{raisedLine(w)}</div></> : w.ChargeLonger ? `, ${longerNote(w.ChargeLonger)}` : ""}</td>
+                    <td className="px-2 py-2 font-mono">{w.NotReached ? "—" : `${Math.round(w.ChargeDurationSec / 60)} min`}{raisedLine(w, adjustment?.charge_limit_pct) ? <> or more<div className="font-sans text-xs text-amber-300">{raisedLine(w, adjustment?.charge_limit_pct)}</div></> : w.ChargeLonger ? `, ${longerNote(w.ChargeLonger)}` : ""}</td>
                     <td className="px-2 py-2 font-mono">{w.MaxPowerKW > 0 ? w.MaxPowerKW.toFixed(0) : "—"}</td>
                     {stopBreakdown.length > 0 && (
                       <td className="px-2 py-2 font-mono text-right">
