@@ -283,7 +283,7 @@ function NotifyStep({ onNext }: { onNext: () => void }) {
   return (
     <StepFrame title="Notifications">
       <p className="text-sm text-neutral-400">Rivolt will tell you what a charge cost when it finishes, once it knows your price. You can switch it off, and add others, in Settings.</p>
-      {state === "on" && <p data-setup-push-on className="text-sm text-emerald-300">Notifications are on for this device: charge finished. Change them in Settings.</p>}
+      {state === "on" && <p data-setup-push-on className="text-sm text-emerald-300">Notifications are on for this device: what a charge cost. Change them in Settings.</p>}
       {state === "blocked" && <p role="status" className="text-sm text-amber-300">This browser blocked notifications. Allow them in the site settings, then turn them on in Settings.</p>}
       {state === "error" && <p role="alert" className="text-sm text-red-300">Couldn't turn notifications on. Try again from Settings.</p>}
       <div className="flex flex-wrap gap-2">

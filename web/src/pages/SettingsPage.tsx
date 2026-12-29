@@ -1894,7 +1894,7 @@ export function NotificationsPanel() {
         <legend className="px-1 text-xs text-neutral-500">Notify me when… (on this device)</legend>
         {(
           [
-            ["on_charging_done", "Charge finished", "What a charge cost, when it finishes. Nothing is sent if Rivolt has no price for it."],
+            ["on_charging_done", "What a charge cost", "The cost, when a charge ends. Nothing is sent when Rivolt has no price for it."],
             ["on_plug_in_reminder", "Plug-in reminder", "One notification in the evening if the truck is parked at home, unplugged, and below the level you set."],
             ["on_milestones", "Milestones", "A notification when you pass one, like your first 1,000 miles or your 100th charge. Off until you turn it on."],
             ["on_left_open", "Left open", "A notification if a door, the frunk, the liftgate, the tailgate or the tonneau stays open for 15 minutes after the truck is parked and left. Not windows. It can be missed if the truck is offline, so never count on it to tell you the truck is closed. Off until you turn it on."],
