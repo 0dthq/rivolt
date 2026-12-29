@@ -256,7 +256,7 @@ func handleTripPlan(c rivian.Client, mon *rivian.StateMonitor, pool *sql.DB, uid
 			slog.WarnContext(r.Context(), "trip plan failed",
 				"vehicle_id", in.VehicleID,
 				"waypoints", len(in.Waypoints),
-				"class", errClass(err))
+				"class", errClass(err), "stage", planStage(err))
 			// Map upstream error class to an HTTP status the SPA
 			// can render. 4xx passes through Cloudflare cleanly;
 			// 5xx gets replaced with Cloudflare's HTML error page.

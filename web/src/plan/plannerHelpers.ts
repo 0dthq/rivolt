@@ -228,6 +228,13 @@ export async function retryOnceAfterReconnect<T>(
   }
 }
 
+// plannerDown names who isn't answering. The server gives a failed call to Rivian one of its classes and our own route service "route_service"; without
+// a class nobody knows who it was, so nobody is named.
+function plannerDown(cls: string | undefined): string {
+  if (cls === "route_service") return "Our route service isn't answering right now";
+  return `${cls ? "Rivian's" : "The"} planner isn't answering right now`;
+}
+
 // planErrorCopy turns a failed plan request into one sentence of cause and one
 // of what to do, in plain words.
 export function planErrorCopy(err: unknown): { title: string; detail: string } {
@@ -271,7 +278,7 @@ export function planErrorCopy(err: unknown): { title: string; detail: string } {
     return { title: "We couldn't reach Rivolt.", detail: "Check your connection and try again." };
   }
   return {
-    title: "Rivian's planner isn't answering right now.",
+    title: `${plannerDown(err instanceof ApiError ? (err.body as { class?: string } | null)?.class : undefined)}.`,
     detail: "Nothing is wrong with your trip. Try again in a few minutes.",
   };
 }
@@ -311,7 +318,7 @@ export function incompletePlan(made: TripPlan | TripPlanMultidayResponse, days: 
   if (made.days.length >= days) return null;
   const last = made.days[made.days.length - 1];
   if (last?.destination_reached === false) return new IncompletePlanError(`Day ${last.index} doesn't get there.`);
-  const why = made.error_reason || (made.error_class === "outage" ? "Rivian's planner isn't answering right now" : "Rivian's planner didn't return a route");
+  const why = made.error_reason || (["outage", "route_service"].includes(made.error_class ?? "") ? plannerDown(made.error_class) : `${made.error_class ? "Rivian's" : "The"} planner didn't return a route`);
   return new IncompletePlanError(`Day ${made.failed_day ?? made.days.length + 1} couldn't be planned: ${why.replace(/\.$/, "")}.`);
 }
 
