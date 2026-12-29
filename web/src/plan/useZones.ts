@@ -1,0 +1,25 @@
+import { useQueries } from "@tanstack/react-query";
+import { backend } from "../lib/api";
+
+type Place = { lat: number; lon: number };
+const keyOf = (p: Place) => `${p.lat},${p.lon}`;
+/** The query key a place's zone is kept under. */
+export const zoneKey = (p: Place) => ["tripZone", keyOf(p)];
+
+/**
+ * The IANA zone at each place, asked once per place and kept; undefined while it is not known. The form only says whose clock a time is on with
+ * it: the server reads the times on its own.
+ */
+export function useZones(places: Place[]): (p: Place | null | undefined) => string | undefined {
+  const unique = [...new Map(places.map((p) => [keyOf(p), p])).values()];
+  const answers = useQueries({
+    queries: unique.map((p) => ({
+      queryKey: zoneKey(p),
+      queryFn: () => backend.tripZones([{ lat: p.lat, lon: p.lon }]).then((r) => r.zones[0] ?? ""),
+      staleTime: Infinity,
+      retry: false,
+    })),
+  });
+  const zones = new Map(unique.map((p, i) => [keyOf(p), answers[i].data || undefined]));
+  return (p) => (p ? zones.get(keyOf(p)) : undefined);
+}

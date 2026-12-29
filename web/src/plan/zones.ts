@@ -45,3 +45,56 @@ export function tripClocks(zones: TripZones | undefined, arriveMs: number | null
   const apart = arriveMs != null && Number.isFinite(arriveMs) && !sameClock(arriveMs, depart, arrive);
   return { depart: clockIn(depart, apart), arrive: clockIn(arrive, apart) };
 }
+
+/** What a zone's clock shows at that moment, as a datetime-local string ("2027-01-20T08:00"). */
+export function wallOf(ms: number, zone: string | undefined): string {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: knownZone(zone), year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(ms)
+      .map((x) => [x.type, x.value]),
+  );
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * The moment a zone's clock shows `wall`, NaN when it is not a time. The server's rule (departureOf in internal/api/trip_zones.go): a time the
+ * clocks skip is the hour after, a time they show twice is the first.
+ */
+export function wallMs(wall: string, zone: string | undefined): number {
+  const z = knownZone(zone);
+  if (!z || !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(wall)) return new Date(wall).getTime();
+  const utc = Date.parse(`${wall}Z`);
+  if (Number.isNaN(utc)) return NaN;
+  const minus = (near: number) => utc - (Date.parse(`${wallOf(near, z)}Z`) - near);
+  const before = minus(utc - DAY_MS);
+  const after = minus(utc + DAY_MS);
+  return wallOf(before, z) !== wall && wallOf(after, z) === wall ? after : before;
+}
+
+/**
+ * Whose clock a departure in the form is on: the start's, or the viewer's own for a trip saved before the start's clock was kept (it goes on
+ * meaning the moment it always did, until the person picks a time).
+ */
+export type DepartureClock = "start" | "yours";
+
+/** The moment the form's departure names, as the API wants it; undefined for "leave now". */
+export function departureMoment(wall: string, clock: DepartureClock, startZone: string | undefined): string | undefined {
+  const ms = wall ? wallMs(wall, clock === "start" ? startZone : undefined) : NaN;
+  return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
+}
+
+/** The departure of a plan request. The server reads `local` on the start's clock itself, so the zone here need not be known yet. */
+export function departureWire(wall: string, clock: DepartureClock, startZone: string | undefined): { at: string; local?: string } | null {
+  const at = departureMoment(wall, clock, startZone);
+  return at ? { at, ...(clock === "start" ? { local: wall } : {}) } : null;
+}
+
+/** The zone's short name when the form's departure needs one: the start's clock and the viewer's differ then. "" otherwise. */
+export function departureZoneName(wall: string, clock: DepartureClock, startZone: string | undefined): string {
+  const at = departureMoment(wall, clock, startZone);
+  if (!at || !knownZone(startZone) || sameClock(Date.parse(at), startZone, undefined)) return "";
+  const zone = clock === "start" ? startZone : undefined;
+  return new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "short" }).formatToParts(Date.parse(at)).find((x) => x.type === "timeZoneName")?.value ?? "";
+}

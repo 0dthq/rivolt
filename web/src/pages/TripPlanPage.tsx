@@ -9,7 +9,8 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import { useLocation } from "react-router-dom";
 import { PlanTabPanel, PlanTabs, usePlanTab, type PlanTabSpec } from "../plan/PlanTabs";
 import { usePlanner } from "../plan/usePlanner";
-import { haversineMeters, nextLocalOccurrence, planErrorCopy, relabelIfHome, type Selection } from "../plan/plannerHelpers";
+import { haversineMeters, nextDay, nextLocalOccurrence, planErrorCopy, relabelIfHome, type Selection } from "../plan/plannerHelpers";
+import { departureMoment, sameClock, wallOf, type DepartureClock } from "../plan/zones";
 import { PlannerNetworks } from "../plan/PlannerNetworks";
 import { RouteBar } from "../plan/RouteBarPanel";
 import { countNonDefaultOptions, formatResultSummaryParts, geocodePlace, useRouteBarCollapse, EDIT_EVENT } from "../plan/routeBar";
@@ -56,7 +57,7 @@ import { usePinnedBar } from "../lib/usePinnedBar";
 const SearchNearContext = createContext<{ lat: number; lon: number } | null>(null);
 
 export default function TripPlanPage() {
-  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departureAt, setDepartureAt, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, noteReplan, activeTripId, saveTripMutation, deleteTripMutation, loadSavedTrip, fireAdvice, aiEnabled, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
+  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, noteReplan, activeTripId, saveTripMutation, deleteTripMutation, loadSavedTrip, fireAdvice, aiEnabled, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
   const [planTab, setPlanTab] = usePlanTab();
   // A free account for which all trip planning is Pro: the Planner tab says so in place of the form (Saved still lists and deletes its trips).
   const plannerGated = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 }).data?.planner_pro_only === true;
@@ -173,7 +174,7 @@ export default function TripPlanPage() {
     };
   }, [v2]);
   // The form's pieces, laid out by the map-first route bar (RouteBar).
-  const departureEl = <DeparturePicker value={departureAt} onChange={setDepartureAt} />;
+  const departureEl = <DeparturePicker value={departureAt} onChange={setDepartureAt} zone={startZone} named={departureZone} clock={departureClock} />;
   const targetSocEl = (
 <label className="flex flex-col gap-1 text-sm">
               <span className="text-neutral-400">Target arrival SoC %</span>
@@ -338,6 +339,8 @@ export default function TripPlanPage() {
         setOvernightFlags((prev) => prev.filter((_, j) => j !== i));
       }}
       onAdd={addOvernightStop}
+      zoneOf={zoneOf}
+      at={leaves ? Date.parse(leaves.at) : Date.now()}
     />
   );
   const toEl = (
@@ -394,7 +397,7 @@ export default function TripPlanPage() {
       {inDemo() ? (
         <DemoPresetPicker activeId={activeTripId} onOpen={loadSavedTrip} />
       ) : (
-      <FormShell hasResult={hasResult} resultKey={resultKey} v2={v2} summary={routeSummary} v2Summary={v2 ? formatResultSummaryParts(routeBar, typeof stateQuery.data?.battery_level_pct === "number" ? stateQuery.data.battery_level_pct : null) : undefined}>
+      <FormShell hasResult={hasResult} resultKey={resultKey} v2={v2} summary={routeSummary} v2Summary={v2 ? formatResultSummaryParts({ ...routeBar, departureZone }, typeof stateQuery.data?.battery_level_pct === "number" ? stateQuery.data.battery_level_pct : null) : undefined}>
         {firstVehicle && (
           <p className="mb-3 text-xs text-neutral-500">
             Vehicle: <span className="font-mono">{firstVehicle.display_name || firstVehicle.rivian_vehicle_id}</span>
@@ -542,7 +545,7 @@ export default function TripPlanPage() {
             response={multiday}
             originLabel={origin?.label ?? ""}
             destLabel={destination?.label ?? ""}
-            departureAt={departureAt}
+            departureAt={leaves?.at}
             onAddOvernight={pickOvernightNow}
             stays={Object.fromEntries(extraStops.filter((_, i) => overnightFlags[i]).map((st) => [st.label, { hookup: optsFor(st).hookup, kw: optsFor(st).l2Kw, campground: optsFor(st).campground }]))}
             needsAdapter={needsAdapter}
@@ -629,7 +632,7 @@ export default function TripPlanPage() {
                     vehicle_id: vid,
                     starting_soc: soc,
                     origin_bearing: 0,
-                    ...(departureAt ? { depart_at: new Date(departureAt).toISOString() } : {}),
+                    ...(leaves ? { depart_at: leaves.at, ...(leaves.local ? { depart_local: leaves.local } : {}) } : {}),
                     target_arrival_soc_percent: target,
                     drive_mode: driveMode || undefined,
                     has_adapter: hasAdapter,
@@ -761,7 +764,9 @@ export default function TripPlanPage() {
               onAddOvernight={pickOvernightNow}
               needsAdapter={needsAdapter}
               hasAdapter={hasAdapter}
-              departureAt={departureAt}
+              // The plan's own start says the clock: another From picked since then does not move a plan on screen.
+              departureAt={departureMoment(departureAt, departureClock, displayPlan.start_tz ?? startZone)}
+              departZone={departureClock === "start" ? startZone : undefined}
               adviceLast={v2}
               afterItinerary={saveInCard ? <>{saveBarEl}{sendTripEl}</> : undefined}
             />
@@ -1168,48 +1173,72 @@ function SavedTripsCard({
 
 // DeparturePicker splits the departure datetime into native date + time
 // pickers and exposes "Now" / "+1h" / "Tomorrow 8am" presets. Stores the
-// combined value as a datetime-local string ("" = depart now).
+// combined value as a datetime-local string ("" = depart now), read on the
+// clock at the start (`zone`). `named` is that clock's short name when the
+// viewer's reads differently, and then the row says whose time it is.
 function DeparturePicker({
   value,
   onChange,
+  zone,
+  named,
+  clock,
 }: {
   value: string;
   onChange: (v: string) => void;
+  zone?: string;
+  named: string;
+  clock: DepartureClock;
 }) {
   const v2 = useDesignPreview("plan_v2");
   const [date, time] = value.split("T");
   // A time picked with no date is for the next time the clock shows it. That guessed date follows the time (the hour, then the
   // minute) until the person picks a date or a preset, or the picker is opened anew (a saved trip, another tab).
   const guessed = useRef("");
+  // What a preset or a guessed date was worked out from: another start, on another clock, works it out again.
+  const worked = useRef<{ value: string; from: (zone?: string) => string } | null>(null);
+  const work = (from: (zone?: string) => string) => {
+    worked.current = { value: from(zone), from };
+    return worked.current.value;
+  };
+  useEffect(() => {
+    const w = worked.current;
+    if (!w || w.value !== value) return;
+    const wasGuess = guessed.current === value;
+    const now = work(w.from);
+    if (wasGuess) guessed.current = now;
+    if (now !== value) onChange(now);
+    // Only the start's clock changing asks for this, not a value the person picks.
+  }, [zone]); // eslint-disable-line react-hooks/exhaustive-deps
   const choose = (v: string) => {
     guessed.current = "";
     onChange(v);
   };
-  const setDate = (d: string) => choose(d ? `${d}T${time || "08:00"}` : "");
-  const setTime = (t: string) => {
-    if (date && value !== guessed.current) return onChange(`${date}T${t}`);
-    guessed.current = nextLocalOccurrence(t);
-    onChange(guessed.current);
+  const setDate = (d: string) => {
+    worked.current = null;
+    choose(d ? `${d}T${time || "08:00"}` : "");
   };
-  const toLocalDT = (d: Date) => {
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const setTime = (t: string) => {
+    if (date && value !== guessed.current) {
+      worked.current = null;
+      return onChange(`${date}T${t}`);
+    }
+    guessed.current = work((z) => nextLocalOccurrence(t, new Date(), z));
+    onChange(guessed.current);
   };
   const presets: { label: string; build: () => string }[] = [
     {
       label: "+1h",
-      build: () => toLocalDT(new Date(Date.now() + 60 * 60 * 1000)),
+      build: () => {
+        const at = Date.now() + 60 * 60 * 1000;
+        return work((z) => wallOf(at, z));
+      },
     },
     {
       label: "Tomorrow 8am",
-      build: () => {
-        const d = new Date();
-        d.setDate(d.getDate() + 1);
-        d.setHours(8, 0, 0, 0);
-        return toLocalDT(d);
-      },
+      build: () => work((z) => `${nextDay(wallOf(Date.now(), z).slice(0, 10))}T08:00`),
     },
   ];
+  const whose = named && <span data-plan-when-clock className="text-xs text-neutral-400">{clock === "start" ? "start's time" : "your time"} ({named})</span>;
   // One compact chip row: Now, quick picks, then the exact date and time.
   return (
     <div data-plan-when-inner role="group" aria-label="Departure">
@@ -1224,11 +1253,13 @@ function DeparturePicker({
         ))}
         {!v2 && <DatePopover value={date || ""} onChange={setDate} />}
         {!v2 && <TimePopover value={time || ""} onChange={setTime} />}
+        {!v2 && whose}
       </div>
       {v2 && (
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-plan-when-exact>
           <DatePopover value={date || ""} onChange={setDate} />
           <TimePopover value={time || ""} onChange={setTime} />
+          {whose}
         </div>
       )}
     </div>
@@ -1707,6 +1738,8 @@ function OvernightList({
   onChange,
   onRemove,
   onAdd,
+  zoneOf,
+  at,
 }: {
   stops: NonNullable<Selection>[];
   overnightFlags: boolean[];
@@ -1714,6 +1747,9 @@ function OvernightList({
   onChange: (s: { lat: number; lon: number }, patch: Partial<OvernightOptions>) => void;
   onRemove: (i: number) => void;
   onAdd: StopAdder;
+  zoneOf: (s: { lat: number; lon: number }) => string | undefined;
+  // About when the trip is, to compare the clocks of a night and the viewer.
+  at: number;
 }) {
   const v2 = useDesignPreview("plan_v2");
   const [adding, setAdding] = useState(false);
@@ -1751,6 +1787,7 @@ function OvernightList({
                   onChange={(e) => onChange(stop, { until: e.target.value || "08:00" })}
                   className={fieldCls}
                 />
+                {!sameClock(at, zoneOf(stop), undefined) && <span className="text-neutral-400">{o.campground ? "campground time" : "hotel time"}</span>}
               </label>
               <label className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
                 <span className="text-neutral-400">Hookup at the stop</span>

@@ -1,6 +1,7 @@
 import type { DriveMode, Selection } from "./plannerHelpers";
 import type { OvernightOptions } from "./days";
 import type { RoutePrefs } from "./routePrefs";
+import type { DepartureClock } from "./zones";
 
 // What the planner form keeps across a reload that the app did not ask for: asset-guard reloads a tab whose JS chunk went missing in a deploy,
 // and a reload empties React state. The page saves its form here when asset-guard says "rivolt:before-reload", and takes it back (once) on its
@@ -26,6 +27,8 @@ export type PlannerDraft = {
   driveMode: DriveMode;
   hasAdapter: boolean;
   departureAt: string;
+  // Whose clock departureAt is on; a draft without it was made on the viewer's.
+  departureClock?: DepartureClock;
   routePrefs: RoutePrefs;
 };
 
