@@ -31,26 +31,35 @@ private final class FakeSaved: SavedTripSource, @unchecked Sendable {
 
 @MainActor
 final class SavedTripTests: XCTestCase {
-    func testDeletingATripTakesItOffTheListAndOneAlreadyGoneIsDeletedToo() async {
-        let src = FakeSaved(), model = SavedTripsModel()
-        let trips = ["a", "b"].map { SavedTrip(id: $0, name: $0, inputs: nil, plan: nil) }
+    func testDeletingATripTakesItOffTheListAndOneAlreadyGoneIsDeletedToo() async throws {
+        let src = FakeSaved(), model = SavedTripsModel(), screen = TripPlanModel()
+        let trips = try ["a", "b"].map { SavedTrip(id: $0, name: $0, inputs: twoPlaces, plan: try Fixture.decode(TripPlan.self, "trip_plan").raw) }
         src.listed = trips
         await model.load(source: src)
-        model.opened(trips[0])
+        XCTAssertTrue(model.open(trips[0], on: screen))
         src.failure = APIError.server(status: 500, message: "boom")
-        await model.delete(trips[0], source: src)
+        await model.delete(trips[0], on: screen, source: src)
         XCTAssertEqual(model.trips.map(\.id), ["a", "b"])
         XCTAssertNotNil(model.deleteError)
-        XCTAssertEqual(model.active?.id, "a")
+        XCTAssertEqual(screen.shown.saved?.id, "a")
         src.failure = nil
-        await model.delete(trips[0], source: src)
+        await model.delete(trips[0], on: screen, source: src)
         XCTAssertEqual(model.trips.map(\.id), ["b"])
         XCTAssertNil(model.deleteError)
-        XCTAssertNil(model.active, "what is on screen is no longer a saved trip")
+        XCTAssertNil(screen.shown.saved, "what is on screen is no longer a saved trip")
+        XCTAssertNotNil(screen.plan, "and stays")
         src.failure = APIError.server(status: 404, message: "")
-        await model.delete(trips[1], source: src)
+        await model.delete(trips[1], on: screen, source: src)
         XCTAssertTrue(model.trips.isEmpty)
         XCTAssertEqual(src.deleted, ["a", "a", "b"])
+    }
+
+    private var twoPlaces: JSONValue { SavedTripLogic.inputs(origin: from, destination: to, stay: nil, startingSoc: nil, departure: nil) }
+    /// A plan on screen that isn't saved.
+    private func planned() throws -> TripPlanModel {
+        let m = TripPlanModel()
+        m.open(try XCTUnwrap(SavedTripLogic.restore(SavedTrip(id: "", name: "", inputs: twoPlaces, plan: try Fixture.decode(TripPlan.self, "trip_plan").raw))))
+        return m
     }
 
     private let from = (lat: 47.62, lon: -122.35, label: "Seattle, Washington")
@@ -63,7 +72,7 @@ final class SavedTripTests: XCTestCase {
     }
 
     func testASavedTripKeepsTheArrivalTargetItWasPlannedWith() throws {
-        let v = SavedTripLogic.inputs(origin: from, destination: to, stay: nil, startingSoc: nil, departAt: nil, target: 35)
+        let v = SavedTripLogic.inputs(origin: from, destination: to, stay: nil, startingSoc: nil, departure: nil, target: 35)
         guard case .object(let o) = v else { return XCTFail() }
         XCTAssertEqual(o["target_soc"], .string("35"))
         let plan = try Fixture.decode(TripPlan.self, "trip_plan")
@@ -74,7 +83,7 @@ final class SavedTripTests: XCTestCase {
     }
 
     func testTheInputsAreTheWebsShapeWithNoTruckChargeAndNoNightForOneDay() throws {
-        let v = SavedTripLogic.inputs(origin: from, destination: to, stay: nil, startingSoc: nil, departAt: nil)
+        let v = SavedTripLogic.inputs(origin: from, destination: to, stay: nil, startingSoc: nil, departure: nil)
         guard case .object(let o) = v else { return XCTFail() }
         XCTAssertEqual(o["extra_stops"], .array([]))
         XCTAssertEqual(o["starting_soc"], .string(""), "the truck's own charge is read live on a re-plan")
@@ -89,7 +98,7 @@ final class SavedTripTests: XCTestCase {
     func testATwoDayTripFlagsTheStayAsANight() throws {
         let stay = OvernightCandidates.Candidate(name: "Sample Inn", lat: 45.52, lon: -122.68, l2Kw: 7)
         let when = ISO8601DateFormatter().date(from: "2026-10-30T15:43:00Z")
-        let v = SavedTripLogic.inputs(origin: from, destination: to, stay: stay, startingSoc: 55, departAt: when, timeZone: TimeZone(identifier: "America/Los_Angeles")!)
+        let v = SavedTripLogic.inputs(origin: from, destination: to, stay: stay, startingSoc: 55, departure: when.map { TripDeparture(at: $0) }, timeZone: TimeZone(identifier: "America/Los_Angeles")!)
         guard case .object(let o) = v else { return XCTFail() }
         XCTAssertEqual(o["overnight_flags"], .array([.bool(true)]))
         XCTAssertEqual(o["starting_soc"], .string("55"), "a charge the person typed is kept")
@@ -117,7 +126,7 @@ final class SavedTripTests: XCTestCase {
         guard case .array(let days)? = o["days"] else { return XCTFail() }
         XCTAssertEqual(days.count, trip.days.count)
         let stay = OvernightCandidates.Candidate(name: "Sample Inn", lat: 45.52, lon: -122.68, l2Kw: 7)
-        let saved = SavedTrip(id: "x", name: "Two days", inputs: SavedTripLogic.inputs(origin: from, destination: to, stay: stay, startingSoc: nil, departAt: nil), plan: blob)
+        let saved = SavedTrip(id: "x", name: "Two days", inputs: SavedTripLogic.inputs(origin: from, destination: to, stay: stay, startingSoc: nil, departure: nil), plan: blob)
         let r = try XCTUnwrap(SavedTripLogic.restore(saved))
         XCTAssertEqual(r.multiday?.days.count, trip.days.count)
         XCTAssertNotNil(r.stay)
@@ -136,28 +145,30 @@ final class SavedTripTests: XCTestCase {
 
     func testSavingCreatesThenUpdatesTheOpenedTripAndKeepsTheList() async throws {
         let src = FakeSaved()
-        let m = SavedTripsModel()
-        await m.save(source: src, name: "  Seattle to Spokane ", inputs: .object([:]), plan: nil, overwrite: false)
+        let m = SavedTripsModel(), screen = try planned()
+        await m.update(screen.shown, on: screen, source: src)
+        XCTAssertTrue(src.updated.isEmpty, "a sample or a new plan has no trip to update")
+        await m.saveNew(name: "  Seattle to Spokane ", on: screen, source: src)
         XCTAssertEqual(src.created.first?.name, "Seattle to Spokane", "trimmed")
         XCTAssertEqual(m.saveState, .saved("Seattle to Spokane"))
-        XCTAssertEqual(m.active?.id, "new-1")
+        XCTAssertEqual(screen.shown.saved?.id, "new-1")
         XCTAssertEqual(m.trips.count, 1)
-        await m.save(source: src, name: "Seattle to Spokane", inputs: .object(["a": .number(1)]), plan: nil, overwrite: true)
+        await m.update(screen.shown, on: screen, source: src)
         XCTAssertEqual(src.updated.first?.id, "new-1")
         XCTAssertEqual(src.created.count, 1, "an update is not a second trip")
         XCTAssertEqual(m.trips.count, 1)
     }
 
-    func testANameTakenOrABlankNameIsSaidOrNotSent() async {
+    func testANameTakenOrABlankNameIsSaidOrNotSent() async throws {
         let src = FakeSaved()
-        let m = SavedTripsModel()
-        await m.save(source: src, name: "   ", inputs: .object([:]), plan: nil, overwrite: false)
+        let m = SavedTripsModel(), screen = try planned()
+        await m.saveNew(name: "   ", on: screen, source: src)
         XCTAssertTrue(src.created.isEmpty)
         src.failure = APIError.server(status: 409, message: "trip name already in use")
-        await m.save(source: src, name: "Taken", inputs: .object([:]), plan: nil, overwrite: false)
+        await m.saveNew(name: "Taken", on: screen, source: src)
         guard case .failed(let words) = m.saveState else { return XCTFail() }
         XCTAssertFalse(words.contains("trip name already in use"), "never the server's text")
-        XCTAssertNil(m.active)
+        XCTAssertNil(screen.shown.saved)
     }
 
     func testTheListLoadsAndAFailureIsSaid() async throws {

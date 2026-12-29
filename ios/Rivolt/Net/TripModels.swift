@@ -27,11 +27,13 @@ struct TripPlan: Decodable, Equatable {
     var elevationProfile: ElevationProfile? = nil
     /// The destination's IANA zone ("America/Denver"); absent when the coordinates name none, and on plans from before it existed.
     var destinationTz: String?
+    /// The start's IANA zone, the clock the trip leaves on; absent like `destinationTz`.
+    var startTz: String?
     /// The answer exactly as it came, for saving it back as the web does.
     var raw: JSONValue?
 
     enum CodingKeys: String, CodingKey {
-        case destinationTz, weatherAdjustment, elevationProfile, status = "Status", chargeStationsAvailable = "ChargeStationsAvailable", soCBelowLimit = "SoCBelowLimit", routes = "Routes", costs
+        case startTz, destinationTz, weatherAdjustment, elevationProfile, status = "Status", chargeStationsAvailable = "ChargeStationsAvailable", soCBelowLimit = "SoCBelowLimit", routes = "Routes", costs
     }
 
     init(from decoder: Decoder) throws {
@@ -42,6 +44,7 @@ struct TripPlan: Decodable, Equatable {
         routes = (try? c.decode([TripRoute].self, forKey: .routes)) ?? []
         costs = try? c.decode([TripCost].self, forKey: .costs)
         destinationTz = try? c.decode(String.self, forKey: .destinationTz)
+        startTz = try? c.decode(String.self, forKey: .startTz)
         weatherAdjustment = try? c.decode(TripWeatherAdjustment.self, forKey: .weatherAdjustment)
         elevationProfile = try? c.decode(ElevationProfile.self, forKey: .elevationProfile)
         raw = try? JSONValue(from: decoder)
@@ -238,6 +241,8 @@ struct TripMultiday: Decodable, Equatable {
         var overnightBackup: OvernightBackup?
         /// The day's fast-charging cost estimate, with a price per stop.
         var costs: [TripCost]?
+        /// The IANA zone where this day starts; absent on plans from before it existed.
+        var startTz: String?
         /// The IANA zone where this day ends.
         var endTz: String?
         /// The day's weather: the server puts it beside the day's plan, not in it.
@@ -285,16 +290,18 @@ struct SavedTrip: Decodable, Equatable, Identifiable {
     var name: String
     var inputs: JSONValue?
     var plan: JSONValue?
+    /// The web's written advice on `plan`, which this app does not show.
+    var advice: JSONValue?
     var createdAt: Date?
     var updatedAt: Date?
     /// On a free account, a trip past the free cap: it can be opened and deleted, not edited. Absent otherwise.
     var readOnly: Bool?
 
-    init(id: String, name: String, inputs: JSONValue? = nil, plan: JSONValue? = nil, createdAt: Date? = nil, updatedAt: Date? = nil, readOnly: Bool? = nil) {
-        self.id = id; self.name = name; self.inputs = inputs; self.plan = plan; self.createdAt = createdAt; self.updatedAt = updatedAt; self.readOnly = readOnly
+    init(id: String, name: String, inputs: JSONValue? = nil, plan: JSONValue? = nil, advice: JSONValue? = nil, createdAt: Date? = nil, updatedAt: Date? = nil, readOnly: Bool? = nil) {
+        self.id = id; self.name = name; self.inputs = inputs; self.plan = plan; self.advice = advice; self.createdAt = createdAt; self.updatedAt = updatedAt; self.readOnly = readOnly
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, inputs, plan, createdAt, updatedAt, readOnly }
+    private enum CodingKeys: String, CodingKey { case id, name, inputs, plan, advice, createdAt, updatedAt, readOnly }
 }
 
 /// Any JSON value, kept as it came (so a saved trip's blobs round-trip without the app knowing their shape).
@@ -360,14 +367,24 @@ struct TripPlanRequest: Encodable, Equatable {
     var originBearing: Double = 0
     /// RFC 3339: when the trip leaves; omitted, now.
     var departAt: String?
+    /// The same departure as the clock at the start shows it ("2027-01-20T08:00"); the server reads it there and it wins. Omitted while the zone isn't known.
+    var departLocal: String? = nil
     var waypoints: [TripPlanWaypoint]
     /// The charge to arrive with, percent.
     var targetArrivalSocPercent: Double?
     var driveMode: String?
     /// Whether the truck uses a Tesla adapter (CCS truck at a NACS charger).
     var hasAdapter: Bool?
+    var routePreferences: RoutePreferences? = nil
     /// The usable pack, so the server can price the stops.
     var packKwh: Double?
+}
+
+/// Road types a trip avoids. Sent only when there is one.
+struct RoutePreferences: Encodable, Equatable {
+    var avoidTolls: Bool
+    var avoidFerries: Bool
+    var avoidHighways: Bool
 }
 
 struct TripPlanWaypoint: Encodable, Equatable {
@@ -384,6 +401,7 @@ struct SavedTripBody: Encodable, Equatable {
     var name: String
     var inputs: JSONValue
     var plan: JSONValue?
+    var advice: JSONValue? = nil
 }
 
 /// A place in a multi-day request.
@@ -404,6 +422,8 @@ struct TripDayRequest: Encodable, Equatable {
         /// Cap on the charge after the night, percent.
         var maxSocPct: Double
         var name: String
+        /// The connector of a stay the person described themselves on the web.
+        var hookup: String? = nil
     }
 
     /// Stops on the way to this day's end (a fast charger to start the morning with, say).
@@ -420,12 +440,26 @@ struct TripMultidayRequest: Encodable, Equatable {
     var packKwh: Double?
     /// RFC 3339.
     var startAt: String
+    /// `startAt` as the clock at the start shows it, as `departLocal` on a one-day request.
+    var startLocal: String? = nil
     /// The phone's zone, which the "until" times and the day boundaries are read in.
     var tz: String
+    var driveMode: String? = nil
+    var hasAdapter: Bool? = nil
+    var routePreferences: RoutePreferences? = nil
     var targetArrivalSocPercent: Double?
     var origin: TripPoint
     var days: [TripDayRequest]
     var maxOvernightSocPct: Double?
+}
+
+/// `POST /api/trips/zones`: the IANA zone at each point, "" where there is none.
+struct TripZonesRequest: Encodable, Equatable {
+    var points: [TripPoint]
+}
+
+struct TripZones: Decodable, Equatable {
+    var zones: [String]
 }
 
 /// `POST /api/trips/overnight-candidates`: stays near where a day's driving budget runs out.

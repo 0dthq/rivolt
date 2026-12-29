@@ -1,0 +1,19 @@
+{
+  "days" : [
+    {
+      "end" : {
+        "label" : "Example Destination",
+        "lat" : 47.6588,
+        "lon" : -117.426
+      }
+    }
+  ],
+  "origin" : {
+    "label" : "Example Origin",
+    "lat" : 47.6205,
+    "lon" : -122.3493
+  },
+  "start_at" : "2027-01-12T15:00:00Z",
+  "start_local" : "2027-01-12T08:00",
+  "tz" : "America\/Chicago"
+}
