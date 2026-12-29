@@ -44,6 +44,14 @@ describe("WeatherAdjustmentChip units", () => {
     render(<WeatherAdjustmentChip plan={plan({ temp_c: 10, headwind_kph: 10, precip_mm: 1 })} />);
     expect(document.body.textContent).not.toMatch(/cold|headwind/);
   });
+  it("names no cold or wind that the planner's own figures already hold", () => {
+    prefs("mi", "f");
+    const p = plan({ temp_c: 5, headwind_kph: 40, precip_mm: 1 });
+    p.weather_adjustment!.planner_weather = true;
+    render(<WeatherAdjustmentChip plan={p} />);
+    expect(screen.getByText(/This counts rain\./)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/cold|headwind/);
+  });
   it("says feels like when the air temperature on the stop row differs", () => {
     prefs("mi", "f");
     render(<WeatherAdjustmentChip plan={plan({ temp_c: 1, air_temp_c: 5 })} />);

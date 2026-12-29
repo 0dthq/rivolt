@@ -489,7 +489,13 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			adjFor[i] = day.WeatherAdjustment
 			if day.WeatherAdjustment != nil && day.WeatherAdjustment.stranded {
 				day.DestinationReached, day.ArrivalSoC = false, 0
-				day.Problem = fmt.Sprintf("With the weather and your truck's setup counted, the truck can't reach the end of day %d. Charge more before it, or add a stop.", d.Index)
+				counted := "the weather and your truck's setup"
+				if u := day.WeatherAdjustment.Unreachable; u != nil && u.Cause == "setup" {
+					counted = "your truck's setup"
+				} else if u != nil && u.Cause == "rain" {
+					counted = "the rain"
+				}
+				day.Problem = fmt.Sprintf("With %s counted, the truck can't reach the end of day %d. Charge more before it, or add a stop.", counted, d.Index)
 			}
 			var vias []rivian.ViaPoint
 			for _, v := range d.Vias {

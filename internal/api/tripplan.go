@@ -377,6 +377,9 @@ type tripWeatherAdjustmentDTO struct {
 	Legs              []tripWeatherAdjLegDTO `json:"legs"`
 	ProfileMultiplier float64                `json:"profile_multiplier,omitempty"`
 	ProfileReasons    []string               `json:"profile_reasons,omitempty"`
+	// PlannerWeather: the planner's own figures already hold the temperature and the wind (Rivian's do), so the legs' multipliers do not, and
+	// no text may give them as a reason. Absent on our own planners' plans and on trips saved before.
+	PlannerWeather bool `json:"planner_weather,omitempty"`
 	// RadarTeaser is the free account's view of the forecast radar (Pro): present instead of every leg's Radar. See addLegRadar.
 	RadarTeaser *radarTeaserDTO `json:"radar_teaser,omitempty"`
 }
@@ -478,6 +481,14 @@ func computeTripWeatherAdjustment(
 		wg.Wait()
 	}
 
+	// shown is each leg's weather as the client gets it; snaps, from here on, only what the energy still has to count.
+	shown := snaps
+	if !plan.Simulated {
+		snaps = make([]*weather.Snapshot, len(shown))
+		for i, s := range shown {
+			snaps[i] = tripweather.NotCountedByRivian(s)
+		}
+	}
 	twLegs := make([]tripweather.Leg, len(legs))
 	for i, s := range snaps {
 		twLegs[i] = tripweather.Leg{Weather: s}
@@ -497,16 +508,17 @@ func computeTripWeatherAdjustment(
 		stranded:           adj.Stranded,
 		strandedAt:         adj.StrandedLeg + 1,
 		Legs:               make([]tripWeatherAdjLegDTO, len(adj.Multipliers)),
+		PlannerWeather:     !plan.Simulated,
 	}
 	// What each leg uses of the planner's own charge: the weight its weather has in naming the cause.
 	used := make([]float64, len(points)-1)
-	weather := false
+	counts := false
 	for i := range used {
 		used[i] = math.Max(0, points[i].DepartureSoC-points[i+1].ArrivalSoC)
-		weather = weather || tripweather.Multiplier(snaps[i]) > 1
+		counts = counts || tripweather.Multiplier(snaps[i]) > 1
 	}
 	switch {
-	case weather:
+	case counts:
 		dto.cause = tripweather.Cause(snaps, used)
 	case profileMult > 1:
 		dto.cause = "setup"
@@ -531,7 +543,7 @@ func computeTripWeatherAdjustment(
 		dto.ProfileReasons = labels
 	}
 	for i, m := range adj.Multipliers {
-		dto.Legs[i] = legDTO(m, snaps[i])
+		dto.Legs[i] = legDTO(m, shown[i])
 	}
 	return dto
 }

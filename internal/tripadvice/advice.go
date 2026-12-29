@@ -365,7 +365,7 @@ func buildPrompt(plan *rivian.TripPlan, tc Context, cost CostEstimate) (system, 
 - "headline" is 8 words or fewer summarising the trip vibe.
 - "cost": comment on the DCFC spend and home-equivalent already computed below. Mention if charging at fewer/different stops would save money; if the trip uses zero DCFC (all from battery stored at home), say so plainly. Don't restate the numbers, frame them.
 - "efficiency": 1–3 actionable tips. Drive mode (e.g. Conserve saves time on long trips, Sport burns range), departure timing (avoid peak heat / cold), trailer/load if relevant.
-- "weather": only when there's something material — headwind > 15 kph, temp < 0 °C or > 35 °C, precipitation, thunderstorm forecast. Quantify the range impact when you can.
+- "weather": only when there's something material — headwind > 15 kph, temp < 0 °C or > 35 °C, precipitation, thunderstorm forecast. Quantify the range impact when you can, unless the summary says the plan already counts it.
 - "vehicle": tire pressures vs. the placard PSI (when provided below), pack capacity vs. trip distance, adapter dependency at any stop. If the placard is missing, frame tire commentary generically ("below the door-jamb spec") rather than citing a specific number.
 - Lead each section with the most actionable observation. Do not invent numbers. No emoji, no marketing language.`
 
@@ -431,6 +431,11 @@ func buildPrompt(plan *rivian.TripPlan, tc Context, cost CostEstimate) (system, 
 		if w.HasPrecip && w.PrecipMM > 0 {
 			fmt.Fprintf(&sb, "Precipitation: %.1f mm\n", w.PrecipMM)
 		}
+	}
+
+	if tc.Weather != nil && !plan.Simulated {
+		// Rivian's own figures hold both (see internal/tripweather): a tip to add for them would count them twice.
+		fmt.Fprintln(&sb, "The plan's charge figures already count the temperature and the wind: never say they make the plan use more than shown.")
 	}
 
 	// Cost summary — code-computed, given to the model so the "cost"

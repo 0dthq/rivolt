@@ -2848,9 +2848,9 @@ export type TripPlan = {
   Routes: TripRoute[];
   // From preview or sample data, not from Rivian's planner.
   simulated?: boolean;
-  // weather_adjustment is the rivolt-side post-correction. Rivian's
-  // planner doesn't know about temperature, wind, or precipitation —
-  // this annotation reapplies a per-leg energy multiplier and
+  // weather_adjustment is the rivolt-side post-correction for what the
+  // planner did not count (rain, the truck's setup; on our own sample
+  // planners all of the weather): a per-leg energy multiplier that
   // surfaces "below target SoC" when the corrected arrival is worse
   // than the user's floor. Server-omitted (and thus undefined here)
   // when the weather toggle is off or every leg's fetch failed.
@@ -2910,6 +2910,8 @@ export type TripWeatherAdjustment = {
   // chip uses to explain what's contributing.
   profile_multiplier?: number;
   profile_reasons?: string[];
+  // The planner's own figures already hold the temperature and the wind, so the multipliers don't and no text may name them as a reason.
+  planner_weather?: boolean;
   // Free accounts only (forecast radar is Pro): how many legs have rain or snow likely, of the legs the forecast could read. Names no leg.
   radar_teaser?: { wet_legs: number; legs: number };
 };

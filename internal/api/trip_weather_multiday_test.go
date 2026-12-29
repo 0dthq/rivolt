@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -24,10 +25,11 @@ func (weatherOnKV) GetAll(context.Context) (map[string]string, error) {
 func (weatherOnKV) Set(context.Context, string, string) error { return nil }
 func (weatherOnKV) Delete(context.Context, string) error      { return nil }
 
-type oneDayPlanner struct{}
+// oneDayPlanner is our own planner's kind (simulated: it counts no weather) or Rivian's.
+type oneDayPlanner struct{ simulated bool }
 
-func (oneDayPlanner) PlanTrip(context.Context, rivian.PlanTripInput) (*rivian.TripPlan, error) {
-	return &rivian.TripPlan{Status: "OK", Routes: []rivian.TripRoute{{DestinationReached: true, ArrivalSoC: 20, Waypoints: []rivian.PlannedWaypoint{
+func (p oneDayPlanner) PlanTrip(context.Context, rivian.PlanTripInput) (*rivian.TripPlan, error) {
+	return &rivian.TripPlan{Simulated: p.simulated, Status: "OK", Routes: []rivian.TripRoute{{DestinationReached: true, ArrivalSoC: 20, Waypoints: []rivian.PlannedWaypoint{
 		{WaypointType: "ORIGIN", Latitude: 40, Longitude: -100, DepartureSoC: 90},
 		{Latitude: 41, Longitude: -100, ArrivalSoC: 15, DepartureSoC: 65},
 		{WaypointType: "DESTINATION", Latitude: 42, Longitude: -100, ArrivalSoC: 20},
@@ -45,7 +47,7 @@ func TestMultidayStrandedDayAndRouteAgree(t *testing.T) {
 		t.Fatal(err)
 	}
 	wc := &weather.Client{HTTP: om.Client(), BaseURL: om.URL, ForecastURL: om.URL}
-	c := plannerClient{Client: rivian.NewStub(), TripPlanner: oneDayPlanner{}}
+	c := plannerClient{Client: rivian.NewStub(), TripPlanner: oneDayPlanner{simulated: true}}
 	rec := httptest.NewRecorder()
 	body := `{` + mdVehicle + `"origin":{"latitude":40,"longitude":-100},"days":[{"end":{"latitude":42,"longitude":-100}},{"end":{"latitude":44,"longitude":-100}}]}`
 	handleTripPlanMultiday(c, nil, nil, uuid.New(), mgr, nil, wc, weather.NewMemCache(0, 0))(rec,
@@ -100,7 +102,7 @@ func TestMultidayTailwindDayKeepsTheChainsFigure(t *testing.T) {
 		t.Fatal(err)
 	}
 	wc := &weather.Client{HTTP: om.Client(), BaseURL: om.URL, ForecastURL: om.URL}
-	c := plannerClient{Client: rivian.NewStub(), TripPlanner: oneDayPlanner{}}
+	c := plannerClient{Client: rivian.NewStub(), TripPlanner: oneDayPlanner{simulated: true}}
 	rec := httptest.NewRecorder()
 	body := `{` + mdVehicle + `"origin":{"latitude":40,"longitude":-100},"days":[{"end":{"latitude":42,"longitude":-100}},{"end":{"latitude":44,"longitude":-100}}]}`
 	handleTripPlanMultiday(c, nil, nil, uuid.New(), mgr, nil, wc, weather.NewMemCache(0, 0))(rec,
@@ -129,6 +131,54 @@ func TestMultidayTailwindDayKeepsTheChainsFigure(t *testing.T) {
 	// The last day is not chained from, so the wind shows there.
 	if last.Weather.Final <= 21 || last.ArrivalSoC != last.Weather.Final {
 		t.Errorf("last day arrival %v, adjustment %v: the tailwind made no difference", last.ArrivalSoC, last.Weather.Final)
+	}
+}
+
+// Rivian's figures already hold the temperature and the wind: the day keeps
+// them, the weather is still served for the stops, and only rain still counts.
+// A made-up very cold day against the wind, dry and then wet.
+func TestRivianPlanCountsNoTemperatureOrWind(t *testing.T) {
+	for _, c := range []struct {
+		name, precip string
+		mult, final  float64
+	}{{"dry", "0", 1, 20}, {"rain", "3", 1.05, 17.75}} {
+		t.Run(c.name, func(t *testing.T) {
+			om := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(`{"hourly":{"time":["2026-01-01T00:00"],"temperature_2m":[-30],"apparent_temperature":[-30],"wind_speed_10m":[25],"wind_direction_10m":[0],"precipitation":[` + c.precip + `]}}`))
+			}))
+			defer om.Close()
+			mgr, err := settings.NewManager(context.Background(), weatherOnKV{}, settings.AIConfig{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wc := &weather.Client{HTTP: om.Client(), BaseURL: om.URL, ForecastURL: om.URL}
+			rec := httptest.NewRecorder()
+			body := `{` + mdVehicle + `"origin":{"latitude":40,"longitude":-100},"days":[{"end":{"latitude":42,"longitude":-100}}]}`
+			handleTripPlanMultiday(plannerClient{Client: rivian.NewStub(), TripPlanner: oneDayPlanner{}}, nil, nil, uuid.New(), mgr, nil, wc, weather.NewMemCache(0, 0))(rec,
+				httptest.NewRequest(http.MethodPost, "/api/trips/plan-multiday", bytes.NewBufferString(body)))
+			var out struct {
+				Days []struct {
+					ArrivalSoC float64                   `json:"arrival_soc"`
+					Reached    bool                      `json:"destination_reached"`
+					Weather    *tripWeatherAdjustmentDTO `json:"weather_adjustment"`
+				} `json:"days"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Days) != 1 || out.Days[0].Weather == nil {
+				t.Fatalf("%d %s", rec.Code, rec.Body.String())
+			}
+			d := out.Days[0]
+			if !d.Reached || d.Weather.Unreachable != nil || !d.Weather.PlannerWeather {
+				t.Errorf("reached %v unreachable %+v planner weather %v", d.Reached, d.Weather.Unreachable, d.Weather.PlannerWeather)
+			}
+			if math.Abs(d.Weather.FinalArrivalSoC-c.final) > 0.01 {
+				t.Errorf("arrival %v, want %v", d.Weather.FinalArrivalSoC, c.final)
+			}
+			for i, l := range d.Weather.Legs {
+				if l.Multiplier != c.mult || l.TempC == nil || *l.TempC != -30 || l.HeadwindKPH == nil || *l.HeadwindKPH < 20 {
+					t.Errorf("leg %d = %+v, want multiplier %v and its weather", i, l, c.mult)
+				}
+			}
+		})
 	}
 }
 

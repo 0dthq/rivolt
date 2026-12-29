@@ -1,9 +1,12 @@
-// Package tripweather corrects a Rivian trip plan's per-waypoint SoC
-// curve for weather conditions Rivian's planner doesn't see. The
-// gateway models pack + base efficiency from the account-side vehicle
-// config, but its `planTripWithMultiStopV2` operation accepts no
-// weather inputs — so a cold day or a strong headwind silently turns
-// a "comfortable 5% arrival margin" plan into a stranded one.
+// Package tripweather corrects a trip plan's per-waypoint SoC curve for
+// conditions its planner did not count.
+//
+// Which those are depends on the planner. Rivian's takes no weather in the
+// request, but its figures follow the temperature and the wind on the road at
+// the departure it is asked for (measured December 2026): counting them here
+// again would count them twice, so a plan from Rivian is corrected with
+// NotCountedByRivian's part of the weather only. Our own planners (the demo's
+// and preview's, TripPlan.Simulated) know no weather and get all of it.
 //
 // Adjust takes the plan's waypoint sequence plus a parallel slice of
 // per-leg weather snapshots, applies an energy multiplier per leg,
@@ -95,6 +98,16 @@ func Multiplier(s *weather.Snapshot) float64 {
 		m = 0.7
 	}
 	return m
+}
+
+// NotCountedByRivian is the part of a leg's weather that Rivian's own figures
+// are not known to hold: rain and snow. Temperature and wind are left out. This
+// is the one place that decides it.
+func NotCountedByRivian(s *weather.Snapshot) *weather.Snapshot {
+	if s == nil {
+		return nil
+	}
+	return &weather.Snapshot{HasPrecip: s.HasPrecip, PrecipMM: s.PrecipMM}
 }
 
 // Waypoint is what the plan says about one place on the route, in percent: the
