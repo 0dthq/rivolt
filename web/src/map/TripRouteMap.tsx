@@ -139,6 +139,7 @@ export function TripRouteMap({
   hoverIdx,
   onHoverStop,
   departureAt,
+  arriveZone,
   dayLabel,
   planV2 = false,
   startsAtOrigin = true,
@@ -161,6 +162,8 @@ export function TripRouteMap({
   onAddOvernight?: AddOvernight;
   // ISO 8601 departure datetime from the planner form, for the check-in date on hotel Booking.com links. Empty falls back to today.
   departureAt?: string;
+  // The zone where this route ends, as the plan names it: the preview of an added stop says the arrival on that clock.
+  arriveZone?: string;
   // When provided, the charger popup gains a "Preview impact" button that fires a hypothetical replan and shows the deltas before the user commits.
   onPreviewStop?: PreviewStop;
   // Bidirectional selection between the stops table and the map: the index into route.Waypoints of the highlighted waypoint, or null.
@@ -208,6 +211,8 @@ export function TripRouteMap({
   const pois = useRef<POI[]>([]);
   const departureAtRef = useRef(departureAt);
   departureAtRef.current = departureAt;
+  const arriveZoneRef = useRef(arriveZone);
+  arriveZoneRef.current = arriveZone;
   const [routePath, setRoutePath] = useState<LatLng[]>([]);
   const onCursorShareRef = useRef(onCursorShare);
   onCursorShareRef.current = onCursorShare;
@@ -1012,7 +1017,7 @@ export function TripRouteMap({
         backend.whatIf(req, ctl.signal).then(
           (r) => {
             if (ctl.signal.aborted || !into.isConnected) return;
-            const lines = whatIfLines(r, distanceUnitRef.current);
+            const lines = whatIfLines(r, distanceUnitRef.current, arriveZoneRef.current);
             into.replaceChildren(...lines.map((t, k) => {
               const d = document.createElement("div");
               d.textContent = t;
