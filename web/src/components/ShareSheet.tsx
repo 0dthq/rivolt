@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { loadPictureFonts, PREVIEW_CANVAS, usePictureFonts } from "../lib/pictureFonts";
 import { paintShareCard, shareCardBlob, shareMapBand, type ShareCardModel } from "../lib/shareCard";
 import { renderShareBasemap, type Basemap } from "../map/shareBasemap";
 import { ensureConfig } from "../lib/config";
@@ -39,6 +40,7 @@ export function ShareSheet({
   const closeRef = useRef<HTMLButtonElement | null>(null);
 
   // The footer names the app once the app is listed; the config is awaited so a card opened early is drawn again with it.
+  const fonts = usePictureFonts("card");
   const [cfgReady, setCfgReady] = useState(false);
   useEffect(() => {
     let cancelled = false;
@@ -63,7 +65,7 @@ export function ShareSheet({
     return p;
   };
   useEffect(() => {
-    if (!canvas.current) return;
+    if (!canvas.current || !fonts) return;
     const model = build(includeCost, includeOffpeak, withMapToggle && includeMap);
     // The line first, the map as soon as its tiles are in.
     paintShareCard(canvas.current, model);
@@ -79,7 +81,7 @@ export function ShareSheet({
     return () => {
       cancelled = true;
     };
-  }, [build, includeCost, includeOffpeak, includeMap, withMapToggle, cfgReady]);
+  }, [build, includeCost, includeOffpeak, includeMap, withMapToggle, cfgReady, fonts]);
   const dialog = useRef<HTMLDivElement | null>(null);
   // Focus goes into the sheet, Tab stays inside it, and closing hands focus back to what opened it.
   useEffect(() => {
@@ -110,6 +112,7 @@ export function ShareSheet({
 
   async function blob(): Promise<Blob> {
     const model = build(includeCost, includeOffpeak, withMapToggle && includeMap);
+    await loadPictureFonts("card"); // the room for the map is measured with them
     const b = await shareCardBlob(model, await basemapFor(model));
     if (!b) throw new Error("Image export isn't available in this browser.");
     return b;
@@ -148,7 +151,7 @@ export function ShareSheet({
         <h2 id="share-sheet-title" className="text-base font-semibold text-neutral-100">
           Share a card
         </h2>
-        <canvas ref={canvas} role="img" aria-label="Preview of the card" className="aspect-square w-full rounded-lg border border-neutral-800" />
+        <canvas ref={canvas} role="img" aria-label="Preview of the card" style={PREVIEW_CANVAS} className="aspect-square w-full rounded-lg border border-neutral-800" />
         {withCostToggle && (
           <label className="flex items-start gap-2 text-sm text-neutral-200">
             <input type="checkbox" className="mt-1 accent-emerald-500" checked={includeCost} onChange={(e) => setIncludeCost(e.target.checked)} />
