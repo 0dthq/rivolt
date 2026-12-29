@@ -19,6 +19,7 @@ import (
 	"github.com/apohor/rivolt/internal/rivian"
 	"github.com/apohor/rivolt/internal/settings"
 	"github.com/apohor/rivolt/internal/tripadvice"
+	"github.com/apohor/rivolt/internal/tripmultiday"
 	"github.com/apohor/rivolt/internal/tripprofile"
 	"github.com/apohor/rivolt/internal/tripweather"
 	"github.com/apohor/rivolt/internal/weather"
@@ -51,6 +52,8 @@ type tripPlanRequest struct {
 	// DepartAt (RFC3339) is when the trip leaves, for ETAs on a future
 	// trip. Empty or in the past means now.
 	DepartAt string `json:"depart_at,omitempty"`
+	// DepartLocal ("2027-01-20T08:00") is the departure on the clock at the start, and wins over DepartAt (departureOf).
+	DepartLocal string `json:"depart_local,omitempty"`
 	// PackKWh is the vehicle's usable pack capacity. The SPA already
 	// has it from /api/vehicles/.../profile; the handler uses it for
 	// per-route DCFC cost computation. Zero means "don't price the
@@ -167,18 +170,17 @@ func handleTripPlan(c rivian.Client, mon *rivian.StateMonitor, pool *sql.DB, uid
 			settings.DriveModeOffRoadAuto:
 			drive = req.DriveMode
 		}
-		var departAt time.Time
-		if req.DepartAt != "" {
-			t, err := time.Parse(time.RFC3339, req.DepartAt)
-			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "depart_at must be an RFC 3339 time"})
-				return
+		departAt, err := departureOf(req.DepartLocal, req.DepartAt, tripmultiday.Waypoint{Latitude: req.Waypoints[0].Latitude, Longitude: req.Waypoints[0].Longitude})
+		if err == nil && !departAt.IsZero() {
+			err = departureWindowErr(departAt, planNow())
+		}
+		if err != nil {
+			field := "depart_at "
+			if req.DepartLocal != "" {
+				field = "depart_local "
 			}
-			if err := departureWindowErr(t, planNow()); err != nil {
-				badRequest(w, "depart_at "+err.Error())
-				return
-			}
-			departAt = t
+			badRequest(w, field+err.Error())
+			return
 		}
 		if req.OriginFromVehicle && departAt.Before(time.Now()) {
 			departAt = time.Time{} // from where the truck is, leaving now
@@ -285,7 +287,11 @@ func handleTripPlan(c rivian.Client, mon *rivian.StateMonitor, pool *sql.DB, uid
 		}
 		resp := tripPlanResponse{TripPlan: withGeometry(r.Context(), rivian.LabelStops(plan, vias, false), routeOptsOf(req.RoutePreferences.toRivian())), FromPosition: fromPos, FarFuture: farFuture}
 		if n := len(in.Waypoints); n > 0 {
+			resp.StartTZ = zonelookup.For(in.Waypoints[0].Latitude, in.Waypoints[0].Longitude)
 			resp.DestinationTZ = zonelookup.For(in.Waypoints[n-1].Latitude, in.Waypoints[n-1].Longitude) // the last waypoint is the destination
+		}
+		if !departAt.IsZero() {
+			resp.DepartAt = &departAt
 		}
 		enr := &planEnricher{pool: pool, uid: uid, mgr: mgr, settingsStore: settingsStore, wc: wc, mc: mc,
 			vehicleID: req.VehicleID, packKWh: req.PackKWh, noWeather: farFuture}
@@ -321,6 +327,10 @@ type tripPlanResponse struct {
 	// weather forecast was used. The UI says so and suggests re-planning
 	// within a month of leaving.
 	FarFuture bool `json:"far_future,omitempty"`
+	// DepartAt is the moment the trip was planned to leave, when the request named one (depart_local is read on the start's clock here).
+	DepartAt *time.Time `json:"depart_at,omitempty"`
+	// StartTZ is the IANA zone at the trip's start, looked up like DestinationTZ.
+	StartTZ string `json:"start_tz,omitempty"`
 	// DestinationTZ is the IANA zone at the trip's destination ("America/Denver"), so an arrival time can be shown on the
 	// destination's clock with a zone label. Looked up offline from the destination's coordinates; absent when they name no zone.
 	DestinationTZ string `json:"destination_tz,omitempty"`

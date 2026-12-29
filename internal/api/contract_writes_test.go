@@ -25,6 +25,7 @@ var appAllowedButNotYetSent = map[string]string{
 	"POST /api/ledger/trips":        "own road trips: the app's trip picker, the next PR",
 	"PUT /api/ledger/trips/{id}":    "own road trips: the app's trip picker, the next PR",
 	"DELETE /api/ledger/trips/{id}": "own road trips: the app's whole trip page, the next PR",
+	"POST /api/trips/zones":         "a departure on the start's clock: the app's planner, the next PR",
 }
 
 // samplePaths gives the spellings a {x} in an app path can take, so the pattern rules (a UUID, a vehicle id) are exercised.
