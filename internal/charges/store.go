@@ -13,6 +13,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/dcfcrates"
+
 	"github.com/apohor/rivolt/internal/db"
 	"github.com/apohor/rivolt/internal/fence"
 	"github.com/apohor/rivolt/internal/histfloor"
@@ -349,7 +351,9 @@ const chargeOnConflict = `
 			-- user's own price does, until Rivian's bill arrives. The
 			-- detection record survives a re-save that carries none
 			-- (only the detector sets it); Rivian's bill ends the state.
-			network          = CASE WHEN charges.own_charger_set_network OR charges.cost_source = 'user' OR (charges.network_state = 'confirmed' AND EXCLUDED.cost_source IS DISTINCT FROM 'rivian') THEN charges.network ELSE EXCLUDED.network END,
+			-- A network naming filled gives way to the one on Rivian's bill.
+			own_charger_set_network = charges.own_charger_set_network AND NOT (EXCLUDED.cost_source IS NOT DISTINCT FROM 'rivian' AND EXCLUDED.network IS NOT NULL),
+			network          = CASE WHEN (charges.own_charger_set_network AND NOT (EXCLUDED.cost_source IS NOT DISTINCT FROM 'rivian' AND EXCLUDED.network IS NOT NULL)) OR charges.cost_source = 'user' OR (charges.network_state = 'confirmed' AND EXCLUDED.cost_source IS DISTINCT FROM 'rivian') THEN charges.network ELSE EXCLUDED.network END,
 			network_state      = CASE WHEN charges.cost_source = 'user' THEN charges.network_state
 			                          WHEN EXCLUDED.cost_source = 'rivian' THEN NULL
 			                          WHEN charges.network_state = 'confirmed' THEN charges.network_state
@@ -1049,6 +1053,7 @@ func (s *Store) ConfirmNetwork(ctx context.Context, externalID string) (int64, e
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE charges
 		SET network_state = 'confirmed',
+		    own_charger_set_network = FALSE,
 		    updated_at = NOW()
 		WHERE user_id = $1 AND external_id = $2
 		  AND cost_source = 'network_estimate'
@@ -1262,11 +1267,11 @@ func (s *Store) NearestVerifiedNetwork(ctx context.Context, lat, lon, radiusM fl
 	dLat := radiusM / 111_320.0
 	dLon := dLat / math.Max(math.Cos(lat*math.Pi/180), 0.01)
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT network, lat, lon
+		SELECT network, lat, lon, COALESCE(network_state = 'confirmed' OR cost_source = 'user', FALSE)
 		FROM charges
 		WHERE user_id = $1
 		  AND COALESCE(network, '') <> ''
-		  AND (network_state = 'confirmed' OR cost_source = 'user' OR own_charger_id IS NOT NULL)
+		  AND (network_state = 'confirmed' OR cost_source = 'user' OR own_charger_set_network)
 		  AND COALESCE(max_power_kw, 0) >= 50
 		  AND lat BETWEEN $2::float8 AND $3::float8
 		  AND lon BETWEEN $4::float8 AND $5::float8
@@ -1280,8 +1285,13 @@ func (s *Store) NearestVerifiedNetwork(ctx context.Context, lat, lon, radiusM fl
 	for rows.Next() {
 		var n string
 		var la, lo float64
-		if err := rows.Scan(&n, &la, &lo); err != nil {
+		var chosen bool
+		if err := rows.Scan(&n, &la, &lo, &chosen); err != nil {
 			return VerifiedNetwork{}, false, err
+		}
+		// A network only typed while naming a charger must be one we know a rate for, or there would be nothing to confirm.
+		if !chosen && dcfcrates.MatchNetwork(n).Slug == dcfcrates.UnmatchedNetwork.Slug {
+			continue
 		}
 		if d := haversineM(lat, lon, la, lo); d <= radiusM && (!found || d < best.DistM) {
 			best, found = VerifiedNetwork{Network: n, DistM: d}, true

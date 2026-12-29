@@ -100,7 +100,7 @@ func (s *Store) autoLinks(ctx context.Context, externalID string, out map[string
 		FROM charges c
 		LEFT JOIN rivian_receipts rr ON rr.user_id = c.user_id AND rr.transaction_id = c.receipt_txn_id
 		JOIN own_chargers o ON o.user_id = c.user_id AND c.started_at >= o.created_at
-		  AND (COALESCE(c.network, '') = '' OR c.network = o.network)
+		  AND (COALESCE(c.network, '') = '' OR lower(c.network) = lower(o.network))
 		  AND abs(o.lat - c.lat) < 0.01
 		WHERE `+unnamedFast+` AND ($3 = '' OR c.external_id = $3)`, s.userID, OwnChargerMinKW, externalID)
 	if err != nil {
@@ -248,6 +248,7 @@ func (s *Store) linkCharge(ctx context.Context, tx *sql.Tx, externalID, id, netw
 		    own_charger_skip = FALSE,
 		    own_charger_filled = $5,
 		    own_charger_set_network = (own_charger_set_network OR COALESCE(network, '') = '') AND $4 <> '',
+		    own_charger_was_asking = own_charger_was_asking OR (COALESCE(network, '') = '' AND $4 <> '' AND COALESCE(network_state, '') = 'needs_confirmation'),
 		    network_state = CASE WHEN COALESCE(network, '') = '' AND $4 <> '' AND network_state = 'needs_confirmation' THEN NULL ELSE network_state END,
 		    network = CASE WHEN own_charger_set_network OR COALESCE(network, '') = '' THEN NULLIF($4, '') ELSE network END,
 		    updated_at = NOW()
@@ -271,7 +272,8 @@ func (s *Store) earlierUnnamed(ctx context.Context, q querier, externalID string
 		FROM charges c
 		LEFT JOIN rivian_receipts rr ON rr.user_id = c.user_id AND rr.transaction_id = c.receipt_txn_id
 		WHERE `+unnamedFast+` AND COALESCE(c.network, '') = '' AND c.external_id <> $3
-		  AND c.started_at < (SELECT started_at FROM charges WHERE user_id = $1 AND external_id = $3)`, s.userID, OwnChargerMinKW, externalID)
+		  AND c.started_at < (SELECT started_at FROM charges WHERE user_id = $1 AND external_id = $3)
+		FOR UPDATE OF c`, s.userID, OwnChargerMinKW, externalID)
 	if err != nil {
 		return nil, err
 	}
@@ -343,7 +345,9 @@ func (s *Store) unlink(ctx context.Context, tx *sql.Tx, id string, filledOnly bo
 		SET own_charger_id = NULL,
 		    own_charger_filled = FALSE,
 		    network = CASE WHEN own_charger_set_network THEN NULL ELSE network END,
+		    network_state = CASE WHEN own_charger_set_network AND own_charger_was_asking AND network_state IS NULL THEN 'needs_confirmation' ELSE network_state END,
 		    own_charger_set_network = FALSE,
+		    own_charger_was_asking = FALSE,
 		    updated_at = NOW()
 		WHERE user_id = $1 AND own_charger_id = $2 AND (NOT $3 OR own_charger_filled)`, s.userID, id, filledOnly)
 	if err != nil {

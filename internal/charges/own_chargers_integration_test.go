@@ -204,3 +204,90 @@ func TestOwnChargers(t *testing.T) {
 		t.Errorf("after reset = %v %v", own, err)
 	}
 }
+
+// Naming answers the open "which network?" question; Undo opens it again, and Rivian's bill beats the typed network.
+func TestOwnChargersQuestionAndBill(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	pool, err := db.Open(ctx, pgDSN(ctx, t))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	uid, err := db.EnsureUser(ctx, pool, "own-q")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := charges.NewFactory(pool, db.NewVehicleResolverFactory(pool)).For(uid)
+	at := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
+	c := sampleCharge("asking", "own-rv", at, "charging_complete")
+	c.Lat, c.Lon, c.MaxPowerKW, c.Place, c.Network, c.NetworkState = 32, -100, 90, "away", "", "needs_confirmation"
+	c.CostSource = ""
+	if err := store.Upsert(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	get := func() *charges.Charge {
+		t.Helper()
+		got, err := store.GetByExternalID(ctx, "asking")
+		if err != nil || got == nil {
+			t.Fatalf("get: %v %v", got, err)
+		}
+		return got
+	}
+	id, _, err := store.NameCharger(ctx, "asking", charges.NameRequest{Name: "Corner", Network: "Volta"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := get(); got.NetworkState != "" || got.Network != "Volta" {
+		t.Fatalf("after naming: %q %q", got.NetworkState, got.Network)
+	}
+	if err := store.DeleteOwnCharger(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(); got.NetworkState != "needs_confirmation" || got.Network != "" {
+		t.Errorf("after delete: %q %q", got.NetworkState, got.Network)
+	}
+	if _, _, err := store.NameCharger(ctx, "asking", charges.NameRequest{Name: "Corner", Network: "Volta"}); err != nil {
+		t.Fatal(err)
+	}
+	billed := *get()
+	billed.Network, billed.CostSource, billed.Cost = "Rivian Adventure Network", "rivian", 9
+	if err := store.Upsert(ctx, billed); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(); got.Network != "Rivian Adventure Network" {
+		t.Errorf("the bill lost: %q", got.Network)
+	}
+
+	// A network nobody has a rate for, typed while naming, is not site memory.
+	quiet := sampleCharge("quiet", "own-rv", at, "charging_complete")
+	quiet.Lat, quiet.Lon, quiet.MaxPowerKW, quiet.Place, quiet.Network = 33, -100, 90, "away", ""
+	quiet.CostSource = ""
+	if err := store.Upsert(ctx, quiet); err != nil {
+		t.Fatal(err)
+	}
+	corner, _, err := store.NameCharger(ctx, "quiet", charges.NameRequest{Name: "Elsewhere", Network: "Zzz Net"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok, err := store.NearestVerifiedNetwork(ctx, 33, -100, 150); err != nil || ok {
+		t.Errorf("site memory = %+v %v %v", v, ok, err)
+	}
+
+	// Deleting older history keeps a charger that a later charge at its spot still shows.
+	later := quiet
+	later.ID, later.StartedAt, later.EndedAt = "later", time.Now().UTC().Add(time.Hour).Truncate(time.Second), time.Now().UTC().Add(2*time.Hour).Truncate(time.Second)
+	if err := store.Upsert(ctx, later); err != nil {
+		t.Fatal(err)
+	}
+	cutoff := time.Now().UTC()
+	if _, err := store.DeleteBefore(ctx, cutoff); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteUserHistoryBefore(ctx, pool, uid, cutoff); err != nil {
+		t.Fatal(err)
+	}
+	if links, err := store.ChargerLinks(ctx, "later"); err != nil || links["later"].OwnID != corner {
+		t.Errorf("after partial delete: %v %v", links, err)
+	}
+}

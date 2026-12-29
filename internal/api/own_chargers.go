@@ -14,6 +14,7 @@ import (
 
 	"github.com/apohor/rivolt/internal/chargers"
 	"github.com/apohor/rivolt/internal/charges"
+	"github.com/apohor/rivolt/internal/dcfcrates"
 	"github.com/apohor/rivolt/internal/histwin"
 )
 
@@ -103,9 +104,17 @@ func chargerChoices(lat, lon float64, own []charges.OwnCharger, listed []charger
 		}
 	}
 	for _, p := range listed {
-		add(chargerChoice{Name: cleanText(p.Name, ownChargerNameMax), Network: cleanText(strings.ReplaceAll(p.EVNetwork, "_", " "), ownChargerNetworkMax), PowerKW: p.MaxPowerKW})
+		add(chargerChoice{Name: cleanText(p.Name, ownChargerNameMax), Network: plainNetwork(cleanText(strings.ReplaceAll(p.EVNetwork, "_", " "), ownChargerNetworkMax)), PowerKW: p.MaxPowerKW})
 	}
 	return out
+}
+
+// plainNetwork spells a network we know the way prices and the detector do (evgo, ELECTRIFY_AMERICA); another stays as typed.
+func plainNetwork(s string) string {
+	if n := dcfcrates.MatchNetwork(dcfcrates.StationQuery(s, "")); s != "" && n.Slug != dcfcrates.UnmatchedNetwork.Slug {
+		return n.DisplayName
+	}
+	return s
 }
 
 // cleanText trims, drops control characters and cuts to max runes.
@@ -194,7 +203,7 @@ func decodeOwnCharger(w http.ResponseWriter, r *http.Request) (ownChargerBody, b
 		return b, false
 	}
 	b.Name = cleanText(b.Name, ownChargerNameMax)
-	b.Network = cleanText(b.Network, ownChargerNetworkMax)
+	b.Network = plainNetwork(cleanText(b.Network, ownChargerNetworkMax))
 	if b.OwnID == "" && b.Name == "" {
 		http.Error(w, "a name is required", http.StatusBadRequest)
 		return b, false

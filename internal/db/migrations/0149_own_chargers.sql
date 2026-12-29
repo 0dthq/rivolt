@@ -5,6 +5,7 @@
 --
 -- own_charger_skip: the person was asked about this charge and said no. own_charger_filled: the name was put on an older charge by "name
 -- the earlier ones too", so it can be undone. own_charger_set_network: naming also filled the empty network, so undo may clear it again.
+-- own_charger_was_asking: that also closed the open "which network?" question, so undo opens it again.
 --
 -- Additive: nothing reads these before this release. Rollback: revert the code; the table and columns can stay.
 SET LOCAL lock_timeout = '2s';
@@ -31,3 +32,4 @@ ALTER TABLE charges ADD COLUMN IF NOT EXISTS own_charger_id UUID;
 ALTER TABLE charges ADD COLUMN IF NOT EXISTS own_charger_skip BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE charges ADD COLUMN IF NOT EXISTS own_charger_filled BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE charges ADD COLUMN IF NOT EXISTS own_charger_set_network BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE charges ADD COLUMN IF NOT EXISTS own_charger_was_asking BOOLEAN NOT NULL DEFAULT FALSE;

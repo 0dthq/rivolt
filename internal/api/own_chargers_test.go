@@ -77,7 +77,7 @@ func TestChargerChoices(t *testing.T) {
 		{POI: chargers.POI{Name: ""}},
 	}
 	got := chargerChoices(olat, olon, own, listed)
-	if len(got) != 2 || got[0].OwnID != "o1" || got[1].Name != "Mall lot" || got[1].Network != "RIVIAN ADVENTURE" {
+	if len(got) != 2 || got[0].OwnID != "o1" || got[1].Name != "Mall lot" || got[1].Network != "Rivian Adventure Network" {
 		t.Errorf("choices = %+v", got)
 	}
 }
