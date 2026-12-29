@@ -9,6 +9,8 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import { useLocation } from "react-router-dom";
 import { PlanTabPanel, PlanTabs, usePlanTab, type PlanTabSpec } from "../plan/PlanTabs";
 import { usePlanner } from "../plan/usePlanner";
+import { NoTruckError } from "../plan/noTruck";
+import { NoTruckNotice } from "../plan/NoTruckNotice";
 import { haversineMeters, nextLocalOccurrence, planErrorCopy, relabelIfHome, type Selection } from "../plan/plannerHelpers";
 import { PlannerNetworks } from "../plan/PlannerNetworks";
 import { RouteBar } from "../plan/RouteBarPanel";
@@ -1673,6 +1675,9 @@ function formatGeocode(r: GeocodeResult): string {
   return [r.name, r.admin1, r.country].filter(Boolean).join(", ");
 }
 
+// The scroll below stops with the message above the phone's tab bar, not behind it.
+const PLAN_ERROR_CLEAR = "scroll-mb-[calc(4.5rem+env(safe-area-inset-bottom))] md:scroll-mb-4";
+
 // PlanError is the inline failure under the form, scrolled into view because on
 // a phone the result area starts below the fold.
 // `overnight` is true when the refused plan had an overnight: only then does the pro_entry note tell the person to remove it.
@@ -1685,14 +1690,21 @@ export function PlanError({ error, overnight = false }: { error: unknown; overni
   // A free account's multi-day plan, overnight or re-plan (HTTP 402): why, what stays free, and the way to Pro.
   if (limit) {
     return (
-      <div ref={ref}>
+      <div ref={ref} className={PLAN_ERROR_CLEAR}>
         <ProLimitNotice limit={limit} feature="planner" overnight={overnight} />
+      </div>
+    );
+  }
+  if (error instanceof NoTruckError) {
+    return (
+      <div ref={ref} className={PLAN_ERROR_CLEAR}>
+        <NoTruckNotice error={error} />
       </div>
     );
   }
   const { title, detail } = planErrorCopy(error);
   return (
-    <div ref={ref}>
+    <div ref={ref} className={PLAN_ERROR_CLEAR}>
       <ErrorBox title={title} detail={detail} />
     </div>
   );
