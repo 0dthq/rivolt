@@ -50,7 +50,7 @@ async function open(browser: Browser, inputs: Saved, { width = 393, scheme = "da
   return { page, plans, saves };
 }
 const whose = (page: Page) => page.locator("[data-plan-when-clock]");
-const plan = (page: Page) => page.getByRole("button", { name: /^Plan (trip|\d+-day trip)$/ }).click();
+const plan = (page: Page) => page.getByRole("button", { name: /^(Plan (trip|\d+-day trip)|Update plan)$/ }).click();
 
 for (const look of [{ keys: ["plan_v2"] }, { keys: ["plan_v2"], scheme: "light" as const }, { keys: [], width: 1280 }]) {
   test(`a preset is on the start's clock and says so, ${look.scheme ?? "dark"}${look.keys.length ? " · iphone" : ", plan_v2 off"}`, async ({ browser }) => {
@@ -230,5 +230,24 @@ test("a trip of two days sends the start's clock and keeps the moment for a re-p
   const kept = (saves[0] as unknown as { plan: { request: Saved } }).plan.request;
   expect(kept.start_at).toBe("2026-11-18T15:00:00Z");
   expect(kept).not.toHaveProperty("start_local");
+  await page.context().close();
+});
+
+test("another start picked after a plan works a time with no date out again: never one that has passed · iphone", async ({ browser }) => {
+  const { page, plans } = await open(browser, {}, { now: MIDNIGHT });
+  const time = page.locator("[data-plan-when-exact] > div").nth(1).getByRole("button").first();
+  await time.click();
+  for (const [list, v] of [["Hour", "23"], ["Min", "45"]]) await page.getByRole("group", { name: list }).getByRole("button", { name: v, exact: true }).click();
+  await time.click();
+  await plan(page);
+  await expect.poll(() => plans.length).toBe(1);
+  expect(plans[0].depart_local).toBe("2026-11-17T23:45"); // 11:30 PM in Denver
+  await expect(page.locator("[data-plan-timeline] li").first()).toContainText("depart");
+  if (await page.getByRole("button", { name: /swap/i }).isHidden()) await page.locator("[data-plan-edit]").click();
+  await page.getByRole("button", { name: /swap/i }).click();
+  await expect(whose(page)).toHaveCount(0);
+  await plan(page);
+  await expect.poll(() => plans.length).toBe(2);
+  expect(plans[1].depart_at).toBe("2026-11-19T05:45:00.000Z"); // half past midnight in Chicago: 11:45 PM is tonight's
   await page.context().close();
 });

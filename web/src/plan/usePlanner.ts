@@ -71,8 +71,12 @@ export function usePlanner() {
   const learnZone = (p: { lat: number; lon: number }, zone: string | undefined) => {
     if (zone) qc.setQueryData(zoneKey(p), zone);
   };
-  // The form's departure when a plan was last asked for: its date is what was planned, so it stays as shown.
-  const plannedDepartureRef = useRef("");
+  // The start and the departure a plan was last asked for: for that start its date is what was planned, so it stays as shown.
+  const plannedDepartureRef = useRef<{ lat: number; lon: number; at: string } | null>(null);
+  const departurePlanned = () => {
+    const p = plannedDepartureRef.current;
+    return !!p && p.at === departureAt && p.lat === origin?.lat && p.lon === origin?.lon;
+  };
   const leaves = departureWire(departureAt, departureClock, startZone);
   const aiEnabled = useAIEnabled();
 
@@ -289,7 +293,7 @@ export function usePlanner() {
         return Promise.reject(new Error("origin + destination required"));
       }
       plannedTargetRef.current = targetSoc;
-      plannedDepartureRef.current = departureAt;
+      plannedDepartureRef.current = { lat: origin.lat, lon: origin.lon, at: departureAt };
       const from: PlannedTrip = { places: [origin, ...extraStops, destination], target: targetSoc, avoidAdapter: !hasAdapter, prefs: routePrefsWire(routePrefs) };
       const target = targetSoc.trim() === "" ? undefined : Number(targetSoc);
       const vid = firstVehicle?.rivian_vehicle_id;
@@ -392,7 +396,7 @@ export function usePlanner() {
       if (!req || !origin || !destination) return Promise.reject(new Error("origin + destination required"));
       lastMultidayRequest.current = req;
       plannedTargetRef.current = targetSoc;
-      plannedDepartureRef.current = departureAt;
+      plannedDepartureRef.current = { lat: origin.lat, lon: origin.lon, at: departureAt };
       const from: PlannedTrip = { places: [origin, ...extraStops, destination], target: targetSoc, avoidAdapter: !hasAdapter, prefs: routePrefsWire(routePrefs) };
       return retryOnceAfterReconnect(() => backend.planTripMultiday({ ...req, ...(leaves?.local ? { start_local: leaves.local } : {}) })).then((r) => {
         // What a save or a re-plan starts from is the moment the server read.
@@ -637,7 +641,7 @@ export function usePlanner() {
   const resultKey = loadedSnapshot?.plan ?? planMutation.data ?? multiday ?? null;
   return {
     routeBar,
-    plannedDepartureRef,
+    departurePlanned,
     origin,
     destination,
     setOrigin,
