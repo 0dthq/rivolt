@@ -71,3 +71,104 @@ for (const cut of [false, true]) test(`@webkit phone: the map ends just under th
   expect(await gap()).toBeLessThanOrEqual(10);
   await ctx.close();
 });
+
+// The page above the map grows while the smooth scroll runs: the browser first moves the scroll along with the page, then the smooth scroll goes on from
+// its own, lower place. That is not a person scrolling back; the map still ends under the top bar.
+// On a busy phone it also stalls there, half way: that is no scroll back either.
+for (const [at, stalls] of [[80, false], [130, false], [180, false], [80, true], [130, true], [180, true]] as const) test(`@webkit phone: the map ends just under the top bar when the page above it grows ${at} ms into the scroll${stalls ? " and stalls" : ""}`, async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark", reducedMotion: "no-preference" });
+  const page = await ctx.newPage();
+  await stubApi(page, { demo: true, signedIn: false });
+  await page.goto("/demo/trips/plan");
+  await expect(page.locator("main h1")).toBeVisible();
+  await page.evaluate(([at, stalls]) => {
+    const grow = () => {
+      if (window.scrollY === 0) return;
+      window.removeEventListener("scroll", grow);
+      window.setTimeout(() => {
+        (document.querySelector("main h1") as HTMLElement).style.marginBottom = "120px";
+        let last = window.scrollY;
+        const stall = () => {
+          const y = window.scrollY;
+          if (y >= last) return void (last = y);
+          window.removeEventListener("scroll", stall);
+          const end = performance.now() + 300;
+          while (performance.now() < end);
+        };
+        if (stalls) window.addEventListener("scroll", stall);
+      }, at);
+    };
+    window.addEventListener("scroll", grow);
+  }, [at, stalls] as const);
+  await page.getByTestId("demo-presets").getByRole("button", { name: /LA to Las Vegas/ }).click();
+  await expect(page.locator("main h1")).toHaveCSS("margin-bottom", "120px");
+  const gap = () => page.evaluate(() => Math.round(document.querySelector("[data-plan-area='map']")!.getBoundingClientRect().top - document.querySelector("header.sticky")!.getBoundingClientRect().bottom));
+  await expect.poll(async () => { const g = await gap(); return g >= 6 && g <= 10 ? "under the top bar" : `gap ${g}px`; }, { timeout: 5000 }).toBe("under the top bar");
+  await page.waitForTimeout(500);
+  expect(await gap()).toBeGreaterThanOrEqual(6);
+  expect(await gap()).toBeLessThanOrEqual(10);
+  await ctx.close();
+});
+
+// The page keeps putting itself right for 3 s after a plan arrives. A tap on the iPhone's clock scrolls to the top without a touch, wheel or key for
+// the page, and so does a dragged scrollbar: the page took that for its own scroll still on the way and jumped back to the map.
+for (const [behavior, when] of [["instant", "at rest"], ["smooth", "at rest"], ["smooth", "on its way"]] as const) test(`@webkit phone: scrolled back to the top right after planning, the page stays there · ${behavior}, ${when}`, async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark", reducedMotion: "no-preference" });
+  const page = await ctx.newPage();
+  await stubApi(page, { demo: true, signedIn: false });
+  await page.goto("/demo/trips/plan");
+  // In the page, so it happens as soon as the page rests on the map (or is part of the way there), inside the 3 s.
+  await page.evaluate(([behavior, when]) => {
+    const w = window as unknown as { wentBack?: boolean };
+    let last = 0;
+    let same = 0;
+    const look = () => {
+      const y = window.scrollY;
+      same = y > 0 && y === last ? same + 1 : 0;
+      last = y;
+      if (when === "at rest" ? same < 5 : y < 100) return void requestAnimationFrame(look);
+      window.scrollTo({ top: 0, behavior: behavior as ScrollBehavior });
+      w.wentBack = true;
+    };
+    look();
+  }, [behavior, when]);
+  await page.getByTestId("demo-presets").getByRole("button", { name: /LA to Las Vegas/ }).click();
+  await page.waitForFunction(() => (window as unknown as { wentBack?: boolean }).wentBack && window.scrollY === 0);
+  await page.waitForTimeout(3000); // the whole time in which the page may move itself
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await ctx.close();
+});
+
+// Two moments in which the page once took the way back to the top for its own scroll: just before it looks whether it has come to rest (150 ms after
+// its last scroll; the browser has not told it of the new scroll yet), and after the window has changed its height, as the iPhone's toolbar does.
+for (const moment of ["as the page looks whether it rests", "after the window has changed its height"] as const) test(`@webkit phone: scrolled back to the top right after planning, the page stays there · ${moment}`, async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark", reducedMotion: "no-preference" });
+  const page = await ctx.newPage();
+  await stubApi(page, { demo: true, signedIn: false });
+  await page.goto("/demo/trips/plan");
+  await page.evaluate((looks) => {
+    const w = window as unknown as { rests?: boolean };
+    let at = 0;
+    let y = 0;
+    window.addEventListener("scroll", () => { at = performance.now(); });
+    const look = () => {
+      const rests = window.scrollY > 0 && window.scrollY === y && performance.now() - at > 90;
+      y = window.scrollY;
+      if (!rests) return void requestAnimationFrame(look);
+      w.rests = true;
+      if (!looks) return;
+      while (performance.now() - at < 170); // the page's own look is due, and comes right after this
+      window.scrollTo({ top: 0, behavior: "instant" });
+    };
+    look();
+  }, moment === "as the page looks whether it rests");
+  await page.getByTestId("demo-presets").getByRole("button", { name: /LA to Las Vegas/ }).click();
+  await page.waitForFunction(() => (window as unknown as { rests?: boolean }).rests);
+  if (moment === "after the window has changed its height") {
+    await page.setViewportSize({ width: 390, height: 784 });
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => { window.scrollTo({ top: 0, behavior: "instant" }); done(); }))));
+  }
+  await page.waitForTimeout(3000); // the whole time in which the page may move itself
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await ctx.close();
+});

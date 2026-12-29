@@ -40,7 +40,7 @@ for (const v of [
     await page.goto("/trips/plan");
     await page.getByRole("tab", { name: "Saved" }).click();
     await page.getByRole("button", { name: /Old trip/ }).click();
-    await page.getByRole("tab", { name: "Planner" }).click();
+    await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
     await page.getByRole("button", { name: "Plan trip" }).click();
     await expect(page.getByText(/Sample Fast Charge, Barstow/).first()).toBeVisible();
 
@@ -110,7 +110,7 @@ for (const v of [
     await page.goto("/trips/plan");
     await page.getByRole("tab", { name: "Saved" }).click();
     await page.getByRole("button", { name: /Old trip/ }).click();
-    await page.getByRole("tab", { name: "Planner" }).click();
+    await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
     await page.getByRole("button", { name: "Plan trip" }).click();
     await expect(page.locator("[data-leg-badge]")).toHaveCount(2);
     const popupBox = () =>
@@ -169,7 +169,7 @@ test("@webkit iphone-390: the leg tooltip refits its height when the map moves u
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Old trip/ }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await page.getByRole("button", { name: "Plan trip" }).click();
   await expect(page.locator("[data-leg-badge]")).toHaveCount(2);
   await page.waitForTimeout(700);
@@ -233,7 +233,7 @@ test("@webkit small phone: a tooltip opening downwards stops above the sheet", a
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Old trip/ }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await page.getByRole("button", { name: "Plan trip" }).click();
   await expect(page.locator("[data-leg-badge]")).toHaveCount(2);
   await expect(page.locator("[data-radar-label]")).toBeVisible();
