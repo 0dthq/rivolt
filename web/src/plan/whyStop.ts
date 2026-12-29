@@ -30,11 +30,14 @@ export function whyStopLine(points: WhyPoint[], i: number): string | null {
   const next = points[j];
   if (!next.name || !(next.arrive > 0)) return null;
   const added = p.depart - p.arrive;
-  // Where the page shows a corrected arrival that differs, no percentage is true to both, and only "wouldn't reach" by both is said.
-  const corrected = next.corrected != null && Math.abs(next.corrected - next.arrive) >= 1;
-  const without = (corrected ? Math.max(next.arrive, next.corrected!) : next.arrive) - added;
+  // Where the page's corrected arrival differs, here or at the next place, no percentage is true to both, and "wouldn't reach" is
+  // said only if every reading agrees. The correction at this stop is read on its own: it drops out of the figure for a place
+  // reached with more charge than this one.
+  const differs = (q: WhyPoint) => q.corrected != null && Math.abs(q.corrected - q.arrive) >= 1;
+  const without = (differs(next) ? Math.max(next.arrive, next.corrected!) : next.arrive) - added;
+  const withoutFromHere = differs(p) ? p.corrected! - (p.depart - next.arrive) : without;
   // The figures are rounded, so a result within a point below zero is too close to call either way.
-  if (without <= -1) return `Without charging here you wouldn't reach ${next.name}.`;
-  if (corrected || without <= 0 || without >= EXPLAINS_BELOW) return null;
+  if (without <= -1 && withoutFromHere <= -1) return `Without charging here you wouldn't reach ${next.name}.`;
+  if (differs(p) || differs(next) || without <= 0 || without >= EXPLAINS_BELOW) return null;
   return `Without charging here you'd reach ${next.name} with ${without < 0.5 ? "under 1" : Math.round(without)}%.`;
 }
