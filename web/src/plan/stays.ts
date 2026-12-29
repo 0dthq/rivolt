@@ -141,12 +141,14 @@ export function reachLine(b: OvernightBackup): string {
 const awayLine = (m: number, fmtKm: (km: number) => string) => (m < 150 ? "right next to it" : `${fmtKm(m / 1000).replace(/^0 /, "under 1 ")} away`);
 
 export function backupLine(b: OvernightBackup, fmtKm: (km: number) => string, needsAdapter: boolean): string {
-  if (!b.charger) return `No fast charger is listed within ${fmtKm(b.within_km)}.`;
+  const kw = b.on_site?.max_power_kw ? `${Math.round(b.on_site.max_power_kw)} kW` : "";
+  const site = b.on_site ? `This place also lists a fast charger${kw || (b.on_site.tesla_only && needsAdapter) ? ` (${[kw, b.on_site.tesla_only && needsAdapter ? "NACS adapter needed" : ""].filter(Boolean).join(", ")})` : ""}. ` : "";
+  if (!b.charger) return `${site}No ${b.on_site ? "other " : ""}fast charger is listed within ${fmtKm(b.within_km)}.`;
   const { name, distance_m, tesla_only, own, entity_id } = b.charger;
   // A saved trip keeps the place of the account's own charge, not the charge: still say that no list has it.
   const about = own ? ` ${ownLine(own)}` : name || entity_id ? "" : ` ${UNLISTED}`;
   const away = awayLine(distance_m, fmtKm);
-  return `Backup: ${name ? shortChargerName(name, distance_m) : "a fast charger"}, ${away}${tesla_only && needsAdapter ? " (NACS adapter needed)" : ""}.${about}`;
+  return `${site}Backup: ${name ? shortChargerName(name, distance_m) : "a fast charger"}, ${away}${tesla_only && needsAdapter ? " (NACS adapter needed)" : ""}.${about}`;
 }
 
 // The account's own last fast charge there, dated: it says nothing about whether the charger works now.

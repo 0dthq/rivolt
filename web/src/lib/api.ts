@@ -3202,6 +3202,8 @@ export type OwnFastCharge = { at: string; max_power_kw: number; unlisted?: boole
 export type OvernightBackup = {
   charger: { name?: string; entity_id?: string; lat: number; lon: number; distance_m: number; max_power_kw?: number; tesla_only?: boolean; own?: OwnFastCharge } | null;
   within_km: number;
+  // The stop's own listing also has a fast charger: never `charger`, because one site can fail as a whole.
+  on_site?: { max_power_kw?: number; tesla_only?: boolean };
   // A place closer than `charger` where the account fast charged itself.
   own_near?: OwnFastCharge & { distance_m: number };
   tesla_charger?: boolean;

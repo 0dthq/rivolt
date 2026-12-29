@@ -9,6 +9,7 @@ import { displayTimeZone, durationSeconds } from "../lib/format";
 import { planDate } from "../lib/plan";
 import { usePreferences, type DistanceUnit } from "../lib/preferences";
 import { proLimitOf, retryUnlessLimit } from "../lib/proLimit";
+import { usePinnedBar } from "../lib/usePinnedBar";
 import { activityKey, isPicked, pickDays, pickedText, rowLabel, takenBy, type Before, type PickRow } from "../lib/tripPicker";
 import {
   editTripPath, fetchLatestDrive, fetchTripActivities, fetchVisibleActivities, fetchWholeTrip, minutesText, refName, saveOwnTrip, TRIP_MAX_ACTIVITIES, TRIP_MAX_DAYS, TRIP_NAME_MAX, tripDates, tripDayLabel, tripDistance, wholeTripPath,
@@ -60,6 +61,7 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const before = useMemo(() => trip && beforeOf(trip), [trip]);
+  const bar = usePinnedBar<HTMLDivElement>();
   const [title, setTitle] = useState(trip?.trip.name ?? "");
   const [first, setFirst] = useState(before?.first ?? "");
   const [last, setLast] = useState(before?.last ?? "");
@@ -166,7 +168,7 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
           </Card>
         );
       })}
-      <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-1 rounded-lg border border-neutral-800 bg-neutral-950 p-3 md:bottom-0">
+      <div ref={bar} className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-1 rounded-lg border border-neutral-800 bg-neutral-950 p-3 md:bottom-0">
         {save.isError && <SaveError error={save.error} />}
         <div className="flex items-center justify-between gap-x-3">
           <p role="status" className="min-w-0 text-sm tabular-nums text-neutral-300" data-testid="trip-picked">
