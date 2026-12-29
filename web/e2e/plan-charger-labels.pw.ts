@@ -21,7 +21,7 @@ for (const v of [
     await page.goto("/trips/plan");
     await page.getByRole("tab", { name: "Saved" }).click();
     await page.getByRole("button", { name: /Old trip/ }).click();
-    await page.getByRole("tab", { name: "Planner" }).click();
+    await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
     await page.getByRole("button", { name: "Plan trip" }).click();
     await expect(page.getByText(/Sample Fast Charge, Barstow/).first()).toBeVisible();
     const chips = page.locator("[data-map-chips]").first();
@@ -77,7 +77,7 @@ async function planned(browser: import("@playwright/test").Browser, vp: { width:
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Old trip/ }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await page.getByRole("button", { name: "Plan trip" }).click();
   await expect(page.getByText(/Sample Fast Charge, Barstow/).first()).toBeVisible();
   await expect(page.locator("[data-map-chips]").first()).toBeVisible();

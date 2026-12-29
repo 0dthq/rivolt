@@ -1,5 +1,7 @@
-import { ApiError, isReconnecting, type FromPosition, type SavedTripInputs, type TripPlanMultidayDay, type TripPlanMultidayResponse } from "../lib/api";
+import { ApiError, isReconnecting, type FromPosition, type SavedTripInputs, type TripPlan, type TripPlanMultidayDay, type TripPlanMultidayResponse } from "../lib/api";
 import { formatAgo } from "../lib/nowState";
+import { proLimitOf } from "../lib/proLimit";
+import { NoTruckError } from "./noTruck";
 import { routePrefsWire, type RoutePrefs } from "./routePrefs";
 import { wallMs, wallOf, type DepartureClock } from "./zones";
 
@@ -169,6 +171,36 @@ export function collectInputs(s: {
   };
 }
 
+/** What the form shows, by the groups of inputs that belong together: a save compares it with what the form showed when the trip was opened. */
+export type FormFields = Record<keyof typeof FIELD_INPUTS, unknown>;
+const FIELD_INPUTS = {
+  origin: ["origin"],
+  destination: ["destination"],
+  stops: ["extra_stops"],
+  // What the truck was planned with: charge at the start and at the end, drive mode, adapter.
+  truck: ["target_soc", "starting_soc", "drive_mode", "has_adapter"],
+  roads: ["route_preferences"],
+  departure: ["departure_at", "departure_local", "departure_tz"],
+  // One group: a night's settings only mean something with its flag. The last two are of an older version.
+  nights: ["overnight_flags", "max_overnight_soc_pct", "overnight_l2_kw", "overnight_departure_local", "overnight_settings", "overnight_limit_mode", "overnight_parked_hours"],
+} as const;
+
+/** The inputs a save stores. Those of the opened trip as they are, and from the form only the groups the person changed something in, whole: what the trip does not name
+ *  stays unnamed, and what this page does not know, or cannot show (an older drive mode), stays what it was. */
+export function inputsToStore(opened: { inputs: SavedTripInputs; fields: FormFields } | null, fields: FormFields, form: SavedTripInputs): SavedTripInputs {
+  if (!opened) return form;
+  const out: Record<string, unknown> = { ...opened.inputs };
+  const now = form as unknown as Record<string, unknown>;
+  for (const f of Object.keys(FIELD_INPUTS) as (keyof FormFields)[]) {
+    if (JSON.stringify(fields[f]) === JSON.stringify(opened.fields[f])) continue;
+    for (const k of FIELD_INPUTS[f]) {
+      if (now[k] === undefined) delete out[k];
+      else out[k] = now[k];
+    }
+  }
+  return out as unknown as SavedTripInputs;
+}
+
 // DriveMode is restricted to the two values the dropdown surfaces.
 // Older saved-trip / planner-prefs payloads may still carry empty
 // or now-retired values (SPORT/WINTER/OFF_ROAD_AUTO); the
@@ -267,4 +299,38 @@ export function nextLocalOccurrence(time: string, now: Date = new Date(), zone?:
 // nextDay is the calendar day after a "2027-01-20".
 export function nextDay(date: string): string {
   return new Date(Date.parse(`${date}T00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+}
+
+/** An answer that is not a plan of the whole trip: no route, or days missing. The message says why, in whole sentences. */
+export class IncompletePlanError extends Error {}
+
+/** Why this answer is not a plan of the whole trip, null when it is one. `days` is how many days the trip has. A trip with all its days whose last
+ *  one ends short of the destination is a plan: the page says so, and it is saved as such, like a trip of one day. */
+export function incompletePlan(made: TripPlan | TripPlanMultidayResponse, days: number): IncompletePlanError | null {
+  if (!("days" in made)) return made.Routes?.length ? null : new IncompletePlanError("Rivian's planner didn't return a route.");
+  if (made.days.length >= days) return null;
+  const last = made.days[made.days.length - 1];
+  if (last?.destination_reached === false) return new IncompletePlanError(`Day ${last.index} doesn't get there.`);
+  const why = made.error_reason || (made.error_class === "outage" ? "Rivian's planner isn't answering right now" : "Rivian's planner didn't return a route");
+  return new IncompletePlanError(`Day ${made.failed_day ?? made.days.length + 1} couldn't be planned: ${why.replace(/\.$/, "")}.`);
+}
+
+/** A save whose trip could not be planned: nothing was saved. `cause` is why the planning failed, `trip` the name it was to be saved under. */
+export class NotPlannedError extends Error {
+  constructor(
+    readonly cause: unknown,
+    readonly trip: string,
+  ) {
+    super("the trip could not be planned");
+    this.name = "NotPlannedError";
+  }
+}
+
+/** Why a trip was not saved, as whole sentences; null when there is no error. */
+export function saveErrorText(err: unknown, trip: string): string | null {
+  if (!err) return null;
+  // Named, because another trip may have been opened since.
+  if (!(err instanceof NotPlannedError)) return `Couldn't save “${trip}”: ${(err as Error).message}`;
+  const { title, detail } = err.cause instanceof IncompletePlanError ? { title: err.cause.message, detail: "" } : proLimitOf(err.cause) ? { title: "This plan is part of the Pro tier.", detail: "" } : err.cause instanceof NoTruckError ? { title: err.cause.message, detail: "" } : planErrorCopy(err.cause);
+  return [`“${err.trip}” wasn't saved: the trip couldn't be planned.`, title, detail].filter(Boolean).join(" ");
 }

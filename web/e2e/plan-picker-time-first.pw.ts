@@ -21,7 +21,7 @@ async function open(page: Page) {
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Old trip/ }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   const [date, time] = [page.locator("[data-plan-when-exact] > div").nth(0).getByRole("button").first(), page.locator("[data-plan-when-exact] > div").nth(1).getByRole("button").first()];
   const pick = (list: "Hour" | "Min", v: string) => page.getByRole("group", { name: list }).getByRole("button", { name: v, exact: true }).click();
   await expect(date).toHaveText("Select date");

@@ -460,6 +460,11 @@ func dayWaypoints(start Waypoint, d DayInput) []rivian.PlanTripWaypoint {
 func arrivalOf(rt rivian.TripRoute, depart time.Time) time.Time {
 	if n := len(rt.Waypoints); n > 0 {
 		if t, err := time.Parse(time.RFC3339, rt.Waypoints[n-1].ArrivalTimeUTC); err == nil {
+			// The planner's times may be for an earlier departure than this one (a leg is cached by the quarter hour, and a departure
+			// that has passed is planned as now), so what counts is the time from the plan's departure to its arrival.
+			if left, err := time.Parse(time.RFC3339, rt.Waypoints[0].DepartureTimeUTC); err == nil {
+				return depart.Add(t.Sub(left))
+			}
 			return t
 		}
 	}
