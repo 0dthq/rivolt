@@ -1,6 +1,5 @@
 import type { TripReceipt, TripCostEstimate } from "./api";
 import type { DistanceUnit } from "./preferences";
-import { someUnpriced, spendView } from "./planCost";
 import { saysNot, type TripCardParts } from "./shareParts";
 
 // The receipt image of a saved trip (Share this trip, design key trip_receipt). The model is the privacy guarantee, like shareCard's: it is built
@@ -85,8 +84,7 @@ export function receiptCost(c: TripCostEstimate | null | undefined): ReceiptMode
   const lo = c?.dcfc_spend_low ?? c?.dcfc_spend;
   const hi = c?.dcfc_spend_high ?? c?.dcfc_spend;
   if (!c || lo == null || hi == null || hi <= 0) return null;
-  const sum = Math.round(lo) === Math.round(hi) ? money(hi, c.currency) : `${money(lo, c.currency)}–${money(hi, c.currency)}`;
-  return { label: "Charging cost (estimate)", value: someUnpriced(spendView(c)) ? `${sum} or more` : sum };
+  return { label: "Charging cost (estimate)", value: Math.round(lo) === Math.round(hi) ? money(hi, c.currency) : `${money(lo, c.currency)}–${money(hi, c.currency)}` };
 }
 
 // buildReceiptModel: a part is on the image only when the user asked for it. The totals are the sums of the rows as shown, so the card adds up;
