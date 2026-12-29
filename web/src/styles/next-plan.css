@@ -871,15 +871,14 @@
   /* The map's credits stay in view above the sheet (TripRouteMap sets --plan-map-cover to how much of the map the sheet covers once it settles). */
   :root [data-plan-area='map'] .maplibregl-ctrl-bottom-right,
   :root [data-plan-area='map'] .maplibregl-ctrl-bottom-left {
-    bottom: var(--plan-map-cover, 0px);
+    bottom: max(var(--plan-map-cover, 0px), var(--strip-row, 0px));
     transition: bottom 0.22s ease;
   }
-  /* The radar strip and the forecast's hours have a row of their own at the top of the map's area, and the map starts under it: never over the map,
-     the form or the sheet. The row is kept while the radar is off or loading, so the map does not move. */
+  /* While the radar is on, its strip and the forecast's hours have a row of their own at the top of the map's area: never over the map, the form or the
+     sheet. The map moves down by the row and keeps its size (the area cuts its lowest part off), so the route is not framed again. */
   @media (min-width: 320px) {
     :root:has([data-plan-sheet]) [data-trip-map-fill] {
       top: var(--strip-row);
-      height: calc(100% - var(--strip-row));
     }
     :root:has([data-plan-sheet]) [data-trip-map-fill] > [data-map-strip] {
       left: 0.75rem;

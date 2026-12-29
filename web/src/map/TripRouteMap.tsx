@@ -282,8 +282,10 @@ export function TripRouteMap({
   const radarOn = radarEnabled() && !radarDenied;
   // The weather chip (it shows with the radar too, as before); plan_v2 has none: the weather is in the itinerary.
   const weatherChip = !planV2 && (hasWeather || radarOn);
-  // Beside the phone's sheet the strip has a row of its own above the map (next-plan.css), not a place on it.
-  const ownRow = !!fill && window.innerWidth < 1024 && window.innerWidth >= 320;
+  const [showRadar, setShowRadar] = useState(false);
+  // Beside the phone's sheet the strip has a row of its own above the map while the radar is on (next-plan.css), not a place on it. The row moves the
+  // map down by the room that is otherwise reserved on it, so the route is framed the same with the radar on or off.
+  const ownRow = !!fill && radarOn && showRadar && window.innerWidth < 1024 && window.innerWidth >= 320;
   // The map's fit reads the radar row's room on the map through this, so a refused radar stops reserving it.
   const radarOnRef = useRef(radarOn && !ownRow);
   radarOnRef.current = radarOn && !ownRow;
@@ -292,7 +294,6 @@ export function TripRouteMap({
   // Reframes the route with the current padding (null until the map is up); called once the radar row goes away.
   const reframeRef = useRef<(() => void) | null>(null);
   useEffect(() => { if (radarDenied) reframeRef.current?.(); }, [radarDenied]);
-  const [showRadar, setShowRadar] = useState(false);
   // Tight (Safari's aA 300 %, see tight() below): the map's own controls are hidden, and one Layers button opens them in a panel over the page,
   // with the radar legend. The leg weather badges are not drawn there (they covered the route); each stop's card in the itinerary has the weather.
   const [tightNow, setTightNow] = useState(false);
@@ -322,8 +323,7 @@ export function TripRouteMap({
   const [forecast, setForecast] = useState<HoursResult | null>(null);
   const times = useMemo(() => tripTimes(route), [route]);
   const slots = useMemo(() => (forecast?.kind === "ok" ? forecastSlots(forecast.data.hours, times.depart, times.arrive) : []), [forecast, times]);
-  const scrubRoom = forecastKey && radarOn ? 44 : 0;
-  scrubRoomRef.current = ownRow ? 0 : scrubRoom;
+  scrubRoomRef.current = forecastKey && radarOn && !ownRow ? 44 : 0;
   const forecastWaiting = forecastKey && radarOn && showRadar && forecast === null;
   const forecastMode = forecastKey && radarOn && showRadar && forecast !== null && forecast.kind !== "hidden" && !(forecast.kind === "ok" && slots.length === 0); // a plan without times has no hours to show: the live radar stays
   // Effect: while the radar button is on, draw the newest frame under the route and look for a newer one every few minutes.
@@ -1497,7 +1497,7 @@ export function TripRouteMap({
         </div>
   );
   return (
-    <div data-trip-map data-trip-map-fill={fill ? "" : undefined} style={{ "--strip-row": `${(radarOn ? 28 : 0) + scrubRoom}px` } as CSSProperties} className={fill ? "relative isolate h-full" : "isolate"}>
+    <div data-trip-map data-trip-map-fill={fill ? "" : undefined} style={{ "--strip-row": ownRow ? (forecastWaiting || forecastMode ? "72px" : "28px") : "0px" } as CSSProperties} className={fill ? "relative isolate h-full" : "isolate"}>
       {/* The chips and, under them, the radar strip: one column at the map's top left, so the strip never lands on the route. */}
       <div className={fill ? "pointer-events-none absolute left-14 right-2 top-3 z-[500] flex flex-col items-start gap-1 max-[200px]:left-12 max-[200px]:right-1" : "contents"}>
       {!noChargerSource && chargerChips(false)}

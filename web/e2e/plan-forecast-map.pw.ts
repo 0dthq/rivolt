@@ -268,22 +268,34 @@ test("@webkit phone: in landscape, with the strip showing, the side menu takes a
 });
 
 // The route is drawn as large, and as far from the map's top left, as it was before the strip had a row of its own (width x height at left, top of the pins).
+// With no numbers, only the radar's switch is checked: there the Chargers panel's lines, and so the route's room, depend on the system's font.
 for (const c of [
   { view: { width: 375, height: 667 }, keys: [], route: [293, 244, 24, 117] },
   { view: { width: 393, height: 852 }, keys: [], route: [311, 261, 24, 201] },
-  { view: { width: 375, height: 667 }, keys: ["plan_v2"], route: [213, 178, 64, 136] },
+  { view: { width: 375, height: 667 }, keys: ["plan_v2"], route: null },
   { view: { width: 393, height: 852 }, keys: ["plan_v2"], route: [331, 277, 14, 179] },
 ]) {
   test(`@webkit phone: the strip's row takes nothing from the route · ${c.view.width}x${c.view.height} ${c.keys}`, async ({ browser }) => {
     await tapPhone(browser, c.view, c.keys, async (page) => {
-      const off = () => page.evaluate((want) => {
+      const place = () => page.evaluate(() => {
         const m = document.querySelector("[data-map-canvas]")!.getBoundingClientRect();
         const p = Array.from(document.querySelectorAll("[data-trip-map] .maplibregl-marker")).map((e) => e.getBoundingClientRect());
         const xs = p.map((r) => r.left + r.width / 2 - m.left), ys = p.map((r) => r.top + r.height / 2 - m.top);
-        const got = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), Math.min(...xs), Math.min(...ys)];
-        return Math.max(...got.map((g, i) => Math.abs(g - want[i])));
-      }, c.route);
-      await expect.poll(off).toBeLessThan(3);
+        return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), Math.min(...xs), Math.min(...ys)];
+      });
+      const off = async (want: number[]) => Math.max(...(await place()).map((g, i) => Math.abs(g - want[i])));
+      if (c.route) await expect.poll(() => off(c.route)).toBeLessThan(3);
+      const before = await place();
+      // The radar switched off takes the row away and moves the map up by it; the route stays as it is in the map, and again when it comes back.
+      const row = () => page.evaluate(() => document.querySelector("[data-map-canvas]")!.getBoundingClientRect().top - document.querySelector("[data-plan-area='map']")!.getBoundingClientRect().top);
+      const chip = page.locator("[data-radar-chip]");
+      for (const on of [false, true]) {
+        await chip.click();
+        await expect(chip).toHaveAttribute("aria-pressed", String(on));
+        await expect.poll(row).toBeCloseTo(on ? 29 : 1, 0); // with the area's border
+        await page.waitForTimeout(400);
+        expect(await off(before)).toBeLessThan(1);
+      }
     });
   });
 }
