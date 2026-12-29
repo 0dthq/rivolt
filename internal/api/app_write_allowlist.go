@@ -187,7 +187,7 @@ func appTripShareRevokePath(p string) bool {
 // "own_" and a canonical (lower-case, hyphenated) UUID. The whole trip page on the iPhone renames a trip as the web page does (design key
 // whole_trip). It is a label of the caller's own trip (another user's id is a 404) that only the account sees unless the person shares it with the
 // name on. The worst a leaked token can do is change or remove those names, 30 a minute per user (api.go); the old name is not kept, and can be
-// typed in again. Putting a trip together, changing it and deleting it (/api/ledger/trips, /api/ledger/trips/{id}) are not this and stay refused.
+// typed in again. Changing which drives and charges an own trip has, and deleting it, are appOwnTripPath.
 func appTripNamePath(p string) bool {
 	rest, ok := strings.CutPrefix(p, "/api/ledger/trips/")
 	if !ok {
@@ -202,6 +202,24 @@ func appTripNamePath(p string) bool {
 		return err == nil && u.String() == own
 	}
 	return foundTripIDRe.MatchString(id)
+}
+
+// appOwnTripPath reports whether the request puts together, changes or deletes a road trip of the person's own, as the web's trip picker does (design
+// key own_trips, 404 while it is off): POST exactly /api/ledger/trips, or PUT or DELETE exactly /api/ledger/trips/own_{uuid}, canonical (lower-case,
+// hyphenated). A trip Rivolt found has nothing stored and is never one of these. Only the grouping and its title are written or removed, no drive or
+// charge, and another user's id is a 404. The worst a leaked token can do is make up, change or delete those groupings, 30 a minute per user (api.go);
+// a deleted one is only in a backup, and can be put together again from the same drives. Saved trips have the same exposure (appSavedTripPath).
+func appOwnTripPath(method, p string) bool {
+	const trips = "/api/ledger/trips"
+	if p == trips {
+		return method == http.MethodPost
+	}
+	id, ok := strings.CutPrefix(p, trips+"/"+ledger.OwnTripPrefix)
+	if !ok || method != http.MethodPut && method != http.MethodDelete {
+		return false
+	}
+	u, err := uuid.Parse(id)
+	return err == nil && u.String() == id
 }
 
 // foundTripIDRe is the id of a road trip Rivolt found: "trip_" and a drive id (letters, digits, dash, underscore, dot and colon; never a slash).
@@ -296,7 +314,7 @@ func appChargePricingPath(method, p string) bool {
 }
 
 // appWriteAllowed is the whole list: the exact routes in appWrites, signing one device out by its id, turning one trip link off by its
-// id, a vehicle's profile, a vehicle's lease terms, a saved trip by its id, a road trip's name, and one charge's price.
+// id, a vehicle's profile, a vehicle's lease terms, a saved trip by its id, a road trip's name, the person's own road trips, and one charge's price.
 func appWriteAllowed(method, p string) bool {
 	return appWrites[method+" "+p] ||
 		(method == http.MethodDelete && appSessionRevokePath(p)) ||
@@ -308,6 +326,7 @@ func appWriteAllowed(method, p string) bool {
 		appVehicleLeasePath(method, p) ||
 		appSavedTripPath(method, p) ||
 		(method == http.MethodPut && appTripNamePath(p)) ||
+		appOwnTripPath(method, p) ||
 		appChargePricingPath(method, p)
 }
 
