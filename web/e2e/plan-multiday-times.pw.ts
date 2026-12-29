@@ -47,13 +47,19 @@ const BODY = { days: [day(1, "Oklahoma City", "Albuquerque"), day(2, "Albuquerqu
 for (const v of [
   { n: "iphone", vp: { width: 390, height: 844 } },
   { n: "desktop", vp: { width: 1280, height: 900 } },
-] as const) {
+  // The plan names each stop's zone: nothing is asked for the stop.
+  { n: "zones-sent", vp: { width: 1280, height: 900 }, sent: true },
+]) {
   test(`@webkit several days: one arrival time, each stop's clock, "or more" · ${v.n}`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: v.vp, timezoneId: "America/Chicago" });
     const page = await ctx.newPage();
     await stubApi(page, { designPreview: ["plan_v2"] });
-    await page.route("**/api/trips/zones", (r) => r.fulfill({ json: { zones: (r.request().postDataJSON() as { points: { lon: number }[] }).points.map((p) => ZONES[String(p.lon)] ?? "") } }));
-    await page.route("**/api/trips/plan-multiday", (r) => r.fulfill({ json: BODY }));
+    await page.route("**/api/trips/zones", (r) => {
+      const lons = (r.request().postDataJSON() as { points: { lon: number }[] }).points.map((p) => String(p.lon));
+      return v.sent && lons.includes("-103.72") ? r.fulfill({ status: 429, json: { error: "x" } }) : r.fulfill({ json: { zones: lons.map((l) => ZONES[l] ?? "") } });
+    });
+    const named = { ...BODY, days: BODY.days.map((d) => ({ ...d, plan: { ...d.plan, Routes: [{ ...route, Waypoints: route.Waypoints.map((w) => ({ ...w, Zone: ZONES[String(w.Longitude)] })) }] } })) };
+    await page.route("**/api/trips/plan-multiday", (r) => r.fulfill({ json: v.sent ? named : BODY }));
     await page.route("**/api/trips/saved", (r) => r.fulfill({ json: [{ id: "st-days", name: "Out west", inputs: INPUTS, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }] }));
     await page.goto("/trips/plan");
     await page.getByRole("tab", { name: "Saved" }).click();
