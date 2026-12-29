@@ -42,7 +42,7 @@ export function TripReceiptSheet({ trip, vehicleModel, onClose }: { trip: SavedT
   const refused = q.error instanceof ApiError && (q.error.status === 409 || q.error.status === 422);
 
   return (
-    <ReceiptSheet model={model} says={receiptSays(shown, q.data && (full ? q.data : { totals: q.data.totals }))} file={RECEIPT_FILE} error={error} refused={refused} waiting={q.isPending} choicesFirst onClose={onClose}>
+    <ReceiptSheet model={model} says={receiptSays(shown, full ? q.data : undefined)} file={RECEIPT_FILE} error={error} refused={refused} waiting={q.isPending} choicesFirst onClose={onClose}>
       <ShareChoices parts={parts} has={has} missing={q.data && parts.map && !shown.map ? "map" : ""} onChoose={choose} />
     </ReceiptSheet>
   );

@@ -88,9 +88,9 @@ export function receiptCost(c: TripCostEstimate | null | undefined): ReceiptMode
 }
 
 // buildReceiptModel: a part is on the image only when the user asked for it. The totals are the sums of the rows as shown, so the card adds up;
-// the time on the right is the whole trip, leave to arrive. `full` is Full details: only then does it say when the trip leaves.
+// the time on the right is the whole trip, leave to arrive. `full` is Full details: only then does it say when the trip leaves and arrives.
 export function buildReceiptModel(receipt: TripReceipt, o: { full: boolean; name: string; model: string; unit: DistanceUnit; parts: TripCardParts; cost?: TripCostEstimate | null; viewerTZ?: string }): ReceiptModel {
-  const r: TripReceipt = o.full ? receipt : { ...receipt, depart_at: undefined };
+  const r: TripReceipt = o.full ? receipt : { ...receipt, depart_at: undefined, totals: { ...receipt.totals, arrive_at: undefined } };
   const { places } = o.parts;
   const units = (m: number) => Math.round(m / (o.unit === "km" ? KM : MI));
   const step = (isRounded: boolean | undefined) => (isRounded ? 5 : 1);
@@ -124,7 +124,9 @@ export function buildReceiptModel(receipt: TripReceipt, o: { full: boolean; name
   const span = (clockMin(t.arrive_at) - clockMin(r.depart_at)) * 60;
   const tripS = o.parts.exact && span > 0 ? span : t.trip_s ?? t.drive_s + t.charge_s;
   // A charge that takes longer than planned makes these the least they could be, in the words of the trip page.
+  // A "+" where there is no room for words: the large time, and the cost beside its long label ("CA$110–CA$140").
   const orMore = t.longer ? " or more" : "";
+  const atLeast = t.longer ? "+" : "";
   const cost = o.parts.cost ? receiptCost(o.cost) : null;
   const totals = [
     { label: "Driving", value: `${about(rounded)}${hmin(minutes("drive"))}` },
@@ -143,8 +145,8 @@ export function buildReceiptModel(receipt: TripReceipt, o: { full: boolean; name
     map: o.parts.map && r.sketch?.length ? r.sketch : null,
     lines: way && title !== way ? [{ title: "Route", right: "", sub: way, subRight: "" }, ...lines] : lines,
     totals,
-    cost: cost && { ...cost, value: cost.value + orMore },
-    big: [miles === 0 ? `< ${step(rounded)} ${o.unit}` : `${about(rounded)}${miles.toLocaleString()} ${o.unit}`, `${about(!o.parts.exact)}${hmin(tripS)}${t.longer ? "+" : ""}`],
+    cost: cost && { ...cost, value: cost.value + atLeast },
+    big: [miles === 0 ? `< ${step(rounded)} ${o.unit}` : `${about(rounded)}${miles.toLocaleString()} ${o.unit}`, `${about(!o.parts.exact)}${hmin(tripS)}${atLeast}`],
     footer: RECEIPT_FOOTER,
   };
 }

@@ -87,12 +87,11 @@ describe("buildReceiptModel", () => {
     expect(m.totals[1].value).toBe("18 min or more");
     expect(m.totals[2].value).toMatch(/^1:00\sPM\sPST or later · 30%$/);
     expect(m.big[1]).toBe("6 h 00 min+");
-    expect(m.cost?.value).toBe("$10–$14 or more");
+    expect(m.cost?.value).toBe("$10–$14+");
     expect(receiptText(card())).not.toMatch(/or more|or later|\+/);
   });
   it("the sentence matches the image", () => {
-    expect(receiptSays(PRIVATE_CARD, { totals: R.totals })).toBe("Shows arrival time, distances and times, charge levels and charging stops. Distances and times near the start, the destination and your stops are rounded. No places and no map.");
-    expect(receiptSays(PRIVATE_CARD, { totals: { ...R.totals, arrive_at: undefined } })).toMatch(/^Shows distances and times,/);
+    expect(receiptSays(PRIVATE_CARD)).toBe("Shows distances and times, charge levels and charging stops. Distances and times near the start, the destination and your stops are rounded. No places and no map.");
     expect(receiptSays({ ...PRIVATE_CARD, name: true }, R)).toMatch(/the trip name as you saved it.* No map\.$/); // a name can hold a place
     expect(receiptSays({ ...PRIVATE_CARD, map: true }, R)).toMatch(/No places are named\.$/);
     const full = receiptSays(FULL_CARD, R);

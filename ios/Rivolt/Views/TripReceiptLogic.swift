@@ -45,10 +45,10 @@ struct TripReceiptModel: Equatable {
 }
 
 enum TripReceiptLogic {
-    /// What the image reveals, in plain words, for the parts that are really on it. The departure is there in Full details only, and comes first.
+    /// What the image reveals, in plain words, for the parts that are really on it. The departure and the arrival are there in Full details only, and come first.
     static func says(_ p: ShareParts, _ r: TripReceipt?, full: Bool) -> String {
         let has = ShareParts.sentence([
-            !full || r?.departAt == nil ? nil : "your departure day and time", r?.totals.arriveAt == nil ? nil : "arrival time",
+            !full || r?.departAt == nil ? nil : "your departure day and time", !full || r?.totals.arriveAt == nil ? nil : "arrival time",
             p.name ? "the trip name as you saved it" : nil, p.exact ? "exact distances and times" : "distances and times", "charge levels",
             p.places ? "start and destination areas" : nil, p.places ? "chargers" : "charging stops", p.cost ? "estimated charging cost" : nil,
         ])
@@ -112,12 +112,15 @@ enum TripReceiptLogic {
 
     /// A part is on the card only when the person asked for it. The totals are the sums of the rows as shown, so the card adds up; the time on the
     /// right is the whole trip, leave to arrive. `name` is the saved name as it may be shared ("" when it may not).
-    /// `full` is Full details: only then does the card say when the trip leaves.
+    /// `full` is Full details: only then does the card say when the trip leaves and arrives.
     static func model(_ receipt: TripReceipt, name: String, vehicle: String, metric: Bool, parts: ShareParts, cost: TripCost?, full: Bool,
                       viewerZone: TimeZone = .current, locale: Locale = .current) -> TripReceiptModel {
         func battery(_ row: TripReceipt.Row) -> String { "\(pct(row.fromSoc)) → \(pct(row.toSoc))" }
         var r = receipt
-        if !full { r.departAt = nil }
+        if !full {
+            r.departAt = nil
+            r.totals.arriveAt = nil
+        }
         let startZone = r.departTz.flatMap(TimeZone.init(identifier:)) ?? viewerZone
         let places = parts.places
         let lines: [TripReceiptModel.Line] = r.rows.map { row in
@@ -149,7 +152,9 @@ enum TripReceiptLogic {
         }
         // A charge that takes longer than planned makes these the least they could be, in the words of the trip page.
         let longer = t.longer == true
+        // A "+" where there is no room for words: the large time, and the cost beside its long label ("CA$110–CA$140").
         let orMore = longer ? " or more" : ""
+        let atLeast = longer ? "+" : ""
         var totals: [TripReceiptModel.Total] = [
             .init(label: "Driving", value: "\(rounded ? "~" : "")\(hmin(seconds("drive")))"),
             .init(label: "Charging · \(t.stops) \(t.stops == 1 ? "stop" : "stops")", value: hmin(seconds("charge")) + orMore),
@@ -172,8 +177,8 @@ enum TripReceiptLogic {
             map: parts.map && !(r.sketch ?? []).isEmpty ? r.sketch : nil,
             lines: !way.isEmpty && title != way ? [.init(title: "Route", right: "", sub: way, subRight: "")] + lines : lines,
             totals: totals,
-            cost: parts.cost ? costLine(cost).map { TripReceiptModel.Total(label: $0.label, value: $0.value + orMore) } : nil,
-            big: (dist(drives.reduce(0) { $0 + units($1.distM ?? 0, metric: metric) }, rounded: rounded, metric: metric), "\(parts.exact ? "" : "~")\(hmin(tripS))\(longer ? "+" : "")"),
+            cost: parts.cost ? costLine(cost).map { TripReceiptModel.Total(label: $0.label, value: $0.value + atLeast) } : nil,
+            big: (dist(drives.reduce(0) { $0 + units($1.distM ?? 0, metric: metric) }, rounded: rounded, metric: metric), "\(parts.exact ? "" : "~")\(hmin(tripS))\(atLeast)"),
             footer: footer)
     }
 

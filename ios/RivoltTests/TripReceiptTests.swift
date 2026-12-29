@@ -47,8 +47,8 @@ final class TripReceiptTests: XCTestCase {
         XCTAssertEqual(m.lines[1].right, "5 min")
         XCTAssertEqual(m.lines[1].subRight, "", "an added stop shows the battery only when it changes")
         XCTAssertEqual(m.lines[2].right, "18 min")
-        XCTAssertEqual(m.totals.map(\.label), ["Driving", "Charging · 1 stop", "Arrive"])
-        XCTAssertEqual(m.totals.map { said($0.value)! }, ["~1 h 15 min", "18 min", "~9:05 AM PST · 32%"])
+        XCTAssertEqual(m.totals.map(\.label), ["Driving", "Charging · 1 stop"], "when it arrives is in Full details only")
+        XCTAssertEqual(m.totals.map { said($0.value)! }, ["~1 h 15 min", "18 min"])
         XCTAssertEqual(m.big.0, "~50 mi", "the total is the sum of the rows as shown")
         XCTAssertEqual(m.big.1, "~2 h 03 min")
         XCTAssertEqual(m.footer, TripReceiptLogic.footer)
@@ -80,7 +80,7 @@ final class TripReceiptTests: XCTestCase {
         XCTAssertEqual(m.totals[1].value, "18 min or more")
         XCTAssertEqual(said(m.totals[2].value), "9:05 AM PST or later · 32%")
         XCTAssertEqual(m.big.1, "2 h 05 min+")
-        XCTAssertEqual(m.cost?.value, "$10–$14 or more")
+        XCTAssertEqual(m.cost?.value, "$10–$14+")
     }
 
     func testMetricAndTheUnderOneStepLeg() throws {
@@ -131,6 +131,8 @@ final class TripReceiptTests: XCTestCase {
             let m = try card(p), says = TripReceiptLogic.says(p, try receipt(), full: p == .full)
             XCTAssertEqual(m.text.contains("Leave"), p == .full, "the departure, \(p)")
             XCTAssertFalse(p != .full && m.text.contains("Nov"), "the day, \(p)")
+            XCTAssertEqual(m.text.contains("Arrive"), p == .full, "the arrival, \(p)")
+            XCTAssertEqual(says.contains("arrival time"), p == .full, "the arrival, \(p)")
             XCTAssertEqual(says.hasPrefix("Shows your departure day and time, "), p == .full, "named first, and only then: \(p)")
             XCTAssertEqual(m.text.contains(tripName), p.name, "name, \(p)")
             for word in places { XCTAssertEqual(m.text.contains(word), p.places, "\(word), \(p)") }
@@ -169,7 +171,7 @@ final class TripReceiptTests: XCTestCase {
 
     func testTheSentenceUnderTheChoices() throws {
         XCTAssertEqual(TripReceiptLogic.says(.priv, try receipt(), full: false),
-                       "Shows arrival time, distances and times, charge levels and charging stops. Distances and times near the start, the destination and your stops are rounded. No places and no map.")
+                       "Shows distances and times, charge levels and charging stops. Distances and times near the start, the destination and your stops are rounded. No places and no map.")
         XCTAssertTrue(TripReceiptLogic.says(.priv, nil, full: false).hasPrefix("Shows distances and times,"), "no times of day before the receipt says so")
         XCTAssertTrue(TripReceiptLogic.says(ShareParts(name: true), try receipt(), full: false).hasSuffix(" No map."))
         XCTAssertTrue(TripReceiptLogic.says(ShareParts(map: true), try receipt(), full: false).hasSuffix(" No places are named."))
