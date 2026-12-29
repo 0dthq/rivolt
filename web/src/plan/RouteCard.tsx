@@ -9,7 +9,7 @@ import { tripClocks, type TripZones } from "./zones";
 import { useZones } from "./useZones";
 import { CostEstimateNote } from "./CostEstimateNote";
 import { BottomSheet, type Snap } from "./BottomSheet";
-import { unreachableLine } from "./unreachable";
+import { placeOnly, unreachableLine } from "./unreachable";
 import { lowestShort, lowPointPlace, WeatherAdjustmentChip } from "./WeatherAdjustmentChip";
 import { firstLonger, longerNote, notReached, raisedLine } from "./corrected";
 import { useSelectedStop } from "./selection";
@@ -331,7 +331,7 @@ export function RouteCard({
     ].filter((l): l is string => !!l);
   };
   // The origin of a plan from the truck's position has no name: "Start to Kettleman City", not "the stop to Kettleman City".
-  const shortPlace = (i: number) => (route.Waypoints[i]?.Name ?? "").split(",")[0].trim() || (i === 0 ? "Start" : "the stop");
+  const shortPlace = (i: number) => placeOnly(route.Waypoints[i]?.Name) || (i === 0 ? "Start" : "the stop");
   const legWeather: (LegWeatherInfo | null)[] | undefined = adjustment
     ? route.Waypoints.slice(1).map((_, k) => {
         const facts = legWeatherFacts(adjustment.legs[k], temperatureUnit, distanceUnit);
