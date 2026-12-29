@@ -81,6 +81,26 @@ describe("WeatherAdjustmentChip lowest point", () => {
   it("names the destination when that is the lowest", () => {
     expect(said(trip(4, 2))).toContain("You'd reach Oakton with only 2%");
   });
+  it("gives the reason of the stretch since the last charge only", () => {
+    const p = trip(30, 2);
+    p.Routes[0].Waypoints[1].DepartureSoC = 60;
+    const text = said(p);
+    expect(text).toContain("cold (36°F)");
+    expect(text).not.toContain("14°F");
+  });
+  it("is silent when the rounded figure is the target", () => {
+    expect(said(trip(19.6, 30, 20))).toBe("");
+  });
+  it("on a trip saved before the stops were corrected, speaks only of the destination", () => {
+    const p = trip(12, 8);
+    for (const w of p.Routes[0].Waypoints) delete w.PlannedArrivalSoC;
+    p.Routes[0].ArrivalSoC = 8;
+    p.weather_adjustment!.adjusted_arrival_soc = [1, 2];
+    p.weather_adjustment!.final_arrival_soc = 2;
+    const text = said(p);
+    expect(text).toContain("You'd reach Oakton with only 2%");
+    expect(text).not.toContain("Elm Road");
+  });
   it("is silent at or above the target, and where the correction moves nothing", () => {
     expect(said(trip(6, 7))).toBe("");
     cleanup();

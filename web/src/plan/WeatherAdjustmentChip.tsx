@@ -3,17 +3,23 @@ import { usePreferences } from "../lib/preferences";
 import { tempText, windText } from "./legWeather";
 
 // lowestShort is the lowest point of the plan, a stop or the destination, where the corrected charge is under the arrival target because of the
-// correction (2 points or more below the planner's own figure there). Null when there is none. The target is the one the destination is judged by.
+// correction (2 points or more below the planner's own figure there). Null when there is none. The target is the one the destination is judged by,
+// and the figures are the ones the stop rows show. A trip saved before the stops were corrected has only the destination's figure to go on.
 export function lowestShort(plan: TripPlan): { i: number; charge: number; planned: number } | null {
   const adj = plan.weather_adjustment;
-  const waypoints = plan.Routes[0]?.Waypoints ?? [];
+  const route = plan.Routes[0];
+  const waypoints = route?.Waypoints ?? [];
+  if (!adj) return null;
+  const short = (charge: number, planned: number) => Math.round(charge) < adj.target_arrival_soc && planned - charge >= 2;
+  if (!waypoints.some((w) => w.PlannedArrivalSoC != null)) {
+    const planned = route?.ArrivalSoC ?? 0;
+    return planned >= adj.target_arrival_soc && short(adj.final_arrival_soc, planned) ? { i: waypoints.length - 1, charge: adj.final_arrival_soc, planned } : null;
+  }
   let low: { i: number; charge: number; planned: number } | null = null;
-  adj?.adjusted_arrival_soc.forEach((charge, leg) => {
-    const w = waypoints[leg + 1];
-    if (!w) return;
-    const planned = w.PlannedArrivalSoC ?? w.ArrivalSoC;
-    if (charge < adj.target_arrival_soc && planned - charge >= 2 && (!low || charge < low.charge)) low = { i: leg + 1, charge, planned };
-  });
+  for (const [i, w] of waypoints.entries()) {
+    const planned = w.PlannedArrivalSoC;
+    if (planned != null && short(w.ArrivalSoC, planned) && (!low || w.ArrivalSoC < low.charge)) low = { i, charge: w.ArrivalSoC, planned };
+  }
   return low;
 }
 
@@ -35,11 +41,14 @@ export function WeatherAdjustmentChip({ plan, destLabel }: { plan: TripPlan; des
   const end = low.i === waypoints.length - 1;
   const w = waypoints[low.i];
   const place = end ? destLabel?.split(",")[0] || w.Name || "your destination" : w.Name || "your stop";
+  // Only what was driven since the last charge made this point low.
+  let from = low.i - 1;
+  while (from > 0 && !(waypoints[from].DepartureSoC > waypoints[from].ArrivalSoC)) from--;
+  const driven = adj.legs.slice(from, low.i);
   const reasons = (() => {
     // Pick the worst leg and describe its dominant weather factor(s).
     // Profile reasons (wheels/tires/accessories/payload) are
     // trip-wide so they slot in alongside per-leg weather.
-    const driven = adj.legs.slice(0, low.i);
     let worst = driven[0];
     driven.forEach((leg) => {
       if (leg.multiplier > worst.multiplier) worst = leg;

@@ -81,7 +81,8 @@ export function TripPlanResult({
     <div className="space-y-4" data-plan-contents="">
       {!adviceLast && adviceCard}
       <FarFutureNote show={plan.far_future} />
-      <WeatherAdjustmentChip plan={plan} destLabel={destLabel} />
+      {/* The correction is the recommended route's; an alternative has none. */}
+      {active === 0 && <WeatherAdjustmentChip plan={plan} destLabel={destLabel} />}
       {(() => {
           const i = Math.min(active, plan.Routes.length - 1);
           const route = plan.Routes[i];

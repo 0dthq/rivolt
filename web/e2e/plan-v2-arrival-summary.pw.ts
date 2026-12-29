@@ -172,3 +172,10 @@ for (const u of [
     });
   }
 }
+
+test("@webkit the weather warning is the recommended route's: an alternative has none", async ({ page }) => {
+  await open(page, { ...CORRECTED, Routes: [CORRECTED.Routes[0], CORRECTED.Routes[0]] }, ["plan_v2"]);
+  await expect(page.locator("[data-low-point]")).toBeVisible();
+  await page.getByRole("radio", { name: /Alternative 1/ }).click();
+  await expect(page.locator("[data-low-point]")).toHaveCount(0);
+});
