@@ -20,6 +20,7 @@ export function useZones(places: Place[]): (p: Place | null | undefined) => stri
       queryFn: () => backend.tripZones([{ lat: p.lat, lon: p.lon }]).then((r) => r.zones[0] ?? ""),
       enabled: !inDemo(),
       staleTime: Infinity,
+      gcTime: Infinity, // a place's zone does not change, and a plan can need it long after its start left the form
       retry: false,
     })),
   });

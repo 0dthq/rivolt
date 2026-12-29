@@ -17,7 +17,7 @@ const ZONES: Record<string, string> = { "-104.99": "America/Denver", "-87.63": "
 type Saved = Record<string, unknown>;
 // A plan saved before plans named their start's zone.
 const OLDER_PLAN = { ...DEMO_PLAN, Routes: [{ ...DEMO_PLAN.Routes[0], Waypoints: DEMO_PLAN.Routes[0].Waypoints.map((w, i) => (i ? w : { ...w, DepartureTimeUTC: "2026-11-18T15:00:00Z" })) }] };
-async function open(browser: Browser, inputs: Saved, { width = 393, scheme = "dark", keys = ["plan_v2"], zones = true, viewer = "America/Chicago", now = "2026-11-17T18:42:00Z", savedPlan = false }: { width?: number; scheme?: "light" | "dark"; keys?: string[]; zones?: boolean | Promise<void>; viewer?: string; now?: string; savedPlan?: boolean } = {}) {
+async function open(browser: Browser, inputs: Saved, { width = 393, scheme = "dark", keys = ["plan_v2"], zones = true, viewer = "America/Chicago", now = "2026-11-17T18:42:00Z", savedPlan = false, ai = false }: { width?: number; scheme?: "light" | "dark"; keys?: string[]; zones?: boolean | Promise<void>; viewer?: string; now?: string; savedPlan?: boolean; ai?: boolean } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: 852 }, colorScheme: scheme, timezoneId: viewer });
   const page = await ctx.newPage();
   const plans: Saved[] = [];
@@ -45,6 +45,7 @@ async function open(browser: Browser, inputs: Saved, { width = 393, scheme = "da
     const [first, ...rest] = DEMO_PLAN.Routes[0].Waypoints;
     return r.fulfill({ json: { ...DEMO_PLAN, start_tz, depart_at, destination_tz: "America/Chicago", Routes: [{ ...DEMO_PLAN.Routes[0], Waypoints: [{ ...first, DepartureTimeUTC: "2026-11-18T15:00:00Z" }, ...rest] }] } });
   });
+  if (ai) await page.route("**/api/config", (r) => r.fulfill({ json: { features: { trip_planner_enabled: true, signup_enabled: true }, ai: { enabled: true }, tiles: { url: "/api/maps/tiles/us.pmtiles", chargers_url: "/api/maps/tiles/chargers.pmtiles" }, valhalla: { path: "/api/maps/valhalla" }, impersonation: { disabled: true } } }));
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Way back/ }).click();
@@ -52,6 +53,15 @@ async function open(browser: Browser, inputs: Saved, { width = 393, scheme = "da
   return { page, plans, saves };
 }
 const whose = (page: Page) => page.locator("[data-plan-when-clock]");
+// A phone folds the form away once there is a plan. Its Edit is tapped again until the form is open: a tap can miss while the page scrolls to the map.
+const swap = async (page: Page) => {
+  const button = page.getByRole("button", { name: /swap/i });
+  await expect(async () => {
+    if (await button.isHidden()) await page.locator("[data-plan-edit]").click({ timeout: 1000 });
+    await expect(button).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 15000 });
+  await button.click();
+};
 const plan = (page: Page) => page.getByRole("button", { name: /^(Plan (trip|\d+-day trip)|Update plan)$/ }).click();
 
 for (const look of [{ keys: ["plan_v2"] }, { keys: ["plan_v2"], scheme: "light" as const }, { keys: [], width: 1280 }]) {
@@ -138,8 +148,7 @@ for (const preset of ["+1h", "Tomorrow 8am"]) {
     const first = page.locator("[data-plan-timeline] li").first();
     await expect(first).toContainText(/[AP]M MST depart/);
     const before = (await first.textContent())!.match(/\d+:\d+ [AP]M MST depart/)![0];
-    if (await page.getByRole("button", { name: /swap/i }).isHidden()) await page.locator("[data-plan-edit]").click();
-    await page.getByRole("button", { name: /swap/i }).click();
+    await swap(page);
     await expect(whose(page)).toHaveCount(0);
     // On a phone the form covers the plan while it is open, so read what the plan holds, not what is in view.
     await expect(first).toContainText(before);
@@ -235,8 +244,7 @@ test("a trip of two days sends the start's clock and keeps the moment for a re-p
   // Swapped, the plan on screen still names the trip it is for.
   await page.getByRole("tab", { name: "Planner" }).click();
   await expect(page.getByText("2-day trip: Denver → Chicago")).toHaveCount(1);
-  if (await page.getByRole("button", { name: /swap/i }).isHidden()) await page.locator("[data-plan-edit]").click();
-  await page.getByRole("button", { name: /swap/i }).click();
+  await swap(page);
   await expect(page.locator("[data-plan-edit]")).toContainText("Chicago → Denver");
   await expect(page.getByText("2-day trip: Denver → Chicago")).toHaveCount(1);
   await page.context().close();
@@ -252,8 +260,7 @@ test("another start picked after a plan works a time with no date out again: nev
   await expect.poll(() => plans.length).toBe(1);
   expect(plans[0].depart_local).toBe("2026-11-17T23:45"); // 11:30 PM in Denver
   await expect(page.locator("[data-plan-timeline] li").first()).toContainText("depart");
-  if (await page.getByRole("button", { name: /swap/i }).isHidden()) await page.locator("[data-plan-edit]").click();
-  await page.getByRole("button", { name: /swap/i }).click();
+  await swap(page);
   await expect(whose(page)).toHaveCount(0);
   await plan(page);
   await expect.poll(() => plans.length).toBe(2);
@@ -262,25 +269,46 @@ test("another start picked after a plan works a time with no date out again: nev
 });
 
 const stops = (page: Page) => page.locator("[data-plan-timeline] li");
-for (const saved of [false, true]) {
-  test(`a ${saved ? "saved plan opened again" : "plan"} keeps its own names after a swap, until there is a new one · iphone`, async ({ browser }) => {
-    const { page, plans } = await open(browser, saved ? { departure_at: "2026-11-18T09:00" } : {}, { savedPlan: saved });
+for (const [what, saved, first] of [
+  ["plan", null, /Denver.*08:00 AM MST depart/],
+  ["saved plan opened again", { departure_at: "2026-11-18T09:00" }, /Denver.*09:00 AM depart/],
+  ["saved plan that only the trip has a zone for", { departure_at: "2026-11-18T09:00", departure_local: "2026-11-18T08:00", departure_tz: "America/Denver" }, /Denver.*08:00 AM MST depart/],
+] as const) {
+  test(`a ${what} keeps its own names after a swap, until there is a new one · iphone`, async ({ browser }) => {
+    const { page, plans } = await open(browser, saved ?? {}, { savedPlan: !!saved });
     if (!saved) {
       await page.getByRole("button", { name: "Tomorrow 8am" }).click();
       await plan(page);
     }
-    await expect(stops(page).first()).toContainText(saved ? /Denver.*09:00 AM depart/ : /Denver.*08:00 AM MST depart/);
+    await expect(stops(page).first()).toContainText(first);
     await expect(stops(page).last()).toContainText("Chicago");
     const before = await stops(page).first().textContent();
-    if (await page.getByRole("button", { name: /swap/i }).isHidden()) await page.locator("[data-plan-edit]").click();
-    await page.getByRole("button", { name: /swap/i }).click();
+    await swap(page);
     await expect(page.locator("[data-plan-edit]")).toContainText("Chicago → Denver"); // the form has the new way
     await expect(stops(page).first()).toHaveText(before!);
     await expect(stops(page).last()).toContainText("Chicago");
     await plan(page);
     await expect.poll(() => plans.length).toBe(saved ? 1 : 2);
-    await expect(stops(page).first()).toContainText(/Chicago.*AM depart/);
+    await expect(stops(page).first()).toContainText(/Chicago.*AM (CST )?depart/);
     await expect(stops(page).last()).toContainText("Denver");
     await page.context().close();
   });
 }
+
+test("AI advice after a swap is asked for the plan on screen: its own ends and departure · iphone", async ({ browser }) => {
+  const { page } = await open(browser, {}, { ai: true });
+  const asked: Saved[] = [];
+  await page.route("**/api/trips/plan/advice", (r) => {
+    asked.push(r.request().postDataJSON() as Saved);
+    return r.fulfill({ status: 503, json: { error: "x" } });
+  });
+  await page.getByRole("button", { name: "Tomorrow 8am" }).click();
+  await plan(page);
+  await expect(stops(page).first()).toContainText("Denver");
+  await swap(page);
+  await page.getByRole("button", { name: "Get AI advice" }).evaluate((b) => (b as HTMLElement).click()); // under the open form on a phone
+  await expect.poll(() => asked.length).toBe(1);
+  expect(asked[0]).toMatchObject({ origin: "Denver", destination: "Chicago" });
+  expect(Date.parse(asked[0].departure_datetime as string)).toBe(Date.parse("2026-11-18T15:00:00Z")); // 8:00 in Denver
+  await page.context().close();
+});
