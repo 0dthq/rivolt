@@ -118,6 +118,25 @@ func LedgerConfig(ctx context.Context, store *settings.Store) (ledger.Config, er
 	return ledgerConfig(ctx, store)
 }
 
+// DrivingMiPerKWh is one truck's miles per kWh over this month and the two before, from the Money tab's driving figures. ok is false until
+// there are enough miles with a known energy for the figure to mean something.
+func DrivingMiPerKWh(ctx context.Context, pool *sql.DB, settingsF *settings.Factory, uid uuid.UUID, vehicleID string, now time.Time) (float64, bool) {
+	periods := ledger.LastMonths(now, 3, time.UTC)
+	in, err := newLedgerAPI(pool, settingsF).input(ctx, uid, ledgerParams{loc: time.UTC, vehicleID: vehicleID}, periods...)
+	if err != nil {
+		return 0, false
+	}
+	var miles, kwh float64
+	for _, p := range periods {
+		d := ledger.Build(in, p, false).Driving
+		miles, kwh = miles+d.MilesWithEnergy, kwh+d.KWhUsedKnown
+	}
+	if miles < ledger.MinMilesForCostPerMile || kwh <= 0 {
+		return 0, false
+	}
+	return miles / kwh, true
+}
+
 func ledgerConfig(ctx context.Context, store *settings.Store) (ledger.Config, error) {
 	cc, err := settings.GetChargingConfig(ctx, store)
 	if err != nil {

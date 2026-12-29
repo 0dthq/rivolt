@@ -9,10 +9,12 @@ import (
 	"github.com/apohor/rivolt/internal/ledger"
 )
 
-// GasCompare is the user's gas price and comparison MPG (Settings). Either at 0 leaves the comparison out.
+// GasCompare is the user's gas price and comparison MPG (Settings), and the truck's own miles per kWh over recent drives (the Money tab's
+// driving figures). Any of them at 0 leaves the comparison out.
 type GasCompare struct {
 	PricePerGallon float64
 	MPG            float64
+	MiPerKWh       float64
 }
 
 // ChargeCostPayload is the "charge finished" notification: what the session
@@ -37,8 +39,10 @@ func ChargeCostPayload(c charges.Charge, cfg ledger.Config, gas GasCompare) (Pay
 		body += " Price is estimated."
 	}
 	// The gas price is per US gallon in dollars, so only dollar costs are compared.
-	if usd(cfg.Currency) && usd(c.Currency) && c.MilesAdded > 0 && gas.PricePerGallon > 0 && gas.MPG > 0 {
-		if saved := math.Round(c.MilesAdded/gas.MPG*gas.PricePerGallon - c.Cost); saved >= 1 {
+	// The miles are this session's energy at the truck's own efficiency: the stored range added is Rivian's running total for the whole
+	// plug-in, and is missing on home charging.
+	if miles := c.EnergyAddedKWh * gas.MiPerKWh; usd(cfg.Currency) && usd(c.Currency) && miles > 0 && gas.PricePerGallon > 0 && gas.MPG > 0 {
+		if saved := math.Round(miles/gas.MPG*gas.PricePerGallon - c.Cost); saved >= 1 {
 			body += fmt.Sprintf(" $%.0f less than gas for the same miles.", saved)
 		}
 	}

@@ -1727,7 +1727,7 @@ func runServer() {
 				if userStore == nil {
 					return nil
 				}
-				return func(_ context.Context, c charges.Charge) {
+				return func(hctx context.Context, c charges.Charge) {
 					// Skip rows the recorder considers no-ops (very
 					// short / zero-delta charges). The recorder's
 					// phantom guard already filters before the hook
@@ -1757,7 +1757,7 @@ func runServer() {
 							return
 						}
 					}
-					sendChargeCost(pushSvc, userStore, confirmClaims, settingsFactory.For(uid), uid, c)
+					sendChargeCost(hctx, pushSvc, userStore, confirmClaims, pgPool, settingsFactory, uid, c)
 				}
 			})
 			logger.Info("charge close hook: charging-done notifications enabled")

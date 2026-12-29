@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"time"
 
@@ -73,11 +74,17 @@ const chargeCostKind = "charge_cost"
 
 // sendChargeCost sends the "charge cost" notification when the Money tab has a cost for the session, once per charge across all copies of
 // the server (a claim that cannot be made sends nothing). No cost, or settings that cannot be read, sends nothing.
-func sendChargeCost(svc *push.Service, to *push.Store, claims engage.Store, st *settings.Store, uid uuid.UUID, c charges.Charge) {
+func sendChargeCost(hctx context.Context, svc *push.Service, to *push.Store, claims engage.Store, pool *sql.DB, sf *settings.Factory,
+	uid uuid.UUID, c charges.Charge) {
+	if pool == nil || sf == nil {
+		return
+	}
+	st := sf.For(uid)
 	if st == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	// hctx carries the monitor's fence token, so a copy that no longer owns the truck cannot claim.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(hctx), 10*time.Second)
 	defer cancel()
 	cfg, err := api.LedgerConfig(ctx, st)
 	if err != nil {
@@ -87,7 +94,12 @@ func sendChargeCost(svc *push.Service, to *push.Store, claims engage.Store, st *
 	if err != nil {
 		return
 	}
-	p, ok := push.ChargeCostPayload(c, cfg, push.GasCompare{PricePerGallon: cc.GasPricePerGallon, MPG: cc.ComparisonMPG})
+	gas := push.GasCompare{PricePerGallon: cc.GasPricePerGallon, MPG: cc.ComparisonMPG}
+	if _, priced := push.ChargeCostPayload(c, cfg, gas); !priced {
+		return
+	}
+	gas.MiPerKWh, _ = api.DrivingMiPerKWh(ctx, pool, sf, uid, c.VehicleID, time.Now())
+	p, ok := push.ChargeCostPayload(c, cfg, gas)
 	if !ok {
 		return
 	}
