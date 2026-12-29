@@ -2969,6 +2969,8 @@ export type PlannedWaypoint = {
   Source?: "origin" | "destination" | "via" | "planner" | "overnight";
   ViaIndex?: number;
   ViaEntityID?: string;
+  // The IANA zone at the stop; absent where the place names none and on a plan saved before it was sent.
+  Zone?: string;
 };
 
 export type AlongCharger = {

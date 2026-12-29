@@ -151,3 +151,10 @@ describe("a departure on the start's clock", () => {
     expect([link("America/Denver").get("checkin"), link("America/Denver").get("checkout")]).toEqual(["2026-10-23", "2026-10-24"]);
   });
 });
+
+describe("a stop whose zone is not known", () => {
+  it("has its time named, and so do the other times of the trip", () => {
+    const c = tripClocks({ depart: "America/Chicago", arrive: "America/Chicago" }, ARRIVE, ["America/Chicago", undefined]);
+    expect(c.at(undefined)(ARRIVE)).toMatch(/[A-Z]{2,4}T$|GMT/);
+  });
+});
