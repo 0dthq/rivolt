@@ -42,19 +42,6 @@ private final class FakeServer: PushServer, @unchecked Sendable {
         return try testResult.get()
     }
 
-    var activityTokens: [String] = []
-    var endedActivityTokens: [String] = []
-
-    func registerActivity(deviceToken: String, activityToken: String, vehicleID: String) async throws {
-        activityTokens.append(activityToken)
-    }
-
-    func endActivity(activityToken: String) async throws {
-        endedActivityTokens.append(activityToken)
-    }
-
-    func testLiveActivity() async throws {}
-
     var reminder = PlugReminderSetting(plugThresholdPct: 40, plugRemindAt: "20:00", timezoneStored: false)
     var reminderWrites: [PlugReminderBody] = []
 
@@ -218,8 +205,8 @@ final class NotificationManagerTests: XCTestCase {
         XCTAssertEqual(m.preferences?.onMilestones, true)
         XCTAssertEqual(server.changed.map { $0.key }, ["on_milestones"])
         server.failSwitch = true
-        await m.set(.anomaly, to: false)
-        XCTAssertEqual(m.preferences?.onAnomaly, true, "a refused switch goes back")
+        await m.set(.chargingDone, to: false)
+        XCTAssertEqual(m.preferences?.onChargingDone, true, "a refused switch goes back")
         XCTAssertNotNil(m.switchError)
     }
 
@@ -239,7 +226,7 @@ final class NotificationManagerTests: XCTestCase {
         await m.signedIn(server: server)
         await m.turnOn()
         await m.register(deviceToken: Data([0x02]))
-        await m.set(.anomaly, to: true)
+        await m.set(.chargingDone, to: true)
         XCTAssertEqual(server.reminderWrites, [], "an alert that needs no zone stores none")
         await m.set(.plugInReminder, to: true)
         let zoneOnly = PlugReminderBody(timezone: TimeZone.current.identifier)
@@ -331,19 +318,6 @@ final class NotificationManagerTests: XCTestCase {
         if case .failed = m.registration {} else { XCTFail("expected a failed state, got \(m.registration)") }
     }
 
-    func testTheLiveActivitySwitchIsOfferedOnlyWhenTheServerSendsLiveUpdates() async {
-        let system = FakeSystem()
-        let server = FakeServer()
-        let m = make(system)
-        await m.signedIn(server: server)
-        XCTAssertFalse(m.liveOffered)
-        server.live = true
-        await m.signedIn(server: server)
-        XCTAssertTrue(m.liveOffered)
-        await m.signedOut()
-        XCTAssertFalse(m.liveOffered)
-    }
-
     func testTheTokenIsHexAndTheEnvironmentIsKnown() {
         XCTAssertEqual(NotificationManager.hex(Data([0x00, 0x0f, 0xa0])), "000fa0")
         XCTAssertTrue(["sandbox", "production"].contains(NotificationManager.defaultEnvironment))
@@ -361,15 +335,12 @@ final class PushPreferencesTests: XCTestCase {
         let p = try decode(#"{"on_charging_done":false,"on_plug_in_reminder":true,"on_anomaly":true,"on_software_update":false,"on_milestones":true}"#)
         XCTAssertEqual(p.onChargingDone, false)
         XCTAssertEqual(p.onPlugInReminder, true)
-        XCTAssertEqual(p.onSoftwareUpdate, false)
         XCTAssertEqual(p.onMilestones, true)
     }
 
     func testAMissingKindKeepsItsDefault() throws {
         let p = try decode(#"{"on_charging_done":false}"#)
         XCTAssertEqual(p.onChargingDone, false)
-        XCTAssertTrue(p.onAnomaly)
-        XCTAssertTrue(p.onSoftwareUpdate)
         XCTAssertFalse(p.onPlugInReminder, "the plug-in reminder is opt-in")
         XCTAssertFalse(p.onMilestones, "milestones are opt-in")
     }

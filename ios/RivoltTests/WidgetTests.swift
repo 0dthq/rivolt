@@ -38,63 +38,64 @@ private final class StubProtocol: URLProtocol {
 }
 
 final class WidgetModelTests: XCTestCase {
-    private func fixtures() throws -> (NowSummary.Input, NowSnapshot) {
-        (NowSummary.Input(try Fixture.decode(VehicleState.self, "state")), try Fixture.decode(NowSnapshot.self, "now_v1"))
+    private let chicago = TimeZone(identifier: "America/Chicago")!
+
+    private func wire(unpriced: Int = 0, total: Double = 71, miles: Double = 812) throws -> LedgerWire {
+        try JSON.decoder().decode(LedgerWire.self, from: Data("""
+        {"currency":"USD","spend":{"total":\(total),"unpriced_sessions":\(unpriced)},"driving":{"miles":\(miles),"cost_per_mile":0.087},
+         "receipts":[
+          {"kind":"dcfc","place":"away","ended_at":"2026-12-03T10:00:00Z","kwh":40,"cost":19},
+          {"kind":"ac","place":"home","ended_at":"2026-12-20T10:00:00Z","kwh":44.5,"cost":5.34},
+          {"kind":"ac","place":"home","ended_at":"2026-12-10T10:00:00Z","kwh":100,"cost":46.66},
+          {"kind":"ac","place":"away","ended_at":"2026-12-22T10:00:00Z","kwh":9,"cost":null}
+         ]}
+        """.utf8))
     }
 
-    func testASnapshotHoldsOnlyTheShownFields() throws {
-        let (input, now) = try fixtures()
-        let s = try XCTUnwrap(WidgetSnapshot.make(input: input, now: now, clock: try XCTUnwrap(now.at).addingTimeInterval(60)))
-        XCTAssertEqual(s.stateLabel, "Charging")
-        XCTAssertTrue(s.isCharging)
-        XCTAssertEqual(s.chargeTargetPct, 80)
-        let json = String(decoding: try JSONEncoder().encode(s), as: UTF8.self).lowercased()
-        for forbidden in ["vin", "lat", "lon", "name", "location"] {
-            XCTAssertFalse(json.contains(forbidden), "the stored snapshot must not carry \(forbidden): \(json)")
-        }
+    private func make(_ w: LedgerWire, gas: Double = 4, mpg: Double = 20) -> WidgetSnapshot {
+        WidgetSnapshot.make(month: w, gasPrice: gas, mpg: mpg, start: .now, clock: .now)
     }
 
-    func testNoChargeLevelOrRangeMeansNothingToShow() {
-        XCTAssertNil(WidgetSnapshot.make(input: nil, now: nil, clock: .now))
+    func testTheMonthAndTheLastPricedCharge() throws {
+        let s = make(try wire())
+        XCTAssertEqual(s.spend, 71)
+        XCTAssertEqual(s.last, .init(cost: 5.34, kwh: 44.5, atHome: true, fast: false), "the newest charge that has a price")
+        XCTAssertEqual(s.homeSpend, 52, accuracy: 0.001)
+        XCTAssertEqual(s.fastSpend, 19)
+        XCTAssertEqual(s.gasSaved, 91)
+        let words = WidgetWords(s: s)
+        XCTAssertEqual(words.total, "$71")
+        XCTAssertEqual(words.gas, "$91 less than gas")
+        XCTAssertEqual(words.split, "Home $52 · Fast $19")
     }
 
-    func testFreshThenStaleAtTheStatesCadence() throws {
-        let (input, now) = try fixtures()
-        let at = try XCTUnwrap(now.at)
-        let s = try XCTUnwrap(WidgetSnapshot.make(input: input, now: now, clock: at))
-        XCTAssertEqual(s.freshness(at: at.addingTimeInterval(60)), .fresh)
-        XCTAssertEqual(s.freshness(at: at.addingTimeInterval(11 * 60)), .stale)
-        let stale = s.status(at: at.addingTimeInterval(3 * 3600))
-        XCTAssertTrue(stale.text.hasPrefix("Updated"), stale.text)
-        XCTAssertEqual(stale.tone, .stale)
-        XCTAssertEqual(stale.icon, "clock.badge.exclamationmark")
-        XCTAssertEqual(s.status(at: at.addingTimeInterval(60)).text, "Charging · 11.1 kW")
+    func testNoGasComparisonWhenItCannotBeSaid() throws {
+        XCTAssertNil(make(try wire(unpriced: 1)).gasSaved, "part of the month has no price")
+        XCTAssertNil(make(try wire(miles: 0)).gasSaved)
+        XCTAssertNil(make(try wire(), gas: 0).gasSaved, "the user hid the comparison")
+        XCTAssertNil(make(try wire(), mpg: 0).gasSaved)
+        XCTAssertNil(make(try wire(total: 162)).gasSaved, "gas would not have cost more")
+        XCTAssertNil(WidgetSnapshot.gasSaved(currency: "EUR", spend: 71, unpriced: false, miles: 812, gasPrice: 4, mpg: 20))
     }
 
-    func testTheTimelineFlipsToStaleOnTime() throws {
-        let (input, now) = try fixtures()
-        let at = try XCTUnwrap(now.at)
-        let s = try XCTUnwrap(WidgetSnapshot.make(input: input, now: now, clock: at))
-        let entries = WidgetTimelineBuilder.entries(.data(s), at: at.addingTimeInterval(60))
-        XCTAssertEqual(entries.count, 2)
-        XCTAssertGreaterThan(entries[1].date, at.addingTimeInterval(10 * 60))
-        XCTAssertTrue(s.isStale(at: entries[1].date))
-        // Already stale: one entry.
-        XCTAssertEqual(WidgetTimelineBuilder.entries(.data(s), at: at.addingTimeInterval(3 * 3600)).count, 1)
-        XCTAssertEqual(WidgetTimelineBuilder.entries(.signedOut, at: at).count, 1)
+    func testAnUnpricedMonthIsNotShownAsFree() throws {
+        XCTAssertEqual(WidgetWords(s: make(try wire(unpriced: 2, total: 0))).total, "No price")
     }
 
-    func testRefreshAsksForLessOftenWhenNothingIsHappening() throws {
-        let (input, now) = try fixtures()
-        let at = try XCTUnwrap(now.at)
-        let charging = try XCTUnwrap(WidgetSnapshot.make(input: input, now: now, clock: at))
-        XCTAssertEqual(WidgetTimelineBuilder.nextRefresh(.data(charging), at: at.addingTimeInterval(60)).timeIntervalSince(at.addingTimeInterval(60)), 15 * 60)
-        XCTAssertEqual(WidgetTimelineBuilder.nextRefresh(.data(charging), at: at.addingTimeInterval(3 * 3600)).timeIntervalSince(at.addingTimeInterval(3 * 3600)), 60 * 60)
-        var parked = charging
-        parked.isCharging = false
-        parked.stateLabel = "Parked"
-        XCTAssertEqual(WidgetTimelineBuilder.nextRefresh(.data(parked), at: at.addingTimeInterval(60)).timeIntervalSince(at.addingTimeInterval(60)), 30 * 60)
-        XCTAssertEqual(WidgetTimelineBuilder.nextRefresh(.signedOut, at: at).timeIntervalSince(at), 60 * 60)
+    func testOldFiguresSayWhenTheyWereRead() {
+        var s = WidgetSnapshot.sample
+        s.fetched = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertFalse(s.isStale(at: s.fetched.addingTimeInterval(3600)))
+        XCTAssertTrue(s.isStale(at: s.fetched.addingTimeInterval(25 * 3600)))
+        XCTAssertTrue(s.ageText(at: s.fetched.addingTimeInterval(48 * 3600)).hasPrefix("Updated"))
+        let entries = WidgetTimelineBuilder.entries(.data(s), at: s.fetched.addingTimeInterval(23 * 3600))
+        XCTAssertEqual(entries.count, 2, "one more entry when the figures turn old")
+        XCTAssertEqual(WidgetTimelineBuilder.entries(.signedOut, at: s.fetched).count, 1)
+    }
+
+    func testTheStoredSnapshotCarriesNoPlaceOrIdentity() throws {
+        let json = String(decoding: try JSONEncoder().encode(make(try wire())), as: UTF8.self).lowercased()
+        for forbidden in ["vin", "\"lat", "\"lon", "name", "location"] { XCTAssertFalse(json.contains(forbidden), "\(forbidden): \(json)") }
     }
 }
 
@@ -172,15 +173,22 @@ final class WidgetFetchTests: XCTestCase {
         StubProtocol.seen = []
     }
 
-    private func answer(state: Int = 200, now: Int = 200) throws {
-        let stateData = try Fixture.data("state")
-        let nowData = try Fixture.data("now_v1")
+    private static let month = Data(#"{"currency":"USD","spend":{"total":71},"driving":{"miles":812,"cost_per_mile":0.087},"receipts":[]}"#.utf8)
+    private static let charging = Data(#"{"gas_price_per_gallon":4,"comparison_mpg":20}"#.utf8)
+
+    private func answer(month: Int = 200, settings: Int = 200) {
         StubProtocol.handler = { req in
-            let path = req.url?.path ?? ""
-            if path.hasSuffix("/now") { return (now, nowData) }
-            if path.hasPrefix("/api/state/") { return (state, stateData) }
-            return nil
+            switch req.url?.path {
+            case "/api/ledger/monthly": return (month, Self.month)
+            case "/api/settings/charging": return (settings, Self.charging)
+            default: return nil
+            }
         }
+    }
+
+    private func load(_ s: WidgetStore? = nil) async -> WidgetFetch.Outcome {
+        await WidgetFetch.load(store: s ?? store(), tokens: FixedToken(value: "tok"), session: session(),
+                               clock: Date(timeIntervalSince1970: 1_798_761_600), timeZone: TimeZone(identifier: "America/Chicago")!)
     }
 
     func testIdsAndRequestsStayOnTheTokensOrigin() {
@@ -201,51 +209,52 @@ final class WidgetFetchTests: XCTestCase {
         XCTAssertTrue(StubProtocol.seen.isEmpty)
     }
 
-    func testNoServerSetMeansSignedOutEvenWithATokenForTheDefaultServer() async throws {
-        try answer()
+    func testNoServerSetMeansSignedOutEvenWithATokenForTheDefaultServer() async {
+        answer()
         let empty = WidgetStore(defaults: UserDefaults(suiteName: "rivolt.tests.widgetfetch.empty.\(UUID().uuidString)")!)
-        let outcome = await WidgetFetch.load(store: empty, tokens: FixedToken(value: "tok"), session: session())
+        let outcome = await load(empty)
         XCTAssertEqual(outcome, .signedOut)
         XCTAssertTrue(StubProtocol.seen.isEmpty, "nothing is requested without a server")
     }
 
-    func testReadsTheTwoEndpointsOnTheServerOnlyAndBuildsASnapshot() async throws {
-        try answer()
-        let outcome = await WidgetFetch.load(store: store(), tokens: FixedToken(value: "tok"), session: session(), clock: .now)
+    func testReadsTheMonthAndTheSettingsOnTheServerOnly() async throws {
+        answer()
+        let outcome = await load()
         guard case .snapshot(let s) = outcome else { return XCTFail("expected a snapshot, got \(outcome)") }
-        XCTAssertEqual(s.stateLabel, "Charging")
+        XCTAssertEqual(s.spend, 71)
+        XCTAssertEqual(s.gasSaved, 91)
         XCTAssertEqual(Set(StubProtocol.seen.compactMap { $0.url?.host }), ["rivolt.dev"])
-        XCTAssertEqual(Set(StubProtocol.seen.compactMap { $0.url?.path }), ["/api/state/veh-1", "/api/vehicles/veh-1/now"])
+        XCTAssertEqual(Set(StubProtocol.seen.compactMap { $0.url?.path }), ["/api/ledger/monthly", "/api/settings/charging"])
+        // 2027-01-01 00:00 UTC is still December in Chicago.
+        let query = StubProtocol.seen.first { $0.url?.path == "/api/ledger/monthly" }?.url?.query
+        XCTAssertEqual(query, "month=2026-12&tz=America/Chicago")
         XCTAssertTrue(StubProtocol.seen.allSatisfy { $0.httpMethod == "GET" && $0.value(forHTTPHeaderField: "Authorization") == "Bearer tok" })
-        let stored = String(decoding: try JSONEncoder().encode(s), as: UTF8.self).lowercased()
-        XCTAssertFalse(stored.contains("lat"), "a location in the answer is never kept")
     }
 
-    func testAnUnauthorizedForbiddenOrGoneTruckIsRevoked() async throws {
-        for code in [401, 403, 404] {
-            try answer(state: code)
-            let outcome = await WidgetFetch.load(store: store(), tokens: FixedToken(value: "tok"), session: session())
-            XCTAssertEqual(outcome, .revoked, "state \(code)")
-        }
+    func testAnUnauthorizedOrForbiddenSessionIsRevoked() async {
         for code in [401, 403] {
-            try answer(now: code)
-            let outcome = await WidgetFetch.load(store: store(), tokens: FixedToken(value: "tok"), session: session())
-            XCTAssertEqual(outcome, .revoked, "now \(code)")
+            answer(month: code)
+            let month = await load()
+            XCTAssertEqual(month, .revoked, "month \(code)")
+            answer(settings: code)
+            let settings = await load()
+            XCTAssertEqual(settings, .revoked, "settings \(code)")
         }
     }
 
-    func testAServerWithoutNowStillShowsTheStateAlone() async throws {
-        try answer(now: 404)
-        let outcome = await WidgetFetch.load(store: store(), tokens: FixedToken(value: "tok"), session: session())
-        guard case .snapshot = outcome else { return XCTFail("expected a snapshot, got \(outcome)") }
+    func testWithoutTheSettingsTheMonthStillShows() async {
+        answer(settings: 500)
+        let outcome = await load()
+        guard case .snapshot(let s) = outcome else { return XCTFail("expected a snapshot, got \(outcome)") }
+        XCTAssertNil(s.gasSaved)
     }
 
-    func testAServerErrorOrNoNetworkIsAFailureNotAnEmptyWidget() async throws {
-        try answer(state: 500)
-        let serverError = await WidgetFetch.load(store: store(), tokens: FixedToken(value: "tok"), session: session())
+    func testAServerErrorOrNoNetworkIsAFailureNotAnEmptyWidget() async {
+        answer(month: 500)
+        let serverError = await load()
         XCTAssertEqual(serverError, .failed)
         StubProtocol.handler = nil
-        let offline = await WidgetFetch.load(store: store(), tokens: FixedToken(value: "tok"), session: session())
+        let offline = await load()
         XCTAssertEqual(offline, .failed)
     }
 }

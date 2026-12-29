@@ -270,8 +270,6 @@ struct HomeView: View {
                     }
                 }
             }
-            // The Live Activity follows the switch: on while charging starts it, off ends it.
-            .onChange(of: state.notifications.preferences?.onChargingLive) { Task { await syncLiveActivity() } }
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     ThemeTopBar { AccountMenu(vehicleID: selected?.id, onRefresh: { Task { await load(force: true) } }, onSettingsClosed: { settingsClosed += 1 }) }
@@ -285,7 +283,7 @@ struct HomeView: View {
                 .followsAppearance()
             }
             .sheet(isPresented: $showNotifications) {
-                NotificationSettingsView(manager: state.notifications, liveActivitiesAllowed: state.liveActivity.allowedInSettings, live: state.liveActivity, vehicleID: selected?.id)
+                NotificationSettingsView(manager: state.notifications)
                     .followsAppearance()
             }
             .task {
@@ -466,7 +464,6 @@ struct HomeView: View {
         if vehicleState == nil && now == nil {
             loadError = "Couldn't load this truck's status."
         }
-        if !state.isDemo { await syncLiveActivity() }
         await extras.load(source: client, vehicleID: id)
     }
 
@@ -573,13 +570,5 @@ struct HomeView: View {
                 onOpen: { row in if row == .push { showNotifications = true } else { turningOn = row } },
                 onHide: { extras.hideThreeThings() })
         }
-    }
-
-    /// Starts, updates or ends the charging Live Activity from what was just loaded. Only with the
-    /// per-iPhone switch on (and notifications on for this phone).
-    private func syncLiveActivity() async {
-        let switchOn = state.notifications.isOn && state.notifications.liveOffered && state.notifications.preferences?.onChargingLive == true
-        let summary = NowSummary(state: vehicleState, now: now, clock: .now)
-        await state.liveActivity.sync(summary: summary, switchOn: switchOn, vehicleID: selected?.id, deviceToken: state.notifications.deviceToken)
     }
 }

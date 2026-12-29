@@ -1,8 +1,9 @@
 import Foundation
 
-/// The widget's reads: the same two GETs the app's Home makes, on Rivolt's own
-/// server only, with the token the app stored for that server. Read-only: no
-/// request sends anything to the truck, and nothing here talks to Rivian.
+/// The widget's reads: the month Money shows and the charging settings, on
+/// Rivolt's own server only, with the token the app stored for that server.
+/// Read-only: no request sends anything to the truck, and nothing here talks to
+/// Rivian.
 ///
 /// Nothing is logged, and a redirect is never followed (so the token cannot be
 /// sent to another host).
@@ -11,26 +12,16 @@ enum WidgetFetch {
         case snapshot(WidgetSnapshot)
         /// No token for this server.
         case signedOut
-        /// The server said 401, 403 or 404: the session or the truck is gone.
+        /// The server said 401 or 403: the session is gone.
         case revoked
         /// Anything else (offline, a server error, an unreadable answer).
         case failed
     }
 
-    /// Only the fields the widget uses. A location in the answer is not decoded.
-    private struct StateWire: Decodable {
-        let batteryLevelPct: Double
-        let distanceToEmpty: Double
-        let gear: String?
-        let powerState: String?
-        let chargerState: String?
-        let chargerPowerKw: Double?
-        let chargeTargetPct: Double?
-        let at: Date?
-    }
-
-    private struct VehicleID: Decodable {
-        let id: String
+    /// The two charging settings behind the gas comparison.
+    private struct GasWire: Decodable {
+        let gasPricePerGallon: Double?
+        let comparisonMpg: Double?
     }
 
     /// A vehicle id goes into a URL path, so only ASCII letters, digits, "-" and "_".
@@ -42,10 +33,12 @@ enum WidgetFetch {
 
     /// A GET to `path` (always under /api/) on `server`, with the bearer token. Nil for anything that
     /// would leave the token's own origin.
-    static func request(_ path: String, server: URL, token: String) -> URLRequest? {
+    static func request(_ path: String, query: [URLQueryItem] = [], server: URL, token: String) -> URLRequest? {
         guard path.hasPrefix("/api/"), !path.contains("//"), !path.contains("?"), !path.contains("#"),
-              let url = URL(string: path, relativeTo: server)?.absoluteURL,
-              url.scheme == "https", url.host?.lowercased() == server.host?.lowercased(), url.port == server.port else { return nil }
+              let base = URL(string: path, relativeTo: server)?.absoluteURL,
+              var parts = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return nil }
+        if !query.isEmpty { parts.queryItems = query }
+        guard let url = parts.url, url.scheme == "https", url.host?.lowercased() == server.host?.lowercased(), url.port == server.port else { return nil }
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         req.timeoutInterval = 15
@@ -63,7 +56,7 @@ enum WidgetFetch {
 
     private enum Reply {
         case ok(Data)
-        case gone(Int)
+        case gone
         case failed
     }
 
@@ -74,56 +67,50 @@ enum WidgetFetch {
         case 200: return .ok(data)
         // A 403 for the Terms gate is not a lost session: the widget keeps what it has until the Terms are accepted in the app.
         case 403 where String(data: data, encoding: .utf8)?.contains("terms_required") == true: return .failed
-        case 401, 403, 404: return .gone(http.statusCode)
+        case 401, 403: return .gone
         default: return .failed
         }
     }
 
     static func load(store: WidgetStore, tokens: TokenStore = KeychainTokenStore(), session: URLSession = WidgetFetch.makeSession(),
-                     clock: Date = .now) async -> Outcome {
+                     clock: Date = .now, timeZone: TimeZone = .current) async -> Outcome {
         // The app writes the server it is signed in to. Without one (not opened since signing in, or cleared on a
-        // switch or sign-out) the widget asks nothing: a token for another server must not show that account's truck.
+        // switch or sign-out) the widget asks nothing: a token for another server must not show that account's figures.
         guard let server = store.server else { return .signedOut }
         guard let token = (try? tokens.token(for: server)) ?? nil else { return .signedOut }
 
-        var vehicleID = store.vehicleID
-        if vehicleID == nil {
-            guard let req = request("/api/vehicles", server: server, token: token) else { return .failed }
-            switch await get(req, session: session) {
-            case .ok(let data):
-                guard let first = (try? JSON.decoder().decode([VehicleID].self, from: data))?.first, validID(first.id) else { return .failed }
-                vehicleID = first.id
-            case .gone: return .revoked
-            case .failed: return .failed
-            }
-        }
-        guard let id = vehicleID,
-              let stateReq = request("/api/state/\(id)", server: server, token: token),
-              let nowReq = request("/api/vehicles/\(id)/now", server: server, token: token) else { return .failed }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let parts = calendar.dateComponents([.year, .month], from: clock)
+        guard let year = parts.year, let number = parts.month,
+              // Noon on the 1st, so the month's name is the same in any time zone the widget is drawn in.
+              let start = calendar.date(from: DateComponents(year: year, month: number, day: 1, hour: 12)),
+              let monthReq = request("/api/ledger/monthly", query: [URLQueryItem(name: "month", value: String(format: "%04d-%02d", year, number)),
+                                                                    URLQueryItem(name: "tz", value: timeZone.identifier)],
+                                     server: server, token: token),
+              let settingsReq = request("/api/settings/charging", server: server, token: token) else { return .failed }
 
-        async let stateReply = get(stateReq, session: session)
-        async let nowReply = get(nowReq, session: session)
-        let (st, nw) = await (stateReply, nowReply)
+        async let monthReply = get(monthReq, session: session)
+        async let settingsReply = get(settingsReq, session: session)
+        let (m, c) = await (monthReply, settingsReply)
 
-        var input: NowSummary.Input?
-        switch st {
+        let month: LedgerWire
+        switch m {
         case .gone: return .revoked
         case .failed: return .failed
         case .ok(let data):
-            guard let wire = try? JSON.decoder().decode(StateWire.self, from: data) else { return .failed }
-            input = NowSummary.Input(socPct: wire.batteryLevelPct, rangeKm: wire.distanceToEmpty, chargeTargetPct: wire.chargeTargetPct,
-                                     gear: wire.gear, powerState: wire.powerState, chargerState: wire.chargerState,
-                                     chargerPowerKw: wire.chargerPowerKw, at: wire.at)
+            guard let wire = try? JSON.decoder().decode(LedgerWire.self, from: data) else { return .failed }
+            month = wire
         }
-        var now: NowSnapshot?
-        switch nw {
-        // 401 and 403 mean the session is gone; a 404 on /now alone is a server that predates it, so /state is used.
-        case .gone(let code) where code != 404: return .revoked
-        case .ok(let data): now = try? JSON.decoder().decode(NowSnapshot.self, from: data)
-        default: now = nil
+        // Without the settings the month is still shown, with no gas comparison.
+        var gas: GasWire?
+        switch c {
+        case .gone: return .revoked
+        case .ok(let data): gas = try? JSON.decoder().decode(GasWire.self, from: data)
+        case .failed: gas = nil
         }
-        guard let snapshot = WidgetSnapshot.make(input: input, now: now, clock: clock) else { return .failed }
-        return .snapshot(snapshot)
+        return .snapshot(WidgetSnapshot.make(month: month, gasPrice: gas?.gasPricePerGallon ?? 0, mpg: gas?.comparisonMpg ?? 0,
+                                             start: start, clock: clock))
     }
 
     static func makeSession() -> URLSession {

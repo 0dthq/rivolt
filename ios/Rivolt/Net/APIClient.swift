@@ -261,32 +261,6 @@ actor APIClient {
         return r.sent
     }
 
-    private struct ActivityRegisterBody: Encodable {
-        let token: String
-        let activityToken: String
-        let vehicleId: String
-    }
-
-    private struct ActivityEndBody: Encodable {
-        let activityToken: String
-    }
-
-    /// Tells the server this charging Live Activity's push token (the app started it; v1 has no push-to-start).
-    /// `deviceToken` is this iPhone's APNs token, `activityToken` ActivityKit's per-activity token (hex).
-    func registerActivity(deviceToken: String, activityToken: String, vehicleID: String) async throws {
-        let _: Empty = try await request("POST", "/api/push/apns/activity", body: ActivityRegisterBody(token: deviceToken, activityToken: activityToken, vehicleId: vehicleID))
-    }
-
-    /// Asks the server to send fixed test figures (50%, 7.2 kW, 60 min), then an end, to this person's running
-    /// Live Activities. 404: Live Activities are off on the server or nothing is registered; 409/429 as usual.
-    func testLiveActivity() async throws {
-        let _: Empty = try await request("POST", "/api/push/apns/activity/test")
-    }
-
-    func endActivity(activityToken: String) async throws {
-        let _: Empty = try await request("POST", "/api/push/apns/activity/end", body: ActivityEndBody(activityToken: activityToken))
-    }
-
     func unregisterApns(token: String) async throws {
         let _: Empty = try await request("POST", "/api/push/apns/unregister", body: ApnsTokenBody(token: token))
     }

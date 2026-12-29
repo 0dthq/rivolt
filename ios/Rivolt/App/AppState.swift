@@ -102,8 +102,6 @@ final class AppState {
     let tokens: TokenStore
     /// Notifications on this iPhone (the Apple token, permission, the switches).
     let notifications: NotificationManager
-    /// The charging Live Activity (started by the app while charging, with the person's switch on).
-    let liveActivity: LiveActivityManager
     /// The Activity map's drives and charges (coordinates, in memory only): dropped on sign-out and on another server.
     let activityMap = ActivityMapModel()
     /// Activity → Efficiency's figures (aggregates, in memory only): dropped with the Activity map.
@@ -132,7 +130,7 @@ final class AppState {
     /// The scaffold's old key (a hard-coded self-hosted host); dropped.
     private static let legacyServerDefaultsKey = "rivolt.api_base_url"
 
-    init(tokens: TokenStore = KeychainTokenStore(), defaults: UserDefaults = .standard, notifications: NotificationManager? = nil, liveActivity: LiveActivityManager? = nil,
+    init(tokens: TokenStore = KeychainTokenStore(), defaults: UserDefaults = .standard, notifications: NotificationManager? = nil,
          session: URLSession? = nil) {
         defaults.removeObject(forKey: Self.legacyServerDefaultsKey)
         #if DEBUG && QA_SIGNIN
@@ -147,7 +145,6 @@ final class AppState {
             .map { Period($0, now: .now, calendar: .current) } ?? Period(containing: .now, calendar: .current)
         self.tokens = tokens
         self.notifications = notifications ?? NotificationManager.shared
-        self.liveActivity = liveActivity ?? LiveActivityManager.shared
         self.session = session
         let signedIn = APIClient(baseURL: server, tokens: tokens, session: session)
         self.client = signedIn
@@ -327,7 +324,7 @@ final class AppState {
                 await refreshUnits(known: me.units)
                 Task { await refreshDesignPreview() }
                 await notifications.signedIn(server: client)
-                liveActivity.attach(server: client)
+                
                 await startStoreUpdates()
                 await promoted.resume()
                 return
@@ -470,7 +467,7 @@ final class AppState {
         _ = try? await readMe()
         WidgetCenter.shared.reloadAllTimelines()
         await notifications.signedIn(server: client)
-        liveActivity.attach(server: client)
+        
         await startStoreUpdates()
         await promoted.resume()
     }
@@ -525,8 +522,6 @@ final class AppState {
     /// and the widgets' and map's data all go, and the sign-in screen is shown with `notice`.
     private func forgetSession(notice: String) async {
         stopStoreUpdates()
-        await liveActivity.stop()
-        liveActivity.attach(server: nil)
         try? tokens.deleteToken(for: serverURL)
         WidgetStore().clear()
         DisplayUnits.reset()
@@ -676,8 +671,6 @@ final class AppState {
         // Best effort on the server; locally the token always goes, so the UI
         // reflects the user's intent even offline.
         // The phone is forgotten for notifications first, while the token still works.
-        await liveActivity.stop()
-        liveActivity.attach(server: nil)
         await notifications.signedOut()
         try? await client.logout()
         awaitingDeletion = nil

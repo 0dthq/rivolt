@@ -83,7 +83,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.rivolt.app
         PRODUCT_NAME: Rivolt
         INFOPLIST_KEY_CFBundleDisplayName: Rivolt
-        # The app starts the charging Live Activity.
+        # Only so that a charging card an earlier version started can be ended.
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
         # iPhone only. Without this the app is iPhone+iPad and App Store
         # validation demands iPad icons and iPad multitasking orientations
@@ -142,8 +142,8 @@ targets:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
 
-  # Home-screen and lock-screen widgets (charge and range). Read-only: they fetch the
-  # same two reads the app's Home does, with the token from the shared Keychain
+  # Home-screen and lock-screen widgets (charging cost). Read-only: they fetch the
+  # same figures the Money tab does, with the token from the shared Keychain
   # group, and keep the last snapshot in the App Group. The views, the model and the
   # fetch are shared with the app (so CI can render and test them).
   RivoltWidgets:
@@ -155,21 +155,10 @@ targets:
       # The Theme layer (web new look) and its fonts, so the widgets look like the app.
       - path: Rivolt/Theme/Theme.swift
       - path: Rivolt/Theme/ThemeTokens.swift
-      - path: Rivolt/Views/ThemeGauge.swift
       - path: Rivolt/Resources/Fonts
         buildPhase: resources
-      - path: Rivolt/Views/NowModel.swift
-      - path: Rivolt/Views/NowComfort.swift
-      - path: Rivolt/Views/OtaStep.swift
-      - path: Rivolt/Views/OtaStep+Vehicle.swift
-      - path: Rivolt/Views/NowInk.swift
-      # The charge time left (the truck's own figure, else ours), which NowModel reads.
-      - path: Rivolt/Views/ChargeETA.swift
-      # The one rounding rule for every figure (the web's), in the widgets and the Live Activity too.
+      # The one rounding rule for every figure (the web's), in the widgets too.
       - path: Rivolt/Views/NumberText.swift
-      - path: Rivolt/LiveActivity/ChargingActivity.swift
-      - path: Rivolt/LiveActivity/ChargingActivityViews.swift
-      - path: Rivolt/Net/Models.swift
       - path: Rivolt/Net/AccountUnits.swift
       # The units the widgets show are the account's, read from the App Group.
       - path: Rivolt/Net/DisplayUnits.swift
