@@ -235,6 +235,9 @@ func handleRivianStatus(reg rivian.AccountRegistry, store *secrets.Store, sqlDB 
 				NeedsReauth:       st.NeedsReauth,
 				NeedsReauthReason: st.Reason,
 			}
+			if dto.Authenticated {
+				dto.Email = accountEmailsFrom(r.Context()).of(r.Context(), uid, st.SessionVersion)
+			}
 			if !dto.Authenticated && store != nil {
 				// The password leg may have run on a pod that kept nothing; the OTP challenge it stored is not a session token.
 				_, dto.MFAPending = secrets.LoadPendingMFA(r.Context(), store, uid)

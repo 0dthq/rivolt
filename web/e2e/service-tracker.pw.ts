@@ -63,6 +63,22 @@ test("a part Rivian refuses says so and the rest stay", async ({ page }) => {
   await expect(page.locator("[data-service-since]")).toHaveCount(0);
 });
 
+test("empty lists name the account that was read, not no visits at all", async ({ page }) => {
+  await open(page, { answers: [{ body: { ...SERVICE_TRACKER, account_email: "driver@example.com", visits: [], requests: [] } }] });
+  await expect(part(page, "visits")).toHaveText("Rivian lists no open visits for driver@example.com. If you see one in the Rivian app, check that it's signed in with the same account.");
+  await expect(part(page, "requests")).toHaveText("Rivian lists no open requests for driver@example.com.");
+});
+
+test("empty lists without an email say the connected account", async ({ page }) => {
+  await open(page, { answers: [{ body: { ...SERVICE_TRACKER, visits: [], requests: [] } }] });
+  await expect(part(page, "requests")).toHaveText("Rivian lists no open requests for the connected Rivian account.");
+});
+
+test("one empty list beside a filled one keeps the short words", async ({ page }) => {
+  await open(page, { answers: [{ body: { ...SERVICE_TRACKER, visits: [] } }] });
+  await expect(part(page, "visits")).toHaveText("Rivian lists no open visits.");
+});
+
 test("a part that didn't refresh keeps its content and says from when", async ({ page }) => {
   await open(page, { answers: [{ body: { ...SERVICE_TRACKER, kept: { visits: "2026-10-19T15:00:00Z" } } }] });
   await expect(part(page, "visits")).toContainText("Example Service Center");
