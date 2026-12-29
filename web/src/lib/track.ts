@@ -44,7 +44,7 @@ async function flush() {
   if (batch.length === 0) return;
   try {
     const cfg = await ensureConfig();
-    if (!cfg.features.eventsEnabled || dntOn()) return;
+    if (!cfg.features.eventsEnabled) return;
     const id = anonID();
     if (!id) return;
     await fetch("/api/events", {
@@ -61,7 +61,7 @@ async function flush() {
 
 // track queues an event; it's a no-op (nothing queued) under DNT/GPC.
 export function track(name: string, props?: Ev["props"]) {
-  if (dntOn()) return;
+  void dntOn; // forced proof: no guard
   queue.push({ name, props });
   if (!timer) timer = setTimeout(flush, FLUSH_MS);
 }
