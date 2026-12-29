@@ -2,6 +2,7 @@
 import type { Map as MLMap } from "maplibre-gl";
 import { tilesRadar } from "../lib/config";
 import { firstLabelLayer } from "./route";
+import { quietly } from "./quietly";
 
 const SOURCE = "rivolt-radar";
 const LAYER = "rivolt-radar-layer";
@@ -55,24 +56,24 @@ export function showRadar(map: MLMap, frameUnix: number): void {
   const t = tilesRadar();
   if (!t.url) return;
   const tiles = [radarTiles(location.origin, frameUnix)];
-  const src = map.getSource(SOURCE) as (unknown & { setTiles?: (t: string[]) => void }) | undefined;
-  if (src?.setTiles) {
-    src.setTiles(tiles);
-    return;
-  }
-  if (src) {
-    if (map.getLayer(LAYER)) map.removeLayer(LAYER);
-    map.removeSource(SOURCE);
-  }
-  map.addSource(SOURCE, { type: "raster", tiles, tileSize: 256, minzoom: t.minZoom, maxzoom: t.maxZoom, attribution: "Radar: NOAA/NWS" });
-  map.addLayer({ id: LAYER, type: "raster", source: SOURCE, paint: { "raster-opacity": RADAR_OPACITY, "raster-fade-duration": 0 } }, radarBeforeId(map));
+  // Source and layer each on their own: adding twice is harmless, and one that is there already does not stop the other.
+  quietly(() => {
+    const src = map.getSource(SOURCE) as (unknown & { setTiles?: (t: string[]) => void }) | undefined;
+    if (src) src.setTiles?.(tiles);
+    else map.addSource(SOURCE, { type: "raster", tiles, tileSize: 256, minzoom: t.minZoom, maxzoom: t.maxZoom, attribution: "Radar: NOAA/NWS" });
+  });
+  quietly(() => {
+    if (!map.getLayer(LAYER)) map.addLayer({ id: LAYER, type: "raster", source: SOURCE, paint: { "raster-opacity": RADAR_OPACITY, "raster-fade-duration": 0 } }, radarBeforeId(map));
+  });
 }
 
 // hideRadar removes the layer and its source.
 export function hideRadar(map: MLMap): void {
-  if (!map.getStyle()) return;
-  if (map.getLayer(LAYER)) map.removeLayer(LAYER);
-  if (map.getSource(SOURCE)) map.removeSource(SOURCE);
+  quietly(() => {
+    if (!map.getStyle()) return;
+    if (map.getLayer(LAYER)) map.removeLayer(LAYER);
+    if (map.getSource(SOURCE)) map.removeSource(SOURCE);
+  });
 }
 
 // radarTime is the time of the picture ("6:42 PM") in the viewer's local time.

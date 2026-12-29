@@ -931,8 +931,7 @@ export function TripRouteMap({
       updatePillsRef.current = updatePills;
       map.on("style.load", () => {
         styleReadyRef.current = true;
-        cardOn = false; // setStyle keeps controls only on the same map; the card goes back
-        draw();
+        draw(); // the card is a control, not part of the style: it is still there, and draw() recolours it
         // The charger overlay goes back too.
         addChargerLayer(map);
         forecastRedrawRef.current?.(); // and the forecast layer
@@ -1133,6 +1132,8 @@ export function TripRouteMap({
       cleanups.push(() => {
         popupRef.current?.remove();
         popupRef.current = null;
+        // Nothing may draw on a map that is gone: an effect that runs before the next map is ready still holds this one.
+        styleReadyRef.current = false;
         map.remove();
         mapRef.current = null;
         setMapReady(null);
