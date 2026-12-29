@@ -71,3 +71,32 @@ for (const cut of [false, true]) test(`@webkit phone: the map ends just under th
   expect(await gap()).toBeLessThanOrEqual(10);
   await ctx.close();
 });
+
+// The page keeps putting itself right for 3 s after a plan arrives. A tap on the iPhone's clock scrolls to the top without a touch, wheel or key for
+// the page, and so does a dragged scrollbar: the page took that for its own scroll still on the way and jumped back to the map.
+for (const behavior of ["instant", "smooth"] as const) test(`@webkit phone: scrolled back to the top right after planning, the page stays there · ${behavior}`, async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark", reducedMotion: "no-preference" });
+  const page = await ctx.newPage();
+  await stubApi(page, { demo: true, signedIn: false });
+  await page.goto("/demo/trips/plan");
+  // In the page, so it happens as soon as the page rests on the map, inside the 3 s.
+  await page.evaluate((behavior) => {
+    const w = window as unknown as { wentBack?: boolean };
+    let last = 0;
+    let same = 0;
+    const look = () => {
+      const y = window.scrollY;
+      same = y > 0 && y === last ? same + 1 : 0;
+      last = y;
+      if (same < 5) return void requestAnimationFrame(look);
+      window.scrollTo({ top: 0, behavior });
+      w.wentBack = true;
+    };
+    look();
+  }, behavior);
+  await page.getByTestId("demo-presets").getByRole("button", { name: /LA to Las Vegas/ }).click();
+  await page.waitForFunction(() => (window as unknown as { wentBack?: boolean }).wentBack && window.scrollY === 0);
+  await page.waitForTimeout(3000); // the whole time in which the page may move itself
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await ctx.close();
+});

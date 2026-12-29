@@ -81,10 +81,27 @@ export default function TripPlanPage() {
     let deadline = 0;
     let aim = 0;
     let from = 0;
+    let seen = 0; // the last scroll position on the way, and how far the map was from it
+    let gap = 0;
     let ro: ResizeObserver | null = null;
+    // Turned back: farther from the aim and from the map than before. A tap on the iPhone's clock (to the top) or a dragged scrollbar does that and
+    // sends the page no touch, wheel or key. The browser's own move when the layout changes keeps the distance to the map, or ends at the page's end.
+    const turnedBack = () => {
+      const y = window.scrollY;
+      const top = target();
+      if (top === null) return false;
+      const off = Math.abs(y - aim) - Math.abs(seen - aim);
+      const grew = Math.abs(y - top) - gap;
+      if (off > 0 && grew > 0) return off > 2 && grew > 2 && y < document.documentElement.scrollHeight - window.innerHeight - 2;
+      seen = y;
+      gap = Math.abs(y - top);
+      return false;
+    };
     const reaim = () => {
+      if (turnedBack()) return stop();
       window.clearTimeout(idle);
       idle = window.setTimeout(() => {
+        if (turnedBack()) return stop();
         const y = window.scrollY;
         // Outside the way from where the scroll started to its aim: the page was scrolled elsewhere; leave it be.
         if (y < Math.min(from, aim) - 2 || y > Math.max(from, aim) + 2) return stop();
@@ -103,7 +120,7 @@ export default function TripPlanPage() {
       window.removeEventListener("scroll", reaim);
       for (const t of inputs) window.removeEventListener(t, stop);
     };
-    // A touch, wheel or key is the person taking over.
+    // A touch, wheel or key is the person taking over; so is a turn back (above).
     const inputs = ["touchstart", "wheel", "keydown"] as const;
     const r1 = requestAnimationFrame(() => {
       r2 = requestAnimationFrame(() => {
@@ -111,8 +128,9 @@ export default function TripPlanPage() {
         if (!el) return;
         if (wide && el.getBoundingClientRect().top < window.innerHeight * 0.7) return;
         const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        from = window.scrollY;
+        from = seen = window.scrollY;
         aim = target() ?? 0;
+        gap = Math.abs(aim - from);
         window.scrollTo({ top: aim, behavior: reduce ? "auto" : "smooth" });
         window.addEventListener("scroll", reaim, { passive: true });
         for (const t of inputs) window.addEventListener(t, stop, { passive: true });
