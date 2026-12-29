@@ -70,7 +70,7 @@ describe("MultidayResult", () => {
       expect(document.querySelector("[data-overnight-row]")!.textContent!.replace(/\s/g, " ")).toContain("Arrive about 6:40 PM PDT at 20%");
       expect(flat()).toContain("Depart 11:30 PM PDT at 80%");
       expect(flat()).toContain("arrive about 1:00 PM PDT at 20%");
-      expect(screen.getAllByText("Tuesday, Oct 20")).toHaveLength(2);
+      expect(screen.getAllByText("Tue, Oct 20")).toHaveLength(2);
       unmount();
       render(<MultidayResult response={{ ...base, days: days.map((d) => ({ ...d, end_tz: "America/Chicago" })) }} originLabel="A" destLabel="B" />);
       expect(flat()).toContain("arrive about 8:40 PM at 20%");
@@ -113,6 +113,18 @@ describe("MultidayResult", () => {
     const base = resp({});
     render(<MultidayResult response={{ ...base, days: [{ ...base.days[0], plan: { Routes: [route] }, weather_adjustment }] } as never} originLabel="A" destLabel="B" />);
     expect(document.querySelector("[data-low-point]")!.textContent).toContain("You'd reach Elm Road with only 2%");
+  });
+
+  it("shows one arrival figure for a day saved with two", () => {
+    const route = { Waypoints: [{ WaypointType: "origin" }, { Name: "Des Moines", WaypointType: "destination", ArrivalSoC: 12 }], ArrivalSoC: 12, DestinationReached: true };
+    const weather_adjustment = { adjusted_arrival_soc: [0], final_arrival_soc: 0, target_arrival_soc: 5, legs: [{ multiplier: 1.3 }] };
+    const base = resp({});
+    const old = { ...(base.days[0] as object), arrival_soc: 12, plan: { Routes: [route] }, weather_adjustment };
+    render(<MultidayResult response={{ ...base, days: [old] } as never} originLabel="A" destLabel="B" />);
+    const card = document.querySelector("[data-day-card]")!.textContent!;
+    expect(card).toContain("at 0%");
+    expect(card).toContain("arrive with about 0%");
+    expect(card).not.toMatch(/(at|about) 12%/);
   });
 
   it("says an overnight charge can't be confirmed, with the nearest fast charger as a backup", () => {

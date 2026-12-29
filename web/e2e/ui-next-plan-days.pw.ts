@@ -81,7 +81,7 @@ test("3-day plan in km: no miles on the plan's distances", async ({ browser }) =
   await expect(total).toContainText("1900 km");
   await expect(total).not.toContainText(" mi");
   const header = page.locator("[data-day-card]").first();
-  await expect(header).toContainText(/\d+ km · [\d.]+ h driving/);
+  await expect(header).toContainText(/\d+ km · \d+h( \d+m)? driving/);
   await expect(header).not.toContainText(/\d mi\b/);
   await ctx.close();
 });

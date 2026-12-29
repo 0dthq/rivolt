@@ -136,7 +136,7 @@ for (const theme of ["dark", "light"] as const) {
     });
 
     await test.step("starting charge: with no truck there is no live value, so the slider is the only way", async () => {
-      const soc = page.getByRole("slider", { name: "Starting SoC" });
+      const soc = page.getByRole("slider", { name: "Charge at start" });
       await expect(soc).toHaveAttribute("aria-valuetext", "not set");
       // Unset reads as unset: the thumb rests at the bottom, not at a value (80) that was never chosen, and any move from there sets the charge.
       await expect(soc).toHaveValue("5");

@@ -37,7 +37,7 @@ for (const theme of ["dark", "light"] as const) {
     await expect.poll(async () => (await sheet.boundingBox())?.y ?? 0).toBeGreaterThan(700);
 
     // Nothing of the form is under the sheet: the departure row, the starting charge and Plan trip each have the form at their centre.
-    const targets = [page.locator("[data-plan-when-inner]"), page.getByRole("slider", { name: "Starting SoC" }), page.getByRole("button", { name: /Update plan|Plan trip/ })];
+    const targets = [page.locator("[data-plan-when-inner]"), page.getByRole("slider", { name: "Charge at start" }), page.getByRole("button", { name: /Update plan|Plan trip/ })];
     for (const [i, el] of targets.entries()) {
       await el.scrollIntoViewIfNeeded();
       const hit = await el.evaluate((node) => {

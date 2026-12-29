@@ -28,10 +28,9 @@ for (const theme of ["dark", "light"] as const) {
       const to = page.locator("[data-plan-field][data-heading='To']");
       await expect(from.getByRole("button", { name: /Home/ })).toBeVisible();
       await from.getByRole("button", { name: /Home/ }).click();
-      // The saved place keeps the person's own name; the other end no longer offers Home while the trip starts there.
+      // The saved place keeps the person's own name; Home stays on offer as the destination, also while the trip starts there.
       await expect(to.getByRole("button", { name: "CB" })).toBeVisible();
-      if (key) await expect(to.getByRole("button", { name: /Home/ })).toHaveCount(0);
-      else await expect(to.getByRole("button", { name: /Home/ })).toBeVisible();
+      await expect(to.getByRole("button", { name: /Home/ })).toBeVisible();
       const when = page.locator("[data-plan-when-inner]");
       const text = await when.innerText();
       if (key) {

@@ -3,8 +3,9 @@ import "../styles/next-plan.css";
 import { useEffect, useRef, type CSSProperties } from "react";
 import { chargerKindOfKw, chargerLabel } from "../lib/chargerLabels";
 import type { TripCostStop, TripRoute } from "../lib/api";
-import { formatWaypointTime } from "./format";
+import { formatDuration, formatWaypointTime } from "./format";
 import type { Clock } from "./zones";
+import type { StopTime } from "./stopTimes";
 import { revealStop } from "./reveal";
 import { Unit } from "./Unit";
 import { StopPriceNote } from "./StopPrice";
@@ -20,6 +21,18 @@ import { longerNote, raisedLine } from "./corrected";
 // map) to show the charger, network, SoC in and out, charge time, energy, power
 // and cost. The parent renders these inside <ol data-plan-timeline>.
 type Waypoint = TripRoute["Waypoints"][number];
+
+// "11:10 PM → 11:35 PM" at a stop: the words are for a screen reader, which would otherwise hear two times and an arrow.
+function Stay({ arrive, leave }: { arrive: string; leave: string }) {
+  if (!arrive && !leave) return null;
+  return (
+    <span data-stay-times className="min-[200px]:whitespace-nowrap">
+      {arrive && <><span className="sr-only">arrive </span>{arrive}</>}
+      {arrive && leave && <span aria-hidden="true"> → </span>}
+      {leave && <><span className="sr-only">{arrive ? ", leave " : "leave "}</span>{leave}</>}
+    </span>
+  );
+}
 
 export function StopCard({
   kind,
@@ -42,6 +55,7 @@ export function StopCard({
   correctedArrival,
   nodeColor,
   later,
+  time,
 }: {
   kind: "start" | "stop" | "via" | "end";
   name: string;
@@ -71,16 +85,23 @@ export function StopCard({
   later?: boolean;
   // plan_v2: the colour of this row's dot, for a trip's start and end (the map's pin colours).
   nodeColor?: string;
+  // The row's times, drive and clock change (stopTimes.ts); without it the times are written on `clock`.
+  time?: StopTime;
 }) {
   const { distanceUnit } = usePreferences();
   const reserve = useReservePct();
   const money = (v: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: currency || "USD" }).format(v);
   const orLater = (t: string) => (t && later ? `${t} or later` : t);
-  const arr = orLater(formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, true, clock));
-  const dep = formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, true, clock);
+  const arr = orLater(time ? time.arrive : formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, true, clock));
+  const plainArr = time ? time.arrive : formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, true, clock);
+  const plainDep = time ? time.leave : formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, true, clock);
+  const dep = orLater(plainDep);
+  // "1:00 PM → 1:25 PM or later" says it once, for both.
+  const stayArr = plainDep ? plainArr : arr;
   // The truck does not get here on the corrected charge: no figures, times or price.
   const unreached = !!w.NotReached;
-  const leg = showLeg && prev ? (w.DistanceFromOriginMeters ?? 0) - (prev.DistanceFromOriginMeters ?? 0) : 0;
+  // From the row above, as the drive time is: a place the list leaves out is inside both.
+  const leg = !showLeg || !prev ? 0 : time ? time.driveM : (w.DistanceFromOriginMeters ?? 0) - (prev.DistanceFromOriginMeters ?? 0);
   const adapter = w.AdapterRequired && /\bTesla\b|\[Tesla\]/i.test(w.Name);
   const costText = stopCost ? (stopCostText(stopCost, money) ?? "—") : null;
   const inSoc = Math.max(0, Math.min(100, w.ArrivalSoC));
@@ -99,6 +120,9 @@ export function StopCard({
     if (detail && cardRef.current && titleRef.current) revealStop(cardRef.current, titleRef.current);
   }, [detail]);
   return (
+    <>
+    {time?.date && <li data-list-note data-new-day className="pt-sub px-3 py-1 text-neutral-400">{time.date}</li>}
+    {time?.change && <li data-list-note data-zone-change className="pt-sub px-3 py-1 text-neutral-400">{time.change}</li>}
     <li ref={cardRef} data-kind={kind} style={nodeColor ? ({ "--node": nodeColor } as CSSProperties) : undefined} data-selected={selected ? "true" : undefined} data-ring={ring ? "" : undefined} onPointerEnter={ring ? (e) => { if (e.pointerType === "mouse") onHover?.(true); } : undefined} onPointerLeave={ring ? (e) => { if (e.pointerType === "mouse") onHover?.(false); } : undefined}>
       {ring && (
         <span data-charge-ring-rail aria-hidden="true">
@@ -127,7 +151,12 @@ export function StopCard({
               <span className="ml-2 rounded-sm bg-neutral-800 px-1.5 py-0.5 text-[11px] font-normal uppercase tracking-wide text-neutral-300">adapter</span>
             )}
           </span>
-          {leg > 0 && <span className="pt-sub shrink-0 text-neutral-400">+{distanceIn(leg, distanceUnit).toFixed(0)}<Unit>{distanceUnit}</Unit></span>}
+          {(leg > 0 || (time && time.driveSec > 0 && !unreached)) && (
+            <span data-leg-drive className="pt-sub shrink-0 whitespace-nowrap text-neutral-400">
+              {time && time.driveSec > 0 && !unreached && <span className="max-[200px]:hidden">{formatDuration(time.driveSec).replace(/ 0m$/, "")}{leg > 0 && " · "}</span>}
+              {leg > 0 && <>{distanceIn(leg, distanceUnit).toFixed(0)} <Unit>{distanceUnit}</Unit></>}
+            </span>
+          )}
         </span>
         <span className="pt-sub mt-0.5 flex flex-wrap items-baseline gap-x-3 text-neutral-400">
           {kind === "start" && (
@@ -140,10 +169,12 @@ export function StopCard({
             <>
               {raised ? <span data-charge-raised className="basis-full text-amber-300">{raised}</span>
                 : w.ChargeLonger && <span data-charge-to className="text-neutral-200">Charge to {w.DepartureSoC.toFixed(0)}<Unit>%</Unit></span>}
-              {arr && <span>{arr}</span>}
-              <span className="text-neutral-200">
-                {Math.round(w.ChargeDurationSec / 60)}<Unit>min</Unit>
-                {raised ? " or more" : w.ChargeLonger && <span className="text-amber-300">, {longerNote(w.ChargeLonger)}</span>}
+              <span>
+                <Stay arrive={stayArr} leave={dep} />
+                <span className="text-neutral-200">
+                  {(arr || dep) && " · "}{Math.round(w.ChargeDurationSec / 60)} <Unit>min</Unit>
+                  {raised ? " or more" : w.ChargeLonger && <span className="text-amber-300">, {longerNote(w.ChargeLonger)}</span>}
+                </span>
               </span>
               {costText != null && <span className="text-neutral-200">{costText}{w.ChargeLonger && costText !== "—" ? " or more" : ""}</span>}
             </>
@@ -152,7 +183,8 @@ export function StopCard({
           {kind === "via" && !unreached && (
             <>
               <span className="rounded-sm bg-neutral-800 px-1.5 py-0.5 text-[11px] uppercase tracking-wide text-neutral-300">Your stop</span>
-              {arr && <span>{arr}</span>}
+              {/* Passing through takes no time: one time, not the same one twice. */}
+              <Stay arrive={time && plainDep !== plainArr ? stayArr : arr} leave={time && plainDep !== plainArr ? dep : ""} />
               <span>The route passes through it</span>
             </>
           )}
@@ -218,7 +250,7 @@ export function StopCard({
           </div>
           <div>
             <dt className="ui-label">Charge time</dt>
-            <dd className="pt-value text-neutral-100">{Math.round(w.ChargeDurationSec / 60)}<Unit>min</Unit>{w.ChargeLonger && " or more"}</dd>
+            <dd className="pt-value text-neutral-100">{Math.round(w.ChargeDurationSec / 60)} <Unit>min</Unit>{w.ChargeLonger && " or more"}</dd>
           </div>
           {stopCost && (
             <div>
@@ -247,5 +279,6 @@ export function StopCard({
         </dl>
       )}
     </li>
+    </>
   );
 }
