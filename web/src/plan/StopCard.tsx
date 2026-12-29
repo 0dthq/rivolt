@@ -95,7 +95,8 @@ export function StopCard({
   const arr = orLater(time ? time.arrive : formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, true, clock));
   const plainArr = time ? time.arrive : formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, true, clock);
   const plainDep = time ? time.leave : formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, true, clock);
-  const dep = orLater(plainDep);
+  // A longer charge puts off its own departure too.
+  const dep = plainDep && w.ChargeLonger ? `${plainDep} or later` : orLater(plainDep);
   // "1:00 PM → 1:25 PM or later" says it once, for both.
   const stayArr = plainDep ? plainArr : arr;
   // The truck does not get here on the corrected charge: no figures, times or price.

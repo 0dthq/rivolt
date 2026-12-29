@@ -40,7 +40,15 @@ func TestRaise(t *testing.T) {
 		{"not even a full charge", 90, 10, []Waypoint{start(90), charge(40, 95), end(10)}, nil, []float64{90 - 50*m, 0}, 0, true},
 		{"the start is the last charge", 60, 10, []Waypoint{start(60), end(10)}, nil, []float64{0}, 71, true},
 		{"the start is the last charge, and too little arrives", 60, 10, []Waypoint{start(60), end(14)}, nil, []float64{60 - 46*m}, 67, false},
-		{"the start would need more than a full charge", 90, 10, []Waypoint{start(90), end(12)}, nil, []float64{0}, 0, true},
+		{"a full charge at the start gets there under the target", 90, 10, []Waypoint{start(90), end(13)}, nil, []float64{0}, 100, true},
+		{"a later leg is the one too long: no charge at the start mends it", 60, 10, []Waypoint{start(60), charge(14, 95), end(10)}, nil,
+			[]float64{60 - 46*m, 0}, 0, true},
+		{"both the start and a later leg too long", 60, 10, []Waypoint{start(60), charge(10, 95), end(10)}, nil, []float64{0, 0}, 0, true},
+		{"as far as the first charge, past a stop of one's own", 80, 10, []Waypoint{start(80), drive(20), end(10)}, nil,
+			[]float64{80 - 60*m, 0}, 96, true},
+		{"the plan arrives with nothing", 90, 10, []Waypoint{start(90), charge(50, 60), end(0)}, []float64{0, 74, 0}, []float64{90 - 40*m, 74 - 60*m}, 0, false},
+		{"the start would need more than a full charge", 90, 10, []Waypoint{start(98), end(12)}, nil, []float64{0}, 0, true},
+		{"a full charge at the start would arrive nearly empty", 90, 10, []Waypoint{start(90), end(12)}, nil, []float64{0}, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			adj := Raise(tc.from, tc.points, make([]Leg, len(tc.points)-1), tc.target, m)

@@ -331,6 +331,10 @@ func (e *planEnricher) serve(ctx context.Context, plan *rivian.TripPlan, first *
 		if adj == nil {
 			continue
 		}
+		// One truck, one limit: the plan's adjustment has it when any of the routes goes over it.
+		if adj.ChargeLimitPct > 0 {
+			first.ChargeLimitPct = adj.ChargeLimitPct
+		}
 		served := *out
 		served.Routes = slices.Clone(out.Routes)
 		served.Routes[i] = correctedPlan(&one, adj).Routes[0]

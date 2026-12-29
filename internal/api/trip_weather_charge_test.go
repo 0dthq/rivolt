@@ -153,3 +153,31 @@ func TestTripWeatherAdjustment_WhatHelps(t *testing.T) {
 		}
 	}
 }
+
+// The charge to leave with is for the way from the start, never put on a later leg that no charge at the start mends.
+func TestTripWeatherAdjustment_LeaveWithIsForTheStart(t *testing.T) {
+	plan := &rivian.TripPlan{Routes: []rivian.TripRoute{{DestinationReached: true, Waypoints: []rivian.PlannedWaypoint{
+		{WaypointType: "origin", DepartureSoC: 60}, {WaypointType: "charging_station", ArrivalSoC: 14, DepartureSoC: 95}, {WaypointType: "destination", ArrivalSoC: 10}}}}}
+	adj := computeTripWeatherAdjustment(context.Background(), plan, 60, 10, nil, nil, 1.22, nil, false)
+	if u := adj.Unreachable; u == nil || u.Waypoint != 2 || u.LeaveWith != 0 || !u.AddStop || adj.LeaveWith != 0 {
+		t.Errorf("%+v, leave with %v", u, adj.LeaveWith)
+	}
+}
+
+// An alternative route's raised charge brings the truck's limit along: the page has only the plan's own adjustment to read it from.
+func TestServe_LimitForAnAlternativeRoute(t *testing.T) {
+	route := func(leave, end float64) rivian.TripRoute {
+		return rivian.TripRoute{DestinationReached: true, ArrivalSoC: end, Waypoints: []rivian.PlannedWaypoint{
+			{WaypointType: "origin", DepartureSoC: 90}, {WaypointType: "charging_station", ArrivalSoC: 50, DepartureSoC: leave}, {WaypointType: "destination", ArrivalSoC: end}}}
+	}
+	plan := &rivian.TripPlan{Routes: []rivian.TripRoute{route(80, 40), route(62, 10)}}
+	e := &planEnricher{limitPct: 70, limitLoaded: true, profileMult: 1.22}
+	first, _ := e.enrich(context.Background(), plan, 90, nil)
+	if first == nil || first.ChargeLimitPct != 0 {
+		t.Fatalf("the first route needs no raise: %+v", first)
+	}
+	out, _ := e.serve(context.Background(), plan, first, nil, 90, nil)
+	if got := out.Routes[1].Waypoints[1].DepartureSoC; got <= 70 || first.ChargeLimitPct != 70 {
+		t.Errorf("raised to %v, limit %v", got, first.ChargeLimitPct)
+	}
+}

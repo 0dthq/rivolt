@@ -26,52 +26,99 @@ const (
 //
 // A leg that not even a full charge covers stays as Adjust has it. Where the start is the last charge, LeaveWith is what it takes.
 func Raise(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrivalSoC, baseMultiplier float64) *Adjustment {
+	from := func(start float64) *Adjustment {
+		return raise(start, waypoints, legs, targetArrivalSoC, baseMultiplier)
+	}
+	adj := from(startingSoC)
+	if adj == nil {
+		return nil
+	}
+	// The way the start's own charge has to cover: to the first charge, or the end.
+	first := 1
+	for first < len(waypoints)-1 && !waypoints[first].charges() {
+		first++
+	}
+	if adj.Stranded && adj.StrandedLeg >= first {
+		return adj // a later charge does not get there, whatever the truck starts with
+	}
+	var short []int
+	for k := 1; k <= first; k++ {
+		if adj.Stranded && k > adj.StrandedLeg || adj.short(waypoints, k, targetArrivalSoC) {
+			short = append(short, k)
+		}
+	}
+	if len(short) == 0 {
+		return adj
+	}
+	for level := math.Floor(startingSoC) + 1; level <= fullSoC; level++ {
+		more := from(level)
+		if more.Stranded {
+			continue
+		}
+		enough := !slices.ContainsFunc(short, func(k int) bool {
+			keep, _ := reserve(waypoints, k, targetArrivalSoC)
+			if level == fullSoC { // all there is: less than the reserve will do, nearly empty will not
+				keep = math.Min(keep, stopFloor)
+			}
+			return more.raw[k-1] < keep-1e-6
+		})
+		if enough {
+			adj.LeaveWith = level
+			break
+		}
+	}
+	return adj
+}
+
+// reserve is what the truck is to arrive with at waypoint k, and the arrival below which that is asked for.
+func reserve(waypoints []Waypoint, k int, targetArrivalSoC float64) (keep, floor float64) {
+	planned := waypoints[k].ArrivalSoC
+	if k == len(waypoints)-1 {
+		keep = math.Min(targetArrivalSoC, planned)
+		return keep, keep
+	}
+	return math.Min(stopReserve, planned), math.Min(stopFloor, planned)
+}
+
+// short reports whether the truck does not get to waypoint k, or gets there with too little because of the correction.
+func (a *Adjustment) short(waypoints []Waypoint, k int, targetArrivalSoC float64) bool {
+	planned := waypoints[k].ArrivalSoC
+	if planned <= 0 && k < len(waypoints)-1 {
+		return false // no figure
+	}
+	if a.Stranded && a.StrandedLeg == k-1 {
+		return true
+	}
+	// In whole percents, as the figures are shown.
+	_, floor := reserve(waypoints, k, targetArrivalSoC)
+	return math.Round(a.raw[k-1]) < math.Round(floor) && planned-a.raw[k-1] >= lostSoC
+}
+
+// raise is Raise without LeaveWith.
+func raise(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrivalSoC, baseMultiplier float64) *Adjustment {
 	adj := Adjust(startingSoC, waypoints, legs, targetArrivalSoC, baseMultiplier)
 	if adj == nil {
 		return nil
 	}
-	leaveWith := 0.0
-	for k := 1; k < len(waypoints); k++ {
-		last := k == len(waypoints)-1
-		planned := waypoints[k].ArrivalSoC
-		if planned <= 0 {
-			continue
-		}
-		stranded := adj.Stranded && adj.StrandedLeg == k-1
-		got := adj.raw[k-1]
-		reserve, floor := math.Min(stopReserve, planned), math.Min(stopFloor, planned)
-		if last {
-			reserve = math.Min(targetArrivalSoC, planned)
-			floor = reserve
-		}
-		// In whole percents, as the figures are shown.
-		if !stranded && (math.Round(got) >= math.Round(floor) || planned-got < lostSoC) {
+	for k := 1; k < len(waypoints) && !(adj.Stranded && k-1 > adj.StrandedLeg); k++ {
+		if !adj.short(waypoints, k, targetArrivalSoC) {
 			continue
 		}
 		from := k - 1
 		for from > 0 && !waypoints[from].charges() {
 			from--
 		}
-		need := func(arrive float64) float64 { return math.Ceil(adj.have[from] + arrive - got - 1e-6) }
 		if from == 0 {
-			if n := need(reserve); n <= fullSoC && leaveWith == 0 {
-				leaveWith = n
-			}
-			if stranded {
-				break
-			}
+			continue // the start's: LeaveWith
+		}
+		got := adj.raw[k-1]
+		keep, floor := reserve(waypoints, k, targetArrivalSoC)
+		need := func(arrive float64) float64 { return math.Ceil(adj.have[from] + arrive - got - 1e-6) }
+		if need(0) > fullSoC {
 			continue
 		}
-		level := math.Min(need(reserve), math.Max(easySoC, need(floor)))
-		if level > fullSoC {
-			if need(0) > fullSoC {
-				if stranded {
-					break
-				}
-				continue
-			}
-			level = fullSoC // it gets there, with less than the reserve
-		}
+		// Over fullSoC: it gets there, with less than the reserve.
+		level := math.Min(math.Min(need(keep), math.Max(easySoC, need(floor))), fullSoC)
 		if level <= adj.have[from] {
 			continue
 		}
@@ -80,7 +127,6 @@ func Raise(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrivalS
 		levels[from] = level
 		adj = adjust(startingSoC, waypoints, legs, targetArrivalSoC, baseMultiplier, levels)
 	}
-	adj.LeaveWith = leaveWith
 	return adj
 }
 

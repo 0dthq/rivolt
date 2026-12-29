@@ -66,7 +66,7 @@ export function WeatherAdjustmentChip({ plan, destLabel }: { plan: TripPlan; des
   const help =
     from === 0 && adj.leave_with
       ? `Leave with ${Math.round(adj.leave_with)}%.`
-      : from > 0 && waypoints[from].DepartureSoC > 99
+      : waypoints[from].DepartureSoC > 99
         ? "Even a full charge doesn't change that. Add a stop."
         : `Leave with more charge or ${end ? "add a stop" : "stop earlier"}.`;
   const reasons = (() => {

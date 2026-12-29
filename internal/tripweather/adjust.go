@@ -54,8 +54,8 @@ type Adjustment struct {
 	FinalArrivalSoC float64
 	// Levels are the charges Raise changed, by waypoint: the level the truck is to charge to there, 0 where the plan's stands. nil from Adjust.
 	Levels []float64
-	// LeaveWith is the charge to start with when the way to the first charge (or the end) is too long for the one it has; 0 when that is
-	// not what is wrong, or more than a full charge would be needed.
+	// LeaveWith is the charge to start with when the way to the first charge (or the end) is too long for the one it has. With it the truck
+	// gets all the way. 0 when that is not what is wrong, or more charge at the start does not mend it.
 	LeaveWith float64
 
 	raw  []float64 // like AdjustedArrivalSoC, but below nothing where the truck does not get there
