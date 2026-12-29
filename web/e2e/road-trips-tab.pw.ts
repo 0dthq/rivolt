@@ -114,7 +114,37 @@ test("Trips has its own address, no view switch, and the earlier view comes back
   await page.goto("/activity?view=efficiency&f=trips");
   await expect(rows).toHaveCount(2);
   await choice(page, "All").click();
-  await expect(views(page).getByRole("button", { name: "Efficiency", pressed: true })).toBeVisible();
+  await expect(views(page).getByRole("button", { name: "Feed", pressed: true })).toBeVisible();
+});
+
+test("Efficiency shows Drives, another choice leaves it for its list, and the earlier choice is back in the feed", async ({ page }) => {
+  await setup(page);
+  await page.route("**/api/insights/efficiency*", (r) => r.fulfill(j(EFFICIENCY)));
+  await page.goto("/activity");
+  const view = (name: string) => views(page).getByRole("button", { name });
+  const selected = (name: string) => expect(choice(page, name)).toHaveAttribute("aria-selected", "true");
+  for (const before of ["All", "Charges"]) {
+    await choice(page, before).click();
+    const place = await choice(page, before).boundingBox();
+    await view("Efficiency").click();
+    await expect(page.locator("[data-eff-state='ready']")).toBeVisible();
+    await selected("Drives");
+    await expect(choice(page, before)).toHaveAttribute("aria-selected", "false");
+    expect(await choice(page, before).boundingBox()).toEqual(place);
+    await choice(page, "Drives").click();
+    await expect(page.locator("[data-eff-state='ready']")).toBeVisible();
+    await view("Feed").click();
+    await selected(before);
+  }
+  for (const next of ["All", "Charges", "Trips"]) {
+    await view("Efficiency").click();
+    await selected("Drives");
+    await choice(page, next).click();
+    await selected(next);
+    await expect(page.locator("[data-eff-state]")).toHaveCount(0);
+    if (next !== "Trips") await expect(page.getByRole("button", { name: "Feed", pressed: true })).toBeVisible();
+  }
+  await expect(page.getByTestId("road-trips").getByRole("link")).toHaveCount(2);
 });
 
 test("a trip opened from Trips leads back there, one from the feed to the feed, and a new one can be given up", async ({ page }) => {

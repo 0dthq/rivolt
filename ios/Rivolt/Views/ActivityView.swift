@@ -278,8 +278,8 @@ struct ActivityView: View {
 }
 
 /// The filter (All, Drives, Charges, Trips), and the view (List, Map, Efficiency) on a row of its own under it, as on the web.
-/// Trips are a list only: no view row. Efficiency is drives only: the filter is hidden but keeps its place, so neither row moves
-/// under the finger that taps it.
+/// Trips are a list only: no view row. Efficiency is drives only: it shows Drives, and another choice leaves it for that list. The filter
+/// itself is left alone, so the choice made before is back in List and Map.
 struct ActivityControls: View {
     @Binding var mode: ActivityMode
     @Binding var filter: ActivityFilter
@@ -291,13 +291,10 @@ struct ActivityControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2 * Theme.unit) {
-            let choices = ThemeSegmented(options: ActivityFilter.choices(roadTrips: roadTrips).map { ThemeSegmented<ActivityFilter>.Option(id: $0, label: $0.label) }, selection: $filter)
-            if mode == .efficiency && !onlyTrips { choices.hidden() } else { choices }
-            if onlyTrips {
-                EmptyView()
-            } else if typeSize.isAccessibilitySize {
+            ThemeSegmented(options: ActivityFilter.choices(roadTrips: roadTrips).map { ThemeSegmented<ActivityFilter>.Option(id: $0, label: $0.label) }, selection: choice)
+            if typeSize.isAccessibilitySize, !onlyTrips {
                 viewMenu
-            } else {
+            } else if !onlyTrips {
                 ThemeSegmented(options: ActivityMode.allCases.map { ThemeSegmented<ActivityMode>.Option(id: $0, label: $0.label) }, selection: $mode,
                                accessibilityName: "View", fillsWidth: true)
             }
@@ -305,6 +302,17 @@ struct ActivityControls: View {
     }
 
     private var onlyTrips: Bool { roadTrips && filter == .trips }
+
+    private var choice: Binding<ActivityFilter> {
+        Binding(get: { mode == .efficiency && !onlyTrips ? .drives : filter },
+                set: { picked in
+                    if mode == .efficiency {
+                        if picked == .drives, !onlyTrips { return }
+                        mode = .list
+                    }
+                    filter = picked
+                })
+    }
 
     /// At accessibility text sizes the three views would stack as three full-width rows and push every item below the fold
     /// (the scroll audit), so the view control is one button that opens a menu: "View: List".

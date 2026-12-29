@@ -38,7 +38,7 @@ final class RoadTripsTabUITests: XCTestCase {
         XCTAssertEqual(Set(choices.map { $0.frame.minY }).count, 1, "one row")
         XCTAssertLessThanOrEqual(choices[3].frame.maxX, app.frame.maxX - 16, "that fits")
 
-        // Neither row moves under the finger: the choices are in the same place in All, Trips and back from Efficiency, the views in List and Efficiency.
+        // Neither row moves under the finger: the choices are in the same place in All, Trips and Efficiency, the views in List and Efficiency.
         let place = choices[3].frame, views = app.buttons["View, Efficiency"].firstMatch, viewsPlace = views.frame
         XCTAssertLessThan(place.maxY, viewsPlace.minY, "the choices are above the views")
         choices[3].tap()
@@ -48,13 +48,18 @@ final class RoadTripsTabUITests: XCTestCase {
         XCTAssertTrue(views.waitForExistence(timeout: 10))
         XCTAssertEqual(choices[3].frame, place)
         views.tap()
-        XCTAssertTrue(app.buttons["Drives"].firstMatch.waitForNonExistence(timeout: 10), "Efficiency has no filter")
         XCTAssertEqual(views.frame, viewsPlace, "and its button is where it was tapped")
         XCTAssertTrue(app.staticTexts["By outside temperature"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertEqual(choices.map(\.isSelected), [false, true, false, false], "Efficiency is drives only")
+        XCTAssertEqual(choices[3].frame, place)
         shot(app, "activity-efficiency-\(appearance)")
         app.buttons["View, List"].firstMatch.tap()
         XCTAssertTrue(row.waitForExistence(timeout: 20))
-        XCTAssertEqual(choices[3].frame, place)
+        XCTAssertEqual(choices.map(\.isSelected), [true, false, false, false], "the choice made before is back")
+        views.tap()
+        choices[2].tap()
+        XCTAssertTrue(app.buttons["View, List"].firstMatch.isSelected, "another choice leaves Efficiency for its list")
+        XCTAssertEqual(choices.map(\.isSelected), [false, false, true, false])
 
         app.buttons["Drives"].firstMatch.tap()
         XCTAssertFalse(row.exists, "a trip isn't a drive")

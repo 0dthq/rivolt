@@ -57,7 +57,6 @@ export default function ActivityPage() {
   // The road trips of the period, a choice of its own (?f=trips). Where they aren't switched on it isn't offered, and its address is All.
   const tripsOn = useDesignPreview("whole_trip");
   const onlyTrips = tripsOn && raw === "trips";
-  const chosen = onlyTrips ? "trips" : filter;
   const [shown, setShown] = useState(PAGE);
   const navigate = useNavigate();
   const { roundTripsEnabled, roundTripRadiusMeters, roundTripMaxGapMinutes } = usePreferences();
@@ -67,6 +66,8 @@ export default function ActivityPage() {
   const baseRange = useMemo(() => periodRange(period), [period]);
   // Road trips are a list only. ?view stays in the address, so leaving them brings the earlier view back.
   const view: ActivityView = onlyTrips ? "feed" : parseActivityView(params.get("view"));
+  // Efficiency counts drives only, so it shows Drives; the choice made before it stays in the address and is back in the other views.
+  const chosen = onlyTrips ? "trips" : view === "efficiency" ? "drives" : filter;
   // Efficiency view: the selected truck's breakdowns for the period.
   const vehiclesQ = useQuery({ queryKey: ["vehicles"], queryFn: () => backend.vehicles(), enabled: view === "efficiency", staleTime: 5 * 60_000 });
   const { selectedID: effVehicleID } = useSelectedVehicle(vehiclesQ.data);
@@ -165,7 +166,7 @@ export default function ActivityPage() {
       <ProNote>Full history is part of Pro</ProNote>
       {early && <EarlyMonthNote />}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div role="tablist" aria-label="Filter" className={`${view === "efficiency" ? "invisible " : ""}inline-flex rounded-lg border border-neutral-800 bg-neutral-900/60 p-0.5 text-sm`}>
+        <div role="tablist" aria-label="Filter" className="inline-flex rounded-lg border border-neutral-800 bg-neutral-900/60 p-0.5 text-sm">
           {FILTERS.filter((f) => f.key !== "trips" || tripsOn).map((f) => (
             <button
               key={f.key}
@@ -173,11 +174,14 @@ export default function ActivityPage() {
               role="tab"
               aria-selected={chosen === f.key}
               onClick={() => {
+                if (f.key === chosen) return;
                 // Keep every other param: in the demo, `tab=activity` is what
                 // keeps this view open.
                 const next = new URLSearchParams(params);
                 if (f.key === "all") next.delete("f");
                 else next.set("f", f.key);
+                // Another choice leaves Efficiency for its list.
+                if (parseActivityView(next.get("view")) === "efficiency") next.delete("view");
                 setParams(next, { replace: true });
                 setShown(PAGE);
               }}
