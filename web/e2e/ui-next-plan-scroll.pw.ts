@@ -138,3 +138,37 @@ for (const [behavior, when] of [["instant", "at rest"], ["smooth", "at rest"], [
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await ctx.close();
 });
+
+// Two moments in which the page once took the way back to the top for its own scroll: just before it looks whether it has come to rest (150 ms after
+// its last scroll; the browser has not told it of the new scroll yet), and after the window has changed its height, as the iPhone's toolbar does.
+for (const moment of ["as the page looks whether it rests", "after the window has changed its height"] as const) test(`@webkit phone: scrolled back to the top right after planning, the page stays there · ${moment}`, async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark", reducedMotion: "no-preference" });
+  const page = await ctx.newPage();
+  await stubApi(page, { demo: true, signedIn: false });
+  await page.goto("/demo/trips/plan");
+  await page.evaluate((looks) => {
+    const w = window as unknown as { rests?: boolean };
+    let at = 0;
+    let y = 0;
+    window.addEventListener("scroll", () => { at = performance.now(); });
+    const look = () => {
+      const rests = window.scrollY > 0 && window.scrollY === y && performance.now() - at > 90;
+      y = window.scrollY;
+      if (!rests) return void requestAnimationFrame(look);
+      w.rests = true;
+      if (!looks) return;
+      while (performance.now() - at < 170); // the page's own look is due, and comes right after this
+      window.scrollTo({ top: 0, behavior: "instant" });
+    };
+    look();
+  }, moment === "as the page looks whether it rests");
+  await page.getByTestId("demo-presets").getByRole("button", { name: /LA to Las Vegas/ }).click();
+  await page.waitForFunction(() => (window as unknown as { rests?: boolean }).rests);
+  if (moment === "after the window has changed its height") {
+    await page.setViewportSize({ width: 390, height: 784 });
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => { window.scrollTo({ top: 0, behavior: "instant" }); done(); }))));
+  }
+  await page.waitForTimeout(3000); // the whole time in which the page may move itself
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await ctx.close();
+});

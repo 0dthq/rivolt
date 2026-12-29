@@ -92,11 +92,14 @@ export default function TripPlanPage() {
     let lastTop = 0;
     let away = 0;
     let ro: ResizeObserver | null = null;
+    const onMap = (top: number) => Math.abs(window.scrollY - top) <= 2;
     const settle = () => {
       window.clearTimeout(idle);
       idle = window.setTimeout(() => {
         const top = target();
-        if (top === null || (Math.abs(window.scrollY - aim) <= 2 && Math.abs(top - aim) <= 1)) return;
+        if (top === null || (onMap(aim) && Math.abs(top - aim) <= 1)) return;
+        // The person may have left right now: the page has moved, and its scroll event is still to come.
+        if (top === arrived && !onMap(top)) return stop();
         aim = top;
         window.scrollTo({ top, behavior: "auto" });
       }, 150);
@@ -106,8 +109,8 @@ export default function TripPlanPage() {
       const top = target();
       if (top !== null) {
         const off = Math.abs(y - top);
-        if (top === arrived && off > 2) return stop();
-        if (off <= 2 && Math.abs(y - aim) <= 2) arrived = top;
+        if (top === arrived && !onMap(top)) return stop();
+        if (onMap(top) && onMap(aim)) arrived = top;
         away = top === lastTop && off > Math.abs(lastY - top) && Math.abs(y - aim) > Math.abs(lastY - aim) ? away + 1 : 0;
         if (away === 3) return stop();
         lastTop = top;
@@ -115,9 +118,10 @@ export default function TripPlanPage() {
       lastY = y;
       settle();
     };
-    // The browser may move the scroll along with a new layout: the page has to arrive again.
+    // The window changed its height (the iPhone's toolbar folds). The browser may move the scroll with it: off the map, the page has to arrive again.
     const onSize = () => {
-      arrived = null;
+      const top = target();
+      arrived = top !== null && onMap(top) && onMap(aim) ? top : null;
       settle();
     };
     const stop = () => {
