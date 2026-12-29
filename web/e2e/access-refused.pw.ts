@@ -30,6 +30,14 @@ for (const theme of ["dark", "light"] as const) {
       await page.waitForTimeout(500);
       await page.screenshot({ path: path.join(SHOTS, `access-refused-${label}-${theme}.png`) });
       const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
+      if (ax.violations.length) {
+        const styles = await page.evaluate(() => {
+          const s = (q: string) => { const el = document.querySelector(q); if (!el) return q + " none"; const c = getComputedStyle(el); return `${q} color=${c.color} bg=${c.backgroundColor} anim=${el.getAnimations().map((a) => `${(a as CSSTransition).transitionProperty}@${a.playState}:${a.currentTime}`).join(",")}`; };
+          return [document.documentElement.getAttribute("data-theme"), s('nav.fixed a[aria-current="page"]'), s("nav.fixed"), s('nav.fixed a[href$="activity"]'), s("header.sticky a"), s("header.sticky"), `all-animations=${document.getAnimations().length}`].join(" ; ");
+        });
+        const data = ax.violations.flatMap((v) => v.nodes.slice(0, 4).map((n) => JSON.stringify([n.target, n.any[0]?.data])));
+        throw new Error(`DIAG ${styles} ${data.join(" ")}`);
+      }
       const summary = ax.violations.map((x) => `${x.id}: ${x.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
       expect(summary, summary.join("\n")).toEqual([]);
       await ctx.close();
