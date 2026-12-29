@@ -91,6 +91,33 @@ func TestServiceVisitStates(t *testing.T) {
 	}
 }
 
+// A booked visit Rivian doesn't mark visible is listed with its time, window and place. A second account entry for the same truck doesn't
+// make it another truck's, and the visit's own times stand in when the appointment ones are missing.
+func TestServiceBookedVisitIsListed(t *testing.T) {
+	g := newServiceGateway(t, map[string]string{
+		opServiceAccount: `{"data":{"currentUser":{"id":"acct-1","vehicles":[{"id":"v-1","vin":"VIN1"},{"id":"v-old","vin":"VIN1"}]}}}`,
+		opServiceVisits: `{"data":{"workOrders":[
+			{"id":"w-1","status":"SCHEDULED","vehicle":{"id":"VIN1"},"interpretations":{"isCustomerVisible":false},
+			 "appointmentStartAtIso":"2027-03-04T15:00:00Z","appointmentEndAtIso":"2027-03-04T16:00:00Z","technicianAppointment":{"location":{"locationDisplayName":"Example Service Center"}}},
+			{"id":"w-2","status":"SCHEDULED","vehicle":{"id":"v-1"},
+			 "technicianAppointment":{"visitStartAtIso":"2027-04-05T15:00:00Z","visitEndAtIso":"2027-04-05T16:00:00Z"}}]}}`})
+	got, err := g.client().ServiceInfo(context.Background(), "v-1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Visits) != 2 {
+		t.Fatalf("visits %+v, want both", got.Visits)
+	}
+	for _, v := range got.Visits {
+		if v.Status != "scheduled" || v.StartsAt == nil || v.EndsAt == nil {
+			t.Errorf("visit %+v, want scheduled with its window", v)
+		}
+	}
+	if got.Visits[0].Location != "Example Service Center" {
+		t.Errorf("place %q", got.Visits[0].Location)
+	}
+}
+
 // One line per read, with numbers only; none for a held answer.
 func TestServiceReadLogsCountsOnly(t *testing.T) {
 	logs := &bytes.Buffer{}

@@ -105,7 +105,7 @@ var serviceReads = map[string]serviceRead{
     id workOrderType status subStatus completedAt appointmentStartAtIso appointmentEndAtIso
     vehicle { id }
     interpretations { ... on WOInterpretations { isAwaitingAuthorization isBeingWorkedOn isCustomerVisible isEstimateApproved isHandedOver isReadyForHandover } }
-    technicianAppointment { location { name locationDisplayName } }
+    technicianAppointment { visitStartAtIso visitEndAtIso location { name locationDisplayName } }
   }
 }`},
 	opServiceEstimate: {vehicleHost, `query QueryByWorkOrderId($workOrderId: String!) {
@@ -629,6 +629,8 @@ func (c *LiveClient) serviceAccount(ctx context.Context, vehicleID string) (serv
 		}
 		a.others[v.ID], a.others[v.VIN] = true, true
 	}
+	// A second entry for the same truck must not make its visits look like another truck's.
+	delete(a.others, a.vin)
 	delete(a.others, "")
 	return a, nil
 }
@@ -724,6 +726,8 @@ func (c *LiveClient) serviceVisits(ctx context.Context, acct serviceAccount, veh
 				ReadyForHandover      *bool `json:"isReadyForHandover"`
 			} `json:"interpretations"`
 			Appointment *struct {
+				Start    *string `json:"visitStartAtIso"`
+				End      *string `json:"visitEndAtIso"`
 				Location *struct {
 					Name        *string `json:"name"`
 					DisplayName *string `json:"locationDisplayName"`
@@ -767,9 +771,14 @@ func (c *LiveClient) serviceVisits(ctx context.Context, acct serviceAccount, veh
 				v.Kind = "service_center"
 			}
 		}
-		if a := w.Appointment; a != nil && a.Location != nil {
-			if v.Location = serviceText(a.Location.DisplayName); v.Location == "" {
-				v.Location = serviceText(a.Location.Name)
+		if a := w.Appointment; a != nil {
+			if v.StartsAt == nil {
+				v.StartsAt, v.EndsAt = serviceTime(a.Start), serviceTime(a.End)
+			}
+			if a.Location != nil {
+				if v.Location = serviceText(a.Location.DisplayName); v.Location == "" {
+					v.Location = serviceText(a.Location.Name)
+				}
 			}
 		}
 		switch {
