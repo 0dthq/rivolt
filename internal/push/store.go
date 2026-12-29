@@ -269,20 +269,20 @@ func (s *Store) SwitchOffAll(ctx context.Context, kind string) (int64, error) {
 // KindsOn is, for each kind with a one-tap stop on the website, whether any of the account's browsers or signed-in iPhones has
 // it on. The keys are SwitchOffAll's kinds, less tire_low, which has no stop on the website.
 func (s *Store) KindsOn(ctx context.Context) (map[string]bool, error) {
-	var plug, milestones, leftOpen bool
+	var plug, milestones, leftOpen, tireLow bool
 	err := s.db.QueryRowContext(ctx, `
-		SELECT COALESCE(bool_or(plug), FALSE), COALESCE(bool_or(milestones), FALSE), COALESCE(bool_or(left_open), FALSE) FROM (
-			SELECT on_plug_in_reminder AS plug, on_milestones AS milestones, on_left_open AS left_open
+		SELECT COALESCE(bool_or(plug), FALSE), COALESCE(bool_or(milestones), FALSE), COALESCE(bool_or(left_open), FALSE), COALESCE(bool_or(tire_low), FALSE) FROM (
+			SELECT on_plug_in_reminder AS plug, on_milestones AS milestones, on_left_open AS left_open, on_tire_low AS tire_low
 			  FROM push_subscriptions WHERE user_id = $1
 			UNION ALL
-			SELECT d.on_plug_in_reminder, d.on_milestones, d.on_left_open
+			SELECT d.on_plug_in_reminder, d.on_milestones, d.on_left_open, d.on_tire_low
 			  FROM push_apns_devices d JOIN sessions s ON s.id = d.session_id
 			 WHERE d.user_id = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
-		) devices`, s.userID).Scan(&plug, &milestones, &leftOpen)
+		) devices`, s.userID).Scan(&plug, &milestones, &leftOpen, &tireLow)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]bool{"plug_in_reminder": plug, "milestones": milestones, "left_open": leftOpen}, nil
+	return map[string]bool{"plug_in_reminder": plug, "milestones": milestones, "left_open": leftOpen, "tire_low": tireLow}, nil
 }
 
 // Count returns the number of stored subscriptions for this user.
