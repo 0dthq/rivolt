@@ -2,6 +2,7 @@
 // real coordinates, addresses or owner figures: the "home" is a point
 // in an empty field and every name is generic.
 
+import { slowPage } from "./slow";
 import type { Page, Route } from "@playwright/test";
 import { ledgerMonthFixture, ledgerSummaryFixture, currentMonth } from "../src/lib/ledger";
 import { e2eNow, pinClock } from "./clock";
@@ -241,6 +242,7 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
   watchRequests(page); // for quiet(page), e2e/settle.ts
   // A live run (E2E_LIVE_URL, the rc smoke against preview) uses the real backend: stub nothing.
   if (process.env.E2E_LIVE_URL) return;
+  await slowPage(page); // before the first route, so every stubbed answer is slowed
   const { failedSleeps6h = 0, scenario = "parked", signedIn = true, landing = false, admin = true, noTiles = false, tilesUrl = "", signupDisabled = false, rivian = "ok", nowEndpoint = false, demo = false, demoOnly = false, drain = "absent", historyImport = false, tripShare = false, designPreview = [], liveSamples = false, liveDestination, chargeCase, driveCase, parkedCase, parkedDelayMs = 0, parkedPlace = "home", noFix = false, accessRefused = false } = opts;
   // The parked-series answer; the state and the /now snapshot take their battery and parked time from it, so the card never contradicts itself.
   const parkedFix = parkedCase && parkedCase !== "gone" ? parkedSeriesFixture(parkedCase) : null;
