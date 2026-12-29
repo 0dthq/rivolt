@@ -2859,7 +2859,7 @@ export type TripPlan = {
   // adjustment (toggle off), without a DEM, or when any leg could not be read: never partial.
   elevation_profile?: ElevationProfile;
   // true when the trip leaves more than 30 days from now: planned from today's network and
-  // conditions, with no weather forecast (the server plans such a trip at today's date).
+  // weather, with no forecast (the server plans such a trip at today's date).
   far_future?: boolean;
   // The IANA zone at the start, and the moment the trip leaves (absent: now).
   start_tz?: string;

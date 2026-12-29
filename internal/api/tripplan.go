@@ -500,6 +500,14 @@ func computeTripWeatherAdjustment(
 	if adj == nil {
 		return nil
 	}
+	// Under correctedDiff the plan keeps the planner's arrival (correctedPlan), so the correction ends with it too: one figure for the day, the
+	// night, the way to the backup and the last stop.
+	if last := len(adj.AdjustedArrivalSoC) - 1; !adj.Stranded && last >= 0 {
+		if planned := points[last+1].ArrivalSoC; planned > 0 && math.Abs(adj.FinalArrivalSoC-planned) < correctedDiff {
+			adj.AdjustedArrivalSoC[last], adj.FinalArrivalSoC = planned, planned
+			adj.BelowTarget = planned < targetArrivalSoC
+		}
+	}
 	dto := &tripWeatherAdjustmentDTO{
 		AdjustedArrivalSoC: adj.AdjustedArrivalSoC,
 		FinalArrivalSoC:    adj.FinalArrivalSoC,

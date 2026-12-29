@@ -523,7 +523,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				}
 				day.Day.Plan = correctedPlan(day.Day.Plan, adj)
 				day.Costs = enr.price(day.Day.Plan, day.Costs)
-				if rt := day.Day.Plan.Routes; len(rt) > 0 && rt[0].DestinationReached {
+				if rt := day.Day.Plan.Routes; len(rt) > 0 {
 					day.Day.ArrivalSoC = rt[0].ArrivalSoC
 				}
 			}

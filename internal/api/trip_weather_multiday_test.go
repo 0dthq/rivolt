@@ -183,6 +183,59 @@ func TestRivianPlanCountsNoTemperatureOrWind(t *testing.T) {
 	}
 }
 
+// A day has one arrival figure: the day's own, the last stop's and the correction's, with a night after it and on the last day. The planner
+// arrives with 20; the setup alone, rain alone (made up), a difference under a point, and nothing at all.
+func TestMultidayOneArrivalFigurePerDay(t *testing.T) {
+	for name, c := range map[string]struct{ mult, want float64 }{"nothing": {1, 20}, "under a point": {1.01, 20}, "rain": {1.05, 17.75}, "setup": {1.2, 11}} {
+		plan, _ := oneDayPlanner{}.PlanTrip(context.Background(), rivian.PlanTripInput{})
+		adj := computeTripWeatherAdjustment(context.Background(), plan, 90, 10, nil, nil, c.mult, nil, false)
+		rt := correctedPlan(plan, adj).Routes[0]
+		for i, got := range []float64{adj.FinalArrivalSoC, adj.AdjustedArrivalSoC[1], rt.ArrivalSoC, rt.Waypoints[2].ArrivalSoC} {
+			if math.Abs(got-c.want) > 0.01 {
+				t.Errorf("%s: figure %d = %v, want %v", name, i, got, c.want)
+			}
+		}
+	}
+
+	// Through the endpoint, wet: two days, the first with a night.
+	om := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"hourly":{"time":["2026-01-01T00:00"],"temperature_2m":[-30],"apparent_temperature":[-30],"precipitation":[3]}}`))
+	}))
+	defer om.Close()
+	mgr, err := settings.NewManager(context.Background(), weatherOnKV{}, settings.AIConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wc := &weather.Client{HTTP: om.Client(), BaseURL: om.URL, ForecastURL: om.URL}
+	rec := httptest.NewRecorder()
+	body := `{` + mdVehicle + `"origin":{"latitude":40,"longitude":-100},"days":[{"end":{"latitude":42,"longitude":-100},"overnight":{"l2_kw":7,"until":"08:00"}},{"end":{"latitude":44,"longitude":-100}}]}`
+	handleTripPlanMultiday(plannerClient{Client: rivian.NewStub(), TripPlanner: oneDayPlanner{}}, nil, nil, uuid.New(), mgr, nil, wc, weather.NewMemCache(0, 0))(rec,
+		httptest.NewRequest(http.MethodPost, "/api/trips/plan-multiday", bytes.NewBufferString(body)))
+	var out struct {
+		Days []struct {
+			ArrivalSoC float64                   `json:"arrival_soc"`
+			Chain      float64                   `json:"chain_arrival_soc"`
+			Plan       rivian.TripPlan           `json:"plan"`
+			Weather    *tripWeatherAdjustmentDTO `json:"weather_adjustment"`
+		} `json:"days"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Days) != 2 {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	for i, d := range out.Days {
+		rt := d.Plan.Routes[0]
+		figures := []float64{d.ArrivalSoC, rt.ArrivalSoC, rt.Waypoints[2].ArrivalSoC, d.Weather.FinalArrivalSoC, d.Weather.AdjustedArrivalSoC[1]}
+		if i == 0 {
+			figures = append(figures, d.Chain)
+		}
+		for j, got := range figures {
+			if math.Abs(got-17.75) > 0.01 {
+				t.Errorf("day %d figure %d = %v, want 17.75", i+1, j, got)
+			}
+		}
+	}
+}
+
 // Snow is named as snow, never as rain, and a day Rivian itself does not get through blames nothing of ours.
 func TestStrandedDayText(t *testing.T) {
 	snow := tripweather.NotCountedByRivian(&weather.Snapshot{TempC: -8, HasTemp: true, HasPrecip: true, PrecipMM: 1.2, HasConditions: true, Conditions: "snow"})
