@@ -360,6 +360,9 @@ Times are UTC (RFC 3339). Empty cells mean "not recorded". Raw telemetry
 samples are not part of this export; Settings > Data > Backup has them.
 `
 
+// ownChargersReadme goes into the README of an account that has any.
+const ownChargersReadme = "own_chargers.json  the fast chargers you named (name, network, where it is) and the charges that carry each name\n"
+
 // tripVersionsReadme goes into the README of an account that has any.
 const tripVersionsReadme = `saved_trip_versions.json  what your saved trips held before you changed them: name, inputs
                       and dates (their earlier plans are not in this file)
@@ -378,6 +381,9 @@ func (e exportData) meta() map[string]any {
 	}
 	if len(e.OwnTrips) > 0 {
 		m["counts"].(map[string]int)["own_trips"] = len(e.OwnTrips)
+	}
+	if len(e.OwnChargers) > 0 {
+		m["counts"].(map[string]int)["own_chargers"] = len(e.OwnChargers)
 	}
 	if len(e.SavedTripVersions) > 0 {
 		m["counts"].(map[string]int)["saved_trip_versions"] = len(e.SavedTripVersions)
@@ -432,6 +438,9 @@ func writeExportZip(w io.Writer, e exportData) error {
 	if len(e.SavedTripVersions) > 0 {
 		readme = strings.Replace(readme, "trip_names.json ", tripVersionsReadme+"trip_names.json ", 1)
 	}
+	if len(e.OwnChargers) > 0 {
+		readme = strings.Replace(readme, "drive_recaps.json ", ownChargersReadme+"drive_recaps.json ", 1)
+	}
 	steps := []step{
 		{"README.txt", func(w io.Writer) error { _, err := io.WriteString(w, readme); return err }},
 		{"charges.csv", func(w io.Writer) error { return writeChargesCSV(w, e) }},
@@ -452,6 +461,9 @@ func writeExportZip(w io.Writer, e exportData) error {
 	}
 	if len(e.OwnTrips) > 0 {
 		steps = append(steps, step{"own_trips.json", jsonFile(e.OwnTrips)})
+	}
+	if len(e.OwnChargers) > 0 {
+		steps = append(steps, step{"own_chargers.json", jsonFile(e.OwnChargers)})
 	}
 	if len(e.SavedTripVersions) > 0 {
 		steps = append(steps, step{"saved_trip_versions.json", jsonFile(e.SavedTripVersions)})
@@ -496,6 +508,9 @@ func writeExportJSON(w io.Writer, e exportData) error {
 	}
 	if len(e.OwnTrips) > 0 {
 		out["own_trips"] = e.OwnTrips
+	}
+	if len(e.OwnChargers) > 0 {
+		out["own_chargers"] = e.OwnChargers
 	}
 	if len(e.SavedTripVersions) > 0 {
 		out["saved_trip_versions"] = e.SavedTripVersions
