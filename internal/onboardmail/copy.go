@@ -23,7 +23,7 @@ type Content struct {
 }
 
 const connectParagraph = "You'll sign in with your Rivian account (the same login you use in the Rivian app). " +
-	"Rivolt only reads your vehicle data; it never sends commands to your car, and your Rivian password is never stored."
+	"Rivolt reads your vehicle data and sends nothing to your truck unless you ask, and your Rivian password is never stored."
 
 func linkOrName(l Links) string {
 	if l.App == "" {
