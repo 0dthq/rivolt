@@ -106,108 +106,79 @@ func TestMultiplier_Floor(t *testing.T) {
 	}
 }
 
-// TestAdjust_HappyPath: a two-leg plan, both legs into a 15 kph head
-// at 0C, target 20% — corrected arrival should drop noticeably below
-// Rivian's planned arrival and trip BelowTarget when the multiplier
-// eats through the margin.
-func TestAdjust_HappyPath(t *testing.T) {
-	cold := &weather.Snapshot{HasApparent: true, ApparentTempC: 0, HasHeadwind: true, HeadwindKPH: 15}
-	legs := []Leg{{Weather: cold}, {Weather: cold}}
-	// Rivian planned: 80 → 50 (drop 30) → 25 (drop 25). Target 20%.
-	adj := Adjust(80, []float64{50, 25}, legs, 20, 1.0)
-	if adj == nil {
-		t.Fatal("Adjust returned nil")
-	}
-	mult := Multiplier(cold) // 1.168 * 1.18 = ~1.378
-	if math.Abs(adj.Multipliers[0]-mult) > 1e-6 || math.Abs(adj.Multipliers[1]-mult) > 1e-6 {
-		t.Errorf("multipliers: %v want both ~%v", adj.Multipliers, mult)
-	}
-	wantSoc1 := 80 - 30*mult
-	wantSoc2 := wantSoc1 - 25*mult
-	if math.Abs(adj.AdjustedArrivalSoC[0]-wantSoc1) > 1e-6 {
-		t.Errorf("waypoint 1 SoC: %v want %v", adj.AdjustedArrivalSoC[0], wantSoc1)
-	}
-	if math.Abs(adj.AdjustedArrivalSoC[1]-wantSoc2) > 1e-6 {
-		t.Errorf("waypoint 2 SoC: %v want %v", adj.AdjustedArrivalSoC[1], wantSoc2)
-	}
-	if adj.FinalArrivalSoC != adj.AdjustedArrivalSoC[1] {
-		t.Errorf("FinalArrivalSoC mismatch")
-	}
-	if !adj.BelowTarget {
-		t.Errorf("expected BelowTarget=true (final %v < 20)", adj.FinalArrivalSoC)
+// Made-up plans. drive is a place passed with no charge, charge one the truck leaves fuller than it came.
+func start(soc float64) Waypoint { return Waypoint{DepartureSoC: soc} }
+func drive(soc float64) Waypoint { return Waypoint{ArrivalSoC: soc, DepartureSoC: soc} }
+func charge(arrive, depart float64) Waypoint {
+	return Waypoint{ArrivalSoC: arrive, DepartureSoC: depart}
+}
+func end(soc float64) Waypoint { return Waypoint{ArrivalSoC: soc} }
+
+func TestAdjust(t *testing.T) {
+	cold := &weather.Snapshot{HasApparent: true, ApparentTempC: 2}
+	hot := &weather.Snapshot{HasApparent: true, ApparentTempC: 37}
+	tail := &weather.Snapshot{HasHeadwind: true, HeadwindKPH: -10}
+	mild := &weather.Snapshot{HasApparent: true, ApparentTempC: 22}
+	c, h, w := Multiplier(cold), Multiplier(hot), Multiplier(tail)
+	for _, tc := range []struct {
+		name   string
+		points []Waypoint
+		legs   []*weather.Snapshot
+		want   []float64
+		below  bool // against a 10% target
+	}{
+		{"no correction leaves the plan as it is", []Waypoint{start(80), charge(20, 70), end(30)}, []*weather.Snapshot{mild, mild}, []float64{20, 30}, false},
+		{"no weather on a leg leaves that leg as planned", []Waypoint{start(80), drive(50), end(25)}, []*weather.Snapshot{cold, nil}, []float64{80 - 30*c, 80 - 30*c - 25}, false},
+		{"cold, arriving higher than at the charger", []Waypoint{start(45), charge(40, 80), end(44)}, []*weather.Snapshot{cold, cold}, []float64{45 - 5*c, 80 - 36*c}, false},
+		{"cold, arriving lower than at the charger", []Waypoint{start(85), charge(20, 70), end(15)}, []*weather.Snapshot{cold, cold}, []float64{85 - 65*c, 70 - 55*c}, true},
+		{"heat", []Waypoint{start(90), charge(15, 65), end(20)}, []*weather.Snapshot{hot, hot}, []float64{90 - 75*h, 65 - 45*h}, false},
+		{"tailwind", []Waypoint{start(90), charge(15, 65), end(20)}, []*weather.Snapshot{tail, tail}, []float64{90 - 75*w, 65 - 45*w}, false},
+		{"tailwind past the plan's charge level: the truck keeps what it has", []Waypoint{start(90), charge(60, 62), end(20)}, []*weather.Snapshot{tail, tail}, []float64{90 - 30*w, (90 - 30*w) - 42*w}, false},
+		{"several stops", []Waypoint{start(90), charge(20, 70), charge(18, 75), end(22)}, []*weather.Snapshot{cold, cold, cold}, []float64{90 - 70*c, 70 - 52*c, 75 - 53*c}, false},
+		{"a night at a hotel", []Waypoint{start(60), charge(25, 100), end(48)}, []*weather.Snapshot{cold, cold}, []float64{60 - 35*c, 100 - 52*c}, false},
+		{"a stop without charging carries the correction", []Waypoint{start(80), drive(55), end(30)}, []*weather.Snapshot{cold, cold}, []float64{80 - 25*c, 80 - 50*c}, false},
+		{"a leg below nothing is not rescued by the charge after it", []Waypoint{start(80), charge(5, 70), end(40)}, []*weather.Snapshot{cold, cold}, []float64{0, 0}, true},
+		{"the last leg below nothing", []Waypoint{start(50), end(4)}, []*weather.Snapshot{cold}, []float64{0}, true},
+		{"a place with no figures: the leg runs on", []Waypoint{start(80), {}, end(30)}, []*weather.Snapshot{cold, cold}, []float64{0, 80 - 50*c}, false},
+		{"no departure figure where it did not charge", []Waypoint{start(80), {ArrivalSoC: 55}, end(30)}, []*weather.Snapshot{cold, cold}, []float64{80 - 25*c, 80 - 50*c}, false},
+		{"no departure figure at a charge: what was lost stays lost", []Waypoint{start(80), {ArrivalSoC: 30}, end(50)}, []*weather.Snapshot{cold, cold}, []float64{80 - 50*c, 50 - 50*(c-1)}, false},
+		{"no departure figure at the start", []Waypoint{{}, end(30)}, []*weather.Snapshot{cold}, []float64{80 - 50*c}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			legs := make([]Leg, len(tc.legs))
+			for i, s := range tc.legs {
+				legs[i] = Leg{Weather: s}
+			}
+			from := tc.points[0].DepartureSoC
+			if from == 0 {
+				from = 80
+			}
+			adj := Adjust(from, tc.points, legs, 10, 1.0)
+			if adj == nil {
+				t.Fatal("Adjust returned nil")
+			}
+			for i, want := range tc.want {
+				if math.Abs(adj.AdjustedArrivalSoC[i]-want) > 1e-6 {
+					t.Errorf("waypoint %d: %.3f want %.3f", i+1, adj.AdjustedArrivalSoC[i], want)
+				}
+			}
+			if adj.FinalArrivalSoC != adj.AdjustedArrivalSoC[len(tc.want)-1] || adj.BelowTarget != tc.below {
+				t.Errorf("final %.3f below=%v, want below=%v", adj.FinalArrivalSoC, adj.BelowTarget, tc.below)
+			}
+		})
 	}
 }
 
-// TestAdjust_NeutralWeatherPassThrough: a plan with neutral weather
-// (mult=1) on every leg must produce exactly Rivian's planned SoCs.
-func TestAdjust_NeutralWeatherPassThrough(t *testing.T) {
-	mild := &weather.Snapshot{HasApparent: true, ApparentTempC: 21}
-	adj := Adjust(80, []float64{60, 40}, []Leg{{Weather: mild}, {Weather: mild}}, 20, 1.0)
-	if adj.AdjustedArrivalSoC[0] != 60 || adj.AdjustedArrivalSoC[1] != 40 {
-		t.Errorf("pass-through broken: %v", adj.AdjustedArrivalSoC)
-	}
-	if adj.BelowTarget {
-		t.Errorf("BelowTarget should be false when final 40 ≥ target 20")
+// The profile multiplier sits on top of the weather's.
+func TestAdjust_BaseMultiplier(t *testing.T) {
+	adj := Adjust(80, []Waypoint{start(80), end(30)}, []Leg{{}}, 10, 1.1)
+	if math.Abs(adj.FinalArrivalSoC-(80-50*1.1)) > 1e-6 {
+		t.Errorf("final %v", adj.FinalArrivalSoC)
 	}
 }
 
-// TestAdjust_ChargingLegPassThrough: Rivian's response carries
-// post-charging arrival SoCs at charger waypoints — those legs have
-// arr > prev (e.g. 30 → 80). Multiplying that "delta" would amplify
-// the charge to 65 percentage points instead of 50; the code must
-// pass charging deltas through verbatim.
-func TestAdjust_ChargingLegPassThrough(t *testing.T) {
-	cold := &weather.Snapshot{HasApparent: true, ApparentTempC: 0}
-	// 80 → 30 (drive, drop 50, corrected) → 80 (charge, arrives at 80) → 20 (drive)
-	adj := Adjust(80, []float64{30, 80, 20}, []Leg{{Weather: cold}, {Weather: cold}, {Weather: cold}}, 15, 1.0)
-	if adj.AdjustedArrivalSoC[1] != 80 {
-		t.Errorf("charging stop got multiplied: %v want 80", adj.AdjustedArrivalSoC[1])
-	}
-	// Final leg: prev=80, arr=20, delta=60, mult=1.168 → 80 - 60*1.168 = 9.92
-	want := 80 - 60*Multiplier(cold)
-	if math.Abs(adj.AdjustedArrivalSoC[2]-want) > 1e-6 {
-		t.Errorf("post-charge leg: %v want %v", adj.AdjustedArrivalSoC[2], want)
-	}
-}
-
-// TestAdjust_NilLegWeather: a leg with no weather data uses
-// multiplier 1.0 (pass-through). This is the real-world fallback
-// when Open-Meteo fails on one leg but succeeds on others.
-func TestAdjust_NilLegWeather(t *testing.T) {
-	cold := &weather.Snapshot{HasApparent: true, ApparentTempC: 0}
-	// Two-leg plan: leg 1 has cold weather, leg 2 has no data.
-	adj := Adjust(80, []float64{50, 25}, []Leg{{Weather: cold}, {Weather: nil}}, 20, 1.0)
-	if adj.Multipliers[1] != 1.0 {
-		t.Errorf("nil-weather leg should be 1.0, got %v", adj.Multipliers[1])
-	}
-	// Leg 1 corrected, leg 2 verbatim.
-	want1 := 80 - 30*Multiplier(cold)
-	want2 := want1 - 25
-	if math.Abs(adj.AdjustedArrivalSoC[0]-want1) > 1e-6 {
-		t.Errorf("leg 1: %v want %v", adj.AdjustedArrivalSoC[0], want1)
-	}
-	if math.Abs(adj.AdjustedArrivalSoC[1]-want2) > 1e-6 {
-		t.Errorf("leg 2: %v want %v", adj.AdjustedArrivalSoC[1], want2)
-	}
-}
-
-// TestAdjust_NegativeFloor: a plan that would drop below 0% (legs +
-// cold derate exceed pack) must clamp at 0, not produce negative SoC.
-func TestAdjust_NegativeFloor(t *testing.T) {
-	cold := &weather.Snapshot{HasApparent: true, ApparentTempC: -20}
-	adj := Adjust(50, []float64{10}, []Leg{{Weather: cold}}, 5, 1.0)
-	if adj.AdjustedArrivalSoC[0] < 0 {
-		t.Errorf("SoC went negative: %v", adj.AdjustedArrivalSoC[0])
-	}
-	if !adj.BelowTarget {
-		t.Errorf("expected BelowTarget=true")
-	}
-}
-
-// TestAdjust_LengthMismatchReturnsNil: defensive — a caller that
-// passes mismatched lengths must get nil back, not garbage.
 func TestAdjust_LengthMismatchReturnsNil(t *testing.T) {
-	if adj := Adjust(80, []float64{50, 25}, []Leg{{}}, 20, 1.0); adj != nil {
+	if adj := Adjust(80, []Waypoint{start(80), end(25)}, []Leg{{}, {}}, 20, 1.0); adj != nil {
 		t.Errorf("mismatched lengths should return nil, got %+v", adj)
 	}
 }

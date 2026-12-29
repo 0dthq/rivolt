@@ -32,11 +32,9 @@ type Leg struct {
 	Weather *weather.Snapshot
 }
 
-// Adjustment is the output. AdjustedArrivalSoC[i] is the corrected
-// SoC at waypoint i, in percent. Multipliers[i] is the leg multiplier
-// for the leg ending at waypoint i+1 (so Multipliers has len == len-1
-// of the waypoint slice). For the origin waypoint, AdjustedArrivalSoC
-// equals the input StartingSoC.
+// Adjustment is the output. AdjustedArrivalSoC[i] is the corrected arrival at
+// waypoint i+1 (the origin has none), in percent, and Multipliers[i] the
+// multiplier of the leg that ends there.
 type Adjustment struct {
 	AdjustedArrivalSoC []float64
 	Multipliers        []float64
@@ -104,54 +102,81 @@ func Multiplier(s *weather.Snapshot) float64 {
 	return m
 }
 
-// Adjust re-runs the cumulative SoC subtraction with per-leg
-// multipliers applied. startingSoC + waypointArrivalSoC describe the
-// uncorrected plan; len(legs) must equal len(waypointArrivalSoC)
-// (one leg per arrival), and waypointArrivalSoC[i] is the SoC
-// Rivian forecast at waypoint i+1 (origin is implied).
+// Waypoint is what the plan says about one place on the route, in percent: the
+// charge the truck arrives with and the charge it leaves with. 0 is also what
+// a missing figure reads as.
+type Waypoint struct {
+	ArrivalSoC   float64
+	DepartureSoC float64
+}
+
+// Adjust drives the plan again with each leg's energy scaled. waypoints are the
+// plan's places in order, the origin first; len(legs) must be one less, leg i
+// ending at waypoint i+1.
 //
-// targetArrivalSoC is the user's floor; the returned BelowTarget is
-// true when the corrected final arrival is below it.
+// A leg uses what the plan says the truck left the place before with, less what
+// it arrives with: that, and only that, is scaled. At a charge the truck leaves
+// with the plan's departure figure (it charges to the level the plan names, so
+// a cold leg costs charging time, which is not counted here), or with what it
+// has if that is already more. A place without a charge changes nothing.
 //
-// baseMultiplier is a trip-wide multiplier applied to every leg's
-// consumption on top of the per-leg weather multiplier. Pass 1.0
-// when there's no profile correction. Profile contribution
-// (wheels, tires, accessories, payload) comes through here from
-// internal/tripprofile so the pipeline stays single-pass.
-func Adjust(startingSoC float64, waypointArrivalSoC []float64, legs []Leg, targetArrivalSoC, baseMultiplier float64) *Adjustment {
-	if len(legs) != len(waypointArrivalSoC) {
+// A leg the corrected charge does not cover ends at 0, and so does everything
+// after it: the plan's later charges are no use to a truck that has not got
+// there.
+//
+// baseMultiplier is a trip-wide multiplier applied to every leg on top of its
+// weather multiplier (the profile correction, internal/tripprofile); 1.0 when
+// there is none. BelowTarget is true when the corrected final arrival is below
+// targetArrivalSoC.
+func Adjust(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrivalSoC, baseMultiplier float64) *Adjustment {
+	if len(waypoints) < 2 || len(legs) != len(waypoints)-1 {
 		return nil
 	}
 	if baseMultiplier <= 0 {
 		baseMultiplier = 1.0
 	}
 	out := &Adjustment{
-		AdjustedArrivalSoC: make([]float64, len(waypointArrivalSoC)),
+		AdjustedArrivalSoC: make([]float64, len(legs)),
 		Multipliers:        make([]float64, len(legs)),
 	}
-	soc := startingSoC
-	prev := startingSoC
-	for i, arr := range waypointArrivalSoC {
-		delta := prev - arr // SoC drop on this leg
-		// Charging stops produce arr > prev (Rivian's arrival here is
-		// post-charging in some response shapes). Don't multiply a
-		// negative delta - that would amplify the charge instead of
-		// the consumption.
+	left := waypoints[0].DepartureSoC // what the plan says the truck left the last place with
+	if left <= 0 {
+		left = startingSoC
+	}
+	have := startingSoC // what it really left with
+	stranded := false
+	for i, w := range waypoints[1:] {
 		mult := Multiplier(legs[i].Weather) * baseMultiplier
 		out.Multipliers[i] = mult
-		if delta > 0 {
-			soc -= delta * mult
+		last := i == len(legs)-1
+		// A place on the way with no figures at all: the leg runs on to the next one.
+		if stranded || (!last && w.ArrivalSoC <= 0 && w.DepartureSoC <= 0) {
+			continue
+		}
+		var arrive float64
+		if used := left - w.ArrivalSoC; used >= 0 {
+			arrive = have - used*mult
 		} else {
-			soc = arr // pass through charging deltas verbatim
+			// The plan arrives with more than it left with, so a figure is missing
+			// on the way: what was already lost stays lost.
+			arrive = w.ArrivalSoC - math.Max(0, left-have)
 		}
-		if soc < 0 {
-			soc = 0
+		if arrive < 0 {
+			stranded = true
+			continue
 		}
-		out.AdjustedArrivalSoC[i] = soc
-		prev = arr
+		out.AdjustedArrivalSoC[i] = arrive
+		switch {
+		case w.DepartureSoC <= 0: // no departure figure: take it as no charge
+			left, have = w.ArrivalSoC, arrive
+		case w.DepartureSoC > w.ArrivalSoC:
+			left, have = w.DepartureSoC, math.Max(w.DepartureSoC, arrive)
+		default:
+			left, have = w.DepartureSoC, math.Max(0, arrive-(w.ArrivalSoC-w.DepartureSoC))
+		}
 	}
 	out.FinalArrivalSoC = out.AdjustedArrivalSoC[len(out.AdjustedArrivalSoC)-1]
-	out.BelowTarget = out.FinalArrivalSoC < targetArrivalSoC
+	out.BelowTarget = stranded || out.FinalArrivalSoC < targetArrivalSoC
 	return out
 }
 

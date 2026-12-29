@@ -400,14 +400,14 @@ func computeTripWeatherAdjustment(
 	if len(wps) < 2 {
 		return nil
 	}
-	// Drop the origin entry — arrivals start at waypoint index 1.
+	// One leg per waypoint after the origin.
 	type legCtx struct {
 		lat, lon, bearing float64
 		hasBearing        bool
 		at                time.Time
 	}
 	legs := make([]legCtx, 0, len(wps)-1)
-	arrivals := make([]float64, 0, len(wps)-1)
+	points := []tripweather.Waypoint{{ArrivalSoC: wps[0].ArrivalSoC, DepartureSoC: wps[0].DepartureSoC}}
 	for i := 1; i < len(wps); i++ {
 		from := wps[i-1]
 		to := wps[i]
@@ -427,7 +427,7 @@ func computeTripWeatherAdjustment(
 			bearing: bearing, hasBearing: true,
 			at: at,
 		})
-		arrivals = append(arrivals, to.ArrivalSoC)
+		points = append(points, tripweather.Waypoint{ArrivalSoC: to.ArrivalSoC, DepartureSoC: to.DepartureSoC})
 	}
 
 	// Parallel fetch with a 3s budget - Rivian's plan already cost
@@ -463,7 +463,7 @@ func computeTripWeatherAdjustment(
 	if profileMult <= 0 {
 		profileMult = 1.0
 	}
-	adj := tripweather.Adjust(startingSoC, arrivals, twLegs, targetArrivalSoC, profileMult)
+	adj := tripweather.Adjust(startingSoC, points, twLegs, targetArrivalSoC, profileMult)
 	if adj == nil {
 		return nil
 	}
