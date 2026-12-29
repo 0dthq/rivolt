@@ -36,7 +36,7 @@ type tripReceiptRequest struct {
 // which the browser draws on the device. Stateless: nothing is stored, no link is made, and no coordinate is logged. Places come back as areas
 // (a reverse lookup on our own geocoder of the point rounded to the grid), figures near the ends are rounded unless "exact" asks for them as planned, and the route sketch is sent only
 // when asked for, cut at the start, the destination, every added stop and home. "departure" is what Full details asks for: only then, and only
-// with exact figures, does the answer say when the trip leaves. See tripshare.BuildReceipt.
+// with exact figures, does the answer hold a time of day (when the trip leaves and arrives). See tripshare.BuildReceipt.
 func handleTripReceipt(tf *trips.Factory, sf *settings.Factory, photon *geocoding.PhotonClient) func(uuid.UUID, http.ResponseWriter, *http.Request) {
 	return func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -103,7 +103,7 @@ func handleTripReceipt(tf *trips.Factory, sf *settings.Factory, photon *geocodin
 }
 
 // savedDeparture is when a saved trip leaves (RFC 3339, "" when it was saved with no departure) and the zone it leaves in ("" when unknown). A trip
-// saved with its start's zone says so itself. One saved before that holds a time on the clock of whoever saved it: viewerTZ, as on the trip page.
+// saved with its start's zone says so itself. One saved before that holds a time on the clock of whoever saved it: viewerTZ, as on the trip page. A zone that was not saved is looked up from where the trip starts.
 func savedDeparture(inputs json.RawMessage, viewerTZ string) (at, tz string) {
 	var in struct {
 		At     string `json:"departure_at"`
@@ -117,7 +117,14 @@ func savedDeparture(inputs json.RawMessage, viewerTZ string) (at, tz string) {
 	if json.Unmarshal(inputs, &in) != nil {
 		return "", ""
 	}
-	wall, on := in.Local, namedZone(in.TZ)
+	tz = in.TZ
+	if namedZone(tz) == nil {
+		tz = ""
+		if in.Origin != nil {
+			tz = zonelookup.For(in.Origin.Lat, in.Origin.Lon)
+		}
+	}
+	wall, on := in.Local, namedZone(tz)
 	if wall == "" || on == nil {
 		wall, on = in.At, namedZone(viewerTZ)
 	}
@@ -128,14 +135,7 @@ func savedDeparture(inputs json.RawMessage, viewerTZ string) (at, tz string) {
 	if err != nil {
 		return "", ""
 	}
-	at = tripmultiday.ClockTime(read, on).UTC().Format(time.RFC3339)
-	switch {
-	case namedZone(in.TZ) != nil:
-		tz = in.TZ
-	case in.Origin != nil:
-		tz = zonelookup.For(in.Origin.Lat, in.Origin.Lon)
-	}
-	return at, tz
+	return tripmultiday.ClockTime(read, on).UTC().Format(time.RFC3339), tz
 }
 
 // namedZone is the zone with that IANA name; nil for none, an unknown one or the server's own.

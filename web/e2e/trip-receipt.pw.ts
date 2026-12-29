@@ -13,7 +13,7 @@ const RECEIPT = {
     { kind: "charge", name: "Example Fast Charge · Barstow", dur_s: 1080, from_soc: 41, to_soc: 80, max_kw: 250 },
     { kind: "drive", from: "Example Fast Charge", to: "Las Vegas area", dist_m: 241401, dur_s: 8400, from_soc: 80, to_soc: 30, rounded: true },
   ],
-  totals: { dist_m: 402335, drive_s: 14400, charge_s: 1080, stops: 1, arrive_at: "2026-11-21T21:00:00Z", arrival_soc: 30 },
+  totals: { dist_m: 402335, drive_s: 14400, charge_s: 1080, stops: 1, arrival_soc: 30 },
   sketch: ["_p~iF~ps|U_ulLnnqC"],
 };
 
@@ -27,7 +27,7 @@ async function open(page: Page, key: boolean, plan: unknown = WITH_LINE) {
   await page.route("**/api/trips/saved/st-a/receipt", (r) => {
     const asked = r.request().postDataJSON() as (typeof bodies)[number];
     bodies.push(asked);
-    return r.fulfill(j(asked.departure ? { ...RECEIPT, depart_at: "2026-11-21T15:00:00Z", depart_tz: "America/Denver" } : RECEIPT));
+    return r.fulfill(j(asked.departure ? { ...RECEIPT, depart_at: "2026-11-21T15:00:00Z", depart_tz: "America/Denver", totals: { ...RECEIPT.totals, arrive_at: "2026-11-21T21:00:00Z" } } : RECEIPT));
   });
   let links = 0;
   await page.route("**/api/trips/saved/st-a/share*", (r) => { links++; return r.fulfill(j({ links: [] })); });
@@ -53,8 +53,8 @@ test("Share on a saved trip opens the receipt, not the link sheet: Private first
   await expect(card).not.toHaveAttribute("aria-label", /area|Example|Home to Denver|Route map/);
   expect(bodies.map((b) => [b.exact, b.departure])).toEqual([[false, false]]);
   expect(bodies[0].viewer_tz).toMatch(/./);
-  await expect(card).not.toHaveAttribute("aria-label", /Leave|Nov/);
-  await expect(sheet.getByTestId("trip-receipt-says")).toHaveText(/^Shows arrival time, /);
+  await expect(card).not.toHaveAttribute("aria-label", /Leave|Arrive|Nov|\d:\d\d/);
+  await expect(sheet.getByTestId("trip-receipt-says")).toHaveText(/^Shows distances and times, /);
   await sheet.getByRole("button", { name: "Full details" }).click();
   await expect.poll(() => bodies.map((b) => [b.exact, b.departure])).toEqual([[false, false], [true, true]]);
   await expect(card).toHaveAttribute("aria-label", /Leave Sat, Nov 21 · 8:00\sAM\sMST/);
@@ -66,8 +66,8 @@ test("Share on a saved trip opens the receipt, not the link sheet: Private first
   await expect(card).not.toHaveAttribute("aria-label", /area|Example/);
   // One part off is no longer Full details: the departure goes with it.
   await expect(card).toHaveAttribute("aria-label", /DRIVE/);
-  await expect(card).not.toHaveAttribute("aria-label", /Leave|Nov/);
-  await expect(sheet.getByTestId("trip-receipt-says")).toHaveText(/^Shows arrival time, /);
+  await expect(card).not.toHaveAttribute("aria-label", /Leave|Arrive|Nov|\d:\d\d/);
+  await expect(sheet.getByTestId("trip-receipt-says")).toHaveText(/^Shows the trip name as you saved it, exact distances and times, /);
   expect(bodies.at(-1)).toMatchObject({ exact: true, departure: false });
   await expect(sheet.getByRole("button", { name: "Save image" })).toBeEnabled();
   const dl = page.waitForEvent("download");

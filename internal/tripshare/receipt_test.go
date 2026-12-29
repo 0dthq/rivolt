@@ -104,9 +104,8 @@ func TestReceiptRounding(t *testing.T) {
 	if rec.Totals.DriveS%300 != 0 {
 		t.Errorf("total drive %d s is not a multiple of 5 min", rec.Totals.DriveS)
 	}
-	at, err := time.Parse(time.RFC3339, rec.Totals.ArriveAt)
-	if err != nil || at.Unix()%300 != 0 {
-		t.Errorf("arrival %q is not on a 5 minute mark", rec.Totals.ArriveAt)
+	if rec.Totals.ArriveAt != "" || rec.Totals.TripS%300 != 0 {
+		t.Errorf("arrival %q, trip %d s: want no time of day and a multiple of 5 min", rec.Totals.ArriveAt, rec.Totals.TripS)
 	}
 	km, _ := receiptFor(t, false, true, nil)
 	if km.Totals.DistM != 120000 {
@@ -120,7 +119,7 @@ func TestReceiptExact(t *testing.T) {
 	build := func(exact bool) *Receipt {
 		rec, err := BuildReceipt(context.Background(), ReceiptInput{
 			Input:  Input{Plan: planJSON(t, line, receiptWps(line), nil), DepartAt: "2026-11-21T15:00:00Z", PlannedAt: time.Unix(1, 0), CutM: 4000},
-			Sketch: true, Exact: exact, Name: func(context.Context, float64, float64) string { return "Somewhere area" },
+			Sketch: true, Exact: exact, Departure: exact, Name: func(context.Context, float64, float64) string { return "Somewhere area" },
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -323,7 +322,8 @@ func TestReceiptTotalReachesArriveWithAnAddedStop(t *testing.T) {
 	}
 }
 
-// The departure is on the receipt only when asked for; the arrival is the saved trip's own either way, also when the plan was made for another time.
+// A time of day is on the receipt only when the departure is asked for; the arrival is then the saved trip's own, also when the plan was made for
+// another time. How long the whole trip takes is there either way.
 func TestReceiptDeparture(t *testing.T) {
 	line := eastLine(36.9, -104.5, 1000, 121)
 	build := func(departAt string, asked bool) *Receipt {
@@ -340,12 +340,12 @@ func TestReceiptDeparture(t *testing.T) {
 	const leave, arrive = "2026-11-23T14:00:00Z", "2026-11-23T16:07:00Z"
 	for _, asked := range []bool{true, false} {
 		rec := build(leave, asked)
-		if rec.Totals.ArriveAt != arrive || rec.Totals.TripS != 127*60 {
+		if rec.Totals.TripS != 127*60 || asked && rec.Totals.ArriveAt != arrive {
 			t.Errorf("asked %v: arrive %s after %d s, want %s after 127 min", asked, rec.Totals.ArriveAt, rec.Totals.TripS, arrive)
 		}
 		b, _ := json.Marshal(rec)
-		if has := strings.Contains(string(b), "depart_"); has != asked {
-			t.Errorf("asked %v, the answer holds a departure: %v: %s", asked, has, b)
+		if has := strings.Contains(string(b), "2026-"); has != asked || has != strings.Contains(string(b), "depart_") {
+			t.Errorf("asked %v, the answer holds a time of day: %v: %s", asked, has, b)
 		}
 	}
 	if rec := build(leave, true); rec.DepartAt != leave || rec.DepartTZ != "America/Denver" {

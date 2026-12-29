@@ -20,7 +20,7 @@ import (
 	"github.com/apohor/rivolt/internal/trips"
 )
 
-// The answer says when the trip leaves only when Full details asks for it: a Private or a mixed image, and an app from before that, get none.
+// The answer holds a time of day only when Full details asks for it: a Private or a mixed image, and an app from before that, get none.
 func TestTripReceiptDepartureOnRequestPool(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -63,7 +63,7 @@ func TestTripReceiptDepartureOnRequestPool(t *testing.T) {
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, httptest.NewRequest("POST", "/"+saved.ID.String(), strings.NewReader(body)))
 		got := rec.Body.String()
-		if rec.Code != http.StatusOK || !strings.Contains(got, `"arrive_at":"2026-11-22T17:45:00Z"`) {
+		if rec.Code != http.StatusOK || departs != strings.Contains(got, `"arrive_at":"2026-11-22T17:45:00Z"`) || !strings.Contains(got, `"trip_s":6300`) {
 			t.Errorf("%s: %d %s", body, rec.Code, got)
 		}
 		if departs != strings.Contains(got, `"depart_at":"2026-11-22T16:00:00Z","depart_tz":"America/Los_Angeles"`) || departs != strings.Contains(got, "depart_") {

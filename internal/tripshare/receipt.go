@@ -49,8 +49,9 @@ type ReceiptTotal struct {
 	// TripS is the whole trip: all driving and all charging, folded home charges included, so Leave + TripS reaches Arrive. Rounded to 5 min when
 	// anything was folded at home or a row is rounded, so a gap to Driving + Charging reads as rounding, not as an exact hidden stop. Exact
 	// figures were asked for: not rounded, so that gap is the hidden stop.
-	TripS      int     `json:"trip_s"`
-	Stops      int     `json:"stops"`
+	TripS int `json:"trip_s"`
+	Stops int `json:"stops"`
+	// ArriveAt is there only when the departure was asked for: with TripS it says when the trip leaves.
 	ArriveAt   string  `json:"arrive_at,omitempty"`
 	ArrivalSoC float64 `json:"arrival_soc"`
 }
@@ -65,7 +66,7 @@ type ReceiptInput struct {
 	Sketch bool
 	Metric bool
 	Exact  bool
-	// Departure puts the departure on the receipt. Without it DepartAt only moves the arrival to the trip's own time.
+	// Departure puts the times of day on the receipt: when it leaves and when it arrives. Without it there is none, only how long things take.
 	Departure bool
 	DepartTZ  string
 	Name      AreaNamer
@@ -210,9 +211,6 @@ func BuildReceipt(ctx context.Context, in ReceiptInput) (*Receipt, error) {
 	var tripS int
 	anyRounded := false
 	prevDepart := origin.DepartureTimeUTC
-	if prevDepart == "" {
-		prevDepart = in.DepartAt
-	}
 	for i := 1; i < len(stops); i++ {
 		a, b := stops[i-1], stops[i]
 		if i-1 == first && first > 0 {
@@ -261,20 +259,22 @@ func BuildReceipt(ctx context.Context, in ReceiptInput) (*Receipt, error) {
 	}
 	r.Totals.ArrivalSoC = rt.ArrivalSoC
 	if dist := dest.DistanceFromOriginMeters - origin.DistanceFromOriginMeters; in.Exact {
-		r.Totals.DistM, r.Totals.ArriveAt = int(math.Round(dist)), arriveAt
+		r.Totals.DistM = int(math.Round(dist))
 	} else {
-		r.Totals.DistM, r.Totals.ArriveAt = roundDist(dist, in.Metric), roundTime(arriveAt)
+		r.Totals.DistM, arriveAt = roundDist(dist, in.Metric), roundTime(arriveAt)
 		r.Totals.DriveS = roundSecs(float64(r.Totals.DriveS))
 	}
 	// The whole trip is Arrive minus Leave, so the card's Leave + total = Arrive holds whatever the stops (added ones included) took; the
 	// sum of driving and charging stands in only when either time is missing.
 	r.Totals.TripS = tripS
-	if dep, arr := parseTime(in.DepartAt), parseTime(r.Totals.ArriveAt); !dep.IsZero() && !arr.IsZero() && arr.After(dep) {
+	if dep, arr := parseTime(in.DepartAt), parseTime(arriveAt); !dep.IsZero() && !arr.IsZero() && arr.After(dep) {
 		r.Totals.TripS = int(arr.Sub(dep).Seconds())
 	}
-	// Without the departure on it, a rounded receipt never holds a total to the minute: with the arrival it would say when the trip leaves.
-	if !in.Exact && (first > 0 || last < len(stops)-1 || anyRounded || !in.Departure) {
+	if !in.Exact && (first > 0 || last < len(stops)-1 || anyRounded) {
 		r.Totals.TripS = roundSecs(float64(r.Totals.TripS))
+	}
+	if in.Departure {
+		r.Totals.ArriveAt = arriveAt
 	}
 	if in.Sketch {
 		r.Sketch = snap.Route.Segments
