@@ -22,6 +22,18 @@ import { longerNote } from "./corrected";
 // and cost. The parent renders these inside <ol data-plan-timeline>.
 type Waypoint = TripRoute["Waypoints"][number];
 
+// "11:10 PM → 11:35 PM" at a stop: the words are for a screen reader, which would otherwise hear two times and an arrow.
+function Stay({ arrive, leave }: { arrive: string; leave: string }) {
+  if (!arrive && !leave) return null;
+  return (
+    <span data-stay-times className="whitespace-nowrap">
+      {arrive && <><span className="sr-only">arrive </span>{arrive}</>}
+      {arrive && leave && <span aria-hidden="true"> → </span>}
+      {leave && <><span className="sr-only">{arrive ? ", leave " : "leave "}</span>{leave}</>}
+    </span>
+  );
+}
+
 export function StopCard({
   kind,
   name,
@@ -100,7 +112,8 @@ export function StopCard({
   }, [detail]);
   return (
     <>
-    {time?.change && <li data-zone-change className="pt-sub px-3 py-1 text-neutral-400">{time.change}</li>}
+    {time?.date && <li data-list-note data-new-day className="pt-sub px-3 py-1 text-neutral-400">{time.date}</li>}
+    {time?.change && <li data-list-note data-zone-change className="pt-sub px-3 py-1 text-neutral-400">{time.change}</li>}
     <li ref={cardRef} data-kind={kind} style={nodeColor ? ({ "--node": nodeColor } as CSSProperties) : undefined} data-selected={selected ? "true" : undefined} data-ring={ring ? "" : undefined} onPointerEnter={ring ? (e) => { if (e.pointerType === "mouse") onHover?.(true); } : undefined} onPointerLeave={ring ? (e) => { if (e.pointerType === "mouse") onHover?.(false); } : undefined}>
       {ring && (
         <span data-charge-ring-rail aria-hidden="true">
@@ -132,7 +145,7 @@ export function StopCard({
           {(leg > 0 || (time && time.driveSec > 0 && !unreached)) && (
             <span data-leg-drive className="pt-sub shrink-0 text-neutral-400">
               {time && time.driveSec > 0 && !unreached && <>{formatDuration(time.driveSec)}{leg > 0 && " · "}</>}
-              {leg > 0 && <>{distanceIn(leg, distanceUnit).toFixed(0)}<Unit>{distanceUnit}</Unit></>}
+              {leg > 0 && <>{distanceIn(leg, distanceUnit).toFixed(0)} <Unit>{distanceUnit}</Unit></>}
             </span>
           )}
         </span>
@@ -146,11 +159,12 @@ export function StopCard({
           {isStop && !unreached && (
             <>
               {w.ChargeLonger && <span data-charge-to className="text-neutral-200">Charge to {w.DepartureSoC.toFixed(0)}<Unit>%</Unit></span>}
-              {arr && <span data-arrive>Arrive {arr}</span>}
-              {dep && <span data-leave>Leave {dep}</span>}
-              <span className="text-neutral-200">
-                {Math.round(w.ChargeDurationSec / 60)}<Unit>min</Unit>
-                {w.ChargeLonger && <span className="text-amber-300">, {longerNote(w.ChargeLonger)}</span>}
+              <span>
+                <Stay arrive={arr} leave={dep} />
+                <span className="text-neutral-200">
+                  {(arr || dep) && " · "}{Math.round(w.ChargeDurationSec / 60)} <Unit>min</Unit>
+                  {w.ChargeLonger && <span className="text-amber-300">, {longerNote(w.ChargeLonger)}</span>}
+                </span>
               </span>
               {costText != null && <span className="text-neutral-200">{costText}{w.ChargeLonger && costText !== "—" ? " or more" : ""}</span>}
             </>
@@ -159,8 +173,7 @@ export function StopCard({
           {kind === "via" && !unreached && (
             <>
               <span className="rounded-sm bg-neutral-800 px-1.5 py-0.5 text-[11px] uppercase tracking-wide text-neutral-300">Your stop</span>
-              {arr && <span data-arrive>Arrive {arr}</span>}
-              {time && dep && <span data-leave>Leave {dep}</span>}
+              <Stay arrive={arr} leave={time ? dep : ""} />
               <span>The route passes through it</span>
             </>
           )}
@@ -226,7 +239,7 @@ export function StopCard({
           </div>
           <div>
             <dt className="ui-label">Charge time</dt>
-            <dd className="pt-value text-neutral-100">{Math.round(w.ChargeDurationSec / 60)}<Unit>min</Unit></dd>
+            <dd className="pt-value text-neutral-100">{Math.round(w.ChargeDurationSec / 60)} <Unit>min</Unit></dd>
           </div>
           {stopCost && (
             <div>

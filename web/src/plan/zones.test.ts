@@ -60,11 +60,11 @@ describe("the clocks of a planned trip", () => {
 describe("the times of a route", () => {
   const w = (o: object) => o as never;
   it("shifts, rounds and writes on the given clock", () => {
-    expect(flat(formatWaypointTime("2026-11-14T23:39:40Z", 0, true))).toBe("05:40 PM");
-    expect(flat(formatWaypointTime("2026-11-14T23:39:40Z", 60_000))).toBe("05:40 PM");
-    expect(flat(formatWaypointTime("2026-11-14T23:40:00Z", 0, true, tripClocks({ arrive: "America/Los_Angeles" }, ARRIVE).arrive))).toBe("03:40 PM PST");
+    expect(flat(formatWaypointTime("2026-11-14T23:39:40Z", 0, true))).toBe("5:40 PM");
+    expect(flat(formatWaypointTime("2026-11-14T23:39:40Z", 60_000))).toBe("5:40 PM");
+    expect(flat(formatWaypointTime("2026-11-14T23:40:00Z", 0, true, tripClocks({ arrive: "America/Los_Angeles" }, ARRIVE).arrive))).toBe("3:40 PM PST");
     expect(formatWaypointTime(undefined, 0)).toBe("");
-    expect(flat(plainClock(ARRIVE))).toBe("05:40 PM");
+    expect(flat(plainClock(ARRIVE))).toBe("5:40 PM");
   });
   it("falls back to the departure plus the trip time when Rivian gives no arrival", () => {
     const route = { TotalTripDurationSec: 3600 };

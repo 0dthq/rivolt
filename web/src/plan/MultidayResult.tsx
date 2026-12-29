@@ -20,7 +20,7 @@ import { wholeDistance } from "./units";
 import { FarFutureNote } from "./FarFutureNote";
 import { replanFromWords } from "./plannerHelpers";
 import { backupStart } from "./replan";
-import { knownZone, tripClocks, type TripZones } from "./zones";
+import { knownZone, sameClock, tripClocks, type TripZones } from "./zones";
 
 // LONG_DAY_THRESHOLD_MI / LONG_DAY_THRESHOLD_HR drive the "long day"
 // chip on each day card. Picked from the road-trip rule of thumb that
@@ -146,6 +146,12 @@ export function MultidayResult({
   const money = (v: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: spend?.currency ?? "USD" }).format(v);
   const spendText = spend ? `${fmtRange(spend.low, spend.high, money)}${spend.unpriced || chargingLonger ? " or more" : ""}` : "";
   const failed = response.failed_day;
+  // Whether the trip has more than one clock anywhere: then each day's list names the zone it starts in.
+  const manyClocks = response.days.some((d) => {
+    const at = Date.parse(d.depart_at ?? "");
+    const first = response.days[0]?.start_tz;
+    return !!first && Number.isFinite(at) && [d.start_tz, d.end_tz, ...(d.plan.Routes?.[0]?.Waypoints.map((w) => w.Zone) ?? [])].some((z) => !!z && !sameClock(at, first, z));
+  });
   // A trip with a day the truck does not get through has no totals, and the server leaves out what follows that day.
   const stopped = response.days.find((d) => d.plan.Routes?.[0] && notReached(d.plan.Routes[0]));
   const short = !!stopped;
@@ -307,6 +313,7 @@ export function MultidayResult({
                       startsAtOrigin={i === 0 && !(replan?.mid && d.index === replan.fromDay)}
                       departureAt={d.depart_at || departureAt}
                       zones={dayZones(d, response.days[i - 1])}
+                      manyClocks={manyClocks}
                       cost={d.costs?.[0]}
                       primaryCost={d.costs?.[0]}
                     />

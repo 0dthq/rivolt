@@ -14,11 +14,11 @@ describe("stopTimes", () => {
   ];
   it("writes each place's own clock, names the start and says where the clock changes", () => {
     const [a, b, c] = stopTimes(trip, CENTRAL);
-    expect(a.leave).toMatch(/8:00\sAM\sCST/);
-    expect(b.arrive).toMatch(/^09:00\sAM$/);
-    expect(b.leave).toMatch(/^09:25\sAM$/);
+    expect(a.leave).toMatch(/^8:00\sAM\sCST/);
+    expect(b.arrive).toMatch(/^9:00\sAM$/);
+    expect(b.leave).toMatch(/^9:25\sAM$/);
     expect(c.arrive).toMatch(/^10:55\sAM$/);
-    expect(b.change).toBe("Mountain Time from here, clocks go back 1 hour");
+    expect(b.change).toBe("Mountain Time · clocks go back 1 hour");
     expect([a.change, c.change]).toEqual(["", ""]);
     expect([b.driveSec, b.driveM, c.driveSec, c.driveM]).toEqual([7200, 200_000, 5400, 150_000]);
   });
@@ -26,21 +26,25 @@ describe("stopTimes", () => {
     const rows = stopTimes(trip.map((p) => ({ ...p, zone: CENTRAL })), CENTRAL);
     expect(rows.map((r) => `${r.arrive}${r.leave}${r.change}`).join()).not.toMatch(/CST|Time/);
   });
-  it("dates a stop that falls after midnight, on its own clock", () => {
-    const [, b] = stopTimes([{ leaveMs: ms("2027-01-21T04:00:00Z"), zone: CENTRAL }, { arriveMs: ms("2027-01-21T06:40:00Z"), leaveMs: ms("2027-01-21T07:05:00Z"), zone: CENTRAL }], CENTRAL);
-    expect(b.arrive).toMatch(/Jan 21/);
-    expect(b.leave).not.toMatch(/Jan/);
+  it("says the new day once, before the first place reached after midnight", () => {
+    const rows = stopTimes([
+      { leaveMs: ms("2027-01-21T04:00:00Z"), zone: CENTRAL },
+      { arriveMs: ms("2027-01-21T06:40:00Z"), leaveMs: ms("2027-01-21T07:05:00Z"), zone: CENTRAL },
+      { arriveMs: ms("2027-01-21T08:00:00Z"), zone: CENTRAL },
+    ], CENTRAL);
+    expect(rows.map((r) => r.date)).toEqual(["", "Thursday, January 21", ""].map((d) => d && expect.stringMatching(/January 21/)));
+    expect(rows[1].arrive).not.toMatch(/Jan/);
   });
   it("Arizona has no daylight saving: it reads like Pacific in summer and like Mountain in winter", () => {
     expect(changeLine(ms("2027-07-01T18:00:00Z"), "America/Phoenix", "America/Los_Angeles")).toBe("");
-    expect(changeLine(ms("2027-07-01T18:00:00Z"), MOUNTAIN, "America/Phoenix")).toBe("Mountain Standard Time from here, clocks go back 1 hour");
+    expect(changeLine(ms("2027-07-01T18:00:00Z"), MOUNTAIN, "America/Phoenix")).toBe("Mountain Standard Time · clocks go back 1 hour");
     expect(changeLine(ms("2027-01-01T18:00:00Z"), MOUNTAIN, "America/Phoenix")).toBe("");
   });
   it("keeps real elapsed time across the night the clocks change", () => {
     // 2027-11-07, Chicago goes back an hour at 2:00.
     const [, b] = stopTimes([{ leaveMs: ms("2027-11-07T05:30:00Z"), zone: CENTRAL }, { arriveMs: ms("2027-11-07T08:30:00Z"), zone: CENTRAL }], CENTRAL);
     expect(b.driveSec).toBe(3 * 3600);
-    expect(b.arrive).toMatch(/^02:30\sAM/);
+    expect(b.arrive).toMatch(/^2:30\sAM/);
   });
   it("says whose clock a time is on when the place's zone is not known", () => {
     const [, b] = stopTimes([{ leaveMs: trip[0].leaveMs, zone: CENTRAL }, { arriveMs: trip[1].arriveMs }], CENTRAL);

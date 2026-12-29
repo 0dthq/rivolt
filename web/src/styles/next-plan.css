@@ -180,7 +180,7 @@
   position: relative;
   --node: oklch(80% 0.15 75);
 }
-:root [data-plan-timeline] > li[data-zone-change]::before {
+:root [data-plan-timeline] > li[data-list-note]::before {
   display: none;
 }
 :root [data-plan-timeline] > li[data-kind='start'] {

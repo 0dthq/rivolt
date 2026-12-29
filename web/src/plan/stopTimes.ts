@@ -16,8 +16,10 @@ export type StopTime = {
   /** The drive from the place before, 0 when not known. */
   driveSec: number;
   driveM: number;
-  /** "Mountain Time from here, clocks go back 1 hour", for the line above this row. */
+  /** "Mountain Time · clocks go back 1 hour", for the line above this row. */
   change: string;
+  /** "Wednesday, January 21", for the line above the first row of a later day. */
+  date: string;
 };
 
 const known = (ms: number | null | undefined): ms is number => ms != null && Number.isFinite(ms);
@@ -31,7 +33,7 @@ export function changeLine(ms: number, from: string, to: string): string {
   if (sameClock(ms, from, to)) return "";
   const hours = (offsetMs(ms, to) - offsetMs(ms, from)) / 3_600_000;
   const n = Math.abs(hours);
-  return `${zoneLong(ms, to)} from here, clocks go ${hours < 0 ? "back" : "forward"} ${n} ${n === 1 ? "hour" : "hours"}`;
+  return `${zoneLong(ms, to)} · clocks go ${hours < 0 ? "back" : "forward"} ${n} ${n === 1 ? "hour" : "hours"}`;
 }
 
 /**
@@ -45,31 +47,27 @@ export function stopTimes(places: TimedPlace[], startZone: string | undefined, m
   const many = manyClocks || (!!start && places.some((_, i) => known(at(i)) && (!zones[i] || !sameClock(at(i)!, start, zones[i]))));
   const date = (ms: number, zone: string | undefined) => wallOf(ms, zone).slice(0, 10);
   const leftAt = places[0]?.leaveMs;
-  const startDate = known(leftAt) ? date(leftAt, start) : "";
+  let dayShown = known(leftAt) ? date(leftAt, start) : ""; // the day the list is on
   let clockZone = start; // the clock of the last place whose zone is known
   return places.map((p, i) => {
     const zone = zones[i] ?? start;
     const named = !!start && many && (i === 0 || !zones[i]);
-    const write = (ms: number | null | undefined, from: string) => {
-      if (!known(ms)) return "";
-      const d = date(ms, zone);
-      return new Date(ms).toLocaleString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-        timeZone: zone,
-        ...(from && d !== from ? { month: "short", day: "numeric" } : {}),
-        ...(named ? { timeZoneName: "short" } : {}),
-      });
-    };
-    const arrive = write(p.arriveMs, startDate);
-    const leave = write(p.leaveMs, known(p.arriveMs) ? date(p.arriveMs, zone) : startDate);
+    const write = (ms: number | null | undefined) =>
+      known(ms) ? new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: zone, ...(named ? { timeZoneName: "short" } : {}) }) : "";
+    const arrive = write(p.arriveMs);
+    const leave = write(p.leaveMs);
     const prev = i > 0 ? places[i - 1] : undefined;
     const driveSec = prev && known(prev.leaveMs) && known(p.arriveMs) ? Math.max(0, Math.round((p.arriveMs - prev.leaveMs) / 1000)) : 0;
     const driveM = prev && p.distanceM ? Math.max(0, p.distanceM - (prev.distanceM ?? 0)) : 0;
     const when = at(i);
     const change = i > 0 && zones[i] && clockZone && known(when) ? changeLine(when, clockZone, zones[i]!) : "";
     if (zones[i]) clockZone = zones[i];
-    return { arrive, leave, driveSec, driveM, change };
+    let newDay = "";
+    if (known(when) && dayShown && date(when, zone) !== dayShown) {
+      dayShown = date(when, zone);
+      newDay = new Date(when).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", timeZone: zone });
+    }
+    return { arrive, leave, driveSec, driveM, change, date: newDay };
   });
 }
 
