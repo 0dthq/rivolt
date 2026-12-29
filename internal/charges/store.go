@@ -13,7 +13,6 @@ import (
 
 	"github.com/google/uuid"
 
-
 	"github.com/apohor/rivolt/internal/db"
 	"github.com/apohor/rivolt/internal/fence"
 	"github.com/apohor/rivolt/internal/histfloor"

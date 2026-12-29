@@ -291,3 +291,73 @@ func TestOwnChargersQuestionAndBill(t *testing.T) {
 		t.Errorf("after partial delete: %v %v", links, err)
 	}
 }
+
+// Undo asks "which network?" again only when the charge is left as the question found it.
+func TestOwnChargersUndoAndTheOpenQuestion(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	pool, err := db.Open(ctx, pgDSN(ctx, t))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	uid, err := db.EnsureUser(ctx, pool, "own-undo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := charges.NewFactory(pool, db.NewVehicleResolverFactory(pool)).For(uid)
+	at := func(id string, lat float64, ago time.Duration) {
+		t.Helper()
+		start := time.Now().UTC().Add(-ago).Truncate(time.Second)
+		c := sampleCharge(id, "own-rv", start, "charging_complete")
+		c.Lat, c.Lon, c.MaxPowerKW, c.Place, c.Network, c.NetworkState, c.CostSource = lat, -100, 90, "away", "", "needs_confirmation", ""
+		if err := store.Upsert(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := func(id string) (string, string) {
+		t.Helper()
+		c, err := store.GetByExternalID(ctx, id)
+		if err != nil || c == nil {
+			t.Fatal(c, err)
+		}
+		return c.Network, c.NetworkState
+	}
+	fill := func(lat float64, earlier, later string) string {
+		t.Helper()
+		at(earlier, lat, 48*time.Hour)
+		at(later, lat, 24*time.Hour)
+		own, n, err := store.NameCharger(ctx, later, charges.NameRequest{Name: "Springfield " + earlier, Network: "EVgo", FillEarlier: true})
+		if err != nil || n != 1 {
+			t.Fatal(own, n, err)
+		}
+		return own
+	}
+	undo := func(own string) {
+		t.Helper()
+		if n, err := store.UnfillOwnCharger(ctx, own); err != nil || n != 1 {
+			t.Fatal(n, err)
+		}
+	}
+
+	own := fill(33, "priced", "p2")
+	if _, err := store.UpdatePricing(ctx, "priced", 12.5, "USD", 0.31); err != nil {
+		t.Fatal(err)
+	}
+	undo(own)
+	if network, st := state("priced"); network != "" || st != "" {
+		t.Errorf("after a typed price, undo = %q %q", network, st)
+	}
+	if c, _ := store.GetByExternalID(ctx, "priced"); c.Cost != 12.5 || c.CostSource != "user" {
+		t.Errorf("price = %v %q", c.Cost, c.CostSource)
+	}
+
+	own = fill(34, "cleared", "c2")
+	if err := store.EditOwnCharger(ctx, own, "Springfield Fuel", ""); err != nil {
+		t.Fatal(err)
+	}
+	undo(own)
+	if network, st := state("cleared"); network != "" || st != "needs_confirmation" {
+		t.Errorf("after the network was cleared, undo = %q %q", network, st)
+	}
+}

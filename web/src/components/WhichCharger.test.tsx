@@ -56,6 +56,21 @@ describe("WhichCharger", () => {
     await waitFor(() => expect(unfill).toHaveBeenCalledWith("o1"));
   });
 
+  it("only offers a quiet link where a network or a billed charger is known", () => {
+    show({ charger_offer: "network" });
+    expect(screen.getByRole("button", { name: "Name the charger" })).toBeTruthy();
+    expect(screen.queryByText("Which charger was this?")).toBeNull();
+    cleanup();
+    show({ charger_offer: "billed" });
+    expect(screen.getByRole("button", { name: "Not this one?" })).toBeTruthy();
+  });
+
+  it("shows the listed charger at the spot instead of asking", () => {
+    show({ charger_listed: "Mall lot" });
+    expect(screen.getByText("Mall lot")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Not this one?" })).toBeTruthy();
+  });
+
   it("still lets a turned-down charge be named", () => {
     show({ charger_skipped: true });
     fireEvent.click(screen.getByText("Name the charger"));
