@@ -66,7 +66,7 @@ describe("RouteBar", () => {
 
   it("the SoC slider shows the live value when empty and a typed value with a reset", () => {
     const { onSoc } = setup({ live: 62 });
-    const slider = screen.getByRole("slider", { name: "Starting SoC" });
+    const slider = screen.getByRole("slider", { name: "Charge at start" });
     expect(slider).toHaveValue("62");
     expect(slider).toHaveAttribute("aria-valuetext", "62 percent, live");
     expect(document.querySelector("[data-plan-soc] output")).toHaveTextContent("62% (live)");
@@ -78,7 +78,7 @@ describe("RouteBar", () => {
   it("a typed SoC shows with a 'Use live' reset that clears it", () => {
     cleanup();
     const { onSoc } = setup({ value: "85", live: 62 });
-    expect(screen.getByRole("slider", { name: "Starting SoC" })).toHaveValue("85");
+    expect(screen.getByRole("slider", { name: "Charge at start" })).toHaveValue("85");
     expect(document.querySelector("[data-plan-soc] output")).toHaveTextContent("85%");
     expect(document.querySelector("[data-plan-soc] output")).not.toHaveTextContent("live");
     fireEvent.click(screen.getByRole("button", { name: "Use live" }));
@@ -88,7 +88,7 @@ describe("RouteBar", () => {
   it("with no typed value and no live state it asks for a charge, offers no live value, and Clear after a typed one", () => {
     setup({ live: null });
     expect(document.querySelector("[data-plan-soc] output")).toHaveTextContent("set a charge");
-    expect(screen.getByRole("slider", { name: "Starting SoC" })).toHaveAttribute("aria-valuetext", "not set");
+    expect(screen.getByRole("slider", { name: "Charge at start" })).toHaveAttribute("aria-valuetext", "not set");
     expect(screen.queryByRole("button", { name: /Use live|Clear/ })).toBeNull();
     cleanup();
     const { onSoc } = setup({ value: "70", live: null });

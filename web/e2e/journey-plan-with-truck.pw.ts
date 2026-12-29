@@ -116,7 +116,7 @@ for (const theme of ["dark", "light"] as const) {
     });
 
     await test.step("starting charge and the more options, opened and closed", async () => {
-      const soc = page.getByRole("slider", { name: "Starting SoC" });
+      const soc = page.getByRole("slider", { name: "Charge at start" });
       await soc.fill("85");
       await expect(soc).toHaveValue("85");
       await page.getByRole("button", { name: /^(Use live|Clear)$/ }).click(); // the stub sends no live charge here, so the reset reads Clear

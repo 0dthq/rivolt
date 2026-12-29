@@ -2775,6 +2775,8 @@ export const PLANNER_DEFAULTS = {
 export type PlannerFavorite = {
   id: string;
   label: string;
+  // The address the place was picked by, to tell two of the same name apart. Absent on places saved before.
+  address?: string;
   latitude: number;
   longitude: number;
 };
