@@ -241,7 +241,8 @@ for (const view of views) {
           expect(Math.abs(lum(fg) - lum(bg))).toBeGreaterThan(80);
         }
 
-        await quiet(page);
+        // The landing page's sample trip is drawn by a script for as long as it is on screen.
+        await quiet(page, view.name === "landing" ? { loops: ".lp-trip" } : {});
         await page.screenshot({
           path: path.join(SHOTS, `${scheme}-${vpName}-${view.name}.png`),
           fullPage: true,

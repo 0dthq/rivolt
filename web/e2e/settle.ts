@@ -60,7 +60,7 @@ export function watchRequests(page: Page): void {
 // the page has changed for a few looks in a row. It stands where a test used to sleep for a while, before a picture, a
 // measurement or a check that something did not appear. It does not see a timer that has not fired: a check of what a timer
 // must not do sets the page's clock and runs it (page.clock). Asked from here, so it also works under an installed clock.
-export async function quiet(page: Page, { held }: { held?: RegExp } = {}): Promise<void> {
+export async function quiet(page: Page, { held, loops }: { held?: RegExp; loops?: string } = {}): Promise<void> {
   const waiting = open.get(page);
   if (!waiting) throw new Error("quiet(page) needs watchRequests(page) before the first request (stubApi does it)");
   let last: string[] = [];
@@ -71,13 +71,15 @@ export async function quiet(page: Page, { held }: { held?: RegExp } = {}): Promi
       .poll(
         async () => {
           // A page that navigates during a look throws here: look again.
-          const now = await page.evaluate(() => {
+          const now = await page.evaluate((loops) => {
             const name = (el: Element | null | undefined) => (el ? `${el.tagName.toLowerCase()} "${el.getAttribute("class")?.slice(0, 60) ?? ""}"` : "?");
             // An animation that follows the scroll position has no end of its own: what it moves is seen by the boxes below.
             const running = document.getAnimations().filter((a) => a.playState === "running" && a.timeline === document.timeline);
             const target = (a: Animation) => (a.effect as KeyframeEffect | null)?.target;
             // What never stops (a spinner, a pulse) is not waited for, and neither is anything inside it.
-            const forever = running.filter((a) => a.effect?.getTiming().iterations === Infinity).map(target);
+            // Nor what a script redraws for ever, which the caller names (`loops`): it cannot be told from here.
+            const scripted = loops ? [...document.querySelectorAll(loops)] : [];
+            const forever = [...running.filter((a) => a.effect?.getTiming().iterations === Infinity).map(target), ...scripted];
             const moving = running.filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => name(target(a)));
             const boxes = [...document.querySelectorAll("body *")]
               .filter((el) => !forever.some((f) => f?.contains(el)))
@@ -85,8 +87,8 @@ export async function quiet(page: Page, { held }: { held?: RegExp } = {}): Promi
                 const r = el.getBoundingClientRect();
                 return `${name(el)} at ${Math.round(r.top)},${Math.round(r.left)} ${Math.round(r.width)}x${Math.round(r.height)}`;
               });
-            return [`moving: ${moving.join("; ")}`, `scroll: ${window.scrollX},${window.scrollY}`, `text: ${document.body.textContent}`, ...boxes];
-          }).catch((e: Error) => e);
+            return [`moving: ${moving.join("; ")}`, `scroll: ${window.scrollX},${window.scrollY}`, `text: ${scripted.reduce((text, el) => text.replace(el.textContent ?? "", ""), document.body.textContent ?? "")}`, ...boxes];
+          }, loops).catch((e: Error) => e);
           if (now instanceof Error) {
             why = now.message;
             same = 0;
