@@ -26,7 +26,7 @@ test(`desktop ${w}: the radar legend sits at the bottom of the map, clear of the
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Old trip/ }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await page.getByRole("button", { name: "Plan trip" }).click();
   const strip = page.locator("[data-radar-label]");
   await expect(strip).toBeVisible();
@@ -88,7 +88,7 @@ test("desktop 1280: a multi-day plan's flow map keeps the trip card at the ordin
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Two day/ }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await expect(page.locator("[data-day-card]").first()).toBeVisible();
   const strip = page.locator("[data-radar-label]").first();
   await expect(strip).toBeVisible();

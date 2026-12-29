@@ -1,4 +1,4 @@
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { backend } from "../lib/api";
 import { inDemo } from "../lib/demo";
 
@@ -13,15 +13,18 @@ export const zoneKey = (p: Place) => ["tripZone", keyOf(p)];
  */
 export function useZones(places: Place[]): (p: Place | null | undefined) => string | undefined {
   const unique = [...new Map(places.map((p) => [keyOf(p), p])).values()];
+  const qc = useQueryClient();
   const answers = useQueries({
     queries: unique.map((p) => ({
       queryKey: zoneKey(p),
       queryFn: () => backend.tripZones([{ lat: p.lat, lon: p.lon }]).then((r) => r.zones[0] ?? ""),
       enabled: !inDemo(),
       staleTime: Infinity,
+      gcTime: Infinity, // a place's zone does not change, and a plan can need it long after its start left the form
       retry: false,
     })),
   });
   const zones = new Map(unique.map((p, i) => [keyOf(p), answers[i].data || undefined]));
-  return (p) => (p ? zones.get(keyOf(p)) : undefined);
+  // A place that has left the form (a plan on screen can still start there) keeps the zone learned for it.
+  return (p) => (p ? zones.get(keyOf(p)) ?? (qc.getQueryData<string>(zoneKey(p)) || undefined) : undefined);
 }

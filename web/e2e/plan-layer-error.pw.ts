@@ -19,7 +19,7 @@ test("a failed layer request says so in the chip row; a good one clears it", asy
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Old trip/ }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await page.getByRole("button", { name: "Plan trip" }).click();
   const chips = page.locator("[data-map-chips]").first();
   await expect(chips.getByRole("button", { name: "Fast", exact: true })).toBeVisible();

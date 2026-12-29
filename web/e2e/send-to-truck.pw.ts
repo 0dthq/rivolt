@@ -43,7 +43,7 @@ async function openSaved(page: Page, name: RegExp) {
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: /^Saved/ }).click();
   await page.getByRole("button", { name }).first().click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
 }
 
 async function changeTo(page: Page, to: string) {
