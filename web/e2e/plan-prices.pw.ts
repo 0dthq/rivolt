@@ -75,7 +75,6 @@ for (const next of [true]) {
     const page = await ctx.newPage();
     await open(page, next, { ...base, dcfc_spend_low: 14.4, dcfc_spend_high: 14.4, priced_stops: 1, unpriced_stops: 2, estimate_basis: "observed", breakdown: [stop(OBSERVED, 14.4, 14.4)] });
     await expect(page.locator("[data-cost-note]")).toContainText("1 of 3 stops priced; the rest show their price at the charger");
-    expect(await body(page)).toMatch(/\$14\.40\s*or more/);
     await ctx.close();
   });
 

@@ -4,7 +4,7 @@ import { arrivalMs, formatDuration } from "./format";
 import { firstLonger, notReached } from "./corrected";
 import { plainClock, type Clock } from "./zones";
 import { CostEstimateNote } from "./CostEstimateNote";
-import { estimateLabel, fmtRange, NO_PRICE_TEXT, partialText, someUnpriced, spendView } from "../lib/planCost";
+import { estimateLabel, fmtRange, NO_PRICE_TEXT, partialText, spendView } from "../lib/planCost";
 import { Unit } from "./Unit";
 import { usePreferences } from "../lib/preferences";
 import { distanceIn } from "./units";
@@ -60,7 +60,7 @@ export function SummaryStrip({
   const later = !stops && firstLonger(route) >= 0;
   const arriveText = arriveMs == null ? "" : arriveClock(arriveMs);
   const arriveAt = stops ? "Not reached" : arriveText;
-  const orMore = (word: string, also = false) => (later || also) && <span data-or-more className="block text-xs font-normal">{word}</span>;
+  const orMore = (word: string) => later && <span data-or-more className="block text-xs font-normal">{word}</span>;
   const parts = split ? timeSplit(route.TotalTripDurationSec, route.TotalChargingDurationSec, route.TotalDriveDurationSec) : null;
   // The result as a hero (cost, arrival arc, time) over the map and a route timeline.
   return (
@@ -90,7 +90,7 @@ export function SummaryStrip({
             "—"
           ) : spend.kind === "range" ? (
             // A range is longer than one number: a little smaller, so it stays on one line.
-            <span className={fmtRange(spend.low, spend.high, fmtCurrency).includes("–") ? "text-[0.72em]" : undefined}>{fmtRange(spend.low, spend.high, fmtCurrency)}{orMore("or more", someUnpriced(spend))}</span>
+            <span className={fmtRange(spend.low, spend.high, fmtCurrency).includes("–") ? "text-[0.72em]" : undefined}>{fmtRange(spend.low, spend.high, fmtCurrency)}{orMore("or more")}</span>
           ) : spend.kind === "unpriced" ? (
             "—"
           ) : (

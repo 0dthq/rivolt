@@ -23,7 +23,7 @@ import { OvernightAdder, StopAdder, StopPreviewer } from "./tripTypes";
 import { isChargingWaypoint } from "./waypoints";
 import { routeDiff, routeLabel } from "./RouteChooser";
 import { StopPriceNote, stopCostOrDash } from "./StopPrice";
-import { estimateLabel, fmtRange, someUnpriced, spendView } from "../lib/planCost";
+import { estimateLabel, fmtRange, spendView } from "../lib/planCost";
 import { Stat } from "./Stat";
 import { climbLine, legEstimateLine, legWeatherFacts } from "./legWeather";
 import type { LegWeatherInfo } from "../map/legBadges";
@@ -263,8 +263,6 @@ export function RouteCard({
   const label = routeLabel(index, allRoutes);
   // A charge that takes longer than planned makes the time, the charging and the price the least they could be.
   const orMore = firstLonger(route) >= 0 ? " or more" : "";
-  // So does the price when a stop's price is not in it.
-  const costOrMore = orMore || (someUnpriced(spend) ? " or more" : "");
   // Title is JSX so the member price can render in green inline
   // without a verbal "with Membership" suffix - color carries the
   // meaning. Falls back to a single number when no savings exist.
@@ -276,7 +274,7 @@ export function RouteCard({
           · <span
             className="text-neutral-200 font-mono cursor-help"
             title="Fast-charging stops on this route, at the price shown on each stop."
-          >{fmtRange(spend.low, spend.high, fmtCurrency)}{costOrMore}</span>
+          >{fmtRange(spend.low, spend.high, fmtCurrency)}{orMore}</span>
           {gasEquiv > 0.5 && (
             <>
               {" / "}
@@ -702,7 +700,7 @@ export function RouteCard({
                   <td className="px-2 py-2">—</td>
                   {stopBreakdown.length > 0 && (
                     <td className="px-2 py-2 font-mono text-right text-neutral-200">
-                      {spend.kind === "range" ? `${fmtRange(spend.low, spend.high, fmtCurrency)}${costOrMore}` : "—"}
+                      {spend.kind === "range" ? `${fmtRange(spend.low, spend.high, fmtCurrency)}${orMore}` : "—"}
                     </td>
                   )}
                   <td className="px-2 py-2"></td>
