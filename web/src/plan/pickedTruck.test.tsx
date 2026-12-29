@@ -94,6 +94,28 @@ describe("both trucks' changes together", () => {
     expect(new Set(charges.mock.calls.map((c) => c[1]))).toEqual(new Set(["b"]));
     expect(plan.mock.calls[0][0]).toMatchObject({ vehicle_id: "b", pack_kwh: 105, starting_soc: 70 });
   });
+
+  it("the line over the result keeps the charge the plan was made with, also for a trip saved with the other truck", async () => {
+    vi.spyOn(backend, "homeLocationGet").mockResolvedValue(home as never);
+    vi.spyOn(backend, "vehicleState").mockImplementation(async (id: string) => (id === "a" ? { battery_level_pct: 90, charge_target_pct: 95 } : { battery_level_pct: 40, charge_target_pct: 70 }) as never);
+    vi.spyOn(backend, "charges").mockResolvedValue([{ VehicleID: "b", place_auto: "home", EnergyAddedKWh: 20, AvgPowerKW: 11 }] as never);
+    vi.spyOn(backend, "planTrip").mockResolvedValue({ Routes: [{ Waypoints: [] }] } as never);
+    writeLastTrip(last("Work", { vehicle: "b" }));
+    const r = await open();
+    act(() => { r.current.setOrigin({ ...at.b, label: "Casa" }); r.current.setDepartureAt(new Date(Date.now() + 48 * 3_600_000).toISOString().slice(0, 16)); });
+    await act(async () => { await r.current.planForm(); });
+    expect(r.current.routeSummary).toContain(" · 70%");
+    // Leaving now would start at 40%: that is the form's, the plan on screen was made with 70%.
+    act(() => r.current.setDepartureAt(""));
+    expect(r.current.autoStart?.soc).toBe(40);
+    expect(r.current.lineSoc).toBe("70");
+    // Saved when the other truck was picked, and planned from its 88%.
+    const saved = { id: "s", name: "T", inputs: { origin: { ...at.a, label: "A" }, destination: { lat: 39, lon: -98, label: "X" } }, plan: { Routes: [{ Waypoints: [{ DepartureSoC: 88 }, {}] }] }, created_at: "", updated_at: "" };
+    act(() => r.current.loadSavedTrip(saved as unknown as SavedTrip));
+    await waitFor(() => expect(r.current.loadedSnapshot).toBeTruthy());
+    expect(r.current.lineSoc).toBe("88");
+    expect(r.current.routeSummary).toContain(" · 88%");
+  });
 });
 
 it("plans the rest of a trip saved with another truck for the picked one", async () => {
