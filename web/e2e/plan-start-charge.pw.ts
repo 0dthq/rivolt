@@ -84,3 +84,25 @@ test("an opened trip names its plan's own charge, and a new plan of it is saved 
   await expect.poll(() => updates.length).toBe(1);
   expect(updates[0].inputs?.starting_soc).toBe("80");
 });
+
+test("Plan pressed before the home charges are in waits for them", async ({ page }) => {
+  await truckAtHome(page);
+  await page.route("**/api/charges?*", async (r) => {
+    await new Promise((done) => setTimeout(done, 1500));
+    await r.fulfill(j([1, 2, 3].map(() => ({ VehicleID: "veh-sample", PlaceOverride: "", place_auto: "home", EnergyAddedKWh: 40, AvgPowerKW: 10.5, MaxPowerKW: 11 }))));
+  });
+  await page.route("**/api/settings/planner/favorites", (r) => r.fulfill(j([{ label: "Cabin", latitude: 44.08, longitude: -103.23 }])));
+  const asked: { starting_soc?: number }[] = [];
+  await page.route("**/api/trips/plan", (r) => {
+    asked.push(r.request().postDataJSON());
+    return r.fulfill(j(DEMO_PLAN));
+  });
+  await page.goto("/trips/plan");
+  await expect(page.getByRole("button", { name: "Now 52%" })).toBeVisible();
+  await page.getByRole("button", { name: "Tomorrow 8am" }).click();
+  await page.locator('[data-plan-field][data-heading="To"] [data-plan-chip]').filter({ hasText: "Cabin" }).click();
+  await page.getByRole("button", { name: "Plan trip" }).click();
+  await expect.poll(() => asked.length).toBe(1);
+  expect(asked[0].starting_soc).toBe(80);
+  await expect(page.getByText(/80% charge(?! now)/).first()).toBeVisible();
+});
