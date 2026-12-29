@@ -135,7 +135,7 @@ test("each day of a multi-day trip has its own button and sends that day", async
 });
 
 for (const running of [true, false]) {
-  test(`a trip on screen ${running ? "can't be sent while a new plan is running" : "goes with its own places after a new plan has failed"}`, async ({ page }) => {
+  test(`a saved trip ${running ? "can't be sent while a new plan is running" : "leaves the screen when a new plan fails, and opened again goes with its own places"}`, async ({ page }) => {
     const sent = await planned(page);
     const [from, to] = [{ ...HOME, label: "Old start" }, { ...DES_MOINES, label: "Old end" }];
     await page.route("**/api/trips/saved", (r) => r.fulfill({ json: [{ id: "st-a", name: "Old trip", inputs: { origin: from, destination: to, extra_stops: [] }, plan: planFor(from, to), created_at: WHEN, updated_at: WHEN }] }));
@@ -150,11 +150,13 @@ for (const running of [true, false]) {
     await changeTo(page, "Omaha");
     await page.getByRole("button", { name: /^(Plan trip|Plan again|Re-?plan)/ }).first().click();
     await expect.poll(() => asked).toBeGreaterThan(0);
-    if (running) {
-      await expect(box.getByRole("button", { name: "Send to truck" })).toBeDisabled();
-      expect(sent).toHaveLength(0);
-      return;
-    }
+    // The old trip gives way to the new plan at once, so there is nothing on screen that could go to the truck under the new places.
+    if (!running) await expect(page.locator("[data-plan-submit-error]")).toBeVisible();
+    await expect(box).toHaveCount(0);
+    expect(sent).toHaveLength(0);
+    if (running) return;
+    await page.getByRole("tab", { name: /^Saved/ }).click();
+    await page.getByRole("button", { name: /Old trip/ }).first().click();
     await box.getByRole("button", { name: "Send to truck" }).click();
     await expect(box.getByText("Old end")).toBeVisible();
     await box.getByRole("button", { name: "Send", exact: true }).click();
