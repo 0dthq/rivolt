@@ -34,11 +34,17 @@ for (const late of [false, true]) test(`phone 393: the pills stay clear of the C
   if (late) {
     await page.addInitScript(() => {
       const real = window.scrollTo.bind(window);
+      let held: ScrollToOptions | null = null; // only the last one, released in one jump: two together carry the page past its place
       window.scrollTo = ((o: ScrollToOptions) => {
+        const waiting = held !== null;
+        held = o;
+        if (waiting) return;
         const go = () => {
           const map = document.querySelector<HTMLElement>("[data-plan-area='map'] .maplibregl-map"), corner = map?.querySelector(".maplibregl-ctrl-bottom-left");
-          if (map?.style.getPropertyValue("--plan-map-cover") && corner?.querySelector(".rivolt-trip-card") && !corner.getAnimations().length) real(o);
-          else setTimeout(go, 100);
+          if (map?.style.getPropertyValue("--plan-map-cover") && corner?.querySelector(".rivolt-trip-card") && !corner.getAnimations().length) {
+            real({ ...held, behavior: "auto" });
+            held = null;
+          } else setTimeout(go, 100);
         };
         go();
       }) as typeof window.scrollTo;
