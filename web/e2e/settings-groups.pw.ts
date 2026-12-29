@@ -37,6 +37,8 @@ const LINKS: [string, string, string][] = [
 
 async function signedIn(page: Page, opts: Parameters<typeof stubApi>[1] = {}) {
   await stubApi(page, { admin: false, ...opts });
+  // A server that offers the outside temperature, so its card is there.
+  await page.route("**/api/settings/ambient-temp", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ enabled: false }) }));
   // A server that bills, so the Plan card is there.
   await page.route("**/api/auth/me", (r) =>
     r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ user_id: "u-sample", username: "sample@example.com", role: "user", onboarding_completed: true, plan: "free", plan_source: null, plan_period_end: null, plan_trial_ends: null, plan_ended_at: null, plan_ended_source: null, billing_enabled: true, history_days: 90 }) }),
@@ -62,7 +64,7 @@ for (const w of [393, 1280] as const) {
     const you = page.locator("#you");
     await expect(you).toContainText("sample@example.com");
     await expect(you).toContainText("Rivian connected");
-    await expect(you.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await expect(you.getByRole("button", { name: "Sign out of Rivolt" })).toBeVisible();
     const tabs = page.locator("#you").locator("xpath=preceding-sibling::div[1]").getByRole("button");
     await expect(tabs).toHaveText(GROUPS);
     // Nothing is wider than the screen.

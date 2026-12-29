@@ -25,7 +25,7 @@ for (const [os, choice, expectLight] of [
     if (choice !== "system") {
       await page.addInitScript((c) => localStorage.setItem("rivolt.theme", c), choice);
     }
-    await page.goto("/settings");
+    await page.goto("/settings?tab=app");
     await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
     if (expectLight) await expect(html(page)).toHaveAttribute("data-theme", "light");
     else await expect(html(page)).not.toHaveAttribute("data-theme", "light");
@@ -43,7 +43,7 @@ test("choosing Dark under an OS in light sticks across a reload", async ({ brows
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "light" });
   const page = await ctx.newPage();
   await stubApi(page);
-  await page.goto("/settings");
+  await page.goto("/settings?tab=app");
   await expect(html(page)).toHaveAttribute("data-theme", "light");
   await page.locator("main").getByRole("radio", { name: "Dark" }).click();
   await expect(html(page)).not.toHaveAttribute("data-theme", "light");
@@ -61,7 +61,7 @@ test("header switch: one tap sets the theme, stays in sync with Settings, fits a
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "light" });
   const page = await ctx.newPage();
   await stubApi(page);
-  await page.goto("/settings");
+  await page.goto("/settings?tab=app");
   const sw = page.locator("[data-theme-switch]");
   await expect(sw.getByRole("radio", { name: "Auto" })).toHaveAttribute("aria-checked", "true");
   for (const [name, light] of [["Dark", false], ["Light", true], ["Dark", false]] as const) {
@@ -125,7 +125,7 @@ for (const reduce of [false, true]) {
         };
       }
     });
-    await page.goto("/settings");
+    await page.goto("/settings?tab=app");
     await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
     await page.locator("[data-theme-switch]").getByRole("radio", { name: "Light" }).click();
     await expect(html(page)).toHaveAttribute("data-theme", "light");
@@ -142,7 +142,7 @@ test("a second tap during the reveal still lands @webkit", async ({ browser }) =
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
   const page = await ctx.newPage();
   await stubApi(page);
-  await page.goto("/settings");
+  await page.goto("/settings?tab=app");
   const sw = page.locator("[data-theme-switch]");
   // Raw mouse clicks: Playwright's own click waits for the page to receive events, which would hide a dropped tap.
   const at = async (name: string) => {
@@ -164,7 +164,7 @@ test("a press on another control during the reveal only ends it", async ({ brows
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
   const page = await ctx.newPage();
   await stubApi(page);
-  await page.goto("/settings");
+  await page.goto("/settings?tab=app");
   await page.evaluate(() => {
     const b = document.createElement("button");
     b.id = "probe";

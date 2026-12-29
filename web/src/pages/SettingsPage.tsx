@@ -392,7 +392,7 @@ function AccountIdentityCard() {
             )}
           </div>
         </div>
-        <SignOutButton label="Sign out" />
+        <SignOutButton label="Sign out of Rivolt" solid />
       </div>
     </Card>
   );

@@ -10,11 +10,12 @@ test("Settings at 320 px and 200% text: no section runs off the side", async ({ 
   await stubApi(page);
   await page.goto("/settings");
   await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
-  const nav = page.getByRole("navigation", { name: /sections/i });
+  // Settings opens from the account's circle; its groups are the buttons under the title. /truck is measured too (it used to share a sub-nav).
+  const nav = page.locator("header").getByRole("link", { name: "Settings" });
   await expect(nav).toBeVisible();
-  // /admin is not a Settings section: it opens in the admin frame, outside this layout (its own specs check its widths).
-  const hrefs = (await nav.getByRole("link").evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).getAttribute("href") || ""))).filter((h) => !h.startsWith("/admin"));
-  expect(hrefs.length).toBeGreaterThan(1);
+  const groups = ["account", "security", "vehicle", "charging", "planner", "notifications", "app", "data"];
+  await expect(page.locator("main").getByRole("button", { name: "Trip planner" })).toBeVisible();
+  const hrefs = [...groups.map((g) => `/settings?tab=${g}`), "/truck"];
   for (const href of hrefs) {
     await page.goto(href);
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
