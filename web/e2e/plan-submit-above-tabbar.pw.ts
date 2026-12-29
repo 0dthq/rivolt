@@ -91,10 +91,11 @@ test("the pinned Plan trip button is laid out again when the phone's keyboard cl
     const vv = window.visualViewport!, full = vv.height, out: string[] = [];
     const to = (h: number) => { Object.defineProperty(vv, "height", { value: h, configurable: true }); vv.dispatchEvent(new Event("resize")); out.push(getComputedStyle(e).bottom); };
     to(full - 60); to(full); to(full - 300); to(full); // Safari's own bars, then the keyboard
-    await new Promise((r) => setTimeout(r, 200));
-    return [...out, getComputedStyle(e).bottom];
+    return out;
   });
-  expect(seen).toEqual(["56px", "56px", "56px", "57px", "56px"]);
+  expect(seen).toEqual(["56px", "56px", "56px", "57px"]);
+  // The row is put back two frames later: a busy runner can take any time over those, so it is waited for.
+  await expect(row).toHaveCSS("bottom", "56px");
 });
 
 // A failed plan puts its error text under the button, in the flow: it is not inside the pinned row and not pinned itself.

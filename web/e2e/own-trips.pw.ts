@@ -281,10 +281,11 @@ test("the save bar is laid out again when the phone's keyboard closes", async ({
     const bar = e.closest<HTMLElement>(".sticky")!, vv = window.visualViewport!, full = vv.height, out: string[] = [];
     const to = (h: number) => { Object.defineProperty(vv, "height", { value: h, configurable: true }); vv.dispatchEvent(new Event("resize")); out.push(getComputedStyle(bar).bottom); };
     to(full - 60); to(full); to(full - 300); to(full); // Safari's own bars, then the keyboard
-    await new Promise((r) => setTimeout(r, 200));
-    return [...out, getComputedStyle(bar).bottom];
+    return out;
   });
-  expect(seen).toEqual(["56px", "56px", "56px", "57px", "56px"]);
+  expect(seen).toEqual(["56px", "56px", "56px", "57px"]);
+  // The bar is put back two frames later: a busy runner can take any time over those, so it is waited for.
+  await expect(save.locator("xpath=ancestor::*[contains(@class,'sticky')][1]")).toHaveCSS("bottom", "56px");
   expect((await save.boundingBox())!.y).toBe(at);
 });
 
