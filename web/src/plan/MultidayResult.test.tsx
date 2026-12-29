@@ -81,6 +81,23 @@ describe("MultidayResult", () => {
     }
   });
 
+  it("keeps the place's clock on a day with a set start time where charging takes longer", () => {
+    const own = process.env.TZ;
+    process.env.TZ = "America/Chicago";
+    try {
+      const base = resp({});
+      const route = { Waypoints: [{ ChargeLonger: true, WaypointType: "charge_station" }], ArrivalSoC: 20, DestinationReached: true };
+      const days = base.days.map((d, i) => ({ ...d, plan: { Routes: i === 0 ? [route] : [] }, depart_at: "2026-10-20T13:00:00Z", arrive_at: "2026-10-21T01:40:00Z", start_tz: "America/New_York", end_tz: "America/Los_Angeles" })) as never;
+      render(<MultidayResult response={{ ...base, days }} originLabel="A" destLabel="B" />);
+      const text = document.body.textContent!.replace(/\s/g, " ");
+      expect(text).toContain("Depart 9:00 AM EDT at 80%");
+      expect(text).toContain("arrive 6:40 PM PDT or later at 20%");
+    } finally {
+      if (own === undefined) delete process.env.TZ;
+      else process.env.TZ = own;
+    }
+  });
+
   it("says an overnight charge can't be confirmed, with the nearest fast charger as a backup", () => {
     const line = (backup: unknown, needsAdapter?: boolean) => {
       cleanup();

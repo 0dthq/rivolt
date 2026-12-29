@@ -741,11 +741,14 @@ export default function TripPlanPage() {
                   const c1 = hypo.costs?.[0];
                   // A plan that doesn't get there has no time, arrival or cost to compare.
                   const short = notReached(r0) || notReached(r1);
+                  // An unpriced side is not zero dollars: no cost delta then.
+                  const spend0 = comparableSpend(c0);
+                  const spend1 = comparableSpend(c1);
                   return {
                     delta_total_time_sec: short ? 0 : r1.TotalTripDurationSec - r0.TotalTripDurationSec,
                     delta_arrival_soc_pct: short ? 0 : r1.ArrivalSoC - r0.ArrivalSoC,
                     delta_stop_count: newStops.length - origStops.length,
-                    delta_cost: short ? 0 : (comparableSpend(c1) ?? 0) - (comparableSpend(c0) ?? 0),
+                    delta_cost: short || spend0 == null || spend1 == null ? 0 : spend1 - spend0,
                     currency: c1?.currency || c0?.currency || "USD",
                     stops_kept: kept,
                     stops_dropped: droppedNames.length,
