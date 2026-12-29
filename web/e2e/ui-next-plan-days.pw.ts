@@ -63,7 +63,7 @@ async function plan(page: Page, body: object, edit?: () => Promise<void>) {
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Chicago to Denver/ }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await edit?.();
   await page.getByRole("button", { name: "Plan 3-day trip" }).click();
   await expect(page.getByText(/Day 3/).first()).toBeVisible();
@@ -176,7 +176,7 @@ test("add an overnight from the route bar: the hint, the row, then a 2-day plan"
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Chicago to Denver/ }).click();
-  await page.getByRole("tab", { name: "Planner" }).click();
+  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   const bar = page.locator("[data-plan-bar]");
   // Visible without opening More options, with the one-line hint.
   await expect(bar.getByText(/Going further than a day\?/)).toBeVisible();
