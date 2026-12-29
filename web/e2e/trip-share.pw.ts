@@ -55,7 +55,7 @@ async function openShared(page: Page, answer: ReturnType<typeof j>) {
 
 for (const [name, size] of [["phone", { width: 393, height: 852 }], ["desktop", { width: 1280, height: 900 }]] as const) {
   test(`the shared trip page opens a link with no account and clears the token (${name})`, async ({ browser }) => {
-    const ctx = await browser.newContext({ viewport: size, colorScheme: "dark" });
+    const ctx = await browser.newContext({ viewport: size, colorScheme: "dark", timezoneId: "America/Chicago" });
     const page = await ctx.newPage();
     const calls: string[] = [];
     page.on("request", (r) => calls.push(r.method() + " " + r.url()));
@@ -73,8 +73,9 @@ for (const [name, size] of [["phone", { width: 393, height: 852 }], ["desktop", 
     await expect(page.locator("[data-stop=charger]")).toHaveCount(1);
     await expect(page.locator("[data-stop=stop]")).toHaveCount(1);
     await expect(page.getByText("Example Fast Charge, CA")).toBeVisible();
-    // Times are in the trip's own zone: 16:00Z is 8:00 AM in Los Angeles.
-    await expect(page.getByText(/Leaves .*8:00\s?AM/)).toBeVisible();
+    // Times are in the trip's own zone, named for a reader on another clock: 16:00Z is 8:00 AM in Los Angeles.
+    await expect(page.getByText(/Leaves .*8:00\sAM\sPST/)).toBeVisible();
+    await expect(page.getByTestId("shared-trip-stops")).toContainText(/Arrive 10:40\sAM\sPST, leave 11:00\sAM\sPST/);
     await expect(page.getByText(/approximate/)).toBeVisible();
     // Phone: nothing sticks out sideways.
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -83,6 +84,15 @@ for (const [name, size] of [["phone", { width: 393, height: 852 }], ["desktop", 
     await ctx.close();
   });
 }
+
+test("the shared trip page names no zone for a reader on the trip's own clock", async ({ browser }) => {
+  const ctx = await browser.newContext({ timezoneId: "America/Los_Angeles" });
+  const page = await ctx.newPage();
+  await openShared(page, j(SNAPSHOT));
+  await expect(page.getByText(/Leaves .*8:00\sAM/)).toBeVisible();
+  await expect(page.getByTestId("shared-trip")).not.toContainText(/P[SD]T/);
+  await ctx.close();
+});
 
 test("a link that is off, a busy server and a rate limit each say so, and Try again asks again", async ({ page }) => {
   await openShared(page, j({ error: "not found" }, 404));

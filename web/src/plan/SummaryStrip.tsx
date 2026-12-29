@@ -1,6 +1,7 @@
 import { ArcGauge } from "../components/ArcGauge";
 import type { TripCostEstimate, TripPlan, TripRoute } from "../lib/api";
-import { formatDuration, formatWaypointTime } from "./format";
+import { arrivalMs, formatDuration } from "./format";
+import { plainClock, type Clock } from "./zones";
 import { CostEstimateNote } from "./CostEstimateNote";
 import { estimateLabel, fmtRange, NO_PRICE_TEXT, partialText, spendView } from "../lib/planCost";
 import { Unit } from "./Unit";
@@ -20,6 +21,7 @@ export function SummaryStrip({
   origin,
   dest,
   timeShiftMs,
+  arriveClock = plainClock,
   stopCount,
   chargeMinutes,
   compact = false,
@@ -31,6 +33,8 @@ export function SummaryStrip({
   origin?: Waypoint;
   dest?: Waypoint;
   timeShiftMs: number;
+  // The clock at the destination (tripClocks); the viewer's own when the plan names none.
+  arriveClock?: Clock;
   stopCount: number;
   chargeMinutes: number;
   compact?: boolean;
@@ -49,14 +53,8 @@ export function SummaryStrip({
   // With the key on, a corrected arrival of 0 is a real 0 (the correction clamps there), not "unknown": the gauge says 0% and is under the target.
   const known = split && adjustment ? true : arrSoCNext > 0;
   const low = known && reserve != null && arrSoCNext < reserve;
-  const arriveAt = (() => {
-    let t = formatWaypointTime(dest?.ArrivalTimeUTC, timeShiftMs, true);
-    if (!t && route.TotalTripDurationSec > 0) {
-      const originDep = origin?.DepartureTimeUTC ? new Date(origin.DepartureTimeUTC).getTime() : Date.now();
-      t = new Date(Math.round((originDep + route.TotalTripDurationSec * 1000 + timeShiftMs) / 60_000) * 60_000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    }
-    return t;
-  })();
+  const arriveMs = arrivalMs(route, origin, dest, timeShiftMs, true);
+  const arriveAt = arriveMs == null ? "" : arriveClock(arriveMs);
   const parts = split ? timeSplit(route.TotalTripDurationSec, route.TotalChargingDurationSec, route.TotalDriveDurationSec) : null;
   // The result as a hero (cost, arrival arc, time) over the map and a route timeline.
   return (
@@ -126,7 +124,8 @@ export function SummaryStrip({
         </div>
         <div>
           <dt className="ui-label">Arrive</dt>
-          <dd className="pt-value tabular-nums min-[360px]:whitespace-nowrap text-neutral-100">{arriveAt || "—"}</dd>
+          {/* Beside three others a named zone can be wider than its column: there it goes under the time instead of into the distance. */}
+          <dd data-plan-arrive className="pt-value tabular-nums min-[360px]:max-sm:whitespace-nowrap text-neutral-100">{arriveAt || "—"}</dd>
         </div>
         <div>
           <dt className="ui-label">Distance</dt>

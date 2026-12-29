@@ -15,6 +15,7 @@ import { wholeDistance } from "./units";
 import { FarFutureNote } from "./FarFutureNote";
 import { replanFromWords } from "./plannerHelpers";
 import { backupStart } from "./replan";
+import { knownZone, tripClocks, type TripZones } from "./zones";
 
 // LONG_DAY_THRESHOLD_MI / LONG_DAY_THRESHOLD_HR drive the "long day"
 // chip on each day card. Picked from the road-trip rule of thumb that
@@ -28,14 +29,22 @@ const SIMULATED_NOTE =
 
 export type StayChoice = { hookup?: HookupId; kw: number; campground?: boolean };
 
-const fmtDate = (iso: string) =>
-  new Date(iso).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+const fmtDate = (iso: string, zone?: string) =>
+  new Date(iso).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric", timeZone: knownZone(zone) });
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+// A day leaves on the clock of the place the night before ended at (the viewer's own on day 1) and arrives on the clock where it ends.
+const dayZones = (day: TripPlanMultidayDay, before?: TripPlanMultidayDay): TripZones => ({ depart: before?.end_tz, arrive: day.end_tz });
+function dayTimes(day: TripPlanMultidayDay, before?: TripPlanMultidayDay): { depart: string; arrive: string } {
+  const at = (iso?: string) => (iso ? new Date(iso).getTime() : NaN);
+  const clocks = tripClocks(dayZones(day, before), at(day.arrive_at));
+  const write = (ms: number, clock: typeof clocks.depart) => (Number.isFinite(ms) ? clock(ms, "numeric") : "");
+  return { depart: write(at(day.depart_at), clocks.depart), arrive: write(at(day.arrive_at), clocks.arrive) };
+}
 
 // OvernightRow is the night between two days: where, when you get in, and what
 // the charger adds. The next day's card starts from it. failedFor is the backup that day starts from when the charger here failed.
-export function OvernightRow({ day, stay, needsAdapter, failedFor }: { day: TripPlanMultidayDay; stay?: StayChoice; needsAdapter: boolean; failedFor?: string }) {
+// `before` is the day before `day`, whose end says the clock `day` left on.
+export function OvernightRow({ day, before, stay, needsAdapter, failedFor }: { day: TripPlanMultidayDay; before?: TripPlanMultidayDay; stay?: StayChoice; needsAdapter: boolean; failedFor?: string }) {
   const { distanceUnit } = usePreferences();
   const o = day.overnight;
   if (!o) return null;
@@ -53,7 +62,7 @@ export function OvernightRow({ day, stay, needsAdapter, failedFor }: { day: Trip
         {hk && <div data-stay-note className="text-xs text-neutral-500">{camp ? campPowerLine(hk.id, kw) : hookupNote(hk.id, kw)}</div>}
         {camp && <div data-stay-warning className="text-xs text-amber-400">{CAMP_WARNING}</div>}
         <div className="text-neutral-400">
-          Arrive about {fmtTime(day.arrive_at)} at {day.arrival_soc.toFixed(0)}%. Parked about {o.parked_hours.toFixed(0)} h.
+          Arrive about {dayTimes(day, before).arrive} at {day.arrival_soc.toFixed(0)}%. Parked about {o.parked_hours.toFixed(0)} h.
         </div>
         <div className="text-neutral-400">
           {failedFor ? (
@@ -177,6 +186,7 @@ export function MultidayResult({
           const hrs = r ? r.TotalDriveDurationSec / 3600 : 0;
           const isLongDay = miles > LONG_DAY_THRESHOLD_MI || hrs > LONG_DAY_THRESHOLD_HR;
           const stops = r ? chargingStopCount(r) : 0;
+          const times = dayTimes(d, response.days[i - 1]);
           const shortM = r && r.BatteryEmptyToDestMeters > 0 ? r.BatteryEmptyToDestMeters : 0;
           return (
             <div key={d.index} className="space-y-3">
@@ -186,7 +196,7 @@ export function MultidayResult({
                     <span className="rounded-sm bg-emerald-900/40 px-1.5 py-0.5 text-xs font-semibold text-emerald-200">
                       Day {d.index}
                     </span>
-                    {d.depart_at && <span className="text-sm font-medium text-neutral-100">{fmtDate(d.depart_at)}</span>}
+                    {d.depart_at && <span className="text-sm font-medium text-neutral-100">{fmtDate(d.depart_at, response.days[i - 1]?.end_tz)}</span>}
                     {isLongDay && (
                       <span
                         className="rounded-sm bg-amber-900/40 px-1.5 py-0.5 text-xs text-amber-300"
@@ -200,9 +210,9 @@ export function MultidayResult({
                     {dayOrigin} → {dayDest}
                   </div>
                   <div className="mt-0.5 text-xs text-neutral-400">
-                    {d.depart_at ? `Depart ${fmtTime(d.depart_at)} at ${d.departure_soc.toFixed(0)}%` : `Start at ${d.departure_soc.toFixed(0)}%`}
+                    {d.depart_at ? `Depart ${times.depart} at ${d.departure_soc.toFixed(0)}%` : `Start at ${d.departure_soc.toFixed(0)}%`}
                     {r && ` · ${wholeDistance(r.TotalDriveDistanceMeters, distanceUnit)} · ${hrs.toFixed(1)} h driving · ${stops} charging stop${stops === 1 ? "" : "s"}`}
-                    {d.arrive_at && ` · arrive about ${fmtTime(d.arrive_at)} at ${d.arrival_soc.toFixed(0)}%`}
+                    {d.arrive_at && ` · arrive about ${times.arrive} at ${d.arrival_soc.toFixed(0)}%`}
                   </div>
                 </div>
                 {from && (
@@ -245,6 +255,7 @@ export function MultidayResult({
                       // chargers near its start.
                       startsAtOrigin={i === 0 && !(replan?.mid && d.index === replan.fromDay)}
                       departureAt={d.depart_at || departureAt}
+                      zones={dayZones(d, response.days[i - 1])}
                       cost={d.costs?.[0]}
                       primaryCost={d.costs?.[0]}
                     />
@@ -257,7 +268,7 @@ export function MultidayResult({
                 {r && dayAction?.(d)}
               </div>
               {r && !d.overnight && <OvernightSuggestions route={r} day={d.index} onUse={onAddOvernight} needsAdapter={needsAdapter} hasAdapter={hasAdapter} />}
-              <OvernightRow day={d} stay={d.overnight?.name ? stays?.[d.overnight.name] : undefined} needsAdapter={needsAdapter} failedFor={response.days[i + 1] ? backupStart(d, response.days[i + 1])?.name : undefined} />
+              <OvernightRow day={d} before={response.days[i - 1]} stay={d.overnight?.name ? stays?.[d.overnight.name] : undefined} needsAdapter={needsAdapter} failedFor={response.days[i + 1] ? backupStart(d, response.days[i + 1])?.name : undefined} />
             </div>
           );
         })}

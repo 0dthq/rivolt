@@ -28,6 +28,14 @@ describe("what-if preview", () => {
     expect(l[l.length - 1]).toBe(WHAT_IF_NOTICE);
     expect(l.join(" ")).not.toMatch(/free|working|stall/i);
   });
+  it("says the arrival on the destination's clock, named when it is not the viewer's", () => {
+    const own = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const r = { ...base, destination: { arrival_at: "2026-11-14T23:40:00Z" } } as WhatIfResponse;
+    const line = (zone?: string) => whatIfLines(r, "mi", zone).find((x) => x.includes("at the destination"))?.replace(/\s/g, " ");
+    expect(line("Asia/Kathmandu")).toMatch(/^About 5:25 AM \S+ at the destination \(estimate\)$/);
+    expect(line(own)).toMatch(/^About \d+:\d\d [AP]M at the destination \(estimate\)$/);
+    expect(line()).toBe(line(own));
+  });
   it("says 1 point, not 1 points", () => {
     const l = whatIfLines({ ...base, next_charge: { index: 2, is_destination: true, soc_drop_pts: 1.2 } }, "mi");
     expect(l).toContain("About 1 point lower at the destination");

@@ -3,7 +3,8 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "re
 import { EDIT_EVENT, type EditEventDetail } from "./routeBar";
 import { StopCard } from "./StopCard";
 import { SummaryStrip } from "./SummaryStrip";
-import { formatDuration, formatWaypointTime } from "./format";
+import { arrivalMs, formatDuration, formatWaypointTime } from "./format";
+import { tripClocks, type TripZones } from "./zones";
 import { CostEstimateNote } from "./CostEstimateNote";
 import { BottomSheet, type Snap } from "./BottomSheet";
 import { useSelectedStop } from "./selection";
@@ -65,6 +66,7 @@ export function RouteCard({
   chooser,
   dayLabel,
   startsAtOrigin,
+  zones,
   elevation,
   afterItinerary,
 }: {
@@ -79,6 +81,8 @@ export function RouteCard({
   dayLabel?: string;
   // False for a line that does not start at the trip's origin (a later day, a re-plan from the truck): the map then ignores "hide chargers near the start".
   startsAtOrigin?: boolean;
+  // The zones this route starts and ends in, as the plan names them.
+  zones?: TripZones;
   onAddStop?: StopAdder;
   onAddOvernight?: OvernightAdder;
   onPreviewStop?: StopPreviewer;
@@ -189,6 +193,8 @@ export function RouteCard({
       : Date.now();
     return userDep - rivianDep;
   })();
+  const arriveMs = arrivalMs(route, origin, dest, timeShiftMs);
+  const clocks = tripClocks(zones, arriveMs);
   const fmtCurrency = (v: number) =>
     new Intl.NumberFormat(undefined, {
       style: "currency",
@@ -280,6 +286,7 @@ export function RouteCard({
       origin={origin}
       dest={dest}
       timeShiftMs={timeShiftMs}
+      arriveClock={clocks.arrive}
       stopCount={charging.length}
       chargeMinutes={totalChargeMin}
       compact={next || stacked}
@@ -322,6 +329,7 @@ export function RouteCard({
       stopCost={kind === "stop" && n != null ? stopBreakdown[n] : undefined}
       currency={cost?.currency || "USD"}
       timeShiftMs={timeShiftMs}
+      clock={kind === "end" ? clocks.arrive : clocks.depart}
       selected={selectedStop === idx}
       onSelect={() => toggleStop(idx)}
       ring={planV2 && kind === "stop" && n != null}
@@ -432,6 +440,7 @@ export function RouteCard({
               onHoverStop={setHoverStop}
               onSelectStop={(idx) => setSelectedStop(idx)}
               departureAt={departureAt}
+              arriveZone={zones?.arrive}
               dayLabel={dayLabel}
               planV2={planV2}
               startsAtOrigin={startsAtOrigin}
@@ -508,6 +517,7 @@ export function RouteCard({
             onHoverStop={setHoverStop}
             onSelectStop={(idx) => setSelectedStop(idx)}
             departureAt={departureAt}
+            arriveZone={zones?.arrive}
             dayLabel={dayLabel}
             planV2={planV2}
               startsAtOrigin={startsAtOrigin}
@@ -536,18 +546,7 @@ export function RouteCard({
           label="Arrival"
           value={
             (() => {
-              // Prefer Rivian's per-waypoint arrival time when present.
-              // Fall back to (departure + totalTripDurationSec) so the
-              // stat always reads something useful — Rivian sometimes
-              // omits arrivalTimeUTC on the destination waypoint.
-              let t = formatWaypointTime(dest?.ArrivalTimeUTC, timeShiftMs);
-              if (!t && route.TotalTripDurationSec > 0) {
-                const originDep = origin?.DepartureTimeUTC
-                  ? new Date(origin.DepartureTimeUTC).getTime()
-                  : Date.now();
-                const arriveMs = originDep + route.TotalTripDurationSec * 1000 + timeShiftMs;
-                t = new Date(arriveMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-              }
+              const t = arriveMs == null ? "" : clocks.arrive(arriveMs);
               // Prefer the corrected arrival SoC when the
               // adjustment pipeline ran (weather and/or profile);
               // it's the realistic number the user will actually
@@ -598,8 +597,8 @@ export function RouteCard({
                   {haveDistances && distanceCell(originIdx)}
                   <td className="px-2 py-2">—</td>
                   <td className="px-2 py-2 font-mono text-neutral-100">
-                    {formatWaypointTime(origin.DepartureTimeUTC, timeShiftMs) && (
-                      <div className="text-xs text-neutral-500">{formatWaypointTime(origin.DepartureTimeUTC, timeShiftMs)}</div>
+                    {formatWaypointTime(origin.DepartureTimeUTC, timeShiftMs, false, clocks.depart) && (
+                      <div className="text-xs text-neutral-500">{formatWaypointTime(origin.DepartureTimeUTC, timeShiftMs, false, clocks.depart)}</div>
                     )}
                     {origin.DepartureSoC > 0 ? `${origin.DepartureSoC.toFixed(0)}%` : "—"}
                   </td>
@@ -623,14 +622,14 @@ export function RouteCard({
                     <td className="px-2 py-2">{w.Name || `(${w.Latitude.toFixed(3)}, ${w.Longitude.toFixed(3)})`}</td>
                     {haveDistances && distanceCell(wpIdx)}
                     <td className="px-2 py-2 font-mono">
-                      {formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs) && (
-                        <div className="text-xs text-neutral-500">{formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs)}</div>
+                      {formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, false, clocks.depart) && (
+                        <div className="text-xs text-neutral-500">{formatWaypointTime(w.ArrivalTimeUTC, timeShiftMs, false, clocks.depart)}</div>
                       )}
                       {w.ArrivalSoC.toFixed(0)}%
                     </td>
                     <td className="px-2 py-2 font-mono">
-                      {formatWaypointTime(w.DepartureTimeUTC, timeShiftMs) && (
-                        <div className="text-xs text-neutral-500">{formatWaypointTime(w.DepartureTimeUTC, timeShiftMs)}</div>
+                      {formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, false, clocks.depart) && (
+                        <div className="text-xs text-neutral-500">{formatWaypointTime(w.DepartureTimeUTC, timeShiftMs, false, clocks.depart)}</div>
                       )}
                       {w.DepartureSoC.toFixed(0)}%
                     </td>
@@ -659,8 +658,8 @@ export function RouteCard({
                   <td className="px-2 py-2">{destLabel || dest.Name || "Destination"}</td>
                   {haveDistances && distanceCell(destIdx)}
                   <td className="px-2 py-2 font-mono text-neutral-100">
-                    {formatWaypointTime(dest.ArrivalTimeUTC, timeShiftMs) && (
-                      <div className="text-xs text-neutral-500">{formatWaypointTime(dest.ArrivalTimeUTC, timeShiftMs)}</div>
+                    {formatWaypointTime(dest.ArrivalTimeUTC, timeShiftMs, false, clocks.arrive) && (
+                      <div className="text-xs text-neutral-500">{formatWaypointTime(dest.ArrivalTimeUTC, timeShiftMs, false, clocks.arrive)}</div>
                     )}
                     {dest.ArrivalSoC > 0 ? `${dest.ArrivalSoC.toFixed(0)}%` : "—"}
                   </td>
