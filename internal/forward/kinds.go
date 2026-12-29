@@ -83,7 +83,7 @@ var Kinds = map[Kind]Spec{
 	// 1-2 s when Rivian is healthy) with room for a slow answer, and keeps the whole sign-in inside the 30 s route deadline (the Rivian login
 	// itself is the slow part, and the drain wait is cut to 2 s). No retry: a second wait would double the time a user's sign-in hangs.
 	KindVehiclesPrime: {Timeout: 8 * time.Second, DrainWait: 2 * time.Second, Retry: false, Validate: func(a json.RawMessage) (any, error) { return decodeArgs[VehiclesPrimeArgs](a) }},
-	// service_info: the owner's reads stop at 16 s. No retry: a second round would repeat up to eight Rivian calls.
+	// service_info: the owner's reads stop at 17 s. No retry: a second round would repeat up to eight Rivian calls.
 	KindServiceInfo: {Timeout: 20 * time.Second, DrainWait: 4 * time.Second, Retry: false, Sealed: true,
 		Validate: func(a json.RawMessage) (any, error) { return decodeArgs[ServiceInfoArgs](a) },
 		Subject: func(a any) string {

@@ -79,7 +79,9 @@ func (c *PhotonClient) SearchNear(ctx context.Context, name string, count int, n
 		count = 10
 	}
 	if near == nil {
-		return c.searchRows(ctx, name, count, nil)
+		rows, err := c.searchRows(ctx, name, count, nil)
+		rows, _ = cityStateFirst(rows, rows)
+		return rows, err
 	}
 	type answer struct {
 		res []Result
@@ -98,7 +100,11 @@ func (c *PhotonClient) SearchNear(ctx context.Context, name string, count int, n
 	if plain.err != nil || len(plain.res) == 0 {
 		return biased, nil
 	}
-	return cityFirst(mergeBiased(biased, plain.res, count), plain.res), nil
+	merged := mergeBiased(biased, plain.res, count)
+	if rows, ok := cityStateFirst(merged, plain.res); ok {
+		return rows, nil
+	}
+	return cityFirst(merged, plain.res), nil
 }
 
 // isTypedSettlement reports a city or town (place=city or place=town) whose name is the whole query, "Boston" for "boston".
@@ -215,6 +221,7 @@ func (c *PhotonClient) searchRows(ctx context.Context, name string, count int, n
 		return nil, fmt.Errorf("photon: decode: %w", err)
 	}
 
+	city, state := splitCityState(name)
 	out := make([]Result, 0, count)
 	for _, f := range body.Features {
 		if len(out) == count {
@@ -222,6 +229,7 @@ func (c *PhotonClient) searchRows(ctx context.Context, name string, count int, n
 		}
 		r := searchResultFromProps(f.Properties, f.Geometry.Coordinates[1], f.Geometry.Coordinates[0])
 		r.Settlement = isTypedSettlement(f.Properties, name)
+		r.CityState = isTypedCityState(f.Properties, city, state)
 		if duplicateOf(out, r) {
 			continue
 		}
