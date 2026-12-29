@@ -9,6 +9,7 @@ import (
 
 	"github.com/apohor/rivolt/internal/forward"
 	"github.com/apohor/rivolt/internal/rivian"
+	"github.com/apohor/rivolt/internal/syntheticplan"
 )
 
 // planFailureClass marks an owner's reply that carries a planFailure body (a planner error the requester rebuilds).
@@ -57,7 +58,7 @@ func (p *forwardPlanner) PlanTrip(ctx context.Context, in rivian.PlanTripInput) 
 
 // planFailure is a planner error on the wire: enough to rebuild an error that behaves the same under errors.Is/As in the handlers.
 type planFailure struct {
-	Kind    string `json:"kind"` // upstream | rate_limit | invalid_trip | no_planner | no_fixture | needs_reauth | not_authenticated | other
+	Kind    string `json:"kind"` // upstream | rate_limit | invalid_trip | no_planner | no_fixture | needs_reauth | not_authenticated | breaker_open | paused | route_service | chargers | other
 	Msg     string `json:"msg"`
 	Class   string `json:"class,omitempty"`
 	Op      string `json:"op,omitempty"`
@@ -89,6 +90,14 @@ func planFailureOf(err error) planFailure {
 		f.Kind = "needs_reauth"
 	case errors.Is(err, rivian.ErrNotAuthenticated):
 		f.Kind = "not_authenticated"
+	case errors.Is(err, rivian.ErrUpstreamBreakerOpen):
+		f.Kind = "breaker_open"
+	case errors.Is(err, rivian.ErrUpstreamPaused):
+		f.Kind = "paused"
+	case errors.Is(err, syntheticplan.ErrRouteService):
+		f.Kind = "route_service"
+	case errors.Is(err, syntheticplan.ErrChargers):
+		f.Kind = "chargers"
 	case errors.As(err, &ue):
 		f.Kind, f.Class, f.Op, f.HTTP, f.Ext, f.Reason = "upstream", ue.Class.String(), ue.Op, ue.HTTPStatus, ue.ExtCode, ue.Reason
 	}
@@ -100,9 +109,20 @@ func planFailureOf(err error) planFailure {
 // Retry-After 5 and, in a multi-day plan, "the planner is busy". It is never retried on this pod, because the owner is probably still
 // inside a slow Rivian call and a local retry would double the load (DA ruling on #1687).
 //
-// Everything else that goes wrong before an answer is a local plan, not this error: the owner busy past its one retry (local_busy), Redis
-// down, the owner not ready, no owner or this pod being the owner (local), and an unknown group (no_group).
+// Everything else that goes wrong before an answer is a local plan, not this error: the owner still busy after the retries (local_busy), Redis
+// down, the owner not ready, no owner or this pod being the owner (local), and an unknown group (no_group). On a pod that may not plan for a
+// group it does not hold (NoLocal, AcquireOnRequest), those are this error too, and the busy one is errOwnerBusy.
 var errOwnerUnavailable = errors.New("the vehicle's owner did not answer")
+
+// errOwnerBusy is the errOwnerUnavailable of an owner that is there: the user already has its limit of calls running on it (another tab's plan,
+// a plan whose page was closed, the truck's live state). Nothing is reconnecting, so it has its own class and words. It always comes with
+// errOwnerUnavailable, so it is the same 503 with Retry-After.
+var errOwnerBusy = errors.New(ownerBusy)
+
+const (
+	classOwnerBusy = "busy"
+	ownerBusy      = "Rivolt is still working on your other requests"
+)
 
 // forwardedPlanError is a planner error that crossed the wire: its text is the owner's, and it matches the same sentinels and types.
 type forwardedPlanError struct {
@@ -130,6 +150,14 @@ func (f planFailure) err() error {
 		e.errs = []error{rivian.ErrNeedsReauth}
 	case "not_authenticated":
 		e.errs = []error{rivian.ErrNotAuthenticated}
+	case "breaker_open":
+		e.errs = []error{rivian.ErrUpstreamBreakerOpen}
+	case "paused":
+		e.errs = []error{rivian.ErrUpstreamPaused}
+	case "route_service":
+		e.errs = []error{syntheticplan.ErrRouteService}
+	case "chargers":
+		e.errs = []error{syntheticplan.ErrChargers}
 	}
 	return e
 }
@@ -147,6 +175,9 @@ func decodeForwardedPlan(res forward.Result) (*rivian.TripPlan, error) {
 		if json.Unmarshal(res.Body, &f) == nil && f.Kind != "" {
 			return nil, f.err()
 		}
+	}
+	if res.Busy {
+		return nil, &forwardedPlanError{msg: ownerBusy, errs: []error{errOwnerBusy, errOwnerUnavailable}}
 	}
 	// The owner could not be reached or would not answer: an outage the client can retry, not a verdict on the trip.
 	return nil, &forwardedPlanError{msg: errOwnerUnavailable.Error(), errs: []error{

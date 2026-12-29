@@ -49,10 +49,12 @@ func TestWebCarryScript(t *testing.T) {
 	write(t, filepath.Join(m, "assets", "stale-BBBBBBBB.js"), "stale")
 	mf, _ := json.Marshal(map[string]any{"files": map[string]int{"assets/recent-AAAAAAAA.js": now - 10*hour, "assets/stale-BBBBBBBB.js": now - 60*hour}})
 	write(t, filepath.Join(m, "MANIFEST.json"), string(mf))
-	// The newest final: an old file, kept whatever its age.
+	// The newest final: its own build's file, kept whatever its age. What that image itself carried from older builds is not taken: taking it made
+	// every release hold everything every release before it held, and the images grew without end.
 	f := filepath.Join(fix, "ghcr.io_apohor_rivolt_0.2.0", "web-carry")
 	write(t, filepath.Join(f, "assets", "release-CCCCCCCC.js"), "release")
-	ff, _ := json.Marshal(map[string]any{"files": map[string]int{"assets/release-CCCCCCCC.js": now - 500*hour}})
+	write(t, filepath.Join(f, "assets", "carried-EEEEEEEE.js"), "carried")
+	ff, _ := json.Marshal(map[string]any{"built_at": now - 500*hour, "files": map[string]int{"assets/release-CCCCCCCC.js": now - 500*hour, "assets/carried-EEEEEEEE.js": now - 900*hour}})
 	write(t, filepath.Join(f, "MANIFEST.json"), string(ff))
 	// The final before it predates the carry: the image exists, it has no /app/web-carry.
 	write(t, filepath.Join(fix, "ghcr.io_apohor_rivolt_0.1.0.nocarry"), "")
@@ -71,7 +73,7 @@ func TestWebCarryScript(t *testing.T) {
 	if !strings.Contains(string(b), "::warning::") {
 		t.Errorf("no warning annotation for the missing source:\n%s", b)
 	}
-	for name, want := range map[string]bool{"own-DDDDDDDD.js": true, "recent-AAAAAAAA.js": true, "release-CCCCCCCC.js": true, "stale-BBBBBBBB.js": false} {
+	for name, want := range map[string]bool{"own-DDDDDDDD.js": true, "recent-AAAAAAAA.js": true, "release-CCCCCCCC.js": true, "carried-EEEEEEEE.js": false, "stale-BBBBBBBB.js": false} {
 		_, err := os.Stat(filepath.Join(out, "assets", name))
 		if (err == nil) != want {
 			t.Errorf("%s collected=%v, want %v", name, err == nil, want)

@@ -2,7 +2,9 @@ import SwiftUI
 import XCTest
 @testable import Rivolt
 
-private final class LiveFakeServer: PushServer, @unchecked Sendable {
+/// On the main actor, as the tests that read it are: a registration comes from a task of its own.
+@MainActor
+private final class LiveFakeServer: PushServer {
     var registered: [String] = []
     var ended: [String] = []
 

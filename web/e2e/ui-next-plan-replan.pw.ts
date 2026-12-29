@@ -48,6 +48,7 @@ type Body = { origin_from_vehicle?: boolean; start_at?: string; starting_soc?: n
 
 async function open(page: Page, active: object, replan?: { status?: number; body: object }, days: object[] = DAYS, saved: { request?: object; inputs?: object } = { request: REQUEST }) {
   const reqs: Body[] = [];
+  await page.route("**/api/vehicles/owned", (r) => r.fulfill({ json: { vehicles: [{ rivian_vehicle_id: "sample", display_name: "Sample R1S", model: "R1S", pack_kwh: 135 }] } }));
   await page.route("**/api/trips/saved", (r) =>
     r.fulfill({
       status: 200,
@@ -55,7 +56,7 @@ async function open(page: Page, active: object, replan?: { status?: number; body
       body: JSON.stringify([{ id: "st-md", name: "Chicago to Denver", inputs: { origin: pt("Chicago", 41.88, -87.63), destination: pt("Denver", 39.74, -104.99), extra_stops: [pt("Peoria", 40.69, -89.59), pt("Des Moines", 41.59, -93.62), pt("North Platte", 41.12, -100.77)], overnight_flags: [false, true, true], ...saved.inputs }, plan: { kind: "multiday", request: saved.request, days, total: TOTAL }, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }]),
     }),
   );
-  await page.route("**/api/trips/saved/st-md/active", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ version: 1, saved_trip_id: "st-md", kind: "multiday", day_count: 3, remaining_days: 3, ...active }) }));
+  await page.route("**/api/trips/saved/st-md/active*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ version: 1, saved_trip_id: "st-md", kind: "multiday", day_count: 3, remaining_days: 3, ...active }) }));
   await page.route("**/api/trips/plan-multiday", (r) => {
     reqs.push(r.request().postDataJSON() as Body);
     return r.fulfill({ status: replan?.status ?? 200, contentType: "application/json", body: JSON.stringify(replan?.body ?? { days: [], total: TOTAL }) });
@@ -96,7 +97,7 @@ for (const v of [
     expect(reqs[0].origin_from_vehicle).toBe(true);
     expect(reqs[0].days).toHaveLength(3);
     expect(reqs[0].days[0].vias).toBeUndefined();
-    expect(reqs[0]).not.toHaveProperty("vehicle_id");
+    expect(reqs[0].vehicle_id).toBe("sample");
     expect(reqs[0]).not.toHaveProperty("starting_soc");
     // The old snapshot warning is replaced by the re-plan note.
     await expect(page.getByText(/Showing saved snapshot/)).toHaveCount(0);
@@ -113,8 +114,8 @@ for (const v of [
 
 test("re-plan without a connected truck: says what is missing and keeps the saved days", async ({ page }) => {
   await stubApi(page, { rivian: "disconnected" });
-  await page.route("**/api/vehicles/owned", (r) => r.fulfill({ json: { vehicles: [{ rivian_vehicle_id: "sample", display_name: "Sample R1S", model: "R1S", pack_kwh: 135 }] } }));
-  await open(
+  const asked = page.waitForRequest(/st-md\/active\?vehicle_id=sample$/);
+  const reqs = await open(
     page,
     { state: "active", current_day: 1, phase: "driving", position: POSITION },
     { body: { days: [], total: { distance_meters: 0, drive_duration_sec: 0, charging_duration_sec: 0 }, failed_day: 1, error: "day 1 could not be planned: the vehicle's owner did not answer", error_class: "outage" } },
@@ -123,6 +124,8 @@ test("re-plan without a connected truck: says what is missing and keeps the save
   await panel.getByRole("button", { name: "Re-plan from here" }).click();
   await panel.getByRole("button", { name: "Re-plan", exact: true }).click();
   await expect(panel.locator("[data-no-truck='disconnected']")).toContainText("Your Rivian is no longer connected. Reconnect it");
+  await asked; // where that truck is, and planned for it
+  expect(reqs[0].vehicle_id).toBe("sample");
   await expect(page.locator("[data-replan-note]")).toHaveCount(0);
   await expect(page.locator("[data-day-card]")).toHaveCount(3);
 });
@@ -282,6 +285,23 @@ test("no recent reading: the button is off with the reason, and a refusal shows 
   await page2.locator("[data-replan]").getByRole("button", { name: "Re-plan", exact: true }).click();
   await expect(page2.getByRole("alert")).toContainText("Your truck's position isn't available right now.");
   await ctx2.close();
+});
+
+test("the truck list slow, then failing: the panel says so, and Try again brings the re-plan back", async ({ page }) => {
+  await stubApi(page);
+  await open(page, { state: "active", current_day: 1, phase: "driving", position: POSITION });
+  let up = false;
+  await page.route("**/api/vehicles/owned", (r) => (up ? r.fallback() : r.fulfill({ status: 500, json: { error: "down" } })));
+  await page.reload();
+  await page.getByRole("tab", { name: "Saved" }).click();
+  await page.getByRole("button", { name: /Chicago to Denver/ }).click();
+  const panel = page.locator("[data-replan]");
+  await expect(panel.getByRole("status")).toHaveText("Loading your truck…");
+  await expect(panel.getByRole("button", { name: "Re-plan from here" })).toBeDisabled();
+  await expect(panel.getByRole("alert")).toContainText("Your trucks couldn't be loaded", { timeout: 20_000 }); // after the page's own retries
+  up = true;
+  await panel.getByRole("button", { name: "Try again" }).click();
+  await expect(panel.getByRole("button", { name: "Re-plan from here" })).toBeEnabled();
 });
 
 test("a trip that is not under way has no re-plan", async ({ browser }) => {

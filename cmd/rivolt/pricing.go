@@ -71,7 +71,8 @@ func newDCFCDetector(archive *chargers.Archive, ss *settings.Store, store *charg
 		in := dcfcrates.DetectInput{RivianCharger: rivianCharger, PeakKW: peakKW}
 		if lat != 0 || lon != 0 {
 			if store != nil {
-				vn, ok, err := store.NearestVerifiedNetwork(ctx, lat, lon, dcfcrates.SiteMemoryRadiusM)
+				rated := func(n string) bool { return dcfcrates.MatchNetwork(n).Slug != dcfcrates.UnmatchedNetwork.Slug }
+				vn, ok, err := store.NearestVerifiedNetwork(ctx, lat, lon, dcfcrates.SiteMemoryRadiusM, rated)
 				report(onErr, err)
 				if err == nil && ok {
 					in.Site = &dcfcrates.SiteMemory{Network: vn.Network, DistM: vn.DistM}

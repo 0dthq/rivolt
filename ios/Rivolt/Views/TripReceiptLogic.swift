@@ -116,6 +116,12 @@ enum TripReceiptLogic {
         return .init(label: "Charging cost (estimate)", value: Int(lo.rounded()) == Int(hi.rounded()) ? money(hi, cur) : "\(money(lo, cur))–\(money(hi, cur))")
     }
 
+    /// Some stops have a price and some don't (the web's `someUnpriced`): the amount leaves the others out. An older plan, with no basis, says nothing.
+    static func someUnpriced(_ c: TripCost?) -> Bool {
+        guard let c, c.estimateBasis != nil else { return false }
+        return (c.pricedStops ?? 0) > 0 && (c.unpricedStops ?? 0) > 0
+    }
+
     /// A part is on the card only when the person asked for it. The totals are the sums of the rows as shown, so the card adds up; the time on the
     /// right is the whole trip, leave to arrive. `name` is the saved name as it may be shared ("" when it may not).
     /// `full` is Full details: only then does the card say when the trip leaves and arrives.
@@ -182,7 +188,7 @@ enum TripReceiptLogic {
             map: parts.map && !(r.sketch ?? []).isEmpty ? r.sketch : nil,
             lines: !way.isEmpty && title != way ? [.init(title: "Route", right: "", sub: way, subRight: "")] + lines : lines,
             totals: totals,
-            cost: parts.cost ? costLine(cost).map { TripReceiptModel.Total(label: $0.label, value: $0.value, note: longer ? "or more" : nil) } : nil,
+            cost: parts.cost ? costLine(cost).map { TripReceiptModel.Total(label: $0.label, value: $0.value, note: longer || someUnpriced(cost) ? "or more" : nil) } : nil,
             costLeader: true,
             big: (dist(drives.reduce(0) { $0 + units($1.distM ?? 0, metric: metric) }, rounded: rounded, metric: metric), "\(parts.exact ? "" : "~")\(hmin(tripS))"),
             bigNote: longer ? "or more" : nil,

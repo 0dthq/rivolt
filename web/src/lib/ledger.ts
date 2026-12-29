@@ -50,6 +50,9 @@ export type ReceiptFlag =
   | "currency_mismatch";
 
 export type ReceiptSession = {
+  // The server's verdict on a failed try: nothing added, and (no_price) nothing charged or typed for it either.
+  no_energy?: boolean;
+  no_price?: boolean;
   charge_id: string;
   started_at: string;
   ended_at: string;
@@ -86,6 +89,9 @@ export type ReceiptSession = {
 };
 
 export type Receipt = {
+  // The server's verdict on a failed try: nothing added, and (no_price) nothing charged or typed for it either.
+  no_energy?: boolean;
+  no_price?: boolean;
   receipt_id: string;
   vehicle_id: string;
   kind: ChargeKind;
@@ -197,6 +203,8 @@ export type MonthSummary = {
     // True when the month's kwh_added includes a charge whose energy was estimated.
     includes_estimated?: boolean;
     null_energy_sessions: number;
+    // The ones among them that were failed tries.
+    no_energy_sessions?: number;
     by_kind: Record<ChargeKind, KindTotals>;
     // §10: per-session place split; reconciles with the totals.
     by_place?: Record<Place, KindTotals>;
@@ -381,10 +389,13 @@ function isSuspect(r: Priceable): boolean {
 // (unpriced, or a pending legacy DCFC stamp), even if other sessions
 // are priced and the receipt shows a figure.
 export function needsPrice(r: Pick<Receipt, "flags" | "sessions">): boolean {
+  // A failed try has nothing to price, alone or folded with a good charge.
+  const sessions = r.sessions.filter((x) => !x.no_price);
+  if (r.sessions.length > 0 && sessions.length === 0) return false;
   return (
     r.flags.includes("unpriced") ||
     r.flags.includes("estimate_pending") ||
-    r.sessions.some((x) => x.cost == null || x.cost_source === "unknown" || x.cost_source === "home_rate_misapplied")
+    sessions.some((x) => x.cost == null || x.cost_source === "unknown" || x.cost_source === "home_rate_misapplied")
   );
 }
 
@@ -555,9 +566,10 @@ export function dataQualityNotes(m: LedgerMonth, auto = false): string[] {
   if (dq.drives_superseded_excluded > 0) {
     n.push(`${dq.drives_superseded_excluded} duplicate ${s(dq.drives_superseded_excluded, "drive was", "drives were")} excluded.`);
   }
-  if (m.energy.null_energy_sessions > 0) {
+  const lost = m.energy.null_energy_sessions - (m.energy.no_energy_sessions ?? 0);
+  if (lost > 0) {
     n.push(
-      `${m.energy.null_energy_sessions} ${s(m.energy.null_energy_sessions, "session has", "sessions have")} no energy recorded and ${s(m.energy.null_energy_sessions, "is", "are")} left out of kWh totals.`,
+      `${lost} ${s(lost, "session has", "sessions have")} no energy recorded and ${s(lost, "is", "are")} left out of kWh totals.`,
     );
   }
   if (dq.open_sessions > 0) {

@@ -93,6 +93,19 @@ describe("buildReceiptModel", () => {
     expect(receiptText(m)).toContain("$10–$14 or more");
     expect(receiptText(card())).not.toMatch(/or more|or later|\+/);
   });
+  it("a stop with no price makes the cost the least it could be, said once and only there", () => {
+    const priced = { currency: "USD", dcfc_spend_low: 10, dcfc_spend_high: 14, estimate_basis: "observed", priced_stops: 1, unpriced_stops: 1 };
+    const card = (cost: object, longer?: boolean, parts = FULL_CARD) => buildReceiptModel({ ...R, totals: { ...R.totals, longer } }, { ...o, full: true, parts, cost: cost as never });
+    const count = (m: ReturnType<typeof card>) => receiptText(m).split("or more").length - 1;
+    expect(card(priced).cost).toMatchObject({ value: "$10–$14", note: "or more" });
+    expect(count(card(priced))).toBe(1);
+    expect(card(priced, true).cost).toMatchObject({ value: "$10–$14", note: "or more" });
+    expect(card({ ...priced, unpriced_stops: 0 }).cost!.note).toBeUndefined();
+    expect(card({ currency: "USD", estimate_basis: "observed", priced_stops: 0, unpriced_stops: 2 }).cost).toBeNull();
+    expect(card({ currency: "USD", dcfc_spend: 12 }).cost).toMatchObject({ value: "$12" });
+    expect(count(card({ currency: "USD", dcfc_spend: 12 }))).toBe(0);
+    expect(count(card(priced, false, { ...FULL_CARD, cost: false }))).toBe(0);
+  });
   it("the sentence matches the image", () => {
     expect(receiptSays(PRIVATE_CARD)).toBe("Shows distances and times, charge levels and charging stops. Distances and times near the start, the destination and your stops are rounded. No places and no map.");
     expect(receiptSays({ ...PRIVATE_CARD, name: true }, R)).toMatch(/the trip name as you saved it.* No map\.$/); // a name can hold a place

@@ -1,4 +1,5 @@
 import type { TripReceipt, TripCostEstimate } from "./api";
+import { someUnpriced, spendView } from "./planCost";
 import type { DistanceUnit } from "./preferences";
 import { saysNot, type TripCardParts } from "./shareParts";
 
@@ -13,11 +14,12 @@ export type ReceiptModel = {
   sub: string;
   /** The route on a map, as the server cut it (polyline6). */
   map: string[] | null;
+  /** Whether that map names states and larger cities: only on a picture that names places. */
+  mapNames?: boolean;
   lines: ReceiptLine[];
   totals: { label: string; value: string }[];
   // `note` is a small line of its own under the amount.
   cost: { label: string; value: string; note?: string } | null;
-  costLeader?: boolean; // the dotted leader beside the cost; the whole-trip card has none
   big: [string, string];
   bigNote?: string; // a small line under the large time
   footer: string[];
@@ -28,7 +30,7 @@ export function receiptSays(p: TripCardParts, r?: Pick<TripReceipt, "depart_at" 
   const has = [r?.depart_at && "your departure day and time", r?.totals.arrive_at && "arrival time", p.name && "the trip name as you saved it", p.exact ? "exact distances and times" : "distances and times", "charge levels", p.places && "start and destination areas", p.places ? "chargers" : "charging stops", p.cost && "estimated charging cost"].filter(Boolean) as string[];
   const round = p.exact ? "" : " Distances and times near the start, the destination and your stops are rounded.";
   const stops = p.places ? " Stops you added show only as an area." : "";
-  const map = p.map ? " The map leaves out a few miles around home, the start, the destination and stops you added." : "";
+  const map = p.map ? `${p.places ? " The map names states and larger cities. It" : " The map"} leaves out a few miles around home, the start, the destination and stops you added.` : "";
   return `Shows ${has.slice(0, -1).join(", ")} and ${has[has.length - 1]}.${round}${stops}${map}${saysNot(p)}`;
 }
 // No place, date or name: the file name says the kind and nothing else (DA R9).
@@ -145,10 +147,11 @@ export function buildReceiptModel(receipt: TripReceipt, o: { full: boolean; name
     title,
     sub: leave,
     map: o.parts.map && r.sketch?.length ? r.sketch : null,
+    mapNames: places,
     lines: way && title !== way ? [{ title: "Route", right: "", sub: way, subRight: "" }, ...lines] : lines,
     totals,
-    cost: cost && (t.longer ? { ...cost, note: "or more" } : cost),
-    costLeader: true,
+    // The same for a stop with no price: it is left out of the amount.
+    cost: cost && (t.longer || someUnpriced(spendView(o.cost ?? undefined)) ? { ...cost, note: "or more" } : cost),
     big: [miles === 0 ? `< ${step(rounded)} ${o.unit}` : `${about(rounded)}${miles.toLocaleString()} ${o.unit}`, `${about(!o.parts.exact)}${hmin(tripS)}`],
     ...(t.longer && { bigNote: "or more" }),
     footer: RECEIPT_FOOTER,

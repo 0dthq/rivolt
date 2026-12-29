@@ -1,9 +1,12 @@
-// Package tripweather corrects a Rivian trip plan's per-waypoint SoC
-// curve for weather conditions Rivian's planner doesn't see. The
-// gateway models pack + base efficiency from the account-side vehicle
-// config, but its `planTripWithMultiStopV2` operation accepts no
-// weather inputs — so a cold day or a strong headwind silently turns
-// a "comfortable 5% arrival margin" plan into a stranded one.
+// Package tripweather corrects a trip plan's per-waypoint SoC curve for
+// conditions its planner did not count.
+//
+// Which those are depends on the planner. Rivian's takes no weather in the
+// request, but its figures follow the temperature and the wind on the road at
+// the departure it is asked for (measured December 2026): counting them here
+// again would count them twice, so a plan from Rivian is corrected with
+// NotCountedByRivian's part of the weather only. Our own planners (the demo's
+// and preview's, TripPlan.Simulated) know no weather and get all of it.
 //
 // Adjust takes the plan's waypoint sequence plus a parallel slice of
 // per-leg weather snapshots, applies an energy multiplier per leg,
@@ -49,6 +52,14 @@ type Adjustment struct {
 	// FinalArrivalSoC is a convenience alias for the last entry of
 	// AdjustedArrivalSoC so callers don't have to index.
 	FinalArrivalSoC float64
+	// Levels are the charges Raise changed, by waypoint: the level the truck is to charge to there, 0 where the plan's stands. nil from Adjust.
+	Levels []float64
+	// LeaveWith is the charge to start with when the way to the first charge (or the end) is too long for the one it has. With it the truck
+	// gets all the way. 0 when that is not what is wrong, or more charge at the start does not mend it.
+	LeaveWith float64
+
+	raw  []float64 // like AdjustedArrivalSoC, but below nothing where the truck does not get there
+	have []float64 // what the truck leaves each waypoint with
 }
 
 // Multiplier returns the per-leg energy multiplier for the given
@@ -97,6 +108,16 @@ func Multiplier(s *weather.Snapshot) float64 {
 	return m
 }
 
+// NotCountedByRivian is the part of a leg's weather that Rivian's own figures
+// are not known to hold: rain and snow. Temperature and wind are left out. This
+// is the one place that decides it.
+func NotCountedByRivian(s *weather.Snapshot) *weather.Snapshot {
+	if s == nil {
+		return nil
+	}
+	return &weather.Snapshot{HasPrecip: s.HasPrecip, PrecipMM: s.PrecipMM, HasConditions: s.HasConditions, Conditions: s.Conditions}
+}
+
 // Waypoint is what the plan says about one place on the route, in percent: the
 // charge the truck arrives with and the charge it leaves with. 0 is also what
 // a missing figure reads as.
@@ -109,6 +130,9 @@ type Waypoint struct {
 // charge; less is a figure's noise.
 const chargeSoC = 0.5
 
+// charges reports whether the plan charges here.
+func (w Waypoint) charges() bool { return w.ArrivalSoC > 0 && w.DepartureSoC > w.ArrivalSoC+chargeSoC }
+
 // The weather is named only when a person on the road would call it that.
 const (
 	coldC       = 5.0  // at or below: "cold" (41 °F)
@@ -118,7 +142,7 @@ const (
 )
 
 // Cause names what adds most to the energy over these legs: "cold", "heat",
-// "headwind" or "rain"; "weather" when none of them stands out. weights is what
+// "headwind", "rain" or "snow"; "weather" when none of them stands out. weights is what
 // each leg uses (its planned charge), in the legs' order.
 func Cause(snaps []*weather.Snapshot, weights []float64) string {
 	total := map[string]float64{}
@@ -139,11 +163,15 @@ func Cause(snaps []*weather.Snapshot, weights []float64) string {
 			total["headwind"] += w * 0.012 * math.Min(s.HeadwindKPH, 30)
 		}
 		if s.HasPrecip && s.PrecipMM > rainMM {
-			total["rain"] += w * 0.05
+			wet := "rain"
+			if s.Snowing() {
+				wet = "snow"
+			}
+			total[wet] += w * 0.05
 		}
 	}
 	cause, most := "weather", 0.0
-	for _, name := range []string{"cold", "heat", "headwind", "rain"} {
+	for _, name := range []string{"cold", "heat", "headwind", "rain", "snow"} {
 		if total[name] > most {
 			cause, most = name, total[name]
 		}
@@ -182,6 +210,11 @@ func feels(s *weather.Snapshot) (float64, bool) {
 // there is none. BelowTarget is true when the corrected final arrival is below
 // targetArrivalSoC.
 func Adjust(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrivalSoC, baseMultiplier float64) *Adjustment {
+	return adjust(startingSoC, waypoints, legs, targetArrivalSoC, baseMultiplier, nil)
+}
+
+// adjust is Adjust with the charges in levels (by waypoint, 0 for the plan's own) in place of the plan's.
+func adjust(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrivalSoC, baseMultiplier float64, levels []float64) *Adjustment {
 	if len(waypoints) < 2 || len(legs) != len(waypoints)-1 {
 		return nil
 	}
@@ -191,7 +224,11 @@ func Adjust(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrival
 	out := &Adjustment{
 		AdjustedArrivalSoC: make([]float64, len(legs)),
 		Multipliers:        make([]float64, len(legs)),
+		Levels:             levels,
+		raw:                make([]float64, len(legs)),
+		have:               make([]float64, len(waypoints)),
 	}
+	out.have[0] = startingSoC
 	left := waypoints[0].DepartureSoC // what the plan says the truck left the last place with
 	if left <= 0 {
 		left = startingSoC
@@ -210,6 +247,7 @@ func Adjust(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrival
 		// read. What was already lost stays lost.
 		if !last && w.ArrivalSoC <= 0 {
 			left, have = w.DepartureSoC, math.Max(0, w.DepartureSoC-math.Max(0, left-have))
+			out.have[i+1] = have
 			continue
 		}
 		var arrive float64
@@ -220,6 +258,7 @@ func Adjust(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrival
 			// on the way: what was already lost stays lost.
 			arrive = w.ArrivalSoC - math.Max(0, left-have)
 		}
+		out.raw[i] = arrive
 		if arrive < 0 {
 			stranded, out.StrandedLeg = true, i
 			continue
@@ -228,11 +267,15 @@ func Adjust(startingSoC float64, waypoints []Waypoint, legs []Leg, targetArrival
 		switch {
 		case w.DepartureSoC <= 0: // no departure figure: take it as no charge
 			left, have = w.ArrivalSoC, arrive
-		case w.DepartureSoC > w.ArrivalSoC+chargeSoC:
+		case w.charges():
 			left, have = w.DepartureSoC, math.Max(w.DepartureSoC, arrive)
+			if levels != nil {
+				have = math.Max(have, levels[i+1])
+			}
 		default:
 			left, have = w.DepartureSoC, math.Max(0, arrive-math.Max(0, w.ArrivalSoC-w.DepartureSoC))
 		}
+		out.have[i+1] = have
 	}
 	out.FinalArrivalSoC = out.AdjustedArrivalSoC[len(out.AdjustedArrivalSoC)-1]
 	out.Stranded = stranded

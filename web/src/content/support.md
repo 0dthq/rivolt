@@ -41,7 +41,7 @@ Nothing is deleted. If your account still has Pro at no charge, that continues u
 ## More questions
 
 **Does Rivolt wake my truck?**
-Rivolt sends no commands to your truck (no locks, climate or charging controls). Reading its data can occasionally wake it.
+Reading its data can occasionally wake it. When you send a planned trip to your truck, Rivolt may ask Rivian to wake it so the trip arrives. It sends nothing to your truck unless you ask, and it has no controls for locks, climate or charging.
 
 **How do I disconnect Rivolt from my Rivian?**
 In Settings → Account, choose Sign out of Rivian; Rivolt stops reading your truck. If you connected an Authorized Driver account, you can also remove that driver in the Rivian app, which cuts access from Rivian's side.

@@ -3,14 +3,15 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "re
 import { EDIT_EVENT, type EditEventDetail } from "./routeBar";
 import { StopCard } from "./StopCard";
 import { SummaryStrip } from "./SummaryStrip";
-import { arrivalMs, formatDuration, formatWaypointTime } from "./format";
+import { arrivalMs, formatDuration, formatWaypointTime, waypointMs } from "./format";
+import { stopTimes } from "./stopTimes";
 import { tripClocks, type TripZones } from "./zones";
 import { useZones } from "./useZones";
 import { CostEstimateNote } from "./CostEstimateNote";
 import { BottomSheet, type Snap } from "./BottomSheet";
-import { unreachableLine } from "./unreachable";
+import { placeOnly, unreachableLine } from "./unreachable";
 import { lowestShort, lowPointPlace, WeatherAdjustmentChip } from "./WeatherAdjustmentChip";
-import { firstLonger, longerNote, notReached } from "./corrected";
+import { firstLonger, longerNote, notReached, raisedLine } from "./corrected";
 import { useSelectedStop } from "./selection";
 import { formatDistance, usePreferences } from "../lib/preferences";
 import { wholeDistance } from "./units";
@@ -23,9 +24,9 @@ import { OvernightAdder, StopAdder, StopPreviewer } from "./tripTypes";
 import { isChargingWaypoint } from "./waypoints";
 import { routeDiff, routeLabel } from "./RouteChooser";
 import { StopPriceNote, stopCostOrDash } from "./StopPrice";
-import { estimateLabel, fmtRange, spendView } from "../lib/planCost";
+import { estimateLabel, fmtRange, someUnpriced, spendView } from "../lib/planCost";
 import { Stat } from "./Stat";
-import { climbLine, legEstimateLine, legWeatherFacts } from "./legWeather";
+import { climbLine, legWet, legEstimateLine, legWeatherFacts } from "./legWeather";
 import type { LegWeatherInfo } from "../map/legBadges";
 import { TERRAIN_ATTRIBUTION } from "../map/style";
 import { sameSpot } from "../map/tripPure";
@@ -63,6 +64,7 @@ export function RouteCard({
   cost,
   primaryCost,
   adjustment,
+  chargeLimit = adjustment?.charge_limit_pct,
   credit,
   defaultCollapsed,
   forceNext = false,
@@ -71,6 +73,7 @@ export function RouteCard({
   dayLabel,
   startsAtOrigin,
   zones,
+  manyClocks,
   elevation,
   afterItinerary,
 }: {
@@ -87,6 +90,8 @@ export function RouteCard({
   startsAtOrigin?: boolean;
   // The zones this route starts and ends in, as the plan names them.
   zones?: TripZones;
+  // The whole trip has more than one clock (several days), so its start rows are named even on a day that has one.
+  manyClocks?: boolean;
   onAddStop?: StopAdder;
   onAddOvernight?: OvernightAdder;
   onPreviewStop?: StopPreviewer;
@@ -94,6 +99,8 @@ export function RouteCard({
   cost?: TripCostEstimate;
   primaryCost?: TripCostEstimate;
   adjustment?: TripPlan["weather_adjustment"];
+  // The truck's charge limit as last read, where a raised charge goes over it: also for an alternative route, which has no adjustment here.
+  chargeLimit?: number;
   // The weather data's credit: with the itinerary (a phone's sheet), not under the fixed sheet where the page's other children land.
   credit?: React.ReactNode;
   // plan_v2: what follows the itinerary directly (Save trip), ahead of the elevation profile.
@@ -263,6 +270,8 @@ export function RouteCard({
   const label = routeLabel(index, allRoutes);
   // A charge that takes longer than planned makes the time, the charging and the price the least they could be.
   const orMore = firstLonger(route) >= 0 ? " or more" : "";
+  // So does the price when a stop's price is not in it.
+  const costOrMore = orMore || (someUnpriced(spend) ? " or more" : "");
   // Title is JSX so the member price can render in green inline
   // without a verbal "with Membership" suffix - color carries the
   // meaning. Falls back to a single number when no savings exist.
@@ -274,14 +283,14 @@ export function RouteCard({
           · <span
             className="text-neutral-200 font-mono cursor-help"
             title="Fast-charging stops on this route, at the price shown on each stop."
-          >{fmtRange(spend.low, spend.high, fmtCurrency)}{orMore}</span>
+          >{fmtRange(spend.low, spend.high, fmtCurrency)}{costOrMore}</span>
           {gasEquiv > 0.5 && (
             <>
               {" / "}
               <span
-                className="text-rose-400 font-mono cursor-help"
+                className="cursor-help"
                 title={`Same distance in a ${cost?.gas_mpg?.toFixed(0) ?? "20"} MPG ICE at ${fmtCurrency(cost?.gas_price_per_gallon ?? 0)}/gal (Settings → Trip planner → Costs).`}
-              >{fmtCurrency(gasEquiv)}</span>
+              ><span className="font-mono">{fmtCurrency(gasEquiv)}</span> in gas</span>
             </>
           )}
         </span>
@@ -317,28 +326,46 @@ export function RouteCard({
     const climb = climbLine(leg.climb_m, leg.descent_m, distanceUnit);
     return [
       facts?.feels ? `Feels like ${facts.feels}` : null,
-      legEstimateLine(leg.multiplier, (adjustment?.profile_multiplier ?? 1) !== 1),
+      legEstimateLine(leg.multiplier, (adjustment?.profile_multiplier ?? 1) !== 1, adjustment?.planner_weather, legWet(leg)),
       climb,
       // The terrain data asks to be credited wherever the climb shows: in the map's popup, and once under the itinerary (not under every stop).
       climb && withCredit ? TERRAIN_ATTRIBUTION : null,
     ].filter((l): l is string => !!l);
   };
   // The origin of a plan from the truck's position has no name: "Start to Kettleman City", not "the stop to Kettleman City".
-  const shortPlace = (i: number) => (route.Waypoints[i]?.Name ?? "").split(",")[0].trim() || (i === 0 ? "Start" : "the stop");
+  const shortPlace = (i: number) => placeOnly(route.Waypoints[i]?.Name) || (i === 0 ? "Start" : "the stop");
   const legWeather: (LegWeatherInfo | null)[] | undefined = adjustment
     ? route.Waypoints.slice(1).map((_, k) => {
         const facts = legWeatherFacts(adjustment.legs[k], temperatureUnit, distanceUnit);
         return facts ? { facts, title: `${shortPlace(k)} to ${shortPlace(k + 1)}`, note: weatherNoteTo(k + 1, true) ?? [] } : null;
       })
     : undefined;
+  // Each row's times, on the clock where it is, in the order the list shows them.
+  const shown = [...(origin ? [originIdx] : []), ...between.map((b) => b.i), ...(dest ? [destIdx] : [])];
+  const times = stopTimes(
+    shown.map((i) => {
+      const w = route.Waypoints[i];
+      const at = (utc?: string) => (w.NotReached ? null : waypointMs(utc, timeShiftMs, true));
+      return {
+        arriveMs: i === originIdx ? null : i === destIdx ? (w.NotReached || !(w.ArrivalTimeUTC || origin?.DepartureTimeUTC) ? null : arriveMs) : at(w.ArrivalTimeUTC), // never a time counted from "now"
+        leaveMs: i === destIdx ? null : at(w.DepartureTimeUTC),
+        distanceM: w.DistanceFromOriginMeters,
+        zone: i === originIdx ? zones?.depart : i === destIdx ? zones?.arrive : stopZone(w),
+      };
+    }),
+    zones?.depart,
+    manyClocks,
+  );
   const row = (idx: number, kind: "start" | "stop" | "via" | "end", name: string, n?: number) => (
     <StopCard
+      time={times[shown.indexOf(idx)]}
       weather={legWeatherFacts(legTo(idx), temperatureUnit, distanceUnit, forecastOn)}
       weatherNote={weatherNoteTo(idx)}
       key={idx}
       kind={kind}
       name={name}
       waypoint={route.Waypoints[idx]}
+      chargeLimit={chargeLimit}
       prev={idx > 0 ? route.Waypoints[idx - 1] : undefined}
       showLeg={haveDistances}
       stopCost={kind === "stop" && n != null ? stopBreakdown[n] : undefined}
@@ -665,7 +692,7 @@ export function RouteCard({
                       )}
                       {w.NotReached ? "—" : `${w.DepartureSoC.toFixed(0)}%`}
                     </td>
-                    <td className="px-2 py-2 font-mono">{w.NotReached ? "—" : `${Math.round(w.ChargeDurationSec / 60)} min`}{w.ChargeLonger ? `, ${longerNote(w.ChargeLonger)}` : ""}</td>
+                    <td className="px-2 py-2 font-mono">{w.NotReached ? "—" : `${Math.round(w.ChargeDurationSec / 60)} min`}{raisedLine(w, chargeLimit) ? <> or more<div className="font-sans text-xs text-amber-300">{raisedLine(w, chargeLimit)}</div></> : w.ChargeLonger ? `, ${longerNote(w.ChargeLonger)}` : ""}</td>
                     <td className="px-2 py-2 font-mono">{w.MaxPowerKW > 0 ? w.MaxPowerKW.toFixed(0) : "—"}</td>
                     {stopBreakdown.length > 0 && (
                       <td className="px-2 py-2 font-mono text-right">
@@ -700,7 +727,7 @@ export function RouteCard({
                   <td className="px-2 py-2">—</td>
                   {stopBreakdown.length > 0 && (
                     <td className="px-2 py-2 font-mono text-right text-neutral-200">
-                      {spend.kind === "range" ? `${fmtRange(spend.low, spend.high, fmtCurrency)}${orMore}` : "—"}
+                      {spend.kind === "range" ? `${fmtRange(spend.low, spend.high, fmtCurrency)}${costOrMore}` : "—"}
                     </td>
                   )}
                   <td className="px-2 py-2"></td>

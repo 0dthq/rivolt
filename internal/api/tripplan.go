@@ -256,7 +256,7 @@ func handleTripPlan(c rivian.Client, mon *rivian.StateMonitor, pool *sql.DB, uid
 			slog.WarnContext(r.Context(), "trip plan failed",
 				"vehicle_id", in.VehicleID,
 				"waypoints", len(in.Waypoints),
-				"class", errClass(err))
+				"class", errClass(err), "stage", planStage(err))
 			// Map upstream error class to an HTTP status the SPA
 			// can render. 4xx passes through Cloudflare cleanly;
 			// 5xx gets replaced with Cloudflare's HTML error page.
@@ -326,7 +326,7 @@ type tripPlanResponse struct {
 	// off), no DEM or no road line, and is never partial.
 	ElevationProfile *elevationProfileDTO `json:"elevation_profile,omitempty"`
 	// FarFuture is true for a departure more than 30 days out: the stops,
-	// chargers and times come from today's network and conditions, and no
+	// chargers and times come from today's network and today's weather, and no
 	// weather forecast was used. The UI says so and suggests re-planning
 	// within a month of leaving.
 	FarFuture bool `json:"far_future,omitempty"`
@@ -351,6 +351,10 @@ type tripPlanResponse struct {
 type tripUnreachableDTO struct {
 	Waypoint int    `json:"waypoint"`
 	Cause    string `json:"cause"`
+	// LeaveWith is the charge, in whole percent, that would get the truck there when the start is the last charge before it. Absent when
+	// more charge does not help: then only another stop does (AddStop).
+	LeaveWith float64 `json:"leave_with,omitempty"`
+	AddStop   bool    `json:"add_stop,omitempty"`
 }
 
 // tripWeatherAdjustmentDTO is the wire shape. Per-leg metadata lets
@@ -371,12 +375,22 @@ type tripWeatherAdjustmentDTO struct {
 	// waypoint strandedAt.
 	stranded   bool
 	strandedAt int
+	// LeaveWith is the same for a place that is reached, but with too little, when the start is the last charge before it.
+	LeaveWith float64 `json:"leave_with,omitempty"`
+	// ChargeLimitPct is the truck's charge limit as last read, only where a raised charge on one of the plan's routes goes over it: the limit has to be set higher first.
+	ChargeLimitPct float64 `json:"charge_limit_pct,omitempty"`
+	// raised is what a charge on the way was raised to, by waypoint, 0 where it was not (nil: none), and raisedBy why: a cause as below.
+	raised   []float64
+	raisedBy []string
 	// cause is what adds most to the energy: "cold", "heat", "headwind",
 	// "rain", "weather", or "setup" when the weather adds nothing.
 	cause             string
 	Legs              []tripWeatherAdjLegDTO `json:"legs"`
 	ProfileMultiplier float64                `json:"profile_multiplier,omitempty"`
 	ProfileReasons    []string               `json:"profile_reasons,omitempty"`
+	// PlannerWeather: the planner's own figures already hold the temperature and the wind (Rivian's do), so the legs' multipliers do not, and
+	// no text may give them as a reason. Absent on our own planners' plans and on trips saved before.
+	PlannerWeather bool `json:"planner_weather,omitempty"`
 	// RadarTeaser is the free account's view of the forecast radar (Pro): present instead of every leg's Radar. See addLegRadar.
 	RadarTeaser *radarTeaserDTO `json:"radar_teaser,omitempty"`
 }
@@ -478,6 +492,14 @@ func computeTripWeatherAdjustment(
 		wg.Wait()
 	}
 
+	// shown is each leg's weather as the client gets it; snaps, from here on, only what the energy still has to count.
+	shown := snaps
+	if !plan.Simulated {
+		snaps = make([]*weather.Snapshot, len(shown))
+		for i, s := range shown {
+			snaps[i] = tripweather.NotCountedByRivian(s)
+		}
+	}
 	twLegs := make([]tripweather.Leg, len(legs))
 	for i, s := range snaps {
 		twLegs[i] = tripweather.Leg{Weather: s}
@@ -485,9 +507,22 @@ func computeTripWeatherAdjustment(
 	if profileMult <= 0 {
 		profileMult = 1.0
 	}
-	adj := tripweather.Adjust(startingSoC, points, twLegs, targetArrivalSoC, profileMult)
+	// A plan that does not get there by itself is not mended by a longer charge.
+	work := tripweather.Adjust
+	if plan.Routes[0].DestinationReached {
+		work = tripweather.Raise
+	}
+	adj := work(startingSoC, points, twLegs, targetArrivalSoC, profileMult)
 	if adj == nil {
 		return nil
+	}
+	// Under correctedDiff the plan keeps the planner's arrival (correctedPlan), so the correction ends with it too: one figure for the day, the
+	// night, the way to the backup and the last stop.
+	if last := len(adj.AdjustedArrivalSoC) - 1; !adj.Stranded && last >= 0 {
+		if planned := points[last+1].ArrivalSoC; planned > 0 && math.Abs(adj.FinalArrivalSoC-planned) < correctedDiff {
+			adj.AdjustedArrivalSoC[last], adj.FinalArrivalSoC = planned, planned
+			adj.BelowTarget = planned < targetArrivalSoC
+		}
 	}
 	dto := &tripWeatherAdjustmentDTO{
 		AdjustedArrivalSoC: adj.AdjustedArrivalSoC,
@@ -497,16 +532,17 @@ func computeTripWeatherAdjustment(
 		stranded:           adj.Stranded,
 		strandedAt:         adj.StrandedLeg + 1,
 		Legs:               make([]tripWeatherAdjLegDTO, len(adj.Multipliers)),
+		PlannerWeather:     !plan.Simulated,
 	}
 	// What each leg uses of the planner's own charge: the weight its weather has in naming the cause.
 	used := make([]float64, len(points)-1)
-	weather := false
+	counts := false
 	for i := range used {
 		used[i] = math.Max(0, points[i].DepartureSoC-points[i+1].ArrivalSoC)
-		weather = weather || tripweather.Multiplier(snaps[i]) > 1
+		counts = counts || tripweather.Multiplier(snaps[i]) > 1
 	}
 	switch {
-	case weather:
+	case counts:
 		dto.cause = tripweather.Cause(snaps, used)
 	case profileMult > 1:
 		dto.cause = "setup"
@@ -515,10 +551,33 @@ func computeTripWeatherAdjustment(
 		to := adj.StrandedLeg + 1
 		cause := tripweather.Cause(snaps[:to], used[:to])
 		// Weather is named only if it makes the difference: not when the setup alone stops the truck as early.
-		if alone := tripweather.Adjust(startingSoC, points, make([]tripweather.Leg, len(twLegs)), targetArrivalSoC, profileMult); alone.Stranded && alone.StrandedLeg <= adj.StrandedLeg {
+		if alone := tripweather.Raise(startingSoC, points, make([]tripweather.Leg, len(twLegs)), targetArrivalSoC, profileMult); alone.Stranded && alone.StrandedLeg <= adj.StrandedLeg {
 			cause = "setup"
 		}
-		dto.Unreachable = &tripUnreachableDTO{Waypoint: adj.StrandedLeg + 1, Cause: cause}
+		dto.Unreachable = &tripUnreachableDTO{Waypoint: to, Cause: cause, LeaveWith: adj.LeaveWith, AddStop: adj.LeaveWith == 0}
+	} else {
+		dto.LeaveWith = adj.LeaveWith
+	}
+	if adj.Raised() {
+		dto.raised, dto.raisedBy = adj.Levels, make([]string, len(points))
+		for i, level := range adj.Levels {
+			if level <= 0 {
+				continue
+			}
+			// The legs this charge is for: up to the next charge.
+			to := i + 1
+			for to < len(points)-1 && points[to].DepartureSoC <= points[to].ArrivalSoC+0.5 {
+				to++
+			}
+			by := "setup"
+			for _, s := range snaps[i:to] {
+				if tripweather.Multiplier(s) > 1 {
+					by = tripweather.Cause(snaps[i:to], used[i:to])
+					break
+				}
+			}
+			dto.raisedBy[i] = by
+		}
 	}
 	if profileMult != 1.0 {
 		dto.ProfileMultiplier = profileMult
@@ -531,7 +590,7 @@ func computeTripWeatherAdjustment(
 		dto.ProfileReasons = labels
 	}
 	for i, m := range adj.Multipliers {
-		dto.Legs[i] = legDTO(m, snaps[i])
+		dto.Legs[i] = legDTO(m, shown[i])
 	}
 	return dto
 }
@@ -543,7 +602,8 @@ const correctedDiff = 1.0
 // correctedPlan is the plan as it is served: the first route's arrival charges
 // are the corrected ones, so that every place that shows one (the web, the app,
 // a saved or shared trip) shows the same. A place without a charge leaves with
-// what it arrived with; a charge still ends at the level the plan names.
+// what it arrived with; a charge ends at the level the plan names, or at the
+// higher one the correction asks for (tripweather.Raise).
 //
 // From the first waypoint the truck does not get to, there are no charges and
 // no times, and the route does not reach its destination. A copy, because the
@@ -569,6 +629,17 @@ func correctedPlan(plan *rivian.TripPlan, adj *tripWeatherAdjustmentDTO) *rivian
 			continue
 		}
 		planned, now := w.ArrivalSoC, adj.AdjustedArrivalSoC[i-1]
+		if i < len(adj.raised) && adj.raised[i] > w.DepartureSoC {
+			level := adj.raised[i]
+			if w.DepartureSoC > 0 { // the range the planner gives for its level, carried to this one
+				w.DepartureReachableMeters *= level / w.DepartureSoC
+			}
+			w.PlannedDepartureSoC, w.DepartureSoC, w.ChargeLonger = w.DepartureSoC, level, adj.raisedBy[i]
+			if planned > 0 && now > 0 && math.Abs(now-planned) >= correctedDiff {
+				w.PlannedArrivalSoC, w.ArrivalSoC = planned, now
+			}
+			continue
+		}
 		if planned <= 0 || now <= 0 || math.Abs(now-planned) < correctedDiff {
 			continue
 		}

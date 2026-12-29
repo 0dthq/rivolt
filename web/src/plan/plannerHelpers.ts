@@ -66,6 +66,9 @@ export function truckStartLabel(p: Pick<FromPosition, "at" | "last_known">, nowM
   return `Parked truck, last seen ${formatAgo(Number.isFinite(at) ? (nowMs - at) / 1000 : NaN)}`;
 }
 
+// isTruckStart: the From row was filled in from the truck, not picked by the person (the labels above, also as storedPlace keeps them).
+export const isTruckStart = (label: string): boolean => label === "Current vehicle position" || label === "Parked truck" || /^Parked truck, last seen /.test(label);
+
 // storedPlace is a place as it is kept (a saved trip, the remembered last trip): a last-known truck start keeps "Parked truck" without
 // its age, which would read wrong when the trip is opened later.
 export function storedPlace<T extends { label: string }>(sel: T): T {
@@ -84,6 +87,8 @@ export function replanFromWords(p: Pick<FromPosition, "soc" | "at" | "last_known
 }
 
 export type LastTrip = {
+  // The truck it was planned for; not on trips kept before Dec 2026.
+  vehicle?: string;
   origin: NonNullable<Selection>;
   destination: NonNullable<Selection>;
   extraStops: NonNullable<Selection>[];
@@ -228,12 +233,31 @@ export async function retryOnceAfterReconnect<T>(
   }
 }
 
+// plannerDown names who isn't answering. The server gives a failed call to Rivian one of its classes and our own route service "route_service"; without
+// a class nobody knows who it was, so nobody is named.
+function plannerDown(cls: string | undefined): string {
+  if (cls === "route_service") return "Our route service isn't answering right now";
+  if (cls === "busy") return "Rivolt is still working on your other requests"; // two calls at a time per account: another tab, or a plan whose page was closed
+  if (cls === "too_long") return "Planning took too long, try again"; // the server stops before the connection would be cut
+  return `${cls ? "Rivian's" : "The"} planner isn't answering right now`;
+}
+
+// The start kept from last time turned out to be another truck's place once the truck list came, after Plan was pressed.
+export class OtherTruckStartError extends Error {}
+
 // planErrorCopy turns a failed plan request into one sentence of cause and one
 // of what to do, in plain words.
 export function planErrorCopy(err: unknown): { title: string; detail: string } {
   // The server that holds this account's Rivian connection did not answer (a 503 that says when to retry): a few seconds, not an outage.
   if (isReconnecting(err)) {
+    if (((err as ApiError).body as { class?: string } | null)?.class === "busy") {
+      return { title: `${plannerDown("busy")}.`, detail: "Nothing is wrong with your trip. Try again in a moment." };
+    }
     return { title: "Reconnecting to Rivian.", detail: "Nothing is wrong with your trip. Try again in a moment." };
+  }
+  if (err instanceof IncompletePlanError) return { title: err.message, detail: "" };
+  if (err instanceof OtherTruckStartError) {
+    return { title: "The start was your other truck's place.", detail: "Check the start and plan again." };
   }
   if (err instanceof ApiError) {
     // The truck has not reported lately: the server's own sentence says what to do.
@@ -271,7 +295,7 @@ export function planErrorCopy(err: unknown): { title: string; detail: string } {
     return { title: "We couldn't reach Rivolt.", detail: "Check your connection and try again." };
   }
   return {
-    title: "Rivian's planner isn't answering right now.",
+    title: `${plannerDown(err instanceof ApiError ? (err.body as { class?: string } | null)?.class : undefined)}.`,
     detail: "Nothing is wrong with your trip. Try again in a few minutes.",
   };
 }
@@ -311,8 +335,18 @@ export function incompletePlan(made: TripPlan | TripPlanMultidayResponse, days: 
   if (made.days.length >= days) return null;
   const last = made.days[made.days.length - 1];
   if (last?.destination_reached === false) return new IncompletePlanError(`Day ${last.index} doesn't get there.`);
-  const why = made.error_reason || (made.error_class === "outage" ? "Rivian's planner isn't answering right now" : "Rivian's planner didn't return a route");
+  const why = made.error_reason || (["outage", "route_service", "busy", "too_long"].includes(made.error_class ?? "") ? plannerDown(made.error_class) : `${made.error_class ? "Rivian's" : "The"} planner didn't return a route`);
   return new IncompletePlanError(`Day ${made.failed_day ?? made.days.length + 1} couldn't be planned: ${why.replace(/\.$/, "")}.`);
+}
+
+const endsShort = (made: TripPlan | TripPlanMultidayResponse): boolean => "days" in made && made.days[made.days.length - 1]?.destination_reached === false;
+const isPlan = (made: TripPlan | TripPlanMultidayResponse): boolean =>
+  "days" in made ? made.days.length > 0 && ((made.failed_day ?? 0) <= made.days.length || endsShort(made)) : !!made.Routes?.length;
+
+/** Why this answer must not take the place of what is on screen: planning failed, on a day or altogether, and a plan is there. Null when it may. A
+ *  day the truck doesn't get through is no failure: that is the plan, and the page says where it ends. */
+export function failedOver(made: TripPlan | TripPlanMultidayResponse, days: number, onScreen: TripPlan | TripPlanMultidayResponse | null | undefined): IncompletePlanError | null {
+  return onScreen && isPlan(onScreen) && !endsShort(made) ? incompletePlan(made, days) : null;
 }
 
 /** A save whose trip could not be planned: nothing was saved. `cause` is why the planning failed, `trip` the name it was to be saved under. */
@@ -347,6 +381,6 @@ export function saveErrorText(err: unknown, trip: string): string | null {
   if (!err || changedTrip(err)) return null; // a changed trip has its own note, with what to do about it
   // Named, because another trip may have been opened since.
   if (!(err instanceof NotPlannedError)) return `Couldn't save “${trip}”: ${(err as Error).message}`;
-  const { title, detail } = err.cause instanceof IncompletePlanError ? { title: err.cause.message, detail: "" } : proLimitOf(err.cause) ? { title: "This plan is part of the Pro tier.", detail: "" } : err.cause instanceof NoTruckError ? { title: err.cause.message, detail: "" } : planErrorCopy(err.cause);
+  const { title, detail } = proLimitOf(err.cause) ? { title: "This plan is part of the Pro tier.", detail: "" } : err.cause instanceof NoTruckError ? { title: err.cause.message, detail: "" } : planErrorCopy(err.cause);
   return [`“${err.trip}” wasn't saved: the trip couldn't be planned.`, title, detail].filter(Boolean).join(" ");
 }

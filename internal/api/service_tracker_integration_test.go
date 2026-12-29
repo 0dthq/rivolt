@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -109,6 +110,28 @@ func TestServiceFlagsThroughTheRouter(t *testing.T) {
 			router.ServeHTTP(w, r)
 			if w.Code != p.want {
 				t.Errorf("%s: send to %s: %d %s, want %d", tc.flag, p.vid, w.Code, w.Body, p.want)
+			}
+		}
+		if tc.flag == flags.SendToTruckName {
+			// The hour's limit on sends: the wait is minutes, and asking whether the account may still answers.
+			var last *httptest.ResponseRecorder
+			n := 1 // the one above
+			for ; n <= sendTripPerHour; n++ {
+				r := httptest.NewRequest(http.MethodPost, "/api/send-to-truck/svc-a-rv", strings.NewReader("{}"))
+				r.Header.Set("Content-Type", "application/json")
+				r.AddCookie(&http.Cookie{Name: "rivolt_session", Value: tokA})
+				last = httptest.NewRecorder()
+				router.ServeHTTP(last, r)
+				if last.Code == http.StatusTooManyRequests {
+					break
+				}
+			}
+			wait, _ := strconv.Atoi(last.Header().Get("Retry-After"))
+			if n != sendTripPerHour || last.Code != http.StatusTooManyRequests || wait < 120 {
+				t.Errorf("after %d sends: %d, retry after %d s, want 429 on send %d with minutes to wait", n, last.Code, wait, sendTripPerHour+1)
+			}
+			if w := get(tokA, "/api/send-to-truck/svc-a-rv"); w.Code != http.StatusOK {
+				t.Errorf("asking after the last send: %d", w.Code)
 			}
 		}
 		if w := get(tokA, "/api/service/enabled"); w.Code != http.StatusOK || trimmed(w) != tc.enabled {

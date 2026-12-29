@@ -87,6 +87,27 @@ final class TripReceiptTests: XCTestCase {
         XCTAssertTrue(m.text.contains("$10–$14 or more"))
     }
 
+    func testAStopWithNoPriceMakesTheCostTheLeastItCouldBeSaidOnce() throws {
+        func priced(_ json: String) throws -> TripCost { try JSON.decoder().decode(TripCost.self, from: Data(json.utf8)) }
+        let some = try priced(#"{"currency":"USD","dcfc_spend_low":10,"dcfc_spend_high":14,"estimate_basis":"observed","priced_stops":1,"unpriced_stops":1}"#)
+        let all = try priced(#"{"currency":"USD","dcfc_spend_low":10,"dcfc_spend_high":14,"estimate_basis":"observed","priced_stops":2,"unpriced_stops":0}"#)
+        let none = try priced(#"{"currency":"USD","estimate_basis":"observed","priced_stops":0,"unpriced_stops":2}"#)
+        let old = try priced(#"{"currency":"USD","dcfc_spend_low":12,"dcfc_spend_high":12,"unpriced_stops":1}"#)
+        var r = try receipt()
+        let m = model(r, parts: .full, cost: some)
+        XCTAssertEqual(m.cost?.value, "$10–$14")
+        XCTAssertEqual(m.cost?.note, "or more")
+        XCTAssertEqual(m.text.components(separatedBy: "or more").count, 2, "only under the cost")
+        XCTAssertNil(m.bigNote)
+        XCTAssertNil(model(r, parts: .full, cost: all).cost?.note)
+        XCTAssertNil(model(r, parts: .full, cost: none).cost)
+        XCTAssertEqual(model(r, parts: .full, cost: old).cost?.value, "$12")
+        XCTAssertNil(model(r, parts: .full, cost: old).cost?.note)
+        XCTAssertNil(model(r, parts: .priv, cost: some).cost)
+        r.totals.longer = true
+        XCTAssertEqual(model(r, parts: .full, cost: some).cost?.note, "or more", "a longer charge as well: still said once")
+    }
+
     func testMetricAndTheUnderOneStepLeg() throws {
         let rows = """
         [{"kind":"drive","from":"A area","to":"B area","dist_m":300,"dur_s":120,"from_soc":90,"to_soc":89,"rounded":true},

@@ -7,16 +7,18 @@ import { comparableSpend } from "../lib/planCost";
 import { type OvernightOptions } from "../plan/days";
 import { DEFAULT_OVERNIGHT_KW, HOOKUPS, type HookupId, KW_MAX, KW_MIN, clampKw, hookupById, hookupForKw, hookupNote } from "../plan/hookups";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
+import { atHome, homeChip, savedPlaceChips, type PlaceChip } from "../plan/places";
+import type { HomePoint } from "../plan/plannerHelpers";
 import { PlanTabPanel, PlanTabs, usePlanTab, type PlanTabSpec } from "../plan/PlanTabs";
 import { usePlanner } from "../plan/usePlanner";
 import { NoTruckError } from "../plan/noTruck";
 import { NoTruckNotice } from "../plan/NoTruckNotice";
-import { freeTripName, haversineMeters, nextDay, nextLocalOccurrence, NotPlannedError, planErrorCopy, relabelIfHome, saveErrorText, type Selection } from "../plan/plannerHelpers";
+import { freeTripName, nextDay, nextLocalOccurrence, NotPlannedError, planErrorCopy, relabelIfHome, saveErrorText, type Selection } from "../plan/plannerHelpers";
 import { sameClock, wallOf, zoneShort, type DepartureClock } from "../plan/zones";
 import { PlannerNetworks } from "../plan/PlannerNetworks";
 import { RouteBar } from "../plan/RouteBarPanel";
-import { countNonDefaultOptions, formatResultSummaryParts, geocodePlace, useRouteBarCollapse, EDIT_EVENT } from "../plan/routeBar";
+import { countNonDefaultOptions, formatResultSummaryParts, geocodePlace, useRouteBarCollapse, EDIT_EVENT, type EditEventDetail } from "../plan/routeBar";
 import { PlanSelectionProvider } from "../plan/selection";
 import { ReserveProvider, reservePct } from "../plan/reserve";
 import { ConnectHint } from "../components/DemoBanner";
@@ -34,7 +36,7 @@ import { isAIOff, useAIConsent } from "../lib/aiConsent";
 import { SaveTripBar } from "../plan/SaveTripBar";
 import { ChangedNote, EarlierVersions, RestoreNote } from "../plan/EarlierVersions";
 import { SendToTruck } from "../plan/SendToTruck";
-import { dayPlaces, plannedEnds, plannedTripOf, tripStops, tripToSend, withBackupStop } from "../plan/sendTrip";
+import { dayPlaces, forThisTruck, plannedEnds, plannedTripOf, tripStops, tripToSend, withBackupStop } from "../plan/sendTrip";
 import { backupStart } from "../plan/replan";
 import { MultidayResult } from "../plan/MultidayResult";
 import { replanKey, ReplanFromHere } from "../plan/ReplanFromHere";
@@ -62,7 +64,7 @@ import { notReached } from "../plan/corrected";
 const SearchNearContext = createContext<{ lat: number; lon: number } | null>(null);
 
 export default function TripPlanPage() {
-  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, saveIsOfOpenTrip, earlierVersions, unsavedChanges, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
+  const { ownedQuery, routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, startSoc, lineSoc, autoStart, chargeLimit, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, vehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, homeUnset, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, shownPlan, daysWith, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, saveIsOfOpenTrip, earlierVersions, unsavedChanges, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey, needsStop } = usePlanner();
   const [planTab, setPlanTab] = usePlanTab();
   // A free account for which all trip planning is Pro: the Planner tab says so in place of the form (Saved still lists and deletes its trips).
   const plannerGated = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 }).data?.planner_pro_only === true;
@@ -77,7 +79,7 @@ export default function TripPlanPage() {
   // the user prefers reduced motion; focus is not moved (the results announcement keeps it).
   // It scrolls once, as soon as the page above the result has stood still for 100 ms (form folded, banner in), and does not look again. A person who
   // has scrolled or typed since Plan was pressed keeps the page where it is; so does a page still moving after a second: a late scroll would surprise
-  // a reader.
+  // a reader. Opening the form (Edit) ends it too, also halfway: the page would leave the form, with its buttons moving under the finger.
   const planning = planMutation.isPending || multidayMutation.isPending;
   const replanning = useIsMutating({ mutationKey: replanKey(opened) }) > 0;
   const askedAtRef = useRef<number | null>(null);
@@ -98,6 +100,7 @@ export default function TripPlanPage() {
     let start = 0;
     let since = 0;
     let top: number | null = null;
+    let going = false;
     const look = (now: number) => {
       if (scrolledAtRef.current > from) return;
       if (!start) start = now;
@@ -109,12 +112,26 @@ export default function TripPlanPage() {
         const el = document.querySelector("[data-plan-area='map']:not([data-empty]), [data-plan-wide]");
         if (!el || (window.innerWidth >= 1024 && el.getBoundingClientRect().top < window.innerHeight * 0.7)) return;
         const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        going = !reduce;
         return window.scrollTo({ top, behavior: reduce ? "auto" : "smooth" });
       }
       if (now - start <= 1000) frame = requestAnimationFrame(look);
     };
+    const onEdit = (e: Event) => {
+      if (!(e as CustomEvent<EditEventDetail>).detail?.open) return;
+      cancelAnimationFrame(frame);
+      if (going && scrolledAtRef.current <= from) window.scrollTo({ top: window.scrollY, behavior: "instant" });
+      going = false;
+    };
+    const arrived = () => { going = false; };
     frame = requestAnimationFrame(look);
-    return () => cancelAnimationFrame(frame);
+    window.addEventListener(EDIT_EVENT, onEdit);
+    window.addEventListener("scrollend", arrived);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener(EDIT_EVENT, onEdit);
+      window.removeEventListener("scrollend", arrived);
+    };
   }, [resultKey, planTab, v2]);
   // A turned phone: the browser keeps the scroll position, but the map's place on the page has moved. A page that rested on the map rests on it again;
   // one scrolled elsewhere is left alone, and so is one with its form open.
@@ -193,7 +210,7 @@ export default function TripPlanPage() {
                 </div>
               </div>
             );
-  const needsAdapter = vehicleNeedsTeslaAdapter(profileQuery.data, firstVehicle?.model_year);
+  const needsAdapter = vehicleNeedsTeslaAdapter(profileQuery.data, vehicle?.model_year);
   const adapterEl = needsAdapter ? (
 
               <div className="flex flex-col gap-1 text-sm">
@@ -219,36 +236,33 @@ export default function TripPlanPage() {
               </div>
             
   ) : null;
-  // plan_v2: a place that is already the other end is no use as a chip (no "Home" to go to while the trip starts at Home).
-  const notAtOther = (other: Selection) => (p: { lat: number; lon: number }) =>
-    !(v2 && other && haversineMeters({ lat: p.lat, lon: p.lon }, { lat: other.lat, lon: other.lon }) < 100);
+  const saved = savedPlaceChips(favorites, home);
+  const pickDestination = (s: Selection) => setDestination(s ? relabelIfHome(s, home) : null);
   const fromEl = (
 <LocationField
             heading="From"
             value={origin}
             onChange={(s) => setOrigin(s ? relabelIfHome(s, home) : null)}
             onSaveAsFavorite={saveAsFavorite}
+            home={home}
             presets={[
-              ...(currentPosition
+              // At home the truck's position is Home, listed once.
+              ...(currentPosition && !atHome(currentPosition, home)
                 ? [{
+                    key: "truck",
                     label: currentPosition.label,
                     lat: currentPosition.lat,
                     lon: currentPosition.lon,
                   }]
                 : []),
-              ...(home
-                ? [{ label: home.label || "Home", lat: home.latitude, lon: home.longitude }]
-                : []),
-              ...favorites.map((f) => ({
-                label: f.label,
-                lat: f.latitude,
-                lon: f.longitude,
-              })),
-            ].filter(notAtOther(destination))}
+              ...homeChip(home),
+              ...saved,
+            ]}
           />
   );
   const viaEl = (
 <ViaStopList
+            home={home}
             stops={extraStops}
             overnightFlags={overnightFlags}
             onRemove={(i) => {
@@ -300,6 +314,22 @@ export default function TripPlanPage() {
   const [usingNight, setUsingNight] = useState<string | null>(null);
   const pickBusyRef = useRef(false);
   const submitBar = usePinnedBar<HTMLDivElement>();
+  // The result on screen stays while the trip is planned again, also from the result itself (Re-plan now, a stop or a night added there), so the
+  // page goes to the Plan button that shows it, and to the reason when it failed. Save plans too and says both at its own button.
+  const planningHere = planning && !saveTripMutation.isPending;
+  const planFailed = planMutation.error ?? multidayMutation.error;
+  useEffect(() => {
+    if (!hasResult || !(planningHere || (planFailed && !saveTripMutation.isPending && !(saveTripMutation.error instanceof NotPlannedError)))) return;
+    const frame = requestAnimationFrame(() => {
+      const el = document.querySelector(planFailed ? "[data-plan-submit-error]" : "[data-plan-submit]");
+      const box = el?.getBoundingClientRect();
+      const top = document.querySelector("[data-plan-sheet]")?.getBoundingClientRect().top ?? window.innerHeight;
+      if (!el || !box || (box.top >= 64 && box.bottom <= Math.min(top, window.innerHeight))) return;
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      el.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [planningHere, planFailed]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (planning) return;
     pickBusyRef.current = false;
@@ -332,18 +362,11 @@ export default function TripPlanPage() {
 <LocationField
             heading="To"
             value={destination}
-            onChange={(s) => setDestination(s ? relabelIfHome(s, home) : null)}
+            onChange={pickDestination}
             onSaveAsFavorite={saveAsFavorite}
-            presets={[
-              ...(home
-                ? [{ label: home.label || "Home", lat: home.latitude, lon: home.longitude }]
-                : []),
-              ...favorites.map((f) => ({
-                label: f.label,
-                lat: f.latitude,
-                lon: f.longitude,
-              })),
-            ].filter(notAtOther(origin))}
+            home={home}
+            offerSetHome={homeUnset && !inDemo()}
+            presets={[...homeChip(home), ...saved]}
           />
   );
   const planButtonEl = (
@@ -357,7 +380,12 @@ export default function TripPlanPage() {
                 : hasOvernightStops ? `Plan ${overnightFlags.filter(Boolean).length + 1}-day trip` : "Plan trip"}
             </button>
   );
-  const planSpinnerEl = (planMutation.isPending || multidayMutation.isPending) && <Spinner />;
+  const planSpinnerEl = (planMutation.isPending || multidayMutation.isPending) && (
+    <>
+      <Spinner />
+      {hasResult && usingNight && <span aria-hidden="true" className="text-xs text-neutral-400">Re-planning with {usingNight} as the night…</span>}
+    </>
+  );
   const planTipEl = (
       <span className="text-xs text-neutral-500">
               Tip: configure your charging settings in{" "}
@@ -382,10 +410,11 @@ export default function TripPlanPage() {
       {inDemo() ? (
         <DemoPresetPicker activeId={activeTripId} onOpen={loadSavedTrip} />
       ) : (
-      <FormShell hasResult={hasResult} resultKey={resultKey} v2={v2} summary={routeSummary} v2Summary={v2 ? formatResultSummaryParts({ ...routeBar, departureZone }, typeof stateQuery.data?.battery_level_pct === "number" ? stateQuery.data.battery_level_pct : null) : undefined}>
-        {firstVehicle && (
+      <FormShell hasResult={hasResult} resultKey={resultKey} planning={planningHere} v2={v2} summary={routeSummary} v2Summary={v2 ? formatResultSummaryParts({ ...routeBar, startingSoc: lineSoc, departureZone }, typeof stateQuery.data?.battery_level_pct === "number" ? stateQuery.data.battery_level_pct : null) : undefined}>
+        {vehicle && (
           <p className="mb-3 text-xs text-neutral-500">
-            Vehicle: <span className="font-mono">{firstVehicle.display_name || firstVehicle.rivian_vehicle_id}</span>
+            Vehicle: <span className="font-mono">{vehicle.display_name || vehicle.rivian_vehicle_id}</span>
+            {(ownedQuery.data?.vehicles?.length ?? 0) > 1 && <> · <Link to="/" className="underline underline-offset-2 hover:text-neutral-300">Pick another on Now</Link></>}
           </p>
         )}
         <form onSubmit={onSubmit} className="space-y-4" data-plan-form>
@@ -398,6 +427,8 @@ export default function TripPlanPage() {
               soc={{
                 value: startingSoc,
                 live: typeof stateQuery.data?.battery_level_pct === "number" ? stateQuery.data.battery_level_pct : null,
+                limit: chargeLimit,
+                auto: autoStart,
                 onChange: setStartingSoc,
               }}
               moreCount={moreCount}
@@ -410,7 +441,7 @@ export default function TripPlanPage() {
                     {adapterEl}
                   </div>
                   <AvoidToggles value={routePrefs} onChange={setRoutePrefs} />
-                  {!inDemo() && <PlannerNetworks action={!firstVehicle || !origin || !destination || multiday ? "save" : hasResult ? "again" : "plan"} onSaved={() => { if (firstVehicle && origin && destination && !multiday) planForm().catch(() => undefined); }} />}
+                  {!inDemo() && <PlannerNetworks action={!vehicle || !origin || !destination || multiday ? "save" : hasResult ? "again" : "plan"} onSaved={() => { if (vehicle && origin && destination && !multiday) planForm().catch(() => undefined); }} />}
                   {planTipEl}
                 </>
               }
@@ -420,6 +451,7 @@ export default function TripPlanPage() {
                     {planButtonEl}
                     {planSpinnerEl}
                   </div>
+                  {needsStop && <p role="alert" data-plan-needs-stop className="text-sm text-neutral-400">Add a stop to plan a round trip.</p>}
                   {/* Right under the button that was pressed, not under the result area far below it; it stays in the flow when the button is pinned. */}
                   {(planMutation.error || multidayMutation.isError) && (
                     <div data-plan-submit-error>
@@ -478,7 +510,7 @@ export default function TripPlanPage() {
         suggestedName={origin && destination ? defaultTripName : undefined}
         onLoad={openSaved}
         readOnly={inDemo()}
-        vehicleModel={firstVehicle?.model ?? ""}
+        vehicleModel={vehicle?.model ?? ""}
         onDelete={(id) => deleteTripMutation.mutate(id)}
         onSave={(name, id) => saveTripMutation.mutate({ name, id })}
         saveError={proLimitOf(saveTripMutation.error) ? undefined : (saveErrorText(saveTripMutation.error, savingName) ?? undefined)}
@@ -510,7 +542,7 @@ export default function TripPlanPage() {
     ) : null;
   // "Send to truck" for one route: the trip, or one day of it. A simulated plan is of a sample truck and has none.
   const sendEl = (route: TripRoute | undefined, simulated: boolean | undefined, dayOf?: TripPlanMultidayDay) => {
-    if (!route || simulated || !firstVehicle || inDemo()) return null;
+    if (!route || simulated || !vehicle || inDemo()) return null;
     const made = plannedTripOf(route);
     if (!made) return null;
     const planned = { ...made, avoidAdapter: needsAdapter && made.avoidAdapter };
@@ -519,13 +551,12 @@ export default function TripPlanPage() {
     const stops = tripStops(route, dayOf ? dayPlaces(dayOf) : planned.places);
     const night = before && dayPlaces(before).pop();
     const trip = tripToSend(backup && night ? withBackupStop(stops, night, { lat: backup.lat, lon: backup.lon, label: backup.name }) : stops, planned);
-    return <SendToTruck key={JSON.stringify(trip)} vehicleID={firstVehicle.rivian_vehicle_id} vehicleName={firstVehicle.display_name || firstVehicle.model || "your truck"} trip={trip} planning={planning || replanning} />;
+    return <SendToTruck key={JSON.stringify(trip)} vehicleID={vehicle.rivian_vehicle_id} vehicleName={vehicle.display_name || vehicle.model || "your truck"} trip={trip} planning={planning || replanning} planAgain={!forThisTruck(made, ownedQuery.data?.vehicles.length ?? 0)} />;
   };
   const daysEnds = plannedEnds(multiday?.days[0]?.plan.Routes?.[0], { origin, destination });
-  const shownPlan = loadedSnapshot?.plan ?? planMutation.data;
   const sendTripEl = !multiday ? sendEl(shownPlan?.Routes?.[0], shownPlan?.simulated) : null;
   // plan_v2: Save trip sits directly under the itinerary, inside the route card (and a phone's sheet); a multi-day plan has no single card, so it keeps it last.
-  const saveInCard = v2 && !multiday && ((loadedSnapshot?.plan ?? planMutation.data)?.Routes.length ?? 0) > 0;
+  const saveInCard = v2 && !multiday && (shownPlan?.Routes.length ?? 0) > 0;
   const resultEl = (
     <>
       {!v2 && saveBarEl}
@@ -537,10 +568,14 @@ export default function TripPlanPage() {
             <ReplanFromHere
               key={opened}
               tripId={activeTripId}
+              vehicleID={vehicle?.rivian_vehicle_id}
+              trucks={ownedQuery.data ? "ready" : ownedQuery.isFetching ? "loading" : "failed"}
+              onRetryTrucks={() => void ownedQuery.refetch()}
               opened={opened}
               days={multidaySnapshot.response.days}
               base={replanBase}
               onPlanned={applyReplan}
+              planning={planning}
             />
           )}
           {multidaySnapshot && !multidaySnapshot.replan && (
@@ -548,7 +583,6 @@ export default function TripPlanPage() {
               name={multidaySnapshot.name}
               updatedAt={multidaySnapshot.updatedAt}
               onReplan={() => {
-                setMultidaySnapshot(null);
                 planForm().catch(() => undefined); // the failure shows from the mutation
               }}
               replanPending={planning}
@@ -558,9 +592,9 @@ export default function TripPlanPage() {
             response={multiday}
             originLabel={daysEnds.origin?.label ?? ""}
             destLabel={daysEnds.destination?.label ?? ""}
-            departureAt={leaves?.at}
+            departureAt={daysWith?.at}
             onAddOvernight={pickOvernightNow}
-            stays={Object.fromEntries(extraStops.filter((_, i) => overnightFlags[i]).map((st) => [st.label, { hookup: optsFor(st).hookup, kw: optsFor(st).l2Kw, campground: optsFor(st).campground }]))}
+            stays={daysWith?.stays}
             needsAdapter={needsAdapter}
             hasAdapter={hasAdapter}
             replan={multidaySnapshot?.replan}
@@ -573,7 +607,7 @@ export default function TripPlanPage() {
         // Don't render the single-day card if the user just produced
         // a multi-day plan — the form's current state is multi-day.
         if (multiday) return null;
-        const displayPlan = loadedSnapshot?.plan ?? planMutation.data;
+        const displayPlan = shownPlan;
         const displayAdvice = loadedSnapshot?.advice ?? adviceMutation.data;
         if (!displayPlan) return null;
         const ends = plannedEnds(displayPlan.Routes?.[0], { origin, destination });
@@ -617,7 +651,6 @@ export default function TripPlanPage() {
                 name={loadedSnapshot.name}
                 updatedAt={loadedSnapshot.updatedAt}
                 onReplan={() => {
-                  setLoadedSnapshot(null);
                   planForm().catch(() => undefined);
                 }}
                 replanPending={planning}
@@ -637,11 +670,13 @@ export default function TripPlanPage() {
               adviceError={adviceMutation.error && !isAIOff(adviceMutation.error) ? (adviceMutation.error as Error).message : null}
               onPreviewStop={async (stop) => {
                 if (!origin || !destination) return null;
+                // The form names other places by now: a plan of those says nothing about a stop on this one.
+                const made = plannedTripOf(displayPlan.Routes[0])?.places;
+                const spots = (ps: { lat: number; lon: number }[]) => ps.map((p) => `${p.lat},${p.lon}`).join(";");
+                if (made && spots(made) !== spots([origin, ...extraStops, destination])) return null;
                 const target = targetSoc.trim() === "" ? undefined : Number(targetSoc);
-                const vid = firstVehicle?.rivian_vehicle_id;
-                const liveSoc = stateQuery.data?.battery_level_pct;
-                const manualSoc = startingSoc.trim() !== "" ? Number(startingSoc) : undefined;
-                const soc = manualSoc ?? (typeof liveSoc === "number" && liveSoc > 0 ? liveSoc : undefined);
+                const vid = vehicle?.rivian_vehicle_id;
+                const soc = startSoc;
                 try {
                   const hypo = await backend.planTrip({
                     vehicle_id: vid,
@@ -652,8 +687,8 @@ export default function TripPlanPage() {
                     drive_mode: driveMode || undefined,
                     has_adapter: hasAdapter,
                     pack_kwh:
-                      typeof firstVehicle?.pack_kwh === "number" && firstVehicle.pack_kwh > 0
-                        ? firstVehicle.pack_kwh
+                      typeof vehicle?.pack_kwh === "number" && vehicle.pack_kwh > 0
+                        ? vehicle.pack_kwh
                         : undefined,
                     waypoints: [
                       { latitude: origin.lat, longitude: origin.lon, waypoint_type: "OTHER" },
@@ -788,7 +823,7 @@ export default function TripPlanPage() {
               needsAdapter={needsAdapter}
               hasAdapter={hasAdapter}
               departureAt={leavesPlanned.at}
-              departZone={departureClock === "start" ? leavesPlanned.zone : undefined}
+              departZone={leavesPlanned.clock === "start" ? leavesPlanned.zone : undefined}
               adviceLast={v2}
               afterItinerary={saveInCard ? <>{saveBarEl}{sendTripEl}</> : undefined}
             />
@@ -820,7 +855,7 @@ export default function TripPlanPage() {
       <PlanTabPanel tab="planner" active={planTab === "planner"}>
         {/* One selected stop for the whole result: the itinerary, the map and
             anything that follows the selection. A new plan clears it. */}
-        <PlanSelectionProvider routeKey={loadedSnapshot?.plan ?? planMutation.data ?? multiday ?? null}>
+        <PlanSelectionProvider routeKey={resultKey}>
         <ReserveProvider value={v2 ? plannedReserve : null}>
         {plannerGated && !hasResult ? (
           <div data-planner-gated className="mx-auto max-w-xl py-6">
@@ -926,8 +961,8 @@ function EmptyMap({ text }: { text: string }) {
 
 // FormShell: the classic card, or otherwise the compact route bar. On a
 // phone the bar collapses to a one-line summary once there is a plan.
-function FormShell({ hasResult, resultKey, summary, v2Summary, v2, children }: { hasResult: boolean; resultKey: unknown; summary: string; v2Summary?: { route: string; facts: string; full: string }; v2?: boolean; children: React.ReactNode }) {
-  const { collapsed, toggle, bodyId } = useRouteBarCollapse(hasResult, resultKey);
+function FormShell({ hasResult, resultKey, planning, summary, v2Summary, v2, children }: { hasResult: boolean; resultKey: unknown; planning: boolean; summary: string; v2Summary?: { route: string; facts: string; full: string }; v2?: boolean; children: React.ReactNode }) {
+  const { collapsed, toggle, bodyId } = useRouteBarCollapse(hasResult, resultKey, planning);
   return (
     <div data-plan-bar data-collapsed={collapsed ? "true" : undefined} data-plan-bar-v2={v2 ? "" : undefined}>
       {hasResult && (
@@ -1251,12 +1286,16 @@ function DeparturePicker({
     return worked.current.value;
   };
   const clockFor = (moment: boolean): DepartureClock => (moment && !zone ? "yours" : "start");
+  // The value "+1h" set, so that its chip reads as chosen until another time is picked.
+  const [plusHour, setPlusHour] = useState("");
+  const tomorrow = () => `${nextDay(wallOf(Date.now(), zone).slice(0, 10))}T08:00`;
   useEffect(() => {
     const w = worked.current;
     if (!w || w.value !== value || (!w.moment && planned())) return;
     const wasGuess = guessed.current === value;
     const now = work(w.from, w.moment);
     if (wasGuess) guessed.current = now;
+    if (value === plusHour) setPlusHour(now);
     if (now !== value || clockFor(w.moment) !== clock) onChange(now, clockFor(w.moment));
     // Only the start's clock changing asks for this, not a value the person picks.
   }, [zone]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1276,18 +1315,22 @@ function DeparturePicker({
     guessed.current = work((z) => nextLocalOccurrence(t, new Date(), z));
     onChange(guessed.current);
   };
-  const presets: { label: string; build: () => string; moment?: boolean }[] = [
+  const presets: { label: string; build: () => string; on: boolean; moment?: boolean }[] = [
     {
       label: "+1h",
       build: () => {
         const at = Date.now() + 60 * 60 * 1000;
-        return work((z) => wallOf(at, z), true);
+        const v = work((z) => wallOf(at, z), true);
+        setPlusHour(v);
+        return v;
       },
+      on: !!value && value === plusHour,
       moment: true,
     },
     {
       label: "Tomorrow 8am",
       build: () => work((z) => `${nextDay(wallOf(Date.now(), z).slice(0, 10))}T08:00`),
+      on: value === tomorrow(),
     },
   ];
   const whose = named && <span data-plan-when-clock className="text-xs text-neutral-400">{clock === "start" ? "start's time" : "your time"} ({named})</span>;
@@ -1299,7 +1342,7 @@ function DeparturePicker({
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-plan-when-picks={v2 ? "" : undefined}>
         <button type="button" aria-pressed={!value} data-plan-chip onClick={() => choose("")}>Now</button>
         {presets.map((p) => (
-          <button key={p.label} type="button" data-plan-chip onClick={() => choose(p.build(), clockFor(!!p.moment))}>
+          <button key={p.label} type="button" data-plan-chip aria-pressed={p.on} onClick={() => choose(p.build(), clockFor(!!p.moment))}>
             {p.label}
           </button>
         ))}
@@ -1593,11 +1636,15 @@ function LocationField({
   onChange,
   presets,
   onSaveAsFavorite,
+  home,
+  offerSetHome,
 }: {
   heading: string;
   value: Selection;
   onChange: (s: Selection) => void;
-  presets: { label: string; lat: number; lon: number }[];
+  presets: PlaceChip[];
+  home?: HomePoint | null;
+  offerSetHome?: boolean;
   onSaveAsFavorite?: (s: { lat: number; lon: number; label: string }) => void;
 }) {
   const v2 = useDesignPreview("plan_v2");
@@ -1624,13 +1671,19 @@ function LocationField({
           <LocationSearch
             placeholder={`${heading} — city or address`}
             onSelect={(r) => onChange({ lat: r.latitude, lon: r.longitude, label: formatGeocode(r), place: geocodePlace(r) })}
+            home={home}
+            onHome={(p) => onChange({ lat: p.lat, lon: p.lon, label: p.label, place: p.label })}
           />
         )}
-        {!value && presets.length > 0 && (
+        {!value && (presets.length > 0 || offerSetHome) && (
           <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {offerSetHome && (
+              <Link to={appPath("/settings#home")} className="self-center text-xs text-neutral-400 underline hover:text-neutral-200">Set home</Link>
+            )}
             {presets.map((p) => (
-              <button key={p.label} type="button" data-plan-chip data-home={p.label === "Home" ? "true" : undefined} onClick={() => onChange({ lat: p.lat, lon: p.lon, label: p.label, place: p.label })}>
-                {p.label === "Home" ? (v2 ? <HomeIcon /> : "🏠 ") : ""}{p.label}
+              // Keyed by the place, never by its name: two places of one name under one key left copies behind.
+              <button key={p.key} type="button" data-plan-chip data-home={p.home ? "true" : undefined} onClick={() => onChange({ lat: p.lat, lon: p.lon, label: p.label, place: p.label })}>
+                {p.home ? (v2 ? <HomeIcon /> : "🏠 ") : ""}{p.label}
               </button>
             ))}
           </div>
@@ -1655,9 +1708,13 @@ export function geocodeErrorText(error: unknown): string {
 function LocationSearch({
   placeholder,
   onSelect,
+  home,
+  onHome,
 }: {
   placeholder: string;
   onSelect: (r: GeocodeResult) => void;
+  home?: HomePoint | null;
+  onHome?: (p: PlaceChip) => void;
 }) {
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
@@ -1697,6 +1754,8 @@ function LocationSearch({
 
   const items = results.data ?? [];
   const showDropdown = open && query.trim().length >= GEOCODE_MIN_CHARS;
+  // Typing "home" finds the set home first, before anything the search says.
+  const homeHit = onHome && "home".startsWith(query.trim().toLowerCase()) ? homeChip(home)[0] : undefined;
 
   return (
     <div className="relative" ref={containerRef}>
@@ -1718,8 +1777,25 @@ function LocationSearch({
           </span>
         )}
       </div>
-      {showDropdown && (items.length > 0 ? (
+      {showDropdown && (items.length > 0 || homeHit ? (
         <ul className="absolute left-0 right-0 top-[calc(100%+2px)] z-10 max-h-64 overflow-y-auto rounded-md border border-neutral-700 bg-neutral-900 shadow-lg">
+          {homeHit && (
+            <li key="home">
+              <button
+                type="button"
+                data-search-home
+                onClick={() => {
+                  onHome!(homeHit);
+                  setQuery("");
+                  setOpen(false);
+                }}
+                className="block w-full px-3 py-2 text-left hover:bg-neutral-800"
+              >
+                <div className="text-neutral-100">{homeHit.label}</div>
+                <div className="text-xs text-neutral-500">Your saved home</div>
+              </button>
+            </li>
+          )}
           {items.map((r) => (
             <li key={`${r.latitude},${r.longitude}`}>
               <button
@@ -1938,7 +2014,9 @@ function ViaStopList({
   onRemove,
   onMove,
   onAdd,
+  home,
 }: {
+  home: HomePoint | null;
   stops: NonNullable<Selection>[];
   overnightFlags: boolean[];
   onRemove: (i: number) => void;
@@ -1998,7 +2076,19 @@ function ViaStopList({
               onAdd({ lat: r.latitude, lon: r.longitude, label: formatGeocode(r) });
               setAdding(false);
             }}
+            home={home}
+            onHome={(p) => {
+              onAdd({ lat: p.lat, lon: p.lon, label: p.label });
+              setAdding(false);
+            }}
           />
+          {home && (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <button type="button" data-plan-chip data-home="true" onClick={() => { onAdd({ lat: home.latitude, lon: home.longitude, label: home.label || "Home" }); setAdding(false); }}>
+                <HomeIcon />{home.label || "Home"}
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <button

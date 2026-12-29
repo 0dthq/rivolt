@@ -1,0 +1,194 @@
+# One browser spec, many times, on GitHub's Linux machines: how often does this test fail, and did a fix change that? Started by hand; gates nothing.
+#
+#   gh workflow run e2e-repeat.yml -R 0dthq/rivolt -f spec=plan-start-clock -f ref=<branch, tag or commit> -f times=120
+#   ... -f spec=plan-edit-stays -f ref=v1.5.46-rc.1 -f spec_from=<branch>     a new test against an older build
+#
+# The run's summary counts every test: failed X of N, with the first line of each error. No retries, no trace (it slows the page and can hide a lost
+# tap). Red when a test failed at all, ran fewer times than asked, or when a spec or a machine's result is missing. 0 failed of N is a sample, not a proof.
+# WebKit runs only the phone tests and those tagged @webkit (web/playwright.config.ts): a spec without one is red there.
+# Linux WebKit is not Safari and these machines have 4 slow cores: for time and frame rates use the Mac.
+name: e2e repeat
+
+on:
+  workflow_dispatch:
+    inputs:
+      spec:
+        description: "Spec in web/e2e, without .pw.ts (several: separate by spaces)"
+        required: true
+      ref:
+        description: "Branch, tag or commit to build and test"
+        default: main
+      spec_from:
+        description: "Take web/e2e from this branch, tag or commit instead (empty: from ref)"
+        default: ""
+      grep:
+        description: "Only tests whose title matches (regular expression; empty: all)"
+        default: ""
+      browser:
+        description: "webkit runs the phone and @webkit tests only"
+        type: choice
+        options: [webkit, chromium]
+        default: webkit
+      times:
+        description: "Times each test runs, over all machines"
+        default: "40"
+      machines:
+        description: "Machines, 1 to 8"
+        default: "4"
+      workers:
+        description: "Tests at once on a machine, 1 to 8 (more: a busier machine)"
+        default: "4"
+
+run-name: "e2e repeat: ${{ inputs.spec }} on ${{ inputs.ref }}, ${{ inputs.times }} times, ${{ inputs.browser }}"
+
+permissions:
+  contents: read
+
+# Code of any branch runs here in a run that belongs to main: it must not write a cache that main would read.
+cache-mode: none
+
+jobs:
+  split:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      shares: ${{ steps.split.outputs.shares }}
+      ref: ${{ steps.commits.outputs.ref }}
+      spec_from: ${{ steps.commits.outputs.spec_from }}
+    steps:
+      - name: Check the numbers and split the runs
+        id: split
+        env:
+          SPEC: ${{ inputs.spec }}
+          TIMES: ${{ inputs.times }}
+          MACHINES: ${{ inputs.machines }}
+          WORKERS: ${{ inputs.workers }}
+        run: |
+          no() { echo "::error::$1"; exit 1; }
+          # "Re-run failed jobs" would replace only the machines that saw a failure, and 1 of 120 could end as 0 of 120.
+          [ "$GITHUB_RUN_ATTEMPT" = 1 ] || no "start a new run instead of running this one again"
+          [[ "$SPEC" =~ ^[A-Za-z0-9_-]+(\ [A-Za-z0-9_-]+)*$ ]] || no "spec: names in web/e2e without .pw.ts, separated by one space"
+          [[ "$TIMES" =~ ^[1-9][0-9]{0,2}$ ]] || no "times: 1 to 999"
+          [[ "$MACHINES" =~ ^[1-8]$ ]] || no "machines: 1 to 8"
+          [[ "$WORKERS" =~ ^[1-8]$ ]] || no "workers: 1 to 8"
+          [ "$MACHINES" -le "$TIMES" ] || MACHINES=$TIMES
+          shares=""
+          for ((i = 0; i < MACHINES; i++)); do shares+="${shares:+,}{\"n\":$((i + 1)),\"times\":$((TIMES / MACHINES + (i < TIMES % MACHINES)))}"; done
+          echo "shares=[$shares]" >> "$GITHUB_OUTPUT"
+
+      # Looked up once: a push while the machines start must not put two builds into one count.
+      - name: Look up the commits
+        id: commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.ref }}
+          SPEC_FROM: ${{ inputs.spec_from }}
+        run: |
+          sha() { gh api -X GET "repos/$GITHUB_REPOSITORY/commits" -f sha="$1" -f per_page=1 --jq '.[0].sha' || { echo "::error::no branch, tag or commit $1" >&2; return 1; }; }
+          ref=$(sha "$REF"); from=""
+          [ -z "$SPEC_FROM" ] || from=$(sha "$SPEC_FROM")
+          { echo "ref=$ref"; echo "spec_from=$from"; } >> "$GITHUB_OUTPUT"
+          echo "Built from \`$ref\`${from:+, tests from \`$from\`}" >> "$GITHUB_STEP_SUMMARY"
+
+  repeat:
+    name: machine ${{ matrix.share.n }} (${{ matrix.share.times }} times)
+    needs: split
+    runs-on: ubuntu-latest
+    # Both browsers from the image build.yml runs WebKit in; bump them together.
+    container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        share: ${{ fromJSON(needs.split.outputs.shares) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.split.outputs.ref }}
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: inputs.spec_from != ''
+        with:
+          ref: ${{ needs.split.outputs.spec_from }}
+          path: spec-from
+          sparse-checkout: web/e2e
+          persist-credentials: false
+
+      - name: Take the specs from the other ref
+        if: inputs.spec_from != ''
+        run: rm -rf web/e2e && mv spec-from/web/e2e web/e2e
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26"
+          package-manager-cache: false
+
+      - name: Install and build web
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          VERSION=$(node -p "require('./package-lock.json').packages['node_modules/playwright-core'].version")
+          [ "$VERSION" = "1.64.1" ] || { echo "::error::playwright-core is $VERSION on this ref but the image is v1.64.1"; exit 1; }
+          npm run build
+
+      - name: Repeat
+        working-directory: web
+        env:
+          CI: "true"
+          E2E_WEBKIT: "1"
+          E2E_WORKERS: ${{ inputs.workers }}
+          SPEC: ${{ inputs.spec }}
+          GREP: ${{ inputs.grep }}
+          BROWSER: ${{ inputs.browser }}
+          TIMES: ${{ matrix.share.times }}
+        shell: bash
+        run: |
+          files=()
+          for s in $SPEC; do
+            [ -f "e2e/$s.pw.ts" ] || { echo "::error::no web/e2e/$s.pw.ts"; exit 1; }
+            files+=("e2e/$s.pw.ts")
+          done
+          npx playwright test "${files[@]}" --project="$BROWSER" --repeat-each="$TIMES" --retries=0 ${GREP:+--grep="$GREP"}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: results-${{ matrix.share.n }}
+          path: web/e2e-results/results.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: failure()
+        with:
+          name: failures-${{ matrix.share.n }}
+          path: web/e2e/__results__
+          if-no-files-found: ignore
+          retention-days: 7
+
+  count:
+    needs: [split, repeat]
+    if: ${{ !cancelled() && needs.split.result == 'success' }}   # also when one machine ran out of time
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The counting script of this workflow's own commit, not of the tested ref.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: web/scripts
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: results-*
+          path: results
+
+      - name: Count
+        env:
+          SHARES: ${{ needs.split.outputs.shares }}
+          SPEC: ${{ inputs.spec }}
+        # Here too: "Re-run failed jobs" runs this step again but not split. A single artifact is put into results/ itself.
+        run: |
+          [ "$GITHUB_RUN_ATTEMPT" = 1 ] || { echo "::error::start a new run instead of running this one again"; exit 1; }
+          node web/scripts/e2e-repeat.mjs "$(jq length <<<"$SHARES")" "$(jq 'map(.times) | add' <<<"$SHARES")" "$SPEC" results/results.json results/*/results.json | tee -a "$GITHUB_STEP_SUMMARY"; exit "${PIPESTATUS[0]}"

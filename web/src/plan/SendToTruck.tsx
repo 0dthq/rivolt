@@ -7,10 +7,13 @@ import { MAX_SEND_STOPS, newSendID, outcomeOfError, outcomeWords, sendAPI, sendT
 const TONE = { ok: "text-emerald-300", bad: "text-red-400", unsure: "text-amber-300" };
 
 // SendToTruck sends the trip on screen to the truck's navigation: once per press of Send, after a look at what goes. It shows nothing unless the
-// account has the feature and is an owner or a driver of the truck, and is off while a plan is being worked out (planning). Give it a key that changes with the trip, so an answer never stands under another one.
-export function SendToTruck({ vehicleID, vehicleName, trip, planning = false }: { vehicleID: string; vehicleName: string; trip: TripToSend | null; planning?: boolean }) {
+// account has the feature and is an owner or a driver of the truck, and is off while a plan is being worked out (planning). With planAgain the plan was made
+// for no truck in particular (forThisTruck): a sentence stands where the button would be. Give it a key that changes with the trip, so an answer never stands under another one.
+export function SendToTruck({ vehicleID, vehicleName, trip, planning = false, planAgain = false }: { vehicleID: string; vehicleName: string; trip: TripToSend | null; planning?: boolean; planAgain?: boolean }) {
   const [asking, setAsking] = useState(false);
   const [withCharging, setWithCharging] = useState(true);
+  // A send had no clear answer: said again before each next one, until one is known to have gone through.
+  const [unsure, setUnsure] = useState(false);
   // Set in the press itself: two quick presses are both handled before the button is drawn disabled.
   const sending = useRef(false);
   const on = useQuery({ queryKey: ["service", "enabled"], queryFn: () => backend.serviceEnabled(), staleTime: 5 * 60_000, retry: 0, enabled: !inDemo() });
@@ -25,11 +28,15 @@ export function SendToTruck({ vehicleID, vehicleName, trip, planning = false }: 
     mutationFn: (body: SendTripBody) => sendAPI.sendTrip(vehicleID, body).catch(outcomeOfError),
     retry: false,
     networkMode: "always", // offline: fail now, not a send of its own once the connection is back
+    onSuccess: (o) => {
+      if (o.result === "unknown" || o.result === "sent") setUnsure(o.result === "unknown");
+    },
     onSettled: () => {
       sending.current = false;
     },
   });
   if (inDemo() || !trip || on.data?.sendToTruck !== true || may.data !== true) return null;
+  if (planAgain) return <p data-send-to-truck className="mt-2 text-xs text-neutral-400">Your trucks couldn&apos;t be loaded when this was planned. Plan again to send it to your truck.</p>;
 
   const press = () => {
     if (sending.current || planning) return;
@@ -61,9 +68,10 @@ export function SendToTruck({ vehicleID, vehicleName, trip, planning = false }: 
             </label>
           )}
           <p className="text-xs text-neutral-400">
-            {planned && withCharging && "Rivolt's charging stops go as places to stop. We don't know yet if the truck treats them as charging stops. "}
+            {planned && withCharging && "Rivolt's charging stops go along as charging stops. "}
             The truck may add or change charging stops. If it is already on a route, this trip may replace it.
           </p>
+          {unsure && <p className="text-xs text-amber-300">An earlier send got no clear answer. Check the truck&apos;s screen first.</p>}
           {tooMany && <p className="text-xs text-amber-300">A trip can have at most {MAX_SEND_STOPS} places, start and end included.</p>}
           <div className="flex items-center gap-3">
             <button type="button" onClick={press} disabled={tooMany || planning} className="disabled:opacity-50 rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800">

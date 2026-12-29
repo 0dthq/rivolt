@@ -1046,14 +1046,14 @@ func TestNearestVerifiedNetwork(t *testing.T) {
 		c.CostSource, c.Network, c.NetworkState = "user", "IONNA", ""
 	})
 
-	got, ok, err := store.NearestVerifiedNetwork(ctx, lat, lon, 100)
+	got, ok, err := store.NearestVerifiedNetwork(ctx, lat, lon, 100, anyRated)
 	if err != nil || !ok || got.Network != "Electrify America" || got.DistM < 50 || got.DistM > 70 {
 		t.Fatalf("got %+v ok=%v err=%v, want Electrify America at ~60 m", got, ok, err)
 	}
-	if _, ok, _ := store.NearestVerifiedNetwork(ctx, lat+0.01, lon, 100); ok {
+	if _, ok, _ := store.NearestVerifiedNetwork(ctx, lat+0.01, lon, 100, anyRated); ok {
 		t.Fatal("found a verified network 1 km away")
 	}
-	if _, ok, _ := store.NearestVerifiedNetwork(ctx, 0, 0, 100); ok {
+	if _, ok, _ := store.NearestVerifiedNetwork(ctx, 0, 0, 100, anyRated); ok {
 		t.Fatal("no position must find nothing")
 	}
 }
@@ -1447,3 +1447,5 @@ func TestReaders_ReturnEnergyEstimated(t *testing.T) {
 		t.Errorf("open-live: %+v %v, want rd-est marked", open, err)
 	}
 }
+
+func anyRated(string) bool { return true }

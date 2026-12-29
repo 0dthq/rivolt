@@ -410,7 +410,7 @@ const ServiceTrackerName = "service_tracker"
 
 // SendToTruckName gates the planner's "Send to truck" button, per user, with the same row shape as ServicePrepName under the name
 // 'send_to_truck'. Off (or missing), its routes answer 404 and nothing can be sent. It is the only thing Rivolt writes at Rivian besides signing
-// in: do not turn it on for anyone but testers before the public "read-only" wording says so.
+// in, and only when the person presses Send. The public wording says so: keep the two in step.
 const SendToTruckName = "send_to_truck"
 
 // Tracked is every flag name the Store reads.

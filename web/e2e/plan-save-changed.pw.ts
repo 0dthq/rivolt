@@ -27,7 +27,7 @@ async function open(browser: Browser, { width = 393, night = false }: { width?: 
   });
   await page.route("**/api/trips/plan", (r) => {
     seen.order.push("plan");
-    if (seen.fail) return r.fulfill({ status: 502, json: { error: "x" } });
+    if (seen.fail) return r.fulfill({ status: 502, json: { error: "x", class: "transient" } });
     const w = (r.request().postDataJSON() as { waypoints: { longitude: number }[] }).waypoints[0];
     return r.fulfill({ json: { ...DEMO_PLAN, made_for: w.longitude === DENVER.lon ? "Denver" : "Chicago" } });
   });
@@ -129,15 +129,15 @@ test("when the change cannot be planned nothing is saved and the page says why �
   await update(page);
   await expect(page.locator("[data-save-trip]").getByRole("alert")).toHaveText(/^“Way back” wasn't saved: the trip couldn't be planned\. Rivian's planner isn't answering right now\./);
   expect(seen.saves).toHaveLength(0);
-  // A fresh plan is gone once planning it anew fails: the reason is in the form, and a second try from Saved does not store the trip without a plan.
+  // The same with a fresh plan: it stays as well, the reason is at the button, and a second try from Saved does not store the new places with it.
   seen.fail = false;
   await plan(page);
   await expect(page.locator("[data-save-trip]").getByRole("alert")).toHaveCount(0);
   seen.fail = true;
   await swap(page);
   await update(page);
-  await expect(page.locator("[data-plan-submit-error]")).toContainText("The trip wasn't saved.");
-  await expect(page.locator("[data-plan-submit-error]")).toContainText("Rivian's planner isn't answering right now.");
+  await expect(page.locator("[data-save-trip]").getByRole("alert")).toHaveText(/^“Way back” wasn't saved: the trip couldn't be planned\. Rivian's planner isn't answering right now\./);
+  await sheet(page, false); // the plan is still there, and its sheet, fully open, covers the tabs
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: "Update", exact: true }).click();
   await expect(page.getByText(/^“Way back” wasn't saved: the trip couldn't be planned/)).toBeVisible();
