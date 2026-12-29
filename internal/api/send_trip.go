@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/forward"
 	"github.com/apohor/rivolt/internal/rivian"
 	"github.com/apohor/rivolt/internal/settings"
@@ -224,6 +225,10 @@ func newSendTripAPI(d Deps) *sendTripAPI {
 // check answers whether the button may be shown for the vehicle.
 func (a *sendTripAPI) check(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
+	if auth.IsImpersonating(r.Context()) { // an admin viewing as someone can't send, and Rivian isn't asked on that person's session
+		writeJSON(w, http.StatusOK, map[string]any{"can_send": false, "reason": rivian.TripReasonNotOffered})
+		return
+	}
 	out := a.forward(uid).sendTrip(r.Context(), a.client(uid), a.claims, uid.String(), &forward.SendTripArgs{VehicleID: chi.URLParam(r, "vehicleID")})
 	writeJSON(w, http.StatusOK, map[string]any{"can_send": out.Result == "", "reason": out.Reason})
 }

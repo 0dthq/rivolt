@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/forward"
 	"github.com/apohor/rivolt/internal/rivian"
 )
@@ -199,6 +200,25 @@ func TestSendTripRefusesBadRequests(t *testing.T) {
 	if s.count() != 0 {
 		t.Errorf("%d sends", s.count())
 	}
+}
+
+// An admin viewing as someone gets no button, and Rivian isn't asked with that person's session. A send of theirs is refused as every write is
+// (impersonationMW).
+func TestSendTripCheckViewingAs(t *testing.T) {
+	var logs bytes.Buffer
+	h := sendTripRouter(uuid.New(), panicSender{}, nil, NewSendTripClaims(nil, ""), &logs)
+	r := httptest.NewRequest(http.MethodGet, "/send-to-truck/v-1", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r.WithContext(auth.WithImpersonation(r.Context(), uuid.New(), uuid.New())))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"can_send":false`) {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+// panicSender can send, and must not be asked.
+type panicSender struct {
+	rivian.Client
+	rivian.TripSender
 }
 
 // The button is offered only by an account that can send; sample, replay and signed-out accounts can't.

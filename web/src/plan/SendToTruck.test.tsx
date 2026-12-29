@@ -84,6 +84,7 @@ describe("SendToTruck", () => {
     expect(screen.getByText("Send this trip to Rowan?")).toBeTruthy();
     expect(screen.getByText("2: Diner, Fast charger")).toBeTruthy();
     expect(screen.getByText("Lake")).toBeTruthy();
+    expect(screen.getByText(/^Rivolt's charging stops go along as charging stops\. The truck may add or change/)).toBeTruthy();
     fireEvent.click(screen.getByText("Cancel"));
     expect(mocks.sendTrip).not.toHaveBeenCalled();
   });
@@ -97,6 +98,8 @@ describe("SendToTruck", () => {
       send.click();
     });
     expect((await screen.findByRole("status")).textContent).toMatch(/^Rivian accepted the trip\./);
+    fireEvent.click(screen.getByText("Send to truck"));
+    expect(screen.queryByText(/no clear answer/)).toBeNull();
     expect(mocks.sendTrip).toHaveBeenCalledTimes(1);
     expect(mocks.sendTrip).toHaveBeenCalledWith("v1", { ...trip, stops: sentStops, send_id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
   });
@@ -121,7 +124,12 @@ describe("SendToTruck", () => {
     expect((await screen.findByRole("status")).textContent).toMatch(/may or may not/);
     await settle();
     expect(mocks.sendTrip).toHaveBeenCalledTimes(1);
+    const check = "The last send got no clear answer. Check the truck's screen first.";
     fireEvent.click(screen.getByText("Send to truck"));
+    expect(screen.getByText(check)).toBeTruthy();
+    fireEvent.click(screen.getByText("Cancel")); // looked at and left: still said the next time
+    fireEvent.click(screen.getByText("Send to truck"));
+    expect(screen.getByText(check)).toBeTruthy();
     fireEvent.click(screen.getByText("Send"));
     await waitFor(() => expect(mocks.sendTrip).toHaveBeenCalledTimes(2));
     expect(mocks.sendTrip.mock.calls[0][1].send_id).not.toBe(mocks.sendTrip.mock.calls[1][1].send_id);

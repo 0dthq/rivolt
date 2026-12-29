@@ -17,7 +17,7 @@ import (
 // tap of the button and never by itself, a timer or a retry. checkMutation refuses every other mutation at the point where requests leave, and
 // this one too unless SendTrip sends it (TestClientMutations).
 //
-// The input's shape is from reading Rivian's app; what `true` means beyond "accepted" isn't known.
+// The input's shape is from reading Rivian's app. `true` means accepted; the first real send (Dec 29, 2026, one truck) did show up in the truck.
 
 const opSendTrip = "sendTripToVehicle"
 
@@ -100,7 +100,7 @@ type SendTripStop struct {
 }
 
 // SendTripInput is one trip in driving order: the start, the stops with the planned chargers among them, the destination. The input has no kind
-// of stop, so a charger goes as Rivian's app sends one the user added: a place with its id. What the truck makes of it isn't known.
+// of stop, so a charger goes as Rivian's app sends one the user added: a place with its id. The truck showed them as charging stops (seen once).
 type SendTripInput struct {
 	VehicleID            string
 	Stops                []SendTripStop

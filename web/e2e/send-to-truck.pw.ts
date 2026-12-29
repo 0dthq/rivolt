@@ -52,7 +52,7 @@ async function changeTo(page: Page, to: string) {
   await page.getByRole("button", { name: new RegExp(to) }).first().click();
 }
 
-async function planned(page: Page, o: { on?: boolean; canSend?: boolean; answer?: object; days?: boolean; failedDay2?: boolean } = {}) {
+async function planned(page: Page, o: { on?: boolean; canSend?: boolean; answer?: object; days?: boolean; trucks?: 2; failedDay2?: boolean } = {}) {
   await stubApi(page);
   const sent: Sent[] = [];
   const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
@@ -62,7 +62,7 @@ async function planned(page: Page, o: { on?: boolean; canSend?: boolean; answer?
     sent.push(r.request().postDataJSON() as Sent);
     return r.fulfill(json(o.answer ?? { result: "sent" }));
   });
-  await page.route("**/api/vehicles/owned", (r) => r.fulfill(json({ vehicles: [{ id: "o1", rivian_vehicle_id: VEHICLE_ID, display_name: "Sample R1S", model: "R1S" }] })));
+  await page.route("**/api/vehicles/owned", (r) => r.fulfill(json({ vehicles: [{ id: "o1", rivian_vehicle_id: VEHICLE_ID, display_name: "Sample R1S", model: "R1S" }, ...(o.trucks ? [{ id: "o2", rivian_vehicle_id: "second-truck", display_name: "Sample R1T", model: "R1T" }] : [])] })));
   await page.route("**/api/geocode*", (r) => {
     const q = new URL(r.request().url()).searchParams.get("q") ?? "";
     return r.fulfill(json([{ name: q, admin1: "US", country: "", latitude: q.startsWith("Des") ? 41.59 : 41.26, longitude: -95 }]));
@@ -162,6 +162,27 @@ for (const running of [true, false]) {
     expect(sent.at(-1)?.stops.at(-1)).toEqual({ name: "Old end", lat: to.lat, lon: to.lon });
   });
 }
+
+test("with two trucks the trip goes to the one picked on Now", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("rivolt.selectedVehicleID", "second-truck"));
+  const to: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().includes("/api/send-to-truck/")) to.push(new URL(r.url()).pathname);
+  });
+  const planFors: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/trips/plan")) planFors.push((r.postDataJSON() as { vehicle_id: string }).vehicle_id);
+  });
+  await planned(page, { trucks: 2 });
+  await expect(page.getByRole("link", { name: "Pick another on Now" })).toBeVisible();
+  const box = page.locator("[data-send-to-truck]");
+  await box.getByRole("button", { name: "Send to truck" }).click();
+  await expect(box.getByText("Send this trip to Sample R1T?")).toBeVisible();
+  await box.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(box.getByRole("status")).toBeVisible();
+  expect(to).toEqual(["/api/send-to-truck/second-truck"]);
+  expect(planFors).toEqual(["second-truck"]);
+});
 
 // Save used to store changed places with the plan made before the change; such trips are still in people's lists.
 test("no button on an old plan that was saved with another destination", async ({ page }) => {

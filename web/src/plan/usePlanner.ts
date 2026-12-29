@@ -12,6 +12,7 @@ import { useAIEnabled } from "../lib/config";
 import { track } from "../lib/track";
 import { inDemo } from "../lib/demo";
 import { useProPrompt } from "../lib/proPrompts";
+import { chosenOwned, readStoredID } from "../lib/selectedVehicle";
 import { plannedEnds, plannedTripOf, rememberPlanned, routesOfDays, type PlannedTrip } from "./sendTrip";
 import type { ReplanAnswer } from "./ReplanFromHere";
 import { chargingStopCount, stopsBucket } from "./waypoints";
@@ -109,20 +110,22 @@ export function usePlanner() {
     queryFn: backend.listOwnedVehicles,
     staleTime: 5 * 60 * 1000,
   });
-  const firstVehicle = ownedQuery.data?.vehicles?.[0];
+  // The truck picked on Now, read once: a plan on screen and the truck it is for never part while the page is open.
+  const [storedVehicle] = useState(readStoredID);
+  const vehicle = chosenOwned(ownedQuery.data?.vehicles, storedVehicle);
   const stateQuery = useQuery({
-    queryKey: ["vehicleState", firstVehicle?.rivian_vehicle_id],
-    queryFn: () => backend.vehicleState(firstVehicle!.rivian_vehicle_id),
-    enabled: !!firstVehicle?.rivian_vehicle_id,
+    queryKey: ["vehicleState", vehicle?.rivian_vehicle_id],
+    queryFn: () => backend.vehicleState(vehicle!.rivian_vehicle_id),
+    enabled: !!vehicle?.rivian_vehicle_id,
     staleTime: 30 * 1000,
   });
   // Per-vehicle profile carries the user-configured door-jamb
   // placard PSI; surfaced into the trip-advice prompt so the
   // "vehicle" section uses real numbers (not a hardcoded 35 PSI).
   const profileQuery = useQuery({
-    queryKey: ["vehicleProfile", firstVehicle?.rivian_vehicle_id],
-    queryFn: () => backend.vehicleProfileGet(firstVehicle!.rivian_vehicle_id),
-    enabled: !!firstVehicle?.rivian_vehicle_id,
+    queryKey: ["vehicleProfile", vehicle?.rivian_vehicle_id],
+    queryFn: () => backend.vehicleProfileGet(vehicle!.rivian_vehicle_id),
+    enabled: !!vehicle?.rivian_vehicle_id,
     staleTime: 5 * 60_000,
   });
   // Where a plan from the truck starts: the server decides (a recent fix, or an old one the truck has not driven away from since,
@@ -130,9 +133,9 @@ export function usePlanner() {
   // trips and is not served that route: its sample truck's state position is the start, as before.
   const demo = inDemo();
   const startQuery = useQuery({
-    queryKey: ["planStart", firstVehicle?.rivian_vehicle_id],
-    queryFn: () => backend.planStart(firstVehicle!.rivian_vehicle_id),
-    enabled: !!firstVehicle?.rivian_vehicle_id && !demo,
+    queryKey: ["planStart", vehicle?.rivian_vehicle_id],
+    queryFn: () => backend.planStart(vehicle!.rivian_vehicle_id),
+    enabled: !!vehicle?.rivian_vehicle_id && !demo,
     staleTime: 30 * 1000,
   });
   const demoLat = stateQuery.data?.latitude;
@@ -381,7 +384,7 @@ export function usePlanner() {
       plannedDepartureRef.current = { lat: origin.lat, lon: origin.lon, at: departureAt };
       const from: PlannedTrip = { places: [origin, ...extraStops, destination], target: targetSoc, avoidAdapter: !hasAdapter, prefs: routePrefsWire(routePrefs) };
       const target = targetSoc.trim() === "" ? undefined : Number(targetSoc);
-      const vid = firstVehicle?.rivian_vehicle_id;
+      const vid = vehicle?.rivian_vehicle_id;
       const liveSoc = stateQuery.data?.battery_level_pct;
       const manualSoc = startingSoc.trim() !== "" ? Number(startingSoc) : undefined;
       const soc = manualSoc ?? (typeof liveSoc === "number" && liveSoc > 0 ? liveSoc : undefined);
@@ -396,8 +399,8 @@ export function usePlanner() {
         has_adapter: hasAdapter,
         route_preferences: routePrefsWire(routePrefs),
         pack_kwh:
-          typeof firstVehicle?.pack_kwh === "number" && firstVehicle.pack_kwh > 0
-            ? firstVehicle.pack_kwh
+          typeof vehicle?.pack_kwh === "number" && vehicle.pack_kwh > 0
+            ? vehicle.pack_kwh
             : undefined,
         waypoints: [
           { latitude: origin.lat, longitude: origin.lon, waypoint_type: "OTHER" },
@@ -463,16 +466,16 @@ export function usePlanner() {
     const manualSoc = startingSoc.trim() !== "" ? Number(startingSoc) : undefined;
     const soc = manualSoc ?? (typeof liveSoc === "number" && liveSoc > 0 ? liveSoc : undefined);
     const target = targetSoc.trim() === "" ? undefined : Number(targetSoc);
-    const vid = firstVehicle?.rivian_vehicle_id;
+    const vid = vehicle?.rivian_vehicle_id;
     return {
       ...(vid ? { vehicle_id: vid } : {}),
       ...(soc ? { starting_soc: soc } : {}),
-      ...(firstVehicle?.pack_kwh ? { pack_kwh: firstVehicle.pack_kwh } : {}),
+      ...(vehicle?.pack_kwh ? { pack_kwh: vehicle.pack_kwh } : {}),
       start_at: leaves?.at ?? new Date().toISOString(),
       tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
       drive_mode: driveMode || undefined,
       has_adapter: hasAdapter,
-      tesla_ok: hasAdapter || !vehicleNeedsTeslaAdapter(profileQuery.data, firstVehicle?.model_year),
+      tesla_ok: hasAdapter || !vehicleNeedsTeslaAdapter(profileQuery.data, vehicle?.model_year),
       route_preferences: routePrefsWire(routePrefs),
       target_arrival_soc_percent: target,
       origin: { lat: origin.lat, lon: origin.lon, label: origin.label },
@@ -819,7 +822,7 @@ export function usePlanner() {
       tire_fr_bar: typeof sd?.tire_pressure_fr_bar === "number" && sd.tire_pressure_fr_bar > 0 ? sd.tire_pressure_fr_bar : undefined,
       tire_rl_bar: typeof sd?.tire_pressure_rl_bar === "number" && sd.tire_pressure_rl_bar > 0 ? sd.tire_pressure_rl_bar : undefined,
       tire_rr_bar: typeof sd?.tire_pressure_rr_bar === "number" && sd.tire_pressure_rr_bar > 0 ? sd.tire_pressure_rr_bar : undefined,
-      pack_kwh: typeof firstVehicle?.pack_kwh === "number" && firstVehicle.pack_kwh > 0 ? firstVehicle.pack_kwh : undefined,
+      pack_kwh: typeof vehicle?.pack_kwh === "number" && vehicle.pack_kwh > 0 ? vehicle.pack_kwh : undefined,
       tire_placard_psi:
         typeof profileQuery.data?.tire_placard_psi === "number" &&
         profileQuery.data.tire_placard_psi > 0
@@ -880,7 +883,7 @@ export function usePlanner() {
     setDepartureAt,
     aiEnabled,
     ownedQuery,
-    firstVehicle,
+    vehicle,
     stateQuery,
     profileQuery,
     startQuery,
