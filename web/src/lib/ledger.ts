@@ -10,6 +10,7 @@
 import { hasOpenNetworkState, type NetworkState } from "./autoNetwork";
 import { DEMO_TZ, inDemo } from "./demo";
 import { api, ApiError } from "./api";
+import { addedNoEnergy, realPrice } from "./noEnergy";
 
 export const LEDGER_CONTRACT_VERSION = 1;
 
@@ -377,14 +378,22 @@ function isSuspect(r: Priceable): boolean {
   return r.cost_source === "home_rate" && r.flags.includes("home_rate_away");
 }
 
+// failedTry: a session that added nothing and carries no charged or typed price.
+export function failedTry(x: ReceiptSession): boolean {
+  return addedNoEnergy(x.kwh ?? 0, x.soc_start, x.soc_end) && !realPrice(x.cost_source, x.cost, x.billed_cost);
+}
+
 // needsPrice: some session on the receipt has no usable price yet
 // (unpriced, or a pending legacy DCFC stamp), even if other sessions
 // are priced and the receipt shows a figure.
 export function needsPrice(r: Pick<Receipt, "flags" | "sessions">): boolean {
+  // A failed try has nothing to price, alone or folded with a good charge.
+  const sessions = r.sessions.filter((x) => !failedTry(x));
+  if (r.sessions.length > 0 && sessions.length === 0) return false;
   return (
     r.flags.includes("unpriced") ||
     r.flags.includes("estimate_pending") ||
-    r.sessions.some((x) => x.cost == null || x.cost_source === "unknown" || x.cost_source === "home_rate_misapplied")
+    sessions.some((x) => x.cost == null || x.cost_source === "unknown" || x.cost_source === "home_rate_misapplied")
   );
 }
 

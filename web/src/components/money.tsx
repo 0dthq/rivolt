@@ -1,5 +1,5 @@
 import { DCFC_MIN_KW } from "../lib/ledger";
-import { addedNoEnergy, NO_ENERGY_TEXT } from "../lib/activityFeed";
+import { addedNoEnergy, NO_ENERGY_TEXT, realPrice } from "../lib/noEnergy";
 import { appPath, detailPath } from "../lib/demo";
 import { ENERGY_ESTIMATED_NOTE, ESTIMATED_FIGURE } from "../lib/energyEstimated";
 import { hasOpenNetworkState } from "../lib/autoNetwork";
@@ -12,6 +12,7 @@ import {
   formatMoney,
   grammarFor,
   needsPrice,
+  failedTry,
   sourceLabel,
   type ChargeKind,
   type KindTotals,
@@ -270,8 +271,10 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   const parentID = r.sessions[0]?.charge_id ?? r.receipt_id.replace(/^rcpt_/, "");
   // A failed try says one thing: no price asked for, no source, no second note about the energy.
   const nothing = !r.flags.includes("open_session") && addedNoEnergy(r.kwh, r.soc_start, r.soc_end);
-  const unpriced = nothing && !r.billed_cost && !r.cost;
-  const notes = r.flags.filter((f) => !(nothing && f === "null_energy")).map((f) => FLAG_TEXT[f]).filter(Boolean) as string[];
+  const unpriced = nothing && !realPrice(r.cost_source, r.cost, r.billed_cost) && !r.sessions.some((x) => realPrice(x.cost_source, x.cost, x.billed_cost));
+  // The "no energy recorded" note is for a lost count; it is left out when only failed tries lack energy.
+  const lostCount = r.sessions.some((x) => !(x.kwh != null && x.kwh >= 0.05) && !addedNoEnergy(x.kwh ?? 0, x.soc_start, x.soc_end));
+  const notes = r.flags.filter((f) => !(f === "null_energy" && !lostCount)).map((f) => FLAG_TEXT[f]).filter(Boolean) as string[];
   if (r.spans_days > 1) notes.unshift(`${r.spans_days} days`);
   const extra = r.session_count - 1;
   // One action per row. A missing or pending price outranks a likely
@@ -280,7 +283,7 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   const confirmPending = hasOpenNetworkState(r);
   // A fast-charging session waiting on the user's own rate, or priced from the tracker's typical price: either way the way out is
   // their own rate in Settings (the seeded table is gone).
-  const rateSession = r.sessions.find((x) => x.needs_rate);
+  const rateSession = r.sessions.find((x) => x.needs_rate && !failedTry(x));
   const needsRate = !!r.needs_rate || !!rateSession;
   const rateSlug = r.rate_slug || rateSession?.rate_slug || null;
   // The detection's network name isn't on an unpriced charge: name it from the user's networks list by its slug.
@@ -290,7 +293,7 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   const rateAction = unpriced ? null : needsRate ? `Set your rate${rateName ? ` for ${rateName}` : ""} →` : observed ? "Set your rate →" : null;
   const action = needsRate || unpriced ? null : addPrice ? "Add price →" : g === "suspect" ? "Fix price →" : confirmPending ? "Confirm →" : null;
   const target = addPrice
-    ? r.sessions.find((x) => x.cost == null || x.cost_source === "unknown" || x.cost_source === "home_rate_misapplied")
+    ? r.sessions.filter((x) => !failedTry(x)).find((x) => x.cost == null || x.cost_source === "unknown" || x.cost_source === "home_rate_misapplied")
     : r.sessions.find((x) => x.cost_source === "home_rate" && x.flags.includes("home_rate_away"));
   const fixID = target?.charge_id ?? (confirmPending ? r.sessions.find((x) => hasOpenNetworkState(x))?.charge_id : undefined) ?? parentID;
   return (
@@ -388,10 +391,10 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
               {r.sessions.map((x) => (
                 <li key={x.charge_id} className="flex justify-between gap-3 tabular-nums">
                   <Link to={detailPath("charges", x.charge_id)} className="hover:text-neutral-200">
-                    {formatDateTime(x.started_at)} · {x.kwh != null ? `${x.energy_estimated ? "~" : ""}${x.kwh.toFixed(1)} kWh` : "— kWh"}
+                    {formatDateTime(x.started_at)} · {addedNoEnergy(x.kwh ?? 0, x.soc_start, x.soc_end) ? NO_ENERGY_TEXT : x.kwh != null ? `${x.energy_estimated ? "~" : ""}${x.kwh.toFixed(1)} kWh` : "— kWh"}
                     {x.kind === "dcfc" ? " · Fast" : ""}
                   </Link>
-                  {!(addedNoEnergy(x.kwh ?? 0, r.soc_start, r.soc_end) && !x.cost) && <MoneyValue r={x} currency={currency} />}
+                  {!failedTry(x) && <MoneyValue r={x} currency={currency} />}
                 </li>
               ))}
             </ul>

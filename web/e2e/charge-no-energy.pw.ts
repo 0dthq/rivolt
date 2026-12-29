@@ -32,7 +32,7 @@ async function setup(page: Page) {
   const failed = {
     ...first, receipt_id: "rcpt_try-1", kind: "ac" as const, place: "away" as const, kwh: 0, peak_kw: null, soc_start: 41, soc_end: 41, cost: null, rate: null,
     cost_source: "unknown" as const, network: null, needs_rate: false, flags: ["null_energy" as const, "unpriced" as const], session_count: 1,
-    sessions: [{ ...first.sessions[0], charge_id: "try-1", kwh: null, cost: null, cost_source: "unknown" as const, flags: ["null_energy" as const] }],
+    sessions: [{ ...first.sessions[0], charge_id: "try-1", soc_start: 41, soc_end: 41, kwh: null, cost: null, cost_source: "unknown" as const, flags: ["null_energy" as const] }],
   };
   const m = ledgerMonthFromReceipts(month, [failed, ...base], { now: now() });
   await page.route("**/api/ledger/monthly**", (r) => r.fulfill({ json: m }));
@@ -63,6 +63,7 @@ for (const scheme of ["light", "dark"] as const) {
       await page.goto("/charges/try-1");
       await expect(page.getByText("No energy added").first()).toBeVisible();
       await expect(page.getByText("price unknown")).toHaveCount(0);
+      await expect(page.locator("#pricing")).toHaveCount(0);
       await shot("detail");
       await ctx.close();
     });

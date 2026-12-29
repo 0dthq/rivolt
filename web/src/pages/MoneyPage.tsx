@@ -1,4 +1,5 @@
 import { chargesAllQuery } from "../lib/activityLists";
+import { chargeAddedNothing } from "../lib/activityFeed";
 import { ENERGY_ESTIMATED_TOTAL_NOTE } from "../lib/energyEstimated";
 import { appPath, inDemo } from "../lib/demo";
 import { usePreferences } from "../lib/preferences";
@@ -124,7 +125,7 @@ export default function MoneyPage() {
   // The "To confirm" view spans every month, so it comes from the charge
   // list (the Money month only carries its own receipts).
   const chargesQ = useQuery({ ...chargesAllQuery(), enabled: (toConfirmN ?? 0) > 0 });
-  const confirmCharges = (chargesQ.data ?? []).filter((c) => isOpenNetworkState(c.network_state));
+  const confirmCharges = (chargesQ.data ?? []).filter((c) => isOpenNetworkState(c.network_state) && !chargeAddedNothing(c));
 
   // While the home rate is the setup's state-average default, home-rate prices read as estimates.
   const chargingQ = useQuery({ queryKey: ["charging-settings"], queryFn: () => backend.getChargingSettings(), staleTime: 60_000, retry: 0, enabled: !inDemo() });

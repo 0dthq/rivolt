@@ -15,6 +15,7 @@ import { proLimitOf } from "../lib/proLimit";
 import { forVehicle } from "../lib/vehicleSamples";
 import { backend, type Sample, DETAIL_SAMPLE_LIMIT } from "../lib/api";
 import { chargeAddedNothing, NO_ENERGY_TEXT } from "../lib/activityFeed";
+import { realPrice } from "../lib/noEnergy";
 import { Card, ErrorBox, PageHeader, Spinner } from "../components/ui";
 import { rateBasisLabel, whyLine, type NetworkState } from "../lib/autoNetwork";
 import { LineChart } from "../components/charts";
@@ -679,7 +680,7 @@ export default function ChargeDetailPage() {
       ) : null}
 
       {/* The public demo is read-only: no pricing edits, no delete. */}
-      {!demo && (
+      {!demo && !(chargeAddedNothing(charge) && !realPrice(charge.cost_source_effective ?? charge.CostSource, charge.Cost)) && (
         <PricingCard
           // Reseed the manual price fields when the server's pricing changes
           // (Change network, Confirm); useState alone would keep the old value.

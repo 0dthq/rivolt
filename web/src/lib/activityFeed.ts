@@ -6,6 +6,9 @@
 import { formatMoney } from "./ledger";
 import type { Charge, Drive } from "./api";
 import { displayTimeZone, isActiveCharge } from "./format";
+import { addedNoEnergy, NO_ENERGY_TEXT, realPrice } from "./noEnergy";
+
+export { addedNoEnergy, NO_ENERGY_TEXT };
 import { isEnergyEstimated } from "./energyEstimated";
 
 export const ERRAND_MAX_MI = 3;
@@ -135,28 +138,20 @@ function foldErrands(list: FeedItem[]): FeedItem[] {
 
 export type CostLine = { text: string; tone: "ok" | "est" | "missing" };
 
+export function chargeAddedNothing(c: Charge): boolean {
+  return !isActiveCharge(c) && addedNoEnergy(c.EnergyAddedKWh, c.StartSoCPct, c.EndSoCPct);
+}
+
 // chargeCostLine reads the server's effective classification
 // (cost_source_effective) so the feed agrees with Money. Builds that
 // predate it fall back to the stored fields, where homeRate lets legacy
 // fast charges stamped at the home rate read "Estimate pending".
 // A charge whose energy is an estimate has a cost that follows from it: shown as an estimate too (dotted), unless it is free or
 // has no price to mark.
-// The one label for a plug-in that put nothing into the battery.
-export const NO_ENERGY_TEXT = "No energy added";
-
-// A finished charge with no energy and no rise in charge level: a failed try. A rise with no energy is a lost count, not a failed try.
-export function addedNoEnergy(kwh: number, startSoC: number | null, endSoC: number | null): boolean {
-  return kwh < 0.05 && !((endSoC ?? 0) - (startSoC ?? 0) >= 1);
-}
-
-export function chargeAddedNothing(c: Charge): boolean {
-  return !isActiveCharge(c) && addedNoEnergy(c.EnergyAddedKWh, c.StartSoCPct, c.EndSoCPct);
-}
-
 export function chargeCostLine(c: Charge, homeRate?: number | null): CostLine {
   const line = baseChargeCostLine(c, homeRate);
-  // Nothing was added, so there is nothing to price.
-  if (line.tone === "missing" && chargeAddedNothing(c)) return { text: "", tone: "ok" };
+  // Nothing was added: no price to ask for, and no estimate on a trace.
+  if (line.text !== "Charging now" && chargeAddedNothing(c) && !realPrice(c.cost_source_effective ?? c.CostSource, c.Cost)) return { text: "", tone: "ok" };
   if (isEnergyEstimated(c) && line.tone === "ok" && line.text !== "Free" && line.text !== "Charging now") {
     return { text: line.text, tone: "est" };
   }
