@@ -83,41 +83,51 @@ export default function TripPlanPage() {
     let idle = 0;
     let deadline = 0;
     let aim = 0;
-    // The nearest the scroll has come to its aim, and to the map where it was then.
-    let nearAim = 0;
-    let nearMap = 0;
+    // How the page tells a person's scroll from its own, without a touch, wheel or key (a tap on the iPhone's clock and a dragged scrollbar send none):
+    // the page had arrived on the map and leaves it while the map has not moved, or it goes away from its aim and from the map three scroll events
+    // in a row. One step back is not enough: when the page above the map grows, the browser moves the scroll along and the smooth scroll then goes
+    // on from its own, lower place. A page at rest short of its aim is no sign either: on a busy phone the smooth scroll stalls and goes on later.
+    let arrived: number | null = null;
+    let lastY = 0;
+    let lastTop = 0;
+    let away = 0;
     let ro: ResizeObserver | null = null;
-    // A page that got shorter leaves the scroll at its end, short of the aim: how near it had come no longer counts.
-    const cutShort = () => window.scrollY <= aim && window.scrollY >= document.documentElement.scrollHeight - window.innerHeight - 2;
-    const reaim = () => {
-      const at = target();
-      const cut = cutShort();
-      nearAim = Math.min(cut ? Infinity : nearAim, Math.abs(window.scrollY - aim));
-      if (at !== null) nearMap = Math.min(cut ? Infinity : nearMap, Math.abs(window.scrollY - at));
+    const settle = () => {
       window.clearTimeout(idle);
       idle = window.setTimeout(() => {
-        const y = window.scrollY;
         const top = target();
-        if (top === null) return;
-        // Still on the way (the smooth scroll stalled 150 ms on a busy phone, or was cut short), or the map moved.
-        if (Math.abs(y - aim) <= 2 && Math.abs(top - aim) <= 1) return;
-        // At rest farther from its aim and from the map than it had come: the page was scrolled elsewhere; leave it be. That needs no touch, wheel or
-        // key: a tap on the iPhone's clock (to the top) and a dragged scrollbar send none. When the layout moves, the browser moves the scroll along
-        // and the map stays as near.
-        if (!cutShort() && Math.abs(y - aim) > nearAim + 2 && Math.abs(y - top) > nearMap + 2) return stop();
+        if (top === null || (Math.abs(window.scrollY - aim) <= 2 && Math.abs(top - aim) <= 1)) return;
         aim = top;
         window.scrollTo({ top, behavior: "auto" });
-        nearAim = nearMap = Math.abs(window.scrollY - top);
       }, 150);
+    };
+    const onScroll = () => {
+      const y = window.scrollY;
+      const top = target();
+      if (top !== null) {
+        const off = Math.abs(y - top);
+        if (top === arrived && off > 2) return stop();
+        if (off <= 2 && Math.abs(y - aim) <= 2) arrived = top;
+        away = top === lastTop && off > Math.abs(lastY - top) && Math.abs(y - aim) > Math.abs(lastY - aim) ? away + 1 : 0;
+        if (away === 3) return stop();
+        lastTop = top;
+      }
+      lastY = y;
+      settle();
+    };
+    // The browser may move the scroll along with a new layout: the page has to arrive again.
+    const onSize = () => {
+      arrived = null;
+      settle();
     };
     const stop = () => {
       window.clearTimeout(idle);
       window.clearTimeout(deadline);
       ro?.disconnect();
-      window.removeEventListener("scroll", reaim);
+      window.removeEventListener("scroll", onScroll);
       for (const t of inputs) window.removeEventListener(t, stop);
     };
-    // A touch, wheel or key is the person taking over; so is a scroll back (above).
+    // A touch, wheel or key is the person taking over; so is a scroll away from the map (above).
     const inputs = ["touchstart", "wheel", "keydown"] as const;
     const r1 = requestAnimationFrame(() => {
       r2 = requestAnimationFrame(() => {
@@ -126,12 +136,13 @@ export default function TripPlanPage() {
         if (wide && el.getBoundingClientRect().top < window.innerHeight * 0.7) return;
         const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         aim = target() ?? 0;
-        nearAim = nearMap = Math.abs(window.scrollY - aim);
+        lastY = window.scrollY;
+        lastTop = aim;
         window.scrollTo({ top: aim, behavior: reduce ? "auto" : "smooth" });
-        window.addEventListener("scroll", reaim, { passive: true });
+        window.addEventListener("scroll", onScroll, { passive: true });
         for (const t of inputs) window.addEventListener(t, stop, { passive: true });
         if (typeof ResizeObserver !== "undefined") {
-          ro = new ResizeObserver(reaim);
+          ro = new ResizeObserver(onSize);
           ro.observe(document.body);
         }
         deadline = window.setTimeout(stop, 3000);
