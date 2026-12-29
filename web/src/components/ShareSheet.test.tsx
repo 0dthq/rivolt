@@ -26,22 +26,22 @@ describe("ShareSheet onShared", () => {
     await waitFor(() => expect(onShared).toHaveBeenCalledTimes(1));
   });
 
-  it("shows Include map only when asked, off by default, and builds with it once ticked", () => {
+  it("shows Include map only when asked, off by default, and builds with it once ticked", async () => {
     const build = vi.fn(() => ({}) as never);
     const { rerender } = render(<ShareSheet build={build} fileName="t.png" withCostToggle onClose={() => {}} />);
     expect(screen.queryByLabelText(/Include map/)).toBeNull();
     rerender(<ShareSheet build={build} fileName="t.png" withCostToggle withMapToggle onClose={() => {}} />);
     const box = screen.getByLabelText(/Include map/) as HTMLInputElement;
     expect(box.checked).toBe(false);
-    expect(build).toHaveBeenLastCalledWith(false, false, false);
+    await waitFor(() => expect(build).toHaveBeenLastCalledWith(false, false, false));
     fireEvent.click(box);
-    expect(build).toHaveBeenLastCalledWith(false, false, true);
+    await waitFor(() => expect(build).toHaveBeenLastCalledWith(false, false, true));
   });
 
-  it("never asks for the map when the toggle is not shown", () => {
+  it("never asks for the map when the toggle is not shown", async () => {
     const build = vi.fn(() => ({}) as never);
     render(<ShareSheet build={build} fileName="t.png" withCostToggle onClose={() => {}} />);
-    expect(build).toHaveBeenLastCalledWith(false, false, false);
+    await waitFor(() => expect(build).toHaveBeenLastCalledWith(false, false, false));
   });
 
   it("says the map is unavailable, only once it was asked for and could not be drawn", async () => {

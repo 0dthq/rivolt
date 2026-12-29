@@ -46,6 +46,7 @@ final class DemoTripsTests: XCTestCase {
         XCTAssertEqual(route.chargingStops.count, 1)
         XCTAssertNotNil(route.routePolyline, "the map follows the roads with no router, which the demo can't ask")
         XCTAssertNotNil(plan.destination)
+        XCTAssertNil(plan.savedSettings, "the sample's adapter is not told: the demo has no setting of its own to differ from")
         XCTAssertNil(demo.message)
     }
 
@@ -58,6 +59,7 @@ final class DemoTripsTests: XCTestCase {
         guard case .planned(let trip) = plan.night else { return XCTFail("\(plan.night)") }
         XCTAssertEqual(trip.days.count, 2)
         XCTAssertNotNil(plan.chosenStay)
+        XCTAssertNil(plan.savedSettings, "the sample's adapter is not told: the demo has no setting of its own to differ from")
     }
 
     func testAFailureIsSaidInOurWordsAndLoadingTheListWorks() async throws {

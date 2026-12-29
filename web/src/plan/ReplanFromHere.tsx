@@ -4,8 +4,8 @@ import { backend, type FromPosition, type TripPlanMultidayDay, type TripPlanMult
 import { inDemo } from "../lib/demo";
 import { NoTruckError, orNoTruck } from "./noTruck";
 import { NoTruckNotice } from "./NoTruckNotice";
-import { planErrorCopy } from "./plannerHelpers";
-import { backupRequest, replanRequest } from "./replan";
+import { failedOver, planErrorCopy } from "./plannerHelpers";
+import { backupRequest, mergeReplan, replanRequest } from "./replan";
 import { useDesignPreview } from "../lib/config";
 
 const NO_POSITION_TITLE = "Your truck's position isn't available right now.";
@@ -39,6 +39,7 @@ export function ReplanFromHere({
   days,
   base,
   onPlanned,
+  planning = false,
 }: {
   tripId: string;
   // The truck the planner is on: where it is, and what `base` plans for.
@@ -51,6 +52,8 @@ export function ReplanFromHere({
   // The request the trip was planned with, or one rebuilt from the form for an older save.
   base: () => TripPlanMultidayRequest | null;
   onPlanned: (answer: ReplanAnswer) => void;
+  // The whole trip is being planned anew: no second plan beside it.
+  planning?: boolean;
 }) {
   // What the person is asked to confirm: a plan from here, or one that starts at the backup because the hotel charger failed.
   const [asked, setConfirming] = useState<"here" | "backup" | null>(null);
@@ -82,6 +85,9 @@ export function ReplanFromHere({
     // Everything the answer belongs to is taken at the press: another trip may be here when it comes.
     mutationFn: async (p: { req: TripPlanMultidayRequest; fromDay: number; backup: ReturnType<typeof backupRequest>; base: TripPlanMultidayRequest; days: TripPlanMultidayDay[]; opened: number }) => {
       const resp = await orNoTruck(qc, () => backend.planTripMultiday(p.req));
+      // A day of it could not be planned: the days on screen stay, and the reason stands here.
+      const failed = failedOver(mergeReplan(p.days, p.fromDay, resp), p.fromDay - 1 + p.req.days.length, { days: p.days, total: resp.total });
+      if (failed) throw failed;
       return { resp, opened: p.opened, days: p.days, base: p.base, fromDay: p.fromDay, sent: p.req, position: resp.from_position ?? a?.position ?? undefined, from: p.backup ? `leaving ${p.backup.name} with ${p.backup.soc}%` : undefined, mid: !p.backup && a?.phase !== "overnight" };
     },
     onSuccess: (answer) => {
@@ -119,7 +125,7 @@ export function ReplanFromHere({
             )}
             <button
               type="button"
-              disabled={waiting || noPosition}
+              disabled={waiting || noPosition || planning}
               onClick={() => setConfirming("here")}
               className="rounded-md border border-emerald-700/50 bg-emerald-900/30 px-3 py-1.5 text-xs text-emerald-300 hover:bg-emerald-900/50 disabled:opacity-50"
             >
@@ -160,7 +166,7 @@ export function ReplanFromHere({
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={run.isPending || waiting}
+              disabled={run.isPending || waiting || planning}
               onClick={() => {
                 const p = confirming === "backup" ? backup : prepared;
                 // The page may have been open for a while: a start that has passed is now.
