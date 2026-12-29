@@ -167,7 +167,8 @@ function SettingsPageInner() {
   // The reader's own choice takes the link's card out of the address: a reload, Back or a second tap then keeps the group and scrolls nowhere.
   const navigate = useNavigate();
   const choose = (t: TabId) => {
-    const sp = new URLSearchParams(location.search);
+    // From the window, not the router: the plan card has taken `checkout` out of the address there, and it must not come back.
+    const sp = new URLSearchParams(window.location.search);
     sp.delete("section");
     sp.set("tab", t);
     navigate({ search: `?${sp}`, hash: "" }, { replace: true });

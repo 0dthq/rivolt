@@ -116,6 +116,30 @@ describe("the reader's own choice, in the window's address", () => {
   });
 });
 
+describe("back from Stripe", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it.each([["cancelled", "free"], ["success", "pro"]])("checkout=%s is said once, not again on coming back from another group", async (result, plan) => {
+    const message = () => document.querySelector("[data-checkout-return]");
+    window.history.replaceState(null, "", `/settings?checkout=${result}#plan`);
+    await mount(BROWSER, {}, {
+      "/api/auth/me": {
+        body: { user_id: "u", username: "a@b.c", onboarding_completed: true, plan, plan_source: plan === "pro" ? "stripe" : null, plan_period_end: null, plan_trial_ends: null, plan_ended_at: null, plan_ended_source: null, billing_enabled: true, history_days: 90 },
+      },
+    });
+    await waitFor(() => expect(message()).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Data" }));
+    await waitFor(() => expect(window.location.search + window.location.hash).toBe("?tab=data"));
+    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    await waitFor(() => expect(document.querySelector("[data-plan-card]")).not.toBeNull());
+    expect(message()).toBeNull();
+  });
+});
+
 describe("the App group", () => {
   afterEach(() => {
     cleanup();
