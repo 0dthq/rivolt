@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { quiet } from "./settle";
 import { DEMO_PLAN, stubApi, VEHICLE_ID } from "./stub";
 
 // Planning a trip again: the plan on screen stays whole, card and map, with its own names, times and route, until the new one is there. Never the
@@ -202,6 +203,6 @@ for (const days of [1, 3] as const) for (const when of ["at once", "as the glide
   await expect.poll(() => sameMaps(page)).toBe(false);
   const gap = () => page.evaluate(() => Math.round(document.querySelector("[data-plan-bar]")!.getBoundingClientRect().top - document.querySelector("header.sticky")!.getBoundingClientRect().bottom));
   await expect.poll(gap).toBe(8);
-  await page.waitForTimeout(600);
+  await quiet(page, { stillFor: 600 });
   expect(await gap()).toBe(8);
 });

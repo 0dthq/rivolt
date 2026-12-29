@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { quiet } from "./settle";
 import { stubApi } from "./stub";
 
 // Theme option (System / Light / Dark): the choice beats the OS, is kept
@@ -11,6 +12,8 @@ const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
 test.beforeAll(() => fs.mkdirSync(SHOTS, { recursive: true }));
 
 const html = (page: import("@playwright/test").Page) => page.locator("html");
+// The theme's circular reveal is on screen: the moment a second tap has to be harmless.
+const revealing = (page: Page) => page.waitForFunction(() => document.getAnimations().some((a) => (a.effect as KeyframeEffect | null)?.pseudoElement?.startsWith("::view-transition")));
 
 for (const [os, choice, expectLight] of [
   ["light", "dark", false],
@@ -33,7 +36,7 @@ for (const [os, choice, expectLight] of [
       "aria-checked",
       "true",
     );
-    await page.waitForTimeout(200);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `theme-os-${os}-choice-${choice}-settings.png`), fullPage: true });
     await ctx.close();
   });
@@ -69,7 +72,7 @@ test("header switch: one tap sets the theme, stays in sync with Settings, fits a
     if (light) await expect(html(page)).toHaveAttribute("data-theme", "light");
     else await expect(html(page)).not.toHaveAttribute("data-theme", "light");
     await expect(page.locator("main").getByRole("radio", { name })).toHaveAttribute("aria-checked", "true");
-    await page.waitForTimeout(400);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `theme-header-${name.toLowerCase()}-390.png`) });
   }
   // One tab stop; the arrow keys move the choice.
@@ -152,9 +155,9 @@ test("a second tap during the reveal still lands @webkit", async ({ browser }) =
   const light = await at("Light");
   const dark = await at("Dark");
   await page.mouse.click(light.x, light.y);
-  await page.waitForTimeout(100);
+  await revealing(page);
   await page.mouse.click(dark.x, dark.y);
-  await page.waitForTimeout(800);
+  await quiet(page, { stillFor: 800 });
   await expect(html(page)).not.toHaveAttribute("data-theme", "light");
   await expect(sw.getByRole("radio", { name: "Dark" })).toHaveAttribute("aria-checked", "true");
   await ctx.close();
@@ -176,10 +179,10 @@ test("a press on another control during the reveal only ends it", async ({ brows
   });
   const box = (await page.locator("[data-theme-switch]").getByRole("radio", { name: "Light" }).boundingBox())!;
   await page.mouse.click(box.x + 5, box.y + 5);
-  await page.waitForTimeout(100);
+  await revealing(page);
   const p = (await page.locator("#probe").boundingBox())!;
   await page.mouse.click(p.x + 5, p.y + 5);
-  await page.waitForTimeout(700);
+  await quiet(page, { stillFor: 700 });
   expect(await page.evaluate(() => (window as unknown as { __probe: number }).__probe)).toBe(0);
   await ctx.close();
 });

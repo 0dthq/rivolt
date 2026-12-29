@@ -59,12 +59,14 @@ export function watchRequests(page: Page): void {
 // Resolves when the page has nothing left to do: every request is answered, no fade or movement is running and nothing on
 // the page has changed for a few looks in a row. It stands where a test used to sleep for a while, before a picture, a
 // measurement or a check that something did not appear. It does not see a timer that has not fired: a check of what a timer
-// must not do sets the page's clock and runs it (page.clock). Asked from here, so it also works under an installed clock.
-export async function quiet(page: Page, { held, loops }: { held?: RegExp; loops?: string } = {}): Promise<void> {
+// must not do sets the page's clock and runs it (page.clock), or, where the page has to run in real time (a gliding sheet, a
+// scroll), asks for the page to stay unchanged `stillFor` that long: a change starts the count again. Asked from here, so it also works under an installed clock.
+export async function quiet(page: Page, { held, loops, stillFor = 0 }: { held?: RegExp; loops?: string; stillFor?: number } = {}): Promise<void> {
   const waiting = open.get(page);
   if (!waiting) throw new Error("quiet(page) needs watchRequests(page) before the first request (stubApi does it)");
   let last: string[] = [];
   let same = 0;
+  let since = Date.now();
   let why = "no look was taken";
   try {
     await expect
@@ -101,10 +103,11 @@ export async function quiet(page: Page, { held, loops }: { held?: RegExp; loops?
           else if (now[0] !== "moving: ") why = now[0];
           else if (!still && last.length) why = `changed: ${String(last[changed]).slice(0, 200)} -> ${String(now[changed]).slice(0, 200)}`;
           same = !unanswered.length && still && now[0] === "moving: " ? same + 1 : 0;
+          if (!same) since = Date.now();
           last = now;
-          return same >= 3;
+          return same >= 3 && Date.now() - since >= stillFor;
         },
-        { intervals: [50, 100] },
+        { intervals: [50, 100], timeout: 5_000 + stillFor },
       )
       .toBe(true);
   } catch {
