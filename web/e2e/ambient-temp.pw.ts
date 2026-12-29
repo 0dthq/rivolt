@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { stubApi, VEHICLE_ID } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // Outside temperature is off until the user turns it on: the Settings switch
 // and the reading once it is on. Nothing is asked or shown in the demo.
@@ -68,7 +69,7 @@ test("the demo never asks for, or offers, outside temperature", async ({ page })
     if (new URL(r.url()).pathname.includes("ambient-temp")) calls.push(r.url());
   });
   await page.goto("/demo");
-  await page.waitForTimeout(1200);
+  await quiet(page);
   await expect(page.locator("[data-ambient-offer], [data-ambient-temp]")).toHaveCount(0);
   expect(calls).toEqual([]);
 });

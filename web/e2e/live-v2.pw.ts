@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { stubApi, VEHICLE_ID, vehicleState, type NowScenario, type StubOptions } from "./stub";
+import { quiet } from "./settle";
 
 // Design "live_v2": the Live page draws the open charge as a graph with the pack temperature, and the drive in progress on a map. Off, or
 // when neither is happening, it is the Live page users have today.
@@ -21,7 +22,7 @@ test("live page, live_v2 off: no graph and no map while charging or driving", as
     await stub(page, scenario, { designPreview: [] });
     await page.goto("/live");
     await expect(page.getByRole("heading", { name: "Live" })).toBeVisible();
-    await page.waitForTimeout(600);
+    await quiet(page);
     await expect(page.getByTestId("live-charge-graph")).toHaveCount(0);
     await expect(page.getByTestId("live-drive-map")).toHaveCount(0);
   }
@@ -41,7 +42,7 @@ test("live page, live_v2 on while parked: neither", async ({ page }) => {
   await stub(page, "parked", { designPreview: ["live_v2"] });
   await page.goto("/live");
   await expect(page.getByRole("heading", { name: "Live" })).toBeVisible();
-  await page.waitForTimeout(600);
+  await quiet(page);
   await expect(page.getByTestId("live-charge-graph")).toHaveCount(0);
   await expect(page.getByTestId("live-drive-map")).toHaveCount(0);
 });
@@ -64,7 +65,7 @@ for (const [w, h] of [[393, 852], [1280, 900]] as const) {
         await page.goto("/live");
         const target = page.getByTestId(scenario === "charging" ? "live-charge-graph" : "live-drive-map");
         await expect(target).toBeVisible();
-        await page.waitForTimeout(1500);
+        await quiet(page);
         await target.scrollIntoViewIfNeeded();
         await page.screenshot({ path: path.join(SHOTS, `live-v2-${scenario}-${w}-${theme}.png`), fullPage: true });
       });
