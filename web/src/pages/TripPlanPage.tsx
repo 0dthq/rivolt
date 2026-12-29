@@ -59,7 +59,7 @@ import { usePinnedBar } from "../lib/usePinnedBar";
 const SearchNearContext = createContext<{ lat: number; lon: number } | null>(null);
 
 export default function TripPlanPage() {
-  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, noteReplan, activeTripId, saveTripMutation, deleteTripMutation, loadSavedTrip, fireAdvice, aiEnabled, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
+  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, noteReplan, activeTripId, saveTripMutation, deleteTripMutation, loadSavedTrip, fireAdvice, aiEnabled, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
   const [planTab, setPlanTab] = usePlanTab();
   // A free account for which all trip planning is Pro: the Planner tab says so in place of the form (Saved still lists and deletes its trips).
   const plannerGated = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 }).data?.planner_pro_only === true;
@@ -198,7 +198,7 @@ export default function TripPlanPage() {
     };
   }, [v2]);
   // The form's pieces, laid out by the map-first route bar (RouteBar).
-  const departureEl = <DeparturePicker value={departureAt} onChange={setDepartureAt} zone={startZone} named={departureZone} clock={departureClock} />;
+  const departureEl = <DeparturePicker value={departureAt} onChange={setDepartureAt} zone={startZone} named={departureZone} clock={departureClock} planned={departurePlanned} />;
   const targetSocEl = (
 <label className="flex flex-col gap-1 text-sm">
               <span className="text-neutral-400">Target arrival SoC %</span>
@@ -1204,18 +1204,22 @@ function SavedTripsCard({
 // combined value as a datetime-local string ("" = depart now), read on the
 // clock at the start (`zone`). `named` is that clock's short name when the
 // viewer's reads differently, and then the row says whose time it is.
+// `planned` says whether a plan was asked for with this start and this value:
+// that date is planned, so it stays as shown when its zone is known later.
 function DeparturePicker({
   value,
   onChange,
   zone,
   named,
   clock,
+  planned,
 }: {
   value: string;
   onChange: (v: string, clock?: DepartureClock) => void;
   zone?: string;
   named: string;
   clock: DepartureClock;
+  planned: () => boolean;
 }) {
   const v2 = useDesignPreview("plan_v2");
   const [date, time] = value.split("T");
@@ -1232,7 +1236,7 @@ function DeparturePicker({
   const clockFor = (moment: boolean): DepartureClock => (moment && !zone ? "yours" : "start");
   useEffect(() => {
     const w = worked.current;
-    if (!w || w.value !== value) return;
+    if (!w || w.value !== value || (!w.moment && planned())) return;
     const wasGuess = guessed.current === value;
     const now = work(w.from, w.moment);
     if (wasGuess) guessed.current = now;
