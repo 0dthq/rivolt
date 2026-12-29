@@ -254,8 +254,11 @@ func CountToConfirm(ctx context.Context, d *sql.DB, userID uuid.UUID) (open, att
 		if kwh.Valid {
 			c.EnergyKWh = &kwh.Float64
 		}
-		if startSoC.Valid && endSoC.Valid {
-			c.StartSoC, c.EndSoC = &startSoC.Float64, &endSoC.Float64
+		if startSoC.Valid {
+			c.StartSoC = &startSoC.Float64
+		}
+		if endSoC.Valid {
+			c.EndSoC = &endSoC.Float64
 		}
 		// A failed try with no real price is not in the to-confirm list, so it is not in the count.
 		if addedNothing(c) && !chargedOrTyped(strings.ToLower(source), &cost.Float64) {
