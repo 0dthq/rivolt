@@ -18,6 +18,8 @@ const (
 	hostGuessM    = 200.0
 	hostGuessMax  = 3
 	hostDistanceM = 100.0 // the score falls by 1/e over this distance
+	// The file sits on a disk that is sometimes slow; the question does not wait long for its names.
+	hostGuessTimeout = 2 * time.Second
 )
 
 // hostWeights: how likely a business of the type is to host a fast charger. A type not named here is never offered: the places file is
@@ -78,19 +80,20 @@ func hostGuesses(near []chargers.NearPOI) (names []string, likely bool) {
 	return names, likely
 }
 
-// hostPlacesAround reads the places near a point from the file in pieces. Anything missing means no suggestion.
-func hostPlacesAround(ctx context.Context, a *chargers.Ranged) listedChargers {
-	return func(lat, lon float64) []chargers.NearPOI {
+// hostPlaces reads the businesses near a point; ok=false when the places file did not answer.
+type hostPlaces func(ctx context.Context, lat, lon float64) ([]chargers.NearPOI, bool)
+
+// hostPlacesAround reads the places near a point from the file in pieces.
+func hostPlacesAround(a *chargers.Ranged) hostPlaces {
+	return func(ctx context.Context, lat, lon float64) ([]chargers.NearPOI, bool) {
 		if a == nil {
-			return nil
+			return nil, false
 		}
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
 		near, err := a.Within(ctx, lat, lon, hostGuessM)
 		if err != nil {
 			slog.WarnContext(ctx, "host places", "err", err.Error())
-			return nil
+			return nil, false
 		}
-		return near
+		return near, true
 	}
 }

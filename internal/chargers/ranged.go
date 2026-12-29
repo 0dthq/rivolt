@@ -41,7 +41,10 @@ const (
 	rangedTTL    = 6 * time.Hour
 )
 
-var errChanged = errors.New("chargers: file changed while reading")
+var (
+	errChanged = errors.New("chargers: file changed while reading")
+	errBusy    = errors.New("chargers: still opening the file")
+)
 
 // NewRanged reads url on first use; the server must answer range requests.
 func NewRanged(url string) *Ranged {
@@ -77,7 +80,10 @@ func (r *Ranged) get(ctx context.Context, offset, length uint64, etag string) ([
 
 // open returns the current file's header and root, reading them again every few hours or when told the file changed.
 func (r *Ranged) open(ctx context.Context, stale *rangedFile) (*rangedFile, error) {
-	r.mu.Lock()
+	// Never queue behind a fetch that hangs: use what there is, or give up.
+	if !r.mu.TryLock() {
+		return nil, errBusy
+	}
 	defer r.mu.Unlock()
 	if r.cur != nil && r.cur != stale && time.Since(r.read) < rangedTTL {
 		return r.cur, nil

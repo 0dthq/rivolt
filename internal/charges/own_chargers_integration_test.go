@@ -352,6 +352,17 @@ func TestOwnChargersUndoAndTheOpenQuestion(t *testing.T) {
 		t.Errorf("price = %v %q", c.Cost, c.CostSource)
 	}
 
+	if _, ok, err := store.StoredHostGuess(ctx, "priced"); ok || err != nil {
+		t.Errorf("before a lookup = %v %v", ok, err)
+	}
+	want := charges.HostGuess{Names: []string{"Springfield Motors"}, Likely: true}
+	if err := store.SaveHostGuess(ctx, "priced", want); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok, err := store.StoredHostGuess(ctx, "priced"); !ok || err != nil || !got.Likely || len(got.Names) != 1 || got.Names[0] != want.Names[0] {
+		t.Errorf("stored = %+v %v %v", got, ok, err)
+	}
+
 	own = fill(34, "cleared", "c2")
 	if err := store.EditOwnCharger(ctx, own, "Springfield Fuel", ""); err != nil {
 		t.Fatal(err)
