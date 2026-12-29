@@ -27,7 +27,7 @@ const H0 = Date.parse("2026-12-01T16:00:00Z") / 1000;
 const HOURS = { cycle: "2026120112", credit: "NOAA RRFS", bounds: [-125, 21, -66, 53], hours: [0, 1, 2].map((fh) => ({ fh, valid_unix: H0 + fh * 3600 })), horizon_unix: H0 + 2 * 3600 };
 const ME = { user_id: "u-sample", username: "sample@example.com", role: "user", onboarding_completed: true, billing_enabled: true, history_days: null, plan_trial_ends: null, plan_cancels_at: null, plan_grace_ends: null, plan_ended_at: null, plan_ended_source: null };
 
-type Opts = { keys?: string[]; hours?: { status: number; body?: unknown }; view?: { width: number; height: number }; scheme?: "light" | "dark"; untimed?: boolean; flaky?: boolean; ai?: boolean };
+type Opts = { keys?: string[]; hours?: { status: number; body?: unknown }; view?: { width: number; height: number }; scheme?: "light" | "dark"; untimed?: boolean; flaky?: boolean; ai?: boolean; radarOff?: boolean };
 async function open(page: Page, o: Opts = {}) {
   const keys = o.keys ?? ["plan_forecast_map"];
   const tiles: string[] = [];
@@ -50,6 +50,7 @@ async function open(page: Page, o: Opts = {}) {
   await page.route("**/api/maps/forecast-radar/*/*/*/*/*.png", (r) => { tiles.push(new URL(r.request().url()).pathname); return r.fulfill({ status: 200, contentType: "image/png", body: PNG }); });
   await page.route("**/api/trips/saved", (r) => r.fulfill(j([{ id: "st-a", name: "Old trip", inputs: INPUTS, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }])));
   await page.route("**/api/trips/plan", (r) => r.fulfill(j(o.untimed ? DEMO_PLAN : TIMED)));
+  if (o.radarOff) await page.route("**/api/settings/planner", (r) => r.fulfill(j({ drive_mode: "EVERYDAY", corridor: "normal", start_exclude_mi: 0, min_fast_kw: 0, layers_on: ["dcfc"], preferred_only: false, weather_on: true, radar_on: false })));
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Old trip/ }).click();
@@ -318,6 +319,125 @@ for (const keys of [[], ["plan_forecast_map"]]) {
     for (const [size, where] of [[{ width: 768, height: 1024 }, "above the map"], [{ width: 1024, height: 768 }, "on the map"], [{ width: 768, height: 1024 }, "above the map"]] as const) {
       await page.setViewportSize(size);
       await expect.poll(at).toBe(where);
+    }
+    await ctx.close();
+  });
+}
+
+// The route's size in px, how much the map's controls take, and whether they are there at all.
+const framed = (page: Page) => page.evaluate(() => {
+  const p = Array.from(document.querySelectorAll("[data-trip-map] .maplibregl-marker")).map((e) => e.getBoundingClientRect());
+  const xs = p.map((r) => r.left), ys = p.map((r) => r.top);
+  const chips = document.querySelector<HTMLElement>("[data-map-chips]")!.offsetHeight;
+  return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), chips].map(Math.round).join(" ");
+});
+
+for (const keys of [[], ["plan_v2"]]) {
+  test(`@webkit phone: turned to landscape and back, the map has its controls and the route its size again · ${keys[0] ?? "no key"}`, async ({ browser }) => {
+    await tapPhone(browser, { width: 393, height: 659 }, keys, async (page) => {
+      const before = await framed(page);
+      await page.setViewportSize({ width: 734, height: 343 });
+      await expect(page.locator("[data-map-tight]")).toHaveCount(1); // too little map for the controls
+      await page.setViewportSize({ width: 393, height: 659 });
+      await expect.poll(() => framed(page)).toBe(before);
+    });
+  });
+}
+
+test("@webkit phone: Edit opened and closed leaves the route its size on the map", async ({ browser }) => {
+  await tapPhone(browser, { width: 375, height: 667 }, ["plan_v2"], async (page) => {
+    const before = await framed(page);
+    const edit = page.locator("[data-plan-edit]");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await edit.click();
+    await page.waitForTimeout(600); // the sheet lowers, and the map would follow it
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await edit.click();
+    await page.waitForTimeout(600);
+    expect(await framed(page)).toBe(before);
+  });
+});
+
+test("@webkit phone: a sheet still moving when the map would follow it leaves the route framed for where the sheet ends", async ({ browser }) => {
+  await tapPhone(browser, { width: 393, height: 852 }, [], async (page) => {
+    const handle = page.locator("[data-plan-sheet] button").first();
+    const half = async () => {
+      await handle.press("ArrowUp");
+      await expect(page.locator('[data-plan-sheet][data-snap="half"]')).toHaveCount(1);
+      await page.waitForTimeout(2000);
+      return framed(page);
+    };
+    const low = await framed(page);
+    const want = await half();
+    expect(want).not.toBe(low);
+    await handle.press("ArrowDown");
+    await expect.poll(() => framed(page)).toBe(low);
+    await page.addStyleTag({ content: "[data-plan-sheet] { transition-duration: 1s !important; }" }); // a slow phone
+    expect(await half()).toBe(want);
+  });
+});
+
+// The page scrolled to its top (as Edit has it) leaves little of the map above the sheet: the route is framed for where the page rests, not for that.
+for (const keys of [[], ["plan_v2"]]) for (const edit of [false, true]) {
+  test(`@webkit phone: turned and back with the page at its top${edit ? ", Edit open" : ""}, the route keeps its size and the map its controls · ${keys[0] ?? "no key"}`, async ({ browser }) => {
+    const view = { width: 393, height: 659 };
+    await tapPhone(browser, view, keys, async (page) => {
+      const before = await framed(page);
+      const top = () => page.evaluate(() => window.scrollTo(0, 0));
+      await top();
+      if (edit) await page.locator("[data-plan-edit]").click();
+      await page.waitForTimeout(600);
+      await page.setViewportSize({ width: 734, height: 343 });
+      await page.waitForTimeout(600);
+      await page.setViewportSize(view);
+      await page.waitForTimeout(600);
+      await top();
+      if (edit) await page.locator("[data-plan-edit]").click();
+      await page.waitForTimeout(600);
+      expect(await framed(page)).toBe(before);
+      await expect(page.locator("[data-map-tight]")).toHaveCount(0);
+    });
+  });
+}
+
+test("@webkit phone: Edit tapped right after the sheet was lowered, then closed, leaves the route framed for the low sheet", async ({ browser }) => {
+  await tapPhone(browser, { width: 393, height: 659 }, ["plan_v2"], async (page) => {
+    const before = await framed(page);
+    await page.locator("[data-plan-sheet] button").first().press("ArrowUp");
+    await expect.poll(() => framed(page)).not.toBe(before);
+    await page.evaluate(async () => {
+      document.querySelector<HTMLElement>("[data-plan-sheet-map]")!.click();
+      await new Promise((r) => setTimeout(r, 100)); // the map has not followed the sheet yet
+      document.querySelector<HTMLElement>("[data-plan-edit]")!.click();
+    });
+    await page.waitForTimeout(600);
+    await page.locator("[data-plan-edit]").click();
+    await page.waitForTimeout(600);
+    expect(await framed(page)).toBe(before);
+  });
+});
+
+for (const keys of [[], ["plan_forecast_map"], ["plan_v2"]]) {
+  test(`@webkit phone: the radar switched on after the plan opened leaves the credits and the trip card above the sheet · ${keys[0] ?? "no key"}`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, colorScheme: "light" });
+    const page = await ctx.newPage();
+    await open(page, { keys, radarOff: true });
+    await expect(radarButton(page)).toHaveAttribute("aria-pressed", "false");
+    await page.waitForTimeout(3200); // the page has scrolled to the map and stopped aiming for it
+    // How far the sheet's top is below the credits button and the trip card, and the route's size.
+    const look = () => page.evaluate(() => {
+      const sheet = document.querySelector("[data-plan-sheet]")!.getBoundingClientRect().top;
+      const under = [".maplibregl-ctrl-attrib-button", ".rivolt-trip-card"].map((q) => Math.round(sheet - document.querySelector(`[data-trip-map] ${q}`)!.getBoundingClientRect().bottom));
+      const xs = Array.from(document.querySelectorAll("[data-trip-map] .maplibregl-marker")).map((e) => e.getBoundingClientRect().left);
+      return [...under, Math.round(Math.max(...xs) - Math.min(...xs))];
+    });
+    const off = await look();
+    expect(off[0]).toBeGreaterThanOrEqual(0);
+    expect(off[1]).toBeGreaterThanOrEqual(0);
+    for (const pressed of ["true", "false"]) {
+      await radarButton(page).click();
+      await expect(radarButton(page)).toHaveAttribute("aria-pressed", pressed);
+      await expect.poll(look).toEqual(off);
     }
     await ctx.close();
   });

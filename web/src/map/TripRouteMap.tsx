@@ -1,3 +1,4 @@
+import { restScroll } from "../plan/mapRest";
 import "../styles/next-plan.css";
 // TripRouteMap draws a planned trip on the self-hosted MapLibre basemap: a road-snapped line through every waypoint (a stored geometry first,
 // then Valhalla, else straight legs), markers for the origin (green), each charging stop (amber) and the destination (rose), and a
@@ -451,12 +452,23 @@ export function TripRouteMap({
   // and that must not close it. It closes when the weather goes off, on another tap, and with the map.
   const legPopupRef = useRef<Popup | null>(null);
   // Effect: the sheet's height changed; once its move is over (0.22 s in CSS), the map follows it. Not while it is still moving: one refit, on settle.
+  // The same when the map's width changed (a turned phone).
   const followSheetRef = useRef<((snap: "min" | "peek" | "half" | "full") => void) | null>(null);
+  // The radar's row moves the map down under the sheet, without a new frame: only the credits and the trip card go up by as much.
+  const stripRows = radarOn && showRadar ? (forecastWaiting || forecastMode ? 2 : 1) : undefined;
+  const coverRef = useRef<(() => void) | null>(null);
+  useEffect(() => { coverRef.current?.(); }, [stripRows]);
+  const [turns, setTurns] = useState(0); // counted, not the width itself: a phone turned and turned back at once ends at the width it had
   useEffect(() => {
     if (!sheetSnap) return;
-    const t = window.setTimeout(() => followSheetRef.current?.(sheetSnap), 260);
-    return () => window.clearTimeout(t);
-  }, [sheetSnap]);
+    let off = false;
+    const t = window.setTimeout(async () => {
+      // A slow phone can still be moving the sheet by now: the route would be framed for a sheet halfway, and stay so.
+      await Promise.allSettled((document.querySelector("[data-plan-sheet]")?.getAnimations?.() ?? []).map((a) => a.finished));
+      if (!off) followSheetRef.current?.(sheetSnap);
+    }, 260);
+    return () => { off = true; window.clearTimeout(t); };
+  }, [sheetSnap, turns]);
   // The radar strip says light, moderate and heavy on one line; where that does not fit, "moderate" goes (data-short, CSS), never a wrap. Measured
   // with it in, every time, so a wider window brings it back.
   const stripRef = useRef<HTMLSpanElement | null>(null);
@@ -764,16 +776,22 @@ export function TripRouteMap({
         const side = planV2 ? 14 : 24;
         return { top, bottom, left: side, right: side };
       };
-      // How much of the map the phone's sheet covers right now (0 without a sheet): the credits are lifted by as much, so they stay in view.
+      // How much of the map the phone's sheet covers (0 without a sheet): the credits are lifted by as much, so they stay in view. Measured for where
+      // the page rests on the planner's map, not for where it is scrolled now: with the page at its top (Edit) most of the map is under the sheet, and
+      // a route framed for the rest would stay tiny.
       const sheetEdge = () => !!fill && !!document.querySelector("[data-plan-sheet]");
       const sheetCover = () => {
         const sheet = document.querySelector("[data-plan-sheet]");
         if (!sheet) return 0;
         const r = el.getBoundingClientRect();
-        return Math.round(Math.min(Math.max(0, r.bottom - sheet.getBoundingClientRect().top), Math.max(0, el.clientHeight - 32)));
+        const rest = el.closest("[data-plan-area='map']") ? restScroll(planV2) : null;
+        const away = rest === null ? 0 : Math.min(rest, document.documentElement.scrollHeight - window.innerHeight) - window.scrollY;
+        return Math.round(Math.min(Math.max(0, r.bottom - away - sheet.getBoundingClientRect().top), Math.max(0, el.clientHeight - 32)));
       };
+      coverRef.current = () => el.style.setProperty("--plan-map-cover", `${sheetCover()}px`);
+      cleanups.push(() => { coverRef.current = null; });
       const liftCredits = () => {
-        el.style.setProperty("--plan-map-cover", `${sheetCover()}px`);
+        coverRef.current?.();
         el.parentElement?.toggleAttribute("data-map-tight", tight());
         setTightNow(tight());
       };
@@ -1044,7 +1062,10 @@ export function TripRouteMap({
 
       // Containers sized after mount (a freshly revealed card, a lazy chunk): resize, and fit if it could not before.
       let roRaf = 0;
+      let width = el.clientWidth;
       const ro = new ResizeObserver(() => {
+        if (el.clientWidth !== width && sheetEdge()) setTurns((n) => n + 1);
+        width = el.clientWidth;
         if (roRaf) return;
         roRaf = requestAnimationFrame(() => {
           roRaf = 0;
@@ -1497,7 +1518,7 @@ export function TripRouteMap({
         </div>
   );
   return (
-    <div data-trip-map data-trip-map-fill={fill ? "" : undefined} data-strip-rows={radarOn && showRadar ? (forecastWaiting || forecastMode ? 2 : 1) : undefined} className={fill ? "relative isolate h-full" : "isolate"}>
+    <div data-trip-map data-trip-map-fill={fill ? "" : undefined} data-strip-rows={stripRows} className={fill ? "relative isolate h-full" : "isolate"}>
       {/* The chips and, under them, the radar strip: one column at the map's top left, so the strip never lands on the route. */}
       <div className={fill ? "pointer-events-none absolute left-14 right-2 top-3 z-[500] flex flex-col items-start gap-1 max-[200px]:left-12 max-[200px]:right-1" : "contents"}>
       {!noChargerSource && chargerChips(false)}
