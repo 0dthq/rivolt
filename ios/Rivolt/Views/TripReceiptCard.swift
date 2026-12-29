@@ -166,11 +166,11 @@ struct TripReceiptCanvas: View {
         }
         rule(ctx, y: y - 6, from: l, to: r)
         y += 50
-        for t in m.totals + (m.cost.map { [$0] } ?? []) {
+        for (i, t) in (m.totals + (m.cost.map { [$0] } ?? [])).enumerated() {
             let lw = measure(ctx, t.label, 32, .regular, .mono)
             let vw = measure(ctx, t.value, 32, .bold, .mono)
             // The dotted leader sits between the label and the value.
-            if l + lw + 12 < r - vw - 12 { rule(ctx, y: y - 8, from: l + lw + 12, to: r - vw - 12, dotted: true) }
+            if i < m.totals.count || m.costLeader, l + lw + 12 < r - vw - 12 { rule(ctx, y: y - 8, from: l + lw + 12, to: r - vw - 12, dotted: true) }
             text(ctx, t.label, 32, .regular, .mono, ink, x: l, y: y)
             text(ctx, t.value, 32, .bold, .mono, ink, x: r, y: y, align: .trailing)
             if let note = t.note {

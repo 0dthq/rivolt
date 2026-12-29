@@ -136,7 +136,7 @@ function draw(g: CanvasRenderingContext2D, m: ReceiptModel, map: Basemap | null)
     g.fillText(t.value, R, y);
     const vw = g.measureText(t.value).width;
     g.font = `400 32px ${MONO}`;
-    rule(g, y - 8, true);
+    if (t !== m.cost || m.costLeader) rule(g, y - 8, true);
     // The dotted leader sits between label and value: paper over the parts that touch the words.
     g.fillStyle = PAPER;
     g.fillRect(L, y - 40, lw + 12, 50);

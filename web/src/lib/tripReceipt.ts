@@ -17,6 +17,7 @@ export type ReceiptModel = {
   totals: { label: string; value: string }[];
   // `note` is a small line of its own under the amount.
   cost: { label: string; value: string; note?: string } | null;
+  costLeader?: boolean; // the dotted leader beside the cost; the whole-trip card has none
   big: [string, string];
   bigNote?: string; // a small line under the large time
   footer: string[];
@@ -147,6 +148,7 @@ export function buildReceiptModel(receipt: TripReceipt, o: { full: boolean; name
     lines: way && title !== way ? [{ title: "Route", right: "", sub: way, subRight: "" }, ...lines] : lines,
     totals,
     cost: cost && (t.longer ? { ...cost, note: "or more" } : cost),
+    costLeader: true,
     big: [miles === 0 ? `< ${step(rounded)} ${o.unit}` : `${about(rounded)}${miles.toLocaleString()} ${o.unit}`, `${about(!o.parts.exact)}${hmin(tripS)}`],
     ...(t.longer && { bigNote: "or more" }),
     footer: RECEIPT_FOOTER,
