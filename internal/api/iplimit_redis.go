@@ -256,7 +256,17 @@ func (s *limiterSet) ip(name string, perWindow int, window, idleTTL time.Duratio
 
 // user is mapsUserLimiter with a name: a per-minute bucket per signed-in user (per address when signed out).
 func (s *limiterSet) user(name string, perMin int) *ipLimiter {
-	l := mapsUserLimiter(perMin)
+	return s.named(name, mapsUserLimiter(perMin))
+}
+
+// userHourly is user with an hour's bucket: perHour at once, then one more each 1/perHour of an hour.
+func (s *limiterSet) userHourly(name string, perHour int) *ipLimiter {
+	l := newIPLimiter(perHour, time.Hour, 2*time.Hour)
+	l.key = mapsUserLimiter(1).key
+	return s.named(name, l)
+}
+
+func (s *limiterSet) named(name string, l *ipLimiter) *ipLimiter {
 	l.name = name
 	if s != nil {
 		l.shared = s.shared
