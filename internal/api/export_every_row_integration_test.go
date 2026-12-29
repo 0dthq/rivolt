@@ -57,6 +57,11 @@ func TestBackupAndExportHoldEveryStoredRow(t *testing.T) {
 	exec(`INSERT INTO own_trip_items (user_id, vehicle_id, kind, activity_id, trip_id, started_at, ended_at) VALUES
 		($1,'rv-a','drive','d-sub-a','7b0c1a52-0000-4000-8000-000000000001',$2::timestamptz,$2::timestamptz + interval '20 seconds'),
 		($1,'rv-a','charge','c-sub','7b0c1a52-0000-4000-8000-000000000001',$2::timestamptz + interval '30 hours',$2::timestamptz + interval '31 hours')`, src, base)
+	// A named charger with one charge linked and another asked not to be asked about.
+	exec(`INSERT INTO own_chargers (user_id, id, name, network, lat, lon, max_power_kw) VALUES ($1,'7b0c1a52-0000-4000-8000-0000000000aa','Springfield Motors','EVgo',33,-100,90)`, src)
+	exec(`UPDATE charges SET own_charger_id = '7b0c1a52-0000-4000-8000-0000000000aa', own_charger_filled = TRUE, own_charger_set_network = TRUE WHERE user_id = $1 AND external_id = 'c-sub'`, src)
+	exec(`INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, energy_added_kwh, source, own_charger_skip) VALUES
+		($1,$2,'c-skip',$3::timestamptz,$3::timestamptz + interval '20 minutes',20,'live',TRUE)`, src, vid, base.Add(40*time.Hour))
 	exec(`INSERT INTO drive_recaps (user_id, drive_id, model, recap) VALUES ($1,'d-1','m','a recap'), ($1,'d-2','m','another')`, src)
 	exec(`INSERT INTO drive_efficiency (user_id, drive_id, model, analysis_text, result_json) VALUES ($1,'d-1','m','text','{"a":1}')`, src)
 	exec(`INSERT INTO milestones (user_id, vehicle_id, key, status, detail, dismissed_at) VALUES ($1,$2,'miles:1000','achieved','{"x":1}',now()), ($1,$2,'miles:5000','backfilled','{}',NULL)`, src, vid)
@@ -73,7 +78,7 @@ func TestBackupAndExportHoldEveryStoredRow(t *testing.T) {
 		return n
 	}
 	want := map[string]int{"drives": count(src, "drives"), "charges": count(src, "charges"), "samples": count(src, "vehicle_state")}
-	if want["drives"] != 6 || want["charges"] != 3 || want["samples"] != 40 {
+	if want["drives"] != 6 || want["charges"] != 4 || want["samples"] != 40 {
 		t.Fatalf("seed = %v", want)
 	}
 	extraTables := map[string]string{"saved_trips": "saved_trips", "trip_names": "trip_names", "own_trips": "own_trips", "drive_recaps": "drive_recaps", "drive_analyses": "drive_efficiency", "milestones": "milestones"}
@@ -191,6 +196,14 @@ func TestBackupAndExportHoldEveryStoredRow(t *testing.T) {
 			if got := count(dst, table); got != n {
 				t.Errorf("after restore %d: %s has %d rows, want %d", i, table, got, n)
 			}
+		}
+		var links string
+		if err := pool.QueryRowContext(ctx, `SELECT COALESCE(string_agg(c.external_id || ':' || c.own_charger_filled || c.own_charger_set_network || c.own_charger_skip || ':' || COALESCE(o.name,''), ' ' ORDER BY c.external_id), '')
+			FROM charges c LEFT JOIN own_chargers o ON o.user_id = c.user_id AND o.id = c.own_charger_id WHERE c.user_id = $1 AND (c.own_charger_id IS NOT NULL OR c.own_charger_skip)`, dst).Scan(&links); err != nil {
+			t.Fatal(err)
+		}
+		if links != "c-skip:falsefalsetrue: c-sub:truetruefalse:Springfield Motors" || count(dst, "own_chargers") != 1 {
+			t.Errorf("after restore %d: links = %q", i, links)
 		}
 		for key, table := range extraTables {
 			if got := count(dst, table); got != wantExtra[key] {

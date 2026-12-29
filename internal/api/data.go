@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -517,6 +518,26 @@ func handleDataBackup(d Deps) http.HandlerFunc {
 				return eachMilestone(ctx, d.DB, uid, func(v milestoneRow) error { return emit(v) })
 			})
 		}
+		// Named chargers and "don't ask" (own_chargers.go). After the charges, which they point at.
+		var skips []string
+		streamArray("own_chargers", func(emit func(any) error) error {
+			own, ids, err := cs.BackupOwnChargers(ctx)
+			skips = ids
+			for _, o := range own {
+				if err := emit(o); err != nil {
+					return err
+				}
+			}
+			return err
+		})
+		streamArray("own_charger_skips", func(emit func(any) error) error {
+			for _, id := range skips {
+				if err := emit(id); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
 		// Thinned months come from the archive in full detail; a month that
 		// couldn't be (no readable object) is listed so the file says so.
 		var reduced []string
@@ -1235,6 +1256,30 @@ func restoreStream(ctx context.Context, dec *json.Decoder, ds *drives.Store, cs 
 					return err
 				}
 				return extras.put(ctx, prog, func(db *sql.DB, uid uuid.UUID) error { return restoreOwnTrip(ctx, db, uid, v) })
+			})
+		case "own_chargers":
+			err = array(func() error {
+				var v charges.OwnChargerBackup
+				if err := dec.Decode(&v); err != nil {
+					return wrap(err)
+				}
+				v.Name, v.Network = cleanText(v.Name, ownChargerNameMax), cleanText(v.Network, ownChargerNetworkMax)
+				if _, err := uuid.Parse(v.ID); err != nil || v.Name == "" || math.Abs(v.Lat) > 90 || math.Abs(v.Lon) > 180 || (v.Lat == 0 && v.Lon == 0) {
+					gate.skipped.Add(1) // not a charger this app could have stored
+					return nil
+				}
+				if !gate.timesOK(v.CreatedAt) {
+					return nil
+				}
+				return extras.put(ctx, prog, func(*sql.DB, uuid.UUID) error { return cs.RestoreOwnCharger(ctx, v) })
+			})
+		case "own_charger_skips":
+			err = array(func() error {
+				var v string
+				if err := dec.Decode(&v); err != nil {
+					return wrap(err)
+				}
+				return extras.put(ctx, prog, func(*sql.DB, uuid.UUID) error { return cs.RestoreSkip(ctx, v) })
 			})
 		case "drive_recaps":
 			err = array(func() error {
