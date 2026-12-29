@@ -37,6 +37,7 @@ describe("planErrorCopy", () => {
     expect(day2("outage")).toBe("Day 2 couldn't be planned: Rivian's planner isn't answering right now.");
     expect(day2("route_service")).toBe("Day 2 couldn't be planned: Our route service isn't answering right now.");
     expect(day2("busy")).toBe("Day 2 couldn't be planned: Rivolt is still working on your other requests.");
+    expect(day2("too_long")).toBe("Day 2 couldn't be planned: Planning took too long, try again.");
     expect(day2()).toBe("Day 2 couldn't be planned: The planner didn't return a route.");
   });
   it("says reconnecting, not an outage, on a 503 that says when to retry (the vehicle's owner did not answer)", () => {

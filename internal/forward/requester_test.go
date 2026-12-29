@@ -1047,3 +1047,34 @@ func TestBusyBudget(t *testing.T) {
 		}
 	}
 }
+
+// Two days of one trip that both find the owner busy have one wait between them: what the first used is gone for the second.
+func TestDaysOfATripShareTheBusyWait(t *testing.T) {
+	trip, cancel := context.WithTimeout(context.Background(), 80*time.Second)
+	defer cancel()
+	trip = forward.WithSharedBusyWait(trip, 600*time.Millisecond)
+	day := func(slotFreeAfter time.Duration) (string, forward.Result, time.Duration) {
+		_, fw, release := busyFleet(t, func(cfg *forward.RequesterConfig) {
+			cfg.NoLocal = true
+			cfg.Jitter = func() time.Duration { return 10 * time.Millisecond }
+		})
+		timer := time.AfterFunc(slotFreeAfter, release)
+		defer timer.Stop()
+		start := time.Now()
+		res, outcome, _ := fw.Do(trip, callPlan(""), (&localCounter{}).fn)
+		return outcome, res, time.Since(start)
+	}
+	if o, _, _ := day(400 * time.Millisecond); o != "ok" {
+		t.Fatalf("first day: %q, want ok", o)
+	}
+	if left := forward.BusyBudget(trip, forward.KindPlanLegs); left > 300*time.Millisecond {
+		t.Errorf("%v of the wait left after the first day", left)
+	}
+	o, res, took := day(5 * time.Second)
+	if o != "no_local" || !res.Busy || took > 2*time.Second {
+		t.Errorf("second day: %q busy=%v after %v, want a busy answer once the shared wait is used up", o, res.Busy, took)
+	}
+	if o, res, took = day(5 * time.Second); o != "no_local" || !res.Busy || took > time.Second {
+		t.Errorf("third day: %q busy=%v after %v, want busy at once", o, res.Busy, took)
+	}
+}

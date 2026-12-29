@@ -145,6 +145,9 @@ func upstreamErrorBody(err error) (int, map[string]any) {
 	if errors.Is(err, errOwnerBusy) {
 		return status, map[string]any{"error": ownerBusy, "class": classOwnerBusy}
 	}
+	if errors.Is(err, errPlanTooLong) {
+		return status, map[string]any{"error": errPlanTooLong.Error(), "class": classPlanTooLong}
+	}
 	var ue *rivian.UpstreamError
 	switch {
 	case errors.As(err, &ue):

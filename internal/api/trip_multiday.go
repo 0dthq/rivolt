@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/forward"
 	"github.com/apohor/rivolt/internal/planleg"
 	"github.com/apohor/rivolt/internal/rivian"
 	"github.com/apohor/rivolt/internal/settings"
@@ -269,6 +270,21 @@ func (d tripPlanMultidayDay) MarshalJSON() ([]byte, error) {
 	}{plain: plain(d)})
 }
 
+// Cloudflare drops an answer that stays silent for about 100 s, and the page then has an error page instead of a reason. So the whole answer has a
+// deadline of its own under that; planning the days gets the first part of it, and the road lines, climb, radar and backups (each with its own
+// budget, and left out when it runs out) the rest. Vars only so tests can move them.
+var (
+	multidayAnswerBy = 95 * time.Second
+	multidayPlanBy   = 80 * time.Second
+	// How long all the days of one trip together wait for a free slot at the truck's owner.
+	multidayBusyWait = 28 * time.Second
+)
+
+// errPlanTooLong is the day the planning time ran out on.
+var errPlanTooLong = errors.New("planning took too long")
+
+const classPlanTooLong = "too_long"
+
 // handleTripPlanMultiday wraps the tripmultiday orchestrator.
 func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql.DB, uid uuid.UUID, mgr *settings.Manager, settingsStore *settings.Store, wc *weather.Client, mc *weather.MemCache) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -277,6 +293,10 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			planError(w, http.StatusNotFound, "live rivian client required")
 			return
 		}
+		began := time.Now()
+		answerCtx, cancelAnswer := context.WithDeadline(r.Context(), began.Add(multidayAnswerBy))
+		defer cancelAnswer()
+		r = r.WithContext(answerCtx)
 		var req tripPlanMultidayRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			badRequest(w, "invalid body: "+err.Error())
@@ -446,7 +466,12 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 		}
 
 		plannerStart := time.Now()
-		out, err := tripmultiday.Plan(r.Context(), planner, mreq)
+		planCtx, cancelPlan := context.WithDeadline(forward.WithSharedBusyWait(r.Context(), multidayBusyWait), began.Add(multidayPlanBy))
+		defer cancelPlan()
+		out, err := tripmultiday.Plan(planCtx, planner, mreq)
+		if err == nil && out.PlannerFailure && errors.Is(planCtx.Err(), context.DeadlineExceeded) {
+			out.FailedErr = errPlanTooLong // whatever the cut-off call says of itself
+		}
 		observePlanStage(r.Context(), "planner", plannerStart)
 		if err != nil {
 			var re *tripmultiday.RequestError
@@ -618,6 +643,8 @@ func plainPlanReason(err error) string {
 		return "reconnect your Rivian account and try again"
 	case errors.Is(err, rivian.ErrNoFixture):
 		return "no sample plan for this trip"
+	case errors.Is(err, errPlanTooLong):
+		return "planning took too long, try again"
 	case errors.Is(err, errOwnerBusy):
 		return ownerBusy + ", try again in a moment"
 	case errors.Is(err, errOwnerUnavailable):
@@ -745,7 +772,7 @@ func (req *tripPlanMultidayRequest) validate(now time.Time) string {
 
 // planStage says for logs which step failed a plan: "rivian" only when a call to Rivian failed, "route_service" and "chargers" for our own,
 // "owner" when the pod holding the truck's connection did not answer, "busy" when it was at the user's limit of calls, "quota" for our own limit,
-// "paused" for the operator's switch.
+// "paused" for the operator's switch, "too_long" when a trip by days ran out of time.
 func planStage(err error) string {
 	var ue *rivian.UpstreamError
 	var rl *rivian.ErrRateLimited
@@ -759,6 +786,8 @@ func planStage(err error) string {
 		return "paused"
 	case errors.Is(err, errOwnerBusy):
 		return "busy"
+	case errors.Is(err, errPlanTooLong):
+		return "too_long"
 	case errors.Is(err, errOwnerUnavailable), rivian.IsNotHeld(err):
 		return "owner"
 	case quota, errors.As(err, &rl):
