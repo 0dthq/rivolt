@@ -2353,7 +2353,7 @@ export function HomeLocationPanel() {
             }}
             aria-label="Latitude"
             placeholder="Latitude, e.g. 32.77666"
-            className="w-44 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 focus:border-neutral-500 focus:outline-hidden"
+            className="w-44 pointer-coarse:w-60 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 focus:border-neutral-500 focus:outline-hidden"
           />
           <input
             type="text"
@@ -2362,7 +2362,7 @@ export function HomeLocationPanel() {
             onChange={(e) => setLon(e.target.value)}
             aria-label="Longitude"
             placeholder="Longitude, e.g. -96.79699"
-            className="w-44 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 focus:border-neutral-500 focus:outline-hidden"
+            className="w-44 pointer-coarse:w-60 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 focus:border-neutral-500 focus:outline-hidden"
           />
           <button
             type="button"

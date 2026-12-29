@@ -29,7 +29,7 @@ export function TripNameForm({ id, name, dates, onDone }: { id: string; name: st
         Trip name
         <input
           autoFocus value={text} maxLength={TRIP_NAME_MAX} placeholder={dates} autoComplete="off" enterKeyHint="done" onChange={(e) => setText(e.target.value)}
-          className="mt-1 block min-h-11 w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 text-sm text-neutral-100 pointer-coarse:text-[16px] placeholder:text-neutral-500 focus:border-emerald-600 focus:outline-none"
+          className="mt-1 block min-h-11 w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-emerald-600 focus:outline-none"
         />
       </label>
       <button type="submit" disabled={save.isPending} className={`${BUTTON} bg-emerald-600 font-medium text-white hover:bg-emerald-500`}>{save.isPending ? "Saving" : "Save"}</button>
