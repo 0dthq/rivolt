@@ -13,6 +13,7 @@ export function SaveTripBar({
   error,
   savedName,
   limit,
+  limitTrip,
   onSave,
   onShowSaved,
 }: {
@@ -28,6 +29,8 @@ export function SaveTripBar({
   savedName: string | null;
   // A free account's cap on saved trips was hit (HTTP 402): the note replaces the error line.
   limit?: ProLimit | null;
+  // The trip that was refused: another one may be open by now.
+  limitTrip?: string;
   onSave: (name: string) => void;
   onShowSaved: () => void;
 }) {
@@ -94,6 +97,7 @@ export function SaveTripBar({
       )}
       {limit && (
         <div className="mt-2">
+          {limitTrip && <p className="mb-1 text-xs text-neutral-300">{`“${limitTrip}” wasn't saved.`}</p>}
           <ProLimitNotice limit={limit} feature="saved-trips" />
         </div>
       )}

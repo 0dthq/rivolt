@@ -32,10 +32,10 @@ import { multiDayFirst, suggestedTripName, tripSubtitle, tripTag } from "../plan
 import { isAIOff, useAIConsent } from "../lib/aiConsent";
 import { SaveTripBar } from "../plan/SaveTripBar";
 import { SendToTruck } from "../plan/SendToTruck";
-import { dayPlaces, plannedEnds, plannedTripOf, rememberPlanned, routesOfDays, tripStops, tripToSend, withBackupStop } from "../plan/sendTrip";
+import { dayPlaces, plannedEnds, plannedTripOf, tripStops, tripToSend, withBackupStop } from "../plan/sendTrip";
 import { backupStart } from "../plan/replan";
 import { MultidayResult } from "../plan/MultidayResult";
-import { REPLAN_KEY, ReplanFromHere } from "../plan/ReplanFromHere";
+import { replanKey, ReplanFromHere } from "../plan/ReplanFromHere";
 import { ProNote, ProTag } from "../components/ProTag";
 import { TripPlanResult } from "../plan/TripPlanResult";
 import { withNight } from "../plan/stays";
@@ -60,7 +60,7 @@ import { notReached } from "../plan/corrected";
 const SearchNearContext = createContext<{ lat: number; lon: number } | null>(null);
 
 export default function TripPlanPage() {
-  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, noteReplan, activeTripId, saveTripMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
+  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, applyReplan, opened, activeTripId, saveTripMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
   const [planTab, setPlanTab] = usePlanTab();
   // A free account for which all trip planning is Pro: the Planner tab says so in place of the form (Saved still lists and deletes its trips).
   const plannerGated = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 }).data?.planner_pro_only === true;
@@ -340,6 +340,7 @@ export default function TripPlanPage() {
   // edit alone shows nothing, so the trip re-plans with the night at once. The demo can't re-plan.
   // One plan per tap (a double click must not spend the shared quota twice); the name shows while it plans.
   const planning = planMutation.isPending || multidayMutation.isPending;
+  const replanning = useIsMutating({ mutationKey: replanKey(opened) }) > 0;
   // A ref, not the pending flag: the second click of a double click lands before that renders.
   const [usingNight, setUsingNight] = useState<string | null>(null);
   const pickBusyRef = useRef(false);
@@ -488,6 +489,7 @@ export default function TripPlanPage() {
   // The trip being shown, named for a Save that is one tap on the result.
   const defaultTripName = suggestedTripName(origin?.label, destination?.label, overnightFlags.filter(Boolean).length + 1);
   const activeTripName = savedTripsQuery.data?.find((t) => t.id === activeTripId)?.name ?? null;
+  const savingName = saveTripMutation.variables?.name ?? "";
   const savedEl = (
     <>
       <SavedTripsCard
@@ -495,7 +497,7 @@ export default function TripPlanPage() {
         loading={savedTripsQuery.isLoading}
         activeId={activeTripId}
         canSave={!!origin && !!destination}
-        saveDisabled={saveTripMutation.isPending || planning}
+        saveDisabled={saveTripMutation.isPending || planning || replanning}
         suggestedName={origin && destination ? defaultTripName : undefined}
         onLoad={(t) => {
           loadSavedTrip(t);
@@ -505,8 +507,9 @@ export default function TripPlanPage() {
         vehicleModel={firstVehicle?.model ?? ""}
         onDelete={(id) => deleteTripMutation.mutate(id)}
         onSave={(name, id) => saveTripMutation.mutate({ name, id })}
-        saveError={proLimitOf(saveTripMutation.error) ? undefined : (saveErrorText(saveTripMutation.error) ?? undefined)}
+        saveError={proLimitOf(saveTripMutation.error) ? undefined : (saveErrorText(saveTripMutation.error, savingName) ?? undefined)}
         saveLimit={proLimitOf(saveTripMutation.error)}
+        saveLimitTrip={savingName}
       />
     </>
   );
@@ -516,15 +519,15 @@ export default function TripPlanPage() {
         defaultName={defaultTripName}
         activeName={activeTripName}
         saving={saveTripMutation.isPending}
-        planning={planning}
-        error={proLimitOf(saveTripMutation.error) ? null : saveErrorText(saveTripMutation.error)}
+        planning={planning || replanning}
+        error={proLimitOf(saveTripMutation.error) ? null : saveErrorText(saveTripMutation.error, savingName)}
         limit={proLimitOf(saveTripMutation.error)}
+        limitTrip={savingName}
         savedName={saveTripMutation.isSuccess ? saveTripMutation.data.name : null}
         onSave={(name) => saveTripMutation.mutate({ name, id: activeTripName === name ? activeTripId : null })}
         onShowSaved={() => setPlanTab("saved")}
       />
     ) : null;
-  const replanning = useIsMutating({ mutationKey: REPLAN_KEY }) > 0;
   // "Send to truck" for one route: the trip, or one day of it. A simulated plan is of a sample truck and has none.
   const sendEl = (route: TripRoute | undefined, simulated: boolean | undefined, dayOf?: TripPlanMultidayDay) => {
     if (!route || simulated || !firstVehicle || inDemo()) return null;
@@ -552,15 +555,12 @@ export default function TripPlanPage() {
         <div data-plan-wide data-plan-beside={inDemo() ? "" : undefined} className="space-y-3">
           {multidaySnapshot && activeTripId && !inDemo() && (
             <ReplanFromHere
+              key={opened}
               tripId={activeTripId}
+              opened={opened}
               days={multidaySnapshot.response.days}
               base={replanBase}
-              onPlanned={(merged, info) => {
-                noteReplan(info.fromDay, info.sent);
-                const was = plannedTripOf(multidaySnapshot.response.days[0]?.plan.Routes?.[0]);
-                if (was) rememberPlanned(routesOfDays(merged.days), was);
-                setMultidaySnapshot((prev) => (prev ? { ...prev, response: merged, replan: { fromDay: info.fromDay, position: info.position, mid: info.mid, from: info.from } } : prev));
-              }}
+              onPlanned={applyReplan}
             />
           )}
           {multidaySnapshot && !multidaySnapshot.replan && (
@@ -1064,6 +1064,7 @@ function SavedTripsCard({
   onSave,
   saveError,
   saveLimit,
+  saveLimitTrip,
   readOnly = false,
   vehicleModel = "",
 }: {
@@ -1082,6 +1083,7 @@ function SavedTripsCard({
   saveError?: string;
   // The free plan's cap on saved trips was hit by a save (HTTP 402 with the limit).
   saveLimit?: ProLimit | null;
+  saveLimitTrip?: string;
 }) {
   const [name, setName] = useState("");
   const tripShare = useTripShare();
@@ -1206,6 +1208,7 @@ function SavedTripsCard({
       )}
       {saveLimit && (
         <div className="mt-3">
+          {saveLimitTrip && <p className="mb-1 text-xs text-neutral-300">{`“${saveLimitTrip}” wasn't saved.`}</p>}
           <ProLimitNotice limit={saveLimit} feature="saved-trips" />
         </div>
       )}

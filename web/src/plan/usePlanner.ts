@@ -1,4 +1,4 @@
-import { requestAfter } from "./replan";
+import { mergeReplan, requestAfter } from "./replan";
 import { DEFAULT_OVERNIGHT_KW, hookupById } from "./hookups";
 import { noRoutePrefs, routePrefsFromInputs, routePrefsWire, type RoutePrefs } from "./routePrefs";
 import { buildDays, stopKey, type OvernightOptions } from "./days";
@@ -11,13 +11,14 @@ import { backend, isSavedMultiday, vehicleNeedsTeslaAdapter, type FromPosition, 
 import { useAIEnabled } from "../lib/config";
 import { track } from "../lib/track";
 import { inDemo } from "../lib/demo";
-import { plannedEnds, rememberPlanned, routesOfDays, type PlannedTrip } from "./sendTrip";
+import { plannedEnds, plannedTripOf, rememberPlanned, routesOfDays, type PlannedTrip } from "./sendTrip";
+import type { ReplanAnswer } from "./ReplanFromHere";
 import { chargingStopCount, stopsBucket } from "./waypoints";
 import { orNoTruck } from "./noTruck";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
 import { DriveMode, incompletePlan, keptInputs, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, writeLastTrip } from "./plannerHelpers";
 
-// Not a form's trip: see plannedForRef.
+// Not a form's trip: see madeForRef.
 const PART = "part";
 const NEW_TRIP_TARGET = "20";
 
@@ -291,8 +292,7 @@ export function usePlanner() {
   // The Target arrival SoC the result on screen was planned with (sent with the request, or saved with the trip): the result is judged against it,
   // not against the field, which the person may edit before planning again.
   const plannedTargetRef = useRef("");
-  // What the plan on screen was made for: the places, nights, departure and settings it was asked with. Null while there has been none. A save
-  // compares it with the form, so a plan is only ever stored with its own inputs.
+  // The trip the form describes: places, nights, departure and settings.
   const formTrip = JSON.stringify([
     [origin, ...extraStops, destination].map((p, i) => [p?.lat, p?.lon, ...(p && i > 0 && overnightFlags[i - 1] && i <= extraStops.length ? [optsFor(p)] : [])]),
     departureAt,
@@ -303,21 +303,26 @@ export function usePlanner() {
     hasAdapter,
     routePrefs,
   ]);
-  // PART: what came back was not a plan of the whole trip, so a save plans again.
-  const plannedForRef = useRef<string | null>(null);
+  // What each plan was made for, by the plan itself, so a late answer never speaks for another one. A save compares it with the form: a plan is
+  // only ever stored with its own inputs. PART: it was not a plan of the whole trip, so a save plans again.
+  const madeForRef = useRef(new WeakMap<object, string>());
+  // The trip in the form has, or had, a plan: it is not saved without one.
+  const hadPlanRef = useRef(false);
   const tripDays = extraStops.filter((_, i) => overnightFlags[i]).length + 1;
   const savingRef = useRef(false);
-  const openedInputsRef = useRef<SavedTripInputs | null>(null);
+  // The inputs of the saved trip that was opened, as they are stored, and the form they gave.
+  const openedInputsRef = useRef<{ inputs: SavedTripInputs; form: string | null } | null>(null);
   // That a save could not be planned is over with the next plan, unless the save itself is what plans.
   const forgetNotPlanned = () => {
     if (!savingRef.current && saveTripMutation.error instanceof NotPlannedError) saveTripMutation.reset();
   };
   // A saved trip was opened: once the form holds it, the form is what its plan was made for.
-  const openedRef = useRef(false);
+  const openedRef = useRef<{ plan: object | null } | null>(null);
   useEffect(() => {
     if (!openedRef.current) return;
-    openedRef.current = false;
-    plannedForRef.current = formTrip;
+    if (openedRef.current.plan) madeForRef.current.set(openedRef.current.plan, formTrip);
+    if (openedInputsRef.current) openedInputsRef.current.form = formTrip;
+    openedRef.current = null;
   });
   const planMutation = useMutation({
     // A single-day plan replaces any multi-day answer on screen.
@@ -366,7 +371,8 @@ export function usePlanner() {
       }))).then((r) => {
         rememberPlanned([r.Routes?.[0]], from);
         // One day's plan is no plan of a trip with nights.
-        if (opened === openedCount.current) plannedForRef.current = hasOvernightStops || incompletePlan(r, 1) ? PART : formTrip;
+        madeForRef.current.set(r, hasOvernightStops || incompletePlan(r, 1) ? PART : formTrip);
+        if (opened === openedCount.current) hadPlanRef.current = true;
         learnZone(origin, r.start_tz);
         return r;
       });
@@ -404,9 +410,7 @@ export function usePlanner() {
   // via-stop is marked Overnight. Server orchestrates N+1 planTrip2
   // calls and returns one Day per leg.
   const hasOvernightStops = overnightFlags.some(Boolean);
-  // The request behind the multi-day answer on screen, kept so a save can store it with the days.
-  const lastMultidayRequest = useRef<TripPlanMultidayRequest | undefined>(undefined);
-  // The same for each answer, for a save that planned it: by then another trip may be on screen.
+  // The request behind each multi-day answer, so a save stores it with its own days.
   const requestsRef = useRef(new WeakMap<TripPlanMultidayResponse, TripPlanMultidayRequest>());
   // A saved multi-day trip opened from the list: shown as it was saved, until a new plan replaces it.
   const [multidaySnapshot, setMultidaySnapshot] = useState<{ response: TripPlanMultidayResponse; name: string; updatedAt: string; replan?: { fromDay: number; position?: FromPosition; mid: boolean; from?: string } } | null>(null);
@@ -444,7 +448,6 @@ export function usePlanner() {
       const opened = openedCount.current;
       const req = buildMultidayRequest();
       if (!req || !origin || !destination) return Promise.reject(new Error("origin + destination required"));
-      lastMultidayRequest.current = req;
       plannedTargetRef.current = targetSoc;
       plannedDepartureRef.current = { lat: origin.lat, lon: origin.lon, at: departureAt };
       const from: PlannedTrip = { places: [origin, ...extraStops, destination], target: targetSoc, avoidAdapter: !hasAdapter, prefs: routePrefsWire(routePrefs) };
@@ -453,10 +456,8 @@ export function usePlanner() {
         const asked = { ...req, start_at: r.days[0]?.depart_at || req.start_at };
         requestsRef.current.set(r, asked);
         rememberPlanned(routesOfDays(r.days), from);
-        if (opened === openedCount.current) {
-          lastMultidayRequest.current = asked;
-          plannedForRef.current = incompletePlan(r, tripDays) ? PART : formTrip;
-        }
+        madeForRef.current.set(r, incompletePlan(r, tripDays) ? PART : formTrip);
+        if (opened === openedCount.current) hadPlanRef.current = true;
         learnZone(origin, r.days[0]?.start_tz);
         return r;
       });
@@ -536,9 +537,13 @@ export function usePlanner() {
       let plan = loadedSnapshot?.plan ?? planMutation.data ?? undefined;
       let advice = loadedSnapshot?.advice ?? adviceMutation.data ?? undefined;
       let md = multidayMutation.data ?? multidaySnapshot?.response;
+      // Only a plan made for the form as it is now: by days when it has nights.
+      const fits = (p: object | undefined) => !!p && madeForRef.current.get(p) === formTrip;
+      if (!fits(md)) md = undefined;
+      if (md || hasOvernightStops || !fits(plan)) plan = undefined;
       // The trip was changed since it was planned (or planning the change failed): plan it as it is now, then save that. Never the new places
       // with the old plan. When it cannot be planned nothing is saved. A trip that never had a plan is saved without one.
-      if (plannedForRef.current !== null && (plannedForRef.current !== formTrip || !(plan || md))) {
+      if (hadPlanRef.current && !md && !plan) {
         try {
           const made = await planForm();
           plan = "days" in made ? undefined : made;
@@ -554,7 +559,7 @@ export function usePlanner() {
       // Re-planned from the truck, and only some of the days came back.
       const part = md?.failed_day ? incompletePlan(md, tripDays) : null;
       if (part) throw new NotPlannedError(part, vars.name);
-      const asked = (md && requestsRef.current.get(md)) ?? lastMultidayRequest.current;
+      const asked = md && requestsRef.current.get(md);
       const form = collectInputs({
         origin,
         destination,
@@ -578,7 +583,8 @@ export function usePlanner() {
         startZone: startZone ?? (md ? md.days[0]?.start_tz : plan?.start_tz),
         routePrefs,
       });
-      const inputs = { ...form, ...keptInputs(kept, form, replanned) };
+      // Not touched since it was opened: stored as it was, with what it does not name still not named.
+      const inputs = kept && !replanned && kept.form === formTrip ? kept.inputs : { ...form, ...keptInputs(kept?.inputs ?? null, form, replanned) };
       // A multi-day trip is saved as the planner answered: its days and totals, and the
       // request that produced them, so reopening shows it with no planner call.
       // The stored request leaves out the truck and its charge: a re-plan reads both live, and a
@@ -617,7 +623,7 @@ export function usePlanner() {
         setActiveTripId(null);
         setLoadedSnapshot(null);
         // With no plan left the places are like a trip that never had one.
-        if (!planMutation.data && !multidayMutation.data && !multidaySnapshot) plannedForRef.current = null;
+        if (!planMutation.data && !multidayMutation.data && !multidaySnapshot) hadPlanRef.current = false;
       }
     },
   });
@@ -641,15 +647,15 @@ export function usePlanner() {
       setOvernightFlags(stops.map(() => false));
     }
     // What an older trip, or one saved in the app, does not name is what a new trip starts with: never what the trip before it had.
-    openedInputsRef.current = i;
-    if (typeof i.max_overnight_soc_pct === "number") setMaxOvernightSoCPct(i.max_overnight_soc_pct);
-    if (typeof i.overnight_l2_kw === "number") setOvernightL2Kw(i.overnight_l2_kw);
+    openedInputsRef.current = { inputs: i, form: null };
+    setMaxOvernightSoCPct(typeof i.max_overnight_soc_pct === "number" ? i.max_overnight_soc_pct : 80);
+    setOvernightL2Kw(typeof i.overnight_l2_kw === "number" ? i.overnight_l2_kw : DEFAULT_OVERNIGHT_KW);
     setOvernightOpts(
       Object.fromEntries(
         (i.overnight_settings ?? []).map((o) => [stopKey(o), { l2Kw: o.l2_kw, hookup: hookupById(o.hookup)?.id, ...(o.campground ? { campground: true } : {}), until: o.until, maxSocPct: o.max_soc_pct }]),
       ),
     );
-    if (typeof i.overnight_departure_local === "string") setOvernightDepartureLocal(i.overnight_departure_local);
+    setOvernightDepartureLocal(typeof i.overnight_departure_local === "string" ? i.overnight_departure_local : "08:00");
     plannedTargetRef.current = typeof i.target_soc === "string" ? i.target_soc : "";
     if (t.plan) {
       rememberPlanned(isSavedMultiday(t.plan) ? routesOfDays(t.plan.days) : [t.plan.Routes?.[0]], {
@@ -669,17 +675,19 @@ export function usePlanner() {
       setDepartureAt(i.departure_local);
     } else setDepartureAt(i.departure_at ?? "", "yours"); // an old trip names none: not the one of the trip before it
     setActiveTripId(t.id);
-    openedRef.current = !!t.plan;
-    plannedForRef.current = null;
+    openedRef.current = { plan: t.plan ?? null };
+    hadPlanRef.current = !!t.plan;
     planMutation.reset();
     adviceMutation.reset();
     multidayMutation.reset();
     setMultidaySnapshot(null);
     if (isSavedMultiday(t.plan)) {
       const p = t.plan;
-      lastMultidayRequest.current = p.request;
+      const response: TripPlanMultidayResponse = { days: p.days, total: p.total ?? totalsOf(p.days), ...(p.simulated ? { simulated: true } : {}), ...(p.far_future ? { far_future: true } : {}) };
+      if (p.request) requestsRef.current.set(response, p.request);
+      openedRef.current = { plan: response };
       setMultidaySnapshot({
-        response: { days: p.days, total: p.total ?? totalsOf(p.days), ...(p.simulated ? { simulated: true } : {}), ...(p.far_future ? { far_future: true } : {}) },
+        response,
         name: t.name,
         updatedAt: t.updated_at,
       });
@@ -739,6 +747,10 @@ export function usePlanner() {
   // for everyone; in the look the result follows the form in the DOM
   // (so Tab and screen readers reach it first), then Plan vs actual and saved trips.
   const multiday = multidayMutation.data ?? multidaySnapshot?.response;
+  // The saved trip by days on screen, for an answer that comes in after it left.
+  const snapshotRef = useRef(multidaySnapshot);
+  snapshotRef.current = multidaySnapshot;
+  const replanBase = () => (multidaySnapshot ? requestsRef.current.get(multidaySnapshot.response) : undefined) ?? buildMultidayRequest();
   const hasResult = !!(loadedSnapshot?.plan ?? planMutation.data ?? multiday);
   const departureZone = departureZoneName(departureAt, departureClock, startZone);
   const routeSummary = formatRouteSummary({ ...routeBar, departureZone });
@@ -805,13 +817,23 @@ export function usePlanner() {
     loadedSnapshot,
     multiday,
     multidaySnapshot,
-    // After a re-plan the request to save, and to re-plan from next time, has the stops that were sent.
-    noteReplan: (fromDay: number, sent: TripPlanMultidayRequest) => {
+    // "Re-plan from here" answered: the new days take the place of the ones they were asked for. When another trip was opened since, or this one
+    // planned again, those are no longer here and the answer is dropped. The request to save, and to re-plan from next time, has the stops that
+    // were sent.
+    applyReplan: (a: ReplanAnswer) => {
+      const shown = snapshotRef.current;
+      if (a.opened !== openedCount.current || !shown || shown.response.days !== a.days) return;
       forgetNotPlanned();
-      const was = lastMultidayRequest.current ?? buildMultidayRequest();
-      if (was) lastMultidayRequest.current = requestAfter(was, fromDay, sent);
+      const merged = mergeReplan(a.days, a.fromDay, a.resp);
+      requestsRef.current.set(merged, requestAfter(a.base, a.fromDay, a.sent));
+      madeForRef.current.set(merged, madeForRef.current.get(shown.response) ?? PART);
+      const was = plannedTripOf(a.days[0]?.plan.Routes?.[0]);
+      if (was) rememberPlanned(routesOfDays(merged.days), was);
+      setMultidaySnapshot({ ...shown, response: merged, replan: { fromDay: a.fromDay, position: a.position, mid: a.mid, from: a.from } });
     },
-    replanBase: () => lastMultidayRequest.current ?? buildMultidayRequest(),
+    replanBase,
+    // Which opening of a saved trip this is: goes up with every one.
+    opened: openedCount.current,
     setMultidaySnapshot,
     setLoadedSnapshot,
     activeTripId,

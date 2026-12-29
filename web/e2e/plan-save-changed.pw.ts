@@ -102,7 +102,7 @@ test("an unchanged trip is saved straight away, also after a swap back · iphone
   await page.context().close();
 });
 
-test("a changed departure is planned again first", async ({ browser }) => {
+test("a changed departure is planned again first · @webkit", async ({ browser }) => {
   const { page, seen } = await open(browser, { width: 1280 });
   if (await page.getByRole("button", { name: "Tomorrow 8am" }).isHidden()) await page.locator("[data-plan-edit]").click();
   await page.getByRole("button", { name: "Tomorrow 8am" }).click();

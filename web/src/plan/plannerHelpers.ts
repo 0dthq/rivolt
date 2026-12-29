@@ -311,10 +311,10 @@ export class NotPlannedError extends Error {
 }
 
 /** Why a trip was not saved, as whole sentences; null when there is no error. */
-export function saveErrorText(err: unknown): string | null {
+export function saveErrorText(err: unknown, trip: string): string | null {
   if (!err) return null;
-  if (!(err instanceof NotPlannedError)) return `Couldn't save the trip: ${(err as Error).message}`;
   // Named, because another trip may have been opened since.
+  if (!(err instanceof NotPlannedError)) return `Couldn't save “${trip}”: ${(err as Error).message}`;
   const { title, detail } = err.cause instanceof IncompletePlanError ? { title: err.cause.message, detail: "" } : proLimitOf(err.cause) ? { title: "This plan is part of the Pro tier.", detail: "" } : err.cause instanceof NoTruckError ? { title: err.cause.message, detail: "" } : planErrorCopy(err.cause);
   return [`“${err.trip}” wasn't saved: the trip couldn't be planned.`, title, detail].filter(Boolean).join(" ");
 }
