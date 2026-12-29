@@ -1,6 +1,6 @@
 import { type TripPlan } from "../lib/api";
 import { usePreferences } from "../lib/preferences";
-import { tempText, windText } from "./legWeather";
+import { legWet, tempText, windText } from "./legWeather";
 
 // A charging stop is worth a warning under this arrival charge. Lower than the destination's target on purpose: the planner routinely plans stops
 // at around 10%, and a warning on nearly every plan would be ignored.
@@ -42,9 +42,9 @@ export function lowPointPlace(plan: TripPlan, i: number, destLabel?: string): st
 }
 
 // WeatherAdjustmentChip is the one warning for a low point the correction for
-// weather (and the truck's setup) makes. Rivian's planner doesn't see
-// temperature / wind / precip, so cold days and headwind days silently turn
-// comfortable plans into stranded ones.
+// weather (and the truck's setup) makes. It names only what the correction
+// counts: not the temperature and the wind where the planner's own figures
+// hold them (planner_weather).
 //
 // Temperature and wind read in the account's units (Settings); the thresholds stay metric, as the server's numbers are.
 export function WeatherAdjustmentChip({ plan, destLabel }: { plan: TripPlan; destLabel?: string }) {
@@ -77,10 +77,12 @@ export function WeatherAdjustmentChip({ plan, destLabel }: { plan: TripPlan; des
     const feels = worst.temp_c != null ? tempText(worst.temp_c, temperatureUnit) : "";
     const air = worst.air_temp_c != null ? tempText(worst.air_temp_c, temperatureUnit) : feels;
     const temp = feels === air ? feels : `feels like ${feels}`;
-    if (worst.temp_c != null && worst.temp_c < 10) out.push(`cold (${temp})`);
-    if (worst.temp_c != null && worst.temp_c > 30) out.push(`heat (${temp})`);
-    if (worst.headwind_kph != null && worst.headwind_kph > 10) out.push(`${windText(worst.headwind_kph, distanceUnit)} headwind`);
-    if (worst.precip_mm != null && worst.precip_mm > 0.5) out.push("rain");
+    const own = !adj.planner_weather;
+    if (own && worst.temp_c != null && worst.temp_c < 10) out.push(`cold (${temp})`);
+    if (own && worst.temp_c != null && worst.temp_c > 30) out.push(`heat (${temp})`);
+    if (own && worst.headwind_kph != null && worst.headwind_kph > 10) out.push(`${windText(worst.headwind_kph, distanceUnit)} headwind`);
+    const wet = legWet(worst);
+    if (wet) out.push(wet);
     if (adj.profile_reasons) out.push(...adj.profile_reasons);
     return out;
   })();

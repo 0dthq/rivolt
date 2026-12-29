@@ -15,6 +15,7 @@ import {
   num,
   pct,
 } from "../lib/format";
+import { chargeAddedNothing, chargeNoPrice, NO_ENERGY_TEXT } from "../lib/activityFeed";
 
 // The drive and charge tables shared by the Drives and Charges pages and the
 // Activity page's Table view.
@@ -160,7 +161,9 @@ export function ChargeTable({
                 {pct(c.StartSoCPct)} → {pct(c.EndSoCPct)}
               </td>
               <td data-col="energy" className="py-2 pr-4 text-neutral-200 tabular-nums">
-                {isEnergyEstimated(c) && c.EnergyAddedKWh > 0 ? (
+                {chargeAddedNothing(c) ? (
+                  <span className="text-neutral-400">{NO_ENERGY_TEXT}</span>
+                ) : isEnergyEstimated(c) && c.EnergyAddedKWh > 0 ? (
                   <span className={ESTIMATED_FIGURE} title={ENERGY_ESTIMATED_NOTE} data-energy-estimated="true">
                     ~{num(c.EnergyAddedKWh, 1, "kWh")}
                   </span>
@@ -172,7 +175,9 @@ export function ChargeTable({
                 {num(c.MaxPowerKW, 1)}
               </td>
               <td data-col="cost" className="py-2 pr-4 text-neutral-400 tabular-nums">
-                {c.Cost > 0
+                {chargeNoPrice(c)
+                  ? "—"
+                  : c.Cost > 0
                   ? formatMoney(c.Cost, c.Currency || "USD")
                   : c.estimated_cost && c.estimated_cost > 0
                     ? formatMoney(c.estimated_cost, c.estimated_currency || "USD")

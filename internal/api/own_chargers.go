@@ -58,10 +58,10 @@ func ownChargerNames(store ownChargerReader, listed listedChargers) chargeDecor 
 		}
 		for i := range rows {
 			nameCharge(&rows[i], own, links[rows[i].ID])
-			if externalID != "" && rows[i].ChargerAsk {
+			if externalID != "" && (rows[i].ChargerAsk || rows[i].ChargerOffer == "failed") {
 				if near := listed(rows[i].Lat, rows[i].Lon); len(near) > 0 && near[0].DistM <= listedSameM {
 					if name := cleanText(near[0].Name, ownChargerNameMax); name != "" {
-						rows[i].ChargerListed, rows[i].ChargerAsk = name, false
+						rows[i].ChargerListed, rows[i].ChargerAsk, rows[i].ChargerOffer = name, false, ""
 					}
 				}
 			}
@@ -92,9 +92,17 @@ func nameCharge(r *chargeResponse, own []charges.OwnCharger, link charges.Charge
 		r.ChargerOffer = "billed"
 	case r.Network != "" || r.BilledVendor != "":
 		r.ChargerOffer = "network"
+	case addedNothing(r.Charge):
+		// A failed try isn't worth a question, but "this one didn't work" is worth naming by hand: only the quiet link.
+		r.ChargerOffer = "failed"
 	default:
 		r.ChargerSkipped, r.ChargerAsk = link.Skip, !link.Skip
 	}
+}
+
+// addedNothing: a plug-in that put nothing into the battery.
+func addedNothing(c charges.Charge) bool {
+	return c.EnergyAddedKWh <= 0 && c.EndSoCPct-c.StartSoCPct < 1
 }
 
 type chargerChoice struct {
@@ -158,6 +166,8 @@ type ownChargerStore interface {
 	EditOwnCharger(context.Context, string, string, string) error
 	UnfillOwnCharger(context.Context, string) (int, error)
 	DeleteOwnCharger(context.Context, string) error
+	StoredHostGuess(context.Context, string) (charges.HostGuess, bool, error)
+	SaveHostGuess(context.Context, string, charges.HostGuess) error
 }
 
 func ownChargerError(w http.ResponseWriter, err error) {
@@ -173,7 +183,7 @@ func ownChargerError(w http.ResponseWriter, err error) {
 
 type listedChargers func(lat, lon float64) []chargers.NearPOI
 
-func handleChargerChoices(store ownChargerStore, listed listedChargers) http.HandlerFunc {
+func handleChargerChoices(store ownChargerStore, listed listedChargers, places hostPlaces) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
 		c, err := store.GetByExternalID(r.Context(), id)
@@ -194,17 +204,47 @@ func handleChargerChoices(store ownChargerStore, listed listedChargers) http.Han
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		choices, earlier := []chargerChoice{}, 0
+		choices, guess, earlier := []chargerChoice{}, charges.HostGuess{Names: []string{}}, 0
 		if c.Lat != 0 || c.Lon != 0 {
 			near := listed(c.Lat, c.Lon)
 			choices = chargerChoices(c.Lat, c.Lon, own, near)
+			// The guess from the places around is only for a charger nobody lists.
+			if len(choices) == 0 && c.MaxPowerKW >= charges.OwnChargerMinKW {
+				guess = hostGuessFor(r.Context(), store, places, id, c.Lat, c.Lon)
+			}
 			if earlier, err = store.EarlierUnnamed(r.Context(), id, c.Lat, c.Lon); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"choices": choices, "earlier": earlier})
+		writeJSON(w, http.StatusOK, map[string]any{"choices": choices, "guesses": guess.Names, "likely": guess.Likely, "earlier": earlier})
 	}
+}
+
+// hostGuessFor is the names for one charge: those looked up before, else a short look at the places file, kept when it answered. When it
+// does not answer in time there are none and the plain question stays.
+func hostGuessFor(ctx context.Context, store ownChargerStore, places hostPlaces, id string, lat, lon float64) charges.HostGuess {
+	none := charges.HostGuess{Names: []string{}}
+	stored, ok, err := store.StoredHostGuess(ctx, id)
+	if err != nil {
+		slog.WarnContext(ctx, "host guess", "err", err.Error())
+		return none
+	}
+	if ok {
+		return stored
+	}
+	look, cancel := context.WithTimeout(ctx, hostGuessTimeout)
+	defer cancel()
+	near, ok := places(look, lat, lon)
+	if !ok {
+		return none
+	}
+	g := charges.HostGuess{}
+	g.Names, g.Likely = hostGuesses(near)
+	if err := store.SaveHostGuess(ctx, id, g); err != nil {
+		slog.WarnContext(ctx, "host guess", "err", err.Error())
+	}
+	return g
 }
 
 type ownChargerBody struct {
@@ -342,7 +382,7 @@ func mountOwnChargers(r chi.Router, d Deps, read ...func(http.Handler) http.Hand
 	listed := listedAround(d, listedChoiceM)
 	r.With(on).With(read...).Get("/charges/{id}/charger", with(func(s ownChargerStore) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
-			handleChargerChoices(s, listed)(w, r)
+			handleChargerChoices(s, listed, hostPlacesAround(d.HostPlaces))(w, r)
 		}
 	}))
 	r.With(on).Put("/charges/{id}/charger", with(handleNameCharger))

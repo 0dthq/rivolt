@@ -104,6 +104,12 @@ func driveFactor(mode string) float64 {
 	return 1.0
 }
 
+// Which of Rivolt's own services failed a plan. This planner never asks Rivian, so neither may be blamed on Rivian.
+var (
+	ErrRouteService = errors.New("route service")
+	ErrChargers     = errors.New("chargers")
+)
+
 // PlanTrip implements rivian.TripPlanner.
 func (p *Planner) PlanTrip(ctx context.Context, in rivian.PlanTripInput) (*rivian.TripPlan, error) {
 	n := len(in.Waypoints)
@@ -129,7 +135,7 @@ func (p *Planner) PlanTrip(ctx context.Context, in rivian.PlanTripInput) (*rivia
 		return nil, fmt.Errorf("%w: no road route between these points", rivian.ErrInvalidTrip)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("syntheticplan: route: %w", err)
+		return nil, fmt.Errorf("syntheticplan: %w: %w", ErrRouteService, err)
 	}
 	if len(route.Legs) != n-1 {
 		return nil, fmt.Errorf("syntheticplan: %d legs for %d waypoints", len(route.Legs), n)
@@ -302,7 +308,7 @@ func (p *Planner) corridorStations(pt *path) ([]station, error) {
 		CorridorKm: corridorKm, MinPowerKW: minStationKW, EndpointTrimMeter: 1, IncludeEndpoints: true,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("syntheticplan: chargers: %w", err)
+		return nil, fmt.Errorf("syntheticplan: %w: %w", ErrChargers, err)
 	}
 	var out []station
 	for _, poi := range pois {

@@ -3,11 +3,11 @@ import AxeBuilder from "@axe-core/playwright";
 import { DEMO_PLAN, stubApi } from "./stub";
 
 // A plan for a trip more than a month out (far_future:true from the server) says
-// the stops, chargers and arrival times are from today's network and conditions,
+// the stops, chargers and arrival times are from today's network and today's weather,
 // and to plan again within a month of leaving. Single-day, multi-day, and a
 // reopened saved trip; a near trip has no note.
 const pt = (label: string, lat: number, lon: number) => ({ lat, lon, label });
-const NOTE = /today's network and conditions, not the date you leave/;
+const NOTE = /today's network and today's weather, not the date you leave/;
 
 const day = (index: number, depart: string, arrive: string, from: string, to: string) => ({
   index,

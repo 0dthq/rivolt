@@ -581,7 +581,7 @@ export type Charge = {
   charger_name?: string;
   charger_id?: string;
   charger_ask?: boolean;
-  charger_offer?: "billed" | "network";
+  charger_offer?: "billed" | "network" | "failed";
   charger_listed?: string;
   // "Don't ask" was tapped on this charge; the page still offers to name it.
   charger_skipped?: boolean;
@@ -612,6 +612,9 @@ export type Charge = {
   cost_source_derived?: boolean;
   // DCFC auto-network pricing; null until dcfc_auto_network is on.
   network_state?: import("./autoNetwork").NetworkState | null;
+  // The server's verdict on a failed try: nothing added, and (no_price) nothing charged or typed for it either.
+  no_energy?: boolean;
+  no_price?: boolean;
   network_confidence?: number | null;
   network_evidence?: import("./autoNetwork").NetworkEvidence | null;
   kind?: "ac" | "dcfc";
@@ -1909,7 +1912,7 @@ export const backend = {
     api.patch<void>(`/api/charges/${encodeURIComponent(id)}/pricing`, body),
   // Chargers the person named (design key named_chargers).
   chargerChoices: (chargeId: string) =>
-    api.get<{ choices: ChargerChoice[]; earlier: number }>(`/api/charges/${encodeURIComponent(chargeId)}/charger`),
+    api.get<{ choices: ChargerChoice[]; guesses?: string[]; likely?: boolean; earlier: number }>(`/api/charges/${encodeURIComponent(chargeId)}/charger`),
   nameCharger: (chargeId: string, body: { own_id?: string; name?: string; network?: string; fill_earlier?: boolean }) =>
     api.put<{ charger_id: string; filled: number }>(`/api/charges/${encodeURIComponent(chargeId)}/charger`, body),
   skipChargerQuestion: (chargeId: string) => api.post<void>(`/api/charges/${encodeURIComponent(chargeId)}/charger/skip`, {}),
@@ -2869,9 +2872,9 @@ export type TripPlan = {
   Routes: TripRoute[];
   // From preview or sample data, not from Rivian's planner.
   simulated?: boolean;
-  // weather_adjustment is the rivolt-side post-correction. Rivian's
-  // planner doesn't know about temperature, wind, or precipitation —
-  // this annotation reapplies a per-leg energy multiplier and
+  // weather_adjustment is the rivolt-side post-correction for what the
+  // planner did not count (rain, the truck's setup; on our own sample
+  // planners all of the weather): a per-leg energy multiplier that
   // surfaces "below target SoC" when the corrected arrival is worse
   // than the user's floor. Server-omitted (and thus undefined here)
   // when the weather toggle is off or every leg's fetch failed.
@@ -2880,7 +2883,7 @@ export type TripPlan = {
   // adjustment (toggle off), without a DEM, or when any leg could not be read: never partial.
   elevation_profile?: ElevationProfile;
   // true when the trip leaves more than 30 days from now: planned from today's network and
-  // conditions, with no weather forecast (the server plans such a trip at today's date).
+  // weather, with no forecast (the server plans such a trip at today's date).
   far_future?: boolean;
   // The IANA zone at the start, and the moment the trip leaves (absent: now).
   start_tz?: string;
@@ -2919,7 +2922,7 @@ export type TripWeatherAdjustment = {
   adjusted_arrival_soc: number[];
   // Set when the plan reaches the destination but the corrected charge does not cover some leg: the waypoint not reached and what
   // makes the difference.
-  unreachable?: { waypoint: number; cause: "cold" | "heat" | "headwind" | "rain" | "weather" | "setup" };
+  unreachable?: { waypoint: number; cause: "cold" | "heat" | "headwind" | "rain" | "snow" | "weather" | "setup" };
   final_arrival_soc: number;
   below_target: boolean;
   target_arrival_soc: number;
@@ -2931,6 +2934,8 @@ export type TripWeatherAdjustment = {
   // chip uses to explain what's contributing.
   profile_multiplier?: number;
   profile_reasons?: string[];
+  // The planner's own figures already hold the temperature and the wind, so the multipliers don't and no text may name them as a reason.
+  planner_weather?: boolean;
   // Free accounts only (forecast radar is Pro): how many legs have rain or snow likely, of the legs the forecast could read. Names no leg.
   radar_teaser?: { wet_legs: number; legs: number };
 };
@@ -2987,7 +2992,7 @@ export type PlannedWaypoint = {
   // Set on a served plan whose figures are corrected: ArrivalSoC is the corrected one and PlannedArrivalSoC the planner's;
   // ChargeLonger names why a charge takes longer than ChargeDurationSec; NotReached: the truck does not get here.
   PlannedArrivalSoC?: number;
-  ChargeLonger?: "cold" | "heat" | "headwind" | "rain" | "weather" | "setup";
+  ChargeLonger?: "cold" | "heat" | "headwind" | "rain" | "snow" | "weather" | "setup";
   NotReached?: boolean;
   DepartureSoC: number;
   ArrivalReachableMeters: number;
