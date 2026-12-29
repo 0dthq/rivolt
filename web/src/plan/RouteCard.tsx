@@ -2,6 +2,8 @@ import "../styles/next-plan.css";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EDIT_EVENT, type EditEventDetail } from "./routeBar";
 import { StopCard } from "./StopCard";
+import { whyStopLine, type WhyPoint } from "./whyStop";
+import { useReservePct } from "./reserve";
 import { SummaryStrip } from "./SummaryStrip";
 import { arrivalMs, formatDuration, formatWaypointTime } from "./format";
 import { tripClocks, type TripZones } from "./zones";
@@ -316,6 +318,17 @@ export function RouteCard({
         return facts ? { facts, title: `${shortPlace(k)} to ${shortPlace(k + 1)}`, note: weatherNoteTo(k + 1, true) ?? [] } : null;
       })
     : undefined;
+  // The places after each charging stop, the destination last, for what each stop is for. A plan that does not reach its destination
+  // says nothing: its figures do not describe a trip that works.
+  const reserve = useReservePct();
+  const whyPoints: WhyPoint[] = [...between.map(({ w, i }) => ({ i, w })), ...(dest ? [{ i: destIdx, w: dest }] : [])].map(({ i, w }) => ({
+    arrive: w.ArrivalSoC,
+    depart: i === destIdx ? w.ArrivalSoC : w.DepartureSoC,
+    name: (i === destIdx ? destLabel || w.Name || "your destination" : w.Name || "the next stop").split(",")[0].trim(),
+    source: w.Source,
+  }));
+  const whyFor = (idx: number) =>
+    route.DestinationReached && dest ? whyStopLine(whyPoints, between.findIndex((b) => b.i === idx), reserve) : null;
   const row = (idx: number, kind: "start" | "stop" | "via" | "end", name: string, n?: number) => (
     <StopCard
       weather={legWeatherFacts(legTo(idx), temperatureUnit, distanceUnit, forecastOn)}
@@ -336,6 +349,7 @@ export function RouteCard({
       hovered={hoverStop === idx}
       onHover={(on) => setHoverStop(on ? idx : null)}
       correctedArrival={planV2 && kind === "end" ? adjustment?.final_arrival_soc : undefined}
+      why={kind === "stop" ? whyFor(idx) : undefined}
       nodeColor={planV2 && (kind === "start" || kind === "end") ? endpointColor(kind, roundTrip) : undefined}
     />
   );

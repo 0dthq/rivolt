@@ -39,6 +39,7 @@ export function StopCard({
   onHover,
   correctedArrival,
   nodeColor,
+  why,
 }: {
   kind: "start" | "stop" | "via" | "end";
   name: string;
@@ -64,6 +65,8 @@ export function StopCard({
   correctedArrival?: number;
   // plan_v2: the colour of this row's dot, for a trip's start and end (the map's pin colours).
   nodeColor?: string;
+  // What this charging stop is for (whyStop.ts); none when the figures do not say.
+  why?: string | null;
 }) {
   const { distanceUnit } = usePreferences();
   const reserve = useReservePct();
@@ -157,6 +160,9 @@ export function StopCard({
             );
           })()}
         </span>
+        {isStop && why && (
+          <span data-why-stop className="pt-sub mt-1 block text-neutral-300">{why}</span>
+        )}
         {weatherTags.length > 0 && (
           <span data-leg-weather className="pt-sub mt-0.5 block text-neutral-400">{weatherTags.join(" · ")}</span>
         )}

@@ -4,6 +4,7 @@ import { ElevationChart } from "../plan/ElevationChart";
 import { usableProfile } from "../plan/elevation";
 import { decodePolyline } from "../lib/polyline";
 import { formatDuration } from "../lib/format";
+import { whyStopLine } from "../plan/whyStop";
 import { useSystemTheme } from "../lib/theme";
 import { useIosAppUrl } from "../lib/config";
 import { appLinkKind } from "../lib/appLink";
@@ -130,6 +131,12 @@ function SharedTripView({ trip }: { trip: SharedTrip }) {
     return projectSegments(segs, marks);
   }, [trip]);
   const t = trip.totals;
+  // What each charging stop is for, from the saved figures. The copy does not say who added a stop, so each is explained by its figures.
+  const whyPoints = [
+    ...trip.stops.map((s) => ({ arrive: s.arrive_soc, depart: s.depart_soc, name: (s.name || "the next stop").split(",")[0].trim() })),
+    { arrive: t.arrival_soc, depart: t.arrival_soc, name: "the destination" },
+  ];
+  const why = trip.stops.map((_, i) => whyStopLine(whyPoints, i));
   return (
     <article className="space-y-6" data-testid="shared-trip">
       <div>
@@ -194,6 +201,7 @@ function SharedTripView({ trip }: { trip: SharedTrip }) {
                   {s.charge_s ? <> · {formatDuration(s.charge_s)}</> : null}
                   {s.max_kw ? <> · up to {Math.round(s.max_kw)} kW</> : null}
                 </div>
+                {s.kind === "charger" && why[i] && <div data-why-stop className="mt-0.5 text-neutral-300">{why[i]}</div>}
               </li>
             ))}
           </ol>
