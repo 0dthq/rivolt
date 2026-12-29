@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { backend, type ParkedSeries } from "../lib/api";
 import { clock } from "../lib/nowState";
@@ -19,18 +19,24 @@ const LABEL_MIN_W = 58;
 // How long the chip waits for the series before it falls back to the state's own parked time.
 const SERIES_WAIT_MS = 3000;
 
-// The series for the card; null while loading, absent, or without a line to draw (the graph then shows nothing and the card is as it was).
-// Only an answer that arrived after this was enabled counts: an older cached one (the truck parked before, drove, and parked again) has a
-// parked-since from before the drive. waiting is true from the enable until that answer, a failure, or SERIES_WAIT_MS: the chip shows no
-// time meanwhile, so it never changes by hours as the series arrives.
-export function useParkedSeries(vehicleID: string, enabled: boolean): { series: ParkedSeries | null; waiting: boolean } {
+// A saved answer from before the truck moved this far shows an earlier parking.
+const MOVED_KM = 0.5;
+
+// The series for the card. A saved answer for the same truck is drawn at once on return and the new one replaces it (a slow or failed
+// read keeps it), unless the truck has moved since it was read: then it is an earlier parking's. series is null with no line to draw.
+// pending: nothing saved and no answer yet, so the graph holds its place (the card must not fall back to its other layout meanwhile).
+// waiting is true from the enable until an answer asked for after it, a failure, or SERIES_WAIT_MS: the chip shows no time meanwhile, so
+// it never changes by hours as the answer arrives. fresh: the series shown is such an answer.
+export function useParkedSeries(vehicleID: string, enabled: boolean, odometerKm = 0): { series: ParkedSeries | null; pending: boolean; waiting: boolean; fresh: boolean } {
+  const odometer = useRef(odometerKm);
+  odometer.current = odometerKm;
   const q = useQuery({
     queryKey: ["parked-series", vehicleID],
-    queryFn: () => backend.vehicleParkedSeries(vehicleID, parkedZone()),
+    queryFn: async () => ({ series: await backend.vehicleParkedSeries(vehicleID, parkedZone()), odometerKm: odometer.current }),
     enabled,
     refetchInterval: 60_000,
     retry: 0,
-    // Every enable asks again (the app default keeps an answer fresh for 30 s, which would hide the graph and hold the chip to its timeout).
+    // Every enable asks again (the app default keeps an answer fresh for 30 s, which would hold the chip to its timeout).
     staleTime: 0,
   });
   // The moment this truck's series was last switched on; a new truck or a later re-enable starts a new wait.
@@ -45,7 +51,25 @@ export function useParkedSeries(vehicleID: string, enabled: boolean): { series: 
   }, [enabled, gate.at]);
   const fresh = q.dataUpdatedAt >= gate.at;
   const answered = fresh || q.errorUpdatedAt >= gate.at;
-  return { series: enabled && fresh && parkedDrawable(q.data) ? q.data : null, waiting: enabled && !answered && lateFor !== gate.at };
+  const moved = !!q.data && q.data.odometerKm > 0 && odometerKm > 0 && Math.abs(odometerKm - q.data.odometerKm) > MOVED_KM;
+  const saved = q.data && (fresh || !moved) ? q.data.series : null;
+  return {
+    series: enabled && parkedDrawable(saved) ? saved : null,
+    pending: enabled && !saved && !answered,
+    waiting: enabled && !answered && lateFor !== gate.at,
+    fresh,
+  };
+}
+
+// The graph's place while its first answer is on the way: the header, the plot and (on a phone) the three tiles, at their own heights.
+export function ParkedGraphPlaceholder() {
+  return (
+    <div data-testid="now-parked-pending" className="flex min-w-0 flex-col">
+      <GraphHead title="Battery while parked" change={null} />
+      <div className="h-[9.5rem] min-[900px]:h-auto min-[900px]:min-h-[18rem] min-[900px]:flex-1" />
+      <div className="mt-3 h-[4.5rem] min-[900px]:hidden" />
+    </div>
+  );
 }
 
 const ms = (iso: string) => Date.parse(iso);

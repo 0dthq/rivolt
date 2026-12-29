@@ -26,7 +26,7 @@ import NowHeroV2, { nowChip } from "./NowHeroV2";
 import { ChargePowerRow, ChargeSeriesProvider, NowChargeGraph } from "./NowChargeGraph";
 import { DriveGraph, DriveWayLine, legendNote, useDriveDestination, useDriveSeriesState } from "./DriveGraph";
 import { driveProgress, toGo } from "../lib/nowAnswer";
-import { ParkedGraph, ParkedRows, useParkedSeries } from "./ParkedGraph";
+import { ParkedGraph, ParkedGraphPlaceholder, ParkedRows, useParkedSeries } from "./ParkedGraph";
 import { openSleepSince, parkedSummary } from "../lib/parkedSeries";
 import NowSlot, { shownCharge, pickFix, slotShown, slotView, type SlotDrive } from "./NowSlot";
 import { useDesignPreview } from "../lib/config";
@@ -225,7 +225,7 @@ export default function NowCard({
   // wake-ups. Without a line to draw (parked a few minutes, no data, an older server) the card is as it was.
   const parkedKind = view != null && (view.kind === "parked" || view.kind === "plugged" || view.kind === "asleep" || (view.kind === "offline" && view.sleeping));
   const parkedKindOn = useDesignPreview("now_parked_graph") && parkedKind;
-  const { series: parkedSeries, waiting: parkedWaiting } = useParkedSeries(vehicleID, parkedKindOn);
+  const { series: parkedSeries, pending: parkedPending, waiting: parkedWaiting, fresh: parkedFresh } = useParkedSeries(vehicleID, parkedKindOn, state?.odometer_km);
   // Driving: the speed from the start of the drive to now, the battery as a second line, read from
   // the stored samples at the card's own pace. Too short a drive: no graph, and the card is as it was.
   const driveGraphOn = view?.kind === "driving";
@@ -254,7 +254,7 @@ export default function NowCard({
   // An asleep truck's chip says the same: its time is the start of the sleep the series shows (the card's own run restarts when the page opens
   // on an asleep truck), none while the series is out or when that sleep began before the window.
   const asleepOn = view?.kind === "asleep" && parkedKindOn;
-  const fromSeries = asleepOn && parkedSeries ? openSleepSince(parkedSeries) : undefined;
+  const fromSeries = asleepOn && parkedSeries && parkedFresh ? openSleepSince(parkedSeries) : undefined;
   const chipAsleepSince = asleepOn && parkedWaiting ? null : fromSeries === undefined ? tracker.asleepSinceMs : fromSeries;
 
   const kind = cardKind(view?.kind ?? "parked");
@@ -340,9 +340,9 @@ export default function NowCard({
   // The server's sample point (the demo), then the live state's fix; a sleeping truck may have none (a restart while asleep), so the server's last recorded position comes last.
   const fix = pickFix(server?.location, state.latitude, state.longitude, server?.last_fix);
   const showSlot = slotShown(view, fix);
-  // With the parked graph (or while its answer is awaited) the graph is the card's content: the map gives way to one line.
+  // With the parked graph (or while its first answer is awaited) the graph is the card's content: the map gives way to one line.
   const holdHeight = !holdOver ? cardHeight(vehicleID, true, kind, true) : null;
-  const parkedMapGone = parkedKindOn && (parkedSeries != null || parkedWaiting);
+  const parkedMapGone = parkedKindOn && (parkedSeries != null || parkedPending);
   // Charging: the figures as rows beside the graph, the truck picture and the chip that says power and finish time, as on the iPhone.
   const soft = showSlot && view.kind === "charging";
   const dq = driveQ.data ?? null;
@@ -366,7 +366,7 @@ export default function NowCard({
   const progress = driveFrame ? driveProgress(driveStartedMs, etaMs, nowMs) : null;
   const way = progress != null ? <DriveWayLine progress={progress} startedMs={driveStartedMs} toGo={toGo(etaMs, nowMs)} /> : null;
   const parkedPlace = parkedPlaceText(view, homeQ.data?.label, distanceUnit);
-  const answerFirst = soft || view.kind === "driving" ? showSlot : parkedSeries != null || (parkedKind && showSlot);
+  const answerFirst = soft || view.kind === "driving" ? showSlot : parkedSeries != null || parkedPending || (parkedKind && showSlot);
   const slotNode = (
     <NowSlot
       view={slotView(view)}
@@ -414,17 +414,17 @@ export default function NowCard({
         stateSlot={showSlot ? slotNode : null}
         chip={nowChip(chipView ?? view, chipAsleepSince, pill.text, { charger: chargerLabel(view.chargeFlavor, !!sessionQ.data?.is_rivian_charger), unit: distanceUnit })}
         holdHeight={holdHeight}
-        holdPending={(parkedKindOn && parkedWaiting) || (driveGraphOn && (drivePending || driveQ.isPending))}
+        holdPending={parkedPending || (driveGraphOn && (drivePending || driveQ.isPending))}
         soft={answerFirst}
         between={soft ? <ChargePowerRow powerKw={view.powerKw} /> : way}
         destination={driveDest}
         parkedChange={parkedSeries ? parkedSummary(parkedSeries, view.soc > 0 ? view.soc : null) : null}
         placeRow={parkedMapGone && !!parkedPlace && !!fix}
-        graph={soft ? <NowChargeGraph nowMs={nowMs} nowPct={view.soc} targetPct={view.limitPct} etaHours={view.etaHours} tempUnit={temperatureUnit} /> : parkedSeries ? <ParkedGraph series={parkedSeries} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} /> : driveFrame ? <DriveGraph series={driveSeries} startedMs={driveStartedMs} nowMs={nowMs} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} note={legendNote(state.gear, state.drive_mode)} startNamed={way != null} /> : null}
+        graph={soft ? <NowChargeGraph nowMs={nowMs} nowPct={view.soc} targetPct={view.limitPct} etaHours={view.etaHours} tempUnit={temperatureUnit} /> : parkedSeries ? <ParkedGraph series={parkedSeries} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} /> : parkedPending ? <ParkedGraphPlaceholder /> : driveFrame ? <DriveGraph series={driveSeries} startedMs={driveStartedMs} nowMs={nowMs} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} note={legendNote(state.gear, state.drive_mode)} startNamed={way != null} /> : null}
         parkedRows={parkedSeries ? <ParkedRows series={parkedSeries} unit={distanceUnit} /> : null}
         nowMs={nowMs}
         // The graph's figures say the time asleep today.
-        asleepTodayS={parkedSeries ? null : (server?.asleep_today_s ?? null)}
+        asleepTodayS={parkedSeries || parkedPending ? null : (server?.asleep_today_s ?? null)}
         pillTone={pill.tone}
         ambient={server?.ambient}
         cabin={cabin}

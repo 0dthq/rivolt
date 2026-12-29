@@ -351,3 +351,18 @@ for (const width of [320, 393, 1440]) {
     expect(right).toBeLessThanOrEqual(box.x + box.width + 1);
   });
 }
+
+test("back on Now with the next answer held: the graph is there at once, not the map or the old items @webkit", async ({ page }) => {
+  await open(page, "overnight");
+  await expect(page.getByTestId("now-parked-graph")).toBeVisible();
+  await page.getByRole("link", { name: "Truck", exact: true }).first().click();
+  await expect(page.getByTestId("now-parked-graph")).toHaveCount(0);
+  await page.route(/\/parked-series/, () => {});
+  await page.getByRole("link", { name: "Now", exact: true }).first().click();
+  await expect(page.getByTestId("now-pill")).toBeVisible();
+  // Past the chip's 3 s wait, when the old card came back with the map.
+  await page.waitForTimeout(3500);
+  await expect(page.getByTestId("now-parked-graph")).toBeVisible();
+  await expect(page.getByTestId("now-slot-map")).toHaveCount(0);
+  await expect(page.getByTestId("now-cond-asleep")).toHaveCount(0);
+});
