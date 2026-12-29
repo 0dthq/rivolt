@@ -19,7 +19,7 @@ import { orNoTruck } from "./noTruck";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
 import { askPlaceName, atHome } from "./places";
 import { assumedStart, usualHomeKw } from "./startCharge";
-import { DriveMode, changedTrip, incompletePlan, inputsToStore, type FormFields, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, writeLastTrip } from "./plannerHelpers";
+import { DriveMode, changedTrip, incompletePlan, inputsToStore, type FormFields, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, HOME_LABEL_RADIUS_M, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, writeLastTrip } from "./plannerHelpers";
 
 // Not a form's trip: see madeForRef.
 const PART = "part";
@@ -294,14 +294,8 @@ export function usePlanner() {
   // last-trip hydrator above already supplied an origin. If the
   // vehicle is parked at home, label the prefill as "Home" instead
   // of the generic "Current vehicle position".
-  // Emptied on purpose (Home picked as the destination): the truck's position doesn't fill it again.
-  const originEmptied = useRef(false);
-  const emptyOrigin = () => {
-    originEmptied.current = true;
-    setOrigin(null);
-  };
   useEffect(() => {
-    if (origin || originEmptied.current) return;
+    if (origin) return;
     if (!currentPosition) return;
     setOrigin(
       relabelIfHome(
@@ -856,8 +850,13 @@ export function usePlanner() {
     });
   };
 
+  // The same place at both ends is a round trip only with a stop between; Plan without one says so.
+  const sameEnds = !!origin && !!destination && haversineMeters(origin, destination) <= HOME_LABEL_RADIUS_M;
+  const [askedForStop, setAskedForStop] = useState(false);
+  if (askedForStop && !(sameEnds && extraStops.length === 0)) setAskedForStop(false);
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (sameEnds && extraStops.length === 0) return setAskedForStop(true);
     planForm().catch(() => undefined); // the failure shows from the mutation
   };
 
@@ -922,7 +921,6 @@ export function usePlanner() {
     favorites,
     favoritesMutation,
     saveAsFavorite,
-    emptyOrigin,
     homeUnset: homeQuery.data?.set === false,
     lastTripApplied,
     setLastTripApplied,
@@ -981,5 +979,6 @@ export function usePlanner() {
     startZone,
     zoneOf,
     resultKey,
+    needsStop: askedForStop,
   };
 }

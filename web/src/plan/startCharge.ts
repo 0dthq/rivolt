@@ -27,7 +27,7 @@ export function assumedStart(o: {
   const reach = Math.floor(o.live + (o.homeKw * o.hoursUntil * 100) / o.packKwh);
   if (reach >= o.limit) return { soc: o.limit, is: "limit", line: `Assumes you charge to ${o.limit}% before you leave.` };
   if (reach <= live) return asNow;
-  return { soc: reach, is: "", line: `Assumes you charge to ${reach}% before you leave: home charging gets no further by then.` };
+  return { soc: reach, is: "", line: `Assumes you charge to ${reach}% before you leave. Home charging won't get further by then.` };
 }
 
 /** The power the truck usually charges at at home: the middle one of its own home charges. Null with none. */
