@@ -12,7 +12,7 @@ import { usePlanner } from "../plan/usePlanner";
 import { NoTruckError } from "../plan/noTruck";
 import { NoTruckNotice } from "../plan/NoTruckNotice";
 import { haversineMeters, nextDay, nextLocalOccurrence, planErrorCopy, relabelIfHome, type Selection } from "../plan/plannerHelpers";
-import { departureMoment, sameClock, wallOf, zoneShort, type DepartureClock } from "../plan/zones";
+import { sameClock, wallOf, zoneShort, type DepartureClock } from "../plan/zones";
 import { PlannerNetworks } from "../plan/PlannerNetworks";
 import { RouteBar } from "../plan/RouteBarPanel";
 import { countNonDefaultOptions, formatResultSummaryParts, geocodePlace, useRouteBarCollapse, EDIT_EVENT } from "../plan/routeBar";
@@ -32,7 +32,7 @@ import { multiDayFirst, suggestedTripName, tripSubtitle, tripTag } from "../plan
 import { isAIOff, useAIConsent } from "../lib/aiConsent";
 import { SaveTripBar } from "../plan/SaveTripBar";
 import { SendToTruck } from "../plan/SendToTruck";
-import { dayPlaces, plannedTripOf, rememberPlanned, routesOfDays, tripStops, tripToSend, withBackupStop } from "../plan/sendTrip";
+import { dayPlaces, plannedEnds, plannedTripOf, rememberPlanned, routesOfDays, tripStops, tripToSend, withBackupStop } from "../plan/sendTrip";
 import { backupStart } from "../plan/replan";
 import { MultidayResult } from "../plan/MultidayResult";
 import { REPLAN_KEY, ReplanFromHere } from "../plan/ReplanFromHere";
@@ -60,7 +60,7 @@ import { notReached } from "../plan/corrected";
 const SearchNearContext = createContext<{ lat: number; lon: number } | null>(null);
 
 export default function TripPlanPage() {
-  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, noteReplan, activeTripId, saveTripMutation, deleteTripMutation, loadSavedTrip, fireAdvice, aiEnabled, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
+  const { routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, firstVehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, setMultidaySnapshot, replanBase, noteReplan, activeTripId, saveTripMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, onSubmit, hasResult, routeSummary, resultKey } = usePlanner();
   const [planTab, setPlanTab] = usePlanTab();
   // A free account for which all trip planning is Pro: the Planner tab says so in place of the form (Saved still lists and deletes its trips).
   const plannerGated = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 }).data?.planner_pro_only === true;
@@ -84,30 +84,55 @@ export default function TripPlanPage() {
     let idle = 0;
     let deadline = 0;
     let aim = 0;
-    let from = 0;
+    // How the page tells a person's scroll from its own, without a touch, wheel or key (a tap on the iPhone's clock and a dragged scrollbar send none):
+    // the page had arrived on the map and leaves it while the map has not moved, or it goes away from its aim and from the map three scroll events
+    // in a row. One step back is not enough: when the page above the map grows, the browser moves the scroll along and the smooth scroll then goes
+    // on from its own, lower place. A page at rest short of its aim is no sign either: on a busy phone the smooth scroll stalls and goes on later.
+    let arrived: number | null = null;
+    let lastY = 0;
+    let lastTop = 0;
+    let away = 0;
     let ro: ResizeObserver | null = null;
-    const reaim = () => {
+    const onMap = (top: number) => Math.abs(window.scrollY - top) <= 2;
+    const settle = () => {
       window.clearTimeout(idle);
       idle = window.setTimeout(() => {
-        const y = window.scrollY;
-        // Outside the way from where the scroll started to its aim: the page was scrolled elsewhere; leave it be.
-        if (y < Math.min(from, aim) - 2 || y > Math.max(from, aim) + 2) return stop();
         const top = target();
-        if (top === null) return;
-        // Still on the way (the smooth scroll stalled 150 ms on a busy phone, or was cut short), or the map moved.
-        if (Math.abs(y - aim) <= 2 && Math.abs(top - aim) <= 1) return;
-        from = aim = top;
+        if (top === null || (onMap(aim) && Math.abs(top - aim) <= 1)) return;
+        // The person may have left right now: the page has moved, and its scroll event is still to come.
+        if (top === arrived && !onMap(top)) return stop();
+        aim = top;
         window.scrollTo({ top, behavior: "auto" });
       }, 150);
+    };
+    const onScroll = () => {
+      const y = window.scrollY;
+      const top = target();
+      if (top !== null) {
+        const off = Math.abs(y - top);
+        if (top === arrived && !onMap(top)) return stop();
+        if (onMap(top) && onMap(aim)) arrived = top;
+        away = top === lastTop && off > Math.abs(lastY - top) && Math.abs(y - aim) > Math.abs(lastY - aim) ? away + 1 : 0;
+        if (away === 3) return stop();
+        lastTop = top;
+      }
+      lastY = y;
+      settle();
+    };
+    // The window changed its height (the iPhone's toolbar folds). The browser may move the scroll with it: off the map, the page has to arrive again.
+    const onSize = () => {
+      const top = target();
+      arrived = top !== null && onMap(top) && onMap(aim) ? top : null;
+      settle();
     };
     const stop = () => {
       window.clearTimeout(idle);
       window.clearTimeout(deadline);
       ro?.disconnect();
-      window.removeEventListener("scroll", reaim);
+      window.removeEventListener("scroll", onScroll);
       for (const t of inputs) window.removeEventListener(t, stop);
     };
-    // A touch, wheel or key is the person taking over.
+    // A touch, wheel or key is the person taking over; so is a scroll away from the map (above).
     const inputs = ["touchstart", "wheel", "keydown"] as const;
     const r1 = requestAnimationFrame(() => {
       r2 = requestAnimationFrame(() => {
@@ -115,13 +140,14 @@ export default function TripPlanPage() {
         if (!el) return;
         if (wide && el.getBoundingClientRect().top < window.innerHeight * 0.7) return;
         const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        from = window.scrollY;
         aim = target() ?? 0;
+        lastY = window.scrollY;
+        lastTop = aim;
         window.scrollTo({ top: aim, behavior: reduce ? "auto" : "smooth" });
-        window.addEventListener("scroll", reaim, { passive: true });
+        window.addEventListener("scroll", onScroll, { passive: true });
         for (const t of inputs) window.addEventListener(t, stop, { passive: true });
         if (typeof ResizeObserver !== "undefined") {
-          ro = new ResizeObserver(reaim);
+          ro = new ResizeObserver(onSize);
           ro.observe(document.body);
         }
         deadline = window.setTimeout(stop, 3000);
@@ -509,6 +535,7 @@ export default function TripPlanPage() {
     const trip = tripToSend(backup && night ? withBackupStop(stops, night, { lat: backup.lat, lon: backup.lon, label: backup.name }) : stops, planned);
     return <SendToTruck key={JSON.stringify(trip)} vehicleID={firstVehicle.rivian_vehicle_id} vehicleName={firstVehicle.display_name || firstVehicle.model || "your truck"} trip={trip} planning={planning || replanning} />;
   };
+  const daysEnds = plannedEnds(multiday?.days[0]?.plan.Routes?.[0], { origin, destination });
   const shownPlan = loadedSnapshot?.plan ?? planMutation.data;
   const sendTripEl = !multiday ? sendEl(shownPlan?.Routes?.[0], shownPlan?.simulated) : null;
   // plan_v2: Save trip sits directly under the itinerary, inside the route card (and a phone's sheet); a multi-day plan has no single card, so it keeps it last.
@@ -546,8 +573,8 @@ export default function TripPlanPage() {
           )}
           <MultidayResult
             response={multiday}
-            originLabel={origin?.label ?? ""}
-            destLabel={destination?.label ?? ""}
+            originLabel={daysEnds.origin?.label ?? ""}
+            destLabel={daysEnds.destination?.label ?? ""}
             departureAt={leaves?.at}
             onAddOvernight={pickOvernightNow}
             stays={Object.fromEntries(extraStops.filter((_, i) => overnightFlags[i]).map((st) => [st.label, { hookup: optsFor(st).hookup, kw: optsFor(st).l2Kw, campground: optsFor(st).campground }]))}
@@ -566,6 +593,8 @@ export default function TripPlanPage() {
         const displayPlan = loadedSnapshot?.plan ?? planMutation.data;
         const displayAdvice = loadedSnapshot?.advice ?? adviceMutation.data;
         if (!displayPlan) return null;
+        const ends = plannedEnds(displayPlan.Routes?.[0], { origin, destination });
+        const leavesPlanned = departureOf(displayPlan);
         // The plan + advice shapes have evolved over releases; a
         // snapshot saved against an older schema can throw during
         // render. resetKey on activeTripId clears the boundary when
@@ -613,10 +642,10 @@ export default function TripPlanPage() {
             )}
             <TripPlanResult
               plan={displayPlan}
-              originLabel={origin?.label ?? ""}
-              destLabel={destination?.label ?? ""}
-              originPlace={origin?.place}
-              destPlace={destination?.place}
+              originLabel={ends.origin?.label ?? ""}
+              destLabel={ends.destination?.label ?? ""}
+              originPlace={ends.origin?.place}
+              destPlace={ends.destination?.place}
               advice={displayAdvice}
               adviceLoading={adviceMutation.isPending}
               onAnalyze={() => fireAdvice(displayPlan)}
@@ -775,13 +804,8 @@ export default function TripPlanPage() {
               onAddOvernight={pickOvernightNow}
               needsAdapter={needsAdapter}
               hasAdapter={hasAdapter}
-              // A From picked since then on another clock does not move the plan on screen: it leaves when it was planned to.
-              departureAt={
-                displayPlan.depart_at && displayPlan.start_tz && startZone && startZone !== displayPlan.start_tz
-                  ? displayPlan.depart_at
-                  : departureMoment(departureAt, departureClock, displayPlan.start_tz ?? startZone)
-              }
-              departZone={departureClock === "start" ? startZone : undefined}
+              departureAt={leavesPlanned.at}
+              departZone={departureClock === "start" ? leavesPlanned.zone : undefined}
               adviceLast={v2}
               afterItinerary={saveInCard ? <>{saveBarEl}{sendTripEl}</> : undefined}
             />

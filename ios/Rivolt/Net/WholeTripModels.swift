@@ -97,6 +97,12 @@ struct WholeTrip: Decodable, Equatable {
         let worked: Worked?
     }
 
+    /// What only a trip the person put together says about itself (design key own_trips): how many of its activities are no longer in the history.
+    struct Own: Decodable, Equatable {
+        let missingDrives: Int
+        let missingCharges: Int
+    }
+
     let currency: String
     var trip: RoadTrip
     let inProgress: Bool
@@ -107,8 +113,12 @@ struct WholeTrip: Decodable, Equatable {
     let days: [Day]
     let insights: [Insight]
     let trouble: [Trouble]
+    /// Absent on a trip Rivolt found.
+    let own: Own?
+    /// The person's own trip that is listed instead of this one.
+    let replacedBy: OwnTripRef?
 
-    private enum CodingKeys: String, CodingKey { case currency, trip, inProgress, chargingMin, fastMin, directions, days, insights, trouble }
+    private enum CodingKeys: String, CodingKey { case currency, trip, inProgress, chargingMin, fastMin, directions, days, insights, trouble, own, replacedBy }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -122,6 +132,8 @@ struct WholeTrip: Decodable, Equatable {
         // A server from before rivolt#3009 answers null when there is nothing to say; the trip opens all the same.
         insights = try c.decodeIfPresent([Insight].self, forKey: .insights) ?? []
         trouble = try c.decodeIfPresent([Trouble].self, forKey: .trouble) ?? []
+        own = try c.decodeIfPresent(Own.self, forKey: .own)
+        replacedBy = try c.decodeIfPresent(OwnTripRef.self, forKey: .replacedBy)
     }
 }
 

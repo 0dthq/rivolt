@@ -148,6 +148,11 @@ func iosFixtureTargets() map[string]any {
 		"whole_trip.json":          &wholeTripResponse{},
 		"whole_trip_card.json":     &tripCard{},
 		"whole_trip_activity.json": &activityResponse{},
+		// Own road trips (design key own_trips): what can be picked, and a trip with everything only an own trip or a replaced one says (never both at once).
+		"trip_activities.json": &struct {
+			Activities []pickable `json:"activities"`
+		}{},
+		"whole_trip_own.json": &wholeTripResponse{},
 		// The demo's live answer, trimmed: microsecond timestamps, a null trailer, an AC charge with no network (the shapes the app's decoder met).
 		"activity_live_shape.json": &activityResponse{},
 		// The iPhone round-trip detail: a merged row with legs[] (parked_min_after is a float on the wire) and each leg's drive.
