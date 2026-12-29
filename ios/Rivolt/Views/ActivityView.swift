@@ -20,6 +20,11 @@ struct ActivityView: View {
     /// List every launch (not kept): the accessible view first, and no map read on a slow connection unless asked.
     @State private var mode = ActivityMode.list
     @State private var picked: ActivityItem?
+    @State private var makingTrip = false
+    /// The road trip whose page is open.
+    @State private var openTrip: String?
+    /// The trip just made, until the screen that made it has closed; then it opens.
+    @State private var madeTrip: String?
     private let calendar = Calendar.current
 
     private var vehicleID: String? {
@@ -58,6 +63,13 @@ struct ActivityView: View {
             }
             // A tap on the map opens the drive or charge, as a row does.
             .navigationDestination(item: $picked) { ActivityDetailView(item: $0, calendar: calendar) }
+            .navigationDestination(item: $openTrip) { WholeTripView(id: $0, vehicles: vehicles, calendar: calendar, onChanged: roadTripsChanged) }
+            .sheet(isPresented: $makingTrip, onDismiss: { if let made = madeTrip { (openTrip, madeTrip) = (made, nil) } }) {
+                if let vehicleID {
+                    TripPickerView(trip: nil, vehicleID: vehicleID, earliest: state.historyStart, calendar: calendar) { madeTrip = $0; roadTripsChanged() }
+                        .followsAppearance()
+                }
+            }
             .task(id: "\(vehicleID ?? "")|\(month.key)") {
                 // Paging through months quickly reads only the one the person stops on: each read spends the server's per-minute allowance.
                 if monthLoadedOnce {
@@ -130,7 +142,8 @@ struct ActivityView: View {
                 controls
                 // Trips are neither drives nor charges: only under All, as on the web.
                 if showsRoadTrips, filter == .all, let trips = roadTrips.list {
-                    RoadTripsSection(list: trips, cut: roadTrips.cut, vehicles: vehicles, calendar: calendar) { Task { await loadRoadTrips(force: true) } }
+                    RoadTripsSection(list: trips, cut: roadTrips.cut, calendar: calendar, onOpen: { openTrip = $0 },
+                                     onNew: state.ownTripsOn ? { makingTrip = true } : nil)
                 }
                 status
                 ForEach(days) { day in
@@ -236,6 +249,8 @@ struct ActivityView: View {
     }
 
     private var showsRoadTrips: Bool { state.designPreview.contains("whole_trip") }
+
+    private func roadTripsChanged() { Task { await loadRoadTrips(force: true) } }
 
     private func loadRoadTrips(force: Bool = false) async {
         guard showsRoadTrips else { return }
