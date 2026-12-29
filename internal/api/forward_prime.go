@@ -42,15 +42,17 @@ func ServeVehiclesPrime(ctx context.Context, lc rivian.Account, d *sql.DB, uid u
 type primeForward struct {
 	fw      StateForwarder
 	groupOf func(ctx context.Context, uid string) (group string, ok bool, err error)
-	every   time.Duration // between asks for a group with no owner yet; zero: primeOwnerEvery
+	// between asks for a group with no owner yet, and the time no further ask starts after; zero: primeOwnerEvery, primeOwnerWait
+	every, wait time.Duration
 }
 
 // A first connect's group has no lease until the lead pass (every 5 s) sees the stored session, and a pod that serves nothing locally answers
-// `no_local` at once. Ask again until an owner is there: nothing was sent and no Rivian call made. The interval outlasts the lease view's 2 s
-// cache, and the asks together (about 9 s) outlast a pass, inside the sign-in's route deadline.
+// `no_local` at once. Ask again until an owner is there: no Rivian call was made. The interval outlasts the lease view's 2 s cache and the wait
+// outlasts a pass. `no_local` also covers Redis down or a draining owner, where one ask itself takes seconds, so the bound is on time, not on
+// the number of asks: the last ask may start at primeOwnerWait and still has to fit the sign-in's route deadline.
 const (
-	primeOwnerAsks  = 5
 	primeOwnerEvery = 2200 * time.Millisecond
+	primeOwnerWait  = 9 * time.Second
 )
 
 // prime reports handled=false when this pod should look the user up itself, as before: nothing is forwarded (no forwarder, group not known
@@ -71,20 +73,23 @@ func (p *primeForward) prime(ctx context.Context, uid uuid.UUID, local func(cont
 	// and only for the first two.
 	var called bool
 	var permitCtx context.Context
-	every := p.every
+	every, wait := p.every, p.wait
 	if every <= 0 {
 		every = primeOwnerEvery
+	}
+	if wait <= 0 {
+		wait = primeOwnerWait
 	}
 	var res forward.Result
 	var outcome string
 	var derr error
-	for ask := 1; ; ask++ {
+	for start := time.Now(); ; {
 		res, outcome, derr = p.fw.Do(ctx, forward.Call{Kind: forward.KindVehiclesPrime, User: uid.String(), Group: group, Args: forward.VehiclesPrimeArgs{}},
 			func(c context.Context) (forward.Result, error) {
 				called, permitCtx = true, c
 				return forward.Result{Status: http.StatusServiceUnavailable, Class: forward.ClassUnavailable}, nil
 			})
-		if outcome != "no_local" || ask >= primeOwnerAsks {
+		if outcome != "no_local" || time.Since(start)+every > wait {
 			break
 		}
 		select {
