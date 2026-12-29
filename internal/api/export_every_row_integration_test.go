@@ -57,6 +57,11 @@ func TestBackupAndExportHoldEveryStoredRow(t *testing.T) {
 	exec(`INSERT INTO own_trip_items (user_id, vehicle_id, kind, activity_id, trip_id, started_at, ended_at) VALUES
 		($1,'rv-a','drive','d-sub-a','7b0c1a52-0000-4000-8000-000000000001',$2::timestamptz,$2::timestamptz + interval '20 seconds'),
 		($1,'rv-a','charge','c-sub','7b0c1a52-0000-4000-8000-000000000001',$2::timestamptz + interval '30 hours',$2::timestamptz + interval '31 hours')`, src, base)
+	// A named charger with one charge linked and another asked not to be asked about.
+	exec(`INSERT INTO own_chargers (user_id, id, name, network, lat, lon, max_power_kw) VALUES ($1,'7b0c1a52-0000-4000-8000-0000000000aa','Springfield Motors','EVgo',33,-100,90)`, src)
+	exec(`UPDATE charges SET own_charger_id = '7b0c1a52-0000-4000-8000-0000000000aa', own_charger_filled = TRUE, own_charger_set_network = TRUE WHERE user_id = $1 AND external_id = 'c-sub'`, src)
+	exec(`INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, energy_added_kwh, source, own_charger_skip) VALUES
+		($1,$2,'c-skip',$3::timestamptz,$3::timestamptz + interval '20 minutes',20,'live',TRUE)`, src, vid, base.Add(40*time.Hour))
 	exec(`INSERT INTO drive_recaps (user_id, drive_id, model, recap) VALUES ($1,'d-1','m','a recap'), ($1,'d-2','m','another')`, src)
 	exec(`INSERT INTO drive_efficiency (user_id, drive_id, model, analysis_text, result_json) VALUES ($1,'d-1','m','text','{"a":1}')`, src)
 	exec(`INSERT INTO milestones (user_id, vehicle_id, key, status, detail, dismissed_at) VALUES ($1,$2,'miles:1000','achieved','{"x":1}',now()), ($1,$2,'miles:5000','backfilled','{}',NULL)`, src, vid)
@@ -73,7 +78,7 @@ func TestBackupAndExportHoldEveryStoredRow(t *testing.T) {
 		return n
 	}
 	want := map[string]int{"drives": count(src, "drives"), "charges": count(src, "charges"), "samples": count(src, "vehicle_state")}
-	if want["drives"] != 6 || want["charges"] != 3 || want["samples"] != 40 {
+	if want["drives"] != 6 || want["charges"] != 4 || want["samples"] != 40 {
 		t.Fatalf("seed = %v", want)
 	}
 	extraTables := map[string]string{"saved_trips": "saved_trips", "trip_names": "trip_names", "own_trips": "own_trips", "drive_recaps": "drive_recaps", "drive_analyses": "drive_efficiency", "milestones": "milestones"}
@@ -192,6 +197,14 @@ func TestBackupAndExportHoldEveryStoredRow(t *testing.T) {
 				t.Errorf("after restore %d: %s has %d rows, want %d", i, table, got, n)
 			}
 		}
+		var links string
+		if err := pool.QueryRowContext(ctx, `SELECT COALESCE(string_agg(c.external_id || ':' || c.own_charger_filled || c.own_charger_set_network || c.own_charger_skip || ':' || COALESCE(o.name,''), ' ' ORDER BY c.external_id), '')
+			FROM charges c LEFT JOIN own_chargers o ON o.user_id = c.user_id AND o.id = c.own_charger_id WHERE c.user_id = $1 AND (c.own_charger_id IS NOT NULL OR c.own_charger_skip)`, dst).Scan(&links); err != nil {
+			t.Fatal(err)
+		}
+		if links != "c-skip:falsefalsetrue: c-sub:truetruefalse:Springfield Motors" || count(dst, "own_chargers") != 1 {
+			t.Errorf("after restore %d: links = %q", i, links)
+		}
 		for key, table := range extraTables {
 			if got := count(dst, table); got != wantExtra[key] {
 				t.Errorf("after restore %d: %s has %d rows, want %d", i, table, got, wantExtra[key])
@@ -221,4 +234,35 @@ func TestBackupAndExportHoldEveryStoredRow(t *testing.T) {
 	if got, items := count(dst, "own_trips"), count(dst, "own_trip_items"); got != 1 || items != 2 {
 		t.Errorf("after bad own trips: %d trips with %d activities, want 1 with 2", got, items)
 	}
+	// Named chargers from a hand-made or old file: no row ends the restore, a charger that is still there keeps its name and network, and
+	// a network the person confirmed since stays theirs.
+	exec(`UPDATE charges SET network = 'Own Choice', network_state = 'confirmed', own_charger_id = NULL, own_charger_set_network = FALSE WHERE user_id = $1 AND external_id = 'c-sub'`, dst)
+	exec(`UPDATE own_chargers SET name = 'Renamed', network = 'Volta' WHERE user_id = $1`, dst)
+	const id = "7b0c1a52-0000-4000-8000-0000000000aa"
+	bad = `{"drives":[],"own_chargers":[
+		{"id":"urn:uuid:` + id + `","name":"Old","network":"EVgo","lat":33,"lon":-100,"created_at":"2026-03-10T00:00:00Z","links":[{"charge_id":"c-sub","set_network":true},{"charge_id":"a\u0000b"}]},
+		{"id":"nope","name":"x","lat":33,"lon":-100,"created_at":"2026-03-10T00:00:00Z","links":[]}],
+		"own_charger_skips":["a\u0000b","c-sub"]}`
+	restoreBad := func(what string) {
+		t.Helper()
+		exec(`UPDATE users SET last_restore_at = NULL WHERE id = $1`, dst)
+		rec = httptest.NewRecorder()
+		handleDataRestore(deps)(rec, httptest.NewRequest("POST", "/api/data/restore", strings.NewReader(bad)).WithContext(auth.WithUser(ctx, dst)))
+		if ev, st, _ := final(t, rec); ev != "done" {
+			t.Fatalf("restore of %s ended %q (status %d): %s", what, ev, st, strings.TrimSpace(rec.Body.String()))
+		}
+	}
+	restoreBad("bad chargers")
+	var got string
+	if err := pool.QueryRowContext(ctx, `SELECT o.name || '/' || o.network || '/' || c.network || '/' || c.own_charger_set_network || c.own_charger_skip
+		FROM charges c JOIN own_chargers o ON o.user_id = c.user_id AND o.id = c.own_charger_id WHERE c.user_id = $1 AND c.external_id = 'c-sub'`, dst).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != "Renamed/Volta/Own Choice/falsefalse" {
+		t.Errorf("after bad chargers: %q", got)
+	}
+	// One too many: left out, and the restore goes on.
+	exec(`INSERT INTO own_chargers (user_id, name, lat, lon) SELECT $1, 'n' || g, 33, -100 FROM generate_series(1, 600) g`, dst)
+	bad = `{"drives":[],"own_chargers":[{"id":"7b0c1a52-0000-4000-8000-0000000000bb","name":"Extra","lat":33,"lon":-100,"created_at":"2026-03-10T00:00:00Z","links":[]}]}`
+	restoreBad("too many chargers")
 }

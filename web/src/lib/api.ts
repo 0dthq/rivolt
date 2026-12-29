@@ -581,7 +581,7 @@ export type Charge = {
   charger_name?: string;
   charger_id?: string;
   charger_ask?: boolean;
-  charger_offer?: "billed" | "network";
+  charger_offer?: "billed" | "network" | "failed";
   charger_listed?: string;
   // "Don't ask" was tapped on this charge; the page still offers to name it.
   charger_skipped?: boolean;
@@ -1912,7 +1912,7 @@ export const backend = {
     api.patch<void>(`/api/charges/${encodeURIComponent(id)}/pricing`, body),
   // Chargers the person named (design key named_chargers).
   chargerChoices: (chargeId: string) =>
-    api.get<{ choices: ChargerChoice[]; earlier: number }>(`/api/charges/${encodeURIComponent(chargeId)}/charger`),
+    api.get<{ choices: ChargerChoice[]; guesses?: string[]; likely?: boolean; earlier: number }>(`/api/charges/${encodeURIComponent(chargeId)}/charger`),
   nameCharger: (chargeId: string, body: { own_id?: string; name?: string; network?: string; fill_earlier?: boolean }) =>
     api.put<{ charger_id: string; filled: number }>(`/api/charges/${encodeURIComponent(chargeId)}/charger`, body),
   skipChargerQuestion: (chargeId: string) => api.post<void>(`/api/charges/${encodeURIComponent(chargeId)}/charger/skip`, {}),
