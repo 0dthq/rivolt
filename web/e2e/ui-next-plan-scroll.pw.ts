@@ -42,7 +42,7 @@ for (const theme of ["dark", "light"] as const) {
 
 // When a plan arrives the page is put at the map at once. For a second it goes along with what changes above the map, as long as nobody has moved it.
 type W = { shown?: number; scrolls: { at: number; top: number }[] };
-async function openPlanner(browser: Browser) {
+async function openPlanner(browser: Browser, ownFrames = false) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark", reducedMotion: "no-preference" });
   const page = await ctx.newPage();
   // Notes when the map has its plan, and every scroll the page itself asks for.
@@ -58,7 +58,10 @@ async function openPlanner(browser: Browser) {
       window.dispatchEvent(new Event("plan-shown"));
     }).observe(document, { childList: true, subtree: true, attributes: true });
   });
+  // The suite's fixed clock replaces requestAnimationFrame; ownFrames puts the browser's back (Chromium runs these scripts in the order they are added).
+  if (ownFrames) await page.addInitScript(() => { (window as unknown as { raf: unknown }).raf = window.requestAnimationFrame.bind(window); });
   await stubApi(page, { demo: true, signedIn: false });
+  if (ownFrames) await page.addInitScript(() => { window.requestAnimationFrame = (window as unknown as { raf: typeof window.requestAnimationFrame }).raf; });
   await page.goto("/demo/trips/plan");
   await expect(page.locator("main h1")).toBeVisible();
   const plan = async () => {
@@ -81,6 +84,25 @@ for (const [what, height] of [["grows", "160px"], ["shrinks", "0px"]] as const) 
   await page.waitForTimeout(500);
   expect(await gap()).toBeGreaterThanOrEqual(6);
   expect(await gap()).toBeLessThanOrEqual(10);
+  await ctx.close();
+});
+
+// A slow phone: one frame of 150 ms right after the plan, and the page grows two frames later. A page that scrolls once, to where the map was, ends short.
+for (const frames of ["the suite's clock", "the browser's own frames"]) test(`phone: the page above the map grows after one long frame, and the map still ends under the top bar · ${frames}`, async ({ browser }) => {
+  const { ctx, page, plan } = await openPlanner(browser, frames === "the browser's own frames");
+  await page.evaluate(() => {
+    const h = document.querySelector("main h1") as HTMLElement;
+    h.style.height = "60px";
+    window.addEventListener("plan-shown", () => { requestAnimationFrame(() => {
+      for (const from = performance.now(); performance.now() - from < 150;);
+      requestAnimationFrame(() => requestAnimationFrame(() => { h.style.height = "160px"; }));
+    }); });
+  });
+  await plan();
+  await page.waitForTimeout(2000);
+  const gap = await page.evaluate(() => Math.round(document.querySelector("[data-plan-area='map']")!.getBoundingClientRect().top - document.querySelector("header.sticky")!.getBoundingClientRect().bottom));
+  expect(gap).toBeGreaterThanOrEqual(6);
+  expect(gap).toBeLessThanOrEqual(10);
   await ctx.close();
 });
 
