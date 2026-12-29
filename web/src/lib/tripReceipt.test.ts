@@ -95,6 +95,10 @@ describe("buildReceiptModel", () => {
     expect(buildReceiptModel(R, { ...o, cost }).cost).toBeNull();
     expect(buildReceiptModel(R, { ...o, parts: { ...PLACES, cost: true }, cost }).cost?.label).toMatch(/estimate/);
   });
+  it("says the cost is only part of it when a stop has no price", () => {
+    const cost = { currency: "USD", dcfc_spend_low: 10, dcfc_spend_high: 14, estimate_basis: "observed", priced_stops: 1, unpriced_stops: 1 } as never;
+    expect(buildReceiptModel(R, { ...o, parts: { ...PLACES, cost: true }, cost }).cost?.value).toBe("$10–$14 or more");
+  });
   it("states the zone of the leave time and of the arrival, so a trip across zones reconciles", () => {
     const m = buildReceiptModel(R, o);
     // Leave 15:00Z in Chicago (CST, UTC-6) and arrive 21:00Z in Los Angeles (PST, UTC-8): 9:00 AM CST + 6 h = 3:00 PM CST = 1:00 PM PST.
