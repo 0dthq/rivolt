@@ -18,7 +18,7 @@ import type { ReplanAnswer } from "./ReplanFromHere";
 import { chargingStopCount, stopsBucket } from "./waypoints";
 import { orNoTruck } from "./noTruck";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
-import { DriveMode, changedTrip, incompletePlan, inputsToStore, type FormFields, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, writeLastTrip } from "./plannerHelpers";
+import { DriveMode, changedTrip, failedOver, incompletePlan, inputsToStore, type FormFields, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, writeLastTrip } from "./plannerHelpers";
 
 // Not a form's trip: see madeForRef.
 const PART = "part";
@@ -355,6 +355,8 @@ export function usePlanner() {
   const [liveDays, setLiveDays] = useState<TripPlanMultidayResponse | null>(null);
   // Counts what was asked for or opened last: an answer to anything before that is not shown.
   const askedRef = useRef(0);
+  // What is on screen now, for an answer that comes in later.
+  const onScreenRef = useRef<TripPlan | TripPlanMultidayResponse | null>(null);
   const showAnswer = (asked: number, target: string, answer: { plan: TripPlan } | { days: TripPlanMultidayResponse }) => {
     if (asked !== askedRef.current) return;
     plannedTargetRef.current = target;
@@ -438,6 +440,8 @@ export function usePlanner() {
           { latitude: destination.lat, longitude: destination.lon, waypoint_type: "OTHER" },
         ],
       }))).then((r) => {
+        const failed = failedOver(r, 1, onScreenRef.current);
+        if (failed) throw failed;
         rememberPlanned([r.Routes?.[0]], from);
         // One day's plan is no plan of a trip with nights.
         madeForRef.current.set(r, hasOvernightStops || incompletePlan(r, 1) ? PART : formTrip);
@@ -523,6 +527,8 @@ export function usePlanner() {
       plannedDepartureRef.current = { lat: origin.lat, lon: origin.lon, at: departureAt };
       const from: PlannedTrip = { places: [origin, ...extraStops, destination], target: targetSoc, avoidAdapter: !hasAdapter, prefs: routePrefsWire(routePrefs) };
       return retryOnceAfterReconnect(() => orNoTruck(qc, () => backend.planTripMultiday({ ...req, ...(leaves?.local ? { start_local: leaves.local } : {}) }))).then((r) => {
+        const failed = failedOver(r, tripDays, onScreenRef.current);
+        if (failed) throw failed;
         // What a save or a re-plan starts from is the moment the server read.
         const asked = { ...req, start_at: r.days[0]?.depart_at || req.start_at };
         requestsRef.current.set(r, asked);
@@ -867,6 +873,7 @@ export function usePlanner() {
   // (so Tab and screen readers reach it first), then Plan vs actual and saved trips.
   const multiday = liveDays ?? multidaySnapshot?.response;
   const shownPlan = loadedSnapshot?.plan ?? livePlan;
+  onScreenRef.current = shownPlan ?? multiday ?? null;
   // When the days on screen leave, and how their nights charge: their own, too.
   const daysWith = multiday && {
     at: departureMoment(madeWith(multiday).at, madeWith(multiday).clock, multiday.days[0]?.start_tz ?? zoneOf(plannedEnds(multiday.days[0]?.plan.Routes?.[0], { origin, destination }).origin)),

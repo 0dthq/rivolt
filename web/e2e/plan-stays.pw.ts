@@ -40,7 +40,7 @@ async function open(page: Page, days: 1 | 3, made: "just made" | "opened from Sa
   await page.clock.setFixedTime(new Date(NOW));
   await stubApi(page, { designPreview: ["plan_v2"] });
   // answer: what the planner does next; let(): ends the wait.
-  const net = { answer: "plan" as "plan" | "fail" | "wait", let: () => {}, asked: 0, sent: [] as { stops: { name: string; lat: number }[] }[] };
+  const net = { answer: "plan" as "plan" | "fail" | "part" | "wait", let: () => {}, asked: 0, sent: [] as { stops: { name: string; lat: number }[] }[] };
   const nights = days === 3 ? [B, C] : [];
   const old = days === 1 ? planFor(at(A), at(D)) : { kind: "multiday", request: { start_at: LEAVES, tz: "America/Chicago", origin: A, days: [{ end: B, overnight: {} }, { end: C, overnight: {} }, { end: D }] }, ...daysFor([A, B, C, D]) };
   const inputs = { origin: A, destination: D, extra_stops: nights, overnight_flags: nights.map(() => true), departure_at: "2026-11-18T09:00", departure_local: "2026-11-18T08:00", departure_tz: "America/Denver" };
@@ -58,6 +58,8 @@ async function open(page: Page, days: 1 | 3, made: "just made" | "opened from Sa
     if (net.answer === "wait") await new Promise<void>((ok) => (net.let = ok));
     if (net.answer === "fail") return r.fulfill({ status: 502, json: { error: "x" } });
     const q = r.request().postDataJSON() as { waypoints?: Stop[]; origin: Pt; days: { end: Pt }[] };
+    // Answered with 200, but a day of it, or all of it, could not be planned.
+    if (net.answer === "part") return r.fulfill({ json: q.waypoints ? { ...DEMO_PLAN, Routes: [] } : { ...daysFor([q.origin, q.days[0].end]), failed_day: 2, error: "day 2 could not be planned", error_reason: "No charger in range." } });
     return r.fulfill({ json: q.waypoints ? planFor(q.waypoints[0], q.waypoints[q.waypoints.length - 1]) : daysFor([q.origin, ...q.days.map((d) => d.end)]) });
   });
   await page.goto("/trips/plan");
@@ -122,6 +124,12 @@ for (const days of [1, 3] as const) for (const made of ["just made", "opened fro
     await expect.poll(() => net.sent.length).toBe(1);
     expect(net.sent[0].stops[0]).toMatchObject({ name: "Alphaville", lat: A.lat });
     expect(net.sent[0].stops.at(-1)).toMatchObject(days === 1 ? { name: "Deltaport", lat: D.lat } : { name: "Bravotown", lat: B.lat });
+
+    net.answer = "part";
+    await go(page).click();
+    await expect(reason(page)).toContainText(days === 1 ? "Rivian's planner didn't return a route." : "Day 2 couldn't be planned: No charger in range.");
+    await whole();
+    await inView(page, "[data-plan-submit-error]");
 
     net.answer = "wait";
     await go(page).click();

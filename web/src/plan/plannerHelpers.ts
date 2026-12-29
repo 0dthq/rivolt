@@ -235,6 +235,7 @@ export function planErrorCopy(err: unknown): { title: string; detail: string } {
   if (isReconnecting(err)) {
     return { title: "Reconnecting to Rivian.", detail: "Nothing is wrong with your trip. Try again in a moment." };
   }
+  if (err instanceof IncompletePlanError) return { title: err.message, detail: "" };
   if (err instanceof ApiError) {
     // The truck has not reported lately: the server's own sentence says what to do.
     if (err.status === 409 && (err.body as { class?: string } | null)?.class === "no_position") {
@@ -315,6 +316,16 @@ export function incompletePlan(made: TripPlan | TripPlanMultidayResponse, days: 
   return new IncompletePlanError(`Day ${made.failed_day ?? made.days.length + 1} couldn't be planned: ${why.replace(/\.$/, "")}.`);
 }
 
+const endsShort = (made: TripPlan | TripPlanMultidayResponse): boolean => "days" in made && made.days[made.days.length - 1]?.destination_reached === false;
+const isPlan = (made: TripPlan | TripPlanMultidayResponse): boolean =>
+  "days" in made ? made.days.length > 0 && ((made.failed_day ?? 0) <= made.days.length || endsShort(made)) : !!made.Routes?.length;
+
+/** Why this answer must not take the place of what is on screen: planning failed, on a day or altogether, and a plan is there. Null when it may. A
+ *  day the truck doesn't get through is no failure: that is the plan, and the page says where it ends. */
+export function failedOver(made: TripPlan | TripPlanMultidayResponse, days: number, onScreen: TripPlan | TripPlanMultidayResponse | null | undefined): IncompletePlanError | null {
+  return onScreen && isPlan(onScreen) && !endsShort(made) ? incompletePlan(made, days) : null;
+}
+
 /** A save whose trip could not be planned: nothing was saved. `cause` is why the planning failed, `trip` the name it was to be saved under. */
 export class NotPlannedError extends Error {
   constructor(
@@ -347,6 +358,6 @@ export function saveErrorText(err: unknown, trip: string): string | null {
   if (!err || changedTrip(err)) return null; // a changed trip has its own note, with what to do about it
   // Named, because another trip may have been opened since.
   if (!(err instanceof NotPlannedError)) return `Couldn't save “${trip}”: ${(err as Error).message}`;
-  const { title, detail } = err.cause instanceof IncompletePlanError ? { title: err.cause.message, detail: "" } : proLimitOf(err.cause) ? { title: "This plan is part of the Pro tier.", detail: "" } : err.cause instanceof NoTruckError ? { title: err.cause.message, detail: "" } : planErrorCopy(err.cause);
+  const { title, detail } = proLimitOf(err.cause) ? { title: "This plan is part of the Pro tier.", detail: "" } : err.cause instanceof NoTruckError ? { title: err.cause.message, detail: "" } : planErrorCopy(err.cause);
   return [`“${err.trip}” wasn't saved: the trip couldn't be planned.`, title, detail].filter(Boolean).join(" ");
 }
