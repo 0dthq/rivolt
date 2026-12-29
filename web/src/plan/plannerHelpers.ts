@@ -1,5 +1,7 @@
 import { ApiError, isReconnecting, type FromPosition, type SavedTripInputs, type TripPlanMultidayDay, type TripPlanMultidayResponse } from "../lib/api";
 import { formatAgo } from "../lib/nowState";
+import { proLimitOf } from "../lib/proLimit";
+import { NoTruckError } from "./noTruck";
 import { routePrefsWire, type RoutePrefs } from "./routePrefs";
 import { wallMs, wallOf, type DepartureClock } from "./zones";
 
@@ -267,4 +269,20 @@ export function nextLocalOccurrence(time: string, now: Date = new Date(), zone?:
 // nextDay is the calendar day after a "2027-01-20".
 export function nextDay(date: string): string {
   return new Date(Date.parse(`${date}T00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+}
+
+/** A save that plans the changed trip first, and could not: nothing was saved. `cause` is why the planning failed. */
+export class NotPlannedError extends Error {
+  constructor(readonly cause: unknown) {
+    super("the trip could not be planned");
+    this.name = "NotPlannedError";
+  }
+}
+
+/** Why a trip was not saved, as whole sentences; null when there is no error. */
+export function saveErrorText(err: unknown): string | null {
+  if (!err) return null;
+  if (!(err instanceof NotPlannedError)) return `Couldn't save the trip: ${(err as Error).message}`;
+  const { title, detail } = proLimitOf(err.cause) ? { title: "This plan is part of the Pro tier.", detail: "" } : err.cause instanceof NoTruckError ? { title: err.cause.message, detail: "" } : planErrorCopy(err.cause);
+  return ["Not saved: the trip couldn't be planned with your changes.", title, detail].filter(Boolean).join(" ");
 }

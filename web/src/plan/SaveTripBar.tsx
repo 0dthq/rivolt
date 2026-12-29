@@ -9,6 +9,7 @@ export function SaveTripBar({
   defaultName,
   activeName,
   saving,
+  planning,
   error,
   savedName,
   limit,
@@ -19,6 +20,9 @@ export function SaveTripBar({
   // The saved trip this result came from or was last saved as, if any: Save then updates it.
   activeName: string | null;
   saving: boolean;
+  // A plan is on its way: what a save would store is about to change.
+  planning: boolean;
+  // Whole sentences.
   error: string | null;
   // The name it was just saved under, until the next change.
   savedName: string | null;
@@ -59,7 +63,7 @@ export function SaveTripBar({
           />
           <button
             type="submit"
-            disabled={saving || !name.trim()}
+            disabled={saving || planning || !name.trim()}
             className="rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
           >
             {activeName && activeName === name.trim() ? "Update" : "Save"}
@@ -73,7 +77,7 @@ export function SaveTripBar({
           <button
             type="button"
             onClick={begin}
-            disabled={saving}
+            disabled={saving || planning}
             className="rounded-md border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-sm text-neutral-100 hover:border-neutral-500 disabled:opacity-50"
           >
             {saving ? "Saving…" : activeName ? "Update saved trip" : "Save trip"}
@@ -95,7 +99,7 @@ export function SaveTripBar({
       )}
       {error && (
         <p role="alert" className="mt-2 text-xs text-red-400">
-          Couldn&apos;t save the trip: {error}
+          {error}
         </p>
       )}
     </div>

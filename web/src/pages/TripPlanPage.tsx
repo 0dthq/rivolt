@@ -11,7 +11,7 @@ import { PlanTabPanel, PlanTabs, usePlanTab, type PlanTabSpec } from "../plan/Pl
 import { usePlanner } from "../plan/usePlanner";
 import { NoTruckError } from "../plan/noTruck";
 import { NoTruckNotice } from "../plan/NoTruckNotice";
-import { haversineMeters, nextDay, nextLocalOccurrence, planErrorCopy, relabelIfHome, type Selection } from "../plan/plannerHelpers";
+import { haversineMeters, nextDay, nextLocalOccurrence, NotPlannedError, planErrorCopy, relabelIfHome, saveErrorText, type Selection } from "../plan/plannerHelpers";
 import { sameClock, wallOf, zoneShort, type DepartureClock } from "../plan/zones";
 import { PlannerNetworks } from "../plan/PlannerNetworks";
 import { RouteBar } from "../plan/RouteBarPanel";
@@ -452,6 +452,8 @@ export default function TripPlanPage() {
                   {/* Right under the button that was pressed, not under the result area far below it; it stays in the flow when the button is pinned. */}
                   {(planMutation.error || multidayMutation.isError) && (
                     <div data-plan-submit-error>
+                      {/* A save plans changed places first; with no result left on screen this is where it says that nothing was saved. */}
+                      {!hasResult && saveTripMutation.error instanceof NotPlannedError && <p className="mb-2 text-xs text-red-400">The trip wasn&apos;t saved.</p>}
                       <PlanError error={planMutation.error ?? multidayMutation.error} overnight={!planMutation.error && hasOvernightStops} />
                     </div>
                   )}
@@ -478,7 +480,7 @@ export default function TripPlanPage() {
         loading={savedTripsQuery.isLoading}
         activeId={activeTripId}
         canSave={!!origin && !!destination}
-        saveDisabled={saveTripMutation.isPending}
+        saveDisabled={saveTripMutation.isPending || planning}
         suggestedName={origin && destination ? defaultTripName : undefined}
         onLoad={(t) => {
           loadSavedTrip(t);
@@ -488,7 +490,7 @@ export default function TripPlanPage() {
         vehicleModel={firstVehicle?.model ?? ""}
         onDelete={(id) => deleteTripMutation.mutate(id)}
         onSave={(name, id) => saveTripMutation.mutate({ name, id })}
-        saveError={proLimitOf(saveTripMutation.error) ? undefined : (saveTripMutation.error as Error | null)?.message}
+        saveError={proLimitOf(saveTripMutation.error) ? undefined : (saveErrorText(saveTripMutation.error) ?? undefined)}
         saveLimit={proLimitOf(saveTripMutation.error)}
       />
     </>
@@ -499,7 +501,8 @@ export default function TripPlanPage() {
         defaultName={defaultTripName}
         activeName={activeTripName}
         saving={saveTripMutation.isPending}
-        error={saveTripMutation.error && !proLimitOf(saveTripMutation.error) ? (saveTripMutation.error as Error).message : null}
+        planning={planning}
+        error={proLimitOf(saveTripMutation.error) ? null : saveErrorText(saveTripMutation.error)}
         limit={proLimitOf(saveTripMutation.error)}
         savedName={saveTripMutation.isSuccess ? saveTripMutation.data.name : null}
         onSave={(name) => saveTripMutation.mutate({ name, id: activeTripName === name ? activeTripId : null })}

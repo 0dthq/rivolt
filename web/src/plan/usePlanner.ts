@@ -15,7 +15,7 @@ import { plannedEnds, rememberPlanned, routesOfDays, type PlannedTrip } from "./
 import { chargingStopCount, stopsBucket } from "./waypoints";
 import { orNoTruck } from "./noTruck";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
-import { DriveMode, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, writeLastTrip } from "./plannerHelpers";
+import { DriveMode, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, writeLastTrip } from "./plannerHelpers";
 
 // usePlanner: the planner's state, queries, mutations and handlers, so TripPlanPage is layout.
 export function usePlanner() {
@@ -283,6 +283,20 @@ export function usePlanner() {
   // The Target arrival SoC the result on screen was planned with (sent with the request, or saved with the trip): the result is judged against it,
   // not against the field, which the person may edit before planning again.
   const plannedTargetRef = useRef("");
+  // What the plan on screen was made for: its places, nights and departure. Null while there has been none. A save compares it with the form.
+  const formTrip = JSON.stringify([
+    [origin, ...extraStops, destination].map((p, i) => [p?.lat, p?.lon, ...(p && i > 0 && overnightFlags[i - 1] && i <= extraStops.length ? [optsFor(p)] : [])]),
+    departureAt,
+    departureClock,
+  ]);
+  const plannedForRef = useRef<string | null>(null);
+  // A saved trip was opened: once the form holds it, the form is what its plan was made for.
+  const openedRef = useRef(false);
+  useEffect(() => {
+    if (!openedRef.current) return;
+    openedRef.current = false;
+    plannedForRef.current = formTrip;
+  });
   const planMutation = useMutation({
     // A single-day plan replaces any multi-day answer on screen.
     onMutate: () => {
@@ -326,6 +340,7 @@ export function usePlanner() {
         ],
       }))).then((r) => {
         rememberPlanned([r.Routes?.[0]], from);
+        plannedForRef.current = formTrip;
         learnZone(origin, r.start_tz);
         return r;
       });
@@ -403,6 +418,7 @@ export function usePlanner() {
         // What a save or a re-plan starts from is the moment the server read.
         lastMultidayRequest.current = { ...req, start_at: r.days[0]?.depart_at || req.start_at };
         rememberPlanned(routesOfDays(r.days), from);
+        plannedForRef.current = formTrip;
         learnZone(origin, r.days[0]?.start_tz);
         return r;
       });
@@ -439,6 +455,17 @@ export function usePlanner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [extraStops, overnightFlags, replanNonce]);
 
+  // Plans what the form says now.
+  const planForm = (): Promise<TripPlan | TripPlanMultidayResponse> => {
+    adviceMutation.reset();
+    if (hasOvernightStops) {
+      planMutation.reset();
+      return multidayMutation.mutateAsync();
+    }
+    multidayMutation.reset();
+    return planMutation.mutateAsync();
+  };
+
   // Saved trips. loadedSnapshot, when non-null, is what the result
   // card renders instead of the live planMutation.data — that's how
   // clicking a saved trip can show the historical map + waypoint
@@ -459,8 +486,21 @@ export function usePlanner() {
       if (!origin || !destination) {
         throw new Error("plan a trip before saving");
       }
-      const plan = loadedSnapshot?.plan ?? planMutation.data ?? undefined;
-      const advice = loadedSnapshot?.advice ?? adviceMutation.data ?? undefined;
+      let plan = loadedSnapshot?.plan ?? planMutation.data ?? undefined;
+      let advice = loadedSnapshot?.advice ?? adviceMutation.data ?? undefined;
+      let md = multidayMutation.data ?? multidaySnapshot?.response;
+      // The trip was changed since it was planned (or planning the change failed): plan it as it is now, then save that. Never the new places
+      // with the old plan. When it cannot be planned nothing is saved. A trip that never had a plan is saved without one.
+      if (plannedForRef.current !== null && (plannedForRef.current !== formTrip || !(plan || md))) {
+        try {
+          const made = await planForm();
+          plan = "days" in made ? undefined : made;
+          md = "days" in made ? made : undefined;
+          advice = undefined;
+        } catch (e) {
+          throw new NotPlannedError(e);
+        }
+      }
       const inputs = collectInputs({
         origin,
         destination,
@@ -481,12 +521,11 @@ export function usePlanner() {
         hasAdapter,
         departureAt,
         departureClock,
-        startZone,
+        startZone: startZone ?? (md ? md.days[0]?.start_tz : plan?.start_tz),
         routePrefs,
       });
       // A multi-day trip is saved as the planner answered: its days and totals, and the
       // request that produced them, so reopening shows it with no planner call.
-      const md = multidayMutation.data ?? multidaySnapshot?.response;
       // The stored request leaves out the truck and its charge: a re-plan reads both live, and a
       // saved SoC would be stale by then.
       const { vehicle_id: _vehicle, starting_soc: _soc, ...request } = lastMultidayRequest.current ?? ({} as Partial<TripPlanMultidayRequest>);
@@ -568,6 +607,8 @@ export function usePlanner() {
       setDepartureAt(i.departure_local);
     } else if (typeof i.departure_at === "string") setDepartureAt(i.departure_at, "yours");
     setActiveTripId(t.id);
+    openedRef.current = !!t.plan;
+    plannedForRef.current = null;
     planMutation.reset();
     adviceMutation.reset();
     multidayMutation.reset();
@@ -629,14 +670,7 @@ export function usePlanner() {
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    adviceMutation.reset();
-    if (hasOvernightStops) {
-      planMutation.reset();
-      multidayMutation.mutate();
-    } else {
-      multidayMutation.reset();
-      planMutation.mutate();
-    }
+    planForm().catch(() => undefined); // the failure shows from the mutation
   };
 
   // The plan screen in pieces: today's order (form, Plan vs actual, saved trips, result)
@@ -647,6 +681,11 @@ export function usePlanner() {
   const departureZone = departureZoneName(departureAt, departureClock, startZone);
   const routeSummary = formatRouteSummary({ ...routeBar, departureZone });
   const resultKey = loadedSnapshot?.plan ?? planMutation.data ?? multiday ?? null;
+  // Another plan is on screen: that an earlier change could not be planned, and so not saved, is over.
+  useEffect(() => {
+    if (saveTripMutation.error instanceof NotPlannedError) saveTripMutation.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resultKey]);
   return {
     routeBar,
     departurePlanned,
