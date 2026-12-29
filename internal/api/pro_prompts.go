@@ -30,11 +30,11 @@ const (
 	proPromptHide  = 90 * 24 * time.Hour
 )
 
-// proPromptWheres is the fixed list of places a prompt can be dismissed from. The path value is checked against it; anything else is 404.
 // "plan_offer" is Now's "Plan a trip" card, not a Pro prompt: it shares the store so that "Hide this" holds on every device, and it
 // stays hidden for good.
 const promptPlanOffer = "plan_offer"
 
+// proPromptWheres is the fixed list of places a prompt can be dismissed from. The path value is checked against it; anything else is 404.
 var proPromptWheres = []string{"lapse_banner", "planner", promptPlanOffer}
 
 type promptMark struct {

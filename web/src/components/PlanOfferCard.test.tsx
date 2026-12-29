@@ -10,7 +10,7 @@ vi.mock("../lib/config", () => ({ useTripPlannerEnabled: () => true }));
 const me = (o: object = {}) => ({ plan: "pro", plan_phase: "trial", billing_enabled: true, ...o });
 function show() {
   return render(
-    <QueryClientProvider client={new QueryClient()}><MemoryRouter><PlanOfferCard vehicleID="veh-1" /></MemoryRouter></QueryClientProvider>,
+    <QueryClientProvider client={new QueryClient()}><MemoryRouter><PlanOfferCard /></MemoryRouter></QueryClientProvider>,
   );
 }
 const offer = () => document.querySelector("[data-plan-offer]");
@@ -19,6 +19,7 @@ beforeEach(() => {
   localStorage.clear();
   vi.spyOn(backend, "whoami").mockResolvedValue(me() as never);
   vi.spyOn(backend, "savedTripsList").mockResolvedValue([]);
+  vi.spyOn(backend, "listOwnedVehicles").mockResolvedValue({ vehicles: [{ rivian_vehicle_id: "veh-1" }, { rivian_vehicle_id: "veh-2" }] } as never);
   vi.spyOn(backend, "planStart").mockResolvedValue({ position: { lat: 41.2, lon: -100.5, at: "2026-10-12T16:00:00Z" } } as never);
   vi.spyOn(backend, "dismissProPrompt").mockResolvedValue(undefined as never);
 });
@@ -40,6 +41,13 @@ describe("Now's plan-a-trip offer", () => {
     show();
     await screen.findByText("Plan your first trip");
     expect(offer()!.textContent).not.toContain("trial");
+  });
+  it("asks about the truck the planner starts from, the first owned one", async () => {
+    vi.mocked(backend.planStart).mockImplementation((id: string) => Promise.resolve({ position: id === "veh-2" ? { lat: 41.2, lon: -100.5, at: "" } : null }) as never);
+    show();
+    await screen.findByText("Plan your first trip");
+    expect(backend.planStart).toHaveBeenCalledWith("veh-1");
+    expect(backend.planStart).not.toHaveBeenCalledWith("veh-2");
   });
   it("goes for good when hidden", async () => {
     show();

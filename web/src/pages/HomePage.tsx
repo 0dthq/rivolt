@@ -315,9 +315,6 @@ export default function HomePage() {
         </Suspense>
       )}
       {/* The setup sheet asks the same things (home, price, alerts), so the checklist waits until it is done or skipped. */}
-      {historyEmpty && !inDemo() && activeVehicleID && !setupWanted && <PlanOfferCard vehicleID={activeVehicleID} />}
-      {historyEmpty && !inDemo() && activeVehicleID && !setupWanted && <FirstDayCard vehicleID={activeVehicleID} />}
-      {historyEmpty && <ElectraFiImportHint />}
       <PageHeader
         title="Now"
         wrap
@@ -349,6 +346,15 @@ export default function HomePage() {
           // /live needs a session: no dead link in the demo.
           showTelemetryLink={!inDemo()}
         />
+      )}
+      {/* A truck with no history yet: under the truck, so it is what a new person sees first. */}
+      {historyEmpty && !inDemo() && activeVehicleID && !setupWanted ? (
+        <PlanOfferCard>
+          <FirstDayCard vehicleID={activeVehicleID} />
+          <ElectraFiImportHint />
+        </PlanOfferCard>
+      ) : (
+        historyEmpty && <ElectraFiImportHint />
       )}
       {!isError && sleepTroubleNote}
       {!inDemo() && !!rivianStatus.data?.authenticated && <MilestoneCard />}
