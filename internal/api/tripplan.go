@@ -326,7 +326,7 @@ type tripPlanResponse struct {
 	// off), no DEM or no road line, and is never partial.
 	ElevationProfile *elevationProfileDTO `json:"elevation_profile,omitempty"`
 	// FarFuture is true for a departure more than 30 days out: the stops,
-	// chargers and times come from today's network and conditions, and no
+	// chargers and times come from today's network and today's weather, and no
 	// weather forecast was used. The UI says so and suggests re-planning
 	// within a month of leaving.
 	FarFuture bool `json:"far_future,omitempty"`

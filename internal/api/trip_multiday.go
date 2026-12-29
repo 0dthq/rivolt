@@ -175,7 +175,7 @@ type tripPlanMultidayResponse struct {
 	// FromPosition is set when the plan started from the truck's position.
 	FromPosition *fromPosition `json:"from_position,omitempty"`
 	// FarFuture is true when the trip starts more than 30 days out: the stops,
-	// chargers and times come from today's network and conditions and no
+	// chargers and times come from today's network and today's weather and no
 	// weather forecast was used.
 	FarFuture bool `json:"far_future,omitempty"`
 	// DestinationTZ is the IANA zone at the trip's final destination ("America/Denver"), for showing the last arrival on its own

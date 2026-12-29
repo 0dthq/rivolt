@@ -52,9 +52,10 @@ func (b *overnightBackup) needPct(plan *rivian.TripPlan, adj *tripWeatherAdjustm
 	if b == nil || b.Charger == nil || b.DriveM <= 0 || (noTesla && b.Charger.TeslaOnly) || plan == nil || len(plan.Routes) == 0 {
 		return 0
 	}
-	perM := drivenPctPerMeter(plan.Routes[0])
-	if plan.Simulated {
-		perM = pctPerMeter(plan.Routes[0])
+	perM := pctPerMeter(plan.Routes[0])
+	if !plan.Simulated {
+		// Never less than the range says: a tailwind or a descent on the way to the hotel doesn't help on the way to the backup.
+		perM = math.Max(perM, drivenPctPerMeter(plan.Routes[0]))
 	}
 	if perM <= 0 {
 		return 0
@@ -93,7 +94,7 @@ func drivenPctPerMeter(rt rivian.TripRoute) float64 {
 	return read(true)
 }
 
-// pctPerMeter is the consumption one of our own planners reckons with: charge over range at the stop where the charge is highest, because near empty both are
+// pctPerMeter is the consumption behind the range the plan gives (Rivian's is the same in any weather): charge over range at the stop where the charge is highest, because near empty both are
 // too small to divide, and at 0 % there is nothing to read. 0 when the plan gives no range.
 func pctPerMeter(rt rivian.TripRoute) float64 {
 	soc, m := 0.0, 0.0

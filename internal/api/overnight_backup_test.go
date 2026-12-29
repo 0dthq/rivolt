@@ -222,7 +222,9 @@ func TestBackupNeedsWhatTheLegsUse(t *testing.T) {
 		{"a short last leg is read with the one before", []rivian.PlannedWaypoint{wp(0, 90, 0), wp(12, 12, 195_000), wp(10, 0, 200_000)}, 1, 21},
 		{"setup on top", []rivian.PlannedWaypoint{wp(0, 90, 0), wp(10, 0, 200_000)}, 1.25, 25},
 		{"arrives empty", []rivian.PlannedWaypoint{wp(0, 80, 0), wp(0, 0, 200_000)}, 1, 21},
-		{"no distances: nothing said", []rivian.PlannedWaypoint{wp(0, 90, 0), wp(10, 0, 0)}, 1, 0},
+		{"an easy leg asks for no less than the range", []rivian.PlannedWaypoint{wp(0, 60, 0), wp(35, 0, 200_000)}, 1, 15},
+		{"a short day", []rivian.PlannedWaypoint{wp(0, 60, 0), wp(59, 0, 12_000)}, 1, 15},
+		{"no distances: the range", []rivian.PlannedWaypoint{wp(0, 90, 0), wp(10, 0, 0)}, 1, 15},
 	} {
 		b := backupOf(&overnight.FastCharger{Name: "x"})
 		b.DriveM = 40_000
