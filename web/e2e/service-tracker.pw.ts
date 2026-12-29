@@ -57,7 +57,7 @@ test("shows each part and has nothing to act with @webkit", async ({ page }) => 
 test("a part Rivian refuses says so and the rest stay", async ({ page }) => {
   await open(page, { answers: [{ body: { ...SERVICE_TRACKER, visits_state: "refused", visits: [], warranty_state: "failed", warranty: [], maintenance: [], since: null } }] });
   await expect(part(page, "visits")).toHaveText("Rivian didn't share this with your account.");
-  await expect(part(page, "warranty")).toHaveText("This part didn't load. Refresh to try again.");
+  await expect(part(page, "warranty")).toHaveText("No answer from Rivian for your warranty. Refresh to try again.");
   await expect(part(page, "maintenance")).toHaveText("Rivian lists nothing as due.");
   await expect(part(page, "requests")).toContainText("Charging stops early");
   await expect(page.locator("[data-service-since]")).toHaveCount(0);
