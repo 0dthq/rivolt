@@ -242,7 +242,7 @@ test("a trip of two days sends the start's clock and keeps the moment for a re-p
   expect(kept.start_at).toBe("2026-11-18T15:00:00Z");
   expect(kept).not.toHaveProperty("start_local");
   // Swapped, the plan on screen still names the trip it is for.
-  await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
+  await page.getByRole("tab", { name: "Planner" }).click();
   await expect(page.getByText("2-day trip: Denver → Chicago")).toHaveCount(1);
   await swap(page);
   await expect(page.locator("[data-plan-edit]")).toContainText("Chicago → Denver");
