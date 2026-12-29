@@ -57,9 +57,11 @@ type Overnight struct {
 	// it did not, the power is a default for the hookup and the result says so.
 	Hookup    string
 	L2KWGiven bool
-	// Until is the local time ("15:04") the truck is wanted the next morning.
-	// The next day departs at the next such time after arrival.
+	// Until is the time ("15:04") the truck is wanted the next morning, on the
+	// clock at the stop. The next day departs at the next such time after arrival.
 	Until string
+	// Loc is the zone at the stop; nil takes the request's.
+	Loc *time.Location
 	// ParkedHours, when positive, fixes the stay: the next day departs that
 	// long after arrival (the older request shape).
 	ParkedHours float64
@@ -95,7 +97,8 @@ type Request struct {
 
 	// StartAt is when day 1 leaves; the zero value means Now.
 	StartAt time.Time
-	// Loc is the zone "until" times are read in; nil is UTC.
+	// Loc is the zone "until" times are read in where an overnight has none of
+	// its own; nil is UTC.
 	Loc *time.Location
 	// Now is the clock for an unset StartAt; nil is time.Now.
 	Now func() time.Time
@@ -462,11 +465,14 @@ func arrivalOf(rt rivian.TripRoute, depart time.Time) time.Time {
 }
 
 // nextDeparture is when the day after an overnight leaves: its own explicit
-// departure; else a fixed stay; else the next local "until" time after
-// arrival; else a default stay.
+// departure; else a fixed stay; else the next "until" time after arrival, on
+// the stop's clock (loc when its zone is not known); else a default stay.
 func nextDeparture(arrive time.Time, ov *Overnight, explicit *time.Time, loc *time.Location) time.Time {
 	if explicit != nil {
 		return *explicit
+	}
+	if ov.Loc != nil {
+		loc = ov.Loc
 	}
 	if ov.ParkedHours > 0 {
 		return arrive.Add(time.Duration(ov.ParkedHours * float64(time.Hour)))
