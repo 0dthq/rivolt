@@ -26,6 +26,14 @@ const trip = (id: string, from: string, to: string, o: object = {}) => ({
 const NORTH = trip("trip_d1", "2026-10-09T14:00:00Z", "2026-10-11T19:00:00Z", { miles: 316, fast_sessions: 2, cost: 44.7, estimated_share: 0.302, unpriced_sessions: 1 });
 const LAKE = trip("own_lake", "2026-10-17T14:00:00Z", "2026-10-18T21:15:00Z", { name: "Lake weekend", own: true });
 
+const eff = (key: string, label: string, efficiency: number, drives: number) => ({ key, label, distance: drives * 18, energy_kwh: (drives * 18) / efficiency, efficiency, drives, not_enough_data: false });
+const EFFICIENCY = {
+  units: "imperial", distance_unit: "mi", efficiency_unit: "mi/kWh", min_bucket_distance: 25, total: eff("total", "All drives", 2.31, 34),
+  by_temperature: [eff("lt32", "Below 32°F", 1.62, 6), eff("32_50", "32–50°F", 1.95, 8), eff("50_68", "50–68°F", 2.28, 11), eff("68_86", "68–86°F", 2.52, 9)],
+  by_speed: [eff("city", "City (under 35 mph)", 2.6, 7), eff("suburb", "Suburban (35–55 mph)", 2.45, 12), eff("highway", "Highway (55–70 mph)", 2.15, 15)],
+  by_drive_mode: [eff("everyday", "All-Purpose", 2.38, 22), eff("conserve", "Conserve", 2.62, 12)], excluded: { no_energy: 0, duplicates: 0, no_temperature: 0, no_drive_mode: 0 },
+};
+
 type Answer = { status?: number; trips?: object[] };
 async function setup(page: Page, o: { keys?: string[]; period?: object; answer?: (from: string) => Answer | Promise<Answer>; drives?: object[]; theme?: string } = {}) {
   await page.addInitScript(([p, theme]) => {
@@ -192,6 +200,11 @@ for (const theme of ["dark", "light"] as const) {
     await expect(page.locator("[data-kind]").first()).toBeVisible();
     await expect(page.getByText("Lake weekend")).toBeVisible();
     await shot("all");
+    await page.route("**/api/insights/efficiency*", (r) => r.fulfill(j(EFFICIENCY)));
+    await views(page).getByRole("button", { name: "Efficiency" }).click();
+    await expect(page.locator("[data-eff-state='ready']")).toBeVisible();
+    await shot("efficiency");
+    await views(page).getByRole("button", { name: "Feed" }).click();
     if ((await choice(page, "Trips").count()) === 0) return; // a build from before the choice
     await choice(page, "Trips").click();
     await expect(page.getByTestId("road-trips")).toBeVisible();

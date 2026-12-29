@@ -50,6 +50,8 @@ final class RoadTripsTabUITests: XCTestCase {
         views.tap()
         XCTAssertTrue(app.buttons["Drives"].firstMatch.waitForNonExistence(timeout: 10), "Efficiency has no filter")
         XCTAssertEqual(views.frame, viewsPlace, "and its button is where it was tapped")
+        XCTAssertTrue(app.staticTexts["By outside temperature"].firstMatch.waitForExistence(timeout: 20))
+        shot(app, "activity-efficiency-\(appearance)")
         app.buttons["View, List"].firstMatch.tap()
         XCTAssertTrue(row.waitForExistence(timeout: 20))
         XCTAssertEqual(choices[3].frame, place)

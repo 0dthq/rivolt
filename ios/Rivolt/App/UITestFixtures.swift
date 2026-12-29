@@ -103,6 +103,7 @@ final class FixtureURLProtocol: URLProtocol {
     /// The answer's file for a path, or nil (a 404).
     static func file(method: String, path: String) -> String? {
         switch (method, path) {
+        case ("GET", "/api/insights/efficiency") where ProcessInfo.processInfo.arguments.contains("-uitest-whole-trip"): return "efficiency"
         // The iPhone elevation chart is a preview-only design (design_preview key ios_elevation): on only when the UI test asks.
         case ("GET", "/api/config") where ProcessInfo.processInfo.arguments.contains("-uitest-ios-elevation"):
             return ProcessInfo.processInfo.arguments.contains("-uitest-now-v2") ? "config_now_v2_elevation" : "config_ios_elevation"
