@@ -142,7 +142,7 @@ func TestTripShareLifecycleOnRequestPool(t *testing.T) {
 		t.Fatalf("view: %d %s", pub.Code, pub.Body.String())
 	}
 	var got tripshare.Snapshot
-	if err := json.Unmarshal(pub.Body.Bytes(), &got); err != nil || got.Title != "Vegas" || len(got.Route.Segments) == 0 || got.DepartAt != "2026-11-20T15:00:00Z" {
+	if err := json.Unmarshal(pub.Body.Bytes(), &got); err != nil || got.Title != "Vegas" || len(got.Route.Segments) == 0 || strings.Contains(pub.Body.String(), "2026-11-2") {
 		t.Fatalf("snapshot: %v %+v", err, got)
 	}
 	// The home pin is on the origin: nothing of the line may come within the home radius plus 3 km of it.
