@@ -97,6 +97,9 @@ func TestProFeatureGatesAgainstPostgres(t *testing.T) {
 	rt.Put("/trips/saved/{id}", as(func(u uuid.UUID, w http.ResponseWriter, r *http.Request) {
 		handleSavedTripUpdate(tf.For(u), ent, u)(w, r)
 	}))
+	rt.Post("/trips/saved/{id}/restore", as(func(u uuid.UUID, w http.ResponseWriter, r *http.Request) {
+		handleSavedTripRestore(tf.For(u), ent, u)(w, r)
+	}))
 	rt.Delete("/trips/saved/{id}", as(func(u uuid.UUID, w http.ResponseWriter, r *http.Request) { handleSavedTripDelete(tf.For(u))(w, r) }))
 	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	rt.With(multidayProMiddleware(ent)).Post("/trips/plan-multiday", ok)
@@ -187,6 +190,12 @@ func TestProFeatureGatesAgainstPostgres(t *testing.T) {
 	wantPro("edit a read-only trip", code, b)
 	code, b = put(editableID, "renamed editable")
 	wantCode("edit a recent trip", code, http.StatusOK, b)
+	// An earlier version is an edit too: refused on a read-only trip, whatever the body names.
+	restore := fmt.Sprintf(`{"id":%q,"version":"x"}`, uuid.New())
+	code, b = call(free, http.MethodPost, "/trips/saved/"+readOnlyID+"/restore", restore)
+	wantPro("restore on a read-only trip", code, b)
+	code, b = call(free, http.MethodPost, "/trips/saved/"+editableID+"/restore", restore)
+	wantCode("restore on an editable trip from another version", code, http.StatusConflict, b)
 	code, b = call(free, http.MethodDelete, "/trips/saved/"+readOnlyID, "")
 	wantCode("delete a read-only trip", code, http.StatusNoContent, b)
 	var kept int

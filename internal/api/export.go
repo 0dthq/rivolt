@@ -127,9 +127,11 @@ type exportData struct {
 	SavedTrips []savedTripRow
 	TripNames  []tripName
 	OwnTrips   []ledger.OwnTrip
-	Recaps     []driveRecapRow
-	Analyses   []driveAnalysisRow
-	Milestones []milestoneRow
+	// SavedTripVersions are what saved trips held before they were overwritten.
+	SavedTripVersions []savedTripVersionRow
+	Recaps            []driveRecapRow
+	Analyses          []driveAnalysisRow
+	Milestones        []milestoneRow
 	// The iPhone app installs registered for push, without their Apple tokens.
 	IPhoneDevices []push.APNsExportRow
 	// Stored weather per drive (a coarse start location and the hour), whole rows.
@@ -356,6 +358,10 @@ samples are not part of this export; Settings > Data > Backup has them.
 `
 
 // ownTripsReadme goes into the README of an account that has any.
+const tripVersionsReadme = `saved_trip_versions.json  what your saved trips held before you changed them: name, inputs
+                      and dates (their earlier plans are not in this file)
+`
+
 const ownTripsReadme = "own_trips.json    the road trips you put together yourself, with their drives and charges\n"
 
 func (e exportData) meta() map[string]any {
@@ -368,6 +374,9 @@ func (e exportData) meta() map[string]any {
 	}
 	if len(e.OwnTrips) > 0 {
 		m["counts"].(map[string]int)["own_trips"] = len(e.OwnTrips)
+	}
+	if len(e.SavedTripVersions) > 0 {
+		m["counts"].(map[string]int)["saved_trip_versions"] = len(e.SavedTripVersions)
 	}
 	ts := func(t *time.Time) any {
 		if t == nil {
@@ -416,6 +425,9 @@ func writeExportZip(w io.Writer, e exportData) error {
 	if len(e.OwnTrips) > 0 {
 		readme = strings.Replace(readme, "drive_recaps.json ", ownTripsReadme+"drive_recaps.json ", 1)
 	}
+	if len(e.SavedTripVersions) > 0 {
+		readme = strings.Replace(readme, "trip_names.json ", tripVersionsReadme+"trip_names.json ", 1)
+	}
 	steps := []step{
 		{"README.txt", func(w io.Writer) error { _, err := io.WriteString(w, readme); return err }},
 		{"charges.csv", func(w io.Writer) error { return writeChargesCSV(w, e) }},
@@ -436,6 +448,9 @@ func writeExportZip(w io.Writer, e exportData) error {
 	}
 	if len(e.OwnTrips) > 0 {
 		steps = append(steps, step{"own_trips.json", jsonFile(e.OwnTrips)})
+	}
+	if len(e.SavedTripVersions) > 0 {
+		steps = append(steps, step{"saved_trip_versions.json", jsonFile(e.SavedTripVersions)})
 	}
 	for _, s := range steps {
 		if err := add(s.name, s.fn); err != nil {
@@ -477,6 +492,9 @@ func writeExportJSON(w io.Writer, e exportData) error {
 	}
 	if len(e.OwnTrips) > 0 {
 		out["own_trips"] = e.OwnTrips
+	}
+	if len(e.SavedTripVersions) > 0 {
+		out["saved_trip_versions"] = e.SavedTripVersions
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
@@ -527,6 +545,11 @@ func loadExport(ctx context.Context, d Deps, uid uuid.UUID, now time.Time) (expo
 		}
 		if err = collect("saved trips", func() error {
 			return eachSavedTrip(ctx, d.DB, uid, func(r savedTripRow) error { e.SavedTrips = append(e.SavedTrips, r); return nil })
+		}); err != nil {
+			return e, err
+		}
+		if err = collect("saved trip versions", func() error {
+			return eachSavedTripVersion(ctx, d.DB, uid, func(v savedTripVersionRow) error { e.SavedTripVersions = append(e.SavedTripVersions, v); return nil })
 		}); err != nil {
 			return e, err
 		}

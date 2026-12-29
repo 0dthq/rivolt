@@ -367,6 +367,9 @@ type savedTripBody struct {
 	Inputs json.RawMessage `json:"inputs"`
 	Plan   json.RawMessage `json:"plan,omitempty"`
 	Advice json.RawMessage `json:"advice,omitempty"`
+	// Version, on an update: the version (SavedTrip.Version) the change was made from. Another one stored by now refuses it. Absent (the app, a page
+	// opened before there were versions): it overwrites whatever is there, and that is kept.
+	Version string `json:"version,omitempty"`
 }
 
 // savedTripMaxBytes bounds one saved trip (name, inputs, plan and advice together). A real multi-day plan is a few KB to a few tens
@@ -416,6 +419,9 @@ func handleSavedTripsList(store *trips.Store, ent *entitlements.Service, uid uui
 			out = []trips.SavedTrip{}
 		}
 		markReadOnlyTrips(r.Context(), ent, uid, out)
+		for i := range out {
+			out[i].Version = out[i].Fingerprint()
+		}
 		writeJSON(w, http.StatusOK, out)
 	}
 }
@@ -469,7 +475,34 @@ func handleSavedTripCreate(store *trips.Store, ent *entitlements.Service, uid uu
 			tripError(w, http.StatusInternalServerError, "internal", "could not save the trip")
 			return
 		}
+		t.Version = t.Fingerprint()
 		writeJSON(w, http.StatusCreated, t)
+	}
+}
+
+// savedTripChanged is the answer to an update and to a restore: the trip as it is stored now, and the version it held before
+// (POST /trips/saved/{id}/restore puts it back). No previous_id when nothing changed.
+type savedTripChanged struct {
+	*trips.SavedTrip
+	PreviousID *uuid.UUID `json:"previous_id,omitempty"`
+}
+
+// writeSavedTripChange answers an update or a restore, refused or done.
+func writeSavedTripChange(w http.ResponseWriter, t *trips.SavedTrip, previous *uuid.UUID, err error) {
+	if t != nil {
+		t.Version = t.Fingerprint()
+	}
+	switch {
+	case errors.Is(err, trips.ErrChanged):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "this trip was changed since you opened it", "class": "changed", "trip": t})
+	case errors.Is(err, trips.ErrNotFound):
+		tripError(w, http.StatusNotFound, "not_found", "not found")
+	case isUniqueViolation(err):
+		tripError(w, http.StatusConflict, "name_taken", "trip name already in use")
+	case err != nil:
+		tripError(w, http.StatusInternalServerError, "internal", "could not save the trip")
+	default:
+		writeJSON(w, http.StatusOK, savedTripChanged{t, previous})
 	}
 }
 
@@ -512,20 +545,66 @@ func handleSavedTripUpdate(store *trips.Store, ent *entitlements.Service, uid uu
 			writeProRequiredLimit(w, FreeSavedTrips)
 			return
 		}
-		t, err := store.Update(r.Context(), id, name, b.Inputs, b.Plan, b.Advice)
+		t, previous, err := store.Update(r.Context(), id, b.Version, name, b.Inputs, b.Plan, b.Advice)
+		writeSavedTripChange(w, t, previous, err)
+	}
+}
+
+// handleSavedTripRestore puts an earlier version of a trip back: {"id": the version, "version": the trip's version as the page has it}. The version
+// is required, so an Undo never overwrites a later save.
+func handleSavedTripRestore(store *trips.Store, ent *entitlements.Service, uid uuid.UUID) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if store == nil {
+			tripError(w, http.StatusUnauthorized, "no_user", "no user")
+			return
+		}
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			tripError(w, http.StatusBadRequest, "invalid", "invalid id")
+			return
+		}
+		var b struct {
+			ID      uuid.UUID `json:"id"`
+			Version string    `json:"version"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&b); err != nil || b.ID == uuid.Nil || b.Version == "" {
+			tripError(w, http.StatusBadRequest, "invalid", "id and version required")
+			return
+		}
+		if ok, err := savedTripEditable(r.Context(), ent, uid, store, id); err != nil {
+			tripError(w, http.StatusInternalServerError, "internal", "could not save the trip")
+			return
+		} else if !ok {
+			writeProRequiredLimit(w, FreeSavedTrips)
+			return
+		}
+		t, previous, err := store.Restore(r.Context(), id, b.ID, b.Version)
+		writeSavedTripChange(w, t, previous, err)
+	}
+}
+
+// handleSavedTripVersions lists a trip's earlier versions, newest first: when each was saved and replaced, and its name.
+func handleSavedTripVersions(store *trips.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if store == nil {
+			tripError(w, http.StatusUnauthorized, "no_user", "no user")
+			return
+		}
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			tripError(w, http.StatusBadRequest, "invalid", "invalid id")
+			return
+		}
+		out, err := store.Versions(r.Context(), id)
 		if errors.Is(err, trips.ErrNotFound) {
 			tripError(w, http.StatusNotFound, "not_found", "not found")
 			return
 		}
 		if err != nil {
-			if isUniqueViolation(err) {
-				tripError(w, http.StatusConflict, "name_taken", "trip name already in use")
-				return
-			}
-			tripError(w, http.StatusInternalServerError, "internal", "could not save the trip")
+			tripError(w, http.StatusInternalServerError, "internal", "could not read the trip's versions")
 			return
 		}
-		writeJSON(w, http.StatusOK, t)
+		writeJSON(w, http.StatusOK, out)
 	}
 }
 

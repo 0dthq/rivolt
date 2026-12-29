@@ -2017,6 +2017,12 @@ func New(d Deps) http.Handler {
 			r.With(plannerProMiddleware(d.Entitlements), savedTripWriteLimiter.Middleware).Put("/trips/saved/{id}", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				handleSavedTripUpdate(d.Trips.For(uid), d.Entitlements, uid)(w, r)
 			}))
+			r.Get("/trips/saved/{id}/versions", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+				handleSavedTripVersions(d.Trips.For(uid))(w, r)
+			}))
+			r.With(plannerProMiddleware(d.Entitlements), savedTripWriteLimiter.Middleware, maxBodyBytes(1024)).Post("/trips/saved/{id}/restore", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+				handleSavedTripRestore(d.Trips.For(uid), d.Entitlements, uid)(w, r)
+			}))
 			r.With(savedTripWriteLimiter.Middleware).Delete("/trips/saved/{id}", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				handleSavedTripDelete(d.Trips.For(uid))(w, r)
 			}))

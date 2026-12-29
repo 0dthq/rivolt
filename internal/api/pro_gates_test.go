@@ -81,7 +81,7 @@ func TestProGateRoutesCarryTheirMiddleware(t *testing.T) {
 	}
 	// Every trip-planning route is also behind the planner cutoff gate (Pro for an account created at or after RIVOLT_PLANNER_PRO_FROM).
 	planner := map[string]bool{"POST /api/trips/plan": true, "POST /api/trips/plan-multiday": true, "POST /api/trips/what-if": true,
-		"POST /api/trips/plan/advice": true, "POST /api/trips/saved": true, "PUT /api/trips/saved/{id}": true}
+		"POST /api/trips/plan/advice": true, "POST /api/trips/saved": true, "PUT /api/trips/saved/{id}": true, "POST /api/trips/saved/{id}/restore": true}
 	for key := range planner {
 		if _, ok := want[key]; !ok {
 			want[key] = "plannerProMiddleware"
