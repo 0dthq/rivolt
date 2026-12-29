@@ -378,9 +378,14 @@ function isSuspect(r: Priceable): boolean {
   return r.cost_source === "home_rate" && r.flags.includes("home_rate_away");
 }
 
+// A finished session that added nothing; one still charging has not failed.
+export function nothingAdded(x: ReceiptSession & { flags?: string[] }): boolean {
+  return !x.flags?.includes("open_session") && addedNoEnergy(x.kwh ?? 0, x.soc_start, x.soc_end);
+}
+
 // failedTry: a session that added nothing and carries no charged or typed price.
 export function failedTry(x: ReceiptSession): boolean {
-  return addedNoEnergy(x.kwh ?? 0, x.soc_start, x.soc_end) && !realPrice(x.cost_source, x.cost, x.billed_cost);
+  return nothingAdded(x) && !realPrice(x.cost_source, x.cost, x.billed_cost);
 }
 
 // needsPrice: some session on the receipt has no usable price yet

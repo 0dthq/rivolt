@@ -7,9 +7,9 @@ import { formatMoney } from "./ledger";
 import type { Charge, Drive } from "./api";
 import { displayTimeZone, isActiveCharge } from "./format";
 import { addedNoEnergy, NO_ENERGY_TEXT, realPrice } from "./noEnergy";
+import { isEnergyEstimated } from "./energyEstimated";
 
 export { addedNoEnergy, NO_ENERGY_TEXT };
-import { isEnergyEstimated } from "./energyEstimated";
 
 export const ERRAND_MAX_MI = 3;
 export const HOME_RADIUS_M = 250;
@@ -142,6 +142,11 @@ export function chargeAddedNothing(c: Charge): boolean {
   return !isActiveCharge(c) && addedNoEnergy(c.EnergyAddedKWh, c.StartSoCPct, c.EndSoCPct);
 }
 
+// A failed try with no charged or typed price: no price is shown, asked or estimated for it, anywhere.
+export function chargeNoPrice(c: Charge): boolean {
+  return chargeAddedNothing(c) && !realPrice(c.cost_source_effective ?? c.CostSource, c.Cost);
+}
+
 // chargeCostLine reads the server's effective classification
 // (cost_source_effective) so the feed agrees with Money. Builds that
 // predate it fall back to the stored fields, where homeRate lets legacy
@@ -151,7 +156,7 @@ export function chargeAddedNothing(c: Charge): boolean {
 export function chargeCostLine(c: Charge, homeRate?: number | null): CostLine {
   const line = baseChargeCostLine(c, homeRate);
   // Nothing was added: no price to ask for, and no estimate on a trace.
-  if (line.text !== "Charging now" && chargeAddedNothing(c) && !realPrice(c.cost_source_effective ?? c.CostSource, c.Cost)) return { text: "", tone: "ok" };
+  if (chargeNoPrice(c)) return { text: "", tone: "ok" };
   if (isEnergyEstimated(c) && line.tone === "ok" && line.text !== "Free" && line.text !== "Charging now") {
     return { text: line.text, tone: "est" };
   }

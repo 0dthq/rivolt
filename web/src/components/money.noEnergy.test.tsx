@@ -48,6 +48,20 @@ describe("a receipt for a plug-in that added nothing", () => {
     expect(c.textContent).not.toMatch(PRICE_ASK);
     expect(c.textContent).not.toContain("$");
   });
+  it.each([
+    ["fast, from the tracker", { kind: "dcfc", cost_source: "observed_estimate", network_state: "needs_confirmation" }],
+    ["at a home rate stamped away", { kind: "ac", cost_source: "home_rate", flags: ["home_rate_away"] }],
+  ])("asks nothing for a trace try folded with a good charge, %s", (_, o) => {
+    const trace = session("trace", { kwh: 0.03, cost: 0.01, ...o });
+    const good = session("good", { soc_end: 68, kwh: 36.4, cost: 5.1, price_per_kwh: 0.14, cost_source: "rivian" });
+    const c = show(receipt([trace, good], { soc_end: 68, kwh: 36.4, cost: 5.11, rate: 0.14, cost_source: "mixed", flags: o.cost_source === "home_rate" ? ["home_rate_away"] : [] }));
+    expect(c.textContent).not.toMatch(/add price|set your rate|confirm|fix price|likely wrong/i);
+  });
+  it("does not call a charge that is still running a failed try", () => {
+    const good = session("good", { soc_end: 68, kwh: 36.4, cost: 5.1, cost_source: "rivian" });
+    const c = show(receipt([good, session("open", { flags: ["open_session"] })], { soc_end: 68, kwh: 36.4, cost: 5.1, cost_source: "rivian", flags: ["open_session"] }));
+    expect(c.textContent).not.toContain("No energy added");
+  });
   it("keeps what the person marked Free and what Rivian billed", () => {
     expect(show(receipt([session("a", { cost: 0, cost_source: "user" })], { cost: 0, cost_source: "user" })).textContent).toContain("Free");
     cleanup();

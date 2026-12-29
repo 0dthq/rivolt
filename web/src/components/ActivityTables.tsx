@@ -14,7 +14,7 @@ import {
   num,
   pct,
 } from "../lib/format";
-import { chargeAddedNothing, NO_ENERGY_TEXT } from "../lib/activityFeed";
+import { chargeAddedNothing, chargeNoPrice, NO_ENERGY_TEXT } from "../lib/activityFeed";
 
 // The drive and charge tables shared by the Drives and Charges pages and the
 // Activity page's Table view.
@@ -162,7 +162,9 @@ export function ChargeTable({
                 {num(c.MaxPowerKW, 1)}
               </td>
               <td data-col="cost" className="py-2 pr-4 text-neutral-400 tabular-nums">
-                {c.Cost > 0
+                {chargeNoPrice(c)
+                  ? "—"
+                  : c.Cost > 0
                   ? formatMoney(c.Cost, c.Currency || "USD")
                   : c.estimated_cost && c.estimated_cost > 0
                     ? formatMoney(c.estimated_cost, c.estimated_currency || "USD")

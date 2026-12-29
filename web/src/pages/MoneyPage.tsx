@@ -126,6 +126,8 @@ export default function MoneyPage() {
   // list (the Money month only carries its own receipts).
   const chargesQ = useQuery({ ...chargesAllQuery(), enabled: (toConfirmN ?? 0) > 0 });
   const confirmCharges = (chargesQ.data ?? []).filter((c) => isOpenNetworkState(c.network_state) && !chargeAddedNothing(c));
+  // The server's count still includes failed tries, which the list leaves out: take them off, or it never reaches zero.
+  const failedToConfirm = (chargesQ.data ?? []).filter((c) => isOpenNetworkState(c.network_state) && chargeAddedNothing(c) && (!vehicleID || c.VehicleID === vehicleID)).length;
 
   // While the home rate is the setup's state-average default, home-rate prices read as estimates.
   const chargingQ = useQuery({ queryKey: ["charging-settings"], queryFn: () => backend.getChargingSettings(), staleTime: 60_000, retry: 0, enabled: !inDemo() });
@@ -181,7 +183,7 @@ export default function MoneyPage() {
       ) : monthQ.isError ? (
         <ErrorBox title="Couldn't load this month" detail={String(monthQ.error)} />
       ) : m ? (
-        <Statement vehicleID={vehicleID} toConfirm={summaryQ.data?.data.to_confirm_count ?? null} confirmCharges={confirmCharges} askShare={params.get("share") === "1"} sample={isSample} m={m} months={months} metric={metric} onMetric={setMetric} filter={filter} onFilter={setFilter} />
+        <Statement vehicleID={vehicleID} toConfirm={toConfirmN == null ? null : Math.max(0, toConfirmN - failedToConfirm)} confirmCharges={confirmCharges} askShare={params.get("share") === "1"} sample={isSample} m={m} months={months} metric={metric} onMetric={setMetric} filter={filter} onFilter={setFilter} />
       ) : null}
     </div>
     </HomeRateEstimatedContext.Provider>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Charge, Drive } from "./api";
-import { buildFeed, chargeCostLine, driveMissingEnergy } from "./activityFeed";
+import { buildFeed, chargeCostLine, chargeNoPrice, driveMissingEnergy } from "./activityFeed";
 
 const HOME = { latitude: 40, longitude: -90 };
 function drive(id: string, start: string, mi: number, p: Partial<Drive> = {}): Drive {
@@ -130,5 +130,13 @@ describe("a charge that added nothing", () => {
   });
   it("keeps a price that was really charged", () => {
     expect(chargeCostLine(charge("x", "2026-10-02T10:00:00Z", { ...failed, cost_source_effective: "user", Cost: 1 })).text).toContain("1");
+  });
+});
+
+describe("a trace try priced by our own estimate", () => {
+  it("shows no price", () => {
+    const c = charge("x", "2026-10-02T10:00:00Z", { EnergyAddedKWh: 0.02, StartSoCPct: 41, EndSoCPct: 41, Cost: 0.002, cost_source_effective: "home_rate", FinalState: "charging_station_err" });
+    expect(chargeNoPrice(c)).toBe(true);
+    expect(chargeCostLine(c).text).toBe("");
   });
 });

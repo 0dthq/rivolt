@@ -13,6 +13,7 @@ import {
   grammarFor,
   needsPrice,
   failedTry,
+  nothingAdded,
   sourceLabel,
   type ChargeKind,
   type KindTotals,
@@ -261,7 +262,11 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   const homeEstimated = useContext(HomeRateEstimatedContext);
   const [open, setOpen] = useState(false);
   const chip = kindChip(r);
-  const g = grammarFor(r);
+  // Failed tries folded in with a good charge ask for nothing: what the row asks and links to comes from the other sessions.
+  const live = r.sessions.filter((x) => !failedTry(x));
+  const gone = r.sessions.filter(failedTry);
+  const rl: Receipt = gone.length === 0 ? r : { ...r, sessions: live, flags: r.flags.filter((f) => live.some((x) => x.flags?.includes(f)) || !gone.some((x) => x.flags?.includes(f))) };
+  const g = grammarFor(rl);
   // Rivian receipts are on for this user when the server sends the matched counts.
   const billedMode = r.billed_sessions != null;
   // Some sessions matched a receipt and some did not: the row total is still our estimate, with
@@ -280,22 +285,22 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   // One action per row. A missing or pending price outranks a likely
   // wrong one; the link opens the first session with that problem.
   const addPrice = g === "unknown" || g === "pending" || needsPrice(r);
-  const confirmPending = hasOpenNetworkState(r);
+  const confirmPending = hasOpenNetworkState(rl);
   // A fast-charging session waiting on the user's own rate, or priced from the tracker's typical price: either way the way out is
   // their own rate in Settings (the seeded table is gone).
-  const rateSession = r.sessions.find((x) => x.needs_rate && !failedTry(x));
+  const rateSession = live.find((x) => x.needs_rate);
   const needsRate = !!r.needs_rate || !!rateSession;
   const rateSlug = r.rate_slug || rateSession?.rate_slug || null;
   // The detection's network name isn't on an unpriced charge: name it from the user's networks list by its slug.
   const nets = useQuery({ queryKey: ["charging-networks"], queryFn: () => backend.getChargingNetworks(), staleTime: 60_000, enabled: needsRate && !(r.network || rateSession?.network) });
   const rateName = r.network || rateSession?.network || networkNameFromSlug(nets.data, rateSlug);
-  const observed = r.cost_source === "observed_estimate" || r.sessions.some((x) => x.cost_source === "observed_estimate");
+  const observed = (gone.length === 0 && r.cost_source === "observed_estimate") || live.some((x) => x.cost_source === "observed_estimate");
   const rateAction = unpriced ? null : needsRate ? `Set your rate${rateName ? ` for ${rateName}` : ""} →` : observed ? "Set your rate →" : null;
   const action = needsRate || unpriced ? null : addPrice ? "Add price →" : g === "suspect" ? "Fix price →" : confirmPending ? "Confirm →" : null;
   const target = addPrice
-    ? r.sessions.filter((x) => !failedTry(x)).find((x) => x.cost == null || x.cost_source === "unknown" || x.cost_source === "home_rate_misapplied")
-    : r.sessions.find((x) => x.cost_source === "home_rate" && x.flags.includes("home_rate_away"));
-  const fixID = target?.charge_id ?? (confirmPending ? r.sessions.find((x) => hasOpenNetworkState(x))?.charge_id : undefined) ?? parentID;
+    ? live.find((x) => x.cost == null || x.cost_source === "unknown" || x.cost_source === "home_rate_misapplied")
+    : live.find((x) => x.cost_source === "home_rate" && x.flags?.includes("home_rate_away"));
+  const fixID = target?.charge_id ?? (confirmPending ? live.find((x) => hasOpenNetworkState(x))?.charge_id : undefined) ?? live[0]?.charge_id ?? parentID;
   return (
     <li className="py-1">
       <div className="flex items-start gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-neutral-900/70">
@@ -309,7 +314,7 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
               {formatDateTime(r.started_at)}
               <span className={`ml-2 rounded-full border px-1.5 py-px text-[11px] ${chip.chip}`}>{chip.label}</span>
             </Link>
-            {!unpriced && <MoneyValue r={r} currency={currency} className="shrink-0 text-sm font-medium tabular-nums text-neutral-100" />}
+            {!unpriced && <MoneyValue r={rl} currency={currency} className="shrink-0 text-sm font-medium tabular-nums text-neutral-100" />}
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-400">
             {nothing ? (
@@ -361,8 +366,8 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
                 {billedMode && r.cost_source !== "rivian" && g !== "unknown" && g !== "pending" && g !== "free" && (
                   <span data-price-label="estimated" className="font-medium text-neutral-300">Estimated · </span>
                 )}
-                {sourceLabel(r, currency)}
-                {homeEstimated && grammarFor(r) === "recorded" && fromHomeRate(r) && <span data-home-rate-estimated-label> · state average, estimated</span>}
+                {sourceLabel(rl, currency)}
+                {homeEstimated && g === "recorded" && fromHomeRate(rl) && <span data-home-rate-estimated-label> · state average, estimated</span>}
               </span>
             )}
             {rateAction && (
@@ -391,7 +396,7 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
               {r.sessions.map((x) => (
                 <li key={x.charge_id} className="flex justify-between gap-3 tabular-nums">
                   <Link to={detailPath("charges", x.charge_id)} className="hover:text-neutral-200">
-                    {formatDateTime(x.started_at)} · {addedNoEnergy(x.kwh ?? 0, x.soc_start, x.soc_end) ? NO_ENERGY_TEXT : x.kwh != null ? `${x.energy_estimated ? "~" : ""}${x.kwh.toFixed(1)} kWh` : "— kWh"}
+                    {formatDateTime(x.started_at)} · {nothingAdded(x) ? NO_ENERGY_TEXT : x.kwh != null ? `${x.energy_estimated ? "~" : ""}${x.kwh.toFixed(1)} kWh` : "— kWh"}
                     {x.kind === "dcfc" ? " · Fast" : ""}
                   </Link>
                   {!failedTry(x) && <MoneyValue r={x} currency={currency} />}
