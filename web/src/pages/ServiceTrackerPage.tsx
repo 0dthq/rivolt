@@ -71,6 +71,12 @@ function Tracker({ vehicleID }: { vehicleID: string }) {
   // With both lists empty, say which account was read: Rivian lists visits by account.
   const noneListed = d.visits_state === "ok" && d.requests_state === "ok" && d.visits.length === 0 && d.requests.length === 0;
   const forWhom = noneListed ? ` for ${d.account_email || "the connected Rivian account"}` : "";
+  // Rivian listing the account as a driver is the likelier reason for an empty list than a second account: say that, without claiming Rivian hides them.
+  const why = !noneListed
+    ? ""
+    : d.account_role === "driver"
+      ? " Rivian lists this account as a driver of the truck, not its owner. Visits booked from the owner's account may not appear here."
+      : " If you see one in the Rivian app, check that it's signed in with the same account.";
   const kept = (part: TrackerPart) => (d.kept?.[part] ? keptText(d.kept[part], tz) : "");
   const odometerMi = (state.data?.odometer_km ?? 0) * MI_PER_KM;
   return (
@@ -87,7 +93,7 @@ function Tracker({ vehicleID }: { vehicleID: string }) {
         </p>
       )}
 
-      <Part title="Appointments" part="visits" what="your appointments" state={d.visits_state} kept={kept("visits")} count={open.length} empty={`Rivian lists no open visits${forWhom}.${noneListed ? " If you see one in the Rivian app, check that it's signed in with the same account." : ""}`}>
+      <Part title="Appointments" part="visits" what="your appointments" state={d.visits_state} kept={kept("visits")} count={open.length} empty={`Rivian lists no open visits${forWhom}.${why}`}>
         {open.map((v, i) => (
           <Row key={i} title={visitTitle(v)} lines={visitLines(v, tz)} />
         ))}

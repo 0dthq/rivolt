@@ -56,6 +56,10 @@ func TestForwardKindTimeoutsFitTheirRoutes(t *testing.T) {
 			t.Errorf("kind %s has no row in this table: add the routes that forward it and their deadlines", k)
 		}
 	}
+	// The sign-in may also wait for a new group's first owner, then make one last ask: both, after the Rivian login, inside the route.
+	if last := primeOwnerWait + 2*time.Second + forward.Kinds[forward.KindVehiclesPrime].Timeout; last+2*slack > routeDeadline {
+		t.Errorf("vehicles_prime can take %v of the sign-in's %v", last, routeDeadline)
+	}
 	if w := forward.WaitBudget(forward.KindLiveSession, routeDeadline, 12*time.Second); w > 4*time.Second {
 		t.Errorf("live_session may wait %v for a draining owner, want about 4 s (the page polls every 10 s)", w)
 	}

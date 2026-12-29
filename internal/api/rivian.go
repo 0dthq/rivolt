@@ -545,6 +545,9 @@ func finishRivianConnect(
 	if err != nil {
 		n = -1
 	}
+	// The session is stored: a client that gave up during the lookup must not cost the record of the connect or the mail about it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
 	recordFunnel(ctx, m, uid, funnelRivianConnected, "first_connect", firstConnect, "vehicles", n)
 	if n >= 0 {
 		db.RecordServerEvent(ctx, d, uid, db.EventRivianConnectOK, map[string]any{"vehicle_count": n})
