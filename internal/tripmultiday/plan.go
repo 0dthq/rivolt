@@ -480,14 +480,34 @@ func nextDeparture(arrive time.Time, ov *Overnight, explicit *time.Time, loc *ti
 	if ov.Until != "" {
 		if h, m, err := parseClock(ov.Until); err == nil {
 			a := arrive.In(loc)
-			t := time.Date(a.Year(), a.Month(), a.Day(), h, m, 0, 0, loc)
+			t := ClockTime(time.Date(a.Year(), a.Month(), a.Day(), h, m, 0, 0, time.UTC), loc)
 			if !t.After(a) {
-				t = time.Date(a.Year(), a.Month(), a.Day()+1, h, m, 0, 0, loc)
+				t = ClockTime(time.Date(a.Year(), a.Month(), a.Day()+1, h, m, 0, 0, time.UTC), loc)
 			}
 			return t
 		}
 	}
 	return arrive.Add(time.Duration(defaultParkedHrs * float64(time.Hour)))
+}
+
+// ClockTime is the moment the clocks in loc read what wall reads (its own zone is ignored). On a day they change, a time they skip is the
+// hour after and a time they show twice is the first: both are the time by the clock of before the change. (time.Date picks either.)
+func ClockTime(wall time.Time, loc *time.Location) time.Time {
+	read := time.Date(wall.Year(), wall.Month(), wall.Day(), wall.Hour(), wall.Minute(), wall.Second(), 0, time.UTC)
+	by := func(near time.Time) (time.Time, bool) { // read with the offset in force at near, and whether the clock then really says so
+		_, off := near.In(loc).Zone()
+		t := read.Add(-time.Duration(off) * time.Second).In(loc)
+		_, got := t.Zone()
+		return t, got == off
+	}
+	before, ok := by(read.Add(-24 * time.Hour))
+	if ok {
+		return before
+	}
+	if after, ok := by(read.Add(24 * time.Hour)); ok {
+		return after
+	}
+	return before
 }
 
 func parseClock(s string) (h, m int, err error) {
