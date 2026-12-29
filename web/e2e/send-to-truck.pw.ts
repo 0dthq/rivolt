@@ -63,6 +63,8 @@ async function planned(page: Page, o: { on?: boolean; canSend?: boolean; answer?
     return r.fulfill(json(o.answer ?? { result: "sent" }));
   });
   await page.route("**/api/vehicles/owned", (r) => r.fulfill(json({ vehicles: [{ id: "o1", rivian_vehicle_id: VEHICLE_ID, display_name: "Sample R1S", model: "R1S" }, ...(o.trucks ? [{ id: "o2", rivian_vehicle_id: "second-truck", display_name: "Sample R1T", model: "R1T" }] : [])] })));
+  // The stub knows where the first truck is; the second one is parked at home too.
+  await page.route("**/api/trips/start/second-truck", (r) => r.fulfill(json({ position: { lat: HOME.lat, lon: HOME.lon, soc: 80, at: new Date().toISOString() } })));
   await page.route("**/api/geocode*", (r) => {
     const q = new URL(r.request().url()).searchParams.get("q") ?? "";
     return r.fulfill(json([{ name: q, admin1: "US", country: "", latitude: q.startsWith("Des") ? 41.59 : 41.26, longitude: -95 }]));
@@ -77,6 +79,7 @@ async function planned(page: Page, o: { on?: boolean; canSend?: boolean; answer?
   await page.goto("/trips/plan");
   const bar = page.locator("[data-plan-bar]");
   await expect(bar.locator("[data-plan-field][data-heading='From']")).toContainText("Home"); // filled in: the truck is parked there
+  await expect(bar.getByRole("button", { name: "Clear From" })).toBeVisible(); // not just the Home chip of an empty row
   await bar.locator("[data-plan-field][data-heading='To']").getByPlaceholder(/To/).fill("Omaha");
   await page.getByRole("button", { name: /Omaha/ }).first().click();
   if (o.days) {
