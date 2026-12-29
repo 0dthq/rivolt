@@ -51,6 +51,7 @@ private final class FakeTrips: TripSource, @unchecked Sendable {
         if let stayError { throw stayError }
         return stays
     }
+    func tripZones(_ body: TripZonesRequest) async throws -> TripZones { TripZones(zones: [""]) }
     func planMultiday(_ body: TripMultidayRequest) async throws -> TripMultiday {
         dayRequests.append(body)
         return days ?? TripMultiday()
@@ -496,7 +497,7 @@ final class TripPlanModelTests: XCTestCase {
         guard case .planned(let trip) = m.night else { return XCTFail("\(m.night)") }
         XCTAssertFalse(trip.days.isEmpty)
         m.focusedStop = 2
-        m.clearNight()
+        await m.clearNight(source: src)
         XCTAssertEqual(m.night, .none)
         XCTAssertNil(m.focusedStop, "nor a pin of the two days on the one route")
     }
@@ -752,18 +753,21 @@ extension TripPlanModelTests {
         XCTAssertTrue(m.updateProblem?.contains("The route is unchanged") == true)
         // Taking the stop out plans again without it.
         src.planError = nil
-        await m.removeVia(m.vias[0].id, source: src)
+        await m.removeVia(at: 0, source: src)
         XCTAssertTrue(m.vias.isEmpty)
         XCTAssertEqual(src.requests.last?.waypoints.count, 2)
     }
 
-    func testANewTripStartsWithNoStops() async throws {
+    func testPlanningTheTripAgainKeepsItsStopsAndATripElsewhereHasNone() async throws {
         let src = FakeTrips()
         src.plan = try Fixture.decode(TripPlan.self, "trip_plan")
         let m = TripPlanModel()
         await planned(src, m)
         await m.addVia(AlongCharger(lat: 47.3, lon: -120.0, name: "X"), source: src)
+        await m.plan(source: src)
         XCTAssertEqual(m.vias.count, 1)
+        XCTAssertEqual(src.requests.last?.waypoints.count, 3)
+        m.destination = seattle
         await m.plan(source: src)
         XCTAssertTrue(m.vias.isEmpty)
     }

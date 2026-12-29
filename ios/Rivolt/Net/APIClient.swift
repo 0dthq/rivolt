@@ -836,6 +836,11 @@ actor APIClient {
         try await request("POST", "/api/trips/plan", body: body, patience: .long)
     }
 
+    /// The time zone at each point, looked up by the server from the place alone and kept nowhere.
+    func tripZones(_ body: TripZonesRequest) async throws -> TripZones {
+        try await request("POST", "/api/trips/zones", body: body)
+    }
+
     /// The sample trips the demo offers (static, read only).
     func demoTrips() async throws -> DemoTrips {
         try await request("GET", "/api/demo/trips")
