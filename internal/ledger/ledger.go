@@ -782,7 +782,7 @@ func AddedNothing(c Charge) bool { return addedNothing(c) }
 
 // addedNothing: a finished plug-in that put nothing into the battery.
 func addedNothing(c Charge) bool {
-	return !isOpen(c.FinalState) && !addedCharge(c)
+	return !isOpen(c.FinalState) && putNothing(c)
 }
 
 // chargedOrTyped: money that was really charged or that the person typed (Free included), as against our estimate on a
@@ -1494,7 +1494,11 @@ func receiptFor(group []Charge, cfg Config, p Period) (Receipt, bool) {
 	}
 	r.EndedAt = end.UTC()
 	// Several tries count as nothing too, whatever their traces add up to or the battery reads between them.
-	r.NoEnergy = !open && (allNothing || !addedCharge(Charge{EnergyKWh: &r.KWh, StartSoC: r.SoCStart, EndSoC: r.SoCEnd}))
+	total := Charge{StartSoC: r.SoCStart, EndSoC: r.SoCEnd}
+	if r.KWh > 0 {
+		total.EnergyKWh = &r.KWh
+	}
+	r.NoEnergy = !open && (allNothing || putNothing(total))
 	r.NoPrice = r.NoEnergy && allNoPrice && r.BilledCost == nil
 	if priced {
 		c := round4(cost)

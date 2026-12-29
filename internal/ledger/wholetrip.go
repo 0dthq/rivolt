@@ -570,10 +570,19 @@ func addedCharge(c Charge) bool {
 	return hasEnergy(c) || (c.StartSoC != nil && c.EndSoC != nil && *c.EndSoC-*c.StartSoC >= 1)
 }
 
+// putNothing: the figures say nothing went in. A 0% start is stored as missing, so an end level with no start says
+// nothing either way, and nothing is claimed.
+func putNothing(c Charge) bool {
+	if c.StartSoC == nil && val(c.EndSoC) >= 1 {
+		return false
+	}
+	return !addedCharge(c)
+}
+
 // failedPlugIn: a finished row that added nothing. A full battery or a charger waiting for its schedule isn't a failure.
 func failedPlugIn(c Charge) bool {
 	s := chargeState(c)
-	return !addedCharge(c) && !isOpen(s) && s != "charging_complete" && s != "charging_scheduled"
+	return putNothing(c) && !isOpen(s) && s != "charging_complete" && s != "charging_scheduled"
 }
 
 // troubleOf groups the outing's charges into stops away from home and returns those with trouble: a plug-in that failed with a fault, two or
