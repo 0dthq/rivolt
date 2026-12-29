@@ -45,11 +45,10 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(rows("Vehicle", false)?.last, .units)
     }
 
-    func testWithTheThemeSwitchAppearanceLeavesTheListForTheTopPicker() {
-        let on = SettingsLogic.groups(notificationsOffered: true, themeSwitch: true).map(\.title)
-        XCTAssertEqual(on, ["Account", "Security", "Vehicle", "Charging", "Trip planner", "Notifications", "Data", "About"])
-        let off = SettingsLogic.groups(notificationsOffered: true, themeSwitch: false).map(\.title)
-        XCTAssertEqual(off, ["Account", "Security", "Vehicle", "Charging", "Trip planner", "Notifications", "App", "Data", "About"])
+    func testAppearanceIsInTheAppGroupAsOnTheWeb() {
+        let groups = SettingsLogic.groups(notificationsOffered: true)
+        XCTAssertEqual(groups.map(\.title), ["Account", "Security", "Vehicle", "Charging", "Trip planner", "Notifications", "App", "Data", "About"])
+        XCTAssertEqual(groups.first { $0.title == "App" }?.rows, [.appearance])
     }
 
     func testDeleteAccountIsTheLastRowOfData() {

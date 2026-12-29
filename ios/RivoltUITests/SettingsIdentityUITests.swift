@@ -27,7 +27,6 @@ final class SettingsIdentityUITests: XCTestCase {
         let app = launch(mode)
         let button = app.buttons["settings-button"].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 20), "the account's circle is in the top bar")
-        sleep(2)
         shot(app, "settings-top-bar-\(mode)")
         button.tap()
         let identity = app.descendants(matching: .any)["settings-identity"].firstMatch
@@ -37,9 +36,14 @@ final class SettingsIdentityUITests: XCTestCase {
         expectation(for: connected, evaluatedWith: identity)
         waitForExpectations(timeout: 10)
         shot(app, "settings-list-\(mode)")
-        app.swipeUp()
+        let picker = app.descendants(matching: .any)["appearance-picker"].firstMatch
+        XCTAssertFalse(picker.exists && picker.frame.minY < app.staticTexts["Rivian account"].frame.minY, "the name card is directly above Account")
+        let planning = app.staticTexts["Planning and costs"].firstMatch
+        for _ in 0..<8 where !(planning.exists && planning.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(planning.exists, "Trip planner is a group of its own")
+        for _ in 0..<8 where !(picker.exists && picker.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(picker.exists, "Auto, Light and Dark are in the App group")
         shot(app, "settings-list-scrolled-\(mode)")
-        XCTAssertTrue(app.staticTexts["Trip planner"].exists || app.staticTexts["TRIP PLANNER"].exists, "Trip planner is a group of its own")
     }
 
     func testSettingsStartsWithWhoIsSignedInDark() { run("dark") }

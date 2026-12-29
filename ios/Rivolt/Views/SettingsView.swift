@@ -88,7 +88,7 @@ enum SettingsLogic {
     /// "Rivolt Pro" is listed only where the server bills (the account carries a plan); with billing off nothing mentions a plan, except that a
     /// free-tier account still gets its primary-vehicle row (the server limits it however the build bills). `accountOffered`: a real account, not
     /// the demo, which has no mail and no truck of its own to set these for.
-    static func groups(notificationsOffered: Bool, planOffered: Bool = false, primaryVehicleOffered: Bool = false, noticesOffered: Bool = false, statementOffered: Bool = false, accountOffered: Bool = false, receiptsOffered: Bool = false, themeSwitch: Bool = false) -> [Group] {
+    static func groups(notificationsOffered: Bool, planOffered: Bool = false, primaryVehicleOffered: Bool = false, noticesOffered: Bool = false, statementOffered: Bool = false, accountOffered: Bool = false, receiptsOffered: Bool = false) -> [Group] {
         var out = [
             Group(title: "Account", rows: [.rivian, .connection] + (planOffered ? [.plan] : []) + (noticesOffered ? [.notices] : []) + [.signOut]),
             Group(title: "Security", rows: [.devices, .passkeys]),
@@ -99,9 +99,8 @@ enum SettingsLogic {
         let notify: [Row] = (notificationsOffered ? [.notifications] : []) + (accountOffered ? [.recaps] : [])
             + (statementOffered ? [.statement] : []) + (accountOffered ? [.r2Month] : [])
         if !notify.isEmpty { out.append(Group(title: "Notifications", rows: notify)) }
-        // With the theme switch (design_preview key theme_switch) Appearance is the first row of the list instead of an App group.
-        if !themeSwitch { out.append(Group(title: "App", rows: [.appearance])) }
         out += [
+            Group(title: "App", rows: [.appearance]),
             Group(title: "Data", rows: [.export, .deleteHistory, .deleteAccount]),
             Group(title: "About", rows: [.privacy, .terms, .support, .acknowledgements]),
         ]
@@ -160,12 +159,7 @@ struct SettingsView: View {
                     }
                     .listRowBackground(Theme.card)
                 }
-                // Light, dark or Auto, first in the list so it is one tap from any screen (the person icon opens this).
-                if themeSwitch {
-                    Section { AppearancePicker() }
-                        .listRowBackground(Theme.card)
-                }
-                ForEach(SettingsLogic.groups(notificationsOffered: state.notifications.offered, planOffered: plan != .off, primaryVehicleOffered: primaryVehicleLimited, noticesOffered: hasNotices, statementOffered: statementOffered, accountOffered: !state.isDemo, receiptsOffered: receiptsOffered, themeSwitch: themeSwitch)) { group in
+                ForEach(SettingsLogic.groups(notificationsOffered: state.notifications.offered, planOffered: plan != .off, primaryVehicleOffered: primaryVehicleLimited, noticesOffered: hasNotices, statementOffered: statementOffered, accountOffered: !state.isDemo, receiptsOffered: receiptsOffered)) { group in
                     Section {
                         ForEach(group.rows, id: \.rawValue) { row in rowView(row) }
                     } header: {
@@ -265,11 +259,16 @@ struct SettingsView: View {
         case .r2Month:
             NavigationLink { R2MonthView() } label: { label(row) }
         case .appearance:
-            Picker(selection: $appearance) {
-                ForEach(AppearanceChoice.allCases) { Text($0.title).tag($0) }
-            } label: { label(row) }
-            .pickerStyle(.menu)
-            .tint(Theme.textSecondary)
+            // With the theme switch (design_preview key theme_switch): Auto, Light and Dark side by side, as on the web's App group.
+            if themeSwitch {
+                AppearancePicker()
+            } else {
+                Picker(selection: $appearance) {
+                    ForEach(AppearanceChoice.allCases) { Text($0.title).tag($0) }
+                } label: { label(row) }
+                .pickerStyle(.menu)
+                .tint(Theme.textSecondary)
+            }
         case .export:
             NavigationLink { ExportDataView() } label: { label(row) }
         case .deleteHistory:

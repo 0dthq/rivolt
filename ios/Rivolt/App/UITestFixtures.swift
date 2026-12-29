@@ -135,8 +135,6 @@ final class FixtureURLProtocol: URLProtocol {
             Self.moneyRateSet = true
             return "settings_charging"
         case ("GET", "/api/auth/me"): return ProcessInfo.processInfo.arguments.contains("-uitest-planner-gated") ? (Self.boughtPro ? (ProcessInfo.processInfo.arguments.contains("-uitest-fake-purchase") ? "me_plan_subscriber_apple" : "me_plan_subscriber") : "me_plan_free_planner_pro") : "me"
-        // Settings' first card: a connected Rivian account with months left on its sign-in.
-        case ("GET", "/api/settings/rivian/") where ProcessInfo.processInfo.arguments.contains("-uitest-settings-identity"): return "settings_rivian_connected"
         case ("GET", "/api/vehicles"): return "vehicles"
         case ("GET", "/api/trips/saved"): return "trip_saved_list"
         // The place search: a charger-list hotel (EV charging) and a plain Photon row.
@@ -504,6 +502,8 @@ final class FixtureURLProtocol: URLProtocol {
         if ProcessInfo.processInfo.arguments.contains("-uitest-own-trips"), let r = ownTripsAnswer(method, url) { return r }
         // An account with a truck has its Rivian connected.
         if method == "GET", c == ["settings", "rivian"], ProcessInfo.processInfo.environment[UITestLaunch.noTruckVariable] == nil {
+            // Settings' first card: a connected Rivian account with months left on its sign-in.
+            if ProcessInfo.processInfo.arguments.contains("-uitest-settings-identity"), let connected = data(named: "settings_rivian_connected") { return (200, connected) }
             return (200, Data((Self.rivianDisconnected ? #"{"enabled":true,"authenticated":false}"#
                                                        : #"{"enabled":true,"authenticated":true,"email":"sample@example.com"}"#).utf8))
         }
