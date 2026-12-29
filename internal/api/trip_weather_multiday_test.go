@@ -14,6 +14,7 @@ import (
 	"github.com/apohor/rivolt/internal/rivian"
 	"github.com/apohor/rivolt/internal/settings"
 	"github.com/apohor/rivolt/internal/tripmultiday"
+	"github.com/apohor/rivolt/internal/tripweather"
 	"github.com/apohor/rivolt/internal/weather"
 )
 
@@ -179,6 +180,30 @@ func TestRivianPlanCountsNoTemperatureOrWind(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Snow is named as snow, never as rain, and a day Rivian itself does not get through blames nothing of ours.
+func TestStrandedDayText(t *testing.T) {
+	snow := tripweather.NotCountedByRivian(&weather.Snapshot{TempC: -8, HasTemp: true, HasPrecip: true, PrecipMM: 1.2, HasConditions: true, Conditions: "snow"})
+	cause := tripweather.Cause([]*weather.Snapshot{snow}, []float64{50})
+	if cause != "snow" {
+		t.Fatalf("cause = %q, want snow", cause)
+	}
+	at := func(c string) *tripUnreachableDTO { return &tripUnreachableDTO{Waypoint: 1, Cause: c} }
+	const end = " truck can't reach the end of day 2. Charge more before it, or add a stop."
+	for _, c := range []struct {
+		adj  tripWeatherAdjustmentDTO
+		want string
+	}{
+		{tripWeatherAdjustmentDTO{PlannerWeather: true, Unreachable: at(cause)}, "With the snow counted, the"},
+		{tripWeatherAdjustmentDTO{PlannerWeather: true, ProfileMultiplier: 1.1, Unreachable: at("setup")}, "With your truck's setup counted, the"},
+		{tripWeatherAdjustmentDTO{PlannerWeather: true, ProfileMultiplier: 1.1}, "The"},
+		{tripWeatherAdjustmentDTO{Unreachable: at("cold")}, "With the weather and your truck's setup counted, the"},
+	} {
+		if got := strandedDayText(&c.adj, 2); got != c.want+end {
+			t.Errorf("%+v: %q", c.adj, got)
+		}
 	}
 }
 

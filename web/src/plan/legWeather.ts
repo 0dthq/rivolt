@@ -71,17 +71,17 @@ export function legWeatherTags(f: LegWeatherFacts | null): string[] {
 
 // The one estimate line (stop detail and leg popup). The multiplier is the server's per-leg figure: weather, times the driver profile when
 // the plan used one. Under 1 % either way it says nothing. Where the planner's own figures hold the temperature and the wind
-// (planner_weather), only rain is left of the weather: wet says whether the leg has it.
-export function legEstimateLine(multiplier: number, withSetup: boolean, plannerWeather = false, wet = false): string | null {
+// (planner_weather), only rain or snow is left of the weather: wet says which the leg has.
+export function legEstimateLine(multiplier: number, withSetup: boolean, plannerWeather = false, wet: "rain" | "snow" | null = null): string | null {
   const pct = Math.round((multiplier - 1) * 100);
   if (!Number.isFinite(pct) || pct === 0) return null;
-  const weather = !plannerWeather ? "Weather" : wet ? "Rain" : "";
+  const weather = !plannerWeather ? "Weather" : wet === "snow" ? "Snow" : wet ? "Rain" : "";
   const what = weather && withSetup ? `${weather} and your setup` : weather || "Your setup";
   return `${what}: ${pct < 0 ? "−" : "+"}${Math.abs(pct)}% (estimate)`;
 }
 
-// Whether a leg is wet enough to count.
-export const isWet = (leg: { precip_mm?: number }) => leg.precip_mm != null && leg.precip_mm > WET_MM;
+// What falls on a leg, when it is enough to count.
+export const legWet = (leg: { precip_mm?: number; snow?: boolean }) => (leg.precip_mm != null && leg.precip_mm > WET_MM ? (leg.snow ? "snow" : "rain") : null);
 
 // The climb note shown once the server sends it: "Climb +1,900 ft · descent −2,200 ft", in the account's unit.
 export function climbLine(climbM: number | undefined, descentM: number | undefined, distUnit: DistanceUnit): string | null {

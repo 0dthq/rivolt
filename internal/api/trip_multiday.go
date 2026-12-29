@@ -489,13 +489,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			adjFor[i] = day.WeatherAdjustment
 			if day.WeatherAdjustment != nil && day.WeatherAdjustment.stranded {
 				day.DestinationReached, day.ArrivalSoC = false, 0
-				counted := "the weather and your truck's setup"
-				if u := day.WeatherAdjustment.Unreachable; u != nil && u.Cause == "setup" {
-					counted = "your truck's setup"
-				} else if u != nil && u.Cause == "rain" {
-					counted = "the rain"
-				}
-				day.Problem = fmt.Sprintf("With %s counted, the truck can't reach the end of day %d. Charge more before it, or add a stop.", counted, d.Index)
+				day.Problem = strandedDayText(day.WeatherAdjustment, d.Index)
 			}
 			var vias []rivian.ViaPoint
 			for _, v := range d.Vias {
@@ -756,4 +750,21 @@ func errClass(err error) string {
 		return c
 	}
 	return "other"
+}
+
+// strandedDayText says why a day does not get there, naming only what our correction counted: on a plan from Rivian that is never the
+// temperature or the wind, and nothing at all when the planner itself does not get there.
+func strandedDayText(adj *tripWeatherAdjustmentDTO, day int) string {
+	var with string
+	switch u := adj.Unreachable; {
+	case !adj.PlannerWeather:
+		with = "With the weather and your truck's setup counted, the"
+	case u != nil && (u.Cause == "rain" || u.Cause == "snow"):
+		with = "With the " + u.Cause + " counted, the"
+	case u != nil && adj.ProfileMultiplier > 1:
+		with = "With your truck's setup counted, the"
+	default:
+		with = "The"
+	}
+	return fmt.Sprintf("%s truck can't reach the end of day %d. Charge more before it, or add a stop.", with, day)
 }

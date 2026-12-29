@@ -2898,7 +2898,7 @@ export type TripWeatherAdjustment = {
   adjusted_arrival_soc: number[];
   // Set when the plan reaches the destination but the corrected charge does not cover some leg: the waypoint not reached and what
   // makes the difference.
-  unreachable?: { waypoint: number; cause: "cold" | "heat" | "headwind" | "rain" | "weather" | "setup" };
+  unreachable?: { waypoint: number; cause: "cold" | "heat" | "headwind" | "rain" | "snow" | "weather" | "setup" };
   final_arrival_soc: number;
   below_target: boolean;
   target_arrival_soc: number;
@@ -2968,7 +2968,7 @@ export type PlannedWaypoint = {
   // Set on a served plan whose figures are corrected: ArrivalSoC is the corrected one and PlannedArrivalSoC the planner's;
   // ChargeLonger names why a charge takes longer than ChargeDurationSec; NotReached: the truck does not get here.
   PlannedArrivalSoC?: number;
-  ChargeLonger?: "cold" | "heat" | "headwind" | "rain" | "weather" | "setup";
+  ChargeLonger?: "cold" | "heat" | "headwind" | "rain" | "snow" | "weather" | "setup";
   NotReached?: boolean;
   DepartureSoC: number;
   ArrivalReachableMeters: number;

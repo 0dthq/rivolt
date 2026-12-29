@@ -1,6 +1,6 @@
 import { type TripPlan } from "../lib/api";
 import { usePreferences } from "../lib/preferences";
-import { tempText, windText } from "./legWeather";
+import { legWet, tempText, windText } from "./legWeather";
 
 // A charging stop is worth a warning under this arrival charge. Lower than the destination's target on purpose: the planner routinely plans stops
 // at around 10%, and a warning on nearly every plan would be ignored.
@@ -81,7 +81,8 @@ export function WeatherAdjustmentChip({ plan, destLabel }: { plan: TripPlan; des
     if (own && worst.temp_c != null && worst.temp_c < 10) out.push(`cold (${temp})`);
     if (own && worst.temp_c != null && worst.temp_c > 30) out.push(`heat (${temp})`);
     if (own && worst.headwind_kph != null && worst.headwind_kph > 10) out.push(`${windText(worst.headwind_kph, distanceUnit)} headwind`);
-    if (worst.precip_mm != null && worst.precip_mm > 0.5) out.push("rain");
+    const wet = legWet(worst);
+    if (wet) out.push(wet);
     if (adj.profile_reasons) out.push(...adj.profile_reasons);
     return out;
   })();

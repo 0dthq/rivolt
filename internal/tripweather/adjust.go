@@ -107,7 +107,7 @@ func NotCountedByRivian(s *weather.Snapshot) *weather.Snapshot {
 	if s == nil {
 		return nil
 	}
-	return &weather.Snapshot{HasPrecip: s.HasPrecip, PrecipMM: s.PrecipMM}
+	return &weather.Snapshot{HasPrecip: s.HasPrecip, PrecipMM: s.PrecipMM, HasConditions: s.HasConditions, Conditions: s.Conditions}
 }
 
 // Waypoint is what the plan says about one place on the route, in percent: the
@@ -131,7 +131,7 @@ const (
 )
 
 // Cause names what adds most to the energy over these legs: "cold", "heat",
-// "headwind" or "rain"; "weather" when none of them stands out. weights is what
+// "headwind", "rain" or "snow"; "weather" when none of them stands out. weights is what
 // each leg uses (its planned charge), in the legs' order.
 func Cause(snaps []*weather.Snapshot, weights []float64) string {
 	total := map[string]float64{}
@@ -152,11 +152,15 @@ func Cause(snaps []*weather.Snapshot, weights []float64) string {
 			total["headwind"] += w * 0.012 * math.Min(s.HeadwindKPH, 30)
 		}
 		if s.HasPrecip && s.PrecipMM > rainMM {
-			total["rain"] += w * 0.05
+			wet := "rain"
+			if s.Snowing() {
+				wet = "snow"
+			}
+			total[wet] += w * 0.05
 		}
 	}
 	cause, most := "weather", 0.0
-	for _, name := range []string{"cold", "heat", "headwind", "rain"} {
+	for _, name := range []string{"cold", "heat", "headwind", "rain", "snow"} {
 		if total[name] > most {
 			cause, most = name, total[name]
 		}

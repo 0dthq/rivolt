@@ -48,9 +48,13 @@ describe("WeatherAdjustmentChip units", () => {
     prefs("mi", "f");
     const p = plan({ temp_c: 5, headwind_kph: 40, precip_mm: 1 });
     p.weather_adjustment!.planner_weather = true;
-    render(<WeatherAdjustmentChip plan={p} />);
+    const { unmount } = render(<WeatherAdjustmentChip plan={p} />);
     expect(screen.getByText(/This counts rain\./)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/cold|headwind/);
+    unmount();
+    p.weather_adjustment!.legs[0].snow = true;
+    render(<WeatherAdjustmentChip plan={p} />);
+    expect(screen.getByText(/This counts snow\./)).toBeTruthy();
   });
   it("says feels like when the air temperature on the stop row differs", () => {
     prefs("mi", "f");
