@@ -208,7 +208,8 @@ func appTripNamePath(p string) bool {
 // key own_trips, 404 while it is off): POST exactly /api/ledger/trips, or PUT or DELETE exactly /api/ledger/trips/own_{uuid}, canonical (lower-case,
 // hyphenated). A trip Rivolt found has nothing stored and is never one of these. Only the grouping and its title are written or removed, no drive or
 // charge, and another user's id is a 404. The worst a leaked token can do is make up, change or delete those groupings, 30 a minute per user (api.go);
-// a deleted one is only in a backup, and can be put together again from the same drives. Saved trips have the same exposure (appSavedTripPath).
+// a deleted one is only in a backup, and can be put together again only while its drives and charges are all in the history the account sees. The app
+// asks before it deletes one. Saved trips have the same exposure (appSavedTripPath).
 func appOwnTripPath(method, p string) bool {
 	const trips = "/api/ledger/trips"
 	if p == trips {
