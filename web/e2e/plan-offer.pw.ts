@@ -47,7 +47,8 @@ for (const scheme of ["light", "dark"] as const) {
       const offerTop = await top("[data-plan-offer]");
       expect(offerTop).toBeGreaterThan(truck.y);
       expect(await top("[data-first-day]")).toBeGreaterThan(offerTop);
-      console.log(name, scheme, "truck tops", await page.evaluate(() => (window as unknown as { moved: number[] }).moved.join(",")), "truck ends", Math.round(truck.y + truck.height));
+      // One position from first drawn to now: nothing that arrived later pushed the truck.
+      expect(await page.evaluate(() => (window as unknown as { moved: number[] }).moved)).toHaveLength(1);
       // The whole page in one picture, with the tab bar at its foot and not across the middle.
       if (SHOTS) {
         await page.setViewportSize({ width: size.width, height: await page.evaluate(() => document.documentElement.scrollHeight) });
