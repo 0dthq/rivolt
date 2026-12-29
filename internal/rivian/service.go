@@ -32,8 +32,10 @@ const (
 	opServiceMaintenance = "VehiclesAndEnrollments"
 	serviceTTL           = 10 * time.Minute // an answer is reused this long when the page is opened again
 	serviceRefreshGap    = 30 * time.Second // and this long even when the user taps Refresh
-	// serviceAppVersion is the app version whose headers the vehicle service gateway gets (3.18.0, build 5066).
+	// serviceApp*: what the app (3.18.0, build 5066) puts in the headers the vehicle service gateway gets (3.18.0, build 5066).
 	serviceAppVersion     = "3.18.0-5066"
+	serviceAppAccept      = "multipart/mixed;deferSpec=20220824, application/graphql-response+json, application/json"
+	serviceAppUserAgent   = "okhttp/4.12.0"
 	maxServiceEstimates   = 3
 	maxServiceItems       = 50
 	maxServiceTextLen     = 200
@@ -74,11 +76,11 @@ var (
 )
 
 // vehicleServiceHeaders are the headers of the app's vehicle service client: dc-cid (a new one each request), u-sess and the apollographql
-// name and version. It sends no a-sess, no csrf-token and no Accept-Language there. Content-Type, Accept and User-Agent are ours.
+// name and version, with Apollo's Accept for a query and OkHttp's User-Agent. It sends no a-sess, no csrf-token and no Accept-Language there.
 func (c *LiveClient) vehicleServiceHeaders(h http.Header) {
 	h.Set("Content-Type", "application/json")
-	h.Set("Accept", DefaultAccept)
-	h.Set("User-Agent", DefaultUserAgent)
+	h.Set("Accept", serviceAppAccept)
+	h.Set("User-Agent", serviceAppUserAgent)
 	h.Set("apollographql-client-name", c.clientName)
 	h.Set("apollographql-client-version", serviceAppVersion)
 	h.Set("dc-cid", "m-android-"+uuid.NewString())
@@ -496,22 +498,32 @@ func (c *LiveClient) readService(ctx context.Context, vehicleID string) (*Servic
 	}
 
 	var wg sync.WaitGroup
-	run := func(f func()) {
+	// run starts one part. A panic in it would end the process, and recording with it: the part is left as failed. Its value isn't logged,
+	// as it could hold a piece of the answer.
+	run := func(slot int, op string, f func()) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer func() {
+				if recover() != nil {
+					mu.Lock()
+					defer mu.Unlock()
+					problems[slot] = op + " panic"
+				}
+			}()
 			f()
 		}()
 	}
-	run(func() {
+	run(slotRequests, opServiceRequests, func() {
 		info.RequestsState = read(slotRequests, opServiceRequests, func() (err error) {
 			info.Requests, err = c.serviceRequests(ctx, vehicleID)
 			return err
 		})
 	})
-	info.VisitsState, info.WarrantyState = account, account
-	if account == ServiceOK {
-		run(func() {
+	if account != ServiceOK {
+		info.VisitsState, info.WarrantyState = account, account
+	} else {
+		run(slotVisits, opServiceVisits, func() {
 			info.VisitsState = read(slotVisits, opServiceVisits, func() (err error) {
 				info.Visits, err = c.serviceVisits(ctx, acct, vehicleID)
 				return err
@@ -524,7 +536,7 @@ func (c *LiveClient) readService(ctx context.Context, vehicleID string) (*Servic
 				}
 				slot := slotEstimates + asked
 				asked++
-				run(func() {
+				run(slot, opServiceEstimate, func() {
 					v.EstimateState = read(slot, opServiceEstimate, func() (err error) {
 						v.EstimateTotal, v.Currency, err = c.serviceEstimate(ctx, v.id)
 						return err
@@ -532,14 +544,14 @@ func (c *LiveClient) readService(ctx context.Context, vehicleID string) (*Servic
 				})
 			}
 		})
-		run(func() {
+		run(slotWarranty, opServiceWarranty, func() {
 			info.WarrantyState = read(slotWarranty, opServiceWarranty, func() (err error) {
 				info.Warranty, err = c.serviceWarranty(ctx, acct.vin)
 				return err
 			})
 		})
 	}
-	run(func() {
+	run(slotMaintenance, opServiceMaintenance, func() {
 		info.MaintenanceState = read(slotMaintenance, opServiceMaintenance, func() (err error) {
 			info.Maintenance, err = c.serviceMaintenance(ctx, vehicleID)
 			return err

@@ -435,7 +435,8 @@ func shortServiceLimits(t *testing.T, general, vehicle, all time.Duration) {
 // A vehicle service gateway that answers nothing doesn't cost the maintenance read, which is asked at once, and each cut read is logged as
 // our time limit with how long it waited.
 func TestServiceSlowVehicleGatewayLeavesMaintenance(t *testing.T) {
-	shortServiceLimits(t, 2*time.Second, 300*time.Millisecond, 3*time.Second)
+	// The total is less than the three cut reads one after another, so reads that wait for each other fail here.
+	shortServiceLimits(t, 2*time.Second, 400*time.Millisecond, 800*time.Millisecond)
 	g := newServiceGateway(t, nil)
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
@@ -482,7 +483,8 @@ func TestServiceHeadersPerGateway(t *testing.T) {
 	for _, op := range []string{opServiceRequests, opServiceVisits, opServiceEstimate, opServiceWarranty} {
 		h := g.headers[op]
 		if h.Get("u-sess") != "tok" || !strings.HasPrefix(h.Get("dc-cid"), "m-android-") || h.Get("apollographql-client-name") != DefaultClientName ||
-			h.Get("apollographql-client-version") != "3.18.0-5066" {
+			h.Get("apollographql-client-version") != "3.18.0-5066" || h.Get("User-Agent") != "okhttp/4.12.0" ||
+			h.Get("Accept") != "multipart/mixed;deferSpec=20220824, application/graphql-response+json, application/json" {
 			t.Errorf("%s: %v", op, h)
 		}
 		for _, k := range []string{"a-sess", "csrf-token", "Accept-Language", "X-Rivolt-Version"} {
@@ -493,7 +495,7 @@ func TestServiceHeadersPerGateway(t *testing.T) {
 	}
 	for _, op := range []string{opServiceAccount, opServiceMaintenance} {
 		h := g.headers[op]
-		if h.Get("a-sess") != "app" || h.Get("csrf-token") != "csrf" || h.Get("u-sess") != "tok" || h.Get("dc-cid") != "" {
+		if h.Get("a-sess") != "app" || h.Get("csrf-token") != "csrf" || h.Get("u-sess") != "tok" || h.Get("dc-cid") != "" || h.Get("User-Agent") != DefaultUserAgent || h.Get("Accept") != DefaultAccept {
 			t.Errorf("%s: %v", op, h)
 		}
 	}

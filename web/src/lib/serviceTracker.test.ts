@@ -10,7 +10,7 @@ describe("service tracker", () => {
   it("tells refused, not loaded and empty apart", () => {
     expect(partNote("refused", 0, "None.", "your warranty")).toBe("Rivian didn't share this with your account.");
     expect(partNote("failed", 0, "None.", "your warranty")).toBe("No answer from Rivian for your warranty. Refresh to try again.");
-    expect(partNote("ok", 0, "None.", "your warranty")).toBe("None.", "your warranty");
+    expect(partNote("ok", 0, "None.", "your warranty")).toBe("None.");
     expect(partNote("ok", 2, "None.", "your warranty")).toBeNull();
   });
 
