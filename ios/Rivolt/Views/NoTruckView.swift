@@ -13,12 +13,12 @@ enum Onboarding {
 
     static let title = "Connect your Rivian"
     /// The older one-paragraph screen's words; the guided step below replaced it where the server says nothing about discovery.
-    static let explanation = "Rivolt records the drives, charges and costs of your own Rivian, so it needs your Rivian account. Your Rivian password is used once, to sign in to Rivian, and is never stored. Rivolt reads your truck's data and sends no commands to it."
+    static let explanation = "Rivolt records the drives, charges and costs of your own Rivian, so it needs your Rivian account. Your Rivian password is used once, to sign in to Rivian, and is never stored. Rivolt reads your truck's data and sends nothing to your truck unless you ask."
     static let sampleCaption = "No Rivian yet, or just curious? The sample truck shows what Rivolt does, with made-up data."
 
     // The guided step: what Rivolt does with the connection (the App Store "Trust" screenshot's words), then the three steps.
     static let lead = "Rivolt records the drives, charges and costs of your own Rivian. To start, connect the Rivian account your truck is on."
-    static let reassurance = ["Read-only.", "Never sends commands to your truck.", "Your Rivian password isn't stored."]
+    static let reassurance = ["Reads your truck's data.", "Sends nothing to your truck unless you ask.", "Your Rivian password isn't stored."]
     static let steps = [
         "Tap Connect and sign in with the email and password of your Rivian app.",
         "If Rivian sends you a code, enter it on the next screen.",

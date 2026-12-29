@@ -1,8 +1,8 @@
 # Rivolt iOS
 
 The native iPhone app for Rivolt: the **Now** card, charge and range
-**widgets** (Home Screen and Lock Screen) and **notifications**. It is
-read-only: it never sends anything to the truck.
+**widgets** (Home Screen and Lock Screen) and **notifications**. It sends
+something to your truck only when you ask it to, for example a planned trip.
 
 ## Installing
 

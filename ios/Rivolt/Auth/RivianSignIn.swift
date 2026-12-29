@@ -113,7 +113,7 @@ final class RivianSignInModel {
 /// The words of the Rivian sign-in.
 enum RivianSignInWords {
     static let title = "Rivian account"
-    static let intro = "Use the email and password of your Rivian app. Rivolt uses the password once, to sign in to Rivian, and doesn't store it. Rivolt only reads: it never sends commands to your truck."
+    static let intro = "Use the email and password of your Rivian app. Rivolt uses the password once, to sign in to Rivian, and doesn't store it. Rivolt reads your truck's data and sends nothing to your truck unless you ask."
     static let passwordAgain = "It's confirmed. Enter your Rivian password again to finish."
     static let codeIntro = "Rivian sent a code to your phone or email. Enter it here."
     static let otherAccount = "If this isn't the Rivian account you connected before, you confirm it's you first."
