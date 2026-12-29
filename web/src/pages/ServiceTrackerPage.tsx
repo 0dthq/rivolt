@@ -84,12 +84,12 @@ function Tracker({ vehicleID }: { vehicleID: string }) {
         </p>
       )}
 
-      <Part title="Appointments" part="visits" what="your appointments" state={d.visits_state} kept={kept("visits")} count={open.length} empty="No open visits.">
+      <Part title="Appointments" part="visits" what="your appointments" state={d.visits_state} kept={kept("visits")} count={open.length} empty="Rivian lists no open visits.">
         {open.map((v, i) => (
           <Row key={i} title={visitTitle(v)} lines={visitLines(v, tz)} />
         ))}
       </Part>
-      <Part title="Open requests" part="requests" what="your open requests" state={d.requests_state} kept={kept("requests")} count={d.requests.length} empty="No open requests.">
+      <Part title="Open requests" part="requests" what="your open requests" state={d.requests_state} kept={kept("requests")} count={d.requests.length} empty="Rivian lists no open requests.">
         {d.requests.map((r, i) => (
           <Row key={i} title={r.title || "Service request"} lines={[requestLine(r, tz)]} />
         ))}

@@ -20,7 +20,7 @@ import (
 
 // The service tracker (flag service_tracker): what Rivian returns about the vehicle's service, read when its owner opens the page or taps
 // Refresh and at no other time, and, after a visit that is over, whether the same kind of charging problem was recorded again. Read-only on
-// Rivian's side (internal/rivian/service.go), and nothing Rivian returns here is stored or logged.
+// Rivian's side (internal/rivian/service.go). Nothing Rivian returns here is stored, and the log gets only counts, error classes and codes.
 
 // serviceInfoClassName marks an owner reply that carries a serviceFailure body.
 const serviceInfoClassName = "service_error"

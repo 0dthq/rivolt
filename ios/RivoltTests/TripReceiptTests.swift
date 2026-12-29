@@ -29,8 +29,9 @@ final class TripReceiptTests: XCTestCase {
     /// The clock text puts a narrow no-break space before AM/PM; the words are compared with a plain one.
     private func said(_ s: String?) -> String? { s?.replacingOccurrences(of: "\u{202F}", with: " ") }
 
-    private func model(_ r: TripReceipt, metric: Bool = false, sketch: Bool = false, cost: TripCost? = nil, includeCost: Bool = false) -> TripReceiptModel {
-        TripReceiptLogic.model(r, vehicle: "R1T", metric: metric, includeSketch: sketch, includeCost: includeCost, cost: cost, viewerZone: la, locale: us)
+    /// The card as it is with the places on, unless a test says which parts it wants.
+    private func model(_ r: TripReceipt, metric: Bool = false, name: String = "", parts: ShareParts = ShareParts(places: true), cost: TripCost? = nil) -> TripReceiptModel {
+        TripReceiptLogic.model(r, name: name, vehicle: "R1T", metric: metric, parts: parts, cost: cost, viewerZone: la, locale: us)
     }
 
     func testTheCardSaysTheRowsAndTotalsInPlainWords() throws {
@@ -47,8 +48,8 @@ final class TripReceiptTests: XCTestCase {
         XCTAssertEqual(m.lines[1].subRight, "", "an added stop shows the battery only when it changes")
         XCTAssertEqual(m.lines[2].right, "18 min")
         XCTAssertEqual(m.totals.map(\.label), ["Driving", "Charging · 1 stop", "Arrive"])
-        XCTAssertEqual(m.totals.map { said($0.value)! }, ["~1 h 45 min", "18 min", "~9:05 AM PST · 32%"])
-        XCTAssertEqual(m.big.0, "~75 mi")
+        XCTAssertEqual(m.totals.map { said($0.value)! }, ["~1 h 15 min", "18 min", "~9:05 AM PST · 32%"])
+        XCTAssertEqual(m.big.0, "~50 mi", "the total is the sum of the rows as shown")
         XCTAssertEqual(m.big.1, "~2 h 03 min")
         XCTAssertEqual(m.footer, TripReceiptLogic.footer)
     }
@@ -61,7 +62,7 @@ final class TripReceiptTests: XCTestCase {
     }
 
     func testTheArrivalClockIsInTheDestinationsZone() throws {
-        let ny = TripReceiptLogic.model(try receipt(), vehicle: "R1T", metric: false, includeSketch: false, includeCost: false, cost: nil,
+        let ny = TripReceiptLogic.model(try receipt(), name: "", vehicle: "R1T", metric: false, parts: .priv, cost: nil,
                                         viewerZone: TimeZone(identifier: "America/New_York")!, locale: us)
         XCTAssertTrue(said(ny.sub)!.contains("10:00 AM EST"), "the leave time is the viewer's: \(ny.sub)")
         XCTAssertEqual(said(ny.totals.last?.value), "~9:05 AM PST · 32%", "the arrival is the destination's")
@@ -76,24 +77,145 @@ final class TripReceiptTests: XCTestCase {
         XCTAssertEqual(m.lines[0].title, "DRIVE · < 5 km")
         XCTAssertEqual(m.lines[0].right, "~2 min")
         XCTAssertEqual(m.lines[1].title, "DRIVE · 40 km", "an exact leg carries no tilde")
-        XCTAssertEqual(m.big.0, "~121 km")
+        XCTAssertEqual(m.big.0, "~40 km")
     }
 
     func testTheCostLineIsOnlyThereWhenAskedForAndEstimated() throws {
-        let r = try receipt()
-        XCTAssertNil(model(r, cost: try cost(12, 15), includeCost: false).cost, "off unless asked")
-        XCTAssertNil(model(r, cost: nil, includeCost: true).cost, "nothing to add")
-        XCTAssertNil(model(r, cost: try cost(0, 0), includeCost: true).cost)
-        XCTAssertEqual(model(r, cost: try cost(12, 15), includeCost: true).cost, .init(label: "Charging cost (estimate)", value: "$12–$15"))
-        XCTAssertEqual(model(r, cost: try cost(14.2, 14.4), includeCost: true).cost?.value, "$14")
-        XCTAssertEqual(model(r, cost: try cost(nil, 9), includeCost: true).cost?.value, "$9")
+        let r = try receipt(), on = ShareParts(cost: true)
+        XCTAssertNil(model(r, parts: .priv, cost: try cost(12, 15)).cost, "off unless asked")
+        XCTAssertNil(model(r, parts: on, cost: nil).cost, "nothing to add")
+        XCTAssertNil(model(r, parts: on, cost: try cost(0, 0)).cost)
+        XCTAssertEqual(model(r, parts: on, cost: try cost(12, 15)).cost, .init(label: "Charging cost (estimate)", value: "$12–$15"))
+        XCTAssertEqual(model(r, parts: on, cost: try cost(14.2, 14.4)).cost?.value, "$14")
+        XCTAssertEqual(model(r, parts: on, cost: try cost(nil, 9)).cost?.value, "$9")
     }
 
-    func testTheSketchIsInTheCardOnlyWhenAskedFor() throws {
-        let r = try receipt(sketch: "_p~iF~ps|U_ulLnnqC_mqNvxq`@")
-        XCTAssertNil(model(r, sketch: false).sketch)
-        XCTAssertEqual(model(r, sketch: true).sketch?.count, 1)
-        XCTAssertNil(model(try receipt(), sketch: true).sketch, "the server sent none")
+    // MARK: What each choice puts on the image
+
+    private let line = "_p~iF~ps|U_ulLnnqC_mqNvxq`@"
+    private let tripName = "Quarry weekend"
+    /// Words that would say where the trip goes.
+    private let places = ["Trinidad", "Pueblo", "Walsenburg", "Example Charger", "area"]
+
+    private func card(_ parts: ShareParts) throws -> TripReceiptModel { model(try receipt(sketch: line), name: tripName, parts: parts, cost: try cost(12, 15)) }
+
+    func testPrivateNamesNothingAndHasNoMapOrCostEvenWithTheDataAtHand() throws {
+        let m = try card(.priv)
+        for word in places + [tripName, "$", "Route map"] { XCTAssertFalse(m.text.contains(word), "Private says \(word): \(m.text)") }
+        XCTAssertNil(m.map)
+        XCTAssertEqual(m.title, "Sat, Nov 21")
+        XCTAssertEqual(said(m.sub), "Leave 7:00 AM PST · start with 90%", "the day is the title and isn't said twice")
+        XCTAssertEqual(m.lines.map(\.title), ["DRIVE · ~20 mi", "Stop", "CHARGE · 150 kW", "DRIVE · ~30 mi"])
+        XCTAssertEqual(m.lines.map(\.sub), ["", "", "", ""])
+    }
+
+    /// Every mix of the five parts: each part is on the image exactly when it was asked for, whatever else is on.
+    func testEveryMixHoldsExactlyWhatWasChosen() throws {
+        for bits in 0..<32 {
+            let p = ShareParts(name: bits & 1 > 0, places: bits & 2 > 0, map: bits & 4 > 0, exact: bits & 8 > 0, cost: bits & 16 > 0)
+            let m = try card(p), says = TripReceiptLogic.says(p, try receipt())
+            XCTAssertEqual(m.text.contains(tripName), p.name, "name, \(p)")
+            for word in places { XCTAssertEqual(m.text.contains(word), p.places, "\(word), \(p)") }
+            XCTAssertEqual(m.map, p.map ? [line] : nil, "map, \(p)")
+            XCTAssertEqual(m.cost != nil, p.cost, "cost, \(p)")
+            XCTAssertEqual(says.contains("trip name"), p.name)
+            XCTAssertEqual(says.contains("start and destination areas"), p.places)
+            XCTAssertEqual(says.contains("The map leaves out"), p.map)
+            XCTAssertEqual(says.contains("are rounded"), !p.exact)
+            XCTAssertEqual(says.contains("cost"), p.cost)
+            XCTAssertEqual(says.contains("No places"), !p.places && !p.name, "a name can hold a place, so it claims none only without one")
+        }
+    }
+
+    func testFullDetailsHasTheNameTheWayAndExactFigures() throws {
+        let rows = """
+        [{"kind":"drive","from":"Trinidad area","to":"Example Charger","dist_m":32500,"dur_s":1810,"from_soc":90,"to_soc":40},
+         {"kind":"charge","name":"Example Charger","dur_s":1080,"from_soc":40,"to_soc":80,"max_kw":150},
+         {"kind":"drive","from":"Example Charger","to":"Walsenburg area","dist_m":48280,"dur_s":2700,"from_soc":80,"to_soc":30}]
+        """
+        let m = model(try receipt(rows: rows, sketch: line, tripS: 7512), name: tripName, parts: .full, cost: try cost(12, 15))
+        XCTAssertEqual(m.title, tripName)
+        XCTAssertEqual(m.lines[0], .init(title: "Route", right: "", sub: "Trinidad area → Walsenburg area", subRight: ""))
+        XCTAssertFalse(m.text.contains("~"), "exact figures are not said to be about: \(m.text)")
+        XCTAssertEqual(m.big.0, "50 mi")
+        XCTAssertEqual(m.big.1, "2 h 05 min", "the two clock times as shown")
+    }
+
+    func testAPartTheServerDidNotSendIsNotPromised() throws {
+        XCTAssertNil(model(try receipt(), parts: .full).map, "the server sent no route")
+        XCTAssertNil(model(try receipt(sketch: line).withEmptySketch, parts: .full).map)
+        XCTAssertEqual(ShareParts.missingSays("map", failed: false), "This trip has no map that can be shared, so the image leaves it out.")
+        XCTAssertEqual(ShareParts.missingSays("places and map", failed: true), "The places and map couldn't be loaded, so the image leaves them out.")
+        XCTAssertNil(ShareParts.missingSays("", failed: false))
+    }
+
+    func testTheSentenceUnderTheChoices() throws {
+        XCTAssertEqual(TripReceiptLogic.says(.priv, try receipt()),
+                       "Shows your departure day and time, arrival time, distances and times, charge levels and charging stops. Distances and times near the start, the destination and your stops are rounded. No places and no map.")
+        XCTAssertTrue(TripReceiptLogic.says(.priv, nil).hasPrefix("Shows distances and times,"), "no times of day before the receipt says so")
+        XCTAssertTrue(TripReceiptLogic.says(ShareParts(name: true), try receipt()).hasSuffix(" No map."))
+        XCTAssertTrue(TripReceiptLogic.says(ShareParts(map: true), try receipt()).hasSuffix(" No places are named."))
+    }
+
+    // MARK: The choices
+
+    func testPresetsAndSwitches() {
+        let has = ShareParts(name: false, places: true, map: true, exact: true, cost: false)
+        XCTAssertTrue(ShareParts(places: true, map: true, exact: true).isFull(has: has), "a trip with no name or cost is full without them")
+        XCTAssertFalse(ShareParts(places: true, map: true).isFull(has: has))
+        XCTAssertTrue(ShareParts.priv.isPrivate)
+        XCTAssertFalse(ShareParts(name: true).isPrivate, "a part with no switch here is still on for the next trip")
+        XCTAssertEqual(ShareParts.full.turning(\.map, false, has: has), ShareParts(places: true, exact: true), "a hidden name or cost isn't kept on")
+    }
+
+    func testTheLastChoiceIsKeptPerAccountAndPerCard() throws {
+        let suite = "share-parts-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(ShareMemory.parts(.receipt, userID: "a", defaults: defaults), .priv, "Private until something is chosen")
+        ShareMemory.keep(.full, .receipt, userID: "a", defaults: defaults)
+        XCTAssertEqual(ShareMemory.parts(.receipt, userID: "a", defaults: defaults), .full)
+        XCTAssertEqual(ShareMemory.parts(.receipt, userID: "b", defaults: defaults), .priv, "another account on this phone")
+        XCTAssertEqual(ShareMemory.parts(.trip, userID: "a", defaults: defaults), .priv, "the other card")
+        ShareMemory.keep(.full, .receipt, userID: nil, defaults: defaults)
+        XCTAssertEqual(ShareMemory.parts(.receipt, userID: nil, defaults: defaults), .priv, "no account known: nothing is kept")
+        defaults.set(Data("x".utf8), forKey: "rivolt.tripReceipt.b")
+        XCTAssertEqual(ShareMemory.parts(.receipt, userID: "b", defaults: defaults), .priv)
+    }
+
+    /// A name the app made of the places picked, or one that holds a street address, is not offered: it would say where a person lives.
+    func testASuggestedOrAddressNameIsNotShared() throws {
+        func inputs(_ from: String, _ to: String, nights: Int = 0) throws -> JSONValue {
+            let flags = Array(repeating: "true", count: nights).joined(separator: ",")
+            return try JSONDecoder().decode(JSONValue.self, from: Data(#"{"origin":{"label":"\#(from)"},"destination":{"label":"\#(to)"},"overnight_flags":[\#(flags)]}"#.utf8))
+        }
+        let i = try inputs("12 Example Street, Trinidad, Colorado", "Walsenburg, Colorado")
+        XCTAssertEqual(SavedTripLogic.shareableName("12 Example Street to Walsenburg", inputs: i), "")
+        XCTAssertEqual(SavedTripLogic.shareableName("To Walsenburg", inputs: i), "", "this app's own suggestion from the truck")
+        XCTAssertEqual(SavedTripLogic.shareableName("From 12 example street, north", inputs: i), "")
+        XCTAssertEqual(SavedTripLogic.shareableName("Quarry weekend", inputs: i), "Quarry weekend")
+        XCTAssertEqual(SavedTripLogic.shareableName("Trinidad to Walsenburg · 2 days", inputs: try inputs("Trinidad", "Walsenburg", nights: 1)), "", "the web's suggestion")
+        XCTAssertEqual(SavedTripLogic.shareableName("Trinidad round trip", inputs: try inputs("Trinidad", "Trinidad")), "")
+        XCTAssertEqual(SavedTripLogic.shareableName("Truck to Walsenburg", inputs: try inputs("Parked truck, last seen 2 h ago", "Walsenburg")), "")
+        // The start was changed after the app named the trip: the old street is in the name and in no place any more.
+        let moved = try inputs("Pueblo, Colorado", "Walsenburg, Colorado")
+        for old in ["12 Example Street to Walsenburg", "To 12 Example Street", "12 Example Street round trip", "12 Example Street to Walsenburg · 2 days",
+                    "12 Example Street round trip 2", "12 Example Street round trip (2)", " 12 Example Street round trip ", "½ Example Lane to Walsenburg"] {
+            XCTAssertEqual(SavedTripLogic.shareableName(old, inputs: moved), "", old)
+        }
+        for own in ["Quarry weekend 2026", "Walsenburg to the quarry", "Quarry · 3 days"] {
+            XCTAssertEqual(SavedTripLogic.shareableName(own, inputs: moved), own)
+        }
+        // A suggestion is cut at 60 characters, and saving trims the space it may end in.
+        for pad in 0..<40 {
+            let long = "Example Lake Visitor Center" + String(repeating: "x", count: pad), street = "1234 Example Street North"
+            for (from, to) in [(long, street), (street, long), (street + String(repeating: "x", count: pad), "Walsenburg")] {
+                let cut = SavedTripLogic.suggestedName(origin: from, destination: to).trimmingCharacters(in: .whitespaces)
+                XCTAssertEqual(SavedTripLogic.shareableName(cut, inputs: try inputs(from, to)), "", cut)
+                XCTAssertFalse(SavedTripLogic.shareableName(cut, inputs: moved).contains("1234"), cut)
+            }
+        }
+        XCTAssertEqual(SavedTripLogic.shareableName("Quarry weekend", inputs: nil), "", "nothing to compare it with: it is left out")
     }
 
     func testNoDepartureTimeStartsTheLineWithTheCharge() throws {
@@ -102,10 +224,8 @@ final class TripReceiptTests: XCTestCase {
         XCTAssertEqual(model(r).sub, "Start with 90%")
     }
 
-    func testTheCardNamesNoPlaceButTheServersAreas() throws {
-        let m = model(try receipt())
-        XCTAssertFalse(m.text.contains("Seattle"))
-        XCTAssertEqual(TripReceiptLogic.fileName, "rivolt-trip-plan.png", "no place, date or name in the file name")
+    func testTheFileNameSaysNoPlaceDateOrName() {
+        XCTAssertEqual(TripReceiptLogic.fileName, "rivolt-trip-plan.png")
     }
 
     func testFailureWordsNeverEchoTheServer() {
@@ -118,12 +238,14 @@ final class TripReceiptTests: XCTestCase {
     func testItPaintsAPngAsTallAsTheReceiptNeeds() throws {
         let r = try receipt(sketch: "_p~iF~ps|U_ulLnnqC_mqNvxq`@")
         let plain = try XCTUnwrap(TripReceiptCanvas.png(model(r)).flatMap(UIImage.init(data:)))
-        let sketch = try XCTUnwrap(TripReceiptCanvas.png(model(r, sketch: true)).flatMap(UIImage.init(data:)))
+        let sketch = try XCTUnwrap(TripReceiptCanvas.png(model(r, parts: ShareParts(places: true, map: true))).flatMap(UIImage.init(data:)))
         XCTAssertEqual(plain.size.width, 1080)
         XCTAssertTrue((900...2400).contains(plain.size.height), "a receipt as tall as it needs to be: \(plain.size.height)")
-        XCTAssertEqual(sketch.size.height - plain.size.height, 220, accuracy: 1, "the sketch adds its band")
+        XCTAssertEqual(sketch.size.height - plain.size.height, 580, accuracy: 1, "the route adds its box")
         let long = try receipt(rows: "[" + (0..<12).map { _ in #"{"kind":"drive","from":"A area","to":"B area","dist_m":80000,"dur_s":3600,"from_soc":90,"to_soc":60,"rounded":false}"# }.joined(separator: ",") + "]")
         let tall = try XCTUnwrap(TripReceiptCanvas.png(model(long)).flatMap(UIImage.init(data:)))
+        let named = try XCTUnwrap(TripReceiptCanvas.png(model(r, name: "The long way round to the quarry with everyone from the climbing club", parts: ShareParts(name: true, places: true))).flatMap(UIImage.init(data:)))
+        XCTAssertGreaterThan(named.size.height, plain.size.height + 100, "a long name takes its own lines and the route moves under it")
         XCTAssertGreaterThan(tall.size.height, plain.size.height + 700, "every row is on the paper")
     }
 
@@ -157,9 +279,13 @@ final class TripReceiptTests: XCTestCase {
         let env = ProcessInfo.processInfo.environment
         guard let dir = env["RECEIPT_DUMP"], let file = env["RECEIPT_JSON"] else { throw XCTSkip("RECEIPT_DUMP / RECEIPT_JSON not set") }
         let r = try JSON.decoder().decode(TripReceipt.self, from: Data(contentsOf: URL(fileURLWithPath: file)))
-        for (name, sketch, withCost) in [("off", false, false), ("sketch", true, false), ("sketch-cost", true, true)] {
-            let m = model(r, sketch: sketch, cost: try cost(24, 31), includeCost: withCost)
+        for (name, parts) in [("private", ShareParts.priv), ("map", ShareParts(map: true)), ("full", .full)] {
+            let m = model(r, name: "Quarry weekend", parts: parts, cost: try cost(24, 31))
             try XCTUnwrap(TripReceiptCanvas.png(m)).write(to: URL(fileURLWithPath: dir).appendingPathComponent("ios-receipt-\(name).png"))
         }
     }
+}
+
+private extension TripReceipt {
+    var withEmptySketch: TripReceipt { var r = self; r.sketch = []; return r }
 }

@@ -18,7 +18,8 @@ struct TripReceiptModel: Equatable {
     var head: (String, String)
     var title: String
     var sub: String
-    var sketch: [String]?
+    /// The route on a map, as the server cut it (polyline6); nil when it is not on the card.
+    var map: [String]?
     var lines: [Line]
     var totals: [Total]
     var cost: Total?
@@ -26,13 +27,14 @@ struct TripReceiptModel: Equatable {
     var footer: [String]
 
     static func == (a: Self, b: Self) -> Bool {
-        a.head == b.head && a.title == b.title && a.sub == b.sub && a.sketch == b.sketch && a.lines == b.lines && a.totals == b.totals
+        a.head == b.head && a.title == b.title && a.sub == b.sub && a.map == b.map && a.lines == b.lines && a.totals == b.totals
             && a.cost == b.cost && a.big == b.big && a.footer == b.footer
     }
 
     /// Every word the card says, for tests and the preview's accessible label.
     var text: String {
         var words: [String] = [head.0, head.1, title, sub]
+        if map != nil { words.append("Route map") }
         for l in lines { words += [l.title, l.right, l.sub, l.subRight] }
         for t in totals { words += [t.label, t.value] }
         if let cost { words.append("\(cost.label) \(cost.value)") }
@@ -43,9 +45,19 @@ struct TripReceiptModel: Equatable {
 }
 
 enum TripReceiptLogic {
-    /// What the sheet says next to its buttons, in plain words (DA R4).
-    static let says = "The image shows the start and destination areas, your departure day and time, and the charging stops. Stops you added show only as an area. Distances and times near the start, the destination and your stops are rounded."
-    static let sketchSays = "A line only. The start, the destination and any stops you added are cut off."
+    /// What the image reveals, in plain words, for the parts that are really on it. A plan saved with no departure has no times of day.
+    static func says(_ p: ShareParts, _ r: TripReceipt?) -> String {
+        let has = ShareParts.sentence([
+            r?.departAt == nil ? nil : "your departure day and time", r?.totals.arriveAt == nil ? nil : "arrival time",
+            p.name ? "the trip name as you saved it" : nil, p.exact ? "exact distances and times" : "distances and times", "charge levels",
+            p.places ? "start and destination areas" : nil, p.places ? "chargers" : "charging stops", p.cost ? "estimated charging cost" : nil,
+        ])
+        let round = p.exact ? "" : " Distances and times near the start, the destination and your stops are rounded."
+        let stops = p.places ? " Stops you added show only as an area." : ""
+        let map = p.map ? " The map leaves out a few miles around home, the start, the destination and stops you added." : ""
+        return "Shows \(has).\(round)\(stops)\(map)\(p.saysNot)"
+    }
+
     /// No place, date or name: the file name says the kind and nothing else (DA R9).
     static let fileName = "rivolt-trip-plan.png"
     static let footer = ["Planned with Rivolt · rivolt.dev", "An estimate; real conditions change it.", "Not affiliated with Rivian."]
@@ -59,9 +71,13 @@ enum TripReceiptLogic {
 
     private static func pct(_ v: Double) -> String { "\(Int(v.rounded()))%" }
 
-    private static func dist(_ m: Double, metric: Bool) -> String {
-        let v = metric ? m / 1000 : m / 1609.344
-        return "\(Int(v.rounded()).formatted(.number.locale(Locale(identifier: "en_US")))) \(metric ? "km" : "mi")"
+    /// Whole miles or kilometers, as the card shows them.
+    private static func units(_ m: Double, metric: Bool) -> Int { Int((metric ? m / 1000 : m / 1609.344).rounded()) }
+
+    /// A distance that rounds to nothing is "under one step" (the server rounds to 5), not "about 0".
+    private static func dist(_ v: Int, rounded: Bool, metric: Bool) -> String {
+        let unit = metric ? "km" : "mi"
+        return v == 0 ? "< \(rounded ? 5 : 1) \(unit)" : "\(rounded ? "~" : "")\(v.formatted(.number.locale(Locale(identifier: "en_US")))) \(unit)"
     }
 
     /// The clock in a zone, always with the zone's short name: the leave time is in the viewer's zone and the arrival in the destination's, so a
@@ -74,65 +90,83 @@ enum TripReceiptLogic {
         return f.string(from: date)
     }
 
-    private static func leaveLine(_ r: TripReceipt, zone: TimeZone, locale: Locale) -> String {
-        let start = "start with \(pct(r.startSoc))"
-        guard let d = r.departAt else { return start.prefix(1).uppercased() + start.dropFirst() }
+    /// "Sat, Nov 21" in the viewer's zone; "" for a plan saved with no departure.
+    private static func leaveDay(_ r: TripReceipt, zone: TimeZone, locale: Locale) -> String {
+        guard let d = r.departAt else { return "" }
         let f = DateFormatter()
         f.locale = locale
         f.timeZone = zone
         f.setLocalizedDateFormatFromTemplate("EEEMMMd")
-        return "Leave \(f.string(from: d)) · \(clock(d, zone: zone, locale: locale)) · \(start)"
+        return f.string(from: d)
     }
 
     private static func money(_ n: Double, _ currency: String) -> String {
         n.formatted(.currency(code: currency).precision(.fractionLength(0)))
     }
 
-    /// The sketch is in the model only when the person asked for it and the server sent segments (it sends none when the cut leaves nothing); the
-    /// cost line only when asked for and there is an estimate.
-    static func model(_ r: TripReceipt, vehicle: String, metric: Bool, includeSketch: Bool, includeCost: Bool, cost: TripCost?,
+    /// The charging cost of the plan as the card says it, always as an estimate; nil when the plan has none.
+    static func costLine(_ c: TripCost?) -> TripReceiptModel.Total? {
+        guard let c, let cur = c.currency, let lo = c.dcfcSpendLow ?? c.dcfcSpendHigh, let hi = c.dcfcSpendHigh ?? c.dcfcSpendLow, hi > 0 else { return nil }
+        return .init(label: "Charging cost (estimate)", value: Int(lo.rounded()) == Int(hi.rounded()) ? money(hi, cur) : "\(money(lo, cur))–\(money(hi, cur))")
+    }
+
+    /// A part is on the card only when the person asked for it. The totals are the sums of the rows as shown, so the card adds up; the time on the
+    /// right is the whole trip, leave to arrive. `name` is the saved name as it may be shared ("" when it may not).
+    static func model(_ r: TripReceipt, name: String, vehicle: String, metric: Bool, parts: ShareParts, cost: TripCost?,
                       viewerZone: TimeZone = .current, locale: Locale = .current) -> TripReceiptModel {
-        let unit = metric ? 1000.0 : 1609.344
+        func battery(_ row: TripReceipt.Row) -> String { "\(pct(row.fromSoc)) → \(pct(row.toSoc))" }
+        let places = parts.places
         let lines: [TripReceiptModel.Line] = r.rows.map { row in
-            let tilde = row.rounded == true ? "~" : ""
+            let dur = row.durS ?? 0
             switch row.kind {
             case "drive":
-                let d = row.distM ?? 0
-                // A rounded leg that rounds to nothing is "under one step" (the server rounds to 5), not "about 0".
-                let title = row.rounded == true && Int((d / unit).rounded()) == 0 ? "< 5 \(metric ? "km" : "mi")" : "\(tilde)\(dist(d, metric: metric))"
-                return .init(title: "DRIVE · \(title)", right: (row.durS ?? 0) > 0 ? "\(tilde)\(hmin(row.durS ?? 0))" : "",
-                             sub: "\(row.from ?? "") → \(row.to ?? "")", subRight: "\(pct(row.fromSoc)) → \(pct(row.toSoc))")
+                let rounded = row.rounded == true
+                return .init(title: "DRIVE · \(dist(units(row.distM ?? 0, metric: metric), rounded: rounded, metric: metric))", right: dur > 0 ? "\(rounded ? "~" : "")\(hmin(dur))" : "",
+                             sub: places ? "\(row.from ?? "") → \(row.to ?? "")" : "", subRight: battery(row))
             case "charge":
                 let kw = (row.maxKw ?? 0) > 0 ? " · \(Int((row.maxKw ?? 0).rounded())) kW" : ""
-                return .init(title: "CHARGE\(kw)", right: hmin(row.durS ?? 0), sub: row.name ?? "", subRight: "\(pct(row.fromSoc)) → \(pct(row.toSoc))")
+                return .init(title: "CHARGE\(kw)", right: hmin(dur), sub: places ? row.name ?? "" : "", subRight: battery(row))
             default:
-                // An added stop: how long it lasts when the plan says so, and the battery only when it changes.
-                return .init(title: row.name ?? "", right: (row.durS ?? 0) > 0 ? hmin(row.durS ?? 0) : "", sub: "",
-                             subRight: Int(row.fromSoc.rounded()) == Int(row.toSoc.rounded()) ? "" : "\(pct(row.fromSoc)) → \(pct(row.toSoc))")
+                // An added stop: how long it lasts when the plan says so, and the battery only when it changes. The server's name is
+                // "Stop · <area>"; without places it is a stop and nothing more, whatever the server called it.
+                return .init(title: places ? row.name ?? "Stop" : "Stop", right: dur > 0 ? hmin(dur) : "", sub: "",
+                             subRight: Int(row.fromSoc.rounded()) == Int(row.toSoc.rounded()) ? "" : battery(row))
             }
         }
         let t = r.totals
+        let drives = r.rows.filter { $0.kind == "drive" }
+        let rounded = drives.contains { $0.rounded == true }
+        func seconds(_ kind: String) -> Double { r.rows.filter { $0.kind == kind }.reduce(0) { $0 + (($1.durS ?? 0) / 60).rounded() * 60 } }
+        // Exact, the whole trip is the two clock times as shown, which leave out the seconds.
+        var tripS = t.tripS ?? t.driveS + t.chargeS
+        if parts.exact, let leave = r.departAt, let arrive = t.arriveAt {
+            let span = ((arrive.timeIntervalSince1970 / 60).rounded(.down) - (leave.timeIntervalSince1970 / 60).rounded(.down)) * 60
+            if span > 0 { tripS = span }
+        }
         var totals: [TripReceiptModel.Total] = [
-            .init(label: "Driving", value: "~\(hmin(t.driveS))"),
-            .init(label: "Charging · \(t.stops) \(t.stops == 1 ? "stop" : "stops")", value: hmin(t.chargeS)),
+            .init(label: "Driving", value: "\(rounded ? "~" : "")\(hmin(seconds("drive")))"),
+            .init(label: "Charging · \(t.stops) \(t.stops == 1 ? "stop" : "stops")", value: hmin(seconds("charge"))),
         ]
         if let arrive = t.arriveAt {
             let zone = r.tz.flatMap(TimeZone.init(identifier:)) ?? viewerZone
-            totals.append(.init(label: "Arrive", value: "~\(clock(arrive, zone: zone, locale: locale)) · \(pct(t.arrivalSoc))"))
+            totals.append(.init(label: "Arrive", value: "\(parts.exact ? "" : "~")\(clock(arrive, zone: zone, locale: locale)) · \(pct(t.arrivalSoc))"))
         }
-        var costLine: TripReceiptModel.Total?
-        if includeCost, let c = cost, let cur = c.currency, let lo = c.dcfcSpendLow ?? c.dcfcSpendHigh, let hi = c.dcfcSpendHigh ?? c.dcfcSpendLow, hi > 0 {
-            costLine = .init(label: "Charging cost (estimate)", value: Int(lo.rounded()) == Int(hi.rounded()) ? money(hi, cur) : "\(money(lo, cur))–\(money(hi, cur))")
+        let way = places ? "\(r.start) → \(r.end)" : ""
+        let day = leaveDay(r, zone: viewerZone, locale: locale)
+        let title = [parts.name ? name : "", way, day].first { !$0.isEmpty } ?? "Trip plan"
+        var sub = "Start with \(pct(r.startSoc))"
+        if let leave = r.departAt {
+            sub = "Leave \(title == day ? "" : "\(day) · ")\(clock(leave, zone: viewerZone, locale: locale)) · start with \(pct(r.startSoc))"
         }
         return TripReceiptModel(
             head: ("RIVOLT · TRIP PLAN", vehicle),
-            title: "\(r.start) → \(r.end)",
-            sub: leaveLine(r, zone: viewerZone, locale: locale),
-            sketch: includeSketch && !(r.sketch ?? []).isEmpty ? r.sketch : nil,
-            lines: lines,
+            title: title,
+            sub: sub,
+            map: parts.map && !(r.sketch ?? []).isEmpty ? r.sketch : nil,
+            lines: !way.isEmpty && title != way ? [.init(title: "Route", right: "", sub: way, subRight: "")] + lines : lines,
             totals: totals,
-            cost: costLine,
-            big: ("~\(dist(t.distM, metric: metric))", "~\(hmin(t.tripS ?? t.driveS + t.chargeS))"),
+            cost: parts.cost ? costLine(cost) : nil,
+            big: (dist(drives.reduce(0) { $0 + units($1.distM ?? 0, metric: metric) }, rounded: rounded, metric: metric), "\(parts.exact ? "" : "~")\(hmin(tripS))"),
             footer: footer)
     }
 

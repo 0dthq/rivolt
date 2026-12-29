@@ -9,6 +9,8 @@ final class ReceiptProbe {
 /// carries no metadata text.
 struct TripReceiptCanvas: View {
     let model: TripReceiptModel
+    /// The map under the route; nil draws the route as a plain line.
+    var basemap: ShareBasemap.Picture?
     /// The canvas height. The first pass is tall and a probe learns the paper's height; the second is cut to it.
     var height: CGFloat = 8000
     var probe: ReceiptProbe?
@@ -16,6 +18,8 @@ struct TripReceiptCanvas: View {
     static let width: CGFloat = 1080
     private static let pad: CGFloat = 80
     private static let edge: CGFloat = 36
+    /// The box of the route map, in the card's pixels.
+    static let mapSize = CGSize(width: width - 2 * (edge + pad), height: 560)
     private static let ground = Color(red: 10 / 255, green: 10 / 255, blue: 10 / 255)
     private static let paper = Color(red: 245 / 255, green: 242 / 255, blue: 234 / 255)
     private static let ink = Color(red: 23 / 255, green: 23 / 255, blue: 23 / 255)
@@ -24,7 +28,7 @@ struct TripReceiptCanvas: View {
 
     var body: some View {
         Canvas { ctx, _ in
-            let paperH = Self.draw(ctx, model, canvasHeight: height)
+            let paperH = Self.draw(ctx, model, basemap, canvasHeight: height)
             probe?.height = paperH
             // The bottom edge: ground below the paper, with a scallop of ground bites into it.
             ctx.fill(Path(CGRect(x: 0, y: paperH, width: Self.width, height: Self.edge + 20)), with: .color(Self.ground))
@@ -113,7 +117,7 @@ struct TripReceiptCanvas: View {
     }
 
     /// Lays the receipt out from the top and returns where the paper ends.
-    private static func draw(_ ctx: GraphicsContext, _ m: TripReceiptModel, canvasHeight: CGFloat) -> CGFloat {
+    private static func draw(_ ctx: GraphicsContext, _ m: TripReceiptModel, _ basemap: ShareBasemap.Picture?, canvasHeight: CGFloat) -> CGFloat {
         let l = edge + pad
         let r = width - edge - pad
         let inner = r - l
@@ -125,14 +129,20 @@ struct TripReceiptCanvas: View {
         y += 90
         var size: CGFloat = 64
         while size > 34 && measure(ctx, m.title, size, .heavy, .sans) > inner { size -= 4 }
-        text(ctx, m.title, size, .heavy, .sans, ink, x: l, y: y)
-        y += 50
+        // A name of the person's own can be longer than one line at the smallest size.
+        let title = wrap(ctx, m.title, size, .heavy, .sans, max: inner)
+        for (i, t) in title.enumerated() { text(ctx, clip(ctx, t, size, .heavy, .sans, max: inner), size, .heavy, .sans, ink, x: l, y: y + CGFloat(i) * (size + 8)) }
+        y += CGFloat(title.count - 1) * (size + 8) + 50
         text(ctx, clip(ctx, m.sub, 28, .regular, .mono, max: inner), 28, .regular, .mono, muted, x: l, y: y)
         y += 40
-        let paths = (m.sketch ?? []).map { DriveRoute.decode($0, precision: 6) }.filter { $0.count >= 2 }
+        let paths = (m.map ?? []).map { DriveRoute.decode($0, precision: 6) }.filter { $0.count >= 2 }
         if !paths.isEmpty {
-            drawRoute(ctx, paths, x: l, y: y + 10, w: inner, h: 200)
-            y += 240
+            if let basemap {
+                MoneyShareCardCanvas.drawBasemap(ctx, basemap, x: l, y: y, w: mapSize.width, h: mapSize.height)
+            } else {
+                drawRoute(ctx, paths, x: l, y: y + 10, w: mapSize.width, h: mapSize.height - 20)
+            }
+            y += mapSize.height + 40
         } else {
             y += 20
         }
@@ -187,13 +197,13 @@ struct TripReceiptCanvas: View {
 
     /// The receipt as a PNG, made on the phone: one tall pass to find where the paper ends, then one cut to it.
     @MainActor
-    static func png(_ model: TripReceiptModel) -> Data? {
+    static func png(_ model: TripReceiptModel, basemap: ShareBasemap.Picture? = nil) -> Data? {
         let probe = ReceiptProbe()
-        let first = ImageRenderer(content: TripReceiptCanvas(model: model, probe: probe))
+        let first = ImageRenderer(content: TripReceiptCanvas(model: model, basemap: basemap, probe: probe))
         first.scale = 1
         _ = first.uiImage
         guard let paperH = probe.height else { return nil }
-        let r = ImageRenderer(content: TripReceiptCanvas(model: model, height: paperH + edge))
+        let r = ImageRenderer(content: TripReceiptCanvas(model: model, basemap: basemap, height: paperH + edge))
         r.scale = 1
         return r.uiImage?.pngData()
     }

@@ -1,0 +1,281 @@
+{
+  "version": 1,
+  "tz": "UTC",
+  "currency": "USD",
+  "trip": {
+    "trip_id": "trip_drv_out_1",
+    "vehicle_id": "veh-fixture",
+    "started_at": "2026-06-12T14:00:00Z",
+    "ended_at": "2026-06-15T20:05:00Z",
+    "miles": 516,
+    "drive_ids": [
+      "drv_out_1",
+      "drv_out_2",
+      "drv_there",
+      "drv_back_1",
+      "drv_back_2"
+    ],
+    "charge_ids": [
+      "chg_fail_1",
+      "chg_fail_2",
+      "chg_mid",
+      "chg_inn",
+      "chg_mid_2"
+    ],
+    "fast_sessions": 2,
+    "max_km_from_home": 334,
+    "kwh_used": 215,
+    "kwh_added": 184,
+    "cost": 55.44,
+    "cost_source_mix": {
+      "rivian": 29.04,
+      "network_estimate": 26.4
+    },
+    "estimated_share": 0.4762,
+    "unpriced_sessions": 1,
+    "efficiency_mi_per_kwh": 2.4,
+    "plan": null
+  },
+  "in_progress": false,
+  "charging_min": 620,
+  "fast_min": 80,
+  "directions": {
+    "drv_out_1": "out",
+    "drv_out_2": "out",
+    "drv_there": "local",
+    "drv_back_1": "back",
+    "drv_back_2": "back"
+  },
+  "days": [
+    {
+      "date": "2026-06-12",
+      "drive_ids": [
+        "drv_out_1",
+        "drv_out_2"
+      ],
+      "charge_ids": [
+        "chg_fail_1",
+        "chg_fail_2",
+        "chg_mid"
+      ],
+      "miles": 249,
+      "kwh_used": 104,
+      "kwh_added": 66,
+      "efficiency_mi_per_kwh": 2.39,
+      "charging_min": 42,
+      "fast_min": 42,
+      "cost": 29.04,
+      "estimated_cost": 0,
+      "unpriced_sessions": 0,
+      "start_soc": 71,
+      "end_soc": 38,
+      "plan_status": "compared",
+      "plans": [
+        {
+          "saved_trip_id": "00000000-0000-4000-8000-0000000000a1",
+          "name": "North for the weekend",
+          "status": "linked",
+          "comparison": {
+            "status": "complete",
+            "currency": "USD",
+            "plan_from": "snapshot",
+            "leg": {
+              "started_at": "2026-06-12T14:00:00Z",
+              "arrived_at": "2026-06-12T19:10:00Z",
+              "miles": 249,
+              "drive_ids": [
+                "drv_out_1",
+                "drv_out_2"
+              ],
+              "charge_ids": [
+                "chg_mid"
+              ]
+            },
+            "metrics": [
+              {
+                "metric": "cost",
+                "unit": "USD",
+                "planned": 24,
+                "actual": 29.04,
+                "delta": 5.04,
+                "reasons": [],
+                "actual_complete": true,
+                "actual_sources": {
+                  "rivian": 29.04
+                }
+              },
+              {
+                "metric": "energy_kwh",
+                "unit": "kWh",
+                "planned": 98,
+                "actual": 104,
+                "delta": 6,
+                "reasons": []
+              },
+              {
+                "metric": "dcfc_stops",
+                "unit": "count",
+                "planned": 1,
+                "actual": 2,
+                "delta": 1,
+                "reasons": [
+                  {
+                    "code": "extra_stop",
+                    "amount": null,
+                    "detail": "You made an extra fast-charge stop.",
+                    "count": 1
+                  }
+                ]
+              },
+              {
+                "metric": "arrival_soc",
+                "unit": "%",
+                "planned": 46,
+                "actual": 38,
+                "delta": -8,
+                "reasons": [
+                  {
+                    "code": "start_soc_differed",
+                    "amount": null,
+                    "detail": "You left with 71%, not the planned 85%.",
+                    "soc": 71,
+                    "plan_soc": 85
+                  }
+                ]
+              },
+              {
+                "metric": "duration",
+                "unit": "min",
+                "planned": 290,
+                "actual": 310,
+                "delta": 20,
+                "reasons": []
+              },
+              {
+                "metric": "miles",
+                "unit": "mi",
+                "planned": 245,
+                "actual": 249,
+                "delta": 4,
+                "reasons": []
+              }
+            ],
+            "stops": []
+          }
+        }
+      ]
+    },
+    {
+      "date": "2026-06-13",
+      "drive_ids": [
+        "drv_there"
+      ],
+      "charge_ids": [
+        "chg_inn"
+      ],
+      "miles": 9,
+      "kwh_used": 4,
+      "kwh_added": 58,
+      "efficiency_mi_per_kwh": 2.3,
+      "charging_min": 540,
+      "fast_min": 0,
+      "cost": 0,
+      "estimated_cost": 0,
+      "unpriced_sessions": 1,
+      "start_soc": 38,
+      "end_soc": 82,
+      "plan_status": "none",
+      "plans": []
+    },
+    {
+      "date": "2026-06-14",
+      "drive_ids": [],
+      "charge_ids": [],
+      "miles": 0,
+      "kwh_used": 0,
+      "kwh_added": 0,
+      "efficiency_mi_per_kwh": null,
+      "charging_min": 0,
+      "fast_min": 0,
+      "cost": 0,
+      "estimated_cost": 0,
+      "unpriced_sessions": 0,
+      "start_soc": null,
+      "end_soc": null,
+      "plan_status": "none",
+      "plans": []
+    },
+    {
+      "date": "2026-06-15",
+      "drive_ids": [
+        "drv_back_1",
+        "drv_back_2"
+      ],
+      "charge_ids": [
+        "chg_mid_2"
+      ],
+      "miles": 258,
+      "kwh_used": 107,
+      "kwh_added": 60,
+      "efficiency_mi_per_kwh": 2.41,
+      "charging_min": 38,
+      "fast_min": 38,
+      "cost": 26.4,
+      "estimated_cost": 26.4,
+      "unpriced_sessions": 0,
+      "start_soc": 80,
+      "end_soc": 34,
+      "plan_status": "none",
+      "plans": []
+    }
+  ],
+  "insights": [
+    {
+      "code": "left_low",
+      "detail": "Left with 71%; the plan had 85%.",
+      "date": "2026-06-12",
+      "soc": 71,
+      "plan_soc": 85
+    },
+    {
+      "code": "different_route",
+      "detail": "Took a different route from the plan for about 31 miles.",
+      "date": "2026-06-12",
+      "miles": 31
+    },
+    {
+      "code": "unpriced",
+      "detail": "1 charge has no price, so the cost is incomplete.",
+      "count": 1,
+      "charge_ids": [
+        "chg_inn"
+      ]
+    }
+  ],
+  "trouble": [
+    {
+      "started_at": "2026-06-12T16:08:00Z",
+      "date": "2026-06-12",
+      "network": "Example Charging",
+      "charge_ids": [
+        "chg_fail_1",
+        "chg_fail_2"
+      ],
+      "failed_at_least": 2,
+      "cut_off": 0,
+      "reasons": [
+        {
+          "state": "charging_station_error",
+          "text": "The charger reported an error",
+          "count": 2
+        }
+      ],
+      "worked": {
+        "charge_id": "chg_mid",
+        "started_at": "2026-06-12T16:20:00Z",
+        "kwh": 66,
+        "minutes": 42
+      }
+    }
+  ]
+}

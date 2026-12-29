@@ -433,6 +433,9 @@ struct MultidaySections: View {
                     day, since: trip.days.first?.departAt?.date,
                     departZone: TripPlanLogic.zone(previous?.endTz) ?? .current, arriveZone: TripPlanLogic.zone(day.endTz) ?? .current)
                 if !line.isEmpty { Text(line).themeText(.title, color: Theme.textPrimary).fixedSize(horizontal: false, vertical: true) }
+                if let first = TripPlanLogic.backupFirstLine(day, after: previous) {
+                    Text(first).themeText(.value, color: Theme.estimate).fixedSize(horizontal: false, vertical: true)
+                }
                 if let route = day.plan.best {
                     Text(TripPlanLogic.summary(route, metric: metric)).themeText(.value, color: Theme.textBody)
                     Text(TripPlanLogic.stopsTitle(route)).themeText(.subline, color: Theme.textSecondary)
@@ -456,7 +459,8 @@ struct MultidaySections: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Night at \(o.name ?? "the stay")").themeText(.value, color: model.focusedStop == nightIndex ? Theme.accent : Theme.textPrimary)
                             ProTag()
-                            Text(TripPlanLogic.nightLine(o)).themeText(.subline, color: Theme.textSecondary)
+                            Text(TripPlanLogic.nightLine(o, of: day, next: trip.days.first { $0.index == day.index + 1 }))
+                                .themeText(.subline, color: Theme.textSecondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -532,7 +536,7 @@ struct SavedTripsList: View {
             } message: { _ in
                 Text("You can't undo this. Any public link to the trip stops working.")
             }
-            .sheet(item: $sharing) { TripReceiptSheet(trip: $0, vehicleModel: model.vehicleModel ?? "") }
+            .sheet(item: $sharing) { TripReceiptSheet(trip: $0, vehicleModel: model.vehicleModel ?? "", userID: state.lastMe?.userId) }
             // A tapped trip-recap notification arrives as a pending route; the list may not have loaded yet.
             .task(id: state.notifications.pendingRoute) { await openNotifiedTrip() }
     }
@@ -658,13 +662,13 @@ struct PlanVsActualPart: View {
             Text("Trip in progress. We'll compare when you're home.").themeText(.value, color: Theme.textSecondary)
         case .suggested:
             Text(PlanVsActualLogic.question(top)).themeText(.value, color: Theme.textPrimary)
-            if let c = part.comparison { Figures(comparison: c, candidateMiles: top?.miles) }
+            if let c = part.comparison { PlanVsActualFigures(comparison: c, candidateMiles: top?.miles) }
             if let id = top?.tripId {
                 Button("Confirm") { act(id, true) }.buttonStyle(ThemeSecondaryButtonStyle()).disabled(busy)
                 Button("Not this trip") { act(id, false) }.buttonStyle(ThemeSecondaryButtonStyle()).disabled(busy)
             }
         case .linkedFull, .linkedPartial:
-            if let c = part.comparison { Figures(comparison: c, candidateMiles: nil) }
+            if let c = part.comparison { PlanVsActualFigures(comparison: c, candidateMiles: nil) }
             if part.link?.linkStale == true {
                 Text("This match was re-found after your data changed; check it still looks right.").themeText(.subline, color: Theme.textSecondary)
             }
@@ -673,7 +677,8 @@ struct PlanVsActualPart: View {
     }
 }
 
-private struct Figures: View {
+/// Planned against actual, line by line: under a saved trip, and beside a road trip's day.
+struct PlanVsActualFigures: View {
     let comparison: PlanVsActual.Comparison
     let candidateMiles: Double?
 

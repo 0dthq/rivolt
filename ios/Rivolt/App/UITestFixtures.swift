@@ -146,10 +146,18 @@ final class FixtureURLProtocol: URLProtocol {
         case ("GET", _) where path.contains("/app/pages/"): return "page_" + (path.split(separator: "/").last ?? "")
         // The preview-only designs: off unless the UI test asks for the theme switch.
         case ("GET", "/api/config"): let args = ProcessInfo.processInfo.arguments
-            return args.contains("-uitest-charging") ? "config_now_charge" : args.contains("-uitest-driving") ? "config_now_drive" : args.contains("-uitest-parked") ? "config_now_parked" : args.contains("-uitest-trip-receipt") ? "config_trip_receipt" : args.contains("-uitest-share-map") ? "config_share_map" : args.contains("-uitest-now-v2") ? "config_now_v2" : args.contains("-uitest-theme-switch") ? "config_theme_switch" : nil
+            return args.contains("-uitest-charging") ? "config_now_charge" : args.contains("-uitest-driving") ? "config_now_drive" : args.contains("-uitest-parked") ? "config_now_parked" : args.contains("-uitest-trip-receipt") ? "config_trip_receipt" : args.contains("-uitest-whole-trip") ? "config_whole_trip" : args.contains("-uitest-share-map") ? "config_share_map" : args.contains("-uitest-now-v2") ? "config_now_v2" : args.contains("-uitest-theme-switch") ? "config_theme_switch" : nil
         // The round-trip launch: one merged drive of three real legs (a zero-distance stub between two of them left out), each leg's own route and the samples.
         case ("GET", "/api/activity") where ProcessInfo.processInfo.arguments.contains("-uitest-round-trip"): return "activity_round_trip"
         case ("GET", "/api/samples") where ProcessInfo.processInfo.arguments.contains("-uitest-round-trip"): return "samples_round_trip"
+        // The road trips list and one whole trip, with its drives, charges and routes; a name saved is answered as kept.
+        case ("GET", "/api/ledger/trips") where ProcessInfo.processInfo.arguments.contains("-uitest-whole-trip"): return "road_trips"
+        case ("GET", "/api/activity") where ProcessInfo.processInfo.arguments.contains("-uitest-whole-trip"): return "whole_trip_activity"
+        case ("GET", "/api/drives") where ProcessInfo.processInfo.arguments.contains("-uitest-whole-trip"): return "whole_trip_drives"
+        case ("GET", "/api/charges") where ProcessInfo.processInfo.arguments.contains("-uitest-whole-trip"): return "whole_trip_charges"
+        case ("GET", _) where path.hasPrefix("/api/ledger/trips/") && path.hasSuffix("/card") && ProcessInfo.processInfo.arguments.contains("-uitest-whole-trip"): return "whole_trip_card"
+        case ("GET", _) where path.hasPrefix("/api/ledger/trips/") && ProcessInfo.processInfo.arguments.contains("-uitest-whole-trip"): return "whole_trip"
+        case ("PUT", _) where path.hasPrefix("/api/ledger/trips/") && path.hasSuffix("/name") && ProcessInfo.processInfo.arguments.contains("-uitest-whole-trip"): return "whole_trip_name"
         case ("GET", "/api/activity"): return "activity"
         // The Activity map's two lists (empty: the UI test counts how often they are read).
         case ("GET", "/api/drives"): return "drives_list"

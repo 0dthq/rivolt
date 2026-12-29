@@ -66,7 +66,15 @@ final class DataActionsUITests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
         name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "Work laptop")
-        app.alerts.buttons["Save"].tap()
+        let typed = expectation(for: NSPredicate(format: "value == 'Work laptop'"), evaluatedWith: name)
+        XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: 10), .completed, "the name is typed")
+        // On a new simulator the keyboard hides and comes back just after the typing; the dialog moves with it and a tap can miss Save.
+        let dialog = app.alerts.firstMatch
+        for _ in 0..<3 where dialog.exists {
+            dialog.buttons["Save"].tap()
+            if dialog.waitForNonExistence(timeout: 3) { break }
+        }
+        XCTAssertFalse(dialog.exists, "Save closes the dialog")
         XCTAssertTrue(app.buttons["Rename Work laptop"].waitForExistence(timeout: 10), "the list was read again")
         XCTAssertFalse(app.buttons["Remove Example laptop"].exists)
     }
