@@ -40,12 +40,40 @@ func TestTripWeatherAdjustment_StrandedIsUnreachable(t *testing.T) {
 	if u := adj.Unreachable; u == nil || u.Waypoint != 1 || u.Cause != "setup" {
 		t.Errorf("unreachable = %+v, want the first stop, the truck's setup", u)
 	}
-	out := unreachable(plan)
+	out := correctedPlan(plan, adj)
 	rt := out.Routes[0]
 	if rt.DestinationReached || rt.ArrivalSoC != 0 || rt.Waypoints[2].ArrivalSoC != 0 {
 		t.Errorf("served route = %+v", rt)
 	}
 	if !plan.Routes[0].DestinationReached || plan.Routes[0].Waypoints[2].ArrivalSoC != 20 {
 		t.Error("the planner's own plan was changed")
+	}
+}
+
+// The served plan carries the corrected arrivals, and the planner's own go beside them. All figures made up.
+func TestCorrectedPlan_ServesCorrectedArrivals(t *testing.T) {
+	plan := &rivian.TripPlan{Routes: []rivian.TripRoute{{DestinationReached: true, ArrivalSoC: 44, Waypoints: []rivian.PlannedWaypoint{
+		{WaypointType: "origin", DepartureSoC: 70},
+		{ArrivalSoC: 55, DepartureSoC: 55},
+		{ArrivalSoC: 40, DepartureSoC: 80},
+		{WaypointType: "destination", ArrivalSoC: 44},
+	}}}}
+	const m = 1.2
+	adj := computeTripWeatherAdjustment(context.Background(), plan, 70, 10, nil, nil, m, nil, false)
+	rt := correctedPlan(plan, adj).Routes[0]
+	for i, want := range []float64{70, 52, 34, 36.8} {
+		got := rt.Waypoints[i].ArrivalSoC
+		if i == 0 {
+			got = rt.Waypoints[0].DepartureSoC
+		}
+		if math.Abs(got-want) > 1e-6 {
+			t.Errorf("waypoint %d arrives %v, want %v", i, got, want)
+		}
+	}
+	if rt.Waypoints[1].DepartureSoC != 52 || rt.Waypoints[2].DepartureSoC != 80 || math.Abs(rt.ArrivalSoC-36.8) > 1e-6 {
+		t.Errorf("leaves %v and %v, arrives %v", rt.Waypoints[1].DepartureSoC, rt.Waypoints[2].DepartureSoC, rt.ArrivalSoC)
+	}
+	if adj.Cause != "setup" || len(adj.PlannedArrivalSoC) != 3 || adj.PlannedArrivalSoC[1] != 40 || plan.Routes[0].Waypoints[2].ArrivalSoC != 40 {
+		t.Errorf("cause %q planned %v, or the planner's plan was changed", adj.Cause, adj.PlannedArrivalSoC)
 	}
 }

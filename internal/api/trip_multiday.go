@@ -408,6 +408,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 		// climb and radar of each day, which read that line. One climb and one radar deadline for every day of the response, not one per day.
 		resp.Days = make([]tripPlanMultidayDay, 0, len(out.Days))
 		labelled := make([]*rivian.TripPlan, len(out.Days))
+		adjFor := make([]*tripWeatherAdjustmentDTO, len(out.Days))
 		for i, d := range out.Days {
 			day := tripPlanMultidayDay{Day: d, StartTZ: zonelookup.For(d.Start.Latitude, d.Start.Longitude), EndTZ: zonelookup.For(d.End.Latitude, d.End.Longitude)}
 			if ex, ok := extras[d.Plan]; ok {
@@ -420,8 +421,8 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 				}
 				day.WeatherAdjustment, day.Costs = enr.enrich(r.Context(), d.Plan, d.DepartureSoC, target)
 			}
+			adjFor[i] = day.WeatherAdjustment
 			if day.WeatherAdjustment != nil && day.WeatherAdjustment.stranded {
-				day.Plan = unreachable(day.Plan)
 				day.DestinationReached, day.ArrivalSoC = false, 0
 				day.Problem = fmt.Sprintf("With the weather and your truck's setup counted, the truck can't reach the end of day %d. Charge more before it, or add a stop.", d.Index)
 			}
@@ -429,7 +430,7 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			for _, v := range d.Vias {
 				vias = append(vias, rivian.ViaPoint{Lat: v.Latitude, Lon: v.Longitude, EntityID: v.EntityID})
 			}
-			labelled[i] = rivian.LabelStops(day.Day.Plan, vias, d.Overnight != nil) // the plan as served, not the planner's
+			labelled[i] = rivian.LabelStops(d.Plan, vias, d.Overnight != nil)
 			resp.Days = append(resp.Days, day)
 		}
 		for i, p := range withGeometryAll(r.Context(), labelled, routeOptsOf(req.RoutePreferences.toRivian())) {
@@ -444,6 +445,13 @@ func handleTripPlanMultiday(c rivian.Client, mon *rivian.StateMonitor, pool *sql
 			day.ElevationProfile = addLegClimb(climbCtx, day.WeatherAdjustment, day.Day.Plan)
 			if !farFuture {
 				addLegRadar(radarCtx, day.WeatherAdjustment, day.Day.Plan)
+			}
+			// Last: the climb and the radar read the planner's own times.
+			if adj := adjFor[i]; adj != nil {
+				day.Day.Plan = correctedPlan(day.Day.Plan, adj)
+				if rt := day.Day.Plan.Routes; len(rt) > 0 && rt[0].DestinationReached {
+					day.Day.ArrivalSoC = rt[0].ArrivalSoC
+				}
 			}
 		}
 		addOvernightBackups(r.Context(), find, resp.Days, noTesla)

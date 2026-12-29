@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -286,4 +287,26 @@ func ownsVehicle(ctx context.Context, mon *rivian.StateMonitor, pool *sql.DB, ui
 		}
 	}
 	return false
+}
+
+// serve is correctedPlan for every route of the plan: the first with the
+// adjustment already made for it, each alternative with its own.
+func (e *planEnricher) serve(ctx context.Context, plan *rivian.TripPlan, first *tripWeatherAdjustmentDTO, startingSoC float64, target *float64) *rivian.TripPlan {
+	if plan == nil || first == nil {
+		return plan
+	}
+	out := correctedPlan(plan, first)
+	for i := 1; i < len(plan.Routes); i++ {
+		one := *plan
+		one.Routes = plan.Routes[i : i+1]
+		adj, _ := e.enrich(ctx, &one, startingSoC, target)
+		if adj == nil {
+			continue
+		}
+		served := *out
+		served.Routes = slices.Clone(out.Routes)
+		served.Routes[i] = correctedPlan(&one, adj).Routes[0]
+		out = &served
+	}
+	return out
 }
