@@ -318,7 +318,9 @@ func mountOwnChargers(r chi.Router, d Deps, read ...func(http.Handler) http.Hand
 		return near
 	}
 	r.With(on).With(read...).Get("/charges/{id}/charger", with(func(s ownChargerStore) http.HandlerFunc {
-		return handleChargerChoices(s, listed, hostPlacesAround(d.HostPlaces))
+		return func(w http.ResponseWriter, r *http.Request) {
+			handleChargerChoices(s, listed, hostPlacesAround(r.Context(), d.HostPlaces))(w, r)
+		}
 	}))
 	r.With(on).Put("/charges/{id}/charger", with(handleNameCharger))
 	r.With(on).Post("/charges/{id}/charger/skip", with(handleSkipCharger))
