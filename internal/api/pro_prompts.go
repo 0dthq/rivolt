@@ -31,7 +31,11 @@ const (
 )
 
 // proPromptWheres is the fixed list of places a prompt can be dismissed from. The path value is checked against it; anything else is 404.
-var proPromptWheres = []string{"lapse_banner", "planner"}
+// "plan_offer" is Now's "Plan a trip" card, not a Pro prompt: it shares the store so that "Hide this" holds on every device, and it
+// stays hidden for good.
+const promptPlanOffer = "plan_offer"
+
+var proPromptWheres = []string{"lapse_banner", "planner", promptPlanOffer}
 
 type promptMark struct {
 	DismissedAt time.Time `json:"dismissed_at"`
@@ -78,7 +82,11 @@ func hiddenPrompts(ctx context.Context, db *sql.DB, uid uuid.UUID, changedAt, no
 	marks := parsePromptState(all[keyPromptState])
 	out := []string{}
 	for _, w := range proPromptWheres {
-		if promptHidden(marks[w], changedAt, now) {
+		since := changedAt
+		if w == promptPlanOffer {
+			since = time.Time{}
+		}
+		if promptHidden(marks[w], since, now) {
 			out = append(out, w)
 		}
 	}
@@ -102,6 +110,9 @@ func dismissPrompt(ctx context.Context, db *sql.DB, uid uuid.UUID, where string,
 	}
 	marks := parsePromptState(cur.String)
 	m := marks[where]
+	if where == promptPlanOffer {
+		changedAt = time.Time{}
+	}
 	if !changedAt.IsZero() && m.DismissedAt.Before(changedAt) {
 		m = promptMark{} // a mark from before the plan change starts over
 	}
@@ -109,6 +120,9 @@ func dismissPrompt(ctx context.Context, db *sql.DB, uid uuid.UUID, where string,
 		return m, nil // already hidden: a double tap, a second tab or a stale device must not turn the first "Not now" into the second
 	}
 	m.Count++
+	if where == promptPlanOffer {
+		m.Count = 2 // for good
+	}
 	m.DismissedAt = now.UTC()
 	marks[where] = m
 	doc, err := json.Marshal(marks)

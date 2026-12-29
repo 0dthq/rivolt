@@ -188,4 +188,11 @@ func TestProPromptsThroughMeAndRoute(t *testing.T) {
 	if _, has := me(pro)["pro_prompts_hidden"]; has {
 		t.Fatal("a Pro account must not carry pro_prompts_hidden")
 	}
+	// The plan offer is not a Pro prompt: a Pro account's "Hide this" is heard back, so it holds on its other devices.
+	if c := post(pro, "plan_offer"); c != http.StatusNoContent {
+		t.Fatalf("plan offer dismiss: %d", c)
+	}
+	if h := hidden(pro); len(h) != 1 || h[0] != "plan_offer" {
+		t.Fatalf("pro me after hiding the plan offer: %v", h)
+	}
 }

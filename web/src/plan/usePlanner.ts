@@ -9,6 +9,7 @@ import { backend, isSavedMultiday, vehicleNeedsTeslaAdapter, type FromPosition, 
 import { useAIEnabled } from "../lib/config";
 import { track } from "../lib/track";
 import { inDemo } from "../lib/demo";
+import { useProPrompt } from "../lib/proPrompts";
 import { rememberPlanned, routesOfDays, type PlannedTrip } from "./sendTrip";
 import { chargingStopCount, stopsBucket } from "./waypoints";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
@@ -268,6 +269,12 @@ export function usePlanner() {
   // The Target arrival SoC the result on screen was planned with (sent with the request, or saved with the trip): the result is judged against it,
   // not against the field, which the person may edit before planning again.
   const plannedTargetRef = useRef("");
+  // A first plan ends Now's "Plan a trip" offer, on every device.
+  const account = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 }).data;
+  const planOffer = useProPrompt("plan_offer", account);
+  const endPlanOffer = () => {
+    if (!inDemo() && account && !planOffer.hidden) void planOffer.dismiss();
+  };
   const planMutation = useMutation({
     // A single-day plan replaces any multi-day answer on screen.
     onMutate: () => {
@@ -316,6 +323,7 @@ export function usePlanner() {
     onSuccess: (plan) => {
       // One count per plan run, with the number of charging stops in the first route in three buckets: no places, no amounts.
       if (!inDemo()) track("plan_run", { stops_bucket: stopsBucket(plan.Routes?.[0] ? chargingStopCount(plan.Routes[0]) : 0) });
+      endPlanOffer();
       adviceMutation.reset();
       setLoadedSnapshot(null);
       // Persist the inputs that produced this plan so reopening the
@@ -385,6 +393,7 @@ export function usePlanner() {
         return r;
       });
     },
+    onSuccess: endPlanOffer,
   });
 
   // Auto-replan trigger: when extraStops grows from the map (preview

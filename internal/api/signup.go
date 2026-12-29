@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -436,6 +437,10 @@ func handleMeEnrichedPlan(svc *auth.Service, d *sql.DB, hideAdmin bool, unitsFor
 				}
 				me.ProPromptsHidden = hiddenPrompts(r.Context(), d, uid, changed, time.Now())
 			}
+		}
+		// The plan offer is for every plan, so an account that is not free hears of its own "Hide this" too.
+		if me.ProPromptsHidden == nil && d != nil && slices.Contains(hiddenPrompts(r.Context(), d, uid, time.Time{}, time.Now()), promptPlanOffer) {
+			me.ProPromptsHidden = []string{promptPlanOffer}
 		}
 		_ = json.NewEncoder(w).Encode(me)
 	}

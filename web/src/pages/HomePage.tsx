@@ -9,6 +9,7 @@ import { lazy, Suspense, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import FirstDayCard from "../components/FirstDayCard";
+import PlanOfferCard from "../components/PlanOfferCard";
 import { setupDismissed } from "../lib/setupSheet";
 import { EarlyMonthNote } from "../components/EarlyMonthNote";
 import MilestoneCard from "../components/MilestoneCard";
@@ -314,6 +315,7 @@ export default function HomePage() {
         </Suspense>
       )}
       {/* The setup sheet asks the same things (home, price, alerts), so the checklist waits until it is done or skipped. */}
+      {historyEmpty && !inDemo() && activeVehicleID && !setupWanted && <PlanOfferCard vehicleID={activeVehicleID} />}
       {historyEmpty && !inDemo() && activeVehicleID && !setupWanted && <FirstDayCard vehicleID={activeVehicleID} />}
       {historyEmpty && <ElectraFiImportHint />}
       <PageHeader
