@@ -181,6 +181,19 @@ extension TripPlanMapTests {
         XCTAssertEqual(TripPlanLogic.stoppedLine(partial), "Day 2 couldn't be planned. Try another place to sleep.")
     }
 
+    /// The days before it stay (the view draws them from `days`); only the sentence depends on why the day failed.
+    func testADayThatFailedOnTimeOrABusyAccountDoesNotBlameTheStay() throws {
+        var trip = try Fixture.decode(TripMultiday.self, "trip_plan_multiday_partial")
+        for (cls, want) in [("too_long", "Day 2 couldn't be planned: Planning took too long, try again."),
+                            ("busy", "Day 2 couldn't be planned: Rivolt is still working on your other requests. Try again in a moment."),
+                            ("outage", "Day 2 couldn't be planned: Rivian's planner isn't answering right now."),
+                            ("route_service", "Day 2 couldn't be planned: Our route service isn't answering right now.")] {
+            trip.errorClass = cls
+            XCTAssertEqual(TripPlanLogic.stoppedLine(trip), want)
+            XCTAssertEqual(trip.days.map(\.index), [1])
+        }
+    }
+
     func testTheSleepSearchRunsAlongTheRoadLineWhenThereIsOne() throws {
         let route = try XCTUnwrap(try rivianPlan().best)
         let road = (0..<5000).map { RouteSnap.Coord(lat: 45.5 - Double($0) * 0.001, lon: -122.6) }

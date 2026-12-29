@@ -838,7 +838,7 @@ final class TripPlanModel {
             let result = try await TripPlanLogic.retryOnceAfterReconnect { try await source.planMultiday(body) }
             guard asked == turn else { return }
             focusedStop = nil
-            guard !result.days.isEmpty else { nightStep = .failed("The planner found no route for that trip."); return }
+            guard !result.days.isEmpty else { nightStep = .failed(TripPlanLogic.failedOnOurSide(result) ?? "The planner found no route for that trip."); return }
             shown.inputs = next
             shown.answer?.night = .init(stay: stay, days: result)
             shown.answer?.asSaved = false

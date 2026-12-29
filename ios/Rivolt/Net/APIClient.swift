@@ -20,17 +20,20 @@ actor APIClient {
     private let slowSession: URLSession
     static let requestTimeout: TimeInterval = 15
     static let longRequestTimeout: TimeInterval = 60
-    static let longResourceTimeout: TimeInterval = 90
+    /// A trip by days: the server answers within 95 s, with the days it made by then (`multidayAnswerBy`, internal/api/trip_multiday.go).
+    static let daysRequestTimeout: TimeInterval = 100
+    static let longResourceTimeout: TimeInterval = 120
     static let slowRequestTimeout: TimeInterval = 330
     static let slowResourceTimeout: TimeInterval = 900
 
     /// How long a call may take.
     enum Patience {
-        case normal, long, slow
+        case normal, long, days, slow
         var seconds: TimeInterval {
             switch self {
             case .normal: return APIClient.requestTimeout
             case .long: return APIClient.longRequestTimeout
+            case .days: return APIClient.daysRequestTimeout
             case .slow: return APIClient.slowRequestTimeout
             }
         }
@@ -39,7 +42,7 @@ actor APIClient {
     private func session(for patience: Patience) -> URLSession {
         switch patience {
         case .normal: return session
-        case .long: return longSession
+        case .long, .days: return longSession // the request carries its own limit
         case .slow: return slowSession
         }
     }
@@ -886,7 +889,7 @@ actor APIClient {
 
     /// The trip as days with a night between: each day planned from where the last ended.
     func planMultiday(_ body: TripMultidayRequest) async throws -> TripMultiday {
-        try await request("POST", "/api/trips/plan-multiday", body: body, patience: .long)
+        try await request("POST", "/api/trips/plan-multiday", body: body, patience: .days)
     }
 
     /// Hotels and campgrounds with a listed charger near where a day's driving budget runs out.
@@ -1181,7 +1184,9 @@ actor APIClient {
             if http.statusCode == 401, let json, json["class"] is String {
                 throw APIError.rivianReauth
             }
-            if let j = json, let e = j["error"] as? String, !e.isEmpty {
+            if http.statusCode == 503, json?["class"] as? String == "busy" {
+                message = APIError.busyMessage
+            } else if let j = json, let e = j["error"] as? String, !e.isEmpty {
                 message = e
             } else {
                 message = String(data: data, encoding: .utf8) ?? "HTTP \(http.statusCode)"
@@ -1219,6 +1224,8 @@ enum APIError: LocalizedError {
 
     /// The `error` the server sends with a 403 while the person must accept updated Terms.
     static let termsRequiredMessage = "terms_required"
+    /// A 503 with the class `busy`: the account's other calls hold the slots at the server with its Rivian connection. Not a reconnect.
+    static let busyMessage = "Rivolt is still working on your other requests"
     /// The text of the refusal a demo session gets for any write (nothing is sent).
     static let demoReadOnly = "The demo truck is read-only."
     /// The `reason` of a 402 `pro_required` from a paused account's data route (Fixtures/err_pro_required_paused.json).

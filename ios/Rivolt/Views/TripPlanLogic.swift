@@ -268,7 +268,21 @@ enum TripPlanLogic {
         if let last = trip.days.last, last.destinationReached == false || last.plan.best.map(getsThere) == false {
             return (trip.failedDay ?? 0) > last.index ? "Day \(last.index) doesn't get there, so the days after it are left out." : "Day \(last.index) doesn't get there."
         }
-        return trip.failedDay.map { "Day \($0) couldn't be planned. Try another place to sleep." }
+        return trip.failedDay.map { failedOnOurSide(trip) ?? "Day \($0) couldn't be planned. Try another place to sleep." }
+    }
+
+    /// A day that failed for a reason that has nothing to do with the places, in the web's words (`plannerDown`); nil for any other.
+    static func failedOnOurSide(_ trip: TripMultiday) -> String? {
+        guard let day = trip.failedDay else { return nil }
+        let why: String
+        switch trip.errorClass {
+        case "too_long": why = "Planning took too long, try again."
+        case "busy": why = "\(APIError.busyMessage). Try again in a moment."
+        case "outage": why = "Rivian's planner isn't answering right now."
+        case "route_service": why = "Our route service isn't answering right now."
+        default: return nil
+        }
+        return "Day \(day) couldn't be planned: \(why)"
     }
 
     /// The one-line summary under the route: how long it takes and how far.
@@ -499,6 +513,7 @@ enum TripPlanLogic {
         case APIError.server(let status, let message, let retryAfter):
             switch status {
             case 402: return singleDay ? ProCopy.plannerAllPro : ProCopy.plannerLimit
+            case 503 where message == APIError.busyMessage: return "\(APIError.busyMessage). Nothing is wrong with your trip. Try again in a moment."
             // The server that holds this account's Rivian connection did not answer (a 503 that says when to retry): seconds, not an outage.
             case 503 where retryAfter != nil: return "Reconnecting to Rivian. Nothing is wrong with your trip. Try again in a moment."
             // No truck linked to the account: the server cannot plan with Rivian, whatever starting charge was set.

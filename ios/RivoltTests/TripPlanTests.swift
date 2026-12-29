@@ -128,6 +128,7 @@ final class TripPlanLogicTests: XCTestCase {
             (APIError.server(status: 409, message: "no_position"), "The truck hasn't reported where it is. Pick a starting place."),
             (APIError.server(status: 404, message: "not found"), "Trip planning isn't turned on for this server."),
             (APIError.server(status: 403, message: "x"), "This server doesn't allow trip planning from the app."),
+            (APIError.server(status: 503, message: APIError.busyMessage, retryAfter: 5), "Rivolt is still working on your other requests. Nothing is wrong with your trip. Try again in a moment."),
             (APIError.server(status: 503, message: "the vehicle's owner did not answer", retryAfter: 5), "Reconnecting to Rivian. Nothing is wrong with your trip. Try again in a moment."),
             (APIError.server(status: 503, message: "outage"), "The planner isn't answering right now. Try again in a minute."),
         ]

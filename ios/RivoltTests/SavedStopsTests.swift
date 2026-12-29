@@ -76,6 +76,24 @@ final class SavedStopsTests: XCTestCase {
         XCTAssertEqual(o["overnight_flags"], .array([.bool(false), .bool(true), .bool(false)]))
     }
 
+    /// Day 1 itself failed: no days came back, the plan on screen stays and the night says why.
+    func testANightWhoseFirstDayRanOutOfTimeSaysSoAndKeepsThePlan() async throws {
+        let src = Planner(), m = TripPlanModel()
+        m.open(try saved(inputs([diner, lake])))
+        let before = m.plan, stay = OvernightCandidates.Candidate(name: "Inn", lat: 40.5, lon: -100, l2Kw: 7)
+        for (cls, want) in [("too_long", "Day 1 couldn't be planned: Planning took too long, try again."),
+                            ("busy", "Day 1 couldn't be planned: Rivolt is still working on your other requests. Try again in a moment."),
+                            (nil, "The planner found no route for that trip.")] as [(String?, String)] {
+            var none = TripMultiday()
+            (none.failedDay, none.errorClass) = (1, cls)
+            src.days = none
+            await m.planNight(source: src, at: stay)
+            XCTAssertEqual(m.night, .failed(want))
+            XCTAssertNotNil(before)
+            XCTAssertEqual(m.plan, before)
+        }
+    }
+
     /// A saved trip, and the model it is opened in.
     private func opened(_ inputs: JSONValue, days: Bool = false) throws -> (SavedTrip, TripPlanModel) {
         let plan = days ? SavedTripLogic.planBlob(plan: nil, multiday: try Fixture.decode(TripMultiday.self, "trip_plan_multiday"))
