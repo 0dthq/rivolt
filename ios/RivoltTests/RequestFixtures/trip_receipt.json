@@ -3,5 +3,5 @@
   "exact" : true,
   "metric" : false,
   "sketch" : true,
-  "viewer_tz" : "America/Chicago"
+  "viewer_tz" : "America\/Chicago"
 }
