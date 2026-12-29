@@ -113,9 +113,9 @@ func mergeHotelResults(hotels, photon []geocoding.Result) []geocoding.Result {
 
 // bigCityHotelsFirst settles a search that names a small town and its state but reads as a hotel in the big city of the state's name: "Hilton New
 // York" is a Hilton in New York City before it is the town of Hilton, New York. The hotels of that name in that city go above the town, in their
-// order; a city (Buffalo, New York) stays first.
-func bigCityHotelsFirst(rows []geocoding.Result) []geocoding.Result {
-	if len(rows) == 0 || !rows[0].CityState || !rows[0].Town {
+// order; a city (Buffalo, New York) stays first. With a comma ("Warwick, New York") the search is written as a town, and the town stays first.
+func bigCityHotelsFirst(q string, rows []geocoding.Result) []geocoding.Result {
+	if strings.Contains(q, ",") || len(rows) == 0 || !rows[0].CityState || !rows[0].Town {
 		return rows
 	}
 	town := rows[0]

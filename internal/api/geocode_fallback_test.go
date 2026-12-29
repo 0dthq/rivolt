@@ -321,15 +321,18 @@ func TestBigCityHotelsGoAboveTheSmallTown(t *testing.T) {
 		return out
 	}
 	want := []string{"New York Hilton Midtown", "Hilton New York Midtown", "Hilton", "DoubleTree by Hilton, Utica", "Hilton Avenue, New York", "Hiltonia Inn, New York"}
-	if got := names(bigCityHotelsFirst(append([]geocoding.Result{town}, others...))); !slices.Equal(got, want) {
+	if got := names(bigCityHotelsFirst("Hilton New York", append([]geocoding.Result{town}, others...))); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := names(bigCityHotelsFirst("Hilton, New York", append([]geocoding.Result{town}, others...))); got[0] != "Hilton" || got[2] != "New York Hilton Midtown" || len(got) != 6 {
+		t.Errorf("a town written with a comma stays first, the rest as it was: %q", got)
 	}
 	city := town
 	city.Town = false
-	if got := names(bigCityHotelsFirst(append([]geocoding.Result{city}, others...))); got[0] != "Hilton" || len(got) != 6 {
+	if got := names(bigCityHotelsFirst("Hilton New York", append([]geocoding.Result{city}, others...))); got[0] != "Hilton" || len(got) != 6 {
 		t.Errorf("a city typed with its state stays first: %q", got)
 	}
-	if got := bigCityHotelsFirst(others); got[0].Name != others[0].Name || len(got) != 5 {
+	if got := bigCityHotelsFirst("Hilton New York", others); got[0].Name != others[0].Name || len(got) != 5 {
 		t.Errorf("no town on top, nothing moved: %q", names(got))
 	}
 }
