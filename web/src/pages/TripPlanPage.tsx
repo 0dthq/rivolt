@@ -98,7 +98,6 @@ export default function TripPlanPage() {
     const start = performance.now();
     let frame = 0;
     let put: number | null = null; // where this effect left the page
-    let looks = 0; // a slow phone can spend the whole second in one frame: the page gets a few looks after it
     const look = () => {
       if (scrolledAtRef.current > from) return;
       const top = document.querySelector("[data-plan-edit][aria-expanded='true']") ? null : restScroll(v2); // null too while the form is open over the plan
@@ -110,7 +109,7 @@ export default function TripPlanPage() {
         if (put === null || off(top)) window.scrollTo({ top, behavior: "instant" }); // the first time also when the page is there: it ends a glide to the Plan button that has just begun
         put = window.scrollY;
       }
-      if (performance.now() - start <= 1000 || ++looks <= 5) frame = requestAnimationFrame(look);
+      if (performance.now() - start <= 1000) frame = requestAnimationFrame(look);
     };
     look();
     return () => cancelAnimationFrame(frame);
