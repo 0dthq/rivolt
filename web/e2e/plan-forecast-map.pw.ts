@@ -375,3 +375,43 @@ test("@webkit phone: a sheet still moving when the map would follow it leaves th
     expect(await half()).toBe(want);
   });
 });
+
+// The page scrolled to its top (as Edit has it) leaves little of the map above the sheet: the route is framed for where the page rests, not for that.
+for (const keys of [[], ["plan_v2"]]) for (const edit of [false, true]) {
+  test(`@webkit phone: turned and back with the page at its top${edit ? ", Edit open" : ""}, the route keeps its size and the map its controls · ${keys[0] ?? "no key"}`, async ({ browser }) => {
+    const view = { width: 393, height: 659 };
+    await tapPhone(browser, view, keys, async (page) => {
+      const before = await framed(page);
+      const top = () => page.evaluate(() => window.scrollTo(0, 0));
+      await top();
+      if (edit) await page.locator("[data-plan-edit]").click();
+      await page.waitForTimeout(600);
+      await page.setViewportSize({ width: 734, height: 343 });
+      await page.waitForTimeout(600);
+      await page.setViewportSize(view);
+      await page.waitForTimeout(600);
+      await top();
+      if (edit) await page.locator("[data-plan-edit]").click();
+      await page.waitForTimeout(600);
+      expect(await framed(page)).toBe(before);
+      await expect(page.locator("[data-map-tight]")).toHaveCount(0);
+    });
+  });
+}
+
+test("@webkit phone: Edit tapped right after the sheet was lowered, then closed, leaves the route framed for the low sheet", async ({ browser }) => {
+  await tapPhone(browser, { width: 393, height: 659 }, ["plan_v2"], async (page) => {
+    const before = await framed(page);
+    await page.locator("[data-plan-sheet] button").first().press("ArrowUp");
+    await expect.poll(() => framed(page)).not.toBe(before);
+    await page.evaluate(async () => {
+      document.querySelector<HTMLElement>("[data-plan-sheet-map]")!.click();
+      await new Promise((r) => setTimeout(r, 100)); // the map has not followed the sheet yet
+      document.querySelector<HTMLElement>("[data-plan-edit]")!.click();
+    });
+    await page.waitForTimeout(600);
+    await page.locator("[data-plan-edit]").click();
+    await page.waitForTimeout(600);
+    expect(await framed(page)).toBe(before);
+  });
+});
