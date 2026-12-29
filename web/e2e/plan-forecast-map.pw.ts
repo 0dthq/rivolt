@@ -34,7 +34,7 @@ async function open(page: Page, o: Opts = {}) {
   let frames = 0;
   let hoursCalls = 0;
   await stubApi(page, { designPreview: keys });
-  if (o.chargersWait) await page.route("**/api/maps/chargers-along", () => {}); // never answered: a line more in the Chargers panel frames the route again, on purpose
+  if (o.chargersWait) await page.route("**/api/maps/corridor-layers", () => {}); // never answered: a line more in the Chargers panel frames the route again, on purpose
   if (o.noTruck) await page.route("**/api/vehicles/owned", (r) => r.fulfill(j({ vehicles: [] })));
   await page.route("**/api/config", (r) =>
     r.fulfill(j({
@@ -288,6 +288,7 @@ for (const c of [
       });
       const off = async (want: number[]) => Math.max(...(await place()).map((g, i) => Math.abs(g - want[i])));
       await expect(page.locator("[data-map-chips]")).toContainText("No chargers in this area"); // the panel's last line: the route is framed again under it
+      await page.waitForTimeout(400);
       if (c.route) await expect.poll(() => off(c.route)).toBeLessThan(3);
       const before = await place();
       // The radar switched off takes the row away and moves the map up by it; the route stays as it is in the map, and again when it comes back.
