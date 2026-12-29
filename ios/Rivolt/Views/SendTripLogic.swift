@@ -119,6 +119,7 @@ enum SendTripLogic {
     /// A request our server turned down sent nothing. Anything else (no connection, a gateway error) says nothing about the trip.
     static func outcome(of error: Error) -> SendTripOutcome {
         switch error {
+        case APIError.server(429, _, _): return .init(result: "not_sent", reason: "limit")
         case APIError.server(let status, _, _) where (400..<500).contains(status) && status != 408: return .init(result: "not_sent")
         case APIError.rivianReauth, APIError.planQuota: return .init(result: "not_sent")
         default: return .unknown
@@ -135,6 +136,7 @@ enum SendTripLogic {
             let why = switch o.reason {
             case "paused": "Rivolt has paused its requests to Rivian for now. Try again later."
             case "busy": "Rivolt is making many requests to Rivian right now. Try again in a minute."
+            case "limit": "Rivolt takes only so many trips in an hour. Try again later."
             case "sign_in": "Your Rivian sign-in has ended. Connect Rivian again in Settings."
             case "role": "Rivolt couldn't see that your Rivian account is an owner or a driver of this truck."
             default: "Try again."

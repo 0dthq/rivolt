@@ -134,6 +134,7 @@ final class SendTripTests: XCTestCase {
     }
 
     func testOnlyARequestTurnedDownCountsAsNotSent() {
+        XCTAssertTrue(SendTripLogic.words(SendTripLogic.outcome(of: APIError.server(status: 429, message: ""))).text.hasPrefix("The trip was not sent. Rivolt takes only so many"))
         for e in [APIError.server(status: 400, message: ""), .server(status: 403, message: ""), .server(status: 404, message: ""), .server(status: 429, message: ""), .rivianReauth] {
             XCTAssertEqual(SendTripLogic.outcome(of: e).result, "not_sent", "\(e)")
         }
