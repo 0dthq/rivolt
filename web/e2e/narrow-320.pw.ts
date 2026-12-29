@@ -36,7 +36,7 @@ for (const [name, opts] of [
     expect(bad.slice(0, 12)).toEqual([]);
     // The destination line says all of it, wrapped.
     if (name === "driving") {
-      const dest = page.getByTestId("now-drive-dest");
+      const dest = page.getByTestId("now-answer-sub");
       await expect(dest).toBeVisible();
       expect(await dest.evaluate((e) => e.scrollWidth <= e.clientWidth + 1 && getComputedStyle(e).textOverflow !== "ellipsis")).toBe(true);
     }

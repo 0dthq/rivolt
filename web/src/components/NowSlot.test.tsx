@@ -3,8 +3,6 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach } from "vitest";
 import NowSlot, { pickFix, slotAvailable, slotShown, slotView, slotStats, weatherView, type SlotInput } from "./NowSlot";
 import type { NowView } from "../lib/nowState";
-import { nowChip } from "./NowHeroV2";
-import { clock } from "../lib/nowState";
 
 const charging = { kind: "charging", powerKw: 7.4, etaHours: 1.2, etaSource: "truck", limitPct: 80, energyKwh: 18.24, chargeFlavor: "home_l2", speedMph: null } as unknown as NowView;
 const driving = { kind: "driving", speedMph: 62, powerKw: null } as unknown as NowView;
@@ -14,39 +12,18 @@ const base = (v: NowView, extra: Partial<SlotInput> = {}): SlotInput => ({ view:
 
 afterEach(cleanup);
 
-describe("one finish time", () => {
-  // 30.006 minutes left: the slot says "31 min left", so the chip and "Reaches" both say 31 minutes from now, to the minute.
-  it("the chip, the slot's Reaches line and the shown minutes name the same instant", () => {
-    const nowMs = Date.UTC(2026, 0, 1, 12, 0, 20);
-    const view = { ...charging, etaHours: 30.006 / 60 } as unknown as NowView;
-    const { unmount } = render(<NowSlot {...base(view, { nowMs })} />);
-    const when = clock(nowMs + 31 * 60_000);
-    expect(screen.getByTestId("now-slot-small").textContent).toMatch(/^31 min left/);
-    expect(screen.getByTestId("now-slot-sub").textContent).toBe(`Reaches 80% at ${when}`);
-    expect(nowChip(view, null, nowMs, "", false)).toBe(`Charging · 7.4 kW · done by ${when}`);
-    unmount();
-  });
-});
-
 describe("NowSlot", () => {
-  it("the truck's own Rivian-charger flag names the charger, as the Live page does", () => {
-    render(<NowSlot {...base(charging, { session: { ...session, is_rivian_charger: true } })} />);
-    expect(screen.getByTestId("now-slot-charger").textContent).toBe("Rivian charger");
-  });
-  it("charging shows power, charger, the limit, the session and the priced cost", () => {
+  it("charging shows what was added, the cost, and the rate and time so far as one line; the power and time left are the card's answer", () => {
     render(<NowSlot {...base(charging, { session, charge: { started_at: "2026-01-01T11:00:00Z", cost: 2.91, currency: "USD", cost_source: "home_rate", cost_is_estimate: true } })} />);
-    expect(screen.getByTestId("now-slot-big").textContent).toContain("7.4");
-    expect(screen.getByTestId("now-slot-charger").textContent).toBe("Home charger");
-    expect(screen.getByTestId("now-slot-sub").textContent).toMatch(/^Reaches 80% at /);
-    expect(screen.getByTestId("now-slot-small").textContent).toBe("1 h 12 min left · target 80%");
     expect(screen.getByTestId("now-slot-added").textContent).toContain("+18.2 kWh");
     expect(screen.getByTestId("now-slot-range-added").textContent).toContain("+60.9 mi");
-    expect(screen.getByTestId("now-slot-elapsed").textContent).toContain("1 h 05");
     expect(screen.getByTestId("now-slot-cost-so-far").textContent).toMatch(/estimated .*2\.91.*estimate · at your home rate/);
+    expect(screen.getByTestId("now-slot-line").textContent).toMatch(/\/h · 1 h 05 so far$/);
     expect(screen.getByTestId("now-slot-added").textContent).not.toMatch(/≈|est/);
-    expect(screen.getByTestId("now-slot-plugged-in")).toBeTruthy();
+    expect(screen.queryByTestId("now-slot-big")).toBeNull();
+    expect(screen.queryByTestId("now-slot-plugged-in")).toBeNull();
   });
-  it("unkeyed card: no sign; one heading when every figure but the clock facts is ours, else a small est. on the derived cells", () => {
+  it("no sign; one heading when every figure but the clock facts is ours, else a small est. on the derived cells", () => {
     const v = { ...charging, soc: 60, rangeMi: 150 } as unknown as NowView;
     const charge = { started_at: "2026-01-01T11:00:00Z", soc_start: 40, cost: 2.91, currency: "USD", cost_source: "home_rate", cost_is_estimate: true };
     const all = render(<NowSlot {...base(v, { charge })} />);
@@ -60,16 +37,6 @@ describe("NowSlot", () => {
     expect(screen.getByTestId("now-slot-range-added").textContent).toMatch(/estimated .*est\.$/);
     expect(screen.getByTestId("now-slot-added").textContent).not.toMatch(/est/);
     mixed.unmount();
-  });
-  it("the time left rounds up to the whole minute, as the iPhone's", () => {
-    const left = (hours: number, etaSource: string) => {
-      const { container, unmount } = render(<NowSlot {...base({ ...charging, etaHours: hours, etaSource } as unknown as NowView)} />);
-      const t = container.querySelector('[data-testid="now-slot-small"]')?.textContent;
-      unmount();
-      return t;
-    };
-    expect(left(0.4878, "estimate")).toBe("30 min left (est.) · target 80%");
-    expect(left(29 / 60, "truck")).toBe("29 min left · target 80%");
   });
   it("a billed cost has no estimate mark; no cost shows no cost; no session falls back to the estimate", () => {
     const billed = slotStats(base(charging, { charge: { started_at: "x", cost: 5, cost_source: "rivian", cost_is_estimate: false } }));
@@ -128,10 +95,9 @@ describe("NowSlot", () => {
       expect(el.textContent).not.toMatch(/≈|est|estimated/);
     });
   });
-  it("driving shows gear, mode and the drive so far in the user's unit", () => {
-    render(<NowSlot {...base(driving, { gear: "d", mode: "sport", drive })} />);
-    expect(screen.getByTestId("now-slot-gear").textContent).toBe("D");
-    expect(screen.getByTestId("now-slot-mode").textContent).toBe("Sport");
+  it("driving shows the drive so far in the user's unit", () => {
+    render(<NowSlot {...base(driving, { drive })} />);
+    expect(screen.getByTestId("now-slot-distance").textContent).toContain("12.3 mi");
     const mi = slotStats(base(driving, { drive }));
     expect(mi.map((s) => s.k)).toEqual(["Distance", "Time", "Efficiency", "Energy used"]);
     expect(mi[0].v).toBe("12.3 mi");

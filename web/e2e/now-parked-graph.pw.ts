@@ -21,7 +21,7 @@ test("an overnight park draws the line, the sleeps, the wake-ups and the three f
   await expect(g).toBeVisible();
   await expect(g.getByTestId("now-parked-sleep")).toHaveCount(5);
   await expect(g).toContainText("Battery while parked");
-  await expect(g.getByTestId("now-parked-change")).toHaveText(/^[−+]\d+\.\d%/);
+  await expect(page.getByTestId("now-answer-sub")).toHaveText(/^[−+]\d+\.\d% (since parked|in 24 h)$/);
   await expect(g.getByTestId("now-parked-projection")).toContainText(/At this rate: about \d+% by \w+ .*\(estimate\)\./);
   await expect(g).toContainText("24 h ago");
   await expect(g).toContainText("now");
@@ -38,7 +38,7 @@ async function headerDelta(page: Page, parkedCase: ParkedCase) {
   const fix = parkedSeriesFixture(parkedCase);
   const cur = fix.points.filter((p) => p.seg === fix.points[fix.points.length - 1].seg);
   const g = page.getByTestId("now-parked-graph");
-  const head = (await g.getByTestId("now-parked-change").textContent())!;
+  const head = (await page.getByTestId("now-answer-sub").textContent())!;
   const delta = parseFloat(head.replace("\u2212", "-"));
   return { head, delta, sinceParked: cur[cur.length - 1].soc - cur[0].soc, windowWide: fix.points[fix.points.length - 1].soc - fix.points[0].soc };
 }
@@ -50,7 +50,7 @@ async function labels(page: Page) {
   await expect(g.locator("svg text").filter({ hasText: /^\d+\.\d%$/ })).toHaveCount(2);
   const texts = await g.locator("svg text").allTextContents();
   const pcts = texts.filter((t) => /^\d+\.\d%$/.test(t)).map(parseFloat);
-  const head = (await g.getByTestId("now-parked-change").textContent())!;
+  const head = (await page.getByTestId("now-answer-sub").textContent())!;
   return { start: pcts[0], end: pcts[pcts.length - 1], delta: parseFloat(head.replace("\u2212", "-")) };
 }
 
@@ -93,27 +93,23 @@ test("a charge in the window does not turn the header into a gain @webkit", asyn
   await expect(page.getByTestId("now-parked-graph").getByTestId("now-parked-projection")).toContainText(/At this rate/);
 });
 
-test("one parked time: the chip, the pill and the header say the same @webkit", async ({ page }) => {
+test("one parked time: the chip and the graph's pill say the same @webkit", async ({ page }) => {
   await open(page, "overnight");
   const g = page.getByTestId("now-parked-graph");
-  // The chip first shows the live read's parked time and takes the series' once that is read: the header comes from the series, so wait for the chip to say what the header says.
-  await expect(g.getByTestId("now-parked-change")).toContainText(/since \d/);
-  const chip = (await g.getByTestId("now-parked-change").textContent())!.match(/since (\d+:\d+ [AP]M)/)![1];
-  await expect(page.getByTestId("now-pill")).toContainText(`since ${chip}`);
+  await expect(page.getByTestId("now-answer-sub")).toHaveText(/since parked$/);
+  await expect(page.getByTestId("now-pill")).toContainText(/since \d/);
+  const chip = (await page.getByTestId("now-pill").textContent())!.match(/since (\d+:\d+ [AP]M)/)![1];
   const pill = await g.locator("svg text", { hasText: /^Parked / }).allTextContents();
   for (const t of pill) expect(t).toBe(`Parked ${chip}`);
-  await expect(g.getByTestId("now-parked-change")).toContainText(chip);
 });
 
-test("the chip shows no parked time until the series answers, then the header's @webkit", async ({ page }) => {
+test("the chip shows no parked time until the series answers, then the series' @webkit", async ({ page }) => {
   await open(page, "overnight", "parked", KEYS, 1200);
   const pill = page.getByTestId("now-pill");
-  // While the series is out, the chip names the state without a time: it never shows one that the header then contradicts.
+  // While the series is out, the chip names the state without a time: it never shows one that the graph then contradicts.
   await expect(pill).toHaveText(/^Parked$/);
-  const g = page.getByTestId("now-parked-graph");
-  await expect(g.getByTestId("now-parked-change")).toContainText(/since \d/);
-  const head = (await g.getByTestId("now-parked-change").textContent())!.match(/since (\d+:\d+ [AP]M)/)![1];
-  await expect(pill).toContainText(`since ${head}`);
+  await expect(page.getByTestId("now-parked-graph")).toBeVisible();
+  await expect(pill).toContainText(/since \d+:\d+ [AP]M/);
 });
 
 test("a series that takes too long leaves the chip with the state's own time @webkit", async ({ page }) => {
@@ -165,7 +161,7 @@ test("an asleep truck's chip takes the start of the open sleep from the series @
 test("with no loss the header says so, the wake-up tile has no cost and the two tiles fill the row, and the start value is not repeated @webkit", async ({ page }) => {
   await open(page, "flat", "asleep");
   const g = page.getByTestId("now-parked-graph");
-  await expect(g.getByTestId("now-parked-change")).toHaveText(/^No loss\s*since \d+:\d+ [AP]M/);
+  await expect(page.getByTestId("now-answer-sub")).toHaveText("No loss since parked");
   await expect(g).not.toContainText("0.0%");
   const width = page.viewportSize()?.width ?? 0;
   if (width < 900) {
@@ -223,7 +219,7 @@ test("the last stored reading is 90 minutes old: the axis, the line's end dot an
   // The chip, the header and the tiles agree: the chip is the open sleep's start, the header runs from the parked marker, the tiles are the server's.
   const want = await page.evaluate((t) => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " "), e2eNow() - 2.6 * 3_600_000);
   await expect(page.getByTestId("now-pill")).toContainText(`Asleep · since ${want}`);
-  await expect(g.getByTestId("now-parked-change")).toContainText(/since \d+:\d+ [AP]M/);
+  await expect(page.getByTestId("now-answer-sub")).toHaveText(/since parked$/);
   if ((page.viewportSize()?.width ?? 0) < 900) await expect(page.getByTestId("now-parked-tile-asleep")).toBeVisible();
 });
 

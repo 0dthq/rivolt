@@ -118,8 +118,21 @@ export function ParkedGraph({ series, unit, nowPct }: { series: ParkedSeries; un
 
   return (
     <div data-testid="now-parked-graph" className="flex min-w-0 flex-col min-[900px]:h-full">
-      <GraphHead title="Battery while parked" change={change.value} since={change.since} testid="now-parked-change" />
-      <div ref={ref} className="h-[12rem] min-w-0 min-[900px]:h-auto min-[900px]:min-h-[14rem] min-[900px]:flex-1">
+      {/* The loss since parking is the card's answer, above; the header row holds the legend. */}
+      <GraphHead
+        title="Battery while parked"
+        change={null}
+        right={
+          <Legend
+            bare
+            items={[
+              ...(series.sleeps.length > 0 ? [{ swatch: "dot" as const, color: bar, label: "asleep" }] : []),
+              ...(series.wakes.length > 0 ? [{ swatch: "dot" as const, color: amber, label: "woke up" }] : []),
+            ]}
+          />
+        }
+      />
+      <div ref={ref} className="h-[9.5rem] min-w-0 min-[900px]:h-auto min-[900px]:min-h-[14rem] min-[900px]:flex-1">
         {w > 0 && h > 0 && (
           <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={ariaLabel} className="block overflow-visible">
             <SoftDefs id={id} ink={ink} />
@@ -189,12 +202,6 @@ export function ParkedGraph({ series, unit, nowPct }: { series: ParkedSeries; un
           </svg>
         )}
       </div>
-      <Legend
-        items={[
-          ...(series.sleeps.length > 0 ? [{ swatch: "dot" as const, color: bar, label: "asleep" }] : []),
-          ...(series.wakes.length > 0 ? [{ swatch: "dot" as const, color: amber, label: "woke up" }] : []),
-        ]}
-      />
       <TilesRow figures={text.figures} />
       {text.projection && (
         <p data-testid="now-parked-projection" className="mt-3 flex items-start gap-2 text-sm text-neutral-400">

@@ -218,10 +218,11 @@ export const labelWidth = (text: string) => Math.ceil(text.length * 6.6 + 20);
 export const textScale = () => (typeof document === "undefined" ? 1 : Math.max(1, (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16));
 
 // "-2.4%" style header of a graph: a small caps title left, the change right.
-export function GraphHead({ title, change, since, testid, sinceAlone = false }: { title: string; change: string | null; since?: string; testid?: string; sinceAlone?: boolean }) {
+export function GraphHead({ title, change, since, testid, sinceAlone = false, right = null }: { title: string; change: string | null; since?: string; testid?: string; sinceAlone?: boolean; right?: React.ReactNode }) {
   return (
     <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3">
       <span className="ui-label">{title}</span>
+      {right && <span className="ml-auto">{right}</span>}
       {/* The same line height as the change it makes room for, so the header does not grow when the change arrives. */}
       {!change && sinceAlone && since && (
         <span className="ml-auto text-sm">
@@ -241,9 +242,9 @@ export function GraphHead({ title, change, since, testid, sinceAlone = false }: 
 }
 
 // The legend row under a graph: a soft swatch and a word each.
-export function Legend({ items }: { items: { swatch: "line" | "dash" | "dot"; color: string; label: string; testid?: string }[] }) {
+export function Legend({ items, bare = false }: { items: { swatch: "line" | "dash" | "dot"; color: string; label: string; testid?: string }[]; bare?: boolean }) {
   return (
-    <div data-testid="now-graph-legend" className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-400">
+    <div data-testid="now-graph-legend" className={`${bare ? "" : "mt-1 "}flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-400`}>
       {items.map((it) => (
         <span key={it.label} data-testid={it.testid} className="inline-flex items-center gap-1.5 whitespace-nowrap">
           {it.swatch === "dot" ? (
@@ -256,4 +257,35 @@ export function Legend({ items }: { items: { swatch: "line" | "dash" | "dot"; co
       ))}
     </div>
   );
+}
+
+export type Box = { x0: number; y0: number; x1: number; y1: number };
+
+// The box of a short label drawn at (x, y): `fs` is its text size, `k` the reader's text scale.
+export const textBox = (x: number, y: number, text: string, anchor: "start" | "middle" | "end", k = 1, fs = 12): Box => {
+  const w = text.length * fs * 0.6 * k;
+  const x0 = anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2;
+  return { x0, x1: x0 + w, y0: y - fs * k, y1: y + 3 * k };
+};
+
+const hits = (a: Box, b: Box) => a.x0 < b.x1 + 3 && a.x1 > b.x0 - 3 && a.y0 < b.y1 + 2 && a.y1 > b.y0 - 2;
+
+// Whether a box sits on a line drawn through these points (sampled between them).
+export function onLine(b: Box, pts: Pt[]): boolean {
+  return pts.some((p, i) => {
+    const q = pts[i + 1] ?? p;
+    for (let t = 0; t <= 1; t += 0.05) {
+      const x = p.x + (q.x - p.x) * t;
+      const y = p.y + (q.y - p.y) * t;
+      if (x > b.x0 - 2 && x < b.x1 + 2 && y > b.y0 - 2 && y < b.y1 + 2) return true;
+    }
+    return false;
+  });
+}
+
+// The first spot that is inside the bounds and touches no line and no other label; else the first spot (a label is never dropped).
+export function freeSpot(spots: { x: number; y: number }[], text: string, anchor: "start" | "middle" | "end", k: number, lines: Pt[][], taken: Box[], bounds: Box): { x: number; y: number; box: Box } {
+  const all = spots.map((p) => ({ ...p, box: textBox(p.x, p.y, text, anchor, k) }));
+  const free = all.find(({ box }) => box.x0 >= bounds.x0 && box.x1 <= bounds.x1 && box.y0 >= bounds.y0 && box.y1 <= bounds.y1 && !taken.some((t) => hits(box, t)) && !lines.some((l) => onLine(box, l)));
+  return free ?? all[0];
 }

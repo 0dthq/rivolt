@@ -84,3 +84,16 @@ export function openSleepSince(s: ParkedSeries): number | null | undefined {
   const from = Date.parse(sl.from);
   return from <= Date.parse(s.from) ? null : from;
 }
+
+// The header's figure: the loss since the parked marker, up to the card's own battery (the ring). A drive or a charge earlier in the
+// window is another stretch and never counts.
+export function parkedSummary(series: ParkedSeries, nowPct: number | null): { value: string; since: string } {
+  const to = Date.parse(series.to);
+  const stored = series.points;
+  const pts = nowPct != null && nowPct > 0 ? [...stored.filter((p) => to - Date.parse(p.t) > 60_000), { t: series.to, soc: nowPct, seg: stored[stored.length - 1].seg }] : stored;
+  const last = pts[pts.length - 1];
+  const parked = series.parked_since ? Date.parse(series.parked_since) : null;
+  const sinceIn = parked != null && parked > Date.parse(series.from) ? parked : null;
+  const start = sinceIn != null ? pts.filter((p) => p.seg === last.seg)[0] : pts[0];
+  return parkedChange(start.soc, last.soc, sinceIn);
+}

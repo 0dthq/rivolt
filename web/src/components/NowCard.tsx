@@ -8,6 +8,7 @@ import { useImpersonationTarget } from "../lib/impersonation";
 import { backend, type VehicleImage, type VehicleState } from "../lib/api";
 import {
   advanceTripDistance,
+  chargerLabel,
   computeNow,
   formatEta,
   isChargingActive,
@@ -22,10 +23,11 @@ import {
 import { formatMoney } from "../lib/ledger";
 import AccessRefusedNotice, { accessRefused } from "./AccessRefusedNotice";
 import NowHeroV2, { nowChip } from "./NowHeroV2";
-import { ChargeSeriesProvider, NowChargeGraph } from "./NowChargeGraph";
-import { DriveGraph, useDriveDestination, useDriveSeriesState } from "./DriveGraph";
+import { ChargePowerRow, ChargeSeriesProvider, NowChargeGraph } from "./NowChargeGraph";
+import { DriveGraph, DriveWayLine, legendNote, useDriveDestination, useDriveSeriesState } from "./DriveGraph";
+import { driveProgress, toGo } from "../lib/nowAnswer";
 import { ParkedGraph, ParkedRows, useParkedSeries } from "./ParkedGraph";
-import { openSleepSince } from "../lib/parkedSeries";
+import { openSleepSince, parkedSummary } from "../lib/parkedSeries";
 import NowSlot, { shownCharge, pickFix, slotShown, slotView, type SlotDrive } from "./NowSlot";
 import { useDesignPreview } from "../lib/config";
 import { inDemo } from "../lib/demo";
@@ -359,6 +361,12 @@ export default function NowCard({
           effMiPerKwh: dq.soc_used_pct >= 1 && dq.energy_used_kwh > 0 && liveTripMi >= 1 ? liveTripMi / dq.energy_used_kwh : null,
         }
       : null;
+  // The drive's way line: only on a live drive with the truck's own destination, from the drive's start to its arrival time.
+  const etaMs = driveDest.destination && !offline && !view.stale ? Date.parse(driveDest.destination.eta) : NaN;
+  const progress = driveFrame ? driveProgress(driveStartedMs, etaMs, nowMs) : null;
+  const way = progress != null ? <DriveWayLine progress={progress} startedMs={driveStartedMs} toGo={toGo(etaMs, nowMs)} /> : null;
+  const parkedPlace = parkedPlaceText(view, homeQ.data?.label, distanceUnit);
+  const answerFirst = soft || view.kind === "driving" ? showSlot : parkedSeries != null || (parkedKind && showSlot);
   const slotNode = (
     <NowSlot
       view={slotView(view)}
@@ -369,10 +377,9 @@ export default function NowCard({
       mode={state.drive_mode}
       fix={fix}
       soft={soft}
-      half={driveFrame}
       placeLabel={view.place === "home" ? homeQ.data?.label || "Home" : null}
       noMap={parkedMapGone}
-      placeText={parkedPlaceText(view, homeQ.data?.label, distanceUnit)}
+      placeText={parkedPlace}
       session={sessionQ.data?.active ? sessionQ.data : null}
       charge={shownCharge(server?.charge ?? null, sessionQ.data ?? null, view.chargeFlavor)}
       drive={slotDrive}
@@ -405,11 +412,15 @@ export default function NowCard({
         images={images}
         model={model}
         stateSlot={showSlot ? slotNode : null}
-        chip={nowChip(chipView ?? view, chipAsleepSince, nowMs, pill.text, showSlot && !soft)}
+        chip={nowChip(chipView ?? view, chipAsleepSince, pill.text, { charger: chargerLabel(view.chargeFlavor, !!sessionQ.data?.is_rivian_charger), unit: distanceUnit })}
         holdHeight={holdHeight}
         holdPending={(parkedKindOn && parkedWaiting) || (driveGraphOn && (drivePending || driveQ.isPending))}
-        soft={soft || parkedSeries != null || driveFrame}
-        graph={soft ? <NowChargeGraph nowMs={nowMs} nowPct={view.soc} targetPct={view.limitPct} etaHours={view.etaHours} powerKw={view.powerKw} tempUnit={temperatureUnit} /> : parkedSeries ? <ParkedGraph series={parkedSeries} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} /> : driveFrame ? <DriveGraph series={driveSeries} startedMs={driveStartedMs} nowMs={nowMs} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} destination={driveDest} /> : null}
+        soft={answerFirst}
+        between={soft ? <ChargePowerRow powerKw={view.powerKw} /> : way}
+        destination={driveDest}
+        parkedChange={parkedSeries ? parkedSummary(parkedSeries, view.soc > 0 ? view.soc : null) : null}
+        placeRow={parkedMapGone && !!parkedPlace && !!fix}
+        graph={soft ? <NowChargeGraph nowMs={nowMs} nowPct={view.soc} targetPct={view.limitPct} etaHours={view.etaHours} tempUnit={temperatureUnit} /> : parkedSeries ? <ParkedGraph series={parkedSeries} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} /> : driveFrame ? <DriveGraph series={driveSeries} startedMs={driveStartedMs} nowMs={nowMs} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} note={legendNote(state.gear, state.drive_mode)} startNamed={way != null} /> : null}
         parkedRows={parkedSeries ? <ParkedRows series={parkedSeries} unit={distanceUnit} /> : null}
         nowMs={nowMs}
         // The graph's figures say the time asleep today.
@@ -419,8 +430,8 @@ export default function NowCard({
         cabin={cabin}
         tone={tone}
         critical={critical}
-        // The chip already says power and time left.
-        rows={showSlot ? [] : details(view, tracker, driveQ.data ?? null, nowMs, currency).filter((d) => d.k !== "Power" && d.k !== "Time left")}
+        // Without a slot (an old charging reading) the rows say what there is, the power and time left included.
+        rows={showSlot ? [] : details(view, tracker, driveQ.data ?? null, nowMs, currency)}
         extra={
           <>
             {scheduleText && (
