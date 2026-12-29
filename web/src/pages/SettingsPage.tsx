@@ -50,6 +50,7 @@ import { PrimaryVehicleCard } from "../components/PrimaryVehicleCard";
 import { DeleteHistoryCard } from "../components/DeleteHistoryCard";
 import { RivianReceiptsCard } from "../components/RivianReceiptsCard";
 import { SignOutButton } from "../components/SignOutButton";
+import { AccountAvatar } from "../components/AccountAvatar";
 import { track } from "../lib/track";
 import { originOf, useThemeChoice, useThemeLocked, type ThemeChoice } from "../lib/theme";
 import { useImpersonationTarget } from "../lib/impersonation";
@@ -65,7 +66,7 @@ import {
   type TemperatureUnit,
 } from "../lib/preferences";
 
-type TabId = "account" | "security" | "vehicle" | "charging" | "planner" | "notifications" | "data";
+type TabId = "account" | "security" | "vehicle" | "charging" | "planner" | "notifications" | "app" | "data";
 
 // Which tab "owns" a given section anchor id — used so a deep link
 // like /settings#rivian still auto-selects the right tab on mount.
@@ -77,11 +78,11 @@ const HASH_TO_TAB: Record<string, TabId> = {
   rivian: "account",
   "import-history": "data",
   imports: "data",
-  "ai-features": "account",
-  "r2-arrival": "account",
+  "ai-features": "data",
+  "r2-arrival": "notifications",
   plan: "account",
-  "ambient-temp": "account",
-  receipts: "account",
+  "ambient-temp": "vehicle",
+  receipts: "charging",
   security: "security",
   passkeys: "security",
   apple: "security",
@@ -107,6 +108,10 @@ const HASH_TO_TAB: Record<string, TabId> = {
   danger: "data",
   "delete-history": "data",
   "primary-vehicle": "vehicle",
+  you: "account",
+  appearance: "app",
+  "iphone-app": "app",
+  "trip-recap": "notifications",
 };
 
 // How far down the sticky bars reach once stuck: the top nav and, in the new look, the page's own title row
@@ -130,6 +135,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "charging", label: "Charging" },
   { id: "planner", label: "Trip planner" },
   { id: "notifications", label: "Notifications" },
+  { id: "app", label: "App" },
   { id: "data", label: "Data" },
 ];
 
@@ -240,21 +246,14 @@ function SettingsPageInner() {
 
       {tab === "account" && (
         <>
-          <PlanCard />
-          <ServiceNoticesCard />
+          {/* Who is signed in and how the Rivian connection is doing, then the connection itself, the plan and the notices. Everything
+              else that used to sit here is in the group where one looks for it: Vehicle, Charging, Notifications, App, Data. */}
+          <AccountIdentityCard />
           <Card title="Rivian account" id="rivian">
             <RivianAccountPanel v2={signupV2} />
           </Card>
-          <R2ArrivalControl where="settings" />
-          <RivianReceiptsCard />
-          <AIFeaturesCard />
-          <AmbientTempCard />
-          <AppearanceCard />
-          <IosAppCard />
-          {/* The tab-bar shell's header has no Sign out; it lives here. */}
-          <Card title="Rivolt account">
-            <SignOutButton label="Sign out of Rivolt" solid />
-          </Card>
+          <PlanCard />
+          <ServiceNoticesCard />
         </>
       )}
 
@@ -277,12 +276,13 @@ function SettingsPageInner() {
           <Card title="Lease" id="lease">
             <LeasePanel />
           </Card>
-          <Card title="Display" id="display">
-            <DisplayPreferences />
-          </Card>
           <Card title="Home location" id="home">
             <HomeLocationPanel />
           </Card>
+          <Card title="Units" id="display">
+            <DisplayPreferences />
+          </Card>
+          <AmbientTempCard />
         </>
       )}
 
@@ -295,6 +295,7 @@ function SettingsPageInner() {
             <OffpeakPanel />
           </Card>
           {networksCard}
+          <RivianReceiptsCard />
         </>
       )}
 
@@ -320,6 +321,14 @@ function SettingsPageInner() {
           <WeeklyRecapCard />
           <TripRecapCard />
           <OnboardingEmailCard />
+          <R2ArrivalControl where="settings" />
+        </>
+      )}
+
+      {tab === "app" && (
+        <>
+          <AppearanceCard />
+          <IosAppCard />
         </>
       )}
 
@@ -335,6 +344,7 @@ function SettingsPageInner() {
           <Card title="Import ElectraFi CSV" id="import">
             <ImportPanel />
           </Card>
+          <AIFeaturesCard />
           <DeleteHistoryCard />
           <Card title="Danger zone" id="danger">
             <DangerZonePanel />
@@ -346,6 +356,48 @@ function SettingsPageInner() {
 }
 
 // previewReason: why last month's email would not be sent, in plain words.
+// The first card of Settings: who is signed in (the same circle as the header's button) and, in one line, how the Rivian connection is
+// doing. Sign out sits here, beside the name it signs out. The line reads the same status the Rivian account card below works with.
+export function rivianLine(r?: { enabled?: boolean; authenticated?: boolean; mfa_pending?: boolean; needs_reauth?: boolean; paused?: boolean; email?: string; session_days_left?: number }): {
+  tone: "ok" | "warn" | "off";
+  text: string;
+} | null {
+  if (!r || r.enabled === false) return null;
+  if (r.paused) return { tone: "warn", text: "Rivian connection paused by Rivolt" };
+  if (r.mfa_pending) return { tone: "warn", text: "Rivian is waiting for your verification code" };
+  if (r.needs_reauth) return { tone: "warn", text: "Rivian sign-in expired. Reconnect to keep recording" };
+  if (!r.authenticated) return { tone: "off", text: "Rivian is not connected" };
+  const days = r.session_days_left;
+  const left = days == null ? "" : days <= 0 ? " · ends today" : ` · ${days} ${days === 1 ? "day" : "days"} left`;
+  return { tone: days != null && days <= 7 ? "warn" : "ok", text: `Rivian connected${left}` };
+}
+
+function AccountIdentityCard() {
+  const me = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 });
+  const status = useQuery({ queryKey: ["rivian", "status"], queryFn: () => backend.rivianStatus() });
+  const line = rivianLine(status.data);
+  const dot = line?.tone === "ok" ? "bg-emerald-400" : line?.tone === "warn" ? "bg-amber-400" : "bg-neutral-500";
+  return (
+    <Card id="you">
+      <div data-account-identity className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <AccountAvatar name={me.data?.username} size={48} />
+        <div className="min-w-[min(13rem,100%)] flex-1">
+          <div className="truncate text-base font-semibold text-neutral-100">{me.data?.username ?? "\u00a0"}</div>
+          <div className="mt-0.5 flex min-h-5 items-start gap-2 text-sm text-neutral-400">
+            {line && (
+              <>
+                <span aria-hidden="true" className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${dot}`} />
+                <span>{line.text}</span>
+              </>
+            )}
+          </div>
+        </div>
+        <SignOutButton label="Sign out of Rivolt" solid />
+      </div>
+    </Card>
+  );
+}
+
 function previewReason(reason?: string): string {
   switch (reason) {
     case "not_opted_in":
@@ -595,7 +647,7 @@ export function DisplayPreferences() {
     <div className="space-y-4 text-sm">
       <div>
         <div className="text-neutral-400 mb-1">Temperature</div>
-        <div className="inline-flex rounded-md border border-neutral-700 overflow-hidden">
+        <div className="inline-flex max-w-full flex-wrap rounded-md border border-neutral-700 overflow-hidden">
           {options.map((opt) => {
             const active = opt.value === temperatureUnit;
             return (
@@ -622,7 +674,7 @@ export function DisplayPreferences() {
 
       <div>
         <div className="text-neutral-400 mb-1">Distance</div>
-        <div className="inline-flex rounded-md border border-neutral-700 overflow-hidden">
+        <div className="inline-flex max-w-full flex-wrap rounded-md border border-neutral-700 overflow-hidden">
           {distanceOptions.map((opt) => {
             const active = opt.value === distanceUnit;
             return (
@@ -650,9 +702,10 @@ export function DisplayPreferences() {
       <div>
         <div className="text-neutral-400 mb-1">Time zone</div>
         <select
+          aria-label="Time zone"
           value={timeZone}
           onChange={(e) => setTimeZone(e.target.value)}
-          className="rounded-md border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 focus:border-emerald-500/60 focus:outline-hidden"
+          className="max-w-full rounded-md border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 focus:border-emerald-500/60 focus:outline-hidden"
         >
           <option value="auto">Auto — browser ({browserZone})</option>
           {zones.map((z) => (
@@ -1322,7 +1375,7 @@ function ImportPanel() {
         </div>
       </div>
 
-      <div className="flex items-center gap-2 text-xs text-neutral-400">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
         <label htmlFor="pack-kwh" className="whitespace-nowrap">
           Pack capacity
         </label>
@@ -1336,7 +1389,7 @@ function ImportPanel() {
           onChange={(e) => setPackKWh(e.target.value)}
           className="w-20 rounded-sm border border-neutral-700 bg-neutral-900 px-2 py-1 text-neutral-200 tabular-nums"
         />
-        <span>
+        <span className="min-w-0">
           kWh · leave blank to use{" "}
           {resolvedPackKWh ? (
             <span className="text-emerald-400">{resolvedPackKWh} kWh from your vehicle</span>
@@ -1987,13 +2040,14 @@ function DangerZonePanel() {
         <input
           ref={restoreRef}
           type="file"
+          aria-label="Backup file to restore"
           accept="application/json,application/gzip,.json,.gz"
           onChange={(e) => {
             const f = e.target.files?.[0];
             if (f) restore.mutate(f);
           }}
           disabled={restore.isPending}
-          className="text-xs text-neutral-400 file:mr-3 file:px-3 file:py-1.5 file:text-xs file:rounded-md file:border file:border-neutral-700 file:bg-neutral-800 file:text-neutral-200 hover:file:bg-neutral-700 file:cursor-pointer disabled:opacity-50"
+          className="max-w-full text-xs text-neutral-400 file:mr-3 file:px-3 file:py-1.5 file:text-xs file:rounded-md file:border file:border-neutral-700 file:bg-neutral-800 file:text-neutral-200 hover:file:bg-neutral-700 file:cursor-pointer disabled:opacity-50"
         />
         {restore.isPending && (
           <p className="mt-2 text-xs text-neutral-400" role="status">
@@ -2171,7 +2225,7 @@ export function AppearanceCard() {
     { key: "dark", label: "Dark" },
   ];
   return (
-    <Card title="Appearance">
+    <Card title="Appearance" id="appearance">
       <div role="radiogroup" aria-label="Theme" data-theme-choice className="inline-flex max-w-full flex-wrap rounded-lg border border-neutral-800 bg-neutral-900/60 p-0.5 text-sm">
         {opts.map((o) => (
           <button
@@ -2338,7 +2392,7 @@ export function HomeLocationPanel() {
         </div>
       )}
 
-      <fieldset className="space-y-2" aria-label="Home coordinates">
+      <fieldset className="min-w-0 space-y-2" aria-label="Home coordinates">
         <legend className="text-xs text-neutral-400">Or enter exact coordinates</legend>
         <div className="flex flex-wrap items-center gap-2">
           <input
@@ -2355,7 +2409,7 @@ export function HomeLocationPanel() {
             }}
             aria-label="Latitude"
             placeholder="Latitude, e.g. 32.77666"
-            className="w-44 pointer-coarse:w-60 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 focus:border-neutral-500 focus:outline-hidden"
+            className="w-44 pointer-coarse:w-60 max-w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 focus:border-neutral-500 focus:outline-hidden"
           />
           <input
             type="text"
@@ -2364,7 +2418,7 @@ export function HomeLocationPanel() {
             onChange={(e) => setLon(e.target.value)}
             aria-label="Longitude"
             placeholder="Longitude, e.g. -96.79699"
-            className="w-44 pointer-coarse:w-60 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 focus:border-neutral-500 focus:outline-hidden"
+            className="w-44 pointer-coarse:w-60 max-w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 focus:border-neutral-500 focus:outline-hidden"
           />
           <button
             type="button"
