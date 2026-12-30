@@ -61,6 +61,7 @@ for (const theme of ["dark", "light"] as const) {
     await chart.scrollIntoViewIfNeeded();
     await chart.screenshot({ path: path.join(SHOTS, `soc-one-day-iphone-${theme}.png`) });
     // The bottom of the page: every footer link is above the tab bar, the home indicator's room included.
+    await quiet(page); // the bottom is only the bottom once everything above it has arrived
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await quiet(page);
     const tabTop = await page.locator("nav[aria-label='Primary']").last().evaluate((el) => el.getBoundingClientRect().top);

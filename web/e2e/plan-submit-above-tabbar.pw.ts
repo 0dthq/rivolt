@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { quiet } from "./settle";
 import { stubApi } from "./stub";
 
 // #2560: with no truck connected the Plan trip button is the last thing on a form taller than a short phone's screen (393x760 with Safari's bars). It stays
@@ -35,6 +36,7 @@ test("phone 393x659: tabbing through the form keeps the focused field above the 
   const row = page.locator("[data-plan-submit]");
   await expect(row).toHaveCSS("position", "sticky");
   await expect(row).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await quiet(page); // a form still filling in is shorter, and the row not yet stuck
   await page.evaluate(() => window.scrollTo(0, 70));
   const shots = process.env.PLAN_V2_SHOTS || path.join(process.cwd(), "e2e", "__screenshots__");
   fs.mkdirSync(shots, { recursive: true });

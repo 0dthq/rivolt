@@ -57,7 +57,7 @@ for (const scheme of ["light", "dark"] as const) {
       }
       await card.getByRole("button", { name: "Hide this" }).click();
       await expect(card).toHaveCount(0);
-      expect(dismissed).toBe(true);
+      await expect.poll(() => dismissed).toBe(true); // the card goes at the press; the request follows
       await ctx.close();
     });
   }

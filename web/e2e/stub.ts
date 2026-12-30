@@ -252,6 +252,9 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
   // STUB_NOW pins the page's clock to the fixtures' now (no-op otherwise).
   await pinClock(page);
 
+  // A failed script or style makes the app reload itself (public/asset-guard.js), which reads in a failed test as a lost press. Name it.
+  page.on("requestfailed", (r) => { if (r.url().includes("/assets/")) console.log(`asset failed: ${new URL(r.url()).pathname} ${r.failure()?.errorText}`); });
+  page.on("response", (r) => { if (r.url().includes("/assets/") && r.status() >= 400) console.log(`asset failed: ${new URL(r.url()).pathname} ${r.status()}`); });
   // No service worker in the harness: once it controls the page, requests the
   // page makes go through it and WebKit does not hand them to page.route, so
   // the stubbed API never answered ("checking…" forever). The app treats the

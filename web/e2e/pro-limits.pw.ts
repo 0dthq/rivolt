@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
+import { quiet } from "./settle";
 import { stubApi, VEHICLE_ID } from "./stub";
 
 // What a free account sees where the server answers HTTP 402 (outside_free_window, pro_required): a note that says why and that nothing is
@@ -72,6 +73,7 @@ for (const v of [
     await expect(page.locator("[data-pro-limit=pro_required]").first()).toContainText("part of Rivolt Pro");
     await expect(page.getByText("Couldn't load trends")).toHaveCount(0);
     await expect(page.getByText("Couldn't load battery capacity")).toHaveCount(0);
+    await quiet(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     expect((await new AxeBuilder({ page }).analyze()).violations.filter((x) => x.impact === "serious" || x.impact === "critical")).toEqual([]);
     await page.screenshot({ path: path.join(SHOTS, `pro-limit-truck-${v.n}-dark.png`), fullPage: true });

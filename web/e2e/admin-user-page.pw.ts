@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
+import { quiet } from "./settle";
 import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
@@ -352,6 +353,7 @@ test("phone: a failed disable or delete says so next to its button, in view", as
   });
   const pg = onPage(page, "u2");
   const danger = pg.locator("[data-danger-zone]");
+  await quiet(page); // cards that arrive later would push the buttons, and their note, down the page
   await danger.getByRole("button", { name: "Disable account…" }).click();
   await danger.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
   const note = danger.locator("[data-action-note]");

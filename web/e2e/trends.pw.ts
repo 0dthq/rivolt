@@ -189,6 +189,7 @@ test("the Trends title and range control share one row at 393 px", async ({ brow
   // Both boxes are read in one step, and again until the cards above have arrived and stopped moving them.
   const title = page.getByRole("heading", { name: "Trends for your truck" });
   await expect(title).toBeVisible();
+  await expect(page.locator("[data-trends-range]")).toBeVisible(); // the heading is there while the figures load, the control is not
   await expect.poll(() => title.evaluate((t) => {
     const a = t.getBoundingClientRect(), b = document.querySelector("[data-trends-range]")!.getBoundingClientRect();
     return Math.abs(a.top + a.height / 2 - (b.top + b.height / 2)) < 6;
