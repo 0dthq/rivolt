@@ -63,13 +63,14 @@ final class NextStopSectionTests: XCTestCase {
         let state = try await signedIn()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        let host = UIHostingController(rootView: AnyView(VStack { NextStopSection(saved: try trip(updated: "2026-12-01T10:00:00Z")) }.environment(state)))
+        let before = try trip(updated: "2026-12-01T10:00:00Z"), after = try trip(updated: "2026-12-01T11:00:00Z")
+        let host = UIHostingController(rootView: AnyView(VStack { NextStopSection(saved: before) }.environment(state)))
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
         try await waitForReads(1)
         XCTAssertEqual(NextStopStub.asked, 1)
-        host.rootView = AnyView(VStack { NextStopSection(saved: try trip(updated: "2026-12-01T11:00:00Z")) }.environment(state))
+        host.rootView = AnyView(VStack { NextStopSection(saved: after) }.environment(state))
         try await waitForReads(2)
         XCTAssertEqual(NextStopStub.asked, 2)
     }
