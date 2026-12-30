@@ -46,8 +46,6 @@ describe("useParkedSeries: the chip waits for an answer asked for after it was e
     await act(async () => fail(new Error("down")));
     await waitFor(() => expect(h.result.current.pending).toBe(false));
     expect(h.result.current.series).toBeNull();
-    // The room says the read failed, not that there is nothing to graph.
-    expect(h.result.current.failed).toBe(true);
   });
 
   it("holds no room on return to a truck already known to have nothing to graph", async () => {

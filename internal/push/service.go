@@ -492,6 +492,7 @@ func selectChargingDone(s Subscription) bool   { return s.OnChargingDone }
 func selectPlugInReminder(s Subscription) bool { return s.OnPlugInReminder }
 func selectLeftOpen(s Subscription) bool       { return s.OnLeftOpen }
 func selectTireLow(s Subscription) bool        { return s.OnTireLow }
+func selectPeakRate(s Subscription) bool       { return s.OnPeakRate }
 
 // broadcast fans a payload out to every stored subscription matching
 // the selector. Each send is independent: one bad subscription can't

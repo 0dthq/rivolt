@@ -40,7 +40,7 @@ final class ProPaywallSnapshotTests: XCTestCase {
             let renderer = ImageRenderer(content: page.environment(\.colorScheme, scheme))
             renderer.scale = 2
             let image = try XCTUnwrap(renderer.uiImage, "the sheet did not render")
-            let png = try XCTUnwrap(image.pngData())
+            let png = try XCTUnwrap(image.testPNG())
             let file = "\(name)-\(scheme == .dark ? "dark" : "light")\(suffix).png"
             let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
             attachment.name = file
