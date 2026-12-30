@@ -53,7 +53,8 @@ import {
 // contract v1). Every total comes from the server; the page only
 // formats and explains.
 
-type ReceiptFilter = "all" | "home" | "away" | "dcfc" | "confirm";
+const RECEIPT_FILTERS = ["all", "home", "away", "dcfc", "confirm"] as const;
+type ReceiptFilter = (typeof RECEIPT_FILTERS)[number];
 
 function receiptMatches(r: Receipt, f: ReceiptFilter): boolean {
   if (f === "all") return true;
@@ -82,7 +83,14 @@ export default function MoneyPage() {
     track("money_view", props);
   }, [month, thisMonth, params]);
   const [metric, setMetric] = useState<"cost" | "kwh">("cost");
-  const [filter, setFilter] = useState<ReceiptFilter>(() => (params.get("filter") === "confirm" ? "confirm" : "all"));
+  // In the address, so that going to a charge and back lands on the same list.
+  const filter = RECEIPT_FILTERS.find((f) => f === params.get("filter")) ?? "all";
+  const setFilter = (f: ReceiptFilter) => {
+    const next = new URLSearchParams(params);
+    if (f === "all") next.delete("filter");
+    else next.set("filter", f);
+    setParams(next, { replace: true });
+  };
 
   const setMonth = (m: string) => {
     const next = new URLSearchParams(params);
@@ -123,7 +131,7 @@ export default function MoneyPage() {
   // list (the Money month only carries its own receipts).
   // Once wanted it keeps being read: the rows just confirmed are shown from it, when none is left to confirm.
   const [wantCharges, setWantCharges] = useState(false);
-  if (!wantCharges && (toConfirmN ?? 0) > 0) setWantCharges(true);
+  if (!wantCharges && ((toConfirmN ?? 0) > 0 || filter === "confirm")) setWantCharges(true);
   const chargesQ = useQuery({ ...chargesAllQuery(), enabled: wantCharges });
   const confirmCharges = chargesQ.data ?? [];
 

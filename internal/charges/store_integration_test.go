@@ -1026,28 +1026,6 @@ func TestNetworkState(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// "Use my home rate" is stored as an ordinary home charge, not as a typed price; a bill and an away charge are left alone.
-	if n, err := store.SetHomeRate(ctx, "n-2", "USD", 0.15); err != nil || n != 1 {
-		t.Fatalf("home rate = %d (%v), want 1", n, err)
-	}
-	var source string
-	var cost float64
-	if err := envDB.QueryRowContext(ctx, `SELECT cost_source, cost FROM charges WHERE external_id = 'n-2'`).Scan(&source, &cost); err != nil {
-		t.Fatal(err)
-	}
-	if source != "home_rate" || cost != 7.5 {
-		t.Fatalf("home rate stored as %s %v, want home_rate 7.5", source, cost)
-	}
-	if n, _ := factory.For(uidB).SetHomeRate(ctx, "n-2", "USD", 0.15); n != 0 {
-		t.Fatalf("another user priced the charge: %d", n)
-	}
-	if _, err := envDB.ExecContext(ctx, `UPDATE charges SET place = 'away' WHERE external_id = 'n-2'`); err != nil {
-		t.Fatal(err)
-	}
-	if n, _ := store.SetHomeRate(ctx, "n-2", "USD", 0.15); n != 0 {
-		t.Fatalf("home rate on an away charge affected %d", n)
-	}
-
 	// Undo puts the row back exactly: the state its confidence gave it, the price and network untouched.
 	if n, _ := factory.For(uidB).UnconfirmNetwork(ctx, "n-1", 0.85); n != 0 {
 		t.Fatalf("cross-user unconfirm affected %d", n)

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,9 +26,6 @@ type fakePricer struct {
 	// source / endedAt default to a live row that just updated.
 	source  string
 	endedAt time.Time
-	// home records the SetHomeRate writes; homeRefused makes it touch no row.
-	home        []string
-	homeRefused bool
 }
 
 func (f *fakePricer) GetByExternalID(_ context.Context, id string) (*charges.Charge, error) {
@@ -62,14 +58,6 @@ func (f *fakePricer) MarkFree(_ context.Context, id, cur string) (int64, error) 
 	return 1, nil
 }
 
-func (f *fakePricer) SetHomeRate(_ context.Context, id, cur string, ppk float64) (int64, error) {
-	f.home = append(f.home, fmt.Sprintf("%s %s %v", id, cur, ppk))
-	if f.homeRefused {
-		return 0, nil
-	}
-	return 1, nil
-}
-
 func (f *fakePricer) SetNetworkPrice(_ context.Context, id, network, cur string, ppk float64) (int64, error) {
 	f.calls = append(f.calls, fmt.Sprintf("network:%s:%s:%s:%.2f", id, network, cur, ppk))
 	if !f.found {
@@ -81,7 +69,7 @@ func (f *fakePricer) SetNetworkPrice(_ context.Context, id, network, cur string,
 func patchPricing(t *testing.T, p chargePricer, body string) int {
 	t.Helper()
 	r := chi.NewRouter()
-	r.Patch("/charges/{id}/pricing", patchChargePricing(p, nil, nil))
+	r.Patch("/charges/{id}/pricing", patchChargePricing(p, nil))
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodPatch, "/charges/c-1/pricing", strings.NewReader(body)))
 	return rec.Code
@@ -295,29 +283,5 @@ func TestPatchChargePricing_OwnNetworkKeepsNetworkAndCost(t *testing.T) {
 	f = &fakePricer{found: true, finalState: "charging_complete"}
 	if code := patchPricing(t, f, `{"price_per_kwh": 0.5}`); code != http.StatusNoContent || strings.Join(f.calls, ",") != "update" {
 		t.Errorf("rate only = %d %v, want UpdatePricing", code, f.calls)
-	}
-}
-
-func TestPatchChargePricingHomeRate(t *testing.T) {
-	for _, tc := range []struct {
-		name, body string
-		rate       float64
-		refused    bool
-		want       int
-		writes     []string
-	}{
-		{"stored as a home charge", `{"use_home_rate":true}`, 0.15, false, http.StatusNoContent, []string{"c1 USD 0.15"}},
-		{"no home rate", `{"use_home_rate":true}`, 0, false, http.StatusBadRequest, nil},
-		{"never with a typed figure", `{"use_home_rate":true,"cost":3}`, 0.15, false, http.StatusBadRequest, nil},
-		{"billed or away", `{"use_home_rate":true}`, 0.15, true, http.StatusConflict, []string{"c1 USD 0.15"}},
-	} {
-		p := &fakePricer{found: true, homeRefused: tc.refused}
-		r := chi.NewRouter()
-		r.Patch("/charges/{id}/pricing", patchChargePricing(p, nil, func(context.Context) (float64, string) { return tc.rate, "USD" }))
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequest(http.MethodPatch, "/charges/c1/pricing", strings.NewReader(tc.body)))
-		if w.Code != tc.want || !slices.Equal(p.home, tc.writes) || len(p.calls) != 0 {
-			t.Errorf("%s: %d %v (other writes %v), want %d %v", tc.name, w.Code, p.home, p.calls, tc.want, tc.writes)
-		}
 	}
 }

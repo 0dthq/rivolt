@@ -34,19 +34,23 @@ async function setup(page: Page) {
   const fail = new Set<string>();
   const open = () => rows.filter((r) => r.network_state === "estimated" || r.network_state === "needs_confirmation").length;
   await page.route("**/api/charges?**", (r) => r.fulfill({ json: rows }));
-  await page.route(/\/api\/charges\/[^/]+\/pricing(\/(un)?confirm)?$/, async (r) => {
+  await page.route(/\/api\/charges\/[^/]+\/pricing\/(un)?confirm$/, async (r) => {
     const url = new URL(r.request().url()).pathname;
-    const [, id, action] = url.match(/charges\/([^/]+)\/pricing\/?(\w*)$/)!;
-    const body = r.request().postData() ? r.request().postDataJSON() : null;
-    writes.push({ method: r.request().method(), path: url, body });
+    const [, id, action] = url.match(/charges\/([^/]+)\/pricing\/(\w+)$/)!;
+    writes.push({ method: r.request().method(), path: url, body: null });
     if (fail.has(id)) return r.fulfill({ status: 500, json: { error: "boom" } });
-    const row = rows.find((x) => x.ID === id)!;
-    if (action === "confirm") row.network_state = "confirmed";
-    else if (action === "unconfirm") row.network_state = "estimated";
-    else if (body.use_home_rate) Object.assign(row, { PricePerKWh: 0.15, Cost: 7.5, CostSource: "home_rate" });
-    else Object.assign(row, { PricePerKWh: body.price_per_kwh ?? 0.5, Cost: body.cost ?? 25, CostSource: "user", network_state: null });
+    rows.find((x) => x.ID === id)!.network_state = action === "confirm" ? "confirmed" : "estimated";
     return r.fulfill({ json: {} });
   });
+  // The charge's own page, where a price is changed.
+  await page.route(/\/api\/charges\/[^/]+\/pricing$/, async (r) => {
+    const [, id] = new URL(r.request().url()).pathname.match(/charges\/([^/]+)\/pricing$/)!;
+    const body = r.request().postDataJSON();
+    writes.push({ method: r.request().method(), path: `/api/charges/${id}/pricing`, body });
+    Object.assign(rows.find((x) => x.ID === id)!, { PricePerKWh: body.price_per_kwh, Cost: body.cost, CostSource: "user", network_state: null });
+    return r.fulfill({ json: {} });
+  });
+  await page.route(/\/api\/charges\/charge-\d+$/, (r) => r.fulfill({ json: rows.find((x) => r.request().url().endsWith(x.ID)) }));
   await page.route("**/api/settings/charging/networks", (r) =>
     r.fulfill({
       json: [
@@ -77,16 +81,14 @@ for (const [vpName, vp] of [
       await page.goto("/money?filter=confirm");
       await expect(row(page, "charge-1")).toContainText("Tesla Supercharger · $0.400/kWh");
       await expect(row(page, "charge-1")).toContainText("$20.00");
-      // No price found: the fields are there, with nothing to confirm.
-      await expect(row(page, "charge-2").getByTestId("price-editor")).toBeVisible();
-      await expect(row(page, "charge-2").getByRole("button", { name: "Confirm" })).toHaveCount(0);
-      await row(page, "charge-3").getByRole("button", { name: "Change" }).click();
-      await expect(row(page, "charge-3").getByTestId("price-editor")).toBeVisible();
-      // The known network is chosen, and Save is the only way forward while the row is being changed.
-      await expect(row(page, "charge-3").getByRole("combobox")).toHaveValue("Electrify America");
-      await expect(row(page, "charge-3").getByRole("button", { name: /^(Confirm|Change)$/ })).toHaveCount(0);
+      // No price found: nothing to confirm, the price is added on the charge.
+      await expect(row(page, "charge-2").getByRole("link", { name: "Add price" })).toHaveAttribute("href", /\/charges\/charge-2#pricing$/);
+      await expect(row(page, "charge-2").getByRole("button")).toHaveCount(0);
+      await expect(page.getByTestId("to-confirm-list").locator("input, select")).toHaveCount(0);
       await row(page, "charge-1").scrollIntoViewIfNeeded();
       const before = [await top(page, "charge-1"), await top(page, "charge-2")];
+      const next = row(page, "charge-3").getByRole("button", { name: "Confirm" });
+      const nextAt = await next.boundingBox();
 
       await row(page, "charge-1").getByRole("button", { name: "Confirm" }).click();
       await expect(row(page, "charge-1")).toContainText("Confirmed");
@@ -94,10 +96,9 @@ for (const [vpName, vp] of [
       await expect(page.getByRole("button", { name: /3 charges to confirm/ })).toBeVisible();
       // Nothing slid: this row and the next are where they were.
       expect([await top(page, "charge-1"), await top(page, "charge-2")]).toEqual(before);
-      expect(page.url()).toContain("/money");
+      expect(await next.boundingBox()).toEqual(nextAt);
       expect(writes).toEqual([{ method: "POST", path: "/api/charges/charge-1/pricing/confirm", body: null }]);
-      await page.screenshot({ path: path.join(SHOTS, `money-confirm-${vpName}-${theme}.png`), fullPage: false });
-      await page.getByTestId("to-confirm-list").screenshot({ path: path.join(SHOTS, `money-confirm-list-${vpName}-${theme}.png`) });
+      await page.screenshot({ path: path.join(SHOTS, `money-confirm-${vpName}-${theme}.png`) });
 
       await row(page, "charge-1").getByRole("button", { name: "Undo" }).click();
       await expect(row(page, "charge-1").getByRole("button", { name: "Confirm" })).toBeVisible();
@@ -108,38 +109,42 @@ for (const [vpName, vp] of [
   }
 }
 
-test("confirm all: one network and rate, with the sum; undo all", async ({ page }) => {
-  const { writes } = await setup(page);
-  await page.goto("/money?filter=confirm");
-  const bar = page.getByTestId("confirm-group");
-  // Only Tesla has two at one rate; the single Electrify America charge gets no group.
-  await expect(bar).toHaveCount(1);
-  await expect(bar).toContainText("Tesla Supercharger · $0.400/kWh");
-  const at = await top(page, "charge-1");
-  await bar.getByRole("button", { name: "Confirm all 2 · $40.00" }).click();
-  await expect(bar.getByRole("button", { name: "Undo all 2" })).toBeVisible();
-  await expect(row(page, "charge-4")).toContainText("Confirmed");
-  expect(await top(page, "charge-1")).toBe(at);
-  expect(writes.map((w) => w.path)).toEqual(["/api/charges/charge-1/pricing/confirm", "/api/charges/charge-4/pricing/confirm"]);
-  await bar.getByRole("button", { name: "Undo all 2" }).click();
-  await expect(bar.getByRole("button", { name: "Confirm all 2 · $40.00" })).toBeVisible();
-});
-
-test("a typed price is saved in the row, and a failed write says so", async ({ page }) => {
-  const { writes, fail } = await setup(page);
+test("a failed confirm says so in the row", async ({ page }) => {
+  const { fail } = await setup(page);
   fail.add("charge-1");
   await page.goto("/money?filter=confirm");
   await row(page, "charge-1").getByRole("button", { name: "Confirm" }).click();
   await expect(row(page, "charge-1").getByRole("alert")).toBeVisible();
   await expect(row(page, "charge-1")).not.toContainText("Confirmed");
+});
 
-  const two = row(page, "charge-2");
-  await two.getByRole("spinbutton", { name: "Total paid" }).fill("21");
-  await two.getByRole("button", { name: "Save" }).click();
-  await expect(two).toContainText("Saved");
-  await expect(two).toContainText("$21.00");
-  // What the charge page's form sends for the same typing.
-  expect(writes.at(-1)).toEqual({ method: "PATCH", path: "/api/charges/charge-2/pricing", body: { cost: 21, currency: "USD", price_per_kwh: 0.42 } });
+test("Modify opens the charge; back lands on the same list at the same place, with the new price", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 });
+  const { writes } = await setup(page);
+  // A month that is not the current one.
+  const last = currentMonth(new Date(e2eNow() - 40 * 86_400_000));
+  await page.goto(`/money?month=${last}`);
+  await page.getByRole("button", { name: /4 charges to confirm/ }).click();
+  await row(page, "charge-1").getByRole("button", { name: "Confirm" }).click();
+  await expect(row(page, "charge-1")).toContainText("Confirmed");
+  const modify = row(page, "charge-4").getByRole("link", { name: "Modify" });
+  await modify.scrollIntoViewIfNeeded();
+  const at = await page.evaluate(() => window.scrollY);
+  expect(at).toBeGreaterThan(0);
+  await modify.click();
+  await expect(page).toHaveURL(/\/charges\/charge-4#pricing$/);
+  // Changed there, with the page's own editor.
+  const card = page.locator("#pricing");
+  await card.getByRole("spinbutton", { name: "Price per kWh" }).fill("0.3");
+  await card.getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => writes.at(-1)?.path).toBe("/api/charges/charge-4/pricing");
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/money\\?month=${last}&filter=confirm$`));
+  await expect(row(page, "charge-4")).toContainText("Saved");
+  await expect(row(page, "charge-4")).toContainText("$15.00");
+  // The row confirmed before leaving is still there, so nothing moved.
+  await expect(row(page, "charge-1")).toContainText("Confirmed");
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(at);
 });
 
 test("a month's receipt is confirmed in its row", async ({ page }) => {
@@ -156,97 +161,10 @@ test("a month's receipt is confirmed in its row", async ({ page }) => {
   await page.goto("/money");
   const line = page.locator("li", { has: page.locator("[data-charge=charge-1]") });
   await expect(line).toContainText("Tesla Supercharger · $0.400/kWh");
+  await expect(line.getByRole("link", { name: "Modify" })).toHaveCount(1);
   await line.getByRole("button", { name: "Confirm" }).click();
   await expect(line).toContainText("Confirmed");
   await expect(line.getByRole("button", { name: "Undo" })).toBeVisible();
   expect(writes).toEqual([{ method: "POST", path: "/api/charges/charge-1/pricing/confirm", body: null }]);
-  expect(new URL(page.url()).pathname).toBe("/money");
-});
-
-// The month's rows: one home charge without a price, one finished charge with one.
-async function month(page: Page, homeRate: number) {
-  const s = await setup(page);
-  s.rows.push(charge(5, 5, { Cost: 0, PricePerKWh: 0, CostSource: "", Lat: 40.1, Lon: -100.1 }), charge(6, 6, { Cost: 7.5, PricePerKWh: 0.15, CostSource: "home_rate" }));
-  const settingsWrites: unknown[] = [];
-  let rate = homeRate;
-  await page.route("**/api/settings/charging/", (r) => {
-    if (r.request().method() === "PATCH") {
-      const body = r.request().postDataJSON();
-      settingsWrites.push(body);
-      rate = body.home_price_per_kwh;
-    }
-    return r.fulfill({ json: { home_price_per_kwh: rate, home_currency: "USD", home_price_source: rate > 0 ? "user" : "" } });
-  });
-  const now = new Date(e2eNow());
-  await page.route("**/api/ledger/monthly**", (r) => {
-    const m = ledgerMonthFixture(currentMonth(now), now);
-    const [a, b] = m.receipts;
-    const at = (n: number, rc: (typeof m.receipts)[number]) => {
-      const row = s.rows[n - 1];
-      const priced = row.CostSource !== "";
-      return {
-        ...rc,
-        receipt_id: `rcpt_charge-${n}`,
-        started_at: row.StartedAt,
-        place: "home",
-        kind: "ac" as const,
-        peak_kw: 7.4,
-        kwh: 50,
-        cost: priced ? (row.Cost as number) : null,
-        cost_source: (priced ? row.CostSource : "unknown") as typeof rc.cost_source,
-        flags: [],
-        network: undefined,
-        network_state: undefined,
-        needs_rate: false,
-        session_count: 1,
-        sessions: [{ ...rc.sessions[0], charge_id: `charge-${n}`, cost: priced ? (row.Cost as number) : null, cost_source: (priced ? row.CostSource : "unknown") as typeof rc.cost_source, flags: [], network_state: undefined, needs_rate: false, kind: "ac" as const, kwh: 50, started_at: row.StartedAt }],
-      };
-    };
-    return r.fulfill({ json: { ...m, receipts: [at(5, a), at(6, b)] } });
-  });
-  await page.goto("/money");
-  const line = (n: number) => page.locator("li", { has: page.locator(`a[href$="charge-${n}"]`) });
-  return { ...s, settingsWrites, line };
-}
-
-test("a home charge without a price: the home rate is entered once, there", async ({ browser }) => {
-  for (const theme of ["dark", "light"] as const) {
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: theme });
-    const page = await ctx.newPage();
-    await page.addInitScript((t) => localStorage.setItem("rivolt.theme", t), theme);
-    const { writes, settingsWrites, line } = await month(page, 0);
-    await line(5).getByRole("button", { name: "Add price" }).click();
-    await expect(line(5).getByRole("checkbox", { name: "Save as my home rate for new charges" })).toBeChecked();
-    await line(5).getByRole("spinbutton", { name: "Price per kWh" }).fill("0.15");
-    await line(5).scrollIntoViewIfNeeded();
-    await page.screenshot({ path: path.join(SHOTS, `money-home-unpriced-${theme}.png`) });
-    await line(5).getByRole("button", { name: "Save" }).click();
-    await expect(line(5)).toContainText("Saved");
-    expect(settingsWrites).toEqual([{ home_price_per_kwh: 0.15 }]);
-    expect(writes).toEqual([{ method: "PATCH", path: "/api/charges/charge-5/pricing", body: { cost: 7.5, currency: "USD", price_per_kwh: 0.15 } }]);
-    await ctx.close();
-  }
-});
-
-test("a home rate already set is one tap, and so is Free", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const { writes, settingsWrites, line } = await month(page, 0.15);
-  await line(5).getByRole("button", { name: "Add price" }).click();
-  await expect(line(5).getByRole("checkbox")).toHaveCount(0);
-  await line(5).getByRole("button", { name: "Use my home rate · $0.150" }).click();
-  await expect(line(5)).toContainText("Saved");
-  expect(writes.at(-1)!.body).toEqual({ use_home_rate: true });
-
-  // A finished charge: nothing asks, the amount is tapped.
-  await line(6).getByRole("button", { name: "Edit price" }).click();
-  await expect(line(6).getByTestId("price-editor")).toBeVisible();
-  // Already at the home rate: not offered again.
-  await expect(line(6).getByRole("button", { name: /home rate/ })).toHaveCount(0);
-  await line(6).scrollIntoViewIfNeeded();
-  await page.screenshot({ path: path.join(SHOTS, "money-edit-finished-dark.png") });
-  await line(6).getByRole("button", { name: "Free" }).click();
-  await expect(line(6).getByTestId("price-editor")).toHaveCount(0);
-  expect(writes.at(-1)).toEqual({ method: "PATCH", path: "/api/charges/charge-6/pricing", body: { free: true, currency: "USD" } });
-  expect(settingsWrites).toEqual([]);
   expect(new URL(page.url()).pathname).toBe("/money");
 });

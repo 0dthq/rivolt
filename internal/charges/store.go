@@ -1119,36 +1119,6 @@ func (s *Store) SetNetworkPrice(ctx context.Context, externalID, network, curren
 	return n, nil
 }
 
-// SetHomeRate prices one session at the person's home rate, as the recorder does when it saves a home charge: cost = rate x energy,
-// cost_source home_rate, so it is corrected like any other home charge and never reads as a price the person typed. A Rivian bill and a
-// charge recorded away from home are left alone. 0 rows: not this user's, billed, away, or no energy.
-func (s *Store) SetHomeRate(ctx context.Context, externalID, currency string, pricePerKWh float64) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE charges
-		SET price_per_kwh = $3,
-		    cost = round($3::numeric * energy_added_kwh::numeric, 4),
-		    currency = NULLIF($4, ''),
-		    network = NULL,
-		    own_charger_set_network = FALSE,
-		    cost_source = 'home_rate',
-		    network_state = NULL,
-		    estimate_month = NULL,
-		    estimate_url = NULL,
-		    legacy_cost = NULL,
-		    legacy_price_per_kwh = NULL,
-		    updated_at = NOW()
-		WHERE user_id = $1 AND external_id = $2
-		  AND COALESCE(energy_added_kwh, 0) > 0
-		  AND receipt_txn_id IS NULL
-		  AND COALESCE(place_override, place, '') <> 'away'
-	`, s.userID, externalID, pricePerKWh, currency)
-	if err != nil {
-		return 0, err
-	}
-	n, _ := res.RowsAffected()
-	return n, nil
-}
-
 // ApplyNetworkRate prices the user's past sessions at their own rate for one
 // network, only those that had no rate of theirs: the sessions priced from a
 // typical public price for that network (cost_source observed_estimate), and

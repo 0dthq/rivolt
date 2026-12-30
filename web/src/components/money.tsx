@@ -1,11 +1,11 @@
 import { DCFC_MIN_KW } from "../lib/ledger";
 import { NO_ENERGY_TEXT } from "../lib/activityFeed";
 import { appPath, detailPath, inDemo } from "../lib/demo";
-import { chargesAllQuery } from "../lib/activityLists";
-import { Editor, PriceActions, priceLine, type EditorFor } from "./PriceActions";
 import { ENERGY_ESTIMATED_NOTE, ESTIMATED_FIGURE } from "../lib/energyEstimated";
 import { hasOpenNetworkState } from "../lib/autoNetwork";
 import { useQuery } from "@tanstack/react-query";
+import { PriceActions, priceLine } from "./PriceActions";
+import { chargesAllQuery } from "../lib/activityLists";
 import { backend } from "../lib/api";
 import { networkNameFromSlug } from "../lib/networkRates";
 import { createContext, useContext, useState } from "react";
@@ -301,28 +301,14 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
     ? live.find((x) => x.cost == null || x.cost_source === "unknown" || x.cost_source === "home_rate_misapplied")
     : live.find((x) => x.cost_source === "home_rate" && x.flags?.includes("home_rate_away"));
   const fixID = target?.charge_id ?? (confirmPending ? live.find((x) => hasOpenNetworkState(x))?.charge_id : undefined) ?? live[0]?.charge_id ?? parentID;
-  // Settled in the row (the sample has nothing to write to). A session that was open keeps its line after the confirm, with Undo.
+  // "Confirm →" is one tap in the row. A session that was open keeps its line after the confirm, with Undo. (The sample has
+  // nothing to write to and keeps the link.)
   const demo = inDemo();
   const openIDs = demo || action !== "Confirm →" ? [] : live.filter((x) => hasOpenNetworkState(x)).map((x) => x.charge_id);
   const [confirmIDs, setConfirmIDs] = useState<string[]>([]);
   if (openIDs.some((id) => !confirmIDs.includes(id))) setConfirmIDs([...new Set([...confirmIDs, ...openIDs])]);
-  // The one editor open in this row, and whether a price was saved from it.
-  const [edit, setEdit] = useState<({ id: string } & EditorFor) | null>(null);
-  const [saved, setSaved] = useState(false);
-  const charges = useQuery({ ...chargesAllQuery(), enabled: !demo && (!!action || !!rateAction || !!edit || confirmIDs.length > 0) });
-  const chargeOf = (id: string) => charges.data?.find((c) => c.ID === id);
-  const panels = confirmIDs.map(chargeOf).filter((c) => c != null);
-  const editing = edit ? chargeOf(edit.id) : undefined;
-  const linkAction = action && demo;
-  const actionHere = !demo && action !== null && action !== "Confirm →";
-  const rateID = (rateSession ?? live.find((x) => x.cost_source === "observed_estimate") ?? live[0])?.charge_id ?? parentID;
-  const openEditor = (id: string, extraFor: EditorFor = {}) => {
-    setSaved(false);
-    setEdit({ id, home: r.place === "home", ...extraFor });
-  };
-  const amount = !unpriced && <MoneyValue r={rl} currency={currency} className="shrink-0 text-sm font-medium tabular-nums text-neutral-100" />;
-  // A price the row does not ask about can still be changed: tap the amount.
-  const quietEdit = !demo && !unpriced && !nothing && !action && !rateAction && panels.length === 0;
+  const charges = useQuery({ ...chargesAllQuery(), enabled: confirmIDs.length > 0 });
+  const panels = confirmIDs.map((id) => charges.data?.find((c) => c.ID === id)).filter((c) => c != null);
   return (
     <li className="py-1">
       <div className="flex items-start gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-neutral-900/70">
@@ -336,18 +322,7 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
               {formatDateTime(r.started_at)}
               <span className={`ml-2 rounded-full border px-1.5 py-px text-[11px] ${chip.chip}`}>{chip.label}</span>
             </Link>
-            {quietEdit ? (
-              <button
-                type="button"
-                aria-label="Edit price"
-                onClick={() => (extra > 0 ? setOpen(true) : openEditor(parentID))}
-                className="-my-2 shrink-0 py-2 pl-3 underline decoration-neutral-700 decoration-dotted underline-offset-4 hover:decoration-emerald-400"
-              >
-                {amount}
-              </button>
-            ) : (
-              amount
-            )}
+            {!unpriced && <MoneyValue r={rl} currency={currency} className="shrink-0 text-sm font-medium tabular-nums text-neutral-100" />}
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-400">
             {nothing ? (
@@ -403,32 +378,20 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
                 {homeEstimated && g === "recorded" && fromHomeRate(rl) && <span data-home-rate-estimated-label> · state average, estimated</span>}
               </span>
             )}
-            {rateAction &&
-              (demo ? (
-                <Link data-rate-action to={appPath("/settings?tab=charging#networks")} className="font-medium text-amber-300 hover:text-amber-200">
-                  {rateAction}
-                </Link>
-              ) : (
-                !edit && (
-                  <button data-rate-action type="button" onClick={() => openEditor(rateID, { home: false, network: rateSlug && rateName ? { slug: rateSlug, name: rateName } : null })} className="font-medium text-amber-300 hover:text-amber-200">
-                    {rateAction}
-                  </button>
-                )
-              ))}
-            {linkAction && (
+            {rateAction && (
+              <Link data-rate-action to={appPath("/settings?tab=charging#networks")} className="font-medium text-amber-300 hover:text-amber-200">
+                {rateAction}
+              </Link>
+            )}
+            {action && (demo || action !== "Confirm →") && (
               <Link to={`${detailPath("charges", fixID)}${!addPrice && g !== "suspect" ? "#pricing" : ""}`} className="font-medium text-amber-300 hover:text-amber-200">
                 {action}
               </Link>
             )}
-            {actionHere && !edit && (
-              <button type="button" onClick={() => openEditor(fixID)} className="font-medium text-amber-300 hover:text-amber-200">
-                {action!.replace(" →", "")}
-              </button>
-            )}
-            {saved && !edit && !action && (
-              <span role="status" className="text-emerald-300">
-                <span aria-hidden>✓</span> Saved
-              </span>
+            {!demo && !unpriced && !nothing && !action && panels.length === 0 && (
+              <Link to={`${detailPath("charges", fixID)}#pricing`} className="text-neutral-400 underline underline-offset-2 hover:text-neutral-100">
+                Modify
+              </Link>
             )}
             {extra > 0 && (
               <button
@@ -444,28 +407,6 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
           {panels.map((c) => (
             <PriceActions key={c.ID} charge={c} line={<p className="mt-1 text-xs text-neutral-400">{priceLine(c)}</p>} />
           ))}
-          {edit &&
-            (editing ? (
-              <Editor
-                key={edit.id}
-                charge={editing}
-                home={edit.home}
-                network={edit.network}
-                onDone={() => {
-                  setSaved(true);
-                  setEdit(null);
-                }}
-                onCancel={() => setEdit(null)}
-              />
-            ) : charges.isPending ? (
-              <p className="mt-2 text-xs text-neutral-500">Loading…</p>
-            ) : (
-              <p className="mt-2 text-xs text-neutral-400">
-                <Link to={detailPath("charges", edit.id)} className="underline underline-offset-2">
-                  Open the charge to edit it
-                </Link>
-              </p>
-            ))}
           {open && extra > 0 && (
             <ul className="mt-2 space-y-1 border-l border-neutral-800 pl-3 text-[11px] text-neutral-400">
               {r.sessions.map((x) => (
@@ -474,16 +415,7 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
                     {formatDateTime(x.started_at)} · {x.no_energy ? NO_ENERGY_TEXT : x.kwh != null ? `${x.energy_estimated ? "~" : ""}${x.kwh.toFixed(1)} kWh` : "— kWh"}
                     {x.kind === "dcfc" ? " · Fast" : ""}
                   </Link>
-                  {!x.no_price && (
-                    <span className="flex items-baseline gap-2">
-                      <MoneyValue r={x} currency={currency} />
-                      {!demo && !x.no_energy && (
-                        <button type="button" aria-label={`Edit price, ${formatDateTime(x.started_at)}`} onClick={() => openEditor(x.charge_id)} className="-my-1 py-1 text-neutral-500 underline underline-offset-2 hover:text-neutral-200">
-                          Edit
-                        </button>
-                      )}
-                    </span>
-                  )}
+                  {!x.no_price && <MoneyValue r={x} currency={currency} />}
                 </li>
               ))}
             </ul>

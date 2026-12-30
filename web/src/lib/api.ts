@@ -1910,8 +1910,6 @@ export const backend = {
       currency?: string;
       price_per_kwh?: number;
       free?: boolean;
-      // Stored as an ordinary home charge at the saved home rate; sent alone.
-      use_home_rate?: boolean;
       // Change to a known network: re-priced at the user's rate there.
       network_slug?: string;
       network?: string;
