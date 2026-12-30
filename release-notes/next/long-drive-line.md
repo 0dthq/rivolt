@@ -1,1 +1,1 @@
-- Long drives are drawn along the road again: a gap in the line now means a gap in the recording.
+- Long drives no longer show breaks in their line that were not in the recording (drives from older months are not covered yet).
