@@ -195,7 +195,12 @@ for (const way of [
     answer();
     await expect(whose(page)).toHaveText(way.mark); // the zone is known now
     await expect(date).toHaveText(shown);
-    await page.getByRole("tab", { name: "Saved" }).click();
+    // The tap can miss while the page scrolls to the map with the new plan.
+    const savedTab = page.getByRole("tab", { name: "Saved" });
+    await expect(async () => {
+      await savedTab.click();
+      await expect(savedTab).toHaveAttribute("aria-selected", "true", { timeout: 1000 });
+    }).toPass({ timeout: 15000 });
     await page.getByPlaceholder(/^(Update|Save current)/).fill("West");
     await page.getByRole("button", { name: /^(Save|Update|Save as new)$/ }).first().click();
     await expect.poll(() => saves.length).toBe(1);
