@@ -1,82 +1,84 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { deployConfig, groupReports, groupTitle, type DeployReport } from "./adminDeployConfig";
+import { cellText, deployConfig, deployView, type DeployConfig, type DeployExpected, type DeployReport, type DeployVar } from "./adminDeployConfig";
 
-const R = (pod: string, at: string, more: Partial<DeployReport> = {}): DeployReport => ({
-  pod, site: "lab", role: "api", version: "v1", admin_only: false, demo: false, started_at: at,
-  vars: [{ name: "RIVOLT_SITE", value: "lab" }, { name: "RIVOLT_KEK" }], ...more,
+const V = (name: string, value?: string, state?: DeployVar["state"]): DeployVar => (value === undefined ? { name, state: state ?? "secret" } : { name, value });
+const lab = (role: string, extra: DeployVar[] = []) => [V("RIVOLT_KEK"), V("RIVOLT_ROLE", role), V("RIVOLT_SITE", "lab"), ...extra];
+const R = (pod: string, role: string, more: Partial<DeployReport> = {}): DeployReport => ({
+  pod, site: "lab", role, version: "1.5.50", admin_only: false, demo: false, started_at: "2026-12-07T10:00:00Z", running: true, vars: lab(role), ...more,
+});
+const E = (site: string, role: string, vars: DeployVar[] = [V("RIVOLT_ROLE", role), V("RIVOLT_SITE", site)]): DeployExpected => ({ site, role, vars });
+const C = (reports: DeployReport[], expected: DeployExpected[] = [E("lab", "api"), E("lab", "jobs"), E("cloud", "api"), E("cloud", "jobs")]): DeployConfig => ({ reports, expected, keep_days: 30, max: 400 });
+const healthy = [R("api-1", "api"), R("api-2", "api"), R("jobs-1", "jobs")];
+
+describe("deployView", () => {
+  it("all well: one line, a column per part that runs and per standby part Git has, and no warning", () => {
+    const v = deployView(C(healthy));
+    expect(v.headline).toBe("v1.5.50 is running everywhere, settings as expected.");
+    expect(v.warnings).toEqual([]);
+    expect(v.columns.map((c) => [c.title, c.reporting, c.pods.length])).toEqual([["lab api", true, 2], ["lab jobs", true, 1], ["cloud api", false, 0], ["cloud jobs", false, 0]]);
+    expect(v.names).toEqual(["RIVOLT_KEK", "RIVOLT_ROLE", "RIVOLT_SITE"]);
+    expect(v.columns[2].vars.get("RIVOLT_SITE")?.value).toBe("cloud");
+  });
+  it("parts that differ by role are not a fault, nor is a setting only one of them has", () => {
+    const v = deployView(C([R("api-1", "api", { vars: lab("api", [V("RIVOLT_OIDC_PROVIDERS", "hydra"), V("RIVOLT_DB_MAX_CONNS", "12")]) }), R("jobs-1", "jobs", { vars: lab("jobs", [V("RIVOLT_DB_MAX_CONNS", "5")]) })]));
+    expect(v.warnings).toEqual([]);
+  });
+  it("names two pods of one part that differ; a pod that was replaced is not one of them", () => {
+    const odd = R("api-2", "api", { vars: lab("api", [V("RIVOLT_RADAR", "1")]) });
+    expect(deployView(C([R("api-1", "api"), odd, R("jobs-1", "jobs")])).warnings).toEqual([{ column: "lab/api", name: "RIVOLT_RADAR", text: "lab api: RIVOLT_RADAR is not the same on all its pods." }]);
+    expect(deployView(C([R("api-1", "api"), { ...odd, running: false }, R("jobs-1", "jobs")])).warnings).toEqual([]);
+  });
+  it("names a value that is not what Git says, and a setting the pod started without", () => {
+    const v = deployView(C(healthy, [E("lab", "api", [V("RIVOLT_SITE", "cloud"), V("RIVOLT_RADAR", "1"), V("RIVOLT_KEK")]), E("lab", "jobs")]));
+    expect(v.warnings.map((w) => w.text)).toEqual(["lab api: RIVOLT_SITE is lab, Git says cloud.", "lab api: Git sets RIVOLT_RADAR, and the pod started without it."]);
+    expect(v.headline).toBe("2 things are off.");
+  });
+  it("names a part on another release, and a part Git has that runs no pod", () => {
+    const v = deployView(C([R("api-1", "api", { started_at: "2026-12-07T11:00:00Z" }), R("jobs-1", "jobs", { version: "1.5.49" })]));
+    expect(v.warnings.map((w) => w.text)).toEqual(["lab jobs runs v1.5.49, not v1.5.50."]);
+    expect(v.headline).toBe("1 thing is off.");
+    expect(deployView(C([R("api-1", "api")])).warnings.map((w) => w.text)).toEqual(["lab jobs: Git has this part, and no pod of it is running."]);
+    expect(deployView(C([R("api-1", "api"), R("api-2", "api", { version: "1.5.49" }), R("jobs-1", "jobs")])).warnings.map((w) => w.text)).toEqual(["lab api: its pods run different releases, v1.5.50 and v1.5.49."]);
+  });
+  it("says so when Git's settings are not published, and when nothing reports", () => {
+    expect(deployView(C(healthy, [])).headline).toBe("v1.5.50 is running everywhere. Git's settings are not published here, so they are not compared.");
+    expect(deployView({ reports: [], expected: null, keep_days: 30, max: 400 }).headline).toBe("No server part is reporting.");
+  });
+  it("lists what each release added, removed and changed, newest first, naming the parts once", () => {
+    const old = (pod: string, role: string, version: string, at: string, extra: DeployVar[]) => R(pod, role, { version, started_at: at, running: false, vars: lab(role, extra) });
+    const v = deployView(C([
+      ...healthy.map((r) => ({ ...r, vars: lab(r.role, [V("RIVOLT_NEW", "1"), V("RIVOLT_LIMIT", "20"), V("RIVOLT_KEY2")]) })),
+      old("api-48", "api", "1.5.48", "2026-12-05T10:00:00Z", [V("RIVOLT_LIMIT", "10"), V("RIVOLT_KEY2")]),
+      old("jobs-48", "jobs", "1.5.48", "2026-12-05T10:00:00Z", [V("RIVOLT_LIMIT", "10"), V("RIVOLT_KEY2")]),
+      old("api-49", "api", "1.5.49", "2026-12-06T10:00:00Z", [V("RIVOLT_LIMIT", "10"), V("RIVOLT_KEY2"), V("RIVOLT_GONE", "x")]),
+    ]));
+    expect(v.releases.map((r) => [r.version, r.changes.map((c) => [c.name, c.kind, c.from, c.to, c.parts])])).toEqual([
+      ["1.5.50", [
+        ["RIVOLT_GONE", "removed", "x", undefined, ["lab api"]],
+        ["RIVOLT_LIMIT", "changed", "10", "20", ["lab api", "lab jobs"]],
+        ["RIVOLT_NEW", "added", undefined, "1", ["lab api", "lab jobs"]],
+      ]],
+      ["1.5.49", [["RIVOLT_GONE", "added", undefined, "x", ["lab api"]]]],
+    ]);
+  });
 });
 
-describe("groupReports", () => {
-  it("folds pods with the same settings, newest group first, and names what differs", () => {
-    const { groups, differing } = groupReports([
-      R("api-2", "2026-12-07T01:00:00Z"),
-      R("cloud-1", "2026-12-07T00:30:00Z", { site: "cloud", vars: [{ name: "RIVOLT_SITE", value: "cloud" }, { name: "RIVOLT_KEK" }, { name: "RIVOLT_LEASE_URL" }] }),
-      R("api-1", "2026-12-06T23:00:00Z", { vars: [{ name: "RIVOLT_KEK" }, { name: "RIVOLT_SITE", value: "lab" }] }), // same set, another order
-    ]);
-    expect(groups.map((g) => g.pods.map((p) => p.pod))).toEqual([["api-2", "api-1"], ["cloud-1"]]);
-    expect(groups[0].latest).toBe("2026-12-07T01:00:00Z");
-    expect([...differing].sort()).toEqual(["RIVOLT_LEASE_URL", "RIVOLT_SITE"]); // a value differs; one is set in one group only
-  });
-  it("tells a hidden value from a shown one, and a version or mode change makes its own group", () => {
-    const { groups, differing } = groupReports([
-      R("a", "2026-12-07T01:00:00Z", { vars: [{ name: "RIVOLT_X" }] }),
-      R("b", "2026-12-07T00:00:00Z", { vars: [{ name: "RIVOLT_X", value: "" }] }),
-      R("c", "2026-12-07T00:00:00Z", { version: "v2", vars: [{ name: "RIVOLT_X" }] }),
-      R("d", "2026-12-07T00:00:00Z", { admin_only: true, vars: [{ name: "RIVOLT_X" }] }),
-    ]);
-    expect(groups).toHaveLength(4);
-    expect([...differing]).toEqual(["RIVOLT_X"]);
-  });
-  it("one group, or none, differs in nothing; null vars read as none", () => {
-    expect(groupReports([R("a", "2026-12-07T01:00:00Z"), R("b", "2026-12-07T00:00:00Z")]).differing.size).toBe(0);
-    expect(groupReports([]).groups).toEqual([]);
-    expect(groupReports([R("a", "2026-12-07T01:00:00Z", { vars: null })]).groups[0].vars).toEqual([]);
-  });
-});
-
-describe("current and earlier releases", () => {
-  it("only the newest version per site and mode is current; an earlier release is labelled and never counts as differing", () => {
-    const { groups, differing } = groupReports([
-      R("api-new", "2026-12-07T01:00:00Z", { version: "v1.6.0" }),
-      R("api-old", "2026-12-06T01:00:00Z", { version: "v1.5.9", vars: [{ name: "RIVOLT_SITE", value: "lab" }, { name: "RIVOLT_KEK" }, { name: "RIVOLT_RADAR", value: "1" }] }),
-      R("cloud", "2026-12-06T12:00:00Z", { site: "cloud", version: "v1.5.9", vars: [{ name: "RIVOLT_SITE", value: "lab" }, { name: "RIVOLT_KEK" }] }),
-      R("admin", "2026-12-05T12:00:00Z", { admin_only: true, version: "v1.5.0" }),
-    ]);
-    expect(groups.map((g) => [g.pods[0].pod, g.current, g.title])).toEqual([
-      ["api-new", true, "lab · api · v1.6.0"],
-      ["cloud", true, "cloud · api · v1.5.9"], // its own site: still current there
-      ["admin", true, "lab · admin · v1.5.0"], // its own mode
-      ["api-old", false, "lab · api · v1.5.9 · earlier release"],
-    ]);
-    expect([...differing]).toEqual([]); // RIVOLT_RADAR only on the earlier release
-  });
-  it("pods of one deployment that really differ are both current, with distinct titles", () => {
-    const { groups, differing } = groupReports([
-      R("a", "2026-12-07T01:00:00Z"),
-      R("b", "2026-12-07T00:00:00Z", { vars: [{ name: "RIVOLT_SITE", value: "lab" }, { name: "RIVOLT_KEK" }, { name: "RIVOLT_DB_MAX_CONNS", value: "9" }] }),
-    ]);
-    expect(groups.map((g) => [g.current, g.title])).toEqual([[true, "lab · api · v1 · 1 of 2"], [true, "lab · api · v1 · 2 of 2"]]);
-    expect([...differing]).toEqual(["RIVOLT_DB_MAX_CONNS"]);
-  });
-  it("a null value reads as hidden, like a missing one", () => {
-    const { groups } = groupReports([R("a", "2026-12-07T01:00:00Z", { vars: [{ name: "RIVOLT_X", value: null }] }), R("b", "2026-12-07T00:00:00Z", { vars: [{ name: "RIVOLT_X" }] })]);
-    expect(groups).toHaveLength(1);
-  });
-});
-
-describe("groupTitle", () => {
-  it("names site, mode and version", () => {
-    expect(groupTitle({ site: "lab", role: "api", version: "v1.2.3", admin_only: false, demo: false })).toBe("lab · api · v1.2.3");
-    expect(groupTitle({ site: "", role: "all", version: "", admin_only: true, demo: false })).toBe("no site · admin · unknown version");
-    expect(groupTitle({ site: "cloud", role: "", version: "v1", admin_only: false, demo: true })).toBe("cloud · all (demo) · v1");
+describe("cellText", () => {
+  it("says why a value is not there", () => {
+    expect(cellText(V("A", "7"))).toBe("7");
+    expect(cellText(V("A"))).toBe("secret, set");
+    expect(cellText(V("A", undefined, "not_cleared"))).toBe("not cleared yet");
+    expect(cellText(V("A", undefined, "withheld"))).toBe("set, value not recorded");
+    expect(cellText(undefined)).toBe("");
   });
 });
 
 describe("deployConfig.get", () => {
   afterEach(() => vi.restoreAllMocks());
   it("reads the admin route", async () => {
-    const f = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ reports: [], keep_days: 7, max: 200 }), { headers: { "Content-Type": "application/json" } }));
-    await expect(deployConfig.get()).resolves.toEqual({ reports: [], keep_days: 7, max: 200 });
+    const body = { reports: [], expected: [], keep_days: 30, max: 400 };
+    const f = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } }));
+    await expect(deployConfig.get()).resolves.toEqual(body);
     expect(String(f.mock.calls[0][0])).toContain("/api/admin/config/deploy");
   });
 });
