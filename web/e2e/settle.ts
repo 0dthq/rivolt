@@ -107,7 +107,7 @@ export async function quiet(page: Page, { held, loops, stillFor = 0 }: { held?: 
           last = now;
           return same >= 3 && Date.now() - since >= stillFor;
         },
-        { intervals: [50, 100], timeout: 5_000 + stillFor },
+        { intervals: [50, 100], timeout: (process.env.E2E_SLOW ? 20_000 : 5_000) + stillFor },
       )
       .toBe(true);
   } catch {
@@ -129,7 +129,7 @@ export async function stillPicture(page: Page, target: Locator, options: { held?
         last = now;
         return same >= 2;
       },
-      { message: "the picture never stopped changing", intervals: [250], timeout: 10_000 },
+      { message: "the picture never stopped changing", intervals: [250], timeout: process.env.E2E_SLOW ? 30_000 : 10_000 },
     )
     .toBe(true);
   return last;
