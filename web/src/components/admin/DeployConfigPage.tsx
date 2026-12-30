@@ -1,11 +1,11 @@
-import { useMemo, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { agoFrom } from "../../lib/adminFormat";
-import { cellText, deployConfig, deployView, releaseName, type DeployChange, type DeployRelease, type DeployView } from "../../lib/adminDeployConfig";
+import { deployConfig, deployView, releaseName, settingRows, type DeployChange, type DeployRelease, type DeployView } from "../../lib/adminDeployConfig";
 import { Card, ErrorBox, Spinner } from "../ui";
 
 // Settings › Deploy (/admin/settings/deploy): one line on whether every server part runs the same release with the settings Git gives it,
-// what each release changed, and one table of settings by server part. Read only: the values live in Git.
+// what each release changed, and one table of each setting's value, by server part where they differ. Read only: the values live in Git.
 
 export function DeployConfigPage() {
   const q = useQuery({ queryKey: ["admin", "config", "deploy"], queryFn: deployConfig.get, retry: 0 });
@@ -92,63 +92,117 @@ function Changes({ releases }: { releases: DeployRelease[] }) {
 
 function Settings({ view }: { view: DeployView }) {
   const [search, setSearch] = useState("");
+  const [only, setOnly] = useState(false);
   const want = search.trim().toLowerCase();
-  const names = view.names.filter((n) => !want || n.toLowerCase().includes(want) || view.columns.some((c) => cellText(c.vars.get(n)).toLowerCase().includes(want)));
-  const marked = new Set(view.warnings.filter((w) => w.name).map((w) => `${w.column} ${w.name}`));
-  const standby = view.columns.filter((c) => !c.reporting);
+  const all = useMemo(() => settingRows(view), [view]);
+  const rows = all.filter((r) => (!only || r.differs || r.off) && (!want || r.name.toLowerCase().includes(want) || r.lines.some((l) => l.text.toLowerCase().includes(want))));
   return (
     <Card title="Settings">
       <div className="min-w-0 space-y-2">
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search settings or values"
-          aria-label="Search settings or values"
-          className="w-full max-w-sm rounded-md border border-neutral-700 bg-transparent px-2 py-1 text-sm text-neutral-200 placeholder:text-neutral-400"
-        />
-        <p className="text-xs text-neutral-400">
-          The values live in Git (the Helm values in rivolt-infra); change them there.
-          {standby.length > 0 && ` ${standby.map((c) => c.title).join(", ")}: standby, runs no pods, shown as Git gives it.`}
-        </p>
-        <div role="region" aria-label="Settings by server part" tabIndex={0} className="max-h-[70vh] overflow-auto">
-          <table className="w-max min-w-full border-separate border-spacing-0 text-left text-xs">
-            <thead className="text-neutral-400">
-              <tr>
-                <th scope="col" className="sticky left-0 top-0 z-20 w-32 bg-neutral-900 py-1 pr-3 font-normal sm:w-72">Setting</th>
-                {view.columns.map((c) => (
-                  <th key={c.key} scope="col" data-column={c.key} className="sticky top-0 z-10 bg-neutral-900 py-1 pr-3 font-normal">
-                    {c.title}
-                    <span className="block text-[10px]">{c.reporting ? (c.pods.length === 1 ? "1 pod" : `${c.pods.length} pods`) : "standby"}</span>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {names.map((name) => (
-                <tr key={name} data-var={name} className="text-neutral-200">
-                  <th scope="row" className="sticky left-0 z-10 w-32 max-w-32 border-t border-neutral-800 bg-neutral-900 py-1 pr-3 align-top font-mono font-normal [overflow-wrap:anywhere] sm:w-72 sm:max-w-72">
-                    {name.replace(/^RIVOLT_/, "")}
-                  </th>
-                  {view.columns.map((c) => {
-                    const v = c.vars.get(name);
-                    const off = marked.has(`${c.key} ${name}`);
-                    return (
-                      <td key={c.key} data-off={off || undefined} className={`max-w-40 sm:max-w-48 border-t border-neutral-800 py-1 pr-3 align-top [overflow-wrap:anywhere] ${off ? "text-amber-200" : ""}`}>
-                        {!v ? <span className="text-neutral-500">—</span> : v.value != null ? <span className="font-mono">{v.value}</span> : <span className="text-neutral-400">{cellText(v)}</span>}
-                        {off && <span className="ml-1 rounded-full border border-amber-700 px-1.5 text-[10px]">off</span>}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search settings or values"
+            aria-label="Search settings or values"
+            className="w-full max-w-sm rounded-md border border-neutral-700 bg-transparent px-2 py-1 text-sm text-neutral-200 placeholder:text-neutral-400"
+          />
+          <label className="flex items-center gap-2 text-xs text-neutral-300">
+            <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />
+            Only differences
+          </label>
         </div>
         <p className="text-xs text-neutral-400">
-          {names.length} of {view.names.length} settings. Names are shown without their RIVOLT_ prefix.
+          Change these in Git (rivolt-infra).
+          {view.columns.some((c) => !c.reporting) && " The cloud standby runs no pods; its values come from Git."}
+        </p>
+        <table data-deploy-table className="w-full table-fixed border-separate border-spacing-0 text-left text-xs">
+          <thead className="text-neutral-400">
+            <tr>
+              <th scope="col" className="w-2/5 py-1 pr-3 font-normal">
+                Setting
+              </th>
+              <th scope="col" className="py-1 font-normal">
+                Value
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.name} data-var={r.name} className="text-neutral-200">
+                <th scope="row" className="border-t border-neutral-800 py-1 pr-3 align-top font-mono font-normal break-words">
+                  <SettingName name={r.name.replace(/^RIVOLT_/, "")} />
+                </th>
+                <td className="border-t border-neutral-800 py-1 align-top break-words">
+                  {r.lines.map((l) => (
+                    <div key={`${l.text} ${l.hidden} ${l.off}`} data-line data-off={l.off || undefined} className={l.off ? "text-amber-200" : ""}>
+                      <Value text={l.text} hidden={l.hidden} />
+                      {l.parts.length > 0 && <span className={l.off ? "" : "text-neutral-400"}> {l.parts.join(", ")}</span>}
+                      {l.off && <span className="ml-1 rounded-full border border-amber-700 px-1.5 text-[10px]"> off</span>}
+                    </div>
+                  ))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="text-xs text-neutral-400">
+          {rows.length} of {all.length} settings. Names are shown without their RIVOLT_ prefix.
         </p>
       </div>
     </Card>
+  );
+}
+
+// SettingName breaks a long name after an underscore.
+function SettingName({ name }: { name: string }) {
+  const parts = name.split("_");
+  return (
+    <>
+      {parts.map((p, i) => (
+        <Fragment key={i}>
+          <span data-name-part>{i < parts.length - 1 ? `${p}_` : p}</span>
+          <wbr />
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+// Value: a list breaks after a comma, and one over three lines is folded.
+function Value({ text, hidden }: { text: string; hidden: boolean }) {
+  const items = text.split(",");
+  const list = !hidden && items.length > 1;
+  const box = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {
+    const e = box.current;
+    if (!list || open || !e) return;
+    const measure = () => setLong(e.scrollHeight > e.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(e);
+    return () => watch.disconnect();
+  }, [list, open, text]);
+  if (!list) return <span className={hidden ? "text-neutral-400" : "font-mono"}>{text}</span>;
+  return (
+    <span className="block">
+      <span ref={box} data-value className={`font-mono ${open ? "block" : "line-clamp-3"}`}>
+        {items.map((item, i) => (
+          <Fragment key={i}>
+            <span data-item>{i < items.length - 1 ? `${item},` : item}</span>
+            <wbr />
+          </Fragment>
+        ))}
+      </span>
+      {long && (
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="text-neutral-400 underline">
+          {open ? "Show less" : "Show all"}
+        </button>
+      )}
+    </span>
   );
 }

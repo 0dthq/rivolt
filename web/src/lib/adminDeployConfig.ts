@@ -125,6 +125,72 @@ export function deployView(c: DeployConfig): DeployView {
   return { headline, columns, names, warnings, releases: releases(c.reports) };
 }
 
+// A table row: one line per value the parts have, with the parts that have it; a value every part has gets no parts.
+export type DeployLine = { text: string; hidden: boolean; off: boolean; parts: string[] };
+export type DeployRow = { name: string; lines: DeployLine[]; differs: boolean; off: boolean };
+
+// settingRows: first the rows that are not what Git says, then those that differ between parts, then the rest, each by name.
+export function settingRows(view: DeployView): DeployRow[] {
+  const marked = new Set(view.warnings.filter((w) => w.name).map((w) => `${w.column} ${w.name}`));
+  const rows = view.names.map((name) => {
+    const lines = new Map<string, { line: DeployLine; columns: DeployColumn[] }>();
+    for (const col of view.columns) {
+      const v = col.vars.get(name);
+      const text = v ? cellText(v) : "not set";
+      const off = marked.has(`${col.key} ${name}`);
+      const id = JSON.stringify([text, !v || v.value == null, off]);
+      const at = lines.get(id) ?? { line: { text, hidden: !v || v.value == null, off, parts: [] }, columns: [] };
+      at.columns.push(col);
+      lines.set(id, at);
+    }
+    const out = [...lines.values()].map(({ line, columns }) => ({ ...line, parts: lines.size === 1 ? [] : partNames(columns, view.columns) }));
+    return { name, lines: out, differs: new Set(out.map((l) => l.text)).size > 1, off: out.some((l) => l.off) };
+  });
+  return rows.sort((a, b) => Number(b.off) - Number(a.off) || Number(b.differs) - Number(a.differs) || a.name.localeCompare(b.name));
+}
+
+// partNames: "ingest" when every site's ingest is among them and there is more than one (lab and the cloud standby), else each by its title.
+function partNames(columns: DeployColumn[], all: DeployColumn[]) {
+  const names = columns.map((c) => {
+    const mode = all.filter((o) => o.mode === c.mode);
+    return mode.length > 1 && mode.every((o) => columns.includes(o)) ? c.mode : c.title;
+  });
+  return [...new Set(names)];
+}
+
+// A table row: one line per value the parts have, with the parts that have it; a value every part has gets no parts.
+export type DeployLine = { text: string; hidden: boolean; off: boolean; parts: string[] };
+export type DeployRow = { name: string; lines: DeployLine[]; differs: boolean; off: boolean };
+
+// settingRows: first the rows that are not what Git says, then those that differ between parts, then the rest, each by name.
+export function settingRows(view: DeployView): DeployRow[] {
+  const marked = new Set(view.warnings.filter((w) => w.name).map((w) => `${w.column} ${w.name}`));
+  const rows = view.names.map((name) => {
+    const lines = new Map<string, { line: DeployLine; columns: DeployColumn[] }>();
+    for (const col of view.columns) {
+      const v = col.vars.get(name);
+      const text = v ? cellText(v) : "not set";
+      const off = marked.has(`${col.key} ${name}`);
+      const id = JSON.stringify([text, !v || v.value == null, off]);
+      const at = lines.get(id) ?? { line: { text, hidden: !v || v.value == null, off, parts: [] }, columns: [] };
+      at.columns.push(col);
+      lines.set(id, at);
+    }
+    const out = [...lines.values()].map(({ line, columns }) => ({ ...line, parts: lines.size === 1 ? [] : partNames(columns, view.columns) }));
+    return { name, lines: out, differs: new Set(out.map((l) => l.text)).size > 1, off: out.some((l) => l.off) };
+  });
+  return rows.sort((a, b) => Number(b.off) - Number(a.off) || Number(b.differs) - Number(a.differs) || a.name.localeCompare(b.name));
+}
+
+// partNames: "ingest" when every site's ingest is among them and there is more than one (lab and the cloud standby), else each by its title.
+function partNames(columns: DeployColumn[], all: DeployColumn[]) {
+  const names = columns.map((c) => {
+    const mode = all.filter((o) => o.mode === c.mode);
+    return mode.length > 1 && mode.every((o) => columns.includes(o)) ? c.mode : c.title;
+  });
+  return [...new Set(names)];
+}
+
 // releases lists what each release changed against the one before it, part by part: a part that only one of the two had says nothing.
 function releases(reports: DeployReport[]): DeployRelease[] {
   const byVersion = new Map<string, DeployReport[]>();

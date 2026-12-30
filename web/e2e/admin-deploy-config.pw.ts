@@ -70,18 +70,50 @@ for (const theme of ["dark", "light"] as const) {
   }
 }
 
-test("all well: one line, one column per part with the standby, hidden settings saying why", async ({ page }) => {
+const row = (page: Page, name: string) => page.locator(`[data-var=${name}] [data-line]`);
+const sideways = (page: Page) => page.locator("[data-deploy-table]").evaluate((t) => [t, ...t.querySelectorAll("*")].some((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible"));
+
+test("all well: one line, two columns, a value once unless parts differ, hidden settings saying why", async ({ page }) => {
   await open(page);
   await expect(page.getByRole("navigation", { name: "Settings tabs" }).getByRole("link", { name: "Deploy", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.locator("[data-deploy-headline]")).toHaveText("v1.5.50 is running everywhere, settings as expected.");
   await expect(page.locator("[data-deploy-warnings]")).toHaveCount(0);
-  await expect(page.locator("[data-column]")).toHaveText(["lab ingest1 pod", "lab api2 pods", "lab jobs1 pod", "lab admin1 pod", "cloud ingeststandby", "cloud apistandby", "cloud jobsstandby"]);
-  await expect(page.locator("[data-var=RIVOLT_DB_MAX_CONNS] td")).toHaveText(["8", "12", "5", "5", "8", "12", "5"]);
-  await expect(page.locator("[data-var=RIVOLT_KEK] td").first()).toHaveText("secret, set");
-  await expect(page.locator("[data-var=RIVOLT_SOMETHING_NEW] td").first()).toHaveText("not cleared yet");
-  await expect(page.locator("[data-var=RIVOLT_KEK] td").nth(4)).toHaveText("—");
-  await expect(page.locator("[data-var] th").first()).toHaveText("BASE_URL");
+  await expect(page.locator("[data-deploy-table] thead th")).toHaveText(["Setting", "Value"]);
+  await expect(page.getByText("Change these in Git (rivolt-infra). The cloud standby runs no pods; its values come from Git.")).toBeVisible();
+  await expect(row(page, "RIVOLT_DB_MAX_CONNS")).toHaveText(["8 ingest", "12 api", "5 jobs, lab admin"]);
+  await expect(row(page, "RIVOLT_BASE_URL")).toHaveText(["https://rivolt.example.test", "not set cloud ingest, cloud api, cloud jobs"]);
+  await expect(row(page, "RIVOLT_SINGLE_OWNER")).toHaveCount(2);
+  await expect(row(page, "RIVOLT_KEK").first()).toHaveText("secret, set");
+  await expect(row(page, "RIVOLT_SOMETHING_NEW").first()).toHaveText("not cleared yet");
   await expect(page.locator("[data-off=true]")).toHaveCount(0);
+});
+
+test("only differences leaves out what is the same everywhere", async ({ page }) => {
+  const same = [report("rivolt-api-1", "api"), report("rivolt-jobs-1", "jobs")];
+  await open(page, (p) => answer(p, config(same, [])));
+  await expect(page.locator("[data-var=RIVOLT_KEK]")).toHaveCount(1);
+  await expect(row(page, "RIVOLT_KEK")).toHaveText(["secret, set"]);
+  await page.getByRole("checkbox", { name: "Only differences" }).check();
+  await expect(page.locator("[data-var] th")).toHaveText(["DB_MAX_CONNS", "ROLE"]);
+});
+
+test("a long list breaks after a comma and is folded after three lines", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  const page = await ctx.newPage();
+  const list = Array.from({ length: 30 }, (_, i) => `switch_number_${i}`).join(",");
+  await open(page, (p) => answer(p, config([report("rivolt-api-1", "api", { vars: [v("RIVOLT_DESIGN_PREVIEW", list)] })], [])));
+  const cell = page.locator("[data-var=RIVOLT_DESIGN_PREVIEW] [data-value]");
+  const show = page.getByRole("button", { name: "Show all" });
+  await expect(show).toBeVisible();
+  const height = async () => (await cell.boundingBox())!.height;
+  const folded = await height();
+  expect(folded).toBeLessThan(80);
+  // no item is cut in two: each is one box
+  expect(await cell.locator("[data-item]").evaluateAll((items) => items.filter((e) => e.getClientRects().length > 1).length)).toBe(0);
+  await show.click();
+  expect(await height()).toBeGreaterThan(folded);
+  await expect(page.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
+  await ctx.close();
 });
 
 test("search finds a setting by name or by value", async ({ page }) => {
@@ -104,7 +136,8 @@ test("a fault is named at the top and its cell is marked", async ({ page }) => {
   await open(page, (p) => answer(p, off()));
   await expect(page.locator("[data-deploy-headline]")).toHaveText("1 thing is off.");
   await expect(page.locator("[data-deploy-warnings] li")).toHaveText(["lab jobs: RIVOLT_DB_MAX_CONNS is 9, Git says 5."]);
-  await expect(page.locator("td[data-off=true]")).toHaveText(["9off"]);
+  await expect(page.locator("[data-line][data-off=true]")).toHaveText(["9 lab jobs off"]);
+  await expect(page.locator("[data-var]").first()).toHaveAttribute("data-var", "RIVOLT_DB_MAX_CONNS");
   await axe(page);
 });
 
@@ -167,13 +200,15 @@ test("Refresh reloads once, even on a double click", async ({ page }) => {
   expect(calls).toHaveLength(2);
 });
 
-test("390: the first server part's column fits beside the setting names", async ({ browser }) => {
+test("390: nothing scrolls sideways, and names break at an underscore", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 900 } });
   const page = await ctx.newPage();
-  await open(page, (p) => answer(p, config([report("rivolt-api-1", "api", { vars: [v("RIVOLT_ADMIN_URL", "https://admin.rivolt.example/a-long-address")] })], [])));
-  const table = (await page.getByRole("region", { name: "Settings by server part" }).boundingBox())!;
-  const cell = (await page.locator('[data-var="RIVOLT_ADMIN_URL"] td').first().boundingBox())!;
-  expect(cell.x + cell.width).toBeLessThanOrEqual(table.x + table.width + 1);
+  await open(page, (p) => answer(p, config([report("rivolt-api-1", "api", { vars: [v("RIVOLT_APPLE_IAP_SANDBOX_MIN_BUILD", "1"), v("RIVOLT_ADMIN_URL", "https://admin.rivolt.example/a-long-address")] })], [])));
+  await expect(page.locator("[data-var]")).toHaveCount(2);
+  expect(await overflows(page)).toBe(false);
+  expect(await sideways(page)).toBe(false);
+  // every piece of a name between underscores is on one line
+  expect(await page.locator("[data-name-part]").evaluateAll((parts) => parts.filter((e) => e.getClientRects().length > 1).length)).toBe(0);
   await ctx.close();
 });
 

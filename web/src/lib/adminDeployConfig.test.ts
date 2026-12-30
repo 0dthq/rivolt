@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cellText, deployConfig, deployView, type DeployConfig, type DeployExpected, type DeployReport, type DeployVar } from "./adminDeployConfig";
+import { cellText, deployConfig, deployView, settingRows, type DeployConfig, type DeployExpected, type DeployReport, type DeployVar } from "./adminDeployConfig";
 
 const V = (name: string, value?: string, state?: DeployVar["state"]): DeployVar => (value === undefined ? { name, state: state ?? "secret" } : { name, value });
 const lab = (role: string, extra: DeployVar[] = []) => [V("RIVOLT_KEK"), V("RIVOLT_ROLE", role), V("RIVOLT_SITE", "lab"), ...extra];
@@ -9,6 +9,32 @@ const R = (pod: string, role: string, more: Partial<DeployReport> = {}): DeployR
 const E = (site: string, role: string, vars: DeployVar[] = [V("RIVOLT_ROLE", role), V("RIVOLT_SITE", site)]): DeployExpected => ({ site, role, vars });
 const C = (reports: DeployReport[], expected: DeployExpected[] = [E("lab", "api"), E("lab", "jobs"), E("cloud", "api"), E("cloud", "jobs")]): DeployConfig => ({ reports, expected, keep_days: 30, max: 400 });
 const healthy = [R("api-1", "api"), R("api-2", "api"), R("jobs-1", "jobs")];
+
+describe("settingRows", () => {
+  const rows = (reports: DeployReport[], expected?: DeployExpected[]) => settingRows(deployView(C(reports, expected)));
+  const say = (r: ReturnType<typeof settingRows>[number]) => r.lines.map((l) => [l.text, l.parts.join(", "), l.off]);
+  const conns = (role: string, n: string, more: Partial<DeployReport> = {}) => R(`${role}-1`, role, { vars: lab(role, [V("RIVOLT_DB_MAX_CONNS", n)]), ...more });
+  const expected = [E("lab", "ingest", [V("RIVOLT_DB_MAX_CONNS", "3")]), E("lab", "api", [V("RIVOLT_DB_MAX_CONNS", "4")]), E("cloud", "ingest", [V("RIVOLT_DB_MAX_CONNS", "3")]), E("cloud", "api", [V("RIVOLT_DB_MAX_CONNS", "4")])];
+  const admin = R("admin-1", "all", { admin_only: true, vars: lab("all") });
+
+  it("says a value that is the same everywhere once, with no parts", () => {
+    const kek = rows([conns("ingest", "3"), conns("api", "4")], expected).find((r) => r.name === "RIVOLT_KEK")!;
+    expect(say(kek)).toEqual([["secret, set", "", false]]);
+    expect(kek.differs).toBe(false);
+  });
+  it("gives one line per value with its parts, the mode alone when lab and the standby agree", () => {
+    const row = rows([conns("ingest", "3"), conns("api", "4"), admin], expected).find((r) => r.name === "RIVOLT_DB_MAX_CONNS")!;
+    expect(say(row)).toEqual([["3", "ingest", false], ["4", "api", false], ["not set", "lab admin", false]]);
+    expect(row.differs).toBe(true);
+  });
+  it("puts the rows that are not what Git says first, then those that differ between parts, then the rest by name", () => {
+    const off = rows([conns("ingest", "3"), conns("api", "9")], expected);
+    expect(off.map((r) => r.name)).toEqual(["RIVOLT_DB_MAX_CONNS", "RIVOLT_ROLE", "RIVOLT_SITE", "RIVOLT_KEK"]);
+    expect(say(off[0])).toEqual([["3", "ingest", false], ["9", "lab api", true], ["4", "cloud api", false]]);
+    const fine = rows([conns("ingest", "3"), conns("api", "4")], expected);
+    expect(fine.map((r) => r.name)).toEqual(["RIVOLT_DB_MAX_CONNS", "RIVOLT_ROLE", "RIVOLT_SITE", "RIVOLT_KEK"]);
+  });
+});
 
 describe("deployView", () => {
   it("all well: one line, a column per part that runs and per standby part Git has, and no warning", () => {
