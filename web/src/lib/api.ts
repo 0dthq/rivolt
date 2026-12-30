@@ -2294,7 +2294,7 @@ export type RestoreProgress = {
 
 // History import: preview writes nothing; commit writes after the user confirms; undo removes one import's rows. ElectraFi's files
 // have their own two endpoints, the other apps share theirs.
-export type ImportSource = "electrafi" | "tezlab" | "abrp";
+export type ImportSource = "electrafi" | "tezlab" | "abrp" | "rivnly";
 export type ImportSampleRow = {
   kind: string;
   started_at: string;
