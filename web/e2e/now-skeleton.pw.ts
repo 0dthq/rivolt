@@ -7,7 +7,7 @@ import { quiet } from "./settle";
   for (const width of [390, 768, 1024, 1280]) {
     test(`the Now placeholder matches the card's height (${width})`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
-      await stubApi(page, { nowEndpoint: true });
+      await stubApi(page, { nowEndpoint: true, parkedCase: "overnight", designPreview: ["now_parked_graph"] });
       await page.route(/\/api\/state\//, async (route) => {
         await new Promise((r) => setTimeout(r, 4000));
         await route.fallback();

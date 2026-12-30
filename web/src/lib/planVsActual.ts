@@ -3,6 +3,8 @@
 // is unknown), and never a total that is incomplete.
 
 import type { PlanVsActual, PvaCandidate, PvaMetric, PvaStop } from "./api";
+import type { DistanceUnit } from "./preferences";
+import { tripDistance } from "./wholeTrip";
 
 export type PvaState = "none" | "suggested" | "in-progress" | "linked-full" | "linked-partial" | "link-lost";
 
@@ -221,9 +223,9 @@ export const STOP_LABEL: Record<PvaStop["match"], string> = {
   extra: "Extra stop",
 };
 
-export function drivenText(c: NonNullable<PlanVsActual["comparison"]>, candidateMiles?: number | null): string {
+export function drivenText(c: NonNullable<PlanVsActual["comparison"]>, candidateMiles?: number | null, unit: DistanceUnit = "mi"): string {
   const miles = c.leg.miles ?? candidateMiles;
   const d = new Date(c.leg.started_at);
   const when = Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  return `Driven ${when}${miles ? ` · ${Math.round(miles)} mi` : ""}`.trim();
+  return `Driven ${when}${miles ? ` · ${tripDistance(miles, unit)}` : ""}`.trim();
 }

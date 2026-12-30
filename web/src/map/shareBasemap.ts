@@ -126,9 +126,9 @@ export async function renderShareBasemap(segments: string[], w: number, h: numbe
   // Before any tile asks for them: an image added on demand reaches only the tile that asked first. The lanes need the map's projection.
   map.once("styledata", () => {
     if (!look.paper || !ways.includes("out") || !ways.includes("back")) return;
-    for (const way of ["out", "back"] as const) addArrow(map, `arrow-${way}`, way === "out" ? RECEIPT_COLORS[look.paper].wayOut : RECEIPT_COLORS[look.paper].wayBack, RECEIPT_COLORS[look.paper].mapCasing, LOOK.card.arrowLong, LOOK.card.arrowWide);
+    for (const way of ["out", "back"] as const) addArrow(map, `arrow-${way}`, RECEIPT_COLORS[look.paper][way === "out" ? "wayOut" : "wayBack"], LOOK.card.arrowLong, LOOK.card.arrowWide, LOOK.card.rim);
     const legs = paths.map((p, i) => ({ way: ways[i], pts: toPx(map, p.map(([lat, lon]) => [lon, lat])), ends: [[p[0][1], p[0][0]], [p[p.length - 1][1], p[p.length - 1][0]]] as Ends }));
-    const moved = lanes(legs, LOOK.card.offset, 40);
+    const moved = lanes(legs, LOOK.card.offset, 40, LOOK.card.round);
     const laid = legs.map((l, i) => ({ way: l.way, pts: moved[i] }));
     (map.getSource("route") as GeoJSONSource).setData({ type: "FeatureCollection", features: laid.map((l) => ({ type: "Feature", properties: { way: l.way }, geometry: { type: "LineString", coordinates: toLngLat(map, l.pts) } })) });
     (map.getSource("arrows") as GeoJSONSource).setData({ type: "FeatureCollection", features: placeArrows(laid, [], 32, 38).map((r) => ({ type: "Feature", properties: { way: r.way, rotate: r.rotate }, geometry: { type: "Point", coordinates: toLngLat(map, [r.at])[0] } })) });
