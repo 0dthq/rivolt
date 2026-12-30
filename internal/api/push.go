@@ -103,6 +103,19 @@ func handlePushSubscribe(store *push.Store) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}
+		// Answer with what is stored, not what was posted: the opt-in switches above are zeroed for the write, and an
+		// echo of that would show the page a switch off that is on.
+		stored, err := store.Get(r.Context(), sub.Endpoint)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		if stored != nil {
+			prefs = push.Preferences{
+				OnChargingDone: stored.OnChargingDone, OnPlugInReminder: stored.OnPlugInReminder, OnAnomaly: stored.OnAnomaly,
+				OnSoftwareUpdate: stored.OnSoftwareUpdate, OnMilestones: stored.OnMilestones, OnLeftOpen: stored.OnLeftOpen, OnTireLow: stored.OnTireLow,
+			}
+		}
 		// Log the push host + user-agent so it's obvious from container
 		// logs which device subscribed to which provider. iOS goes to
 		// web.push.apple.com; Chrome to fcm.googleapis.com or its newer
@@ -124,7 +137,7 @@ func handlePushSubscribe(store *push.Store) http.HandlerFunc {
 		)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":          true,
-			"preferences": prefs,
+			"preferences": prefsFor(store, prefs),
 		})
 	}
 }
@@ -174,10 +187,13 @@ func handlePushStatus(svc *push.Service, store *push.Store) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "unavailable"})
 			return
 		}
+		on["tire_low"] = on["tire_low"] && store.TireLowLive
 		writeJSON(w, http.StatusOK, map[string]any{
 			"enabled":            svc != nil && svc.PublicKey() != "",
 			"subscription_count": n,
 			"on":                 on,
+			// The page shows the low-tire switch only when this is true, also before this browser subscribes.
+			"tire_low_live": store.TireLowLive,
 		})
 	}
 }
@@ -235,7 +251,7 @@ func handlePushDevice(store *push.Store) http.HandlerFunc {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "not found"})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"preferences": push.Preferences{
+		writeJSON(w, http.StatusOK, map[string]any{"preferences": prefsFor(store, push.Preferences{
 			OnChargingDone:   sub.OnChargingDone,
 			OnPlugInReminder: sub.OnPlugInReminder,
 			OnAnomaly:        sub.OnAnomaly,
@@ -243,7 +259,7 @@ func handlePushDevice(store *push.Store) http.HandlerFunc {
 			OnMilestones:     sub.OnMilestones,
 			OnLeftOpen:       sub.OnLeftOpen,
 			OnTireLow:        sub.OnTireLow,
-		}})
+		})})
 	}
 }
 
@@ -349,4 +365,19 @@ func pushStoreMiddleware(f *push.Factory) func(http.Handler) http.Handler {
 
 func writePushUnavailable(w http.ResponseWriter) {
 	writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "unavailable"})
+}
+
+// prefsJSON is a device's switches as the clients read them: on_tire_low is left out while the server does not send
+// that alert (the iPhone app hides a switch the server does not name).
+type prefsJSON struct {
+	push.Preferences
+	OnTireLow *bool `json:"on_tire_low,omitempty"` // shadows Preferences.OnTireLow
+}
+
+func prefsFor(store *push.Store, p push.Preferences) prefsJSON {
+	out := prefsJSON{Preferences: p}
+	if store.TireLowLive {
+		out.OnTireLow = &p.OnTireLow
+	}
+	return out
 }

@@ -45,7 +45,7 @@ struct NowSlotModel: Equatable {
     /// Asleep only: "Asleep for 2 h 15 min" and "Asleep today 18 h 40 min", each when the server sent it, shown under the map.
     var sleep: [Stat] = []
     /// Where the truck is, in one line, for the card that has the parked graph instead of the map (now_parked_graph): "At Home" (the saved
-    /// place's name) at home, "Away · 12 mi from home" away, nil when there is no saved home. As the web's, and nothing more precise than the map's label.
+    /// place's name) at home, "12 mi from home" away, nil when there is no saved home. As the web's, and nothing more precise than the map's label.
     var place: String?
 
     /// The saved home, for the "Home" label on the map and the home charger.
@@ -150,7 +150,7 @@ struct NowSlotModel: Equatable {
             }
             var place: String?
             if atHome { place = "At \(home?.label.flatMap { $0.isEmpty ? nil : $0 } ?? "Home")" }
-            else if let home { place = "Away · \(distanceWords(km: ChargerPin.distanceM(home.lat, home.lon, fix.lat, fix.lon) / 1000, metric: metric)) from home" }
+            else if let home { place = "\(distanceWords(km: ChargerPin.distanceM(home.lat, home.lon, fix.lat, fix.lon) / 1000, metric: metric)) from home" }
             return NowSlotModel(content: .parked(lat: fix.lat, lon: fix.lon, label: atHome ? (home?.label ?? "Home") : nil, weather: weather), sleep: sleep, place: place)
         default:
             return nil
