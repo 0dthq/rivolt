@@ -17,9 +17,6 @@ jobs:
           - { name: "release-revert", ref: "origin/web-now/revert-3175-1.5.50" }
         run:
           - { name: "chromium slowed", project: chromium, slow: "1" }
-          - { name: "chromium normal", project: chromium, slow: "" }
-          - { name: "webkit slowed", project: webkit, slow: "1" }
-          - { name: "webkit normal", project: webkit, slow: "" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -27,10 +24,12 @@ jobs:
       - name: The commit under test
         run: |
           cp measure/zz-stills.pw.ts "$RUNNER_TEMP/"
+          cp measure/probe.py "$RUNNER_TEMP/"
           git checkout -q --detach "$(git rev-parse "${{ matrix.at.ref }}^{commit}")"
           if [ -n "${{ matrix.at.merge }}" ]; then git -c user.name=measure -c user.email=measure@invalid merge -q --no-edit ${{ matrix.at.merge }}; fi
           cp "$RUNNER_TEMP/zz-stills.pw.ts" web/e2e/
           git log -1 --format='%h %s'
+          python3 -I "$RUNNER_TEMP/probe.py"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "26"
