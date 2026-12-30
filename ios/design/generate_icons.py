@@ -8,7 +8,8 @@ One file per meaning, named as AppIcon (ios/Rivolt/Theme/AppIcon.swift) names it
 icon set, change the SVG files and run this. A new meaning also needs an AppIcon case (AppIconTests checks the two agree).
 
 Each icon is a custom symbol (a .symbolset), so it takes its size from the font as text does. The set has one weight, so
-only the regular, medium-scale symbol is given; its paths are the web's, placed in Apple's symbol template.
+only the regular symbol is given, drawn the same at all three symbol scales (an image scale set around it must not lose or
+resize it); its paths are the web's, placed in Apple's symbol template.
 """
 import json
 import pathlib
@@ -34,9 +35,20 @@ def symbol(svg: str, name: str) -> str:
     if 'viewBox="0 0 24 24"' not in svg or not paths or len(paths) != len(re.findall(r"<(?!/|svg\b)", svg)):
         sys.exit(f"{name}: not a 24x24 SVG of paths only")
     scale = BOX / 24
-    top = (BASELINE + CAPLINE) / 2 - BOX / 2
     right = LEFT + BOX
     drawn = "".join(f'      <path d="{d}"/>\n' for d in paths)
+    guide = 'style="fill:none;stroke:#27aae1;stroke-width:0.5"'
+    margin = 'style="fill:none;stroke:#00aeef;stroke-width:0.5"'
+    guides, symbols = [], []
+    # The template's scales, one baseline 430 below the other; each gets the same drawing.
+    for size, baseline in (("S", BASELINE - 430), ("M", BASELINE), ("L", BASELINE + 430)):
+        capline = baseline - (BASELINE - CAPLINE)
+        top = (baseline + capline) / 2 - BOX / 2
+        guides.append(f'    <line id="Baseline-{size}" x1="263" x2="3036" y1="{baseline:g}" y2="{baseline:g}" {guide}/>\n')
+        guides.append(f'    <line id="Capline-{size}" x1="263" x2="3036" y1="{capline:g}" y2="{capline:g}" {guide}/>\n')
+        for side, x in (("left", f"{LEFT}"), ("right", f"{right:.2f}")):
+            guides.append(f'    <line id="{side}-margin-Regular-{size}" x1="{x}" x2="{x}" y1="{baseline - 96:g}" y2="{baseline + 24:g}" {margin}/>\n')
+        symbols.append(f'    <g id="Regular-{size}" transform="matrix({scale:.5f} 0 0 {scale:.5f} {LEFT} {top:.2f})">\n{drawn}    </g>\n')
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <svg version="1.1" xmlns="http://www.w3.org/2000/svg" width="3300" height="2200">
   <g id="Notes">
@@ -44,19 +56,9 @@ def symbol(svg: str, name: str) -> str:
     <text id="template-version" x="2000" y="1933">Template v.3.0</text>
   </g>
   <g id="Guides">
-    <line id="Baseline-S" x1="263" x2="3036" y1="696" y2="696" style="fill:none;stroke:#27aae1;stroke-width:0.5"/>
-    <line id="Capline-S" x1="263" x2="3036" y1="625.54" y2="625.54" style="fill:none;stroke:#27aae1;stroke-width:0.5"/>
-    <line id="Baseline-L" x1="263" x2="3036" y1="1556" y2="1556" style="fill:none;stroke:#27aae1;stroke-width:0.5"/>
-    <line id="Capline-L" x1="263" x2="3036" y1="1485.54" y2="1485.54" style="fill:none;stroke:#27aae1;stroke-width:0.5"/>
-    <line id="Baseline-M" x1="263" x2="3036" y1="{BASELINE}" y2="{BASELINE}" style="fill:none;stroke:#27aae1;stroke-width:0.5"/>
-    <line id="Capline-M" x1="263" x2="3036" y1="{CAPLINE}" y2="{CAPLINE}" style="fill:none;stroke:#27aae1;stroke-width:0.5"/>
-    <line id="left-margin-Regular-M" x1="{LEFT}" x2="{LEFT}" y1="1030" y2="1150" style="fill:none;stroke:#00aeef;stroke-width:0.5"/>
-    <line id="right-margin-Regular-M" x1="{right:.2f}" x2="{right:.2f}" y1="1030" y2="1150" style="fill:none;stroke:#00aeef;stroke-width:0.5"/>
-  </g>
+{"".join(guides)}  </g>
   <g id="Symbols">
-    <g id="Regular-M" transform="matrix({scale:.5f} 0 0 {scale:.5f} {LEFT} {top:.2f})">
-{drawn}    </g>
-  </g>
+{"".join(symbols)}  </g>
 </svg>
 """
 

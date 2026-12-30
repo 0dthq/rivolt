@@ -124,7 +124,6 @@ final class ThemeTokensTests: XCTestCase {
         XCTAssertEqual(ThemeTokens.gaugeSize, n("gauge.size"))
         XCTAssertEqual(ThemeTokens.tabBarMinHeight, n("tabBar.minHeight"))
         XCTAssertEqual(ThemeTokens.tabBarIcon, n("tabBar.icon"))
-        XCTAssertEqual(ThemeTokens.tabBarIconStroke, n("tabBar.iconStroke"))
         XCTAssertEqual(ThemeTokens.mapRouteWidth, n("map.routeWidth"))
         XCTAssertEqual(ThemeTokens.mapRouteOpacity, n("map.routeOpacity"))
         XCTAssertEqual(ThemeTokens.mapDot, n("map.dot"))

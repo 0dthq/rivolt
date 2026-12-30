@@ -23,8 +23,10 @@ final class PlanElevationTests: XCTestCase {
         let totals = try XCTUnwrap(PlanElevation.climb(legs: legs))
         XCTAssertEqual(totals.up, 1250, accuracy: 0.001)
         XCTAssertEqual(totals.down, 680, accuracy: 0.001)
-        XCTAssertEqual(PlanElevation.climbText(totals, metric: true), "↑1,250 m ↓680 m")
-        XCTAssertEqual(PlanElevation.climbText(totals, metric: false), "↑4,101 ft ↓2,231 ft")
+        XCTAssertEqual(PlanElevation.climbFigures(totals, metric: true).up, "1,250 m")
+        XCTAssertEqual(PlanElevation.climbFigures(totals, metric: true).down, "680 m")
+        XCTAssertEqual(PlanElevation.climbFigures(totals, metric: false).up, "4,101 ft")
+        XCTAssertEqual(PlanElevation.climbFigures(totals, metric: false).down, "2,231 ft")
     }
 
     func testAnyLegWithoutItsClimbMeansNoFigures() throws {

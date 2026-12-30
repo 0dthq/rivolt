@@ -155,3 +155,8 @@ struct AppIconView: View {
             .frame(width: side, height: side)
     }
 }
+
+extension AppIcon {
+    /// The icon inside a line of text: it takes the line's size and colour, and VoiceOver skips it.
+    var inText: Text { Text(Image(decorative: assetName())) }
+}

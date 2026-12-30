@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 /// The elevation chart's arithmetic, kept apart from the view so a test can see it (the web's plan/elevation.ts). The cursor is a share (0 to 1) of the
 /// way along the route, so the chart (the server's distances) and the map (the drawn line, snapped a little differently) agree on "how far" without
@@ -72,9 +72,14 @@ enum PlanElevation {
         return (up, down)
     }
 
-    /// "↑1,240 ft ↓980 ft", the collapsed row's figures.
-    static func climbText(_ totals: (up: Double, down: Double), metric: Bool) -> String {
-        "↑\(elevation(totals.up, metric: metric)) ↓\(elevation(totals.down, metric: metric))"
+    /// The climb and the descent beside their arrows, the collapsed row's figures.
+    static func climbText(_ totals: (up: Double, down: Double), metric: Bool) -> Text {
+        let f = climbFigures(totals, metric: metric)
+        return Text("\(AppIcon.moveUp.inText)\(f.up) \(AppIcon.moveDown.inText)\(f.down)")
+    }
+
+    static func climbFigures(_ totals: (up: Double, down: Double), metric: Bool) -> (up: String, down: String) {
+        (elevation(totals.up, metric: metric), elevation(totals.down, metric: metric))
     }
 
     /// "123 mi · 1,234 ft" at a share, or the range ("100 to 4,321 ft") with no cursor.

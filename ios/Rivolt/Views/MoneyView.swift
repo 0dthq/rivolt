@@ -384,12 +384,13 @@ struct MoneyContent: View {
             }
             if let n = st.toConfirm, n > 0 {
                 Button { filter = .confirm } label: {
-                    Text("\(n) \(MoneyLogic.plural(n, "charge", "charges")) to confirm →")
+                    Text("\(n) \(MoneyLogic.plural(n, "charge", "charges")) to confirm \(AppIcon.forward.inText)")
                         .themeText(.subline, color: Theme.estimate).fontWeight(.medium)
                         .padding(.horizontal, 2.5 * Theme.unit).padding(.vertical, Theme.unit)
                         .background(Theme.estimateFill.opacity(0.1), in: Capsule())
                         .overlay(Capsule().strokeBorder(Theme.estimateFill.opacity(0.4), lineWidth: 1))
                 }
+                .accessibilityLabel("\(n) \(MoneyLogic.plural(n, "charge", "charges")) to confirm")
                 .buttonStyle(.plain)
                 .padding(.top, 4)
             }
@@ -639,7 +640,7 @@ struct MoneyContent: View {
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
                 Text(priced ? MoneyLogic.money(c.cost, cur) : "Unpriced").themeText(.value, color: Theme.textPrimary)
-                Text(strong ? "Please confirm →" : "Estimated · confirm →").themeText(.caption, color: strong ? Theme.estimate : Theme.textTertiary)
+                Text("\(strong ? "Please confirm" : "Estimated · confirm") \(AppIcon.forward.inText)").themeText(.caption, color: strong ? Theme.estimate : Theme.textTertiary)
             }
         }
         .padding(.vertical, 6)
@@ -890,11 +891,13 @@ private struct MoneyReceiptRow: View {
                 MoneyFlow(spacing: 12, lineSpacing: 2) {
                     priceLabel(line.label)
                     if let a = line.rateAction, let u = url(.networkRates) {
-                        Link(destination: u) { Text(a).themeText(.caption, color: Theme.estimate).fontWeight(.medium) }
+                        Link(destination: u) { Text("\(a) \(AppIcon.forward.inText)").themeText(.caption, color: Theme.estimate).fontWeight(.medium) }
+                            .accessibilityLabel(a)
                     }
                     if let a = line.action, case .charge(let ref) = a.to, let openCharge {
-                        Button { openCharge(ref) } label: { Text(a.label).themeText(.caption, color: Theme.estimate).fontWeight(.medium) }
+                        Button { openCharge(ref) } label: { Text("\(a.label) \(AppIcon.forward.inText)").themeText(.caption, color: Theme.estimate).fontWeight(.medium) }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(a.label)
                     }
                     if line.extra > 0 {
                         Button { open.toggle() } label: {

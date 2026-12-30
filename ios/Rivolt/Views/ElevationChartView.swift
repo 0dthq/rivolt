@@ -34,7 +34,7 @@ struct ElevationChartView: View {
                 Text("Elevation").font(Theme.sans(ThemeTokens.typeValue, .medium, relativeTo: .body)).foregroundStyle(Theme.textBody)
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                 HStack(spacing: 6) {
-                    Text(totals.map { PlanElevation.climbText($0, metric: metric) } ?? "").themeText(.value, color: Theme.textSecondary)
+                    (totals.map { PlanElevation.climbText($0, metric: metric) } ?? Text("")).themeText(.value, color: Theme.textSecondary)
                     AppIconView(open ? .collapse : .expand, size: 16, relativeTo: .footnote).foregroundStyle(Theme.textTertiary)
                 }
             }

@@ -233,8 +233,8 @@ struct DriveTimelineCard: View {
         // The sign in words, not colour alone: "Draw" above the zero line, "Regen" below it, at the left edge.
         .overlay(alignment: .leading) {
             VStack(alignment: .leading, spacing: 0) {
-                PanelLabel(text: "Draw ↑", halo: true)
-                PanelLabel(text: "Regen ↓", halo: true)
+                PanelLabel(text: "Draw", icon: .moveUp, halo: true)
+                PanelLabel(text: "Regen", icon: .moveDown, halo: true)
             }
             .offset(y: Self.powerHeight * CGFloat((peak - floor) / (peak + floor)) / 2)
         }
@@ -403,6 +403,7 @@ private extension View {
 /// A small label on a panel.
 private struct PanelLabel: View {
     let text: String
+    var icon: AppIcon? = nil
     var plain = false
     /// On a small halo in the card's colour (as #913's temperature labels), so a trace never runs through it.
     var halo = false
@@ -420,7 +421,7 @@ private struct PanelLabel: View {
     }
 
     private var label: some View {
-        Text(text)
+        (icon.map { Text("\(text) \($0.inText)") } ?? Text(text))
             .font(Theme.sans(ThemeTokens.typeCaption, .regular, relativeTo: .caption2))
             .foregroundStyle(Theme.textTertiary)
             .accessibilityHidden(true)

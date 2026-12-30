@@ -132,7 +132,6 @@ enum ThemeTokens {
     static let logoWordmarkTracking: Double = -0.025
     static let tabBarMinHeight: Double = 56
     static let tabBarIcon: Double = 22
-    static let tabBarIconStroke: Double = 1.8
     static let mapRouteWidth: Double = 2.5
     static let mapRouteOpacity: Double = 0.85
     static let mapDot: Double = 10
