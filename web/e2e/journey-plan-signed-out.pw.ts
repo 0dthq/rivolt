@@ -19,7 +19,9 @@ async function shot(page: Page, theme: string, name: string) {
 
 for (const theme of ["dark", "light"] as const) {
   test(`phone ${theme}: signed out, from the landing page to a sample trip, every button, back included (key on)`, async ({ browser }) => {
-    const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, colorScheme: theme });
+    // Motion reduced: the landing page redraws its hills and the sample trip every frame, and in a browser with no graphics card (CI's WebKit) a tap
+    // there waits about a second for two frames to hold still, now and then past this file's 5 s. This journey is about the buttons.
+    const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, colorScheme: theme, reducedMotion: "reduce" });
     const page = await ctx.newPage();
     await page.addInitScript(([t]) => localStorage.setItem("rivolt.theme", t), [theme]);
     await stubApi(page, { designPreview: ["plan_v2"], signedIn: false, landing: true, demo: true, nowEndpoint: true });

@@ -1,15 +1,5 @@
 [
   {
-    "file": "journey-plan-signed-out.pw.ts",
-    "title": "phone dark: signed out, from the landing page to a sample trip, every button, back included (key on)",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "journey-plan-signed-out.pw.ts",
-    "title": "phone light: signed out, from the landing page to a sample trip, every button, back included (key on)",
-    "cause": "cause not known yet"
-  },
-  {
     "file": "plan-far-future.pw.ts",
     "title": "single-day plan for a far trip shows the note; a near trip does not",
     "cause": "cause not known yet"
