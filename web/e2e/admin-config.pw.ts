@@ -502,3 +502,15 @@ test("with every setting readable and calls flowing, the line is OK", async ({ p
   await expect(line).toHaveAttribute("data-status-line", "ok");
   await expect(line.getByRole("heading")).toHaveText(`All ${items.length} settings read cleanly`);
 });
+
+test("the truck picker and the Vehicles page keep their own lists: moving between them by the menu breaks neither", async ({ page }) => {
+  await open(page, { to: "/admin/fleet/vehicles" });
+  await expect(page.locator("[data-admin-vehicles]")).toBeVisible();
+  await page.getByRole("link", { name: "Settings", exact: true }).first().click();
+  const r = row(page, "sleep_safe_vehicles");
+  await r.getByRole("button", { name: "Change Let parked trucks sleep" }).click();
+  await expect(r.getByRole("checkbox", { name: "Owner · R1S 2023" })).toBeVisible();
+  await page.getByRole("link", { name: "Fleet", exact: true }).first().click();
+  await page.getByRole("link", { name: "Vehicles", exact: true }).first().click();
+  await expect(page.locator("[data-admin-vehicles] [data-vehicle]").first()).toBeVisible();
+});
