@@ -83,6 +83,13 @@ func (m *StateMonitor) SetSleepObserver(o SleepObserver) {
 	})
 }
 
+// busyWhileAsleep reports a truck that says "sleep" while energy flows or with a drive gear engaged. Parking then would lose
+// the charging-session feed or the first samples of a drive. Plugged in and waiting is an ordinary sleep.
+func busyWhileAsleep(st *State) bool {
+	return chargerDrawing(st.ChargerState) || isDrivingGear(st.Gear) ||
+		strings.EqualFold(strings.TrimSpace(st.ChargerStatus), "chrgr_sts_connected_charging")
+}
+
 // sleepGate runs startAwake once, then parks (cancels) and restarts
 // the workers it launched as the car falls asleep and wakes, for
 // vehicles in sleep-safe mode. It returns when ctx is done.
@@ -122,8 +129,10 @@ func (m *StateMonitor) sleepGate(ctx context.Context, vehicleID string, startAwa
 		}
 		m.mu.RLock()
 		var ps string
+		var busy bool
 		if st := m.cache[vehicleID]; st != nil {
 			ps = strings.ToLower(strings.TrimSpace(st.PowerState))
+			busy = busyWhileAsleep(st)
 		}
 		safeFn, obs := m.sleepSafe, m.sleepObserver
 		m.mu.RUnlock()
@@ -164,7 +173,7 @@ func (m *StateMonitor) sleepGate(ctx context.Context, vehicleID string, startAwa
 		prevPS = ps
 
 		// Gate: park everything but vehicleState while asleep.
-		wantParked := safe && ps == "sleep"
+		wantParked := safe && ps == "sleep" && !busy
 		switch {
 		case wantParked && !parked:
 			cancelAwake()
@@ -174,9 +183,18 @@ func (m *StateMonitor) sleepGate(ctx context.Context, vehicleID string, startAwa
 		case !wantParked && parked:
 			resume()
 			parked = false
+			m.mu.Lock()
+			delete(m.restQuietSince, vehicleID)
+			m.mu.Unlock()
 			m.logger.Info("sleep-safe: resumed subscriptions",
 				"vehicle", vehicleID, "power_state", ps,
 				"parked_for", now.Sub(parkedAt).Round(time.Second).String())
+		case parked:
+			// periodicRefresh is parked with the rest, so the guardrail against a dead vehicleState socket is asked here.
+			if why := m.quietSafetyDue(vehicleID); why != "" {
+				m.logger.Info("sleep-safe: safety poll", "vehicle", vehicleID, "why", why)
+				go m.foldREST(ctx, vehicleID, "safety_poll")
+			}
 		}
 	}
 }

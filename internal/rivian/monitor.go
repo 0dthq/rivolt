@@ -2382,6 +2382,11 @@ func (m *StateMonitor) refreshOnce(ctx context.Context, vehicleID string) {
 	if skip {
 		return
 	}
+	m.foldREST(ctx, vehicleID, why)
+}
+
+// foldREST makes one REST poll, logged under why, and folds it under the cache.
+func (m *StateMonitor) foldREST(ctx context.Context, vehicleID, why string) {
 	st, err := m.restState(ctx, vehicleID, why, CallSiteRefreshOnce)
 	if err != nil {
 		if ctx.Err() == nil {

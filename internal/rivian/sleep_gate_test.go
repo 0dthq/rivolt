@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -68,10 +69,7 @@ func newGateHarness(t *testing.T, safe bool) *gateHarness {
 		t:    t,
 		logs: logs,
 		obs:  &recordingObserver{},
-		m: &StateMonitor{
-			logger: slog.New(slog.NewTextHandler(logs, nil)),
-			cache:  map[string]*State{},
-		},
+		m:    NewStateMonitor(NewLive(), slog.New(slog.NewTextHandler(logs, nil))),
 	}
 	h.m.SetSleepSafe(func(string) bool { return safe })
 	h.m.SetSleepObserver(h.obs)
@@ -183,4 +181,67 @@ func TestSleepGateWarnsOnSleepLoop(t *testing.T) {
 	if n := strings.Count(h.logs.String(), "vehicle can't stay asleep"); n != 1 {
 		t.Errorf("warnings = %d, want 1:\n%s", n, h.logs.String())
 	}
+}
+
+func (h *gateHarness) setState(st State) {
+	h.m.mu.Lock()
+	h.m.cache["veh-1"] = &st
+	h.m.mu.Unlock()
+}
+
+// A truck can report "sleep" while energy flows or while it already has a drive gear. Parking then would lose the charging-session
+// feed or the drive's first samples.
+func TestSleepGateNeverParksWhileChargingOrDriving(t *testing.T) {
+	for name, st := range map[string]State{
+		"charger status connected_charging": {PowerState: "sleep", ChargerStatus: "chrgr_sts_connected_charging"},
+		"charging_active, not yet plugged":  {PowerState: "sleep", ChargerState: "charging_active"},
+		"R2: power and no charger status":   {PowerState: "sleep", ChargerState: "charging_connecting", ChargerPowerKW: 7},
+		"gear D":                            {PowerState: "sleep", Gear: "D"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newGateHarness(t, true)
+			h.setState(st)
+			time.Sleep(50 * time.Millisecond)
+			if h.starts() != 1 || !h.latestRunning() {
+				t.Errorf("parked: starts=%d running=%v", h.starts(), h.latestRunning())
+			}
+		})
+	}
+}
+
+// The charge that starts while the workers are parked brings them back, though the truck still says sleep. Plugged and waiting
+// for the schedule is an ordinary sleep.
+func TestSleepGateResumesWhenAChargeStartsInSleep(t *testing.T) {
+	h := newGateHarness(t, true)
+	h.setState(State{PowerState: "sleep", ChargerStatus: "chrgr_sts_connected_no_chrg", ChargerState: "charging_scheduled"})
+	h.waitFor("workers parked while plugged and waiting", func() bool { return !h.latestRunning() })
+	h.setState(State{PowerState: "sleep", ChargerStatus: "chrgr_sts_connected_charging", ChargerState: "charging_active"})
+	h.waitFor("workers resumed for the charge", func() bool { return h.starts() == 2 && h.latestRunning() })
+}
+
+// A dead vehicleState socket during a parked sleep would otherwise hide a drive until the truck happened to be seen again.
+func TestSleepGateSafetyPollWhileParked(t *testing.T) {
+	var nowMu sync.Mutex
+	now := time.Date(2026, 10, 15, 2, 0, 0, 0, time.UTC)
+	old := restQuietNow.Load()
+	restQuietNow.Store(func() time.Time { nowMu.Lock(); defer nowMu.Unlock(); return now })
+	t.Cleanup(func() { restQuietNow.Store(old) })
+
+	h := newGateHarness(t, true)
+	var calls atomic.Int32
+	h.m.restFn = func(ctx context.Context, vid string) (*State, error) {
+		calls.Add(1)
+		return &State{VehicleID: vid, PowerState: "ready", Gear: "D"}, nil
+	}
+	h.setPower("sleep")
+	h.waitFor("workers parked", func() bool { return !h.latestRunning() })
+	time.Sleep(50 * time.Millisecond)
+	if calls.Load() != 0 {
+		t.Fatalf("REST calls %d right after parking, want none", calls.Load())
+	}
+	nowMu.Lock()
+	now = now.Add(restQuietMaxSilence)
+	nowMu.Unlock()
+	h.waitFor("safety poll", func() bool { return calls.Load() == 1 })
+	h.waitFor("workers resumed on the poll's answer", func() bool { return h.starts() == 2 && h.latestRunning() })
 }
