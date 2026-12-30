@@ -9,14 +9,12 @@ permissions:
 jobs:
   cost:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 50
     strategy:
       fail-fast: false
-      max-parallel: 8
       matrix:
-        variant: [now, full, noframes, nodom]
+        order: ["now full noframes nodom", "full noframes nodom now", "noframes nodom now full", "nodom now full noframes"]
         shard: [1, 3]
-        sample: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -30,31 +28,25 @@ jobs:
         run: npx playwright install chromium && ./scripts/pw-system-deps.sh chromium
       - working-directory: web
         run: npm run build
-      - name: Shard with this setting
+      # One machine runs all four, each job starting with another one: runners differ by more than the difference to measure.
+      - name: Same shard with each setting
         working-directory: web
         env:
           CI: "true"
           E2E_WEBKIT: "1"
-          VARIANT: ${{ matrix.variant }}
+          ORDER: ${{ matrix.order }}
         run: |
           export "$(sh scripts/e2e-dark-only.sh)"
-          case "$VARIANT" in
-            now)      t='"on-first-retry"' ;;
-            full)     t='"retain-on-failure-and-retries"' ;;
-            noframes) t='{ mode: "retain-on-failure-and-retries", screenshots: false, snapshots: true, sources: false }' ;;
-            nodom)    t='{ mode: "retain-on-failure-and-retries", screenshots: false, snapshots: false, sources: false }' ;;
-          esac
-          printf 'import base from "./playwright.config";\nexport default { ...base, use: { ...base.use, trace: %s as const } };\n' "$t" > cost.config.ts
           files=$(node scripts/e2e-shard.mjs ${{ matrix.shard }} 6)
-          start=$(date +%s)
-          rc=0; npx playwright test -c cost.config.ts $files --project=chromium --reporter=list,json > list.txt || rc=$?
-          echo "COST $VARIANT shard ${{ matrix.shard }} sample ${{ matrix.sample }}: playwright $(( $(date +%s) - start )) s rc=$rc; $(tail -5 list.txt | tr '\n' ' ' | head -c 200)"
-      - name: Size of a kept trace
-        if: matrix.sample == 1 && matrix.shard == 1 && matrix.variant != 'now'
-        working-directory: web
-        env:
-          CI: "true"
-        run: |
-          sed -i 's/retain-on-failure-and-retries/on/' cost.config.ts
-          npx playwright test -c cost.config.ts e2e/app.pw.ts --project=chromium --reporter=dot --output=size-out > /dev/null || true
-          find size-out -name trace.zip -printf '%s\n' | awk '{s+=$1; n++; if ($1>m) m=$1} END {printf "SIZE %d traces, mean %d KB, largest %d KB\n", n, s/n/1024, m/1024}'
+          for v in $ORDER; do
+            case "$v" in
+              now)      t='"on-first-retry"' ;;
+              full)     t='"retain-on-failure-and-retries"' ;;
+              noframes) t='{ mode: "retain-on-failure-and-retries", screenshots: false, snapshots: true, sources: false }' ;;
+              nodom)    t='{ mode: "retain-on-failure-and-retries", screenshots: false, snapshots: false, sources: false }' ;;
+            esac
+            printf 'import base from "./playwright.config";\nexport default { ...base, use: { ...base.use, trace: %s as const } };\n' "$t" > cost.config.ts
+            start=$(date +%s%N)
+            rc=0; npx playwright test -c cost.config.ts $files --project=chromium --reporter=json > report.json || rc=$?
+            echo "PAIR shard=${{ matrix.shard }} order=${ORDER// /,} v=$v wall=$(( ($(date +%s%N) - start) / 1000000 )) rc=$rc tests=$(node -e 'const r=require("./report.json");let n=0,d=0;const w=s=>{(s.specs||[]).forEach(p=>p.tests.forEach(t=>t.results.forEach(x=>{n++;d+=x.duration})));(s.suites||[]).forEach(w)};r.suites.forEach(w);console.log(n+" sum="+d+" unexpected="+r.stats.unexpected+" flaky="+r.stats.flaky)')"
+          done
