@@ -666,3 +666,58 @@ test("@webkit coming back to Now hides nothing", async ({ page }) => {
   await expect(page.getByTestId("now-month")).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __blink: boolean }).__blink)).toBe(false);
 });
+
+// The truck says it is charging before the charge is written: the graph's place says it is collecting, and the month under the card stays
+// where it is when the record and its samples arrive.
+for (const [what, pack] of [["with", () => 30], ["without", () => null]] as const)
+  test(`@webkit a charge ${what} a battery temperature that gets its record late does not move what is under it`, async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 });
+    await page.clock.install({ time: new Date() });
+    await stubApi(page, { scenario: "charging", chargeCase: { ...charge, pack }, nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
+    let written = false;
+    await page.route(/\/api\/charges\?limit=5/, (route) => (written ? route.fallback() : route.fulfill({ status: 200, contentType: "application/json", body: "[]" })));
+    await page.goto("/");
+    await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("now-charge-graph-collecting")).toBeVisible();
+    await quiet(page);
+    const before = await room(page);
+    written = true;
+    await page.clock.fastForward("01:05");
+    await expect(page.getByTestId("now-charge-graph")).toBeVisible();
+    await quiet(page);
+    expect(moved(await room(page), before), "the month moved").toBeLessThanOrEqual(2);
+  });
+
+// An ordinary start: no record, then a record with too few samples, then a few minutes of samples at the same whole percent.
+test("@webkit a charge that has not gained a percent yet draws its graph without moving what is under it", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await page.clock.install({ time: new Date() });
+  await stubApi(page, { scenario: "charging", chargeCase: { elapsedMin: 3, soc: (m) => 33 + m * 0.136, kw: () => 11, pack: () => 30 }, nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
+  let written = false;
+  let sampled = false;
+  await page.route(/\/api\/charges\?limit=5/, (route) => (written ? route.fallback() : route.fulfill({ status: 200, contentType: "application/json", body: "[]" })));
+  await page.route(/\/api\/samples/, (route) => (sampled ? route.fallback() : route.fulfill({ status: 200, contentType: "application/json", body: "[]" })));
+  await page.goto("/");
+  await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("now-charge-graph-collecting")).toBeVisible();
+  await quiet(page);
+  const before = await room(page);
+  written = true;
+  await page.clock.fastForward("01:05");
+  await quiet(page);
+  await expect(page.getByTestId("now-charge-graph-collecting")).toBeVisible();
+  expect(moved(await room(page), before), "the month moved when the record arrived").toBeLessThanOrEqual(2);
+  sampled = true;
+  await page.clock.fastForward("01:05");
+  await expect(page.getByTestId("now-charge-graph")).toBeVisible();
+  await quiet(page);
+  await expect(page.getByTestId("now-charge-graph")).not.toContainText("+");
+  expect(moved(await room(page), before), "the month moved when the line arrived").toBeLessThanOrEqual(2);
+});
+
+test("@webkit a charge read that fails on load says so, not that it is collecting", async ({ page }) => {
+  await stubApi(page, { scenario: "charging", chargeCase: charge, nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
+  await page.route(/\/api\/charges\?limit=5/, (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
+  await page.goto("/");
+  await expect(page.getByTestId("now-charge-graph-failed")).toContainText("Couldn't load this graph.");
+});
