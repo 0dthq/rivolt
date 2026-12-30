@@ -5,6 +5,7 @@ import type { LatLng } from "./route";
 import type { MapFlavor } from "./style";
 import type { Box } from "./pills";
 import { legWeatherTags, type LegWeatherFacts } from "../plan/legWeather";
+import { iconSvg, rainIcon, snowIcon, temperatureIcon, windIcon } from "../icons";
 
 export type LegWeatherInfo = {
   facts: LegWeatherFacts;
@@ -40,26 +41,13 @@ export function travelBearing(at: LatLng, dir: [number, number]): number {
   return (Math.atan2(dir[1] * Math.cos((at[0] * Math.PI) / 180), dir[0]) * 180) / Math.PI;
 }
 
-const NS = "http://www.w3.org/2000/svg";
-function svg(paths: string, rotate = 0, size = 14): SVGElement {
-  const s = document.createElementNS(NS, "svg");
-  s.setAttribute("viewBox", "0 0 24 24");
-  s.setAttribute("width", String(size));
-  s.setAttribute("height", String(size));
-  s.setAttribute("fill", "none");
-  s.setAttribute("stroke", "currentColor");
-  s.setAttribute("stroke-width", "2");
-  s.setAttribute("stroke-linecap", "round");
-  s.setAttribute("stroke-linejoin", "round");
-  s.setAttribute("aria-hidden", "true");
+function icon(file: string, rotate = 0, size = 14): SVGElement {
+  const holder = document.createElement("span");
+  holder.innerHTML = iconSvg(file, size);
+  const s = holder.firstElementChild as SVGElement;
   if (rotate) s.style.transform = `rotate(${rotate}deg)`;
-  s.innerHTML = paths;
   return s;
 }
-const ICON_SNOW = '<path d="M12 2v20M4.9 7l14.2 10M19.1 7 4.9 17"/>';
-const ICON_RAIN = '<path d="M20 16.2A4.5 4.5 0 0 0 17.5 8h-1.8A7 7 0 1 0 4 14.9"/><path d="M8 19v2M12 19v2M16 19v2"/>';
-const ICON_TEMP = '<path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0Z"/>';
-const ICON_ARROW = '<path d="M12 19V5M5 12l7-7 7 7"/>';
 
 // The pill's DOM. Wind: an arrow that points where the air moves relative to the way you are driving, on screen (a tailwind points with you).
 export function badgeElement(f: LegWeatherFacts, travelDeg: number, label: string, flavor: MapFlavor): HTMLButtonElement {
@@ -68,7 +56,7 @@ export function badgeElement(f: LegWeatherFacts, travelDeg: number, label: strin
   b.setAttribute("data-leg-badge", "");
   b.setAttribute("aria-label", `${label}. Leg details`);
   b.style.cssText = "display:flex;align-items:center;gap:5px;padding:3px 9px;border-radius:9999px;font:600 12px/1.2 ui-sans-serif,system-ui,sans-serif;white-space:nowrap;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.3);" + (flavor === "dark" ? "background:rgba(14,17,21,.92);color:#f5f5f5;border:1px solid #1d2127" : "background:rgba(252,253,254,.94);color:#171717;border:1px solid #e1e3e7");
-  b.appendChild(svg(f.snow ? ICON_SNOW : f.rain ? ICON_RAIN : ICON_TEMP));
+  b.appendChild(icon(f.snow ? snowIcon : f.rain ? rainIcon : temperatureIcon));
   if (f.tempShort) {
     const t = document.createElement("span");
     t.textContent = f.tempShort;
@@ -80,7 +68,7 @@ export function badgeElement(f: LegWeatherFacts, travelDeg: number, label: strin
     s.textContent = "snow expected";
     b.appendChild(s);
   } else if (f.wind) {
-    b.appendChild(svg(ICON_ARROW, f.wind.kind === "tail" ? travelDeg : travelDeg + 180, 12));
+    b.appendChild(icon(windIcon, f.wind.kind === "tail" ? travelDeg : travelDeg + 180, 12));
     const w = document.createElement("span");
     w.style.fontWeight = "500";
     w.textContent = `${f.wind.speed} ${f.wind.unit}`;

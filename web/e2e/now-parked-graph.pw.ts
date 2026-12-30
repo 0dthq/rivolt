@@ -233,7 +233,7 @@ for (const [kind, width, height, sleeps] of [["low", 393, 852, 2], ["low", 1280,
     const g = page.getByTestId("now-parked-graph");
     await expect(g).toBeVisible();
     const value = g.locator("text", { hasText: /^\d+\.\d%$/ }).last();
-    const labels = g.locator("text", { hasText: "☾" });
+    const labels = g.getByTestId("now-parked-sleep-label");
     await expect(labels).toHaveCount(sleeps);
     await quiet(page);
     // Measured in the graph's own units: Playwright's WebKit places every SVG text at the graph's corner.
@@ -270,7 +270,7 @@ test("with a tile on two lines, the current percent still does not sit on a slee
   };
   const value = g.locator("text", { hasText: /^\d+\.\d%$/ }).last();
   const v = await value.evaluate(box);
-  for (const label of await g.locator("text", { hasText: "☾" }).all()) {
+  for (const label of await g.getByTestId("now-parked-sleep-label").all()) {
     const l = await label.evaluate(box);
     expect(v.x + v.width <= l.x || l.x + l.width <= v.x || v.y + v.height <= l.y || l.y + l.height <= v.y, `${await value.textContent()} is on ${await label.textContent()}`).toBe(true);
   }

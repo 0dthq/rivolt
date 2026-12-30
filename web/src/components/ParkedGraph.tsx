@@ -5,6 +5,7 @@ import { clock } from "../lib/nowState";
 import { useIsLight } from "../lib/vehicleImage";
 import { bandDuration, parkedAtLabel, parkedDrawable, parkedChange, parkedText, parkedZone, type ParkedFigure } from "../lib/parkedSeries";
 import { GraphHead, HaloDot, Legend, Pill, QuietLine, SoftDefs, SoftLine, labelWidth, easeSteps, softPath, useBox, useSoftId, useSoftInk, type Pt } from "./NowGraphKit";
+import { IconShapes, sleepIcon } from "../icons";
 
 // The Now card's "Battery while parked" graph (design_preview "now_parked_graph"), for the parked, plugged and asleep states: the last 24 hours
 // of the battery as one continuous soft line (a drive or charge between readings is bridged, not split), each sleep as a soft indigo fill under
@@ -163,7 +164,7 @@ export function ParkedGraph({ series, unit, nowPct, oldAt = null }: { series: Pa
     series.sleeps.some((sl) => {
       const a = sx(Math.max(ms(sl.from), t0));
       const b = sx(Math.min(ms(sl.to), t1));
-      const half = (`☾ ${bandDuration((Math.min(ms(sl.to), t1) - Math.max(ms(sl.from), t0)) / 1000)}`.length * 6.6 * scale) / 2;
+      const half = ((bandDuration((Math.min(ms(sl.to), t1) - Math.max(ms(sl.from), t0)) / 1000).length + 2) * 6.6 * scale) / 2;
       return b - a > LABEL_MIN_W * scale && (a + b) / 2 + half > valueL && (a + b) / 2 - half < valueL + valueW;
     });
   const overLine = Math.max(ly, ...line.filter((q) => q.x >= valueL && q.x <= valueL + valueW).map((q) => q.y)) + 13;
@@ -224,9 +225,13 @@ export function ParkedGraph({ series, unit, nowPct, oldAt = null }: { series: Pa
                   <path d={`${linePath} L${lx.toFixed(1)} ${sleepBase} L${fx.toFixed(1)} ${sleepBase} Z`} fill={`url(#${id}-sleep)`} fillOpacity={b <= dimTo + 1 ? 0.87 : 1} clipPath={`url(#${id}-sl${i})`} />
                   <rect x={a + 1} y={base - BAR} width={Math.max(sw - 2, 1)} height={BAR} rx={BAR / 2} fill={bar} fillOpacity=".75" />
                   {sw > LABEL_MIN_W * scale && (
-                    <text x={a + sw / 2} y={base - BAR - 10} textAnchor="middle" className="fill-indigo-300 text-xs">
-                      {`☾ ${bandDuration(dur)}`}
-                    </text>
+                    <g data-testid="now-parked-sleep-label" className="fill-indigo-300">
+                      {/* The sleep icon and how long, centred on the stretch together. */}
+                      <IconShapes svg={sleepIcon} transform={`translate(${a + sw / 2 - (bandDuration(dur).length * 6.6 * scale) / 2 - 7 * scale} ${base - BAR - 10 - 10 * scale}) scale(${(11 * scale) / 24})`} />
+                      <text x={a + sw / 2 + 7 * scale} y={base - BAR - 10} textAnchor="middle" className="text-xs">
+                        {bandDuration(dur)}
+                      </text>
+                    </g>
                   )}
                 </g>
               );

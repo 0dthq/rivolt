@@ -111,7 +111,7 @@ test("Money: estimates and unpriced fast sessions are reported on their own, wit
   await expect(page.getByText("Estimate: typical price seen by DCFC Tracker, Oct 2026").first()).toBeVisible();
   await expect(page.getByText("Needs a price").first()).toBeVisible();
   await expect(page.locator("[data-rate-action]", { hasText: "Set your rate for Tesla Supercharger" }).first()).toHaveAttribute("href", "/settings?tab=charging#networks");
-  await expect(page.locator("[data-rate-action]", { hasText: /^Set your rate →$/ }).first()).toBeVisible();
+  await expect(page.locator("[data-rate-action]", { hasText: /^Set your rate\s*$/ }).first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await ctx.close();
 });

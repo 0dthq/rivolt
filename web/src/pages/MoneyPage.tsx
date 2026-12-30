@@ -50,6 +50,7 @@ import {
 import { isOpenNetworkState } from "../lib/autoNetwork";
 import { formatDateTime } from "../lib/format";
 import { detailPath } from "../lib/demo";
+import { Icon, arrowToIcon, nextIcon, previousIcon, trendDownIcon, trendUpIcon, warningIcon } from "../icons";
 
 // Money: the monthly charging statement (ux-slice-spec §4, ledger
 // contract v1). Every total comes from the server; the page only
@@ -194,7 +195,7 @@ function MonthPicker({ month, max, onChange }: { month: string; max: string; onC
   return (
     <div className="inline-flex items-center rounded-lg border border-neutral-800 bg-neutral-900/60 p-0.5 text-sm" data-keep-row>
       <button type="button" className={btn} onClick={() => onChange(shiftMonth(month, -1))} aria-label="Previous month">
-        ◀
+        <Icon svg={previousIcon} />
       </button>
       <span className="min-w-32 px-2 text-center tabular-nums text-neutral-100 max-[200px]:min-w-0 max-[200px]:px-1" aria-live="polite">
         {monthLabel(month)}
@@ -206,7 +207,7 @@ function MonthPicker({ month, max, onChange }: { month: string; max: string; onC
         disabled={atMax}
         aria-label="Next month"
       >
-        ▶
+        <Icon svg={nextIcon} />
       </button>
     </div>
   );
@@ -337,7 +338,7 @@ function Statement({
           </div>
           {delta != null && (
             <div className={`pb-1.5 text-sm tabular-nums ${delta > 0 ? "text-amber-300" : "text-emerald-300"}`}>
-              {delta > 0 ? "▲" : "▼"} {Math.abs(delta * 100).toFixed(0)}% vs{" "}
+              <Icon svg={delta > 0 ? trendUpIcon : trendDownIcon} label={delta > 0 ? "Up" : "Down"} /> {Math.abs(delta * 100).toFixed(0)}% vs{" "}
               {deltaLabel}
             </div>
           )}
@@ -385,7 +386,7 @@ function Statement({
             onClick={() => onFilter("confirm")}
             className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/20"
           >
-            {toConfirm} {toConfirm === 1 ? "charge" : "charges"} to confirm →
+            {toConfirm} {toConfirm === 1 ? "charge" : "charges"} to confirm <Icon svg={arrowToIcon} />
           </button>
         )}
 
@@ -585,7 +586,7 @@ function Statement({
             <p className="mt-3 text-[11px] text-neutral-500">
               One receipt per plug-in; top-ups and fragments are folded in.{" "}
               <span className="underline decoration-dotted underline-offset-4">Dotted</span> = estimate ·{" "}
-              <span className="text-amber-300/90">!</span> = home rate used away from home · Pending = not in the
+              <Icon svg={warningIcon} label="!" className="text-amber-300/90" /> = home rate used away from home · Pending = not in the
               total yet.
             </p>
           </Card>
@@ -726,7 +727,7 @@ function ToConfirmList({ charges }: { charges: Charge[] }) {
                         {priced ? formatMoney(c.Cost, c.Currency || "USD") : "Unpriced"}
                       </span>
                       <span className={`block text-[11px] ${strong ? "text-amber-300" : "text-neutral-500"}`}>
-                        {strong ? "Please confirm →" : "Estimated · confirm →"}
+                        {strong ? "Please confirm" : "Estimated · confirm"} <Icon svg={arrowToIcon} />
                       </span>
                     </span>
                   </Link>

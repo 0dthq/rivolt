@@ -21,6 +21,7 @@ import {
 } from "../lib/ledger";
 import { formatDateTime } from "../lib/format";
 import { formatDistance, usePreferences } from "../lib/preferences";
+import { Icon, arrowToIcon, warningIcon } from "../icons";
 
 // Presentational pieces for the Money tab. The rule they share: every
 // figure says where its price came from (spec §4.2, contract §10):
@@ -122,9 +123,7 @@ export function MoneyValue({
     return (
       <span className={className} title="Priced at your home rate away from home; likely wrong">
         {formatMoney(r.cost, currency)}
-        <span aria-hidden className="ml-1 text-amber-400">
-          !
-        </span>
+        <Icon svg={warningIcon} className="ml-1 text-amber-400" />
         <span className="sr-only"> (likely wrong)</span>
       </span>
     );
@@ -293,8 +292,8 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   const nets = useQuery({ queryKey: ["charging-networks"], queryFn: () => backend.getChargingNetworks(), staleTime: 60_000, enabled: needsRate && !(r.network || rateSession?.network) });
   const rateName = r.network || rateSession?.network || networkNameFromSlug(nets.data, rateSlug);
   const observed = (live.length === r.sessions.length && r.cost_source === "observed_estimate") || live.some((x) => x.cost_source === "observed_estimate");
-  const rateAction = unpriced ? null : needsRate ? `Set your rate${rateName ? ` for ${rateName}` : ""} →` : observed ? "Set your rate →" : null;
-  const action = needsRate || unpriced ? null : addPrice ? "Add price →" : g === "suspect" ? "Fix price →" : confirmPending ? "Confirm →" : null;
+  const rateAction = unpriced ? null : needsRate ? `Set your rate${rateName ? ` for ${rateName}` : ""}` : observed ? "Set your rate" : null;
+  const action = needsRate || unpriced ? null : addPrice ? "Add price" : g === "suspect" ? "Fix price" : confirmPending ? "Confirm" : null;
   const target = addPrice
     ? live.find((x) => x.cost == null || x.cost_source === "unknown" || x.cost_source === "home_rate_misapplied")
     : live.find((x) => x.cost_source === "home_rate" && x.flags?.includes("home_rate_away"));
@@ -370,12 +369,12 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
             )}
             {rateAction && (
               <Link data-rate-action to={appPath("/settings?tab=charging#networks")} className="font-medium text-amber-300 hover:text-amber-200">
-                {rateAction}
+                {rateAction} <Icon svg={arrowToIcon} />
               </Link>
             )}
             {action && (
               <Link to={`${detailPath("charges", fixID)}${!addPrice && g !== "suspect" ? "#pricing" : ""}`} className="font-medium text-amber-300 hover:text-amber-200">
-                {action}
+                {action} <Icon svg={arrowToIcon} />
               </Link>
             )}
             {extra > 0 && (
