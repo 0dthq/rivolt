@@ -72,11 +72,12 @@ export default defineConfig({
   outputDir: "./e2e/__results__",
   use: {
     baseURL: LIVE || `http://127.0.0.1:${PORT}`,
-    // CI keeps a screenshot of every failed attempt, and a trace of every failed attempt and of its retry in e2e/__results__ (uploaded with the
+    // CI keeps a screenshot of every failed attempt, and a light trace of every failed attempt and of its retry in e2e/__results__ (uploaded with the
     // report): the first, red try is the one that says what was slow or missing, and the green retry is there to compare. A green test leaves
-    // neither. The trace holds actions, DOM snapshots, network and console, but no screen recording and no sources: a full trace of every run
-    // took each chromium test from about 0.59 s to 0.80 s of wall time (the Playwright step from about 320 s to 440 s a shard, Dec 3 to Dec 10).
-    ...(process.env.CI ? { trace: { mode: "retain-on-failure-and-retries" as const, screenshots: false, sources: false }, screenshot: "only-on-failure" as const } : {}),
+    // neither. The trace holds the actions with their call logs and the console; no DOM snapshots (so no network either), screen recording or
+    // sources. Measured Dec 30, one machine per comparison: a full trace of every run makes a shard about 28% slower, one with DOM snapshots 9%,
+    // this one 2%.
+    ...(process.env.CI ? { trace: { mode: "retain-on-failure-and-retries" as const, screenshots: false, snapshots: false, sources: false }, screenshot: "only-on-failure" as const } : {}),
   },
   // Chromium runs everything. WebKit (the engine behind iPhone Safari, where
   // users are) runs the phone specs only, and only where it is installed:
