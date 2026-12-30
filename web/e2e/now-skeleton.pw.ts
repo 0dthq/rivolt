@@ -82,7 +82,8 @@ for (const kind of kinds) {
         }, 25);
       });
       await page.reload();
-      await expect(page.getByTestId(kind.graph)).toBeVisible({ timeout: 10_000 });
+      // Three late answers in a row, later still on the slowed page.
+      await expect(page.getByTestId(kind.graph)).toBeVisible({ timeout: process.env.E2E_SLOW ? 30_000 : 10_000 });
       await quiet(page);
       const samples = await page.evaluate(() => (window as unknown as { __samples: { top: number | null; sk: number | null }[] }).__samples);
 
