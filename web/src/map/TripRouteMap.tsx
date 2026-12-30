@@ -18,6 +18,7 @@ import { layerFiltersOf, usePlannerPrefs, useSavePlannerPrefs } from "../lib/pla
 import type { LayerKind, POI } from "../lib/poi";
 import type { HookupId } from "../plan/hookups";
 import { placeOfLabel } from "../plan/routeBar";
+import { placeOnly } from "../plan/unreachable";
 import { campgroundOfPoi } from "../plan/stays";
 import { backend, type PlannedWaypoint, type TripRoute } from "../lib/api";
 import { addRequest, whatIfFailureLine, whatIfLines, WHAT_IF_NOTICE, WHAT_IF_ROUGH } from "../plan/whatIf";
@@ -834,18 +835,20 @@ export function TripRouteMap({
       let cardOn = false;
       const cardText = () =>
         (planV2 ? tripTotalsText : tripCardText)({ day: dayLabel, meters: route.TotalDriveDistanceMeters, stops: chargingStopCount(route), seconds: notReached(route) ? 0 : route.TotalTripDurationSec, unit: km, longer: firstLonger(route) >= 0 });
+      const showCard = () => {
+        const text = cardText();
+        if (!text) return;
+        if (!card) card = tripCard({ text, flavor });
+        else card.update({ text, flavor });
+        if (!cardOn) {
+          map.addControl(card, "bottom-left");
+          cardOn = true;
+        }
+      };
       const draw = () => {
         const c = RAMPS[flavor].speed[1];
         setDriveRoute(map, { track, stops: [0, c, 1, c] }, flavor, firstLabelLayer(map));
-        const text = cardText();
-        if (text) {
-          if (!card) card = tripCard({ text, flavor });
-          else card.update({ text, flavor });
-          if (!cardOn) {
-            map.addControl(card, "bottom-left");
-            cardOn = true;
-          }
-        }
+        showCard();
         updatePills();
         drawn.markDrawn();
       };
@@ -853,7 +856,7 @@ export function TripRouteMap({
       // battery, as map symbols so the basemap's labels yield to them; on the side of each pin with more room, and a pill that would lie over
       // another is dropped (the origin and destination first).
       const shortName = (n: string) => {
-        const part = n.split(",")[0].trim();
+        const part = placeOnly(n);
         // plan_v2: a phone has room for the same name a wide screen shows (a pill with no room is dropped, never cut).
         const max = narrow && !planV2 ? 18 : 30;
         return part.length > max ? part.slice(0, max - 1) + "…" : part;
@@ -1150,6 +1153,9 @@ export function TripRouteMap({
         setRoutePath([]);
         setChargerCount(null);
       });
+      // The card before the first framing: added with the style, it took its room only when the map had loaded, and the route jumped then.
+      showCard();
+      fit(fitZoom);
       setMapReady(map);
 
       // The route: a stored geometry (the demo's preset trips) beats Valhalla, which beats straight legs.

@@ -186,8 +186,14 @@ func (j *Job) Tick(ctx context.Context) {
 
 func (j *Job) check(ctx context.Context, v Vehicle, now time.Time) {
 	st, at := j.Source.Latest(v.UserID, v.RivianID)
-	if st == nil || at.IsZero() || now.Sub(at) > FreshFrame {
-		return // not this pod's, or nothing fresh: a stale state says nothing, low or not, and leaves the clocks alone
+	if st == nil {
+		// Not this pod's (or not yet read): what was seen before says nothing about the time since, so the clocks start
+		// again when it comes back. The marker stops a repeat.
+		delete(j.wheels, v.VehicleID)
+		return
+	}
+	if at.IsZero() || now.Sub(at) > FreshFrame {
+		return // a stale state says nothing, low or not, and leaves the clocks alone
 	}
 	ws := j.wheels[v.VehicleID]
 	if ws == nil {

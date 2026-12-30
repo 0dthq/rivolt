@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { stubApi, VEHICLE_ID } from "./stub";
 import { e2eNow } from "./clock";
 import { DRAWN_MS, drawnMap } from "./drawn";
+import { quiet } from "./settle";
 
 // A tunnel-style dropout in the track is drawn solid and faded in the route's own colour, not dashed grey.
 // One made-up drive with the samples from 50 to 70 missing (five minutes, about a mile), shot.
@@ -48,7 +49,7 @@ for (const [vpName, vp] of [
         await setup(page);
         await page.goto("/drives/drive-1");
         await expect(drawnMap(page)).toBeAttached({ timeout: DRAWN_MS });
-        await page.waitForTimeout(2500);
+        await quiet(page);
         await page.locator("[data-map-drawn]").first().locator("xpath=..").screenshot({ path: path.join(SHOTS, `gap-dim-${vpName}-${theme}.png`) });
         await ctx.close();
       });

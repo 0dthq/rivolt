@@ -5,8 +5,13 @@ const BECAUSE = { cold: "In this cold", heat: "In this heat", headwind: "Into th
 // A place's own name inside a sentence: "Sample Store (Pine Hollow, CO) [Example Charging]" is "Sample Store". What stands in brackets goes before
 // the text is cut at its first comma, which could be inside them.
 export function placeOnly(name: string | undefined): string {
+  return withoutBrackets(name).split(",")[0].trim() || (name ?? "").trim();
+}
+
+// A name or address without what stands in brackets; as it is where nothing else would be left.
+export function withoutBrackets(name: string | undefined): string {
   const whole = (name ?? "").trim();
-  return whole.replace(/\([^()]*\)|\[[^[\]]*\]/g, "").split(",")[0].replace(/\s+/g, " ").trim() || whole;
+  return whole.replace(/\([^()]*\)|\[[^[\]]*\]/g, "").replace(/\s+/g, " ").trim() || whole;
 }
 
 // Why a corrected plan does not get there, in one sentence; null when the correction is not what stops it.

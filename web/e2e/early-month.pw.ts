@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { stubApi, VEHICLE_ID } from "./stub";
+import { quiet } from "./settle";
 
 // Early in the month, with nothing recorded in it yet, Now and Activity follow the last 30 days and say so, instead of
 // showing an empty month.
@@ -47,7 +48,7 @@ for (const v of [
     await expect(note).toContainText("Nothing recorded yet this month, so this shows the last 30 days.");
     // The month strip counts the two October drives (60 mi), not an empty November.
     await expect(page.getByTestId("now-month")).toContainText(/60(\.0)?\s*miles/);
-    await page.waitForTimeout(500);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `early-month-now-${v.n}-dark.png`) });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
@@ -71,12 +72,12 @@ test("no note once the month has data, or when another period is chosen, or when
   // November already has a drive.
   const a = await ctx.newPage();
   await open(a, new Date(2026, 10, 20, 9, 0, 0), "/", { ...OCT, drives: [...OCT.drives, drive("d-nov-5", day(2026, 10, 5))] });
-  await a.waitForTimeout(800);
+  await quiet(a);
   await expect(a.locator("[data-early-month]")).toHaveCount(0);
   // Nothing in the last 30 days either: the page stays as it is.
   const b = await ctx.newPage();
   await open(b, new Date(2026, 11, 20, 9, 0, 0), "/activity", OCT, MONTH);
-  await b.waitForTimeout(800);
+  await quiet(b);
   await expect(b.locator("[data-early-month]")).toHaveCount(0);
   await expect(b.getByText(/No drives or charges in Dec/)).toBeVisible();
   await ctx.close();
