@@ -874,13 +874,13 @@ const downsampleKeepPerBucket = 7
 // wherever the recording itself was. The rows must also stand for the drive's time: the pages take shares and the speed colours'
 // percentiles over rows, and rows spaced by distance alone give slow stretches too few.
 //
-// routeSteps are tried in order until the rows fit: positions at most metres apart, driving rows at most every apart. A short time step
-// keeps the rows even in time, so a long window widens the distance first (never to what the maps take for a gap) and only then the time.
+// routeSteps are tried in order until the rows fit: positions at most metres apart, driving rows at most every apart. The widest distance that
+// is not taken for a gap goes with the short time step, so the time step is what spaces the rows at any speed; a long window widens the time.
 var routeSteps = []struct {
 	metres float64
 	every  time.Duration
 }{
-	{300, 10 * time.Second}, {480, 10 * time.Second}, {480, 15 * time.Second}, {480, 20 * time.Second}, {480, 30 * time.Second}, {480, time.Minute},
+	{480, 10 * time.Second}, {480, 15 * time.Second}, {480, 20 * time.Second}, {480, 30 * time.Second}, {480, time.Minute},
 }
 
 // routeRows names (vehicle id, time) the rows that carry the line of the window, at most most of them. A window too long even at the
