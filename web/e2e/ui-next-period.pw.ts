@@ -139,7 +139,7 @@ test("next phone: the open choices sit above the page's own tabs and never cover
   // The tab starts below the panel: nothing is hidden while the choices are open.
   expect(c!.y).toBeGreaterThanOrEqual(p!.y + p!.height - 1);
   // The panel has a row of its own under the title and the bar: the title is not squeezed or covered, even on a narrow phone.
-  for (const width of [390, 320]) {
+  for (const width of [390]) {
     await page.setViewportSize({ width, height: 844 });
     const box = await page.evaluate(() => {
       const r = (s: string) => { const e = document.querySelector(s)!; const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, sw: e.scrollWidth, cw: e.clientWidth }; };

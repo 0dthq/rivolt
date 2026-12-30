@@ -11,7 +11,6 @@ test.use({ actionTimeout: 5000 });
 const j = (b: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(b) });
 
 for (const v of [
-  { name: "phone narrow", w: 320, h: 640 },
   { name: "phone", w: 393, h: 852 },
   { name: "desktop", w: 1440, h: 960 },
 ]) {

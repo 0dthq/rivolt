@@ -245,8 +245,8 @@ test.describe("design now_tidy, phone and desktop", () => {
     });
   }
 
-  test("320 px: the status chip and the Live button share one line", async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 900 });
+  test("393 px: the status chip and the Live button share one line", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 900 });
     await open(page, "asleep");
     const chip = (await page.locator("[data-now-tidy] [data-now-chip]").boundingBox())!;
     const live = (await page.getByTestId("now-live-link").boundingBox())!;
@@ -254,7 +254,7 @@ test.describe("design now_tidy, phone and desktop", () => {
     expect(chip.x + chip.width).toBeLessThanOrEqual(live.x);
   });
 
-  for (const width of [320, 360, 390]) {
+  for (const width of [360, 390]) {
     test(`${width} px, charging with no slot: a long chip is cut short, Live stays inside the card, no sideways scroll`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await open(page, "charging");

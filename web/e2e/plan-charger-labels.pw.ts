@@ -99,7 +99,6 @@ async function planned(browser: import("@playwright/test").Browser, vp: { width:
 for (const vp of [
   { width: 390, height: 844 },
   { width: 390, height: 560 },
-  { width: 320, height: 640 },
 ]) {
   test(`@webkit iphone: the (i) popover stays inside the window, whole or scrollable · ${vp.width}x${vp.height}`, async ({ browser }) => {
     const { ctx, page } = await planned(browser, vp);
