@@ -198,14 +198,17 @@ if [ -n "${PR_RUNS_JSON:-}" ]; then pr_runs=$(cat "$PR_RUNS_JSON"); else pr_runs
 # tested more than it holds (the merge with main). No grep -q: under pipefail its early exit can read as a miss.
 on_main=0; git rev-list --first-parent "$main_ref" | grep -xF "$(git rev-parse "$sha^{commit}")" >/dev/null && on_main=1
 going=""
-[ "$mode" = release ] || app_reads_only_known || { echo "The app may read files outside ios/ that are not known here: main runs the suite."; exit 1; }
+# A path the app puts together is not in app_reads: then no PR run stands in for main's. --twin runs the suite; --start still asks what else covers it.
+known=1
+[ "$mode" = release ] || app_reads_only_known || known=0
+[ "$mode" != twin ] || [ "$known" = 1 ] || { echo "The app may read files outside ios/ that are not known here: main runs the suite."; exit 1; }
 while IFS=$'\t' read -r id head status repo url; do
   [ -n "$id" ] && [ "$on_main" = 1 ] || continue
   git merge-base --is-ancestor "$head" "$sha" 2>/dev/null || continue   # merged, and in this app's history
   same_suite "$head" || continue
   if [ "$mode" != release ]; then   # the newest run that says anything decides: a failure is not excused by an earlier pass
     [ "$repo" = "$GH_REPO" ] || continue   # a fork's run: ios-main-after-pr.yml does not follow those
-    same_for_iphone "$head" || continue
+    [ "$known" = 1 ] && same_for_iphone "$head" || continue
     state=$(mac_state "$id") || { [ "$mode" != start ] || { echo "GitHub did not say how $url went."; exit 2; }; break; }
     [ "$state" != failed ] || break
   fi

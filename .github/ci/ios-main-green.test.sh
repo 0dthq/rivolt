@@ -267,6 +267,11 @@ for l in 'root.appendingPathComponent("web/src/map/testdata/a.json")' '"../../we
   reads "$l"; twin "skips when the app names $l" "$zm" zz 0 "$skip" "$(pr 8 "$z")"
 done
 
+reads 'root.appending(path: "web")'; ran=$(run 2 "$zm" push completed failure) left=$(run 42 "$zm" push completed success)
+on=zz E=$z T=$zm start "a path the app puts together, main skipped: start" 0 "main runs it now" "$left" "$(pr 8 "$z")"
+on=zz E=$z T=$zm start "a path the app puts together, main ran the suite itself: no" 3 "Not needed" "$ran" "$(pr 30 "$z" failure)"
+on=zz E=$u T=$zm start "a path the app puts together, a PR that is not merged: no" 3 "Not needed" "$left" "$(pr 30 "$u" failure)"
+
 # ios-main-start.sh, with a canned answer per try and stubs for git, gh and sleep.
 mkdir "$t/s" "$t/bin"; cp "$here/ios-main-start.sh" "$t/s/"
 printf '#!/bin/sh\nn=$(($(cat "%s/n") + 1)); echo $n >"%s/n"; set -- $ANSWERS; [ $n -le $# ] || n=$#; eval "exit \${$n}"\n' "$t" "$t" >"$t/s/ios-main-green.sh"
