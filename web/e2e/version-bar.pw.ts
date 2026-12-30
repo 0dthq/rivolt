@@ -40,7 +40,7 @@ test("a failing health check shows nothing (offline shell keeps working)", async
 test("leaving a page raises no page error @webkit", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
-  await stubApi(page);
+  await stubApi(page, { quietUnknown: true });
   for (let i = 0; i < 5; i++) {
     await page.goto(`/?n=${i}`);
     await expect(page.getByRole("region", { name: "Now" })).toBeVisible();

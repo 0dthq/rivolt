@@ -57,32 +57,33 @@ for (const v of [
   });
 }
 
-test("a drive offers Share trip, with a generic file name and no request", async ({ browser }) => {
+test("a drive offers Share drive, with a generic file name and no request to the server", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark", acceptDownloads: true });
   const page = await ctx.newPage();
   // The new look's sticky page header is its own stacking context, which is where the nav used to cover the sheet.
   await openDemo(page, "/demo/activity");
   await page.locator('a[href^="/demo/drives/"]').first().click();
-  await expect(page.getByRole("button", { name: "Share trip" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Share drive" })).toBeVisible();
   // The route map is its own chunk, and MapLibre is asked for only once that chunk has run: between the two nothing is
   // unanswered and nothing moves. Its canvas says it has started; the still picture says it has drawn.
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
   await stillPicture(page, page.locator(".maplibregl-map"));
   const requests: string[] = [];
   page.on("request", (r) => requests.push(r.url()));
-  await page.getByRole("button", { name: "Share trip" }).click();
-  const dlg = page.getByRole("dialog");
-  await expect(dlg.getByRole("checkbox", { name: /Include cost/ })).not.toBeChecked();
+  await page.getByRole("button", { name: "Share drive" }).click();
+  const dlg = page.getByTestId("trip-receipt-sheet");
+  await expect(dlg.getByRole("button", { name: "Private" })).toHaveAttribute("aria-pressed", "true");
   const download = page.waitForEvent("download");
   await dlg.getByRole("button", { name: "Save image" }).click();
-  expect((await download).suggestedFilename()).toMatch(/^rivolt-trip-\d{4}-\d{2}\.png$/);
-  expect(requests).toEqual([]);
+  expect((await download).suggestedFilename()).toMatch(/^rivolt-drive-\d{4}-\d{2}-\d{2}\.png$/);
+  // The demo has no route to fetch, and the image is made on the device.
+  expect(requests.filter((u) => u.includes("/api/"))).toEqual([]);
   await page.screenshot({ path: path.join(SHOTS, "share-trip-iphone-dark.png") });
-  // The sheet sits above the phone bottom nav, so Cancel is the top element at its centre and closes it.
-  const box = await dlg.getByRole("button", { name: "Cancel" }).boundingBox();
-  const top = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.textContent, [box!.x + box!.width / 2, box!.y + box!.height / 2]);
-  expect(top).toBe("Cancel");
-  await dlg.getByRole("button", { name: "Cancel" }).click();
+  // The sheet sits above the phone bottom nav, so Close is the top element at its centre and closes it.
+  const box = await dlg.getByRole("button", { name: "Close" }).boundingBox();
+  const top = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.getAttribute("aria-label"), [box!.x + box!.width / 2, box!.y + box!.height / 2]);
+  expect(top).toBe("Close");
+  await dlg.getByRole("button", { name: "Close" }).click();
   await expect(dlg).toHaveCount(0);
   await ctx.close();
 });

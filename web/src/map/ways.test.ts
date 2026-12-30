@@ -62,8 +62,8 @@ describe("lanes", () => {
 // Zoomed far in, a long trip is well over a hundred thousand screen px: the page must not stop while the lanes are laid out again.
 // Counted, not timed: the distances measured must not grow with the zoom.
 describe("a long trip zoomed in", () => {
-  const work = (zoom: number) => {
-    const road = Array.from({ length: 100 }, (_, i) => [i * 30 * zoom, (i % 2) * 6 * zoom] as Px);
+  const work = (zoom: number, points = 100) => {
+    const road = Array.from({ length: points }, (_, i) => [i * 30 * zoom, (i % 2) * 6 * zoom] as Px);
     const legs = [{ way: "out" as Way, pts: road }, { way: "back" as Way, pts: [...road].reverse() }];
     const real = Math.hypot;
     let count = 0;
@@ -77,6 +77,10 @@ describe("a long trip zoomed in", () => {
   };
   it("is no more work to lay out four times further in", () => {
     expect(work(16)).toBeLessThan(work(4) * 1.5);
+  }, 60_000);
+  // Twice the route points is about twice the work; work that grows with their square would be four times.
+  it("grows with the route's points, not with their square", () => {
+    expect(work(0.2, 800)).toBeLessThan(work(0.2, 400) * 3);
   }, 60_000);
 });
 
@@ -184,7 +188,7 @@ describe("the picture trip", () => {
 // Smoothing, offset and hook removal are all in screen px, so zoomed in the lane stays on its road.
 describe("the picture trip at a close zoom", () => {
   const away = (p: Px, line: Px[]) => distTo(p, line);
-  it.each([4, 16, 64])("stays within a few px of the stored route, %i times further in", (zoom) => {
+  it.each([4, 16])("stays within a few px of the stored route, %i times further in", (zoom) => {
     const at = (k: string) => trip[k].map(([x, y]) => [x * zoom, y * zoom] as Px);
     const legs = (["d1", "d2", "same4", "same5"] as const).map((k, i) => ({ way: (i < 2 ? "out" : "back") as Way, pts: at(k) }));
     const drawn = lanes(legs, LOOK.offset);

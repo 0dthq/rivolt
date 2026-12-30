@@ -11,6 +11,8 @@
 //  - literals: a fragment written straight into a rule or component (a glow, a
 //    gauge gradient stop, a type size), checked to still appear in its source.
 
+import { RECEIPT_COLORS } from "./receiptTheme";
+
 export type Theme = "dark" | "light";
 export type Sources = Record<string, string>; // path (from web/) -> file text
 
@@ -139,6 +141,13 @@ export const ROLES: Record<string, { cssVar: string; use: string }> = {
 type Literal = { file: string; css: string; use: string };
 
 // Values written straight into a rule or a component, per theme where they differ.
+// The receipts' colors (lib/receiptTheme.ts), as receiptPaper, receiptInk and so on, each a light and dark pair. The check is the line in that
+// file, so a color changed in one theme only is still seen.
+function receiptLiterals() {
+  const lit = (k: string, hex: string) => ({ file: "src/lib/receiptTheme.ts", css: `${k}: "${hex}"`, use: `receipts: ${k}` });
+  return Object.fromEntries((Object.keys(RECEIPT_COLORS.light) as (keyof typeof RECEIPT_COLORS.light)[]).map((k) => [`receipt${k[0].toUpperCase()}${k.slice(1)}`, { light: lit(k, RECEIPT_COLORS.light[k]), dark: lit(k, RECEIPT_COLORS.dark[k]) }]));
+}
+
 export const LITERALS: Record<string, Partial<Record<Theme | "both", Literal>>> = {
   bar: {
     dark: { file: "src/index.css", css: "background-color: oklch(13.5% 0.009 262)", use: "top bar and bottom tab bar, fully solid" },
@@ -227,6 +236,7 @@ export const LITERALS: Record<string, Partial<Record<Theme | "both", Literal>>> 
   shareCardValue: { both: { file: "src/lib/shareCard.ts", css: 'g.fillStyle = "#e5e5e5"', use: "share card: stat values" } },
   shareCardNote: { both: { file: "src/lib/shareCard.ts", css: 'g.fillStyle = "#fbbf24"', use: "share card: notes (estimated share, not yet priced)" } },
   shareCardFooter: { both: { file: "src/lib/shareCard.ts", css: 'g.fillStyle = "#737373"', use: "share card: footer lines" } },
+  ...receiptLiterals(),
   // The drive route on a map (map/route.ts and map/DriveMap.tsx), the same in both themes: a glow under a line coloured by speed
   // (mph buckets), neutral routed or unknown gaps, and the start and end pins.
   routeGlow: { both: { file: "src/map/route.ts", css: 'ROUTE_GLOW = "#10b981"', use: "drive route: the wide faint glow under the line (18%)" } },
@@ -395,6 +405,7 @@ export const SOURCE_FILES = [
   "src/components/Logo.tsx",
   "src/layout/AppLayout.tsx",
   "src/lib/shareCard.ts",
+  "src/lib/receiptTheme.ts",
   "src/map/ChargeMap.tsx",
   "src/map/ChargesOverviewMap.tsx",
   "src/map/DrivesOverviewMap.tsx",
