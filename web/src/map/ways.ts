@@ -32,8 +32,8 @@ function unhook(p: Px[], reach: number, keepFirst: boolean, keepLast: boolean): 
   const q = p.slice();
   const turn = (a: Px, b: Px, c: Px) => { const d = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]); return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); };
   // Between two drives the hook's end goes; a way's own first and last point stay, and the corner beside them goes instead.
-  while (q.length > 2 && dist(q[0], q[1]) < reach && turn(q[0], q[1], q[2]) > 0.8) q.splice(keepFirst ? 1 : 0, 1);
-  while (q.length > 2 && dist(q[q.length - 1], q[q.length - 2]) < reach && turn(q[q.length - 3], q[q.length - 2], q[q.length - 1]) > 0.8) q.splice(keepLast ? q.length - 2 : q.length - 1, 1);
+  while (q.length > 2 && dist(q[0], q[1]) < reach && turn(q[0], q[1], q[2]) > 0.8 && fromChord(q[keepFirst ? 1 : 0], q[keepFirst ? 0 : 1], q[2]) < 5) q.splice(keepFirst ? 1 : 0, 1);
+  while (q.length > 2 && dist(q[q.length - 1], q[q.length - 2]) < reach && turn(q[q.length - 3], q[q.length - 2], q[q.length - 1]) > 0.8 && fromChord(q[q.length - (keepLast ? 2 : 1)], q[q.length - (keepLast ? 1 : 2)], q[q.length - 3]) < 5) q.splice(keepLast ? q.length - 2 : q.length - 1, 1);
   return q;
 }
 // The drawn line is each point averaged with what is up to `window` px of line either side of it: corners and short zigzags turn into
@@ -235,12 +235,12 @@ export function addArrow(map: MlMap, id: string, color: string, long: number, wi
 }
 
 /** How far `p` is from the line through `pts`. */
-export const distTo = (p: Px, pts: Px[]): number =>
-  Math.min(...pts.map((a, i) => {
-    const b = pts[i + 1] ?? a, dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
-    const t = l2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0;
-    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
-  }));
+export function distTo(p: Px, pts: Px[]): number {
+  // A loop, not Math.min(...): zoomed in, a long drive has more points than one call takes.
+  let near = Infinity;
+  for (let i = 0; i < pts.length; i++) near = Math.min(near, fromChord(p, pts[i], pts[i + 1] ?? pts[i]));
+  return near;
+}
 
 export const toPx = (map: MlMap, coords: [number, number][]): Px[] => coords.map((c) => { const p = map.project(c); return [p.x, p.y]; });
 export const toLngLat = (map: MlMap, pts: Px[]): [number, number][] => pts.map((p) => { const q = map.unproject(p); return [q.lng, q.lat]; });
