@@ -5,8 +5,10 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -134,5 +136,44 @@ func TestDrivePostcard(t *testing.T) {
 	}
 	if c, _ := call("pc-ok", true); c != http.StatusNotFound {
 		t.Errorf("another account's drive: %d", c)
+	}
+
+	// A merged round trip is cut as one: start and end O, errands A to the west and B to the east, the middle leg passing O again.
+	// Each leg cut alone would draw the middle one straight through O.
+	back := func(l [][2]float64) [][2]float64 { r := slices.Clone(l); slices.Reverse(r); return r }
+	for i, l := range [][][2]float64{back(line[:31]), line, back(line[30:]), line[:4]} {
+		id := fmt.Sprintf("pc-leg%d", i)
+		st := start.Add(time.Duration(100+i) * time.Hour)
+		if err := df.For(u).Upsert(ctx, drives.Drive{ID: id, VehicleID: "pc-rv-secret", StartedAt: st, EndedAt: st.Add(30 * time.Minute), DistanceMi: 18,
+			StartLat: l[0][0], StartLon: l[0][1], EndLat: l[len(l)-1][0], EndLon: l[len(l)-1][1], RoutePolyline: drives.EncodeRoute(l), Source: "live"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	looked = nil
+	code, body = call("pc-leg0", false, "?legs=pc-leg0,pc-leg1,pc-leg2,pc-leg3&places=1")
+	var lp legsPostcard
+	if err := json.Unmarshal([]byte(body), &lp); err != nil || code != http.StatusOK {
+		t.Fatalf("legs: %d %v %s", code, err, body)
+	}
+	if len(lp.Route.Segments) == 0 || len(lp.Of) != len(lp.Route.Segments) || len(looked) != 0 {
+		t.Fatalf("legs: %+v, %d lookups", lp, len(looked))
+	}
+	for i, seg := range lp.Route.Segments {
+		if lp.Of[i] < 0 || lp.Of[i] > 2 { // the short errand (leg 3) is cut away, not an error
+			t.Errorf("segment %d is from leg %d", i, lp.Of[i])
+		}
+		for _, p := range maps.DecodePolyline6(seg) {
+			for _, private := range [][2]float64{line[30], line[0], line[59]} {
+				if d := tripshare.DistM(p[0], p[1], private[0], private[1]); d < tripshare.MinCutM-1 {
+					t.Fatalf("leg %d is drawn %.0f m from a place the truck stood", lp.Of[i], d)
+				}
+			}
+		}
+	}
+	if c, _ := call("pc-leg0", true, "?legs=pc-leg0,pc-leg1"); c != http.StatusNotFound {
+		t.Errorf("another account's legs: %d", c)
+	}
+	if c, _ := call("pc-leg0", false, "?legs=pc-leg1,pc-leg2"); c != http.StatusBadRequest {
+		t.Errorf("legs not starting with the drive asked for: %d", c)
 	}
 }

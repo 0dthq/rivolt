@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ApiError, backend, type Drive } from "../lib/api";
+import { backend, type Drive } from "../lib/api";
 import { inDemo } from "../lib/demo";
 import { buildDriveReceiptModel, driveReceiptFile, driveReceiptSays, legWays, type DrivePlaces } from "../lib/driveReceipt";
 import { usePreferences } from "../lib/preferences";
@@ -20,8 +20,7 @@ export function DriveReceiptSheet({ drive, onClose }: { drive: Drive; onClose: (
   // The optional map and names: the server's trimmed route, fetched when the sheet opens, and again with names once Places is on. A drive with
   // no usable route (no_route, too_short, outside the free window) or a failed fetch simply has neither switch. Kept with the drive it belongs
   // to: the sheet is reused as the page moves between drives.
-  // A merged round trip is mapped leg by leg, so the line covers the miles the receipt states. A leg with no route to share is left off; a leg
-  // that couldn't be loaded leaves the whole map off.
+  // A merged round trip maps all its legs, so the line covers the miles the receipt states; the server cuts them as one.
   const [loaded, setLoaded] = useState<{ id: string; segments: string[] | null; ways?: ("out" | "back")[]; asked: boolean; failed: boolean; places: DrivePlaces | null } | null>(null);
   const oneLeg = (drive.round_trip_legs ?? 1) <= 1;
   const legs = oneLeg ? undefined : drive.round_trip_leg_list;
@@ -36,19 +35,9 @@ export function DriveReceiptSheet({ drive, onClose }: { drive: Drive; onClose: (
         const places = askPlaces && p.start.label && p.end.label ? { start: p.start.label, end: p.end.label } : null;
         return { segments: p.route.segments, ways: undefined, places };
       }
+      const p = await backend.drivePostcardLegs(legs.map((l) => l.ID), ac.signal);
       const each = legWays(drive, legs);
-      const got = await Promise.all(
-        legs.map((l) =>
-          backend.drivePostcard(l.ID, false, ac.signal).then(
-            (p) => p.route.segments,
-            (e: unknown) => {
-              if (e instanceof ApiError && (e.status === 404 || e.status === 409)) return [];
-              throw e;
-            },
-          ),
-        ),
-      );
-      return { segments: got.flat(), ways: got.flatMap((segs, i) => segs.map(() => each[i])), places: null };
+      return { segments: p.route.segments, ways: each.length > 0 ? p.of.map((n) => each[n]) : undefined, places: null };
     };
     route()
       .then((r) => setLoaded({ id, segments: r.segments.length > 0 ? r.segments : null, ways: r.ways, asked: askPlaces, failed: false, places: r.places }))

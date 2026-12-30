@@ -21,10 +21,15 @@ export const driveReceiptFile = (startedAt: string): string => {
 /** The drive's ends as the server names them (town or county), asked for only with Places on. */
 export type DrivePlaces = { start: string; end: string };
 
-/** Which way each leg of a merged round trip goes: there up to the leg that ends farthest from the start, back after it. */
+/** Which way each leg of a merged round trip goes: there up to the leg that ends farthest from the start, back after it.
+ *  Empty when that can't be told: no recorded start, or the truck was back at the start partway through (two errands). */
 export function legWays(start: { StartLat: number; StartLon: number }, legs: { EndLat: number; EndLon: number }[]): ("out" | "back")[] {
+  if (!start.StartLat && !start.StartLon) return [];
   const k = Math.cos((start.StartLat * Math.PI) / 180);
-  const far = legs.map((l) => Math.hypot(l.EndLat - start.StartLat, (l.EndLon - start.StartLon) * k));
+  // Degrees of latitude from the start; 0 for a leg with no recorded end, so it is never the farthest.
+  const far = legs.map((l) => (l.EndLat || l.EndLon ? Math.hypot(l.EndLat - start.StartLat, (l.EndLon - start.StartLon) * k) : 0));
+  const home = legs.map((l, i) => !!(l.EndLat || l.EndLon) && far[i] < 0.005); // about 500 m
+  if (home.slice(0, -1).some(Boolean)) return [];
   const turn = far.indexOf(Math.max(...far));
   return legs.map((_, i) => (i <= turn ? "out" : "back"));
 }

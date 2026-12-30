@@ -1846,6 +1846,8 @@ export const backend = {
   // One drive with its route polyline and cost estimate. 404 for an unknown id or someone else's drive.
   drive: (id: string) => api.get<Drive>(`/api/drives/${encodeURIComponent(id)}`),
   drivePostcard: (id: string, places: boolean, signal?: AbortSignal) => api.get<DrivePostcard>(`/api/drives/${encodeURIComponent(id)}/postcard${places ? "?places=1" : ""}`, signal),
+  // A merged round trip's map: the legs cut together on the server, `of` naming the leg each segment is from.
+  drivePostcardLegs: (ids: string[], signal?: AbortSignal) => api.get<{ version: number; route: { segments: string[] }; of: number[] }>(`/api/drives/${encodeURIComponent(ids[0])}/postcard?legs=${ids.map(encodeURIComponent).join(",")}`, signal),
   // The user's own correction of whether a trailer was connected on a drive: true, false, or null to go back to what the truck reported.
   driveTrailer: (id: string, trailer: boolean | null) =>
     api.patch<{ trailer_override: boolean | null }>(`/api/drives/${encodeURIComponent(id)}/trailer`, { trailer }),
