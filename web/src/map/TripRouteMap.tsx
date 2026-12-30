@@ -31,7 +31,7 @@ import { RAMPS } from "./metrics";
 import { chargingStopCount, isChargingWaypoint } from "../plan/waypoints";
 import { cumulative, pointAtShare, shareOfPoint } from "../plan/elevation";
 import { tripTotalsText } from "../plan/tripTotals";
-import { measurePill, pillAwayFromLine, pillBox, pillSide, placeStopPill, setPills, type Box, type PillSpec, RESERVE_LAYER } from "./pills";
+import { lineRunsUpAndDown, measurePill, pillAwayFromLine, pillBox, pillSide, placeStopPill, setPills, type Box, type PillSpec, RESERVE_LAYER } from "./pills";
 import { watchDrawn } from "./drawn";
 import { localUnits, usePreferences } from "../lib/preferences";
 import { MAP_CAPTION_PX } from "../lib/mapCaption";
@@ -41,6 +41,7 @@ import { foldCredits, tripCard, tilesNotice } from "./controls";
 import { drawLegBadges, type BadgesHandle, type LegWeatherInfo } from "./legBadges";
 import { legWeatherTags } from "../plan/legWeather";
 import { chargePillText } from "./pillText";
+import { stopName } from "../plan/sendTrip";
 import { firstLonger, notReached } from "../plan/corrected";
 import { chargeRingLabel, chargeRingSvg } from "../plan/chargeRing";
 import { END_COLOR, START_COLOR } from "../plan/endpointColors";
@@ -931,16 +932,18 @@ export function TripRouteMap({
           if (size) { const b = pillBox(map.project(ll), side.anchor, side.offset, size); taken.push(b); placed.push(b); }
           specs.push({ id: `wp${i}`, text, lngLat: ll, ...side, dot: i === 0 ? START_COLOR : END_COLOR, priority: i === 0 ? 0 : 1 });
         }
-        // A stop's pill goes on its usual side, or the other side, above or below, wherever it clears what is taken; none fits: dropped.
+        // A stop's pill goes above its pin, centred on it, or below, or beside it (beside first where the line runs up and down), wherever it clears
+        // what is taken; none fits: dropped.
         for (let i = 1; i < last; i++) {
           const w = ws[i];
           const ll: [number, number] = [w.Longitude, w.Latitude];
           const min = Math.round(w.ChargeDurationSec / 60);
-          const text = w.ChargeDurationSec > 0 || w.NotReached ? chargePillText(min, w.ArrivalSoC, w.DepartureSoC, !!w.ChargeLonger, w.NotReached) : shortName(w.Name || "Stop");
+          const text = w.ChargeDurationSec > 0 || w.NotReached ? chargePillText(min, w.ArrivalSoC, w.DepartureSoC, !!w.ChargeLonger, w.NotReached) : shortName(stopName(route, w) || "Stop");
           const size = measurePill(text);
           const usual = pillSide(map, ll);
           const pin = map.project(ll);
-          const at = size ? placeStopPill(pin, size, usual, taken.filter((b) => b !== pinBoxes[i]), view) : usual; // its own pin is not in its way
+          const steep = !!size && lineRunsUpAndDown(track, [w.Latitude, w.Longitude], (p) => map.project([p[1], p[0]]), size.h);
+          const at = size ? placeStopPill(pin, size, usual, taken.filter((b) => b !== pinBoxes[i]), view, true, steep) : usual; // its own pin is not in its way
           if (!at) continue;
           if (size) { const b = pillBox(pin, at.anchor, at.offset, size); taken.push(b); placed.push(b); }
           specs.push({ id: `wp${i}`, text, lngLat: ll, ...at, priority: 2 });
@@ -1012,11 +1015,11 @@ export function TripRouteMap({
           window.setTimeout(() => {
             if (!alive || mapRef.current !== map) return;
             keepClearOfChips(map, callout, { lng: w.Longitude, lat: w.Latitude });
-            callout.setLngLat([w.Longitude, w.Latitude]).setHTML(waypointTooltip(w, i, ws.length, endWp)).addTo(map);
+            callout.setLngLat([w.Longitude, w.Latitude]).setHTML(waypointTooltip({ ...w, Name: stopName(route, w) }, i, ws.length, endWp)).addTo(map);
             exclusive(callout);
           }, 40);
         });
-        element.addEventListener("mouseenter", () => { if (!callout.isOpen()) tip.setLngLat([w.Longitude, w.Latitude]).setHTML(waypointTooltip(w, i, ws.length, endWp)).addTo(map); });
+        element.addEventListener("mouseenter", () => { if (!callout.isOpen()) tip.setLngLat([w.Longitude, w.Latitude]).setHTML(waypointTooltip({ ...w, Name: stopName(route, w) }, i, ws.length, endWp)).addTo(map); });
         element.addEventListener("mouseleave", () => tip.remove());
         wpMarkersRef.current.set(origIdx, { marker, color, size, wrap: element, bolt });
         // A stop picked before its marker existed (the map was still starting) or before the markers were drawn again: the marker comes up already selected.

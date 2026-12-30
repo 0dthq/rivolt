@@ -1333,6 +1333,10 @@ jobs:
     needs: changes
     if: "!startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.go == 'true'"
     runs-on: ubuntu-latest
+    env:
+      # No testcontainers cleanup container (Ryuk) on a runner that is thrown away after the job. Packages of one `go test`
+      # share it: one that attaches while it is exiting is not held, and it removes that package's Postgres mid-run.
+      TESTCONTAINERS_RYUK_DISABLED: "true"
     timeout-minutes: 20
     strategy:
       fail-fast: false

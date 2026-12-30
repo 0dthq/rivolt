@@ -40,3 +40,23 @@ test("Via rows: two dropped pins have different accessible button names", async 
   await expect(page.getByRole("button", { name: "remove stop 2: A place you chose" })).toBeVisible();
   await ctx.close();
 });
+
+// The plan keeps only coordinates for a stop the person added: the list and the map's callout name it from the trip's own places.
+test("an added stop is named by its place in the list and on the map, a dropped pin stays Your stop", async ({ page }) => {
+  const [a, charger, b] = DEMO_PLAN.Routes[0].Waypoints;
+  const via = (lat: number, lon: number) => ({ ...charger, Name: "", WaypointType: "waypoint", Source: "via", Latitude: lat, Longitude: lon, ChargeDurationSec: 0, MaxPowerKW: 0 });
+  const plan = { ...DEMO_PLAN, Routes: [{ ...DEMO_PLAN.Routes[0], Waypoints: [a, via(34.52, -117.3), via(35.1, -116.5), b] }] };
+  const inputs = { origin: pt("Los Angeles, CA", a.Latitude, a.Longitude), destination: pt("Las Vegas, NV", b.Latitude, b.Longitude), extra_stops: [pt("Victorville, CA", 34.52, -117.3), pt("A place you chose", 35.1, -116.5)], overnight_flags: [false, false] };
+  await stubApi(page);
+  await page.route("**/api/trips/saved", (r) => r.fulfill(j([{ id: "st-n", name: "Named stops", inputs, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }])));
+  await page.route("**/api/trips/plan", (r) => r.fulfill(j(plan)));
+  await page.goto("/trips/plan");
+  await page.getByRole("tab", { name: "Saved" }).click();
+  await page.getByRole("button", { name: /Named stops/ }).click();
+  await page.getByRole("button", { name: "Plan trip" }).click();
+  const list = page.locator("[data-plan-timeline]");
+  await expect(list.getByText("Victorville", { exact: true })).toBeVisible();
+  await expect(list.getByText("Your stop", { exact: true })).toHaveCount(3); // the badge on both, and the dropped pin's name
+  await page.locator(".maplibregl-marker").nth(1).click();
+  await expect(page.locator(".rivolt-live")).toContainText("Victorville");
+});
