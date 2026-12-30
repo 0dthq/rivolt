@@ -2,6 +2,7 @@ package triptomorrow
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -39,13 +40,13 @@ func TestNeed(t *testing.T) {
 		{"no target named takes the planner's 20", tripPlan, "", 75, true},
 		{"a charger arrival under the target adds nothing", tripPlan, "50", 93, true},
 		{"no charger: the destination, under target, adds the shortfall", `{"Routes":[{"Waypoints":[{"DepartureSoC":60},{"WaypointType":"destination","ArrivalSoC":15}]}]}`, "20", 68, true},
-		{"over a full battery", `{"Routes":[{"Waypoints":[{"DepartureSoC":95},{"WaypointType":"destination","ArrivalSoC":10}]}]}`, "20", 0, false},
+		{"over a full battery", `{"Routes":[{"Waypoints":[{"DepartureSoC":95},{"WaypointType":"destination","ArrivalSoC":10}]}]}`, "20", 108, true},
 		{"a plan that does not get there", `{"Routes":[{"Waypoints":[{"DepartureSoC":90},{"WaypointType":"destination","NotReached":true}]}]}`, "20", 0, false},
 		{"multi-day counts day one, its overnight stop adds nothing", `{"kind":"multiday","days":[{"plan":{"Routes":[{"Waypoints":[{"DepartureSoC":80},{"WaypointType":"destination","ArrivalSoC":12}]}]}},{"plan":{}}]}`, "20", 83, true},
 		{"an empty plan", `{}`, "20", 0, false},
 	}
 	for _, c := range cases {
-		got, ok := Need([]byte(c.plan), c.target)
+		got, _, ok := Need([]byte(c.plan), c.target)
 		if got != c.want || ok != c.ok {
 			t.Errorf("%s: %d %v, want %d %v", c.name, got, ok, c.want, c.ok)
 		}
@@ -116,6 +117,37 @@ func TestDecide(t *testing.T) {
 	}
 	for _, c := range cases {
 		got, ok := Decide(d, c.trucks, now)
+		if got != c.want || ok != c.ok {
+			t.Errorf("%s: %+v %v, want %+v %v", c.name, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+// The evening check against the plan's own starting charge: enough with 3 points or more to spare on the first leg, short
+// without (the night costs them). Over a full battery it says 100, unless the truck already holds what the plan started with.
+func TestAgainstThePlansStart(t *testing.T) {
+	now := mt(t, "2027-01-19T19:00")
+	leg := func(start, arrival int) []byte {
+		return fmt.Appendf(nil, `{"Routes":[{"Waypoints":[{"DepartureSoC":%d},{"WaypointType":"charger","ArrivalSoC":%d},{"WaypointType":"destination","ArrivalSoC":25}]}]}`, start, arrival)
+	}
+	cases := []struct {
+		name           string
+		start, arrival int
+		battery        float64
+		want           Alert
+		ok             bool
+	}{
+		{"the plan's start, 3 to spare", 80, 23, 80, Alert{}, false},
+		{"the plan's start, no spare", 80, 20, 80, Alert{BatteryPct: 80, NeedPct: 83}, true},
+		{"over a full battery: needs 100", 100, 20, 70, Alert{BatteryPct: 70, NeedPct: 100}, true},
+		{"over a full battery, truck at the plan's start", 98, 20, 98, Alert{}, false},
+	}
+	for _, c := range cases {
+		d, ok := Read([]byte(tripInputs), leg(c.start, c.arrival))
+		if !ok {
+			t.Fatalf("%s: not read", c.name)
+		}
+		got, ok := Decide(d, []Truck{{At: now, BatteryPct: c.battery, Lat: lat, Lon: lon, HasPos: true}}, now)
 		if got != c.want || ok != c.ok {
 			t.Errorf("%s: %+v %v, want %+v %v", c.name, got, ok, c.want, c.ok)
 		}

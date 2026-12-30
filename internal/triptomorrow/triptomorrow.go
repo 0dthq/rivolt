@@ -91,7 +91,8 @@ type Departing struct {
 	At       time.Time
 	Zone     *time.Location // the start's
 	Lat, Lon float64
-	NeedPct  int
+	NeedPct  int     // over 100: more than a full battery holds
+	StartPct float64 // the charge the plan leaves with
 }
 
 // Read takes a saved trip apart; false when it names no departure or the plan does not say what it needs.
@@ -108,11 +109,11 @@ func Read(rawInputs, rawPlan []byte) (Departing, bool) {
 	if !ok {
 		return Departing{}, false
 	}
-	need, ok := Need(rawPlan, in.TargetSoC)
+	need, start, ok := Need(rawPlan, in.TargetSoC)
 	if !ok {
 		return Departing{}, false
 	}
-	return Departing{At: at, Zone: zone, Lat: in.Origin.Lat, Lon: in.Origin.Lon, NeedPct: need}, true
+	return Departing{At: at, Zone: zone, Lat: in.Origin.Lat, Lon: in.Origin.Lon, NeedPct: need, StartPct: start}, true
 }
 
 // departure is the moment the person picked. departure_local is on the clock of departure_tz; departure_at is what older
@@ -139,9 +140,9 @@ func departure(in inputs, start *time.Location) (time.Time, bool) {
 
 // Need is the charge to leave with: the plan's starting charge, less what it has to spare over the arrival target at its
 // first charge stop (or the destination), plus the overnight loss. A multi-day plan counts its first day. A charge stop's
-// arrival below the target is the plan's own choice and adds nothing; a destination's does. False when the plan does not
-// get there, does not say, or needs more than a full battery.
-func Need(rawPlan []byte, target string) (int, bool) {
+// arrival below the target is the plan's own choice and adds nothing; a destination's does. It can be over 100 (Decide). start
+// is the charge the plan itself leaves with. False when the plan does not get there or does not say.
+func Need(rawPlan []byte, target string) (need int, start float64, ok bool) {
 	var saved struct {
 		plan
 		Kind string `json:"kind"`
@@ -150,26 +151,27 @@ func Need(rawPlan []byte, target string) (int, bool) {
 		} `json:"days"`
 	}
 	if json.Unmarshal(rawPlan, &saved) != nil {
-		return 0, false
+		return 0, 0, false
 	}
 	p, days := saved.plan, 1
 	if saved.Kind == "multiday" {
 		if len(saved.Days) == 0 {
-			return 0, false
+			return 0, 0, false
 		}
 		p, days = saved.Days[0].Plan, len(saved.Days)
 	}
 	if len(p.Routes) == 0 || len(p.Routes[0].Waypoints) < 2 {
-		return 0, false
+		return 0, 0, false
 	}
 	w := p.Routes[0].Waypoints
 	k := 1
 	for k < len(w)-1 && !strings.EqualFold(w[k].WaypointType, "charger") {
 		k++
 	}
-	start, stop := w[0].DepartureSoC, w[k]
+	stop := w[k]
+	start = w[0].DepartureSoC
 	if start <= 0 || stop.NotReached || stop.ArrivalSoC <= 0 {
-		return 0, false
+		return 0, 0, false
 	}
 	want, err := strconv.ParseFloat(strings.TrimSpace(target), 64)
 	if err != nil || want < 0 || want > 100 {
@@ -179,11 +181,11 @@ func Need(rawPlan []byte, target string) (int, bool) {
 	if spare < 0 && (k < len(w)-1 || days > 1) {
 		spare = 0
 	}
-	need := int(math.Ceil(start - spare + OvernightLossPct - 1e-9))
-	if need <= 0 || need > 100 {
-		return 0, false
+	need = int(math.Ceil(start - spare + OvernightLossPct - 1e-9))
+	if need <= 0 {
+		return 0, 0, false
 	}
-	return need, true
+	return need, start, true
 }
 
 // Due says whether now is in the sending hours of the evening before d leaves.
@@ -206,6 +208,11 @@ func Decide(d Departing, trucks []Truck, now time.Time) (Alert, bool) {
 	if len(at) == 0 && len(trucks) == 1 && !trucks[0].HasPos && now.Sub(trucks[0].At) <= Stale {
 		at = trucks
 	}
+	// Over a full battery the alert says 100; a truck that already holds what the plan started with can do no better.
+	needPct, enough := d.NeedPct, float64(d.NeedPct)
+	if needPct > 100 {
+		needPct, enough = 100, math.Min(d.StartPct, 100)
+	}
 	var best Truck
 	found := false
 	for _, t := range at {
@@ -213,9 +220,9 @@ func Decide(d Departing, trucks []Truck, now time.Time) (Alert, bool) {
 		if t.At.IsZero() || age > NoReading || t.BatteryPct <= 0 {
 			continue
 		}
-		need := float64(d.NeedPct)
-		if t.BatteryPct >= need ||
-			(age > Stale && t.BatteryPct >= need-StaleMarginPct) ||
+		need := float64(needPct)
+		if t.BatteryPct >= enough ||
+			(age > Stale && t.BatteryPct >= enough-StaleMarginPct) ||
 			(t.PluggedIn && (t.LimitPct <= 0 || t.LimitPct >= need)) {
 			return Alert{}, false
 		}
@@ -226,7 +233,7 @@ func Decide(d Departing, trucks []Truck, now time.Time) (Alert, bool) {
 	if !found {
 		return Alert{}, false
 	}
-	a := Alert{BatteryPct: int(math.Floor(best.BatteryPct + 1e-9)), NeedPct: d.NeedPct}
+	a := Alert{BatteryPct: int(math.Floor(best.BatteryPct + 1e-9)), NeedPct: needPct}
 	if best.PluggedIn {
 		a.LimitPct = int(math.Round(best.LimitPct))
 	}
