@@ -1,0 +1,1 @@
+- Drive maps now draw stretches with little GPS data along the road like the rest of the route, instead of in grey dashes, and say "Limited GPS data" when parts were filled in.

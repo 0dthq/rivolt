@@ -833,6 +833,8 @@ func New(d Deps) http.Handler {
 		// Release notes for the /changelog page. The admin and demo-only
 		// gates 404 it there, like every non-allowlisted /api path.
 		if d.Changelog != nil {
+			// No notes of a release later than the deployed one: by the image tag, not the main build's dev stamp.
+			d.Changelog.Running = RunningVersion(d.Version)
 			cl := handleChangelogJSON(d.Changelog)
 			r.With(clLimiter.Middleware).Get("/changelog", cl)
 			r.With(clLimiter.Middleware).Head("/changelog", cl)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cumulativeMiles, efficiencySeries, elevationSeries, gradientStops, percentileRange, rampColor, RAMPS, seriesFor, smooth, type Sample } from "./metrics";
+import { bridgeValues, cumulativeMiles, efficiencySeries, elevationSeries, gradientStops, percentileRange, rampColor, RAMPS, seriesFor, smooth, type Sample } from "./metrics";
 
 // A made-up straight drive near (10, 10): n samples about 0.1 mi apart, speed varying, battery falling, altitude rising.
 // The battery falls faster on the climbs (a wave), so efficiency varies along the drive; 80% down to about 70% over 120 samples.
@@ -125,5 +125,14 @@ describe("gradientStops", () => {
     const stops = gradientStops(cum, vals, lo, hi, RAMPS.dark.speed);
     const colours = stops.filter((_, i) => i % 2 === 1) as string[];
     expect(colours.every((c) => !/^#ff[0-6]/i.test(c))).toBe(true);
+  });
+});
+
+describe("bridgeValues", () => {
+  it("runs the value evenly by distance across the vertices of a filled hole, and leaves the rest alone", () => {
+    expect(bridgeValues([0, 10, 20, 50, 90], [5, 10, 0, 0, 50], [false, false, true, true, false])).toEqual([5, 10, 15, 30, 50]);
+  });
+  it("takes the one end that has a value", () => {
+    expect(bridgeValues([0, 1, 2], [NaN, 0, 8], [false, true, false])).toEqual([NaN, 8, 8]);
   });
 });

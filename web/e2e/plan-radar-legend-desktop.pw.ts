@@ -90,11 +90,11 @@ test("desktop 1280: a multi-day plan's flow map keeps the trip card at the ordin
   await page.getByRole("button", { name: /Two day/ }).click();
   await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await expect(page.locator("[data-day-card]").first()).toBeVisible();
-  const strip = page.locator("[data-radar-label]").first();
-  await expect(strip).toBeVisible();
-  const lifted = await page.locator("[data-trip-map]").first().evaluate((el) => getComputedStyle(el.querySelector(".maplibregl-ctrl-bottom-left")!).bottom);
-  await page.locator("[data-trip-map]").first().scrollIntoViewIfNeeded();
+  // Day 1's own map: another day's map can show its radar strip before this one is built, and then there is no corner to read.
+  const day1 = page.locator("[data-day-card]").first().locator("[data-trip-map]"); // by its card: before it is built, the first map on the page is day 2's
+  await expect(day1.locator("[data-radar-label]")).toBeVisible();
+  await expect(day1.locator(".maplibregl-ctrl-bottom-left")).toHaveCSS("bottom", "0px");
+  await day1.scrollIntoViewIfNeeded();
   await page.screenshot({ path: process.env.MD_SHOT || "/tmp/md.png" });
-  expect(lifted).toBe("0px");
   await ctx.close();
 });
