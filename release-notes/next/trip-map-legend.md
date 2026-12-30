@@ -1,0 +1,1 @@
+- A trip's map now keeps the whole route above its legend, also when the legend takes two lines.

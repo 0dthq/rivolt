@@ -141,7 +141,7 @@ struct WholeTripView: View {
             action("Share") { sharing = true }.accessibilityIdentifier("trip-share")
         }
         Button { dismiss() } label: {
-            Label("all activity", systemImage: "arrow.left").font(Theme.sans(ThemeTokens.typeValue, .regular, relativeTo: .body))
+            Label { Text("all activity") } icon: { AppIconView(.back, size: 18) }.font(Theme.sans(ThemeTokens.typeValue, .regular, relativeTo: .body))
                 .padding(.vertical, 13).contentShape(Rectangle())
         }
         .padding(.vertical, -13)

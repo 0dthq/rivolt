@@ -5,6 +5,7 @@ import { backend } from "../lib/api";
 import { Card } from "./ui";
 import { InstallOfferRow } from "./InstallOfferRow";
 import { formatMoney } from "../lib/ledger";
+import { Icon, doneIcon } from "../icons";
 
 const DISMISS_KEY = "rivolt.firstDay.dismissed";
 
@@ -80,7 +81,7 @@ function Step({ done, to, label, hint, cta, doneCta }: { done: boolean; to: stri
     <li data-first-day-step={done ? "done" : "todo"} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-md border border-neutral-800 px-3 py-2">
       <div className="min-w-[min(180px,100%)] flex-1">
         <div className="text-sm text-neutral-200">
-          {done && <span aria-hidden className="mr-1.5 text-emerald-400">✓</span>}
+          {done && <Icon svg={doneIcon} className="mr-1.5 text-emerald-400" />}
           {label}
         </div>
         {hint && <div className="text-xs text-neutral-400">{hint}</div>}

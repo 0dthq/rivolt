@@ -103,7 +103,7 @@ struct TruckView: View {
                         ForEach(vehicles) { v in Text(VehicleChoice.label(v)).tag(v.id) }
                     }
                 } label: {
-                    Image(systemName: "car.2").font(.body).foregroundStyle(Theme.textSecondary)
+                    AppIconView(.vehicleSwitch, size: 20).foregroundStyle(Theme.textSecondary)
                         .frame(width: 36, height: 36)
                 }
                 .accessibilityLabel("Switch vehicle")

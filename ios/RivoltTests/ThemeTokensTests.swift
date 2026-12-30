@@ -124,7 +124,6 @@ final class ThemeTokensTests: XCTestCase {
         XCTAssertEqual(ThemeTokens.gaugeSize, n("gauge.size"))
         XCTAssertEqual(ThemeTokens.tabBarMinHeight, n("tabBar.minHeight"))
         XCTAssertEqual(ThemeTokens.tabBarIcon, n("tabBar.icon"))
-        XCTAssertEqual(ThemeTokens.tabBarIconStroke, n("tabBar.iconStroke"))
         XCTAssertEqual(ThemeTokens.mapRouteWidth, n("map.routeWidth"))
         XCTAssertEqual(ThemeTokens.mapRouteOpacity, n("map.routeOpacity"))
         XCTAssertEqual(ThemeTokens.mapDot, n("map.dot"))
@@ -136,21 +135,6 @@ final class ThemeTokensTests: XCTestCase {
         XCTAssertEqual(ThemeTokens.logoFrameOpacity, n("logo.frameOpacity"))
         XCTAssertEqual(ThemeTokens.logoWordmarkGap, n("logo.wordmarkGap"))
         XCTAssertEqual(ThemeTokens.logoWordmarkTracking, n("logo.wordmarkTracking"))
-    }
-
-    func testTheTabBarIconsMatchTheJSON() throws {
-        struct Icons: Decodable {
-            struct I: Decodable { let stroke: Double; let paths: [String: [String]] }
-            let icons: I
-        }
-        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "tokens", withExtension: "json"))
-        let icons = try JSONDecoder().decode(Icons.self, from: Data(contentsOf: url)).icons
-        XCTAssertEqual(ThemeTokens.iconStroke, icons.stroke)
-        XCTAssertEqual(ThemeTokens.iconPaths, icons.paths)
-        // Every path draws something, whatever commands it uses.
-        for (name, paths) in icons.paths {
-            XCTAssertFalse(SVGPath.path(paths).boundingRect.isEmpty, "\(name) icon drew nothing")
-        }
     }
 
     func testTheBundledFontsRegisterAndResolve() {

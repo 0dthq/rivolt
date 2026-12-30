@@ -26,8 +26,7 @@ struct FullScreenMapScreen<Content: View>: View {
             map(recenter)
                 .overlay(alignment: .topTrailing) {
                     Button { recenter += 1 } label: {
-                        Image(systemName: "location.north.line")
-                            .font(.system(size: 17, weight: .medium))
+                        AppIconView(.recenter, size: 20, relativeTo: nil)
                             .foregroundStyle(Theme.textPrimary)
                             .frame(width: 44, height: 44)
                             .background(Theme.background.opacity(0.85), in: Circle())

@@ -208,7 +208,7 @@ struct DetentSheet<Peek: View, Header: View, Above: View, Content: View>: View {
             }
             if detent != .peek {
                 Button { move(.peek) } label: {
-                    Label("Map", systemImage: "map").themeText(.subline, color: Theme.textPrimary)
+                    Label { Text("Map") } icon: { AppIconView(.map, size: 18, relativeTo: .subheadline) }.themeText(.subline, color: Theme.textPrimary)
                         .padding(.horizontal, 12).frame(minHeight: 36)
                         .background(Theme.background, in: Capsule())
                         .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))

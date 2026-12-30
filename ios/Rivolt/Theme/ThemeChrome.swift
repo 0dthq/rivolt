@@ -89,11 +89,11 @@ struct ThemeTitleRow<Trailing: View>: View {
     }
 }
 
-/// One tab of the bottom bar: its icon (from the tokens), label and what to show.
+/// One tab of the bottom bar: its icon, label and what to show.
 struct ThemeTabItem: Identifiable, Equatable {
     let id: String
     let label: String
-    let icon: String
+    let icon: AppIcon
 }
 
 /// The bottom tab bar: the solid bar colour with a hairline above, an icon over a caption-size medium label, the accent
@@ -109,9 +109,7 @@ struct ThemeTabBar: View {
                 let active = item.id == selection
                 Button { selection = item.id } label: {
                     VStack(spacing: 2) {
-                        ThemeIcon(paths: ThemeTokens.iconPaths[item.icon] ?? [])
-                            .stroke(style: StrokeStyle(lineWidth: ThemeTokens.iconStroke * ThemeTokens.tabBarIcon / 24, lineCap: .round, lineJoin: .round))
-                            .frame(width: ThemeTokens.tabBarIcon, height: ThemeTokens.tabBarIcon)
+                        AppIconView(item.icon, size: ThemeTokens.tabBarIcon, relativeTo: nil, on: active)
                         Text(item.label).font(Theme.sans(ThemeTokens.typeCaption, .medium, relativeTo: .caption2))
                     }
                     .foregroundStyle(active ? Theme.accent : Theme.textTertiary)
@@ -149,13 +147,13 @@ struct ThemeStepper: View {
     var body: some View {
         HStack(spacing: 0) {
             if canStep {
-                Button(action: previous) { Image(systemName: "arrowtriangle.left.fill").font(.system(size: ThemeTokens.typeCaption)) }
+                Button(action: previous) { AppIconView(.previous, size: ThemeTokens.typeCaption * 1.4, relativeTo: nil) }
                     .accessibilityLabel("Previous \(noun)")
                     .frame(width: 40, height: 36)
             }
             titleView
             if canStep {
-                Button(action: next) { Image(systemName: "arrowtriangle.right.fill").font(.system(size: ThemeTokens.typeCaption)) }
+                Button(action: next) { AppIconView(.next, size: ThemeTokens.typeCaption * 1.4, relativeTo: nil) }
                     .disabled(!canGoForward)
                     .accessibilityLabel("Next \(noun)")
                     .frame(width: 40, height: 36)
@@ -192,7 +190,7 @@ struct ThemeModeSwitch: View {
     var body: some View {
         let toLight = scheme == .dark
         Button { appearance = toLight ? .light : .dark } label: {
-            Image(systemName: toLight ? "sun.max" : "moon").font(.body).foregroundStyle(Theme.textSecondary)
+            AppIconView(toLight ? .themeLight : .themeDark, size: 20).foregroundStyle(Theme.textSecondary)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

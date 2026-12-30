@@ -20,6 +20,7 @@ import { Card, PageHeader } from "../components/ui";
 import { useSelectedVehicle } from "../lib/selectedVehicle";
 import { otaStepFromState, otaStepLine, sleepHealthLines, sleepSummary, softwareInfo, tireWheels, type Wheel } from "../lib/truckHealth";
 import { formatAgo } from "../lib/nowState";
+import { Icon, externalLinkIcon } from "../icons";
 
 // Truck tab v1 (ux-report S4): pack capacity, sleep and idle-awake,
 // tires, software version. Fields the
@@ -255,7 +256,7 @@ function NotesLink({ vehicleID, which, has }: { vehicleID?: string; which: "curr
       data-ota-notes
       className="ml-2 whitespace-nowrap text-xs text-emerald-300 underline-offset-2 hover:underline"
     >
-      Release notes<span aria-hidden> ↗</span>
+      Release notes<Icon svg={externalLinkIcon} className="ml-1" />
     </a>
   );
 }

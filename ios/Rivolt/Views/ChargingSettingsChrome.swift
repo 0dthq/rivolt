@@ -52,7 +52,7 @@ struct WrappingMenuPicker<Value: Hashable, Choices: View>: View {
         } label: {
             HStack(spacing: 6) {
                 Text(chosen).themeText(.value, color: Theme.textPrimary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(Theme.textSecondary)
+                AppIconView(.pickerMenu, size: 13, relativeTo: .caption2).foregroundStyle(Theme.textSecondary)
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -118,10 +118,10 @@ struct SaveStatusView<Value: Equatable>: View {
                     Text("Saving…").themeText(.value, color: Theme.textSecondary)
                 }
             case .saved(let v):
-                Label(savedText(v), systemImage: "checkmark.circle").themeText(.value, color: Theme.textPrimary)
+                Label { Text(savedText(v)) } icon: { AppIconView(.done, size: 20) }.themeText(.value, color: Theme.textPrimary)
             case .failed(let e):
                 VStack(alignment: .leading, spacing: 8) {
-                    Label(e.message, systemImage: "exclamationmark.triangle").themeText(.value, color: Theme.estimate)
+                    Label { Text(e.message) } icon: { AppIconView(.warning, size: 20) }.themeText(.value, color: Theme.estimate)
                     if e == .unknown { Button("Reload", action: onReload).buttonStyle(ThemeSecondaryButtonStyle()) }
                 }
             }

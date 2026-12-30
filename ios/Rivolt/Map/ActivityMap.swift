@@ -227,7 +227,7 @@ struct ChargeBucketMark: View {
         case .fast:
             ZStack {
                 Circle().fill(ActivityMapRepresentable.color(.fast))
-                Image(systemName: "bolt.fill").font(.system(size: d * 0.6, weight: .bold)).foregroundStyle(Theme.chargePinInk)
+                AppIconView(.chargerPin, size: d * 0.75, relativeTo: nil, on: true).foregroundStyle(Theme.chargePinInk)
             }
             .frame(width: ActivityMapRepresentable.fastBadge, height: ActivityMapRepresentable.fastBadge)
         case .l2:
@@ -652,11 +652,9 @@ struct ActivityMapRepresentable: UIViewRepresentable {
                 UIColor(Theme.chargePinInk).setStroke()
                 path.lineWidth = ring
                 path.stroke()
-                let config = UIImage.SymbolConfiguration(pointSize: ThemeTokens.mapDot * 0.6, weight: .bold)
-                if let bolt = UIImage(systemName: "bolt.fill", withConfiguration: config)?
-                    .withTintColor(UIColor(Theme.chargePinInk), renderingMode: .alwaysOriginal) {
-                    bolt.draw(at: CGPoint(x: (side - bolt.size.width) / 2, y: (side - bolt.size.height) / 2))
-                }
+                let mark = ThemeTokens.mapDot * 0.75
+                AppIcon.chargerPin.uiImage(on: true, tint: UIColor(Theme.chargePinInk))?
+                    .draw(in: CGRect(x: (side - mark) / 2, y: (side - mark) / 2, width: mark, height: mark))
             }
         }
     }

@@ -181,7 +181,7 @@ test("add an overnight from the route bar: the hint, the row, then a 2-day plan"
   const bar = page.locator("[data-plan-bar]");
   // Visible without opening More options, with the one-line hint.
   await expect(bar.getByText(/Going further than a day\?/)).toBeVisible();
-  await bar.getByRole("button", { name: "+ Add an overnight" }).click();
+  await bar.getByRole("button", { name: "Add an overnight" }).click();
   await bar.getByPlaceholder("Search city or place…").fill("Omaha");
   await page.getByRole("button", { name: /Omaha/ }).click();
   await expect(bar.locator("[data-overnight-stop]")).toHaveCount(1);

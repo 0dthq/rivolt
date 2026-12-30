@@ -572,7 +572,7 @@ struct MoneyReceiptLine {
 
     let value: Value
     let label: Label
-    /// "Set your rate for Electrify America →" (to the network rates in Settings) or "Add price →" and its kin (to the charge).
+    /// "Set your rate for Electrify America" (to the network rates in Settings) or "Add price" and its kin (to the charge); the view draws the arrow.
     let rateAction: String?
     let action: (label: String, to: MoneyLink)?
     let notes: [String]
@@ -617,13 +617,13 @@ struct MoneyReceiptLine {
         let needsRate = r.needsRate == true || rateSession != nil
         let rateName = [r.network, rateSession?.network].compactMap { $0 }.first { !$0.isEmpty }
         let observed = r.costSource == "observed_estimate" || r.sessions.contains { $0.costSource == "observed_estimate" }
-        rateAction = needsRate ? "Set your rate\(rateName.map { " for \($0)" } ?? "") →" : observed ? "Set your rate →" : nil
+        rateAction = needsRate ? "Set your rate\(rateName.map { " for \($0)" } ?? "")" : observed ? "Set your rate" : nil
         let parent = r.sessions.first?.chargeId ?? String(r.receiptId.trimmingPrefix("rcpt_"))
         let target = addPrice
             ? r.sessions.first { $0.cost == nil || $0.costSource == "unknown" || $0.costSource == "home_rate_misapplied" }
             : r.sessions.first { $0.costSource == "home_rate" && $0.flags.contains("home_rate_away") }
         let fixID = target?.chargeId ?? (confirm ? r.sessions.first { L.isOpenNetworkState($0.networkState) }?.chargeId : nil) ?? parent
-        let word: String? = needsRate ? nil : addPrice ? "Add price →" : g == .suspect ? "Fix price →" : confirm ? "Confirm →" : nil
+        let word: String? = needsRate ? nil : addPrice ? "Add price" : g == .suspect ? "Fix price" : confirm ? "Confirm" : nil
         let fixStart = r.sessions.first { $0.chargeId == fixID }?.startedAt ?? r.startedAt
         action = word.map { ($0, .charge(ChargeRef(id: fixID, startedAt: fixStart))) }
 

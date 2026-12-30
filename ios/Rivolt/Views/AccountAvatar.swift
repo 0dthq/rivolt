@@ -39,7 +39,7 @@ struct AccountAvatar: View {
             if let initial = AccountMark.initial(name) {
                 Text(initial).font(Theme.sans(size * 0.44, .semibold)).foregroundStyle(Theme.textPrimary)
             } else {
-                Image(systemName: "person.fill").font(.system(size: size * 0.46)).foregroundStyle(Theme.textSecondary)
+                AppIconView(.account, size: size * 0.55, relativeTo: nil).foregroundStyle(Theme.textSecondary)
             }
         }
         .frame(width: size, height: size)

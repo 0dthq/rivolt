@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const loadMapLibre = vi.fn();
+import { setDistanceUnit } from "../lib/preferences";
 vi.mock("./loader", () => ({ loadMapLibre: () => loadMapLibre() }));
 const webgl = vi.fn();
 vi.mock("./webgl", () => ({ webglAvailable: () => webgl() }));
@@ -49,7 +50,8 @@ class FakeMap {
   off() { return this; }
   triggerRepaint = vi.fn();
   queryRenderedFeatures() { return []; }
-  addControl() { return this; }
+  getContainer() { return document.createElement("div"); }
+  addControl(c?: { onAdd?: (map: unknown) => void }) { try { c?.onAdd?.(this); } catch { /* a control that needs more of a map than this one has */ } return this; }
   addSource(id: string, spec: { data: unknown }) {
     const src = { data: spec.data, setData: (d: unknown) => { src.data = d; } };
     this.sources.set(id, src);
@@ -128,6 +130,24 @@ describe("overview and charge maps", () => {
     expect(FakeMap.last!.fitBounds).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ maxZoom: 11, padding: expect.objectContaining({ top: 48, left: 48, right: 48 }) }));
     FakeMap.last!.fireLayer("click", "rivolt-charges-dots", { features: [{ properties: { id: "c2" } }] });
     expect(onSelect).toHaveBeenCalledWith("c2");
+  });
+
+  it("a trip: the route is fitted above a legend that has wrapped to two lines", async () => {
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(60);
+    render(<DrivesOverviewMap drives={drives} legend={[{ color: "#60a5fa", label: "Way back" }]} />);
+    await waitFor(() => expect(FakeMap.last?.fitBounds).toHaveBeenCalled());
+    const options = FakeMap.last!.fitBounds.mock.calls[0][1] as { padding: { bottom: number } };
+    expect(options.padding.bottom).toBeGreaterThanOrEqual(96);
+    height.mockRestore();
+  });
+
+  it("drives: the tip says the distance in the reader's unit", async () => {
+    setDistanceUnit("km");
+    render(<DrivesOverviewMap drives={drives} />);
+    await waitFor(() => expect(FakeMap.last?.layers.has("rivolt-drives-hit")).toBe(true));
+    FakeMap.last!.fireLayer("mousemove", "rivolt-drives-hit", { features: [{ properties: { id: "d1" } }], lngLat: [10, 10] });
+    expect(FakePopup.all.at(-1)!.html).toContain("48.3 km");
+    setDistanceUnit("mi");
   });
 
   it("drives: a line per drive and start and end dots, a click selects the drive", async () => {

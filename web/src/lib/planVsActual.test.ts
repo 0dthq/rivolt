@@ -166,5 +166,6 @@ describe("v1.1", () => {
   it("shows the leg miles in the driven line", () => {
     const c = { ...cmp([]), leg: { started_at: "2026-10-11T10:00:00Z", arrived_at: "2026-10-11T20:00:00Z", miles: 612 } };
     expect(drivenText(c)).toMatch(/Driven .*11.* · 612 mi/);
+    expect(drivenText(c, null, "km")).toMatch(/Driven .*11.* · 985 km/);
   });
 });
