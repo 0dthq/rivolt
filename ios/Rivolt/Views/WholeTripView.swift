@@ -120,8 +120,8 @@ struct WholeTripView: View {
                     Spacer(minLength: 8)
                     actions
                 }
-                VStack(alignment: .leading, spacing: 2 * Theme.unit) {
-                    heading.lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 0) {
+                    heading.lineLimit(3).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     HStack(spacing: 16) { actions }.frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }

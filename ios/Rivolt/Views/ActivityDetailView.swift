@@ -124,8 +124,8 @@ struct ActivityDetailView: View {
                         Spacer(minLength: 8)
                         headerActions
                     }
-                    VStack(alignment: .leading, spacing: 2 * Theme.unit) {
-                        headerTitle.frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 0) {
+                        headerTitle.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         HStack { headerActions }.frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 }
