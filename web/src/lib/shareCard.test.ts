@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as config from "./config";
 import type { MilestoneItem } from "./api";
 import type { LedgerMonth } from "./ledger";
-import { buildMilestoneShareModel, buildMonthShareModel, paintShareCard, shareFileName, shareFooter, SHARE_FOOTER } from "./shareCard";
+import { buildMilestoneShareModel, buildMonthShareModel, shareFileName, shareFooter, SHARE_FOOTER } from "./shareCard";
 
 const month = {
   period: "2026-10",
