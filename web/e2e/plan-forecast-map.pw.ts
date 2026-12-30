@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The planner map's forecast radar (design key plan_forecast_map). Pro with the key on: the Radar button draws NOAA RRFS for an hour of the trip, with
 // a scrubber (one step an hour, leave to arrive), the truck at that hour, and one plain line where the forecast does not reach. Free (402), key off,
@@ -115,7 +116,7 @@ test("@webkit past the forecast's horizon: no layer, one plain line, the slider 
   // The scrubber has settled and the old hour's last tiles are in: the count stands still.
   let before = -1;
   await expect.poll(() => { const n = seen.tiles.length, same = n === before; before = n; return same; }, { intervals: [1500] }).toBe(true);
-  await page.waitForTimeout(800);
+  await quiet(page, { stillFor: 800 });
   expect(seen.tiles.length).toBe(before);
   expect(seen.tiles.every((t) => t.includes("/2026120112/0/"))).toBe(true); // nothing was ever asked for hour 3 or 4
   await setStep(page, 1);
@@ -126,7 +127,7 @@ test("a theme flip replaces the map style: the forecast layer comes back", async
   const seen = await open(page);
   await expect(radarButton(page)).toHaveAttribute("aria-pressed", "true");
   await expect.poll(() => seen.tiles.length).toBeGreaterThan(0);
-  await page.waitForTimeout(800);
+  await quiet(page, { stillFor: 800 });
   const before = seen.tiles.length;
   await page.evaluate(() => {
     const r = document.documentElement;
@@ -160,7 +161,7 @@ test("@webkit a trip outside the forecast's grid: no layer, one plain line", asy
   await expect(radarButton(page)).toHaveAttribute("aria-pressed", "true"); // the Trip planner settings start it on
   await expect(page.locator("[data-forecast-line]")).toHaveText("The forecast covers the contiguous US.");
   await expect(slider(page)).toBeVisible();
-  await page.waitForTimeout(800);
+  await quiet(page, { stillFor: 800 });
   expect(seen.tiles).toEqual([]);
 });
 
@@ -205,7 +206,7 @@ for (const [name, view] of [["phone-393", { width: 393, height: 852 }], ["deskto
       await open(page);
       await expect(radarButton(page)).toHaveAttribute("aria-pressed", "true"); // the Trip planner settings start it on
       await expect(slider(page)).toBeVisible();
-      await page.waitForTimeout(1200);
+      await quiet(page, { stillFor: 1200 });
       fs.mkdirSync(SHOTS!, { recursive: true });
       await shot(page, `${SHOTS}/forecast-${name}-${scheme}.png`);
       await setStep(page, 4);
@@ -290,7 +291,7 @@ for (const c of [
       });
       const off = async (want: number[]) => Math.max(...(await place()).map((g, i) => Math.abs(g - want[i])));
       await expect(page.locator("[data-map-chips]")).toContainText("No chargers in this area"); // the panel's last line: the route is framed again under it
-      await page.waitForTimeout(400);
+      await quiet(page, { stillFor: 400 });
       if (c.route) await expect.poll(() => off(c.route)).toBeLessThan(3);
       const before = await place();
       // The radar switched off takes the row away and moves the map up by it; the route stays as it is in the map, and again when it comes back.
@@ -300,7 +301,7 @@ for (const c of [
         await chip.click();
         await expect(chip).toHaveAttribute("aria-pressed", String(on));
         await expect.poll(row).toBeCloseTo(on ? 29 : 1, 0); // with the area's border
-        await page.waitForTimeout(400);
+        await quiet(page, { stillFor: 400 });
         expect(await off(before)).toBeLessThan(1);
       }
     }, true);
@@ -365,7 +366,7 @@ for (const keys of [["plan_v2"]]) {
     });
     await open(page, { keys, ai: true, noTruck: true, chargersWait: true });
     await expect(page.locator("[data-map-drawn]:not([data-map-drawn='0'])")).toHaveCount(1);
-    await page.waitForTimeout(1500);
+    await quiet(page, { held: /corridor-layers/, stillFor: 1500 });
     const sizes = await page.evaluate(() => (window as unknown as { sizes: string[] }).sizes);
     const widths = sizes.map((z) => Number(z.split(" ")[0]));
     // Without the card's room it was 64 px and more, every time. With it 3 of 20 runs still changed by 10 to 14 px (perhaps the sheet still sliding).
@@ -392,10 +393,10 @@ test("@webkit phone: Edit opened and closed leaves the route its size on the map
     const edit = page.locator("[data-plan-edit]");
     await page.evaluate(() => window.scrollTo(0, 0));
     await edit.click();
-    await page.waitForTimeout(600); // the sheet lowers, and the map would follow it
+    await quiet(page, { stillFor: 600 }); // the sheet lowers, and the map would follow it
     await page.evaluate(() => window.scrollTo(0, 0));
     await edit.click();
-    await page.waitForTimeout(600);
+    await quiet(page, { stillFor: 600 });
     await expect.poll(() => framed(page)).toBe(before);
   });
 });
@@ -406,7 +407,7 @@ test("@webkit phone: a sheet still moving when the map would follow it leaves th
     const half = async () => {
       await handle.press("ArrowUp");
       await expect(page.locator('[data-plan-sheet][data-snap="half"]')).toHaveCount(1);
-      await page.waitForTimeout(2000);
+      await quiet(page, { stillFor: 1000 });
       return framed(page);
     };
     const low = await framedAtRest(page);
@@ -428,14 +429,14 @@ for (const keys of [[], ["plan_v2"]]) for (const edit of [false, true]) {
       const top = () => page.evaluate(() => window.scrollTo(0, 0));
       await top();
       if (edit) await page.locator("[data-plan-edit]").click();
-      await page.waitForTimeout(600);
+      await quiet(page, { stillFor: 600 });
       await page.setViewportSize({ width: 734, height: 343 });
-      await page.waitForTimeout(600);
+      await quiet(page, { stillFor: 600 });
       await page.setViewportSize(view);
-      await page.waitForTimeout(600);
+      await quiet(page, { stillFor: 600 });
       await top();
       if (edit) await page.locator("[data-plan-edit]").click();
-      await page.waitForTimeout(600);
+      await quiet(page, { stillFor: 600 });
       await expect.poll(() => framed(page)).toBe(before);
       await expect(page.locator("[data-map-tight]")).toHaveCount(0);
     });
@@ -452,9 +453,9 @@ test("@webkit phone: Edit tapped right after the sheet was lowered, then closed,
       await new Promise((r) => setTimeout(r, 100)); // the map has not followed the sheet yet
       document.querySelector<HTMLElement>("[data-plan-edit]")!.click();
     });
-    await page.waitForTimeout(600);
+    await quiet(page, { stillFor: 600 });
     await page.locator("[data-plan-edit]").click();
-    await page.waitForTimeout(600);
+    await quiet(page, { stillFor: 600 });
     await expect.poll(() => framed(page)).toBe(before);
   });
 });
@@ -465,7 +466,7 @@ for (const keys of [[], ["plan_forecast_map"], ["plan_v2"]]) {
     const page = await ctx.newPage();
     await open(page, { keys, radarOff: true });
     await expect(radarButton(page)).toHaveAttribute("aria-pressed", "false");
-    await page.waitForTimeout(3200); // the page has scrolled to the map and stopped aiming for it
+    await quiet(page, { stillFor: 1000 }); // the page has scrolled to the map and stopped aiming for it
     // How far the sheet's top is below the credits button and the trip card, and the route's size.
     const look = () => page.evaluate(() => {
       const sheet = document.querySelector("[data-plan-sheet]")!.getBoundingClientRect().top;
@@ -500,10 +501,10 @@ test("@webkit phone: the sheet raised while Edit is open, then Done, leaves the 
     await expect(page.locator('[data-plan-sheet][data-snap="min"]')).toHaveCount(1);
     await page.locator("[data-plan-sheet] button").first().press("ArrowUp");
     await expect(page.locator('[data-plan-sheet][data-snap="peek"]')).toHaveCount(1);
-    await page.waitForTimeout(600);
+    await quiet(page, { stillFor: 600 });
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.locator("[data-plan-edit]").click();
-    await page.waitForTimeout(600);
+    await quiet(page, { stillFor: 600 });
     await page.evaluate((y) => window.scrollTo(0, y), rest);
     await expect.poll(() => framed(page)).toBe(before);
     expect(await aboveSheet(page)).toBeGreaterThanOrEqual(0);
@@ -514,7 +515,7 @@ for (const keys of [[], ["plan_v2"]]) {
   test(`@webkit phone: a plan made in landscape, turned to portrait, has its card and credits above the sheet · ${keys[0] ?? "no key"}`, async ({ browser }) => {
     await tapPhone(browser, { width: 734, height: 343 }, keys, async (page) => {
       await page.setViewportSize({ width: 393, height: 659 });
-      await page.waitForTimeout(1000);
+      await quiet(page, { stillFor: 1000 });
       expect(await aboveSheet(page)).toBeGreaterThanOrEqual(0);
     });
   });
@@ -536,15 +537,15 @@ test("@webkit phone: a turned phone rests on the map again, also when turned bac
     const y = () => page.evaluate(() => Math.round(scrollY));
     const rest = await y();
     await page.setViewportSize(flat);
-    await page.waitForTimeout(50);
+    await page.waitForTimeout(50); // the pace of the turn itself: back before the page has rested
     await page.setViewportSize(up);
-    await page.waitForTimeout(800);
+    await quiet(page, { stillFor: 800 });
     expect(await y()).toBe(rest);
     await page.evaluate(() => window.scrollTo(0, 300));
-    await page.waitForTimeout(300);
+    await quiet(page, { stillFor: 300 });
     const moved = await countMoves(page);
     await page.setViewportSize({ width: 375, height: 852 });
-    await page.waitForTimeout(800);
+    await quiet(page, { stillFor: 800 });
     expect(await moved()).toBe(0);
   });
 });
@@ -555,9 +556,9 @@ test("@webkit phone: a phone turned while Edit is open stays at the form, and re
     const y = () => page.evaluate(() => Math.round(scrollY));
     const rest = await y();
     const edit = page.locator("[data-plan-edit]");
-    const turn = async (view: { width: number; height: number }) => { await page.setViewportSize(view); await page.waitForTimeout(700); };
+    const turn = async (view: { width: number; height: number }) => { await page.setViewportSize(view); await quiet(page, { stillFor: 700 }); };
     await edit.click(); // from the resting place: the form opens without a scroll
-    await page.waitForTimeout(600);
+    await quiet(page, { stillFor: 600 });
     const open = await y();
     await turn(flat);
     expect(await y()).toBeLessThanOrEqual(open + 60);
@@ -565,15 +566,15 @@ test("@webkit phone: a phone turned while Edit is open stays at the form, and re
     expect(await y()).toBeLessThanOrEqual(open + 60);
     // Scrolled down to the map with the form open: the page is not moved there either.
     await page.locator("[data-plan-area='map']").evaluate((e) => window.scrollTo(0, Math.round(e.getBoundingClientRect().top + scrollY - document.querySelector("header.sticky")!.getBoundingClientRect().height - 8)));
-    await page.waitForTimeout(300);
+    await quiet(page, { stillFor: 300 });
     const moved = await countMoves(page);
     await turn({ width: 375, height: 659 });
     await turn(up);
     expect(await moved()).toBe(0);
     await page.evaluate((top) => document.documentElement.scrollTo(0, top), rest);
-    await page.waitForTimeout(100);
+    await quiet(page, { stillFor: 100 });
     await edit.click(); // closed at the resting place, again without a scroll
-    await page.waitForTimeout(600);
+    await quiet(page, { stillFor: 600 });
     await turn(flat);
     await turn(up);
     expect(await y()).toBe(rest);
