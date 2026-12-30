@@ -66,7 +66,8 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   workers: Number(process.env.E2E_WORKERS) || (process.env.CI ? 4 : undefined),
   reporter: process.env.CI
-    ? [["list"], ["html", { open: "never", outputFolder: "playwright-report" }], ["json", { outputFile: "e2e-results/results.json" }]]
+    ? [["list"], ["html", { open: "never", outputFolder: "playwright-report" }], ["json", { outputFile: "e2e-results/results.json" }],
+        ["playwright-ctrf-json-reporter", { outputDir: "e2e-results", outputFile: "ctrf.json" }]]
     : [["list"]],
   outputDir: "./e2e/__results__",
   use: {
