@@ -1981,7 +1981,7 @@ export function UseAsHome({ lat, lon }: { lat: number; lon: number }) {
       {save.isSuccess ? (
         <p role="status" className="text-xs text-emerald-300">
           Home set to where the truck was for this charge. You can restore the previous home in{" "}
-          <Link to={appPath("/settings")} className="underline">Settings</Link>.
+          <Link to={appPath("/settings#home")} className="underline">Settings</Link>.
         </p>
       ) : confirm ? (
         <div role="group" aria-label="Use as home" className="rounded-md border border-neutral-700 p-3">

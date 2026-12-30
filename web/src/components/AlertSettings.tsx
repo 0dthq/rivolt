@@ -97,7 +97,7 @@ export function PlugReminderFields({
         </label>
       </div>
       {!hasHome && (
-        <p className="text-xs text-amber-300/90">Set your home place in Settings → Places first; the reminder only fires there.</p>
+        <p className="text-xs text-amber-300/90">Set your home place in Settings → Vehicle first; the reminder only fires there.</p>
       )}
       {problem && (
         <p role="alert" className="text-xs text-rose-400">
