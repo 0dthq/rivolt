@@ -10,16 +10,6 @@
     "cause": "cause not known yet"
   },
   {
-    "file": "journey-plan-signed-out.pw.ts",
-    "title": "phone dark: signed out, from the landing page to a sample trip, every button, back included (key on)",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "journey-plan-signed-out.pw.ts",
-    "title": "phone light: signed out, from the landing page to a sample trip, every button, back included (key on)",
-    "cause": "cause not known yet"
-  },
-  {
     "file": "journey-plan-with-truck.pw.ts",
     "title": "phone dark: with the sample truck, from Now to a planned trip, every button, back included (key on)",
     "cause": "cause not known yet"
