@@ -25,7 +25,8 @@ const CHARGED_PCT = 1;
 
 // The series for the card. A saved answer for the same truck is drawn at once on return and the new one replaces it (a slow or failed
 // read keeps it), unless the truck has moved or charged since it was read. series is null with no line to draw.
-// pending: nothing saved and no answer yet (for SERIES_WAIT_MS at most: a read that hangs leaves no empty frame), so the graph holds its place (the card must not fall back to its other layout meanwhile).
+// pending: nothing saved and no answer yet, so the graph holds its place (the card must not fall back to its other layout meanwhile). No
+// time limit on it: a place given up while the month shows and taken back with the answer moves the page twice.
 // waiting is true from the enable until an answer asked for after it, a failure, or SERIES_WAIT_MS: the chip shows no time meanwhile, so
 // it never changes by hours as the answer arrives. fresh: the series shown is such an answer.
 export function useParkedSeries(vehicleID: string, enabled: boolean, odometerKm = 0, soc = 0): { series: ParkedSeries | null; pending: boolean; waiting: boolean; fresh: boolean } {
@@ -58,19 +59,21 @@ export function useParkedSeries(vehicleID: string, enabled: boolean, odometerKm 
   const saved = q.data && (fresh || !(moved || charged)) ? q.data.series : null;
   return {
     series: enabled && parkedDrawable(saved) ? saved : null,
-    pending: enabled && !saved && !answered && lateFor !== gate.at,
+    pending: enabled && !saved && !answered,
     waiting: enabled && !answered && lateFor !== gate.at,
     fresh,
   };
 }
 
-// The graph's place while its first answer is on the way: the header, the plot and (on a phone) the three tiles, at their own heights.
-export function ParkedGraphPlaceholder() {
+// The graph's place while its first answer is on the way: the header, the plot, (on a phone) the three tiles and the projection line, at their own heights.
+export function ParkedGraphPlaceholder({ old = false }: { old?: boolean }) {
   return (
-    <div data-testid="now-parked-pending" className="flex min-w-0 flex-col">
+    <div data-testid="now-parked-pending" className="flex min-w-0 flex-col min-[900px]:h-full">
       <GraphHead title="Battery while parked" change={null} />
       <div className="h-[9.5rem] min-[900px]:h-auto min-[900px]:min-h-[18rem] min-[900px]:flex-1" />
-      <div className="mt-3 h-[4.5rem] min-[900px]:hidden" />
+      <div className={`mt-3 min-[900px]:hidden ${old ? "h-14" : "h-[6.75rem]"}`} />
+      {/* An old reading draws no projection line. */}
+      {!old && <div className="mt-3 hidden h-5 min-[900px]:block" />}
     </div>
   );
 }
