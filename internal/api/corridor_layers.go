@@ -50,9 +50,9 @@ type layerPOI struct {
 }
 
 // stationNetwork matches a station to a known network the way the planner's cost and preference code does: its name and the
-// archive's network field together. ok is false for a station of no known network.
+// archive's network field together, that field's codes (RIVIAN_ADVENTURE, SHELL_RECHARGE) read as dcfcrates.StationQuery does. ok is false for a station of no known network.
 func stationNetwork(p chargers.POI) (dcfcrates.Network, bool) {
-	n := dcfcrates.MatchNetwork(p.Name + " " + p.EVNetwork)
+	n := dcfcrates.MatchNetwork(dcfcrates.StationQuery(p.EVNetwork, p.Name))
 	return n, n.Slug != dcfcrates.UnmatchedNetwork.Slug
 }
 
