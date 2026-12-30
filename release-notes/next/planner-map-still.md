@@ -1,1 +1,1 @@
-- A press on a stop made just as the planner map settles is no longer lost.
+- A press on a stop is no longer lost when the planner map moves to make room above it.
