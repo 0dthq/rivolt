@@ -1150,3 +1150,6 @@ func roundPtr(p *float64, dp int) *float64 {
 	r := math.Round(*p*f) / f
 	return &r
 }
+
+// FormatCost is a session's cost as a notification shows it: always with cents.
+func FormatCost(v float64, cur string) string { return rate(v, cur) }
