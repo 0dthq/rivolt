@@ -26,7 +26,6 @@ affiliated with, endorsed by or sponsored by Rivian.
 - **Lease miles:** enter your allowance and term and see projected miles
   at lease return and the overage cost.
 - **Efficiency** (mi/kWh) broken down by temperature, speed and drive mode.
-- **Software update alerts** by push notification, with release notes.
 - **Coming from ElectraFi?** Import your history from its CSV export; see
   [how](https://rivolt.dev/moving-from-electrafi).
 - **Yours to keep:** export your data as a zip of CSVs (charges with cost source, drives,
@@ -452,7 +451,7 @@ What it does today:
 - **Widgets** — charge, range and charging status on the Home Screen and the Lock
   Screen, part of Pro. A widget
   that can't refresh says how old its numbers are instead of looking current.
-- **Notifications** — charging complete, software updates and anomalies, plus the
+- **Notifications** — a finished charge and its cost, plus the
   plug-in reminder and milestones if you turn them on in the app.
   Apple's push service sees only your phone's push address and a generic 'Rivolt update'; the words are fetched from Rivolt when it arrives.
 
@@ -497,9 +496,7 @@ A five-tab layout for the per-user controls:
 Web Push (VAPID), per-device subscribe. Enable once on each
 device you want pinged, pick which events you care about, and
 Rivolt delivers an OS-level notification on the next matching
-event. Currently wired: **charging session completes** (with the
-final SoC + kWh added in the body). Plug-in reminders and
-anomaly alerts have the plumbing — event sources land next.
+event, such as a finished charge and what it cost, or the plug-in reminder.
 
 - **Left open (opt-in, off by default).** A push to web push and the iPhone app when a door, the frunk,
   the liftgate, the tailgate or the tonneau has been open for 15 minutes

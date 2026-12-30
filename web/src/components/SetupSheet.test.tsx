@@ -3,6 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SetupGate, SetupSheet } from "./SetupSheet";
 import { stubFetchRoutes } from "../test/fetchRoutes";
+import { subscribeThisDevice } from "../lib/push";
+
+vi.mock("../lib/push", async (orig) => ({ ...(await orig<typeof import("../lib/push")>()), pushSupported: () => true, subscribeThisDevice: vi.fn(async () => "on" as const) }));
 
 // Synthetic: the public sample point, never a real home.
 const HOME_UNSET = { set: false, latitude: 0, longitude: 0 };
@@ -148,6 +151,14 @@ describe("SetupSheet", () => {
     renderSheet();
     await waitFor(() => expect(screen.getByText(/Home is set/)).toBeInTheDocument());
   }
+
+  it("Turn on notifications asks for charging-finished only", async () => {
+    await toPriceStep({ home_price_per_kwh: 0, home_currency: "USD", home_price_source: "" }, PLACE, { body: STATE });
+    fireEvent.click(await screen.findByRole("button", { name: /^(Next|Not now)/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Turn on notifications" }));
+    await waitFor(() => expect(subscribeThisDevice).toHaveBeenCalled());
+    expect(vi.mocked(subscribeThisDevice).mock.calls[0][0]).toEqual({ on_charging_done: true, on_plug_in_reminder: false, on_anomaly: false, on_software_update: false, on_milestones: false });
+  });
 
   it("shows a done state when receipts are already on", async () => {
     await toReceipts({ body: { opt_in: true, available: true } });

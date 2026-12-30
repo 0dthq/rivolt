@@ -22,10 +22,17 @@ var appWritesNotCheckedByAllowlist = map[string]string{
 // entry that the app does call fails the test, so this list shrinks as the app catches up. An allowed write nothing sends is attack
 // surface with no benefit, so each reason carries a deadline: the end of Sprint 11.
 var appAllowedButNotYetSent = map[string]string{
-	"POST /api/push/apns/activity":      "iPhone builds from before the charging Live Activity was removed still send it; refusing them would break an installed app",
-	"POST /api/push/apns/activity/end":  "iPhone builds from before the charging Live Activity was removed still send it; refusing them would break an installed app",
-	"POST /api/push/apns/activity/test": "iPhone builds from before the charging Live Activity was removed still send it; refusing them would break an installed app",
+	"POST /api/push/apns/activity":        "iPhone builds from before the charging Live Activity was removed still send it; refusing them would break an installed app",
+	"POST /api/push/apns/activity/end":    "iPhone builds from before the charging Live Activity was removed still send it; refusing them would break an installed app",
+	"POST /api/push/apns/activity/test":   "iPhone builds from before the charging Live Activity was removed still send it; refusing them would break an installed app",
+	"PUT /api/charges/{id}/charger":       namingNotYetInApp,
+	"POST /api/charges/{id}/charger/skip": namingNotYetInApp,
+	"PATCH /api/own-chargers/{id}":        namingNotYetInApp,
+	"POST /api/own-chargers/{id}/unfill":  namingNotYetInApp,
+	"DELETE /api/own-chargers/{id}":       namingNotYetInApp,
 }
+
+const namingNotYetInApp = "the app's \"Which charger was this?\" screen is not built yet; delete the entry with it"
 
 // samplePaths gives the spellings a {x} in an app path can take, so the pattern rules (a UUID, a vehicle id) are exercised.
 func samplePaths(p string) []string {
@@ -83,7 +90,8 @@ func TestAppWritesAreAllowedByTheServer(t *testing.T) {
 	}
 	entries = append(entries, "POST /api/app/export", "POST /api/data/delete-range", "DELETE /api/data/account") // stepUpRoutes
 	entries = append(entries, "DELETE /api/auth/sessions/{x}", "PUT /api/vehicles/{id}/profile", "PUT /api/trips/saved/{id}", "POST /api/trips/saved/{id}/link", "POST /api/trips/saved/{id}/unlink", "POST /api/trips/saved/{id}/receipt", "PUT /api/ledger/trips/{id}/name",
-		"POST /api/ledger/trips", "PUT /api/ledger/trips/{id}", "DELETE /api/ledger/trips/{id}")
+		"POST /api/ledger/trips", "PUT /api/ledger/trips/{id}", "DELETE /api/ledger/trips/{id}",
+		"PUT /api/charges/{id}/charger", "POST /api/charges/{id}/charger/skip", "PATCH /api/own-chargers/{id}", "POST /api/own-chargers/{id}/unfill", "DELETE /api/own-chargers/{id}")
 	sort.Strings(entries)
 	for _, e := range entries {
 		called := seen[e] || seen[strings.ReplaceAll(e, "{id}", "{x}")]
@@ -97,7 +105,7 @@ func TestAppWritesAreAllowedByTheServer(t *testing.T) {
 	}
 	for e, why := range appAllowedButNotYetSent {
 		id := "veh-fixture"
-		if strings.Contains(e, "/trips/saved/") {
+		if strings.Contains(e, "/trips/saved/") || strings.Contains(e, "/own-chargers/") {
 			id = "3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b"
 		}
 		if strings.Contains(e, "/ledger/trips/") {
