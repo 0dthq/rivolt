@@ -43,6 +43,27 @@ export function watchRequests(page: Page): void {
   if (open.has(page)) return;
   const waiting = new Set<Request>();
   open.set(page, waiting);
+  // How many of the page's workers run each script: a script whose workers have all been stopped is no longer waited for.
+  // Queued ahead of the caller's goto, so every page it loads has it.
+  void page.addInitScript(() => {
+    const running = new Map<string, number>();
+    const gone = () => [...running].filter(([, n]) => n === 0).map(([url]) => url);
+    Object.defineProperty(window, "__stoppedWorkers", { value: gone });
+    window.Worker = class extends window.Worker {
+      private script: string;
+      private stopped = false;
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.script = new URL(url, location.href).href;
+        running.set(this.script, (running.get(this.script) ?? 0) + 1);
+      }
+      terminate(): void {
+        if (!this.stopped) running.set(this.script, running.get(this.script)! - 1);
+        this.stopped = true;
+        super.terminate();
+      }
+    };
+  });
   // A new page: what the old one was still waiting for is never answered, and a worker's requests do not even fail. The old
   // one goes on asking after the new page's answer has arrived, so they are forgotten when the new page takes over (nothing
   // of its own has been asked for yet). Not on every "framenavigated": a route change inside the page is one too.
@@ -96,20 +117,27 @@ export async function quiet(page: Page, { held, loops, stillFor = 0 }: { held?: 
                 const r = el.getBoundingClientRect();
                 return `${name(el)} at ${Math.round(r.top)},${Math.round(r.left)} ${Math.round(r.width)}x${Math.round(r.height)}`;
               });
-            return [`moving: ${moving.join("; ")}`, `scroll: ${window.scrollX},${window.scrollY}`, `text: ${scripted.reduce((text, el) => text.replace(el.textContent ?? "", ""), document.body.textContent ?? "")}`, ...boxes];
+            // A lazy part of the page is still to come: React holds it back behind its placeholder for 300 ms after the last request.
+            const loading = document.querySelector("[data-suspense]") ? "loading: a lazy part of the page" : "";
+            return [`moving: ${moving.join("; ")}`, loading, `scroll: ${window.scrollX},${window.scrollY}`, `text: ${scripted.reduce((text, el) => text.replace(el.textContent ?? "", ""), document.body.textContent ?? "")}`, ...boxes];
           }, loops).catch((e: Error) => e);
           if (now instanceof Error) {
             why = now.message;
             same = 0;
             return false;
           }
+          // A worker stopped while its script was on the way: that request is never reported as finished or failed.
+          const stopped = await page.evaluate(() => (window as unknown as { __stoppedWorkers?: () => string[] }).__stoppedWorkers?.() ?? []).catch(() => [] as string[]);
           const changed = now.findIndex((line, i) => line !== last[i]);
           const still = changed < 0 && now.length === last.length;
-          const unanswered = [...waiting].filter((r) => !held?.test(r.url()));
+          const asked = [...waiting].filter((r) => !stopped.includes(r.url()));
+          const unanswered = asked.filter((r) => !held?.test(r.url()));
+          const holding = unanswered.length < asked.length; // the test keeps a part of the page back on purpose
           if (unanswered.length) why = `unanswered: ${unanswered.map((r) => r.url()).join(" ")}`;
           else if (now[0] !== "moving: ") why = now[0];
+          else if (now[1] && !holding) why = now[1];
           else if (!still && last.length) why = `changed: ${String(last[changed]).slice(0, 200)} -> ${String(now[changed]).slice(0, 200)}`;
-          same = !unanswered.length && still && now[0] === "moving: " ? same + 1 : 0;
+          same = !unanswered.length && still && now[0] === "moving: " && (!now[1] || holding) ? same + 1 : 0;
           if (!same) since = Date.now();
           last = now;
           return same >= 3 && Date.now() - since >= stillFor;

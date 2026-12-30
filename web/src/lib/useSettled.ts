@@ -14,6 +14,17 @@ export const SETTLE_MAX_MS = 4_000;
 const settledBefore = new WeakSet<QueryClient>();
 const stateInMemory = (client: QueryClient) => client.getQueriesData({ queryKey: ["rivian", "state"] }).some(([, data]) => data !== undefined);
 
+// True once a graph's room has been on screen with the page shown, and for as long as `key` stays (null: this card has no such room).
+// The room is then kept whatever the reads answer afterwards, so nothing under it moves.
+export function useKeptRoom(room: boolean, key: string | null): boolean {
+  const [kept, setKept] = useState<string | null>(null);
+  useEffect(() => {
+    if (key !== null && room && !document.documentElement.hasAttribute("data-settling")) setKept(key);
+    else if (kept !== null && kept !== key) setKept(null);
+  });
+  return key !== null && kept === key;
+}
+
 // True once every read on the way has answered, or after `maxMs`, and from then on: what sits under content that is still growing is
 // shown only then, so it is not seen to move. The check runs after the children's effects, so a read that starts on another's answer
 // is already counted. Until then the root carries data-settling, which hides the footer and every [data-settle] element in its place

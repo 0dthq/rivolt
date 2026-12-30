@@ -6,6 +6,7 @@ import { LineChart } from "./charts";
 import { displayTimeZone, isActiveCharge } from "../lib/format";
 import { formatTemperature, usePreferences } from "../lib/preferences";
 import { smoothGaussianTime } from "../lib/smooth";
+import { useKeptRoom } from "../lib/useSettled";
 import { forVehicle } from "../lib/vehicleSamples";
 
 // The open charge's power and battery over time, on the Live page (design_preview "live_v2"). The same curves as the charge page, read from
@@ -66,7 +67,14 @@ export function useOpenChargeSeries(vehicleId: string, enabled = true, asOfMs?: 
   // again when the next refresh asks, or its room would open and close at every one.
   const waiting = (q: { isPending: boolean; errorUpdateCount: number }) => q.isPending && q.errorUpdateCount === 0;
   const pending = enabled && (waiting(charges) || (!!open && waiting(samples)));
-  return { open, startedMs, pending, ...data };
+  // Given up with nothing to show, and still so while a later refresh is out.
+  const gaveUp = (q: { errorUpdateCount: number; data?: unknown }) => q.errorUpdateCount > 0 && q.data === undefined;
+  const failed = enabled && (gaveUp(charges) || (!!open && gaveUp(samples)));
+  // `waited`: the page was seen with the placeholder, so later forms keep its rows. `kept`: it was seen with any graph, so the room
+  // does not close. Neither may change what is on screen as it turns on.
+  const waited = useKeptRoom(pending, enabled ? vehicleId : null);
+  const kept = useKeptRoom(pending || !!open, enabled ? vehicleId : null);
+  return { open, startedMs, pending, failed, waited, kept, ...data };
 }
 
 export function LiveChargeGraph({ vehicleId }: { vehicleId: string }) {
