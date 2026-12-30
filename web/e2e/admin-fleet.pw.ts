@@ -141,7 +141,7 @@ test("vehicles: the row says who streams it and what is wrong, filters live in t
   await expect(list.locator("[data-vehicle=v3]")).toContainText("R1T 2025");
   await expect(list.locator("[data-vehicle=v3]")).not.toContainText("asleep"); // its last frame said sleep, but nobody streams it: unknown now
   await expect(list.locator("[data-vehicle=v3]")).toContainText("charging");
-  await expect(list.locator("[data-vehicle=v3]")).toContainText("sleep-safe");
+  await expect(list.locator("[data-vehicle=v3]")).toContainText("may sleep");
   await expect(list.locator("[data-vehicle=v3]")).toContainText("not streaming");
   expect(calls).toEqual(["vehicles all", `vehicles all after ${CUR}`]); // the cursor arrives exactly as sent
   await expect(list.getByRole("button", { name: "Load more" })).toHaveCount(0);

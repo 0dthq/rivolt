@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -868,6 +869,116 @@ func (s *Store) ListAll(ctx context.Context) ([]Sample, error) {
 // exceeds limit).
 const downsampleKeepPerBucket = 7
 
+// Thinning must not look like a gap in the recording. The maps draw a step of 500 m or more between two positions as one, and the drive
+// timeline shades 90 s without a driving row as "No telemetry". So besides the rows the charts need, the answer keeps rows close enough
+// wherever the recording itself was: positions at most routeStepM apart, driving rows at most routeStepTime apart.
+const (
+	routeStepM    = 300.0
+	routeMaxStepM = 480.0 // the widest step for a very long window, still under what the maps take for a gap
+	routeStepTime = 60 * time.Second
+)
+
+// routeRows names (vehicle id, time) the rows that carry the line of the window, at most most of them. A window too long even at the
+// widest step gets none, and is thinned by the buckets alone.
+func (s *Store) routeRows(ctx context.Context, vehicleID string, since, until time.Time, most int) ([]string, []string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT vs.vehicle_id, vs.at, COALESCE(vs.lat, 0), COALESCE(vs.lon, 0), COALESCE(vs.shift_state, '') IN ('D', 'R')
+		  FROM vehicle_state vs
+		  JOIN vehicles v ON v.id = vs.vehicle_id
+		 WHERE vs.user_id = $1 AND vs.at > $2 AND vs.at <= $3
+		   AND ($4::text = '' OR v.rivian_vehicle_id = $4::text)
+		 ORDER BY vs.vehicle_id, vs.at`,
+		s.userID, since, until, vehicleID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	var all []position
+	for rows.Next() {
+		var p position
+		if err := rows.Scan(&p.vehicle, &p.at, &p.lat, &p.lon, &p.driving); err != nil {
+			return nil, nil, err
+		}
+		all = append(all, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	for _, step := range []float64{routeStepM, 375, 450, routeMaxStepM} {
+		if kept := alongRoute(all, step); len(kept) <= most {
+			vehicles, times := make([]string, len(kept)), make([]string, len(kept))
+			for i, p := range kept {
+				vehicles[i], times[i] = p.vehicle, p.at.UTC().Format(time.RFC3339Nano)
+			}
+			return vehicles, times, nil
+		}
+	}
+	return nil, nil, nil
+}
+
+type position struct {
+	vehicle  string
+	at       time.Time
+	lat, lon float64
+	driving  bool
+}
+
+func (p position) placed() bool { return p.lat != 0 || p.lon != 0 }
+
+// alongRoute takes rows in time order, per vehicle, and returns those kept: from each kept one the last still within the step of
+// distance and of driving time, and both ends of a gap the recording has.
+func alongRoute(all []position, step float64) []position {
+	var out []position
+	// The last row kept for its place and the last driving row kept, as indexes into all (-1: none yet).
+	place, drive := -1, -1
+	var lastPlace, lastDrive int // the newest placed and driving rows seen
+	keep := func(i int) {
+		if n := len(out); n == 0 || out[n-1] != all[i] {
+			out = append(out, all[i])
+		}
+		if all[i].placed() {
+			place = i
+		}
+		if all[i].driving {
+			drive = i
+		}
+	}
+	far := func(a, b int) bool { return metresBetween(all[a], all[b]) > step }
+	late := func(a, b int) bool { return all[b].at.Sub(all[a].at) > routeStepTime }
+	for i := range all {
+		if i == 0 || all[i].vehicle != all[i-1].vehicle {
+			place, drive, lastPlace, lastDrive = -1, -1, -1, -1
+		}
+		p := all[i]
+		if p.placed() {
+			if place >= 0 && far(place, i) && lastPlace > place {
+				keep(lastPlace)
+			}
+			if place < 0 || far(place, i) {
+				keep(i)
+			}
+			lastPlace = i
+		}
+		if p.driving {
+			if drive >= 0 && late(drive, i) && lastDrive > drive {
+				keep(lastDrive)
+			}
+			if drive < 0 || late(drive, i) {
+				keep(i)
+			}
+			lastDrive = i
+		}
+	}
+	// Kept rows can be added a little out of order (a place kept after a later driving row); the query sorts by time, so it does not matter.
+	return out
+}
+
+// metresBetween is near enough over a few hundred metres.
+func metresBetween(a, b position) float64 {
+	const mPerDeg = 111_320.0
+	return math.Hypot((b.lon-a.lon)*math.Cos(a.lat*math.Pi/180), b.lat-a.lat) * mPerDeg
+}
+
 // Downsampled describes the result of ListBetweenDownsampled.
 type Downsampled struct {
 	Samples []Sample
@@ -933,9 +1044,13 @@ func (s *Store) ListBetweenDownsampledVehicle(ctx context.Context, vehicleID str
 	if vehicles < 1 {
 		vehicles = 1
 	}
+	lineVehicles, lineTimes, err := s.routeRows(ctx, vehicleID, since.UTC(), upper, limit*5/6)
+	if err != nil {
+		return Downsampled{}, err
+	}
 	// Buckets are per vehicle, so one truck's extremes never crowd out
-	// another's; the bucket count shrinks to keep the cap.
-	buckets := limit / (downsampleKeepPerBucket * vehicles)
+	// another's; the bucket count shrinks to keep the cap, the line's rows counted.
+	buckets := (limit - len(lineTimes)) / (downsampleKeepPerBucket * vehicles)
 	if buckets < 1 {
 		buckets = 1
 	}
@@ -952,6 +1067,8 @@ func (s *Store) ListBetweenDownsampledVehicle(ctx context.Context, vehicleID str
 		      JOIN vehicles v ON v.id = vs.vehicle_id
 		     WHERE vs.user_id = $1 AND vs.at > $2 AND vs.at <= $3
 		       AND ($8::text = '' OR v.rivian_vehicle_id = $8::text)
+		), line AS (
+		    SELECT u.vid, u.t FROM unnest(string_to_array($9, ',')::uuid[], string_to_array($10, ',')::timestamptz[]) AS u(vid, t)
 		), r AS (
 		    SELECT w.*,
 		           row_number() OVER (PARTITION BY vehicle_id, bk ORDER BY at ASC)  AS r_first,
@@ -974,9 +1091,10 @@ func (s *Store) ListBetweenDownsampledVehicle(ctx context.Context, vehicleID str
 		       altitude_m, tire_pressure_min_bar, pack_temp_avg_c, pack_temp_max_c, pack_temp_min_c
 		  FROM r
 		 WHERE r_first = 1 OR r_last = 1 OR r_pmax = 1 OR r_pmin = 1 OR r_bmax = 1 OR r_bmin = 1 OR r_smax = 1
+		    OR (vehicle_id, at) IN (SELECT vid, t FROM line)
 		 ORDER BY at ASC
 		 LIMIT $7`,
-		s.userID, since.UTC(), upper, first.Time.UTC(), width, buckets, limit, vehicleID)
+		s.userID, since.UTC(), upper, first.Time.UTC(), width, buckets, limit, vehicleID, strings.Join(lineVehicles, ","), strings.Join(lineTimes, ","))
 	if err != nil {
 		return Downsampled{}, err
 	}

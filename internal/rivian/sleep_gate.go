@@ -172,7 +172,8 @@ func (m *StateMonitor) sleepGate(ctx context.Context, vehicleID string, startAwa
 		safeFn, obs := m.sleepSafe, m.sleepObserver
 		frameAt := m.lastVSFrame[vehicleID]
 		m.mu.RUnlock()
-		safe := safeFn != nil && safeFn(vehicleID)
+		// An R2 stays up even when listed: it reports no plug, and parking stops the only feed that says it is asleep.
+		safe := safeFn != nil && safeFn(vehicleID) && !m.readyUnreliable(vehicleID)
 		if ps == "" {
 			// Not reported yet; neither a sleep nor a wake.
 			continue

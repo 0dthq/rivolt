@@ -217,10 +217,10 @@ func (g *stubGateway) handle(w http.ResponseWriter, r *http.Request) {
 					"tirePressureFrontRight":          map[string]any{"value": 2.6},
 					"tirePressureRearLeft":            map[string]any{"value": 2.55},
 					"tirePressureRearRight":           map[string]any{"value": 2.55},
-					"tirePressureStatusFrontLeft":     map[string]any{"value": "Normal"},
-					"tirePressureStatusFrontRight":    map[string]any{"value": "Normal"},
-					"tirePressureStatusRearLeft":      map[string]any{"value": "Normal"},
-					"tirePressureStatusRearRight":     map[string]any{"value": "Normal"},
+					"tirePressureStatusFrontLeft":     map[string]any{"value": "Normal", "timeStamp": "2026-04-01T08:00:00Z"},
+					"tirePressureStatusFrontRight":    map[string]any{"value": "Normal", "timeStamp": "2026-04-02T08:00:00Z"},
+					"tirePressureStatusRearLeft":      map[string]any{"value": "Normal", "timeStamp": "2026-04-03T08:00:00Z"},
+					"tirePressureStatusRearRight":     map[string]any{"value": "Normal", "timeStamp": "2026-04-04T08:00:00Z"},
 					"doorFrontLeftClosed":             map[string]any{"value": "closed"},
 					"doorFrontRightClosed":            map[string]any{"value": "closed"},
 					"doorRearLeftClosed":              map[string]any{"value": "closed"},
@@ -316,6 +316,12 @@ func TestLiveClientHappyPath(t *testing.T) {
 	}
 	if st.At.IsZero() {
 		t.Errorf("State.At should be parsed from timeStamp, got zero")
+	}
+	// Each tire word keeps Rivian's own time; without it the low-tire alert would ignore every low and never fire.
+	for i, at := range st.TireStatusAt {
+		if at.Day() != i+1 {
+			t.Errorf("TireStatusAt[%d] = %v", i, at)
+		}
 	}
 }
 
