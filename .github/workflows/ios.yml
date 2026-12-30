@@ -92,8 +92,11 @@ jobs:
           echo "cancelled $n older run(s) of PR #$PR"
 
   # A TestFlight upload gets its Mac ahead of a pull request's iPhone jobs: they are asked for only when no upload is waiting for one
-  # (.github/ci/uploads-first.sh). It runs on every event, so that the jobs that need it are never skipped with it; it waits on pull requests only.
+  # (.github/ci/uploads-first.sh). It runs on every event, so that the jobs that need it are never skipped with it; it waits only on pull requests
+  # that are about to ask for a Mac. A label run has its own check name: the Mac jobs are not listed until this job ends, so a later label run of
+  # the same name would hide, from the merge gate, a full-ci run that is still waiting.
   uploads-first:
+    name: uploads-first${{ github.event.action == 'labeled' && format(' ({0})', github.event.label.name) || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
@@ -101,11 +104,10 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: github.event_name == 'pull_request'
         with:
           sparse-checkout: .github/ci
       - name: Wait while a TestFlight upload has no Mac
-        if: github.event_name == 'pull_request'
+        if: "github.event_name == 'pull_request' && ((contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')) || (contains(github.event.pull_request.labels.*.name, 'ios-screens') && (github.event.action != 'labeled' || github.event.label.name == 'ios-screens')))"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -542,7 +544,7 @@ jobs:
   # next green main run says so once. Same script as the web suite's "e2e red on main". A run cancelled by a newer main commit reports nothing.
   ios-report:
     name: ios-report
-    needs: [build-test, ui-tests, ui-tests-small, unit-tests-ios-26-compat]
+    needs: [uploads-first, build-test, ui-tests, ui-tests-small, unit-tests-ios-26-compat]
     if: "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'"
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -559,7 +561,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          RESULT: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+          # a failed uploads-first skips every Mac job: that is not a green suite
+          RESULT: ${{ (contains(needs.*.result, 'failure') || needs.uploads-first.result != 'success') && 'failure' || 'success' }}
           TITLE: iOS red on main
           SUITE: iOS
           JOBS_RE: ^(build-test|ui-tests|unit-tests)

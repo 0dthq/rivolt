@@ -17,8 +17,8 @@ number=$(jq -r '.run_number' <<<"$run")
 upload=0
 case "$(jq -r '.path // ""' <<<"$run")" in */ios-testflight.yml*) upload=1 ;; esac
 
-# A run a person or a newer push cancelled stays cancelled. A run with a dropped job and no cancel ends as a failure; a TestFlight run, one job
-# at a time, ends as cancelled, so there the last try's own note decides.
+# A run a person or a newer push cancelled stays cancelled. A run with a dropped job and no cancel ends as a failure. A TestFlight run has one Mac
+# job, and its dropped job ends as cancelled: whatever the run says, there the last try's own note decides.
 if [ "$upload" = 0 ] && [ "$(jq -r '.conclusion // ""' <<<"$run")" = cancelled ]; then echo "run $run_id was cancelled: not re-run"; exit 0; fi
 
 # Every try of every job: a new attempt lists the jobs it did not re-run again, under new ids and without their annotations.
