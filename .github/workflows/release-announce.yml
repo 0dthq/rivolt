@@ -1,0 +1,36 @@
+# Post a release's notes to Discord #releases once it is live on prod.
+#
+# Run it from the live check after a release (the step that confirms prod serves the new version). It posts nothing unless every one
+# of several reads of prod's /api/health answers exactly that version, and posts once ever (announce-release.sh). A red run means
+# nothing was posted; its error says why.
+name: release-announce
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Final release tag (vX.Y.Z) that is live on prod"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-announce-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  discord:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Post the notes to Discord
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          DISCORD_RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
+        run: bash .github/scripts/announce-release.sh "$TAG"

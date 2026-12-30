@@ -38,6 +38,8 @@ jobs:
           fetch-depth: 0 # the release tags
       - name: The Discord release post's own tests
         run: bash .github/scripts/discord-release.test.sh
+      - name: The release announcement's own tests (nothing before it is live, once)
+        run: bash .github/scripts/announce-release.test.sh
       - name: The check's own tests
         run: bash .github/scripts/contract-check.test.sh
       - name: Added contract migrations carry a safe contract-after
