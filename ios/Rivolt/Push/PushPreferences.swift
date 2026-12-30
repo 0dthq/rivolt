@@ -11,6 +11,10 @@ struct PushPreferences: Codable, Equatable {
     /// not send it (a server without it): the row is then hidden.
     var onLeftOpen = false
     var leftOpenKnown = false
+    /// Charging at the peak rate: on until turned off (it needs off-peak hours set). `peakRateKnown` is false when the
+    /// server did not send it (a server without it): the row is then hidden.
+    var onPeakRate = false
+    var peakRateKnown = false
 
     init() {}
 
@@ -23,6 +27,9 @@ struct PushPreferences: Codable, Equatable {
         let left = try c.decodeIfPresent(Bool.self, forKey: .onLeftOpen)
         onLeftOpen = left ?? false
         leftOpenKnown = left != nil
+        let peak = try c.decodeIfPresent(Bool.self, forKey: .onPeakRate)
+        onPeakRate = peak ?? false
+        peakRateKnown = peak != nil
     }
 
     subscript(kind: PushKind) -> Bool {
@@ -32,6 +39,7 @@ struct PushPreferences: Codable, Equatable {
             case .plugInReminder: return onPlugInReminder
             case .milestones: return onMilestones
             case .leftOpen: return onLeftOpen
+            case .peakRate: return onPeakRate
             }
         }
         set {
@@ -40,13 +48,14 @@ struct PushPreferences: Codable, Equatable {
             case .plugInReminder: onPlugInReminder = newValue
             case .milestones: onMilestones = newValue
             case .leftOpen: onLeftOpen = newValue
+            case .peakRate: onPeakRate = newValue
             }
         }
     }
 }
 
 enum PushKind: CaseIterable, Identifiable {
-    case chargingDone, plugInReminder, milestones, leftOpen
+    case chargingDone, peakRate, plugInReminder, milestones, leftOpen
 
     var id: Self { self }
 
@@ -54,6 +63,7 @@ enum PushKind: CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .chargingDone: return "What a charge cost"
+        case .peakRate: return "Charging at the peak rate"
         case .plugInReminder: return "Plug-in reminder"
         case .milestones: return "Milestones"
         case .leftOpen: return "Left open"
@@ -64,6 +74,8 @@ enum PushKind: CaseIterable, Identifiable {
         switch self {
         case .chargingDone:
             return "The cost, when a charge ends. Nothing is sent when Rivolt has no price for it."
+        case .peakRate:
+            return "A notification when the truck is charging at home outside your cheapest hours, once per plug-in. Needs your off-peak hours, home rate and home place."
         case .plugInReminder:
             return "One notification in the evening if the truck is parked at home, unplugged, and below the level you choose."
         case .milestones:
@@ -79,6 +91,7 @@ enum PushKind: CaseIterable, Identifiable {
     var wireKey: String {
         switch self {
         case .chargingDone: return "on_charging_done"
+        case .peakRate: return "on_peak_rate"
         case .plugInReminder: return "on_plug_in_reminder"
         case .milestones: return "on_milestones"
         case .leftOpen: return "on_left_open"
