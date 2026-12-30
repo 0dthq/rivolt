@@ -60,30 +60,30 @@ func verdict(t *testing.T, files map[string]string, extra ...string) string {
 	return string(out)
 }
 
-// A final is refused, in the dry run and the real run (both read this verdict), when its hand-written notes are not in the commit to be tagged:
-// the tag could not be taken back afterwards.
+// A final is refused, in the dry run and the real run (both read this verdict), when it has no notes in the commit to be tagged: the tag
+// could not be taken back afterwards. A release candidate is never refused for notes.
 func TestReleaseVerdictNeedsNotes(t *testing.T) {
-	const want = "refuse: release-notes/v1.0.1.md missing or empty in "
-	if out := verdict(t, nil); !strings.Contains(out, want) || !strings.Contains(out, "WOULD REFUSE") {
-		t.Errorf("no notes file: %q", out)
+	const want = "no notes for v1.0.1: add release-notes/next/"
+	for name, files := range map[string]map[string]string{
+		"no notes file":         nil,
+		"empty notes file":      {"release-notes/v1.0.1.md": ""},
+		"whitespace only":       {"release-notes/v1.0.1.md": " \n\t\n\n"},
+		"another version's":     {"release-notes/v1.0.0.md": "other version\n"},
+		"an empty waiting note": {"release-notes/next/x.md": "\n"},
+	} {
+		if out := verdict(t, files); !strings.Contains(out, want) || !strings.Contains(out, "WOULD REFUSE") {
+			t.Errorf("%s: %q", name, out)
+		}
 	}
-	if out := verdict(t, map[string]string{"release-notes/v1.0.1.md": ""}); !strings.Contains(out, want) {
-		t.Errorf("empty notes file: %q", out)
+	for name, files := range map[string]map[string]string{
+		"the version's file":  {"release-notes/v1.0.1.md": "- A fix.\n"},
+		"only a waiting note": {"release-notes/next/a.md": "- A fix.\n"},
+	} {
+		if out := verdict(t, files); strings.Contains(out, "no notes") || !strings.Contains(out, "WOULD TAG v1.0.1") {
+			t.Errorf("%s: %q", name, out)
+		}
 	}
-	if out := verdict(t, map[string]string{"release-notes/v1.0.1.md": " \n\t\n\n"}); !strings.Contains(out, want) {
-		t.Errorf("whitespace-only notes file: %q", out)
-	}
-	if out := verdict(t, map[string]string{"release-notes/v1.0.0.md": "other version\n"}); !strings.Contains(out, want) {
-		t.Errorf("another version's notes: %q", out)
-	}
-	if out := verdict(t, map[string]string{"release-notes/v1.0.1.md": "- A fix.\n"}); strings.Contains(out, "release-notes") || !strings.Contains(out, "WOULD TAG v1.0.1") {
-		t.Errorf("notes present: %q", out)
-	}
-	// A release candidate needs the same file: its final is cut at the same commit.
-	if out := verdict(t, nil, "RC=1", "FINAL_BY_WORKFLOW="); !strings.Contains(out, want) || !strings.Contains(out, "WOULD REFUSE") {
+	if out := verdict(t, nil, "RC=1", "FINAL_BY_WORKFLOW="); !strings.Contains(out, "WOULD TAG v1.0.1-rc.1") || !strings.Contains(out, "note: no notes for v1.0.1") {
 		t.Errorf("rc without notes: %q", out)
-	}
-	if out := verdict(t, map[string]string{"release-notes/v1.0.1.md": "- A fix.\n"}, "RC=1", "FINAL_BY_WORKFLOW="); !strings.Contains(out, "WOULD TAG v1.0.1-rc.1") {
-		t.Errorf("rc with notes: %q", out)
 	}
 }

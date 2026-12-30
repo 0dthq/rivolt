@@ -7,7 +7,7 @@ Thanks for your interest. Rivolt is early-stage and moving fast, so contributor 
 1. **Open an issue first** for anything non-trivial. We'll agree on scope before you spend time.
 2. **One concern per PR.** Smaller is easier to review.
 3. **No AI-only PRs.** You're welcome to use AI to draft code, but you own the result — read it, test it, and be ready to defend every line.
-4. **A change people will notice gets a release note** in its own file, `release-notes/next/<short-name>.md`: one `- ` line, in plain words for users (iPhone ones start `- iPhone:`). Don't edit `release-notes/vX.Y.Z.md`: when the version is made, `.github/ci/join-release-notes.sh vX.Y.Z` puts the files into it.
+4. **A change people will notice gets a release note** in its own file, `release-notes/next/<short-name>.md`: one `- ` line, in plain words for users (iPhone ones start `- iPhone:`). The release puts the files together by itself (`.github/ci/release-notes.sh`); nothing else to edit.
 
 ## Local setup
 

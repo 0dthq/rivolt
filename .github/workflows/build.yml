@@ -2290,6 +2290,7 @@ jobs:
           sparse-checkout: |
             .github/ci
             release-notes
+          fetch-depth: 0 # release-notes.sh compares with the earlier release tags
 
       # First, before anything is retagged or bumped: a tag that is neither vX.Y.Z nor vX.Y.Z-rc.N (v1.2.3-beta, v1.2.3-rc,
       # v1.2.3+meta) stops the run here. A release candidate goes on to the same successful-build check as a release: it can only be
@@ -2304,17 +2305,15 @@ jobs:
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
           echo "Tag $TAG is a $kind tag."
 
-      # A final (vX.Y.Z) needs its hand-written notes in the tagged commit: release-notes/vX.Y.Z.md, a few user-facing lines. The GitHub
-      # release is created from that file (release-notes.yml). A final is cut at its rc's commit, so release.yml also wants the file for an rc; the rc's own release is the generated list.
-      - name: Require the release notes file (final tags)
+      # A final (vX.Y.Z) needs notes in the tagged commit: release-notes/vX.Y.Z.md or new files in release-notes/next/ (release-notes.sh puts
+      # them together, and release-notes.yml makes the GitHub release from that). release.yml checks the same before it tags.
+      - name: Require release notes (final tags)
         if: steps.kind.outputs.kind == 'final'
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          set -e
-          f="release-notes/${TAG}.md"
-          [ -f "$f" ] && grep -q '[^[:space:]]' "$f" || { echo "::error::${TAG} is a final tag but ${f} is missing or empty in the tagged commit. Add the hand-written notes, merge, and tag that commit."; exit 1; }
-          echo "OK: ${f} exists ($(wc -l < "$f") lines)."
+          notes=$(bash .github/ci/release-notes.sh "$TAG" HEAD) || { echo "::error::${TAG} is a final tag with no notes in the tagged commit: add release-notes/next/<slug>.md, merge, and tag that commit."; exit 1; }
+          printf 'OK: notes for %s:\n%s\n' "$TAG" "$notes"
 
       # A final must be the commit qa gated as a release candidate, however the tag got pushed (ship-release.sh, release.yml or by hand): the rc at
       # this SHA, qa/rc-gate success, preview on its image. No rc at this SHA passes only with a rc-bypass.log line for the tag in rivolt-infra
