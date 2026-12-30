@@ -95,6 +95,8 @@ struct ShareChoices: View {
                 }
                 .tint(Theme.accentButton)
                 .frame(minHeight: 40)
+                // The system switch draws a little past its own frame: keep its edge in line with the boxes and Share.
+                .padding(.trailing, 2)
                 .accessibilityIdentifier("share-part-\(p.key)")
             }
             if let missing {

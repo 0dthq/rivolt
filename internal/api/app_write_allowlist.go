@@ -145,6 +145,8 @@ func appSessionRevokePath(p string) bool {
 
 // appSavedTripPath reports whether the request is one of the saved-trip writes the phone may send by id: PUT /api/trips/saved/{id},
 // POST /api/trips/saved/{id}/link, /unlink and /receipt (the share card's rows; it writes nothing), with {id} a canonical (lower-case, hyphenated) UUID.
+// And PUT /api/trips/saved/{id}/next-stop, the trip's "Enough to drive on" switch: the worst a leaked token can do is turn that one notification
+// on or off for the account's own saved trip.
 // And DELETE /api/trips/saved/{id}, web-only until the owner asked on Dec 22 for everything to work inside the app: one of the caller's own trips, by its
 // exact id, with no undo. A leaked token could so delete every saved trip (at most trips.MaxPerUser) within minutes, at 30 a minute; it could
 // already overwrite them all.
@@ -161,6 +163,8 @@ func appSavedTripPath(method, p string) bool {
 	switch {
 	case !hasAction:
 		return method == http.MethodPut || method == http.MethodDelete
+	case method == http.MethodPut:
+		return action == "next-stop"
 	case method == http.MethodPost:
 		return action == "link" || action == "unlink" || action == "receipt"
 	}
