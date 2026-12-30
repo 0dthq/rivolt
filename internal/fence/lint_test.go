@@ -305,6 +305,7 @@ var notOwnerSide = map[string]string{
 	"signuprequests.Store.PurgeStale":         "retention job",
 	"signuprequests.Store.Reject":             "admin action (sign-up request)",
 	"adminaudit.Store.Begin":                  "admin audit",
+	"deployconfig.Touch":                      "heartbeat of the pod's own report row (no vehicle data)",
 	"deployconfig.Write":                      "boot report (the pod's own row, no vehicle data)",
 	"adminaudit.Store.Finish":                 "admin audit",
 	"adminaudit.Store.NoteImpersonationStart": "admin audit",

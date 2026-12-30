@@ -213,7 +213,15 @@ type Report struct {
 	Demo      bool      `json:"demo"`
 	StartedAt time.Time `json:"started_at"`
 	Vars      []Var     `json:"vars"`
+	Running   bool      `json:"running"` // set when read: the pod touched its report within RunningWithin
 }
+
+// A running pod touches its report every TouchEvery; one not heard from for
+// RunningWithin (three missed touches) is gone.
+const (
+	TouchEvery    = 5 * time.Minute
+	RunningWithin = 3 * TouchEvery
+)
 
 // Write records r (replacing an earlier report from the same pod name) and
 // drops reports older than Keep, in one transaction.
@@ -231,14 +239,27 @@ func Write(ctx context.Context, d *sql.DB, r Report) error {
 		INSERT INTO deploy_config_reports (pod, site, role, version, admin_only, demo, vars, started_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, now())
 		ON CONFLICT (pod) DO UPDATE SET site = EXCLUDED.site, role = EXCLUDED.role, version = EXCLUDED.version,
-			admin_only = EXCLUDED.admin_only, demo = EXCLUDED.demo, vars = EXCLUDED.vars, started_at = EXCLUDED.started_at`,
+			admin_only = EXCLUDED.admin_only, demo = EXCLUDED.demo, vars = EXCLUDED.vars, started_at = EXCLUDED.started_at, seen_at = now()`,
 		r.Pod, r.Site, r.Role, r.Version, r.AdminOnly, r.Demo, vars); err != nil {
 		return fmt.Errorf("deploy config: write: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM deploy_config_reports WHERE started_at < now() - make_interval(secs => $1)`, Keep.Seconds()); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM deploy_config_reports WHERE seen_at < now() - make_interval(secs => $1)`, Keep.Seconds()); err != nil {
 		return fmt.Errorf("deploy config: prune: %w", err)
 	}
 	return tx.Commit()
+}
+
+// Touch says r's pod is still running. A row that is not there (pruned, or
+// the first write failed) is written.
+func Touch(ctx context.Context, d *sql.DB, r Report) error {
+	res, err := d.ExecContext(ctx, `UPDATE deploy_config_reports SET seen_at = now() WHERE pod = $1`, r.Pod)
+	if err != nil {
+		return fmt.Errorf("deploy config: touch: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return Write(ctx, d, r)
+	}
+	return nil
 }
 
 // MaxReports bounds what Latest returns.
@@ -247,9 +268,9 @@ const MaxReports = 400
 // Latest returns the reports younger than Keep, newest first.
 func Latest(ctx context.Context, d *sql.DB) ([]Report, error) {
 	rows, err := d.QueryContext(ctx, `
-		SELECT pod, site, role, version, admin_only, demo, started_at, vars FROM deploy_config_reports
-		WHERE started_at >= now() - make_interval(secs => $1)
-		ORDER BY started_at DESC, pod LIMIT $2`, Keep.Seconds(), MaxReports)
+		SELECT pod, site, role, version, admin_only, demo, started_at, vars, seen_at >= now() - make_interval(secs => $3) FROM deploy_config_reports
+		WHERE seen_at >= now() - make_interval(secs => $1)
+		ORDER BY started_at DESC, pod LIMIT $2`, Keep.Seconds(), MaxReports, RunningWithin.Seconds())
 	if err != nil {
 		return nil, fmt.Errorf("deploy config: read: %w", err)
 	}
@@ -258,7 +279,7 @@ func Latest(ctx context.Context, d *sql.DB) ([]Report, error) {
 	for rows.Next() {
 		var r Report
 		var vars []byte
-		if err := rows.Scan(&r.Pod, &r.Site, &r.Role, &r.Version, &r.AdminOnly, &r.Demo, &r.StartedAt, &vars); err != nil {
+		if err := rows.Scan(&r.Pod, &r.Site, &r.Role, &r.Version, &r.AdminOnly, &r.Demo, &r.StartedAt, &vars, &r.Running); err != nil {
 			return nil, fmt.Errorf("deploy config: scan: %w", err)
 		}
 		if err := json.Unmarshal(vars, &r.Vars); err != nil {
