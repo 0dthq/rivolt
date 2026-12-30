@@ -75,6 +75,64 @@ private final class FakeSystem: NotificationSystem {
     func unregisterForRemoteNotifications() { unregisterCalls += 1 }
 }
 
+/// An iPhone whose notification centre doesn't answer until the test says so.
+@MainActor
+private final class HeldSystem: NotificationSystem {
+    var asked = false
+    private var waiting: CheckedContinuation<Void, Never>?
+    func authorizationStatus() async -> PushAuthorization {
+        asked = true
+        await withCheckedContinuation { waiting = $0 }
+        return .notDetermined
+    }
+    func release() { waiting?.resume(); waiting = nil }
+    func requestAuthorization() async -> Bool { false }
+    func registerForRemoteNotifications() {}
+    func unregisterForRemoteNotifications() {}
+}
+
+/// A signed-in account on a server that sells Pro.
+private final class LaunchStub: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let body = request.url?.path == "/api/app/config"
+            ? #"{"server":"rivolt","api_version":1,"app_login":true,"min_ios_build":3,"push":{"apns":true,"live":true},"iap":{"environment":"Sandbox","products":["dev.rivolt.test.pro.month"]}}"#
+            : #"{"username":"sam","user_id":"00000000-0000-4000-8000-000000000001"}"#
+        let resp = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+private final class LaunchToken: TokenStore, @unchecked Sendable {
+    func token(for server: URL) throws -> String? { "tok" }
+    func setToken(_ token: String, for server: URL) throws {}
+    func deleteToken(for server: URL) throws {}
+}
+
+@MainActor
+final class LaunchOrderTests: XCTestCase {
+    /// Apple wants the App Store's transactions listened to from launch: a slow notification service must not hold that up.
+    func testPurchasesAreListenedForWhileTheNotificationServiceIsStillAnswering() async throws {
+        let c = URLSessionConfiguration.ephemeral
+        c.protocolClasses = [LaunchStub.self]
+        let system = HeldSystem()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "rivolt.tests.launch.\(UUID().uuidString)"))
+        let manager = NotificationManager(system: system, defaults: defaults, environment: "sandbox", installID: { "test-install-id" })
+        let state = AppState(tokens: LaunchToken(), defaults: defaults, notifications: manager, session: URLSession(configuration: c))
+        let launch = Task { await state.bootstrap() }
+        for _ in 0..<500 where !system.asked || state.storeUpdates == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(system.asked, "the launch got as far as notifications")
+        XCTAssertNotNil(state.storeUpdates, "and purchases are listened for without waiting for them")
+        system.release()
+        await launch.value
+        state.stopStoreUpdates()
+    }
+}
+
 @MainActor
 final class NotificationManagerTests: XCTestCase {
     private func make(_ system: FakeSystem) -> NotificationManager {

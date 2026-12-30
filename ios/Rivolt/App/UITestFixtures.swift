@@ -194,6 +194,34 @@ final class FixtureURLProtocol: URLProtocol {
         }
     }
 
+    /// The two fixtures that carry the server's own unit, in kilometres: the range at today's temperature and the efficiency page.
+    static func metric(_ name: String, _ data: Data) -> Data {
+        guard name == "cold_range" || name == "efficiency", var json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return data }
+        let k = 1.609344
+        func scale(_ d: inout [String: Any], _ keys: [String], digits: Double) {
+            for key in keys { if let v = d[key] as? Double { d[key] = (v * k * pow(10, digits)).rounded() / pow(10, digits) } }
+        }
+        json["units"] = "metric"
+        json["distance_unit"] = "km"
+        json["efficiency_unit"] = "km/kWh"
+        scale(&json, ["range_low", "range_high"], digits: 0)
+        scale(&json, ["efficiency_low", "efficiency_high"], digits: 2)
+        scale(&json, ["min_bucket_distance"], digits: 0)
+        // The server's own metric words for its bands (internal/insights).
+        let labels = ["below_0c": "Below 0°C", "0_10c": "0–10°C", "10_20c": "10–20°C", "20_30c": "20–30°C", "30c_up": "30°C and above",
+                      "city": "City (under 56 km/h)", "mixed": "Mixed (56–89 km/h)", "highway": "Highway (89–113 km/h)", "fast_highway": "Fast highway (113 km/h and above)"]
+        func bucket(_ b: [String: Any]) -> [String: Any] {
+            var b = b
+            scale(&b, ["distance"], digits: 0)
+            scale(&b, ["efficiency"], digits: 2)
+            if let key = b["key"] as? String, let label = labels[key] { b["label"] = label }
+            return b
+        }
+        if let total = json["total"] as? [String: Any] { json["total"] = bucket(total) }
+        for key in ["by_temperature", "by_speed", "by_drive_mode"] { if let rows = json[key] as? [[String: Any]] { json[key] = rows.map(bucket) } }
+        return (try? JSONSerialization.data(withJSONObject: json)) ?? data
+    }
+
     private func data(named name: String) -> Data? {
         for dir in Self.directories {
             if let d = try? Data(contentsOf: dir.appendingPathComponent(name + ".json")) { return d }
@@ -744,6 +772,8 @@ final class FixtureURLProtocol: URLProtocol {
             answer = live
         } else if let name = Self.file(method: method, path: url.path) {
             answer = data(named: name)
+            // Like the server, answer in the units asked for.
+            if url.query?.contains("units=metric") == true, let asked = answer { answer = Self.metric(name, asked) }
         }
         let status = failed ?? (answer == nil ? 404 : 200)
         // An optional trace (RIVOLT_UITEST_TRACE=<file>): every request and how it was answered, for whoever reads a failure.

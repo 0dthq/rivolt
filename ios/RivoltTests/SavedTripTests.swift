@@ -31,6 +31,18 @@ private final class FakeSaved: SavedTripSource, @unchecked Sendable {
 
 @MainActor
 final class SavedTripTests: XCTestCase {
+    func testANotifiedTripTheListDoesNotHaveYetIsReadAgain() async throws {
+        let src = FakeSaved(), model = SavedTripsModel()
+        let trips = try ["a", "b"].map { SavedTrip(id: $0, name: $0, inputs: twoPlaces, plan: try Fixture.decode(TripPlan.self, "trip_plan").raw) }
+        src.listed = [trips[0]]
+        await model.load(source: src)
+        src.listed = trips
+        let found = await model.trip("b", source: src)
+        XCTAssertEqual(found?.id, "b")
+        let gone = await model.trip("c", source: src)
+        XCTAssertNil(gone)
+    }
+
     func testDeletingATripTakesItOffTheListAndOneAlreadyGoneIsDeletedToo() async throws {
         let src = FakeSaved(), model = SavedTripsModel(), screen = TripPlanModel()
         let trips = try ["a", "b"].map { SavedTrip(id: $0, name: $0, inputs: twoPlaces, plan: try Fixture.decode(TripPlan.self, "trip_plan").raw) }

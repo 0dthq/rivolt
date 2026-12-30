@@ -186,6 +186,19 @@ final class ActivityModelTests: XCTestCase {
     private let month = PeriodMonth(containing: at("2026-09-15T00:00:00Z"), calendar: cal("UTC"))
     private func sample() throws -> ActivityResponse { try Fixture.decode(ActivityResponse.self, "activity") }
 
+    func testANotifiedChargeTheListDoesNotHaveYetIsReadAgain() async throws {
+        let full = try sample(), id = try XCTUnwrap(full.charges.first?.id)
+        let model = ActivityModel(response: ActivityResponse(drives: full.drives, charges: []))
+        let found = await model.charge(id) {
+            await model.load(source: FakeActivity(result: .success(full)), vehicleID: "a", month: month, force: true, calendar: cal("UTC"))
+        }
+        XCTAssertEqual(found?.id, id)
+        var reads = 0
+        let again = await model.charge(id) { reads += 1 }
+        XCTAssertEqual(again?.id, id)
+        XCTAssertEqual(reads, 0, "a charge already listed costs no read")
+    }
+
     func testAnAnswerIsReusedForFifteenMinutesAndAPullReadsAgain() async throws {
         let src = FakeActivity(result: .success(try sample()))
         let model = ActivityModel()

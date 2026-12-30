@@ -49,6 +49,16 @@ final class SavedTripsModel {
         }
     }
 
+    /// The trip a tapped notification names. One saved since the list was read isn't in it, so the list is read again, once.
+    func trip(_ id: String, source: some SavedTripSource) async -> SavedTrip? {
+        if let t = trips.first(where: { $0.id == id }) { return t }
+        // A read already under way answers first: `load` doesn't start a second one.
+        while phase == .loading && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
+        if let t = trips.first(where: { $0.id == id }) { return t }
+        await load(source: source)
+        return trips.first { $0.id == id }
+    }
+
     /// Puts a saved trip on `screen`; false when it can't be shown.
     func open(_ trip: SavedTrip, on screen: TripPlanModel) -> Bool {
         guard let r = SavedTripLogic.restore(trip) else { return false }

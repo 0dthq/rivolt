@@ -65,6 +65,9 @@ final class NowV2UITests: XCTestCase {
         XCTAssertNotEqual(app.buttons["theme-switch"].firstMatch.label, before, "the switch now offers the other look")
         shot(app, "now-theme-after")
         XCTAssertFalse(app.buttons["theme-switch"].firstMatch.frame.intersects(app.buttons["settings-button"].firstMatch.frame))
+        // The choice is saved on the phone: back to what it was, for the tests after this one.
+        app.buttons["theme-switch"].firstMatch.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'theme-switch' AND label == %@", before)).firstMatch.waitForExistence(timeout: 5))
     }
 
     func testASignedInRelaunchStillShowsTheNewLayout() {

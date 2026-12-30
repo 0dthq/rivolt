@@ -64,6 +64,15 @@ final class ActivityModel {
 
     init(response: ActivityResponse? = nil) { self.response = response }
 
+    /// The charge a tapped notification names. One that has just finished isn't in a list read before it did (a read stands for fifteen
+    /// minutes), so the month is read again, once.
+    func charge(_ id: String, reread: () async -> Void) async -> ActivityCharge? {
+        func listed() -> ActivityCharge? { response?.charges.first { $0.id == id } }
+        if let c = listed() { return c }
+        await reread()
+        return listed()
+    }
+
     func load(source: some ActivitySource, vehicleID: String, month: PeriodMonth, force: Bool = false,
               now: Date = .now, calendar: Calendar = .current, retryAfter: Duration = .seconds(2), busyRetryAfter: Duration = .seconds(3)) async {
         let key = "\(vehicleID)|\(month.key)"
