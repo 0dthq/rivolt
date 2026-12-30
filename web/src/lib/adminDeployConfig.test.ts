@@ -40,8 +40,11 @@ describe("deployView", () => {
     expect(deployView(C([R("api-1", "api")])).warnings.map((w) => w.text)).toEqual(["lab jobs: Git has this part, and no pod of it is running."]);
     expect(deployView(C([R("api-1", "api"), R("api-2", "api", { version: "1.5.49" }), R("jobs-1", "jobs")])).warnings.map((w) => w.text)).toEqual(["lab api: its pods run different releases, v1.5.50 and v1.5.49."]);
   });
-  it("says so when Git's settings are not published, and when nothing reports", () => {
-    expect(deployView(C(healthy, [])).headline).toBe("v1.5.50 is running everywhere. Git's settings are not published here, so they are not compared.");
+  it("says plainly that Git's settings are not available, and when nothing reports", () => {
+    const git = "Git's settings not available, so nothing is compared with Git.";
+    expect(deployView(C(healthy, [])).headline).toBe(`v1.5.50 is running everywhere. ${git}`);
+    const behind = healthy.map((r) => (r.pod === "jobs-1" ? { ...r, version: "1.5.49" } : r));
+    expect(deployView(C(behind, [])).headline).toBe(`1 thing is off. ${git}`);
     expect(deployView({ reports: [], expected: null, keep_days: 30, max: 400 }).headline).toBe("No server part is reporting.");
   });
   it("lists what each release added, removed and changed, newest first, naming the parts once", () => {

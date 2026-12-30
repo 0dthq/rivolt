@@ -115,11 +115,11 @@ export function deployView(c: DeployConfig): DeployView {
   let headline = "No server part is reporting.";
   if (newest) {
     const where = warnings.length ? "" : `${releaseName(newest.version)} is running everywhere`;
+    // Without Git's settings nothing was compared, and the line says so: no warnings is not "as expected".
+    const git = expected.size ? "" : " Git's settings not available, so nothing is compared with Git.";
     headline = warnings.length
-      ? `${warnings.length === 1 ? "1 thing is" : `${warnings.length} things are`} off.`
-      : expected.size
-        ? `${where}, settings as expected.`
-        : `${where}. Git's settings are not published here, so they are not compared.`;
+      ? `${warnings.length === 1 ? "1 thing is" : `${warnings.length} things are`} off.${git}`
+      : `${where}${expected.size ? ", settings as expected." : `.${git}`}`;
   }
   const names = [...new Set(columns.flatMap((col) => [...col.vars.keys()]))].sort();
   return { headline, columns, names, warnings, releases: releases(c.reports) };
