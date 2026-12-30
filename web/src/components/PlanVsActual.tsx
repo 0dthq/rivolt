@@ -5,6 +5,7 @@ import { inDemo } from "../lib/demo";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend, isPvaMulti, type PlanVsActual as Pva, type PlanVsActualMulti, type SavedTrip } from "../lib/api";
 import { costHeader, drivenText, rows, stopLabel, stateOf, topCandidate, type Row } from "../lib/planVsActual";
+import { usePreferences } from "../lib/preferences";
 import { Card } from "./ui";
 
 // Plan vs Actual: for a saved trip, how the drive went against the plan
@@ -295,6 +296,7 @@ export function PlanCompare({ comparison: c }: { comparison: NonNullable<Pva["co
 
 function Compare({ d, preview = false }: { d: Pick<Pva, "comparison" | "candidates">; preview?: boolean }) {
   const [showStops, setShowStops] = useState(false);
+  const { distanceUnit } = usePreferences();
   const c = d.comparison!;
   const rs = rows(c);
   const cand = d.candidates[0] ?? null;
@@ -302,7 +304,7 @@ function Compare({ d, preview = false }: { d: Pick<Pva, "comparison" | "candidat
   return (
     <div className="mt-2">
       <p className="text-xs text-neutral-500">
-        {drivenText(c, cand?.miles)}
+        {drivenText(c, cand?.miles, distanceUnit)}
         {c.plan_from === "snapshot" ? " · compared with the plan as saved" : ""}
         {cand && preview ? ` · ${matchLabel(cand.band)}` : ""}
       </p>
