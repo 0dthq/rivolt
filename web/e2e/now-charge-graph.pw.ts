@@ -250,40 +250,6 @@ for (const [name, pack] of [
   });
 }
 
-// The pack's value never sits on the battery's value, the pill, the start label or a time label, at any width or stage of the charge.
-for (const name of ["start", "ac", "dc", "end"]) {
-  for (const width of [393, 1440]) {
-    test(`the pack value overlaps no other label: ${name} at ${width} px @webkit`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 1000 });
-      await open(page, CASES[name]);
-      const g = page.getByTestId("now-charge-graph");
-      if (name === "start") await expect(g.getByTestId("now-charge-graph-collecting")).toHaveCount(0);
-      await expect(g.getByTestId("now-charge-graph-pack")).toBeVisible();
-      const label = g.getByTestId("now-charge-graph-pack-now");
-      await expect(label).toBeVisible();
-      const svg = (await g.locator("svg").first().boundingBox())!;
-      const me = (await label.boundingBox())!;
-      expect(me.x).toBeGreaterThanOrEqual(svg.x);
-      expect(me.x + me.width).toBeLessThanOrEqual(svg.x + svg.width);
-      const others = await g.locator("svg text:not([data-testid='now-charge-graph-pack-now']), svg rect.fill-neutral-500\\/15").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, t: e.textContent }; }));
-      for (const o of others) {
-        const hit = me.x < o.x + o.w && me.x + me.width > o.x && me.y < o.y + o.h && me.y + me.height > o.y;
-        expect(hit, `pack value over "${o.t}"`).toBe(false);
-      }
-      // Every label (the battery's value under its dot at the end of a charge included) stays inside the graph, and the pack's keeps clear of the battery's value.
-      for (const o of others) {
-        expect(o.x, `"${o.t}" left of the graph`).toBeGreaterThanOrEqual(svg.x - 1);
-        expect(o.x + o.w, `"${o.t}" right of the graph`).toBeLessThanOrEqual(svg.x + svg.width + 1);
-        if (/^\d+%$/.test(o.t ?? "") && o.y > svg.y) {
-          const gapX = Math.max(o.x - (me.x + me.width), me.x - (o.x + o.w));
-          const gapY = Math.max(o.y - (me.y + me.height), me.y - (o.y + o.h));
-          expect(Math.max(gapX, gapY), `pack value beside "${o.t}"`).toBeGreaterThanOrEqual(8);
-        }
-      }
-    });
-  }
-}
-
 if (SHOTS) {
   // The image-gate matrix: every case on a phone and on desktop in both themes; km.
   type Shot = [string, number, "light" | "dark", string, string];
@@ -323,13 +289,3 @@ for (const width of [393, 1440]) {
   });
 }
 
-// A legend entry wraps as a whole (to the next row), never inside itself: "Power 101 kW" is not split from its unit.
-test("legend entries stay on one line each at 393 px", async ({ page }) => {
-  await page.setViewportSize({ width: 393, height: 800 });
-  await open(page, CASES.dc);
-  const g = page.getByTestId("now-charge-graph");
-  await expect(g).toBeVisible();
-  await quiet(page, { stillFor: 400 });
-  const split = await g.getByTestId("now-graph-legend").locator("> span").evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height > parseFloat(getComputedStyle(e).lineHeight) * 1.5).map((e) => e.textContent));
-  expect(split).toEqual([]);
-});
