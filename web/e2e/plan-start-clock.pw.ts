@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { quiet } from "./settle";
 import { DEMO_PLAN, stubApi } from "./stub";
 
 // "Leave at 8:00" is 8:00 where the trip starts, and a night's leave time is the hotel's. The form says so only where the clock is not the
@@ -50,6 +51,8 @@ async function open(browser: Browser, inputs: Saved, { width = 393, scheme = "da
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Way back/ }).click();
   await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
+  // A time picked before the start's zone is known is read on the viewer's clock: wait for the answer, unless the test holds or refuses it.
+  if (zones === true) await quiet(page);
   return { page, plans, saves };
 }
 const whose = (page: Page) => page.locator("[data-plan-when-clock]");
@@ -91,6 +94,7 @@ test("\"+1h\" is an hour from now wherever the trip starts, and follows a new st
   await page.getByRole("button", { name: "+1h", exact: true }).click(); // 12:42 in Denver
   await page.getByRole("button", { name: /swap/i }).click(); // now from Chicago: 13:42
   await expect(whose(page)).toHaveCount(0);
+  await quiet(page); // the new start's zone has arrived
   await plan(page);
   await expect.poll(() => plans.length).toBe(1);
   expect(plans[0]).toMatchObject({ depart_local: "2026-11-17T13:42", depart_at: "2026-11-17T19:42:00.000Z" });
@@ -191,7 +195,12 @@ for (const way of [
     answer();
     await expect(whose(page)).toHaveText(way.mark); // the zone is known now
     await expect(date).toHaveText(shown);
-    await page.getByRole("tab", { name: "Saved" }).click();
+    // The tap can miss while the page scrolls to the map with the new plan.
+    const savedTab = page.getByRole("tab", { name: "Saved" });
+    await expect(async () => {
+      await savedTab.click();
+      await expect(savedTab).toHaveAttribute("aria-selected", "true", { timeout: 1000 });
+    }).toPass({ timeout: 15000 });
     await page.getByPlaceholder(/^(Update|Save current)/).fill("West");
     await page.getByRole("button", { name: /^(Save|Update|Save as new)$/ }).first().click();
     await expect.poll(() => saves.length).toBe(1);
