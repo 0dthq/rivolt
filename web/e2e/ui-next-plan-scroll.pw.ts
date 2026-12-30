@@ -1,5 +1,5 @@
 import { expect, test, type Browser } from "@playwright/test";
-import { settled } from "./settle";
+import { quiet, settled } from "./settle";
 import { DEMO_PLAN, stubApi } from "./stub";
 
 // Phone, map-first: when a plan arrives the page brings the map into view by itself, so
@@ -81,7 +81,7 @@ for (const [what, height] of [["grows", "160px"], ["shrinks", "0px"]] as const) 
   await plan();
   const gap = () => page.evaluate(() => Math.round(document.querySelector("[data-plan-area='map']")!.getBoundingClientRect().top - document.querySelector("header.sticky")!.getBoundingClientRect().bottom));
   await expect.poll(async () => { const g = await gap(); return g >= 6 && g <= 10 ? "under the top bar" : `gap ${g}px`; }, { timeout: 5000 }).toBe("under the top bar");
-  await page.waitForTimeout(500);
+  await quiet(page, { stillFor: 500 });
   expect(await gap()).toBeGreaterThanOrEqual(6);
   expect(await gap()).toBeLessThanOrEqual(10);
   await ctx.close();
@@ -99,7 +99,7 @@ for (const frames of ["the suite's clock", "the browser's own frames"]) test(`ph
     }); });
   });
   await plan();
-  await page.waitForTimeout(2000);
+  await quiet(page, { stillFor: 2000 });
   const gap = await page.evaluate(() => Math.round(document.querySelector("[data-plan-area='map']")!.getBoundingClientRect().top - document.querySelector("header.sticky")!.getBoundingClientRect().bottom));
   expect(gap).toBeGreaterThanOrEqual(6);
   expect(gap).toBeLessThanOrEqual(10);
@@ -110,12 +110,12 @@ for (const frames of ["the suite's clock", "the browser's own frames"]) test(`ph
 test("@webkit phone: what changes above the map later than a second after the plan does not scroll the page", async ({ browser }) => {
   const { ctx, page, plan } = await openPlanner(browser);
   await plan();
-  await page.waitForTimeout(1500);
+  await page.waitForFunction(() => performance.now() - (window as unknown as W).shown! > 1500); // past the second in which the page goes along
   const asked = () => page.evaluate(() => (window as unknown as W).scrolls.length);
   const before = await asked();
   expect(before).toBeGreaterThan(0);
   await page.evaluate(() => { (document.querySelector("main h1") as HTMLElement).style.height = "160px"; });
-  await page.waitForTimeout(500);
+  await quiet(page, { stillFor: 500 });
   expect(await asked()).toBe(before);
   await ctx.close();
 });
@@ -190,7 +190,7 @@ for (const [what, stays] of [["a tap", false], ["Space held on a button", false]
   answer();
   await expect.poll(place).not.toBe("no plan");
   if (stays) {
-    await page.waitForTimeout(1500);
+    await quiet(page, { stillFor: 1500 });
     expect(await page.evaluate(() => (window as unknown as W).scrolls)).toEqual([]);
   } else await expect.poll(place).toBe("under the top bar");
   await ctx.close();
@@ -228,7 +228,7 @@ for (const [behavior, when] of [["instant", "at rest"], ["smooth", "at rest"], [
   }, [behavior, when]);
   await page.getByTestId("demo-presets").getByRole("button", { name: /LA to Las Vegas/ }).click();
   await page.waitForFunction(() => (window as unknown as { wentBack?: boolean }).wentBack && window.scrollY === 0);
-  await page.waitForTimeout(3000);
+  await quiet(page, { stillFor: 3000 });
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await ctx.close();
 });
