@@ -81,8 +81,8 @@ test("a drive offers Share drive, with a generic file name and no request to the
   await page.screenshot({ path: path.join(SHOTS, "share-trip-iphone-dark.png") });
   // The sheet sits above the phone bottom nav, so Close is the top element at its centre and closes it.
   const box = await dlg.getByRole("button", { name: "Close" }).boundingBox();
-  const top = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.textContent, [box!.x + box!.width / 2, box!.y + box!.height / 2]);
-  expect(top).toBe("✕");
+  const top = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.getAttribute("aria-label"), [box!.x + box!.width / 2, box!.y + box!.height / 2]);
+  expect(top).toBe("Close");
   await dlg.getByRole("button", { name: "Close" }).click();
   await expect(dlg).toHaveCount(0);
   await ctx.close();

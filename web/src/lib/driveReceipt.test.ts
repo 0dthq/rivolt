@@ -46,6 +46,10 @@ describe("the receipt of one drive", () => {
     expect(m.mapNames).toBeFalsy();
     expect(driveReceiptSays(m)).toContain("The map leaves out the area around home");
   });
+  it("cuts the minutes like the drive page's Duration, never rounding up", () => {
+    // 40 min 50 s: the page says "40m", so the receipt must not say "41 min".
+    expect(build(PRIVATE_CARD, { ...drive, DrivingSeconds: 40 * 60 + 50 } as Drive).big[1]).toBe("40 min");
+  });
   it("follows the unit, and a round trip says its legs and counts driving time only", () => {
     expect(build(PRIVATE_CARD, drive, "km").big[0]).toBe("82 km");
     const m = build(PRIVATE_CARD, { ...drive, round_trip_legs: 3, DrivingSeconds: 3600, EndedAt: "2026-10-19T17:32:00Z" } as Drive);

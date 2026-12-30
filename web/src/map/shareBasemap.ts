@@ -17,12 +17,10 @@ import { addArrow, lanes, LOOK, placeArrows, toLngLat, toPx, type Ends, type Way
 export type Basemap = {
   // The map picture, drawn at twice the CSS size so the card (1080 px) stays sharp.
   image: HTMLCanvasElement;
-  // The receipt paper this map is drawn for: its route is already in the picture, under the names, and `lines` is empty. False on the share card.
-  paper: ReceiptTheme | false;
+  // The receipt paper this map is drawn for: its route is already in the picture, under the names.
+  paper: ReceiptTheme;
   // Whether the drawn picture carries a state's or a city's name: open country has neither, whatever was asked for.
   named: boolean;
-  // The segments projected into the picture's CSS pixels (w x h), each kept apart so a cut-off stretch is never joined by a line.
-  lines: [number, number][][];
   w: number;
   h: number;
 };
@@ -31,11 +29,6 @@ export const BASEMAP_MAX_ZOOM = 12;
 const PAD = 0.1;
 const SCALE = 2;
 const IDLE_TIMEOUT_MS = 15_000;
-
-// shareBasemapStyle is the card's map style: dark whatever the app's theme (the card is a fixed dark image), labels off.
-export function shareBasemapStyle(origin: string, tilesPath: string): StyleSpecification {
-  return buildStyle({ flavor: "dark", origin, tilesPath, glyphsPath: "", dem: null });
-}
 
 // What a receipt's map changes in the app's basemap. The picture is 1080 px wide and mostly looked at about 360 px wide on a phone, so borders,
 // main roads and names are drawn about three times as large as on a map in the app, and in colors that hold up next to the paper.
@@ -94,7 +87,7 @@ export function paperBasemapStyle(origin: string, tilesPath: string, glyphsPath:
 
 // renderShareBasemap draws the basemap for the segments into a w x h box, or null when it cannot (no tile archive, no WebGL, a tile read that
 // failed, aborted): the card then carries the plain line.
-export async function renderShareBasemap(segments: string[], w: number, h: number, look: { paper?: ReceiptTheme; names?: boolean; ways?: Way[] } = {}, signal?: AbortSignal): Promise<Basemap | null> {
+export async function renderShareBasemap(segments: string[], w: number, h: number, look: { paper: ReceiptTheme; names?: boolean; ways?: Way[] }, signal?: AbortSignal): Promise<Basemap | null> {
   const tiles = tilesPMTilesURL();
   if (!tiles.startsWith("/") || !webglAvailable()) return null;
   // A segment too short to draw is dropped with its way.
@@ -119,7 +112,7 @@ export async function renderShareBasemap(segments: string[], w: number, h: numbe
   document.body.appendChild(el);
   const map = new ml.Map({
     container: el,
-    style: look.paper ? paperBasemapStyle(location.origin, tiles, look.names ? tilesGlyphsURL() : "", paths, ways, look.paper) : shareBasemapStyle(location.origin, tiles),
+    style: paperBasemapStyle(location.origin, tiles, look.names ? tilesGlyphsURL() : "", paths, ways, look.paper),
     bounds: [[minLon, minLat], [maxLon, maxLat]] as LngLatBoundsLike,
     fitBoundsOptions: { padding: { top: h * PAD, bottom: h * PAD, left: w * PAD, right: w * PAD }, maxZoom: BASEMAP_MAX_ZOOM },
     interactive: false,
@@ -131,11 +124,11 @@ export async function renderShareBasemap(segments: string[], w: number, h: numbe
   let failed = false;
   // Before any tile asks for them: an image added on demand reaches only the tile that asked first. The lanes need the map's projection.
   map.once("styledata", () => {
-    if (look.paper && look.names) {
+    if (look.names) {
       const coordinates = ([[0, 0], [w, 0], [w, h], [0, h], [0, 0]] as [number, number][]).map((p) => { const c = map.unproject(p); return [c.lng, c.lat]; });
       (map.getSource("frame") as GeoJSONSource).setData({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates } });
     }
-    if (!look.paper || !ways.includes("out") || !ways.includes("back")) return;
+    if (!ways.includes("out") || !ways.includes("back")) return;
     for (const way of ["out", "back"] as const) addArrow(map, `arrow-${way}`, RECEIPT_COLORS[look.paper][way === "out" ? "wayOut" : "wayBack"], LOOK.card.arrowLong, LOOK.card.arrowWide, LOOK.card.rim);
     const legs = paths.map((p, i) => ({ way: ways[i], pts: toPx(map, p.map(([lat, lon]) => [lon, lat])), ends: [[p[0][1], p[0][0]], [p[p.length - 1][1], p[p.length - 1][0]]] as Ends }));
     const moved = lanes(legs, LOOK.card.offset, 40, LOOK.card.round);
@@ -170,13 +163,7 @@ export async function renderShareBasemap(segments: string[], w: number, h: numbe
     const g = image.getContext("2d");
     if (!g) return null;
     g.drawImage(src, 0, 0);
-    const lines = look.paper ? [] : paths.map((p) =>
-      p.map(([lat, lon]) => {
-        const pt = map.project([lon, lat]);
-        return [pt.x, pt.y] as [number, number];
-      }),
-    );
-    return { image, paper: look.paper ?? false, named, lines, w, h };
+    return { image, paper: look.paper, named, w, h };
   } catch {
     return null;
   } finally {

@@ -27,30 +27,16 @@ function enc(points: [number, number][]): string {
   return out;
 }
 
-describe("shareBasemapStyle", () => {
-  it("has no symbol layer, no glyphs, no sprite, no terrain, and reads only our own tile route", async () => {
-    const { shareBasemapStyle } = await import("./shareBasemap");
-    const style = shareBasemapStyle(ORIGIN, "/api/maps/tiles/us.pmtiles");
-    expect(style.layers.length).toBeGreaterThan(0);
-    for (const l of style.layers) expect(l.type, l.id).not.toBe("symbol");
-    expect(style.glyphs).toBeUndefined();
-    expect(style.sprite).toBeUndefined();
-    expect(Object.keys(style.sources)).toEqual(["protomaps"]);
-    expect(style.layers.some((l) => l.type === "hillshade" || l.type === "raster")).toBe(false);
-    const urls = styleURLs(style);
-    expect(urls).toEqual([`pmtiles://${ORIGIN}/api/maps/tiles/us.pmtiles`]);
-  });
-});
-
 describe("paperBasemapStyle", () => {
   const paths: [number, number][][] = [[[34, -118], [35, -117]], [[36, -116], [37, -115]]];
   const make = async (glyphs: string) => (await import("./shareBasemap")).paperBasemapStyle(ORIGIN, "/api/maps/tiles/us.pmtiles", glyphs, paths);
   const bg = (s: { layers: { type: string; paint?: unknown }[] }) => (s.layers.find((l) => l.type === "background")!.paint as Record<string, string>)["background-color"];
 
-  it("is light, and the dark card's style stays dark", async () => {
-    const { shareBasemapStyle } = await import("./shareBasemap");
-    expect(bg(await make(""))).toBe("#E9EBE6");
-    expect(bg(shareBasemapStyle(ORIGIN, "/api/maps/tiles/us.pmtiles"))).toBe("#080B10");
+  it("is light on light paper, and reads only our own tile route, with no sprite or terrain", async () => {
+    const style = await make("");
+    expect(bg(style)).toBe("#E9EBE6");
+    expect(style.sprite).toBeUndefined();
+    expect(style.layers.some((l) => l.type === "hillshade" || l.type === "raster")).toBe(false);
   });
   it("without names has no symbol layer and no glyphs, and the route on top with its segments apart", async () => {
     const s = await make("");
@@ -83,7 +69,7 @@ describe("renderShareBasemap", () => {
     document.body.innerHTML = "";
   });
 
-  async function run(segments: string[], look?: { paper?: boolean; names?: boolean }, labels: string[] = []) {
+  async function run(segments: string[], look: { paper: string; names?: boolean } = { paper: "light" }, labels: string[] = []) {
     vi.resetModules(); // each run its own map
     let options: Record<string, unknown> | undefined;
     const given: Record<string, unknown> = {};
@@ -125,7 +111,7 @@ describe("renderShareBasemap", () => {
     // jsdom has no 2d canvas; the picture copy is not what is under test.
     HTMLCanvasElement.prototype.getContext = (() => ({ drawImage() {} })) as never;
     const { renderShareBasemap } = await import("./shareBasemap");
-    const out = await renderShareBasemap(segments, 920, 300, look);
+    const out = await renderShareBasemap(segments, 920, 300, look as never);
     return { out, options: options!, given };
   }
 
@@ -152,7 +138,7 @@ describe("renderShareBasemap", () => {
 
   it("says it names places only when the drawn frame carries a name: open country has none", async () => {
     const seg = [enc([[34, -118], [35, -117]])];
-    const named = async (names: boolean, labels: string[]) => (await run(seg, { paper: "light", names } as never, labels)).out!.named;
+    const named = async (names: boolean, labels: string[]) => (await run(seg, { paper: "light", names }, labels)).out!.named;
     expect(await named(true, [])).toBe(false);
     expect(await named(true, ["places_region"])).toBe(true);
     expect(await named(true, ["places_locality"])).toBe(true);
@@ -161,30 +147,29 @@ describe("renderShareBasemap", () => {
 
   it("keeps names inside the picture: the frame's edge takes its room before any name does", async () => {
     const seg = [enc([[34, -118], [35, -117]])];
-    const { given } = await run(seg, { paper: "light", names: true } as never);
+    const { given } = await run(seg, { paper: "light", names: true });
     expect((given.frame as { geometry: { coordinates: number[][] } }).geometry.coordinates).toEqual([[0, 0], [920, 0], [920, 300], [0, 300], [0, 0]]);
     expect((await run(seg, { paper: "light" })).given.frame).toBeUndefined();
   });
 
   it("keeps a gap between segments: two lines, never joined", async () => {
-    const { out } = await run([enc([[34, -118], [34.1, -118.1]]), enc([[34.3, -118.3], [34.4, -118.4]])]);
-    expect(out?.lines.length).toBe(2);
+    const { options } = await run([enc([[34, -118], [34.1, -118.1]]), enc([[34.3, -118.3], [34.4, -118.4]])]);
+    expect((options.style as { sources: { route: { data: { geometry: { coordinates: number[][][] } } } } }).sources.route.data.geometry.coordinates.length).toBe(2);
   });
 
-  it("asks for the light style on paper, with a symbol layer only when names are wanted, and the dark one otherwise", async () => {
+  it("asks for a symbol layer only when names are wanted", async () => {
     const seg = [enc([[34, -118], [35, -117]])];
     const has = (o: Record<string, unknown>) => (o.style as { layers: { type: string }[] }).layers.some((l) => l.type === "symbol");
-    const dark = await run(seg), plain = await run(seg, { paper: "light" }), named = await run(seg, { paper: "light", names: true });
-    expect([dark, plain, named].map((r) => r.out!.paper)).toEqual([false, "light", "light"]);
-    expect([dark, plain, named].map((r) => has(r.options))).toEqual([false, false, true]);
-    expect([dark, plain, named].map((r) => r.out!.lines.length)).toEqual([1, 0, 0]); // on paper the route is in the picture already
+    const plain = await run(seg), named = await run(seg, { paper: "light", names: true });
+    expect([plain, named].map((r) => r.out!.paper)).toEqual(["light", "light"]);
+    expect([plain, named].map((r) => has(r.options))).toEqual([false, true]);
   });
 
   it("returns null with no tile archive", async () => {
     vi.doMock("../lib/config", () => ({ tilesPMTilesURL: () => "" }));
     vi.doMock("./webgl", () => ({ webglAvailable: () => true }));
     const { renderShareBasemap } = await import("./shareBasemap");
-    expect(await renderShareBasemap([enc([[1, 1], [2, 2]])], 100, 100)).toBeNull();
+    expect(await renderShareBasemap([enc([[1, 1], [2, 2]])], 100, 100, { paper: "light" })).toBeNull();
   });
 });
 

@@ -18,6 +18,8 @@ export type ReceiptModel = {
   ways?: { each: ("out" | "back" | "")[]; there: string; back: string };
   /** Whether that map names states and larger cities: only on a picture that names places. */
   mapNames?: boolean;
+  /** Whether the picture says the time of day (a drive's receipt). */
+  timed?: boolean;
   lines: ReceiptLine[];
   totals: { label: string; value: string }[];
   // `note` is a small line of its own under the amount.

@@ -49,10 +49,11 @@ export function buildDriveReceiptModel(d: Drive, o: { model: string; unit: Dista
     sub: [way ? day : "", times, legs > 1 ? `${legs} legs` : "", o.sample ? "Sample data" : ""].filter(Boolean).join(" · "),
     map: o.parts.map && o.segments?.length ? o.segments : null,
     mapNames: !!way,
+    timed: !!times,
     lines: [],
     totals,
     cost,
-    big: [distance, seconds > 0 ? hmin(seconds) : ""],
+    big: [distance, seconds > 0 ? hmin(Math.floor(seconds / 60) * 60) : ""],
     footer: DRIVE_RECEIPT_FOOTER,
   };
 }
@@ -60,7 +61,7 @@ export function buildDriveReceiptModel(d: Drive, o: { model: string; unit: Dista
 /** What the image shows, in plain words. `mapNamed`: the drawn map carries names. */
 export function driveReceiptSays(m: ReceiptModel, mapNamed = false): string {
   const named = !!m.mapNames;
-  const timed = /\d{1,2}:\d{2}/.test(m.sub);
+  const timed = !!m.timed;
   const has = ["the day", ...(timed ? ["start and end time"] : []), "distance", "driving time", ...(named ? ["start and destination areas"] : []), ...(m.totals.some((t) => t.label === "Efficiency") ? ["efficiency"] : []), ...(m.totals.some((t) => t.label === "Battery") ? ["charge levels"] : []), ...(m.cost ? ["estimated charging cost"] : [])];
   const map = m.map ? `${mapNamed ? " The map names states or larger cities. It" : " The map"} leaves out the area around home, the start and the destination.` : " No map.";
   return `Shows ${has.slice(0, -1).join(", ")} and ${has[has.length - 1]}.${named ? "" : " No places are named."}${map}`;

@@ -1,0 +1,99 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { Drive } from "../lib/api";
+
+const postcard = vi.hoisted(() => vi.fn());
+const paint = vi.hoisted(() => vi.fn(() => false));
+vi.mock("../lib/config", () => ({ ensureConfig: vi.fn().mockResolvedValue({ features: {} }) }));
+vi.mock("../lib/api", () => ({ backend: { drivePostcard: postcard, listOwnedVehicles: vi.fn().mockResolvedValue({ vehicles: [] }) } }));
+vi.mock("../lib/demo", () => ({ inDemo: () => false }));
+vi.mock("../lib/pictureFonts", () => ({ usePictureFonts: () => true, loadPictureFonts: vi.fn(), PREVIEW_CANVAS: {} }));
+vi.mock("../lib/receiptCard", () => ({ MAP_BOX: { w: 1, h: 1 }, paintReceipt: paint, receiptBlob: vi.fn() }));
+vi.mock("../map/shareBasemap", () => ({ renderShareBasemap: vi.fn().mockResolvedValue(null) }));
+
+import { buildDriveReceiptModel, driveReceiptSays } from "../lib/driveReceipt";
+import { FULL_CARD } from "../lib/shareParts";
+import { ShareTripButton } from "./ShareButtons";
+
+const drive = { ID: "d1", StartedAt: "2026-10-19T14:32:00Z", EndedAt: "2026-10-19T15:00:00Z", DistanceMi: 5, EnergyUsedKWh: 2, StartSoCPct: 80, EndSoCPct: 78, estimated_cost: 2, estimated_currency: "USD" } as unknown as Drive;
+const answer = { version: 1, distance_mi: 5, start: { label: "Start area" }, end: { label: "Destination area" }, route: { segments: ["abc"] } };
+const named = { ...answer, start: { label: "Pasadena area" }, end: { label: "Azusa area" } };
+const open = (d: Drive, last?: object) => {
+  const qc = new QueryClient();
+  qc.setQueryData(["auth", "me"], { user_id: "u1" });
+  if (last) window.localStorage.setItem("rivolt.driveReceipt.u1", JSON.stringify(last));
+  render(
+    <QueryClientProvider client={qc}>
+      <ShareTripButton drive={d} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Share drive" }));
+};
+const says = () => screen.getByTestId("trip-receipt-says").textContent;
+const canSave = () => !(screen.getByRole("button", { name: "Save image" }) as HTMLButtonElement).disabled;
+
+afterEach(() => {
+  cleanup();
+  postcard.mockReset();
+  paint.mockClear();
+  window.localStorage.clear();
+});
+
+it("only the cost is on and the route is still loading: no time of day", () => {
+  postcard.mockReturnValue(new Promise(() => {}));
+  open(drive, { cost: true });
+  expect(says()).not.toContain("start and end time");
+});
+
+it("only the cost is on and the route couldn't be loaded: no time of day", async () => {
+  let fail: (e: Error) => void = () => {};
+  postcard.mockReturnValue(new Promise((_, rej) => (fail = rej)));
+  open(drive, { cost: true });
+  fail(new Error("offline"));
+  await new Promise((r) => setTimeout(r, 0));
+  expect(says()).not.toContain("start and end time");
+});
+
+it("a mix kept from another drive never adds the time of day on a drive without a cost", async () => {
+  postcard.mockImplementation((_id: string, places: boolean) => Promise.resolve(places ? named : answer));
+  open({ ...drive, estimated_cost: undefined } as Drive, { places: true, map: true });
+  await waitFor(() => expect(canSave()).toBe(true));
+  expect(says()).not.toContain("start and end time");
+});
+
+it("names that couldn't be loaded don't take the map's switch away", async () => {
+  postcard.mockImplementation((_id: string, places: boolean) => (places ? Promise.reject(new Error("offline")) : Promise.resolve(answer)));
+  open(drive);
+  fireEvent.click(await screen.findByLabelText("Places: towns"));
+  await screen.findByTestId("trip-card-missing");
+  expect(screen.queryByLabelText("Route map")).not.toBeNull();
+});
+
+it("a time written without a colon (Canadian French) is still said", () => {
+  const real = Date.prototype.toLocaleTimeString;
+  const spy = vi.spyOn(Date.prototype, "toLocaleTimeString").mockImplementation(function (this: Date, _l, o) {
+    return real.call(this, "fr-CA", o);
+  });
+  const m = buildDriveReceiptModel(drive, { model: "R1T", unit: "mi", parts: FULL_CARD, segments: ["abc"], full: true, sample: false });
+  spy.mockRestore();
+  expect(driveReceiptSays(m)).toContain("start and end time");
+});
+
+it("Full details, chosen by the user, adds the time of day", async () => {
+  postcard.mockImplementation((_id: string, places: boolean) => Promise.resolve(places ? named : answer));
+  open(drive);
+  await waitFor(() => expect(canSave()).toBe(true));
+  fireEvent.click(screen.getByRole("button", { name: "Full details" }));
+  await waitFor(() => expect(says()).toContain("start and end time"));
+  expect(screen.getByRole("button", { name: "Full details" }).getAttribute("aria-pressed")).toBe("true");
+});
+
+it("a merged round trip offers no places: its id is the first leg's, which ends at the first stop", async () => {
+  postcard.mockImplementation((_id: string, places: boolean) => Promise.resolve(places ? named : answer));
+  open({ ...drive, round_trip_legs: 3 } as Drive, { places: true, map: true });
+  await waitFor(() => expect(canSave()).toBe(true));
+  expect(screen.queryByLabelText("Places: towns")).toBeNull();
+  expect(postcard.mock.calls.some((c) => c[1] === true)).toBe(false);
+  expect(says()).toContain("No places are named");
+});

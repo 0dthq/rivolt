@@ -27,7 +27,7 @@ export function useShareParts(card: ShareCard) {
 export function ShareChoices({ parts, has, missing, failed = false, what = "trip", onChoose }: { parts: TripCardParts; has: TripCardParts; missing: string; failed?: boolean; what?: "trip" | "drive"; onChoose: (p: TripCardParts) => void }) {
   const keys = (Object.keys(LABEL) as (keyof TripCardParts)[]).filter((k) => has[k]);
   // Private means nothing is on, a part this trip has no switch for included: it would show on the next trip that has one.
-  const isPrivate = Object.values(parts).every((on) => !on), isFull = isFullDetails(parts, has);
+  const isPrivate = Object.values(parts).every((on) => !on), isFull = isFullDetails(parts, what === "drive" ? { ...has, exact: true } : has);
   const turn = (k: keyof TripCardParts, on: boolean) => onChoose({ ...parts, name: parts.name && has.name, cost: parts.cost && has.cost, [k]: on });
   const them = missing === "map" ? "it" : "them";
   return (
