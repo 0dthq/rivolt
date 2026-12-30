@@ -28,10 +28,12 @@ for (const [name, opts] of STATES)
   for (const [width, height] of [[393, 659], [1280, 900]] as const)
     test(`@webkit what is under the Now card stays put: ${name}, ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height });
-      await stubApi(page, { ...opts, nowEndpoint: true, designPreview: ["now_parked_graph"] });
+      // Nothing moves as long as the answers are in before the page stops waiting (4 s, lib/useSettled), so this says when they come:
+      // staggered, and all of them well inside it on a slow runner too.
+      await stubApi(page, { ...opts, nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
       await page.route(/\/api\//, async (route) => {
         const path = new URL(route.request().url()).pathname;
-        const ms = LATE.find(([re]) => re.test(path))?.[1] ?? 0;
+        const ms = (LATE.find(([re]) => re.test(path))?.[1] ?? 0) / 2;
         if (ms) await new Promise((r) => setTimeout(r, ms));
         await route.fallback();
       });
@@ -76,6 +78,37 @@ for (const [name, opts] of STATES)
           expect.soft(Math.max(span(tops), span(lefts)), `${load}: "${what}" was seen at y ${[...new Set(tops)]}, x ${[...new Set(lefts)]}`).toBeLessThanOrEqual(2);
       }
     });
+
+// A slow connection: the reads run past the page's wait. The month is there when the wait ends or when its own figures are in,
+// whichever is later, and what arrives after that moves it once.
+test("@webkit on a slow connection the month does not wait for the last read, and moves once at most", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
+  await page.route(/\/api\//, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    await new Promise((r) => setTimeout(r, 700 + (LATE.find(([re]) => re.test(path))?.[1] ?? 0)));
+    await route.fallback();
+  });
+  await page.addInitScript(() => {
+    const w = window as unknown as { __m: { on?: number; seen?: number; tops: number[] } };
+    w.__m = { tops: [] };
+    setInterval(() => {
+      if (document.documentElement.hasAttribute("data-settling")) w.__m.on ??= performance.now();
+      const month = document.querySelector('[data-testid="now-month"]');
+      if (!month || getComputedStyle(month).visibility === "hidden") return;
+      w.__m.seen ??= performance.now();
+      const top = Math.round(month.getBoundingClientRect().top + window.scrollY);
+      if (w.__m.tops[w.__m.tops.length - 1] !== top) w.__m.tops.push(top);
+    }, 25);
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 20_000 });
+  await quiet(page);
+  const { on = 0, seen = 0, tops } = await page.evaluate(() => (window as unknown as { __m: { on?: number; seen?: number; tops: number[] } }).__m);
+  expect(on, "the page was never waited for").toBeGreaterThan(0);
+  expect(seen - on, "the month waited past the end of the wait").toBeLessThan(5_000);
+  expect(tops.length, `the month was seen at y ${tops}`).toBeLessThanOrEqual(2);
+});
 
 // The page never stays half empty: a read that fails lets the month in at once, a slow or silent one after a few seconds, and until
 // then a placeholder stands where the month will be.
@@ -138,15 +171,16 @@ for (const [name, read, how] of TROUBLE)
     }
     else {
       expect(held, "held for the set time, no longer").toBeGreaterThan(3_000);
-      // Never past the hard end (lib/useSettled); a slowed page's reads come back late, which moves the wait's start.
-      expect(held).toBeLessThan(process.env.E2E_SLOW ? 11_000 : 6_000);
+      // Never past the end of the wait (lib/useSettled), give or take a busy page's timers.
+      expect(held).toBeLessThan(6_000);
     }
     await page.unrouteAll({ behavior: "ignoreErrors" });
   });
 
 test("@webkit a parked truck with no graph to draw: its room is closed before the month shows", async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 659 });
-  await stubApi(page, { scenario: "parked", nowEndpoint: true, designPreview: ["now_parked_graph"] });
+  // ownTiming: the other reads are in well before the page stops waiting (4 s), on a slow runner too.
+  await stubApi(page, { scenario: "parked", nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
   await page.route(/parked-series/, async (route) => {
     await new Promise((r) => setTimeout(r, 1_300));
     await route.fallback();
@@ -173,7 +207,8 @@ for (const [what, read] of [["open charge", /\/api\/charges(\?|$)/], ["samples",
   for (const times of [Infinity, 1])
   test(`@webkit a ${what} read that fails ${times === 1 ? "once" : "every time"} moves nothing once it is seen`, async ({ page }) => {
     await page.setViewportSize({ width: 393, height: 659 });
-    await stubApi(page, { scenario: "charging", chargeCase: charge, nowEndpoint: true, designPreview: ["now_parked_graph"] });
+    // ownTiming: the read and its retry are over before the page stops waiting (4 s), on a slow runner too.
+    await stubApi(page, { scenario: "charging", chargeCase: charge, nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
     let failed = 0;
     await page.route(read, (route) => (failed++ < times ? route.fulfill({ status: 500, contentType: "application/json", body: "{}" }) : route.fallback()));
     await page.addInitScript(() => {

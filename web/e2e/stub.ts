@@ -238,6 +238,8 @@ export type StubOptions = {
   parkedPlace?: "home" | "away" | "unknown";
   // The sky word beside the outside temperature.
   sky?: "clear" | "thunder" | "partly_cloudy";
+  // The spec says when each answer comes: the slowed run adds nothing to them.
+  ownTiming?: boolean;
   // How far the truck is from home when it is away, in place of the stub's few miles.
   farKm?: number;
 };
@@ -246,7 +248,7 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
   watchRequests(page); // for quiet(page), e2e/settle.ts
   // A live run (E2E_LIVE_URL, the rc smoke against preview) uses the real backend: stub nothing.
   if (process.env.E2E_LIVE_URL) return;
-  await slowPage(page); // before the first route, so every stubbed answer is slowed
+  await slowPage(page, { answers: !opts.ownTiming }); // before the first route, so every stubbed answer is slowed
   const { failedSleeps6h = 0, scenario = "parked", signedIn = true, landing = false, admin = true, noTiles = false, tilesUrl = "", signupDisabled = false, rivian = "ok", nowEndpoint = false, demo = false, demoOnly = false, drain = "absent", historyImport = false, tripShare = false, designPreview = [], liveSamples = false, liveDestination, chargeCase, driveCase, parkedCase, parkedDelayMs = 0, parkedPlace = "home", sky = "clear", farKm, noFix = false, accessRefused = false } = opts;
   // Away is a few miles north of home, or farKm of it.
   const awayLat = farKm ? HOME.latitude + farKm / 111.195 : 40.05;
