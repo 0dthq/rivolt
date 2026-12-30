@@ -1,4 +1,5 @@
 import { hadDestination, rememberDestination } from "../lib/nowCardSize";
+import { retryUnlessLimit } from "../lib/proLimit";
 import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { backend, DETAIL_SAMPLE_LIMIT, type Sample } from "../lib/api";
@@ -66,12 +67,14 @@ export function useDriveSeriesState(vehicleId: string, enabled: boolean, started
     queryKey: ["samples", "now-drive", vehicleId, startedMs],
     enabled: on,
     queryFn: () => backend.samples(new Date(startedMs - 30_000), DETAIL_SAMPLE_LIMIT, new Date(Date.now() + 60_000), vehicleId).then((r) => forVehicle(r, vehicleId)),
+    retry: retryUnlessLimit(1),
+    meta: { holdsPage: true },
     refetchInterval: LIVE_GRAPH_REFRESH_MS,
     refetchIntervalInBackground: false,
     staleTime: 1_000,
   });
   const series = useMemo(() => (on && q.data ? driveSeries(q.data, startedMs) : null), [on, q.data, startedMs]);
-  return { series, pending: on && q.isPending && q.failureCount === 0 };
+  return { series, pending: on && q.isPending && q.errorUpdateCount === 0 };
 }
 
 // Where the truck's own navigation is taking it (the endpoint's own answer: a 404 is off and nothing is shown, a 204 no trip). Read while the

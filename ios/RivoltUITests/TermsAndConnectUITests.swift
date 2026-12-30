@@ -49,6 +49,8 @@ final class TermsAndConnectUITests: XCTestCase {
         let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Demo.")).firstMatch
         XCTAssertTrue(pill.waitForExistence(timeout: 20), "the demo's DEMO pill shows")
         XCTAssertFalse(text("Connect your Rivian", in: app).exists, "the demo replaced the connect step")
+        let account = app.buttons["Account"].firstMatch
+        XCTAssertTrue(account.exists && account.isHittable, "the account's circle opens the menu in the demo too")
     }
 
     private func type(_ s: String, into field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
