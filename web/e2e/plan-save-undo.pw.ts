@@ -237,3 +237,30 @@ test("a refused Bring back is not called done, and one that would drop changes a
   await expect(page.getByRole("alert")).toContainText("so nothing was brought back");
   await expect(page.getByText(/is back\./)).toHaveCount(0);
 });
+
+test("a name typed on the Saved tab stays through an Undo, and a cleared one is filled again on coming back", async ({ page }) => {
+  const { db } = await open(page);
+  await swap(page);
+  await page.getByRole("tab", { name: /^Saved/ }).click();
+  const field = page.getByPlaceholder(/Save current trip as|^Update /);
+  await page.getByRole("button", { name: "Update", exact: true }).click();
+  const undo = page.getByRole("button", { name: "Undo" }).locator("visible=true");
+  await expect(undo).toBeVisible();
+  // The name is typed while the Undo's answer is still on its way.
+  let answer = () => {};
+  const held = new Promise<void>((ok) => (answer = ok));
+  await page.route("**/api/trips/saved/st-a/restore", async (r) => {
+    await held;
+    return r.fallback();
+  });
+  await undo.click();
+  await field.fill("Aunt May");
+  answer();
+  await expect(page.getByText(/earlier version of .* is back/).locator("visible=true")).toBeVisible();
+  expect(db.restores).toHaveLength(1);
+  await expect(field).toHaveValue("Aunt May");
+  await field.fill("");
+  await page.getByRole("tab", { name: "Planner" }).click();
+  await page.getByRole("tab", { name: /^Saved/ }).click();
+  await expect(field).toHaveValue("Way back");
+});

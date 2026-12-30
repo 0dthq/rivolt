@@ -1,0 +1,1 @@
+- A new notification the evening before a saved trip leaves: if the truck doesn't have the charge the plan needs, you're told to plug in tonight. For saved trips with a departure day and time; on unless you turn it off.

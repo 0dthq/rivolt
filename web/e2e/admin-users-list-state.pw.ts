@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 import { quiet } from "./settle";
@@ -52,7 +52,7 @@ test("search and filter are in the URL and survive opening a user, All users, Ba
   // Open a user, come back with "All users": same view.
   await page.getByRole("link", { name: "Open Anna" }).click();
   await expect(page).toHaveURL(/\/admin\/users\/u4$/);
-  await page.getByRole("link", { name: "← All users" }).click();
+  await page.getByRole("link", { name: "All users" }).click();
   await expect(page).toHaveURL(/\/admin\/users\?q=ann&f=reauth$/);
   await expect.poll(() => ids(page)).toEqual(["u2", "u4"]);
   await expect(page.getByRole("searchbox", { name: "Search users" })).toHaveValue("ann");
@@ -140,7 +140,7 @@ test("typing quickly in the search box loses no characters, and the URL follows 
   // Back from a user restores what was typed, even when opened before the URL caught up.
   await box.fill("bo");
   await page.getByRole("link", { name: "Open Bob" }).click();
-  await page.getByRole("link", { name: "← All users" }).click();
+  await page.getByRole("link", { name: "All users" }).click();
   await expect(page).toHaveURL(/\/admin\/users\?q=bo$/);
   await expect(page.getByRole("searchbox", { name: "Search users" })).toHaveValue("bo");
 });

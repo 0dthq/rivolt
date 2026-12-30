@@ -40,7 +40,7 @@ export default function ThreeThingsCard({ vehicleID, demo = false }: { vehicleID
     rows.push({
       key: "push",
       label: "Charge-done notifications",
-      hint: iosNotInstalled() ? "On iPhone, add Rivolt to your home screen first (Share → Add to Home Screen)." : "A notification when charging finishes.",
+      hint: iosNotInstalled() ? "On iPhone, add Rivolt to your home screen first (Share → Add to Home Screen)." : "What a charge cost, when Rivolt knows the price.",
       to: "/settings?tab=notifications",
       cta: "Turn on",
     });

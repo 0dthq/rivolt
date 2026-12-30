@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { DEMO_PLAN, DEMO_PRESETS, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The public demo opens a multi-day sample trip: a stored multi-day plan, shown as saved, with no
 // planner call, no re-plan and no hotel suggestions (the demo has neither).
@@ -89,7 +90,7 @@ for (const v of [
     await expect(page.locator("[data-replan], [data-overnight-suggestions]")).toHaveCount(0);
     expect(calls).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.waitForTimeout(800);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `demo-multiday-${v.n}-dark.png`), fullPage: true });
     const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
     const summary = res.violations.map((x) => `${x.id}: ${x.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);

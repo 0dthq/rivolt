@@ -19,7 +19,7 @@ export function EfficiencyView({ rivianVehicleID, since, until }: { rivianVehicl
     retry: 1,
   });
   if (!rivianVehicleID || q.isLoading) {
-    return <div data-eff-state="loading" className="h-48 animate-pulse rounded-xl border border-neutral-800 bg-neutral-900/50" aria-label="Loading efficiency" />;
+    return <div data-eff-state="loading" role="status" className="h-48 animate-pulse rounded-xl border border-neutral-800 bg-neutral-900/50" aria-label="Loading efficiency" />;
   }
   if (q.isError) return <ErrorBox title="Couldn't load efficiency" detail={String(q.error)} />;
   const d = q.data;

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
 
 // The off-peak schedule editor in Settings > Charging: several windows, weekday/weekend splits, a rate each, in one time zone, with errors next to their row.

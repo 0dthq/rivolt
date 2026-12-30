@@ -67,6 +67,7 @@ import (
 	"github.com/apohor/rivolt/internal/statement"
 	"github.com/apohor/rivolt/internal/stripebill"
 	"github.com/apohor/rivolt/internal/trips"
+	"github.com/apohor/rivolt/internal/tripshare"
 	"github.com/apohor/rivolt/internal/weather"
 )
 
@@ -833,6 +834,8 @@ func New(d Deps) http.Handler {
 		// Release notes for the /changelog page. The admin and demo-only
 		// gates 404 it there, like every non-allowlisted /api path.
 		if d.Changelog != nil {
+			// No notes of a release later than the deployed one: by the image tag, not the main build's dev stamp.
+			d.Changelog.Running = RunningVersion(d.Version)
 			cl := handleChangelogJSON(d.Changelog)
 			r.With(clLimiter.Middleware).Get("/changelog", cl)
 			r.With(clLimiter.Middleware).Head("/changelog", cl)
@@ -1747,7 +1750,14 @@ func New(d Deps) http.Handler {
 			// A finished drive's share-card data (drive_postcard.go): date, distance and the route cut on the server like a shared
 			// plan. Free on every tier (Pro v6); it carries the drive's own history window like the drive itself.
 			r.With(win, driveRow, ls.user("drive-postcard", 30).Middleware).Get("/drives/{id}/postcard", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
-				handleDrivePostcard(d.Drives.For(uid), d.Settings.For(uid), uid.String())(w, r)
+				var area tripshare.AreaNamer
+				if d.Photon != nil {
+					area = func(ctx context.Context, lat, lon float64) string {
+						n, _ := d.Photon.ReverseArea(ctx, lat, lon) // no name leaves the place out
+						return n
+					}
+				}
+				handleDrivePostcard(d.Drives.For(uid), d.Settings.For(uid), area, uid.String())(w, r)
 			}))
 			// Efficiency analysis: AI-driven breakdown of what drove
 			// efficiency variance for a drive, with actionable
@@ -1852,7 +1862,7 @@ func New(d Deps) http.Handler {
 			r.Patch("/charges/{id}/pricing", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				handlePatchChargePricing(d.Charges.For(uid), d.Settings.For(uid))(w, r)
 			}))
-			mountOwnChargers(r, d, win, chargeRow)
+			mountOwnChargers(r, d, ls.user("own-charger-write", ownChargerWritesPerMin).Middleware, win, chargeRow)
 			r.Post("/charges/{id}/pricing/confirm", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				st := d.Charges.For(uid)
 				if st == nil {
@@ -1860,6 +1870,14 @@ func New(d Deps) http.Handler {
 					return
 				}
 				handleConfirmChargeNetwork(st, d.Settings.For(uid), billedFor(d, uid))(w, r)
+			}))
+			r.Post("/charges/{id}/pricing/unconfirm", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+				st := d.Charges.For(uid)
+				if st == nil {
+					http.Error(w, "charges disabled", http.StatusServiceUnavailable)
+					return
+				}
+				handleUnconfirmChargeNetwork(st, d.Settings.For(uid), billedFor(d, uid))(w, r)
 			}))
 			r.With(win, chargeRow).Get("/charges/{id}", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				st := d.Charges.For(uid)
@@ -1996,6 +2014,11 @@ func New(d Deps) http.Handler {
 				r.With(proOnlyMiddleware(d.Entitlements), savedTripWriteLimiter.Middleware).Post("/trips/saved/{id}/link", withUser(pa.link))
 				r.With(proOnlyMiddleware(d.Entitlements), savedTripWriteLimiter.Middleware).Post("/trips/saved/{id}/unlink", withUser(pa.unlink))
 			}
+			if d.DB != nil && d.Trips != nil {
+				h := withUser(handleTripNextStop(d.Trips, d.DB))
+				r.With(proOnlyMiddleware(d.Entitlements)).Get("/trips/saved/{id}/next-stop", h)
+				r.With(proOnlyMiddleware(d.Entitlements), savedTripWriteLimiter.Middleware, maxBodyBytes(256)).Put("/trips/saved/{id}/next-stop", h)
+			}
 			// Where a saved multi-day trip stands (which day is under way, where
 			// the truck is), for "re-plan from here". Reads only.
 			if d.DB != nil && d.Trips != nil {
@@ -2104,6 +2127,10 @@ func New(d Deps) http.Handler {
 			// it through the importer so users don't have to drop into a
 			// terminal to load data.
 			r.Post("/import/electrafi", handleImportElectrafi(d))
+			// The same upload, read and counted with nothing written. There with history import off too: ElectraFi is always offered.
+			pv := ls.ip("import-preview-electrafi", importPreviewsPerHour, time.Hour, 2*time.Hour)
+			pv.key = userKey
+			r.With(pv.Middleware).Post("/import/electrafi/preview", handlePreviewElectrafi(d))
 			if d.HistoryImport {
 				newHistoryImportAPI(d).mount(r, ls)
 			}

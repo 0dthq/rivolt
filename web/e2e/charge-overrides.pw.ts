@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
+import { quiet } from "./settle";
 import { stubApi, VEHICLE_ID } from "./stub";
 import { e2eNow } from "./clock";
 
@@ -97,6 +98,7 @@ test("charge overrides: picking a place and the pin writes once each · phone", 
   await page.locator("[data-location-override] label").getByText("Instead of the nearest public charger.").click();
   await expect(page.getByRole("switch", { name: "Pin where the truck was" })).toHaveAttribute("aria-checked", "true");
   await expect(page.locator("[data-location-override]")).toContainText("set by you");
+  await quiet(page); // each press shows at once; its request follows
   expect(puts.map((p) => `${new URL(p.url).pathname} ${p.body}`)).toEqual([
     '/api/charges/charge-ov/place {"place":"home"}',
     '/api/charges/charge-ov/place {"place":null}',

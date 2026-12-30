@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
+import { quiet } from "./settle";
 import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
@@ -140,7 +141,7 @@ test("vehicles: the row says who streams it and what is wrong, filters live in t
   await expect(list.locator("[data-vehicle=v3]")).toContainText("R1T 2025");
   await expect(list.locator("[data-vehicle=v3]")).not.toContainText("asleep"); // its last frame said sleep, but nobody streams it: unknown now
   await expect(list.locator("[data-vehicle=v3]")).toContainText("charging");
-  await expect(list.locator("[data-vehicle=v3]")).toContainText("sleep-safe");
+  await expect(list.locator("[data-vehicle=v3]")).toContainText("may sleep");
   await expect(list.locator("[data-vehicle=v3]")).toContainText("not streaming");
   expect(calls).toEqual(["vehicles all", `vehicles all after ${CUR}`]); // the cursor arrives exactly as sent
   await expect(list.getByRole("button", { name: "Load more" })).toHaveCount(0);
@@ -296,6 +297,7 @@ test("activity: Refresh reloads once, even on a double click", async ({ page }) 
   await expect(page.locator("[data-admin-activity] li")).toHaveCount(1);
   expect(calls.filter((c) => c === "activity first")).toHaveLength(1);
   await page.getByRole("button", { name: "Refresh" }).dblclick();
+  await quiet(page); // the reload is answered, and so is a second one if the double click asked for it
   await expect(page.getByRole("button", { name: "Refresh" })).toBeEnabled();
   expect(calls.filter((c) => c === "activity first")).toHaveLength(2);
 });

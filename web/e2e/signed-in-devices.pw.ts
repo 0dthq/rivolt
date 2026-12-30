@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // Settings → Security → Signed-in devices: the browsers and the iPhone app signed in as this user, "This device", one sign-out
 // with a confirm, "Sign out everywhere else", the 409 note, and nothing at all where the server has no sessions (404) or an
@@ -62,7 +63,7 @@ for (const v of [
     await expect(card.locator("[data-device-row]").first()).toContainText("This device");
     // No address, no place, no raw user agent.
     await expect(card).not.toContainText(/\d+\.\d+\.\d+\.\d+/);
-    await page.waitForTimeout(300);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `signed-in-devices-${v.n}.png`), fullPage: true });
     // One sign-out asks first, then calls DELETE for that session and the row goes.
     await page.getByRole("button", { name: "Sign out Safari on iOS" }).click();

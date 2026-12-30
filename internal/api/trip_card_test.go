@@ -93,6 +93,10 @@ func TestTripCard_PlacesAndCutRoute(t *testing.T) {
 	if len(got.Segments) == 0 {
 		t.Fatal("no route")
 	}
+	// One way per segment that is left, in the segments' order: d1 and d2 there, d3 back.
+	if len(got.Ways) != len(got.Segments) || got.Ways[0] != "out" || got.Ways[len(got.Ways)-1] != "back" {
+		t.Errorf("ways %v for %d segments", got.Ways, len(got.Segments))
+	}
 	nearest := map[string]float64{"home": 1e9, "charger": 1e9, "cabin": 1e9}
 	for _, s := range got.Segments {
 		for _, p := range decodePolyline6(s) {
@@ -114,6 +118,19 @@ func TestTripCard_PlacesAndCutRoute(t *testing.T) {
 }
 
 // An own trip with a drive left out has no known way there and back: it still says the furthest place the truck stayed. A charging stop isn't one.
+func TestTripCard_OneWayHasNoWays(t *testing.T) {
+	a := cardFixture()
+	load := a.ledger.load
+	a.ledger.load = func(ctx context.Context, uid uuid.UUID, veh string, from, to time.Time) ([]ledger.Charge, []ledger.Drive, error) {
+		cs, ds, err := load(ctx, uid, veh, from, to)
+		return cs[:1], ds[:2], err
+	}
+	code, got := getCard(t, a, uuid.New(), context.Background())
+	if code != 200 || len(got.Segments) == 0 || got.Ways != nil {
+		t.Errorf("code %d, %d segments, ways %v", code, len(got.Segments), got.Ways)
+	}
+}
+
 func TestTripCard_OwnRoundTripSaysWhereItWent(t *testing.T) {
 	a := cardFixture()
 	load := a.ledger.load
@@ -254,6 +271,13 @@ func TestCardStopName(t *testing.T) {
 		// A town or a network the listing doesn't say isn't made up.
 		"Example Mart – Tesla Supercharger": {Name: "Example Mart – Tesla Supercharger", EVNetwork: "Tesla"},
 		"Example Plaza":                     {Name: "Example Plaza", EVNetwork: "Zz Unheard", City: "Lake Foo", State: "NM"},
+		// The archive writes some networks as codes, and lists no town for these: the listed name, then the network.
+		"Gorge Town, CO · Shell Recharge":          {Name: "Gorge Fuel Stop", EVNetwork: "SHELL_RECHARGE", City: "Gorge Town", State: "CO"},
+		"Gorge Outpost · Rivian Adventure Network": {Name: "Gorge Outpost", EVNetwork: "RIVIAN_ADVENTURE"},
+		"Gorge Fuel Stop · Shell Recharge":         {Name: "Gorge Fuel Stop", EVNetwork: "SHELL_RECHARGE"},
+		"Example Market · Electrify America":       {Name: "Example Market", EVNetwork: "Electrify America"},
+		"Electrify America - Example Market":       {Name: "Electrify America - Example Market", EVNetwork: "Electrify America"},
+		"Rivian Adventure Network":                 {EVNetwork: "RIVIAN_ADVENTURE"},
 	} {
 		if got := cardStopName(&chargers.NearPOI{POI: p}); got != want {
 			t.Errorf("%q, want %q", got, want)

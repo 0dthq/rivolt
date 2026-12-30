@@ -3,7 +3,7 @@ import WidgetKit
 import XCTest
 @testable import Rivolt
 
-/// The free plan keeps the small Now widget; every other widget is Rivolt Pro (lib/proCopy.ts, support.md, the store listing).
+/// The free plan keeps the small widget; every other widget is Rivolt Pro (lib/proCopy.ts, support.md, the store listing).
 final class WidgetGateTests: XCTestCase {
     private func me(_ name: String) throws -> AuthUser { try Fixture.decode(AuthUser.self, name) }
     private func store() -> WidgetStore { WidgetStore(defaults: UserDefaults(suiteName: "rivolt.tests.widgetgate.\(UUID().uuidString)")!) }
@@ -64,8 +64,8 @@ final class WidgetGateTests: XCTestCase {
 
     func testThePaywallNamesTheSameFreeWidget() {
         let all = ProCopy.included().joined(separator: "\n")
-        XCTAssertTrue(all.contains("every widget except the small Now widget"))
-        XCTAssertTrue(all.contains("the small Now widget"))
+        XCTAssertTrue(all.contains("every widget except the small one"))
+        XCTAssertTrue(all.contains("the small widget"))
         XCTAssertFalse(all.contains("Lock Screen and Home Screen widgets"))
         XCTAssertEqual(ProCopy.subtitle, "Full history, trip planning and more widgets, from $3.99 a month.")
     }
@@ -79,7 +79,7 @@ final class WidgetGateTests: XCTestCase {
             let entry = NowEntry(date: Date(timeIntervalSince1970: 1_800_000_000), content: .data(.sample), proLocked: locked)
             let r = ImageRenderer(content: NowWidgetView(entry: entry, family: f).frame(width: size.width, height: size.height).environment(\.colorScheme, .dark))
             r.scale = 1
-            return try XCTUnwrap(r.uiImage?.pngData())
+            return try XCTUnwrap(r.uiImage?.testPNG())
         }
         for (f, size) in sizes {
             let same = try png(f, size, locked: true) == png(f, size, locked: false)

@@ -160,8 +160,8 @@ What's included (one list, as shown):
 - Re-plan from where the truck is, and plan-vs-actual after the trip
 - Unlimited saved trips (free: 3)
 - Every vehicle shown (free: 1)
-- iPhone: every widget except the small Now widget (the charging Live Activity is free)
-- Always free, on every plan: recording, every alert, imports, share cards, trip share links, the charging Live Activity, the small Now widget, the full export, deletion
+- iPhone: every widget except the small one
+- Always free, on every plan: recording, every alert, imports, share cards, trip share links, the small widget, the full export, deletion
 
 Plan choices (two options, nothing pre-selected):
 - Yearly: $34.99 a year (about $2.92 a month)

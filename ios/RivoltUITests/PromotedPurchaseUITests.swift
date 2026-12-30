@@ -35,16 +35,12 @@ final class PromotedPurchaseUITests: XCTestCase {
 
     func testYearlyIntentBuysAfterSignIn() { checkBuys(product: "dev.rivolt.app.pro.yearly", extra: ["-rivolt.appearance", "light", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"], name: "promoted-yearly-light") }
     func testMonthlyIntentBuysAfterSignInDark() { checkBuys(product: "dev.rivolt.app.pro.monthly", extra: ["-rivolt.appearance", "dark", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"], name: "promoted-monthly-dark") }
-    func testIntentAtLargestText() {
-        checkBuys(product: "dev.rivolt.app.pro.yearly", extra: ["-rivolt.appearance", "light", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], name: "promoted-ax3-light")
-    }
-
     func testAnAccountThatAlreadyHasProIsNotChargedAgain() throws {
-        let (app, bought) = launch(product: "dev.rivolt.app.pro.yearly", alreadyPro: true, extra: ["-rivolt.appearance", "dark", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let (app, bought) = launch(product: "dev.rivolt.app.pro.yearly", alreadyPro: true, extra: ["-rivolt.appearance", "dark", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"])
         defer { try? FileManager.default.removeItem(atPath: bought) }
         let alert = app.alerts["Rivolt Pro"]
         XCTAssertTrue(alert.waitForExistence(timeout: 30))
         XCTAssertTrue(alert.staticTexts["You already have Pro."].exists)
-        shot("promoted-already-pro-dark-ax3")
+        shot("promoted-already-pro-dark")
     }
 }

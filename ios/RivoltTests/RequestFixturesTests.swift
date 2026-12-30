@@ -39,7 +39,7 @@ final class RequestFixturesTests: XCTestCase {
                 days: [TripDayRequest(end: end, overnight: .init(l2Kw: 7.2, until: "06:30", maxSocPct: 95, name: "Example Camp", hookup: "nema_14_50"))])),
             ("saved_trip_body_advice", SavedTripBody(name: "Example trip", inputs: .object([:]), plan: .object([:]), advice: .object(["summary": .string("Example")]))),
             ("trip_zones_request", TripZonesRequest(points: [TripPoint(lat: 40, lon: -105)])),
-            ("trip_receipt", TripReceiptRequest(sketch: true, metric: false, exact: true)),
+            ("trip_receipt", TripReceiptRequest(sketch: true, metric: false, exact: true, departure: true, viewerTz: "America/Chicago")),
             ("saved_trip_body", saved),
             ("charging_rates_patch", ChargingRatesPatch(homePricePerKwh: 0.15, homeCurrency: "USD", gasPricePerGallon: nil, comparisonMpg: nil)),
             ("offpeak_put", OffpeakPut(tz: "America/Los_Angeles", windows: [OffpeakWindow(days: "all", start: "21:00", end: "06:00", rate: 0.09, label: nil)])),

@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { ParkedSeries } from "../lib/api";
 import { backend } from "../lib/api";
-import { useParkedSeries } from "./ParkedGraph";
+import { ParkedGraph, ParkedGraphPlaceholder, useParkedSeries } from "./ParkedGraph";
 
 const pts = Array.from({ length: 5 }, (_, i) => ({ t: new Date(Date.UTC(2026, 10, 20, i)).toISOString(), soc: 70 - i, seg: 0 }));
 const series = (since: string) => ({ version: 1, from: pts[0].t, to: pts[4].t, parked_since: since, parked: true, change_pct: -4, points: pts, sleeps: [], wakes: [], figures: null, projection: null }) as unknown as ParkedSeries;
@@ -48,6 +48,15 @@ describe("useParkedSeries: the chip waits for an answer asked for after it was e
     expect(h.result.current.series).toBeNull();
   });
 
+  it("holds no room on return to a truck already known to have nothing to graph", async () => {
+    vi.spyOn(backend, "vehicleParkedSeries").mockResolvedValueOnce(null).mockImplementationOnce(() => new Promise(() => {}));
+    const h = setup();
+    await waitFor(() => expect(h.result.current.pending).toBe(false));
+    h.rerender({ id: "a", on: false, km: 100 });
+    h.rerender({ id: "a", on: true, km: 100 });
+    expect(h.result.current).toMatchObject({ series: null, pending: false });
+  });
+
   it("drops the saved series from before a charge where the truck stands", async () => {
     vi.spyOn(backend, "vehicleParkedSeries").mockResolvedValueOnce(series("2026-11-20T01:00:00Z")).mockImplementationOnce(() => new Promise(() => {}));
     const h = setup();
@@ -86,10 +95,37 @@ describe("useParkedSeries: the chip waits for an answer asked for after it was e
     }
   });
 
+  it("keeps the graph's place past 3 s, until the answer is in", async () => {
+    let release: (s: ParkedSeries) => void = () => {};
+    vi.spyOn(backend, "vehicleParkedSeries").mockImplementation(() => new Promise((r) => (release = r)));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const h = setup();
+      await act(async () => void vi.advanceTimersByTime(30_000));
+      expect(h.result.current).toMatchObject({ pending: true, waiting: false });
+      await act(async () => release(series("2026-11-20T01:00:00Z")));
+      await waitFor(() => expect(h.result.current.pending).toBe(false));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("stops waiting when the read fails", async () => {
     vi.spyOn(backend, "vehicleParkedSeries").mockRejectedValue(new Error("down"));
     const h = setup();
     await waitFor(() => expect(h.result.current.waiting).toBe(false));
     expect(h.result.current.series).toBeNull();
+  });
+});
+
+// jsdom measures nothing: the browser case in e2e/now-skeleton.pw.ts does. This holds the two to one room.
+describe("the parked graph takes its placeholder's room", () => {
+  const room = (el: HTMLElement) => el.lastElementChild!.className.split(" ").filter((c) => c.includes("min-h-")).sort();
+  it.each([["a reading now", null], ["an old reading", Date.UTC(2026, 10, 20, 3)]])("%s", (_, oldAt) => {
+    const figures = { asleep_today_s: 3600, wake_ups: 1, wake_cost_pct: 0.4, idle_pct_per_day: null, idle_mi_per_day: null };
+    const waiting = render(<ParkedGraphPlaceholder old={oldAt != null} />).container.firstElementChild as HTMLElement;
+    const drawn = render(<ParkedGraph series={{ ...series("2026-11-20T01:00:00Z"), figures } as unknown as ParkedSeries} unit="mi" nowPct={66} oldAt={oldAt} />).container.firstElementChild as HTMLElement;
+    expect(room(waiting).length).toBeGreaterThan(0);
+    expect(room(drawn)).toEqual(room(waiting));
   });
 });

@@ -5,14 +5,14 @@
 import type { DistanceUnit } from "./preferences";
 import { saysNot, type TripCardParts } from "./shareParts";
 import { hmin, type ReceiptLine, type ReceiptModel } from "./tripReceipt";
-import { tripDates, type CostView, type TripCardExtras, type WholeTrip, type WholeTripDay, type WholeTripPlan } from "./wholeTrip";
+import { tripDates, wayLabel, type CostView, type TripCardExtras, type WholeTrip, type WholeTripDay, type WholeTripPlan } from "./wholeTrip";
 
-export const TRIP_CARD_FILE = "rivolt-road-trip.png";
+export const TRIP_CARD_FILE = "rivolt-trip.png";
 
 /** What the image reveals, in plain words, for the parts that are really on it. */
-export function tripCardSays(p: TripCardParts): string {
+export function tripCardSays(p: TripCardParts, mapNamed = false): string {
   const has = ["the dates", p.name && "name", p.exact ? "exact distances and times" : "rounded distances and times", "charge levels", p.places && "start and furthest town", p.places && "chargers", p.cost && "charging cost"].filter(Boolean) as string[];
-  const map = p.map ? `${p.places ? " The map names states and larger cities. It" : " The map"} leaves out a few miles around home, the start, the end and your stops, except fast chargers.` : "";
+  const map = p.map ? `${mapNamed ? " The map names states or larger cities. It" : " The map"} leaves out the area around home, the start, the end and your stops, except fast chargers.` : "";
   return `Shows ${has.slice(0, -1).join(", ")} and ${has[has.length - 1]}.${map}${saysNot(p)}`;
 }
 
@@ -66,11 +66,12 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
   const from = places?.start ?? "", to = places?.end ?? "";
   const way = from && to && from !== to ? `${from} to ${to}${places?.back ? " and back" : ""}` : from || to;
   return {
-    head: ["RIVOLT · ROAD TRIP", o.model],
+    head: ["RIVOLT · TRIP", o.model],
     title: name || dates,
     sub: name ? `${dates} · ${kind}` : kind,
     map: o.parts.map && o.extras?.segments.length ? o.extras.segments : null,
     mapNames: o.parts.places,
+    ways: o.extras?.ways?.includes("out") && o.extras.ways.includes("back") ? { each: o.extras.ways, there: wayLabel(t, "out"), back: wayLabel(t, "back") } : undefined,
     lines: way ? [{ title: "Route", right: "", sub: way, subRight: "" }, ...lines] : lines,
     totals,
     cost: o.parts.cost && o.cost.text ? { label: `${o.cost.complete ? "Charging cost" : "Priced charges"}${estimate}`, value: o.cost.text } : null,

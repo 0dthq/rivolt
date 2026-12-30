@@ -23,7 +23,7 @@ const DRAFT = {
   maxOvernightSoCPct: 80, overnightDepartureLocal: "08:00", overnightL2Kw: 7, targetSoc: "20", startingSoc: "70", driveMode: "EVERYDAY", hasAdapter: false, departureAt: "", routePrefs: {},
 };
 
-async function plan(page: Page, rivian: "ok" | "reauth" | "disconnected", onFile: boolean, answer: ReturnType<typeof j>, nightAnswer?: ReturnType<typeof j>) {
+async function plan(page: Page, rivian: "ok" | "reauth" | "disconnected", onFile: boolean, answer: ReturnType<typeof j>, nightAnswer?: ReturnType<typeof j>, typed: object = {}) {
   await stubApi(page, { designPreview: ["plan_v2"], rivian, demo: true });
   await page.route("**/api/vehicles", (r) => r.fulfill(j(onFile ? [{ id: VEHICLE_ID, name: "Sample R1S", model: "R1S", pack_kwh: 135 }] : [])));
   await page.route("**/api/vehicles/owned", (r) => r.fulfill(j({ vehicles: onFile ? [TRUCK] : [] })));
@@ -31,7 +31,7 @@ async function plan(page: Page, rivian: "ok" | "reauth" | "disconnected", onFile
   let asked = 0;
   await page.route("**/api/trips/plan", (r) => { asked++; return r.fulfill(answer); });
   await page.route("**/api/trips/plan-multiday", (r) => { asked++; return r.fulfill(nightAnswer!); });
-  const draft = nightAnswer ? { ...DRAFT, extraStops: [{ label: "Lone Pine", lat: 36.6, lon: -118.06 }], overnightFlags: [true] } : DRAFT;
+  const draft = nightAnswer ? { ...DRAFT, extraStops: [{ label: "Lone Pine", lat: 36.6, lon: -118.06 }], overnightFlags: [true] } : { ...DRAFT, ...typed };
   // Both places are filled in from a kept draft: with a truck on file From starts as the truck's own place.
   await page.addInitScript((draft) => sessionStorage.setItem("rivolt.plannerDraft", JSON.stringify({ v: 1, at: Date.now(), draft })), draft);
   await page.goto("/trips/plan");
@@ -60,8 +60,14 @@ for (const width of [393, 1280]) {
         await page.screenshot({ path: path.join(SHOTS, `plan-without-truck-${c.reason}-${width}.png`) });
         await box.getByRole("link", { name: c.connect }).click();
         await expect(page).toHaveURL(/\/settings\?tab=account#rivian/);
+        // Settings is drawn, so the planner is gone; Back brings up a new one, with the typed trip still in it.
+        await expect(page.locator("[data-plan-form]")).toHaveCount(0);
+        await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
         await page.goBack();
         await expect(page.locator("[data-plan-form]")).toBeVisible();
+        await expect(page.getByRole("group", { name: "From" })).toContainText(/Home|Pasadena/); // the sample start is named Home
+        await expect(page.getByRole("group", { name: "To" })).toContainText("Mammoth Lakes");
+        await expect(page.getByRole("button", { name: "Plan trip" })).toBeEnabled();
         await page.getByRole("button", { name: "Plan trip" }).click();
         await box.getByRole("link", { name: "try a sample trip" }).click();
         await expect(page).toHaveURL(/\/demo\/trips\/plan$/);
@@ -79,6 +85,25 @@ for (const width of [393, 1280]) {
         expect(asked()).toBe(1);
       });
     }
+
+    test("the truck connected in Settings: the whole typed trip is back, and the demo does not take it", async ({ page }) => {
+      await plan(page, "disconnected", false, NO_VEHICLE, undefined, { origin: { label: "Bakersfield", lat: 35.37, lon: -119.02 }, extraStops: [{ label: "Lone Pine", lat: 36.6, lon: -118.06 }], overnightFlags: [false], targetSoc: "35" });
+      await page.locator("[data-no-truck]").getByRole("link", { name: "Connect your Rivian" }).click();
+      await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+      const to = page.getByRole("group", { name: "To" });
+      const go = (url: string) => page.evaluate((url) => { history.pushState({}, "", url); dispatchEvent(new PopStateEvent("popstate")); }, url);
+      await go("/demo/trips/plan");
+      await expect(page.getByRole("button", { name: /LA to Las Vegas/ })).toBeVisible(); // the demo offers its own trips
+      expect(await page.evaluate(() => sessionStorage.getItem("rivolt.plannerKept"))).toContain("Mammoth Lakes");
+      await page.route("**/api/vehicles", (r) => r.fulfill(j([{ id: VEHICLE_ID, name: "Sample R1S", model: "R1S", pack_kwh: 135 }])));
+      await page.route("**/api/vehicles/owned", (r) => r.fulfill(j({ vehicles: [TRUCK] })));
+      await go("/trips/plan");
+      await expect(to).toContainText("Mammoth Lakes");
+      await expect(page.getByRole("group", { name: "From" })).toContainText("Bakersfield");
+      await expect(page.locator("[data-plan-form]")).toContainText("Lone Pine");
+      await page.getByRole("button", { name: "More options" }).click();
+      await expect(page.getByLabel(/Target arrival/)).toHaveValue("35");
+    });
 
     test("a connected truck that is reconnecting keeps its own words and the second try", async ({ page }) => {
       const asked = await plan(page, "ok", true, NOT_ANSWERING);

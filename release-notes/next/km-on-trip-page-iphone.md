@@ -1,0 +1,1 @@
+- iPhone: a trip's plan comparison now shows distances in km if that is what you picked.

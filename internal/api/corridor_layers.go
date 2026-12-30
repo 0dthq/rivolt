@@ -50,9 +50,9 @@ type layerPOI struct {
 }
 
 // stationNetwork matches a station to a known network the way the planner's cost and preference code does: its name and the
-// archive's network field together. ok is false for a station of no known network.
+// archive's network field together, that field's codes (RIVIAN_ADVENTURE, SHELL_RECHARGE) read as dcfcrates.StationQuery does. ok is false for a station of no known network.
 func stationNetwork(p chargers.POI) (dcfcrates.Network, bool) {
-	n := dcfcrates.MatchNetwork(p.Name + " " + p.EVNetwork)
+	n := dcfcrates.MatchNetwork(dcfcrates.StationQuery(p.EVNetwork, p.Name))
 	return n, n.Slug != dcfcrates.UnmatchedNetwork.Slug
 }
 
@@ -157,6 +157,7 @@ func handleCorridorLayers(a *chargers.Archive) http.HandlerFunc {
 			if n, ok := stationNetwork(c.POI); ok {
 				lp.NetworkSlug, lp.NetworkName, lp.RivianNetworkIDs = n.Slug, n.DisplayName, n.RivianIDs
 			}
+			lp.EVNetwork = dcfcrates.ArchiveNetworkName(lp.EVNetwork) // after the match, which reads the archive's own value
 			pois = append(pois, lp)
 		}
 		writeJSON(w, http.StatusOK, corridorLayersResponse{POIs: pois, Count: len(pois), Total: res.Total, NextAfterKm: res.NextAfterKm, AsOf: res.AsOf, RouteKm: res.RouteKm})

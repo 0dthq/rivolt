@@ -9,13 +9,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/api/types/network"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 
@@ -37,9 +34,8 @@ const kratosIdentitySchema = `{"$id":"https://rivolt.dev/schemas/user.json","$sc
 // admin base URLs.
 func startKratos(ctx context.Context, t *testing.T) (public, admin string) {
 	t.Helper()
-	pubPort, admPort := freePort(t), freePort(t)
-	public, admin = "http://127.0.0.1:"+pubPort, "http://127.0.0.1:"+admPort
-	cfg := `
+	return startOnFreePorts(ctx, t, freePort, "4433/tcp", "4434/tcp", func(public, admin string) testcontainers.ContainerRequest {
+		cfg := `
 dsn: memory
 serve:
   public: {base_url: ` + public + `/, host: 0.0.0.0, port: 4433}
@@ -64,30 +60,16 @@ secrets:
 courier:
   smtp: {connection_uri: "smtp://127.0.0.1:1/?disable_starttls=true"}
 `
-	c, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: testcontainers.ContainerRequest{
-			Image:        kratosImage,
-			Cmd:          []string{"serve", "--dev", "--watch-courier=false", "-c", "/etc/kratos/kratos.yml"},
-			ExposedPorts: []string{"4433/tcp", "4434/tcp"},
+		return testcontainers.ContainerRequest{
+			Image: kratosImage,
+			Cmd:   []string{"serve", "--dev", "--watch-courier=false", "-c", "/etc/kratos/kratos.yml"},
 			Files: []testcontainers.ContainerFile{
 				{Reader: bytes.NewReader([]byte(cfg)), ContainerFilePath: "/etc/kratos/kratos.yml", FileMode: 0o644},
 				{Reader: bytes.NewReader([]byte(kratosIdentitySchema)), ContainerFilePath: "/etc/kratos/user.json", FileMode: 0o644},
 			},
-			HostConfigModifier: func(hc *container.HostConfig) {
-				hc.PortBindings = network.PortMap{
-					network.MustParsePort("4433/tcp"): {{HostIP: netip.MustParseAddr("127.0.0.1"), HostPort: pubPort}},
-					network.MustParsePort("4434/tcp"): {{HostIP: netip.MustParseAddr("127.0.0.1"), HostPort: admPort}},
-				}
-			},
 			WaitingFor: wait.ForHTTP("/health/ready").WithPort("4434/tcp").WithStartupTimeout(2 * time.Minute),
-		},
-		Started: true,
+		}
 	})
-	if err != nil {
-		t.Fatalf("start kratos: %v", err)
-	}
-	t.Cleanup(func() { _ = c.Terminate(context.Background()) })
-	return public, admin
 }
 
 // kratosSessionToken signs in through Kratos's API flow and returns the session token, the way the browser flow's cookie would be

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Two pins the person dropped are both labelled "A place you chose": the Via rows' buttons still tell them apart by position (#1655), and a stop of the
 // person's own is headed "Your stop" on the map, not "Charging stop" (#1656).
@@ -19,7 +20,7 @@ test("Via rows: two dropped pins have different accessible button names", async 
   await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await page.getByRole("button", { name: "Plan trip" }).click();
   await expect(page.getByText(/Sample Fast Charge, Barstow/).first()).toBeVisible();
-  await page.waitForTimeout(1500);
+  await quiet(page);
   const map = page.locator("[data-plan-area='map'] .maplibregl-map").first();
   const mb = (await map.boundingBox())!;
   for (const [fx, fy] of [[0.3, 0.6], [0.7, 0.5]]) {
@@ -28,7 +29,7 @@ test("Via rows: two dropped pins have different accessible button names", async 
       await expect(page.getByRole("button", { name: "Add as a stop" })).toBeVisible({ timeout: 1500 });
     }).toPass({ timeout: 10_000 });
     await page.getByRole("button", { name: "Add as a stop" }).click();
-    await page.waitForTimeout(800);
+    await quiet(page);
   }
   await page.getByRole("button", { name: /More options/ }).first().click();
   const moves = page.getByRole("button", { name: /^Move stop \d of 2, A place you chose, (earlier|later)$/ });
@@ -38,4 +39,27 @@ test("Via rows: two dropped pins have different accessible button names", async 
   await expect(page.getByRole("button", { name: "remove stop 1: A place you chose" })).toBeVisible();
   await expect(page.getByRole("button", { name: "remove stop 2: A place you chose" })).toBeVisible();
   await ctx.close();
+});
+
+// The plan keeps only coordinates for a stop the person added: the list and the map's callout name it from the trip's own places.
+test("an added stop is named by its place in the list and on the map, a dropped pin stays Your stop", async ({ page }) => {
+  const [a, charger, b] = DEMO_PLAN.Routes[0].Waypoints;
+  const via = (lat: number, lon: number) => ({ ...charger, Name: "", WaypointType: "waypoint", Source: "via", Latitude: lat, Longitude: lon, ChargeDurationSec: 0, MaxPowerKW: 0 });
+  const plan = { ...DEMO_PLAN, Routes: [{ ...DEMO_PLAN.Routes[0], Waypoints: [a, via(34.52, -117.3), via(35.1, -116.5), b] }] };
+  const inputs = { origin: pt("Los Angeles, CA", a.Latitude, a.Longitude), destination: pt("Las Vegas, NV", b.Latitude, b.Longitude), extra_stops: [pt("Victorville, CA", 34.52, -117.3), pt("A place you chose", 35.1, -116.5)], overnight_flags: [false, false] };
+  await stubApi(page);
+  await page.route("**/api/trips/saved", (r) => r.fulfill(j([{ id: "st-n", name: "Named stops", inputs, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }])));
+  await page.route("**/api/trips/plan", (r) => r.fulfill(j(plan)));
+  await page.goto("/trips/plan");
+  await page.getByRole("tab", { name: "Saved" }).click();
+  await page.getByRole("button", { name: /Named stops/ }).click();
+  await page.getByRole("button", { name: "Plan trip" }).click();
+  const list = page.locator("[data-plan-timeline]");
+  await expect(list.getByText("Victorville", { exact: true })).toBeVisible();
+  await expect(list.getByText("Your stop", { exact: true })).toHaveCount(3); // the badge on both, and the dropped pin's name
+  // The map reframes once, when the chargers' answer adds its line to the strip: a press across that move never becomes a click.
+  await expect(page.getByText(/No chargers in this area/)).toBeVisible();
+  await quiet(page);
+  await page.locator(".maplibregl-marker").nth(1).click();
+  await expect(page.locator(".rivolt-live")).toContainText("Victorville");
 });

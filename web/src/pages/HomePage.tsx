@@ -5,7 +5,7 @@ import { SocTrendChart } from "../components/SocTrendChart";
 import { PeriodPicker } from "../components/PeriodPicker";
 import { axisDayIndices, barDayCount, barsEndDay, earlyMonthFallback, filterByRange, periodLabel, periodRange, sleepWindow, toYmd, usePeriod, type Period } from "../lib/period";
 import { inDemo } from "../lib/demo";
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import FirstDayCard from "../components/FirstDayCard";
@@ -39,6 +39,7 @@ import { WindowPicker } from "../components/WindowPicker";
 import { VehiclePicker } from "../components/VehiclePicker";
 import { useSelectedVehicle } from "../lib/selectedVehicle";
 import NowCard, { NowCardSkeleton } from "../components/NowCard";
+import { useSettled } from "../lib/useSettled";
 
 // Shown once, to an account still missing a home or a home rate, on preview: keep it out of the initial bundle.
 const SetupSheet = lazy(() => import("../components/SetupSheet").then((m) => ({ default: m.SetupGate })));
@@ -229,6 +230,39 @@ export default function HomePage() {
     return failed >= 3 ? { sleeps, failed } : null;
   }, [sleepActivity.data]);
   const isError = drives.isError || charges.isError;
+  // The card grows while its reads answer, and notes above the month arrive late: all of it is shown once, when they are in.
+  const settled = useSettled();
+  // Where the sleep note goes. One that was in while the page was still waited for is under the card, where it belongs. One that
+  // answers later would push the month down there, so on this load it goes below the month, where nothing on screen moves. It is back
+  // under the card once the person has asked for something else (another period or truck), or the page comes back to the front.
+  const [back] = useState(settled); // coming back to Now in the same visit: nothing is waited for
+  const [asked, setAsked] = useState(false);
+  const [noteInWaitFor, setNoteInWaitFor] = useState<string | null>(null);
+  const noteKey = `${sleepSince}|${sleepUntil ?? ""}|${activeVehicleID ?? ""}`;
+  const noteOut = sleepActivity.isPending;
+  // What the note is read for is not known until the truck is, and the drives and charges are in (early in a month they decide which
+  // period is read): a note drawn before that could be taken back.
+  const keyOut = rivianStatus.isPending || vehicles.isLoading || drives.isPending || charges.isPending;
+  useEffect(() => {
+    if (!noteOut && !keyOut && !settled) setNoteInWaitFor(noteKey);
+  }, [noteOut, keyOut, settled, noteKey]);
+  useEffect(() => {
+    const front = () => {
+      // Not while the page is still waited for: a note that came then would still be above the month when it arrives.
+      if (document.visibilityState === "visible" && !document.documentElement.hasAttribute("data-settling")) setAsked(true);
+    };
+    document.addEventListener("visibilitychange", front);
+    return () => document.removeEventListener("visibilitychange", front);
+  }, []);
+  const noteAtTop = !settled || back || asked || noteInWaitFor === noteKey;
+  const askPeriod = (p: Period) => {
+    setAsked(true);
+    setPeriod(p);
+  };
+  const askVehicle = (id: string) => {
+    setAsked(true);
+    selectVehicle(id);
+  };
   // Connected with a vehicle but no history yet: the moment to offer
   // the ElectraFi backfill.
   const historyEmpty =
@@ -244,17 +278,18 @@ export default function HomePage() {
   if (lockedVehicle) {
     return (
       <div className="space-y-4" data-ui-grid="now">
-        <PageHeader title="Now" wrap actions={<ScopeBar win={win} onWinChange={setWin} period={period} onPeriodChange={setPeriod} vehicles={vehicles.data ?? []} selectedVehicleID={activeVehicleID} onSelectVehicle={selectVehicle} />} />
+        <PageHeader title="Now" wrap actions={<ScopeBar win={win} onWinChange={setWin} period={period} onPeriodChange={askPeriod} vehicles={vehicles.data ?? []} selectedVehicleID={activeVehicleID} onSelectVehicle={askVehicle} />} />
         <LockedVehicleNotice name={lockedVehicle.name || undefined} />
       </div>
     );
   }
 
+  const threeThings = !historyEmpty && activeVehicleID && (inDemo() || !!rivianStatus.data?.authenticated) ? <ThreeThingsCard vehicleID={activeVehicleID} demo={inDemo()} /> : null;
+  // One card of asks at a time: the first-charge card shows the Three things card itself, once it is hidden or over.
   const firstCharge =
     !historyEmpty && activeVehicleID && drives.isSuccess && charges.isSuccess ? (
-      <FirstChargeCard vehicleID={activeVehicleID} charges={charges.data ?? []} drives={all} demo={inDemo()} />
+      <FirstChargeCard vehicleID={activeVehicleID} charges={charges.data ?? []} drives={all} demo={inDemo()} after={threeThings} />
     ) : null;
-  const threeThings = !historyEmpty && activeVehicleID && (inDemo() || !!rivianStatus.data?.authenticated) ? <ThreeThingsCard vehicleID={activeVehicleID} demo={inDemo()} /> : null;
   const sleepTroubleNote = sleepTrouble && (
             <div role="status">
             <Link
@@ -310,7 +345,7 @@ export default function HomePage() {
       />
       {!inDemo() && <ServiceNoticeBanner />}
       {setupWanted && activeVehicleID && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<span hidden data-suspense />}>
           <SetupSheet vehicleID={activeVehicleID} onClose={() => setSetupClosed(true)} />
         </Suspense>
       )}
@@ -323,16 +358,17 @@ export default function HomePage() {
             win={win}
             onWinChange={setWin}
             period={period}
-            onPeriodChange={setPeriod}
+            onPeriodChange={askPeriod}
             hidePeriod
             vehicles={vehicles.data ?? []}
             selectedVehicleID={activeVehicleID}
-            onSelectVehicle={selectVehicle}
+            onSelectVehicle={askVehicle}
           />
           </>
         }
       />
-      {!activeVehicleID && vehicles.isPending && <NowCardSkeleton />}
+      {/* With no truck connected the list is never read, and a query switched off stays "pending" for good. */}
+      {!activeVehicleID && (vehicles.isLoading || rivianStatus.isPending) && <NowCardSkeleton />}
       {activeVehicleID && (
         <NowCard
           vehicleID={activeVehicleID}
@@ -346,6 +382,8 @@ export default function HomePage() {
           showTelemetryLink={!inDemo()}
         />
       )}
+      <div className="relative">
+      <div data-settle className="space-y-4">
       {/* A truck with no history yet: under the truck, so it is what a new person sees first. The setup sheet asks the same things (home,
           price, alerts), so these wait until it is done or skipped. */}
       {historyEmpty && !inDemo() && activeVehicleID && !setupWanted ? (
@@ -356,7 +394,7 @@ export default function HomePage() {
       ) : (
         historyEmpty && <ElectraFiImportHint />
       )}
-      {!isError && sleepTroubleNote}
+      {!isError && noteAtTop && sleepTroubleNote}
       {!inDemo() && !!rivianStatus.data?.authenticated && <MilestoneCard />}
       {!isError && (
         <MonthStrip
@@ -364,13 +402,14 @@ export default function HomePage() {
               early={!!early}
               scope={scope}
               period={period}
-              onPeriod={setPeriod}
+              onPeriod={askPeriod}
               miles={ds.miles}
               kwh={cs.energyKWh}
               eff={ds.miPerKWh > 0 ? ds.miPerKWh : cs.energyKWh > 0 && ds.miles > 0 ? ds.miles / cs.energyKWh : null}
               spent={chargingSpend != null ? formatMoney(chargingSpend.total, chargingSpend.currency) : "—"}
             />
       )}
+      {!isError && !noteAtTop && !keyOut && sleepTroubleNote}
       {/* The truck first (the Now card); the first-charge note, the milestone and the asks close the page, so they never push it down
           (the iPhone does the same). */}
       {isError ? (
@@ -381,9 +420,12 @@ export default function HomePage() {
       ) : (
         <>
           {/* The setup nudges close the page, below the trend and above the footer. */}
-          <div className="space-y-3">{firstCharge}{threeThings}</div>
+          <div className="space-y-3">{firstCharge}</div>
         </>
       )}
+      </div>
+      {!settled && <div aria-hidden data-testid="now-month-pending" className="absolute inset-x-0 top-0 h-48 animate-pulse rounded-2xl border border-neutral-800 bg-neutral-900/60" />}
+      </div>
     </div>
   );
 }

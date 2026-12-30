@@ -25,7 +25,7 @@ enum SettingsLogic {
             case .offpeak: return "Off-peak schedule"
             case .chargingNetworks: return "Charging networks"
             case .receipts: return "Rivian charging receipts"
-            case .plannerDefaults: return "Trip planner"
+            case .plannerDefaults: return "Planning and costs"
             case .notifications: return "Notifications"
             case .recaps: return "Recaps and emails"
             case .statement: return "Monthly statement"
@@ -83,27 +83,39 @@ enum SettingsLogic {
         var id: String { title }
     }
 
-    /// Account, Security, Vehicle, Charging, Notifications (only what this server can send), App, Data and About, as the web's tabs.
+    /// Account, Security, Vehicle, Charging, Trip planner, Notifications (only what this server can send), App, Data and About: the same
+    /// groups, in the same order and under the same names as the web's Settings.
     /// "Rivolt Pro" is listed only where the server bills (the account carries a plan); with billing off nothing mentions a plan, except that a
     /// free-tier account still gets its primary-vehicle row (the server limits it however the build bills). `accountOffered`: a real account, not
     /// the demo, which has no mail and no truck of its own to set these for.
-    static func groups(notificationsOffered: Bool, planOffered: Bool = false, primaryVehicleOffered: Bool = false, noticesOffered: Bool = false, statementOffered: Bool = false, accountOffered: Bool = false, receiptsOffered: Bool = false, themeSwitch: Bool = false) -> [Group] {
+    static func groups(notificationsOffered: Bool, planOffered: Bool = false, primaryVehicleOffered: Bool = false, noticesOffered: Bool = false, statementOffered: Bool = false, accountOffered: Bool = false, receiptsOffered: Bool = false) -> [Group] {
         var out = [
-            Group(title: "Account", rows: (planOffered ? [.plan] : []) + (noticesOffered ? [.notices] : []) + [.rivian, .connection, .signOut]),
+            Group(title: "Account", rows: [.rivian, .connection] + (planOffered ? [.plan] : []) + (noticesOffered ? [.notices] : []) + [.signOut]),
             Group(title: "Security", rows: [.devices, .passkeys]),
             Group(title: "Vehicle", rows: [.vehicleProfile] + (primaryVehicleOffered ? [.primaryVehicle] : []) + [.lease, .homeLocation, .units] + (accountOffered ? [.outsideTemperature] : [])),
-            Group(title: "Charging", rows: [.chargingRates, .offpeak, .chargingNetworks] + (receiptsOffered ? [.receipts] : []) + [.plannerDefaults]),
+            Group(title: "Charging", rows: [.chargingRates, .offpeak, .chargingNetworks] + (receiptsOffered ? [.receipts] : [])),
+            Group(title: "Trip planner", rows: [.plannerDefaults]),
         ]
         let notify: [Row] = (notificationsOffered ? [.notifications] : []) + (accountOffered ? [.recaps] : [])
             + (statementOffered ? [.statement] : []) + (accountOffered ? [.r2Month] : [])
         if !notify.isEmpty { out.append(Group(title: "Notifications", rows: notify)) }
-        // With the theme switch (design_preview key theme_switch) Appearance is the first row of the list instead of an App group.
-        if !themeSwitch { out.append(Group(title: "App", rows: [.appearance])) }
         out += [
+            Group(title: "App", rows: [.appearance]),
             Group(title: "Data", rows: [.export, .deleteHistory, .deleteAccount]),
             Group(title: "About", rows: [.privacy, .terms, .support, .acknowledgements]),
         ]
         return out
+    }
+
+    /// The truck the first card asks about: the one Settings was opened for, else the one picked on Now (opened from a drive, which passes none).
+    static func truck(opened: String?, picked: String) -> String? { opened ?? (picked.isEmpty ? nil : picked) }
+
+    /// Whether Rivian refuses the truck, after a read of it. A cancelled read (a row was opened over the list) is no answer:
+    /// `old` stays, unknown included. A failed one counts as not refused unless an earlier read said otherwise.
+    @MainActor
+    static func refused(after old: Bool?, read: () async throws -> NowSnapshot?) async -> Bool? {
+        do { return try await read().map(AccessRefusedLogic.isRefused) ?? old ?? false }
+        catch { return Task.isCancelled ? old : old ?? false }
     }
 
     /// "Version 0.2.26 (214)", at the bottom.
@@ -115,7 +127,7 @@ enum SettingsLogic {
 }
 
 /// Settings: one grouped list, the screens it opens pushed on the same stack (no sheets on sheets), grouped and named as the web's
-/// Settings tabs. Opened from the person icon in the top bar.
+/// Settings tabs. Opened from the account's circle in the top bar.
 struct SettingsView: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
@@ -132,17 +144,40 @@ struct SettingsView: View {
     @State private var statementOffered = false
     /// On, or this server reads receipts for the account: one that is on can be turned off whatever the server does now.
     @State private var receiptsOffered = false
+    @State private var rivian: RivianStatus?
+    /// Rivian refuses the account this truck, as Now's banner says; nil until the truck's read has answered or failed.
+    @State private var refused: Bool?
+    @AppStorage("rivolt.selected_vehicle") private var pickedID = ""
     private var themeSwitch: Bool { state.designPreview.contains("theme_switch") }
 
     var body: some View {
         NavigationStack {
             List {
-                // Light, dark or Auto, first in the list so it is one tap from any screen (the person icon opens this).
-                if themeSwitch {
-                    Section { AppearancePicker() }
-                        .listRowBackground(Theme.card)
+                // Who is signed in and how the Rivian connection is doing, as the first card of the web's Settings.
+                if let name = state.signedInName {
+                    let line = AccountMark.rivianLine(rivian, refused: refused)
+                    Section {
+                        HStack(spacing: 3 * Theme.unit) {
+                            AccountAvatar(name: name, size: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(name).themeText(.value, color: Theme.textPrimary).lineLimit(1).truncationMode(.middle)
+                                // The line's place is held until the status is read, so the list does not move under a finger.
+                                if rivian == nil || line != nil || (refused == nil && rivian?.enabled != false) {
+                                    HStack(spacing: 6) {
+                                        if let line {
+                                            Circle().fill(line.tone == .ok ? Theme.accent : line.tone == .warn ? Theme.estimate : Theme.textTertiary).frame(width: 7, height: 7).accessibilityHidden(true)
+                                        }
+                                        Text(line?.text ?? " ").themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("settings-identity")
+                    }
+                    .listRowBackground(Theme.card)
                 }
-                ForEach(SettingsLogic.groups(notificationsOffered: state.notifications.offered, planOffered: plan != .off, primaryVehicleOffered: primaryVehicleLimited, noticesOffered: hasNotices, statementOffered: statementOffered, accountOffered: !state.isDemo, receiptsOffered: receiptsOffered, themeSwitch: themeSwitch)) { group in
+                ForEach(SettingsLogic.groups(notificationsOffered: state.notifications.offered, planOffered: plan != .off, primaryVehicleOffered: primaryVehicleLimited, noticesOffered: hasNotices, statementOffered: statementOffered, accountOffered: !state.isDemo, receiptsOffered: receiptsOffered)) { group in
                     Section {
                         ForEach(group.rows, id: \.rawValue) { row in rowView(row) }
                     } header: {
@@ -169,6 +204,13 @@ struct SettingsView: View {
                 }
             }
             .sheet(isPresented: $showDelete) { DeleteAccountSheet(billing: plan != .off).followsAppearance() }
+            // On its own, so no other read holds it back; a failed one keeps the line that was there.
+            .task {
+                guard !state.isDemo else { return }
+                async let next = SettingsLogic.refused(after: refused, read: readNow)
+                if let read = try? await state.client.rivianStatus() { rivian = read }
+                refused = await next
+            }
             .task {
                 guard !state.isDemo else { return }
                 let me = try? await state.readMe()
@@ -183,6 +225,11 @@ struct SettingsView: View {
             }
         }
         .environment(\.inSettings, true)
+    }
+
+    private func readNow() async throws -> NowSnapshot? {
+        guard let id = SettingsLogic.truck(opened: vehicleID, picked: pickedID) else { return nil }
+        return try await state.client.vehicleNow(id: id)
     }
 
     private func label(_ row: SettingsLogic.Row, color: Color = Theme.textPrimary) -> some View {
@@ -230,8 +277,7 @@ struct SettingsView: View {
             NavigationLink { PlannerDefaultsView() } label: { label(row) }
         case .notifications:
             NavigationLink {
-                NotificationSettingsView(manager: state.notifications, liveActivitiesAllowed: state.liveActivity.allowedInSettings,
-                                         live: state.liveActivity, vehicleID: vehicleID)
+                NotificationSettingsView(manager: state.notifications)
             } label: { label(row) }
         case .statement:
             NavigationLink { StatementEmailView() } label: { label(row) }
@@ -240,11 +286,16 @@ struct SettingsView: View {
         case .r2Month:
             NavigationLink { R2MonthView() } label: { label(row) }
         case .appearance:
-            Picker(selection: $appearance) {
-                ForEach(AppearanceChoice.allCases) { Text($0.title).tag($0) }
-            } label: { label(row) }
-            .pickerStyle(.menu)
-            .tint(Theme.textSecondary)
+            // With the theme switch (design_preview key theme_switch): Auto, Light and Dark side by side, as on the web's App group.
+            if themeSwitch {
+                AppearancePicker()
+            } else {
+                Picker(selection: $appearance) {
+                    ForEach(AppearanceChoice.allCases) { Text($0.title).tag($0) }
+                } label: { label(row) }
+                .pickerStyle(.menu)
+                .tint(Theme.textSecondary)
+            }
         case .export:
             NavigationLink { ExportDataView() } label: { label(row) }
         case .deleteHistory:

@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi, vehicleState, VEHICLE_ID } from "./stub";
+import { quiet } from "./settle";
 
 // The R2 "what's been checked" card (Truck tab, dismissible once, always reachable from Settings →
 // Vehicle) and field labels that follow field_support.
@@ -44,7 +45,7 @@ for (const v of [
     await expect(card).toContainText("Outside temperature doesn't come through for any truck");
     await expect(page.getByText("unverified", { exact: false })).toHaveCount(0);
     await expect(card.getByRole("link", { name: "Something looks wrong on your R2? Tell us" })).toHaveAttribute("href", /issues\/new\?template=r2-report\.yml$/);
-    await page.waitForTimeout(500);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `r2-checked-${v.n}-dark.png`), fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();

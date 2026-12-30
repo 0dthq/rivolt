@@ -1044,7 +1044,7 @@ func storedPricePerKWh(c Charge) any {
 // ConfirmNetwork records that the user agreed with an auto-detected DC
 // fast charge network: network_state becomes 'confirmed'; cost, network
 // and cost_source stay. Only an estimate can be confirmed (cost_source
-// 'network_estimate' in an open state); a charge nothing matched has no
+// 'network_estimate', or 'observed_estimate' at a typical public price, in an open state); a charge nothing matched has no
 // estimate to confirm, so the user picks a network instead. Returns rows
 // affected: 0 means not found for this user or not confirmable.
 func (s *Store) ConfirmNetwork(ctx context.Context, externalID string) (int64, error) {
@@ -1052,11 +1052,36 @@ func (s *Store) ConfirmNetwork(ctx context.Context, externalID string) (int64, e
 		UPDATE charges
 		SET network_state = 'confirmed',
 		    own_charger_set_network = FALSE,
+		    -- Noted for UnconfirmNetwork: that a named charger had put the network there.
+		    network_evidence = CASE WHEN own_charger_set_network
+		        THEN COALESCE(network_evidence, '{}'::jsonb) || '{"named_charger_network": true}'::jsonb
+		        ELSE network_evidence END,
 		    updated_at = NOW()
 		WHERE user_id = $1 AND external_id = $2
-		  AND cost_source = 'network_estimate'
+		  AND cost_source IN ('network_estimate', 'observed_estimate')
 		  AND network_state IN ('estimated', 'needs_confirmation')
 	`, s.userID, externalID)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
+// UnconfirmNetwork takes a ConfirmNetwork back (Undo): a confirmed auto-estimate is open again, in the state the detector
+// gave it, which its stored confidence decides (below confidentAt it asked for confirmation). A price the user set is not an
+// estimate and stays. Returns rows affected.
+func (s *Store) UnconfirmNetwork(ctx context.Context, externalID string, confidentAt float64) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE charges
+		SET network_state = CASE WHEN COALESCE(network_confidence, 0) < $3 THEN 'needs_confirmation' ELSE 'estimated' END,
+		    own_charger_set_network = COALESCE((network_evidence->>'named_charger_network')::boolean, FALSE),
+		    network_evidence = NULLIF(network_evidence - 'named_charger_network', '{}'::jsonb),
+		    updated_at = NOW()
+		WHERE user_id = $1 AND external_id = $2
+		  AND cost_source IN ('network_estimate', 'observed_estimate')
+		  AND network_state = 'confirmed'
+	`, s.userID, externalID, confidentAt)
 	if err != nil {
 		return 0, err
 	}

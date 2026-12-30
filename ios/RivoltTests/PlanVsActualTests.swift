@@ -26,13 +26,23 @@ final class PlanVsActualTests: XCTestCase {
         XCTAssertEqual(PlanVsActualLogic.state(linked), .linkedFull)
         let c = try XCTUnwrap(linked.comparison)
         XCTAssertEqual(PlanVsActualLogic.costHeader(c), "$2.45 over plan. Planned $12.75, paid $15.20.")
-        let rows = PlanVsActualLogic.rows(c)
+        // The unit is named: the phone's own setting is whatever the last run on it left.
+        let rows = PlanVsActualLogic.rows(c, metric: false)
         XCTAssertEqual(rows.map(\.label), ["Distance", "Fast-charging cost"])
         XCTAssertEqual(rows[1].delta, "+$2.45")
         XCTAssertTrue(rows[1].watch, "more cost than planned")
         XCTAssertEqual(rows[1].reasons, ["The charger's price was higher than the estimate."])
         XCTAssertEqual(rows[0].planned, "278 mi")
         XCTAssertFalse(rows[0].watch, "distance is neutral")
+    }
+
+    func testDistancesFollowTheReadersUnit() throws {
+        let c = try XCTUnwrap(try Fixture.decode(PlanVsActualAnswer.self, "trip_plan_actual_linked").parts[0].comparison)
+        let distance = try XCTUnwrap(PlanVsActualLogic.rows(c, metric: true).first)
+        XCTAssertEqual(distance.planned, "448 km")
+        XCTAssertFalse(distance.actual?.contains("mi") ?? true)
+        XCTAssertFalse(distance.delta?.contains("mi") ?? false)
+        XCTAssertTrue(PlanVsActualLogic.driven(c, candidateMiles: 281.4, metric: true).hasSuffix(" km"))
     }
 
     func testNoDriveYetAndAMultiDayAnswerHaveTheirOwnStates() throws {

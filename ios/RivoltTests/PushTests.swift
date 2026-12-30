@@ -42,19 +42,6 @@ private final class FakeServer: PushServer, @unchecked Sendable {
         return try testResult.get()
     }
 
-    var activityTokens: [String] = []
-    var endedActivityTokens: [String] = []
-
-    func registerActivity(deviceToken: String, activityToken: String, vehicleID: String) async throws {
-        activityTokens.append(activityToken)
-    }
-
-    func endActivity(activityToken: String) async throws {
-        endedActivityTokens.append(activityToken)
-    }
-
-    func testLiveActivity() async throws {}
-
     var reminder = PlugReminderSetting(plugThresholdPct: 40, plugRemindAt: "20:00", timezoneStored: false)
     var reminderWrites: [PlugReminderBody] = []
 
@@ -86,6 +73,64 @@ private final class FakeSystem: NotificationSystem {
 
     func registerForRemoteNotifications() { registerCalls += 1 }
     func unregisterForRemoteNotifications() { unregisterCalls += 1 }
+}
+
+/// An iPhone whose notification centre doesn't answer until the test says so.
+@MainActor
+private final class HeldSystem: NotificationSystem {
+    var asked = false
+    private var waiting: CheckedContinuation<Void, Never>?
+    func authorizationStatus() async -> PushAuthorization {
+        asked = true
+        await withCheckedContinuation { waiting = $0 }
+        return .notDetermined
+    }
+    func release() { waiting?.resume(); waiting = nil }
+    func requestAuthorization() async -> Bool { false }
+    func registerForRemoteNotifications() {}
+    func unregisterForRemoteNotifications() {}
+}
+
+/// A signed-in account on a server that sells Pro.
+private final class LaunchStub: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let body = request.url?.path == "/api/app/config"
+            ? #"{"server":"rivolt","api_version":1,"app_login":true,"min_ios_build":3,"push":{"apns":true,"live":true},"iap":{"environment":"Sandbox","products":["dev.rivolt.test.pro.month"]}}"#
+            : #"{"username":"sam","user_id":"00000000-0000-4000-8000-000000000001"}"#
+        let resp = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+private final class LaunchToken: TokenStore, @unchecked Sendable {
+    func token(for server: URL) throws -> String? { "tok" }
+    func setToken(_ token: String, for server: URL) throws {}
+    func deleteToken(for server: URL) throws {}
+}
+
+@MainActor
+final class LaunchOrderTests: XCTestCase {
+    /// Apple wants the App Store's transactions listened to from launch: a slow notification service must not hold that up.
+    func testPurchasesAreListenedForWhileTheNotificationServiceIsStillAnswering() async throws {
+        let c = URLSessionConfiguration.ephemeral
+        c.protocolClasses = [LaunchStub.self]
+        let system = HeldSystem()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "rivolt.tests.launch.\(UUID().uuidString)"))
+        let manager = NotificationManager(system: system, defaults: defaults, environment: "sandbox", installID: { "test-install-id" })
+        let state = AppState(tokens: LaunchToken(), defaults: defaults, notifications: manager, session: URLSession(configuration: c))
+        let launch = Task { await state.bootstrap() }
+        for _ in 0..<500 where !system.asked || state.storeUpdates == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(system.asked, "the launch got as far as notifications")
+        XCTAssertNotNil(state.storeUpdates, "and purchases are listened for without waiting for them")
+        system.release()
+        await launch.value
+        state.stopStoreUpdates()
+    }
 }
 
 @MainActor
@@ -218,8 +263,8 @@ final class NotificationManagerTests: XCTestCase {
         XCTAssertEqual(m.preferences?.onMilestones, true)
         XCTAssertEqual(server.changed.map { $0.key }, ["on_milestones"])
         server.failSwitch = true
-        await m.set(.anomaly, to: false)
-        XCTAssertEqual(m.preferences?.onAnomaly, true, "a refused switch goes back")
+        await m.set(.chargingDone, to: false)
+        XCTAssertEqual(m.preferences?.onChargingDone, true, "a refused switch goes back")
         XCTAssertNotNil(m.switchError)
     }
 
@@ -239,7 +284,7 @@ final class NotificationManagerTests: XCTestCase {
         await m.signedIn(server: server)
         await m.turnOn()
         await m.register(deviceToken: Data([0x02]))
-        await m.set(.anomaly, to: true)
+        await m.set(.chargingDone, to: true)
         XCTAssertEqual(server.reminderWrites, [], "an alert that needs no zone stores none")
         await m.set(.plugInReminder, to: true)
         let zoneOnly = PlugReminderBody(timezone: TimeZone.current.identifier)
@@ -331,19 +376,6 @@ final class NotificationManagerTests: XCTestCase {
         if case .failed = m.registration {} else { XCTFail("expected a failed state, got \(m.registration)") }
     }
 
-    func testTheLiveActivitySwitchIsOfferedOnlyWhenTheServerSendsLiveUpdates() async {
-        let system = FakeSystem()
-        let server = FakeServer()
-        let m = make(system)
-        await m.signedIn(server: server)
-        XCTAssertFalse(m.liveOffered)
-        server.live = true
-        await m.signedIn(server: server)
-        XCTAssertTrue(m.liveOffered)
-        await m.signedOut()
-        XCTAssertFalse(m.liveOffered)
-    }
-
     func testTheTokenIsHexAndTheEnvironmentIsKnown() {
         XCTAssertEqual(NotificationManager.hex(Data([0x00, 0x0f, 0xa0])), "000fa0")
         XCTAssertTrue(["sandbox", "production"].contains(NotificationManager.defaultEnvironment))
@@ -361,15 +393,12 @@ final class PushPreferencesTests: XCTestCase {
         let p = try decode(#"{"on_charging_done":false,"on_plug_in_reminder":true,"on_anomaly":true,"on_software_update":false,"on_milestones":true}"#)
         XCTAssertEqual(p.onChargingDone, false)
         XCTAssertEqual(p.onPlugInReminder, true)
-        XCTAssertEqual(p.onSoftwareUpdate, false)
         XCTAssertEqual(p.onMilestones, true)
     }
 
     func testAMissingKindKeepsItsDefault() throws {
         let p = try decode(#"{"on_charging_done":false}"#)
         XCTAssertEqual(p.onChargingDone, false)
-        XCTAssertTrue(p.onAnomaly)
-        XCTAssertTrue(p.onSoftwareUpdate)
         XCTAssertFalse(p.onPlugInReminder, "the plug-in reminder is opt-in")
         XCTAssertFalse(p.onMilestones, "milestones are opt-in")
     }
@@ -390,9 +419,40 @@ final class PushPreferencesTests: XCTestCase {
         XCTAssertTrue(help.contains("Not windows") && help.contains("can be missed if the truck is offline") && help.contains("Off until you turn it on"), help)
     }
 
+    func testPeakRateIsHiddenUntilTheServerSendsIt() throws {
+        XCTAssertFalse(try decode(#"{"on_charging_done":true}"#).peakRateKnown)
+        let on = try decode(#"{"on_peak_rate":true}"#)
+        XCTAssertTrue(on.peakRateKnown && on.onPeakRate)
+    }
+
+    func testTripTomorrowIsHiddenUntilTheServerSendsIt() throws {
+        XCTAssertFalse(try decode(#"{"on_charging_done":true}"#).tripTomorrowKnown)
+        let on = try decode(#"{"on_trip_tomorrow":true}"#)
+        XCTAssertTrue(on.tripTomorrowKnown && on.onTripTomorrow)
+    }
+
+    func testTireLowIsHiddenUntilTheServerSendsIt() throws {
+        let old = try decode(#"{"on_charging_done":true}"#)
+        XCTAssertFalse(old.onTireLow)
+        XCTAssertFalse(old.tireLowKnown)
+        let off = try decode(#"{"on_tire_low":false}"#)
+        XCTAssertFalse(off.onTireLow)
+        XCTAssertTrue(off.tireLowKnown)
+        XCTAssertTrue(try decode(#"{"on_tire_low":true}"#).onTireLow)
+        // The help states the boundary: it repeats the truck, is no replacement for the truck's own warning, can be
+        // missed, and is on unless turned off. It promises nothing and gives no number or advice.
+        let help = try XCTUnwrap(PushKind.tireLow.help)
+        XCTAssertTrue(help.contains("repeats the truck's own low-pressure warning") && help.contains("doesn't replace the truck's own warning, which you should always follow")
+                      && help.contains("can be missed if the truck is offline or asleep") && help.contains("On unless you turn it off"), help)
+        XCTAssertEqual(PushKind.tireLow.title, "Low tire pressure")
+        XCTAssertEqual(PushKind.tireLow.wireKey, "on_tire_low")
+    }
+
     func testEveryKindHasItsWebWordingAndWireKey() {
         XCTAssertEqual(PushKind.allCases.count, 7)
-        XCTAssertEqual(PushKind.chargingDone.title, "Charging session completes")
+        XCTAssertEqual(PushKind.tripTomorrow.wireKey, "on_trip_tomorrow")
+        XCTAssertEqual(PushKind.peakRate.wireKey, "on_peak_rate")
+        XCTAssertEqual(PushKind.chargingDone.title, "What a charge cost")
         XCTAssertEqual(PushKind.plugInReminder.wireKey, "on_plug_in_reminder")
         XCTAssertEqual(PushKind.leftOpen.wireKey, "on_left_open")
         var p = PushPreferences()
@@ -402,6 +462,9 @@ final class PushPreferencesTests: XCTestCase {
         XCTAssertEqual(p.onChargingDone, false)
         XCTAssertEqual(p.onMilestones, true)
         XCTAssertEqual(p.onLeftOpen, true)
+        XCTAssertEqual(p.onPeakRate, true)
+        XCTAssertEqual(p.onTripTomorrow, true)
+        XCTAssertEqual(p.onTireLow, true)
     }
 }
 

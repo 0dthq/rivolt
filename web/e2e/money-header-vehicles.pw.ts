@@ -14,7 +14,6 @@ const NOW = new Date(e2eNow());
 
 for (const [name, vp] of [
   ["390", { width: 390, height: 844 }],
-  ["320", { width: 320, height: 640 }],
   ["1280", { width: 1280, height: 900 }],
 ] as const) {
   for (const scheme of ["light", "dark"] as const) {

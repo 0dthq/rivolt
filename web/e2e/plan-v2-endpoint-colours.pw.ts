@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_PLAN, DEMO_PRESETS, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // plan_v2: a trip's two ends carry the map's colours everywhere: green start, rose destination, on the map pins, the itinerary's dots and the planner form's
 // From and To dots (one definition, plan/endpointColors.ts). Key off: the itinerary and the form keep their own colours, as before.
@@ -41,7 +42,7 @@ for (const theme of ["dark", "light"] as const) {
       const pins = await mapDots(page);
       expect(pins[0]).toBe(GREEN); // the map's own start pin: the itinerary matches it
       expect(pins).toContain(ROSE);
-      await page.waitForTimeout(600);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `colours-single-${name}-${theme}.png`) });
       await ctx.close();
     });
@@ -86,7 +87,7 @@ for (const [name, w, h] of [["393", 393, 852], ["1440", 1440, 900]] as const) {
     expect(await railDot(page, "start")).toBe(GREEN);
     expect(await railDot(page, "end")).toBe(GREEN);
     expect(await mapDots(page)).not.toContain(ROSE);
-    await page.waitForTimeout(600);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `colours-round-${name}.png`) });
     await ctx.close();
   });
@@ -118,7 +119,7 @@ for (const [name, w, h] of [["393", 393, 852], ["1440", 1440, 900]] as const) {
     const dots = await page.locator("[data-plan-timeline] > li[data-kind=start], [data-plan-timeline] > li[data-kind=end]").evaluateAll((lis) => lis.map((li) => [li.getAttribute("data-kind"), getComputedStyle(li, "::before").backgroundColor]));
     expect(dots.length).toBeGreaterThanOrEqual(4);
     for (const [kind, bg] of dots) expect(bg).toBe(kind === "start" ? GREEN : ROSE);
-    await page.waitForTimeout(600);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `colours-multi-${name}.png`) });
     await ctx.close();
   });

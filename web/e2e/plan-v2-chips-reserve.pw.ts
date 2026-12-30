@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_PLAN, DEMO_PRESETS, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // plan_v2, item 6: the charger filter chips say clearly which are on (a check and a border), and an arrival charge under the person's reserve
 // (their "Target arrival SoC") is tinted amber and said in words.
@@ -46,7 +47,7 @@ for (const theme of ["dark", "light"] as const) {
     const bw = async (l: typeof on) => l.first().evaluate((e) => getComputedStyle(e).borderTopWidth);
     expect(await bw(on)).toBe("1px");
     expect(await bw(off)).toBe("1px");
-    await page.waitForTimeout(500);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `item6-chips-${theme}.png`) });
     await ctx.close();
   });
@@ -66,7 +67,7 @@ test("target: an arrival under it is tinted and said in words; over it, or none,
   await expect(page.locator("[data-plan-hero] svg[role='img']")).toHaveAttribute("aria-label", /under your 99 percent target/);
   await expect(page.locator("[data-plan-timeline] [data-under-reserve]")).toContainText("%");
   await expect(page.locator("[data-plan-timeline]")).toContainText("under your 99% target");
-  await page.waitForTimeout(500);
+  await quiet(page);
   await page.screenshot({ path: path.join(SHOTS, "item6-reserve-under.png") });
 });
 

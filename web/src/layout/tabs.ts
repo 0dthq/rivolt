@@ -80,12 +80,14 @@ function buildBaseTabs(ctx: TabContext): TabDef[] {
     key: "truck",
     label: "Truck",
     to: "/truck",
-    match: ["/truck", "/settings", "/admin"],
-    subs: [
-      { to: "/truck", label: "Health" },
-      { to: "/settings", label: "Settings" },
-      ...(ctx.isAdmin ? [{ to: "/admin", label: "Admin" }] : []),
-    ],
+    // Settings is not under Truck: the account's circle in the header is its one way in, on every screen (as in the iPhone app).
+    match: ["/truck", "/admin"],
+    subs: ctx.isAdmin
+      ? [
+          { to: "/truck", label: "Health" },
+          { to: "/admin", label: "Admin" },
+        ]
+      : [],
   };
   return [now, activity, money, ...(ctx.tripPlannerEnabled ? [plan] : []), truck];
 }

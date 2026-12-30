@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
+import { quiet } from "./settle";
 import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
@@ -122,7 +123,7 @@ test("1280: the list opens a user from the name link or anywhere on the row, and
   await page.locator("[data-user-row=u2]").locator("[data-col=rivian]").click(); // a plain cell
   await expect(page).toHaveURL(/\/admin\/users\/u2$/);
   await expect(onPage(page, "u2")).toBeVisible();
-  await page.getByRole("link", { name: "← All users" }).click();
+  await page.getByRole("link", { name: "All users" }).click();
   await expect(page).toHaveURL(/\/admin\/users$/);
   await ctx.close();
 });
@@ -159,7 +160,7 @@ test("asleep shows only on a vehicle a pod streams now, not on the account's oth
 test("an unknown user says so, with a way back", async ({ page }) => {
   await open(page, "/admin/users/nope");
   await expect(page.getByText("User not found")).toBeVisible();
-  await page.getByRole("link", { name: "← All users" }).click();
+  await page.getByRole("link", { name: "All users" }).click();
   await expect(page).toHaveURL(/\/admin\/users$/);
 });
 
@@ -352,6 +353,7 @@ test("phone: a failed disable or delete says so next to its button, in view", as
   });
   const pg = onPage(page, "u2");
   const danger = pg.locator("[data-danger-zone]");
+  await quiet(page); // cards that arrive later would push the buttons, and their note, down the page
   await danger.getByRole("button", { name: "Disable account…" }).click();
   await danger.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
   const note = danger.locator("[data-action-note]");

@@ -18,7 +18,7 @@ export function LeaseCard({ vehicleID }: { vehicleID: string }) {
   const st = statusQ.data;
   if (!terms) return null;
   if (!st) {
-    return statusQ.isLoading ? <div data-lease-state="loading" className="h-32 animate-pulse rounded-xl border border-neutral-800 bg-neutral-900/50" aria-label="Loading lease" /> : null;
+    return statusQ.isLoading ? <div data-lease-state="loading" role="status" className="h-32 animate-pulse rounded-xl border border-neutral-800 bg-neutral-900/50" aria-label="Loading lease" /> : null;
   }
   return <LeaseBody st={st} allowed={terms.allowed_miles_total} currency={terms.currency} end={terms.end_date} unit={distanceUnit} />;
 }

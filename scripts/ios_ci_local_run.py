@@ -32,6 +32,9 @@ EXPR = re.compile(r"\$\{\{\s*(.+?)\s*\}\}")
 SECRET_ENV = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_?KEY|PRIVATE", re.I)
 # The only step conditions this runner reproduces; any other `if:` refuses.
 ALWAYS_AFTER_SIM = "always() && steps.sim.outcome == 'success'"
+AFTER_SIM = (ALWAYS_AFTER_SIM, "${{ !cancelled() && steps.sim.outcome == 'success' }}")   # the second: not after a cancel on GitHub
+# The step that merges today's main into GitHub's cached merge commit of a PR: here the checkout under test is what ios-ci-local.sh made, so it is skipped.
+MERGE_MAIN = ("Test today's main", "github.event_name == 'pull_request'")
 SELF_HOSTED_ONLY = "always() && runner.environment == 'self-hosted'"
 JOB_IF_OK = "github.event.action != 'labeled'"
 # The full-suite jobs (UI shards, iOS 26 compat): main, manual runs and PRs labelled full-ci on GitHub. A local run is asked for by
@@ -235,11 +238,14 @@ def run_steps(job, ctx, base_env, checkout, log, job_deadline, out_file, xcodebu
             print(f"-- skip: {sname} (this Mac's {xcodebuild_v}, xcodegen {xcodegen_v})")
             continue
         cond = step.get("if")
+        if (sname, cond) == MERGE_MAIN:
+            print(f"-- skip: {sname} (GitHub's runners only)")
+            continue
         if cond == SELF_HOSTED_ONLY:   # cleanup for a shared self-hosted Mac; this run is not a runner
             continue
-        if cond is not None and cond != ALWAYS_AFTER_SIM:
+        if cond is not None and cond not in AFTER_SIM:
             raise Unsupported(f"step '{sname}' if: {cond}")
-        if cond == ALWAYS_AFTER_SIM:
+        if cond in AFTER_SIM:
             if ctx["steps"].get("sim", {}).get("outcome") != "success":
                 continue
         elif failed_step:
@@ -282,8 +288,8 @@ def run_check(wf, name, checkout, temp, result_path):
     jif = job.get("if")
     if jif not in JOB_IFS:
         raise Unsupported(f"job if: {jif}")
-    # needs: the local run takes no runner from another job (runs-on here is the Mac it runs on), so it is ignored.
-    extra = set(job) - {"name", "if", "runs-on", "needs", "timeout-minutes", "env", "steps", "strategy", "permissions"}
+    # needs and concurrency only order jobs on GitHub's runners (runs-on here is the Mac it runs on), so they are ignored.
+    extra = set(job) - {"name", "if", "runs-on", "needs", "concurrency", "timeout-minutes", "env", "steps", "strategy", "permissions"}
     if extra:
         raise Unsupported("job keys " + ", ".join(sorted(extra)))
     env_wf = {k: str(v) for k, v in {**(wf.get("env") or {}), **(job.get("env") or {})}.items()}

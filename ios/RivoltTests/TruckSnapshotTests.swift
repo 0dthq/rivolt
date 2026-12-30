@@ -44,11 +44,12 @@ final class TruckSnapshotTests: XCTestCase {
             HStack {
                 Text("Truck").themeText(.hero)
                 Spacer()
-                ThemeStepper(title: "Oct 2026", canGoForward: false, previous: {}, next: {})
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
             TruckContent(model: m, vehicle: v, drainKey: .constant(key), temp: 15.6, pickTemp: { _ in }, r2Dismissed: .constant(false),
-                         month: PeriodMonth(containing: now, calendar: cal), now: now, calendar: cal, metric: false)
+                         month: PeriodMonth(containing: now, calendar: cal),
+                         periodControl: AnyView(ThemeStepper(title: "Oct 2026", canGoForward: false, previous: {}, next: {})),
+                         now: now, calendar: cal, metric: false)
                 .padding(16)
         }
         .frame(width: 390)
@@ -63,7 +64,7 @@ final class TruckSnapshotTests: XCTestCase {
             renderer.scale = 2
             let image = try XCTUnwrap(renderer.uiImage, "\(name) did not render")
             XCTAssertGreaterThan(image.size.height, 1500)
-            let png = try XCTUnwrap(image.pngData())
+            let png = try XCTUnwrap(image.testPNG())
             let file = "\(name)-\(scheme == .dark ? "dark" : "light").png"
             let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
             attachment.name = file

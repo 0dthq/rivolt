@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { DEMO_PLAN, stubApi } from "./stub";
 
 // The planner's fast-charging cost: a range from each stop's price, the price's own label, "—" and "Price shown at the

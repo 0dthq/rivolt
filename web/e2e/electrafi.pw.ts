@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
 import { quiet } from "./settle";
 
@@ -22,7 +22,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect(doc.getByRole("heading", { name: /Moving your history from ElectraFi to Rivolt/, level: 1 })).toBeVisible();
       await expect(doc.getByRole("heading", { name: "Import steps", level: 2 })).toBeVisible();
       const text = await doc.innerText();
-      expect(text).toContain("Import ElectraFi CSV");
+      expect(text).toContain("Import history");
       expect(text).toContain("not affiliated with Rivian or ElectraFi");
       expect(text).toContain("not affiliated with, endorsed by or sponsored by either");
       await quiet(page);

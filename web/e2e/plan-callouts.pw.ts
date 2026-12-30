@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // One callout at a time (a right click next to a marker used to open the marker's callout and the dropped pin's together), and a callout opened in
 // the upper part of the map opens below its point, so it never runs under the layer chips (whose translucent panel made its text unreadable).
@@ -32,31 +33,10 @@ async function planned(page: Page) {
   await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await page.getByRole("button", { name: "Plan trip" }).click();
   await expect(page.getByText(/Sample Fast Charge, Barstow/).first()).toBeVisible();
-  // The page scrolls the map into view after a plan; aim only once it has held still.
-  let last = -1;
-  let still = 0;
-  await expect
-    .poll(async () => {
-      const y = await page.evaluate(() => window.scrollY);
-      still = y === last ? still + 1 : 0;
-      last = y;
-      return still;
-    }, { intervals: [100] })
-    .toBeGreaterThanOrEqual(3);
-  // The map's first full load can still reframe it (fit) after the markers show: aim only once a marker has held still too.
-  const marker = page.locator("[data-plan-area='map'] .maplibregl-marker").first();
-  await expect(marker).toBeVisible();
-  let lastPos = "";
-  let stillPos = 0;
-  await expect
-    .poll(async () => {
-      const b = await marker.boundingBox();
-      const pos = b ? `${Math.round(b.x)},${Math.round(b.y)}` : "";
-      stillPos = pos === lastPos ? stillPos + 1 : 0;
-      lastPos = pos;
-      return stillPos;
-    }, { intervals: [100] })
-    .toBeGreaterThanOrEqual(8);
+  // The page scrolls the map into view after a plan and the map's first full load can reframe it after the markers show: aim
+  // once the page has asked for all it wants and nothing moves. (Counting still looks ran out of time on a slow machine.)
+  await expect(page.locator("[data-plan-area='map'] .maplibregl-marker").first()).toBeVisible();
+  await quiet(page);
 }
 
 // A right click can land before the map has taken its first frame after the page's own scroll and fit; click again until the callout is there.
@@ -105,17 +85,7 @@ for (const v of [
       await planned(page);
       const map = page.locator("[data-plan-area='map'] .maplibregl-map").first();
       await expect(map.locator(".maplibregl-marker").first()).toBeVisible();
-      // The chip row grows when its "no chargers here" note appears after the map's first load: aim only once its height has held still.
-      let lastH = -1;
-      let stillH = 0;
-      await expect
-        .poll(async () => {
-          const h = (await page.locator("[data-map-chips]").boundingBox())!.height;
-          stillH = h === lastH ? stillH + 1 : 0;
-          lastH = h;
-          return stillH;
-        }, { intervals: [100] })
-        .toBeGreaterThanOrEqual(5);
+      // The chip row grows when its "no chargers here" note appears after the map's first load: planned() has waited for that.
       const row = (await page.locator("[data-map-chips]").boundingBox())!;
       const mb = (await map.boundingBox())!;
       const sheetEl = page.locator("[data-plan-sheet]");

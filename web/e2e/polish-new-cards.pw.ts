@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi, VEHICLE_ID } from "./stub";
 
 // Polish pass over the newer cards: axe (WCAG 2.1 AA) in dark and light at 390 and 1280, and the share sheet by keyboard.

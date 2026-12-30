@@ -17,10 +17,10 @@ describe("buildTabs", () => {
     ]);
   });
 
-  it("adds Admin under Truck only for admins", () => {
+  it("Truck has no Settings under it (the account's circle is the one way in); Admin only for admins", () => {
     const truck = (isAdmin: boolean) => buildTabs({ ...base, isAdmin }).find((t) => t.key === "truck")!;
-    expect(truck(false).subs.map((s) => s.to)).toEqual(["/truck", "/settings"]);
-    expect(truck(true).subs.map((s) => s.to)).toEqual(["/truck", "/settings", "/admin"]);
+    expect(truck(false).subs).toEqual([]);
+    expect(truck(true).subs.map((s) => s.to)).toEqual(["/truck", "/admin"]);
   });
 
   it("Now and Activity have no sub-nav (one nav row; Live is linked from the Now card)", () => {
@@ -41,10 +41,14 @@ describe("activeTab", () => {
     ["/money", "money"],
     ["/trips/plan", "plan"],
     ["/truck", "truck"],
-    ["/settings", "truck"],
     ["/admin", "truck"],
   ])("%s → %s", (path, key) => {
     expect(activeTab(tabs, path)?.key).toBe(key);
+  });
+
+  it("Settings belongs to no tab", () => {
+    expect(activeTab(tabs, "/settings")).toBeUndefined();
+    expect(activeTab(buildTabs({ ...base, base: "/demo" }), "/demo/settings")).toBeUndefined();
   });
 
   it("matches / exactly and ignores lookalike prefixes", () => {
@@ -55,11 +59,11 @@ describe("activeTab", () => {
   it("prefixes every route with the shell base for the demo and keeps the active tab logic", () => {
     const tabs = buildTabs({ ...base, base: "/demo" });
     expect(tabs.map((t) => t.to)).toEqual(["/demo", "/demo/activity", "/demo/money", "/demo/trips/plan", "/demo/truck"]);
-    expect(tabs.find((t) => t.key === "truck")!.subs.map((s) => s.to)).toEqual(["/demo/truck", "/demo/settings"]);
+    expect(tabs.find((t) => t.key === "truck")!.subs).toEqual([]);
     expect(activeTab(tabs, "/demo")?.key).toBe("now");
     expect(activeTab(tabs, "/demo/drives/abc")?.key).toBe("activity");
     expect(activeTab(tabs, "/demo/charges/abc")?.key).toBe("activity");
-    expect(activeTab(tabs, "/demo/settings")?.key).toBe("truck");
+    expect(activeTab(tabs, "/demo/truck")?.key).toBe("truck");
     expect(activeTab(tabs, "/demo/trips/plan")?.key).toBe("plan");
   });
 });

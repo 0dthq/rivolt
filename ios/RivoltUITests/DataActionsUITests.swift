@@ -18,7 +18,11 @@ final class DataActionsUITests: XCTestCase {
     }
 
     private func reach(_ e: XCUIElement, in app: XCUIApplication, up: Bool = false) {
-        for _ in 0..<12 where !(e.exists && e.isHittable) { up ? app.swipeDown(velocity: .slow) : app.swipeUp(velocity: .slow) }
+        // Stop once it is there: a `for ... where` went on asking for the element through all twelve turns.
+        for _ in 0..<12 {
+            if e.exists && e.isHittable { break }
+            up ? app.swipeDown(velocity: .slow) : app.swipeUp(velocity: .slow)
+        }
         XCTAssertTrue(e.exists && e.isHittable)
     }
 
@@ -26,8 +30,9 @@ final class DataActionsUITests: XCTestCase {
         let settings = app.buttons["settings-button"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 20))
         settings.tap()
+        // Wait for the sheet, not for the row: a row below the fold does not exist until it is scrolled to, and waiting for it took the whole timeout.
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
         let b = app.buttons[row].firstMatch
-        XCTAssertTrue(b.waitForExistence(timeout: 10) || app.navigationBars["Settings"].exists)
         reach(b, in: app)
         b.tap()
     }
@@ -46,7 +51,10 @@ final class DataActionsUITests: XCTestCase {
         field.typeText("sample\n")
         XCTAssertTrue(words("Added “Example iPhone”", in: app).waitForExistence(timeout: 10))
         let remove = app.buttons["Remove Example laptop"]
-        for _ in 0..<6 where !remove.isHittable { app.swipeDown(velocity: .slow) }
+        for _ in 0..<6 {
+            if remove.isHittable { break }
+            app.swipeDown(velocity: .slow)
+        }
         XCTAssertTrue(remove.isHittable)
         XCTAssertTrue(app.buttons["Remove Example iPhone"].exists, "the list was read again")
         remove.tap()

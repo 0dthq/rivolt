@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Activity Table and Map at 390 / 1280 / 1440, dark and light: nothing
 // overlaps or overflows, table cells stay on one line, every text node is Geist at
@@ -22,7 +23,7 @@ for (const theme of ["dark", "light"] as const) {
         await stubApi(page);
         await page.goto(`/activity?view=${view}`);
         await expect(page.locator(`[data-activity-view='${view}']`)).toBeVisible();
-        await page.waitForTimeout(1200);
+        await quiet(page);
         await page.screenshot({ path: path.join(SHOTS, `activity-${view}-${w}-${theme}.png`) });
         const res = await page.evaluate(() => {
           const out: Record<string, string[]> = { overflow: [], wrap: [], overlap: [], type: [] };

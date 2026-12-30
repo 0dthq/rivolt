@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { DEMO_PLAN, DEMO_PRESETS, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The planner map's charger chips float over its top edge: the fitted route (its
 // start, stops and end markers) must clear them, on phone and desktop, both themes.
@@ -42,11 +43,11 @@ for (const who of ["signed-in", "demo"] as const) {
           await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
           await expect(page.locator("[data-plan-chips]")).toBeVisible();
         }
-        await page.waitForTimeout(1500);
+        await quiet(page);
         // On a phone the bottom sheet is fixed over the page's lower part: with the map
         // scrolled up under the top bar (its top at 80px), no route marker may sit under the peek.
         if (w === 390) await page.locator("[data-plan-area='map']").evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 80));
-        await page.waitForTimeout(400);
+        await quiet(page);
         await page.screenshot({ path: path.join(SHOTS, `plan-map-chips-${who}-${w}-${theme}.png`) });
         const res = await page.evaluate(() => {
           // The demo has no chips: nothing for a marker to hit.

@@ -43,13 +43,15 @@ function watch(page: Page) {
   return bad;
 }
 
+// Each text is something the page itself draws. A wait that anything matches is met by the spinner, and quiet()
+// can then pass before the app has asked for the page: the pictures showed only "loading".
 const ROUTES = [
   { name: "now", url: "/demo", text: /Sample truck\./ },
   { name: "activity", url: "/demo/activity", text: /Drives and charges/, heading: "Activity" },
   { name: "money", url: "/demo/money", text: /What charging actually cost/, heading: "Money" },
-  { name: "plan", url: "/demo/trips/plan", text: /./ },
+  { name: "plan", url: "/demo/trips/plan", text: /Sample trips planned for the demo truck\./ },
   { name: "truck", url: "/demo/truck", text: /Battery capacity/ },
-  { name: "settings", url: "/demo/settings", text: /./ },
+  { name: "settings", url: "/demo/settings", text: /Saved on this device only\./ },
 ];
 
 for (const r of ROUTES) {

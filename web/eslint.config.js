@@ -81,4 +81,18 @@ export default tseslint.config(
       "@typescript-eslint/no-explicit-any": "warn",
     },
   },
+  {
+    // Browser tests (e2e/).
+    files: ["e2e/**/*.ts"],
+    ignores: ["e2e/axe.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { paths: [{ name: "@axe-core/playwright", message: "Import AxeBuilder from ./axe: it waits for colour fades to end before it reads colours." }] }],
+      // A fixed wait is too short on a loaded runner and wasted on a fast one. Where the time itself is what is tested,
+      // say so: // eslint-disable-next-line no-restricted-syntax -- why
+      "no-restricted-syntax": [
+        "error",
+        { selector: "CallExpression[callee.property.name='waitForTimeout']", message: "Wait for what the page does: an expect, or quiet(page, { stillFor }) from ./settle." },
+      ],
+    },
+  },
 );

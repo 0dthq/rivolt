@@ -3,14 +3,17 @@ export type TripCardParts = { name: boolean; places: boolean; map: boolean; exac
 export const PRIVATE_CARD: TripCardParts = { name: false, places: false, map: false, exact: false, cost: false };
 export const FULL_CARD: TripCardParts = { name: true, places: true, map: true, exact: true, cost: true };
 
+/** Full details: every part this trip has something for is on. */
+export const isFullDetails = (p: TripCardParts, has: TripCardParts): boolean => (Object.keys(FULL_CARD) as (keyof TripCardParts)[]).every((k) => p[k] || !has[k]);
+
 /** What the image leaves out. A name the user typed can hold a place, so with the name on it doesn't claim that none is named. */
 export const saysNot = (p: TripCardParts): string => {
   const none = !p.places && !p.name;
   return none && !p.map ? " No places and no map." : none ? " No places are named." : !p.map ? " No map." : "";
 };
 
-/** The two images with these choices: a road trip that was driven, and the receipt of a saved plan. Each keeps its own last choice. */
-export type ShareCard = "tripCard" | "tripReceipt";
+/** The images with these choices: a road trip or one drive that was driven, and the receipt of a saved plan. Each keeps its own last choice. */
+export type ShareCard = "tripCard" | "tripReceipt" | "driveReceipt";
 
 // The last choice, on this device and for this account only: another device, or another account on this one, starts at Private.
 const key = (card: ShareCard, userID: string) => `rivolt.${card}.${userID}`;

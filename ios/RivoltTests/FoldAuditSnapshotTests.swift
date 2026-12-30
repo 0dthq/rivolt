@@ -67,7 +67,7 @@ final class FoldAuditSnapshotTests: XCTestCase {
         let renderer = ImageRenderer(content: content.environment(\.colorScheme, .dark).environment(\.dynamicTypeSize, size))
         renderer.scale = 2
         let image = try XCTUnwrap(renderer.uiImage, "\(name) did not render")
-        let png = try XCTUnwrap(image.pngData())
+        let png = try XCTUnwrap(image.testPNG())
         let file = "fold-\(name).png"
         let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
         attachment.name = file
@@ -131,7 +131,7 @@ final class FoldAuditSnapshotTests: XCTestCase {
         try eachScreen("activity") { d in
             AnyView(screen(d, tab: "activity", title: "Activity", month: "Oct 2026") {
                 VStack(alignment: .leading, spacing: 16) {
-                    ActivityControls(mode: .constant(.list), filter: .constant(.all), drawsMenuAsButton: true)
+                    ActivityControls(mode: .constant(.list), filter: .constant(.all), roadTrips: true, drawsMenuAsButton: true)
                     ForEach(days.prefix(4)) { day in
                         VStack(alignment: .leading, spacing: 12) {
                             ActivityDayHeader(day: day.day, calendar: cal)

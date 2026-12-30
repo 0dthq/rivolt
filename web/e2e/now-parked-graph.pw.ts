@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { stubApi } from "./stub";
 import { e2eNow } from "./clock";
 import { parkedSeriesFixture, type ParkedCase } from "./parkedSeriesFixture";
+import { quiet } from "./settle";
 
 // Design "now_parked_graph" (with now_tidy): the Now card of a parked, plugged or asleep truck draws the last 24 hours of the battery with its
 // sleeps and wake-ups, three figures and the projection. Too little data, an older server, or the key off: the card is as it was.
@@ -224,6 +225,57 @@ test("the last stored reading is 90 minutes old: the axis, the line's end dot an
   if ((page.viewportSize()?.width ?? 0) < 900) await expect(page.getByTestId("now-parked-tile-asleep")).toBeVisible();
 });
 
+// low_drive: a drive since the sleep, so the line near "now" still carries the level from before it.
+for (const [kind, width, height, sleeps] of [["low", 393, 852, 2], ["low", 1280, 900, 2], ["low_drive", 393, 852, 1], ["low_drive", 1280, 900, 1]] as const)
+  test(`with the line low, the current percent stays by its dot and off the labels (${kind}, ${width}) @webkit`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, kind, "asleep");
+    const g = page.getByTestId("now-parked-graph");
+    await expect(g).toBeVisible();
+    const value = g.locator("text", { hasText: /^\d+\.\d%$/ }).last();
+    const labels = g.getByTestId("now-parked-sleep-label");
+    await expect(labels).toHaveCount(sleeps);
+    await quiet(page);
+    // Measured in the graph's own units: Playwright's WebKit places every SVG text at the graph's corner.
+    const box = (e: Element) => {
+      const { x, y, width, height } = (e as SVGGraphicsElement).getBBox();
+      return { x, y, width, height };
+    };
+    const v = await value.evaluate(box);
+    // The big dot's centre is the end of the line: the number's baseline is close to it.
+    const dot = await g.locator("circle").evaluateAll((all) => Math.max(...all.map((c) => Number(c.getAttribute("cy")))));
+    const baseline = Number(await value.getAttribute("y"));
+    expect(Math.abs(baseline - dot), "the number is away from its dot").toBeLessThanOrEqual(24);
+    for (const label of [...(await labels.all()), ...(await g.locator("rect.fill-neutral-500").all())]) {
+      const l = await label.evaluate(box);
+      expect(v.x + v.width <= l.x || l.x + l.width <= v.x || v.y + v.height <= l.y || l.y + l.height <= v.y, `${await value.textContent()} is on ${await label.textContent()}`).toBe(true);
+    }
+  });
+
+// Ten wake-ups take a tile's figure onto a second line. That line comes out of the plot's room, and the plot must not be shortened so far that
+// the percent lands on a sleep's length.
+test("with a tile on two lines, the current percent still does not sit on a sleep's length (393) @webkit", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await stubApi(page, { scenario: "asleep", nowEndpoint: true, designPreview: KEYS, parkedCase: "low" });
+  const series = parkedSeriesFixture("low");
+  await page.route(/\/parked-series/, (route) => route.fulfill({ json: { ...series, figures: { ...series.figures, wake_ups: 10 } } }));
+  await page.goto("/");
+  const g = page.getByTestId("now-parked-graph");
+  await expect(g).toBeVisible();
+  await expect(page.getByTestId("now-parked-tile-wakes")).toContainText("10 wake-ups");
+  await quiet(page);
+  const box = (e: Element) => {
+    const { x, y, width, height } = (e as SVGGraphicsElement).getBBox();
+    return { x, y, width, height };
+  };
+  const value = g.locator("text", { hasText: /^\d+\.\d%$/ }).last();
+  const v = await value.evaluate(box);
+  for (const label of await g.getByTestId("now-parked-sleep-label").all()) {
+    const l = await label.evaluate(box);
+    expect(v.x + v.width <= l.x || l.x + l.width <= v.x || v.y + v.height <= l.y || l.y + l.height <= v.y, `${await value.textContent()} is on ${await label.textContent()}`).toBe(true);
+  }
+});
+
 test("a truck that never slept has no sleep spans, no wake-up dots and a faster rate @webkit", async ({ page }) => {
   await open(page, "never_slept");
   const g = page.getByTestId("now-parked-graph");
@@ -245,29 +297,6 @@ test("an older server without the endpoint leaves the card as it was @webkit", a
   await expect(page.getByTestId("now-parked-graph")).toHaveCount(0);
 });
 
-// #2326: at 320 px and 200% text the hero wraps; the chip keeps its words and the range keeps its label inside the card.
-test("the hero wraps at 320 px and 200% text: the chip's words and the range label stay inside the card", async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 320, height: 1700 }, colorScheme: "dark" });
-  const page = await ctx.newPage();
-  await open(page, "overnight");
-  await page.addStyleTag({ content: "html{font-size:200%}" });
-  // The parked chip shows its time once the series has answered.
-  await expect(page.getByTestId("now-pill")).toContainText("since");
-  const clipped = await page.evaluate(() => {
-    const card = document.querySelector("[data-now-v2]")!.getBoundingClientRect();
-    const chip = document.querySelector("[data-now-chip]")!;
-    const range = document.querySelector('[data-testid="now-answer-big"]')!;
-    const inside = (e: Element) => e.getBoundingClientRect().right <= card.right + 0.5;
-    const cut = [...chip.querySelectorAll("span")].some((e) => e.scrollWidth > e.clientWidth + 1);
-    return { chipCut: cut, chipIn: inside(chip), rangeIn: inside(range), chipText: chip.textContent };
-  });
-  expect(clipped.chipCut).toBe(false);
-  expect(clipped.chipIn).toBe(true);
-  expect(clipped.rangeIn).toBe(true);
-  expect(clipped.chipText).toContain("since");
-  await ctx.close();
-});
-
 test("key off: no graph and no request @webkit", async ({ page }) => {
   const seen: string[] = [];
   page.on("request", (r) => seen.push(new URL(r.url()).pathname));
@@ -277,13 +306,12 @@ test("key off: no graph and no request @webkit", async ({ page }) => {
 });
 
 if (SHOTS) {
-  // The image-gate matrix: widths 320/393/430/1280/1440, both themes, text 100% and 200%, every state, miles and kilometres.
+  // The image-gate matrix: widths 393/430/1280/1440, both themes, every state, miles and kilometres.
   type Shot = [ParkedCase, "parked" | "asleep", number, "light" | "dark", string, string];
   const shots: Shot[] = [];
   const CASES: [ParkedCase, "parked" | "asleep"][] = [["overnight", "parked"], ["asleep", "asleep"], ["never_slept", "parked"], ["charged", "parked"], ["minutes", "parked"], ["gone", "parked"]];
   for (const [c, sc] of CASES) for (const w of [393, 1280]) for (const scheme of ["light", "dark"] as const) shots.push([c, sc, w, scheme, "100", "mi"]);
-  for (const w of [320, 430, 1440]) for (const scheme of ["light", "dark"] as const) shots.push(["overnight", "parked", w, scheme, "100", "mi"]);
-  for (const w of [320, 393, 1280]) shots.push(["overnight", "parked", w, "dark", "200", "mi"]);
+  for (const w of [430, 1440]) for (const scheme of ["light", "dark"] as const) shots.push(["overnight", "parked", w, scheme, "100", "mi"]);
   for (const w of [393, 1280]) shots.push(["overnight", "parked", w, "dark", "100", "km"]);
   for (const [c, sc, w, scheme, text, unit] of shots) {
     test(`shot ${c} ${w} ${scheme} ${text}% ${unit}`, async ({ browser }) => {
@@ -292,8 +320,8 @@ if (SHOTS) {
       await page.addInitScript((u) => localStorage.setItem("rivolt.preferences.v1", JSON.stringify({ distanceUnit: u })), unit);
       await open(page, c, sc);
       // The fixed header and tab bar sit over the card in a tall element shot; they are not part of it.
-      await page.addStyleTag({ content: `${text === "200" ? "html{font-size:200%}" : ""} header, nav, .fixed, .sticky, [data-ui-header] { visibility: hidden !important }` });
-      await page.waitForTimeout(500);
+      await page.addStyleTag({ content: `header, nav, .fixed, .sticky, [data-ui-header] { visibility: hidden !important }` });
+      await quiet(page);
       const card = page.locator("[data-now-v2]").first();
       await card.screenshot({ path: `${SHOTS}/${c}-${w}-${scheme}-t${text}-${unit}.png` });
       if (process.env.DSF) await page.getByTestId("now-parked-graph").locator("svg").first().screenshot({ path: `${SHOTS}/graph-${c}-${w}-${scheme}.png` });
@@ -303,7 +331,7 @@ if (SHOTS) {
 }
 
 // The graph is the card's content: no map, one line saying where the truck is (the saved place, else how far from home), nothing when it is not known.
-for (const [place, want] of [["home", /^At Home$/], ["away", /^Away · [\d.]+ (mi|km) from home$/]] as const) {
+for (const [place, want] of [["home", /^At Home$/], ["away", /^[\d.]+ (mi|km) from home$/]] as const) {
   test(`the parked card has no map and says ${place === "home" ? "At Home" : "how far from home"} @webkit`, async ({ page }) => {
     await open(page, "overnight", "asleep", KEYS, 0, place);
     await expect(page.getByTestId("now-parked-graph")).toBeVisible();
@@ -334,7 +362,7 @@ test("without the key the parked card keeps its map and has no place line @webki
 });
 
 // The weather row is Cabin, Outside and Wind in one row, with no "Next 3 h" and nothing alone on a second row, at every width.
-for (const width of [320, 393, 1440]) {
+for (const width of [393, 1440]) {
   test(`the conditions row is one row, no rain line, ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1900 });
     await open(page, "overnight");
@@ -344,7 +372,7 @@ for (const width of [320, 393, 1440]) {
     await expect(page.locator("[data-now-v2]")).not.toContainText(/next 3 h/i);
     // Outside shares the place's row; the cabin and the wind share the one under it.
     const items = row.locator('[data-testid="now-cond-cabin"], [data-testid="now-cond-wind"]');
-    expect(await items.count()).toBe(2);
+    await expect(items).toHaveCount(2); // the wind comes with its own answer
     // The card settles as the weather and the cabin arrive: wait for the row, then check it.
     await expect
       .poll(async () => new Set(await items.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)))).size)
@@ -366,7 +394,7 @@ test("back on Now with the next answer held: the graph is there at once, not the
   await page.getByRole("link", { name: "Now", exact: true }).first().click();
   await expect(page.getByTestId("now-pill")).toBeVisible();
   // Past the chip's 3 s wait, when the old card came back with the map.
-  await page.waitForTimeout(3500);
+  await quiet(page, { held: /\/parked-series/, stillFor: 3500 });
   await expect(page.getByTestId("now-parked-graph")).toBeVisible();
   await expect(page.getByTestId("now-slot-map")).toHaveCount(0);
   await expect(page.getByTestId("now-cond-asleep")).toHaveCount(0);

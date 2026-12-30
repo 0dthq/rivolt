@@ -5,7 +5,7 @@ A repeatable way to make the short demo clips (and re-make them when a feature s
 ## Run it
 
 ```
-cd web && npm ci            # once, for Playwright
+node web/scripts/web-deps.mjs link   # once, for Playwright (CI: cd web && npm ci)
 make demo-videos            # every active clip, desktop + mobile (about 15 minutes: the demo rate-limits heavy reads, so recordings are 70 s apart)
 make demo-videos CLIP=clip-share
 make demo-video-lint        # the checks only, no recording (this is what CI runs)

@@ -40,6 +40,8 @@ type rig struct {
 	now   time.Time
 	sent  [][]string
 	punct [][]string
+	// undated leaves a state without status times, as Rivian gave none.
+	undated bool
 }
 
 func newRig(t *testing.T) *rig {
@@ -61,6 +63,9 @@ func newRig(t *testing.T) *rig {
 // tick moves the clock by d and ticks with this state, fresh as of now unless stale is set.
 func (r *rig) tick(d time.Duration, st rivian.State, stale bool) {
 	r.now = r.now.Add(d)
+	if st.TireStatusAt == ([4]time.Time{}) && !r.undated { // Rivian said the words just now
+		st.TireStatusAt = [4]time.Time{r.now, r.now, r.now, r.now}
+	}
 	r.src.st = &st
 	r.src.at = r.now
 	if stale {
@@ -332,5 +337,63 @@ func TestAMovedTruckStartsItsClocksAgain(t *testing.T) {
 	r.tick(30*time.Minute, low, false)
 	if len(r.sent) != 2 {
 		t.Errorf("sent = %v, want the new low claimed again (the marker decides about a repeat)", r.sent)
+	}
+}
+
+// Two tires that drop a minute apart are one notice; one that drops ten minutes later is its own.
+func TestWheelsThatDropTogetherMakeOneAlert(t *testing.T) {
+	one := state("P", "Normal", "Normal", "Warning_Soft", "Normal")
+	two := state("P", "Warning_Soft", "Normal", "Warning_Soft", "Normal")
+	r := newRig(t)
+	r.tick(0, one, false)
+	r.tick(time.Minute, two, false)
+	r.tick(29*time.Minute, two, false)
+	r.tick(time.Minute, two, false)
+	if len(r.sent) != 1 || strings.Join(r.sent[0], ",") != "fl,rl" {
+		t.Fatalf("sent = %v, want one alert for fl and rl", r.sent)
+	}
+	late := newRig(t)
+	late.tick(0, one, false)
+	late.tick(10*time.Minute, two, false)
+	late.tick(20*time.Minute, two, false)
+	if len(late.sent) != 1 || strings.Join(late.sent[0], ",") != "rl" {
+		t.Fatalf("sent = %v, want rl alone first", late.sent)
+	}
+}
+
+// Switch-on with a sleeping truck that reported low weeks ago: the state is stamped fresh (start, reconnect), the word is not.
+func TestAnOldLowUnderAFreshStateSendsNothing(t *testing.T) {
+	for name, age := range map[string]time.Duration{"weeks old": 21 * 24 * time.Hour, "just past the limit": EndAfter + time.Minute, "no time at all": -1} {
+		r := newRig(t)
+		st := state("P", "warning_soft", "normal", "normal", "normal")
+		if age < 0 {
+			r.undated = true
+		} else {
+			said := r.now.Add(-age)
+			st.TireStatusAt = [4]time.Time{said, said, said, said}
+		}
+		for range 45 {
+			r.tick(time.Minute, st, false)
+		}
+		if len(r.sent) != 0 {
+			t.Errorf("%s: sent %v", name, r.sent)
+		}
+	}
+}
+
+// Each wheel goes by its own time: an old low on one does not hide, or lend its age to, a fresh low on another.
+func TestEachWheelGoesByItsOwnTime(t *testing.T) {
+	for i, pos := range Positions {
+		r := newRig(t)
+		st := state("P", "warning_soft", "warning_soft", "warning_soft", "warning_soft")
+		old := r.now.Add(-EndAfter * 2)
+		st.TireStatusAt = [4]time.Time{old, old, old, old}
+		st.TireStatusAt[i] = r.now.Add(time.Hour) // stays within the limit through the ticks
+		for range 45 {
+			r.tick(time.Minute, st, false)
+		}
+		if len(r.sent) != 1 || len(r.sent[0]) != 1 || r.sent[0][0] != pos {
+			t.Errorf("fresh %s: sent %v", pos, r.sent)
+		}
 	}
 }

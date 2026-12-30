@@ -1,3 +1,4 @@
+import { rememberPlanSurface, withPlanSurfaces } from "./planSurfaces";
 import type { ChargeProblems } from "./serviceReport";
 import type { ServiceTracker } from "./serviceTracker";
 import type { LiveDestination } from "./liveDestination";
@@ -397,7 +398,7 @@ export type VehicleState = {
 
 // GET /api/drives/{id}/postcard: the drive's route with both ends and the saved home cut off, as polyline6 segments.
 // No date, time or place; the server answers 409 no_route, 422 too_short, or an outside-the-free-window error.
-export type DrivePostcard = { version: number; distance_mi: number; route: { segments: string[] } };
+export type DrivePostcard = { version: number; distance_mi: number; start: { label: string }; end: { label: string }; route: { segments: string[] } };
 
 export type Drive = {
   ID: string;
@@ -1079,6 +1080,12 @@ export type PushPreferences = {
   // The left-open alert: an opt-in. Optional so the subscribe call (which never sends it) and older stubs keep their shape;
   // the server returns it when it reads a device's switches back.
   on_left_open?: boolean;
+  // Charging at home at a dearer rate than the off-peak schedule's cheapest: on until turned off. Absent from a server without it.
+  on_peak_rate?: boolean;
+  // The low-tire alert: on unless the person turns it off; optional for the same reasons.
+  on_tire_low?: boolean;
+  // The evening before a saved trip the truck is short for: on until turned off. Absent from a server without it.
+  on_trip_tomorrow?: boolean;
 };
 
 // The account-wide engagement settings, GET and PUT /api/settings/engagement. A PUT may carry any
@@ -1111,7 +1118,9 @@ export type PushStatus = {
   enabled: boolean;
   subscription_count: number;
   // Kinds any browser or signed-in iPhone of the account has on. Absent from an older server.
-  on?: { plug_in_reminder: boolean; milestones: boolean; left_open: boolean };
+  on?: { plug_in_reminder: boolean; milestones: boolean; left_open: boolean; tire_low?: boolean };
+  // True when the server sends the low-tire alert; the switch is hidden otherwise.
+  tire_low_live?: boolean;
 };
 
 // PushSubscribeBody is the JSON body for POST /api/push/subscribe.
@@ -1348,8 +1357,11 @@ export const backend = {
       const me = await api.get<AuthUser & { authenticated?: boolean }>("/api/auth/me");
       // A signed-out visitor gets 200 {"authenticated": false}
       // (no 401 console noise); callers still see "no user" as null.
-      if (me.authenticated === false || !("user_id" in me)) return null;
-      return me;
+      if (me.authenticated === false || !("user_id" in me)) {
+        rememberPlanSurface(null);
+        return null;
+      }
+      return await withPlanSurfaces(me);
     } catch (e) {
       if (e instanceof ApiError && (e.status === 401 || e.status === 404)) {
         return null;
@@ -1765,10 +1777,10 @@ export const backend = {
   },
   // Turns the plug-in reminder and/or milestones on or off for this device. The subscribe call ignores both
   // switches (so a re-save can never opt anyone in); this is how a tap on either reaches the server.
-  pushOptin: (endpoint: string, patch: { on_plug_in_reminder?: boolean; on_milestones?: boolean; on_left_open?: boolean }) =>
+  pushOptin: (endpoint: string, patch: { on_plug_in_reminder?: boolean; on_milestones?: boolean; on_left_open?: boolean; on_tire_low?: boolean; on_peak_rate?: boolean; on_trip_tomorrow?: boolean }) =>
     api.post<{ ok?: boolean }>("/api/push/optin", { endpoint, ...patch }),
   // Turns one reminder kind off on every device of the account. Null when the server has no such call yet.
-  pushOff: async (kind: "plug_in_reminder" | "milestones" | "left_open"): Promise<{ devices_changed: number } | null> => {
+  pushOff: async (kind: "plug_in_reminder" | "milestones" | "left_open" | "tire_low"): Promise<{ devices_changed: number } | null> => {
     try {
       return await api.post<{ devices_changed: number }>("/api/push/off", { kind });
     } catch (e) {
@@ -1835,7 +1847,7 @@ export const backend = {
   routeThumbs: (ids: string[]) => api.get<Record<string, string>>(`/api/drives/route-thumbs?ids=${ids.map(encodeURIComponent).join(",")}`),
   // One drive with its route polyline and cost estimate. 404 for an unknown id or someone else's drive.
   drive: (id: string) => api.get<Drive>(`/api/drives/${encodeURIComponent(id)}`),
-  drivePostcard: (id: string, signal?: AbortSignal) => api.get<DrivePostcard>(`/api/drives/${encodeURIComponent(id)}/postcard`, signal),
+  drivePostcard: (id: string, places: boolean, signal?: AbortSignal) => api.get<DrivePostcard>(`/api/drives/${encodeURIComponent(id)}/postcard${places ? "?places=1" : ""}`, signal),
   // The user's own correction of whether a trailer was connected on a drive: true, false, or null to go back to what the truck reported.
   driveTrailer: (id: string, trailer: boolean | null) =>
     api.patch<{ trailer_override: boolean | null }>(`/api/drives/${encodeURIComponent(id)}/trailer`, { trailer }),
@@ -1923,6 +1935,8 @@ export const backend = {
   // Confirm the auto-detected network as is (409 if nothing to confirm).
   confirmChargePricing: (id: string) =>
     api.post<void>(`/api/charges/${encodeURIComponent(id)}/pricing/confirm`, null),
+  // Undo of the confirm above: the estimate is open again (409 if there is no confirmed estimate).
+  unconfirmChargePricing: (id: string) => api.post<void>(`/api/charges/${encodeURIComponent(id)}/pricing/unconfirm`, null),
   // `until` is required on purpose: the server downsamples explicit
   // windows only, so an open-ended request would thin an old session
   // across its whole span up to now.
@@ -2074,6 +2088,9 @@ export const backend = {
   savedTripsList: () => api.get<SavedTrip[]>("/api/trips/saved"),
   // Read-only and cheap (no Rivian call). Null on 404 (not the user's trip).
   // vehicleID: the truck to read, one of the user's; without it the server takes any.
+  // "Enough to drive on" for one saved trip.
+  nextStopSwitch: (id: string) => api.get<{ on: boolean; stops: number }>(`/api/trips/saved/${encodeURIComponent(id)}/next-stop`),
+  setNextStopSwitch: (id: string, on: boolean) => api.put<{ on: boolean; stops: number }>(`/api/trips/saved/${encodeURIComponent(id)}/next-stop`, { on }),
   savedTripActive: async (id: string, vehicleID?: string): Promise<SavedTripActive | null> => {
     try {
       return await api.get<SavedTripActive>(`/api/trips/saved/${encodeURIComponent(id)}/active${vehicleID ? `?vehicle_id=${encodeURIComponent(vehicleID)}` : ""}`);
@@ -2124,94 +2141,12 @@ export const backend = {
     api.get<{ links: TripShareLink[] }>(`/api/trips/saved/${encodeURIComponent(savedTripID)}/shares`),
   // Every live link of the account, with no saved-trip id: the list a paused account turns links off from.
   tripShareLive: () => api.get<{ links: TripShareLink[] }>("/api/trips/shares"),
-  // The data for the receipt image of a saved trip (areas only, rounded near the ends); the route sketch is sent only when asked for.
-  tripReceipt: (savedTripID: string, body: { sketch: boolean; metric: boolean; exact: boolean }) =>
+  // The data for the receipt image of a saved trip (areas only, rounded near the ends); the route sketch and the departure are sent only when asked
+  // for. viewer_tz is the clock a trip saved without its start's zone is on.
+  tripReceipt: (savedTripID: string, body: { sketch: boolean; metric: boolean; exact: boolean; departure: boolean; viewer_tz: string }) =>
     api.post<TripReceipt>(`/api/trips/saved/${encodeURIComponent(savedTripID)}/receipt`, body),
   tripShareRevoke: (shareID: string) =>
     api.del<void>(`/api/trips/shares/${encodeURIComponent(shareID)}`),
-  // Multipart upload of one or more ElectraFi CSV files. Returns a per-
-  // file result summary (rows/samples/drives/charges ingested).
-  // onProgress, when provided, is called for each server-emitted NDJSON
-  // event (file_start / progress / file_done) so the UI can render a
-  // live "row N of file.csv" status during long imports.
-  importElectrafi: async (
-    files: File[],
-    vehicleID: string,
-    packKWh?: number,
-    tz?: string,
-    onProgress?: (p: ImportProgress) => void,
-  ) => {
-    const fd = new FormData();
-    for (const f of files) fd.append("file", f, f.name);
-    fd.append("vehicle_id", vehicleID);
-    if (packKWh && packKWh > 0) fd.append("pack_kwh", String(packKWh));
-    // ElectraFi timestamps are local-without-zone. Default to the
-    // browser's IANA zone so imports land on the date the user
-    // actually drove/charged, not shifted by their UTC offset.
-    const zone =
-      tz && tz.trim()
-        ? tz
-        : Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    fd.append("tz", zone);
-    const res = await fetch("/api/import/electrafi", { method: "POST", body: fd });
-    if (!res.ok) {
-      const text = await res.text();
-      let parsed: unknown = text;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        // keep as text
-      }
-      throw new ApiError(res.status, parsed);
-    }
-
-    // The server streams NDJSON (progress events + final {done:true})
-    // so the reverse proxy doesn't time out on long imports. Read the
-    // stream line-by-line; the last event is either {event:"done",
-    // files:[...]} or {event:"error", file, error}.
-    if (!res.body) throw new ApiError(500, "no response body");
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let buf = "";
-    let done: { files: ImportResult[] } | null = null;
-    let err: { file?: string; error: string } | null = null;
-    const consumeLine = (line: string) => {
-      if (!line.trim()) return;
-      let ev: Record<string, unknown>;
-      try {
-        ev = JSON.parse(line);
-      } catch {
-        return;
-      }
-      if (ev.event === "done" && Array.isArray(ev.files)) {
-        done = { files: ev.files as ImportResult[] };
-      } else if (ev.event === "error") {
-        err = { file: ev.file as string, error: ev.error as string };
-      } else if (onProgress) {
-        // Forward start / file_start / progress / file_done so the
-        // UI can render a live status line.
-        onProgress(ev as unknown as ImportProgress);
-      }
-    };
-    for (;;) {
-      const { value, done: eof } = await reader.read();
-      if (value) {
-        buf += dec.decode(value, { stream: true });
-        let idx: number;
-        while ((idx = buf.indexOf("\n")) >= 0) {
-          consumeLine(buf.slice(0, idx));
-          buf = buf.slice(idx + 1);
-        }
-      }
-      if (eof) {
-        if (buf) consumeLine(buf);
-        break;
-      }
-    }
-    if (err) throw new ApiError(400, (err as { error: string }).error);
-    if (!done) throw new ApiError(500, "import stream ended without done event");
-    return done as { files: ImportResult[] };
-  },
 
   // Streams a full JSON backup (drives + charges + samples) into a
   // browser download. Returns the blob size in bytes for the UI
@@ -2357,18 +2292,9 @@ export type RestoreProgress = {
   samples_past_retention?: number;
 };
 
-export type ImportResult = {
-  File: string;
-  Rows: number;
-  Samples: number;
-  Drives: number;
-  Charges: number;
-  SkippedRows: number;
-};
-
-// History import (TezLab, ABRP): preview writes nothing; commit writes after the user confirms; undo removes one import's rows.
-// ElectraFi keeps its own endpoint (importElectrafi) for now.
-export type ImportSource = "tezlab" | "abrp";
+// History import: preview writes nothing; commit writes after the user confirms; undo removes one import's rows. ElectraFi's files
+// have their own two endpoints, the other apps share theirs.
+export type ImportSource = "electrafi" | "tezlab" | "abrp";
 export type ImportSampleRow = {
   kind: string;
   started_at: string;
@@ -2388,6 +2314,8 @@ export type ImportPreview = {
   new_charges: number;
   // skipped: rows left out, by reason (overlaps_live, overlaps_existing, parser reasons).
   skipped: Record<string, number>;
+  // unreadable: where the first unreadable rows are (ElectraFi).
+  unreadable?: { file: string; lines: number[] }[];
   assumptions: { soc_scale?: string; distance_unit?: string; energy_unit?: string; tz: string };
   vehicles?: string[];
   // warnings: codes (brings_back_deleted_history, ambiguous_local_times, positions_left_out).
@@ -2397,7 +2325,8 @@ export type ImportPreview = {
 };
 export type ImportRecord = {
   id: string;
-  source: ImportSource;
+  // The batch's own source name ("tezlab_import"), not the picker's id.
+  source: string;
   started_at: string;
   finished_at?: string;
   undone_at?: string;
@@ -2416,22 +2345,7 @@ export type ImportChoices = {
   packKWh?: number;
   vehicle?: string;
 };
-export type ImportEvent = { type: string; done?: number; total?: number };
-
-// ImportProgress is a single server-emitted NDJSON event for the
-// streaming /api/import/electrafi endpoint. The final {event:"done"}
-// and any {event:"error"} are consumed internally; everything else
-// (start, file_start, progress, file_done) is forwarded via the
-// onProgress callback so the UI can render a live status line.
-export type ImportProgress = {
-  event: "start" | "file_start" | "progress" | "file_done";
-  index?: number;
-  file?: string;
-  files?: number;
-  phase?: string;
-  rows?: number;
-  result?: ImportResult;
-};
+export type ImportEvent = { type: string; done?: number; total?: number; file?: string; rows?: number };
 
 // AuthUser is whatever /api/auth/me returns — user_id, the
 // display username, and the role flag the SPA uses to decide
@@ -3577,12 +3491,14 @@ export type TripReceiptRow = {
 };
 export type TripReceipt = {
   depart_at?: string;
+  // The zone it leaves in, for the leave time.
+  depart_tz?: string;
   tz?: string;
   start_soc: number;
   start: string;
   end: string;
   rows: TripReceiptRow[];
-  totals: { dist_m: number; drive_s: number; charge_s: number; trip_s?: number; stops: number; arrive_at?: string; arrival_soc: number };
+  totals: { dist_m: number; drive_s: number; charge_s: number; trip_s?: number; stops: number; longer?: boolean; arrive_at?: string; arrival_soc: number };
   sketch?: string[];
 };
 

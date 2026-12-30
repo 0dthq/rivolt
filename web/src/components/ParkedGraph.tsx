@@ -5,6 +5,7 @@ import { clock } from "../lib/nowState";
 import { useIsLight } from "../lib/vehicleImage";
 import { bandDuration, parkedAtLabel, parkedDrawable, parkedChange, parkedText, parkedZone, type ParkedFigure } from "../lib/parkedSeries";
 import { GraphHead, HaloDot, Legend, Pill, QuietLine, SoftDefs, SoftLine, labelWidth, easeSteps, softPath, useBox, useSoftId, useSoftInk, type Pt } from "./NowGraphKit";
+import { IconShapes, sleepIcon } from "../icons";
 
 // The Now card's "Battery while parked" graph (design_preview "now_parked_graph"), for the parked, plugged and asleep states: the last 24 hours
 // of the battery as one continuous soft line (a drive or charge between readings is bridged, not split), each sleep as a soft indigo fill under
@@ -25,7 +26,8 @@ const CHARGED_PCT = 1;
 
 // The series for the card. A saved answer for the same truck is drawn at once on return and the new one replaces it (a slow or failed
 // read keeps it), unless the truck has moved or charged since it was read. series is null with no line to draw.
-// pending: nothing saved and no answer yet (for SERIES_WAIT_MS at most: a read that hangs leaves no empty frame), so the graph holds its place (the card must not fall back to its other layout meanwhile).
+// pending: nothing saved and no answer yet, so the graph holds its place (the card must not fall back to its other layout meanwhile). No
+// time limit on it: a place given up while the month shows and taken back with the answer moves the page twice.
 // waiting is true from the enable until an answer asked for after it, a failure, or SERIES_WAIT_MS: the chip shows no time meanwhile, so
 // it never changes by hours as the answer arrives. fresh: the series shown is such an answer.
 export function useParkedSeries(vehicleID: string, enabled: boolean, odometerKm = 0, soc = 0): { series: ParkedSeries | null; pending: boolean; waiting: boolean; fresh: boolean } {
@@ -55,22 +57,40 @@ export function useParkedSeries(vehicleID: string, enabled: boolean, odometerKm 
   const moved = !!q.data && q.data.odometerKm > 0 && odometerKm > 0 && Math.abs(odometerKm - q.data.odometerKm) > MOVED_KM;
   const points = q.data?.series?.points;
   const charged = !!points?.length && soc - points[points.length - 1].soc > CHARGED_PCT;
-  const saved = q.data && (fresh || !(moved || charged)) ? q.data.series : null;
+  // An answer still good for where the truck is now, with or without a graph in it: nothing to hold a room for.
+  const known = !!q.data && (fresh || !(moved || charged));
+  const saved = known ? q.data!.series : null;
   return {
     series: enabled && parkedDrawable(saved) ? saved : null,
-    pending: enabled && !saved && !answered && lateFor !== gate.at,
+    pending: enabled && !known && !answered,
     waiting: enabled && !answered && lateFor !== gate.at,
     fresh,
   };
 }
 
-// The graph's place while its first answer is on the way: the header, the plot and (on a phone) the three tiles, at their own heights.
-export function ParkedGraphPlaceholder() {
+// The room under the header, the same for the placeholder and the graph, so the graph's arrival moves nothing: what an answer leaves out (the
+// projection, a tile) goes to the plot, which is never shorter than 9.5rem (the labels on it need that much). Narrower than 375 px a tile's
+// value takes a second line, so the room is a line taller there.
+const BODY_ROOM = "min-h-[18.25rem] max-[374px]:min-h-[19.25rem] min-[900px]:min-h-[20rem]";
+
+// The header keeps the whole legend's width, so it takes as many lines before the answer as after it (two on a narrow phone).
+const LegendRoom = ({ children = "\u00a0" }: { children?: React.ReactNode }) => (
+  <span className="flex justify-end text-xs" style={{ minWidth: "8.5rem" }}>
+    {children}
+  </span>
+);
+
+// The graph's place while its first answer is on the way: the header, the plot, (on a phone) the three tiles and the projection line, at their own heights.
+export function ParkedGraphPlaceholder({ old = false }: { old?: boolean }) {
   return (
-    <div data-testid="now-parked-pending" className="flex min-w-0 flex-col">
-      <GraphHead title="Battery while parked" change={null} />
-      <div className="h-[9.5rem] min-[900px]:h-auto min-[900px]:min-h-[18rem] min-[900px]:flex-1" />
-      <div className="mt-3 h-[4.5rem] min-[900px]:hidden" />
+    <div data-testid="now-parked-pending" className="flex min-w-0 flex-col min-[900px]:h-full">
+      <GraphHead title="Battery while parked" change={null} right={<LegendRoom />} />
+      <div className={`flex flex-col min-[900px]:flex-1 ${BODY_ROOM}`}>
+        <div className="h-[9.5rem] min-[900px]:h-auto min-[900px]:min-h-[18rem] min-[900px]:flex-1" />
+        <div className={`mt-3 min-[900px]:hidden ${old ? "h-14" : "h-[6.75rem]"}`} />
+        {/* An old reading draws no projection line. */}
+        {!old && <div className="mt-3 hidden h-5 min-[900px]:block" />}
+      </div>
     </div>
   );
 }
@@ -134,7 +154,21 @@ export function ParkedGraph({ series, unit, nowPct, oldAt = null }: { series: Pa
   const linePath = softPath(easeSteps(line));
   const valueLeft = lx - PAD.l > 60;
   // The current value sits left of and below the dot, and drops below any reading of the line under it (a dip right before "now").
-  const valueY = Math.min(Math.max(ly + 22, ...line.filter((q) => q.x > lx - 56 && q.x < lx).map((q) => q.y + 18)), sleepBase - 14);
+  const under = Math.min(Math.max(ly + 22, ...line.filter((q) => q.x > lx - 56 && q.x < lx).map((q) => q.y + 18)), sleepBase - 14);
+  // With the line low, under it is where the sleeps say how long they were: there the value is lifted just clear of those labels, never
+  // above the line, so it stays by its dot whatever the line did before it.
+  const valueW = `${last.soc.toFixed(1)}%`.length * 8.4 * scale;
+  const valueL = valueLeft ? lx - 10 - valueW : lx + 10;
+  const onSleepLabel =
+    under > sleepBase - 7 - 16 * scale &&
+    series.sleeps.some((sl) => {
+      const a = sx(Math.max(ms(sl.from), t0));
+      const b = sx(Math.min(ms(sl.to), t1));
+      const half = ((bandDuration((Math.min(ms(sl.to), t1) - Math.max(ms(sl.from), t0)) / 1000).length + 2) * 6.6 * scale) / 2;
+      return b - a > LABEL_MIN_W * scale && (a + b) / 2 + half > valueL && (a + b) / 2 - half < valueL + valueW;
+    });
+  const overLine = Math.max(ly, ...line.filter((q) => q.x >= valueL && q.x <= valueL + valueW).map((q) => q.y)) + 13;
+  const valueY = onSleepLabel ? Math.max(base - BAR - 10 - 17 * scale, overLine) : under;
   // The "Parked 5:20 PM" pill is the one place the parked time always shows, so near an edge it is moved inside, never left out.
   const pillW = labelWidth(parkedLabel ?? "");
   // Near the right edge (a short parked stretch) the pill ends at the card edge instead of being left out; the marker line still points at the time.
@@ -152,18 +186,24 @@ export function ParkedGraph({ series, unit, nowPct, oldAt = null }: { series: Pa
         title="Battery while parked"
         change={null}
         right={
-          <Legend
-            bare
-            items={[
-              ...(series.sleeps.length > 0 ? [{ swatch: "dot" as const, color: bar, label: "asleep" }] : []),
-              ...(series.wakes.length > 0 ? [{ swatch: "dot" as const, color: amber, label: "woke up" }] : []),
-            ]}
-          />
+          <LegendRoom>
+          {/* With nothing to name, the room keeps its blank line. */}
+          {series.sleeps.length + series.wakes.length > 0 ? (
+            <Legend
+              bare
+              items={[
+                ...(series.sleeps.length > 0 ? [{ swatch: "dot" as const, color: bar, label: "asleep" }] : []),
+                ...(series.wakes.length > 0 ? [{ swatch: "dot" as const, color: amber, label: "woke up" }] : []),
+              ]}
+            />
+          ) : undefined}
+          </LegendRoom>
         }
       />
-      <div ref={ref} className="h-[9.5rem] min-w-0 min-[900px]:h-auto min-[900px]:min-h-[14rem] min-[900px]:flex-1">
+      <div className={`flex flex-col min-[900px]:flex-1 ${BODY_ROOM}`}>
+      <div ref={ref} className="relative min-h-[9.5rem] min-w-0 flex-1 min-[900px]:min-h-[14rem]">
         {w > 0 && h > 0 && (
-          <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={ariaLabel} className="block overflow-visible">
+          <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={ariaLabel} className="absolute left-0 top-0 block overflow-visible">
             <SoftDefs id={id} ink={ink} />
             <defs>
               <linearGradient id={`${id}-sleep`} gradientUnits="userSpaceOnUse" x1="0" y1={PAD.t} x2="0" y2={sleepBase}>
@@ -185,9 +225,13 @@ export function ParkedGraph({ series, unit, nowPct, oldAt = null }: { series: Pa
                   <path d={`${linePath} L${lx.toFixed(1)} ${sleepBase} L${fx.toFixed(1)} ${sleepBase} Z`} fill={`url(#${id}-sleep)`} fillOpacity={b <= dimTo + 1 ? 0.87 : 1} clipPath={`url(#${id}-sl${i})`} />
                   <rect x={a + 1} y={base - BAR} width={Math.max(sw - 2, 1)} height={BAR} rx={BAR / 2} fill={bar} fillOpacity=".75" />
                   {sw > LABEL_MIN_W * scale && (
-                    <text x={a + sw / 2} y={base - BAR - 10} textAnchor="middle" className="fill-indigo-300 text-xs">
-                      {`☾ ${bandDuration(dur)}`}
-                    </text>
+                    <g data-testid="now-parked-sleep-label" className="fill-indigo-300">
+                      {/* The sleep icon and how long, centred on the stretch together. */}
+                      <IconShapes svg={sleepIcon} transform={`translate(${a + sw / 2 - (bandDuration(dur).length * 6.6 * scale) / 2 - 7 * scale} ${base - BAR - 10 - 10 * scale}) scale(${(11 * scale) / 24})`} />
+                      <text x={a + sw / 2 + 7 * scale} y={base - BAR - 10} textAnchor="middle" className="text-xs">
+                        {bandDuration(dur)}
+                      </text>
+                    </g>
                   )}
                 </g>
               );
@@ -240,6 +284,7 @@ export function ParkedGraph({ series, unit, nowPct, oldAt = null }: { series: Pa
           {text.projection}
         </p>
       )}
+      </div>
     </div>
   );
 }
@@ -265,7 +310,7 @@ export function ParkedRows({ series, unit }: { series: ParkedSeries; unit: "mi" 
   const figures = parkedText(series, unit).figures;
   if (figures.length === 0) return null;
   return (
-    <dl data-testid="now-parked-rows" className="hidden divide-y divide-neutral-800/60 min-[900px]:block">
+    <dl data-testid="now-parked-rows" className="hidden divide-y divide-neutral-800/60 min-[900px]:block" style={{ minHeight: 110 }}>
       {figures.map((f) => (
         <div key={f.id} data-testid={`now-parked-row-${f.id}`} className="flex items-baseline justify-between gap-3 py-2">
           <dt className="text-sm text-neutral-400">{f.rowLabel}</dt>

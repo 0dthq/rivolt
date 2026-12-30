@@ -530,9 +530,10 @@ func (p *Planner) assemble(in rivian.PlanTripInput, pt *path, stops []plannedSto
 	sort.SliceStable(items, func(a, b int) bool { return items[a].dist < items[b].dist })
 
 	o := in.Waypoints[0]
+	// The start is the charge as asked: rounded here and again on the page, 47.46% read 48% beside the day's 47%.
 	wps := []rivian.PlannedWaypoint{{
 		WaypointType: "ORIGIN", Latitude: o.Latitude, Longitude: o.Longitude, EntityID: o.EntityID,
-		DepartureSoC: round1(in.StartingSoC), DepartureReachableMeters: reach(in.StartingSoC), DepartureTimeUTC: stamp(0),
+		DepartureSoC: in.StartingSoC, DepartureReachableMeters: reach(in.StartingSoC), DepartureTimeUTC: stamp(0),
 	}}
 	soc, lastDist, dwell := in.StartingSoC, 0.0, 0.0
 	var chargeSec float64

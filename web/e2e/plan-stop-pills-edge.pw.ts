@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The owner's trip on a phone (El Paso to Big Bend NP, fast chargers, weather and radar on): after the map is panned so that a stop sits near the left edge,
 // the stop's pill ("34 min · 23→64%") is placed again inside the map instead of running past the edge. Evidence is the screenshot (the pills are map symbols).
@@ -64,7 +65,7 @@ test("@webkit phone: stop pills stay inside the map after a pan · El Paso to Bi
   await page.mouse.down();
   await page.mouse.move(m.x + m.width * 0.4 - 190, y, { steps: 8 });
   await page.mouse.up();
-  await page.waitForTimeout(3000);
+  await quiet(page);
   await page.screenshot({ path: info.outputPath("plan-stop-pills-edge.png") });
   // The leg badges (DOM) stay inside the map after the pan; the stop pills are map symbols, so the screenshot is the evidence for them.
   const after = await page.locator("[data-plan-area='map']").boundingBox();

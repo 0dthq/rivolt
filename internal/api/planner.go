@@ -372,11 +372,11 @@ type savedTripBody struct {
 	Version string `json:"version,omitempty"`
 }
 
-// savedTripMaxBytes bounds one saved trip (name, inputs, plan and advice together). A real multi-day plan is a few KB to a few tens
-// of KB; the cap leaves headroom for a long one and bounds what a leaked phone token can store: MaxPerUser trips of this size,
-// each with trips.KeptVersions earlier ones of it.
+// savedTripMaxBytes bounds one saved trip (name, inputs, plan and advice together), and with it what a leaked phone token can store:
+// MaxPerUser trips of this size, each with trips.KeptVersions earlier ones of it. An ordinary trip of several days is a few tens of KB with its
+// road lines; the longest one the planner takes (TestLongestTripIsPlannedSavedOpenedAndUpdated) weighs about 230 KB without them and must fit with them.
 const (
-	savedTripMaxBytes = 256 << 10
+	savedTripMaxBytes = 512 << 10
 	savedTripSlack    = 4 << 10 // the JSON around the four fields
 )
 

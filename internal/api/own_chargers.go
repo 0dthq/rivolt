@@ -29,7 +29,9 @@ const (
 	ownChargerNameMax    = 80
 	ownChargerNetworkMax = 40
 	ownChargerChoiceM    = 500.0
-	listedChoiceM        = 300.0
+	// Writes of named chargers, per person: the app's token may send them (app_write_allowlist.go).
+	ownChargerWritesPerMin = 30
+	listedChoiceM          = 300.0
 	// A listed charger this near is taken to be the one used.
 	listedSameM       = 100.0
 	chargerChoicesMax = 6
@@ -126,7 +128,7 @@ func chargerChoices(lat, lon float64, own []charges.OwnCharger, listed []charger
 		}
 	}
 	for _, p := range listed {
-		add(chargerChoice{Name: cleanText(p.Name, ownChargerNameMax), Network: plainNetwork(cleanText(strings.ReplaceAll(p.EVNetwork, "_", " "), ownChargerNetworkMax)), PowerKW: p.MaxPowerKW})
+		add(chargerChoice{Name: cleanText(p.Name, ownChargerNameMax), Network: cleanText(dcfcrates.ArchiveNetworkName(p.EVNetwork), ownChargerNetworkMax), PowerKW: p.MaxPowerKW})
 	}
 	return out
 }
@@ -363,7 +365,7 @@ func listedAround(d Deps, maxM float64) listedChargers {
 }
 
 // mountOwnChargers adds the routes; with the key off each is the router's own 404.
-func mountOwnChargers(r chi.Router, d Deps, read ...func(http.Handler) http.Handler) {
+func mountOwnChargers(r chi.Router, d Deps, write func(http.Handler) http.Handler, read ...func(http.Handler) http.Handler) {
 	on := requireDesignKeyMW(d, ownChargersKey)
 	with := func(h func(ownChargerStore) http.HandlerFunc) http.HandlerFunc {
 		return withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
@@ -381,10 +383,10 @@ func mountOwnChargers(r chi.Router, d Deps, read ...func(http.Handler) http.Hand
 			handleChargerChoices(s, listed, hostPlacesAround(d.HostPlaces))(w, r)
 		}
 	}))
-	r.With(on).Put("/charges/{id}/charger", with(handleNameCharger))
-	r.With(on).Post("/charges/{id}/charger/skip", with(handleSkipCharger))
+	r.With(on, write).Put("/charges/{id}/charger", with(handleNameCharger))
+	r.With(on, write).Post("/charges/{id}/charger/skip", with(handleSkipCharger))
 	r.With(on).Get("/own-chargers", with(handleOwnChargers))
-	r.With(on).Patch("/own-chargers/{id}", with(handleEditOwnCharger))
-	r.With(on).Post("/own-chargers/{id}/unfill", with(handleUnfillOwnCharger))
-	r.With(on).Delete("/own-chargers/{id}", with(handleDeleteOwnCharger))
+	r.With(on, write).Patch("/own-chargers/{id}", with(handleEditOwnCharger))
+	r.With(on, write).Post("/own-chargers/{id}/unfill", with(handleUnfillOwnCharger))
+	r.With(on, write).Delete("/own-chargers/{id}", with(handleDeleteOwnCharger))
 }

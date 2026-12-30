@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { stubApi, VEHICLE_ID } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // Regression: /api/samples is user-scoped. An account with two trucks
 // driving the same minutes must still get a clean single-truck route
@@ -36,7 +37,7 @@ test("iphone: route map ignores a second truck's samples", async ({ page }) => {
   await page.goto("/drives/two-1");
   const map = page.locator(".maplibregl-map").first();
   await expect(map).toBeVisible();
-  await page.waitForTimeout(800);
+  await quiet(page);
   expect(requested.length).toBeGreaterThan(0);
   // The map frames only truck A's ~9 km track, not the ~30 km span that
   // includes the other truck: the visible bounds stay tight.

@@ -1,5 +1,10 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
+
+// On a developer's Mac: stop before building or testing against packages the lockfile does not name (scripts/web-deps.mjs). CI installs its own.
+if (process.platform === "darwin" && !process.env.CI) execFileSync(process.execPath, [fileURLToPath(new URL("./scripts/web-deps.mjs", import.meta.url)), "check"], { stdio: "inherit" });
 
 // Several worktrees can run the harness at once; each needs its own
 // preview port, or one run silently tests another worktree's build.
@@ -61,15 +66,18 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   workers: Number(process.env.E2E_WORKERS) || (process.env.CI ? 4 : undefined),
   reporter: process.env.CI
-    ? [["list"], ["html", { open: "never", outputFolder: "playwright-report" }], ["json", { outputFile: "e2e-results/results.json" }]]
+    ? [["list"], ["html", { open: "never", outputFolder: "playwright-report" }], ["json", { outputFile: "e2e-results/results.json" }],
+        ["./e2e/ctrf-reporter.ts", { outputDir: "e2e-results", outputFile: "ctrf.json" }]]
     : [["list"]],
   outputDir: "./e2e/__results__",
   use: {
     baseURL: LIVE || `http://127.0.0.1:${PORT}`,
-    // CI keeps a screenshot of every failed attempt and a trace of the retry of a failed test in e2e/__results__ (uploaded with the report);
-    // a green test leaves neither. Not "retain-on-failure": that records a trace for every test and discards it on a pass, which took each
-    // chromium test from about 0.59 s to 0.80 s of wall time (the Playwright step from about 320 s to 440 s a shard, Dec 3 to Dec 10).
-    ...(process.env.CI ? { trace: "on-first-retry" as const, screenshot: "only-on-failure" as const } : {}),
+    // CI keeps a screenshot of every failed attempt, and a light trace of every failed attempt and of its retry in e2e/__results__ (uploaded with the
+    // report): the first, red try is the one that says what was slow or missing, and the green retry is there to compare. A green test leaves
+    // neither. The trace holds the actions with their call logs and the console; no DOM snapshots (so no network either), screen recording or
+    // sources. Measured Dec 30, one machine per comparison: a full trace of every run makes a shard about 28% slower, one without the screen recording 10%,
+    // this one 3% (8 comparisons).
+    ...(process.env.CI ? { trace: { mode: "retain-on-failure-and-retries" as const, screenshots: false, snapshots: false, sources: false }, screenshot: "only-on-failure" as const } : {}),
   },
   // Chromium runs everything. WebKit (the engine behind iPhone Safari, where
   // users are) runs the phone specs only, and only where it is installed:
@@ -77,7 +85,13 @@ export default defineConfig({
   // to run it. Select one with --project=chromium|webkit.
   projects: [
     { name: "chromium", use: { browserName: "chromium" }, ...(grepInvert ? { grepInvert } : {}) },
-    ...(process.env.E2E_WEBKIT ? [{ name: "webkit", use: { browserName: "webkit" as const }, grep: /iphone|phone|@webkit/i, ...(grepInvert ? { grepInvert } : {}) }] : []),
+    // WebKit draws the maps in software, four at a time on four vCPUs, and GitHub's machines differ: the same shard has run at
+    // half the speed of the run before (run 52681434703). So its limits are longer. A limit is not a wait: a passing test takes
+    // no longer for it.
+    ...(process.env.E2E_WEBKIT ? [{
+      name: "webkit", use: { browserName: "webkit" as const }, grep: /iphone|phone|@webkit/i, ...(grepInvert ? { grepInvert } : {}),
+      timeout: 60_000, expect: { timeout: process.env.E2E_SLOW ? 20_000 : 15_000 },
+    }] : []),
   ],
   webServer: LIVE ? undefined : {
     command: `npx vite preview --host 127.0.0.1 --port ${PORT} --strictPort`,

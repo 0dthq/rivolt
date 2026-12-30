@@ -7,7 +7,7 @@ struct LiveSession: Decodable, Equatable {
     let active: Bool
     let timeElapsedSeconds: Double
     let timeRemainingSeconds: Double
-    let powerKw: Double
+    var powerKw: Double
     let kilometersChargedPerHour: Double
     let rangeAddedKm: Double
     let totalChargedEnergyKwh: Double

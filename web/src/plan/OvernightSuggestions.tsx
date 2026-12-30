@@ -2,7 +2,7 @@ import { ProLimitNotice } from "../components/ProLimitNotice";
 import { proLimitOf } from "../lib/proLimit";
 import { useQuery } from "@tanstack/react-query";
 import { backend, type TripRoute } from "../lib/api";
-import { decodePolyline6 } from "../map/tripPure";
+import { storedLine } from "../map/tripPure";
 import { inDemo } from "../lib/demo";
 import { formatDistance, usePreferences } from "../lib/preferences";
 import { rangePerHour } from "../lib/chargeRange";
@@ -32,12 +32,12 @@ export function OvernightSuggestions({ route, day, onUse, ...truck }: { route: T
 function Suggestions({ route, day, onUse, hours, needsAdapter = true, hasAdapter = false }: { route: TripRoute; day: number; onUse?: OvernightAdder; hours: number } & Truck) {
   const { distanceUnit } = usePreferences();
   const long = route.TotalDriveDurationSec > hours * 3600;
-  const path = route.route_polyline
-    ? decodePolyline6(route.route_polyline)
-    : route.Waypoints.map((w) => [w.Latitude, w.Longitude] as [number, number]);
+  // Where the day's hours run out is read along the road the plan came with; only a plan without one is read from stop to stop.
+  const line = storedLine(route);
+  const path = line.length >= 2 ? line : route.Waypoints.map((w) => [w.Latitude, w.Longitude] as [number, number]);
   const teslaOk = !needsAdapter || hasAdapter;
   const q = useQuery({
-    queryKey: ["overnight-candidates", route.route_polyline ?? path.length, route.TotalDriveDurationSec, hours, teslaOk],
+    queryKey: ["overnight-candidates", route.route_polyline ?? route.Geometry ?? path.length, route.TotalDriveDurationSec, hours, teslaOk],
     queryFn: () => backend.overnightCandidates({ path, drive_sec: route.TotalDriveDurationSec, budget_hours: hours, kinds: ["hotel", "campground"], tesla_ok: teslaOk }),
     enabled: long && !inDemo() && !!onUse && path.length >= 2,
     retry: 0,

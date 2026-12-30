@@ -1,4 +1,4 @@
-import { Component, type ErrorInfo, type KeyboardEvent, type ReactNode } from "react";
+import { Component, useEffect, useRef, useState, type ErrorInfo, type KeyboardEvent, type ReactNode } from "react";
 import { ProTag } from "./ProTag";
 
 // clickableRowProps makes a non-interactive element (a table <tr>)
@@ -99,8 +99,24 @@ export function PageHeader({
   // wrap lets wide actions move under the title when the row is too narrow (the sticky header otherwise keeps one row).
   wrap?: boolean;
 }) {
+  // Stuck under the top bar with content scrolling below: only then does the title need a backing (CSS has no :stuck).
+  const ref = useRef<HTMLDivElement>(null);
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    const check = () => {
+      const el = ref.current;
+      if (el) setStuck(window.scrollY > 0 && el.getBoundingClientRect().top <= parseFloat(getComputedStyle(el).top) + 0.5);
+    };
+    check();
+    window.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("resize", check);
+    return () => {
+      window.removeEventListener("scroll", check);
+      window.removeEventListener("resize", check);
+    };
+  }, []);
   return (
-    <div data-span="full" data-ui-header data-ui-header-wrap={wrap ? "" : undefined} className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+    <div ref={ref} data-span="full" data-ui-header data-stuck={stuck ? "" : undefined} data-ui-header-wrap={wrap ? "" : undefined} className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
       <div className="min-w-0">
         <h1 className={`text-2xl font-semibold tracking-tight [overflow-wrap:anywhere] ${wrap ? "line-clamp-2" : ""}`}>{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-neutral-400">{subtitle}</p>}

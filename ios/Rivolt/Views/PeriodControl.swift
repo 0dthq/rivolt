@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The period picker beside the title of Now, Activity and Truck: ‹ label › to step, and a tap on the label for the choices
+/// The period picker beside the title of Now and Activity, and in Truck's sleep card: ‹ label › to step, and a tap on the label for the choices
 /// (Day, Week, Month, Custom; This year and All time are inside Custom). The choice is shared by the three screens and remembered.
 struct PeriodControl: View {
     @Environment(AppState.self) private var state

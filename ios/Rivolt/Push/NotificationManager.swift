@@ -17,9 +17,6 @@ protocol PushServer: Sendable {
     func setApnsPreference(token: String, wireKey: String, on: Bool) async throws
     func unregisterApns(token: String) async throws
     func testApns() async throws -> Int
-    func registerActivity(deviceToken: String, activityToken: String, vehicleID: String) async throws
-    func endActivity(activityToken: String) async throws
-    func testLiveActivity() async throws
     func plugReminder() async throws -> PlugReminderSetting
     func setPlugReminder(_ body: PlugReminderBody) async throws -> PlugReminderSetting
 }
@@ -101,8 +98,6 @@ final class NotificationManager {
     }
 
     private(set) var offered = false
-    /// The server sends charging Live Activity updates (`push.live`): the switch is only shown then.
-    private(set) var liveOffered = false
     private(set) var authorization: PushAuthorization = .notDetermined
     private(set) var registration: Registration = .idle
     private(set) var deviceToken: String?
@@ -133,7 +128,13 @@ final class NotificationManager {
 
     /// The real one: iOS's notification centre and the standard defaults.
     convenience init() {
-        self.init(system: SystemNotifications(), defaults: .standard, environment: Self.defaultEnvironment)
+        var system: NotificationSystem = SystemNotifications()
+        #if DEBUG
+        // Unit tests run inside this app, and an AppState built without a manager of its own uses this one. The real centre on a CI simulator
+        // just booted may not answer for minutes (Dec 30: two tests that sign in ran past their time limit).
+        if NSClassFromString("XCTestCase") != nil { system = PreviewNotificationSystem() }
+        #endif
+        self.init(system: system, defaults: .standard, environment: Self.defaultEnvironment)
     }
 
     /// This install's id, sent with the token (`InstallID`).
@@ -163,7 +164,6 @@ final class NotificationManager {
         self.server = server
         let config = try? await server.appConfig()
         offered = config?.apnsAvailable ?? false
-        liveOffered = config?.liveAvailable ?? false
         authorization = await system.authorizationStatus()
         guard offered else { return }
         if authorization == .authorized {
@@ -182,7 +182,6 @@ final class NotificationManager {
         system.unregisterForRemoteNotifications()
         server = nil
         offered = false
-        liveOffered = false
         registration = .idle
         deviceToken = nil
         preferences = nil

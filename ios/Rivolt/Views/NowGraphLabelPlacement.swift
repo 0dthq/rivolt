@@ -9,6 +9,13 @@ enum NowGraphLabelPlacement {
     /// The box of a label centred at `c`.
     static func box(_ c: CGPoint, _ size: CGSize) -> CGRect { CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height) }
 
+    /// A placed label as something later labels keep off: its box, a little larger, as a line round it and across it.
+    static func fence(_ c: CGPoint, _ size: CGSize, air: CGFloat = 6) -> [CGPoint] {
+        let r = box(c, size).insetBy(dx: -air, dy: -air / 2)
+        return [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY),
+                CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.maxX, y: r.minY)]
+    }
+
     /// Whether any line (a polyline through `lines`' points) passes through `rect`.
     static func hits(_ rect: CGRect, lines: [[CGPoint]]) -> Bool {
         for pts in lines {

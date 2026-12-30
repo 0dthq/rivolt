@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // A plan's times across time zones, the iPhone app's rule: the arrival is on the destination's clock, both zones are named when the two clocks
 // differ, and a trip on the viewer's own clock names none. The stops on the way are on the clock the trip left on.
@@ -131,7 +132,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.locator("[data-plan-sheet-handle]").click();
     expect(await arriveCell(page)).toEqual({ lines: 1, inside: true });
     await noOverflow(page);
-    await page.waitForTimeout(900);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `plan-zones-phone-${scheme}.png`) });
     await page.context().close();
   });
@@ -140,14 +141,14 @@ for (const scheme of ["light", "dark"] as const) {
     const one = await opened(browser, {}, { zone: "America/Chicago", scheme });
     await one.getByRole("button", { name: "Plan trip" }).click();
     await expect(one.locator("[data-plan-hero]")).toContainText("3:40 PM PST");
-    await one.waitForTimeout(900);
+    await quiet(one);
     await one.screenshot({ path: path.join(SHOTS, `plan-zones-desktop-${scheme}.png`) });
     await one.context().close();
     const two = await opened(browser, { plan: DAYS }, { zone: "America/Chicago", width: 393, scheme });
     await expect(two.locator("[data-day-card]")).toHaveCount(2);
     await noOverflow(two);
     await two.locator("[data-overnight-row]").scrollIntoViewIfNeeded();
-    await two.waitForTimeout(900);
+    await quiet(two);
     await two.screenshot({ path: path.join(SHOTS, `plan-zones-days-${scheme}.png`), fullPage: true });
     await two.context().close();
   });

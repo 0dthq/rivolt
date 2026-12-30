@@ -7,6 +7,7 @@ Thanks for your interest. Rivolt is early-stage and moving fast, so contributor 
 1. **Open an issue first** for anything non-trivial. We'll agree on scope before you spend time.
 2. **One concern per PR.** Smaller is easier to review.
 3. **No AI-only PRs.** You're welcome to use AI to draft code, but you own the result — read it, test it, and be ready to defend every line.
+4. **A change people will notice gets a release note** in its own file, `release-notes/next/<short-name>.md`: one `- ` line, in plain words for users (iPhone ones start `- iPhone:`). The release puts the files together by itself (`.github/ci/release-notes.sh`); nothing else to edit. A note file whose words change after its release counts as new and is printed again.
 
 ## Local setup
 
@@ -17,8 +18,8 @@ Go: `go test ./internal/<package>/...` for the package you changed. Before a pus
 - **No stacked PRs.** One PR off `main`; CI only runs against `main`, so a stacked branch gets no checks.
 - Unit tests: `cd web && npx vitest run <the files you changed>`.
 - Playwright locally: build once (`npm run build`; the specs run against `vite preview`), then run only the spec you changed, one worker: `npx playwright test <spec> --project=chromium --workers=1`. Don't run the whole suite on a laptop; CI does.
+- A failed browser test in CI keeps a light trace of each red attempt (in the `e2e-*` artifact): actions, call logs, console; no network or page recording. When that does not settle the cause, run that one test by itself with the full recording: `npx playwright test <spec> -g "<test name>" --project=chromium --trace on`.
 - CI (`e2e` job, web PRs only) runs the `ui-next-*` specs on three Chromium shards plus one WebKit shard (the iPhone Safari engine, phone specs), and a `legacy` suite (every other spec, flag off) on two shards. **`e2e-ok` is the required check**; it is green when the matrix passed or was skipped (a PR that touches no web code).
-- The visual-regression suite (`ui-next-visual`) is opt-in: it runs only with `E2E_VISUAL=1`, and baseline changes need a reviewer who is not the author.
 - A flaky or blocked spec goes in [`web/e2e/QUARANTINE.md`](web/e2e/QUARANTINE.md) (at most 3, each with an owner and a date) and is marked `test.fixme` with a comment pointing at that file. A test enforces the cap and the reference.
 
 ## Code style

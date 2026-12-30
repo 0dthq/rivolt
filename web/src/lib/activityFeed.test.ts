@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Charge, Drive } from "./api";
-import { buildFeed, chargeCostLine, chargeNoPrice, driveMissingEnergy } from "./activityFeed";
+import { buildFeed, chargeCostLine, chargeNoPrice, driveMissingEnergy, withRoadTrips } from "./activityFeed";
+import type { RoadTrip } from "./wholeTrip";
 
 const HOME = { latitude: 40, longitude: -90 };
 function drive(id: string, start: string, mi: number, p: Partial<Drive> = {}): Drive {
@@ -138,5 +139,29 @@ describe("a trace try priced by our own estimate", () => {
     const c = charge("x", "2026-10-02T10:00:00Z", { no_energy: true, no_price: true, EnergyAddedKWh: 0.02, StartSoCPct: 41, EndSoCPct: 41, Cost: 0.002, cost_source_effective: "home_rate", FinalState: "charging_station_err" });
     expect(chargeNoPrice(c)).toBe(true);
     expect(chargeCostLine(c).text).toBe("");
+  });
+});
+
+describe("withRoadTrips", () => {
+  const trip = (id: string, from: string, to: string) => ({ trip_id: id, started_at: from, ended_at: to }) as RoadTrip;
+  const days = buildFeed([drive("d3", "2026-10-06T10:00:00Z", 10), drive("d2", "2026-10-04T10:00:00Z", 10), drive("d1", "2026-10-02T10:00:00Z", 10)], [], opts);
+  const end = new Date("2026-11-01T00:00:00Z");
+  const shape = (d: ReturnType<typeof withRoadTrips>) => d.map((x) => [x.day, x.trips.map((t) => t.trip_id), x.items.length]);
+
+  it("puts a trip on the day it ended, the newest first, and leaves the day's drives as they are", () => {
+    const trips = [trip("a", "2026-10-02T08:00:00Z", "2026-10-04T09:00:00Z"), trip("b", "2026-10-03T08:00:00Z", "2026-10-04T20:00:00Z")];
+    expect(shape(withRoadTrips(days, trips, { end, more: false, tz: "UTC" }))).toEqual([["2026-10-06", [], 1], ["2026-10-04", ["b", "a"], 1], ["2026-10-02", [], 1]]);
+  });
+  it("one that ends after the period is on the period's last day, which it gets for itself when nothing else is on it", () => {
+    const open = [trip("a", "2026-10-29T08:00:00Z", "2026-11-03T09:00:00Z")];
+    expect(shape(withRoadTrips(days, open, { end, more: false, tz: "UTC" }))[0]).toEqual(["2026-10-31", ["a"], 0]);
+  });
+  it("the day is the day in the zone times are shown in", () => {
+    const late = [trip("a", "2026-10-02T08:00:00Z", "2026-10-05T03:00:00Z")];
+    expect(shape(withRoadTrips([], late, { end, more: false, tz: "America/Chicago" }))).toEqual([["2026-10-04", ["a"], 0]]);
+  });
+  it("a trip on a day behind Show more waits there too", () => {
+    const old = [trip("a", "2026-10-01T08:00:00Z", "2026-10-02T09:00:00Z"), trip("b", "2026-10-03T08:00:00Z", "2026-10-05T09:00:00Z")];
+    expect(shape(withRoadTrips(days.slice(0, 2), old, { end, more: true, tz: "UTC" }))).toEqual([["2026-10-06", [], 1], ["2026-10-05", ["b"], 0], ["2026-10-04", [], 1]]);
   });
 });

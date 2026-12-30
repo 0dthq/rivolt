@@ -3,7 +3,7 @@ import { useAccountUnits } from "../lib/accountUnits";
 import { claimCardHeights } from "../lib/nowCardSize";
 import { rememberAppSeen, useSystemTheme } from "../lib/theme";
 import { Footer } from "../components/Footer";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { backend } from "../lib/api";
@@ -18,11 +18,12 @@ const IOSInstallBanner = lazy(() => import("../components/IOSInstallBanner"));
 import { activeTab, buildTabs } from "./tabs";
 import { BottomTabBar, SideRail, SubNav } from "./TabShell";
 import DegradedBanner from "./DegradedBanner";
-import { PlanNotice } from "../components/PlanNotice";
-import { PausedView } from "../components/PausedView";
+import { PausedView, PlanNotice } from "../components/PlanSurfacesLazy";
 import { planState } from "../lib/plan";
+import { expectsPlanSurface, WAIT_MS } from "../lib/planSurfaces";
 import { ThemeSwitch } from "../components/ThemeSwitch";
 import { ProTierLink } from "../components/ProTierLink";
+import { AccountAvatar } from "../components/AccountAvatar";
 
 // Warm a route's lazy chunk before the user clicks. The dynamic
 // import is module-cached, so repeat calls are cheap no-ops; firing on
@@ -53,6 +54,12 @@ function UserLayout() {
   // A paused account (Pro-only model) is shown the paused view in place of its pages; Settings stays (plan, export, deletion).
   const plan = planState(me.data);
   const paused = plan.kind === "paused" && !impersonating ? plan : null;
+  // The pages are held for the banner only so long: a whoami that never answers must not keep them away.
+  const [waitedEnough, setWaitedEnough] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setWaitedEnough(true), WAIT_MS);
+    return () => clearTimeout(t);
+  }, []);
   // The units follow the account (not while an admin views as someone: that must not change their units).
   useAccountUnits(impersonating ? null : me.data);
   // The Now card's remembered heights are this account's: another account signing in on the browser starts clean.
@@ -79,7 +86,7 @@ function UserLayout() {
   return (
     <div className="min-h-full flex flex-col">
       <ImpersonationBanner />
-      <Suspense fallback={null}>
+      <Suspense fallback={<span hidden data-suspense />}>
         <IOSInstallBanner />
       </Suspense>
       <header className="border-b border-neutral-800 bg-neutral-950/80 backdrop-blur-sm sticky top-0 z-1100 app-safe-top">
@@ -95,25 +102,14 @@ function UserLayout() {
           <div className="flex items-center gap-2 max-[200px]:gap-1">
           <ThemeSwitch />
           <ProTierLink />
-          {/* Settings, one tap from every screen (the person icon, as on the iPhone). The Settings sub-link under Truck stays. */}
+          {/* Settings, one tap from every screen, and the only way in: the account's circle with its initial, as on the iPhone. */}
           <NavLink
             to="/settings"
             aria-label="Settings"
             data-settings-button
-            className="-my-3 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center"
+            className="group -my-3 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center"
           >
-            {({ isActive }) => (
-              <span
-                className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
-                  isActive ? "bg-neutral-800 text-emerald-300" : "text-neutral-300 hover:bg-neutral-900 hover:text-neutral-100"
-                }`}
-              >
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="8" r="4" />
-                  <path d="M4 20c0-3.6 3.6-6 8-6s8 2.4 8 6" />
-                </svg>
-              </span>
-            )}
+            {({ isActive }) => <AccountAvatar name={me.data?.username} size={32} active={isActive} />}
           </NavLink>
           </div>
         </div>
@@ -122,10 +118,17 @@ function UserLayout() {
         <SideRail tabs={tabs} active={current?.key} onPrefetch={prefetchRoute} />
         {/* pb-24 on mobile keeps the last row clear of the fixed tab bar. */}
         <main data-app-main className="min-w-0 flex-1 py-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:py-6 md:pb-6">
-          {!paused && <DegradedBanner />}
-          <PlanNotice />
-          <SubNav tab={current} onPrefetch={prefetchRoute} />
-          {paused && !location.pathname.startsWith("/settings") ? <PausedView state={paused} /> : <Outlet />}
+          {/* A browser whose account has a plan banner or is paused draws nothing until whoami says which (lib/planSurfaces). */}
+          {me.isPending && me.fetchStatus === "fetching" && me.failureCount === 0 && !waitedEnough && expectsPlanSurface() ? (
+            <Spinner />
+          ) : (
+            <>
+              {!paused && <DegradedBanner />}
+              <PlanNotice />
+              <SubNav tab={current} onPrefetch={prefetchRoute} />
+              {paused && !location.pathname.startsWith("/settings") ? <PausedView state={paused} /> : <Outlet />}
+            </>
+          )}
         </main>
       </div>
       {/* The footer clears the fixed tab bar (56 px) and the home indicator, not just a fixed 64 px. */}
@@ -147,7 +150,7 @@ export default function AppLayout() {
   useRefreshListsWhenSessionCloses();
   const adminOnly = useAdminOnly();
   const impersonating = useImpersonationTarget();
-  if (adminOnly.loading) return <div className="p-4"><Spinner /></div>;
+  if (adminOnly.loading) return <div className="p-4" data-suspense><Spinner /></div>;
   if (adminOnly.only && !impersonating) return <Navigate to="/admin" replace />;
   return <UserLayout />;
 }

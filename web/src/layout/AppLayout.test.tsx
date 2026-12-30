@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import AppLayout from "./AppLayout";
@@ -41,23 +41,23 @@ describe("AppLayout", () => {
     vi.unstubAllGlobals();
   });
 
-  it("tab-bar shell with Money, and a Truck sub-nav on /settings", async () => {
+  it("tab-bar shell with Money; Settings opens from the account's circle and sits under no tab", async () => {
     const fetch = stubFetchRoutes(common);
     renderLayout("/settings");
-    await screen.findByRole("navigation", { name: "Truck sections" });
-    expect(screen.getByText("settings page")).toBeInTheDocument();
+    expect(await screen.findByText("settings page")).toBeInTheDocument();
     const navs = screen.getAllByRole("navigation", { name: "Primary" });
     // Rail (desktop) + bottom bar (mobile); CSS decides which shows.
     expect(navs).toHaveLength(2);
     for (const nav of navs) {
       expect(within(nav).getByRole("link", { name: /Money/ })).toHaveAttribute("href", "/money");
-      expect(within(nav).getByRole("link", { name: /Truck/ })).toHaveAttribute("aria-current", "page");
+      expect(within(nav).getByRole("link", { name: /Truck/ })).not.toHaveAttribute("aria-current");
     }
-    const sub = screen.getByRole("navigation", { name: "Truck sections" });
-    expect(within(sub).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
-    // Settings is one tap from every screen: a 44 px header button, active on /settings, on top of the Truck sub-link.
+    expect(screen.queryByRole("navigation", { name: "Truck sections" })).toBeNull();
+    // Settings is one tap from every screen and has one way in: a 44 px header button, active on /settings.
     const header = screen.getByRole("banner");
     const button = within(header).getByRole("link", { name: "Settings" });
+    expect(screen.getAllByRole("link", { name: "Settings" })).toHaveLength(1);
+    await waitFor(() => expect(button.querySelector("[data-account-avatar]")?.textContent).toBe("O"));
     expect(button).toHaveAttribute("href", "/settings");
     expect(button).toHaveAttribute("aria-current", "page");
     expect(button.className).toContain("h-11");

@@ -1,5 +1,6 @@
 import { hookupById, hookupNote, stayLine, type HookupId } from "./hookups";
 import { unreachableLine } from "./unreachable";
+import { stopName } from "./sendTrip";
 import { WeatherAdjustmentChip } from "./WeatherAdjustmentChip";
 import { firstLonger, notReached } from "./corrected";
 import { fmtRange, tripSpend } from "../lib/planCost";
@@ -21,6 +22,7 @@ import { FarFutureNote } from "./FarFutureNote";
 import { replanFromWords } from "./plannerHelpers";
 import { backupStart } from "./replan";
 import { knownZone, sameClock, tripClocks, type TripZones } from "./zones";
+import { Icon, sleepIcon } from "../icons";
 
 // LONG_DAY_THRESHOLD_MI / LONG_DAY_THRESHOLD_HR drive the "long day"
 // chip on each day card. Picked from the road-trip rule of thumb that
@@ -76,7 +78,7 @@ export function OvernightRow({ day, before, stay, needsAdapter, failedFor }: { d
   const camp = !!stay?.campground && !!hk;
   return (
     <div data-overnight-row className="flex gap-3 rounded-lg border border-dashed border-neutral-700 px-3 py-2.5 text-sm">
-      <span aria-hidden className="mt-0.5 text-base leading-none">☾</span>
+      <Icon svg={sleepIcon} className="mt-0.5 text-base leading-none" />
       <div className="min-w-0 space-y-0.5">
         <div data-stay-line className="font-medium text-neutral-100">
           {hk && !camp ? stayLine(o.name || "your stop", hk.id, kw) : `Overnight at ${o.name || "your stop"}`}<ProTag className="ml-2" />
@@ -273,8 +275,8 @@ export function MultidayResult({
                 )}
                 {d.destination_reached === false && (
                   <div role="alert" className="mb-3 rounded-md border border-rose-900 bg-rose-950/40 p-2.5 text-sm text-rose-200">
-                    {unreachableLine(r, d.weather_adjustment, dayDest) ? (
-                      <div data-weather-unreachable className="font-semibold">Day {d.index}: {unreachableLine(r, d.weather_adjustment, dayDest)}</div>
+                    {unreachableLine(r, d.weather_adjustment, dayDest, (w) => stopName(r, w)) ? (
+                      <div data-weather-unreachable className="font-semibold">Day {d.index}: {unreachableLine(r, d.weather_adjustment, dayDest, (w) => stopName(r, w))}</div>
                     ) : (
                       <>
                         <div className="font-semibold">Day {d.index} can't reach {dayDest} on available chargers.</div>
@@ -299,7 +301,7 @@ export function MultidayResult({
                 {r ? (
                   <Suspense
                     fallback={
-                      <div className="h-80 animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />
+                      <div data-suspense className="h-80 animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />
                     }
                   >
                     <RouteCard

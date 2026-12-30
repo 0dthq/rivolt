@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Charge } from "./api";
-import { costView, insightText, minutesText, tripDayLabel, tripDistance, troubleTitle, unknownCosts, type ChargingTrouble } from "./wholeTrip";
+import { costView, fetchRoadTrips, insightText, minutesText, tripDayLabel, tripDistance, troubleTitle, unknownCosts, type ChargingTrouble } from "./wholeTrip";
 
 describe("costView", () => {
   it("gives no figure when nothing has a price, and says what is missing", () => {
@@ -52,5 +52,24 @@ describe("wording", () => {
     expect(tripDistance(250, "mi")).toBe("250 mi");
     expect(minutesText(119.7)).toBe("2 h");
     expect(minutesText(80)).toBe("1 h 20 min");
+  });
+});
+
+describe("fetchRoadTrips", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it("asks from before the period for a trip that ended in it, and leaves out what had ended before", async () => {
+    const trip = (id: string, ended_at: string) => ({ trip_id: id, ended_at });
+    const asked: URL[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+      asked.push(new URL(u, "http://x"));
+      return new Response(JSON.stringify({ currency: "USD", trips: [trip("in", "2026-10-20T00:00:00Z"), trip("over", "2026-10-02T00:00:00Z"), trip("before", "2026-09-30T00:00:00Z")] }), { headers: { "content-type": "application/json" } });
+    }));
+    const start = new Date("2026-10-01T00:00:00Z"), end = new Date("2026-11-01T00:00:00Z");
+    expect((await fetchRoadTrips(start, end)).trips.map((t) => t.trip_id)).toEqual(["in", "over"]);
+    expect(asked[0].searchParams.get("from")).toBe("2026-08-02T00:00:00.000Z");
+    // Never more than the server takes in one question.
+    await fetchRoadTrips(new Date("2025-12-01T00:00:00Z"), end);
+    await fetchRoadTrips(null, end);
+    for (const u of asked.slice(1)) expect(Date.parse(u.searchParams.get("to")!) - Date.parse(u.searchParams.get("from")!)).toBe(365 * 86_400_000);
   });
 });

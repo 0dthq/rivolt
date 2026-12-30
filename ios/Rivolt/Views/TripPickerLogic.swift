@@ -193,7 +193,7 @@ enum TripPickerLogic {
             if status == 404, editing { return .other(deletedElsewhere) }
             // A server older than this app refuses the app this write, or has no such route.
             if status == 404 || status == 405 || status == 501 || status == 403 && message != APIError.termsRequiredMessage {
-                return .other("This server needs an update before the app can save road trips.")
+                return .other("This server needs an update before the app can save trips.")
             }
             if status == 400 {
                 return message.contains("trip name") ? .other("This title can't be used. Remove any special characters and save again.")
@@ -205,7 +205,7 @@ enum TripPickerLogic {
 
     static func deleteProblem(_ error: Error) -> String {
         if case APIError.server(let status, let message, _) = error, status == 405 || status == 501 || status == 403 && message != APIError.termsRequiredMessage {
-            return "This server needs an update before the app can delete road trips."
+            return "This server needs an update before the app can delete trips."
         }
         return "The trip wasn't deleted. Try again in a moment."
     }

@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { stubApi, vehicleState, VEHICLE_ID } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // v0.33.2: Activity never says "Charging now" on ended sessions; Truck has
 // no empty card, no "Update available 0.0.0", and a sleep card that
@@ -52,7 +53,7 @@ for (const [vpName, vp] of [
       await expect(page.getByText("Software")).toBeVisible();
       await expect(page.getByText("Update available")).toHaveCount(0);
       await expect(page.getByText("0.0.0")).toHaveCount(0);
-      await page.waitForTimeout(500);
+      await quiet(page);
       // No bordered placeholder with nothing in it.
       const empties = await page.evaluate(() =>
         [...document.querySelectorAll("main section, main div")].filter(

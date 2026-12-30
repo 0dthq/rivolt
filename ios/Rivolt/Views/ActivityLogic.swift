@@ -2,14 +2,19 @@ import Foundation
 
 enum ActivityFilter: String, CaseIterable, Identifiable {
     case all, drives, charges
+    /// The period's road trips; offered only where they are switched on (design key whole_trip).
+    case trips
     var id: String { rawValue }
     var label: String {
         switch self {
         case .all: return "All"
         case .drives: return "Drives"
         case .charges: return "Charges"
+        case .trips: return "Trips"
         }
     }
+
+    static func choices(roadTrips: Bool) -> [ActivityFilter] { roadTrips ? allCases : allCases.filter { $0 != .trips } }
 }
 
 /// The Activity screen's views: the day list, the month on the map (the web's Activity "Map"), or its efficiency
@@ -48,6 +53,8 @@ enum ActivityItem: Hashable, Identifiable {
 struct ActivityDay: Equatable, Identifiable {
     let day: Date
     let items: [ActivityItem]
+    /// The road trips that ended on this day, shown above its drives.
+    var trips: [RoadTrip] = []
     var id: Date { day }
 }
 
@@ -74,8 +81,8 @@ enum ActivityLogic {
 
     static func days(_ r: ActivityResponse, filter: ActivityFilter, calendar: Calendar) -> [ActivityDay] {
         var items: [ActivityItem] = []
-        if filter != .charges { items += r.drives.map(ActivityItem.drive) }
-        if filter != .drives { items += r.charges.map(ActivityItem.charge) }
+        if filter == .all || filter == .drives { items += r.drives.map(ActivityItem.drive) }
+        if filter == .all || filter == .charges { items += r.charges.map(ActivityItem.charge) }
         items.sort { $0.startedAt > $1.startedAt }
         var order: [Date] = []
         var buckets: [Date: [ActivityItem]] = [:]
@@ -85,6 +92,17 @@ enum ActivityLogic {
             buckets[day, default: []].append(it)
         }
         return order.map { ActivityDay(day: $0, items: buckets[$0] ?? []) }
+    }
+
+    /// The days with each road trip on the day it ended, the newest first. A trip is a pointer to its page, not a record: it is in no count. One
+    /// that ends after the period (or is under way) goes on its last day inside it. The web's `withRoadTrips`.
+    static func days(_ days: [ActivityDay], roadTrips: [RoadTrip], until end: Date, calendar: Calendar) -> [ActivityDay] {
+        var out = Dictionary(uniqueKeysWithValues: days.map { ($0.day, $0) })
+        for t in roadTrips.sorted(by: { $0.endedAt > $1.endedAt }) {
+            let day = calendar.startOfDay(for: min(t.endedAt, end.addingTimeInterval(-1)))
+            out[day, default: ActivityDay(day: day, items: [])].trips.append(t)
+        }
+        return out.values.sorted { $0.day > $1.day }
     }
 
     /// Home and Away are AC charges by place; Fast is a DC fast charge wherever it was.

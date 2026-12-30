@@ -174,4 +174,39 @@ final class NowRefreshTests: XCTestCase {
             XCTAssertFalse(line.contains("not a date"), "the offending value is not logged")
         }
     }
+
+    /// The app switcher and the first moment back: the truck's own figures stay when a read fails or is cancelled.
+    @MainActor
+    func testAfterAFailedReadThePowerIsTheTrucks() async {
+        let truck = NowSummary(input: .init(socPct: 60, rangeKm: 280, chargeTargetPct: 80, gear: "P", powerState: "ready",
+                                            chargerState: "charging_active", chargerPowerKw: 60, at: t0, packKwh: 131), now: nil, clock: t0)
+        let m = NowSessionModel()
+        await m.load(vehicleID: "a", startedAt: t0) { LiveSession(active: true, powerKw: 190, rangeAddedKm: 12) }
+        XCTAssertEqual(ChargingDetail.make(summary: truck, session: m.value, charge: nil)?.powerKw, 190)
+        await m.load(vehicleID: "a", startedAt: t0) { throw URLError(.timedOut) }
+        let detail = ChargingDetail.make(summary: truck, session: m.value, charge: nil)
+        XCTAssertEqual(detail?.powerKw, 60, "the old 190 kW is not shown as live")
+        XCTAssertEqual(detail?.rangeAddedKm, 12, "the other figures stay")
+        await m.load(vehicleID: "a", startedAt: t0) { LiveSession(active: true, powerKw: 120) }
+        XCTAssertEqual(ChargingDetail.make(summary: truck, session: m.value, charge: nil)?.powerKw, 120, "an answered read is shown again")
+    }
+
+    @MainActor
+    func testTheChargesOwnFiguresStayOnAFailedRead() async {
+        let own = LiveSession(active: true, powerKw: 11, rangeAddedKm: 12)
+        let m = NowSessionModel()
+        await m.load(vehicleID: "a", startedAt: nil) { own }
+        await m.load(vehicleID: "a", startedAt: t0) { throw CancellationError() }
+        XCTAssertEqual(m.value?.rangeAddedKm, 12, "cancelled, and the charge's start is only now known")
+        await m.load(vehicleID: "a", startedAt: t0) { throw URLError(.timedOut) }
+        XCTAssertEqual(m.value?.rangeAddedKm, 12)
+        await m.load(vehicleID: "a", startedAt: t0.addingTimeInterval(7_200)) { throw URLError(.timedOut) }
+        XCTAssertNil(m.value, "another charge")
+        await m.load(vehicleID: "a", startedAt: t0) { own }
+        await m.load(vehicleID: "b", startedAt: t0) { throw URLError(.timedOut) }
+        XCTAssertNil(m.value, "another truck")
+        await m.load(vehicleID: "b", startedAt: t0) { own }
+        await m.load(vehicleID: "b", startedAt: t0) { nil }
+        XCTAssertNil(m.value, "the server answered that there is none")
+    }
 }

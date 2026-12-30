@@ -1,10 +1,12 @@
 import { useMemo } from "react";
+import { retryUnlessLimit } from "../lib/proLimit";
 import { useQuery } from "@tanstack/react-query";
 import { backend, DETAIL_SAMPLE_LIMIT, type Charge, type Sample } from "../lib/api";
 import { LineChart } from "./charts";
 import { displayTimeZone, isActiveCharge } from "../lib/format";
 import { formatTemperature, usePreferences } from "../lib/preferences";
 import { smoothGaussianTime } from "../lib/smooth";
+import { useKeptRoom } from "../lib/useSettled";
 import { forVehicle } from "../lib/vehicleSamples";
 
 // The open charge's power and battery over time, on the Live page (design_preview "live_v2"). The same curves as the charge page, read from
@@ -27,6 +29,8 @@ export function useOpenChargeSeries(vehicleId: string, enabled = true, asOfMs?: 
   const charges = useQuery<Charge[]>({
     queryKey: ["charges", "open", vehicleId],
     queryFn: () => backend.charges(5),
+    retry: retryUnlessLimit(1),
+    meta: { holdsPage: true },
     refetchInterval: 60_000,
     staleTime: 30_000,
     enabled,
@@ -38,6 +42,8 @@ export function useOpenChargeSeries(vehicleId: string, enabled = true, asOfMs?: 
     queryKey: ["samples", "live-charge", vehicleId, open?.ID],
     enabled: enabled && !!open && Number.isFinite(startedMs),
     queryFn: () => backend.samples(new Date(startedMs - 60_000), DETAIL_SAMPLE_LIMIT, new Date(Date.now() + 60_000), vehicleId).then((r) => forVehicle(r, vehicleId)),
+    retry: retryUnlessLimit(1),
+    meta: { holdsPage: true },
     refetchInterval: LIVE_GRAPH_REFRESH_MS,
     refetchIntervalInBackground: false,
     staleTime: 10_000,
@@ -57,9 +63,18 @@ export function useOpenChargeSeries(vehicleId: string, enabled = true, asOfMs?: 
     return { soc, power, startPct, packLine, pack: last ? { avg: last.pack_temp_avg_c as number, min: last.pack_temp_min_c, max: last.pack_temp_max_c, at: new Date(last.At).getTime() } : null };
   }, [samples.data, startedMs]);
 
-  // Still on its way: the open charge, or its samples, not answered yet.
-  const pending = enabled && (charges.isPending || (!!open && samples.isPending));
-  return { open, startedMs, pending, ...data };
+  // Still on its way: the open charge, or its samples, not answered yet, one retry included. A read that has given up is not waited for
+  // again when the next refresh asks, or its room would open and close at every one.
+  const waiting = (q: { isPending: boolean; errorUpdateCount: number }) => q.isPending && q.errorUpdateCount === 0;
+  const pending = enabled && (waiting(charges) || (!!open && waiting(samples)));
+  // Given up with nothing to show, and still so while a later refresh is out.
+  const gaveUp = (q: { errorUpdateCount: number; data?: unknown }) => q.errorUpdateCount > 0 && q.data === undefined;
+  const failed = enabled && (gaveUp(charges) || (!!open && gaveUp(samples)));
+  // `waited`: the page was seen with the placeholder, so later forms keep its rows. `kept`: it was seen with any graph, so the room
+  // does not close. Neither may change what is on screen as it turns on.
+  const waited = useKeptRoom(pending, enabled ? vehicleId : null);
+  const kept = useKeptRoom(pending || !!open, enabled ? vehicleId : null);
+  return { open, startedMs, pending, failed, waited, kept, ...data };
 }
 
 export function LiveChargeGraph({ vehicleId }: { vehicleId: string }) {

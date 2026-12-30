@@ -6,11 +6,12 @@ import type { Page } from "@playwright/test";
 const ANSWER_DELAY_MS = 700;
 const CPU_SLOWDOWN = 4;
 
-export async function slowPage(page: Page): Promise<void> {
+// `answers: false` leaves the stubbed answers on time (the processor is still slowed), for a spec that sets when each answer comes itself.
+export async function slowPage(page: Page, { answers = true }: { answers?: boolean } = {}): Promise<void> {
   if (!process.env.E2E_SLOW) return;
   // Wraps page.route, so the routes a spec adds after stubApi are late too. The delay is on this side of the browser: a spec that controls the page's clock is not held up.
   const route = page.route.bind(page);
-  page.route = (url, handler, options) =>
+  if (answers) page.route = (url, handler, options) =>
     route(
       url,
       async (r, request) => {

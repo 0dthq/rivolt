@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -13,17 +14,29 @@ import (
 	"github.com/apohor/rivolt/internal/geocoding"
 	"github.com/apohor/rivolt/internal/rivian"
 	"github.com/apohor/rivolt/internal/settings"
+	"github.com/apohor/rivolt/internal/tripmultiday"
 	"github.com/apohor/rivolt/internal/trips"
 	"github.com/apohor/rivolt/internal/tripshare"
+	"github.com/apohor/rivolt/internal/zonelookup"
 )
 
 // tripReceiptKey is the design key that turns the receipt on (preview first). Off, the route does not exist.
 const tripReceiptKey = "trip_receipt"
 
-// handleTripReceipt serves POST /api/trips/saved/{id}/receipt {"sketch": bool, "metric": bool, "exact": bool}: the data for the receipt image of a saved trip,
+type tripReceiptRequest struct {
+	Sketch bool `json:"sketch"`
+	Metric bool `json:"metric"`
+	Exact  bool `json:"exact"`
+	// Departure asks for the departure; ViewerTZ is the clock a trip saved without its start's zone was saved on.
+	Departure bool   `json:"departure"`
+	ViewerTZ  string `json:"viewer_tz"`
+}
+
+// handleTripReceipt serves POST /api/trips/saved/{id}/receipt {"sketch": bool, "metric": bool, "exact": bool, "departure": bool, "viewer_tz": string}: the data for the receipt image of a saved trip,
 // which the browser draws on the device. Stateless: nothing is stored, no link is made, and no coordinate is logged. Places come back as areas
 // (a reverse lookup on our own geocoder of the point rounded to the grid), figures near the ends are rounded unless "exact" asks for them as planned, and the route sketch is sent only
-// when asked for, cut at the start, the destination, every added stop and home. See tripshare.BuildReceipt.
+// when asked for, cut at the start, the destination, every added stop and home. "departure" is what Full details asks for: only then, and only
+// with exact figures, does the answer hold a time of day (when the trip leaves and arrives). See tripshare.BuildReceipt.
 func handleTripReceipt(tf *trips.Factory, sf *settings.Factory, photon *geocoding.PhotonClient) func(uuid.UUID, http.ResponseWriter, *http.Request) {
 	return func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -32,11 +45,7 @@ func handleTripReceipt(tf *trips.Factory, sf *settings.Factory, photon *geocodin
 			http.NotFound(w, r)
 			return
 		}
-		var req struct {
-			Sketch bool `json:"sketch"`
-			Metric bool `json:"metric"`
-			Exact  bool `json:"exact"`
-		}
+		var req tripReceiptRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil {
 			http.Error(w, "invalid body", http.StatusBadRequest)
 			return
@@ -60,17 +69,17 @@ func handleTripReceipt(tf *trips.Factory, sf *settings.Factory, photon *geocodin
 				home = &tripshare.Circle{Lat: h.Latitude, Lon: h.Longitude, RadiusM: rivian.HomeRadiusM}
 			}
 		}
-		var in struct {
-			DepartAt string `json:"depart_at"`
-		}
-		_ = json.Unmarshal(saved.Inputs, &in)
+		departAt, departTZ := savedDeparture(saved.Inputs, req.ViewerTZ)
 		type key struct{ lat, lon float64 }
 		names := map[key]string{}
 		rec, err := tripshare.BuildReceipt(r.Context(), tripshare.ReceiptInput{
-			Input:  tripshare.Input{Plan: saved.Plan, DepartAt: in.DepartAt, PlannedAt: saved.UpdatedAt, Home: home, CutM: tripshare.RandomCut(randFloat())},
+			Input:  tripshare.Input{Plan: saved.Plan, DepartAt: departAt, PlannedAt: saved.UpdatedAt, Home: home, CutM: tripshare.RandomCut(randFloat())},
 			Sketch: req.Sketch,
 			Metric: req.Metric,
 			Exact:  req.Exact,
+
+			Departure: req.Departure && req.Exact,
+			DepartTZ:  departTZ,
 			Name: func(ctx context.Context, lat, lon float64) string {
 				if n, ok := names[key{lat, lon}]; ok {
 					return n
@@ -91,6 +100,54 @@ func handleTripReceipt(tf *trips.Factory, sf *settings.Factory, photon *geocodin
 			writeJSON(w, http.StatusOK, rec)
 		}
 	}
+}
+
+// savedDeparture is when a saved trip leaves (RFC 3339, "" when it was saved with no departure) and the zone it leaves in ("" when unknown). A trip
+// saved with its start's zone says so itself. One saved before that holds a time on the clock of whoever saved it: viewerTZ, as on the trip page. A zone that was not saved is looked up from where the trip starts.
+func savedDeparture(inputs json.RawMessage, viewerTZ string) (at, tz string) {
+	var in struct {
+		At     string `json:"departure_at"`
+		Local  string `json:"departure_local"`
+		TZ     string `json:"departure_tz"`
+		Origin *struct {
+			Lat float64 `json:"lat"`
+			Lon float64 `json:"lon"`
+		} `json:"origin"`
+	}
+	if json.Unmarshal(inputs, &in) != nil {
+		return "", ""
+	}
+	tz = in.TZ
+	if namedZone(tz) == nil {
+		tz = ""
+		if in.Origin != nil {
+			tz = zonelookup.For(in.Origin.Lat, in.Origin.Lon)
+		}
+	}
+	wall, on := in.Local, namedZone(tz)
+	if wall == "" || on == nil {
+		wall, on = in.At, namedZone(viewerTZ)
+	}
+	if on == nil {
+		return "", ""
+	}
+	read, err := time.Parse(wallTimeLayout, wall)
+	if err != nil {
+		return "", ""
+	}
+	return tripmultiday.ClockTime(read, on).UTC().Format(time.RFC3339), tz
+}
+
+// namedZone is the zone with that IANA name; nil for none, an unknown one or the server's own.
+func namedZone(name string) *time.Location {
+	if name == "" || name == "Local" {
+		return nil
+	}
+	l, err := time.LoadLocation(name)
+	if err != nil {
+		return nil
+	}
+	return l
 }
 
 func designPreviewOn(d Deps, key string) bool { return slices.Contains(d.designKeys(), key) }

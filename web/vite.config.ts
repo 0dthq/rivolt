@@ -1,9 +1,13 @@
+import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import legacy from "@vitejs/plugin-legacy";
 import { minify } from "terser";
+
+// On a developer's Mac: stop before building or testing against packages the lockfile does not name (scripts/web-deps.mjs). CI installs its own.
+if (process.platform === "darwin" && !process.env.CI) execFileSync(process.execPath, [fileURLToPath(new URL("./scripts/web-deps.mjs", import.meta.url)), "check"], { stdio: "inherit" });
 
 // @protomaps/basemaps is published with a call after every function that only sets the function's name: r(namedFlavor,"namedFlavor"). The bundler
 // takes each for a side effect and keeps all five of its colour sets. Marked pure, the ones style.ts doesn't use are left out (it uses DARK and LIGHT).

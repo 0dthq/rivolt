@@ -95,6 +95,13 @@ final class TripCardTests: XCTestCase {
         XCTAssertFalse(m.lines.contains { $0.sub == "Planned" })
     }
 
+    /// A day without a plan has its heading and its chargers, no remark about the plan it doesn't have.
+    func testADayWithoutAPlanSaysNothingAboutIt() throws {
+        let t = try trip()
+        XCTAssertTrue(t.days.contains { $0.planStatus == "none" && $0.miles > 0 } && t.days.contains { $0.planStatus != "none" }, "a trip with both kinds of day")
+        for parts in [ShareParts.priv, .full] { XCTAssertFalse(try model(t, parts).lines.contains { "\($0.title) \($0.sub)".localizedCaseInsensitiveContains("no plan") }) }
+    }
+
     func testPlacesGoWithTheirDay() throws {
         let m = try model(trip(), ShareParts(places: true))
         XCTAssertEqual(m.lines.first?.sub, "Pine Hollow area to Lake Foo area")
@@ -112,5 +119,5 @@ final class TripCardTests: XCTestCase {
         XCTAssertEqual(TripCardLogic.missing(.priv, shown: .priv), "")
     }
 
-    func testTheFileNameSaysNoPlaceDateOrName() { XCTAssertEqual(TripCardLogic.fileName, "rivolt-road-trip.png") }
+    func testTheFileNameSaysNoPlaceDateOrName() { XCTAssertEqual(TripCardLogic.fileName, "rivolt-trip.png") }
 }

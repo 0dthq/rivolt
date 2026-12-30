@@ -59,6 +59,11 @@ describe("buildTripCard", () => {
     for (const d of [day({ miles: 9 }), day({ miles: 9, plan_status: "pro" }), day({ miles: 9, plan_status: "compared", plans: [plan("suggested")] })])
       expect(buildTripCard({ ...T, days: [d] } as WholeTrip, o).sub).toBe("Distance by day");
   });
+  it("says nothing beside a day with no plan", () => {
+    const subs = (days: object[]) => buildTripCard({ ...T, days } as WholeTrip, o).lines.filter((l) => l.title.startsWith("DAY")).map((l) => l.sub);
+    expect(subs([day({ miles: 249 }), day({ miles: 0 }), day({ miles: 258 })])).toEqual(["", ""]);
+    expect(subs([day({ miles: 249, plan_status: "compared", plans: [plan("linked")] }), day({ miles: 258 })])).toEqual(["", ""]);
+  });
   it("a day still on the leg above says so, and only when that leg is on the card", () => {
     const next = day({ date: "2026-10-04", miles: 90, plan_status: "continues" });
     const sub = (status: string) => buildTripCard({ ...T, days: [day({ miles: 249, plan_status: "compared", plans: [plan(status)] }), next] } as WholeTrip, o).lines.at(-1);
@@ -96,6 +101,13 @@ describe("the parts the user can add", () => {
     expect(way(false)).toBe("Pine Hollow area to Lake Foo area");
     expect(way(true, false)).toBeUndefined();
   });
+  it("names the two ways' days under the map, only when the picture has both", () => {
+    const days = ["2026-10-03", "2026-10-04", "2026-10-31", "2026-11-01"].map((date, i) => day({ date, miles: 90, drive_ids: [`d${i}`] }));
+    const t = { ...T, days, directions: { d0: "out", d1: "out", d2: "back", d3: "back" } } as unknown as WholeTrip;
+    const ways = (each: ("out" | "back" | "")[]) => buildTripCard(t, { ...o, extras: { ...extras, segments: ["a", "b"], ways: each }, parts: { ...PRIVATE_CARD, map: true } }).ways;
+    expect(ways(["out", "back"])).toEqual({ each: ["out", "back"], there: "There · Oct 3-4", back: "Back · Oct 31-Nov 1" });
+    expect(ways(["out", ""])).toBeUndefined();
+  });
   it("one quiet line for the days between, which doesn't say nobody drove", () => {
     const days = [day({ date: "2026-10-30", miles: 90 }), day({ date: "2026-11-06", miles: 80 })]; // over the change of the clocks
     expect(buildTripCard({ ...T, days } as WholeTrip, o).lines[1]).toEqual({ title: "", right: "", sub: "6 days in between", subRight: "" });
@@ -109,7 +121,9 @@ describe("the parts the user can add", () => {
     expect(card({ map: true }).mapNames).toBe(false);
     expect(card({ map: true, places: true }).mapNames).toBe(true);
     expect(tripCardSays({ ...PRIVATE_CARD, map: true })).toContain(" The map leaves out");
-    expect(tripCardSays(FULL_CARD)).toContain("The map names states and larger cities. It leaves out");
+    // Names are said only when the drawn map carries some: in open country it has none.
+    expect(tripCardSays(FULL_CARD)).toContain(" The map leaves out");
+    expect(tripCardSays(FULL_CARD, true)).toContain("The map names states or larger cities. It leaves out");
   });
   it("exact shows whole miles and minutes, and the total is the one on the trip's page", () => {
     const m = card({ exact: true });
@@ -122,7 +136,7 @@ describe("the parts the user can add", () => {
   it("the sentence matches the image", () => {
     expect(tripCardSays(PRIVATE_CARD)).toBe("Shows the dates, rounded distances and times and charge levels. No places and no map.");
     const full = tripCardSays(FULL_CARD);
-    for (const w of [/, name,/, /exact distances/, /start and furthest town/, /, chargers/, /charging cost/, /leaves out a few miles around home, the start, the end and your stops/]) expect(full).toMatch(w);
+    for (const w of [/, name,/, /exact distances/, /start and furthest town/, /, chargers/, /charging cost/, /leaves out the area around home, the start, the end and your stops/]) expect(full).toMatch(w);
     expect(full).not.toMatch(/No places|No map|rounded/);
     expect(tripCardSays({ ...PRIVATE_CARD, map: true })).toMatch(/No places are named\.$/);
     expect(tripCardSays({ ...PRIVATE_CARD, name: true })).not.toMatch(/No places/); // a name can hold a place

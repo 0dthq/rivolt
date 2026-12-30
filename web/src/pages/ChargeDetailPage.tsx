@@ -38,6 +38,7 @@ import { chargePlaceLabel } from "../lib/chargePlace";
 import { nearestOwnNetwork } from "../lib/networkLocation";
 import { saveErrorText } from "../lib/saveError";
 import { smoothGaussianTime } from "../lib/smooth";
+import { Icon, arrowToIcon, backIcon, doneIcon } from "../icons";
 
 // nearestY returns the y of the series point closest in time to ms, or
 // null when the series is empty. Used by the touch cursor readout.
@@ -307,7 +308,7 @@ export default function ChargeDetailPage() {
           <p className="text-sm text-neutral-400">
             That charge ID doesn't exist in this dataset.{" "}
             <Link to={listPath("charges")} className="text-emerald-400 hover:underline">
-              Back to charges →
+              Back to charges <Icon svg={arrowToIcon} />
             </Link>
           </p>
         </Card>
@@ -413,7 +414,7 @@ export default function ChargeDetailPage() {
             to={listPath("charges")}
             className="text-xs text-neutral-400 hover:text-neutral-200"
           >
-            ← all charges
+            <Icon svg={backIcon} /> all charges
           </Link>
         }
       />
@@ -1628,7 +1629,7 @@ function AutoNetworkPanel({
   if (state === "confirmed") {
     return (
       <p className="mb-3 flex items-center gap-1.5 text-xs text-emerald-300" data-testid="network-confirmed">
-        <span aria-hidden>✓</span>
+        <Icon svg={doneIcon} />
         Confirmed: {networkName ?? "network"}
         {charge.PricePerKWh > 0 && ` · ${formatMoney(charge.PricePerKWh, cur, 3)}/kWh`}
       </p>
@@ -1981,7 +1982,7 @@ export function UseAsHome({ lat, lon }: { lat: number; lon: number }) {
       {save.isSuccess ? (
         <p role="status" className="text-xs text-emerald-300">
           Home set to where the truck was for this charge. You can restore the previous home in{" "}
-          <Link to={appPath("/settings")} className="underline">Settings</Link>.
+          <Link to={appPath("/settings#home")} className="underline">Settings</Link>.
         </p>
       ) : confirm ? (
         <div role="group" aria-label="Use as home" className="rounded-md border border-neutral-700 p-3">

@@ -2,7 +2,7 @@ import { appButtonLabel, appLinkKind, APP_ROW_HELP, APP_ROW_TITLE } from "../lib
 import { useIosAppUrl } from "../lib/config";
 import { Card } from "./ui";
 
-// Settings → Account: a direct link to the iPhone app, shown only once the server reports one (features.ios_app_url) and never in
+// Settings → App: a direct link to the iPhone app, shown only once the server reports one (features.ios_app_url) and never in
 // the demo. A plain Apple link: no redirect, no tracking.
 export function IosAppCard() {
   const url = useIosAppUrl();

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # release-verdict.sh: what release.yml would do for one dispatch, without tagging anything (report-only, release-gitops PR 2). It repeats the
 # checks ship-release.sh / ship-rc.sh make before they push a tag, from the runner: tag shape, tag not yet taken, a green main build at the
-# SHA, no contract (destructive) migration in a final, release-notes/<tag>.md present in the commit (a final), and for a final the gated rc (same commit, qa/rc-gate success, preview values on the
+# SHA, no contract (destructive) migration in a final, the version's notes (only an older tree is refused for them), and for a final the gated rc (same commit, qa/rc-gate success, preview values on the
 # rc image) or a real no_rc_reason. Not checked here: the running preview images and the open-charge/Rivian after-checks (they need the
 # cluster; the scripts and, later, the Rollouts analysis do them). Always exits 0 unless it cannot run; the verdict is in the output and
 # in the step summary and in the step outputs tag, sha, refused (release.yml's tag job reads them).
@@ -46,12 +46,19 @@ if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then refuse "tag $TAG 
 FULL=$(git rev-parse -q --verify "${SHA:-origin/main}^{commit}") || { refuse "sha '${SHA:-origin/main}' is not a commit"; finish; }
 note "target $TAG at ${FULL:0:7}"
 
-# A final needs its hand-written notes in the commit to be tagged (build.yml's tag-validate refuses it too, but by then the tag exists and cannot be
-# deleted: the v* tags are immutable). A release candidate has no notes file.
-if [ -z "$RC" ]; then
-  # Blank lines and spaces do not count as notes.
-  notes_text=$(git cat-file blob "$FULL:release-notes/$TAG.md" 2>/dev/null | tr -d '[:space:]') || notes_text=""
-  [ -n "$notes_text" ] || refuse "release-notes/$TAG.md missing or empty in ${FULL:0:7}: merge the hand-written notes first and tag that commit"
+# Notes. A commit that has release-notes.sh is never refused for them: the release puts them together, and what is missing is named here. A
+# commit without it (an older release/** branch) is checked and published by its own build.yml and release-notes.yml, which want
+# release-notes/$VERSION.md: refused here, before the tag exists and cannot be deleted (v* tags are immutable). An rc is never refused.
+if git cat-file -e "$FULL:.github/ci/release-notes.sh" 2>/dev/null; then
+  notes_err=$(mktemp)
+  bash "$here/release-notes.sh" "$VERSION" "$FULL" >/dev/null 2>"$notes_err" || refuse "could not put the notes of $VERSION together"
+  while read -r line; do [ -z "$line" ] || note "$line"; done <"$notes_err"
+else
+  notes_text=$(git cat-file blob "$FULL:release-notes/$VERSION.md" 2>/dev/null | tr -d '[:space:]') || notes_text=""
+  if [ -z "$notes_text" ]; then
+    missing="release-notes/$VERSION.md missing or empty in ${FULL:0:7}, which publishes its notes the old way"
+    if [ -z "$RC" ]; then refuse "$missing: echo '- Fixes and improvements.' > release-notes/$VERSION.md, merge, and tag that commit"; else note "$missing"; fi
+  fi
 fi
 
 # Same rule as build.yml's tag-validate: a successful main (push or manual) or release/** push build at this exact SHA.
@@ -59,6 +66,43 @@ count=$(gh run list --repo "$REPO" --workflow build.yml --commit "$FULL" --statu
   --jq '[.[] | select((.event == "push" and (.headBranch == "main" or (.headBranch | startswith("release/")))) or (.event == "workflow_dispatch" and .headBranch == "main"))] | length') \
   || { refuse "could not list the builds of ${FULL:0:7}"; count=0; }
 [ "${count:-0}" -ge 1 ] || refuse "${FULL:0:7} has no successful main or release/** build"
+
+# The nightly runs every browser test on main with Chromium; a PR's merge may have let a test changed only on main pass unrun. A red one must have
+# been looked at before main is tagged: name that run (nightly_looked). Not asked for a commit off main whose fork point is already in a v* tag
+# (a hotfix from a release): a branch cut from untagged main carries main's untagged code and is asked.
+ask=1
+if git rev-parse -q --verify origin/main >/dev/null && ! git merge-base --is-ancestor "$FULL" origin/main; then
+  fork=$(git merge-base "$FULL" origin/main) && [ -n "$(git tag --list 'v[0-9]*' --contains "$fork")" ] && ask=""
+fi
+if [ -n "$ask" ]; then
+  night=""; red=""; running=""
+  runs=$(gh run list --repo "$REPO" --workflow e2e-nightly.yml --branch main --limit 10 --json databaseId,status) || runs=""
+  # an answer that is not the list asked for is not a list of runs
+  list=$(jq -r '.[] | "\(.databaseId) \(.status)"' <<<"$runs" 2>/dev/null) || list=""
+  # newest first. Only the Monday calendar run (its timings job is skipped) says nothing; a run still going is not a result.
+  while read -r id status; do
+    [ -n "$id" ] || break
+    jobs=$(gh run view "$id" --repo "$REPO" --json jobs) || break
+    jq -e '[.jobs[] | select(.name == "timings" and .conclusion == "skipped")] | length > 0' <<<"$jobs" >/dev/null 2>&1 && continue
+    night=$id
+    if [ "$status" != completed ]; then running=1
+    else
+      # the report job is what fails a run in which a spec ran in no shard
+      red=$(jq -r '[.jobs[] | select(.name | startswith("e2e (all chromium"))] as $c |
+        [ (if ($c | length) == 0 then "no Chromium job ran" else empty end),
+          ($c[] | select(.conclusion != "success") | .name + " " + (.conclusion // "none")),
+          (if any(.jobs[]; .name == "report" and .conclusion == "success") then empty else "report job not successful" end) ] | if length == 0 then "passed" else join(", ") end' <<<"$jobs" 2>/dev/null) || red=""
+    fi
+    break
+  done <<<"$list"
+  if [ -z "$night" ]; then refuse "no nightly Chromium run could be read: GitHub's list of e2e-nightly.yml runs on main, or a run's jobs, was missing or not understood"
+  elif [ -n "$running" ]; then refuse "nightly Chromium run $night has not finished: dispatch again when it has (nightly_looked does not clear a run with no result)"
+  elif [ "$red" = passed ]; then note "nightly Chromium run $night passed"
+  elif [ -z "$red" ]; then refuse "the jobs of nightly Chromium run $night could not be read: GitHub's answer was empty or not understood"
+  elif [ "${NIGHTLY_LOOKED:-}" = "$night" ]; then note "nightly Chromium run $night is not green ($red); named as looked at"
+  else refuse "nightly Chromium run $night is not green ($red): read it, then dispatch again with nightly_looked=$night"
+  fi
+fi
 
 # Migrations this release adds since the previous final (lib.sh destructive_precheck): a contract marker is break-glass.
 prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' "$FULL^" 2>/dev/null)

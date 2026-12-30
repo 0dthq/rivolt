@@ -35,23 +35,38 @@ resolve() {
 # Boots UDID and waits until it is fully up (bootstatus -b boots it when it is not).
 boot() { xcrun simctl bootstatus "$1" -b >/dev/null; }
 
+# The test run prints a line when each suite and test starts and ends, with its time, the failures and their reasons: not the whole log, and not
+# -quiet, which left a run cut off by the step's time limit with no test's name. "Writing result bundle at path:" must stay: without it
+# .github/ci/ios-main-green.sh takes a cancelled group for one that never started its tests. Unbuffered, so a cut-off run keeps its last lines.
+# Returns xcodebuild's own status.
+test_run() {
+  NSUnbufferedIO=YES xcodebuild test-without-building "$@" 2>&1 |
+    { grep --line-buffered -E -e '^(Test [Ss]uite|Test [Cc]ase|Testing |Restarting after|Failing tests)|^Writing result bundle at path:|error:|exceeded execution time|^\*\* TEST' -e $'^\t' || true; }
+  return "${PIPESTATUS[0]}"
+}
+
 ui_tests() {
   local udid=$1; shift
   local common=(-project ios/Rivolt.xcodeproj -scheme RivoltUITests -destination "id=$udid" -derivedDataPath "$tmp/dd"
-    CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= -quiet)
+    CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=)
   local run=(-test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 240
     -retry-tests-on-failure -test-iterations 2)
 
   # Start the boot now so it runs beside the build; the tests then start on a device that is up, not one xcodebuild boots under them.
   # In the background: simctl boot waits for the device, and a first boot on a GitHub runner took 5 minutes in front of the build (Dec 11).
   xcrun simctl boot "$udid" >/dev/null 2>&1 &
+  # The log says nothing between here and the first test (the build is -quiet): each line below names what a phase took.
+  local t=$SECONDS
   resolve RivoltUITests || return 1
-  xcodebuild build-for-testing "${common[@]}" || return 1
+  echo "phase: packages $((SECONDS - t)) s"; t=$SECONDS
+  xcodebuild build-for-testing "${common[@]}" -quiet || return 1
+  echo "phase: build $((SECONDS - t)) s"; t=$SECONDS
   boot "$udid" || return 1
+  echo "phase: simulator not up after the build for $((SECONDS - t)) s"
 
   local rc=0
   rm -rf "$first" "$again"
-  xcodebuild test-without-building "${common[@]}" "${run[@]}" -resultBundlePath "$first" "$@" || rc=$?
+  test_run "${common[@]}" "${run[@]}" -resultBundlePath "$first" "$@" || rc=$?
   [ "$rc" = 0 ] && return 0
 
   local failed total n
@@ -74,7 +89,7 @@ ui_tests() {
   xcrun simctl shutdown "$udid" 2>/dev/null || true
   xcrun simctl erase "$udid" || return "$rc"
   boot "$udid" || return "$rc"
-  xcodebuild test-without-building "${common[@]}" "${run[@]}" -resultBundlePath "$again" "${select[@]}"
+  test_run "${common[@]}" "${run[@]}" -resultBundlePath "$again" "${select[@]}"
 }
 
 # The summary of one bundle into $2 (JSON), printed with its failures and any runner-level problem. Fails when the bundle cannot be read.
@@ -128,6 +143,8 @@ ui_summary() {
   { retried "$first"; [ -e "$again" ] && retried "$again"; } | sort -u > "$tmp/retried.txt"
   if [ -s "$tmp/retried.txt" ]; then echo "passed on retry: $(paste -sd, "$tmp/retried.txt")"; fi
   if [ -s "$tmp/rescued.txt" ]; then echo "passed on a fresh simulator: $(paste -sd, "$tmp/rescued.txt")"; fi
+  # A green job with a second try keeps its result bundles too: they are all there is of the first try (ios.yml uploads them).
+  if [ -e "$again" ] || [ -s "$tmp/retried.txt" ]; then echo "second_try=true" >> "${GITHUB_OUTPUT:-/dev/null}"; fi
   {
     echo "### iOS UI tests ($shard)"
     jq -r '"\(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped (\(.totalTestCount) total)"' "$sum"

@@ -1,22 +1,27 @@
 import Foundation
 
 /// The notification kinds a person can switch on or off, as the server stores
-/// them per device. The same five as the web's Settings, with the same words.
+/// them per device. The web's Settings carries the same ones, in the same words.
 /// The plug-in reminder and milestones are opt-in: off until turned on.
 struct PushPreferences: Codable, Equatable {
     var onChargingDone = true
     var onPlugInReminder = false
-    var onAnomaly = true
-    var onSoftwareUpdate = true
     var onMilestones = false
-    /// The charging Live Activity switch: off until the person turns it on, per iPhone. `chargingLiveKnown`
-    /// is false when the server did not send it (a server without Live Activities): the row is then hidden.
-    var onChargingLive = false
-    var chargingLiveKnown = false
     /// The left-open alert: off until the person turns it on, per iPhone. `leftOpenKnown` is false when the server did
     /// not send it (a server without it): the row is then hidden.
     var onLeftOpen = false
     var leftOpenKnown = false
+    /// Charging at the peak rate: on until turned off (it needs off-peak hours set). `peakRateKnown` is false when the
+    /// server did not send it (a server without it): the row is then hidden.
+    var onPeakRate = false
+    var peakRateKnown = false
+    /// The low-tire alert: on unless the person turns it off (the server's default), per iPhone. `tireLowKnown` is false when the server did not
+    /// send it (a server without it): the row is then hidden.
+    var onTireLow = false
+    var tireLowKnown = false
+    /// The evening before a saved trip the truck is short for: on until turned off, hidden without the server's field.
+    var onTripTomorrow = false
+    var tripTomorrowKnown = false
 
     init() {}
 
@@ -25,15 +30,19 @@ struct PushPreferences: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         onChargingDone = try c.decodeIfPresent(Bool.self, forKey: .onChargingDone) ?? true
         onPlugInReminder = try c.decodeIfPresent(Bool.self, forKey: .onPlugInReminder) ?? false
-        onAnomaly = try c.decodeIfPresent(Bool.self, forKey: .onAnomaly) ?? true
-        onSoftwareUpdate = try c.decodeIfPresent(Bool.self, forKey: .onSoftwareUpdate) ?? true
         onMilestones = try c.decodeIfPresent(Bool.self, forKey: .onMilestones) ?? false
-        let live = try c.decodeIfPresent(Bool.self, forKey: .onChargingLive)
-        onChargingLive = live ?? false
-        chargingLiveKnown = live != nil
         let left = try c.decodeIfPresent(Bool.self, forKey: .onLeftOpen)
         onLeftOpen = left ?? false
         leftOpenKnown = left != nil
+        let peak = try c.decodeIfPresent(Bool.self, forKey: .onPeakRate)
+        onPeakRate = peak ?? false
+        peakRateKnown = peak != nil
+        let tire = try c.decodeIfPresent(Bool.self, forKey: .onTireLow)
+        onTireLow = tire ?? false
+        tireLowKnown = tire != nil
+        let trip = try c.decodeIfPresent(Bool.self, forKey: .onTripTomorrow)
+        onTripTomorrow = trip ?? false
+        tripTomorrowKnown = trip != nil
     }
 
     subscript(kind: PushKind) -> Bool {
@@ -41,55 +50,61 @@ struct PushPreferences: Codable, Equatable {
             switch kind {
             case .chargingDone: return onChargingDone
             case .plugInReminder: return onPlugInReminder
-            case .anomaly: return onAnomaly
-            case .softwareUpdate: return onSoftwareUpdate
             case .milestones: return onMilestones
-            case .chargingLive: return onChargingLive
             case .leftOpen: return onLeftOpen
+            case .peakRate: return onPeakRate
+            case .tireLow: return onTireLow
+            case .tripTomorrow: return onTripTomorrow
             }
         }
         set {
             switch kind {
             case .chargingDone: onChargingDone = newValue
             case .plugInReminder: onPlugInReminder = newValue
-            case .anomaly: onAnomaly = newValue
-            case .softwareUpdate: onSoftwareUpdate = newValue
             case .milestones: onMilestones = newValue
-            case .chargingLive: onChargingLive = newValue
             case .leftOpen: onLeftOpen = newValue
+            case .peakRate: onPeakRate = newValue
+            case .tireLow: onTireLow = newValue
+            case .tripTomorrow: onTripTomorrow = newValue
             }
         }
     }
 }
 
 enum PushKind: CaseIterable, Identifiable {
-    case chargingDone, softwareUpdate, anomaly, plugInReminder, milestones, leftOpen, chargingLive
+    case chargingDone, peakRate, tripTomorrow, plugInReminder, milestones, leftOpen, tireLow
 
     var id: Self { self }
 
     /// The web Settings' wording.
     var title: String {
         switch self {
-        case .chargingDone: return "Charging session completes"
-        case .softwareUpdate: return "Software updates"
-        case .anomaly: return "An anomaly is detected"
+        case .chargingDone: return "What a charge cost"
+        case .peakRate: return "Charging at the peak rate"
+        case .tripTomorrow: return "Trip tomorrow: not enough charge"
         case .plugInReminder: return "Plug-in reminder"
         case .milestones: return "Milestones"
         case .leftOpen: return "Left open"
-        case .chargingLive: return "Live Activity while charging"
+        case .tireLow: return "Low tire pressure"
         }
     }
 
     var help: String? {
         switch self {
+        case .chargingDone:
+            return "The cost, when a charge ends. Nothing is sent when Rivolt has no price for it."
+        case .peakRate:
+            return "A notification when the truck is charging at home at your highest rate, once per plug-in. Works once your home, an electricity rate you entered and your off-peak hours are set."
+        case .tripTomorrow:
+            return "A notification the evening before a saved trip leaves, if the truck doesn't have the charge the plan needs. Works for a saved trip with a departure day and time."
         case .plugInReminder:
             return "One notification in the evening if the truck is parked at home, unplugged, and below the level you choose."
         case .milestones:
             return "A notification when you pass one, like your first 1,000 miles or your 100th charge. Off until you turn it on."
         case .leftOpen:
             return "A notification if a door, the frunk, the liftgate, the tailgate or the tonneau stays open for 15 minutes after the truck is parked and left. Not windows. It can be missed if the truck is offline, so never count on it to tell you the truck is closed. Off until you turn it on."
-        case .chargingLive:
-            return "Shows charge level, power and time to your target on the Lock Screen and in the Dynamic Island while a charge is running. While it's on, Apple's push service gets your charge level, charging power and minutes to target during a charge, but never your truck's location, name or VIN. Off by default; this iPhone only."
+        case .tireLow:
+            return "A notification that repeats the truck's own low-pressure warning (or a possible puncture) when Rivolt sees it, after 30 minutes and only while the truck is in Park. It doesn't replace the truck's own warning, which you should always follow, and it can be missed if the truck is offline or asleep. On unless you turn it off."
         default:
             return nil
         }
@@ -99,12 +114,12 @@ enum PushKind: CaseIterable, Identifiable {
     var wireKey: String {
         switch self {
         case .chargingDone: return "on_charging_done"
-        case .softwareUpdate: return "on_software_update"
-        case .anomaly: return "on_anomaly"
+        case .peakRate: return "on_peak_rate"
+        case .tripTomorrow: return "on_trip_tomorrow"
         case .plugInReminder: return "on_plug_in_reminder"
         case .milestones: return "on_milestones"
         case .leftOpen: return "on_left_open"
-        case .chargingLive: return "on_charging_live"
+        case .tireLow: return "on_tire_low"
         }
     }
 }

@@ -7,7 +7,7 @@ const KEY = ["rivian-receipts"];
 const plain = "rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200 hover:border-neutral-500 disabled:opacity-50";
 const danger = "rounded-md bg-rose-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-rose-600 disabled:opacity-40";
 
-// Settings -> Account: the switch for reading Rivian charging receipts, off by default. Turning it off deletes what was stored, so it
+// Settings -> Charging: the switch for reading Rivian charging receipts, off by default. Turning it off deletes what was stored, so it
 // asks first. Where the operator has receipts off there is nothing to offer, except to an account that is still opted in: it can turn it off.
 export function RivianReceiptsCard() {
   const qc = useQueryClient();

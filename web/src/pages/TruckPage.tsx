@@ -3,7 +3,8 @@ import { PeriodPicker } from "../components/PeriodPicker";
 import { periodRange, sleepWindow, usePeriod } from "../lib/period";
 import { formatMinutes, formatMinutesShort } from "../lib/minutes";
 import { useQuery } from "@tanstack/react-query";
-import { backend } from "../lib/api";
+import { ApiError, backend } from "../lib/api";
+import { Link } from "react-router-dom";
 import { inDemo } from "../lib/demo";
 import { BarChart } from "../components/charts";
 import { dayName, niceMinutesAxis } from "../lib/chartAxis";
@@ -11,7 +12,6 @@ import { BatteryCapacityCard } from "../components/BatteryCapacityCard";
 import { TrendsCard } from "../components/TrendsCard";
 import { ColdRangeCard } from "../components/ColdRangeCard";
 import DrainCard from "../components/DrainCard";
-import { TruckSummary } from "../components/TruckSummary";
 import { VehiclePicker } from "../components/VehiclePicker";
 import { LockedVehicleNotice } from "../components/LockedVehicle";
 import { LeaseCard } from "../components/LeaseCard";
@@ -21,6 +21,7 @@ import { Card, PageHeader } from "../components/ui";
 import { useSelectedVehicle } from "../lib/selectedVehicle";
 import { otaStepFromState, otaStepLine, sleepHealthLines, sleepSummary, softwareInfo, tireWheels, type Wheel } from "../lib/truckHealth";
 import { formatAgo } from "../lib/nowState";
+import { Icon, externalLinkIcon } from "../icons";
 
 // Truck tab v1 (ux-report S4): pack capacity, sleep and idle-awake,
 // tires, software version. Fields the
@@ -97,11 +98,32 @@ export default function TruckPage() {
   const name = vehicle?.name || "Your truck";
 
   if (!selectedID) {
+    // "Connect your Rivian" only once we know: it used to show to connected owners while the answers were still loading.
+    const loading = rivianStatus.isPending || vehicles.isLoading;
+    // A failed background check keeps the answer already held.
+    const failed = rivianStatus.isLoadingError || vehicles.isLoadingError;
+    const reauth = rivianStatus.data?.needs_reauth || (vehicles.error instanceof ApiError && vehicles.error.status === 401);
+    const signedIn = rivianStatus.data?.authenticated;
     return (
       <div className="space-y-4">
         <PageHeader title="Truck" subtitle="Health and sleep" />
         <Card>
-          <p className="text-sm text-neutral-400">Connect your Rivian to see pack health and sleep here.</p>
+          {loading ? (
+            <div className="h-24 animate-pulse rounded-sm bg-neutral-900/50" role="status" aria-label="Loading your truck" />
+          ) : reauth ? (
+            <p className="text-sm text-neutral-400">
+              Rivian wants you to sign in again.{" "}
+              <Link to="/settings?tab=account" className="text-emerald-300 underline underline-offset-2">
+                Reconnect your Rivian
+              </Link>
+            </p>
+          ) : failed ? (
+            <p className="text-sm text-neutral-400">Couldn't load your truck. Try again in a moment.</p>
+          ) : signedIn ? (
+            <p className="text-sm text-neutral-400">No truck found on your Rivian account yet.</p>
+          ) : (
+            <p className="text-sm text-neutral-400">Connect your Rivian to see pack health and sleep here.</p>
+          )}
         </Card>
       </div>
     );
@@ -129,9 +151,6 @@ export default function TruckPage() {
         wrap
         actions={<VehiclePicker vehicles={vehicles.data ?? []} selectedID={selectedID} onChange={select} />}
       />
-
-      {/* The first screen answers "how is the truck": the two figures from the cards below. */}
-      <TruckSummary vehicleID={selectedID} />
 
       {isR2(vehicle?.model) && <R2CheckedCard />}
 
@@ -182,7 +201,7 @@ export default function TruckPage() {
             </p>
           </>
         ) : sleepQ.isLoading ? (
-          <div className="h-24 animate-pulse rounded-sm bg-neutral-900/50" aria-label="Loading sleep data" />
+          <div className="h-24 animate-pulse rounded-sm bg-neutral-900/50" role="status" aria-label="Loading sleep data" />
         ) : sleepQ.isError ? (
           <p className="text-xs text-neutral-500">Couldn't load sleep data. Try again in a moment.</p>
         ) : (
@@ -259,7 +278,7 @@ function NotesLink({ vehicleID, which, has }: { vehicleID?: string; which: "curr
       data-ota-notes
       className="ml-2 whitespace-nowrap text-xs text-emerald-300 underline-offset-2 hover:underline"
     >
-      Release notes<span aria-hidden> ↗</span>
+      Release notes<Icon svg={externalLinkIcon} className="ml-1" />
     </a>
   );
 }

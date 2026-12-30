@@ -15,6 +15,8 @@ struct ThemeSection<Content: View>: View {
     var pro = false
     /// A text button at the end of the header row.
     var action: ThemeSectionAction?
+    /// A control for this card alone (a period picker): at the end of the header row, or on its own line under the title when the row is too narrow.
+    var control: AnyView?
     @ViewBuilder var content: Content
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -22,10 +24,11 @@ struct ThemeSection<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.unit)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 2 * Theme.unit))
             row {
-                Text(title)
-                    .font(Theme.sans(ThemeTokens.typeValue, .medium, relativeTo: .body))
-                    .foregroundStyle(Theme.textBody)
-                    .accessibilityAddTraits(.isHeader)
+                if let control {
+                    ThemeTitleControlRow { heading; control }
+                } else {
+                    heading
+                }
                 if pro { ProTag() }
                 if let action {
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
@@ -44,5 +47,12 @@ struct ThemeSection<Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .themeCard(padding: 0)
+    }
+
+    private var heading: some View {
+        Text(title)
+            .font(Theme.sans(ThemeTokens.typeValue, .medium, relativeTo: .body))
+            .foregroundStyle(Theme.textBody)
+            .accessibilityAddTraits(.isHeader)
     }
 }

@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"os"
@@ -38,6 +39,14 @@ import (
 	"github.com/apohor/rivolt/internal/vehiclelease"
 )
 
+// removeUploadedFiles deletes the temp files a large form was spooled to: they hold the person's drives and places. net/http removes them
+// only from the request it created, and a middleware's copy of it is what we parse. Defer it before the parse.
+func removeUploadedFiles(r *http.Request) {
+	if r.MultipartForm != nil {
+		_ = r.MultipartForm.RemoveAll() // best effort; nothing to tell the person
+	}
+}
+
 // handleImportElectrafi accepts one or more CSV files in a multipart
 // upload under the field name "file" and streams each through the
 // ElectraFi importer. Returns per-file results as JSON. The upload is
@@ -47,51 +56,14 @@ import (
 // A 1 GiB cap guards against accidental large uploads; ElectraFi
 // exports for a single month are typically 30-50 MiB.
 func handleImportElectrafi(d Deps) http.HandlerFunc {
-	const maxUpload = 1 << 30 // 1 GiB
 	return func(w http.ResponseWriter, r *http.Request) {
-		uid, ok := auth.UserFromContext(r.Context())
-		if !ok || uid == uuid.Nil {
-			http.Error(w, "unauthenticated", http.StatusUnauthorized)
+		defer removeUploadedFiles(r)
+		up, ok := readElectrafiUpload(w, r, d)
+		if !ok {
 			return
 		}
-		// The user's own import puts their data back on purpose: the history floor does not apply (histfloor.Bypass).
-		r = r.WithContext(histfloor.Bypass(r.Context()))
-		ds := d.Drives.For(uid)
-		cs := d.Charges.For(uid)
-		ss := d.Samples.For(uid)
-		if ds == nil || cs == nil || ss == nil {
-			http.Error(w, "import unavailable: stores not initialized", http.StatusServiceUnavailable)
-			return
-		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
-		if err := r.ParseMultipartForm(32 << 20); err != nil {
-			http.Error(w, "parse upload: "+err.Error(), http.StatusBadRequest)
-			return
-		}
-		// vehicle_id is the rivian-gateway id the user picked in the
-		// SPA. We validate ownership server-side so a crafted upload
-		// can't land samples under another user's vehicle.
-		rivianVehicleID := strings.TrimSpace(r.FormValue("vehicle_id"))
-		if rivianVehicleID == "" {
-			http.Error(w, "vehicle_id form field is required", http.StatusBadRequest)
-			return
-		}
-		owns, oerr := db.OwnsRivianID(r.Context(), d.DB, uid, rivianVehicleID)
-		if oerr != nil {
-			http.Error(w, "vehicle ownership check: "+oerr.Error(), http.StatusInternalServerError)
-			return
-		}
-		if !owns {
-			// 404 (not 403) so an attacker probing vehicle ids can't
-			// confirm whether a given id belongs to someone else.
-			http.Error(w, "vehicle not found", http.StatusNotFound)
-			return
-		}
-		files := r.MultipartForm.File["file"]
-		if len(files) == 0 {
-			http.Error(w, "no files uploaded under field 'file'", http.StatusBadRequest)
-			return
-		}
+		r = up.r
+		uid, imp, files, tz, rivianVehicleID := up.uid, up.imp, up.files, up.tz, up.vehicleID
 		is, err := imports.New(d.DB, uid)
 		if err != nil {
 			http.Error(w, "import unavailable: "+err.Error(), http.StatusServiceUnavailable)
@@ -105,38 +77,6 @@ func handleImportElectrafi(d Deps) http.HandlerFunc {
 			http.Error(w, "vehicle lookup: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
-		imp := &electrafi.Importer{
-			Drives:    ds,
-			Charges:   cs,
-			Samples:   ss,
-			VehicleID: rivianVehicleID,
-		}
-		// Samples older than the install's retention would recreate a dropped
-		// partition for the next sweep to delete; drives and charges still import.
-		if d.SampleRetentionMonths > 0 {
-			imp.SampleFrom = samples.RetentionCutoff(time.Now(), d.SampleRetentionMonths)
-		}
-		if v := r.FormValue("pack_kwh"); v != "" {
-			if f, err := strconv.ParseFloat(v, 64); err == nil && f > 0 {
-				imp.PackKWh = f
-			}
-		}
-		// tz picks the timezone the CSV timestamps were recorded in;
-		// ElectraFi exports are local-without-zone so parsing as UTC
-		// (the pre-v0.4.2 default) shifts every row. Default to the
-		// server's local zone, which matches the typical self-hosted
-		// setup.
-		tz := strings.TrimSpace(r.FormValue("tz"))
-		if tz == "" {
-			tz = "Local"
-		}
-		loc, err := time.LoadLocation(tz)
-		if err != nil {
-			http.Error(w, "invalid tz "+strconv.Quote(tz)+": "+err.Error(), http.StatusBadRequest)
-			return
-		}
-		imp.Location = loc
-
 		// Stream results as NDJSON. Most default nginx setups
 		// close idle upstream connections after ~60s, producing a 504
 		w.Header().Set("Content-Type", "application/x-ndjson")
@@ -265,6 +205,90 @@ func handleImportElectrafi(d Deps) http.HandlerFunc {
 		}
 		emit(map[string]any{"event": "done", "files": results, "error": firstErr})
 	}
+}
+
+// electrafiUpload is one ElectraFi request, read and checked: the commit and the preview take the same form.
+type electrafiUpload struct {
+	r             *http.Request // past the history floor
+	uid           uuid.UUID
+	vehicleID, tz string
+	imp           *electrafi.Importer
+	files         []*multipart.FileHeader
+}
+
+func readElectrafiUpload(w http.ResponseWriter, r *http.Request, d Deps) (*electrafiUpload, bool) {
+	const maxUpload = 1 << 30 // 1 GiB
+	uid, ok := auth.UserFromContext(r.Context())
+	if !ok || uid == uuid.Nil {
+		http.Error(w, "unauthenticated", http.StatusUnauthorized)
+		return nil, false
+	}
+	ds := d.Drives.For(uid)
+	cs := d.Charges.For(uid)
+	ss := d.Samples.For(uid)
+	if ds == nil || cs == nil || ss == nil {
+		http.Error(w, "import unavailable: stores not initialized", http.StatusServiceUnavailable)
+		return nil, false
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		http.Error(w, "parse upload: "+err.Error(), http.StatusBadRequest)
+		return nil, false
+	}
+	// The user's own import puts their data back on purpose: the history floor does not apply (histfloor.Bypass). After the parse, so the
+	// form is on the caller's request, which removeUploadedFiles reads.
+	r = r.WithContext(histfloor.Bypass(r.Context()))
+	// vehicle_id is the rivian-gateway id the user picked in the
+	// SPA. We validate ownership server-side so a crafted upload
+	// can't land samples under another user's vehicle.
+	rivianVehicleID := strings.TrimSpace(r.FormValue("vehicle_id"))
+	if rivianVehicleID == "" {
+		http.Error(w, "vehicle_id form field is required", http.StatusBadRequest)
+		return nil, false
+	}
+	owns, oerr := db.OwnsRivianID(r.Context(), d.DB, uid, rivianVehicleID)
+	if oerr != nil {
+		http.Error(w, "vehicle ownership check: "+oerr.Error(), http.StatusInternalServerError)
+		return nil, false
+	}
+	if !owns {
+		// 404 (not 403) so an attacker probing vehicle ids can't
+		// confirm whether a given id belongs to someone else.
+		http.Error(w, "vehicle not found", http.StatusNotFound)
+		return nil, false
+	}
+	files := r.MultipartForm.File["file"]
+	if len(files) == 0 {
+		http.Error(w, "no files uploaded under field 'file'", http.StatusBadRequest)
+		return nil, false
+	}
+	imp := &electrafi.Importer{Drives: ds, Charges: cs, Samples: ss, VehicleID: rivianVehicleID}
+	// Samples older than the install's retention would recreate a dropped
+	// partition for the next sweep to delete; drives and charges still import.
+	if d.SampleRetentionMonths > 0 {
+		imp.SampleFrom = samples.RetentionCutoff(time.Now(), d.SampleRetentionMonths)
+	}
+	if v := r.FormValue("pack_kwh"); v != "" {
+		if f, err := strconv.ParseFloat(v, 64); err == nil && f > 0 {
+			imp.PackKWh = f
+		}
+	}
+	// tz picks the timezone the CSV timestamps were recorded in;
+	// ElectraFi exports are local-without-zone so parsing as UTC
+	// (the pre-v0.4.2 default) shifts every row. Default to the
+	// server's local zone, which matches the typical self-hosted
+	// setup.
+	tz := strings.TrimSpace(r.FormValue("tz"))
+	if tz == "" {
+		tz = "Local"
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "bad_tz", "error": "unknown time zone " + strconv.Quote(tz)})
+		return nil, false
+	}
+	imp.Location = loc
+	return &electrafiUpload{r: r, uid: uid, vehicleID: rivianVehicleID, tz: tz, imp: imp, files: files}, true
 }
 
 // electrafiBatchSource is the imports.source of an ElectraFi upload (and drives.source of its rows); electrafiMetricSource is its label on

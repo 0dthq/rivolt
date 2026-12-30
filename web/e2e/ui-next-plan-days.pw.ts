@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Multi-day planning against a stubbed #476 response: days with their own
 // dates and times, the Simulated badge, a failed-day banner, and vias sent.
@@ -127,7 +128,7 @@ for (const v of [
     // Each day shows its own date.
     await expect(page.getByText(/Oct 21/).first()).toBeVisible();
     await expect(page.getByText(/Oct 22/).first()).toBeVisible();
-    await page.waitForTimeout(900);
+    await quiet(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: path.join(SHOTS, `days-${v.n}-dark.png`), fullPage: true });
     const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
@@ -144,7 +145,7 @@ for (const v of [
     await expect(page.getByRole("alert")).toContainText("Planned through day 2");
     await expect(page.getByRole("alert")).toContainText("Day 3");
     await expect(page.getByText("Simulated", { exact: true })).toHaveCount(0);
-    await page.waitForTimeout(900);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `days-failed-${v.n}-light.png`), fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
@@ -180,7 +181,7 @@ test("add an overnight from the route bar: the hint, the row, then a 2-day plan"
   const bar = page.locator("[data-plan-bar]");
   // Visible without opening More options, with the one-line hint.
   await expect(bar.getByText(/Going further than a day\?/)).toBeVisible();
-  await bar.getByRole("button", { name: "+ Add an overnight" }).click();
+  await bar.getByRole("button", { name: "Add an overnight" }).click();
   await bar.getByPlaceholder("Search city or place…").fill("Omaha");
   await page.getByRole("button", { name: /Omaha/ }).click();
   await expect(bar.locator("[data-overnight-stop]")).toHaveCount(1);
@@ -283,7 +284,7 @@ test(`a saved multi-day trip keeps its days and reopens with no planner call · 
   await expect(page2.locator("[data-overnight-row]")).toHaveCount(2);
   await expect(page2.getByText("Simulated", { exact: true })).toBeVisible();
   expect(planCalls).toBe(0);
-  await page2.waitForTimeout(800);
+  await quiet(page2);
   await page2.screenshot({ path: path.join(SHOTS, `days-reopened-${v.n}-dark.png`), fullPage: true });
   await ctx.close();
 });

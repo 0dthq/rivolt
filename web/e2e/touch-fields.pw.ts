@@ -2,6 +2,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_PLAN, stubApi, VEHICLE_ID } from "./stub";
 import { SERVICE_PROBLEMS } from "./service-fixture";
+import { quiet } from "./settle";
 
 // iPhone Safari zooms the page in when a field under 16 px gets the focus, and leaves it zoomed. On a touch screen every text field, dropdown
 // and text area is therefore 16 px (index.css), its value still fits in it, and the page doesn't scroll sideways. With a mouse nothing changes.
@@ -66,7 +67,7 @@ const settings = (tab: string) => async (page: Page) => {
   await give("**/api/settings/home-location", { set: true, latitude: 30, longitude: -97, label: "Home" });
   await give("**/api/settings/engagement", { timezone: "", timezone_stored: false, weekly_recap: false, plug_threshold_pct: 40, plug_remind_at: "20:00" });
   await page.goto(`/settings?tab=${tab}`);
-  if (tab === "charging") await page.getByRole("button", { name: "+ Add network" }).click();
+  if (tab === "charging") await page.getByRole("button", { name: "Add network" }).click();
 };
 // The page, how many fields it shows, and how to get there.
 const PAGES: [string, number, (page: Page) => Promise<unknown>][] = [
@@ -99,7 +100,7 @@ const PAGES: [string, number, (page: Page) => Promise<unknown>][] = [
     await page.getByRole("button", { name: /Chicago to Denver/ }).click();
     await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
     const bar = page.locator("[data-plan-bar]");
-    await bar.getByRole("button", { name: "+ Add an overnight" }).click();
+    await bar.getByRole("button", { name: "Add an overnight" }).click();
     await bar.getByPlaceholder("Search city or place…").fill("Sample Lake");
     await page.getByRole("button", { name: /Sample Lake Campground/ }).first().click();
     await expect(page.getByLabel("Planned power in kW").first()).toBeVisible();
@@ -136,7 +137,7 @@ const PAGES: [string, number, (page: Page) => Promise<unknown>][] = [
   ["Settings, charging", 12, settings("charging")],
   ["Settings, planner", 7, settings("planner")],
   ["Settings, notifications", 2, settings("notifications")],
-  ["Settings, data", 3, settings("data")],
+  ["Settings, data", 4, settings("data")],
   ["lease calculator", 7, async (page) => { await stubApi(page, { signedIn: false }); await page.goto("/lease-calculator"); }],
   ["charging cost", 8, async (page) => { await stubApi(page, { signedIn: false }); await page.goto("/charging-cost"); }],
 ];
@@ -148,13 +149,13 @@ for (const scheme of ["dark", "light"] as const) {
       test(`${name}: every field is 16 px and shows its value`, async ({ page }) => {
         await open(page);
         await expect(page.locator(FIELDS).filter({ visible: true })).toHaveCount(count);
-        await page.waitForTimeout(800);
+        await quiet(page, { stillFor: 800 });
         const { sizes, wrong } = await look(page);
         expect(sizes).toHaveLength(count);
         if (SHOTS) {
           // Not a full-page picture: that one is taken without the touch screen, so with the mouse's sizes.
           await page.setViewportSize({ width: 393, height: Math.min(4000, await page.evaluate(() => document.documentElement.scrollHeight)) });
-          await page.waitForTimeout(300);
+          await quiet(page);
           await page.screenshot({ path: path.join(SHOTS, `${name.replace(/\W+/g, "-")}-${scheme}.png`) });
         }
         expect(wrong).toEqual([]);

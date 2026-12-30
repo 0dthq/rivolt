@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState, type KeyboardEvent } from "react";
 import { fetchVisibleActivities } from "../lib/wholeTrip";
+import { Icon, nextIcon, previousIcon } from "../icons";
 
 const day = (month: string, n: number) => `${month}-${String(n).padStart(2, "0")}`;
 const addMonth = (month: string, by: number) => new Date(Date.UTC(+month.slice(0, 4), +month.slice(5) - 1 + by, 1)).toISOString().slice(0, 7);
@@ -48,9 +49,9 @@ function Calendar({ label, value, min, max, start, right, onPick }: { label: str
     // The press keeps the focus in the field, so a day can still be typed.
     <div role="dialog" aria-label={`${label}: calendar`} onMouseDown={(e) => e.preventDefault()} className={`absolute top-full z-20 mt-1 w-72 rounded-xl border border-neutral-700 bg-neutral-900 p-3 text-neutral-100 shadow-xl ${right ? "right-0" : "left-0"}`}>
       <div className="flex items-center justify-between text-sm">
-        <button type="button" aria-label="Previous month" className={arrow} disabled={!!min && month <= min.slice(0, 7)} onClick={() => setMonth(addMonth(month, -1))}>◀</button>
+        <button type="button" aria-label="Previous month" className={arrow} disabled={!!min && month <= min.slice(0, 7)} onClick={() => setMonth(addMonth(month, -1))}><Icon svg={previousIcon} /></button>
         <span aria-live="polite" className="font-medium">{text(from, { month: "long", year: "numeric" })}</span>
-        <button type="button" aria-label="Next month" className={arrow} disabled={month >= max.slice(0, 7)} onClick={() => setMonth(addMonth(month, 1))}>▶</button>
+        <button type="button" aria-label="Next month" className={arrow} disabled={month >= max.slice(0, 7)} onClick={() => setMonth(addMonth(month, 1))}><Icon svg={nextIcon} /></button>
       </div>
       <div className="mt-1 grid grid-cols-7 text-center text-sm tabular-nums">
         {[4, 5, 6, 7, 8, 9, 10].map((n) => <span key={n} aria-hidden className="py-1 text-xs text-neutral-500">{text(day("2026-01", n), { weekday: "narrow" })}</span>)}

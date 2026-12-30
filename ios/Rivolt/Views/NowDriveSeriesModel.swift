@@ -28,7 +28,9 @@ final class NowDriveSeriesModel {
             samples = []
         }
         do {
-            samples = try await source.driveSamples(since: start.addingTimeInterval(-30), until: now.addingTimeInterval(60), vehicleID: id, limit: 2000)
+            let rows = try await source.driveSamples(since: start.addingTimeInterval(-30), until: now.addingTimeInterval(60), vehicleID: id, limit: 2000)
+            if Task.isCancelled { return }
+            samples = rows
         } catch {
             if Task.isCancelled { return }
         }

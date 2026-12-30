@@ -3,8 +3,10 @@ import { createPortal } from "react-dom";
 import { ensureConfig } from "../lib/config";
 import { MAP_BOX, paintReceipt, receiptBlob } from "../lib/receiptCard";
 import { PREVIEW_CANVAS, usePictureFonts } from "../lib/pictureFonts";
+import { rememberedReceiptTheme, rememberReceiptTheme, type ReceiptTheme } from "../lib/receiptTheme";
 import { receiptText, type ReceiptModel } from "../lib/tripReceipt";
 import { renderShareBasemap, type Basemap } from "../map/shareBasemap";
+import { Icon, closeIcon } from "../icons";
 
 const ring = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300";
 const btn = `min-h-11 rounded-lg border border-neutral-700 px-4 text-sm text-neutral-100 hover:border-neutral-500 disabled:opacity-50 ${ring}`;
@@ -14,34 +16,36 @@ const solid = `min-h-11 flex-1 rounded-lg bg-emerald-600 px-4 text-sm font-semib
 // nothing. `children` are the caller's switches, `says` what the image shows, `refused` a reason that won't go away (no switches then),
 // `waiting` that the model is still missing something the user turned on: nothing can be shared until the preview is the image.
 // `choicesFirst` puts the switches and the sentence above the preview and keeps the buttons in view, for a card taller than the sheet.
-export function ReceiptSheet({ model, says, file, error = null, refused = false, waiting = false, choicesFirst = false, onClose, children }: { model: ReceiptModel | null; says: string; file: string; error?: string | null; refused?: boolean; waiting?: boolean; choicesFirst?: boolean; onClose: () => void; children?: ReactNode }) {
+export function ReceiptSheet({ model, says, file, error = null, refused = false, waiting = false, choicesFirst = false, heading = "Share this trip", onClose, children }: { model: ReceiptModel | null; says: (mapNamed: boolean) => string; file: string; error?: string | null; refused?: boolean; waiting?: boolean; choicesFirst?: boolean; heading?: string; onClose: () => void; children?: ReactNode }) {
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const fonts = usePictureFonts("receipt");
+  // Light or dark paper: the preview is drawn with it, and so is what is shared.
+  const [theme, setTheme] = useState<ReceiptTheme>(rememberedReceiptTheme);
   // The map picture of the route, drawn once per route and choice of names; null when it couldn't be (the card then has the plain line).
   const route = model?.map ?? null;
   const names = !!model?.mapNames;
-  const [drawn, setDrawn] = useState<{ route: string[]; names: boolean; map: Basemap | null } | null>(null);
+  const [drawn, setDrawn] = useState<{ route: string[]; names: boolean; theme: ReceiptTheme; map: Basemap | null } | null>(null);
   useEffect(() => {
     if (!route) return;
     const stop = new AbortController();
     void ensureConfig()
-      .then(() => renderShareBasemap(route, MAP_BOX.w, MAP_BOX.h, { paper: true, names }, stop.signal))
+      .then(() => renderShareBasemap(route, MAP_BOX.w, MAP_BOX.h, { paper: theme, names, ways: model?.ways?.each }, stop.signal))
       .catch(() => null)
       .then((map) => {
-        if (!stop.signal.aborted) setDrawn({ route, names, map });
+        if (!stop.signal.aborted) setDrawn({ route, names, theme, map });
       });
     return () => stop.abort();
-  }, [route, names]);
-  const mapPending = !!route && (drawn?.route !== route || drawn.names !== names);
+  }, [route, names, theme]);
+  const mapPending = !!route && (drawn?.route !== route || drawn.names !== names || drawn.theme !== theme);
   const map = route && !mapPending && drawn ? drawn.map : null;
   const dialog = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!model || !fonts || !canvas.current) return;
-    if (paintReceipt(canvas.current, model, map)) canvas.current.style.aspectRatio = `${canvas.current.width} / ${canvas.current.height}`;
-  }, [model, map, fonts]);
+    if (paintReceipt(canvas.current, model, map, theme)) canvas.current.style.aspectRatio = `${canvas.current.width} / ${canvas.current.height}`;
+  }, [model, map, fonts, theme]);
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
@@ -69,7 +73,7 @@ export function ReceiptSheet({ model, says, file, error = null, refused = false,
 
   async function blob(): Promise<Blob> {
     if (!model) throw new Error("The receipt isn't ready yet.");
-    const b = await receiptBlob(model, map);
+    const b = await receiptBlob(model, map, theme);
     if (!b) throw new Error("Image export isn't available in this browser.");
     return b;
   }
@@ -90,9 +94,25 @@ export function ReceiptSheet({ model, says, file, error = null, refused = false,
   const choices = !refused && (
     <>
       {children}
+      <div role="group" aria-label="Paper" className="grid grid-cols-2 gap-2">
+        {(["light", "dark"] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            aria-pressed={theme === t}
+            onClick={() => {
+              setTheme(t);
+              rememberReceiptTheme(t);
+            }}
+            className={`min-h-11 rounded-lg border px-4 text-sm ${ring} ${theme === t ? "border-emerald-500 font-semibold text-neutral-50" : "border-neutral-700 text-neutral-300 hover:border-neutral-500"}`}
+          >
+            {t === "light" ? "Light" : "Dark"}
+          </button>
+        ))}
+      </div>
       {(waiting || mapPending) && <p role="status" className="text-xs text-neutral-400" data-testid="trip-card-waiting">Adding to the image…</p>}
       {route && !mapPending && !map && <p role="status" className="text-xs text-amber-300">The map couldn't be drawn, so the image shows the route as a line.</p>}
-      <p className="text-xs text-neutral-400" data-testid="trip-receipt-says">{says} Made on your device. Nothing is uploaded or posted, and no link is made.</p>
+      <p className="text-xs text-neutral-400" data-testid="trip-receipt-says">{says(!!map?.named)} Made on your device. Nothing is uploaded or posted, and no link is made.</p>
     </>
   );
   const ready = !!model && fonts && !busy && !waiting && !mapPending;
@@ -109,9 +129,9 @@ export function ReceiptSheet({ model, says, file, error = null, refused = false,
         className="max-h-[92vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-xl border border-neutral-800 bg-neutral-950 p-4 sm:rounded-xl"
       >
         <div className="flex items-start justify-between gap-3">
-          <h2 id="trip-receipt-title" className="text-[16px] font-semibold text-neutral-50">Share this trip</h2>
+          <h2 id="trip-receipt-title" className="text-[16px] font-semibold text-neutral-50">{heading}</h2>
           <button ref={closeRef} type="button" onClick={onClose} aria-label="Close" className={`-mr-2 -mt-2 min-h-11 min-w-11 rounded-md text-neutral-400 hover:text-neutral-100 ${ring}`}>
-            ✕
+            <Icon svg={closeIcon} />
           </button>
         </div>
         {choicesFirst && choices}

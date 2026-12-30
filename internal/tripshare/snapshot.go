@@ -141,7 +141,8 @@ type planWaypoint struct {
 	DepartureTimeUTC  string
 	Source            string
 	NotReached        bool
-	// DistanceFromOriginMeters is read by the receipt only, never by the snapshot.
+	// ChargeLonger names why a charge takes longer than ChargeDurationSec; read by the receipt only, as is DistanceFromOriginMeters.
+	ChargeLonger             string
 	DistanceFromOriginMeters float64
 }
 

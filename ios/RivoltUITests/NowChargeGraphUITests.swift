@@ -53,10 +53,11 @@ final class NowChargeGraphUITests: XCTestCase {
         XCTAssertTrue(graph.waitForExistence(timeout: 30), "the graph appears once the stored samples are read")
         XCTAssertTrue(graph.label.contains("percent"), "VoiceOver says the battery's start and now")
         XCTAssertTrue(element(app, "now-charge-graph-change").exists, "the header's change since plug-in")
-        XCTAssertTrue(element(app, "now-charge-graph-estimate").exists, "the dotted way on to the target is in the legend")
+        XCTAssertTrue(element(app, "now-charge-graph-estimate").exists, "the limit is named in the plot")
         // The card reads as one element to VoiceOver; its words hold the session rows, and no "Plugged in" row.
         let card = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Elapsed'")).firstMatch
         XCTAssertTrue(card.exists, "the session rows")
+        XCTAssertTrue(card.label.contains("Reaches 80"), "the finish time leads the card: \(card.label)")
         XCTAssertFalse(card.label.contains("Plugged in"), "plug-in time is the graph's label, not a row")
         XCTAssertTrue(card.label.contains("Cost so far"), "the cost so far row")
         XCTAssertFalse(card.label.contains("≈"), "no approximately sign: \(card.label)")

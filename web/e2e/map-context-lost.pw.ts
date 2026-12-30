@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { allTime, DEMO_PLAN, stubApi } from "./stub";
+import { quiet, stillPicture } from "./settle";
 
 // A browser drops a background page's WebGL context (phones do). Every map must come back by itself with what was on it: the picture after the
 // context returns is the one before it, also when the app theme changed in between. The demo's own made-up data. A road trip's map is the same
@@ -64,8 +65,9 @@ for (const [name, go] of MAPS) {
       await expect(map.locator("canvas").first()).toBeVisible();
       const shot = async (label: string) => {
         await page.mouse.move(0, 0); // a marker under the pointer is drawn hovered
-        await page.waitForTimeout(1500);
-        return map.screenshot({ path: process.env.SHOTS_DIR && `${process.env.SHOTS_DIR}/${name.replace(/\W+/g, "-")}-${flip ? "flip" : "same"}-${label}.png` });
+        const picture = await stillPicture(page, map);
+        if (process.env.SHOTS_DIR) await map.screenshot({ path: `${process.env.SHOTS_DIR}/${name.replace(/\W+/g, "-")}-${flip ? "flip" : "same"}-${label}.png` });
+        return picture;
       };
       let want = await shot("before");
       if (flip) {
@@ -80,9 +82,9 @@ for (const [name, go] of MAPS) {
         ext.loseContext();
       });
       await expect.poll(() => map.locator("canvas").first().evaluate((c: HTMLCanvasElement) => (c.getContext("webgl2") ?? c.getContext("webgl"))!.isContextLost())).toBe(true);
-      await page.waitForTimeout(500);
+      await quiet(page);
       if (flip) await page.emulateMedia({ colorScheme: "light" });
-      await page.waitForTimeout(500);
+      await quiet(page);
       await page.evaluate(() => (window as unknown as { lost: { restoreContext: () => void } }).lost.restoreContext());
       const got = await shot("after");
       expect(await differ(page, want, got)).toBeLessThan(0.002); // a missing pill or dot is a few thousandths

@@ -2,7 +2,7 @@
 // lands this is LAUNCH-BLOCKING to re-verify against the merged text). Prices are the plan's. The iPhone twin is ProCopy in
 // ios/Rivolt/Views/ProPaywall.swift.
 
-import { daysLeft, planDate, type GraceFrom, type PlanState } from "./plan";
+import { planDate, type GraceFrom, type PlanState, TRIAL_BANNER_DAYS, trialDays } from "./plan";
 
 export type Interval = "month" | "year";
 
@@ -30,7 +30,7 @@ export const PRO_ONLY = {
     "Re-plan from where the truck is, and plan-vs-actual after the trip",
     "Unlimited saved trips",
     "Every vehicle shown",
-    "iPhone: every widget and the charging Live Activity",
+    "iPhone: every widget",
     "Always free: the demo truck, the full export of what was recorded, and deletion",
   ],
 };
@@ -45,8 +45,8 @@ export const PRO = {
     "Re-plan from where the truck is, and plan-vs-actual after the trip",
     "Unlimited saved trips (free: 3)",
     "Every vehicle shown (free: 1)",
-    "iPhone: every widget except the small Now widget (the charging Live Activity is free)",
-    "Always free, on every plan: recording, every alert, imports, share cards, trip share links, the charging Live Activity, the small Now widget, the full export, deletion",
+    "iPhone: every widget except the small one",
+    "Always free, on every plan: recording, every alert, imports, share cards, trip share links, the small widget, the full export, deletion",
   ],
   // Nothing is pre-selected.
   options: {
@@ -185,20 +185,12 @@ function graceTitle(from: GraceFrom): string {
   return from === "founding" ? "Your free year has ended" : from === "grant" ? "Your Pro has ended" : from === "paid" ? "Your subscription has ended" : "Your trial has ended";
 }
 
-// Calendar days (UTC dates, as shown) from now to the trial's last day: 0 on the day it ends. The countdown is by date so the banner agrees with the date shown.
-function trialDays(state: Extract<PlanState, { kind: "trial" }>, now: Date): number | null {
-  if (!state.endsDay) return daysLeft(state.endsOn, now);
-  const end = Date.parse(`${state.endsDay}T00:00:00Z`);
-  const today = Date.parse(`${now.toISOString().slice(0, 10)}T00:00:00Z`);
-  return Number.isFinite(end) ? Math.max(0, Math.round((end - today) / 86_400_000)) : null;
-}
-
 // The Pro-only model's banners (docs/PRO_ONLY_MODEL.md section 5). null: no banner for this state.
 // Trial: only in the last 7 days. Grace and paused: always, not dismissible.
 export function trialBanner(state: PlanState, now: Date = new Date()): string | null {
   if (state.kind !== "trial" || state.endsOn === null) return null;
   const n = trialDays(state, now);
-  if (n === null || n > 7) return null;
+  if (n === null || n > TRIAL_BANNER_DAYS) return null;
   return `Your Pro trial ends ${n === 0 ? "today" : `in ${n === 1 ? "1 day" : `${n} days`}`}. Subscribe to keep recording your truck.`;
 }
 

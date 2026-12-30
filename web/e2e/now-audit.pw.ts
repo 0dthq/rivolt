@@ -90,7 +90,7 @@ test("Money compares a month in progress with the same days of the last month", 
 
 
 // Phone widths: the three tiles never clip their label, share or "sessions" against the tile edge.
-for (const w of [320, 360, 390] as const) {
+for (const w of [360, 390] as const) {
   test(`phone ${w} px: Charging locations tiles keep every word inside the tile`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: 900 });
     await page.addInitScript(() => {

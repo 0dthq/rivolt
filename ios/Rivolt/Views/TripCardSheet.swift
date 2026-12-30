@@ -32,7 +32,7 @@ struct TripCardSheet: View {
         let shown = TripCardLogic.shown(parts, has: has, extras: wanted ? extras : nil)
         let waiting = wanted && extras == nil && !failed
         ReceiptShareSheet(model: TripCardLogic.model(trip, vehicle: vehicleModel, metric: NowFormat.usesMetric, parts: shown, extras: extras, cost: cost, calendar: calendar),
-                          says: TripCardLogic.says(shown), fileName: TripCardLogic.fileName, previewTitle: "Road trip", waiting: waiting) {
+                          says: TripCardLogic.says(shown), fileName: TripCardLogic.fileName, previewTitle: "Trip", waiting: waiting) {
             ShareChoices(parts: parts, has: has, missing: waiting ? nil : ShareParts.missingSays(TripCardLogic.missing(parts, shown: shown), failed: failed)) { p in
                 parts = p
                 ShareMemory.keep(p, .trip, userID: userID)

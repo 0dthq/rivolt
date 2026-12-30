@@ -43,7 +43,26 @@ enum UITestLaunch {
         let defaults = UserDefaults(suiteName: "rivolt-uitest") ?? .standard
         defaults.removePersistentDomain(forName: "rivolt-uitest")
         defaults.set("https://uitest.invalid", forKey: "rivolt.server_url")
+        tapNotifications()
         return AppState(tokens: FixtureTokens(), defaults: defaults, session: URLSession(configuration: config))
+    }
+
+    /// A tapped notification, by the target the server stores (`/plan?trip=…`). RIVOLT_UITEST_TAP is there before the app draws anything, as
+    /// on a launch from the tap; RIVOLT_UITEST_TAP_FILE is a later tap, read once the test has made that file.
+    @MainActor
+    private static func tapNotifications() {
+        let env = ProcessInfo.processInfo.environment
+        if let target = env["RIVOLT_UITEST_TAP"] { NotificationManager.shared.pendingRoute = .parse(target) }
+        guard let path = env["RIVOLT_UITEST_TAP_FILE"] else { return }
+        Task { @MainActor in
+            while !Task.isCancelled {
+                if let target = try? String(contentsOfFile: path, encoding: .utf8) {
+                    NotificationManager.shared.pendingRoute = .parse(target)
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
     }
 }
 
@@ -100,9 +119,13 @@ final class FixtureURLProtocol: URLProtocol {
         return FileManager.default.fileExists(atPath: path)
     }
 
+    /// The time of the truck's newest reading in the charging, driving and parked answers: now, or RIVOLT_UITEST_AGE_S seconds ago.
+    private static var readAt: Date { Date().addingTimeInterval(-(ProcessInfo.processInfo.environment["RIVOLT_UITEST_AGE_S"].flatMap(Double.init) ?? 0)) }
+
     /// The answer's file for a path, or nil (a 404).
     static func file(method: String, path: String) -> String? {
         switch (method, path) {
+        case ("GET", "/api/insights/efficiency") where ProcessInfo.processInfo.arguments.contains("-uitest-whole-trip"): return "efficiency"
         // The iPhone elevation chart is a preview-only design (design_preview key ios_elevation): on only when the UI test asks.
         case ("GET", "/api/config") where ProcessInfo.processInfo.arguments.contains("-uitest-ios-elevation"):
             return ProcessInfo.processInfo.arguments.contains("-uitest-now-v2") ? "config_now_v2_elevation" : "config_ios_elevation"
@@ -162,6 +185,10 @@ final class FixtureURLProtocol: URLProtocol {
         // The Activity map's two lists (empty: the UI test counts how often they are read).
         case ("GET", "/api/drives"): return "drives_list"
         case ("GET", "/api/charges"): return "charges_list"
+        // The graphs and the charging places, so a picture run has something drawn.
+        case ("GET", "/api/chart-points"): return "chart_points"
+        case ("GET", "/api/sleep-activity"): return "sleep_activity"
+        case ("GET", "/api/charges/clusters"): return "charge_clusters"
         case ("POST", "/api/maps/valhalla/route"): return "valhalla_route"
         default:
             if method == "GET", path.hasPrefix("/api/vehicles/"), path.hasSuffix("/state") { return "state_full" }
@@ -188,6 +215,46 @@ final class FixtureURLProtocol: URLProtocol {
             if method == "GET", path.hasPrefix("/api/charges/"), !path.hasSuffix("/to-confirm"), !path.hasSuffix("/clusters") { return "charge_one" }
             return nil
         }
+    }
+
+    /// The graphs' days moved so that the last one is yesterday: the graphs show the last weeks only.
+    static func recent(_ data: Data, now: Date = .now) -> Data {
+        var text = String(decoding: data, as: UTF8.self)
+        let day = ISO8601DateFormatter()
+        day.formatOptions = [.withFullDate]
+        let found = text.matches(of: /[0-9]{4}-[0-9]{2}-[0-9]{2}/).compactMap { m in day.date(from: String(m.0)).map { (m.range, $0) } }
+        guard let last = found.map({ $0.1 }).max() else { return data }
+        let shift = (now.addingTimeInterval(-86_400).timeIntervalSince(last) / 86_400).rounded(.down) * 86_400
+        for (range, date) in found.reversed() { text.replaceSubrange(range, with: day.string(from: date.addingTimeInterval(shift))) }
+        return Data(text.utf8)
+    }
+
+    /// The two fixtures that carry the server's own unit, in kilometres: the range at today's temperature and the efficiency page.
+    static func metric(_ name: String, _ data: Data) -> Data {
+        guard name == "cold_range" || name == "efficiency", var json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return data }
+        let k = 1.609344
+        func scale(_ d: inout [String: Any], _ keys: [String], digits: Double) {
+            for key in keys { if let v = d[key] as? Double { d[key] = (v * k * pow(10, digits)).rounded() / pow(10, digits) } }
+        }
+        json["units"] = "metric"
+        json["distance_unit"] = "km"
+        json["efficiency_unit"] = "km/kWh"
+        scale(&json, ["range_low", "range_high"], digits: 0)
+        scale(&json, ["efficiency_low", "efficiency_high"], digits: 2)
+        scale(&json, ["min_bucket_distance"], digits: 0)
+        // The server's own metric words for its bands (internal/insights).
+        let labels = ["below_0c": "Below 0°C", "0_10c": "0–10°C", "10_20c": "10–20°C", "20_30c": "20–30°C", "30c_up": "30°C and above",
+                      "city": "City (under 56 km/h)", "mixed": "Mixed (56–89 km/h)", "highway": "Highway (89–113 km/h)", "fast_highway": "Fast highway (113 km/h and above)"]
+        func bucket(_ b: [String: Any]) -> [String: Any] {
+            var b = b
+            scale(&b, ["distance"], digits: 0)
+            scale(&b, ["efficiency"], digits: 2)
+            if let key = b["key"] as? String, let label = labels[key] { b["label"] = label }
+            return b
+        }
+        if let total = json["total"] as? [String: Any] { json["total"] = bucket(total) }
+        for key in ["by_temperature", "by_speed", "by_drive_mode"] { if let rows = json[key] as? [[String: Any]] { json[key] = rows.map(bucket) } }
+        return (try? JSONSerialization.data(withJSONObject: json)) ?? data
     }
 
     private func data(named name: String) -> Data? {
@@ -224,7 +291,7 @@ final class FixtureURLProtocol: URLProtocol {
         let kw: (Double) -> Double = { m in name == "dc" ? 190 * exp(-m / 22) + 40 : name == "slow" ? 4.8 : 11 }
         // RIVOLT_UITEST_CHARGE_NOW (RFC 3339, a little before the real time) places the charge's history against that instant, so the web stub can run at the
         // same one (STUB_NOW) and the two cards show the same clock times; the freshness stamps stay current.
-        let live = Date()
+        let live = Self.readAt
         let now = ProcessInfo.processInfo.environment["RIVOLT_UITEST_CHARGE_NOW"].flatMap { ISO8601DateFormatter().date(from: $0) } ?? live
         let iso = ISO8601DateFormatter()
         let started = now.addingTimeInterval(-elapsedMin * 60)
@@ -294,7 +361,7 @@ final class FixtureURLProtocol: URLProtocol {
             }
         }
         let soc: (Double) -> Double = { m in name == "stop" ? 64 - m * 0.15 : name == "fresh" ? 70 - m * 0.1 : 71 - m * 0.18 }
-        let live = Date()
+        let live = Self.readAt
         let now = ProcessInfo.processInfo.environment["RIVOLT_UITEST_CHARGE_NOW"].flatMap { ISO8601DateFormatter().date(from: $0) } ?? live
         let iso = ISO8601DateFormatter()
         let started = now.addingTimeInterval(-elapsedMin * 60)
@@ -370,7 +437,7 @@ final class FixtureURLProtocol: URLProtocol {
         // run at the same one (STUB_NOW) and the two cards show the same clock times.
         let plain = ISO8601DateFormatter()
         let now = ProcessInfo.processInfo.environment["RIVOLT_UITEST_PARKED_NOW"].flatMap { plain.date(from: $0) } ?? Date()
-        let live = Date()  // freshness stamps stay current; only the history is placed against the mark
+        let live = Self.readAt  // freshness stamps stay current; only the history is placed against the mark
         let shift = now.timeIntervalSince(pinned)
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -498,10 +565,14 @@ final class FixtureURLProtocol: URLProtocol {
         if let r = passkeysAndDevices(method, c) { return r }
         if let r = messageSettings(method, c) { return r }
         if method == "DELETE", c.first == "saved" { return (204, Data()) }
+        if method == "GET", c.last == "next-stop" { return (200, Data(#"{"on":false,"stops":1}"#.utf8)) }
+        if method == "PUT", c.last == "next-stop" { return (200, Data(#"{"on":true,"stops":1}"#.utf8)) }
         if ProcessInfo.processInfo.arguments.contains("-uitest-saved-stops"), let r = savedStopsAnswer(method, c) { return r }
         if ProcessInfo.processInfo.arguments.contains("-uitest-own-trips"), let r = ownTripsAnswer(method, url) { return r }
         // An account with a truck has its Rivian connected.
         if method == "GET", c == ["settings", "rivian"], ProcessInfo.processInfo.environment[UITestLaunch.noTruckVariable] == nil {
+            // Settings' first card: a connected Rivian account with months left on its sign-in.
+            if ProcessInfo.processInfo.arguments.contains("-uitest-settings-identity"), let connected = data(named: "settings_rivian_connected") { return (200, connected) }
             return (200, Data((Self.rivianDisconnected ? #"{"enabled":true,"authenticated":false}"#
                                                        : #"{"enabled":true,"authenticated":true,"email":"sample@example.com"}"#).utf8))
         }
@@ -688,6 +759,9 @@ final class FixtureURLProtocol: URLProtocol {
     override func startLoading() {
         guard let url = request.url else { return }
         let method = request.httpMethod ?? "GET"
+        // Once the test creates this file the graphs' reads never answer, so what is on screen is what the app kept.
+        if let hold = ProcessInfo.processInfo.environment["RIVOLT_UITEST_HOLD_GRAPHS_FILE"], FileManager.default.fileExists(atPath: hold),
+           url.path.contains("parked-series") || url.lastPathComponent == "samples" { return }
         var answer: Data?
         var failed: Int?
         var retryAfter: String?
@@ -735,6 +809,9 @@ final class FixtureURLProtocol: URLProtocol {
             answer = live
         } else if let name = Self.file(method: method, path: url.path) {
             answer = data(named: name)
+            if name == "chart_points" || name == "sleep_activity", let dated = answer { answer = Self.recent(dated) }
+            // Like the server, answer in the units asked for.
+            if url.query?.contains("units=metric") == true, let asked = answer { answer = Self.metric(name, asked) }
         }
         let status = failed ?? (answer == nil ? 404 : 200)
         // An optional trace (RIVOLT_UITEST_TRACE=<file>): every request and how it was answered, for whoever reads a failure.

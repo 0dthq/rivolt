@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Activity and Money: screenshots (dark) and axe.
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
@@ -28,7 +29,7 @@ for (const pg of PAGES) {
         await stubApi(page);
         await page.goto(pg.url);
         await expect(page.getByRole("heading", { name: pg.ready }).first()).toBeVisible();
-        await page.waitForTimeout(900);
+        await quiet(page);
         await page.screenshot({ path: path.join(SHOTS, `uinext-${pg.name}-${v.name}-${state}.png`) });
         const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
         const summary = res.violations.map((x) => `${x.id}: ${x.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);

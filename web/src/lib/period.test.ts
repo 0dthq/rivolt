@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { axisDayIndices, barsEndDay, canStep, earlyMonthFallback, filterByRange, LAST_30, loadPeriod, periodLabel, periodRange, pickerKind, rangeDays, sleepWindow, stepPeriod, toYmd } from "./period";
+import { axisDayIndices, barsEndDay, canStep, earlyMonthFallback, filterByRange, LAST_30, loadPeriod, periodLabel, periodPhrase, periodRange, pickerKind, rangeDays, sleepWindow, stepPeriod, toYmd, type Period } from "./period";
 
 // Wed 2026-10-14 12:00 local.
 const NOW = new Date(2026, 9, 14, 12, 0, 0);
@@ -201,3 +201,17 @@ describe("the rolling last 30 days (the Activity default)", () => {
   });
 });
 
+
+describe("periodPhrase", () => {
+  const now = new Date(2026, 11, 29, 12);
+  it.each([
+    [{ kind: "month", offset: 0 }, "in December 2026"],
+    [{ kind: "day", offset: 0 }, "today"],
+    [{ kind: "day", offset: -1 }, "on Dec 28"],
+    [{ kind: "week", offset: 0 }, "in the week of Dec 28–Jan 3"],
+    [{ kind: "last30", offset: 0 }, "in the last 30 days"],
+    [{ kind: "year", offset: -1 }, "in 2025"],
+    [{ kind: "all", offset: 0 }, "so far"],
+    [{ kind: "custom", offset: 0, from: "2026-10-03", to: "2026-10-17" }, "from Oct 3 to Oct 17, 2026"],
+  ] as [Period, string][])("%o reads %s", (p, text) => expect(periodPhrase(p, now)).toBe(text));
+});

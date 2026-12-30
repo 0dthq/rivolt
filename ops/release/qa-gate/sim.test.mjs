@@ -24,9 +24,9 @@ const TOKEN = { "CF-Access-Client-Id": "id", "CF-Access-Client-Secret": "secret"
 const ADMIN = "https://admin.example";
 
 // A fake Playwright route: what it was told to do with the request is recorded.
-function fakeRoute(url, { nav = false, status = 200, location } = {}) {
+function fakeRoute(url, { nav = false, status = 200, location, method = "GET" } = {}) {
   const seen = { continued: null, fetched: null, fulfilled: null };
-  const request = { url: () => url, headers: () => ({ accept: "*/*" }), isNavigationRequest: () => nav };
+  const request = { url: () => url, headers: () => ({ accept: "*/*" }), isNavigationRequest: () => nav, method: () => method };
   const route = {
     request: () => request,
     continue: async (o) => { seen.continued = o; },
@@ -91,6 +91,48 @@ test("an error from route.fetch is swallowed: its message carries the request he
   r.route.abort = async () => { r.seen.aborted = true; };
   await accessRoute(ADMIN, TOKEN)(r.route);
   assert.ok(r.seen.aborted);
+});
+
+test("a read that drops once is asked again; a write is sent once", async () => {
+  const flaky = (opts) => {
+    const r = fakeRoute(`${ADMIN}/login`, opts), answer = r.route.fetch; let n = 0;
+    r.route.fetch = async (o) => { if (!n++) throw new Error("socket hang up"); return answer(o); };
+    r.route.abort = async () => { r.seen.aborted = true; };
+    return { ...r, calls: () => n };
+  };
+  const get = flaky({ nav: true }); await accessRoute(ADMIN, TOKEN)(get.route);
+  assert.ok(get.seen.fulfilled && !get.seen.aborted);
+  const post = flaky({ method: "POST" }); await accessRoute(ADMIN, TOKEN)(post.route);
+  assert.ok(post.seen.aborted);
+  assert.equal(post.calls(), 1);
+});
+
+test("a drop that heals is printed, without the token; a timeout is not asked again", async (t) => {
+  const said = []; t.mock.method(console, "error", (m) => said.push(m));
+  const failing = (message) => {
+    const r = fakeRoute(`${ADMIN}/login`, { nav: true }), answer = r.route.fetch; let n = 0;
+    r.route.fetch = async (o) => { if (!n++) throw new Error(message); return answer(o); };
+    r.route.abort = async () => { r.seen.aborted = true; };
+    return { ...r, calls: () => n };
+  };
+  const drop = failing(`read ECONNRESET ${Object.values(TOKEN).join(" ")}`); await accessRoute(ADMIN, TOKEN)(drop.route);
+  assert.ok(drop.seen.fulfilled);
+  assert.equal(said.length, 1);
+  assert.match(said[0], /\/login dropped, asked again: read ECONNRESET \*\*\*/);
+  for (const v of Object.values(TOKEN)) assert.ok(!said[0].includes(v));
+  const slow = failing("Timeout 30000ms exceeded."); await accessRoute(ADMIN, TOKEN)(slow.route);
+  assert.ok(slow.seen.aborted);
+  assert.equal(slow.calls(), 1);
+});
+
+test("an abort says why, without the token", async (t) => {
+  const said = []; t.mock.method(console, "error", (m) => said.push(m));
+  const r = fakeRoute(`${ADMIN}/a`); r.route.fetch = async () => { throw new Error(`fetch failed ${Object.values(TOKEN).join(" ")}\nCall log: secret`); };
+  r.route.abort = async () => {};
+  await accessRoute(ADMIN, TOKEN)(r.route);
+  assert.match(said[0], /\/a aborted: fetch failed \*\*\*/);
+  for (const v of Object.values(TOKEN)) assert.ok(!said[0].includes(v));
+  assert.ok(!said[0].includes("Call log"));
 });
 
 test("a refusal with free_at prints when to book again", () => {

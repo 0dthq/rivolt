@@ -40,6 +40,8 @@ enum StoreError: Error, Equatable {
     case nothingToRestore
     /// The server did not accept the transaction. It is not finished, so it is offered again.
     case notConfirmed
+    /// StoreKit could not verify the purchase it returned, for the reason named. To the customer the same as `notConfirmed`.
+    case unverified(String)
 }
 
 enum StoreLogic {

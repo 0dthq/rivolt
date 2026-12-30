@@ -61,11 +61,11 @@ struct NowSummary: Equatable {
     /// none, so an old "Pet mode on" is never read as current.
     /// The software update, only while the truck says it is installing and the frame is live: it explains why the truck may stop answering.
     var liveInstall: OtaStep? {
-        presence == .live && freshness != .needsReconnect && freshness != .paused && update?.key == "installing" ? update : nil
+        isCurrent && update?.key == "installing" ? update : nil
     }
 
     var liveComfort: NowComfort? {
-        presence == .live && freshness != .needsReconnect && freshness != .paused ? comfort : nil
+        isCurrent ? comfort : nil
     }
 
     /// The few fields the card works from. The widget builds this directly from
@@ -238,4 +238,12 @@ struct NowSummary: Equatable {
         if let c = state.chargerState, !c.isEmpty, c != "charger_disconnected" { return .plugged }
         return .parked
     }
+}
+
+extension NowSummary {
+    /// The reading may be spoken of as now: the frame is live and the truck's account is connected and recording.
+    var isCurrent: Bool { presence == .live && freshness != .needsReconnect && freshness != .paused }
+
+    /// The moment the figures are from: now for a current reading, else when the truck was last read.
+    func asOf(_ clock: Date) -> Date { isCurrent ? clock : min(lastSeen ?? clock, clock) }
 }

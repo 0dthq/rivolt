@@ -42,6 +42,7 @@ import {
 import { displayTimeZone } from "../lib/format";
 import { buildElevPts, derivePower } from "../lib/power";
 import { smoothGaussianTime } from "../lib/smooth";
+import { Icon, closeIcon, fullScreenIcon } from "../icons";
 
 export type DriveTimelineProps = {
   drive: Drive;
@@ -306,7 +307,7 @@ export function DriveTimeline({
               className="inline-flex items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-900 px-2.5 py-0.5 text-[11px] font-medium text-neutral-300 hover:bg-neutral-800"
               title="Reset chart zoom (also re-fits the route map)"
             >
-              <span aria-hidden>⤢</span>
+              <Icon svg={fullScreenIcon} />
               Reset zoom
             </button>
           ) : (
@@ -372,7 +373,7 @@ function Panels(props: {
     if (!el) return;
     const measure = () => setWidth(Math.max(260, Math.round(el.getBoundingClientRect().width)));
     measure();
-    const ro = new ResizeObserver(measure);
+    const ro = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) measure(); }); // see ArcGauge
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -838,7 +839,7 @@ function Readout({
               className="ml-auto rounded-full border border-neutral-800 px-2 py-0.5 text-[11px] text-neutral-500 hover:text-neutral-300"
               aria-label="Clear cursor"
             >
-              ✕
+              <Icon svg={closeIcon} />
             </button>
           ) : null}
         </>

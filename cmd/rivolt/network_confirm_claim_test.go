@@ -72,3 +72,36 @@ func TestNetworkConfirmPushIsClaimedOncePerCharge(t *testing.T) {
 		t.Error("a failing claim: not sent")
 	}
 }
+
+// The charge-cost push goes out once per charge across copies, and not at all when the claim cannot be made.
+func TestChargeCostPushIsClaimedOncePerCharge(t *testing.T) {
+	ctx := context.Background()
+	claims := &memClaims{}
+	uid := uuid.New()
+	now := time.Now()
+	if !claimChargeCost(ctx, claims, uid, "live_rv-test-1_c_1", now) {
+		t.Fatal("the first copy may not send")
+	}
+	if claimChargeCost(ctx, claims, uid, "live_rv-test-1_c_1", now) {
+		t.Error("a second copy sent the same charge")
+	}
+	if !claimChargeCost(ctx, claims, uid, "live_rv-test-1_c_2", now) {
+		t.Error("another charge was blocked")
+	}
+	if claimChargeCost(ctx, nil, uid, "c", now) || claimChargeCost(ctx, &memClaims{err: errors.New("db down")}, uid, "c", now) {
+		t.Error("sent without a claim")
+	}
+}
+
+// A lookup that hangs is cut off at its own limit and leaves the send's context alive.
+func TestASlowMilesLookupLosesOnlyTheComparison(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	got := milesLookup(ctx, 10*time.Millisecond, func(lctx context.Context) (float64, bool) {
+		<-lctx.Done()
+		return 0, false
+	})
+	if got != 0 || ctx.Err() != nil {
+		t.Errorf("got %v, send context %v: want no comparison and a live context", got, ctx.Err())
+	}
+}

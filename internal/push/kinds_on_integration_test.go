@@ -52,4 +52,21 @@ func TestKindsOnCountsBrowsersAndSignedInIPhones(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(st, false, true, false)
+
+	// The low-tire alert is counted, so it can be stopped from a browser that does not have it.
+	if err := st.Upsert(ctx, Subscription{Endpoint: "https://fcm.googleapis.com/fcm/send/kinds-tire", P256dh: "p", Auth: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := st.SetTireLow(ctx, "https://fcm.googleapis.com/fcm/send/kinds-tire", true); !ok || err != nil {
+		t.Fatalf("turn tire low on: %v %v", ok, err)
+	}
+	if on, err := st.KindsOn(ctx); err != nil || !on["tire_low"] {
+		t.Fatalf("tire low turned on: %v %v", on, err)
+	}
+	if _, err := st.SwitchOffAll(ctx, "tire_low"); err != nil {
+		t.Fatal(err)
+	}
+	if on, err := st.KindsOn(ctx); err != nil || on["tire_low"] {
+		t.Fatalf("tire low after it is turned off: %v %v", on, err)
+	}
 }

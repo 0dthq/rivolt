@@ -13,9 +13,7 @@
     "typecheck": "tsc -b --noEmit",
     "icons": "node scripts/generate-pwa-icons.mjs",
     "e2e": "npm run build && playwright test",
-    "e2e:run": "playwright test",
-    "e2e:visual": "E2E_VISUAL=1 playwright test e2e/ui-next-visual.pw.ts --workers=1",
-    "e2e:visual:update": "E2E_VISUAL=1 playwright test e2e/ui-next-visual.pw.ts --workers=1 --update-snapshots"
+    "e2e:run": "playwright test"
   },
   "dependencies": {
     "@mapbox/vector-tile": "^3.0.0",
@@ -45,6 +43,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.6.0",
     "jsdom": "^31.0.0",
+    "playwright-ctrf-json-reporter": "0.4.0",
     "postcss": "^8.4.47",
     "postcss-preset-env": "^11.0.0",
     "react-markdown": "^10.1.0",

@@ -220,7 +220,7 @@ export function SocTrendChart({
     if (!el) return;
     const set = () => setW(Math.max(260, Math.round(el.clientWidth)));
     set();
-    const ro = new ResizeObserver(set);
+    const ro = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) set(); }); // see ArcGauge
     ro.observe(el);
     return () => ro.disconnect();
   }, []);

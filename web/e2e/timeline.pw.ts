@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi, VEHICLE_ID } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // Drive timeline: stacked Speed / Power / Battery panels with a synced
 // scrub readout. Uses a realistic fixture (stops, slowdowns, regen, one
@@ -145,7 +146,7 @@ test("a vertical swipe starting on the chart scrolls the page and leaves no curs
     await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y0 - i * 25 }] });
   }
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await page.waitForTimeout(400);
+  await quiet(page);
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(before);
   await expect(page.getByTestId("timeline-readout")).toContainText("Whole drive");
   await ctx.close();

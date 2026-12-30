@@ -33,17 +33,7 @@ struct ActivityFeedRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            ZStack(alignment: .top) {
-                Rectangle().fill(Theme.border).frame(width: 1)
-                Circle().fill(Theme.background).frame(width: 14, height: 14)
-                    .overlay(Circle().strokeBorder(nodeColor, lineWidth: 3))
-                    .shadow(color: nodeColor.opacity(0.5), radius: 4)
-                    .padding(.top, 20)
-            }
-            .frame(width: 14)
-            card.padding(.bottom, 12)
-        }
+        FeedRail(color: nodeColor) { card }
     }
 
     @ViewBuilder
@@ -51,6 +41,26 @@ struct ActivityFeedRow: View {
         switch item {
         case .drive(let d): DriveCardContent(drive: d, calendar: calendar)
         case .charge(let c): ChargeCardContent(charge: c, calendar: calendar)
+        }
+    }
+}
+
+/// A card of the feed on its timeline rail.
+struct FeedRail<Card: View>: View {
+    let color: Color
+    @ViewBuilder var card: Card
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            ZStack(alignment: .top) {
+                Rectangle().fill(Theme.border).frame(width: 1)
+                Circle().fill(Theme.background).frame(width: 14, height: 14)
+                    .overlay(Circle().strokeBorder(color, lineWidth: 3))
+                    .shadow(color: color.opacity(0.5), radius: 4)
+                    .padding(.top, 20)
+            }
+            .frame(width: 14)
+            card.padding(.bottom, 12)
         }
     }
 }

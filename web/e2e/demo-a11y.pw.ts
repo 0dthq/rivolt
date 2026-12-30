@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
 import { quiet } from "./settle";
 
@@ -55,6 +55,7 @@ for (const url of ["/demo", "/demo/trips/plan", "/demo/settings"]) {
     await page.setViewportSize({ width: 1280, height: 900 });
     await stubApi(page, { demo: true, signedIn: false });
     await page.goto(url);
+    await expect(page.getByRole("navigation").first()).toBeVisible(); // the app is there to be tabbed through
     await quiet(page);
     const problems: string[] = [];
     const seen: string[] = [];

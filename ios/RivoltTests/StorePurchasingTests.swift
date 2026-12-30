@@ -1,3 +1,4 @@
+import StoreKit
 import XCTest
 @testable import Rivolt
 
@@ -161,6 +162,14 @@ final class StorePurchasingTests: XCTestCase {
         let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: String])
         XCTAssertEqual(json["signedTransaction"], "x")
         XCTAssertNil(json["signed_transaction"])
+    }
+
+    func testAnUnverifiedPurchaseKeepsStoreKitsReasonAndReadsAsNotConfirmed() {
+        XCTAssertEqual(try StoreKit2Gateway.verified(VerificationResult<String>.verified("signed")), "signed")
+        XCTAssertThrowsError(try StoreKit2Gateway.verified(VerificationResult<String>.unverified("signed", .invalidSignature))) { error in
+            XCTAssertEqual(error as? StoreError, .unverified("invalidSignature"))
+            XCTAssertEqual(ProCopy.purchaseMessage(error), ProCopy.notConfirmed)
+        }
     }
 
     func testTheMessagesNeverClaimAChargeWasTaken() {

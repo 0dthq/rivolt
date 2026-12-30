@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_PLAN, DEMO_PRESETS, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // #2530: on a phone the origin, destination and stop pills are placed round what floats over the map (the Chargers chips, the totals card). When the chips
 // grow (their "no chargers here" note wraps) after the person has moved the map, the pills are placed again round the new box instead of staying under it.
@@ -105,7 +106,7 @@ test("phone 393, sheet at half: the destination label is not under the Chargers 
   await page.setViewportSize({ width: 393, height: 852 });
   await openSaved(page, true, SIX);
   await page.getByRole("button", { name: /Trip details/i }).first().click();
-  await page.waitForTimeout(1200);
+  await quiet(page);
   const map = page.locator("[data-plan-area='map'] .maplibregl-map").first();
   const chips = await map.evaluate((el) => {
     const r = el.parentElement!.querySelector<HTMLElement>("[data-map-chips]")!.getBoundingClientRect();

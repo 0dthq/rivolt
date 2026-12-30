@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
+import { decodePolyline } from "../lib/polyline";
+import { WAY_LIGHT } from "../map/ways";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { PlanCompare } from "../components/PlanVsActual";
 import { TripCardSheet } from "../components/TripCardSheet";
 import { TripNameForm } from "../components/TripNameForm";
@@ -16,7 +18,7 @@ import { displayTimeZone, durationSeconds } from "../lib/format";
 import { usePreferences, type DistanceUnit } from "../lib/preferences";
 import { proLimitOf, retryUnlessLimit } from "../lib/proLimit";
 import {
-  addedCharge, costView, deleteOwnTrip, DIRECTION_COLOR, editTripPath, fetchWholeTrip, hasMeteredEnergy, insightText, minutesText, plural, refName, tripDates, tripDayLabel, tripDistance, troubleTitle, unknownCosts, wholeTripPath,
+  addedCharge, costView, deleteOwnTrip, DIRECTION_COLOR, editTripPath, fetchWholeTrip, hasMeteredEnergy, insightText, minutesText, plural, refName, ROAD_TRIPS_PATH, tripDates, tripDayLabel, tripDistance, troubleTitle, unknownCosts, wayLabel, wholeTripPath,
   type ChargingTrouble, type CostView, type WholeTrip, type WholeTripDay,
 } from "../lib/wholeTrip";
 import { DrivesOverviewMap } from "../map/DrivesOverviewMap";
@@ -27,14 +29,15 @@ export default function WholeTripPage() {
   const { id = "" } = useParams();
   const { distanceUnit } = usePreferences();
   const q = useQuery({ queryKey: ["ledger", "trip", id], queryFn: () => fetchWholeTrip(id), staleTime: 60_000, retry: retryUnlessLimit(1) });
-  const back = <Link to={appPath("/activity")} className="text-sm text-neutral-400 hover:text-neutral-200">Back to Activity</Link>;
+  const fromList = (useLocation().state as { roadTrips?: boolean } | null)?.roadTrips;
+  const back = <Link to={appPath(fromList ? ROAD_TRIPS_PATH : "/activity")} className="text-sm text-neutral-400 hover:text-neutral-200">Back to Activity</Link>;
   if (q.isPending) return <Spinner />;
   if (q.isError) {
     const limit = proLimitOf(q.error);
     const missing = q.error instanceof ApiError && q.error.status === 404;
     return (
       <div className="space-y-4">
-        <PageHeader title="Road trip" actions={back} />
+        <PageHeader title="Trip" actions={back} />
         {limit ? <ProLimitNotice limit={limit} /> : <ErrorBox title={missing ? "This trip can't be found" : "Couldn't load this trip"} detail={missing ? "Its drives may have been merged, edited or deleted." : "Try again in a moment."} />}
       </div>
     );
@@ -65,7 +68,7 @@ function Loaded({ t, unit, back }: { t: WholeTrip; unit: DistanceUnit; back: Rea
       <PageHeader
         title={t.trip.name || dates}
         wrap
-        subtitle={t.trip.name ? undefined : `Road trip, ${length}`}
+        subtitle={t.trip.name ? undefined : `Trip, ${length}`}
         actions={inDemo() ? back : <span className="flex items-center gap-4"><button ref={rename} type="button" onClick={() => setNaming(true)} aria-expanded={naming} data-testid="trip-rename" className={ACTION}>Rename</button><button type="button" onClick={() => setSharing(true)} data-testid="trip-card-open" className={ACTION}>Share</button>{back}</span>}
       />
       {naming && <TripNameForm id={t.trip.trip_id} name={t.trip.name ?? ""} dates={dates} onDone={() => { setNaming(false); rename.current?.focus(); }} />}
@@ -89,6 +92,7 @@ function Loaded({ t, unit, back }: { t: WholeTrip; unit: DistanceUnit; back: Rea
 // What only own road trips add: changing the choice, removing the grouping, and saying what is missing from it (design key own_trips).
 function OwnTrip({ t }: { t: WholeTrip }) {
   const on = useDesignPreview("own_trips") && !inDemo();
+  const { state } = useLocation(); // where "Back to Activity" leads, also after the change
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [asking, setAsking] = useState(false);
@@ -96,7 +100,7 @@ function OwnTrip({ t }: { t: WholeTrip }) {
   const del = useMutation({
     mutationFn: () => deleteOwnTrip(t.trip.trip_id),
     onSuccess: () => {
-      navigate("/activity", { replace: true });
+      navigate(ROAD_TRIPS_PATH, { replace: true });
       void qc.invalidateQueries({ queryKey: ["ledger"], refetchType: "none" }); // read again where they are shown next, not here, where this trip is gone
     },
   });
@@ -112,13 +116,13 @@ function OwnTrip({ t }: { t: WholeTrip }) {
     <div className="space-y-3">
       {gone && <p role="status" className="text-sm text-amber-300" data-testid="trip-missing">{gone} of this trip {one ? "is" : "are"} no longer in your history, so the figures leave {one ? "it" : "them"} out.</p>}
       <div className="-ml-2 flex flex-wrap items-center gap-2">
-        <Link to={editTripPath(t.trip.trip_id)} data-testid="trip-edit" className={`${ACTION} inline-flex items-center`}>Edit activities</Link>
+        <Link to={editTripPath(t.trip.trip_id)} state={state} data-testid="trip-edit" className={`${ACTION} inline-flex items-center`}>Edit activities</Link>
         {t.own && <button ref={ask} type="button" aria-expanded={asking} onClick={() => setAsking(true)} data-testid="trip-delete" className={ACTION}>Delete trip</button>}
       </div>
       {asking && (
-        <div role="alertdialog" aria-label="Delete this road trip?" aria-describedby="trip-delete-what" onKeyDown={(e) => { if (e.key === "Escape" && !del.isPending) keep(); }} className="rounded-md border border-rose-500/40 bg-rose-500/10 p-3 text-sm">
-          <p className="font-medium text-neutral-100">Delete this road trip?</p>
-          <p id="trip-delete-what" className="mt-1 text-neutral-300">Only the grouping and its name go. Your drives and charges stay. If Rivolt finds a road trip in them by itself, that one is listed again.</p>
+        <div role="alertdialog" aria-label="Delete this trip?" aria-describedby="trip-delete-what" onKeyDown={(e) => { if (e.key === "Escape" && !del.isPending) keep(); }} className="rounded-md border border-rose-500/40 bg-rose-500/10 p-3 text-sm">
+          <p className="font-medium text-neutral-100">Delete this trip?</p>
+          <p id="trip-delete-what" className="mt-1 text-neutral-300">Only the grouping and its name go. Your drives and charges stay. If Rivolt finds a trip in them by itself, that one is listed again.</p>
           {del.isError && <p role="alert" className="mt-2 text-red-400">The trip wasn't deleted. Try again in a moment.</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" disabled={del.isPending} onClick={() => del.mutate()} data-testid="trip-delete-yes" className="min-h-11 rounded-md bg-rose-700 px-3 text-sm font-medium text-white hover:bg-rose-600 disabled:opacity-50">{del.isPending ? "Deleting" : "Delete trip"}</button>
@@ -132,20 +136,37 @@ function OwnTrip({ t }: { t: WholeTrip }) {
 
 const foreignCharges = (t: WholeTrip) => new Set(t.insights.filter((i) => i.code === "other_currency").flatMap((i) => i.charge_ids ?? []));
 
+function localLeaves(lines: { ID: string; RoutePolyline?: string }[], directions: WholeTrip["directions"]): boolean {
+  const points = (local: boolean) => lines.filter((d) => ((directions[d.ID] ?? "local") === "local") === local).flatMap((d) => decodePolyline(d.RoutePolyline ?? ""));
+  const way = points(false), local = points(true);
+  const span = (i: number) => {
+    let low = Infinity, high = -Infinity;
+    for (const p of [...way, ...local]) [low, high] = [Math.min(low, p[i]), Math.max(high, p[i])];
+    return high - low;
+  };
+  const near = 0.02 * Math.hypot(span(0), span(1));
+  return local.some((q) => !way.some((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) < near));
+}
+
 function TripMap({ t, loading, drives, charges }: { t: WholeTrip; loading: boolean; drives: Map<string, Drive>; charges: Map<string, Charge> }) {
   const navigate = useNavigate();
   const routesQ = useQuery(drivesRoutesQuery());
   const rows = t.trip.drive_ids.flatMap((id) => drives.get(id) ?? []);
-  const lines = attachRoutes(rows, routesQ.data).map((d) => ({ ...d, color: DIRECTION_COLOR[t.directions[d.ID] ?? "local"] }));
+  const twoWay = Object.values(t.directions).includes("out") && Object.values(t.directions).includes("back");
+  const lines = attachRoutes(rows, routesQ.data).map((d) => ({ ...d, color: DIRECTION_COLOR[t.directions[d.ID] ?? "local"], way: (twoWay && t.directions[d.ID] !== "local" ? t.directions[d.ID] : "") as "out" | "back" | "" }));
   const stops = t.trip.charge_ids.flatMap((id) => {
     const c = charges.get(id);
     return c ? [{ id, lat: c.Lat, lon: c.Lon, tip: `${chargeName(c)}, ${hasMeteredEnergy(c) ? energyKWhText(c, 0) : addedCharge(c) ? "no energy recorded" : "nothing added"}` }] : [];
   });
   const seen = new Set(Object.values(t.directions));
+  // A stretch driven while there is named only when it leaves the two ways by enough to be seen: over 2% of the trip's span.
+  const routed = attachRoutes(rows, routesQ.data).map((d) => d.RoutePolyline ?? "").join(" ");
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `routed` is what the lines are made of
+  const localShows = useMemo(() => localLeaves(lines, t.directions), [routed, t.directions]);
   const legend = [
-    ...(seen.has("out") ? [{ color: DIRECTION_COLOR.out, label: "Way there" }] : []),
-    ...(seen.has("back") ? [{ color: DIRECTION_COLOR.back, label: "Way back" }] : []),
-    ...(seen.has("local") ? [{ color: DIRECTION_COLOR.local, label: "While there" }] : []),
+    ...(seen.has("out") ? [{ color: DIRECTION_COLOR.out, light: twoWay ? WAY_LIGHT.out : undefined, label: twoWay ? wayLabel(t, "out") : "Way there" }] : []),
+    ...(seen.has("back") ? [{ color: DIRECTION_COLOR.back, light: twoWay ? WAY_LIGHT.back : undefined, label: twoWay ? wayLabel(t, "back") : "Way back" }] : []),
+    ...(seen.has("local") && (!twoWay || localShows) ? [{ color: DIRECTION_COLOR.local, label: "While there" }] : []),
     { color: "#f59e0b", label: "Charging" },
   ];
   // Drawn once, with the routes: the map is rebuilt when its set of drives changes, not when a route arrives later.

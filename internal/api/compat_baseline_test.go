@@ -74,27 +74,23 @@ func requestFixtureTargets() map[string]any {
 		"receipts_put.json": &struct {
 			OptIn bool `json:"opt_in"`
 		}{},
-		"trip_name.json":                &tripNameRequest{},
-		"stepup_begin.json":             &stepUpRequest{},
-		"passkey_begin.json":            &passkeyBeginRequest{},
-		"passkey_finish.json":           &passkeyFinishRequest{},
-		"stepup_begin_rivian.json":      &stepUpRequest{},
-		"rivian_login.json":             &rivianLoginReq{},
-		"rivian_code.json":              &rivianMFAReq{},
-		"charging_rates_patch.json":     &chargingRatePatch{},
-		"corridor_layers_plain.json":    &corridorLayersRequest{},
-		"corridor_layers_settings.json": &corridorLayersRequest{},
-		"lease_put.json":                &vehiclelease.Terms{},
-		"offpeak_put.json":              &offpeak.Schedule{},
-		"planner_prefs_full.json":       &settings.PlannerPrefs{},
-		"planner_prefs_old.json":        &settings.PlannerPrefs{}, // an older client: only drive_mode and has_adapter; the rest must stay accepted as absent
-		"saved_trip_body.json":          &savedTripBody{},
-		"saved_trip_body_advice.json":   &savedTripBody{},
-		"trip_receipt.json": &struct {
-			Sketch bool `json:"sketch"`
-			Metric bool `json:"metric"`
-			Exact  bool `json:"exact"`
-		}{},
+		"trip_name.json":                      &tripNameRequest{},
+		"stepup_begin.json":                   &stepUpRequest{},
+		"passkey_begin.json":                  &passkeyBeginRequest{},
+		"passkey_finish.json":                 &passkeyFinishRequest{},
+		"stepup_begin_rivian.json":            &stepUpRequest{},
+		"rivian_login.json":                   &rivianLoginReq{},
+		"rivian_code.json":                    &rivianMFAReq{},
+		"charging_rates_patch.json":           &chargingRatePatch{},
+		"corridor_layers_plain.json":          &corridorLayersRequest{},
+		"corridor_layers_settings.json":       &corridorLayersRequest{},
+		"lease_put.json":                      &vehiclelease.Terms{},
+		"offpeak_put.json":                    &offpeak.Schedule{},
+		"planner_prefs_full.json":             &settings.PlannerPrefs{},
+		"planner_prefs_old.json":              &settings.PlannerPrefs{}, // an older client: only drive_mode and has_adapter; the rest must stay accepted as absent
+		"saved_trip_body.json":                &savedTripBody{},
+		"saved_trip_body_advice.json":         &savedTripBody{},
+		"trip_receipt.json":                   &tripReceiptRequest{},
 		"statement_email_put.json":            &statementSettingsPut{},
 		"trip_multiday_request.json":          &tripPlanMultidayRequest{},
 		"trip_plan_request.json":              &tripPlanRequest{},

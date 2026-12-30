@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The activity maps (drives and charges overview) and the charge page's map, like the drive map (map-privacy.pw.ts): MapLibre on the app's
 // own tiles, no request leaves the origin, no CSP rule trips under the server's real policy, and without WebGL the page says so and its lists
@@ -41,7 +42,7 @@ test("iphone: the activity maps make no third-party request and trip no CSP rule
   // The charges layer too.
   await page.getByRole("group", { name: "Map layer" }).getByRole("button", { name: /Charges/ }).click();
   await expect(page.locator("[data-activity-view='map'] section[aria-label='Charges'] .maplibregl-canvas")).toBeVisible();
-  await page.waitForTimeout(1000);
+  await quiet(page, { stillFor: 1000 });
   expect(foreign).toEqual([]);
   expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);
 });

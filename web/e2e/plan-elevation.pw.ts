@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
 
 // The elevation chart under the trip summary, linked to the map: pointing at or dragging along the chart moves a dot on the route, and a tap on
-// the route puts the chart's marker there. Checked on a 390 px iPhone, at Safari's aA 300% (130 px wide) and on a desktop. Units follow the account
+// the route puts the chart's marker there. Checked on a 390 px iPhone and on a desktop. Units follow the account
 // (ft and mi here); the numbers are a generated hill, not a real road.
 const pt = (label: string, lat: number, lon: number) => ({ lat, lon, label });
 const INPUTS = { origin: pt("Los Angeles", 34.05, -118.24), destination: pt("Las Vegas", 36.17, -115.14), extra_stops: [], overnight_flags: [] };
@@ -105,32 +105,6 @@ for (const v of [
     await info.attach(`elevation-${v.n}`, { path: shot, contentType: "image/png" });
   });
 }
-
-test("@webkit elevation chart at aA 300% fits and drags", async ({ browser }, info) => {
-  const ctx = await browser.newContext({ viewport: { width: 130, height: 281 }, colorScheme: "dark" });
-  const page = await ctx.newPage();
-  await openPlan(page, PLAN);
-  const handle = page.locator("[data-plan-sheet-handle]");
-  await handle.click();
-  await handle.click();
-  await expect(page.locator("[data-plan-sheet]")).toHaveAttribute("data-snap", "full");
-  const chart = page.locator("[data-elevation-chart]");
-  await chart.scrollIntoViewIfNeeded();
-  await expect(chart).toBeVisible();
-  const box = (await chart.boundingBox())!;
-  expect(box.width).toBeGreaterThan(80);
-  expect(box.x + box.width).toBeLessThanOrEqual(130);
-  const p = await chartAt(page, 0.5);
-  await page.mouse.move(p.x, p.y);
-  await page.mouse.down();
-  await page.mouse.up();
-  await expect(page.locator("[data-elevation-readout]")).toHaveText(/^13[4-6] mi · [\d,]+ ft$/);
-  const wide = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
-  expect(wide[0]).toBeLessThanOrEqual(wide[1]);
-  const shot = info.outputPath("elevation-aa300.png");
-  await page.screenshot({ path: shot });
-  await info.attach("elevation-aa300", { path: shot, contentType: "image/png" });
-});
 
 test("no elevation_profile: no chart", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });

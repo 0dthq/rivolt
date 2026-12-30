@@ -12,7 +12,8 @@ enum NowChip {
             switch s.kind {
             case .asleep:
                 if let since = s.since { return "Asleep · since \(time(since))" }
-            case .charging:
+            // An old reading has no power, finish time or speed to say: the chip says how old it is.
+            case .charging where s.isCurrent:
                 var parts = ["Charging"]
                 if let kw = s.chargePowerKw, kw > 0 { parts.append("\(NumberText.fixed(kw, kw < 10 ? 1 : 0)) kW") }
                 if let eta = s.chargeEta {
@@ -20,16 +21,24 @@ enum NowChip {
                     parts.append("\(done ? "done" : "full") by \(time(clock.addingTimeInterval(Double(eta.minutes) * 60)))")
                 }
                 return parts.joined(separator: " · ")
-            case .driving:
+            case .driving where s.isCurrent:
                 if let kph = s.speedKph { return "Driving · \(NowFormat.speed(mph: kph / 1.609344))" }
                 return "Driving"
             case .parked, .plugged:
                 if !stale, let since = s.since { return "\(s.kind == .plugged ? "Plugged in" : "Parked") · since \(time(since))" }
-            case .unknown: break
+            case .charging, .driving, .unknown: break
             }
         }
         // A stale or offline truck keeps the pill's own "Last seen ..."; the pill's "Live" becomes the state's name.
-        if pill.text == "Live" { return s.kind == .plugged ? "Plugged in" : s.kind == .asleep ? "Asleep" : "Parked" }
+        if pill.text == "Live" {
+            switch s.kind {
+            case .plugged: return "Plugged in"
+            case .asleep: return "Asleep"
+            case .charging: return "Charging"
+            case .driving: return "Driving"
+            case .parked, .unknown: return "Parked"
+            }
+        }
         return pill.text
     }
 }

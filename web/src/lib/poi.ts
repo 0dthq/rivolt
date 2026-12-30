@@ -22,6 +22,7 @@
 // bundle as direct dependencies, so reading the
 // raw tile bytes costs nothing extra at runtime.
 
+import { archiveNetworkName } from "./archiveNetwork";
 import { inDemo } from "./demo";
 import { PbfReader } from "pbf";
 import { VectorTile } from "@mapbox/vector-tile";
@@ -267,7 +268,7 @@ type LookupConfig = {
   ) => POI;
 };
 
-const chargersLookup: LookupConfig = {
+export const chargersLookup: LookupConfig = {
   z: 14,
   layer: "chargers",
   toPOI: (p, base) => ({
@@ -275,7 +276,7 @@ const chargersLookup: LookupConfig = {
     source: "chargers",
     name: strProp(p, "name") ?? base.name,
     operator: strProp(p, "operator"),
-    network: strProp(p, "network"),
+    network: archiveNetworkName(strProp(p, "network")) || undefined,
     brand: strProp(p, "brand"),
     capacity: intProp(p, "capacity"),
     socketTypes: extractSocketTypes(p),

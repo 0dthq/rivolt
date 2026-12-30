@@ -1,4 +1,4 @@
-// Package tirelow sends the tire-low alert: an opt-in push when the truck itself reports a tire low (DA's ruling,
+// Package tirelow sends the tire-low alert: a push when the truck itself reports a tire low (DA's ruling,
 // Sprint 8 item 3). It repeats what the truck says and nothing more.
 //
 //   - Only Rivian's own per-wheel status counts (rivian.TireStatusLow). Never our own pressure floor: a cold night trips
@@ -17,8 +17,9 @@
 //   - The text is fixed (internal/push.TireLowPayload): the model and the wheel positions. No pressure, no place.
 //
 // The marker (tire_low_alerts) records only that an alert went out for these wheels, so a restart or a second pod never
-// repeats it. The job reads the monitor's latest state and calls nothing on Rivian. That is the merged state: a status
-// the truck has not changed since an earlier frame still stands, which is the word the Truck card shows too. It can miss
+// repeats it. The job reads the monitor's latest state and calls nothing on Rivian. That is the merged state, stamped fresh
+// at every start and reconnect, so a low counts only while Rivian's own time for that word is within EndAfter; an older
+// one, or one with no time, is not acted on (the Truck card may still show it). It can miss
 // one case: if the vehicleState stream drops while Parallax keeps the state's time fresh, an old status can stand; the
 // marker and the cooldown limit any repeat, which is acceptable for v1. A pod that does not run the vehicle's monitor does nothing.
 package tirelow
@@ -28,6 +29,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -40,6 +42,9 @@ import (
 const (
 	// SustainedFor is how long a wheel must have been low (the owner's N). One constant.
 	SustainedFor = 30 * time.Minute
+	// TogetherWithin: a wheel this close to its SustainedFor joins an alert that is going out, so two tires that drop a
+	// minute apart make one notice, not two.
+	TogetherWithin = 5 * time.Minute
 	// EndAfter is how much fresh "not low" time, accumulated, ends a wheel's episode.
 	EndAfter = 12 * time.Hour
 	// Cooldown: no repeat alert for the same wheels within this long.
@@ -131,6 +136,7 @@ type Job struct {
 	// wheels: each vehicle's wheel clocks. In memory: a restart starts the count again (a late alert, never a duplicate
 	// one: the marker stops that).
 	wheels    map[uuid.UUID]map[string]*wheel
+	undated   map[uuid.UUID]bool // trucks already logged for a low with no time
 	lastPrune time.Time
 }
 
@@ -202,6 +208,19 @@ func (j *Job) check(ctx context.Context, v Vehicle, now time.Time) {
 	}
 	words := map[string]string{"fl": st.TirePressureStatusFL, "fr": st.TirePressureStatusFR, "rl": st.TirePressureStatusRL, "rr": st.TirePressureStatusRR}
 	for pos, s := range Statuses(st) {
+		// A "low" Rivian itself reported long ago, or gave no time for, says nothing: the state around it is stamped fresh at every
+		// start and reconnect, so a sleeping truck's old word would otherwise alert half an hour after the alert is switched on.
+		if said := st.TireStatusAt[slices.Index(Positions, pos)]; s == Low && (said.IsZero() || now.Sub(said) > EndAfter) {
+			// Said once per truck: if Rivian sends no times, the alert can never fire, and this is how that shows.
+			if said.IsZero() && j.Logger != nil && !j.undated[v.VehicleID] {
+				if j.undated == nil {
+					j.undated = map[uuid.UUID]bool{}
+				}
+				j.undated[v.VehicleID] = true
+				j.Logger.Warn("tire-low: low without a time, ignored", "user", shortID(v.UserID), "wheel", pos)
+			}
+			continue
+		}
 		w := ws[pos]
 		if w == nil {
 			w = &wheel{}
@@ -217,6 +236,10 @@ func (j *Job) check(ctx context.Context, v Vehicle, now time.Time) {
 			}
 			w.notLowFor = 0
 		case NotLow:
+			// In the dry run, say how long a wheel that would have alerted stayed low, to tell a real warning from a blip.
+			if !j.Live && w.alerted && !w.lowSince.IsZero() && j.Logger != nil {
+				j.Logger.Warn("tire-low: no longer low (dry run)", "user", shortID(v.UserID), "wheel", pos, "low_minutes", int(now.Sub(w.lowSince).Minutes()))
+			}
 			w.lowSince = time.Time{} // a fresh "not low" restarts the low clock
 			if !w.lastObs.IsZero() && gap > 0 && gap <= 2*CheckEvery {
 				w.notLowFor += gap // only back-to-back fresh ticks count; a gap with no frames never does
@@ -247,6 +270,18 @@ func (j *Job) check(ctx context.Context, v Vehicle, now time.Time) {
 	}
 	if !fresh {
 		return // everything sustained was already alerted (or covered by a recent alert) in this episode
+	}
+	for _, pos := range Positions {
+		w := ws[pos]
+		if w == nil || w.lowSince.IsZero() || !w.lastObs.Equal(now) {
+			continue
+		}
+		if d := now.Sub(w.lowSince); d >= SustainedFor-TogetherWithin && d < SustainedFor {
+			sustained = append(sustained, pos)
+			if w.lowSince.After(newest) {
+				newest = w.lowSince
+			}
+		}
 	}
 	sort.Strings(sustained)
 	for _, pos := range sustained {

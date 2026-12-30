@@ -5,7 +5,7 @@ import { resolvedTimeZone } from "./preferences";
 
 // Timestamp rendering zone. Defaults to the browser's local zone via
 // `resolvedTimeZone("auto") === undefined`; users can pick an explicit
-// IANA identifier in Settings → Display → Time zone. Reading the
+// IANA identifier in Settings → Vehicle → Units → Time zone. Reading the
 // current preference at call time (not module init) is important so
 // updates take effect without a reload.
 function currentTZ(): string | undefined {

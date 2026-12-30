@@ -42,7 +42,9 @@ export function parkedText(s: ParkedSeries, unit: "mi" | "km"): ParkedText {
     if (f.wake_ups > 0) {
       // A cost that rounds to 0.0% says nothing: the count stands alone.
       const cost = f.wake_cost_pct != null && f.wake_cost_pct >= 0.05 ? `${f.wake_cost_pct.toFixed(1)}% each` : "";
-      figures.push({ id: "wakes", value: `${f.wake_ups} ${f.wake_ups === 1 ? "wake-up" : "wake-ups"}`, note: cost, tileNote: cost, label: "wake-ups", rowLabel: "Wake-ups", rowValue: String(f.wake_ups) });
+      // With a cost under it the count names itself; without one the name goes under the count, so it is not said twice.
+      const word = f.wake_ups === 1 ? "wake-up" : "wake-ups";
+      figures.push({ id: "wakes", value: cost ? `${f.wake_ups} ${word}` : String(f.wake_ups), note: cost, tileNote: cost, label: word, rowLabel: "Wake-ups", rowValue: String(f.wake_ups) });
     }
     if (f.idle_pct_per_day != null) {
       const mi = f.idle_mi_per_day;

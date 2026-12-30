@@ -3,8 +3,10 @@ import XCTest
 /// With design_preview now_drive_graph (and ios_now_v2, ios_now_tidy, now_slot, live_destination): a drive in progress, answered from generated fixtures
 /// (`-uitest-driving`, Rivolt/App/UITestFixtures.swift), shows the speed and battery graph, the destination line and the figures, as the web's card does.
 final class NowDriveGraphUITests: XCTestCase {
-    private func launch(_ driveCase: String = "middle", dest: Bool = true, dark: Bool = false, metric: Bool = false) -> XCUIApplication {
+    private func launch(_ driveCase: String = "middle", dest: Bool = true, dark: Bool = false, metric: Bool = false, hold: String? = nil, age: Int = 0) -> XCUIApplication {
         let app = XCUIApplication()
+        app.launchEnvironment["RIVOLT_UITEST_AGE_S"] = String(age)
+        app.launchEnvironment["RIVOLT_UITEST_HOLD_GRAPHS_FILE"] = hold
         app.launchEnvironment["RIVOLT_UITEST_DRIVE_CASE"] = driveCase
         if !dest { app.launchEnvironment["RIVOLT_UITEST_DRIVE_DEST"] = "none" }
         app.launchArguments += ["-rivolt.appearance", dark ? "dark" : "light"]
@@ -34,17 +36,54 @@ final class NowDriveGraphUITests: XCTestCase {
 
     private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
 
+    /// The chip is an element that holds its text.
+    private func chipText(_ app: XCUIApplication) -> String { element(app, "now-chip").staticTexts.firstMatch.label }
+
+    /// The card is one VoiceOver element: what it leads with is found in what it says.
+    private func card(_ app: XCUIApplication, says words: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'Charge level'", words)).firstMatch
+    }
+
     func testTheDrivingCardShowsTheGraphAndTheDestination() {
         let app = launch()
         let graph = element(app, "now-drive-graph")
         XCTAssertTrue(graph.waitForExistence(timeout: 30), "the graph appears once the stored samples are read")
         XCTAssertTrue(graph.label.contains("mph"), "VoiceOver says the speed: \(graph.label)")
         XCTAssertTrue(element(app, "now-drive-change").exists, "the header's change since the start")
-        XCTAssertTrue(element(app, "now-drive-dest").waitForExistence(timeout: 10), "the destination line")
+        XCTAssertTrue(card(app, says: "Arrive ").waitForExistence(timeout: 10), "the arrival leads the card")
         XCTAssertTrue(graph.label.contains("12 mi to Test Depot"), "the line is spoken with the graph: \(graph.label)")
         XCTAssertTrue(element(app, "now-drive-top").exists, "the top speed label")
         XCTAssertFalse(element(app, "live-destination").exists, "the destination block would say it twice")
         shot(app, "now-drive-graph-top")
+    }
+
+    /// An old reading: the screen still hands the card the truck's arrival.
+    func testAnOldReadingKeepsTheArrival() {
+        let app = launch(age: 75)
+        XCTAssertTrue(card(app, says: "Arrive ").waitForExistence(timeout: 30))
+        XCTAssertTrue(chipText(app).hasPrefix("Last seen "), chipText(app))
+    }
+
+    /// Offline for longer than the reading's own limit: the drive's figures stay on the card.
+    func testAnOfflineTruckKeepsTheDrivesFigures() {
+        let app = launch(age: 700)
+        XCTAssertTrue(card(app, says: "Distance").waitForExistence(timeout: 30))
+        XCTAssertEqual(chipText(app), "Offline")
+    }
+
+    /// Leaving the app and coming back keeps the drive's graph while the new read is out.
+    func testTheGraphStaysWhenTheAppLeavesTheFront() {
+        let hold = NSTemporaryDirectory() + UUID().uuidString
+        let app = launch(hold: hold)
+        XCTAssertTrue(element(app, "now-drive-top").waitForExistence(timeout: 30), "the line is drawn")
+        XCTAssertTrue(FileManager.default.createFile(atPath: hold, contents: Data()))
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        XCTAssertTrue(app.buttons["now-live-link"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "now-drive-top").exists, "the line is still there")
+        XCTAssertFalse(element(app, "live-destination").exists, "and not the older block")
     }
 
     /// The route map is Live's: the Now card keeps the graph and the figures and does not repeat the frame; Live has the map, and Back is a real button named "Back".
@@ -75,7 +114,9 @@ final class NowDriveGraphUITests: XCTestCase {
     func testNoTripNoDestinationLine() {
         let app = launch(dest: false)
         XCTAssertTrue(element(app, "now-drive-graph").waitForExistence(timeout: 30))
-        XCTAssertFalse(element(app, "now-drive-dest").exists)
+        XCTAssertTrue(card(app, says: "No destination set in the truck").waitForExistence(timeout: 10), "the range leads and says why")
+        XCTAssertFalse(card(app, says: "Arrive ").exists, "no arrival without a trip")
+        XCTAssertFalse(element(app, "now-drive-graph").label.contains("arrive"), "no destination is spoken")
     }
 
     /// The parity shots: the same states as the web's e2e matrix (web/e2e/now-drive-graph.pw.ts), filed by hand under _shared/drive-graph/ios.

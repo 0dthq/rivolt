@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Phone, single-day plan: the trip-summary sheet is fixed at the bottom, so the page needs room under its content or the
 // last card (here "Where to sleep", with the reservation warning and the Recreation.gov credit) sits under the sheet.
@@ -35,7 +36,7 @@ for (const scheme of ["dark", "light"] as const) {
     await expect(card).toBeVisible();
     await expect(card.locator("[data-stay-warning]")).toBeVisible();
     // The planner scrolls the map into view by itself once a plan arrives; let that finish before scrolling down.
-    await page.waitForTimeout(1500);
+    await quiet(page);
     // At the peek, raised to half (a tap on the handle) and full (End): the page grows with the sheet.
     for (const snap of ["peek", "half", "full"] as const) {
       if (snap === "half") {
@@ -47,7 +48,7 @@ for (const scheme of ["dark", "light"] as const) {
         await expect(page.locator("[data-plan-sheet]")).toHaveAttribute("data-snap", "full");
       }
       await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
-      await page.waitForTimeout(500);
+      await quiet(page);
       const res = await page.evaluate(() => {
         const sheet = document.querySelector("[data-plan-sheet]")!.getBoundingClientRect();
         const credit = document.querySelector("[data-overnight-suggestions] [data-ridb-credit]")!.getBoundingClientRect();

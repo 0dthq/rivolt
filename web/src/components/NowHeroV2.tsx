@@ -12,6 +12,7 @@ import { useChargePending } from "./NowChargeGraph";
 import { chargeAnswer, driveAnswer, parkedAnswer, rangeAtLimit, type NowAnswer } from "../lib/nowAnswer";
 import { destinationLeft, type LiveDestination } from "../lib/liveDestination";
 import { conditionItems, type CondItem, type SlotWeather } from "./NowSlot";
+import { Icon, forwardIcon, infoIcon } from "../icons";
 
 // The redesigned Now hero (design_preview "now_v2"): a status chip, then one card with the gauge, the range,
 // one line of context and the temperatures. Same data as the card it replaces; only the layout is new.
@@ -54,9 +55,7 @@ function LiveLink({ pulse }: { pulse: boolean }) {
       <span className="inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded-full border border-neutral-600 bg-neutral-800 px-3 text-xs font-medium text-neutral-100 shadow-sm transition-colors group-hover:border-neutral-400 group-hover:bg-neutral-700 group-active:scale-95 group-active:bg-neutral-600">
         {pulse && <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" />}
         Live
-        <svg aria-hidden className="max-[359px]:hidden" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-          <path d="m9 5 7 7-7 7" />
-        </svg>
+        <Icon svg={forwardIcon} size={14} className="max-[359px]:hidden" />
       </span>
     </Link>
   );
@@ -88,6 +87,7 @@ export default function NowHeroV2({
   destination = null,
   parkedChange = null,
   placeRow = false,
+  tempsPending = false,
   holdHeight = null,
   holdPending = false,
 }: {
@@ -124,6 +124,8 @@ export default function NowHeroV2({
   parkedChange?: { value: string; since: string } | null;
   // Parked with the place said as one line: it shares its row with the temperatures.
   placeRow?: boolean;
+  // An old reading has no cabin line: the two lines the temperature outside and the wind will take are kept while /now is out.
+  tempsPending?: boolean;
   // Parked: the sleep figures as rows, from 900 px.
   parkedRows?: React.ReactNode;
   // The card's height the last time (this kind of card), kept while a graph's series is on its way (`holdPending`, or the charge graph's own read), so
@@ -195,14 +197,12 @@ export default function NowHeroV2({
       <button
         type="button"
         aria-label="About the outside temperature"
+        data-settle
         aria-expanded={info}
         onClick={() => setInfo((o) => !o)}
         className="pointer-events-auto -my-4 -ml-2 -mr-4 inline-flex p-4 text-neutral-500 hover:text-neutral-300"
       >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 11v6M12 7.5v.5" strokeLinecap="round" />
-        </svg>
+        <Icon svg={infoIcon} size={14} />
       </button>
     );
   const picture =
@@ -242,13 +242,16 @@ export default function NowHeroV2({
         );
     // A range is set as its number with the unit small beside it, as a clock time is with its AM/PM.
     const [big, unit] = answer.unit == null && answer.big.includes(" ") ? answer.big.split(" ") : [answer.big, answer.unit];
-    const cond = (c: CondItem, cls = "") => (
-      <p key={c.k} data-testid={`now-cond-${c.k.split(" ")[0].toLowerCase()}`} className={`flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1.5 ${cls}`}>
-        <span className="flex items-center text-neutral-400">
-          {c.k}
-          {infoBtn(c)}
+    // `whole`: the name and the figure stay together, so only the word after them can wrap away.
+    const cond = (c: CondItem, cls = "", whole = false) => (
+      <p key={c.k} data-testid={`now-cond-${c.k.split(" ")[0].toLowerCase()}`} className={`flex ${whole ? "min-w-min" : "min-w-0"} max-w-full flex-wrap items-baseline gap-x-1.5 ${cls}`}>
+        <span className={whole ? "flex items-baseline gap-x-1.5" : "contents"}>
+          <span className="flex items-center text-neutral-400">
+            {c.k}
+            {infoBtn(c)}
+          </span>
+          <span className="font-semibold tabular-nums text-neutral-100">{c.v}</span>
         </span>
-        <span className="font-semibold tabular-nums text-neutral-100">{c.v}</span>
         {c.note && <span className="text-xs text-neutral-400">{c.note}</span>}
       </p>
     );
@@ -263,10 +266,16 @@ export default function NowHeroV2({
     const outside = ordered.find((c) => c.k === "Outside");
     const placeBlock = (
       <div data-testid="now-temps" className="relative flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-        <div className="min-w-0 [&>div]:w-auto">{stateSlot}</div>
-        {outside && cond(outside, "pointer-events-none ml-auto")}
+        {/* One line: the place keeps its words, and when there is no room for the sky word beside it, that wraps out of sight. The line
+            never grows, so neither of the two moves what is under them when it arrives. */}
+        <div className="flex min-h-5 basis-full items-start gap-x-4">
+          <div className="min-w-0 [&>div]:w-auto">{stateSlot}</div>
+          {/* Cut 16 px past the line, not at it, so the (i) keeps its tap target; a wrapped sky word starts below that. */}
+          {outside && cond(outside, "pointer-events-none -my-4 h-13 flex-1 content-start justify-end gap-y-4 overflow-hidden py-4", true)}
+        </div>
         <span aria-hidden className="h-0 basis-full" />
         {ordered.filter((c) => c !== outside).map((c) => cond(c, "pointer-events-none"))}
+        {tempsPending && <span aria-hidden className="h-5 basis-full" />}
       </div>
     );
     const infoText = info && (

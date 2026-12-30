@@ -40,6 +40,7 @@ import { dayPlaces, forThisTruck, plannedEnds, plannedTripOf, tripStops, tripToS
 import { backupStart } from "../plan/replan";
 import { MultidayResult } from "../plan/MultidayResult";
 import { replanKey, ReplanFromHere } from "../plan/ReplanFromHere";
+import { NextStopSwitch } from "../plan/NextStopSwitch";
 import { ProNote, ProTag } from "../components/ProTag";
 import { TripPlanResult } from "../plan/TripPlanResult";
 import { withNight } from "../plan/stays";
@@ -48,10 +49,10 @@ import { TripShareSheet } from "../components/TripShareSheet";
 import { TripReceiptSheet } from "../components/TripReceiptSheet";
 import { receiptPossible } from "../lib/tripReceipt";
 import { useDesignPreview, useTripShare } from "../lib/config";
-import { CalendarIcon, ClockIcon, HomeIcon } from "../plan/lineIcons";
 import { proLimitOf, type ProLimit } from "../lib/proLimit";
 import { usePinnedBar } from "../lib/usePinnedBar";
 import { notReached } from "../plan/corrected";
+import { Icon, addIcon, dateIcon, homeIcon, moveDownIcon, moveUpIcon, nextIcon, previousIcon, savedIcon, timeIcon } from "../icons";
 
 
 // Preset destinations come from the user's saved favorites
@@ -64,7 +65,7 @@ import { notReached } from "../plan/corrected";
 const SearchNearContext = createContext<{ lat: number; lon: number } | null>(null);
 
 export default function TripPlanPage() {
-  const { ownedQuery, routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, startSoc, lineSoc, autoStart, chargeLimit, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, vehicle, stateQuery, socLoading, profileQuery, currentPosition, home, favorites, saveAsFavorite, homeUnset, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, shownPlan, daysWith, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, saveIsOfOpenTrip, earlierVersions, unsavedChanges, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey, needsStop } = usePlanner();
+  const { ownedQuery, routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, startSoc, lineSoc, autoStart, chargeLimit, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, vehicle, stateQuery, socLoading, profileQuery, currentPosition, home, favorites, saveAsFavorite, homeUnset, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, shownPlan, daysWith, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, saveIsOfOpenTrip, earlierVersions, unsavedChanges, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey, needsStop, noPlanAfterReload } = usePlanner();
   const [planTab, setPlanTab] = usePlanTab();
   // A free account for which all trip planning is Pro: the Planner tab says so in place of the form (Saved still lists and deletes its trips).
   const plannerGated = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 }).data?.planner_pro_only === true;
@@ -83,10 +84,15 @@ export default function TripPlanPage() {
   const replanning = useIsMutating({ mutationKey: replanKey(opened) }) > 0;
   const askedAtRef = useRef<number | null>(null);
   const scrolledAtRef = useRef(0);
+  // Where the page rested when a new plan was asked for over a folded result: a wide screen goes back there. Without plan_v2 a wide screen's
+  // form never folds, so there is no such place.
+  const pressedRef = useRef<number | null>(null);
   useEffect(() => onPersonScrolls(() => { scrolledAtRef.current = performance.now(); }), []);
   useEffect(() => {
-    if (planning || replanning) askedAtRef.current = performance.now();
-  }, [planning, replanning]);
+    if (!planning && !replanning) return;
+    askedAtRef.current = performance.now();
+    pressedRef.current = v2 && hasResult && !document.querySelector("[data-plan-edit][aria-expanded='true']") ? window.scrollY : null;
+  }, [planning, replanning]); // eslint-disable-line react-hooks/exhaustive-deps
   const openedPlan = !!(loadedSnapshot || (multidaySnapshot && !multidaySnapshot.replan));
   const openedPlanRef = useRef(openedPlan);
   openedPlanRef.current = openedPlan;
@@ -95,6 +101,8 @@ export default function TripPlanPage() {
     // A saved plan was opened, not asked for: what counts is from now on.
     const from = (openedPlanRef.current ? null : askedAtRef.current) ?? performance.now();
     askedAtRef.current = null;
+    const pressed = openedPlanRef.current ? null : pressedRef.current;
+    pressedRef.current = null;
     const start = performance.now();
     let frame = 0;
     let put: number | null = null; // where this effect left the page
@@ -103,8 +111,16 @@ export default function TripPlanPage() {
       const top = document.querySelector("[data-plan-edit][aria-expanded='true']") ? null : restScroll(v2); // null too while the form is open over the plan
       if (top !== null) {
         const el = document.querySelector("[data-plan-area='map']:not([data-empty]), [data-plan-wide]");
-        if (put === null && window.innerWidth >= 1024 && el && el.getBoundingClientRect().top < window.innerHeight * 0.7) return;
         const off = (y: number) => Math.abs(window.scrollY - y) > 1;
+        if (put === null && window.innerWidth >= 1024 && el) {
+          // The plan was asked for from here, to the result: the page is back, from the Plan button it went to meanwhile.
+          if (pressed !== null) return window.scrollTo({ top: pressed, behavior: "instant" });
+          const at = el.getBoundingClientRect().top;
+          const under = document.querySelector("header.sticky")?.getBoundingClientRect().bottom ?? 0;
+          if (at >= under && at < window.innerHeight * 0.7) return;
+          // Its start is above the screen (Plan was pressed at the foot of a tall form): shown from the page's top, if it is in sight from there.
+          if (at < under && at + window.scrollY < window.innerHeight * 0.7) return window.scrollTo({ top: 0, behavior: "instant" });
+        }
         if (put !== null && off(put) && off(top)) return; // moved by a person, also by the iPhone's clock
         if (off(top)) window.scrollTo({ top, behavior: "instant" });
         put = window.scrollY;
@@ -445,6 +461,7 @@ export default function TripPlanPage() {
                     {planSpinnerEl}
                   </div>
                   {needsStop && <p role="alert" data-plan-needs-stop className="text-sm text-neutral-400">From and To are the same place. Add a stop to plan a round trip.</p>}
+                  {noPlanAfterReload && <p role="alert" ref={bringIntoView} className="text-sm text-neutral-400">The page couldn&apos;t finish loading, so there is no plan yet. Your trip is still filled in.</p>}
                   {/* Right under the button that was pressed, not under the result area far below it; it stays in the flow when the button is pinned. */}
                   {(planMutation.error || multidayMutation.isError) && (
                     <div data-plan-submit-error>
@@ -474,12 +491,15 @@ export default function TripPlanPage() {
   // A save, an undo or a "bring back" is on its way, or what it would store is about to change.
   const busySaving = saveTripMutation.isPending || restoreMutation.isPending || planning || replanning;
   const openSaved = (t: SavedTrip) => {
+    openingTrip(t.name);
     loadSavedTrip(t);
     setPlanTab("planner");
   };
   const changedEl = <ChangedNote error={saveTripMutation.error} busy={busySaving} onOpen={openSaved} onSaveNew={saveIsOfOpenTrip ? () => saveTripMutation.mutate({ name: freeTripName(savingName, savedTripsQuery.data ?? []), id: null }) : undefined} />;
   const onUndo = undoId ? () => restoreMutation.mutate(undoId) : undefined;
   const activeTrip = savedTripsQuery.data?.find((t) => t.id === activeTripId);
+  // Filled in when there is no name yet, so Save is never a dead button with no hint why.
+  const [tripName, setTripName, openingTrip] = useTripName(planTab, activeTrip?.id, activeTrip?.name, origin && destination ? defaultTripName : undefined);
   // How an Undo or a "Bring back" went: on both tabs, as Undo is.
   const restoreEl = (restoreMutation.data || restoreMutation.error) && <RestoreNote done={restoreMutation.data?.trip ?? null} error={restoreMutation.error} onOpen={openSaved} />;
   const bringBack = (id: string) => {
@@ -498,9 +518,10 @@ export default function TripPlanPage() {
         trips={savedTripsQuery.data ?? []}
         loading={savedTripsQuery.isLoading}
         activeId={activeTripId}
+        name={tripName}
+        onName={setTripName}
         canSave={!!origin && !!destination}
         saveDisabled={busySaving}
-        suggestedName={origin && destination ? defaultTripName : undefined}
         onLoad={openSaved}
         readOnly={inDemo()}
         vehicleModel={vehicle?.model ?? ""}
@@ -528,6 +549,7 @@ export default function TripPlanPage() {
         onShowSaved={() => setPlanTab("saved")}
         onUndo={onUndo}
       >
+        {activeTripId && <NextStopSwitch key={activeTripId} tripId={activeTripId} />}
         {changedEl}
         {restoreEl}
         {versionsEl}
@@ -969,12 +991,16 @@ function FormShell({ hasResult, resultKey, planning, summary, v2Summary, v2, soc
         >
           {v2 && v2Summary ? (
             // The places are the city only and may wrap; the departure and the charge stay whole, on the line or under it, never cut.
-            <span className="flex min-w-0 flex-wrap gap-x-1.5 text-neutral-100" title={v2Summary.full}>
-              <span className="[overflow-wrap:anywhere]">{v2Summary.route}</span>
-              <span className="whitespace-nowrap">
-                · {v2Summary.facts}
-                {/* Room for the charge while it loads: a second line that comes later would push every button below it down. */}
-                {socLoading && <span aria-hidden className="invisible"> · 88% charge now</span>}
+            // The dot before the facts sits in their left padding, which a line's first piece has outside the clipped box: a wrapped line starts without it.
+            <span className="min-w-0 overflow-hidden text-neutral-100" title={v2Summary.full}>
+              <span className="-ml-3 flex flex-wrap">
+                <span className="pl-3 [overflow-wrap:anywhere]">{v2Summary.route}</span>
+                <span className="relative whitespace-nowrap pl-3">
+                  <span data-summary-dot className="absolute left-0 w-3 text-center">{"· "}</span>
+                  <span>{v2Summary.facts}</span>
+                  {/* Room for the charge while it loads: a second line that comes later would push every button below it down. */}
+                  {socLoading && <span aria-hidden className="invisible"> · 88% charge now</span>}
+                </span>
               </span>
             </span>
           ) : (
@@ -1068,13 +1094,33 @@ function DemoPresetPicker({ activeId, onOpen }: { activeId: string | null; onOpe
   );
 }
 
+// The Saved tab's name field. It is kept by the page: a tab's content is gone while another tab is open.
+// A typed name is the person's: nothing is filled over it until they open a trip (`opening`) or clear the field. `tab` fills a cleared one again.
+function useTripName(tab: string, id: string | undefined, saved: string | undefined, suggested: string | undefined) {
+  const [name, setName] = useState("");
+  const typed = useRef(false);
+  useEffect(() => {
+    if (!typed.current) setName(saved ?? suggested ?? "");
+  }, [tab, id, saved, suggested]);
+  const type = (to: string) => {
+    typed.current = to !== "";
+    setName(to);
+  };
+  const opening = (to: string) => {
+    typed.current = false;
+    setName(to);
+  };
+  return [name, type, opening] as const;
+}
+
 function SavedTripsCard({
   trips,
   loading,
   activeId,
+  name,
+  onName,
   canSave,
   saveDisabled,
-  suggestedName,
   onLoad,
   onDelete,
   onSave,
@@ -1096,10 +1142,10 @@ function SavedTripsCard({
   trips: SavedTrip[];
   loading: boolean;
   activeId: string | null;
+  name: string;
+  onName: (name: string) => void;
   canSave: boolean;
   saveDisabled: boolean;
-  // Filled in when there is no name yet, so Save is never a dead button with no hint why.
-  suggestedName?: string;
   onLoad: (t: SavedTrip) => void;
   onDelete: (id: string) => void;
   onSave: (name: string, id: string | null) => void;
@@ -1108,15 +1154,11 @@ function SavedTripsCard({
   saveLimit?: ProLimit | null;
   saveLimitTrip?: string;
 }) {
-  const [name, setName] = useState("");
   const tripShare = useTripShare();
   // The receipt (an image made on the device) replaces the link: with the key on, Share opens it and the link sheet is not reachable from here.
   const receipt = useDesignPreview("trip_receipt");
   const [sharing, setSharing] = useState<SavedTrip | null>(null);
   const active = trips.find((t) => t.id === activeId) ?? null;
-  useEffect(() => {
-    setName(active?.name ?? suggestedName ?? "");
-  }, [active?.id, active?.name, suggestedName]);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const n = name.trim();
@@ -1205,7 +1247,7 @@ function SavedTripsCard({
         <input
           type="text"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => onName(e.target.value)}
           placeholder={active ? `Update "${active.name}"` : "Save current trip as…"}
           className="flex-1 min-w-48 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-sm text-neutral-100 placeholder-neutral-600 focus:border-neutral-500 focus:outline-hidden"
         />
@@ -1390,7 +1432,6 @@ function DatePopover({
   value: string;
   onChange: (v: string) => void;
 }) {
-  const v2 = useDesignPreview("plan_v2");
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   useOutsideClick(containerRef, () => setOpen(false), open);
@@ -1438,7 +1479,7 @@ function DatePopover({
         onClick={toggle}
         className="flex items-center gap-2 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 hover:border-neutral-500 focus:outline-hidden"
       >
-        <span className="text-neutral-500">{v2 ? <CalendarIcon /> : "📅"}</span>
+        <span className="text-neutral-500"><Icon svg={dateIcon} size={14} /></span>
         <span className={selected ? "" : "text-neutral-500"}>{label}</span>
       </button>
       {open && (
@@ -1452,7 +1493,8 @@ function DatePopover({
                 else setViewMonth(m);
               }}
               className="rounded-sm px-2 py-1 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
-            >‹</button>
+              aria-label="Previous month"
+            ><Icon svg={previousIcon} /></button>
             <span className="text-sm text-neutral-200">
               {MONTH_NAMES[viewMonth]} {viewYear}
             </span>
@@ -1464,7 +1506,8 @@ function DatePopover({
                 else setViewMonth(m);
               }}
               className="rounded-sm px-2 py-1 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
-            >›</button>
+              aria-label="Next month"
+            ><Icon svg={nextIcon} /></button>
           </div>
           <div className="grid grid-cols-7 gap-0.5 text-center text-xs" data-keep-grid>
             {DOW_LABELS.map((d) => (
@@ -1525,7 +1568,6 @@ function TimePopover({
   value: string;
   onChange: (v: string) => void;
 }) {
-  const v2 = useDesignPreview("plan_v2");
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   useOutsideClick(containerRef, () => setOpen(false), open);
@@ -1547,7 +1589,7 @@ function TimePopover({
         onClick={() => setOpen((v) => !v)}
         className="flex items-center gap-2 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 hover:border-neutral-500 focus:outline-hidden"
       >
-        <span className="text-neutral-500">{v2 ? <ClockIcon /> : "🕐"}</span>
+        <span className="text-neutral-500"><Icon svg={timeIcon} size={14} /></span>
         <span className={value ? "" : "text-neutral-500"}>{label}</span>
       </button>
       {open && (
@@ -1652,11 +1694,11 @@ function LocationField({
       <div data-plan-field-main>
         {value ? (
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-            <span className="pt-value min-w-0 max-w-full truncate text-neutral-100">{value.label === "Home" ? <>{v2 ? <span className="mr-1 inline-flex align-text-bottom"><HomeIcon /></span> : "🏠 "}Home</> : value.label}</span>
+            <span className="pt-value min-w-0 max-w-full truncate text-neutral-100">{value.label === "Home" ? <><span className="mr-1 inline-flex align-text-bottom"><Icon svg={homeIcon} size={14} /></span>Home</> : value.label}</span>
             <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
               {onSaveAsFavorite && value.label !== "Home" && (
                 <button type="button" onClick={() => onSaveAsFavorite(value)} className={v2 ? "text-neutral-500 hover:text-amber-300 focus-visible:text-amber-300 active:text-amber-300" : "text-amber-400 hover:text-amber-200"} title="Save this place as a one-tap preset" aria-label={`Save place: ${value.label}, as a favorite`}>
-                  ☆ save place
+                  <Icon svg={savedIcon} /> save place
                 </button>
               )}
               <button type="button" onClick={() => onChange(null)} aria-label={`Clear ${heading}`} className="text-neutral-400 hover:text-neutral-200">
@@ -1680,7 +1722,7 @@ function LocationField({
             {presets.map((p) => (
               // Keyed by the place, never by its name: two places of one name under one key left copies behind.
               <button key={p.key} type="button" data-plan-chip data-home={p.home ? "true" : undefined} onClick={() => onChange({ lat: p.lat, lon: p.lon, label: p.label, place: p.label })}>
-                {p.home ? (v2 ? <HomeIcon /> : "🏠 ") : ""}{p.label}
+                {p.home ? <Icon svg={homeIcon} size={14} /> : null}{p.label}
               </button>
             ))}
           </div>
@@ -1828,6 +1870,9 @@ function LocationSearch({
 function formatGeocode(r: GeocodeResult): string {
   return [r.name, r.admin1, r.country].filter(Boolean).join(", ");
 }
+
+// The form is taller than a phone: a note under the Plan button has to be brought to the eye. One function, so it runs when the note appears.
+const bringIntoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: "center" });
 
 // The scroll below stops with the message above the phone's tab bar, not behind it.
 const PLAN_ERROR_CLEAR = "scroll-mb-[calc(4.5rem+env(safe-area-inset-bottom))] md:scroll-mb-4";
@@ -1998,7 +2043,7 @@ function OvernightList({
           onClick={() => setAdding(true)}
           className="rounded-md border border-neutral-700 px-3 py-1.5 text-xs text-neutral-200 hover:border-neutral-500"
         >
-          + Add an overnight
+          <Icon svg={addIcon} /> Add an overnight
         </button>
       )}
     </div>
@@ -2041,7 +2086,7 @@ function ViaStopList({
               aria-label={viaMoveLabel(stop.label, n, total, dir)}
               className="shrink-0 rounded px-1.5 py-0.5 text-xs text-neutral-400 hover:text-neutral-200 disabled:opacity-30"
             >
-              {dir < 0 ? "↑" : "↓"}
+              <Icon svg={dir < 0 ? moveUpIcon : moveDownIcon} />
             </button>
           ))}
           <button
@@ -2082,7 +2127,7 @@ function ViaStopList({
           {home && (
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               <button type="button" data-plan-chip data-home="true" onClick={() => { onAdd({ lat: home.latitude, lon: home.longitude, label: home.label || "Home" }); setAdding(false); }}>
-                <HomeIcon />{home.label || "Home"}
+                <Icon svg={homeIcon} size={14} />{home.label || "Home"}
               </button>
             </div>
           )}
@@ -2093,7 +2138,7 @@ function ViaStopList({
           onClick={() => setAdding(true)}
           className="text-xs text-neutral-500 hover:text-neutral-300"
         >
-          + add via stop
+          <Icon svg={addIcon} /> add via stop
         </button>
       )}
     </div>

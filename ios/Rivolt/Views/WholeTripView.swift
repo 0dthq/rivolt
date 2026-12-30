@@ -29,7 +29,7 @@ struct WholeTripView: View {
     private var shownID: String { ownID ?? id }
 
     private var title: String {
-        guard let t = model.trip else { return "Road trip" }
+        guard let t = model.trip else { return "Trip" }
         return t.trip.shownName ?? WholeTripLogic.dates(t.trip, calendar: calendar)
     }
 
@@ -213,7 +213,7 @@ private struct WholeTripContent<Own: View>: View {
     private func priceLink(_ ids: [String]) -> some View {
         if !state.isDemo, let first = ids.lazy.compactMap({ model.charges?[$0] }).first {
             NavigationLink(ids.count == 1 ? "Add its price" : "Add the first price") {
-                ActivityDetailView(item: .charge(first), calendar: calendar, backTitle: "road trip")
+                ActivityDetailView(item: .charge(first), calendar: calendar, backTitle: "trip")
             }
             .font(Theme.sans(ThemeTokens.typeValue, .medium, relativeTo: .body)).tint(Theme.accent)
         }
@@ -246,7 +246,7 @@ private struct WholeTripContent<Own: View>: View {
             let text = "What worked: \(WholeTripLogic.worked(w, calendar: calendar))"
             if let c = model.charges?[w.chargeId] {
                 NavigationLink {
-                    ActivityDetailView(item: .charge(c), calendar: calendar, backTitle: "road trip")
+                    ActivityDetailView(item: .charge(c), calendar: calendar, backTitle: "trip")
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(text).themeText(.value, color: Theme.textBody).multilineTextAlignment(.leading)
@@ -299,7 +299,7 @@ private struct OwnTripBar: View {
                 Button("Delete trip", role: .destructive) { delete() }
                 Button("Keep it", role: .cancel) {}
             } message: {
-                Text("Only the road trip and its name go. Your drives and charges stay. If Rivolt finds a road trip in them by itself, that one is listed again.")
+                Text("Only the trip and its name go. Your drives and charges stay. If Rivolt finds a trip in them by itself, that one is listed again.")
             }
         }
     }
@@ -338,11 +338,11 @@ private struct WholeTripMap: View {
     var body: some View {
         if let routes {
             if !routes.isEmpty || !stops.isEmpty {
-                ActivityMapView(drives: routes, charges: stops, filter: .all, interactive: false, label: "Map of this road trip")
+                ActivityMapView(drives: routes, charges: stops, filter: .all, interactive: false, label: "Map of this trip")
                     .allowsHitTesting(false)
                     .frame(height: 300)
-                    .opensFullScreenMap(enabled: true, title: "Road trip", recenterLabel: "Recenter on the trip") { recenter in
-                        ActivityMapView(drives: routes, charges: stops, filter: .all, recenter: recenter, label: "Map of this road trip")
+                    .opensFullScreenMap(enabled: true, title: "Trip", recenterLabel: "Recenter on the trip") { recenter in
+                        ActivityMapView(drives: routes, charges: stops, filter: .all, recenter: recenter, label: "Map of this trip")
                     }
                     .accessibilityIdentifier("trip-map")
             }
@@ -392,7 +392,7 @@ private struct WholeTripDayCard: View {
         ForEach(all ? items : Array(items.prefix(WholeTripLogic.dayRows))) { item in
             Divider().overlay(Theme.border)
             NavigationLink {
-                ActivityDetailView(item: item, calendar: calendar, backTitle: "road trip")
+                ActivityDetailView(item: item, calendar: calendar, backTitle: "trip")
             } label: {
                 row(item, unpriced: unpriced)
             }

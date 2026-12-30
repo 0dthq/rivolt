@@ -5,6 +5,7 @@
 
 import { formatMoney } from "./ledger";
 import type { Charge, Drive } from "./api";
+import type { RoadTrip } from "./wholeTrip";
 import { displayTimeZone, isActiveCharge } from "./format";
 import { isEnergyEstimated } from "./energyEstimated";
 
@@ -26,6 +27,7 @@ export type ErrandItem = {
 };
 export type FeedItem = DriveItem | ChargeItem | ErrandItem;
 export type FeedDay = { day: string; items: FeedItem[] };
+export type FeedDayWithTrips = FeedDay & { trips: RoadTrip[] };
 
 type Pt = { latitude: number; longitude: number } | null;
 
@@ -131,6 +133,23 @@ function foldErrands(list: FeedItem[]): FeedItem[] {
   }
   flush();
   return out;
+}
+
+// The feed's days with the road trips that ended on them, each above that day's drives. A trip is a pointer to its page, not a record: it is
+// outside every count and never uses up a "Show more" step. One that ends after the period (or is under way) goes on its last day inside it.
+// days: the days shown; more: older ones are still behind "Show more", and so are their trips.
+export function withRoadTrips(days: FeedDay[], trips: RoadTrip[], opts: { end: Date | null; more: boolean; tz?: string }): FeedDayWithTrips[] {
+  const out = new Map<string, FeedDayWithTrips>(days.map((d) => [d.day, { ...d, trips: [] }]));
+  const oldest = days.length > 0 ? days[days.length - 1].day : "";
+  const ended = (t: RoadTrip) => new Date(t.ended_at).getTime();
+  for (const t of [...trips].sort((a, b) => ended(b) - ended(a))) {
+    const day = dayKey(opts.end ? Math.min(ended(t), opts.end.getTime() - 1) : ended(t), opts.tz);
+    if (opts.more && day < oldest) continue;
+    const d = out.get(day) ?? { day, items: [], trips: [] };
+    d.trips.push(t);
+    out.set(day, d);
+  }
+  return [...out.values()].sort((a, b) => (a.day < b.day ? 1 : -1));
 }
 
 export type CostLine = { text: string; tone: "ok" | "est" | "missing" };

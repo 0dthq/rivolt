@@ -32,7 +32,7 @@ func sentKinds(t *testing.T) []string {
 			}
 		}
 	}
-	if len(out) < 9 {
+	if len(out) < 8 { // 8 since the software update push stopped
 		t.Fatalf("found only %d kinds in the source (%v): the pattern no longer matches how payloads are built", len(out), out)
 	}
 	return out
@@ -50,6 +50,9 @@ func TestEverySentKindReachesTheApp(t *testing.T) {
 		"milestone":        func(p *Preferences) { p.OnMilestones = true },
 		"left_open":        func(p *Preferences) { p.OnLeftOpen = true },
 		"tire_low":         func(p *Preferences) { p.OnTireLow = true },
+		"peak_rate":        func(p *Preferences) { p.OnPeakRate = true },
+		"trip_tomorrow":    func(p *Preferences) { p.OnTripTomorrow = true },
+		"next_stop":        nil, // the saved trip's own switch, checked before the send
 		"trip_recap":       nil, // the account's own switch (Settings, Trip recap), checked before the send
 		"test":             nil, // the person's own test
 	}

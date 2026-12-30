@@ -60,11 +60,12 @@ const swap = async (page: Page) => {
     await expect(button).toBeVisible({ timeout: 1000 });
   }).toPass({ timeout: 15000 });
   // The press can miss as well while the page scrolls: pressed again only when the form still has the old way.
-  const way = page.locator("[data-plan-edit]");
-  const was = (await way.textContent())!;
+  // Only the places count: the rest of the bar (the departure, the charge) changes by itself.
+  const places = async () => (await page.locator("[data-plan-edit]").textContent())!.split("·")[0]!.trim();
+  const was = await places();
   await expect(async () => {
-    if ((await way.textContent()) === was) await button.click({ timeout: 1000 });
-    await expect(way).not.toHaveText(was, { timeout: 1000 });
+    if ((await places()) === was) await button.click({ timeout: 1000 });
+    await expect.poll(places, { timeout: 1000 }).not.toBe(was);
   }).toPass({ timeout: 15000 });
 };
 const update = async (page: Page) => {
