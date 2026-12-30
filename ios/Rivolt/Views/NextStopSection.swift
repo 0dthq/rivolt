@@ -8,42 +8,66 @@ struct NextStopSwitch: Codable, Equatable {
 
 struct NextStopSwitchBody: Encodable { let on: Bool }
 
+/// The switch of one saved trip, as the server last answered.
+@MainActor @Observable
+final class NextStopModel {
+    private(set) var value: NextStopSwitch?
+    private(set) var saving = false
+    private(set) var failed = false
+    private var tripID: String?
+
+    func load(savedID: String, client: APIClient) async {
+        if savedID != tripID { (tripID, value, failed) = (savedID, nil, false) }
+        // A read that fails after a good one keeps what was there.
+        if let answer = try? await client.nextStopSwitch(savedID: savedID), tripID == savedID { value = answer }
+    }
+
+    /// One save at a time: two in flight could land in either order and leave the server on the wrong one.
+    func set(_ on: Bool, client: APIClient) async {
+        guard !saving, let savedID = tripID, value != nil else { return }
+        (saving, failed) = (true, false)
+        value?.on = on
+        defer { saving = false }
+        do {
+            let answer = try await client.setNextStopSwitch(savedID: savedID, on: on)
+            if tripID == savedID { value = answer }
+        } catch {
+            guard tripID == savedID else { return }
+            value?.on = !on
+            failed = true
+        }
+    }
+}
+
 /// "Enough to drive on" for one saved trip. Off unless turned on here; absent where the plan has no charge stop and on a
 /// server without it.
 struct NextStopSection: View {
     @Environment(AppState.self) private var state
     let saved: SavedTrip
-    @State private var value: NextStopSwitch?
-    @State private var failed = false
+    @State var model = NextStopModel()
+
+    private var shown: Bool { (model.value?.stops ?? 0) > 0 }
 
     var body: some View {
         // Not a Group: an empty one has no view for .task to run on, and this starts empty.
         VStack(spacing: 0) {
-            if let value, value.stops > 0 {
+            if let value = model.value, shown {
                 ThemeSection(title: "At charge stops") {
-                    Toggle(isOn: Binding(get: { value.on }, set: { set($0) })) {
+                    Toggle(isOn: Binding(get: { value.on }, set: { on in Task { await model.set(on, client: state.client) } })) {
                         VStack(alignment: .leading, spacing: Theme.unit / 2) {
                             Text("Tell me when I can drive on").themeText(.value, color: Theme.textPrimary)
-                            Text("A notification at a charge stop of this trip, once the battery has what the plan needs.\(NotificationManager.shared.isOn ? "" : " Needs notifications on.")").themeText(.caption)
+                            Text("A notification at a charge stop of this trip, once the battery has what the plan needs.\(state.notifications.isOn ? "" : " Needs notifications on.")").themeText(.caption)
                         }
                     }
                     .tint(Theme.accentFill)
-                    if failed { Text("Couldn't save that. Try again.").themeText(.caption, color: Theme.critical) }
+                    .disabled(model.saving)
+                    if model.failed { Text("Couldn't save that. Try again.").themeText(.caption, color: Theme.critical) }
                 }
             }
         }
-        .task(id: saved.id) { value = try? await state.client.nextStopSwitch(savedID: saved.id) }
-    }
-
-    private func set(_ on: Bool) {
-        failed = false
-        value?.on = on
-        Task {
-            do { value = try await state.client.setNextStopSwitch(savedID: saved.id, on: on) }
-            catch {
-                value?.on = !on
-                failed = true
-            }
-        }
+        // Takes back the gap the stack around it leaves for a section with nothing in it.
+        .padding(.top, shown ? 0 : -4 * Theme.unit)
+        // Asked again after Update: a new plan may have gained or lost its charge stops.
+        .task(id: "\(saved.id)|\(saved.updatedAt?.timeIntervalSince1970 ?? 0)") { await model.load(savedID: saved.id, client: state.client) }
     }
 }

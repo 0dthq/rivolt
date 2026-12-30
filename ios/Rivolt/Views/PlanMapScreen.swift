@@ -139,6 +139,7 @@ struct PlanMapScreen: View {
                             if ax { axControls }
                             TripPlanResult(model: model, metric: metric, showsMap: false, onlyDay: day)
                             if model.plan != nil, !state.isDemo { SaveTripSection(model: model, saved: saved) }
+                            if !state.isDemo, let active = model.shown.saved { NextStopSection(saved: active) }
                         }
                         .onChange(of: model.focusedStop) { _, i in
                             guard let i else { return }
