@@ -548,6 +548,7 @@ export default function TripPlanPage() {
         onShowSaved={() => setPlanTab("saved")}
         onUndo={onUndo}
       >
+        {activeTripId && <NextStopSwitch key={activeTripId} tripId={activeTripId} />}
         {changedEl}
         {restoreEl}
         {versionsEl}
@@ -574,8 +575,6 @@ export default function TripPlanPage() {
     <>
       {!v2 && saveBarEl}
       {!v2 && sendTripEl}
-
-      {activeTripId && !inDemo() && <NextStopSwitch key={activeTripId} tripId={activeTripId} />}
 
       {multiday && (
         <div data-plan-wide data-plan-beside={inDemo() ? "" : undefined} className="space-y-3">

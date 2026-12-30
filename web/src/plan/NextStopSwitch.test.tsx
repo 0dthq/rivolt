@@ -28,6 +28,21 @@ describe("NextStopSwitch", () => {
     expect(set).toHaveBeenCalledWith("t1", true);
   });
 
+  it("says notifications are needed only while this browser is not subscribed", async () => {
+    vi.spyOn(backend, "nextStopSwitch").mockResolvedValue({ on: false, stops: 2 });
+    show();
+    await screen.findByText(/Needs notifications on/);
+    cleanup();
+    vi.stubGlobal("PushManager", class {});
+    vi.stubGlobal("Notification", { permission: "granted" });
+    Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: { ready: Promise.resolve({ pushManager: { getSubscription: async () => ({}) } }) } });
+    show();
+    await screen.findByRole("checkbox");
+    await waitFor(() => expect(screen.queryByText(/Needs notifications on/)).toBeNull());
+    Reflect.deleteProperty(navigator, "serviceWorker");
+    vi.unstubAllGlobals();
+  });
+
   it("is absent for a plan with no charge stop", async () => {
     const get = vi.spyOn(backend, "nextStopSwitch").mockResolvedValue({ on: false, stops: 0 });
     show();
