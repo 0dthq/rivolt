@@ -29,7 +29,7 @@ const CHARGED_PCT = 1;
 // time limit on it: a place given up while the month shows and taken back with the answer moves the page twice.
 // waiting is true from the enable until an answer asked for after it, a failure, or SERIES_WAIT_MS: the chip shows no time meanwhile, so
 // it never changes by hours as the answer arrives. fresh: the series shown is such an answer.
-export function useParkedSeries(vehicleID: string, enabled: boolean, odometerKm = 0, soc = 0): { series: ParkedSeries | null; pending: boolean; waiting: boolean; fresh: boolean } {
+export function useParkedSeries(vehicleID: string, enabled: boolean, odometerKm = 0, soc = 0): { series: ParkedSeries | null; pending: boolean; waiting: boolean; fresh: boolean; failed: boolean } {
   const odometer = useRef(odometerKm);
   odometer.current = odometerKm;
   const q = useQuery({
@@ -56,24 +56,31 @@ export function useParkedSeries(vehicleID: string, enabled: boolean, odometerKm 
   const moved = !!q.data && q.data.odometerKm > 0 && odometerKm > 0 && Math.abs(odometerKm - q.data.odometerKm) > MOVED_KM;
   const points = q.data?.series?.points;
   const charged = !!points?.length && soc - points[points.length - 1].soc > CHARGED_PCT;
-  const saved = q.data && (fresh || !(moved || charged)) ? q.data.series : null;
+  // An answer still good for where the truck is now, with or without a graph in it: nothing to hold a room for.
+  const known = !!q.data && (fresh || !(moved || charged));
+  const saved = known ? q.data!.series : null;
   return {
     series: enabled && parkedDrawable(saved) ? saved : null,
-    pending: enabled && !saved && !answered,
+    pending: enabled && !known && !answered,
     waiting: enabled && !answered && lateFor !== gate.at,
     fresh,
+    failed: q.errorUpdatedAt > q.dataUpdatedAt,
   };
 }
 
 // The graph's place while its first answer is on the way: the header, the plot, (on a phone) the three tiles and the projection line, at their own heights.
-export function ParkedGraphPlaceholder({ old = false }: { old?: boolean }) {
+// `note`: the room is kept with no graph to put in it, and says why.
+export function ParkedGraphPlaceholder({ old = false, note }: { old?: boolean; note?: string }) {
   return (
-    <div data-testid="now-parked-pending" className="flex min-w-0 flex-col min-[900px]:h-full">
+    <div data-testid={note ? "now-parked-failed" : "now-parked-pending"} className="flex min-w-0 flex-col min-[900px]:h-full">
       <GraphHead title="Battery while parked" change={null} />
-      <div className="h-[9.5rem] min-[900px]:h-auto min-[900px]:min-h-[18rem] min-[900px]:flex-1" />
-      <div className={`mt-3 min-[900px]:hidden ${old ? "h-14" : "h-[6.75rem]"}`} />
-      {/* An old reading draws no projection line. */}
-      {!old && <div className="mt-3 hidden h-5 min-[900px]:block" />}
+      <div className="relative flex flex-col min-[900px]:flex-1">
+        <div className="h-[9.5rem] min-[900px]:h-auto min-[900px]:min-h-[18rem] min-[900px]:flex-1" />
+        <div className={`mt-3 min-[900px]:hidden ${old ? "h-14" : "h-[6.75rem]"}`} />
+        {/* An old reading draws no projection line. */}
+        {!old && <div className="mt-3 hidden h-5 min-[900px]:block" />}
+        {note && <p className="absolute inset-0 flex items-center justify-center text-center text-xs text-neutral-400">{note}</p>}
+      </div>
     </div>
   );
 }

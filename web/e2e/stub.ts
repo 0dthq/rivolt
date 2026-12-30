@@ -263,6 +263,17 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
   // A failed script or style makes the app reload itself (public/asset-guard.js), which reads in a failed test as a lost press. Name it.
   page.on("requestfailed", (r) => { if (r.url().includes("/assets/")) console.log(`asset failed: ${new URL(r.url()).pathname} ${r.failure()?.errorText}`); });
   page.on("response", (r) => { if (r.url().includes("/assets/") && r.status() >= 400) console.log(`asset failed: ${new URL(r.url()).pathname} ${r.status()}`); });
+  // And say when it does, and what set it off: a failed request is not the only way (a lazy part that fails while it runs).
+  page.on("console", (m) => { if (m.text().startsWith("asset-guard: ")) console.log(m.text()); });
+  await page.addInitScript(() => {
+    const say = (what: string) => console.log(`asset-guard: ${what} on ${location.pathname}`);
+    window.addEventListener("vite:preloadError", (e) => say(`preload error ${String((e as Event & { payload?: unknown }).payload)}`));
+    window.addEventListener("error", (e) => {
+      const t = e.target as (HTMLScriptElement & HTMLLinkElement) | null;
+      if (t?.tagName === "SCRIPT" || t?.tagName === "LINK") say(`resource error ${t.src || t.href}`);
+    }, true);
+    window.addEventListener("rivolt:before-reload", () => say("reloading"));
+  });
   // No service worker in the harness: once it controls the page, requests the
   // page makes go through it and WebKit does not hand them to page.route, so
   // the stubbed API never answered ("checking…" forever). The app treats the
