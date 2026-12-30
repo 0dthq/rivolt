@@ -339,7 +339,7 @@ test("own CSV file · pick the columns · 390px", async ({ browser }) => {
   });
   await page.goto("/settings?tab=data#import-history");
   const card = page.locator("[data-history-import]");
-  await card.getByLabel("Another app (CSV file)").check();
+  await card.getByLabel("Other tools (CSV, or a copy as ZIP)").check();
   await card.getByRole("button", { name: "Continue" }).click();
   await card.locator('input[type="file"]').setInputFiles({ name: "mine.csv", mimeType: "text/csv", buffer: Buffer.from("Left,Arrived,How far (km)\n") });
   const check = card.getByRole("button", { name: "Check file" });
@@ -355,5 +355,35 @@ test("own CSV file · pick the columns · 390px", async ({ browser }) => {
   await check.click();
   await expect(card.getByText("12 drives and 4 charges will be added")).toBeVisible();
   expect(bodies[1]).toContain('{"start":"Left","end":"Arrived","distance":"How far (km)"}');
+  await ctx.close();
+});
+
+// A ZIP copy: the file inside is picked first, then its fields.
+test("own ZIP copy · pick the file, then the columns · 390px", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  const page = await ctx.newPage();
+  await setup(page);
+  const fields = [{ name: "start", required: true }, { name: "end", required: true }];
+  await page.route("**/api/import/preview", (r) => {
+    const body = r.request().postData() ?? "";
+    if (body.includes('name="columns"')) return r.fulfill({ json: { ...PREVIEW, source: "csv" } });
+    const picked = body.includes('name="entry"');
+    return r.fulfill({ status: 422, json: { code: "need_columns", error: "x", entries: ["copy/charges.jsonl", "copy/drives.jsonl"], columns: picked ? ["began", "ended"] : [], fields: picked ? fields : [], suggested: picked ? { start: "began", end: "ended" } : {} } });
+  });
+  await page.goto("/settings?tab=data#import-history");
+  const card = page.locator("[data-history-import]");
+  await card.getByLabel("Other tools (CSV, or a copy as ZIP)").check();
+  await card.getByRole("button", { name: "Continue" }).click();
+  await card.locator('input[type="file"]').setInputFiles({ name: "copy.zip", mimeType: "application/zip", buffer: Buffer.from("PK") });
+  const check = card.getByRole("button", { name: "Check file" });
+  await check.click();
+  await expect(check).toBeDisabled();
+  await card.getByLabel("File in the ZIP").selectOption("copy/drives.jsonl");
+  await check.click();
+  await expect(card.getByLabel("Start time (needed)")).toHaveValue("began");
+  await expect(card.getByLabel("File in the ZIP")).toHaveValue("copy/drives.jsonl");
+  await page.screenshot({ path: path.join(SHOTS, "import-zip-390.png"), fullPage: true });
+  await check.click();
+  await expect(card.getByText("12 drives and 4 charges will be added")).toBeVisible();
   await ctx.close();
 });
