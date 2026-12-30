@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # release-verdict.sh: what release.yml would do for one dispatch, without tagging anything (report-only, release-gitops PR 2). It repeats the
 # checks ship-release.sh / ship-rc.sh make before they push a tag, from the runner: tag shape, tag not yet taken, a green main build at the
-# SHA, no contract (destructive) migration in a final, release-notes/<version>.md present in the commit, and for a final the gated rc (same commit, qa/rc-gate success, preview values on the
+# SHA, no contract (destructive) migration in a final, release-notes/<version>.md present in the commit and none waiting in release-notes/next/, and for a final the gated rc (same commit, qa/rc-gate success, preview values on the
 # rc image) or a real no_rc_reason. Not checked here: the running preview images and the open-charge/Rivian after-checks (they need the
 # cluster; the scripts and, later, the Rollouts analysis do them). Always exits 0 unless it cannot run; the verdict is in the output and
 # in the step summary and in the step outputs tag, sha, refused (release.yml's tag job reads them).
@@ -51,6 +51,9 @@ note "target $TAG at ${FULL:0:7}"
 # Blank lines and spaces do not count as notes.
 notes_text=$(git cat-file blob "$FULL:release-notes/$VERSION.md" 2>/dev/null | tr -d '[:space:]') || notes_text=""
 [ -n "$notes_text" ] || refuse "release-notes/$VERSION.md missing or empty in ${FULL:0:7}: merge the hand-written notes first and tag that commit"
+# A note still waiting in release-notes/next/ would be left out of this version's notes, with its change already in the commit.
+pending=$(git ls-tree -r --name-only "$FULL" -- release-notes/next/ | grep '\.md$' | tr '\n' ' ')
+[ -z "$pending" ] || refuse "notes not yet in release-notes/$VERSION.md: ${pending% }. Run .github/ci/join-release-notes.sh $VERSION, merge, and tag that commit"
 
 # Same rule as build.yml's tag-validate: a successful main (push or manual) or release/** push build at this exact SHA.
 count=$(gh run list --repo "$REPO" --workflow build.yml --commit "$FULL" --status success --limit 20 --json headBranch,event \
