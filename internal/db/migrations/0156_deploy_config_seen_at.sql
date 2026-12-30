@@ -1,4 +1,4 @@
--- 0154_deploy_config_seen_at.sql — when a pod last said it is still running
+-- 0156_deploy_config_seen_at.sql — when a pod last said it is still running
 -- (deployconfig.Touch, every few minutes), so the Deploy config page can tell
 -- the pods that run now from ones that were replaced. Rows written before
 -- this stop counting as running once nothing has touched them.
