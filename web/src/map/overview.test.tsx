@@ -59,6 +59,10 @@ class FakeMap {
   getLayer(id: string) { return this.layers.has(id) ? {} : undefined; }
   setStyle() { return this; }
   setPaintProperty = vi.fn();
+  project = ([lon, lat]: [number, number]) => ({ x: lon * 1000, y: -lat * 1000 });
+  unproject = ([x, y]: [number, number]) => ({ lng: x / 1000, lat: -y / 1000 });
+  hasImage = () => true;
+  removeLayer = vi.fn();
   getCanvas() { return document.createElement("canvas"); }
   getBounds() { return { contains: () => true }; }
   remove() { this.removed = true; }
@@ -160,6 +164,11 @@ describe("overview and charge maps", () => {
     map.fireLayer("click", "rivolt-drives-ends", { features: [{ properties: { id: "c1", stop: true } }] });
     expect(onSelect).not.toHaveBeenCalled();
     expect(onStop).toHaveBeenCalledWith("c1");
+  });
+
+  it("a two-way trip: the lines are solid, so nothing darkens where they meet", async () => {
+    render(<DrivesOverviewMap drives={drives.map((d, i) => ({ ...d, way: i ? ("back" as const) : ("out" as const) }))} />);
+    await waitFor(() => expect(FakeMap.last!.setPaintProperty).toHaveBeenCalledWith("rivolt-drives-line", "line-opacity", 1));
   });
 
   it("charge: the recorded pin, labelled with the user's own network, and torn down on unmount", async () => {

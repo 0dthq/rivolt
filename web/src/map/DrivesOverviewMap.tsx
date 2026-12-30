@@ -164,11 +164,12 @@ export function DrivesOverviewMap({
           map.addLayer({ id: "rivolt-drives-ends", type: "circle", source: ENDS, paint: { "circle-radius": 5, "circle-color": ["get", "color"], "circle-stroke-color": "#0a0a0a", "circle-stroke-width": 1.5 } });
         }
         if (twoWay) {
-          const ink = flavor === "light" ? WAY_LIGHT : WAY_DARK, edge = flavor === "light" ? LIGHT_CASING : "#0a0a0a";
+          const ink = flavor === "light" ? WAY_LIGHT : WAY_DARK;
           map.setPaintProperty("rivolt-drives-casing", "line-width", LOOK.casing);
           map.setPaintProperty("rivolt-drives-line", "line-width", LOOK.line);
+          map.setPaintProperty("rivolt-drives-line", "line-opacity", 1); // see-through lanes darken where they meet
           map.setPaintProperty("rivolt-drives-line", "line-color", ["match", ["coalesce", ["get", "way"], ""], "out", ink.out, "back", ink.back, ["coalesce", ["get", "color"], "#34d399"]]);
-          for (const way of ["out", "back"] as const) addArrow(map, `rivolt-arrow-${way}-${flavor}`, ink[way], edge, LOOK.arrowLong, LOOK.arrowWide);
+          for (const way of ["out", "back"] as const) addArrow(map, `rivolt-arrow-${way}-${flavor}`, ink[way], LOOK.arrowLong, LOOK.arrowWide, LOOK.rim);
           if (!map.getSource(ARROWS)) map.addSource(ARROWS, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
           if (map.getLayer(ARROWS)) map.removeLayer(ARROWS);
           map.addLayer({ id: ARROWS, type: "symbol", source: ARROWS, layout: { "icon-image": ["concat", "rivolt-arrow-", ["get", "way"], `-${flavor}`], "icon-rotate": ["get", "rotate"], "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true } }, "rivolt-drives-ends");

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { lanes, LOOK, placeArrows, type Ends, type Px, type Way } from "./ways";
+import tripFixture from "./__fixtures__/ways-trip.json";
 
 // Screen px, y downwards: travelling east, the right-hand side is south (larger y).
 const line = (...at: Px[]): Px[] => at.flatMap((p, i) => (i === 0 ? [p] : Array.from({ length: 20 }, (_, k) => [at[i - 1][0] + ((p[0] - at[i - 1][0]) * (k + 1)) / 20, at[i - 1][1] + ((p[1] - at[i - 1][1]) * (k + 1)) / 20] as Px)));
@@ -94,4 +95,78 @@ describe("placeArrows", () => {
   it("draws none on a line that is neither way", () => {
     expect(placeArrows([leg("", [0, 0], [600, 0])], [])).toEqual([]);
   });
+});
+
+describe("the look", () => {
+  it("has a head a phone can read, whose rim stays off the other lane", () => {
+    expect(LOOK.arrowLong).toBeGreaterThanOrEqual(8);
+    expect(LOOK.arrowLong).toBeLessThanOrEqual(9);
+    for (const l of [LOOK, LOOK.card]) {
+      expect(l.arrowWide).toBeGreaterThan(l.line);
+      expect(l.arrowWide / 2 + l.rim).toBeLessThanOrEqual(2 * l.offset - l.line / 2 + 0.01);
+      expect(2 * l.offset - l.line).toBeGreaterThanOrEqual(2);
+      expect(2 * l.offset - l.line).toBeLessThanOrEqual(4);
+    }
+  });
+});
+
+describe("smooth drawing", () => {
+  const turns = (p: Px[]) => p.slice(1, -1).map((q, i) => {
+    const d = Math.atan2(p[i + 2][1] - q[1], p[i + 2][0] - q[0]) - Math.atan2(q[1] - p[i][1], q[0] - p[i][0]);
+    return (Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) * 180) / Math.PI;
+  });
+
+  it("rounds a corner without leaving the road", () => {
+    const [out] = lanes([leg("out", [0, 100], [200, 100], [200, 300])], LOOK.offset);
+    expect(Math.max(...turns(out))).toBeLessThan(35);
+    // The corner itself, offset to the right, stays within the radius of where the two straight lanes would cross.
+    const corner: Px = [200 - LOOK.offset, 100 + LOOK.offset];
+    expect(Math.min(...out.map((q) => gap(q, corner)))).toBeLessThan(LOOK.round / 2 + 1);
+  });
+
+  it("ends both ways on the stored point, in one, with no hook from a short turn there", () => {
+    const [out, back] = lanes([leg("out", [0, 100], [600, 100], [600, 122]), leg("back", [600, 122], [600, 100], [0, 100])], LOOK.card.offset, 40);
+    expect(gap(out[out.length - 1], [600, 122])).toBeLessThan(0.1);
+    expect(gap(back[0], [600, 122])).toBeLessThan(0.1);
+    // Past the corner that was the hook, neither line turns sharply.
+    expect(Math.max(...turns(out), ...turns(back))).toBeLessThan(35);
+  });
+
+  it("puts three arrows on each way of a long trip, also where one end of it has only short straights", () => {
+    // 700 px straight, then short straight pieces between bends.
+    const steps = Array.from({ length: 6 }, (_, i) => [[700 + i * 70, 100 + (i % 2) * 30], [700 + i * 70 + 40, 100 + (i % 2) * 30]] as Px[]).flat();
+    const road: Px[] = [[0, 100], ...steps, [1120, 100]];
+    const legs = [leg("out", ...road), leg("back", ...[...road].reverse())];
+    const arrows = placeArrows(lanes(legs, LOOK.offset).map((pts, i) => ({ way: legs[i].way, pts })), []);
+    for (const way of ["out", "back"]) {
+      const x = arrows.filter((a) => a.way === way).map((a) => a.at[0]).sort((a, b) => a - b);
+      expect(x).toHaveLength(3);
+      expect(x[2]).toBeGreaterThan(760);
+    }
+  });
+});
+
+// The made-up trip of the pictures, in the trip page's own pixels.
+describe("the picture trip", () => {
+  const trip = tripFixture as unknown as Record<string, Px[]>;
+  for (const variant of ["same", "diff"]) {
+    const legs = () => [leg("out", ...trip.d1), leg("out", ...trip.d2), leg("back", ...trip[variant + "4"]), leg("back", ...trip[variant + "5"])];
+
+    it(`starts and ends each way on the stored points (${variant} road back)`, () => {
+      const laid = lanes(legs(), LOOK.offset);
+      for (const [lane, at, stored] of [[0, 0, trip.d1[0]], [1, -1, trip.d2[trip.d2.length - 1]], [2, 0, trip[variant + "4"][0]], [3, -1, trip[variant + "5"][trip[variant + "5"].length - 1]]] as [number, number, Px][]) {
+        expect(gap(laid[lane].at(at)!, stored)).toBeLessThan(0.1);
+      }
+    });
+
+    it(`has three arrows each way, one of them on the eastern part (${variant} road back)`, () => {
+      const l = legs(), east = Math.max(...l.flatMap((d) => d.pts.map((p) => p[0])));
+      const arrows = placeArrows(lanes(l, LOOK.offset).map((pts, i) => ({ way: l[i].way, pts })), trip.stops);
+      for (const way of ["out", "back"]) {
+        const mine = arrows.filter((a) => a.way === way);
+        expect(mine).toHaveLength(3);
+        expect(Math.max(...mine.map((a) => a.at[0]))).toBeGreaterThan(east - 90);
+      }
+    });
+  }
 });
