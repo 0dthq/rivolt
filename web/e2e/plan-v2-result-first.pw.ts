@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_PLAN, DEMO_PRESETS, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // plan_v2, item 1: once a plan is shown the form folds to one summary line (route, departure, starting charge) with an
 // Edit control, at phone and desktop widths; with the key off the desktop form stays open beside the result.
@@ -35,7 +36,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect(edit).toContainText(/→/);
       await expect(edit).toContainText(/Leaves now|AM|PM/);
       await expect(page.getByRole("button", { name: /^(Plan trip|Update plan)$/ })).toBeHidden();
-      await page.waitForTimeout(800);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `item1-${w}-${theme}-collapsed.png`) });
       await edit.click();
       await expect(page.getByRole("button", { name: "Update plan" })).toBeVisible();

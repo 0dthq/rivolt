@@ -5,6 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { stubApi } from "./stub";
 import { currentMonth, ledgerMonthFixture, ledgerMonthFromReceipts, ledgerSummaryFixture, type Receipt } from "../src/lib/ledger";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // Money's edge states for users who open it for the first time: nothing
 // this month, only home AC, only Rivian-billed, an R2 owner (91.5 kWh pack,
@@ -133,7 +134,7 @@ for (const sc of SCENARIOS) {
       if (sc.name.startsWith("no-charges") || sc.name === "brand-new-user") await expect(page.getByText(/No charges recorded yet|Nothing priced yet/).first()).toBeVisible();
       else await expect(page.getByRole("region", { name: "Statement" })).toBeVisible();
       for (const t of sc.text) await expect(page.getByText(t).first()).toBeVisible();
-      await page.waitForTimeout(500);
+      await quiet(page, { stillFor: 500 });
       const body = await page.locator("main").innerText();
       for (const a of sc.absent ?? []) expect(body, String(a)).not.toMatch(a);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

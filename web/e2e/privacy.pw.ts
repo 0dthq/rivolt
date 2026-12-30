@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // /privacy: the short policy, public and signed out, from one markdown source. Placeholders the
 // owner fills in stay visible; the draft markers, the banner and the Mail line are gone.
@@ -34,7 +35,7 @@ for (const theme of ["dark", "light"] as const) {
       // The Terms are published: the reference links to section 2.
       await expect(doc.getByRole("link", { name: "Terms", exact: true })).toHaveAttribute("href", "/terms#2");
       await expect(doc.getByText("support@rivolt.dev").first()).toBeVisible();
-      await page.waitForTimeout(300);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `privacy-${w}-${theme}.png`), fullPage: true });
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
       const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();

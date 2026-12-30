@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Saving a trip from the result itself: a fresh plan (nothing loaded from Saved), single-day and multi-day.
 // Owner report (prod 0.37.1): Save trip did nothing, and the server never saw a POST /api/trips/saved, because
@@ -75,7 +76,7 @@ for (const v of [
     const save = page.locator("[data-save-trip]");
     await expect(save.getByRole("button", { name: "Save trip" })).toBeVisible();
     expect(created).toHaveLength(0);
-    await page.waitForTimeout(500);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `save-bar-${v.n}-dark.png`) });
     await save.getByRole("button", { name: "Save trip" }).click();
     // A name is suggested, so it is one more tap.

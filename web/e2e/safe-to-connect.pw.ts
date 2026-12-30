@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // /safe-to-connect: what connecting a Rivian account means (public, signed out), from one markdown
 // source, linked from the landing page's footer.
@@ -26,7 +27,7 @@ for (const theme of ["dark", "light"] as const) {
       expect(text).toContain("such as drives, charges, battery and location");
       expect(text).toContain("It never unlocks, starts or drives your truck");
       expect(text).toContain("not affiliated with, endorsed by or sponsored by Rivian");
-      await page.waitForTimeout(300);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `safe-to-connect-${w}-${theme}.png`), fullPage: true });
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
       const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();

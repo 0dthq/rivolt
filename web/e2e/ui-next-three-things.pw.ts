@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // "Three things you may not have turned on" on Now: only what the account hasn't turned on, only what the
 // server offers, gone when there is nothing left or when hidden.
@@ -45,7 +46,7 @@ for (const v of [
     await expect(card.locator("[data-three-things-row='lease']").getByRole("link", { name: "Add lease" })).toHaveAttribute("href", "/settings#lease");
     await expect(card.locator("[data-three-things-row='statement']").getByRole("link", { name: "Turn on" })).toHaveAttribute("href", "/settings?tab=notifications");
     await expect.poll(() => events.filter((e) => e.name === "alert_shown")).toEqual([{ name: "alert_shown", props: { kind: "three_things" } }]);
-    await page.waitForTimeout(500);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `three-things-${v.n}-dark.png`) });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
@@ -56,7 +57,7 @@ for (const v of [
     await expect(page.locator("[data-three-things]")).toHaveCount(0);
     await expect.poll(() => events.filter((e) => e.name === "alert_dismiss")).toEqual([{ name: "alert_dismiss", props: { kind: "three_things" } }]);
     await page.reload();
-    await page.waitForTimeout(800);
+    await quiet(page, { stillFor: 800 });
     await expect(page.locator("[data-three-things]")).toHaveCount(0);
     await ctx.close();
   });
@@ -77,7 +78,7 @@ test("with all three on, or push not offered, there is no card", async ({ browse
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   const page = await ctx.newPage();
   const { card, events } = await open(page, { subs: 1, lease: true, statement: { available: true, enabled: true } });
-  await page.waitForTimeout(1200);
+  await quiet(page, { stillFor: 1200 });
   await expect(card).toHaveCount(0);
   expect(events.filter((e) => e.name === "alert_shown")).toEqual([]);
   await ctx.close();

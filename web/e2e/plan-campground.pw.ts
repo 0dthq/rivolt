@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Recreation.gov campgrounds in the planner, on the Pasadena to Mammoth route: the suggestion card, the "Camping" chip and
 // legend on the map, and the overnight row with its credit. Stubbed responses only (no campground is on that route in the data).
@@ -181,6 +182,7 @@ test("using a campground re-plans with it as the night, its outlet and the hooku
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark", timezoneId: "America/Los_Angeles" });
   const page = await ctx.newPage();
   const reqs: { days: { overnight?: { hookup?: string; l2_kw: number; name: string } }[] }[] = [];
+  await page.clock.install(); // the absences below run the page's own timers on
   await open(page, []);
   // The tap alone re-plans: no Plan press. A double click is still one plan, and the name shows while it plans.
   let release = () => {};
@@ -196,7 +198,7 @@ test("using a campground re-plans with it as the night, its outlet and the hooku
   // The plan on screen stays; what is being planned is said beside the button.
   await expect(page.locator("[data-plan-submit]").getByText("Re-planning with Convict Lake Campground (campground) as the night")).toBeVisible();
   await expect(page.locator("[data-overnight-suggestions]")).toBeVisible();
-  await page.waitForTimeout(300);
+  await quiet(page, { stillFor: 300, held: /\/api\/trips\/plan-multiday/ });
   release();
   await expect.poll(() => reqs.length).toBe(1);
   const sent = reqs[0].days.map((d) => d.overnight).filter(Boolean);
@@ -205,7 +207,8 @@ test("using a campground re-plans with it as the night, its outlet and the hooku
   const night = page.locator("[data-overnight-stop]").filter({ hasText: "Convict Lake Campground (campground)" });
   await expect(night.getByLabel("Hookup at the stop")).toHaveValue("nema_14_50");
   await expect(night.getByLabel("Planned power in kW")).toHaveValue("7.2");
-  await page.waitForTimeout(500);
+  await page.clock.runFor(1_000);
+  await quiet(page);
   expect(reqs.length).toBe(1);
 
   // Use on the place that is already the night: one plan, and nothing left armed for the next edit.
@@ -215,7 +218,8 @@ test("using a campground re-plans with it as the night, its outlet and the hooku
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Pasadena to Mammoth/ }).click();
   await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
-  await page.waitForTimeout(500);
+  await page.clock.runFor(1_000);
+  await quiet(page);
   expect(reqs.length).toBe(2);
   await ctx.close();
 });
@@ -259,12 +263,14 @@ for (const v of [
     test(`${v.name} ${scheme}: the Use button holds its place from the first paint to one second later (key on)`, async ({ browser }) => {
       const ctx = await browser.newContext({ viewport: { width: v.w, height: v.h }, colorScheme: scheme, timezoneId: "America/Los_Angeles" });
       const page = await ctx.newPage();
+      await page.clock.install();
       await open(page, [], true);
       const use = page.getByRole("button", { name: "Use Convict Lake Campground (campground) as the overnight stop" });
       await expect(use).toBeVisible();
       const top = () => use.evaluate((e) => Math.round(e.getBoundingClientRect().top + window.scrollY));
       const atOpen = await top();
-      await page.waitForTimeout(1000);
+      await page.clock.runFor(1_500);
+      await quiet(page);
       const later = await top();
       expect(later - atOpen, `the Use button moved from ${atOpen} to ${later}`).toBe(0);
       // The still: the first day's map and chip rows, a second after the plan opened.

@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { e2eNow } from "./clock";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Now and Truck: screenshots per state and viewport, and axe.
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
@@ -32,7 +33,7 @@ for (const v of VIEWS) {
         if (scenario === "charging") {
           for (let i = 0; i < 4; i++) await page.clock.runFor(16_000);
         }
-        await page.waitForTimeout(900);
+        await quiet(page);
         await page.screenshot({ path: path.join(SHOTS, `uinext-now-${scenario}-${v.name}-${state}.png`) });
         await ctx.close();
       });
@@ -44,7 +45,7 @@ for (const v of VIEWS) {
       await stubApi(page, { drain: "ok" });
       await page.goto("/truck");
       await expect(page.getByText("Battery capacity")).toBeVisible();
-      await page.waitForTimeout(900);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `uinext-truck-${v.name}-${state}.png`), fullPage: v.name === "iphone" });
       await ctx.close();
     });
@@ -66,7 +67,7 @@ for (const [name, url, scenario] of [
     });
     await stubApi(page, { scenario, drain: "ok" });
     await page.goto(url);
-    await page.waitForTimeout(1200);
+    await quiet(page);
     const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
     const summary = res.violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
     expect(summary, summary.join("\n")).toEqual([]);

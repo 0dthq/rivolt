@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { e2eNow } from "./clock";
 import { stubApi, VEHICLE_ID } from "./stub";
+import { quiet } from "./settle";
 
 // "Your first charge" on Now: three states (priced, no home rate, first drive only), then gone after a week
 // or once hidden. The notification row and the install offer only appear where they can work.
@@ -52,7 +53,7 @@ for (const v of [
     await expect(card.getByRole("link", { name: "See the receipt" })).toHaveAttribute("href", "/charges/c-first");
     await expect(card.getByRole("link", { name: "Open Money" })).toHaveAttribute("href", "/money");
     await expect(card.getByRole("link", { name: "Add lease" })).toBeVisible();
-    await page.waitForTimeout(500);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `first-charge-${v.n}-dark.png`) });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
@@ -62,7 +63,7 @@ for (const v of [
     await card.getByRole("button", { name: "Hide this" }).click();
     await expect(page.locator("[data-first-charge]")).toHaveCount(0);
     await page.reload();
-    await page.waitForTimeout(800);
+    await quiet(page, { stillFor: 800 });
     await expect(page.locator("[data-first-charge]")).toHaveCount(0);
     await ctx.close();
   });
@@ -95,7 +96,7 @@ test("after a week, or with a lease already added, the card or its row is gone",
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   const page = await ctx.newPage();
   const old = await open(page, { charges: [charge({ StartedAt: ago(9 * 86_400_000) })], drives: [drive({ StartedAt: ago(9 * 86_400_000) })] });
-  await page.waitForTimeout(800);
+  await quiet(page, { stillFor: 800 });
   await expect(old).toHaveCount(0);
   await ctx.close();
   const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });

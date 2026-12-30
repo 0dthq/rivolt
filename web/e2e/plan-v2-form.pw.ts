@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // plan_v2, item 5 (form polish): line icons in place of emoji, no chip for the place that is already the other end, the "N changed" badge,
 // the overnight explainer in one short line, and departure chips that never leave one alone on a line at 393 px.
@@ -46,7 +47,7 @@ for (const theme of ["dark", "light"] as const) {
         expect(text).toMatch(/📅/);
         await expect(page.locator("[data-plan-overnights] p")).toContainText("Going further than a day?");
       }
-      await page.waitForTimeout(300);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `item5-393-${theme}-${key ? "on" : "off"}.png`) });
       await ctx.close();
     });

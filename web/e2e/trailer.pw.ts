@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi, VEHICLE_ID } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // A trailer on a drive: the tag on the list and the drive page, the correction on the drive page, and the "Excludes N drives
 // with a trailer" note where an efficiency figure is shown.
@@ -45,7 +46,7 @@ for (const v of [
     const page = await ctx.newPage();
     await open(page, "/activity", DRIVES);
     await expect(page.locator("[data-drive-trailer]")).toHaveCount(1);
-    await page.waitForTimeout(400);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `trailer-list-${v.n}.png`), fullPage: true });
     await ctx.close();
   });
@@ -60,7 +61,7 @@ for (const v of [
     await expect(menu.getByRole("menuitemradio", { name: /Automatic/ })).toContainText("the truck reported a trailer");
     await expect(menu.getByRole("menuitemradio", { name: /Automatic/ })).toHaveAttribute("aria-checked", "true");
     await page.keyboard.press("Escape");
-    await page.waitForTimeout(400);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `trailer-drive-${v.n}.png`), fullPage: true });
     let body: unknown = null;
     await page.route(/\/api\/drives\/towing\/trailer$/, (r) => {
@@ -97,7 +98,7 @@ test("the efficiency view says how many drives it left out, and what they ran", 
   await page.addInitScript(() => localStorage.setItem("rivolt.period", JSON.stringify({ kind: "all", offset: 0 })));
   await page.goto("/activity?view=efficiency");
   await expect(page.locator("[data-eff-trailer]")).toContainText("Excludes 2 drives with a trailer, which ran 1.40 mi/kWh over 120 mi");
-  await page.waitForTimeout(400);
+  await quiet(page);
   await page.screenshot({ path: path.join(SHOTS, "trailer-efficiency-iphone.png"), fullPage: true });
   await ctx.close();
 });

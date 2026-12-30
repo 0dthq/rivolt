@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // One set of charger-type words (Fast, Medium, Hotel, Camping) on the planner's chips and stops, and an (i) that explains them on a tap, not a hover.
 const pt = (label: string, lat: number, lon: number) => ({ lat, lon, label });
@@ -38,13 +39,13 @@ for (const v of [
     // Every chip off (Medium is still on): turn it off too; then nothing is requested and no pins are drawn.
     await chips.getByRole("button", { name: "Medium", exact: true }).click();
     await expect(chips.getByRole("button", { name: "Medium", exact: true })).toHaveAttribute("aria-pressed", "false");
-    await page.waitForTimeout(300);
+    await quiet(page);
     const before = layerReqs.length;
     await chips.getByRole("button", { name: "Hotel", exact: true }).click(); // on: one request
     await expect.poll(() => layerReqs.length).toBe(before + 1);
     expect(layerReqs[layerReqs.length - 1]).toEqual(["hotels"]);
     await chips.getByRole("button", { name: "Hotel", exact: true }).click(); // off again: none
-    await page.waitForTimeout(500);
+    await quiet(page, { stillFor: 500 });
     expect(layerReqs.length).toBe(before + 1);
     await expect(chips).not.toContainText(/Level 2|Hotels with|Fast charging/);
     // The (i): a tap opens one sentence per type, Escape closes it and gives focus back.

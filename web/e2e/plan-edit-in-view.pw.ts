@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // refs #2536: after Plan, the page rests with the folded summary line and its Edit button in view (not under the top bar), and a real press on Edit opens the form.
 const SHOTS = process.env.PLAN_V2_SHOTS || path.join(process.cwd(), "e2e", "__screenshots__");
@@ -28,7 +29,7 @@ for (const v of [
       await page.getByRole("button", { name: "Plan trip" }).click();
       await expect(page.locator("[data-plan-bar]")).toHaveAttribute("data-collapsed", "true");
       // The scroll to the result runs for up to 3 s (it re-aims while the layout settles); look after it.
-      await page.waitForTimeout(3300);
+      await quiet(page);
       const edit = page.locator("[data-plan-edit]");
       const seen = await edit.evaluate((el) => {
         const r = el.getBoundingClientRect();

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Design "now_drive_graph" (with now_slot and now_tidy): the Now card of a driving truck draws the speed from the start of the drive to now,
 // with the battery as a quieter second line. A drive too short to draw, or the key off: the card is as it was. SHOTS_DIR makes the image-gate shots.
@@ -90,7 +91,7 @@ if (SHOTS) {
       await page.addInitScript((u) => localStorage.setItem("rivolt.preferences.v1", JSON.stringify({ distanceUnit: u })), unit);
       await open(page, CASES[c]);
       await page.addStyleTag({ content: "header, nav, .fixed, .sticky, [data-ui-header] { visibility: hidden !important }" });
-      await page.waitForTimeout(500);
+      await quiet(page);
       await page.locator("[data-now-v2]").first().screenshot({ path: `${SHOTS}/drive-${c}-${w}-${scheme}-${unit}.png` });
       await ctx.close();
     });

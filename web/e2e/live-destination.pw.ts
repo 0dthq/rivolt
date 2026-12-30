@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { stubApi, VEHICLE_ID, vehicleState, type NowScenario, type StubOptions } from "./stub";
+import { quiet } from "./settle";
 
 // While driving, the Live page's map shows where the truck's navigation is going (a pin and the planned route) and a row
 // "To {name}: {n} mi left, arrive {time}". It follows the endpoint's own answer (404 = off for the account), not a design key.
@@ -23,9 +24,17 @@ async function stepUntil(page: import("@playwright/test").Page, done: () => bool
   for (let i = 0; i < 20 && !(await done()); i++) {
     await page.clock.fastForward(POLL_MS);
     // Lets the request the poll started reach the route and its answer render.
-    await page.waitForTimeout(150);
+    await quiet(page);
   }
   expect(await done(), what).toBe(true);
+}
+// For what must not happen: the page's clock runs through two of its polls.
+async function twoPolls(page: import("@playwright/test").Page) {
+  await quiet(page);
+  await page.clock.fastForward(POLL_MS);
+  await quiet(page);
+  await page.clock.fastForward(POLL_MS);
+  await quiet(page);
 }
 const shown = async (page: import("@playwright/test").Page) => (await page.getByTestId("live-destination").count()) > 0;
 
@@ -62,7 +71,7 @@ test("the map keeps the truck and the pin in frame when the truck moves out of t
   await expect(page.getByTitle("Destination: Test Depot")).toBeVisible();
   trailMoved = true;
   await expect.poll(() => served & 2, { timeout: 40_000, intervals: [500] }).toBe(2);
-  await page.waitForTimeout(1000);
+  await quiet(page);
   moved = true;
   const centre = async (title: string) => {
     const b = (await page.getByTitle(title).boundingBox())!;
@@ -77,7 +86,7 @@ test("the map keeps the truck and the pin in frame when the truck moves out of t
   };
   // Both reads of the second batch have landed (the page asks every few seconds), then the camera has had its time.
   await expect.poll(() => served, { timeout: 40_000, intervals: [500] }).toBe(3);
-  await page.waitForTimeout(2000);
+  await quiet(page);
   await expect.poll(state, { timeout: 10_000, intervals: [500] }).toBe("framed");
 });
 
@@ -93,7 +102,7 @@ test("no trip (204): no row and no pin", async ({ page }) => {
   await stub(page, "driving", { designPreview: ["live_v2", "live_destination"], liveDestination: "none" });
   await page.goto("/live");
   await expect(page.getByTestId("live-drive-map")).toBeVisible();
-  await page.waitForTimeout(800);
+  await twoPolls(page);
   await expect(page.getByTestId("live-destination")).toHaveCount(0);
   await expect(page.getByTitle(/^Destination:/)).toHaveCount(0);
 });
@@ -104,7 +113,7 @@ test("feature off for the account (404): no row, and it asks once", async ({ pag
   await stub(page, "driving", { designPreview: ["live_v2", "live_destination"] });
   await page.goto("/live");
   await expect(page.getByTestId("live-drive-map")).toBeVisible();
-  await page.waitForTimeout(1500);
+  await twoPolls(page);
   await expect(page.getByTestId("live-destination")).toHaveCount(0);
   expect(asked).toBe(1);
 });
@@ -126,7 +135,7 @@ test("no design keys, feature off: no map, and it asks once", async ({ page }) =
   await stub(page, "driving", { designPreview: [] });
   await page.goto("/live");
   await expect(page.getByText("Max speed")).toBeVisible();
-  await page.waitForTimeout(1500);
+  await twoPolls(page);
   await expect(page.getByTestId("live-drive-map")).toHaveCount(0);
   await expect(page.getByTestId("live-destination")).toHaveCount(0);
   expect(asked).toBe(1);
@@ -137,7 +146,7 @@ test("no design keys, feature off: no map, and it asks once", async ({ page }) =
 test("no design keys, no trip (204): no map", async ({ page }) => {
   await stub(page, "driving", { designPreview: [], liveDestination: "none" });
   await page.goto("/live");
-  await page.waitForTimeout(1000);
+  await twoPolls(page);
   await expect(page.getByTestId("live-drive-map")).toHaveCount(0);
 });
 
@@ -147,7 +156,7 @@ for (const [w, h] of [[393, 852], [1280, 900]] as const) {
     await stub(page, "driving", { designPreview: ["live_v2", "live_destination"], liveDestination: "trip" });
     await page.goto("/live");
     await expect(page.getByTestId("live-destination")).toBeVisible();
-    await page.waitForTimeout(1500);
+    await quiet(page);
     await page.getByTestId("live-drive-map").scrollIntoViewIfNeeded();
     await page.getByTestId("live-drive-map").screenshot({ path: path.join(SHOTS, `live-destination-${w}.png`) });
   });
@@ -188,7 +197,7 @@ test("feature off: the waiting card keeps its line and draws no map", async ({ p
   await page.route(`**/api/live-drive/${VEHICLE_ID}`, (r) => r.fulfill({ status: 204 }));
   await page.goto("/live");
   await expect(page.getByText(/waiting for first frame/)).toBeVisible();
-  await page.waitForTimeout(800);
+  await twoPolls(page);
   await expect(page.getByTestId("live-drive-map")).toHaveCount(0);
 });
 

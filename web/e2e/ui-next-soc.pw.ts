@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Battery (SoC) trend, calm (the iPhone's rules): a soft daily band and one line, one faint limit, the
 // extremes named, a caption and no legend.
@@ -27,9 +28,9 @@ for (const theme of ["dark", "light"] as const) {
         }, theme);
         await stubApi(page, { scenario: "charging" });
         await page.goto("/");
-        await page.waitForTimeout(1500);
+        await quiet(page);
         await page.getByText("Battery (SoC) trend").first().scrollIntoViewIfNeeded();
-        await page.waitForTimeout(700);
+        await quiet(page);
         const chart = page.locator("[data-soc-trend]");
         await expect(chart).toBeVisible();
         // The band and the line, no strip, bars or legend.

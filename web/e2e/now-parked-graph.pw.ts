@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { stubApi } from "./stub";
 import { e2eNow } from "./clock";
 import { parkedSeriesFixture, type ParkedCase } from "./parkedSeriesFixture";
+import { quiet } from "./settle";
 
 // Design "now_parked_graph" (with now_tidy): the Now card of a parked, plugged or asleep truck draws the last 24 hours of the battery with its
 // sleeps and wake-ups, three figures and the projection. Too little data, an older server, or the key off: the card is as it was.
@@ -271,7 +272,7 @@ if (SHOTS) {
       await open(page, c, sc);
       // The fixed header and tab bar sit over the card in a tall element shot; they are not part of it.
       await page.addStyleTag({ content: `header, nav, .fixed, .sticky, [data-ui-header] { visibility: hidden !important }` });
-      await page.waitForTimeout(500);
+      await quiet(page);
       const card = page.locator("[data-now-v2]").first();
       await card.screenshot({ path: `${SHOTS}/${c}-${w}-${scheme}-t${text}-${unit}.png` });
       if (process.env.DSF) await page.getByTestId("now-parked-graph").locator("svg").first().screenshot({ path: `${SHOTS}/graph-${c}-${w}-${scheme}.png` });

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The Pro surfaces through a keyboard, a screen reader's tree and reduced motion (pm's accessibility pass): the Plan card in each state,
 // the Pro sheet, the lapse and payment-failed notices, the limit notes and the locked vehicle. The server's answers are stubbed.
@@ -275,7 +276,7 @@ for (const act of ["focus", "escape"] as const) {
     } else {
       await expect(sheet).toBeVisible();
       // Give any later effect its chance to steal focus back.
-      await page.waitForTimeout(500);
+      await quiet(page);
       expect(await page.evaluate(() => document.activeElement?.getAttribute("type"))).toBe("radio");
     }
     await ctx.close();

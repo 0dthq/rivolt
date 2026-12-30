@@ -5,6 +5,7 @@ import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
 import { currentMonth, ledgerMonthFixture } from "../src/lib/ledger";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // Money with Rivian receipts (flag rivian_receipts): a matched session shows what Rivian
 // billed with "Billed by Rivian", the rest show "Estimated"; the month total is split the
@@ -72,7 +73,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect(row).toContainText("Barstow 12");
       expect(await page.locator("[data-billed-where]").count()).toBe(1);
       await row.scrollIntoViewIfNeeded();
-      await page.waitForTimeout(500);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `money-billed-${w}-${theme}.png`) });
       const res = await page.evaluate(() => ({
         overflow: document.documentElement.scrollWidth > window.innerWidth + 1,

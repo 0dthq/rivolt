@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // plan_v2, item 9: one arrival number on the screen (the end row says the weather-corrected figure the gauge says, Rivian's own beside it in small
 // text); the folded summary never cuts the departure or the charge (places are the city, full text in the title); the phone sheet's peek does not
@@ -151,11 +152,11 @@ for (const scheme of ["light", "dark"] as const) {
     const line = page.locator("[data-low-point-line]");
     await expect(line).toHaveText("Only 2% at Sample Fast Charge, Barstow");
     await expect(line).toBeInViewport({ ratio: 1 });
-    await page.waitForTimeout(1500); // the map and the sheet settle, for the picture
+    await quiet(page); // the map and the sheet settle, for the picture
     await page.screenshot({ path: path.join(SHOTS, `low-peek-${scheme}.png`) });
     await line.click();
     await expect(page.locator("[data-low-point]")).toBeInViewport({ ratio: 1 });
-    await page.waitForTimeout(600); // the sheet's slide, for the picture
+    await quiet(page, { stillFor: 600 }); // the sheet's slide, for the picture
     await page.screenshot({ path: path.join(SHOTS, `low-open-${scheme}.png`) });
     // The open sheet has the warning in full, so the short line goes; Map brings it back.
     await expect(line).toHaveCount(0);

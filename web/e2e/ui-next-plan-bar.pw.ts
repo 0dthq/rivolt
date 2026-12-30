@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Planner route bar (signed in): From/To rows with a swap, departure
 // chips, the start SoC slider, and the rest under More options.
@@ -30,7 +31,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect(bar.locator("[data-plan-field][data-heading='From']")).toContainText("Home");
       await bar.getByRole("button", { name: "Swap From and To" }).click();
       await expect(bar.locator("[data-plan-field][data-heading='To']")).toContainText("Home");
-      await page.waitForTimeout(500);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `bar-${v.n}-${theme}-after.png`) });
       // More options: closed by default, drive mode lives inside.
       const toggle = bar.locator("[data-plan-more-toggle]");
@@ -112,7 +113,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect(adapter).toBeVisible();
       await adapter.click();
       await expect(adapter).toHaveAttribute("aria-checked", "true");
-      await page.waitForTimeout(400);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `bar-matrix-${vp.w}-${theme}.png`), fullPage: true });
       const res = await page.evaluate(() => {
         const bar = document.querySelector("[data-plan-bar]")!;

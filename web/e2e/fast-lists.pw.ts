@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi, vehicleState, VEHICLE_ID } from "./stub";
+import { quiet } from "./settle";
 
 // Every VehicleState field the Live panel reads, so nothing renders from a missing string.
 const BLANK_STATE = {
@@ -92,7 +93,7 @@ test("the full lists load once and are reused across screens", async ({ browser 
   await expect(page).toHaveURL(/\/activity/);
   await page.getByRole("link", { name: "Now" }).click();
   await expect(page).toHaveURL(/\/$/);
-  await page.waitForTimeout(800);
+  await quiet(page);
   expect(big(calls, "/api/drives")).toBe(1);
   expect(big(calls, "/api/charges")).toBe(1);
   await ctx.close();
@@ -101,6 +102,7 @@ test("the full lists load once and are reused across screens", async ({ browser 
 test("the Live view asks for one drive and one charge, and does not poll the lists while a session is in flight", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   const page = await ctx.newPage();
+  await page.clock.install(); // the page's timers can be run ahead
   const calls = await counted(page);
   // Moving (so a session counts as in flight, the case that used to poll every 5 s) while the panel shows the parked summary.
   await page.route(new RegExp(`/api/state/${VEHICLE_ID}`), (r) =>
@@ -110,7 +112,8 @@ test("the Live view asks for one drive and one charge, and does not poll the lis
   await expect.poll(() => calls.filter((c) => c.limit === "1").length).toBeGreaterThanOrEqual(2);
   const before = calls.length;
   // Longer than the old 5 s list poll.
-  await page.waitForTimeout(12_000);
+  await page.clock.runFor(12_000);
+  await quiet(page);
   expect(big(calls, "/api/drives")).toBe(0);
   expect(big(calls, "/api/charges")).toBe(0);
   expect(calls.length).toBe(before);

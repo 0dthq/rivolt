@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { stubApi, VEHICLE_ID } from "./stub";
+import { quiet } from "./settle";
 
 const SHOTS = process.env.SHOTS_DIR;
 
@@ -41,7 +42,7 @@ for (const scheme of ["light", "dark"] as const) {
       const card = page.locator("[data-plan-offer]");
       await expect(card).toBeVisible();
       await expect(page.locator("[data-first-day]")).toBeVisible();
-      await page.waitForTimeout(500);
+      await quiet(page);
       const top = async (s: string) => (await page.locator(s).first().boundingBox())!.y;
       const truck = (await page.locator("[data-ui-hero]").first().boundingBox())!;
       const offerTop = await top("[data-plan-offer]");

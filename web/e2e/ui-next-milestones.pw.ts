@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi, VEHICLE_ID } from "./stub";
+import { quiet } from "./settle";
 
 // A milestone on Now: the server's words, newest first, one at a time, dismissible.
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
@@ -38,7 +39,7 @@ for (const v of [
     const card = page.locator("[data-milestone]");
     await expect(card).toContainText("1,000 miles");
     await expect(card).toContainText("1,000 miles recorded in Rivolt: 2.50 mi/kWh, $0.04/mi");
-    await page.waitForTimeout(500);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `milestone-${v.n}-dark.png`) });
     const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
     const summary = res.violations.map((x) => `${x.id}: ${x.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
@@ -59,7 +60,7 @@ test("a server without milestones shows nothing", async ({ browser }) => {
   const page = await ctx.newPage();
   await open(page, { status: 404 });
   await expect(page.getByRole("heading", { name: /Now|Rivolt/ }).first()).toBeVisible().catch(() => undefined);
-  await page.waitForTimeout(800);
+  await quiet(page, { stillFor: 800 });
   await expect(page.locator("[data-milestone]")).toHaveCount(0);
   await ctx.close();
 });

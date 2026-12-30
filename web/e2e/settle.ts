@@ -1,4 +1,4 @@
-import { expect, type Page, type Request } from "@playwright/test";
+import { expect, type Page, type Request, type Locator } from "@playwright/test";
 
 // Resolves when the page has stopped moving: the scroll position and the boxes of everything matching `selectors` (and every
 // map marker on the page) are the same for `frames` animation frames in a row. A fixed wait is a guess at how long a
@@ -37,6 +37,7 @@ export async function faded(page: Page): Promise<void> {
   await page.waitForFunction(() => document.getAnimations().every((a) => !(a instanceof CSSTransition) || a.playState === "finished"));
 }
 
+// The page's requests still unanswered. stubApi starts the count, so every spec that stubs the API has it.
 const open = new WeakMap<Page, Set<Request>>();
 export function watchRequests(page: Page): void {
   if (open.has(page)) return;
@@ -58,25 +59,29 @@ export function watchRequests(page: Page): void {
 // Resolves when the page has nothing left to do: every request is answered, no fade or movement is running and nothing on
 // the page has changed for a few looks in a row. It stands where a test used to sleep for a while, before a picture, a
 // measurement or a check that something did not appear. It does not see a timer that has not fired: a check of what a timer
-// must not do sets the page's clock and runs it (page.clock). Asked from here, so it also works under an installed clock.
-export async function quiet(page: Page): Promise<void> {
+// must not do sets the page's clock and runs it (page.clock), or, where the page has to run in real time (a gliding sheet, a
+// scroll), asks for the page to stay unchanged `stillFor` that long: a change starts the count again. Asked from here, so it also works under an installed clock.
+export async function quiet(page: Page, { held, loops, stillFor = 0 }: { held?: RegExp; loops?: string; stillFor?: number } = {}): Promise<void> {
   const waiting = open.get(page);
   if (!waiting) throw new Error("quiet(page) needs watchRequests(page) before the first request (stubApi does it)");
   let last: string[] = [];
   let same = 0;
+  let since = Date.now();
   let why = "no look was taken";
   try {
     await expect
       .poll(
         async () => {
           // A page that navigates during a look throws here: look again.
-          const now = await page.evaluate(() => {
+          const now = await page.evaluate((loops) => {
             const name = (el: Element | null | undefined) => (el ? `${el.tagName.toLowerCase()} "${el.getAttribute("class")?.slice(0, 60) ?? ""}"` : "?");
             // An animation that follows the scroll position has no end of its own: what it moves is seen by the boxes below.
             const running = document.getAnimations().filter((a) => a.playState === "running" && a.timeline === document.timeline);
             const target = (a: Animation) => (a.effect as KeyframeEffect | null)?.target;
             // What never stops (a spinner, a pulse) is not waited for, and neither is anything inside it.
-            const forever = running.filter((a) => a.effect?.getTiming().iterations === Infinity).map(target);
+            // Nor what a script redraws for ever, which the caller names (`loops`): it cannot be told from here.
+            const scripted = loops ? [...document.querySelectorAll(loops)] : [];
+            const forever = [...running.filter((a) => a.effect?.getTiming().iterations === Infinity).map(target), ...scripted];
             const moving = running.filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => name(target(a)));
             const boxes = [...document.querySelectorAll("body *")]
               .filter((el) => !forever.some((f) => f?.contains(el)))
@@ -84,8 +89,8 @@ export async function quiet(page: Page): Promise<void> {
                 const r = el.getBoundingClientRect();
                 return `${name(el)} at ${Math.round(r.top)},${Math.round(r.left)} ${Math.round(r.width)}x${Math.round(r.height)}`;
               });
-            return [`moving: ${moving.join("; ")}`, `scroll: ${window.scrollX},${window.scrollY}`, `text: ${document.body.textContent}`, ...boxes];
-          }).catch((e: Error) => e);
+            return [`moving: ${moving.join("; ")}`, `scroll: ${window.scrollX},${window.scrollY}`, `text: ${scripted.reduce((text, el) => text.replace(el.textContent ?? "", ""), document.body.textContent ?? "")}`, ...boxes];
+          }, loops).catch((e: Error) => e);
           if (now instanceof Error) {
             why = now.message;
             same = 0;
@@ -93,17 +98,39 @@ export async function quiet(page: Page): Promise<void> {
           }
           const changed = now.findIndex((line, i) => line !== last[i]);
           const still = changed < 0 && now.length === last.length;
-          if (waiting.size) why = `unanswered: ${[...waiting].map((r) => r.url()).join(" ")}`;
+          const unanswered = [...waiting].filter((r) => !held?.test(r.url()));
+          if (unanswered.length) why = `unanswered: ${unanswered.map((r) => r.url()).join(" ")}`;
           else if (now[0] !== "moving: ") why = now[0];
           else if (!still && last.length) why = `changed: ${String(last[changed]).slice(0, 200)} -> ${String(now[changed]).slice(0, 200)}`;
-          same = !waiting.size && still && now[0] === "moving: " ? same + 1 : 0;
+          same = !unanswered.length && still && now[0] === "moving: " ? same + 1 : 0;
+          if (!same) since = Date.now();
           last = now;
-          return same >= 3;
+          return same >= 3 && Date.now() - since >= stillFor;
         },
-        { intervals: [50, 100] },
+        { intervals: [50, 100], timeout: 5_000 + stillFor },
       )
       .toBe(true);
   } catch {
     throw new Error(`the page never went quiet. Last seen ${why}`);
   }
+}
+
+// The target's picture once the page is quiet and the picture has stopped changing: a map draws inside its canvas,
+// where quiet() cannot look.
+export async function stillPicture(page: Page, target: Locator, options: { held?: RegExp } = {}): Promise<Buffer> {
+  await quiet(page, options);
+  let last = await target.screenshot({ animations: "disabled" });
+  let same = 0;
+  await expect
+    .poll(
+      async () => {
+        const now = await target.screenshot({ animations: "disabled" });
+        same = now.equals(last) ? same + 1 : 0;
+        last = now;
+        return same >= 2;
+      },
+      { message: "the picture never stopped changing", intervals: [250], timeout: 10_000 },
+    )
+    .toBe(true);
+  return last;
 }

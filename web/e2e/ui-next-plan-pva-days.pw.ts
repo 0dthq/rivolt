@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // Plan vs actual for a saved multi-day trip: one comparison per day, each linked on its own.
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
@@ -56,7 +57,7 @@ for (const v of [
     for (const d of [1, 2, 3]) await expect(page.getByRole("heading", { name: `Day ${d}: plan vs actual` })).toBeVisible();
     await expect(page.getByText("Drive this day and the actuals appear here.")).toBeVisible();
     await expect(page.getByText("Actuals come from the drives and charges Rivolt recorded on that day.")).toBeVisible();
-    await page.waitForTimeout(600);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `pva-days-${v.n}-dark.png`), fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     // Confirming day 2's suggestion names the day.

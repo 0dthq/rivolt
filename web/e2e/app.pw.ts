@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi, type NowScenario, type StubOptions } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // Smoke + screenshot harness. Every page is stubbed with fake data
 // and each view is captured on a
@@ -240,7 +241,8 @@ for (const view of views) {
           expect(Math.abs(lum(fg) - lum(bg))).toBeGreaterThan(80);
         }
 
-        await page.waitForTimeout(250);
+        // The landing page's sample trip is drawn by a script for as long as it is on screen.
+        await quiet(page, view.name === "landing" ? { loops: ".lp-trip" } : {});
         await page.screenshot({
           path: path.join(SHOTS, `${scheme}-${vpName}-${view.name}.png`),
           fullPage: true,
@@ -262,7 +264,7 @@ test("the public demo makes no session or Rivian-account calls", async ({ browse
   await expect(page.getByRole("heading", { name: /Rivolt demo/ })).toBeVisible();
   for (const tab of ["Money", "Activity", "Now"]) {
     await page.getByRole("link", { name: tab }).first().click();
-    await page.waitForTimeout(400);
+    await quiet(page, { stillFor: 400 });
   }
   expect(paths).not.toContain("/api/auth/me");
   expect(paths).not.toContain("/api/settings/rivian/");
