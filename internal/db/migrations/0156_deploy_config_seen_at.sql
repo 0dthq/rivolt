@@ -3,4 +3,5 @@
 -- the pods that run now from ones that were replaced. Rows written before
 -- this stop counting as running once nothing has touched them.
 -- Rollback: ALTER TABLE deploy_config_reports DROP COLUMN IF EXISTS seen_at;
+SET LOCAL lock_timeout = '5s';
 ALTER TABLE deploy_config_reports ADD COLUMN IF NOT EXISTS seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
