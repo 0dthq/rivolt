@@ -32,12 +32,14 @@ function page(storage: Map<string, string> | null, now: { t: number }, dispatch?
   };
   const location = { reload: () => reloads++ };
   const setTimeout = (fn: () => void) => timers.push(fn);
+  const clearTimeout = (id: number) => (timers[id - 1] = () => {});
   const date = { now: () => now.t };
-  new Function("window", "sessionStorage", "location", "setTimeout", "Date", code)(
+  new Function("window", "sessionStorage", "location", "setTimeout", "clearTimeout", "Date", code)(
     win,
     sessionStorage,
     location,
     setTimeout,
+    clearTimeout,
     date,
   );
   return {
@@ -48,6 +50,7 @@ function page(storage: Map<string, string> | null, now: { t: number }, dispatch?
       return prevented;
     },
     flush: () => timers.splice(0).forEach((fn) => fn()),
+    leave: () => handlers.beforeunload?.forEach((h) => h({})),
     reloads: () => reloads,
   };
 }
@@ -123,5 +126,39 @@ describe("asset-guard.js", () => {
     boom.preloadError();
     boom.flush();
     expect(boom.reloads()).toBe(1);
+  });
+
+  // WebKit fails the files still loading when the person opens another address, right after beforeunload. A reload then would replace the
+  // page they asked for with the one they were leaving.
+  it("does not take a file cancelled by leaving the page for a missing one", () => {
+    const now = { t: 1_000 };
+    const storage = new Map<string, string>();
+    const p = page(storage, now);
+    p.leave();
+    p.error(script("https://rivolt.dev/assets/index-NEW.js"));
+    expect(p.preloadError()).toBe(true);
+    p.flush();
+    expect(p.reloads()).toBe(0);
+    expect(storage.size).toBe(0);
+
+    // The page stayed after all (a download or mail link also fires beforeunload): a later failure is a real one.
+    now.t += 5_000;
+    p.error(script("https://rivolt.dev/assets/index-NEW.js"));
+    p.flush();
+    expect(p.reloads()).toBe(1);
+  });
+
+  it("drops a reload already on its way when the person leaves", () => {
+    const now = { t: 1_000 };
+    const p = page(new Map(), now);
+    p.error(script("https://rivolt.dev/assets/index-NEW.js"));
+    p.leave();
+    p.flush();
+    expect(p.reloads()).toBe(0);
+
+    now.t += 5_000;
+    expect(p.preloadError()).toBe(true);
+    p.flush();
+    expect(p.reloads()).toBe(1);
   });
 });

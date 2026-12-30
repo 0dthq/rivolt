@@ -334,6 +334,17 @@ jobs:
         working-directory: web
         run: node scripts/bundle-total.mjs ../internal/web/dist --baseline bundle-baseline.json 500 --admin 60
 
+      # A new library on one page passes the total and the first-load check: each main page's first visit is held against the base's build of it.
+      - name: Each page's first visit, against the base
+        if: github.event_name == 'pull_request'
+        run: |
+          base="$RUNNER_TEMP/base"
+          mkdir -p "$base"
+          # HEAD is the merge commit, so its first parent is the base as it is now.
+          git archive HEAD^1 | tar -x -C "$base"
+          (cd "$base/web" && npm ci --no-audit --no-fund && npm run build)
+          node web/scripts/page-size.mjs internal/web/dist --base "$base/internal/web/dist" --step 10
+
       # The build ships no polyfills: nothing in it may use an API newer than the supported browsers (vite.config.ts modernTargets).
       - name: No API newer than the supported browsers
         working-directory: web
@@ -781,6 +792,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Upload the CTRF report
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ctrf-${{ matrix.project }}-${{ matrix.shard }}
+          path: web/e2e-results/ctrf.json
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Upload report and screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -1006,6 +1028,17 @@ jobs:
         working-directory: web
         run: node scripts/e2e-timings.mjs summary e2e-results/results.json >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Upload the CTRF report
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ctrf-webkit-${{ matrix.shard }}
+          path: web/e2e-results/ctrf.json
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Upload report and screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -1201,6 +1234,95 @@ jobs:
         with:
           path: web/e2e-timings
           key: e2e-timings-webkit-${{ github.run_id }}
+
+  # One summary of all browser-test shards on the run page: failed, passed on the second try, rates on main, slowest. A trial
+  # (ctrf-io/github-test-reporter). It only reports: no other job needs it and nothing in it can turn a run red.
+  test-report:
+    name: test-report
+    needs: [changes, e2e, e2e-webkit-pr]
+    if: "!cancelled() && needs.changes.outputs.web == 'true' && (needs.e2e.result != 'skipped' || needs.e2e-webkit-pr.result != 'skipped')"
+    runs-on: ubuntu-latest
+    # Above the sum of the step limits below, so a hanging call ends its step (which may fail quietly), never the job (which would show red).
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: The Chromium shard reports
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ctrf-chromium-*
+          path: ctrf/chromium
+      - name: Chromium reports that are missing
+        if: "always() && needs.e2e.result != 'skipped' && github.event_name == 'pull_request'"
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          n=$(find ctrf/chromium -name ctrf.json 2>/dev/null | wc -l)
+          [ "$n" -ge 6 ] || echo "**Chromium: $n of 6 shard reports arrived. What the other shards ran is not in the summary.**" >> "$GITHUB_STEP_SUMMARY"
+      - name: Chromium summary
+        if: "always() && hashFiles('ctrf/chromium/**/ctrf.json') != ''"
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: ctrf-io/github-test-reporter@fdea40942e2afa76f3e6c21a5c411f934c2a0404 # v1.6.0
+        with:
+          report-path: ctrf/chromium/**/ctrf.json
+          title: Browser tests, Chromium
+          summary-report: true
+          failed-report: true
+          flaky-report: true
+          slowest-report: true
+          # Rates come from earlier runs of main. A pull request fetches none (the slowest list alone would make the action fetch them).
+          fail-rate-report: ${{ github.ref == 'refs/heads/main' }}
+          flaky-rate-report: ${{ github.ref == 'refs/heads/main' }}
+          upload-artifact: ${{ github.ref == 'refs/heads/main' }}
+          artifact-name: ctrf-report-chromium
+          max-previous-runs-to-fetch: ${{ github.ref == 'refs/heads/main' && 20 || 0 }}
+          max-workflow-runs-to-check: 200
+          annotate: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: The WebKit shard reports
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ctrf-webkit-*
+          path: ctrf/webkit
+      - name: WebKit reports that are missing
+        if: "always() && (needs.e2e-webkit-pr.result != 'skipped' || (needs.e2e.result != 'skipped' && github.event_name != 'pull_request'))"
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          n=$(find ctrf/webkit -name ctrf.json 2>/dev/null | wc -l)
+          [ "$n" -ge 4 ] || echo "**WebKit: $n of 4 shard reports arrived. What the other shards ran is not in the summary.**" >> "$GITHUB_STEP_SUMMARY"
+      - name: WebKit summary
+        if: "always() && hashFiles('ctrf/webkit/**/ctrf.json') != ''"
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: ctrf-io/github-test-reporter@fdea40942e2afa76f3e6c21a5c411f934c2a0404 # v1.6.0
+        with:
+          report-path: ctrf/webkit/**/ctrf.json
+          title: Browser tests, WebKit
+          summary-report: true
+          failed-report: true
+          flaky-report: true
+          slowest-report: true
+          # Rates come from earlier runs of main. A pull request fetches none (the slowest list alone would make the action fetch them).
+          fail-rate-report: ${{ github.ref == 'refs/heads/main' }}
+          flaky-rate-report: ${{ github.ref == 'refs/heads/main' }}
+          upload-artifact: ${{ github.ref == 'refs/heads/main' }}
+          artifact-name: ctrf-report-webkit
+          max-previous-runs-to-fetch: ${{ github.ref == 'refs/heads/main' && 20 || 0 }}
+          max-workflow-runs-to-check: 200
+          annotate: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # The unit tests, in two shards plus a vet shard that run side by side (the one job took 284 s). Shard "a" runs the packages listed in
   # the step below, shard "b" runs every other package, so a new package is covered without touching this file; only the
