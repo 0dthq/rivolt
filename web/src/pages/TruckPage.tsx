@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { PeriodPicker } from "../components/PeriodPicker";
 import { periodRange, sleepWindow, usePeriod } from "../lib/period";
 import { formatMinutes, formatMinutesShort } from "../lib/minutes";
@@ -52,7 +52,7 @@ export default function TruckPage() {
     refetchInterval: 60_000,
     retry: 1,
   });
-  // The shared calendar scope drives the sleep chart.
+  // The shared calendar scope drives the sleep card, and nothing else on this page.
   const [period, setPeriod] = usePeriod();
   const range = useMemo(() => periodRange(period), [period]);
   const win = useMemo(() => sleepWindow(range), [range]);
@@ -79,10 +79,13 @@ export default function TruckPage() {
     retry: 0,
   });
   const health = healthQ.data ? sleepHealthLines(healthQ.data) : null;
-  // Deep link from Now's idle-awake tile (#sleep): scroll once the card exists.
+  // Deep link from Now's idle-awake tile (#sleep): scroll once the card exists, until its first figures are in. Not again when another
+  // period loads: the page would jump under the picker.
+  const arrived = useRef(false);
   useEffect(() => {
-    if (window.location.hash === "#sleep" && selectedID) {
+    if (window.location.hash === "#sleep" && selectedID && !arrived.current) {
       document.getElementById("sleep")?.scrollIntoView({ block: "start" });
+      arrived.current = !sleepQ.isLoading;
     }
   }, [selectedID, sleepQ.isLoading]);
   const s = stateQ.data;
@@ -124,12 +127,7 @@ export default function TruckPage() {
         title="Truck"
         subtitle={name}
         wrap
-        actions={
-          <>
-            <PeriodPicker value={period} onChange={setPeriod} />
-            <VehiclePicker vehicles={vehicles.data ?? []} selectedID={selectedID} onChange={select} />
-          </>
-        }
+        actions={<VehiclePicker vehicles={vehicles.data ?? []} selectedID={selectedID} onChange={select} />}
       />
 
       {/* The first screen answers "how is the truck": the two figures from the cards below. */}
@@ -148,7 +146,8 @@ export default function TruckPage() {
 
       {selectedID && <ColdRangeCard vehicleID={selectedID} />}
 
-      <Card id="sleep" title="Sleep and idle-awake" span="full">
+      {/* The period is this card's alone (the other cards have their own spans), so its picker sits here, not in the page header. */}
+      <Card id="sleep" title="Sleep and idle-awake" span="full" actions={<PeriodPicker value={period} onChange={setPeriod} />}>
         {health && (
           <div data-sleep-health className="mb-3 text-sm">
             <p className="text-neutral-100">{health.headline}</p>

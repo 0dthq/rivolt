@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TripRoute, TripWeatherAdjustment } from "../lib/api";
+import { geocodePlace, placeOfLabel } from "./routeBar";
 import { placeOnly, unreachableLine } from "./unreachable";
 
 const route = { Waypoints: [{ Name: "Start" }, { Name: "Sample Fast Charge, Barstow" }, { Name: "" }] } as unknown as TripRoute;
@@ -24,6 +25,11 @@ describe("why a corrected plan does not get there", () => {
     expect(placeOnly("[Example Charging]")).toBe("[Example Charging]"); // never nothing where there is a name
     expect(placeOnly("Sample (old) Store")).toBe("Sample Store");
     expect(placeOnly(undefined)).toBe("");
+    // The planner's bar and the map's label go by the same rule, and still skip a street.
+    expect(placeOfLabel("Sample Store (Pine Hollow, CO) [Example Charging]")).toBe("Sample Store");
+    expect(placeOfLabel("12 Main St, Pine Hollow (north, by the mill), CO")).toBe("Pine Hollow");
+    expect(placeOfLabel("(Pine Hollow, CO)")).toBe("(Pine Hollow");
+    expect(geocodePlace({ name: "Sample Store (Pine Hollow, CO)" })).toBe("Sample Store");
     // A long run of openers or spaces stays quick.
     const t = performance.now();
     placeOnly("(".repeat(50_000));
