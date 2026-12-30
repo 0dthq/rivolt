@@ -23,7 +23,7 @@ import { ASK_LIMIT_MS, orNoTruck } from "./noTruck";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
 import { askPlaceName, atHome } from "./places";
 import { assumedStart, usualHomeKw, type StartCharge } from "./startCharge";
-import { DriveMode, changedTrip, failedOver, incompletePlan, inputsToStore, type FormFields, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, HOME_LABEL_RADIUS_M, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, isTruckStart, OtherTruckStartError, writeLastTrip } from "./plannerHelpers";
+import { DriveMode, changedTrip, failedOver, incompletePlan, inputsToStore, type FormFields, NotPlannedError, Selection, collectInputs, retryAfterReconnect, totalsOf, haversineMeters, HOME_LABEL_RADIUS_M, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, isTruckStart, OtherTruckStartError, writeLastTrip } from "./plannerHelpers";
 
 // Not a form's trip: see madeForRef.
 const PART = "part";
@@ -504,7 +504,7 @@ export function usePlanner() {
       const target = targetSoc.trim() === "" ? undefined : Number(targetSoc);
       const start = await startForPlan();
       const soc = start.soc;
-      return retryOnceAfterReconnect(() => orNoTruck(qc, () => backend.planTrip({
+      return retryAfterReconnect(() => orNoTruck(qc, () => backend.planTrip({
         vehicle_id: truck?.rivian_vehicle_id,
         starting_soc: soc,
         origin_bearing: 0,
@@ -617,7 +617,7 @@ export function usePlanner() {
       if (!truck) from.anyTruck = true;
       const start = await startForPlan();
       const req = buildMultidayRequest(truck, start.soc)!; // it has a start and an end
-      return retryOnceAfterReconnect(() => orNoTruck(qc, () => backend.planTripMultiday({ ...req, ...(leaves?.local ? { start_local: leaves.local } : {}) }))).then((r) => {
+      return retryAfterReconnect(() => orNoTruck(qc, () => backend.planTripMultiday({ ...req, ...(leaves?.local ? { start_local: leaves.local } : {}) }))).then((r) => {
         const failed = failedOver(r, tripDays, onScreenRef.current);
         if (failed) throw failed;
         // What a save or a re-plan starts from is the moment the server read.
