@@ -1327,7 +1327,7 @@ jobs:
       - name: iOS runs stay at three Macs
         run: bash .github/ci/ios-lanes.test.sh
       - name: iOS jobs that got no Mac are re-run
-        run: bash .github/ci/ios-restart.test.sh
+        run: bash .github/ci/ios-restart.test.sh && bash .github/ci/uploads-first.test.sh
       - name: The cloud pin wiring in bump-prod
         run: bash .github/ci/cloud-pin-wiring.test.sh
       - name: Policy text changed, date moved

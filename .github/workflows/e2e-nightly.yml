@@ -318,7 +318,7 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
       # A failed `timings` skips the shards; that must not read as "didn't run".
-      DAILY: ${{ needs.timings.result == 'failure' && 'failure' || needs.e2e.result }}
+      DAILY: ${{ (needs.timings.result == 'failure' || needs.timings.result == 'cancelled') && 'failure' || needs.e2e.result }}
       BOUNDARIES: ${{ needs.e2e-boundaries.result }}
       RUN_ID: ${{ github.run_id }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

@@ -91,6 +91,26 @@ jobs:
           done
           echo "cancelled $n older run(s) of PR #$PR"
 
+  # A TestFlight upload gets its Mac ahead of a pull request's iPhone jobs: they are asked for only when no upload is waiting for one
+  # (.github/ci/uploads-first.sh). It runs on every event, so that the jobs that need it are never skipped with it; it waits on pull requests only.
+  uploads-first:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: github.event_name == 'pull_request'
+        with:
+          sparse-checkout: .github/ci
+      - name: Wait while a TestFlight upload has no Mac
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: bash .github/ci/uploads-first.sh
+
   # The Python tooling under ios/ (stdlib only): the certificate revoke and
   # cleanup selection, whose mistakes would revoke the wrong certificate.
   tools:
@@ -116,6 +136,7 @@ jobs:
   # because every other job here runs on 27.2 and the app's deployment target is 17.4.
   # Not the required check (build-test is); unit tests only, no UI tests, no screenshots.
   unit-tests-ios-26-compat:
+    needs: [uploads-first]
     concurrency: { group: "ios-mac-${{ github.run_id }}-a" }
     if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
     runs-on: macos-26
@@ -194,6 +215,7 @@ jobs:
   # full suite (main, manual runs, PRs labelled full-ci), not the PR path: a compile break or a red unit test shows up on main, in the
   # "iOS red on main" issue.
   build-test:
+    needs: [uploads-first]
     concurrency: { group: "ios-mac-${{ github.run_id }}-b" }
     if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
     runs-on: xcode-27
@@ -349,6 +371,7 @@ jobs:
   # "plan" is the planner, "data" and "trips" the longest others, "rest" every other class (-skip-testing of the three lists), so a class added later
   # lands in "rest" and no test is left out.
   ui-tests:
+    needs: [uploads-first]
     name: ui-tests (${{ matrix.shard }})
     concurrency: { group: "ios-mac-${{ github.run_id }}-${{ matrix.lane }}" }
     if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
@@ -547,6 +570,7 @@ jobs:
         run: bash .github/scripts/e2e-red-issue.sh
 
   screenshots:
+    needs: [uploads-first]
     # Slow and rarely changed by a PR: manual runs (the lead dispatches one on
     # each ios-v* tag before TestFlight) and PRs labelled ios-screens only.
     # Not on every main push: with several iOS merges an hour, three macOS jobs
@@ -701,6 +725,7 @@ jobs:
 
 
   appstore:
+    needs: [uploads-first]
     # Slow and rarely changed by a PR: manual runs (the lead dispatches one on
     # each ios-v* tag before TestFlight) and PRs labelled ios-screens only.
     # Not on every main push: with several iOS merges an hour, three macOS jobs
