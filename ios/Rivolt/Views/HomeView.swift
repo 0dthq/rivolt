@@ -458,7 +458,7 @@ struct HomeView: View {
         await loadLive(id: id)
         // The widgets read this truck from this server (never the token: that stays in the Keychain). Never for the demo.
         if !state.isDemo {
-            WidgetStore().setSession(vehicleID: id, server: state.serverURL)
+            WidgetStore().setSession(vehicleID: id, server: state.serverURL, scoped: vehicles.count > 1)
             WidgetCenter.shared.reloadAllTimelines()
         }
         if vehicleState == nil && now == nil {

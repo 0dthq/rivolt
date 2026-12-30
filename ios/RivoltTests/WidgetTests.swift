@@ -40,14 +40,20 @@ private final class StubProtocol: URLProtocol {
 final class WidgetModelTests: XCTestCase {
     private let chicago = TimeZone(identifier: "America/Chicago")!
 
-    private func wire(unpriced: Int = 0, total: Double = 71, miles: Double = 812) throws -> LedgerWire {
+    private func wire(unpriced: Int = 0, pending: Int = 0, foreign: Int = 0, newestCost: String = "null", total: Double = 71,
+                      miles: Double = 812) throws -> LedgerWire {
         try JSON.decoder().decode(LedgerWire.self, from: Data("""
-        {"currency":"USD","spend":{"total":\(total),"unpriced_sessions":\(unpriced)},"driving":{"miles":\(miles),"cost_per_mile":0.087},
+        {"currency":"USD","spend":{"total":\(total),"unpriced_sessions":\(unpriced),"estimate_pending_sessions":\(pending)},
+         "driving":{"miles":\(miles),"cost_per_mile":0.087},"data_quality":{"currency_mismatch_excluded":\(foreign)},
+         "energy":{"by_kind":{"ac":{"sessions":3,"kwh":153.5,"cost":52},"dcfc":{"sessions":2,"kwh":46,"cost":13}},
+          "by_place_kind":{"home":{"ac":{"sessions":2,"kwh":144.5,"cost":52},"dcfc":{"sessions":0,"kwh":0,"cost":0}},
+           "away":{"ac":{"sessions":1,"kwh":9,"cost":0},"dcfc":{"sessions":2,"kwh":46,"cost":13}},
+           "unknown":{"ac":{"sessions":0,"kwh":0,"cost":0},"dcfc":{"sessions":0,"kwh":0,"cost":0}}}},
          "receipts":[
           {"kind":"dcfc","place":"away","ended_at":"2026-12-03T10:00:00Z","kwh":40,"cost":19},
           {"kind":"ac","place":"home","ended_at":"2026-12-20T10:00:00Z","kwh":44.5,"cost":5.34},
           {"kind":"ac","place":"home","ended_at":"2026-12-10T10:00:00Z","kwh":100,"cost":46.66},
-          {"kind":"ac","place":"away","ended_at":"2026-12-22T10:00:00Z","kwh":9,"cost":null}
+          {"kind":"ac","place":"away","ended_at":"2026-12-22T10:00:00Z","kwh":9,"cost":\(newestCost)}
          ]}
         """.utf8))
     }
@@ -59,23 +65,34 @@ final class WidgetModelTests: XCTestCase {
     func testTheMonthAndTheLastPricedCharge() throws {
         let s = make(try wire())
         XCTAssertEqual(s.spend, 71)
-        XCTAssertEqual(s.last, .init(cost: 5.34, kwh: 44.5, atHome: true, fast: false), "the newest charge that has a price")
+        XCTAssertEqual(s.last, .init(cost: nil, kwh: 9, atHome: false, fast: false), "the newest charge, priced or not")
+        XCTAssertEqual(WidgetWords(s: s).lastCost, "No price")
         XCTAssertEqual(s.homeSpend, 52, accuracy: 0.001)
-        XCTAssertEqual(s.fastSpend, 19)
+        XCTAssertEqual(s.fastSpend, 13, "the server's split, not the receipts added up (19)")
         XCTAssertEqual(s.gasSaved, 91)
         let words = WidgetWords(s: s)
         XCTAssertEqual(words.total, "$71")
         XCTAssertEqual(words.gas, "$91 less than gas")
-        XCTAssertEqual(words.split, "Home $52 · Fast $19")
+        XCTAssertEqual(words.split, "Home $52 · Fast $13")
     }
 
     func testNoGasComparisonWhenItCannotBeSaid() throws {
         XCTAssertNil(make(try wire(unpriced: 1)).gasSaved, "part of the month has no price")
+        XCTAssertNil(make(try wire(pending: 1)).gasSaved, "a charge is waiting for its estimate")
+        XCTAssertNil(make(try wire(foreign: 1)).gasSaved, "a charge is in another currency")
         XCTAssertNil(make(try wire(miles: 0)).gasSaved)
         XCTAssertNil(make(try wire(), gas: 0).gasSaved, "the user hid the comparison")
         XCTAssertNil(make(try wire(), mpg: 0).gasSaved)
         XCTAssertNil(make(try wire(total: 162)).gasSaved, "gas would not have cost more")
         XCTAssertNil(WidgetSnapshot.gasSaved(currency: "EUR", spend: 71, unpriced: false, miles: 812, gasPrice: 4, mpg: 20))
+    }
+
+    func testTheLockScreenNamesTheMonthAndSaysWhatTheNumberIs() {
+        let s = WidgetSnapshot.sample
+        let words = WidgetWords(s: s)
+        XCTAssertEqual(words.lockTitle, "\(words.month) $71")
+        XCTAssertTrue(words.spoken(at: s.month).hasPrefix("This month's charging cost, \(words.month), $71"))
+        XCTAssertTrue(words.spoken(at: s.month.addingTimeInterval(45 * 24 * 3600)).hasPrefix("\(words.month) charging cost, $71"))
     }
 
     func testAnUnpricedMonthIsNotShownAsFree() throws {
@@ -108,7 +125,7 @@ final class WidgetStoreTests: XCTestCase {
 
     func testRoundTripAndClear() {
         let s = store()
-        s.setSession(vehicleID: "veh-123", server: server)
+        s.setSession(vehicleID: "veh-123", server: server, scoped: false)
         s.save(.sample)
         XCTAssertEqual(s.vehicleID, "veh-123")
         XCTAssertEqual(s.server, server)
@@ -121,26 +138,35 @@ final class WidgetStoreTests: XCTestCase {
 
     func testAnotherServerOrTruckDropsTheOldNumbers() {
         let s = store()
-        s.setSession(vehicleID: "veh-1", server: server)
+        s.setSession(vehicleID: "veh-1", server: server, scoped: false)
         s.save(.sample)
-        s.setSession(vehicleID: "veh-1", server: server)
+        s.setSession(vehicleID: "veh-1", server: server, scoped: false)
         XCTAssertNotNil(s.snapshot, "the same truck keeps its snapshot")
-        s.setSession(vehicleID: "veh-2", server: server)
+        s.setSession(vehicleID: "veh-2", server: server, scoped: false)
         XCTAssertNil(s.snapshot)
         s.save(.sample)
-        s.setSession(vehicleID: "veh-2", server: URL(string: "https://rivolt.example.com")!)
+        s.setSession(vehicleID: "veh-2", server: URL(string: "https://rivolt.example.com")!, scoped: false)
+        XCTAssertNil(s.snapshot)
+    }
+
+    func testASecondTruckScopesTheFiguresAndDropsTheAccountWideOnes() {
+        let s = store()
+        s.setSession(vehicleID: "veh-1", server: server, scoped: false)
+        s.save(.sample)
+        s.setSession(vehicleID: "veh-1", server: server, scoped: true)
+        XCTAssertTrue(s.scoped)
         XCTAssertNil(s.snapshot)
     }
 
     func testABadVehicleIdIsNeverStored() {
         let s = store()
-        s.setSession(vehicleID: "../../etc", server: server)
+        s.setSession(vehicleID: "../../etc", server: server, scoped: false)
         XCTAssertNil(s.vehicleID)
     }
 
     func testResolverKeepsTheLastKnownOnAFailureAndClearsOnRefusal() {
         let s = store()
-        s.setSession(vehicleID: "veh-1", server: server)
+        s.setSession(vehicleID: "veh-1", server: server, scoped: false)
         XCTAssertEqual(WidgetResolver.resolve(.failed, store: s), .unavailable)
         XCTAssertEqual(WidgetResolver.resolve(.snapshot(.sample), store: s), .data(.sample))
         XCTAssertEqual(WidgetResolver.resolve(.failed, store: s), .data(.sample), "a failed refresh shows the last values")
@@ -164,7 +190,7 @@ final class WidgetFetchTests: XCTestCase {
 
     private func store() -> WidgetStore {
         let s = WidgetStore(defaults: UserDefaults(suiteName: "rivolt.tests.widgetfetch.\(UUID().uuidString)")!)
-        s.setSession(vehicleID: "veh-1", server: server)
+        s.setSession(vehicleID: "veh-1", server: server, scoped: false)
         return s
     }
 
@@ -189,6 +215,18 @@ final class WidgetFetchTests: XCTestCase {
     private func load(_ s: WidgetStore? = nil) async -> WidgetFetch.Outcome {
         await WidgetFetch.load(store: s ?? store(), tokens: FixedToken(value: "tok"), session: session(),
                                clock: Date(timeIntervalSince1970: 1_798_761_600), timeZone: TimeZone(identifier: "America/Chicago")!)
+    }
+
+    func testOnlyAnAccountWithTwoTrucksAsksForOneTruck() async {
+        for scoped in [false, true] {
+            StubProtocol.seen = []
+            answer()
+            let s = store()
+            s.setSession(vehicleID: "veh-1", server: server, scoped: scoped)
+            _ = await load(s)
+            let month = StubProtocol.seen.first { $0.url?.path == "/api/ledger/monthly" }?.url?.query ?? ""
+            XCTAssertEqual(month.contains("vehicle_id=veh-1"), scoped, month)
+        }
     }
 
     func testIdsAndRequestsStayOnTheTokensOrigin() {

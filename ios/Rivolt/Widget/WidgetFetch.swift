@@ -78,6 +78,7 @@ enum WidgetFetch {
         // switch or sign-out) the widget asks nothing: a token for another server must not show that account's figures.
         guard let server = store.server else { return .signedOut }
         guard let token = (try? tokens.token(for: server)) ?? nil else { return .signedOut }
+        if store.scoped && store.vehicleID == nil { return .failed }
 
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
@@ -85,8 +86,10 @@ enum WidgetFetch {
         guard let year = parts.year, let number = parts.month,
               // Noon on the 1st, so the month's name is the same in any time zone the widget is drawn in.
               let start = calendar.date(from: DateComponents(year: year, month: number, day: 1, hour: 12)),
-              let monthReq = request("/api/ledger/monthly", query: [URLQueryItem(name: "month", value: String(format: "%04d-%02d", year, number)),
-                                                                    URLQueryItem(name: "tz", value: timeZone.identifier)],
+              let monthReq = request("/api/ledger/monthly",
+                                     query: [URLQueryItem(name: "month", value: String(format: "%04d-%02d", year, number)),
+                                             URLQueryItem(name: "tz", value: timeZone.identifier)]
+                                         + (store.scoped ? [URLQueryItem(name: "vehicle_id", value: store.vehicleID)] : []),
                                      server: server, token: token),
               let settingsReq = request("/api/settings/charging", server: server, token: token) else { return .failed }
 

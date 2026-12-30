@@ -51,6 +51,8 @@ struct WidgetWords {
         let metric = DisplayUnits.distanceMetric
         return "charging · \(NumberText.fixed(metric ? s.miles * 1.609344 : s.miles, 0)) \(metric ? "km" : "mi")"
     }
+    /// The Lock Screen's first line: the month and what its charging came to ("Charging $71" read as charging right now).
+    var lockTitle: String { noPrice ? "\(month): no price" : "\(month) \(total)" }
     var gas: String? { s.gasSaved.map { "\(NumberText.money($0, s.currency, digits: 0)) less than gas" } }
     var perDistance: String? {
         guard !s.unpriced, let perMile = s.costPerMile, perMile > 0 else { return nil }
@@ -60,7 +62,9 @@ struct WidgetWords {
             ? "\(NumberText.fixed(value * 100, 1))¢" : NumberText.money(value, s.currency, digits: 2)
         return "\(money) a \(metric ? "km" : "mile")"
     }
-    var lastCost: String? { s.last.map { NumberText.money($0.cost, s.currency, digits: 2) } }
+    var lastCost: String? {
+        s.last.map { c in c.cost.map { NumberText.money($0, s.currency, digits: 2) } ?? "No price" }
+    }
     var lastDetail: String? {
         s.last.map { "\(NumberText.fixed($0.kwh, 1)) kWh \($0.atHome ? "at home" : $0.fast ? "fast charging" : "added")" }
     }
@@ -73,7 +77,9 @@ struct WidgetWords {
     }
 
     func spoken(at date: Date) -> String {
-        var parts = [noPrice ? "\(month) charging has no price yet" : "\(month) charging \(total)"]
+        // "This month" only while it still is: old figures can be last month's.
+        let what = Calendar.current.isDate(s.month, equalTo: date, toGranularity: .month) ? "This month's charging cost, \(month)" : "\(month) charging cost"
+        var parts = [noPrice ? "\(what), no price yet" : "\(what), \(total)"]
         if let gas { parts.append(gas) }
         if s.isStale(at: date) { parts.append(s.ageText(at: date)) }
         return parts.joined(separator: ", ")
@@ -231,9 +237,9 @@ private struct RectangularView: View {
     var body: some View {
         let words = WidgetWords(s: snapshot)
         VStack(alignment: .leading, spacing: 2) {
-            Text("Charging \(words.total)").font(Theme.sans(ThemeTokens.typeValue, .semibold)).monospacedDigit().lineLimit(1)
+            Text(words.lockTitle).font(Theme.sans(ThemeTokens.typeValue, .semibold)).monospacedDigit().lineLimit(1)
             if let second = words.gas ?? words.perDistance { Text(second).font(Theme.sans(ThemeTokens.typeSubline)).lineLimit(1) }
-            Text(snapshot.isStale(at: at) ? snapshot.ageText(at: at) : words.month).font(Theme.sans(ThemeTokens.typeCaption)).lineLimit(1)
+            Text(snapshot.isStale(at: at) ? snapshot.ageText(at: at) : "charging").font(Theme.sans(ThemeTokens.typeCaption)).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
@@ -247,7 +253,7 @@ private struct InlineView: View {
 
     var body: some View {
         let words = WidgetWords(s: snapshot)
-        Label("Charging \(words.total)\(snapshot.isStale(at: at) ? " (old)" : "")", systemImage: "bolt.fill")
+        Label("\(words.lockTitle)\(snapshot.isStale(at: at) ? " (old)" : "")", systemImage: "bolt.fill")
             .accessibilityLabel(words.spoken(at: at))
     }
 }

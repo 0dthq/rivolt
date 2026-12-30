@@ -7,7 +7,8 @@ import WidgetKit
 /// struct of exactly these fields: no VIN, no name, no place names, no coordinates.
 struct WidgetSnapshot: Codable, Equatable {
     struct LastCharge: Codable, Equatable {
-        var cost: Double
+        /// Nil when the newest charge has no price yet.
+        var cost: Double?
         var kwh: Double
         var atHome: Bool
         var fast: Bool
@@ -51,18 +52,19 @@ struct WidgetSnapshot: Codable, Equatable {
 
     static func make(month: LedgerWire, gasPrice: Double, mpg: Double, start: Date, clock: Date) -> WidgetSnapshot {
         let spend = month.spend.statementTotal
-        let unpriced = (month.spend.unpricedSessions ?? 0) > 0
-        let priced = (month.receipts ?? []).filter { $0.cost != nil }
-        let last = priced.max { $0.endedAt < $1.endedAt }.map {
-            LastCharge(cost: $0.cost ?? 0, kwh: $0.kwh, atHome: $0.place == "home", fast: $0.kind == "dcfc")
+        // Every kind of charge the total leaves out: no price, waiting for its estimate, or in another currency.
+        let unpriced = (month.spend.unpricedSessions ?? 0) + (month.spend.estimatePendingSessions ?? 0)
+            + (month.dataQuality?.currencyMismatchExcluded ?? 0) > 0
+        let last = (month.receipts ?? []).max { $0.endedAt < $1.endedAt }.map {
+            LastCharge(cost: $0.cost, kwh: $0.kwh, atHome: $0.place == "home", fast: $0.kind == "dcfc")
         }
-        func total(_ match: (LedgerWire.Receipt) -> Bool) -> Double { priced.filter(match).reduce(0) { $0 + ($1.cost ?? 0) } }
         return WidgetSnapshot(
             month: start, currency: month.currency, spend: spend, unpriced: unpriced, miles: month.driving.miles,
             costPerMile: month.driving.costPerMile,
             gasSaved: gasSaved(currency: month.currency, spend: spend, unpriced: unpriced, miles: month.driving.miles, gasPrice: gasPrice, mpg: mpg),
             last: last,
-            homeSpend: total { $0.kind != "dcfc" && $0.place == "home" }, fastSpend: total { $0.kind == "dcfc" },
+            // The split is the server's, counted per charging session, as on the Money tab.
+            homeSpend: month.energy?.byPlaceKind?.home.ac.cost ?? 0, fastSpend: month.energy?.byKind.dcfc.cost ?? 0,
             fetched: clock)
     }
 
@@ -79,6 +81,7 @@ struct LedgerWire: Decodable {
         let billedTotal: Double?
         let estimatedTotal: Double?
         let unpricedSessions: Int?
+        let estimatePendingSessions: Int?
 
         var statementTotal: Double {
             if let b = billedTotal, let e = estimatedTotal { return b + e }
@@ -89,6 +92,15 @@ struct LedgerWire: Decodable {
     struct Driving: Decodable {
         let miles: Double
         let costPerMile: Double?
+    }
+
+    struct Energy: Decodable {
+        let byKind: LedgerByKind
+        let byPlaceKind: LedgerByPlaceKind?
+    }
+
+    struct DataQuality: Decodable {
+        let currencyMismatchExcluded: Int?
     }
 
     struct Receipt: Decodable {
@@ -103,6 +115,8 @@ struct LedgerWire: Decodable {
     let spend: Spend
     let driving: Driving
     let receipts: [Receipt]?
+    let energy: Energy?
+    let dataQuality: DataQuality?
 }
 
 enum WidgetContent: Equatable {
@@ -152,6 +166,7 @@ struct WidgetStore {
     static let groupID = "group.dev.rivolt.app"
     private static let vehicleKey = "widget.vehicle_id"
     private static let serverKey = "widget.server"
+    private static let scopedKey = "widget.scoped"
     private static let snapshotKey = "widget.money"
     /// What earlier versions kept (charge level and range); removed when seen.
     private static let oldSnapshotKey = "widget.snapshot"
@@ -171,6 +186,9 @@ struct WidgetStore {
         defaults.string(forKey: Self.serverKey).flatMap { try? ServerURL.normalize($0) }
     }
 
+    /// True on an account with more than one truck: the figures are then this truck's, as on the Money tab.
+    var scoped: Bool { defaults.bool(forKey: Self.scopedKey) }
+
     var snapshot: WidgetSnapshot? {
         defaults.data(forKey: Self.snapshotKey).flatMap { try? JSONDecoder().decode(WidgetSnapshot.self, from: $0) }
     }
@@ -182,12 +200,13 @@ struct WidgetStore {
     func setProLocked(_ locked: Bool) { defaults.set(locked, forKey: Self.proLockedKey) }
 
     /// The app tells the widget which truck and server the signed-in person is using.
-    func setSession(vehicleID: String, server: URL) {
+    func setSession(vehicleID: String, server: URL, scoped: Bool) {
         guard WidgetFetch.validID(vehicleID) else { return }
         // A different server or truck must not show the old one's numbers.
-        if self.server?.absoluteString != server.absoluteString || self.vehicleID != vehicleID { defaults.removeObject(forKey: Self.snapshotKey) }
+        if self.server?.absoluteString != server.absoluteString || self.vehicleID != vehicleID || self.scoped != scoped { defaults.removeObject(forKey: Self.snapshotKey) }
         defaults.removeObject(forKey: Self.oldSnapshotKey)
         defaults.set(vehicleID, forKey: Self.vehicleKey)
+        defaults.set(scoped, forKey: Self.scopedKey)
         defaults.set(ServerURL.origin(of: server), forKey: Self.serverKey)
     }
 
@@ -196,7 +215,7 @@ struct WidgetStore {
     }
 
     func clear() {
-        for k in [Self.vehicleKey, Self.serverKey, Self.snapshotKey, Self.oldSnapshotKey, Self.proLockedKey] { defaults.removeObject(forKey: k) }
+        for k in [Self.vehicleKey, Self.serverKey, Self.scopedKey, Self.snapshotKey, Self.oldSnapshotKey, Self.proLockedKey] { defaults.removeObject(forKey: k) }
     }
 }
 

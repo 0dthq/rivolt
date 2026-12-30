@@ -324,7 +324,7 @@ final class AppState {
                 await refreshUnits(known: me.units)
                 Task { await refreshDesignPreview() }
                 await notifications.signedIn(server: client)
-                
+
                 await startStoreUpdates()
                 await promoted.resume()
                 return
@@ -467,7 +467,7 @@ final class AppState {
         _ = try? await readMe()
         WidgetCenter.shared.reloadAllTimelines()
         await notifications.signedIn(server: client)
-        
+
         await startStoreUpdates()
         await promoted.resume()
     }
