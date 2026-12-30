@@ -26,7 +26,7 @@ final class ChargingRatesSnapshotTests: XCTestCase {
             let renderer = ImageRenderer(content: page.environment(\.colorScheme, scheme).fixedSize(horizontal: false, vertical: true))
             renderer.scale = 2
             let image = try XCTUnwrap(renderer.uiImage, "rates did not render")
-            let png = try XCTUnwrap(image.pngData())
+            let png = try XCTUnwrap(image.testPNG())
             let file = "charging-rates-\(scheme == .dark ? "dark" : "light").png"
             let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
             attachment.name = file

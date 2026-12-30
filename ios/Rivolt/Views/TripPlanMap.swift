@@ -10,6 +10,16 @@ enum PlanRouteLogic {
         return parts.joined(separator: " · ")
     }
 
+    /// A stop the person added is called by its place, as the website names it: the first part of its name that isn't a street ("500 South Main
+    /// St, Guthrie, OK" is Guthrie). Nil for a dropped pin, which has no name of its own.
+    static func viaName(_ v: PlanVia) -> String? {
+        guard v.name != PlanSheetLogic.droppedName else { return nil }
+        let parts = v.name.replacingOccurrences(of: #"\([^()]*\)|\[[^\[\]]*\]"#, with: "", options: .regularExpression)
+            .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let street = #"^\d+[A-Za-z]?([-–/]\d+[A-Za-z]?)?(\s|$)| & "#
+        return parts.first { $0.range(of: street, options: .regularExpression) == nil } ?? parts.first
+    }
+
     /// The places the route passes, in order: the start, each stop, the destination.
     static func places(_ route: TripRoute) -> [RouteSnap.Coord] {
         route.waypoints.compactMap { w in w.latitude.flatMap { la in w.longitude.map { RouteSnap.Coord(lat: la, lon: $0) } } }
@@ -37,7 +47,7 @@ enum PlanRouteLogic {
         let stops = route.chargingStops.compactMap { s -> RouteSnap.Drawing.Stop? in
             guard let la = s.latitude, let lo = s.longitude else { return nil }
             return .init(coord: RouteSnap.Coord(lat: la, lon: lo), label: stopLabel(s))
-        } + vias.map { RouteSnap.Drawing.Stop(coord: RouteSnap.Coord(lat: $0.lat, lon: $0.lon), label: "Your stop") }
+        } + vias.map { RouteSnap.Drawing.Stop(coord: RouteSnap.Coord(lat: $0.lat, lon: $0.lon), label: viaName($0) ?? "Your stop") }
         return RouteSnap.Drawing(pieces: [RouteSnap.Piece(coords: line, speed: nil)], routedGaps: [], gaps: [],
                                  start: line.first, end: line.last, hasSpeed: false, stops: stops)
     }
@@ -152,7 +162,7 @@ enum PlanRouteLogic {
     }
 
     /// One weather label per leg that has weather to say, at the leg's middle. Leg i runs from waypoint i to i+1 of the route.
-    static func legTags(route: TripRoute, weather: Weather?, line: [RouteSnap.Coord]) -> [RouteSnap.Drawing.LegTag] {
+    static func legTags(route: TripRoute, weather: Weather?, line: [RouteSnap.Coord], vias: [PlanVia] = []) -> [RouteSnap.Drawing.LegTag] {
         guard let weather else { return [] }
         let places = route.waypoints.compactMap { w -> RouteSnap.Coord? in
             guard let la = w.latitude, let lo = w.longitude else { return nil }
@@ -165,7 +175,7 @@ enum PlanRouteLogic {
             let facts = LegWeather.facts(leg, celsius: weather.celsius, metric: weather.metric, forecast: weather.forecast)
             guard let text = LegWeather.mapLabel(facts) else { continue }
             out.append(.init(coord: legMiddle(line: line, from: places[i], to: places[i + 1]), text: text,
-                             title: legTitle(route, leg: i), lines: legLines(leg, facts: facts, weather: weather)))
+                             title: legTitle(route, leg: i, vias: vias), lines: legLines(leg, facts: facts, weather: weather)))
         }
         return out
     }
@@ -191,10 +201,17 @@ enum PlanRouteLogic {
     }
 
     /// "Seattle to Spokane": the leg's title (the start of a plan from the truck's own place has no name: "Start").
-    static func legTitle(_ route: TripRoute, leg i: Int) -> String {
+    static func legTitle(_ route: TripRoute, leg i: Int, vias: [PlanVia] = []) -> String {
         func name(_ n: Int) -> String {
-            let short = route.waypoints.indices.contains(n) ? PlanSheetLogic.shortPlace(route.waypoints[n].name ?? "") : ""
-            return short.isEmpty ? (n == 0 ? "Start" : "the stop") : short
+            let w = route.waypoints.indices.contains(n) ? route.waypoints[n] : nil
+            let short = PlanSheetLogic.shortPlace(w?.name ?? "")
+            if !short.isEmpty { return short }
+            // The planner gives a stop the person added no name, only its place on the road: the stop added nearest to it, within 250 m, as on the website.
+            if let w, w.source == "via", let la = w.latitude, let lo = w.longitude {
+                let near = vias.map { (via: $0, m: RouteSnap.haversine(.init(lat: la, lon: lo), .init(lat: $0.lat, lon: $0.lon))) }.min { $0.m < $1.m }
+                if let near, near.m <= 250, let name = viaName(near.via) { return name }
+            }
+            return n == 0 ? "Start" : "the stop"
         }
         return "\(name(i)) to \(name(i + 1))"
     }
@@ -424,7 +441,7 @@ struct PlanMap: View {
         guard let base = drawing else { return nil }
         switch content {
         case .route(let r):
-            var d = PlanRouteLogic.overlaid(base, focus: focus, along: along, legTags: PlanRouteLogic.legTags(route: r.route, weather: r.weather, line: base.pieces.flatMap(\.coords)))
+            var d = PlanRouteLogic.overlaid(base, focus: focus, along: along, legTags: PlanRouteLogic.legTags(route: r.route, weather: r.weather, line: base.pieces.flatMap(\.coords), vias: r.vias))
             d.preview = r.previewLine.count >= 2 ? r.previewLine : nil
             if let provisional, provisional.count >= 2 {
                 d.pieces = [RouteSnap.Piece(coords: provisional, speed: nil)]
