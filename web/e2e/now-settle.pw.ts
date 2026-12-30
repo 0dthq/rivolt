@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { SETTLE_MAX_MS } from "../src/lib/useSettled";
 import { quiet } from "./settle";
-import { stubApi, type StubOptions } from "./stub";
+import { stubApi, type StubOptions, VEHICLE_ID } from "./stub";
 
 // While the card's data comes in, nothing the reader can see moves down or up: every line of text inside the card from its first frame, the
 // placeholder and the month under it, and no link or button once it can be seen and pressed, on a
@@ -149,6 +150,62 @@ for (const behind of [true, false])
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await expect(text).toBeVisible();
   });
+
+// Leaving a note out is for the page's first load only: a later read, for another month, shows it whenever it answers.
+test("@webkit the sleep note comes back after stepping the month and back", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"] });
+  let slow = false;
+  await page.route(/sleep-activity/, async (route) => {
+    if (slow) await new Promise((r) => setTimeout(r, 1_500));
+    await route.fallback();
+  });
+  await page.goto("/");
+  const text = page.getByText("Not staying asleep:");
+  await expect(text).toBeVisible({ timeout: 20_000 });
+  await quiet(page);
+  slow = true;
+  await page.getByRole("button", { name: "Previous period" }).click();
+  await expect(text).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("button", { name: "Next period" }).click();
+  await expect(text).toBeVisible({ timeout: 10_000 });
+});
+
+// The same for the other truck: its card is in before its sleep record, and the note still comes.
+test("@webkit the sleep note comes on switching to the other truck", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"] });
+  await page.route(/\/api\/vehicles$/, (route) =>
+    route.fulfill({ json: [VEHICLE_ID, "veh-sample-2"].map((id, i) => ({ id, vin: `SAMPLE000000000${i + 1}`, name: `Sample ${i + 1}`, model: "R1S", pack_kwh: 135 })) }),
+  );
+  // The second truck answers as the first does, its sleep record late.
+  await page.route(/veh-sample-2/, async (route) => {
+    const url = route.request().url();
+    if (url.includes("sleep-activity")) await new Promise((r) => setTimeout(r, 1_500));
+    await route.fallback({ url: url.replaceAll("veh-sample-2", VEHICLE_ID) });
+  });
+  await page.goto("/");
+  const text = page.getByText("Not staying asleep:");
+  await expect(text).toBeVisible({ timeout: 20_000 });
+  await quiet(page);
+  await page.getByLabel("Vehicle").selectOption("veh-sample-2");
+  await expect(text).toBeHidden();
+  await expect(text).toBeVisible({ timeout: 10_000 });
+});
+
+// The truck list answers after the page has stopped waiting, as the connection drops: the truck's state is never read. The card says
+// it can't reach the truck, and holds no placeholder for the note.
+test("@webkit a card with no connection is not held for the sleep note", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"] });
+  await page.route(/\/api\/vehicles$/, async (route) => {
+    await new Promise((r) => setTimeout(r, SETTLE_MAX_MS + 1_000));
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    await route.fallback();
+  });
+  await page.goto("/");
+  await expect(page.getByText(/can't reach/)).toBeVisible({ timeout: 15_000 });
+});
 
 // The page never stays half empty: a read that fails lets the month in at once, a slow or silent one after a few seconds, and until
 // then a placeholder stands where the month will be.

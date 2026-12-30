@@ -240,13 +240,16 @@ export default function HomePage() {
   // until the page is next opened or comes back to the front.
   const cardState = useQuery({ queryKey: ["rivian", "state", activeVehicleID], queryFn: () => backend.vehicleState(activeVehicleID!), enabled: false });
   const cardIn = !!activeVehicleID && !cardState.isPending;
-  const noteOut = sleepActivity.isPending && sleepActivity.failureCount === 0;
+  const noteOut = sleepActivity.isPending;
   // Coming back to Now in the same visit nothing is waited for, so none of this applies.
   const [back] = useState(settled);
   const [drawnInWait, setDrawnInWait] = useState(false);
   const [noteGivenUp, setNoteGivenUp] = useState(false);
-  const [noteLeftOut, setNoteLeftOut] = useState(false);
-  const holdCard = !back && settled && noteOut && !drawnInWait && !noteGivenUp;
+  // Left out on the first load only: undefined until that is decided, then the read it was left out of, or null.
+  const [leftOut, setLeftOut] = useState<string | null | undefined>(undefined);
+  const noteKey = `${sleepSince}|${sleepUntil ?? ""}|${activeVehicleID ?? ""}`;
+  const noteLeftOut = leftOut === noteKey;
+  const holdCard = !back && settled && cardIn && noteOut && !drawnInWait && !noteGivenUp;
   useEffect(() => {
     if (cardIn && !settled) setDrawnInWait(true);
   }, [cardIn, settled]);
@@ -256,11 +259,15 @@ export default function HomePage() {
     return () => window.clearTimeout(id);
   }, [cardIn, holdCard]);
   useEffect(() => {
-    if (!back && settled && cardIn && noteOut && !holdCard) setNoteLeftOut(true);
-  }, [back, settled, cardIn, noteOut, holdCard]);
+    if (leftOut === undefined) {
+      if (back || !cardIn || holdCard) return;
+      if (!noteOut) setLeftOut(null);
+      else if (settled) setLeftOut(noteKey);
+    } else if (leftOut && leftOut !== noteKey) setLeftOut(null);
+  }, [back, settled, cardIn, noteOut, holdCard, leftOut, noteKey]);
   useEffect(() => {
     const front = () => {
-      if (document.visibilityState === "visible") setNoteLeftOut(false);
+      if (document.visibilityState === "visible") setLeftOut((v) => (v === undefined ? v : null));
     };
     document.addEventListener("visibilitychange", front);
     return () => document.removeEventListener("visibilitychange", front);
