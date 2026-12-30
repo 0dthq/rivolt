@@ -18,9 +18,9 @@ const IOSInstallBanner = lazy(() => import("../components/IOSInstallBanner"));
 import { activeTab, buildTabs } from "./tabs";
 import { BottomTabBar, SideRail, SubNav } from "./TabShell";
 import DegradedBanner from "./DegradedBanner";
-import { PlanNotice } from "../components/PlanNotice";
-import { PausedView } from "../components/PausedView";
+import { PausedView, PlanNotice } from "../components/PlanSurfacesLazy";
 import { planState } from "../lib/plan";
+import { expectsPlanSurface } from "../lib/planSurfaces";
 import { ThemeSwitch } from "../components/ThemeSwitch";
 import { ProTierLink } from "../components/ProTierLink";
 import { AccountAvatar } from "../components/AccountAvatar";
@@ -112,10 +112,17 @@ function UserLayout() {
         <SideRail tabs={tabs} active={current?.key} onPrefetch={prefetchRoute} />
         {/* pb-24 on mobile keeps the last row clear of the fixed tab bar. */}
         <main data-app-main className="min-w-0 flex-1 py-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:py-6 md:pb-6">
-          {!paused && <DegradedBanner />}
-          <PlanNotice />
-          <SubNav tab={current} onPrefetch={prefetchRoute} />
-          {paused && !location.pathname.startsWith("/settings") ? <PausedView state={paused} /> : <Outlet />}
+          {/* A browser whose account has a plan banner or is paused draws nothing until whoami says which (lib/planSurfaces). */}
+          {me.isPending && expectsPlanSurface() ? (
+            <Spinner />
+          ) : (
+            <>
+              {!paused && <DegradedBanner />}
+              <PlanNotice />
+              <SubNav tab={current} onPrefetch={prefetchRoute} />
+              {paused && !location.pathname.startsWith("/settings") ? <PausedView state={paused} /> : <Outlet />}
+            </>
+          )}
         </main>
       </div>
       {/* The footer clears the fixed tab bar (56 px) and the home indicator, not just a fixed 64 px. */}

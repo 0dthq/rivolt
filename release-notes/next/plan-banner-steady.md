@@ -1,0 +1,1 @@
+- The plan banner no longer pushes the page down as it arrives, and a paused account no longer sees its pages flash first.
