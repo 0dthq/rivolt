@@ -19,8 +19,8 @@ async function shot(page: Page, theme: string, name: string) {
 
 for (const theme of ["dark", "light"] as const) {
   test(`phone ${theme}: signed out, from the landing page to a sample trip, every button, back included (key on)`, async ({ browser }) => {
-    // Motion reduced: the landing page redraws its hills and the sample trip every frame, and in a browser with no graphics card (CI's WebKit) a tap
-    // there waits about a second for two frames to hold still, now and then past this file's 5 s. This journey is about the buttons.
+    // Motion reduced on the landing page only: it redraws its hills and the sample trip every frame, and in a browser with no graphics card (CI's WebKit)
+    // a tap there waits about half a second for two frames to hold still, now and then past this file's 5 s. The app behind it runs as people get it.
     const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, colorScheme: theme, reducedMotion: "reduce" });
     const page = await ctx.newPage();
     await page.addInitScript(([t]) => localStorage.setItem("rivolt.theme", t), [theme]);
@@ -47,6 +47,7 @@ for (const theme of ["dark", "light"] as const) {
     await test.step("Plan a sample trip: the demo planner with the two sample trips", async () => {
       await page.getByRole("link", { name: "Plan a sample trip" }).first().click();
       await expect(page).toHaveURL(/\/demo\/trips\/plan/);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
       await expect(page.getByText("Sample trips planned for the demo truck.")).toBeVisible();
       await expect(page.getByRole("button", { name: /LA to Las Vegas/ })).toBeVisible();
       await expect(page.getByRole("button", { name: /LA to San Diego/ })).toBeVisible();
