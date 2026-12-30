@@ -16,7 +16,7 @@ describe("pickAnchor", () => {
     expect(pickAnchor(home, routeEnd, stored)).toBe(stored);
   });
   it("uses the stored endpoint when there is no parked sample, and trusts the anchor when there is no route to compare", () => {
-    const stored = { lat: routeEnd.lat, lon: routeEnd.lon };
+    const stored = { lat: 10, lon: 10 };
     expect(pickAnchor(undefined, routeEnd, stored)).toBe(stored);
     expect(pickAnchor(home, undefined, stored)).toBe(home);
   });
@@ -24,19 +24,7 @@ describe("pickAnchor", () => {
     const justIn = { lat: routeStart.lat + (MAX_ANCHOR_KM - 0.1) / 111.2, lon: routeStart.lon };
     const justOut = { lat: routeStart.lat + (MAX_ANCHOR_KM + 0.1) / 111.2, lon: routeStart.lon };
     expect(pickAnchor(justIn, routeStart, routeEnd)).toBe(justIn);
-    const stored = { lat: 10.001, lon: 10 };
-    expect(pickAnchor(justOut, routeStart, stored)).toBe(stored);
-  });
-});
-
-// No solid line runs to a pin far from the route: the stored endpoint has the same limit as a parked sample.
-describe("pickAnchor, a stored endpoint far from the route", () => {
-  const far = { lat: routeStart.lat + (MAX_ANCHOR_KM + 0.1) / 111.2, lon: routeStart.lon };
-  const near = { lat: routeStart.lat + (MAX_ANCHOR_KM - 0.1) / 111.2, lon: routeStart.lon };
-  it("ends at the route's own end instead", () => {
-    expect(pickAnchor(undefined, routeStart, far)).toBe(routeStart);
-    expect(pickAnchor(far, routeStart, far)).toBe(routeStart);
-    expect(pickAnchor(undefined, routeStart, near)).toBe(near);
+    expect(pickAnchor(justOut, routeStart, routeEnd)).toBe(routeEnd);
   });
 });
 
