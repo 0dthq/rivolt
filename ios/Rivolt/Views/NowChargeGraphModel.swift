@@ -34,12 +34,22 @@ struct NowChargeGraphModel: Equatable {
     let packNow: String?
     /// For VoiceOver: "86 degrees Fahrenheit now, up 4 degrees over the charge".
     let packSpoken: String?
+    /// The first readings of the session ("149 kW", "84°F"), so each of the two slim lines under the plot has a second named value to read its height by.
+    var powerStart: String?
+    var packStart: String?
+    /// Under the line's end: "now", or the time of an old reading.
+    var edge = "now"
 
     static func == (a: Self, b: Self) -> Bool {
         a.startedAt == b.startedAt && a.startShown == b.startShown && a.nowShown == b.nowShown && a.soc == b.soc && a.power == b.power
             && a.last == b.last && a.estimate?.end == b.estimate?.end && a.estimate?.pill == b.estimate?.pill && a.powerNow == b.powerNow
-            && a.pack == b.pack && a.packNow == b.packNow && a.packSpoken == b.packSpoken
+            && a.pack == b.pack && a.packNow == b.packNow && a.packSpoken == b.packSpoken && a.powerStart == b.powerStart && a.packStart == b.packStart && a.edge == b.edge
     }
+
+    /// The power has a line of its own to draw under the plot, with its value now.
+    var showsPower: Bool { power.count > 1 && powerNow != nil }
+    /// The same for the battery's temperature.
+    var showsPack: Bool { pack.count > 1 && packNow != nil }
 
     var gained: Int { nowShown - startShown }
 
@@ -56,9 +66,9 @@ struct NowChargeGraphModel: Equatable {
     /// The pack's line is never tighter than this many degrees Celsius, so a flat pack stays flat.
     static let packMinSpanC = 3.0
 
-    /// The finish time counts from now, as the chip and the slot do (the minutes shown from now), never from the newest stored sample; the power named is the card's live kW.
+    /// The finish time counts from now, as the chip and the slot do (the minutes shown from now), never from the newest stored sample; the power named is the card's live kW, none without one: the last stored sample may be from before a pause.
     /// Nil while the charge has too little to draw (the card then says it is collecting). `packC` is the newest pack reading while it is recent (`NowChargeSeriesModel.packTempC`); with fewer than two readings in the session or none recent there is no pack line.
-    static func make(series: ChargeCurve.Series, startPct: Double?, nowPct: Double, target: Double?, etaHours: Double?, powerKw: Double? = nil, packC: Double? = nil, now: Date) -> NowChargeGraphModel? {
+    static func make(series: ChargeCurve.Series, startPct: Double?, nowPct: Double, target: Double?, etaHours: Double?, powerKw: Double? = nil, packC: Double? = nil, now: Date, live: Bool = true) -> NowChargeGraphModel? {
         guard series.soc.count >= 3, let first = series.soc.first, let last = series.soc.last,
               last.at.timeIntervalSince(first.at) >= minSpan else { return nil }
         let goal = target.flatMap { $0 > nowPct ? $0 : nil }
@@ -98,20 +108,24 @@ struct NowChargeGraphModel: Equatable {
             packNow = NowComfort.wholeDegrees(celsius: packC)
             let delta = Int(((packC - pFirst.value) * (DisplayUnits.celsius ? 1 : 1.8)).rounded())
             let change = delta == 0 ? "unchanged" : "\(delta > 0 ? "up" : "down") \(abs(delta)) degrees"
-            packSpoken = "\(NowComfort.wholeDegrees(celsius: packC, spoken: true)) now, \(change) over the charge"
+            packSpoken = "\(NowComfort.wholeDegrees(celsius: packC, spoken: true))\(live ? " now" : ""), \(change) over the charge"
         }
         let est: (end: Pt, pill: String)? = goal.map { g in
             (Pt(x: 1, y: sy(g)), "\(Int(g.rounded()))% · \((endAt ?? last.at).formatted(date: .omitted, time: .shortened))")
         }
-        return NowChargeGraphModel(
+        var model = NowChargeGraphModel(
             startedAt: first.at,
             startShown: Int((startPct ?? first.value).rounded()),
             nowShown: Int(nowPct.rounded()),
             soc: socPts, power: powPts,
             last: Pt(x: sx(tLast), y: sy(last.value)),
             estimate: tEnd == nil ? nil : est,
-            powerNow: (powerKw ?? series.power.last?.value).map { kw($0) },
+            powerNow: powerKw.map { kw($0) },
             pack: packPts, packNow: packNow, packSpoken: packSpoken)
+        model.powerStart = series.power.first.map { "\(kw($0.value)) kW" }
+        if !live { model.edge = now.formatted(date: .omitted, time: .shortened) }
+        model.packStart = packPts.isEmpty ? nil : packSeries.first.map { NowComfort.wholeDegrees(celsius: $0.value) }
+        return model
     }
 
     /// At most `maxPoints`, evenly picked and always keeping the last.
@@ -128,10 +142,13 @@ struct NowChargeGraphModel: Equatable {
     var since: String { "since \(startedAt.formatted(date: .omitted, time: .shortened))" }
 
     /// For VoiceOver.
-    var spoken: String {
+    var spoken: String { words() }
+
+    /// `finish` and `power` are left out where the card has said them itself.
+    func words(finish: Bool = true, power: Bool = true) -> String {
         var s = "Battery from \(startShown) percent to \(nowShown) percent \(since)"
-        if let p = powerNow { s += ", charging at \(p.replacingOccurrences(of: ".0", with: "")) kilowatts" }
-        if let e = estimate { s += ", reaching \(e.pill.replacingOccurrences(of: "·", with: "at"))" }
+        if power, let p = powerNow { s += ", charging at \(p.replacingOccurrences(of: ".0", with: "")) kilowatts" }
+        if finish, let e = estimate { s += ", reaching \(e.pill.replacingOccurrences(of: "·", with: "at"))" }
         if let p = packSpoken { s += ", pack temperature \(p)" }
         return s + "."
     }

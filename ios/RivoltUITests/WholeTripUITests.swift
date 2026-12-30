@@ -8,7 +8,9 @@ final class WholeTripUITests: XCTestCase {
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
                                                           here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
-        app.launchArguments += ["-uitest-whole-trip", "-rivolt.appearance", appearance]
+        app.launchArguments += ["-uitest-whole-trip", "-rivolt.appearance", appearance,
+                                // The made-up trips' months, as the phone keeps a period.
+                                "-rivolt.period", "<\(Data(#"{"kind":"custom","offset":0,"from":"2026-05-01","to":"2026-06-30"}"#.utf8).map { String(format: "%02x", $0) }.joined())>"]
         app.launch()
         return app
     }
@@ -25,7 +27,7 @@ final class WholeTripUITests: XCTestCase {
         XCTAssertTrue(tab.waitForExistence(timeout: 20), "the Activity tab is there")
         tab.tap()
         let row = app.buttons["road-trip-trip_drv_out_1"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 20), "the road trip is listed")
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "the trip is listed")
         XCTAssertTrue(row.label.contains("830 km"), row.label)
         shot(app, "road-trips-list")
         row.tap()
@@ -58,7 +60,7 @@ final class WholeTripUITests: XCTestCase {
         charge.tap()
         let back = app.buttons["charge.back"].firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 20), "it opens the charge")
-        XCTAssertEqual(back.label, "road trip")
+        XCTAssertEqual(back.label, "trip")
         back.tap()
         XCTAssertTrue(app.staticTexts["North loop"].firstMatch.waitForExistence(timeout: 20), "back on the trip, still named")
     }

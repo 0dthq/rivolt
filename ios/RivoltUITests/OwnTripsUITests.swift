@@ -8,11 +8,16 @@ final class OwnTripsUITests: XCTestCase {
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
                                                           here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
-        app.launchArguments += ["-uitest-whole-trip", "-rivolt.appearance", appearance] + (own ? ["-uitest-own-trips"] : [])
+        app.launchArguments += ["-uitest-whole-trip", "-rivolt.appearance", appearance,
+                                // The made-up trips' months, as the phone keeps a period.
+                                "-rivolt.period", "<\(Data(#"{"kind":"custom","offset":0,"from":"2026-05-01","to":"2026-06-30"}"#.utf8).map { String(format: "%02x", $0) }.joined())>"] + (own ? ["-uitest-own-trips"] : [])
         app.launch()
         let tab = app.buttons["Activity"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 20), "the Activity tab is there")
         tab.tap()
+        let trips = app.buttons["Trips"].firstMatch
+        XCTAssertTrue(trips.waitForExistence(timeout: 20), "Trips is a choice")
+        trips.tap()
         return app
     }
 

@@ -119,6 +119,21 @@ export function periodLabel(p: Period, now: Date = new Date()): string {
   return `${a} – ${MONTHS[last.getMonth()]} ${last.getDate()}, ${last.getFullYear()}`;
 }
 
+// A phrase for "No trips ___.": "in December 2026", "today", "on Oct 24", "in the last 30 days", "from Oct 3 to Oct 17, 2026". The iPhone's
+// Period.inPhrase says the same.
+export function periodPhrase(p: Period, now: Date = new Date()): string {
+  const label = periodLabel(p, now);
+  switch (p.kind) {
+    case "all": return "so far";
+    case "day": return p.offset === 0 ? "today" : `on ${label}`;
+    case "last30": return "in the last 30 days";
+    case "week": return `in the week of ${label}`;
+    case "month": return `in ${periodRange(p, now).start?.toLocaleDateString("en-US", { month: "long", year: "numeric" })}`;
+    case "custom": return periodRange(p, now).start ? `from ${label.replace(" – ", " to ")}` : "so far";
+    default: return `in ${label}`;
+  }
+}
+
 export function canStep(p: Period): boolean {
   return p.kind === "day" || p.kind === "week" || p.kind === "month" || p.kind === "year";
 }

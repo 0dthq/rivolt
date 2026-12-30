@@ -1,5 +1,7 @@
 {
+  "departure" : true,
   "exact" : true,
   "metric" : false,
-  "sketch" : true
+  "sketch" : true,
+  "viewer_tz" : "America\/Chicago"
 }

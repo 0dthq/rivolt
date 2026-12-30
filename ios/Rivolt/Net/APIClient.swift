@@ -912,8 +912,9 @@ actor APIClient {
     }
 
     /// The data for the receipt image of a saved trip (409 when it has no receipt yet, 422 when it is too short, 404 when the preview key is off).
-    func tripReceipt(savedID: String, sketch: Bool, metric: Bool, exact: Bool) async throws -> TripReceipt {
-        try await request("POST", "/api/trips/saved/\(pathID(savedID))/receipt", body: TripReceiptRequest(sketch: sketch, metric: metric, exact: exact))
+    func tripReceipt(savedID: String, sketch: Bool, metric: Bool, exact: Bool, departure: Bool) async throws -> TripReceipt {
+        try await request("POST", "/api/trips/saved/\(pathID(savedID))/receipt",
+                          body: TripReceiptRequest(sketch: sketch, metric: metric, exact: exact, departure: departure, viewerTz: TimeZone.current.identifier))
     }
 
     /// A saved trip against the outing that was driven (one comparison, or one per day).
