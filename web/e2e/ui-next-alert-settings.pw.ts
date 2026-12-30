@@ -12,14 +12,14 @@ test.beforeAll(() => fs.mkdirSync(SHOTS, { recursive: true }));
 
 type Body = Record<string, unknown>;
 
-async function open(page: Page, opts: { off?: number; putStatus?: number; home?: boolean } = {}) {
-  await page.addInitScript(() => {
+async function open(page: Page, opts: { off?: number; putStatus?: number; home?: boolean; fresh?: boolean } = {}) {
+  await page.addInitScript((fresh) => {
     // A device that is already subscribed: the panel reads its switches back from the server.
     const sub = { endpoint: "https://push.test/device-1", toJSON: () => ({ endpoint: "https://push.test/device-1", keys: { p256dh: "a", auth: "b" } }), unsubscribe: async () => true };
-    const reg = { pushManager: { getSubscription: async () => sub, subscribe: async () => sub } };
+    const reg = { pushManager: { getSubscription: async () => (fresh ? null : sub), subscribe: async () => sub } };
     Object.defineProperty(navigator.serviceWorker, "ready", { get: () => Promise.resolve(reg) });
     Object.defineProperty(Notification, "permission", { get: () => "granted" });
-  });
+  }, opts.fresh ?? false);
   await stubApi(page);
   const subscribes: Body[] = [];
   const puts: Body[] = [];
@@ -55,7 +55,8 @@ async function open(page: Page, opts: { off?: number; putStatus?: number; home?:
     return r.fulfill(json(eng));
   });
   await page.goto("/settings?tab=notifications");
-  await expect(page.getByText("Subscribed on this device")).toBeVisible();
+  if (opts.fresh) await expect(page.getByRole("button", { name: "Enable on this device" })).toBeVisible();
+  else await expect(page.getByText("Subscribed on this device")).toBeVisible();
   return { subscribes, puts, offs, optins };
 }
 
@@ -82,8 +83,8 @@ for (const v of [
     await expect.poll(() => optins.at(-1)).toEqual({ endpoint: "https://push.test/device-1", on_plug_in_reminder: true });
     await expect.poll(() => puts.at(-1)).toEqual({ timezone: "America/Chicago" });
     // A re-save of the other switches sends all five and cannot turn the reminder on by itself.
-    await page.getByRole("checkbox", { name: "Software updates" }).uncheck();
-    await expect.poll(() => subscribes.at(-1)).toMatchObject({ on_software_update: false });
+    await page.getByRole("checkbox", { name: /What a charge cost/ }).uncheck();
+    await expect.poll(() => subscribes.at(-1)).toMatchObject({ on_charging_done: false });
     expect(Object.keys(subscribes.at(-1)!).sort()).toEqual(["on_anomaly", "on_charging_done", "on_milestones", "on_plug_in_reminder", "on_software_update"]);
     // No home place saved: say where the reminder fires.
     await expect(page.locator("[data-plug-reminder]")).toContainText("Set your home place in Settings → Vehicle first");
@@ -211,3 +212,12 @@ for (const w of [390, 1440] as const) {
     });
   }
 }
+
+test("Enable on this device asks for neither software updates nor anomalies", async ({ page }) => {
+  const { subscribes } = await open(page, { fresh: true });
+  await expect(page.getByRole("checkbox", { name: /Left open/ })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /Software updates|anomaly/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Enable on this device" }).click();
+  await expect.poll(() => subscribes.length).toBe(1);
+  expect(subscribes[0]).toMatchObject({ on_charging_done: true, on_anomaly: false, on_software_update: false });
+});
