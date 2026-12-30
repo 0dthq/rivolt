@@ -246,3 +246,32 @@ func TestCallerHangingUpIsNotAFailure(t *testing.T) {
 		t.Error("a caller hanging up must not start the backoff")
 	}
 }
+
+// The notes are published at the tag, before the release is live: a server holds back what it does not run yet.
+func TestReleasesStopAtTheRunningVersion(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"tag_name":"v1.10.0","body":"- ten"},{"tag_name":"v1.5.51","body":"- next"},{"tag_name":"v1.5.50","body":"- this"},{"tag_name":"v1.5.9","body":"- old"}]`))
+	}))
+	defer srv.Close()
+	for running, want := range map[string]string{
+		"1.5.50":      "v1.5.50 v1.5.9",
+		"v1.5.51":     "v1.5.51 v1.5.50 v1.5.9",
+		"1.5.50-rc.4": "v1.5.50 v1.5.9",
+		"dev":         "v1.10.0 v1.5.51 v1.5.50 v1.5.9",
+		"":            "v1.10.0 v1.5.51 v1.5.50 v1.5.9",
+	} {
+		s := New(srv.URL)
+		s.Running = running
+		rels, err := s.Releases(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		tags := []string{}
+		for _, r := range rels {
+			tags = append(tags, r.Tag)
+		}
+		if got := strings.Join(tags, " "); got != want {
+			t.Errorf("running %q: %s, want %s", running, got, want)
+		}
+	}
+}
