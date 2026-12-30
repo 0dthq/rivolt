@@ -42,8 +42,13 @@ async function drag(page: Page, x: number, y: number, dx: number, dy: number, n:
   await page.mouse.down();
   for (let i = 1; i <= n; i++) {
     await page.mouse.move(x + (dx * i) / n, y + (dy * i) / n);
-    if (wait) await quiet(page);
+    // The gesture's own pace, not a wait for the page. A quiet() per move cost half a second times fifty and ran the
+    // test into its 30 s limit on a loaded runner.
+    if (wait) await page.waitForTimeout(wait);
   }
+  // Held still before letting go (longer than the sheet's HOLD_MS): a slow drag's release speed is then 0, however fast
+  // the moves ran. 20 px every 30 ms alone is above its flick speed.
+  if (wait) await quiet(page);
   await page.mouse.up();
 }
 
