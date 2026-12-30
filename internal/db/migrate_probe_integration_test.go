@@ -11,7 +11,8 @@ package db_test
 //   - a sequential scan of a growable table in a transaction that held a write-blocking lock on it;
 //   - a writer insert over 1 s that was seen waiting for a lock (the failure names it), or that the sampler never saw, so a lock cannot be
 //     ruled out. Over 1 s with no lock wait is the runner, not the file: the table says so and it does not fail;
-//   - a transactional file over 2 s;
+//   - a transactional file over 2 s that held up somebody's writes: it held a write-blocking lock on a table that was there before it,
+//     it updated or deleted rows of one, or the writer was seen waiting for a lock. Over 2 s with none of those is the runner: noted only;
 //   - a writer insert, or the seed insert re-run on the new schema, that the new schema rejects (the old binary's write shape).
 // A second pass (M4) holds a 10 s ACCESS SHARE reader on each growable table a file names, so an ACCESS EXCLUSIVE request queues: the file
 // must still apply within the 30 s retry budget. That pass reports stalls and does not fail on them (a queued lock stalls writers up to
@@ -59,6 +60,7 @@ type probeResult struct {
 	dur      time.Duration
 	locks    map[string]string // growable table -> strongest lock held at commit
 	rewrote  []string
+	blocks   string // what it held that makes others' writes wait; "" = nothing seen
 	seqScans map[string]int64
 	stall    probeStall
 	attempts int
@@ -263,6 +265,14 @@ func probeApplyTx(ctx context.Context, d *sql.DB, f db.MigrationFile, res *probe
 	if err != nil {
 		return err
 	}
+	existing, err := probeTables(ctx, d) // every table, not only the growable ones
+	if err != nil {
+		return err
+	}
+	rows0, err := probeXactRowWrites(ctx, tx)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, strings.TrimSpace(f.SQL)); err != nil {
 		return fmt.Errorf("exec: %w", err)
 	}
@@ -287,9 +297,14 @@ func probeApplyTx(ctx context.Context, d *sql.DB, f db.MigrationFile, res *probe
 	if err != nil {
 		return err
 	}
+	blocks, err := probeHeldUp(ctx, tx, existing, rows0)
+	if err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	res.blocks = blocks
 	res.dur = time.Since(started)
 	res.locks = map[string]string{}
 	for tbl, modes := range locks {
@@ -312,6 +327,78 @@ func probeApplyTx(ctx context.Context, d *sql.DB, f db.MigrationFile, res *probe
 }
 
 // probeGroup maps a partition name to its parent so the report names vehicle_state, not vehicle_state_y2026_01.
+func probeTables(ctx context.Context, q querier) (map[string]bool, error) {
+	rows, err := q.QueryContext(ctx, `SELECT relname FROM pg_class WHERE relkind IN ('r', 'p') AND relnamespace = 'public'::regnamespace`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var rel string
+		if err := rows.Scan(&rel); err != nil {
+			return nil, err
+		}
+		out[rel] = true
+	}
+	return out, rows.Err()
+}
+
+// probeXactRowWrites is the rows updated or deleted per table, as this backend counts them (it may still carry the last transaction's, so
+// take it before the file and compare).
+func probeXactRowWrites(ctx context.Context, q querier) (map[string]int64, error) {
+	rows, err := q.QueryContext(ctx, `SELECT relid::regclass::text, n_tup_upd + n_tup_del FROM pg_stat_xact_user_tables`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var rel string
+		var n int64
+		if err := rows.Scan(&rel, &n); err != nil {
+			return nil, err
+		}
+		out[rel] = n
+	}
+	return out, rows.Err()
+}
+
+// probeHeldUp says what in the open transaction makes another session's writes wait, on the tables that were there before it (a table it
+// creates has no other writers): a write-blocking lock, or rows it updated or deleted.
+func probeHeldUp(ctx context.Context, tx querier, existing map[string]bool, rows0 map[string]int64) (string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT c.relname, l.mode FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+		WHERE l.pid = pg_backend_pid() AND l.granted AND c.relkind IN ('r', 'p') AND c.relnamespace = 'public'::regnamespace`)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var held []string
+	for rows.Next() {
+		var rel, mode string
+		if err := rows.Scan(&rel, &mode); err != nil {
+			return "", err
+		}
+		if existing[rel] && probeBlocksWrites[mode] {
+			held = append(held, mode+" on "+rel)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	writes, err := probeXactRowWrites(ctx, tx)
+	if err != nil {
+		return "", err
+	}
+	for rel, n := range writes {
+		if existing[rel] && n > rows0[rel] {
+			held = append(held, "row locks in "+rel)
+		}
+	}
+	sort.Strings(held)
+	return strings.Join(held, ", "), nil
+}
+
 func probeGroup(rel string) string {
 	if strings.HasPrefix(rel, "vehicle_state") {
 		return "vehicle_state"
@@ -503,8 +590,8 @@ func probeRun(ctx context.Context, t *testing.T, base, files []db.MigrationFile,
 		if st := res.stall; st.unseen > probeMaxStall {
 			res.fail("the writer stalled %s and was never sampled, so a lock cannot be ruled out (limit %s)", st.unseen.Round(time.Millisecond), probeMaxStall)
 		}
-		if !res.noTx && res.dur > probeMaxTxFile {
-			res.fail("the transaction ran %s at this scale (limit %s)", res.dur.Round(time.Millisecond), probeMaxTxFile)
+		if held := res.heldUpBy(); !res.noTx && res.dur > probeMaxTxFile && held != "" {
+			res.fail("the transaction ran %s at this scale (limit %s) with %s", res.dur.Round(time.Millisecond), probeMaxTxFile, held)
 		}
 	}
 	// The old binary's insert shape against the new schema.
@@ -515,6 +602,17 @@ func probeRun(ctx context.Context, t *testing.T, base, files []db.MigrationFile,
 		}
 	}
 	return out
+}
+
+// heldUpBy is what makes the file's duration matter to others; "" when nothing was seen to.
+func (r *probeResult) heldUpBy() string {
+	if r.blocks != "" {
+		return r.blocks
+	}
+	if r.stall.lock != "" {
+		return "the writer waiting for " + r.stall.lock
+	}
+	return ""
 }
 
 func probeReport(t *testing.T, title string, rs []*probeResult) {
@@ -537,6 +635,9 @@ func probeReport(t *testing.T, title string, rs []*probeResult) {
 		}
 		if len(r.failures) == 0 && r.stall.max > probeMaxStall && r.stall.locked <= probeMaxStall {
 			verdict = fmt.Sprintf("ok; a %s insert with no lock wait (slow runner)", r.stall.max.Round(time.Millisecond))
+		}
+		if len(r.failures) == 0 && !r.noTx && r.dur > probeMaxTxFile {
+			verdict = fmt.Sprintf("ok; a %s transaction that held up no writes (slow runner)", r.dur.Round(time.Millisecond))
 		}
 		if len(r.failures) > 0 {
 			verdict = "FAIL: " + strings.Join(r.failures, "; ")
@@ -695,7 +796,11 @@ func TestMigrationProbeFailsTheBadFixtures(t *testing.T) {
 		{db.MigrationFile{ID: "0900_fixture_control", SQL: "SET LOCAL lock_timeout = '2s';\nALTER TABLE drives ADD COLUMN IF NOT EXISTS probe_ok TEXT;"}, ""},
 		{db.MigrationFile{ID: "0901_fixture_fk", SQL: "SET LOCAL lock_timeout = '2s';\nALTER TABLE drives ADD COLUMN IF NOT EXISTS probe_fk UUID;\nALTER TABLE drives ADD CONSTRAINT probe_fk_fkey FOREIGN KEY (probe_fk) REFERENCES imports(id);"}, "sequential scan"},
 		{db.MigrationFile{ID: "0902_fixture_volatile_default", SQL: "SET LOCAL lock_timeout = '2s';\nALTER TABLE charges ADD COLUMN probe_v DOUBLE PRECISION NOT NULL DEFAULT random();"}, "rewrote charges"},
-		{db.MigrationFile{ID: "0903_fixture_slow_tx", SQL: "SELECT pg_sleep(2.3);"}, "transaction ran"},
+		// Slow with nothing held: a slow runner, not the file (main run 51108784677: a VALIDATE that usually takes 37 ms took 2.5 s).
+		{db.MigrationFile{ID: "0903_fixture_slow_no_lock", SQL: "SELECT pg_sleep(2.3);"}, ""},
+		// Slow with others' writes held up, on tables the probe's writer never touches: a write-blocking lock, then row locks.
+		{db.MigrationFile{ID: "0909_fixture_slow_tx_lock", SQL: "SET LOCAL lock_timeout = '2s';\nLOCK TABLE imports IN SHARE MODE;\nSELECT pg_sleep(2.3);"}, "transaction ran"},
+		{db.MigrationFile{ID: "0910_fixture_slow_tx_backfill", SQL: "SET LOCAL lock_timeout = '2s';\nUPDATE drives SET probe_ok = 'x' WHERE ctid = (SELECT ctid FROM drives LIMIT 1);\nSELECT pg_sleep(2.3);"}, "row locks in drives"},
 		{db.MigrationFile{ID: "0904_fixture_lock_stall", SQL: "SET LOCAL lock_timeout = '2s';\nLOCK TABLE vehicle_state IN ACCESS EXCLUSIVE MODE;\nSELECT pg_sleep(1.4);"}, "writer stalled"},
 		// One slow insert with no lock behind it, as on a runner whose disk stalls: the writer is slow, the migration does not block it. The
 		// trigger is in the base and this file only arms it, so no lock of the file's own meets the slow insert.
