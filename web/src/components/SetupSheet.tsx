@@ -125,6 +125,18 @@ function HomeStep({ vehicleID, onNext }: { vehicleID: string; onNext: () => void
       </StepFrame>
     );
   }
+  // Still asking the truck: the same two buttons in the same order, so nothing under a finger turns into a save.
+  if (state.isPending) {
+    return (
+      <StepFrame title="Is your truck at home now?">
+        <p className="text-sm text-neutral-500">Loading…</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={solid} disabled>Set home here</button>
+          <button type="button" className={btn} onClick={onNext}>Not now</button>
+        </div>
+      </StepFrame>
+    );
+  }
   return (
     <StepFrame title="Is your truck at home now?">
       {pos ? (

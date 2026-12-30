@@ -25,15 +25,17 @@ export function offpeakPromptApplies(o: { configured?: boolean; flat_rate?: bool
   return !!o && homeRateSet && o.configured === false && o.flat_rate !== true;
 }
 
+const useOffpeak = (enabled: boolean) => useQuery({ queryKey: ["offpeak"], queryFn: () => backend.getOffpeak(), enabled, staleTime: 60_000, gcTime: Infinity, retry: 0 });
+
+// Whether what the prompt is decided from is already there.
+export function useOffpeakThere(homeRateSet: boolean): boolean {
+  const q = useOffpeak(homeRateSet && !readDismissed() && !inDemo());
+  return homeRateSet && q.data !== undefined;
+}
+
 export function OffpeakPrompt({ homeRateSet }: { homeRateSet: boolean }) {
   const [dismissed, setDismissed] = useState(readDismissed);
-  const q = useQuery({
-    queryKey: ["offpeak"],
-    queryFn: () => backend.getOffpeak(),
-    enabled: homeRateSet && !dismissed && !inDemo(),
-    staleTime: 60_000,
-    retry: 0,
-  });
+  const q = useOffpeak(homeRateSet && !dismissed && !inDemo());
   if (dismissed || inDemo() || !offpeakPromptApplies(q.data, homeRateSet)) return null;
   function later() {
     setDismissed(true);

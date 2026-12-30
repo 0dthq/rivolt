@@ -18,6 +18,7 @@ Go: `go test ./internal/<package>/...` for the package you changed. Before a pus
 - **No stacked PRs.** One PR off `main`; CI only runs against `main`, so a stacked branch gets no checks.
 - Unit tests: `cd web && npx vitest run <the files you changed>`.
 - Playwright locally: build once (`npm run build`; the specs run against `vite preview`), then run only the spec you changed, one worker: `npx playwright test <spec> --project=chromium --workers=1`. Don't run the whole suite on a laptop; CI does.
+- A failed browser test in CI keeps a light trace of each red attempt (in the `e2e-*` artifact): actions, call logs, console; no network or page recording. When that does not settle the cause, run that one test by itself with the full recording: `npx playwright test <spec> -g "<test name>" --project=chromium --trace on`.
 - CI (`e2e` job, web PRs only) runs the `ui-next-*` specs on three Chromium shards plus one WebKit shard (the iPhone Safari engine, phone specs), and a `legacy` suite (every other spec, flag off) on two shards. **`e2e-ok` is the required check**; it is green when the matrix passed or was skipped (a PR that touches no web code).
 - A flaky or blocked spec goes in [`web/e2e/QUARANTINE.md`](web/e2e/QUARANTINE.md) (at most 3, each with an owner and a date) and is marked `test.fixme` with a comment pointing at that file. A test enforces the cap and the reference.
 

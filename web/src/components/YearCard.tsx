@@ -18,10 +18,15 @@ const hiddenFor = (year: number): boolean => {
 
 // "Your year in Rivolt": in January, once the server says this account has a year worth showing. The card is made in the browser and
 // nothing is posted. Not in the demo, and nothing is asked of the server outside January.
+const useYear = (year: number | null) => useQuery({ queryKey: ["year-in-rivolt", year], queryFn: () => backend.yearInRivolt(year ?? undefined), enabled: year != null, staleTime: 3_600_000, gcTime: Infinity, retry: 0 });
+
+// Whether the card already has its answer.
+export const useYearThere = () => useYear(inDemo() ? null : yearCardYear()).data !== undefined;
+
 export function YearCard({ now }: { now?: Date }) {
   const { distanceUnit, temperatureUnit } = usePreferences();
   const year = inDemo() ? null : yearCardYear(now);
-  const q = useQuery({ queryKey: ["year-in-rivolt", year], queryFn: () => backend.yearInRivolt(year ?? undefined), enabled: year != null, staleTime: 3_600_000, retry: 0 });
+  const q = useYear(year);
   const [open, setOpen] = useState(false);
   const [hidden, setHidden] = useState(() => (year != null ? hiddenFor(year) : false));
   if (year == null || hidden || !q.data?.eligible) return null;
