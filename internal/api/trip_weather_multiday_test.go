@@ -209,7 +209,8 @@ func TestMultidayOneArrivalFigurePerDay(t *testing.T) {
 	}
 	wc := &weather.Client{HTTP: om.Client(), BaseURL: om.URL, ForecastURL: om.URL}
 	rec := httptest.NewRecorder()
-	body := `{` + mdVehicle + `"origin":{"latitude":40,"longitude":-100},"days":[{"end":{"latitude":42,"longitude":-100},"overnight":{"l2_kw":7,"until":"08:00"}},{"end":{"latitude":44,"longitude":-100}}]}`
+	// A fixed morning start: without one the drive leaves now, and an arrival in the evening parks too short to make day 2.
+	body := `{` + mdVehicle + `"start_at":"2026-10-20T14:00:00Z","origin":{"latitude":40,"longitude":-100},"days":[{"end":{"latitude":42,"longitude":-100},"overnight":{"l2_kw":7,"until":"08:00"}},{"end":{"latitude":44,"longitude":-100}}]}`
 	handleTripPlanMultiday(plannerClient{Client: rivian.NewStub(), TripPlanner: oneDayPlanner{}}, nil, nil, uuid.New(), mgr, nil, wc, weather.NewMemCache(0, 0))(rec,
 		httptest.NewRequest(http.MethodPost, "/api/trips/plan-multiday", bytes.NewBufferString(body)))
 	var out struct {
