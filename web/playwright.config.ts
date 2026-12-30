@@ -82,7 +82,13 @@ export default defineConfig({
   // to run it. Select one with --project=chromium|webkit.
   projects: [
     { name: "chromium", use: { browserName: "chromium" }, ...(grepInvert ? { grepInvert } : {}) },
-    ...(process.env.E2E_WEBKIT ? [{ name: "webkit", use: { browserName: "webkit" as const }, grep: /iphone|phone|@webkit/i, ...(grepInvert ? { grepInvert } : {}) }] : []),
+    // WebKit draws the maps in software, four at a time on four vCPUs, and GitHub's machines differ: the same shard has run at
+    // half the speed of the run before (run 52681434703). So its limits are longer. A limit is not a wait: a passing test takes
+    // no longer for it.
+    ...(process.env.E2E_WEBKIT ? [{
+      name: "webkit", use: { browserName: "webkit" as const }, grep: /iphone|phone|@webkit/i, ...(grepInvert ? { grepInvert } : {}),
+      timeout: 60_000, expect: { timeout: process.env.E2E_SLOW ? 20_000 : 15_000 },
+    }] : []),
   ],
   webServer: LIVE ? undefined : {
     command: `npx vite preview --host 127.0.0.1 --port ${PORT} --strictPort`,

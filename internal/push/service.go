@@ -103,24 +103,13 @@ func (s *Service) PublicKey() string {
 	return s.vapid.PublicKey
 }
 
-// NotifyChargingDone fires when a charge session reaches its terminal
-// state. The provided store must be scoped to the owning user.
-func (s *Service) NotifyChargingDone(store *Store, sessionID, summary string) {
+// NotifyChargingDone sends the charge-cost notification (ChargeCostPayload).
+// The provided store must be scoped to the owning user.
+func (s *Service) NotifyChargingDone(store *Store, p Payload) {
 	if s == nil || store == nil {
 		return
 	}
-	title := "Charging complete"
-	body := "Tap to review the session."
-	if summary != "" {
-		body = summary
-	}
-	go s.broadcast(store, Payload{
-		Title: title,
-		Body:  body,
-		Tag:   "rivolt-charging-done",
-		URL:   "/charges/" + sessionID,
-		Kind:  "charging_done",
-	}, selectChargingDone)
+	go s.broadcast(store, p, selectChargingDone)
 }
 
 // PlugInReminderPayload is the plug-in reminder: functional, SoC and the
@@ -465,35 +454,6 @@ func (s *Service) DeliverTripRecap(ctx context.Context, store *Store, p Payload)
 	return ok, nil
 }
 
-// NotifySoftwareUpdate fires when a vehicle is offered a new software
-// version (installed=false) or its installed version changed
-// (installed=true). Scoped to the user via store. The tap opens the app: Rivian's
-// release-notes link is a one-hour signed URL, so it is never put in a payload.
-func (s *Service) NotifySoftwareUpdate(store *Store, vehicle, version string, installed bool) {
-	if s == nil || store == nil || version == "" {
-		return
-	}
-	p := softwareUpdatePayload(vehicle, version, installed)
-	go s.broadcast(store, p, selectSoftwareUpdate)
-}
-
-func softwareUpdatePayload(vehicle, version string, installed bool) Payload {
-	if vehicle == "" {
-		vehicle = "your vehicle"
-	} else {
-		vehicle = "your " + vehicle
-	}
-	p := Payload{Tag: "rivolt-software-update", URL: "/", Kind: "software_update"}
-	if installed {
-		p.Title = "Software updated"
-		p.Body = fmt.Sprintf("%s is now on %s.", capitalize(vehicle), version)
-	} else {
-		p.Title = "Software update available"
-		p.Body = fmt.Sprintf("Update %s available for %s.", version, vehicle)
-	}
-	return p
-}
-
 func capitalize(s string) string {
 	if s == "" {
 		return s
@@ -530,7 +490,6 @@ type selector func(Subscription) bool
 
 func selectChargingDone(s Subscription) bool   { return s.OnChargingDone }
 func selectPlugInReminder(s Subscription) bool { return s.OnPlugInReminder }
-func selectSoftwareUpdate(s Subscription) bool { return s.OnSoftwareUpdate }
 func selectLeftOpen(s Subscription) bool       { return s.OnLeftOpen }
 func selectTireLow(s Subscription) bool        { return s.OnTireLow }
 

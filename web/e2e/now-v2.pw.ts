@@ -88,6 +88,8 @@ for (const width of [1440, 1280, 393]) {
 test(`flag on: the Three things card is last on Now, below the Battery trend and above the footer (${width} px)`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   await open(page);
+  // It comes once the first-charge card is hidden.
+  await page.locator("[data-first-charge]").getByRole("button", { name: "Hide this" }).click();
   const card = page.locator("[data-three-things]");
   await expect(card).toBeVisible();
   const trend = (await page.getByRole("heading", { name: "Battery (SoC) trend" }).boundingBox())!;
@@ -229,11 +231,14 @@ test.describe("design now_tidy, phone and desktop", () => {
       await expect(month.getByRole("heading", { name: "Miles per day" })).toBeVisible();
       await expect(month.getByRole("heading", { name: "Battery (SoC) trend" })).toBeVisible();
       const trend = (await page.getByRole("heading", { name: "Battery (SoC) trend" }).boundingBox())!;
-      const things = (await page.locator("[data-three-things]").boundingBox())!;
-      expect(things.y).toBeGreaterThan(trend.y);
       const first = (await page.getByText("Your first charge").boundingBox())!;
       expect(first.y).toBeGreaterThan(trend.y);
-      expect(things.y).toBeGreaterThan(first.y);
+      // One card of asks at a time: Three things takes the place of the first charge once that is hidden.
+      await expect(page.locator("[data-three-things]")).toHaveCount(0);
+      await page.locator("[data-first-charge]").getByRole("button", { name: "Hide this" }).click();
+      const things = (await page.locator("[data-three-things]").boundingBox())!;
+      // Both read again: the click scrolls the page.
+      expect(things.y).toBeGreaterThan((await month.getByRole("heading", { name: "Battery (SoC) trend" }).boundingBox())!.y);
     });
   }
 

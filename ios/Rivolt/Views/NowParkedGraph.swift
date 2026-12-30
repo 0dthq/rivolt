@@ -6,10 +6,14 @@ import SwiftUI
 /// Read-only; the numbers come from NowParkedGraphModel. The line is drawn through the same monotone-cubic curve as the charging graph's.
 struct NowParkedGraph: View {
     let model: NowParkedGraphModel
+    /// The answer-first card: it says the change since parking under the range at its top, so the header carries the legend instead, and the
+    /// plot is flatter, so the whole card fits on the screen.
+    var compact = false
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    static let compactPlotHeight: CGFloat = 134
     private let padT: CGFloat = 34
     private let padB: CGFloat = 26
     private let padL: CGFloat = 6
@@ -23,15 +27,16 @@ struct NowParkedGraph: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             header
-            plot.frame(height: typeSize.isAccessibilitySize ? 220 : 192)
-            legend
+            plot.frame(height: typeSize.isAccessibilitySize ? 220 : compact ? Self.compactPlotHeight : 192)
+            if !compact || typeSize.isAccessibilitySize { legend }
             tiles
-            if let p = model.projection {
+            if let p = model.projection ?? model.heldProjection {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Capsule().fill(Theme.accent.opacity(0.6)).frame(width: 14, height: 2)
                     Text(p).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.top, 8)
+                .padding(.top, compact ? 4 : 8)
+                .opacity(model.projection == nil ? 0 : 1)
                 .accessibilityIdentifier("now-parked-projection")
             }
         }
@@ -44,11 +49,13 @@ struct NowParkedGraph: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text("Battery while parked").themeText(.label)
             Spacer(minLength: 0)
+            if compact { if !typeSize.isAccessibilitySize { legend.fixedSize() } } else {
             (Text(model.change).font(Theme.sans(ThemeTokens.typeSubline, .semibold, relativeTo: .footnote)).foregroundColor(Theme.textPrimary)
                 + Text(" \(model.since)").font(Theme.sans(ThemeTokens.typeCaption, .regular, relativeTo: .caption)).foregroundColor(Theme.textSecondary))
                 .monospacedDigit()
                 .multilineTextAlignment(.trailing)
                 .accessibilityIdentifier("now-parked-change")
+            }
         }
     }
 
@@ -146,9 +153,9 @@ struct NowParkedGraph: View {
                      anchor: startRight ? .trailing : .leading, w: w, h: h, color: Theme.textSecondary, strong: false) }
                 text(NumberText.fixed(model.last.pct, 1) + "%", x: valueLeft ? now.x - 10 : now.x + 10, y: valueY,
                      anchor: valueLeft ? .trailing : .leading, w: w, h: h, color: Theme.textPrimary, strong: true)
-                text("24 h ago", x: padL, y: h - 8, anchor: .leading, w: w, h: h, color: Theme.textTertiary, strong: false)
-                if w >= 240 { text("12 h", x: (padL + w - padR) / 2, y: h - 8, anchor: .center, w: w, h: h, color: Theme.textTertiary, strong: false) }
-                text("now", x: w - padR, y: h - 8, anchor: .trailing, w: w, h: h, color: Theme.textTertiary, strong: false)
+                text(model.axis.left, x: padL, y: h - 8, anchor: .leading, w: w, h: h, color: Theme.textTertiary, strong: false)
+                if w >= 240, let middle = model.axis.middle { text(middle, x: (padL + w - padR) / 2, y: h - 8, anchor: .center, w: w, h: h, color: Theme.textTertiary, strong: false) }
+                text(model.axis.right, x: w - padR, y: h - 8, anchor: .trailing, w: w, h: h, color: Theme.textTertiary, strong: false)
             }
         }
     }
@@ -164,7 +171,7 @@ struct NowParkedGraph: View {
                 }
             }
         }
-        .padding(.top, items.isEmpty ? 0 : 4)
+        .padding(.top, items.isEmpty || compact ? 0 : 4)
     }
 
     /// The figures as tiles: three across, one column at accessibility sizes.
@@ -185,7 +192,7 @@ struct NowParkedGraph: View {
                     .accessibilityIdentifier("now-parked-tile-\(f.id.rawValue)")
                 }
             }
-            .padding(.top, 12)
+            .padding(.top, compact ? 6 : 12)
         }
     }
 
@@ -221,5 +228,30 @@ struct NowParkedGraph: View {
         layer.fill(Path(ellipseIn: CGRect(x: p.x - halo, y: p.y - halo, width: halo * 2, height: halo * 2)), with: .color(color.opacity(big ? 0.35 : 0.3)))
         let r: CGFloat = big ? 4.5 : 3
         ctx.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)), with: .color(color))
+    }
+}
+
+/// The parked graph's place until its first answer: the same header, plot and tile heights, nothing drawn and nothing claimed.
+struct NowParkedGraphPlace: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Battery while parked").themeText(.label)
+            Color.clear.frame(height: NowParkedGraph.compactPlotHeight)
+            HStack(spacing: 8) {
+                ForEach(0..<3, id: \.self) { _ in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(" ").font(Theme.sans(ThemeTokens.typeSubline, .semibold, relativeTo: .footnote))
+                        Text(" ").themeText(.caption)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .background(RoundedRectangle(cornerRadius: 16).fill(Theme.textSecondary.opacity(0.1)))
+                }
+            }
+            .padding(.top, 6)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Battery while parked, reading")
+        .accessibilityIdentifier("now-parked-graph-waiting")
     }
 }

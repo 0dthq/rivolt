@@ -1,7 +1,7 @@
 import { restScroll } from "../plan/mapRest";
 import "../styles/next-plan.css";
 // TripRouteMap draws a planned trip on the self-hosted MapLibre basemap: a road-snapped line through every waypoint (a stored geometry first,
-// then Valhalla, else straight legs), markers for the origin (green), each charging stop (amber) and the destination (rose), and a
+// else the one the server drew, else Valhalla; never straight legs: without a line the map says so), markers for the origin (green), each charging stop (amber) and the destination (rose), and a
 // charger overlay along the route with add / preview popups. MapLibre loads as its own chunk when this mounts (loader.ts); without WebGL it
 // says the map is unavailable and the itinerary beside it stands.
 import { fetchForecastHours, forecastLabel, hourLabel, forecastSlots, hideForecast, inBounds, LINE_DOWN, showForecast, slotLine, FORECAST_CREDIT, FORECAST_DEBOUNCE_MS, type HoursResult } from "./forecastRadar";
@@ -31,7 +31,7 @@ import { RAMPS } from "./metrics";
 import { chargingStopCount, isChargingWaypoint } from "../plan/waypoints";
 import { cumulative, pointAtShare, shareOfPoint } from "../plan/elevation";
 import { tripTotalsText } from "../plan/tripTotals";
-import { measurePill, pillAwayFromLine, pillBox, pillSide, placeStopPill, setPills, type Box, type PillSpec } from "./pills";
+import { measurePill, pillAwayFromLine, pillBox, pillSide, placeStopPill, setPills, type Box, type PillSpec, RESERVE_LAYER } from "./pills";
 import { watchDrawn } from "./drawn";
 import { localUnits, usePreferences } from "../lib/preferences";
 import { MAP_CAPTION_PX } from "../lib/mapCaption";
@@ -47,7 +47,7 @@ import { END_COLOR, START_COLOR } from "../plan/endpointColors";
 import { MapUnavailable, TILES_UNAVAILABLE_TEXT } from "./Unavailable";
 import {
   bookingDeepLink, campPopupHTML, chargerCircleStyle, chargerPopupHTML, chargerPreviewBodyHTML, DROPPED_PIN_LABEL, droppedPinPopupHTML, hotelKw, offRouteLine, sameSpot, valhallaMultiRoute, waypointTooltip,
-  decodePolyline6, tripCardText, type PreviewResult,
+  storedLine, tripCardText, type PreviewResult, type RouteAvoid,
   positionAt,
   tripTimes,
 } from "./tripPure";
@@ -59,6 +59,8 @@ type PreviewStop = (stop: { lat: number; lon: number; label: string }) => Promis
 type Variant = "dcfc" | "l2" | "hotel" | "camp";
 const CHARGERS_SOURCE = "rivolt-chargers";
 const CHARGERS_LAYER = "rivolt-chargers-dots";
+// How long the map waits for a line it had to ask for before it says there is none.
+const LINE_WAIT_MS = 20_000;
 const VARIANTS: Variant[] = ["dcfc", "l2", "hotel", "camp"];
 
 // plan_v2: what a charge ring needs; its marker is the shared drawing (plan/chargeRing.ts).
@@ -156,8 +158,11 @@ export function TripRouteMap({
   editing = false,
   cursorShare = null,
   onCursorShare,
+  avoid,
 }: {
   route: TripRoute;
+  // The road types this plan avoids: a line the map has to ask for avoids them too.
+  avoid?: RouteAvoid;
   height?: number;
   // Fill the parent (the map-first layout): chips float over the map.
   fill?: boolean;
@@ -222,6 +227,13 @@ export function TripRouteMap({
   const arriveZoneRef = useRef(arriveZone);
   arriveZoneRef.current = arriveZone;
   const [routePath, setRoutePath] = useState<LatLng[]>([]);
+  // The road line. Most plans come with it; for one that did not, the map shows the stops, asks, and says what it is doing.
+  const own = useMemo<LatLng[]>(() => storedLine(route), [route]);
+  const [line, setLine] = useState<"drawn" | "drawing" | "failed" | "unavailable">("drawn");
+  const [lineTry, setLineTry] = useState(0);
+  const showLineRef = useRef<((path: LatLng[]) => void) | null>(null);
+  const avoidRef = useRef(avoid);
+  avoidRef.current = avoid;
   const onCursorShareRef = useRef(onCursorShare);
   onCursorShareRef.current = onCursorShare;
   // The Trip planner settings: what the map starts with (layers, preferred only, weather) and how the charger query is shaped. The map waits for
@@ -238,7 +250,9 @@ export function TripRouteMap({
   // The layers shown, each an independent switch: tap a lit chip to turn it off. All start off unless the settings say otherwise; with every chip
   // off nothing is drawn and nothing is requested (the trip's own stops always draw). A tap is saved as the account's layers, so the next map starts
   // the same way; not before the saved settings are in, or the save would write defaults over the rest of them.
-  const [layers, setLayers] = useState<ReadonlySet<LayerKind>>(() => new Set<LayerKind>());
+  // Where the saved settings are already in, the switches start from them on the first render: the chips' legend and the radar's row take their
+  // room before the route is framed. Where they are not, the effect below sets them when they arrive.
+  const [layers, setLayers] = useState<ReadonlySet<LayerKind>>(() => new Set<LayerKind>(prefsSettled ? prefs.layers_on : []));
   const toggleLayer = (k: LayerKind) => {
     touchedRef.current.layers = true;
     const next = new Set(layers);
@@ -251,7 +265,7 @@ export function TripRouteMap({
   const [campCount, setCampCount] = useState(0);
   // "Preferred only": just the fast chargers of the networks marked "Prefer in planner" in Settings (the same list). It narrows the map; the planner
   // still only favours them.
-  const [preferredOnly, setPreferredOnlyState] = useState(false);
+  const [preferredOnly, setPreferredOnlyState] = useState(() => prefsSettled && prefs.preferred_only);
   const setPreferredOnly = (v: boolean) => { touchedRef.current.preferred = true; setPreferredOnlyState(v); };
   const preferredSlugs = usePreferredSlugs();
   const preferredKey = preferredSlugs.join(",");
@@ -284,7 +298,7 @@ export function TripRouteMap({
   const legWeatherRef = useRef(legWeather);
   legWeatherRef.current = legWeather;
   // The starting state comes from the Trip planner settings (on unless turned off there); the chip changes this map only.
-  const [showWeather, setShowWeather] = useState(true);
+  const [showWeather, setShowWeather] = useState(() => !prefsSettled || prefs.weather_on);
   const [weatherNote, setWeatherNote] = useState("");
   const toggleWeather = () => {
     const next = !showWeather;
@@ -299,7 +313,7 @@ export function TripRouteMap({
   const radarOn = radarEnabled() && !radarDenied;
   // The weather chip (it shows with the radar too, as before); plan_v2 has none: the weather is in the itinerary.
   const weatherChip = !planV2 && (hasWeather || radarOn);
-  const [showRadar, setShowRadar] = useState(false);
+  const [showRadar, setShowRadar] = useState(() => prefsSettled && prefs.radar_on && radarOn);
   // The map's fit reads the radar row's room on the map through this, so a refused radar stops reserving it.
   const radarOnRef = useRef(radarOn);
   radarOnRef.current = radarOn;
@@ -736,7 +750,7 @@ export function TripRouteMap({
       const map = new ml.Map({
         container: el,
         style: styleFor(flavor),
-        bounds: boundsOfPath(wpLatLngs),
+        bounds: boundsOfPath(own.length >= 2 ? own : wpLatLngs),
         fitBoundsOptions: { padding: 24, maxZoom: 12, animate: false },
         attributionControl: false,
         dragRotate: false,
@@ -806,7 +820,11 @@ export function TripRouteMap({
         const r = el.getBoundingClientRect();
         const rest = el.closest("[data-plan-area='map']") ? restScroll(planV2) : null;
         const away = rest === null ? 0 : Math.min(rest, document.documentElement.scrollHeight - window.innerHeight) - window.scrollY;
-        return Math.round(Math.min(Math.max(0, r.bottom - away - sheet.getBoundingClientRect().top), Math.max(0, el.clientHeight - 32)));
+        // The sheet at the height it is going to, not where its slide has got to: a map drawn during the slide would frame the route twice.
+        const s = sheet.getBoundingClientRect();
+        const height = parseFloat((sheet as HTMLElement).style.height);
+        const top = height > 0 ? s.bottom - height : s.top;
+        return Math.round(Math.min(Math.max(0, r.bottom - away - top), Math.max(0, el.clientHeight - 32)));
       };
       coverRef.current = () => el.style.setProperty("--plan-map-cover", `${sheetCover()}px`);
       cleanups.push(() => { coverRef.current = null; });
@@ -815,7 +833,7 @@ export function TripRouteMap({
         el.parentElement?.toggleAttribute("data-map-tight", tight());
         setTightNow(tight());
       };
-      let fitPath: LatLng[] = wpLatLngs;
+      let fitPath: LatLng[] = own.length >= 2 ? own : wpLatLngs;
       let fitted = false;
       const fit = (maxZoom: number) => {
         liftCredits();
@@ -824,13 +842,13 @@ export function TripRouteMap({
         fitted = true;
         updatePills();
       };
-      let fitZoom = 12;
+      let fitZoom = own.length >= 2 ? 13 : 12;
 
-      // The route in one colour (the accent teal of the drive ramp), with the drive map's glow and casing, straight legs first and the real geometry
-      // when it arrives; re-added after every style change. A plan has no per-sample metric to colour by, so the markers carry the meaning, and a
+      // The route in one colour (the accent teal of the drive ramp), with the drive map's glow and casing; empty until there is a road line, never
+      // straight legs between the stops; re-added after every style change. A plan has no per-sample metric to colour by, so the markers carry the meaning, and a
       // one-line card says what the plan is: its day, distance, charging stops and time.
       const km = localUnits().distanceUnit;
-      let track: LatLng[] = wpLatLngs;
+      let track: LatLng[] = own;
       let card: ReturnType<typeof tripCard> | undefined;
       let cardOn = false;
       const cardText = () =>
@@ -863,6 +881,7 @@ export function TripRouteMap({
       };
       // awayPoint is a point of the route about 40 px along from the origin (or back from the destination), on the screen: where the line goes from the pin.
       const awayPoint = (fromStart: boolean) => {
+        if (track.length < 2) return null;
         const pin = map.project(fromStart ? [track[0][1], track[0][0]] : [track[track.length - 1][1], track[track.length - 1][0]]);
         for (let k = 1; k < track.length; k++) {
           const v = fromStart ? track[k] : track[track.length - 1 - k];
@@ -1142,7 +1161,17 @@ export function TripRouteMap({
       cleanups.push(() => { ro.disconnect(); roChips.disconnect(); if (roRaf) cancelAnimationFrame(roRaf); });
       // The map's first full load can land after the person (or our own popup nudge) has already moved it: do not reframe it back.
       map.once("load", () => { if (!touched) fit(fitZoom); });
+      showLineRef.current = (path) => {
+        if (!alive || mapRef.current !== map) return;
+        track = path;
+        if (styleReadyRef.current) draw(); // else the pending style.load draws it
+        fitPath = path;
+        fitZoom = 13;
+        if (!touched) fit(fitZoom);
+        setRoutePath(path);
+      };
       cleanups.push(() => {
+        showLineRef.current = null;
         popupRef.current?.remove();
         popupRef.current = null;
         // Nothing may draw on a map that is gone: an effect that runs before the next map is ready still holds this one.
@@ -1158,28 +1187,31 @@ export function TripRouteMap({
       fit(fitZoom);
       setMapReady(map);
 
-      // The route: a stored geometry (the demo's preset trips) beats Valhalla, which beats straight legs.
-      let path: LatLng[] = wpLatLngs;
-      const stored = route.route_polyline ? decodePolyline6(route.route_polyline) : [];
-      if (stored.length >= 2) {
-        path = stored;
-      } else if (!inDemo() && valhallaBase() !== "") {
-        const snapped = await valhallaMultiRoute(ws, ac.signal);
-        if (snapped && snapped.length >= 2 && !ac.signal.aborted) path = snapped;
-      }
-      if (!alive || mapRef.current !== map) return;
-      if (path !== wpLatLngs) {
-        track = path;
-        if (styleReadyRef.current) draw(); // else the pending style.load draws it
-        fitPath = path;
-        fitZoom = 13;
-        fit(fitZoom);
-      }
-      setRoutePath(path);
+      setRoutePath(own);
     })().catch((err) => console.warn("map failed to start:", err instanceof Error ? err.message : err));
 
     return () => { for (const c of cleanups.reverse()) c(); };
-  }, [supported, route, fill, dayLabel, originLabel, destLabel, originPlace, destPlace, planV2]);
+  }, [supported, route, own, fill, dayLabel, originLabel, destLabel, originPlace, destPlace, planV2]);
+
+  // Effect: a route that came without a line. It is asked for once (and again on a tap), and the old route's line is never kept for it.
+  useEffect(() => {
+    if (!mapReady || mapRef.current !== mapReady) return;
+    if (own.length >= 2) { setLine("drawn"); return; }
+    if (inDemo() || valhallaBase() === "") { setLine("unavailable"); return; }
+    setLine("drawing");
+    const ac = new AbortController();
+    let left = false;
+    const timer = setTimeout(() => ac.abort(), LINE_WAIT_MS);
+    const ws = route.Waypoints.filter((w) => Number.isFinite(w.Latitude) && Number.isFinite(w.Longitude) && !(w.Latitude === 0 && w.Longitude === 0));
+    void valhallaMultiRoute(ws, ac.signal, avoidRef.current).then((path) => {
+      clearTimeout(timer);
+      if (left) return;
+      if (!path) { setLine("failed"); return; }
+      showLineRef.current?.(path);
+      setLine("drawn");
+    });
+    return () => { left = true; clearTimeout(timer); ac.abort(); };
+  }, [mapReady, own, route, lineTry]);
 
   // The charger overlay is one GeoJSON source drawn as circles on the map's canvas: hundreds of chargers cost no DOM nodes.
   function addChargerLayer(map: MLMap) {
@@ -1197,7 +1229,7 @@ export function TripRouteMap({
         "circle-stroke-width": ["match", ["get", "variant"], ...pick((v) => chargerCircleStyle(v).weight), 1.5] as never,
         "circle-opacity": 0.92,
       },
-    });
+    }, map.getLayer(RESERVE_LAYER) ? RESERVE_LAYER : undefined); // under the trip's own labels, which a dot would otherwise cover
   }
 
   // Effect: wire the charger layer's click → popup once per map.
@@ -1340,10 +1372,16 @@ export function TripRouteMap({
     }
   }, [selectedIdx, mapReady]);
 
+  // Chargers are looked for along the road line; a route that has none is searched from stop to stop, which draws nothing.
+  const along = useMemo<LatLng[]>(
+    () => (routePath.length >= 2 || line === "drawn" || line === "drawing" ? routePath : route.Waypoints.filter((w) => Number.isFinite(w.Latitude) && Number.isFinite(w.Longitude) && !(w.Latitude === 0 && w.Longitude === 0)).map((w): LatLng => [w.Latitude, w.Longitude])),
+    [routePath, line, route],
+  );
+
   // Effect 2: the charger overlay. Re-runs on filter or route-path change; only the charger source is rewritten, so a filter swap is instant.
   useEffect(() => {
     const map = mapReady;
-    if (routePath.length < 2 || !map || !started) return;
+    if (along.length < 2 || !map || !started) return;
     const ac = new AbortController();
     const kinds = layersKey ? (layersKey.split(",") as LayerKind[]) : [];
     // Every chip off: draw nothing and ask for nothing.
@@ -1365,8 +1403,8 @@ export function TripRouteMap({
       let pref: POI[] | null, rest: { pois: POI[]; total: number } | null;
       try {
         [pref, rest] = await Promise.all([
-          onlyPreferred ? findChargersOfNetworks(routePath, preferredKey.split(","), ac.signal, filters) : Promise.resolve([] as POI[]),
-          findLayersAlongPath(routePath, others, ac.signal, filters),
+          onlyPreferred ? findChargersOfNetworks(along, preferredKey.split(","), ac.signal, filters) : Promise.resolve([] as POI[]),
+          findLayersAlongPath(along, others, ac.signal, filters),
         ]);
       } catch {
         // A chip toggled while this request was in flight cancels it (the next effect run asks again). Any other failure keeps the pins as they were
@@ -1403,17 +1441,17 @@ export function TripRouteMap({
       ac.abort();
       setChargersLoading(false);
     };
-  }, [routePath, layersKey, mapReady, onlyPreferred, preferredKey, started, filtersKey, retry]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [along, layersKey, mapReady, onlyPreferred, preferredKey, started, filtersKey, retry]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Is there any campground with a hookup along the route? Decides whether the chip shows at all.
   useEffect(() => {
-    if (routePath.length < 2) return;
+    if (along.length < 2) return;
     let live = true;
-    void findLayersAlongPath(routePath, ["camp"])
+    void findLayersAlongPath(along, ["camp"])
       .then((found) => { if (live) setCampCount((found?.pois ?? []).filter((p) => campgroundOfPoi(p)).length); })
       .catch(() => { if (live) setCampCount(0); });
     return () => { live = false; };
-  }, [routePath]);
+  }, [along]);
 
   const filterLabels: Record<LayerKind, string> = {
     dcfc: chargerLabel("fast"),
@@ -1549,7 +1587,7 @@ export function TripRouteMap({
         </div>
   );
   return (
-    <div data-trip-map data-trip-map-fill={fill ? "" : undefined} data-strip-rows={stripRows} className={fill ? "relative isolate h-full" : "isolate"}>
+    <div data-trip-map data-trip-map-fill={fill ? "" : undefined} data-strip-rows={stripRows} className={fill ? "relative isolate h-full" : "relative isolate"}>
       {/* The chips and, under them, the radar strip: one column at the map's top left, so the strip never lands on the route. */}
       <div className={fill ? "pointer-events-none absolute left-14 right-2 top-3 z-[500] flex flex-col items-start gap-1 max-[200px]:left-12 max-[200px]:right-1" : "contents"}>
       {!noChargerSource && chargerChips(false)}
@@ -1640,6 +1678,18 @@ export function TripRouteMap({
           </>,
           document.body,
         )}
+      {line !== "drawn" && mapReady && (
+        <div className={`pointer-events-none absolute inset-x-2 z-[500] flex justify-center ${fill ? "top-[32%]" : ""}`} style={fill ? undefined : { bottom: height / 2 - 16 }}>
+          <span role="status" data-route-line={line} className="pointer-events-auto rounded-lg bg-neutral-950/85 px-3 py-1.5 text-center text-xs text-neutral-200">
+            {line === "drawing" ? "Drawing the route" : line === "unavailable" ? "The route line isn't available for this plan. The map shows its stops." : (
+              <>
+                The route line couldn't be loaded. The map shows the stops.{" "}
+                <button type="button" onClick={() => setLineTry((n) => n + 1)} className="underline underline-offset-2 hover:text-neutral-50">Try again</button>
+              </>
+            )}
+          </span>
+        </div>
+      )}
       <div
         ref={ref}
         data-map-canvas
