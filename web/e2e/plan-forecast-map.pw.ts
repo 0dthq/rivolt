@@ -403,6 +403,7 @@ for (const keys of [[], ["plan_v2"]]) for (const edit of [false, true]) {
 test("@webkit phone: Edit tapped right after the sheet was lowered, then closed, leaves the route framed for the low sheet", async ({ browser }) => {
   await tapPhone(browser, { width: 393, height: 659 }, ["plan_v2"], async (page) => {
     const before = await framed(page);
+    await page.addStyleTag({ content: "[data-plan-sheet] { transition-duration: 1.5s !important; }" });
     await page.locator("[data-plan-sheet] button").first().press("ArrowUp");
     await expect.poll(() => framed(page)).not.toBe(before);
     await page.evaluate(async () => {
