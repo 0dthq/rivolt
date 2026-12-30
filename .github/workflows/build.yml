@@ -628,8 +628,9 @@ jobs:
   e2e:
     name: e2e (${{ matrix.suite }} ${{ matrix.project }} ${{ matrix.shard }}/${{ matrix.total }})
     needs: changes
-    # PRs run chromium; main pushes and a manual run run WebKit (below).
-    if: "needs.changes.outputs.web == 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))"
+    # PRs run chromium; pushes to main and release/** and a manual run run WebKit (below). A release/** hotfix is tagged from its own branch: a red
+    # WebKit shard (or a spec that ran in no shard, e2e-ok) fails the run, and tag-validate takes only a successful one.
+    if: "needs.changes.outputs.web == 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))))"
     runs-on: ubuntu-latest
     # WebKit runs in Playwright's own image: its system libraries are not on the runner,
     # and installing them with apt from the runner's mirror stalled 350 to 500 s on some
@@ -642,7 +643,7 @@ jobs:
       fail-fast: false
       matrix:
         # One suite: every spec, with the new look (the only one users get).
-        # PRs: chromium, six shards (about 4,800 test-seconds over 6 x 4 workers: about 200 s a shard; three shards ran 7 to 9 minutes) (WebKit runs beside them in e2e-webkit-pr below, outside e2e-ok, on PRs labelled full-ci only). Main pushes and a
+        # PRs: chromium, six shards (about 4,800 test-seconds over 6 x 4 workers: about 200 s a shard; three shards ran 7 to 9 minutes) (WebKit runs beside them in e2e-webkit-pr below, outside e2e-ok, on PRs labelled webkit-ci only). Pushes to main and release/** and a
         # manual run: WebKit (the iPhone Safari engine; the phone specs and the "@webkit" map specs, see
         # web/playwright.config.ts), four shards. Both are balanced by each spec's test time from main's newest runs
         # (web/scripts/e2e-shard.mjs; e2e-report and the nightly run save the timings). WebKit left the PR path
@@ -846,13 +847,12 @@ jobs:
           export "$(sh scripts/e2e-dark-only.sh)"
           npx playwright test $FILES --project=chromium --retries=0 --timeout=60000 --shard="$SHARD/4" --pass-with-no-tests
 
-  # A new or changed browser test also runs once in WebKit, at normal speed with no retry, label or not: the full WebKit run below
-  # waits for full-ci and main, so a spec that only Safari fails merged green and turned main red (#3137, the sheet drag). With
-  # full-ci the run below covers it. The webkit project takes the phone and "@webkit" tests of the files named and no others.
+  # A new or changed browser test also runs once in WebKit, at normal speed with no retry, label or not: the full WebKit run
+  # waits for main, so a spec that only Safari fails merged green and turned main red (#3137, the sheet drag). The webkit project takes the phone and "@webkit" tests of the files named and no others.
   e2e-webkit-changed:
     name: e2e (new and changed tests, WebKit ${{ matrix.shard }}/4)
     needs: changes
-    if: "needs.changes.outputs.web == 'true' && github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
+    if: "needs.changes.outputs.web == 'true' && github.event_name == 'pull_request'"
     runs-on: ubuntu-latest
     container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
     timeout-minutes: 15
@@ -906,13 +906,14 @@ jobs:
 
   # WebKit on pull requests (Maps 9a): the same specs as main's WebKit shards, four shards, in Playwright's image. A separate job and NOT in
   # e2e-ok's needs, so a Safari failure shows red on the PR (no continue-on-error: a failure is a failure) but does not block the merge button.
-  # Since Dec 11 only on a PR labelled full-ci (the label is read when a push starts the run: add it, then push or re-run): the light PR path is
+  # Only on a PR labelled webkit-ci, for a change that is about WebKit itself, not by habit (the owner, Dec 30; full-ci is for iPhone code
+  # and starts nothing here). The label is read when a push starts the run: add it, then push. The light PR path is
   # Chromium only (but for the changed specs, above), and WebKit runs on every main push (e2e above, which gates bump-preview through e2e-ok) and nightly. A Safari-only break
   # now shows up on main after the merge, as "e2e red on main", and holds preview until fixed.
   e2e-webkit-pr:
     name: e2e (webkit PR ${{ matrix.shard }}/${{ matrix.total }})
     needs: changes
-    if: "needs.changes.outputs.web == 'true' && github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-ci')"
+    if: "needs.changes.outputs.web == 'true' && github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'webkit-ci')"
     runs-on: ubuntu-latest
     container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
     timeout-minutes: 15
@@ -1334,6 +1335,8 @@ jobs:
         run: bash .github/scripts/policy-date-check.test.sh
       - name: The release verdict's final-gate mirror
         run: bash .github/ci/release-verdict.test.sh
+      - name: The tag's green-build check (shell tests)
+        run: bash .github/ci/green-build.test.sh
       - name: The preview tags guard
         run: bash .github/ci/preview-tags-agree.test.sh
       - name: Notes-only reuse check (shell tests)
@@ -1346,6 +1349,8 @@ jobs:
         run: bash .github/ci/ios-restart.test.sh
       - name: The cloud pin wiring in bump-prod
         run: bash .github/ci/cloud-pin-wiring.test.sh
+      - name: Which WebKit run a pull request gets
+        run: bash .github/ci/webkit-lanes.test.sh
       - name: Policy text changed, date moved
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -2214,32 +2219,12 @@ jobs:
       - name: Confirm SHA has a successful build run
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
-        run: |
-          set -e
-          # The tagged commit must have at least one successful build
-          # workflow run targeting it. Tagging a docs-only commit (or
-          # a commit before its main build finished) returns no rows.
-          # A successful push build on main or on a release/** hotfix
-          # branch both publish 'sha-<short>', so either qualifies. So
-          # does a successful manual run on main: it runs the same jobs
-          # (WebKit included) and bump-preview deploys it, and it is the
-          # fix for a merge whose push event was dropped. Without it such
-          # a SHA reached preview but could not be tagged.
-          count=$(gh run list \
-            --repo "${{ github.repository }}" \
-            --workflow build.yml \
-            --commit "$SHA" \
-            --status success \
-            --limit 20 \
-            --json headBranch,event \
-            --jq '[.[] | select((.event == "push" and (.headBranch == "main" or (.headBranch | startswith("release/")))) or (.event == "workflow_dispatch" and .headBranch == "main"))] | length')
-          if [ "${count:-0}" -lt 1 ]; then
-            echo "::error::Tag ${{ github.ref_name }} points at $SHA which has no successful main (push or manual) or release/** build."
-            echo "::error::Tag a commit that's already been built (and ideally soaked on preview)."
-            exit 1
-          fi
-          echo "OK: $SHA has a successful build run."
+        # The tagged commit must have a successful build: a push build on main or on a release/** hotfix branch (both publish
+        # 'sha-<short>'), or a manual run on main (the fix for a merge whose push event was dropped). A docs-only commit, or one whose main
+        # build has not finished, has none.
+        run: bash .github/ci/green-build.sh "$SHA" "$GITHUB_RUN_ID"
 
   retag:
     name: retag

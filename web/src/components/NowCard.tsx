@@ -109,7 +109,6 @@ export default function NowCard({
   images,
   model,
   showTelemetryLink = true,
-  hold = false,
 }: {
   vehicleID: string;
   vehicleName: string;
@@ -118,8 +117,6 @@ export default function NowCard({
   model?: string | null;
   // /live needs a signed-in session, so the public demo turns it off.
   showTelemetryLink?: boolean;
-  // The page has stopped waiting and what goes under the card is still out: a card not drawn yet waits to come in with it.
-  hold?: boolean;
 }) {
   // Live is hidden while impersonating (matches AppLayout).
   const impersonating = useImpersonationTarget() != null;
@@ -131,7 +128,6 @@ export default function NowCard({
   }, []);
 
   const stopMeasuring = useRef<(() => void) | null>(null);
-  const drawn = useRef(false);
   const reading = useIsFetching(unanswered) > 0;
   const stateQ = useQuery({
     queryKey: ["rivian", "state", vehicleID],
@@ -315,8 +311,7 @@ export default function NowCard({
     },
     [vehicleID, kind, reading],
   );
-  if (stateQ.isLoading || (hold && !drawn.current)) return <NowCardSkeleton vehicleID={vehicleID} />;
-  drawn.current = true;
+  if (stateQ.isLoading) return <NowCardSkeleton vehicleID={vehicleID} />;
   if (!state || !view || !shape) {
     return (
       <section aria-label="Now" className="space-y-2">

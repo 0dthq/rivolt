@@ -40,8 +40,8 @@ func apnsSelector(kind string, p Preferences) bool {
 	case "peak_rate":
 		return p.OnPeakRate
 	}
-	// "test" and "trip_recap" have no device switch: their senders pass everyDevice (the person's own test; the account's Trip recap switch,
-	// checked before the send). A new kind needs a line here or there, and TestEverySentKindReachesTheApp says so.
+	// "test", "trip_recap" and "next_stop" have no device switch: their senders pass everyDevice (the person's own test; the account's Trip
+	// recap switch and the saved trip's own switch, checked before the send). A new kind needs a line here or there, and TestEverySentKindReachesTheApp says so.
 	return false
 }
 
