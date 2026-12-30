@@ -75,7 +75,8 @@ if [ -n "$web_changed$e2e_changed" ]; then
   if [ ! -e web/node_modules ] && [ ! -L web/node_modules ]; then
     step "install web packages" node web/scripts/web-deps.mjs link
   fi
-  step "web packages fit" node web/scripts/web-deps.mjs check
+  # everything after this would run against the wrong packages and bury the one line that says so
+  node web/scripts/web-deps.mjs check || { echo "FAIL  web packages fit: stopped here"; exit 1; }
   lint_files=$(grep -E '^web/.*\.(ts|tsx|js|mjs)$' <<<"$present" | sed 's|^web/||')
   # shellcheck disable=SC2086
   [ -z "$lint_files" ] || step "lint (changed files)" bash -c 'cd web && npx --no-install eslint --no-warn-ignored "$@"' - $lint_files

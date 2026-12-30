@@ -3,7 +3,8 @@
 //   node web/scripts/web-deps.mjs check   one line and exit 1 when web/node_modules does not fit web/package-lock.json
 //   node web/scripts/web-deps.mjs link    point web/node_modules at the install for this lockfile, making it first if there is none
 // An install lives in ~/.cache/rivolt-web-deps/<hash of package-lock.json>/ (RIVOLT_WEB_DEPS overrides the root), made with `npm ci` in a folder of its
-// own, moved into place when whole, and never changed after that. Never run `npm ci` in a linked worktree: it empties the folder every other one uses.
+// own and moved into place when whole; only the build tools' caches are written into it after that. `link` checks it and makes a new one when it no
+// longer fits (the broken one is renamed aside, not deleted). Never run `npm ci` in a linked worktree: it empties the folder every other one uses.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -38,17 +39,22 @@ export function mismatches(dir = web) {
 
 function install() {
   const hash = createHash("sha256").update(fs.readFileSync(path.join(web, "package-lock.json"))).digest("hex").slice(0, 16);
-  const root = process.env.RIVOLT_WEB_DEPS || path.join(os.homedir(), ".cache", "rivolt-web-deps");
+  const root = path.resolve(process.env.RIVOLT_WEB_DEPS || path.join(os.homedir(), ".cache", "rivolt-web-deps")); // absolute: it goes into a link
   const at = path.join(root, hash);
-  if (!fs.existsSync(at)) {
+  const fits = () => fs.existsSync(at) && !mismatches(at).length;
+  if (!fits()) {
     fs.mkdirSync(root, { recursive: true });
     const tmp = fs.mkdtempSync(path.join(root, `.new-${hash}-`));
     for (const f of ["package.json", "package-lock.json", ".npmrc"]) if (fs.existsSync(path.join(web, f))) fs.copyFileSync(path.join(web, f), path.join(tmp, f));
     execFileSync("npm", ["ci", "--no-audit", "--no-fund"], { cwd: tmp, stdio: "inherit" });
-    try {
-      fs.renameSync(tmp, at); // all or nothing: a half-made install never has the name
-    } catch (e) {
-      if (!fs.existsSync(at)) throw e; // else another run made the same one first; ours stays behind under its .new- name
+    if (!fits()) {
+      // another run may have made it meanwhile: then ours stays behind under its .new- name
+      if (fs.existsSync(at)) fs.renameSync(at, `${tmp.replace(".new-", ".broken-")}`);
+      try {
+        fs.renameSync(tmp, at); // all or nothing: a half-made install never has the name
+      } catch (e) {
+        if (!fits()) throw e;
+      }
     }
   }
   return path.join(at, "node_modules");
