@@ -70,8 +70,8 @@ struct ThemeTitleRow<Trailing: View>: View {
                 Spacer(minLength: 8)
                 HStack(spacing: 8) { trailing }.fixedSize()
             }
-            VStack(alignment: .leading, spacing: 2 * Theme.unit) {
-                heading.lineLimit(1).minimumScaleFactor(0.5)
+            VStack(alignment: .leading, spacing: 0) {
+                heading.lineLimit(1).minimumScaleFactor(0.5).frame(minHeight: 44)
                 HStack(spacing: 8) { trailing }
             }
         }
