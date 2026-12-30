@@ -91,7 +91,7 @@ for (const width of [393, 1280]) {
       await page.getByRole("button", { name: "Tomorrow 8am" }).click();
       const leaves = page.getByRole("group", { name: "Departure" });
       const when = await leaves.innerText();
-      await page.getByLabel("Starting SoC", { exact: true }).fill("64");
+      await page.getByRole("slider", { name: "Charge at start" }).fill("64");
       await page.getByLabel("Target arrival SoC %").fill("33");
       const go = page.locator("[data-plan-submit] button").first();
       await go.click();
@@ -106,7 +106,7 @@ for (const width of [393, 1280]) {
       expect(text).toContain("Baker");
       expect(text).not.toContain("Barstow");
       expect(await leaves.innerText()).toBe(when);
-      await expect(page.getByLabel("Starting SoC", { exact: true })).toHaveValue("64");
+      await expect(page.getByRole("slider", { name: "Charge at start" })).toHaveValue("64");
       await expect(page.getByLabel("Target arrival SoC %")).toHaveValue("33");
       await page.screenshot({ path: path.join(SHOTS, `plan-route-line-replan-failed-${night ? "night-" : ""}${width}.png`) });
 

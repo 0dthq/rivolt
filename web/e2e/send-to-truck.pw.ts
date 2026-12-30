@@ -200,7 +200,7 @@ for (const width of [393, 1280]) test(`a trip whose days come with one route is 
     sent.length = 0;
     const plan = { kind: "multiday", request: { start_at: "2026-10-20T13:00:00Z", tz: "America/Chicago", origin: HOME, days: [{ end: DES_MOINES, overnight: night }, { end: OMAHA }] }, days: days(routes, HOME), total: TOTAL };
     await page.route("**/api/trips/saved", (r) => r.fulfill({ json: [{ id: "st-md", name: "Two days", inputs: { origin: HOME, destination: OMAHA, extra_stops: [DES_MOINES], overnight_flags: [true] }, plan, created_at: WHEN, updated_at: WHEN }] }));
-    await page.route("**/api/trips/saved/st-md/active", (r) => r.fulfill({ json: { version: 1, saved_trip_id: "st-md", kind: "multiday", day_count: 2, remaining_days: 2, state: "active", current_day: 1, phase: "driving", position, vias_passed: [] } }));
+    await page.route("**/api/trips/saved/st-md/active*", (r) => r.fulfill({ json: { version: 1, saved_trip_id: "st-md", kind: "multiday", day_count: 2, remaining_days: 2, state: "active", current_day: 1, phase: "driving", position, vias_passed: [] } }));
     const asked: object[] = [];
     await page.route("**/api/trips/plan-multiday", (r) => {
       asked.push({ ...(r.request().postDataJSON() as object), start_at: "" });
