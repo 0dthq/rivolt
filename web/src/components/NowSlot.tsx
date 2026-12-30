@@ -1,12 +1,9 @@
-import { chargeFinishMs, chargerLabel, clock, type ChargeFlavor, type NowView } from "../lib/nowState";
+import { clock, type ChargeFlavor, type NowView } from "../lib/nowState";
 import { formatMoney } from "../lib/ledger";
-import { formatDriveMode } from "../lib/driveMode";
 import { formatTemperature, type DistanceUnit, type TemperatureUnit } from "../lib/preferences";
 import type { LiveSession } from "../lib/api";
 import { ParkedMap } from "../map/ParkedMap";
 import { inDemo } from "../lib/demo";
-import { useDesignPreview } from "../lib/config";
-import { chargePulseState, PulseBolt } from "./ChargePulse";
 
 // The state slot of the Now hero (design_preview "now_slot"): under the gauge, in place of the vehicle picture and the rows,
 // the figures of what the truck is doing. Charging: power and the charger, when it reaches the limit, then the session. Driving:
@@ -17,6 +14,8 @@ export type SlotCharge = { started_at: string; soc_start?: number | null; cost?:
 // effMiPerKwh is the distance shown over the energy shown, or null while it would be absurd (a short drive, a state of charge that has not dropped).
 export type SlotDrive = { tripMi: number; elapsed_sec: number; energy_used_kwh: number | null; effMiPerKwh: number | null };
 export type SlotInput = {
+  // The reading is old (lib/nowState isOld).
+  old?: boolean;
   view: NowView;
   nowMs: number;
   unit: DistanceUnit;
@@ -34,8 +33,6 @@ export type SlotInput = {
   noMap?: boolean;
   // Design "now_charge_graph": the figures as rows (the graph sits beside them), the target said once, and no plug-in time (the graph's start says it).
   soft?: boolean;
-  // Design "now_drive_graph": the figures sit in the left half beside the graph, two to a row at every width.
-  half?: boolean;
 };
 export type SlotFix = { lat: number; lon: number };
 export type SlotWeather = { temp_c: number; condition?: string; wind_kph?: number };
@@ -66,7 +63,7 @@ function timeLeft(hours: number, up = false): string {
 
 function duration(sec: number): string {
   const m = Math.max(0, Math.round(sec / 60));
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
 }
 
 export function slotStats(i: SlotInput): Stat[] {
@@ -91,8 +88,11 @@ export function slotStats(i: SlotInput): Stat[] {
     if (rangeKm != null) out.push({ k: "Range added", v: `+${dist(rangeKm / KM_PER_MI)}`, est: truckRangeKm == null });
     const truckRate = s && s.kilometers_charged_per_hour > 0 ? s.kilometers_charged_per_hour : null;
     const rate = truckRate ?? (rangeKm != null && elapsedSec != null && elapsedSec >= 300 ? rangeKm / (elapsedSec / 3600) : null);
-    if (rate != null) out.push({ k: "Rate", v: `${dist(rate / KM_PER_MI)}/h`, est: truckRate == null });
-    if (elapsedSec != null) out.push({ k: "Elapsed", v: duration(elapsedSec) });
+    // The rate and the time so far claim "now": an old reading has neither. A charge with no power has no rate.
+    if (rate != null && !i.old && !v.starting) out.push({ k: "Rate", v: `${dist(rate / KM_PER_MI)}/h`, est: truckRate == null });
+    // An old reading's time so far runs to that reading, not to now.
+    const soFar = !i.old ? elapsedSec : Number.isFinite(startedMs) && v.lastContactMs > startedMs ? (v.lastContactMs - startedMs) / 1000 : null;
+    if (soFar != null) out.push({ k: "Elapsed", v: duration(soFar) });
     if (c && c.cost != null) {
       const est = c.cost_is_estimate !== false;
       out.push({ k: "Cost so far", v: formatMoney(c.cost, c.currency || i.currency), note: [est ? "estimate" : "", costNote(c.cost_source, est)].filter(Boolean).join(" · ") || undefined, est });
@@ -161,17 +161,14 @@ export function slotView(v: NowView): NowView {
   return v.kind === "offline" && v.sleeping ? { ...v, kind: "asleep" } : v;
 }
 
-// Whether the Now card shows the slot: an asleep truck always (when it has a fix); every other state only while its frame is live.
+// Whether the Now card shows the slot, by what the truck does and never by how old the reading is: charging and driving always, parked with a fix.
 export function slotShown(v: NowView, fix: SlotFix | null): boolean {
-  const sv = slotView(v);
-  const sleepy = sv.kind === "asleep" || (sv.kind === "plugged" && sv.sleeping);
-  if (!sleepy && (v.kind === "offline" || v.stale)) return false;
-  return slotAvailable(sv, fix);
+  return slotAvailable(slotView(v), fix);
 }
 
-// Whether the slot has its big figure (or, parked, a map to draw); when not, the picture stays.
+// Parked, there must be a map to draw.
 export function slotAvailable(v: NowView, fix: SlotFix | null = null): boolean {
-  return (v.kind === "charging" && v.powerKw != null) || (v.kind === "driving" && v.speedMph != null) || (isParkedKind(v.kind) && fix != null);
+  return v.kind === "charging" || v.kind === "driving" || (isParkedKind(v.kind) && fix != null);
 }
 
 const CONDITIONS: Record<string, string> = {
@@ -197,14 +194,6 @@ export function weatherView(w: SlotWeather, tempUnit: TemperatureUnit, unit: Dis
     icon: w.condition === "clear" && !day ? "night" : (w.condition ?? null),
     wind: w.wind_kph != null ? `Wind ${unit === "km" ? `${Math.round(w.wind_kph)} km/h` : `${Math.round(w.wind_kph / KM_PER_MI)} mph`}` : null,
   };
-}
-
-function Chip({ children, tone, testid }: { children: React.ReactNode; tone: "green" | "grey"; testid: string }) {
-  return (
-    <span data-testid={testid} className={`ml-2 inline-block rounded-md px-1.5 py-0.5 align-middle text-xs font-medium ${tone === "green" ? "bg-emerald-500/15 text-emerald-300" : "bg-neutral-800 text-neutral-300"}`}>
-      {children}
-    </span>
-  );
 }
 
 // The slot is the map or the state's figures only; the outside conditions and the asleep-today figure move to one row of
@@ -234,7 +223,7 @@ function ParkedSlot({ fix, kind, placeLabel, placeText, noMap }: { placeText: st
   if (noMap)
     return placeText ? (
       <div data-testid="now-slot" data-kind={kind} className={TIDY_ROOT}>
-        <p data-testid="now-parked-place" className="flex items-center gap-2 rounded-xl bg-neutral-800/50 px-3 py-2.5 text-sm text-neutral-200">
+        <p data-testid="now-parked-place" className="flex min-w-0 items-center gap-2 text-sm text-neutral-200">
           <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-emerald-400">
             <path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z" />
             <circle cx="12" cy="9.5" r="2.5" />
@@ -250,67 +239,16 @@ function ParkedSlot({ fix, kind, placeLabel, placeText, noMap }: { placeText: st
   );
 }
 
-// Null when the state has no slot, so the picture stays.
+// The slot: parked, the map (or one line saying where); charging and driving, the figures under the card's answer and graph (the power and
+// the time left are said above them).
 export default function NowSlot(i: SlotInput) {
-  const { view, nowMs, unit } = i;
-  // Design "charge_pulse": the bolt beside the kW figure while power flows.
-  const pulse = chargePulseState(useDesignPreview("charge_pulse"), view.powerKw, false);
-  if (!slotAvailable(view, i.fix ?? null)) return null;
-  if (isParkedKind(view.kind)) return <ParkedSlot fix={i.fix as SlotFix} kind={view.kind} placeLabel={i.placeLabel ?? null} placeText={i.placeText ?? null} noMap={i.noMap ?? false} />;
-  const stats = slotStats(i);
-  let big = "";
-  let bigUnit = "";
-  let sub: string | null = null;
-  let small: string | null = null;
-  const chips: React.ReactNode[] = [];
-  if (view.kind === "charging" && view.powerKw != null) {
-    big = view.powerKw.toFixed(view.powerKw < 10 ? 1 : 0);
-    bigUnit = "kW";
-    // One rule with the Live page: the truck's own Rivian-charger flag wins, else the flavour.
-    const label = chargerLabel(view.chargeFlavor, !!i.session?.is_rivian_charger);
-    if (label) chips.push(<Chip key="c" tone="green" testid="now-slot-charger">{label}</Chip>);
-    if (view.etaHours != null) {
-      const when = clock(chargeFinishMs(view.etaHours, nowMs));
-      sub = i.soft ? null : view.limitPct != null && view.limitPct < 100 ? `Reaches ${Math.round(view.limitPct)}% at ${when}` : `Full at ${when}`;
-      small = `${timeLeft(view.etaHours, true)} left${view.etaSource === "truck" ? "" : " (est.)"}${view.limitPct != null && !i.soft ? ` · target ${Math.round(view.limitPct)}%` : ""}`;
-    }
-  } else if (view.kind === "driving" && view.speedMph != null) {
-    const sp = unit === "km" ? view.speedMph * KM_PER_MI : view.speedMph;
-    big = String(Math.round(sp));
-    bigUnit = unit === "km" ? "km/h" : "mph";
-    const gear = (i.gear || "").toUpperCase();
-    if (gear) chips.push(<Chip key="g" tone="grey" testid="now-slot-gear">{gear}</Chip>);
-    const mode = i.mode ? formatDriveMode(i.mode) : null;
-    if (mode) chips.push(<Chip key="m" tone="green" testid="now-slot-mode">{mode}</Chip>);
-    sub = stats.length > 0 ? "This drive so far" : null;
-  }
+  const { view } = i;
+  if (isParkedKind(view.kind)) return i.fix ? <ParkedSlot fix={i.fix} kind={view.kind} placeLabel={i.placeLabel ?? null} placeText={i.placeText ?? null} noMap={i.noMap ?? false} /> : null;
+  const stats = slotStats({ ...i, soft: true });
+  if (stats.length === 0) return null;
   return (
     <div data-testid="now-slot" data-kind={view.kind} className={TIDY_ROOT}>
-      <p className="text-4xl font-semibold leading-none tabular-nums text-neutral-100" data-testid="now-slot-big">
-        {big}
-        <span className="ml-1 text-base font-normal text-neutral-400">{bigUnit}</span>
-        {view.kind === "charging" && <PulseBolt state={pulse} />}
-        {chips}
-      </p>
-      {sub && <p className="mt-2 text-sm font-medium text-neutral-200" data-testid="now-slot-sub">{sub}</p>}
-      {small && <p className="text-xs text-neutral-400" data-testid="now-slot-small">{small}</p>}
-      {stats.length > 0 && !i.soft && (
-        <div className={`mt-3 grid grid-cols-[repeat(2,minmax(min-content,1fr))] gap-x-2 gap-y-3 min-[360px]:gap-x-4 ${i.half ? "" : "min-[900px]:grid-cols-3"}`}>
-          {allEstimated(stats) && <p data-testid="now-slot-estimated" className="col-span-full ui-label">Estimated so far</p>}
-          {stats.map((s) => (
-            <div key={s.k} data-testid={`now-slot-${s.k.toLowerCase().replace(/ /g, "-")}`} className="min-w-0">
-              <p className="ui-label">{s.k}</p>
-              <p className="text-lg font-semibold tabular-nums text-neutral-100 max-[359px]:text-base">
-                {s.est && <span className="sr-only">estimated </span>}
-                <StatValue v={s.v} />
-                {s.est && !allEstimated(stats) && s.k !== "Cost so far" && <span aria-hidden="true" className="ml-1 text-xs font-normal text-neutral-500">est.</span>}
-              </p>
-              {s.note && <p className="text-xs text-neutral-500">{s.note}</p>}
-            </div>
-          ))}
-        </div>
-      )}
-      {stats.length > 0 && i.soft && <SoftStats stats={stats} />}
+      {view.kind === "charging" ? <ChargeFigures stats={stats} /> : <FigureGrid stats={stats} />}
     </div>
   );
 }
@@ -321,39 +259,69 @@ export function allEstimated(stats: Stat[]) {
   return counted.length > 0 && counted.every((s) => s.est);
 }
 
-// The keyed card's figures: a tight two-column grid of label-over-value cells. When every worked-out figure (all but the elapsed time) is our own
-// estimate, one quiet heading says so inside the grid; when the set is mixed, only the derived cells carry a small "est." (the cost keeps the word
-// "estimate" and its source note, heading or not). A truck-reported figure never carries a mark. Screen readers get "estimated" with each estimated value in both cases.
-function SoftStats({ stats }: { stats: Stat[] }) {
-  const all = allEstimated(stats);
+// One figure: its label over its value. When every worked-out figure is our own estimate one heading says so; when the set is mixed only the
+// derived ones carry a small "est." (the cost keeps the word "estimate" and its source note, heading or not). A truck-reported figure never
+// carries a mark. Screen readers get "estimated" with each estimated value in both cases.
+const statId = (k: string) => `now-slot-${k.toLowerCase().replace(/ /g, "-")}`;
+function Cell({ s, all }: { s: Stat; all: boolean }) {
   return (
-    <div data-testid="now-slot-figures" className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2">
-      {all && <p data-testid="now-slot-estimated" className="col-span-2 ui-label">Estimated so far</p>}
-      {stats.map((s) => {
-        const note = s.note;
-        return (
-          <div key={s.k} data-testid={`now-slot-${s.k.toLowerCase().replace(/ /g, "-")}`} className="min-w-0">
-            <p className="ui-label">{s.k}</p>
-            <p className="text-base font-semibold tabular-nums text-neutral-100">
-              {s.est && <span className="sr-only">estimated </span>}
-              {s.v}
-              {s.est && !all && s.k !== "Cost so far" && <span aria-hidden="true" className="ml-1 text-xs font-normal text-neutral-500">est.</span>}
-              {note && <span className="ml-1.5 text-xs font-normal text-neutral-500">{note}</span>}
-            </p>
-          </div>
-        );
-      })}
+    <div data-testid={statId(s.k)} className="min-w-0">
+      <p className="ui-label">{s.k}</p>
+      <p className="text-base font-semibold tabular-nums text-neutral-100">
+        {s.est && <span className="sr-only">estimated </span>}
+        {s.v}
+        {s.est && !all && s.k !== "Cost so far" && <span aria-hidden="true" className="ml-1 text-xs font-normal text-neutral-500">est.</span>}
+      </p>
+      {s.note && <p className="text-xs text-neutral-500">{s.note}</p>}
     </div>
   );
 }
 
-// "3.9 mi/kWh": the unit stays whole; on a narrow screen it is a smaller suffix and goes under the number rather than into the next cell.
-function StatValue({ v }: { v: string }) {
-  const m = v.match(/^(.+) ([^\s\d]+)$/);
-  if (!m) return <>{v}</>;
+function EstimatedHeading() {
   return (
-    <>
-      {m[1]} <span className="inline-block whitespace-nowrap max-[359px]:text-[0.6875rem] max-[359px]:font-normal max-[359px]:text-neutral-400">{m[2]}</span>
-    </>
+    <p data-testid="now-slot-estimated" className="col-span-full ui-label">
+      Estimated so far
+    </p>
+  );
+}
+
+// Driving: the drive so far, two to a row.
+function FigureGrid({ stats }: { stats: Stat[] }) {
+  const all = allEstimated(stats);
+  return (
+    <div data-testid="now-slot-figures" className="grid grid-cols-2 gap-x-4 gap-y-2">
+      {all && <EstimatedHeading />}
+      {stats.map((s) => (
+        <Cell key={s.k} s={s} all={all} />
+      ))}
+    </div>
+  );
+}
+
+// Charging: what was added and what it costs, three across; the rate and the time so far as one line under them.
+function ChargeFigures({ stats }: { stats: Stat[] }) {
+  const all = allEstimated(stats);
+  const small = (s: Stat) => s.k === "Rate" || s.k === "Elapsed";
+  const line = stats.filter(small);
+  return (
+    <div data-testid="now-slot-figures" className="grid grid-cols-3 gap-x-3 gap-y-1.5">
+      {all && <EstimatedHeading />}
+      {stats.filter((s) => !small(s)).map((s) => (
+        <Cell key={s.k} s={s} all={all} />
+      ))}
+      {line.length > 0 && (
+        <p data-testid="now-slot-line" className="col-span-full text-sm tabular-nums text-neutral-400">
+          {line.map((s, n) => (
+            <span key={s.k} data-testid={statId(s.k)}>
+              {n > 0 && " · "}
+              {s.est && <span className="sr-only">estimated </span>}
+              {s.v}
+              {s.k === "Elapsed" && " so far"}
+              {s.est && !all && <span aria-hidden="true"> est.</span>}
+            </span>
+          ))}
+        </p>
+      )}
+    </div>
   );
 }

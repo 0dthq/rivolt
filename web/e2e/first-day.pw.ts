@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import path from "node:path";
 import { stubApi, VEHICLE_ID } from "./stub";
+import { quiet } from "./settle";
 
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
 
@@ -61,7 +62,7 @@ test("steps already done show as done, and Dismiss sticks", async ({ page }) => 
 test("not shown once there is history", async ({ page }) => {
   await open(page, { history: true });
   await expect(page.getByTestId("now-month")).toBeVisible();
-  await page.waitForTimeout(500);
+  await quiet(page);
   await expect(page.locator("[data-first-day]")).toHaveCount(0);
 });
 

@@ -192,6 +192,17 @@ type rivianStatusDTO struct {
 	SessionDaysLeft  *int       `json:"session_days_left,omitempty"`
 }
 
+// setExpiry fills the expiry fields from the session's end; a zero time leaves them out. To the second, so the pod that holds the session and one
+// that reads the stored sign-in time (kept to the microsecond) give the same answer.
+func (d *rivianStatusDTO) setExpiry(exp time.Time) {
+	if exp.IsZero() {
+		return
+	}
+	exp = exp.UTC().Truncate(time.Second)
+	days := max(0, int(math.Ceil(time.Until(exp).Hours()/24)))
+	d.SessionExpiresAt, d.SessionDaysLeft = &exp, &days
+}
+
 // pausedReasonOperator is the only value PausedReason takes.
 const pausedReasonOperator = "operator_pause"
 
@@ -257,6 +268,9 @@ func handleRivianStatus(reg rivian.AccountRegistry, store *secrets.Store, sqlDB 
 			}
 			if dto.Authenticated {
 				dto.Email = accountEmailsFrom(r.Context()).of(r.Context(), uid, st.SessionVersion)
+				if !st.NeedsReauth {
+					dto.setExpiry(rivian.SessionExpiry(st.SignedInAt, rivian.ConfiguredSessionLifetime))
+				}
 			}
 			if !dto.Authenticated && store != nil {
 				// The password leg may have run on a pod that kept nothing; the OTP challenge it stored is not a session token.
@@ -306,13 +320,7 @@ func handleRivianStatus(reg rivian.AccountRegistry, store *secrets.Store, sqlDB 
 			NeedsReauthReason: reason,
 		}
 		if authd && !needs {
-			if exp := lc.Snapshot().ExpiresAt(rivian.ConfiguredSessionLifetime); !exp.IsZero() {
-				days := int(math.Ceil(time.Until(exp).Hours() / 24))
-				if days < 0 {
-					days = 0
-				}
-				dto.SessionExpiresAt, dto.SessionDaysLeft = &exp, &days
-			}
+			dto.setExpiry(lc.Snapshot().ExpiresAt(rivian.ConfiguredSessionLifetime))
 		}
 		writeJSON(w, http.StatusOK, withPause(dto))
 		// Self-heal accounts that connected Rivian before the eager

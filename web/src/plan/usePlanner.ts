@@ -655,7 +655,7 @@ export function usePlanner() {
   const planForm = (): Promise<TripPlan | TripPlanMultidayResponse> => {
     if (needsStopNow) {
       setAskedForStop(true);
-      return Promise.reject(new Error("Add a stop to plan a round trip."));
+      return Promise.reject(new Error("From and To are the same place. Add a stop to plan a round trip."));
     }
     if (hasOvernightStops) {
       planMutation.reset();
@@ -693,7 +693,7 @@ export function usePlanner() {
       }
       if (needsStopNow) {
         setAskedForStop(true);
-        throw new Error("Add a stop to plan a round trip.");
+        throw new Error("From and To are the same place. Add a stop to plan a round trip.");
       }
       const trip = tripRef.current;
       let plan = loadedSnapshot?.plan ?? livePlan ?? undefined;
@@ -1038,6 +1038,7 @@ export function usePlanner() {
     ownedQuery,
     vehicle,
     stateQuery,
+    socLoading: ownedQuery.isLoading || stateQuery.isLoading,
     profileQuery,
     startQuery,
     currentPosition,
