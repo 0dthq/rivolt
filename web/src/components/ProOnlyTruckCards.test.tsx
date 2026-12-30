@@ -5,7 +5,6 @@ import { MemoryRouter } from "react-router-dom";
 import { TrendsCard } from "./TrendsCard";
 import { ColdRangeCard } from "./ColdRangeCard";
 import { BatteryCapacityCard } from "./BatteryCapacityCard";
-import { TruckSummary } from "./TruckSummary";
 import { useColdRange } from "./AmbientTempLine";
 import { stubFetchRoutes } from "../test/fetchRoutes";
 import required from "../../../ios/RivoltTests/Fixtures/err_pro_required.json";
@@ -26,7 +25,6 @@ function renderCards() {
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter>
-        <TruckSummary vehicleID="v1" />
         <BatteryCapacityCard vehicleID="v1" />
         <TrendsCard vehicleID="v1" />
         <ColdRangeCard vehicleID="v1" />
