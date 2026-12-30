@@ -157,6 +157,7 @@ func handleCorridorLayers(a *chargers.Archive) http.HandlerFunc {
 			if n, ok := stationNetwork(c.POI); ok {
 				lp.NetworkSlug, lp.NetworkName, lp.RivianNetworkIDs = n.Slug, n.DisplayName, n.RivianIDs
 			}
+			lp.EVNetwork = dcfcrates.ArchiveNetworkName(lp.EVNetwork) // after the match, which reads the archive's own value
 			pois = append(pois, lp)
 		}
 		writeJSON(w, http.StatusOK, corridorLayersResponse{POIs: pois, Count: len(pois), Total: res.Total, NextAfterKm: res.NextAfterKm, AsOf: res.AsOf, RouteKm: res.RouteKm})

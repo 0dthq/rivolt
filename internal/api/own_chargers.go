@@ -126,7 +126,7 @@ func chargerChoices(lat, lon float64, own []charges.OwnCharger, listed []charger
 		}
 	}
 	for _, p := range listed {
-		add(chargerChoice{Name: cleanText(p.Name, ownChargerNameMax), Network: plainNetwork(cleanText(strings.ReplaceAll(p.EVNetwork, "_", " "), ownChargerNetworkMax)), PowerKW: p.MaxPowerKW})
+		add(chargerChoice{Name: cleanText(p.Name, ownChargerNameMax), Network: cleanText(dcfcrates.ArchiveNetworkName(p.EVNetwork), ownChargerNetworkMax), PowerKW: p.MaxPowerKW})
 	}
 	return out
 }
