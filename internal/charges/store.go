@@ -1076,7 +1076,7 @@ func (s *Store) UnconfirmNetwork(ctx context.Context, externalID string, confide
 		UPDATE charges
 		SET network_state = CASE WHEN COALESCE(network_confidence, 0) < $3 THEN 'needs_confirmation' ELSE 'estimated' END,
 		    own_charger_set_network = COALESCE((network_evidence->>'named_charger_network')::boolean, FALSE),
-		    network_evidence = NULLIF(network_evidence - 'named_charger_network', '{}'::jsonb),
+		    network_evidence = NULLIF(network_evidence - 'named_charger_network' - 'bulk', '{}'::jsonb),
 		    updated_at = NOW()
 		WHERE user_id = $1 AND external_id = $2
 		  AND cost_source IN ('network_estimate', 'observed_estimate')
