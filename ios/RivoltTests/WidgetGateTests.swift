@@ -79,7 +79,7 @@ final class WidgetGateTests: XCTestCase {
             let entry = NowEntry(date: Date(timeIntervalSince1970: 1_800_000_000), content: .data(.sample), proLocked: locked)
             let r = ImageRenderer(content: NowWidgetView(entry: entry, family: f).frame(width: size.width, height: size.height).environment(\.colorScheme, .dark))
             r.scale = 1
-            return try XCTUnwrap(r.uiImage?.pngData())
+            return try XCTUnwrap(r.uiImage?.testPNG())
         }
         for (f, size) in sizes {
             let same = try png(f, size, locked: true) == png(f, size, locked: false)
