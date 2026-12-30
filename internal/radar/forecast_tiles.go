@@ -9,9 +9,9 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"maps"
 	"math"
 	"slices"
-	"sort"
 	"sync"
 	"time"
 )
@@ -36,7 +36,7 @@ var ErrFeedDown = errors.New("radar: forecast feed unavailable")
 // horizon, or aged out). It is never "dry".
 var ErrNoForecast = errors.New("radar: no forecast")
 
-// ForecastHour is one hour of the newest usable cycle.
+// ForecastHour is one hour on offer: fh counts from the time of the cycle the answer names.
 type ForecastHour struct {
 	FH        int   `json:"fh"`
 	ValidUnix int64 `json:"valid_unix"`
@@ -51,8 +51,41 @@ type ForecastHours struct {
 	HorizonUnix int64          `json:"horizon_unix"`
 }
 
-// ForecastHours lists the hours of the cycle that is not too old and reaches furthest, the newest on a tie. A new cycle is listed from its first
-// hour on while it is still being published, so the newest one can end in a few hours. ErrNoForecast when there is none.
+// A new cycle is listed from its first hour on and filled over the next hour or two, so the map is not served from one cycle: every hour comes
+// from the newest cycle that has it. A cycle may fill such gaps a while past MaxCycleAge (the next one is complete about 9.8 h after it).
+const (
+	maxOfferAge = 10 * time.Hour
+	// maxTileAge: an open map keeps the hours it was given until it asks again (every 10 minutes), and a refused tile there is an empty map that
+	// reads as dry.
+	maxTileAge = maxOfferAge + time.Hour
+)
+
+// hourSource is where one valid time is read from.
+type hourSource struct {
+	cycle string
+	fh    int
+}
+
+// hourSources maps each valid time (unix) to the newest cycle, no older than maxAge, that has it.
+func (s *Store) hourSources(m *manifest, maxAge time.Duration) map[int64]hourSource {
+	now := s.now()
+	out := map[int64]hourSource{}
+	for _, c := range m.Cycles { // newest first
+		if c.CycleTime.IsZero() || now.Sub(c.CycleTime) > maxAge {
+			continue
+		}
+		for _, h := range c.Hours {
+			v := c.CycleTime.Add(time.Duration(h) * time.Hour).Unix()
+			if _, ok := out[v]; !ok {
+				out[v] = hourSource{c.Cycle, h}
+			}
+		}
+	}
+	return out
+}
+
+// ForecastHours lists the hours on offer. The answer names one cycle and counts fh from its time (the oldest one in use, so fh is never
+// negative); Tile finds the cycle each hour is really read from. ErrNoForecast when there is none.
 func (s *Store) ForecastHours(ctx context.Context) (ForecastHours, error) {
 	if s == nil {
 		return ForecastHours{}, ErrNoForecast
@@ -61,60 +94,48 @@ func (s *Store) ForecastHours(ctx context.Context) (ForecastHours, error) {
 	if err != nil {
 		return ForecastHours{}, ErrNoForecast
 	}
-	now := s.now()
-	best, reach := -1, time.Time{}
-	for i, c := range m.Cycles { // newest first
-		if c.CycleTime.IsZero() || now.Sub(c.CycleTime) > MaxCycleAge || len(c.Hours) == 0 {
-			continue
-		}
-		if end := c.CycleTime.Add(time.Duration(slices.Max(c.Hours)) * time.Hour); end.After(reach) {
-			best, reach = i, end
-		}
-	}
-	if best < 0 {
+	src := s.hourSources(m, maxOfferAge)
+	if len(src) == 0 {
 		return ForecastHours{}, ErrNoForecast
 	}
-	c := m.Cycles[best]
-	hs := append([]int(nil), c.Hours...)
-	sort.Ints(hs)
-	g, err := s.grid(ctx, c.Cycle, hs[0])
+	valid := slices.Sorted(maps.Keys(src))
+	base, baseTime := "", time.Time{}
+	for _, c := range m.Cycles {
+		for _, v := range valid {
+			if src[v].cycle == c.Cycle {
+				base, baseTime = c.Cycle, c.CycleTime // the last one in use wins: the oldest
+				break
+			}
+		}
+	}
+	g, err := s.grid(ctx, src[valid[0]].cycle, src[valid[0]].fh)
 	if err != nil {
 		return ForecastHours{}, ErrNoForecast
 	}
-	out := ForecastHours{Cycle: c.Cycle, Credit: "NOAA RRFS", Bounds: g.bounds()}
-	for _, h := range hs {
-		v := c.CycleTime.Add(time.Duration(h) * time.Hour).Unix()
-		out.Hours = append(out.Hours, ForecastHour{FH: h, ValidUnix: v})
+	out := ForecastHours{Cycle: base, Credit: "NOAA RRFS", Bounds: g.bounds()}
+	for _, v := range valid {
+		out.Hours = append(out.Hours, ForecastHour{FH: int(time.Unix(v, 0).Sub(baseTime) / time.Hour), ValidUnix: v})
 		out.HorizonUnix = v
 	}
 	return out, nil
 }
 
-// maxTileAge is how old a cycle may be and still have its tiles served: past MaxCycleAge it is no longer offered, but an open map keeps the hours
-// it was given until it asks again (every 10 minutes), and a refused tile there is an empty map that reads as dry.
-const maxTileAge = MaxCycleAge + time.Hour
-
-// usable reports whether cycle and hour are in the manifest and the cycle is young enough; err is ErrFeedDown when the manifest cannot be read.
-func (s *Store) usable(ctx context.Context, cycle string, fh int) (bool, error) {
+// source is where the hour fh after the named cycle's time is read from. The named cycle need not have that hour, or be on disk any more.
+// err is ErrFeedDown when the manifest cannot be read, ErrNoForecast when no cycle offers the hour.
+func (s *Store) source(ctx context.Context, cycle string, fh int) (hourSource, error) {
 	m, err := s.manifest(ctx)
 	if err != nil {
-		return false, ErrFeedDown
+		return hourSource{}, ErrFeedDown
 	}
-	now := s.now()
-	for _, c := range m.Cycles {
-		if c.Cycle != cycle {
-			continue
-		}
-		if c.CycleTime.IsZero() || now.Sub(c.CycleTime) > maxTileAge {
-			return false, nil
-		}
-		for _, h := range c.Hours {
-			if h == fh {
-				return true, nil
-			}
-		}
+	at, err := time.Parse("2006010215", cycle)
+	if err != nil || s.now().Sub(at) > maxTileAge {
+		return hourSource{}, ErrNoForecast
 	}
-	return false, nil
+	src, ok := s.hourSources(m, maxTileAge)[at.Add(time.Duration(fh)*time.Hour).Unix()]
+	if !ok {
+		return hourSource{}, ErrNoForecast
+	}
+	return src, nil
 }
 
 // Tile is the PNG of one forecast hour: transparent under the light class edge and wherever the grid has no value (outside it, or no data),
@@ -126,19 +147,18 @@ func (s *Store) Tile(ctx context.Context, cycle string, fh, z, x, y int) ([]byte
 	if z < ForecastMinZoom || z > ForecastMaxZoom || x < 0 || y < 0 || x >= 1<<z || y >= 1<<z {
 		return nil, errors.New("radar: bad tile")
 	}
-	if ok, err := s.usable(ctx, cycle, fh); err != nil {
+	src, err := s.source(ctx, cycle, fh)
+	if err != nil {
 		return nil, err
-	} else if !ok {
-		return nil, ErrNoForecast
 	}
-	key := fmt.Sprintf("%s/%03d/%d/%d/%d", cycle, fh, z, x, y)
+	key := fmt.Sprintf("%s/%03d/%d/%d/%d", src.cycle, src.fh, z, x, y)
 	if b, ok := s.tileGet(key); ok {
 		s.tileCount("hit")
 		return b, nil
 	}
 	v, err, _ := s.tileFlight.Do(key, func() (any, error) {
 		// The render is shared by every caller of this tile: it does not die with the first caller's request.
-		g, err := s.grid(context.WithoutCancel(ctx), cycle, fh)
+		g, err := s.grid(context.WithoutCancel(ctx), src.cycle, src.fh)
 		if err != nil {
 			return nil, ErrFeedDown
 		}

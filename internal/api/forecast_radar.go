@@ -23,7 +23,7 @@ type ForecastTiles interface {
 //	GET /hours                               -> {cycle, credit, bounds, hours:[{fh, valid_unix}], horizon_unix}; 503 {reason} when there is no usable cycle
 //	GET /{cycle}/{fh}/{z}/{x}/{y}.png        -> a 256x256 PNG, transparent where the forecast has no value; 404 for a cycle or hour not offered
 //
-// The tile address names the cycle and the hour, so a tile never changes and is cached for a day. Nothing leaves the cluster: the browser never
+// A tile's hour moves to a newer cycle when one has it, so a tile is cached for 10 minutes. Nothing leaves the cluster: the browser never
 // asks NOAA, and NOAA is not asked at all (the grids come from the radar service).
 func forecastRadarMount(ls *limiterSet, ft ForecastTiles, ent *entitlements.Service) http.Handler {
 	h := http.StripPrefix("/api/maps/forecast-radar", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -68,7 +68,7 @@ func forecastRadarMount(ls *limiterSet, ft ForecastTiles, ent *entitlements.Serv
 		}
 		hd := w.Header()
 		hd.Set("Content-Type", "image/png")
-		hd.Set("Cache-Control", "private, max-age=86400, immutable")
+		hd.Set("Cache-Control", "private, max-age=600")
 		hd.Set("Content-Length", strconv.Itoa(len(b)))
 		if r.Method == http.MethodHead {
 			return

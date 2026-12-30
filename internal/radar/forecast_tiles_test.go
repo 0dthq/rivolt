@@ -286,49 +286,77 @@ func TestUnreadableGridIsFeedDownNotNoForecast(t *testing.T) {
 	}
 }
 
-// A new cycle is listed from its first hour on and fills for some time: until it reaches as far as the one before, the hours of the one before are offered.
-func TestForecastHoursSkipsAHalfPublishedCycle(t *testing.T) {
-	old := time.Date(2026, 11, 8, 18, 0, 0, 0, time.UTC)
-	var newer atomic.Value
-	newer.Store("0,1")
-	file := synthFile(t, func(d, s []byte) {})
+// hoursServer serves two cycles, 18Z with hours 0 to 9 and 00Z with the hours given, and notes which grid files were read.
+func hoursServer(t *testing.T, old time.Time, newer string, read *sync.Map) *Store {
+	file := synthFile(t, func(d, s []byte) { d[10*20+10] = enc(40) })
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/latest.json" {
 			fmt.Fprintf(w, `{"v":1,"cycles":[{"cycle":"2026110900","cycle_time":%q,"hours":[%s]},{"cycle":"2026110818","cycle_time":%q,"hours":[0,1,2,3,4,5,6,7,8,9]}]}`,
-				old.Add(6*time.Hour).Format(time.RFC3339), newer.Load(), old.Format(time.RFC3339))
+				old.Add(6*time.Hour).Format(time.RFC3339), newer, old.Format(time.RFC3339))
 			return
 		}
+		read.Store(r.URL.Path, true)
 		_, _ = w.Write(file)
 	}))
-	defer srv.Close()
-	for hours, want := range map[string]string{"0,1": "2026110818", "0,1,2,3": "2026110900", "0,1,2,3,4": "2026110900"} {
-		newer.Store(hours)
-		s := NewStore(srv.URL, nil)
-		s.now = func() time.Time { return old.Add(7 * time.Hour) }
-		hs, err := s.ForecastHours(context.Background())
-		if err != nil || hs.Cycle != want {
-			t.Errorf("newer cycle with hours %s: offered %q %v, want %q", hours, hs.Cycle, err, want)
-		}
+	t.Cleanup(srv.Close)
+	return NewStore(srv.URL, nil)
+}
+
+// While a new cycle is being published, its hours come from it and every other hour from the one before: no hour goes missing.
+func TestForecastHoursAcrossAHalfPublishedCycle(t *testing.T) {
+	old := time.Date(2026, 11, 8, 18, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name, newer string
+		fromNew     int // hours after 18Z that the new cycle serves
+	}{{"its first hour only", "0", 6}, {"half", "0,1,2", 8}} {
+		t.Run(c.name, func(t *testing.T) {
+			var read sync.Map
+			s := hoursServer(t, old, c.newer, &read)
+			s.now = func() time.Time { return old.Add(7*time.Hour + 59*time.Minute) } // the hour being driven is 01Z, after the new cycle's first
+			hs, err := s.ForecastHours(context.Background())
+			if err != nil || hs.Cycle != "2026110818" || len(hs.Hours) != 10 {
+				t.Fatalf("hours: %+v %v", hs, err)
+			}
+			for i, h := range hs.Hours {
+				if h.FH != i || h.ValidUnix != old.Add(time.Duration(i)*time.Hour).Unix() {
+					t.Errorf("hour %d: %+v", i, h)
+				}
+			}
+			for _, h := range hs.Hours {
+				if _, err := s.Tile(context.Background(), hs.Cycle, h.FH, 3, 1, 3); err != nil {
+					t.Errorf("tile of hour %d: %v", h.FH, err)
+				}
+			}
+			if _, ok := read.Load(fmt.Sprintf("/conus/2026110900/f%03d.bin.gz", c.fromNew-6)); !ok {
+				t.Errorf("hour %d was not read from the new cycle", c.fromNew)
+			}
+			if _, ok := read.Load(fmt.Sprintf("/conus/2026110818/f%03d.bin.gz", c.fromNew)); ok {
+				t.Errorf("hour %d was read from the old cycle", c.fromNew)
+			}
+		})
 	}
 }
 
-// A map that was given a cycle's hours just before the cycle stopped being offered still gets its tiles.
-func TestForecastTilesOutliveTheOfferOfTheirCycle(t *testing.T) {
-	ct := time.Date(2026, 11, 8, 18, 0, 0, 0, time.UTC)
-	var hits atomic.Int32
-	s := NewStore(forecastServer(t, ct, []int{2, 3, 4}, &hits).URL, nil)
-	now := ct.Add(MaxCycleAge - 5*time.Minute)
+// The older cycle keeps filling gaps until the new one is complete, and an open map still gets its tiles after that.
+func TestForecastOldCycleFillsGapsAndItsTilesOutliveTheOffer(t *testing.T) {
+	old := time.Date(2026, 11, 8, 18, 0, 0, 0, time.UTC)
+	var read sync.Map
+	s := hoursServer(t, old, "0,1", &read)
+	now := old.Add(maxOfferAge - time.Minute)
 	s.now = func() time.Time { return now }
 	hs, err := s.ForecastHours(context.Background())
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(hs.Hours) != 10 {
+		t.Fatalf("just before the offer ends: %+v %v", hs, err)
 	}
-	now = ct.Add(MaxCycleAge + 10*time.Minute)
-	if _, err := s.Tile(context.Background(), hs.Cycle, hs.Hours[0].FH, 3, 1, 3); err != nil {
-		t.Errorf("a tile of a cycle offered 15 minutes ago: %v", err)
+	now = old.Add(maxOfferAge + 15*time.Minute)
+	if after, err := s.ForecastHours(context.Background()); err != nil || after.Cycle != "2026110900" || len(after.Hours) != 2 {
+		t.Errorf("after the offer ends: %+v %v", after, err)
 	}
-	now = ct.Add(MaxCycleAge + 2*time.Hour)
-	if _, err := s.Tile(context.Background(), hs.Cycle, hs.Hours[1].FH, 3, 1, 3); !errors.Is(err, ErrNoForecast) {
+	if _, err := s.Tile(context.Background(), hs.Cycle, 3, 3, 1, 3); err != nil {
+		t.Errorf("a tile offered 16 minutes ago: %v", err)
+	}
+	now = old.Add(maxTileAge + time.Minute)
+	if _, err := s.Tile(context.Background(), hs.Cycle, 4, 3, 1, 3); !errors.Is(err, ErrNoForecast) {
 		t.Errorf("a tile of a cycle long gone: %v", err)
 	}
 }
