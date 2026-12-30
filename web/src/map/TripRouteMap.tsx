@@ -41,6 +41,7 @@ import { foldCredits, tripCard, tilesNotice } from "./controls";
 import { drawLegBadges, type BadgesHandle, type LegWeatherInfo } from "./legBadges";
 import { legWeatherTags } from "../plan/legWeather";
 import { chargePillText } from "./pillText";
+import { stopName } from "../plan/sendTrip";
 import { firstLonger, notReached } from "../plan/corrected";
 import { chargeRingLabel, chargeRingSvg } from "../plan/chargeRing";
 import { END_COLOR, START_COLOR } from "../plan/endpointColors";
@@ -937,7 +938,7 @@ export function TripRouteMap({
           const w = ws[i];
           const ll: [number, number] = [w.Longitude, w.Latitude];
           const min = Math.round(w.ChargeDurationSec / 60);
-          const text = w.ChargeDurationSec > 0 || w.NotReached ? chargePillText(min, w.ArrivalSoC, w.DepartureSoC, !!w.ChargeLonger, w.NotReached) : shortName(w.Name || "Stop");
+          const text = w.ChargeDurationSec > 0 || w.NotReached ? chargePillText(min, w.ArrivalSoC, w.DepartureSoC, !!w.ChargeLonger, w.NotReached) : shortName(stopName(route, w) || "Stop");
           const size = measurePill(text);
           const usual = pillSide(map, ll);
           const pin = map.project(ll);
