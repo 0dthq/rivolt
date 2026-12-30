@@ -367,7 +367,7 @@ for (const [name, width] of [["phone", 393], ["desktop", 1440]] as const)
 
 // A browser test because the lanes are laid out from the real map's projection: without them the way back, drawn over the same road, hides
 // the way there.
-test("there and back over one road show as two lines", async ({ page }) => {
+async function sameRoadBothWays(page: import("@playwright/test").Page) {
   await page.emulateMedia({ colorScheme: "light" });
   await setup(page);
   const reversed = (a: (typeof DRIVES)[number], id: string, started: string) => ({ ...a, ID: id, StartedAt: started, StartLat: a.EndLat, StartLon: a.EndLon, EndLat: a.StartLat, EndLon: a.StartLon,
@@ -377,6 +377,11 @@ test("there and back over one road show as two lines", async ({ page }) => {
   const map = page.locator("[data-map-drawn]").first();
   await map.scrollIntoViewIfNeeded();
   await expect(map).not.toHaveAttribute("data-map-drawn", "0");
+  return map;
+}
+
+test("there and back over one road show as two lines", async ({ page }) => {
+  const map = await sameRoadBothWays(page);
   // Pixels of each way's colour, as drawn on the light map.
   const drawn = async () => page.evaluate(async (src) => {
     const img = new Image();
@@ -387,8 +392,35 @@ test("there and back over one road show as two lines", async ({ page }) => {
     const d = c.getImageData(0, 0, img.width, img.height).data;
     const near = (i: number, rgb: number[]) => Math.hypot(d[i] - rgb[0], d[i + 1] - rgb[1], d[i + 2] - rgb[2]) < 30;
     let out = 0, back = 0;
-    for (let i = 0; i < d.length; i += 4) { if (near(i, [40, 139, 111])) out++; if (near(i, [68, 121, 235])) back++; }
+    for (let i = 0; i < d.length; i += 4) { if (near(i, [4, 120, 87])) out++; if (near(i, [37, 99, 235])) back++; }
     return Math.min(out, back);
   }, `data:image/png;base64,${(await map.screenshot()).toString("base64")}`);
   await expect.poll(drawn).toBeGreaterThan(60); // a 3 px lane this long has well over 60 px of its own colour; hidden, it has none
 });
+
+// The lanes are 6.5 px apart, inside one press area: a tap on a lane must open that lane's drive, not the one drawn over it.
+for (const [way, rgb, other, ids] of [["way there", [4, 120, 87], [37, 99, 235], "d1|d2"], ["way back", [37, 99, 235], [4, 120, 87], "d4|d5"]] as const)
+  test(`a tap on the ${way} opens a drive of the ${way}`, async ({ page }) => {
+    const map = await sameRoadBothWays(page);
+    // The inner side of this way's lane, where the other way is inside the same press area: from the lane's middle it is just outside.
+    const find = async () => page.evaluate(async ({ src, rgb, other }) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const c = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height }).getContext("2d")!;
+      c.drawImage(img, 0, 0);
+      const d = c.getImageData(0, 0, img.width, img.height).data;
+      const is = (x: number, y: number, want: readonly number[]) => { const i = (y * img.width + x) * 4; return Math.hypot(d[i] - want[0], d[i + 1] - want[1], d[i + 2] - want[2]) < 30; };
+      const found: { x: number; y: number }[] = [];
+      for (let y = 10; y < img.height - 10; y++) for (let x = 10; x < img.width - 10; x++) {
+        if (!is(x, y, rgb)) continue;
+        let beside = false;
+        for (let dy = -4; dy <= 4 && !beside; dy++) for (let dx = -4; dx <= 4 && !beside; dx++) beside = Math.hypot(dx, dy) <= 4 && is(x + dx, y + dy, other);
+        if (beside) found.push({ x, y });
+      }
+      return found[Math.floor(found.length / 2)] ?? null;
+    }, { src: `data:image/png;base64,${(await map.screenshot({ scale: "css" })).toString("base64")}`, rgb, other });
+    await expect.poll(find).not.toBeNull();
+    await map.click({ position: (await find())! });
+    await expect(page).toHaveURL(new RegExp(`/drives/(${ids})$`));
+  });

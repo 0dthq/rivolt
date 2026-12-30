@@ -38,6 +38,14 @@ import (
 	"github.com/apohor/rivolt/internal/vehiclelease"
 )
 
+// removeUploadedFiles deletes the temp files a large form was spooled to: they hold the person's drives and places. net/http removes them
+// only from the request it created, and a middleware's copy of it is what we parse. Defer it before the parse.
+func removeUploadedFiles(r *http.Request) {
+	if r.MultipartForm != nil {
+		_ = r.MultipartForm.RemoveAll() // best effort; nothing to tell the person
+	}
+}
+
 // handleImportElectrafi accepts one or more CSV files in a multipart
 // upload under the field name "file" and streams each through the
 // ElectraFi importer. Returns per-file results as JSON. The upload is
@@ -64,6 +72,7 @@ func handleImportElectrafi(d Deps) http.HandlerFunc {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
+		defer removeUploadedFiles(r)
 		if err := r.ParseMultipartForm(32 << 20); err != nil {
 			http.Error(w, "parse upload: "+err.Error(), http.StatusBadRequest)
 			return
