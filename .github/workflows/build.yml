@@ -870,6 +870,19 @@ jobs:
           export "$(sh scripts/e2e-dark-only.sh)"
           npx playwright test $FILES --project=chromium --retries=0 --timeout=60000 --shard="$SHARD/4" --pass-with-no-tests
 
+      # A red run keeps its traces and screenshots: these jobs are the ones that find races, and they have no retry to look at.
+      - name: Upload report and traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: e2e-slow-${{ matrix.shard }}
+          path: |
+            web/playwright-report
+            web/e2e/__results__
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
   # A new or changed browser test also runs once in WebKit, at normal speed with no retry, label or not: the full WebKit run
   # waits for main, so a spec that only Safari fails merged green and turned main red (#3137, the sheet drag). The webkit project takes the phone and "@webkit" tests of the files named and no others.
   e2e-webkit-changed:
@@ -926,6 +939,19 @@ jobs:
         run: |
           export "$(sh scripts/e2e-dark-only.sh)"
           npx playwright test $FILES --project=webkit --retries=0 --shard="$SHARD/4" --pass-with-no-tests
+
+      # A red run keeps its traces and screenshots: these jobs are the ones that find races, and they have no retry to look at.
+      - name: Upload report and traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: e2e-webkit-changed-${{ matrix.shard }}
+          path: |
+            web/playwright-report
+            web/e2e/__results__
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
 
   # WebKit on pull requests (Maps 9a): the same specs as main's WebKit shards, four shards, in Playwright's image. A separate job and NOT in
   # e2e-ok's needs, so a Safari failure shows red on the PR (no continue-on-error: a failure is a failure) but does not block the merge button.
