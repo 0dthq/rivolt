@@ -525,7 +525,7 @@ test("@webkit a drive read that keeps failing leaves the card's height alone at 
   const was = asked;
   await page.clock.fastForward("00:16");
   await expect.poll(() => asked).toBeGreaterThan(was);
-  await page.waitForTimeout(500); // the render that follows the ask
+  await quiet(page, { held: /\/api\/live-drive\//, stillFor: 500 }); // the render that follows the ask
   expect(Math.abs((await month.boundingBox())!.y - before), "the month section moved").toBeLessThanOrEqual(2);
 });
 
