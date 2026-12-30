@@ -21,9 +21,17 @@ export const driveReceiptFile = (startedAt: string): string => {
 /** The drive's ends as the server names them (town or county), asked for only with Places on. */
 export type DrivePlaces = { start: string; end: string };
 
+/** Which way each leg of a merged round trip goes: there up to the leg that ends farthest from the start, back after it. */
+export function legWays(start: { StartLat: number; StartLon: number }, legs: { EndLat: number; EndLon: number }[]): ("out" | "back")[] {
+  const k = Math.cos((start.StartLat * Math.PI) / 180);
+  const far = legs.map((l) => Math.hypot(l.EndLat - start.StartLat, (l.EndLon - start.StartLon) * k));
+  const turn = far.indexOf(Math.max(...far));
+  return legs.map((_, i) => (i <= turn ? "out" : "back"));
+}
+
 const clock = (d: Date, zone = false) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", ...(zone && { timeZoneName: "short" }) });
 
-export function buildDriveReceiptModel(d: Drive, o: { model: string; unit: DistanceUnit; parts: TripCardParts; segments: string[] | null; places?: DrivePlaces | null; full?: boolean; sample: boolean }): ReceiptModel {
+export function buildDriveReceiptModel(d: Drive, o: { model: string; unit: DistanceUnit; parts: TripCardParts; segments: string[] | null; ways?: ("out" | "back")[]; places?: DrivePlaces | null; full?: boolean; sample: boolean }): ReceiptModel {
   const k = o.unit === "km" ? 1.609344 : 1;
   const miles = d.DistanceMi * k;
   const distance = `${Math.round(miles).toLocaleString()} ${o.unit}`;
@@ -49,6 +57,7 @@ export function buildDriveReceiptModel(d: Drive, o: { model: string; unit: Dista
     sub: [way ? day : "", times, legs > 1 ? `${legs} legs` : "", o.sample ? "Sample data" : ""].filter(Boolean).join(" · "),
     map: o.parts.map && o.segments?.length ? o.segments : null,
     mapNames: !!way,
+    ways: o.parts.map && o.ways?.includes("out") && o.ways.includes("back") ? { each: o.ways, there: "There", back: "Back" } : undefined,
     timed: !!times,
     lines: [],
     totals,

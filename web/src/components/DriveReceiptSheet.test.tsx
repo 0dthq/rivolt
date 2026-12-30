@@ -1,12 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { Drive } from "../lib/api";
+import { ApiError, type Drive } from "../lib/api";
 
 const postcard = vi.hoisted(() => vi.fn());
 const paint = vi.hoisted(() => vi.fn(() => false));
 vi.mock("../lib/config", () => ({ ensureConfig: vi.fn().mockResolvedValue({ features: {} }) }));
-vi.mock("../lib/api", () => ({ backend: { drivePostcard: postcard, listOwnedVehicles: vi.fn().mockResolvedValue({ vehicles: [] }) } }));
+vi.mock("../lib/api", async (orig) => ({ ApiError: (await orig<typeof import("../lib/api")>()).ApiError, backend: { drivePostcard: postcard, listOwnedVehicles: vi.fn().mockResolvedValue({ vehicles: [] }) } }));
 vi.mock("../lib/demo", () => ({ inDemo: () => false }));
 vi.mock("../lib/pictureFonts", () => ({ usePictureFonts: () => true, loadPictureFonts: vi.fn(), PREVIEW_CANVAS: {} }));
 vi.mock("../lib/receiptCard", () => ({ MAP_BOX: { w: 1, h: 1 }, paintReceipt: paint, receiptBlob: vi.fn() }));
@@ -134,4 +134,32 @@ it.each([
   open({ ...drive, ...next } as Drive);
   await new Promise((r) => setTimeout(r, 0));
   expect(says()).not.toContain("start and end time");
+});
+
+// A merged round trip: the server's route is per drive, so each leg's is asked for.
+const leg = (ID: string, EndLat: number, EndLon: number) => ({ ID, StartedAt: drive.StartedAt, EndedAt: drive.EndedAt, DistanceMi: 5, EndLat, EndLon, parkedMinAfter: null });
+const roundTrip = { ...drive, StartLat: 30, StartLon: -97, round_trip_legs: 3, round_trip_leg_list: [leg("d1", 30.2, -97), leg("d2", 30.5, -97), leg("d3", 30, -97)] } as Drive;
+const painted = () => (paint.mock.calls.at(-1) as unknown as [unknown, { map: string[] | null; ways?: { each: string[]; there: string; back: string } }])[1];
+const legAnswer = (id: string) => Promise.resolve({ ...answer, route: { segments: [`seg-${id}`] } });
+
+it("a merged round trip maps every leg, there to the farthest stop and back from it", async () => {
+  postcard.mockImplementation(legAnswer);
+  open(roundTrip, { map: true });
+  await waitFor(() => expect(painted().map).toEqual(["seg-d1", "seg-d2", "seg-d3"]));
+  expect(painted().ways).toEqual({ each: ["out", "out", "back"], there: "There", back: "Back" });
+  expect(postcard.mock.calls.map((c) => [c[0], c[1]])).toEqual([["d1", false], ["d2", false], ["d3", false]]);
+});
+
+it("a leg with nothing to show is left off the map, the others stay", async () => {
+  postcard.mockImplementation((id: string) => (id === "d2" ? Promise.reject(new ApiError(409, { code: "too_short" })) : legAnswer(id)));
+  open(roundTrip, { map: true });
+  await waitFor(() => expect(painted().map).toEqual(["seg-d1", "seg-d3"]));
+  expect(painted().ways?.each).toEqual(["out", "back"]);
+});
+
+it("a leg that couldn't be loaded leaves no half map under the whole trip's miles", async () => {
+  postcard.mockImplementation((id: string) => (id === "d3" ? Promise.reject(new Error("offline")) : legAnswer(id)));
+  open(roundTrip, { map: true });
+  await screen.findByTestId("trip-card-missing");
+  expect(painted().map).toBeNull();
 });
