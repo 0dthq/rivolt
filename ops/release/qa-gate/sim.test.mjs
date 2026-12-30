@@ -107,6 +107,24 @@ test("a read that drops once is asked again; a write is sent once", async () => 
   assert.equal(post.calls(), 1);
 });
 
+test("a drop that heals is printed, without the token; a timeout is not asked again", async (t) => {
+  const said = []; t.mock.method(console, "error", (m) => said.push(m));
+  const failing = (message) => {
+    const r = fakeRoute(`${ADMIN}/login`, { nav: true }), answer = r.route.fetch; let n = 0;
+    r.route.fetch = async (o) => { if (!n++) throw new Error(message); return answer(o); };
+    r.route.abort = async () => { r.seen.aborted = true; };
+    return { ...r, calls: () => n };
+  };
+  const drop = failing(`read ECONNRESET ${Object.values(TOKEN).join(" ")}`); await accessRoute(ADMIN, TOKEN)(drop.route);
+  assert.ok(drop.seen.fulfilled);
+  assert.equal(said.length, 1);
+  assert.match(said[0], /\/login dropped, asked again: read ECONNRESET \*\*\*/);
+  for (const v of Object.values(TOKEN)) assert.ok(!said[0].includes(v));
+  const slow = failing("Timeout 30000ms exceeded."); await accessRoute(ADMIN, TOKEN)(slow.route);
+  assert.ok(slow.seen.aborted);
+  assert.equal(slow.calls(), 1);
+});
+
 test("an abort says why, without the token", async (t) => {
   const said = []; t.mock.method(console, "error", (m) => said.push(m));
   const r = fakeRoute(`${ADMIN}/a`); r.route.fetch = async () => { throw new Error(`fetch failed ${Object.values(TOKEN).join(" ")}\nCall log: secret`); };

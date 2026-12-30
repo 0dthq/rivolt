@@ -45,19 +45,23 @@ export function cookieFrom(line, url) {
 export function accessRoute(origins, token, addCookies = async () => {}) {
   const mine = new Set([].concat(origins));
   // An error from route.fetch carries the request headers, token included, in its message: only its first line is printed, token values cut out.
+  const say = (route, what, e) => {
+    let why = String(e?.message ?? e).split("\n")[0];
+    for (const v of Object.values(token)) why = why.split(v).join("***");
+    console.error(`access route: ${new URL(route.request().url()).pathname} ${what}: ${why.slice(0, 200)}`);
+  };
   // An abort shows in the browser as nothing but "Blocked by Web Inspector" (WebKit), so the reason is printed here.
   return async (route) => {
     try { await handle(route); } catch (e) {
-      let why = String(e?.message ?? e).split("\n")[0];
-      for (const v of Object.values(token)) why = why.split(v).join("***");
-      console.error(`access route: ${new URL(route.request().url()).pathname} aborted: ${why.slice(0, 200)}`);
+      say(route, "aborted", e);
       await route.abort().catch(() => {});
     }
   };
-  // A read that drops (a connection closed under it) is asked once more; anything that writes is sent once only.
+  // A read whose connection drops is asked once more, and the drop is printed; a timeout or any other failure, and anything that writes, is not.
   async function fetchRead(route, options) {
     try { return await route.fetch(options); } catch (e) {
-      if (route.request().method() !== "GET") throw e;
+      if (route.request().method() !== "GET" || !/socket hang up|socket disconnected|ECONNRESET|EPIPE/.test(String(e?.message))) throw e;
+      say(route, "dropped, asked again", e);
       return route.fetch(options);
     }
   }
