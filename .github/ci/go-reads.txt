@@ -1,4 +1,4 @@
-# The Go test files that can read web/ or ios/. A change to web/ or ios/ alone runs only these (go-reads.sh; build.yml, go-shard "reads").
+# The Go test files that can read web/ or ios/. A change to web/ or ios/ alone runs only their packages (go-reads.sh; build.yml, go-shard "reads").
 # Format: <web|ios|web,ios|none> <file>  # reason. internal/ci (goreads_test.go) turns red on a test file that could read them and is missing.
 web,ios internal/api/compat_baseline_test.go    # routes and requests of old apps and the web
 web,ios internal/api/contract_routes_test.go    # every route the web and the app call exists
@@ -8,6 +8,7 @@ ios     internal/api/flat_rate_test.go
 ios     internal/api/now_ios_fixture_test.go
 ios     internal/api/sleep_health_fixture_test.go
 ios     internal/api/trip_fixtures_test.go
+web,ios internal/launch/launch_test.go          # the proof files its items name exist
 web     internal/api/app_pages_test.go          # pages under web/src/content
 web     internal/api/ios_app_test.go            # web/index.html
 web     internal/api/seo_test.go                # web/index.html
@@ -23,7 +24,6 @@ none    internal/db/migrate_job_test.go         # skips web and ios
 none    internal/email/branded_test.go          # reads .go files only
 none    internal/entitlements/entitlements_test.go  # skips web and ios
 none    internal/fence/lint_test.go             # internal and cmd only
-none    internal/launch/launch_test.go          # reads _test.go files only
 none    internal/leaseguard/inventory_test.go   # internal and cmd only
 none    internal/rivian/background_callers_test.go  # skips web and ios
 none    internal/rivian/live_session_removed_test.go  # reads .go files only

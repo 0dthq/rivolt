@@ -15,7 +15,7 @@ import (
 	"testing"
 )
 
-// A change to web/ or ios/ alone runs only the Go tests listed in .github/ci/go-reads.txt (build.yml, job go-reads), not the Go suites. A test
+// A change to web/ or ios/ alone runs only the Go packages of the files listed in .github/ci/go-reads.txt (build.yml, go-shard "reads"). A test
 // file that can reach those directories and is not on the list would not run there, so it turns this red. "Can reach": it names a path that
 // resolves to web/, ios/ or the repository root (a walk from the root sees both), or finds the root by go.mod or git.
 func TestGoTestsThatReadWebOrIOSAreListed(t *testing.T) {

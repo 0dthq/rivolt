@@ -149,7 +149,8 @@ jobs:
           # README-only PR ran every suite. HEAD^1 is the base tip the merge
           # was built on, so HEAD^1..HEAD is exactly what this PR changes.
           if git rev-parse -q --verify HEAD^2 >/dev/null; then RANGE="HEAD^1 HEAD"; else RANGE="$BASE...HEAD"; fi
-          files=$(git diff --name-only $RANGE | grep -v -E '^docs/|^deploy/|^docker-compose[^/]*\.yml$|^LICENSE$|^\.editorconfig$' | awk '!/\.md$/ || /^web\//' || true)
+          # --no-renames: a file moved into web/ or ios/ is also a change to where it was.
+          files=$(git diff --name-only --no-renames $RANGE | grep -v -E '^docs/|^deploy/|^docker-compose[^/]*\.yml$|^LICENSE$|^\.editorconfig$' | awk '!/\.md$/ || /^web\//' || true)
           echo "$files"
           # web: anything under web/. go: anything else that isn't web/ or ios/
           # (Go code, go.mod, migrations, embedded data, the Dockerfile,
@@ -161,7 +162,7 @@ jobs:
           # (chargerNetwork.vectors.test.ts), so a change there runs web too.
           if echo "$files" | grep -q '^internal/dcfcrates/testdata/'; then web=true; fi
           # Some checks read across the halves. Go tests read web/ and ios/ (the routes the clients call must exist on the server, #1115;
-          # page titles; word lists kept on both sides): .github/ci/go-reads.txt lists them, and go-shard (reads) runs only those when
+          # page titles; word lists kept on both sides): .github/ci/go-reads.txt lists them, and go-shard (reads) runs only their packages when
           # the change has no Go. Conversely the web check that the types match the server fixtures (src/contract/*) reads ios/RivoltTests/Fixtures,
           # so a fixture-only PR must run the web job.
           go_reads=""
@@ -1586,8 +1587,8 @@ jobs:
           bash .github/scripts/require-pass-count.sh reauth20.log 20 TestStaleRaiseRacingASignInOrOutCommitCannotFlagTheUser TestAFlagRaisedBetweenLoginsClearAndTheSaveIsClearedByTheSave
 
       - name: Save Go build cache
-        # One run per shard saves (shard b has two, compiling the same objects under the same key).
-        if: success() && (matrix.pool == 'on' || matrix.shard != 'b') && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gocache.outputs.cache-hit != 'true'
+        # One run per shard saves: the pool-off one, which compiles every package of the shard.
+        if: success() && matrix.pool == 'off' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gocache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/go-build
