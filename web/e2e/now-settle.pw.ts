@@ -2,17 +2,18 @@ import { expect, test } from "@playwright/test";
 import { quiet } from "./settle";
 import { stubApi, type StubOptions } from "./stub";
 
-// While the card's data comes in, the month under it stays where it is and no link or button moves once it can be seen and pressed, on a
+// While the card's data comes in, nothing the reader can see moves down or up: every line of text inside the card from its first frame, the
+// placeholder and the month under it, and no link or button once it can be seen and pressed, on a
 // first load (nothing remembered) and on a reload, with every read answering late and at its own time.
 const charge = { elapsedMin: 90, soc: (m: number) => 40 + m * 0.136, kw: () => 11 };
 const STATES: [string, StubOptions][] = [
   ["parked", { scenario: "parked", parkedCase: "overnight" }],
   ["charging", { scenario: "charging", chargeCase: charge }],
   ["driving", { scenario: "driving" }],
-  ["asleep", { scenario: "asleep" }],
-  ["offline", { scenario: "offline" }],
-  ["waking often", { scenario: "parked", failedSleeps6h: 4 }],
-  ["access refused", { scenario: "parked", accessRefused: true }],
+  ["asleep", { scenario: "asleep", parkedCase: "overnight" }],
+  ["offline", { scenario: "offline", parkedCase: "overnight" }],
+  ["waking often", { scenario: "parked", parkedCase: "overnight", failedSleeps6h: 4 }],
+  ["access refused", { scenario: "parked", parkedCase: "overnight", accessRefused: true }],
 ];
 const LATE: [RegExp, number][] = [
   [/\/api\/vehicles$/, 300],
@@ -36,19 +37,29 @@ for (const [name, opts] of STATES)
       await page.addInitScript(() => {
         const w = window as unknown as { __boxes: { what: string; tops: number[]; lefts: number[] }[] };
         w.__boxes = [];
-        const known = new Map<Element, (typeof w.__boxes)[number]>();
+        // By what it says and which of those it is, not by element: a layout that redraws its lines in new elements has moved them.
+        const known = new Map<string, (typeof w.__boxes)[number]>();
         setInterval(() => {
-          for (const el of document.querySelectorAll('[data-testid="now-month"], a, button, [role="status"]')) {
+          const card = document.querySelector("[data-now-v2]");
+          const lines = card
+            ? [...card.querySelectorAll("*")].filter((e) => [...e.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim()))
+            : [];
+          if (card) lines.push(...document.querySelectorAll('[data-testid="now-month-pending"]'));
+          const nth = new Map<string, number>();
+          for (const el of new Set([...document.querySelectorAll('[data-testid="now-month"], a, button, [role="status"]'), ...lines])) {
             const r = el.getBoundingClientRect();
             if (!r.width || !r.height || getComputedStyle(el).visibility === "hidden") continue;
-            let box = known.get(el);
+            const what = el.getAttribute("data-testid") ?? el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 40) ?? el.tagName;
+            nth.set(what, (nth.get(what) ?? 0) + 1);
+            const key = `${what}#${nth.get(what)}`;
+            let box = known.get(key);
             if (!box) {
-              const what = el.getAttribute("data-testid") ?? el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 40) ?? el.tagName;
-              known.set(el, (box = { what, tops: [], lefts: [] }));
+              known.set(key, (box = { what, tops: [], lefts: [] }));
               w.__boxes.push(box);
             }
             box.tops.push(Math.round(r.top + window.scrollY));
-            box.lefts.push(Math.round(r.left));
+            // A line of text may move sideways as its neighbour's figure arrives; a control may not move at all.
+            box.lefts.push(el.matches('a, button, [role="status"]') ? Math.round(r.left) : 0);
           }
         }, 25);
       });
@@ -104,3 +115,26 @@ for (const [name, read, how] of TROUBLE)
     expect(held).toBeLessThan(6_000);
     await page.unrouteAll({ behavior: "ignoreErrors" });
   });
+
+test("@webkit a parked truck with no graph to draw: its room is closed before the month shows", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await stubApi(page, { scenario: "parked", nowEndpoint: true, designPreview: ["now_parked_graph"] });
+  await page.route(/parked-series/, async (route) => {
+    await new Promise((r) => setTimeout(r, 1_300));
+    await route.fallback();
+  });
+  await page.addInitScript(() => {
+    const w = window as unknown as { __early: boolean; __held: boolean };
+    setInterval(() => {
+      const pending = document.querySelector('[data-testid="now-parked-pending"]');
+      const month = document.querySelector('[data-testid="now-month"]');
+      if (pending) w.__held = true;
+      if (pending && month && getComputedStyle(month).visibility !== "hidden") w.__early = true;
+    }, 25);
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 9_000 });
+  await expect(page.getByTestId("now-parked-pending")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __held: boolean }).__held), "the room was held").toBe(true);
+  expect(await page.evaluate(() => (window as unknown as { __early?: boolean }).__early ?? false), "the month came before the room closed").toBe(false);
+});

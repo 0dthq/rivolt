@@ -64,13 +64,15 @@ export function useParkedSeries(vehicleID: string, enabled: boolean, odometerKm 
   };
 }
 
-// The graph's place while its first answer is on the way: the header, the plot and (on a phone) the three tiles, at their own heights.
-export function ParkedGraphPlaceholder() {
+// The graph's place while its first answer is on the way: the header, the plot, (on a phone) the three tiles and the projection line, at their own heights.
+export function ParkedGraphPlaceholder({ old = false }: { old?: boolean }) {
   return (
-    <div data-testid="now-parked-pending" className="flex min-w-0 flex-col">
+    <div data-testid="now-parked-pending" className="flex min-w-0 flex-col min-[900px]:h-full">
       <GraphHead title="Battery while parked" change={null} />
       <div className="h-[9.5rem] min-[900px]:h-auto min-[900px]:min-h-[18rem] min-[900px]:flex-1" />
-      <div className="mt-3 h-[4.5rem] min-[900px]:hidden" />
+      <div className={`mt-3 min-[900px]:hidden ${old ? "h-14" : "h-[6.75rem]"}`} />
+      {/* An old reading draws no projection line. */}
+      {!old && <div className="mt-3 hidden h-5 min-[900px]:block" />}
     </div>
   );
 }

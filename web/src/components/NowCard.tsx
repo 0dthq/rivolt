@@ -24,7 +24,7 @@ import { formatMoney } from "../lib/ledger";
 import AccessRefusedNotice, { accessRefused } from "./AccessRefusedNotice";
 import NowHeroV2, { nowChip } from "./NowHeroV2";
 import { ChargePowerRow, ChargeSeriesProvider, NowChargeGraph } from "./NowChargeGraph";
-import { DriveGraph, DriveWayLine, legendNote, useDriveDestination, useDriveSeriesState } from "./DriveGraph";
+import { DriveGraph, DriveGraphPlaceholder, DriveWayLine, legendNote, useDriveDestination, useDriveSeriesState } from "./DriveGraph";
 import { driveProgress, toGo } from "../lib/nowAnswer";
 import { ParkedGraph, ParkedGraphPlaceholder, ParkedRows, useParkedSeries } from "./ParkedGraph";
 import { openSleepSince, parkedSummary } from "../lib/parkedSeries";
@@ -281,7 +281,9 @@ export default function NowCard({
         const min = parseFloat(box?.style.minHeight ?? "");
         return Number.isFinite(min) && box!.getBoundingClientRect().height <= min + 1;
       };
-      const save = () => { if (!held()) rememberCardHeight(vehicleID, true, kind, height(), hero()); };
+      // Nor while the page's first reads are out (lib/useSettled): a height from before the card has its content would be held over it.
+      const settling = () => document.documentElement.hasAttribute("data-settling");
+      const save = () => { if (!settling() && !held()) rememberCardHeight(vehicleID, true, kind, height(), hero()); };
       const ro = new ResizeObserver(save);
       const watch = () => {
         ro.disconnect();
@@ -291,6 +293,7 @@ export default function NowCard({
       };
       const mo = new MutationObserver(watch);
       mo.observe(el, { childList: true });
+      mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-settling"] });
       watch();
       stopMeasuring.current = () => {
         ro.disconnect();
@@ -370,7 +373,11 @@ export default function NowCard({
   const way = progress != null ? <DriveWayLine progress={progress} startedMs={driveStartedMs} toGo={toGo(etaMs, nowMs)} /> : null;
   const parkedPlace = parkedPlaceText(view, homeQ.data?.label, distanceUnit);
   const answerFirst = soft || shape.kind === "driving" ? showSlot : parkedSeries != null || parkedPending || (parkedKind && showSlot);
-  const slotNode = (
+  // The figures' room while the reads that fill them are out (charging: /now; driving: /now, or the Live drive read for an older server).
+  const figuresPending = (shape.kind === "charging" && nowQ.isPending) || (driveGraphOn && (nowQ.isPending || (!sd && driveQ.isPending)));
+  const slotNode = figuresPending ? (
+    <div aria-hidden data-testid="now-slot-pending" className={shape.kind === "charging" ? "h-[118px]" : "h-[83px]"} />
+  ) : (
     <NowSlot
       view={slotView(shape)}
       old={old}
@@ -401,18 +408,18 @@ export default function NowCard({
             : "border-amber-500/30 bg-amber-950/20 text-amber-200";
         const body = <span>{a.text}</span>;
         return a.to ? (
-          <Link key={a.id} data-settle to={a.to} className={`block rounded-lg border px-3 py-2 text-sm ${cls}`}>
+          <Link key={a.id} data-settle-gone to={a.to} className={`block rounded-lg border px-3 py-2 text-sm ${cls}`}>
             {body}
           </Link>
         ) : (
-          <div key={a.id} data-settle role="status" className={`rounded-lg border px-3 py-2 text-sm ${cls}`}>
+          <div key={a.id} data-settle-gone role="status" className={`rounded-lg border px-3 py-2 text-sm ${cls}`}>
             {body}
           </div>
         );
       });
 
   return (
-    <section ref={measureRef} aria-label="Now" data-ui-area="hero" className="space-y-2">
+    <section ref={measureRef} aria-label="Now" data-ui-area="hero" className="flex flex-col gap-2">
       <ChargeSeriesProvider vehicleId={vehicleID} enabled={soft} asOfMs={old ? view.lastContactMs : undefined}>
       <NowHeroV2
         view={shape}
@@ -429,8 +436,9 @@ export default function NowCard({
         destination={driveDest}
         parkedChange={parkedSeries ? parkedSummary(parkedSeries, view.soc > 0 ? view.soc : null) : null}
         placeRow={parkedMapGone && !!parkedPlace && !!fix}
-        graph={soft ? <NowChargeGraph nowMs={nowMs} nowPct={view.soc} targetPct={view.limitPct} etaHours={shape.etaHours} tempUnit={temperatureUnit} old={old} offline={offline || shape.starting} /> : parkedSeries ? <ParkedGraph series={parkedSeries} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} oldAt={old ? view.lastContactMs : null} /> : parkedPending ? <ParkedGraphPlaceholder /> : driveFrame ? <DriveGraph series={driveSeries} startedMs={driveStartedMs} nowMs={nowMs} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} note={legendNote(old ? undefined : state.gear, state.drive_mode)} startNamed={way != null} old={old} /> : null}
-        parkedRows={parkedSeries ? <ParkedRows series={parkedSeries} unit={distanceUnit} /> : null}
+        tempsPending={old && nowQ.isPending}
+        graph={soft ? <NowChargeGraph nowMs={nowMs} nowPct={view.soc} targetPct={view.limitPct} etaHours={shape.etaHours} tempUnit={temperatureUnit} old={old} offline={offline || shape.starting} /> : parkedSeries ? <ParkedGraph series={parkedSeries} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} oldAt={old ? view.lastContactMs : null} /> : parkedPending ? <ParkedGraphPlaceholder old={old} /> : driveFrame ? <DriveGraph series={driveSeries} startedMs={driveStartedMs} nowMs={nowMs} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} note={legendNote(old ? undefined : state.gear, state.drive_mode)} startNamed={way != null} old={old} /> : driveGraphOn && driveQ.isPending ? <DriveGraphPlaceholder unit={distanceUnit} note={legendNote(old ? undefined : state.gear, state.drive_mode)} /> : null}
+        parkedRows={parkedSeries ? <ParkedRows series={parkedSeries} unit={distanceUnit} /> : parkedPending ? <div aria-hidden className="hidden h-[110px] min-[900px]:block" /> : null}
         nowMs={nowMs}
         // The graph's figures say the time asleep today.
         asleepTodayS={parkedSeries || parkedPending ? null : (server?.asleep_today_s ?? null)}
@@ -444,7 +452,7 @@ export default function NowCard({
         extra={
           <>
             {/* The gear and the drive mode sit under the drive graph; with none drawn they are said here. */}
-            {driveGraphOn && !driveFrame && legendNote(old ? undefined : state.gear, state.drive_mode) && (
+            {driveGraphOn && !driveFrame && !driveQ.isPending && legendNote(old ? undefined : state.gear, state.drive_mode) && (
               <p data-testid="now-drive-note" className="mt-2 text-xs text-neutral-300">
                 {legendNote(old ? undefined : state.gear, state.drive_mode)}
               </p>
@@ -478,7 +486,7 @@ export default function NowCard({
       />
       </ChargeSeriesProvider>
       {accessRefused(server) && (
-        <div data-settle>
+        <div data-settle-gone>
           <AccessRefusedNotice />
         </div>
       )}

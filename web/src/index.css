@@ -956,3 +956,7 @@ html[data-theme='light'] [data-pro-tag] {
 [data-settling] [data-settle] {
   visibility: hidden;
 }
+/* What would add its own height above the month's placeholder (an alert, a notice) takes none until then. */
+[data-settling] [data-settle-gone] {
+  display: none;
+}

@@ -250,6 +250,18 @@ function LegendRow({ items, note }: { items: Parameters<typeof Legend>[0]["items
   );
 }
 
+// The frame's room while the drive itself is still being read.
+export function DriveGraphPlaceholder({ unit, note }: { unit: "mi" | "km"; note: string | null }) {
+  const ink = useSoftInk();
+  return (
+    <div data-testid="now-drive-pending" className="flex min-w-0 flex-col">
+      <GraphHead title="This drive" change={null} right={<span className="block text-sm">&nbsp;</span>} />
+      <div className="h-[156px] min-[900px]:h-[200px]" />
+      <LegendRow note={note} items={[{ swatch: "line", color: ink.line, label: `Speed (${unit === "km" ? "km/h" : "mph"})` }]} />
+    </div>
+  );
+}
+
 // Before there is a line to draw the frame is already there, with its header and legend, so the card keeps its height. In the first minutes of a drive it says so;
 // later (the stream is down, a long gap) it says there are no readings, not that the drive just started.
 export const JUST_STARTED_MS = MIN_SPAN_MS + 90_000;

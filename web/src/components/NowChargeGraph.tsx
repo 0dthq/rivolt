@@ -133,6 +133,16 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
   const id = useSoftId();
   // Design "charge_pulse": the live end of the battery line pulses while power flows.
   const pulseKey = useDesignPreview("charge_pulse");
+  // While the charge or its samples are on the way, the drawn graph's rows are kept, so what is under them does not move when they arrive.
+  if (series?.pending && (!open || soc.length === 0)) {
+    return (
+      <div data-testid="now-charge-graph-pending" className="flex min-w-0 flex-col">
+        <GraphHead title="Battery while charging" change={null} right={<span className="block text-sm">&nbsp;</span>} />
+        <div className="h-[104px] min-[900px]:h-[200px]" />
+        <div className="mt-2 h-9" />
+      </div>
+    );
+  }
   if (!open) return null;
   const first = soc[0];
   const last = soc[soc.length - 1];

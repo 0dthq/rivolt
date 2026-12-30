@@ -88,6 +88,7 @@ export default function NowHeroV2({
   destination = null,
   parkedChange = null,
   placeRow = false,
+  tempsPending = false,
   holdHeight = null,
   holdPending = false,
 }: {
@@ -124,6 +125,8 @@ export default function NowHeroV2({
   parkedChange?: { value: string; since: string } | null;
   // Parked with the place said as one line: it shares its row with the temperatures.
   placeRow?: boolean;
+  // An old reading has no cabin line: the two lines the temperature outside and the wind will take are kept while /now is out.
+  tempsPending?: boolean;
   // Parked: the sleep figures as rows, from 900 px.
   parkedRows?: React.ReactNode;
   // The card's height the last time (this kind of card), kept while a graph's series is on its way (`holdPending`, or the charge graph's own read), so
@@ -268,6 +271,7 @@ export default function NowHeroV2({
         {outside && cond(outside, "pointer-events-none ml-auto")}
         <span aria-hidden className="h-0 basis-full" />
         {ordered.filter((c) => c !== outside).map((c) => cond(c, "pointer-events-none"))}
+        {tempsPending && <span aria-hidden className="h-11 basis-full" />}
       </div>
     );
     const infoText = info && (
