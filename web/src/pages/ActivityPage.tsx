@@ -50,6 +50,19 @@ const FILTERS: { key: Filter | "trips"; label: string }[] = [
 ];
 const PAGE = 40;
 
+// The router gives the page a new address a moment after it is in the address bar, so a tap right after another one would still build on the old
+// one and undo the first. Both switches build on the address bar instead.
+const latestParams = () => new URLSearchParams(window.location.search);
+
+// The choice the filter shows for an address. Efficiency counts drives only, so it shows Drives; the choice made before it stays in the address
+// and is back in the other views.
+function chosenFilter(params: URLSearchParams, tripsOn: boolean): Filter | "trips" {
+  const raw = params.get("f");
+  if (tripsOn && raw === "trips") return "trips";
+  if (parseActivityView(params.get("view")) === "efficiency") return "drives";
+  return raw === "drives" || raw === "charges" ? raw : "all";
+}
+
 export default function ActivityPage() {
   const [params, setParams] = useSearchParams();
   const raw = params.get("f");
@@ -66,8 +79,7 @@ export default function ActivityPage() {
   const baseRange = useMemo(() => periodRange(period), [period]);
   // Road trips are a list only. ?view stays in the address, so leaving them brings the earlier view back.
   const view: ActivityView = onlyTrips ? "feed" : parseActivityView(params.get("view"));
-  // Efficiency counts drives only, so it shows Drives; the choice made before it stays in the address and is back in the other views.
-  const chosen = onlyTrips ? "trips" : view === "efficiency" ? "drives" : filter;
+  const chosen = chosenFilter(params, tripsOn);
   // Efficiency view: the selected truck's breakdowns for the period.
   const vehiclesQ = useQuery({ queryKey: ["vehicles"], queryFn: () => backend.vehicles(), enabled: view === "efficiency", staleTime: 5 * 60_000 });
   const { selectedID: effVehicleID } = useSelectedVehicle(vehiclesQ.data);
@@ -174,10 +186,10 @@ export default function ActivityPage() {
               role="tab"
               aria-selected={chosen === f.key}
               onClick={() => {
-                if (f.key === chosen) return;
                 // Keep every other param: in the demo, `tab=activity` is what
                 // keeps this view open.
-                const next = new URLSearchParams(params);
+                const next = latestParams();
+                if (f.key === chosenFilter(next, tripsOn)) return;
                 if (f.key === "all") next.delete("f");
                 else next.set("f", f.key);
                 // Another choice leaves Efficiency for its list.
@@ -197,7 +209,7 @@ export default function ActivityPage() {
               key={v.key}
               type="button"
               aria-pressed={view === v.key}
-              onClick={() => setParams(withActivityView(params, v.key), { replace: true })}
+              onClick={() => setParams(withActivityView(latestParams(), v.key), { replace: true })}
               className={`rounded-md px-3 py-1.5 ${view === v.key ? "bg-neutral-800 text-neutral-100" : "text-neutral-400 hover:text-neutral-100"}`}
             >
               {v.label}
