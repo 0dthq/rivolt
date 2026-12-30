@@ -128,7 +128,7 @@ export function iconSvg(svg: string, size: number | string = "1em"): string {
 
 // The shapes without the <svg> around them, on the files' 24-unit grid: to draw an icon inside another drawing, in the colour
 // the group around them gives (the files' own fill="currentColor" would win over it).
-export const iconShapes = (svg: string): string => svg.slice(svg.indexOf(">") + 1, svg.lastIndexOf("</svg>")).replaceAll(' fill="currentColor"', "");
+export const iconShapes = (svg: string): string => svg.slice(svg.indexOf(">") + 1, svg.lastIndexOf("</svg>")).replace(/ fill="currentColor"/g, "");
 
 // An icon in the text's colour, 1em unless a size is given. Hidden from screen readers unless it has a label.
 export function Icon({ svg, size = "1em", label, className = "", style, ...rest }: { svg: string; size?: number | string; label?: string } & HTMLAttributes<HTMLSpanElement>) {
