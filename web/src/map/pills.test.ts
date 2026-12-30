@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Map as MLMap } from "maplibre-gl";
-import { startPillText, pillAwayFromLine, pillBox, pillImage, pillSide, placePills, placeStopPill } from "./pills";
+import { lineRunsUpAndDown, startPillText, pillAwayFromLine, pillBox, pillImage, pillSide, placePills, placeStopPill } from "./pills";
 
 // A map stand-in: a 400 px wide view where longitude 0..1 maps to x 0..400 and latitude 0..1 to y 300..0.
 const fakeMap = { getContainer: () => ({ clientWidth: 400 }), project: ([lon, lat]: [number, number]) => ({ x: lon * 400, y: 300 - lat * 300 }) } as unknown as MLMap;
@@ -94,6 +94,86 @@ describe("placeStopPill", () => {
     expect(placeStopPill(pin, size, usual, everywhere, view)).toBeNull();
     // A pin at the right edge: the usual side (right) runs out of the view, and the left one is used.
     expect(placeStopPill({ x: 350, y: 230 }, size, usual, [], view)).toEqual({ anchor: "right", offset: [-16, 0] });
+  });
+});
+
+describe("lineRunsUpAndDown, placeStopPill, over its own pin (the planner's stops)", () => {
+  const size = { w: 118, h: 23 };
+  const view = { w: 390, h: 500 };
+  const usual = { anchor: "left", offset: [16, 0] as [number, number] };
+  const above = { anchor: "bottom", offset: [0, -18] };
+  const below = { anchor: "top", offset: [0, 18] };
+  const boxOf = (pin: { x: number; y: number }, at: { anchor: string; offset: number[] }) => pillBox(pin, at.anchor, at.offset as [number, number], size);
+
+  it("centres each of two neighbouring stops' labels over its own pin", () => {
+    const right = { x: 242, y: 250 }, left = { x: 113, y: 250 };
+    const first = placeStopPill(right, size, usual, [], view, true)!;
+    expect(first).toEqual(above);
+    expect(placeStopPill(left, size, usual, [boxOf(right, first)], view, true)).toEqual(above);
+  });
+  it("goes below only when above is taken, and beside the pin only when both are", () => {
+    const pin = { x: 180, y: 230 };
+    expect(placeStopPill(pin, size, usual, [boxOf(pin, above)], view, true)).toEqual(below);
+    expect(placeStopPill(pin, size, usual, [boxOf(pin, above), boxOf(pin, below)], view, true)).toEqual(usual);
+    expect(placeStopPill(pin, size, usual, [{ x0: 0, y0: 0, x1: 390, y1: 500 }], view, true)).toBeNull();
+  });
+  it("takes a corner rather than lose the label", () => {
+    const pin = { x: 40, y: 230 };
+    // Too near the edge to centre on, and a neighbour's label and pin fill the right of it.
+    const neighbour = [{ x0: 58, y0: 219, x1: 200, y1: 241 }];
+    expect(placeStopPill(pin, size, usual, neighbour, view, true)).toEqual({ anchor: "top-left", offset: [4, 18] });
+  });
+  it("stands beside a pin too near the view's edge to centre on", () => {
+    expect(placeStopPill({ x: 30, y: 230 }, size, usual, [], view, true)).toEqual(usual);
+  });
+  it("goes below its pin where above would cover an end's label", () => {
+    const pin = { x: 180, y: 230 };
+    const end = { x0: 100, y0: 180, x1: 190, y1: 205 };
+    expect(placeStopPill(pin, size, usual, [end], view, true)).toEqual(below);
+  });
+  it("neither overlaps nor swaps the labels of two stops close together", () => {
+    const a = { x: 200, y: 250 }, b = { x: 160, y: 250 };
+    const pins = [a, b].map((p) => ({ x0: p.x - 14, y0: p.y - 14, x1: p.x + 14, y1: p.y + 14 }));
+    const first = placeStopPill(a, size, usual, [pins[1]], view, true)!;
+    const second = placeStopPill(b, size, usual, [pins[0], boxOf(a, first)], view, true)!;
+    expect([first, second]).toEqual([above, below]); // each still centred on its own pin
+  });
+  it("stands beside its pin where the line runs up and down: right first, then left", () => {
+    const right = { anchor: "left", offset: [16, 0] }, left = { anchor: "right", offset: [-16, 0] };
+    const pin = { x: 195, y: 230 };
+    // The side with more room is the left here, and right still comes first.
+    const usualLeft = { anchor: "right", offset: [-16, 0] as [number, number] };
+    expect(placeStopPill(pin, size, usualLeft, [], view, true, true)).toEqual(right);
+    expect(placeStopPill(pin, size, usual, [boxOf(pin, right)], view, true, true)).toEqual(left);
+    expect(placeStopPill(pin, size, usual, [boxOf(pin, right), boxOf(pin, left)], view, true, true)).toEqual(above);
+  });
+  it("gives two stops close together on an up-and-down line a side each", () => {
+    const a = { x: 195, y: 250 }, b = { x: 195, y: 232 };
+    const first = placeStopPill(a, size, usual, [], view, true, true)!;
+    const second = placeStopPill(b, size, usual, [boxOf(a, first)], view, true, true)!;
+    expect([first.anchor, second.anchor]).toEqual(["left", "right"]);
+  });
+});
+
+describe("lineRunsUpAndDown", () => {
+  const flat = (p: [number, number]) => ({ x: p[1] * 100, y: -p[0] * 100 }); // 100 px a degree, north up
+  const at = (path: [number, number][], pin: [number, number]) => lineRunsUpAndDown(path, pin, flat, 23);
+  it("says yes for a line steeper than 45°, no for a flatter one", () => {
+    expect(at([[0, 0], [2, 0.1]], [1, 0.05])).toBe(true);
+    expect(at([[0, 0], [0.1, 2]], [0.05, 1])).toBe(false);
+    expect(at([[0, 0], [1.2, 1]], [0.6, 0.5])).toBe(true);
+    expect(at([[0, 0], [1, 1.2]], [0.5, 0.6])).toBe(false);
+  });
+  it("looks only near the pin", () => {
+    // North for two degrees, then east for ten.
+    expect(at([[0, 0], [2, 0], [2, 10]], [1, 0])).toBe(true);
+    expect(at([[0, 0], [2, 0], [2, 10]], [2, 5])).toBe(false);
+  });
+  it("is not undone by a spur the line takes out to a charger and back", () => {
+    expect(at([[0, 0], [1, 0], [2, 0], [1, 0], [1, 0]], [2, 0])).toBe(true);
+  });
+  it("says no without a line", () => {
+    expect(at([], [1, 1])).toBe(false);
   });
 });
 
