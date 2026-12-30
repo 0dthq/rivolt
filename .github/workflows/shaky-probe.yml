@@ -1,0 +1,18 @@
+name: "shaky probe (throwaway): what moves by 20 px in the sheet drag, WebKit"
+on:
+  push:
+    branches: [shaky-tests/probe-drag]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26"
+      - run: cd web && npm ci --no-audit --no-fund && npm run build
+      - run: cd web && CI=true E2E_WEBKIT=1 E2E_PROJECT=webkit npx playwright test e2e/zz-probe-drag.pw.ts --project=webkit --retries=0 --reporter=line 2>&1 | grep -v -E "WebServer|AggregateError" | sed 's/^/PROBE /'
