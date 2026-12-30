@@ -96,7 +96,9 @@ describe("the icon set", () => {
     expect(readdirSync(catalog).filter((f) => f.endsWith(".symbolset")).map((f) => f.slice(0, -10)).sort()).toEqual([...files].sort());
     for (const f of files) {
       const built = shapes(readFileSync(`${catalog}/${f}.symbolset/${f}.svg`, "utf8"));
-      expect(built, `${f}: run python3 ios/design/generate_icons.py`).toEqual(shapes(readFileSync(`src/icons/set/${f}.svg`, "utf8")));
+      const drawn = shapes(readFileSync(`src/icons/set/${f}.svg`, "utf8"));
+      // once for each image scale (small, medium, large): iOS draws nothing at a scale the symbol does not carry
+      expect(built, `${f}: run python3 ios/design/generate_icons.py`).toEqual([...drawn, ...drawn, ...drawn]);
     }
   });
 });
