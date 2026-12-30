@@ -76,11 +76,14 @@ if git rev-parse -q --verify origin/main >/dev/null && ! git merge-base --is-anc
 fi
 if [ -n "$ask" ]; then
   night=""; red=""; running=""
-  runs=$(gh run list --repo "$REPO" --workflow e2e-nightly.yml --branch main --limit 10 --json databaseId,status) || runs="[]"
+  runs=$(gh run list --repo "$REPO" --workflow e2e-nightly.yml --branch main --limit 10 --json databaseId,status) || runs=""
+  # an answer that is not the list asked for is not a list of runs
+  list=$(jq -r '.[] | "\(.databaseId) \(.status)"' <<<"$runs" 2>/dev/null) || list=""
   # newest first. Only the Monday calendar run (its timings job is skipped) says nothing; a run still going is not a result.
   while read -r id status; do
+    [ -n "$id" ] || break
     jobs=$(gh run view "$id" --repo "$REPO" --json jobs) || break
-    jq -e '[.jobs[] | select(.name == "timings" and .conclusion == "skipped")] | length > 0' <<<"$jobs" >/dev/null && continue
+    jq -e '[.jobs[] | select(.name == "timings" and .conclusion == "skipped")] | length > 0' <<<"$jobs" >/dev/null 2>&1 && continue
     night=$id
     if [ "$status" != completed ]; then running=1
     else
@@ -88,14 +91,14 @@ if [ -n "$ask" ]; then
       red=$(jq -r '[.jobs[] | select(.name | startswith("e2e (all chromium"))] as $c |
         [ (if ($c | length) == 0 then "no Chromium job ran" else empty end),
           ($c[] | select(.conclusion != "success") | .name + " " + (.conclusion // "none")),
-          (if any(.jobs[]; .name == "report" and .conclusion == "success") then empty else "report job not successful" end) ] | if length == 0 then "passed" else join(", ") end' <<<"$jobs") || night=""
+          (if any(.jobs[]; .name == "report" and .conclusion == "success") then empty else "report job not successful" end) ] | if length == 0 then "passed" else join(", ") end' <<<"$jobs" 2>/dev/null) || red=""
     fi
     break
-  done < <(jq -r '.[] | "\(.databaseId) \(.status)"' <<<"$runs")
-  if [ -z "$night" ]; then refuse "no nightly Chromium run could be read (e2e-nightly.yml on main)"
+  done <<<"$list"
+  if [ -z "$night" ]; then refuse "no nightly Chromium run could be read: GitHub's list of e2e-nightly.yml runs on main, or a run's jobs, was missing or not understood"
   elif [ -n "$running" ]; then refuse "nightly Chromium run $night has not finished: dispatch again when it has (nightly_looked does not clear a run with no result)"
   elif [ "$red" = passed ]; then note "nightly Chromium run $night passed"
-  elif [ -z "$red" ]; then refuse "nightly Chromium run $night could not be read"
+  elif [ -z "$red" ]; then refuse "the jobs of nightly Chromium run $night could not be read: GitHub's answer was empty or not understood"
   elif [ "${NIGHTLY_LOOKED:-}" = "$night" ]; then note "nightly Chromium run $night is not green ($red); named as looked at"
   else refuse "nightly Chromium run $night is not green ($red): read it, then dispatch again with nightly_looked=$night"
   fi

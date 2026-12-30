@@ -61,6 +61,11 @@ check "a newer nightly whose timings failed is red, though its calendar jobs ran
 check "a newer nightly still going is not passed over, and naming it does not clear it" "has not finished" "$(NIGHTLY_RUNS='[{"databaseId":78,"status":"in_progress"},{"databaseId":77,"status":"completed"}]' NIGHTLY_JOBS_78='{"jobs":[{"name":"timings","conclusion":"success"},{"name":"e2e (all chromium 1/3)","conclusion":"failure"}]}' NIGHTLY_LOOKED=78 rc v1.0.0 2)"
 check "an empty answer for the run's jobs is not a pass" "WOULD REFUSE" "$(NIGHTLY_RUNS=$two NIGHTLY_JOBS_78= rc v1.0.0 2)"
 check "green shards but the report job failed (a spec ran in no shard): refused" "report job not successful" "$(NIGHTLY_REPORT=failure rc v1.0.0 2)"
+odd="$(NIGHTLY_RUNS=1 rc v1.0.0 2)"
+check "an answer that is not a list of runs: refused in a sentence" "GitHub's list of e2e-nightly.yml runs" "$odd"
+odd_jobs="$(NIGHTLY_RUNS=$two NIGHTLY_JOBS_78=oops rc v1.0.0 2)"
+check "jobs that are not understood: refused, naming the run" "the jobs of nightly Chromium run 78 could not be read" "$odd_jobs"
+grep -q "jq:" <<<"$odd$odd_jobs" && { echo "FAIL a raw jq error reaches the output"; fail=1; } || echo "ok   no raw jq error"
 git update-ref refs/remotes/origin/main "$rc_sha^"
 check "a branch from a tagged release (not on main): the nightly says nothing about it" "WOULD TAG" "$(NIGHTLY_CHROMIUM=failure rc v1.0.0 2)"
 git checkout -q -b untagged "$other_sha" && echo z >a && git commit -qam "main, untagged" && git update-ref refs/remotes/origin/main HEAD
