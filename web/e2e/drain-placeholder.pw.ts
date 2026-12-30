@@ -16,6 +16,11 @@ for (const width of [360, 384, 390, 412, 430, 1100]) test(`the parked drain card
   await page.goto("/truck");
   const skeleton = page.getByTestId("drain-skeleton");
   const before = (await skeleton.boundingBox())!.height;
+  // Its bars stack down the card: the same height with them side by side would be an empty-looking box.
+  const first = (await skeleton.locator("[aria-hidden] > div").first().boundingBox())!;
+  const last = (await skeleton.locator("[aria-hidden] > div").last().boundingBox())!;
+  expect(last.y).toBeGreaterThan(first.y + first.height);
+  expect(last.width).toBeGreaterThan(first.width);
   answer();
   const card = page.locator("#truck-drain");
   await expect(card).toBeVisible();
