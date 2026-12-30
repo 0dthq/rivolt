@@ -103,6 +103,19 @@ func handlePushSubscribe(store *push.Store) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}
+		// Answer with what is stored, not what was posted: the opt-in switches above are zeroed for the write, and an
+		// echo of that would show the page a switch off that is on.
+		stored, err := store.Get(r.Context(), sub.Endpoint)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		if stored != nil {
+			prefs = push.Preferences{
+				OnChargingDone: stored.OnChargingDone, OnPlugInReminder: stored.OnPlugInReminder, OnAnomaly: stored.OnAnomaly,
+				OnSoftwareUpdate: stored.OnSoftwareUpdate, OnMilestones: stored.OnMilestones, OnLeftOpen: stored.OnLeftOpen, OnTireLow: stored.OnTireLow,
+			}
+		}
 		// Log the push host + user-agent so it's obvious from container
 		// logs which device subscribed to which provider. iOS goes to
 		// web.push.apple.com; Chrome to fcm.googleapis.com or its newer

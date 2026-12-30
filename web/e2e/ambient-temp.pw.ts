@@ -47,7 +47,7 @@ for (const v of [
     const ctx = await browser.newContext({ viewport: v.vp, colorScheme: "dark" });
     const page = await ctx.newPage();
     const puts = await open(page, { enabled: false });
-    await page.goto("/settings?tab=account");
+    await page.goto("/settings?tab=vehicle");
     const sw = page.getByRole("switch", { name: "Show outside temperature" });
     await expect(sw).toHaveAttribute("aria-checked", "false");
     await expect(page.getByText(TEXT)).toBeVisible();

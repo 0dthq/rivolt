@@ -52,4 +52,15 @@ func TestKindsOnCountsBrowsersAndSignedInIPhones(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(st, false, true, false)
+
+	// The low-tire alert is on unless turned off, and counted, so it can be stopped from a browser that does not have it.
+	if on, err := st.KindsOn(ctx); err != nil || !on["tire_low"] {
+		t.Fatalf("tire low on a new subscription: %v %v", on, err)
+	}
+	if _, err := st.SwitchOffAll(ctx, "tire_low"); err != nil {
+		t.Fatal(err)
+	}
+	if on, err := st.KindsOn(ctx); err != nil || on["tire_low"] {
+		t.Fatalf("tire low after it is turned off: %v %v", on, err)
+	}
 }

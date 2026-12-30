@@ -280,7 +280,7 @@ before push works (Share → Add to Home Screen).
   Its Table and Map views show drives and charges as tables and on
   maps. Charging sessions get the same detail — per-session curve, peak
   kW, thermal split, cost.
-- **Settings → Display** controls units (mi/km, °C/°F) and your
+- **Settings → Vehicle → Units** controls units (mi/km, °C/°F) and your
   timezone.
 
 If something breaks, your data is yours. **Settings → Data → Export my

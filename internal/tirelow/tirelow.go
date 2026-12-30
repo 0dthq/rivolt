@@ -1,4 +1,4 @@
-// Package tirelow sends the tire-low alert: an opt-in push when the truck itself reports a tire low (DA's ruling,
+// Package tirelow sends the tire-low alert: a push, on unless turned off, when the truck itself reports a tire low (DA's ruling,
 // Sprint 8 item 3). It repeats what the truck says and nothing more.
 //
 //   - Only Rivian's own per-wheel status counts (rivian.TireStatusLow). Never our own pressure floor: a cold night trips
