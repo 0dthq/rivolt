@@ -49,12 +49,26 @@ describe("VersionBar", () => {
     expect(health.mock.calls.length).toBe(n);
   });
 
+  it("asks nothing as the page is hidden or left (WebKit refuses that call and logs it as a page error)", async () => {
+    health.mockResolvedValue({ ok: true, version: "v1", time: "" });
+    render(<VersionBar />);
+    await flush();
+    const n = health.mock.calls.length;
+    setHidden(true);
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await flush();
+    expect(health.mock.calls.length).toBe(n);
+  });
+
   it("preview reloads by itself once the tab is hidden", async () => {
     Object.defineProperty(window, "location", { configurable: true, value: { hostname: "preview.rivolt.dev", reload: reloadSpy } });
     health.mockResolvedValue({ ok: true, version: "v1", time: "" });
     render(<VersionBar />);
     await flush();
     health.mockResolvedValue({ ok: true, version: "v2", time: "" });
+    await act(async () => { vi.advanceTimersByTime(60_000); });
+    await flush();
+    expect(reloadSpy).not.toHaveBeenCalled();
     setHidden(true);
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
     await flush();

@@ -64,7 +64,7 @@ import { notReached } from "../plan/corrected";
 const SearchNearContext = createContext<{ lat: number; lon: number } | null>(null);
 
 export default function TripPlanPage() {
-  const { ownedQuery, routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, startSoc, lineSoc, autoStart, chargeLimit, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, vehicle, stateQuery, socLoading, profileQuery, currentPosition, home, favorites, saveAsFavorite, homeUnset, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, shownPlan, daysWith, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, saveIsOfOpenTrip, earlierVersions, unsavedChanges, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey, needsStop } = usePlanner();
+  const { ownedQuery, routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, startSoc, lineSoc, autoStart, chargeLimit, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, vehicle, stateQuery, socLoading, profileQuery, currentPosition, home, favorites, saveAsFavorite, homeUnset, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, shownPlan, daysWith, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, saveIsOfOpenTrip, earlierVersions, unsavedChanges, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey, needsStop, noPlanAfterReload } = usePlanner();
   const [planTab, setPlanTab] = usePlanTab();
   // A free account for which all trip planning is Pro: the Planner tab says so in place of the form (Saved still lists and deletes its trips).
   const plannerGated = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 }).data?.planner_pro_only === true;
@@ -460,6 +460,7 @@ export default function TripPlanPage() {
                     {planSpinnerEl}
                   </div>
                   {needsStop && <p role="alert" data-plan-needs-stop className="text-sm text-neutral-400">From and To are the same place. Add a stop to plan a round trip.</p>}
+                  {noPlanAfterReload && <p role="alert" ref={bringIntoView} className="text-sm text-neutral-400">The page couldn&apos;t finish loading, so there is no plan yet. Your trip is still filled in.</p>}
                   {/* Right under the button that was pressed, not under the result area far below it; it stays in the flow when the button is pinned. */}
                   {(planMutation.error || multidayMutation.isError) && (
                     <div data-plan-submit-error>
@@ -1867,6 +1868,9 @@ function LocationSearch({
 function formatGeocode(r: GeocodeResult): string {
   return [r.name, r.admin1, r.country].filter(Boolean).join(", ");
 }
+
+// The form is taller than a phone: a note under the Plan button has to be brought to the eye. One function, so it runs when the note appears.
+const bringIntoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: "center" });
 
 // The scroll below stops with the message above the phone's tab bar, not behind it.
 const PLAN_ERROR_CLEAR = "scroll-mb-[calc(4.5rem+env(safe-area-inset-bottom))] md:scroll-mb-4";

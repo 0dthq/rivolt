@@ -185,16 +185,16 @@ struct NowCard: View {
                 // The charger's power is the second main figure, right under the first; its place is held from the first second.
                 VStack(alignment: .leading, spacing: 10) {
                     answerBlock(chargeAnswer, limit: summary.chargeTargetPct, id: "now-charge-answer")
-                    NowChargeMeasure(value: slot?.power, unit: "kW", note: powerUntil ?? NowChargeAnswer.powerNote(start: graphModel?.powerStart, now: slot?.power),
+                    NowChargeMeasure(value: powerFigure.value, unit: "kW", note: powerUntil ?? powerFigure.note,
                                      pts: graphModel?.power ?? [], color: Theme.estimate, big: true, noteOnly: powerUntil != nil)
                         .accessibilityIdentifier("now-charge-power")
-                        .opacity(noPower ? 0 : 1)  // no empty "– kW"; its place stays
+                        .opacity(powerFigure.value != nil || powerUntil != nil ? 1 : 0)  // never "– kW"; its place stays
                     NowChargeGraph(model: graphModel)
                     Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
                     if let slot { NowSlotView(model: slot, soft: true, statsOnly: true, compact: true) }
                     if showRows { detailRows(session: sessionRows) }
                     // Offline, the last contact stands under the range: the last line only keeps its place.
-                    if let note = freshnessNote { Text(note).themeText(.subline).opacity(lastContact == nil ? 1 : 0) }
+                    if let note = shownNote { Text(note).themeText(.subline) }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(spoken)
@@ -294,6 +294,20 @@ struct NowCard: View {
     private var powerUntil: String? {
         lastContact == nil ? nil : summary.lastSeen.map { "Power until \($0.formatted(date: .omitted, time: .shortened))" }
     }
+
+    /// The charger's power on the card: nil hides the row, so no dash stands there. A reading that is a few minutes old keeps its
+    /// last figure and says its age. The server sends 0 for "no reading yet", so 0 is never shown as a figure.
+    var powerFigure: (value: String?, note: String) {
+        if noPower { return (nil, "Power") }
+        if !isLive, summary.presence == .stale, inTouch, let age = summary.ageSec {
+            return (summary.chargePowerKw.flatMap { $0 > 0.3 ? NumberText.fixed($0, $0 < 10 ? 1 : 0) : nil }, "Power · \(NowFormat.ago(age))")
+        }
+        let value = slot?.power
+        return (value, NowChargeAnswer.powerNote(start: graphModel?.powerStart, now: value))
+    }
+
+    /// The card's last line. Offline while charging, the last contact stands under the range instead.
+    var shownNote: String? { layout == .charging && lastContact != nil ? nil : freshnessNote }
 
     /// The top of the charging card: when the charge is done. The words come from `NowChargeAnswer`.
     var chargeAnswer: NowAnswer {
@@ -740,6 +754,8 @@ struct NowCard: View {
         let answer = leadingAnswer
         if let answer, !(layout == .charging && noPower) { parts.append(answer.spoken) }  // its line is the headline, already said
         if let slot { parts.append(slot.words(answered: layout == .charging, map: layout == .older)); if layout == .parked, let place = slot.place { parts.append("\(SpokenText.words(place)).") } }
+        // An aging reading's power is the card's own figure, which the slot does not say.
+        if layout == .charging, !isLive, slot?.power == nil, let kw = powerFigure.value, let age = summary.ageSec { parts.append("\(kw) kilowatts, \(SpokenText.words(NowFormat.ago(age))).") }
         // The card is one element to VoiceOver, so the graph's words are said here.
         if layout == .charging { parts.append(graphModel?.words(finish: false, power: false) ?? "Collecting this charge's first minutes.") }
         if layout == .parked { parts.append(parkedModel?.words(loss: false) ?? "Battery while parked, reading.") }

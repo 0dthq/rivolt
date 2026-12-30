@@ -280,7 +280,7 @@ if (SHOTS) {
 }
 
 // The graph is the card's content: no map, one line saying where the truck is (the saved place, else how far from home), nothing when it is not known.
-for (const [place, want] of [["home", /^At Home$/], ["away", /^Away · [\d.]+ (mi|km) from home$/]] as const) {
+for (const [place, want] of [["home", /^At Home$/], ["away", /^[\d.]+ (mi|km) from home$/]] as const) {
   test(`the parked card has no map and says ${place === "home" ? "At Home" : "how far from home"} @webkit`, async ({ page }) => {
     await open(page, "overnight", "asleep", KEYS, 0, place);
     await expect(page.getByTestId("now-parked-graph")).toBeVisible();
@@ -343,7 +343,7 @@ test("back on Now with the next answer held: the graph is there at once, not the
   await page.getByRole("link", { name: "Now", exact: true }).first().click();
   await expect(page.getByTestId("now-pill")).toBeVisible();
   // Past the chip's 3 s wait, when the old card came back with the map.
-  await page.waitForTimeout(3500);
+  await quiet(page, { held: /\/parked-series/, stillFor: 3500 });
   await expect(page.getByTestId("now-parked-graph")).toBeVisible();
   await expect(page.getByTestId("now-slot-map")).toHaveCount(0);
   await expect(page.getByTestId("now-cond-asleep")).toHaveCount(0);

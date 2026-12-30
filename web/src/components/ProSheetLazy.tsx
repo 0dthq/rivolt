@@ -23,7 +23,7 @@ const Pending = ({ opener }: { opener: HTMLElement | null }) => {
       opener?.removeAttribute("data-sheet-pending");
     };
   }, [opener]);
-  return null;
+  return <span hidden data-suspense />;
 };
 
 // What opened the sheet: the control that was pressed (a click does not focus a button in Safari, so focus alone would miss it), else what has focus.

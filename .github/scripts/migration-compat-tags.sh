@@ -3,6 +3,8 @@
 #
 # Prints, one per line, the tags to test and sets nothing else:
 #   - the newest final v* tag reachable from BASE (the rollback and canary target), and
+#   - the newest final v* tag of all, when it is a different one (cut on a release branch, it can be what prod runs) and HEAD has every
+#     migration file it has: with one missing (a PR into an older release line) its suite cannot run on this schema, and
 #   - the oldest tag on the PR body's "Pinned now:" / "Pins:" line when it is a final tag older than that (ingest, admin and demo run their
 #     own tags, so the schema must also serve the oldest pinned image). Absent or unfilled means only the newest is tested.
 #   - every pinned tag that is not reachable from BASE (a hotfix tag cut on a release branch).
@@ -23,6 +25,17 @@ finals=$(git tag -l 'v[0-9]*' --merged "$base" | grep -E '^v[0-9]+\.[0-9]+\.[0-9
 newest=$(printf '%s\n' "$finals" | tail -1)
 [ -n "$newest" ] || { echo "migration-compat: no final release tag to test against" >&2; exit 1; }
 echo "$newest"
+latest=$(printf '%s\n' "$allfinals" | tail -1)
+extra=""
+if [ "$latest" != "$newest" ]; then
+  missing=$(comm -23 <(git ls-tree --name-only "$latest" -- "$dir/" | grep -E '\.sql$' | sort) <(git ls-tree --name-only "$head" -- "$dir/" | grep -E '\.sql$' | sort))
+  if [ -z "$missing" ]; then
+    extra="$latest"
+    echo "$extra"
+  else
+    echo "migration-compat: $latest is not tested, this tree has no $(echo $missing)" >&2
+  fi
+fi
 
 pins=$(printf '%s\n' "${PR_BODY:-}" | grep -m1 -E '^(Pinned now|Pins):[[:space:]]' | sed -E 's/^(Pinned now|Pins):[[:space:]]*//' || true)
 oldest=""
@@ -34,5 +47,5 @@ for t in $(printf '%s\n' "$pins" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' || true); 
   printf '%s\n' "$finals" | grep -qxF "$t" || unmerged="$unmerged $t"
   if [ -z "$oldest" ] || [ "$(printf '%s\n%s\n' "$t" "$oldest" | sort -V | head -1)" = "$t" ]; then oldest="$t"; fi
 done
-if [ -n "$oldest" ] && [ "$oldest" != "$newest" ]; then echo "$oldest"; fi
-for t in $unmerged; do [ "$t" = "$oldest" ] || echo "$t"; done
+if [ -n "$oldest" ] && [ "$oldest" != "$newest" ] && [ "$oldest" != "$extra" ]; then echo "$oldest"; fi
+for t in $unmerged; do [ "$t" = "$oldest" ] || [ "$t" = "$extra" ] || echo "$t"; done

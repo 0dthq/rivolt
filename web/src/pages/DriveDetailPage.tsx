@@ -657,7 +657,7 @@ export default function DriveDetailPage() {
           <Spinner />
         ) : mapPathSamples.length === 0 ? (
           storedRoutePoints.length >= 2 ? (
-            <Suspense fallback={<div className="h-80 animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />}>
+            <Suspense fallback={<div data-suspense className="h-80 animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />}>
               <DriveMap points={storedRoutePoints} stops={mapStops} />
             </Suspense>
           ) : drive.LocationUnavailable ? (
@@ -666,7 +666,7 @@ export default function DriveDetailPage() {
             <NoSamples route={hasStoredRoute} />
           )
         ) : (
-          <Suspense fallback={<div className="h-80 animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />}>
+          <Suspense fallback={<div data-suspense className="h-80 animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />}>
           <DriveMap
             points={mapPoints}
             // When the timeline is zoomed, suppress the home start/end

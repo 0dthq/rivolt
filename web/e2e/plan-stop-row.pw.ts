@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The phone's itinerary with a stop whose price isn't known, weather on the way, and an end named with a comma inside its brackets. All made up.
 const SHOTS = process.env.SHOTS_DIR;
@@ -39,12 +40,12 @@ test("phone: a stop with no known price, the weather credit and a name with brac
 
   if (SHOTS) {
     await row.evaluate((e) => e.scrollIntoView({ block: "center" }));
-    await page.waitForTimeout(600);
+    await quiet(page, { stillFor: 600 });
     await page.screenshot({ path: `${SHOTS}/stop-row-top.png` });
   }
   const credit = page.locator("[data-plan-sheet] [data-weather-credit]");
   await credit.scrollIntoViewIfNeeded();
-  await page.waitForTimeout(600);
+  await quiet(page, { stillFor: 600 });
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/stop-row.png` });
   // On the line of the charge time, and the box under the credit keeps its distance.
   const mid = (b: { y: number; height: number } | null) => b!.y + b!.height / 2;

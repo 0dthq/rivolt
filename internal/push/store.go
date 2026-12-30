@@ -26,11 +26,13 @@ type Subscription struct {
 	OnMilestones bool
 	// OnLeftOpen is the opt-in push for a door, the frunk, the liftgate, the tailgate or the tonneau left open (default off).
 	OnLeftOpen bool
-	// OnTireLow is the opt-in push for a tire the truck itself reports low (default off).
+	// OnTireLow is the push for a tire the truck itself reports low.
 	OnTireLow bool
-	UserAgent string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// OnPeakRate is the push for a home charge at a dearer rate than the off-peak schedule's cheapest (default on; it needs a schedule).
+	OnPeakRate bool
+	UserAgent  string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 // Preferences captures the per-subscription event filters.
@@ -42,6 +44,7 @@ type Preferences struct {
 	OnMilestones     bool `json:"on_milestones"`
 	OnLeftOpen       bool `json:"on_left_open"`
 	OnTireLow        bool `json:"on_tire_low"`
+	OnPeakRate       bool `json:"on_peak_rate"`
 }
 
 // VAPID is the server identity used to sign outbound push requests.
@@ -54,6 +57,8 @@ type VAPID struct {
 // Store wraps access to push_subscriptions + push_vapid. Scoped to a
 // single user_id; the VAPID keypair is global (push_vapid.id = 1).
 type Store struct {
+	TireLowLive bool // copied from the Factory
+
 	db     *sql.DB
 	userID uuid.UUID
 	// sys is the owner-role pool, for the few statements that must see other users' rows: a device or activity token is one
@@ -148,7 +153,7 @@ func (s *Store) SetLeftOpen(ctx context.Context, endpoint string, on bool) (bool
 	return n == 1, err
 }
 
-// SetTireLow sets the tire-low switch (off until the user's own control turns it on) on one of the user's
+// SetTireLow sets the tire-low switch on one of the user's
 // subscriptions. Reports whether the endpoint is the user's.
 func (s *Store) SetTireLow(ctx context.Context, endpoint string, on bool) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `
@@ -173,7 +178,7 @@ func (s *Store) Delete(ctx context.Context, endpoint string) error {
 func (s *Store) List(ctx context.Context) ([]Subscription, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT endpoint, p256dh, auth,
-		       on_charging_done, on_plug_in_reminder, on_anomaly, on_software_update, on_milestones, on_left_open, on_tire_low,
+		       on_charging_done, on_plug_in_reminder, on_anomaly, on_software_update, on_milestones, on_left_open, on_tire_low, on_peak_rate,
 		       COALESCE(user_agent, ''), created_at, updated_at
 		FROM push_subscriptions
 		WHERE user_id = $1
@@ -186,7 +191,7 @@ func (s *Store) List(ctx context.Context) ([]Subscription, error) {
 	for rows.Next() {
 		var v Subscription
 		if err := rows.Scan(&v.Endpoint, &v.P256dh, &v.Auth,
-			&v.OnChargingDone, &v.OnPlugInReminder, &v.OnAnomaly, &v.OnSoftwareUpdate, &v.OnMilestones, &v.OnLeftOpen, &v.OnTireLow,
+			&v.OnChargingDone, &v.OnPlugInReminder, &v.OnAnomaly, &v.OnSoftwareUpdate, &v.OnMilestones, &v.OnLeftOpen, &v.OnTireLow, &v.OnPeakRate,
 			&v.UserAgent, &v.CreatedAt, &v.UpdatedAt); err != nil {
 			return nil, err
 		}
@@ -201,11 +206,11 @@ func (s *Store) Get(ctx context.Context, endpoint string) (*Subscription, error)
 	var v Subscription
 	err := s.db.QueryRowContext(ctx, `
 		SELECT endpoint, p256dh, auth,
-		       on_charging_done, on_plug_in_reminder, on_anomaly, on_software_update, on_milestones, on_left_open, on_tire_low,
+		       on_charging_done, on_plug_in_reminder, on_anomaly, on_software_update, on_milestones, on_left_open, on_tire_low, on_peak_rate,
 		       COALESCE(user_agent, ''), created_at, updated_at
 		FROM push_subscriptions
 		WHERE user_id = $1 AND endpoint = $2`, s.userID, endpoint).Scan(&v.Endpoint, &v.P256dh, &v.Auth,
-		&v.OnChargingDone, &v.OnPlugInReminder, &v.OnAnomaly, &v.OnSoftwareUpdate, &v.OnMilestones, &v.OnLeftOpen, &v.OnTireLow,
+		&v.OnChargingDone, &v.OnPlugInReminder, &v.OnAnomaly, &v.OnSoftwareUpdate, &v.OnMilestones, &v.OnLeftOpen, &v.OnTireLow, &v.OnPeakRate,
 		&v.UserAgent, &v.CreatedAt, &v.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -220,8 +225,20 @@ func (s *Store) Get(ctx context.Context, endpoint string) (*Subscription, error)
 func (v Subscription) prefs() Preferences {
 	return Preferences{
 		OnChargingDone: v.OnChargingDone, OnPlugInReminder: v.OnPlugInReminder, OnAnomaly: v.OnAnomaly, OnSoftwareUpdate: v.OnSoftwareUpdate,
-		OnMilestones: v.OnMilestones, OnLeftOpen: v.OnLeftOpen, OnTireLow: v.OnTireLow,
+		OnMilestones: v.OnMilestones, OnLeftOpen: v.OnLeftOpen, OnTireLow: v.OnTireLow, OnPeakRate: v.OnPeakRate,
 	}
+}
+
+// SetPeakRate sets the peak-rate switch on one of the user's subscriptions. Reports whether the endpoint is the user's.
+func (s *Store) SetPeakRate(ctx context.Context, endpoint string, on bool) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE push_subscriptions SET on_peak_rate = $3, updated_at = NOW()
+		 WHERE user_id = $1 AND endpoint = $2`, s.userID, endpoint, on)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }
 
 // SwitchOffAll turns one opt-in kind (plug_in_reminder, milestones, left_open or tire_low) off on
@@ -267,22 +284,22 @@ func (s *Store) SwitchOffAll(ctx context.Context, kind string) (int64, error) {
 }
 
 // KindsOn is, for each kind with a one-tap stop on the website, whether any of the account's browsers or signed-in iPhones has
-// it on. The keys are SwitchOffAll's kinds, less tire_low, which has no stop on the website.
+// it on. The keys are SwitchOffAll's kinds.
 func (s *Store) KindsOn(ctx context.Context) (map[string]bool, error) {
-	var plug, milestones, leftOpen bool
+	var plug, milestones, leftOpen, tireLow bool
 	err := s.db.QueryRowContext(ctx, `
-		SELECT COALESCE(bool_or(plug), FALSE), COALESCE(bool_or(milestones), FALSE), COALESCE(bool_or(left_open), FALSE) FROM (
-			SELECT on_plug_in_reminder AS plug, on_milestones AS milestones, on_left_open AS left_open
+		SELECT COALESCE(bool_or(plug), FALSE), COALESCE(bool_or(milestones), FALSE), COALESCE(bool_or(left_open), FALSE), COALESCE(bool_or(tire_low), FALSE) FROM (
+			SELECT on_plug_in_reminder AS plug, on_milestones AS milestones, on_left_open AS left_open, on_tire_low AS tire_low
 			  FROM push_subscriptions WHERE user_id = $1
 			UNION ALL
-			SELECT d.on_plug_in_reminder, d.on_milestones, d.on_left_open
+			SELECT d.on_plug_in_reminder, d.on_milestones, d.on_left_open, d.on_tire_low
 			  FROM push_apns_devices d JOIN sessions s ON s.id = d.session_id
 			 WHERE d.user_id = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
-		) devices`, s.userID).Scan(&plug, &milestones, &leftOpen)
+		) devices`, s.userID).Scan(&plug, &milestones, &leftOpen, &tireLow)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]bool{"plug_in_reminder": plug, "milestones": milestones, "left_open": leftOpen}, nil
+	return map[string]bool{"plug_in_reminder": plug, "milestones": milestones, "left_open": leftOpen, "tire_low": tireLow}, nil
 }
 
 // Count returns the number of stored subscriptions for this user.

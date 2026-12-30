@@ -21,7 +21,7 @@ final class FullScreenMapSnapshotTests: XCTestCase {
                 .environment(\.colorScheme, scheme).environment(\.dynamicTypeSize, type)
                 let renderer = ImageRenderer(content: screen)
                 renderer.scale = 2
-                let png = try XCTUnwrap(try XCTUnwrap(renderer.uiImage, "full-screen map did not render").pngData())
+                let png = try XCTUnwrap(try XCTUnwrap(renderer.uiImage, "full-screen map did not render").testPNG())
                 let file = "full-screen-map-\(scheme == .dark ? "dark" : "light")-\(label).png"
                 let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
                 attachment.name = file

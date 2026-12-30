@@ -3,13 +3,14 @@ import { backend } from "../lib/api";
 import { VERSION_POLL_MS, baselineVersion, isPreviewHost, nextAction } from "../lib/versionCheck";
 
 // "New version available" bar. Polls /api/health every minute while the page is
-// visible, and on visibilitychange/focus. Prod: the bar only, never an
-// auto-reload. Preview: reloads on its own once the tab is hidden, so the next
-// time the owner switches back they are on the new build. Offline or failing
-// requests are ignored (the offline shell keeps working).
+// visible, and when it becomes visible or focused. Prod: the bar only, never an
+// auto-reload. Preview: reloads on its own once the tab is hidden, if a newer
+// version has been seen, so the next time the owner switches back they are on the
+// new build. Offline or failing requests are ignored (the offline shell keeps working).
 export function VersionBar() {
   const [fresh, setFresh] = useState(false);
   const firstSeen = useRef<string | null>(null);
+  const newer = useRef(false);
   const preview = isPreviewHost(window.location.hostname);
 
   const reload = useCallback(async () => {
@@ -40,6 +41,7 @@ export function VersionBar() {
         hidden: document.visibilityState === "hidden",
         preview,
       });
+      newer.current = action !== "none";
       if (action === "reload") void reload();
       else if (action === "prompt") setFresh(true);
     };
@@ -47,9 +49,13 @@ export function VersionBar() {
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void check();
     }, VERSION_POLL_MS);
-    // Becoming visible or focused checks right away; becoming hidden checks too, which
-    // is when preview reloads itself.
-    const onVis = () => void check();
+    // Becoming visible or focused checks right away. Nothing is asked as the page is
+    // hidden: a page being left gets that call refused, which WebKit logs as a page
+    // error. Preview reloads itself then, on what an earlier check saw.
+    const onVis = () => {
+      if (document.visibilityState !== "hidden") void check();
+      else if (preview && newer.current) void reload();
+    };
     document.addEventListener("visibilitychange", onVis);
     window.addEventListener("focus", onVis);
     return () => {

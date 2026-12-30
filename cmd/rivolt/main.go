@@ -85,6 +85,7 @@ import (
 	"github.com/apohor/rivolt/internal/outbox"
 	"github.com/apohor/rivolt/internal/packhealth"
 	"github.com/apohor/rivolt/internal/passkeys"
+	"github.com/apohor/rivolt/internal/peakrate"
 	"github.com/apohor/rivolt/internal/planleg"
 	"github.com/apohor/rivolt/internal/plugreminder"
 	"github.com/apohor/rivolt/internal/push"
@@ -902,6 +903,10 @@ func runServer() {
 	// The stores request handling uses, on the request pool (the same *sql.DB as pgPool when RIVOLT_REQUEST_DATABASE_URL is unset).
 	// The monitor, recorder and jobs keep the system-pool ones above. The pool-on integration tests build theirs the same way.
 	reqStores := api.NewRequestStores(requestDB, pgPool, sealer)
+	tireLowLive := os.Getenv("RIVOLT_TIRE_LOW_PUSH") == "1"
+	if reqStores.Push != nil {
+		reqStores.Push.TireLowLive = tireLowLive
+	}
 
 	// Operational flag store backs the Rivian upstream kill
 	// switch (ARCHITECTURE decision 6). Non-critical: when open
@@ -3559,8 +3564,8 @@ func runServer() {
 		role.start("left_open", func() { leftOpen.Run(ctx) })
 	}
 
-	// The tire-low alert (internal/tirelow): an opt-in push when the truck itself reports a tire low, in P, for 30
-	// minutes; the push stays off (RIVOLT_TIRE_LOW_PUSH, a dry run counting would-be pushes) until DA clears it. The same shape as the left-open job above: a timer reads the monitor's latest state, nothing here calls
+	// The tire-low alert (internal/tirelow): a push when the truck itself reports a tire low, in P, for 30
+	// minutes; the push stays off (RIVOLT_TIRE_LOW_PUSH, a dry run counting would-be pushes) until DA clears it. Before the flag is ever set, the migration that turns the switch on by default (owner: on unless turned off; not written yet) must be on prod: the switches the clients show say so. The same shape as the left-open job above: a timer reads the monitor's latest state, nothing here calls
 	// Rivian, and it never runs in admin-only or demo-only mode or for the demo account.
 	if pgPool != nil && pushSvc != nil && monitorRegistry != nil && !adminOnlyMode && !demo.OnlyEnabled() {
 		tireLow := &tirelow.Job{
@@ -3576,7 +3581,7 @@ func runServer() {
 				return err
 			},
 			// Off until DA clears it after the 14-day dry run: until then the job counts what it would send and sends nothing.
-			Live:      os.Getenv("RIVOLT_TIRE_LOW_PUSH") == "1",
+			Live:      tireLowLive,
 			WouldSend: func(class string) { appMetrics.TireLowWouldSendTotal.WithLabelValues(class).Inc() },
 			Logger:    logger,
 		}
@@ -3584,6 +3589,28 @@ func runServer() {
 			appMetrics.TireLowWouldSendTotal.WithLabelValues(w).Add(0) // from boot at 0, so the first would-be push is an increase
 		}
 		role.start("tire_low", func() { tireLow.Run(ctx) })
+	}
+
+	// The peak-rate alert (internal/peakrate): the truck is charging at home at a dearer rate than the off-peak schedule's cheapest, once per
+	// plug-in. A timer reads the monitor's latest state; nothing here calls Rivian. Never in admin-only or demo-only mode, or for the demo.
+	if pgPool != nil && pushSvc != nil && monitorRegistry != nil && !adminOnlyMode && !demo.OnlyEnabled() {
+		peak := &peakrate.Job{
+			Source: peakrate.NewSource(pgPool, func(uid uuid.UUID, rivianID string) (*rivian.State, time.Time) {
+				m := monitorRegistry.For(uid)
+				if m == nil {
+					return nil, time.Time{}
+				}
+				return m.Latest(rivianID)
+			}, peakPlan(settingsFactory), demo.UserID()),
+			Deliver: func(ctx context.Context, uid uuid.UUID, q peakrate.Quote) error {
+				p := push.PeakRatePayload(q.Rate, q.Cheap, q.Currency, q.CheapFrom, time.Now(), q.Saving, q.TargetPct)
+				_, err := pushSvc.DeliverPeakRate(ctx, pushFactory.For(uid), p)
+				return err
+			},
+			Fence:  liveFence.Fence,
+			Logger: logger,
+		}
+		role.start("peak_rate", func() { peak.Run(ctx) })
 	}
 
 	// Signs the monthly statement email's one-click unsubscribe links.
