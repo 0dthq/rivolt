@@ -210,7 +210,7 @@ final class NowChargeAnswerTests: XCTestCase {
     // MARK: The card's words
 
     /// The whole charging card, `age` after its last reading.
-    private func card(kw: Double?, age: TimeInterval = 5, startSoc: Double = 41, series: NowChargeSeriesModel = NowChargeSeriesModel()) throws -> NowCard {
+    private func card(kw: Double?, age: TimeInterval = 5, startSoc: Double = 41, series: NowChargeSeriesModel? = nil) throws -> NowCard {
         let vehicle = try Fixture.decode([Vehicle].self, "vehicles")[0]
         let iso = ISO8601DateFormatter().string(from: t0)
         let start = ISO8601DateFormatter().string(from: t0.addingTimeInterval(-1500))
@@ -219,7 +219,7 @@ final class NowChargeAnswerTests: XCTestCase {
         let input = NowSummary.Input(socPct: 59, rangeKm: 250, chargeTargetPct: 80, gear: "P", powerState: "ready", chargerState: "charging_active", chargerPowerKw: kw, at: t0, packKwh: 100, speedKph: nil)
         let clock = t0.addingTimeInterval(age)
         return NowCard(vehicle: vehicle, summary: NowSummary(input: input, now: now, clock: clock), clock: clock, v2: true, slotOn: true, snapshot: now,
-                       tidy: true, chip: "Charging · 11 kW · done by 3:24 PM", chargeSeries: series)
+                       tidy: true, chip: "Charging · 11 kW · done by 3:24 PM", chargeSeries: series ?? NowChargeSeriesModel())
     }
 
     func testTheCardSpeaksTheFinishTimeItShows() throws {
