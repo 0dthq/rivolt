@@ -218,6 +218,34 @@ jobs:
           fi
           if [ "$fail" = 1 ]; then exit 1; fi
           echo "No denylisted values in the tree or in this PR's commits."
+      # One timing file for the whole run: each shard reading "the newest" for itself split the suite differently when a main
+      # build saved new timings between two shard starts, and specs ran nowhere. The shards download this artifact; a re-run
+      # of one shard gets the same one.
+      - name: Pick the chromium timings for this run
+        if: steps.f.outputs.web == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: web/e2e-timings
+          key: e2e-timings-chromium-none
+          restore-keys: e2e-timings-chromium-
+      - name: Pick the webkit timings for this run
+        if: steps.f.outputs.web == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: web/e2e-timings
+          key: e2e-timings-webkit-none
+          restore-keys: e2e-timings-webkit-
+      - name: Note what was picked
+        if: steps.f.outputs.web == 'true'
+        run: mkdir -p web/e2e-timings && ls web/e2e-timings | tee web/e2e-timings/picked.txt
+      - name: Hand the timings to the shards
+        if: steps.f.outputs.web == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: e2e-timings
+          path: web/e2e-timings
+          overwrite: true
+          retention-days: 7
 
   web:
     name: web
@@ -676,13 +704,12 @@ jobs:
         run: npm run build
 
       # Per-spec test seconds for this browser from main's newest run (saved by e2e-report on main pushes
-      # and by the nightly run), so the split follows the suite as it is. Missing: the committed snapshot.
-      - name: Restore spec timings
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      # and by the nightly run; picked once per run, in `changes`). Missing: the committed snapshot.
+      - name: This run's spec timings
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: e2e-timings
           path: web/e2e-timings
-          key: e2e-timings-${{ matrix.project }}-none
-          restore-keys: e2e-timings-${{ matrix.project }}-
 
       - name: Playwright (${{ matrix.suite }}, ${{ matrix.project }})
         id: pw
@@ -706,6 +733,27 @@ jobs:
         if: "!cancelled() && (steps.pw.outcome == 'success' || steps.pw.outcome == 'failure')"
         working-directory: web
         run: node scripts/e2e-second-try.mjs check e2e-results/results.json
+
+      # What this shard ran and what the whole suite is, for the check after the shards (scripts/e2e-ran.mjs).
+      - name: What ran in this shard
+        if: "!cancelled() && steps.pw.outcome == 'success'"
+        working-directory: web
+        env:
+          CI: "true"
+          E2E_WEBKIT: "1"
+        run: |
+          [ "${{ github.event_name }}" != "pull_request" ] || export "$(sh scripts/e2e-dark-only.sh)"
+          PLAYWRIGHT_JSON_OUTPUT_NAME=e2e-ran/list.json npx playwright test --list --project=${{ matrix.project }} --reporter=json > /dev/null
+          node scripts/e2e-ran.mjs record e2e-ran/out/${{ matrix.shard }}.json ${{ matrix.shard }} ${{ matrix.total }} e2e-results/results.json e2e-ran/list.json
+      - name: Upload what ran
+        if: "!cancelled() && steps.pw.outcome == 'success'"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: e2e-ran-main-${{ matrix.project }}-${{ matrix.shard }}
+          path: web/e2e-ran/out
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
       - name: Summary (flaky tests)
         if: always()
@@ -894,12 +942,11 @@ jobs:
         working-directory: web
         run: npm run build
 
-      - name: Restore spec timings
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      - name: This run's spec timings
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: e2e-timings
           path: web/e2e-timings
-          key: e2e-timings-webkit-none
-          restore-keys: e2e-timings-webkit-
 
       - name: Playwright (WebKit)
         id: pw
@@ -921,6 +968,27 @@ jobs:
         working-directory: web
         run: node scripts/e2e-second-try.mjs check e2e-results/results.json
 
+      # What this shard ran and what the whole suite is, for the check after the shards (scripts/e2e-ran.mjs).
+      - name: What ran in this shard
+        if: "!cancelled() && steps.pw.outcome == 'success'"
+        working-directory: web
+        env:
+          CI: "true"
+          E2E_WEBKIT: "1"
+        run: |
+          export "$(sh scripts/e2e-dark-only.sh)"
+          PLAYWRIGHT_JSON_OUTPUT_NAME=e2e-ran/list.json npx playwright test --list --project=webkit --reporter=json > /dev/null
+          node scripts/e2e-ran.mjs record e2e-ran/out/${{ matrix.shard }}.json ${{ matrix.shard }} ${{ matrix.total }} e2e-results/results.json e2e-ran/list.json
+      - name: Upload what ran
+        if: "!cancelled() && steps.pw.outcome == 'success'"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: e2e-ran-prwk-${{ matrix.shard }}
+          path: web/e2e-ran/out
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
       - name: Summary (flaky tests)
         if: always()
         working-directory: web
@@ -937,6 +1005,25 @@ jobs:
             web/e2e/__results__
           if-no-files-found: ignore
           retention-days: 7
+
+  # Every spec of the WebKit PR run ran in exactly one of its shards. Like the shards, not in e2e-ok: red on the PR.
+  e2e-webkit-pr-covered:
+    name: e2e (webkit PR, every spec ran)
+    needs: e2e-webkit-pr
+    if: "!cancelled() && needs.e2e-webkit-pr.result == 'success'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: web/scripts
+      - name: What the shards ran
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: e2e-ran-prwk-*
+          path: ran
+      - name: Every spec ran in exactly one shard
+        run: node web/scripts/e2e-ran.mjs check ran
 
   # Keeps main's Playwright browser cache current for the e2e job's PRs. Only
   # does work when the lockfile (the Playwright version) changed.
@@ -1016,6 +1103,19 @@ jobs:
           [ "$SLOWED" = "success" ] || [ "$SLOWED" = "skipped" ] || exit 1
           echo "WebKit run of new and changed tests: $WEBKIT"
           [ "$WEBKIT" = "success" ] || [ "$WEBKIT" = "skipped" ]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: needs.e2e.result == 'success'
+        with:
+          sparse-checkout: web/scripts
+      - name: What the shards ran
+        if: needs.e2e.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: e2e-ran-main-*
+          path: ran
+      - name: Every spec ran in exactly one shard
+        if: needs.e2e.result == 'success'
+        run: node web/scripts/e2e-ran.mjs check ran
 
   # A failed WebKit shard on main (a push, or a manual run on main) opens or
   # comments on the "e2e red on main" issue, as the nightly run does; the next
@@ -1048,9 +1148,22 @@ jobs:
             web/scripts
             web/e2e
 
+      # A spec that ran in no shard is red on the issue too (e2e-ok fails the run for it).
+      - name: What the shards ran
+        if: needs.e2e.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: e2e-ran-main-*
+          path: ran
+      - name: Every spec ran in exactly one shard
+        id: covered
+        if: needs.e2e.result == 'success'
+        continue-on-error: true
+        run: node web/scripts/e2e-ran.mjs check ran
+
       - name: Open, update or clear the issue
         env:
-          RESULT: ${{ needs.e2e.result }}
+          RESULT: ${{ steps.covered.outcome == 'failure' && 'failure' || needs.e2e.result }}
           TITLE: e2e red on main
         run: bash .github/scripts/e2e-red-issue.sh
 
