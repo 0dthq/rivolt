@@ -118,7 +118,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
       const b = (e as { body?: { code?: string } & CsvAsk }).body;
       if (b?.code !== "need_columns") return;
       setAsk(b);
-      setPicks(b.suggested);
+      setPicks(Object.fromEntries(Object.entries(b.suggested).map(([k, v]) => [k, String(v)])));
     },
   });
   // The picks belong to one file read as one kind.
@@ -168,7 +168,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
   const overLimit = limitError(source, files.map((f) => f.size));
   const takeFiles = (list: FileList | null) => {
     if (!list || list.length === 0) return;
-    setFiles(Array.from(list).filter((f) => (electrafi ? /\.csv$/i : /\.(csv|xlsx)$/i).test(f.name)));
+    setFiles(Array.from(list).filter((f) => (electrafi ? /\.csv$/i : /\.(csv|xlsx)$/i).test(f.name) && (source.id !== "csv" || /\.csv$/i.test(f.name))));
     dropColumns();
     previewM.reset();
   };
@@ -257,7 +257,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
                 <legend className="mb-1 text-xs text-neutral-400">The file holds</legend>
                 {(["drives", "charges"] as const).map((k) => (
                   <label key={k} className="flex items-center gap-2 text-neutral-200">
-                    <input type="radio" name="import-kind" checked={kind === k} onChange={() => { setKind(k); dropColumns(); previewM.reset(); }} />
+                    <input type="radio" name="import-kind" disabled={previewM.isPending} checked={kind === k} onChange={() => { setKind(k); dropColumns(); previewM.reset(); }} />
                     {k === "drives" ? "Drives" : "Charges"}
                   </label>
                 ))}

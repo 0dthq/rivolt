@@ -46,8 +46,8 @@ type Format struct {
 	Source      string // "tezlab_import", "abrp_import": the Source of the rows it produces
 	Kind        Kind
 	Fields      []Field
-	Pick        map[string]string // a user's own CSV: field name to header text, instead of the aliases
-	EnergyBasis string            // what the file's charge energy measures: "battery", "wall" or "unknown" (recorded on the row, never guessed)
+	Pick        map[string]int // a user's own CSV: field name to column number, instead of the aliases
+	EnergyBasis string         // what the file's charge energy measures: "battery", "wall" or "unknown" (recorded on the row, never guessed)
 }
 
 // Canonical field names.

@@ -1,18 +1,26 @@
 package histimport
 
-import "sort"
+import (
+	"slices"
+	"sort"
+)
 
 // A CSV of the user's own: they say which column is which, so there are no aliases to match. The fields and their dimensions are TezLab's.
 
-// csvBase is the fields of a kind of row: "drives" or "charges".
+// csvBase is the fields of a kind of row: "drives" or "charges". Cost and currency are not offered: an import stores no cost, and a
+// picked cost column with a currency sign would refuse the whole file.
 func csvBase(kind string) (Format, bool) {
+	var f Format
 	switch kind {
 	case "drives":
-		return TezLabDrives, true
+		f = TezLabDrives
 	case "charges":
-		return TezLabCharges, true
+		f = TezLabCharges
+	default:
+		return Format{}, false
 	}
-	return Format{}, false
+	f.Fields = slices.DeleteFunc(slices.Clone(f.Fields), func(x Field) bool { return x.Name == FCost || x.Name == FCurrency })
+	return f, true
 }
 
 // PickedField is one field a user can give a column to.
@@ -22,12 +30,12 @@ type PickedField struct {
 }
 
 // CSVChoices lists the fields of a kind and, for each the header's names suggest, the column to start the picker on.
-func CSVChoices(kind string, header []string) (fields []PickedField, suggested map[string]string, ok bool) {
+func CSVChoices(kind string, header []string) (fields []PickedField, suggested map[string]int, ok bool) {
 	base, ok := csvBase(kind)
 	if !ok {
 		return nil, nil, false
 	}
-	suggested = map[string]string{}
+	suggested = map[string]int{}
 	optional := base
 	optional.Fields = append([]Field(nil), base.Fields...)
 	for i := range optional.Fields {
@@ -35,19 +43,17 @@ func CSVChoices(kind string, header []string) (fields []PickedField, suggested m
 	}
 	cols, _ := resolve(header, optional)
 	for _, f := range base.Fields {
-		if f.Name == FVehicle {
-			continue
-		}
 		fields = append(fields, PickedField{Name: f.Name, Required: f.Required})
 		if c, found := cols[f.Name]; found {
-			suggested[f.Name] = header[c.idx]
+			suggested[f.Name] = c.idx
 		}
 	}
 	return fields, suggested, true
 }
 
-// CSVFormat reads the columns the user picked: field name to the header's exact text.
-func CSVFormat(kind string, pick map[string]string) (Format, bool) {
+// CSVFormat reads the columns the user picked: field name to the column's number, from 0. By number, two columns of one name stay two and
+// a header that is not UTF-8 is still found.
+func CSVFormat(kind string, pick map[string]int) (Format, bool) {
 	base, ok := csvBase(kind)
 	if !ok {
 		return Format{}, false
@@ -61,15 +67,11 @@ func resolvePicked(header []string, f Format) (map[string]column, error) {
 	cols := map[string]column{}
 	var missing []string
 	for _, fld := range f.Fields {
-		want := f.Pick[fld.Name]
-		for i, h := range header {
-			if want != "" && h == want {
-				_, unit := splitHeader(h)
-				cols[fld.Name] = column{idx: i, unit: unit, f: fld}
-				break
-			}
-		}
-		if _, ok := cols[fld.Name]; !ok && (fld.Required || want != "") {
+		i, picked := f.Pick[fld.Name]
+		if picked && i >= 0 && i < len(header) {
+			_, unit := splitHeader(header[i])
+			cols[fld.Name] = column{idx: i, unit: unit, f: fld}
+		} else if picked || fld.Required {
 			missing = append(missing, fld.Name)
 		}
 	}

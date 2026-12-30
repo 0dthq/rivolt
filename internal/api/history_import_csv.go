@@ -25,7 +25,7 @@ func readCSVChoices(w http.ResponseWriter, req *importRequest, fields map[string
 		importError(w, http.StatusBadRequest, "bad_kind", "Say whether the file holds drives or charges.")
 		return false
 	}
-	var pick map[string]string
+	var pick map[string]int
 	if v := fields["columns"]; v != "" {
 		if err := json.Unmarshal([]byte(v), &pick); err != nil {
 			importError(w, http.StatusBadRequest, "bad_columns", "The column choices could not be read.")

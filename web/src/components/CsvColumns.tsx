@@ -1,5 +1,5 @@
 // The column picker for a CSV of the user's own: one select per field, started on the server's suggestion.
-export type CsvAsk = { columns: string[]; fields: { name: string; required: boolean }[]; suggested: Record<string, string> };
+export type CsvAsk = { columns: string[]; fields: { name: string; required: boolean }[]; suggested: Record<string, number> };
 
 const LABELS: Record<string, string> = {
   start: "Start time",
@@ -19,8 +19,7 @@ const LABELS: Record<string, string> = {
   energy_added: "Energy added",
   max_power: "Peak power",
   avg_power: "Average power",
-  cost: "Cost",
-  currency: "Currency",
+  vehicle: "Vehicle",
 };
 
 export function csvReady(ask: CsvAsk | null, picks: Record<string, string>): boolean {
@@ -39,7 +38,8 @@ export function CsvColumns({ ask, picks, onPick, className }: { ask: CsvAsk; pic
           <span className="text-xs text-neutral-400">{label(f.name)}{f.required ? " (needed)" : ""}</span>
           <select value={picks[f.name] ?? ""} onChange={(e) => onPick({ ...picks, [f.name]: e.target.value })} className={`${className} w-full min-w-0`}>
             <option value="">{f.required ? "Choose" : "Not in my file"}</option>
-            {ask.columns.filter((c, i) => c !== "" && ask.columns.indexOf(c) === i).map((c) => <option key={c} value={c}>{c}</option>)}
+            {/* By number: two columns may share a name. */}
+            {ask.columns.map((c, i) => <option key={i} value={String(i)}>{c || `Column ${i + 1}`}</option>)}
           </select>
         </label>
       ))}

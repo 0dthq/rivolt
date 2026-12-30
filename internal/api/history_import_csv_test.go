@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/apohor/rivolt/internal/histimport"
 )
 
 func TestOwnCSVPicksItsColumns(t *testing.T) {
@@ -22,7 +24,7 @@ func TestOwnCSVPicksItsColumns(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &ask); err != nil || ask.Code != "need_columns" || len(ask.Columns) != 4 {
 		t.Fatalf("%s", w.Body)
 	}
-	pick := `{"start":"Left","end":"Arrived","distance":"How far (km)"}`
+	pick := `{"start":0,"end":1,"distance":2}`
 	if !readCSVChoices(httptest.NewRecorder(), req, map[string]string{"kind": "drives", "columns": pick}) {
 		t.Fatal("refused")
 	}
@@ -35,8 +37,26 @@ func TestOwnCSVPicksItsColumns(t *testing.T) {
 	}
 	// A column the file does not have refuses it.
 	bad := &importRequest{files: file, sha: combinedSHA(file)}
-	readCSVChoices(httptest.NewRecorder(), bad, map[string]string{"kind": "drives", "columns": strings.Replace(pick, "Left", "Gone", 1)})
+	readCSVChoices(httptest.NewRecorder(), bad, map[string]string{"kind": "drives", "columns": strings.Replace(pick, `"start":0`, `"start":9`, 1)})
 	if _, fail := bad.parse(time.Now()); fail == nil || fail.code != "unknown_columns" {
+		t.Fatalf("%+v", fail)
+	}
+}
+
+// No cost is stored from an import, so none is offered; a file of two cars is asked about.
+func TestOwnCSVOffersNoCostAndAsksWhichVehicle(t *testing.T) {
+	list, _, _ := histimport.CSVChoices("charges", []string{"Cost", "Currency"})
+	for _, f := range list {
+		if f.Name == "cost" || f.Name == "currency" {
+			t.Errorf("%s is offered", f.Name)
+		}
+	}
+	file := []importFile{{name: "two.csv", data: []byte("Left,Arrived,Miles,Car\n2026-04-13T16:02:09Z,2026-04-13T16:32:09Z,10,A\n2026-04-14T16:02:09Z,2026-04-14T16:32:09Z,10,B\n")}}
+	req := &importRequest{files: file, sha: combinedSHA(file)}
+	if !readCSVChoices(httptest.NewRecorder(), req, map[string]string{"kind": "drives", "columns": `{"start":0,"end":1,"distance":2,"vehicle":3}`}) {
+		t.Fatal("refused")
+	}
+	if _, fail := req.parse(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)); fail == nil || fail.code != "need_choice" || len(fail.vehicles) != 2 {
 		t.Fatalf("%+v", fail)
 	}
 }
