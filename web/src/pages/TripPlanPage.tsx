@@ -83,13 +83,14 @@ export default function TripPlanPage() {
   const replanning = useIsMutating({ mutationKey: replanKey(opened) }) > 0;
   const askedAtRef = useRef<number | null>(null);
   const scrolledAtRef = useRef(0);
-  // Where the page rested when a new plan was asked for over a folded result: a wide screen goes back there.
+  // Where the page rested when a new plan was asked for over a folded result: a wide screen goes back there. Without plan_v2 a wide screen's
+  // form never folds, so there is no such place.
   const pressedRef = useRef<number | null>(null);
   useEffect(() => onPersonScrolls(() => { scrolledAtRef.current = performance.now(); }), []);
   useEffect(() => {
     if (!planning && !replanning) return;
     askedAtRef.current = performance.now();
-    pressedRef.current = hasResult && !document.querySelector("[data-plan-edit][aria-expanded='true']") ? window.scrollY : null;
+    pressedRef.current = v2 && hasResult && !document.querySelector("[data-plan-edit][aria-expanded='true']") ? window.scrollY : null;
   }, [planning, replanning]); // eslint-disable-line react-hooks/exhaustive-deps
   const openedPlan = !!(loadedSnapshot || (multidaySnapshot && !multidaySnapshot.replan));
   const openedPlanRef = useRef(openedPlan);

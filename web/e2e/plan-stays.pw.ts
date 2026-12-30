@@ -35,10 +35,10 @@ const edit = async (page: Page) => {
   }).toPass({ timeout: 15000 });
 };
 
-async function open(page: Page, days: 1 | 3, made: "just made" | "opened from Saved" | "never planned") {
+async function open(page: Page, days: 1 | 3, made: "just made" | "opened from Saved" | "never planned", keys: string[] = ["plan_v2"]) {
   await page.setViewportSize({ width: 393, height: 852 });
   await page.clock.setFixedTime(new Date(NOW));
-  await stubApi(page, { designPreview: ["plan_v2"] });
+  await stubApi(page, { designPreview: keys });
   // answer: what the planner does next; let(): ends the wait.
   const net = { answer: "plan" as "plan" | "fail" | "part" | "wait", let: () => {}, asked: 0, sent: [] as { stops: { name: string; lat: number }[] }[] };
   const nights = days === 3 ? [B, C] : [];
@@ -264,5 +264,23 @@ test("a first plan on a wide screen, by days, is in sight from its start · @web
   await expect(card(page)).toHaveCount(3);
   await page.waitForTimeout(1200);
   await expect(page.locator("[data-plan-edit]")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText(/^3-day trip:/)).toBeInViewport();
+});
+
+// Without plan_v2 (self-hosted, and the way back) a wide screen's form stays open over the result, far above it: the new days are brought into view.
+test("planned again from the form on a wide screen without plan_v2, by days, ends at the new days · @webkit", async ({ page }) => {
+  await open(page, 3, "just made", []);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await remember(page);
+  // Pressed with the button low on the screen and the result under it, out of sight: the page must not stay there.
+  const low = () => go(page).evaluate((b) => { window.scrollTo({ top: window.scrollY + b.getBoundingClientRect().bottom - window.innerHeight + 4, behavior: "instant" }); });
+  await expect(async () => {
+    await low();
+    await page.waitForTimeout(300);
+    expect((await go(page).boundingBox())!.y).toBeGreaterThan(800);
+  }).toPass();
+  await go(page).click();
+  await expect.poll(() => sameMaps(page)).toBe(false);
+  await page.waitForTimeout(1200); // where the page comes to rest is what is judged
   await expect(page.getByText(/^3-day trip:/)).toBeInViewport();
 });
