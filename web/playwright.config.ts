@@ -1,5 +1,10 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
+
+// On a developer's Mac: stop before building or testing against packages the lockfile does not name (scripts/web-deps.mjs). CI installs its own.
+if (process.platform === "darwin" && !process.env.CI) execFileSync(process.execPath, [fileURLToPath(new URL("./scripts/web-deps.mjs", import.meta.url)), "check"], { stdio: "inherit" });
 
 // Several worktrees can run the harness at once; each needs its own
 // preview port, or one run silently tests another worktree's build.
