@@ -10,10 +10,12 @@ import { quiet } from "./settle";
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
 test.beforeAll(() => fs.mkdirSync(SHOTS, { recursive: true }));
 
-type Opts = { subs?: number; pushOn?: boolean; lease?: boolean; statement?: { available: boolean; enabled: boolean } | null; ua?: string };
+type Opts = { subs?: number; pushOn?: boolean; lease?: boolean; statement?: { available: boolean; enabled: boolean } | null; ua?: string; firstCharge?: boolean };
 
 async function open(page: Page, o: Opts = {}) {
   await stubApi(page);
+  // The stubbed history is new enough for "Your first charge", which holds this card back: hidden here unless asked for.
+  if (!o.firstCharge) await page.addInitScript(() => window.localStorage.setItem("rivolt.firstCharge.dismissed", "1"));
   const events: { name: string; props?: Record<string, unknown> }[] = [];
   const j = (b: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(b) });
   await page.route("**/api/push/status", (r) => r.fulfill(j({ enabled: o.pushOn ?? true, subscription_count: o.subs ?? 0 })));
@@ -89,5 +91,19 @@ test("on an iPhone the notification row says to add Rivolt to the home screen fi
   const page = await ctx.newPage();
   const { card } = await open(page);
   await expect(card.locator("[data-three-things-row='push']")).toContainText("On iPhone, add Rivolt to your home screen first (Share → Add to Home Screen).");
+  await ctx.close();
+});
+
+test("while the first-charge card shows, this one waits; hiding that one brings it", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
+  const page = await ctx.newPage();
+  const { card, events } = await open(page, { firstCharge: true });
+  const first = page.locator("[data-first-charge]");
+  await expect(first).toBeVisible();
+  await quiet(page, { stillFor: 1200 });
+  await expect(card).toHaveCount(0);
+  expect(events.filter((e) => e.name === "alert_shown")).toEqual([]);
+  await first.getByRole("button", { name: "Hide this" }).click();
+  await expect(card).toBeVisible();
   await ctx.close();
 });
