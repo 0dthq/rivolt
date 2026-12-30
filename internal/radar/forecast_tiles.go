@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"image/png"
 	"math"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -50,7 +51,8 @@ type ForecastHours struct {
 	HorizonUnix int64          `json:"horizon_unix"`
 }
 
-// ForecastHours lists the hours of the newest cycle that is not too old. ErrNoForecast when there is none.
+// ForecastHours lists the hours of the cycle that is not too old and reaches furthest, the newest on a tie. A new cycle is listed from its first
+// hour on while it is still being published, so the newest one can end in a few hours. ErrNoForecast when there is none.
 func (s *Store) ForecastHours(ctx context.Context) (ForecastHours, error) {
 	if s == nil {
 		return ForecastHours{}, ErrNoForecast
@@ -60,25 +62,32 @@ func (s *Store) ForecastHours(ctx context.Context) (ForecastHours, error) {
 		return ForecastHours{}, ErrNoForecast
 	}
 	now := s.now()
-	for _, c := range m.Cycles { // newest first
+	best, reach := -1, time.Time{}
+	for i, c := range m.Cycles { // newest first
 		if c.CycleTime.IsZero() || now.Sub(c.CycleTime) > MaxCycleAge || len(c.Hours) == 0 {
 			continue
 		}
-		hs := append([]int(nil), c.Hours...)
-		sort.Ints(hs)
-		g, err := s.grid(ctx, c.Cycle, hs[0])
-		if err != nil {
-			return ForecastHours{}, ErrNoForecast
+		if end := c.CycleTime.Add(time.Duration(slices.Max(c.Hours)) * time.Hour); end.After(reach) {
+			best, reach = i, end
 		}
-		out := ForecastHours{Cycle: c.Cycle, Credit: "NOAA RRFS", Bounds: g.bounds()}
-		for _, h := range hs {
-			v := c.CycleTime.Add(time.Duration(h) * time.Hour).Unix()
-			out.Hours = append(out.Hours, ForecastHour{FH: h, ValidUnix: v})
-			out.HorizonUnix = v
-		}
-		return out, nil
 	}
-	return ForecastHours{}, ErrNoForecast
+	if best < 0 {
+		return ForecastHours{}, ErrNoForecast
+	}
+	c := m.Cycles[best]
+	hs := append([]int(nil), c.Hours...)
+	sort.Ints(hs)
+	g, err := s.grid(ctx, c.Cycle, hs[0])
+	if err != nil {
+		return ForecastHours{}, ErrNoForecast
+	}
+	out := ForecastHours{Cycle: c.Cycle, Credit: "NOAA RRFS", Bounds: g.bounds()}
+	for _, h := range hs {
+		v := c.CycleTime.Add(time.Duration(h) * time.Hour).Unix()
+		out.Hours = append(out.Hours, ForecastHour{FH: h, ValidUnix: v})
+		out.HorizonUnix = v
+	}
+	return out, nil
 }
 
 // usable reports whether cycle and hour are in the manifest and the cycle is young enough; err is ErrFeedDown when the manifest cannot be read.

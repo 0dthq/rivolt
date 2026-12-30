@@ -285,3 +285,29 @@ func TestUnreadableGridIsFeedDownNotNoForecast(t *testing.T) {
 		t.Fatalf("service down: %v", err)
 	}
 }
+
+// A new cycle is listed from its first hour on and fills for some time: until it reaches as far as the one before, the hours of the one before are offered.
+func TestForecastHoursSkipsAHalfPublishedCycle(t *testing.T) {
+	old := time.Date(2026, 11, 8, 18, 0, 0, 0, time.UTC)
+	var newer atomic.Value
+	newer.Store("0,1")
+	file := synthFile(t, func(d, s []byte) {})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/latest.json" {
+			fmt.Fprintf(w, `{"v":1,"cycles":[{"cycle":"2026110900","cycle_time":%q,"hours":[%s]},{"cycle":"2026110818","cycle_time":%q,"hours":[0,1,2,3,4,5,6,7,8,9]}]}`,
+				old.Add(6*time.Hour).Format(time.RFC3339), newer.Load(), old.Format(time.RFC3339))
+			return
+		}
+		_, _ = w.Write(file)
+	}))
+	defer srv.Close()
+	for hours, want := range map[string]string{"0,1": "2026110818", "0,1,2,3": "2026110900", "0,1,2,3,4": "2026110900"} {
+		newer.Store(hours)
+		s := NewStore(srv.URL, nil)
+		s.now = func() time.Time { return old.Add(7 * time.Hour) }
+		hs, err := s.ForecastHours(context.Background())
+		if err != nil || hs.Cycle != want {
+			t.Errorf("newer cycle with hours %s: offered %q %v, want %q", hours, hs.Cycle, err, want)
+		}
+	}
+}
