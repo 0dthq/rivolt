@@ -13,6 +13,9 @@
 // Just before it reloads, it fires "rivolt:before-reload" on window, synchronously, so a page with work in progress (the trip planner's
 // form) can put it in sessionStorage; the page restores it on its next load. A listener that throws is ignored.
 //
+// Leaving the page also fails the files still loading (WebKit), in the same instant as beforeunload. Those aren't missing: a reload then
+// would cancel the address the person asked for. iOS Safari fires no beforeunload, so this does not cover it.
+//
 // The file name is fixed (not hashed): bump ?v= in index.html on ANY change
 // here, or browsers and Cloudflare may keep the old copy (the server gives
 // unhashed root files max-age=300, which caps how long).
@@ -21,12 +24,15 @@
   var MAX = 2;
   var WINDOW_MS = 2 * 60 * 1000;
   var DELAY_MS = 1500;
+  var LEAVING_MS = 1000;
   var pending = false;
+  var leftAt = null;
 
   // reload schedules one reload if the budget allows it; false if not.
   function reload() {
     if (pending) return true;
     var now = Date.now();
+    if (leftAt !== null && now - leftAt < LEAVING_MS) return true;
     var state;
     try {
       state = JSON.parse(sessionStorage.getItem(KEY) || "null");
@@ -54,6 +60,10 @@
   function isAsset(url) {
     return typeof url === "string" && url.indexOf("/assets/") !== -1;
   }
+
+  window.addEventListener("beforeunload", function () {
+    leftAt = Date.now();
+  });
 
   // A <script> or stylesheet <link> under /assets/ that failed to load.
   // Resource errors don't bubble, hence the capture phase.
