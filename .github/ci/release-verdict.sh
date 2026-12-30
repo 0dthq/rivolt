@@ -67,6 +67,43 @@ count=$(gh run list --repo "$REPO" --workflow build.yml --commit "$FULL" --statu
   || { refuse "could not list the builds of ${FULL:0:7}"; count=0; }
 [ "${count:-0}" -ge 1 ] || refuse "${FULL:0:7} has no successful main or release/** build"
 
+# The nightly runs every browser test on main with Chromium; a PR's merge may have let a test changed only on main pass unrun. A red one must have
+# been looked at before main is tagged: name that run (nightly_looked). Not asked for a commit off main whose fork point is already in a v* tag
+# (a hotfix from a release): a branch cut from untagged main carries main's untagged code and is asked.
+ask=1
+if git rev-parse -q --verify origin/main >/dev/null && ! git merge-base --is-ancestor "$FULL" origin/main; then
+  fork=$(git merge-base "$FULL" origin/main) && [ -n "$(git tag --list 'v[0-9]*' --contains "$fork")" ] && ask=""
+fi
+if [ -n "$ask" ]; then
+  night=""; red=""; running=""
+  runs=$(gh run list --repo "$REPO" --workflow e2e-nightly.yml --branch main --limit 10 --json databaseId,status) || runs=""
+  # an answer that is not the list asked for is not a list of runs
+  list=$(jq -r '.[] | "\(.databaseId) \(.status)"' <<<"$runs" 2>/dev/null) || list=""
+  # newest first. Only the Monday calendar run (its timings job is skipped) says nothing; a run still going is not a result.
+  while read -r id status; do
+    [ -n "$id" ] || break
+    jobs=$(gh run view "$id" --repo "$REPO" --json jobs) || break
+    jq -e '[.jobs[] | select(.name == "timings" and .conclusion == "skipped")] | length > 0' <<<"$jobs" >/dev/null 2>&1 && continue
+    night=$id
+    if [ "$status" != completed ]; then running=1
+    else
+      # the report job is what fails a run in which a spec ran in no shard
+      red=$(jq -r '[.jobs[] | select(.name | startswith("e2e (all chromium"))] as $c |
+        [ (if ($c | length) == 0 then "no Chromium job ran" else empty end),
+          ($c[] | select(.conclusion != "success") | .name + " " + (.conclusion // "none")),
+          (if any(.jobs[]; .name == "report" and .conclusion == "success") then empty else "report job not successful" end) ] | if length == 0 then "passed" else join(", ") end' <<<"$jobs" 2>/dev/null) || red=""
+    fi
+    break
+  done <<<"$list"
+  if [ -z "$night" ]; then refuse "no nightly Chromium run could be read: GitHub's list of e2e-nightly.yml runs on main, or a run's jobs, was missing or not understood"
+  elif [ -n "$running" ]; then refuse "nightly Chromium run $night has not finished: dispatch again when it has (nightly_looked does not clear a run with no result)"
+  elif [ "$red" = passed ]; then note "nightly Chromium run $night passed"
+  elif [ -z "$red" ]; then refuse "the jobs of nightly Chromium run $night could not be read: GitHub's answer was empty or not understood"
+  elif [ "${NIGHTLY_LOOKED:-}" = "$night" ]; then note "nightly Chromium run $night is not green ($red); named as looked at"
+  else refuse "nightly Chromium run $night is not green ($red): read it, then dispatch again with nightly_looked=$night"
+  fi
+fi
+
 # Migrations this release adds since the previous final (lib.sh destructive_precheck): a contract marker is break-glass.
 prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' "$FULL^" 2>/dev/null)
 if [ -z "$prev" ]; then refuse "no previous final tag before ${FULL:0:7}: cannot list its migrations"
