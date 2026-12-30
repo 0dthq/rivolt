@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Activity → Efficiency (new look): mi/kWh by temperature, speed and drive mode as three
 // distribution charts under the period's average; "Not enough data" when there is nothing to chart.
@@ -75,7 +76,7 @@ for (const theme of ["dark", "light"] as const) {
         return out;
       });
       expect(overlaps).toEqual([]);
-      await page.waitForTimeout(400);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `efficiency-${w}-${theme}.png`), fullPage: true });
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
       const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();

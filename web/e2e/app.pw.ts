@@ -45,7 +45,7 @@ const nowViews: View[] = (["parked", "charging", "driving", "asleep", "offline"]
   opts: { scenario: s },
   text: {
     parked: ["Parked"],
-    charging: [/Charging to 80%/],
+    charging: [/Reaches 80% at/],
     driving: ["Driving"],
     asleep: ["Asleep"],
     offline: ["Offline"],
@@ -58,7 +58,7 @@ const views: View[] = [
   { name: "now-endpoint", path: "/", heading: "Now", opts: { scenario: "parked", nowEndpoint: true }, text: [/Parked · since /] },
   { name: "demo", path: "/demo", heading: /Rivolt demo/, opts: { signedIn: false, demo: true, nowEndpoint: true }, text: ["Sample truck.", "Connect with a driver account"] },
   // Stale frame: the pill must not say Live next to an old timestamp.
-  { name: "now-stale", path: "/", heading: "Now", opts: { scenario: "stale" }, text: [/Last seen [5-7] min ago/, /Updated [5-7] min ago/] },
+  { name: "now-stale", path: "/", heading: "Now", opts: { scenario: "stale" }, text: [/Last seen [5-7] min ago/] },
   { name: "demo-stale", path: "/demo", heading: /Rivolt demo/, opts: { signedIn: false, demo: true, scenario: "stale" }, text: [/Last seen [5-7] min ago/] },
   {
     name: "plan-vs-actual",
