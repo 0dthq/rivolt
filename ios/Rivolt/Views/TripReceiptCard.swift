@@ -96,7 +96,16 @@ struct TripReceiptCanvas: View {
 
     /// The paths fitted into the box (equirectangular, so a mile north is as long as a mile east), each its own line so the cut-off stretches are
     /// never joined. Bare: no marker or label.
-    private static func drawRoute(_ ctx: GraphicsContext, _ paths: [[DriveRoute.Point]], x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) {
+    /// A way's colour: the map's on the dark basemap, the darker pair on the paper.
+    static func wayColor(_ tag: String, onDark: Bool) -> Color? {
+        switch tag {
+        case "out": return onDark ? Theme.tripOut : Color(red: 0x04 / 255.0, green: 0x78 / 255.0, blue: 0x57 / 255.0)
+        case "back": return onDark ? Theme.tripBack : Color(red: 0x25 / 255.0, green: 0x63 / 255.0, blue: 0xEB / 255.0)
+        default: return nil
+        }
+    }
+
+    private static func drawRoute(_ ctx: GraphicsContext, _ paths: [[DriveRoute.Point]], ways: [String], x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) {
         let all = paths.flatMap { $0 }
         guard let minLat = all.map(\.lat).min(), let maxLat = all.map(\.lat).max(),
               let minLon = all.map(\.lon).min(), let maxLon = all.map(\.lon).max() else { return }
@@ -106,13 +115,12 @@ struct TripReceiptCanvas: View {
         let k = min(w / spanX, h / spanY)
         let ox = x + (w - spanX * k) / 2
         let oy = y + (h - spanY * k) / 2
-        for p in paths {
-            var line = Path()
-            for (i, pt) in p.enumerated() {
-                let q = CGPoint(x: ox + (pt.lon - minLon) * kx * k, y: oy + (maxLat - pt.lat) * k)
-                if i == 0 { line.move(to: q) } else { line.addLine(to: q) }
-            }
-            ctx.stroke(line, with: .color(ink), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+        for (n, p) in paths.enumerated() {
+            var points = p.map { CGPoint(x: ox + ($0.lon - minLon) * kx * k, y: oy + (maxLat - $0.lat) * k) }
+            let way = n < ways.count ? wayColor(ways[n], onDark: false) : nil
+            if way != nil { points = WayLanes.lane(points, offset: 6) }
+            ctx.stroke(WayLanes.path(points), with: .color(way ?? ink), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+            if let way { ctx.fill(WayLanes.arrows(points), with: .color(way)) }
         }
     }
 
@@ -135,14 +143,26 @@ struct TripReceiptCanvas: View {
         y += CGFloat(title.count - 1) * (size + 8) + 50
         text(ctx, clip(ctx, m.sub, 28, .regular, .mono, max: inner), 28, .regular, .mono, muted, x: l, y: y)
         y += 40
-        let paths = (m.map ?? []).map { DriveRoute.decode($0, precision: 6) }.filter { $0.count >= 2 }
+        // A segment too short to draw goes together with its way.
+        let decoded = (m.map ?? []).map { DriveRoute.decode($0, precision: 6) }
+        let paths = decoded.filter { $0.count >= 2 }
+        let tags = m.ways.map { w in zip(decoded, w.tags).filter { $0.0.count >= 2 }.map(\.1) } ?? []
         if !paths.isEmpty {
             if let basemap {
-                MoneyShareCardCanvas.drawBasemap(ctx, basemap, x: l, y: y, w: mapSize.width, h: mapSize.height)
+                MoneyShareCardCanvas.drawBasemap(ctx, basemap, ways: tags, x: l, y: y, w: mapSize.width, h: mapSize.height)
             } else {
-                drawRoute(ctx, paths, x: l, y: y + 10, w: mapSize.width, h: mapSize.height - 20)
+                drawRoute(ctx, paths, ways: tags, x: l, y: y + 10, w: mapSize.width, h: mapSize.height - 20)
             }
             y += mapSize.height + 40
+            if let ways = m.ways {
+                var x = l
+                for (tag, name) in [("out", ways.out), ("back", ways.back)] {
+                    ctx.fill(Path(CGRect(x: x, y: y - 14, width: 44, height: 9)), with: .color(wayColor(tag, onDark: false) ?? ink))
+                    text(ctx, name, 28, .regular, .mono, ink, x: x + 58, y: y)
+                    x += 58 + measure(ctx, name, 28, .regular, .mono) + 46
+                }
+                y += 40
+            }
         } else {
             y += 20
         }

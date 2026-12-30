@@ -120,4 +120,24 @@ final class TripCardTests: XCTestCase {
     }
 
     func testTheFileNameSaysNoPlaceDateOrName() { XCTAssertEqual(TripCardLogic.fileName, "rivolt-trip.png") }
+
+    func testAThereAndBackNamesItsTwoLines() throws {
+        let t = try trip()
+        var e = try extras()
+        e.ways = ["out", "back"]
+        var parts = ShareParts.priv
+        parts.map = true
+        let m = TripCardLogic.model(t, vehicle: "R1T", metric: false, parts: parts, extras: e, cost: WholeTripLogic.cost(t, charges: nil), calendar: utc)
+        XCTAssertEqual(m.ways, .init(tags: ["out", "back"], out: "There · Jun 12", back: "Back · Jun 15"))
+        XCTAssertNil(try model(t, parts).ways, "a server that names no ways draws one line")
+        // Each lane sits to the right of its travel, so the two ways over one road part; arrows only on a line long enough.
+        let road = [CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 0), CGPoint(x: 200, y: 0)]
+        let there = WayLanes.lane(road, offset: 6), back = WayLanes.lane(road.reversed(), offset: 6)
+        XCTAssertEqual(there.map(\.y), [6, 6, 6])
+        XCTAssertEqual(back.map(\.y), [-6, -6, -6])
+        XCTAssertFalse(WayLanes.arrows(there).isEmpty)
+        XCTAssertTrue(WayLanes.arrows([.zero, CGPoint(x: 40, y: 0)]).isEmpty)
+        // Out and straight back: every point stays finite and a lane's width from the road.
+        for q in WayLanes.lane([.zero, CGPoint(x: 100, y: 0), .zero], offset: 6) { XCTAssertEqual(abs(q.y), 6, accuracy: 0.001) }
+    }
 }

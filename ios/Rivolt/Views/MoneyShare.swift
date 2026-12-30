@@ -143,21 +143,20 @@ struct MoneyShareCardCanvas: View {
     }
 
     /// The map picture filling the box, with the route it was framed to over it and the credit in the corner. The trip receipt draws its map with it too.
-    static func drawBasemap(_ ctx: GraphicsContext, _ basemap: ShareBasemap.Picture, x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) {
+    static func drawBasemap(_ ctx: GraphicsContext, _ basemap: ShareBasemap.Picture, ways: [String] = [], x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) {
         let dy = (h - basemap.size.height) / 2
         let box = CGRect(x: x, y: y, width: w, height: h)
         var c = ctx
         c.clip(to: Path(roundedRect: box, cornerRadius: 12))
         c.draw(Image(uiImage: basemap.image), in: CGRect(x: x, y: y + dy, width: basemap.size.width, height: basemap.size.height))
         for casing in [true, false] {
-            for p in basemap.lines {
-                var line = Path()
-                for (i, pt) in p.enumerated() {
-                    let q = CGPoint(x: x + pt.x, y: y + dy + pt.y)
-                    if i == 0 { line.move(to: q) } else { line.addLine(to: q) }
-                }
-                c.stroke(line, with: .color(casing ? Theme.shareCardBackground : Theme.shareCardValue),
+            for (n, p) in basemap.lines.enumerated() {
+                var points = p.map { CGPoint(x: x + $0.x, y: y + dy + $0.y) }
+                let way = n < ways.count ? TripReceiptCanvas.wayColor(ways[n], onDark: true) : nil
+                if way != nil { points = WayLanes.lane(points, offset: 6) }
+                c.stroke(WayLanes.path(points), with: .color(casing ? Theme.shareCardBackground : way ?? Theme.shareCardValue),
                          style: StrokeStyle(lineWidth: casing ? 13 : 7, lineCap: .round, lineJoin: .round))
+                if !casing, let way { c.fill(WayLanes.arrows(points), with: .color(way)) }
             }
         }
         text(c, "© OpenStreetMap", size: 22, weight: .regular, color: Theme.shareCardMuted, x: x + w - 14, baseline: y + h - 12, trailing: true)

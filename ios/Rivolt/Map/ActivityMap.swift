@@ -149,6 +149,8 @@ struct ActivityMapView: View {
     /// Bumped to fit everything again.
     var recenter = 0
     var label = "Map of the drives and charges in this period"
+    /// A road trip's own names for its ways, in the legend.
+    var wayNames: [TripWay: String] = [:]
     var onPick: (ActivityMapPick) -> Void = { _ in }
 
     @Environment(AppState.self) private var state
@@ -168,7 +170,7 @@ struct ActivityMapView: View {
                     // The legend above the credit, each at most two lines.
                     .overlay(alignment: .bottom) {
                         VStack(alignment: .leading, spacing: Theme.unit) {
-                            ActivityMapLegend(drives: showsDrives, ways: Set(drives.compactMap(\.way)), charges: showsCharges ? Set(charges.map(\.bucket)) : [])
+                            ActivityMapLegend(drives: showsDrives, ways: Set(drives.compactMap(\.way)), names: wayNames, charges: showsCharges ? Set(charges.map(\.bucket)) : [])
                             HStack {
                                 Spacer(minLength: 0)
                                 MapAttribution()
@@ -214,13 +216,15 @@ struct ActivityMapLegend: View {
     let drives: Bool
     /// A road trip's lines, by the way they went, in place of the one line for drives.
     var ways: Set<TripWay> = []
+    /// Said for a way only on a there and back, where the two have their own lines.
+    var names: [TripWay: String] = [:]
     let charges: Set<MapCharge.Bucket>
 
     var body: some View {
         if drives || !charges.isEmpty {
             ThemeFlow(spacing: 2 * Theme.unit, rowSpacing: Theme.unit) {
                 if drives && ways.isEmpty { line(Theme.mapDrive, "Drives") }
-                if drives { ForEach(TripWay.allCases.filter { ways.contains($0) }, id: \.self) { line($0.color, $0.label) } }
+                if drives { ForEach(TripWay.allCases.filter { ways.contains($0) }, id: \.self) { line($0.color, (ways.isSuperset(of: [.out, .back]) ? names[$0] : nil) ?? $0.label) } }
                 ForEach(MapCharge.Bucket.allCases.filter { charges.contains($0) }, id: \.rawValue) { b in
                     HStack(spacing: Theme.unit) {
                         ChargeBucketMark(bucket: b)
@@ -352,7 +356,7 @@ struct ActivityMapRepresentable: UIViewRepresentable {
             ]
         }
 
-        static var driveLayers: [String] { [layerID("drives"), layerID("end-start"), layerID("end-end")] }
+        static var driveLayers: [String] { [layerID("drives"), layerID("arrows-out"), layerID("arrows-back"), layerID("end-start"), layerID("end-end")] }
         static var chargeLayers: [String] { MapCharge.Bucket.allCases.map { layerID("charge-\($0.rawValue)") } }
 
         override func styleLoaded(_ map: MLNMapView, _ style: MLNStyle) {
@@ -372,7 +376,26 @@ struct ActivityMapRepresentable: UIViewRepresentable {
             line.lineOpacity = NSExpression(forConstantValue: ThemeTokens.mapRouteOpacity)
             line.lineCap = NSExpression(forConstantValue: "round")
             line.lineJoin = NSExpression(forConstantValue: "round")
+            // There and back over one road: each way keeps to the right of its travel, so they show as two lines.
+            let lane = NSExpression(forMLNMatchingKey: NSExpression(forKeyPath: "way"),
+                                    in: [NSExpression(forConstantValue: "out"): NSExpression(forConstantValue: Self.laneOffset),
+                                         NSExpression(forConstantValue: "back"): NSExpression(forConstantValue: Self.laneOffset)],
+                                    default: NSExpression(forConstantValue: 0))
+            let twoWays = Self.twoWays(drives)
+            line.lineOffset = twoWays ? lane : NSExpression(forConstantValue: 0)
             style.addLayer(line)
+            for way in [TripWay.out, .back] {
+                let name = "\(Self.layerID("arrow"))-\(way.rawValue)"
+                style.setImage(Self.arrow(UIColor(way.color)), forName: name)
+                let a = MLNSymbolStyleLayer(identifier: Self.layerID("arrows-\(way.rawValue)"), source: sources["drives"]!)
+                a.predicate = NSPredicate(format: "way == %@", twoWays ? way.rawValue : "none")
+                a.symbolPlacement = NSExpression(forConstantValue: "line")
+                a.symbolSpacing = NSExpression(forConstantValue: 90)
+                a.iconImageName = NSExpression(forConstantValue: name)
+                a.iconOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: Self.laneOffset)))
+                a.iconAllowsOverlap = NSExpression(forConstantValue: true)
+                style.addLayer(a)
+            }
             func circle(_ id: String, _ source: String, _ predicate: NSPredicate) -> MLNCircleStyleLayer {
                 let c = MLNCircleStyleLayer(identifier: Self.layerID(id), source: sources[source]!)
                 c.predicate = predicate
@@ -408,11 +431,14 @@ struct ActivityMapRepresentable: UIViewRepresentable {
 
         func update(drives: [ActivityMapModel.Drive], charges: [MapCharge], filter: ActivityFilter, on map: MLNMapView) {
             let dataChanged = drives != self.drives || charges != self.charges
+            let hadLanes = Self.twoWays(self.drives)
             guard dataChanged || filter != self.filter else { return }
             self.drives = drives
             self.charges = charges
             self.filter = filter
             if dataChanged { for (name, shape) in shapes() { sources[name]?.shape = shape } }
+            // The lanes and arrows are set when the style loads: a change between one way and two loads them again.
+            if Self.twoWays(drives) != hadLanes, let style = map.style { styleLoaded(map, style); return }
             if let style = map.style { applyFilter(style) }
             fit(map)
         }
@@ -475,6 +501,27 @@ struct ActivityMapRepresentable: UIViewRepresentable {
             if a["bucket"] != nil { return .charge(id: id) }
             guard let at = (a["at"] as? NSNumber)?.doubleValue else { return nil }
             return .drive(id: id, startedAt: Date(timeIntervalSince1970: at))
+        }
+
+        static let laneOffset: CGFloat = ThemeTokens.mapRouteWidth
+        static func twoWays(_ drives: [ActivityMapModel.Drive]) -> Bool { Set(drives.compactMap(\.way)).isSuperset(of: [.out, .back]) }
+
+        /// A small arrow head pointing along the line.
+        static func arrow(_ color: UIColor) -> UIImage {
+            let side = 4 * ThemeTokens.mapRouteWidth
+            return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
+                let p = UIBezierPath()
+                p.move(to: CGPoint(x: side - 1, y: side / 2))
+                p.addLine(to: CGPoint(x: 1, y: 1))
+                p.addLine(to: CGPoint(x: side / 3, y: side / 2))
+                p.addLine(to: CGPoint(x: 1, y: side - 1))
+                p.close()
+                UIColor(Theme.chargePinInk).setStroke()
+                p.lineWidth = 2
+                p.stroke()
+                color.setFill()
+                p.fill()
+            }
         }
 
         /// The fast charge's badge: a filled circle in the fast colour, a dark ring and a bolt.

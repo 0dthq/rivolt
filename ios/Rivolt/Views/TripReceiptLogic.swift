@@ -17,11 +17,19 @@ struct TripReceiptModel: Equatable {
         var note: String?
     }
 
+    /// A there and back on the map: each segment's way ("out", "back" or ""), and the legend's two names.
+    struct Ways: Equatable {
+        let tags: [String]
+        let out: String
+        let back: String
+    }
+
     var head: (String, String)
     var title: String
     var sub: String
     /// The route on a map, as the server cut it (polyline6); nil when it is not on the card.
     var map: [String]?
+    var ways: Ways?
     var lines: [Line]
     var totals: [Total]
     var cost: Total?
@@ -31,7 +39,7 @@ struct TripReceiptModel: Equatable {
     var footer: [String]
 
     static func == (a: Self, b: Self) -> Bool {
-        a.head == b.head && a.title == b.title && a.sub == b.sub && a.map == b.map && a.lines == b.lines && a.totals == b.totals
+        a.head == b.head && a.title == b.title && a.sub == b.sub && a.map == b.map && a.ways == b.ways && a.lines == b.lines && a.totals == b.totals
             && a.cost == b.cost && a.big == b.big && a.bigNote == b.bigNote && a.footer == b.footer
     }
 
@@ -39,6 +47,7 @@ struct TripReceiptModel: Equatable {
     var text: String {
         var words: [String] = [head.0, head.1, title, sub]
         if map != nil { words.append("Route map") }
+        if let ways { words += [ways.out, ways.back] }
         for l in lines { words += [l.title, l.right, l.sub, l.subRight] }
         for t in totals { words += [t.label, t.value] }
         if let cost { words.append([cost.label, cost.value, cost.note].compactMap { $0 }.joined(separator: " ")) }

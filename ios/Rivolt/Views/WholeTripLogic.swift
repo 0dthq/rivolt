@@ -21,6 +21,26 @@ enum WholeTripLogic {
     static func dates(_ t: RoadTrip, calendar: Calendar) -> String { dates(t.startedAt, t.endedAt, calendar: calendar) }
 
     /// A calendar day from the server (YYYY-MM-DD) as "Sat, Oct 3", never shifted by the phone's zone.
+    /// The days a way was driven, as the legend says them: "Oct 3", "Oct 3-5" or "Oct 30-Nov 2" (the web's wayDays).
+    static func wayDays(_ t: WholeTrip, _ way: String) -> String {
+        let read = DateFormatter(), say = DateFormatter()
+        for f in [read, say] {
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = TimeZone(identifier: "UTC")
+        }
+        read.dateFormat = "yyyy-MM-dd"
+        say.dateFormat = "MMM d"
+        let days = t.days.filter { d in d.driveIds.contains { t.directions[$0] == way } }.compactMap { read.date(from: $0.date).map(say.string) }
+        guard let a = days.first, let b = days.last, a != b else { return days.first ?? "" }
+        let month = b.split(separator: " ")[0]
+        return "\(a)-\(a.hasPrefix(month + " ") ? String(b.split(separator: " ")[1]) : b)"
+    }
+
+    /// A way's name in a legend of a there and back, with its days when they are known.
+    static func wayLabel(_ t: WholeTrip, _ way: String) -> String {
+        [way == "out" ? "There" : "Back", wayDays(t, way)].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     static func dayLabel(_ date: String) -> String {
         guard let d = JSON.parseDate(date + "T12:00:00Z") else { return date }
         return d.formatted(Date.FormatStyle(timeZone: .gmt).weekday(.abbreviated).month(.abbreviated).day())
