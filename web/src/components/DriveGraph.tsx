@@ -254,12 +254,13 @@ function LegendRow({ items, note }: { items: Parameters<typeof Legend>[0]["items
 }
 
 // The frame's room while the drive itself is still being read.
-export function DriveGraphPlaceholder({ unit, note }: { unit: "mi" | "km"; note: string | null }) {
+// `text`: the room is kept with no graph to put in it, and says why.
+export function DriveGraphPlaceholder({ unit, note, text }: { unit: "mi" | "km"; note: string | null; text?: string }) {
   const ink = useSoftInk();
   return (
-    <div data-testid="now-drive-pending" className="flex min-w-0 flex-col">
+    <div data-testid={text ? "now-drive-failed" : "now-drive-pending"} className="flex min-w-0 flex-col">
       <GraphHead title="This drive" change={null} right={<span className="block text-sm">&nbsp;</span>} />
-      <div className="h-[156px] min-[900px]:h-[200px]" />
+      <div className="flex h-[156px] items-center justify-center text-sm text-neutral-400 min-[900px]:h-[200px]">{text}</div>
       <LegendRow note={note} items={[{ swatch: "line", color: ink.line, label: `Speed (${unit === "km" ? "km/h" : "mph"})` }]} />
     </div>
   );

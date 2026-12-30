@@ -14,14 +14,15 @@ export const SETTLE_MAX_MS = 4_000;
 const settledBefore = new WeakSet<QueryClient>();
 const stateInMemory = (client: QueryClient) => client.getQueriesData({ queryKey: ["rivian", "state"] }).some(([, data]) => data !== undefined);
 
-// True once `waiting` has been seen with the page already shown. What was on its way then keeps its room whatever it answers, so nothing
-// under it moves. `key` starts it again (another truck).
-export function useShownWaiting(waiting: boolean, key: string): boolean {
-  const [shown, setShown] = useState<string | null>(null);
+// True once a graph's room has been on screen with the page shown, and for as long as `key` stays (null: this card has no such room).
+// The room is then kept whatever the reads answer afterwards, so nothing under it moves.
+export function useKeptRoom(room: boolean, key: string | null): boolean {
+  const [kept, setKept] = useState<string | null>(null);
   useEffect(() => {
-    if (waiting && !document.documentElement.hasAttribute("data-settling")) setShown(key);
+    if (key !== null && room && !document.documentElement.hasAttribute("data-settling")) setKept(key);
+    else if (kept !== null && kept !== key) setKept(null);
   });
-  return shown === key;
+  return key !== null && kept === key;
 }
 
 // True once every read on the way has answered, or after `maxMs`, and from then on: what sits under content that is still growing is
