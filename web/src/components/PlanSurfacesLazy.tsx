@@ -2,13 +2,13 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { backend } from "../lib/api";
 import { planState, type PlanState } from "../lib/plan";
-import { hasPlanNotice, loadPlanSurfaces, surfaces } from "../lib/planSurfaces";
+import { loadPlanSurfaces, needsNotice, surfaces } from "../lib/planSurfaces";
 import { Spinner } from "./ui";
 
 // Asks for the state's chunks if whoami did not already bring them; "failed" when they would not come.
-function useSurfaces(state: PlanState, have: boolean): "ready" | "loading" | "failed" {
+function useSurfaces(state: PlanState, needed: boolean, have: boolean): "ready" | "loading" | "failed" {
   const [settled, setSettled] = useState("");
-  const want = hasPlanNotice(state) && !have ? state.kind : "";
+  const want = needed && !have ? state.kind : "";
   useEffect(() => {
     if (!want) return;
     let live = true;
@@ -23,15 +23,16 @@ function useSurfaces(state: PlanState, have: boolean): "ready" | "loading" | "fa
 export function PlanNotice() {
   const me = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 });
   const state = planState(me.data);
-  useSurfaces(state, !!surfaces.Notice);
+  const needed = needsNotice(me.data);
+  useSurfaces(state, needed, !!surfaces.Notice);
   const Notice = surfaces.Notice;
   // A banner that cannot be loaded is left out; the pages under it work without it.
-  return hasPlanNotice(state) && Notice ? <Notice /> : null;
+  return needed && Notice ? <Notice /> : null;
 }
 
 // In place of a paused account's pages, so while its chunk is missing this says so and never shows the page instead.
 export function PausedView({ state }: { state: Extract<PlanState, { kind: "paused" }> }) {
-  const load = useSurfaces(state, !!surfaces.Paused);
+  const load = useSurfaces(state, true, !!surfaces.Paused);
   const Paused = surfaces.Paused;
   if (Paused) return <Paused state={state} />;
   if (load !== "failed") return <Spinner />;

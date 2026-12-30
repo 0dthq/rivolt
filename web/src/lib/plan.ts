@@ -93,6 +93,17 @@ export function planState(me: PlanFields | null | undefined): PlanState {
   return { kind: "free", months };
 }
 
+// The trial banner shows in the trial's last week only.
+export const TRIAL_BANNER_DAYS = 7;
+
+// Calendar days (UTC dates, as shown) from now to the trial's last day: 0 on the day it ends. The countdown is by date so the banner agrees with the date shown.
+export function trialDays(state: Extract<PlanState, { kind: "trial" }>, now: Date): number | null {
+  if (!state.endsDay) return daysLeft(state.endsOn, now);
+  const end = Date.parse(`${state.endsDay}T00:00:00Z`);
+  const today = Date.parse(`${now.toISOString().slice(0, 10)}T00:00:00Z`);
+  return Number.isFinite(end) ? Math.max(0, Math.round((end - today) / 86_400_000)) : null;
+}
+
 // "March 4, 2027" in the reader's language; "" when the value is not a date. A bare calendar date ("2027-03-04", the server's UTC date) is shown as
 // that date in any zone; an instant is shown in the reader's zone.
 export function planDate(iso: string | null | undefined): string {

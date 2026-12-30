@@ -3,9 +3,14 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { PausedView, PlanNotice } from "./PlanSurfacesLazy";
-import { surfaces, withPlanSurfaces } from "../lib/planSurfaces";
+import { LAPSE_DISMISSED, surfaceDue, surfaces, withPlanSurfaces } from "../lib/planSurfaces";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+  // Each test starts with nothing loaded, so none passes on a banner an earlier one brought.
+  surfaces.Notice = surfaces.Paused = undefined;
+});
 vi.mock("../lib/config", async (orig) => ({ ...(await orig<typeof import("../lib/config")>()), useDesignPreview: () => false }));
 
 function show(plan: Record<string, unknown>) {
@@ -36,8 +41,13 @@ describe("the lazy plan banner", () => {
     ["billing off", { billing_enabled: false, plan: "free" }],
     ["paid", { plan: "pro", plan_source: "stripe" }],
     ["free", { plan: "free" }],
-  ])("asks for nothing: %s", (_name, plan) => {
+    ["a trial with 20 days left", { plan: "pro", plan_phase: "trial", plan_trial_ends: new Date(Date.now() + 20 * 86_400_000).toISOString() }],
+    ["a trial with no truck yet", { plan: "pro", plan_phase: "trial" }],
+    ["an Apple payment grace", { plan: "pro", plan_source: "apple", plan_grace_ends: "2027-01-05T00:00:00Z" }],
+  ])("asks for nothing: %s", async (_name, plan) => {
     const { container } = show(plan);
+    await new Promise((done) => setTimeout(done, 50));
+    expect(surfaces.Notice).toBeUndefined();
     expect(container.innerHTML).toBe("");
     expect(screen.queryByRole("note")).toBeNull();
   });
@@ -48,6 +58,15 @@ describe("the chunks arrive with whoami", () => {
     await withPlanSurfaces({ billing_enabled: true, plan: "free", plan_ended_at: "2025-01-05T00:00:00Z" } as never);
     const { container } = show({ plan: "free", plan_ended_at: "2025-01-05T00:00:00Z" });
     expect(container.querySelector("[data-plan-notice]")).not.toBeNull();
+  });
+
+  it("says a banner is due only when one would be drawn", () => {
+    const lapsed = { billing_enabled: true, plan: "free" as const, plan_ended_at: "2025-01-05T00:00:00Z" };
+    const trial = (days: number) => ({ billing_enabled: true, plan: "pro" as const, plan_phase: "trial" as const, plan_trial_ends: new Date(Date.now() + days * 86_400_000).toISOString() });
+    expect([surfaceDue(trial(7)), surfaceDue(trial(8)), surfaceDue(lapsed)]).toEqual([true, false, true]);
+    expect(surfaceDue({ ...lapsed, pro_prompts_hidden: ["lapse_banner"] })).toBe(false);
+    window.localStorage.setItem(LAPSE_DISMISSED, lapsed.plan_ended_at);
+    expect(surfaceDue(lapsed)).toBe(false);
   });
 
   it("never shows nothing or the page in place of a paused view that did not load", async () => {

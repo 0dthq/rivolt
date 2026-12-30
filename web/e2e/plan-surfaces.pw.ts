@@ -97,3 +97,26 @@ test("a banner that cannot be loaded leaves the page working", async ({ page }) 
   await expect(page.locator("[data-app-main] h1, [data-app-main] h2").first()).toBeVisible();
   await expect(page.getByText("Something went wrong")).toHaveCount(0);
 });
+
+// An account with no banner to show is not held back for one: its page is drawn while whoami has not answered yet.
+for (const [name, me, dismissed] of [
+  ["a trial with 20 days left", { ...ME, plan: "pro", plan_phase: "trial", plan_trial_ends: new Date(Date.now() + 20 * 86_400_000).toISOString() }, ""],
+  ["a lapsed account that dismissed its banner", LAPSED, LAPSED.plan_ended_at],
+] as const) {
+  test(`${name} waits for nothing`, async ({ page }) => {
+    if (dismissed) await page.addInitScript((id) => localStorage.setItem("rivolt.planNotice.dismissed", id), dismissed);
+    await stubApi(page);
+    const gate: { held?: Promise<void> } = {};
+    await page.route("**/api/auth/me", async (r) => {
+      await gate.held;
+      await r.fulfill({ json: me });
+    });
+    await page.goto("/money");
+    await quiet(page);
+    let release = () => {};
+    gate.held = new Promise<void>((done) => (release = done));
+    await page.reload();
+    await expect(page.locator("[data-app-main] h1, [data-app-main] h2").first()).toBeVisible();
+    release();
+  });
+}
