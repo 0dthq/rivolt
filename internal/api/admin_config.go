@@ -222,6 +222,10 @@ func handleAdminConfigHistory(store configFlagStore) http.HandlerFunc {
 		}
 		before, malformed := e.Effective(raw)
 		item := newConfigItem(e, rows[e.Name])
+		if e.Hidden && !item.Malformed {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "that setting is not edited on the settings page"})
+			return
+		}
 		// changed_since: the setting reads differently now than right after that change, so reverting it
 		// also undoes what was changed later.
 		after, _ := e.Effective(h.After)

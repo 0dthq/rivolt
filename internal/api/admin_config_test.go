@@ -415,3 +415,12 @@ func TestConfigAuditSpec_FormerPagesKeepTheirAuditNames(t *testing.T) {
 		t.Fatalf("rivian_receipts audited as %s %s", spec.action, spec.targetID)
 	}
 }
+
+// A change to a setting that has left the page says so, instead of a Revert that opens nothing.
+func TestAdminConfigHistory_HiddenSettingSaysWhy(t *testing.T) {
+	st := newFakeConfigStore()
+	st.history = map[int64]flags.HistoryRow{5: {AuditID: 5, Name: flags.WakeSafetyName, After: json.RawMessage(`{}`)}}
+	if w := getConfigHistory(t, st, "5"); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "not edited on the settings page") {
+		t.Fatalf("history: %d %s", w.Code, w.Body)
+	}
+}

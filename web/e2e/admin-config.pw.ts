@@ -173,6 +173,8 @@ test("an unreadable value can be replaced; trucks are picked by owner and model"
 
 test("every truck, except the ones picked: new trucks are covered, and a truck that is gone can be taken out", async ({ page }) => {
   const puts = await open(page, { extra: [{ name: "sleep_safe_vehicles", label: "Let parked trucks sleep", group: "Vehicles", description: "Parks subscriptions.", affects: "vehicles", risk: "normal", editable: true, shape: "vehicle_set", value: { all: true, except: ["01-000000099"] }, effective: { all: true, except: ["01-000000099"] }, updated_at: V }] });
+  // The state line reads the same before and after this save: a slow one shows the test waits for the save itself.
+  await page.route("**/api/admin/config/flags/*", async (x) => { await new Promise((ok) => setTimeout(ok, 800)); await x.fallback(); });
   const r = row(page, "sleep_safe_vehicles");
   await r.getByRole("button", { name: "Change Let parked trucks sleep" }).click();
   await expect(r.getByRole("radio", { name: "Every truck, except…" })).toBeChecked();
@@ -186,6 +188,8 @@ test("every truck, except the ones picked: new trucks are covered, and a truck t
   expect(res.violations.map((v) => v.id)).toEqual([]);
   await r.getByRole("button", { name: "Save change" }).click();
   await expect(r.locator("[data-setting-state]")).toHaveText("Every truck, except 1 truck");
+  // The state line reads the same before and after the save, so wait for the request itself.
+  await expect.poll(() => puts.length).toBe(1);
   expect(puts[0].body.value).toEqual({ all: true, except: ["01-000000001"] });
 });
 
@@ -501,6 +505,16 @@ test("with every setting readable and calls flowing, the line is OK", async ({ p
   const line = page.locator("[data-admin-settings] [data-status-line]");
   await expect(line).toHaveAttribute("data-status-line", "ok");
   await expect(line.getByRole("heading")).toHaveText(`All ${items.length} settings read cleanly`);
+});
+
+test("a truck two accounts share is one row naming both", async ({ page }) => {
+  await open(page);
+  await page.route("**/api/admin/vehicles?*", (r) => r.fulfill({ json: { vehicles: [...TRUCKS, { ...TRUCKS[0], id: "v-shared", user_id: U2 }] } }));
+  const r = row(page, "sleep_safe_vehicles");
+  await r.getByRole("button", { name: "Change Let parked trucks sleep" }).click();
+  await expect(r.getByRole("checkbox")).toHaveCount(2);
+  await r.getByRole("checkbox", { name: "Ann, Owner · R1S 2023" }).check();
+  await expect(r.getByText("1 selected")).toBeVisible();
 });
 
 test("the truck picker and the Vehicles page keep their own lists: moving between them by the menu breaks neither", async ({ page }) => {
