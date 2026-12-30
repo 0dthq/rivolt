@@ -252,6 +252,30 @@ for (const [kind, width, height, sleeps] of [["low", 393, 852, 2], ["low", 1280,
     }
   });
 
+// Ten wake-ups take a tile's figure onto a second line. That line comes out of the plot's room, and the plot must not be shortened so far that
+// the percent lands on a sleep's length.
+test("with a tile on two lines, the current percent still does not sit on a sleep's length (393) @webkit", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await stubApi(page, { scenario: "asleep", nowEndpoint: true, designPreview: KEYS, parkedCase: "low" });
+  const series = parkedSeriesFixture("low");
+  await page.route(/\/parked-series/, (route) => route.fulfill({ json: { ...series, figures: { ...series.figures, wake_ups: 10 } } }));
+  await page.goto("/");
+  const g = page.getByTestId("now-parked-graph");
+  await expect(g).toBeVisible();
+  await expect(page.getByTestId("now-parked-tile-wakes")).toContainText("10 wake-ups");
+  await quiet(page);
+  const box = (e: Element) => {
+    const { x, y, width, height } = (e as SVGGraphicsElement).getBBox();
+    return { x, y, width, height };
+  };
+  const value = g.locator("text", { hasText: /^\d+\.\d%$/ }).last();
+  const v = await value.evaluate(box);
+  for (const label of await g.locator("text", { hasText: "☾" }).all()) {
+    const l = await label.evaluate(box);
+    expect(v.x + v.width <= l.x || l.x + l.width <= v.x || v.y + v.height <= l.y || l.y + l.height <= v.y, `${await value.textContent()} is on ${await label.textContent()}`).toBe(true);
+  }
+});
+
 test("a truck that never slept has no sleep spans, no wake-up dots and a faster rate @webkit", async ({ page }) => {
   await open(page, "never_slept");
   const g = page.getByTestId("now-parked-graph");
