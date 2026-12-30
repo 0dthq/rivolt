@@ -307,7 +307,7 @@ jobs:
   # One issue, never a pile (.github/scripts/e2e-red-issue.sh, shared with the
   # WebKit run on main pushes in build.yml).
   report:
-    needs: [e2e, e2e-boundaries]
+    needs: [timings, e2e, e2e-boundaries]
     if: always() && needs.e2e.result != 'cancelled' && needs.e2e-boundaries.result != 'cancelled'
     runs-on: ubuntu-latest
     permissions:
@@ -317,7 +317,8 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
-      DAILY: ${{ needs.e2e.result }}
+      # A failed `timings` skips the shards; that must not read as "didn't run".
+      DAILY: ${{ needs.timings.result == 'failure' && 'failure' || needs.e2e.result }}
       BOUNDARIES: ${{ needs.e2e-boundaries.result }}
       RUN_ID: ${{ github.run_id }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -353,7 +354,7 @@ jobs:
 
       - name: Open, update or clear the issue
         env:
-          DAILY: ${{ steps.covered.outcome == 'failure' && 'failure' || needs.e2e.result }}
+          DAILY: ${{ steps.covered.outcome == 'failure' && 'failure' || env.DAILY }}
           ARTIFACTS: e2e-nightly-*, e2e-boundary-*
         run: |
           # Red if either half failed; a half that didn't run this time is skipped.
