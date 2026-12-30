@@ -92,7 +92,7 @@ func (p *parser) chargeRow(row []string) error {
 	if c.EndedAt, err = p.when(row, FEnd); err != nil {
 		return p.timeErr(err)
 	}
-	if p.val(row, FChargingStart) != "" && p.val(row, FChargingEnd) != "" {
+	if p.val(row, FChargingSecs) != "" && p.val(row, FChargingStart) != "" && p.val(row, FChargingEnd) != "" {
 		if c.StartedAt, err = p.when(row, FChargingStart); err != nil {
 			return p.timeErr(err)
 		}

@@ -29,7 +29,9 @@ var (
 		Fields: []Field{
 			{Name: FStart, Dim: DimTime, Required: true, Aliases: []string{"start_time"}},
 			{Name: FEnd, Dim: DimTime, Required: true, Aliases: []string{"end_time"}},
-			// start_time and end_time span the whole plug-in; these two, when a row has them, are when it charged.
+			// start_time and end_time span the whole plug-in; these two are when it charged. Rivnly leaves the duration empty when that
+			// window is unknown or implausible, and then the plug-in span is the one to use.
+			{Name: FChargingSecs, Dim: DimText, Aliases: []string{"charging_duration_seconds"}},
 			{Name: FChargingStart, Dim: DimTime, Aliases: []string{"charging_started_at"}},
 			{Name: FChargingEnd, Dim: DimTime, Aliases: []string{"charging_ended_at"}},
 			{Name: FStartSoC, Dim: DimSoC, Aliases: []string{"start_battery"}},
