@@ -60,8 +60,9 @@ for (const width of [393, 1280]) {
         await page.screenshot({ path: path.join(SHOTS, `plan-without-truck-${c.reason}-${width}.png`) });
         await box.getByRole("link", { name: c.connect }).click();
         await expect(page).toHaveURL(/\/settings\?tab=account#rivian/);
-        await page.goBack();
-        await expect(page.locator("[data-plan-form]")).toBeVisible();
+        // A fresh load, which fills the form from the kept draft again. Not goBack: the planner stays filled only if Back comes before Settings has
+        // loaded, and once it has, the form is empty and Plan trip is off.
+        await page.goto("/trips/plan");
         await page.getByRole("button", { name: "Plan trip" }).click();
         await box.getByRole("link", { name: "try a sample trip" }).click();
         await expect(page).toHaveURL(/\/demo\/trips\/plan$/);
