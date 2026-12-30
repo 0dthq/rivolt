@@ -114,4 +114,12 @@ extension SettingsTests {
         // Paused comes before anything the sign-in says.
         XCTAssertEqual(AccountMark.rivianLine(RivianStatus(enabled: true, authenticated: true, needsReauth: true, paused: true))?.text, "Rivian connection paused by Rivolt")
     }
+
+    @MainActor
+    func testACancelledTruckReadLeavesTheRefusalUnknown() async {
+        let read = Task { await SettingsLogic.refused(after: nil) { try await Task.sleep(for: .seconds(60)); return nil } }
+        read.cancel()
+        let after = await read.value
+        XCTAssertNil(after, "not read yet, so the line must not say connected")
+    }
 }

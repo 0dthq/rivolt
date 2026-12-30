@@ -110,6 +110,14 @@ enum SettingsLogic {
     /// The truck the first card asks about: the one Settings was opened for, else the one picked on Now (opened from a drive, which passes none).
     static func truck(opened: String?, picked: String) -> String? { opened ?? (picked.isEmpty ? nil : picked) }
 
+    /// Whether Rivian refuses the truck, after a read of it. A cancelled read (a row was opened over the list) is no answer:
+    /// `old` stays, unknown included. A failed one counts as not refused unless an earlier read said otherwise.
+    @MainActor
+    static func refused(after old: Bool?, read: () async throws -> NowSnapshot?) async -> Bool? {
+        do { return try await read().map(AccessRefusedLogic.isRefused) ?? old ?? false }
+        catch { return Task.isCancelled ? old : old ?? false }
+    }
+
     /// "Version 0.2.26 (214)", at the bottom.
     static func versionLine(bundle: Bundle = .main) -> String {
         let v = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
@@ -199,9 +207,9 @@ struct SettingsView: View {
             // On its own, so no other read holds it back; a failed one keeps the line that was there.
             .task {
                 guard !state.isDemo else { return }
-                async let now = readNow()
+                async let next = SettingsLogic.refused(after: refused, read: readNow)
                 if let read = try? await state.client.rivianStatus() { rivian = read }
-                refused = await now.map(AccessRefusedLogic.isRefused) ?? refused ?? false
+                refused = await next
             }
             .task {
                 guard !state.isDemo else { return }
@@ -219,9 +227,9 @@ struct SettingsView: View {
         .environment(\.inSettings, true)
     }
 
-    private func readNow() async -> NowSnapshot? {
+    private func readNow() async throws -> NowSnapshot? {
         guard let id = SettingsLogic.truck(opened: vehicleID, picked: pickedID) else { return nil }
-        return (try? await state.client.vehicleNow(id: id)) ?? nil
+        return try await state.client.vehicleNow(id: id)
     }
 
     private func label(_ row: SettingsLogic.Row, color: Color = Theme.textPrimary) -> some View {
