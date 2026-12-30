@@ -157,8 +157,11 @@ func TestSampleThinning(t *testing.T) {
 	if n, err := th.Run(ctx); err != nil || n != 0 {
 		t.Errorf("second run thinned %d (%v)", n, err)
 	}
-	// thinned_at is the database's clock, so "8 days later" counts from there.
-	th.Now = func() time.Time { return time.Now().Add(8 * 24 * time.Hour) }
+	// thinned_at is the database's clock: put it on the thinner's, then 8 days later.
+	if _, err := pool.ExecContext(ctx, `UPDATE sample_tiers SET thinned_at = $1`, now); err != nil {
+		t.Fatal(err)
+	}
+	th.Now = func() time.Time { return now.Add(8 * 24 * time.Hour) }
 	if _, err := th.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
