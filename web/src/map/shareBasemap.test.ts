@@ -146,8 +146,8 @@ describe("renderShareBasemap", () => {
   it("asks for the light style on paper, with a symbol layer only when names are wanted, and the dark one otherwise", async () => {
     const seg = [enc([[34, -118], [35, -117]])];
     const has = (o: Record<string, unknown>) => (o.style as { layers: { type: string }[] }).layers.some((l) => l.type === "symbol");
-    const dark = await run(seg), plain = await run(seg, { paper: true }), named = await run(seg, { paper: true, names: true });
-    expect([dark, plain, named].map((r) => r.out!.paper)).toEqual([false, true, true]);
+    const dark = await run(seg), plain = await run(seg, { paper: "light" }), named = await run(seg, { paper: "light", names: true });
+    expect([dark, plain, named].map((r) => r.out!.paper)).toEqual([false, "light", "light"]);
     expect([dark, plain, named].map((r) => has(r.options))).toEqual([false, false, true]);
     expect([dark, plain, named].map((r) => r.out!.lines.length)).toEqual([1, 0, 0]); // on paper the route is in the picture already
   });

@@ -4,6 +4,7 @@
 // The one exception is the trip card's opt-in map: the server's trimmed postcard route (GET /api/drives/{id}/postcard,
 // both ends and the saved home already cut off), drawn as a line with no label, marker, date or time, over a place-name-free basemap of the area when one could be drawn (map/shareBasemap.ts).
 
+import { RECEIPT_COLORS } from "./receiptTheme";
 import { driveDurationSeconds } from "./drives";
 import { estimatedShare, formatMoney, monthLabel, type LedgerMonth } from "./ledger";
 import { loadPictureFonts, SANS } from "./pictureFonts";
@@ -215,11 +216,11 @@ export function drawBasemap(g: CanvasRenderingContext2D, b: Basemap, x: number, 
   g.font = `400 22px ${SANS}`;
   g.textAlign = "right";
   g.textBaseline = "alphabetic";
-  g.fillStyle = b.paper ? "#F7F8F5" : "rgba(10,10,10,0.55)";
+  g.fillStyle = b.paper ? RECEIPT_COLORS[b.paper].creditGround : "rgba(10,10,10,0.55)";
   const credit = "© OpenStreetMap";
   const cw = g.measureText(credit).width;
   g.fillRect(x + w - cw - 24, y + h - 36, cw + 24, 36);
-  g.fillStyle = b.paper ? "#525252" : "#a3a3a3";
+  g.fillStyle = b.paper ? RECEIPT_COLORS[b.paper].creditInk : "#a3a3a3";
   g.fillText(credit, x + w - 12, y + h - 11);
   g.restore();
   g.textAlign = "left";

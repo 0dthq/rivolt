@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"hash/fnv"
 	"math"
@@ -18,6 +19,8 @@ import (
 
 // drivePostcard is GET /api/drives/{id}/postcard: what the Activity "Share trip" card draws a finished drive from. The route is cut on
 // the server with the trip-share code (both ends and the saved home), so the client never holds the untrimmed line and trims nothing.
+// The two ends are only "Start area"/"Destination area" unless the caller asks with ?places=1; then they are named like the trip receipt's, by
+// town or county (tripshare.AreaName), and no lookup is made otherwise.
 // It carries no vehicle id, no cost, no energy and no date or time: the client formats the drive's own started_at in the viewer's
 // timezone (the server has no account timezone, and a UTC date would mislabel an evening drive), and the distance is whole miles, so
 // distance minus the visible length does not give the hidden road at the ends.
@@ -36,7 +39,7 @@ func postcardCut(userKey, driveID string) float64 {
 	return tripshare.RandomCut(float64(h.Sum64()>>11) / (1 << 53))
 }
 
-func handleDrivePostcard(store *drives.Store, settingsStore *settings.Store, userKey string) http.HandlerFunc {
+func handleDrivePostcard(store *drives.Store, settingsStore *settings.Store, area tripshare.AreaNamer, userKey string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if store == nil {
 			http.NotFound(w, r)
@@ -60,7 +63,8 @@ func handleDrivePostcard(store *drives.Store, settingsStore *settings.Store, use
 		if h, err := settings.GetHomeLocation(r.Context(), settingsStore); err == nil && h.Set {
 			home = &tripshare.Circle{Lat: h.Latitude, Lon: h.Longitude, RadiusM: rivian.HomeRadiusM}
 		}
-		trim, err := tripshare.TrimDrive(drives.DecodeRoute(d.RoutePolyline), home, postcardCut(userKey, d.ID))
+		line := drives.DecodeRoute(d.RoutePolyline)
+		trim, err := tripshare.TrimDrive(line, home, postcardCut(userKey, d.ID))
 		switch {
 		case errors.Is(err, tripshare.ErrNoRoute):
 			writeJSON(w, http.StatusConflict, map[string]any{"error": "this drive has no route to share", "code": "no_route"})
@@ -71,6 +75,13 @@ func handleDrivePostcard(store *drives.Store, settingsStore *settings.Store, use
 		case err != nil:
 			http.Error(w, "could not build the postcard", http.StatusInternalServerError)
 			return
+		}
+		if r.URL.Query().Get("places") == "1" {
+			ctx, cancel := context.WithTimeout(r.Context(), tripCardLookups)
+			defer cancel()
+			// An end with no name stays empty: the picture then leaves the places out.
+			trim.Start.Label = tripshare.AreaName(ctx, area, line[0][0], line[0][1])
+			trim.End.Label = tripshare.AreaName(ctx, area, line[len(line)-1][0], line[len(line)-1][1])
 		}
 		w.Header().Set("Cache-Control", "private, no-store")
 		writeJSON(w, http.StatusOK, drivePostcard{

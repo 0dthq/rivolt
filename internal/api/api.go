@@ -67,6 +67,7 @@ import (
 	"github.com/apohor/rivolt/internal/statement"
 	"github.com/apohor/rivolt/internal/stripebill"
 	"github.com/apohor/rivolt/internal/trips"
+	"github.com/apohor/rivolt/internal/tripshare"
 	"github.com/apohor/rivolt/internal/weather"
 )
 
@@ -1747,7 +1748,14 @@ func New(d Deps) http.Handler {
 			// A finished drive's share-card data (drive_postcard.go): date, distance and the route cut on the server like a shared
 			// plan. Free on every tier (Pro v6); it carries the drive's own history window like the drive itself.
 			r.With(win, driveRow, ls.user("drive-postcard", 30).Middleware).Get("/drives/{id}/postcard", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
-				handleDrivePostcard(d.Drives.For(uid), d.Settings.For(uid), uid.String())(w, r)
+				var area tripshare.AreaNamer
+				if d.Photon != nil {
+					area = func(ctx context.Context, lat, lon float64) string {
+						n, _ := d.Photon.ReverseArea(ctx, lat, lon) // no name leaves the place out
+						return n
+					}
+				}
+				handleDrivePostcard(d.Drives.For(uid), d.Settings.For(uid), area, uid.String())(w, r)
 			}))
 			// Efficiency analysis: AI-driven breakdown of what drove
 			// efficiency variance for a drive, with actionable
