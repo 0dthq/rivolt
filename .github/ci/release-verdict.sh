@@ -68,26 +68,34 @@ count=$(gh run list --repo "$REPO" --workflow build.yml --commit "$FULL" --statu
 [ "${count:-0}" -ge 1 ] || refuse "${FULL:0:7} has no successful main or release/** build"
 
 # The nightly runs every browser test on main with Chromium; a PR's merge may have let a test changed only on main pass unrun. A red one must have
-# been looked at before main is tagged: name that run (nightly_looked). Not asked for a commit that is not on main (a release/** fix).
-if ! git rev-parse -q --verify origin/main >/dev/null || git merge-base --is-ancestor "$FULL" origin/main; then
+# been looked at before main is tagged: name that run (nightly_looked). Not asked for a commit off main whose fork point is already in a v* tag
+# (a hotfix from a release): a branch cut from untagged main carries main's untagged code and is asked.
+ask=1
+if git rev-parse -q --verify origin/main >/dev/null && ! git merge-base --is-ancestor "$FULL" origin/main; then
+  fork=$(git merge-base "$FULL" origin/main) && [ -n "$(git tag --list 'v[0-9]*' --contains "$fork")" ] && ask=""
+fi
+if [ -n "$ask" ]; then
   night=""; red=""
-  runs=$(gh run list --repo "$REPO" --workflow e2e-nightly.yml --branch main --limit 10 --json databaseId,status,createdAt) || runs="[]"
-  # newest first. The Monday calendar run (its "e2e at" jobs ran) has no Chromium suite and says nothing; a nightly whose Chromium jobs never ran is red.
-  for id in $(jq -r '.[] | select(.status == "completed") | .databaseId' <<<"$runs"); do
+  runs=$(gh run list --repo "$REPO" --workflow e2e-nightly.yml --branch main --limit 10 --json databaseId,status) || runs="[]"
+  # newest first. Only the Monday calendar run (its timings job is skipped) says nothing; a run still going is not a result.
+  while read -r id status; do
     jobs=$(gh run view "$id" --repo "$REPO" --json jobs) || break
-    n=$(jq '[.jobs[] | select(.name | startswith("e2e (all chromium"))] | length' <<<"$jobs")
-    if [ "${n:-0}" -lt 1 ]; then
-      jq -e '[.jobs[] | select((.name | startswith("e2e at ")) and .conclusion != "skipped")] | length > 0' <<<"$jobs" >/dev/null && continue
-      night=$id; red="no Chromium job ran"; break
-    fi
+    jq -e '[.jobs[] | select(.name == "timings" and .conclusion == "skipped")] | length > 0' <<<"$jobs" >/dev/null && continue
     night=$id
-    red=$(jq -r '[.jobs[] | select((.name | startswith("e2e (all chromium")) and .conclusion != "success") | .name + " " + (.conclusion // "none")] | join(", ")' <<<"$jobs")
+    if [ "$status" != completed ]; then red="not finished"
+    else
+      # the report job is what fails a run in which a spec ran in no shard
+      red=$(jq -r '[.jobs[] | select(.name | startswith("e2e (all chromium"))] as $c |
+        [ (if ($c | length) == 0 then "no Chromium job ran" else empty end),
+          ($c[] | select(.conclusion != "success") | .name + " " + (.conclusion // "none")),
+          (if any(.jobs[]; .name == "report" and .conclusion == "success") then empty else "report job not successful" end) ] | join(", ")' <<<"$jobs") || night=""
+    fi
     break
-  done
-  if [ -z "$night" ]; then refuse "no finished nightly Chromium run could be read (e2e-nightly.yml on main)"
+  done < <(jq -r '.[] | "\(.databaseId) \(.status)"' <<<"$runs")
+  if [ -z "$night" ]; then refuse "no nightly Chromium run could be read (e2e-nightly.yml on main)"
   elif [ -z "$red" ]; then note "nightly Chromium run $night passed"
-  elif [ "${NIGHTLY_LOOKED:-}" = "$night" ]; then note "nightly Chromium run $night is red ($red); named as looked at"
-  else refuse "nightly Chromium run $night is red ($red): read it, then dispatch again with nightly_looked=$night"
+  elif [ "${NIGHTLY_LOOKED:-}" = "$night" ]; then note "nightly Chromium run $night is not green ($red); named as looked at"
+  else refuse "nightly Chromium run $night is not green ($red): read it, then dispatch again with nightly_looked=$night"
   fi
 fi
 
