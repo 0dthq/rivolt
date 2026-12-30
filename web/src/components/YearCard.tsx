@@ -23,7 +23,7 @@ const useYear = (year: number | null) => useQuery({ queryKey: ["year-in-rivolt",
 export function useYearCardReady(): boolean {
   const year = inDemo() ? null : yearCardYear();
   const q = useYear(year != null && !hiddenFor(year) ? year : null);
-  return year == null || hiddenFor(year) || !q.isPending;
+  return year == null || hiddenFor(year) || q.isFetched;
 }
 
 export function YearCard({ now }: { now?: Date }) {

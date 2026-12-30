@@ -10,7 +10,7 @@ import { Card } from "./ui";
 const useSavings = (month: string) => useQuery({ queryKey: ["savings", month], queryFn: ({ signal }) => fetchSavings(month, signal), staleTime: 5 * 60_000, retry: 0 });
 
 // Whether the card's first view (last month) has its answer, so its height is known.
-export const useSavingsReady = () => !useSavings(shiftMonth(currentMonth(), -1)).isPending;
+export const useSavingsReady = () => useSavings(shiftMonth(currentMonth(), -1)).isFetched;
 
 // SavingsCard: what moving home charging into the user's off-peak windows would have saved, from their own charges and schedule.
 // Last full month by default, this month so far on request. Not shown when the server has no answer for the month.

@@ -118,7 +118,7 @@ describe("MoneyPage", () => {
     stubFetchRoutes({ "/api/vehicles": { body: [] } }); // ledger routes 404
     renderAt("/money");
     expect(await screen.findByText(/Sample data\./)).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Statement" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Statement" })).toBeInTheDocument();
   });
 
   it("shows an error instead of fake numbers on a server failure", async () => {

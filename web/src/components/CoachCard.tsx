@@ -35,7 +35,7 @@ const useCoach = (vehicleID: string | undefined, enabled = true) => {
 
 export function useCoachReady(vehicleID: string | undefined, shown: boolean): boolean {
   const q = useCoach(vehicleID, shown);
-  return !shown || !q.isPending;
+  return !shown || q.isFetched;
 }
 
 // CoachCard: what a kWh and 100 miles really cost, and what shifting to off-peak would save, from the user's own stored charges and drives.

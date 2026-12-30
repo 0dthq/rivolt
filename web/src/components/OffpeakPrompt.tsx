@@ -31,7 +31,7 @@ const useOffpeak = (enabled: boolean) => useQuery({ queryKey: ["offpeak"], query
 export function useOffpeakPromptReady(homeRateKnown: boolean, homeRateSet: boolean): boolean {
   const off = readDismissed() || inDemo();
   const q = useOffpeak(!off && homeRateSet);
-  return off || (homeRateKnown && (!homeRateSet || !q.isPending));
+  return off || (homeRateKnown && (!homeRateSet || q.isFetched));
 }
 
 export function OffpeakPrompt({ homeRateSet }: { homeRateSet: boolean }) {

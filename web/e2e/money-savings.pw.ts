@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
-import { currentMonth, ledgerMonthFixture, shiftMonth } from "../src/lib/ledger";
+import { currentMonth, ledgerMonthFixture, ledgerSummaryFixture, shiftMonth } from "../src/lib/ledger";
 import { e2eNow } from "./clock";
 
 // Off-peak savings on Money: what moving home charging into the user's off-peak windows could have saved, always an estimate,
@@ -17,7 +17,7 @@ const LAST = shiftMonth(currentMonth(NOW), -1);
 async function open(page: Page, answer: (month: string) => object, asked: string[], opts: { card?: boolean } = {}) {
   await stubApi(page, { scenario: "parked" });
   // A returning visit: with no room remembered, a late card stays out until the next one.
-  await page.addInitScript(() => window.localStorage.setItem("rivolt.moneyRoom.savings", "200"));
+  await page.addInitScript(() => window.localStorage.setItem(`rivolt.moneyRoom.savings.${window.innerWidth}`, "200"));
   await page.route("**/api/ledger/monthly**", (r) => r.fulfill({ json: ledgerMonthFixture(currentMonth(NOW), NOW) }));
   await page.route("**/api/ledger/savings**", (r) => {
     const m = new URL(r.request().url()).searchParams.get("month") ?? "";
@@ -173,7 +173,7 @@ async function held(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 });
   await stubApi(page, { scenario: "parked" });
   await page.route("**/api/ledger/monthly**", (r) => r.fulfill({ json: ledgerMonthFixture(currentMonth(NOW), NOW) }));
-  await page.route("**/api/settings/charging", (r) => r.fulfill({ json: { home_price_per_kwh: 0.11, home_currency: "USD" } }));
+  await page.route("**/api/settings/charging/", (r) => r.fulfill({ json: { home_price_per_kwh: 0.11, home_currency: "USD" } }));
   await page.route("**/api/settings/charging/offpeak", async (r) => {
     await wait;
     await r.fulfill({ json: { configured: !gate.saved } });
@@ -200,7 +200,7 @@ async function held(page: Page) {
     if (gate.saved) await expect(page.locator("[data-savings]")).toContainText("could have saved");
     else await expect(page.locator("[data-savings]")).toHaveCount(0);
   };
-  return { visit, answer, place };
+  return { visit, answer, place, gate, hold };
 }
 
 test("receipts stay put: a first visit leaves the late card and prompt out, the next one keeps their room", async ({ page }) => {
@@ -234,17 +234,73 @@ test("receipts stay put: a first visit leaves the late card and prompt out, the 
 });
 
 test("receipts stay put: a card taller than last time grows only before the person has touched the page", async ({ page }) => {
-  await page.addInitScript(() => window.localStorage.setItem("rivolt.moneyRoom.savings", "100"));
+  await page.addInitScript(() => window.localStorage.setItem(`rivolt.moneyRoom.savings.${window.innerWidth}`, "100"));
   const { visit, answer, place } = await held(page);
 
   let before = await visit(true);
   await answer();
   expect(await place()).toBeGreaterThan(before);
 
-  await page.evaluate(() => window.localStorage.setItem("rivolt.moneyRoom.savings", "100"));
-  await page.addInitScript(() => window.localStorage.setItem("rivolt.moneyRoom.savings", "100"));
+  await page.evaluate(() => window.localStorage.setItem(`rivolt.moneyRoom.savings.${window.innerWidth}`, "100"));
+  await page.addInitScript(() => window.localStorage.setItem(`rivolt.moneyRoom.savings.${window.innerWidth}`, "100"));
   before = await visit(true);
   await page.mouse.click(5, 400);
+  await answer();
+  expect(await place()).toBe(before);
+});
+
+// What else sits above the receipts is asked for before they are drawn.
+for (const late of ["summary", "settings"] as const) {
+  test(`receipts stay put: the ${late} answer cannot drop a line in over them`, async ({ page }) => {
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await stubApi(page, { scenario: "parked" });
+    await page.route("**/api/ledger/monthly**", (r) => r.fulfill({ json: ledgerMonthFixture(currentMonth(NOW), NOW) }));
+    await page.route("**/api/settings/charging/", async (r) => {
+      if (late === "settings") await held;
+      await r.fulfill({ json: { home_price_per_kwh: 0.11, home_currency: "USD", home_price_source: "state_average" } });
+    });
+    await page.route("**/api/ledger/summary**", async (r) => {
+      if (late === "summary") await held;
+      await r.fulfill({ json: { ...ledgerSummaryFixture(12, NOW), to_confirm_count: 3 } });
+    });
+    const month = page.waitForResponse("**/api/ledger/monthly**");
+    await page.goto("/money");
+    await (await month).finished();
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 500)));
+    const first = page.locator("[data-ui-area=m-receipts] li").first();
+    const place = () => first.evaluate((e) => e.getBoundingClientRect().top + window.scrollY);
+    const early = (await first.isVisible()) ? await place() : null;
+    release();
+    await expect(late === "summary" ? page.getByRole("button", { name: "3 charges to confirm →" }) : page.locator("[data-home-rate-estimate]")).toBeVisible();
+    await expect(first).toBeVisible();
+    expect(await place()).toBe(early ?? (await place()));
+  });
+}
+
+test("receipts stay put: a tap on the kept room does not give it up while the answer is out", async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem(`rivolt.moneyRoom.savings.${window.innerWidth}`, "300"));
+  const { visit, answer, place } = await held(page);
+  const before = await visit(true);
+  await page.locator("[data-ui-area=m-save]").click({ position: { x: 20, y: 20 } });
+  expect(await place()).toBe(before);
+  await answer();
+  expect(await place()).toBe(before);
+});
+
+test("receipts stay put: a card drawn with the list keeps its height if it then goes away", async ({ page }) => {
+  const { visit, answer, place, gate, hold } = await held(page);
+  await visit(true);
+  await answer();
+  // Away and back inside the app six minutes later: the card is drawn from what was last answered, and the fresh answer says there is nothing to show.
+  await page.getByRole("link", { name: "Truck", exact: true }).first().click();
+  await page.clock.setFixedTime(new Date(NOW.getTime() + 6 * 60_000)); // the answer is stale after five minutes
+  gate.saved = false;
+  hold();
+  await page.getByRole("link", { name: "Money", exact: true }).first().click();
+  await expect(page.locator("[data-savings]")).toContainText("could have saved");
+  const before = await place();
   await answer();
   expect(await place()).toBe(before);
 });

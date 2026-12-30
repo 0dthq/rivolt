@@ -52,6 +52,16 @@ import { isOpenNetworkState } from "../lib/autoNetwork";
 import { formatDateTime } from "../lib/format";
 import { detailPath } from "../lib/demo";
 
+// The month before, asked again for its days, to compare a month in progress with the same days.
+const useSameDayMonth = (prev: MonthSummary | undefined, enabled: boolean) =>
+  useQuery({
+    queryKey: ["ledger", "monthly", prev?.period ?? "", "same-day"],
+    queryFn: ({ signal }) => fetchLedgerMonth(prev!.period, { signal }),
+    enabled,
+    staleTime: 60_000,
+    retry: 0,
+  });
+
 // Money: the monthly charging statement (ux-slice-spec §4, ledger
 // contract v1). Every total comes from the server; the page only
 // formats and explains.
@@ -135,6 +145,13 @@ export default function MoneyPage() {
   const m = monthQ.data?.data;
   const isSample = monthQ.data?.source === "fixture";
   const months = summaryQ.data?.data.months ?? [];
+  // What shows above the receipts (the "to confirm" button, the change against last month, the state-average note) is
+  // asked for before they are drawn, so none of it drops in over a row.
+  const before = m?.is_current_month ? months.find((x) => x.period === shiftMonth(m.period, -1)) : undefined;
+  const beforeQ = useSameDayMonth(before, !!before);
+  // "Asked once", not "has no data": a failed read is asked again when the statement mounts, and must not take the list away.
+  const aboveReady = summaryQ.isFetched && (inDemo() || chargingQ.isFetched) && (!before || beforeQ.isFetched);
+  const listUp = !!m && aboveReady;
 
   return (
     <HomeRateEstimatedContext.Provider value={homeRateEstimated}>
@@ -154,7 +171,7 @@ export default function MoneyPage() {
       <ProNote>Full history is part of Pro</ProNote>
 
       {!isSample && (
-        <KeptRoom id="year" ready={yearReady} drawn={!!m}>
+        <KeptRoom id="year" ready={yearReady} drawn={listUp}>
           <YearCard />
         </KeptRoom>
       )}
@@ -185,6 +202,8 @@ export default function MoneyPage() {
         </div>
       ) : monthQ.isError ? (
         <ErrorBox title="Couldn't load this month" detail={String(monthQ.error)} />
+      ) : m && !aboveReady ? (
+        <Spinner />
       ) : m ? (
         <Statement vehicleID={vehicleID} toConfirm={summaryQ.data?.data.to_confirm_count ?? null} confirmCharges={confirmCharges} askShare={params.get("share") === "1"} sample={isSample} m={m} months={months} metric={metric} onMetric={setMetric} filter={filter} onFilter={setFilter} />
       ) : null}
@@ -288,13 +307,7 @@ function Statement({
   // previous month that only has part of its days of data is not compared at all.
   const sameDay = m.is_current_month && !!prev;
   const dayN = new Date().getDate();
-  const prevFullQ = useQuery({
-    queryKey: ["ledger", "monthly", prev?.period ?? "", "same-day"],
-    queryFn: ({ signal }) => fetchLedgerMonth(prev!.period, { signal }),
-    enabled: sameDay,
-    staleTime: 60_000,
-    retry: 0,
-  });
+  const prevFullQ = useSameDayMonth(prev, sameDay);
   const prevPartial =
     !!prev && prev.first_activity_at != null && new Date(prev.first_activity_at).getTime() - new Date(prev.range.start).getTime() > 2 * 86_400_000;
   const prevBase = sameDay
@@ -320,7 +333,7 @@ function Statement({
   const empty = m.receipts.length === 0 && m.spend.total === 0;
   const chargingSettings = useQuery({ queryKey: ["charging-settings"], queryFn: () => backend.getChargingSettings(), staleTime: 60_000, retry: 0 });
   const rateSet = (chargingSettings.data?.home_price_per_kwh ?? 0) > 0;
-  const promptReady = useOffpeakPromptReady(!chargingSettings.isPending, rateSet);
+  const promptReady = useOffpeakPromptReady(chargingSettings.isFetched, rateSet);
   const savingsReady = useSavingsReady();
   const coachShown = coachOn && !sample && !inDemo();
   const coachReady = useCoachReady(vehicleID, coachShown);
