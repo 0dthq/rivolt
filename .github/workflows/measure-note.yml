@@ -14,21 +14,12 @@ jobs:
       fail-fast: false
       matrix:
         at:
-          - { name: "release-before", ref: 05723bfdc }
-          - { name: "release-after", ref: "origin/web-now/note-early-1.5.50" }
-          - { name: "main-after", ref: "origin/web-now/note-early", merge: origin/main }
+          - { name: "release-revert", ref: "origin/web-now/revert-3175-1.5.50" }
         run:
           - { name: "chromium slowed", project: chromium, slow: "1" }
           - { name: "chromium normal", project: chromium, slow: "" }
           - { name: "webkit slowed", project: webkit, slow: "1" }
           - { name: "webkit normal", project: webkit, slow: "" }
-        include:
-          - at: { name: "stills-v1.5.49", ref: v1.5.49 }
-            run: { name: "webkit", project: webkit, stills: true }
-          - at: { name: "stills-rc.2", ref: 0a93a9f3a }
-            run: { name: "webkit", project: webkit, stills: true }
-          - at: { name: "stills-fixed", ref: "origin/web-now/note-early-1.5.50" }
-            run: { name: "webkit", project: webkit, stills: true }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
