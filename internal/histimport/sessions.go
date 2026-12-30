@@ -92,6 +92,14 @@ func (p *parser) chargeRow(row []string) error {
 	if c.EndedAt, err = p.when(row, FEnd); err != nil {
 		return p.timeErr(err)
 	}
+	if p.val(row, FChargingStart) != "" && p.val(row, FChargingEnd) != "" {
+		if c.StartedAt, err = p.when(row, FChargingStart); err != nil {
+			return p.timeErr(err)
+		}
+		if c.EndedAt, err = p.when(row, FChargingEnd); err != nil {
+			return p.timeErr(err)
+		}
+	}
 	var energy float64
 	var hasEnergy bool
 	read := func(name string, dst *float64, fn func([]string, string) (float64, bool, error)) bool {

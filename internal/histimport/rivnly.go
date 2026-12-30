@@ -29,12 +29,18 @@ var (
 		Fields: []Field{
 			{Name: FStart, Dim: DimTime, Required: true, Aliases: []string{"start_time"}},
 			{Name: FEnd, Dim: DimTime, Required: true, Aliases: []string{"end_time"}},
+			// start_time and end_time span the whole plug-in; these two, when a row has them, are when it charged.
+			{Name: FChargingStart, Dim: DimTime, Aliases: []string{"charging_started_at"}},
+			{Name: FChargingEnd, Dim: DimTime, Aliases: []string{"charging_ended_at"}},
 			{Name: FStartSoC, Dim: DimSoC, Aliases: []string{"start_battery"}},
 			{Name: FEndSoC, Dim: DimSoC, Aliases: []string{"end_battery"}},
-			{Name: FEnergyAdded, Dim: DimEnergy, Aliases: []string{"total_energy_kwh"}},
+			// Required: drives.csv also has start_time and end_time, and must never be read as charges.
+			{Name: FEnergyAdded, Dim: DimEnergy, Required: true, Aliases: []string{"total_energy_kwh"}},
 			{Name: FAvgPower, Dim: DimPower, Aliases: []string{"avg_power_kw"}},
 			{Name: FCost, Dim: DimMoney, Aliases: []string{"cost_total"}},
 			{Name: FCurrency, Dim: DimText, Aliases: []string{"cost_currency"}},
+			{Name: FStartLat, Dim: DimAngle, Aliases: []string{"latitude"}},
+			{Name: FStartLon, Dim: DimAngle, Aliases: []string{"longitude"}},
 		},
 	}
 )
