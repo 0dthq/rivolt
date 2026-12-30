@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { quiet } from "./settle";
 import { stubApi } from "./stub";
 
 // The plan banner and the paused view are chunks of their own. With those chunks slow, the banner must not push an already drawn page down,
@@ -62,7 +63,7 @@ for (const width of [393, 1280]) {
       const page = await ctx.newPage();
       await open(page, LAPSED, path, how);
       await expect(page.locator("[data-plan-notice]")).toBeVisible();
-      await page.waitForTimeout(800);
+      await quiet(page);
       const seen = await frames(page);
       const tops = seen.map((f) => f.top).filter((t): t is number => t != null);
       expect(Math.max(...tops) - Math.min(...tops), `tops seen ${[...new Set(tops.map(Math.round))]}`).toBeLessThanOrEqual(2);
@@ -85,14 +86,14 @@ test("a paused view that cannot be loaded says so, never the page", async ({ pag
   await expect(page.getByRole("heading", { name: "Recording is paused" })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("button", { name: "Reload" })).toBeVisible();
   // asset-guard reloads at most twice; the page then stays put.
-  await page.waitForTimeout(5000);
+  await quiet(page, { stillFor: 3000 });
   await expect(page.getByRole("button", { name: "Reload" })).toBeVisible();
 });
 
 test("a banner that cannot be loaded leaves the page working", async ({ page }) => {
   await open(page, LAPSED, "/money", "gone");
   await expect(page.locator("[data-app-main] h1, [data-app-main] h2").first()).toBeVisible({ timeout: 20_000 });
-  await page.waitForTimeout(5000);
+  await quiet(page, { stillFor: 3000 });
   await expect(page.locator("[data-app-main] h1, [data-app-main] h2").first()).toBeVisible();
   await expect(page.getByText("Something went wrong")).toHaveCount(0);
 });
