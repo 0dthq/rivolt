@@ -121,7 +121,7 @@ var notOwnerSide = map[string]string{
 	"push.Store.SetAPNsLeftOpen":           "user action (settings)",
 	"push.Store.SetAPNsOptIns":             "user action (settings)",
 	"push.Store.SetAPNsPrefs":              "user action (settings)",
-	"nextstop.Store.Set":                 "user action (api/trip_next_stop.go: the trip's switch)",
+	"nextstop.Store.Set":                   "user action (api/trip_next_stop.go: the trip's switch)",
 	"push.Store.SetPeakRate":               "user action (settings)",
 	"push.Store.SetAPNsPeakRate":           "user action (settings)",
 	"push.Store.SetLeftOpen":               "user action (settings)",
