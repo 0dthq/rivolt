@@ -97,3 +97,18 @@ it("a merged round trip offers no places: its id is the first leg's, which ends 
   expect(postcard.mock.calls.some((c) => c[1] === true)).toBe(false);
   expect(says()).toContain("No places are named");
 });
+
+it("Full details, then switches turned off: no time of day when the sheet opens again and the route is still loading", async () => {
+  postcard.mockImplementation((_id: string, places: boolean) => Promise.resolve(places ? named : answer));
+  open(drive);
+  await waitFor(() => expect(canSave()).toBe(true));
+  fireEvent.click(screen.getByRole("button", { name: "Full details" }));
+  await waitFor(() => expect(says()).toContain("start and end time"));
+  fireEvent.click(await screen.findByLabelText("Places: towns"));
+  fireEvent.click(await screen.findByLabelText("Route map"));
+  expect(says()).not.toContain("start and end time");
+  cleanup();
+  postcard.mockReturnValue(new Promise(() => {}));
+  open(drive);
+  expect(says()).not.toContain("start and end time");
+});

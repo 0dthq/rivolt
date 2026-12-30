@@ -28,7 +28,8 @@ export function ShareChoices({ parts, has, missing, failed = false, what = "trip
   const keys = (Object.keys(LABEL) as (keyof TripCardParts)[]).filter((k) => has[k]);
   // Private means nothing is on, a part this trip has no switch for included: it would show on the next trip that has one.
   const isPrivate = Object.values(parts).every((on) => !on), isFull = isFullDetails(parts, what === "drive" ? { ...has, exact: true } : has);
-  const turn = (k: keyof TripCardParts, on: boolean) => onChoose({ ...parts, name: parts.name && has.name, cost: parts.cost && has.cost, [k]: on });
+  // On a drive, moving any switch leaves Full details for good: the time of day comes only from that button.
+  const turn = (k: keyof TripCardParts, on: boolean) => onChoose({ ...parts, name: parts.name && has.name, cost: parts.cost && has.cost, exact: what !== "drive" && parts.exact, [k]: on });
   const them = missing === "map" ? "it" : "them";
   return (
     <>

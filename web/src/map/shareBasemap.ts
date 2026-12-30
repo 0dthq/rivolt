@@ -1,6 +1,5 @@
-// The basemap under a shared picture's route: the area the drive went through, drawn by MapLibre off screen from our own tiles and copied into a
-// canvas the card painter uses. The dark share card gets the app's dark basemap with no symbol layer (so no labels at any zoom) and no glyphs; the
-// receipts get a map in their paper's colors (light or dark), with the names of states and larger cities only when the picture names places anyway. No sprite, no
+// The basemap under a receipt's route: the area the drive went through, drawn by MapLibre off screen from our own tiles and copied into a
+// canvas the card painter uses, in the paper's colors (light or dark), with the names of states and larger cities only when the picture names places anyway. No sprite, no
 // terrain and no radar: the only requests are same-origin tile reads and, for names, our own font files. The route is the server's trimmed
 // postcard route (both ends and the saved home already cut off), so the map shows no more than the line did. The map is framed to the segments with at
 // least 10% padding and never past zoom 12, carries no marker, pin, scale or compass, and the result is pixels only: no coordinates leave this module
