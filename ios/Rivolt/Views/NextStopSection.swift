@@ -17,7 +17,8 @@ struct NextStopSection: View {
     @State private var failed = false
 
     var body: some View {
-        Group {
+        // Not a Group: an empty one has no view for .task to run on, and this starts empty.
+        VStack(spacing: 0) {
             if let value, value.stops > 0 {
                 ThemeSection(title: "At charge stops") {
                     Toggle(isOn: Binding(get: { value.on }, set: { set($0) })) {
