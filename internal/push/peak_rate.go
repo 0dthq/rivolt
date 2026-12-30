@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"strings"
 	"time"
 
 	"github.com/apohor/rivolt/internal/ledger"
@@ -18,7 +20,7 @@ func PeakRatePayload(rate, cheap float64, currency string, from, now time.Time, 
 	}
 	body := fmt.Sprintf("%s a kWh now, %s from %s.", ledger.FormatCost(rate, currency), ledger.FormatCost(cheap, currency), at)
 	if saving > 0 && targetPct > 0 {
-		body += fmt.Sprintf(" Waiting saves about %s to reach %d%%.", ledger.FormatCost(saving, currency), targetPct)
+		body += fmt.Sprintf(" Waiting saves about %s to reach %d%%.", strings.TrimSuffix(ledger.FormatCost(math.Round(saving), currency), ".00"), targetPct)
 	}
 	return Payload{Title: "Charging at the peak rate", Body: body, Tag: "rivolt-peak-rate", URL: "/", Kind: "peak_rate"}
 }

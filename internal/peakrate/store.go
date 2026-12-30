@@ -3,7 +3,6 @@ package peakrate
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -62,20 +61,23 @@ func (s *pgSource) Latest(uid uuid.UUID, rivianID string) (*rivian.State, time.T
 	return s.latest(uid, rivianID)
 }
 
+// PluggedSince needs proof the truck was off the cable: it said so (charger status or state), or it drove. A missing
+// or odd reading is no proof, so it can't turn one plug-in into two. An R2 reports no charger status, so there a drive
+// is what ends a plug-in; charging_ready proves nothing either way.
 func (s *pgSource) PluggedSince(ctx context.Context, uid, vehicleID uuid.UUID) (time.Time, bool, error) {
-	var at time.Time
+	var at sql.NullTime
 	err := s.db.QueryRowContext(ctx, `
-		SELECT at FROM vehicle_state
-		 WHERE user_id = $1 AND vehicle_id = $2 AND at > now() - interval '7 days'
-		   AND NOT COALESCE(charger_status LIKE 'chrgr\_sts\_connected%' OR charging_state LIKE 'charging\_%', FALSE)
-		 ORDER BY at DESC LIMIT 1`, uid, vehicleID).Scan(&at)
-	if errors.Is(err, sql.ErrNoRows) {
-		return time.Time{}, false, nil
-	}
+		SELECT GREATEST(
+		  (SELECT max(at) FROM vehicle_state
+		    WHERE user_id = $1 AND vehicle_id = $2 AND at > now() - interval '7 days'
+		      AND (charging_state = 'charger_disconnected'
+		        OR (charger_status = 'chrgr_sts_not_connected' AND COALESCE(charging_state, '') NOT IN ('charging_active', 'charging_connecting')))),
+		  (SELECT max(ended_at) FROM drives
+		    WHERE user_id = $1 AND vehicle_id = $2 AND ended_at > now() - interval '7 days'))`, uid, vehicleID).Scan(&at)
 	if err != nil {
 		return time.Time{}, false, err
 	}
-	return at, true, nil
+	return at.Time, at.Valid, nil
 }
 
 func (s *pgSource) Claim(ctx context.Context, uid, vehicleID uuid.UUID, plugIn time.Time) (bool, error) {

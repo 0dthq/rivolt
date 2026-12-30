@@ -38,6 +38,7 @@ func localMethod(name string) bool {
 // allowed: "file function .Method" -> why this caller may reach Rivian (an ownership gate, or not a Rivian call).
 var allowedBackgroundCallers = map[string]string{
 	"internal/leftopen/leftopen.go Tick .Vehicles":                 "its own Source interface (Postgres), not the Rivian client",
+	"internal/peakrate/peakrate.go Tick .Vehicles":                 "its own Source interface (Postgres), not the Rivian client",
 	"internal/tirelow/tirelow.go Tick .Vehicles":                   "its own Source interface (Postgres), not the Rivian client",
 	"internal/otadetails/otadetails.go SyncUser .Vehicles":         "the store's vehicle list (Postgres); the Rivian calls below it are fenced by fence.Held per vehicle",
 	"internal/otadetails/otadetails.go SyncUser .OTAUpdateDetails": "only for vehicles whose group this pod holds (fence.Held before the claim and before the account is touched; otadetails fence tests)",

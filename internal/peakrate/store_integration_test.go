@@ -61,6 +61,13 @@ func TestCandidatesPlugInAndClaim(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Readings that prove nothing: blank charger fields, waiting mid-charge. The plug-in stays the same.
+	for i, st := range []string{"", "waiting_on_charger", "charging_ready"} {
+		if _, err := pool.ExecContext(ctx, `INSERT INTO vehicle_state (user_id, vehicle_id, at, charging_state, source) VALUES ($1,$2,$3,$4,'live')`,
+			on, vOn, now.Add(time.Duration(i-3)*time.Second), st); err != nil {
+			t.Fatal(err)
+		}
+	}
 	plugIn, ok, err := src.PluggedSince(ctx, on, vOn)
 	if err != nil || !ok || !plugIn.Equal(now.Add(-2*time.Minute)) {
 		t.Fatalf("plug-in = %v %v %v", plugIn, ok, err)
@@ -70,5 +77,13 @@ func TestCandidatesPlugInAndClaim(t *testing.T) {
 	}
 	if ok, err := src.Claim(ctx, on, vOn, plugIn); ok || err != nil {
 		t.Fatalf("second claim: %v %v", ok, err)
+	}
+	// A drive ends the plug-in, also where the truck reports no charger status (R2).
+	if _, err := pool.ExecContext(ctx, `INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, source) VALUES ($1,$2,'pk-d',$3,$4,'live')`,
+		on, vOn, now.Add(-time.Minute), now); err != nil {
+		t.Fatal(err)
+	}
+	if next, ok, err := src.PluggedSince(ctx, on, vOn); err != nil || !ok || !next.Equal(now) {
+		t.Fatalf("after a drive = %v %v %v", next, ok, err)
 	}
 }

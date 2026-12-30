@@ -36,6 +36,25 @@ func TestPrice(t *testing.T) {
 	if _, ok := Price(none, local(18, 0)); ok {
 		t.Fatal("a plan without off-peak hours")
 	}
+	// Inside an off-peak window, even with a cheaper one coming: not the peak.
+	two := plan()
+	two.Schedule.Windows = []offpeak.Window{{Days: offpeak.Weekdays, Start: "21:00", End: "06:00", Rate: 0.12}, {Days: offpeak.Weekends, Start: "06:00", End: "21:00", Rate: 0.11}}
+	if q, ok := Price(two, local(2, 0)); ok {
+		t.Fatalf("alert inside an off-peak window: %+v", q)
+	}
+	// Peak, then a middle window, then the cheap flat rate: cheap starts after both.
+	adj := plan()
+	adj.HomeRate = 0.10
+	adj.Schedule.Windows = []offpeak.Window{{Days: offpeak.All, Start: "16:00", End: "20:00", Rate: 0.40}, {Days: offpeak.All, Start: "20:00", End: "22:00", Rate: 0.25}}
+	if q, ok := Price(adj, local(17, 0)); !ok || q.Cheap != 0.10 || !q.CheapFrom.Equal(local(22, 0)) {
+		t.Fatalf("adjacent windows: %+v %v", q, ok)
+	}
+	// Half an hour before the cheap window, 11 kW: only that half hour can be saved.
+	near, _ := Price(plan(), local(20, 30))
+	st := &rivian.State{ChargerPowerKW: 11, BatteryLevelPct: 40, ChargeTargetPct: 80}
+	if v, _ := saving(st, 135, near, local(20, 30)); v > 11*0.5*(near.Rate-near.Cheap)+0.01 {
+		t.Fatalf("saving overstated: %.2f", v)
+	}
 	// A dearer window over a cheaper flat rate: cheap again when it ends.
 	p := plan()
 	p.HomeRate = 0.10
@@ -99,7 +118,7 @@ func TestOneAlertPerPlugInAndOnlyAtHome(t *testing.T) {
 		t.Fatal("sent before the charge had run for SustainFor")
 	}
 	tick(20)
-	if len(sent) != 1 || sent[0].TargetPct != 80 || sent[0].Saving < 14 || sent[0].Saving > 14.1 {
+	if len(sent) != 1 || sent[0].TargetPct != 80 || sent[0].Saving < 7.8 || sent[0].Saving > 7.9 {
 		t.Fatalf("sent %+v", sent)
 	}
 	f.state.ChargerState = "charging_complete"

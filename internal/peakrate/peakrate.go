@@ -1,5 +1,5 @@
 // Package peakrate sends the "Charging at the peak rate" push: the truck is charging at the saved home place at a
-// time the user's own off-peak schedule prices above its cheapest hours. Once per plug-in. Only accounts with a
+// time the user's own off-peak schedule prices at its highest rate. Once per plug-in. Only accounts with a
 // schedule, a home rate, a saved home and the switch on; an account that says it has one flat rate gets nothing.
 //
 // It reads the monitor's latest state on a timer: nothing here calls Rivian or wakes the truck. The claim
@@ -25,7 +25,7 @@ import (
 const (
 	// CheckEvery is the timer.
 	CheckEvery = time.Minute
-	// SustainFor is how long the charge must be seen running at the dearer rate.
+	// SustainFor is how long the charge must be seen running at the peak rate.
 	SustainFor = 5 * time.Minute
 	// MaxAge is how old a state may be and still say the truck is charging now.
 	MaxAge = 10 * time.Minute
@@ -59,7 +59,7 @@ type Source interface {
 	// Plan is the account's schedule, rate and home; ok=false when any is missing or the account has one flat rate.
 	Plan(ctx context.Context, uid uuid.UUID) (Plan, bool, error)
 	Latest(uid uuid.UUID, rivianID string) (*rivian.State, time.Time)
-	// PluggedSince names the current plug-in: the last recorded moment the truck was not plugged in. ok=false when
+	// PluggedSince names the current plug-in: the last moment the truck is known to have been off the cable. ok=false when
 	// there is none in the recent history.
 	PluggedSince(ctx context.Context, uid, vehicleID uuid.UUID) (time.Time, bool, error)
 	// Claim reports whether this call is the one to alert for the plug-in.
@@ -76,39 +76,46 @@ type Quote struct {
 	TargetPct   int
 }
 
-// Price says whether now is dearer than the schedule's cheapest hours, and if so both rates and when the cheap
-// hours next start.
+// Price says whether now is the plan's peak: its highest rate, with a cheaper one starting within a day. If so it
+// gives both rates and when the cheaper one starts. An off-peak window below the highest rate is never the peak.
 func Price(p Plan, now time.Time) (Quote, bool) {
 	loc, err := time.LoadLocation(p.Schedule.TZ)
 	if err != nil || p.HomeRate <= 0 || len(p.Schedule.Windows) == 0 {
 		return Quote{}, false
 	}
-	const eps = 1e-6
 	// A week and a day covers every weekday and weekend window.
 	ins := p.Schedule.Instances(now, now.AddDate(0, 0, 8))
-	current, inside := p.HomeRate, false
-	cheap := p.HomeRate
-	var insideEnd time.Time
-	for _, in := range ins {
-		cheap = math.Min(cheap, in.Rate)
-		if !in.Start.After(now) && in.End.After(now) && (!inside || in.Rate < current) {
-			current, inside, insideEnd = in.Rate, true, in.End
+	at := func(t time.Time) float64 {
+		rate, inside := p.HomeRate, false
+		for _, in := range ins {
+			if !in.Start.After(t) && in.End.After(t) && (!inside || in.Rate < rate) {
+				rate, inside = in.Rate, true
+			}
 		}
+		return rate
 	}
-	if current <= cheap+eps {
+	top := p.HomeRate
+	for _, w := range p.Schedule.Windows {
+		top = math.Max(top, w.Rate)
+	}
+	current := at(now)
+	if current < top-1e-6 {
 		return Quote{}, false
 	}
-	var from time.Time
+	// The rate only changes where a window starts or ends.
+	cheap, from, day := current, time.Time{}, now.Add(24*time.Hour)
 	for _, in := range ins {
-		if in.Rate <= cheap+eps && in.Start.After(now) && (from.IsZero() || in.Start.Before(from)) {
-			from = in.Start
+		for _, t := range []time.Time{in.Start, in.End} {
+			if !t.After(now) || t.After(day) {
+				continue
+			}
+			if r := at(t); r < cheap-1e-6 || (r < cheap+1e-6 && !from.IsZero() && t.Before(from)) {
+				cheap, from = r, t
+			}
 		}
 	}
-	// The flat rate is the cheapest: the cheap hours start when the dearer window ends.
-	if inside && p.HomeRate <= cheap+eps && (from.IsZero() || insideEnd.Before(from)) {
-		from = insideEnd
-	}
-	if from.IsZero() {
+	// Two rates that read the same to the cent are no news.
+	if from.IsZero() || math.Round(cheap*100) >= math.Round(current*100) {
 		return Quote{}, false
 	}
 	return Quote{Rate: current, Cheap: cheap, Currency: p.Currency, CheapFrom: from.In(loc)}, true
@@ -123,7 +130,9 @@ func Charging(st *rivian.State, at, now time.Time) bool {
 	return strings.HasPrefix(cs, "charging") && cs != "charging_complete" && st.ChargerPowerKW > 0
 }
 
-func saving(st *rivian.State, packKWh float64, q Quote) (float64, int) {
+// saving is what moving the energy this charge would take before the cheap hours saves: no more than the charger
+// delivers until then.
+func saving(st *rivian.State, packKWh float64, q Quote, now time.Time) (float64, int) {
 	cap := st.BatteryCapacityKWh
 	if cap <= 0 {
 		cap = packKWh
@@ -132,8 +141,9 @@ func saving(st *rivian.State, packKWh float64, q Quote) (float64, int) {
 	if cap <= 0 || left <= 0 || st.BatteryLevelPct <= 0 {
 		return 0, 0
 	}
-	v := left / 100 * cap * (q.Rate - q.Cheap)
-	if q.Currency == "USD" && v < minSaving {
+	kwh := math.Min(left/100*cap, st.ChargerPowerKW*q.CheapFrom.Sub(now).Hours())
+	v := kwh * (q.Rate - q.Cheap)
+	if v < minSaving {
 		return 0, 0
 	}
 	return v, int(math.Round(st.ChargeTargetPct))
@@ -252,7 +262,7 @@ func (j *Job) check(ctx context.Context, v Vehicle, now time.Time) error {
 	if !won {
 		return nil
 	}
-	q.Saving, q.TargetPct = saving(st, v.PackKWh, q)
+	q.Saving, q.TargetPct = saving(st, v.PackKWh, q, now)
 	if err := j.Deliver(ctx, v.UserID, q); err != nil {
 		return fmt.Errorf("deliver: %w", err)
 	}
