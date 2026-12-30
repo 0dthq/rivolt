@@ -4396,9 +4396,7 @@ func changelogSource(adminOnly bool) *changelog.Source {
 	if adminOnly || strings.EqualFold(strings.TrimSpace(os.Getenv("RIVOLT_CHANGELOG")), "false") {
 		return nil
 	}
-	src := changelog.New("")
-	src.Running = version
-	return src
+	return changelog.New("")
 }
 
 // hostOnly strips the port from an "ip:port" address (the sessions store

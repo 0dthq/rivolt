@@ -6,6 +6,7 @@ ck() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got '$2' wan
 mkdir "$t/bin"
 cat >"$t/bin/gh" <<'STUB'
 #!/usr/bin/env bash
+if [ "$1" = api ]; then cat "$STATE/at-tag.yml"; exit 0; fi
 case "$2" in
   view) jq -n --arg b "$(cat "$STATE/body")" --argjson a "$([ -e "$STATE/claim" ] && echo '[{"name":"discord-posted.txt"}]' || echo '[]')" '{body:$b,isDraft:false,isPrerelease:false,assets:$a}' ;;
   upload) [ -e "$STATE/claim" ] && exit 1; : >"$STATE/claim" ;;
@@ -21,7 +22,7 @@ v=$(sed -n "${n}p" "$STATE/versions"); [ -n "$v" ] || v=$(tail -1 "$STATE/versio
 echo "{\"version\":\"$v\"}"
 STUB
 chmod +x "$t/bin/gh" "$t/bin/curl"
-new() { export STATE=$t/$1; mkdir "$STATE"; echo '- One.' >"$STATE/body"; printf '%s\n' "${@:2}" >"$STATE/versions"; }
+new() { export STATE=$t/$1; mkdir "$STATE"; echo '- One.' >"$STATE/body"; echo 'name: release-notes' >"$STATE/at-tag.yml"; printf '%s\n' "${@:2}" >"$STATE/versions"; }
 run() { PATH="$t/bin:$PATH" LIVE_GAP=0 LIVE_READS=5 DISCORD_RELEASES_WEBHOOK=http://hook.invalid bash "$here/announce-release.sh" "$1" >"$STATE/out" 2>&1; echo $?; }
 posts() { wc -l <"$STATE/posts" 2>/dev/null | tr -d ' ' || echo 0; }
 n() { [ -e "$STATE/posts" ] && posts || echo 0; }
@@ -44,10 +45,16 @@ ck "prod on a later version: nothing posted" "$(run v1.5.51)/$(n)" 1/0
 new rc 1.5.51-rc.1
 ck "rc tag posts nothing" "$(run v1.5.51-rc.1)/$(n)" 0/0
 new old 1.5.50
-ck "a release from before the claim posts nothing" "$(run v1.5.50)/$(n)" 0/0
+echo 'run: bash .github/scripts/discord-release.sh "$GITHUB_REF_NAME"' >"$STATE/at-tag.yml"
+ck "a tag that posted at its own tag posts nothing" "$(run v1.5.50)/$(n)" 0/0
 new hook 1.5.51
-ck "failed post: red, claim taken back" "$(HOOK_CODE=500 run v1.5.51)/$([ -e "$STATE/claim" ] && echo claimed || echo free)" 1/free
+ck "refused post: red, claim taken back" "$(HOOK_CODE=400 run v1.5.51)/$([ -e "$STATE/claim" ] && echo claimed || echo free)" 1/free
 ck "after it, a new run posts" "$(run v1.5.51)" 0
+for code in 500 000; do
+  new lost$code 1.5.51
+  ck "answer $code: red, claim kept" "$(HOOK_CODE=$code run v1.5.51)/$([ -e "$STATE/claim" ] && echo claimed || echo free)" 1/claimed
+  ck "answer $code: a new run posts nothing more" "$(run v1.5.51)/$(n)" 0/1
+done
 ck "the tag workflow posts nothing" "$(grep -ci 'discord' "$here/../workflows/release-notes.yml")" 0
 new atleast 1.5.52
 ck "atleast: an older tag is live" "$(PATH="$t/bin:$PATH" LIVE_GAP=0 LIVE_READS=3 bash "$here/live-version.sh" v1.5.9 atleast >/dev/null; echo $?)" 0
