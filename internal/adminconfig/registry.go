@@ -70,9 +70,6 @@ type Entry struct {
 	// differs from Name. Settings that had their own page keep the name that page audited under, so the audit
 	// filters and "Changed by" find every change, old and new.
 	AuditAs string `json:"-"`
-	// Hidden: left off the settings page unless its stored value can't be read. The code still reads it and the route still
-	// changes it.
-	Hidden bool `json:"-"`
 
 	validate func(raw json.RawMessage) (any, error)
 	summary  func(v any) map[string]any
@@ -127,8 +124,8 @@ var Entries = []Entry{
 	{Name: flags.SleepSafeName, Label: "Let parked trucks sleep", Group: "Vehicles", Affects: "vehicles", Risk: RiskNormal, Shape: ShapeVehicleSet, Editable: true,
 		Description: "While a parked truck reports sleep, Rivolt listens only for it to wake. Charging and driving record as usual. R2 trucks are not parked yet.",
 		validate:    vehicleSet, summary: vehicleSetSummary("")},
-	{Name: flags.WakeSafetyName, Label: "Wake safety (battery drain experiment)", Group: "Vehicles", Affects: "vehicles", Risk: RiskNormal, Shape: ShapeWakeSafety, Editable: true, Hidden: true,
-		Description: "Experiment switches: drop capture topics, skip REST polls while asleep, hold the subscription while asleep.",
+	{Name: flags.WakeSafetyName, Label: "Don't ask Rivian while a truck sleeps", Group: "Vehicles", Affects: "vehicles", Risk: RiskNormal, Shape: ShapeWakeSafety, Editable: true,
+		Description: "While these trucks report sleep, Rivolt skips its regular check with Rivian, apart from an occasional safety check. A wake is still seen at once.",
 		validate:    wakeSafety, summary: wakeSafetySummary},
 	{Name: flags.InactiveAccountPurgeName, Label: "Inactive account purge", Group: "Accounts", Affects: "users", Risk: RiskHigh, Shape: ShapeInactivePurge, Editable: true,
 		Description: "Warns at day 90 and deletes at day 120 accounts that never connected a vehicle. Dry run only counts.",

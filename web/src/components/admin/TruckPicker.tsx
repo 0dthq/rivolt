@@ -16,7 +16,7 @@ export function TruckPicker({
   if (isError) return <p role="alert" className="text-xs text-rose-300">Couldn't load the trucks. Close and open the setting again.</p>;
   if (isLoading) return <p className="text-xs text-neutral-400">Loading trucks…</p>;
   const known = new Set(trucks.map((t) => t.id));
-  const gone = picked.filter((id) => !known.has(id)).map((id) => ({ id, label: `A truck no longer here (${id})` }));
+  const gone = picked.filter((id) => !known.has(id)).map((id) => ({ id, label: `A removed truck (${id})` }));
   const t = q.trim().toLowerCase();
   const shown = [...gone, ...trucks].filter((c) => !t || c.label.toLowerCase().includes(t));
   return (

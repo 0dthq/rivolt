@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, type AdminConfigHistory, type AdminConfigItem } from "../../lib/api";
 import {
-  WAKE_SETS, audienceValue, isOn, limitNumber, parseIDs, purgeMode, purgeValue, reviewLines, sameValue, stateLabel, vehicleSetValue, wakeValue,
+  audienceValue, isOn, limitNumber, parseIDs, purgeMode, purgeValue, retiredOn, reviewLines, sameValue, stateLabel, vehicleSetValue, wakeValue,
   type AudienceValue, type KillSwitchValue, type LimitValue, type PurgeValue, type SwitchValue, type VehicleSetValue, type WakeValue,
 } from "../../lib/adminConfig";
 import { displayName, useUsersByIds } from "../../lib/adminUsersQuery";
@@ -145,7 +145,13 @@ function SettingRow({ item, byName, revert, onRevertDone, startOpen, onClosed }:
       changeRef.current?.focus();
     }
   }, [shown]);
-  const label = stateLabel(item);
+  // Cleared however the editor was opened.
+  useEffect(() => {
+    if (shown) setSaved(false);
+  }, [shown]);
+  const trucks = useTruckChoices(item.shape === "vehicle_set" || item.shape === "wake_safety");
+  const loaded = !trucks.isLoading && !trucks.isError && trucks.trucks.length > 0;
+  const label = stateLabel(item, loaded ? new Set(trucks.trucks.map((t) => t.id)) : undefined);
   return (
     <li ref={rowRef} data-setting={item.name} className="scroll-mt-24 py-3">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
@@ -180,7 +186,7 @@ function SettingRow({ item, byName, revert, onRevertDone, startOpen, onClosed }:
         </div>
         {item.editable ? (
           !shown && (
-            <button ref={changeRef} type="button" onClick={() => { setSaved(false); setEditing(true); }} aria-label={`Change ${item.label}`} className="adm-btn">
+            <button ref={changeRef} type="button" onClick={() => setEditing(true)} aria-label={`Change ${item.label}`} className="adm-btn">
               Change…
             </button>
           )
@@ -229,30 +235,17 @@ function SettingEditor({ item: live, revert, onSaved, onDone }: { item: AdminCon
   const [dryRun, setDryRun] = useState(!!(start as PurgeValue).dry_run || purgeMode(start as PurgeValue) === "off");
   // Under "only these trucks" an exception is just a truck not picked.
   const [vs, setVs] = useState<{ all: boolean; vehicles: string; except: string }>(() => {
-    const v = start as VehicleSetValue;
+    const v: VehicleSetValue = item.shape === "wake_safety" ? (start as WakeValue).rest_quiet ?? {} : (start as VehicleSetValue);
     return v.all
       ? { all: true, vehicles: "", except: lines(v.except) }
       : { all: false, vehicles: lines((v.vehicles ?? []).filter((id) => !v.except?.includes(id))), except: "" };
   });
-  const w0 = start as WakeValue;
-  const [wake, setWake] = useState(() =>
-    Object.fromEntries(WAKE_SETS.map((s) => [s.key, { all: !!w0[s.key]?.all, vehicles: lines(w0[s.key]?.vehicles), except: lines(w0[s.key]?.except) }])) as Record<
-      (typeof WAKE_SETS)[number]["key"],
-      { all: boolean; vehicles: string; except: string }
-    >,
-  );
   const ks = start as KillSwitchValue;
   const [paused, setPaused] = useState(!!ks.paused);
   const [reason, setReason] = useState(ks.reason ?? "");
   const [enabled, setEnabled] = useState(!!(start as SwitchValue).enabled);
   const field = item.limit_field ?? "limit";
   const [limit, setLimit] = useState(String((start as LimitValue)[field] ?? 0));
-  // Durations start empty (the default) unless the stored value sets them; then they start at what the
-  // code applies (clamped). An untouched default is never written into the stored value.
-  // Go reads JSON keys case-insensitively, so "Hold_Max" counts as set.
-  const storedKeys = Object.keys(((revert ? revert.before : item.value) ?? {}) as object).map((k) => k.toLowerCase());
-  const [checkEvery, setCheckEvery] = useState(storedKeys.includes("hold_check_every") ? w0.hold_check_every ?? "" : "");
-  const [holdMax, setHoldMax] = useState(storedKeys.includes("hold_max") ? w0.hold_max ?? "" : "");
   // The draft that was put up for review: any edit after that takes the review down again.
   const [reviewed, setReviewed] = useState<string | null>(null);
   const [stale, setStale] = useState<AdminConfigItem | null>(null);
@@ -270,20 +263,17 @@ function SettingEditor({ item: live, revert, onSaved, onDone }: { item: AdminCon
       case "inactive_purge":
         return purgeValue(dryRun, aud, users);
       case "vehicle_set":
-        return vehicleSetValue(vs.all ? { all: true, except: parseIDs(vs.except) } : { vehicles: parseIDs(vs.vehicles) });
-      case "wake_safety":
-        return wakeValue({
-          ...Object.fromEntries(WAKE_SETS.map((s) => [s.key, { all: wake[s.key].all, vehicles: parseIDs(wake[s.key].vehicles), except: parseIDs(wake[s.key].except) }])),
-          hold_check_every: checkEvery,
-          hold_max: holdMax,
-        });
+      case "wake_safety": {
+        const set = vs.all ? { all: true, except: parseIDs(vs.except) } : { vehicles: parseIDs(vs.vehicles) };
+        return item.shape === "wake_safety" ? wakeValue(set) : vehicleSetValue(set);
+      }
     }
     return {};
   })();
   const before = item.malformed ? {} : item.effective;
   const [initial] = useState(() => JSON.stringify(draft));
   // Nothing to save when the draft is what was loaded, unless the stored value needs cleaning up.
-  const unchanged = !item.malformed && (revert ? !reviewLines(item.shape, before, draft, undefined, item.limit_field).some((l) => l.changed) : !(item.warnings?.length) && sameValue(draft, JSON.parse(initial)));
+  const unchanged = !item.malformed && !(item.shape === "wake_safety" && retiredOn(before as WakeValue)) && (revert ? !reviewLines(item.shape, before, draft, undefined, item.limit_field).some((l) => l.changed) : !(item.warnings?.length) && sameValue(draft, JSON.parse(initial)));
   const needsUsers = (item.shape === "audience" || item.shape === "inactive_purge") && aud === "selected" && users.length === 0;
 
   const save = useMutation({
@@ -316,7 +306,7 @@ function SettingEditor({ item: live, revert, onSaved, onDone }: { item: AdminCon
 
   const userIDs = [...((before as AudienceValue | undefined)?.users ?? []), ...((draft as AudienceValue).users ?? [])];
   const names = useUsersByIds(item.shape === "audience" || item.shape === "inactive_purge" ? userIDs : []);
-  const trucks = useTruckChoices(item.shape === "vehicle_set");
+  const trucks = useTruckChoices(item.shape === "vehicle_set" || item.shape === "wake_safety");
   const nameOf = (id: string) => {
     const t = trucks.trucks.find((x) => x.id === id);
     if (t) return t.label;
@@ -344,29 +334,6 @@ function SettingEditor({ item: live, revert, onSaved, onDone }: { item: AdminCon
         ))}
       </tbody>
     </table>
-  );
-
-  const vehicleFields = (
-    prefix: string,
-    v: { all: boolean; vehicles: string; except: string },
-    set: (next: { all: boolean; vehicles: string; except: string }) => void,
-  ) => (
-    <fieldset className="space-y-2">
-      <legend className="text-xs font-medium text-[var(--adm-dim)]">{prefix}</legend>
-      <label className="flex items-center gap-1.5 text-sm text-[var(--adm-ink)]">
-        <input type="checkbox" checked={v.all} onChange={(e) => set({ ...v, all: e.target.checked })} /> Every vehicle
-      </label>
-      {!v.all && (
-        <label className="block text-xs text-[var(--adm-dim)]">
-          Vehicle ids, one per line
-          <textarea aria-label={`${prefix}: vehicle ids`} value={v.vehicles} onChange={(e) => set({ ...v, vehicles: e.target.value })} rows={2} className="input mt-1 !w-full font-mono sm:!w-80" />
-        </label>
-      )}
-      <label className="block text-xs text-[var(--adm-dim)]">
-        Except, one per line
-        <textarea aria-label={`${prefix}: except`} value={v.except} onChange={(e) => set({ ...v, except: e.target.value })} rows={1} className="input mt-1 !w-full font-mono sm:!w-80" />
-      </label>
-    </fieldset>
   );
 
   // Focus follows the step: into the editor when it opens, onto the review when it is shown.
@@ -449,7 +416,7 @@ function SettingEditor({ item: live, revert, onSaved, onDone }: { item: AdminCon
           {aud === "selected" && <UserPicker label={item.label} picked={users} onChange={setUsers} />}
         </>
       )}
-      {item.shape === "vehicle_set" && (
+      {(item.shape === "vehicle_set" || item.shape === "wake_safety") && (
         <>
           <fieldset>
             <legend className="text-xs font-medium text-[var(--adm-dim)]">On for</legend>
@@ -470,24 +437,6 @@ function SettingEditor({ item: live, revert, onSaved, onDone }: { item: AdminCon
           />
         </>
       )}
-      {item.shape === "wake_safety" && (
-        <>
-          {WAKE_SETS.map((s) => (
-            <div key={s.key}>{vehicleFields(s.label, wake[s.key], (next) => setWake((p) => ({ ...p, [s.key]: next })))}</div>
-          ))}
-          <div className="flex flex-wrap gap-4">
-            <label className="block text-xs text-[var(--adm-dim)]">
-              Wake check while held (1m to 15m)
-              <input value={checkEvery} onChange={(e) => setCheckEvery(e.target.value)} placeholder="5m" className="input mt-1 !w-28" />
-            </label>
-            <label className="block text-xs text-[var(--adm-dim)]">
-              Longest hold (5m to 2h)
-              <input value={holdMax} onChange={(e) => setHoldMax(e.target.value)} placeholder="30m" className="input mt-1 !w-28" />
-            </label>
-          </div>
-        </>
-      )}
-
       {reviewing ? (
         <div ref={reviewRef} tabIndex={-1} data-setting-review-step className="outline-none">
         {item.risk === "high" ? (

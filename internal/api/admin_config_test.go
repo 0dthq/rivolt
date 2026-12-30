@@ -236,17 +236,6 @@ func TestAdminConfigGet_ListsRegistryWithVersionsAndMalformed(t *testing.T) {
 	}
 }
 
-// A hidden setting that reads fine is not listed; an unreadable one still is (above), so it can't sit there unnoticed.
-func TestAdminConfigGet_LeavesHiddenSettingsOff(t *testing.T) {
-	st := newFakeConfigStore()
-	st.rows[flags.WakeSafetyName] = flags.Row{Name: flags.WakeSafetyName, Value: json.RawMessage(`{"rest_quiet":{"vehicles":["01-1"]}}`), UpdatedAt: time.Now()}
-	w := httptest.NewRecorder()
-	handleAdminConfigGet(st)(w, httptest.NewRequest(http.MethodGet, "/api/admin/config", nil))
-	if body := w.Body.String(); w.Code != http.StatusOK || strings.Contains(body, flags.WakeSafetyName) || !strings.Contains(body, flags.SleepSafeName) {
-		t.Fatalf("%d %s", w.Code, body)
-	}
-}
-
 func TestConfigAuditSpec_BeforeAndAfterAreCounts(t *testing.T) {
 	st := newFakeConfigStore()
 	st.rows[flags.RivianReceiptsName] = flags.Row{Name: flags.RivianReceiptsName, Value: json.RawMessage(`{"users":["` + cfgUser + `"]}`), UpdatedAt: time.Now()}
@@ -413,14 +402,5 @@ func TestConfigAuditSpec_FormerPagesKeepTheirAuditNames(t *testing.T) {
 	e, _ := adminconfig.Find(flags.RivianReceiptsName)
 	if spec := configAuditSpec(nil, e); spec.action != "flag.rivian_receipts" || spec.targetID != "rivian_receipts" {
 		t.Fatalf("rivian_receipts audited as %s %s", spec.action, spec.targetID)
-	}
-}
-
-// A change to a setting that has left the page says so, instead of a Revert that opens nothing.
-func TestAdminConfigHistory_HiddenSettingSaysWhy(t *testing.T) {
-	st := newFakeConfigStore()
-	st.history = map[int64]flags.HistoryRow{5: {AuditID: 5, Name: flags.WakeSafetyName, After: json.RawMessage(`{}`)}}
-	if w := getConfigHistory(t, st, "5"); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "not edited on the settings page") {
-		t.Fatalf("history: %d %s", w.Code, w.Body)
 	}
 }

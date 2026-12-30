@@ -83,11 +83,7 @@ func handleAdminConfigGet(store configFlagStore) http.HandlerFunc {
 		}
 		items := make([]configItem, 0, len(adminconfig.Entries))
 		for _, e := range adminconfig.Entries {
-			it := newConfigItem(e, rows[e.Name])
-			if e.Hidden && !it.Malformed {
-				continue
-			}
-			items = append(items, it)
+			items = append(items, newConfigItem(e, rows[e.Name]))
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"items": items, "refresh_seconds": int(flags.DefaultPollInterval / time.Second)})
 	}
@@ -222,10 +218,6 @@ func handleAdminConfigHistory(store configFlagStore) http.HandlerFunc {
 		}
 		before, malformed := e.Effective(raw)
 		item := newConfigItem(e, rows[e.Name])
-		if e.Hidden && !item.Malformed {
-			writeJSON(w, http.StatusNotFound, map[string]any{"error": "that setting is not edited on the settings page"})
-			return
-		}
 		// changed_since: the setting reads differently now than right after that change, so reverting it
 		// also undoes what was changed later.
 		after, _ := e.Effective(h.After)
