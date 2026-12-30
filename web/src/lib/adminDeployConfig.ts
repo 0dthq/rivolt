@@ -134,8 +134,11 @@ export function settingRows(view: DeployView): DeployRow[] {
   const marked = new Set(view.warnings.filter((w) => w.name).map((w) => `${w.column} ${w.name}`));
   const rows = view.names.map((name) => {
     const lines = new Map<string, { line: DeployLine; columns: DeployColumn[] }>();
+    // A standby's values are what Git renders, and Git does not render a Secret's: a hidden setting missing there is unknown, not "not set".
+    const secret = view.columns.every((col) => !col.reporting || col.vars.get(name)?.value == null);
     for (const col of view.columns) {
       const v = col.vars.get(name);
+      if (!v && !col.reporting && secret) continue;
       const text = v ? cellText(v) : "not set";
       const off = marked.has(`${col.key} ${name}`);
       const id = JSON.stringify([text, !v || v.value == null, off]);
