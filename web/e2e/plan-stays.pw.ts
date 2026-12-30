@@ -35,7 +35,7 @@ const edit = async (page: Page) => {
   }).toPass({ timeout: 15000 });
 };
 
-async function open(page: Page, days: 1 | 3, made: "just made" | "opened from Saved") {
+async function open(page: Page, days: 1 | 3, made: "just made" | "opened from Saved" | "never planned") {
   await page.setViewportSize({ width: 393, height: 852 });
   await page.clock.setFixedTime(new Date(NOW));
   await stubApi(page, { designPreview: ["plan_v2"] });
@@ -45,7 +45,7 @@ async function open(page: Page, days: 1 | 3, made: "just made" | "opened from Sa
   const old = days === 1 ? planFor(at(A), at(D)) : { kind: "multiday", request: { start_at: LEAVES, tz: "America/Chicago", origin: A, days: [{ end: B, overnight: {} }, { end: C, overnight: {} }, { end: D }] }, ...daysFor([A, B, C, D]) };
   const inputs = { origin: A, destination: D, extra_stops: nights, overnight_flags: nights.map(() => true), departure_at: "2026-11-18T09:00", departure_local: "2026-11-18T08:00", departure_tz: "America/Denver" };
   await page.route("**/api/trips/zones", (r) => r.fulfill({ json: { zones: (r.request().postDataJSON() as { points: { lon: number }[] }).points.map((p) => (p.lon === D.lon ? "America/Chicago" : "America/Denver")) } }));
-  await page.route("**/api/trips/saved", (r) => r.fulfill({ json: [{ id: "st-a", name: "Way back", created_at: NOW, updated_at: NOW, inputs, plan: old }] }));
+  await page.route("**/api/trips/saved", (r) => r.fulfill({ json: [{ id: "st-a", name: "Way back", created_at: NOW, updated_at: NOW, inputs, plan: made === "never planned" ? undefined : old }] }));
   await page.route("**/api/service/enabled", (r) => r.fulfill({ json: { prep: false, tracker: false, send_to_truck: true } }));
   await page.route("**/api/send-to-truck/**", (r) => {
     if (r.request().method() !== "POST") return r.fulfill({ json: { can_send: true, reason: "" } });
@@ -65,6 +65,7 @@ async function open(page: Page, days: 1 | 3, made: "just made" | "opened from Sa
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: /^Saved/ }).click();
   await page.getByRole("button", { name: /Way back/ }).first().click();
+  if (made === "never planned") return net;
   await expect(card(page).first()).toBeVisible();
   if (made === "just made") {
     await expect(page.getByText(/Showing saved snapshot/)).toBeVisible();
@@ -226,4 +227,42 @@ for (const days of [1, 3] as const) for (const when of ["at once", "as the page 
   await expect.poll(gap).toBe(8);
   await page.waitForTimeout(600);
   expect(await gap()).toBe(8);
+});
+
+// A wide screen: the page goes down to the Plan button while it plans, and the form folds when the days arrive. It must not stay that far down,
+// inside Day 1: it rests where it was when Re-plan now was pressed, with the trip's title and Edit in sight.
+for (const when of ["at once", "after it got there"] as const) test(`Re-plan now on a wide screen, by days: a plan that arrives ${when} leaves the page where it was · @webkit`, async ({ page }) => {
+  const net = await open(page, 3, "opened from Saved");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await remember(page);
+  net.answer = when === "at once" ? "plan" : "wait";
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  const before = await page.evaluate(() => window.scrollY);
+  await page.getByRole("button", { name: "Re-plan now" }).click();
+  if (net.answer === "wait") {
+    await inView(page, "[data-plan-submit]");
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(before); // else this shows nothing
+    net.answer = "plan";
+    net.let();
+  }
+  await expect(page.getByText(/Showing saved snapshot/)).toHaveCount(0);
+  await expect(go(page)).toBeHidden();
+  await expect.poll(() => sameMaps(page)).toBe(false);
+  await expect(card(page)).toHaveCount(3);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
+  await page.waitForTimeout(1200); // past the second in which the page is still looked after
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  await expect(page.locator("[data-plan-edit]")).toBeInViewport({ ratio: 1 });
+});
+
+// The first plan of a trip by days: there was no result to rest on, and the new one is shown from its start.
+test("a first plan on a wide screen, by days, is in sight from its start · @webkit", async ({ page }) => {
+  await open(page, 3, "never planned");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await edit(page);
+  await go(page).click();
+  await expect(card(page)).toHaveCount(3);
+  await page.waitForTimeout(1200);
+  await expect(page.locator("[data-plan-edit]")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText(/^3-day trip:/)).toBeInViewport();
 });

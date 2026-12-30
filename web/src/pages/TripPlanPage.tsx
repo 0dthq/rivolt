@@ -83,10 +83,14 @@ export default function TripPlanPage() {
   const replanning = useIsMutating({ mutationKey: replanKey(opened) }) > 0;
   const askedAtRef = useRef<number | null>(null);
   const scrolledAtRef = useRef(0);
+  // Where the page rested when a new plan was asked for over a folded result: a wide screen goes back there.
+  const pressedRef = useRef<number | null>(null);
   useEffect(() => onPersonScrolls(() => { scrolledAtRef.current = performance.now(); }), []);
   useEffect(() => {
-    if (planning || replanning) askedAtRef.current = performance.now();
-  }, [planning, replanning]);
+    if (!planning && !replanning) return;
+    askedAtRef.current = performance.now();
+    pressedRef.current = hasResult && !document.querySelector("[data-plan-edit][aria-expanded='true']") ? window.scrollY : null;
+  }, [planning, replanning]); // eslint-disable-line react-hooks/exhaustive-deps
   const openedPlan = !!(loadedSnapshot || (multidaySnapshot && !multidaySnapshot.replan));
   const openedPlanRef = useRef(openedPlan);
   openedPlanRef.current = openedPlan;
@@ -95,6 +99,8 @@ export default function TripPlanPage() {
     // A saved plan was opened, not asked for: what counts is from now on.
     const from = (openedPlanRef.current ? null : askedAtRef.current) ?? performance.now();
     askedAtRef.current = null;
+    const pressed = openedPlanRef.current ? null : pressedRef.current;
+    pressedRef.current = null;
     const start = performance.now();
     let frame = 0;
     let put: number | null = null; // where this effect left the page
@@ -103,8 +109,16 @@ export default function TripPlanPage() {
       const top = document.querySelector("[data-plan-edit][aria-expanded='true']") ? null : restScroll(v2); // null too while the form is open over the plan
       if (top !== null) {
         const el = document.querySelector("[data-plan-area='map']:not([data-empty]), [data-plan-wide]");
-        if (put === null && window.innerWidth >= 1024 && el && el.getBoundingClientRect().top < window.innerHeight * 0.7) return;
         const off = (y: number) => Math.abs(window.scrollY - y) > 1;
+        if (put === null && window.innerWidth >= 1024 && el) {
+          // The plan was asked for from here, to the result: the page is back, from the Plan button it went to meanwhile.
+          if (pressed !== null) return window.scrollTo({ top: pressed, behavior: "instant" });
+          const at = el.getBoundingClientRect().top;
+          const under = document.querySelector("header.sticky")?.getBoundingClientRect().bottom ?? 0;
+          if (at >= under && at < window.innerHeight * 0.7) return;
+          // Its start is above the screen (Plan was pressed at the foot of a tall form): shown from the page's top, if it is in sight from there.
+          if (at < under && at + window.scrollY < window.innerHeight * 0.7) return window.scrollTo({ top: 0, behavior: "instant" });
+        }
         if (put !== null && off(put) && off(top)) return; // moved by a person, also by the iPhone's clock
         if (off(top)) window.scrollTo({ top, behavior: "instant" });
         put = window.scrollY;
