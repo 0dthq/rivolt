@@ -274,7 +274,8 @@ export default function NowCard({
       // Nor while the page's first reads are out (lib/useSettled): a height from before the card has its content would be held over it.
       const settling = () => document.documentElement.hasAttribute("data-settling");
       const save = () => { if (!settling() && !held()) rememberCardHeight(vehicleID, true, kind, height(), hero()); };
-      const ro = new ResizeObserver(save);
+      // Nothing is read for boxes reported as 0 (see ArcGauge).
+      const ro = new ResizeObserver((entries) => { if (entries.some((e) => e.contentRect.height > 0)) save(); });
       const watch = () => {
         ro.disconnect();
         ro.observe(el);
