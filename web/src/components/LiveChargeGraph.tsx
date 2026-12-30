@@ -22,7 +22,8 @@ export function powerMax(peak: number): number {
 }
 
 // The open charge and its smoothed series, shared by the Live page's graph and the Now card's.
-export function useOpenChargeSeries(vehicleId: string, enabled = true) {
+// `asOfMs` is the time of an old reading: a truck gone quiet mid-charge keeps its graph, judged open as of then and not as of now.
+export function useOpenChargeSeries(vehicleId: string, enabled = true, asOfMs?: number) {
   const charges = useQuery<Charge[]>({
     queryKey: ["charges", "open", vehicleId],
     queryFn: () => backend.charges(5),
@@ -30,7 +31,7 @@ export function useOpenChargeSeries(vehicleId: string, enabled = true) {
     staleTime: 30_000,
     enabled,
   });
-  const open = charges.data?.find((c) => c.VehicleID === vehicleId && isActiveCharge(c));
+  const open = charges.data?.find((c) => c.VehicleID === vehicleId && isActiveCharge(c, asOfMs));
   const startedMs = open ? new Date(open.StartedAt).getTime() : NaN;
 
   const samples = useQuery<Sample[]>({

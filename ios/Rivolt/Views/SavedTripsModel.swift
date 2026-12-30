@@ -98,7 +98,7 @@ final class SavedTripsModel {
         if let saved = trip.saved, saved.plan == body.plan, saved.advice != .null { body.advice = saved.advice }
         do {
             let saved = try await call(body)
-            screen.saved(saved, for: trip.id)
+            screen.saved(saved, for: trip)
             if let i = trips.firstIndex(where: { $0.id == saved.id }) { trips[i] = saved } else { trips.insert(saved, at: 0) }
             saveState = .saved(saved.name)
         } catch {

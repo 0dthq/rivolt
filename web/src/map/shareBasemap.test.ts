@@ -42,6 +42,37 @@ describe("shareBasemapStyle", () => {
   });
 });
 
+describe("paperBasemapStyle", () => {
+  const paths: [number, number][][] = [[[34, -118], [35, -117]], [[36, -116], [37, -115]]];
+  const make = async (glyphs: string) => (await import("./shareBasemap")).paperBasemapStyle(ORIGIN, "/api/maps/tiles/us.pmtiles", glyphs, paths);
+  const bg = (s: { layers: { type: string; paint?: unknown }[] }) => (s.layers.find((l) => l.type === "background")!.paint as Record<string, string>)["background-color"];
+
+  it("is light, and the dark card's style stays dark", async () => {
+    const { shareBasemapStyle } = await import("./shareBasemap");
+    expect(bg(await make(""))).toBe("#E9EBE6");
+    expect(bg(shareBasemapStyle(ORIGIN, "/api/maps/tiles/us.pmtiles"))).toBe("#080B10");
+  });
+  it("without names has no symbol layer and no glyphs, and the route on top with its segments apart", async () => {
+    const s = await make("");
+    expect(s.layers.some((l) => l.type === "symbol")).toBe(false);
+    expect(s.glyphs).toBeUndefined();
+    expect(styleURLs(s)).toEqual([`pmtiles://${ORIGIN}/api/maps/tiles/us.pmtiles`]);
+    expect(s.layers.at(-1)!.id).toBe("route");
+    expect((s.sources.route as unknown as { data: { geometry: { coordinates: number[][][] } } }).data.geometry.coordinates).toEqual([[[-118, 34], [-117, 35]], [[-116, 36], [-115, 37]]]);
+  });
+  it("with names has only states and larger cities, over the route, from our own fonts", async () => {
+    const s = await make("/api/maps/glyphs/{fontstack}/{range}.pbf");
+    expect(s.layers.filter((l) => l.type === "symbol").map((l) => l.id)).toEqual(["places_locality", "places_region", "route-room"]);
+    expect(s.layers.findIndex((l) => l.id === "route")).toBeLessThan(s.layers.findIndex((l) => l.type === "symbol"));
+    expect(styleURLs(s).every((u) => u.replace("pmtiles://", "").startsWith(ORIGIN + "/"))).toBe(true);
+    for (const l of s.layers) if (l.type === "symbol") expect(l.layout!["text-font"]).toEqual(["Noto Sans Medium"]);
+  });
+  it("keeps the water, borders and main roads", async () => {
+    const ids = (await make("")).layers.map((l) => l.id);
+    for (const id of ["water", "boundaries", "roads_highway", "roads_major"]) expect(ids).toContain(id);
+  });
+});
+
 describe("renderShareBasemap", () => {
   beforeEach(() => vi.resetModules());
   afterEach(() => {
@@ -52,7 +83,8 @@ describe("renderShareBasemap", () => {
     document.body.innerHTML = "";
   });
 
-  async function run(segments: string[]) {
+  async function run(segments: string[], look?: { paper?: boolean; names?: boolean }) {
+    vi.resetModules(); // each run its own map
     let options: Record<string, unknown> | undefined;
     class FakeMap {
       constructor(o: Record<string, unknown>) {
@@ -77,11 +109,11 @@ describe("renderShareBasemap", () => {
     }
     vi.doMock("./loader", () => ({ loadMapLibre: async () => ({ Map: FakeMap }) }));
     vi.doMock("./webgl", () => ({ webglAvailable: () => true }));
-    vi.doMock("../lib/config", () => ({ tilesPMTilesURL: () => "/api/maps/tiles/us.pmtiles" }));
+    vi.doMock("../lib/config", () => ({ tilesPMTilesURL: () => "/api/maps/tiles/us.pmtiles", tilesGlyphsURL: () => "/api/maps/glyphs/{fontstack}/{range}.pbf" }));
     // jsdom has no 2d canvas; the picture copy is not what is under test.
     HTMLCanvasElement.prototype.getContext = (() => ({ drawImage() {} })) as never;
     const { renderShareBasemap } = await import("./shareBasemap");
-    const out = await renderShareBasemap(segments, 920, 300);
+    const out = await renderShareBasemap(segments, 920, 300, look);
     return { out, options: options! };
   }
 
@@ -109,6 +141,15 @@ describe("renderShareBasemap", () => {
   it("keeps a gap between segments: two lines, never joined", async () => {
     const { out } = await run([enc([[34, -118], [34.1, -118.1]]), enc([[34.3, -118.3], [34.4, -118.4]])]);
     expect(out?.lines.length).toBe(2);
+  });
+
+  it("asks for the light style on paper, with a symbol layer only when names are wanted, and the dark one otherwise", async () => {
+    const seg = [enc([[34, -118], [35, -117]])];
+    const has = (o: Record<string, unknown>) => (o.style as { layers: { type: string }[] }).layers.some((l) => l.type === "symbol");
+    const dark = await run(seg), plain = await run(seg, { paper: true }), named = await run(seg, { paper: true, names: true });
+    expect([dark, plain, named].map((r) => r.out!.paper)).toEqual([false, true, true]);
+    expect([dark, plain, named].map((r) => has(r.options))).toEqual([false, false, true]);
+    expect([dark, plain, named].map((r) => r.out!.lines.length)).toEqual([1, 0, 0]); // on paper the route is in the picture already
   });
 
   it("returns null with no tile archive", async () => {

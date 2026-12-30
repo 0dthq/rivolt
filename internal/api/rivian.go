@@ -66,7 +66,7 @@ func httpStatusForUpstream(err error) int {
 	if errors.Is(err, rivian.ErrUpstreamPaused) {
 		return http.StatusServiceUnavailable
 	}
-	if errors.Is(err, syntheticplan.ErrRouteService) {
+	if errors.Is(err, syntheticplan.ErrRouteService) || errors.Is(err, errOwnerBusy) {
 		return http.StatusServiceUnavailable
 	}
 	var ue *rivian.UpstreamError
@@ -142,6 +142,12 @@ func upstreamErrorBody(err error) (int, map[string]any) {
 		// Our own service, not Rivian: its class lets the page say so. The error text names an internal address, so it is not sent.
 		return status, map[string]any{"error": routeServiceDown, "class": classRouteService}
 	}
+	if errors.Is(err, errOwnerBusy) {
+		return status, map[string]any{"error": ownerBusy, "class": classOwnerBusy}
+	}
+	if errors.Is(err, errPlanTooLong) {
+		return status, map[string]any{"error": errPlanTooLong.Error(), "class": classPlanTooLong}
+	}
 	var ue *rivian.UpstreamError
 	switch {
 	case errors.As(err, &ue):
@@ -184,6 +190,17 @@ type rivianStatusDTO struct {
 	// flagged needs_reauth; the web and iOS banners show them from 14 days out.
 	SessionExpiresAt *time.Time `json:"session_expires_at,omitempty"`
 	SessionDaysLeft  *int       `json:"session_days_left,omitempty"`
+}
+
+// setExpiry fills the expiry fields from the session's end; a zero time leaves them out. To the second, so the pod that holds the session and one
+// that reads the stored sign-in time (kept to the microsecond) give the same answer.
+func (d *rivianStatusDTO) setExpiry(exp time.Time) {
+	if exp.IsZero() {
+		return
+	}
+	exp = exp.UTC().Truncate(time.Second)
+	days := max(0, int(math.Ceil(time.Until(exp).Hours()/24)))
+	d.SessionExpiresAt, d.SessionDaysLeft = &exp, &days
 }
 
 // pausedReasonOperator is the only value PausedReason takes.
@@ -251,6 +268,9 @@ func handleRivianStatus(reg rivian.AccountRegistry, store *secrets.Store, sqlDB 
 			}
 			if dto.Authenticated {
 				dto.Email = accountEmailsFrom(r.Context()).of(r.Context(), uid, st.SessionVersion)
+				if !st.NeedsReauth {
+					dto.setExpiry(rivian.SessionExpiry(st.SignedInAt, rivian.ConfiguredSessionLifetime))
+				}
 			}
 			if !dto.Authenticated && store != nil {
 				// The password leg may have run on a pod that kept nothing; the OTP challenge it stored is not a session token.
@@ -300,13 +320,7 @@ func handleRivianStatus(reg rivian.AccountRegistry, store *secrets.Store, sqlDB 
 			NeedsReauthReason: reason,
 		}
 		if authd && !needs {
-			if exp := lc.Snapshot().ExpiresAt(rivian.ConfiguredSessionLifetime); !exp.IsZero() {
-				days := int(math.Ceil(time.Until(exp).Hours() / 24))
-				if days < 0 {
-					days = 0
-				}
-				dto.SessionExpiresAt, dto.SessionDaysLeft = &exp, &days
-			}
+			dto.setExpiry(lc.Snapshot().ExpiresAt(rivian.ConfiguredSessionLifetime))
 		}
 		writeJSON(w, http.StatusOK, withPause(dto))
 		// Self-heal accounts that connected Rivian before the eager

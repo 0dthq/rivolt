@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi, VEHICLE_ID } from "./stub";
+import { quiet } from "./settle";
 
 // The public demo shell: every /demo/* route renders the real page, and a
 // signed-out visitor never trips an endpoint outside the demo allowlist
@@ -59,7 +60,7 @@ for (const r of ROUTES) {
     await expect(page.getByText(r.text).first()).toBeVisible();
     // The shell nav is the app's, under /demo.
     await expect(page.getByRole("link", { name: "Activity" }).first()).toHaveAttribute("href", "/demo/activity");
-    await page.waitForTimeout(1200);
+    await quiet(page);
     expect(bad, bad.join("\n")).toEqual([]);
   });
 }
@@ -80,7 +81,7 @@ for (const [vpName, vp] of [
         // On a phone the pages drop their subtitle line; the heading says where we are.
         const heading = "heading" in r ? r.heading : undefined;
         await expect(vpName === "iphone" && heading ? page.getByRole("heading", { name: heading }).first() : page.getByText(r.text).first()).toBeVisible();
-        await page.waitForTimeout(900);
+        await quiet(page);
         await page.screenshot({ path: path.join(SHOTS, `demo-${r.name}-${vpName}-${theme}.png`), fullPage: vpName === "desktop" ? false : false });
       }
       expect(bad, bad.join("\n")).toEqual([]);
@@ -122,7 +123,7 @@ test("demo planner: preset trips render the real planner result; custom trips ne
   await page.getByRole("tab", { name: "Plan vs actual" }).click();
   await expect(page.getByText(/Likely match/).first()).toBeVisible();
   await expect(page.getByText(/preview ·|high match/)).toHaveCount(0);
-  await page.waitForTimeout(800);
+  await quiet(page);
   // The default stub preset has NO route_polyline: the map must not fall
   // back to the routing proxy (401 for anonymous visitors).
   expect(valhalla).toEqual([]);
@@ -144,7 +145,7 @@ for (const [vpName, vp, scheme] of [
     await page.goto("/demo/trips/plan");
     await page.getByTestId("demo-presets").getByRole("button", { name: /LA to Las Vegas/ }).click();
     await expect(page.getByText(/Sample Fast Charge, Barstow/).first()).toBeVisible();
-    await page.waitForTimeout(800);
+    await quiet(page);
     await page.addStyleTag({ content: "nav, header, [class*=fixed], [class*=sticky] { position: static !important; }" });
     await page.screenshot({ path: path.join(SHOTS, `demo-plan-preset-${vpName}-${scheme}.png`), fullPage: true });
     await ctx.close();
@@ -158,7 +159,7 @@ test("demo planner: a missing Plan vs Actual (seed not run) shows no error and n
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/demo/trips/plan");
   await expect(page.getByTestId("demo-presets")).toBeVisible();
-  await page.waitForTimeout(1200);
+  await quiet(page);
   // No Plan vs actual card content, no error copy.
   await expect(page.getByText(/Couldn't update|Planner failed|Something went wrong/)).toHaveCount(0);
   await expect(page.getByText("Was this your trip")).toHaveCount(0);
@@ -202,7 +203,7 @@ test("demo planner: a preset with a stored polyline still renders (straight legs
   await page.goto("/demo/trips/plan");
   await page.getByTestId("demo-presets").getByRole("button", { name: /LA to Las Vegas/ }).click();
   await expect(page.getByText(/Sample Fast Charge, Barstow/).first()).toBeVisible();
-  await page.waitForTimeout(800);
+  await quiet(page);
   expect(errors).toEqual([]);
 });
 
@@ -219,7 +220,7 @@ test("demo Truck: the range-at-temperatures card shows sample figures", async ({
   const bad = watch(page);
   await page.goto("/demo/truck");
   await expect(page.locator("[data-cold-range]")).toContainText("from your own drives (estimate)");
-  await page.waitForTimeout(800);
+  await quiet(page);
   expect(bad, bad.join("\n")).toEqual([]);
 });
 
@@ -235,6 +236,6 @@ test("demo money: the savings card is labelled as a sample truck with an example
   await expect(card).not.toContainText("your own home charges");
   // The demo answers for one month, so there is no month switch.
   await expect(page.getByRole("button", { name: "This month so far" })).toHaveCount(0);
-  await page.waitForTimeout(800);
+  await quiet(page);
   expect(bad, bad.join("\n")).toEqual([]);
 });

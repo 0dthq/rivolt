@@ -35,22 +35,31 @@ for (const [at, width] of [["phone", 393], ["desktop", 1280]] as const) {
     await expect(chips(page, "To").first()).toHaveText("Home");
     await expect(chips(page, "To")).toHaveText(["Home", "CB", "CB 2"]);
 
-    // No stop between: the start is asked for.
+    // No stop between: both ends stay, and Plan says what is missing.
     await chips(page, "To").first().click();
-    await expect(from.locator("input")).toBeFocused();
+    await expect(from).toContainText("Home");
     await expect(field(page, "To")).toContainText("Home");
-
-    // With a stop between it is a round trip: both ends stay.
+    await page.getByRole("button", { name: "Plan trip" }).click();
+    await expect(page.locator("[data-plan-needs-stop]")).toHaveText("From and To are the same place. Add a stop to plan a round trip.");
+    expect(bodies).toHaveLength(0);
+    // Typing "home" finds it too.
+    await from.getByRole("button", { name: "Clear From" }).click();
     await from.locator("input").fill("home");
     await from.locator("[data-search-home]").click();
+    // Home to Home picked from the From side says the same.
+    await expect(page.locator("[data-plan-needs-stop]")).toHaveCount(0);
+    await page.getByRole("button", { name: "Plan trip" }).click();
+    await expect(page.locator("[data-plan-needs-stop]")).toBeVisible();
+    expect(bodies).toHaveLength(0);
     await field(page, "To").getByRole("button", { name: "Clear To" }).click();
+
+    // With a stop between it is a round trip: both ends stay.
     await page.getByRole("button", { name: /More options/ }).click();
     await page.getByRole("button", { name: "+ add via stop" }).click();
     await page.getByPlaceholder("Search city or place…").fill("Rapid");
     await page.getByRole("button", { name: /Rapid City/ }).click();
     await chips(page, "To").first().click();
-    await expect(from).toContainText("Home");
-    await expect(field(page, "To")).toContainText("Home");
+    await expect(page.locator("[data-plan-needs-stop]")).toHaveCount(0);
     await page.getByRole("button", { name: "Plan trip" }).click();
     await expect.poll(() => bodies.length).toBe(1);
     const way = (bodies[0] as { waypoints: { latitude: number }[] }).waypoints.map((w) => w.latitude);

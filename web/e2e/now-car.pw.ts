@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi, VEHICLE_ID, vehicleState } from "./stub";
 
-// The Now hero shows the vehicle's Rivian image: three-quarter when parked, the same whole truck while charging, the design
+// The Now hero shows the vehicle's Rivian image: three-quarter when parked (a charge shows the charging card instead), the design
 // that matches the theme. Without images, or when one fails to load, the sketch of the model shows. Image URLs here are made up and served by the test.
 const names = ["front", "in-use", "overhead", "rear", "side-charging", "side-rear", "side", "three-quarter"];
 const images = names.flatMap((placement) =>
@@ -12,7 +12,7 @@ const images = names.flatMap((placement) =>
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 
 async function open(page: Page, o: { scenario?: "parked" | "charging"; theme?: "dark" | "light"; withImages?: boolean; model?: string }) {
-  // No position and a paused charge (no power) leave the card without a slot, so the picture shows.
+  // A paused charge (no power).
   const paused = o.scenario === "charging" ? { nowEndpoint: true, chargeCase: { elapsedMin: 60, soc: () => 50, kw: () => 0 } } : {};
   await stubApi(page, { scenario: o.scenario ?? "parked", noFix: true, ...paused });
   await page.route("**/img.example/**", (r) => r.fulfill({ status: 200, contentType: "image/png", body: PNG }));
@@ -36,9 +36,16 @@ test("light theme picks the light design", async ({ page }) => {
   await expect(page.getByTestId("now-car")).toHaveAttribute("src", "https://img.example/three-quarter-light.png");
 });
 
-test("charging shows the whole truck, never the cropped side-charging image", async ({ page }) => {
+test("charging with no power reading shows the charging card, not the picture or the sketch", async ({ page }) => {
   await open(page, { scenario: "charging" });
-  await expect(page.getByTestId("now-car")).toHaveAttribute("src", "https://img.example/three-quarter-dark.png");
+  await expect(page.getByTestId("now-pill")).toHaveText("Starting to charge…");
+  await expect(page.getByTestId("now-charge-power")).toHaveCount(0);
+  const hero = page.locator("[data-now-v2]");
+  await expect(hero).not.toContainText("Charging to");
+  await expect(hero).not.toContainText("when done");
+  await expect(hero).not.toContainText("mi/h");
+  await expect(page.getByTestId("now-car")).toHaveCount(0);
+  await expect(page.getByTestId("now-car-sketch")).toHaveCount(0);
 });
 
 test("no images: no broken picture, the sketch of the model shows (R1T, R1S, anything else is R1S), in both themes", async ({ page }) => {
@@ -100,20 +107,4 @@ test("touch: the Live button keeps its 44 px target", async ({ browser }) => {
   const live = await page.getByTestId("now-live-link").boundingBox();
   expect(live!.height).toBeGreaterThanOrEqual(44);
   await ctx.close();
-});
-
-test("charging: the bolt on the sketch stays small", async ({ page }) => {
-  await open(page, { scenario: "charging", withImages: false });
-  const sketch = await page.getByTestId("now-car-sketch").boundingBox();
-  const bolt = await page.locator("[data-testid=now-car-sketch] > svg").nth(1).boundingBox();
-  expect(bolt!.width).toBeLessThan(sketch!.width / 4);
-});
-
-test("charging: the bolt scales with the sketch, so it sits on the roof at any width", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 800 });
-  await open(page, { scenario: "charging", withImages: false });
-  const sketch = await page.getByTestId("now-car-sketch").boundingBox();
-  const bolt = await page.locator("[data-testid=now-car-sketch] > svg").nth(1).boundingBox();
-  expect(bolt!.width / sketch!.width).toBeGreaterThan(0.09);
-  expect(bolt!.width / sketch!.width).toBeLessThan(0.13);
 });

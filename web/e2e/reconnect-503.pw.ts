@@ -69,6 +69,22 @@ for (const v of [
     await ctx.close();
   });
 
+  test(`@webkit planner: two 503s because the account's other calls are running say so, not reconnecting · ${v.n}`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: v.vp });
+    const page = await ctx.newPage();
+    await plannerStubs(page);
+    let plans = 0;
+    await page.route("**/api/trips/plan", (r) => {
+      plans++;
+      return r.fulfill(OWNER_503({ error: "Rivolt is still working on your other requests", class: "busy" }, "1"));
+    });
+    await planTrip(page);
+    await expect(page.getByText("Rivolt is still working on your other requests.")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/Reconnecting|Rivian's planner/)).toHaveCount(0);
+    expect(plans).toBe(2);
+    await ctx.close();
+  });
+
   test(`@webkit planner: a 503 with Retry-After then a plan shows the plan with no error · ${v.n}`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: v.vp });
     const page = await ctx.newPage();

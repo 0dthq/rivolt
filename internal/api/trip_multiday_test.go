@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -216,6 +217,50 @@ func TestMultidayPartialFailureIs200WithTheDaysSoFar(t *testing.T) {
 	_, out = runMultiday(t, &daysPlanner{fail: map[int]error{0: errors.New("boom")}}, `{`+mdVehicle+`"origin":{"lat":1,"lon":1},"days":[{"end":{"lat":2,"lon":2}}]}`)
 	if out["failed_day"] != float64(1) || out["error_class"] != nil || len(out["days"].([]any)) != 0 {
 		t.Errorf("first-day failure = %v", out)
+	}
+}
+
+// A trip whose days together take longer than the connection holds answers in time: the days made so far, and which one the time ran out on. All the
+// days share one deadline.
+// It runs on synctest's clock: each day takes 100 ms of 250, so day three is the one cut off however busy the machine is (on the real clock a
+// stall of 150 ms left no day made).
+func TestMultidayAnswersBeforeTheConnectionIsCut(t *testing.T) {
+	synctest.Test(t, testMultidayAnswersInTime)
+}
+
+func testMultidayAnswersInTime(t *testing.T) {
+	old := multidayPlanBy
+	multidayPlanBy = 250 * time.Millisecond
+	t.Cleanup(func() { multidayPlanBy = old })
+	if old >= multidayAnswerBy || multidayAnswerBy >= 100*time.Second {
+		t.Fatalf("planning ends after %v, the answer after %v, want both under 100 s in that order", old, multidayAnswerBy)
+	}
+	days := &daysPlanner{}
+	ends := map[time.Time]bool{}
+	p := planFuncAPI(func(ctx context.Context, in rivian.PlanTripInput) (*rivian.TripPlan, error) {
+		dl, _ := ctx.Deadline()
+		ends[dl] = true
+		select {
+		case <-time.After(100 * time.Millisecond):
+			return days.PlanTrip(ctx, in)
+		case <-ctx.Done():
+			return nil, &rivian.UpstreamError{Class: rivian.ClassTransient, Op: "PlanTrip", Cause: ctx.Err()} // what a cut-off call looks like
+		}
+	})
+	var ds []string
+	for i := range 6 {
+		ds = append(ds, fmt.Sprintf(`{"end":{"lat":%d,"lon":2},"overnight":{}}`, i+2))
+	}
+	code, out := runMultiday(t, p, `{`+mdVehicle+`"start_at":"2026-10-20T08:00:00Z","origin":{"lat":1,"lon":1},"days":[`+strings.Join(ds, ",")+`]}`)
+	made := len(out["days"].([]any))
+	if code != 200 || made != 2 || out["failed_day"] != float64(made+1) {
+		t.Fatalf("status %d, %d days, failed_day %v", code, made, out["failed_day"])
+	}
+	if out["error_class"] != "too_long" || out["error_reason"] != nil || out["error"] != fmt.Sprintf("day %d could not be planned: planning took too long, try again", made+1) {
+		t.Errorf("error fields = %v / %v / %v", out["error"], out["error_class"], out["error_reason"])
+	}
+	if len(ends) != 1 {
+		t.Errorf("%d deadlines over the days, want one for all", len(ends))
 	}
 }
 

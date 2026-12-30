@@ -1,10 +1,9 @@
-import { formatDuration } from "../lib/format";
 import { hookupById, hookupNote, stayLine, type HookupId } from "./hookups";
 import { unreachableLine } from "./unreachable";
 import { WeatherAdjustmentChip } from "./WeatherAdjustmentChip";
 import { firstLonger, notReached } from "./corrected";
 import { fmtRange, tripSpend } from "../lib/planCost";
-import { arrivalMs } from "./format";
+import { arrivalMs, formatDuration } from "./format";
 import { RidbCredit } from "./StayCard";
 import { CAMP_WARNING, campPowerLine, outletLabel, overnightBackupLine } from "./stays";
 import { Suspense } from "react";
@@ -37,8 +36,6 @@ export type StayChoice = { hookup?: HookupId; kw: number; campground?: boolean }
 
 const fmtDate = (iso: string, zone?: string) =>
   new Date(iso).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", timeZone: knownZone(zone) });
-// "8h", as a leg says "2h 10m".
-const driveTime = (seconds: number) => formatDuration(seconds).replace(/ 0m$/, "");
 // A day has one arrival figure, the corrected one where there is one (plans saved before the server sent the same number in both).
 const arrivalSoc = (day: TripPlanMultidayDay) => day.weather_adjustment?.final_arrival_soc ?? day.arrival_soc;
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -147,8 +144,10 @@ export function MultidayResult({
   // A longer charge on any day makes the trip's charging time the least it could be.
   const chargingLonger = response.days.some((d) => !!d.plan.Routes?.[0] && firstLonger(d.plan.Routes[0]) >= 0);
   const spend = tripSpend(response.days.map((d) => d.costs?.[0]));
+  // A saved day can have charging stops and no costs: they are left out of the sum too.
+  const uncosted = response.days.some((d) => !d.costs?.[0] && !!d.plan.Routes?.[0] && chargingStopCount(d.plan.Routes[0]) > 0);
   const money = (v: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: spend?.currency ?? "USD" }).format(v);
-  const spendText = spend ? `${fmtRange(spend.low, spend.high, money)}${spend.unpriced || chargingLonger ? " or more" : ""}` : "";
+  const spendText = spend ? `${fmtRange(spend.low, spend.high, money)}${spend.unpriced || uncosted || chargingLonger ? " or more" : ""}` : "";
   const failed = response.failed_day;
   // Whether the trip has more than one clock anywhere: then each day's list names the zone it starts in.
   const manyClocks = response.days.some((d) => {
@@ -173,7 +172,7 @@ export function MultidayResult({
       <dl className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="Days" value={short ? "—" : String(response.days.length)} />
         <Stat label="Total distance" value={short ? "—" : wholeDistance(response.total.distance_meters, distanceUnit)} />
-        <Stat label="Drive time" value={short ? "—" : driveTime(response.total.drive_duration_sec)} />
+        <Stat label="Drive time" value={short ? "—" : formatDuration(response.total.drive_duration_sec)} />
         <Stat label="Charging" value={short ? "—" : `${chargeMin} min${chargingLonger ? " or more" : ""}`} />
         {spend && <Stat label="Charging cost (estimate)" value={short ? "—" : spendText} />}
       </dl>
@@ -260,7 +259,7 @@ export function MultidayResult({
                   </div>
                   <div className="mt-0.5 text-xs text-neutral-400">
                     {d.depart_at ? `Depart ${times.depart} at ${d.departure_soc.toFixed(0)}%` : `Start at ${d.departure_soc.toFixed(0)}%`}
-                    {r && ` · ${wholeDistance(r.TotalDriveDistanceMeters, distanceUnit)}${notReached(r) ? "" : ` · ${driveTime(r.TotalDriveDurationSec)} driving`} · ${stops} charging stop${stops === 1 ? "" : "s"}`}
+                    {r && ` · ${wholeDistance(r.TotalDriveDistanceMeters, distanceUnit)}${notReached(r) ? "" : ` · ${formatDuration(r.TotalDriveDurationSec)} driving`} · ${stops} charging stop${stops === 1 ? "" : "s"}`}
                     {d.arrive_at && ` · ${arriveWords(d, response.days[i - 1]).replace(/^A/, "a")}`}
                   </div>
                 </div>

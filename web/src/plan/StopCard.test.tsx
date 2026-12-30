@@ -1,7 +1,8 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { StopCard } from "./StopCard";
-import type { PlannedWaypoint } from "../lib/api";
+import type { PlannedWaypoint, TripCostStop } from "../lib/api";
+import type { LegWeatherFacts } from "./legWeather";
 
 const w = { Name: "A place you chose", WaypointType: "waypoint", Source: "via", Latitude: 1, Longitude: 2, MaxPowerKW: 0, ChargeDurationSec: 0, ArrivalSoC: 0, DepartureSoC: 0, ArrivalReachableMeters: 0, DepartureReachableMeters: 0, AdapterRequired: false, EntityID: "" } as PlannedWaypoint;
 
@@ -42,8 +43,26 @@ describe("StopCard times", () => {
     const drive = card({ time: time("1:00 PM", "1:25 PM") }).querySelector("[data-leg-drive]")!.textContent;
     expect(drive).toBe("7h 40m · 373 mi");
   });
+  it("says nothing on the row where no price is known, and keeps the temperature in the line", () => {
+    const stopCost = { charger_name: "S", energy_kwh: 40, cost_low: null, cost_high: null } as unknown as TripCostStop;
+    const weather = { temp: "31°F" } as unknown as LegWeatherFacts;
+    const c = card({ time: time("1:00 PM", "1:25 PM"), stopCost, weather });
+    expect(c.textContent).not.toContain("—");
+    const temp = c.querySelector("[data-leg-weather]")!;
+    expect(temp.textContent).toBe("31°F");
+    expect(temp.parentElement).toBe(c.querySelector("[data-stay-times]")!.parentElement!.parentElement);
+    cleanup();
+    expect(card({ stopCost: { ...stopCost, cost_low: 12, cost_high: 12 } }).querySelector("[data-stop-cost]")!.textContent).toBe("$12.00");
+    cleanup();
+    // Opened, the stop still says that its price isn't known.
+    expect(card({ stopCost, selected: true }).querySelector("[data-plan-stop-detail]")!.textContent).toContain("—");
+  });
   it("says or later once, after both times, behind a longer charge", () => {
     const stay = card({ time: time("1:00 PM", "1:25 PM"), later: true }).querySelector("[data-stay-times]")!.textContent!;
+    expect(stay).toBe("arrive 1:00 PM → , leave 1:25 PM or later");
+  });
+  it("the stop with the longer charge is left later itself, and reached on time", () => {
+    const stay = card({ time: time("1:00 PM", "1:25 PM"), waypoint: { ...stop, ArrivalSoC: 18, DepartureSoC: 74, PlannedDepartureSoC: 62, ChargeLonger: "rain" } as PlannedWaypoint }).querySelector("[data-stay-times]")!.textContent!;
     expect(stay).toBe("arrive 1:00 PM → , leave 1:25 PM or later");
   });
 });
