@@ -35,11 +35,11 @@ func TestSampleThinning(t *testing.T) {
 	if err := pool.QueryRowContext(ctx, `INSERT INTO vehicles (user_id, rivian_vehicle_id) VALUES ($1, 'rv-thin') RETURNING id::text`, uid).Scan(&vid); err != nil {
 		t.Fatal(err)
 	}
-	// The thinner's clock and the seeded month are fixed, earlier than every
-	// month the migrations create: on the real clock those empty months age
-	// past the limit one by one (the first on 2027-01-30) and join the dry run.
-	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
-	day := time.Date(2026, 1, 10, 8, 0, 0, 0, time.UTC)
+	// The thinner's clock and the seeded month are fixed: the day the first
+	// month the migrations create (2026-10) has passed 90 days, here with rows
+	// in it. On the real clock more of those months join as time goes on.
+	now := time.Date(2027, 1, 31, 12, 0, 0, 0, time.UTC)
+	day := time.Date(2026, 10, 10, 8, 0, 0, 0, time.UTC)
 	month := time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, time.UTC)
 	if _, err := pool.ExecContext(ctx, `SELECT rivolt_ensure_vehicle_state_partition($1)`, day); err != nil {
 		t.Fatal(err)
