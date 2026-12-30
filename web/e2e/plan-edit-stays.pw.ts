@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { settled } from "./settle";
+import { quiet, settled } from "./settle";
 import { DEMO_PLAN, stubApi, VEHICLE_ID } from "./stub";
 
 // A plan that arrives brings the map into view. From the first frame in which Edit can be pressed, nothing may move away under the finger: a lost tap on
@@ -44,7 +44,7 @@ for (const width of [390, 1280]) for (const how of ["a saved trip is opened", "a
     if (how === "a saved trip is opened") await openSaved();
     else await page.evaluate(() => (document.querySelector("[data-plan-submit] button") as HTMLElement).click());
     await expect.poll(() => page.evaluate(() => (window as unknown as W).tops.length)).toBeGreaterThan(0);
-    await page.waitForTimeout(1500);
+    await quiet(page, { stillFor: 1500 });
     // And enough painted frames, however slow the machine: past the banner's frame too.
     await expect.poll(() => page.evaluate(() => (window as unknown as W).tops.length)).toBeGreaterThan(10);
     const tops = await page.evaluate(() => (window as unknown as W).tops);
@@ -115,7 +115,7 @@ for (const width of [390, 1280]) for (const how of ["a saved trip is opened", "a
     else await open.click();
     const line = page.locator("[data-plan-edit]");
     await expect(line).toHaveAttribute("aria-expanded", "false");
-    await page.waitForTimeout(1500);
+    await quiet(page, { held: /\/api\/state\//, stillFor: 1500 }); // the battery read is held until battery()
     // An opened trip names its plan's own charge at once. A new plan starts at the truck's charge, so the line keeps room for it.
     const own = how === "a saved trip is opened";
     if (own) await expect(line).toContainText(/· \d+% charge(?! now)/);
@@ -125,7 +125,7 @@ for (const width of [390, 1280]) for (const how of ["a saved trip is opened", "a
     await read;
     await expect(page.locator("[data-plan-edit] .invisible")).toHaveCount(0);
     await expect(line).toContainText(own ? /· \d+% charge(?! now)/ : "% charge now");
-    await page.waitForTimeout(500);
+    await quiet(page, { stillFor: 500 });
     const { seen, moved } = await page.evaluate(() => { const w = window as unknown as S; return { seen: w.seen.size, moved: Object.fromEntries(Object.entries(w.moved).map(([k, v]) => [k, [...new Set(v)]])) }; });
     expect(seen).toBeGreaterThan(5);
     expect(moved).toEqual({});
