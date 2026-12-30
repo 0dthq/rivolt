@@ -616,6 +616,11 @@ indentation of a "template:" key two spaces in (its content at four), starting o
               mountPath: /etc/rivolt/live
               readOnly: true
             {{- end }}
+            {{- if .Values.expectedSettings.mount }}
+            - name: expected-settings
+              mountPath: /etc/rivolt/expected
+              readOnly: true
+            {{- end }}
       volumes:
         - name: data
           {{- if .Values.persistence.enabled }}
@@ -637,6 +642,12 @@ indentation of a "template:" key two spaces in (its content at four), starting o
         - name: live-keys
           configMap:
             name: {{ include "rivolt.fullname" . }}-live-keys
+            optional: true
+        {{- end }}
+        {{- with .Values.expectedSettings.mount }}
+        - name: expected-settings
+          configMap:
+            name: {{ . }}
             optional: true
         {{- end }}
       {{- with .Values.nodeSelector }}

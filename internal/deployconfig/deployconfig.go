@@ -23,7 +23,7 @@ import (
 
 // Keep is how long a report stays: pods restart under new names, and a week
 // covers the last release on every site.
-const Keep = 7 * 24 * time.Hour
+const Keep = 30 * 24 * time.Hour
 
 // MaxValue bounds a shown value.
 const MaxValue = 200
@@ -242,7 +242,7 @@ func Write(ctx context.Context, d *sql.DB, r Report) error {
 }
 
 // MaxReports bounds what Latest returns.
-const MaxReports = 200
+const MaxReports = 400
 
 // Latest returns the reports younger than Keep, newest first.
 func Latest(ctx context.Context, d *sql.DB) ([]Report, error) {
