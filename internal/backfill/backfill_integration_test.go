@@ -343,7 +343,6 @@ func TestLockTimeoutIsRetriedNotFailed(t *testing.T) {
 	reg.MustRegister(m.Collectors()...)
 	release := holdRow(t, pool, 500)
 	defer release()
-	go func() { time.Sleep(700 * time.Millisecond); release() }()
 
 	var sawFailed atomic.Bool
 	stop := make(chan struct{})
@@ -361,7 +360,10 @@ func TestLockTimeoutIsRetriedNotFailed(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 	}()
-	r := &backfill.Runner{DB: pool, Jobs: []backfill.Job{fillJob("fill", nil)}, Pause: 50 * time.Millisecond, LockTimeout: 150 * time.Millisecond, Metrics: m}
+	// The row is freed when the runner pauses after its first timed out batch, not by a timer: five timeouts in a row fail the job, and a timer (or
+	// its commit) that was late by that much on a busy machine made this test red.
+	r := &backfill.Runner{DB: pool, Jobs: []backfill.Job{fillJob("fill", nil)}, Pause: 50 * time.Millisecond, LockTimeout: 150 * time.Millisecond, Metrics: m,
+		Sleep: func(_ context.Context, d time.Duration) { release(); time.Sleep(d) }}
 	if _, working, err := r.Pass(context.Background()); err != nil || working {
 		t.Fatalf("pass: working %v err %v", working, err)
 	}
