@@ -62,7 +62,8 @@ for (const theme of ["light", "dark"] as const) {
       await expect(note).toContainText("Plans with an overnight are in the Pro tier");
       await expect.poll(() => posts).toEqual(["planner"]);
       await shot(page, `pro-not-now-planner-after-${w}-${theme}.png`);
-      await page.reload();
+      // The second visit is plan()'s own goto. A reload() first would have that goto cancel chunks still loading; WebKit then fails their import
+      // on the next page, asset-guard reloads it, and the press is lost.
       note = await plan(page);
       await expect(note).toContainText("Plans with an overnight are in the Pro tier");
       await expect(note.getByRole("button")).toHaveCount(0);
