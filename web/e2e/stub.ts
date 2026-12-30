@@ -207,6 +207,9 @@ export type StubOptions = {
   // Standalone demo deployment: features.demo_only + app_url in /api/config.
   demoOnly?: boolean;
   scenario?: NowScenario;
+  // Unstubbed reads answer 200 null, not 404: the app asks a failed read again a second later, and a retry that fires as a page is being
+  // left is refused by WebKit and counted as a page error (#3211). Not the default: many specs rely on the 404.
+  quietUnknown?: boolean;
   signedIn?: boolean;
   landing?: boolean;
   admin?: boolean;
@@ -249,7 +252,7 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
   // A live run (E2E_LIVE_URL, the rc smoke against preview) uses the real backend: stub nothing.
   if (process.env.E2E_LIVE_URL) return;
   await slowPage(page, { answers: !opts.ownTiming }); // before the first route, so every stubbed answer is slowed
-  const { failedSleeps6h = 0, scenario = "parked", signedIn = true, landing = false, admin = true, noTiles = false, tilesUrl = "", signupDisabled = false, rivian = "ok", nowEndpoint = false, demo = false, demoOnly = false, drain = "absent", historyImport = false, tripShare = false, designPreview = [], liveSamples = false, liveDestination, chargeCase, driveCase, parkedCase, parkedDelayMs = 0, parkedPlace = "home", sky = "clear", farKm, noFix = false, accessRefused = false } = opts;
+  const { failedSleeps6h = 0, scenario = "parked", signedIn = true, landing = false, admin = true, noTiles = false, tilesUrl = "", signupDisabled = false, rivian = "ok", nowEndpoint = false, demo = false, demoOnly = false, drain = "absent", historyImport = false, tripShare = false, designPreview = [], liveSamples = false, liveDestination, chargeCase, driveCase, parkedCase, parkedDelayMs = 0, parkedPlace = "home", sky = "clear", farKm, noFix = false, accessRefused = false, quietUnknown = false } = opts;
   // Away is a few miles north of home, or farKm of it.
   const awayLat = farKm ? HOME.latitude + farKm / 111.195 : 40.05;
   // The parked-series answer; the state and the /now snapshot take their battery and parked time from it, so the card never contradicts itself.
@@ -360,11 +363,6 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
     }
     if (p === "/api/vehicles") {
       return json(route, [{ id: VEHICLE_ID, vin: "SAMPLE0000000001", name: "Sample R1S", model: "R1S", pack_kwh: 135 }]);
-    }
-    // The stored vehicles (Settings, the planner, the "no truck yet" card). Unanswered it was retried a second later, and a retry that
-    // fires while a page is being left is refused by WebKit and counted as a page error (#3211).
-    if (p === "/api/vehicles/owned") {
-      return json(route, { vehicles: [{ id: VEHICLE_ID, rivian_vehicle_id: VEHICLE_ID, vin: "SAMPLE0000000001", display_name: "Sample R1S", model: "R1S", model_year: 2026, pack_kwh: 135 }] });
     }
     if ((chargeCase || parkedCase || driveCase) && p === "/api/settings/ambient-temp") return json(route, { enabled: true });
     if (p === `/api/vehicles/${VEHICLE_ID}/now`) {
@@ -656,11 +654,8 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
       const { locations } = route.request().postDataJSON() as { locations: { lat: number; lon: number }[] };
       return json(route, { trip: { legs: [{ shape: roadLine(locations.map((l): [number, number] => [l.lat, l.lon])) }] } });
     }
-    // A read nobody stubbed answers "nothing", not an error: the app asks a failed read again a second later, and a retry that fires while
-    // the page is being left is refused by WebKit and counted as a page error (#3211). Map files and writes keep the 404.
-    if (p.startsWith("/api/maps/")) return json(route, { error: "not stubbed" }, 404);
-    console.log(`unstubbed ${route.request().method()} ${p}`);
-    if (route.request().method() === "GET") return json(route, null);
+    // Anything else answers 404 like an absent feature. quietUnknown: a spec that leaves pages asks for "nothing" instead (see version-bar).
+    if (quietUnknown && route.request().method() === "GET" && !p.startsWith("/api/maps/")) return json(route, null);
     return json(route, { error: "not stubbed" }, 404);
   });
 }
