@@ -652,6 +652,7 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
       return json(route, { trip: { legs: [{ shape: roadLine(locations.map((l): [number, number] => [l.lat, l.lon])) }] } });
     }
     // Anything else answers 404 like an absent feature.
+    console.log(`UNSTUBBED ${route.request().method()} ${p} ${whose()}`);
     return json(route, { error: "not stubbed" }, 404);
   });
 }
