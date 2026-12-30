@@ -79,6 +79,19 @@ describe("retryAfterReconnect", () => {
     expect(await run(reconnecting(5, "busy"), 9)).toMatchObject({ n: 2, waits: [5000] });
     expect(await run(reconnecting(60), 9)).toMatchObject({ n: 2, waits: [10_000] });
   });
+  it("stops the early tries at the first refusal that is not a quick one", async () => {
+    // Refused at once, then by an owner that is slow or asks for longer: no third call.
+    const then = async (second: ApiError, took: number) => {
+      const calls: [ApiError, number][] = [[reconnecting(5), 50], [second, took]];
+      let n = 0;
+      let clock = 0;
+      const got = await retryAfterReconnect(async () => { const [err, ms] = calls[Math.min(n++, 1)]; clock += ms; throw err; }, async () => {}, () => clock).catch((e) => e);
+      return { got, n };
+    };
+    for (const [second, took] of [[reconnecting(5), 28_000], [reconnecting(30), 50], [reconnecting(5, "busy"), 50]] as const) {
+      expect(await then(second, took)).toEqual({ got: second, n: 2 });
+    }
+  });
   it("does not retry other errors", async () => {
     expect(await run(new ApiError(503, "outage"), 9)).toMatchObject({ n: 1, waits: [] });
   });

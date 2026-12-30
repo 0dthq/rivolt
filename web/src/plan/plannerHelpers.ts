@@ -224,34 +224,39 @@ const MOVE_WAITS_MS = [1000, 1500, 2500];
 // A refusal that took longer than this is an owner that is busy inside a slow call, not one that is moving.
 const QUICK_REFUSAL_MS = 2000;
 
-// retryAfterReconnect runs a plan again when the server said it is reconnecting: after a quick refusal from the truck's owner a few
-// times, sooner than its Retry-After; else once, after the Retry-After (at most 10 s). Every plan spends the shared planner quota.
+// retryAfterReconnect runs a plan again when the server said it is reconnecting: while the truck's owner refuses quickly, a few
+// times and sooner than its Retry-After; else once, after the Retry-After (at most 10 s). A slow or different refusal ends the
+// early tries: an owner busy inside a slow call is never piled on. Every plan spends the shared planner quota.
 export async function retryAfterReconnect<T>(
   run: () => Promise<T>,
   wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
   now: () => number = () => Date.now(),
 ): Promise<T> {
-  const started = now();
-  try {
-    return await run();
-  } catch (err) {
-    if (!isReconnecting(err)) throw err;
-    const after = (err as ApiError).retryAfter ?? 0;
-    // The owner's refusal is the one with a short Retry-After; "busy" is the account's own calls still running.
-    const moving = after <= 5 && now() - started < QUICK_REFUSAL_MS && ((err as ApiError).body as { class?: string } | null)?.class !== "busy";
-    let waited = 0;
-    const soon = moving ? MOVE_WAITS_MS.filter((ms) => (waited += ms) <= after * 1000) : [];
-    const waits = soon.length ? soon : [Math.min(after, 10) * 1000];
-    for (const [i, ms] of waits.entries()) {
-      await wait(ms);
-      try {
-        return await run();
-      } catch (again) {
-        if (i === waits.length - 1 || !isReconnecting(again) || ((again as ApiError).body as { class?: string } | null)?.class === "busy") throw again;
-      }
+  // One run; on a "reconnecting" refusal, what was thrown and whether it looks like a connection moving: quick, a short
+  // Retry-After, and not "busy" (the account's own calls still running).
+  const attempt = async () => {
+    const started = now();
+    try {
+      return { ok: true as const, value: await run() };
+    } catch (err) {
+      if (!isReconnecting(err)) throw err;
+      const after = (err as ApiError).retryAfter ?? 0;
+      const moving = after <= 5 && now() - started < QUICK_REFUSAL_MS && ((err as ApiError).body as { class?: string } | null)?.class !== "busy";
+      return { ok: false as const, err, after, moving };
     }
-    throw err; // never reached: the last try returns or throws
+  };
+  let last = await attempt();
+  if (last.ok) return last.value;
+  let waited = 0;
+  const soon = last.moving ? MOVE_WAITS_MS.filter((ms) => (waited += ms) <= (last as { after: number }).after * 1000) : [];
+  const early = soon.length > 0;
+  for (const ms of early ? soon : [Math.min(last.after, 10) * 1000]) {
+    await wait(ms);
+    last = await attempt();
+    if (last.ok) return last.value;
+    if (early && !last.moving) break;
   }
+  throw last.err;
 }
 
 // plannerDown names who isn't answering. The server gives a failed call to Rivian one of its classes and our own route service "route_service"; without
