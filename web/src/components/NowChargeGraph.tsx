@@ -238,7 +238,8 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
   const nowAnchor = valueLeft && !nowBelow ? "end" : "start";
   return (
     <div data-testid="now-charge-graph" className="flex min-w-0 flex-col">
-      <GraphHead title="Battery while charging" change={gained > 0 ? `+${gained}%` : null} since={`since ${clock(first.x)}`} />
+      {/* No change yet keeps the change's line height, as the collecting header does. */}
+      <GraphHead title="Battery while charging" change={gained > 0 ? `+${gained}%` : null} since={`since ${clock(first.x)}`} right={gained > 0 ? null : <span className="block text-sm">&nbsp;</span>} />
       <div ref={ref} className="h-[104px] min-w-0 min-[900px]:h-[200px]">
         {w > 0 && h > 0 && (
           <svg
