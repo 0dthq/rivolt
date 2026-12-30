@@ -135,8 +135,6 @@ function usePreferredSlugs(): string[] {
 // the height it ends at and nothing below moves. RouteCard's loading box (mapFallbackHeight) reserves the same.
 const FLOW_CHIPS_RESERVE = " min-h-[104px] content-start sm:min-h-[64px]";
 
-const NO_CHARGERS = "No chargers in this area at this zoom. Zoom out or move the map.";
-
 export function TripRouteMap({
   route,
   height = 320,
@@ -803,7 +801,7 @@ export function TripRouteMap({
         const lift = card ? card.offsetHeight + (parseFloat(getComputedStyle(card).marginBottom) || 0) + 28 + (sheetEdge() ? sheetCover() : 0) + (fill ? stripRoom(el) : 0) : 0;
         // In the fill layout the charger chips float over the map's top: clear their real height (they wrap to several rows on a phone).
         const chips = fill ? el.parentElement?.querySelector<HTMLElement>("[data-map-chips]") : null;
-        const chipsBottom = chips ? chips.getBoundingClientRect().bottom + noteRoom(chips) - el.getBoundingClientRect().top + (planV2 ? 34 : 12) : 0; // plan_v2: room for the end pill above a pin that sits just under the chips (#2530)
+        const chipsBottom = chips ? chips.getBoundingClientRect().bottom - el.getBoundingClientRect().top + (planV2 ? 34 : 12) : 0; // plan_v2: room for the end pill above a pin that sits just under the chips (#2530)
         // ...and the radar strip under them (one line, and the label of a pin that sits just under it), when this visitor has radar: reserved whether or not it is on, so turning it on covers no pin.
         // On a phone the strip rides the sheet's edge instead, inside the bottom's room.
         const top = fill ? Math.max(narrow ? (planV2 ? 72 : 96) : 64, chipsBottom + (radarOnRef.current && !sheetEdge() ? 52 + scrubRoomRef.current : 0)) : 24;
@@ -815,17 +813,6 @@ export function TripRouteMap({
         // plan_v2 frames the route tighter: a smaller margin at the sides, and under the sheet only what its edge covers.
         const side = planV2 ? 14 : 24;
         return { top, bottom, left: side, right: side };
-      };
-      // The "no chargers here" line comes with the chargers' answer, often after the first framing: its room is kept from the start, so the map does not
-      // move under a press when it appears. A count already on a row of its own gives that row to the line.
-      const noteRoom = (chips: HTMLElement) => {
-        if (chips.querySelector("[data-layer-note]")) return 0;
-        const probe = chips.parentElement?.querySelector<HTMLElement>("[data-note-room]");
-        if (!probe?.offsetHeight) return 0;
-        const count = chips.querySelector<HTMLElement>("[data-layer-count]");
-        const before = count?.previousElementSibling as HTMLElement | null | undefined;
-        const alone = count && before && count.offsetTop >= before.offsetTop + before.offsetHeight;
-        return alone ? 0 : probe.offsetHeight + 4;
       };
       // How much of the map the phone's sheet covers (0 without a sheet): the credits are lifted by as much, so they stay in view. Measured for where
       // the page rests on the planner's map, not for where it is scrolled now: with the page at its top (Edit) most of the map is under the sheet, and
@@ -1167,10 +1154,23 @@ export function TripRouteMap({
       map.on("zoomstart", (e) => { if ((e as { originalEvent?: unknown }).originalEvent) touched = true; });
       const chipsEl = fill ? el.parentElement?.querySelector<HTMLElement>("[data-map-chips]") : null;
       let chipsH = chipsEl?.offsetHeight ?? 0;
+      // A press that spans a move of the map is no click (the pin has left the finger), so a reframe that falls due under a press waits for it to end.
+      let pressed = false, due = false;
+      const press = () => { pressed = true; };
+      const lifted = () => {
+        pressed = false;
+        if (!due) return;
+        due = false;
+        window.setTimeout(() => { if (alive && mapRef.current === map && !touched) fit(fitZoom); }, 0); // after the click the press makes
+      };
+      el.addEventListener("pointerdown", press, true);
+      for (const ev of ["pointerup", "pointercancel"] as const) window.addEventListener(ev, lifted, true);
+      cleanups.push(() => { el.removeEventListener("pointerdown", press, true); for (const ev of ["pointerup", "pointercancel"] as const) window.removeEventListener(ev, lifted, true); });
       const roChips = new ResizeObserver(() => {
         if (!alive || mapRef.current !== map || touched || !chipsEl || chipsEl.offsetHeight === chipsH) return;
         chipsH = chipsEl.offsetHeight;
-        fit(fitZoom);
+        if (pressed) due = true;
+        else fit(fitZoom);
       });
       if (chipsEl) roChips.observe(chipsEl);
       // What floats over the map changed size (the chips' note wraps to more lines, the radar row opens): the pills are placed again round it, even when
@@ -1598,12 +1598,12 @@ export function TripRouteMap({
             </button>
           )}
           {layerError && !chargersLoading ? (
-            <span className="order-last basis-full text-xs text-amber-300" data-layer-note data-layer-error role="status">
+            <span className="basis-full text-xs text-amber-300" data-layer-error role="status">
               Couldn't load stations along the route.{" "}
               <button type="button" data-layer-retry onClick={() => setRetry((n) => n + 1)} className="underline underline-offset-2 hover:text-amber-200">Try again</button>
             </span>
           ) : layers.size > 0 && !chargersLoading && chargerCount === 0 ? (
-            <span className="order-last basis-full text-xs text-neutral-400 max-[200px]:hidden" data-layer-note>{NO_CHARGERS}</span>
+            <span className="basis-full text-xs text-neutral-400 max-[200px]:hidden">No chargers in this area at this zoom. Zoom out or move the map.</span>
           ) : (
             <span className="whitespace-nowrap text-xs text-neutral-500 ml-1 max-[200px]:hidden" data-layer-count>
               {layers.size === 0 ? "" : chargersLoading ? "…" : chargerCount != null ? (chargerTotal != null && chargerTotal > chargerCount ? `Showing ${chargerCount} of ${chargerTotal}` : `${chargerCount} found`) : ""}
@@ -1629,10 +1629,6 @@ export function TripRouteMap({
       {/* The chips and, under them, the radar strip: one column at the map's top left, so the strip never lands on the route. */}
       <div className={fill ? "pointer-events-none absolute left-14 right-2 top-3 z-[500] flex flex-col items-start gap-1 max-[200px]:left-12 max-[200px]:right-1" : "contents"}>
       {!noChargerSource && chargerChips(false)}
-      {fill && !noChargerSource && layers.size > 0 && (
-        // Never seen: how tall the strip's "no chargers" line would be, at the column's width. Its words are CSS content, so nothing reads or finds them.
-        <span aria-hidden="true" data-note-room data-note={NO_CHARGERS} className="pointer-events-none invisible absolute left-0 top-0 w-max max-w-full px-2 text-xs before:content-[attr(data-note)] max-[200px]:hidden" />
-      )}
       </div>
       {!fill && radarStrip}
       {weatherChip && (

@@ -11,7 +11,7 @@ function files(dir) {
 
 // staleBuild says what to do when dist/ is missing or older than a file it was built from; null when it is current.
 export function staleBuild(root) {
-  const built = path.join(root, "..", "internal", "web", "dist", "index.html") // vite.config.ts outDir;
+  const built = path.join(root, "..", "internal", "web", "dist", "index.html"); // vite.config.ts outDir
   const rebuild = "Run `npm run build` in web/ first (or `npm run e2e`, which builds).";
   if (!fs.existsSync(built)) return `There is no build. ${rebuild}`;
   const at = fs.statSync(built).mtimeMs;
