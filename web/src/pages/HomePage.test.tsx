@@ -74,11 +74,21 @@ describe("Now while it loads", () => {
     expect(screen.getByTestId("now-month").compareDocumentPosition(note) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   });
 
+  it("does not count coming to the front while the page is still waited for", async () => {
+    vi.useFakeTimers();
+    renderNow({ noteAfterMs: SETTLE_MAX_MS + 1_000 });
+    await wait(2_000);
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    await wait(SETTLE_MAX_MS);
+    const note = screen.getByText("Not staying asleep:");
+    expect(screen.getByTestId("now-month").compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   // Early in a month with nothing in it yet, the drives decide which period the page reads: the note for the one they replace is not it.
   it("does not show a note and take it back when the drives settle the period late", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-03T12:00:00Z"));
-    renderNow({ drivesAfterMs: SETTLE_MAX_MS + 2_000, drives: [{ ID: "d1", StartedAt: "2025-12-20T10:00:00Z", EndedAt: "2025-12-20T11:00:00Z", DistanceMi: 10 }] });
+    renderNow({ noteAfterMs: 1_000, drivesAfterMs: SETTLE_MAX_MS + 2_000, drives: [{ ID: "d1", StartedAt: "2025-12-20T10:00:00Z", EndedAt: "2025-12-20T11:00:00Z", DistanceMi: 10 }] });
     let seen = false;
     for (let t = 0; t <= SETTLE_MAX_MS + 4_000; t += 100) {
       await wait(100);

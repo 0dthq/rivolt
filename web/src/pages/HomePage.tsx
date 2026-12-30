@@ -240,14 +240,16 @@ export default function HomePage() {
   const [noteInWaitFor, setNoteInWaitFor] = useState<string | null>(null);
   const noteKey = `${sleepSince}|${sleepUntil ?? ""}|${activeVehicleID ?? ""}`;
   const noteOut = sleepActivity.isPending;
-  // Not before the drives and charges are in: early in a month they decide which period is read.
-  const periodOut = drives.isPending || charges.isPending;
+  // What the note is read for is not known until the truck is, and the drives and charges are in (early in a month they decide which
+  // period is read): a note drawn before that could be taken back.
+  const keyOut = rivianStatus.isPending || vehicles.isLoading || drives.isPending || charges.isPending;
   useEffect(() => {
-    if (!noteOut && !periodOut && !settled) setNoteInWaitFor(noteKey);
-  }, [noteOut, periodOut, settled, noteKey]);
+    if (!noteOut && !keyOut && !settled) setNoteInWaitFor(noteKey);
+  }, [noteOut, keyOut, settled, noteKey]);
   useEffect(() => {
     const front = () => {
-      if (document.visibilityState === "visible") setAsked(true);
+      // Not while the page is still waited for: a note that came then would still be above the month when it arrives.
+      if (document.visibilityState === "visible" && !document.documentElement.hasAttribute("data-settling")) setAsked(true);
     };
     document.addEventListener("visibilitychange", front);
     return () => document.removeEventListener("visibilitychange", front);
@@ -276,7 +278,7 @@ export default function HomePage() {
   if (lockedVehicle) {
     return (
       <div className="space-y-4" data-ui-grid="now">
-        <PageHeader title="Now" wrap actions={<ScopeBar win={win} onWinChange={setWin} period={period} onPeriodChange={setPeriod} vehicles={vehicles.data ?? []} selectedVehicleID={activeVehicleID} onSelectVehicle={selectVehicle} />} />
+        <PageHeader title="Now" wrap actions={<ScopeBar win={win} onWinChange={setWin} period={period} onPeriodChange={askPeriod} vehicles={vehicles.data ?? []} selectedVehicleID={activeVehicleID} onSelectVehicle={askVehicle} />} />
         <LockedVehicleNotice name={lockedVehicle.name || undefined} />
       </div>
     );
@@ -407,7 +409,7 @@ export default function HomePage() {
               spent={chargingSpend != null ? formatMoney(chargingSpend.total, chargingSpend.currency) : "—"}
             />
       )}
-      {!isError && !noteAtTop && sleepTroubleNote}
+      {!isError && !noteAtTop && !keyOut && sleepTroubleNote}
       {/* The truck first (the Now card); the first-charge note, the milestone and the asks close the page, so they never push it down
           (the iPhone does the same). */}
       {isError ? (
