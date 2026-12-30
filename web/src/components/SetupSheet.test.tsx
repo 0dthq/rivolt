@@ -61,7 +61,7 @@ describe("SetupSheet", () => {
     expect(calls(f).some((c) => c.startsWith("PUT"))).toBe(false);
   });
 
-  it("does not say the truck has no position while it is still asking, and keeps Not now where it will be", async () => {
+  it("does not say the truck has no position while it is still asking, and already offers Not now", async () => {
     stubFetchRoutes({
       "/api/settings/rivian-receipts": { body: { opt_in: false, available: true } },
       "/api/settings/home-location": { body: HOME_UNSET },

@@ -125,7 +125,7 @@ function HomeStep({ vehicleID, onNext }: { vehicleID: string; onNext: () => void
       </StepFrame>
     );
   }
-  // Still asking the truck: the buttons sit where they will be, so a tap on "Not now" cannot turn into a save.
+  // Still asking the truck: the same two buttons in the same order, so nothing under a finger turns into a save.
   if (state.isPending) {
     return (
       <StepFrame title="Is your truck at home now?">

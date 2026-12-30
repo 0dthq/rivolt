@@ -1,1 +1,1 @@
-- Setting up on the web no longer says your truck hasn't reported a position while it is still asking, and the buttons no longer jump when the answer arrives.
+- Setting up on the web no longer says your truck hasn't reported a position while it is still asking.
