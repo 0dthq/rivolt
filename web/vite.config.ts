@@ -55,6 +55,36 @@ function minifiedMapWorker(): Plugin {
   };
 }
 
+// Small helpers that only later-loaded pages use. Left alone, each set of pages sharing one gets it as its own file, and each tiny file costs bytes
+// of its own (headers, imports, a gzip dictionary that starts empty): in one file they are smaller. Only modules under 500 bytes built, whose own imports
+// are in this list or in the first load, so the file can't import a page chunk back; noChunkCycles() fails the build if that stops being true.
+const SMALL_LAZY = [
+  "lib/billedWhere", "lib/demoFromApp", "lib/driveMode", "lib/efficiency", "lib/escapeHtml", "lib/fflateStub", "lib/fieldSupport", "lib/headingId",
+  "lib/moneyWindow", "lib/priceMonth", "lib/proFrom", "lib/serviceNotices", "lib/settingsAnchor", "lib/useFreePlan", "lib/vehicleSamples",
+  "map/pillText", "map/quietly", "map/webgl", "pages/landing/motion", "plan/Stat", "plan/Unit", "plan/endpointColors", "plan/mapRest",
+  "plan/reserve", "plan/units", "plan/waypoints",
+];
+const smallLazy = new RegExp(`/src/(${SMALL_LAZY.join("|")})\\.tsx?$`);
+
+// Chunks that import each other can run a module before what it uses exists: the build would succeed and a page would fail to open.
+function noChunkCycles(): Plugin {
+  return {
+    name: "no-chunk-cycles",
+    apply: "build",
+    generateBundle(_, bundle) {
+      const done = new Set<string>();
+      const walk = (file: string, path: string[]) => {
+        if (path.includes(file)) this.error(`chunks import each other: ${[...path.slice(path.indexOf(file)), file].join(" -> ")}`);
+        const chunk = bundle[file];
+        if (done.has(file) || chunk?.type !== "chunk") return;
+        for (const next of chunk.imports) walk(next, [...path, file]);
+        done.add(file);
+      };
+      for (const file of Object.keys(bundle)) walk(file, []);
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
@@ -62,6 +92,7 @@ export default defineConfig({
     basemapsPureNames(),
     routerProductionBuild(),
     minifiedMapWorker(),
+    noChunkCycles(),
     // Compile modern syntax down to the browserslist floor. Tailwind v4
     // generates @property / color-mix() CSS that needs Safari 16.4+, so the
     // floor is 16.4 (was 15). renderLegacyChunks:false means we ship a single
@@ -111,5 +142,10 @@ export default defineConfig({
     outDir: "../internal/web/dist",
     emptyOutDir: true,
     sourcemap: false,
+    // Safari below 17 has no modulepreload: it ignores the hint and loads each module when it is imported, so those browsers start a lazy page a
+    // little later. The polyfill that fetched early for them is not worth its bytes on every first load.
+    modulePreload: { polyfill: false },
+    // Not includeDependenciesRecursively: it would pull first-load modules into the shared file.
+    rolldownOptions: { output: { codeSplitting: { includeDependenciesRecursively: false, groups: [{ name: "small-lazy", test: smallLazy }] } } },
   },
 });
