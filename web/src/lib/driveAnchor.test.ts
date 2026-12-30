@@ -16,7 +16,7 @@ describe("pickAnchor", () => {
     expect(pickAnchor(home, routeEnd, stored)).toBe(stored);
   });
   it("uses the stored endpoint when there is no parked sample, and trusts the anchor when there is no route to compare", () => {
-    const stored = { lat: 10, lon: 10 };
+    const stored = { lat: routeEnd.lat, lon: routeEnd.lon };
     expect(pickAnchor(undefined, routeEnd, stored)).toBe(stored);
     expect(pickAnchor(home, undefined, stored)).toBe(home);
   });
