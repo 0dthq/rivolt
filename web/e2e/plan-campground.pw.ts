@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
-import { DEMO_PLAN, stubApi } from "./stub";
+import { DEMO_PLAN, stubApi, VEHICLE_ID } from "./stub";
 import { quiet } from "./settle";
 
 // Recreation.gov campgrounds in the planner, on the Pasadena to Mammoth route: the suggestion card, the "Camping" chip and
@@ -81,6 +81,8 @@ async function open(page: Page, asked: { kinds?: string[] }[], key = false) {
   await page.route("**/api/trips/saved", (r) =>
     r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: "st-camp", name: "Pasadena to Mammoth", inputs: INPUTS, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }]) }),
   );
+  // The truck: unanswered, the plan bar holds a line for its charge until the last retry fails, and then everything under it moves up.
+  await page.route("**/api/vehicles/owned", (r) => r.fulfill({ json: { vehicles: [{ id: VEHICLE_ID, rivian_vehicle_id: VEHICLE_ID, vin: "", display_name: "Truck", model: "R1T", model_year: 2024, pack_kwh: 135 }] } }));
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Pasadena to Mammoth/ }).click();
@@ -267,6 +269,7 @@ for (const v of [
       await open(page, [], true);
       const use = page.getByRole("button", { name: "Use Convict Lake Campground (campground) as the overnight stop" });
       await expect(use).toBeVisible();
+      await expect(page.locator("[data-plan-edit]")).toContainText("64% charge now"); // the truck is read: nothing of the bar is still on its way
       const top = () => use.evaluate((e) => Math.round(e.getBoundingClientRect().top + window.scrollY));
       const atOpen = await top();
       await page.clock.runFor(1_500);
