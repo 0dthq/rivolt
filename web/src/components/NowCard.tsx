@@ -96,7 +96,7 @@ export function NowCardSkeleton({ vehicleID }: { vehicleID?: string }) {
     <section aria-label="Now" data-testid="now-skeleton" className="rounded-xl border border-neutral-800 bg-neutral-900/60 p-5">
       <div
         style={last ? { height: last - 42 } : undefined}
-        className={`${last ? "" : "h-[25rem] lg:h-[16.5rem]"} animate-pulse rounded bg-neutral-800/60`}
+        className={`${last ? "" : "h-[36.6875rem] min-[900px]:h-[24.75rem]"} animate-pulse rounded bg-neutral-800/60`}
       />
     </section>
   );

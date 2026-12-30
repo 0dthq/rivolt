@@ -69,8 +69,9 @@ export function useParkedSeries(vehicleID: string, enabled: boolean, odometerKm 
 }
 
 // The room under the header, the same for the placeholder and the graph, so the graph's arrival moves nothing: what an answer leaves out (the
-// projection, a tile) goes to the plot, which is never shorter than 9.5rem (the labels on it need that much).
-const BODY_ROOM = "min-h-[18.25rem] min-[900px]:min-h-[20rem]";
+// projection, a tile) goes to the plot, which is never shorter than 9.5rem (the labels on it need that much). Narrower than 375 px a tile's
+// value takes a second line, so the room is a line taller there.
+const BODY_ROOM = "min-h-[18.25rem] max-[374px]:min-h-[19.25rem] min-[900px]:min-h-[20rem]";
 
 // The header keeps the whole legend's width, so it takes as many lines before the answer as after it (two on a narrow phone).
 const LegendRoom = ({ children = "\u00a0" }: { children?: React.ReactNode }) => (
@@ -186,13 +187,16 @@ export function ParkedGraph({ series, unit, nowPct, oldAt = null }: { series: Pa
         change={null}
         right={
           <LegendRoom>
-          <Legend
-            bare
-            items={[
-              ...(series.sleeps.length > 0 ? [{ swatch: "dot" as const, color: bar, label: "asleep" }] : []),
-              ...(series.wakes.length > 0 ? [{ swatch: "dot" as const, color: amber, label: "woke up" }] : []),
-            ]}
-          />
+          {/* With nothing to name, the room keeps its blank line. */}
+          {series.sleeps.length + series.wakes.length > 0 ? (
+            <Legend
+              bare
+              items={[
+                ...(series.sleeps.length > 0 ? [{ swatch: "dot" as const, color: bar, label: "asleep" }] : []),
+                ...(series.wakes.length > 0 ? [{ swatch: "dot" as const, color: amber, label: "woke up" }] : []),
+              ]}
+            />
+          ) : undefined}
           </LegendRoom>
         }
       />
