@@ -23,6 +23,7 @@ import { rateBasisLabel, whyLine, type NetworkState } from "../lib/autoNetwork";
 import { LineChart } from "../components/charts";
 import { ChargeMap } from "../map/ChargeMap";
 import { useHomeRecheck } from "../components/HomeRecheck";
+import { NetworkPrefillSelect, PriceFields, UnsetRateHint, networkPriceBody, typedPriceBody, useChargePricing, usePriceEntry } from "../components/pricing";
 import {
   displayTimeZone,
   durationSeconds,
@@ -187,27 +188,7 @@ export default function ChargeDetailPage() {
     },
   });
 
-  const updatePricing = useMutation({
-    mutationFn: (body: Parameters<typeof backend.updateChargePricing>[1]) =>
-      backend.updateChargePricing(id!, body),
-    onSuccess: () => {
-      // Charges are the input to the per-drive cost calculation, so
-      // invalidate drives too — the next read will repaint with the
-      // corrected rate flowing through.
-      qc.invalidateQueries({ queryKey: ["charges"] });
-      qc.invalidateQueries({ queryKey: ["drives"] });
-      // Money's statement is a server aggregate over these charges.
-      qc.invalidateQueries({ queryKey: ["ledger"] });
-    },
-  });
-
-  const confirmPricing = useMutation({
-    mutationFn: () => backend.confirmChargePricing(id!),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["charges"] });
-      qc.invalidateQueries({ queryKey: ["ledger"] });
-    },
-  });
+  const { update: updatePricing, confirm: confirmPricing } = useChargePricing(id!);
 
   const samples = useQuery({
     queryKey: ["samples", "charge", id],
@@ -1292,16 +1273,6 @@ function NoSamples() {
 
 // ratePerKWhFromTotal: the rate that makes rate × energy equal the total
 // paid. Five decimals keeps the cost within a cent for any realistic session.
-function ratePerKWhFromTotal(total: number, energyKWh: number): string {
-  return (total / energyKWh).toFixed(5);
-}
-
-// trimRate shows a stored rate with at least 3 and up to 5 decimals, so a rate
-// saved from a total reopens exactly and a re-save does not drift the cost.
-function trimRate(v: number): string {
-  return v.toFixed(5).replace(/0{1,2}$/, "");
-}
-
 // PricingCard lets the user override the persisted price-per-kWh on
 // a single charge — the escape hatch for DCFC sessions paid outside
 // the Rivian app, where neither the live feed nor the home-rate
@@ -1328,31 +1299,6 @@ function PricingCard({
     error: unknown;
   };
 }) {
-  // Seed from PricePerKWh, but fall back to Cost/Energy so a row that
-  // only has a total cost (legacy data, ElectraFi import) still
-  // round-trips without surprising the user.
-  const seed =
-    charge.PricePerKWh > 0
-      ? charge.PricePerKWh
-      : charge.Cost > 0 && charge.EnergyAddedKWh > 0
-        ? charge.Cost / charge.EnergyAddedKWh
-        : 0;
-  const [ppk, setPpk] = useState(seed > 0 ? trimRate(seed) : "");
-  // "Total paid" is a second way to enter the same price: typing it sets the
-  // rate to total ÷ energy (the rate stays the single stored truth).
-  const [total, setTotal] = useState(seed > 0 && charge.EnergyAddedKWh > 0 ? (seed * charge.EnergyAddedKWh).toFixed(2) : "");
-  const setRate = (v: string) => {
-    setPpk(v);
-    const n = Number(v);
-    setTotal(n > 0 && charge.EnergyAddedKWh > 0 ? (n * charge.EnergyAddedKWh).toFixed(2) : "");
-  };
-  const setTotalPaid = (v: string) => {
-    setTotal(v);
-    const t = Number(v);
-    setPpk(t > 0 && charge.EnergyAddedKWh > 0 ? ratePerKWhFromTotal(t, charge.EnergyAddedKWh) : "");
-  };
-  const [currency, setCurrency] = useState(charge.Currency || "USD");
-
   // Network price book — the user-managed list from
   // /api/settings/charging/networks. Failure is non-fatal: the
   // dropdown just doesn't appear and manual entry still works.
@@ -1362,28 +1308,13 @@ function PricingCard({
     staleTime: 60_000,
   });
 
-  // Honour the user's member toggle: when they've marked the network as
-  // active in Settings, prefill the member rate (e.g. $0.36 EA Pass+)
-  // instead of the guest $0.48. Falls back to guest when no member tier
-  // exists or the toggle is off. Fills the form only; Save applies it.
-  // With named chargers on, the network picked in "Prefill from network" is saved with the price, so the charge keeps it. Typing a rate or a
-  // total by hand drops the pick: the figure is no longer that network's.
+  // With named chargers on, the network picked in "Prefill from network" is saved with the price, so the charge keeps it.
   const keepsName = useDesignPreview("named_chargers");
-  const [picked, setPicked] = useState("");
-  const prefill = (n: import("../lib/api").ChargingNetwork) => {
-    setPicked(n.name);
-    const effective =
-      n.member_active && (n.member_price_per_kwh ?? 0) > 0 ? n.member_price_per_kwh! : n.price_per_kwh;
-    setRate(effective.toFixed(3));
-    setCurrency(n.currency || "USD");
-  };
+  const entry = usePriceEntry(charge);
+  const { energy, currency, previewCost, prefill } = entry;
   const nearby = nearbyNetwork
     ? (networks.data ?? []).find((n) => n.name === nearbyNetwork && networkRateSet(n)) ?? null
     : null;
-
-  const energy = charge.EnergyAddedKWh;
-  const ppkNum = Number(ppk);
-  const previewCost = ppkNum > 0 && energy > 0 ? ppkNum * energy : 0;
 
   const auto = charge.network_state ?? null;
   // Nothing matched: cost null (unpriced) with needs_confirmation.
@@ -1415,16 +1346,7 @@ function PricingCard({
         className="grid grid-cols-1 sm:grid-cols-2 gap-3"
         onSubmit={(e) => {
           e.preventDefault();
-          mutation.mutate({
-            // Backend treats zero as "clear", and derives cost from
-            // ppk × energy itself when ppk > 0 — we send 0 for cost
-            // so the row stays consistent if the user later edits
-            // EnergyAddedKWh in some other flow.
-            cost: previewCost,
-            currency: currency.trim().toUpperCase(),
-            price_per_kwh: ppkNum > 0 ? ppkNum : 0,
-            ...(keepsName && picked && ppkNum > 0 && charge.EnergyAddedKWh > 0 ? { network: picked } : {}),
-          });
+          mutation.mutate(typedPriceBody(entry, keepsName));
         }}
       >
         {networks.data && networks.data.length > 0 ? (
@@ -1432,45 +1354,11 @@ function PricingCard({
             <span className="block text-xs text-neutral-400 mb-1">
               Prefill from network
             </span>
-            <select
-              defaultValue=""
-              onChange={(e) => {
-                const n = networks.data!.find((x) => x.name === e.target.value);
-                if (n) prefill(n);
-                // Reset back to placeholder so the same option can
-                // be re-selected later (a no-op nudge for the user).
-                e.target.value = "";
-              }}
+            <NetworkPrefillSelect
+              networks={networks.data}
+              onPick={prefill}
               className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-sm text-neutral-200 focus:border-emerald-500/60 focus:outline-hidden"
-            >
-              <option value="" disabled>
-                Pick a network…
-              </option>
-              {networks.data.map((n) => {
-                const memberActive =
-                  n.member_active && (n.member_price_per_kwh ?? 0) > 0;
-                const effective = memberActive
-                  ? n.member_price_per_kwh!
-                  : n.price_per_kwh;
-                const suffix = memberActive
-                  ? " member"
-                  : (n.member_price_per_kwh ?? 0) > 0
-                    ? " guest"
-                    : "";
-                if (!networkRateSet(n)) {
-                  return (
-                    <option key={n.name} value={n.name} disabled>
-                      {n.name} - {SET_RATE_FIRST}
-                    </option>
-                  );
-                }
-                return (
-                  <option key={n.name} value={n.name}>
-                    {n.name} - {effective.toFixed(3)} {n.currency}/kWh{suffix}
-                  </option>
-                );
-              })}
-            </select>
+            />
             {nearby && (
               <span data-near-own-network className="mt-1 block text-[11px] text-neutral-400">
                 This charge is at {nearby.name} from your network list.{" "}
@@ -1479,65 +1367,10 @@ function PricingCard({
                 </button>
               </span>
             )}
-            {networks.data.some((n) => !networkRateSet(n)) && (
-              <span data-testid="rate-unset-hint" className="mt-1 block text-[11px] text-neutral-500">
-                {SET_RATE_FIRST} for the networks marked above.{" "}
-                <Link to={appPath(SET_RATE_PATH)} className="underline underline-offset-2 hover:text-neutral-300">
-                  Open Settings
-                </Link>
-              </span>
-            )}
+            {networks.data.some((n) => !networkRateSet(n)) && <UnsetRateHint />}
           </label>
         ) : null}
-        <label className="block">
-          <span className="block text-xs text-neutral-400 mb-1">
-            Price per kWh
-          </span>
-          <input
-            type="number"
-            step="any"
-            min="0"
-            inputMode="decimal"
-            value={ppk}
-            onChange={(e) => {
-              setPicked("");
-              setRate(e.target.value);
-            }}
-            placeholder="e.g. 0.43"
-            className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-sm text-neutral-200 tabular-nums focus:border-emerald-500/60 focus:outline-hidden"
-          />
-        </label>
-        <label className="block">
-          <span className="block text-xs text-neutral-400 mb-1">
-            Total paid
-          </span>
-          <input
-            type="number"
-            step="any"
-            min="0"
-            inputMode="decimal"
-            data-testid="total-paid"
-            value={total}
-            disabled={!(energy > 0)}
-            onChange={(e) => {
-              setPicked("");
-              setTotalPaid(e.target.value);
-            }}
-            placeholder="e.g. 18.40"
-            className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-sm text-neutral-200 tabular-nums focus:border-emerald-500/60 focus:outline-hidden disabled:opacity-50"
-          />
-          {energy > 0 ? (
-            ppkNum > 0 && total !== "" && (
-              <span data-testid="total-paid-rate" className="mt-1 block text-[11px] text-neutral-500 tabular-nums">
-                = {formatMoney(ppkNum, currency || "USD", 3)}/kWh over {energy.toFixed(1)} kWh
-              </span>
-            )
-          ) : (
-            <span data-testid="total-paid-off" className="mt-1 block text-[11px] text-neutral-500">
-              Needs the energy added, which this charge doesn&apos;t have. Enter a rate instead.
-            </span>
-          )}
-        </label>
+        <PriceFields entry={entry} />
         <label className="block">
           <span className="block text-xs text-neutral-400 mb-1">
             Currency
@@ -1545,7 +1378,7 @@ function PricingCard({
           <input
             type="text"
             value={currency}
-            onChange={(e) => setCurrency(e.target.value.toUpperCase())}
+            onChange={(e) => entry.setCurrency(e.target.value)}
             maxLength={4}
             className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-sm uppercase text-neutral-200 focus:border-emerald-500/60 focus:outline-hidden"
           />
@@ -1638,19 +1471,7 @@ function AutoNetworkPanel({
   const apply = () => {
     const n = networks.find((x) => x.name === pick);
     if (!n) return;
-    if (n.slug) {
-      mutation.mutate({ network_slug: n.slug });
-    } else {
-      const rate = n.member_active && (n.member_price_per_kwh ?? 0) > 0 ? n.member_price_per_kwh! : n.price_per_kwh;
-      // cost too, as the form's Save does: a rate alone stores a NULL cost and the charge stays unpriced.
-      const energy = charge.EnergyAddedKWh;
-      mutation.mutate({
-        price_per_kwh: rate,
-        cost: energy > 0 ? rate * energy : undefined,
-        currency: n.currency || cur,
-        network: n.name,
-      });
-    }
+    mutation.mutate(networkPriceBody(n, charge));
     setChanging(false);
   };
 

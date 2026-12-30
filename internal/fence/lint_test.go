@@ -91,6 +91,8 @@ var notOwnerSide = map[string]string{
 	"charges.Store.SetPlaceOverride":       "user action",
 	"charges.Store.ApplyNetworkRate":       "user action (api/charges.go: the network rate button)",
 	"charges.Store.ConfirmNetwork":         "user action (api/charges.go)",
+	"charges.Store.UnconfirmNetwork":       "user action (api/charges.go)",
+	"charges.Store.SetHomeRate":            "user action (api/charges.go)",
 	"charges.Store.NameCharger":            "user action (api/own_chargers.go)",
 	"charges.Store.linkCharge":             "user action (part of NameCharger)",
 	"charges.Store.unlink":                 "user action (part of UnfillOwnCharger and DeleteOwnCharger)",

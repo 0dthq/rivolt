@@ -176,6 +176,7 @@ type chargePricer interface {
 	UpdatePricing(ctx context.Context, externalID string, cost float64, currency string, pricePerKWh float64) (int64, error)
 	MarkFree(ctx context.Context, externalID, currency string) (int64, error)
 	SetNetworkPrice(ctx context.Context, externalID, network, currency string, pricePerKWh float64) (int64, error)
+	SetHomeRate(ctx context.Context, externalID, currency string, pricePerKWh float64) (int64, error)
 	GetByExternalID(ctx context.Context, externalID string) (*charges.Charge, error)
 }
 
@@ -185,7 +186,9 @@ type chargePricer interface {
 // fallbacks (recent-charge rate, home rate) take over again on the
 // next read. {"free": true[, "currency"]} instead records an explicit
 // $0 price (cost_source=user), which a zero cost can't express because
-// zero means "clear". Returns 204/404/400/500.
+// zero means "clear". {"use_home_rate": true} prices the session at the
+// person's home rate as an ordinary home charge (cost_source=home_rate).
+// Returns 204/404/400/409/500.
 func handlePatchChargePricing(store *charges.Store, settingsStore *settings.Store) http.HandlerFunc {
 	if store == nil {
 		return func(w http.ResponseWriter, _ *http.Request) {
@@ -201,6 +204,15 @@ func handlePatchChargePricing(store *charges.Store, settingsStore *settings.Stor
 			return nil
 		}
 		return settings.AsOverrides(nets)
+	}, func(ctx context.Context) (float64, string) {
+		if settingsStore == nil {
+			return 0, ""
+		}
+		cfg, err := settings.GetChargingConfig(ctx, settingsStore)
+		if err != nil {
+			return 0, ""
+		}
+		return cfg.HomePricePerKWh, cfg.HomeCurrency
 	})
 }
 
@@ -291,7 +303,7 @@ func chargeInProgress(c charges.Charge, now time.Time) bool {
 		now.Sub(c.EndedAt) <= chargeStaleAfter
 }
 
-func patchChargePricing(store chargePricer, overrides func(context.Context) []dcfcrates.NetworkOverride) http.HandlerFunc {
+func patchChargePricing(store chargePricer, overrides func(context.Context) []dcfcrates.NetworkOverride, homeRate func(context.Context) (float64, string)) http.HandlerFunc {
 	type body struct {
 		// NetworkSlug re-prices at the user's rate for that network
 		// (price book override, member rate if active, else guest).
@@ -300,6 +312,7 @@ func patchChargePricing(store chargePricer, overrides func(context.Context) []dc
 		Currency    *string  `json:"currency"`
 		PricePerKWh *float64 `json:"price_per_kwh"`
 		Free        *bool    `json:"free"`
+		UseHomeRate *bool    `json:"use_home_rate"`
 		// Network names the user's own network (one with no slug) whose rate
 		// price_per_kwh carries; the row then keeps the network and a cost.
 		Network *string `json:"network"`
@@ -329,6 +342,32 @@ func patchChargePricing(store chargePricer, overrides func(context.Context) []dc
 		}
 		if chargeInProgress(*cur0, time.Now()) {
 			http.Error(w, "charge still in progress", http.StatusConflict)
+			return
+		}
+		if b.UseHomeRate != nil && *b.UseHomeRate {
+			if b.NetworkSlug != nil || b.Cost != nil || b.PricePerKWh != nil || b.Free != nil || b.Network != nil || b.Currency != nil {
+				http.Error(w, "use_home_rate cannot be combined with another price field", http.StatusBadRequest)
+				return
+			}
+			var rate float64
+			var currency string
+			if homeRate != nil {
+				rate, currency = homeRate(r.Context())
+			}
+			if rate <= 0 {
+				http.Error(w, "no home rate is set", http.StatusBadRequest)
+				return
+			}
+			n, err := store.SetHomeRate(r.Context(), id, currency, rate)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			if n == 0 {
+				http.Error(w, "the home rate can't price this charge", http.StatusConflict)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		if b.NetworkSlug != nil {
@@ -439,6 +478,43 @@ func handleConfirmChargeNetwork(store networkConfirmer, settingsStore *settings.
 		}
 		if n == 0 && c.NetworkState != "confirmed" {
 			http.Error(w, "no auto-detected network estimate to confirm", http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusOK, decorateCharges(r.Context(), []charges.Charge{*c}, settingsStore, billed != nil && billed(r.Context()))[0])
+	}
+}
+
+// networkUnconfirmer is the slice of *charges.Store the unconfirm handler uses.
+type networkUnconfirmer interface {
+	UnconfirmNetwork(ctx context.Context, externalID string, confidentAt float64) (int64, error)
+	GetByExternalID(ctx context.Context, externalID string) (*charges.Charge, error)
+}
+
+// handleUnconfirmChargeNetwork serves POST /api/charges/{id}/pricing/unconfirm: Undo of the confirm above. 200 with the charge;
+// idempotent (a charge still open answers 200); 409 when there is no confirmed estimate to reopen; 404 for an unknown charge.
+func handleUnconfirmChargeNetwork(store networkUnconfirmer, settingsStore *settings.Store, billed func(context.Context) bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := strings.TrimSpace(chi.URLParam(r, "id"))
+		if id == "" {
+			http.Error(w, "missing id", http.StatusBadRequest)
+			return
+		}
+		n, err := store.UnconfirmNetwork(r.Context(), id, dcfcrates.ConfidentAt)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		c, err := store.GetByExternalID(r.Context(), id)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if c == nil {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		if n == 0 && !isOpenNetworkState(c.NetworkState) {
+			http.Error(w, "no confirmed network estimate to undo", http.StatusConflict)
 			return
 		}
 		writeJSON(w, http.StatusOK, decorateCharges(r.Context(), []charges.Charge{*c}, settingsStore, billed != nil && billed(r.Context()))[0])

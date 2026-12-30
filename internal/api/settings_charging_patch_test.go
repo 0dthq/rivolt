@@ -132,6 +132,7 @@ func TestChargingRatePatchThroughTheRouter(t *testing.T) {
 		{"PUT", "/api/settings/planner"},
 		{"PATCH", "/api/charges/" + uuid.NewString() + "/pricing"}, // one charge's price (Dec 22: the app does not send the person to the web)
 		{"POST", "/api/charges/" + uuid.NewString() + "/pricing/confirm"},
+		{"POST", "/api/charges/" + uuid.NewString() + "/pricing/unconfirm"},
 	} {
 		if rec := send(sessions.KindApp, c[0], c[1], `{}`); denied(rec) {
 			t.Errorf("app %s %s was refused by the write list", c[0], c[1])

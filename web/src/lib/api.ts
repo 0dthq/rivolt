@@ -1910,6 +1910,8 @@ export const backend = {
       currency?: string;
       price_per_kwh?: number;
       free?: boolean;
+      // Stored as an ordinary home charge at the saved home rate; sent alone.
+      use_home_rate?: boolean;
       // Change to a known network: re-priced at the user's rate there.
       network_slug?: string;
       network?: string;
@@ -1929,6 +1931,8 @@ export const backend = {
   // Confirm the auto-detected network as is (409 if nothing to confirm).
   confirmChargePricing: (id: string) =>
     api.post<void>(`/api/charges/${encodeURIComponent(id)}/pricing/confirm`, null),
+  // Undo of the confirm above: the estimate is open again (409 if there is no confirmed estimate).
+  unconfirmChargePricing: (id: string) => api.post<void>(`/api/charges/${encodeURIComponent(id)}/pricing/unconfirm`, null),
   // `until` is required on purpose: the server downsamples explicit
   // windows only, so an open-ended request would thin an old session
   // across its whole span up to now.

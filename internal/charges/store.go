@@ -1052,11 +1052,36 @@ func (s *Store) ConfirmNetwork(ctx context.Context, externalID string) (int64, e
 		UPDATE charges
 		SET network_state = 'confirmed',
 		    own_charger_set_network = FALSE,
+		    -- Noted for UnconfirmNetwork: that a named charger had put the network there.
+		    network_evidence = CASE WHEN own_charger_set_network
+		        THEN COALESCE(network_evidence, '{}'::jsonb) || '{"named_charger_network": true}'::jsonb
+		        ELSE network_evidence END,
 		    updated_at = NOW()
 		WHERE user_id = $1 AND external_id = $2
 		  AND cost_source = 'network_estimate'
 		  AND network_state IN ('estimated', 'needs_confirmation')
 	`, s.userID, externalID)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
+// UnconfirmNetwork takes a ConfirmNetwork back (Undo): a confirmed auto-estimate is open again, in the state the detector
+// gave it, which its stored confidence decides (below confidentAt it asked for confirmation). A price the user set is not an
+// estimate and stays. Returns rows affected.
+func (s *Store) UnconfirmNetwork(ctx context.Context, externalID string, confidentAt float64) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE charges
+		SET network_state = CASE WHEN COALESCE(network_confidence, 0) < $3 THEN 'needs_confirmation' ELSE 'estimated' END,
+		    own_charger_set_network = COALESCE((network_evidence->>'named_charger_network')::boolean, FALSE),
+		    network_evidence = NULLIF(network_evidence - 'named_charger_network', '{}'::jsonb),
+		    updated_at = NOW()
+		WHERE user_id = $1 AND external_id = $2
+		  AND cost_source = 'network_estimate'
+		  AND network_state = 'confirmed'
+	`, s.userID, externalID, confidentAt)
 	if err != nil {
 		return 0, err
 	}
@@ -1087,6 +1112,36 @@ func (s *Store) SetNetworkPrice(ctx context.Context, externalID, network, curren
 		WHERE user_id = $1 AND external_id = $2
 		  AND COALESCE(energy_added_kwh, 0) > 0
 	`, s.userID, externalID, pricePerKWh, network, currency)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
+// SetHomeRate prices one session at the person's home rate, as the recorder does when it saves a home charge: cost = rate x energy,
+// cost_source home_rate, so it is corrected like any other home charge and never reads as a price the person typed. A Rivian bill and a
+// charge recorded away from home are left alone. 0 rows: not this user's, billed, away, or no energy.
+func (s *Store) SetHomeRate(ctx context.Context, externalID, currency string, pricePerKWh float64) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE charges
+		SET price_per_kwh = $3,
+		    cost = round($3::numeric * energy_added_kwh::numeric, 4),
+		    currency = NULLIF($4, ''),
+		    network = NULL,
+		    own_charger_set_network = FALSE,
+		    cost_source = 'home_rate',
+		    network_state = NULL,
+		    estimate_month = NULL,
+		    estimate_url = NULL,
+		    legacy_cost = NULL,
+		    legacy_price_per_kwh = NULL,
+		    updated_at = NOW()
+		WHERE user_id = $1 AND external_id = $2
+		  AND COALESCE(energy_added_kwh, 0) > 0
+		  AND receipt_txn_id IS NULL
+		  AND COALESCE(place_override, place, '') <> 'away'
+	`, s.userID, externalID, pricePerKWh, currency)
 	if err != nil {
 		return 0, err
 	}

@@ -291,12 +291,12 @@ func chargeSubPath(p string) (tail string, ok bool) {
 }
 
 // chargePricingPath reports whether p is exactly /api/charges/{id}/pricing (confirm=false) or /api/charges/{id}/pricing/confirm
-// (confirm=true), with {id} as chargeSubPath takes it.
+// or .../unconfirm (confirm=true: both only flip the estimate's verify state), with {id} as chargeSubPath takes it.
 func chargePricingPath(p string) (confirm, ok bool) {
 	switch tail, _ := chargeSubPath(p); tail {
 	case "pricing":
 		return false, true
-	case "pricing/confirm":
+	case "pricing/confirm", "pricing/unconfirm":
 		return true, true
 	}
 	return false, false
@@ -329,7 +329,7 @@ func appOwnChargerPath(method, p string) bool {
 }
 
 // appChargePricingPath: the phone may set or clear one charge's price (PATCH .../pricing: a per-kWh rate, a total paid, free, or a
-// network's rate) and confirm its auto-detected network (POST .../pricing/confirm). Owner, Dec 22: the app does not send the person to
+// network's rate) and confirm its auto-detected network (POST .../pricing/confirm, undone by .../unconfirm). Owner, Dec 22: the app does not send the person to
 // the web for this. Both change only that one charge of the caller's own (another user's id is a 404), delete nothing, and are what the
 // web sends; a charge still in progress is refused (409). What a leaked token can do: re-price the account's charges one request at a
 // time, which changes the Money and drive-cost figures. A new price can be set again, but a price saved over a Rivian-billed or

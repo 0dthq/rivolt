@@ -224,6 +224,8 @@ func TestAppWriteAllowlistMatching(t *testing.T) {
 		// One charge's price from the phone: exactly PATCH .../pricing and POST .../pricing/confirm for one charge id.
 		{"PATCH", "/api/charges/abc-123_x.y:z/pricing", 204},
 		{"POST", "/api/charges/abc-123/pricing/confirm", 204},
+		{"POST", "/api/charges/abc-123/pricing/unconfirm", 204},
+		{"PATCH", "/api/charges/abc-123/pricing/unconfirm", 403},
 		{"PATCH", "/api/charges/abc-123/pricing/", 403},
 		{"PATCH", "/api/charges/abc-123/pricing/confirm", 403},
 		{"POST", "/api/charges/abc-123/pricing", 403},

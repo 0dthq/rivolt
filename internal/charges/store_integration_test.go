@@ -35,6 +35,12 @@ func pgDSN(ctx context.Context, t *testing.T) string {
 	return testpg.DSN(ctx, t)
 }
 
+// envDB is the database of the last setupEnv, for the few checks that read or set a row whole.
+var envDB interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
 func setupEnv(t *testing.T) (*charges.Factory, uuid.UUID, uuid.UUID) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -44,6 +50,7 @@ func setupEnv(t *testing.T) (*charges.Factory, uuid.UUID, uuid.UUID) {
 		t.Fatalf("db.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = pool.Close() })
+	envDB = pool
 	uidA, err := db.EnsureUser(ctx, pool, "chargestest-a")
 	if err != nil {
 		t.Fatalf("EnsureUser A: %v", err)
@@ -980,6 +987,88 @@ func TestNetworkState(t *testing.T) {
 	}
 	if c := get("n-1"); c.NetworkState != "confirmed" || c.Network != "Tesla Supercharger" || c.NetworkConfidence == nil {
 		t.Fatalf("after re-save: state %q network %q conf %v", c.NetworkState, c.Network, c.NetworkConfidence)
+	}
+	// A named charger had put the network there: Undo gives that back too, and every other field.
+	row := func() (s string) {
+		if err := envDB.QueryRowContext(ctx, `SELECT (to_jsonb(c) - 'updated_at')::text FROM charges c WHERE external_id = 'n-1'`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	for _, named := range []bool{false, true} {
+		if _, err := envDB.ExecContext(ctx, `UPDATE charges SET network_state = 'estimated', own_charger_set_network = $1 WHERE external_id = 'n-1'`, named); err != nil {
+			t.Fatal(err)
+		}
+		was := row()
+		if n, err := store.ConfirmNetwork(ctx, "n-1"); err != nil || n != 1 {
+			t.Fatalf("confirm = %d (%v), want 1", n, err)
+		}
+		if n, err := store.UnconfirmNetwork(ctx, "n-1", 0.85); err != nil || n != 1 {
+			t.Fatalf("unconfirm = %d (%v), want 1", n, err)
+		}
+		if now := row(); now != was {
+			t.Fatalf("named %v: confirm and undo changed the row:\n was %s\n now %s", named, was, now)
+		}
+		if _, err := store.ConfirmNetwork(ctx, "n-1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A typed price and a bill are not estimates: nothing to undo.
+	for _, source := range []string{"user", "rivian"} {
+		if _, err := envDB.ExecContext(ctx, `UPDATE charges SET cost_source = $1 WHERE external_id = 'n-1'`, source); err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := store.UnconfirmNetwork(ctx, "n-1", 0.85); n != 0 {
+			t.Fatalf("unconfirm of a %s price affected %d", source, n)
+		}
+	}
+	if _, err := envDB.ExecContext(ctx, `UPDATE charges SET cost_source = 'network_estimate' WHERE external_id = 'n-1'`); err != nil {
+		t.Fatal(err)
+	}
+
+	// "Use my home rate" is stored as an ordinary home charge, not as a typed price; a bill and an away charge are left alone.
+	if n, err := store.SetHomeRate(ctx, "n-2", "USD", 0.15); err != nil || n != 1 {
+		t.Fatalf("home rate = %d (%v), want 1", n, err)
+	}
+	var source string
+	var cost float64
+	if err := envDB.QueryRowContext(ctx, `SELECT cost_source, cost FROM charges WHERE external_id = 'n-2'`).Scan(&source, &cost); err != nil {
+		t.Fatal(err)
+	}
+	if source != "home_rate" || cost != 7.5 {
+		t.Fatalf("home rate stored as %s %v, want home_rate 7.5", source, cost)
+	}
+	if n, _ := factory.For(uidB).SetHomeRate(ctx, "n-2", "USD", 0.15); n != 0 {
+		t.Fatalf("another user priced the charge: %d", n)
+	}
+	if _, err := envDB.ExecContext(ctx, `UPDATE charges SET place = 'away' WHERE external_id = 'n-2'`); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := store.SetHomeRate(ctx, "n-2", "USD", 0.15); n != 0 {
+		t.Fatalf("home rate on an away charge affected %d", n)
+	}
+
+	// Undo puts the row back exactly: the state its confidence gave it, the price and network untouched.
+	if n, _ := factory.For(uidB).UnconfirmNetwork(ctx, "n-1", 0.85); n != 0 {
+		t.Fatalf("cross-user unconfirm affected %d", n)
+	}
+	before := get("n-1")
+	for _, tc := range []struct {
+		confidentAt float64
+		want        string
+	}{{0.85, "estimated"}, {0.95, "needs_confirmation"}} {
+		if n, err := store.UnconfirmNetwork(ctx, "n-1", tc.confidentAt); err != nil || n != 1 {
+			t.Fatalf("unconfirm = %d (%v), want 1", n, err)
+		}
+		if c := get("n-1"); c.NetworkState != tc.want || c.Cost != before.Cost || c.PricePerKWh != before.PricePerKWh || c.Network != before.Network || c.CostSource != before.CostSource {
+			t.Fatalf("after unconfirm: state %q cost %.2f network %q source %q", c.NetworkState, c.Cost, c.Network, c.CostSource)
+		}
+		if n, _ := store.UnconfirmNetwork(ctx, "n-1", tc.confidentAt); n != 0 {
+			t.Fatalf("second unconfirm affected %d", n)
+		}
+		if n, err := store.ConfirmNetwork(ctx, "n-1"); err != nil || n != 1 {
+			t.Fatalf("confirm again = %d (%v), want 1", n, err)
+		}
 	}
 	if n, a, _ := store.NetworkToConfirm(ctx); n != 1 || a != 1 {
 		t.Fatalf("to confirm after confirm = %d / %d, want 1 / 1", n, a)

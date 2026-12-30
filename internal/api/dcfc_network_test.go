@@ -25,7 +25,7 @@ func TestPatchChargePricing_NetworkSlug(t *testing.T) {
 
 	run := func(f *fakePricer, ov []dcfcrates.NetworkOverride, body string) int {
 		r := chi.NewRouter()
-		r.Patch("/charges/{id}/pricing", patchChargePricing(f, func(context.Context) []dcfcrates.NetworkOverride { return ov }))
+		r.Patch("/charges/{id}/pricing", patchChargePricing(f, func(context.Context) []dcfcrates.NetworkOverride { return ov }, nil))
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, httptest.NewRequest(http.MethodPatch, "/charges/c-1/pricing", strings.NewReader(body)))
 		return rec.Code

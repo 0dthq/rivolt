@@ -1,0 +1,1 @@
+- Money: confirm or change any charge's price right in its row, with Undo, without opening the charge.
