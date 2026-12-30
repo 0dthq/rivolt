@@ -1852,7 +1852,7 @@ func New(d Deps) http.Handler {
 			r.Patch("/charges/{id}/pricing", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				handlePatchChargePricing(d.Charges.For(uid), d.Settings.For(uid))(w, r)
 			}))
-			mountOwnChargers(r, d, win, chargeRow)
+			mountOwnChargers(r, d, ls.user("own-charger-write", ownChargerWritesPerMin).Middleware, win, chargeRow)
 			r.Post("/charges/{id}/pricing/confirm", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				st := d.Charges.For(uid)
 				if st == nil {
