@@ -1,20 +1,20 @@
-# Measuring branch, never merged: does job-level concurrency `queue: max` keep every waiting job, first in first out?
+# Measuring branches, never merged: a lane of `queue: max` shared by several refs, each ref cancelling its own older run.
 name: queue probe
 on:
   push:
-    branches: ["test-speed/queue-probe"]
+    branches: ["test-speed/queue-probe**"]
 permissions:
   contents: read
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   lane:
-    name: lane (${{ matrix.n }})
-    strategy:
-      matrix:
-        n: [1, 2, 3, 4]
     concurrency:
-      group: queue-probe-lane
+      group: queue-probe-lane2
       queue: max
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 40
     steps:
-      - run: sleep 20
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: sleep "$(cat .probe-seconds)"
