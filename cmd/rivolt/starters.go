@@ -98,6 +98,7 @@ var starters = map[string]starter{
 	"receipt_sync":            {kind: startLeases, single: singleLock, by: "a claim per user"},
 	"left_open":               {kind: startLeases, single: singleLock, by: "claim leftopen Claim per episode", offDemoOnly: true},
 	"tire_low":                {kind: startLeases, single: singleLock, by: "claim tirelow Claim per wheel set (its database claim only)", offDemoOnly: true},
+	"next_stop":               {kind: startLeases, single: singleLock, by: "claim nextstop Claim per trip stop", offDemoOnly: true},
 	"peak_rate":               {kind: startLeases, single: singleLock, by: "claim peakrate Claim per plug-in", offDemoOnly: true},
 
 	// Grants re-applied every 6 h (idempotent; CNPG creates the roles on its own schedule, and rivolt migrate grants after each migration).

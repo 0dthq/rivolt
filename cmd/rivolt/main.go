@@ -79,6 +79,7 @@ import (
 	"github.com/apohor/rivolt/internal/maps"
 	"github.com/apohor/rivolt/internal/metrics"
 	"github.com/apohor/rivolt/internal/milestones"
+	"github.com/apohor/rivolt/internal/nextstop"
 	"github.com/apohor/rivolt/internal/oidc"
 	"github.com/apohor/rivolt/internal/onboardmail"
 	"github.com/apohor/rivolt/internal/otadetails"
@@ -3607,6 +3608,27 @@ func runServer() {
 			Logger: logger,
 		}
 		role.start("peak_rate", func() { peak.Run(ctx) })
+	}
+
+	// "Enough to drive on" (internal/nextstop): charging at a planned stop of a saved trip that has the switch on, once the battery reaches
+	// the charge the plan leaves it with. A timer reads the monitor's latest state; nothing here calls Rivian.
+	if pgPool != nil && pushSvc != nil && monitorRegistry != nil && !adminOnlyMode && !demo.OnlyEnabled() {
+		nextStop := &nextstop.Job{
+			Source: nextstop.NewSource(pgPool, func(uid uuid.UUID, rivianID string) (*rivian.State, time.Time) {
+				m := monitorRegistry.For(uid)
+				if m == nil {
+					return nil, time.Time{}
+				}
+				return m.Latest(rivianID)
+			}, demo.UserID()),
+			Deliver: func(ctx context.Context, uid uuid.UUID, a nextstop.Alert) error {
+				_, err := pushSvc.DeliverNextStop(ctx, pushFactory.For(uid), push.NextStopPayload(a.BatteryPct, a.Next))
+				return err
+			},
+			Fence:  liveFence.Fence,
+			Logger: logger,
+		}
+		role.start("next_stop", func() { nextStop.Run(ctx) })
 	}
 
 	// Signs the monthly statement email's one-click unsubscribe links.

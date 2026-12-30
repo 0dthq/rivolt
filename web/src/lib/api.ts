@@ -2076,6 +2076,9 @@ export const backend = {
   savedTripsList: () => api.get<SavedTrip[]>("/api/trips/saved"),
   // Read-only and cheap (no Rivian call). Null on 404 (not the user's trip).
   // vehicleID: the truck to read, one of the user's; without it the server takes any.
+  // "Enough to drive on" for one saved trip.
+  nextStopSwitch: (id: string) => api.get<{ on: boolean; stops: number }>(`/api/trips/saved/${encodeURIComponent(id)}/next-stop`),
+  setNextStopSwitch: (id: string, on: boolean) => api.put<{ on: boolean; stops: number }>(`/api/trips/saved/${encodeURIComponent(id)}/next-stop`, { on }),
   savedTripActive: async (id: string, vehicleID?: string): Promise<SavedTripActive | null> => {
     try {
       return await api.get<SavedTripActive>(`/api/trips/saved/${encodeURIComponent(id)}/active${vehicleID ? `?vehicle_id=${encodeURIComponent(vehicleID)}` : ""}`);

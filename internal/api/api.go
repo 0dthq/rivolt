@@ -1996,6 +1996,11 @@ func New(d Deps) http.Handler {
 				r.With(proOnlyMiddleware(d.Entitlements), savedTripWriteLimiter.Middleware).Post("/trips/saved/{id}/link", withUser(pa.link))
 				r.With(proOnlyMiddleware(d.Entitlements), savedTripWriteLimiter.Middleware).Post("/trips/saved/{id}/unlink", withUser(pa.unlink))
 			}
+			if d.DB != nil && d.Trips != nil {
+				h := withUser(handleTripNextStop(d.Trips, d.DB))
+				r.With(proOnlyMiddleware(d.Entitlements)).Get("/trips/saved/{id}/next-stop", h)
+				r.With(proOnlyMiddleware(d.Entitlements), savedTripWriteLimiter.Middleware, maxBodyBytes(256)).Put("/trips/saved/{id}/next-stop", h)
+			}
 			// Where a saved multi-day trip stands (which day is under way, where
 			// the truck is), for "re-plan from here". Reads only.
 			if d.DB != nil && d.Trips != nil {
