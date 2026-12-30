@@ -336,7 +336,7 @@ var notOwnerSide = map[string]string{
 	"outbox.Store.Drop":            "jobs-tier sender: only the row's claimant may set it aside (claimed_by = owner)",
 	"outbox.Store.claim":           "jobs-tier sender (Claim, ClaimKinds delegate here): rows are claimed by a lease, as Claim above",
 	"outbox.Store.PurgeBatch":      "retention job (outbox.Janitor), a singleton under advisory rivolt:outbox_purge; deletes only expired rows, in limited batches",
-	"tirelow.pgSource.Claim":       "alert marker: unique per (vehicle, episode) and cooldown-checked in the same statement, so two pods cannot both send; a pod only sees monitors it runs (Source.Latest is nil otherwise)",
+	"tirelow.pgSource.Claim":       "alert marker: claims for a vehicle take turns under an advisory lock and each checks the recent alerts, so two pods cannot both send; a pod only sees monitors it runs (Source.Latest is nil otherwise)",
 	"tirelow.pgSource.Prune":       "retention job",
 	"statement.pgStore.Claim":      "monthly statement email job (no token, as the design says)",
 	"statement.pgStore.Mark":       "monthly statement email job",

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import TruckPage from "./TruckPage";
@@ -80,5 +80,40 @@ describe("TruckPage loading states", () => {
     await waitFor(() => expect(screen.getByText("Sleep and idle-awake")).toBeInTheDocument());
     await waitFor(() => expect(screen.queryByTestId("drain-skeleton")).toBeNull());
     expect(screen.queryByLabelText("Parked drain")).toBeNull();
+  });
+});
+
+describe("TruckPage period", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  it("has its picker in the sleep card, not in the page header, and loads the period picked there", async () => {
+    stubFetch({
+      "/api/settings/rivian": ok({ enabled: true, authenticated: true, mfa_pending: false }),
+      // The other cards have no data here.
+      "/api/vehicles/v1/": async () => ({ status: 404, body: "not found" }),
+      "/api/vehicles/v1/state": ok({}),
+      "/api/vehicles/v1/pack-health": ok({ samples: [], headline: {} }),
+      "/api/sleep-activity": ok([]),
+      "/api/vehicles": ok([{ id: "v1", name: "Tank" }]),
+      "/api/state": ok({}),
+    });
+    const { container } = renderPage();
+    const card = (await screen.findByText("Sleep and idle-awake")).closest("section")!;
+    const picker = within(card).getByRole("group", { name: "Time scope" });
+    expect(screen.getAllByRole("group", { name: "Time scope" })).toEqual([picker]);
+    expect(container.querySelector("[data-ui-header]")!.querySelector(".ui-period")).toBeNull();
+
+    const asked = () =>
+      vi.mocked(fetch).mock.calls.map(([u]) => new URL(String(u), "http://x")).filter((u) => u.pathname === "/api/sleep-activity");
+    await waitFor(() => expect(asked()).toHaveLength(1));
+    fireEvent.click(within(picker).getByRole("button", { name: "Previous period" }));
+    await waitFor(() => expect(asked()).toHaveLength(2));
+    const [now, before] = asked().map((u) => u.searchParams.get("since")!);
+    expect(Date.parse(before)).toBeLessThan(Date.parse(now));
+    expect(asked()[1].searchParams.get("until")).toBeTruthy();
   });
 });

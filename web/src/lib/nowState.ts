@@ -61,6 +61,8 @@ export type NowInput = {
 
 export type NowView = {
   kind: NowKind;
+  // What the truck was doing at its last reading: the card's layout when `kind` reads offline.
+  last?: Exclude<NowKind, "offline">;
   // True when the last frame is older than the stale limit but not yet offline.
   stale: boolean;
   // The newest frame says the truck is asleep (server flag, else
@@ -224,19 +226,21 @@ export function computeNow(i: NowInput): NowView {
     }
   }
 
+  // Added energy and cost are what has happened, so an old reading keeps them.
   let energyKwh: number | null = null;
-  if (charging && i.socAtChargeStart != null && i.packKwh) {
+  if (kind === "charging" && i.socAtChargeStart != null && i.packKwh) {
     energyKwh = Math.max(0, ((soc - i.socAtChargeStart) / 100) * i.packKwh);
   }
 
   const costSoFar =
-    charging && chargeFlavor === "home_l2" && energyKwh != null && i.homeRate != null && i.homeRate > 0
+    kind === "charging" && chargeFlavor === "home_l2" && energyKwh != null && i.homeRate != null && i.homeRate > 0
       ? { amount: energyKwh * i.homeRate, basis: "home_rate" as const }
       : null;
-  const priceUnknown = charging && chargeFlavor === "away_ac";
+  const priceUnknown = kind === "charging" && chargeFlavor === "away_ac";
 
   return {
     kind: offline ? "offline" : kind,
+    last: kind,
     stale,
     sleeping: sleepingNow,
     ageSec,
@@ -402,13 +406,24 @@ export function clock(ms: number): string {
 // the Replay marker. A fix that predates the state's start is said as
 // such ("last GPS fix 6:26 AM, before it parked"): a parked or sleeping
 // truck stops refreshing GPS, so an older fix is expected, not a fault.
-export function freshnessLine(v: NowView): string {
+// An old reading changes what may be said, never the layout: the card keeps the shape of what the truck was doing, without the figures
+// that claim "now" (power, speed, finish time).
+export const isOld = (v: NowView) => v.kind === "offline" || v.stale;
+export function shapeView(v: NowView): NowView {
+  // A charge with no power has no finish time, whatever time left the truck last sent. `starting` stays on an old reading (it is never
+  // set for an offline one, which may have started since).
+  if (!isOld(v)) return v.starting ? { ...v, etaHours: null, etaSource: null } : v;
+  return { ...v, kind: v.kind === "offline" ? (v.last ?? v.kind) : v.kind, stale: true, powerKw: null, speedMph: null, etaHours: null, etaSource: null };
+}
+
+// sayAge false: the chip above already says how old the reading is, so the line does not say it again.
+export function freshnessLine(v: NowView, sayAge = true): string {
   const at = v.lastContactMs > 0 ? clock(v.lastContactMs) : null;
   let base: string;
   if (v.kind === "offline") base = at ? `Last contact ${at} (${formatAgo(v.ageSec)})` : "No contact yet";
   else if (v.kind === "asleep") base = `Asleep · updated ${formatAgo(v.ageSec)}`;
   else base = `Updated ${formatAgo(v.ageSec)}`;
-  const parts = [base];
+  const parts = sayAge ? [base] : v.kind === "asleep" ? ["Asleep"] : [];
   const stateful = v.kind === "parked" || v.kind === "plugged" || v.kind === "asleep";
   const fixOld = v.locationFixMs != null && v.lastContactMs - v.locationFixMs > 10 * 60_000 && v.kind !== "driving";
   const fixBeforeState = fixOld && stateful && v.stateSinceMs != null && v.locationFixMs! < v.stateSinceMs;
