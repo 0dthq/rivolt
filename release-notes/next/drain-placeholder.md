@@ -1,0 +1,1 @@
+- On the Truck page, the cards below Parked drain now stay where they are while it loads.
