@@ -62,10 +62,10 @@ const qVehicleStateSubscription = `subscription VehicleState($vehicleID: String!
     tirePressureFrontRight { value }
     tirePressureRearLeft { value }
     tirePressureRearRight { value }
-    tirePressureStatusFrontLeft { value }
-    tirePressureStatusFrontRight { value }
-    tirePressureStatusRearLeft { value }
-    tirePressureStatusRearRight { value }
+    tirePressureStatusFrontLeft { timeStamp value }
+    tirePressureStatusFrontRight { timeStamp value }
+    tirePressureStatusRearLeft { timeStamp value }
+    tirePressureStatusRearRight { timeStamp value }
     doorFrontLeftClosed { value }
     doorFrontRightClosed { value }
     doorRearLeftClosed { value }
@@ -466,6 +466,7 @@ func stateFromVehicleStateData(vehicleID string, data vehicleStateData) *State {
 		TirePressureStatusFR:       ps(vs.TirePressureStatusFrontRight.Value),
 		TirePressureStatusRL:       ps(vs.TirePressureStatusRearLeft.Value),
 		TirePressureStatusRR:       ps(vs.TirePressureStatusRearRight.Value),
+		TireStatusAt:               tireStatusAt(vs.TirePressureStatusFrontLeft.TimeStamp, vs.TirePressureStatusFrontRight.TimeStamp, vs.TirePressureStatusRearLeft.TimeStamp, vs.TirePressureStatusRearRight.TimeStamp),
 		// Charging-context: subscription-only fields. The REST
 		// vehicleState query doesn't return these populated.
 		TimeToEndMins:                  vs.TimeToEndOfCharge.Value,

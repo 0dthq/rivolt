@@ -329,3 +329,16 @@ func TestSleepGateForgetsTheQuietStretchOnExit(t *testing.T) {
 		t.Error("quiet stretch left behind")
 	}
 }
+
+// An R2 is not parked even when listed: parking stops the only feed that says it is asleep, and it reports no plug.
+func TestSleepGateNeverParksAnR2(t *testing.T) {
+	h := newGateHarness(t, true)
+	h.m.mu.Lock()
+	h.m.vehicleInfo["veh-1"] = &Vehicle{ID: "veh-1", Model: "R2"}
+	h.m.mu.Unlock()
+	h.setState(State{PowerState: "sleep", Gear: "P"})
+	time.Sleep(50 * time.Millisecond)
+	if h.starts() != 1 || !h.latestRunning() {
+		t.Errorf("parked: starts=%d running=%v", h.starts(), h.latestRunning())
+	}
+}

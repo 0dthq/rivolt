@@ -117,13 +117,14 @@ func handleAPNsPreferences(svc *push.Service, store *push.Store) http.HandlerFun
 			OnLeftOpen       *bool  `json:"on_left_open"`
 			OnTireLow        *bool  `json:"on_tire_low"`
 			OnPeakRate       *bool  `json:"on_peak_rate"`
+			OnTripTomorrow   *bool  `json:"on_trip_tomorrow"`
 		}
 		if !decodeAPNsBody(w, r, &body) {
 			return
 		}
 		if !push.ValidDeviceToken(body.Token) ||
 			(body.OnChargingDone == nil && body.OnAnomaly == nil && body.OnSoftwareUpdate == nil &&
-				body.OnPlugInReminder == nil && body.OnMilestones == nil && body.OnChargingLive == nil && body.OnLeftOpen == nil && body.OnTireLow == nil && body.OnPeakRate == nil) {
+				body.OnPlugInReminder == nil && body.OnMilestones == nil && body.OnChargingLive == nil && body.OnLeftOpen == nil && body.OnTireLow == nil && body.OnPeakRate == nil && body.OnTripTomorrow == nil) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "token and at least one switch required"})
 			return
 		}
@@ -147,6 +148,11 @@ func handleAPNsPreferences(svc *push.Service, store *push.Store) http.HandlerFun
 			var f6 bool
 			f6, err = store.SetAPNsPeakRate(r.Context(), body.Token, *body.OnPeakRate)
 			found = found || f6
+		}
+		if err == nil && body.OnTripTomorrow != nil {
+			var f7 bool
+			f7, err = store.SetAPNsTripTomorrow(r.Context(), body.Token, *body.OnTripTomorrow)
+			found = found || f7
 		}
 		if err == nil && body.OnChargingLive != nil {
 			var f3 bool

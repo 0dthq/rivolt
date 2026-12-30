@@ -50,6 +50,22 @@ final class SavedStopsUITests: XCTestCase {
         edit(app)
     }
 
+    func testTheDriveOnSwitchIsOnASavedTrip() {
+        for appearance in ["light", "dark"] {
+            let app = launched(appearance)
+            open("Seattle to Spokane", in: app)
+            let driveOn = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Tell me when I can drive on'")).firstMatch
+            reach(driveOn, in: app, "the drive-on switch")
+            shot(app, "next-stop-\(appearance)")
+            // The knob itself: a tap in the middle of the row lands on the words and turns nothing.
+            driveOn.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+            expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: driveOn)
+            waitForExpectations(timeout: 10)
+            shot(app, "next-stop-on-\(appearance)")
+            app.terminate()
+        }
+    }
+
     private func walkNights(_ appearance: String) {
         let app = launched(appearance), name = "Two days to Spokane"
         open(name, in: app)
