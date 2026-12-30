@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { TripRoute } from "../lib/api";
+import type { TripPlan, TripRoute, TripWeatherAdjustment } from "../lib/api";
 import { rememberPlanned, stopName } from "./sendTrip";
+import { unreachableLine } from "./unreachable";
+import { lowPointPlace } from "./WeatherAdjustmentChip";
 
 const wp = (lat: number, extra: object = {}) => ({ Latitude: lat, Longitude: -97, Name: "", Source: "via", ...extra });
 const place = (lat: number, label: string, p?: string) => ({ lat, lon: -97, label, place: p });
@@ -26,5 +28,24 @@ describe("stopName", () => {
     const route = planned(place(35, "Guthrie, OK"));
     expect(stopName(route, wp(35, { Name: "Iowa 80" }))).toBe("Iowa 80");
     expect(stopName(route, wp(35, { Source: "planner" }))).toBe("");
+  });
+});
+
+describe("the warnings about an added stop", () => {
+  const made = (label: string) => {
+    const route = { Waypoints: [wp(33, { Source: "origin" }), wp(35), wp(38, { Source: "destination" })] } as unknown as TripRoute;
+    rememberPlanned([route], { places: [place(33, "Dallas, TX"), place(35, label), place(38, "Wichita, KS")], target: "", avoidAdapter: false });
+    return route;
+  };
+  const adj = { unreachable: { waypoint: 1, cause: "cold" } } as unknown as TripWeatherAdjustment;
+  it("names it where it can't be reached and where the charge is low", () => {
+    const route = made("Guthrie, OK");
+    expect(unreachableLine(route, adj, undefined, (w) => stopName(route, w))).toBe("In this cold you wouldn't reach Guthrie. Leave with more charge or add a stop.");
+    expect(lowPointPlace({ Routes: [route] } as unknown as TripPlan, 1)).toBe("Guthrie");
+  });
+  it("keeps the old words for a dropped pin", () => {
+    const route = made("A place you chose");
+    expect(unreachableLine(route, adj, undefined, (w) => stopName(route, w))).toContain("reach the next stop.");
+    expect(lowPointPlace({ Routes: [route] } as unknown as TripPlan, 1)).toBe("your stop");
   });
 });
