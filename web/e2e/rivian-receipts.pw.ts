@@ -68,6 +68,6 @@ test("Settings: an opted-in account can turn receipts off where they are not ava
   await card.getByRole("switch").click();
   await card.getByRole("button", { name: "Turn off and delete" }).click();
   await expect(card.getByRole("switch")).toBeDisabled();
-  expect(puts).toEqual([false]);
+  await expect.poll(() => puts).toEqual([false]); // the switch goes off at the press; the request follows
   await ctx.close();
 });
