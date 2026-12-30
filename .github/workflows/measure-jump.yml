@@ -1,0 +1,69 @@
+# Measuring branch, never merged: which merge after v1.5.49 makes the Now page jump on the slowed page. The browser tests are 0a93a9f3a's at every commit.
+name: measure jump
+on:
+  push:
+    branches: ["web-now/measure-**"]
+permissions:
+  contents: read
+jobs:
+  at:
+    name: ${{ matrix.at.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        at:
+          - { name: "v1.5.49", ref: v1.5.49 }
+          - { name: "3067", ref: add28659a }
+          - { name: "3156", ref: da07bdfce }
+          - { name: "3171", ref: 2032b395f }
+          - { name: "3175", ref: 81babe1df }
+          - { name: "3168", ref: 6a4725382 }
+          - { name: "3174", ref: 5db3f68a5 }
+          - { name: "3182", ref: 06471466b }
+          - { name: "3187", ref: 3276fb415 }
+          - { name: "3190", ref: 89e3629c7 }
+          - { name: "rc.1", ref: v1.5.50-rc.1 }
+          - { name: "3201", ref: 0a93a9f3a }
+          - { name: "probe", ref: 0a93a9f3a, probe: true }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: The commit under test, with main's browser tests
+        run: |
+          cp web/e2e/zz-jump.pw.ts "$RUNNER_TEMP/"
+          git checkout -q --detach "$(git rev-parse "${{ matrix.at.ref }}^{commit}")"
+          git checkout -q 0a93a9f3a -- web/e2e
+          cp "$RUNNER_TEMP/zz-jump.pw.ts" web/e2e/
+          git log -1 --format='%h %s'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install and build
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install chromium
+          ./scripts/pw-system-deps.sh chromium
+          npm run build
+      - name: The two 1280 tests, slowed
+        if: ${{ !matrix.at.probe }}
+        working-directory: web
+        env:
+          CI: "true"
+          E2E_SLOW: "1"
+        run: npx playwright test e2e/now-skeleton.pw.ts -g "card's data arrives \(1280\)" --project=chromium --retries=0 --timeout=90000 --reporter=line
+      - name: What moves, slowed and not
+        if: ${{ matrix.at.probe }}
+        working-directory: web
+        env:
+          CI: "true"
+        run: |
+          for slow in 1 ""; do
+            echo "=== E2E_SLOW=$slow"
+            E2E_SLOW=$slow npx playwright test e2e/zz-jump.pw.ts -g "card's data arrives \((393|1280)\)" --project=chromium --retries=0 --workers=1 --timeout=90000 --reporter=line || true
+          done
