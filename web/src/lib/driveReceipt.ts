@@ -22,14 +22,17 @@ export const driveReceiptFile = (startedAt: string): string => {
 export type DrivePlaces = { start: string; end: string };
 
 /** Which way each leg of a merged round trip goes: there up to the leg that ends farthest from the start, back after it.
- *  Empty when that can't be told: no recorded start, or the truck was back at the start partway through (two errands). */
+ *  The start is where the chain closes, the last leg's end: it is recorded while parked, and a drive's recorded start can be well down the road.
+ *  Empty when that can't be told: no end or start recorded, or the truck was back there partway through (two errands). */
 export function legWays(start: { StartLat: number; StartLon: number }, legs: { EndLat: number; EndLon: number }[]): ("out" | "back")[] {
-  if (!start.StartLat && !start.StartLon) return [];
-  const k = Math.cos((start.StartLat * Math.PI) / 180);
-  // Degrees of latitude from the start; 0 for a leg with no recorded end, so it is never the farthest.
-  const far = legs.map((l) => (l.EndLat || l.EndLon ? Math.hypot(l.EndLat - start.StartLat, (l.EndLon - start.StartLon) * k) : 0));
-  const home = legs.map((l, i) => !!(l.EndLat || l.EndLon) && far[i] < 0.005); // about 500 m
-  if (home.slice(0, -1).some(Boolean)) return [];
+  const set = (lat: number, lon: number) => !!(lat || lon);
+  const last = legs[legs.length - 1];
+  const [lat, lon] = last && set(last.EndLat, last.EndLon) ? [last.EndLat, last.EndLon] : [start.StartLat, start.StartLon];
+  if (!set(lat, lon)) return [];
+  const k = Math.cos((lat * Math.PI) / 180);
+  // Degrees of latitude from there; 0 for a leg with no recorded end, so it is never the farthest.
+  const far = legs.map((l) => (set(l.EndLat, l.EndLon) ? Math.hypot(l.EndLat - lat, (l.EndLon - lon) * k) : 0));
+  if (legs.slice(0, -1).some((l, i) => set(l.EndLat, l.EndLon) && far[i] < 0.005)) return []; // about 500 m
   const turn = far.indexOf(Math.max(...far));
   return legs.map((_, i) => (i <= turn ? "out" : "back"));
 }

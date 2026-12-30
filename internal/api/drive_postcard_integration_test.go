@@ -18,6 +18,7 @@ import (
 	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/db"
 	"github.com/apohor/rivolt/internal/drives"
+	"github.com/apohor/rivolt/internal/histwin"
 	"github.com/apohor/rivolt/internal/maps"
 	"github.com/apohor/rivolt/internal/settings"
 	"github.com/apohor/rivolt/internal/tripshare"
@@ -176,4 +177,23 @@ func TestDrivePostcard(t *testing.T) {
 	if c, _ := call("pc-leg0", false, "?legs=pc-leg1,pc-leg2"); c != http.StatusBadRequest {
 		t.Errorf("legs not starting with the drive asked for: %d", c)
 	}
+	// Every leg is held to the first one's truck (the vehicle limit was checked on it) and to the history window.
+	for id, d := range map[string]struct {
+		vehicle string
+		at      time.Time
+	}{"pc-truck2": {"pc-rv-two", start.Add(200 * time.Hour)}, "pc-old": {"pc-rv-secret", start.AddDate(-2, 0, 0)}} {
+		if err := df.For(u).Upsert(ctx, drives.Drive{ID: id, VehicleID: d.vehicle, StartedAt: d.at, EndedAt: d.at.Add(time.Hour), DistanceMi: 18,
+			RoutePolyline: drives.EncodeRoute(line), Source: "live"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c, _ := call("pc-leg0", false, "?legs=pc-leg0,pc-truck2"); c != http.StatusNotFound {
+		t.Errorf("a leg of another truck: %d", c)
+	}
+	free := ctx
+	ctx = histwin.With(ctx, histwin.W{Since: start})
+	if c, b := call("pc-leg0", false, "?legs=pc-leg0,pc-old"); c != http.StatusPaymentRequired {
+		t.Errorf("a leg older than the free window: %d %s", c, b)
+	}
+	ctx = free
 }
