@@ -1,16 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { stubFetchRoutes } from "../test/fetchRoutes";
 
 // The "Limited GPS data" note also shows when a noticeable share of the drawn route stands for no recorded position.
 let share = 0;
+let reports = 0;
 vi.mock("../map/DriveMap", async () => {
   const { useEffect } = await import("react");
   return {
     DriveMap: ({ onFilledShare }: { onFilledShare?: (s: number) => void }) => {
-      useEffect(() => onFilledShare?.(share), [onFilledShare]);
+      useEffect(() => {
+        onFilledShare?.(share);
+        reports++;
+      }, [onFilledShare]);
       return null;
     },
   };
@@ -49,6 +53,7 @@ describe("DriveDetailPage Limited GPS note", () => {
     [0.05, true],
   ])("with %s of the route filled in shows: %s", async (filled, shown) => {
     share = filled;
+    reports = 0;
     stubFetchRoutes({
       "/api/drives": { body: [drive] },
       "/api/samples": { body: rows },
@@ -65,7 +70,8 @@ describe("DriveDetailPage Limited GPS note", () => {
       </QueryClientProvider>,
     );
     await screen.findByText("Route");
-    await new Promise((done) => setTimeout(done, 50));
+    // The map is a lazy part: nothing can be said about the note until it has reported its share.
+    await waitFor(() => expect(reports).toBeGreaterThan(0));
     expect(screen.queryByText("Limited GPS data") !== null).toBe(shown);
   });
 });

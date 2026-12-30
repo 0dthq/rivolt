@@ -8,7 +8,8 @@ import { cleanTrace, classifySegment, splitRuns, haversine, pathLengthM, retimeW
 // SnapPoint is the per-sample shape consumed by the snap pipeline.
 // Caller fills in {lat, lon}; t (unix seconds) and s (speed mph) are
 // optional and only used to help the matcher / colour the polyline.
-export type SnapPoint = { lat: number; lon: number; t?: number; s?: number };
+// pin: a start or end pin added to the trace. Its time is made up (for the matcher), so no speed is judged by it.
+export type SnapPoint = { lat: number; lon: number; t?: number; s?: number; pin?: boolean };
 
 // valhallaRoutePair returns a road-routed polyline between two coords
 // or null on failure. Used to fill gaps where map-matching gave up
@@ -259,7 +260,7 @@ function secondsAcross(points: SnapPoint[], from: [number, number], to: [number,
   let best: number | null = null;
   for (let i = 1; i < points.length; i++) {
     const [a, z] = [points[i - 1], points[i]];
-    if (a.t === undefined || z.t === undefined || apart([a.lat, a.lon], from) > END_NEAR_M || apart([z.lat, z.lon], to) > END_NEAR_M) continue;
+    if (a.pin || z.pin || a.t === undefined || z.t === undefined || apart([a.lat, a.lon], from) > END_NEAR_M || apart([z.lat, z.lon], to) > END_NEAR_M) continue;
     if (best === null || z.t - a.t < best) best = z.t - a.t;
   }
   return best;

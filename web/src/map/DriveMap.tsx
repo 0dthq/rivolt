@@ -303,9 +303,9 @@ export function DriveMap({
       // Best effort: replace the raw trace with the road-snapped route from Valhalla; keep the raw one on failure.
       const synthT = (t: number | undefined, d: number) => (Number.isFinite(t) ? (t as number) + d : undefined);
       const tracePoints: SnapPoint[] = [
-        ...(startPt ? [{ ...startPt, t: synthT(firstT, -60) }] : []),
+        ...(startPt ? [{ ...startPt, t: synthT(firstT, -60), pin: true }] : []),
         ...valid,
-        ...(endPt && !sameSpot ? [{ ...endPt, t: synthT(lastT, 60) }] : []),
+        ...(endPt && !sameSpot ? [{ ...endPt, t: synthT(lastT, 60), pin: true }] : []),
       ];
       if (valhallaBase() !== "" && hasSpread) {
         snapToRoads(tracePoints, ac.signal).then((plan) => {

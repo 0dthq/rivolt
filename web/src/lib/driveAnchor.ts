@@ -16,10 +16,12 @@ export function distanceKm(a: LL, b: LL): number {
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-// pickAnchor is the parked-sample anchor when it sits within MAX_ANCHOR_KM of the route's own end (`routeEnd`, the first or last sample of the
-// drive's path); otherwise the stored endpoint (`stored`). With no route end to compare, the anchor stands.
+// pickAnchor is where a pin goes, and the route runs to it: the parked-sample anchor, else the stored endpoint (`stored`), either one only
+// when it sits within MAX_ANCHOR_KM of the route's own end (`routeEnd`, the first or last sample of the drive's path); otherwise that end
+// itself, so no solid line runs to a place far off. With no route end to compare, the anchor or stored point stands.
 export function pickAnchor(anchor: LL | undefined, routeEnd: LL | undefined, stored: LL): LL {
-  if (!anchor) return stored;
-  if (!routeEnd) return anchor;
-  return distanceKm(anchor, routeEnd) <= MAX_ANCHOR_KM ? anchor : stored;
+  if (!routeEnd) return anchor ?? stored;
+  const near = (p: LL | undefined) => !!p && distanceKm(p, routeEnd) <= MAX_ANCHOR_KM;
+  if (near(anchor)) return anchor as LL;
+  return near(stored) ? stored : routeEnd;
 }

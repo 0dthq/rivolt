@@ -205,6 +205,29 @@ describe("snapToRoads across a hole", () => {
   });
 });
 
+// The start and end pins carry a time of our own making: it says nothing about how fast a road from them could be driven.
+describe("snapToRoads from a pin", () => {
+  it("fills the hole after the pin whatever the pin's made-up time says", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: { body: string }) => {
+        const b = JSON.parse(init.body);
+        const line = (b.shape ?? b.locations).map((p: { lat: number; lon: number }) => [p.lat, p.lon] as [number, number]);
+        if (url.endsWith("/route")) {
+          const [a, z] = line;
+          return { ok: true, json: async () => ({ trip: { legs: [{ shape: encode6([a, [a[0] + 1300 / 111195, (a[1] + z[1]) / 2], z]) }] } }) };
+        }
+        return { ok: true, json: async () => ({ code: "Ok", matchings: [{ geometry: encode6(line), confidence: 1 }], tracepoints: line.map(() => ({ matchings_index: 0 })) }) };
+      }),
+    );
+    // 1.5 km from the pin to the first position, the road across 3 km, the pin's time 60 s before.
+    const rest = road().map((p) => ({ ...p, lon: p.lon + 1500 / M_PER_DEG_LON }));
+    const pin = { lat: LAT0, lon: LON0, t: (rest[0].t as number) - 60, pin: true };
+    const plan = await snapToRoads([pin, ...rest], new AbortController().signal);
+    expect(plan!.parts.map((p) => p.kind)).toEqual(["filled", "matched"]);
+  });
+});
+
 // Where positions were recorded, the line follows them: the router only fills where there are none.
 describe("snapToRoads where the matcher leaves recorded positions out", () => {
   const at = (x: number, y = 0): [number, number] => [LAT0 + y / 111195, LON0 + x / M_PER_DEG_LON];
