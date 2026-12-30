@@ -71,7 +71,7 @@ export function useDriveSeriesState(vehicleId: string, enabled: boolean, started
     staleTime: 1_000,
   });
   const series = useMemo(() => (on && q.data ? driveSeries(q.data, startedMs) : null), [on, q.data, startedMs]);
-  return { series, pending: on && q.isPending };
+  return { series, pending: on && q.isPending && q.failureCount === 0 };
 }
 
 // Where the truck's own navigation is taking it (the endpoint's own answer: a 404 is off and nothing is shown, a 204 no trip). Read while the

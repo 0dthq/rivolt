@@ -106,13 +106,14 @@ for (const [name, read, how] of TROUBLE)
     });
     await page.goto("/");
     if (how !== "fails") await expect(page.getByTestId("now-month-pending")).toBeVisible();
-    await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 9_000 });
+    await expect(page.getByTestId("now-month")).toBeVisible({ timeout: process.env.E2E_SLOW ? 14_000 : 9_000 });
     await expect(page.getByTestId("now-month-pending")).toHaveCount(0);
     const { from, to } = await page.evaluate(() => (window as unknown as { __pending: { from?: number; to?: number } }).__pending);
     const held = from !== undefined && to !== undefined ? to - from : 0;
-    if (how === "fails") expect(held, "a failed read is not waited for").toBeLessThan(3_000);
+    if (how === "fails") expect(held, "a failed read is not waited for").toBeLessThan(process.env.E2E_SLOW ? 6_000 : 3_000);
     else expect(held, "held for the set time, no longer").toBeGreaterThan(3_000);
-    expect(held).toBeLessThan(6_000);
+    // Never past the hard end (lib/useSettled); a slowed page's reads come back late, which moves the wait's start.
+    expect(held).toBeLessThan(process.env.E2E_SLOW ? 11_000 : 6_000);
     await page.unrouteAll({ behavior: "ignoreErrors" });
   });
 
@@ -133,8 +134,65 @@ test("@webkit a parked truck with no graph to draw: its room is closed before th
     }, 25);
   });
   await page.goto("/");
-  await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 9_000 });
+  await expect(page.getByTestId("now-month")).toBeVisible({ timeout: process.env.E2E_SLOW ? 14_000 : 9_000 });
   await expect(page.getByTestId("now-parked-pending")).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { __held: boolean }).__held), "the room was held").toBe(true);
   expect(await page.evaluate(() => (window as unknown as { __early?: boolean }).__early ?? false), "the month came before the room closed").toBe(false);
+});
+
+// A read the graph waits for fails: its room is given up then, not after the retries, so nothing moves once it can be seen.
+for (const [what, read] of [["open charge", /\/api\/charges(\?|$)/], ["samples", /\/api\/samples/]] as [string, RegExp][])
+  test(`@webkit a failed ${what} read moves nothing once it is seen`, async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 });
+    await stubApi(page, { scenario: "charging", chargeCase: charge, nowEndpoint: true, designPreview: ["now_parked_graph"] });
+    await page.route(read, (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
+    await page.addInitScript(() => {
+      const w = window as unknown as { __at: Record<string, number[]> };
+      w.__at = {};
+      setInterval(() => {
+        const nth: Record<string, number> = {};
+        for (const el of document.querySelectorAll('[data-testid="now-month"], main button')) {
+          const r = el.getBoundingClientRect();
+          if (!r.height || getComputedStyle(el).visibility === "hidden") continue;
+          const what = el.getAttribute("data-testid") ?? el.getAttribute("aria-label") ?? el.textContent!.trim();
+          nth[what] = (nth[what] ?? 0) + 1;
+          (w.__at[`${what}#${nth[what]}`] ??= []).push(Math.round(r.top + window.scrollY));
+        }
+      }, 25);
+    });
+    await page.goto("/");
+    await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 20_000 });
+    // Past the last retry of a failed read, when the room used to close.
+    await page.waitForTimeout(9_000);
+    const at = await page.evaluate(() => (window as unknown as { __at: Record<string, number[]> }).__at);
+    for (const [name, tops] of Object.entries(at)) expect.soft(Math.max(...tops) - Math.min(...tops), `"${name}" moved`).toBeLessThanOrEqual(2);
+  });
+
+test("@webkit a drive with no answer from /now still says its figures", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await stubApi(page, { scenario: "driving", nowEndpoint: true });
+  await page.route(/\/api\/vehicles\/[^/]+\/now(\?|$)/, () => {});
+  await page.goto("/");
+  await expect(page.getByTestId("now-slot-figures")).toBeVisible({ timeout: 6_000 });
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("@webkit coming back to Now hides nothing", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"] });
+  await page.goto("/");
+  await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 15_000 });
+  await quiet(page);
+  await page.getByRole("link", { name: "Activity" }).first().click();
+  await expect(page.getByTestId("now-month")).toHaveCount(0);
+  await page.evaluate(() => {
+    const w = window as unknown as { __blink: boolean };
+    w.__blink = false;
+    new MutationObserver(() => {
+      if (document.documentElement.hasAttribute("data-settling") || document.querySelector('[data-testid="now-month-pending"]')) w.__blink = true;
+    }).observe(document.documentElement, { attributes: true, childList: true, subtree: true });
+  });
+  await page.getByRole("link", { name: "Now" }).first().click();
+  await expect(page.getByTestId("now-month")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __blink: boolean }).__blink)).toBe(false);
 });

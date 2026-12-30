@@ -374,10 +374,10 @@ export default function NowCard({
   const parkedPlace = parkedPlaceText(view, homeQ.data?.label, distanceUnit);
   const answerFirst = soft || shape.kind === "driving" ? showSlot : parkedSeries != null || parkedPending || (parkedKind && showSlot);
   // The figures' room while the reads that fill them are out (charging: /now; driving: /now, or the Live drive read for an older server).
-  const figuresPending = (shape.kind === "charging" && nowQ.isPending) || (driveGraphOn && (nowQ.isPending || (!sd && driveQ.isPending)));
-  const slotNode = figuresPending ? (
-    <div aria-hidden data-testid="now-slot-pending" className={shape.kind === "charging" ? "h-[118px]" : "h-[83px]"} />
-  ) : (
+  // What has already answered is shown in that room; a read that failed, or is silent past the card's hold, is not waited for.
+  const nowOut = nowQ.isPending && nowQ.failureCount === 0;
+  const figuresPending = !holdOver && ((shape.kind === "charging" && nowOut) || (driveGraphOn && (nowOut || (!sd && driveQ.isPending))));
+  const figures = (
     <NowSlot
       view={slotView(shape)}
       old={old}
@@ -395,6 +395,11 @@ export default function NowCard({
       charge={shownCharge(server?.charge ?? null, sessionQ.data ?? null, view.chargeFlavor)}
       drive={slotDrive}
     />
+  );
+  const slotNode = figuresPending ? (
+    <div data-testid="now-slot-pending" className={shape.kind === "charging" ? "min-h-[118px]" : "min-h-[83px]"}>{figures}</div>
+  ) : (
+    figures
   );
 
   const chipText = nowChip(chipView ?? view, chipAsleepSince, pill.text, { charger: chargerLabel(view.chargeFlavor, !!sessionQ.data?.is_rivian_charger), unit: distanceUnit });

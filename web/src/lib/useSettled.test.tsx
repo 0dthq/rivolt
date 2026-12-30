@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQueries, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { useSettled } from "./useSettled";
@@ -38,13 +38,48 @@ describe("useSettled", () => {
     await waitFor(() => expect(result.current).toBe(true));
   });
 
+  const after = (ms: number) => () => new Promise<number>((r) => setTimeout(() => r(ms), ms));
+  // Settled or not at each time, with one read that never answers and others that answer at `answers`.
+  const settledAt = async (answers: number[], times: number[]) => {
+    vi.useFakeTimers();
+    try {
+      const { result, unmount } = renderHook(
+        () => {
+          useQuery({ queryKey: ["h"], queryFn: never });
+          useQueries({ queries: answers.map((ms) => ({ queryKey: ["a", ms], queryFn: after(ms) })) });
+          return useSettled(4000, 10_000);
+        },
+        { wrapper: wrap() },
+      );
+      const seen: boolean[] = [];
+      let now = 0;
+      for (const t of times) {
+        await act(() => vi.advanceTimersByTimeAsync(t - now));
+        now = t;
+        seen.push(result.current);
+      }
+      unmount();
+      return seen;
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+
+  it("counts the wait from the last read that came back", async () => {
+    expect(await settledAt([3000], [6900, 7100])).toEqual([false, true]);
+  });
+
+  it("ends at the hard limit however long reads keep coming", async () => {
+    expect(await settledAt([3000, 6000, 9000], [9900, 10_100])).toEqual([false, true]);
+  });
+
   it("gives up on a read that hangs", async () => {
     vi.useFakeTimers();
     try {
       const { result } = renderHook(
         () => {
           useQuery({ queryKey: ["h"], queryFn: never });
-          return useSettled(8000);
+          return useSettled(8000, 20_000);
         },
         { wrapper: wrap() },
       );
