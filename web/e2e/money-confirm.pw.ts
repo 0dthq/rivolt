@@ -82,6 +82,9 @@ for (const [vpName, vp] of [
       await expect(row(page, "charge-2").getByRole("button", { name: "Confirm" })).toHaveCount(0);
       await row(page, "charge-3").getByRole("button", { name: "Change" }).click();
       await expect(row(page, "charge-3").getByTestId("price-editor")).toBeVisible();
+      // The known network is chosen, and Save is the only way forward while the row is being changed.
+      await expect(row(page, "charge-3").getByRole("combobox")).toHaveValue("Electrify America");
+      await expect(row(page, "charge-3").getByRole("button", { name: /^(Confirm|Change)$/ })).toHaveCount(0);
       await row(page, "charge-1").scrollIntoViewIfNeeded();
       const before = [await top(page, "charge-1"), await top(page, "charge-2")];
 
@@ -187,6 +190,7 @@ async function month(page: Page, homeRate: number) {
         started_at: row.StartedAt,
         place: "home",
         kind: "ac" as const,
+        peak_kw: 7.4,
         kwh: 50,
         cost: priced ? (row.Cost as number) : null,
         cost_source: (priced ? row.CostSource : "unknown") as typeof rc.cost_source,
@@ -236,6 +240,8 @@ test("a home rate already set is one tap, and so is Free", async ({ page }) => {
   // A finished charge: nothing asks, the amount is tapped.
   await line(6).getByRole("button", { name: "Edit price" }).click();
   await expect(line(6).getByTestId("price-editor")).toBeVisible();
+  // Already at the home rate: not offered again.
+  await expect(line(6).getByRole("button", { name: /home rate/ })).toHaveCount(0);
   await line(6).scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(SHOTS, "money-edit-finished-dark.png") });
   await line(6).getByRole("button", { name: "Free" }).click();

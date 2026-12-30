@@ -80,15 +80,16 @@ export function usePriceEntry(charge: Charge) {
 export type PriceEntry = ReturnType<typeof usePriceEntry>;
 
 // The price book as a picker. A network with no rate entered can't price anything.
-export function NetworkPrefillSelect({ networks, onPick, className }: { networks: ChargingNetwork[]; onPick: (n: ChargingNetwork) => void; className: string }) {
+// `value`: the network the select shows as chosen. Without it the select goes back to its placeholder after a pick.
+export function NetworkPrefillSelect({ networks, onPick, className, value }: { networks: ChargingNetwork[]; onPick: (n: ChargingNetwork) => void; className: string; value?: string }) {
   return (
     <select
-      defaultValue=""
+      {...(value === undefined ? { defaultValue: "" } : { value })}
       onChange={(e) => {
         const n = networks.find((x) => x.name === e.target.value);
         if (n) onPick(n);
         // Back to the placeholder, so the same option can be picked again.
-        e.target.value = "";
+        if (value === undefined) e.target.value = "";
       }}
       className={className}
     >

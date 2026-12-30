@@ -60,6 +60,8 @@ export function Editor({ charge, onDone, onCancel, home, network }: { charge: Ch
   const settings = useQuery({ queryKey: ["charging-settings"], queryFn: () => backend.getChargingSettings(), staleTime: 60_000, retry: 0, enabled: !!home });
   const list = networks.data ?? [];
   const picked = list.find((n) => n.name === entry.picked);
+  // The network this price is already at, shown as chosen.
+  const known = (hasPrice(charge) && list.find((n) => n.name === networkOf(charge))?.name) || "";
   const homeRate = home ? (settings.data?.home_price_per_kwh ?? 0) : 0;
   // Offered only when there is nothing to lose: no home rate yet, or a network the person has no rate of their own for.
   const rememberAs = home
@@ -94,10 +96,7 @@ export function Editor({ charge, onDone, onCancel, home, network }: { charge: Ch
       {!home && list.length > 0 && (
         <label className="col-span-2 block">
           <span className="sr-only">Network</span>
-          <NetworkPrefillSelect networks={list} onPick={entry.prefill} className={priceInputClass} />
-          {entry.picked && (
-            <span className="mt-1 block text-[11px] text-neutral-400">{entry.picked}</span>
-          )}
+          <NetworkPrefillSelect networks={list} onPick={entry.prefill} className={priceInputClass} value={entry.picked || known} />
           {list.some((n) => !networkRateSet(n)) && <UnsetRateHint />}
         </label>
       )}
@@ -112,7 +111,8 @@ export function Editor({ charge, onDone, onCancel, home, network }: { charge: Ch
         <button type="submit" disabled={busy || !(entry.ppkNum > 0)} className={green}>
           {busy ? "Saving…" : "Save"}
         </button>
-        {homeRate > 0 && entry.energy > 0 && (
+        {/* Not on a charge that is at it already: that tap would change nothing. */}
+        {homeRate > 0 && entry.energy > 0 && !(charge.CostSource === "home_rate" && charge.PricePerKWh === homeRate) && (
           <button
             type="button"
             disabled={busy}
@@ -156,9 +156,10 @@ export function PriceActions({ charge, line, error }: { charge: Charge; line?: R
       {unpriced ? (
         <Editor charge={charge} onDone={() => {}} />
       ) : (
-        <div className="mt-1.5 flex min-h-9 flex-wrap items-center gap-2">
+        <div className={`mt-1.5 min-h-9 flex-wrap items-center gap-2 ${editing && open ? "hidden" : "flex"}`}>
           {open ? (
-            <>
+            // While the row is being changed, Save and Cancel are the only buttons.
+            !editing && <>
               <button type="button" disabled={confirm.isPending} onClick={() => confirm.mutate()} className={green}>
                 {confirm.isPending ? "Confirming…" : "Confirm"}
               </button>
