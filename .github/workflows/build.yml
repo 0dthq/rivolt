@@ -470,6 +470,18 @@ jobs:
           if helm template rivolt "$CHART" -f "$f" --set cnpg.replica.self=nobody >/dev/null 2>&1; then echo "::error::a self with no externalClusters entry rendered"; exit 1; fi
           echo "replica cluster: recovery bootstrap, own path, Argo-protected, shared paths refused"
 
+      # expectedSettings publishes what Git renders into a ConfigMap the admin page reads: literal values only. A value that reaches a pod
+      # from a Secret must never be in it.
+      - name: Expected settings ConfigMap holds no Secret value
+        run: |
+          set -o pipefail
+          out=$(helm template rivolt "$CHART" --set expectedSettings.publish=true -f "$CHART/ci/default-values.yaml" --set secrets.cookieSecret=planted-inline \
+            --set-json 'extraEnv=[{"name":"RIVOLT_PLANTED_LITERAL","value":"seen"},{"name":"RIVOLT_PLANTED_REF","valueFrom":{"secretKeyRef":{"name":"s","key":"planted-ref"}}}]' \
+            | yq 'select(.kind == "ConfigMap" and .metadata.name == "*expected-settings") | .data')
+          echo "$out" | grep -q RIVOLT_PLANTED_LITERAL || { echo "::error::the ConfigMap lost a literal value: this check sees nothing"; exit 1; }
+          if echo "$out" | grep -E 'planted-inline|planted-ref|RIVOLT_PLANTED_REF|RIVOLT_COOKIE_SECRET'; then echo "::error::a Secret setting reached the expected-settings ConfigMap"; exit 1; fi
+          echo "expected settings: literal values only"
+
       # cnpg.hibernation puts cnpg.io/hibernation=on on the Cluster, and only then (every other render is unchanged).
       - name: CNPG hibernation render
         run: |

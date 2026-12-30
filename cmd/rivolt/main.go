@@ -543,7 +543,7 @@ func runServer() {
 		pgPool = p
 		logger.Info("postgres connected")
 		// What this process runs with, for the admin site's Deploy config page (no secret values; see internal/deployconfig).
-		writeDeployConfig(ctx, role, pgPool, deployConfigReport(os.Getenv, os.Environ(), os.Hostname, role, version), logger)
+		writeDeployConfig(ctx, role, pgPool, deployConfigReport(os.Getenv, os.Environ(), os.Hostname, role, api.RunningVersion(version)), logger)
 		// Read-only reporting role (Grafana's Postgres datasource):
 		// SELECT on an allowlist of non-secret tables. The role is
 		// created by CNPG on its own schedule, so re-apply after boot
