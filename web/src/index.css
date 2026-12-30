@@ -1,10 +1,4 @@
 @import 'tailwindcss';
-/* Class names written only in tests and build scripts must not end up in the shipped CSS. */
-@source not './**/*.test.ts';
-@source not './**/*.test.tsx';
-@source not './test';
-@source not '../e2e';
-@source not '../scripts';
 @import './styles/next-type.css';
 @import './styles/next-activity.css';
 

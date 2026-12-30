@@ -111,8 +111,5 @@ export default defineConfig({
     outDir: "../internal/web/dist",
     emptyOutDir: true,
     sourcemap: false,
-    // Safari below 17 has no modulepreload: it ignores the hint and loads each module when it is imported, so those browsers start a lazy page a
-    // little later. The polyfill that fetched early for them is not worth its bytes on every first load.
-    modulePreload: { polyfill: false },
   },
 });
