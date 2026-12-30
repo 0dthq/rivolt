@@ -98,7 +98,9 @@ func sendChargeCost(hctx context.Context, svc *push.Service, to *push.Store, cla
 	if _, priced := push.ChargeCostPayload(c, cfg, gas); !priced {
 		return
 	}
-	gas.MiPerKWh, _ = api.DrivingMiPerKWh(ctx, pool, sf, uid, c.VehicleID, time.Now())
+	gas.MiPerKWh = milesLookup(ctx, milesLookupLimit, func(lctx context.Context) (float64, bool) {
+		return api.DrivingMiPerKWh(lctx, pool, sf, uid, c.VehicleID, time.Now())
+	})
 	p, ok := push.ChargeCostPayload(c, cfg, gas)
 	if !ok {
 		return
@@ -108,6 +110,20 @@ func sendChargeCost(hctx context.Context, svc *push.Service, to *push.Store, cla
 	}
 	svc.NotifyChargingDone(to, p)
 	_ = claims.Mark(ctx, uid, chargeCostKind, c.ID, "sent", time.Now())
+}
+
+// milesLookupLimit is shorter than the send's own limit, so a slow lookup loses the gas comparison and not the whole notification.
+const milesLookupLimit = 3 * time.Second
+
+// milesLookup runs the miles-per-kWh read under its own limit; 0 means no comparison.
+func milesLookup(ctx context.Context, limit time.Duration, read func(context.Context) (float64, bool)) float64 {
+	lctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	v, ok := read(lctx)
+	if !ok {
+		return 0
+	}
+	return v
 }
 
 // claimChargeCost is true for the one copy that sends this charge's cost. Unlike the confirm prompt it fails closed: with no claim there is

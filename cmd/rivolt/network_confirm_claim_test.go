@@ -92,3 +92,16 @@ func TestChargeCostPushIsClaimedOncePerCharge(t *testing.T) {
 		t.Error("sent without a claim")
 	}
 }
+
+// A lookup that hangs is cut off at its own limit and leaves the send's context alive.
+func TestASlowMilesLookupLosesOnlyTheComparison(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	got := milesLookup(ctx, 10*time.Millisecond, func(lctx context.Context) (float64, bool) {
+		<-lctx.Done()
+		return 0, false
+	})
+	if got != 0 || ctx.Err() != nil {
+		t.Errorf("got %v, send context %v: want no comparison and a live context", got, ctx.Err())
+	}
+}
