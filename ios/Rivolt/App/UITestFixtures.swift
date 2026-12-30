@@ -185,6 +185,10 @@ final class FixtureURLProtocol: URLProtocol {
         // The Activity map's two lists (empty: the UI test counts how often they are read).
         case ("GET", "/api/drives"): return "drives_list"
         case ("GET", "/api/charges"): return "charges_list"
+        // The graphs and the charging places, so a picture run has something drawn.
+        case ("GET", "/api/chart-points"): return "chart_points"
+        case ("GET", "/api/sleep-activity"): return "sleep_activity"
+        case ("GET", "/api/charges/clusters"): return "charge_clusters"
         case ("POST", "/api/maps/valhalla/route"): return "valhalla_route"
         default:
             if method == "GET", path.hasPrefix("/api/vehicles/"), path.hasSuffix("/state") { return "state_full" }
@@ -211,6 +215,18 @@ final class FixtureURLProtocol: URLProtocol {
             if method == "GET", path.hasPrefix("/api/charges/"), !path.hasSuffix("/to-confirm"), !path.hasSuffix("/clusters") { return "charge_one" }
             return nil
         }
+    }
+
+    /// The graphs' days moved so that the last one is yesterday: the graphs show the last weeks only.
+    static func recent(_ data: Data, now: Date = .now) -> Data {
+        var text = String(decoding: data, as: UTF8.self)
+        let day = ISO8601DateFormatter()
+        day.formatOptions = [.withFullDate]
+        let found = text.matches(of: /[0-9]{4}-[0-9]{2}-[0-9]{2}/).compactMap { m in day.date(from: String(m.0)).map { (m.range, $0) } }
+        guard let last = found.map({ $0.1 }).max() else { return data }
+        let shift = (now.addingTimeInterval(-86_400).timeIntervalSince(last) / 86_400).rounded(.down) * 86_400
+        for (range, date) in found.reversed() { text.replaceSubrange(range, with: day.string(from: date.addingTimeInterval(shift))) }
+        return Data(text.utf8)
     }
 
     /// The two fixtures that carry the server's own unit, in kilometres: the range at today's temperature and the efficiency page.
@@ -793,6 +809,7 @@ final class FixtureURLProtocol: URLProtocol {
             answer = live
         } else if let name = Self.file(method: method, path: url.path) {
             answer = data(named: name)
+            if name == "chart_points" || name == "sleep_activity", let dated = answer { answer = Self.recent(dated) }
             // Like the server, answer in the units asked for.
             if url.query?.contains("units=metric") == true, let asked = answer { answer = Self.metric(name, asked) }
         }
