@@ -210,11 +210,11 @@ final class NowChargeAnswerTests: XCTestCase {
     // MARK: The card's words
 
     /// The whole charging card, `age` after its last reading.
-    private func card(kw: Double?, age: TimeInterval = 5) throws -> NowCard {
+    private func card(kw: Double?, age: TimeInterval = 5, startSoc: Double = 41) throws -> NowCard {
         let vehicle = try Fixture.decode([Vehicle].self, "vehicles")[0]
         let iso = ISO8601DateFormatter().string(from: t0)
         let start = ISO8601DateFormatter().string(from: t0.addingTimeInterval(-1500))
-        let json = #"{"version":1,"at":"\#(iso)","connection":"live","state":"charging","failed_sleeps_6h":0,"charge":{"started_at":"\#(start)","soc_start":41}}"#
+        let json = #"{"version":1,"at":"\#(iso)","connection":"live","state":"charging","failed_sleeps_6h":0,"charge":{"started_at":"\#(start)","soc_start":\#(startSoc)}}"#
         let now = try JSON.decoder().decode(NowSnapshot.self, from: Data(json.utf8))
         let input = NowSummary.Input(socPct: 59, rangeKm: 250, chargeTargetPct: 80, gear: "P", powerState: "ready", chargerState: "charging_active", chargerPowerKw: kw, at: t0, packKwh: 100, speedKph: nil)
         let clock = t0.addingTimeInterval(age)
@@ -231,7 +231,8 @@ final class NowChargeAnswerTests: XCTestCase {
 
     func testAChargerThatGivesNothingIsNotSaidToBeCharging() throws {
         for kw: Double? in [nil, 0] {
-            let c = try card(kw: kw)
+            let c = try card(kw: kw, startSoc: 59)
+            XCTAssertNil(c.powerFigure.value, "nothing added yet: no 0 kW")
             XCTAssertEqual(c.chargeAnswer.sub, "Starting to charge…")
             XCTAssertEqual(c.chargeAnswer.label, "Range", "no finish time")
             XCTAssertEqual(c.chargeAnswer.third, "", "no \"when done\"; the line keeps its place")
@@ -241,6 +242,25 @@ final class NowChargeAnswerTests: XCTestCase {
         }
         XCTAssertTrue(try card(kw: 11).spoken.contains("Rate,"))
         XCTAssertNotEqual(try card(kw: 11).chargeAnswer.sub, "Starting to charge…")
+    }
+
+    func testAPausedChargeSaysSoAndShowsZero() throws {
+        let c = try card(kw: 0)
+        XCTAssertEqual(c.chargeAnswer.sub, "Paused, no power right now")
+        XCTAssertEqual(c.shownChip, "Paused")
+        XCTAssertEqual(c.powerFigure.value, "0")
+        XCTAssertEqual(c.powerFigure.note, "Power")
+        XCTAssertEqual(c.spoken.components(separatedBy: "Paused, no power").count, 2, "said once: \(c.spoken)")
+        let silent = try card(kw: nil)
+        XCTAssertEqual(silent.chargeAnswer.sub, "Paused, no power right now")
+        XCTAssertNil(silent.powerFigure.value, "no power figure from the truck: no 0")
+    }
+
+    func testAnAgingChargeShowsItsLastPowerWithItsAge() throws {
+        let c = try card(kw: 101, age: 300)
+        XCTAssertEqual(c.powerFigure.value, "101")
+        XCTAssertEqual(c.powerFigure.note, "Power · 5 min ago")
+        XCTAssertNil(try card(kw: nil, age: 300).powerFigure.value, "no figure to show: no dash")
     }
 
     func testTheChipOfTheChargingCardDropsAFullBy() {

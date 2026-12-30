@@ -150,7 +150,7 @@ final class NowLayoutTests: XCTestCase {
         let live = try height(make(5))
         for age in ages {
             let old = try make(age)
-            let note = old.freshnessNote.map { height(Text($0).themeText(.subline)) + spacing } ?? 0
+            let note = old.shownNote.map { height(Text($0).themeText(.subline)) + spacing } ?? 0
             XCTAssertEqual(height(old), live + note, accuracy: 1, "\(what), \(age) s old")
         }
     }
