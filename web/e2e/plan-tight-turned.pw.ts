@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
 
 // #1980: on a phone turned sideways the map above the sheet is too short for its controls (tight). The leg weather badges are not drawn
-// there (each stop's card has the weather), the radar legend leaves the map, and one Layers button opens the toggles and the legend in a panel.
+// there (each stop's card has the weather), the radar legend keeps its own row, and one Layers button opens the toggles and the legend in a panel.
 const pt = (label: string, lat: number, lon: number) => ({ lat, lon, label });
 const INPUTS = { origin: pt("Los Angeles", 34.05, -118.24), destination: pt("Las Vegas", 36.17, -115.14), extra_stops: [], overnight_flags: [] };
 const j = (b: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(b) });
@@ -50,9 +50,9 @@ test("@webkit phone turned to landscape: no badges on the map, and its layers op
   await page.setViewportSize({ width: 734, height: 343 });
   await expect(page.locator("[data-trip-map][data-map-tight]")).toBeAttached();
 
-  // The badges are not drawn over the strip, and neither is the radar legend (on by default here).
+  // The badges are not drawn over the strip. The radar legend (on by default here) stays in its own row.
   await expect(page.locator("[data-leg-badge]")).toHaveCount(0);
-  await expect(page.locator("[data-radar-label]")).toBeHidden();
+  await expect(page.locator("[data-radar-label]")).toBeVisible();
 
   // Layers opens the charger toggles and the radar, with its legend, in a panel inside the screen; Done closes it and gives the focus back.
   await expect(layers).toBeVisible();
