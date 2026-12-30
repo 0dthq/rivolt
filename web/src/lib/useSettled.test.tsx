@@ -49,8 +49,10 @@ describe("useSettled", () => {
         { wrapper: wrap() },
       );
       expect(result.current).toBe(false);
+      expect(document.documentElement.hasAttribute("data-settling")).toBe(true);
       await act(() => vi.advanceTimersByTimeAsync(8000));
       expect(result.current).toBe(true);
+      expect(document.documentElement.hasAttribute("data-settling")).toBe(false);
     } finally {
       vi.useRealTimers();
     }

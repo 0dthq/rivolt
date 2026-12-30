@@ -950,3 +950,9 @@ html[data-theme='light'] [data-pro-tag] {
   background-color: #006a49;
   color: #ffffff;
 }
+
+/* While the page's first reads are out (lib/useSettled), what may still be pushed down is hidden in its place. */
+[data-settling] footer,
+[data-settling] [data-settle] {
+  visibility: hidden;
+}

@@ -347,10 +347,10 @@ export default function HomePage() {
           model={vehicles.data?.find((v) => v.id === activeVehicleID)?.model}
           // /live needs a session: no dead link in the demo.
           showTelemetryLink={!inDemo()}
-          alertsHidden={!settled}
         />
       )}
-      <div className={settled ? "space-y-4" : "invisible space-y-4"}>
+      <div className="relative">
+      <div data-settle className="space-y-4">
       {/* A truck with no history yet: under the truck, so it is what a new person sees first. The setup sheet asks the same things (home,
           price, alerts), so these wait until it is done or skipped. */}
       {historyEmpty && !inDemo() && activeVehicleID && !setupWanted ? (
@@ -389,6 +389,8 @@ export default function HomePage() {
           <div className="space-y-3">{firstCharge}{threeThings}</div>
         </>
       )}
+      </div>
+      {!settled && <div aria-hidden data-testid="now-month-pending" className="absolute inset-x-0 top-0 h-48 animate-pulse rounded-2xl border border-neutral-800 bg-neutral-900/60" />}
       </div>
     </div>
   );

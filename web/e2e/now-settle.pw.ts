@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { quiet } from "./settle";
 import { stubApi, type StubOptions } from "./stub";
 
-// Nothing the reader can see under the Now card moves while the card's data comes in, on a first load (nothing remembered) and on a
-// reload, with every read answering late and at its own time.
+// While the card's data comes in, the month under it stays where it is and no link or button moves once it can be seen and pressed, on a
+// first load (nothing remembered) and on a reload, with every read answering late and at its own time.
 const charge = { elapsedMin: 90, soc: (m: number) => 40 + m * 0.136, kw: () => 11 };
 const STATES: [string, StubOptions][] = [
   ["parked", { scenario: "parked", parkedCase: "overnight" }],
@@ -11,6 +12,7 @@ const STATES: [string, StubOptions][] = [
   ["asleep", { scenario: "asleep" }],
   ["offline", { scenario: "offline" }],
   ["waking often", { scenario: "parked", failedSleeps6h: 4 }],
+  ["access refused", { scenario: "parked", accessRefused: true }],
 ];
 const LATE: [RegExp, number][] = [
   [/\/api\/vehicles$/, 300],
@@ -32,24 +34,73 @@ for (const [name, opts] of STATES)
         await route.fallback();
       });
       await page.addInitScript(() => {
-        const w = window as unknown as { __tops: Record<string, number[]> };
-        w.__tops = {};
+        const w = window as unknown as { __boxes: { what: string; tops: number[]; lefts: number[] }[] };
+        w.__boxes = [];
+        const known = new Map<Element, (typeof w.__boxes)[number]>();
         setInterval(() => {
-          const seen = (key: string, el: Element | null) => {
-            if (!el || getComputedStyle(el).visibility === "hidden") return;
-            (w.__tops[key] ??= []).push(Math.round(el.getBoundingClientRect().top + window.scrollY));
-          };
-          seen("month", document.querySelector('[data-testid="now-month"]'));
-          for (const a of document.querySelectorAll('section[aria-label="Now"] > a, section[aria-label="Now"] > [role="status"]')) seen(a.textContent ?? "alert", a);
+          for (const el of document.querySelectorAll('[data-testid="now-month"], a, button, [role="status"]')) {
+            const r = el.getBoundingClientRect();
+            if (!r.width || !r.height || getComputedStyle(el).visibility === "hidden") continue;
+            let box = known.get(el);
+            if (!box) {
+              const what = el.getAttribute("data-testid") ?? el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 40) ?? el.tagName;
+              known.set(el, (box = { what, tops: [], lefts: [] }));
+              w.__boxes.push(box);
+            }
+            box.tops.push(Math.round(r.top + window.scrollY));
+            box.lefts.push(Math.round(r.left));
+          }
         }, 25);
       });
       for (const load of ["first load", "reload"]) {
         if (load === "first load") await page.goto("/");
         else await page.reload();
         await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 15_000 });
-        await page.waitForTimeout(2500);
-        const tops = await page.evaluate(() => (window as unknown as { __tops: Record<string, number[]> }).__tops);
-        for (const [what, at] of Object.entries(tops))
-          expect.soft(Math.max(...at) - Math.min(...at), `${load}: "${what}" was seen at ${[...new Set(at)]}`).toBeLessThanOrEqual(2);
+        await quiet(page);
+        const boxes = await page.evaluate(() => (window as unknown as { __boxes: { what: string; tops: number[]; lefts: number[] }[] }).__boxes);
+        expect(boxes.map((x) => x.what)).toContain("now-month");
+        const span = (at: number[]) => Math.max(...at) - Math.min(...at);
+        for (const { what, tops, lefts } of boxes)
+          expect.soft(Math.max(span(tops), span(lefts)), `${load}: "${what}" was seen at y ${[...new Set(tops)]}, x ${[...new Set(lefts)]}`).toBeLessThanOrEqual(2);
       }
     });
+
+// The page never stays half empty: a read that fails lets the month in at once, a slow or silent one after a few seconds, and until
+// then a placeholder stands where the month will be.
+const TROUBLE: [string, RegExp, "fails" | "slow" | "silent"][] = [
+  ["the sleep record fails", /\/api\/sleep-activity/, "fails"],
+  ["the sleep record takes 10 s", /\/api\/sleep-activity/, "slow"],
+  ["the sleep record never answers", /\/api\/sleep-activity/, "silent"],
+  ["the truck's state never answers", /\/api\/state\//, "silent"],
+];
+
+for (const [name, read, how] of TROUBLE)
+  test(`@webkit the month comes when ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 });
+    await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"] });
+    await page.route(read, async (route) => {
+      if (how === "fails") return route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+      if (how === "silent") return;
+      await new Promise((r) => setTimeout(r, 10_000));
+      await route.fallback();
+    });
+    await page.addInitScript(() => {
+      const w = window as unknown as { __pending: { from?: number; to?: number } };
+      w.__pending = {};
+      setInterval(() => {
+        const there = !!document.querySelector('[data-testid="now-month-pending"]');
+        if (there) w.__pending.from ??= performance.now();
+        else if (w.__pending.from !== undefined) w.__pending.to ??= performance.now();
+      }, 25);
+    });
+    await page.goto("/");
+    if (how !== "fails") await expect(page.getByTestId("now-month-pending")).toBeVisible();
+    await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 9_000 });
+    await expect(page.getByTestId("now-month-pending")).toHaveCount(0);
+    const { from, to } = await page.evaluate(() => (window as unknown as { __pending: { from?: number; to?: number } }).__pending);
+    const held = from !== undefined && to !== undefined ? to - from : 0;
+    if (how === "fails") expect(held, "a failed read is not waited for").toBeLessThan(3_000);
+    else expect(held, "held for the set time, no longer").toBeGreaterThan(3_000);
+    expect(held).toBeLessThan(6_000);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  });

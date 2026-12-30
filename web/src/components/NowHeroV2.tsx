@@ -195,6 +195,7 @@ export default function NowHeroV2({
       <button
         type="button"
         aria-label="About the outside temperature"
+        data-settle
         aria-expanded={info}
         onClick={() => setInfo((o) => !o)}
         className="pointer-events-auto -my-4 -ml-2 -mr-4 inline-flex p-4 text-neutral-500 hover:text-neutral-300"

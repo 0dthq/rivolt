@@ -109,7 +109,6 @@ export default function NowCard({
   images,
   model,
   showTelemetryLink = true,
-  alertsHidden = false,
 }: {
   vehicleID: string;
   vehicleName: string;
@@ -118,8 +117,6 @@ export default function NowCard({
   model?: string | null;
   // /live needs a signed-in session, so the public demo turns it off.
   showTelemetryLink?: boolean;
-  // The alerts sit under the card: out of sight (and out of reach) while the card may still grow and move them.
-  alertsHidden?: boolean;
 }) {
   // Live is hidden while impersonating (matches AppLayout).
   const impersonating = useImpersonationTarget() != null;
@@ -402,14 +399,13 @@ export default function NowCard({
           a.tone === "rose"
             ? "border-rose-500/40 bg-rose-950/30 text-rose-200"
             : "border-amber-500/30 bg-amber-950/20 text-amber-200";
-        const shown = alertsHidden ? "invisible " : "";
         const body = <span>{a.text}</span>;
         return a.to ? (
-          <Link key={a.id} to={a.to} className={`${shown}block rounded-lg border px-3 py-2 text-sm ${cls}`}>
+          <Link key={a.id} data-settle to={a.to} className={`block rounded-lg border px-3 py-2 text-sm ${cls}`}>
             {body}
           </Link>
         ) : (
-          <div key={a.id} role="status" className={`${shown}rounded-lg border px-3 py-2 text-sm ${cls}`}>
+          <div key={a.id} data-settle role="status" className={`rounded-lg border px-3 py-2 text-sm ${cls}`}>
             {body}
           </div>
         );
@@ -481,7 +477,11 @@ export default function NowCard({
         telemetryLink={!impersonating && showTelemetryLink}
       />
       </ChargeSeriesProvider>
-      {accessRefused(server) && <AccessRefusedNotice />}
+      {accessRefused(server) && (
+        <div data-settle>
+          <AccessRefusedNotice />
+        </div>
+      )}
       {alertList}
     </section>
   );
