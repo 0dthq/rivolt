@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const loadMapLibre = vi.fn();
+import { setDistanceUnit } from "../lib/preferences";
 vi.mock("./loader", () => ({ loadMapLibre: () => loadMapLibre() }));
 const webgl = vi.fn();
 vi.mock("./webgl", () => ({ webglAvailable: () => webgl() }));
@@ -128,6 +129,15 @@ describe("overview and charge maps", () => {
     expect(FakeMap.last!.fitBounds).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ maxZoom: 11, padding: expect.objectContaining({ top: 48, left: 48, right: 48 }) }));
     FakeMap.last!.fireLayer("click", "rivolt-charges-dots", { features: [{ properties: { id: "c2" } }] });
     expect(onSelect).toHaveBeenCalledWith("c2");
+  });
+
+  it("drives: the tip says the distance in the reader's unit", async () => {
+    setDistanceUnit("km");
+    render(<DrivesOverviewMap drives={drives} />);
+    await waitFor(() => expect(FakeMap.last?.layers.has("rivolt-drives-hit")).toBe(true));
+    FakeMap.last!.fireLayer("mousemove", "rivolt-drives-hit", { features: [{ properties: { id: "d1" } }], lngLat: [10, 10] });
+    expect(FakePopup.all.at(-1)!.html).toContain("48.3 km");
+    setDistanceUnit("mi");
   });
 
   it("drives: a line per drive and start and end dots, a click selects the drive", async () => {

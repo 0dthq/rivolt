@@ -6,6 +6,7 @@ import type { GeoJSONSource } from "maplibre-gl";
 import { ensureConfig, valhallaBase } from "../lib/config";
 import { displayTimeZone } from "../lib/format";
 import { decodePolyline } from "../lib/polyline";
+import { MI_PER_KM, usePreferences } from "../lib/preferences";
 import { chipLegend } from "./controls";
 import { loadMapLibre } from "./loader";
 import { mountBaseMap } from "./mount";
@@ -69,12 +70,13 @@ export function DrivesOverviewMap({
   height?: number;
 }) {
   const supported = useMemo(() => webglAvailable(), []);
+  const { distanceUnit } = usePreferences();
   const ref = useRef<HTMLDivElement | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
   const onStopRef = useRef(onStop);
   onStopRef.current = onStop;
-  const sig = drives.map((d) => d.ID + (d.color ?? "")).join("|") + (stops ? `#${stops.map((s) => s.id).join("|")}` : "");
+  const sig = distanceUnit + drives.map((d) => d.ID + (d.color ?? "")).join("|") + (stops ? `#${stops.map((s) => s.id).join("|")}` : "");
 
   useEffect(() => {
     if (!supported || !ref.current) return;
@@ -109,7 +111,7 @@ export function DrivesOverviewMap({
         const path: [number, number][] = trace.length >= 2 ? trace : [start, end];
         for (const p of path) all.push(p);
         const when = new Date(d.StartedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() });
-        tips.set(d.ID, `<div style="font:11px/1.3 ui-sans-serif,system-ui"><div style="color:#34d399;font-weight:600">${d.DistanceMi.toFixed(1)} mi</div><div style="color:#a3a3a3">${when}</div></div>`);
+        tips.set(d.ID, `<div style="font:11px/1.3 ui-sans-serif,system-ui"><div style="color:#34d399;font-weight:600">${(distanceUnit === "mi" ? d.DistanceMi : d.DistanceMi / MI_PER_KM).toFixed(1)} ${distanceUnit}</div><div style="color:#a3a3a3">${when}</div></div>`);
         const line: Line = { type: "Feature", geometry: { type: "LineString", coordinates: path.map(([la, lo]) => [lo, la] as [number, number]) }, properties: { id: d.ID, ...(d.color ? { color: d.color } : {}), ...(d.way ? { way: d.way } : {}) } };
         lines.push(line);
         if (!stops) ends.push(
