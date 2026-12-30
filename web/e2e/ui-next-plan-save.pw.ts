@@ -67,7 +67,7 @@ for (const v of [
     const { bar, created } = await fresh(page);
     // Saving needs no trip loaded first, and the place star says it saves a place.
     await expect(bar.getByRole("button", { name: /^Save place:/ }).first()).toContainText("save place");
-    await bar.getByRole("button", { name: "+ Add an overnight" }).click();
+    await bar.getByRole("button", { name: "Add an overnight" }).click();
     await bar.getByPlaceholder("Search city or place…").fill("Des Moines");
     await page.getByRole("button", { name: /Des Moines/ }).first().click();
     await page.getByRole("button", { name: "Plan 2-day trip" }).click();

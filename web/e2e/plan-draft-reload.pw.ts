@@ -54,7 +54,7 @@ async function askTwoDays(page: Page, fail: "once" | "always", opts: { forget?: 
   await bar.locator("[data-plan-field][data-heading='From']").getByRole("button", { name: /Home/ }).click();
   await bar.locator("[data-plan-field][data-heading='To']").getByPlaceholder(/To/).fill("Omaha");
   await page.getByRole("button", { name: /Omaha/ }).first().click();
-  await bar.getByRole("button", { name: "+ Add an overnight" }).click();
+  await bar.getByRole("button", { name: "Add an overnight" }).click();
   await bar.getByPlaceholder("Search city or place…").fill("Des Moines");
   await page.getByRole("button", { name: /Des Moines/ }).first().click();
   await page.getByRole("button", { name: "Plan 2-day trip" }).click();

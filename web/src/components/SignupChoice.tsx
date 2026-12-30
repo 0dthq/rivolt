@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { useDemoEnabled } from "../lib/config";
+import { Icon, includedIcon } from "../icons";
 
 // The choice after sign-up (design key signup_v2): add the truck, or look at the sample truck first. The sample is the public demo
 // (in-app /demo where the install has it), opened with ?from=app so its banner can bring the user back. Nothing done there is saved.
@@ -25,7 +26,7 @@ export function SignupChoice({ onAdd }: { onAdd: () => void }) {
       <ul data-connect-reassurance className="space-y-1 text-sm text-neutral-200">
         {CONNECT_REASSURANCE.map((line) => (
           <li key={line} className="flex items-baseline gap-2">
-            <span aria-hidden="true" className="text-emerald-400">✓</span>
+            <Icon svg={includedIcon} className="text-emerald-400" />
             <span>{line}</span>
           </li>
         ))}

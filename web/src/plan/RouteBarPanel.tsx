@@ -2,6 +2,7 @@ import type { StartCharge } from "./startCharge";
 import "../styles/next-plan.css";
 import { useId, useState, type ReactNode } from "react";
 import { useDesignPreview } from "../lib/config";
+import { Icon, swapEndsIcon } from "../icons";
 
 // The map-first planner's route bar. Always visible: From and
 // To with a swap button, the departure chip, the starting SoC slider, and the
@@ -75,7 +76,7 @@ export function RouteBar({
       <div data-plan-endpoints>
         {from}
         <button type="button" data-plan-swap aria-label="Swap From and To" onClick={onSwap}>
-          <span aria-hidden>⇅</span>
+          <Icon svg={swapEndsIcon} />
         </button>
         {to}
       </div>
