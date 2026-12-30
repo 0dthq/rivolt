@@ -104,6 +104,9 @@ jobs:
     outputs:
       web: ${{ steps.f.outputs.web }}
       go: ${{ steps.f.outputs.go }}
+      # web and/or ios, when the change reaches the Go tests only through files they read: go-shard then has the one shard "reads".
+      go_reads: ${{ steps.f.outputs.go_reads }}
+      go_shards: ${{ steps.f.outputs.go_shards }}
       chart: ${{ steps.f.outputs.chart }}
       reuse: ${{ steps.r.outputs.reuse }}
       parent: ${{ steps.r.outputs.parent }}
@@ -134,7 +137,8 @@ jobs:
           if [ "${{ github.event_name }}" != "pull_request" ]; then
             # A reused notes-only commit runs no test job (the parent's code, proven green); everything else runs everything.
             all=true; [ "$REUSE" = true ] && all=false
-            echo "web=$all" >> "$GITHUB_OUTPUT"; echo "go=$all" >> "$GITHUB_OUTPUT"; echo "chart=$all" >> "$GITHUB_OUTPUT"; exit 0
+            echo "web=$all" >> "$GITHUB_OUTPUT"; echo "go=$all" >> "$GITHUB_OUTPUT"; echo "chart=$all" >> "$GITHUB_OUTPUT"
+            echo 'go_shards=["a","b","vet"]' >> "$GITHUB_OUTPUT"; exit 0
           fi
           # Non-code paths (the ones push events ignore) trigger nothing.
           # Markdown under web/ is shipped page content, so it still counts.
@@ -145,23 +149,27 @@ jobs:
           # README-only PR ran every suite. HEAD^1 is the base tip the merge
           # was built on, so HEAD^1..HEAD is exactly what this PR changes.
           if git rev-parse -q --verify HEAD^2 >/dev/null; then RANGE="HEAD^1 HEAD"; else RANGE="$BASE...HEAD"; fi
-          files=$(git diff --name-only $RANGE | grep -v -E '^docs/|^deploy/|^docker-compose[^/]*\.yml$|^LICENSE$|^\.editorconfig$' | awk '!/\.md$/ || /^web\//' || true)
+          # --no-renames: a file moved into web/ or ios/ is also a change to where it was.
+          files=$(git diff --name-only --no-renames $RANGE | grep -v -E '^docs/|^deploy/|^docker-compose[^/]*\.yml$|^LICENSE$|^\.editorconfig$' | awk '!/\.md$/ || /^web\//' || true)
           echo "$files"
-          # web: anything under web/. go: anything else that isn't web/
+          # web: anything under web/. go: anything else that isn't web/ or ios/
           # (Go code, go.mod, migrations, embedded data, the Dockerfile,
           # this workflow). Workflow edits run both halves.
           web=false; go=false
           if echo "$files" | grep -q '^web/'; then web=true; fi
-          if echo "$files" | grep -v '^web/' | grep -q .; then go=true; fi
+          if echo "$files" | grep -v -E '^web/|^ios/' | grep -q .; then go=true; fi
           # The web suite also reads the shared charger-network vectors
           # (chargerNetwork.vectors.test.ts), so a change there runs web too.
           if echo "$files" | grep -q '^internal/dcfcrates/testdata/'; then web=true; fi
-          # The API contract checks read across the two halves. The Go check that every route the web calls exists on the server
-          # (internal/api/contract_routes_test.go) scans web/src's non-test .ts/.tsx, so a web-only PR that adds or changes an
-          # "/api/..." literal must run the Go job (#1115 went red on main because it did not). Conversely the web check that the
-          # types match the server fixtures (src/contract/*) reads ios/RivoltTests/Fixtures, so a fixture-only PR must run the web job
-          # (iOS and fixture changes already count as Go: they are not under web/).
-          if echo "$files" | grep -E '^web/src/.*\.tsx?$' | grep -v -E '\.test\.tsx?$' | grep -q .; then go=true; fi
+          # Some checks read across the halves. Go tests read web/ and ios/ (the routes the clients call must exist on the server, #1115;
+          # page titles; word lists kept on both sides): .github/ci/go-reads.txt lists them, and go-shard (reads) runs only their packages when
+          # the change has no Go. Conversely the web check that the types match the server fixtures (src/contract/*) reads ios/RivoltTests/Fixtures,
+          # so a fixture-only PR must run the web job.
+          go_reads=""
+          if [ "$go" = false ]; then
+            if echo "$files" | grep -q '^web/'; then go_reads=web; fi
+            if echo "$files" | grep -q '^ios/'; then go_reads="$go_reads ios"; fi
+          fi
           if echo "$files" | grep -q '^ios/RivoltTests/Fixtures/'; then web=true; fi
           if echo "$files" | grep -q '^ops/release/qa-gate/'; then web=true; fi
           if echo "$files" | grep -q '^\.github/'; then web=true; go=true; fi
@@ -171,6 +179,9 @@ jobs:
           chart=false
           if git diff --name-only $RANGE | grep -q -E '^deploy/helm/|^\.github/'; then chart=true; fi
           echo "web=$web" >> "$GITHUB_OUTPUT"; echo "go=$go" >> "$GITHUB_OUTPUT"; echo "chart=$chart" >> "$GITHUB_OUTPUT"
+          echo "go_reads=$(echo $go_reads)" >> "$GITHUB_OUTPUT"
+          shards='["a","b","vet"]'; [ -n "$go_reads" ] && shards='["reads"]'
+          echo "go_shards=$shards" >> "$GITHUB_OUTPUT"
       # Personal data that must never come back into the tree (real coordinates, ids), one fixed string per
       # line in the PRIVACY_DENYLIST secret, so the values themselves are never in the repo. Only file names
       # and commit ids are printed. Skipped where the secret isn't available (a fork, or not set yet). Real
@@ -1297,13 +1308,13 @@ jobs:
   go-shard:
     name: go-shard (${{ matrix.shard }})
     needs: changes
-    if: "!startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.go == 'true'"
+    if: "!startsWith(github.ref, 'refs/tags/v') && (needs.changes.outputs.go == 'true' || needs.changes.outputs.go_reads != '')"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [a, b, vet]
+        shard: ${{ fromJSON(needs.changes.outputs.go_shards) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -1344,8 +1355,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/go-build
-          key: go-unit-${{ matrix.shard }}-${{ runner.os }}-${{ steps.ck.outputs.gover }}-${{ steps.ck.outputs.day }}
-          restore-keys: ${{ github.event_name == 'push' && 'no-fallback-on-push-' || format('go-unit-{0}-{1}-{2}-{3}', matrix.shard, runner.os, steps.ck.outputs.gover, steps.ck.outputs.prev) }}
+          key: go-unit-${{ matrix.shard == 'reads' && 'b' || matrix.shard }}-${{ runner.os }}-${{ steps.ck.outputs.gover }}-${{ steps.ck.outputs.day }}
+          restore-keys: ${{ github.event_name == 'push' && 'no-fallback-on-push-' || format('go-unit-{0}-{1}-{2}-{3}', matrix.shard == 'reads' && 'b' || matrix.shard, runner.os, steps.ck.outputs.gover, steps.ck.outputs.prev) }}
 
       # Satisfy `//go:embed all:dist` without running the vite build.
       # Assets() returns nil at runtime when index.html is absent, so
@@ -1362,7 +1373,12 @@ jobs:
       # vet runs alongside the tests instead of before them; both
       # must pass.
       - name: go vet + go test
+        env:
+          SIDES: ${{ needs.changes.outputs.go_reads }}
         run: |
+          # Shard "reads" is a change to web/ or ios/ alone: only the Go tests that read those files (.github/ci/go-reads.txt;
+          # internal/ci turns red on a test that could read them and is not listed).
+          if [ "${{ matrix.shard }}" = reads ]; then bash .github/ci/go-reads.sh $SIDES; exit $?; fi
           # Shard "vet" is go vet over every package and nothing else: beside the race tests on one runner it took 200 s of the
           # shard's time and left the other shard at 80 s.
           if [ "${{ matrix.shard }}" = vet ]; then go vet ./...; exit $?; fi
@@ -1388,12 +1404,12 @@ jobs:
           path: ~/.cache/go-build
           key: ${{ steps.gocache.outputs.cache-primary-key }}
 
-  # The required check "go": passes only when both shards above passed. Not skipped when a shard fails (a skipped
-  # required check would read as passed), and skipped with them when the change touches no Go.
+  # The required check "go": passes only when every go-shard above passed. Not skipped when a shard fails (a skipped
+  # required check would read as passed), and skipped with them when the change needs no Go at all.
   go:
     name: go
     needs: [changes, go-shard]
-    if: "!cancelled() && !startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.go == 'true'"
+    if: "!cancelled() && !startsWith(github.ref, 'refs/tags/v') && (needs.changes.outputs.go == 'true' || needs.changes.outputs.go_reads != '')"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -1539,9 +1555,10 @@ jobs:
 
   # The integration tests, in three shards that run side by side (the one job took 222 s plus 40 s of extra runs). Shards "a" and
   # "b" run the packages listed in the step below, shard "c" runs every other integration package, so a new package is covered
-  # without touching this file; only the balance drifts. Every shard runs twice, side by side: with the request pool on (the server
-  # with row-level security) and off (RIVOLT_REQUEST_DATABASE_URL unset: everything on the one owner pool, as a self-hosted install
-  # runs). The required check "integration" is the job after this one.
+  # without touching this file; only the balance drifts. Every package runs with the request pool off (RIVOLT_REQUEST_DATABASE_URL
+  # unset: everything on the one owner pool, as a self-hosted install runs). internal/api, the one package whose tests read the switch
+  # (internal/ci checks that), runs a second time with it on (the server with row-level security): shard b, pool on.
+  # The required check "integration" is the job after this one.
   integration-shard:
     name: integration-shard (${{ matrix.shard }}, pool ${{ matrix.pool }})
     needs: changes
@@ -1557,6 +1574,9 @@ jobs:
       matrix:
         shard: [a, b, c]
         pool: ['on', 'off']
+        exclude:
+          - {shard: a, pool: 'on'}
+          - {shard: c, pool: 'on'}
     # GitHub-hosted ubuntu runners ship Docker, which testcontainers-go
     # talks to over the default unix socket — no extra service: block
     # needed.
@@ -1650,6 +1670,7 @@ jobs:
             b) pkgs=$(for d in $shard_b; do echo "$d"; done) ;;
             c) pkgs=$(echo "$all" | grep -vxF "$listed") ;;
           esac
+          if [ "${{ matrix.pool }}" = on ]; then pkgs=./internal/api; fi
           echo "integration packages (shard ${{ matrix.shard }}, pool ${{ matrix.pool }}):"; echo "$pkgs"
           go test -tags=integration -count=1 -timeout=10m $pkgs
 
@@ -1667,8 +1688,8 @@ jobs:
           bash .github/scripts/require-pass-count.sh reauth20.log 20 TestStaleRaiseRacingASignInOrOutCommitCannotFlagTheUser TestAFlagRaisedBetweenLoginsClearAndTheSaveIsClearedByTheSave
 
       - name: Save Go build cache
-        # One of each shard's two runs saves: both compile the same objects under the same key.
-        if: success() && matrix.pool == 'on' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gocache.outputs.cache-hit != 'true'
+        # One run per shard saves: the pool-off one, which compiles every package of the shard.
+        if: success() && matrix.pool == 'off' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gocache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/go-build
