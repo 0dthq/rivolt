@@ -10,7 +10,7 @@ import { planState } from "../lib/plan";
 import { csvIsPro } from "../lib/moneyWindow";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigationType, useSearchParams } from "react-router-dom";
 import { track } from "../lib/track";
 import { backend, type Charge } from "../lib/api";
 import { VehicleScopeNote } from "../components/VehicleScopeNote";
@@ -64,6 +64,9 @@ function receiptMatches(r: Receipt, f: ReceiptFilter): boolean {
   if (f === "home") return r.kind === "ac" && r.place === "home";
   return r.kind === "ac" && r.place === "away";
 }
+
+// Where the cards stood when the list was last on screen. Back returns the scroll to where it was, so they go back there too.
+const stood: { year: boolean | null; cards: { offpeak: boolean; savings: boolean; coach: boolean } | null } = { year: null, cards: null };
 
 export default function MoneyPage() {
   const [params, setParams] = useSearchParams();
@@ -144,8 +147,12 @@ export default function MoneyPage() {
   // The receipts carry buttons, so nothing is put above them once they are drawn. Decided when they are first drawn: a card
   // whose answer is already there stands above them; one that answers later is below them for this visit.
   const yearThere = useYearThere();
-  const [yearAbove, setYearAbove] = useState<boolean | null>(null);
+  const back = useNavigationType() === "POP";
+  const [yearAbove, setYearAbove] = useState<boolean | null>(() => (back ? stood.year : null));
   if (yearAbove === null && m) setYearAbove(yearThere);
+  useEffect(() => {
+    if (yearAbove !== null) stood.year = yearAbove;
+  }, [yearAbove]);
   const isSample = monthQ.data?.source === "fixture";
   const months = summaryQ.data?.data.months ?? [];
 
@@ -336,7 +343,11 @@ function Statement({
   const savingsThere = useSavingsThere();
   const coachThere = useCoachThere(vehicleID, coachShown);
   // Where each card stands is fixed when the list is drawn (see yearAbove). On a wide window the grid places savings and coach.
-  const [above] = useState(() => ({ offpeak: offpeakThere, savings: savingsThere, coach: coachThere }));
+  const back = useNavigationType() === "POP";
+  const [above] = useState(() => (back && stood.cards) || { offpeak: offpeakThere, savings: savingsThere, coach: coachThere });
+  useEffect(() => {
+    stood.cards = above;
+  }, [above]);
   const offpeak = <OffpeakPrompt homeRateSet={rateSet} />;
   const savings = <SavingsCard area="m-save" />;
   const coach = coachShown && <CoachCard area="m-coach" vehicleID={vehicleID} />;
