@@ -61,11 +61,12 @@ const swap = async (page: Page) => {
     await expect(button).toBeVisible({ timeout: 1000 });
   }).toPass({ timeout: 15000 });
   // The press can miss as well while the page scrolls: pressed again only when the form still has the old way.
-  const way = page.locator("[data-plan-edit]");
-  const was = (await way.textContent())!;
+  // Only the two places count: the line also holds the clock and Edit or Done, which change with no swap.
+  const ends = async () => (await page.locator("[data-plan-edit]").textContent())!.split("·")[0].replace(/(Edit|Done)$/, "").trim();
+  const was = await ends();
   await expect(async () => {
-    if ((await way.textContent()) === was) await button.click({ timeout: 1000 });
-    await expect(way).not.toHaveText(was, { timeout: 1000 });
+    if ((await ends()) === was) await button.click({ timeout: 1000 });
+    await expect.poll(ends, { timeout: 1000 }).not.toBe(was);
   }).toPass({ timeout: 15000 });
 };
 const plan = (page: Page) => page.getByRole("button", { name: /^(Plan (trip|\d+-day trip)|Update plan)$/ }).click();
