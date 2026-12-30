@@ -26,7 +26,8 @@ enum ChargerPin {
 
     /// Reads a free-form network, operator, brand or name. The AC sub-brands first: they share the parent's name.
     static func networkKey(_ parts: String?...) -> Network? {
-        let s = parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ").lowercased()
+        // A map tile's code reads as words: "RIVIAN_ADVENTURE" is "rivian adventure".
+        let s = parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ").lowercased().replacingOccurrences(of: "_", with: " ")
         guard !s.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         func has(_ pattern: String) -> Bool { s.range(of: pattern, options: .regularExpression) != nil }
         if has(#"\btesla\b.*\bdestination\b|\bdestination\b.*\btesla\b"#) { return .teslaDestination }
