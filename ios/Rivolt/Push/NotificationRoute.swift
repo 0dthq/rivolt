@@ -31,6 +31,9 @@ enum NotificationRoute: Equatable {
         }
     }
 
+    /// Whether the route can't be placed yet: it is for the planner and the server hasn't said whether it has one.
+    func waits(forPlanner known: Bool) -> Bool { tab == "plan" && !known }
+
     /// The tab to show: this route's, or Now when that tab isn't offered here (no planner on this server).
     func tab(available: [String]) -> String { available.contains(tab) ? tab : "now" }
 

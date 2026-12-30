@@ -329,8 +329,9 @@ export default function NowCard({
     view,
     state,
     vehicleName,
-    // The record's own count is for a server with no /now; while /now is out it would show a note that /now then takes back.
-    failedSleepsToday: nowQ.isPending ? 0 : failed,
+    // The record's own count is only for a server with no /now (/now answers null there). While /now is out, or after a read of it that
+    // failed, the count would add a line that the next answer takes back.
+    failedSleepsToday: nowQ.data === null ? failed : 0,
     failedSleeps6h: server ? server.failed_sleeps_6h : null,
     tireMinBar: server?.tire_pressure_min_bar ?? null,
   });

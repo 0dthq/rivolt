@@ -25,6 +25,8 @@ struct AppShell: View {
     /// Whether this server has the trip planner (it answers the saved-trips list; 404 where the flag is off). In the demo, always:
     /// it holds the sample trips.
     @State private var plannerOn = false
+    /// The server has answered that, one way or the other.
+    @State private var plannerKnown = false
 
     private var tabs: [ThemeTabItem] {
         [ThemeTabItem(id: "now", label: "Now", icon: "now"), ThemeTabItem(id: "activity", label: "Activity", icon: "activity"),
@@ -52,14 +54,8 @@ struct AppShell: View {
         .onChange(of: tab) { _, new in visited.insert(new) }
         // A tapped notification: show the screen it is about. A trip recap or a finished charge leaves the route for its tab to open the
         // trip or the charge; the others are done once the tab is shown. Not in the demo, which has no notifications.
-        .onChange(of: state.notifications.pendingRoute, initial: true) { _, route in
-            guard let route, !state.isDemo else { return }
-            let target = route.tab(available: tabs.map(\.id))
-            visited.insert(target)
-            tab = target
-            if route.screenFinishes, target == route.tab { return }
-            state.notifications.pendingRoute = nil
-        }
+        .onChange(of: state.notifications.pendingRoute, initial: true) { _, _ in showNotified() }
+        .onChange(of: plannerKnown) { _, _ in showNotified() }
         .task {
             // The demo shows the sample trips, read only; elsewhere the tab appears where the server has the planner.
             guard !state.isDemo else {
@@ -68,6 +64,7 @@ struct AppShell: View {
                 return
             }
             plannerOn = (try? await state.client.savedTrips()) != nil
+            plannerKnown = true
         }
         // Back in front after the account-deletion page: has the account gone? (Nothing happens unless the person went there.)
         .onChange(of: scenePhase) { _, new in
@@ -76,6 +73,15 @@ struct AppShell: View {
             // Back in front: the preview keys again (one call), so a session that missed them at launch catches up.
             Task { await state.refreshDesignPreview(retries: false) }
         }
+    }
+
+    private func showNotified() {
+        guard let route = state.notifications.pendingRoute, !state.isDemo, !route.waits(forPlanner: plannerKnown) else { return }
+        let target = route.tab(available: tabs.map(\.id))
+        visited.insert(target)
+        tab = target
+        if route.screenFinishes, target == route.tab { return }
+        state.notifications.pendingRoute = nil
     }
 
     @ViewBuilder

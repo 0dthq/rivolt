@@ -27,8 +27,8 @@ note() { printf '[{"message":"%s"}]' "$2" > "$t/notes-$1.json"; }
 check() {
   local name=$1 want=$2; shift 2
   : > "$t/posts"
-  printf '{"run_attempt":%s,"event":"%s","head_branch":"b","head_sha":"aaaaaaaa","run_number":5,"conclusion":"%s"}' \
-    "${attempt:-1}" "${event:-pull_request}" "${conclusion:-failure}" > "$t/run.json"
+  printf '{"path":"%s","run_attempt":%s,"event":"%s","head_branch":"b","head_sha":"aaaaaaaa","run_number":5,"conclusion":"%s"}' \
+    "${path:-.github/workflows/ios.yml}" "${attempt:-1}" "${event:-pull_request}" "${conclusion:-failure}" > "$t/run.json"
   local IFS=,; printf '{"jobs":[%s]}' "$*" > "$t/jobs.json"; unset IFS
   echo "${now:-aaaaaaaa}" > "$t/branch-sha"
   printf '{"workflow_runs":[{"run_number":%s}]}' "${latest:-5}" > "$t/runs.json"
@@ -60,4 +60,10 @@ event=push latest=6 check "main has a newer iOS run" "" "$d1"
 local_ok='[{"id":1,"context":"local/plan","state":"success","creator":{"type":"User"}}]'
 statuses=$local_ok check "passed on a maintainer's Mac: not run again" "" "$d1"
 statuses=$local_ok check "the other dropped job still comes back, alone" "$one/2/rerun" "$d1" "$d2"
+tf=.github/workflows/ios-testflight.yml
+path=$tf event=push conclusion=cancelled check "a dropped upload, which ends the run as cancelled" "$all" "$d1"
+path=$tf event=push conclusion=cancelled check "an upload a person cancelled" "" "$(job 3 upload cancelled '')"
+path=$tf event=push conclusion=cancelled check "dropped once, then cancelled by a person" "" "$(job 1 upload cancelled '')" "$(job 3 upload cancelled '' 2)"
+path=$tf event=push conclusion=cancelled latest=6 check "a newer upload exists" "" "$d1"
+path=$tf event=push check "a failed upload stays failed" "" "$red"
 exit "$fails"
