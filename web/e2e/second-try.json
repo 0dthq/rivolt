@@ -1,10 +1,5 @@
 [
   {
-    "file": "plan-far-future.pw.ts",
-    "title": "single-day plan for a far trip shows the note; a near trip does not",
-    "cause": "cause not known yet"
-  },
-  {
     "file": "setup-sheet.pw.ts",
     "title": "setup sheet phone: every step skips, nothing is saved, and it does not come back",
     "cause": "cause not known yet"
