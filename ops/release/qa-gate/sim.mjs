@@ -44,10 +44,23 @@ export function cookieFrom(line, url) {
 // redirect answer to a sub-request is aborted.
 export function accessRoute(origins, token, addCookies = async () => {}) {
   const mine = new Set([].concat(origins));
-  // An error from route.fetch carries the request headers, token included, in its message: it is never passed on.
+  // An error from route.fetch carries the request headers, token included, in its message: only its first line is printed, token values cut out.
+  // An abort shows in the browser as nothing but "Blocked by Web Inspector" (WebKit), so the reason is printed here.
   return async (route) => {
-    try { await handle(route); } catch { await route.abort().catch(() => {}); }
+    try { await handle(route); } catch (e) {
+      let why = String(e?.message ?? e).split("\n")[0];
+      for (const v of Object.values(token)) why = why.split(v).join("***");
+      console.error(`access route: ${new URL(route.request().url()).pathname} aborted: ${why.slice(0, 200)}`);
+      await route.abort().catch(() => {});
+    }
   };
+  // A read that drops (a connection closed under it) is asked once more; anything that writes is sent once only.
+  async function fetchRead(route, options) {
+    try { return await route.fetch(options); } catch (e) {
+      if (route.request().method() !== "GET") throw e;
+      return route.fetch(options);
+    }
+  }
   async function handle(route) {
     const req = route.request();
     const ours = mine.has(new URL(req.url()).origin);
@@ -55,7 +68,7 @@ export function accessRoute(origins, token, addCookies = async () => {}) {
     // Another origin's sub-requests go as the browser made them. Its navigations are followed by hand too, so that the redirect that comes back to
     // the admin origin is routed (and gets the token) instead of being followed by the browser without it.
     if (!ours && !nav) return route.continue({ headers: req.headers() });
-    const res = await route.fetch({ headers: ours ? { ...req.headers(), ...token } : req.headers(), maxRedirects: 0 });
+    const res = await fetchRead(route, { headers: ours ? { ...req.headers(), ...token } : req.headers(), maxRedirects: 0 });
     const jar = (res.headersArray?.() ?? []).filter((h) => h.name.toLowerCase() === "set-cookie").map((h) => cookieFrom(h.value, req.url()));
     if (jar.length) await addCookies(jar);
     if (res.status() < 300 || res.status() > 399) return route.fulfill({ response: res });
