@@ -380,6 +380,65 @@ for (const [what, read] of [["open charge", /\/api\/charges(\?|$)/], ["samples",
     for (const [name, tops] of Object.entries(at)) expect.soft(Math.max(...tops) - Math.min(...tops), `"${name}" moved`).toBeLessThanOrEqual(2);
   });
 
+// The same read giving up after the page has stopped waiting, with the month already seen: the room stays, so nothing moves.
+const LATE_GIVE_UP: [string, RegExp, Partial<StubOptions>, number][] = [
+  ["open charge", /\/api\/charges\?limit=5/, { scenario: "charging", chargeCase: charge }, 1],
+  ["samples", /\/api\/samples/, { scenario: "charging", chargeCase: charge }, 1],
+  ["parked graph", /parked-series/, { scenario: "parked", parkedCase: "overnight" }, 0],
+  ["drive samples", /\/api\/samples/, { scenario: "driving", designPreview: [], driveCase: { elapsedMin: 22, mph: () => 45, soc: (m) => 71 - m * 0.18 } }, 1],
+];
+for (const [what, read, how, early] of LATE_GIVE_UP)
+  test(`@webkit a ${what} read that gives up after the month is seen moves nothing`, async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 });
+    await stubApi(page, { designPreview: ["now_parked_graph"], ...how, nowEndpoint: true, ownTiming: true });
+    let giveUp = () => {};
+    const seen = new Promise<void>((r) => (giveUp = r));
+    let asked = 0;
+    await page.route(read, async (route) => {
+      if (asked++ >= early) await seen;
+      await route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+    });
+    await page.goto("/");
+    const month = page.getByTestId("now-month");
+    await expect(month).toBeVisible({ timeout: 20_000 });
+    await expect.poll(() => asked, { timeout: 15_000 }).toBeGreaterThan(early);
+    await quiet(page, { held: read });
+    const before = (await month.boundingBox())!.y;
+    const answered = page.waitForResponse(read);
+    giveUp();
+    await answered;
+    await expect(page.getByText("Couldn't load this graph.")).toBeVisible();
+    await quiet(page);
+    expect(Math.abs((await month.boundingBox())!.y - before), "the month section moved").toBeLessThanOrEqual(2);
+  });
+
+// A kept room fills in when a later refresh works, and still nothing under it moves.
+test("@webkit a parked graph that failed fills its room at the next refresh", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await page.clock.install({ time: new Date() });
+  await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
+  let giveUp = () => {};
+  const seen = new Promise<void>((r) => (giveUp = r));
+  let works = false;
+  await page.route(/parked-series/, async (route) => {
+    if (works) return route.fallback();
+    await seen;
+    await route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+  });
+  await page.goto("/");
+  const month = page.getByTestId("now-month");
+  await expect(month).toBeVisible({ timeout: 20_000 });
+  giveUp();
+  await expect(page.getByText("Couldn't load this graph.")).toBeVisible();
+  await quiet(page);
+  const before = (await month.boundingBox())!.y;
+  works = true;
+  await page.clock.fastForward("01:05");
+  await expect(page.getByTestId("now-parked-graph")).toBeVisible();
+  await quiet(page);
+  expect(Math.abs((await month.boundingBox())!.y - before), "the month section moved").toBeLessThanOrEqual(2);
+});
+
 // The graph's room is not given up on a clock: an answer long after the month is up fills it and moves nothing.
 for (const [width, height] of [[393, 659], [1440, 900]] as const)
   test(`@webkit a parked graph that answers after the month is up moves nothing (${width})`, async ({ page }) => {

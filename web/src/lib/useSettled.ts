@@ -14,6 +14,16 @@ export const SETTLE_MAX_MS = 4_000;
 const settledBefore = new WeakSet<QueryClient>();
 const stateInMemory = (client: QueryClient) => client.getQueriesData({ queryKey: ["rivian", "state"] }).some(([, data]) => data !== undefined);
 
+// True once `waiting` has been seen with the page already shown. What was on its way then keeps its room whatever it answers, so nothing
+// under it moves. `key` starts it again (another truck).
+export function useShownWaiting(waiting: boolean, key: string): boolean {
+  const [shown, setShown] = useState<string | null>(null);
+  useEffect(() => {
+    if (waiting && !document.documentElement.hasAttribute("data-settling")) setShown(key);
+  });
+  return shown === key;
+}
+
 // True once every read on the way has answered, or after `maxMs`, and from then on: what sits under content that is still growing is
 // shown only then, so it is not seen to move. The check runs after the children's effects, so a read that starts on another's answer
 // is already counted. Until then the root carries data-settling, which hides the footer and every [data-settle] element in its place

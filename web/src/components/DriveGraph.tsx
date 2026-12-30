@@ -61,7 +61,7 @@ export function useDriveSeries(vehicleId: string, enabled: boolean, startedMs: n
 }
 
 // The same, and whether the read is still on its way (the card keeps its height until it has answered).
-export function useDriveSeriesState(vehicleId: string, enabled: boolean, startedMs: number): { series: DriveSeries | null; pending: boolean } {
+export function useDriveSeriesState(vehicleId: string, enabled: boolean, startedMs: number): { series: DriveSeries | null; pending: boolean; failed: boolean } {
   const on = enabled && Number.isFinite(startedMs);
   const q = useQuery<Sample[]>({
     queryKey: ["samples", "now-drive", vehicleId, startedMs],
@@ -74,7 +74,7 @@ export function useDriveSeriesState(vehicleId: string, enabled: boolean, started
     staleTime: 1_000,
   });
   const series = useMemo(() => (on && q.data ? driveSeries(q.data, startedMs) : null), [on, q.data, startedMs]);
-  return { series, pending: on && q.isPending && q.errorUpdateCount === 0 };
+  return { series, pending: on && q.isPending && q.errorUpdateCount === 0, failed: on && q.errorUpdateCount > 0 && q.data === undefined };
 }
 
 // Where the truck's own navigation is taking it (the endpoint's own answer: a 404 is off and nothing is shown, a 204 no trip). Read while the
@@ -133,13 +133,13 @@ export function legendNote(gear: string | undefined, mode: string | undefined): 
   return parts.length ? parts.join(" · ") : null;
 }
 
-export function DriveGraph({ series, startedMs, nowMs, unit, nowPct, note = null, startNamed = false, old = false }: { series: DriveSeries | null; startedMs: number; nowMs: number; unit: "mi" | "km"; nowPct: number | null; note?: string | null; startNamed?: boolean; old?: boolean }) {
+export function DriveGraph({ series, failed, startedMs, nowMs, unit, nowPct, note = null, startNamed = false, old = false }: { failed?: boolean; series: DriveSeries | null; startedMs: number; nowMs: number; unit: "mi" | "km"; nowPct: number | null; note?: string | null; startNamed?: boolean; old?: boolean }) {
   const [ref, { w, h }] = useBox();
   const ink = useSoftInk();
   const id = useSoftId();
   const k = unit === "km" ? MPH_TO_KMH : 1;
   const speedUnit = unit === "km" ? "km/h" : "mph";
-  if (!series) return <DriveStart startedMs={startedMs} nowMs={nowMs} unit={unit} note={note} />;
+  if (!series) return <DriveStart startedMs={startedMs} nowMs={nowMs} unit={unit} note={note} failed={failed} />;
   const { speed, soc, startPct } = series;
   const first = speed[0];
   const last = speed[speed.length - 1];
@@ -268,7 +268,7 @@ export function DriveGraphPlaceholder({ unit, note }: { unit: "mi" | "km"; note:
 // Before there is a line to draw the frame is already there, with its header and legend, so the card keeps its height. In the first minutes of a drive it says so;
 // later (the stream is down, a long gap) it says there are no readings, not that the drive just started.
 export const JUST_STARTED_MS = MIN_SPAN_MS + 90_000;
-function DriveStart({ startedMs, nowMs, unit, note }: { startedMs: number; nowMs: number; unit: "mi" | "km"; note: string | null }) {
+function DriveStart({ startedMs, nowMs, unit, note, failed }: { startedMs: number; nowMs: number; unit: "mi" | "km"; note: string | null; failed?: boolean }) {
   const ink = useSoftInk();
   const speedUnit = unit === "km" ? "km/h" : "mph";
   const young = nowMs - startedMs < JUST_STARTED_MS;
@@ -277,7 +277,7 @@ function DriveStart({ startedMs, nowMs, unit, note }: { startedMs: number; nowMs
       <GraphHead title="This drive" change={null} since={`since ${clock(startedMs)}`} sinceAlone testid="now-drive-change" />
       <div className="flex h-[156px] min-w-0 items-center justify-center min-[900px]:h-[200px]">
         <p data-testid="now-drive-just-started" className="text-sm text-neutral-400">
-          {young ? "Drive just started" : "No speed readings yet"}
+          {failed ? "Couldn't load this graph." : young ? "Drive just started" : "No speed readings yet"}
         </p>
       </div>
       <LegendRow note={note} items={[{ swatch: "line", color: ink.line, label: `Speed (${speedUnit})` }]} />

@@ -99,7 +99,7 @@ export function ChargePowerRow({ powerKw }: { powerKw: number | null }) {
 
 // The battery's temperature: only the measured part, with two readings of which the newest is recent. No flat fake line; without them
 // (and while the graph is still collecting, `sinceMs` null) there is no row.
-function PackRow({ nowMs, sinceMs, tempUnit }: { nowMs: number; sinceMs: number | null; tempUnit: TemperatureUnit }) {
+function PackRow({ nowMs, sinceMs, tempUnit, room = false }: { nowMs: number; sinceMs: number | null; tempUnit: TemperatureUnit; room?: boolean }) {
   const series = useContext(SeriesContext);
   const ink = useSoftInk();
   const read = sinceMs == null ? [] : (series?.packLine ?? []).filter((p) => p.x >= sinceMs);
@@ -107,7 +107,7 @@ function PackRow({ nowMs, sinceMs, tempUnit }: { nowMs: number; sinceMs: number 
   const last = pts[pts.length - 1];
   const now = last ? formatTemperature(last.y, tempUnit) : null;
   const delta = last ? Math.round((last.y - pts[0].y) * (tempUnit === "f" ? 1.8 : 1)) : 0;
-  if (!last) return null;
+  if (!last) return room ? <div aria-hidden className="mt-2 h-9" /> : null;
   return (
     <div className="mt-2">
       <Measure
@@ -143,7 +143,17 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
       </div>
     );
   }
-  if (!open) return null;
+  // Once the page was seen with the room in it, the room stays: a read that failed for good says so, and a later refresh fills it.
+  if (series?.kept && series.failed && soc.length === 0) {
+    return (
+      <div data-testid="now-charge-graph-failed" className="flex min-w-0 flex-col">
+        <GraphHead title="Battery while charging" change={null} right={<span className="block text-sm">&nbsp;</span>} />
+        <p className="flex h-[104px] items-center text-xs text-neutral-400 min-[900px]:h-[200px]">Couldn't load this graph.</p>
+        <div className="mt-2 h-9" />
+      </div>
+    );
+  }
+  if (!open && !series?.kept) return null;
   const first = soc[0];
   const last = soc[soc.length - 1];
   if (!first || !last || soc.length < 3 || last.x - first.x < MIN_SPAN_MS) {
@@ -152,7 +162,7 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
       <div data-testid="now-charge-graph-collecting" className="flex min-w-0 flex-col">
         <GraphHead title="Battery while charging" change={null} since="" />
         <p className="flex h-[104px] items-center text-xs text-neutral-400 min-[900px]:h-[200px]">Collecting this charge's first minutes. The graph appears shortly.</p>
-        <PackRow nowMs={nowMs} sinceMs={null} tempUnit={tempUnit} />
+        <PackRow nowMs={nowMs} sinceMs={null} tempUnit={tempUnit} room={series?.kept} />
       </div>
     );
   }
@@ -257,7 +267,7 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
           </svg>
         )}
       </div>
-      <PackRow nowMs={nowMs} sinceMs={first.x} tempUnit={tempUnit} />
+      <PackRow nowMs={nowMs} sinceMs={first.x} tempUnit={tempUnit} room={series?.kept} />
     </div>
   );
 }
