@@ -35,3 +35,18 @@ test("a failing health check shows nothing (offline shell keeps working)", async
   await quiet(page, { stillFor: 500 });
   await expect(page.getByTestId("version-bar")).toHaveCount(0);
 });
+
+// A page that asks as it is being left gets that call refused by WebKit, which logs "due to access control checks" as a page error.
+test("leaving a page raises no page error @webkit", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await stubApi(page);
+  for (let i = 0; i < 5; i++) {
+    await page.goto(`/?n=${i}`);
+    await expect(page.getByRole("region", { name: "Now" })).toBeVisible();
+    await quiet(page, { stillFor: 500 }); // nothing of the page's own is in flight as it is left, so only a call made by leaving can fail
+  }
+  await page.goto("/trips/plan");
+  await quiet(page, { stillFor: 500 });
+  expect(errors).toEqual([]);
+});
