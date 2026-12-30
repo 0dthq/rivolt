@@ -11,7 +11,14 @@ check() { # name want-substring got
 mkdir -p "$t/bin" "$t/infra/ops/release" "$t/infra/apps/platform/rivolt-preview" "$t/infra/apps/platform/rivolt-admin-preview" "$t/repo"
 cat >"$t/bin/gh" <<'GH'
 #!/usr/bin/env bash
-case "$1" in run) echo 1;; api) echo "${RC_GATE_STATE:-none}";; esac
+case "$1 $2" in
+  "run view") c=${NIGHTLY_CHROMIUM:-success}; j=${NIGHTLY_JOBS_78-}; [ "$3" = 78 ] && { echo "$j"; exit 0; }; echo "{\"jobs\":[{\"name\":\"e2e (all chromium 1/3)\",\"conclusion\":\"$c\"},{\"name\":\"e2e (all webkit 1/2)\",\"conclusion\":\"failure\"}]}";;
+  "run list") case "$*" in
+      *e2e-nightly.yml*) d='[{"databaseId":77,"status":"completed","createdAt":"2026-01-02T00:00:00Z"}]'; echo "${NIGHTLY_RUNS-$d}";;
+      *) echo 1;;
+    esac;;
+  *) echo "${RC_GATE_STATE:-none}";;
+esac
 GH
 cat >"$t/infra/ops/release/releasectl.py" <<'PY'
 import sys
@@ -40,4 +47,16 @@ check "bypass at a commit that is no rc's: would tag, as before" "WOULD TAG" "$(
 rc() { VERSION=$1 RC=$2 SHA=$rc_sha PATH="$t/bin:$PATH" GH_REPO=x/y INFRA_DIR="$t/infra" bash "$here/release-verdict.sh" 2>&1; }
 check "an rc without notes: cut all the same" "WOULD TAG v1.1.0-rc.1" "$(rc v1.1.0 1)"
 check "an rc with its notes file: would tag" "WOULD TAG v1.0.0-rc.2" "$(rc v1.0.0 2)"
+check "nightly Chromium green: said, would tag" "nightly Chromium run 77 passed" "$(rc v1.0.0 2)"
+check "nightly Chromium red: refused" "WOULD REFUSE v1.0.0-rc.2" "$(NIGHTLY_CHROMIUM=failure rc v1.0.0 2)"
+check "  and says which run and job, and how to go on" "nightly_looked=77" "$(NIGHTLY_CHROMIUM=failure rc v1.0.0 2)"
+check "  a cancelled shard is not green" "WOULD REFUSE" "$(NIGHTLY_CHROMIUM=cancelled rc v1.0.0 2)"
+check "nightly red and someone looked at that run: would tag" "WOULD TAG v1.0.0-rc.2" "$(NIGHTLY_CHROMIUM=failure NIGHTLY_LOOKED=77 rc v1.0.0 2)"
+check "  naming another run does not count" "WOULD REFUSE" "$(NIGHTLY_CHROMIUM=failure NIGHTLY_LOOKED=76 rc v1.0.0 2)"
+check "no nightly run to read: refused" "no finished nightly Chromium run" "$(NIGHTLY_RUNS='[]' rc v1.0.0 2)"
+two='[{"databaseId":78,"status":"completed"},{"databaseId":77,"status":"completed"}]'
+check "a newer calendar run is passed over" "nightly Chromium run 77 passed" "$(NIGHTLY_RUNS=$two NIGHTLY_JOBS_78='{"jobs":[{"name":"e2e at noon (1/3)","conclusion":"failure"}]}' rc v1.0.0 2)"
+check "a newer nightly whose Chromium jobs never ran is red" "nightly_looked=78" "$(NIGHTLY_RUNS=$two NIGHTLY_JOBS_78='{"jobs":[{"name":"timings","conclusion":"failure"},{"name":"e2e at x","conclusion":"skipped"}]}' rc v1.0.0 2)"
+git update-ref refs/remotes/origin/main "$rc_sha^"
+check "a release branch's commit (not on main): the nightly says nothing about it" "WOULD TAG" "$(NIGHTLY_CHROMIUM=failure rc v1.0.0 2)"
 exit $fail
