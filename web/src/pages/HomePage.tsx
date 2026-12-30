@@ -253,6 +253,12 @@ export default function HomePage() {
   useEffect(() => {
     if (cardIn && !settled) setDrawnInWait(true);
   }, [cardIn, settled]);
+  // A note that was in while the page was still waited for is shown with the page, card or no card: held for a late card, it would
+  // come in above the month later and push it down.
+  const [noteInWaitFor, setNoteInWaitFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!noteOut && !settled) setNoteInWaitFor(noteKey);
+  }, [noteOut, settled, noteKey]);
   useEffect(() => {
     if (!cardIn || !holdCard) return;
     const id = window.setTimeout(() => setNoteGivenUp(true), NOTE_WAIT_MS);
@@ -403,7 +409,7 @@ export default function HomePage() {
       ) : (
         historyEmpty && <ElectraFiImportHint />
       )}
-      {!isError && !noteLeftOut && (!settled || !activeVehicleID || cardIn) && sleepTroubleNote}
+      {!isError && !noteLeftOut && (!settled || !activeVehicleID || cardIn || noteInWaitFor === noteKey) && sleepTroubleNote}
       {!inDemo() && !!rivianStatus.data?.authenticated && <MilestoneCard />}
       {!isError && (
         <MonthStrip
