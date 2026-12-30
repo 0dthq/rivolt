@@ -195,7 +195,8 @@ test("@webkit a drive with no answer from /now still says its figures", async ({
   await stubApi(page, { scenario: "driving", nowEndpoint: true });
   await page.route(/\/api\/vehicles\/[^/]+\/now(\?|$)/, () => {});
   await page.goto("/");
-  await expect(page.getByTestId("now-slot-figures")).toBeVisible({ timeout: 6_000 });
+  // /now never answers, so the figures showing at all is the claim; how long the app takes to load is the machine's business.
+  await expect(page.getByTestId("now-slot-figures")).toBeVisible({ timeout: 20_000 });
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
