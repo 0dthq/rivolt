@@ -2385,24 +2385,26 @@ func (m *StateMonitor) refreshOnce(ctx context.Context, vehicleID string) {
 	m.foldREST(ctx, vehicleID, why)
 }
 
-// foldREST makes one REST poll, logged under why, and folds it under the cache.
-func (m *StateMonitor) foldREST(ctx context.Context, vehicleID, why string) {
+// foldREST makes one REST poll, logged under why, and folds it under the cache. It returns what REST itself said, or nil.
+func (m *StateMonitor) foldREST(ctx context.Context, vehicleID, why string) *State {
 	st, err := m.restState(ctx, vehicleID, why, CallSiteRefreshOnce)
 	if err != nil {
 		if ctx.Err() == nil {
 			// Describe, not err.Error(): the class, HTTP status and GraphQL code, never response text. Warn so a
 			// vehicle whose state call keeps failing shows up (one line per refresh interval).
 			if errors.Is(err, errRefusedBackoff) {
-				return // refused vehicle between probes: nothing was sent
+				return nil // refused vehicle between probes: nothing was sent
 			}
 			m.logger.Warn("rivian rest refresh failed", "vehicle", vehicleID, "err", Describe(err))
 		}
-		return
+		return nil
 	}
 	if st == nil {
-		return
+		return nil
 	}
 	m.noteVehStateGPS(vehicleID, st)
+	// mergeState below fills st's blanks from the cache, so the answer is copied first.
+	answer := *st
 	m.mu.Lock()
 	var merged *State
 	prev := m.cache[vehicleID]
@@ -2432,6 +2434,7 @@ func (m *StateMonitor) foldREST(ctx context.Context, vehicleID, why string) {
 	// drive into 40+ stub drives. Lifecycle is now WS-driven
 	// only; REST stays a pure cache backfill.
 	m.recordSampleOnly(ctx, vehicleID, prev, merged)
+	return &answer
 }
 
 // wakeWorthyTransition returns true when the REST snapshot reveals

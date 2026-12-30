@@ -84,10 +84,26 @@ func (m *StateMonitor) SetSleepObserver(o SleepObserver) {
 }
 
 // busyWhileAsleep reports a truck that says "sleep" while energy flows or with a drive gear engaged. Parking then would lose
-// the charging-session feed or the first samples of a drive. Plugged in and waiting is an ordinary sleep.
+// the charging-session feed or the first samples of a drive. Plugged in and waiting is an ordinary sleep, and charger states
+// stick for hours: a reported unplug wins over "charging", and a finished or waiting charge wins over the plug status.
 func busyWhileAsleep(st *State) bool {
-	return chargerDrawing(st.ChargerState) || isDrivingGear(st.Gear) ||
-		strings.EqualFold(strings.TrimSpace(st.ChargerStatus), "chrgr_sts_connected_charging")
+	if isDrivingGear(st.Gear) {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(st.ChargerState)) {
+	case "charging_complete", "charging_user_stopped", "charging_scheduled":
+		return false
+	}
+	if chargerDrawing(st.ChargerState) && chargerPlugged(st, true) {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(st.ChargerStatus), "chrgr_sts_connected_charging")
+}
+
+// pollAnswer is a safety poll's own reading, with the vehicleState frame stamp from before it was asked.
+type pollAnswer struct {
+	st      *State
+	frameAt time.Time
 }
 
 // sleepGate runs startAwake once, then parks (cancels) and restarts
@@ -117,7 +133,18 @@ func (m *StateMonitor) sleepGate(ctx context.Context, vehicleID string, startAwa
 		sleepAt      time.Time
 		failures     []time.Time
 		lastLoopWarn time.Time
+		// A safety poll that found the truck awake or busy: the cache cannot show it (REST is folded under what the dead
+		// socket left there), so it holds the workers up until a vehicleState frame arrives.
+		pollAwake   bool
+		pollFrameAt time.Time
 	)
+	answers := make(chan pollAnswer, 1)
+	// A monitor that stops while parked leaves no quiet stretch for the next one.
+	defer func() {
+		m.mu.Lock()
+		delete(m.restQuietSince, vehicleID)
+		m.mu.Unlock()
+	}()
 	t := time.NewTicker(sleepGateTick.Load())
 	defer t.Stop()
 	for {
@@ -125,6 +152,14 @@ func (m *StateMonitor) sleepGate(ctx context.Context, vehicleID string, startAwa
 		select {
 		case <-ctx.Done():
 			return
+		case a := <-answers:
+			if a.st != nil {
+				aps := strings.ToLower(strings.TrimSpace(a.st.PowerState))
+				if (aps != "" && aps != "sleep") || busyWhileAsleep(a.st) {
+					pollAwake, pollFrameAt = true, a.frameAt
+				}
+			}
+			continue
 		case now = <-t.C:
 		}
 		m.mu.RLock()
@@ -135,6 +170,7 @@ func (m *StateMonitor) sleepGate(ctx context.Context, vehicleID string, startAwa
 			busy = busyWhileAsleep(st)
 		}
 		safeFn, obs := m.sleepSafe, m.sleepObserver
+		frameAt := m.lastVSFrame[vehicleID]
 		m.mu.RUnlock()
 		safe := safeFn != nil && safeFn(vehicleID)
 		if ps == "" {
@@ -173,7 +209,10 @@ func (m *StateMonitor) sleepGate(ctx context.Context, vehicleID string, startAwa
 		prevPS = ps
 
 		// Gate: park everything but vehicleState while asleep.
-		wantParked := safe && ps == "sleep" && !busy
+		if pollAwake && !frameAt.Equal(pollFrameAt) {
+			pollAwake = false
+		}
+		wantParked := safe && ps == "sleep" && !busy && !pollAwake
 		switch {
 		case wantParked && !parked:
 			cancelAwake()
@@ -193,7 +232,13 @@ func (m *StateMonitor) sleepGate(ctx context.Context, vehicleID string, startAwa
 			// periodicRefresh is parked with the rest, so the guardrail against a dead vehicleState socket is asked here.
 			if why := m.quietSafetyDue(vehicleID); why != "" {
 				m.logger.Info("sleep-safe: safety poll", "vehicle", vehicleID, "why", why)
-				go m.foldREST(ctx, vehicleID, "safety_poll")
+				go func(at time.Time) {
+					st := m.foldREST(ctx, vehicleID, "safety_poll")
+					select {
+					case answers <- pollAnswer{st, at}:
+					case <-ctx.Done():
+					}
+				}(frameAt)
 			}
 		}
 	}

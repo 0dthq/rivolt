@@ -245,3 +245,72 @@ func TestSleepGateSafetyPollWhileParked(t *testing.T) {
 	h.waitFor("safety poll", func() bool { return calls.Load() == 1 })
 	h.waitFor("workers resumed on the poll's answer", func() bool { return h.starts() == 2 && h.latestRunning() })
 }
+
+// Charger states stick for hours after an unplug or a finished charge; neither may keep a truck from parking all night.
+func TestSleepGateParksOnAStickyChargerState(t *testing.T) {
+	for name, st := range map[string]State{
+		"charging_active, reported unplugged": {PowerState: "sleep", ChargerState: "charging_active", ChargerStatus: "chrgr_sts_not_connected"},
+		"finished, status still charging":     {PowerState: "sleep", ChargerState: "charging_complete", ChargerStatus: "chrgr_sts_connected_charging"},
+		"waiting, status still charging":      {PowerState: "sleep", ChargerState: "charging_scheduled", ChargerStatus: "chrgr_sts_connected_charging"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newGateHarness(t, true)
+			h.setState(st)
+			h.waitFor("workers parked", func() bool { return !h.latestRunning() })
+		})
+	}
+}
+
+// With the socket dead the cache keeps saying "sleep, P", and REST is folded under it. The poll's own answer must bring the
+// workers back, and keep them until a frame says otherwise.
+func TestSleepGatePollAnswerWinsOverAStaleCache(t *testing.T) {
+	var nowMu sync.Mutex
+	now := time.Date(2026, 10, 15, 2, 0, 0, 0, time.UTC)
+	old := restQuietNow.Load()
+	restQuietNow.Store(func() time.Time { nowMu.Lock(); defer nowMu.Unlock(); return now })
+	t.Cleanup(func() { restQuietNow.Store(old) })
+
+	h := newGateHarness(t, true)
+	h.m.restFn = func(ctx context.Context, vid string) (*State, error) {
+		return &State{VehicleID: vid, PowerState: "go", Gear: "D"}, nil
+	}
+	stale := State{PowerState: "sleep", Gear: "P", ChargerState: "charger_disconnected"}
+	h.setState(stale)
+	h.waitFor("workers parked", func() bool { return !h.latestRunning() })
+	// The quiet stretch starts on the next tick; move the clock only after it has.
+	time.Sleep(50 * time.Millisecond)
+	nowMu.Lock()
+	now = now.Add(restQuietMaxSilence)
+	nowMu.Unlock()
+	h.waitFor("workers resumed on the poll's answer", func() bool { return h.starts() == 2 && h.latestRunning() })
+	time.Sleep(50 * time.Millisecond)
+	if !h.latestRunning() {
+		t.Fatal("parked again from the stale cache")
+	}
+	// A real frame that says sleep is believed again.
+	h.m.mu.Lock()
+	h.m.noteVehicleStateFrameLocked("veh-1")
+	h.m.mu.Unlock()
+	h.waitFor("parked again after a frame", func() bool { return !h.latestRunning() })
+}
+
+// A monitor that stops while parked must not leave its quiet stretch behind: the next one would poll at once.
+func TestSleepGateForgetsTheQuietStretchOnExit(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	m := NewStateMonitor(NewLive(), slog.New(slog.NewTextHandler(&syncBuffer{}, nil)))
+	m.SetSleepSafe(func(string) bool { return true })
+	m.cache["veh-1"] = &State{PowerState: "sleep"}
+	old := sleepGateTick.Load()
+	sleepGateTick.Store(time.Millisecond)
+	t.Cleanup(func() { sleepGateTick.Store(old) })
+	done := make(chan struct{})
+	go func() { m.sleepGate(ctx, "veh-1", func(context.Context) {}); close(done) }()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	<-done
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.restQuietSince["veh-1"]; ok {
+		t.Error("quiet stretch left behind")
+	}
+}
