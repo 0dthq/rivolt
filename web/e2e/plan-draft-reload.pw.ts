@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { stubApi } from "./stub";
+import { expect, test, type Page } from "@playwright/test";
+import { DEMO_PLAN, stubApi } from "./stub";
 
 // A tab that asset-guard reloads (a JS chunk went missing in a deploy) keeps what was typed in the planner: the form is saved on
 // "rivolt:before-reload" and taken back on the next load. Nothing was planned before, so the last-trip memory cannot be what restores it.
@@ -27,5 +27,69 @@ test("the planner form survives an asset-guard reload", async ({ browser }) => {
   await expect(page.getByText("Denver").first()).toBeVisible();
   // Taken back once: a second reload starts from the usual defaults.
   expect(await page.evaluate(() => window.sessionStorage.getItem("rivolt.plannerDraft"))).toBeNull();
+  await ctx.close();
+});
+
+// The route map's chunk goes missing after Plan is pressed (a deploy under an open tab). The planner used to be unmounted by the failed
+// import before asset-guard said "rivolt:before-reload", so the form and the plan were lost without a word.
+async function askTwoDays(page: Page, fail: "once" | "always") {
+  await stubApi(page);
+  const asked = { plans: 0, loads: 0 };
+  let failed = 0;
+  await page.route("**/assets/TripRouteMap-*.js", (r) => (fail === "always" || failed++ === 0 ? r.abort() : r.fallback()));
+  await page.route("**/api/geocode*", (r) => {
+    const q = new URL(r.request().url()).searchParams.get("q") ?? "";
+    return r.fulfill(j([{ name: q, admin1: "US", country: "", latitude: q.startsWith("Des") ? 41.59 : 41.26, longitude: -95 }]));
+  });
+  const day = (i: number) => ({ index: i, plan: DEMO_PLAN, depart_at: "2026-10-20T13:00:00Z", arrive_at: "2026-10-20T20:00:00Z", start: { latitude: 41, longitude: -87 }, end: { latitude: 41, longitude: -93 }, departure_soc: 90, arrival_soc: 24, destination_reached: true, soc_below_limit: false, costs: DEMO_PLAN.costs });
+  await page.route("**/api/trips/plan-multiday", (r) => {
+    asked.plans++;
+    return r.fulfill(j({ days: [day(1), day(2)], total: { distance_meters: 900_000, drive_duration_sec: 30_000, charging_duration_sec: 3_000 } }));
+  });
+  await page.goto("/trips/plan");
+  page.on("load", () => asked.loads++);
+  const bar = page.locator("[data-plan-bar]");
+  await bar.locator("[data-plan-field][data-heading='From']").getByRole("button", { name: /Home/ }).click();
+  await bar.locator("[data-plan-field][data-heading='To']").getByPlaceholder(/To/).fill("Omaha");
+  await page.getByRole("button", { name: /Omaha/ }).first().click();
+  await bar.getByRole("button", { name: "+ Add an overnight" }).click();
+  await bar.getByPlaceholder("Search city or place…").fill("Des Moines");
+  await page.getByRole("button", { name: /Des Moines/ }).first().click();
+  await page.getByRole("button", { name: "Plan 2-day trip" }).click();
+  return asked;
+}
+
+async function formIsFilled(page: Page) {
+  const bar = page.locator("[data-plan-bar]");
+  await expect(bar.locator("[data-plan-field][data-heading='From']")).toContainText("Home");
+  await expect(bar).toContainText("Omaha");
+  await expect(bar).toContainText("Des Moines");
+}
+
+test("a route map that fails to load once: the plan comes back by itself after the reload · phone", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
+  const page = await ctx.newPage();
+  const asked = await askTwoDays(page, "once");
+  await expect.poll(() => asked.loads, { timeout: 10_000 }).toBe(1);
+  await expect(page.locator("[data-day-card]")).toHaveCount(2);
+  await formIsFilled(page);
+  expect(asked.plans).toBe(2);
+  await ctx.close();
+});
+
+test("a route map that keeps failing: two reloads, then the filled form and a message · phone", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
+  const page = await ctx.newPage();
+  const asked = await askTwoDays(page, "always");
+  await expect(page.getByText("so there is no plan yet")).toBeInViewport({ timeout: 15_000 });
+  await formIsFilled(page);
+  expect(asked).toEqual({ plans: 2, loads: 2 });
+  await page.screenshot({ path: "e2e/__screenshots__/plan-after-two-reloads-phone.png" });
+  // The reloads are used up: asked again, the plan shows without its map, and the page stays.
+  await page.getByRole("button", { name: "Plan 2-day trip" }).click();
+  await expect(page.locator("[data-day-card]")).toHaveCount(2);
+  await expect(page.getByText("The map didn't load").first()).toBeVisible();
+  await formIsFilled(page);
+  expect(asked).toEqual({ plans: 3, loads: 2 });
   await ctx.close();
 });

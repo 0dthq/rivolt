@@ -248,12 +248,15 @@ export function usePlanner() {
   const draftRef = useRef<PlannerDraft | null>(null);
   draftRef.current = { vehicle: vehicle?.rivian_vehicle_id, origin, destination, extraStops, overnightFlags, overnightOpts, maxOvernightSoCPct, overnightDepartureLocal, overnightL2Kw, targetSoc, startingSoc, driveMode, hasAdapter, departureAt, departureClock, routePrefs };
   useEffect(() => {
-    const save = () => {
-      if (draftRef.current) savePlannerDraft(draftRef.current);
+    const save = (e: Event) => {
+      const second = ((e as CustomEvent<{ n?: number } | null>).detail?.n ?? 1) > 1;
+      if (draftRef.current) savePlannerDraft({ ...draftRef.current, ...(planUpRef.current ? { planAfter: second ? "tell" : "again" } : {}) });
     };
     window.addEventListener(DRAFT_EVENT, save);
     return () => window.removeEventListener(DRAFT_EVENT, save);
   }, []);
+  const planUpRef = useRef(false);
+  const [noPlanAfterReload, setNoPlanAfterReload] = useState(false);
   // A draft taken back on this load: its drive mode and adapter are the person's choices, so the saved prefs below must not overwrite them.
   const draftRestoredRef = useRef(false);
 
@@ -308,6 +311,10 @@ export function usePlanner() {
       setHasAdapter(!!draft.hasAdapter);
       setDepartureAt(draft.departureAt ?? "", draft.departureClock ?? "yours");
       setRoutePrefs({ ...noRoutePrefs, ...draft.routePrefs });
+      // Once per reload, and only with both ends back (a start that was another truck's is not).
+      const whole = !!draft.origin && !!draft.destination && !otherTrucksStart(draft.origin, draft.vehicle);
+      if (draft.planAfter === "again" && whole) replanAfterEdit();
+      if (draft.planAfter === "tell") setNoPlanAfterReload(true);
       return;
     }
     const last = readLastTrip();
@@ -971,6 +978,7 @@ export function usePlanner() {
   const multiday = liveDays ?? multidaySnapshot?.response;
   const shownPlan = loadedSnapshot?.plan ?? livePlan;
   onScreenRef.current = shownPlan ?? multiday ?? null;
+  planUpRef.current = planMutation.isPending || multidayMutation.isPending || !!onScreenRef.current;
   // When the days on screen leave, and how their nights charge: their own, too.
   const daysWith = multiday && {
     at: departureMoment(madeWith(multiday).at, madeWith(multiday).clock, multiday.days[0]?.start_tz ?? zoneOf(plannedEnds(multiday.days[0]?.plan.Routes?.[0], { origin, destination }).origin)),
@@ -1115,5 +1123,7 @@ export function usePlanner() {
     zoneOf,
     resultKey,
     needsStop: askedForStop,
+    // Until a plan is asked for again.
+    noPlanAfterReload: noPlanAfterReload && planMutation.isIdle && multidayMutation.isIdle && !onScreenRef.current,
   };
 }

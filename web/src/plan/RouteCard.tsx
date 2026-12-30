@@ -1,5 +1,5 @@
 import "../styles/next-plan.css";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { EDIT_EVENT, type EditEventDetail } from "./routeBar";
 import { StopCard } from "./StopCard";
 import { SummaryStrip } from "./SummaryStrip";
@@ -19,7 +19,7 @@ import { type ElevationProfile, type TripCostEstimate, type TripPlan, type TripR
 import { tilesRadar, useDesignPreview } from "../lib/config";
 import { ElevationChart } from "./ElevationChart";
 import { usableProfile } from "./elevation";
-import { Card } from "../components/ui";
+import { Card, ErrorBoundary } from "../components/ui";
 import { OvernightAdder, StopAdder, StopPreviewer } from "./tripTypes";
 import { isChargingWaypoint } from "./waypoints";
 import { routeDiff, routeLabel } from "./RouteChooser";
@@ -38,7 +38,23 @@ import { hasForecastTag, RadarCredit, RadarTeaser } from "./RadarForecast";
 // Lazy-load TripRouteMap so the MapLibre
 // chunk (several hundred KB) only ships when the user actually opens
 // a plan with a rendered map, not on every page navigation.
-const TripRouteMap = lazy(() => loadTripMap().then((m) => ({ default: m.TripRouteMap })));
+const LazyTripRouteMap = lazy(() => loadTripMap().then((m) => ({ default: m.TripRouteMap })));
+
+// A map chunk that does not load takes the map's box only: without this the whole planner went, and with it the form asset-guard asks it to keep.
+function TripRouteMap(props: ComponentProps<typeof LazyTripRouteMap>) {
+  const box = props.fill ? "h-full" : mapFallbackHeight(!!props.planV2);
+  return (
+    <ErrorBoundary
+      fallback={() => (
+        <div role="alert" className={`${box} flex items-center justify-center rounded-lg border border-neutral-800 bg-neutral-900/50 p-4 text-center text-sm text-neutral-400`}>
+          The map didn&apos;t load. Reload the page to try again.
+        </div>
+      )}
+    >
+      <LazyTripRouteMap {...props} />
+    </ErrorBoundary>
+  );
+}
 
 
 // The box shown while the map's chunk loads. In plan_v2 it is the map (320 px) plus the chip row's reserved height (TripRouteMap's FLOW_CHIPS_RESERVE,
