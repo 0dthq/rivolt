@@ -3,7 +3,7 @@
 //   PLAN_SPEED_ACCOUNT=<Keychain item of a preview QA account> node scripts/plan-speed.mjs <dist-before> <dist-after>
 //
 // Each build's files are served from disk as preview.rivolt.dev, with a phone's delay added; every /api/ request goes to preview itself. So the two
-// builds meet the same server, database and route server. About a minute. It plans for real (some 14 plans): ask whoever runs the preview checks first.
+// builds meet the same server, database and route server. A minute or two. It plans for real (some 14 plans): ask whoever runs the preview checks first.
 // Figures are only comparable within one run.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -22,7 +22,7 @@ if (!before || !after || !account) {
 // The phone's network for the page's own files: each answer waits this long, plus its size at this rate.
 const DELAY_MS = 100;
 const BYTES_PER_MS = 1500;
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
 
 const at = (label, lat, lon) => ({ label, lat, lon });
 const TRIPS = [
@@ -110,7 +110,10 @@ try {
     }
   }
   console.log("median ms from the tap (rounds: " + ROUNDS + ")");
-  for (const [key, runs] of Object.entries(got)) console.log(`${key.padEnd(14)} plan on screen ${median(runs.map((r) => r.answer))}   road line ${median(runs.map((r) => r.line))}`);
+  for (const [key, runs] of Object.entries(got)) {
+    const of = (k) => `${median(runs.map((r) => r[k]))} (${runs.map((r) => r[k]).sort((a, b) => a - b).join(" ")})`;
+    console.log(`${key.padEnd(14)} plan on screen ${of("answer")}   road line ${of("line")}`);
+  }
 } finally {
   await browser.close();
 }

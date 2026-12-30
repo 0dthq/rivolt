@@ -27,7 +27,7 @@ const H0 = Date.parse("2026-12-01T16:00:00Z") / 1000;
 const HOURS = { cycle: "2026120112", credit: "NOAA RRFS", bounds: [-125, 21, -66, 53], hours: [0, 1, 2].map((fh) => ({ fh, valid_unix: H0 + fh * 3600 })), horizon_unix: H0 + 2 * 3600 };
 const ME = { user_id: "u-sample", username: "sample@example.com", role: "user", onboarding_completed: true, billing_enabled: true, history_days: null, plan_trial_ends: null, plan_cancels_at: null, plan_grace_ends: null, plan_ended_at: null, plan_ended_source: null };
 
-type Opts = { keys?: string[]; hours?: { status: number; body?: unknown }; view?: { width: number; height: number }; scheme?: "light" | "dark"; untimed?: boolean; flaky?: boolean; ai?: boolean; radarOff?: boolean; chargersWait?: boolean; noTruck?: boolean; slowSettings?: boolean };
+type Opts = { keys?: string[]; hours?: { status: number; body?: unknown }; view?: { width: number; height: number }; scheme?: "light" | "dark"; untimed?: boolean; flaky?: boolean; ai?: boolean; radarOff?: boolean; chargersWait?: boolean; slowSettings?: boolean };
 async function open(page: Page, o: Opts = {}) {
   const keys = o.keys ?? ["plan_forecast_map"];
   const tiles: string[] = [];
@@ -35,7 +35,9 @@ async function open(page: Page, o: Opts = {}) {
   let hoursCalls = 0;
   await stubApi(page, { designPreview: keys });
   if (o.chargersWait) await page.route("**/api/maps/corridor-layers", () => {}); // never answered: a line more in the Chargers panel frames the route again, on purpose
-  if (o.noTruck) await page.route("**/api/vehicles/owned", (r) => r.fulfill(j({ vehicles: [] })));
+  // No owned truck, and always answered. Unanswered, the app asks again for some 10 s, and the planner's bar holds a second line until it gives
+  // up: then everything under the bar moves up by that line, in the middle of whatever a test is measuring.
+  await page.route("**/api/vehicles/owned", (r) => r.fulfill(j({ vehicles: [] })));
   await page.route("**/api/config", (r) =>
     r.fulfill(j({
       features: { trip_planner_enabled: true, landing_enabled: false, demo_enabled: false, signup_enabled: true, design_preview: keys },
@@ -228,10 +230,10 @@ const settle = async (page: Page) => {
   await expect.poll(async () => { const y = await page.evaluate(() => scrollY), same = y > 40 && y === last; last = y; return same; }, { intervals: [300] }).toBe(true);
   await page.keyboard.press("Shift");
 };
-const tapPhone = async (browser: Browser, view: { width: number; height: number }, keys: string[], run: (page: Page) => Promise<void>, noTruck = false) => {
+const tapPhone = async (browser: Browser, view: { width: number; height: number }, keys: string[], run: (page: Page) => Promise<void>) => {
   const ctx = await browser.newContext({ viewport: view, colorScheme: "light" });
   const page = await ctx.newPage();
-  await open(page, { keys, ai: true, noTruck });
+  await open(page, { keys, ai: true });
   await settle(page);
   await run(page);
   await ctx.close();
@@ -306,7 +308,7 @@ for (const c of [
         await page.waitForTimeout(400);
         expect(await off(before)).toBeLessThan(1);
       }
-    }, true);
+    });
   });
 }
 
@@ -366,7 +368,7 @@ for (const [keys, slowSettings] of [[["plan_v2"], false], [["plan_v2"], true]] a
       };
       requestAnimationFrame(look);
     });
-    await open(page, { keys: [...keys], ai: true, noTruck: true, chargersWait: true, slowSettings });
+    await open(page, { keys: [...keys], ai: true, chargersWait: true, slowSettings });
     await expect(page.locator("[data-map-drawn]:not([data-map-drawn='0'])")).toHaveCount(1);
     await page.waitForTimeout(1500);
     const sizes = await page.evaluate(() => (window as unknown as { sizes: string[] }).sizes);
