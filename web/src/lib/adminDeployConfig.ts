@@ -23,7 +23,7 @@ export const deployConfig = { get: () => api.get<DeployConfig>("/api/admin/confi
 
 // A column: one server part. reporting is false for a part that runs no pods (the cloud standby): its values are what Git gives it.
 export type DeployColumn = { key: string; site: string; mode: string; title: string; reporting: boolean; pods: string[]; vars: Map<string, DeployVar> };
-export type DeployWarning = { text: string; column: string; name?: string };
+export type DeployWarning = { text: string; column: string; name?: string; git?: string }; // git: set when the part is not as Git says
 export type DeployChange = { name: string; kind: "added" | "removed" | "changed"; from?: string; to?: string; parts: string[] };
 export type DeployRelease = { version: string; since: string; changes: DeployChange[] };
 export type DeployView = {
@@ -68,6 +68,16 @@ function group(reports: DeployReport[]) {
   return parts;
 }
 
+// offLine counts the settings that are not as Git says, and apart from them whatever else is wrong.
+function offLine(warnings: DeployWarning[]) {
+  const settings = new Set(warnings.filter((w) => w.git !== undefined).map((w) => w.name)).size;
+  const other = warnings.filter((w) => w.git === undefined).length;
+  const differ = settings === 1 ? "1 setting differs from Git" : `${settings} settings differ from Git`;
+  if (!settings) return `${other === 1 ? "1 thing is" : `${other} things are`} off.`;
+  if (!other) return `${differ}.`;
+  return `${differ}, and ${other === 1 ? "1 other thing is" : `${other} other things are`} off.`;
+}
+
 export function deployView(c: DeployConfig): DeployView {
   const running = group(c.reports.filter((r) => r.running));
   const expected = new Map((c.expected ?? []).map((e) => [keyOf(e.site, e.role), e]));
@@ -107,8 +117,9 @@ export function deployView(c: DeployConfig): DeployView {
     if (!want) continue;
     for (const [name, w] of byName(want.vars)) {
       const has = all[0].get(name);
-      if (!has) warnings.push({ column: key, name, text: `${title}: Git sets ${name}, and the pod started without it.` });
-      else if (!same(has, w)) warnings.push({ column: key, name, text: `${title}: ${name} is ${has.value}, Git says ${w.value}.` });
+      const git = w.value ?? "";
+      if (!has) warnings.push({ column: key, name, git, text: `${title}: Git sets ${name}, and the pod started without it.` });
+      else if (!same(has, w)) warnings.push({ column: key, name, git, text: `${title}: ${name} is ${has.value}, Git says ${w.value}.` });
     }
   }
 
@@ -118,47 +129,77 @@ export function deployView(c: DeployConfig): DeployView {
     // Without Git's settings nothing was compared, and the line says so: no warnings is not "as expected".
     const git = expected.size ? "" : " Git's settings not available, so nothing is compared with Git.";
     headline = warnings.length
-      ? `${warnings.length === 1 ? "1 thing is" : `${warnings.length} things are`} off.${git}`
+      ? `${offLine(warnings)}${git}`
       : `${where}${expected.size ? ", settings as expected." : `.${git}`}`;
   }
-  const names = [...new Set(columns.flatMap((col) => [...col.vars.keys()]))].sort();
+  // A setting Git gives a part gets a row even when no pod has it.
+  const names = [...new Set([...columns.flatMap((col) => [...col.vars.keys()]), ...warnings.flatMap((w) => (w.name ? [w.name] : []))])].sort();
   return { headline, columns, names, warnings, releases: releases(c.reports) };
 }
 
-// A table row: one line per value the parts have, with the parts that have it; a value every part has gets no parts.
-export type DeployLine = { text: string; hidden: boolean; off: boolean; parts: string[] };
+// A table row: one line per value the parts have, with the parts that have it; a value every part has gets no parts. git is what Git
+// says where a part has something else ("" when Git's value is hidden).
+export type DeployLine = { text: string; hidden: boolean; off: boolean; git?: string; parts: string[] };
 export type DeployRow = { name: string; lines: DeployLine[]; differs: boolean; off: boolean };
 
-// settingRows: first the rows that are not what Git says, then those that differ between parts, then the rest, each by name.
+// settingRows: first the rows that are not what Git says, then those where lab and cloud differ for the same part, then the rest, each
+// by name. Parts of different roles may well have different values: that is what Git gives them, and no difference.
 export function settingRows(view: DeployView): DeployRow[] {
-  const marked = new Set(view.warnings.filter((w) => w.name).map((w) => `${w.column} ${w.name}`));
+  const marked = new Map(view.warnings.filter((w) => w.name).map((w) => [`${w.column} ${w.name}`, w]));
   const rows = view.names.map((name) => {
     const lines = new Map<string, { line: DeployLine; columns: DeployColumn[] }>();
+    const byMode = new Map<string, Set<string>>();
     // A standby's values are what Git renders, and Git does not render a Secret's: a hidden setting missing there is unknown, not "not set".
     const secret = view.columns.every((col) => !col.reporting || col.vars.get(name)?.value == null);
     for (const col of view.columns) {
       const v = col.vars.get(name);
-      if (!v && !col.reporting && secret) continue;
+      const w = marked.get(`${col.key} ${name}`);
+      if (!v) {
+        if (!col.reporting && secret) continue;
+        // A part without the setting is worth a word only when Git gives it one, or the same part of the other site has it.
+        if (!w && !view.columns.some((o) => o.mode === col.mode && o.vars.has(name))) continue;
+      }
       const text = v ? cellText(v) : "not set";
-      const off = marked.has(`${col.key} ${name}`);
-      const id = JSON.stringify([text, !v || v.value == null, off]);
-      const at = lines.get(id) ?? { line: { text, hidden: !v || v.value == null, off, parts: [] }, columns: [] };
+      const line: DeployLine = { text, hidden: !v || v.value == null, off: !!w, git: w?.git, parts: [] };
+      const id = JSON.stringify([line.text, line.hidden, line.off, line.git]);
+      const at = lines.get(id) ?? { line, columns: [] };
       at.columns.push(col);
       lines.set(id, at);
+      byMode.set(col.mode, (byMode.get(col.mode) ?? new Set()).add(text));
     }
-    const out = [...lines.values()].map(({ line, columns }) => ({ ...line, parts: lines.size === 1 ? [] : partNames(columns, view.columns) }));
-    return { name, lines: out, differs: new Set(out.map((l) => l.text)).size > 1, off: out.some((l) => l.off) };
+    // The parts this row speaks of: a site is named alone when a line has all of its among them.
+    const shown = [...lines.values()].flatMap((l) => l.columns);
+    const out = [...lines.values()].map(({ line, columns }) => {
+      const parts = lines.size === 1 && line.text !== "not set" ? [] : partNames(columns, view.columns, shown);
+      // "lab" for the parts of lab says nothing the value hasn't.
+      return { ...line, parts: parts.length === 1 && parts[0] === line.text ? [] : parts };
+    });
+    return { name, lines: out, differs: [...byMode.values()].some((texts) => texts.size > 1), off: out.some((l) => l.off) };
   });
   return rows.sort((a, b) => Number(b.off) - Number(a.off) || Number(b.differs) - Number(a.differs) || a.name.localeCompare(b.name));
 }
 
-// partNames: "ingest" when every site's ingest is among them and there is more than one (lab and the cloud standby), else each by its title.
-function partNames(columns: DeployColumn[], all: DeployColumn[]) {
-  const names = columns.map((c) => {
-    const mode = all.filter((o) => o.mode === c.mode);
-    return mode.length > 1 && mode.every((o) => columns.includes(o)) ? c.mode : c.title;
+type Part = { site: string; mode: string; title: string };
+
+// siteNames: a site's parts by its name alone when every one of them that is spoken of (shown) is among these, and there is more than
+// one; rest is what is left to name one by one.
+function siteNames(parts: Part[], shown: Part[]) {
+  const whole = [...new Set(parts.map((p) => p.site))].filter((site) => {
+    const of = shown.filter((p) => p.site === site);
+    return site && of.length > 1 && of.every((p) => parts.some((q) => q.title === p.title));
   });
-  return [...new Set(names)];
+  return { whole, rest: parts.filter((p) => !whole.includes(p.site)) };
+}
+
+// partNames: whole sites first; then "ingest" when every site's ingest is among them and there is more than one (lab and the cloud
+// standby), else each by its title.
+function partNames(columns: DeployColumn[], all: DeployColumn[], shown: DeployColumn[]) {
+  const { whole, rest } = siteNames(columns, shown);
+  const names = rest.map((c) => {
+    const mode = all.filter((o) => o.mode === c.mode);
+    return mode.length > 1 && mode.every((o) => columns.includes(o as DeployColumn)) ? c.mode : c.title;
+  });
+  return [...new Set([...whole, ...names])];
 }
 
 // releases lists what each release changed against the one before it, part by part: a part that only one of the two had says nothing.
@@ -170,26 +211,32 @@ function releases(reports: DeployReport[]): DeployRelease[] {
     .sort((a, b) => t(a.since) - t(b.since));
   const out: DeployRelease[] = [];
   for (let i = 1; i < inOrder.length; i++) {
-    const changes = new Map<string, DeployChange>();
+    const changes = new Map<string, DeployChange & { of: Part[] }>();
+    const had = new Map<string, Part[]>(); // per setting, the compared parts that had it before or have it now
     for (const [key, pods] of inOrder[i].parts) {
       // The part as the last release before this one that had it left it.
       const before = inOrder.slice(0, i).reverse().find((r) => r.parts.has(key))?.parts.get(key);
       if (!before) continue;
       const was = byName(before[0].vars);
       const now = byName(pods[0].vars);
-      const title = titleOf(pods[0].site, modeOf(pods[0]));
+      const part = { site: pods[0].site, mode: modeOf(pods[0]), title: titleOf(pods[0].site, modeOf(pods[0])) };
       for (const name of new Set([...was.keys(), ...now.keys()])) {
+        had.set(name, [...(had.get(name) ?? []), part]);
         const a = was.get(name);
         const b = now.get(name);
         if (a && b && same(a, b)) continue;
-        const change: DeployChange = { name, kind: !a ? "added" : !b ? "removed" : "changed", from: a && cellText(a), to: b && cellText(b), parts: [] };
+        const change = { name, kind: !a ? "added" : !b ? "removed" : ("changed" as DeployChange["kind"]), from: a && cellText(a), to: b && cellText(b), parts: [] as string[], of: [] as Part[] };
         const id = JSON.stringify([change.name, change.kind, change.from, change.to]);
         const seen = changes.get(id) ?? change;
-        seen.parts.push(title);
+        seen.of.push(part);
         changes.set(id, seen);
       }
     }
-    out.push({ version: inOrder[i].version, since: inOrder[i].since, changes: [...changes.values()].sort((a, b) => a.name.localeCompare(b.name)) });
+    const named = [...changes.values()].map(({ of, ...change }) => {
+      const { whole, rest } = siteNames(of, had.get(change.name) ?? []);
+      return { ...change, parts: [...whole, ...rest.map((p) => p.title)] };
+    });
+    out.push({ version: inOrder[i].version, since: inOrder[i].since, changes: named.sort((a, b) => a.name.localeCompare(b.name)) });
   }
   return out.reverse();
 }

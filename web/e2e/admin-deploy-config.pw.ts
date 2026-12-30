@@ -27,7 +27,8 @@ const report = (pod: string, role: string, over: Record<string, unknown> = {}) =
 });
 const HEALTHY = [report("rivolt-ingest-1", "ingest"), report("rivolt-api-7c9", "api"), report("rivolt-api-2b1", "api"), report("rivolt-jobs-1", "jobs"), report("rivolt-admin-1", "all", { admin_only: true })];
 const OLD = ["ingest", "api", "jobs"].map((role) => report(`rivolt-${role}-old`, role, { version: "1.5.49", running: false, started_at: ago(30 * H), vars: vars(role, "lab", [v("RIVOLT_GONE", "30s")]) }));
-const EXPECTED = ["lab", "cloud"].flatMap((site) => ["ingest", "api", "jobs"].map((role) => ({ site, role, vars: [v("RIVOLT_DB_MAX_CONNS", CONNS[role]), v("RIVOLT_ROLE", role), v("RIVOLT_SITE", site)] })));
+// Git gives both sites the same settings but the site's own name; only the lab pods have RIVOLT_RADAR on top.
+const EXPECTED = ["lab", "cloud"].flatMap((site) => ["ingest", "api", "jobs"].map((role) => ({ site, role, vars: [...COMMON.filter((x) => x.value !== undefined), v("RIVOLT_DB_MAX_CONNS", CONNS[role]), v("RIVOLT_ROLE", role), v("RIVOLT_SITE", site)] })));
 const config = (reports: unknown[] = [...HEALTHY, ...OLD], expected: unknown[] = EXPECTED) => ({ reports, expected, keep_days: 30, max: 400 });
 
 async function open(page: Page, setup?: (page: Page, calls: string[]) => Promise<void>) {
@@ -81,8 +82,11 @@ test("all well: one line, two columns, a value once unless parts differ, hidden 
   await expect(page.locator("[data-deploy-table] thead th")).toHaveText(["Setting", "Value"]);
   await expect(page.getByText("Change these in Git (rivolt-infra). The cloud standby runs no pods; its values come from Git.")).toBeVisible();
   await expect(row(page, "RIVOLT_DB_MAX_CONNS")).toHaveText(["8 ingest", "12 api", "5 jobs, lab admin"]);
-  await expect(row(page, "RIVOLT_BASE_URL")).toHaveText(["https://rivolt.example.test", "not set cloud ingest, cloud api, cloud jobs"]);
-  await expect(row(page, "RIVOLT_SINGLE_OWNER")).toHaveCount(2);
+  await expect(row(page, "RIVOLT_SITE")).toHaveText(["lab", "cloud"]);
+  await expect(row(page, "RIVOLT_BASE_URL")).toHaveText(["https://rivolt.example.test"]);
+  await expect(row(page, "RIVOLT_RADAR")).toHaveText(["1 lab", "not set cloud"]);
+  await expect(row(page, "RIVOLT_SINGLE_OWNER")).toHaveText(["1"]);
+  await expect(page.locator("[data-var] th").first()).toHaveText("RIVOLT_RADAR");
   await expect(row(page, "RIVOLT_KEK").first()).toHaveText("secret, set");
   await expect(row(page, "RIVOLT_SOMETHING_NEW").first()).toHaveText("not cleared yet");
   await expect(page.locator("[data-off=true]")).toHaveCount(0);
@@ -90,11 +94,11 @@ test("all well: one line, two columns, a value once unless parts differ, hidden 
 
 test("only differences leaves out what is the same everywhere", async ({ page }) => {
   const same = [report("rivolt-api-1", "api"), report("rivolt-jobs-1", "jobs")];
-  await open(page, (p) => answer(p, config(same, [])));
+  await open(page, (p) => answer(p, config(same, EXPECTED.filter((e) => e.role !== "ingest"))));
   await expect(page.locator("[data-var=RIVOLT_KEK]")).toHaveCount(1);
   await expect(row(page, "RIVOLT_KEK")).toHaveText(["secret, set"]);
   await page.getByRole("checkbox", { name: "Only differences" }).check();
-  await expect(page.locator("[data-var] th")).toHaveText(["DB_MAX_CONNS", "ROLE"]);
+  await expect(page.locator("[data-var] th")).toHaveText(["RIVOLT_RADAR", "RIVOLT_SITE"]);
 });
 
 test("a long list breaks after a comma and is folded after three lines", async ({ browser }) => {
@@ -134,9 +138,9 @@ test("what a release changed, with earlier releases folded", async ({ page }) =>
 
 test("a fault is named at the top and its cell is marked", async ({ page }) => {
   await open(page, (p) => answer(p, off()));
-  await expect(page.locator("[data-deploy-headline]")).toHaveText("1 thing is off.");
+  await expect(page.locator("[data-deploy-headline]")).toHaveText("1 setting differs from Git.");
   await expect(page.locator("[data-deploy-warnings] li")).toHaveText(["lab jobs: RIVOLT_DB_MAX_CONNS is 9, Git says 5."]);
-  await expect(page.locator("[data-line][data-off=true]")).toHaveText(["9 lab jobs off"]);
+  await expect(page.locator("[data-line][data-off=true]")).toHaveText(["9 lab jobs Git says 5"]);
   await expect(page.locator("[data-var]").first()).toHaveAttribute("data-var", "RIVOLT_DB_MAX_CONNS");
   await axe(page);
 });
@@ -207,7 +211,8 @@ test("390: nothing scrolls sideways, and names break at an underscore", async ({
   await expect(page.locator("[data-var]")).toHaveCount(2);
   expect(await overflows(page)).toBe(false);
   expect(await sideways(page)).toBe(false);
-  // every piece of a name between underscores is on one line
+  // every piece of a value between / . , and of a name between underscores is on one line
+  expect(await page.locator("[data-item]").evaluateAll((items) => items.filter((e) => e.getClientRects().length > 1).length)).toBe(0);
   expect(await page.locator("[data-name-part]").evaluateAll((parts) => parts.filter((e) => e.getClientRects().length > 1).length)).toBe(0);
   await ctx.close();
 });

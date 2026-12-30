@@ -11,28 +11,68 @@ const C = (reports: DeployReport[], expected: DeployExpected[] = [E("lab", "api"
 const healthy = [R("api-1", "api"), R("api-2", "api"), R("jobs-1", "jobs")];
 
 describe("settingRows", () => {
-  const rows = (reports: DeployReport[], expected?: DeployExpected[]) => settingRows(deployView(C(reports, expected)));
-  const say = (r: ReturnType<typeof settingRows>[number]) => r.lines.map((l) => [l.text, l.parts.join(", "), l.off]);
-  const conns = (role: string, n: string, more: Partial<DeployReport> = {}) => R(`${role}-1`, role, { vars: lab(role, [V("RIVOLT_DB_MAX_CONNS", n)]), ...more });
-  const expected = [E("lab", "ingest", [V("RIVOLT_DB_MAX_CONNS", "3")]), E("lab", "api", [V("RIVOLT_DB_MAX_CONNS", "4")]), E("cloud", "ingest", [V("RIVOLT_DB_MAX_CONNS", "3")]), E("cloud", "api", [V("RIVOLT_DB_MAX_CONNS", "4")])];
+  const view = (reports: DeployReport[], expected: DeployExpected[]) => deployView(C(reports, expected));
+  const rows = (reports: DeployReport[], expected: DeployExpected[]) => settingRows(view(reports, expected));
+  const say = (r: ReturnType<typeof settingRows>[number]) => r.lines.map((l) => [l.text, l.parts.join(", "), l.git ?? ""]);
+  const part = (role: string, extra: DeployVar[], more: Partial<DeployReport> = {}) => R(`${role}-1`, role, { vars: lab(role, extra), ...more });
+  const conns = (n: string) => V("RIVOLT_DB_MAX_CONNS", n);
+  const git = (site: string, role: string, extra: DeployVar[]) => E(site, role, [V("RIVOLT_ROLE", role), V("RIVOLT_SITE", "x"), ...extra]);
+  const reports = (api = "4") => [part("ingest", [conns("3")]), part("api", [conns(api)])];
+  // Git renders RIVOLT_SITE as the pod has it here, so only what a test changes is off.
+  const expected = (cloudApi: DeployVar[] = [conns("4")], more: DeployVar[] = []) => ["lab", "cloud"].flatMap((site) => [
+    E(site, "ingest", [V("RIVOLT_ROLE", "ingest"), V("RIVOLT_SITE", "lab"), conns("3"), ...more]),
+    E(site, "api", [V("RIVOLT_ROLE", "api"), V("RIVOLT_SITE", "lab"), ...(site === "lab" ? [conns("4")] : cloudApi), ...more]),
+  ]);
   const admin = R("admin-1", "all", { admin_only: true, vars: lab("all") });
+  const find = (r: ReturnType<typeof settingRows>, name: string) => r.find((x) => x.name === name)!;
 
-  it("says a value that is the same everywhere once, with no parts", () => {
-    const kek = rows([conns("ingest", "3"), conns("api", "4")], expected).find((r) => r.name === "RIVOLT_KEK")!;
-    expect(say(kek)).toEqual([["secret, set", "", false]]);
-    expect(kek.differs).toBe(false);
+  it("says a value that every part with the setting has once, with no parts and no word about the others", () => {
+    const one = expected([conns("4")], [V("RIVOLT_RADAR", "1")]).filter(Boolean);
+    const all = rows([part("ingest", [conns("3"), V("RIVOLT_RADAR", "1")]), part("api", [conns("4"), V("RIVOLT_RADAR", "1")]), admin], one);
+    expect(say(find(all, "RIVOLT_RADAR"))).toEqual([["1", "", ""]]);
+    expect(say(find(all, "RIVOLT_KEK"))).toEqual([["secret, set", "", ""]]);
   });
-  it("gives one line per value with its parts, the mode alone when lab and the standby agree", () => {
-    const row = rows([conns("ingest", "3"), conns("api", "4"), admin], expected).find((r) => r.name === "RIVOLT_DB_MAX_CONNS")!;
-    expect(say(row)).toEqual([["3", "ingest", false], ["4", "api", false], ["not set", "lab admin", false]]);
-    expect(row.differs).toBe(true);
+  it("lists a value per part that Git wants, without calling it a difference", () => {
+    const row = find(rows([...reports(), admin], expected()), "RIVOLT_DB_MAX_CONNS");
+    expect(say(row)).toEqual([["3", "ingest", ""], ["4", "api", ""]]);
+    expect(row.differs).toBe(false);
   });
-  it("puts the rows that are not what Git says first, then those that differ between parts, then the rest by name", () => {
-    const off = rows([conns("ingest", "3"), conns("api", "9")], expected);
-    expect(off.map((r) => r.name)).toEqual(["RIVOLT_DB_MAX_CONNS", "RIVOLT_ROLE", "RIVOLT_SITE", "RIVOLT_KEK"]);
-    expect(say(off[0])).toEqual([["3", "ingest", false], ["9", "lab api", true], ["4", "cloud api", false]]);
-    const fine = rows([conns("ingest", "3"), conns("api", "4")], expected);
-    expect(fine.map((r) => r.name)).toEqual(["RIVOLT_DB_MAX_CONNS", "RIVOLT_ROLE", "RIVOLT_SITE", "RIVOLT_KEK"]);
+  it("calls lab against cloud for one part a difference, set or not set", () => {
+    const value = find(rows(reports(), expected([conns("8")])), "RIVOLT_DB_MAX_CONNS");
+    expect(say(value)).toEqual([["3", "ingest", ""], ["4", "lab api", ""], ["8", "cloud api", ""]]);
+    expect(value.differs).toBe(true);
+    const unset = find(rows(reports(), expected([])), "RIVOLT_DB_MAX_CONNS");
+    expect(say(unset)).toEqual([["3", "ingest", ""], ["4", "lab api", ""], ["not set", "cloud api", ""]]);
+    expect(unset.differs).toBe(true);
+  });
+  it("names a site alone when all its parts with the setting share the value", () => {
+    const both = [part("ingest", [V("RIVOLT_RADAR", "1")]), part("api", [V("RIVOLT_RADAR", "1")]), admin];
+    expect(say(find(rows(both, expected()), "RIVOLT_RADAR"))).toEqual([["1", "lab", ""], ["not set", "cloud", ""]]);
+    // The value is the site's own name: once is enough.
+    const site = rows(reports(), expected().map((e) => (e.site === "cloud" ? { ...e, vars: e.vars!.map((v) => (v.name === "RIVOLT_SITE" ? V(v.name, "cloud") : v)) } : e)));
+    expect(say(find(site, "RIVOLT_SITE"))).toEqual([["lab", "", ""], ["cloud", "", ""]]);
+  });
+  it("names the site alone in what a release changed", () => {
+    const old = (role: string) => part(role, [], { pod: `${role}-0`, version: "1.5.49", running: false, started_at: "2026-12-29T00:00:00Z" });
+    const now = (role: string) => part(role, [V("RIVOLT_RADAR", "1")]);
+    const changes = view([old("ingest"), old("api"), now("ingest"), now("api")], []).releases[0].changes;
+    expect(changes.map((c) => [c.name, c.parts.join(", ")])).toEqual([["RIVOLT_RADAR", "lab"]]);
+  });
+  it("does not call a Secret's setting unset on the standby, which Git does not render", () => {
+    const row = find(rows(reports(), expected()), "RIVOLT_KEK");
+    expect(say(row)).toEqual([["secret, set", "", ""]]);
+    expect(row.differs).toBe(false);
+  });
+  it("puts what is not as Git says first, with what Git says, then lab against cloud, then the rest by name", () => {
+    const all = rows(reports("9"), expected([conns("4")], [V("RIVOLT_RADAR", "1")]).map((e) => (e.site === "cloud" ? { ...e, vars: e.vars!.filter((v) => v.name !== "RIVOLT_RADAR") } : e)));
+    expect(all.map((r) => r.name)).toEqual(["RIVOLT_DB_MAX_CONNS", "RIVOLT_RADAR", "RIVOLT_KEK", "RIVOLT_ROLE", "RIVOLT_SITE"]);
+    expect(say(all[0])).toEqual([["3", "ingest", ""], ["9", "lab api", "4"], ["4", "cloud api", ""]]);
+    expect(say(all[1])).toEqual([["not set", "lab", "1"]]);
+  });
+  it("counts the settings that differ from Git in the top line", () => {
+    expect(view(reports("9"), expected()).headline).toBe("1 setting differs from Git.");
+    expect(view([part("ingest", [conns("5")]), part("api", [conns("9")])], expected()).headline).toBe("1 setting differs from Git.");
+    expect(view(reports("9"), expected([conns("4")], [V("RIVOLT_RADAR", "1")])).headline).toBe("2 settings differ from Git.");
   });
 });
 
@@ -57,7 +97,7 @@ describe("deployView", () => {
   it("names a value that is not what Git says, and a setting the pod started without", () => {
     const v = deployView(C(healthy, [E("lab", "api", [V("RIVOLT_SITE", "cloud"), V("RIVOLT_RADAR", "1"), V("RIVOLT_KEK")]), E("lab", "jobs")]));
     expect(v.warnings.map((w) => w.text)).toEqual(["lab api: RIVOLT_SITE is lab, Git says cloud.", "lab api: Git sets RIVOLT_RADAR, and the pod started without it."]);
-    expect(v.headline).toBe("2 things are off.");
+    expect(v.headline).toBe("2 settings differ from Git.");
   });
   it("names a part on another release, and a part Git has that runs no pod", () => {
     const v = deployView(C([R("api-1", "api", { started_at: "2026-12-07T11:00:00Z" }), R("jobs-1", "jobs", { version: "1.5.49" })]));
@@ -84,8 +124,8 @@ describe("deployView", () => {
     expect(v.releases.map((r) => [r.version, r.changes.map((c) => [c.name, c.kind, c.from, c.to, c.parts])])).toEqual([
       ["1.5.50", [
         ["RIVOLT_GONE", "removed", "x", undefined, ["lab api"]],
-        ["RIVOLT_LIMIT", "changed", "10", "20", ["lab api", "lab jobs"]],
-        ["RIVOLT_NEW", "added", undefined, "1", ["lab api", "lab jobs"]],
+        ["RIVOLT_LIMIT", "changed", "10", "20", ["lab"]],
+        ["RIVOLT_NEW", "added", undefined, "1", ["lab"]],
       ]],
       ["1.5.49", [["RIVOLT_GONE", "added", undefined, "x", ["lab api"]]]],
     ]);

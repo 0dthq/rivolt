@@ -132,14 +132,19 @@ function Settings({ view }: { view: DeployView }) {
             {rows.map((r) => (
               <tr key={r.name} data-var={r.name} className="text-neutral-200">
                 <th scope="row" className="border-t border-neutral-800 py-1 pr-3 align-top font-mono font-normal break-words">
-                  <SettingName name={r.name.replace(/^RIVOLT_/, "")} />
+                  <SettingName name={r.name} />
                 </th>
                 <td className="border-t border-neutral-800 py-1 align-top break-words">
                   {r.lines.map((l) => (
-                    <div key={`${l.text} ${l.hidden} ${l.off}`} data-line data-off={l.off || undefined} className={l.off ? "text-amber-200" : ""}>
+                    <div key={`${l.text} ${l.hidden} ${l.off} ${l.git}`} data-line data-off={l.off || undefined} className={l.off ? "text-amber-200" : ""}>
                       <Value text={l.text} hidden={l.hidden} />
                       {l.parts.length > 0 && <span className={l.off ? "" : "text-neutral-400"}> {l.parts.join(", ")}</span>}
-                      {l.off && <span className="ml-1 rounded-full border border-amber-700 px-1.5 text-[10px]"> off</span>}
+                      {l.off && (
+                        <span className="ml-1 rounded-md border border-amber-700 px-1.5 text-[10px]">
+                          {" "}
+                          {l.git === undefined ? "pods differ" : l.git === "" ? "Git sets it" : <>Git says <Pieces text={l.git} /></>}
+                        </span>
+                      )}
                     </div>
                   ))}
                 </td>
@@ -148,7 +153,7 @@ function Settings({ view }: { view: DeployView }) {
           </tbody>
         </table>
         <p className="text-xs text-neutral-400">
-          {rows.length} of {all.length} settings. Names are shown without their RIVOLT_ prefix.
+          {rows.length} of {all.length} settings.
         </p>
       </div>
     </Card>
@@ -170,10 +175,23 @@ function SettingName({ name }: { name: string }) {
   );
 }
 
-// Value: a list breaks after a comma, and one over three lines is folded.
+// Pieces breaks a long value after a / . or , and not inside a word.
+function Pieces({ text }: { text: string }) {
+  return (
+    <>
+      {(text.match(/[^/.,]*[/.,]*/g) ?? []).filter(Boolean).map((piece, i) => (
+        <Fragment key={i}>
+          <span data-item>{piece}</span>
+          <wbr />
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+// Value: a list over three lines is folded.
 function Value({ text, hidden }: { text: string; hidden: boolean }) {
-  const items = text.split(",");
-  const list = !hidden && items.length > 1;
+  const list = !hidden && text.includes(",");
   const box = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
   const [long, setLong] = useState(false);
@@ -187,16 +205,17 @@ function Value({ text, hidden }: { text: string; hidden: boolean }) {
     watch.observe(e);
     return () => watch.disconnect();
   }, [list, open, text]);
-  if (!list) return <span className={hidden ? "text-neutral-400" : "font-mono"}>{text}</span>;
+  if (hidden) return <span className="text-neutral-400">{text}</span>;
+  if (!list)
+    return (
+      <span className="font-mono">
+        <Pieces text={text} />
+      </span>
+    );
   return (
     <span className="block">
       <span ref={box} data-value className={`font-mono ${open ? "block" : "line-clamp-3"}`}>
-        {items.map((item, i) => (
-          <Fragment key={i}>
-            <span data-item>{i < items.length - 1 ? `${item},` : item}</span>
-            <wbr />
-          </Fragment>
-        ))}
+        <Pieces text={text} />
       </span>
       {long && (
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="text-neutral-400 underline">
