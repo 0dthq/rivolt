@@ -61,6 +61,19 @@ describe("SetupSheet", () => {
     expect(calls(f).some((c) => c.startsWith("PUT"))).toBe(false);
   });
 
+  it("does not say the truck has no position while it is still asking, and keeps Not now where it will be", async () => {
+    stubFetchRoutes({
+      "/api/settings/rivian-receipts": { body: { opt_in: false, available: true } },
+      "/api/settings/home-location": { body: HOME_UNSET },
+    });
+    const answered = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn((u: RequestInfo | URL, init?: RequestInit) => (String(u).startsWith("/api/state/") ? new Promise<Response>(() => {}) : answered(u, init))));
+    renderSheet();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Not now" })).toBeInTheDocument());
+    expect(screen.queryByText(/hasn't reported a position/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Set home here" })).toBeDisabled();
+  });
+
   async function toPriceStep(charging: unknown, place: unknown, statePrice: { status?: number; body: unknown }) {
     const f = stubFetchRoutes({
       "/api/settings/rivian-receipts": { body: { opt_in: false, available: true } },
