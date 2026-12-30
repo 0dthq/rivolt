@@ -428,7 +428,7 @@ for (const [what, read, how, early, status = 500, says = "Couldn't load this gra
     await expect(month).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => asked, { timeout: 15_000 }).toBeGreaterThan(early);
     await quiet(page, { held: read });
-    const before = await room(page, read);
+    const before = await room(page);
     const answered = page.waitForResponse(read);
     giveUp();
     await answered;
@@ -443,7 +443,7 @@ for (const [what, read, how, early, status = 500, says = "Couldn't load this gra
     })]);
     expect(Math.abs(line.x - (kept!.x + kept!.width / 2)), "across").toBeLessThanOrEqual(4);
     expect(Math.abs(line.y - (kept!.y + kept!.height / 2)), "down").toBeLessThanOrEqual(kept!.height * 0.15);
-    expect(moved(await room(page, read), before), "the graph's room moved").toBeLessThanOrEqual(2);
+    expect(moved(await room(page), before), "the graph's room moved").toBeLessThanOrEqual(2);
   });
 
 // A charge graph already in its short form when the page is shown stays that way: keeping a room never makes one bigger. Read from the
@@ -470,19 +470,15 @@ for (const [what, status, body] of [["failed before the page is shown", 500, "{}
     expect(tops.length, `the month was seen at y ${tops}`).toBe(1);
   });
 
-// Where the room is: the month under the card. With no answer from the drive's own read (and no drive from /now) the figures under the
-// drive graph still go, which moves the month: that is not fixed here, so those cases look at the graph's room itself.
-const room = async (page: Page, read: RegExp) => {
-  const drive = read.source.includes("live-drive");
-  const box = (await (drive ? page.locator('[data-testid="now-drive-pending"], [data-testid="now-drive-graph"], [data-testid="now-drive-failed"]') : page.getByTestId("now-month")).boundingBox())!;
-  return drive ? [box.y, box.height] : [box.y];
-};
+// Where the month under the card is: a kept room, and the figures' room under a drive's graph, leave it where it was.
+const room = async (page: Page) => [(await page.getByTestId("now-month").boundingBox())!.y];
 const moved = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
 
 // A graph already drawn keeps its room when a later read takes its data away.
 const TAKEN_AWAY: [string, RegExp, Partial<StubOptions>, number, string, string][] = [
   ["charge", /\/api\/charges\?limit=5/, { scenario: "charging", chargeCase: charge }, 200, "[]", "now-charge-graph-pack"],
   ["drive", /\/api\/live-drive\//, DRIVING, 204, "", "now-drive-graph"],
+  ["charge (no battery temperature)", /\/api\/charges\?limit=5/, { scenario: "charging", chargeCase: { ...charge, pack: () => null } }, 200, "[]", "now-charge-graph"],
 ];
 for (const [what, read, how, status, body, drawn] of TAKEN_AWAY)
   test(`@webkit a drawn ${what} graph that loses its data keeps its room`, async ({ page }) => {
@@ -496,13 +492,41 @@ for (const [what, read, how, status, body, drawn] of TAKEN_AWAY)
     await expect(month).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId(drawn)).toBeVisible();
     await quiet(page);
-    const before = await room(page, read);
+    const before = await room(page);
     gone = true;
     await page.clock.fastForward("01:05");
     await expect(page.getByText("Nothing to graph yet.")).toBeVisible();
     await quiet(page);
-    expect(moved(await room(page, read), before), "the graph's room moved").toBeLessThanOrEqual(2);
+    expect(moved(await room(page), before), "the graph's room moved").toBeLessThanOrEqual(2);
   });
+
+// A drive read that has given up is not waited for again at its next refresh: the remembered height does not go on for it.
+test("@webkit a drive read that keeps failing leaves the card's height alone at each refresh", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await page.clock.install({ time: new Date() });
+  await stubApi(page, { ...DRIVING, nowEndpoint: true, ownTiming: true });
+  let mode: "works" | "fails" | "silent" = "works";
+  let asked = 0;
+  await page.route(/\/api\/live-drive\//, async (route) => {
+    asked++;
+    if (mode === "works") return route.fallback();
+    if (mode === "fails") return route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+  });
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => window.localStorage.getItem("rivolt.nowCardHeights")), { timeout: 20_000 }).not.toBeNull();
+  mode = "fails";
+  await page.reload();
+  const month = page.getByTestId("now-month");
+  await expect(month).toBeVisible({ timeout: 20_000 });
+  await quiet(page);
+  const before = (await month.boundingBox())!.y;
+  mode = "silent";
+  const was = asked;
+  await page.clock.fastForward("00:16");
+  await expect.poll(() => asked).toBeGreaterThan(was);
+  await page.waitForTimeout(500); // the render that follows the ask
+  expect(Math.abs((await month.boundingBox())!.y - before), "the month section moved").toBeLessThanOrEqual(2);
+});
 
 // The next load sizes the card from the height it remembered: a late failure moves nothing there either.
 test("@webkit a parked graph that fails late on the next load moves nothing", async ({ page }) => {
