@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi, VEHICLE_ID, vehicleState } from "./stub";
 import { quiet } from "./settle";
+import { DRAWN_MS, drawnMap } from "./drawn";
 
 // A phone drops a background page's WebGL context. The drive's map must come back with it: new positions and a theme change in between must not
 // take the page down. All figures are made up.
@@ -26,6 +27,8 @@ for (const flip of [true, false]) test(`the drive's map loses its WebGL context,
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/live");
   const map = page.getByTestId("live-drive-map");
+  // The markers come with the map's first drawing, so wait for that; a truck that is missing from a drawn map still fails quickly.
+  await expect(drawnMap(map)).toBeAttached({ timeout: DRAWN_MS });
   await expect(page.getByTitle("Truck")).toBeVisible();
   await move();
   await lose(page);
