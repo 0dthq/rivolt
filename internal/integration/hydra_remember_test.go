@@ -9,13 +9,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/cookiejar"
-	"net/netip"
 	"net/url"
 	"testing"
 	"time"
 
-	"github.com/moby/moby/api/types/container"
-	"github.com/moby/moby/api/types/network"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 
@@ -48,13 +45,16 @@ func freePort(t *testing.T) string {
 // startHydra runs a real Hydra (in-memory store, dev mode so plain http) and returns its public and admin base URLs.
 func startHydra(ctx context.Context, t *testing.T) (public, admin string) {
 	t.Helper()
-	pubPort, admPort := freePort(t), freePort(t)
-	public, admin = "http://127.0.0.1:"+pubPort, "http://127.0.0.1:"+admPort
-	c, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: testcontainers.ContainerRequest{
-			Image:        hydraImage,
-			Cmd:          []string{"serve", "all", "--dev"},
-			ExposedPorts: []string{"4444/tcp", "4445/tcp"},
+	return startHydraOn(ctx, t, freePort)
+}
+
+// startHydraOn is startHydra with the port picker given.
+func startHydraOn(ctx context.Context, t *testing.T, pick func(*testing.T) string) (public, admin string) {
+	t.Helper()
+	return startOnFreePorts(ctx, t, pick, "4444/tcp", "4445/tcp", func(public, _ string) testcontainers.ContainerRequest {
+		return testcontainers.ContainerRequest{
+			Image: hydraImage,
+			Cmd:   []string{"serve", "all", "--dev"},
 			Env: map[string]string{
 				"DSN":                       "memory",
 				"URLS_SELF_ISSUER":          public,
@@ -63,22 +63,9 @@ func startHydra(ctx context.Context, t *testing.T) (public, admin string) {
 				"SECRETS_SYSTEM":            "rivolt-test-secret-0123456789abcdef",
 				"LOG_LEAK_SENSITIVE_VALUES": "false",
 			},
-			// Pin the host ports: Hydra puts its issuer URL into every redirect, so it must be reachable on the port it is told.
-			HostConfigModifier: func(hc *container.HostConfig) {
-				hc.PortBindings = network.PortMap{
-					network.MustParsePort("4444/tcp"): {{HostIP: netip.MustParseAddr("127.0.0.1"), HostPort: pubPort}},
-					network.MustParsePort("4445/tcp"): {{HostIP: netip.MustParseAddr("127.0.0.1"), HostPort: admPort}},
-				}
-			},
 			WaitingFor: wait.ForHTTP("/health/ready").WithPort("4445/tcp").WithStartupTimeout(90 * time.Second),
-		},
-		Started: true,
+		}
 	})
-	if err != nil {
-		t.Fatalf("start hydra: %v", err)
-	}
-	t.Cleanup(func() { _ = c.Terminate(context.Background()) })
-	return public, admin
 }
 
 // hydraBrowser is one browser: its own cookie jar, and no automatic redirects, so each hop Hydra answers can be read.

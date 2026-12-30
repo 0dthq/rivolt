@@ -16,25 +16,31 @@ final class WidgetSnapshotTests: XCTestCase {
         ("lock-inline", .accessoryInline, CGSize(width: 257, height: 22)),
     ]
 
-    private func snapshot() throws -> (WidgetSnapshot, Date) {
-        let input = NowSummary.Input(try Fixture.decode(VehicleState.self, "state"))
-        let now = try Fixture.decode(NowSnapshot.self, "now_v1")
-        let at = try XCTUnwrap(now.at)
-        return (try XCTUnwrap(WidgetSnapshot.make(input: input, now: now, clock: at)), at)
-    }
-
     func testRenderEveryFamily() throws {
-        let (snap, at) = try snapshot()
+        var snap = WidgetSnapshot.sample
+        let read = Date(timeIntervalSince1970: 1_798_000_000)
+        snap.fetched = read
         let cases: [(String, WidgetContent, Date)] = [
-            ("fresh", .data(snap), at.addingTimeInterval(120)),
-            ("stale", .data(snap), at.addingTimeInterval(3 * 3600)),
-            ("signedout", .signedOut, at),
+            ("fresh", .data(snap), read.addingTimeInterval(120)),
+            ("stale", .data(snap), read.addingTimeInterval(48 * 3600)),
+            ("signedout", .signedOut, read),
         ]
         for (label, content, date) in cases {
             for f in families {
                 try render("widget-\(f.name)-\(label)", NowWidgetView(entry: NowEntry(date: date, content: content), family: f.family), size: f.size, lock: f.name.hasPrefix("lock"))
             }
         }
+    }
+
+    /// The narrowest Lock Screen card with a long month and a four-figure total: the first line stays on one line.
+    func testRenderNarrowLockCardWithALongFirstLine() throws {
+        var snap = WidgetSnapshot.sample
+        snap.month = Date(timeIntervalSince1970: 1_789_473_600) // September 15, 2026
+        snap.spend = 1234
+        let read = Date(timeIntervalSince1970: 1_798_000_000)
+        snap.fetched = read
+        try render("widget-lock-rectangular-narrow", NowWidgetView(entry: NowEntry(date: read.addingTimeInterval(120), content: .data(snap)), family: .accessoryRectangular),
+                   size: CGSize(width: 157, height: 72), lock: true)
     }
 
     private func render(_ name: String, _ widget: NowWidgetView, size: CGSize, lock: Bool) throws {

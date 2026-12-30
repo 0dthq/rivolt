@@ -87,7 +87,7 @@ for (const route of ["/live", "/"] as const) {
     await page.goto(route);
     await expect(page.getByTestId(route === "/" ? "now-slot" : "live-session-card")).toBeVisible();
     await now;
-    await expect(page.getByText(/^elapsed$/i).first()).toBeVisible(); // the figures are drawn; the cost row would be among them
+    await expect(route === "/" ? page.getByTestId("now-slot-figures") : page.getByText(/^elapsed$/i).first()).toBeVisible(); // the figures are drawn; the cost row would be among them
     await page.waitForLoadState("networkidle");
     await expect(page.getByText(/at your home rate/)).toHaveCount(0);
     expect(await costText(page, route)).toBeNull();

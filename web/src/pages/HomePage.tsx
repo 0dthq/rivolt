@@ -5,7 +5,7 @@ import { SocTrendChart } from "../components/SocTrendChart";
 import { PeriodPicker } from "../components/PeriodPicker";
 import { axisDayIndices, barDayCount, barsEndDay, earlyMonthFallback, filterByRange, periodLabel, periodRange, sleepWindow, toYmd, usePeriod, type Period } from "../lib/period";
 import { inDemo } from "../lib/demo";
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import FirstDayCard from "../components/FirstDayCard";
@@ -39,9 +39,13 @@ import { WindowPicker } from "../components/WindowPicker";
 import { VehiclePicker } from "../components/VehiclePicker";
 import { useSelectedVehicle } from "../lib/selectedVehicle";
 import NowCard, { NowCardSkeleton } from "../components/NowCard";
+import { useSettled } from "../lib/useSettled";
 
 // Shown once, to an account still missing a home or a home rate, on preview: keep it out of the initial bundle.
 const SetupSheet = lazy(() => import("../components/SetupSheet").then((m) => ({ default: m.SetupGate })));
+
+// How long a card that is ready waits for the sleep note under it, once the page has stopped waiting.
+const NOTE_WAIT_MS = 1_000;
 
 export default function HomePage() {
   const [win, setWin] = useState<WindowKey>("30d");
@@ -229,6 +233,45 @@ export default function HomePage() {
     return failed >= 3 ? { sleeps, failed } : null;
   }, [sleepActivity.data]);
   const isError = drives.isError || charges.isError;
+  // The card grows while its reads answer, and notes above the month arrive late: all of it is shown once, when they are in.
+  const settled = useSettled();
+  // Once the page has stopped waiting, a late card and the sleep note under it come in together: one move, not two. The card is what
+  // the page is opened for, so it waits no more than a second for the note. A note that misses the card is left out, so nothing moves,
+  // until the page is next opened or comes back to the front.
+  const cardState = useQuery({ queryKey: ["rivian", "state", activeVehicleID], queryFn: () => backend.vehicleState(activeVehicleID!), enabled: false });
+  const cardIn = !!activeVehicleID && !cardState.isPending;
+  const noteOut = sleepActivity.isPending;
+  // Coming back to Now in the same visit nothing is waited for, so none of this applies.
+  const [back] = useState(settled);
+  const [drawnInWait, setDrawnInWait] = useState(false);
+  const [noteGivenUp, setNoteGivenUp] = useState(false);
+  // Left out on the first load only: undefined until that is decided, then the read it was left out of, or null.
+  const [leftOut, setLeftOut] = useState<string | null | undefined>(undefined);
+  const noteKey = `${sleepSince}|${sleepUntil ?? ""}|${activeVehicleID ?? ""}`;
+  const noteLeftOut = leftOut === noteKey;
+  const holdCard = !back && settled && cardIn && noteOut && !drawnInWait && !noteGivenUp;
+  useEffect(() => {
+    if (cardIn && !settled) setDrawnInWait(true);
+  }, [cardIn, settled]);
+  useEffect(() => {
+    if (!cardIn || !holdCard) return;
+    const id = window.setTimeout(() => setNoteGivenUp(true), NOTE_WAIT_MS);
+    return () => window.clearTimeout(id);
+  }, [cardIn, holdCard]);
+  useEffect(() => {
+    if (leftOut === undefined) {
+      if (back || !cardIn || holdCard) return;
+      if (!noteOut) setLeftOut(null);
+      else if (settled) setLeftOut(noteKey);
+    } else if (leftOut && leftOut !== noteKey) setLeftOut(null);
+  }, [back, settled, cardIn, noteOut, holdCard, leftOut, noteKey]);
+  useEffect(() => {
+    const front = () => {
+      if (document.visibilityState === "visible") setLeftOut((v) => (v === undefined ? v : null));
+    };
+    document.addEventListener("visibilitychange", front);
+    return () => document.removeEventListener("visibilitychange", front);
+  }, []);
   // Connected with a vehicle but no history yet: the moment to offer
   // the ElectraFi backfill.
   const historyEmpty =
@@ -250,11 +293,12 @@ export default function HomePage() {
     );
   }
 
+  const threeThings = !historyEmpty && activeVehicleID && (inDemo() || !!rivianStatus.data?.authenticated) ? <ThreeThingsCard vehicleID={activeVehicleID} demo={inDemo()} /> : null;
+  // One card of asks at a time: the first-charge card shows the Three things card itself, once it is hidden or over.
   const firstCharge =
     !historyEmpty && activeVehicleID && drives.isSuccess && charges.isSuccess ? (
-      <FirstChargeCard vehicleID={activeVehicleID} charges={charges.data ?? []} drives={all} demo={inDemo()} />
+      <FirstChargeCard vehicleID={activeVehicleID} charges={charges.data ?? []} drives={all} demo={inDemo()} after={threeThings} />
     ) : null;
-  const threeThings = !historyEmpty && activeVehicleID && (inDemo() || !!rivianStatus.data?.authenticated) ? <ThreeThingsCard vehicleID={activeVehicleID} demo={inDemo()} /> : null;
   const sleepTroubleNote = sleepTrouble && (
             <div role="status">
             <Link
@@ -344,8 +388,11 @@ export default function HomePage() {
           model={vehicles.data?.find((v) => v.id === activeVehicleID)?.model}
           // /live needs a session: no dead link in the demo.
           showTelemetryLink={!inDemo()}
+          hold={holdCard}
         />
       )}
+      <div className="relative">
+      <div data-settle className="space-y-4">
       {/* A truck with no history yet: under the truck, so it is what a new person sees first. The setup sheet asks the same things (home,
           price, alerts), so these wait until it is done or skipped. */}
       {historyEmpty && !inDemo() && activeVehicleID && !setupWanted ? (
@@ -356,7 +403,7 @@ export default function HomePage() {
       ) : (
         historyEmpty && <ElectraFiImportHint />
       )}
-      {!isError && sleepTroubleNote}
+      {!isError && !noteLeftOut && (!settled || !activeVehicleID || cardIn) && sleepTroubleNote}
       {!inDemo() && !!rivianStatus.data?.authenticated && <MilestoneCard />}
       {!isError && (
         <MonthStrip
@@ -381,9 +428,12 @@ export default function HomePage() {
       ) : (
         <>
           {/* The setup nudges close the page, below the trend and above the footer. */}
-          <div className="space-y-3">{firstCharge}{threeThings}</div>
+          <div className="space-y-3">{firstCharge}</div>
         </>
       )}
+      </div>
+      {!settled && <div aria-hidden data-testid="now-month-pending" className="absolute inset-x-0 top-0 h-48 animate-pulse rounded-2xl border border-neutral-800 bg-neutral-900/60" />}
+      </div>
     </div>
   );
 }

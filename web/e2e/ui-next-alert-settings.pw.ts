@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Settings → Notifications: the plug-in reminder and milestones (per device, off by default), the
 // reminder's level and time (account-wide), the weekly recap, and the browser time zone on every save.
@@ -11,23 +12,23 @@ test.beforeAll(() => fs.mkdirSync(SHOTS, { recursive: true }));
 
 type Body = Record<string, unknown>;
 
-async function open(page: Page, opts: { off?: number; putStatus?: number; home?: boolean } = {}) {
-  await page.addInitScript(() => {
+async function open(page: Page, opts: { off?: number; putStatus?: number; home?: boolean; tireLow?: boolean; tireLowOff?: boolean; fresh?: boolean } = {}) {
+  await page.addInitScript((fresh) => {
     // A device that is already subscribed: the panel reads its switches back from the server.
     const sub = { endpoint: "https://push.test/device-1", toJSON: () => ({ endpoint: "https://push.test/device-1", keys: { p256dh: "a", auth: "b" } }), unsubscribe: async () => true };
-    const reg = { pushManager: { getSubscription: async () => sub, subscribe: async () => sub } };
+    const reg = { pushManager: { getSubscription: async () => (fresh ? null : sub), subscribe: async () => sub } };
     Object.defineProperty(navigator.serviceWorker, "ready", { get: () => Promise.resolve(reg) });
     Object.defineProperty(Notification, "permission", { get: () => "granted" });
-  });
+  }, opts.fresh ?? false);
   await stubApi(page);
   const subscribes: Body[] = [];
   const puts: Body[] = [];
   let eng = { timezone: "", timezone_stored: false, weekly_recap: false, plug_threshold_pct: 40, plug_remind_at: "20:00" };
   const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
-  await page.route("**/api/push/status", (r) => r.fulfill(json({ enabled: true, subscription_count: 1 })));
+  await page.route("**/api/push/status", (r) => r.fulfill(json({ enabled: true, subscription_count: 1, tire_low_live: !opts.tireLowOff })));
   await page.route("**/api/push/vapid-key", (r) => r.fulfill(json({ public_key: "BAAA" })));
   await page.route("**/api/push/device", (r) =>
-    r.fulfill(json({ preferences: { on_charging_done: true, on_plug_in_reminder: false, on_anomaly: true, on_software_update: true, on_milestones: false } })),
+    r.fulfill(json({ preferences: { on_charging_done: true, on_plug_in_reminder: false, on_anomaly: true, on_software_update: true, on_milestones: false, on_tire_low: opts.tireLow } })),
   );
   await page.route("**/api/push/subscribe", (r) => {
     const b = r.request().postDataJSON() as { preferences: Body };
@@ -54,13 +55,15 @@ async function open(page: Page, opts: { off?: number; putStatus?: number; home?:
     return r.fulfill(json(eng));
   });
   await page.goto("/settings?tab=notifications");
-  await expect(page.getByText("Subscribed on this device")).toBeVisible();
+  if (opts.fresh) await expect(page.getByRole("button", { name: "Enable on this device" })).toBeVisible();
+  else await expect(page.getByText("Subscribed on this device")).toBeVisible();
   return { subscribes, puts, offs, optins };
 }
 
 const plug = (page: Page) => page.getByRole("checkbox", { name: /Plug-in reminder/ });
 const milestones = (page: Page) => page.getByRole("checkbox", { name: /Milestones/ });
 const leftOpen = (page: Page) => page.getByRole("checkbox", { name: /Left open/ });
+const tireLow = (page: Page) => page.getByRole("checkbox", { name: /Low tire pressure/ });
 
 for (const v of [
   { n: "iphone", vp: { width: 390, height: 844 } },
@@ -81,11 +84,11 @@ for (const v of [
     await expect.poll(() => optins.at(-1)).toEqual({ endpoint: "https://push.test/device-1", on_plug_in_reminder: true });
     await expect.poll(() => puts.at(-1)).toEqual({ timezone: "America/Chicago" });
     // A re-save of the other switches sends all five and cannot turn the reminder on by itself.
-    await page.getByRole("checkbox", { name: "Software updates" }).uncheck();
-    await expect.poll(() => subscribes.at(-1)).toMatchObject({ on_software_update: false });
+    await page.getByRole("checkbox", { name: /What a charge cost/ }).uncheck();
+    await expect.poll(() => subscribes.at(-1)).toMatchObject({ on_charging_done: false });
     expect(Object.keys(subscribes.at(-1)!).sort()).toEqual(["on_anomaly", "on_charging_done", "on_milestones", "on_plug_in_reminder", "on_software_update"]);
     // No home place saved: say where the reminder fires.
-    await expect(page.locator("[data-plug-reminder]")).toContainText("Set your home place in Settings → Places first");
+    await expect(page.locator("[data-plug-reminder]")).toContainText("Set your home place in Settings → Vehicle first");
 
     // Level and time are account-wide and carry the zone too.
     const level = page.getByLabel("Remind me below");
@@ -114,7 +117,7 @@ for (const v of [
     await expect.poll(() => puts.at(-1)).toEqual({ weekly_recap: true, timezone: "America/Chicago" });
     await expect(page.getByText(/Skipped on weeks with no driving\. Turn off any time\./)).toBeVisible();
     await expect(page.getByText(/haven.t visited/)).toHaveCount(0);
-    await page.waitForTimeout(600);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `alerts-${v.n}-dark.png`), fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
@@ -180,6 +183,26 @@ test("Left open is off until the user turns it on, goes through its own opt-in c
   await ctx.close();
 });
 
+test("Low tire pressure is on as stored, goes through its own opt-in call both ways, and says where it stops", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark", timezoneId: "America/Chicago" });
+  const page = await ctx.newPage();
+  const { offs, optins, puts, subscribes } = await open(page, { off: 200, home: true, tireLow: true });
+  await expect(tireLow(page)).toBeChecked();
+  // The help says it repeats the truck, is no replacement for the truck's own warning, and can be missed.
+  await expect(page.getByText(/doesn't replace the truck's own warning, which you should always follow, and it can be missed if the truck is offline or asleep/)).toBeVisible();
+  await page.getByRole("button", { name: "Stop low-tire notifications" }).click();
+  await expect.poll(() => offs.at(-1)).toEqual({ kind: "tire_low" });
+  await expect(tireLow(page)).not.toBeChecked();
+  await tireLow(page).check();
+  await expect.poll(() => optins.at(-1)).toEqual({ endpoint: "https://push.test/device-1", on_tire_low: true });
+  // No time zone is saved for it (it is not scheduled), and the subscribe call never carries it.
+  expect(puts).toEqual([]);
+  for (const s of subscribes) expect(Object.keys(s)).not.toContain("on_tire_low");
+  await tireLow(page).uncheck();
+  await expect.poll(() => optins.at(-1)).toEqual({ endpoint: "https://push.test/device-1", on_tire_low: false });
+  await ctx.close();
+});
+
 // Someone who only uses the iPhone app: this browser is not subscribed, and the stops still show and reach every device.
 for (const w of [390, 1440] as const) {
   for (const theme of ["dark", "light"] as const) {
@@ -210,3 +233,18 @@ for (const w of [390, 1440] as const) {
     });
   }
 }
+
+test("Low tire pressure is not offered while the server does not send it", async ({ page }) => {
+  await open(page, { tireLowOff: true });
+  await expect(plug(page)).toBeVisible();
+  await expect(tireLow(page)).toHaveCount(0);
+});
+
+test("Enable on this device asks for neither software updates nor anomalies", async ({ page }) => {
+  const { subscribes } = await open(page, { fresh: true });
+  await expect(page.getByRole("checkbox", { name: /Left open/ })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /Software updates|anomaly/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Enable on this device" }).click();
+  await expect.poll(() => subscribes.length).toBe(1);
+  expect(subscribes[0]).toMatchObject({ on_charging_done: true, on_anomaly: false, on_software_update: false });
+});

@@ -902,6 +902,10 @@ func runServer() {
 	// The stores request handling uses, on the request pool (the same *sql.DB as pgPool when RIVOLT_REQUEST_DATABASE_URL is unset).
 	// The monitor, recorder and jobs keep the system-pool ones above. The pool-on integration tests build theirs the same way.
 	reqStores := api.NewRequestStores(requestDB, pgPool, sealer)
+	tireLowLive := os.Getenv("RIVOLT_TIRE_LOW_PUSH") == "1"
+	if reqStores.Push != nil {
+		reqStores.Push.TireLowLive = tireLowLive
+	}
 
 	// Operational flag store backs the Rivian upstream kill
 	// switch (ARCHITECTURE decision 6). Non-critical: when open
@@ -1727,7 +1731,7 @@ func runServer() {
 				if userStore == nil {
 					return nil
 				}
-				return func(_ context.Context, c charges.Charge) {
+				return func(hctx context.Context, c charges.Charge) {
 					// Skip rows the recorder considers no-ops (very
 					// short / zero-delta charges). The recorder's
 					// phantom guard already filters before the hook
@@ -1757,11 +1761,7 @@ func runServer() {
 							return
 						}
 					}
-					summary := fmt.Sprintf(
-						"Ended at %d%% · %.1f kWh added",
-						int(c.EndSoCPct), c.EnergyAddedKWh,
-					)
-					pushSvc.NotifyChargingDone(userStore, c.ID, summary)
+					sendChargeCost(hctx, pushSvc, userStore, confirmClaims, pgPool, settingsFactory, uid, c)
 				}
 			})
 			logger.Info("charge close hook: charging-done notifications enabled")
@@ -1834,11 +1834,6 @@ func runServer() {
 			// exist), stored in vehicles.metadata and served by /api/vehicles.
 			otaSyncer = otadetails.New(pgPool, accountRegistry,
 				func(ctx context.Context) ([]uuid.UUID, error) { return db.ListUsersWithRivianSession(ctx, pgPool) }, logger)
-			if pushSvc != nil && pushFactory != nil {
-				otaSyncer.SetNotifier(func(u otadetails.Update) {
-					pushSvc.NotifySoftwareUpdate(pushFactory.For(u.UserID), u.Vehicle, u.Version, u.Installed)
-				})
-			}
 			otaSyncer.SetFence(&liveFence) // before Run and before the first OnConnect; it reads the lease store once installed
 			role.start("ota_sync", func() { otaSyncer.Run(ctx) })
 			// What every monitor starts from: the vehicle info stored in Postgres (columns and vehicle_info), read without a Rivian call.
@@ -3568,8 +3563,8 @@ func runServer() {
 		role.start("left_open", func() { leftOpen.Run(ctx) })
 	}
 
-	// The tire-low alert (internal/tirelow): an opt-in push when the truck itself reports a tire low, in P, for 30
-	// minutes; the push stays off (RIVOLT_TIRE_LOW_PUSH, a dry run counting would-be pushes) until DA clears it. The same shape as the left-open job above: a timer reads the monitor's latest state, nothing here calls
+	// The tire-low alert (internal/tirelow): a push when the truck itself reports a tire low, in P, for 30
+	// minutes; the push stays off (RIVOLT_TIRE_LOW_PUSH, a dry run counting would-be pushes) until DA clears it. Before the flag is ever set, the migration that turns the switch on by default (owner: on unless turned off; not written yet) must be on prod: the switches the clients show say so. The same shape as the left-open job above: a timer reads the monitor's latest state, nothing here calls
 	// Rivian, and it never runs in admin-only or demo-only mode or for the demo account.
 	if pgPool != nil && pushSvc != nil && monitorRegistry != nil && !adminOnlyMode && !demo.OnlyEnabled() {
 		tireLow := &tirelow.Job{
@@ -3585,7 +3580,7 @@ func runServer() {
 				return err
 			},
 			// Off until DA clears it after the 14-day dry run: until then the job counts what it would send and sends nothing.
-			Live:      os.Getenv("RIVOLT_TIRE_LOW_PUSH") == "1",
+			Live:      tireLowLive,
 			WouldSend: func(class string) { appMetrics.TireLowWouldSendTotal.WithLabelValues(class).Inc() },
 			Logger:    logger,
 		}

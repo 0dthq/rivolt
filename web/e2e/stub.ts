@@ -2,9 +2,11 @@
 // real coordinates, addresses or owner figures: the "home" is a point
 // in an empty field and every name is generic.
 
+import { slowPage } from "./slow";
 import type { Page, Route } from "@playwright/test";
 import { ledgerMonthFixture, ledgerSummaryFixture, currentMonth } from "../src/lib/ledger";
 import { e2eNow, pinClock } from "./clock";
+import { watchRequests } from "./settle";
 import { filterUsers, type UserFilter } from "../src/lib/adminUsers";
 import type { AdminUserRow } from "../src/lib/api";
 import { parkedSeriesFixture, type ParkedCase } from "./parkedSeriesFixture";
@@ -234,12 +236,22 @@ export type StubOptions = {
   failedSleeps6h?: number;
   // Where the parked truck is for the Now card's place line: at home (default), away from it, or with no home saved.
   parkedPlace?: "home" | "away" | "unknown";
+  // The sky word beside the outside temperature.
+  sky?: "clear" | "thunder" | "partly_cloudy";
+  // The spec says when each answer comes: the slowed run adds nothing to them.
+  ownTiming?: boolean;
+  // How far the truck is from home when it is away, in place of the stub's few miles.
+  farKm?: number;
 };
 
 export async function stubApi(page: Page, opts: StubOptions = {}) {
+  watchRequests(page); // for quiet(page), e2e/settle.ts
   // A live run (E2E_LIVE_URL, the rc smoke against preview) uses the real backend: stub nothing.
   if (process.env.E2E_LIVE_URL) return;
-  const { failedSleeps6h = 0, scenario = "parked", signedIn = true, landing = false, admin = true, noTiles = false, tilesUrl = "", signupDisabled = false, rivian = "ok", nowEndpoint = false, demo = false, demoOnly = false, drain = "absent", historyImport = false, tripShare = false, designPreview = [], liveSamples = false, liveDestination, chargeCase, driveCase, parkedCase, parkedDelayMs = 0, parkedPlace = "home", noFix = false, accessRefused = false } = opts;
+  await slowPage(page, { answers: !opts.ownTiming }); // before the first route, so every stubbed answer is slowed
+  const { failedSleeps6h = 0, scenario = "parked", signedIn = true, landing = false, admin = true, noTiles = false, tilesUrl = "", signupDisabled = false, rivian = "ok", nowEndpoint = false, demo = false, demoOnly = false, drain = "absent", historyImport = false, tripShare = false, designPreview = [], liveSamples = false, liveDestination, chargeCase, driveCase, parkedCase, parkedDelayMs = 0, parkedPlace = "home", sky = "clear", farKm, noFix = false, accessRefused = false } = opts;
+  // Away is a few miles north of home, or farKm of it.
+  const awayLat = farKm ? HOME.latitude + farKm / 111.195 : 40.05;
   // The parked-series answer; the state and the /now snapshot take their battery and parked time from it, so the card never contradicts itself.
   const parkedFix = parkedCase && parkedCase !== "gone" ? parkedSeriesFixture(parkedCase) : null;
   const month = currentMonth(new Date(e2eNow()));
@@ -248,6 +260,9 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
   // STUB_NOW pins the page's clock to the fixtures' now (no-op otherwise).
   await pinClock(page);
 
+  // A failed script or style makes the app reload itself (public/asset-guard.js), which reads in a failed test as a lost press. Name it.
+  page.on("requestfailed", (r) => { if (r.url().includes("/assets/")) console.log(`asset failed: ${new URL(r.url()).pathname} ${r.failure()?.errorText}`); });
+  page.on("response", (r) => { if (r.url().includes("/assets/") && r.status() >= 400) console.log(`asset failed: ${new URL(r.url()).pathname} ${r.status()}`); });
   // No service worker in the harness: once it controls the page, requests the
   // page makes go through it and WebKit does not hand them to page.route, so
   // the stubbed API never answered ("checking…" forever). The app treats the
@@ -336,10 +351,10 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
       if (!nowEndpoint) return json(route, { error: "not stubbed" }, 404);
       const st = scenario === "charging" ? "charging" : scenario === "driving" ? "driving" : scenario === "asleep" ? "asleep" : "parked";
       return json(route, {
-        version: 1, at: iso(8_000), location_fix_at: iso(3 * 3_600_000), connection: accessRefused ? "live" : "replay", ...(accessRefused ? { access: "refused" } : {}), state: st,
+        version: 1, at: iso(scenario === "offline" ? 3 * 3_600_000 : 8_000), location_fix_at: iso(3 * 3_600_000), connection: accessRefused ? "live" : "replay", ...(accessRefused ? { access: "refused" } : {}), state: st,
         state_since: parkedFix ? (scenario === "parked" && parkedFix.wakes.length ? parkedFix.wakes[parkedFix.wakes.length - 1].t : parkedFix.parked_since) : iso(2 * 3_600_000), soc_at_state_start: 68, tire_pressure_min_bar: 2.8, failed_sleeps_6h: failedSleeps6h,
         charge: scenario === "charging" ? { started_at: iso(chargeCase ? chargeCase.elapsedMin * 60_000 : 3_600_000), soc_start: chargeCase ? Math.round(chargeCase.soc(0)) : 40, peak_kw: 11, ...(chargeCase ? { cost: Math.round((chargeCase.soc(chargeCase.elapsedMin) - chargeCase.soc(0)) * 1.35 * (chargeCase.kw(0) >= 50 ? 0.48 : 0.15) * 100) / 100, currency: "USD", cost_is_estimate: true, cost_source: "home_rate" } : {}) } : null,
-        ...((chargeCase && scenario === "charging") || (driveCase && scenario === "driving") || parkedFix ? { ambient: { temp_c: 12, condition: "clear", wind_kph: 16 } } : {}),
+        ...((chargeCase && scenario === "charging") || (driveCase && scenario === "driving") || parkedFix ? { ambient: { temp_c: 12, condition: sky, wind_kph: 16 } } : {}),
       });
     }
     // This week's short sleeps against the truck's own last 30 days: 9 against a usual 5.
@@ -376,7 +391,7 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
     if (p === `/api/trips/start/${VEHICLE_ID}`) {
       const st = vehicleState(scenario);
       if (noFix) return json(route, { position: null });
-      const away = parkedPlace === "away" ? { lat: 40.05, lon: -100.0 } : { lat: st.latitude, lon: st.longitude };
+      const away = parkedPlace === "away" ? { lat: awayLat, lon: -100.0 } : { lat: st.latitude, lon: st.longitude };
       return json(route, { position: { ...away, soc: st.battery_level_pct, at: st.at } });
     }
     if (p === `/api/state/${VEHICLE_ID}`) {
@@ -387,7 +402,7 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
       const openSleep = scenario === "asleep" ? parkedFix?.sleeps.find((x) => x.open) : null;
       if (openSleep) st.at = openSleep.from;
       if (noFix) Object.assign(st, { latitude: 0, longitude: 0 });
-      if (parkedPlace === "away") Object.assign(st, { latitude: 40.05, longitude: -100.0 });
+      if (parkedPlace === "away") Object.assign(st, { latitude: awayLat, longitude: -100.0 });
       if (driveCase && scenario === "driving") {
         const m = driveCase.elapsedMin;
         Object.assign(st, { speed_kph: driveCase.mph(m) * 1.609344, battery_level_pct: driveCase.soc(m) });
@@ -517,7 +532,7 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
     }
     const dp = p.match(/^\/api\/demo\/trips\/([a-z0-9-]+)\/plan$/);
     if (dp) {
-      return demo && DEMO_PRESETS.some((x) => x.id === dp[1]) ? json(route, DEMO_PLAN) : json(route, { error: "not found" }, 404);
+      return demo && DEMO_PRESETS.some((x) => x.id === dp[1]) ? json(route, withLine(DEMO_PLAN)) : json(route, { error: "not found" }, 404);
     }
     if (p === "/api/trips/saved") {
       const inputs = {
@@ -616,9 +631,22 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
     // (the chips and their "no chargers here" note show); the demo never calls it.
     if (p === "/api/maps/chargers-along") return json(route, { chargers: [], count: 0 });
     if (p === "/api/maps/corridor-layers") return json(route, { pois: [], count: 0, total: 0, asof: "", route_km: 0 });
+    // The route service: a line through the places asked for.
+    if (p === "/api/maps/valhalla/route") {
+      const { locations } = route.request().postDataJSON() as { locations: { lat: number; lon: number }[] };
+      return json(route, { trip: { legs: [{ shape: roadLine(locations.map((l): [number, number] => [l.lat, l.lon])) }] } });
+    }
     // Anything else answers 404 like an absent feature.
     return json(route, { error: "not stubbed" }, 404);
   });
+}
+
+// roadLine is a polyline6 through the points, as the server sends a plan's road line.
+export const roadLine = (pts: [number, number][]) => encodeThumb(pts.map(([a, b]): [number, number] => [a * 10, b * 10]));
+
+// withLine is a plan with the road line the server draws through each route's stops.
+export function withLine<P extends { Routes: { Waypoints: { Latitude: number; Longitude: number }[] }[] }>(plan: P): P {
+  return { ...plan, Routes: plan.Routes.map((r) => ({ ...r, Geometry: roadLine(r.Waypoints.map((w): [number, number] => [w.Latitude, w.Longitude])), GeometryPrecision: 6 })) };
 }
 
 // encodeThumb is a precision-5 polyline of (lat, lon) points, for the stub's thumbnails.

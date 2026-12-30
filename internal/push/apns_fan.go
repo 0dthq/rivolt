@@ -23,7 +23,7 @@ func (s *Service) APNsEnabled() bool { return s != nil && s.apns != nil }
 // apnsSelector says whether a device's switches want a payload of the given kind.
 func apnsSelector(kind string, p Preferences) bool {
 	switch kind {
-	case "charging_done":
+	case "charging_done", "network_confirm": // the confirm prompt replaces "charging complete" for that charge
 		return p.OnChargingDone
 	case "plug_in_reminder":
 		return p.OnPlugInReminder
@@ -38,7 +38,9 @@ func apnsSelector(kind string, p Preferences) bool {
 	case "tire_low":
 		return p.OnTireLow
 	}
-	return false // test pings and anything new stay on the web until opted in here
+	// "test" and "trip_recap" have no device switch: their senders pass everyDevice (the person's own test; the account's Trip recap switch,
+	// checked before the send). A new kind needs a line here or there, and TestEverySentKindReachesTheApp says so.
+	return false
 }
 
 // OptedIn reports whether any of the user's devices, a browser or a signed-in iPhone, has the kind on now. Kinds as in apnsSelector. A nil store

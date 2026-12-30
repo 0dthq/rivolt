@@ -12,6 +12,8 @@ import { ApiError, backend, isSavedMultiday, vehicleNeedsTeslaAdapter, type Char
 import { useAIEnabled } from "../lib/config";
 import { track } from "../lib/track";
 import { inDemo } from "../lib/demo";
+import { preloadTripMap } from "./loadTripMap";
+import { usePlannerPrefs } from "../lib/plannerPrefs";
 import { useProPrompt } from "../lib/proPrompts";
 import { chosenOwned, readStoredID } from "../lib/selectedVehicle";
 import { plannedEnds, plannedTripOf, rememberPlanned, routesOfDays, type PlannedTrip } from "./sendTrip";
@@ -51,6 +53,9 @@ const NO_TRIP: OpenTrip = { seq: 0, id: null, opened: null, plan: null, hadPlan:
 
 // usePlanner: the planner's state, queries, mutations and handlers, so TripPlanPage is layout.
 export function usePlanner() {
+  // Asked for on opening the planner, though only the map reads them: a map that frames the route before they are in frames it again, as they add a
+  // line to its Chargers panel.
+  usePlannerPrefs();
   // From, to, departure and starting SoC: one hook shared by the classic form
   // and the map-first route bar.
   const routeBar = useRouteBarState();
@@ -474,6 +479,7 @@ export function usePlanner() {
   const planMutation = useMutation({
     // Only the multi-day try before this one, and its error, are over: what is on screen stays until the answer is here.
     onMutate: () => {
+      preloadTripMap();
       multidayMutation.reset();
       forgetNotPlanned();
       return { asked: ++askedRef.current, target: targetSoc };
@@ -584,6 +590,7 @@ export function usePlanner() {
   };
   const multidayMutation = useMutation({
     onMutate: () => {
+      preloadTripMap();
       forgetNotPlanned();
       return { asked: ++askedRef.current, target: targetSoc };
     },
@@ -652,7 +659,7 @@ export function usePlanner() {
   const planForm = (): Promise<TripPlan | TripPlanMultidayResponse> => {
     if (needsStopNow) {
       setAskedForStop(true);
-      return Promise.reject(new Error("Add a stop to plan a round trip."));
+      return Promise.reject(new Error("From and To are the same place. Add a stop to plan a round trip."));
     }
     if (hasOvernightStops) {
       planMutation.reset();
@@ -690,7 +697,7 @@ export function usePlanner() {
       }
       if (needsStopNow) {
         setAskedForStop(true);
-        throw new Error("Add a stop to plan a round trip.");
+        throw new Error("From and To are the same place. Add a stop to plan a round trip.");
       }
       const trip = tripRef.current;
       let plan = loadedSnapshot?.plan ?? livePlan ?? undefined;
@@ -1035,6 +1042,7 @@ export function usePlanner() {
     ownedQuery,
     vehicle,
     stateQuery,
+    socLoading: ownedQuery.isLoading || stateQuery.isLoading,
     profileQuery,
     startQuery,
     currentPosition,

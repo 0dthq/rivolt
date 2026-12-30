@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -198,7 +199,7 @@ func TestMultidayOneArrivalFigurePerDay(t *testing.T) {
 		}
 	}
 
-	// Through the endpoint, wet: two days, the first with a night.
+	// Through the endpoint, wet: two days, the first with a night. It leaves at a set time on the test clock, so the parked hours, and the charge day 2 starts with, do not move with the clock.
 	om := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"hourly":{"time":["2026-01-01T00:00"],"temperature_2m":[-30],"apparent_temperature":[-30],"precipitation":[3]}}`))
 	}))
@@ -209,7 +210,8 @@ func TestMultidayOneArrivalFigurePerDay(t *testing.T) {
 	}
 	wc := &weather.Client{HTTP: om.Client(), BaseURL: om.URL, ForecastURL: om.URL}
 	rec := httptest.NewRecorder()
-	body := `{` + mdVehicle + `"origin":{"latitude":40,"longitude":-100},"days":[{"end":{"latitude":42,"longitude":-100},"overnight":{"l2_kw":7,"until":"08:00"}},{"end":{"latitude":44,"longitude":-100}}]}`
+	noon := testNow.UTC().Truncate(24 * time.Hour).Add(42 * time.Hour).Format(time.RFC3339)
+	body := `{` + mdVehicle + `"origin":{"latitude":40,"longitude":-100},"days":[{"depart_at":"` + noon + `","end":{"latitude":42,"longitude":-100},"overnight":{"l2_kw":7,"until":"08:00"}},{"end":{"latitude":44,"longitude":-100}}]}`
 	handleTripPlanMultiday(plannerClient{Client: rivian.NewStub(), TripPlanner: oneDayPlanner{}}, nil, nil, uuid.New(), mgr, nil, wc, weather.NewMemCache(0, 0))(rec,
 		httptest.NewRequest(http.MethodPost, "/api/trips/plan-multiday", bytes.NewBufferString(body)))
 	var out struct {

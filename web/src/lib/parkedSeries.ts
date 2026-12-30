@@ -42,7 +42,9 @@ export function parkedText(s: ParkedSeries, unit: "mi" | "km"): ParkedText {
     if (f.wake_ups > 0) {
       // A cost that rounds to 0.0% says nothing: the count stands alone.
       const cost = f.wake_cost_pct != null && f.wake_cost_pct >= 0.05 ? `${f.wake_cost_pct.toFixed(1)}% each` : "";
-      figures.push({ id: "wakes", value: `${f.wake_ups} ${f.wake_ups === 1 ? "wake-up" : "wake-ups"}`, note: cost, tileNote: cost, label: "wake-ups", rowLabel: "Wake-ups", rowValue: String(f.wake_ups) });
+      // With a cost under it the count names itself; without one the name goes under the count, so it is not said twice.
+      const word = f.wake_ups === 1 ? "wake-up" : "wake-ups";
+      figures.push({ id: "wakes", value: cost ? `${f.wake_ups} ${word}` : String(f.wake_ups), note: cost, tileNote: cost, label: word, rowLabel: "Wake-ups", rowValue: String(f.wake_ups) });
     }
     if (f.idle_pct_per_day != null) {
       const mi = f.idle_mi_per_day;
@@ -83,4 +85,19 @@ export function openSleepSince(s: ParkedSeries): number | null | undefined {
   if (!sl || !sl.open) return undefined;
   const from = Date.parse(sl.from);
   return from <= Date.parse(s.from) ? null : from;
+}
+
+// The header's figure: the loss since the parked marker, up to the card's own battery (the ring). A drive or a charge earlier in the
+// window is another stretch and never counts.
+export function parkedSummary(series: ParkedSeries, nowPct: number | null): { value: string; since: string; afterCharge: boolean } {
+  const to = Date.parse(series.to);
+  const stored = series.points;
+  const pts = nowPct != null && nowPct > 0 ? [...stored.filter((p) => to - Date.parse(p.t) > 60_000), { t: series.to, soc: nowPct, seg: stored[stored.length - 1].seg }] : stored;
+  const last = pts[pts.length - 1];
+  const parked = series.parked_since ? Date.parse(series.parked_since) : null;
+  const sinceIn = parked != null && parked > Date.parse(series.from) ? parked : null;
+  const start = sinceIn != null ? pts.filter((p) => p.seg === last.seg)[0] : pts[0];
+  // Charged right before the span began: the truck may have stood here longer than that, so the card names the time, not "parked".
+  const before = sinceIn != null ? pts.filter((p) => Date.parse(p.t) < Date.parse(start.t)).pop() : undefined;
+  return { ...parkedChange(start.soc, last.soc, sinceIn), afterCharge: !!before && start.soc - before.soc >= 1 };
 }

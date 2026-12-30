@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_PLAN, DEMO_PRESETS, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // plan_v2, items 2 and 3. Phone: no tall empty map box before there is a route. Totals: the total time once (strip, sheet peek and the map's
 // card say the same thing in the same form), with driving and charging beneath it in the strip.
@@ -33,7 +34,7 @@ for (const theme of ["dark", "light"] as const) {
       const empty = page.locator("[data-plan-area='map'][data-empty='true']");
       if (key) await expect(empty).toBeHidden();
       else await expect(empty).toBeVisible();
-      await page.waitForTimeout(600);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `item2-393-${theme}-${key ? "on" : "off"}.png`) });
       await ctx.close();
     });
@@ -59,7 +60,7 @@ test("key on: the total is said on the map card only (not again in the peek), wi
   await expect(split).toContainText("driving");
   await expect(split).toContainText("charging");
   await expect(page.locator("[data-plan-hero]")).not.toContainText(/stop\s*25\s*min/);
-  await page.waitForTimeout(500);
+  await quiet(page);
   await page.screenshot({ path: path.join(SHOTS, "item3-393-totals.png") });
 });
 

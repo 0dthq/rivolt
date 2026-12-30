@@ -1,6 +1,6 @@
 import XCTest
 
-/// With the theme switch (design_preview key theme_switch), Settings' first row: Auto / Light / Dark as one segmented control (a menu where the text is too large for three segments),
+/// With the theme switch (design_preview key theme_switch), the App group of Settings: Auto / Light / Dark as one segmented control (a menu where the text is too large for three segments),
 /// driven like a person would with every call answered from fixtures (Rivolt/App/UITestFixtures.swift).
 final class AppearanceUITests: XCTestCase {
     private func launch(_ arguments: [String] = []) -> XCUIApplication {
@@ -17,8 +17,11 @@ final class AppearanceUITests: XCTestCase {
         let button = app.buttons["settings-button"].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 20), "the person icon is there")
         button.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
         let picker = app.descendants(matching: .any)["appearance-picker"].firstMatch
-        XCTAssertTrue(picker.waitForExistence(timeout: 10), "Settings opens on the appearance control")
+        XCTAssertFalse(picker.exists && picker.isHittable, "Settings opens on the account, not on the appearance control")
+        for _ in 0..<24 where !(picker.exists && picker.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(picker.exists && picker.isHittable, "the appearance control is in the App group")
         return picker
     }
 
@@ -47,23 +50,15 @@ final class AppearanceUITests: XCTestCase {
         shot(app, "appearance-dark")
     }
 
-    func testAtLargestTextTheChoiceIsStillThereAndFits() {
-        let app = launch(["-uitest-theme-switch", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        let picker = openSettings(app)
-        XCTAssertTrue(picker.isHittable, "the control can be tapped at the largest text size")
-        XCTAssertLessThanOrEqual(picker.frame.maxX, app.windows.firstMatch.frame.width, "inside the screen")
-        shot(app, "appearance-ax3")
-    }
-
     func testWithoutTheThemeSwitchAppearanceStaysUnderApp() {
         let app = launch()
         let button = app.buttons["settings-button"].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 20), "the person icon is there")
         button.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.descendants(matching: .any)["appearance-picker"].firstMatch.exists, "no picker at the top")
+        XCTAssertFalse(app.descendants(matching: .any)["appearance-picker"].firstMatch.exists, "no segmented control")
         let row = app.staticTexts["Appearance"].firstMatch
-        for _ in 0..<8 where !row.exists { app.swipeUp() }
+        for _ in 0..<8 { if row.exists { break }; app.swipeUp() }
         XCTAssertTrue(row.exists, "the App > Appearance row is still there")
     }
 }

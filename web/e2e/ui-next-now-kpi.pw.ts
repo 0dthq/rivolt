@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Now: KPI values stay on one line ("2.30 mi/kWh" wrapped at 1280/1440 when the
 // 24px type scale landed). The unit is a 12px suffix. Checked on the month strip.
@@ -17,7 +18,7 @@ for (const w of [390, 1280, 1440] as const) {
       await stubApi(page, { scenario: "parked", drain: "ok" });
       await page.goto("/");
       await expect(page.getByTestId("now-month")).toBeVisible();
-      await page.waitForTimeout(600);
+      await quiet(page);
       const res = await page.evaluate(() => {
         const out: { t: string; lines: number }[] = [];
         document.querySelectorAll("[data-testid='now-month'] .text-xl").forEach((el) => {

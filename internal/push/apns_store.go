@@ -163,7 +163,7 @@ func (s *Store) SetAPNsLeftOpen(ctx context.Context, token string, on bool) (boo
 	return n == 1, err
 }
 
-// SetAPNsTireLow sets the tire-low switch (off until the user's own control turns it on) on one of the user's
+// SetAPNsTireLow sets the tire-low switch on one of the user's
 // devices. Reports whether the token is the user's.
 func (s *Store) SetAPNsTireLow(ctx context.Context, token string, on bool) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `
@@ -277,6 +277,7 @@ type Notification struct {
 var notificationKinds = map[string]bool{
 	"charging_done": true, "plug_in_reminder": true, "anomaly": true, "software_update": true, "milestone": true,
 	"left_open": true, "tire_low": true,
+	"network_confirm": true, "trip_recap": true,
 	"test": true, // the user's own "send a test" (SendAPNsTest)
 }
 
@@ -295,6 +296,15 @@ func SafeNotificationURL(u string) string {
 	return u
 }
 
+// appTarget is the tap target stored for the app. The fast charge confirm goes to Money, which lists the charges to confirm: installed apps
+// open Home for a recorded charge's id (their route takes hex and dashes, the id is "live_<vehicle>_c_<unix>"), and for the web's fragment.
+func appTarget(kind, url string) string {
+	if kind == "network_confirm" {
+		return "/money"
+	}
+	return SafeNotificationURL(url)
+}
+
 // CreateNotification stores a notification's text for NotificationTTL and returns
 // its random id. Only the known kinds are stored.
 func (s *Store) CreateNotification(ctx context.Context, kind, title, body, url string) (uuid.UUID, error) {
@@ -304,7 +314,7 @@ func (s *Store) CreateNotification(ctx context.Context, kind, title, body, url s
 	id := uuid.New()
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO push_notifications (id, user_id, kind, title, body, url) VALUES ($1, $2, $3, $4, $5, $6)`,
-		id, s.userID, kind, truncate(title, 200), truncate(body, 500), SafeNotificationURL(url))
+		id, s.userID, kind, truncate(title, 200), truncate(body, 500), appTarget(kind, url))
 	return id, err
 }
 

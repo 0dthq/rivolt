@@ -252,9 +252,8 @@ overnight, opt in once per device:
    permission prompt.
 3. Click **Send test** to verify the channel end-to-end.
 4. Toggle the events you care about:
-   - **Charging session completes** — fires when a session ends.
+   - **What a charge cost** — fires when a session ends, if its cost is known.
    - **Plug-in reminder** *(planned)*.
-   - **Anomaly detected** *(planned)*.
 
 iOS Safari requires the site to be **added to the home screen**
 before push works (Share → Add to Home Screen).
@@ -280,7 +279,7 @@ before push works (Share → Add to Home Screen).
   Its Table and Map views show drives and charges as tables and on
   maps. Charging sessions get the same detail — per-session curve, peak
   kW, thermal split, cost.
-- **Settings → Display** controls units (mi/km, °C/°F) and your
+- **Settings → Vehicle → Units** controls units (mi/km, °C/°F) and your
   timezone.
 
 If something breaks, your data is yours. **Settings → Data → Export my

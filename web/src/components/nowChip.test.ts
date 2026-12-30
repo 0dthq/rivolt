@@ -6,11 +6,11 @@ const view = (o: Partial<NowView>) => ({ kind: "parked", stale: false, stateSinc
 
 describe("nowChip", () => {
   it("never reads Live: a parked truck with no state time says Parked", () => {
-    expect(nowChip(view({}), null, 0, "Live")).toBe("Parked");
-    expect(nowChip(view({ kind: "plugged" }), null, 0, "Live")).toBe("Plugged in");
-    expect(nowChip(view({ kind: "asleep" }), null, 0, "Live")).toBe("Asleep");
+    expect(nowChip(view({}), null, "Live")).toBe("Parked");
+    expect(nowChip(view({ kind: "plugged" }), null, "Live")).toBe("Plugged in");
+    expect(nowChip(view({ kind: "asleep" }), null, "Live")).toBe("Asleep");
   });
   it("keeps a stale or offline pill's own words", () => {
-    expect(nowChip(view({ kind: "offline" }), null, 0, "Last seen 3h ago")).toBe("Last seen 3h ago");
+    expect(nowChip(view({ kind: "offline" }), null, "Last seen 3h ago")).toBe("Last seen 3h ago");
   });
 });

@@ -352,7 +352,7 @@ func (a ownTripsAPI) activities(uid uuid.UUID, w http.ResponseWriter, r *http.Re
 	}
 	to := last.AddDate(0, 0, 1)
 	if to.After(from.AddDate(0, 0, maxOwnTripDays)) {
-		http.Error(w, "a road trip covers at most 366 days", http.StatusBadRequest)
+		http.Error(w, "a trip covers at most 366 days", http.StatusBadRequest)
 		return
 	}
 	ctx := r.Context()
@@ -432,7 +432,7 @@ func (a ownTripsAPI) save(uid, id uuid.UUID, create bool, w http.ResponseWriter,
 		http.Error(w, "pick at least one drive", http.StatusBadRequest)
 		return
 	case len(ids) > maxOwnTripItems:
-		http.Error(w, fmt.Sprintf("a road trip holds at most %d drives and charges", maxOwnTripItems), http.StatusBadRequest)
+		http.Error(w, fmt.Sprintf("a trip holds at most %d drives and charges", maxOwnTripItems), http.StatusBadRequest)
 		return
 	case slices.ContainsFunc(ids, func(s string) bool { return !validDriveID(s) }):
 		http.Error(w, "invalid drive or charge", http.StatusBadRequest)
@@ -471,7 +471,7 @@ func (a ownTripsAPI) save(uid, id uuid.UUID, create bool, w http.ResponseWriter,
 		writeOutsideFreeWindow(w, r)
 		return
 	case to.Sub(from) > maxOwnTripSpan:
-		http.Error(w, "a road trip covers at most 366 days", http.StatusBadRequest)
+		http.Error(w, "a trip covers at most 366 days", http.StatusBadRequest)
 		return
 	}
 	cs, ds, err := a.ledger.load(ctx, uid, p.vehicleID, from.Add(-ledger.OwnTripPad), to.Add(ledger.OwnTripPad))
@@ -521,7 +521,7 @@ func (a ownTripsAPI) save(uid, id uuid.UUID, create bool, w http.ResponseWriter,
 		}
 		writeJSON(w, http.StatusConflict, out)
 	case errors.Is(err, errOwnPick):
-		http.Error(w, "a road trip has the drives and charges of one vehicle", http.StatusBadRequest)
+		http.Error(w, "a trip has the drives and charges of one vehicle", http.StatusBadRequest)
 	case err != nil:
 		a.fail(w, r, err)
 	case create:

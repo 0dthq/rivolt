@@ -42,6 +42,7 @@ final class NowChargeSeriesModel {
         }
         do {
             let rows = try await source.chargeSamples(since: startedAt.addingTimeInterval(-60), until: now.addingTimeInterval(60), vehicleID: vehicleID, limit: 2000)
+            if Task.isCancelled { return }
             apply(rows, startedAt: startedAt, now: now)
         } catch {
             if Task.isCancelled { return }

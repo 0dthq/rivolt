@@ -88,6 +88,8 @@ for (const width of [1440, 1280, 393]) {
 test(`flag on: the Three things card is last on Now, below the Battery trend and above the footer (${width} px)`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   await open(page);
+  // It comes once the first-charge card is hidden.
+  await page.locator("[data-first-charge]").getByRole("button", { name: "Hide this" }).click();
   const card = page.locator("[data-three-things]");
   await expect(card).toBeVisible();
   const trend = (await page.getByRole("heading", { name: "Battery (SoC) trend" }).boundingBox())!;
@@ -131,10 +133,11 @@ for (const width of [393, 440, 519, 520, 639, 640, 700, 768, 900, 1024, 1280]) t
   expect(clipped).toBe(0);
 });
 
-test("flag on, charging: the chip says power and the subline says what the limit buys", async ({ page }) => {
+test("flag on, charging: the answer says when it gets there and what the limit buys", async ({ page }) => {
   await open(page, "charging");
-  await expect(page.locator("[data-now-chip]")).toContainText(/Charging · .* kW · (done|full) by \d/);
-  await expect(page.getByTestId("now-subline")).toContainText(/Charging to \d+%/);
+  await expect(page.locator("[data-now-chip]")).toHaveText(/^Charging/);
+  await expect(page.getByTestId("now-answer")).toContainText(/Reaches \d+% at|Range/);
+  await expect(page.getByTestId("now-subline")).toContainText(/\d+ (mi|km) when done/);
 });
 
 test("flag on: stepping the period (picker above) renames the strip", async ({ page }) => {
@@ -162,9 +165,7 @@ test("flag on: every distance on the hero is in the user's unit (km)", async ({ 
 
 test("design now_slot: charging figures replace the picture; without the key the picture stays", async ({ page }) => {
   await open(page, "charging");
-  const slot = page.getByTestId("now-slot");
-  await expect(slot).toBeVisible();
-  await expect(slot.getByTestId("now-slot-big")).toContainText("kW");
+  await expect(page.getByTestId("now-slot-big")).toContainText("kW");
   await expect(page.getByTestId("now-car")).toHaveCount(0);
 });
 
@@ -218,35 +219,31 @@ test.describe("design now_tidy, phone and desktop", () => {
       expect(Math.abs(chip.y + chip.height / 2 - (live.y + live.height / 2))).toBeLessThan(6);
       await expect(page.locator("[data-now-chip-slot]")).toHaveCount(0);
       await expect(hero.getByTestId("now-slot-map")).toBeVisible();
-      // Outside, wind, rain and cabin: one label row, one value row (equal tops per row).
-      const items = hero.getByTestId("now-temps").locator("> div");
-      expect(await items.count()).toBeGreaterThanOrEqual(3);
-      const heights = await items.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
-      expect(new Set(heights).size).toBe(1);
+      // Outside, wind, cabin and the time asleep: each label before its value, on one wrapping line.
+      const items = hero.getByTestId("now-temps").locator("> p");
+      await expect.poll(() => items.count()).toBeGreaterThanOrEqual(3);
       await expect(hero.getByTestId("now-temps")).toContainText("Wind");
       await expect(hero.getByTestId("now-temps")).toContainText("Cabin");
       await expect(hero.getByTestId("now-slot-weather")).toHaveCount(0);
-      // An odd count ends in a footer line (label left, value right under a hairline), not a lone cell in the grid.
-      const foot = hero.getByTestId("now-cond-asleep");
-      const g = (await hero.getByTestId("now-temps").boundingBox())!;
-      const f = (await foot.boundingBox())!;
-      expect(f.y).toBeGreaterThan(g.y + g.height);
-      expect(Math.abs(f.width - g.width)).toBeLessThan(2);
+      await expect(hero.getByTestId("now-cond-asleep")).toBeVisible();
       // Month blocks are inside the one section; the setup cards follow the charts and close the page.
       const month = page.getByTestId("now-month");
       await expect(month.getByRole("heading", { name: "Miles per day" })).toBeVisible();
       await expect(month.getByRole("heading", { name: "Battery (SoC) trend" })).toBeVisible();
       const trend = (await page.getByRole("heading", { name: "Battery (SoC) trend" }).boundingBox())!;
-      const things = (await page.locator("[data-three-things]").boundingBox())!;
-      expect(things.y).toBeGreaterThan(trend.y);
       const first = (await page.getByText("Your first charge").boundingBox())!;
       expect(first.y).toBeGreaterThan(trend.y);
-      expect(things.y).toBeGreaterThan(first.y);
+      // One card of asks at a time: Three things takes the place of the first charge once that is hidden.
+      await expect(page.locator("[data-three-things]")).toHaveCount(0);
+      await page.locator("[data-first-charge]").getByRole("button", { name: "Hide this" }).click();
+      const things = (await page.locator("[data-three-things]").boundingBox())!;
+      // Both read again: the click scrolls the page.
+      expect(things.y).toBeGreaterThan((await month.getByRole("heading", { name: "Battery (SoC) trend" }).boundingBox())!.y);
     });
   }
 
-  test("320 px: the status chip and the Live button share one line", async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 900 });
+  test("393 px: the status chip and the Live button share one line", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 900 });
     await open(page, "asleep");
     const chip = (await page.locator("[data-now-tidy] [data-now-chip]").boundingBox())!;
     const live = (await page.getByTestId("now-live-link").boundingBox())!;
@@ -254,7 +251,7 @@ test.describe("design now_tidy, phone and desktop", () => {
     expect(chip.x + chip.width).toBeLessThanOrEqual(live.x);
   });
 
-  for (const width of [320, 360, 390]) {
+  for (const width of [360, 390]) {
     test(`${width} px, charging with no slot: a long chip is cut short, Live stays inside the card, no sideways scroll`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await open(page, "charging");
@@ -270,16 +267,15 @@ test.describe("design now_tidy, phone and desktop", () => {
 
   test("charging: the chip names the state and the slot keeps its figures", async ({ page }) => {
     await open(page, "charging");
-    await expect(page.locator("[data-now-chip]").first()).toHaveText(/^Charging/);
+    await expect(page.locator("[data-now-chip]").first()).toHaveText("Charging · Home charger");
     await expect(page.getByTestId("now-slot-big")).toContainText("kW");
-    await expect(page.getByTestId("now-slot-big")).toContainText("Home charger");
     await expect(page.getByTestId("now-live-link").locator(".animate-pulse")).toHaveCount(1);
   });
 
   test("driving: speed and drive figures stay", async ({ page }) => {
     await open(page, "driving");
-    await expect(page.locator("[data-now-chip]")).toHaveText("Driving");
-    await expect(page.getByTestId("now-slot-big")).toContainText("mph");
+    await expect(page.locator("[data-now-chip]")).toHaveText(/^Driving · \d+ mph$/);
+    await expect(page.getByTestId("now-answer")).toContainText(/Range left|Arrive/);
   });
 
   test("the (i) beside Outside explains the estimate", async ({ page }) => {

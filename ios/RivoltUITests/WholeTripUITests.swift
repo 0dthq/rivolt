@@ -8,7 +8,9 @@ final class WholeTripUITests: XCTestCase {
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
                                                           here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
-        app.launchArguments += ["-uitest-whole-trip", "-rivolt.appearance", appearance]
+        app.launchArguments += ["-uitest-whole-trip", "-rivolt.appearance", appearance,
+                                // The made-up trips' months, as the phone keeps a period.
+                                "-rivolt.period", "<\(Data(#"{"kind":"custom","offset":0,"from":"2026-05-01","to":"2026-06-30"}"#.utf8).map { String(format: "%02x", $0) }.joined())>"]
         app.launch()
         return app
     }
@@ -25,7 +27,7 @@ final class WholeTripUITests: XCTestCase {
         XCTAssertTrue(tab.waitForExistence(timeout: 20), "the Activity tab is there")
         tab.tap()
         let row = app.buttons["road-trip-trip_drv_out_1"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 20), "the road trip is listed")
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "the trip is listed")
         XCTAssertTrue(row.label.contains("830 km"), row.label)
         shot(app, "road-trips-list")
         row.tap()
@@ -48,17 +50,17 @@ final class WholeTripUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["trip-subtitle"].firstMatch.label.hasSuffix(", 4 days"), "the dates move under it")
 
         let plan = app.staticTexts["Plan: North for the weekend"].firstMatch
-        for _ in 0..<8 where !(plan.exists && plan.isHittable) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<8 { if plan.exists && plan.isHittable { break }; app.swipeUp(velocity: .slow) }
         XCTAssertTrue(plan.isHittable, "the saved plan is beside the day it covers")
         let charge = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fast charge, 31% to 80%'")).firstMatch
         XCTAssertTrue(charge.exists, "the charge that worked is a row")
         // Clear of the header too: its actions take a tap a little below their words.
         let header = app.buttons["trip-share"].firstMatch.frame.maxY
-        for _ in 0..<4 where !(charge.isHittable && charge.frame.minY > header) { app.swipeDown(velocity: .slow) }
+        for _ in 0..<4 { if charge.isHittable && charge.frame.minY > header { break }; app.swipeDown(velocity: .slow) }
         charge.tap()
         let back = app.buttons["charge.back"].firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 20), "it opens the charge")
-        XCTAssertEqual(back.label, "road trip")
+        XCTAssertEqual(back.label, "trip")
         back.tap()
         XCTAssertTrue(app.staticTexts["North loop"].firstMatch.waitForExistence(timeout: 20), "back on the trip, still named")
     }
@@ -69,7 +71,7 @@ final class WholeTripUITests: XCTestCase {
         assertRendered(app, dark: false)
         shot(app, "whole-trip-light")
         let trouble = app.staticTexts["At least 2 plug-ins failed"].firstMatch
-        for i in 0..<10 where !(trouble.exists && trouble.isHittable) { app.swipeUp(velocity: .slow); shot(app, "whole-trip-light-\(i + 1)") }
+        for i in 0..<10 { if trouble.exists && trouble.isHittable { break }; app.swipeUp(velocity: .slow); shot(app, "whole-trip-light-\(i + 1)") }
         XCTAssertTrue(trouble.isHittable, "the charging trouble is the last block")
     }
 

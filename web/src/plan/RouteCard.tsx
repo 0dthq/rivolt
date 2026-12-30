@@ -31,14 +31,14 @@ import type { LegWeatherInfo } from "../map/legBadges";
 import { TERRAIN_ATTRIBUTION } from "../map/style";
 import { sameSpot } from "../map/tripPure";
 import { endpointColor } from "./endpointColors";
+import { loadTripMap } from "./loadTripMap";
+import { plannedTripOf } from "./sendTrip";
 import { hasForecastTag, RadarCredit, RadarTeaser } from "./RadarForecast";
 
 // Lazy-load TripRouteMap so the MapLibre
 // chunk (several hundred KB) only ships when the user actually opens
 // a plan with a rendered map, not on every page navigation.
-const TripRouteMap = lazy(() =>
-  import("../map/TripRouteMap").then((m) => ({ default: m.TripRouteMap })),
-);
+const TripRouteMap = lazy(() => loadTripMap().then((m) => ({ default: m.TripRouteMap })));
 
 
 // The box shown while the map's chunk loads. In plan_v2 it is the map (320 px) plus the chip row's reserved height (TripRouteMap's FLOW_CHIPS_RESERVE,
@@ -392,9 +392,8 @@ export function RouteCard({
     </ol>
   );
   // The phone sheet's peek, as on the iPhone: "Seattle → Spokane" and the trip on one line, cut short rather than wrapped so the peek stays small.
-  const shortName = (s: string | undefined) => (s ?? "").split(",")[0].trim();
-  const fromName = shortName(originLabel || origin?.Name);
-  const toName = shortName(destLabel || dest?.Name) || "Your trip";
+  const fromName = placeOnly(originLabel || origin?.Name);
+  const toName = placeOnly(destLabel || dest?.Name) || "Your trip";
   const sheetTitle = fromName ? `${fromName} → ${toName}` : `To ${toName}`;
   // plan_v2: the map's pill already says "378 mi · 2 charging stops · 6h 22m" and the TIME cell says the time, so the peek keeps the title only.
   const sheetLine = planV2
@@ -487,6 +486,7 @@ export function RouteCard({
             <TripRouteMap
               fill
               route={route}
+              avoid={plannedTripOf(route)?.prefs}
               onAddStop={onAddStop}
               onAddOvernight={onAddOvernight}
               onPreviewStop={onPreviewStop}
@@ -565,6 +565,7 @@ export function RouteCard({
         <Suspense fallback={<div className={`${mapFallbackHeight(planV2)} animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50`} />}>
           <TripRouteMap
             route={route}
+            avoid={plannedTripOf(route)?.prefs}
             onAddStop={onAddStop}
             onAddOvernight={onAddOvernight}
             onPreviewStop={onPreviewStop}

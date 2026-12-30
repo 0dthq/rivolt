@@ -28,10 +28,13 @@ struct HomeView: View {
     @State private var extras = ExtrasModel()
     /// The lease or the monthly statement, opened from "Three things".
     @State private var turningOn: ThreeThingsRow?
-    @State private var session: LiveSession?
+    @State private var liveSession = NowSessionModel()
+    private var session: LiveSession? { liveSession.value }
     @State private var liveDrive: LiveDrive?
     /// The truck's navigation destination while it drives (design_preview key live_destination); the first 404 turns the asking off for this truck.
     @State private var liveDestination: LiveDestination?
+    /// The truck answered that no trip is set (not: not read yet, a failed read, or the feature off).
+    @State private var noTrip = false
     @State private var destinationOff = false
     @State private var latestCharge: ChargeBrief?
     @State private var latestDrive: DriveBrief?
@@ -67,6 +70,8 @@ struct HomeView: View {
     /// The charging graph on the Now card (design_preview key now_charge_graph, with the calm Now and the slot; on the web the same key).
     private var chargeGraphOn: Bool { tidy && slotOn && state.designPreview.contains("now_charge_graph") }
     @State private var chargeSeries = NowChargeSeriesModel()
+    /// Never loaded: what the card gets while the open charge's own rows are not here, so it holds the graph's place.
+    @State private var noChargeRows = NowChargeSeriesModel()
     /// The parked graph on the Now card (design_preview key now_parked_graph, with the calm Now and the slot; on the web the same key).
     private var parkedGraphOn: Bool { tidy && slotOn && state.designPreview.contains("now_parked_graph") }
     @State private var parkedSeries = NowParkedSeriesModel()
@@ -75,7 +80,21 @@ struct HomeView: View {
     /// The driving graph on the Now card (design_preview key now_drive_graph, with the calm Now and the slot; on the web the same key).
     private var driveGraphOn: Bool { tidy && slotOn && state.designPreview.contains("now_drive_graph") }
     @State private var driveSeries = NowDriveSeriesModel()
-    private var drivingNow: Bool { NowSummary(state: vehicleState, now: now, clock: .now).kind == .driving }
+    /// The live drive has been read since this drive began on screen (or could not be, three times).
+    @State private var driveRead = false
+    /// The drive's own start: the server's (the web card's own); an older answer without it falls back to the elapsed time before now.
+    private var liveDriveStart: Date? {
+        liveDrive.flatMap { d in d.startedAt ?? (d.elapsedSec > 0 ? Date.now.addingTimeInterval(-d.elapsedSec) : nil) }
+    }
+    /// What the truck is doing, as the card says it (the newer of `/state` and `/now`).
+    private var kindNow: NowSnapshot.State { NowSummary(state: vehicleState, now: now, clock: .now).kind }
+    private var drivingNow: Bool { kindNow == .driving }
+    /// What the charging card draws: the open charge's rows, or their place until they are read. Nil when the server knows no start for the charge
+    /// (a truck connected while it was already charging): no rows will come, so the older card is the settled answer.
+    private var chargeGraph: NowChargeSeriesModel? {
+        guard chargeGraphOn, let start = chargeSampleStart else { return nil }
+        return chargeSeries.matches(vehicleID: selected?.id, startedAt: start) ? chargeSeries : noChargeRows
+    }
     /// A parked, plugged or sleeping truck: the states the graph is for.
     private var parkedKind: Bool {
         let s = NowSummary(state: vehicleState, now: now, clock: .now)
@@ -108,12 +127,13 @@ struct HomeView: View {
                         // The history of a free account's other vehicle is Pro; it keeps recording. One note, not a screen of refused reads.
                         ProLimitNote(limit: .proRequired, message: ProCopy.vehicleLimit)
                     } else if let vehicle = selected, vehicleState != nil || now != nil || !isLoading {
-                        let summary = freshness.shown(NowSummary(state: vehicleState, now: now, clock: .now), clock: .now)
+                        // The card's own clock (the real time outside a picture run), so its ages agree with its times.
+                        let summary = freshness.shown(NowSummary(state: vehicleState, now: now, clock: NowCard.defaultClock), clock: NowCard.defaultClock)
                         let haveData = vehicleState != nil || now != nil
                         VStack(spacing: 16) {
                             // The live reads (cost so far, the trip) only on fresh data: a stale "Charging" would claim a
                             // charge we can't see.
-                            let fresh = summary.freshness != .stale
+                            let fresh = tidy || summary.freshness != .stale  // the calm card decides itself what an old reading may say
                             if !state.isDemo, summary.freshness == .needsReconnect || rivian?.needsReauth == true {
                                 RivianExpiryBanner(text: RivianExpiryLogic.signInAgain) { signInToRivian = true }
                             } else if let line = RivianExpiryLogic.notice(rivian) { RivianExpiryBanner(text: line) { signInToRivian = true } }
@@ -127,9 +147,11 @@ struct HomeView: View {
                                         onLive: v2 ? { showLive = true } : nil,
                                         slotOn: slotOn, snapshot: now, truckFix: vehicleState?.coordinate, home: slotHome,
                                         gear: vehicleState?.gear, driveMode: vehicleState?.driveMode,
-                                        tidy: tidy, chip: tidy ? chipText : nil, chipTone: chipTone, destination: fresh ? liveDestination : nil,
-                                        chargeSeries: chargeGraphOn && chargeSeries.matches(vehicleID: selected?.id, startedAt: chargeSampleStart) ? chargeSeries : nil, parkedSeries: parkedGraphOn && parkedSeries.vehicleID == selected?.id ? parkedSeries : nil,
-                                        driveSeries: driveGraphOn && driveSeries.vehicleID == selected?.id ? driveSeries : nil)
+                                        tidy: tidy, chip: tidy ? chipText : nil, chipTone: chipTone, destination: fresh ? liveDestination : nil, noTrip: fresh && noTrip, destinationRead: destinationFailures < 3,
+                                        chargeSeries: chargeGraph,
+                                        parkedSeries: parkedGraphOn ? parkedSeries : nil,
+                                        driveSeries: driveGraphOn && driveSeries.vehicleID == selected?.id ? driveSeries : nil,
+                                        driveAwaited: driveGraphOn && (!driveRead || liveDriveStart != nil))
                                 if AccessRefusedLogic.isRefused(now) { AccessRefusedBanner { signInToRivian = true } }
                                 ForEach(NowCard.alerts(for: summary, vehicleName: vehicle.name)) { NowAlertBanner(alert: $0) }
                             } else {
@@ -183,7 +205,7 @@ struct HomeView: View {
                 if let vehicle = selected {
                     let summary = freshness.shown(NowSummary(state: vehicleState, now: now, clock: .now), clock: .now)
                     NowLiveView(vehicle: vehicle, summary: summary, session: summary.freshness != .stale ? session : nil,
-                                liveDrive: summary.freshness != .stale ? liveDrive : nil, destination: summary.freshness != .stale ? liveDestination : nil, charge: summary.freshness != .stale ? latestCharge : nil, snapshot: now,
+                                liveDrive: summary.freshness != .stale ? liveDrive : nil, destination: summary.freshness != .stale && destinationFailures < 3 ? liveDestination : nil, charge: summary.freshness != .stale ? latestCharge : nil, snapshot: now,
                                 tidy: tidy, images: vehicle.images, pictureState: vehicleState.map(VehiclePicture.LiveInputs.init),
                                 chargerTag: summary.chargePowerKw.flatMap { kw in NowSlotModel.chargerTag(kw: kw, snapshot: now, session: session, fix: NowSlotModel.fix(snapshot: now, truck: vehicleState?.coordinate), home: slotHome) }) { showLive = false }
                         .toolbar(.hidden, for: .navigationBar)
@@ -218,25 +240,29 @@ struct HomeView: View {
                     try? await Task.sleep(for: .seconds(NowChargeSeriesModel.refresh))
                 }
             }
-            // The drive's stored samples for the graph, read again every 30 s while this tab and the app are in front and the truck drives. The drive's start
-            // is the server's started_at (the web card's own); an older answer without it falls back to the elapsed time before now.
-            .task(id: "\(driveGraphOn)|\(drivingNow)|\(liveDrive != nil)|\(selectedID)|\(tabActive)|\(scenePhase == .active)") {
-                guard driveGraphOn, drivingNow, tabActive, scenePhase == .active, let id = selected?.id else { driveSeries.clear(); return }
+            // The drive's stored samples for the graph, read again every 30 s while this tab and the app are in front and the truck drives, and at once for
+            // another drive. Away from the front only the reading stops: the graph stays.
+            .task(id: "\(driveGraphOn)|\(drivingNow)|\(liveDrive != nil)|\(liveDrive?.startedAt?.timeIntervalSince1970 ?? 0)|\(selectedID)|\(tabActive)|\(scenePhase == .active)") {
+                guard driveGraphOn, drivingNow, let id = selected?.id else { driveSeries.clear(); return }
+                guard tabActive, scenePhase == .active else { return }
                 while !Task.isCancelled {
-                    if let drive = liveDrive, let start = drive.startedAt ?? (drive.elapsedSec > 0 ? Date.now.addingTimeInterval(-drive.elapsedSec) : nil) {
+                    if let start = liveDriveStart {
                         await driveSeries.load(source: state.client, vehicleID: id, startedAt: start)
                     }
                     try? await Task.sleep(for: .seconds(NowDriveSeriesModel.refresh))
                 }
             }
-            // The parked graph's series, read again every minute while this tab and the app are in front and the truck is parked.
+            // The parked graph's series, read again every minute while this tab and the app are in front and the truck is parked. Away from the front only the
+            // reading stops: the graph stays, for the app switcher and the return. It goes when the truck is no longer parked, is another one, or drove.
             .task(id: "\(parkedGraphOn)|\(parkedKind)|\(selectedID)|\(tabActive)|\(scenePhase == .active)") {
-                guard parkedGraphOn, parkedKind, tabActive, scenePhase == .active, let id = selected?.id else { parkedSeries.clear(); return }
+                guard parkedGraphOn, parkedKind, let id = selected?.id else { parkedSeries.clear(); return }
+                guard tabActive, scenePhase == .active else { parkedSeries.pause(odometerKm: vehicleState?.odometerKm); return }
                 while !Task.isCancelled {
                     await parkedSeries.load(source: state.client, vehicleID: id)
                     try? await Task.sleep(for: .seconds(NowParkedSeriesModel.refresh))
                 }
             }
+            .onChange(of: vehicleState?.odometerKm) { parkedSeries.odometer(vehicleState?.odometerKm) }
             // The chip's wait starts over with every read the task above starts (truck, tab, background), so a return never shows the state's time first.
             .task(id: "\(parkedGraphOn)|\(parkedKind)|\(selectedID)|\(tabActive)|\(scenePhase == .active)") {
                 parkedChipLate = false
@@ -250,7 +276,7 @@ struct HomeView: View {
             .task(id: "\(selected?.id ?? "")|\(month.key)|\(lastChargeEnd?.timeIntervalSince1970 ?? 0)") { await loadCharts(force: false) }
             // The Live screen just opened: read the destination now, not at the next poll.
             .onChange(of: showLive) { if showLive, let id = selected?.id { Task { await loadLive(id: id) } } }
-            .onChange(of: selectedID) { destinationOff = false; liveDestination = nil; liveDrive = nil; driveFailures = 0; Task { await loadSelected() } }
+            .onChange(of: selectedID) { liveSession.clear(); destinationOff = false; liveDestination = nil; noTrip = false; liveDrive = nil; driveFailures = 0; driveRead = false; Task { await loadSelected() } }
             // The rating prompt never asks while the truck is driving or charging.
             .onChange(of: NowRefresh.inFlight(now?.state ?? NowSummary.inferState(from: vehicleState)), initial: true) { _, busy in ReviewPrompt.vehicleBusy = busy }
             // A closed Now screen doesn't keep re-reading after a drive or charge ends.
@@ -270,8 +296,6 @@ struct HomeView: View {
                     }
                 }
             }
-            // The Live Activity follows the switch: on while charging starts it, off ends it.
-            .onChange(of: state.notifications.preferences?.onChargingLive) { Task { await syncLiveActivity() } }
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     ThemeTopBar { AccountMenu(vehicleID: selected?.id, onRefresh: { Task { await load(force: true) } }, onSettingsClosed: { settingsClosed += 1 }) }
@@ -285,7 +309,7 @@ struct HomeView: View {
                 .followsAppearance()
             }
             .sheet(isPresented: $showNotifications) {
-                NotificationSettingsView(manager: state.notifications, liveActivitiesAllowed: state.liveActivity.allowedInSettings, live: state.liveActivity, vehicleID: selected?.id)
+                NotificationSettingsView(manager: state.notifications)
                     .followsAppearance()
             }
             .task {
@@ -325,7 +349,7 @@ struct HomeView: View {
     private var titleRow: some View {
         // At accessibility sizes the truck and its state stack instead of squeezing side by side.
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-        return ThemeTitleRow(title: "Now") {
+        return ThemeTitleRow(title: "Now", compact: true) {
             layout {
                 if vehicles.count > 1 {
                     Menu {
@@ -378,7 +402,7 @@ struct HomeView: View {
 
     private var chipTone: ThemePill.Tone {
         let s = chipSummary
-        if s.kind == .charging, s.presence != .offline { return .live }
+        if s.kind == .charging, s.isCurrent { return .live }
         return NowCard.pill(for: s, clock: .now).tone
     }
 
@@ -433,9 +457,9 @@ struct HomeView: View {
             vehicleState = nil
             stateVehicleID = nil
             now = nil
-            session = nil
-            liveDrive = nil
-            liveDestination = nil
+            liveSession.clear()
+            liveDrive = nil; driveRead = false
+            liveDestination = nil; noTrip = false
             latestCharge = nil
             recentCharges = []
             latestDrive = nil
@@ -460,42 +484,47 @@ struct HomeView: View {
         await loadLive(id: id)
         // The widgets read this truck from this server (never the token: that stays in the Keychain). Never for the demo.
         if !state.isDemo {
-            WidgetStore().setSession(vehicleID: id, server: state.serverURL)
+            WidgetStore().setSession(vehicleID: id, server: state.serverURL, scoped: vehicles.count > 1)
             WidgetCenter.shared.reloadAllTimelines()
         }
         if vehicleState == nil && now == nil {
             loadError = "Couldn't load this truck's status."
         }
-        if !state.isDemo { await syncLiveActivity() }
         await extras.load(source: client, vehicleID: id)
     }
 
     /// The session or drive reads that only make sense while charging or in gear.
     private func loadLive(id: String) async {
         // The demo truck has no live Rivian connection to read.
-        if state.isDemo { session = nil; liveDrive = nil; liveDestination = nil; return }
-        let kind = now?.state ?? NowSummary.inferState(from: vehicleState)
-        session = kind == .charging ? (try? await state.client.liveSession(id: id)) ?? nil : nil
+        if state.isDemo { liveSession.clear(); liveDrive = nil; driveRead = true; liveDestination = nil; noTrip = false; return }
+        // As the card says it: with a `/now` that keeps failing the drive would else never count as read.
+        let kind = kindNow
+        if kind == .charging {
+            await liveSession.load(vehicleID: id, startedAt: chargeSampleStart) { try await state.client.liveSession(id: id) }
+        } else {
+            liveSession.clear()
+        }
         if kind == .driving {
             // A failed read (503 while the owner pod is busy or rolling) keeps the card for a few polls; "no drive" (204) clears it.
-            do { liveDrive = try await state.client.liveDrive(id: id); driveFailures = 0 } catch {
+            do { liveDrive = try await state.client.liveDrive(id: id); driveFailures = 0; driveRead = true } catch {
+                if Task.isCancelled { return }
                 driveFailures += 1
-                if driveFailures >= 3 { liveDrive = nil }
+                if driveFailures >= 3 { liveDrive = nil; driveRead = true }
             }
         } else {
-            liveDrive = nil; driveFailures = 0
+            liveDrive = nil; driveFailures = 0; driveRead = false
         }
         // Only while in gear, only when the design is on and not told "off"; this runs on the state's own cadence, which the tab and scene gate.
         // Only while the Live screen is open, or the Now hero shows it (ios_now_tidy): nothing else shows it.
-        guard kind == .driving, showLive || tidy, state.designPreview.contains("live_destination"), !destinationOff else { liveDestination = nil; destinationFailures = 0; return }
+        guard kind == .driving, showLive || tidy, state.designPreview.contains("live_destination"), !destinationOff else { liveDestination = nil; noTrip = false; destinationFailures = 0; return }
         switch try? await state.client.liveDestination(id: id) {
-        case .trip(let d): liveDestination = d; destinationFailures = 0
-        case .noTrip: liveDestination = nil; destinationFailures = 0
-        case .off: liveDestination = nil; destinationOff = true
+        case .trip(let d): liveDestination = d; noTrip = false; destinationFailures = 0
+        case .noTrip: liveDestination = nil; noTrip = true; destinationFailures = 0
+        case .off: liveDestination = nil; noTrip = false; destinationOff = true
         case nil:
-            // A failed read (503): keep what is shown, but not for long; a stale trip is worse than none.
+            // A failed read (503, no signal) keeps the last answer: the Now card decides how long it may show it, the Live screen drops it after three.
+            if Task.isCancelled { return }
             destinationFailures += 1
-            if destinationFailures >= 3 { liveDestination = nil }
         }
     }
 
@@ -514,7 +543,11 @@ struct HomeView: View {
         async let nw = NowReads.logged("/now", record: { conn.record(.now, $0) }) { try await client.vehicleNow(id: id) }
         let (s, n) = await (st, nw)
         if let s { vehicleState = withPack(s) }
-        if let n { now = n }
+        if let n {
+            // Away during one drive and back in another: the first one's graph goes, and its place is held until the live drive answers.
+            if NowSnapshot.anotherDrive(now, n) { liveDrive = nil; driveRead = false; driveFailures = 0; driveSeries.clear(); liveDestination = nil; noTrip = false }
+            now = n
+        }
         let answered = s != nil || n != nil
         if answered { freshness.fetched(at: .now) }
         publishConnection()
@@ -536,7 +569,7 @@ struct HomeView: View {
         if freshness.lastFetchAt.map({ Date.now.timeIntervalSince($0) > NowFreshness.confirmWindow / 3 }) ?? true { await refreshNow() }
         var lastFull = Date.now
         while !Task.isCancelled {
-            let kind = now?.state ?? NowSummary.inferState(from: vehicleState)
+            let kind = kindNow
             let quick = NowRefresh.stateInterval(kind, demo: state.isDemo)
             try? await Task.sleep(for: .seconds(quick ?? NowRefresh.pollInterval(kind)))
             guard !Task.isCancelled, selected?.id != nil else { continue }
@@ -573,13 +606,5 @@ struct HomeView: View {
                 onOpen: { row in if row == .push { showNotifications = true } else { turningOn = row } },
                 onHide: { extras.hideThreeThings() })
         }
-    }
-
-    /// Starts, updates or ends the charging Live Activity from what was just loaded. Only with the
-    /// per-iPhone switch on (and notifications on for this phone).
-    private func syncLiveActivity() async {
-        let switchOn = state.notifications.isOn && state.notifications.liveOffered && state.notifications.preferences?.onChargingLive == true
-        let summary = NowSummary(state: vehicleState, now: now, clock: .now)
-        await state.liveActivity.sync(summary: summary, switchOn: switchOn, vehicleID: selected?.id, deviceToken: state.notifications.deviceToken)
     }
 }

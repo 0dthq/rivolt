@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi, type NowScenario, type StubOptions } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // Smoke + screenshot harness. Every page is stubbed with fake data
 // and each view is captured on a
@@ -45,7 +46,7 @@ const nowViews: View[] = (["parked", "charging", "driving", "asleep", "offline"]
   opts: { scenario: s },
   text: {
     parked: ["Parked"],
-    charging: [/Charging to 80%/],
+    charging: [/Reaches 80% at/],
     driving: ["Driving"],
     asleep: ["Asleep"],
     offline: ["Offline"],
@@ -58,7 +59,7 @@ const views: View[] = [
   { name: "now-endpoint", path: "/", heading: "Now", opts: { scenario: "parked", nowEndpoint: true }, text: [/Parked · since /] },
   { name: "demo", path: "/demo", heading: /Rivolt demo/, opts: { signedIn: false, demo: true, nowEndpoint: true }, text: ["Sample truck.", "Connect with a driver account"] },
   // Stale frame: the pill must not say Live next to an old timestamp.
-  { name: "now-stale", path: "/", heading: "Now", opts: { scenario: "stale" }, text: [/Last seen [5-7] min ago/, /Updated [5-7] min ago/] },
+  { name: "now-stale", path: "/", heading: "Now", opts: { scenario: "stale" }, text: [/Last seen [5-7] min ago/] },
   { name: "demo-stale", path: "/demo", heading: /Rivolt demo/, opts: { signedIn: false, demo: true, scenario: "stale" }, text: [/Last seen [5-7] min ago/] },
   {
     name: "plan-vs-actual",
@@ -76,7 +77,7 @@ const views: View[] = [
   { name: "banner-disconnected", path: "/money", heading: "Money", opts: { rivian: "disconnected" }, text: ["Rivian isn't connected."] },
   { name: "banner-paused", path: "/money", heading: "Money", opts: { rivian: "paused" }, text: ["Rivolt has paused its connection to Rivian."] },
   { name: "banner-backend-down", path: "/money", heading: "Money", opts: { rivian: "backend-down" }, text: ["Rivolt can't reach its server."] },
-  { name: "settings", path: "/settings", heading: /Settings/, text: ["Rivolt account"] },
+  { name: "settings", path: "/settings", heading: /Settings/, text: ["sample@example.com"] },
   { name: "truck-drain", path: "/truck", heading: "Truck", opts: { drain: "ok" }, text: ["Parked drain", /% \/ day/, /in the Sleep card below/] },
   { name: "truck-drain-thin", path: "/truck", heading: "Truck", opts: { drain: "insufficient" }, text: ["Not enough parked time yet to measure drain."] },
   { name: "truck", path: "/truck", heading: "Truck", text: ["Battery capacity", "Front left"] },
@@ -167,8 +168,8 @@ for (const view of views) {
           await expect(page.getByText("Parked drain")).toHaveCount(0);
         }
         if (view.name === "settings") {
-          // Sign out lives in Settings now.
-          const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "Rivolt account" }) });
+          // Sign out lives in Settings, in the first card beside who is signed in.
+          const card = page.locator("#you");
           await expect(card.getByRole("button", { name: "Sign out of Rivolt", exact: true })).toHaveCount(1);
         }
         if (view.name.endsWith("stale")) {
@@ -240,7 +241,8 @@ for (const view of views) {
           expect(Math.abs(lum(fg) - lum(bg))).toBeGreaterThan(80);
         }
 
-        await page.waitForTimeout(250);
+        // The landing page's sample trip is drawn by a script for as long as it is on screen.
+        await quiet(page, view.name === "landing" ? { loops: ".lp-trip" } : {});
         await page.screenshot({
           path: path.join(SHOTS, `${scheme}-${vpName}-${view.name}.png`),
           fullPage: true,
@@ -262,7 +264,7 @@ test("the public demo makes no session or Rivian-account calls", async ({ browse
   await expect(page.getByRole("heading", { name: /Rivolt demo/ })).toBeVisible();
   for (const tab of ["Money", "Activity", "Now"]) {
     await page.getByRole("link", { name: tab }).first().click();
-    await page.waitForTimeout(400);
+    await quiet(page, { stillFor: 400 });
   }
   expect(paths).not.toContain("/api/auth/me");
   expect(paths).not.toContain("/api/settings/rivian/");

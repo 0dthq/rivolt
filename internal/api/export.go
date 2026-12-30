@@ -339,7 +339,7 @@ rivian_receipts.csv  Rivian charging receipts we stored: amount, currency,
              energy, window, vendor, city, charger name (not for home chargers)
 drives.csv   every drive, including the encoded route polyline
 saved_trips.json  your saved trips (name, inputs, plan, advice)
-trip_names.json   the names you gave your road trips, with the truck and the time each covered
+trip_names.json   the names you gave your trips, with the truck and the time each covered
 drive_recaps.json     the recap text generated for each drive
 drive_analyses.json   the efficiency analysis generated for each drive
 milestones.json       your milestones, per vehicle
@@ -369,7 +369,7 @@ const tripVersionsReadme = `saved_trip_versions.json  what your saved trips held
 `
 
 // ownTripsReadme goes into the README of an account that has any.
-const ownTripsReadme = "own_trips.json    the road trips you put together yourself, with their drives and charges\n"
+const ownTripsReadme = "own_trips.json    the trips you put together yourself, with their drives and charges\n"
 
 func (e exportData) meta() map[string]any {
 	m := map[string]any{

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The standalone demo deployment (features.demo_only + app_url in
 // /api/config): "/" lands on /demo, auth and app routes redirect there, and
@@ -86,8 +87,10 @@ test("demo-only: Global Privacy Control sends no demo_view", async ({ page }) =>
     posts.push(r.request().postDataJSON());
     return r.fulfill({ status: 204 });
   });
+  await page.clock.install();
   await page.goto("/demo?utm_source=reddit");
   await expect(page.getByText(/Sample truck\./).first()).toBeVisible();
-  await page.waitForTimeout(1000);
+  await page.clock.runFor(2_000); // an event is sent from a timer (FLUSH_MS in lib/track.ts)
+  await quiet(page);
   expect(posts).toEqual([]);
 });

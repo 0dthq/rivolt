@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // /moving-from-electrafi: the public ElectraFi import guide (signed out), from one markdown source,
 // linked from the landing page's footer.
@@ -24,7 +25,7 @@ for (const theme of ["dark", "light"] as const) {
       expect(text).toContain("Import ElectraFi CSV");
       expect(text).toContain("not affiliated with Rivian or ElectraFi");
       expect(text).toContain("not affiliated with, endorsed by or sponsored by either");
-      await page.waitForTimeout(300);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `electrafi-${w}-${theme}.png`), fullPage: true });
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
       const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();

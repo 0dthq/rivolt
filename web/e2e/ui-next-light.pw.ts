@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The light theme: screenshots and axe.
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
@@ -29,7 +30,7 @@ for (const pg of PAGES) {
         await stubApi(page, { scenario: pg.scenario, drain: "ok" });
         await page.goto(pg.url);
         await pg.ready(page);
-        await page.waitForTimeout(800);
+        await quiet(page);
         await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
         await page.screenshot({ path: path.join(SHOTS, `uinext-light-${pg.name}-${v.name}-next.png`) });
         const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
@@ -53,7 +54,7 @@ for (const theme of ["dark", "light"] as const) {
     await stubApi(page, { scenario: "charging" });
     await page.goto("/");
     await expect(page.getByRole("region", { name: "Now" })).toBeVisible();
-    await page.waitForTimeout(600);
+    await quiet(page);
     const alpha = async (sel: string) =>
       page.locator(sel).first().evaluate((el) => {
         const m = getComputedStyle(el).backgroundColor.match(/[\d.]+/g) ?? [];

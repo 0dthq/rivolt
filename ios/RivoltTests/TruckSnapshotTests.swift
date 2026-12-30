@@ -44,11 +44,12 @@ final class TruckSnapshotTests: XCTestCase {
             HStack {
                 Text("Truck").themeText(.hero)
                 Spacer()
-                ThemeStepper(title: "Oct 2026", canGoForward: false, previous: {}, next: {})
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
             TruckContent(model: m, vehicle: v, drainKey: .constant(key), temp: 15.6, pickTemp: { _ in }, r2Dismissed: .constant(false),
-                         month: PeriodMonth(containing: now, calendar: cal), now: now, calendar: cal, metric: false)
+                         month: PeriodMonth(containing: now, calendar: cal),
+                         periodControl: AnyView(ThemeStepper(title: "Oct 2026", canGoForward: false, previous: {}, next: {})),
+                         now: now, calendar: cal, metric: false)
                 .padding(16)
         }
         .frame(width: 390)
