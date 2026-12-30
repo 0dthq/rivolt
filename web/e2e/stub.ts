@@ -6,6 +6,7 @@ import { slowPage } from "./slow";
 import type { Page, Route } from "@playwright/test";
 import { ledgerMonthFixture, ledgerSummaryFixture, currentMonth } from "../src/lib/ledger";
 import { e2eNow, pinClock } from "./clock";
+import { watchRequests } from "./settle";
 import { filterUsers, type UserFilter } from "../src/lib/adminUsers";
 import type { AdminUserRow } from "../src/lib/api";
 import { parkedSeriesFixture, type ParkedCase } from "./parkedSeriesFixture";
@@ -238,6 +239,7 @@ export type StubOptions = {
 };
 
 export async function stubApi(page: Page, opts: StubOptions = {}) {
+  watchRequests(page); // for quiet(page), e2e/settle.ts
   // A live run (E2E_LIVE_URL, the rc smoke against preview) uses the real backend: stub nothing.
   if (process.env.E2E_LIVE_URL) return;
   await slowPage(page); // before the first route, so every stubbed answer is slowed

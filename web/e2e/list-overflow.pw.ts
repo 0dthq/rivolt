@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The Drives and Charges headers (view toggle + window picker) wrap on a phone instead of pushing the page sideways.
 for (const next of [true]) {
@@ -10,7 +11,7 @@ for (const next of [true]) {
       await stubApi(page);
       await page.goto(path);
       await expect(page.getByRole("button", { name: "All" }).first()).toBeVisible();
-      await page.waitForTimeout(500);
+      await quiet(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await ctx.close();
     });
