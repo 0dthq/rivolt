@@ -26,6 +26,7 @@ func handlePreviewElectrafi(d Deps) http.HandlerFunc {
 		if !sameSite(w, r) {
 			return
 		}
+		defer removeUploadedFiles(r)
 		up, ok := readElectrafiUpload(w, r, d)
 		if !ok {
 			return

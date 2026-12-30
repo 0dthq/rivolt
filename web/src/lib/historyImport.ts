@@ -131,6 +131,8 @@ export function importFailure(err: unknown): ImportFailure {
     case "bad_file":
       // ElectraFi's preview says which file and why.
       return { text: b.error || "We don't recognize this file's columns.", header: b.header };
+    case "bad_tz":
+      return { text: "We don't know that time zone. Use a name like America/Chicago." };
     case "file_failed":
       return { text: `Nothing was imported. ${b.error ?? ""}`.trim() };
     case "too_many_bad_rows":
@@ -150,7 +152,7 @@ export function importFailure(err: unknown): ImportFailure {
     case "stopped":
       return b.id
         ? { text: "The import stopped part way.", importID: b.id }
-        : { text: "We lost the connection, so we cannot tell whether the import went through. Look in Imports below before trying again." };
+        : { text: "We lost the connection, so we cannot tell whether the import went through. Trying again is safe: what is already there is not added twice." };
     case "vehicle_not_found":
       return { text: "That vehicle was not found. Pick it again." };
   }

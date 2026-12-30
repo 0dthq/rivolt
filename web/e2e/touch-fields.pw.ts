@@ -137,7 +137,7 @@ const PAGES: [string, number, (page: Page) => Promise<unknown>][] = [
   ["Settings, charging", 12, settings("charging")],
   ["Settings, planner", 7, settings("planner")],
   ["Settings, notifications", 2, settings("notifications")],
-  ["Settings, data", 3, settings("data")],
+  ["Settings, data", 4, settings("data")],
   ["lease calculator", 7, async (page) => { await stubApi(page, { signedIn: false }); await page.goto("/lease-calculator"); }],
   ["charging cost", 8, async (page) => { await stubApi(page, { signedIn: false }); await page.goto("/charging-cost"); }],
 ];

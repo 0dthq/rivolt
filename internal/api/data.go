@@ -49,6 +49,7 @@ import (
 // exports for a single month are typically 30-50 MiB.
 func handleImportElectrafi(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		defer removeUploadedFiles(r)
 		up, ok := readElectrafiUpload(w, r, d)
 		if !ok {
 			return
@@ -214,8 +215,6 @@ func readElectrafiUpload(w http.ResponseWriter, r *http.Request, d Deps) (*elect
 		http.Error(w, "unauthenticated", http.StatusUnauthorized)
 		return nil, false
 	}
-	// The user's own import puts their data back on purpose: the history floor does not apply (histfloor.Bypass).
-	r = r.WithContext(histfloor.Bypass(r.Context()))
 	ds := d.Drives.For(uid)
 	cs := d.Charges.For(uid)
 	ss := d.Samples.For(uid)
@@ -228,6 +227,9 @@ func readElectrafiUpload(w http.ResponseWriter, r *http.Request, d Deps) (*elect
 		http.Error(w, "parse upload: "+err.Error(), http.StatusBadRequest)
 		return nil, false
 	}
+	// The user's own import puts their data back on purpose: the history floor does not apply (histfloor.Bypass). After the parse, so the
+	// form is on the caller's request, which removeUploadedFiles reads.
+	r = r.WithContext(histfloor.Bypass(r.Context()))
 	// vehicle_id is the rivian-gateway id the user picked in the
 	// SPA. We validate ownership server-side so a crafted upload
 	// can't land samples under another user's vehicle.
@@ -274,11 +276,19 @@ func readElectrafiUpload(w http.ResponseWriter, r *http.Request, d Deps) (*elect
 	}
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
-		http.Error(w, "invalid tz "+strconv.Quote(tz)+": "+err.Error(), http.StatusBadRequest)
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "bad_tz", "error": "unknown time zone " + strconv.Quote(tz)})
 		return nil, false
 	}
 	imp.Location = loc
 	return &electrafiUpload{r: r, uid: uid, vehicleID: rivianVehicleID, tz: tz, imp: imp, files: files}, true
+}
+
+// removeUploadedFiles deletes the temp files a large form was spooled to: they hold the person's positions. net/http removes them only
+// from the request it created, and ours is a copy of it by the time the form is read. Defer it before the parse.
+func removeUploadedFiles(r *http.Request) {
+	if r.MultipartForm != nil {
+		_ = r.MultipartForm.RemoveAll() // best effort; nothing to tell the user
+	}
 }
 
 // electrafiBatchSource is the imports.source of an ElectraFi upload (and drives.source of its rows); electrafiMetricSource is its label on

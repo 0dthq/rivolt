@@ -100,7 +100,7 @@ async function electrafiCommit(files: File[], c: ImportChoices, onEvent?: (e: Im
       if (ev.event === "done") {
         const rs = (ev.files ?? []) as { Drives: number; Charges: number }[];
         out = { drives: rs.reduce((n, r) => n + r.Drives, 0), charges: rs.reduce((n, r) => n + r.Charges, 0), failed: String(ev.error ?? "") || undefined };
-      } else if (ev.event === "error") failed = String(ev.error ?? "import failed");
+      } else if (ev.event === "error" && ev.file === undefined) failed = String(ev.error ?? "import failed"); // the server's last word; a file's own error is not
       else if (ev.event === "progress") onEvent?.({ type: "progress", file: String(ev.file ?? ""), rows: Number(ev.rows ?? 0) });
     });
   } catch {
