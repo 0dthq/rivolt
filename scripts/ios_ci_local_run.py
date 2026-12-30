@@ -343,11 +343,14 @@ def run_check(wf, name, checkout, temp, result_path):
                 print(f"-- deleted the fresh simulator {u}")
 
     counts = {}
-    try:
-        s = json.load(open(os.path.join(temp, "summary.json")))
-        counts = {k: s.get(k) for k in ("passedTests", "failedTests", "skippedTests", "totalTestCount")}
-    except (OSError, ValueError):
-        pass
+    for part in ("unit-summary.json", "summary.json"):   # build-test runs unit and UI tests: the status counts both
+        try:
+            with open(os.path.join(temp, part)) as f:
+                s = json.load(f)
+        except (OSError, ValueError):
+            continue
+        for k in ("passedTests", "failedTests", "skippedTests", "totalTestCount"):
+            counts[k] = (counts.get(k) or 0) + (s.get(k) or 0)
     state = "failure" if failed_step else "success"
     res = {"state": state, "seconds": int(time.time() - t0), "xcode": xcodebuild_v, "xcodegen": xcodegen_v,
            "failed_step": failed_step, **counts}

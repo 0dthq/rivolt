@@ -140,6 +140,13 @@ class T(unittest.TestCase):
             with self.assertRaises(r.Unsupported):
                 self.go(wf(steps))
 
+    def test_the_status_counts_unit_and_ui_tests(self):
+        one = '{"passedTests":%d,"failedTests":%d,"skippedTests":0,"totalTestCount":%d}'
+        steps = [{"name": "unit", "run": "echo '%s' > \"$RUNNER_TEMP/unit-summary.json\"" % (one % (4, 1, 5))},
+                 {"name": "ui", "run": "echo '%s' > \"$RUNNER_TEMP/summary.json\"" % (one % (3, 0, 3))}]
+        _, res = self.go(wf(steps))
+        self.assertEqual((res["passedTests"], res["failedTests"], res["totalTestCount"]), (7, 1, 8))
+
     def test_build_cache_steps_are_skipped(self):
         marker = os.path.join(self.tmp, "ran")
         steps = [{"name": "Restore", "uses": "actions/cache/restore@abc", "with": {"path": "x", "key": "k"}},
@@ -311,6 +318,30 @@ elif a[:2] == ["simctl", "delete"]:
 class RealWorkflow(unittest.TestCase):
     """Every step of every check of the real ios.yml is one this runner reproduces (the step commands themselves are not run). A workflow step it does not
     know would post local/<job>=error for every job, and queued jobs would lose the local run."""
+
+    def test_a_red_unit_step_does_not_stop_the_ui_tests(self):
+        if not shutil.which("yq"):
+            self.skipTest("yq is not installed")
+        wf_ = json.loads(subprocess.run(["yq", "-o=json", ".", os.path.join(ROOT, ".github", "workflows", "ios.yml")], capture_output=True, text=True, check=True).stdout)
+        tmp = tempfile.mkdtemp()
+        ran = []
+
+        def step(script, cwd, env, log, timeout):
+            ran.append(script)
+            with open(env["GITHUB_OUTPUT"], "a") as f:
+                f.write("udid=11111111-1111-1111-1111-111111111111\n")
+            return 65 if "xcodebuild test " in script else 0
+        saved = r.run_step, r.fresh_simulator
+        r.run_step, r.fresh_simulator = step, lambda udid, label, env: ("NEW", "iPhone 17")
+        self.addCleanup(lambda: (setattr(r, "run_step", saved[0]), setattr(r, "fresh_simulator", saved[1])))
+        _, _, job, entry = next(c for c in r.checks(wf_) if c[0] == "build-test")
+        out = os.path.join(tmp, "out")
+        open(out, "w").close()
+        env = {k: str(v) for k, v in job["env"].items()}
+        failed = r.run_steps(job, {"matrix": {}, "runner": {"temp": tmp}, "steps": {}}, {**env, "GITHUB_OUTPUT": out}, tmp, os.path.join(tmp, "log"), 2 ** 40, out, "Xcode", "xcodegen", "build-test", {}, [])
+        self.assertEqual(failed, "Unit tests and the Now card renders")
+        self.assertTrue(any("ios-ci.sh ui-tests" in s for s in ran), "the UI tests did not run")
+        self.assertTrue(any("ui-summary" in s for s in ran), "the UI summary did not run")
 
     def test_every_check_of_ios_yml_can_be_walked(self):
         if not shutil.which("yq"):

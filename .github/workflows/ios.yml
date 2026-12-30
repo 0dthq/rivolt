@@ -335,6 +335,7 @@ jobs:
 
       - name: Unit tests and the Now card renders
         if: env.UNIT == 'true'
+        timeout-minutes: 30   # a hung run ends red here and the UI tests below still run
         env:
           # Seen by the tests as SNAPSHOT_DIR: the Now card renders land here.
           TEST_RUNNER_SNAPSHOT_DIR: ${{ runner.temp }}/snapshots
