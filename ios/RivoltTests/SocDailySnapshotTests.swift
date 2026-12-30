@@ -65,7 +65,7 @@ final class SocDailySnapshotTests: XCTestCase {
             let renderer = ImageRenderer(content: content.environment(\.colorScheme, scheme).fixedSize(horizontal: false, vertical: true))
             renderer.scale = 3
             let image = try XCTUnwrap(renderer.uiImage, "\(name) did not render")
-            let png = try XCTUnwrap(image.pngData())
+            let png = try XCTUnwrap(image.testPNG())
             let file = "\(name)-\(scheme == .dark ? "dark" : "light").png"
             let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
             attachment.name = file

@@ -209,7 +209,7 @@ final class DevicesSnapshotTests: XCTestCase {
             r.scale = 3
             let image = try XCTUnwrap(r.uiImage, "did not render")
             XCTAssertGreaterThan(image.size.height, 100)
-            let png = try XCTUnwrap(image.pngData())
+            let png = try XCTUnwrap(image.testPNG())
             let file = "devices-\(scheme == .dark ? "dark" : "light").png"
             let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
             attachment.name = file

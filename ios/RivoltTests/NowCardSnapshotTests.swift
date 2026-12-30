@@ -109,7 +109,7 @@ final class NowCardSnapshotTests: XCTestCase {
             r.scale = 2
             let img = try XCTUnwrap(r.uiImage)
             XCTAssertGreaterThan(img.size.height, 40)
-            if let dir = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"], !dir.isEmpty, let png = img.pngData() {
+            if let dir = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"], !dir.isEmpty, let png = img.testPNG() {
                 try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
                 try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("tidy-destblock-\(Int(width))-\(size).png"))
             }
@@ -126,7 +126,7 @@ final class NowCardSnapshotTests: XCTestCase {
                 let image = try XCTUnwrap(renderer.uiImage, "\(name) \(label) did not render")
                 XCTAssertGreaterThan(image.size.height, 150, "\(name) \(label)")
                 XCTAssertLessThan(image.size.height, 4000, "\(name) \(label)")
-                if let dir = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"], !dir.isEmpty, let png = image.pngData() {
+                if let dir = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"], !dir.isEmpty, let png = image.testPNG() {
                     try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
                     try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("tidy-\(name)-\(label).png"))
                 }
@@ -145,7 +145,7 @@ final class NowCardSnapshotTests: XCTestCase {
             renderer.scale = 3
             let image = try XCTUnwrap(renderer.uiImage, "\(name) did not render")
             XCTAssertGreaterThan(image.size.height, 100)
-            let png = try XCTUnwrap(image.pngData())
+            let png = try XCTUnwrap(image.testPNG())
             let file = "\(name)-\(scheme == .dark ? "dark" : "light").png"
             let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
             attachment.name = file

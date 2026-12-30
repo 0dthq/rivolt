@@ -141,7 +141,7 @@ final class PlanSheetTests: XCTestCase {
                     .frame(width: size.width, height: size.height).clipped().background(ThemePageBackground())
                     let renderer = ImageRenderer(content: page.environment(\.colorScheme, scheme).environment(\.dynamicTypeSize, type))
                     renderer.scale = 2
-                    let png = try XCTUnwrap(try XCTUnwrap(renderer.uiImage, "sheet did not render").pngData())
+                    let png = try XCTUnwrap(try XCTUnwrap(renderer.uiImage, "sheet did not render").testPNG())
                     let file = "plan-sheet-\(scheme == .dark ? "dark" : "light")-\(label)-\(d == .peek ? "peek" : d == .half ? "half" : "full").png"
                     let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
                     attachment.name = file
