@@ -9,6 +9,8 @@ function importForm(files: File[], c: ImportChoices): FormData {
   if (c.energyUnit) fd.append("energy_unit", c.energyUnit);
   if (c.packKWh && c.packKWh > 0) fd.append("pack_kwh", String(c.packKWh));
   if (c.vehicle) fd.append("vehicle", c.vehicle);
+  if (c.kind) fd.append("kind", c.kind);
+  if (c.columns) fd.append("columns", JSON.stringify(Object.fromEntries(Object.entries(c.columns).filter(([, v]) => v))));
   for (const f of files) fd.append("file", f, f.name);
   return fd;
 }

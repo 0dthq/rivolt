@@ -19,6 +19,7 @@ import {
   warningText,
 } from "../lib/historyImport";
 import { importApi } from "../lib/importApi";
+import { CsvColumns, csvReady, type CsvAsk } from "./CsvColumns";
 import { Card, ErrorBox, Spinner } from "./ui";
 
 const btn = "rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200 hover:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-50";
@@ -74,6 +75,9 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
   const [unit, setUnit] = useState("");
   const [energyUnit, setEnergyUnit] = useState("");
   const [fileVehicle, setFileVehicle] = useState("");
+  const [kind, setKind] = useState<"drives" | "charges">("drives");
+  const [ask, setAsk] = useState<CsvAsk | null>(null);
+  const [picks, setPicks] = useState<Record<string, string>>({});
   const [confirmUndo, setConfirmUndo] = useState(false);
   const [vehicleID, setVehicleID] = useState("");
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -101,6 +105,8 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
     energyUnit: energyUnit || undefined,
     packKWh: (electrafi && Number(packText) > 0 ? Number(packText) : undefined) ?? carPack,
     vehicle: fileVehicle || undefined,
+    kind: source.id === "csv" ? kind : undefined,
+    columns: source.id === "csv" && ask ? picks : undefined,
   };
   const previewM = useMutation({
     mutationFn: () => importApi.importPreview(files, choices),
@@ -108,7 +114,18 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
       setPreview(p);
       setStep("preview");
     },
+    onError: (e) => {
+      const b = (e as { body?: { code?: string } & CsvAsk }).body;
+      if (b?.code !== "need_columns") return;
+      setAsk(b);
+      setPicks(b.suggested);
+    },
   });
+  // The picks belong to one file read as one kind.
+  const dropColumns = () => {
+    setAsk(null);
+    setPicks({});
+  };
   const commitM = useMutation({
     mutationFn: () => importApi.importCommit(files, choices, preview!.sha256, setEvent),
     onMutate: () => setStep("importing"),
@@ -144,6 +161,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
     setEnergyUnit("");
     setFileVehicle("");
     setPackText("");
+    dropColumns();
     previewM.reset();
     commitM.reset();
   };
@@ -151,11 +169,12 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
   const takeFiles = (list: FileList | null) => {
     if (!list || list.length === 0) return;
     setFiles(Array.from(list).filter((f) => (electrafi ? /\.csv$/i : /\.(csv|xlsx)$/i).test(f.name)));
+    dropColumns();
     previewM.reset();
   };
   const need = importFailure(previewM.error).need ?? [];
   const needVehicles = importFailure(previewM.error).vehicles ?? [];
-  const needsFiles = files.length === 0 || !vehicleID || overLimit !== "";
+  const needsFiles = files.length === 0 || !vehicleID || overLimit !== "" || !csvReady(ask, picks);
   const packField = (
     <div className="flex flex-col gap-1">
       <label htmlFor="import-pack" className="text-xs text-neutral-400">Battery pack size, kWh</label>
@@ -174,7 +193,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
               <legend className="sr-only">Where is your history now?</legend>
               {SOURCES.map((s) => (
                 <label key={s.id} className="flex items-center gap-2 text-neutral-200">
-                  <input type="radio" name="import-source" checked={sourceID === s.id} onChange={() => { setSourceID(s.id); setFiles([]); previewM.reset(); }} />
+                  <input type="radio" name="import-source" checked={sourceID === s.id} onChange={() => { setSourceID(s.id); setFiles([]); dropColumns(); previewM.reset(); }} />
                   {s.label}
                 </label>
               ))}
@@ -187,11 +206,11 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
           <div className="space-y-3" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); takeFiles(e.dataTransfer.files); }}>
             {!allSources && <p className="text-neutral-300">Bring your drives and charges from ElectraFi. You see what will be added before anything is saved.</p>}
             <div>
-              <p className="font-medium text-neutral-200">Export from {source.label}</p>
+              <p className="font-medium text-neutral-200">{source.id === "csv" ? "Your CSV file" : `Export from ${source.label}`}</p>
               <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-neutral-300">
                 {source.how.map((h) => <li key={h}>{h}</li>)}
               </ol>
-              {source.help.startsWith("/") ? (
+              {source.help === "" ? null : source.help.startsWith("/") ? (
                 <Link to={source.help} className="mt-1 inline-block underline underline-offset-2">Help</Link>
               ) : (
                 <a href={source.help} target="_blank" rel="noreferrer" className="mt-1 inline-block underline underline-offset-2">Help</a>
@@ -233,6 +252,18 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
               {files.length > 0 && <ul className="mt-2 space-y-0.5 text-neutral-300">{files.map((f) => <li key={f.name} className="truncate">{f.name}</li>)}</ul>}
               {overLimit && <p role="alert" className="mt-1 text-rose-300">{overLimit}</p>}
             </div>
+            {source.id === "csv" && (
+              <fieldset className="flex flex-wrap gap-4">
+                <legend className="mb-1 text-xs text-neutral-400">The file holds</legend>
+                {(["drives", "charges"] as const).map((k) => (
+                  <label key={k} className="flex items-center gap-2 text-neutral-200">
+                    <input type="radio" name="import-kind" checked={kind === k} onChange={() => { setKind(k); dropColumns(); previewM.reset(); }} />
+                    {k === "drives" ? "Drives" : "Charges"}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            {source.id === "csv" && ask && <CsvColumns ask={ask} picks={picks} onPick={setPicks} className={field} />}
             {electrafi && picked && !carPack && packField}
             {electrafi && picked && carPack && (
               <details>
@@ -240,7 +271,7 @@ export function HistoryImportCard({ allSources }: { allSources: boolean }) {
                 <div className="mt-2">{packField}</div>
               </details>
             )}
-            {previewM.isError && <ImportError err={previewM.error} />}
+            {previewM.isError && importFailure(previewM.error).text && <ImportError err={previewM.error} />}
             {need.includes("timezone") && <p className="text-xs text-neutral-400">Set the time zone above, then check again.</p>}
             {need.includes("distance_unit") && (
               <div className="flex flex-wrap items-center gap-2">

@@ -55,10 +55,12 @@ const (
 	// importMaxFieldParts and the field names bound the non-file parts of a form: a body of tiny uniquely named fields would otherwise
 	// build a map of hundreds of thousands of entries while holding a slot.
 	importMaxFieldParts = 16
+	// importMaxFieldBytes cuts a field's value; the longest is the column picks of a user's own CSV.
+	importMaxFieldBytes = 4 << 10
 )
 
 var importFieldNames = map[string]bool{
-	"source": true, "vehicle_id": true, "tz": true, "distance_unit": true, "energy_unit": true, "pack_kwh": true, "vehicle": true, "sha256": true,
+	"source": true, "vehicle_id": true, "tz": true, "distance_unit": true, "energy_unit": true, "pack_kwh": true, "vehicle": true, "sha256": true, "kind": true, "columns": true,
 }
 
 // importSources maps the form's source name to its formats, tried in order for each file.
@@ -228,7 +230,7 @@ func (a *historyImportAPI) read(w http.ResponseWriter, r *http.Request) (*import
 				importError(w, http.StatusBadRequest, "bad_upload", "The form has a field we do not know.")
 				return nil, false
 			}
-			b, err := io.ReadAll(io.LimitReader(part, 1<<10))
+			b, err := io.ReadAll(io.LimitReader(part, importMaxFieldBytes))
 			if err != nil {
 				a.readFailed(w, err)
 				return nil, false
@@ -257,8 +259,8 @@ func (a *historyImportAPI) read(w http.ResponseWriter, r *http.Request) (*import
 	}
 	req.source = fields["source"]
 	req.formats = importSources[req.source]
-	if req.formats == nil {
-		importError(w, http.StatusBadRequest, "bad_source", "Choose TezLab, ABRP or Rivnly.")
+	if req.formats == nil && req.source != csvSource {
+		importError(w, http.StatusBadRequest, "bad_source", "Choose TezLab, ABRP, Rivnly or a CSV file.")
 		return nil, false
 	}
 	req.rivianID = fields["vehicle_id"]
@@ -310,6 +312,9 @@ func (a *historyImportAPI) read(w http.ResponseWriter, r *http.Request) (*import
 	req.opts.Vehicle = fields["vehicle"]
 	req.wantSHA = fields["sha256"]
 	req.sha = combinedSHA(req.files)
+	if req.source == csvSource && !readCSVChoices(w, req, fields) {
+		return nil, false
+	}
 	return req, true
 }
 

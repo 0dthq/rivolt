@@ -324,3 +324,36 @@ test("a failed undo says so inside the confirmation", async ({ page }) => {
   await card.getByRole("button", { name: "Remove them" }).click();
   await expect(card.getByRole("alertdialog").getByRole("alert")).toContainText("Something went wrong");
 });
+
+// A CSV of the user's own: the first check asks which column is which, the second previews with those picks.
+test("own CSV file · pick the columns · 390px", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  const page = await ctx.newPage();
+  await setup(page);
+  const bodies: string[] = [];
+  await page.route("**/api/import/preview", (r) => {
+    const body = r.request().postData() ?? "";
+    bodies.push(body);
+    if (body.includes('name="columns"')) return r.fulfill({ json: { ...PREVIEW, source: "csv" } });
+    return r.fulfill({ status: 422, json: { code: "need_columns", error: "Say which column is which.", columns: ["Left", "Arrived", "How far (km)"], fields: [{ name: "start", required: true }, { name: "end", required: true }, { name: "distance", required: true }], suggested: {} } });
+  });
+  await page.goto("/settings?tab=data#import-history");
+  const card = page.locator("[data-history-import]");
+  await card.getByLabel("Another app (CSV file)").check();
+  await card.getByRole("button", { name: "Continue" }).click();
+  await card.locator('input[type="file"]').setInputFiles({ name: "mine.csv", mimeType: "text/csv", buffer: Buffer.from("Left,Arrived,How far (km)\n") });
+  const check = card.getByRole("button", { name: "Check file" });
+  await check.click();
+  await expect(check).toBeDisabled();
+  await card.getByLabel("Start time (needed)").selectOption("Left");
+  await card.getByLabel("End time (needed)").selectOption("Arrived");
+  await card.getByLabel("Distance (needed)").selectOption("How far (km)");
+  await page.screenshot({ path: path.join(SHOTS, "import-columns-390.png"), fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
+  const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(ax.violations.map((v) => v.id)).toEqual([]);
+  await check.click();
+  await expect(card.getByText("12 drives and 4 charges will be added")).toBeVisible();
+  expect(bodies[1]).toContain('{"start":"Left","end":"Arrived","distance":"How far (km)"}');
+  await ctx.close();
+});
