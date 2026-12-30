@@ -360,10 +360,16 @@ func TestLockTimeoutIsRetriedNotFailed(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 	}()
-	// The row is freed when the runner pauses after its first timed out batch, not by a timer: five timeouts in a row fail the job, and a timer (or
-	// its commit) that was late by that much on a busy machine made this test red.
+	// The row is freed when the runner pauses after its fourth timed out batch, not by a timer: the fifth in a row fails the job, and a timer (or
+	// its commit) that was late by that much on a busy machine made this test red. Four is the most the job must survive.
+	pauses := 0
 	r := &backfill.Runner{DB: pool, Jobs: []backfill.Job{fillJob("fill", nil)}, Pause: 50 * time.Millisecond, LockTimeout: 150 * time.Millisecond, Metrics: m,
-		Sleep: func(_ context.Context, d time.Duration) { release(); time.Sleep(d) }}
+		Sleep: func(_ context.Context, d time.Duration) {
+			if pauses++; pauses == 4 {
+				release()
+			}
+			time.Sleep(d)
+		}}
 	if _, working, err := r.Pass(context.Background()); err != nil || working {
 		t.Fatalf("pass: working %v err %v", working, err)
 	}
@@ -371,8 +377,8 @@ func TestLockTimeoutIsRetriedNotFailed(t *testing.T) {
 	if sawFailed.Load() {
 		t.Error("the job was marked failed by a lock timeout")
 	}
-	if n := retries(t, reg); n < 1 {
-		t.Errorf("retries counted %v, want at least one", n)
+	if n := retries(t, reg); n != 4 {
+		t.Errorf("retries counted %v, want 4", n)
 	}
 	if st, rows := progress(t, pool, "fill"); st != backfill.StateDone || rows != 2000 {
 		t.Errorf("progress %s %d, want done 2000", st, rows)
