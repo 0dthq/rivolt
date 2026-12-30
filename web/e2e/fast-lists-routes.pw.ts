@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The drive list leaves each drive's route out; the routes come only where a map is drawn (many drives: the map views) or
 // with one drive (its own page).
@@ -23,7 +24,7 @@ test("Now and the Drives table ask for the slim list; only the map view asks for
   await expect.poll(() => lists(calls).length).toBeGreaterThan(0);
   expect(lists(calls).every((c) => c.slim)).toBe(true);
   await page.goto("/drives");
-  await page.waitForTimeout(800);
+  await quiet(page);
   expect(lists(calls).every((c) => c.slim)).toBe(true);
   // The map view draws many drives' routes: now (and only now) the full list is fetched.
   await page.getByRole("button", { name: /^Map$/ }).click();

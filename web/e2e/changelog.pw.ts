@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // /changelog: what's new in each release, public and signed out, from GET /api/changelog. Newest
 // first, one section per release anchored at its tag (the Atom feed links to #vX.Y.Z), notes as
@@ -46,8 +47,8 @@ for (const theme of ["dark", "light"] as const) {
       await page.goto("/changelog");
       const doc = page.locator("[data-changelog]");
       await expect(doc.getByRole("heading", { name: "What's new in Rivolt", level: 1 })).toBeVisible();
-      const ids = await doc.locator("section").evaluateAll((els) => els.map((e) => e.id));
-      expect(ids).toEqual(["v0.36.21", "v0.36.20"]);
+      // The title stands before the releases have arrived.
+      await expect.poll(() => doc.locator("section").evaluateAll((els) => els.map((e) => e.id))).toEqual(["v0.36.21", "v0.36.20"]);
       await expect(doc.locator("#v0\\.36\\.21").getByRole("heading", { level: 3, name: "Fixes" })).toBeVisible();
       await expect(doc.locator("#v0\\.36\\.21")).toContainText("October 18, 2026");
       // Raw HTML in the notes is never rendered.
@@ -56,7 +57,7 @@ for (const theme of ["dark", "light"] as const) {
       expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
       await expect(page.getByText("Rivolt is independent and not affiliated with Rivian.")).toBeVisible();
       await expect(page.getByRole("link", { name: "Feed", exact: true })).toHaveAttribute("href", "/changelog.atom");
-      await page.waitForTimeout(300);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `changelog-${w}-${theme}.png`), fullPage: true });
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
       const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
