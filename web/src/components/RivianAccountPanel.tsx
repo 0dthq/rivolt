@@ -95,6 +95,7 @@ export function RivianAccountPanel({ onLater, v2 = false, focusOnMount = false }
     // kick off a refetch so LivePanel catches up without a
     // page reload.
     qc.invalidateQueries({ queryKey: ["vehicles"] });
+    qc.invalidateQueries({ queryKey: ["vehicle", "now"] }); // whether Rivian gives access to the truck may have changed too
   };
 
   const login = useMutation({

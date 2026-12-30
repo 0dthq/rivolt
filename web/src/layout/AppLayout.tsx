@@ -23,6 +23,7 @@ import { PausedView } from "../components/PausedView";
 import { planState } from "../lib/plan";
 import { ThemeSwitch } from "../components/ThemeSwitch";
 import { ProTierLink } from "../components/ProTierLink";
+import { AccountAvatar } from "../components/AccountAvatar";
 
 // Warm a route's lazy chunk before the user clicks. The dynamic
 // import is module-cached, so repeat calls are cheap no-ops; firing on
@@ -95,25 +96,14 @@ function UserLayout() {
           <div className="flex items-center gap-2 max-[200px]:gap-1">
           <ThemeSwitch />
           <ProTierLink />
-          {/* Settings, one tap from every screen (the person icon, as on the iPhone). The Settings sub-link under Truck stays. */}
+          {/* Settings, one tap from every screen, and the only way in: the account's circle with its initial, as on the iPhone. */}
           <NavLink
             to="/settings"
             aria-label="Settings"
             data-settings-button
-            className="-my-3 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center"
+            className="group -my-3 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center"
           >
-            {({ isActive }) => (
-              <span
-                className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
-                  isActive ? "bg-neutral-800 text-emerald-300" : "text-neutral-300 hover:bg-neutral-900 hover:text-neutral-100"
-                }`}
-              >
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="8" r="4" />
-                  <path d="M4 20c0-3.6 3.6-6 8-6s8 2.4 8 6" />
-                </svg>
-              </span>
-            )}
+            {({ isActive }) => <AccountAvatar name={me.data?.username} size={32} active={isActive} />}
           </NavLink>
           </div>
         </div>
