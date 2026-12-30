@@ -633,8 +633,7 @@ jobs:
 
   # Functional Playwright specs (all of them, with the new look), against `vite preview` and the stub
   # API (web/e2e/stub.ts): no backend, no real data. PRs that touch web only.
-  # The visual-regression spec stays opt-in (E2E_VISUAL): its baselines carry
-  # the OS and do not match Linux. Shards run in parallel; each builds the SPA
+  # Shards run in parallel; each builds the SPA
   # itself so the shards never wait on each other. Not a required check yet.
   e2e:
     name: e2e (${{ matrix.suite }} ${{ matrix.project }} ${{ matrix.shard }}/${{ matrix.total }})

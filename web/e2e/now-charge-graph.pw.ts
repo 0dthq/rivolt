@@ -162,6 +162,15 @@ test("a charge just started says it is collecting, with no graph @webkit", async
   await expect(page.getByTestId("now-charge-graph-pack")).toHaveCount(0);
 });
 
+// The truck says it is charging before the charge is on record: the graph's side says it is collecting, not an empty row between two lines.
+test("a charge with no record yet says it is collecting @webkit", async ({ page }) => {
+  await stubApi(page, { scenario: "charging", nowEndpoint: true });
+  await page.goto("/");
+  await expect(page.getByTestId("now-slot")).toBeVisible();
+  await quiet(page);
+  await expect(page.getByTestId("now-charge-graph-collecting")).toBeVisible();
+});
+
 test("a paused charge (no power) keeps the layout and draws the graph @webkit", async ({ page }) => {
   await open(page, CASES.paused);
   await expect(page.getByTestId("now-charge-graph")).toBeVisible();

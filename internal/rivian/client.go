@@ -176,6 +176,9 @@ type State struct {
 	TirePressureStatusFR string  `json:"tire_pressure_status_fr"`
 	TirePressureStatusRL string  `json:"tire_pressure_status_rl"`
 	TirePressureStatusRR string  `json:"tire_pressure_status_rr"`
+	// TireStatusAt is Rivian's own time for each status word above (FL, FR, RL, RR); zero when it gave none. The state's own time
+	// is stamped anew at every read and reconnect, so only this says how old a "low" is.
+	TireStatusAt [4]time.Time `json:"-"`
 	// High-voltage battery pack cell temperatures (°C). Not in the
 	// legacy vehicleState selection — merged in from the Parallax
 	// energy.high_voltage.battery_state topic (see parallax.go). Zero

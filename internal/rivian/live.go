@@ -1445,10 +1445,10 @@ const qVehicleState = `query GetVehicleState($vehicleID: String!) {
     otaAvailableVersion { value }
     otaStatus { value }
     otaInstallProgress { value }
-    tirePressureStatusFrontLeft { value }
-    tirePressureStatusFrontRight { value }
-    tirePressureStatusRearLeft { value }
-    tirePressureStatusRearRight { value }
+    tirePressureStatusFrontLeft { timeStamp value }
+    tirePressureStatusFrontRight { timeStamp value }
+    tirePressureStatusRearLeft { timeStamp value }
+    tirePressureStatusRearRight { timeStamp value }
     doorFrontLeftClosed { value }
     doorFrontRightClosed { value }
     doorRearLeftClosed { value }
@@ -1473,6 +1473,13 @@ const qVehicleState = `query GetVehicleState($vehicleID: String!) {
 type vsValue[T any] struct {
 	Value     T      `json:"value"`
 	TimeStamp string `json:"timeStamp"`
+}
+
+func tireStatusAt(stamps ...string) (at [4]time.Time) {
+	for i, s := range stamps {
+		at[i] = parseGNSSFixTime(s)
+	}
+	return at
 }
 
 // permissiveString accepts string|number|bool|null and stores it as text,
@@ -1792,6 +1799,7 @@ func (c *LiveClient) State(ctx context.Context, vehicleID string) (*State, error
 		TirePressureStatusFR:       ps(vs.TirePressureStatusFrontRight.Value),
 		TirePressureStatusRL:       ps(vs.TirePressureStatusRearLeft.Value),
 		TirePressureStatusRR:       ps(vs.TirePressureStatusRearRight.Value),
+		TireStatusAt:               tireStatusAt(vs.TirePressureStatusFrontLeft.TimeStamp, vs.TirePressureStatusFrontRight.TimeStamp, vs.TirePressureStatusRearLeft.TimeStamp, vs.TirePressureStatusRearRight.TimeStamp),
 		// Charging-context + driver + special-mode + windows are
 		// subscription-only. The REST vehicleState query above
 		// doesn't return them populated; only stateFromVehicleStateData

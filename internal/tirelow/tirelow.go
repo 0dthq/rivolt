@@ -17,8 +17,9 @@
 //   - The text is fixed (internal/push.TireLowPayload): the model and the wheel positions. No pressure, no place.
 //
 // The marker (tire_low_alerts) records only that an alert went out for these wheels, so a restart or a second pod never
-// repeats it. The job reads the monitor's latest state and calls nothing on Rivian. That is the merged state: a status
-// the truck has not changed since an earlier frame still stands, which is the word the Truck card shows too. It can miss
+// repeats it. The job reads the monitor's latest state and calls nothing on Rivian. That is the merged state, stamped fresh
+// at every start and reconnect, so a low counts only while Rivian's own time for that word is within EndAfter; an older
+// one, or one with no time, is not acted on (the Truck card may still show it). It can miss
 // one case: if the vehicleState stream drops while Parallax keeps the state's time fresh, an old status can stand; the
 // marker and the cooldown limit any repeat, which is acceptable for v1. A pod that does not run the vehicle's monitor does nothing.
 package tirelow
@@ -28,6 +29,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -134,6 +136,7 @@ type Job struct {
 	// wheels: each vehicle's wheel clocks. In memory: a restart starts the count again (a late alert, never a duplicate
 	// one: the marker stops that).
 	wheels    map[uuid.UUID]map[string]*wheel
+	undated   map[uuid.UUID]bool // trucks already logged for a low with no time
 	lastPrune time.Time
 }
 
@@ -205,6 +208,19 @@ func (j *Job) check(ctx context.Context, v Vehicle, now time.Time) {
 	}
 	words := map[string]string{"fl": st.TirePressureStatusFL, "fr": st.TirePressureStatusFR, "rl": st.TirePressureStatusRL, "rr": st.TirePressureStatusRR}
 	for pos, s := range Statuses(st) {
+		// A "low" Rivian itself reported long ago, or gave no time for, says nothing: the state around it is stamped fresh at every
+		// start and reconnect, so a sleeping truck's old word would otherwise alert half an hour after the alert is switched on.
+		if said := st.TireStatusAt[slices.Index(Positions, pos)]; s == Low && (said.IsZero() || now.Sub(said) > EndAfter) {
+			// Said once per truck: if Rivian sends no times, the alert can never fire, and this is how that shows.
+			if said.IsZero() && j.Logger != nil && !j.undated[v.VehicleID] {
+				if j.undated == nil {
+					j.undated = map[uuid.UUID]bool{}
+				}
+				j.undated[v.VehicleID] = true
+				j.Logger.Warn("tire-low: low without a time, ignored", "user", shortID(v.UserID), "wheel", pos)
+			}
+			continue
+		}
 		w := ws[pos]
 		if w == nil {
 			w = &wheel{}

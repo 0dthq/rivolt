@@ -3910,6 +3910,11 @@ func mergeState(prev, next *State) *State {
 	mergeString(&out.TirePressureStatusFR, next.TirePressureStatusFR)
 	mergeString(&out.TirePressureStatusRL, next.TirePressureStatusRL)
 	mergeString(&out.TirePressureStatusRR, next.TirePressureStatusRR)
+	for i, word := range []string{next.TirePressureStatusFL, next.TirePressureStatusFR, next.TirePressureStatusRL, next.TirePressureStatusRR} {
+		if word != "" {
+			out.TireStatusAt[i] = next.TireStatusAt[i]
+		}
+	}
 
 	// Booleans: the aggregate helpers (aggregateLocked, aggregateClosed)
 	// default to true when every input is empty, so we can't

@@ -28,13 +28,20 @@ function bucketLine(name: string, b: CoachBucket, cur: string) {
   );
 }
 
+const useCoach = (vehicleID: string | undefined, enabled = true) => {
+  const tz = browserTimeZone();
+  return useQuery({ queryKey: ["coach", vehicleID ?? "", tz], queryFn: ({ signal }) => fetchCoach({ vehicleID, tz, signal }), enabled, staleTime: 5 * 60_000, gcTime: Infinity, retry: 0 });
+};
+
+// Whether the card already has its answer.
+export const useCoachThere = (vehicleID: string | undefined, shown: boolean) => useCoach(vehicleID, shown).data !== undefined;
+
 // CoachCard: what a kWh and 100 miles really cost, and what shifting to off-peak would save, from the user's own stored charges and drives.
 // Behind the savings_coach design-preview key. Advice only.
 export function CoachCard({ area, vehicleID }: { area?: string; vehicleID?: string }) {
   const { distanceUnit } = usePreferences();
-  const tz = browserTimeZone();
-  const q = useQuery({ queryKey: ["coach", vehicleID ?? "", tz], queryFn: ({ signal }) => fetchCoach({ vehicleID, tz, signal }), staleTime: 5 * 60_000, retry: 0 });
-  if (q.isError) return null;
+  const q = useCoach(vehicleID);
+  if (q.isError && !q.data) return null;
   const d: CoachResponse | undefined = q.data;
   const cur = d?.currency || "USD";
   const months = d?.months ?? [];
