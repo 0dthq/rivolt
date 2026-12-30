@@ -474,6 +474,7 @@ export default function TripPlanPage() {
   // A save, an undo or a "bring back" is on its way, or what it would store is about to change.
   const busySaving = saveTripMutation.isPending || restoreMutation.isPending || planning || replanning;
   const openSaved = (t: SavedTrip) => {
+    openingTrip(t.name);
     loadSavedTrip(t);
     setPlanTab("planner");
   };
@@ -481,7 +482,7 @@ export default function TripPlanPage() {
   const onUndo = undoId ? () => restoreMutation.mutate(undoId) : undefined;
   const activeTrip = savedTripsQuery.data?.find((t) => t.id === activeTripId);
   // Filled in when there is no name yet, so Save is never a dead button with no hint why.
-  const [tripName, setTripName] = useTripName(opened, activeTrip?.id, activeTrip?.name, origin && destination ? defaultTripName : undefined);
+  const [tripName, setTripName, openingTrip] = useTripName(planTab, activeTrip?.id, activeTrip?.name, origin && destination ? defaultTripName : undefined);
   // How an Undo or a "Bring back" went: on both tabs, as Undo is.
   const restoreEl = (restoreMutation.data || restoreMutation.error) && <RestoreNote done={restoreMutation.data?.trip ?? null} error={restoreMutation.error} onOpen={openSaved} />;
   const bringBack = (id: string) => {
@@ -1076,23 +1077,22 @@ function DemoPresetPicker({ activeId, onOpen }: { activeId: string | null; onOpe
 }
 
 // The Saved tab's name field. It is kept by the page: a tab's content is gone while another tab is open.
-// A typed name is the person's: nothing is filled over it until they open a trip or clear the field.
-function useTripName(opened: number, id: string | undefined, saved: string | undefined, suggested: string | undefined) {
+// A typed name is the person's: nothing is filled over it until they open a trip (`opening`) or clear the field. `tab` fills a cleared one again.
+function useTripName(tab: string, id: string | undefined, saved: string | undefined, suggested: string | undefined) {
   const [name, setName] = useState("");
   const typed = useRef(false);
-  const openedBefore = useRef(opened);
   useEffect(() => {
-    if (openedBefore.current !== opened) {
-      openedBefore.current = opened;
-      typed.current = false;
-    }
     if (!typed.current) setName(saved ?? suggested ?? "");
-  }, [opened, id, saved, suggested]);
+  }, [tab, id, saved, suggested]);
   const type = (to: string) => {
     typed.current = to !== "";
     setName(to);
   };
-  return [name, type] as const;
+  const opening = (to: string) => {
+    typed.current = false;
+    setName(to);
+  };
+  return [name, type, opening] as const;
 }
 
 function SavedTripsCard({
