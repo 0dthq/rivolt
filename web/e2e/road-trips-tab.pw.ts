@@ -118,6 +118,29 @@ test("Trips has its own address, no view switch, and the earlier view comes back
   await expect(views(page).getByRole("button", { name: "Feed", pressed: true })).toBeVisible();
 });
 
+// Both taps in one task: the second lands before the page has drawn the first one's address change.
+const tapAtOnce = (page: Page, first: string, second: string) =>
+  page.evaluate((names) => {
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Filter"] button, [data-activity-views] button')];
+    const found = names.map((n) => buttons.find((b) => b.textContent?.trim() === n)!);
+    for (const b of found) b.click();
+  }, [first, second]);
+
+test("a tap right after another keeps what the first one chose @webkit", async ({ page }) => {
+  await setup(page);
+  for (const [first, second, address] of [
+    ["Table", "Trips", "?view=table&f=trips"],
+    ["Charges", "Map", "?f=charges&view=map"],
+    ["Map", "Drives", "?view=map&f=drives"],
+    ["Drives", "All", ""],
+  ]) {
+    await page.goto("/activity");
+    await expect(page.locator("[data-ui-feed]")).toBeVisible();
+    await tapAtOnce(page, first, second);
+    await expect.poll(() => new URL(page.url()).search, `${first} then ${second}`).toBe(address);
+  }
+});
+
 test("Efficiency shows Drives, another choice leaves it for its list, and the earlier choice is back in the feed", async ({ page }) => {
   await setup(page);
   await page.route("**/api/insights/efficiency*", (r) => r.fulfill(j(EFFICIENCY)));
