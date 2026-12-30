@@ -1,0 +1,1 @@
+- Long drives no longer show breaks in their line that were not in the recording (drives from older months are not covered yet).

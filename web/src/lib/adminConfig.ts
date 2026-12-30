@@ -29,10 +29,14 @@ function audienceText(v: AudienceValue | undefined): string {
   return n(v?.users) > 0 ? plural(n(v?.users), "user") : "Nobody";
 }
 
-function vehicleSetText(v: VehicleSetValue | undefined): string {
-  const ex = n(v?.except) > 0 ? `, except ${plural(n(v?.except), "vehicle")}` : "";
-  if (v?.all) return `Every vehicle${ex}`;
-  return n(v?.vehicles) > 0 ? `${plural(n(v?.vehicles), "vehicle")}${ex}` : "No vehicles";
+// known, when the truck list is loaded, holds the ids that still are a truck: the rest of a picked list is counted apart.
+function vehicleSetText(v: VehicleSetValue | undefined, known?: Set<string>): string {
+  const ex = n(v?.except) > 0 ? `, except ${plural(n(v?.except), "truck")}` : "";
+  if (v?.all) return `Every truck${ex}`;
+  if (n(v?.vehicles) === 0) return "No trucks";
+  const live = known ? v!.vehicles!.filter((id) => known.has(id)).length : n(v?.vehicles);
+  const gone = n(v?.vehicles) - live;
+  return `${plural(live, "truck")}${gone > 0 ? `, and ${plural(gone, "removed truck")}` : ""}${ex}`;
 }
 
 function purgeActs(v: PurgeValue | undefined): boolean {
@@ -52,15 +56,14 @@ export function purgeMode(v: PurgeValue | undefined): "off" | "dry run" | "acts"
   return v?.dry_run ? "dry run" : "acts";
 }
 
-export const WAKE_SETS = [
-  { key: "capture_off", label: "Drop capture topics" },
-  { key: "rest_quiet", label: "Skip REST polls while asleep" },
-  { key: "hold_asleep", label: "Hold the subscription while asleep" },
-] as const;
+// The wake-safety setting shows one switch, rest_quiet. The others are retired: named while a stored value still sets
+// one, and turned off by the next save.
+export function retiredOn(v: WakeValue | undefined): boolean {
+  return [v?.capture_off, v?.hold_asleep].some((s) => s?.all || n(s?.vehicles) > 0);
+}
 
-function wakeText(v: WakeValue | undefined): string {
-  const on = WAKE_SETS.filter((s) => v?.[s.key]?.all || n(v?.[s.key]?.vehicles) > 0);
-  return on.length === 0 ? "Off" : on.map((s) => `${s.label}: ${vehicleSetText(v?.[s.key])}`).join("; ");
+function wakeText(v: WakeValue | undefined, known?: Set<string>): string {
+  return `${vehicleSetText(v?.rest_quiet, known)}${retiredOn(v) ? "; retired switches also on" : ""}`;
 }
 
 function killText(v: KillSwitchValue | undefined): string {
@@ -84,7 +87,7 @@ export function limitNumber(text: string): number | null {
 
 // The short state shown on a setting's row, from what the code reads. null for a listed-only setting:
 // its state is shown on the page that edits it.
-export function stateLabel(it: Pick<AdminConfigItem, "editable" | "shape" | "effective" | "malformed" | "limit_field">): string | null {
+export function stateLabel(it: Pick<AdminConfigItem, "editable" | "shape" | "effective" | "malformed" | "limit_field">, known?: Set<string>): string | null {
   if (!it.editable) return null;
   // A kill switch that doesn't decode is not off: every pod keeps the last value it read.
   if (it.malformed) return it.shape === "kill_switch" ? "Unknown (unreadable value: each pod keeps the last one it read)" : "Off (unreadable value)";
@@ -99,11 +102,11 @@ export function stateLabel(it: Pick<AdminConfigItem, "editable" | "shape" | "eff
     case "audience":
       return audienceText(v);
     case "vehicle_set":
-      return vehicleSetText(v);
+      return vehicleSetText(v, known);
     case "inactive_purge":
       return purgeText(v);
     case "wake_safety":
-      return wakeText(v);
+      return wakeText(v, known);
   }
   return null;
 }
@@ -115,7 +118,7 @@ export function isOn(it: Pick<AdminConfigItem, "editable" | "shape" | "effective
   if (it.shape === "kill_switch") return !!(it.effective as KillSwitchValue | undefined)?.paused;
   if (it.shape === "limit") return true;
   const label = stateLabel(it);
-  return label !== null && !["Nobody", "No vehicles", "Off"].includes(label);
+  return label !== null && !["Nobody", "No trucks", "Off"].includes(label);
 }
 
 // The lines a review shows for one value: one per thing an operator decides.
@@ -132,19 +135,13 @@ export function describe(shape: AdminConfigItem["shape"], value: unknown, limitF
     case "audience":
       return [`On for: ${audienceText(value as AudienceValue)}`];
     case "vehicle_set":
-      return [`Vehicles: ${vehicleSetText(value as VehicleSetValue)}`];
+      return [`Trucks: ${vehicleSetText(value as VehicleSetValue)}`];
     case "inactive_purge": {
       const v = value as PurgeValue | undefined;
       return [`Mode: ${purgeMode(v)}`, `Accounts: ${v?.all ? "every eligible account" : n(v?.users) > 0 ? plural(n(v?.users), "account") : "none"}`];
     }
-    case "wake_safety": {
-      const v = value as WakeValue | undefined;
-      return [
-        ...WAKE_SETS.map((s) => `${s.label}: ${vehicleSetText(v?.[s.key])}`),
-        `Wake check while held: every ${v?.hold_check_every || "5m0s"}`,
-        `Longest hold: ${v?.hold_max || "30m0s"}`,
-      ];
-    }
+    case "wake_safety":
+      return [`Trucks: ${vehicleSetText((value as WakeValue | undefined)?.rest_quiet)}`];
   }
   return [];
 }
@@ -169,17 +166,16 @@ function lists(shape: AdminConfigItem["shape"], value: unknown): { label: string
       return [{ label: "Accounts", ids: v.all ? [] : ids(v.users), users: true }];
     case "vehicle_set":
       return [
-        { label: "Vehicles", ids: v.all ? [] : ids(v.vehicles), users: false },
+        { label: "Trucks", ids: v.all ? [] : ids(v.vehicles), users: false },
         { label: "Except", ids: ids(v.except), users: false },
       ];
-    case "wake_safety":
-      return WAKE_SETS.flatMap((s) => {
-        const set = (v[s.key] ?? {}) as VehicleSetValue;
-        return [
-          { label: `${s.label}, vehicles`, ids: set.all ? [] : set.vehicles ?? [], users: false },
-          { label: `${s.label}, except`, ids: set.except ?? [], users: false },
-        ];
-      });
+    case "wake_safety": {
+      const set = (v.rest_quiet ?? {}) as VehicleSetValue;
+      return [
+        { label: "Trucks", ids: set.all ? [] : set.vehicles ?? [], users: false },
+        { label: "Except", ids: set.except ?? [], users: false },
+      ];
+    }
   }
   return [];
 }
@@ -195,10 +191,13 @@ export function reviewLines(shape: AdminConfigItem["shape"], before: unknown, af
   const al = lists(shape, after);
   al.forEach((l, i) => {
     const { added, removed } = listChange(bl[i]?.ids, l.ids);
-    const show = (xs: string[]) => xs.map((x) => (l.users ? name(x) : x)).join(", ");
+    const show = (xs: string[]) => xs.map(name).join(", ");
     if (removed.length > 0) out.push({ before: `${l.label} removed: ${show(removed)}`, after: "", changed: true });
     if (added.length > 0) out.push({ before: "", after: `${l.label} added: ${show(added)}`, changed: true });
   });
+  if (shape === "wake_safety" && retiredOn(before as WakeValue) && !retiredOn(after as WakeValue)) {
+    out.push({ before: "Retired switches: on", after: "Retired switches: off", changed: true });
+  }
   if (shape === "inactive_purge") {
     const v = (after ?? {}) as PurgeValue;
     if (!v.all && n(v.users) > 0) out.push({ before: "", after: `${v.dry_run ? "Would act on" : "Acts on"}: ${v.users!.map(name).join(", ")}`, changed: false });
@@ -234,15 +233,9 @@ export function vehicleSetValue(v: VehicleSetValue): VehicleSetValue {
   return cleanSet(v);
 }
 
-export function wakeValue(v: WakeValue): WakeValue {
-  const out: WakeValue = {};
-  for (const s of WAKE_SETS) {
-    const c = cleanSet(v[s.key] ?? {});
-    if (Object.keys(c).length > 0) out[s.key] = c;
-  }
-  if (v.hold_check_every?.trim()) out.hold_check_every = v.hold_check_every.trim();
-  if (v.hold_max?.trim()) out.hold_max = v.hold_max.trim();
-  return out;
+export function wakeValue(v: VehicleSetValue): WakeValue {
+  const c = cleanSet(v);
+  return Object.keys(c).length > 0 ? { rest_quiet: c } : {};
 }
 
 // Same JSON, key order aside: nothing to save.

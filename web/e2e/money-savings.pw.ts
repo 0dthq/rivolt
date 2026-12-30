@@ -158,3 +158,107 @@ test("share nudge: its button opens the sheet and uses the nudge up", async ({ b
   await expect(page.locator("[data-share-nudge]")).toHaveCount(0);
   await ctx.close();
 });
+
+// The receipts carry buttons, so nothing is put above them once they are drawn: a card that answers later is below them for that visit.
+const SAVED = { month: LAST, currency: "USD", could_have_saved: 12.4, sessions_moved: 9, sessions_left_out: 0, sessions_considered: 12 };
+
+test("receipts stay put: a late card and prompt go below them, and stand above on the next visit", async ({ page }) => {
+  let release = () => {};
+  let wait = new Promise<void>((done) => (release = done));
+  let saved = false;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubApi(page, { scenario: "parked" });
+  await page.route("**/api/ledger/monthly**", (r) => r.fulfill({ json: ledgerMonthFixture(currentMonth(NOW), NOW) }));
+  await page.route("**/api/settings/charging/", (r) => r.fulfill({ json: { home_price_per_kwh: 0.11, home_currency: "USD" } }));
+  await page.route("**/api/settings/charging/offpeak", async (r) => {
+    await wait;
+    await r.fulfill({ json: { configured: false } });
+  });
+  await page.route("**/api/ledger/savings**", async (r) => {
+    await wait;
+    await r.fulfill(saved ? { json: SAVED } : { status: 404, json: {} });
+  });
+  const first = page.locator("[data-ui-area=m-receipts] li").first();
+  const card = page.locator("[data-savings]");
+  const prompt = page.locator("[data-offpeak-prompt]");
+  // In the document, so the browser holding the scroll cannot hide a move.
+  const top = (l: typeof first) => l.evaluate((e) => e.getBoundingClientRect().top + window.scrollY);
+  const away = () => page.getByRole("link", { name: "Truck", exact: true }).first().click();
+  const back = () => page.getByRole("link", { name: "Money", exact: true }).first().click();
+
+  // The savings answer fails on the first visit, and the prompt is late.
+  await page.goto("/money");
+  await expect(first).toBeVisible();
+  let before = await top(first);
+  release();
+  await expect(prompt).toBeVisible();
+  expect(await top(first)).toBe(before);
+  expect(await top(prompt)).toBeGreaterThan(before);
+
+  // Asked again after the failure, and late: below the receipts, which stay where they are.
+  await away();
+  saved = true;
+  wait = new Promise<void>((done) => (release = done));
+  await back();
+  await expect(prompt).toBeVisible();
+  await expect(first).toBeVisible();
+  before = await top(first);
+  expect(await top(prompt)).toBeLessThan(before);
+  release();
+  await expect(card).toContainText("could have saved");
+  expect(await top(first)).toBe(before);
+  expect(await top(card)).toBeGreaterThan(before);
+
+  // Its answer is there by now: it stands above the receipts from the start.
+  await away();
+  await back();
+  await expect(card).toContainText("could have saved");
+  expect(await top(card)).toBeLessThan(await top(first));
+});
+
+test("receipts stay put: a card whose re-read failed keeps its answer and its place", async ({ page }) => {
+  let fail = false;
+  let release = () => {};
+  let wait = Promise.resolve();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubApi(page, { scenario: "parked" });
+  await page.route("**/api/ledger/monthly**", (r) => r.fulfill({ json: ledgerMonthFixture(currentMonth(NOW), NOW) }));
+  await page.route("**/api/settings/charging/offpeak", (r) => r.fulfill({ json: { configured: true } }));
+  await page.route("**/api/ledger/savings**", async (r) => {
+    await wait;
+    await r.fulfill(fail ? { status: 500, json: {} } : { json: SAVED });
+  });
+  const first = page.locator("[data-ui-area=m-receipts] li").first();
+  const card = page.locator("[data-savings]");
+  const top = (l: typeof first) => l.evaluate((e) => e.getBoundingClientRect().top + window.scrollY);
+  const away = () => page.getByRole("link", { name: "Truck", exact: true }).first().click();
+  const back = () => page.getByRole("link", { name: "Money", exact: true }).first().click();
+  const stale = (minutes: number) => page.clock.setFixedTime(new Date(NOW.getTime() + minutes * 60_000)); // stale after five
+  const reread = () => page.waitForResponse("**/api/ledger/savings**").then((r) => r.finished());
+
+  await page.goto("/money");
+  await expect(card).toContainText("could have saved");
+
+  await away();
+  await stale(6);
+  fail = true;
+  const failed = reread();
+  await back();
+  await failed;
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
+  await expect(card).toContainText("could have saved");
+
+  await away();
+  await stale(12);
+  fail = false;
+  wait = new Promise<void>((done) => (release = done));
+  await back();
+  await expect(first).toBeVisible();
+  const before = await top(first);
+  expect(await top(card)).toBeLessThan(before);
+  const answered = reread();
+  release();
+  await answered;
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
+  expect(await top(first)).toBe(before);
+});
