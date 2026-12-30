@@ -31,7 +31,7 @@ import { RAMPS } from "./metrics";
 import { chargingStopCount, isChargingWaypoint } from "../plan/waypoints";
 import { cumulative, pointAtShare, shareOfPoint } from "../plan/elevation";
 import { tripTotalsText } from "../plan/tripTotals";
-import { measurePill, pillAwayFromLine, pillBox, pillSide, placeStopPill, setPills, type Box, type PillSpec } from "./pills";
+import { measurePill, pillAwayFromLine, pillBox, pillSide, placeStopPill, setPills, type Box, type PillSpec, RESERVE_LAYER } from "./pills";
 import { watchDrawn } from "./drawn";
 import { localUnits, usePreferences } from "../lib/preferences";
 import { MAP_CAPTION_PX } from "../lib/mapCaption";
@@ -1197,7 +1197,7 @@ export function TripRouteMap({
         "circle-stroke-width": ["match", ["get", "variant"], ...pick((v) => chargerCircleStyle(v).weight), 1.5] as never,
         "circle-opacity": 0.92,
       },
-    });
+    }, map.getLayer(RESERVE_LAYER) ? RESERVE_LAYER : undefined); // under the trip's own labels, which a dot would otherwise cover
   }
 
   // Effect: wire the charger layer's click → popup once per map.

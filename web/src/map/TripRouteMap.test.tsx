@@ -71,7 +71,13 @@ class FakeMap {
   addSource(id: string, spec?: { data?: unknown }) { this.sources.set(id, { setData: (d: unknown) => { if (id === "rivolt-track") this.lastData = d; } }); if (id === "rivolt-track") this.lastData = spec?.data; }
   lastData: unknown;
   getSource(id: string) { return this.sources.get(id); }
-  addLayer(l: { id: string }) { this.layers.add(l.id); }
+  // The set's order is the drawing order, later on top; beforeId puts a layer under that one, as the library does.
+  addLayer(l: { id: string }, beforeId?: string) {
+    const order = [...this.layers];
+    const at = beforeId ? order.indexOf(beforeId) : -1;
+    order.splice(at < 0 ? order.length : at, 0, l.id);
+    this.layers = new Set(order);
+  }
   removeLayer(id: string) { this.layers.delete(id); }
   removeSource(id: string) { this.sources.delete(id); }
   getLayer(id: string) { return this.layers.has(id) ? {} : undefined; }
@@ -372,6 +378,17 @@ describe("TripRouteMap", () => {
     render(<TripRouteMap route={route} />);
     expect(screen.getByRole("status").textContent).toMatch(/can't be drawn/);
     expect(loadMapLibre).not.toHaveBeenCalled();
+  });
+
+  it("keeps the stops' labels over the charger dots", async () => {
+    // jsdom has no 2D canvas, so no label pictures: a stand-in that draws nothing.
+    const ctx = { measureText: () => ({ width: 40 }), getImageData: (_x: number, _y: number, width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(4) }) };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(new Proxy(ctx, { get: (t, k) => (k in t ? t[k as keyof typeof t] : () => {}), set: () => true }) as never);
+    render(<TripRouteMap route={route} />);
+    await waitFor(() => expect([...(FakeMap.last?.layers ?? [])]).toEqual(expect.arrayContaining(["rivolt-pills", "rivolt-chargers-dots"])));
+    const order = [...FakeMap.last!.layers];
+    expect(order.indexOf("rivolt-chargers-dots")).toBeLessThan(order.indexOf("rivolt-pin-reserve"));
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockRestore();
   });
 
   it("draws a marker per waypoint and reports a click as the waypoint's index", async () => {
