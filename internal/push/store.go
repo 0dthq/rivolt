@@ -28,9 +28,11 @@ type Subscription struct {
 	OnLeftOpen bool
 	// OnTireLow is the opt-in push for a tire the truck itself reports low (default off).
 	OnTireLow bool
-	UserAgent string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// OnPeakRate is the push for a home charge at a dearer rate than the off-peak schedule's cheapest (default on; it needs a schedule).
+	OnPeakRate bool
+	UserAgent  string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 // Preferences captures the per-subscription event filters.
@@ -42,6 +44,7 @@ type Preferences struct {
 	OnMilestones     bool `json:"on_milestones"`
 	OnLeftOpen       bool `json:"on_left_open"`
 	OnTireLow        bool `json:"on_tire_low"`
+	OnPeakRate       bool `json:"on_peak_rate"`
 }
 
 // VAPID is the server identity used to sign outbound push requests.
@@ -173,7 +176,7 @@ func (s *Store) Delete(ctx context.Context, endpoint string) error {
 func (s *Store) List(ctx context.Context) ([]Subscription, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT endpoint, p256dh, auth,
-		       on_charging_done, on_plug_in_reminder, on_anomaly, on_software_update, on_milestones, on_left_open, on_tire_low,
+		       on_charging_done, on_plug_in_reminder, on_anomaly, on_software_update, on_milestones, on_left_open, on_tire_low, on_peak_rate,
 		       COALESCE(user_agent, ''), created_at, updated_at
 		FROM push_subscriptions
 		WHERE user_id = $1
@@ -186,7 +189,7 @@ func (s *Store) List(ctx context.Context) ([]Subscription, error) {
 	for rows.Next() {
 		var v Subscription
 		if err := rows.Scan(&v.Endpoint, &v.P256dh, &v.Auth,
-			&v.OnChargingDone, &v.OnPlugInReminder, &v.OnAnomaly, &v.OnSoftwareUpdate, &v.OnMilestones, &v.OnLeftOpen, &v.OnTireLow,
+			&v.OnChargingDone, &v.OnPlugInReminder, &v.OnAnomaly, &v.OnSoftwareUpdate, &v.OnMilestones, &v.OnLeftOpen, &v.OnTireLow, &v.OnPeakRate,
 			&v.UserAgent, &v.CreatedAt, &v.UpdatedAt); err != nil {
 			return nil, err
 		}
@@ -201,11 +204,11 @@ func (s *Store) Get(ctx context.Context, endpoint string) (*Subscription, error)
 	var v Subscription
 	err := s.db.QueryRowContext(ctx, `
 		SELECT endpoint, p256dh, auth,
-		       on_charging_done, on_plug_in_reminder, on_anomaly, on_software_update, on_milestones, on_left_open, on_tire_low,
+		       on_charging_done, on_plug_in_reminder, on_anomaly, on_software_update, on_milestones, on_left_open, on_tire_low, on_peak_rate,
 		       COALESCE(user_agent, ''), created_at, updated_at
 		FROM push_subscriptions
 		WHERE user_id = $1 AND endpoint = $2`, s.userID, endpoint).Scan(&v.Endpoint, &v.P256dh, &v.Auth,
-		&v.OnChargingDone, &v.OnPlugInReminder, &v.OnAnomaly, &v.OnSoftwareUpdate, &v.OnMilestones, &v.OnLeftOpen, &v.OnTireLow,
+		&v.OnChargingDone, &v.OnPlugInReminder, &v.OnAnomaly, &v.OnSoftwareUpdate, &v.OnMilestones, &v.OnLeftOpen, &v.OnTireLow, &v.OnPeakRate,
 		&v.UserAgent, &v.CreatedAt, &v.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -220,8 +223,20 @@ func (s *Store) Get(ctx context.Context, endpoint string) (*Subscription, error)
 func (v Subscription) prefs() Preferences {
 	return Preferences{
 		OnChargingDone: v.OnChargingDone, OnPlugInReminder: v.OnPlugInReminder, OnAnomaly: v.OnAnomaly, OnSoftwareUpdate: v.OnSoftwareUpdate,
-		OnMilestones: v.OnMilestones, OnLeftOpen: v.OnLeftOpen, OnTireLow: v.OnTireLow,
+		OnMilestones: v.OnMilestones, OnLeftOpen: v.OnLeftOpen, OnTireLow: v.OnTireLow, OnPeakRate: v.OnPeakRate,
 	}
+}
+
+// SetPeakRate sets the peak-rate switch on one of the user's subscriptions. Reports whether the endpoint is the user's.
+func (s *Store) SetPeakRate(ctx context.Context, endpoint string, on bool) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE push_subscriptions SET on_peak_rate = $3, updated_at = NOW()
+		 WHERE user_id = $1 AND endpoint = $2`, s.userID, endpoint, on)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }
 
 // SwitchOffAll turns one opt-in kind (plug_in_reminder, milestones, left_open or tire_low) off on

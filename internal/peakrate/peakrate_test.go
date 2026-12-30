@@ -1,0 +1,114 @@
+package peakrate
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/apohor/rivolt/internal/offpeak"
+	"github.com/apohor/rivolt/internal/rivian"
+)
+
+func plan() Plan {
+	return Plan{
+		Schedule: offpeak.Schedule{TZ: "America/Chicago", Windows: []offpeak.Window{{Days: offpeak.All, Start: "21:00", End: "06:00", Rate: 0.12}}},
+		HomeRate: 0.38, Currency: "USD", HomeLat: 40, HomeLon: -100,
+	}
+}
+
+var chicago, _ = time.LoadLocation("America/Chicago")
+
+func local(h, m int) time.Time { return time.Date(2026, 6, 10, h, m, 0, 0, chicago) }
+
+func TestPrice(t *testing.T) {
+	q, ok := Price(plan(), local(18, 0))
+	if !ok || q.Rate != 0.38 || q.Cheap != 0.12 || !q.CheapFrom.Equal(local(21, 0)) {
+		t.Fatalf("evening: %+v %v", q, ok)
+	}
+	if _, ok := Price(plan(), local(23, 0)); ok {
+		t.Fatal("inside the cheap window")
+	}
+	// A dearer window over a cheaper flat rate: cheap again when it ends.
+	p := plan()
+	p.HomeRate = 0.10
+	p.Schedule.Windows = []offpeak.Window{{Days: offpeak.All, Start: "16:00", End: "20:00", Rate: 0.40}}
+	q, ok = Price(p, local(17, 0))
+	if !ok || q.Cheap != 0.10 || !q.CheapFrom.Equal(local(20, 0)) {
+		t.Fatalf("peak window: %+v %v", q, ok)
+	}
+	if _, ok := Price(p, local(12, 0)); ok {
+		t.Fatal("outside the peak window the flat rate is the cheapest")
+	}
+}
+
+type fake struct {
+	state   *rivian.State
+	at      time.Time
+	plugIn  time.Time
+	claimed map[time.Time]bool
+	v       Vehicle
+}
+
+func (f *fake) Vehicles(context.Context) ([]Vehicle, error)         { return []Vehicle{f.v}, nil }
+func (f *fake) Plan(context.Context, uuid.UUID) (Plan, bool, error) { return plan(), true, nil }
+func (f *fake) Latest(uuid.UUID, string) (*rivian.State, time.Time) { return f.state, f.at }
+func (f *fake) Prune(context.Context, time.Time) (int64, error)     { return 0, nil }
+func (f *fake) PluggedSince(context.Context, uuid.UUID, uuid.UUID) (time.Time, bool, error) {
+	return f.plugIn, true, nil
+}
+func (f *fake) Claim(_ context.Context, _, _ uuid.UUID, p time.Time) (bool, error) {
+	if f.claimed[p] {
+		return false, nil
+	}
+	f.claimed[p] = true
+	return true, nil
+}
+
+func TestOneAlertPerPlugInAndOnlyAtHome(t *testing.T) {
+	f := &fake{claimed: map[time.Time]bool{}, plugIn: local(17, 0), v: Vehicle{VehicleID: uuid.New(), PackKWh: 135},
+		state: &rivian.State{ChargerState: "charging_active", ChargerPowerKW: 11, Latitude: 40, Longitude: -100, BatteryLevelPct: 40, ChargeTargetPct: 80}}
+	var sent []Quote
+	now := local(18, 0)
+	j := &Job{Source: f, Now: func() time.Time { return now }, Deliver: func(_ context.Context, _ uuid.UUID, q Quote) error {
+		sent = append(sent, q)
+		return nil
+	}}
+	tick := func(minutes int) {
+		for range minutes {
+			now = now.Add(time.Minute)
+			f.at = now
+			j.Tick(context.Background())
+		}
+	}
+	f.state.Latitude = 41 // a charger away from home
+	tick(10)
+	if len(sent) != 0 {
+		t.Fatal("sent away from home")
+	}
+	f.state.Latitude = 40
+	tick(4)
+	if len(sent) != 0 {
+		t.Fatal("sent before the charge had run for SustainFor")
+	}
+	tick(20)
+	if len(sent) != 1 || sent[0].TargetPct != 80 || sent[0].Saving < 14 || sent[0].Saving > 14.1 {
+		t.Fatalf("sent %+v", sent)
+	}
+	f.state.ChargerState = "charging_complete"
+	tick(2)
+	f.state.ChargerState = "charging_active"
+	tick(10)
+	if len(sent) != 1 {
+		t.Fatal("a second alert for the same plug-in")
+	}
+	f.plugIn = local(19, 0)
+	f.state.ChargerState = "charger_disconnected"
+	tick(2)
+	f.state.ChargerState = "charging_active"
+	tick(10)
+	if len(sent) != 2 {
+		t.Fatalf("the next plug-in gets its own: %d", len(sent))
+	}
+}

@@ -524,6 +524,7 @@ func OldestHistory(ctx context.Context, d *sql.DB, uid uuid.UUID) (time.Time, er
 		`(SELECT min(started_at) FROM own_trip_items WHERE user_id = $1)`,
 		`(SELECT min(created_at) FROM push_notifications WHERE user_id = $1)`,
 		`(SELECT min(episode_started_at) FROM left_open_alerts WHERE user_id = $1)`,
+		`(SELECT min(sent_at) FROM peak_rate_alerts WHERE user_id = $1)`,
 	}
 	for _, t := range copies {
 		parts = append(parts, `(SELECT min(at) FROM "`+t+`" WHERE user_id = $1)`) // a catalog name that matches thinnedCopies' pattern
@@ -562,6 +563,7 @@ func DeleteUserHistoryBefore(ctx context.Context, d *sql.DB, uid uuid.UUID, cuto
 			AND (c.own_charger_id = o.id OR (c.started_at >= o.created_at AND c.max_power_kw >= 50 AND abs(c.lat - o.lat) < 0.0014 AND abs(c.lon - o.lon) < 0.005)))`,
 		`DELETE FROM push_notifications WHERE user_id = $1 AND created_at < $2`,
 		`DELETE FROM left_open_alerts WHERE user_id = $1 AND episode_started_at < $2`,
+		`DELETE FROM peak_rate_alerts WHERE user_id = $1 AND sent_at < $2`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, uid, cutoff); err != nil {
 			return fmt.Errorf("delete history before: %w", err)
