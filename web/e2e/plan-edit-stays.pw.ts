@@ -45,8 +45,9 @@ for (const width of [390, 1280]) for (const how of ["a saved trip is opened", "a
     else await page.evaluate(() => (document.querySelector("[data-plan-submit] button") as HTMLElement).click());
     await expect.poll(() => page.evaluate(() => (window as unknown as W).tops.length)).toBeGreaterThan(0);
     await page.waitForTimeout(1500);
+    // And enough painted frames, however slow the machine: past the banner's frame too.
+    await expect.poll(() => page.evaluate(() => (window as unknown as W).tops.length)).toBeGreaterThan(10);
     const tops = await page.evaluate(() => (window as unknown as W).tops);
-    expect(tops.length).toBeGreaterThan(10);
     if (width < 600 || !how.endsWith("after it")) expect([...new Set(tops)]).toHaveLength(1);
     if (width < 600) {
       const bar = await page.evaluate(() => document.querySelector("header.sticky")!.getBoundingClientRect().bottom);
