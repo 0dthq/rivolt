@@ -201,7 +201,7 @@ export function DrivesOverviewMap({
       cleanups.push(() => tip.remove());
 
       const lons = all.map((p) => p[1]), lats = all.map((p) => p[0]);
-      map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: { top: 48, left: 48, right: 48, bottom: 64 }, maxZoom: 11, animate: false });
+      map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: { top: 48, left: 48, right: 48, bottom: Math.max(64, ((card as { el?: HTMLElement } | null)?.el?.offsetHeight ?? 0) + 36) }, maxZoom: 11, animate: false });
 
       // Replace the straight placeholders with road-snapped routes, ROUTE_CONCURRENCY at a time; one redraw per frame however many arrive.
       if (needsRoute.length > 0) {
