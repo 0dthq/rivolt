@@ -108,7 +108,6 @@ export default function NowCard({
   images,
   model,
   showTelemetryLink = true,
-  hold = false,
 }: {
   vehicleID: string;
   vehicleName: string;
@@ -117,8 +116,6 @@ export default function NowCard({
   model?: string | null;
   // /live needs a signed-in session, so the public demo turns it off.
   showTelemetryLink?: boolean;
-  // The page has stopped waiting and what goes under the card is still out: a card not drawn yet waits to come in with it.
-  hold?: boolean;
 }) {
   // Live is hidden while impersonating (matches AppLayout).
   const impersonating = useImpersonationTarget() != null;
@@ -130,7 +127,6 @@ export default function NowCard({
   }, []);
 
   const stopMeasuring = useRef<(() => void) | null>(null);
-  const drawn = useRef(false);
   const stateQ = useQuery({
     queryKey: ["rivian", "state", vehicleID],
     queryFn: () => backend.vehicleState(vehicleID),
@@ -187,28 +183,25 @@ export default function NowCard({
     return open ? row : null;
   }, [chargesQ.data, state, vehicleID]);
 
-  // The tracker catches up in an effect, a render after the frame arrives: without it an asleep truck's first draw reads as a parked one
-  // with a stale reading, and its graph's room is drawn short. advance() leaves a frame it has folded in as it is.
-  const seen = state ? advance(tracker, state, nowMs) : tracker;
   const view = useMemo<NowView | null>(() => {
     if (!state) return null;
     const home = homeQ.data?.set ? homeQ.data : null;
     return computeNow({
       state,
       nowMs,
-      asleepSinceMs: seen.asleepSinceMs,
+      asleepSinceMs: tracker.asleepSinceMs,
       socAtChargeStart: server?.charge ? server.charge.soc_start : openCharge ? openCharge.StartSoCPct : null,
       peakKw: server?.charge
-        ? Math.max(server.charge.peak_kw, seen.peakKw)
+        ? Math.max(server.charge.peak_kw, tracker.peakKw)
         : openCharge
-          ? Math.max(openCharge.MaxPowerKW, seen.peakKw)
+          ? Math.max(openCharge.MaxPowerKW, tracker.peakKw)
           : null,
       server,
       packKwh,
       homeRate: chargingQ.data?.home_price_per_kwh ?? null,
       home,
     });
-  }, [state, nowMs, seen.asleepSinceMs, seen.peakKw, openCharge, server, packKwh, homeQ.data, chargingQ.data]);
+  }, [state, nowMs, tracker, openCharge, server, packKwh, homeQ.data, chargingQ.data]);
 
   // An old reading keeps the layout of what the truck was doing (lib/nowState shapeView).
   const old = view != null && isOld(view);
@@ -308,8 +301,7 @@ export default function NowCard({
     },
     [vehicleID, kind],
   );
-  if (stateQ.isLoading || (hold && !drawn.current)) return <NowCardSkeleton vehicleID={vehicleID} />;
-  drawn.current = true;
+  if (stateQ.isLoading) return <NowCardSkeleton vehicleID={vehicleID} />;
   if (!state || !view || !shape) {
     return (
       <section aria-label="Now" className="space-y-2">
@@ -327,8 +319,7 @@ export default function NowCard({
     view,
     state,
     vehicleName,
-    // The record's own count is for a server with no /now; while /now is out it would show a note that /now then takes back.
-    failedSleepsToday: nowQ.isPending ? 0 : failed,
+    failedSleepsToday: failed,
     failedSleeps6h: server ? server.failed_sleeps_6h : null,
     tireMinBar: server?.tire_pressure_min_bar ?? null,
   });
