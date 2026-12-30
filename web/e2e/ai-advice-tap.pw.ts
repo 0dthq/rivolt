@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // AI trip advice is sent only after an explicit tap that says what it sends. It used to fire on its own for trips
 // over 200 miles or with a charging stop, which the privacy policy ("only if you turn it on") does not allow.
@@ -8,6 +9,7 @@ const pt = (label: string, lat: number, lon: number) => ({ lat, lon, label });
 const INPUTS = { origin: pt("Chicago", 41.88, -87.63), destination: pt("Denver", 39.74, -104.99), extra_stops: [], overnight_flags: [] };
 
 async function plan(page: Page, ai: boolean) {
+  await page.clock.install(); // the page's timers can be run ahead
   await stubApi(page);
   const advice: unknown[] = [];
   const j = (b: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(b) });
@@ -39,7 +41,9 @@ for (const v of [
     const page = await ctx.newPage();
     const advice = await plan(page, true);
     // Give anything automatic time to fire, then check none did.
-    await page.waitForTimeout(1500);
+    await quiet(page);
+    await page.clock.runFor(10_000);
+    await quiet(page);
     expect(advice).toHaveLength(0);
     const card = page.getByRole("heading", { name: "Trip analysis" }).locator("xpath=ancestor::*[self::section or self::div][1]");
     await expect(page.locator("[data-ai-disclosure]")).toContainText("Nothing is sent until you tap.");
@@ -56,7 +60,9 @@ test("without an AI provider there is no advice card and nothing is sent", async
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   const page = await ctx.newPage();
   const advice = await plan(page, false);
-  await page.waitForTimeout(1200);
+  await quiet(page);
+  await page.clock.runFor(10_000);
+  await quiet(page);
   await expect(page.getByRole("button", { name: "Get AI advice" })).toHaveCount(0);
   await expect(page.locator("[data-ai-disclosure]")).toHaveCount(0);
   expect(advice).toHaveLength(0);

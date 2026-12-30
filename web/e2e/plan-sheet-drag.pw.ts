@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The planner's sheet on a phone, dragged (a mouse here; the same code path as a finger, which qa checks on the simulator): a medium flick from the
 // peek opens half, not the details; a drag past half opens the details; at full a drag down in the details scrolls them until they are at their top,
@@ -41,7 +42,7 @@ async function drag(page: Page, x: number, y: number, dx: number, dy: number, n:
   await page.mouse.down();
   for (let i = 1; i <= n; i++) {
     await page.mouse.move(x + (dx * i) / n, y + (dy * i) / n);
-    if (wait) await page.waitForTimeout(wait);
+    if (wait) await quiet(page);
   }
   await page.mouse.up();
 }
@@ -89,7 +90,7 @@ test("@webkit iphone: sheet drags settle by distance and speed", async ({ browse
   await page.locator("[data-plan-sheet-handle]").press("End");
   await expect(sheet).toHaveAttribute("data-snap", "full");
   await page.setViewportSize({ width: 390, height: 700 });
-  await page.waitForTimeout(300);
+  await quiet(page);
   await expect(sheet).toHaveAttribute("data-snap", "full");
   const box = (await sheet.boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(700);
