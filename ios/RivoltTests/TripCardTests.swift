@@ -120,4 +120,27 @@ final class TripCardTests: XCTestCase {
     }
 
     func testTheFileNameSaysNoPlaceDateOrName() { XCTAssertEqual(TripCardLogic.fileName, "rivolt-trip.png") }
+
+    func testAThereAndBackNamesItsTwoLines() throws {
+        let t = try trip()
+        var e = try extras()
+        e.ways = ["out", "back"]
+        var parts = ShareParts.priv
+        parts.map = true
+        let m = TripCardLogic.model(t, vehicle: "R1T", metric: false, parts: parts, extras: e, cost: WholeTripLogic.cost(t, charges: nil), calendar: utc)
+        XCTAssertEqual(m.ways, .init(tags: ["out", "back"], out: "There · Jun 12", back: "Back · Jun 15"))
+        XCTAssertNil(try model(t, parts).ways, "a server that names no ways draws one line")
+        XCTAssertEqual(WholeTripLogic.wayDays(t, "out"), "Jun 12", "a day with no drive that way is not counted")
+        let json = String(decoding: try Fixture.data("whole_trip"), as: UTF8.self)
+            .replacingOccurrences(of: #""drv_there": "local""#, with: #""drv_there": "out""#)
+        XCTAssertEqual(WholeTripLogic.wayDays(try JSON.decoder().decode(WholeTrip.self, from: Data(json.utf8)), "out"), "Jun 12-13")
+        // Each lane sits to the right of its travel, so the two ways over one road part, and both end on the stored points.
+        let road = [CGPoint(x: 0, y: 0), CGPoint(x: 300, y: 0), CGPoint(x: 600, y: 0)]
+        let lanes = WayLanes.cardLanes([road, road.reversed()], tags: ["out", "back"])
+        for (lane, side) in [(lanes[0], 1.0), (lanes[1], -1.0)] {
+            for q in lane where q.x > 50 && q.x < 550 { XCTAssertEqual(q.y, side * WayLanes.card.offset, accuracy: 0.001) }
+            XCTAssertEqual(lane.first?.y ?? 1, 0, accuracy: 0.001)
+            XCTAssertEqual(lane.last?.y ?? 1, 0, accuracy: 0.001)
+        }
+    }
 }

@@ -5,7 +5,7 @@ import UIKit
 
 /// The basemap under the share card's route (the web's shareBasemap.ts): the area the drive went through, drawn by MapLibre's
 /// snapshotter from our own tile archive and laid under the line by the card painter. The style is the app's dark basemap with no
-/// symbol layer (so no labels at any zoom), no glyphs and no sprite; the only request is the server's tile archive. The route is
+/// symbol layer (so no labels at any zoom; the light basemap under the trip receipt's light paper), no glyphs and no sprite; the only request is the server's tile archive. The route is
 /// the server's trimmed postcard route (both ends and the saved home already cut off), so the map shows no more than the line did.
 /// The map is framed to the segments with at least 10% padding and never past zoom 12, with no marker, pin, scale or compass, and
 /// the result is pixels only: coordinates leave this file only as the line's pixel positions in the picture. Never MKMapSnapshotter
@@ -27,12 +27,15 @@ enum ShareBasemap {
         let image: UIImage
         let lines: [[CGPoint]]
         let size: CGSize
+        /// The light map, under a card on light paper.
+        var light = false
     }
 
-    /// The card's map style: the app's dark basemap whatever the appearance (the card is a fixed dark image), labels off: every symbol
+    /// The card's map style: the app's dark basemap whatever the appearance (the card is a fixed dark image), or its light one for the
+    /// receipt's light paper; labels off: every symbol
     /// layer dropped and the glyph and sprite URLs with them. Nil when the bundled style is missing.
-    static func style(server: URL, bundle: Bundle = .main) -> String? {
-        guard let raw = MapStyle.json(dark: true, server: server, bundle: bundle),
+    static func style(server: URL, light: Bool = false, bundle: Bundle = .main) -> String? {
+        guard let raw = MapStyle.json(dark: !light, server: server, bundle: bundle),
               var root = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any],
               let layers = root["layers"] as? [[String: Any]] else { return nil }
         root["layers"] = layers.filter { ($0["type"] as? String) != "symbol" }
@@ -60,10 +63,10 @@ enum ShareBasemap {
     /// The picture for the postcard `segments`, or nil when it can't be drawn (no bundled style, a tile read that failed, no answer in
     /// time): the card then carries the plain line.
     @MainActor
-    static func render(segments: [String], width: Double = Self.width, height: Double, server: URL, token: String?) async -> Picture? {
+    static func render(segments: [String], width: Double = Self.width, height: Double, server: URL, token: String?, light: Bool = false) async -> Picture? {
         let size = CGSize(width: width, height: height)
         let paths = segments.map { DriveRoute.decode($0, precision: 6) }.filter { $0.count >= 2 }
-        guard let frame = frame(paths, size: size), let style = style(server: server) else { return nil }
+        guard let frame = frame(paths, size: size), let style = style(server: server, light: light) else { return nil }
         MapNetwork.prepare(server: server, token: token)
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("share-basemap-\(UUID().uuidString).json")
         guard (try? Data(style.utf8).write(to: file, options: [.atomic, .completeFileProtection])) != nil else { return nil }
@@ -85,7 +88,7 @@ enum ShareBasemap {
         }
         guard let snapshot else { return nil }
         let lines = paths.map { $0.map { snapshot.point(for: CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon)) } }
-        return Picture(image: snapshot.image, lines: lines, size: size)
+        return Picture(image: snapshot.image, lines: lines, size: size, light: light)
     }
 
     /// Resumes a continuation once, whichever of the snapshot and the timeout comes first.

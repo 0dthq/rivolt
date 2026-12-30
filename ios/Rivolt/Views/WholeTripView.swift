@@ -179,7 +179,8 @@ private struct WholeTripContent<Own: View>: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         own
-        WholeTripMap(routes: model.routes, stops: model.stops, failed: model.mapFailed)
+        WholeTripMap(routes: model.routes, stops: model.stops, failed: model.mapFailed,
+                     wayNames: [.out: WholeTripLogic.wayLabel(trip, "out"), .back: WholeTripLogic.wayLabel(trip, "back")])
         PairGrid(items: WholeTripLogic.totals(trip, cost: cost, metric: metric)) { KpiTileView(tile: $0) }
             .accessibilityElement(children: .contain).accessibilityIdentifier("trip-totals")
         insights(metric: metric)
@@ -334,15 +335,16 @@ private struct WholeTripMap: View {
     let routes: [ActivityMapModel.Drive]?
     let stops: [MapCharge]
     let failed: Bool
+    let wayNames: [TripWay: String]
 
     var body: some View {
         if let routes {
             if !routes.isEmpty || !stops.isEmpty {
-                ActivityMapView(drives: routes, charges: stops, filter: .all, interactive: false, label: "Map of this trip")
+                ActivityMapView(drives: routes, charges: stops, filter: .all, interactive: false, label: "Map of this trip", wayNames: wayNames)
                     .allowsHitTesting(false)
                     .frame(height: 300)
                     .opensFullScreenMap(enabled: true, title: "Trip", recenterLabel: "Recenter on the trip") { recenter in
-                        ActivityMapView(drives: routes, charges: stops, filter: .all, recenter: recenter, label: "Map of this trip")
+                        ActivityMapView(drives: routes, charges: stops, filter: .all, recenter: recenter, label: "Map of this trip", wayNames: wayNames)
                     }
                     .accessibilityIdentifier("trip-map")
             }

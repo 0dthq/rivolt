@@ -1,4 +1,5 @@
 import MapLibre
+import SwiftUI
 import XCTest
 @testable import Rivolt
 
@@ -114,6 +115,234 @@ final class ActivityMapTests: XCTestCase {
         XCTAssertEqual(ActivityMapRepresentable.Coordinator.pick(["id": "d1", "at": NSNumber(value: 1_800_000_000.0)]),
                        .drive(id: "d1", startedAt: Date(timeIntervalSince1970: 1_800_000_000)))
         XCTAssertNil(ActivityMapRepresentable.Coordinator.pick(["at": 1]))
+    }
+
+    func testAThereAndBackDrawsTwoLanesInTheLightMapsColours() throws {
+        let road = [DriveRoute.Point(lat: 30, lon: -97), .init(lat: 32, lon: -97)]
+        var drives = [ActivityMapModel.Drive(id: "o", startedAt: .now, points: road, way: .out),
+                      ActivityMapModel.Drive(id: "b", startedAt: .now, points: road.reversed(), way: .back),
+                      ActivityMapModel.Drive(id: "l", startedAt: .now, points: [road[1], .init(lat: 32.001, lon: -97)], way: .local)]
+        XCTAssertEqual(ActivityMapModel.legendWays(drives), [.out, .back], "a hop that stays on the two ways is not named")
+        drives[2] = .init(id: "l", startedAt: .now, points: [road[1], .init(lat: 32, lon: -96)], way: .local)
+        XCTAssertEqual(ActivityMapModel.legendWays(drives), [.out, .back, .local])
+
+        let coordinator = ActivityMapRepresentable.Coordinator(drives: drives, charges: [], filter: .all, onHealth: { _ in })
+        let server = URL(string: "https://rivolt.example")!
+        let map = MLNMapView.displayOnly(styleJSON: try XCTUnwrap(MapStyle.json(dark: false, server: server)), watch: coordinator, interactive: true)
+        map.overrideUserInterfaceStyle = .light
+        let deadline = Date().addingTimeInterval(5)
+        while map.style?.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("drives")) == nil, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        let style = try XCTUnwrap(map.style)
+        let line = try XCTUnwrap(style.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("drives")) as? MLNLineStyleLayer)
+        let laid = ActivityMapRepresentable.Coordinator.laid(drives, zoom: 6)
+        XCTAssertNotEqual(laid.lines[0][laid.lines[0].count / 2].longitude, -97, "the way there is drawn beside the road")
+        XCTAssertEqual(laid.lines[0].first?.latitude ?? 0, 30, accuracy: 1e-6, "and starts on the stored point")
+        XCTAssertNotNil(style.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("arrows-out")))
+        XCTAssertNotNil(style.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("arrows-back")))
+        XCTAssertEqual(line.lineWidth, NSExpression(forConstantValue: WayLanes.map.line))
+        XCTAssertEqual(line.lineOpacity, NSExpression(forConstantValue: 1), "solid lanes: nothing darkens where they meet")
+        XCTAssertNotNil(style.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("casing")), "the halo on the light map")
+        let light = UITraitCollection(userInterfaceStyle: .light)
+        XCTAssertEqual(UIColor(TripWay.out.color(twoWays: true)).resolvedColor(with: light), UIColor(red: 0x04 / 255.0, green: 0x78 / 255.0, blue: 0x57 / 255.0, alpha: 1))
+    }
+
+    /// The phone in light, the app set to dark: the style can load before the map view has the app's dark.
+    func testTheLanesTakeTheAppsDarkNotTheViews() throws {
+        let road = [DriveRoute.Point(lat: 30, lon: -97), .init(lat: 32, lon: -97)]
+        let drives = [ActivityMapModel.Drive(id: "o", startedAt: .now, points: road, way: .out),
+                      ActivityMapModel.Drive(id: "b", startedAt: .now, points: road.reversed(), way: .back)]
+        let coordinator = ActivityMapRepresentable.Coordinator(drives: drives, charges: [], filter: .all, onHealth: { _ in })
+        coordinator.dark = true
+        let map = MLNMapView.displayOnly(styleJSON: try XCTUnwrap(MapStyle.json(dark: true, server: URL(string: "https://rivolt.example")!)), watch: coordinator, interactive: true)
+        map.overrideUserInterfaceStyle = .light
+        let deadline = Date().addingTimeInterval(5)
+        while map.style?.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("drives")) == nil, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        let style = try XCTUnwrap(map.style)
+        coordinator.styleLoaded(map, style)
+        XCTAssertNil(style.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("casing")), "no white halo in dark")
+        XCTAssertTrue(Self.has(style.image(forName: ActivityMapRepresentable.Coordinator.layerID("arrow") + "-out"), 0x34, 0xD3, 0x99), "the dark map's colour")
+    }
+
+    /// Every theme colour on the map follows the app, both ways round: the L2 ring's centre is the page's background.
+    func testTheMapFollowsTheAppNotThePhone() throws {
+        for dark in [true, false] {
+            let coordinator = ActivityMapRepresentable.Coordinator(drives: [], charges: [MapCharge(id: "c", startedAt: .now, lat: 30, lon: -97, maxPowerKW: 9, kind: "ac")],
+                                                                   filter: .all, onHealth: { _ in })
+            coordinator.dark = dark
+            let server = URL(string: "https://rivolt.example")!
+            let map = MLNMapView.displayOnly(styleJSON: try XCTUnwrap(MapStyle.json(dark: dark, server: server)), watch: coordinator, interactive: true)
+            map.overrideUserInterfaceStyle = dark ? .light : .dark
+            let id = ActivityMapRepresentable.Coordinator.layerID("charge-\(MapCharge.Bucket.l2.rawValue)")
+            let deadline = Date().addingTimeInterval(5)
+            while map.style?.layer(withIdentifier: id) == nil, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            let style = try XCTUnwrap(map.style)
+            UITraitCollection(userInterfaceStyle: dark ? .light : .dark).performAsCurrent { coordinator.styleLoaded(map, style) }
+            let ring = try XCTUnwrap(style.layer(withIdentifier: id) as? MLNCircleStyleLayer)
+            var white: CGFloat = 0
+            try XCTUnwrap(ring.circleColor.constantValue as? UIColor).getWhite(&white, alpha: nil)
+            XCTAssertEqual(white < 0.5, dark, "the ring's centre, app dark \(dark)")
+        }
+    }
+
+    /// Light or dark switched while the page is open: the halo goes and comes, and the lines take the other colours.
+    func testSwitchingLightAndDarkRecoloursTheLanes() throws {
+        let road = [DriveRoute.Point(lat: 30, lon: -97), .init(lat: 32, lon: -97)]
+        let drives = [ActivityMapModel.Drive(id: "o", startedAt: .now, points: road, way: .out),
+                      ActivityMapModel.Drive(id: "b", startedAt: .now, points: road.reversed(), way: .back)]
+        let coordinator = ActivityMapRepresentable.Coordinator(drives: drives, charges: [], filter: .all, onHealth: { _ in })
+        let server = URL(string: "https://rivolt.example")!
+        coordinator.dark = false
+        let map = MLNMapView.displayOnly(styleJSON: try XCTUnwrap(MapStyle.json(dark: false, server: server)), watch: coordinator, interactive: true)
+        map.overrideUserInterfaceStyle = .light
+        let casing = ActivityMapRepresentable.Coordinator.layerID("casing"), arrow = ActivityMapRepresentable.Coordinator.layerID("arrow") + "-out"
+        func wait(_ done: () -> Bool) {
+            let deadline = Date().addingTimeInterval(5)
+            while !done(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        }
+        wait { map.style?.layer(withIdentifier: casing) != nil }
+        XCTAssertNotNil(map.style?.layer(withIdentifier: casing))
+        XCTAssertTrue(Self.has(map.style?.image(forName: arrow), 0x04, 0x78, 0x57))
+        for dark in [true, false] {
+            coordinator.dark = dark
+            coordinator.setStyle(try XCTUnwrap(MapStyle.json(dark: dark, server: server)), on: map)
+            wait { map.style?.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("drives")) != nil && (map.style?.layer(withIdentifier: casing) == nil) == dark }
+            XCTAssertEqual(map.style?.layer(withIdentifier: casing) == nil, dark, "halo, dark \(dark)")
+            XCTAssertTrue(dark ? Self.has(map.style?.image(forName: arrow), 0x34, 0xD3, 0x99) : Self.has(map.style?.image(forName: arrow), 0x04, 0x78, 0x57), "colour, dark \(dark)")
+        }
+    }
+
+    /// Whether the image has a pixel of this colour.
+    private static func has(_ image: UIImage?, _ r: Int, _ g: Int, _ b: Int) -> Bool {
+        guard let cg = image?.cgImage else { return false }
+        var d = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+        CGContext(data: &d, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: cg.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        for i in stride(from: 0, to: d.count, by: 4) where d[i + 3] > 250 {
+            let dr: Int = abs(Int(d[i]) - r)
+            let dg: Int = abs(Int(d[i + 1]) - g)
+            let db: Int = abs(Int(d[i + 2]) - b)
+            if dr < 8, dg < 8, db < 8 { return true }
+        }
+        return false
+    }
+
+    /// A charge's mark on an arrow's spot: the arrow slides along the line, none is dropped.
+    func testArrowsKeepClearOfAChargesMark() throws {
+        let road = [DriveRoute.Point(lat: 30, lon: -97), .init(lat: 32, lon: -97)]
+        let drives = [ActivityMapModel.Drive(id: "o", startedAt: .now, points: road, way: .out),
+                      ActivityMapModel.Drive(id: "b", startedAt: .now, points: road.reversed(), way: .back)]
+        let zoom = 9.0, plain = ActivityMapRepresentable.Coordinator.laid(drives, zoom: zoom).arrows
+        let under = try XCTUnwrap(plain.first { $0.way == "out" })
+        let charge = MapCharge(id: "c", startedAt: .now, lat: under.at.latitude, lon: under.at.longitude, maxPowerKW: 180, kind: "dcfc")
+        let moved = ActivityMapRepresentable.Coordinator.laid(drives, zoom: zoom, charges: [charge]).arrows
+        XCTAssertEqual(moved.count, plain.count)
+        let world = 512 * pow(2, zoom)
+        // North-south here: screen points from degrees of latitude, Mercator at about 31 N.
+        let perDegree: Double = world / 360 / cos(charge.lat * Double.pi / 180)
+        var gap = Double.infinity
+        for arrow in moved where arrow.way == "out" {
+            let apart: Double = abs(arrow.at.latitude - charge.lat)
+            gap = min(gap, apart * perDegree)
+        }
+        let clear: CGFloat = ActivityMapRepresentable.fastBadge / 2 + WayLanes.map.arrowLong / 2
+        XCTAssertGreaterThan(gap, Double(clear))
+    }
+
+    func testTheLanesAndArrowsAreTheWebsNumbers() throws {
+        struct Numbers: Decodable { let line, casing, offset, arrowLong, arrowWide, rim, round: CGFloat }
+        struct Pair: Decodable { let out, back: String }
+        struct Colors: Decodable { let light, dark: Pair }
+        struct Web: Decodable { let colors: Colors; let notch: CGFloat; let map, card: Numbers }
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let web = try JSONDecoder().decode(Web.self, from: Data(contentsOf: root.appendingPathComponent("web/src/map/wayLook.json")))
+        for (ours, theirs) in [(WayLanes.map, web.map), (WayLanes.card, web.card)] {
+            XCTAssertEqual([ours.line, ours.casing, ours.offset, ours.arrowLong, ours.arrowWide, ours.rim, ours.round],
+                           [theirs.line, theirs.casing, theirs.offset, theirs.arrowLong, theirs.arrowWide, theirs.rim, theirs.round])
+        }
+        XCTAssertEqual(WayLanes.notch, web.notch)
+        func hex(_ c: Color, _ style: UIUserInterfaceStyle) -> String {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            UIColor(c).resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).getRed(&r, green: &g, blue: &b, alpha: &a)
+            return String(format: "#%02x%02x%02x", Int((r * 255).rounded()), Int((g * 255).rounded()), Int((b * 255).rounded()))
+        }
+        XCTAssertEqual([hex(Theme.tripLaneOut, .light), hex(Theme.tripLaneBack, .light)], [web.colors.light.out, web.colors.light.back])
+        XCTAssertEqual([hex(Theme.tripLaneOut, .dark), hex(Theme.tripLaneBack, .dark)], [web.colors.dark.out, web.colors.dark.back])
+        XCTAssertEqual([hex(try XCTUnwrap(TripReceiptCanvas.wayColor("out")), .light), hex(try XCTUnwrap(TripReceiptCanvas.wayColor("back")), .light)], [web.colors.light.out, web.colors.light.back])
+    }
+
+    /// The made-up trip of the pictures, in the trip page's own points (the web's test fixture).
+    func testThePictureTripEndsOnItsPointsAndHasAnArrowOnTheEasternPart() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let trip = try JSONDecoder().decode([String: [[CGFloat]]].self, from: Data(contentsOf: root.appendingPathComponent("web/src/map/__fixtures__/ways-trip.json")))
+        func points(_ key: String) -> [CGPoint] { (trip[key] ?? []).map { CGPoint(x: $0[0], y: $0[1]) } }
+        for variant in ["same", "diff"] {
+            let legs = [("out", points("d1")), ("out", points("d2")), ("back", points(variant + "4")), ("back", points(variant + "5"))]
+            let lanes = WayLanes.lanes(legs.map { (way: $0.0, points: $0.1) }, look: WayLanes.map, taper: 28, join: 1)
+            for (lane, end) in [(0, true), (1, false), (2, true), (3, false)] {
+                let drawn = try XCTUnwrap(end ? lanes[lane].first : lanes[lane].last), stored = try XCTUnwrap(end ? legs[lane].1.first : legs[lane].1.last)
+                XCTAssertLessThan(hypot(drawn.x - stored.x, drawn.y - stored.y), 0.1, "\(variant) lane \(lane)")
+            }
+            let east = legs.flatMap(\.1).map(\.x).max() ?? 0
+            for way in ["out", "back"] {
+                let arrows = WayLanes.arrowPlaces(zip(legs, lanes).filter { $0.0.0 == way }.map(\.1))
+                XCTAssertEqual(arrows.count, 3)
+                XCTAssertGreaterThan(arrows.map(\.at.x).max() ?? 0, east - 90, "\(variant) \(way)")
+            }
+        }
+    }
+
+    /// Smoothing, offset and hook removal are all in screen points, so zoomed in the lane stays on its road.
+    func testZoomedInTheLanesStayOnTheirRoad() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let trip = try JSONDecoder().decode([String: [[CGFloat]]].self, from: Data(contentsOf: root.appendingPathComponent("web/src/map/__fixtures__/ways-trip.json")))
+        func away(_ p: CGPoint, _ line: [CGPoint]) -> CGFloat {
+            line.indices.map { i in
+                let a = line[i], b = line[min(i + 1, line.count - 1)], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy
+                let t = l2 > 0 ? max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0
+                return hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
+            }.min() ?? 0
+        }
+        // The lane's own offset on a corner (1.5 times it) and half the smoothing window.
+        let few = WayLanes.map.offset * 1.5 + WayLanes.map.round / 2
+        for zoom in [CGFloat(4), 16, 64] {
+            let legs = ["d1", "d2", "same4", "same5"].enumerated().map { i, key in
+                (way: i < 2 ? "out" : "back", points: (trip[key] ?? []).map { CGPoint(x: $0[0] * zoom, y: $0[1] * zoom) })
+            }
+            for (leg, drawn) in zip(legs, WayLanes.lanes(legs, look: WayLanes.map, taper: 28, join: 1)) {
+                XCTAssertLessThan(drawn.map { away($0, leg.points) }.max() ?? 0, few, "zoom \(zoom)")
+                XCTAssertLessThan(leg.points.map { away($0, drawn) }.max() ?? 0, few, "zoom \(zoom)")
+            }
+        }
+    }
+
+    func testTheRouteEndsAboveTheLegend() throws {
+        let road = [DriveRoute.Point(lat: 30, lon: -97), .init(lat: 33, lon: -97)]
+        let drives = [ActivityMapModel.Drive(id: "o", startedAt: .now, points: road, way: .out)]
+        let coordinator = ActivityMapRepresentable.Coordinator(drives: drives, charges: [], filter: .all, onHealth: { _ in })
+        let server = URL(string: "https://rivolt.example")!
+        let map = MLNMapView.displayOnly(styleJSON: try XCTUnwrap(MapStyle.json(dark: false, server: server)), watch: coordinator, interactive: true)
+        map.frame = CGRect(x: 0, y: 0, width: 360, height: 300)
+        map.layoutIfNeeded()
+        let deadline = Date().addingTimeInterval(5)
+        while map.style?.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("drives")) == nil, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        coordinator.cover(90, on: map)
+        let south = map.convert(CLLocationCoordinate2D(latitude: 30, longitude: -97), toPointTo: map)
+        XCTAssertLessThanOrEqual(south.y, 300 - 90, "the start of the way is above what covers the map's foot")
+    }
+
+    func testAnArrowPointsAlongTheWayNotAlongAZigzag() throws {
+        // North up the screen, with a sideways kink where the arrow lands.
+        let road = [CGPoint(x: 0, y: 1000), CGPoint(x: 0, y: 505), CGPoint(x: 30, y: 500), CGPoint(x: 0, y: 495), CGPoint(x: 0, y: 0)]
+        let arrow = try XCTUnwrap(WayLanes.arrowPlaces([road], at: [0.5]).first)
+        XCTAssertEqual(arrow.angle, -.pi / 2, accuracy: 0.35)
+    }
+
+    func testTheTwoWaysArrowsAreNeverSideBySide() {
+        let road = [CGPoint(x: 0, y: 0), CGPoint(x: 1200, y: 0)]
+        let out = WayLanes.arrowPlaces([road]), back = WayLanes.arrowPlaces([road.reversed()])
+        XCTAssertFalse(out.isEmpty || back.isEmpty)
+        // The closest pair is a tenth of the way apart: 120 here.
+        for p in out { for q in back { XCTAssertGreaterThan(abs(p.at.x - q.at.x), 100) } }
     }
 
     func testTheMapDrawsTheMonthAndFitsWhatTheFilterShows() throws {
