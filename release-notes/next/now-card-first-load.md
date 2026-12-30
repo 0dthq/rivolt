@@ -1,0 +1,1 @@
+- On a slow first load, the page below the Now card shifts much less when the truck's status arrives.
