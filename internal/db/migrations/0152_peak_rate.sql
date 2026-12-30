@@ -9,7 +9,7 @@
 -- Rollback: DROP TABLE peak_rate_alerts; ALTER TABLE push_subscriptions DROP COLUMN on_peak_rate;
 --           ALTER TABLE push_apns_devices DROP COLUMN on_peak_rate;
 
-SET LOCAL lock_timeout = '5s';
+SET LOCAL lock_timeout = '2s';
 
 ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS on_peak_rate BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE push_apns_devices  ADD COLUMN IF NOT EXISTS on_peak_rate BOOLEAN NOT NULL DEFAULT TRUE;
