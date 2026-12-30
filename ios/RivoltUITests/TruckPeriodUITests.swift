@@ -63,6 +63,7 @@ final class TruckPeriodUITests: XCTestCase {
                                                           here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
         app.launchEnvironment["RIVOLT_UITEST_TRACE"] = trace.path
         app.launchArguments += ["-rivolt.review.days", "()", "-uitest-now-v2"]
+        if let look = ProcessInfo.processInfo.environment["AX_APPEARANCE"] { app.launchArguments += ["-rivolt.appearance", look] }
         app.launch()
         let tab = app.buttons["Truck"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 30)); tab.tap()

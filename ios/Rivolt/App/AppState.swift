@@ -228,7 +228,7 @@ final class AppState {
 
     // MARK: In-App Purchase (Pro 6)
 
-    private var storeUpdates: Task<Void, Never>?
+    private(set) var storeUpdates: Task<Void, Never>?
 
     /// What the paywall buys with: StoreKit when this server has purchases set up and the account id is known, otherwise nothing (the paywall
     /// says purchases aren't available). Never in the demo.
@@ -329,9 +329,9 @@ final class AppState {
                 phase = .loggedIn(username: me.username)
                 await refreshUnits(known: me.units)
                 Task { await refreshDesignPreview() }
-                await notifications.signedIn(server: client)
-
+                // Purchases first: Apple wants them listened for from launch, and the notification service can take a while to answer.
                 await startStoreUpdates()
+                await notifications.signedIn(server: client)
                 await promoted.resume()
                 return
             } catch where APIError.isTransient(error) {
@@ -472,9 +472,9 @@ final class AppState {
         // The widgets were showing "sign in"; they can fetch now, and they need the plan to know which of them are free.
         _ = try? await readMe()
         WidgetCenter.shared.reloadAllTimelines()
-        await notifications.signedIn(server: client)
-
+        // Purchases first: Apple wants them listened for from launch, and the notification service can take a while to answer.
         await startStoreUpdates()
+        await notifications.signedIn(server: client)
         await promoted.resume()
     }
 

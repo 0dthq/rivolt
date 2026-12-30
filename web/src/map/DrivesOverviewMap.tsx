@@ -12,6 +12,7 @@ import { mountBaseMap } from "./mount";
 import { watchDrawn } from "./drawn";
 import { reserveLabelRoom } from "./pills";
 import { valhallaRoutePair } from "./snap";
+import { addArrow, lanes, LOOK, placeArrows, toLngLat, toPx, WAY_DARK, WAY_LIGHT, type Ends, type Way } from "./ways";
 import { MapUnavailable } from "./Unavailable";
 import { webglAvailable } from "./webgl";
 
@@ -23,6 +24,7 @@ const ROUTE_OPACITY = 0.85;
 const LIGHT_CASING = "#F6F7FA";
 const LINES = "rivolt-drives";
 const ENDS = "rivolt-drive-ends";
+const ARROWS = "rivolt-way-arrows";
 
 // routeOverview fetches a road-snapped start→end geometry for a drive without a stored polyline: two coordinates, no GPS trace. Null when
 // Valhalla is not wired or the call fails, so the caller keeps the straight line.
@@ -48,7 +50,7 @@ export function DrivesOverviewMap({
   stops?: TripStop[];
   onStop?: (id: string) => void;
   // Shown bottom-left; use with drives that carry a color.
-  legend?: { color: string; label: string }[];
+  legend?: { color: string; light?: string; label: string }[];
   drives: {
     ID: string;
     StartLat: number;
@@ -60,6 +62,8 @@ export function DrivesOverviewMap({
     RoutePolyline?: string;
     // The line's color; the usual green when absent.
     color?: string;
+    // The way there or back, when the trip has both.
+    way?: Way;
   }[];
   onSelect?: (id: string) => void;
   height?: number;
@@ -92,7 +96,7 @@ export function DrivesOverviewMap({
       const { map } = m;
       cleanups.push(() => m.dispose());
 
-      type Line = { type: "Feature"; geometry: { type: "LineString"; coordinates: [number, number][] }; properties: { id: string; color?: string } };
+      type Line = { type: "Feature"; geometry: { type: "LineString"; coordinates: [number, number][] }; properties: { id: string; color?: string; way?: Way } };
       const lines: Line[] = [];
       const ends: GeoJSON.Feature[] = [];
       const tips = new Map<string, string>();
@@ -106,7 +110,7 @@ export function DrivesOverviewMap({
         for (const p of path) all.push(p);
         const when = new Date(d.StartedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() });
         tips.set(d.ID, `<div style="font:11px/1.3 ui-sans-serif,system-ui"><div style="color:#34d399;font-weight:600">${d.DistanceMi.toFixed(1)} mi</div><div style="color:#a3a3a3">${when}</div></div>`);
-        const line: Line = { type: "Feature", geometry: { type: "LineString", coordinates: path.map(([la, lo]) => [lo, la] as [number, number]) }, properties: { id: d.ID, ...(d.color ? { color: d.color } : {}) } };
+        const line: Line = { type: "Feature", geometry: { type: "LineString", coordinates: path.map(([la, lo]) => [lo, la] as [number, number]) }, properties: { id: d.ID, ...(d.color ? { color: d.color } : {}), ...(d.way ? { way: d.way } : {}) } };
         lines.push(line);
         if (!stops) ends.push(
           { type: "Feature", geometry: { type: "Point", coordinates: [d.StartLon, d.StartLat] }, properties: { id: d.ID, color: "#10b981" } },
@@ -123,7 +127,23 @@ export function DrivesOverviewMap({
         tips.set(s.id, tip.outerHTML);
         ends.push({ type: "Feature", geometry: { type: "Point", coordinates: [s.lon, s.lat] }, properties: { id: s.id, stop: true, color: STOP_COLOR } });
       }
-      const lineData = () => ({ type: "FeatureCollection" as const, features: lines });
+      const twoWay = valid.some((d) => d.way);
+      // Two ways: the drawn lines are lanes worked out on screen, and the arrows sit on their straight stretches.
+      const laid = () => {
+        const legs = lines.map((l) => ({ way: l.properties.way ?? ("" as Way), pts: toPx(map, l.geometry.coordinates), ends: [l.geometry.coordinates[0], l.geometry.coordinates[l.geometry.coordinates.length - 1]] as Ends }));
+        const moved = lanes(legs, LOOK.offset);
+        return { features: lines.map((l, i) => (legs[i].way ? { ...l, geometry: { ...l.geometry, coordinates: toLngLat(map, moved[i]) } } : l)), legs: legs.map((l, i) => ({ way: l.way, pts: moved[i] })) };
+      };
+      const lineData = () => ({ type: "FeatureCollection" as const, features: twoWay ? laid().features : lines });
+      const layWays = () => {
+        const src = map.getSource(LINES) as GeoJSONSource | undefined, arrows = map.getSource(ARROWS) as GeoJSONSource | undefined;
+        if (!twoWay || !src || !arrows) return;
+        const { features, legs } = laid();
+        src.setData({ type: "FeatureCollection", features } as never);
+        const dots = toPx(map, endData.features.map((f) => (f.geometry as GeoJSON.Point).coordinates as [number, number]));
+        arrows.setData({ type: "FeatureCollection", features: placeArrows(legs, dots).map((a) => ({ type: "Feature" as const, properties: { way: a.way, rotate: a.rotate }, geometry: { type: "Point" as const, coordinates: toLngLat(map, [a.at])[0] } })) });
+      };
+      map.on("zoomend", () => layWays());
       const endData = { type: "FeatureCollection" as const, features: ends };
 
       const card = legend ? chipLegend(legend) : null;
@@ -142,6 +162,17 @@ export function DrivesOverviewMap({
           map.addLayer({ id: "rivolt-drives-line", type: "line", source: LINES, layout: round, paint: { "line-color": "#34d399", "line-width": ROUTE_WIDTH, "line-opacity": flavor === "light" ? 1 : ROUTE_OPACITY } });
           if (valid.some((d) => d.color)) map.setPaintProperty("rivolt-drives-line", "line-color", ["coalesce", ["get", "color"], "#34d399"]);
           map.addLayer({ id: "rivolt-drives-ends", type: "circle", source: ENDS, paint: { "circle-radius": 5, "circle-color": ["get", "color"], "circle-stroke-color": "#0a0a0a", "circle-stroke-width": 1.5 } });
+        }
+        if (twoWay) {
+          const ink = flavor === "light" ? WAY_LIGHT : WAY_DARK, edge = flavor === "light" ? LIGHT_CASING : "#0a0a0a";
+          map.setPaintProperty("rivolt-drives-casing", "line-width", LOOK.casing);
+          map.setPaintProperty("rivolt-drives-line", "line-width", LOOK.line);
+          map.setPaintProperty("rivolt-drives-line", "line-color", ["match", ["coalesce", ["get", "way"], ""], "out", ink.out, "back", ink.back, ["coalesce", ["get", "color"], "#34d399"]]);
+          for (const way of ["out", "back"] as const) addArrow(map, `rivolt-arrow-${way}-${flavor}`, ink[way], edge, LOOK.arrowLong, LOOK.arrowWide);
+          if (!map.getSource(ARROWS)) map.addSource(ARROWS, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+          if (map.getLayer(ARROWS)) map.removeLayer(ARROWS);
+          map.addLayer({ id: ARROWS, type: "symbol", source: ARROWS, layout: { "icon-image": ["concat", "rivolt-arrow-", ["get", "way"], `-${flavor}`], "icon-rotate": ["get", "rotate"], "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true } }, "rivolt-drives-ends");
+          layWays();
         }
         reserveLabelRoom(map, ENDS, "rivolt-drive-ends-room", 16);
         drawn.markDrawn();
@@ -177,6 +208,7 @@ export function DrivesOverviewMap({
           raf = 0;
           const src = map.getSource(LINES) as GeoJSONSource | undefined;
           if (alive && src) src.setData(lineData() as never);
+          if (alive) layWays();
         };
         cleanups.push(() => { if (raf) cancelAnimationFrame(raf); });
         const queue = [...needsRoute];

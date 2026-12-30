@@ -75,6 +75,7 @@ func TestArchiveRestore(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	dropMonthsBefore(ctx, t, pool, thin)
 	day := thin.Add(48 * time.Hour)
 	if _, err := pool.ExecContext(ctx, `
 		INSERT INTO vehicle_state (user_id, vehicle_id, at, source, shift_state, speed_mph, lat, drive_number)

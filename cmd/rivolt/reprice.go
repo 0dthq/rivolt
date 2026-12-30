@@ -269,7 +269,7 @@ func runReprice(args []string) int {
 			detectors[uid] = newDCFCDetector(archive, ss, cf.For(uid), always, onErr)
 			estimators[uid] = newDCFCEstimator(archive, ss, onErr)
 			if olderSet {
-				estimators[uid] = repriceOlder(estimators[uid], time.Now())
+				estimators[uid] = repriceOlder(estimators[uid], repriceNow())
 			}
 		}
 		c.uid = uid.String()
@@ -504,6 +504,9 @@ func repriceTypical(v rivian.DCFCVerdict, oldCost float64, hasReceipt bool, lat,
 	}
 	return e, ""
 }
+
+// repriceNow is --estimate-older's clock (tests set it).
+var repriceNow = time.Now
 
 // repriceLabelRE is the form of repriceChange.who.
 var repriceLabelRE = regexp.MustCompile(`^user-[0-9a-f]{8}$`)

@@ -12,6 +12,10 @@
 # minutes, the 1st, a Monday and New Year. A spec that depends on the date it
 # runs fails there, in a week, instead of one night a month.
 #
+# Daily too, the database tests with the whole machine's clock 90 days ahead: a
+# test that the calendar alone would turn red fails here three months before it
+# blocks a pull request. The date moves every night, so every date gets its turn.
+#
 # A failure opens, or comments on, one open issue titled "e2e red on main"
 # (label: ci), the same one a WebKit failure on a main push uses (build.yml). A
 # green run after a red one says so on that issue, naming which run (daily or
@@ -304,11 +308,55 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The integration tests as they will run in 90 days. The machine's clock is moved, so Go, the database containers and SQL now() agree. Everything
+  # fetched over TLS (modules, images) comes before the move: certificates are not valid at the moved date.
+  calendar:
+    name: calendar (database tests in 90 days, ${{ matrix.shard }}/3)
+    if: github.event.schedule != '45 0 * * 1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      TESTCONTAINERS_RYUK_DISABLED: "true"
+      RIVOLT_TEST_REQUEST_POOL: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      # The images build.yml's integration job pulls, and the one a test names itself.
+      - name: Pull the test images
+        run: |
+          images=$( { grep -ohE 'docker pull (postgres|oryd/)[^ ]+' .github/workflows/build.yml | awk '{print $3}'; grep -rhoE 'cgr\.dev/chainguard/minio@sha256:[0-9a-f]{64}' internal; } | sort -u )
+          [ "$(echo "$images" | wc -l)" -ge 4 ] || { echo "expected postgres, hydra, kratos and minio, found: $images" >&2; exit 1; }
+          for image in $images; do
+            for i in 1 2 3; do docker pull "$image" && break; [ "$i" = 3 ] && exit 1; sleep $((i * 15)); done
+          done
+      - name: go test (integration) with the clock 90 days ahead
+        run: |
+          mkdir -p internal/web/dist && touch internal/web/dist/.keep
+          pkgs=$(grep -rl --include='*_test.go' '^//go:build integration' internal cmd | xargs -n1 dirname | sort -u | sed 's#^#./#' | awk '(NR - 1) % 3 == ${{ matrix.shard }} - 1')
+          [ -n "$pkgs" ] || { echo "no integration packages found" >&2; exit 1; }
+          echo "$pkgs"
+          go test -tags=integration -count=1 -run '^$' $pkgs   # compile and download on the real clock
+          real=$(date +%s); up=$(cut -d. -f1 /proc/uptime)
+          trap 'sudo date -u -s "@$((real + $(cut -d. -f1 /proc/uptime) - up))" >/dev/null; sudo timedatectl set-ntp true' EXIT
+          sudo timedatectl set-ntp false
+          sudo date -u -s "@$((real + 90 * 86400))"
+          echo "the tests see $(date -u +%FT%TZ)"
+          go test -tags=integration -count=1 -timeout=15m $pkgs
+
   # One issue, never a pile (.github/scripts/e2e-red-issue.sh, shared with the
   # WebKit run on main pushes in build.yml).
   report:
-    needs: [timings, e2e, e2e-boundaries]
-    if: always() && needs.e2e.result != 'cancelled' && needs.e2e-boundaries.result != 'cancelled'
+    needs: [timings, e2e, e2e-boundaries, calendar]
+    if: always() && needs.e2e.result != 'cancelled' && needs.e2e-boundaries.result != 'cancelled' && needs.calendar.result != 'cancelled'
     runs-on: ubuntu-latest
     permissions:
       contents: read   # checks out .github/scripts
@@ -318,8 +366,9 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
       # A failed `timings` skips the shards; that must not read as "didn't run".
-      DAILY: ${{ needs.timings.result == 'failure' && 'failure' || needs.e2e.result }}
+      DAILY: ${{ (needs.timings.result == 'failure' || needs.timings.result == 'cancelled') && 'failure' || needs.e2e.result }}
       BOUNDARIES: ${{ needs.e2e-boundaries.result }}
+      CALENDAR: ${{ needs.calendar.result }}
       RUN_ID: ${{ github.run_id }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       TITLE: e2e red on main
@@ -356,14 +405,16 @@ jobs:
         env:
           DAILY: ${{ steps.covered.outcome == 'failure' && 'failure' || env.DAILY }}
           ARTIFACTS: e2e-nightly-*, e2e-boundary-*
+          JOBS_RE: ^(e2e|calendar)
         run: |
-          # Red if either half failed; a half that didn't run this time is skipped.
+          # Red if any part failed; a part that didn't run this time is skipped.
           RESULT=success
-          for r in "$DAILY" "$BOUNDARIES"; do [ "$r" = "success" ] || [ "$r" = "skipped" ] || RESULT=failure; done
+          for r in "$DAILY" "$BOUNDARIES" "$CALENDAR"; do [ "$r" = "success" ] || [ "$r" = "skipped" ] || RESULT=failure; done
           # Name the run, so a green daily run doesn't read as clearing a boundary failure.
           KIND=""
           [ "$DAILY" != "skipped" ] && KIND="daily"
           [ "$BOUNDARIES" != "skipped" ] && KIND="${KIND:+$KIND + }pinned-clock boundary"
+          [ "$CALENDAR" != "skipped" ] && KIND="${KIND:+$KIND + }database in 90 days"
           RESULT="$RESULT" KIND="$KIND" bash .github/scripts/e2e-red-issue.sh
 
       # The daily run's per-spec timings (chromium for PRs, WebKit with main's pushes) and its flakes. The

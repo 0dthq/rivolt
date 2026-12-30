@@ -7,9 +7,17 @@ yq -o=json '.' .github/workflows/ios.yml | python3 -I -c '
 import collections, json, re, sys
 jobs = json.load(sys.stdin)["jobs"]
 lanes, bad = collections.defaultdict(list), []
+if "uploads-first" not in (jobs["gate"].get("needs") or []):
+    bad.append("gate must need uploads-first: main is read after the wait")
 for key, job in jobs.items():
-    if str(job["runs-on"]).startswith("ubuntu") or key in ("screenshots", "appstore"):   # picture jobs: manual runs and ios-screens only
+    if str(job["runs-on"]).startswith("ubuntu"):
         continue
+    if key in ("screenshots", "appstore"):   # picture jobs: manual runs and ios-screens only, no lane
+        if "uploads-first" not in (job.get("needs") or []):
+            bad.append(f"{key}: needs uploads-first")
+        continue
+    if not {"uploads-first", "gate"} <= set(job.get("needs") or []):
+        bad.append(f"{key}: a macOS job that does not wait for TestFlight uploads and the main the PR merges (needs uploads-first, gate)")
     conc = job.get("concurrency") or {}
     if not conc.get("group"):
         bad.append(f"{key}: a macOS job with no lane"); continue

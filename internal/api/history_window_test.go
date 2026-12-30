@@ -81,6 +81,8 @@ var routeClasses = map[string]windowClass{
 	"GET /api/vehicles/{vehicleID}/trends":        {"proOnly", ""},
 	"GET /api/vehicles/{vehicleID}/cold-range":    {"proOnly", ""},
 	"GET /api/trips/saved/{id}/actual":            {"proOnly", ""},
+	"GET /api/trips/saved/{id}/next-stop":         {"proOnly", ""},
+	"PUT /api/trips/saved/{id}/next-stop":         {"proOnly", ""},
 	"GET /api/trips/saved/{id}/active":            {"proOnly", ""},
 	"POST /api/trips/saved/{id}/link":             {"proOnly", ""},
 	"POST /api/trips/saved/{id}/unlink":           {"proOnly", ""},

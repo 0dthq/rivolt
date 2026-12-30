@@ -85,6 +85,13 @@ func start() error {
 	if err != nil {
 		return fmt.Errorf("migrate template: %w", err)
 	}
+	// The migrations create vehicle_state months up to a fixed one; the app's
+	// partition janitor keeps them ahead of the clock. So do tests that write
+	// "now" (last month to three ahead).
+	if _, err := m.ExecContext(ctx, `SELECT rivolt_ensure_vehicle_state_partition(
+		(date_trunc('month', now() AT TIME ZONE 'UTC') + make_interval(months => i)) AT TIME ZONE 'UTC') FROM generate_series(-1, 3) i`); err != nil {
+		return fmt.Errorf("template partitions: %w", err)
+	}
 	return m.Close() // no open sessions on the template, or it cannot be cloned
 }
 

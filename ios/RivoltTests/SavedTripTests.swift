@@ -29,8 +29,45 @@ private final class FakeSaved: SavedTripSource, @unchecked Sendable {
     }
 }
 
+/// A server whose saved list takes a moment.
+private struct SlowSaved: SavedTripSource {
+    let listed: [SavedTrip]
+    func savedTrips() async throws -> [SavedTrip] {
+        try await Task.sleep(for: .milliseconds(300))
+        return listed
+    }
+    func saveTrip(_ body: SavedTripBody) async throws -> SavedTrip { throw CancellationError() }
+    func updateSavedTrip(id: String, _ body: SavedTripBody) async throws -> SavedTrip { throw CancellationError() }
+    func deleteSavedTrip(id: String) async throws {}
+}
+
 @MainActor
 final class SavedTripTests: XCTestCase {
+    func testANotifiedTripTheListDoesNotHaveYetIsReadAgain() async throws {
+        let src = FakeSaved(), model = SavedTripsModel()
+        let trips = try ["a", "b"].map { SavedTrip(id: $0, name: $0, inputs: twoPlaces, plan: try Fixture.decode(TripPlan.self, "trip_plan").raw) }
+        src.listed = [trips[0]]
+        await model.load(source: src)
+        src.listed = trips
+        let found = await model.trip("b", source: src)
+        XCTAssertEqual(found?.id, "b")
+        let gone = await model.trip("c", source: src)
+        XCTAssertNil(gone)
+    }
+
+    /// A second tap cancels the first one's read: the first says nothing and leaves the route to the second.
+    func testATripTapOvertakenByALaterOneSaysNothing() async throws {
+        let trip = SavedTrip(id: "b", name: "b", inputs: twoPlaces, plan: try Fixture.decode(TripPlan.self, "trip_plan").raw)
+        let src = SlowSaved(listed: [trip]), model = SavedTripsModel(), screen = TripPlanModel()
+        let first = Task { await model.openNotified("b", on: screen, source: src) }
+        try await Task.sleep(for: .milliseconds(50))
+        first.cancel()
+        let outcome = await first.value
+        XCTAssertEqual(outcome, .superseded)
+        let second = await model.openNotified("b", on: screen, source: src)
+        XCTAssertEqual(second, .opened)
+    }
+
     func testDeletingATripTakesItOffTheListAndOneAlreadyGoneIsDeletedToo() async throws {
         let src = FakeSaved(), model = SavedTripsModel(), screen = TripPlanModel()
         let trips = try ["a", "b"].map { SavedTrip(id: $0, name: $0, inputs: twoPlaces, plan: try Fixture.decode(TripPlan.self, "trip_plan").raw) }

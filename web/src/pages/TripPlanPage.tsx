@@ -40,6 +40,7 @@ import { dayPlaces, forThisTruck, plannedEnds, plannedTripOf, tripStops, tripToS
 import { backupStart } from "../plan/replan";
 import { MultidayResult } from "../plan/MultidayResult";
 import { replanKey, ReplanFromHere } from "../plan/ReplanFromHere";
+import { NextStopSwitch } from "../plan/NextStopSwitch";
 import { ProNote, ProTag } from "../components/ProTag";
 import { TripPlanResult } from "../plan/TripPlanResult";
 import { withNight } from "../plan/stays";
@@ -548,6 +549,7 @@ export default function TripPlanPage() {
         onShowSaved={() => setPlanTab("saved")}
         onUndo={onUndo}
       >
+        {activeTripId && <NextStopSwitch key={activeTripId} tripId={activeTripId} />}
         {changedEl}
         {restoreEl}
         {versionsEl}

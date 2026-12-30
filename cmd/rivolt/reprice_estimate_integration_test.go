@@ -43,6 +43,7 @@ func reprice(t *testing.T, args ...string) (int, string) {
 // reprice --estimate on a real database: which rows get a typical price,
 // what is stored, and a restore that puts every column but updated_at (a trigger's) back.
 func TestRepriceEstimate(t *testing.T) {
+	fixRepriceClock(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	dsn := testpg.DSN(ctx, t)
@@ -247,6 +248,7 @@ func TestRepriceEstimate(t *testing.T) {
 // second included), and a restore that puts every column but updated_at back. Every run is the repair role's, as in a prod Job: the apply and
 // the restore each leave one closed operator action, and a dry run leaves none.
 func TestRepriceOlderApplyAndRestore(t *testing.T) {
+	fixRepriceClock(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	dsn := testpg.DSN(ctx, t)
@@ -412,4 +414,13 @@ func repairRoleDSN(ctx context.Context, t *testing.T, owner *sql.DB, dsn string)
 	}
 	u.User = url.UserPassword(db.RepairRole, pw)
 	return u.String()
+}
+
+// fixRepriceClock keeps the 2026-10 price report current: on the real clock it
+// expires after 12 months and --estimate-older then prices nothing.
+func fixRepriceClock(t *testing.T) {
+	t.Helper()
+	real := repriceNow
+	repriceNow = func() time.Time { return time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC) }
+	t.Cleanup(func() { repriceNow = real })
 }
