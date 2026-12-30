@@ -16,7 +16,7 @@ import (
 
 const (
 	// MaxCycleAge is how old a cycle may be (by its nominal time) before its hours are treated as absent. Extended cycles come every 6 h and
-	// appear about 3 h after their nominal time, so 9 h keeps one cycle usable through the whole gap until the next.
+	// fill from about 2 h after their nominal time to about 3.5 h, so 9 h keeps one cycle usable until the next is nearly complete.
 	MaxCycleAge = 9 * time.Hour
 	// DefaultCacheBytes caps the decoded grids a pod holds (about 22 hours of CONUS).
 	DefaultCacheBytes = 48 << 20
