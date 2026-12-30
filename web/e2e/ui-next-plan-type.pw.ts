@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Planner typography: one family (Geist sans, no mono) and one size
 // scale (24/36 headings, 14 values, 12 sub-lines, 11 captions, as on Now/Truck), weights 400-600.
@@ -68,14 +69,14 @@ for (const theme of ["dark", "light"] as const) {
         await expect(page.locator("[data-plan-sheet]")).toHaveAttribute("data-snap", "half");
       }
       await page.getByRole("button", { name: /Sample Fast Charge, Barstow/ }).click();
-      await page.waitForTimeout(600);
+      await quiet(page, { stillFor: 600 });
       await page.screenshot({ path: path.join(SHOTS, `plan-type-${v.name}-${theme}-after.png`), fullPage: v.name === "iphone" });
       expect(await audit(page), "planner tab").toEqual([]);
       await page.getByRole("tab", { name: "Saved" }).click();
-      await page.waitForTimeout(300);
+      await quiet(page, { stillFor: 300 });
       expect(await audit(page), "saved tab").toEqual([]);
       await page.getByRole("tab", { name: "Plan vs actual" }).click();
-      await page.waitForTimeout(500);
+      await quiet(page, { stillFor: 500 });
       expect(await audit(page), "plan vs actual tab").toEqual([]);
       await ctx.close();
     });
@@ -88,7 +89,7 @@ test("planner type scale · signed-in form", async ({ browser }) => {
   await stubApi(page);
   await page.goto("/trips/plan");
   await expect(page.getByRole("button", { name: "Plan trip" })).toBeVisible();
-  await page.waitForTimeout(500);
+  await quiet(page, { stillFor: 500 });
   expect(await audit(page)).toEqual([]);
   await ctx.close();
 });

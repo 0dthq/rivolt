@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Visual regression for Now, Activity, Money, Truck and Plan,
 // iPhone and desktop, dark and light, 20 baselines in
@@ -71,7 +72,7 @@ for (const s of SHOTS) {
         await page.goto(s.url);
             await s.ready(page);
         await page.evaluate(() => document.fonts.ready);
-        await page.waitForTimeout(900);
+        await quiet(page);
         await expect(page).toHaveScreenshot(`${s.name}-${v.name}-${scheme}.png`, {
           fullPage: true,
           animations: "disabled",

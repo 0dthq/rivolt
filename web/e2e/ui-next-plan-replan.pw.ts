@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { DEMO_PLAN, stubApi } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // Re-plan from here: a saved multi-day trip that is under way, planned again from the truck's position
 // on an explicit tap, never by itself.
@@ -89,7 +90,7 @@ for (const v of [
     await expect(panel).toContainText("from your truck's current location and charge (61%). The original plan is kept for comparison.");
     await expect(panel).toContainText("Stops you've already passed are left out: Peoria.");
     expect(reqs).toHaveLength(0);
-    await page.waitForTimeout(500);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `replan-confirm-${v.n}-dark.png`), fullPage: true });
     await panel.getByRole("button", { name: "Re-plan", exact: true }).click();
     await expect(page.locator("[data-replan-note]")).toContainText("Re-planned from day 1: from your truck at 61%");
@@ -103,7 +104,7 @@ for (const v of [
     await expect(page.getByText(/Showing saved snapshot/)).toHaveCount(0);
     await expect(page.locator("[data-day-card]")).toHaveCount(3);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.waitForTimeout(600);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `replan-done-${v.n}-dark.png`), fullPage: true });
     const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
     const summary = res.violations.map((x) => `${x.id}: ${x.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);

@@ -81,4 +81,12 @@ export default tseslint.config(
       "@typescript-eslint/no-explicit-any": "warn",
     },
   },
+  {
+    // Browser tests (e2e/).
+    files: ["e2e/**/*.ts"],
+    ignores: ["e2e/axe.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { paths: [{ name: "@axe-core/playwright", message: "Import AxeBuilder from ./axe: it waits for colour fades to end before it reads colours." }] }],
+    },
+  },
 );

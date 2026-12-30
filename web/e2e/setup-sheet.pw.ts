@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import path from "node:path";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
 
@@ -76,11 +77,11 @@ for (const theme of ["dark", "light"] as const) {
       await expect(sheet(page)).toContainText("Step 1 of 3");
       await expect(sheet(page).locator("[data-setup-place]")).toHaveText("Main St, Texas");
       expect(sent.home, "nothing is saved before the button").toEqual([]);
-      if (process.env.E2E_TILES) await page.waitForTimeout(4000); // the tiles load before the capture
+      if (process.env.E2E_TILES) await quiet(page); // the tiles load before the capture
       await page.screenshot({ path: path.join(SHOTS, `setup-1-home-${label}-${theme}.png`) });
       await sheet(page).getByRole("button", { name: "Set home here" }).click();
-      expect(sent.home).toHaveLength(1);
-      expect(sent.home[0]).toMatchObject({ set: true, source: "truck", label: "Home" });
+      // The click returns before the request has arrived, so the record of it is waited for.
+      await expect.poll(() => sent.home).toMatchObject([{ set: true, source: "truck", label: "Home" }]);
 
       await expect(sheet(page)).toContainText("Step 2 of 3");
       const offer = sheet(page).locator("[data-setup-state-price]");
@@ -88,7 +89,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect(offer).toContainText("estimated");
       await page.screenshot({ path: path.join(SHOTS, `setup-2-price-${label}-${theme}.png`) });
       await sheet(page).getByRole("button", { name: "Use $0.160/kWh" }).click();
-      expect(sent.rate).toEqual([{ home_price_per_kwh: 0.1603, home_price_source: "state_average" }]);
+      await expect.poll(() => sent.rate).toEqual([{ home_price_per_kwh: 0.1603, home_price_source: "state_average" }]);
 
       await expect(sheet(page)).toContainText("Step 3 of 3");
       await page.screenshot({ path: path.join(SHOTS, `setup-3-notify-${label}-${theme}.png`) });
@@ -139,7 +140,7 @@ test("setup sheet: outside the US there is no state average, only a typed rate, 
   await expect(sheet(page).locator("[data-setup-state-price]")).toHaveCount(0);
   await sheet(page).getByLabel("Price per kWh (USD)").fill("0.31");
   await sheet(page).getByRole("button", { name: "Save rate" }).click();
-  expect(sent.rate).toEqual([{ home_price_per_kwh: 0.31 }]);
+  await expect.poll(() => sent.rate).toEqual([{ home_price_per_kwh: 0.31 }]);
 });
 
 test("setup sheet: an account with a home and a rate never sees it", async ({ page }) => {

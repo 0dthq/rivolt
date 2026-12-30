@@ -71,7 +71,7 @@ export function useDriveSeriesState(vehicleId: string, enabled: boolean, started
     staleTime: 1_000,
   });
   const series = useMemo(() => (on && q.data ? driveSeries(q.data, startedMs) : null), [on, q.data, startedMs]);
-  return { series, pending: on && q.isPending };
+  return { series, pending: on && q.isPending && q.failureCount === 0 };
 }
 
 // Where the truck's own navigation is taking it (the endpoint's own answer: a 404 is off and nothing is shown, a 204 no trip). Read while the
@@ -246,6 +246,18 @@ function LegendRow({ items, note }: { items: Parameters<typeof Legend>[0]["items
           {note}
         </span>
       )}
+    </div>
+  );
+}
+
+// The frame's room while the drive itself is still being read.
+export function DriveGraphPlaceholder({ unit, note }: { unit: "mi" | "km"; note: string | null }) {
+  const ink = useSoftInk();
+  return (
+    <div data-testid="now-drive-pending" className="flex min-w-0 flex-col">
+      <GraphHead title="This drive" change={null} right={<span className="block text-sm">&nbsp;</span>} />
+      <div className="h-[156px] min-[900px]:h-[200px]" />
+      <LegendRow note={note} items={[{ swatch: "line", color: ink.line, label: `Speed (${unit === "km" ? "km/h" : "mph"})` }]} />
     </div>
   );
 }

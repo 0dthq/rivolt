@@ -86,6 +86,21 @@ describe("useParkedSeries: the chip waits for an answer asked for after it was e
     }
   });
 
+  it("keeps the graph's place past 3 s, until the answer is in", async () => {
+    let release: (s: ParkedSeries) => void = () => {};
+    vi.spyOn(backend, "vehicleParkedSeries").mockImplementation(() => new Promise((r) => (release = r)));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const h = setup();
+      await act(async () => void vi.advanceTimersByTime(30_000));
+      expect(h.result.current).toMatchObject({ pending: true, waiting: false });
+      await act(async () => release(series("2026-11-20T01:00:00Z")));
+      await waitFor(() => expect(h.result.current.pending).toBe(false));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("stops waiting when the read fails", async () => {
     vi.spyOn(backend, "vehicleParkedSeries").mockRejectedValue(new Error("down"));
     const h = setup();
