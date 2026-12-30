@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The planner map set up again and again the way a person does it: plan, plan again, the theme flipped, another saved trip. Nothing may crash, the
 // radar layers are added over what is there, and the trip card stays one. All figures are made up.
@@ -79,7 +80,7 @@ for (const forecast of [true, false]) {
     for (const scheme of ["light", "dark", "light"] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await expect(page.locator("[data-trip-map] [data-flavor]")).toHaveAttribute("data-flavor", scheme);
-      await page.waitForTimeout(600); // the new style loads and the route is drawn on it
+      await quiet(page, { stillFor: 600 }); // the new style loads and the route is drawn on it
       await expect(card).toHaveCount(1);
       if (scheme === "light") expect(await colour()).not.toBe(dark);
       else expect(await colour()).toBe(dark);

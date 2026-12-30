@@ -3,9 +3,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
-	"io"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,7 +15,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
+	"github.com/apohor/rivolt/internal/charges"
 	"github.com/apohor/rivolt/internal/db"
+	"github.com/apohor/rivolt/internal/drives"
 	"github.com/apohor/rivolt/internal/outbox"
 	"github.com/apohor/rivolt/internal/rivian"
 	"github.com/apohor/rivolt/internal/testpg"
@@ -43,7 +46,8 @@ func TestOutboxShadowParityOverTheSampleLoop(t *testing.T) {
 
 	reg := prometheus.NewRegistry()
 	store := outbox.NewStore(pool, reg)
-	shadow := newOutboxShadow(pool, store, db.NewVehicleResolverFactory(pool), slog.New(slog.NewTextHandler(io.Discard, nil)), reg)
+	var logs bytes.Buffer // written only under the handler's lock, read after the hooks have returned
+	shadow := newOutboxShadow(pool, store, db.NewVehicleResolverFactory(pool), slog.New(slog.NewTextHandler(&logs, nil)), reg)
 
 	var fired = map[string]*atomic.Int64{"drive": {}, "charge": {}}
 	rivian.SetCloseHookObserver(func(typ string) { fired[typ].Add(1) })
@@ -54,26 +58,36 @@ func TestOutboxShadowParityOverTheSampleLoop(t *testing.T) {
 		t.Fatalf("sample frames: %d, %v", len(frames), err)
 	}
 	r := rivian.NewReplayer(rv)
-	r.AlsoOnDriveClose(shadow.driveHook(uid))
-	r.AlsoOnChargeClose(shadow.chargeHook(uid))
+	// A truck closes one session at a time; the replay closes the whole loop's at once, and on a slow machine the last inserts would
+	// spend their 5 s waiting for a connection. So they go through a few at a time.
+	gate := make(chan struct{}, 4)
+	var returned atomic.Int64
+	oneOfAFew := func(hook func()) {
+		gate <- struct{}{}
+		defer func() { <-gate; returned.Add(1) }()
+		hook()
+	}
+	drive, charge := shadow.driveHook(uid), shadow.chargeHook(uid)
+	r.AlsoOnDriveClose(func(ctx context.Context, d drives.Drive) { oneOfAFew(func() { drive(ctx, d) }) })
+	r.AlsoOnChargeClose(func(ctx context.Context, c charges.Charge) { oneOfAFew(func() { charge(ctx, c) }) })
 	r.FeedAll(frames)
 	r.Drives()
 	r.Charges() // the hooks run in goroutines; both settle waits return once no new session closes
 
+	// Every fired hook has returned: each close is a row by now, or a counted error.
+	for returned.Load() < fired["drive"].Load()+fired["charge"].Load() {
+		if ctx.Err() != nil {
+			t.Fatalf("%d of %d shadow hooks returned", returned.Load(), fired["drive"].Load()+fired["charge"].Load())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	var drivesIn, chargesIn int
-	// The shadow insert runs after the collectors in the same goroutine: wait until the rows stop arriving.
-	for last, stable := -1, 0; stable < 5; time.Sleep(200 * time.Millisecond) {
-		if err := pool.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE key LIKE '%:d:%'), count(*) FILTER (WHERE key LIKE '%:c:%') FROM outbox WHERE user_id = $1 AND kind = 'close_hook'`, uid).Scan(&drivesIn, &chargesIn); err != nil {
-			t.Fatal(err)
-		}
-		if n := drivesIn + chargesIn; n == last {
-			stable++
-		} else {
-			last, stable = n, 0
-		}
+	if err := pool.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE key LIKE '%:d:%'), count(*) FILTER (WHERE key LIKE '%:c:%') FROM outbox WHERE user_id = $1 AND kind = 'close_hook'`, uid).Scan(&drivesIn, &chargesIn); err != nil {
+		t.Fatal(err)
 	}
 
 	firedDrive, firedCharge := int(fired["drive"].Load()), int(fired["charge"].Load())
+	t.Logf("shadow warnings: deadline %d, other %d", strings.Count(logs.String(), "err_kind=deadline"), strings.Count(logs.String(), "err_kind=insert"))
 	t.Logf("fired: drive %d charge %d; inserted: drive %d charge %d; frames %d", firedDrive, firedCharge, drivesIn, chargesIn, len(frames))
 	if firedDrive < 20 || firedCharge < 10 {
 		t.Fatalf("the loop fired %d drive and %d charge hooks: too few for parity to mean anything", firedDrive, firedCharge)

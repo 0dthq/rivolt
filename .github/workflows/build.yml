@@ -717,11 +717,16 @@ jobs:
   # A new or changed browser test runs once in a slowed page (web/e2e/slow.ts: late answers, a slow processor), with no retry: that shows
   # the usual causes of a test that fails now and then, on the pull request that brings it in. Once, never repeated.
   e2e-slow:
-    name: e2e (new and changed tests, slowed)
+    name: e2e (new and changed tests, slowed ${{ matrix.shard }}/4)
     needs: changes
     if: "needs.changes.outputs.web == 'true' && github.event_name == 'pull_request'"
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # A change to shared steps touches most specs: some 630 tests do not fit one machine inside the limit.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -758,9 +763,10 @@ jobs:
           CI: "true"
           E2E_SLOW: "1"
           FILES: ${{ steps.specs.outputs.files }}
+          SHARD: ${{ matrix.shard }}
         run: |
           export "$(sh scripts/e2e-dark-only.sh)"
-          npx playwright test $FILES --project=chromium --retries=0 --timeout=60000
+          npx playwright test $FILES --project=chromium --retries=0 --timeout=60000 --shard="$SHARD/4" --pass-with-no-tests
 
   # WebKit on pull requests (Maps 9a): the same specs as main's WebKit shards, four shards, in Playwright's image. A separate job and NOT in
   # e2e-ok's needs, so a Safari failure shows red on the PR (no continue-on-error: a failure is a failure) but does not block the merge button.

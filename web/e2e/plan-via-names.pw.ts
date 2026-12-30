@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Two pins the person dropped are both labelled "A place you chose": the Via rows' buttons still tell them apart by position (#1655), and a stop of the
 // person's own is headed "Your stop" on the map, not "Charging stop" (#1656).
@@ -19,7 +20,7 @@ test("Via rows: two dropped pins have different accessible button names", async 
   await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await page.getByRole("button", { name: "Plan trip" }).click();
   await expect(page.getByText(/Sample Fast Charge, Barstow/).first()).toBeVisible();
-  await page.waitForTimeout(1500);
+  await quiet(page);
   const map = page.locator("[data-plan-area='map'] .maplibregl-map").first();
   const mb = (await map.boundingBox())!;
   for (const [fx, fy] of [[0.3, 0.6], [0.7, 0.5]]) {
@@ -28,7 +29,7 @@ test("Via rows: two dropped pins have different accessible button names", async 
       await expect(page.getByRole("button", { name: "Add as a stop" })).toBeVisible({ timeout: 1500 });
     }).toPass({ timeout: 10_000 });
     await page.getByRole("button", { name: "Add as a stop" }).click();
-    await page.waitForTimeout(800);
+    await quiet(page);
   }
   await page.getByRole("button", { name: /More options/ }).first().click();
   const moves = page.getByRole("button", { name: /^Move stop \d of 2, A place you chose, (earlier|later)$/ });

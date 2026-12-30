@@ -182,7 +182,7 @@ export default function TruckPage() {
             </p>
           </>
         ) : sleepQ.isLoading ? (
-          <div className="h-24 animate-pulse rounded-sm bg-neutral-900/50" aria-label="Loading sleep data" />
+          <div className="h-24 animate-pulse rounded-sm bg-neutral-900/50" role="status" aria-label="Loading sleep data" />
         ) : sleepQ.isError ? (
           <p className="text-xs text-neutral-500">Couldn't load sleep data. Try again in a moment.</p>
         ) : (

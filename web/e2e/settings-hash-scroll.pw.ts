@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { stubApi, VEHICLE_ID } from "./stub";
+import { quiet } from "./settle";
 
 // /settings#lease: the Lease card sits below cards that fill in late (the vehicle profile loads its
 // vehicles, the lease form its terms). The scroll must still end with the card at the top once they
@@ -27,7 +28,7 @@ for (const w of [390, 1280] as const) {
     await expect(card).toBeVisible();
     await expect(card.locator("input[type='date']").first()).toHaveValue("2024-11-03");
     await expect(page.locator("#profile select, #profile input").first()).toBeVisible();
-    await page.waitForTimeout(600);
+    await quiet(page);
     expect((await card.boundingBox())!.y).toBeLessThan(200);
     await ctx.close();
   });
@@ -41,7 +42,7 @@ test("#statement-email opens the Notifications tab with the Monthly statement ca
   const card = page.locator("#statement-email");
   await expect(card).toBeVisible();
   await expect(card.getByLabel("Monthly statement by email")).toBeVisible();
-  await page.waitForTimeout(600);
+  await quiet(page);
   const box = (await card.boundingBox())!;
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.y).toBeLessThan(400);

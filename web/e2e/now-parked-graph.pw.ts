@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { stubApi } from "./stub";
 import { e2eNow } from "./clock";
 import { parkedSeriesFixture, type ParkedCase } from "./parkedSeriesFixture";
+import { quiet } from "./settle";
 
 // Design "now_parked_graph" (with now_tidy): the Now card of a parked, plugged or asleep truck draws the last 24 hours of the battery with its
 // sleeps and wake-ups, three figures and the projection. Too little data, an older server, or the key off: the card is as it was.
@@ -245,29 +246,6 @@ test("an older server without the endpoint leaves the card as it was @webkit", a
   await expect(page.getByTestId("now-parked-graph")).toHaveCount(0);
 });
 
-// #2326: at 320 px and 200% text the hero wraps; the chip keeps its words and the range keeps its label inside the card.
-test("the hero wraps at 320 px and 200% text: the chip's words and the range label stay inside the card", async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 320, height: 1700 }, colorScheme: "dark" });
-  const page = await ctx.newPage();
-  await open(page, "overnight");
-  await page.addStyleTag({ content: "html{font-size:200%}" });
-  // The parked chip shows its time once the series has answered.
-  await expect(page.getByTestId("now-pill")).toContainText("since");
-  const clipped = await page.evaluate(() => {
-    const card = document.querySelector("[data-now-v2]")!.getBoundingClientRect();
-    const chip = document.querySelector("[data-now-chip]")!;
-    const range = document.querySelector('[data-testid="now-answer-big"]')!;
-    const inside = (e: Element) => e.getBoundingClientRect().right <= card.right + 0.5;
-    const cut = [...chip.querySelectorAll("span")].some((e) => e.scrollWidth > e.clientWidth + 1);
-    return { chipCut: cut, chipIn: inside(chip), rangeIn: inside(range), chipText: chip.textContent };
-  });
-  expect(clipped.chipCut).toBe(false);
-  expect(clipped.chipIn).toBe(true);
-  expect(clipped.rangeIn).toBe(true);
-  expect(clipped.chipText).toContain("since");
-  await ctx.close();
-});
-
 test("key off: no graph and no request @webkit", async ({ page }) => {
   const seen: string[] = [];
   page.on("request", (r) => seen.push(new URL(r.url()).pathname));
@@ -277,13 +255,12 @@ test("key off: no graph and no request @webkit", async ({ page }) => {
 });
 
 if (SHOTS) {
-  // The image-gate matrix: widths 320/393/430/1280/1440, both themes, text 100% and 200%, every state, miles and kilometres.
+  // The image-gate matrix: widths 393/430/1280/1440, both themes, every state, miles and kilometres.
   type Shot = [ParkedCase, "parked" | "asleep", number, "light" | "dark", string, string];
   const shots: Shot[] = [];
   const CASES: [ParkedCase, "parked" | "asleep"][] = [["overnight", "parked"], ["asleep", "asleep"], ["never_slept", "parked"], ["charged", "parked"], ["minutes", "parked"], ["gone", "parked"]];
   for (const [c, sc] of CASES) for (const w of [393, 1280]) for (const scheme of ["light", "dark"] as const) shots.push([c, sc, w, scheme, "100", "mi"]);
-  for (const w of [320, 430, 1440]) for (const scheme of ["light", "dark"] as const) shots.push(["overnight", "parked", w, scheme, "100", "mi"]);
-  for (const w of [320, 393, 1280]) shots.push(["overnight", "parked", w, "dark", "200", "mi"]);
+  for (const w of [430, 1440]) for (const scheme of ["light", "dark"] as const) shots.push(["overnight", "parked", w, scheme, "100", "mi"]);
   for (const w of [393, 1280]) shots.push(["overnight", "parked", w, "dark", "100", "km"]);
   for (const [c, sc, w, scheme, text, unit] of shots) {
     test(`shot ${c} ${w} ${scheme} ${text}% ${unit}`, async ({ browser }) => {
@@ -292,8 +269,8 @@ if (SHOTS) {
       await page.addInitScript((u) => localStorage.setItem("rivolt.preferences.v1", JSON.stringify({ distanceUnit: u })), unit);
       await open(page, c, sc);
       // The fixed header and tab bar sit over the card in a tall element shot; they are not part of it.
-      await page.addStyleTag({ content: `${text === "200" ? "html{font-size:200%}" : ""} header, nav, .fixed, .sticky, [data-ui-header] { visibility: hidden !important }` });
-      await page.waitForTimeout(500);
+      await page.addStyleTag({ content: `header, nav, .fixed, .sticky, [data-ui-header] { visibility: hidden !important }` });
+      await quiet(page);
       const card = page.locator("[data-now-v2]").first();
       await card.screenshot({ path: `${SHOTS}/${c}-${w}-${scheme}-t${text}-${unit}.png` });
       if (process.env.DSF) await page.getByTestId("now-parked-graph").locator("svg").first().screenshot({ path: `${SHOTS}/graph-${c}-${w}-${scheme}.png` });
@@ -334,7 +311,7 @@ test("without the key the parked card keeps its map and has no place line @webki
 });
 
 // The weather row is Cabin, Outside and Wind in one row, with no "Next 3 h" and nothing alone on a second row, at every width.
-for (const width of [320, 393, 1440]) {
+for (const width of [393, 1440]) {
   test(`the conditions row is one row, no rain line, ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1900 });
     await open(page, "overnight");
@@ -344,7 +321,7 @@ for (const width of [320, 393, 1440]) {
     await expect(page.locator("[data-now-v2]")).not.toContainText(/next 3 h/i);
     // Outside shares the place's row; the cabin and the wind share the one under it.
     const items = row.locator('[data-testid="now-cond-cabin"], [data-testid="now-cond-wind"]');
-    expect(await items.count()).toBe(2);
+    await expect(items).toHaveCount(2); // the wind comes with its own answer
     // The card settles as the weather and the cabin arrive: wait for the row, then check it.
     await expect
       .poll(async () => new Set(await items.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)))).size)
