@@ -28,7 +28,7 @@ for (const width of [360, 393, 1280, 1440]) {
 
 // On a device's first load nothing is remembered: with the truck's state later than the page's wait, the placeholder is on screen, and the parked
 // card that replaces it is the same height.
-for (const width of [393, 768, 1280]) {
+for (const width of [393, 768, 960, 1280]) {
   test(`a parked state arriving after the page is shown moves nothing (${width}${width < 900 ? ", phone" : ""})`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"] });
