@@ -185,15 +185,16 @@ struct NowCard: View {
                 // The charger's power is the second main figure, right under the first; its place is held from the first second.
                 VStack(alignment: .leading, spacing: 10) {
                     answerBlock(chargeAnswer, limit: summary.chargeTargetPct, id: "now-charge-answer")
-                    NowChargeMeasure(value: slot?.power, unit: "kW", note: NowChargeAnswer.powerNote(start: graphModel?.powerStart, now: slot?.power),
-                                     pts: graphModel?.power ?? [], color: Theme.estimate, big: true)
+                    NowChargeMeasure(value: slot?.power, unit: "kW", note: powerUntil ?? NowChargeAnswer.powerNote(start: graphModel?.powerStart, now: slot?.power),
+                                     pts: graphModel?.power ?? [], color: Theme.estimate, big: true, noteOnly: powerUntil != nil)
                         .accessibilityIdentifier("now-charge-power")
                         .opacity(noPower ? 0 : 1)  // no empty "– kW"; its place stays
                     NowChargeGraph(model: graphModel)
                     Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
                     if let slot { NowSlotView(model: slot, soft: true, statsOnly: true, compact: true) }
                     if showRows { detailRows(session: sessionRows) }
-                    if let note = freshnessNote { Text(note).themeText(.subline) }
+                    // Offline, the last contact stands under the range: the last line only keeps its place.
+                    if let note = freshnessNote { Text(note).themeText(.subline).opacity(lastContact == nil ? 1 : 0) }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(spoken)
@@ -284,10 +285,20 @@ struct NowCard: View {
         charging && isLive && (ChargingDetail.make(summary: summary, session: session, charge: charge)?.powerKw ?? 0) <= 0.3
     }
 
+    /// The truck is offline: when it was last heard from. It stands where the time left does.
+    private var lastContact: String? {
+        offline && summary.freshness != .needsReconnect && summary.freshness != .paused && summary.lastSeen != nil && summary.ageSec != nil ? footer : nil
+    }
+
+    /// Offline there is no power to show, only how far the power's line goes.
+    private var powerUntil: String? {
+        lastContact == nil ? nil : summary.lastSeen.map { "Power until \($0.formatted(date: .omitted, time: .shortened))" }
+    }
+
     /// The top of the charging card: when the charge is done. The words come from `NowChargeAnswer`.
     var chargeAnswer: NowAnswer {
         let done = NowChargeAnswer.whenDone(socPct: summary.socPct, rangeKm: summary.rangeKm, limitPct: summary.chargeTargetPct, metric: NowFormat.usesMetric)
-        return NowChargeAnswer.make(eta: summary.chargeEta, live: isLive, offline: offline, idle: noPower ? Self.headline(for: summary) : nil, limitPct: summary.chargeTargetPct, range: rangeText, whenDone: done, clock: clock)
+        return NowChargeAnswer.make(eta: summary.chargeEta, live: isLive, offline: offline, idle: noPower ? Self.headline(for: summary) : nil, contact: lastContact, limitPct: summary.chargeTargetPct, range: rangeText, whenDone: done, clock: clock)
     }
 
     /// On the answer-first cards a line that is left out because the reading is old keeps its place, blank: nothing moves when the truck answers again.
@@ -342,7 +353,7 @@ struct NowCard: View {
             .lineLimit(1).minimumScaleFactor(0.6)
             .accessibilityIdentifier(id)
             // A long place name is cut with dots, never wrapped: the card keeps its height.
-            if let sub = a.sub { Text(sub.isEmpty ? " " : sub).themeText(.value, color: a.subQuiet ? Theme.textSecondary : Theme.textPrimary).monospacedDigit().lineLimit(1).truncationMode(.tail).accessibilityIdentifier(subID) }
+            if let sub = a.sub { Text(sub.isEmpty ? " " : sub).themeText(.value, color: a.subQuiet ? Theme.textSecondary : Theme.textPrimary).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8).truncationMode(.tail).accessibilityIdentifier(subID) }
             if let third = a.third { Text(third.isEmpty ? " " : third).themeText(.subline, color: Theme.textSecondary).lineLimit(1) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -738,7 +749,7 @@ struct NowCard: View {
         }
         if let install = summary.liveInstall { parts.append(install.nowLine + ".") }
         if let comfort = summary.liveComfort { parts.append(comfort.spokenText + ".") }
-        if !ageOnChip { parts.append(SpokenText.words(footer) + ".") }
+        if !ageOnChip && !(layout == .charging && lastContact != nil) { parts.append(SpokenText.words(footer) + ".") }
         return parts.joined(separator: " ")
     }
 

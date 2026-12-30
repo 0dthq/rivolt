@@ -31,13 +31,14 @@ enum NowChargeAnswer {
     /// `live` is false while the reading is old or the link is down: a finish time counted from now would then move on by itself, so it is not shown.
     /// An `offline` truck may have stopped charging since: nothing says that it still is.
     /// `idle` is the state in words while a live charger gives no power: it takes the place of "Charging to …", and no finish is named.
-    static func make(eta: ChargeETA.Result?, live: Bool, offline: Bool = false, idle: String? = nil, limitPct: Double?, range: String?, whenDone: String?, clock: Date) -> NowAnswer {
+    /// `contact` is when an offline truck was last heard from, in words: it stands where the time left does.
+    static func make(eta: ChargeETA.Result?, live: Bool, offline: Bool = false, idle: String? = nil, contact: String? = nil, limitPct: Double?, range: String?, whenDone: String?, clock: Date) -> NowAnswer {
         let limit = limitPct.map { Int($0.rounded()) }
         if let idle { return NowAnswer(label: "Range", big: range ?? "–", unit: nil, sub: idle, subQuiet: true, third: whenDone.map { _ in "" }, rangeUnderRing: false) }
         guard let eta, live, eta.minutes > 0 else {
             let sub = offline ? nil : limit.map { "Charging to \($0)%" }
             let held = !live && (limit != nil || eta != nil) ? "" : nil
-            return NowAnswer(label: "Range", big: range ?? "–", unit: nil, sub: sub ?? held, subQuiet: true, third: live ? whenDone : whenDone.map { _ in "" }, rangeUnderRing: false)
+            return NowAnswer(label: "Range", big: range ?? "–", unit: nil, sub: contact ?? sub ?? held, subQuiet: true, third: live ? whenDone : whenDone.map { _ in "" }, rangeUnderRing: false)
         }
         let t = clockParts(clock.addingTimeInterval(TimeInterval(eta.minutes) * 60))
         let label = limit.map { $0 < 100 ? "Reaches \($0)% at" : "Full at" } ?? "Done at"

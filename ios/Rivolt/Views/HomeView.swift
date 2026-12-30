@@ -127,7 +127,8 @@ struct HomeView: View {
                         // The history of a free account's other vehicle is Pro; it keeps recording. One note, not a screen of refused reads.
                         ProLimitNote(limit: .proRequired, message: ProCopy.vehicleLimit)
                     } else if let vehicle = selected, vehicleState != nil || now != nil || !isLoading {
-                        let summary = freshness.shown(NowSummary(state: vehicleState, now: now, clock: .now), clock: .now)
+                        // The card's own clock (the real time outside a picture run), so its ages agree with its times.
+                        let summary = freshness.shown(NowSummary(state: vehicleState, now: now, clock: NowCard.defaultClock), clock: NowCard.defaultClock)
                         let haveData = vehicleState != nil || now != nil
                         VStack(spacing: 16) {
                             // The live reads (cost so far, the trip) only on fresh data: a stale "Charging" would claim a

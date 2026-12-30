@@ -232,6 +232,14 @@ final class NowLayoutTests: XCTestCase {
         XCTAssertFalse(c.spoken.contains("Map of"), c.spoken)
     }
 
+    func testAnOfflineChargeSaysTheLastContactWhereTheTimeLeftStands() throws {
+        let c = try card("charging", age: 3_600, charge: NowChargeSeriesModel())
+        XCTAssertTrue(c.chargeAnswer.sub?.hasPrefix("Last contact ") == true, c.chargeAnswer.sub ?? "nil")
+        XCTAssertEqual(c.spoken.components(separatedBy: "Last contact").count, 2, c.spoken)
+        let old = try card("charging", age: 300, charge: NowChargeSeriesModel())
+        XCTAssertFalse(old.chargeAnswer.sub?.hasPrefix("Last contact ") == true)
+    }
+
     // MARK: Another drive
 
     func testADriveThatBeganAnewWhileAwayIsAnotherOne() throws {

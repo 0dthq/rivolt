@@ -246,6 +246,8 @@ struct NowChargeMeasure: View {
     let pts: [NowChargeGraphModel.Pt]
     let color: Color
     let big: Bool
+    /// The note alone, with no figure and no dash (an offline truck): the row keeps its size.
+    var noteOnly = false
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -259,8 +261,10 @@ struct NowChargeMeasure: View {
                     if let unit { Text(unit).themeText(.value, color: Theme.textSecondary) }
                 }
                 .lineLimit(1).minimumScaleFactor(0.7)
-                Text(note).themeText(.caption, color: Theme.textSecondary).monospacedDigit().lineLimit(1).minimumScaleFactor(0.9)
+                .opacity(noteOnly ? 0 : 1)
+                noteText.opacity(noteOnly ? 0 : 1)
             }
+            .overlay(alignment: .leading) { if noteOnly { noteText } }
             .frame(width: typeSize.isAccessibilitySize ? nil : 132, alignment: .leading)
             Canvas { ctx, size in
                 let line = Self.line(pts, in: size)
@@ -270,6 +274,10 @@ struct NowChargeMeasure: View {
             }
             .frame(maxWidth: .infinity).frame(height: big ? 40 : 26)
         }
+    }
+
+    private var noteText: some View {
+        Text(note).themeText(.caption, color: Theme.textSecondary).monospacedDigit().lineLimit(1).minimumScaleFactor(0.9)
     }
 
     /// The row's line across its whole width: from the first reading at the left edge to the latest at the right, whatever share of the charge
