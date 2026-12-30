@@ -209,17 +209,21 @@ const overlaps = (a: Box, b: Box, pad = 3) => a.x0 < b.x1 + pad && a.x1 > b.x0 -
 // placeStopPill picks, for a stop's pill, the first of its candidate places that clears everything already placed (the end pills, the pins, other
 // stops' pills) and stays inside the view: its usual side, then the other side, then above and below the pin on each side. null when none fits:
 // the pill is dropped (the symbol layer would drop it anyway, but then the stop shows no detail, where another side would have shown it).
+// With `over` (the planner's stops) the order is above the pin, centred on it, then below, and only then beside it: a label to the side of one pin
+// sits midway to the next, and a reader can't tell whose it is.
 export function placeStopPill(
   pin: { x: number; y: number },
   size: { w: number; h: number },
   usual: { anchor: string; offset: [number, number] },
   taken: Box[],
   view: { w: number; h: number },
+  over = false,
 ): { anchor: string; offset: [number, number] } | null {
   const usualRight = usual.anchor.endsWith("right");
-  const cands: { anchor: string; offset: [number, number] }[] = [
+  const other: { anchor: string; offset: [number, number] } = usualRight ? { anchor: "left", offset: [16, 0] } : { anchor: "right", offset: [-16, 0] };
+  const cands: { anchor: string; offset: [number, number] }[] = over ? [{ anchor: "bottom", offset: [0, -18] }, { anchor: "top", offset: [0, 18] }, usual, other] : [
     usual,
-    usualRight ? { anchor: "left", offset: [16, 0] } : { anchor: "right", offset: [-16, 0] },
+    other,
     usualRight ? { anchor: "top-right", offset: [-4, 18] } : { anchor: "top-left", offset: [4, 18] },
     usualRight ? { anchor: "bottom-right", offset: [-4, -18] } : { anchor: "bottom-left", offset: [4, -18] },
     usualRight ? { anchor: "top-left", offset: [4, 18] } : { anchor: "top-right", offset: [-4, 18] },

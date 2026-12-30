@@ -97,6 +97,31 @@ describe("placeStopPill", () => {
   });
 });
 
+describe("placeStopPill, over its own pin (the planner's stops)", () => {
+  const size = { w: 118, h: 23 };
+  const view = { w: 390, h: 500 };
+  const usual = { anchor: "left", offset: [16, 0] as [number, number] };
+  const above = { anchor: "bottom", offset: [0, -18] };
+  const below = { anchor: "top", offset: [0, 18] };
+  const boxOf = (pin: { x: number; y: number }, at: { anchor: string; offset: number[] }) => pillBox(pin, at.anchor, at.offset as [number, number], size);
+
+  it("centres each of two neighbouring stops' labels over its own pin", () => {
+    const right = { x: 242, y: 250 }, left = { x: 113, y: 250 };
+    const first = placeStopPill(right, size, usual, [], view, true)!;
+    expect(first).toEqual(above);
+    expect(placeStopPill(left, size, usual, [boxOf(right, first)], view, true)).toEqual(above);
+  });
+  it("goes below only when above is taken, and beside the pin only when both are", () => {
+    const pin = { x: 180, y: 230 };
+    expect(placeStopPill(pin, size, usual, [boxOf(pin, above)], view, true)).toEqual(below);
+    expect(placeStopPill(pin, size, usual, [boxOf(pin, above), boxOf(pin, below)], view, true)).toEqual(usual);
+    expect(placeStopPill(pin, size, usual, [{ x0: 0, y0: 0, x1: 390, y1: 500 }], view, true)).toBeNull();
+  });
+  it("stands beside a pin too near the view's edge to centre on", () => {
+    expect(placeStopPill({ x: 30, y: 230 }, size, usual, [], view, true)).toEqual(usual);
+  });
+});
+
 describe("startPillText", () => {
   it("says both times on a loop (one pin), the start alone otherwise", () => {
     expect(startPillText(true, "9:23 PM", "11:28 PM")).toBe("9:23 PM → 11:28 PM");
