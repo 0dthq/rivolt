@@ -28,6 +28,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -205,6 +206,14 @@ func (j *Job) check(ctx context.Context, v Vehicle, now time.Time) {
 	}
 	words := map[string]string{"fl": st.TirePressureStatusFL, "fr": st.TirePressureStatusFR, "rl": st.TirePressureStatusRL, "rr": st.TirePressureStatusRR}
 	for pos, s := range Statuses(st) {
+		// A "low" Rivian itself reported long ago, or gave no time for, says nothing: the state around it is stamped fresh at every
+		// start and reconnect, so a sleeping truck's old word would otherwise alert half an hour after the alert is switched on.
+		if said := st.TireStatusAt[slices.Index(Positions, pos)]; s == Low && (said.IsZero() || now.Sub(said) > EndAfter) {
+			if said.IsZero() && j.Logger != nil {
+				j.Logger.Debug("tire-low: low without a time, ignored", "user", shortID(v.UserID), "wheel", pos)
+			}
+			continue
+		}
 		w := ws[pos]
 		if w == nil {
 			w = &wheel{}

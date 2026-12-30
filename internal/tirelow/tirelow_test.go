@@ -40,6 +40,8 @@ type rig struct {
 	now   time.Time
 	sent  [][]string
 	punct [][]string
+	// undated leaves a state without status times, as Rivian gave none.
+	undated bool
 }
 
 func newRig(t *testing.T) *rig {
@@ -61,6 +63,9 @@ func newRig(t *testing.T) *rig {
 // tick moves the clock by d and ticks with this state, fresh as of now unless stale is set.
 func (r *rig) tick(d time.Duration, st rivian.State, stale bool) {
 	r.now = r.now.Add(d)
+	if st.TireStatusAt == ([4]time.Time{}) && !r.undated { // Rivian said the words just now
+		st.TireStatusAt = [4]time.Time{r.now, r.now, r.now, r.now}
+	}
 	r.src.st = &st
 	r.src.at = r.now
 	if stale {
@@ -353,5 +358,25 @@ func TestWheelsThatDropTogetherMakeOneAlert(t *testing.T) {
 	late.tick(20*time.Minute, two, false)
 	if len(late.sent) != 1 || strings.Join(late.sent[0], ",") != "rl" {
 		t.Fatalf("sent = %v, want rl alone first", late.sent)
+	}
+}
+
+// Switch-on with a sleeping truck that reported low weeks ago: the state is stamped fresh (start, reconnect), the word is not.
+func TestAnOldLowUnderAFreshStateSendsNothing(t *testing.T) {
+	for name, age := range map[string]time.Duration{"weeks old": 21 * 24 * time.Hour, "just past the limit": EndAfter + time.Minute, "no time at all": -1} {
+		r := newRig(t)
+		st := state("P", "warning_soft", "normal", "normal", "normal")
+		if age < 0 {
+			r.undated = true
+		} else {
+			said := r.now.Add(-age)
+			st.TireStatusAt = [4]time.Time{said, said, said, said}
+		}
+		for range 45 {
+			r.tick(time.Minute, st, false)
+		}
+		if len(r.sent) != 0 {
+			t.Errorf("%s: sent %v", name, r.sent)
+		}
 	}
 }
