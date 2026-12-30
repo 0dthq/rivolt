@@ -55,7 +55,7 @@ final class AppearanceUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.descendants(matching: .any)["appearance-picker"].firstMatch.exists, "no picker at the top")
         let row = app.staticTexts["Appearance"].firstMatch
-        for _ in 0..<8 where !row.exists { app.swipeUp() }
+        for _ in 0..<8 { if row.exists { break }; app.swipeUp() }
         XCTAssertTrue(row.exists, "the App > Appearance row is still there")
     }
 }
