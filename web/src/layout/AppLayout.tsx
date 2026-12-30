@@ -3,7 +3,7 @@ import { useAccountUnits } from "../lib/accountUnits";
 import { claimCardHeights } from "../lib/nowCardSize";
 import { rememberAppSeen, useSystemTheme } from "../lib/theme";
 import { Footer } from "../components/Footer";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { backend } from "../lib/api";
@@ -20,7 +20,7 @@ import { BottomTabBar, SideRail, SubNav } from "./TabShell";
 import DegradedBanner from "./DegradedBanner";
 import { PausedView, PlanNotice } from "../components/PlanSurfacesLazy";
 import { planState } from "../lib/plan";
-import { expectsPlanSurface } from "../lib/planSurfaces";
+import { expectsPlanSurface, WAIT_MS } from "../lib/planSurfaces";
 import { ThemeSwitch } from "../components/ThemeSwitch";
 import { ProTierLink } from "../components/ProTierLink";
 import { AccountAvatar } from "../components/AccountAvatar";
@@ -54,6 +54,12 @@ function UserLayout() {
   // A paused account (Pro-only model) is shown the paused view in place of its pages; Settings stays (plan, export, deletion).
   const plan = planState(me.data);
   const paused = plan.kind === "paused" && !impersonating ? plan : null;
+  // The pages are held for the banner only so long: a whoami that never answers must not keep them away.
+  const [waitedEnough, setWaitedEnough] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setWaitedEnough(true), WAIT_MS);
+    return () => clearTimeout(t);
+  }, []);
   // The units follow the account (not while an admin views as someone: that must not change their units).
   useAccountUnits(impersonating ? null : me.data);
   // The Now card's remembered heights are this account's: another account signing in on the browser starts clean.
@@ -113,7 +119,7 @@ function UserLayout() {
         {/* pb-24 on mobile keeps the last row clear of the fixed tab bar. */}
         <main data-app-main className="min-w-0 flex-1 py-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:py-6 md:pb-6">
           {/* A browser whose account has a plan banner or is paused draws nothing until whoami says which (lib/planSurfaces). */}
-          {me.isPending && expectsPlanSurface() ? (
+          {me.isPending && !waitedEnough && expectsPlanSurface() ? (
             <Spinner />
           ) : (
             <>

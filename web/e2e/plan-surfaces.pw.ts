@@ -120,3 +120,19 @@ for (const [name, me, dismissed] of [
     release();
   });
 }
+
+// A whoami that never answers must not keep the page away: an account that does wait for its banner waits only so long.
+for (const [name, me] of [["lapsed", LAPSED], ["paused", PAUSED]] as const) {
+  test(`a ${name} account whose whoami hangs still gets its page`, async ({ page }) => {
+    await stubApi(page);
+    let hang = false;
+    await page.route("**/api/auth/me", async (r) => {
+      if (!hang) await r.fulfill({ json: me });
+    });
+    await page.goto("/money");
+    await expect(page.locator("[data-paused-view], [data-plan-notice]").first()).toBeVisible();
+    hang = true;
+    await page.reload();
+    await expect(page.locator("[data-app-main] h1, [data-app-main] h2").first()).toBeVisible({ timeout: 8_000 });
+  });
+}

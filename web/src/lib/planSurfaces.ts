@@ -76,8 +76,8 @@ export function rememberPlanSurface(me: Me | null): void {
   }
 }
 
-// How long whoami waits for the chunks: past this the page is shown and they arrive when they arrive.
-const WAIT_MS = 5000;
+// The longest a page is held back, for the chunks or for whoami: past this it is drawn and they arrive when they arrive.
+export const WAIT_MS = 3000;
 
 // A paused account is not held back: its view has its own wait, and until whoami answers nothing knows to hide the pages.
 export async function withPlanSurfaces<T extends Me | null>(me: T): Promise<T> {
