@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { canStep, periodLabel, pickerKind, stepPeriod, toYmd, type Period, type PickerKind } from "../lib/period";
+import { Icon, nextIcon, previousIcon } from "../icons";
 
 // PeriodPicker: calendar scope for the app. Day | Week | Month | 30 days (rolling) | Custom;
 // calendar periods get arrows to step back (never into the future) and a
@@ -139,7 +140,7 @@ export function PeriodPicker({ value, onChange }: { value: Period; onChange: (p:
       <div className="ui-period-bar inline-flex max-w-full items-center rounded-lg border border-neutral-800 bg-neutral-900/60 text-xs" data-keep-row>
         {stepable && (
           <button type="button" aria-label="Previous period" onClick={() => onChange(stepPeriod(value, -1))} className={`rounded-l-lg ${arrow}`}>
-            ◀
+            <Icon svg={previousIcon} />
           </button>
         )}
         {/* Desktop: a plain label. Phone: a button that opens the choices. */}
@@ -158,7 +159,7 @@ export function PeriodPicker({ value, onChange }: { value: Period; onChange: (p:
         </button>
         {stepable && (
           <button type="button" aria-label="Next period" disabled={value.offset >= 0} onClick={() => onChange(stepPeriod(value, 1))} className={`rounded-r-lg ${arrow}`}>
-            ▶
+            <Icon svg={nextIcon} />
           </button>
         )}
       </div>

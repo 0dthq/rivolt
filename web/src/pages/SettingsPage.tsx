@@ -66,6 +66,7 @@ import {
   usePreferences,
   type TemperatureUnit,
 } from "../lib/preferences";
+import { Icon, addIcon, collapseIcon, expandIcon, removeIcon, savedIcon, savedSelectedIcon } from "../icons";
 
 type TabId = "account" | "security" | "vehicle" | "charging" | "planner" | "notifications" | "app" | "data";
 
@@ -548,7 +549,7 @@ export function StatementEmailCard() {
           onClick={() => setShowPreview((v) => !v)}
           className="text-xs text-emerald-300 hover:underline"
         >
-          {showPreview ? "▾" : "▸"} Preview last month&apos;s email
+          <Icon svg={showPreview ? collapseIcon : expandIcon} /> Preview last month&apos;s email
         </button>
         {showPreview && (
           <div className="mt-2 space-y-2">
@@ -1023,7 +1024,7 @@ function ChargingNetworksPanel() {
                     title="Remove this network"
                     className="rounded-sm border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-neutral-500 hover:border-rose-800 hover:text-rose-300"
                   >
-                    ×
+                    <Icon svg={removeIcon} />
                   </button>
                 </div>
 
@@ -1164,7 +1165,7 @@ function ChargingNetworksPanel() {
                           className="h-3.5 w-3.5 accent-emerald-500"
                         />
                         <span className="inline-flex items-center gap-1">
-                          {isPreferred ? "★" : "☆"} Prefer in planner
+                          <Icon svg={isPreferred ? savedSelectedIcon : savedIcon} /> Prefer in planner
                         </span>
                       </label>
                     )}
@@ -1181,7 +1182,7 @@ function ChargingNetworksPanel() {
           onClick={add}
           className="rounded-md border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800"
         >
-          + Add network
+          <Icon svg={addIcon} /> Add network
         </button>
         <button
           type="submit"

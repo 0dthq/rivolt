@@ -7,6 +7,7 @@ import Logo from "../components/Logo";
 import { getConfig, useDesignPreview, useSignupEnabled } from "../lib/config";
 import { track } from "../lib/track";
 import { rememberTermsTick } from "../lib/termsTick";
+import { Icon, doneIcon, ruleOpenIcon } from "../icons";
 
 // Providers we surface on the signup page. Hydra is rivolt's own
 // federation backend (used by downstream apps) — it doesn't make
@@ -557,7 +558,7 @@ export default function SignupPage() {
                     <span
                       className={c.ok ? "text-emerald-400" : "text-neutral-500"}
                     >
-                      {c.ok ? "✓" : "○"}
+                      <Icon svg={c.ok ? doneIcon : ruleOpenIcon} label={c.ok ? "Met:" : "Not met:"} />
                     </span>
                     <span className={c.ok ? "text-neutral-300" : "text-neutral-500"}>
                       {c.label}

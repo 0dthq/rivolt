@@ -38,6 +38,7 @@ import {
   type ErrandItem,
   type Filter,
 } from "../lib/activityFeed";
+import { Icon, chargeSessionSelectedIcon, collapseIcon, driveSessionIcon, expandIcon } from "../icons";
 
 // Activity v1 (ux-report S3): one day-grouped feed of drives and
 // charges as cards, with a line for each road trip on the day it ended.
@@ -350,7 +351,7 @@ function DriveCard({ item }: { item: DriveItem }) {
       <RouteThumb driveId={d.ID} />
       <div className="min-w-0 flex-1">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-sm text-neutral-100"><span aria-hidden>↗ </span>{title}</span>
+        <span className="text-sm text-neutral-100"><Icon svg={driveSessionIcon} className="mr-1" />{title}</span>
         <span className="tabular-nums text-sm text-neutral-200">{d.DistanceMi.toFixed(1)} mi</span>
       </div>
       <div className="mt-1 flex items-baseline justify-between gap-2 text-xs text-neutral-500">
@@ -390,7 +391,7 @@ function ChargeCard({ item, homeRate }: { item: ChargeItem; homeRate: number | n
     <Link to={detailPath("charges", c.ID)} className={CARD}>
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-sm text-neutral-100">
-          <span aria-hidden className={item.fast ? "text-amber-400" : "text-emerald-400"}>⚡ </span>
+          <Icon svg={chargeSessionSelectedIcon} className={`mr-1 ${item.fast ? "text-amber-400" : "text-emerald-400"}`} />
           {where} <span className="text-neutral-500">{Math.round(c.StartSoCPct)}→{Math.round(c.EndSoCPct)}%</span>
         </span>
         <span
@@ -424,7 +425,7 @@ function ErrandsRow({ item }: { item: ErrandItem }) {
         className="flex w-full items-baseline justify-between gap-2 p-3 text-left"
       >
         <span className="text-sm text-neutral-200">
-          <span aria-hidden>{open ? "▾" : "▸"} </span>
+          <Icon svg={open ? collapseIcon : expandIcon} className="mr-1" />
           {/* Recorded drives, not rows: a merged round trip counts as its legs. */}
           {item.drives.reduce((n, d) => n + (d.drive.round_trip_legs ?? 1), 0)} short drives
         </span>

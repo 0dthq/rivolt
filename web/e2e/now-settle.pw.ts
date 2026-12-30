@@ -149,7 +149,14 @@ for (const after of [300, 3_000])
     const month = page.getByTestId("now-month");
     expect((await text.boundingBox())!.y, "the note is below the month").toBeGreaterThan((await month.boundingBox())!.y);
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-    await expect.poll(async () => (await text.boundingBox())!.y < (await month.boundingBox())!.y, "the note is back above the month").toBe(true);
+    // Read in one look in the page: moving the note puts a new element in its place, and a locator that found the old one measures nothing.
+    const noteFirst = () =>
+      page.evaluate(() => {
+        const note = [...document.querySelectorAll('[role="status"]')].find((e) => e.textContent?.includes("Not staying asleep:"));
+        const top = document.querySelector('[data-testid="now-month"]');
+        return note && top ? note.getBoundingClientRect().top < top.getBoundingClientRect().top : null;
+      });
+    await expect.poll(noteFirst, "the note is back above the month").toBe(true);
   });
 
 // Putting a note below the month is for the page's first load only: a later read, for another month, shows it under the card.
@@ -598,7 +605,7 @@ for (const [width, height, sky] of [[375, 667, "thunder"], [393, 659, "partly_cl
     await page.setViewportSize({ width, height });
     await stubApi(page, { scenario: "parked", parkedCase: "overnight", parkedPlace: "away", farKm: 1986, sky, nowEndpoint: true, designPreview: ["now_parked_graph"] });
     await page.goto("/");
-    const place = page.getByTestId("now-parked-place").locator("span");
+    const place = page.getByTestId("now-parked-place").locator("span:not([aria-hidden])");
     await expect(place).toHaveText("1235 mi from home", { timeout: 15_000 });
     await expect(page.getByTestId("now-cond-outside")).toContainText("°F");
     await quiet(page);

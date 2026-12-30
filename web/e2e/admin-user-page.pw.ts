@@ -123,7 +123,7 @@ test("1280: the list opens a user from the name link or anywhere on the row, and
   await page.locator("[data-user-row=u2]").locator("[data-col=rivian]").click(); // a plain cell
   await expect(page).toHaveURL(/\/admin\/users\/u2$/);
   await expect(onPage(page, "u2")).toBeVisible();
-  await page.getByRole("link", { name: "← All users" }).click();
+  await page.getByRole("link", { name: "All users" }).click();
   await expect(page).toHaveURL(/\/admin\/users$/);
   await ctx.close();
 });
@@ -160,7 +160,7 @@ test("asleep shows only on a vehicle a pod streams now, not on the account's oth
 test("an unknown user says so, with a way back", async ({ page }) => {
   await open(page, "/admin/users/nope");
   await expect(page.getByText("User not found")).toBeVisible();
-  await page.getByRole("link", { name: "← All users" }).click();
+  await page.getByRole("link", { name: "All users" }).click();
   await expect(page).toHaveURL(/\/admin\/users$/);
 });
 

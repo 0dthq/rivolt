@@ -20,6 +20,7 @@ import { formatDriveMode } from "../lib/driveMode";
 import { useChargingSettings, useHomeLocation, useVehicleNow } from "../lib/useNowInputs";
 import { chargeFlavorOf, chargerLabel, computeNow, placeOfFix, type ChargeFlavor } from "../lib/nowState";
 import { allEstimated, shownCharge, liveStats, sessionIsFree, slotView, type Stat } from "./NowSlot";
+import { Icon, lockedIcon } from "../icons";
 
 // Unit conversions. Backend speaks SI at the wire.
 const kmToMi = (km: number) => km * 0.6213711922;
@@ -477,7 +478,7 @@ function StatusPill({ state }: { state: VehicleState }) {
     <span
       className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] ${tone}`}
     >
-      {state.locked ? <LockIcon className="h-3 w-3" /> : null}
+      {state.locked ? <Icon svg={lockedIcon} size={12} /> : null}
       {label}
     </span>
   );
@@ -993,24 +994,6 @@ function formatPrice(price: string, currency: string): string {
   if (!price) return "—";
   if (!currency) return price;
   return `${price} ${currency}`;
-}
-
-function LockIcon({ className = "" }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={className}
-    >
-      <rect x="4" y="11" width="16" height="10" rx="2" />
-      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-    </svg>
-  );
 }
 
 // The Now card's figures, in the order the Live cells have always had.

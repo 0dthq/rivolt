@@ -39,6 +39,14 @@ import (
 	"github.com/apohor/rivolt/internal/vehiclelease"
 )
 
+// removeUploadedFiles deletes the temp files a large form was spooled to: they hold the person's drives and places. net/http removes them
+// only from the request it created, and a middleware's copy of it is what we parse. Defer it before the parse.
+func removeUploadedFiles(r *http.Request) {
+	if r.MultipartForm != nil {
+		_ = r.MultipartForm.RemoveAll() // best effort; nothing to tell the person
+	}
+}
+
 // handleImportElectrafi accepts one or more CSV files in a multipart
 // upload under the field name "file" and streams each through the
 // ElectraFi importer. Returns per-file results as JSON. The upload is
@@ -281,14 +289,6 @@ func readElectrafiUpload(w http.ResponseWriter, r *http.Request, d Deps) (*elect
 	}
 	imp.Location = loc
 	return &electrafiUpload{r: r, uid: uid, vehicleID: rivianVehicleID, tz: tz, imp: imp, files: files}, true
-}
-
-// removeUploadedFiles deletes the temp files a large form was spooled to: they hold the person's positions. net/http removes them only
-// from the request it created, and ours is a copy of it by the time the form is read. Defer it before the parse.
-func removeUploadedFiles(r *http.Request) {
-	if r.MultipartForm != nil {
-		_ = r.MultipartForm.RemoveAll() // best effort; nothing to tell the user
-	}
 }
 
 // electrafiBatchSource is the imports.source of an ElectraFi upload (and drives.source of its rows); electrafiMetricSource is its label on

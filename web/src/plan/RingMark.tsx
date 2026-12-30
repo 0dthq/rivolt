@@ -1,3 +1,4 @@
+import { IconShapes } from "../icons";
 import { RING, ringArc } from "./chargeRing";
 
 // plan_v2: the charge ring as React (the itinerary's rail); the map builds the same drawing as markup (chargeRingSvg).
@@ -21,7 +22,7 @@ export function ChargeRing({ size, arrival, departure, on = false }: { size: num
             transform={`rotate(${(arc.start * 360 - 90).toFixed(2)} ${RING.mid} ${RING.mid})`}
           />
         )}
-        <path d={RING.bolt} fill="var(--cr-arc)" />
+        <IconShapes svg={RING.boltIcon} transform={RING.boltAt} fill="var(--cr-arc)" />
       </svg>
     </span>
   );

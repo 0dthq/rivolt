@@ -33,6 +33,10 @@ on:
         description: "Final tag without a gated rc: the real reason (logged; emergency only)"
         required: false
         type: string
+      nightly_looked:
+        description: "A red nightly Chromium run you have read (its run id): the tag is not refused for that run"
+        required: false
+        type: string
       sha:
         description: "Commit to tag. Empty = main's head"
         required: false
@@ -103,6 +107,7 @@ jobs:
           NO_RC_REASON: ${{ inputs.no_rc_reason }}
           FINAL_BY_WORKFLOW: ${{ inputs.final }}
           SHA: ${{ inputs.sha }}
+          NIGHTLY_LOOKED: ${{ inputs.nightly_looked }}
           INFRA_DIR: ${{ github.workspace }}/infra
         run: bash .github/ci/release-verdict.sh
       # A real run that the verdict refuses fails here, so the run is red and no tag job starts.

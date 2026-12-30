@@ -8,6 +8,7 @@ import { AuthorizedDriverNote, NO_VEHICLE_CAUSE, NO_VEHICLE_MAIN_ACCOUNT, Rivian
 import { useMarkConnectPromptShown } from "../lib/connectPromptShown";
 import { Card } from "./ui";
 import { CONNECT_TRUST_LINE, ConnectTrustLines } from "./ConnectTrustLines";
+import { Icon, arrowToIcon } from "../icons";
 
 // ConnectRivianPrompt is a top-of-page CTA shown on every page that's
 // empty until Rivolt is recording a vehicle (Overview, Drives, Charges,
@@ -216,7 +217,7 @@ function SampleTruckCard({ compact = false }: { compact?: boolean }) {
         </p>
       )}
       <Link to="/demo" className="mt-1 inline-block text-xs text-emerald-300 hover:underline">
-        Open the demo →
+        Open the demo <Icon svg={arrowToIcon} />
       </Link>
     </div>
   );
