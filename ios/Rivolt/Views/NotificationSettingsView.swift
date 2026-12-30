@@ -3,16 +3,10 @@ import SwiftUI
 import UIKit
 #endif
 
-/// Notifications on this iPhone: whether they're on, the five switches the web
-/// Settings has, and how to turn them off. Reached from the Home menu, and only
+/// Notifications on this iPhone: whether they're on, the switches, and how to turn them off. Reached from the Home menu, and only
 /// when the server offers notifications.
 struct NotificationSettingsView: View {
     let manager: NotificationManager
-    /// Whether iOS lets Rivolt show Live Activities (iOS Settings); for the hint under that switch.
-    var liveActivitiesAllowed = true
-    /// For "Send test Live Activity" (nil in previews and where there is none).
-    var live: LiveActivityManager? = nil
-    var vehicleID: String? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -56,37 +50,9 @@ struct NotificationSettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     }
 
-                    if let live, manager.liveOffered, manager.isOn, manager.preferences?.onChargingLive == true {
-                        ThemeSection(title: "Live Activity") {
-                            Button {
-                                Task { await live.sendTest(vehicleID: vehicleID, deviceToken: manager.deviceToken) }
-                            } label: {
-                                HStack(spacing: 2 * Theme.unit) {
-                                    Text("Send test Live Activity")
-                                    if live.test == .working { ProgressView().tint(Theme.textSecondary) }
-                                }
-                            }
-                            .buttonStyle(ThemeSecondaryButtonStyle())
-                            .disabled(live.test == .working || !liveActivitiesAllowed)
-                            Group {
-                                switch live.test {
-                                case .sent:
-                                    Text("Test sent. The Lock Screen card should show 50%, 7.2 kW and 60 min (test numbers), then end in about 20 seconds.").themeText(.caption)
-                                case .failed(let message):
-                                    Text(message).themeText(.caption, color: Theme.critical)
-                                default:
-                                    Text("Starts a Live Activity with test numbers and asks the server to update and end it. Lock the phone to see it.").themeText(.caption)
-                                }
-                            }
-                            .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-
                     if let prefs = manager.preferences {
                         ThemeSection(title: "Notify me when…") {
-                            let kinds = PushKind.allCases.filter {
-                                ($0 != .chargingLive || (manager.liveOffered && prefs.chargingLiveKnown)) && ($0 != .leftOpen || prefs.leftOpenKnown)
-                            }
+                            let kinds = PushKind.allCases.filter { $0 != .leftOpen || prefs.leftOpenKnown }
                             ForEach(Array(kinds.enumerated()), id: \.element) { index, kind in
                                 if index > 0 { Rectangle().fill(Theme.border).frame(height: 1) }
                                 Toggle(isOn: binding(for: kind, in: prefs)) {
@@ -99,12 +65,6 @@ struct NotificationSettingsView: View {
                                 }
                                 .tint(Theme.accentFill)
                                 if kind == .plugInReminder, prefs.onPlugInReminder { PlugReminderSettings(manager: manager) }
-                            }
-                            if manager.liveOffered && prefs.chargingLiveKnown {
-                                Text("Starts when you open Rivolt while the truck is charging, and ends when the charge does.").themeText(.caption)
-                                if !liveActivitiesAllowed {
-                                    Text("Live Activities are turned off for Rivolt in iOS Settings.").themeText(.caption, color: Theme.estimate)
-                                }
                             }
                             if let error = manager.switchError {
                                 Text(error).themeText(.caption, color: Theme.critical)
@@ -203,13 +163,13 @@ struct NotificationPromptCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3 * Theme.unit) {
             Label {
-                Text("Get a notification when charging finishes")
+                Text("Get the cost when a charge ends")
                     .font(Theme.sans(ThemeTokens.typeValue, .semibold))
                     .foregroundStyle(Theme.textPrimary)
             } icon: {
                 Image(systemName: "bell.badge").foregroundStyle(Theme.accent)
             }
-            Text("Rivolt can tell you when a charge completes. Apple only gets a generic “Rivolt update”; the words are fetched from Rivolt when the notification arrives.")
+            Text("Rivolt can tell you what each charge cost. Apple only gets a generic “Rivolt update”; the words are fetched from Rivolt when the notification arrives.")
                 .themeText(.subline)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 3 * Theme.unit) {

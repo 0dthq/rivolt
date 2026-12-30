@@ -107,7 +107,9 @@ export async function quiet(page: Page, { held, loops, stillFor = 0 }: { held?: 
           last = now;
           return same >= 3 && Date.now() - since >= stillFor;
         },
-        { intervals: [50, 100], timeout: (process.env.E2E_SLOW ? 20_000 : 5_000) + stillFor },
+        // A limit, not a wait: a page that is quiet returns at once. On a loaded WebKit runner with a map a look takes
+        // half a second and the map's controls are still fading in after 5 s.
+        { intervals: [50, 100], timeout: (process.env.E2E_SLOW ? 20_000 : 15_000) + stillFor },
       )
       .toBe(true);
   } catch {

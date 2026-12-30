@@ -337,7 +337,10 @@ private final class FakeTruck: TruckSource, @unchecked Sendable {
     private var _fail: Int?
     private var _failMessage = "no"
     private var _lease = true
+    private var _sleepWindows: [DateInterval] = []
 
+    /// The spans the sleep card asked for, in order.
+    var sleepWindows: [DateInterval] { lock.withLock { _sleepWindows } }
     var calls: [String] {
         get { lock.withLock { _calls } }
         set { lock.withLock { _calls = newValue } }
@@ -374,6 +377,7 @@ private final class FakeTruck: TruckSource, @unchecked Sendable {
     func leaseTerms(vehicleID: String) async throws -> LeaseTerms? { try check("lease"); return lease ? try Fixture.decode(LeaseTerms.self, "lease_terms") : nil }
     func leaseStatus(vehicleID: String) async throws -> LeaseStatus? { try check("leaseStatus"); return try Fixture.decode(LeaseStatus.self, "lease_status") }
     func sleepActivity(since: Date, until: Date, vehicleID: String) async throws -> [DayActivity] {
+        lock.withLock { _sleepWindows.append(DateInterval(start: since, end: until)) }
         try check("sleep"); return try Fixture.decode([DayActivity].self, "sleep_activity")
     }
     func sleepHealth(vehicleID: String) async throws -> SleepHealth? {
@@ -437,6 +441,20 @@ final class TruckModelTests: XCTestCase {
         XCTAssertFalse(src.calls.contains("leaseStatus"))
         XCTAssertEqual(model.lease, .missing)
         XCTAssertNil(model.leaseTerms)
+    }
+
+    func testAnotherPeriodInTheSleepCardReadsThatPeriodAndNothingElse() async {
+        let src = FakeTruck()
+        let model = TruckModel()
+        let cal = chicago()
+        let october = Period(kind: .month, containing: now, calendar: cal), september = october.shifted(by: -1, calendar: cal)
+        for month in [october, september] {
+            await model.loadSleep(source: src, vehicleID: "v1", month: month, now: now, calendar: cal)
+        }
+        XCTAssertEqual(src.calls, ["sleep", "sleep"])
+        XCTAssertEqual(src.sleepWindows, [DateInterval(start: at("2026-10-01T00:00:00Z"), end: at("2026-10-23T00:00:00Z")),
+                                          DateInterval(start: at("2026-09-01T00:00:00Z"), end: at("2026-10-02T00:00:00Z"))])
+        XCTAssertNotNil(model.sleep?.value)
     }
 
     func testSleepAndRangeFollowTheMonthAndTemperature() async {
