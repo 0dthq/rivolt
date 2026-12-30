@@ -173,3 +173,72 @@ func TestElectrafiImportIsABatch(t *testing.T) {
 		t.Errorf("drive rows = %v, want 3", got)
 	}
 }
+
+// The preview says what the import then does, and writes nothing: the same sessions in a second file are counted once, a file already
+// imported is named, and a file without a column refuses the lot with the column's name.
+func TestElectrafiPreviewWritesNothingAndMatchesTheImport(t *testing.T) {
+	e, _ := newHIEnv(t)
+	d := e.api.d
+	d.Metrics = metrics.New()
+	r := chi.NewRouter()
+	r.Post("/api/import/electrafi", handleImportElectrafi(d))
+	r.Post("/api/import/electrafi/preview", handlePreviewElectrafi(d))
+	e.h = r
+
+	preview := func(files ...string) (int, map[string]any) {
+		rec := e.post(e.uid, "/api/import/electrafi/preview", map[string]string{"vehicle_id": "rv-hi-a", "tz": "UTC"}, files...)
+		var m map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
+			t.Fatalf("preview = %d %s", rec.Code, rec.Body)
+		}
+		return rec.Code, m
+	}
+	written := func() int {
+		return e.count(`SELECT (SELECT count(*) FROM drives WHERE user_id = $1) + (SELECT count(*) FROM charges WHERE user_id = $1)
+			+ (SELECT count(*) FROM imports WHERE user_id = $1) + (SELECT count(*) FROM vehicle_state WHERE user_id = $1)`, e.uid)
+	}
+	fileA := efHeader + efSession("2026-10-01", 1)
+	fileB := efHeader + efSession("2026-10-01", 7) + efSession("2026-10-02", 8) // the first day again, under other numbers
+
+	code, got := preview(fileA, fileB)
+	if code != http.StatusOK || got["new_drives"] != 2.0 || got["new_charges"] != 2.0 {
+		t.Fatalf("preview = %d %v, want 2 drives and 2 charges", code, got)
+	}
+	if sk := got["skipped"].(map[string]any); sk["overlaps_existing"] != 2.0 {
+		t.Errorf("skipped = %v, want the repeated day as already there", sk)
+	}
+	if got["first"] != "2026-10-01T08:00:00Z" || got["last"] != "2026-10-02T20:00:00Z" || len(got["sample"].([]any)) != 4 {
+		t.Errorf("range = %v to %v, sample %v", got["first"], got["last"], got["sample"])
+	}
+	if n := written(); n != 0 {
+		t.Fatalf("the preview wrote %d rows", n)
+	}
+
+	var drives, charges float64
+	for _, m := range efFind(e.efEvents(fileA, fileB), "file_done") {
+		res := m["result"].(map[string]any)
+		drives, charges = drives+res["Drives"].(float64), charges+res["Charges"].(float64)
+	}
+	if drives != 2 || charges != 2 {
+		t.Errorf("import added %v drives and %v charges, preview said 2 and 2", drives, charges)
+	}
+
+	before := written()
+	if code, got = preview(fileA); code != http.StatusOK || got["already_imported"] == nil || got["new_drives"] != 0.0 {
+		t.Errorf("preview of an imported file = %d %v", code, got)
+	}
+
+	noCol := strings.Replace(fileA, "shift_state", "gear", 1)
+	code, got = preview(efHeader+efSession("2026-10-05", 3), noCol)
+	if code != http.StatusUnprocessableEntity || got["code"] != "unknown_columns" || !strings.Contains(got["error"].(string), `"shift_state"`) {
+		t.Errorf("preview without a column = %d %v", code, got)
+	}
+	if n := written(); n != before {
+		t.Errorf("previews wrote rows: %d, was %d", n, before)
+	}
+
+	rec := e.post(e.uid, "/api/import/electrafi/preview", map[string]string{"vehicle_id": "rv-someone-else"}, fileA)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("preview into another vehicle = %d", rec.Code)
+	}
+}

@@ -48,7 +48,7 @@ for (const theme of ["light", "dark"] as const) {
       const page = await ctx.newPage();
       await page.addInitScript(([t]) => localStorage.setItem("rivolt.theme", t), [theme]);
 
-      // Planner note: no demo link; Not now removes both buttons, the reason line stays, and it stays so after a reload.
+      // Planner note: no demo link; Not now removes both buttons, the reason line stays, and it stays so on a second visit.
       const hidden = new Set<string>();
       const posts: string[] = [];
       await setup(page, ["pro_entry"], free, hidden, posts);
@@ -62,8 +62,11 @@ for (const theme of ["light", "dark"] as const) {
       await expect(note).toContainText("Plans with an overnight are in the Pro tier");
       await expect.poll(() => posts).toEqual(["planner"]);
       await shot(page, `pro-not-now-planner-after-${w}-${theme}.png`);
-      await page.reload();
-      note = await plan(page);
+      // The second visit is a new tab, so nothing is navigated away from. A reload() or goto on the first page cancels chunks still loading;
+      // WebKit then fails their import on the next page, asset-guard reloads it, and the press is lost.
+      const again = await ctx.newPage();
+      await setup(again, ["pro_entry"], free, hidden, posts);
+      note = await plan(again);
       await expect(note).toContainText("Plans with an overnight are in the Pro tier");
       await expect(note.getByRole("button")).toHaveCount(0);
       expect(posts).toEqual(["planner"]);

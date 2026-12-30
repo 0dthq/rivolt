@@ -42,6 +42,9 @@ import (
 // per-row inserts for 20k-row CSVs.
 const sampleBatchSize = 2000
 
+// maxSkippedLines is how many unreadable rows a result names.
+const maxSkippedLines = 5
+
 // Result summarizes what an import produced.
 type Result struct {
 	File        string
@@ -50,6 +53,8 @@ type Result struct {
 	Drives      int
 	Charges     int
 	SkippedRows int
+	// SkippedLines are the file's line numbers of the first few rows that could not be read, so the person can look at them.
+	SkippedLines []int `json:"skipped_lines,omitempty"`
 	// SkippedLive counts derived drives and charges not written because
 	// the live recorder already has a session overlapping them (the
 	// recorder's row is authoritative; importing it again would double
@@ -106,7 +111,13 @@ type Importer struct {
 	// whether a live session already covers [start, end) ("drive" or
 	// "charge"). Tests use it; nil means ask the stores.
 	LiveCovers func(ctx context.Context, kind string, start, end time.Time) (bool, error)
+	// Plan, when set, makes the run a preview: the drives and charges a batch would write are handed to it, after the same skips,
+	// and nothing is written (no rows, no samples).
+	Plan func([]drives.Drive, []charges.Charge)
 }
+
+// batched is whether the run belongs to a batch, or previews one: sessions only, and what another row covers is skipped.
+func (i *Importer) batched() bool { return i.ImportID != uuid.Nil || i.Plan != nil }
 
 // liveCovered reports whether the recorder already has a live session
 // of this kind overlapping [start, end) for the import's vehicle.
@@ -206,6 +217,7 @@ func (i *Importer) ImportReader(ctx context.Context, name string, src io.Reader)
 		skipped      int
 		sampleCount  int
 		pastRetained int
+		skippedLines []int
 		sampleBuf    []samples.Sample
 		driveGroups  = map[string][]snapshot{}
 		chargeGroups = map[string][]snapshot{}
@@ -223,6 +235,13 @@ func (i *Importer) ImportReader(ctx context.Context, name string, src io.Reader)
 		return nil
 	}
 
+	skipRow := func(line int) {
+		skipped++
+		if len(skippedLines) < maxSkippedLines {
+			skippedLines = append(skippedLines, line)
+		}
+	}
+
 	for {
 		row, err := r.Read()
 		if errors.Is(err, io.EOF) {
@@ -231,7 +250,12 @@ func (i *Importer) ImportReader(ctx context.Context, name string, src io.Reader)
 		if err != nil {
 			// Data corruption on a single row shouldn't kill the whole
 			// import — count and move on.
-			skipped++
+			var pe *csv.ParseError
+			if errors.As(err, &pe) {
+				skipRow(pe.StartLine)
+			} else {
+				skipped++
+			}
 			continue
 		}
 		rows++
@@ -239,23 +263,24 @@ func (i *Importer) ImportReader(ctx context.Context, name string, src io.Reader)
 			i.OnProgress("rows", rows)
 		}
 
+		line, _ := r.FieldPos(0)
 		s, ok := parseRow(row, idx, i.loc())
 		if !ok {
-			skipped++
+			skipRow(line)
 			continue
 		}
 		// A row dated outside the window the sample store accepts would create
 		// partitions for its month: skip it like any other corrupt row.
 		if !samples.TimeInWindow(s.at, time.Now()) {
-			skipped++
+			skipRow(line)
 			continue
 		}
 
 		// A batch writes sessions only: Undo must take back everything the import wrote, and a raw sample carries no batch id. The drive
 		// keeps its route (routePolyline).
-		if i.ImportID == uuid.Nil && !i.SampleFrom.IsZero() && s.at.Before(i.SampleFrom) {
+		if !i.batched() && !i.SampleFrom.IsZero() && s.at.Before(i.SampleFrom) {
 			pastRetained++
-		} else if i.ImportID == uuid.Nil && i.Samples != nil {
+		} else if !i.batched() && i.Samples != nil {
 			sampleBuf = append(sampleBuf, samples.Sample{
 				VehicleID:       vehicleID,
 				At:              s.at,
@@ -363,7 +388,7 @@ func (i *Importer) ImportReader(ctx context.Context, name string, src io.Reader)
 
 	// With a batch, "already there" is decided against what existed before this file, for all sessions at once, so two sessions of
 	// one file never hide each other; the inserts below are insert-only on top of that.
-	if i.ImportID != uuid.Nil {
+	if i.batched() {
 		var err error
 		if driveRows, err = dropCovered(ctx, vehicleID, driveRows, func(d drives.Drive) (time.Time, time.Time) { return d.StartedAt, d.EndedAt },
 			i.Drives.CoversBatch, &skippedExisting); err != nil {
@@ -373,6 +398,10 @@ func (i *Importer) ImportReader(ctx context.Context, name string, src io.Reader)
 			i.Charges.CoversBatch, &skippedExisting); err != nil {
 			return Result{}, fmt.Errorf("overlap check for charges: %w", err)
 		}
+	}
+	if i.Plan != nil {
+		i.Plan(driveRows, chargeRows)
+		return Result{File: name, Rows: rows, Drives: len(driveRows), Charges: len(chargeRows), SkippedRows: skipped, SkippedLines: skippedLines, SkippedLive: skippedLive, SkippedExisting: skippedExisting}, nil
 	}
 	driveRowsEmitted, chargeRowsEmitted := 0, 0
 	for _, d := range driveRows {
@@ -421,7 +450,7 @@ func (i *Importer) ImportReader(ctx context.Context, name string, src io.Reader)
 		Samples:     sampleCount,
 		Drives:      driveRowsEmitted,
 		Charges:     chargeRowsEmitted,
-		SkippedRows: skipped,
+		SkippedRows: skipped, SkippedLines: skippedLines,
 		SkippedLive: skippedLive,
 
 		SkippedExisting:      skippedExisting,
