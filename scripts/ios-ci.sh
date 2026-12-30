@@ -54,11 +54,16 @@ ui_tests() {
 
   # Start the boot now so it runs beside the build; the tests then start on a device that is up, not one xcodebuild boots under them.
   # In the background: simctl boot waits for the device, and a first boot on a GitHub runner took 5 minutes in front of the build (Dec 11).
-  xcrun simctl boot "$udid" >/dev/null 2>&1 &
+  # MEASUREMENT ONLY (not for main): when the boot starts. beside = as main; after = once the packages are resolved; first = booted before anything.
+  local boot_mode=${IOS_CI_BOOT:-beside} b0=$SECONDS
+  echo "measure: boot mode $boot_mode"
+  if [ "$boot_mode" = first ]; then boot "$udid" || return 1; echo "phase: boot first $((SECONDS - b0)) s"; fi
+  [ "$boot_mode" = beside ] && { xcrun simctl boot "$udid" >/dev/null 2>&1 & }
   # The log says nothing between here and the first test (the build is -quiet): each line below names what a phase took.
   local t=$SECONDS
   resolve RivoltUITests || return 1
   echo "phase: packages $((SECONDS - t)) s"; t=$SECONDS
+  [ "$boot_mode" = after ] && { xcrun simctl boot "$udid" >/dev/null 2>&1 & }
   xcodebuild build-for-testing "${common[@]}" -quiet || return 1
   echo "phase: build $((SECONDS - t)) s"; t=$SECONDS
   boot "$udid" || return 1
@@ -67,6 +72,13 @@ ui_tests() {
   local rc=0
   rm -rf "$first" "$again"
   test_run "${common[@]}" "${run[@]}" -resultBundlePath "$first" "$@" || rc=$?
+  # MEASUREMENT ONLY: what each test did and when (app launches, waits).
+  xcrun xcresulttool get test-results tests --path "$first" --compact | jq -r '.. | objects | select(.nodeType? == "Test Case") | .nodeIdentifier' |
+    while read -r id; do
+      echo "ACTTEST $id"
+      xcrun xcresulttool get test-results activities --test-id "$id" --path "$first" --compact 2>/dev/null |
+        jq -r '.. | objects | select(has("title") and has("startTime")) | "ACT \(.startTime) \(.title)"' | head -200
+    done
   [ "$rc" = 0 ] && return 0
 
   local failed total n

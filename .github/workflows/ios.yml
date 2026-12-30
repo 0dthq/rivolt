@@ -414,6 +414,7 @@ jobs:
       matrix:
         include:
           - shard: plan
+            boot: after
             lane: b
             device: iPhone
             select: >-
@@ -426,12 +427,14 @@ jobs:
               -only-testing:RivoltUITests/ShareMapToggleUITests
               -only-testing:RivoltUITests/PlaceSearchUITests
           - shard: data
+            boot: first
             lane: c
             device: iPhone
             select: >-
               -only-testing:RivoltUITests/DataActionsUITests
               -only-testing:RivoltUITests/ScrollBackUITests
           - shard: trips
+            boot: after
             lane: d
             device: iPhone
             select: >-
@@ -439,6 +442,7 @@ jobs:
               -only-testing:RivoltUITests/OwnTripsUITests
               -only-testing:RivoltUITests/SavedStopsUITests
           - shard: rest
+            boot: beside
             lane: a
             device: iPhone
             select: >-
@@ -536,6 +540,8 @@ jobs:
         # the build on a slow Mac, plus room for the failed tests' second run on a fresh simulator: scripts/ios-ci.sh says when and why), so the summary step below
         # still runs. It was 42, which cut "rest" off with 63 of its 85 tests passed and none failed (run 51485709457).
         timeout-minutes: 55
+        env:
+          IOS_CI_BOOT: ${{ matrix.boot }}
         run: scripts/ios-ci.sh ui-tests "${{ steps.sim.outputs.udid }}" ${{ matrix.select || '-only-testing:RivoltUITests/PlanSheetUITests -only-testing:RivoltUITests/PlannerLayerPinsUITests' }}
 
       - name: Test summary (fail if no tests ran)
