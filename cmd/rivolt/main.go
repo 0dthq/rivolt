@@ -3622,7 +3622,7 @@ func runServer() {
 				return m.Latest(rivianID)
 			}, demo.UserID()),
 			Deliver: func(ctx context.Context, uid uuid.UUID, a nextstop.Alert) error {
-				_, err := pushSvc.DeliverNextStop(ctx, pushFactory.For(uid), push.NextStopPayload(a.BatteryPct, a.Next))
+				_, err := pushSvc.DeliverNextStop(ctx, pushFactory.For(uid), push.NextStopPayload(a.NeedPct, a.Next))
 				return err
 			},
 			Fence:  liveFence.Fence,

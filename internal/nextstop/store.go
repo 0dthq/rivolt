@@ -65,7 +65,7 @@ func (s *pgSource) Watches(ctx context.Context) ([]Watch, error) {
 		  JOIN users u ON u.id = w.user_id AND NOT u.disabled
 		  JOIN saved_trips t ON t.id = w.saved_trip_id AND t.user_id = w.user_id AND t.plan IS NOT NULL
 		  JOIN vehicles v ON v.user_id = w.user_id AND v.rivian_vehicle_id <> ''
-		 WHERE w.user_id <> $1 AND w.enabled_at > now() - interval '45 days'`, s.skip)
+		 WHERE w.user_id <> $1`, s.skip)
 	if err != nil {
 		return nil, err
 	}
@@ -85,12 +85,25 @@ func (s *pgSource) Latest(uid uuid.UUID, rivianID string) (*rivian.State, time.T
 	return s.latest(uid, rivianID)
 }
 
+func (s *pgSource) Drop(ctx context.Context, uid, tripID uuid.UUID, enabledAt time.Time) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM next_stop_switches WHERE user_id = $1 AND saved_trip_id = $2 AND enabled_at = $3`, uid, tripID, enabledAt)
+	return err
+}
+
+func (s *pgSource) Short(ctx context.Context, uid, tripID uuid.UUID, stopKey string) error {
+	_, err := fence.Exec(ctx, s.db, `
+		INSERT INTO next_stop_alerts (user_id, saved_trip_id, stop_key, short_at)
+		SELECT $1, $2, $3, now() WHERE `+fence.OK+`
+		ON CONFLICT (saved_trip_id, stop_key) DO UPDATE SET short_at = now()`, uid, tripID, stopKey)
+	return err
+}
+
 func (s *pgSource) Claim(ctx context.Context, uid, tripID uuid.UUID, stopKey string) (bool, error) {
 	n, err := fence.Exec(ctx, s.db, `
-		INSERT INTO next_stop_alerts (user_id, saved_trip_id, stop_key)
-		SELECT $1, $2, $3 WHERE `+fence.OK+`
-		ON CONFLICT (saved_trip_id, stop_key) DO UPDATE SET sent_at = now()
-		 WHERE next_stop_alerts.sent_at < now() - make_interval(secs => $4)`, uid, tripID, stopKey, sameCharge.Seconds())
+		UPDATE next_stop_alerts SET sent_at = now()
+		 WHERE user_id = $1 AND saved_trip_id = $2 AND stop_key = $3 AND `+fence.OK+`
+		   AND short_at > now() - make_interval(secs => $4)
+		   AND (sent_at IS NULL OR sent_at < now() - make_interval(secs => $4))`, uid, tripID, stopKey, sameCharge.Seconds())
 	if err != nil {
 		return false, err
 	}

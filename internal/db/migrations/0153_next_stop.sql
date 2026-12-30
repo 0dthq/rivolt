@@ -1,8 +1,9 @@
 -- 0153_next_stop.sql: the "enough to drive on" push.
 --
 --   next_stop_switches   the saved trips the person switched it on for, and when
---   next_stop_alerts     one row per (saved trip, charge stop) alerted; stop_key is the stop's coordinates in the saved plan.
---                        Rows go with the trip (and the account).
+--   next_stop_alerts     one row per (saved trip, planned visit of a charge stop) the truck charged at short of the plan:
+--                        short_at when it was last seen short, sent_at when the alert went. stop_key is day, waypoint
+--                        and coordinates in the saved plan. Rows go with the trip (and the account).
 --
 -- Two new tables, nothing else touched.
 -- Rollback: DROP TABLE next_stop_alerts; DROP TABLE next_stop_switches;
@@ -20,10 +21,11 @@ CREATE TABLE IF NOT EXISTS next_stop_alerts (
     user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     saved_trip_id UUID NOT NULL REFERENCES saved_trips(id) ON DELETE CASCADE,
     stop_key      TEXT NOT NULL,
-    sent_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    short_at      TIMESTAMPTZ NOT NULL,
+    sent_at       TIMESTAMPTZ,
     PRIMARY KEY (saved_trip_id, stop_key)
 );
-CREATE INDEX IF NOT EXISTS next_stop_alerts_user_idx ON next_stop_alerts (user_id, sent_at);
+CREATE INDEX IF NOT EXISTS next_stop_alerts_user_idx ON next_stop_alerts (user_id, short_at);
 
 -- Tenant isolation, like every table with a user_id (TestEveryUserTableHasTenantRLS).
 DO $$
