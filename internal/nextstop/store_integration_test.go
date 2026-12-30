@@ -76,6 +76,16 @@ func TestSwitchWatchAndClaim(t *testing.T) {
 	if watching() != 1 {
 		t.Fatal("a switch set long before its trip is still on")
 	}
+	var at time.Time
+	if err := pool.QueryRowContext(ctx, `SELECT enabled_at FROM next_stop_switches`).Scan(&at); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.Drop(ctx, uid, trip, at.Add(-time.Second)); err != nil || watching() != 1 {
+		t.Fatalf("switched on since: kept %v", err)
+	}
+	if err := src.Drop(ctx, uid, trip, at); err != nil || watching() != 0 {
+		t.Fatalf("an ended switch: %v", err)
+	}
 	if _, err := pool.ExecContext(ctx, `DELETE FROM saved_trips WHERE id = $1`, trip); err != nil {
 		t.Fatal(err)
 	}

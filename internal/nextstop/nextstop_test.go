@@ -40,10 +40,15 @@ type fake struct {
 	at      time.Time
 	claimed map[string]bool
 	short   map[string]bool
+	dropped int
 }
 
 func (f *fake) Watches(context.Context) ([]Watch, error)            { return []Watch{f.w}, nil }
 func (f *fake) Latest(uuid.UUID, string) (*rivian.State, time.Time) { return f.state, f.at }
+func (f *fake) Drop(context.Context, uuid.UUID, uuid.UUID, time.Time) error {
+	f.dropped++
+	return nil
+}
 func (f *fake) Short(_ context.Context, _, _ uuid.UUID, k string) error {
 	if f.short == nil {
 		f.short = map[string]bool{}
@@ -163,7 +168,7 @@ func TestSameChargerTwiceWithoutDatesIsSilent(t *testing.T) {
 // A one-day trip saved with its departure days ahead is still watched on that day, and switched on after its dates it
 // still works for a while.
 func TestOneDayTripKeepsItsDates(t *testing.T) {
-	plan := `{"Routes":[{"Waypoints":[
+	plan := `{"depart_at":"2026-06-20T08:00:00Z","Routes":[{"Waypoints":[
 	{"WaypointType":"ORIGIN","Latitude":40,"Longitude":-100,"DepartureSoC":90,"DepartureTimeUTC":"2026-06-20T08:00:00Z"},
 	{"Latitude":41,"Longitude":-100,"ArrivalSoC":15,"DepartureSoC":61.4,"ArrivalTimeUTC":"2026-06-20T10:00:00Z"},
 	{"WaypointType":"DESTINATION","Latitude":43,"Longitude":-100,"ArrivalSoC":20,"ArrivalTimeUTC":"2026-06-20T14:00:00Z"}]}]}`
@@ -211,5 +216,58 @@ func TestMidTripLastStopNamesTheDaysEnd(t *testing.T) {
 	stops, _ := Trip([]byte(multi), time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC))
 	if stops[1].Next != "the end of today's drive" || stops[3].Next != "" {
 		t.Fatalf("%q %q", stops[1].Next, stops[3].Next)
+	}
+}
+
+// Out and back through one charger on the same day: a truck running late must not be given the way back's lower figure.
+func TestLateTruckAtAChargerPassedTwice(t *testing.T) {
+	plan := `{"depart_at":"2026-06-20T08:00:00Z","Routes":[{"Waypoints":[
+	{"WaypointType":"ORIGIN","Latitude":40,"Longitude":-100,"DepartureTimeUTC":"2026-06-20T08:00:00Z"},
+	{"Latitude":41,"Longitude":-100,"ArrivalSoC":15,"DepartureSoC":85,"ArrivalTimeUTC":"2026-06-20T10:00:00Z"},
+	{"Latitude":41,"Longitude":-100,"ArrivalSoC":15,"DepartureSoC":50,"ArrivalTimeUTC":"2026-06-20T12:00:00Z"},
+	{"WaypointType":"DESTINATION","Latitude":43,"Longitude":-100,"ArrivalTimeUTC":"2026-06-20T14:00:00Z"}]}]}`
+	enabled := time.Date(2026, 6, 19, 12, 0, 0, 0, time.UTC)
+	if s := run(plan, enabled, time.Date(2026, 6, 20, 11, 31, 0, 0, time.UTC), 30, 51); len(s) != 0 {
+		t.Fatalf("which visit is this? %+v", s)
+	}
+}
+
+// Without a named departure the waypoint times are only when it was planned: it counts from the switch.
+func TestPlannedWithoutADeparture(t *testing.T) {
+	plan := `{"Routes":[{"Waypoints":[
+	{"WaypointType":"ORIGIN","Latitude":40,"Longitude":-100,"DepartureTimeUTC":"2026-06-10T19:00:00Z"},
+	{"Latitude":41,"Longitude":-100,"ArrivalSoC":15,"DepartureSoC":62},
+	{"WaypointType":"DESTINATION","Latitude":43,"Longitude":-100,"ArrivalTimeUTC":"2026-06-10T23:00:00Z"}]}]}`
+	enabled := time.Date(2026, 6, 10, 19, 0, 0, 0, time.UTC)
+	if s := run(plan, enabled, time.Date(2026, 6, 11, 14, 0, 0, 0, time.UTC), 30, 63); len(s) != 1 {
+		t.Fatalf("the next day: %+v", s)
+	}
+}
+
+func TestEndedSwitchIsDropped(t *testing.T) {
+	now := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	f := &fake{w: Watch{Plan: []byte(onePlan), EnabledAt: now.Add(-49 * time.Hour)}}
+	(&Job{Source: f, Now: func() time.Time { return now }}).Tick(context.Background())
+	if f.dropped != 1 {
+		t.Fatalf("dropped %d", f.dropped)
+	}
+}
+
+// A second truck arriving with enough does not send what the first one, still short, is waiting for.
+func TestEachTruckIsShortForItself(t *testing.T) {
+	now := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	f := &fake{w: Watch{Plan: []byte(onePlan), EnabledAt: now, VehicleID: uuid.New()}, claimed: map[string]bool{},
+		state: &rivian.State{ChargerState: "charging_active", ChargerPowerKW: 150, Latitude: 41, Longitude: -100, BatteryLevelPct: 30}}
+	sent := 0
+	j := &Job{Source: f, Now: func() time.Time { return now }, Deliver: func(context.Context, uuid.UUID, Alert) error {
+		sent++
+		return nil
+	}}
+	f.at = now
+	j.Tick(context.Background())
+	f.w.VehicleID, f.state.BatteryLevelPct = uuid.New(), 90
+	j.Tick(context.Background())
+	if sent != 0 {
+		t.Fatalf("sent %d", sent)
 	}
 }

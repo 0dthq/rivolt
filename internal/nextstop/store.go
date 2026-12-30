@@ -85,6 +85,11 @@ func (s *pgSource) Latest(uid uuid.UUID, rivianID string) (*rivian.State, time.T
 	return s.latest(uid, rivianID)
 }
 
+func (s *pgSource) Drop(ctx context.Context, uid, tripID uuid.UUID, enabledAt time.Time) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM next_stop_switches WHERE user_id = $1 AND saved_trip_id = $2 AND enabled_at = $3`, uid, tripID, enabledAt)
+	return err
+}
+
 func (s *pgSource) Short(ctx context.Context, uid, tripID uuid.UUID, stopKey string) error {
 	_, err := fence.Exec(ctx, s.db, `
 		INSERT INTO next_stop_alerts (user_id, saved_trip_id, stop_key, short_at)

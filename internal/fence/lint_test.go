@@ -121,6 +121,7 @@ var notOwnerSide = map[string]string{
 	"push.Store.SetAPNsLeftOpen":           "user action (settings)",
 	"push.Store.SetAPNsOptIns":             "user action (settings)",
 	"push.Store.SetAPNsPrefs":              "user action (settings)",
+	"nextstop.pgSource.Drop":               "idempotent delete of an ended switch, guarded by its enabled_at",
 	"nextstop.Store.Set":                   "user action (api/trip_next_stop.go: the trip's switch)",
 	"push.Store.SetPeakRate":               "user action (settings)",
 	"push.Store.SetAPNsPeakRate":           "user action (settings)",

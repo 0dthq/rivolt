@@ -43,8 +43,8 @@ type Stop struct {
 	Lat, Lon float64
 	Target   float64 // the battery the plan leaves this stop with, percent
 	Next     string  // the charger to reach next, as the plan names it; empty for the destination
-	// At is the planned arrival at this stop; From and Until bound its day. All zero where the dates say nothing.
-	At, From, Until time.Time
+	// From and Until bound the day this stop is on; zero where the dates say nothing.
+	From, Until time.Time
 }
 
 type waypoint struct {
@@ -55,7 +55,7 @@ type waypoint struct {
 	Longitude    float64
 	ArrivalSoC   float64
 	DepartureSoC float64
-	// The planner's clock for this waypoint.
+	// The planner's clock for this waypoint: only the length of a day is read from it.
 	ArrivalTimeUTC   string
 	DepartureTimeUTC string
 }
@@ -64,8 +64,7 @@ type plan struct {
 	Routes []struct{ Waypoints []waypoint }
 }
 
-// stopsOf is one day's charge stops. last names what the day ends at, for the stop with no charger after it. At is the
-// planner's arrival, still on the planner's clock.
+// stopsOf is one day's charge stops. last names what the day ends at, for the stop with no charger after it.
 func stopsOf(day int, p plan, last string) []Stop {
 	if len(p.Routes) == 0 {
 		return nil
@@ -79,7 +78,7 @@ func stopsOf(day int, p plan, last string) []Stop {
 			continue
 		}
 		out = append(out, Stop{Key: fmt.Sprintf("%d:%d:%.4f,%.4f", day, i, w.Latitude, w.Longitude), Lat: w.Latitude, Lon: w.Longitude,
-			Target: w.DepartureSoC, At: moment(w.ArrivalTimeUTC)})
+			Target: w.DepartureSoC})
 		name := w.Name
 		if name == "" {
 			name = "the next stop"
@@ -111,6 +110,13 @@ func planTimes(p plan) (depart, arrive time.Time) {
 	return moment(w[0].DepartureTimeUTC), moment(w[len(w)-1].ArrivalTimeUTC)
 }
 
+// onePlan is a saved one-day plan. DepartAt is there only when the person named a departure; without one the waypoint
+// times are just when it was planned.
+type onePlanSaved struct {
+	plan
+	DepartAt string `json:"depart_at"`
+}
+
 type savedDay struct {
 	Plan     plan   `json:"plan"`
 	DepartAt string `json:"depart_at"`
@@ -131,14 +137,14 @@ func Trip(raw []byte, enabled time.Time) (stops []Stop, ends time.Time) {
 	}
 	days := multi.Days
 	if multi.Kind != "multiday" {
-		var one plan
+		var one onePlanSaved
 		if err := json.Unmarshal(raw, &one); err != nil {
 			return nil, ends
 		}
-		dep, arr := planTimes(one)
-		d := savedDay{Plan: one}
-		if !dep.IsZero() && !arr.IsZero() {
-			d.DepartAt, d.ArriveAt = dep.Format(time.RFC3339), arr.Format(time.RFC3339)
+		d := savedDay{Plan: one.plan}
+		dep, arr := planTimes(one.plan)
+		if named := moment(one.DepartAt); !named.IsZero() && !dep.IsZero() && arr.After(dep) {
+			d.DepartAt, d.ArriveAt = one.DepartAt, named.Add(arr.Sub(dep)).Format(time.RFC3339)
 		}
 		days = []savedDay{d}
 	}
@@ -159,22 +165,13 @@ func Trip(raw []byte, enabled time.Time) (stops []Stop, ends time.Time) {
 			last = "the end of today's drive"
 		}
 		day := stopsOf(i, d.Plan, last)
-		planned, _ := planTimes(d.Plan)
 		for k := range day {
-			at := day[k].At
-			day[k].At = time.Time{}
 			if !dated {
-				continue
+				break
 			}
-			depart := moment(d.DepartAt)
-			day[k].From, day[k].Until = depart.Add(-EarlyLeave), ends
+			day[k].From, day[k].Until = moment(d.DepartAt).Add(-EarlyLeave), ends
 			if i+1 < len(days) {
 				day[k].Until = moment(days[i+1].DepartAt)
-			}
-			day[k].At = depart
-			// The day may leave at another time than its plan was drawn for: the stop moves with it.
-			if !at.IsZero() && !planned.IsZero() {
-				day[k].At = depart.Add(at.Sub(planned))
 			}
 		}
 		stops = append(stops, day...)
@@ -182,25 +179,27 @@ func Trip(raw []byte, enabled time.Time) (stops []Stop, ends time.Time) {
 	return stops, ends
 }
 
-// here is the planned stop the truck is at: within reach, on its day, and where the trip passes the same charger twice the
-// visit planned nearest to now. Without dates two visits can't be told apart, so neither is said.
+// here is the planned stop the truck is at: within reach and on its day. Where the trip passes the same charger twice and
+// the two visits would be told differently, which one this is can't be known (a late truck), so nothing is said.
 func here(stops []Stop, lat, lon float64, now time.Time) (Stop, bool) {
 	var best Stop
-	found := 0
+	found := false
 	for _, s := range stops {
 		if distanceM(lat, lon, s.Lat, s.Lon) > StopRadiusM || (!s.From.IsZero() && (now.Before(s.From) || !now.Before(s.Until))) {
 			continue
 		}
-		if found == 0 || now.Sub(s.At).Abs() < now.Sub(best.At).Abs() {
-			best = s
+		if found && (need(s) != need(best) || s.Next != best.Next) {
+			return Stop{}, false
 		}
-		found++
+		if !found {
+			best, found = s, true
+		}
 	}
-	if found > 1 && best.At.IsZero() {
-		return Stop{}, false
-	}
-	return best, found > 0
+	return best, found
 }
+
+// need is the charge to say: the truck reports whole percents, the plan does not, and never less than the plan needs.
+func need(s Stop) float64 { return math.Ceil(s.Target - 1e-9) }
 
 // Watch is one saved trip with the switch on, and one of its owner's vehicles.
 type Watch struct {
@@ -216,6 +215,8 @@ type Watch struct {
 type Source interface {
 	Watches(ctx context.Context) ([]Watch, error)
 	Latest(uid uuid.UUID, rivianID string) (*rivian.State, time.Time)
+	// Drop removes a switch that has ended, unless it was switched on again since.
+	Drop(ctx context.Context, uid, tripID uuid.UUID, enabledAt time.Time) error
 	// Short records that the truck is charging at this stop with less than the plan leaves it with. It is stored: a gap in
 	// readings, a restart or another copy taking the truck over must not forget it.
 	Short(ctx context.Context, uid, tripID uuid.UUID, stopKey string) error
@@ -276,21 +277,20 @@ func (j *Job) Tick(ctx context.Context) {
 }
 
 func (j *Job) check(ctx context.Context, w Watch, now time.Time) error {
-	st, at := j.Source.Latest(w.UserID, w.RivianID)
-	if st == nil || at.IsZero() || now.Sub(at) > MaxAge || st.BatteryLevelPct <= 0 || (st.Latitude == 0 && st.Longitude == 0) {
-		return nil
-	}
 	stops, ends := Trip(w.Plan, w.EnabledAt)
 	if !now.Before(ends) {
+		return j.Source.Drop(ctx, w.UserID, w.TripID, w.EnabledAt)
+	}
+	st, at := j.Source.Latest(w.UserID, w.RivianID)
+	if st == nil || at.IsZero() || now.Sub(at) > MaxAge || st.BatteryLevelPct <= 0 || (st.Latitude == 0 && st.Longitude == 0) {
 		return nil
 	}
 	s, ok := here(stops, st.Latitude, st.Longitude, now)
 	if !ok {
 		return nil
 	}
-	// The truck reports whole percents; the plan does not. Never less than the plan needs.
-	need := math.Ceil(s.Target - 1e-9)
-	short := st.BatteryLevelPct < need
+	short := st.BatteryLevelPct < need(s)
+	stop := s.Key + "/" + w.VehicleID.String() // each truck is short, and told, for itself
 	if short && !charging(st) {
 		return nil
 	}
@@ -304,19 +304,19 @@ func (j *Job) check(ctx context.Context, w Watch, now time.Time) error {
 		}
 	}
 	if short {
-		if err := j.Source.Short(ctx, w.UserID, w.TripID, s.Key); err != nil {
+		if err := j.Source.Short(ctx, w.UserID, w.TripID, stop); err != nil {
 			return fmt.Errorf("mark short: %w", err)
 		}
 		return nil
 	}
-	won, err := j.Source.Claim(ctx, w.UserID, w.TripID, s.Key)
+	won, err := j.Source.Claim(ctx, w.UserID, w.TripID, stop)
 	if err != nil {
 		return fmt.Errorf("claim: %w", err)
 	}
 	if !won {
 		return nil // arrived with enough, or already said
 	}
-	if err := j.Deliver(ctx, w.UserID, Alert{NeedPct: int(need), Next: s.Next}); err != nil {
+	if err := j.Deliver(ctx, w.UserID, Alert{NeedPct: int(need(s)), Next: s.Next}); err != nil {
 		return fmt.Errorf("deliver: %w", err)
 	}
 	j.log("next-stop: alert sent", "user_id", w.UserID.String())
