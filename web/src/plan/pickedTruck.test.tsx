@@ -76,7 +76,7 @@ describe("both trucks' changes together", () => {
     expect(r.current.destination?.lat).toBe(35);
     let said: unknown;
     await act(async () => { said = await r.current.planForm().catch((e: unknown) => e); });
-    expect((said as Error).message).toBe("Add a stop to plan a round trip.");
+    expect((said as Error).message).toBe("From and To are the same place. Add a stop to plan a round trip.");
     expect(r.current.needsStop).toBe(true);
     expect(plan).not.toHaveBeenCalled();
   });

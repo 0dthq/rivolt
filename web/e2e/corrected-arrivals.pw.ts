@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { quiet } from "./settle";
 import { DEMO_PLAN, stubApi } from "./stub";
 
 // A corrected plan shows the corrected charge everywhere, and words a longer charge and an unreached stop. All figures are made up.
@@ -82,12 +83,12 @@ for (const scheme of ["light", "dark"] as const) {
         }
         if (SHOTS) {
           // The phone's sheet starts low: show the top of it, then the stops.
-          await page.waitForTimeout(800);
+          await quiet(page);
           await page.screenshot({ path: `${SHOTS}/${kind}-${name}-${scheme}.png` });
           const handle = page.locator("[data-plan-sheet] button").first();
           if (name === "phone") await handle.click();
           await list.locator("li").nth(1).scrollIntoViewIfNeeded();
-          await page.waitForTimeout(500);
+          await quiet(page);
           await page.screenshot({ path: `${SHOTS}/${kind}-${name}-${scheme}-stops.png` });
         }
         await ctx.close();

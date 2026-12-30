@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/apohor/rivolt/internal/charges"
@@ -65,7 +67,7 @@ func (o *outboxShadow) record(ctx context.Context, uid uuid.UUID, rivianVehicleI
 	if session == "" || rivianVehicleID == "" {
 		return
 	}
-	// The hook's own context may be nearly spent after the direct hooks; the insert has its own 2 s bound.
+	// The hook's own context may be nearly spent after the direct hooks; the insert has its own 5 s bound.
 	ctx = context.WithoutCancel(ctx)
 	rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -89,6 +91,12 @@ func (o *outboxShadow) record(ctx context.Context, uid uuid.UUID, rivianVehicleI
 	}
 	if err != nil {
 		o.errs.WithLabelValues(typ).Inc()
-		o.logger.Warn("outbox shadow insert failed", "type", typ, "session", session, "err_kind", "insert")
+		kind := "insert"
+		var pg *pgconn.PgError
+		// A time bound ran out: this insert's 5 s, the transaction's own (fence.TxCap, which counts the wait for a connection) or the server's.
+		if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &pg) && pg.Code == "57014") {
+			kind = "deadline"
+		}
+		o.logger.Warn("outbox shadow insert failed", "type", typ, "session", session, "err_kind", kind)
 	}
 }

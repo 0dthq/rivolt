@@ -14,7 +14,7 @@ import { DELETE_APPLE_NOTE } from "../lib/proCopy";
 import { inDemo } from "../lib/demo";
 import DemoSettings from "./DemoSettings";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import {
   ApiError,
   backend,
@@ -151,6 +151,12 @@ function tabFor(search: string, hash: string): TabId {
   return TABS.find((x) => x.id === t)?.id ?? "account";
 }
 
+// Whether an address says which group to open: a known card, or ?tab=.
+function namesGroup(search: string, hash: string): boolean {
+  const t = new URLSearchParams(search).get("tab");
+  return Object.prototype.hasOwnProperty.call(HASH_TO_TAB, settingsAnchor(search, hash)) || TABS.some((x) => x.id === t);
+}
+
 function SettingsPageInner() {
   const signupV2 = useDesignPreview("signup_v2");
   const location = useLocation();
@@ -162,8 +168,13 @@ function SettingsPageInner() {
   const rootRef = useRef<HTMLDivElement>(null);
 
   const [tab, setTab] = useState<TabId>(() => tabFor(location.search, location.hash));
-  // Every link followed opens its own group, also while Settings is already open (the banner's "Reconnect").
-  useEffect(() => setTab(tabFor(location.search, location.hash)), [location.key, location.search, location.hash]);
+  // Every link followed opens its own group, also while Settings is already open (the banner's "Reconnect"). An address replaced by one that names
+  // none is a card tidying its return away (Apple: the #security goes with it): the open group and its message stay.
+  const how = useNavigationType();
+  useEffect(() => {
+    if (how === "REPLACE" && !namesGroup(location.search, location.hash)) return;
+    setTab(tabFor(location.search, location.hash));
+  }, [location.key, location.search, location.hash, how]);
   // The reader's own choice takes the link's card out of the address: a reload, Back or a second tap then keeps the group and scrolls nowhere.
   const navigate = useNavigate();
   const choose = (t: TabId) => {

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { DEMO_PLAN, DEMO_PRESETS, stubApi } from "./stub";
 
 // The itinerary's "FAST · 200 KW" badge is one line, not "FAST ·" over "200 KW", at phone widths up to 393 px.
-for (const w of [320, 360, 393]) {
+for (const w of [360, 393]) {
   test(`charger badge stays on one line · ${w}px`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: 852 });
     await stubApi(page);

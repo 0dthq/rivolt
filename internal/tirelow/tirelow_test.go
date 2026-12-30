@@ -306,3 +306,31 @@ func TestAPunctureWarningIsDeliveredSeparatelyFromLowPressure(t *testing.T) {
 		t.Errorf("sent %v, puncture %v; want fl as low pressure and rr as the puncture", r.sent, r.punct)
 	}
 }
+
+// A truck that moves to another copy (Latest is nil here) starts its clocks again when it comes back: what this copy saw before says nothing
+// about the time between, so it neither alerts at once nor stays silent about a new low.
+func TestAMovedTruckStartsItsClocksAgain(t *testing.T) {
+	low := state("P", "Warning_Soft", "Normal", "Normal", "Normal")
+	away := func(r *rig) {
+		r.now = r.now.Add(48 * time.Hour)
+		r.src.st, r.src.at = nil, time.Time{}
+		r.job.Tick(context.Background())
+	}
+	r := newRig(t)
+	r.tick(0, low, false)
+	away(r)
+	r.tick(time.Minute, low, false)
+	if len(r.sent) != 0 {
+		t.Fatalf("alerted without 30 minutes of low: %v", r.sent)
+	}
+	r.tick(30*time.Minute, low, false)
+	if len(r.sent) != 1 {
+		t.Fatalf("sent = %v, want one after 30 minutes back", r.sent)
+	}
+	away(r)
+	r.tick(time.Minute, low, false)
+	r.tick(30*time.Minute, low, false)
+	if len(r.sent) != 2 {
+		t.Errorf("sent = %v, want the new low claimed again (the marker decides about a repeat)", r.sent)
+	}
+}

@@ -1,6 +1,7 @@
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi, VEHICLE_ID } from "./stub";
+import { quiet } from "./settle";
 
 // The whole-trip page (design key whole_trip). Everything here is made up: a round trip over open country with a saved plan for the way there,
 // none for the way back, one stop where several plug-ins failed, and one charge without a price. SHOTS_DIR makes the owner's stills.
@@ -360,5 +361,5 @@ for (const [name, width] of [["phone", 393], ["desktop", 1440]] as const)
       await expect(page.getByTestId("trip-trouble")).toBeVisible();
       await expect(page.getByTestId("trip-dates")).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-      if (SHOTS) { await page.waitForTimeout(1500); await page.screenshot({ path: path.join(SHOTS, `${name}-${theme}.png`), fullPage: true }); }
+      if (SHOTS) { await quiet(page); await page.screenshot({ path: path.join(SHOTS, `${name}-${theme}.png`), fullPage: true }); }
     });

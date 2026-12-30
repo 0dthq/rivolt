@@ -1,5 +1,10 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
+
+// On a developer's Mac: stop before building or testing against packages the lockfile does not name (scripts/web-deps.mjs). CI installs its own.
+if (process.platform === "darwin" && !process.env.CI) execFileSync(process.execPath, [fileURLToPath(new URL("./scripts/web-deps.mjs", import.meta.url)), "check"], { stdio: "inherit" });
 
 // Several worktrees can run the harness at once; each needs its own
 // preview port, or one run silently tests another worktree's build.
@@ -52,6 +57,8 @@ export default defineConfig({
   testDir: "./e2e",
   testMatch: "**/*.pw.ts",
   fullyParallel: true,
+  // The slowed run (e2e/slow.ts) answers late on a slowed processor: give expect longer there, so it finds reads made too early, not slowness.
+  expect: { timeout: process.env.E2E_SLOW ? 20_000 : 5_000 },
   // CI: one retry (a flaky pass shows as "flaky" in the report and the job summary), E2E_WORKERS
   // workers per shard (default four, the runner's four vCPUs; on a laptop E2E_WORKERS counts too), an HTML report to upload next to the
   // screenshots, and a JSON report (e2e-results/results.json) for the job summary's flaky count and

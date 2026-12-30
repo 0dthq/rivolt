@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi, VEHICLE_ID } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // Outside temperature is off until the user turns it on: the Settings switch
 // and the reading once it is on. Nothing is asked or shown in the demo.
@@ -56,7 +57,7 @@ for (const v of [
     await page.screenshot({ path: path.join(SHOTS, `ambient-settings-${v.n}-dark.png`) });
     await sw.click();
     await expect(sw).toHaveAttribute("aria-checked", "true");
-    expect(puts).toEqual([{ enabled: true }]);
+    await expect.poll(() => puts).toEqual([{ enabled: true }]); // the switch turns before the save arrives
     await ctx.close();
   });
 }
@@ -68,7 +69,7 @@ test("the demo never asks for, or offers, outside temperature", async ({ page })
     if (new URL(r.url()).pathname.includes("ambient-temp")) calls.push(r.url());
   });
   await page.goto("/demo");
-  await page.waitForTimeout(1200);
+  await quiet(page);
   await expect(page.locator("[data-ambient-offer], [data-ambient-temp]")).toHaveCount(0);
   expect(calls).toEqual([]);
 });

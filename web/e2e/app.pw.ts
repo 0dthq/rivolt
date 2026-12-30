@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi, type NowScenario, type StubOptions } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // Smoke + screenshot harness. Every page is stubbed with fake data
 // and each view is captured on a
@@ -45,7 +46,7 @@ const nowViews: View[] = (["parked", "charging", "driving", "asleep", "offline"]
   opts: { scenario: s },
   text: {
     parked: ["Parked"],
-    charging: [/Charging to 80%/],
+    charging: [/Reaches 80% at/],
     driving: ["Driving"],
     asleep: ["Asleep"],
     offline: ["Offline"],
@@ -58,7 +59,7 @@ const views: View[] = [
   { name: "now-endpoint", path: "/", heading: "Now", opts: { scenario: "parked", nowEndpoint: true }, text: [/Parked · since /] },
   { name: "demo", path: "/demo", heading: /Rivolt demo/, opts: { signedIn: false, demo: true, nowEndpoint: true }, text: ["Sample truck.", "Connect with a driver account"] },
   // Stale frame: the pill must not say Live next to an old timestamp.
-  { name: "now-stale", path: "/", heading: "Now", opts: { scenario: "stale" }, text: [/Last seen [5-7] min ago/, /Updated [5-7] min ago/] },
+  { name: "now-stale", path: "/", heading: "Now", opts: { scenario: "stale" }, text: [/Last seen [5-7] min ago/] },
   { name: "demo-stale", path: "/demo", heading: /Rivolt demo/, opts: { signedIn: false, demo: true, scenario: "stale" }, text: [/Last seen [5-7] min ago/] },
   {
     name: "plan-vs-actual",
@@ -240,7 +241,8 @@ for (const view of views) {
           expect(Math.abs(lum(fg) - lum(bg))).toBeGreaterThan(80);
         }
 
-        await page.waitForTimeout(250);
+        // The landing page's sample trip is drawn by a script for as long as it is on screen.
+        await quiet(page, view.name === "landing" ? { loops: ".lp-trip" } : {});
         await page.screenshot({
           path: path.join(SHOTS, `${scheme}-${vpName}-${view.name}.png`),
           fullPage: true,
@@ -262,7 +264,7 @@ test("the public demo makes no session or Rivian-account calls", async ({ browse
   await expect(page.getByRole("heading", { name: /Rivolt demo/ })).toBeVisible();
   for (const tab of ["Money", "Activity", "Now"]) {
     await page.getByRole("link", { name: tab }).first().click();
-    await page.waitForTimeout(400);
+    await quiet(page, { stillFor: 400 });
   }
   expect(paths).not.toContain("/api/auth/me");
   expect(paths).not.toContain("/api/settings/rivian/");

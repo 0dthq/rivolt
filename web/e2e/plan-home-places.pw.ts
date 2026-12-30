@@ -40,7 +40,7 @@ for (const [at, width] of [["phone", 393], ["desktop", 1280]] as const) {
     await expect(from).toContainText("Home");
     await expect(field(page, "To")).toContainText("Home");
     await page.getByRole("button", { name: "Plan trip" }).click();
-    await expect(page.locator("[data-plan-needs-stop]")).toHaveText("Add a stop to plan a round trip.");
+    await expect(page.locator("[data-plan-needs-stop]")).toHaveText("From and To are the same place. Add a stop to plan a round trip.");
     expect(bodies).toHaveLength(0);
     // Typing "home" finds it too.
     await from.getByRole("button", { name: "Clear From" }).click();

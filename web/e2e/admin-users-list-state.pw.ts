@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // The Users list keeps its search and filter in the URL (so Back, "All users", a reload and a shared
 // link return to the same view), and adding a user is an on-demand form.
@@ -168,7 +169,7 @@ test("a chip pressed while the search box waits keeps both the search and the ne
   await expect(page).toHaveURL(/q=ann/);
   await expect(page).toHaveURL(/f=attention/);
   // Give the late write time to land, then check nothing was undone.
-  await page.waitForTimeout(400);
+  await quiet(page);
   await expect(page).toHaveURL(/q=ann/);
   await expect(page).toHaveURL(/f=attention/);
   await expect(chip).toHaveAttribute("aria-pressed", "true");
