@@ -150,7 +150,7 @@ export function SideRail({
 
 // SubNav is the segmented control above pages whose tab groups more
 // than one route (Now: Overview/Live, Activity: Drives/Charges,
-// Truck: Settings/Admin). Hidden when the tab has 0–1 destinations.
+// Truck: Admin). Hidden when the tab has 0–1 destinations.
 export function SubNav({
   tab,
   onPrefetch,

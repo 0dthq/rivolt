@@ -1,9 +1,10 @@
 import { Outlet, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import { backend } from "../lib/api";
 import { useSystemTheme } from "../lib/theme";
 import { ThemeSwitch } from "../components/ThemeSwitch";
+import { AccountAvatar } from "../components/AccountAvatar";
 import { navPrefetch, pageLoaders } from "../lib/pageLoaders";
 import Logo from "../components/Logo";
 import { ConnectLink, DemoBanner } from "../components/DemoBanner";
@@ -57,7 +58,13 @@ export default function DemoLayout() {
             <span className="max-[359px]:sr-only">Rivolt demo</span>
           </Link>
           <h1 className="sr-only">Rivolt demo</h1>
-          <ThemeSwitch />
+          <div className="flex items-center gap-2 max-[200px]:gap-1">
+            <ThemeSwitch />
+            {/* Settings, the same way in as the signed-in app: the account's circle (the plain figure: the demo has no name). */}
+            <NavLink to="/demo/settings" aria-label="Settings" data-settings-button className="group -my-3 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center">
+              {({ isActive }) => <AccountAvatar size={32} active={isActive} />}
+            </NavLink>
+          </div>
         </div>
       </header>
       <div className="mx-auto flex w-full max-w-6xl flex-1 gap-6 px-4 max-[200px]:px-3">
