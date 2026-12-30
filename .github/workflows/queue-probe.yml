@@ -1,0 +1,20 @@
+# Measuring branch, never merged: does job-level concurrency `queue: max` keep every waiting job, first in first out?
+name: queue probe
+on:
+  push:
+    branches: ["test-speed/queue-probe"]
+permissions:
+  contents: read
+jobs:
+  lane:
+    name: lane (${{ matrix.n }})
+    strategy:
+      matrix:
+        n: [1, 2, 3, 4]
+    concurrency:
+      group: queue-probe-lane
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: sleep 20
