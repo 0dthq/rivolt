@@ -3,8 +3,9 @@ import { stubApi } from "./stub";
 
 // The parked drain answer takes a few seconds on a cold load. Its placeholder
 // is as tall as the card most people get, so the cards below stay put.
-test("the parked drain card lands without pushing the page", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+// The card's text wraps differently at each width: phones from narrow to wide, and the two-column desktop.
+for (const width of [360, 384, 390, 412, 430, 1100]) test(`the parked drain card lands without pushing the page at ${width} px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
   await stubApi(page, { drain: "ok" });
   let answer!: () => void;
   const held = new Promise<void>((ok) => (answer = ok));
