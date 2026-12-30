@@ -316,7 +316,7 @@ export default function LandingPage() {
                 </svg>
                 <div>
                   <h3>iPhone app</h3>
-                  <p>Your truck, drives and charges in your pocket: widgets, the charging Live Activity and push alerts.</p>
+                  <p>Your truck, drives and charges in your pocket: widgets with your charging cost and push alerts.</p>
                   <a className="lp-appstore" href={APP_STORE_URL} rel="noopener">
                     <img src={appStoreBadge} alt="Download on the App Store" height={48} />
                   </a>
