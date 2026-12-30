@@ -115,7 +115,7 @@ enum SettingsLogic {
     @MainActor
     static func refused(after old: Bool?, read: () async throws -> NowSnapshot?) async -> Bool? {
         do { return try await read().map(AccessRefusedLogic.isRefused) ?? old ?? false }
-        catch { return Task.isCancelled ? old : old ?? false }
+        catch { return old ?? false }
     }
 
     /// "Version 0.2.26 (214)", at the bottom.
