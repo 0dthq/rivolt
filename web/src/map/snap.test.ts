@@ -246,12 +246,6 @@ describe("snapToRoads at a pin", () => {
   const kinds = async (pts: SnapPoint[]) => (await snapToRoads(pts, new AbortController().signal))!.parts.map((p) => p.kind);
   const from = (metres: number) => road().map((p) => ({ ...p, lon: p.lon + metres / M_PER_DEG_LON }));
 
-  it("draws no solid line to a pin more than 2 km from the first position", async () => {
-    routed(0);
-    const rest = from(2100);
-    expect(await kinds([{ lat: LAT0, lon: LON0, t: (rest[0].t as number) - 60, pin: true }, ...rest])).toEqual(["unfilled", "matched"]);
-  });
-
   // The stored start is often the first position itself: the hole after it is still judged by the recorded time.
   it("keeps the speed check when the pin is the first position", async () => {
     routed(1209); // about 2.7 km of road for 1.2 km, driven in 47 s: too fast

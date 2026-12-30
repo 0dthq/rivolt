@@ -207,8 +207,6 @@ const MAX_FILL_RATIO = 2.5;
 const FILL_SLACK_M = 200;
 // How far a drawn end of a hole may lie from the recorded position it stands for (the matcher moves points this far at most).
 const END_NEAR_M = 200;
-// A pin farther than this from the nearest recorded position is reached by a faded line only: we do not know the way there.
-const PIN_FILL_MAX_M = 2000;
 
 const lengthOf = (c: [number, number][]) => pathLengthM(c.map(([lat, lon]) => ({ lat, lon })));
 const apart = (a: [number, number], b: [number, number]) => haversine({ lat: a[0], lon: a[1] }, { lat: b[0], lon: b[1] });
@@ -310,8 +308,6 @@ export async function snapToRoads(
       parts.map(async (p): Promise<RoutePart> => {
         if (p.kind !== "unfilled") return p;
         const [from, to] = p.coords;
-        const atPin = (end: [number, number]) => points.some((q) => q.pin && apart([q.lat, q.lon], end) <= JOIN_M);
-        if (apart(from, to) > PIN_FILL_MAX_M && (atPin(from) || atPin(to))) return p;
         const routed = await valhallaRoutePair(from, to, signal);
         if (!routed || lengthOf(routed) > MAX_FILL_RATIO * apart(from, to) + FILL_SLACK_M) return p;
         // Nor a road the truck could not have driven in the time recorded.
