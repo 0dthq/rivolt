@@ -253,11 +253,12 @@ export default function HomePage() {
     );
   }
 
+  const threeThings = !historyEmpty && activeVehicleID && (inDemo() || !!rivianStatus.data?.authenticated) ? <ThreeThingsCard vehicleID={activeVehicleID} demo={inDemo()} /> : null;
+  // One card of asks at a time: the first-charge card shows the Three things card itself, once it is hidden or over.
   const firstCharge =
     !historyEmpty && activeVehicleID && drives.isSuccess && charges.isSuccess ? (
-      <FirstChargeCard vehicleID={activeVehicleID} charges={charges.data ?? []} drives={all} demo={inDemo()} />
+      <FirstChargeCard vehicleID={activeVehicleID} charges={charges.data ?? []} drives={all} demo={inDemo()} after={threeThings} />
     ) : null;
-  const threeThings = !historyEmpty && activeVehicleID && (inDemo() || !!rivianStatus.data?.authenticated) ? <ThreeThingsCard vehicleID={activeVehicleID} demo={inDemo()} /> : null;
   const sleepTroubleNote = sleepTrouble && (
             <div role="status">
             <Link
@@ -386,7 +387,7 @@ export default function HomePage() {
       ) : (
         <>
           {/* The setup nudges close the page, below the trend and above the footer. */}
-          <div className="space-y-3">{firstCharge}{threeThings}</div>
+          <div className="space-y-3">{firstCharge}</div>
         </>
       )}
       </div>

@@ -1211,6 +1211,10 @@ jobs:
         run: bash .github/ci/notes-only-reuse.test.sh
       - name: The TestFlight gate (one full iOS run for this app)
         run: bash .github/ci/ios-main-green.test.sh
+      - name: iOS runs stay at three Macs
+        run: bash .github/ci/ios-lanes.test.sh
+      - name: iOS jobs that got no Mac are re-run
+        run: bash .github/ci/ios-restart.test.sh
       - name: The cloud pin wiring in bump-prod
         run: bash .github/ci/cloud-pin-wiring.test.sh
       - name: Policy text changed, date moved
@@ -2036,7 +2040,7 @@ jobs:
           echo "Tag $TAG is a $kind tag."
 
       # A final (vX.Y.Z) needs its hand-written notes in the tagged commit: release-notes/vX.Y.Z.md, a few user-facing lines. The GitHub
-      # release is created from that file (release-notes.yml). A release candidate has no notes file; it gets the generated list.
+      # release is created from that file (release-notes.yml). A final is cut at its rc's commit, so release.yml also wants the file for an rc; the rc's own release is the generated list.
       - name: Require the release notes file (final tags)
         if: steps.kind.outputs.kind == 'final'
         env:

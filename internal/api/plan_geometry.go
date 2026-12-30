@@ -49,9 +49,9 @@ func withPlanGeometry(ctx context.Context, r geometryRouter, m *metrics.Metrics)
 // maxGeometryRoutes is how many of a plan's candidate routes get a line: the recommended first, and a couple of alternatives.
 const maxGeometryRoutes = 3
 
-// geometryToleranceM is how far the served line may sit from the road's own shape (meters): Douglas-Peucker thins the shape to it. 10 m
-// is invisible on a phone map at the closest zoom a route is read at; ux can tune it.
-const geometryToleranceM = 10.0
+// geometryToleranceM is how far the served line may sit from the road's own shape (meters): Douglas-Peucker thins the shape to it. The web
+// and the app draw this line as the road, close up too, where 10 m puts it beside the road in a bend.
+const geometryToleranceM = 3.0
 
 // maxGeometryPoints caps the points of one route's line (one route of one day): about 24 KB as polyline6. The tolerance doubles until a
 // long day fits, and past eight doublings the line is thinned evenly, the stops kept.

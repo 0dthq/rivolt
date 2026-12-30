@@ -142,7 +142,7 @@ test("Turn on subscribes this device for charging-finished only, and the row goe
     },
   });
   const row = card.locator("[data-first-charge-row='notify']");
-  await expect(row).toContainText("Get a notification when charging finishes");
+  await expect(row).toContainText("Get a notification with what a charge cost, when Rivolt knows the price");
   await row.getByRole("button", { name: "Turn on" }).click();
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0]).toMatchObject({ on_charging_done: true, on_plug_in_reminder: false, on_anomaly: false, on_software_update: false, on_milestones: false });

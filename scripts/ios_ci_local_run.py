@@ -282,8 +282,8 @@ def run_check(wf, name, checkout, temp, result_path):
     jif = job.get("if")
     if jif not in JOB_IFS:
         raise Unsupported(f"job if: {jif}")
-    # needs: the local run takes no runner from another job (runs-on here is the Mac it runs on), so it is ignored.
-    extra = set(job) - {"name", "if", "runs-on", "needs", "timeout-minutes", "env", "steps", "strategy", "permissions"}
+    # needs and concurrency only order jobs on GitHub's runners (runs-on here is the Mac it runs on), so they are ignored.
+    extra = set(job) - {"name", "if", "runs-on", "needs", "concurrency", "timeout-minutes", "env", "steps", "strategy", "permissions"}
     if extra:
         raise Unsupported("job keys " + ", ".join(sorted(extra)))
     env_wf = {k: str(v) for k, v in {**(wf.get("env") or {}), **(job.get("env") or {})}.items()}
