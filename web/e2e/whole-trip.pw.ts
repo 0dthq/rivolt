@@ -387,7 +387,7 @@ test("there and back over one road show as two lines", async ({ page }) => {
     const d = c.getImageData(0, 0, img.width, img.height).data;
     const near = (i: number, rgb: number[]) => Math.hypot(d[i] - rgb[0], d[i + 1] - rgb[1], d[i + 2] - rgb[2]) < 30;
     let out = 0, back = 0;
-    for (let i = 0; i < d.length; i += 4) { if (near(i, [40, 139, 111])) out++; if (near(i, [68, 121, 235])) back++; }
+    for (let i = 0; i < d.length; i += 4) { if (near(i, [4, 120, 87])) out++; if (near(i, [37, 99, 235])) back++; }
     return Math.min(out, back);
   }, `data:image/png;base64,${(await map.screenshot()).toString("base64")}`);
   await expect.poll(drawn).toBeGreaterThan(60); // a 3 px lane this long has well over 60 px of its own colour; hidden, it has none

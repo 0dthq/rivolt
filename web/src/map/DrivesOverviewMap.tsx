@@ -12,7 +12,7 @@ import { mountBaseMap } from "./mount";
 import { watchDrawn } from "./drawn";
 import { reserveLabelRoom } from "./pills";
 import { valhallaRoutePair } from "./snap";
-import { addArrow, lanes, LOOK, placeArrows, toLngLat, toPx, WAY_DARK, WAY_LIGHT, type Ends, type Way } from "./ways";
+import { addArrow, lanes, LOOK, placeArrows, toLngLat, toPx, distTo, WAY_DARK, WAY_LIGHT, type Ends, type Way } from "./ways";
 import { MapUnavailable } from "./Unavailable";
 import { webglAvailable } from "./webgl";
 
@@ -134,12 +134,13 @@ export function DrivesOverviewMap({
         const moved = lanes(legs, LOOK.offset);
         return { features: lines.map((l, i) => (legs[i].way ? { ...l, geometry: { ...l.geometry, coordinates: toLngLat(map, moved[i]) } } : l)), legs: legs.map((l, i) => ({ way: l.way, pts: moved[i] })) };
       };
-      const lineData = () => ({ type: "FeatureCollection" as const, features: twoWay ? laid().features : lines });
+      let shown = lines; // what is on the map now: a tap is matched against it
+      const lineData = () => ({ type: "FeatureCollection" as const, features: (shown = twoWay ? laid().features : lines) });
       const layWays = () => {
         const src = map.getSource(LINES) as GeoJSONSource | undefined, arrows = map.getSource(ARROWS) as GeoJSONSource | undefined;
         if (!twoWay || !src || !arrows) return;
         const { features, legs } = laid();
-        src.setData({ type: "FeatureCollection", features } as never);
+        src.setData({ type: "FeatureCollection", features: (shown = features) } as never);
         const dots = toPx(map, endData.features.map((f) => (f.geometry as GeoJSON.Point).coordinates as [number, number]));
         arrows.setData({ type: "FeatureCollection", features: placeArrows(legs, dots).map((a) => ({ type: "Feature" as const, properties: { way: a.way, rotate: a.rotate }, geometry: { type: "Point" as const, coordinates: toLngLat(map, [a.at])[0] } })) });
       };
@@ -181,8 +182,18 @@ export function DrivesOverviewMap({
 
       const tip = new ml.Popup({ closeButton: false, closeOnClick: false, offset: 12, className: "rivolt-tip", maxWidth: "260px" });
       for (const layer of ["rivolt-drives-hit", "rivolt-drives-ends"]) {
+        // The two lanes lie inside one press area, so the first feature is only the one drawn last: take the nearest.
+        const under = (e: { point: { x: number; y: number }; features?: { properties: Record<string, unknown> | null }[] }) => {
+          const found = e.features ?? [];
+          if (!twoWay || layer !== "rivolt-drives-hit" || found.length < 2) return found[0]?.properties;
+          const away = (f: (typeof found)[number]) => {
+            const line = shown.find((l) => l.properties.id === f.properties?.id);
+            return line ? distTo([e.point.x, e.point.y], toPx(map, line.geometry.coordinates)) : Infinity;
+          };
+          return found.reduce((best, f) => (away(f) < away(best) ? f : best)).properties;
+        };
         map.on("mousemove", layer, (e) => {
-          const id = e.features?.[0]?.properties?.id;
+          const id = under(e)?.id;
           if (id == null) return;
           map.getCanvas().style.cursor = "pointer";
           const html = tips.get(String(id));
@@ -190,7 +201,7 @@ export function DrivesOverviewMap({
         });
         map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; tip.remove(); });
         map.on("click", layer, (e) => {
-          const p = e.features?.[0]?.properties;
+          const p = under(e);
           if (p?.id == null) return;
           // A stop lies on a line: the click is for the stop, not also for the drive under it.
           if (p.stop) onStopRef.current?.(String(p.id));

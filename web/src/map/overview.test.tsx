@@ -171,6 +171,22 @@ describe("overview and charge maps", () => {
     await waitFor(() => expect(FakeMap.last!.setPaintProperty).toHaveBeenCalledWith("rivolt-drives-line", "line-opacity", 1));
   });
 
+  it("a two-way trip: a tap picks the lane under it, not the one drawn last", async () => {
+    const onSelect = vi.fn();
+    // One road both ways; the lanes are drawn a few pixels apart, inside one press area.
+    const road = [drives[0], { ...drives[0], ID: "back", StartLat: drives[0].EndLat, StartLon: drives[0].EndLon, EndLat: drives[0].StartLat, EndLon: drives[0].StartLon }];
+    render(<DrivesOverviewMap drives={road.map((d, i) => ({ ...d, way: i ? ("back" as const) : ("out" as const) }))} onSelect={onSelect} />);
+    await waitFor(() => expect(FakeMap.last!.sources.get("rivolt-drives")).toBeDefined());
+    const map = FakeMap.last!;
+    const lines = map.sources.get("rivolt-drives")!.data as { features: { properties: { id: string }; geometry: { coordinates: [number, number][] } }[] };
+    for (const want of lines.features) {
+      const c = want.geometry.coordinates, point = map.project(c[Math.floor(c.length / 2)]);
+      // MapLibre lists what is drawn last first.
+      map.fireLayer("click", "rivolt-drives-hit", { point, features: [...lines.features].reverse().map((f) => ({ properties: f.properties })) });
+      expect(onSelect).toHaveBeenLastCalledWith(want.properties.id);
+    }
+  });
+
   it("charge: the recorded pin, labelled with the user's own network, and torn down on unmount", async () => {
     const { unmount } = render(<ChargeMap lat={10} lon={10} ownLabel="Home charger" />);
     await waitFor(() => expect(FakeMarker.all.length).toBe(1));

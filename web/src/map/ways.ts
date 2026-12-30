@@ -234,5 +234,13 @@ export function addArrow(map: MlMap, id: string, color: string, long: number, wi
   map.addImage(id, g.getImageData(0, 0, c.width, c.height), { pixelRatio: k });
 }
 
+/** How far `p` is from the line through `pts`. */
+export const distTo = (p: Px, pts: Px[]): number =>
+  Math.min(...pts.map((a, i) => {
+    const b = pts[i + 1] ?? a, dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0;
+    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+  }));
+
 export const toPx = (map: MlMap, coords: [number, number][]): Px[] => coords.map((c) => { const p = map.project(c); return [p.x, p.y]; });
 export const toLngLat = (map: MlMap, pts: Px[]): [number, number][] => pts.map((p) => { const q = map.unproject(p); return [q.lng, q.lat]; });
