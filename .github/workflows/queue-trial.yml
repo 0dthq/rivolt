@@ -1,0 +1,20 @@
+# Throwaway: the merge queue trial on the branch queue-trial only. Removed with that branch.
+name: queue-trial
+on:
+  pull_request:
+    branches: [queue-trial]
+  merge_group:
+permissions:
+  contents: read
+jobs:
+  trial-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Passes on the PR; in the queue waits a little, and fails on the marked change
+        run: |
+          echo "event=$GITHUB_EVENT_NAME sha=$GITHUB_SHA ref=$GITHUB_REF"
+          [ "$GITHUB_EVENT_NAME" = merge_group ] || exit 0
+          sleep 90
+          [ ! -e trial/red ]
