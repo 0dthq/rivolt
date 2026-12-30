@@ -1,4 +1,4 @@
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { quiet, watchRequests } from "./settle";
 
 test("quiet() does not wait for a map worker that was stopped while its script was on the way", async ({ page }) => {
@@ -30,4 +30,23 @@ test("quiet() forgets what the leaving page asked after the reload's answer arri
   events.emit("request", { resourceType: () => "fetch", url: () => "http://quiet.test/api/vehicles/owned" });
   events.emit("framenavigated", page.mainFrame());
   await quiet(page);
+});
+
+test("quiet() waits for the script of a map worker that is still running", async ({ page }) => {
+  watchRequests(page);
+  let answered = false;
+  await page.route("http://quiet.test/**", async (route) => {
+    if (!route.request().url().endsWith(".mjs")) return route.fulfill({ contentType: "text/html", body: "<!doctype html><body>here" });
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    answered = true;
+    await route.fulfill({ contentType: "text/javascript", body: "" });
+  });
+  await page.goto("http://quiet.test/");
+  const asked = page.waitForRequest(/maplibre-gl-worker-/);
+  await page.evaluate(() => {
+    (window as unknown as { worker: Worker }).worker = new Worker("/assets/maplibre-gl-worker-abc123.mjs", { type: "module" });
+  });
+  await asked;
+  await quiet(page);
+  expect(answered, "quiet() returned while the worker's script was still on the way").toBe(true);
 });
