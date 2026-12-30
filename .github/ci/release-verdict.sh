@@ -75,14 +75,14 @@ if git rev-parse -q --verify origin/main >/dev/null && ! git merge-base --is-anc
   fork=$(git merge-base "$FULL" origin/main) && [ -n "$(git tag --list 'v[0-9]*' --contains "$fork")" ] && ask=""
 fi
 if [ -n "$ask" ]; then
-  night=""; red=""
+  night=""; red=""; running=""
   runs=$(gh run list --repo "$REPO" --workflow e2e-nightly.yml --branch main --limit 10 --json databaseId,status) || runs="[]"
   # newest first. Only the Monday calendar run (its timings job is skipped) says nothing; a run still going is not a result.
   while read -r id status; do
     jobs=$(gh run view "$id" --repo "$REPO" --json jobs) || break
     jq -e '[.jobs[] | select(.name == "timings" and .conclusion == "skipped")] | length > 0' <<<"$jobs" >/dev/null && continue
     night=$id
-    if [ "$status" != completed ]; then red="not finished"
+    if [ "$status" != completed ]; then running=1
     else
       # the report job is what fails a run in which a spec ran in no shard
       red=$(jq -r '[.jobs[] | select(.name | startswith("e2e (all chromium"))] as $c |
