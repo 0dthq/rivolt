@@ -42,6 +42,7 @@ for (const theme of ["light", "dark"] as const) {
         // A phone drops the pages' subtitle line; the heading says where we are.
         const seen = "heading" in p ? page.getByRole("heading", { name: p.heading }).first() : page.getByText(p.text).first();
         await expect(seen).toBeVisible({ timeout: 20_000 });
+        // eslint-disable-next-line no-restricted-syntax -- a real deployment: late console errors have no state or clock to wait for
         await page.waitForTimeout(1500);
         expect(bad, bad.join("\n")).toEqual([]);
       });
@@ -55,6 +56,7 @@ for (const theme of ["light", "dark"] as const) {
       await expect(presets).toBeVisible({ timeout: 20_000 });
       await presets.getByRole("button").first().click();
       await expect(page.getByText(/Sample plan/).first()).toBeVisible({ timeout: 30_000 });
+      // eslint-disable-next-line no-restricted-syntax -- a real deployment: late console errors have no state or clock to wait for
       await page.waitForTimeout(1500);
       expect(bad, bad.join("\n")).toEqual([]);
     });

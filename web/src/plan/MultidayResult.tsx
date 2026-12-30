@@ -1,5 +1,6 @@
 import { hookupById, hookupNote, stayLine, type HookupId } from "./hookups";
 import { unreachableLine } from "./unreachable";
+import { stopName } from "./sendTrip";
 import { WeatherAdjustmentChip } from "./WeatherAdjustmentChip";
 import { firstLonger, notReached } from "./corrected";
 import { fmtRange, tripSpend } from "../lib/planCost";
@@ -273,8 +274,8 @@ export function MultidayResult({
                 )}
                 {d.destination_reached === false && (
                   <div role="alert" className="mb-3 rounded-md border border-rose-900 bg-rose-950/40 p-2.5 text-sm text-rose-200">
-                    {unreachableLine(r, d.weather_adjustment, dayDest) ? (
-                      <div data-weather-unreachable className="font-semibold">Day {d.index}: {unreachableLine(r, d.weather_adjustment, dayDest)}</div>
+                    {unreachableLine(r, d.weather_adjustment, dayDest, (w) => stopName(r, w)) ? (
+                      <div data-weather-unreachable className="font-semibold">Day {d.index}: {unreachableLine(r, d.weather_adjustment, dayDest, (w) => stopName(r, w))}</div>
                     ) : (
                       <>
                         <div className="font-semibold">Day {d.index} can't reach {dayDest} on available chargers.</div>
@@ -299,7 +300,7 @@ export function MultidayResult({
                 {r ? (
                   <Suspense
                     fallback={
-                      <div className="h-80 animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />
+                      <div data-suspense className="h-80 animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />
                     }
                   >
                     <RouteCard

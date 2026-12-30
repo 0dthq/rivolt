@@ -141,7 +141,7 @@ export function LineChart({
         }
       };
       measure();
-      const ro = new ResizeObserver(measure);
+      const ro = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) measure(); }); // see ArcGauge
       ro.observe(el);
       roRef.current = ro;
     },
@@ -671,7 +671,7 @@ export function BarChart({
         }
       };
       measure();
-      const ro = new ResizeObserver(measure);
+      const ro = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) measure(); }); // see ArcGauge
       ro.observe(el);
       roRef.current = ro;
     },

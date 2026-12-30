@@ -98,21 +98,21 @@ export default function App() {
   const gate = !impersonating && termsGateActive(me.data, location.pathname);
   // The Rivian connect step must not show before the gate has had its say.
   const meLoading = location.pathname.startsWith("/onboarding") && me.isPending && me.fetchStatus !== "idle";
-  if (demoOnly.loading || adminOnly.loading || landing === "loading" || meLoading) return <div className="p-4"><Spinner /></div>;
+  if (demoOnly.loading || adminOnly.loading || landing === "loading" || meLoading) return <div className="p-4" data-suspense><Spinner /></div>;
   // The admin site serves the admin page and sign-in only; everything else goes to /admin. While an
   // admin is viewing as a user the user pages render as on rivolt.dev.
   if (adminOnly.only && !impersonating && !adminSitePath(location.pathname)) return <Navigate to="/admin" replace />;
   if (demoOnly.only && !location.pathname.startsWith("/demo") && location.pathname !== "/privacy" && location.pathname !== "/terms") return <Navigate to="/demo" replace />;
   if (gate && me.data?.terms) {
     return (
-      <Suspense fallback={<div className="p-4"><Spinner /></div>}>
+      <Suspense fallback={<div className="p-4" data-suspense><Spinner /></div>}>
         <TermsGate terms={me.data.terms} />
       </Suspense>
     );
   }
   if (landing === "landing") {
     return (
-      <Suspense fallback={<div className="p-4"><Spinner /></div>}>
+      <Suspense fallback={<div className="p-4" data-suspense><Spinner /></div>}>
         <LandingPage />
       </Suspense>
     );
@@ -125,7 +125,7 @@ export default function App() {
       // boundary that the user moved on.
       resetKey={location.pathname}
     >
-    <Suspense fallback={<div className="p-4"><Spinner /></div>}>
+    <Suspense fallback={<div className="p-4" data-suspense><Spinner /></div>}>
     <Routes>
       {/*
         /login, /signup and /onboarding sit outside AppLayout so the

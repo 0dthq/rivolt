@@ -225,6 +225,33 @@ test("the last stored reading is 90 minutes old: the axis, the line's end dot an
   if ((page.viewportSize()?.width ?? 0) < 900) await expect(page.getByTestId("now-parked-tile-asleep")).toBeVisible();
 });
 
+// low_drive: a drive since the sleep, so the line near "now" still carries the level from before it.
+for (const [kind, width, height, sleeps] of [["low", 393, 852, 2], ["low", 1280, 900, 2], ["low_drive", 393, 852, 1], ["low_drive", 1280, 900, 1]] as const)
+  test(`with the line low, the current percent stays by its dot and off the labels (${kind}, ${width}) @webkit`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, kind, "asleep");
+    const g = page.getByTestId("now-parked-graph");
+    await expect(g).toBeVisible();
+    const value = g.locator("text", { hasText: /^\d+\.\d%$/ }).last();
+    const labels = g.locator("text", { hasText: "☾" });
+    await expect(labels).toHaveCount(sleeps);
+    await quiet(page);
+    // Measured in the graph's own units: Playwright's WebKit places every SVG text at the graph's corner.
+    const box = (e: Element) => {
+      const { x, y, width, height } = (e as SVGGraphicsElement).getBBox();
+      return { x, y, width, height };
+    };
+    const v = await value.evaluate(box);
+    // The big dot's centre is the end of the line: the number's baseline is close to it.
+    const dot = await g.locator("circle").evaluateAll((all) => Math.max(...all.map((c) => Number(c.getAttribute("cy")))));
+    const baseline = Number(await value.getAttribute("y"));
+    expect(Math.abs(baseline - dot), "the number is away from its dot").toBeLessThanOrEqual(24);
+    for (const label of [...(await labels.all()), ...(await g.locator("rect.fill-neutral-500").all())]) {
+      const l = await label.evaluate(box);
+      expect(v.x + v.width <= l.x || l.x + l.width <= v.x || v.y + v.height <= l.y || l.y + l.height <= v.y, `${await value.textContent()} is on ${await label.textContent()}`).toBe(true);
+    }
+  });
+
 test("a truck that never slept has no sleep spans, no wake-up dots and a faster rate @webkit", async ({ page }) => {
   await open(page, "never_slept");
   const g = page.getByTestId("now-parked-graph");
@@ -280,7 +307,7 @@ if (SHOTS) {
 }
 
 // The graph is the card's content: no map, one line saying where the truck is (the saved place, else how far from home), nothing when it is not known.
-for (const [place, want] of [["home", /^At Home$/], ["away", /^Away · [\d.]+ (mi|km) from home$/]] as const) {
+for (const [place, want] of [["home", /^At Home$/], ["away", /^[\d.]+ (mi|km) from home$/]] as const) {
   test(`the parked card has no map and says ${place === "home" ? "At Home" : "how far from home"} @webkit`, async ({ page }) => {
     await open(page, "overnight", "asleep", KEYS, 0, place);
     await expect(page.getByTestId("now-parked-graph")).toBeVisible();
@@ -343,7 +370,7 @@ test("back on Now with the next answer held: the graph is there at once, not the
   await page.getByRole("link", { name: "Now", exact: true }).first().click();
   await expect(page.getByTestId("now-pill")).toBeVisible();
   // Past the chip's 3 s wait, when the old card came back with the map.
-  await page.waitForTimeout(3500);
+  await quiet(page, { held: /\/parked-series/, stillFor: 3500 });
   await expect(page.getByTestId("now-parked-graph")).toBeVisible();
   await expect(page.getByTestId("now-slot-map")).toHaveCount(0);
   await expect(page.getByTestId("now-cond-asleep")).toHaveCount(0);

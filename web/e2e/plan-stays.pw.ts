@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_PLAN, stubApi, VEHICLE_ID } from "./stub";
+import { quiet } from "./settle";
 
 // Planning a trip again: the plan on screen stays whole, card and map, with its own names, times and route, until the new one is there. Never the
 // old route with the new places. For one day and several, just made and opened from Saved.
@@ -225,7 +226,7 @@ for (const days of [1, 3] as const) for (const when of ["at once", "as the page 
   await expect.poll(() => sameMaps(page)).toBe(false);
   const gap = () => page.evaluate(() => Math.round(document.querySelector("[data-plan-bar]")!.getBoundingClientRect().top - document.querySelector("header.sticky")!.getBoundingClientRect().bottom));
   await expect.poll(gap).toBe(8);
-  await page.waitForTimeout(600);
+  await quiet(page, { stillFor: 600 });
   expect(await gap()).toBe(8);
 });
 
@@ -250,7 +251,7 @@ for (const when of ["at once", "after it got there"] as const) test(`Re-plan now
   await expect.poll(() => sameMaps(page)).toBe(false);
   await expect(card(page)).toHaveCount(3);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
-  await page.waitForTimeout(1200); // past the second in which the page is still looked after
+  await quiet(page, { stillFor: 1200 }); // past the second in which the page is still looked after
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
   await expect(page.locator("[data-plan-edit]")).toBeInViewport({ ratio: 1 });
 });
@@ -262,7 +263,7 @@ test("a first plan on a wide screen, by days, is in sight from its start · @web
   await edit(page);
   await go(page).click();
   await expect(card(page)).toHaveCount(3);
-  await page.waitForTimeout(1200);
+  await quiet(page, { stillFor: 1200 });
   await expect(page.locator("[data-plan-edit]")).toBeInViewport({ ratio: 1 });
   await expect(page.getByText(/^3-day trip:/)).toBeInViewport();
 });
@@ -276,11 +277,11 @@ test("planned again from the form on a wide screen without plan_v2, by days, end
   const low = () => go(page).evaluate((b) => { window.scrollTo({ top: window.scrollY + b.getBoundingClientRect().bottom - window.innerHeight + 4, behavior: "instant" }); });
   await expect(async () => {
     await low();
-    await page.waitForTimeout(300);
+    await quiet(page, { stillFor: 300 });
     expect((await go(page).boundingBox())!.y).toBeGreaterThan(800);
   }).toPass();
   await go(page).click();
   await expect.poll(() => sameMaps(page)).toBe(false);
-  await page.waitForTimeout(1200); // where the page comes to rest is what is judged
+  await quiet(page, { stillFor: 1200 }); // where the page comes to rest is what is judged
   await expect(page.getByText(/^3-day trip:/)).toBeInViewport();
 });

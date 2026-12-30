@@ -334,3 +334,24 @@ func TestAMovedTruckStartsItsClocksAgain(t *testing.T) {
 		t.Errorf("sent = %v, want the new low claimed again (the marker decides about a repeat)", r.sent)
 	}
 }
+
+// Two tires that drop a minute apart are one notice; one that drops ten minutes later is its own.
+func TestWheelsThatDropTogetherMakeOneAlert(t *testing.T) {
+	one := state("P", "Normal", "Normal", "Warning_Soft", "Normal")
+	two := state("P", "Warning_Soft", "Normal", "Warning_Soft", "Normal")
+	r := newRig(t)
+	r.tick(0, one, false)
+	r.tick(time.Minute, two, false)
+	r.tick(29*time.Minute, two, false)
+	r.tick(time.Minute, two, false)
+	if len(r.sent) != 1 || strings.Join(r.sent[0], ",") != "fl,rl" {
+		t.Fatalf("sent = %v, want one alert for fl and rl", r.sent)
+	}
+	late := newRig(t)
+	late.tick(0, one, false)
+	late.tick(10*time.Minute, two, false)
+	late.tick(20*time.Minute, two, false)
+	if len(late.sent) != 1 || strings.Join(late.sent[0], ",") != "rl" {
+		t.Fatalf("sent = %v, want rl alone first", late.sent)
+	}
+}

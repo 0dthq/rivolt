@@ -12,6 +12,8 @@ import { ApiError, backend, isSavedMultiday, vehicleNeedsTeslaAdapter, type Char
 import { useAIEnabled } from "../lib/config";
 import { track } from "../lib/track";
 import { inDemo } from "../lib/demo";
+import { preloadTripMap } from "./loadTripMap";
+import { usePlannerPrefs } from "../lib/plannerPrefs";
 import { useProPrompt } from "../lib/proPrompts";
 import { chosenOwned, readStoredID } from "../lib/selectedVehicle";
 import { plannedEnds, plannedTripOf, rememberPlanned, routesOfDays, type PlannedTrip } from "./sendTrip";
@@ -21,7 +23,7 @@ import { ASK_LIMIT_MS, orNoTruck } from "./noTruck";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
 import { askPlaceName, atHome } from "./places";
 import { assumedStart, usualHomeKw, type StartCharge } from "./startCharge";
-import { DriveMode, changedTrip, failedOver, incompletePlan, inputsToStore, type FormFields, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, HOME_LABEL_RADIUS_M, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, isTruckStart, OtherTruckStartError, writeLastTrip } from "./plannerHelpers";
+import { DriveMode, changedTrip, failedOver, incompletePlan, inputsToStore, type FormFields, NotPlannedError, Selection, collectInputs, retryAfterReconnect, totalsOf, haversineMeters, HOME_LABEL_RADIUS_M, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, isTruckStart, OtherTruckStartError, writeLastTrip } from "./plannerHelpers";
 
 // Not a form's trip: see madeForRef.
 const PART = "part";
@@ -51,6 +53,9 @@ const NO_TRIP: OpenTrip = { seq: 0, id: null, opened: null, plan: null, hadPlan:
 
 // usePlanner: the planner's state, queries, mutations and handlers, so TripPlanPage is layout.
 export function usePlanner() {
+  // Asked for on opening the planner, though only the map reads them: a map that frames the route before they are in frames it again, as they add a
+  // line to its Chargers panel.
+  usePlannerPrefs();
   // From, to, departure and starting SoC: one hook shared by the classic form
   // and the map-first route bar.
   const routeBar = useRouteBarState();
@@ -244,11 +249,16 @@ export function usePlanner() {
   draftRef.current = { vehicle: vehicle?.rivian_vehicle_id, origin, destination, extraStops, overnightFlags, overnightOpts, maxOvernightSoCPct, overnightDepartureLocal, overnightL2Kw, targetSoc, startingSoc, driveMode, hasAdapter, departureAt, departureClock, routePrefs };
   useEffect(() => {
     const save = () => {
-      if (draftRef.current) savePlannerDraft(draftRef.current);
+      if (draftRef.current) savePlannerDraft({ ...draftRef.current, ...(planUpRef.current ? { planAfter: plannedByItselfRef.current ? "tell" : "again" } : {}) });
     };
     window.addEventListener(DRAFT_EVENT, save);
     return () => window.removeEventListener(DRAFT_EVENT, save);
   }, []);
+  const planUpRef = useRef(false);
+  // The plan was made again after a reload and the person has not asked for one since: the next reload says so instead of asking once more.
+  // The planner keeps this itself; asset-guard's count of reloads starts over after two minutes.
+  const plannedByItselfRef = useRef(false);
+  const [noPlanAfterReload, setNoPlanAfterReload] = useState(false);
   // A draft taken back on this load: its drive mode and adapter are the person's choices, so the saved prefs below must not overwrite them.
   const draftRestoredRef = useRef(false);
 
@@ -303,6 +313,11 @@ export function usePlanner() {
       setHasAdapter(!!draft.hasAdapter);
       setDepartureAt(draft.departureAt ?? "", draft.departureClock ?? "yours");
       setRoutePrefs({ ...noRoutePrefs, ...draft.routePrefs });
+      // Once per reload, and only with both ends back (a start that was another truck's is not).
+      const whole = !!draft.origin && !!draft.destination && !otherTrucksStart(draft.origin, draft.vehicle);
+      plannedByItselfRef.current = !!draft.planAfter;
+      if (draft.planAfter === "again" && whole) replanAfterEdit();
+      if (draft.planAfter === "tell") setNoPlanAfterReload(true);
       return;
     }
     const last = readLastTrip();
@@ -474,6 +489,7 @@ export function usePlanner() {
   const planMutation = useMutation({
     // Only the multi-day try before this one, and its error, are over: what is on screen stays until the answer is here.
     onMutate: () => {
+      preloadTripMap();
       multidayMutation.reset();
       forgetNotPlanned();
       return { asked: ++askedRef.current, target: targetSoc };
@@ -488,7 +504,7 @@ export function usePlanner() {
       const target = targetSoc.trim() === "" ? undefined : Number(targetSoc);
       const start = await startForPlan();
       const soc = start.soc;
-      return retryOnceAfterReconnect(() => orNoTruck(qc, () => backend.planTrip({
+      return retryAfterReconnect(() => orNoTruck(qc, () => backend.planTrip({
         vehicle_id: truck?.rivian_vehicle_id,
         starting_soc: soc,
         origin_bearing: 0,
@@ -584,6 +600,7 @@ export function usePlanner() {
   };
   const multidayMutation = useMutation({
     onMutate: () => {
+      preloadTripMap();
       forgetNotPlanned();
       return { asked: ++askedRef.current, target: targetSoc };
     },
@@ -600,7 +617,7 @@ export function usePlanner() {
       if (!truck) from.anyTruck = true;
       const start = await startForPlan();
       const req = buildMultidayRequest(truck, start.soc)!; // it has a start and an end
-      return retryOnceAfterReconnect(() => orNoTruck(qc, () => backend.planTripMultiday({ ...req, ...(leaves?.local ? { start_local: leaves.local } : {}) }))).then((r) => {
+      return retryAfterReconnect(() => orNoTruck(qc, () => backend.planTripMultiday({ ...req, ...(leaves?.local ? { start_local: leaves.local } : {}) }))).then((r) => {
         const failed = failedOver(r, tripDays, onScreenRef.current);
         if (failed) throw failed;
         // What a save or a re-plan starts from is the moment the server read.
@@ -650,6 +667,7 @@ export function usePlanner() {
   if (askedForStop && !needsStopNow) setAskedForStop(false);
   // Plans what the form says now: by days when it has nights.
   const planForm = (): Promise<TripPlan | TripPlanMultidayResponse> => {
+    plannedByItselfRef.current = false;
     if (needsStopNow) {
       setAskedForStop(true);
       return Promise.reject(new Error("From and To are the same place. Add a stop to plan a round trip."));
@@ -966,6 +984,8 @@ export function usePlanner() {
   const multiday = liveDays ?? multidaySnapshot?.response;
   const shownPlan = loadedSnapshot?.plan ?? livePlan;
   onScreenRef.current = shownPlan ?? multiday ?? null;
+  // Not one that was answered with an error: that is not asked again without the person.
+  planUpRef.current = !planMutation.error && !multidayMutation.error && (planMutation.isPending || multidayMutation.isPending || !!onScreenRef.current);
   // When the days on screen leave, and how their nights charge: their own, too.
   const daysWith = multiday && {
     at: departureMoment(madeWith(multiday).at, madeWith(multiday).clock, multiday.days[0]?.start_tz ?? zoneOf(plannedEnds(multiday.days[0]?.plan.Routes?.[0], { origin, destination }).origin)),
@@ -1110,5 +1130,7 @@ export function usePlanner() {
     zoneOf,
     resultKey,
     needsStop: askedForStop,
+    // Until a plan is asked for again.
+    noPlanAfterReload: noPlanAfterReload && planMutation.isIdle && multidayMutation.isIdle && !onScreenRef.current,
   };
 }

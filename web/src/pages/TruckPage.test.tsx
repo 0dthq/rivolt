@@ -52,6 +52,7 @@ describe("TruckPage loading states", () => {
       "/api/vehicles/v1/state": ok({}),
       "/api/vehicles/v1/pack-health": ok({ samples: [], headline: {} }),
       "/api/sleep-activity": never,
+      "/api/vehicles/v1/lease": async () => ({ status: 404, body: "no lease" }), // else the next key answers it with the vehicle list
       "/api/vehicles": ok([{ id: "v1", name: "Tank" }]),
       "/api/state": ok({}),
     });
@@ -73,6 +74,7 @@ describe("TruckPage loading states", () => {
       "/api/vehicles/v1/state": ok({}),
       "/api/vehicles/v1/pack-health": ok({ samples: [], headline: {} }),
       "/api/sleep-activity": ok([]),
+      "/api/vehicles/v1/lease": async () => ({ status: 404, body: "no lease" }), // else the next key answers it with the vehicle list
       "/api/vehicles": ok([{ id: "v1", name: "Tank" }]),
       "/api/state": ok({}),
     });
@@ -98,6 +100,7 @@ describe("TruckPage period", () => {
       "/api/vehicles/v1/state": ok({}),
       "/api/vehicles/v1/pack-health": ok({ samples: [], headline: {} }),
       "/api/sleep-activity": ok([]),
+      "/api/vehicles/v1/lease": async () => ({ status: 404, body: "no lease" }), // else the next key answers it with the vehicle list
       "/api/vehicles": ok([{ id: "v1", name: "Tank" }]),
       "/api/state": ok({}),
     });

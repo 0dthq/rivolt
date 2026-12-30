@@ -49,7 +49,8 @@ struct WidgetWords {
     var charging: String {
         guard s.miles > 0 else { return "charging" }
         let metric = DisplayUnits.distanceMetric
-        return "charging · \(NumberText.fixed(metric ? s.miles * 1.609344 : s.miles, 0)) \(metric ? "km" : "mi")"
+        let distance = (metric ? s.miles * 1.609344 : s.miles).formatted(.number.precision(.fractionLength(0)).rounded(rule: .toNearestOrAwayFromZero))
+        return "charging · \(distance) \(metric ? "km" : "mi")"
     }
     /// The Lock Screen's first line: the month and what its charging came to ("Charging $71" read as charging right now).
     var lockTitle: String { noPrice ? "\(month): no price" : "\(month) \(total)" }
@@ -237,9 +238,16 @@ private struct RectangularView: View {
     var body: some View {
         let words = WidgetWords(s: snapshot)
         VStack(alignment: .leading, spacing: 2) {
-            Text(words.lockTitle).font(Theme.sans(ThemeTokens.typeValue, .semibold)).monospacedDigit().lineLimit(1)
+            HStack(spacing: 3) {
+                Image(systemName: "bolt.fill").font(.caption2)
+                Text(words.lockTitle).font(Theme.sans(ThemeTokens.typeValue, .semibold)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
             if let second = words.gas ?? words.perDistance { Text(second).font(Theme.sans(ThemeTokens.typeSubline)).lineLimit(1) }
-            Text(snapshot.isStale(at: at) ? snapshot.ageText(at: at) : "charging").font(Theme.sans(ThemeTokens.typeCaption)).lineLimit(1)
+            // The third line: how old the figures are when they are, else the cost per distance if the second line isn't it.
+            if let third = snapshot.isStale(at: at) ? snapshot.ageText(at: at) : words.gas.flatMap({ _ in words.perDistance }) {
+                Text(third).font(Theme.sans(ThemeTokens.typeCaption)).lineLimit(1)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)

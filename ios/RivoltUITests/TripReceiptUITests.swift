@@ -92,7 +92,7 @@ final class TripReceiptUITests: XCTestCase {
         plan.tap()
         let delete = app.buttons["Delete Two days to Spokane"].firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 20))
-        for _ in 0..<8 where !delete.isHittable { app.swipeUp(velocity: .slow) }
+        for _ in 0..<8 { if delete.isHittable { break }; app.swipeUp(velocity: .slow) }
         delete.tap()
         let yes = app.buttons["Delete saved trip"].firstMatch
         XCTAssertTrue(yes.waitForExistence(timeout: 5))

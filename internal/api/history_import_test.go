@@ -275,11 +275,20 @@ func TestHistoryImportUndoSecFetchSite(t *testing.T) {
 	}
 }
 
+// noLogTime leaves the time out of a test's log lines: a test that bans a number from the log would otherwise fail
+// when the clock happens to spell it (a line written at second 34.05 holds "34.05").
+func noLogTime(_ []string, a slog.Attr) slog.Attr {
+	if a.Key == slog.TimeKey {
+		return slog.Attr{}
+	}
+	return a
+}
+
 // A refused file is counted by source and reason, and logged with the header names it had: no value from any row.
 func TestHistoryImportRefusalCountsAndLogsHeaderNamesOnly(t *testing.T) {
 	m := metrics.New()
 	var logs bytes.Buffer
-	a := newHistoryImportAPI(Deps{Metrics: m, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+	a := newHistoryImportAPI(Deps{Metrics: m, Logger: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{ReplaceAttr: noLogTime}))})
 	req := &importRequest{
 		source:  "tezlab",
 		formats: importSources["tezlab"],

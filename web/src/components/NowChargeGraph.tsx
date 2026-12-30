@@ -1,3 +1,4 @@
+import { useKeptRoom } from "../lib/useSettled";
 import { createContext, useContext, type ReactNode } from "react";
 import { chargeFinishMs, clock } from "../lib/nowState";
 import { useDesignPreview } from "../lib/config";
@@ -97,17 +98,21 @@ export function ChargePowerRow({ powerKw }: { powerKw: number | null }) {
   );
 }
 
+function packRead(series: { packLine: { x: number; y: number }[] } | null, sinceMs: number | null, nowMs: number) {
+  const read = sinceMs == null ? [] : (series?.packLine ?? []).filter((p) => p.x >= sinceMs);
+  return read.length >= 2 && nowMs - read[read.length - 1].x <= PACK_FRESH_MS ? read : [];
+}
+
 // The battery's temperature: only the measured part, with two readings of which the newest is recent. No flat fake line; without them
 // (and while the graph is still collecting, `sinceMs` null) there is no row.
-function PackRow({ nowMs, sinceMs, tempUnit }: { nowMs: number; sinceMs: number | null; tempUnit: TemperatureUnit }) {
+function PackRow({ nowMs, sinceMs, tempUnit, room = false }: { nowMs: number; sinceMs: number | null; tempUnit: TemperatureUnit; room?: boolean }) {
   const series = useContext(SeriesContext);
   const ink = useSoftInk();
-  const read = sinceMs == null ? [] : (series?.packLine ?? []).filter((p) => p.x >= sinceMs);
-  const pts = read.length >= 2 && nowMs - read[read.length - 1].x <= PACK_FRESH_MS ? read : [];
+  const pts = packRead(series, sinceMs, nowMs);
   const last = pts[pts.length - 1];
   const now = last ? formatTemperature(last.y, tempUnit) : null;
   const delta = last ? Math.round((last.y - pts[0].y) * (tempUnit === "f" ? 1.8 : 1)) : 0;
-  if (!last) return null;
+  if (!last) return room ? <div aria-hidden className="mt-2 h-9" /> : null;
   return (
     <div className="mt-2">
       <Measure
@@ -133,6 +138,8 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
   const id = useSoftId();
   // Design "charge_pulse": the live end of the battery line pulses while power flows.
   const pulseKey = useDesignPreview("charge_pulse");
+  // The battery temperature's row, once seen, is kept in the room of a graph that has gone; one never drawn adds nothing to it.
+  const rowKept = useKeptRoom(!!open && packRead(series, soc[0]?.x ?? null, nowMs).length > 0, series?.kept ? "row" : null);
   // While the charge or its samples are on the way, the drawn graph's rows are kept, so what is under them does not move when they arrive.
   if (series?.pending && (!open || soc.length === 0)) {
     return (
@@ -140,6 +147,19 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
         <GraphHead title="Battery while charging" change={null} right={<span className="block text-sm">&nbsp;</span>} />
         <div className="h-[104px] min-[900px]:h-[200px]" />
         <div className="mt-2 h-9" />
+      </div>
+    );
+  }
+  // Once the page was seen with the room in it, the room stays: a read that failed for good says so, and a later refresh fills it.
+  if ((series?.kept && !open) || (series?.waited && series.failed && soc.length === 0)) {
+    return (
+      <div data-testid="now-charge-graph-failed" className="flex min-w-0 flex-col">
+        <GraphHead title="Battery while charging" change={null} right={<span className="block text-sm">&nbsp;</span>} />
+        <div className="relative">
+          <div className="h-[104px] min-[900px]:h-[200px]" />
+          {(series.waited || rowKept) && <div className="mt-2 h-9" />}
+          <p className="absolute inset-0 flex items-center justify-center text-center text-xs text-neutral-400">{series.failed ? "Couldn't load this graph." : "Nothing to graph yet."}</p>
+        </div>
       </div>
     );
   }
@@ -152,7 +172,7 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
       <div data-testid="now-charge-graph-collecting" className="flex min-w-0 flex-col">
         <GraphHead title="Battery while charging" change={null} since="" />
         <p className="flex h-[104px] items-center text-xs text-neutral-400 min-[900px]:h-[200px]">Collecting this charge's first minutes. The graph appears shortly.</p>
-        <PackRow nowMs={nowMs} sinceMs={null} tempUnit={tempUnit} />
+        <PackRow nowMs={nowMs} sinceMs={null} tempUnit={tempUnit} room={series?.waited} />
       </div>
     );
   }
@@ -257,7 +277,7 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
           </svg>
         )}
       </div>
-      <PackRow nowMs={nowMs} sinceMs={first.x} tempUnit={tempUnit} />
+      <PackRow nowMs={nowMs} sinceMs={first.x} tempUnit={tempUnit} room={series?.waited} />
     </div>
   );
 }
