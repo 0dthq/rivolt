@@ -1,15 +1,29 @@
 import { ApiError, type ImportPreview, type ImportSource } from "./api";
 
-export type SourceInfo = { id: ImportSource; label: string; how: string[]; files: string; help: string };
+// maxFileMB and maxFiles are what the server takes for this source (ElectraFi: 1 GiB a request, any number of files).
+export type SourceInfo = { id: ImportSource; label: string; how: string[]; files: string; help: string; accept: string; maxMB: number; maxTotal?: boolean; maxFiles?: number };
 
 // What each source needs, in plain words. The export steps are the source app's own; the help link is its page.
 export const SOURCES: SourceInfo[] = [
+  {
+    id: "electrafi",
+    label: "ElectraFi",
+    how: ["In ElectraFi, open Settings, Account, Advanced, then Download ElectraFi Data.", "You get CSV files of drives and charges, by month.", "Add all of them here at once. TeslaFi files work too."],
+    files: "CSV files, as many as you have",
+    help: "/moving-from-electrafi",
+    accept: ".csv,text/csv",
+    maxMB: 1024,
+    maxTotal: true,
+  },
   {
     id: "tezlab",
     label: "TezLab",
     how: ["In TezLab, open Settings and choose Export data.", "Download the drives file and the charges file.", "Add both files here."],
     files: "Drives and charges files",
     help: "https://help.tezlabapp.com",
+    accept: ".csv,.xlsx,text/csv",
+    maxMB: 50,
+    maxFiles: 4,
   },
   {
     id: "abrp",
@@ -17,11 +31,13 @@ export const SOURCES: SourceInfo[] = [
     how: ["In ABRP, open your account and choose Export data.", "Download the trips file.", "Add it here."],
     files: "One file",
     help: "https://abetterrouteplanner.com/help",
+    accept: ".csv,.xlsx,text/csv",
+    maxMB: 50,
+    maxFiles: 4,
   },
 ];
 
-// The Imports list gets the batch's own source name from the server ("tezlab_import"), which is not the id the picker uses; ElectraFi has
-// no picker entry (its upload is the older Settings flow) but its batches show here.
+// The Imports list gets the batch's own source name from the server ("tezlab_import"), which is not the id the picker uses.
 const BATCH_SOURCE_LABELS: Record<string, string> = {
   tezlab_import: "TezLab",
   abrp_import: "A Better Routeplanner",
@@ -31,8 +47,14 @@ export function importSourceLabel(source: string): string {
   return BATCH_SOURCE_LABELS[source] ?? SOURCES.find((s) => s.id === source)?.label ?? source;
 }
 
-export const MAX_IMPORT_MB = 50;
-export const MAX_IMPORT_FILES = 4;
+// limitError says why the chosen files are more than the server takes, "" when they are not.
+export function limitError(s: SourceInfo, sizes: number[]): string {
+  const max = s.maxMB * 1024 * 1024;
+  if (s.maxTotal && sizes.reduce((a, b) => a + b, 0) > max) return "These files are over 1 GB together. Add fewer at a time.";
+  if (!s.maxTotal && sizes.some((n) => n > max)) return `A file is over ${s.maxMB} MB.`;
+  if (s.maxFiles && sizes.length > s.maxFiles) return `Add at most ${s.maxFiles} files.`;
+  return "";
+}
 
 export function browserTZ(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -66,6 +88,7 @@ export function undoWarning(drives: number, charges: number): string {
 const SKIP_REASONS: Record<string, string> = {
   overlaps_live: "already recorded by your vehicle",
   overlaps_existing: "already in Rivolt",
+  unreadable_rows: "rows that could not be read",
 };
 export function skipLabel(reason: string): string {
   return SKIP_REASONS[reason] ?? reason.replace(/_/g, " ");
@@ -106,7 +129,10 @@ export function importFailure(err: unknown): ImportFailure {
       // The server's sentence names the columns the file needs, with example headers.
       return { text: b.error || "We don't recognize this file's columns.", header: b.header };
     case "bad_file":
-      return { text: "We don't recognize this file's columns.", header: b.header };
+      // ElectraFi's preview says which file and why.
+      return { text: b.error || "We don't recognize this file's columns.", header: b.header };
+    case "file_failed":
+      return { text: `Nothing was imported. ${b.error ?? ""}`.trim() };
     case "too_many_bad_rows":
       return { text: "Too many rows in this file could not be read, so nothing was imported." };
     case "too_big":

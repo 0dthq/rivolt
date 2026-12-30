@@ -4,6 +4,8 @@
 const SECTION_IDS: Record<string, string> = { delete: "danger" };
 
 export function settingsAnchor(search: string, hash: string): string {
+  // #import was the ElectraFi card before it joined Import history.
+  if (hash === "#import") return "import-history";
   if (hash.length > 1) return hash.slice(1);
   const section = new URLSearchParams(search).get("section") ?? "";
   return Object.prototype.hasOwnProperty.call(SECTION_IDS, section) ? SECTION_IDS[section] : "";
