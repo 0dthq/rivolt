@@ -1,0 +1,1 @@
+- A round trip's receipt maps the whole drive, there and back.
