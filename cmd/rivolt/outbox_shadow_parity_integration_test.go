@@ -59,7 +59,7 @@ func TestOutboxShadowParityOverTheSampleLoop(t *testing.T) {
 	}
 	r := rivian.NewReplayer(rv)
 	// A truck closes one session at a time; the replay closes the whole loop's at once, and on a slow machine the last inserts would
-	// spend their 5 s waiting for a connection. So they go through a few at a time.
+	// spend their 2 s (fence.TxCap) waiting for a connection. So they go through a few at a time.
 	gate := make(chan struct{}, 4)
 	var returned atomic.Int64
 	oneOfAFew := func(hook func()) {
