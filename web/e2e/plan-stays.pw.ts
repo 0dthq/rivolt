@@ -73,7 +73,9 @@ async function open(page: Page, days: 1 | 3, made: "just made" | "opened from Sa
     await expect(page.getByText(/Showing saved snapshot/)).toHaveCount(0);
   }
   await expect(card(page)).toHaveCount(days);
-  await expect(page.locator("[data-map-drawn]:not([data-map-drawn='0'])")).toHaveCount(days);
+  await expect(page.locator("[data-map-drawn]:not([data-map-drawn='0'])")).toHaveCount(days, { timeout: 15000 }); // three maps on a slow machine
+  // Send to truck comes with an answer of its own, into a day's card: what the card says is read after it.
+  await expect(page.locator("[data-send-to-truck]").first().getByRole("button", { name: /^Send/ }).first()).toBeAttached();
   return net;
 }
 const card = (page: Page) => page.locator("[data-plan-timeline]");
@@ -168,4 +170,60 @@ for (const days of [1, 3] as const) test(`Re-plan now on a saved trip, ${days ==
   expect(await says(page)).toEqual(was);
   expect(await sameMaps(page)).toBe(true);
   await expect(page.getByText(/Showing saved snapshot/)).toBeVisible();
+});
+
+// The frame the page asks for to go to the Plan button can come before the form has unfolded (seen in WebKit on a busy machine: the button was still
+// hidden, and the page never went to it). Forced here: that frame runs at once.
+test("Re-plan now: a frame that comes before the form has unfolded still takes the page to the Plan button · @webkit", async ({ page }) => {
+  const net = await open(page, 1, "opened from Saved");
+  net.answer = "wait";
+  await page.evaluate(() => {
+    const own = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => {
+      if (document.body.dataset.forced || !String(cb).includes("data-plan-submit")) return own(cb);
+      document.body.dataset.forced = "true";
+      queueMicrotask(() => cb(performance.now()));
+      return 0;
+    };
+  });
+  await page.getByRole("button", { name: "Re-plan now" }).click();
+  await expect(go(page)).toBeDisabled();
+  await expect(page.locator("body")).toHaveAttribute("data-forced", "true");
+  await inView(page, "[data-plan-submit]");
+});
+
+// The page goes to the Plan button while it plans. A plan that comes as it gets there, or before, still folds the form and ends with the map under the
+// top bar, and the page does not move on. Often the button is in view as soon as the form is open, and the page stands still: the end is the same, so a
+// move that does not come is waited for only a moment.
+for (const days of [1, 3] as const) for (const when of ["at once", "as the page goes to the button", "after it got there"] as const) test(`Re-plan now, ${days === 1 ? "one day" : "by days"}: a plan that arrives ${when} ends folded, with the map under the top bar · @webkit`, async ({ page }) => {
+  const net = await open(page, days, "opened from Saved");
+  await page.setViewportSize({ width: 393, height: 659 }); // Safari with its bars: here the page glides more often
+  await remember(page);
+  net.answer = when === "after it got there" ? "wait" : "plan";
+  if (when === "as the page goes to the button") await page.evaluate(() => {
+    // The page has the answer already and gets it in the same moment the page is sent to the button.
+    const own = window.fetch.bind(window), jump = Element.prototype.scrollIntoView;
+    const begun = new Promise<void>((ok) => { Element.prototype.scrollIntoView = function (o) { jump.call(this, o); ok(); }; setTimeout(ok, 1000); });
+    window.fetch = async (...a) => {
+      const r = await own(...a);
+      if (!/\/api\/trips\/plan(-multiday)?$/.test(r.url)) return r;
+      const text = await r.text();
+      await begun;
+      return new Response(text, { status: r.status, headers: r.headers });
+    };
+  });
+  const from = await page.evaluate(() => window.scrollY);
+  await page.getByRole("button", { name: "Re-plan now" }).evaluate((b) => (b as HTMLElement).click());
+  if (when === "after it got there") {
+    await page.waitForFunction((y) => window.scrollY !== y, from, { polling: "raf", timeout: 1000 }).catch(() => {});
+    net.answer = "plan";
+    net.let();
+  }
+  await expect(page.getByText(/Showing saved snapshot/)).toHaveCount(0);
+  await expect(go(page)).toBeHidden();
+  await expect.poll(() => sameMaps(page)).toBe(false);
+  const gap = () => page.evaluate(() => Math.round(document.querySelector("[data-plan-bar]")!.getBoundingClientRect().top - document.querySelector("header.sticky")!.getBoundingClientRect().bottom));
+  await expect.poll(gap).toBe(8);
+  await page.waitForTimeout(600);
+  expect(await gap()).toBe(8);
 });

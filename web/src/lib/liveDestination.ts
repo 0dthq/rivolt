@@ -28,10 +28,7 @@ function distanceLeft(miles: number, unit: DistanceUnit): string {
   return `${v < 10 ? v.toFixed(1) : String(Math.round(v))} ${unit}`;
 }
 
-// destinationShort is the one line on the Now card's drive graph: "12 mi to Work · arrive 5:40 PM" (no distance when unknown).
-export function destinationShort(d: LiveDestination, unit: DistanceUnit): string {
-  const eta = new Date(d.eta);
-  const arrive = Number.isFinite(eta.getTime()) ? eta.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() }) : "";
-  const left = typeof d.miles_left === "number" && Number.isFinite(d.miles_left) && d.miles_left >= 0 ? distanceLeft(d.miles_left, unit) : "";
-  return [left ? `${left} to ${d.name}` : `To ${d.name}`, arrive ? `arrive ${arrive}` : ""].filter(Boolean).join(" · ");
+// destinationLeft is "12 mi" (the distance still to go, in the reader's unit), or null when the car does not know it.
+export function destinationLeft(d: LiveDestination, unit: DistanceUnit): string | null {
+  return typeof d.miles_left === "number" && Number.isFinite(d.miles_left) && d.miles_left >= 0 ? distanceLeft(d.miles_left, unit) : null;
 }
