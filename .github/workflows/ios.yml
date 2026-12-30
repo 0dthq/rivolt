@@ -191,33 +191,6 @@ jobs:
           python3 -I ios/store/test_rank_check.py -v
           python3 -I ios/store/check_listing.py ios/store/listing.md
 
-  # Main only: a merged PR's own full run (label full-ci) tests the same iPhone files, so running all of it again on main is a second set of
-  # Macs for the same answer. Skipped only while that run is going or once it passed (ios-main-green.sh --twin says when). If it then fails, is
-  # cancelled or never gets a Mac, ios-main-after-pr.yml starts main's run. Anything unclear, this job failing included, runs the Mac jobs.
-  already-tested:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
-      statuses: read   # local/<job> passes on the PR's head
-      checks: read     # who cancelled a job: its annotations
-    outputs:
-      skip: ${{ steps.twin.outputs.skip }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0   # the PR's head and main, to compare their files
-      - name: Does the merged PR's own full run test this commit's app?
-        id: twin
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          if why=$(bash .github/ci/ios-main-green.sh --twin "$GITHUB_SHA"); then echo "skip=true" >> "$GITHUB_OUTPUT"; fi
-          echo "$why" | tee -a "$GITHUB_STEP_SUMMARY"
-
   # Compatibility run: the unit tests on the older toolchain and iOS 26.2 simulator,
   # because every other job here runs on 27.2 and the app's deployment target is 17.4.
   # Not the required check (build-test is); unit tests only, no UI tests, no screenshots.
@@ -522,8 +495,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          # a failed uploads-first skips every Mac job: that is not a green suite
-          RESULT: ${{ (contains(needs.*.result, 'failure') || needs.uploads-first.result != 'success') && 'failure' || 'success' }}
+          # a failed uploads-first or gate skips every Mac job: that is not a green suite
+          RESULT: ${{ (contains(needs.*.result, 'failure') || needs.uploads-first.result != 'success' || needs.gate.result != 'success') && 'failure' || 'success' }}
           TITLE: iOS red on main
           SUITE: iOS
           JOBS_RE: ^(build-test|ui-tests|unit-tests)

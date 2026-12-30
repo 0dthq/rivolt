@@ -1,6 +1,6 @@
 name: ios-main-after-pr
 
-# Main skips its own iPhone suite while the merged PR's full run (label full-ci) tests the same files (ios.yml, already-tested). When that run
+# Main skips its own iPhone suite while the merged PR's full run (label full-ci) tests the same files (ios.yml, gate). When that run
 # ends without a pass (it failed, was cancelled, or never got a Mac), the suite has to run on main after all: this starts it.
 # Runs with main's own files, never the PR's; of the PR it takes only the commit the run was for.
 on:

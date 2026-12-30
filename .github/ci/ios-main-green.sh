@@ -141,26 +141,35 @@ same_suite() {
   others=$(git rev-list --full-history --no-merges "$1..$sha" -- "${suite_paths[@]}") && [ -z "$others" ]
 }
 
-# For --twin only: files no iPhone job builds from, runs or reads. The same list as in rivolt-infra (ops/merge/ios_carry.py, which also says why); the
-# web files the app's tests read are taken out below. A file that is not here only costs a second run.
-HARMLESS='^((internal|cmd)/.+\.go|internal/db/migrations/[^/]+\.sql|web/src/.+\.(ts|tsx|css)|web/e2e/.+\.ts|web/package-lock\.json|(docs|release-notes)/.+\.md|\.github/workflows/(build|release)\.yml)$'
-READ_BY_APP='web/src/(content|map/testdata)'
+# For --twin and --start only: files no iPhone job builds from, runs or reads. The same folders as in rivolt-infra (ops/merge/ios_carry.py, which
+# also says why), less what the app's code names (app_reads below). A file that is not here only costs a second run.
+HARMLESS='^((internal|cmd)/.+\.go|internal/db/migrations/[^/]+\.sql|web/src/.+|web/e2e/.+\.ts|web/package-lock\.json|(docs|release-notes)/.+\.md|\.github/workflows/(build|release)\.yml)$'
 FOLDERS='(web|internal|cmd|docs|release-notes)'   # the folders of the list, as ios/ would name them
-# The PR's run was of its head merged with an earlier main. Everything main changed since the head left it, also what it changed back, is on the list.
+# The paths of those folders that the app's Swift code names at SHA, one a line; a name put together at run time is cut where it starts to vary.
+app_reads() {
+  local out rc=0
+  out=$(git grep -hoE "[\"/)]$FOLDERS/[^\"]*" "$sha" -- 'ios/*.swift') || rc=$?
+  [ "$rc" -le 1 ] || return 1
+  sed -E 's/^.//; s/\\\(.*//' <<<"$out"
+}
+# The PR's run was of its head merged with an earlier main. Everything main changed since the head left it, also what it changed back, is on the
+# list and under none of the paths the app names.
 same_for_iphone() {
-  local files f
+  local files reads f r
   files=$(git -c core.quotePath=true diff --name-only --no-renames "$1" "$sha" && git -c core.quotePath=true log --no-merges --no-renames --name-only --format= "$1..$sha") || return 1
+  reads=$(app_reads) || return 1
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    [[ $f =~ $HARMLESS ]] && ! [[ $f =~ ^$READ_BY_APP/ ]] || return 1
+    [[ $f =~ $HARMLESS ]] || return 1
+    while IFS= read -r r; do
+      [ -z "$r" ] || [[ $f != "$r"* ]] || return 1
+    done <<<"$reads"
   done <<<"$files"
 }
-# The list only holds while the app names no other file of those folders: 0 when neither its code, its project nor its jobs do.
+# That only holds while the app names those folders' files as paths: 0 when neither its code, its project nor its jobs put one together.
 app_reads_only_known() {
-  local out rc=0
-  out=$(git grep -hoE "[\"/)]$FOLDERS/[^\"]*|append[A-Za-z]*\([^)\"]*\"[./]*$FOLDERS\"" "$sha" -- 'ios/*.swift') || rc=$?
-  [ "$rc" -le 1 ] || return 1
-  rc=0; grep -vE "^[\"/)]$READ_BY_APP(/|\$)" <<<"$out" | grep . >/dev/null || rc=$?
+  local rc=0
+  git grep -qE "append[A-Za-z]*\([^)\"]*\"[./]*$FOLDERS\"" "$sha" -- 'ios/*.swift' || rc=$?
   [ "$rc" = 1 ] || return 1
   rc=0; git grep -qE '\.\./' "$sha" -- ios/project.yml 'ios/*.xcconfig' 'ios/*Package.swift' || rc=$?
   [ "$rc" = 1 ] || return 1
@@ -189,14 +198,14 @@ if [ -n "${PR_RUNS_JSON:-}" ]; then pr_runs=$(cat "$PR_RUNS_JSON"); else pr_runs
 # tested more than it holds (the merge with main). No grep -q: under pipefail its early exit can read as a miss.
 on_main=0; git rev-list --first-parent "$main_ref" | grep -xF "$(git rev-parse "$sha^{commit}")" >/dev/null && on_main=1
 going=""
-[ "$mode" != twin ] || app_reads_only_known || { echo "The app may read files outside ios/ that are not known here: main runs the suite."; exit 1; }
+[ "$mode" = release ] || app_reads_only_known || { echo "The app may read files outside ios/ that are not known here: main runs the suite."; exit 1; }
 while IFS=$'\t' read -r id head status repo url; do
   [ -n "$id" ] && [ "$on_main" = 1 ] || continue
   git merge-base --is-ancestor "$head" "$sha" 2>/dev/null || continue   # merged, and in this app's history
   same_suite "$head" || continue
   if [ "$mode" != release ]; then   # the newest run that says anything decides: a failure is not excused by an earlier pass
     [ "$repo" = "$GH_REPO" ] || continue   # a fork's run: ios-main-after-pr.yml does not follow those
-    [ "$mode" != twin ] || same_for_iphone "$head" || continue
+    same_for_iphone "$head" || continue
     state=$(mac_state "$id") || { [ "$mode" != start ] || { echo "GitHub did not say how $url went."; exit 2; }; break; }
     [ "$state" != failed ] || break
   fi

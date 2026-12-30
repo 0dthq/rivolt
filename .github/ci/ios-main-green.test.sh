@@ -249,6 +249,8 @@ twin "runs when the newest head failed, whatever an earlier one says" "$hm" hh 1
 twin "skips when only an earlier head failed" "$hm" hh 0 "$skip" "$(pr 8 "$h")" "$(pr 30 "$q" failure)"
 twin "skips for an earlier head's run when the newest had none" "$hm" hh 0 "$skip" "$(pr 42 "$h")" "$(pr 8 "$q")"
 on=hh E=$h T=$hm start "the newest head failed after the merge, an earlier one passed: start" 0 "main runs it now" "$(run 42 "$hm" push completed success)" "$(pr 30 "$h" failure)" "$(pr 8 "$q")"
+git checkout -q -B h3 "$q"; mkdir -p web/src/content; echo n >web/src/content/n.ts; h3=$(save "PR q, a head with other words"); git checkout -q -B h3m "$m"; git merge -q --no-ff -m merge "$h3"; h3m=$(git rev-parse HEAD)
+on=h3m E=$h3 T=$h3m start "an earlier head passed with other files the app reads: start" 0 "main runs it now" "$(run 42 "$h3m" push completed success)" "$(pr 22 "$h3" cancelled)" "$(pr 8 "$q")"
 twin "runs for a fork's run, which nobody follows up" "$g" g 1 "$main" "$(repo=someone/r going 40 "$q")"
 git checkout -q -B rv "$m"; mkdir -p web/src/content; echo a >web/src/content/t.ts; save c >/dev/null; git rm -q web/src/content/t.ts; save r >/dev/null; git merge -q --no-ff -m merge "$q"; r2=$(git rev-parse HEAD)
 twin "runs when main changed a file the app reads and changed it back" "$r2" rv 1 "$main" "$(pr 8 "$q")"
@@ -256,10 +258,10 @@ reads() { # Swift line: PR z adds it, main has changed a web file; the merge
   git checkout -q -B z "$m"; mkdir -p ios/T; echo "$1" >ios/T/New.swift; z=$(save "PR z"); git checkout -q -B zz "$m"; mkdir -p web/src; echo c >web/src/new.ts; save "main: web" >/dev/null
   git merge -q --no-ff -m merge "$z"; zm=$(git rev-parse HEAD)
 }
-for l in 'root.appendingPathComponent("web/src/new.ts")' '"../../web/src/new.ts"' '"\(root)/internal/a.go"' 'root.appending(path: "web").appending(path: "src")'; do
+for l in 'root.appendingPathComponent("web/src/new.ts")' '"../../web/src/new.ts"' '"\(root)/internal/a.go"' 'root.appending(path: "web").appending(path: "src")' '"\(root)/web/src/\(name).ts"'; do
   reads "$l"; twin "runs when the app names $l" "$zm" zz 1 "$main" "$(pr 8 "$z")"
 done
-for l in 'root.appendingPathComponent("web/src/map/testdata/a.json")' '"../../web/src/content"' 'kind: "web"' '"https://example.org/docs"'; do
+for l in 'root.appendingPathComponent("web/src/map/testdata/a.json")' '"../../web/src/content"' 'kind: "web"' '"https://example.org/docs"' '"../web/src/map/wayLook.json"' 'root.appendingPathComponent("web/src/icons/set")'; do
   reads "$l"; twin "skips when the app names $l" "$zm" zz 0 "$skip" "$(pr 8 "$z")"
 done
 

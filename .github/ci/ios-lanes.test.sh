@@ -66,6 +66,9 @@ bad += [f"{key}: a push to main or a manual run does not run it" for key, (expr,
 # A push to main that the merged PR already tests (gate) asks for no Mac.
 bad += [f"{key}: runs on main although gate said the PR run covers it" for key, (expr, label) in asks.items()
         if key != "gate" and "wait" not in key and label == "full-ci" and on(expr, "push", "", [], "", skip="true")]
+report = next(s for s in jobs["ios-report"]["steps"] if "RESULT" in s.get("env", {}))
+if "needs.gate.result != \x27success\x27" not in report["env"]["RESULT"]:
+    bad.append("ios-report: a gate that failed or was cancelled reads as a green suite")
 sys.exit("\n".join(bad) if bad else 0)
 '
 echo "ok"
