@@ -24,8 +24,8 @@ import (
 // best-effort fallback when we have no per-user data for that
 // network yet.
 type Network struct {
-	Slug          string
-	DisplayName   string
+	Slug        string
+	DisplayName string
 	// MatchPatterns are substrings checked (case-insensitive) against
 	// the charger name returned by Rivian's planTrip waypoint.
 	// Order matters: more specific patterns must come first. The
@@ -404,12 +404,12 @@ type NetworkOverride struct {
 // max-if-you-joined-everything; DisplayName + Slug feed the
 // breakdown attribution line.
 type ResolvedRate struct {
-	Slug         string
-	DisplayName  string
-	GuestRate    float64
-	UserRate     float64 // honours the user's MemberActive toggle
+	Slug          string
+	DisplayName   string
+	GuestRate     float64
+	UserRate      float64 // honours the user's MemberActive toggle
 	AllMemberRate float64 // hypothetical "you have every plan"
-	MemberPlan   string
+	MemberPlan    string
 }
 
 // ResolveRate picks the right rate for a planned stop. First the
@@ -518,12 +518,12 @@ func networkBySlug(slug string) (Network, bool) {
 
 func resolvedFromOverride(ov NetworkOverride, displayName string) ResolvedRate {
 	rr := ResolvedRate{
-		Slug:        ov.Slug,
-		DisplayName: displayName,
-		GuestRate:   ov.GuestRate,
-		UserRate:    ov.GuestRate,
+		Slug:          ov.Slug,
+		DisplayName:   displayName,
+		GuestRate:     ov.GuestRate,
+		UserRate:      ov.GuestRate,
 		AllMemberRate: ov.GuestRate,
-		MemberPlan:  ov.MemberPlan,
+		MemberPlan:    ov.MemberPlan,
 	}
 	if ov.MemberRate > 0 && ov.MemberRate < ov.GuestRate {
 		rr.AllMemberRate = ov.MemberRate
