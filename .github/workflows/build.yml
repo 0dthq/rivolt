@@ -782,6 +782,8 @@ jobs:
 
       - name: Upload the CTRF report
         if: always()
+        continue-on-error: true
+        timeout-minutes: 2
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ctrf-${{ matrix.project }}-${{ matrix.shard }}
@@ -1016,6 +1018,8 @@ jobs:
 
       - name: Upload the CTRF report
         if: always()
+        continue-on-error: true
+        timeout-minutes: 2
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ctrf-webkit-${{ matrix.shard }}
@@ -1226,27 +1230,32 @@ jobs:
     needs: [changes, e2e, e2e-webkit-pr]
     if: "!cancelled() && needs.changes.outputs.web == 'true' && (needs.e2e.result != 'skipped' || needs.e2e-webkit-pr.result != 'skipped')"
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Above the sum of the step limits below, so a hanging call ends its step (which may fail quietly), never the job (which would show red).
+    timeout-minutes: 10
     continue-on-error: true
     permissions:
       contents: read
       actions: read
     steps:
-      - name: API calls left before
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh api rate_limit --jq '.resources.core.remaining' | tee "$RUNNER_TEMP/calls"
       - name: The Chromium shard reports
         if: always()
         continue-on-error: true
+        timeout-minutes: 1
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ctrf-chromium-*
           path: ctrf/chromium
+      - name: Chromium reports that are missing
+        if: "always() && needs.e2e.result != 'skipped' && github.event_name == 'pull_request'"
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          n=$(find ctrf/chromium -name ctrf.json 2>/dev/null | wc -l)
+          [ "$n" -ge 6 ] || echo "**Chromium: $n of 6 shard reports arrived. What the other shards ran is not in the summary.**" >> "$GITHUB_STEP_SUMMARY"
       - name: Chromium summary
         if: "always() && hashFiles('ctrf/chromium/**/ctrf.json') != ''"
         continue-on-error: true
+        timeout-minutes: 3
         uses: ctrf-io/github-test-reporter@fdea40942e2afa76f3e6c21a5c411f934c2a0404 # v1.6.0
         with:
           report-path: ctrf/chromium/**/ctrf.json
@@ -1255,12 +1264,12 @@ jobs:
           failed-report: true
           flaky-report: true
           slowest-report: true
-          # Rates come from earlier runs of main; a pull request would only see itself, so it asks for none.
+          # Rates come from earlier runs of main. A pull request fetches none (the slowest list alone would make the action fetch them).
           fail-rate-report: ${{ github.ref == 'refs/heads/main' }}
           flaky-rate-report: ${{ github.ref == 'refs/heads/main' }}
           upload-artifact: ${{ github.ref == 'refs/heads/main' }}
           artifact-name: ctrf-report-chromium
-          max-previous-runs-to-fetch: 20
+          max-previous-runs-to-fetch: ${{ github.ref == 'refs/heads/main' && 20 || 0 }}
           max-workflow-runs-to-check: 200
           annotate: false
         env:
@@ -1268,13 +1277,22 @@ jobs:
       - name: The WebKit shard reports
         if: always()
         continue-on-error: true
+        timeout-minutes: 1
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ctrf-webkit-*
           path: ctrf/webkit
+      - name: WebKit reports that are missing
+        if: "always() && (needs.e2e-webkit-pr.result != 'skipped' || (needs.e2e.result != 'skipped' && github.event_name != 'pull_request'))"
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          n=$(find ctrf/webkit -name ctrf.json 2>/dev/null | wc -l)
+          [ "$n" -ge 4 ] || echo "**WebKit: $n of 4 shard reports arrived. What the other shards ran is not in the summary.**" >> "$GITHUB_STEP_SUMMARY"
       - name: WebKit summary
         if: "always() && hashFiles('ctrf/webkit/**/ctrf.json') != ''"
         continue-on-error: true
+        timeout-minutes: 3
         uses: ctrf-io/github-test-reporter@fdea40942e2afa76f3e6c21a5c411f934c2a0404 # v1.6.0
         with:
           report-path: ctrf/webkit/**/ctrf.json
@@ -1283,24 +1301,16 @@ jobs:
           failed-report: true
           flaky-report: true
           slowest-report: true
-          # Rates come from earlier runs of main; a pull request would only see itself, so it asks for none.
+          # Rates come from earlier runs of main. A pull request fetches none (the slowest list alone would make the action fetch them).
           fail-rate-report: ${{ github.ref == 'refs/heads/main' }}
           flaky-rate-report: ${{ github.ref == 'refs/heads/main' }}
           upload-artifact: ${{ github.ref == 'refs/heads/main' }}
           artifact-name: ctrf-report-webkit
-          max-previous-runs-to-fetch: 20
+          max-previous-runs-to-fetch: ${{ github.ref == 'refs/heads/main' && 20 || 0 }}
           max-workflow-runs-to-check: 200
           annotate: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: API calls used
-        if: always()
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          left=$(gh api rate_limit --jq '.resources.core.remaining')
-          echo "API calls of the repository's hourly quota used while this job ran (other jobs share it): $(($(cat "$RUNNER_TEMP/calls") - left))" | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The unit tests, in two shards plus a vet shard that run side by side (the one job took 284 s). Shard "a" runs the packages listed in
   # the step below, shard "b" runs every other package, so a new package is covered without touching this file; only the
