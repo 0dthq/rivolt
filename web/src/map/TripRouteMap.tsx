@@ -286,11 +286,12 @@ export function TripRouteMap({
   const weatherKey = JSON.stringify(legWeather ?? null);
   // Where the pins are on the map right now (the leg badges keep clear of them), and the pills' placement, which the badges call again once they move.
   const pillTakenRef = useRef<Box[]>([]);
-  // What floats over the map's top and bottom (the charger chips, the radar strip, the route summary card), in the map's own px. One that is not drawn
-  // (the trip card under 200 px) is no obstacle. getClientRects, not offsetParent: the strip on a phone is position: fixed and has no offsetParent.
-  const overlayBoxes = (container: HTMLElement): Box[] => {
+  // What floats over the map (the charger chips, the radar strip, the route summary card, the buttons at its left), in the map's own px. One that is
+  // not drawn (the trip card under 200 px) is no obstacle. getClientRects, not offsetParent: the strip on a phone is position: fixed and has no offsetParent.
+  const LEFT_BUTTONS = ".maplibregl-ctrl-top-left .maplibregl-ctrl-group, [data-weather-chip], [data-radar-chip]";
+  const overlayBoxes = (container: HTMLElement, selector = `[data-map-chips], [data-radar-label], .rivolt-trip-card, ${LEFT_BUTTONS}`): Box[] => {
     const here = container.getBoundingClientRect();
-    return Array.from(container.parentElement?.querySelectorAll<HTMLElement>("[data-map-chips], [data-radar-label], .rivolt-trip-card") ?? []).filter((o) => o.getClientRects().length > 0).map((o) => {
+    return Array.from(container.parentElement?.querySelectorAll<HTMLElement>(selector) ?? []).filter((o) => o.getClientRects().length > 0).map((o) => {
       const r = o.getBoundingClientRect();
       return { x0: r.left - here.left, y0: r.top - here.top, x1: r.right - here.left, y1: r.bottom - here.top };
     });
@@ -836,10 +837,29 @@ export function TripRouteMap({
       };
       let fitPath: LatLng[] = own.length >= 2 ? own : wpLatLngs;
       let fitted = false;
+      // A pin that the framing put under the buttons at the map's left: frame again, past them to the right or below them, whichever keeps more zoom.
+      const clearButtons = (pad: ReturnType<typeof padding>, maxZoom: number) => {
+        const buttons = overlayBoxes(el, LEFT_BUTTONS);
+        const r = 12; // a pin's radius and a little air
+        const under = wpLatLngs.some(([lat, lon]) => {
+          const p = map.project([lon, lat]);
+          return buttons.some((b) => p.x + r > b.x0 && p.x - r < b.x1 && p.y + r > b.y0 && p.y - r < b.y1);
+        });
+        if (!under) return;
+        const past = Math.max(...buttons.map((b) => b.x1)) + r;
+        const below = Math.max(...buttons.map((b) => b.y1)) + r;
+        const cameras = [{ ...pad, left: Math.max(pad.left, past) }, { ...pad, top: Math.max(pad.top, below) }]
+          .map((padding) => map.cameraForBounds(boundsOfPath(fitPath), { padding, maxZoom }))
+          .flatMap((c) => (c ? [c] : []))
+          .sort((a, b) => (b.zoom ?? 0) - (a.zoom ?? 0));
+        if (cameras[0]) map.jumpTo(cameras[0]);
+      };
       const fit = (maxZoom: number) => {
         liftCredits();
         if (!(el.clientWidth > 0 && el.clientHeight > 0)) { fitted = false; return; }
-        map.fitBounds(boundsOfPath(fitPath), { padding: padding(), maxZoom, animate: false });
+        const pad = padding();
+        map.fitBounds(boundsOfPath(fitPath), { padding: pad, maxZoom, animate: false });
+        clearButtons(pad, maxZoom);
         fitted = true;
         updatePills();
       };

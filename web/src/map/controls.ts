@@ -283,10 +283,12 @@ export function readoutElement(text: string): HTMLElement {
 }
 
 // chipLegend is a bottom-left card of coloured dots and labels (the charges map's power classes), in the basemap's card colours.
-export function chipLegend(items: { color: string; label: string }[], active: MapFlavor = "dark"): IControl & { refresh: (f: MapFlavor) => void } {
+export function chipLegend(items: { color: string; light?: string; label: string }[], active: MapFlavor = "dark"): IControl & { refresh: (f: MapFlavor) => void } {
   let root: HTMLElement | undefined;
+  const dots: { el: HTMLElement; color: string; light?: string }[] = [];
   const refresh = (f: MapFlavor) => {
     if (!root) return;
+    for (const d of dots) d.el.style.background = f === "light" && d.light ? d.light : d.color;
     const c = CHIP[f];
     root.style.background = c.bg;
     root.style.borderColor = c.border;
@@ -304,6 +306,7 @@ export function chipLegend(items: { color: string; label: string }[], active: Ma
       span.style.cssText = "display:inline-flex;align-items:center;gap:3px";
       const dot = document.createElement("span");
       dot.style.cssText = `display:inline-block;width:8px;height:8px;border-radius:9999px;background:${it.color}`;
+      dots.push({ el: dot, color: it.color, light: it.light });
       span.append(dot, document.createTextNode(it.label));
       div.appendChild(span);
     }

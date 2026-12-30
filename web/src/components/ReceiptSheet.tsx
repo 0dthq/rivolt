@@ -27,7 +27,7 @@ export function ReceiptSheet({ model, says, file, error = null, refused = false,
     if (!route) return;
     const stop = new AbortController();
     void ensureConfig()
-      .then(() => renderShareBasemap(route, MAP_BOX.w, MAP_BOX.h, { paper: true, names }, stop.signal))
+      .then(() => renderShareBasemap(route, MAP_BOX.w, MAP_BOX.h, { paper: true, names, ways: model?.ways?.each }, stop.signal))
       .catch(() => null)
       .then((map) => {
         if (!stop.signal.aborted) setDrawn({ route, names, map });

@@ -41,7 +41,7 @@ final class EfficiencySnapshotTests: XCTestCase {
             renderer.scale = name.contains("accessibility") ? 1.5 : 3
             let image = try XCTUnwrap(renderer.uiImage, "\(name) did not render")
             XCTAssertGreaterThan(image.size.height, 100, name)
-            let png = try XCTUnwrap(image.pngData())
+            let png = try XCTUnwrap(image.testPNG())
             let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
             attachment.name = "\(name).png"
             attachment.lifetime = .keepAlways

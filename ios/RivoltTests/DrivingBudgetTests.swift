@@ -56,7 +56,7 @@ final class DrivingBudgetTests: XCTestCase {
                     .environment(\.colorScheme, scheme).environment(\.dynamicTypeSize, type)
                 let renderer = ImageRenderer(content: page)
                 renderer.scale = 2
-                let png = try XCTUnwrap(try XCTUnwrap(renderer.uiImage, "row did not render").pngData())
+                let png = try XCTUnwrap(try XCTUnwrap(renderer.uiImage, "row did not render").testPNG())
                 let file = "driving-per-day-\(scheme == .dark ? "dark" : "light")-\(label).png"
                 let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
                 attachment.name = file

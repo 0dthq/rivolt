@@ -4,6 +4,7 @@ package integration_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
 	"time"
@@ -36,6 +37,9 @@ func TestSampleRetentionDropsOldPartitions(t *testing.T) {
 	month := func(back int) time.Time {
 		return time.Date(now.Year(), now.Month(), 15, 12, 0, 0, 0, time.UTC).AddDate(0, -back, 0)
 	}
+	// The migrations' empty months before the seeded ones would be swept too,
+	// once the calendar leaves them behind.
+	dropMonthsBefore(ctx, t, pool, month(14))
 	// A row in every month from 14 months back to now.
 	for back := 14; back >= 0; back-- {
 		at := month(back)
@@ -98,5 +102,22 @@ func TestSampleRetentionDropsOldPartitions(t *testing.T) {
 	}
 	if off := samples.NewRetention(pool, 0); off != nil {
 		t.Error("0 months must be no sweep")
+	}
+}
+
+// dropMonthsBefore drops the vehicle_state partitions of months before at's: the
+// empty ones the migrations create. As the calendar moves on they end up older
+// than what a test seeds, and the thinner and the sweep take the oldest first.
+func dropMonthsBefore(ctx context.Context, t *testing.T, pool *sql.DB, at time.Time) {
+	t.Helper()
+	if _, err := pool.ExecContext(ctx, `DO $$
+		DECLARE p record;
+		BEGIN
+			FOR p IN SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+			          WHERE i.inhparent = 'vehicle_state'::regclass AND c.relname ~ '^vehicle_state_y[0-9]{4}_[0-9]{2}$'
+			            AND c.relname < '`+"vehicle_state_y"+at.UTC().Format("2006_01")+`'
+			LOOP EXECUTE format('DROP TABLE %I', p.relname); END LOOP;
+		END $$`); err != nil {
+		t.Fatal(err)
 	}
 }

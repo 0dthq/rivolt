@@ -79,12 +79,14 @@ import (
 	"github.com/apohor/rivolt/internal/maps"
 	"github.com/apohor/rivolt/internal/metrics"
 	"github.com/apohor/rivolt/internal/milestones"
+	"github.com/apohor/rivolt/internal/nextstop"
 	"github.com/apohor/rivolt/internal/oidc"
 	"github.com/apohor/rivolt/internal/onboardmail"
 	"github.com/apohor/rivolt/internal/otadetails"
 	"github.com/apohor/rivolt/internal/outbox"
 	"github.com/apohor/rivolt/internal/packhealth"
 	"github.com/apohor/rivolt/internal/passkeys"
+	"github.com/apohor/rivolt/internal/peakrate"
 	"github.com/apohor/rivolt/internal/planleg"
 	"github.com/apohor/rivolt/internal/plugreminder"
 	"github.com/apohor/rivolt/internal/push"
@@ -3588,6 +3590,49 @@ func runServer() {
 			appMetrics.TireLowWouldSendTotal.WithLabelValues(w).Add(0) // from boot at 0, so the first would-be push is an increase
 		}
 		role.start("tire_low", func() { tireLow.Run(ctx) })
+	}
+
+	// The peak-rate alert (internal/peakrate): the truck is charging at home at a dearer rate than the off-peak schedule's cheapest, once per
+	// plug-in. A timer reads the monitor's latest state; nothing here calls Rivian. Never in admin-only or demo-only mode, or for the demo.
+	if pgPool != nil && pushSvc != nil && monitorRegistry != nil && !adminOnlyMode && !demo.OnlyEnabled() {
+		peak := &peakrate.Job{
+			Source: peakrate.NewSource(pgPool, func(uid uuid.UUID, rivianID string) (*rivian.State, time.Time) {
+				m := monitorRegistry.For(uid)
+				if m == nil {
+					return nil, time.Time{}
+				}
+				return m.Latest(rivianID)
+			}, peakPlan(settingsFactory), demo.UserID()),
+			Deliver: func(ctx context.Context, uid uuid.UUID, q peakrate.Quote) error {
+				p := push.PeakRatePayload(q.Rate, q.Cheap, q.Currency, q.CheapFrom, time.Now(), q.Saving, q.TargetPct)
+				_, err := pushSvc.DeliverPeakRate(ctx, pushFactory.For(uid), p)
+				return err
+			},
+			Fence:  liveFence.Fence,
+			Logger: logger,
+		}
+		role.start("peak_rate", func() { peak.Run(ctx) })
+	}
+
+	// "Enough to drive on" (internal/nextstop): charging at a planned stop of a saved trip that has the switch on, once the battery reaches
+	// the charge the plan leaves it with. A timer reads the monitor's latest state; nothing here calls Rivian.
+	if pgPool != nil && pushSvc != nil && monitorRegistry != nil && !adminOnlyMode && !demo.OnlyEnabled() {
+		nextStop := &nextstop.Job{
+			Source: nextstop.NewSource(pgPool, func(uid uuid.UUID, rivianID string) (*rivian.State, time.Time) {
+				m := monitorRegistry.For(uid)
+				if m == nil {
+					return nil, time.Time{}
+				}
+				return m.Latest(rivianID)
+			}, demo.UserID()),
+			Deliver: func(ctx context.Context, uid uuid.UUID, a nextstop.Alert) error {
+				_, err := pushSvc.DeliverNextStop(ctx, pushFactory.For(uid), push.NextStopPayload(a.NeedPct, a.Next))
+				return err
+			},
+			Fence:  liveFence.Fence,
+			Logger: logger,
+		}
+		role.start("next_stop", func() { nextStop.Run(ctx) })
 	}
 
 	// Signs the monthly statement email's one-click unsubscribe links.

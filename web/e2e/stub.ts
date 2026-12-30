@@ -3,7 +3,7 @@
 // in an empty field and every name is generic.
 
 import { slowPage } from "./slow";
-import type { Page, Route } from "@playwright/test";
+import { test, type Page, type Route } from "@playwright/test";
 import { ledgerMonthFixture, ledgerSummaryFixture, currentMonth } from "../src/lib/ledger";
 import { e2eNow, pinClock } from "./clock";
 import { watchRequests } from "./settle";
@@ -260,13 +260,17 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
   // STUB_NOW pins the page's clock to the fixtures' now (no-op otherwise).
   await pinClock(page);
 
-  // A failed script or style makes the app reload itself (public/asset-guard.js), which reads in a failed test as a lost press. Name it.
-  page.on("requestfailed", (r) => { if (r.url().includes("/assets/")) console.log(`asset failed: ${new URL(r.url()).pathname} ${r.failure()?.errorText}`); });
-  page.on("response", (r) => { if (r.url().includes("/assets/") && r.status() >= 400) console.log(`asset failed: ${new URL(r.url()).pathname} ${r.status()}`); });
+  // A failed script or style makes the app reload itself (public/asset-guard.js), which reads in a failed test as a lost press. Name it, with
+  // the test: parallel tests share the log.
+  const whose = () => { try { return `[${test.info().title}] `; } catch { return ""; } };
+  page.on("requestfailed", (r) => { if (r.url().includes("/assets/")) console.log(`${whose()}asset failed: ${new URL(r.url()).pathname} ${r.failure()?.errorText}`); });
+  page.on("response", (r) => { if (r.url().includes("/assets/") && r.status() >= 400) console.log(`${whose()}asset failed: ${new URL(r.url()).pathname} ${r.status()}`); });
   // And say when it does, and what set it off: a failed request is not the only way (a lazy part that fails while it runs).
-  page.on("console", (m) => { if (m.text().startsWith("asset-guard: ")) console.log(m.text()); });
+  page.on("console", (m) => { if (m.text().startsWith("asset-guard: ")) console.log(whose() + m.text()); });
   await page.addInitScript(() => {
-    const say = (what: string) => console.log(`asset-guard: ${what} on ${location.pathname}`);
+    const doc = Math.random().toString(36).slice(2, 6); // tells the page left behind from the one that replaced it
+    const say = (what: string) => console.log(`asset-guard: ${what} on ${location.pathname} (page ${doc})`);
+    window.addEventListener("beforeunload", () => say("leaving"));
     window.addEventListener("vite:preloadError", (e) => say(`preload error ${String((e as Event & { payload?: unknown }).payload)}`));
     window.addEventListener("error", (e) => {
       const t = e.target as (HTMLScriptElement & HTMLLinkElement) | null;

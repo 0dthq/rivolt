@@ -159,3 +159,20 @@ describe("renderShareBasemap", () => {
     expect(await renderShareBasemap([enc([[1, 1], [2, 2]])], 100, 100)).toBeNull();
   });
 });
+
+describe("paperBasemapStyle with a way there and back", () => {
+  const paths: [number, number][][] = [[[34, -118], [35, -117]], [[35, -117], [34, -118]]];
+  const make = async (ways: ("out" | "back" | "")[]) => (await import("./shareBasemap")).paperBasemapStyle(ORIGIN, "/api/maps/tiles/us.pmtiles", "", paths, ways);
+
+  it("draws one line per way with arrows over it", async () => {
+    const s = await make(["out", "back"]);
+    const data = (s.sources.route as { data: { features: { properties: { way: string } }[] } }).data;
+    expect(data.features.map((f) => f.properties.way)).toEqual(["out", "back"]);
+    expect(s.layers.map((l) => l.id).slice(-2)).toEqual(["route", "route-arrows"]);
+  });
+
+  it("is the plain line when the trip has only one way", async () => {
+    const plain = await (await import("./shareBasemap")).paperBasemapStyle(ORIGIN, "/api/maps/tiles/us.pmtiles", "", paths);
+    expect(await make(["out", "out"])).toEqual(plain);
+  });
+});

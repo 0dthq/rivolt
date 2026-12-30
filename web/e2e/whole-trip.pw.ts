@@ -364,3 +364,31 @@ for (const [name, width] of [["phone", 393], ["desktop", 1440]] as const)
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
       if (SHOTS) { await quiet(page); await page.screenshot({ path: path.join(SHOTS, `${name}-${theme}.png`), fullPage: true }); }
     });
+
+// A browser test because the lanes are laid out from the real map's projection: without them the way back, drawn over the same road, hides
+// the way there.
+test("there and back over one road show as two lines", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await setup(page);
+  const reversed = (a: (typeof DRIVES)[number], id: string, started: string) => ({ ...a, ID: id, StartedAt: started, StartLat: a.EndLat, StartLon: a.EndLon, EndLat: a.StartLat, EndLon: a.StartLon,
+    RoutePolyline: enc(wavy([a.StartLat, a.StartLon], [a.EndLat, a.EndLon], a.ID === "d1" ? -0.3 : -0.2).reverse()) });
+  await page.route(/\/api\/drives\?/, (r) => r.fulfill(j([...DRIVES.slice(0, 3), reversed(DRIVES[1], "d4", DRIVES[3].StartedAt), reversed(DRIVES[0], "d5", DRIVES[4].StartedAt)])));
+  await page.goto("/activity/trips/trip_d1");
+  const map = page.locator("[data-map-drawn]").first();
+  await map.scrollIntoViewIfNeeded();
+  await expect(map).not.toHaveAttribute("data-map-drawn", "0");
+  // Pixels of each way's colour, as drawn on the light map.
+  const drawn = async () => page.evaluate(async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const c = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height }).getContext("2d")!;
+    c.drawImage(img, 0, 0);
+    const d = c.getImageData(0, 0, img.width, img.height).data;
+    const near = (i: number, rgb: number[]) => Math.hypot(d[i] - rgb[0], d[i + 1] - rgb[1], d[i + 2] - rgb[2]) < 30;
+    let out = 0, back = 0;
+    for (let i = 0; i < d.length; i += 4) { if (near(i, [40, 139, 111])) out++; if (near(i, [68, 121, 235])) back++; }
+    return Math.min(out, back);
+  }, `data:image/png;base64,${(await map.screenshot()).toString("base64")}`);
+  await expect.poll(drawn).toBeGreaterThan(60); // a 3 px lane this long has well over 60 px of its own colour; hidden, it has none
+});

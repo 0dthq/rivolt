@@ -101,6 +101,13 @@ describe("the parts the user can add", () => {
     expect(way(false)).toBe("Pine Hollow area to Lake Foo area");
     expect(way(true, false)).toBeUndefined();
   });
+  it("names the two ways' days under the map, only when the picture has both", () => {
+    const days = ["2026-10-03", "2026-10-04", "2026-10-31", "2026-11-01"].map((date, i) => day({ date, miles: 90, drive_ids: [`d${i}`] }));
+    const t = { ...T, days, directions: { d0: "out", d1: "out", d2: "back", d3: "back" } } as unknown as WholeTrip;
+    const ways = (each: ("out" | "back" | "")[]) => buildTripCard(t, { ...o, extras: { ...extras, segments: ["a", "b"], ways: each }, parts: { ...PRIVATE_CARD, map: true } }).ways;
+    expect(ways(["out", "back"])).toEqual({ each: ["out", "back"], there: "There · Oct 3-4", back: "Back · Oct 31-Nov 1" });
+    expect(ways(["out", ""])).toBeUndefined();
+  });
   it("one quiet line for the days between, which doesn't say nobody drove", () => {
     const days = [day({ date: "2026-10-30", miles: 90 }), day({ date: "2026-11-06", miles: 80 })]; // over the change of the clocks
     expect(buildTripCard({ ...T, days } as WholeTrip, o).lines[1]).toEqual({ title: "", right: "", sub: "6 days in between", subRight: "" });

@@ -59,7 +59,7 @@ final class ThemeSnapshotTests: XCTestCase {
             renderer.scale = 2
             let image = try XCTUnwrap(renderer.uiImage, "theme sheet did not render")
             XCTAssertGreaterThan(image.size.height, 400)
-            let png = try XCTUnwrap(image.pngData())
+            let png = try XCTUnwrap(image.testPNG())
             let file = "theme-\(scheme == .dark ? "dark" : "light").png"
             let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
             attachment.name = file

@@ -14,6 +14,8 @@ export type ReceiptModel = {
   sub: string;
   /** The route on a map, as the server cut it (polyline6). */
   map: string[] | null;
+  /** Per segment of `map`, and the legend's words, when the trip has a way there and a way back. */
+  ways?: { each: ("out" | "back" | "")[]; there: string; back: string };
   /** Whether that map names states and larger cities: only on a picture that names places. */
   mapNames?: boolean;
   lines: ReceiptLine[];

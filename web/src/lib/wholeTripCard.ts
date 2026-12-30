@@ -5,7 +5,7 @@
 import type { DistanceUnit } from "./preferences";
 import { saysNot, type TripCardParts } from "./shareParts";
 import { hmin, type ReceiptLine, type ReceiptModel } from "./tripReceipt";
-import { tripDates, type CostView, type TripCardExtras, type WholeTrip, type WholeTripDay, type WholeTripPlan } from "./wholeTrip";
+import { tripDates, wayLabel, type CostView, type TripCardExtras, type WholeTrip, type WholeTripDay, type WholeTripPlan } from "./wholeTrip";
 
 export const TRIP_CARD_FILE = "rivolt-trip.png";
 
@@ -71,6 +71,7 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
     sub: name ? `${dates} · ${kind}` : kind,
     map: o.parts.map && o.extras?.segments.length ? o.extras.segments : null,
     mapNames: o.parts.places,
+    ways: o.extras?.ways?.includes("out") && o.extras.ways.includes("back") ? { each: o.extras.ways, there: wayLabel(t, "out"), back: wayLabel(t, "back") } : undefined,
     lines: way ? [{ title: "Route", right: "", sub: way, subRight: "" }, ...lines] : lines,
     totals,
     cost: o.parts.cost && o.cost.text ? { label: `${o.cost.complete ? "Charging cost" : "Priced charges"}${estimate}`, value: o.cost.text } : null,

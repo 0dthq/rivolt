@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apohor/rivolt/internal/chargers"
+	"github.com/apohor/rivolt/internal/dcfcrates"
 	"github.com/apohor/rivolt/internal/drives"
 	"github.com/apohor/rivolt/internal/ledger"
 	"github.com/apohor/rivolt/internal/rivian"
@@ -39,6 +40,8 @@ type tripCard struct {
 	Back     bool           `json:"back"` // it ended in the area it began in, having been elsewhere
 	Stops    []tripCardStop `json:"stops"`
 	Segments []string       `json:"segments"` // polyline6
+	// The way each segment runs, "out", "back" or "" for neither; sent only when the picture has both ways.
+	Ways []string `json:"ways,omitempty"`
 }
 
 type tripCardStop struct {
@@ -68,12 +71,18 @@ func (a *wholeTripAPI) card(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 		charge[c.ID] = c
 	}
 	var lines [][][2]float64
+	var ways []string       // of each line
 	var ends [][][2]float64 // where each drive began and where it ended: two entries a drive, by its record and by its line
 	for _, id := range t.Trip.DriveIDs {
 		d := byID[id]
 		var from, to [][2]float64
 		if line := drives.DecodeRoute(routes[id]); len(line) >= 2 {
 			lines = append(lines, line)
+			way := t.Directions[id]
+			if way != ledger.DirectionOut && way != ledger.DirectionBack {
+				way = ""
+			}
+			ways = append(ways, way)
 			from, to = append(from, line[0]), append(to, line[len(line)-1])
 		}
 		if d.StartLat != nil && d.StartLon != nil {
@@ -110,7 +119,15 @@ func (a *wholeTripAPI) card(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 		cutKey = "trip_" + t.Trip.DriveIDs[0]
 	}
 	cut := postcardCut(uid.String(), cutKey)
-	out := tripCard{Version: 1, Stops: []tripCardStop{}, Segments: tripshare.TrimTrip(lines, private, home, cut)}
+	segments, of := tripshare.TrimTrip(lines, private, home, cut)
+	out := tripCard{Version: 1, Stops: []tripCardStop{}, Segments: segments}
+	each := make([]string, len(of))
+	for i, line := range of {
+		each[i] = ways[line]
+	}
+	if slices.Contains(each, ledger.DirectionOut) && slices.Contains(each, ledger.DirectionBack) {
+		out.Ways = each
+	}
 	if out.Segments == nil {
 		out.Segments = []string{}
 	}
@@ -278,7 +295,7 @@ func stationName(p *chargers.NearPOI) string {
 var nameWithTown = regexp.MustCompile(`^([^,]+, [A-Z]{2})(?:\s+[-–—]\s.*)?$`)
 
 // cardStopName writes a listed charger in one form, its town and then its network ("Pine Hollow, CO · Tesla Supercharger"), both from the listing.
-// With either one missing nothing is made up: the listed name stays.
+// Without a town it is the listed name and then the network, unless the name says it. A network that is not known adds nothing.
 func cardStopName(p *chargers.NearPOI) string {
 	if p == nil {
 		return ""
@@ -290,8 +307,16 @@ func cardStopName(p *chargers.NearPOI) string {
 		town = m[1]
 	}
 	net, known := stationNetwork(p.POI)
-	if town == "" || !known {
-		return stationName(p)
+	name := stationName(p)
+	switch {
+	case !known:
+		return name
+	case town != "":
+		return town + " · " + net.DisplayName
+	case name == "":
+		return net.DisplayName
+	case dcfcrates.MatchNetwork(name).Slug == net.Slug:
+		return name
 	}
-	return town + " · " + net.DisplayName
+	return name + " · " + net.DisplayName
 }
