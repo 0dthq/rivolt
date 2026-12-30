@@ -112,10 +112,10 @@ test(`@webkit on a slow connection the month does not wait for the last read, an
   expect(tops.length, `the month was seen at y ${tops}`).toBeLessThanOrEqual(2);
 });
 
-// The card and the sleep note under it can both come after the page has stopped waiting, apart. A note close behind the card is drawn
-// with it; the card never waits long for one, and a note that misses it is left out until the page comes back to the front.
-for (const behind of [true, false])
-  test(`@webkit a late card and a sleep note ${behind ? "close behind it move the month once" : "far behind it: the card does not wait, nothing moves"}`, async ({ page }) => {
+// The card and the sleep record can both answer after the page has stopped waiting. A note that was not in by then would push the month
+// down under the card, so it goes below the month, and back under the card when the page next comes to the front.
+for (const after of [300, 3_000])
+  test(`@webkit a late card and a sleep note ${after} ms behind it: the month does not move, and the note is below it`, async ({ page }) => {
     await page.setViewportSize({ width: 393, height: 659 });
     await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
     let release = () => {};
@@ -127,7 +127,7 @@ for (const behind of [true, false])
     await page.route(/\/api\/state\//, async (route) => {
       await new Promise((r) => setTimeout(r, 4_800));
       await route.fallback();
-      if (behind) setTimeout(release, 300);
+      setTimeout(release, after);
     });
     await page.addInitScript(() => {
       const w = window as unknown as { __tops: number[] };
@@ -141,18 +141,18 @@ for (const behind of [true, false])
     });
     await page.goto("/");
     await expect(page.getByTestId("now-parked-place")).toBeVisible({ timeout: 20_000 });
-    release();
     await quiet(page);
     const tops = await page.evaluate(() => (window as unknown as { __tops: number[] }).__tops);
     expect(tops.length, `the month was seen at y ${tops}`).toBeLessThanOrEqual(2);
     const text = page.getByText("Not staying asleep:");
-    await expect(text).toHaveCount(behind ? 1 : 0);
-    if (behind) return;
-    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await expect(text).toBeVisible();
+    const month = page.getByTestId("now-month");
+    expect((await text.boundingBox())!.y, "the note is below the month").toBeGreaterThan((await month.boundingBox())!.y);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect.poll(async () => (await text.boundingBox())!.y < (await month.boundingBox())!.y, "the note is back above the month").toBe(true);
   });
 
-// Leaving a note out is for the page's first load only: a later read, for another month, shows it whenever it answers.
+// Putting a note below the month is for the page's first load only: a later read, for another month, shows it under the card.
 test("@webkit the sleep note comes back after stepping the month and back", async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 659 });
   await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"] });
@@ -194,9 +194,9 @@ test("@webkit the sleep note comes on switching to the other truck", async ({ pa
   await expect(text).toBeVisible({ timeout: 10_000 });
 });
 
-// The truck list answers after the page has stopped waiting, as the connection drops: the truck's state is never read. The card says
-// it can't reach the truck, and holds no placeholder for the note.
-test("@webkit a card with no connection is not held for the sleep note", async ({ page }) => {
+// The truck list answers after the page has stopped waiting, as the connection drops: the truck's state is never read, and the card says
+// it can't reach the truck.
+test("@webkit a card with no connection says so", async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 659 });
   await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"] });
   await page.route(/\/api\/vehicles$/, async (route) => {
@@ -260,6 +260,8 @@ for (const [name, read, how] of TROUBLE)
     if (how !== "fails") await expect(page.getByTestId("now-month-pending")).toBeVisible();
     await expect(page.getByTestId("now-month")).toBeVisible({ timeout: process.env.E2E_SLOW ? 14_000 : 9_000 });
     await expect(page.getByTestId("now-month-pending")).toHaveCount(0);
+    // The sampler may not have run since the month came: wait for it to stamp the end.
+    await page.waitForFunction(() => (window as unknown as { __pending: { to?: number } }).__pending.to !== undefined);
     const { from, to, answered = 0 } = await page.evaluate(() => (window as unknown as { __pending: { from?: number; to?: number; answered?: number } }).__pending);
     const held = from !== undefined && to !== undefined ? to - from : 0;
     // Measured from the last answer before the month came: how long the reads themselves took is the machine's business.
