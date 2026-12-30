@@ -18,6 +18,9 @@ final class ChargerPinTests: XCTestCase {
         XCTAssertEqual(ChargerPin.networkKey("RAN"), .rivian)
         XCTAssertEqual(ChargerPin.networkKey("Electrify America"), .electrifyAmerica)
         XCTAssertEqual(ChargerPin.networkKey("EA"), .electrifyAmerica)
+        XCTAssertEqual(ChargerPin.networkKey("RIVIAN_ADVENTURE"), .rivian)
+        XCTAssertEqual(ChargerPin.networkKey("RIVIAN_WAYPOINTS"), .rivianWaypoints)
+        XCTAssertEqual(ChargerPin.networkKey("SHELL_RECHARGE"), .shellRecharge)
         XCTAssertNil(ChargerPin.networkKey(nil, ""))
         XCTAssertNil(ChargerPin.networkKey("Some Local Charger"))
     }

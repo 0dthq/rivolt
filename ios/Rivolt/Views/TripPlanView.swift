@@ -33,6 +33,19 @@ struct TripPlanView: View {
         return false
     }
 
+    /// Why a tapped trip recap opened nothing.
+    @State private var notifiedProblem: String?
+
+    /// A tapped trip-recap notification: open that trip, so its Plan vs actual is on screen. Here, not on the saved list, which isn't on
+    /// screen with the map or when it has no trips. The route is cleared once answered; a later tap that took over keeps it.
+    private func openNotifiedTrip() async {
+        guard case .trip(let id)? = state.notifications.pendingRoute else { return }
+        let outcome = await saved.openNotified(id, on: model, source: state.client)
+        guard outcome != .superseded else { return }
+        state.notifications.pendingRoute = nil
+        if case .problem(let words) = outcome { notifiedProblem = words }
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -43,6 +56,10 @@ struct TripPlanView: View {
                 }
             }
             .background(ThemePageBackground().ignoresSafeArea())
+            .task(id: state.notifications.pendingRoute) { await openNotifiedTrip() }
+            .alert(notifiedProblem ?? "", isPresented: Binding(get: { notifiedProblem != nil }, set: { if !$0 { notifiedProblem = nil } })) {
+                Button("OK", role: .cancel) {}
+            }
             // Rating moment: a plan that finished building and is shown on the map, with this tab in front (`ReviewPrompt`: once per
             // version, never mid-drive). Attached here, not to the form, which is gone once the map shows.
             .task(id: "\(showsMapScreen)|\(tabActive)|\(scenePhase == .active)") {
@@ -581,8 +598,6 @@ struct SavedTripsList: View {
                 Text("You can't undo this. Any public link to the trip stops working.")
             }
             .sheet(item: $sharing) { TripReceiptSheet(trip: $0, vehicleModel: model.vehicleModel ?? "", userID: state.lastMe?.userId) }
-            // A tapped trip-recap notification arrives as a pending route; the list may not have loaded yet.
-            .task(id: state.notifications.pendingRoute) { await openNotifiedTrip() }
     }
 
     @ViewBuilder
@@ -631,14 +646,6 @@ struct SavedTripsList: View {
                 if let message { Text(message).themeText(.subline, color: Theme.estimate).fixedSize(horizontal: false, vertical: true) }
             }
         }
-    }
-
-    /// A tapped trip-recap notification: open that trip, so its Plan vs actual is on screen. The route is cleared either way.
-    private func openNotifiedTrip() async {
-        guard case .trip(let id)? = state.notifications.pendingRoute else { return }
-        defer { state.notifications.pendingRoute = nil }
-        if saved.trips.isEmpty { await saved.load(source: state.client) }
-        if let trip = saved.trips.first(where: { $0.id == id }) { open(trip) }
     }
 
     private func open(_ trip: SavedTrip) {

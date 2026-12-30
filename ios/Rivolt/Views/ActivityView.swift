@@ -20,6 +20,8 @@ struct ActivityView: View {
     /// List every launch (not kept): the accessible view first, and no map read on a slow connection unless asked.
     @State private var mode = ActivityMode.list
     @State private var picked: ActivityItem?
+    /// Why a tapped charge notification opened nothing.
+    @State private var notifiedProblem: String?
     @State private var makingTrip = false
     /// The road trip whose page is open.
     @State private var openTrip: String?
@@ -70,6 +72,9 @@ struct ActivityView: View {
                     titleRow
                 }
             }
+            .alert(notifiedProblem ?? "", isPresented: Binding(get: { notifiedProblem != nil }, set: { if !$0 { notifiedProblem = nil } })) {
+                Button("OK", role: .cancel) {}
+            }
             // A tap on the map opens the drive or charge, as a row does.
             .navigationDestination(item: $picked) { ActivityDetailView(item: $0, calendar: calendar) }
             .navigationDestination(item: $openTrip) { WholeTripView(id: $0, vehicles: vehicles, calendar: calendar, onChanged: roadTripsChanged) }
@@ -107,7 +112,7 @@ struct ActivityView: View {
                 await loadRoadTrips(force: true)
                 await loadMap(force: true)
             }
-            // A tapped charging-done notification: open that charge's page once the month is loaded. Not in the month on screen: just the list.
+            // A tapped charging-done notification: open that charge's page once the month is loaded.
             .task(id: "\(state.notifications.pendingRoute.map { "\($0)" } ?? "")|\(model.response?.charges.count ?? -1)") { openNotifiedCharge() }
             // App Store screenshots only: open the first drive or charge of the month once the list is there.
             .task(id: days.count) {
@@ -135,11 +140,14 @@ struct ActivityView: View {
     }
 
     private func openNotifiedCharge() {
-        guard case .charge(let id)? = state.notifications.pendingRoute, let r = model.response else { return }
+        guard case .charge(let id)? = state.notifications.pendingRoute, model.response != nil else { return }
         state.notifications.pendingRoute = nil
         mode = .list
         if filter == .trips { filter = .all }
-        if let c = r.charges.first(where: { $0.id == id }) { picked = .charge(c) }
+        Task {
+            if let c = await model.charge(id, reread: { await load(force: true) }) { picked = .charge(c) }
+            else { notifiedProblem = model.failed ? "Couldn't load that charge. Pull down to try again." : "That charge isn't in the list on screen. Check the truck and dates above." }
+        }
     }
 
     private var controls: some View { ActivityControls(mode: $mode, filter: $filter, roadTrips: showsRoadTrips) }
