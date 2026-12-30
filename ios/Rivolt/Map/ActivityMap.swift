@@ -180,6 +180,8 @@ struct ActivityMapView: View {
     @Environment(AppState.self) private var state
     @Environment(\.colorScheme) private var scheme
     @State private var health = MapHealth.ok
+    /// The legend and credit's height: the map fits the route above them.
+    @State private var covered: CGFloat = 0
 
     private var showsDrives: Bool { filter != .charges && !drives.isEmpty }
     private var showsCharges: Bool { filter != .drives && !charges.isEmpty }
@@ -187,7 +189,7 @@ struct ActivityMapView: View {
     var body: some View {
         ZStack {
             if health != .failed, let style = MapStyle.json(dark: scheme == .dark, server: state.mapServer) {
-                ActivityMapRepresentable(styleJSON: style, drives: drives, charges: charges, filter: filter, interactive: interactive, recenter: recenter,
+                ActivityMapRepresentable(styleJSON: style, drives: drives, charges: charges, filter: filter, interactive: interactive, recenter: recenter, covered: covered,
                                          onHealth: { health = $0 }, onPick: onPick)
                     .accessibilityElement()
                     .accessibilityLabel(label)
@@ -201,6 +203,7 @@ struct ActivityMapView: View {
                             }
                         }
                         .padding(Theme.unit)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { covered = $0 }
                     }
                     .overlay { if health == .noTiles { MapUnavailableOverlay() } }
             } else {
@@ -283,6 +286,7 @@ struct ActivityMapRepresentable: UIViewRepresentable {
     let filter: ActivityFilter
     var interactive = true
     var recenter = 0
+    var covered: CGFloat = 0
     var onHealth: (MapHealth) -> Void = { _ in }
     var onPick: (ActivityMapPick) -> Void = { _ in }
 
@@ -323,6 +327,7 @@ struct ActivityMapRepresentable: UIViewRepresentable {
         context.coordinator.onPick = onPick
         context.coordinator.setStyle(styleJSON, on: map)
         context.coordinator.update(drives: drives, charges: charges, filter: filter, on: map)
+        context.coordinator.cover(covered, on: map)
         context.coordinator.recenter(recenter, on: map)
     }
 
@@ -374,10 +379,27 @@ struct ActivityMapRepresentable: UIViewRepresentable {
                 return f
             }
             return [
+                "arrows": MLNShapeCollectionFeature(shapes: arrows()),
                 "drives": MLNShapeCollectionFeature(shapes: lines),
                 "ends": MLNShapeCollectionFeature(shapes: ends),
                 "charges": MLNShapeCollectionFeature(shapes: dots),
             ]
+        }
+
+        /// The arrows of a there and back, with the heading of the way at each (degrees clockwise from east).
+        private func arrows() -> [MLNPointFeature] {
+            guard Self.twoWays(drives) else { return [] }
+            let lats = drives.flatMap { $0.points.map(\.lat) }
+            let squash = cos((lats.reduce(0, +) / Double(max(lats.count, 1))) * .pi / 180)
+            return [(TripWay.out, WayLanes.mapOut), (.back, WayLanes.mapBack)].flatMap { way, fractions -> [MLNPointFeature] in
+                let paths = drives.filter { $0.way == way }.map { $0.points.map { CGPoint(x: $0.lon * squash, y: -$0.lat) } }
+                return WayLanes.arrowPlaces(paths, at: fractions).map { place in
+                    let f = MLNPointFeature()
+                    f.coordinate = CLLocationCoordinate2D(latitude: -place.at.y, longitude: place.at.x / squash)
+                    f.attributes = ["way": way.rawValue, "turn": Double(place.angle) * 180 / .pi]
+                    return f
+                }
+            }
         }
 
         static var driveLayers: [String] { [layerID("drives"), layerID("arrows-out"), layerID("arrows-back"), layerID("end-start"), layerID("end-end")] }
@@ -413,13 +435,14 @@ struct ActivityMapRepresentable: UIViewRepresentable {
             for way in [TripWay.out, .back] {
                 let name = "\(Self.layerID("arrow"))-\(way.rawValue)"
                 style.setImage(Self.arrow(ink(way)), forName: name)
-                let a = MLNSymbolStyleLayer(identifier: Self.layerID("arrows-\(way.rawValue)"), source: sources["drives"]!)
-                a.predicate = NSPredicate(format: "way == %@", twoWays ? way.rawValue : "none")
-                a.symbolPlacement = NSExpression(forConstantValue: "line")
-                a.symbolSpacing = NSExpression(forConstantValue: 90)
+                let a = MLNSymbolStyleLayer(identifier: Self.layerID("arrows-\(way.rawValue)"), source: sources["arrows"]!)
+                a.predicate = NSPredicate(format: "way == %@", way.rawValue)
                 a.iconImageName = NSExpression(forConstantValue: name)
+                a.iconRotation = NSExpression(forKeyPath: "turn")
+                a.iconRotationAlignment = NSExpression(forConstantValue: "map")
                 a.iconOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: Self.laneOffset)))
                 a.iconAllowsOverlap = NSExpression(forConstantValue: true)
+                a.iconIgnoresPlacement = NSExpression(forConstantValue: true)
                 style.addLayer(a)
             }
             func circle(_ id: String, _ source: String, _ predicate: NSPredicate) -> MLNCircleStyleLayer {
@@ -480,6 +503,15 @@ struct ActivityMapRepresentable: UIViewRepresentable {
             for id in Self.chargeLayers { style.layer(withIdentifier: id)?.isVisible = filter != .drives }
         }
 
+        /// The height the legend and the credit cover at the foot of the map.
+        var covered: CGFloat = 0
+
+        func cover(_ height: CGFloat, on map: MLNMapView) {
+            guard abs(height - covered) > 0.5 else { return }
+            covered = height
+            fit(map)
+        }
+
         override func resized(_ map: MLNMapView) {
             if !fitted { fit(map) }
         }
@@ -498,8 +530,8 @@ struct ActivityMapRepresentable: UIViewRepresentable {
                 return
             }
             let pad = 6 * Theme.unit
-            // A road trip's start sits at the map's edge: the legend and the credit must not lie over it.
-            let bottom = drives.contains { $0.way != nil } ? 18 * Theme.unit : pad
+            // The legend and the credit lie over the map's foot: everything stays above them.
+            let bottom = covered > 0 ? min(covered + 2 * Theme.unit, map.bounds.height / 2) : pad
             map.setVisibleCoordinates(&coords, count: UInt(coords.count), edgePadding: UIEdgeInsets(top: pad, left: pad, bottom: bottom, right: pad), animated: false)
             if map.zoomLevel > ActivityMapRepresentable.maxFitZoom {
                 map.setZoomLevel(ActivityMapRepresentable.maxFitZoom, animated: false)

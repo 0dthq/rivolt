@@ -97,11 +97,11 @@ struct TripReceiptCanvas: View {
     /// The web's grey for a drive on a there and back that is neither way.
     static let betweenInk = Color(red: 0x6B / 255.0, green: 0x72 / 255.0, blue: 0x80 / 255.0)
 
-    /// A way's colour: the map's on the dark basemap, the darker pair on the paper.
-    static func wayColor(_ tag: String, onDark: Bool) -> Color? {
+    /// A way's colour on the light receipt, the same on the map, the plain lines and the legend (the web's WAY_LIGHT).
+    static func wayColor(_ tag: String) -> Color? {
         switch tag {
-        case "out": return onDark ? Theme.tripOut : Color(red: 0x04 / 255.0, green: 0x78 / 255.0, blue: 0x57 / 255.0)
-        case "back": return onDark ? Theme.tripBack : Color(red: 0x25 / 255.0, green: 0x63 / 255.0, blue: 0xEB / 255.0)
+        case "out": return Color(red: 0x04 / 255.0, green: 0x78 / 255.0, blue: 0x57 / 255.0)
+        case "back": return Color(red: 0x25 / 255.0, green: 0x63 / 255.0, blue: 0xEB / 255.0)
         default: return nil
         }
     }
@@ -121,10 +121,12 @@ struct TripReceiptCanvas: View {
         for n in paths.indices.sorted(by: { a, b in (a < ways.count && !ways[a].isEmpty ? 1 : 0, a) < (b < ways.count && !ways[b].isEmpty ? 1 : 0, b) }) {
             let p = paths[n]
             var points = p.map { CGPoint(x: ox + ($0.lon - minLon) * kx * k, y: oy + (maxLat - $0.lat) * k) }
-            let way = n < ways.count ? wayColor(ways[n], onDark: false) : nil
-            if way != nil { points = WayLanes.lane(points, offset: 6) }
-            ctx.stroke(WayLanes.path(points), with: .color(way ?? (ways.isEmpty ? ink : betweenInk)), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
-            if let way { ctx.fill(WayLanes.arrows(points), with: .color(way)) }
+            let way = n < ways.count ? wayColor(ways[n]) : nil
+            if way != nil { points = WayLanes.lane(points, offset: WayLanes.offset) }
+            ctx.stroke(WayLanes.path(points), with: .color(way ?? (ways.isEmpty ? ink : betweenInk)), style: StrokeStyle(lineWidth: ways.isEmpty ? 7 : 6, lineCap: .round, lineJoin: .round))
+        }
+        if !ways.isEmpty {
+            WayLanes.drawArrows(ctx, paths.map { $0.map { CGPoint(x: ox + ($0.lon - minLon) * kx * k, y: oy + (maxLat - $0.lat) * k) } }, tags: ways, edge: paper)
         }
     }
 
@@ -161,7 +163,7 @@ struct TripReceiptCanvas: View {
             if let ways = m.ways {
                 var x = l
                 for (tag, name) in [("out", ways.out), ("back", ways.back)] {
-                    ctx.fill(Path(CGRect(x: x, y: y - 14, width: 44, height: 9)), with: .color(wayColor(tag, onDark: false) ?? ink))
+                    ctx.fill(Path(CGRect(x: x, y: y - 14, width: 44, height: 9)), with: .color(wayColor(tag) ?? ink))
                     text(ctx, name, 28, .regular, .mono, ink, x: x + 58, y: y)
                     x += 58 + measure(ctx, name, 28, .regular, .mono) + 46
                 }

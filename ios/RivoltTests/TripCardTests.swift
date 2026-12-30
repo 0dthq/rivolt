@@ -134,13 +134,11 @@ final class TripCardTests: XCTestCase {
         let json = String(decoding: try Fixture.data("whole_trip"), as: UTF8.self)
             .replacingOccurrences(of: #""drv_there": "local""#, with: #""drv_there": "out""#)
         XCTAssertEqual(WholeTripLogic.wayDays(try JSON.decoder().decode(WholeTrip.self, from: Data(json.utf8)), "out"), "Jun 12-13")
-        // Each lane sits to the right of its travel, so the two ways over one road part; arrows only on a line long enough.
+        // Each lane sits to the right of its travel, so the two ways over one road part.
         let road = [CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 0), CGPoint(x: 200, y: 0)]
         let there = WayLanes.lane(road, offset: 6), back = WayLanes.lane(road.reversed(), offset: 6)
         XCTAssertEqual(there.map(\.y), [6, 6, 6])
         XCTAssertEqual(back.map(\.y), [-6, -6, -6])
-        XCTAssertFalse(WayLanes.arrows(there).isEmpty)
-        XCTAssertTrue(WayLanes.arrows([.zero, CGPoint(x: 40, y: 0)]).isEmpty)
         // Out and straight back: every point stays finite and a lane's width from the road.
         for q in WayLanes.lane([.zero, CGPoint(x: 100, y: 0), .zero], offset: 6) { XCTAssertEqual(abs(q.y), 6, accuracy: 0.001) }
     }

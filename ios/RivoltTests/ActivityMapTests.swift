@@ -140,6 +140,38 @@ final class ActivityMapTests: XCTestCase {
         XCTAssertEqual(UIColor(TripWay.out.color(twoWays: true)).resolvedColor(with: light), UIColor(red: 0x04 / 255.0, green: 0x78 / 255.0, blue: 0x57 / 255.0, alpha: 1))
     }
 
+    func testTheRouteEndsAboveTheLegend() throws {
+        let road = [DriveRoute.Point(lat: 30, lon: -97), .init(lat: 33, lon: -97)]
+        let drives = [ActivityMapModel.Drive(id: "o", startedAt: .now, points: road, way: .out)]
+        let coordinator = ActivityMapRepresentable.Coordinator(drives: drives, charges: [], filter: .all, onHealth: { _ in })
+        let server = URL(string: "https://rivolt.example")!
+        let map = MLNMapView.displayOnly(styleJSON: try XCTUnwrap(MapStyle.json(dark: false, server: server)), watch: coordinator, interactive: true)
+        map.frame = CGRect(x: 0, y: 0, width: 360, height: 300)
+        map.layoutIfNeeded()
+        let deadline = Date().addingTimeInterval(5)
+        while map.style?.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("drives")) == nil, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        coordinator.cover(90, on: map)
+        let south = map.convert(CLLocationCoordinate2D(latitude: 30, longitude: -97), toPointTo: map)
+        XCTAssertLessThanOrEqual(south.y, 300 - 90, "the start of the way is above what covers the map's foot")
+    }
+
+    func testAnArrowPointsAlongTheWayNotAlongAZigzag() throws {
+        // North up the screen, with a sideways kink where the arrow lands.
+        let road = [CGPoint(x: 0, y: 1000), CGPoint(x: 0, y: 505), CGPoint(x: 30, y: 500), CGPoint(x: 0, y: 495), CGPoint(x: 0, y: 0)]
+        let arrow = try XCTUnwrap(WayLanes.arrowPlaces([road], at: [0.5]).first)
+        XCTAssertEqual(arrow.angle, -.pi / 2, accuracy: 0.35)
+    }
+
+    func testTheTwoWaysArrowsAreNeverSideBySide() {
+        let road = [CGPoint(x: 0, y: 0), CGPoint(x: 1000, y: 0)]
+        let out = WayLanes.arrowPlaces([road], at: WayLanes.mapOut), back = WayLanes.arrowPlaces([road.reversed()], at: WayLanes.mapBack)
+        let outCard = WayLanes.arrowPlaces([road], at: WayLanes.card), backCard = WayLanes.arrowPlaces([road.reversed()], at: WayLanes.card)
+        for (a, b) in [(out, back), (outCard, backCard)] {
+            XCTAssertFalse(a.isEmpty || b.isEmpty)
+            for p in a { for q in b { XCTAssertGreaterThan(abs(p.at.x - q.at.x), 100) } }
+        }
+    }
+
     func testTheMapDrawsTheMonthAndFitsWhatTheFilterShows() throws {
         let d1 = try decode(MapDrive.self, drive("d1", "2026-10-03T10:00:00Z"))
         let drives = [ActivityMapModel.Drive(id: d1.id, startedAt: d1.startedAt, points: d1.points)]
