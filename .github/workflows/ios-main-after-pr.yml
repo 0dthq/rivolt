@@ -1,0 +1,39 @@
+name: ios-main-after-pr
+
+# Main skips its own iPhone suite while the merged PR's full run (label full-ci) tests the same files (ios.yml, already-tested). When that run
+# ends without a pass (it failed, was cancelled, or never got a Mac), the suite has to run on main after all: this starts it.
+# Runs with main's own files, never the PR's; of the PR it takes only the commit the run was for.
+on:
+  workflow_run:
+    workflows: [ios]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.head_repository.full_name == github.repository
+    # One at a time: a second one sees the run the first one started. On the job, not the workflow: a run whose job is skipped must not push out
+    # one that is waiting.
+    concurrency:
+      group: ios-main-after-pr-${{ github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write   # start ios.yml
+      statuses: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Start main's suite if it was skipped for this run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: bash .github/ci/ios-main-start.sh "$HEAD_SHA"

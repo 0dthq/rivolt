@@ -41,10 +41,11 @@ sys.exit("\n".join(bad) if bad else 0)
 yq -o=json '.' .github/workflows/ios.yml | python3 -I -c '
 import json, re, sys
 jobs = json.load(sys.stdin)["jobs"]
-def on(expr, name, action, labels, label):
+def on(expr, name, action, labels, label, skip=""):
     expr = re.sub(r"contains\(github\.event\.pull_request\.labels\.\*\.name, \x27([^\x27]+)\x27\)", lambda m: str(m[1] in labels), expr)
     for var, val in (("github.event.label.name", label), ("github.event.action", action), ("github.event_name", name)):
         expr = expr.replace(var, repr(val))
+    expr = expr.replace("needs.gate.outputs.skip", repr(skip)).replace("!inputs.suite_only", "True")
     return eval(expr.replace("&&", " and ").replace("||", " or "), {"__builtins__": {}})
 pr = lambda action, labels, label="": ("pull_request", action, labels, label)
 def cases(want):
@@ -62,6 +63,9 @@ bad = [f"{key}, {case}: {got} runs, want {n}" for key, (expr, label) in asks.ite
        if (got := sum(on(expr, *e) for e in events)) != n]
 bad += [f"{key}: a push to main or a manual run does not run it" for key, (expr, label) in asks.items() if label == "full-ci" and "wait" not in key
         and not all(on(expr, name, "", [], "") for name in ("push", "workflow_dispatch"))]
+# A push to main that the merged PR already tests (gate) asks for no Mac.
+bad += [f"{key}: runs on main although gate said the PR run covers it" for key, (expr, label) in asks.items()
+        if key != "gate" and "wait" not in key and label == "full-ci" and on(expr, "push", "", [], "", skip="true")]
 sys.exit("\n".join(bad) if bad else 0)
 '
 echo "ok"

@@ -69,6 +69,7 @@ class T(unittest.TestCase):
         for n in ("build-test", "unit-tests-ios-26-compat", "ui-tests (data)", "ui-tests (trips)", "ui-tests (rest)"):
             self.assertIn(n, names)
         self.assertNotIn("tools", names)
+        self.assertNotIn("gate", names)
         self.assertNotIn("screenshots", names)
         self.assertNotIn("appstore", names)
         self.assertFalse([n for n in names if "${{" in n])
