@@ -85,8 +85,6 @@ function advance(t: Tracker, s: VehicleState, nowMs: number): Tracker {
   return next;
 }
 
-const HOLD_MAX_MS = 8000;
-
 // The card while its data is on the way, as tall as the card was last time (a charging or driving card with its graph is taller than a parked one),
 // else as tall as a parked card, so what is under it does not jump down when it arrives. Before
 // the vehicle list has answered it is the truck the user last picked.
@@ -237,14 +235,6 @@ export default function NowCard({
   const { series: driveSeries, pending: drivePending } = useDriveSeriesState(vehicleID, driveGraphOn, driveStartedMs);
   // The frame is there from the first moment the drive is known, with "Drive just started" until the line has enough to draw, so the card does not change height a minute in.
   const driveFrame = driveGraphOn && Number.isFinite(driveStartedMs);
-  // The card keeps its last height while a graph's series is on its way, for no longer than this after the state arrived (a read that hangs does not hold it).
-  const stateIn = !!stateQ.data;
-  const [holdOver, setHoldOver] = useState(false);
-  useEffect(() => {
-    if (!stateIn) return;
-    const t = window.setTimeout(() => setHoldOver(true), HOLD_MAX_MS);
-    return () => window.clearTimeout(t);
-  }, [stateIn]);
   // The chip, the graph's pill and its header say one parked time. The state run restarts at every wake-up, so a parked truck's chip
   // takes the server's own parked-since from the series when it has one, and shows no time until the series has answered (or failed, or taken
   // about 3 s), so the time never changes by hours a moment after the card draws.
@@ -347,7 +337,7 @@ export default function NowCard({
   const fix = pickFix(server?.location, state.latitude, state.longitude, server?.last_fix);
   const showSlot = slotShown(shape, fix);
   // With the parked graph (or while its first answer is awaited) the graph is the card's content: the map gives way to one line.
-  const holdHeight = !holdOver ? cardHeight(vehicleID, true, kind, true) : null;
+  const holdHeight = cardHeight(vehicleID, true, kind, true);
   const parkedMapGone = parkedKindOn && (parkedSeries != null || parkedPending);
   // Charging: the figures as rows beside the graph, the truck picture and the chip that says power and finish time, as on the iPhone.
   const soft = showSlot && shape.kind === "charging";
@@ -376,7 +366,7 @@ export default function NowCard({
   // The figures' room while the reads that fill them are out (charging: /now; driving: /now, or the Live drive read for an older server).
   // What has already answered is shown in that room; a read that failed, or is silent past the card's hold, is not waited for.
   const nowOut = nowQ.isPending && nowQ.failureCount === 0;
-  const figuresPending = !holdOver && ((shape.kind === "charging" && nowOut) || (driveGraphOn && (nowOut || (!sd && driveQ.isPending))));
+  const figuresPending = (shape.kind === "charging" && nowOut) || (driveGraphOn && (nowOut || (!sd && driveQ.isPending)));
   const figures = (
     <NowSlot
       view={slotView(shape)}

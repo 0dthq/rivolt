@@ -25,7 +25,8 @@ const CHARGED_PCT = 1;
 
 // The series for the card. A saved answer for the same truck is drawn at once on return and the new one replaces it (a slow or failed
 // read keeps it), unless the truck has moved or charged since it was read. series is null with no line to draw.
-// pending: nothing saved and no answer yet (for SERIES_WAIT_MS at most: a read that hangs leaves no empty frame), so the graph holds its place (the card must not fall back to its other layout meanwhile).
+// pending: nothing saved and no answer yet, so the graph holds its place (the card must not fall back to its other layout meanwhile). No
+// time limit on it: a place given up while the month shows and taken back with the answer moves the page twice.
 // waiting is true from the enable until an answer asked for after it, a failure, or SERIES_WAIT_MS: the chip shows no time meanwhile, so
 // it never changes by hours as the answer arrives. fresh: the series shown is such an answer.
 export function useParkedSeries(vehicleID: string, enabled: boolean, odometerKm = 0, soc = 0): { series: ParkedSeries | null; pending: boolean; waiting: boolean; fresh: boolean } {
@@ -58,7 +59,7 @@ export function useParkedSeries(vehicleID: string, enabled: boolean, odometerKm 
   const saved = q.data && (fresh || !(moved || charged)) ? q.data.series : null;
   return {
     series: enabled && parkedDrawable(saved) ? saved : null,
-    pending: enabled && !saved && !answered && lateFor !== gate.at,
+    pending: enabled && !saved && !answered,
     waiting: enabled && !answered && lateFor !== gate.at,
     fresh,
   };

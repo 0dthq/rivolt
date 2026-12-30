@@ -168,6 +168,28 @@ for (const [what, read] of [["open charge", /\/api\/charges(\?|$)/], ["samples",
     for (const [name, tops] of Object.entries(at)) expect.soft(Math.max(...tops) - Math.min(...tops), `"${name}" moved`).toBeLessThanOrEqual(2);
   });
 
+// The graph's room is not given up on a clock: an answer long after the month is up fills it and moves nothing.
+for (const [width, height] of [[393, 659], [1440, 900]] as const)
+  test(`@webkit a parked graph that answers after the month is up moves nothing (${width})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"] });
+    let release = () => {};
+    const late = new Promise<void>((r) => (release = r));
+    await page.route(/parked-series/, async (route) => {
+      await late;
+      await route.fallback();
+    });
+    await page.goto("/");
+    const month = page.getByTestId("now-month");
+    await expect(month).toBeVisible({ timeout: 20_000 });
+    await quiet(page, { held: /parked-series/ });
+    const before = (await month.boundingBox())!.y;
+    release();
+    await expect(page.getByTestId("now-parked-graph")).toBeVisible();
+    await quiet(page);
+    expect(Math.abs((await month.boundingBox())!.y - before), "the month section moved").toBeLessThanOrEqual(2);
+  });
+
 test("@webkit a drive with no answer from /now still says its figures", async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 659 });
   await stubApi(page, { scenario: "driving", nowEndpoint: true });
