@@ -338,6 +338,8 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
     if (p === "/api/vehicles") {
       return json(route, [{ id: VEHICLE_ID, vin: "SAMPLE0000000001", name: "Sample R1S", model: "R1S", pack_kwh: 135 }]);
     }
+    // The trucks on file, as the planner and Settings read them. A test with none, or with others, answers this itself.
+    if (p === "/api/vehicles/owned") return json(route, { vehicles: [{ id: "o1", rivian_vehicle_id: VEHICLE_ID, display_name: "Sample R1S", model: "R1S", pack_kwh: 135 }] });
     if ((chargeCase || parkedCase || driveCase) && p === "/api/settings/ambient-temp") return json(route, { enabled: true });
     if (p === `/api/vehicles/${VEHICLE_ID}/now`) {
       if (!nowEndpoint) return json(route, { error: "not stubbed" }, 404);

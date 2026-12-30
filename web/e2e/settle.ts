@@ -56,8 +56,10 @@ export function watchRequests(page: Page): void {
     leaving = false;
     waiting.clear();
   });
+  // Not waited for: a stream, which stays open for as long as the page does, and a map worker's script: a worker stopped while
+  // its script is still on the way (a map that came and went) is never reported as finished or failed.
   page.on("request", (r) => {
-    if (r.resourceType() !== "eventsource") waiting.add(r); // a stream stays open for as long as the page does
+    if (r.resourceType() !== "eventsource" && !/-worker-[^/]*\.mjs$/.test(r.url())) waiting.add(r);
   });
   page.on("requestfinished", (r) => waiting.delete(r));
   page.on("requestfailed", (r) => waiting.delete(r));
