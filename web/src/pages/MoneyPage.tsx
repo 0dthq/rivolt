@@ -2,7 +2,7 @@ import { chargesAllQuery } from "../lib/activityLists";
 import { ENERGY_ESTIMATED_TOTAL_NOTE } from "../lib/energyEstimated";
 import { appPath, inDemo } from "../lib/demo";
 import { usePreferences } from "../lib/preferences";
-import { YearCard } from "../components/YearCard";
+import { YearCard, useYearCardReady } from "../components/YearCard";
 import { ProLimitNotice } from "../components/ProLimitNotice";
 import { ProSheet, ProSheetPreload } from "../components/ProSheetLazy";
 import { proLimitOf } from "../lib/proLimit";
@@ -19,9 +19,10 @@ import { ProNote } from "../components/ProTag";
 import { buildMonthShareModel, shareFileName } from "../lib/shareCard";
 import { ShareSheet } from "../components/ShareSheet";
 import { ShareNudge, readShareNudgeDismissed, rememberShareNudgeDismissed, shareNudgeShows } from "../components/ShareNudge";
-import { SavingsCard } from "../components/SavingsCard";
-import { CoachCard } from "../components/CoachCard";
-import { OffpeakPrompt } from "../components/OffpeakPrompt";
+import { SavingsCard, useSavingsReady } from "../components/SavingsCard";
+import { CoachCard, useCoachReady } from "../components/CoachCard";
+import { OffpeakPrompt, useOffpeakPromptReady } from "../components/OffpeakPrompt";
+import { KeptRoom } from "../components/KeptRoom";
 import { fetchSavings, offpeakShareOf } from "../lib/savings";
 import { HomeRateEstimatedContext, kindSegments, placeKindSegments, placeSegments, ReceiptRow, SplitBar } from "../components/money";
 import { useDesignPreview } from "../lib/config";
@@ -120,6 +121,7 @@ export default function MoneyPage() {
     enabled: !lockedVehicle,
   });
 
+  const yearReady = useYearCardReady();
   const toConfirmN = summaryQ.data?.data.to_confirm_count ?? null;
   // The "To confirm" view spans every month, so it comes from the charge
   // list (the Money month only carries its own receipts).
@@ -151,7 +153,11 @@ export default function MoneyPage() {
       <VehicleScopeNote />
       <ProNote>Full history is part of Pro</ProNote>
 
-      {!isSample && <YearCard />}
+      {!isSample && (
+        <KeptRoom id="year" ready={yearReady} drawn={!!m}>
+          <YearCard />
+        </KeptRoom>
+      )}
 
       {isSample && (
         <div
@@ -314,11 +320,17 @@ function Statement({
   const empty = m.receipts.length === 0 && m.spend.total === 0;
   const chargingSettings = useQuery({ queryKey: ["charging-settings"], queryFn: () => backend.getChargingSettings(), staleTime: 60_000, retry: 0 });
   const rateSet = (chargingSettings.data?.home_price_per_kwh ?? 0) > 0;
+  const promptReady = useOffpeakPromptReady(!chargingSettings.isPending, rateSet);
+  const savingsReady = useSavingsReady();
+  const coachShown = coachOn && !sample && !inDemo();
+  const coachReady = useCoachReady(vehicleID, coachShown);
 
   return (
     <>
       {((m.spend.observed_estimate_sessions ?? 0) > 0 || (m.spend.unpriced_fast_sessions ?? 0) > 0) && <ObservedEstimateNotice />}
-      <OffpeakPrompt homeRateSet={rateSet} />
+      <KeptRoom id="offpeakPrompt" ready={promptReady}>
+        <OffpeakPrompt homeRateSet={rateSet} />
+      </KeptRoom>
       <section data-ui-area="m-hero" className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4 sm:p-5" aria-label="Statement">
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
           {m.is_current_month && (
@@ -550,8 +562,14 @@ function Statement({
             </div>
           </Card>
 
-          <SavingsCard area="m-save" />
-          {coachOn && !sample && !inDemo() && <CoachCard area="m-coach" vehicleID={vehicleID} />}
+          <KeptRoom id="savings" ready={savingsReady} area="m-save">
+            <SavingsCard />
+          </KeptRoom>
+          {coachShown && (
+            <KeptRoom id="coach" ready={coachReady} area="m-coach">
+              <CoachCard vehicleID={vehicleID} />
+            </KeptRoom>
+          )}
 
           <Card title="Receipts" area="m-receipts">
             <div className="mb-3 flex flex-wrap gap-1 text-xs" role="group" aria-label="Filter receipts">

@@ -7,6 +7,11 @@ import { currentMonth, formatMoney, monthLabel, shiftMonth } from "../lib/ledger
 import { fetchSavings, leftOutLine, savedHeadline, savingsView } from "../lib/savings";
 import { Card } from "./ui";
 
+const useSavings = (month: string) => useQuery({ queryKey: ["savings", month], queryFn: ({ signal }) => fetchSavings(month, signal), staleTime: 5 * 60_000, retry: 0 });
+
+// Whether the card's first view (last month) has its answer, so its height is known.
+export const useSavingsReady = () => !useSavings(shiftMonth(currentMonth(), -1)).isPending;
+
 // SavingsCard: what moving home charging into the user's off-peak windows would have saved, from their own charges and schedule.
 // Last full month by default, this month so far on request. Not shown when the server has no answer for the month.
 export function SavingsCard({ area }: { area?: string }) {
@@ -14,7 +19,7 @@ export function SavingsCard({ area }: { area?: string }) {
   const month = which === "last" ? shiftMonth(currentMonth(), -1) : currentMonth();
   // In the demo the server answers for the sample truck against an example schedule, always for the last complete month.
   const demo = inDemo();
-  const q = useQuery({ queryKey: ["savings", month], queryFn: ({ signal }) => fetchSavings(month, signal), staleTime: 5 * 60_000, retry: 0 });
+  const q = useSavings(month);
   const settings = useQuery({ queryKey: ["charging-settings"], queryFn: () => backend.getChargingSettings(), staleTime: 60_000, retry: 0 });
   if (q.isError) return null;
   // A flat rate has no off-peak hours and no estimate, so there is nothing to show: the card goes, and the choice is undone in Settings → Charging.

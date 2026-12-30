@@ -1,0 +1,1 @@
+- Money: on a phone the receipts no longer jump when a card above them loads late. A card that is not ready in time takes its place from the next visit.
