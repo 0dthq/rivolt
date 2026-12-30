@@ -215,3 +215,50 @@ test("receipts stay put: a late card and prompt go below them, and stand above o
   await expect(card).toContainText("could have saved");
   expect(await top(card)).toBeLessThan(await top(first));
 });
+
+test("receipts stay put: a card whose re-read failed keeps its answer and its place", async ({ page }) => {
+  let fail = false;
+  let release = () => {};
+  let wait = Promise.resolve();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubApi(page, { scenario: "parked" });
+  await page.route("**/api/ledger/monthly**", (r) => r.fulfill({ json: ledgerMonthFixture(currentMonth(NOW), NOW) }));
+  await page.route("**/api/settings/charging/offpeak", (r) => r.fulfill({ json: { configured: true } }));
+  await page.route("**/api/ledger/savings**", async (r) => {
+    await wait;
+    await r.fulfill(fail ? { status: 500, json: {} } : { json: SAVED });
+  });
+  const first = page.locator("[data-ui-area=m-receipts] li").first();
+  const card = page.locator("[data-savings]");
+  const top = (l: typeof first) => l.evaluate((e) => e.getBoundingClientRect().top + window.scrollY);
+  const away = () => page.getByRole("link", { name: "Truck", exact: true }).first().click();
+  const back = () => page.getByRole("link", { name: "Money", exact: true }).first().click();
+  const stale = (minutes: number) => page.clock.setFixedTime(new Date(NOW.getTime() + minutes * 60_000)); // stale after five
+  const reread = () => page.waitForResponse("**/api/ledger/savings**").then((r) => r.finished());
+
+  await page.goto("/money");
+  await expect(card).toContainText("could have saved");
+
+  await away();
+  await stale(6);
+  fail = true;
+  const failed = reread();
+  await back();
+  await failed;
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
+  await expect(card).toContainText("could have saved");
+
+  await away();
+  await stale(12);
+  fail = false;
+  wait = new Promise<void>((done) => (release = done));
+  await back();
+  await expect(first).toBeVisible();
+  const before = await top(first);
+  expect(await top(card)).toBeLessThan(before);
+  const answered = reread();
+  release();
+  await answered;
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
+  expect(await top(first)).toBe(before);
+});

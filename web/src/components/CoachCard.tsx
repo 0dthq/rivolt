@@ -41,7 +41,7 @@ export const useCoachThere = (vehicleID: string | undefined, shown: boolean) => 
 export function CoachCard({ area, vehicleID }: { area?: string; vehicleID?: string }) {
   const { distanceUnit } = usePreferences();
   const q = useCoach(vehicleID);
-  if (q.isError) return null;
+  if (q.isError && !q.data) return null;
   const d: CoachResponse | undefined = q.data;
   const cur = d?.currency || "USD";
   const months = d?.months ?? [];

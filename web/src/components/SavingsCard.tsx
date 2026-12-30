@@ -22,7 +22,8 @@ export function SavingsCard({ area }: { area?: string }) {
   const demo = inDemo();
   const q = useSavings(month);
   const settings = useQuery({ queryKey: ["charging-settings"], queryFn: () => backend.getChargingSettings(), staleTime: 60_000, retry: 0 });
-  if (q.isError) return null;
+  // A failed re-read keeps the answer it had: the card must not leave and come back over the receipts.
+  if (q.isError && !q.data) return null;
   // A flat rate has no off-peak hours and no estimate, so there is nothing to show: the card goes, and the choice is undone in Settings → Charging.
   if (q.data && savingsView(q.data).kind === "flat") return null;
   const currency = q.data?.currency || settings.data?.home_currency || "USD";
