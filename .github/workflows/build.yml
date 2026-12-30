@@ -617,8 +617,9 @@ jobs:
   e2e:
     name: e2e (${{ matrix.suite }} ${{ matrix.project }} ${{ matrix.shard }}/${{ matrix.total }})
     needs: changes
-    # PRs run chromium; main pushes and a manual run run WebKit (below).
-    if: "needs.changes.outputs.web == 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))"
+    # PRs run chromium; pushes to main and release/** and a manual run run WebKit (below). A release/** hotfix is tagged from its own branch: a red
+    # WebKit shard (or a spec that ran in no shard, e2e-ok) fails the run, and tag-validate takes only a successful one.
+    if: "needs.changes.outputs.web == 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))))"
     runs-on: ubuntu-latest
     # WebKit runs in Playwright's own image: its system libraries are not on the runner,
     # and installing them with apt from the runner's mirror stalled 350 to 500 s on some
@@ -631,7 +632,7 @@ jobs:
       fail-fast: false
       matrix:
         # One suite: every spec, with the new look (the only one users get).
-        # PRs: chromium, six shards (about 4,800 test-seconds over 6 x 4 workers: about 200 s a shard; three shards ran 7 to 9 minutes) (WebKit runs beside them in e2e-webkit-pr below, outside e2e-ok, on PRs labelled full-ci only). Main pushes and a
+        # PRs: chromium, six shards (about 4,800 test-seconds over 6 x 4 workers: about 200 s a shard; three shards ran 7 to 9 minutes) (WebKit runs beside them in e2e-webkit-pr below, outside e2e-ok, on PRs labelled full-ci only). Pushes to main and release/** and a
         # manual run: WebKit (the iPhone Safari engine; the phone specs and the "@webkit" map specs, see
         # web/playwright.config.ts), four shards. Both are balanced by each spec's test time from main's newest runs
         # (web/scripts/e2e-shard.mjs; e2e-report and the nightly run save the timings). WebKit left the PR path
