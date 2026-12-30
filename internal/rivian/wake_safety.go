@@ -264,42 +264,17 @@ func (m *StateMonitor) restQuiet(vehicleID, reason string) (skip bool, callReaso
 		return false, reason
 	}
 	ps, _ := m.cachedPowerState(vehicleID)
-	now := restQuietNow.Load()()
-	m.mu.Lock()
 	if ps != "sleep" {
+		m.mu.Lock()
 		delete(m.restQuietSince, vehicleID)
 		m.mu.Unlock()
 		return false, reason
 	}
-	if m.restQuietSince == nil {
-		m.restQuietSince = map[string]time.Time{}
-		m.lastSafetyPoll = map[string]time.Time{}
-	}
-	since, ok := m.restQuietSince[vehicleID]
-	if !ok {
-		since = now
-		m.restQuietSince[vehicleID] = now
-	}
-	lastFrame := m.lastVSFrame[vehicleID]
-	if lastFrame.Before(since) {
-		// No frame seen during this stretch yet: give the WS a grace
-		// period from its start.
-		lastFrame = since
-	}
-	why := ""
-	switch {
-	case now.Sub(since) >= restQuietMaxQuiet:
-		why = "rest_quiet for " + now.Sub(since).Round(time.Minute).String()
-	case now.Sub(lastFrame) >= restQuietMaxSilence && now.Sub(m.lastSafetyPoll[vehicleID]) >= restQuietMaxSilence:
-		why = "no vehicleState frame for " + now.Sub(lastFrame).Round(time.Minute).String()
-	}
-	if why != "" {
-		m.lastSafetyPoll[vehicleID] = now
-		m.restQuietSince[vehicleID] = now
-		m.mu.Unlock()
+	if why := m.quietSafetyDue(vehicleID); why != "" {
 		m.logger.Info("wake-safety: rest_quiet safety poll", "vehicle", vehicleID, "for", reason, "why", why)
 		return false, "safety_poll"
 	}
+	m.mu.Lock()
 	if m.restSkips == nil {
 		m.restSkips = map[string]int{}
 	}
@@ -313,6 +288,42 @@ func (m *StateMonitor) restQuiet(vehicleID, reason string) (skip bool, callReaso
 		m.client.noteAction(vehicleID, "skip", "GetVehicleState", reason)
 	}
 	return true, reason
+}
+
+// quietSafetyDue is the guardrail for a sleeping vehicle nobody polls: why a safety poll is due now, or "". It starts the quiet
+// stretch on first call and restarts both clocks when it answers, so the caller must then make the poll.
+func (m *StateMonitor) quietSafetyDue(vehicleID string) string {
+	now := restQuietNow.Load()()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.restQuietSince == nil {
+		m.restQuietSince = map[string]time.Time{}
+	}
+	if m.lastSafetyPoll == nil {
+		m.lastSafetyPoll = map[string]time.Time{}
+	}
+	since, ok := m.restQuietSince[vehicleID]
+	if !ok {
+		since = now
+		m.restQuietSince[vehicleID] = now
+	}
+	lastFrame := m.lastVSFrame[vehicleID]
+	if lastFrame.Before(since) {
+		// No frame seen during this stretch yet: give the WS a grace period from its start.
+		lastFrame = since
+	}
+	why := ""
+	switch {
+	case now.Sub(since) >= restQuietMaxQuiet:
+		why = "quiet for " + now.Sub(since).Round(time.Minute).String()
+	case now.Sub(lastFrame) >= restQuietMaxSilence && now.Sub(m.lastSafetyPoll[vehicleID]) >= restQuietMaxSilence:
+		why = "no vehicleState frame for " + now.Sub(lastFrame).Round(time.Minute).String()
+	}
+	if why != "" {
+		m.lastSafetyPoll[vehicleID] = now
+		m.restQuietSince[vehicleID] = now
+	}
+	return why
 }
 
 // restState is every REST GetVehicleState call the monitor makes, each

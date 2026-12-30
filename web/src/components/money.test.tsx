@@ -71,9 +71,9 @@ describe("mixed receipt (contract §10)", () => {
   it("shows the billed part and links Add price to the first session needing one", () => {
     renderRow(mixed);
     expect(screen.getByText("$30.00")).toBeInTheDocument();
-    const add = screen.getByRole("link", { name: "Add price →" });
+    const add = screen.getByRole("link", { name: "Add price" });
     expect(add).toHaveAttribute("href", "/charges/s1");
-    expect(screen.queryByText("Fix price →")).toBeNull();
+    expect(screen.queryByText("Fix price")).toBeNull();
     // Rounded distance, no precise location.
     expect(screen.getByText("255 mi from home")).toBeInTheDocument();
   });
@@ -97,7 +97,7 @@ describe("mixed receipt (contract §10)", () => {
     };
     expect(grammarFor(away)).toBe("suspect");
     renderRow(away);
-    expect(screen.getByRole("link", { name: "Fix price →" })).toHaveAttribute("href", "/charges/a1");
+    expect(screen.getByRole("link", { name: "Fix price" })).toHaveAttribute("href", "/charges/a1");
   });
 });
 

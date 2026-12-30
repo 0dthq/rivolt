@@ -81,7 +81,7 @@ for (const theme of ["dark", "light"] as const) {
     const map = page.locator("[data-plan-area='map']");
     await expect(map.locator("[data-map-drawn]:not([data-map-drawn='0'])").first()).toBeAttached();
     await expect(map.locator(".maplibregl-marker")).toHaveCount(6);
-    await expect(map.locator(".maplibregl-marker", { hasText: "⚡" })).toHaveCount(4);
+    await expect(map.locator(".maplibregl-marker:has([data-bolt]), .maplibregl-marker[data-bolt]")).toHaveCount(4);
     await map.screenshot({ path: path.join(SHOTS, `plan-map-pills-crowded-${theme}.png`) });
     await ctx.close();
   });

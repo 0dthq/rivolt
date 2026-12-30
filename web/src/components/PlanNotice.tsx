@@ -5,22 +5,15 @@ import { backend } from "../lib/api";
 import { useDesignPreview } from "../lib/config";
 import { useProPrompt } from "../lib/proPrompts";
 import { planState } from "../lib/plan";
+import { LAPSE_DISMISSED, lapseDismissed, lapseId, rememberPlanSurface } from "../lib/planSurfaces";
 import { graceBanner, lapseBanner, pausedBanner, PRO, trialBanner, trialGraceBanner } from "../lib/proCopy";
 import { ProSheet, ProSheetPreload } from "./ProSheetLazy";
 
-const KEY = "rivolt.planNotice.dismissed";
 const forget = () => {
   try {
-    window.localStorage.removeItem(KEY);
+    window.localStorage.removeItem(LAPSE_DISMISSED);
   } catch {
     /* nothing to forget */
-  }
-};
-const dismissedFor = (id: string): boolean => {
-  try {
-    return window.localStorage.getItem(KEY) === id;
-  } catch {
-    return false;
   }
 };
 
@@ -29,13 +22,13 @@ const dismissedFor = (id: string): boolean => {
 export function PlanNotice() {
   const me = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 });
   const state = planState(me.data);
-  const id = state.kind === "lapsed" ? (state.endedOn ?? "lapsed") : "";
-  const [gone, setGone] = useState(() => (id ? dismissedFor(id) : false));
+  const id = lapseId(state);
+  const [gone, setGone] = useState(() => (id ? lapseDismissed(id) : false));
   // pro_entry (D6): the dismissal is kept per account on the server, and a dismissal already saved in this browser counts once as the first "Not now".
   const entry = useDesignPreview("pro_entry");
   const store = useProPrompt("lapse_banner", entry ? me.data : undefined);
   const moved = useRef(false);
-  const savedHere = entry && !!id && dismissedFor(id);
+  const savedHere = entry && !!id && lapseDismissed(id);
   useEffect(() => {
     if (!entry || !savedHere || moved.current || !me.data) return;
     moved.current = true;
@@ -101,13 +94,14 @@ export function PlanNotice() {
           type="button"
           className="text-sky-300 hover:text-sky-100"
           onClick={() => {
+            rememberPlanSurface(null); // no banner from here on: the next visit waits for nothing
             if (entry) {
               void store.dismiss();
               return;
             }
             setGone(true);
             try {
-              window.localStorage.setItem(KEY, id);
+              window.localStorage.setItem(LAPSE_DISMISSED, id);
             } catch {
               /* hides for this visit only */
             }

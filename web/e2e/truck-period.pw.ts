@@ -20,11 +20,13 @@ for (const [name, vp] of [
     // As from Now's idle-awake tile.
     await page.goto("/truck#sleep");
     const card = page.locator("section#sleep");
+    // The graph itself: the period picker's arrows are icons, so the card has an svg before its figures are in.
+    const chart = card.locator(":not(.ui-icon) > svg").first();
     const scope = page.getByRole("group", { name: "Time scope" });
     await expect(scope).toHaveCount(1);
     await expect(card.getByRole("group", { name: "Time scope" })).toBeVisible();
     await expect(page.locator("[data-ui-header] .ui-period")).toHaveCount(0);
-    await expect(card.locator("svg").first()).toBeVisible();
+    await expect(chart).toBeVisible();
 
     const fits = async (parts: string[]) => {
       const b = await card.evaluate((c, sel) => {
@@ -47,7 +49,7 @@ for (const [name, vp] of [
     await scope.getByRole("button", { name: "Previous period" }).click();
     await expect.poll(() => asked.length).toBe(n + 1);
     expect(Date.parse(asked[n])).toBeLessThan(Date.parse(asked[n - 1]));
-    await expect(card.locator("svg").first()).toBeVisible();
+    await expect(chart).toBeVisible();
     expect(await page.evaluate(() => window.scrollY)).toBe(y);
 
     if (name === "393") {

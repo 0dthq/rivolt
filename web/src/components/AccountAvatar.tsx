@@ -1,3 +1,4 @@
+import { Icon, accountIcon } from "../icons";
 // The account's mark in the header and at the top of Settings: a circle with the first letter of the name the person signed in with, the
 // same on the web and in the iPhone app. No picture and no upload. Until the name is known (or when it has no letter or digit) the circle
 // shows the plain figure, so the button never jumps or goes empty.
@@ -20,10 +21,7 @@ export function AccountAvatar({ name, size = 32, active = false }: { name?: stri
       }`}
     >
       {initial ?? (
-        <svg width={Math.round(size * 0.6)} height={Math.round(size * 0.6)} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="8" r="4" />
-          <path d="M4 20c0-3.6 3.6-6 8-6s8 2.4 8 6" />
-        </svg>
+        <Icon svg={accountIcon} size={Math.round(size * 0.6)} />
       )}
     </span>
   );

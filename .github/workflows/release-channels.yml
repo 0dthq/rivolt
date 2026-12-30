@@ -45,6 +45,9 @@ jobs:
     if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Announce the release notes in Discussions
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -66,6 +69,11 @@ jobs:
           jq -r '.body // ""' /tmp/release.json | tr -d '\r' > /tmp/notes.md
           if [ ! -s /tmp/notes.md ] || grep -q 'rivolt:auto-notes' /tmp/notes.md; then
             echo "$TAG has no hand-written notes yet; nothing to announce."
+            exit 0
+          fi
+          # Never announce a version prod does not serve yet (a notes edit between the tag and the roll, or a rolled back release).
+          if ! bash .github/scripts/live-version.sh "$TAG" atleast; then
+            echo "::notice::$TAG is not live on prod; nothing announced. Edit the notes or run this again once it is."
             exit 0
           fi
           url="$(jq -r '.html_url' /tmp/release.json)"

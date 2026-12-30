@@ -8,6 +8,15 @@ import (
 	"testing"
 )
 
+// greenGh answers as a green repository: one build run, and a finished, green nightly.
+const greenGh = `#!/usr/bin/env bash
+case "$*" in
+  *e2e-nightly.yml*) echo '[{"databaseId":7,"status":"completed"}]' ;;
+  "run view"*) echo '{"jobs":[{"name":"e2e (all chromium 1/3)","conclusion":"success"},{"name":"report","conclusion":"success"}]}' ;;
+  *) echo 1 ;;
+esac
+`
+
 // verdict runs release-verdict.sh for a final in a throwaway repo: a v1.0.0 commit, then one more commit that carries the given files. gh says
 // the build is green, releasectl accepts the no-rc reason. It returns the summary the script prints.
 func verdict(t *testing.T, files map[string]string, extra ...string) string {
@@ -38,7 +47,7 @@ func verdict(t *testing.T, files map[string]string, extra ...string) string {
 	run("git", "commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "second")
 
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/usr/bin/env bash\necho 1\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(greenGh), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	infra := t.TempDir()

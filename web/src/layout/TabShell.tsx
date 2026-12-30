@@ -1,68 +1,21 @@
 import { Link, NavLink } from "react-router-dom";
 import type { TabDef, TabKey } from "./tabs";
+import { Icon, tabActivityIcon, tabActivitySelectedIcon, tabMoneyIcon, tabMoneySelectedIcon, tabNowIcon, tabNowSelectedIcon, tabPlanIcon, tabPlanSelectedIcon, tabVehicleIcon, tabVehicleSelectedIcon } from "../icons";
 
 // Chrome for the app shell: a bottom tab bar on mobile, a left rail on
 // desktop, and a segmented sub-nav for tabs that group several routes.
 
-// Simple 24px stroke icons, inline so the shell adds no dependency.
-function TabIcon({ tab }: { tab: TabKey }) {
-  const common = {
-    width: 22,
-    height: 22,
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 1.8,
-    strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
-    "aria-hidden": true,
-  };
-  switch (tab) {
-    case "now":
-      // Gauge
-      return (
-        <svg {...common}>
-          <path d="M4 15a8 8 0 1 1 16 0" />
-          <path d="M12 15l4-5" />
-          <circle cx="12" cy="15" r="1" />
-        </svg>
-      );
-    case "activity":
-      // List with route dots
-      return (
-        <svg {...common}>
-          <circle cx="5" cy="6" r="1.5" />
-          <circle cx="5" cy="12" r="1.5" />
-          <circle cx="5" cy="18" r="1.5" />
-          <path d="M9 6h11M9 12h11M9 18h11" />
-        </svg>
-      );
-    case "money":
-      // Receipt
-      return (
-        <svg {...common}>
-          <path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" />
-          <path d="M9 8h6M9 12h6M9 16h3" />
-        </svg>
-      );
-    case "plan":
-      // Map pin route
-      return (
-        <svg {...common}>
-          <path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z" />
-          <circle cx="12" cy="11" r="2" />
-        </svg>
-      );
-    case "truck":
-      // Truck
-      return (
-        <svg {...common}>
-          <path d="M3 16V8h11v8M14 11h4l3 3v2h-7" />
-          <circle cx="7" cy="17" r="2" />
-          <circle cx="17" cy="17" r="2" />
-        </svg>
-      );
-  }
+// Each tab's icon, and the one for the tab that is selected.
+const TAB_ICONS: Record<TabKey, [string, string]> = {
+  now: [tabNowIcon, tabNowSelectedIcon],
+  activity: [tabActivityIcon, tabActivitySelectedIcon],
+  money: [tabMoneyIcon, tabMoneySelectedIcon],
+  plan: [tabPlanIcon, tabPlanSelectedIcon],
+  truck: [tabVehicleIcon, tabVehicleSelectedIcon],
+};
+
+function TabIcon({ tab, selected }: { tab: TabKey; selected: boolean }) {
+  return <Icon svg={TAB_ICONS[tab][selected ? 1 : 0]} size={22} />;
 }
 
 export function BottomTabBar({
@@ -93,7 +46,7 @@ export function BottomTabBar({
                   isActive ? "text-emerald-300" : "text-neutral-500 hover:text-neutral-200"
                 }`}
               >
-                <TabIcon tab={t.key} />
+                <TabIcon tab={t.key} selected={isActive} />
                 {/* Narrower than 200 CSS px (Safari's aA 300 %) five labels do not fit: icons only, the label stays the accessible name. */}
                 <span className="max-[200px]:sr-only">{t.label}</span>
               </Link>
@@ -136,7 +89,7 @@ export function SideRail({
                 }`}
               >
                 <span className={isActive ? "text-emerald-300" : ""}>
-                  <TabIcon tab={t.key} />
+                  <TabIcon tab={t.key} selected={isActive} />
                 </span>
                 {t.label}
               </Link>

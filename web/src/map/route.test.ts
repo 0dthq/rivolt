@@ -28,9 +28,9 @@ describe("speedRuns", () => {
 });
 
 describe("routeData and boundsOf", () => {
-  it("adds routed gap-fills and dashed connectors as their own kinds", () => {
-    const d = routeData({ runs: speedRuns(line), routedGaps: [[[40, -100], [40.05, -100.05]], [[1, 1]]], gaps: [{ from: [40, -100], to: [40.3, -100.3] }] });
-    expect(d.features.map((f) => f.properties.kind)).toEqual(["speed", "routed", "gap"]);
+  it("adds the dashed connectors as their own kind", () => {
+    const d = routeData({ runs: speedRuns(line), gaps: [{ from: [40, -100], to: [40.3, -100.3] }] });
+    expect(d.features.map((f) => f.properties.kind)).toEqual(["speed", "gap"]);
   });
 
   it("bounds ignore non-finite points and are null for none", () => {
@@ -65,14 +65,14 @@ describe("setDriveRoute", () => {
     expect(src.lineMetrics).toBe(true);
     expect(src.data.features).toHaveLength(1);
     expect(src.data.features[0].geometry.coordinates[0]).toEqual([10, 10]); // [lon, lat]
-    expect(m.layers.map((l) => l.id)).toEqual(["rivolt-track-glow", "rivolt-track-casing", "rivolt-track-main", "rivolt-drive-gapcase", "rivolt-drive-routed", "rivolt-drive-gap"]);
+    expect(m.layers.map((l) => l.id)).toEqual(["rivolt-track-glow", "rivolt-track-casing", "rivolt-track-main", "rivolt-drive-gapcase", "rivolt-drive-gap"]);
     expect(m.layers.every((l) => l.before === "roads_labels_major")).toBe(true);
   });
   it("a second call replaces the data and regradients without adding layers", () => {
     const m = fake();
     setDriveRoute(m as never, { track, stops }, "light");
     setDriveRoute(m as never, { track: track.slice(0, 2), stops: [0, "#111111", 1, "#222222"] }, "light");
-    expect(m.layers).toHaveLength(6);
+    expect(m.layers).toHaveLength(5);
     expect((m.sources.get("rivolt-track")!.data as { features: { geometry: { coordinates: unknown[] } }[] }).features[0].geometry.coordinates).toHaveLength(2);
     expect(JSON.stringify(m.paint.get("rivolt-track-main:line-gradient"))).toContain("#222222");
   });
@@ -147,7 +147,7 @@ describe("setDriveRoute with dimmed dropouts", () => {
     expect(gap["line-opacity"]).toBe(0.35);
     expect(gap["line-width"]).toBe(4.6);
     expect(JSON.stringify(m.layers.get("rivolt-track-main")!.paint["line-gradient"])).toContain("rgba(0,0,0,0)");
-    expect(m.layers.get("rivolt-drive-gapcase")!.filter).toEqual(["==", ["get", "kind"], "routed"]);
+    expect(m.layers.get("rivolt-drive-gapcase")!.filter).toEqual(["==", ["get", "kind"], "none"]);
   });
 
   it("rebuilds the dashed layers into dimmed ones when the dropouts arrive after the first draw", () => {

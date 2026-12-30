@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend, type ChargingNetwork } from "../lib/api";
+import { Icon, savedIcon, savedSelectedIcon } from "../icons";
 
 // The charging networks the person prefers, picked where they plan: the same "Prefer in planner" flag as Settings → Charging networks (the same list,
 // saved the same way). Saving with a change plans the trip again. The planner favours a preferred network; it does not promise one.
@@ -55,7 +56,7 @@ export function PlannerNetworks({ onSaved, action = "again" }: { onSaved?: () =>
                   onChange={(e) => setRows((r) => r.map((x, j) => (j === i ? { ...x, preferred: e.target.checked } : x)))}
                   className="h-4 w-4 accent-emerald-500"
                 />
-                <span>{rows[i].preferred ? "★" : "☆"} {rows[i].name}</span>
+                <span><Icon svg={rows[i].preferred ? savedSelectedIcon : savedIcon} /> {rows[i].name}</span>
               </label>
             </li>
           ))}

@@ -58,8 +58,8 @@ describe("MoneyPage", () => {
 
     // Any receipt with an unpriced or pending session → Add price (the
     // mixed DCFC stop's pending part outranks its likely-wrong tail).
-    expect(screen.getAllByText("Add price →").length).toBe(4);
-    expect(screen.queryByText("Fix price →")).toBeNull();
+    expect(screen.getAllByText("Add price").length).toBe(4);
+    expect(screen.queryByText("Fix price")).toBeNull();
     expect(screen.getAllByText("Pending").length).toBeGreaterThan(0);
     expect(screen.getByText("Free")).toBeInTheDocument();
     expect(screen.getByText(/Estimate · Electrify America/)).toBeInTheDocument();

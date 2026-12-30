@@ -1,0 +1,1 @@
+- A history file you import is now removed from our server as soon as the import ends, whether it worked or not.

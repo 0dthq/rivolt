@@ -6,13 +6,14 @@ import type { GeoJSONSource } from "maplibre-gl";
 import { ensureConfig, valhallaBase } from "../lib/config";
 import { displayTimeZone } from "../lib/format";
 import { decodePolyline } from "../lib/polyline";
+import { MI_PER_KM, usePreferences } from "../lib/preferences";
 import { chipLegend } from "./controls";
 import { loadMapLibre } from "./loader";
 import { mountBaseMap } from "./mount";
 import { watchDrawn } from "./drawn";
 import { reserveLabelRoom } from "./pills";
 import { valhallaRoutePair } from "./snap";
-import { addArrow, lanes, LOOK, placeArrows, toLngLat, toPx, WAY_DARK, WAY_LIGHT, type Ends, type Way } from "./ways";
+import { addArrow, lanes, LOOK, placeArrows, toLngLat, toPx, distTo, WAY_DARK, WAY_LIGHT, type Ends, type Way } from "./ways";
 import { MapUnavailable } from "./Unavailable";
 import { webglAvailable } from "./webgl";
 
@@ -69,12 +70,13 @@ export function DrivesOverviewMap({
   height?: number;
 }) {
   const supported = useMemo(() => webglAvailable(), []);
+  const { distanceUnit } = usePreferences();
   const ref = useRef<HTMLDivElement | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
   const onStopRef = useRef(onStop);
   onStopRef.current = onStop;
-  const sig = drives.map((d) => d.ID + (d.color ?? "")).join("|") + (stops ? `#${stops.map((s) => s.id).join("|")}` : "");
+  const sig = distanceUnit + drives.map((d) => d.ID + (d.color ?? "")).join("|") + (stops ? `#${stops.map((s) => s.id).join("|")}` : "");
 
   useEffect(() => {
     if (!supported || !ref.current) return;
@@ -109,7 +111,7 @@ export function DrivesOverviewMap({
         const path: [number, number][] = trace.length >= 2 ? trace : [start, end];
         for (const p of path) all.push(p);
         const when = new Date(d.StartedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: displayTimeZone() });
-        tips.set(d.ID, `<div style="font:11px/1.3 ui-sans-serif,system-ui"><div style="color:#34d399;font-weight:600">${d.DistanceMi.toFixed(1)} mi</div><div style="color:#a3a3a3">${when}</div></div>`);
+        tips.set(d.ID, `<div style="font:11px/1.3 ui-sans-serif,system-ui"><div style="color:#34d399;font-weight:600">${(distanceUnit === "mi" ? d.DistanceMi : d.DistanceMi / MI_PER_KM).toFixed(1)} ${distanceUnit}</div><div style="color:#a3a3a3">${when}</div></div>`);
         const line: Line = { type: "Feature", geometry: { type: "LineString", coordinates: path.map(([la, lo]) => [lo, la] as [number, number]) }, properties: { id: d.ID, ...(d.color ? { color: d.color } : {}), ...(d.way ? { way: d.way } : {}) } };
         lines.push(line);
         if (!stops) ends.push(
@@ -134,12 +136,13 @@ export function DrivesOverviewMap({
         const moved = lanes(legs, LOOK.offset);
         return { features: lines.map((l, i) => (legs[i].way ? { ...l, geometry: { ...l.geometry, coordinates: toLngLat(map, moved[i]) } } : l)), legs: legs.map((l, i) => ({ way: l.way, pts: moved[i] })) };
       };
-      const lineData = () => ({ type: "FeatureCollection" as const, features: twoWay ? laid().features : lines });
+      let shown = lines; // what is on the map now: a tap is matched against it
+      const lineData = () => ({ type: "FeatureCollection" as const, features: (shown = twoWay ? laid().features : lines) });
       const layWays = () => {
         const src = map.getSource(LINES) as GeoJSONSource | undefined, arrows = map.getSource(ARROWS) as GeoJSONSource | undefined;
         if (!twoWay || !src || !arrows) return;
         const { features, legs } = laid();
-        src.setData({ type: "FeatureCollection", features } as never);
+        src.setData({ type: "FeatureCollection", features: (shown = features) } as never);
         const dots = toPx(map, endData.features.map((f) => (f.geometry as GeoJSON.Point).coordinates as [number, number]));
         arrows.setData({ type: "FeatureCollection", features: placeArrows(legs, dots).map((a) => ({ type: "Feature" as const, properties: { way: a.way, rotate: a.rotate }, geometry: { type: "Point" as const, coordinates: toLngLat(map, [a.at])[0] } })) });
       };
@@ -164,11 +167,12 @@ export function DrivesOverviewMap({
           map.addLayer({ id: "rivolt-drives-ends", type: "circle", source: ENDS, paint: { "circle-radius": 5, "circle-color": ["get", "color"], "circle-stroke-color": "#0a0a0a", "circle-stroke-width": 1.5 } });
         }
         if (twoWay) {
-          const ink = flavor === "light" ? WAY_LIGHT : WAY_DARK, edge = flavor === "light" ? LIGHT_CASING : "#0a0a0a";
+          const ink = flavor === "light" ? WAY_LIGHT : WAY_DARK;
           map.setPaintProperty("rivolt-drives-casing", "line-width", LOOK.casing);
           map.setPaintProperty("rivolt-drives-line", "line-width", LOOK.line);
+          map.setPaintProperty("rivolt-drives-line", "line-opacity", 1); // see-through lanes darken where they meet
           map.setPaintProperty("rivolt-drives-line", "line-color", ["match", ["coalesce", ["get", "way"], ""], "out", ink.out, "back", ink.back, ["coalesce", ["get", "color"], "#34d399"]]);
-          for (const way of ["out", "back"] as const) addArrow(map, `rivolt-arrow-${way}-${flavor}`, ink[way], edge, LOOK.arrowLong, LOOK.arrowWide);
+          for (const way of ["out", "back"] as const) addArrow(map, `rivolt-arrow-${way}-${flavor}`, ink[way], LOOK.arrowLong, LOOK.arrowWide, LOOK.rim);
           if (!map.getSource(ARROWS)) map.addSource(ARROWS, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
           if (map.getLayer(ARROWS)) map.removeLayer(ARROWS);
           map.addLayer({ id: ARROWS, type: "symbol", source: ARROWS, layout: { "icon-image": ["concat", "rivolt-arrow-", ["get", "way"], `-${flavor}`], "icon-rotate": ["get", "rotate"], "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true } }, "rivolt-drives-ends");
@@ -180,8 +184,18 @@ export function DrivesOverviewMap({
 
       const tip = new ml.Popup({ closeButton: false, closeOnClick: false, offset: 12, className: "rivolt-tip", maxWidth: "260px" });
       for (const layer of ["rivolt-drives-hit", "rivolt-drives-ends"]) {
+        // The two lanes lie inside one press area, so the first feature is only the one drawn last: take the nearest.
+        const under = (e: { point: { x: number; y: number }; features?: { properties: Record<string, unknown> | null }[] }) => {
+          const found = e.features ?? [];
+          if (!twoWay || layer !== "rivolt-drives-hit" || found.length < 2) return found[0]?.properties;
+          const away = (f: (typeof found)[number]) => {
+            const line = shown.find((l) => l.properties.id === f.properties?.id);
+            return line ? distTo([e.point.x, e.point.y], toPx(map, line.geometry.coordinates)) : Infinity;
+          };
+          return found.reduce((best, f) => (away(f) < away(best) ? f : best)).properties;
+        };
         map.on("mousemove", layer, (e) => {
-          const id = e.features?.[0]?.properties?.id;
+          const id = under(e)?.id;
           if (id == null) return;
           map.getCanvas().style.cursor = "pointer";
           const html = tips.get(String(id));
@@ -189,7 +203,7 @@ export function DrivesOverviewMap({
         });
         map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; tip.remove(); });
         map.on("click", layer, (e) => {
-          const p = e.features?.[0]?.properties;
+          const p = under(e);
           if (p?.id == null) return;
           // A stop lies on a line: the click is for the stop, not also for the drive under it.
           if (p.stop) onStopRef.current?.(String(p.id));
@@ -199,7 +213,7 @@ export function DrivesOverviewMap({
       cleanups.push(() => tip.remove());
 
       const lons = all.map((p) => p[1]), lats = all.map((p) => p[0]);
-      map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: { top: 48, left: 48, right: 48, bottom: 64 }, maxZoom: 11, animate: false });
+      map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: { top: 48, left: 48, right: 48, bottom: Math.max(64, ((card as { el?: HTMLElement } | null)?.el?.offsetHeight ?? 0) + 36) }, maxZoom: 11, animate: false });
 
       // Replace the straight placeholders with road-snapped routes, ROUTE_CONCURRENCY at a time; one redraw per frame however many arrive.
       if (needsRoute.length > 0) {

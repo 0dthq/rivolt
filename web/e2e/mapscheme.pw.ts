@@ -33,13 +33,13 @@ async function setup(page: Page) {
   await page.route("**/api/samples**", (r) => r.fulfill({ json: samples }));
 }
 
-// The active flavor is the highlighted D/L button.
+// The active flavor is the highlighted dark or light button, as D or L.
 const active = (page: Page) =>
   page.evaluate(() => {
     const on = [...document.querySelectorAll(".rivolt-flavor-control button")].find(
       (b) => (b as HTMLElement).style.background.includes("38, 38, 38") || (b as HTMLElement).style.background.includes("#262626"),
     );
-    return on?.textContent ?? null;
+    return on?.getAttribute("aria-label")?.[0] ?? null; // "Dark basemap", "Light basemap"
   });
 
 for (const [vpName, vp] of [

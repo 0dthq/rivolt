@@ -1,0 +1,1 @@
+- There and back maps are easier to read: smoother, lighter lines with clear white arrows on both ways, on the trip page and the shared card.

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Icon, chargingSelectedIcon, pluggedInIcon } from "../icons";
 
 // Design "charge_pulse": the charging cue on the Live and Now cards, in PlugPicture's language (soft green, about 2 s). While power flows (> 0 kW)
 // a small bolt beside the kW figure, a glow at the live end of the progress bar and the battery line's dot pulse; plugged in and not charging
@@ -17,9 +18,7 @@ export function PulseBolt({ state }: { state: PulseState }) {
   if (state === "none") return null;
   return (
     <span aria-hidden="true" data-testid="charge-pulse-bolt" data-pulse={state} className="cp-bolt">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        {state === "charging" ? <path d="M13 2 4 14h7l-1 8 9-12h-7z" fill="currentColor" /> : <path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5" />}
-      </svg>
+      <Icon svg={state === "charging" ? chargingSelectedIcon : pluggedInIcon} size="100%" />
     </span>
   );
 }

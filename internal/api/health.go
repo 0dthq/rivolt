@@ -156,11 +156,14 @@ func effectiveVersion(build, podTag string) string {
 	}
 }
 
+// imageTagFile holds the deployed image tag (the chart projects it); a variable so a test can deploy one.
+var imageTagFile = "/etc/podinfo/image-tag"
+
 // RunningVersion is the version this pod reports: effectiveVersion of the compile-time stamp and the deployed image tag. The startup log
 // line and /api/health use it, so a retagged release logs vX.Y.Z and not the main build's dev stamp.
 func RunningVersion(build string) string {
 	podTag := ""
-	if b, err := os.ReadFile("/etc/podinfo/image-tag"); err == nil {
+	if b, err := os.ReadFile(imageTagFile); err == nil {
 		podTag = string(b)
 	}
 	return effectiveVersion(build, podTag)
