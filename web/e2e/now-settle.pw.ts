@@ -260,6 +260,8 @@ for (const [name, read, how] of TROUBLE)
     if (how !== "fails") await expect(page.getByTestId("now-month-pending")).toBeVisible();
     await expect(page.getByTestId("now-month")).toBeVisible({ timeout: process.env.E2E_SLOW ? 14_000 : 9_000 });
     await expect(page.getByTestId("now-month-pending")).toHaveCount(0);
+    // The sampler may not have run since the month came: wait for it to stamp the end.
+    await page.waitForFunction(() => (window as unknown as { __pending: { to?: number } }).__pending.to !== undefined);
     const { from, to, answered = 0 } = await page.evaluate(() => (window as unknown as { __pending: { from?: number; to?: number; answered?: number } }).__pending);
     const held = from !== undefined && to !== undefined ? to - from : 0;
     // Measured from the last answer before the month came: how long the reads themselves took is the machine's business.
