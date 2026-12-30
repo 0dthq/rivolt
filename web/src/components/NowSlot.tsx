@@ -223,12 +223,12 @@ function ParkedSlot({ fix, kind, placeLabel, placeText, noMap }: { placeText: st
   if (noMap)
     return placeText ? (
       <div data-testid="now-slot" data-kind={kind} className={TIDY_ROOT}>
-        <p data-testid="now-parked-place" className="flex min-w-0 items-center gap-2 text-sm text-neutral-200">
-          <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-emerald-400">
+        <p data-testid="now-parked-place" className="flex min-w-0 items-start gap-2 text-sm text-neutral-200">
+          <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 shrink-0 text-emerald-400">
             <path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z" />
             <circle cx="12" cy="9.5" r="2.5" />
           </svg>
-          <span className="min-w-0 truncate">{placeText}</span>
+          <span className="line-clamp-2 min-w-0 text-balance [overflow-wrap:anywhere]">{placeText}</span>
         </p>
       </div>
     ) : null;

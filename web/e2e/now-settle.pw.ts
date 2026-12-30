@@ -8,6 +8,7 @@ import { stubApi, type StubOptions } from "./stub";
 const charge = { elapsedMin: 90, soc: (m: number) => 40 + m * 0.136, kw: () => 11 };
 const STATES: [string, StubOptions][] = [
   ["parked", { scenario: "parked", parkedCase: "overnight" }],
+  ["parked away", { scenario: "parked", parkedCase: "overnight", parkedPlace: "away" }],
   ["charging", { scenario: "charging", chargeCase: charge }],
   ["driving", { scenario: "driving" }],
   ["asleep", { scenario: "asleep", parkedCase: "overnight" }],

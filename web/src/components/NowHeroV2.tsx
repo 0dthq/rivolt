@@ -267,11 +267,14 @@ export default function NowHeroV2({
     const outside = ordered.find((c) => c.k === "Outside");
     const placeBlock = (
       <div data-testid="now-temps" className="relative flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-        <div className="min-w-0 [&>div]:w-auto">{stateSlot}</div>
-        {outside && cond(outside, "pointer-events-none ml-auto")}
-        <span aria-hidden className="h-0 basis-full" />
+        {/* Two lines are held: the place or the temperature outside can arrive late, and beside each other a long place takes a second line.
+            Both stay where they started, and what is under them does not move. */}
+        <div className="flex min-h-10 basis-full items-start justify-between gap-x-4">
+          <div className="min-w-0 [&>div]:w-auto">{stateSlot}</div>
+          {outside && cond(outside, "pointer-events-none max-w-[60%] shrink-0 justify-end")}
+        </div>
         {ordered.filter((c) => c !== outside).map((c) => cond(c, "pointer-events-none"))}
-        {tempsPending && <span aria-hidden className="h-11 basis-full" />}
+        {tempsPending && <span aria-hidden className="h-5 basis-full" />}
       </div>
     );
     const infoText = info && (
