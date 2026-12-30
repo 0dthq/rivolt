@@ -361,7 +361,7 @@ final class PushPreferencesTests: XCTestCase {
         XCTAssertTrue(help.contains("Not windows") && help.contains("can be missed if the truck is offline") && help.contains("Off until you turn it on"), help)
     }
 
-    func testTireLowIsOptInAndHiddenUntilTheServerSendsIt() throws {
+    func testTireLowIsHiddenUntilTheServerSendsIt() throws {
         let old = try decode(#"{"on_charging_done":true}"#)
         XCTAssertFalse(old.onTireLow)
         XCTAssertFalse(old.tireLowKnown)
@@ -370,7 +370,7 @@ final class PushPreferencesTests: XCTestCase {
         XCTAssertTrue(off.tireLowKnown)
         XCTAssertTrue(try decode(#"{"on_tire_low":true}"#).onTireLow)
         // The help states the boundary: it repeats the truck, is no replacement for the truck's own warning, can be
-        // missed, and is off until turned on. It promises nothing and gives no number or advice.
+        // missed, and is on unless turned off. It promises nothing and gives no number or advice.
         let help = try XCTUnwrap(PushKind.tireLow.help)
         XCTAssertTrue(help.contains("repeats the truck's own low-pressure warning") && help.contains("doesn't replace the truck's own warning, which you should always follow")
                       && help.contains("can be missed if the truck is offline or asleep") && help.contains("On unless you turn it off"), help)
