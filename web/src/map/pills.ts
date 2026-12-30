@@ -12,7 +12,8 @@ const CARD = {
 
 export const PILLS_SOURCE = "rivolt-pills";
 const PILLS_LAYER = "rivolt-pills";
-const RESERVE_LAYER = "rivolt-pin-reserve";
+/** The lowest of the pills' layers: what must not cover a label goes under it. */
+export const RESERVE_LAYER = "rivolt-pin-reserve";
 const RESERVE_IMAGE = "rivolt-pin-reserve";
 
 export type PillImage = { width: number; height: number; data: Uint8ClampedArray; pixelRatio: number };

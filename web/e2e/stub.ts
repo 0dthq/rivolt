@@ -524,7 +524,7 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
     }
     const dp = p.match(/^\/api\/demo\/trips\/([a-z0-9-]+)\/plan$/);
     if (dp) {
-      return demo && DEMO_PRESETS.some((x) => x.id === dp[1]) ? json(route, DEMO_PLAN) : json(route, { error: "not found" }, 404);
+      return demo && DEMO_PRESETS.some((x) => x.id === dp[1]) ? json(route, withLine(DEMO_PLAN)) : json(route, { error: "not found" }, 404);
     }
     if (p === "/api/trips/saved") {
       const inputs = {
@@ -623,9 +623,22 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
     // (the chips and their "no chargers here" note show); the demo never calls it.
     if (p === "/api/maps/chargers-along") return json(route, { chargers: [], count: 0 });
     if (p === "/api/maps/corridor-layers") return json(route, { pois: [], count: 0, total: 0, asof: "", route_km: 0 });
+    // The route service: a line through the places asked for.
+    if (p === "/api/maps/valhalla/route") {
+      const { locations } = route.request().postDataJSON() as { locations: { lat: number; lon: number }[] };
+      return json(route, { trip: { legs: [{ shape: roadLine(locations.map((l): [number, number] => [l.lat, l.lon])) }] } });
+    }
     // Anything else answers 404 like an absent feature.
     return json(route, { error: "not stubbed" }, 404);
   });
+}
+
+// roadLine is a polyline6 through the points, as the server sends a plan's road line.
+export const roadLine = (pts: [number, number][]) => encodeThumb(pts.map(([a, b]): [number, number] => [a * 10, b * 10]));
+
+// withLine is a plan with the road line the server draws through each route's stops.
+export function withLine<P extends { Routes: { Waypoints: { Latitude: number; Longitude: number }[] }[] }>(plan: P): P {
+  return { ...plan, Routes: plan.Routes.map((r) => ({ ...r, Geometry: roadLine(r.Waypoints.map((w): [number, number] => [w.Latitude, w.Longitude])), GeometryPrecision: 6 })) };
 }
 
 // encodeThumb is a precision-5 polyline of (lat, lon) points, for the stub's thumbnails.
