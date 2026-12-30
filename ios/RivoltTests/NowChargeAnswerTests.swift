@@ -237,7 +237,9 @@ final class NowChargeAnswerTests: XCTestCase {
             XCTAssertEqual(c.chargeAnswer.third, "", "no \"when done\"; the line keeps its place")
             XCTAssertFalse(c.spoken.contains("Charging to") || c.spoken.contains("when done") || c.spoken.contains("Reaches"), c.spoken)
             XCTAssertEqual(c.spoken.components(separatedBy: "Starting to charge").count, 2, "said once: \(c.spoken)")
+            XCTAssertFalse(c.spoken.contains("Rate,"), "no rate from a charger that gives nothing: \(c.spoken)")
         }
+        XCTAssertTrue(try card(kw: 11).spoken.contains("Rate,"))
         XCTAssertNotEqual(try card(kw: 11).chargeAnswer.sub, "Starting to charge…")
     }
 

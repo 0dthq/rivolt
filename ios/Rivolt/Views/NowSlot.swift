@@ -172,9 +172,11 @@ struct NowSlotModel: Equatable {
             small = "\(NowFormat.duration(TimeInterval(eta.minutes) * 60)) left\(eta.source == .truck ? "" : " (est.)")"
                 + (soft ? "" : limit.map { " · target \(Int($0.rounded()))%" } ?? "")
         }
+        // A charger that gives no power has no rate on the new card: the average so far would say it is still charging.
+        let idle = soft && (detail.powerKw ?? 0) <= 0.3
         let stats = chargingStats(summary: summary, detail: detail, snapshot: snapshot, soft: soft, clock: clock).map {
             // Left out of an old reading with an empty value, so its place stays.
-            live || !["Rate", "Elapsed"].contains($0.label) ? $0 : Stat(label: $0.label, value: "", note: nil, estimated: $0.estimated)
+            (live && !(idle && $0.label == "Rate")) || !["Rate", "Elapsed"].contains($0.label) ? $0 : Stat(label: $0.label, value: "", note: nil, estimated: $0.estimated)
         }
         return .figures(big: kw.map { NumberText.fixed($0, $0 < 10 ? 1 : 0) } ?? "", unit: "kW", sub: sub, small: small, stats: stats)
     }
