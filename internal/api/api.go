@@ -2111,6 +2111,10 @@ func New(d Deps) http.Handler {
 			// it through the importer so users don't have to drop into a
 			// terminal to load data.
 			r.Post("/import/electrafi", handleImportElectrafi(d))
+			// The same upload, read and counted with nothing written. There with history import off too: ElectraFi is always offered.
+			pv := ls.ip("import-preview-electrafi", importPreviewsPerHour, time.Hour, 2*time.Hour)
+			pv.key = userKey
+			r.With(pv.Middleware).Post("/import/electrafi/preview", handlePreviewElectrafi(d))
 			if d.HistoryImport {
 				newHistoryImportAPI(d).mount(r, ls)
 			}

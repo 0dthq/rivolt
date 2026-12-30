@@ -125,6 +125,7 @@ var routeClasses = map[string]windowClass{
 	"PATCH /api/drives/{id}/trailer":              {"exempt", "a correction of the user's own row; works on any row"},
 	"POST /api/drives/weather/backfill":           {"exempt", "enrichment job over the user's own drives; returns a count"},
 	"POST /api/import/electrafi":                  {"exempt", "imports are free (plan)"},
+	"POST /api/import/electrafi/preview":          {"exempt", "imports are free (plan); a preview writes nothing and returns counts, not history"},
 	"POST /api/import/preview":                    {"exempt", "imports are free (plan); a preview writes nothing and reads only the uploaded file"},
 	"POST /api/import/commit":                     {"exempt", "imports are free (plan)"},
 	"GET /api/imports":                            {"exempt", "the user's own import records, counts only"},
