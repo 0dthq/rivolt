@@ -11,13 +11,14 @@ ref=${2:-HEAD}
 [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "usage: $0 vX.Y.Z [commit]" >&2; exit 2; }
 git rev-parse -q --verify "$ref^{commit}" >/dev/null || { echo "no commit $ref" >&2; exit 2; }
 
-# "<mode> <type> <blob> <path>" for each note file in a commit: a file counts as released only with the same name and the same words.
-list() { git ls-tree -r --full-tree "$1" -- release-notes/next/ | grep '\.md$' || true; }
+# "<mode> <type> <blob>\t<name>" for each note file in a next/ folder.
+list() { git ls-tree "$1" | grep '\.md$' || true; }
+# The next/ folders of the earlier releases, asked for in one go (there are hundreds of tags, most without one).
+earlier=$({ git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; echo "$version"; } | sort -Vu |
+  awk -v v="$version" '$0 == v { exit } { print $0 ":release-notes/next" }' | git cat-file --batch-check='%(objectname) %(objecttype)' |
+  awk '$2 == "tree" { print $1 }' | sort -u)
 released=""
-while read -r tag; do
-  [ "$tag" = "$version" ] && break
-  released+=$(list "$tag")$'\n'
-done < <({ git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; echo "$version"; } | sort -Vu)
+for tree in $earlier; do released+=$(list "$tree")$'\n'; done
 
 # Each note goes through $(...), which drops its trailing newlines, and gets one back: two notes are never glued together.
 notes=""
@@ -25,10 +26,10 @@ if old=$(git cat-file blob "$ref:release-notes/$version.md" 2>/dev/null); then n
 while IFS=$'\t' read -r meta path; do
   [ -n "$path" ] || continue
   grep -qxF -- "$meta"$'\t'"$path" <<<"$released" && continue
-  body=$(git cat-file blob "$ref:$path")
-  [[ "$body" =~ [^[:space:]] ]] || { echo "empty note: $path" >&2; continue; }
+  body=$(git cat-file blob "$ref:release-notes/next/$path")
+  [[ "$body" =~ [^[:space:]] ]] || { echo "empty note: release-notes/next/$path" >&2; continue; }
   notes+=$body$'\n'
-done < <(list "$ref")
+done < <(if git rev-parse -q --verify "$ref:release-notes/next" >/dev/null; then list "$ref:release-notes/next"; fi)
 
 joined=$(printf '%s' "$notes" | awk '!/[^[:space:]]/ { next } /^- iPhone:/ { phone = phone $0 "\n"; next } { print } END { printf "%s", phone }')
 if [ -z "$joined" ]; then
