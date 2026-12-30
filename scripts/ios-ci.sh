@@ -52,13 +52,14 @@ ui_tests() {
   local run=(-test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 240
     -retry-tests-on-failure -test-iterations 2)
 
-  # Start the boot now so it runs beside the build; the tests then start on a device that is up, not one xcodebuild boots under them.
-  # In the background: simctl boot waits for the device, and a first boot on a GitHub runner took 5 minutes in front of the build (Dec 11).
-  xcrun simctl boot "$udid" >/dev/null 2>&1 &
   # The log says nothing between here and the first test (the build is -quiet): each line below names what a phase took.
   local t=$SECONDS
   resolve RivoltUITests || return 1
   echo "phase: packages $((SECONDS - t)) s"; t=$SECONDS
+  # Start the boot now so it runs beside the build; the tests then start on a device that is up, not one xcodebuild boots under them.
+  # Not before the packages: beside a first boot, resolving them took about 5 minutes instead of 20 seconds (Dec 30).
+  # In the background: simctl boot waits for the device, and a first boot on a GitHub runner took 5 minutes in front of the build (Dec 11).
+  xcrun simctl boot "$udid" >/dev/null 2>&1 &
   xcodebuild build-for-testing "${common[@]}" -quiet || return 1
   echo "phase: build $((SECONDS - t)) s"; t=$SECONDS
   boot "$udid" || return 1
