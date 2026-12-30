@@ -210,10 +210,13 @@ for (const width of [393, 1280]) test(`a trip whose days come with one route is 
     const see = async () => {
       await expect(page.getByRole("button", { name: "Send to truck" })).toHaveCount(2);
       const maps = page.locator("[data-map-canvas]");
+      await expect(maps).toHaveCount(2); // a day's map mounts after its card
       for (const m of await maps.all()) {
         await m.scrollIntoViewIfNeeded();
         await expect(m).toHaveAttribute("data-map-drawn", /^[1-9]/);
       }
+      // Each map's chargers answer in their own time, and the line that says so is read with the page.
+      for (const chips of await page.locator("[data-map-chips]").all()) await expect(chips).toContainText("No chargers in this area");
       seen.push(await page.locator("main").innerText(), await maps.count(), await page.locator("main button").count(), await page.locator(".maplibregl-marker").count());
     };
     const send = async (i: number) => {
