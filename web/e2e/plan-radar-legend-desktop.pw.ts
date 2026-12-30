@@ -92,9 +92,9 @@ test("desktop 1280: a multi-day plan's flow map keeps the trip card at the ordin
   await expect(page.locator("[data-day-card]").first()).toBeVisible();
   const strip = page.locator("[data-radar-label]").first();
   await expect(strip).toBeVisible();
-  const lifted = await page.locator("[data-trip-map]").first().evaluate((el) => getComputedStyle(el.querySelector(".maplibregl-ctrl-bottom-left")!).bottom);
+  // The corner the trip card sits in is waited for: a map that is being built again has none for a moment, and a single read then throws.
+  await expect(page.locator("[data-trip-map]").first().locator(".maplibregl-ctrl-bottom-left")).toHaveCSS("bottom", "0px");
   await page.locator("[data-trip-map]").first().scrollIntoViewIfNeeded();
   await page.screenshot({ path: process.env.MD_SHOT || "/tmp/md.png" });
-  expect(lifted).toBe("0px");
   await ctx.close();
 });
