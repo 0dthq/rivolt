@@ -157,10 +157,10 @@ final class NowChargeGraphModelTests: XCTestCase {
         XCTAssertTrue(model.series.soc.isEmpty)
     }
 
-    func testTheSoftChipDropsTheFinishTimeOnANarrowCard() {
+    func testTheSoftChipDropsTheFinishTime() {
         let chip = "Charging · 11 kW · done by 3:24 PM"
-        XCTAssertEqual(NowCard.softChip(chip, wide: false), "Charging · 11 kW")
-        XCTAssertEqual(NowCard.softChip(chip, wide: true), chip)
+        XCTAssertEqual(NowCard.softChip(chip), "Charging · 11 kW")
+        XCTAssertEqual(NowCard.softChip("Charging · 11 kW"), "Charging · 11 kW")
     }
 
     func testSoftSlotLeavesOutReachesTargetAndPluggedIn() throws {

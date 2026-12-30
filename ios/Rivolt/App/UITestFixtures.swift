@@ -100,6 +100,9 @@ final class FixtureURLProtocol: URLProtocol {
         return FileManager.default.fileExists(atPath: path)
     }
 
+    /// The time of the truck's newest reading in the charging, driving and parked answers: now, or RIVOLT_UITEST_AGE_S seconds ago.
+    private static var readAt: Date { Date().addingTimeInterval(-(ProcessInfo.processInfo.environment["RIVOLT_UITEST_AGE_S"].flatMap(Double.init) ?? 0)) }
+
     /// The answer's file for a path, or nil (a 404).
     static func file(method: String, path: String) -> String? {
         switch (method, path) {
@@ -225,7 +228,7 @@ final class FixtureURLProtocol: URLProtocol {
         let kw: (Double) -> Double = { m in name == "dc" ? 190 * exp(-m / 22) + 40 : name == "slow" ? 4.8 : 11 }
         // RIVOLT_UITEST_CHARGE_NOW (RFC 3339, a little before the real time) places the charge's history against that instant, so the web stub can run at the
         // same one (STUB_NOW) and the two cards show the same clock times; the freshness stamps stay current.
-        let live = Date()
+        let live = Self.readAt
         let now = ProcessInfo.processInfo.environment["RIVOLT_UITEST_CHARGE_NOW"].flatMap { ISO8601DateFormatter().date(from: $0) } ?? live
         let iso = ISO8601DateFormatter()
         let started = now.addingTimeInterval(-elapsedMin * 60)
@@ -295,7 +298,7 @@ final class FixtureURLProtocol: URLProtocol {
             }
         }
         let soc: (Double) -> Double = { m in name == "stop" ? 64 - m * 0.15 : name == "fresh" ? 70 - m * 0.1 : 71 - m * 0.18 }
-        let live = Date()
+        let live = Self.readAt
         let now = ProcessInfo.processInfo.environment["RIVOLT_UITEST_CHARGE_NOW"].flatMap { ISO8601DateFormatter().date(from: $0) } ?? live
         let iso = ISO8601DateFormatter()
         let started = now.addingTimeInterval(-elapsedMin * 60)
@@ -371,7 +374,7 @@ final class FixtureURLProtocol: URLProtocol {
         // run at the same one (STUB_NOW) and the two cards show the same clock times.
         let plain = ISO8601DateFormatter()
         let now = ProcessInfo.processInfo.environment["RIVOLT_UITEST_PARKED_NOW"].flatMap { plain.date(from: $0) } ?? Date()
-        let live = Date()  // freshness stamps stay current; only the history is placed against the mark
+        let live = Self.readAt  // freshness stamps stay current; only the history is placed against the mark
         let shift = now.timeIntervalSince(pinned)
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -689,6 +692,9 @@ final class FixtureURLProtocol: URLProtocol {
     override func startLoading() {
         guard let url = request.url else { return }
         let method = request.httpMethod ?? "GET"
+        // Once the test creates this file the graphs' reads never answer, so what is on screen is what the app kept.
+        if let hold = ProcessInfo.processInfo.environment["RIVOLT_UITEST_HOLD_GRAPHS_FILE"], FileManager.default.fileExists(atPath: hold),
+           url.path.contains("parked-series") || url.lastPathComponent == "samples" { return }
         var answer: Data?
         var failed: Int?
         var retryAfter: String?

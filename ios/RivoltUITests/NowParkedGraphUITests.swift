@@ -3,8 +3,9 @@ import XCTest
 /// With design_preview now_parked_graph (and ios_now_v2, ios_now_tidy, now_slot): a parked truck answered from generated fixtures (`-uitest-parked`,
 /// Rivolt/App/UITestFixtures.swift, the same numbers as the web's e2e stub) shows the last 24 hours of the battery, the sleeps and the three figures.
 final class NowParkedGraphUITests: XCTestCase {
-    private func launch(_ parkedCase: String = "overnight", dark: Bool = false, xxxLarge: Bool = false, metric: Bool = false) -> XCUIApplication {
+    private func launch(_ parkedCase: String = "overnight", dark: Bool = false, xxxLarge: Bool = false, metric: Bool = false, hold: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
+        app.launchEnvironment["RIVOLT_UITEST_HOLD_GRAPHS_FILE"] = hold
         app.launchEnvironment["RIVOLT_UITEST_PARKED_CASE"] = parkedCase
         // Fixture times sit against a five-minute mark just behind the real time; the web shots are taken at the same instant (STUB_NOW).
         let mark = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 / 300).rounded(.down) * 300)
@@ -51,6 +52,39 @@ final class NowParkedGraphUITests: XCTestCase {
         let card = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'At Home'")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10), "the place line stands where the map was, and the card says it")
         shot(app, "now-parked-graph-top")
+    }
+
+    /// From here the graphs' reads never answer, so what is on screen afterwards is what the app kept.
+    private func holdReads(_ file: String) { XCTAssertTrue(FileManager.default.createFile(atPath: file, contents: Data())) }
+
+    /// Leaving the app and coming back keeps the graph while the new read is out: never the map card, never an empty place.
+    func testTheGraphStaysWhenTheAppLeavesTheFront() {
+        let hold = NSTemporaryDirectory() + UUID().uuidString
+        let app = launch(hold: hold)
+        XCTAssertTrue(element(app, "now-parked-graph").waitForExistence(timeout: 30))
+        holdReads(hold)
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        XCTAssertTrue(app.buttons["now-live-link"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "now-parked-graph").exists, "the graph is still there")
+        XCTAssertFalse(element(app, "now-slot-map").exists, "and no map")
+        shot(app, "now-parked-graph-return")
+    }
+
+    func testTheGraphStaysThroughAnotherTab() {
+        let hold = NSTemporaryDirectory() + UUID().uuidString
+        let app = launch(hold: hold)
+        XCTAssertTrue(element(app, "now-parked-graph").waitForExistence(timeout: 30))
+        holdReads(hold)
+        app.buttons["Activity"].firstMatch.tap()
+        let live = app.buttons["now-live-link"].firstMatch
+        XCTAssertTrue(live.waitForNonExistence(timeout: 10), "on the other tab")
+        app.buttons["Now"].firstMatch.tap()
+        XCTAssertTrue(live.waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "now-parked-graph").exists, "the graph is still there")
+        XCTAssertFalse(element(app, "now-slot-map").exists, "and no map")
     }
 
     /// Only the Live button opens Live: a tap on the card's body, its graph, its figures or the place line stays on Now.

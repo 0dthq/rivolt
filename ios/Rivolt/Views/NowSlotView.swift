@@ -11,6 +11,11 @@ struct NowSlotView: View {
     var noMap = false
     /// The bolt beside the big figure while power flows (design_preview charge_pulse); `.none` with the key off.
     var pulse: ChargePulse.State = .none
+    /// Under the charging card's answer and graph: the session's figures only, quiet; the power and the time left are said above them.
+    var statsOnly = false
+    /// The answer-first cards, made to fit the screen: the charge's figures three across with the rate and the time as one small line; the
+    /// parked place and the weather on one row.
+    var compact = false
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -18,15 +23,20 @@ struct NowSlotView: View {
         switch model.content {
         case .parked(let lat, let lon, let label, let weather):
             VStack(alignment: .leading, spacing: 12) {
+                let oneRow = compact && noMap && model.place != nil && !typeSize.isAccessibilitySize
                 if noMap {
-                    if let place = model.place { placeLine(place) }
+                    if let place = model.place { placeLine(place, weather: oneRow ? weather : nil) }
                 } else {
                     ParkedMap(lat: lat, lon: lon, label: label)
                 }
                 if !model.sleep.isEmpty { grid(model.sleep).accessibilityIdentifier("now-slot-asleep") }
-                if let weather { weatherRow(weather) }
+                if let weather, !oneRow { weatherRow(weather) }
             }
             .accessibilityIdentifier("now-slot-parked")
+        case .figures(_, _, _, _, let stats) where statsOnly && compact && !typeSize.isAccessibilitySize:
+            chargeFigures(stats).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("now-slot-figures")
+        case .figures(_, _, _, _, let stats) where statsOnly:
+            softGrid(stats).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("now-slot-figures")
         case .figures(let big, let unit, let sub, let small, let stats):
             VStack(alignment: .leading, spacing: soft ? 2 : 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -44,10 +54,21 @@ struct NowSlotView: View {
         }
     }
 
-    private func placeLine(_ text: String) -> some View {
-        HStack(spacing: 8) {
+    /// The place, and on the compact card the weather there on the same row: the temperature at the row's end, what the sky and the wind do
+    /// as one quiet line under the place.
+    private func placeLine(_ text: String, weather: NowSlotModel.Weather? = nil) -> some View {
+        let more = [weather?.condition, weather?.wind].compactMap { $0 }.joined(separator: " · ")
+        return HStack(spacing: 8) {
             Image(systemName: "mappin.and.ellipse").font(.caption).foregroundStyle(Theme.accent).accessibilityHidden(true)
-            Text(text).themeText(.value, color: Theme.textPrimary).lineLimit(1).truncationMode(.tail)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(text).themeText(.value, color: Theme.textPrimary).lineLimit(1).truncationMode(.tail)
+                if !more.isEmpty { Text(more).themeText(.caption, color: Theme.textSecondary).lineLimit(1).truncationMode(.tail) }
+            }
+            if let weather {
+                Spacer(minLength: 8)
+                if let symbol = weather.symbol { Image(systemName: symbol).font(.body).foregroundStyle(Theme.estimate).accessibilityHidden(true) }
+                Text(weather.temp).font(Theme.sans(ThemeTokens.typeValue, .semibold, relativeTo: .body)).foregroundStyle(Theme.textPrimary).monospacedDigit().fixedSize()
+            }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -70,19 +91,36 @@ struct NowSlotView: View {
         let all = NowSlotModel.estimatedHeading(stats)
         return VStack(alignment: .leading, spacing: 8) {
             if all { Text("Estimated so far").themeText(.label).accessibilityIdentifier("now-slot-estimated") }
-            PairGrid(items: stats, spacing: 8) { s in
-                let mark = !all && s.estimated && s.label != "Cost so far" ? "est." : nil
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(s.label).themeText(.label)
-                    (Text(s.value).foregroundColor(Theme.textPrimary)
-                        + Text(mark.map { " \($0)" } ?? "").font(Theme.sans(ThemeTokens.typeCaption, .regular, relativeTo: .caption)).foregroundColor(Theme.textTertiary))
-                        .font(Theme.sans(ThemeTokens.typeValue, .semibold, relativeTo: .body)).monospacedDigit().lineLimit(2)
-                    if let note = s.note { Text(note).themeText(.caption, color: Theme.textTertiary) }
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(s.label), \(s.estimated ? "estimated " : "")\(SpokenText.words(s.value))\(s.note.map { ", \($0)" } ?? "")")
-                .accessibilityIdentifier("now-slot-row-\(s.label)")
+            PairGrid(items: stats, spacing: 8) { s in statCell(s, all: all) }
+        }
+    }
+
+    private func statCell(_ s: NowSlotModel.Stat, all: Bool) -> some View {
+        let mark = !all && s.estimated && s.label != "Cost so far" ? "est." : nil
+        return VStack(alignment: .leading, spacing: 1) {
+            Text(s.label).themeText(.label).lineLimit(1)
+            (Text(s.value).foregroundColor(Theme.textPrimary)
+                + Text(mark.map { " \($0)" } ?? "").font(Theme.sans(ThemeTokens.typeCaption, .regular, relativeTo: .caption)).foregroundColor(Theme.textTertiary))
+                .font(Theme.sans(ThemeTokens.typeValue, .semibold, relativeTo: .body)).monospacedDigit().lineLimit(2).minimumScaleFactor(0.8)
+            if let note = s.note { Text(note).themeText(.caption, color: Theme.textTertiary) }
+        }
+        .opacity(s.value.isEmpty ? 0 : 1)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(s.label), \(s.estimated ? "estimated " : "")\(SpokenText.words(s.value))\(s.note.map { ", \($0)" } ?? "")")
+        .accessibilityIdentifier("now-slot-row-\(s.label)")
+    }
+
+    /// The charge's figures on the compact card: what was added and what it costs three across, and the rate and the time so far as one small
+    /// line under them. The same figures and the same marks as the soft grid; nothing is left out.
+    private func chargeFigures(_ stats: [NowSlotModel.Stat]) -> some View {
+        let all = NowSlotModel.estimatedHeading(stats)
+        let (cells, line) = NowSlotModel.compactFigures(stats, markEstimates: !all)
+        return VStack(alignment: .leading, spacing: 6) {
+            if all { Text("Estimated so far").themeText(.label).accessibilityIdentifier("now-slot-estimated") }
+            HStack(alignment: .top, spacing: 8) {
+                ForEach(cells, id: \.label) { s in statCell(s, all: all).frame(maxWidth: .infinity, alignment: .leading) }
             }
+            if let line { Text(line.isEmpty ? " " : line).themeText(.subline, color: Theme.textSecondary).monospacedDigit().lineLimit(1).accessibilityIdentifier("now-slot-line") }
         }
     }
 
