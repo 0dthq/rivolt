@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { AuthUser } from "../lib/api";
-import { FULL_CARD, PRIVATE_CARD, rememberedParts, rememberParts, type ShareCard, type TripCardParts } from "../lib/shareParts";
+import { FULL_CARD, isFullDetails, PRIVATE_CARD, rememberedParts, rememberParts, type ShareCard, type TripCardParts } from "../lib/shareParts";
 
 const LABEL: Record<keyof TripCardParts, string> = {
   name: "Trip name",
@@ -27,7 +27,7 @@ export function useShareParts(card: ShareCard) {
 export function ShareChoices({ parts, has, missing, failed = false, onChoose }: { parts: TripCardParts; has: TripCardParts; missing: string; failed?: boolean; onChoose: (p: TripCardParts) => void }) {
   const keys = (Object.keys(LABEL) as (keyof TripCardParts)[]).filter((k) => has[k]);
   // Private means nothing is on, a part this trip has no switch for included: it would show on the next trip that has one.
-  const isPrivate = Object.values(parts).every((on) => !on), isFull = keys.every((k) => parts[k]);
+  const isPrivate = Object.values(parts).every((on) => !on), isFull = isFullDetails(parts, has);
   const turn = (k: keyof TripCardParts, on: boolean) => onChoose({ ...parts, name: parts.name && has.name, cost: parts.cost && has.cost, [k]: on });
   const them = missing === "map" ? "it" : "them";
   return (

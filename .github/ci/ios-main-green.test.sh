@@ -164,4 +164,11 @@ case_ "and the same UI group still counts after all that" "$m" 0 "maintainer.*: 
 case_ "a run that has not finished does not count" "$m" 1 "$none" "$(run 8 "$p" pull_request in_progress "")"
 case_ "a job that failed and then passed on GitHub counts" "$m" 0 "runs/8" "$(pr 30 "$p" failure)" "$(pr 8 "$p")"
 case_ "no local pass helps on main's own run" "$m" 1 "$none" "$(run 22 "$m" push completed cancelled)"
+# The line this script looks for in a log must get through the UI test run's filter (test_run in scripts/ios-ci.sh).
+kept=$(bash -c 'set -uo pipefail; xcodebuild() { printf "CompileSwift noise\nWriting result bundle at path:\nTesting failed:\n\tthe reason\n"; return 65; }
+'"$(sed -n '/^test_run()/,/^}/p' "$here/../../scripts/ios-ci.sh")"'
+test_run; echo "rc=$?"')
+want=$'Writing result bundle at path:\nTesting failed:\n\tthe reason\nrc=65'
+if [ "$kept" = "$want" ]; then echo "ok   the test run keeps the line a cancelled group is read by, the reasons and xcodebuild's status"
+else echo "FAIL the UI test run's filter: $kept"; fail=1; fi
 exit $fail

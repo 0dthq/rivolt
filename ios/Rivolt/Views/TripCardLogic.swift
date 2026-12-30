@@ -6,7 +6,7 @@ import Foundation
 /// trip's own distance, the same figure as on its page (the days, each rounded, can add up to a little more or less).
 enum TripCardLogic {
     /// No place, date or name: the file name says the kind and nothing else.
-    static let fileName = "rivolt-road-trip.png"
+    static let fileName = "rivolt-trip.png"
     static let footer = ["Recorded with Rivolt · rivolt.dev", "Not affiliated with Rivian."]
 
     /// What the image reveals, in plain words, for the parts that are really on it.
@@ -45,6 +45,8 @@ enum TripCardLogic {
             return [.init(title: title, right: word(actual), sub: "Planned", subRight: word(planned))]
         }
         let places = parts.places ? extras : nil
+        // With no plan on any day there is nothing to set the days against: none of them says so.
+        let planned = t.days.contains { $0.planStatus != "none" }
         var compared = false, legShown = false
         var lines: [TripReceiptModel.Line] = []
         for (i, d) in t.days.enumerated() {
@@ -59,7 +61,7 @@ enum TripCardLogic {
             let plans = d.plans.filter { $0.status == "linked" }.compactMap(\.comparison).filter { $0.status != "in_progress" }
                 .flatMap { planLine($0, "Time", "duration", time) + planLine($0, "Arrival charge", "arrival_soc", pct) }
             // A plan's time and arrival are for its whole leg, so a day that is still on that leg says where they are.
-            let sub = d.planStatus == "none" ? "No plan saved" : d.planStatus == "continues" && legShown ? "Part of the plan above" : ""
+            let sub = d.planStatus == "none" ? (planned ? "No plan saved" : "") : d.planStatus == "continues" && legShown ? "Part of the plan above" : ""
             if d.planStatus != "continues" { legShown = !plans.isEmpty }
             if !plans.isEmpty { compared = true }
             lines += [.init(title: "DAY \(i + 1)", right: said(dist(d.miles)), sub: sub, subRight: "")] + plans + charged
@@ -74,7 +76,7 @@ enum TripCardLogic {
         let way = !from.isEmpty && !to.isEmpty && from != to ? "\(from) to \(to)" : from.isEmpty ? to : from
         let segments = parts.map ? extras?.segments ?? [] : []
         return TripReceiptModel(
-            head: ("RIVOLT · ROAD TRIP", vehicle),
+            head: ("RIVOLT · TRIP", vehicle),
             title: name ?? dates,
             sub: name == nil ? kind : "\(dates) · \(kind)",
             map: segments.isEmpty ? nil : segments,

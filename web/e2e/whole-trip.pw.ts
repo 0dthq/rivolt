@@ -58,6 +58,7 @@ const TRIP = {
 };
 
 async function setup(page: Page, on = true, trip: object = TRIP, charges: object[] = CHARGES, demo = false) {
+  await page.addInitScript(() => localStorage.setItem("rivolt.period", JSON.stringify({ kind: "custom", offset: 0, from: "2026-10-01", to: "2026-10-31" }))); // the made-up trip's month
   await stubApi(page, demo ? { demoOnly: true, signedIn: false, designPreview: ["whole_trip", "own_trips"] } : { designPreview: on ? ["whole_trip"] : [] });
   const calls: string[] = [];
   await page.route(/\/api\/drives\?/, (r) => r.fulfill(j(DRIVES)));
@@ -70,10 +71,10 @@ async function setup(page: Page, on = true, trip: object = TRIP, charges: object
   return calls;
 }
 
-test("Activity lists the road trip, and it opens the whole trip", async ({ page }) => {
+test("Activity lists the trip, and it opens the whole trip", async ({ page }) => {
   await setup(page);
   await page.goto("/activity");
-  const row = page.getByTestId("road-trips").getByRole("link");
+  const row = page.locator("[data-road-trip]");
   await expect(row).toContainText("516 mi");
   await expect(row).toContainText("1 with no price");
   await row.click();
@@ -141,7 +142,7 @@ test("Share makes a card with the planned and actual figures, no place and no co
   await page.getByTestId("trip-card-cost").check();
   await expect(card).toHaveAttribute("aria-label", /\$55\.44/);
   const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Save image" }).click()]);
-  expect(file.suggestedFilename()).toBe("rivolt-road-trip.png");
+  expect(file.suggestedFilename()).toBe("rivolt-trip.png");
   if (SHOTS) await file.saveAs(path.join(SHOTS, "card.png"));
 });
 
@@ -214,7 +215,7 @@ test("the card names the truck that made the trip, or none", async ({ page }) =>
   owned = owned.slice(0, 1);
   await page.reload();
   await page.getByTestId("trip-card-open").click();
-  await expect(card).toHaveAttribute("aria-label", /ROAD TRIP/);
+  await expect(card).toHaveAttribute("aria-label", /RIVOLT · TRIP/);
   await expect(card).not.toHaveAttribute("aria-label", /R1[ST]/);
 });
 
@@ -291,9 +292,9 @@ test("a trip gets a name, the list and the page say it, a private card doesn't, 
   await expect(page.getByRole("dialog").getByRole("img").first()).toHaveAttribute("aria-label", /^(?!.*Pine Hollow).*Oct 3 to Oct 6/);
   await page.keyboard.press("Escape");
   await page.getByRole("link", { name: "Back to Activity" }).click();
-  await expect(page.getByTestId("road-trips").getByRole("link")).toContainText("Pine Hollow weekend");
-  await expect(page.getByTestId("road-trips").getByRole("link")).toContainText("Oct 3 to Oct 6 · 516 mi");
-  await page.getByTestId("road-trips").getByRole("link").click();
+  await expect(page.locator("[data-road-trip]")).toContainText("Pine Hollow weekend");
+  await expect(page.locator("[data-road-trip]")).toContainText("Oct 3 to Oct 6 · 516 mi");
+  await page.locator("[data-road-trip]").click();
   await page.getByTestId("trip-rename").click();
   await field.fill("");
   await field.press("Enter");
@@ -317,8 +318,8 @@ test("in the demo: the list opens the page, everything stays under /demo, and no
   const owned: string[] = [];
   page.on("request", (r) => { if (r.url().includes("/api/vehicles/owned")) owned.push(r.url()); });
   await page.goto("/demo/activity");
-  await expect(page.getByRole("link", { name: "New road trip" })).toHaveCount(0);
-  await page.getByTestId("road-trips").getByRole("link").click();
+  await expect(page.getByRole("link", { name: "New trip" })).toHaveCount(0);
+  await page.locator("[data-road-trip]").click();
   await expect(page).toHaveURL(/\/demo\/activity\/trips\/trip_d1$/);
   const trip = page.getByTestId("whole-trip");
   await expect(page.getByTestId("trip-totals")).toContainText("516 mi");
@@ -342,8 +343,8 @@ test("in the demo: the list opens the page, everything stays under /demo, and no
 test("off: no list, no request, and the address is a 404", async ({ page }) => {
   const calls = await setup(page, false);
   await page.goto("/activity");
-  await expect(page.getByText("Nothing recorded in this period")).toBeVisible(); // the feed has loaded (the made-up trip is older than it opens on)
-  await expect(page.getByTestId("road-trips")).toHaveCount(0);
+  await expect(page.locator("[data-ui-feed]")).toBeVisible();
+  await expect(page.locator("[data-road-trip]")).toHaveCount(0);
   await page.goto("/activity/trips/trip_d1");
   await expect(page.getByTestId("whole-trip")).toHaveCount(0);
   await expect(page.getByText(/not found|doesn't exist|can't find/i).first()).toBeVisible();

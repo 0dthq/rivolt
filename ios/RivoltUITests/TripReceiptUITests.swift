@@ -28,7 +28,7 @@ final class TripReceiptUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Private"].firstMatch.becomesSelected())
         reads("label CONTAINS %@", "DRIVE", "the card reads from the server's receipt")
         reads("NOT label CONTAINS %@", "area", "Private names no place")
-        XCTAssertFalse(card.label.contains("Route map") || card.label.contains("Seattle"), card.label)
+        XCTAssertFalse(card.label.contains("Leave") || card.label.contains("Route map") || card.label.contains("Seattle"), card.label)
         XCTAssertTrue(app.staticTexts["share-says"].firstMatch.label.contains("No places and no map."))
         XCTAssertTrue(app.buttons["share-image"].firstMatch.isEnabled, "the card is painted, so it can be shared")
         shot(app, "share-private")
@@ -39,6 +39,8 @@ final class TripReceiptUITests: XCTestCase {
         XCTAssertTrue(places.becomesValue("1"))
         reads("label CONTAINS %@", "Trinidad area", "Full details names the areas")
         reads("label CONTAINS %@", "Route map", "and has the map")
+        reads("label CONTAINS %@", "Leave", "and says when the trip leaves")
+        XCTAssertTrue(app.staticTexts["share-says"].firstMatch.label.hasPrefix("Shows your departure day and time,"), "which the sheet names first")
         XCTAssertTrue(card.label.contains("Seattle to Spokane"), "and the name the person gave it: \(card.label)")
         shot(app, "share-full")
 
