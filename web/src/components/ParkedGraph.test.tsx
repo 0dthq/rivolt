@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { ParkedSeries } from "../lib/api";
 import { backend } from "../lib/api";
-import { useParkedSeries } from "./ParkedGraph";
+import { ParkedGraph, ParkedGraphPlaceholder, useParkedSeries } from "./ParkedGraph";
 
 const pts = Array.from({ length: 5 }, (_, i) => ({ t: new Date(Date.UTC(2026, 10, 20, i)).toISOString(), soc: 70 - i, seg: 0 }));
 const series = (since: string) => ({ version: 1, from: pts[0].t, to: pts[4].t, parked_since: since, parked: true, change_pct: -4, points: pts, sleeps: [], wakes: [], figures: null, projection: null }) as unknown as ParkedSeries;
@@ -115,5 +115,17 @@ describe("useParkedSeries: the chip waits for an answer asked for after it was e
     const h = setup();
     await waitFor(() => expect(h.result.current.waiting).toBe(false));
     expect(h.result.current.series).toBeNull();
+  });
+});
+
+// jsdom measures nothing: the browser case in e2e/now-skeleton.pw.ts does. This holds the two to one room.
+describe("the parked graph takes its placeholder's room", () => {
+  const room = (el: HTMLElement) => el.lastElementChild!.className.split(" ").filter((c) => c.includes("min-h-")).sort();
+  it.each([["a reading now", null], ["an old reading", Date.UTC(2026, 10, 20, 3)]])("%s", (_, oldAt) => {
+    const figures = { asleep_today_s: 3600, wake_ups: 1, wake_cost_pct: 0.4, idle_pct_per_day: null, idle_mi_per_day: null };
+    const waiting = render(<ParkedGraphPlaceholder old={oldAt != null} />).container.firstElementChild as HTMLElement;
+    const drawn = render(<ParkedGraph series={{ ...series("2026-11-20T01:00:00Z"), figures } as unknown as ParkedSeries} unit="mi" nowPct={66} oldAt={oldAt} />).container.firstElementChild as HTMLElement;
+    expect(room(waiting).length).toBeGreaterThan(0);
+    expect(room(drawn)).toEqual(room(waiting));
   });
 });
