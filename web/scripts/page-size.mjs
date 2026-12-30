@@ -52,16 +52,15 @@ export function pageSizes(dist) {
   return out;
 }
 
-// The file behind a page's growth: the biggest one the base did not have, else the one that grew most.
+// The file behind a page's growth: the biggest one the base did not have, and the one that grew most when that is more (a tiny new
+// file must not hide it).
 export function culprit(now, base) {
   const most = (list) => list.sort((a, b) => b[1] - a[1])[0];
-  const added = Object.entries(now).filter(([name]) => !(name in base));
-  if (added.length) {
-    const [name, kb] = most(added);
-    return `biggest new file: ${name} (${kb.toFixed(1)} KB)`;
-  }
-  const [name, kb] = most(Object.entries(now).map(([n, v]) => [n, v - (base[n] ?? 0)]));
-  return `no new file; the one that grew most: ${name} (+${kb.toFixed(1)} KB)`;
+  const added = most(Object.entries(now).filter(([name]) => !(name in base)));
+  const grown = most(Object.entries(now).filter(([name]) => name in base).map(([n, v]) => [n, v - base[n]]));
+  const said = [added ? `biggest new file: ${added[0]} (${added[1].toFixed(1)} KB)` : "no new file"];
+  if (grown && (!added || grown[1] > added[1])) said.push(`the one that grew most: ${grown[0]} (+${grown[1].toFixed(1)} KB)`);
+  return said.join("; ");
 }
 
 // run is the command: it prints to out and err and returns the exit code (0 pass, 1 a page grew too much or could not be measured, 2 a bad argument).

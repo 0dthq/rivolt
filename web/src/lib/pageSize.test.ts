@@ -42,6 +42,10 @@ describe("the size of each page's first visit", () => {
     const { errors } = check(build({}, filler(20)), build());
     expect(errors[0]).toContain("the one that grew most: HomePage.js");
   });
+  it("is not misled by a tiny new file beside a grown one", () => {
+    const now = build({ "tiny-GGGGGGGG.js": "export const t=1;" }, `import"./tiny-GGGGGGGG.js";${filler(30)}`);
+    expect(check(now, build()).errors[0]).toContain("the one that grew most: HomePage.js");
+  });
   it("counts a chunk's stylesheet, and leaves out what is only asked for later", () => {
     const now = build({ "HomePage-EEEEEEEE.css": filler(20), "map-FFFFFFFF.js": filler(50) }, 'const m=()=>import("./map-FFFFFFFF.js");');
     const { errors } = check(now, build());
