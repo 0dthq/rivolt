@@ -380,3 +380,20 @@ func TestAnOldLowUnderAFreshStateSendsNothing(t *testing.T) {
 		}
 	}
 }
+
+// Each wheel goes by its own time: an old low on one does not hide, or lend its age to, a fresh low on another.
+func TestEachWheelGoesByItsOwnTime(t *testing.T) {
+	for i, pos := range Positions {
+		r := newRig(t)
+		st := state("P", "warning_soft", "warning_soft", "warning_soft", "warning_soft")
+		old := r.now.Add(-EndAfter * 2)
+		st.TireStatusAt = [4]time.Time{old, old, old, old}
+		st.TireStatusAt[i] = r.now.Add(time.Hour) // stays within the limit through the ticks
+		for range 45 {
+			r.tick(time.Minute, st, false)
+		}
+		if len(r.sent) != 1 || len(r.sent[0]) != 1 || r.sent[0][0] != pos {
+			t.Errorf("fresh %s: sent %v", pos, r.sent)
+		}
+	}
+}
