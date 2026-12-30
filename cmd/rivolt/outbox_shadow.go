@@ -65,7 +65,7 @@ func (o *outboxShadow) record(ctx context.Context, uid uuid.UUID, rivianVehicleI
 	if session == "" || rivianVehicleID == "" {
 		return
 	}
-	// The hook's own context may be nearly spent after the direct hooks; the insert has its own 2 s bound.
+	// The hook's own context may be nearly spent after the direct hooks; the insert has its own 5 s bound.
 	ctx = context.WithoutCancel(ctx)
 	rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -89,6 +89,10 @@ func (o *outboxShadow) record(ctx context.Context, uid uuid.UUID, rivianVehicleI
 	}
 	if err != nil {
 		o.errs.WithLabelValues(typ).Inc()
-		o.logger.Warn("outbox shadow insert failed", "type", typ, "session", session, "err_kind", "insert")
+		kind := "insert"
+		if rctx.Err() != nil {
+			kind = "deadline" // the insert's own bound ran out
+		}
+		o.logger.Warn("outbox shadow insert failed", "type", typ, "session", session, "err_kind", kind)
 	}
 }
