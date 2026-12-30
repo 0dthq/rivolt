@@ -1,3 +1,4 @@
+import { placeOnly, withoutBrackets } from "./unreachable";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { DepartureClock } from "./zones";
 
@@ -81,12 +82,12 @@ export function formatRouteSummary(
 // street NAMES, so they are a place of their own, never skipped for the state behind them.
 export const isStreetPart = (x: string) => /^\d+[A-Za-z]?([-\u2013/]\d+[A-Za-z]?)?(\s|$)/.test(x) || / & /.test(x);
 // The short name of a geocoder hit: its locality when it has one (a street hit), else its name unless that is a street part.
-export const geocodePlace = (r: { name: string; locality?: string }): string | undefined => r.locality || (isStreetPart(r.name) ? undefined : r.name.split(",")[0].trim());
+export const geocodePlace = (r: { name: string; locality?: string }): string | undefined => r.locality || (isStreetPart(r.name) ? undefined : placeOnly(r.name));
 // The place name is the one set at the pick (`place`). Without it (a draft from before) the label's first part, skipping a leading house number
 // ("12 Main St, Austin, TX" is Austin).
 // placeOfLabel is that rule over a label alone: the first part that is not a street part ("500 South, St. George, UT" is St. George).
 export const placeOfLabel = (label: string) => {
-  const parts = label.split(",").map((x) => x.trim()).filter(Boolean);
+  const parts = withoutBrackets(label).split(",").map((x) => x.trim()).filter(Boolean);
   const named = parts.findIndex((x) => !isStreetPart(x));
   return (named >= 0 ? parts[named] : parts[0]) || "";
 };
@@ -124,25 +125,30 @@ function announceEdit(open: boolean) {
 }
 
 export function useRouteBarCollapse(hasResult: boolean, resultKey: unknown, planning = false) {
-  const [editing, setEditing] = useState(false);
+  // The result the form was opened over. Another result finds it folded in its very first render, before the page is put at the map.
+  const [openOver, setOpenOver] = useState<{ key: unknown } | null>(null);
   const bodyId = useId();
+  const editing = hasResult && openOver !== null && openOver.key === resultKey;
   const wasEditing = useRef(false);
-  wasEditing.current = editing;
   useEffect(() => {
     // A new result (or none) closes the form without Done: the sheet comes back all the same.
     if (wasEditing.current) announceEdit(false);
-    setEditing(false);
+    wasEditing.current = false;
+    setOpenOver(null);
   }, [resultKey, hasResult]);
   useEffect(() => {
     if (!planning || !hasResult || wasEditing.current) return;
     announceEdit(true);
-    setEditing(true);
+    wasEditing.current = true;
+    setOpenOver({ key: resultKey });
   }, [planning]); // eslint-disable-line react-hooks/exhaustive-deps
   const collapsed = hasResult && !editing;
   const toggle = useCallback(() => {
-    if (hasResult) announceEdit(!editing);
-    setEditing((v) => !v);
-  }, [hasResult, editing]);
+    if (!hasResult) return;
+    announceEdit(!editing);
+    wasEditing.current = !editing;
+    setOpenOver(editing ? null : { key: resultKey });
+  }, [hasResult, editing, resultKey]);
   return { collapsed, toggle, bodyId };
 }
 
