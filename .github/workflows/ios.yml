@@ -157,12 +157,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: github.event_name == 'push'
         continue-on-error: true
+        timeout-minutes: 2   # a hung step fails and the Mac jobs run; the job's own limit would skip them
         with:
           fetch-depth: 0   # the PR's head and main, to compare their files
       - name: Does the merged PR's own full run test this commit's app?
         id: twin
         if: github.event_name == 'push'
         continue-on-error: true
+        timeout-minutes: 2   # a hung step fails and the Mac jobs run; the job's own limit would skip them
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
