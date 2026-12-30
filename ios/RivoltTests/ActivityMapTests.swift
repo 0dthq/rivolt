@@ -146,6 +146,108 @@ final class ActivityMapTests: XCTestCase {
         XCTAssertEqual(UIColor(TripWay.out.color(twoWays: true)).resolvedColor(with: light), UIColor(red: 0x04 / 255.0, green: 0x78 / 255.0, blue: 0x57 / 255.0, alpha: 1))
     }
 
+    /// The phone in light, the app set to dark: the style can load before the map view has the app's dark.
+    func testTheLanesTakeTheAppsDarkNotTheViews() throws {
+        let road = [DriveRoute.Point(lat: 30, lon: -97), .init(lat: 32, lon: -97)]
+        let drives = [ActivityMapModel.Drive(id: "o", startedAt: .now, points: road, way: .out),
+                      ActivityMapModel.Drive(id: "b", startedAt: .now, points: road.reversed(), way: .back)]
+        let coordinator = ActivityMapRepresentable.Coordinator(drives: drives, charges: [], filter: .all, onHealth: { _ in })
+        coordinator.dark = true
+        let map = MLNMapView.displayOnly(styleJSON: try XCTUnwrap(MapStyle.json(dark: true, server: URL(string: "https://rivolt.example")!)), watch: coordinator, interactive: true)
+        map.overrideUserInterfaceStyle = .light
+        let deadline = Date().addingTimeInterval(5)
+        while map.style?.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("drives")) == nil, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        let style = try XCTUnwrap(map.style)
+        coordinator.styleLoaded(map, style)
+        XCTAssertNil(style.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("casing")), "no white halo in dark")
+        XCTAssertTrue(Self.has(style.image(forName: ActivityMapRepresentable.Coordinator.layerID("arrow") + "-out"), 0x34, 0xD3, 0x99), "the dark map's colour")
+    }
+
+    /// Every theme colour on the map follows the app, both ways round: the L2 ring's centre is the page's background.
+    func testTheMapFollowsTheAppNotThePhone() throws {
+        for dark in [true, false] {
+            let coordinator = ActivityMapRepresentable.Coordinator(drives: [], charges: [MapCharge(id: "c", startedAt: .now, lat: 30, lon: -97, maxPowerKW: 9, kind: "ac")],
+                                                                   filter: .all, onHealth: { _ in })
+            coordinator.dark = dark
+            let server = URL(string: "https://rivolt.example")!
+            let map = MLNMapView.displayOnly(styleJSON: try XCTUnwrap(MapStyle.json(dark: dark, server: server)), watch: coordinator, interactive: true)
+            map.overrideUserInterfaceStyle = dark ? .light : .dark
+            let id = ActivityMapRepresentable.Coordinator.layerID("charge-\(MapCharge.Bucket.l2.rawValue)")
+            let deadline = Date().addingTimeInterval(5)
+            while map.style?.layer(withIdentifier: id) == nil, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            let style = try XCTUnwrap(map.style)
+            UITraitCollection(userInterfaceStyle: dark ? .light : .dark).performAsCurrent { coordinator.styleLoaded(map, style) }
+            let ring = try XCTUnwrap(style.layer(withIdentifier: id) as? MLNCircleStyleLayer)
+            var white: CGFloat = 0
+            try XCTUnwrap(ring.circleColor.constantValue as? UIColor).getWhite(&white, alpha: nil)
+            XCTAssertEqual(white < 0.5, dark, "the ring's centre, app dark \(dark)")
+        }
+    }
+
+    /// Light or dark switched while the page is open: the halo goes and comes, and the lines take the other colours.
+    func testSwitchingLightAndDarkRecoloursTheLanes() throws {
+        let road = [DriveRoute.Point(lat: 30, lon: -97), .init(lat: 32, lon: -97)]
+        let drives = [ActivityMapModel.Drive(id: "o", startedAt: .now, points: road, way: .out),
+                      ActivityMapModel.Drive(id: "b", startedAt: .now, points: road.reversed(), way: .back)]
+        let coordinator = ActivityMapRepresentable.Coordinator(drives: drives, charges: [], filter: .all, onHealth: { _ in })
+        let server = URL(string: "https://rivolt.example")!
+        coordinator.dark = false
+        let map = MLNMapView.displayOnly(styleJSON: try XCTUnwrap(MapStyle.json(dark: false, server: server)), watch: coordinator, interactive: true)
+        map.overrideUserInterfaceStyle = .light
+        let casing = ActivityMapRepresentable.Coordinator.layerID("casing"), arrow = ActivityMapRepresentable.Coordinator.layerID("arrow") + "-out"
+        func wait(_ done: () -> Bool) {
+            let deadline = Date().addingTimeInterval(5)
+            while !done(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        }
+        wait { map.style?.layer(withIdentifier: casing) != nil }
+        XCTAssertNotNil(map.style?.layer(withIdentifier: casing))
+        XCTAssertTrue(Self.has(map.style?.image(forName: arrow), 0x04, 0x78, 0x57))
+        for dark in [true, false] {
+            coordinator.dark = dark
+            coordinator.setStyle(try XCTUnwrap(MapStyle.json(dark: dark, server: server)), on: map)
+            wait { map.style?.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("drives")) != nil && (map.style?.layer(withIdentifier: casing) == nil) == dark }
+            XCTAssertEqual(map.style?.layer(withIdentifier: casing) == nil, dark, "halo, dark \(dark)")
+            XCTAssertTrue(dark ? Self.has(map.style?.image(forName: arrow), 0x34, 0xD3, 0x99) : Self.has(map.style?.image(forName: arrow), 0x04, 0x78, 0x57), "colour, dark \(dark)")
+        }
+    }
+
+    /// Whether the image has a pixel of this colour.
+    private static func has(_ image: UIImage?, _ r: Int, _ g: Int, _ b: Int) -> Bool {
+        guard let cg = image?.cgImage else { return false }
+        var d = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+        CGContext(data: &d, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: cg.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        for i in stride(from: 0, to: d.count, by: 4) where d[i + 3] > 250 {
+            let dr: Int = abs(Int(d[i]) - r)
+            let dg: Int = abs(Int(d[i + 1]) - g)
+            let db: Int = abs(Int(d[i + 2]) - b)
+            if dr < 8, dg < 8, db < 8 { return true }
+        }
+        return false
+    }
+
+    /// A charge's mark on an arrow's spot: the arrow slides along the line, none is dropped.
+    func testArrowsKeepClearOfAChargesMark() throws {
+        let road = [DriveRoute.Point(lat: 30, lon: -97), .init(lat: 32, lon: -97)]
+        let drives = [ActivityMapModel.Drive(id: "o", startedAt: .now, points: road, way: .out),
+                      ActivityMapModel.Drive(id: "b", startedAt: .now, points: road.reversed(), way: .back)]
+        let zoom = 9.0, plain = ActivityMapRepresentable.Coordinator.laid(drives, zoom: zoom).arrows
+        let under = try XCTUnwrap(plain.first { $0.way == "out" })
+        let charge = MapCharge(id: "c", startedAt: .now, lat: under.at.latitude, lon: under.at.longitude, maxPowerKW: 180, kind: "dcfc")
+        let moved = ActivityMapRepresentable.Coordinator.laid(drives, zoom: zoom, charges: [charge]).arrows
+        XCTAssertEqual(moved.count, plain.count)
+        let world = 512 * pow(2, zoom)
+        // North-south here: screen points from degrees of latitude, Mercator at about 31 N.
+        let perDegree: Double = world / 360 / cos(charge.lat * Double.pi / 180)
+        var gap = Double.infinity
+        for arrow in moved where arrow.way == "out" {
+            let apart: Double = abs(arrow.at.latitude - charge.lat)
+            gap = min(gap, apart * perDegree)
+        }
+        let clear: CGFloat = ActivityMapRepresentable.fastBadge / 2 + WayLanes.map.arrowLong / 2
+        XCTAssertGreaterThan(gap, Double(clear))
+    }
+
     func testTheLanesAndArrowsAreTheWebsNumbers() throws {
         struct Numbers: Decodable { let line, casing, offset, arrowLong, arrowWide, rim, round: CGFloat }
         struct Pair: Decodable { let out, back: String }

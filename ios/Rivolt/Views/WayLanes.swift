@@ -190,8 +190,10 @@ enum WayLanes {
     }
 
     /// Where arrows go on one way's lines, `fractions` of the way along, and the heading there (radians, y down). The heading is
-    /// taken over a longer stretch than the arrow sits on, so a zigzag under it does not turn it sideways.
-    static func arrowPlaces(_ paths: [[CGPoint]], at fractions: [CGFloat] = arrowsAt) -> [(at: CGPoint, angle: CGFloat)] {
+    /// taken over a longer stretch than the arrow sits on, so a zigzag under it does not turn it sideways. An arrow that would
+    /// come within `clear` of a mark slides along the line to the nearest free spot.
+    static func arrowPlaces(_ paths: [[CGPoint]], at fractions: [CGFloat] = arrowsAt,
+                            avoid: [(at: CGPoint, clear: CGFloat)] = []) -> [(at: CGPoint, angle: CGFloat)] {
         let steps = paths.flatMap { p in zip(p, p.dropFirst()).map { ($0, $1, dist($0, $1)) } }.filter { $0.2 > 0 }
         let total = steps.reduce(0) { $0 + $1.2 }
         guard total > 0 else { return [] }
@@ -204,7 +206,18 @@ enum WayLanes {
             let (a, b, _) = steps[steps.count - 1]
             return (b, atan2(b.y - a.y, b.x - a.x))
         }
-        return fractions.map { f in
+        func free(_ d: CGFloat) -> Bool {
+            let p = point(d).at
+            return avoid.allSatisfy { dist(p, $0.at) >= $0.clear }
+        }
+        return fractions.map { wanted in
+            var f = wanted
+            // A step of 2 points either way; where the whole line is under marks it stays put.
+            for k in 0...Int(total / 4) {
+                let off = CGFloat(k) * 2 / total
+                if wanted + off < 1, free(total * (wanted + off)) { f = wanted + off; break }
+                if wanted - off > 0, free(total * (wanted - off)) { f = wanted - off; break }
+            }
             let here = point(total * f), from = point(total * (f - span)).at, to = point(total * (f + span)).at
             // A way that turns back on itself has no chord to read: keep the line's own heading.
             let angle = dist(from, to) > total * span * 0.2 ? atan2(to.y - from.y, to.x - from.x) : here.angle

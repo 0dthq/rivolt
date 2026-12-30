@@ -190,7 +190,7 @@ struct ActivityMapView: View {
         ZStack {
             if health != .failed, let style = MapStyle.json(dark: scheme == .dark, server: state.mapServer) {
                 ActivityMapRepresentable(styleJSON: style, drives: drives, charges: charges, filter: filter, interactive: interactive, recenter: recenter, covered: covered,
-                                         onHealth: { health = $0 }, onPick: onPick)
+                                         dark: scheme == .dark, onHealth: { health = $0 }, onPick: onPick)
                     .accessibilityElement()
                     .accessibilityLabel(label)
                     // The legend above the credit, each at most two lines.
@@ -287,6 +287,8 @@ struct ActivityMapRepresentable: UIViewRepresentable {
     var interactive = true
     var recenter = 0
     var covered: CGFloat = 0
+    /// The app's light or dark, which the map view itself may not have yet when its style loads.
+    var dark: Bool? = nil
     var onHealth: (MapHealth) -> Void = { _ in }
     var onPick: (ActivityMapPick) -> Void = { _ in }
 
@@ -310,7 +312,9 @@ struct ActivityMapRepresentable: UIViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(drives: drives, charges: charges, filter: filter, onHealth: onHealth, onPick: onPick)
+        let coordinator = Coordinator(drives: drives, charges: charges, filter: filter, onHealth: onHealth, onPick: onPick)
+        coordinator.dark = dark
+        return coordinator
     }
 
     func makeUIView(context: Context) -> MLNMapView {
@@ -325,6 +329,7 @@ struct ActivityMapRepresentable: UIViewRepresentable {
 
     func updateUIView(_ map: MLNMapView, context: Context) {
         context.coordinator.onPick = onPick
+        context.coordinator.dark = dark
         context.coordinator.setStyle(styleJSON, on: map)
         context.coordinator.update(drives: drives, charges: charges, filter: filter, on: map)
         context.coordinator.cover(covered, on: map)
@@ -336,6 +341,7 @@ struct ActivityMapRepresentable: UIViewRepresentable {
         private(set) var charges: [MapCharge]
         private(set) var filter: ActivityFilter
         var onPick: (ActivityMapPick) -> Void
+        var dark: Bool?
         private var sources: [String: MLNShapeSource] = [:]
         private var fitted = false
         private var recentered = 0
@@ -359,7 +365,7 @@ struct ActivityMapRepresentable: UIViewRepresentable {
         private var laidZoom: Double = 6
 
         private func shapes() -> [String: MLNShape] {
-            let laid = Self.laid(drives, zoom: laidZoom)
+            let laid = Self.laid(drives, zoom: laidZoom, charges: charges)
             let lines: [MLNPolylineFeature] = zip(drives, laid.lines).map { d, line in
                 var c = line
                 let f = MLNPolylineFeature(coordinates: &c, count: UInt(c.count))
@@ -397,7 +403,7 @@ struct ActivityMapRepresentable: UIViewRepresentable {
 
         /// The lines to draw and the arrows on them. A there and back is two smoothed lanes, laid in the map's own points at
         /// `zoom` as the web lays them on screen; everything else is the drives as stored. `turn` is degrees clockwise from east.
-        static func laid(_ drives: [ActivityMapModel.Drive], zoom: Double) -> (lines: [[CLLocationCoordinate2D]], arrows: [(way: String, at: CLLocationCoordinate2D, turn: Double)]) {
+        static func laid(_ drives: [ActivityMapModel.Drive], zoom: Double, charges: [MapCharge] = []) -> (lines: [[CLLocationCoordinate2D]], arrows: [(way: String, at: CLLocationCoordinate2D, turn: Double)]) {
             guard twoWays(drives) else { return (drives.map { $0.points.map(coordinate) }, []) }
             // The whole world in points at this zoom (512 pt tiles), web Mercator.
             let world = 512 * pow(2, zoom)
@@ -414,10 +420,16 @@ struct ActivityMapRepresentable: UIViewRepresentable {
             // Two drives meet when one ends within 100 m of where the next starts.
             let lanes = WayLanes.lanes(drives.map { (way: $0.way?.rawValue ?? "", points: $0.points.map(point)) },
                                        look: WayLanes.map, taper: 28, join: 100 / metersPerPoint)
+            // A charge's mark covers what is under it: the arrows keep clear of it by its own size.
+            let marks = charges.map { c in
+                (at: point(DriveRoute.Point(lat: c.lat, lon: c.lon)),
+                 clear: (c.bucket == .fast ? ActivityMapRepresentable.fastBadge : ThemeTokens.mapDot + 2 * ThemeTokens.mapDotRing) / 2
+                     + WayLanes.map.arrowLong / 2 + WayLanes.map.rim)
+            }
             var arrows: [(way: String, at: CLLocationCoordinate2D, turn: Double)] = []
             for way in ["out", "back"] {
                 let mine = zip(drives, lanes).filter { $0.0.way?.rawValue == way }.map { $0.1 }
-                for place in WayLanes.arrowPlaces(mine) { arrows.append((way, back(place.at), Double(place.angle) * 180 / .pi)) }
+                for place in WayLanes.arrowPlaces(mine, avoid: marks) { arrows.append((way, back(place.at), Double(place.angle) * 180 / .pi)) }
             }
             var lines: [[CLLocationCoordinate2D]] = []
             for (d, lane) in zip(drives, lanes) {
@@ -443,6 +455,12 @@ struct ActivityMapRepresentable: UIViewRepresentable {
         static var chargeLayers: [String] { MapCharge.Bucket.allCases.map { layerID("charge-\($0.rawValue)") } }
 
         override func styleLoaded(_ map: MLNMapView, _ style: MLNStyle) {
+            // A theme colour takes its light or dark as it is handed to MapLibre: the app's, which the map view may not have yet.
+            let traits = dark.map { UITraitCollection(userInterfaceStyle: $0 ? .dark : .light) } ?? map.traitCollection
+            traits.performAsCurrent { draw(map, style, traits) }
+        }
+
+        private func draw(_ map: MLNMapView, _ style: MLNStyle, _ traits: UITraitCollection) {
             MapLoadWatch.clear(style, prefix: ActivityMapRepresentable.sourceID)
             style.setImage(Self.fastBadge(), forName: ActivityMapRepresentable.fastImage)
             sources = [:]
@@ -453,8 +471,8 @@ struct ActivityMapRepresentable: UIViewRepresentable {
             }
             let line = MLNLineStyleLayer(identifier: Self.layerID("drives"), source: sources["drives"]!)
             let twoWays = Self.twoWays(drives)
-            // MapLibre takes one colour: the one for this map's light or dark.
-            func ink(_ way: TripWay) -> UIColor { UIColor(way.color(twoWays: twoWays)).resolvedColor(with: map.traitCollection) }
+            // MapLibre takes one colour: the one for the app's light or dark.
+            func ink(_ way: TripWay) -> UIColor { UIColor(way.color(twoWays: twoWays)).resolvedColor(with: traits) }
             line.lineColor = NSExpression(forMLNMatchingKey: NSExpression(forKeyPath: "way"),
                                           in: Dictionary(uniqueKeysWithValues: TripWay.allCases.map { (NSExpression(forConstantValue: $0.rawValue), NSExpression(forConstantValue: ink($0))) }),
                                           default: NSExpression(forConstantValue: UIColor(Theme.mapDrive)))
@@ -464,7 +482,7 @@ struct ActivityMapRepresentable: UIViewRepresentable {
             line.lineCap = NSExpression(forConstantValue: "round")
             line.lineJoin = NSExpression(forConstantValue: "round")
             // The white halo under the lanes, on the light map only.
-            if twoWays && map.traitCollection.userInterfaceStyle != .dark {
+            if twoWays && traits.userInterfaceStyle != .dark {
                 let casing = MLNLineStyleLayer(identifier: Self.layerID("casing"), source: sources["drives"]!)
                 casing.lineColor = NSExpression(forConstantValue: UIColor.white)
                 casing.lineWidth = NSExpression(forConstantValue: WayLanes.map.casing)

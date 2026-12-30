@@ -1,0 +1,1 @@
+- iPhone: the Activity map follows the app's own light or dark setting, also when it differs from the phone's.
