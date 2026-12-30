@@ -31,7 +31,7 @@ import { RAMPS } from "./metrics";
 import { chargingStopCount, isChargingWaypoint } from "../plan/waypoints";
 import { cumulative, pointAtShare, shareOfPoint } from "../plan/elevation";
 import { tripTotalsText } from "../plan/tripTotals";
-import { measurePill, pillAwayFromLine, pillBox, pillSide, placeStopPill, setPills, type Box, type PillSpec, RESERVE_LAYER } from "./pills";
+import { lineRunsUpAndDown, measurePill, pillAwayFromLine, pillBox, pillSide, placeStopPill, setPills, type Box, type PillSpec, RESERVE_LAYER } from "./pills";
 import { watchDrawn } from "./drawn";
 import { localUnits, usePreferences } from "../lib/preferences";
 import { MAP_CAPTION_PX } from "../lib/mapCaption";
@@ -931,7 +931,8 @@ export function TripRouteMap({
           if (size) { const b = pillBox(map.project(ll), side.anchor, side.offset, size); taken.push(b); placed.push(b); }
           specs.push({ id: `wp${i}`, text, lngLat: ll, ...side, dot: i === 0 ? START_COLOR : END_COLOR, priority: i === 0 ? 0 : 1 });
         }
-        // A stop's pill goes above its pin, centred on it, or below, or beside it, wherever it clears what is taken; none fits: dropped.
+        // A stop's pill goes above its pin, centred on it, or below, or beside it (beside first where the line runs up and down), wherever it clears
+        // what is taken; none fits: dropped.
         for (let i = 1; i < last; i++) {
           const w = ws[i];
           const ll: [number, number] = [w.Longitude, w.Latitude];
@@ -940,7 +941,8 @@ export function TripRouteMap({
           const size = measurePill(text);
           const usual = pillSide(map, ll);
           const pin = map.project(ll);
-          const at = size ? placeStopPill(pin, size, usual, taken.filter((b) => b !== pinBoxes[i]), view, true) : usual; // its own pin is not in its way
+          const steep = !!size && lineRunsUpAndDown(track, [w.Latitude, w.Longitude], (p) => map.project([p[1], p[0]]), size.h);
+          const at = size ? placeStopPill(pin, size, usual, taken.filter((b) => b !== pinBoxes[i]), view, true, steep) : usual; // its own pin is not in its way
           if (!at) continue;
           if (size) { const b = pillBox(pin, at.anchor, at.offset, size); taken.push(b); placed.push(b); }
           specs.push({ id: `wp${i}`, text, lngLat: ll, ...at, priority: 2 });

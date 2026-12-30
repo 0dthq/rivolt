@@ -3,6 +3,7 @@
 // under it. A transparent 22 px symbol at each pin reserves the pin's own room the same way. Without a 2D canvas (jsdom) there are no pills.
 import type { GeoJSONSource, Map as MLMap } from "maplibre-gl";
 import { MAP_CAPTION_PX } from "../lib/mapCaption";
+import type { LatLng } from "./route";
 import type { MapFlavor } from "./style";
 
 const CARD = {
@@ -210,7 +211,8 @@ const overlaps = (a: Box, b: Box, pad = 3) => a.x0 < b.x1 + pad && a.x1 > b.x0 -
 // stops' pills) and stays inside the view: its usual side, then the other side, then above and below the pin on each side. null when none fits:
 // the pill is dropped (the symbol layer would drop it anyway, but then the stop shows no detail, where another side would have shown it).
 // With `over` (the planner's stops) the order is above the pin, centred on it, then below, and only then beside it: a label to the side of one pin
-// sits midway to the next, and a reader can't tell whose it is.
+// sits midway to the next, and a reader can't tell whose it is. Where the line through the pin runs up and down (`steep`), above and below would
+// lie on the route, so beside comes first: right, then left.
 export function placeStopPill(
   pin: { x: number; y: number },
   size: { w: number; h: number },
@@ -218,6 +220,7 @@ export function placeStopPill(
   taken: Box[],
   view: { w: number; h: number },
   over = false,
+  steep = false,
 ): { anchor: string; offset: [number, number] } | null {
   const usualRight = usual.anchor.endsWith("right");
   const other: { anchor: string; offset: [number, number] } = usualRight ? { anchor: "left", offset: [16, 0] } : { anchor: "right", offset: [-16, 0] };
@@ -228,7 +231,8 @@ export function placeStopPill(
     usualRight ? { anchor: "bottom-left", offset: [4, -18] } : { anchor: "bottom-right", offset: [-4, -18] },
   ];
   const centred: typeof corners = [{ anchor: "bottom", offset: [0, -18] }, { anchor: "top", offset: [0, 18] }];
-  const cands = [...(over ? centred : []), usual, other, ...corners];
+  const beside: typeof corners = [{ anchor: "left", offset: [16, 0] }, { anchor: "right", offset: [-16, 0] }];
+  const cands = [...(!over ? [usual, other] : steep ? [...beside, ...centred] : [...centred, usual, other]), ...corners];
   for (const c of cands) {
     const b = pillBox(pin, c.anchor, c.offset, size);
     if (b.x0 < 4 || b.y0 < 4 || b.x1 > view.w - 4 || b.y1 > view.h - 4) continue;
@@ -236,6 +240,37 @@ export function placeStopPill(
     return c;
   }
   return null;
+}
+
+// lineRunsUpAndDown says whether the line at a pin is steeper than 45° on the screen, looking `reach` px along it each way from its nearest point.
+// The two ways are added up without their signs, so a spur out to a charger and back does not cancel itself.
+export function lineRunsUpAndDown(path: LatLng[], pin: LatLng, project: (p: LatLng) => { x: number; y: number }, reach: number): boolean {
+  if (path.length < 2) return false;
+  const k = Math.cos((pin[0] * Math.PI) / 180);
+  let after = 1, foot = path[0], nearest = Infinity;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i];
+    const x = (b[1] - a[1]) * k, y = b[0] - a[0];
+    const t = Math.min(1, Math.max(0, ((pin[1] - a[1]) * k * x + (pin[0] - a[0]) * y) / (x * x + y * y || 1)));
+    const f: LatLng = [a[0] + t * y, a[1] + t * (b[1] - a[1])];
+    const d = Math.hypot((f[1] - pin[1]) * k, f[0] - pin[0]);
+    if (d < nearest) { after = i; foot = f; nearest = d; }
+  }
+  const from = project(foot);
+  let wide = 0, tall = 0;
+  for (const step of [-1, 1]) {
+    let end = from, gone = 0;
+    for (let i = step < 0 ? after - 1 : after; i >= 0 && i < path.length && gone < reach; i += step) {
+      const next = project(path[i]);
+      const far = Math.hypot(next.x - from.x, next.y - from.y);
+      const part = far > reach ? (reach - gone) / (far - gone) : 1; // stop `reach` px from the pin
+      end = { x: end.x + (next.x - end.x) * part, y: end.y + (next.y - end.y) * part };
+      gone = far;
+    }
+    wide += Math.abs(end.x - from.x);
+    tall += Math.abs(end.y - from.y);
+  }
+  return tall > wide;
 }
 
 // startPillText is the drive map's start pill: just the time ("9:23 PM"); the pin's colour says which end it is. A drive that ends where it began (a
