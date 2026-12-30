@@ -53,6 +53,12 @@ func TestSwitchWatchAndClaim(t *testing.T) {
 	if watching() != 1 {
 		t.Fatal("switched on, not watched")
 	}
+	if won, err := src.Claim(ctx, uid, trip, "41,-100"); err != nil || won {
+		t.Fatalf("never seen short, claimed: %v %v", won, err)
+	}
+	if err := src.Short(ctx, uid, trip, "41,-100"); err != nil {
+		t.Fatal(err)
+	}
 	for i, want := range []bool{true, false} {
 		if won, err := src.Claim(ctx, uid, trip, "41,-100"); err != nil || won != want {
 			t.Fatalf("claim %d: %v %v", i, won, err)
@@ -63,6 +69,12 @@ func TestSwitchWatchAndClaim(t *testing.T) {
 	}
 	if won, err := src.Claim(ctx, uid, trip, "41,-100"); err != nil || !won {
 		t.Fatalf("a later charge at the same stop: %v %v", won, err)
+	}
+	if _, err := pool.ExecContext(ctx, `UPDATE next_stop_switches SET enabled_at = now() - interval '90 days'`); err != nil {
+		t.Fatal(err)
+	}
+	if watching() != 1 {
+		t.Fatal("a switch set long before its trip is still on")
 	}
 	if _, err := pool.ExecContext(ctx, `DELETE FROM saved_trips WHERE id = $1`, trip); err != nil {
 		t.Fatal(err)

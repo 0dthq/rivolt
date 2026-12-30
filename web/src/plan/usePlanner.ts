@@ -780,6 +780,8 @@ export function usePlanner() {
     onSuccess: (saved) => {
       qc.invalidateQueries({ queryKey: ["savedTrips"] });
       qc.invalidateQueries({ queryKey: ["savedTripVersions", saved.id] });
+      // The saved plan's charge stops may have changed.
+      qc.invalidateQueries({ queryKey: ["trips", "next-stop", saved.id] });
     },
     onError: (e) => {
       // Changed elsewhere: the list still has it as it was, name and all.

@@ -202,7 +202,7 @@ func TestAppDeletesHistoryOnAStepUp(t *testing.T) {
 		"own_trip_items":              `WITH t AS (INSERT INTO own_trips (user_id, vehicle_id) VALUES ($1, 'rv-left') RETURNING user_id, id) INSERT INTO own_trip_items (user_id, vehicle_id, kind, activity_id, trip_id, started_at, ended_at) SELECT user_id, 'rv-left', 'drive', 'd', id, $2::timestamptz, $2::timestamptz FROM t`,
 		"push_notifications":          `INSERT INTO push_notifications (id, user_id, kind, title, body, created_at) VALUES (gen_random_uuid(), $1, 'k', 't', 'b', $2)`,
 		"peak_rate_alerts":            `INSERT INTO peak_rate_alerts (user_id, vehicle_id, plugged_after, sent_at) SELECT $1, id, $2::timestamptz, $2 FROM vehicles WHERE user_id = $1 LIMIT 1`,
-		"next_stop_alerts":            `INSERT INTO next_stop_alerts (user_id, saved_trip_id, stop_key, sent_at) SELECT $1, id, 'k', $2::timestamptz FROM saved_trips WHERE user_id = $1`,
+		"next_stop_alerts":            `INSERT INTO next_stop_alerts (user_id, saved_trip_id, stop_key, short_at, sent_at) SELECT $1, id, 'k', $2::timestamptz, $2::timestamptz FROM saved_trips WHERE user_id = $1`,
 		"left_open_alerts":            `INSERT INTO left_open_alerts (user_id, vehicle_id, episode_started_at) SELECT $1, id, $2::timestamptz FROM vehicles WHERE user_id = $1 LIMIT 1`,
 		"archive_months":              `INSERT INTO archive_months (user_id, vehicle_id, month, rows, first_at, last_at, sha256_object, bytes) SELECT $1, id, $2::date, 1, $2, $2, 'x', 1 FROM vehicles WHERE user_id = $1 LIMIT 1`,
 		"vehicle_state_y2024_03_full": `INSERT INTO vehicle_state_y2024_03_full VALUES ($1, $2)`,
