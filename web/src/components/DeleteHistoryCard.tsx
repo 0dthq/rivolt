@@ -31,7 +31,7 @@ export function DeleteHistoryCard({ now }: { now?: Date }) {
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor="delete-before" className="text-neutral-300">Delete everything before</label>
-          <select id="delete-before" value={before} onChange={(e) => { setBefore(e.target.value); setSure(false); }} className="rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-neutral-100">
+          <select id="delete-before" value={before} onChange={(e) => { setBefore(e.target.value); setSure(false); }} className="max-w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-neutral-100">
             {choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
           </select>
         </div>
