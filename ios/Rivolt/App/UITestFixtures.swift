@@ -43,7 +43,26 @@ enum UITestLaunch {
         let defaults = UserDefaults(suiteName: "rivolt-uitest") ?? .standard
         defaults.removePersistentDomain(forName: "rivolt-uitest")
         defaults.set("https://uitest.invalid", forKey: "rivolt.server_url")
+        tapNotifications()
         return AppState(tokens: FixtureTokens(), defaults: defaults, session: URLSession(configuration: config))
+    }
+
+    /// A tapped notification, by the target the server stores (`/plan?trip=…`). RIVOLT_UITEST_TAP is there before the app draws anything, as
+    /// on a launch from the tap; RIVOLT_UITEST_TAP_FILE is a later tap, read once the test has made that file.
+    @MainActor
+    private static func tapNotifications() {
+        let env = ProcessInfo.processInfo.environment
+        if let target = env["RIVOLT_UITEST_TAP"] { NotificationManager.shared.pendingRoute = .parse(target) }
+        guard let path = env["RIVOLT_UITEST_TAP_FILE"] else { return }
+        Task { @MainActor in
+            while !Task.isCancelled {
+                if let target = try? String(contentsOfFile: path, encoding: .utf8) {
+                    NotificationManager.shared.pendingRoute = .parse(target)
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
     }
 }
 

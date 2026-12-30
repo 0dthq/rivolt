@@ -37,17 +37,13 @@ struct TripPlanView: View {
     @State private var notifiedProblem: String?
 
     /// A tapped trip-recap notification: open that trip, so its Plan vs actual is on screen. Here, not on the saved list, which isn't on
-    /// screen with the map or when it has no trips. The route is cleared either way.
+    /// screen with the map or when it has no trips. The route is cleared once answered; a later tap that took over keeps it.
     private func openNotifiedTrip() async {
         guard case .trip(let id)? = state.notifications.pendingRoute else { return }
-        defer { state.notifications.pendingRoute = nil }
-        if let trip = await saved.trip(id, source: state.client) {
-            if !saved.open(trip, on: model) { notifiedProblem = "“\(trip.name)” can't be opened in the app. Plan it again to save it in a form that can." }
-        } else if case .failed = saved.phase {
-            notifiedProblem = "Couldn't load that trip. Check your connection and tap the notification again."
-        } else {
-            notifiedProblem = "That trip isn't in your saved trips any more."
-        }
+        let outcome = await saved.openNotified(id, on: model, source: state.client)
+        guard outcome != .superseded else { return }
+        state.notifications.pendingRoute = nil
+        if case .problem(let words) = outcome { notifiedProblem = words }
     }
 
     var body: some View {

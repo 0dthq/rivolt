@@ -59,6 +59,23 @@ final class SavedTripsModel {
         return trips.first { $0.id == id }
     }
 
+    /// What a tapped recap came to. `superseded`: a later tap took over while this one was reading, and the route is that one's.
+    enum Tapped: Equatable {
+        case opened
+        case problem(String)
+        case superseded
+    }
+
+    func openNotified(_ id: String, on screen: TripPlanModel, source: some SavedTripSource) async -> Tapped {
+        let found = await trip(id, source: source)
+        if Task.isCancelled { return .superseded }
+        if let found {
+            return open(found, on: screen) ? .opened : .problem("“\(found.name)” can't be opened in the app. Plan it again to save it in a form that can.")
+        }
+        if case .failed = phase { return .problem("Couldn't load that trip. Check your connection and tap the notification again.") }
+        return .problem("That trip isn't in your saved trips any more.")
+    }
+
     /// Puts a saved trip on `screen`; false when it can't be shown.
     func open(_ trip: SavedTrip, on screen: TripPlanModel) -> Bool {
         guard let r = SavedTripLogic.restore(trip) else { return false }

@@ -186,6 +186,22 @@ final class ActivityModelTests: XCTestCase {
     private let month = PeriodMonth(containing: at("2026-09-15T00:00:00Z"), calendar: cal("UTC"))
     private func sample() throws -> ActivityResponse { try Fixture.decode(ActivityResponse.self, "activity") }
 
+    /// A list read while the charge was running has it with half-way figures, so a listed charge is read again too.
+    func testANotifiedChargeIsReadAgainEvenWhenItIsListed() async throws {
+        let full = try sample(), id = try XCTUnwrap(full.charges.first?.id)
+        let model = ActivityModel()
+        await model.load(source: FakeActivity(result: .success(full)), vehicleID: "a", month: month, calendar: cal("UTC"))
+        var reads = 0
+        let found = await model.charge(id) { reads += 1 }
+        XCTAssertEqual(found?.id, id)
+        XCTAssertEqual(reads, 1)
+        let unread = await model.charge(id) {
+            await model.load(source: FakeActivity(result: .failure(URLError(.badServerResponse))), vehicleID: "a", month: month, force: true,
+                             calendar: cal("UTC"), retryAfter: .zero)
+        }
+        XCTAssertNil(unread, "figures that could not be read again are not shown as the finished charge")
+    }
+
     func testANotifiedChargeTheListDoesNotHaveYetIsReadAgain() async throws {
         let full = try sample(), id = try XCTUnwrap(full.charges.first?.id)
         let model = ActivityModel(response: ActivityResponse(drives: full.drives, charges: []))
@@ -193,10 +209,6 @@ final class ActivityModelTests: XCTestCase {
             await model.load(source: FakeActivity(result: .success(full)), vehicleID: "a", month: month, force: true, calendar: cal("UTC"))
         }
         XCTAssertEqual(found?.id, id)
-        var reads = 0
-        let again = await model.charge(id) { reads += 1 }
-        XCTAssertEqual(again?.id, id)
-        XCTAssertEqual(reads, 0, "a charge already listed costs no read")
     }
 
     func testAnAnswerIsReusedForFifteenMinutesAndAPullReadsAgain() async throws {

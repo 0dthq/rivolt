@@ -146,7 +146,7 @@ struct ActivityView: View {
         if filter == .trips { filter = .all }
         Task {
             if let c = await model.charge(id, reread: { await load(force: true) }) { picked = .charge(c) }
-            else { notifiedProblem = model.failed ? "Couldn't load that charge. Pull down to try again." : "That charge isn't in the list for the dates on screen." }
+            else { notifiedProblem = model.failed ? "Couldn't load that charge. Pull down to try again." : "That charge isn't in the list on screen. Check the truck and dates above." }
         }
     }
 
