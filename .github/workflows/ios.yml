@@ -56,7 +56,7 @@ env:
 
 # Five Macs, five lanes, repo-wide (test-speed, Dec 30): each macOS job waits in its lane's concurrency group, so no more than five ever run and a
 # waiting job asks for no Mac (it can't be dropped as "not acquired by Runner"). `queue: max` keeps every waiting job, first come first served;
-# a newer run of the same PR or of main still cancels the older one (the workflow's group above). The lanes are cut by measured minutes so that a
+# a newer run of the same PR or of main still cancels the older one (the workflow's group above).  The label-gated picture jobs (screenshots, appstore) are outside the lanes. The lanes are cut by measured minutes so that a
 # run takes about as long as its longest one: a = ui rest (44), b = ui plan (38), c = ui data + compat (43), d = ui trips (33), e = build-test +
 # small phone (41). A new macOS job goes into one of them (.github/ci/ios-lanes.test.sh checks it). No `needs` between macOS jobs, so a red or
 # dropped job never stops another. ios-restart.yml re-runs dropped jobs by itself.
