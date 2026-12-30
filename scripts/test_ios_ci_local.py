@@ -296,6 +296,40 @@ elif a[:2] == ["simctl", "delete"]:
         self.assertIn("the step was killed", open(os.path.join(d, "t", "job.log")).read())
 
 
+class RealWorkflow(unittest.TestCase):
+    """Every step of every check of the real ios.yml is one this runner reproduces (the step commands themselves are not run). A workflow step it does not
+    know would post local/<job>=error for every job, and queued jobs would lose the local run."""
+
+    def test_every_check_of_ios_yml_can_be_walked(self):
+        if not shutil.which("yq"):
+            self.skipTest("yq is not installed")
+        wf_ = json.loads(subprocess.run(["yq", "-o=json", ".", os.path.join(ROOT, ".github", "workflows", "ios.yml")], capture_output=True, text=True, check=True).stdout)
+        tmp = tempfile.mkdtemp()
+        ran = []
+
+        def step(script, cwd, env, log, timeout):
+            ran.append(script)
+            with open(env["GITHUB_OUTPUT"], "a") as f:
+                f.write("udid=11111111-1111-1111-1111-111111111111\n")
+            return 0
+        saved = r.run_step, r.fresh_simulator
+        r.run_step, r.fresh_simulator = step, lambda udid, label, env: ("NEW", "iPhone 17")
+        self.addCleanup(lambda: (setattr(r, "run_step", saved[0]), setattr(r, "fresh_simulator", saved[1])))
+        names = []
+        for name, _, job, entry in r.checks(wf_):
+            out = os.path.join(tmp, "out")
+            open(out, "w").close()
+            ctx = {"matrix": entry or {}, "runner": {"temp": tmp}, "steps": {}}
+            del ran[:]
+            failed = r.run_steps(job, ctx, {"GITHUB_OUTPUT": out}, tmp, os.path.join(tmp, "log"), 2 ** 40, out, "Xcode", "xcodegen", name, {}, [])
+            self.assertIsNone(failed, name)
+            if "ui-tests" in name:
+                self.assertTrue(any("ui-summary" in s for s in ran), name + ": the summary step did not run")
+            names.append(name)
+        self.assertIn("build-test", names)
+        self.assertIn("ui-tests (plan)", names)
+
+
 class DiffBusy(unittest.TestCase):
     """The iOS run holds the Mac lock and waits for infra diff-preview slots (ops/ci-local/lock.sh in rivolt-infra) to end."""
 
