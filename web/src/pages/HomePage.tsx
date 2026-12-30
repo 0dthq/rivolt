@@ -313,7 +313,7 @@ export default function HomePage() {
       />
       {!inDemo() && <ServiceNoticeBanner />}
       {setupWanted && activeVehicleID && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<span hidden data-suspense />}>
           <SetupSheet vehicleID={activeVehicleID} onClose={() => setSetupClosed(true)} />
         </Suspense>
       )}

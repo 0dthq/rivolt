@@ -96,7 +96,9 @@ export async function quiet(page: Page, { held, loops, stillFor = 0 }: { held?: 
                 const r = el.getBoundingClientRect();
                 return `${name(el)} at ${Math.round(r.top)},${Math.round(r.left)} ${Math.round(r.width)}x${Math.round(r.height)}`;
               });
-            return [`moving: ${moving.join("; ")}`, `scroll: ${window.scrollX},${window.scrollY}`, `text: ${scripted.reduce((text, el) => text.replace(el.textContent ?? "", ""), document.body.textContent ?? "")}`, ...boxes];
+            // A lazy part of the page is still to come: React holds it back behind its placeholder for 300 ms after the last request.
+            const loading = document.querySelector("[data-suspense]") ? "loading: a lazy part of the page" : "";
+            return [`moving: ${moving.join("; ")}`, loading, `scroll: ${window.scrollX},${window.scrollY}`, `text: ${scripted.reduce((text, el) => text.replace(el.textContent ?? "", ""), document.body.textContent ?? "")}`, ...boxes];
           }, loops).catch((e: Error) => e);
           if (now instanceof Error) {
             why = now.message;
@@ -106,10 +108,12 @@ export async function quiet(page: Page, { held, loops, stillFor = 0 }: { held?: 
           const changed = now.findIndex((line, i) => line !== last[i]);
           const still = changed < 0 && now.length === last.length;
           const unanswered = [...waiting].filter((r) => !held?.test(r.url()));
+          const holding = unanswered.length < waiting.size; // the test keeps a part of the page back on purpose
           if (unanswered.length) why = `unanswered: ${unanswered.map((r) => r.url()).join(" ")}`;
           else if (now[0] !== "moving: ") why = now[0];
+          else if (now[1] && !holding) why = now[1];
           else if (!still && last.length) why = `changed: ${String(last[changed]).slice(0, 200)} -> ${String(now[changed]).slice(0, 200)}`;
-          same = !unanswered.length && still && now[0] === "moving: " ? same + 1 : 0;
+          same = !unanswered.length && still && now[0] === "moving: " && (!now[1] || holding) ? same + 1 : 0;
           if (!same) since = Date.now();
           last = now;
           return same >= 3 && Date.now() - since >= stillFor;

@@ -38,7 +38,7 @@ export default function AdminPage() {
     queryFn: () => backend.whoami(),
     staleTime: 5 * 60_000,
   });
-  if (me.isLoading || adminOnly.loading) return <div className="p-4"><Spinner /></div>;
+  if (me.isLoading || adminOnly.loading) return <div className="p-4" data-suspense><Spinner /></div>;
   // Back to the page asked for (path, query and hash) after signing in, not just /admin.
   if (adminOnly.only && me.data === null) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`} replace />;
   if (!me.data || me.data.role !== "admin") {

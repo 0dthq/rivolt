@@ -77,7 +77,7 @@ export function LiveDriveTrail({ vehicleId, startedAt, lat, lon, requireDest, on
           {destinationLine(dest, distanceUnit)}
         </div>
       ) : null}
-      <Suspense fallback={<div className="h-[280px] animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />}>
+      <Suspense fallback={<div data-suspense className="h-[280px] animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />}>
         <LiveDriveMap points={points} destination={mapDest} />
       </Suspense>
     </div>
