@@ -57,6 +57,9 @@ test("an added stop is named by its place in the list and on the map, a dropped 
   const list = page.locator("[data-plan-timeline]");
   await expect(list.getByText("Victorville", { exact: true })).toBeVisible();
   await expect(list.getByText("Your stop", { exact: true })).toHaveCount(3); // the badge on both, and the dropped pin's name
+  // The map reframes once, when the chargers' answer adds its line to the strip: a press across that move never becomes a click.
+  await expect(page.getByText(/No chargers in this area/)).toBeVisible();
+  await quiet(page);
   await page.locator(".maplibregl-marker").nth(1).click();
   await expect(page.locator(".rivolt-live")).toContainText("Victorville");
 });

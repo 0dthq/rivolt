@@ -195,6 +195,27 @@ export function rampColor(stops: string[], t: number): string {
   return mix(stops[i], stops[i + 1], x - i);
 }
 
+// bridgeValues gives the track's vertices that have no sample of their own (inside a filled hole, `bare`) a value between those at the
+// hole's two ends, by distance, so the colour runs smoothly across it.
+export function bridgeValues(trackCum: number[], vals: number[], bare: boolean[]): number[] {
+  const out = vals.slice();
+  for (let i = 0; i < out.length; i++) {
+    if (!bare[i]) continue;
+    let end = i;
+    while (end < out.length && bare[end]) end++;
+    const a = i - 1;
+    for (let k = i; k < end; k++) {
+      const va = out[a];
+      const vb = out[end];
+      if (va === undefined || !Number.isFinite(va)) out[k] = vb ?? NaN;
+      else if (vb === undefined || !Number.isFinite(vb) || !(trackCum[end] > trackCum[a])) out[k] = va;
+      else out[k] = va + ((vb - va) * (trackCum[k] - trackCum[a])) / (trackCum[end] - trackCum[a]);
+    }
+    i = end - 1;
+  }
+  return out;
+}
+
 // gradientStops are the [progress, colour, ...] pairs of a line-gradient expression: the value at each of `n` evenly spaced points of the
 // track's length (interpolated from the per-vertex `vals` over the vertices' cumulative distance), clamped to [lo, hi] and coloured by the
 // ramp. Progress is strictly increasing, as MapLibre requires.

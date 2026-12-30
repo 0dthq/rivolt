@@ -130,7 +130,7 @@ export const ROLES: Record<string, { cssVar: string; use: string }> = {
   home: { cssVar: "--color-emerald-400", use: "Home dots (Money split legend, receipt rows)" },
   away: { cssVar: "--color-sky-400", use: "Away dots (Money split legend, receipt rows)" },
   awayFill: { cssVar: "--color-sky-500", use: "Away bar segment (Money split); Away chip border at 40%" },
-  fast: { cssVar: "--color-amber-400", use: "fast-charge dots and the ⚡ (Money split legend, receipt rows, Activity rail)" },
+  fast: { cssVar: "--color-amber-400", use: "fast-charge dots and icons (Money split legend, receipt rows, Activity rail)" },
   fastFill: { cssVar: "--color-amber-500", use: "Fast bar segment (Money split); Fast chip border at 40%" },
   edge: { cssVar: "--ui-edge", use: "1px top-edge highlight inside cards" },
   brandMark: { cssVar: "--color-emerald-400", use: "the Rivolt logo (Logo.tsx, text-emerald-400 in the header)" },
@@ -241,7 +241,7 @@ export const LITERALS: Record<string, Partial<Record<Theme | "both", Literal>>> 
   routeEnd: { both: { file: "src/map/DriveMap.tsx", css: 'pinElement("#f43f5e"', use: "drive route: the end pin" } },
   chargePin: { both: { file: "src/map/ChargeMap.tsx", css: 'pinElement("#f59e0b"', use: "charge map: the charge's pin, the charger square and the dashed link to it" } },
   chargeRecorded: { both: { file: "src/map/ChargeMap.tsx", css: "background:#737373;border:1.5px solid #0a0a0a", use: "charge map: the recorded GPS dot once the pin snapped to a charger" } },
-  chargePinInk: { both: { file: "src/map/ChargeMap.tsx", css: "color:#0a0a0a;font:700 13px", use: "charge map: the bolt on the charger square and the dots' rings" } },
+  chargePinInk: { both: { file: "src/map/ChargeMap.tsx", css: 'color:#0a0a0a;">', use: "charge map: the bolt on the charger square and the dots' rings" } },
   mapDrive: { both: { file: "src/map/DrivesOverviewMap.tsx", css: '"line-color": "#34d399"', use: "activity map: every drive's route (2.5 pt at 85%, round caps)" } },
   chargeFast: { both: { file: "src/map/ChargesOverviewMap.tsx", css: 'fast: "#f43f5e",', use: "activity map: a DC fast charge's dot" } },
   chargeL2: { both: { file: "src/map/ChargesOverviewMap.tsx", css: 'l2: "#06b6d4",', use: "activity map: a level 2 (AC, 3 kW and up) charge's dot" } },
@@ -288,15 +288,16 @@ export const SCALAR: Record<string, { value: number | string; file: string; css:
   "logo.wordmarkGap": { value: 8, file: "src/layout/AppLayout.tsx", css: "flex items-center gap-2 font-semibold tracking-tight text-neutral-100", use: "gap between logo and 'Rivolt' (gap-2, pt); wordmark semibold, tracking-tight, roles.textPrimary" },
   "logo.wordmarkTracking": { value: -0.025, file: "node_modules/tailwindcss/theme.css", css: "--tracking-tight: -0.025em", use: "'Rivolt' wordmark tracking (em)" },
   "tabBar.minHeight": { value: 56, file: "src/layout/TabShell.tsx", css: "min-h-14", use: "tab height (pt), plus the home-indicator inset" },
-  "tabBar.icon": { value: 22, file: "src/layout/TabShell.tsx", css: "width: 22", use: "icon size (pt), 24×24 viewBox" },
-  "tabBar.iconStroke": { value: 1.8, file: "src/layout/TabShell.tsx", css: "strokeWidth: 1.8", use: "icon stroke, round caps and joins" },
+  "tabBar.icon": { value: 22, file: "src/layout/TabShell.tsx", css: "size={22}", use: "icon size (pt), 24×24 viewBox" },
+  // The iPhone app still draws its own tab paths until it takes the icon set; its change removes this and ICONS.
+  "tabBar.iconStroke": { value: 1.8, file: "src/layout/TabShell.tsx", css: "size={22}", use: "icon stroke, round caps and joins" },
   "map.routeWidth": { value: 2.5, file: "src/map/DrivesOverviewMap.tsx", css: "ROUTE_WIDTH = 2.5", use: "activity map: every drive's route width (pt)" },
   "map.routeOpacity": { value: 0.85, file: "src/map/DrivesOverviewMap.tsx", css: "ROUTE_OPACITY = 0.85", use: "activity map: every drive's route opacity" },
   "map.dot": { value: 10, file: "src/map/ChargesOverviewMap.tsx", css: '"circle-radius": 5, "circle-color": ["get", "color"], "circle-stroke-color": flavor === "light" ? "#FFFFFF" : "#080B10", "circle-stroke-width": 1.5', use: "activity map: a charge's or a drive end's dot diameter (pt)" },
   "map.dotRing": { value: 1.5, file: "src/map/ChargesOverviewMap.tsx", css: '"circle-radius": 5, "circle-color": ["get", "color"], "circle-stroke-color": flavor === "light" ? "#FFFFFF" : "#080B10", "circle-stroke-width": 1.5', use: "activity map: the dark ring around a dot (pt)" },
 };
 
-// The tab bar's own icons (24×24 viewBox, stroked, no fill): SVG path data for SwiftUI Paths.
+// The iPhone app's tab paths (24×24 viewBox, stroked, no fill), until it takes the icon set.
 export const ICONS: Record<string, string[]> = {
   now: ["M4 15a8 8 0 1 1 16 0", "M12 15l4-5", "circle 12 15 1"],
   activity: ["circle 5 6 1.5", "circle 5 12 1.5", "circle 5 18 1.5", "M9 6h11M9 12h11M9 18h11"],
@@ -351,13 +352,6 @@ export function buildTokens(src: Sources) {
   for (const [name, s] of Object.entries(SCALAR)) {
     has(s.file, s.css);
     scalars[name] = { value: s.value, use: s.use, source: s.file };
-  }
-
-  for (const paths of Object.values(ICONS)) {
-    for (const p of paths) {
-      const frag = p.startsWith("circle ") ? (([cx, cy, r]) => `<circle cx="${cx}" cy="${cy}" r="${r}" />`)(p.split(" ").slice(1)) : `d="${p}"`;
-      has("src/layout/TabShell.tsx", frag);
-    }
   }
 
   has("src/components/Logo.tsx", `d="${BRAND_BOLT}"`);

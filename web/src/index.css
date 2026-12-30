@@ -11,6 +11,13 @@
   color utility to any element that depends on these defaults.
 */
 @layer base {
+  /* An icon (icons/index.tsx): as large as its box says, on the text's line. A utility class (hidden, a margin) still wins. */
+  .ui-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    vertical-align: -0.125em;
+  }
+
   *,
   ::after,
   ::before,
@@ -865,6 +872,8 @@ html[data-theme='light'] {
   color: rgb(52 211 153);
   opacity: 0.8;
 }
+/* The icon's own box as a block: a line inside the bolt would move its baseline, and the card would grow by 4 px. */
+.cp-bolt .ui-icon,
 .cp-bolt svg {
   display: block;
   width: 100%;

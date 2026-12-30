@@ -585,7 +585,7 @@ describe("TripRouteMap", () => {
     render(<TripRouteMap route={route} />);
     await waitFor(() => expect(FakeMarker.all).toHaveLength(3));
     expect(FakeMarker.all[0].element.textContent).toBe("");
-    expect(FakeMarker.all[1].element.textContent).toBe("⚡");
+    expect(FakeMarker.all[1].element.querySelector("[data-bolt]") ?? FakeMarker.all[1].element.closest("[data-bolt]")).not.toBeNull();
     expect(FakeMarker.all[2].element.textContent).toBe("");
   });
 

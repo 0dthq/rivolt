@@ -10,6 +10,7 @@ import PlannerShots from "./landing/PlannerShots";
 import { visitSourceProps } from "../lib/visitSource";
 import appStoreBadge from "../assets/landing/app-store-badge.svg";
 import "../styles/landing.css";
+import { Icon, arrowToIcon, chargingIcon, multiDayIcon, onTheWayIcon, phoneAppIcon, weatherIcon } from "../icons";
 
 // Public main page for signed-out visitors, rendered at "/" only when the
 // install enables it (#1909). One job: open the trip planner demo or connect
@@ -35,14 +36,6 @@ const SAMPLE_TRIP = "/demo/trips/plan?preset=7041ba4f-947f-50d3-882d-e5f5f9d08b8
 const TRIAL_CARD =
   "The demo is free: a sample truck with generated data, no account and no Rivian sign-in. Add your own truck and Rivolt Pro is yours for 30 days, with no card; the 30 days start when you connect it. Then a 7-day grace period, and recording pauses until you subscribe. Nothing is deleted, and exporting everything Rivolt holds and deleting your account are free, always."
 
-function Arrow() {
-  return (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M3 8h10M9 4l4 4-4 4" />
-    </svg>
-  );
-}
-
 // A link into the demo: in-app on an install with the demo on, else the
 // public demo host. demo_click carries only where it sits (hero or footer).
 function DemoLink({ path, where, className, children }: { path: string; where: "hero" | "footer"; className?: string; children: React.ReactNode }) {
@@ -59,12 +52,10 @@ function DemoLink({ path, where, className, children }: { path: string; where: "
   );
 }
 
-function Tile({ icon, title, children }: { icon: React.ReactNode; title: React.ReactNode; children: React.ReactNode }) {
+function Tile({ icon, title, children }: { icon: string; title: React.ReactNode; children: React.ReactNode }) {
   return (
     <article className="lp-tile rv">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        {icon}
-      </svg>
+      <Icon svg={icon} size={28} />
       <div>
         <h3>{title}</h3>
         <p>{children}</p>
@@ -109,7 +100,7 @@ export default function LandingPage() {
       <div className="cta">
         <Link to={connect.to} className="btn go">
           {signupEnabled ? "Add my truck" : connect.label}
-          <Arrow />
+          <Icon svg={arrowToIcon} size={16} />
         </Link>
         {demo && (
           <DemoLink path="/demo" where={where} className="btn">
@@ -122,7 +113,7 @@ export default function LandingPage() {
       {demo && (
         <DemoLink path={SAMPLE_TRIP} where={where} className="btn go">
           Plan a sample trip
-          <Arrow />
+          <Icon svg={arrowToIcon} size={16} />
         </DemoLink>
       )}
       <Link to={connect.to} className={demo ? "btn" : "btn go"}>
@@ -230,16 +221,16 @@ export default function LandingPage() {
               contributors · Radar: NOAA/NWS
             </p>
             <div className="lp-bento">
-              <Tile title="Stops chosen for you" icon={<path d="M13 3 5 13h6l-1 8 8-10h-6z" />}>
+              <Tile title="Stops chosen for you" icon={chargingIcon}>
                 Charger, minutes plugged in and the charge you arrive with.
               </Tile>
-              <Tile title="Weather and elevation" icon={<path d="M7 17a4.5 4.5 0 0 1 .6-8.96A6 6 0 0 1 19 9.5 3.8 3.8 0 0 1 18 17zM9 20v1M13 20v1M17 20v1" />}>
+              <Tile title="Weather and elevation" icon={weatherIcon}>
                 See how weather and climbs will affect your trip, with a live radar layer on the map.
               </Tile>
-              <Tile title="What is on the way" icon={<path d="M3 20h18M5 20V9l7-5 7 5v11M10 20v-5h4v5" />}>
+              <Tile title="What is on the way" icon={onTheWayIcon}>
                 Chargers, hotels and campgrounds, plus your own stops.
               </Tile>
-              <Tile title="Multi-day trips" icon={<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />}>
+              <Tile title="Multi-day trips" icon={multiDayIcon}>
                 Overnight stays, and plan vs actual when you are back.
               </Tile>
             </div>
@@ -310,10 +301,7 @@ export default function LandingPage() {
             </div>
             <div className="lp-bento" style={{ maxWidth: 860 }}>
               <article className="lp-tile rv">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="7" y="2.5" width="10" height="19" rx="2.5" />
-                  <path d="M11 18.5h2" />
-                </svg>
+                <Icon svg={phoneAppIcon} size={28} />
                 <div>
                   <h3>iPhone app</h3>
                   <p>Your truck, drives and charges in your pocket: widgets with your charging cost and push alerts.</p>

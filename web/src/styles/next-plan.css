@@ -618,8 +618,11 @@
   color: var(--color-neutral-300);
 }
 :root [data-plan-more-toggle]::after {
-  content: '▾';
-  font-size: 0.7rem;
+  content: '';
+  width: 0.7rem;
+  height: 0.7rem;
+  background: currentColor;
+  mask: url('../icons/set/expand.svg') center / contain no-repeat;
   transition: transform 150ms;
 }
 :root [data-plan-more-toggle][aria-expanded='true']::after {

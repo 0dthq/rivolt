@@ -562,7 +562,7 @@ func TestRestQuietSafetyPoll(t *testing.T) {
 	want("just under 6 h", 0, "")
 	tick(time.Minute, true)
 	want("6 h quiet", 1, "safety_poll")
-	if !strings.Contains(logs.String(), `"wake-safety: rest_quiet safety poll" vehicle=veh-1 for=periodic_refresh why="rest_quiet for 6h0m0s"`) {
+	if !strings.Contains(logs.String(), `"wake-safety: rest_quiet safety poll" vehicle=veh-1 for=periodic_refresh why="quiet for 6h0m0s"`) {
 		t.Errorf("logs:\n%s", logs.String())
 	}
 	tick(30*time.Minute, true)

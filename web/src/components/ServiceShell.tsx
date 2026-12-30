@@ -6,6 +6,7 @@ import { useSelectedVehicle } from "../lib/selectedVehicle";
 import { LockedVehicleNotice } from "./LockedVehicle";
 import { ErrorBox, PageHeader, Spinner } from "./ui";
 import { VehiclePicker } from "./VehiclePicker";
+import { Icon, backIcon } from "../icons";
 
 // The frame of a service page (report, visits): its header, and the content only for an account that has that part and a vehicle it can open.
 export function ServiceShell({
@@ -37,7 +38,7 @@ export function ServiceShell({
   return (
     <div className="space-y-4" data-service-page={part}>
       <Link to="/truck" className="text-sm text-neutral-400 hover:text-neutral-200">
-        ← Truck
+        <Icon svg={backIcon} /> Truck
       </Link>
       <PageHeader
         title={title}
