@@ -1,7 +1,8 @@
 -- 0155_tire_low_on.sql
 --
 -- The low-tire alert is on unless the person turns it off (owner, Dec 29 2026). Migration 0106 added both switches as OFF, when no
--- released page or app had a control for them, so no stored OFF is anyone's choice.
+-- page or app had a control for them. No production page or app has offered the switch since (iPhone build 123 shows it only for a
+-- server that sends the alert, and none does), so no stored OFF is anyone's choice.
 --
 -- Rollback: ALTER COLUMN on_tire_low SET DEFAULT FALSE on both tables; the stored values can stay, nothing is sent without
 -- RIVOLT_TIRE_LOW_PUSH.
