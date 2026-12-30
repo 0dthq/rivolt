@@ -140,6 +140,10 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
   const pulseKey = useDesignPreview("charge_pulse");
   // The battery temperature's row, once seen, is kept in the room of a graph that has gone; one never drawn adds nothing to it.
   const rowKept = useKeptRoom(!!open && packRead(series, soc[0]?.x ?? null, nowMs).length > 0, series?.kept ? "row" : null);
+  // A record that was on the page and has gone: not one still to be written.
+  const had = useKeptRoom(!!open, series ? "record" : null);
+  // With no record the graph is collecting, unless there is nothing to wait for: an old reading, a record taken away, a read that failed.
+  const nothing = !open && (old || had || !!series?.failed);
   // While the charge or its samples are on the way, the drawn graph's rows are kept, so what is under them does not move when they arrive.
   if (series?.pending && (!open || soc.length === 0)) {
     return (
@@ -151,13 +155,13 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
     );
   }
   // Once the page was seen with the room in it, the room stays: a read that failed for good says so, and a later refresh fills it.
-  if ((!open && (series?.kept || old)) || (series?.waited && series.failed && soc.length === 0)) {
+  if (nothing || (series?.waited && series.failed && soc.length === 0)) {
     return (
       <div data-testid="now-charge-graph-failed" className="flex min-w-0 flex-col">
         <GraphHead title="Battery while charging" change={null} right={<span className="block text-sm">&nbsp;</span>} />
         <div className="relative">
           <div className="h-[104px] min-[900px]:h-[200px]" />
-          {(series?.waited || rowKept) && <div className="mt-2 h-9" />}
+          {(series?.waited || rowKept || (!open && !had)) && <div className="mt-2 h-9" />}
           <p className="absolute inset-0 flex items-center justify-center text-center text-xs text-neutral-400">{series?.failed ? "Couldn't load this graph." : "Nothing to graph yet."}</p>
         </div>
       </div>
@@ -170,7 +174,7 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
     // The same three rows as the drawn graph (header, the plot's place, the temperature row), so nothing moves when the line arrives.
     return (
       <div data-testid="now-charge-graph-collecting" className="flex min-w-0 flex-col">
-        <GraphHead title="Battery while charging" change={null} since="" />
+        <GraphHead title="Battery while charging" change={null} right={<span className="block text-sm">&nbsp;</span>} />
         <p className="flex h-[104px] items-center text-xs text-neutral-400 min-[900px]:h-[200px]">Collecting this charge's first minutes. The graph appears shortly.</p>
         <PackRow nowMs={nowMs} sinceMs={null} tempUnit={tempUnit} room={series?.waited || !open} />
       </div>
