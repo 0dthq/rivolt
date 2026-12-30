@@ -191,6 +191,7 @@ final class NowRefreshTests: XCTestCase {
         XCTAssertEqual(ChargingDetail.make(summary: truck, session: m.value, charge: nil)?.powerKw, 120, "an answered read is shown again")
     }
 
+    @MainActor
     func testTheChargesOwnFiguresStayOnAFailedRead() async {
         let own = LiveSession(active: true, powerKw: 11, rangeAddedKm: 12)
         let m = NowSessionModel()
