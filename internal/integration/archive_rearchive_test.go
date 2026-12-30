@@ -76,6 +76,7 @@ func TestArchiveRearchive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	dropMonthsBefore(ctx, t, pool, thin)
 	day := thin.Add(48 * time.Hour)
 	// The thinned month: an hour of driving at one row a second; the
 	// source of row 0 has a comma and a quote, to survive the round trip.
