@@ -102,7 +102,7 @@ export function CapacityDots({ samples, median, spec }: { samples: CapacitySampl
     if (!el) return;
     const set = () => setW(Math.max(160, Math.round(el.clientWidth)));
     set();
-    const ro = new ResizeObserver(set);
+    const ro = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) set(); }); // see ArcGauge
     ro.observe(el);
     return () => ro.disconnect();
   }, []);

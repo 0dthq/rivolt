@@ -1,4 +1,4 @@
-// Package tirelow sends the tire-low alert: an opt-in push when the truck itself reports a tire low (DA's ruling,
+// Package tirelow sends the tire-low alert: a push when the truck itself reports a tire low (DA's ruling,
 // Sprint 8 item 3). It repeats what the truck says and nothing more.
 //
 //   - Only Rivian's own per-wheel status counts (rivian.TireStatusLow). Never our own pressure floor: a cold night trips
@@ -40,6 +40,9 @@ import (
 const (
 	// SustainedFor is how long a wheel must have been low (the owner's N). One constant.
 	SustainedFor = 30 * time.Minute
+	// TogetherWithin: a wheel this close to its SustainedFor joins an alert that is going out, so two tires that drop a
+	// minute apart make one notice, not two.
+	TogetherWithin = 5 * time.Minute
 	// EndAfter is how much fresh "not low" time, accumulated, ends a wheel's episode.
 	EndAfter = 12 * time.Hour
 	// Cooldown: no repeat alert for the same wheels within this long.
@@ -217,6 +220,10 @@ func (j *Job) check(ctx context.Context, v Vehicle, now time.Time) {
 			}
 			w.notLowFor = 0
 		case NotLow:
+			// In the dry run, say how long a wheel that would have alerted stayed low, to tell a real warning from a blip.
+			if !j.Live && w.alerted && !w.lowSince.IsZero() && j.Logger != nil {
+				j.Logger.Warn("tire-low: no longer low (dry run)", "user", shortID(v.UserID), "wheel", pos, "low_minutes", int(now.Sub(w.lowSince).Minutes()))
+			}
 			w.lowSince = time.Time{} // a fresh "not low" restarts the low clock
 			if !w.lastObs.IsZero() && gap > 0 && gap <= 2*CheckEvery {
 				w.notLowFor += gap // only back-to-back fresh ticks count; a gap with no frames never does
@@ -247,6 +254,18 @@ func (j *Job) check(ctx context.Context, v Vehicle, now time.Time) {
 	}
 	if !fresh {
 		return // everything sustained was already alerted (or covered by a recent alert) in this episode
+	}
+	for _, pos := range Positions {
+		w := ws[pos]
+		if w == nil || w.lowSince.IsZero() || !w.lastObs.Equal(now) {
+			continue
+		}
+		if d := now.Sub(w.lowSince); d >= SustainedFor-TogetherWithin && d < SustainedFor {
+			sustained = append(sustained, pos)
+			if w.lowSince.After(newest) {
+				newest = w.lowSince
+			}
+		}
 	}
 	sort.Strings(sustained)
 	for _, pos := range sustained {

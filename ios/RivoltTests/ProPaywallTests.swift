@@ -21,7 +21,7 @@ final class ProPaywallTests: XCTestCase {
     }
 
     func testTheRowIsListedOnlyWhereTheServerBills() {
-        XCTAssertEqual(SettingsLogic.groups(notificationsOffered: true, planOffered: true).first?.rows, [.plan, .rivian, .connection, .signOut])
+        XCTAssertEqual(SettingsLogic.groups(notificationsOffered: true, planOffered: true).first?.rows, [.rivian, .connection, .plan, .signOut])
         XCTAssertEqual(SettingsLogic.Row.plan.title, "Rivolt Pro")
     }
 

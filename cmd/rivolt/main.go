@@ -903,6 +903,10 @@ func runServer() {
 	// The stores request handling uses, on the request pool (the same *sql.DB as pgPool when RIVOLT_REQUEST_DATABASE_URL is unset).
 	// The monitor, recorder and jobs keep the system-pool ones above. The pool-on integration tests build theirs the same way.
 	reqStores := api.NewRequestStores(requestDB, pgPool, sealer)
+	tireLowLive := os.Getenv("RIVOLT_TIRE_LOW_PUSH") == "1"
+	if reqStores.Push != nil {
+		reqStores.Push.TireLowLive = tireLowLive
+	}
 
 	// Operational flag store backs the Rivian upstream kill
 	// switch (ARCHITECTURE decision 6). Non-critical: when open
@@ -3560,8 +3564,8 @@ func runServer() {
 		role.start("left_open", func() { leftOpen.Run(ctx) })
 	}
 
-	// The tire-low alert (internal/tirelow): an opt-in push when the truck itself reports a tire low, in P, for 30
-	// minutes; the push stays off (RIVOLT_TIRE_LOW_PUSH, a dry run counting would-be pushes) until DA clears it. The same shape as the left-open job above: a timer reads the monitor's latest state, nothing here calls
+	// The tire-low alert (internal/tirelow): a push when the truck itself reports a tire low, in P, for 30
+	// minutes; the push stays off (RIVOLT_TIRE_LOW_PUSH, a dry run counting would-be pushes) until DA clears it. Before the flag is ever set, the migration that turns the switch on by default (owner: on unless turned off; not written yet) must be on prod: the switches the clients show say so. The same shape as the left-open job above: a timer reads the monitor's latest state, nothing here calls
 	// Rivian, and it never runs in admin-only or demo-only mode or for the demo account.
 	if pgPool != nil && pushSvc != nil && monitorRegistry != nil && !adminOnlyMode && !demo.OnlyEnabled() {
 		tireLow := &tirelow.Job{
@@ -3577,7 +3581,7 @@ func runServer() {
 				return err
 			},
 			// Off until DA clears it after the 14-day dry run: until then the job counts what it would send and sends nothing.
-			Live:      os.Getenv("RIVOLT_TIRE_LOW_PUSH") == "1",
+			Live:      tireLowLive,
 			WouldSend: func(class string) { appMetrics.TireLowWouldSendTotal.WithLabelValues(class).Inc() },
 			Logger:    logger,
 		}

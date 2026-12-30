@@ -9,7 +9,8 @@
 # So is TestRepairGuardTablesMatchTheGrants: it compares the tables a migration guards with the old binary's own list of them, so a migration
 # that guards one more table always fails it, while the old binary is safe on that schema (its GrantRepair grants the repair role no write on a
 # table outside its list, and the guard trigger fires for no other role).
-# The newest tag is picked among the final tags reachable from the PR's base, so a tag cut on another release line is never the target; a tag named on the "Pinned now:" line is tested even when it is not reachable (a hotfix).
+# The newest tag is picked among the final tags reachable from the PR's base. The newest final of all is tested as well when the PR's tree has all
+# its migrations (a release cut on a release branch), and a tag named on the "Pinned now:" line is tested even when it is not reachable (a hotfix).
 # The migrations in that job are applied by the OLD tag's own runner, so a change to the runner in this PR is not exercised here.
 # A failure here is fixed in the migration (make it expand-only, or split it over two releases with -- contract:), not by a skip list.
 #
