@@ -97,11 +97,20 @@ export default function TruckPage() {
   const name = vehicle?.name || "Your truck";
 
   if (!selectedID) {
+    // "Connect your Rivian" only once we know: it used to show to connected owners while the answers were still loading.
+    const loading = rivianStatus.isPending || vehicles.isLoading;
+    const failed = rivianStatus.isError || vehicles.isError;
     return (
       <div className="space-y-4">
         <PageHeader title="Truck" subtitle="Health and sleep" />
         <Card>
-          <p className="text-sm text-neutral-400">Connect your Rivian to see pack health and sleep here.</p>
+          {loading ? (
+            <div className="h-24 animate-pulse rounded-sm bg-neutral-900/50" role="status" aria-label="Loading your truck" />
+          ) : failed ? (
+            <p className="text-sm text-neutral-400">Couldn't load your truck. Try again in a moment.</p>
+          ) : (
+            <p className="text-sm text-neutral-400">Connect your Rivian to see pack health and sleep here.</p>
+          )}
         </Card>
       </div>
     );

@@ -44,6 +44,36 @@ describe("TruckPage loading states", () => {
     localStorage.clear();
   });
 
+  for (const [name, handlers] of [
+    ["the sign-in state", { "/api/settings/rivian": never }],
+    ["the truck list", { "/api/settings/rivian": ok({ enabled: true, authenticated: true, mfa_pending: false }), "/api/vehicles": never }],
+  ] as const) {
+    it(`does not tell a connected user to connect while ${name} is loading`, async () => {
+      stubFetch(handlers);
+      renderPage();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.queryByText(/Connect your Rivian/)).toBeNull();
+      expect(screen.getByRole("status", { name: "Loading your truck" })).toBeInTheDocument();
+    });
+  }
+
+  it("says the truck could not be loaded, not 'connect', when the list fails", async () => {
+    stubFetch({
+      "/api/settings/rivian": ok({ enabled: true, authenticated: true, mfa_pending: false }),
+      "/api/vehicles": async () => ({ status: 500, body: "boom" }),
+    });
+    renderPage();
+    // The query retries once, a second later, before it gives up.
+    expect(await screen.findByText(/Couldn't load your truck/, undefined, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.queryByText(/Connect your Rivian/)).toBeNull();
+  });
+
+  it("asks an account with no Rivian sign-in to connect", async () => {
+    stubFetch({ "/api/settings/rivian": ok({ enabled: true, authenticated: false, mfa_pending: false }) });
+    renderPage();
+    expect(await screen.findByText(/Connect your Rivian/)).toBeInTheDocument();
+  });
+
   it("shows skeletons, not 'No sleep data yet' or a missing drain card, while they load", async () => {
     stubFetch({
       "/api/settings/rivian": ok({ enabled: true, authenticated: true, mfa_pending: false }),
