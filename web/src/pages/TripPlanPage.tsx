@@ -480,6 +480,8 @@ export default function TripPlanPage() {
   const changedEl = <ChangedNote error={saveTripMutation.error} busy={busySaving} onOpen={openSaved} onSaveNew={saveIsOfOpenTrip ? () => saveTripMutation.mutate({ name: freeTripName(savingName, savedTripsQuery.data ?? []), id: null }) : undefined} />;
   const onUndo = undoId ? () => restoreMutation.mutate(undoId) : undefined;
   const activeTrip = savedTripsQuery.data?.find((t) => t.id === activeTripId);
+  // Filled in when there is no name yet, so Save is never a dead button with no hint why.
+  const [tripName, setTripName] = useTripName(opened, activeTrip?.id, activeTrip?.name, origin && destination ? defaultTripName : undefined);
   // How an Undo or a "Bring back" went: on both tabs, as Undo is.
   const restoreEl = (restoreMutation.data || restoreMutation.error) && <RestoreNote done={restoreMutation.data?.trip ?? null} error={restoreMutation.error} onOpen={openSaved} />;
   const bringBack = (id: string) => {
@@ -498,9 +500,10 @@ export default function TripPlanPage() {
         trips={savedTripsQuery.data ?? []}
         loading={savedTripsQuery.isLoading}
         activeId={activeTripId}
+        name={tripName}
+        onName={setTripName}
         canSave={!!origin && !!destination}
         saveDisabled={busySaving}
-        suggestedName={origin && destination ? defaultTripName : undefined}
         onLoad={openSaved}
         readOnly={inDemo()}
         vehicleModel={vehicle?.model ?? ""}
@@ -969,12 +972,16 @@ function FormShell({ hasResult, resultKey, planning, summary, v2Summary, v2, soc
         >
           {v2 && v2Summary ? (
             // The places are the city only and may wrap; the departure and the charge stay whole, on the line or under it, never cut.
-            <span className="flex min-w-0 flex-wrap gap-x-1.5 text-neutral-100" title={v2Summary.full}>
-              <span className="[overflow-wrap:anywhere]">{v2Summary.route}</span>
-              <span className="whitespace-nowrap">
-                · {v2Summary.facts}
-                {/* Room for the charge while it loads: a second line that comes later would push every button below it down. */}
-                {socLoading && <span aria-hidden className="invisible"> · 88% charge now</span>}
+            // The dot before the facts sits in their left padding, which a line's first piece has outside the clipped box: a wrapped line starts without it.
+            <span className="min-w-0 overflow-hidden text-neutral-100" title={v2Summary.full}>
+              <span className="-ml-3 flex flex-wrap">
+                <span className="pl-3 [overflow-wrap:anywhere]">{v2Summary.route}</span>
+                <span className="relative whitespace-nowrap pl-3">
+                  <span data-summary-dot className="absolute left-0 w-3 text-center">{"· "}</span>
+                  <span>{v2Summary.facts}</span>
+                  {/* Room for the charge while it loads: a second line that comes later would push every button below it down. */}
+                  {socLoading && <span aria-hidden className="invisible"> · 88% charge now</span>}
+                </span>
               </span>
             </span>
           ) : (
@@ -1068,13 +1075,34 @@ function DemoPresetPicker({ activeId, onOpen }: { activeId: string | null; onOpe
   );
 }
 
+// The Saved tab's name field. It is kept by the page: a tab's content is gone while another tab is open.
+// A typed name is the person's: nothing is filled over it until they open a trip or clear the field.
+function useTripName(opened: number, id: string | undefined, saved: string | undefined, suggested: string | undefined) {
+  const [name, setName] = useState("");
+  const typed = useRef(false);
+  const openedBefore = useRef(opened);
+  useEffect(() => {
+    if (openedBefore.current !== opened) {
+      openedBefore.current = opened;
+      typed.current = false;
+    }
+    if (!typed.current) setName(saved ?? suggested ?? "");
+  }, [opened, id, saved, suggested]);
+  const type = (to: string) => {
+    typed.current = to !== "";
+    setName(to);
+  };
+  return [name, type] as const;
+}
+
 function SavedTripsCard({
   trips,
   loading,
   activeId,
+  name,
+  onName,
   canSave,
   saveDisabled,
-  suggestedName,
   onLoad,
   onDelete,
   onSave,
@@ -1096,10 +1124,10 @@ function SavedTripsCard({
   trips: SavedTrip[];
   loading: boolean;
   activeId: string | null;
+  name: string;
+  onName: (name: string) => void;
   canSave: boolean;
   saveDisabled: boolean;
-  // Filled in when there is no name yet, so Save is never a dead button with no hint why.
-  suggestedName?: string;
   onLoad: (t: SavedTrip) => void;
   onDelete: (id: string) => void;
   onSave: (name: string, id: string | null) => void;
@@ -1108,15 +1136,11 @@ function SavedTripsCard({
   saveLimit?: ProLimit | null;
   saveLimitTrip?: string;
 }) {
-  const [name, setName] = useState("");
   const tripShare = useTripShare();
   // The receipt (an image made on the device) replaces the link: with the key on, Share opens it and the link sheet is not reachable from here.
   const receipt = useDesignPreview("trip_receipt");
   const [sharing, setSharing] = useState<SavedTrip | null>(null);
   const active = trips.find((t) => t.id === activeId) ?? null;
-  useEffect(() => {
-    setName(active?.name ?? suggestedName ?? "");
-  }, [active?.id, active?.name, suggestedName]);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const n = name.trim();
@@ -1205,7 +1229,7 @@ function SavedTripsCard({
         <input
           type="text"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => onName(e.target.value)}
           placeholder={active ? `Update "${active.name}"` : "Save current trip as…"}
           className="flex-1 min-w-48 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-sm text-neutral-100 placeholder-neutral-600 focus:border-neutral-500 focus:outline-hidden"
         />

@@ -126,7 +126,29 @@ for (const width of [1440, 393]) {
       return fb.right <= bb.right + 0.5 && fb.bottom <= bb.bottom + 0.5 && facts.scrollWidth <= facts.clientWidth + 1;
     });
     expect(inside).toBe(true);
+    // The dot joins two pieces of one line. Where the facts went to a line of their own, it is outside what is shown.
+    const look = () => edit.evaluate((b) => {
+      const box = b.querySelector("[title]")!;
+      // Where a character of the line is drawn.
+      const at = (sought: string) => {
+        const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const i = n.textContent!.indexOf(sought);
+          if (i < 0) continue;
+          const r = document.createRange();
+          r.setStart(n, i);
+          r.setEnd(n, i + sought.length);
+          return r.getBoundingClientRect();
+        }
+        throw new Error(`no ${sought} in the line`);
+      };
+      return { wrapped: at("Leaves").top >= at("Current").bottom - 1, shown: at("·").right > box.getBoundingClientRect().left + 1 };
+    });
+    expect(await look()).toEqual({ wrapped: true, shown: false });
     await page.screenshot({ path: path.join(SHOTS, `item9-summary-${width}.png`) });
+    // The same line with a short route: one line, and the dot is there.
+    await edit.locator("[title] span span").first().evaluate((el) => (el.textContent = "Current"));
+    expect(await look()).toEqual({ wrapped: false, shown: true });
   });
 }
 
