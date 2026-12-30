@@ -707,6 +707,14 @@ html[data-theme='light'] :is(.bg-emerald-600, .bg-emerald-700, .bg-emerald-800) 
 :root [data-ui-header] .ui-period:has([data-period-panel]) > .ui-period-bar {
   margin-left: auto;
 }
+/* The same in a card's header (Sleep and idle-awake on Truck): the bar stays beside the card's title, the choices open under both. */
+:root section > header > div:has(> .ui-period [data-period-panel]),
+:root section > header > div > .ui-period:has([data-period-panel]) {
+  display: contents;
+}
+:root section > header .ui-period:has([data-period-panel]) > .ui-period-bar {
+  margin-left: auto;
+}
 @media (max-width: 767.98px) {
   :root [data-ui-header] {
     padding: calc(0.4rem + 1px) calc(1rem + 1px);
@@ -941,4 +949,14 @@ html[data-theme='light'] .cp-glow {
 html[data-theme='light'] [data-pro-tag] {
   background-color: #006a49;
   color: #ffffff;
+}
+
+/* While the page's first reads are out (lib/useSettled), what may still be pushed down is hidden in its place. */
+[data-settling] footer,
+[data-settling] [data-settle] {
+  visibility: hidden;
+}
+/* What would add its own height above the month's placeholder (an alert, a notice) takes none until then. */
+[data-settling] [data-settle-gone] {
+  display: none;
 }

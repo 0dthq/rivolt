@@ -162,7 +162,7 @@ func TestForecastHoursAndTile(t *testing.T) {
 			t.Errorf("%v: err %v, want ErrNoForecast", c, err)
 		}
 	}
-	now = ct.Add(MaxCycleAge + time.Minute)
+	now = ct.Add(maxTileAge + time.Minute)
 	s.manAt = time.Time{} // let the manifest reload at the new "now"
 	if _, err := s.ForecastHours(ctx); !errors.Is(err, ErrNoForecast) {
 		t.Errorf("stale cycle: %v", err)
@@ -283,5 +283,80 @@ func TestUnreadableGridIsFeedDownNotNoForecast(t *testing.T) {
 	s2 := NewStore(srv.URL, nil)
 	if _, err := s2.Tile(context.Background(), "2026110818", 3, 7, 20, 45); !errors.Is(err, ErrFeedDown) {
 		t.Fatalf("service down: %v", err)
+	}
+}
+
+// hoursServer serves two cycles, 18Z with hours 0 to 9 and 00Z with the hours given, and notes which grid files were read.
+func hoursServer(t *testing.T, old time.Time, newer string, read *sync.Map) *Store {
+	file := synthFile(t, func(d, s []byte) { d[10*20+10] = enc(40) })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/latest.json" {
+			fmt.Fprintf(w, `{"v":1,"cycles":[{"cycle":"2026110900","cycle_time":%q,"hours":[%s]},{"cycle":"2026110818","cycle_time":%q,"hours":[0,1,2,3,4,5,6,7,8,9]}]}`,
+				old.Add(6*time.Hour).Format(time.RFC3339), newer, old.Format(time.RFC3339))
+			return
+		}
+		read.Store(r.URL.Path, true)
+		_, _ = w.Write(file)
+	}))
+	t.Cleanup(srv.Close)
+	return NewStore(srv.URL, nil)
+}
+
+// While a new cycle is being published, its hours come from it and every other hour from the one before: no hour goes missing.
+func TestForecastHoursAcrossAHalfPublishedCycle(t *testing.T) {
+	old := time.Date(2026, 11, 8, 18, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name, newer string
+		fromNew     int // hours after 18Z that the new cycle serves
+	}{{"its first hour only", "0", 6}, {"half", "0,1,2", 8}} {
+		t.Run(c.name, func(t *testing.T) {
+			var read sync.Map
+			s := hoursServer(t, old, c.newer, &read)
+			s.now = func() time.Time { return old.Add(7*time.Hour + 59*time.Minute) } // the hour being driven is 01Z, after the new cycle's first
+			hs, err := s.ForecastHours(context.Background())
+			if err != nil || hs.Cycle != "2026110818" || len(hs.Hours) != 10 {
+				t.Fatalf("hours: %+v %v", hs, err)
+			}
+			for i, h := range hs.Hours {
+				if h.FH != i || h.ValidUnix != old.Add(time.Duration(i)*time.Hour).Unix() {
+					t.Errorf("hour %d: %+v", i, h)
+				}
+			}
+			for _, h := range hs.Hours {
+				if _, err := s.Tile(context.Background(), hs.Cycle, h.FH, 3, 1, 3); err != nil {
+					t.Errorf("tile of hour %d: %v", h.FH, err)
+				}
+			}
+			if _, ok := read.Load(fmt.Sprintf("/conus/2026110900/f%03d.bin.gz", c.fromNew-6)); !ok {
+				t.Errorf("hour %d was not read from the new cycle", c.fromNew)
+			}
+			if _, ok := read.Load(fmt.Sprintf("/conus/2026110818/f%03d.bin.gz", c.fromNew)); ok {
+				t.Errorf("hour %d was read from the old cycle", c.fromNew)
+			}
+		})
+	}
+}
+
+// The older cycle keeps filling gaps until the new one is complete, and an open map still gets its tiles after that.
+func TestForecastOldCycleFillsGapsAndItsTilesOutliveTheOffer(t *testing.T) {
+	old := time.Date(2026, 11, 8, 18, 0, 0, 0, time.UTC)
+	var read sync.Map
+	s := hoursServer(t, old, "0,1", &read)
+	now := old.Add(maxOfferAge - time.Minute)
+	s.now = func() time.Time { return now }
+	hs, err := s.ForecastHours(context.Background())
+	if err != nil || len(hs.Hours) != 10 {
+		t.Fatalf("just before the offer ends: %+v %v", hs, err)
+	}
+	now = old.Add(maxOfferAge + 15*time.Minute)
+	if after, err := s.ForecastHours(context.Background()); err != nil || after.Cycle != "2026110900" || len(after.Hours) != 2 {
+		t.Errorf("after the offer ends: %+v %v", after, err)
+	}
+	if _, err := s.Tile(context.Background(), hs.Cycle, 3, 3, 1, 3); err != nil {
+		t.Errorf("a tile offered 16 minutes ago: %v", err)
+	}
+	now = old.Add(maxTileAge + time.Minute)
+	if _, err := s.Tile(context.Background(), hs.Cycle, 4, 3, 1, 3); !errors.Is(err, ErrNoForecast) {
+		t.Errorf("a tile of a cycle long gone: %v", err)
 	}
 }

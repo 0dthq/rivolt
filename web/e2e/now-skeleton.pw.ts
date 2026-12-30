@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The Now card's placeholder is as tall as the card, so what is under it does not jump down when the truck's state arrives.
 {
@@ -51,15 +52,13 @@ for (const kind of kinds) {
       // The height is stored once the card stops growing.
       await expect.poll(() => page.evaluate(() => window.localStorage.getItem("rivolt.nowCardHeights"))).not.toBeNull();
       if (alert) await expect(page.getByText(/woke up 4 times/)).toBeVisible();
-      await page.waitForTimeout(800);
+      await quiet(page);
       const drawn = await page.getByRole("region", { name: "Now" }).evaluate((el) => {
         if (getComputedStyle(el).display !== "contents") return el.getBoundingClientRect().height;
         const r = [...el.children].map((c) => c.getBoundingClientRect());
         return Math.max(...r.map((x) => x.bottom)) - Math.min(...r.map((x) => x.top));
       });
 
-      // The sleep warning is a banner between the card and the month that comes when its own data does (by design): not what is measured here.
-      await page.route(/\/api\/sleep-activity/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
       const late = (re: RegExp, ms: number) =>
         page.route(re, async (route) => {
           await new Promise((r) => setTimeout(r, ms));
@@ -75,14 +74,15 @@ for (const kind of kinds) {
           const month = document.querySelector('[data-testid="now-month"]');
           const sk = document.querySelector('[data-testid="now-skeleton"]');
           w.__samples.push({
-            top: month ? Math.round(month.getBoundingClientRect().top + window.scrollY) : null,
+            top: month && getComputedStyle(month).visibility !== "hidden" ? Math.round(month.getBoundingClientRect().top + window.scrollY) : null,
             sk: sk ? Math.round(sk.getBoundingClientRect().height) : null,
           });
         }, 25);
       });
       await page.reload();
-      await expect(page.getByTestId(kind.graph)).toBeVisible({ timeout: 10_000 });
-      await page.waitForTimeout(800);
+      // Three late answers in a row, later still on the slowed page.
+      await expect(page.getByTestId(kind.graph)).toBeVisible({ timeout: process.env.E2E_SLOW ? 30_000 : 10_000 });
+      await quiet(page);
       const samples = await page.evaluate(() => (window as unknown as { __samples: { top: number | null; sk: number | null }[] }).__samples);
 
       const sk = samples.map((x) => x.sk).filter((h): h is number => h != null);
@@ -90,7 +90,7 @@ for (const kind of kinds) {
       expect(Math.max(...sk.map((h) => Math.abs(h - drawn))), `placeholder heights ${[...new Set(sk)]} px, card ${drawn} px`).toBeLessThanOrEqual(24);
       const tops = samples.map((x) => x.top).filter((t): t is number => t != null);
       expect(tops.length, "the month section was drawn").toBeGreaterThan(3);
-      expect(Math.max(...tops) - Math.min(...tops), `the month section's top moved through ${[...new Set(tops)]}`).toBeLessThanOrEqual(8);
+      expect(Math.max(...tops) - Math.min(...tops), `the month section's top moved through ${[...new Set(tops)]}`).toBeLessThanOrEqual(2);
     });
   }
 }
@@ -103,7 +103,7 @@ test("a remembered height that is too tall comes down over three loads", async (
   await page.goto("/");
   await expect(page.getByTestId("now-charge-graph")).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.localStorage.getItem("rivolt.nowCardHeights"))).not.toBeNull();
-  await page.waitForTimeout(800);
+  await quiet(page);
   const seed = await page.evaluate(() => {
     const all = JSON.parse(window.localStorage.getItem("rivolt.nowCardHeights")!) as Record<string, number | number[]>;
     for (const k of Object.keys(all).filter((x) => !x.endsWith(":r"))) {
@@ -120,7 +120,7 @@ test("a remembered height that is too tall comes down over three loads", async (
   for (let i = 0; i < 3; i++) {
     await page.reload();
     await expect(page.getByTestId("now-charge-graph")).toBeVisible({ timeout: 10_000 });
-    await page.waitForTimeout(800);
+    await quiet(page);
   }
   const top = await page.evaluate((keys) => {
     const all = JSON.parse(window.localStorage.getItem("rivolt.nowCardHeights")!) as Record<string, number>;

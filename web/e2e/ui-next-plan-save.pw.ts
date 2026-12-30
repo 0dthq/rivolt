@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Saving a trip from the result itself: a fresh plan (nothing loaded from Saved), single-day and multi-day.
 // Owner report (prod 0.37.1): Save trip did nothing, and the server never saw a POST /api/trips/saved, because
@@ -75,7 +76,7 @@ for (const v of [
     const save = page.locator("[data-save-trip]");
     await expect(save.getByRole("button", { name: "Save trip" })).toBeVisible();
     expect(created).toHaveLength(0);
-    await page.waitForTimeout(500);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `save-bar-${v.n}-dark.png`) });
     await save.getByRole("button", { name: "Save trip" }).click();
     // A name is suggested, so it is one more tap.
@@ -134,4 +135,51 @@ test("a failed save says why on the result", async ({ browser }) => {
   await save.getByRole("button", { name: "Save", exact: true }).click();
   await expect(save.getByRole("alert")).toContainText("a trip with that name already exists");
   await ctx.close();
+});
+
+test("a name typed on the Saved tab stays: a save answering and a new suggestion leave it alone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { bar, created } = await fresh(page);
+  let answer = () => {};
+  const held = new Promise<void>((ok) => (answer = ok));
+  await page.route("**/api/trips/saved", async (r) => {
+    if (r.request().method() === "POST") await held;
+    return r.fallback();
+  });
+  const field = page.getByPlaceholder(/Save current trip as|^Update /);
+  const save = page.getByRole("button", { name: /^(Save|Update)$/ });
+  await page.getByRole("tab", { name: "Saved" }).click();
+  await expect(field).toHaveValue(/^Home to Omaha/);
+  await save.click();
+  await field.fill("Grandma's");
+  answer();
+  await expect(page.getByRole("button", { name: /^Home to Omaha/ })).toBeVisible(); // the first save is listed
+  await expect(field).toHaveValue("Grandma's");
+  // Another destination makes another suggestion: it does not land on the typed name.
+  const to = bar.locator("[data-plan-field][data-heading='To']");
+  await page.getByRole("tab", { name: "Planner" }).click();
+  await page.getByRole("button", { name: "Clear To" }).click();
+  await to.getByPlaceholder(/To/).fill("Des Moines");
+  await page.getByRole("button", { name: /Des Moines/ }).first().click();
+  await page.getByRole("tab", { name: "Saved" }).click();
+  await expect(field).toHaveValue("Grandma's");
+  await save.click();
+  await expect.poll(() => created.length).toBe(2);
+  expect(created[1].name).toBe("Grandma's");
+  const goTo = async (name: string) => {
+    await page.getByRole("tab", { name: "Planner" }).click();
+    await page.getByRole("button", { name: "Clear To" }).click();
+    await to.getByPlaceholder(/To/).fill(name);
+    await page.getByRole("button", { name: new RegExp(name) }).first().click();
+    await page.getByRole("tab", { name: "Saved" }).click();
+  };
+  // Cleared by hand, it is filled again: with the open trip's own name, as that is what Save would update.
+  await field.fill("");
+  await goTo("Lincoln");
+  await expect(field).toHaveValue("Grandma's");
+  // And a trip opened from the list brings its own name over a typed one.
+  await field.fill("Aunt May");
+  await page.getByRole("button", { name: /^Home to Omaha/ }).click();
+  await page.getByRole("tab", { name: "Saved" }).click();
+  await expect(field).toHaveValue(/^Home to Omaha/);
 });

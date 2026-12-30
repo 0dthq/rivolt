@@ -24,8 +24,8 @@ import (
 // best-effort fallback when we have no per-user data for that
 // network yet.
 type Network struct {
-	Slug          string
-	DisplayName   string
+	Slug        string
+	DisplayName string
 	// MatchPatterns are substrings checked (case-insensitive) against
 	// the charger name returned by Rivian's planTrip waypoint.
 	// Order matters: more specific patterns must come first. The
@@ -245,13 +245,47 @@ var codeSuffix = regexp.MustCompile(`\[\s*([A-Za-z0-9][A-Za-z0-9_ \-]{0,31})\s*\
 // codeNames are display names for common network codes that the title-cased code would spell badly. The key is the code upper-cased with
 // spaces and hyphens read as underscores.
 var codeNames = map[string]string{
-	"RED_E":         "Red E",
-	"ELECTRIC_ERA":  "Electric Era",
-	"FRANCIS":       "Francis Energy",
-	"BP_PULSE":      "bp pulse",
-	"MERCEDES_BENZ": "Mercedes-Benz",
-	"WALMART":       "Walmart",
-	"CIRCLE_K":      "Circle K",
+	"RED_E":                "Red E",
+	"ELECTRIC_ERA":         "Electric Era",
+	"FRANCIS":              "Francis Energy",
+	"BP_PULSE":             "bp pulse",
+	"MERCEDES_BENZ":        "Mercedes-Benz",
+	"WALMART":              "Walmart",
+	"CIRCLE_K":             "Circle K",
+	"7CHARGE":              "7Charge",
+	"ABM":                  "ABM",
+	"AMPUP":                "AmpUp",
+	"CHARGELAB":            "ChargeLab",
+	"CHARGENET":            "ChargeNet",
+	"CHARGESMART_EV":       "ChargeSmart EV",
+	"ENVIROSPARK":          "EnviroSpark",
+	"EVBOLT":               "EVbolt",
+	"EVCHRON":              "EVchron",
+	"EVCS":                 "EVCS",
+	"EVGATEWAY":            "EVgateway",
+	"EVMATCH":              "EVmatch",
+	"EVPASSPORT":           "EVPassport",
+	"EVPOWER":              "EV Power",
+	"EVRANGE":              "EV Range",
+	"EVXY":                 "EVXY",
+	"EZVOLTZ":              "EzVoltz",
+	"FCN":                  "FCN",
+	"FPLEV":                "FPL EVolution",
+	"ITSELECTRIC":          "itselectric",
+	"KWEV":                 "KWEV",
+	"OBE_POWER":            "OBE Power",
+	"ONPOINT_EV_SOLUTIONS": "OnPoint EV Solutions",
+	"PISOEV_CHARGING":      "PisoEV Charging",
+	"POWERCHARGE":          "PowerCharge",
+	"POWERFLEX":            "PowerFlex",
+	"POWERPORT_EVC":        "Powerport EVC",
+	"POWERPUMP":            "PowerPump",
+	"POWERUP":              "PowerUp",
+	"RACETRAC":             "RaceTrac",
+	"SWTCH":                "SWTCH",
+	"SYNERGEV":             "SynergEV",
+	"TURNONGREEN":          "TurnOnGreen",
+	"US_SUPERCHARGE":       "US Supercharge",
 }
 
 // CodeNetwork reads the network off a bracketed code at the end of a charger name, for a network the built-in table does not know. The
@@ -262,17 +296,39 @@ func CodeNetwork(name string) (Network, bool) {
 	if !ok {
 		return Network{}, false
 	}
-	display, known := codeNames[key]
-	if !known {
-		words := strings.Split(strings.ToLower(key), "_")
-		for i, w := range words {
-			if w != "" {
-				words[i] = strings.ToUpper(w[:1]) + w[1:]
-			}
-		}
-		display = strings.Join(words, " ")
+	return Network{Slug: "code_" + strings.ToLower(key), DisplayName: codeWords(key)}, true
+}
+
+// codeWords spells an upper-case network code for a driver: the listed name, else its words title-cased ("EV" stays upper case).
+func codeWords(key string) string {
+	if name, ok := codeNames[key]; ok {
+		return name
 	}
-	return Network{Slug: "code_" + strings.ToLower(key), DisplayName: display}, true
+	words := strings.FieldsFunc(strings.ToLower(key), func(r rune) bool { return r == '_' || r == '-' })
+	for i, w := range words {
+		if w == "ev" {
+			words[i] = "EV"
+		} else {
+			words[i] = strings.ToUpper(w[:1]) + w[1:]
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// ArchiveNetworkName is a station's network as a driver reads it, from the archive's network field (NREL ev_network): a network we know by its
+// name, words as NREL writes them ("Tesla Destination") as they are, and a code ("FORD_CHARGE") spelled out. Never the code itself.
+func ArchiveNetworkName(code string) string {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return ""
+	}
+	if n := MatchNetwork(StationQuery(code, "")); n.Slug != UnmatchedNetwork.Slug {
+		return n.DisplayName
+	}
+	if code != strings.ToUpper(code) {
+		return code
+	}
+	return codeWords(code)
 }
 
 // codeKey is the bracketed code at the end of a name, upper-cased with spaces and hyphens read as underscores.
@@ -348,12 +404,12 @@ type NetworkOverride struct {
 // max-if-you-joined-everything; DisplayName + Slug feed the
 // breakdown attribution line.
 type ResolvedRate struct {
-	Slug         string
-	DisplayName  string
-	GuestRate    float64
-	UserRate     float64 // honours the user's MemberActive toggle
+	Slug          string
+	DisplayName   string
+	GuestRate     float64
+	UserRate      float64 // honours the user's MemberActive toggle
 	AllMemberRate float64 // hypothetical "you have every plan"
-	MemberPlan   string
+	MemberPlan    string
 }
 
 // ResolveRate picks the right rate for a planned stop. First the
@@ -462,12 +518,12 @@ func networkBySlug(slug string) (Network, bool) {
 
 func resolvedFromOverride(ov NetworkOverride, displayName string) ResolvedRate {
 	rr := ResolvedRate{
-		Slug:        ov.Slug,
-		DisplayName: displayName,
-		GuestRate:   ov.GuestRate,
-		UserRate:    ov.GuestRate,
+		Slug:          ov.Slug,
+		DisplayName:   displayName,
+		GuestRate:     ov.GuestRate,
+		UserRate:      ov.GuestRate,
 		AllMemberRate: ov.GuestRate,
-		MemberPlan:  ov.MemberPlan,
+		MemberPlan:    ov.MemberPlan,
 	}
 	if ov.MemberRate > 0 && ov.MemberRate < ov.GuestRate {
 		rr.AllMemberRate = ov.MemberRate

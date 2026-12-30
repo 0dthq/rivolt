@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { VehicleState } from "./api";
 import { slotShown } from "../components/NowSlot";
-import { advanceTripDistance, clock, computeNow, formatEta, freshnessLine, nowAlerts, statusPill, type NowInput } from "./nowState";
+import { advanceTripDistance, clock, computeNow, formatEta, freshnessLine, nowAlerts, shapeView, statusPill, type NowInput } from "./nowState";
 
 const NOW = Date.parse("2026-10-10T12:00:00Z");
 const HOME = { latitude: 40, longitude: -90 };
@@ -335,5 +335,23 @@ describe("the Now slot for a sleeping truck", () => {
   it("an awake truck that went quiet keeps the picture", () => {
     expect(slotShown(frame("ready", 20 * 60), fix)).toBe(false);
     expect(slotShown(frame("ready", 3 * 3600), fix)).toBe(false);
+  });
+});
+
+describe("a charge with no power", () => {
+  // The server keeps the truck's last time left when a new frame has none, so a paused charge still carries one.
+  const paused = { charger_state: "charging_active", charger_status: PLUG, charger_power_kw: 0, time_to_end_mins: 90, charging_time_estimation_validity: "valid" } as Partial<VehicleState>;
+  it("has no finish time, whatever the truck last sent", () => {
+    const v = shapeView(computeNow(inp(paused)));
+    expect([v.kind, v.starting, v.etaHours, v.etaSource]).toEqual(["charging", true, null, null]);
+  });
+  it("still has no power once that reading is old", () => {
+    const view = computeNow(inp({ ...paused, at: new Date(NOW - 5 * 60_000).toISOString() }));
+    expect(view.stale).toBe(true);
+    expect([shapeView(view).starting, shapeView(view).etaHours]).toEqual([true, null]);
+  });
+  it("says nothing of that once offline: it may have started since", () => {
+    const v = shapeView(computeNow(inp({ ...paused, at: new Date(NOW - 60 * 60_000).toISOString() })));
+    expect([v.kind, v.starting]).toEqual(["charging", false]);
   });
 });

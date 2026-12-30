@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/apohor/rivolt/internal/chargers"
+	"github.com/apohor/rivolt/internal/dcfcrates"
 )
 
 // chargersAlongRequest is the SPA-facing input. Path is an array of
@@ -74,6 +75,9 @@ func handleChargersAlong(a *chargers.Archive) http.HandlerFunc {
 		if err != nil {
 			http.Error(w, "query failed: "+err.Error(), http.StatusInternalServerError)
 			return
+		}
+		for i := range out {
+			out[i].EVNetwork = dcfcrates.ArchiveNetworkName(out[i].EVNetwork)
 		}
 		writeJSON(w, http.StatusOK, chargersAlongResponse{Chargers: out, Count: len(out)})
 	}

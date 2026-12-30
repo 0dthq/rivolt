@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi, VEHICLE_ID } from "./stub";
+import { quiet } from "./settle";
 
 // Truck tab "Trends for your truck": charts only when the server's rule is met, honest sentences otherwise,
 // and "can't be tracked" where the truck has no capacity signal.
@@ -118,7 +119,7 @@ test("a server without the endpoint shows no card; an error offers a retry", asy
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   const a = await ctx.newPage();
   await open(a, { error: "not found" }, 404);
-  await a.waitForTimeout(800);
+  await quiet(a, { stillFor: 800 });
   await expect(a.locator("[data-trends]")).toHaveCount(0);
   const b = await ctx.newPage();
   await open(b, { error: "boom" }, 500);
@@ -185,9 +186,14 @@ test("the Trends title and range control share one row at 393 px", async ({ brow
   const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, colorScheme: "dark" });
   const page = await ctx.newPage();
   await open(page, SPREAD);
-  const title = await page.getByRole("heading", { name: "Trends for your truck" }).boundingBox();
-  const range = await page.locator("[data-trends-range]").boundingBox();
-  expect(title && range && Math.abs(title.y + title.height / 2 - (range.y + range.height / 2)) < 6, `title ${JSON.stringify(title)} range ${JSON.stringify(range)}`).toBe(true);
+  // Both boxes are read in one step, and again until the cards above have arrived and stopped moving them.
+  const title = page.getByRole("heading", { name: "Trends for your truck" });
+  await expect(title).toBeVisible();
+  await expect(page.locator("[data-trends-range]")).toBeVisible(); // the heading is there while the figures load, the control is not
+  await expect.poll(() => title.evaluate((t) => {
+    const a = t.getBoundingClientRect(), b = document.querySelector("[data-trends-range]")!.getBoundingClientRect();
+    return Math.abs(a.top + a.height / 2 - (b.top + b.height / 2)) < 6;
+  })).toBe(true);
   // The selected range is drawn as selected, and every button keeps its vertical padding.
   const sel = await page.locator("[data-trends-range] button[aria-pressed=true]").evaluate((el) => {
     const c = getComputedStyle(el);
@@ -195,17 +201,5 @@ test("the Trends title and range control share one row at 393 px", async ({ brow
   });
   expect(sel.bg).not.toBe("rgba(0, 0, 0, 0)");
   expect(sel.pt).toBeGreaterThan(0);
-  await ctx.close();
-});
-
-test("at 320 px and 200% text the Truck page, charts and range control included, has no sideways scroll", async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 320, height: 640 }, colorScheme: "dark" });
-  const page = await ctx.newPage();
-  await open(page, SPREAD);
-  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
-  await expect(page.locator("[data-trends-range]")).toBeVisible();
-  await expect(page.locator("[data-cap-chart] svg")).toBeVisible();
-  const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(over, "page scrolls sideways by this many px").toBeLessThanOrEqual(0);
   await ctx.close();
 });

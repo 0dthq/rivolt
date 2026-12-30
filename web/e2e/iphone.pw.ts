@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { settled } from "./settle";
+import { quiet, settled } from "./settle";
 import { stubApi } from "./stub";
 import { e2eNow } from "./clock";
 import { DRAWN_MS, drawnMap } from "./drawn";
@@ -21,7 +21,7 @@ for (const [name, href] of [
     await stubApi(page);
     await page.goto(href);
     await expect(page.getByRole("heading", { name: new RegExp(name, "i") }).first()).toBeVisible();
-    await page.waitForTimeout(1200);
+    await quiet(page);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
     await page.screenshot({ path: path.join(SHOTS, `iphone-${name}-detail.png`), fullPage: true });

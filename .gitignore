@@ -14,7 +14,8 @@ coverage.*
 /internal/web/dist/
 
 # Web (Vite)
-/web/node_modules/
+# No trailing slash: a worktree links the folder, and git sees a link as a file.
+/web/node_modules
 /web/dist/
 /web/.vite/
 *.log

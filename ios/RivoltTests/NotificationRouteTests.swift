@@ -10,9 +10,22 @@ final class NotificationRouteTests: XCTestCase {
         XCTAssertEqual(NotificationRoute.parse("/plan?tab=pva&trip=abc-123"), .trip("abc-123"), "the order of the query does not matter")
     }
 
+    /// Every link the server's pushes send, with ids in the shapes it makes (made-up values): a charge is "live_<vehicle>_c_<unix>" as
+    /// recorded or "electrafi_<vehicle>_c_<unix>" as imported, not a uuid, and a saved trip is a uuid.
+    func testEveryLinkTheServerSendsOpensItsScreen() {
+        XCTAssertEqual(NotificationRoute.parse("/"), .home)
+        XCTAssertEqual(NotificationRoute.parse("/money"), .money)
+        for id in ["live_01-123456789_c_1766000000", "electrafi_01-123456789_c_1700000000", "live_a1b2c3d4e5_c_1766000000",
+                   "3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b"] {
+            XCTAssertEqual(NotificationRoute.parse("/charges/" + id), .charge(id), id)
+        }
+        let trip = "3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b"
+        XCTAssertEqual(NotificationRoute.parse("/plan?trip=\(trip)&tab=pva"), .trip(trip))
+    }
+
     func testAnythingUnknownOrOddIsHome() {
         for bad in [nil, "", "/settings", "/plan", "/plan?tab=pva", "/plan?trip=", "/plan?trip=not an id", "/plan?trip=../x",
-                    "/charges/", "/charges/../../etc", "/charges/zz", "//evil.example/money", "https://evil.example/money", "money",
+                    "/charges/", "/charges/..", "/charges/../../etc", "/charges/a%2Fb", "/charges/a b", "//evil.example/money", "https://evil.example/money", "money",
                     "/money/extra", "/" + String(repeating: "a", count: 300)] as [String?] {
             XCTAssertEqual(NotificationRoute.parse(bad), .home, bad ?? "nil")
         }

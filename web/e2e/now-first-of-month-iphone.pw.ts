@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi, VEHICLE_ID } from "./stub";
+import { quiet } from "./settle";
 
 // The owner's report from the first day of a month on an iPhone: the battery chart's names lay on each other (one day of readings: its high and
 // low, and the charge limit's name), the day's band was a sliver, a lone charged tick sat inside the pink low zone, and the footer's links were cut
@@ -60,8 +61,9 @@ for (const theme of ["dark", "light"] as const) {
     await chart.scrollIntoViewIfNeeded();
     await chart.screenshot({ path: path.join(SHOTS, `soc-one-day-iphone-${theme}.png`) });
     // The bottom of the page: every footer link is above the tab bar, the home indicator's room included.
+    await quiet(page); // the bottom is only the bottom once everything above it has arrived
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await page.waitForTimeout(300);
+    await quiet(page);
     const tabTop = await page.locator("nav[aria-label='Primary']").last().evaluate((el) => el.getBoundingClientRect().top);
     const lastLink = await page.locator("footer a, footer span").last().evaluate((el) => el.getBoundingClientRect().bottom);
     expect(lastLink, "the footer's last line is behind the tab bar").toBeLessThanOrEqual(tabTop + 0.5);

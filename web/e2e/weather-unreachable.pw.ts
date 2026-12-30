@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // A plan the corrected charge does not cover says why, and where. All places and figures are made up.
 const SHOTS = process.env.SHOTS_DIR;
@@ -37,7 +38,7 @@ for (const scheme of ["light", "dark"] as const) {
       const why = page.locator("[data-weather-unreachable]").filter({ visible: true }).first();
       await expect(why).toHaveText(LINE);
       await why.scrollIntoViewIfNeeded();
-      await page.waitForTimeout(500);
+      await quiet(page);
       await expect(why).toBeInViewport();
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/unreachable-${name}-${scheme}.png` });
       // Said once, also with the phone's sheet raised.
@@ -45,7 +46,7 @@ for (const scheme of ["light", "dark"] as const) {
         await why.click();
         await expect(page.locator("[data-plan-sheet]")).toHaveAttribute("data-snap", "full");
         await expect(page.locator("[data-weather-unreachable]").filter({ visible: true })).toHaveCount(1);
-        await page.waitForTimeout(600);
+        await quiet(page);
         if (SHOTS) await page.screenshot({ path: `${SHOTS}/unreachable-open-${scheme}.png` });
       }
       await ctx.close();

@@ -57,7 +57,7 @@ func TestForecastRadarThroughTheRouter(t *testing.T) {
 		t.Fatalf("hours: %d %s", rec.Code, rec.Body)
 	}
 	rec = send(router, http.MethodGet, "/api/maps/forecast-radar/2026112712/3/7/20/45.png")
-	if rec.Code != 200 || rec.Header().Get("Content-Type") != "image/png" || rec.Header().Get("Cache-Control") != "private, max-age=86400, immutable" {
+	if rec.Code != 200 || rec.Header().Get("Content-Type") != "image/png" || rec.Header().Get("Cache-Control") != "private, max-age=600" {
 		t.Fatalf("tile: %d %v", rec.Code, rec.Header())
 	}
 	// An hour not offered is 404, a feed that did not answer is 503 with Retry-After; neither may be cached.
