@@ -490,7 +490,7 @@ jobs:
         if: failure() || steps.summary.outputs.second_try == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: ios-ui-xcresult-${{ matrix.shard || 'plan-small' }}
+          name: ios-ui-xcresult-${{ matrix.shard || 'plan-small' }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/ui.xcresult
             ${{ runner.temp }}/ui-again.xcresult
