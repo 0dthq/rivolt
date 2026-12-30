@@ -119,7 +119,7 @@ function UserLayout() {
         {/* pb-24 on mobile keeps the last row clear of the fixed tab bar. */}
         <main data-app-main className="min-w-0 flex-1 py-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:py-6 md:pb-6">
           {/* A browser whose account has a plan banner or is paused draws nothing until whoami says which (lib/planSurfaces). */}
-          {me.isPending && !waitedEnough && expectsPlanSurface() ? (
+          {me.isPending && me.fetchStatus === "fetching" && me.failureCount === 0 && !waitedEnough && expectsPlanSurface() ? (
             <Spinner />
           ) : (
             <>

@@ -34,6 +34,14 @@ async function watch(page: Page) {
 }
 const frames = (page: Page) => page.evaluate(() => (window as unknown as { __frames: { top: number | null; banner: boolean; paused: boolean; page: boolean }[] }).__frames);
 
+// The app holds a page for 3 s at most (WAIT_MS). Where a case is about what happens while it is held, the cap is put out of reach, so
+// that how fast the machine is cannot decide the result.
+const noCap = (page: Page) =>
+  page.addInitScript(() => {
+    const real = window.setTimeout.bind(window) as (fn: TimerHandler, ms?: number, ...args: unknown[]) => number;
+    window.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) => real(fn, ms === 3000 ? 600_000 : ms, ...args)) as typeof window.setTimeout;
+  });
+
 // A first, quick visit (what a returning browser has had), then the watched one with the slow parts.
 async function open(page: Page, me: Record<string, unknown>, path: string, how: "slow chunk" | "slow account" | "gone" = "slow chunk") {
   await stubApi(page);
@@ -52,6 +60,7 @@ async function open(page: Page, me: Record<string, unknown>, path: string, how: 
   await page.goto(path);
   await expect(page.locator("[data-paused-view], [data-plan-notice]").first()).toBeVisible();
   slow = true;
+  if (how !== "gone") await noCap(page);
   await watch(page);
   await page.reload();
 }
@@ -104,6 +113,7 @@ for (const [name, me, dismissed] of [
   ["a lapsed account that dismissed its banner", LAPSED, LAPSED.plan_ended_at],
 ] as const) {
   test(`${name} waits for nothing`, async ({ page }) => {
+    await noCap(page);
     if (dismissed) await page.addInitScript((id) => localStorage.setItem("rivolt.planNotice.dismissed", id), dismissed);
     await stubApi(page);
     const gate: { held?: Promise<void> } = {};
@@ -133,6 +143,37 @@ for (const [name, me] of [["lapsed", LAPSED], ["paused", PAUSED]] as const) {
     await expect(page.locator("[data-paused-view], [data-plan-notice]").first()).toBeVisible();
     hang = true;
     await page.reload();
+    // The frame is there while the page is held.
+    await expect(page.getByRole("navigation", { name: "Primary" }).first()).toBeVisible();
     await expect(page.locator("[data-app-main] h1, [data-app-main] h2").first()).toBeVisible({ timeout: 8_000 });
   });
 }
+
+test("an answer that comes after the cap still shows the paused view", async ({ page }) => {
+  await stubApi(page);
+  const gate: { held?: Promise<void> } = {};
+  await page.route("**/api/auth/me", async (r) => {
+    await gate.held;
+    await r.fulfill({ json: PAUSED });
+  });
+  await page.goto("/money");
+  await expect(page.locator("[data-paused-view]")).toBeVisible();
+  let release = () => {};
+  gate.held = new Promise<void>((done) => (release = done));
+  await page.reload();
+  await expect(page.locator("[data-app-main] h1, [data-app-main] h2").first()).toBeVisible({ timeout: 8_000 });
+  release();
+  await expect(page.locator("[data-paused-view]")).toBeVisible();
+});
+
+test("a whoami that fails draws the page without waiting for the cap", async ({ page }) => {
+  await stubApi(page);
+  let fail = false;
+  await page.route("**/api/auth/me", (r) => (fail ? r.fulfill({ status: 500, body: "down" }) : r.fulfill({ json: LAPSED })));
+  await page.goto("/money");
+  await expect(page.locator("[data-plan-notice]")).toBeVisible();
+  fail = true;
+  await noCap(page);
+  await page.reload();
+  await expect(page.locator("[data-app-main] h1, [data-app-main] h2").first()).toBeVisible();
+});
