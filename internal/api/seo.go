@@ -111,7 +111,7 @@ var seoPages = map[string]map[string]seoPage{
 			title: "Moving your history from ElectraFi to Rivolt",
 			desc:  "How to import your ElectraFi drives and charges into Rivolt, an open-source Rivian tracker. " + notAffiliated,
 			summary: "Export your ElectraFi data (Settings, Account, Advanced, Download ElectraFi Data), then upload the CSVs in Rivolt under Settings, Data, " +
-				"Import ElectraFi CSV. Rivolt skips anything it has already recorded. Rivolt is not affiliated with ElectraFi. " + notAffiliated,
+				"Import history, ElectraFi. Rivolt skips anything it has already recorded. Rivolt is not affiliated with ElectraFi. " + notAffiliated,
 		},
 	},
 	hostDemo: {

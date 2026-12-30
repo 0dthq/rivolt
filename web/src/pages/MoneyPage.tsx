@@ -10,7 +10,7 @@ import { planState } from "../lib/plan";
 import { csvIsPro } from "../lib/moneyWindow";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigationType, useSearchParams } from "react-router-dom";
 import { track } from "../lib/track";
 import { backend, type Charge } from "../lib/api";
 import { VehicleScopeNote } from "../components/VehicleScopeNote";
@@ -25,6 +25,7 @@ import { OffpeakPrompt, useOffpeakThere } from "../components/OffpeakPrompt";
 import { fetchSavings, offpeakShareOf } from "../lib/savings";
 import { HomeRateEstimatedContext, kindSegments, placeKindSegments, placeSegments, ReceiptRow, SplitBar } from "../components/money";
 import { useDesignPreview } from "../lib/config";
+import { ToConfirmList } from "../components/ToConfirmList";
 import { VehiclePicker } from "../components/VehiclePicker";
 import { LockedVehicleNotice } from "../components/LockedVehicle";
 import { useSelectedVehicle } from "../lib/selectedVehicle";
@@ -47,16 +48,14 @@ import {
   spendThroughDay,
   statementTotal,
 } from "../lib/ledger";
-import { isOpenNetworkState } from "../lib/autoNetwork";
-import { formatDateTime } from "../lib/format";
-import { detailPath } from "../lib/demo";
 import { Icon, arrowToIcon, nextIcon, previousIcon, trendDownIcon, trendUpIcon, warningIcon } from "../icons";
 
 // Money: the monthly charging statement (ux-slice-spec §4, ledger
 // contract v1). Every total comes from the server; the page only
 // formats and explains.
 
-type ReceiptFilter = "all" | "home" | "away" | "dcfc" | "confirm";
+const RECEIPT_FILTERS = ["all", "home", "away", "dcfc", "confirm"] as const;
+type ReceiptFilter = (typeof RECEIPT_FILTERS)[number];
 
 function receiptMatches(r: Receipt, f: ReceiptFilter): boolean {
   if (f === "all") return true;
@@ -65,6 +64,10 @@ function receiptMatches(r: Receipt, f: ReceiptFilter): boolean {
   if (f === "home") return r.kind === "ac" && r.place === "home";
   return r.kind === "ac" && r.place === "away";
 }
+
+// Where the cards stood when the list was last on screen. Back returns the scroll to where it was, so they go back there too;
+// one whose answer is not there now still goes below, never in over drawn receipts.
+const stood: { year: boolean | null; cards: { offpeak: boolean; savings: boolean; coach: boolean } | null } = { year: null, cards: null };
 
 export default function MoneyPage() {
   const [params, setParams] = useSearchParams();
@@ -85,7 +88,14 @@ export default function MoneyPage() {
     track("money_view", props);
   }, [month, thisMonth, params]);
   const [metric, setMetric] = useState<"cost" | "kwh">("cost");
-  const [filter, setFilter] = useState<ReceiptFilter>(() => (params.get("filter") === "confirm" ? "confirm" : "all"));
+  // In the address, so that going to a charge and back lands on the same list.
+  const filter = RECEIPT_FILTERS.find((f) => f === params.get("filter")) ?? "all";
+  const setFilter = (f: ReceiptFilter) => {
+    const next = new URLSearchParams(params);
+    if (f === "all") next.delete("filter");
+    else next.set("filter", f);
+    setParams(next, { replace: true });
+  };
 
   const setMonth = (m: string) => {
     const next = new URLSearchParams(params);
@@ -124,8 +134,11 @@ export default function MoneyPage() {
   const toConfirmN = summaryQ.data?.data.to_confirm_count ?? null;
   // The "To confirm" view spans every month, so it comes from the charge
   // list (the Money month only carries its own receipts).
-  const chargesQ = useQuery({ ...chargesAllQuery(), enabled: (toConfirmN ?? 0) > 0 });
-  const confirmCharges = (chargesQ.data ?? []).filter((c) => isOpenNetworkState(c.network_state));
+  // Once wanted it keeps being read: the rows just confirmed are shown from it, when none is left to confirm.
+  const [wantCharges, setWantCharges] = useState(false);
+  if (!wantCharges && ((toConfirmN ?? 0) > 0 || filter === "confirm")) setWantCharges(true);
+  const chargesQ = useQuery({ ...chargesAllQuery(), enabled: wantCharges });
+  const confirmCharges = chargesQ.data ?? [];
 
   // While the home rate is the setup's state-average default, home-rate prices read as estimates.
   const chargingQ = useQuery({ queryKey: ["charging-settings"], queryFn: () => backend.getChargingSettings(), staleTime: 60_000, retry: 0, enabled: !inDemo() });
@@ -135,8 +148,12 @@ export default function MoneyPage() {
   // The receipts carry buttons, so nothing is put above them once they are drawn. Decided when they are first drawn: a card
   // whose answer is already there stands above them; one that answers later is below them for this visit.
   const yearThere = useYearThere();
+  const back = useNavigationType() === "POP";
   const [yearAbove, setYearAbove] = useState<boolean | null>(null);
-  if (yearAbove === null && m) setYearAbove(yearThere);
+  if (yearAbove === null && m) setYearAbove(yearThere && !(back && stood.year === false));
+  useEffect(() => {
+    if (yearAbove !== null) stood.year = yearAbove;
+  }, [yearAbove]);
   const isSample = monthQ.data?.source === "fixture";
   const months = summaryQ.data?.data.months ?? [];
 
@@ -327,7 +344,18 @@ function Statement({
   const savingsThere = useSavingsThere();
   const coachThere = useCoachThere(vehicleID, coachShown);
   // Where each card stands is fixed when the list is drawn (see yearAbove). On a wide window the grid places savings and coach.
-  const [above] = useState(() => ({ offpeak: offpeakThere, savings: savingsThere, coach: coachThere }));
+  const back = useNavigationType() === "POP";
+  const [above] = useState(() => {
+    const was = back ? stood.cards : null;
+    return {
+      offpeak: offpeakThere && was?.offpeak !== false,
+      savings: savingsThere && was?.savings !== false,
+      coach: coachThere && was?.coach !== false,
+    };
+  });
+  useEffect(() => {
+    stood.cards = above;
+  }, [above]);
   const offpeak = <OffpeakPrompt homeRateSet={rateSet} />;
   const savings = <SavingsCard area="m-save" />;
   const coach = coachShown && <CoachCard area="m-coach" vehicleID={vehicleID} />;
@@ -396,13 +424,13 @@ function Statement({
           </p>
         )}
 
-        {toConfirm != null && toConfirm > 0 && (
+        {toConfirm != null && (toConfirm > 0 || filter === "confirm") && (
           <button
             type="button"
             onClick={() => onFilter("confirm")}
             className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/20"
           >
-            {toConfirm} {toConfirm === 1 ? "charge" : "charges"} to confirm <Icon svg={arrowToIcon} />
+            {toConfirm > 0 ? <>{toConfirm} {toConfirm === 1 ? "charge" : "charges"} to confirm <Icon svg={arrowToIcon} /></> : "All confirmed"}
           </button>
         )}
 
@@ -706,58 +734,6 @@ export function CsvDownloadLink({ month, vehicleID, disabled, proOnly = false, o
     <a href={statementCsvUrl(month, { vehicleID })} download={`rivolt-statement-${month}.csv`} data-csv-download onClick={() => track("statement_share", { kind: "csv" })} className={`${cls} hover:bg-neutral-800`} title="This month's totals and sessions as a spreadsheet file">
       Download CSV
     </a>
-  );
-}
-
-// ToConfirmList: every charge whose auto-detected network is awaiting a
-// look, across all months, newest first, grouped by month.
-function ToConfirmList({ charges }: { charges: Charge[] }) {
-  if (charges.length === 0) return <p className="text-sm text-neutral-500">Nothing to confirm.</p>;
-  const groups = new Map<string, Charge[]>();
-  for (const c of [...charges].sort((a, b) => b.StartedAt.localeCompare(a.StartedAt))) {
-    const key = new Date(c.StartedAt).toLocaleDateString("en-CA").slice(0, 7);
-    groups.set(key, [...(groups.get(key) ?? []), c]);
-  }
-  return (
-    <div className="space-y-4" data-testid="to-confirm-list">
-      {[...groups].map(([period, rows]) => (
-        <section key={period} aria-label={monthLabel(period)}>
-          <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-neutral-500">{monthLabel(period)}</h3>
-          <ul className="-mx-2 divide-y divide-neutral-800/70">
-            {rows.map((c) => {
-              const strong = c.network_state === "needs_confirmation";
-              const net = c.network_evidence?.candidates?.[0]?.network;
-              const priced = c.PricePerKWh > 0;
-              return (
-                <li key={c.ID}>
-                  <Link
-                    to={`${detailPath("charges", c.ID)}#pricing`}
-                    className="flex items-baseline justify-between gap-3 rounded-lg px-2 py-2 hover:bg-neutral-900/70"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm text-neutral-100">
-                        {formatDateTime(c.StartedAt)}
-                      </span>
-                      <span className="block text-xs text-neutral-400">
-                        {priced ? `${net ?? "Network"} · ${formatMoney(c.PricePerKWh, c.Currency || "USD", 3)}/kWh` : "Pick a network"}
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-right">
-                      <span className="block text-sm tabular-nums text-neutral-100">
-                        {priced ? formatMoney(c.Cost, c.Currency || "USD") : "Unpriced"}
-                      </span>
-                      <span className={`block text-[11px] ${strong ? "text-amber-300" : "text-neutral-500"}`}>
-                        {strong ? "Please confirm" : "Estimated · confirm"} <Icon svg={arrowToIcon} />
-                      </span>
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
-    </div>
   );
 }
 

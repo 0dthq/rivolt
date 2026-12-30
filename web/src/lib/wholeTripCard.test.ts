@@ -121,7 +121,9 @@ describe("the parts the user can add", () => {
     expect(card({ map: true }).mapNames).toBe(false);
     expect(card({ map: true, places: true }).mapNames).toBe(true);
     expect(tripCardSays({ ...PRIVATE_CARD, map: true })).toContain(" The map leaves out");
-    expect(tripCardSays(FULL_CARD)).toContain("The map names states and larger cities. It leaves out");
+    // Names are said only when the drawn map carries some: in open country it has none.
+    expect(tripCardSays(FULL_CARD)).toContain(" The map leaves out");
+    expect(tripCardSays(FULL_CARD, true)).toContain("The map names states or larger cities. It leaves out");
   });
   it("exact shows whole miles and minutes, and the total is the one on the trip's page", () => {
     const m = card({ exact: true });
@@ -134,7 +136,7 @@ describe("the parts the user can add", () => {
   it("the sentence matches the image", () => {
     expect(tripCardSays(PRIVATE_CARD)).toBe("Shows the dates, rounded distances and times and charge levels. No places and no map.");
     const full = tripCardSays(FULL_CARD);
-    for (const w of [/, name,/, /exact distances/, /start and furthest town/, /, chargers/, /charging cost/, /leaves out a few miles around home, the start, the end and your stops/]) expect(full).toMatch(w);
+    for (const w of [/, name,/, /exact distances/, /start and furthest town/, /, chargers/, /charging cost/, /leaves out the area around home, the start, the end and your stops/]) expect(full).toMatch(w);
     expect(full).not.toMatch(/No places|No map|rounded/);
     expect(tripCardSays({ ...PRIVATE_CARD, map: true })).toMatch(/No places are named\.$/);
     expect(tripCardSays({ ...PRIVATE_CARD, name: true })).not.toMatch(/No places/); // a name can hold a place

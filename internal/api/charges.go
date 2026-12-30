@@ -445,6 +445,43 @@ func handleConfirmChargeNetwork(store networkConfirmer, settingsStore *settings.
 	}
 }
 
+// networkUnconfirmer is the slice of *charges.Store the unconfirm handler uses.
+type networkUnconfirmer interface {
+	UnconfirmNetwork(ctx context.Context, externalID string, confidentAt float64) (int64, error)
+	GetByExternalID(ctx context.Context, externalID string) (*charges.Charge, error)
+}
+
+// handleUnconfirmChargeNetwork serves POST /api/charges/{id}/pricing/unconfirm: Undo of the confirm above. 200 with the charge;
+// idempotent (a charge still open answers 200); 409 when there is no confirmed estimate to reopen; 404 for an unknown charge.
+func handleUnconfirmChargeNetwork(store networkUnconfirmer, settingsStore *settings.Store, billed func(context.Context) bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := strings.TrimSpace(chi.URLParam(r, "id"))
+		if id == "" {
+			http.Error(w, "missing id", http.StatusBadRequest)
+			return
+		}
+		n, err := store.UnconfirmNetwork(r.Context(), id, dcfcrates.ConfidentAt)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		c, err := store.GetByExternalID(r.Context(), id)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if c == nil {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		if n == 0 && !isOpenNetworkState(c.NetworkState) {
+			http.Error(w, "no confirmed network estimate to undo", http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusOK, decorateCharges(r.Context(), []charges.Charge{*c}, settingsStore, billed != nil && billed(r.Context()))[0])
+	}
+}
+
 // handleGetCharge serves GET /api/charges/{id}.
 func handleGetCharge(store networkConfirmer, settingsStore *settings.Store, billed func(context.Context) bool, decor ...chargeDecor) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

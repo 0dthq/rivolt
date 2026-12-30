@@ -1,0 +1,1 @@
+- Money: confirm a charge's price with one tap in its row, with Undo.

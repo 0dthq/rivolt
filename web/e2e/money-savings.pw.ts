@@ -262,3 +262,76 @@ test("receipts stay put: a card whose re-read failed keeps its answer and its pl
   await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
   expect(await top(first)).toBe(before);
 });
+
+test("receipts stay put: Back finds the cards where they were left", async ({ page }) => {
+  let release = () => {};
+  const wait = new Promise<void>((done) => (release = done));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubApi(page, { scenario: "parked" });
+  await page.route("**/api/ledger/monthly**", (r) => r.fulfill({ json: ledgerMonthFixture(currentMonth(NOW), NOW) }));
+  await page.route("**/api/settings/charging/", (r) => r.fulfill({ json: { home_price_per_kwh: 0.11, home_currency: "USD" } }));
+  await page.route("**/api/settings/charging/offpeak", async (r) => {
+    await wait;
+    await r.fulfill({ json: { configured: false } });
+  });
+  await page.route("**/api/ledger/savings**", async (r) => {
+    await wait;
+    await r.fulfill({ json: SAVED });
+  });
+  const first = page.locator("[data-ui-area=m-receipts] li").first();
+  const place = () => first.evaluate((e) => e.getBoundingClientRect().top + window.scrollY);
+  const answered = async () => {
+    await expect(page.locator("[data-savings]")).toContainText("could have saved");
+    await expect(page.locator("[data-offpeak-prompt]")).toBeVisible();
+  };
+
+  // A first visit: the late card and prompt are below the receipts.
+  await page.goto("/money");
+  await expect(first).toBeVisible();
+  release();
+  await answered();
+  const before = await place();
+  // Another page and Back: the browser returns the scroll, so the cards must be where they were too.
+  await page.getByRole("link", { name: "Truck", exact: true }).first().click();
+  await expect(first).toHaveCount(0);
+  await page.goBack();
+  await answered();
+  expect(await place()).toBe(before);
+});
+
+test("receipts stay put: Back after a while, with a slow read, puts nothing in over the receipts", async ({ page }) => {
+  let release = () => {};
+  let wait = Promise.resolve();
+  await page.clock.install({ time: NOW }); // so the reads kept for five minutes can be dropped
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubApi(page, { scenario: "parked" });
+  await page.route("**/api/ledger/monthly**", (r) => r.fulfill({ json: ledgerMonthFixture(currentMonth(NOW), NOW) }));
+  await page.route("**/api/settings/charging/", async (r) => {
+    await wait;
+    await r.fulfill({ json: { home_price_per_kwh: 0.11, home_currency: "USD" } });
+  });
+  await page.route("**/api/settings/charging/offpeak", (r) => r.fulfill({ json: { configured: false } }));
+  await page.route("**/api/ledger/savings**", (r) => r.fulfill({ json: SAVED }));
+  const first = page.locator("[data-ui-area=m-receipts] li").first();
+  const prompt = page.locator("[data-offpeak-prompt]");
+  const top = (l: typeof first) => l.evaluate((e) => e.getBoundingClientRect().top + window.scrollY);
+  const away = async () => {
+    await page.getByRole("link", { name: "Truck", exact: true }).first().click();
+    await expect(first).toHaveCount(0);
+  };
+  await page.goto("/money");
+  await expect(prompt).toBeVisible();
+  await away();
+  await page.getByRole("link", { name: "Money", exact: true }).first().click();
+  await expect(prompt).toBeVisible(); // above the receipts from the start now
+  expect(await top(prompt)).toBeLessThan(await top(first));
+  await away();
+  wait = new Promise<void>((done) => (release = done));
+  await page.clock.runFor(6 * 60_000);
+  await page.goBack();
+  await expect(first).toBeVisible();
+  const before = await top(first);
+  release();
+  await expect(prompt).toBeVisible();
+  expect(await top(first)).toBe(before);
+});

@@ -94,7 +94,7 @@ func TestSEOInjection(t *testing.T) {
 		req.Header.Set("Accept", "text/markdown")
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
-		if !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/markdown") || !strings.Contains(rec.Body.String(), "Import ElectraFi CSV") {
+		if !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/markdown") || !strings.Contains(rec.Body.String(), "Import history, ElectraFi") {
 			t.Error("markdown version missing")
 		}
 	})

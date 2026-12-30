@@ -12,8 +12,8 @@ export const saysNot = (p: TripCardParts): string => {
   return none && !p.map ? " No places and no map." : none ? " No places are named." : !p.map ? " No map." : "";
 };
 
-/** The two images with these choices: a road trip that was driven, and the receipt of a saved plan. Each keeps its own last choice. */
-export type ShareCard = "tripCard" | "tripReceipt";
+/** The images with these choices: a road trip or one drive that was driven, and the receipt of a saved plan. Each keeps its own last choice. */
+export type ShareCard = "tripCard" | "tripReceipt" | "driveReceipt";
 
 // The last choice, on this device and for this account only: another device, or another account on this one, starts at Private.
 const key = (card: ShareCard, userID: string) => `rivolt.${card}.${userID}`;
