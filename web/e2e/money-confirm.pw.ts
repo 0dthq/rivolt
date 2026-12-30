@@ -153,6 +153,7 @@ test("Modify opens the charge; back lands on the same list at the same place, wi
   await modify.scrollIntoViewIfNeeded();
   const at = await page.evaluate(() => window.scrollY);
   expect(at).toBeGreaterThan(0);
+  const y = await top(page, "charge-4");
   await modify.click();
   await expect(page).toHaveURL(/\/charges\/charge-4#pricing$/);
   // Changed there, with the page's own editor.
@@ -167,6 +168,29 @@ test("Modify opens the charge; back lands on the same list at the same place, wi
   // The row confirmed before leaving is still there, so nothing moved.
   await expect(row(page, "charge-1")).toContainText("Confirmed");
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(at);
+  // Only one is left to confirm, and the line over the list still holds its room.
+  await expect.poll(() => top(page, "charge-4")).toBe(y);
+});
+
+test("Back after confirm all keeps Undo all and the row where it was", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 });
+  await setup(page);
+  await page.goto("/money?filter=confirm");
+  const bar = page.getByTestId("confirm-all");
+  await bar.getByRole("button", { name: "Confirm all 3" }).click();
+  await expect(bar).toContainText("3 confirmed");
+  const modify = row(page, "charge-4").getByRole("link", { name: "Modify" });
+  await modify.scrollIntoViewIfNeeded();
+  const y = await top(page, "charge-4");
+  await modify.click();
+  // The charge page is up, so the list is gone: before that React still holds it.
+  await expect(page.locator("#pricing")).toBeVisible();
+  await expect(bar).toHaveCount(0);
+  await page.goBack();
+  await expect(bar).toContainText("3 confirmed");
+  await expect.poll(() => top(page, "charge-4")).toBe(y);
+  await bar.getByRole("button", { name: "Undo all" }).click();
+  await expect(row(page, "charge-4").getByRole("button", { name: "Confirm" })).toBeVisible();
 });
 
 test("a month's receipt is confirmed in its row", async ({ page }) => {

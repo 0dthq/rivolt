@@ -1600,4 +1600,44 @@ func TestConfirmAll(t *testing.T) {
 	if err != nil || undone != 1 || left != 1 {
 		t.Fatalf("undo after an edit: %d %d %v", undone, left, err)
 	}
+
+	// The server's own writes to a row are not the person's: Undo all still takes it back, a named charger's network
+	// included. A row the person undid and confirmed again is theirs.
+	for i, id := range []string{"a-named", "a-again"} {
+		c := sampleCharge(id, "rv-A", start.Add(time.Duration(5+5*i)*time.Hour), "charging_complete")
+		c.Cost, c.PricePerKWh, c.Currency, c.CostSource = 20, 0.4, "USD", "network_estimate"
+		c.NetworkState, c.Network, c.NetworkConfidence = "estimated", "Tesla Supercharger", f64p(0.9)
+		if err := store.Upsert(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := envDB.ExecContext(ctx, `UPDATE charges SET own_charger_set_network = TRUE WHERE external_id = 'a-named'`); err != nil {
+		t.Fatal(err)
+	}
+	was = rows()
+	batch, refused, err = store.ConfirmAll(ctx, []charges.Shown{{ID: "a-named", PricePerKWh: 0.4}, {ID: "a-again", PricePerKWh: 0.4}})
+	if err != nil || batch == "" {
+		t.Fatalf("confirm: batch %q refused %v err %v", batch, refused, err)
+	}
+	if err := store.SaveHostGuess(ctx, "a-named", charges.HostGuess{}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := store.UnconfirmNetwork(ctx, "a-again", 0.5); err != nil || n != 1 {
+		t.Fatalf("unconfirm: %d %v", n, err)
+	}
+	if n, err := store.ConfirmNetwork(ctx, "a-again"); err != nil || n != 1 {
+		t.Fatalf("confirm again: %d %v", n, err)
+	}
+	undone, left, err = store.UndoConfirmAll(ctx, batch)
+	if err != nil || undone != 1 || left != 0 {
+		t.Fatalf("undo after other writes: %d %d %v", undone, left, err)
+	}
+	var state string
+	var named bool
+	if err := envDB.QueryRowContext(ctx, `SELECT network_state, own_charger_set_network FROM charges WHERE external_id = 'a-named'`).Scan(&state, &named); err != nil || state != "estimated" || !named {
+		t.Fatalf("named charger row: %q %v %v", state, named, err)
+	}
+	if err := envDB.QueryRowContext(ctx, `SELECT network_state FROM charges WHERE external_id = 'a-again'`).Scan(&state); err != nil || state != "confirmed" {
+		t.Fatalf("confirmed again: %q %v", state, err)
+	}
 }

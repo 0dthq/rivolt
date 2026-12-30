@@ -25,14 +25,14 @@ func (s *Store) ConfirmAll(ctx context.Context, shown []Shown) (batch string, re
 	defer tx.Rollback() //nolint:errcheck // no-op after Commit
 	batch = uuid.NewString()
 	for _, c := range shown {
-		// "bulk" notes this write's updated_at (no column of its own): a row written again since is not Undo's to take back.
+		// "bulk" notes the batch and the state the row had, for UndoConfirmAll.
 		res, err := tx.ExecContext(ctx, `
 			UPDATE charges
 			SET network_state = 'confirmed',
 			    own_charger_set_network = FALSE,
 			    network_evidence = COALESCE(network_evidence, '{}'::jsonb)
 			        || CASE WHEN own_charger_set_network THEN '{"named_charger_network": true}'::jsonb ELSE '{}'::jsonb END
-			        || jsonb_build_object('bulk', jsonb_build_object('id', $3::text, 'at', NOW(), 'state', network_state)),
+			        || jsonb_build_object('bulk', jsonb_build_object('id', $3::text, 'state', network_state)),
 			    updated_at = NOW()
 			WHERE user_id = $1 AND external_id = $2
 			  AND cost_source IN ('network_estimate', 'observed_estimate')
@@ -51,8 +51,9 @@ func (s *Store) ConfirmAll(ctx context.Context, shown []Shown) (batch string, re
 	return batch, nil, tx.Commit()
 }
 
-// UndoConfirmAll opens the charges of one ConfirmAll again, each in the state it had. A charge written again since is left
-// as it is and counted. Both counts are 0 for a batch that is unknown or already undone.
+// UndoConfirmAll opens the charges of one ConfirmAll again, each in the state it had. A charge the person has since given
+// their own price (or Rivian's bill has priced) is left as it is and counted; one they undid themselves has left the batch.
+// The server's other writes to a row do not count. Both counts are 0 for a batch that is unknown or already undone.
 func (s *Store) UndoConfirmAll(ctx context.Context, batch string) (undone, left int64, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -67,7 +68,7 @@ func (s *Store) UndoConfirmAll(ctx context.Context, batch string) (undone, left 
 		    updated_at = NOW()
 		WHERE user_id = $1 AND network_evidence->'bulk'->>'id' = $2
 		  AND network_state = 'confirmed'
-		  AND updated_at = (network_evidence->'bulk'->>'at')::timestamptz`, s.userID, batch)
+		  AND cost_source IN ('network_estimate', 'observed_estimate')`, s.userID, batch)
 	if err != nil {
 		return 0, 0, err
 	}
