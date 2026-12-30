@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { DateField } from "../components/DateField";
 import { ProLimitNotice } from "../components/ProLimitNotice";
 import { Card, ErrorBox, PageHeader, Spinner } from "../components/ui";
@@ -12,7 +12,7 @@ import { proLimitOf, retryUnlessLimit } from "../lib/proLimit";
 import { usePinnedBar } from "../lib/usePinnedBar";
 import { activityKey, isPicked, pickDays, pickedText, rowLabel, takenBy, type Before, type PickRow } from "../lib/tripPicker";
 import {
-  editTripPath, fetchLatestDrive, fetchTripActivities, fetchVisibleActivities, fetchWholeTrip, minutesText, refName, saveOwnTrip, TRIP_MAX_ACTIVITIES, TRIP_MAX_DAYS, TRIP_NAME_MAX, tripDates, tripDayLabel, tripDistance, wholeTripPath,
+  editTripPath, fetchLatestDrive, fetchTripActivities, fetchVisibleActivities, fetchWholeTrip, minutesText, refName, ROAD_TRIPS_PATH, saveOwnTrip, TRIP_MAX_ACTIVITIES, TRIP_MAX_DAYS, TRIP_NAME_MAX, tripDates, tripDayLabel, tripDistance, wholeTripPath,
   type OwnTripRef, type TripActivity, type WholeTrip,
 } from "../lib/wholeTrip";
 
@@ -31,6 +31,7 @@ const RECENT_DAYS = 14; // how far back from the latest drive the list goes befo
 // trip saves the user's own version of it.
 export default function TripPickerPage() {
   const { id } = useParams();
+  const { state } = useLocation();
   const q = useQuery({ queryKey: ["ledger", "trip", id], queryFn: () => fetchWholeTrip(id!), enabled: !!id, staleTime: 60_000, retry: retryUnlessLimit(1) });
   if (!id) return <Picker trip={null} />;
   if (q.isPending) return <Spinner />;
@@ -44,7 +45,7 @@ export default function TripPickerPage() {
       </div>
     );
   }
-  if (q.data.replaced_by) return <Navigate to={editTripPath(q.data.replaced_by.trip_id)} replace />;
+  if (q.data.replaced_by) return <Navigate to={editTripPath(q.data.replaced_by.trip_id)} state={state} replace />;
   return <Picker key={q.data.trip.trip_id} trip={q.data} />;
 }
 
@@ -59,6 +60,9 @@ function beforeOf(t: WholeTrip): Before {
 function Picker({ trip }: { trip: WholeTrip | null }) {
   const { distanceUnit } = usePreferences();
   const navigate = useNavigate();
+  const location = useLocation();
+  // The trip's page leads back to where the trip was opened from; a new one is made from the Trips list.
+  const state = trip ? location.state : { roadTrips: true };
   const qc = useQueryClient();
   const before = useMemo(() => trip && beforeOf(trip), [trip]);
   const bar = usePinnedBar<HTMLDivElement>();
@@ -109,17 +113,17 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
       // Not read again here: this page would follow an automatic trip to the version just saved. The trip's page is read before it opens.
       await qc.invalidateQueries({ queryKey: ["ledger"], refetchType: "none" });
       await qc.fetchQuery({ queryKey: ["ledger", "trip", r.trip_id], queryFn: () => fetchWholeTrip(r.trip_id) }).catch(() => undefined); // its page says what is wrong
-      navigate(wholeTripPath(r.trip_id), { replace: true });
+      navigate(wholeTripPath(r.trip_id), { replace: true, state });
       window.scrollTo(0, 0); // Save is under a long list; the trip opens at its top
     },
     onError: (e) => { if (e instanceof ApiError && e.status === 409) void q.refetch(); },
   });
-  const cancel = trip ? wholeTripPath(trip.trip.trip_id) : "/activity";
+  const cancel = trip ? wholeTripPath(trip.trip.trip_id) : ROAD_TRIPS_PATH;
   const limit = q.isError ? proLimitOf(q.error) : null;
   const missing = (trip?.own?.missing_drives ?? 0) + (trip?.own?.missing_charges ?? 0);
   return (
     <form className="space-y-4" data-testid="trip-picker" onSubmit={(e) => { e.preventDefault(); if (shown && !save.isPending && drives.length > 0 && !tooMany) save.mutate(); }}>
-      <PageHeader title={trip ? "Edit activities" : "New road trip"} wrap subtitle={trip ? trip.trip.name || tripDates(trip.trip.started_at, trip.trip.ended_at) : undefined} />
+      <PageHeader title={trip ? "Edit activities" : "New trip"} wrap subtitle={trip ? trip.trip.name || tripDates(trip.trip.started_at, trip.trip.ended_at) : undefined} />
       {trip && !trip.own && <p className="text-sm text-neutral-400">Rivolt found this trip by itself. Saving makes your own version, which is listed instead.</p>}
       <Card title="Trip">
         <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:max-w-xl">
@@ -138,13 +142,13 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
             </label>
           )}
         </div>
-        <p className="mt-3 text-sm text-neutral-400">{backwards ? "The last day is before the first day." : tooLong ? `A road trip can cover at most ${TRIP_MAX_DAYS} days. Choose a later first day or an earlier last day.` : ready ? (trip ? "Tick what belongs to the trip. Days you add come ticked." : "Everything in these days is ticked. Untick what doesn't belong to the trip.") : recent && latest ? "Tick what belongs to the trip below, or choose the first and last day to tick everything between them." : "Choose the first and last day to see your drives and charges."}</p>
+        <p className="mt-3 text-sm text-neutral-400">{backwards ? "The last day is before the first day." : tooLong ? `A trip can cover at most ${TRIP_MAX_DAYS} days. Choose a later first day or an earlier last day.` : ready ? (trip ? "Tick what belongs to the trip. Days you add come ticked." : "Everything in these days is ticked. Untick what doesn't belong to the trip.") : recent && latest ? "Tick what belongs to the trip below, or choose the first and last day to tick everything between them." : "Choose the first and last day to see your drives and charges."}</p>
         {missing > 0 && <p className="mt-2 text-sm text-amber-300">{`${missing} ${missing === 1 ? "activity" : "activities"}`} of this trip {missing === 1 ? "is" : "are"} no longer in your history. Saving takes {missing === 1 ? "it" : "them"} out of the trip.</p>}
       </Card>
       {recent && latestQ.isSuccess && !latest ? (
         <Card><p className="text-sm text-neutral-400" data-testid="trip-no-drives">{latestQ.data.since
           ? `There are no drives to pick since ${planDate(latestQ.data.since)}, as far back as the free plan shows. Any older ones are kept, and Pro shows them.`
-          : "There are no drives to pick yet. A road trip is made from drives that Rivolt recorded or that you imported."}</p></Card>
+          : "There are no drives to pick yet. A trip is made from drives that Rivolt recorded or that you imported."}</p></Card>
       ) : recent && latestQ.isError ? (
         <div className="space-y-2">
           <ErrorBox title="Couldn't load your drives and charges" detail="Try again in a moment." />
@@ -174,10 +178,10 @@ function Picker({ trip }: { trip: WholeTrip | null }) {
           <p role="status" className="min-w-0 text-sm tabular-nums text-neutral-300" data-testid="trip-picked">
             {q.isError ? "The list isn't loaded" : !shown || picked.length === 0 ? "Nothing ticked" : <>{pickedText(picked)}<span className="max-sm:hidden"> · </span><span className="max-sm:block">{tripDistance(drives.reduce((s, a) => s + (a.miles ?? 0), 0), distanceUnit)}</span></>}
             {shown && charges.length > 0 && drives.length === 0 && <span className="block text-xs text-amber-300">Tick at least one drive.</span>}
-            {tooMany && <span className="block text-xs text-amber-300">A road trip can hold at most {TRIP_MAX_ACTIVITIES} drives and charges. Untick some, or choose fewer days.</span>}
+            {tooMany && <span className="block text-xs text-amber-300">A trip can hold at most {TRIP_MAX_ACTIVITIES} drives and charges. Untick some, or choose fewer days.</span>}
           </p>
           <span className="flex shrink-0 gap-2">
-            <Link to={cancel} className={`${BUTTON} inline-flex items-center text-neutral-300 hover:text-neutral-100`}>Cancel</Link>
+            <Link to={cancel} state={state} className={`${BUTTON} inline-flex items-center text-neutral-300 hover:text-neutral-100`}>Cancel</Link>
             <button type="submit" disabled={!shown || drives.length === 0 || tooMany || save.isPending} data-testid="trip-save" className={`${BUTTON} bg-emerald-600 font-medium text-white hover:bg-emerald-500`}>{save.isPending ? "Saving" : "Save trip"}</button>
           </span>
         </div>

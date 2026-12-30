@@ -39,6 +39,7 @@ import { WindowPicker } from "../components/WindowPicker";
 import { VehiclePicker } from "../components/VehiclePicker";
 import { useSelectedVehicle } from "../lib/selectedVehicle";
 import NowCard, { NowCardSkeleton } from "../components/NowCard";
+import { useSettled } from "../lib/useSettled";
 
 // Shown once, to an account still missing a home or a home rate, on preview: keep it out of the initial bundle.
 const SetupSheet = lazy(() => import("../components/SetupSheet").then((m) => ({ default: m.SetupGate })));
@@ -229,6 +230,8 @@ export default function HomePage() {
     return failed >= 3 ? { sleeps, failed } : null;
   }, [sleepActivity.data]);
   const isError = drives.isError || charges.isError;
+  // The card grows while its reads answer, and notes above the month arrive late: all of it is shown once, when they are in.
+  const settled = useSettled();
   // Connected with a vehicle but no history yet: the moment to offer
   // the ElectraFi backfill.
   const historyEmpty =
@@ -250,11 +253,12 @@ export default function HomePage() {
     );
   }
 
+  const threeThings = !historyEmpty && activeVehicleID && (inDemo() || !!rivianStatus.data?.authenticated) ? <ThreeThingsCard vehicleID={activeVehicleID} demo={inDemo()} /> : null;
+  // One card of asks at a time: the first-charge card shows the Three things card itself, once it is hidden or over.
   const firstCharge =
     !historyEmpty && activeVehicleID && drives.isSuccess && charges.isSuccess ? (
-      <FirstChargeCard vehicleID={activeVehicleID} charges={charges.data ?? []} drives={all} demo={inDemo()} />
+      <FirstChargeCard vehicleID={activeVehicleID} charges={charges.data ?? []} drives={all} demo={inDemo()} after={threeThings} />
     ) : null;
-  const threeThings = !historyEmpty && activeVehicleID && (inDemo() || !!rivianStatus.data?.authenticated) ? <ThreeThingsCard vehicleID={activeVehicleID} demo={inDemo()} /> : null;
   const sleepTroubleNote = sleepTrouble && (
             <div role="status">
             <Link
@@ -346,6 +350,8 @@ export default function HomePage() {
           showTelemetryLink={!inDemo()}
         />
       )}
+      <div className="relative">
+      <div data-settle className="space-y-4">
       {/* A truck with no history yet: under the truck, so it is what a new person sees first. The setup sheet asks the same things (home,
           price, alerts), so these wait until it is done or skipped. */}
       {historyEmpty && !inDemo() && activeVehicleID && !setupWanted ? (
@@ -381,9 +387,12 @@ export default function HomePage() {
       ) : (
         <>
           {/* The setup nudges close the page, below the trend and above the footer. */}
-          <div className="space-y-3">{firstCharge}{threeThings}</div>
+          <div className="space-y-3">{firstCharge}</div>
         </>
       )}
+      </div>
+      {!settled && <div aria-hidden data-testid="now-month-pending" className="absolute inset-x-0 top-0 h-48 animate-pulse rounded-2xl border border-neutral-800 bg-neutral-900/60" />}
+      </div>
     </div>
   );
 }

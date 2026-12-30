@@ -37,11 +37,8 @@ struct NowMonthStrip: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ViewThatFits(in: .horizontal) {
-                HStack { heading; Spacer(minLength: 8); PeriodControl() }
-                VStack(alignment: .leading, spacing: 8) { heading; PeriodControl() }
-            }
-            .padding(.top, 8)
+            ThemeTitleControlRow { heading; PeriodControl() }
+                .padding(.top, 8)
             // One column at accessibility text sizes, where two would clip the figures.
             let columns = typeSize.isAccessibilitySize ? 1 : 2
             VStack(spacing: 1) {

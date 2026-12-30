@@ -171,6 +171,16 @@ final class NowParkedGraphModelTests: XCTestCase {
         XCTAssertTrue(p.hasSuffix("(estimate)."), p)
     }
 
+    /// Nothing is known from before the first reading, so the truck may have stood there longer: the header names the time, not the parking.
+    func testAWindowThatStartsWithTheParkingsFirstReadingNamesTheTime() throws {
+        let s = try series("overnight")
+        let since = try XCTUnwrap(s.parkedSince)
+        let cut = ParkedSeries(version: s.version, from: s.from, to: s.to, parkedSince: since, parked: true, changePct: s.changePct,
+                               points: s.points.filter { $0.t >= since }, sleeps: s.sleeps, wakes: s.wakes, figures: s.figures, projection: s.projection)
+        let m = try XCTUnwrap(NowParkedGraphModel.make(series: cut, nowPct: nil, metric: false))
+        XCTAssertEqual(m.sinceWords, "since \(NowParkedGraphModel.clock(since))")
+    }
+
     func testTooLittleToDrawIsNil() throws {
         var s = try series("overnight")
         XCTAssertTrue(NowParkedGraphModel.drawable(s))
@@ -228,11 +238,41 @@ final class NowParkedGraphModelTests: XCTestCase {
         XCTAssertEqual(m.chipSince(vehicleID: "a", state: state, late: false), s.parkedSince)
         // Another truck selected: nothing of this one's, and the wait starts over.
         XCTAssertNil(m.chipSince(vehicleID: "b", state: state, late: false))
-        // Back from the background: the view clears the model and resets late, so the chip holds its time again.
-        m.clear()
-        XCTAssertNil(m.chipSince(vehicleID: "a", state: state, late: false))
+        // The app or the tab left the front: the graph stays, the chip holds its time again until the next answer.
+        m.pause(odometerKm: 1_000)
+        XCTAssertEqual(m.series(for: "a"), s)
+        XCTAssertFalse(m.awaits("a"))
+        XCTAssertNil(m.chipSince(vehicleID: "a", state: state, late: false), "an outdated parked time is not shown")
+        XCTAssertEqual(m.chipSince(vehicleID: "a", state: state, late: true), state)
         // A failed read ends the wait with the state's time.
         await m.load(source: Source(answer: nil, fails: true), vehicleID: "a")
         XCTAssertEqual(m.chipSince(vehicleID: "a", state: state, late: false), state)
+        XCTAssertEqual(m.series(for: "a"), s, "and keeps the graph")
+    }
+
+    func testAGraphFromBeforeADriveIsDroppedOnTheReturn() async throws {
+        let s = try series("overnight")
+        let m = NowParkedSeriesModel()
+        await m.load(source: Source(answer: s, fails: false), vehicleID: "a")
+        m.pause(odometerKm: 1_000)
+        m.odometer(1_000.3)
+        XCTAssertNotNil(m.series(for: "a"), "the same spot")
+        m.odometer(nil)
+        m.odometer(0)
+        XCTAssertNotNil(m.series(for: "a"), "a missing reading says nothing")
+        m.odometer(1_012)
+        XCTAssertNil(m.series(for: "a"))
+        XCTAssertTrue(m.awaits("a"), "the graph's place is held for the new answer, not the older card")
+        await m.load(source: Source(answer: s, fails: false), vehicleID: "a")
+        XCTAssertNotNil(m.series(for: "a"))
+    }
+
+    func testANewAnswerThatBeatsTheOdometerStays() async throws {
+        let m = NowParkedSeriesModel()
+        await m.load(source: Source(answer: try series("overnight"), fails: false), vehicleID: "a")
+        m.pause(odometerKm: 1_000)
+        await m.load(source: Source(answer: try series("overnight"), fails: false), vehicleID: "a")
+        m.odometer(1_012)
+        XCTAssertNotNil(m.series(for: "a"), "read after the drive, so it is the new one")
     }
 }

@@ -1,64 +1,84 @@
 import SwiftUI
 
-/// The period's road trips above the Activity list, each opening its whole-trip page (design key whole_trip). Without any there is nothing,
-/// unless the person can make their own (design key own_trips).
-struct RoadTripsSection: View {
-    let list: RoadTripList
+/// Activity's Trips choice (design key whole_trip): every trip of the period, each opening its whole-trip page, and the way to make one
+/// (design key own_trips).
+struct RoadTripsList: View {
+    /// nil until it is read.
+    let list: RoadTripList?
+    let failed: Bool
     /// These are from the last year of a longer period.
     let cut: Bool
+    /// "in December 2026".
+    let when: String
     var calendar: Calendar = .current
     /// Not a link in the row: an own version takes the row's place while the trip's page is open, which must not close it.
     let onOpen: (String) -> Void
     /// Opens the screen that makes an own trip; nil where that is off.
     var onNew: (() -> Void)?
-    @State private var all = false
+    let onRetry: () -> Void
 
     var body: some View {
-        if !list.trips.isEmpty || onNew != nil {
-            ThemeSection(title: "Road trips", action: onNew.map { ThemeSectionAction(label: "New road trip", id: "new-road-trip", run: $0) }) {
+        VStack(alignment: .leading, spacing: 12) {
+            if let list {
                 if list.trips.isEmpty {
-                    Text("None in this period. A road trip appears by itself after a longer drive with a fast charge, or you can make your own from any drives and charges.")
-                        .themeText(.subline).fixedSize(horizontal: false, vertical: true)
-                } else if cut { Text("From the last 12 months of this period.").themeText(.subline, color: Theme.textTertiary) }
-                ForEach(Array((all ? list.trips : Array(list.trips.prefix(WholeTripLogic.listRows))).enumerated()), id: \.element.id) { i, t in
-                    if i > 0 { Divider().overlay(Theme.border) }
-                    Button { onOpen(t.tripId) } label: {
-                        RoadTripRow(trip: t, currency: list.currency, calendar: calendar)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("road-trip-\(t.tripId)")
+                    Text("No trips \(when).").themeText(.value, color: Theme.textPrimary).accessibilityIdentifier("road-trips-none")
+                    Text("A trip appears by itself after a longer drive with a fast charge\(onNew == nil ? "" : ", or you can make your own from any drives and charges").")
+                        .themeText(.subline)
                 }
-                ShowMore(all: $all, hidden: list.trips.count - WholeTripLogic.listRows)
+                if cut { Text("From the last 12 months of this period.").themeText(.subline, color: Theme.textTertiary) }
+                newTrip
+                ForEach(list.trips) { t in RoadTripRow(trip: t, currency: list.currency, calendar: calendar) { onOpen(t.tripId) } }
+            } else if failed {
+                Text("Couldn't load your trips.").themeText(.subline, color: Theme.estimate)
+                Button("Try again", action: onRetry).buttonStyle(ThemeSecondaryButtonStyle())
+            } else {
+                ProgressView().controlSize(.large).frame(maxWidth: .infinity).padding(.top, 8 * Theme.unit)
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("road-trips")
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("road-trips")
+    }
+
+    @ViewBuilder
+    private var newTrip: some View {
+        if let onNew { Button("New trip", action: onNew).buttonStyle(ThemeSecondaryButtonStyle()).accessibilityIdentifier("new-road-trip") }
     }
 }
 
-private struct RoadTripRow: View {
+/// One road trip as a card that opens its page: in the feed on the day it ended, and in the Road trips list.
+struct RoadTripRow: View {
     let trip: RoadTrip
     let currency: String
     let calendar: Calendar
+    let onOpen: () -> Void
 
     var body: some View {
         let cost = WholeTripLogic.listCost(trip, currency: currency)
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(trip.shownName ?? WholeTripLogic.dates(trip, calendar: calendar)).themeText(.value, color: Theme.textPrimary)
-                Text(WholeTripLogic.listLine(trip, currency: currency, metric: NowFormat.usesMetric, calendar: calendar)).themeText(.subline)
+        Button(action: onOpen) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "road.lanes").font(.system(size: ThemeTokens.typeSubline)).foregroundStyle(Theme.accent).accessibilityLabel("Trip")
+                        Text(trip.shownName ?? WholeTripLogic.dates(trip, calendar: calendar)).themeText(.value, color: Theme.textPrimary)
+                    }
+                    Text(WholeTripLogic.listLine(trip, metric: NowFormat.usesMetric, calendar: calendar)).themeText(.subline)
+                    if let estimate = WholeTripLogic.listEstimate(trip, currency: currency) { Text(estimate).themeText(.subline) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                // The list doesn't say whether a zero is free or priced in another currency: the trip's page does.
+                if trip.cost > 0, let text = cost.text {
+                    Text(text).themeText(.value, color: Theme.textBody).underline(cost.estimated, pattern: .dot).fixedSize()
+                }
+                RowChevron()
             }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            // The list doesn't say whether a zero is free or priced in another currency: the trip's page does.
-            if trip.cost > 0, let text = cost.text {
-                Text(text).themeText(.value, color: Theme.textBody).underline(cost.estimated, pattern: .dot).fixedSize()
-            }
-            RowChevron()
+            .themeCard(padding: 3 * Theme.unit)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
         }
-        .padding(.vertical, Theme.unit)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("road-trip-\(trip.tripId)")
     }
 }
 

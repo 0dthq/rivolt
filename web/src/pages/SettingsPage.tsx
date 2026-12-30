@@ -1,5 +1,5 @@
 import { UNSET_RATE_NOTE, memberSaving, networkRateSet } from "../lib/networkRates";
-import { useAIEnabled, useDesignPreview, useHistoryImport, useTripPlannerEnabled } from "../lib/config";
+import { useAIEnabled, useDesignPreview, useHistoryImport, useIosAppUrl, useTripPlannerEnabled } from "../lib/config";
 import { HistoryImportCard, ImportsListCard } from "../components/HistoryImport";
 import { usePlannerPrefs, useSavePlannerPrefs } from "../lib/plannerPrefs";
 import { ChargersOnMapCard, MapDefaultsCard } from "../components/TripPlannerSettings";
@@ -14,7 +14,7 @@ import { DELETE_APPLE_NOTE } from "../lib/proCopy";
 import { inDemo } from "../lib/demo";
 import DemoSettings from "./DemoSettings";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import {
   ApiError,
   backend,
@@ -50,6 +50,10 @@ import { PrimaryVehicleCard } from "../components/PrimaryVehicleCard";
 import { DeleteHistoryCard } from "../components/DeleteHistoryCard";
 import { RivianReceiptsCard } from "../components/RivianReceiptsCard";
 import { SignOutButton } from "../components/SignOutButton";
+import { AccountAvatar } from "../components/AccountAvatar";
+import { accessRefused } from "../components/AccessRefusedNotice";
+import { useSelectedVehicle } from "../lib/selectedVehicle";
+import { appLinkKind } from "../lib/appLink";
 import { track } from "../lib/track";
 import { originOf, useThemeChoice, useThemeLocked, type ThemeChoice } from "../lib/theme";
 import { useImpersonationTarget } from "../lib/impersonation";
@@ -65,7 +69,7 @@ import {
   type TemperatureUnit,
 } from "../lib/preferences";
 
-type TabId = "account" | "security" | "vehicle" | "charging" | "planner" | "notifications" | "data";
+type TabId = "account" | "security" | "vehicle" | "charging" | "planner" | "notifications" | "app" | "data";
 
 // Which tab "owns" a given section anchor id — used so a deep link
 // like /settings#rivian still auto-selects the right tab on mount.
@@ -77,11 +81,11 @@ const HASH_TO_TAB: Record<string, TabId> = {
   rivian: "account",
   "import-history": "data",
   imports: "data",
-  "ai-features": "account",
-  "r2-arrival": "account",
+  "ai-features": "data",
+  "r2-arrival": "notifications",
   plan: "account",
-  "ambient-temp": "account",
-  receipts: "account",
+  "ambient-temp": "vehicle",
+  receipts: "charging",
   security: "security",
   passkeys: "security",
   apple: "security",
@@ -107,6 +111,10 @@ const HASH_TO_TAB: Record<string, TabId> = {
   danger: "data",
   "delete-history": "data",
   "primary-vehicle": "vehicle",
+  you: "account",
+  appearance: "app",
+  "iphone-app": "app",
+  "trip-recap": "notifications",
 };
 
 // How far down the sticky bars reach once stuck: the top nav and, in the new look, the page's own title row
@@ -130,8 +138,24 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "charging", label: "Charging" },
   { id: "planner", label: "Trip planner" },
   { id: "notifications", label: "Notifications" },
+  { id: "app", label: "App" },
   { id: "data", label: "Data" },
 ];
+
+// The group a link opens. The card it points at decides; without one ?tab=; else Account. An old link may name the group the card used to be in.
+function tabFor(search: string, hash: string): TabId {
+  const anchor = settingsAnchor(search, hash);
+  const owner = Object.prototype.hasOwnProperty.call(HASH_TO_TAB, anchor) ? HASH_TO_TAB[anchor] : undefined;
+  if (owner) return owner;
+  const t = new URLSearchParams(search).get("tab");
+  return TABS.find((x) => x.id === t)?.id ?? "account";
+}
+
+// Whether an address says which group to open: a known card, or ?tab=.
+function namesGroup(search: string, hash: string): boolean {
+  const t = new URLSearchParams(search).get("tab");
+  return Object.prototype.hasOwnProperty.call(HASH_TO_TAB, settingsAnchor(search, hash)) || TABS.some((x) => x.id === t);
+}
 
 function SettingsPageInner() {
   const signupV2 = useDesignPreview("signup_v2");
@@ -143,33 +167,37 @@ function SettingsPageInner() {
   // parent, which does not exist yet) is what lets the anchor re-align once the target card has mounted.
   const rootRef = useRef<HTMLDivElement>(null);
 
-  // Tab state. Priority: ?tab=… query param > hash → owning tab >
-  // default "account". Query param wins so a bookmark like
-  // /settings?tab=charging always lands on the same tab.
-  const initialTab: TabId = (() => {
-    const sp = new URLSearchParams(location.search);
-    const t = sp.get("tab") as TabId | null;
-    if (t && TABS.some((x) => x.id === t)) return t;
-    const anchor = settingsAnchor(location.search, location.hash);
-    if (anchor) {
-      const owner = HASH_TO_TAB[anchor];
-      if (owner) return owner;
-    }
-    return "account";
-  })();
-  const [tab, setTab] = useState<TabId>(initialTab);
+  const [tab, setTab] = useState<TabId>(() => tabFor(location.search, location.hash));
+  // Every link followed opens its own group, also while Settings is already open (the banner's "Reconnect"). An address replaced by one that names
+  // none is a card tidying its return away (Apple: the #security goes with it): the open group and its message stay.
+  const how = useNavigationType();
+  useEffect(() => {
+    if (how === "REPLACE" && !namesGroup(location.search, location.hash)) return;
+    setTab(tabFor(location.search, location.hash));
+  }, [location.key, location.search, location.hash, how]);
+  // The reader's own choice takes the link's card out of the address: a reload, Back or a second tap then keeps the group and scrolls nowhere.
+  const navigate = useNavigate();
+  const choose = (t: TabId) => {
+    // From the window, not the router: the plan card has taken `checkout` out of the address there, and it must not come back.
+    const sp = new URLSearchParams(window.location.search);
+    sp.delete("section");
+    sp.set("tab", t);
+    navigate({ search: `?${sp}`, hash: "" }, { replace: true });
+    setTab(t);
+  };
+  // A group with nothing in it is not offered: the planner where it is off, App where the theme is fixed and no iPhone app is listed. A link
+  // to one opens Account.
+  const themeFixed = useThemeLocked();
+  const appListed = appLinkKind(useIosAppUrl()) !== null;
+  const offered = (t: TabId) => (t === "planner" ? plannerOn : t === "app" ? !themeFixed || appListed : true);
+  const shown: TabId = offered(tab) ? tab : "account";
 
-  // Hash scroll inside the active tab. Same rAF dance as before;
-  // the target card only exists in the DOM once its owning tab is
-  // selected, so flip the tab first then scroll on the next frame.
+  // Hash scroll inside the active tab: the target card is in the page only while its own group is open.
   useEffect(() => {
     const id = settingsAnchor(location.search, location.hash);
     if (!id) return;
     const owner = HASH_TO_TAB[id];
-    if (owner && owner !== tab) {
-      setTab(owner);
-      return; // next render will re-run this effect (tab is in deps)
-    }
+    if (owner && owner !== shown) return;
     // Cards above the target (the vehicle profile, the lease terms) fill in after the first frame
     // and push it down, so keep it pinned to the top until the layout stops moving, the user takes
     // over the scroll, or a few seconds pass.
@@ -197,7 +225,7 @@ function SettingsPageInner() {
       clearTimeout(timer);
       stop();
     };
-  }, [location.hash, location.search, tab]);
+  }, [location.key, location.hash, location.search, shown]);
 
   // Reflect tab into ?tab= so reloads / back nav land on the same
   // pane. replace, not push, so each click doesn't fill history.
@@ -222,13 +250,13 @@ function SettingsPageInner() {
       <PageHeader title="Settings" />
 
       <div className="flex flex-wrap gap-1 border-b border-neutral-800 overflow-x-auto">
-        {TABS.filter((t) => t.id !== "planner" || plannerOn).map((t) => (
+        {TABS.filter((t) => offered(t.id)).map((t) => (
           <button
             key={t.id}
             type="button"
-            onClick={() => setTab(t.id)}
+            onClick={() => choose(t.id)}
             className={`px-3 py-2 text-sm transition-colors ${
-              tab === t.id
+              shown === t.id
                 ? "border-b-2 border-emerald-500 text-neutral-100"
                 : "border-b-2 border-transparent text-neutral-400 hover:text-neutral-100"
             }`}
@@ -238,27 +266,20 @@ function SettingsPageInner() {
         ))}
       </div>
 
-      {tab === "account" && (
+      {shown === "account" && (
         <>
-          <PlanCard />
-          <ServiceNoticesCard />
+          {/* Who is signed in and how the Rivian connection is doing, then the connection itself, the plan and the notices. Everything
+              else that used to sit here is in the group where one looks for it: Vehicle, Charging, Notifications, App, Data. */}
+          <AccountIdentityCard />
           <Card title="Rivian account" id="rivian">
             <RivianAccountPanel v2={signupV2} />
           </Card>
-          <R2ArrivalControl where="settings" />
-          <RivianReceiptsCard />
-          <AIFeaturesCard />
-          <AmbientTempCard />
-          <AppearanceCard />
-          <IosAppCard />
-          {/* The tab-bar shell's header has no Sign out; it lives here. */}
-          <Card title="Rivolt account">
-            <SignOutButton label="Sign out of Rivolt" solid />
-          </Card>
+          <PlanCard />
+          <ServiceNoticesCard />
         </>
       )}
 
-      {tab === "security" && (
+      {shown === "security" && (
         <>
           <AccountSecurityCards />
           <PasskeysCard />
@@ -267,7 +288,7 @@ function SettingsPageInner() {
         </>
       )}
 
-      {tab === "vehicle" && (
+      {shown === "vehicle" && (
         <>
           <PrimaryVehicleCard />
           <Card title="Vehicle profile" id="profile">
@@ -277,16 +298,17 @@ function SettingsPageInner() {
           <Card title="Lease" id="lease">
             <LeasePanel />
           </Card>
-          <Card title="Display" id="display">
-            <DisplayPreferences />
-          </Card>
           <Card title="Home location" id="home">
             <HomeLocationPanel />
           </Card>
+          <Card title="Units" id="display">
+            <DisplayPreferences />
+          </Card>
+          <AmbientTempCard />
         </>
       )}
 
-      {tab === "charging" && (
+      {shown === "charging" && (
         <>
           <Card title="Home charging cost" id="cost">
             <ChargingCostPanel />
@@ -295,10 +317,11 @@ function SettingsPageInner() {
             <OffpeakPanel />
           </Card>
           {networksCard}
+          <RivianReceiptsCard />
         </>
       )}
 
-      {tab === "planner" && plannerOn && (
+      {shown === "planner" && (
         <>
           <ChargersOnMapCard />
           <Card title="Planning" id="planner">
@@ -311,7 +334,7 @@ function SettingsPageInner() {
         </>
       )}
 
-      {tab === "notifications" && (
+      {shown === "notifications" && (
         <>
           <Card title="Notifications" id="notifications">
             <NotificationsPanel />
@@ -320,10 +343,18 @@ function SettingsPageInner() {
           <WeeklyRecapCard />
           <TripRecapCard />
           <OnboardingEmailCard />
+          <R2ArrivalControl where="settings" />
         </>
       )}
 
-      {tab === "data" && (
+      {shown === "app" && (
+        <>
+          <AppearanceCard />
+          <IosAppCard />
+        </>
+      )}
+
+      {shown === "data" && (
         <>
           <ExportCard />
           {historyImport && (
@@ -335,6 +366,7 @@ function SettingsPageInner() {
           <Card title="Import ElectraFi CSV" id="import">
             <ImportPanel />
           </Card>
+          <AIFeaturesCard />
           <DeleteHistoryCard />
           <Card title="Danger zone" id="danger">
             <DangerZonePanel />
@@ -342,6 +374,57 @@ function SettingsPageInner() {
         </>
       )}
     </div>
+  );
+}
+
+// The first card of Settings: who is signed in (the same circle as the header's button) and, in one line, how the Rivian connection is
+// doing. Sign out sits here, beside the name it signs out. The line reads the same status the Rivian account card below works with.
+export function rivianLine(r?: { enabled?: boolean; authenticated?: boolean; mfa_pending?: boolean; needs_reauth?: boolean; paused?: boolean; email?: string; session_days_left?: number }, refused: boolean | null = false): {
+  tone: "ok" | "warn" | "off";
+  text: string;
+} | null {
+  if (!r || r.enabled === false) return null;
+  if (r.paused) return { tone: "warn", text: "Rivian connection paused by Rivolt" };
+  if (r.mfa_pending) return { tone: "warn", text: "Rivian is waiting for your verification code" };
+  if (r.needs_reauth) return { tone: "warn", text: "Rivian sign-in expired. Reconnect to keep recording" };
+  if (!r.authenticated) return { tone: "off", text: "Rivian is not connected" };
+  // Whether Rivian lets the account read the truck is still being asked: say nothing rather than a "connected" that may be taken back.
+  if (refused === null) return null;
+  // Signed in, but Rivian does not let the account read the truck (Now's banner says what to do): nothing is being recorded.
+  if (refused) return { tone: "warn", text: "Rivian isn't giving access to this truck" };
+  const days = r.session_days_left;
+  const left = days == null ? "" : days <= 0 ? " · ends today" : ` · ${days} ${days === 1 ? "day" : "days"} left`;
+  return { tone: days != null && days <= 7 ? "warn" : "ok", text: `Rivian connected${left}` };
+}
+
+function AccountIdentityCard() {
+  const me = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 });
+  const status = useQuery({ queryKey: ["rivian", "status"], queryFn: () => backend.rivianStatus() });
+  const signedIn = !!status.data?.authenticated;
+  // Now's own two reads (same keys, same pace), so the line and Now's banner never disagree.
+  const vehicles = useQuery({ queryKey: ["rivian", "vehicles"], queryFn: () => backend.vehicles(), enabled: signedIn, staleTime: 5 * 60_000, retry: 1 });
+  const { selectedID } = useSelectedVehicle(vehicles.data);
+  const now = useQuery({ queryKey: ["vehicle", "now", selectedID], queryFn: () => backend.vehicleNow(selectedID!), enabled: signedIn && !!selectedID, refetchInterval: 15_000, retry: 0 });
+  const line = rivianLine(status.data, vehicles.isLoading || now.isLoading ? null : accessRefused(now.data));
+  const dot = line?.tone === "ok" ? "bg-emerald-400" : line?.tone === "warn" ? "bg-amber-400" : "bg-neutral-500";
+  return (
+    <Card id="you">
+      <div data-account-identity className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <AccountAvatar name={me.data?.username} size={48} />
+        <div className="min-w-[min(13rem,100%)] flex-1">
+          <div className="break-words text-base font-semibold text-neutral-100 [overflow-wrap:anywhere]">{me.data?.username ?? "\u00a0"}</div>
+          <div className="mt-0.5 flex min-h-5 items-start gap-2 text-sm text-neutral-400">
+            {line && (
+              <>
+                <span aria-hidden="true" className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${dot}`} />
+                <span>{line.text}</span>
+              </>
+            )}
+          </div>
+        </div>
+        <SignOutButton label="Sign out of Rivolt" solid />
+      </div>
+    </Card>
   );
 }
 
@@ -595,7 +678,7 @@ export function DisplayPreferences() {
     <div className="space-y-4 text-sm">
       <div>
         <div className="text-neutral-400 mb-1">Temperature</div>
-        <div className="inline-flex rounded-md border border-neutral-700 overflow-hidden">
+        <div className="inline-flex max-w-full flex-wrap rounded-md border border-neutral-700 overflow-hidden">
           {options.map((opt) => {
             const active = opt.value === temperatureUnit;
             return (
@@ -622,7 +705,7 @@ export function DisplayPreferences() {
 
       <div>
         <div className="text-neutral-400 mb-1">Distance</div>
-        <div className="inline-flex rounded-md border border-neutral-700 overflow-hidden">
+        <div className="inline-flex max-w-full flex-wrap rounded-md border border-neutral-700 overflow-hidden">
           {distanceOptions.map((opt) => {
             const active = opt.value === distanceUnit;
             return (
@@ -650,9 +733,10 @@ export function DisplayPreferences() {
       <div>
         <div className="text-neutral-400 mb-1">Time zone</div>
         <select
+          aria-label="Time zone"
           value={timeZone}
           onChange={(e) => setTimeZone(e.target.value)}
-          className="rounded-md border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 focus:border-emerald-500/60 focus:outline-hidden"
+          className="max-w-full rounded-md border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 focus:border-emerald-500/60 focus:outline-hidden"
         >
           <option value="auto">Auto — browser ({browserZone})</option>
           {zones.map((z) => (
@@ -1322,7 +1406,7 @@ function ImportPanel() {
         </div>
       </div>
 
-      <div className="flex items-center gap-2 text-xs text-neutral-400">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
         <label htmlFor="pack-kwh" className="whitespace-nowrap">
           Pack capacity
         </label>
@@ -1336,7 +1420,7 @@ function ImportPanel() {
           onChange={(e) => setPackKWh(e.target.value)}
           className="w-20 rounded-sm border border-neutral-700 bg-neutral-900 px-2 py-1 text-neutral-200 tabular-nums"
         />
-        <span>
+        <span className="min-w-0">
           kWh · leave blank to use{" "}
           {resolvedPackKWh ? (
             <span className="text-emerald-400">{resolvedPackKWh} kWh from your vehicle</span>
@@ -1578,8 +1662,8 @@ export function NotificationsPanel() {
   const [prefs, setPrefs] = useState<PushPreferences>({
     on_charging_done: true,
     on_plug_in_reminder: false,
-    on_anomaly: true,
-    on_software_update: true,
+    on_anomaly: false,
+    on_software_update: false,
     on_milestones: false,
   });
   const engagement = useEngagement();
@@ -1791,8 +1875,8 @@ export function NotificationsPanel() {
   return (
     <div className="space-y-4 max-w-2xl">
       <p className="text-sm text-neutral-400">
-        Receive a notification on this device when an event fires (charging
-        done, plug-in reminder, vehicle anomaly). Each device subscribes
+        Receive a notification on this device when an event fires (a finished
+        charge and its cost, plug-in reminder). Each device subscribes
         independently — enable here on every browser / phone you want pinged.
       </p>
 
@@ -1821,9 +1905,7 @@ export function NotificationsPanel() {
         <legend className="px-1 text-xs text-neutral-500">Notify me when… (on this device)</legend>
         {(
           [
-            ["on_charging_done", "Charging session completes", ""],
-            ["on_software_update", "Software updates", ""],
-            ["on_anomaly", "An anomaly is detected", ""],
+            ["on_charging_done", "What a charge cost", "The cost, when a charge ends. Nothing is sent when Rivolt has no price for it."],
             ["on_plug_in_reminder", "Plug-in reminder", "One notification in the evening if the truck is parked at home, unplugged, and below the level you set."],
             ["on_milestones", "Milestones", "A notification when you pass one, like your first 1,000 miles or your 100th charge. Off until you turn it on."],
             ["on_left_open", "Left open", "A notification if a door, the frunk, the liftgate, the tailgate or the tonneau stays open for 15 minutes after the truck is parked and left. Not windows. It can be missed if the truck is offline, so never count on it to tell you the truck is closed. Off until you turn it on."],
@@ -1987,13 +2069,14 @@ function DangerZonePanel() {
         <input
           ref={restoreRef}
           type="file"
+          aria-label="Backup file to restore"
           accept="application/json,application/gzip,.json,.gz"
           onChange={(e) => {
             const f = e.target.files?.[0];
             if (f) restore.mutate(f);
           }}
           disabled={restore.isPending}
-          className="text-xs text-neutral-400 file:mr-3 file:px-3 file:py-1.5 file:text-xs file:rounded-md file:border file:border-neutral-700 file:bg-neutral-800 file:text-neutral-200 hover:file:bg-neutral-700 file:cursor-pointer disabled:opacity-50"
+          className="max-w-full text-xs text-neutral-400 file:mr-3 file:px-3 file:py-1.5 file:text-xs file:rounded-md file:border file:border-neutral-700 file:bg-neutral-800 file:text-neutral-200 hover:file:bg-neutral-700 file:cursor-pointer disabled:opacity-50"
         />
         {restore.isPending && (
           <p className="mt-2 text-xs text-neutral-400" role="status">
@@ -2171,7 +2254,7 @@ export function AppearanceCard() {
     { key: "dark", label: "Dark" },
   ];
   return (
-    <Card title="Appearance">
+    <Card title="Appearance" id="appearance">
       <div role="radiogroup" aria-label="Theme" data-theme-choice className="inline-flex max-w-full flex-wrap rounded-lg border border-neutral-800 bg-neutral-900/60 p-0.5 text-sm">
         {opts.map((o) => (
           <button
@@ -2338,7 +2421,7 @@ export function HomeLocationPanel() {
         </div>
       )}
 
-      <fieldset className="space-y-2" aria-label="Home coordinates">
+      <fieldset className="min-w-0 space-y-2" aria-label="Home coordinates">
         <legend className="text-xs text-neutral-400">Or enter exact coordinates</legend>
         <div className="flex flex-wrap items-center gap-2">
           <input
@@ -2355,7 +2438,7 @@ export function HomeLocationPanel() {
             }}
             aria-label="Latitude"
             placeholder="Latitude, e.g. 32.77666"
-            className="w-44 pointer-coarse:w-60 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 focus:border-neutral-500 focus:outline-hidden"
+            className="w-44 pointer-coarse:w-60 max-w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 focus:border-neutral-500 focus:outline-hidden"
           />
           <input
             type="text"
@@ -2364,7 +2447,7 @@ export function HomeLocationPanel() {
             onChange={(e) => setLon(e.target.value)}
             aria-label="Longitude"
             placeholder="Longitude, e.g. -96.79699"
-            className="w-44 pointer-coarse:w-60 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 focus:border-neutral-500 focus:outline-hidden"
+            className="w-44 pointer-coarse:w-60 max-w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 focus:border-neutral-500 focus:outline-hidden"
           />
           <button
             type="button"

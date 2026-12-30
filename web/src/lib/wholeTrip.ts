@@ -91,16 +91,23 @@ export const fetchWholeTrip = (id: string) => api.get<WholeTrip>(`/api/ledger/tr
 // The server takes at most 366 days: "All" shows the last year of the period.
 const MAX_RANGE_MS = 365 * 86_400_000;
 export const roadTripsCut = (start: Date | null, end: Date | null) => !start || (end ?? new Date()).getTime() - start.getTime() > MAX_RANGE_MS;
-export function fetchRoadTrips(start: Date | null, end: Date | null) {
+// The server lists the trips that began in a range. One that began before the period and ended in it belongs to the period too, so the question
+// starts this much earlier, and what had ended before the period is left out of the answer.
+const LOOK_BACK_MS = 60 * 86_400_000;
+export async function fetchRoadTrips(start: Date | null, end: Date | null) {
   const to = end ?? new Date();
-  const from = start && !roadTripsCut(start, to) ? start : new Date(to.getTime() - MAX_RANGE_MS);
-  return api.get<{ currency: string; trips: RoadTrip[] }>(
+  const lastYear = to.getTime() - MAX_RANGE_MS;
+  const from = new Date(start && !roadTripsCut(start, to) ? Math.max(start.getTime() - LOOK_BACK_MS, lastYear) : lastYear);
+  const list = await api.get<{ currency: string; trips: RoadTrip[] }>(
     `/api/ledger/trips?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}&tz=${encodeURIComponent(zone())}`,
   );
+  return start ? { ...list, trips: list.trips.filter((t) => Date.parse(t.ended_at) >= start.getTime()) } : list;
 }
 
 export const wholeTripPath = (id: string) => appPath(`/activity/trips/${encodeURIComponent(id)}`);
 export const NEW_TRIP_PATH = "/activity/trips/new";
+/** Activity on its Trips choice. */
+export const ROAD_TRIPS_PATH = "/activity?f=trips";
 export const editTripPath = (id: string) => `${wholeTripPath(id)}/edit`;
 // A trip from before the history the plan shows comes without its name and dates.
 export const refName = (r: OwnTripRef) => r.name || (r.started_at && r.ended_at ? tripDates(r.started_at, r.ended_at) : "an earlier trip");
