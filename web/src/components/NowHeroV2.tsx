@@ -248,7 +248,7 @@ export default function NowHeroV2({
     const [big, unit] = answer.unit == null && answer.big.includes(" ") ? answer.big.split(" ") : [answer.big, answer.unit];
     // `whole`: the name and the figure stay together, so only the word after them can wrap away.
     const cond = (c: CondItem, cls = "", whole = false) => (
-      <p key={c.k} data-testid={`now-cond-${c.k.split(" ")[0].toLowerCase()}`} className={`flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1.5 ${cls}`}>
+      <p key={c.k} data-testid={`now-cond-${c.k.split(" ")[0].toLowerCase()}`} className={`flex ${whole ? "min-w-min" : "min-w-0"} max-w-full flex-wrap items-baseline gap-x-1.5 ${cls}`}>
         <span className={whole ? "flex items-baseline gap-x-1.5" : "contents"}>
           <span className="flex items-center text-neutral-400">
             {c.k}
@@ -273,8 +273,9 @@ export default function NowHeroV2({
         {/* One line: the place keeps its words, and when there is no room for the sky word beside it, that wraps out of sight. The line
             never grows, so neither of the two moves what is under them when it arrives. */}
         <div className="flex min-h-5 basis-full items-start gap-x-4">
-          <div className="min-w-0 max-w-[calc(100%-7.5rem)] shrink-0 [&>div]:w-auto">{stateSlot}</div>
-          {outside && cond(outside, "pointer-events-none ml-auto h-5 flex-1 justify-end overflow-hidden", true)}
+          <div className="min-w-0 [&>div]:w-auto">{stateSlot}</div>
+          {/* Cut 16 px past the line, not at it, so the (i) keeps its tap target; a wrapped sky word starts below that. */}
+          {outside && cond(outside, "pointer-events-none -my-4 h-13 flex-1 content-start justify-end gap-y-4 overflow-hidden py-4", true)}
         </div>
         <span aria-hidden className="h-0 basis-full" />
         {ordered.filter((c) => c !== outside).map((c) => cond(c, "pointer-events-none"))}

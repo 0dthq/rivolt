@@ -251,12 +251,31 @@ for (const [width, height, sky] of [[375, 667, "thunder"], [393, 659, "partly_cl
     await expect(page.getByTestId("now-cond-outside")).toContainText("°F");
     await quiet(page);
     expect(await place.evaluate((e) => e.scrollWidth <= e.clientWidth), "the place is cut").toBe(true);
-    const [line, outside] = await Promise.all([place.boundingBox(), page.getByTestId("now-cond-outside").boundingBox()]);
+    const out = page.getByTestId("now-cond-outside");
+    const [line, box, row, name] = await Promise.all([place.boundingBox(), out.boundingBox(), out.locator("xpath=..").boundingBox(), out.getByText("Outside").boundingBox()]);
     expect(Math.round(line!.height), "the place takes one line").toBeLessThanOrEqual(20);
-    expect(Math.abs(outside!.y - line!.y), "beside it, not under").toBeLessThanOrEqual(2);
-    expect(Math.round(outside!.height)).toBeLessThanOrEqual(20);
-    const name = await page.getByTestId("now-cond-outside").getByText("Outside").boundingBox();
-    expect(name!.x, "the temperature's name is cut").toBeGreaterThanOrEqual(outside!.x - 0.5);
+    expect(Math.round(row!.height), "the line never grows").toBeLessThanOrEqual(20);
+    expect(Math.abs(name!.y - line!.y), "beside it, not under").toBeLessThanOrEqual(2);
+    expect(name!.x, "the temperature's name is cut").toBeGreaterThanOrEqual(box!.x - 0.5);
+    // The sky word is on the line or wholly out of sight, never half of it.
+    const word = await out.getByText(sky === "thunder" ? "Thunderstorms" : "Partly cloudy").boundingBox();
+    expect(Math.abs(word!.y - line!.y) <= 5 || word!.y >= box!.y + box!.height - 0.5, "the sky word is half shown").toBe(true);
+  });
+
+// The box beside the place cuts a wrapped sky word; it must not cut the (i)'s tap target with it.
+for (const side of [-18, 18])
+  test(`@webkit the (i) beside the place opens the note from ${side < 0 ? "above" : "below"} its icon`, async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 });
+    await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"] });
+    await page.goto("/");
+    await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 15_000 });
+    await quiet(page);
+    const btn = page.getByRole("button", { name: "About the outside temperature" });
+    await btn.evaluate((e) => e.scrollIntoView({ block: "center" }));
+    await quiet(page);
+    const box = (await btn.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 + side);
+    await expect(btn).toHaveAttribute("aria-expanded", "true");
   });
 
 test("@webkit a drive with no answer from /now still says its figures", async ({ page }) => {
