@@ -51,7 +51,11 @@ type Format struct {
 
 // Canonical field names.
 const (
-	FStart, FEnd         = "start", "end"
+	FStart, FEnd = "start", "end"
+	// FChargingStart and FChargingEnd narrow a charge's start and end to when power flowed, row by row.
+	FChargingStart, FChargingEnd = "charging_start", "charging_end"
+	// FChargingSecs, when the format maps it, must be filled for that window to be trusted.
+	FChargingSecs        = "charging_seconds"
 	FTime                = "time"
 	FSessionID           = "session"
 	FDistance            = "distance"
