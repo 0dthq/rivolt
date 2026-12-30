@@ -1,4 +1,5 @@
 import { R1S, R1T } from "./carSketchArt";
+import { Icon, chargingSelectedIcon } from "../icons";
 
 // Side-view line drawing shown when a vehicle has no Rivian picture, or the picture fails to load.
 // R1T for model R1T, R1S for R1S and anything else. The drawing reads --car-* variables (see index.css),
@@ -21,14 +22,9 @@ export function CarSketch({
     >
       {isR1T ? <R1T /> : <R1S />}
       {charging && (
-        <svg
-          viewBox="-12 -12 24 24"
-          aria-hidden="true"
-          className="absolute right-[22%] top-[10%] aspect-square w-[11%]"
-        >
-          <circle r="11" className="fill-emerald-500" />
-          <path d="M1.5 -6.5 -4 1h4l-1.5 5.5 5.5-7.5h-4z" fill="#06080C" />
-        </svg>
+        <span aria-hidden="true" className="absolute right-[22%] top-[10%] flex aspect-square w-[11%] items-center justify-center rounded-full bg-emerald-500 text-[#06080C]">
+          <Icon svg={chargingSelectedIcon} size="65%" />
+        </span>
       )}
     </div>
   );

@@ -1,3 +1,4 @@
+import { rememberPlanSurface, withPlanSurfaces } from "./planSurfaces";
 import type { ChargeProblems } from "./serviceReport";
 import type { ServiceTracker } from "./serviceTracker";
 import type { LiveDestination } from "./liveDestination";
@@ -1354,8 +1355,11 @@ export const backend = {
       const me = await api.get<AuthUser & { authenticated?: boolean }>("/api/auth/me");
       // A signed-out visitor gets 200 {"authenticated": false}
       // (no 401 console noise); callers still see "no user" as null.
-      if (me.authenticated === false || !("user_id" in me)) return null;
-      return me;
+      if (me.authenticated === false || !("user_id" in me)) {
+        rememberPlanSurface(null);
+        return null;
+      }
+      return await withPlanSurfaces(me);
     } catch (e) {
       if (e instanceof ApiError && (e.status === 401 || e.status === 404)) {
         return null;

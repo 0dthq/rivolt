@@ -1,0 +1,1 @@
+- A trip's plan comparison and its map now show distances in km if that is what you picked.

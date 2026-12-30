@@ -5,6 +5,7 @@ import { inDemo } from "../lib/demo";
 import { usePreferences } from "../lib/preferences";
 import { costView, fetchRoadTrips, NEW_TRIP_PATH, roadTripsCut, tripDates, tripDistance, wholeTripPath, type RoadTrip } from "../lib/wholeTrip";
 import { Card, ErrorBox, Spinner } from "./ui";
+import { Icon, roadTripIcon } from "../icons";
 
 const NONE: RoadTrip[] = [];
 // The dot stays with what follows it (a no-break space), so no line ends with one.
@@ -65,9 +66,7 @@ export function RoadTripLine({ t, currency, fromList }: { t: RoadTrip; currency:
     <Link to={wholeTripPath(t.trip_id)} state={fromList ? { roadTrips: true } : undefined} data-road-trip className="flex items-center gap-3 rounded-xl border border-neutral-800 bg-neutral-900/50 p-3 hover:border-neutral-700">
       {/* In the feed as wide as a drive's route picture, so the words line up. */}
       <span className={`flex shrink-0 justify-center text-emerald-400 ${fromList ? "w-8" : "w-16"}`}>
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M8 4 4 20M16 4l4 16M12 5v2.5M12 11v2.5M12 17v2.5" />
-        </svg>
+        <Icon svg={roadTripIcon} size={22} />
         <span className="sr-only">Trip</span>
       </span>
       <span className="min-w-0 flex-1">

@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ApiError, backend, type Charge } from "../lib/api";
 import { isOpenNetworkState } from "../lib/autoNetwork";
 import { detailPath } from "../lib/demo";
+import { Icon, doneIcon } from "../icons";
 import { formatMoney } from "../lib/ledger";
 import { saveErrorText } from "../lib/saveError";
 
@@ -54,7 +55,7 @@ export function PriceActions({ charge, line }: { charge: Charge; line?: ReactNod
             ) : confirmed ? (
               <>
                 <span role="status" className="inline-flex h-9 items-center gap-1 text-xs text-emerald-300">
-                  <span aria-hidden>✓</span> Confirmed
+                  <Icon svg={doneIcon} /> Confirmed
                 </span>
                 <button
                   type="button"
@@ -70,7 +71,7 @@ export function PriceActions({ charge, line }: { charge: Charge; line?: ReactNod
               </>
             ) : (
               <span role="status" className="inline-flex h-9 items-center gap-1 text-xs text-emerald-300">
-                <span aria-hidden>✓</span> Saved
+                <Icon svg={doneIcon} /> Saved
               </span>
             )}
             <Link to={to} className={quiet}>

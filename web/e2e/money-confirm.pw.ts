@@ -196,5 +196,5 @@ test("a receipt keeps its link to the charge when the charges do not load", asyn
     return r.fulfill({ json: m });
   });
   await page.goto("/money");
-  await expect(page.getByRole("link", { name: "Confirm →" })).toHaveAttribute("href", /\/charges\/charge-1#pricing$/);
+  await expect(page.getByRole("link", { name: "Confirm", exact: true })).toHaveAttribute("href", /\/charges\/charge-1#pricing$/);
 });
