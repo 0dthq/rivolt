@@ -70,6 +70,7 @@ func TestBackupFromArchive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	dropMonthsBefore(ctx, t, pool, thin)
 	// One hour of driving at one row a second: thinning keeps about one in 30.
 	day := thin.Add(48 * time.Hour)
 	if _, err := pool.ExecContext(ctx, `
