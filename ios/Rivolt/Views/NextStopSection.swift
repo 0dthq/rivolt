@@ -24,7 +24,7 @@ struct NextStopSection: View {
                     Toggle(isOn: Binding(get: { value.on }, set: { set($0) })) {
                         VStack(alignment: .leading, spacing: Theme.unit / 2) {
                             Text("Tell me when I can drive on").themeText(.value, color: Theme.textPrimary)
-                            Text("A notification at a charge stop of this trip, once the battery has what the plan needs. Needs notifications on.").themeText(.caption)
+                            Text("A notification at a charge stop of this trip, once the battery has what the plan needs.\(NotificationManager.shared.isOn ? "" : " Needs notifications on.")").themeText(.caption)
                         }
                     }
                     .tint(Theme.accentFill)

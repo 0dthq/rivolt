@@ -50,6 +50,16 @@ final class SavedStopsUITests: XCTestCase {
         edit(app)
     }
 
+    func testTheDriveOnSwitchIsOnASavedTrip() {
+        for appearance in ["light", "dark"] {
+            let app = launched(appearance)
+            open("Seattle to Spokane", in: app)
+            reach(app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Tell me when I can drive on'")).firstMatch, in: app, "the drive-on switch")
+            shot(app, "next-stop-\(appearance)")
+            app.terminate()
+        }
+    }
+
     private func walkNights(_ appearance: String) {
         let app = launched(appearance), name = "Two days to Spokane"
         open(name, in: app)

@@ -502,6 +502,7 @@ final class FixtureURLProtocol: URLProtocol {
         if let r = passkeysAndDevices(method, c) { return r }
         if let r = messageSettings(method, c) { return r }
         if method == "DELETE", c.first == "saved" { return (204, Data()) }
+        if method == "GET", c.last == "next-stop" { return (200, Data(#"{"on":false,"stops":1}"#.utf8)) }
         if ProcessInfo.processInfo.arguments.contains("-uitest-saved-stops"), let r = savedStopsAnswer(method, c) { return r }
         if ProcessInfo.processInfo.arguments.contains("-uitest-own-trips"), let r = ownTripsAnswer(method, url) { return r }
         // An account with a truck has its Rivian connected.
