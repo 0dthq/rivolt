@@ -21,12 +21,11 @@ affiliated with, endorsed by or sponsored by Rivian.
   number shown (billed, home rate, network estimate, or entered by you).
 - **Trip planner** that estimates what a road trip will cost, with weather
   and efficiency analysis, and live weather radar on the map.
-- **Road trips on one page:** the whole trip there and back, with what it
+- **Trips on one page:** the whole trip there and back, with what it
   cost, each day, and how it went against the plan you saved.
 - **Lease miles:** enter your allowance and term and see projected miles
   at lease return and the overage cost.
 - **Efficiency** (mi/kWh) broken down by temperature, speed and drive mode.
-- **Software update alerts** by push notification, with release notes.
 - **Coming from ElectraFi?** Import your history from its CSV export; see
   [how](https://rivolt.dev/moving-from-electrafi).
 - **Yours to keep:** export your data as a zip of CSVs (charges with cost source, drives,
@@ -190,11 +189,12 @@ others against the cost Rivian reports.
 
 ![Activity](docs/screenshots/activity.png)
 
-#### Road trips — the whole trip on one page
+#### Trips — the whole trip on one page
 
-After a longer trip away from home with a fast charge on the way, a
-**Road trips** list appears by itself at the top of Activity on the
-website. It follows the period you pick. Open a trip to see:
+After a longer trip away from home with a fast charge on the way, the
+trip appears by itself in Activity, on the day it ended. **Trips**, beside
+All, Drives and Charges, lists every trip of the period you pick. Open a
+trip to see:
 
 - the map there and back, with the charging stops;
 - the totals: distance, energy, efficiency, charging time and cost, and
@@ -246,7 +246,7 @@ your own data, downloaded straight from your Rivolt; nothing is sent anywhere.
 Any month, drive or milestone can become a square image you share from
 your phone or save. It is made on your device and shows figures only:
 no places and no VIN, and no map or dollars unless you switch them on for
-that card. A road trip's picture has its own choices, described under
+that card. A whole trip's picture has its own choices, described under
 Activity. Rivolt never uploads or posts the image.
 
 <img src="docs/screenshots/share-sheet.png" width="390" alt="The share sheet on the demo: a month card for the sample truck with distance, energy and efficiency, and Include cost switched off">
@@ -451,7 +451,7 @@ What it does today:
 - **Widgets** — charge, range and charging status on the Home Screen and the Lock
   Screen, part of Pro. A widget
   that can't refresh says how old its numbers are instead of looking current.
-- **Notifications** — charging complete, software updates and anomalies, plus the
+- **Notifications** — a finished charge and its cost, plus the
   plug-in reminder and milestones if you turn them on in the app.
   Apple's push service sees only your phone's push address and a generic 'Rivolt update'; the words are fetched from Rivolt when it arrives.
 
@@ -496,9 +496,7 @@ A five-tab layout for the per-user controls:
 Web Push (VAPID), per-device subscribe. Enable once on each
 device you want pinged, pick which events you care about, and
 Rivolt delivers an OS-level notification on the next matching
-event. Currently wired: **charging session completes** (with the
-final SoC + kWh added in the body). Plug-in reminders and
-anomaly alerts have the plumbing — event sources land next.
+event, such as a finished charge and what it cost, or the plug-in reminder.
 
 - **Left open (opt-in, off by default).** A push to web push and the iPhone app when a door, the frunk,
   the liftgate, the tailgate or the tonneau has been open for 15 minutes

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The Activity tab: one month of the selected truck's drives and charges on a timeline, newest first and grouped by day,
-/// with the month stepper and an All / Drives / Charges filter, as the web's feed; or (List / Map / Efficiency) the
+/// with the month stepper and an All / Drives / Charges / Trips filter, as the web's feed; or (List / Map / Efficiency) the
 /// month's routes and charges on our own map, or its efficiency breakdowns, as the web's Activity views. Read-only. A
 /// row, a route or a dot opens its detail.
 struct ActivityView: View {
@@ -33,13 +33,22 @@ struct ActivityView: View {
 
     private var days: [ActivityDay] {
         guard let r = model.response else { return [] }
-        return ActivityLogic.days(r, filter: filter, calendar: calendar)
+        let days = ActivityLogic.days(r, filter: filter, calendar: calendar)
+        guard showsRoadTrips, filter == .all, let trips = shownTrips?.trips else { return days }
+        return ActivityLogic.days(days, roadTrips: trips, until: month.end, calendar: calendar)
     }
+
+    private var onlyTrips: Bool { showsRoadTrips && filter == .trips }
+    /// The trips of the period on screen; nil until they are read, not those of the period before.
+    private var tripsAreRead: Bool { roadTrips.isAbout(vehicleID: vehicleID, period: month) }
+    private var shownTrips: RoadTripList? { tripsAreRead ? roadTrips.list : nil }
+    /// Road trips are a list only; `mode` stays as it was, so leaving them brings the earlier view back.
+    private var shownMode: ActivityMode { onlyTrips ? .list : mode }
 
     var body: some View {
         NavigationStack {
             Group {
-                switch mode {
+                switch shownMode {
                 case .list: listBody
                 case .map: mapBody
                 case .efficiency: efficiencyBody
@@ -47,7 +56,7 @@ struct ActivityView: View {
             }
             .background(ThemePageBackground().ignoresSafeArea())
             .overlay {
-                if mode == .list && model.isLoading && model.response == nil { ProgressView().controlSize(.large) }
+                if shownMode == .list && !onlyTrips && model.isLoading && model.response == nil { ProgressView().controlSize(.large) }
             }
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -83,7 +92,7 @@ struct ActivityView: View {
                 if monthLoadedOnce { try? await Task.sleep(for: .milliseconds(350)); if Task.isCancelled { return } }
                 await loadRoadTrips()
             }
-            .task(id: "\(mode.rawValue)|\(vehicleID ?? "")|\(month.key)") {
+            .task(id: "\(shownMode.rawValue)|\(vehicleID ?? "")|\(month.key)") {
                 if monthLoadedOnce { try? await Task.sleep(for: .milliseconds(350)); if Task.isCancelled { return } }
                 // Coming back to a view after a pull in the list reads it again (the map has no pull of its own: a map pans).
                 let reread = staleViews.remove(mode) != nil
@@ -129,10 +138,11 @@ struct ActivityView: View {
         guard case .charge(let id)? = state.notifications.pendingRoute, let r = model.response else { return }
         state.notifications.pendingRoute = nil
         mode = .list
+        if filter == .trips { filter = .all }
         if let c = r.charges.first(where: { $0.id == id }) { picked = .charge(c) }
     }
 
-    private var controls: some View { ActivityControls(mode: $mode, filter: $filter) }
+    private var controls: some View { ActivityControls(mode: $mode, filter: $filter, roadTrips: showsRoadTrips) }
 
     private var listBody: some View {
         ScrollView {
@@ -140,16 +150,19 @@ struct ActivityView: View {
                 // Outside the demo no row is added, so no stack spacing either.
                 if ProTagLogic.shows(isDemo: state.isDemo) { ProNote(text: ProTagLogic.history) }
                 controls
-                // Trips are neither drives nor charges: only under All, as on the web.
-                if showsRoadTrips, filter == .all, let trips = roadTrips.list {
-                    RoadTripsSection(list: trips, cut: roadTrips.cut, calendar: calendar, onOpen: { openTrip = $0 },
-                                     onNew: state.ownTripsOn ? { makingTrip = true } : nil)
+                if onlyTrips {
+                    RoadTripsList(list: shownTrips, failed: tripsAreRead && roadTrips.failed, cut: roadTrips.cut, when: month.inPhrase(calendar: calendar), calendar: calendar,
+                                  onOpen: { openTrip = $0 }, onNew: state.ownTripsOn && vehicleID != nil ? { makingTrip = true } : nil) { Task { await loadRoadTrips(force: true) } }
+                } else {
+                    status
                 }
-                status
-                ForEach(days) { day in
+                ForEach(onlyTrips ? [] : days) { day in
                     VStack(alignment: .leading, spacing: 12) {
                         ActivityDayHeader(day: day.day, calendar: calendar)
                         VStack(spacing: 0) {
+                            ForEach(day.trips) { t in
+                                FeedRail(color: Theme.accentFill) { RoadTripRow(trip: t, currency: roadTrips.list?.currency ?? "USD", calendar: calendar) { openTrip = t.tripId } }
+                            }
                             ForEach(day.items) { item in
                                 NavigationLink {
                                     ActivityDetailView(item: item, calendar: calendar)
@@ -220,6 +233,7 @@ struct ActivityView: View {
         case .all: return "No drives or charges \(m)."
         case .drives: return "No drives \(m)."
         case .charges: return "No charges \(m)."
+        case .trips: return "No trips \(m)."
         }
     }
 
@@ -234,7 +248,7 @@ struct ActivityView: View {
 
     /// The map's lists, read only when the Map view is open (the web's Activity map lists).
     private func loadMap(force: Bool = false) async {
-        guard mode == .map else { return }
+        guard shownMode == .map else { return }
         if vehicles.isEmpty { vehicles = (try? await state.client.vehicles()) ?? [] }
         guard let id = vehicleID else { return }
         await state.activityMap.load(source: state.client, vehicleID: id, month: month, force: force, calendar: calendar)
@@ -242,7 +256,7 @@ struct ActivityView: View {
 
     /// Efficiency for the month, read only when that view is open.
     private func loadEfficiency(force: Bool = false) async {
-        guard mode == .efficiency else { return }
+        guard shownMode == .efficiency else { return }
         if vehicles.isEmpty { vehicles = (try? await state.client.vehicles()) ?? [] }
         guard let id = vehicleID else { return }
         await state.efficiency.load(source: state.client, vehicleID: id, month: month, metric: NowFormat.usesMetric, force: force, calendar: calendar)
@@ -254,8 +268,10 @@ struct ActivityView: View {
 
     private func loadRoadTrips(force: Bool = false) async {
         guard showsRoadTrips else { return }
-        if vehicles.isEmpty { vehicles = (try? await state.client.vehicles()) ?? [] }
-        guard let id = vehicleID else { return }
+        if vehicles.isEmpty {
+            do { vehicles = try await state.client.vehicles() } catch { return roadTrips.noVehicle(period: month, error: error) }
+        }
+        guard let id = vehicleID else { return roadTrips.noVehicle(period: month) }
         await roadTrips.load(source: state.client, vehicleID: id, period: month, force: force, calendar: calendar)
     }
 
@@ -266,27 +282,41 @@ struct ActivityView: View {
     }
 }
 
-/// The view (List, Map, Efficiency) on a row of its own, the filter (All, Drives, Charges) under it; no filter in
-/// Efficiency, which is drives only.
+/// The filter (All, Drives, Charges, Trips), and the view (List, Map, Efficiency) on a row of its own under it, as on the web.
+/// Trips are a list only: no view row. Efficiency is drives only: it shows Drives, and another choice leaves it for that list. The filter
+/// itself is left alone, so the choice made before is back in List and Map.
 struct ActivityControls: View {
     @Binding var mode: ActivityMode
     @Binding var filter: ActivityFilter
+    /// Road trips are switched on for this account.
+    var roadTrips = false
     /// ImageRenderer can't draw a system Menu (it paints a placeholder), so the snapshot test shows the button the menu opens from.
     var drawsMenuAsButton = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2 * Theme.unit) {
-            if typeSize.isAccessibilitySize {
+            ThemeSegmented(options: ActivityFilter.choices(roadTrips: roadTrips).map { ThemeSegmented<ActivityFilter>.Option(id: $0, label: $0.label) }, selection: choice)
+            if typeSize.isAccessibilitySize, !onlyTrips {
                 viewMenu
-            } else {
+            } else if !onlyTrips {
                 ThemeSegmented(options: ActivityMode.allCases.map { ThemeSegmented<ActivityMode>.Option(id: $0, label: $0.label) }, selection: $mode,
                                accessibilityName: "View", fillsWidth: true)
             }
-            if mode != .efficiency {
-                ThemeSegmented(options: ActivityFilter.allCases.map { ThemeSegmented<ActivityFilter>.Option(id: $0, label: $0.label) }, selection: $filter)
-            }
         }
+    }
+
+    private var onlyTrips: Bool { roadTrips && filter == .trips }
+
+    private var choice: Binding<ActivityFilter> {
+        Binding(get: { mode == .efficiency && !onlyTrips ? .drives : filter },
+                set: { picked in
+                    if mode == .efficiency {
+                        if picked == .drives, !onlyTrips { return }
+                        mode = .list
+                    }
+                    filter = picked
+                })
     }
 
     /// At accessibility text sizes the three views would stack as three full-width rows and push every item below the fold

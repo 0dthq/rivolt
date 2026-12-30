@@ -23,7 +23,7 @@ final class WholeTripTests: XCTestCase {
         XCTAssertEqual(t.days.count, 4)
         XCTAssertEqual(t.days[0].plans.first?.comparison?.metrics?.count, 6)
         XCTAssertNil(t.trip.shownName)
-        XCTAssertEqual(WholeTripLogic.subtitle(t, calendar: utc), "Road trip, 4 days")
+        XCTAssertEqual(WholeTripLogic.subtitle(t, calendar: utc), "Trip, 4 days")
         var named = t
         named.trip.name = "North loop"
         XCTAssertEqual(WholeTripLogic.subtitle(named, calendar: utc), "Jun 12 to Jun 15, 4 days")
@@ -57,11 +57,13 @@ final class WholeTripTests: XCTestCase {
 
     func testTheListSaysWhatTheWebsDoes() throws {
         let l = try list()
-        func line(_ i: Int) -> String { WholeTripLogic.listLine(l.trips[i], currency: l.currency, metric: false, calendar: utc) }
-        XCTAssertEqual(line(0), "516 mi · 2 fast charges · 1 with no price · Includes $26.40 estimated")
+        func line(_ i: Int) -> String { WholeTripLogic.listLine(l.trips[i], metric: false, calendar: utc).replacingOccurrences(of: "·\u{00A0}", with: "· ") }
+        XCTAssertFalse(WholeTripLogic.listLine(l.trips[0], metric: false, calendar: utc).contains("· "), "a line can break before a dot, not after it")
+        XCTAssertEqual(line(0), "516 mi · 2 fast charges · 1 with no price")
         XCTAssertEqual(line(1), "May 22 to May 25 · 412 mi · 1 fast charge")
         XCTAssertEqual(line(2), "301 mi · 1 fast charge · 1 with no price")
-        XCTAssertEqual(line(3), "655 mi · 3 fast charges · Estimated")
+        XCTAssertEqual(line(3), "655 mi · 3 fast charges")
+        XCTAssertEqual(l.trips.prefix(4).map { WholeTripLogic.listEstimate($0, currency: l.currency) }, ["Includes $26.40 estimated", nil, nil, "Estimated"], "a line of its own, without a dot")
         XCTAssertNil(WholeTripLogic.listCost(l.trips[2], currency: "USD").text, "no price at all is not $0.00")
     }
 
@@ -75,6 +77,41 @@ final class WholeTripTests: XCTestCase {
         XCTAssertEqual(all.from, now - 365 * day)
         let leapYear = WholeTripLogic.range(now - 900 * day, now - 534 * day, now: now)
         XCTAssertFalse(leapYear.cut, "a leap year is 366 days, which the server takes")
+        XCTAssertEqual(WholeTripLogic.asked(month), now - 70 * day, "a trip that began before the period may have ended in it")
+        XCTAssertEqual(WholeTripLogic.asked(all), all.from)
+        XCTAssertEqual(WholeTripLogic.asked(leapYear), leapYear.from, "never more than the server takes")
+        let long = WholeTripLogic.range(now - 340 * day, now, now: now)
+        XCTAssertEqual(WholeTripLogic.asked(long), now - 365 * day)
+    }
+
+    // MARK: The feed and the Trips choice
+
+    private func at(_ s: String) -> Date { JSON.parseDate(s)! }
+
+    private func day(_ s: String, items: Int = 0) throws -> ActivityDay {
+        ActivityDay(day: at(s + "T00:00:00Z"), items: Array(try rows().drives.values.prefix(items)).map(ActivityItem.drive))
+    }
+
+    func testATripIsOnTheDayItEndedAboveThatDaysDrivesAndInNoCount() throws {
+        let trips = try list().trips // they end on Jun 15, May 25, May 2 and Apr 12
+        let feed = [try day("2026-06-15", items: 2), try day("2026-06-12", items: 1)]
+        let out = ActivityLogic.days(feed, roadTrips: trips, until: at("2026-07-01T00:00:00Z"), calendar: utc)
+        XCTAssertEqual(out.map(\.day), ["2026-06-15", "2026-06-12", "2026-05-25", "2026-05-02", "2026-04-12"].map { at($0 + "T00:00:00Z") })
+        XCTAssertEqual(out.map { $0.trips.map(\.tripId) }, [["trip_drv_out_1"], [], ["trip_old_1"], ["trip_old_2"], ["trip_old_3"]])
+        XCTAssertEqual(out.map(\.items.count), [2, 1, 0, 0, 0], "a trip is not a record")
+    }
+
+    func testATripThatRunsPastThePeriodIsOnItsLastDayInIt() throws {
+        let trip = try XCTUnwrap(try list().trips.first)
+        let out = ActivityLogic.days([], roadTrips: [trip], until: at("2026-06-14T00:00:00Z"), calendar: utc)
+        XCTAssertEqual(out.map(\.day), [at("2026-06-13T00:00:00Z")])
+    }
+
+    func testRoadTripsAreAChoiceOnlyWhereTheyAreOnAndHaveNoDrivesOrCharges() throws {
+        XCTAssertEqual(ActivityFilter.choices(roadTrips: false).map(\.label), ["All", "Drives", "Charges"])
+        XCTAssertEqual(ActivityFilter.choices(roadTrips: true).map(\.label), ["All", "Drives", "Charges", "Trips"])
+        let r = try Fixture.decode(ActivityResponse.self, "whole_trip_activity")
+        XCTAssertTrue(ActivityLogic.days(r, filter: .trips, calendar: utc).isEmpty)
     }
 
     func testTheTotals() throws {
@@ -252,11 +289,45 @@ final class WholeTripTests: XCTestCase {
         s.list = .success(try list())
         let june = Period(containing: Date(timeIntervalSince1970: 1_781_000_000), calendar: utc), may = june.shifted(by: -1, calendar: utc)
         await model.load(source: s, vehicleID: "v", period: june, calendar: utc)
-        XCTAssertEqual(model.list?.trips.count, 4)
+        XCTAssertEqual(model.list?.trips.map(\.tripId), ["trip_drv_out_1"], "the others had ended before June")
         s.list = .failure(APIError.transport("x"))
         await model.load(source: s, vehicleID: "v", period: june, force: true, calendar: utc)
-        XCTAssertEqual(model.list?.trips.count, 4)
+        XCTAssertEqual(model.list?.trips.count, 1)
+        XCTAssertFalse(model.failed, "it still shows June")
         await model.load(source: s, vehicleID: "v", period: may, calendar: utc)
         XCTAssertNil(model.list, "June's trips are not May's")
+        XCTAssertTrue(model.failed, "and the Trips choice says so")
+        s.list = .success(try list())
+        await model.load(source: s, vehicleID: "v", period: may, calendar: utc)
+        XCTAssertFalse(model.failed)
+        XCTAssertEqual(model.list?.trips.map(\.tripId), ["trip_drv_out_1", "trip_old_1", "trip_old_2"], "the trip that began after May is the server's to leave out")
+    }
+
+    /// The screen shows only what is about its own period: another one is picked before its trips are asked for.
+    func testTheTripsHeldAreAboutOnePeriodAndTruck() async throws {
+        let s = try source(), model = RoadTripsModel()
+        s.list = .success(try list())
+        let june = Period(containing: Date(timeIntervalSince1970: 1_781_000_000), calendar: utc), may = june.shifted(by: -1, calendar: utc)
+        XCTAssertFalse(model.isAbout(vehicleID: "v", period: june), "nothing is read yet")
+        await model.load(source: s, vehicleID: "v", period: june, calendar: utc)
+        XCTAssertTrue(model.isAbout(vehicleID: "v", period: june))
+        XCTAssertFalse(model.isAbout(vehicleID: "v", period: may))
+        XCTAssertFalse(model.isAbout(vehicleID: "w", period: june))
+    }
+
+    func testWithoutATruckThereAreNoTripsAndATruckListThatFailsIsSaid() async throws {
+        let s = try source(), model = RoadTripsModel()
+        s.list = .success(try list())
+        let june = Period(containing: Date(timeIntervalSince1970: 1_781_000_000), calendar: utc)
+        model.noVehicle(period: june, error: CancellationError())
+        XCTAssertFalse(model.isAbout(vehicleID: nil, period: june), "a read given up says nothing")
+        model.noVehicle(period: june, error: APIError.transport("x"))
+        XCTAssertTrue(model.isAbout(vehicleID: nil, period: june) && model.failed)
+        XCTAssertNil(model.list)
+        model.noVehicle(period: june)
+        XCTAssertFalse(model.failed)
+        XCTAssertEqual(model.list?.trips.count, 0)
+        await model.load(source: s, vehicleID: "v", period: june, calendar: utc)
+        XCTAssertEqual(model.list?.trips.map(\.tripId), ["trip_drv_out_1"])
     }
 }

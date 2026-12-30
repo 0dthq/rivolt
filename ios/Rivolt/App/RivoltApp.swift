@@ -55,6 +55,7 @@ struct RivoltApp: App {
                 ReviewPrompt(defaults: .standard).recordOpen()
                 // Before bootstrap: a purchase started on the App Store can be waiting when the app opens.
                 state.startPromotedPurchases(source: PromotedLaunch.source())
+                await RetiredLiveActivity.end()
                 await state.bootstrap()
                 // Screenshots for the App Store (debug builds, launch argument only): open the demo truck.
                 if StoreShots.name != nil { state.enterDemo() }

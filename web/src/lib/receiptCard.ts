@@ -125,7 +125,14 @@ function draw(g: CanvasRenderingContext2D, m: ReceiptModel, map: Basemap | null)
   rule(g, y - 6);
   y += 50;
   g.font = `400 32px ${MONO}`;
-  for (const t of m.cost ? [...m.totals, m.cost] : m.totals) {
+  const note = (words: string) => {
+    g.fillStyle = MUTED;
+    g.font = `400 27px ${MONO}`;
+    g.textAlign = "right";
+    g.fillText(words, R, y);
+  };
+  const totals: NonNullable<ReceiptModel["cost"]>[] = m.cost ? [...m.totals, m.cost] : m.totals;
+  for (const t of totals) {
     g.fillStyle = INK;
     g.textAlign = "left";
     g.fillText(t.label, L, y);
@@ -146,6 +153,10 @@ function draw(g: CanvasRenderingContext2D, m: ReceiptModel, map: Basemap | null)
     g.textAlign = "right";
     g.font = `700 32px ${MONO}`;
     g.fillText(t.value, R, y);
+    if (t.note) {
+      y += 38;
+      note(t.note);
+    }
     g.font = `400 32px ${MONO}`;
     y += 52;
   }
@@ -158,6 +169,10 @@ function draw(g: CanvasRenderingContext2D, m: ReceiptModel, map: Basemap | null)
   g.fillText(m.big[0], L, y);
   g.textAlign = "right";
   g.fillText(m.big[1], R, y);
+  if (m.bigNote) {
+    y += 44;
+    note(m.bigNote);
+  }
   y += 24;
   rule(g, y + 10);
   y += 80;

@@ -176,6 +176,8 @@ struct VehicleState: Decodable, Equatable {
     var driveMode: String? = nil
     /// The charger's plug status (`chrgr_sts_connected_*` when the cable is in), read by the Live picture rule as the web's panel rule does.
     var chargerStatus: String? = nil
+    /// The odometer (0 or absent when not reported): the Now card only compares it with itself, to see that the truck drove while the app was away.
+    var odometerKm: Double? = nil
 
     var coordinate: (lat: Double, lon: Double)? {
         guard let latitude, let longitude, latitude != 0 || longitude != 0 else { return nil }

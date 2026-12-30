@@ -2124,8 +2124,9 @@ export const backend = {
     api.get<{ links: TripShareLink[] }>(`/api/trips/saved/${encodeURIComponent(savedTripID)}/shares`),
   // Every live link of the account, with no saved-trip id: the list a paused account turns links off from.
   tripShareLive: () => api.get<{ links: TripShareLink[] }>("/api/trips/shares"),
-  // The data for the receipt image of a saved trip (areas only, rounded near the ends); the route sketch is sent only when asked for.
-  tripReceipt: (savedTripID: string, body: { sketch: boolean; metric: boolean; exact: boolean }) =>
+  // The data for the receipt image of a saved trip (areas only, rounded near the ends); the route sketch and the departure are sent only when asked
+  // for. viewer_tz is the clock a trip saved without its start's zone is on.
+  tripReceipt: (savedTripID: string, body: { sketch: boolean; metric: boolean; exact: boolean; departure: boolean; viewer_tz: string }) =>
     api.post<TripReceipt>(`/api/trips/saved/${encodeURIComponent(savedTripID)}/receipt`, body),
   tripShareRevoke: (shareID: string) =>
     api.del<void>(`/api/trips/shares/${encodeURIComponent(shareID)}`),
@@ -3577,12 +3578,14 @@ export type TripReceiptRow = {
 };
 export type TripReceipt = {
   depart_at?: string;
+  // The zone it leaves in, for the leave time.
+  depart_tz?: string;
   tz?: string;
   start_soc: number;
   start: string;
   end: string;
   rows: TripReceiptRow[];
-  totals: { dist_m: number; drive_s: number; charge_s: number; trip_s?: number; stops: number; arrive_at?: string; arrival_soc: number };
+  totals: { dist_m: number; drive_s: number; charge_s: number; trip_s?: number; stops: number; longer?: boolean; arrive_at?: string; arrival_soc: number };
   sketch?: string[];
 };
 

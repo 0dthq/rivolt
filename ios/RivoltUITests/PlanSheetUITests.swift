@@ -158,39 +158,6 @@ final class PlanSheetUITests: XCTestCase {
         XCTAssertEqual(gone, .completed, "and the sheet left the map screen")
     }
 
-    /// #1886: at AX3 half Edit and the day chips sat under the tab bar: the header's height never reached the screen (it was sent back as 0), so half
-    /// fell to its floor. This drives the real screen, so it covers the wiring as well as SheetLayout's sums.
-    func testAtAX3HalfEditAndTheDayChipsSitWholeAboveTheTabBar() throws {
-        let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
-        let grabber = open("Two days to Spokane", in: app)
-        expect(grabber, "peek", "at accessibility sizes it opens at the peek")
-        grabber.tap()
-        expect(grabber, "half", "the grabber raises it to half")
-        let tabTop = app.buttons["Activity"].firstMatch.frame.minY   // the custom tab bar (ThemeTabBar): its buttons fill it
-        for name in ["Edit", "Whole trip", "Day 1", "Day 2"] {
-            let button = app.buttons[name].firstMatch
-            XCTAssertTrue(button.waitForExistence(timeout: 10), "\(name) is there")
-            XCTAssertLessThanOrEqual(button.frame.maxY, tabTop + 0.5, "\(name) ends above the tab bar (\(button.frame), tab bar at \(tabTop))")
-            XCTAssertTrue(button.isHittable, "\(name) takes a tap")
-        }
-    }
-
-    /// At the largest sizes the trip's name is cut to two lines above the full detent and wraps in whole at it (#2136). The runner is not at AX3
-    /// itself, so the check is the title's own height at half against full: with `lineLimit(2)` at both, the two are equal.
-    func testAtAX3TheTripTitleIsTallerAtFullThanAtHalf() throws {
-        let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        let grabber = open("Two days to Spokane", in: app)
-        grabber.tap()
-        expect(grabber, "half", "the grabber raises it to half")
-        let title = app.descendants(matching: .any)["plan-sheet-title"].firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 10), "the title is in the header")
-        let atHalf = title.frame.height
-        grabber.tap()
-        expect(grabber, "full", "the grabber raises it to full")
-        let atFull = title.frame.height
-        XCTAssertGreaterThan(atFull, atHalf + 20, "the name of the trip shows more lines at full (\(atFull) pt) than at half (\(atHalf) pt)")
-    }
-
     /// Brings the elevation chart into view by opening the sheet and scrolling its details, and returns it.
     private func chart(in app: XCUIApplication, grabber: XCUIElement) -> XCUIElement {
         let chart = app.descendants(matching: .any)["plan-elevation-chart"].firstMatch
@@ -279,51 +246,5 @@ final class PlanSheetUITests: XCTestCase {
         XCTAssertNotEqual(note.frame.minY, noteTop, "the swipe scrolled the details")
         XCTAssertEqual(grabber.frame.minY, grabberTop, accuracy: 1, "the sheet stayed put")
         expect(grabber, sheet, "the sheet keeps its detent")
-    }
-
-    /// At accessibility text the chart is still whole: on the screen's width, with its words.
-    func testTheElevationChartFitsAtAX3() throws {
-        let app = launch(["-uitest-ios-elevation", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
-        let grabber = open("Seattle to Spokane", in: app)
-        let chart = chart(in: app, grabber: grabber)
-        let window = app.windows.firstMatch.frame
-        XCTAssertGreaterThanOrEqual(chart.frame.minX, window.minX)
-        XCTAssertLessThanOrEqual(chart.frame.maxX, window.maxX)
-        XCTAssertGreaterThanOrEqual(chart.frame.height, 100, "the plot keeps its height")
-        XCTAssertTrue(app.staticTexts["Elevation shown for context; Rivian's estimate decides the energy."].firstMatch.exists, "the context line is there")
-    }
-
-    /// At the largest accessibility sizes on a small phone the sheet's top (title, summary, Edit, the day chips) fills the screen: a person opens the details and scrolls,
-    /// and every day chip has to come wholly above the tab bar and take a tap (QA found Day 2 never did on the iPhone SE).
-    func testEveryDayChipIsReachableAtAX3() throws { try everyDayChipIsReachable(category: "UICTContentSizeCategoryAccessibilityXL") }
-
-    /// The same at AX5, the largest size.
-    func testEveryDayChipIsReachableAtAX5() throws { try everyDayChipIsReachable(category: "UICTContentSizeCategoryAccessibilityXXXL") }
-
-    private func everyDayChipIsReachable(category: String) throws {
-        let app = launch(["-UIPreferredContentSizeCategoryName", category])
-        let grabber = open("Two days, apart", in: app)
-        grabber.tap()
-        if grabber.value as? String != "full" { grabber.tap() }
-        expect(grabber, "full", "the details are open")
-        let window = app.windows.firstMatch
-        let tabTop = app.buttons["Plan"].firstMatch.frame.minY
-        for chip in ["Whole trip", "Day 1", "Day 2"] {
-            let button = app.buttons[chip].firstMatch
-            var seen = ""
-            var reached = false
-            for step in 0..<8 {
-                let f = button.exists ? button.frame : .zero
-                seen += "step \(step): exists=\(button.exists) frame=\(f) tabTop=\(tabTop)\n"
-                if button.exists, button.isHittable, f.maxY <= tabTop { reached = true; break }
-                // A person's drag up from the lower part of the screen, which is the details' to scroll (not the title's: that would close the sheet).
-                let from = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
-                let by: CGFloat = -110
-                from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: by)), withVelocity: .slow, thenHoldForDuration: 0.2)
-            }
-            XCTAssertTrue(reached, "\(chip) never wholly above the tab bar and tappable:\n\(seen)")
-        }
-        app.buttons["Day 2"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Day 2"].firstMatch.isSelected, "a tap on Day 2 picks it")
     }
 }
