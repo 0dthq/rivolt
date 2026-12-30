@@ -188,8 +188,9 @@ test("every truck, except the ones picked: new trucks are covered, and a truck t
   expect(res.violations.map((v) => v.id)).toEqual([]);
   await r.getByRole("button", { name: "Save change" }).click();
   await expect(r.locator("[data-setting-state]")).toHaveText("Every truck, except 1 truck");
-  // The state line reads the same before and after the save, so wait for the request itself.
-  await expect.poll(() => puts.length).toBe(1);
+  // The state line reads the same before and after the save, so the row says that the change went through.
+  await expect(r.getByRole("button", { name: "Saving…" })).toBeVisible();
+  await expect(r.getByRole("status")).toHaveText("Saved.");
   expect(puts[0].body.value).toEqual({ all: true, except: ["01-000000001"] });
 });
 

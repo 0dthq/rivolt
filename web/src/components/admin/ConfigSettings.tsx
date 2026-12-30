@@ -134,6 +134,8 @@ function SettingRow({ item, byName, revert, onRevertDone, startOpen, onClosed }:
     rowRef.current?.scrollIntoView({ block: "start" });
   }, [startOpen]);
   const shown = editing || !!revert;
+  // Said on the row after a save, until it is opened again: the state can read the same before and after a change.
+  const [saved, setSaved] = useState(false);
   // When the editor closes (Close, or a save), focus goes back to the row's "Change…" button.
   const changeRef = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
@@ -158,6 +160,7 @@ function SettingRow({ item, byName, revert, onRevertDone, startOpen, onClosed }:
                 {label}
               </span>
             )}
+            {saved && !shown && <span role="status" className="text-xs text-[var(--adm-ok)]">Saved.</span>}
             {item.risk === "high" && <span className="rounded-full border border-[var(--adm-bad)] px-2 py-0.5 text-xs text-[var(--adm-bad)]">High risk</span>}
           </div>
           <div className="mt-0.5 text-xs text-[var(--adm-dim)]">{item.description}</div>
@@ -177,7 +180,7 @@ function SettingRow({ item, byName, revert, onRevertDone, startOpen, onClosed }:
         </div>
         {item.editable ? (
           !shown && (
-            <button ref={changeRef} type="button" onClick={() => setEditing(true)} aria-label={`Change ${item.label}`} className="adm-btn">
+            <button ref={changeRef} type="button" onClick={() => { setSaved(false); setEditing(true); }} aria-label={`Change ${item.label}`} className="adm-btn">
               Change…
             </button>
           )
@@ -194,6 +197,7 @@ function SettingRow({ item, byName, revert, onRevertDone, startOpen, onClosed }:
           key={revert?.audit_id ?? "edit"}
           item={item}
           revert={revert}
+          onSaved={() => setSaved(true)}
           onDone={() => {
             refocus.current = true;
             setEditing(false);
@@ -210,7 +214,7 @@ type Choice = "nobody" | "selected" | "everyone";
 const choiceOf = (v: { all?: boolean; users?: string[] } | undefined): Choice => (v?.all ? "everyone" : (v?.users?.length ?? 0) > 0 ? "selected" : "nobody");
 const lines = (ids: string[] | undefined) => (ids ?? []).join("\n");
 
-function SettingEditor({ item: live, revert, onDone }: { item: AdminConfigItem; revert?: AdminConfigHistory; onDone: () => void }) {
+function SettingEditor({ item: live, revert, onSaved, onDone }: { item: AdminConfigItem; revert?: AdminConfigHistory; onSaved: () => void; onDone: () => void }) {
   const qc = useQueryClient();
   // The setting as it was when the editor opened. The list can reload meanwhile (another row saved, a
   // refetch); the edit, its review and the version it saves with all stay the ones that were loaded, so
@@ -297,6 +301,7 @@ function SettingEditor({ item: live, revert, onDone }: { item: AdminConfigItem; 
       );
       void qc.invalidateQueries({ queryKey: KEY });
       void qc.invalidateQueries({ queryKey: ["admin", "audit"] });
+      onSaved();
       onDone();
     },
     onError: (err) => {
