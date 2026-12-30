@@ -16,7 +16,7 @@ export function withoutBrackets(name: string | undefined): string {
 
 // Why a corrected plan does not get there, in one sentence; null when the correction is not what stops it.
 // nameOf is what a stop is called (sendTrip's stopName knows the places of the stops the person added).
-export function unreachableLine(route: TripRoute | undefined, adj: TripWeatherAdjustment | undefined, destination?: string, nameOf: (w: TripRoute["Waypoints"][number]) => string = (w) => w.Name): string | null {
+export function unreachableLine(route: TripRoute | undefined, adj: TripWeatherAdjustment | undefined, destination: string | undefined, nameOf: (w: TripRoute["Waypoints"][number]) => string): string | null {
   const u = adj?.unreachable;
   if (!u || !route) return null;
   const w = route.Waypoints[u.waypoint];
