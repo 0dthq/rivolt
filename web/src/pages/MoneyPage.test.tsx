@@ -188,7 +188,7 @@ describe("MoneyPage", () => {
 
     const list = await screen.findByTestId("to-confirm-list");
     // Same number as the badge: confirmed charges are not listed.
-    expect(within(list).getAllByRole("link")).toHaveLength(3);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(3);
     expect(await screen.findByRole("button", { name: /3 charges to confirm/ })).toBeInTheDocument();
     // The list must ask for enough history: the default of 50 would drop older ones.
     const urls = fetchMock.mock.calls.map((c) => String(c[0]));
