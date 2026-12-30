@@ -143,6 +143,8 @@ test("\"+1h\" is an hour from now also when the zone is not known, and a save th
   // The plan named its start's zone: the form is on that clock now, at the same moment.
   await expect(whose(page)).toHaveText("start's time (MST)");
   await page.getByRole("tab", { name: "Saved" }).click();
+  // The field takes the open trip's name just after it is drawn: a name typed before that is written over.
+  await expect(page.getByPlaceholder(/^(Update|Save current)/)).toHaveValue("Way back");
   await page.getByPlaceholder(/^(Update|Save current)/).fill("West");
   await page.getByRole("button", { name: /^(Save|Update|Save as new)$/ }).first().click();
   await expect.poll(() => saves.length).toBe(1);
@@ -201,6 +203,8 @@ for (const way of [
       await savedTab.click();
       await expect(savedTab).toHaveAttribute("aria-selected", "true", { timeout: 1000 });
     }).toPass({ timeout: 15000 });
+    // The field takes the open trip's name just after it is drawn: a name typed before that is written over.
+    await expect(page.getByPlaceholder(/^(Update|Save current)/)).toHaveValue("Way back");
     await page.getByPlaceholder(/^(Update|Save current)/).fill("West");
     await page.getByRole("button", { name: /^(Save|Update|Save as new)$/ }).first().click();
     await expect.poll(() => saves.length).toBe(1);
@@ -249,6 +253,8 @@ test("a trip of two days sends the start's clock and keeps the moment for a re-p
   expect(sent[0]).toMatchObject({ start_local: "2026-11-18T08:00", start_at: "2026-11-18T15:00:00.000Z" });
   await expect(page.locator("[data-day-card]").first()).toContainText("Depart 8:00 AM MST");
   await page.getByRole("tab", { name: "Saved" }).click();
+  // The field takes the open trip's name just after it is drawn: a name typed before that is written over.
+  await expect(page.getByPlaceholder(/^(Update|Save current)/)).toHaveValue("Way back");
   await page.getByPlaceholder(/^(Update|Save current)/).fill("West");
   await page.getByRole("button", { name: /^(Save|Update|Save as new)$/ }).first().click();
   await expect.poll(() => saves.length).toBe(1);
