@@ -1,0 +1,55 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import * as icons from "./index";
+
+const files = readdirSync("src/icons/set").filter((f) => f.endsWith(".svg")).map((f) => f.slice(0, -4));
+const exportName = (file: string) => file.replace(/-on$/, "Selected") + "Icon";
+
+// The only files that draw their own <svg>: brand marks, pictures, graphs, the gauges and route drawings. None of them is an icon.
+const DRAWINGS = [
+  "components/Logo.tsx", // the brand mark
+  "components/ProviderButton.tsx", // Apple's logo
+  "components/carSketchArt.tsx", // the truck drawings
+  "components/charts.tsx", "components/SocTrendChart.tsx", "components/DriveGraph.tsx", "components/DriveTimeline.tsx", "components/NowChargeGraph.tsx",
+  "components/ParkedGraph.tsx", "components/PackHealthCard.tsx", "components/BatteryCapacityCard.tsx", "components/DrainCard.tsx", "components/IdleAwakeTile.tsx",
+  "plan/ElevationChart.tsx", // graphs
+  "components/ArcGauge.tsx", // the gauge
+  "plan/chargeRing.ts", "plan/RingMark.tsx", // the charge ring, a gauge on the map (its bolt is the set's)
+  "components/RouteThumb.tsx", "pages/SharedTripPage.tsx", "pages/landing/HeroTrip.tsx", // route drawings
+  "pages/LandingPage.tsx", // the road illustration
+];
+// Tests, this folder and the admin pages are not looked at.
+const notScanned = (path: string) => /\.test\.tsx?$|^(test|icons|contract|lib\/__fixtures__)\/|(^|\/)(admin\/|Admin)|^lib\/admin/.test(path);
+// "×" is also the sign for "times" in sentences: only one that stands alone (a button's whole text, or a string of its own) is an icon.
+const GLYPHS = /[◀▶‹›✕✓⚠☾★☆✦⤢↗⇅▾▸]|📅|🕐|🏠|📲|⚡|(^|[>"'`])\s*×\s*($|[<"'`])/u;
+
+function sources(dir = "src"): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? sources(join(dir, e.name)) : /\.(tsx?|css)$/.test(e.name) ? [join(dir, e.name)] : [],
+  );
+}
+// Comments may show a glyph to explain what is drawn.
+const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
+
+describe("the icon set", () => {
+  it("has one export for each file and one file for each export", () => {
+    const made = Object.keys(icons).filter((k) => k.endsWith("Icon") && k !== "Icon");
+    expect(made.sort()).toEqual(files.map(exportName).sort());
+    for (const f of files) expect((icons as unknown as Record<string, string>)[exportName(f)]).toBe(readFileSync(`src/icons/set/${f}.svg`, "utf8"));
+  });
+
+  it("is the only place icons come from", () => {
+    const found = sources().flatMap((file) => {
+      const path = file.slice("src/".length);
+      if (notScanned(path)) return [];
+      const text = code(readFileSync(file, "utf8"));
+      return [
+        ...(!DRAWINGS.includes(path) && text.includes("<svg") ? [`${path}: <svg`] : []),
+        ...text.split("\n").filter((line) => GLYPHS.test(line)).map((line) => `${path}: ${line.trim()}`),
+      ];
+    });
+    expect(found).toEqual([]);
+  });
+
+});

@@ -44,7 +44,8 @@ for (const theme of ["dark", "light"] as const) {
         expect(new Set(exact).size).toBe(1);
         await expect(page.locator("[data-plan-overnights] p")).toHaveText("More than a day? Add a night and each day is planned.");
       } else {
-        expect(text).toMatch(/📅/);
+        expect(text).not.toMatch(/📅|🕐/);
+        expect(await when.locator("svg").count()).toBe(2);
         await expect(page.locator("[data-plan-overnights] p")).toContainText("Going further than a day?");
       }
       await quiet(page);

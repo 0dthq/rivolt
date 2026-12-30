@@ -17,12 +17,15 @@ import { mountBaseMap } from "./mount";
 import { pinElement } from "./controls";
 import { MapUnavailable } from "./Unavailable";
 import { webglAvailable } from "./webgl";
+import { chargerPinSelectedIcon, iconSvg } from "../icons";
 
 const CONNECTOR = "rivolt-charge-link";
 const PINS = "rivolt-charge-pins";
 const BOLT_PIN =
-  '<span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;background:#f59e0b;' +
-  'border:2px solid #0a0a0a;box-shadow:0 0 0 2px #f59e0b33;color:#0a0a0a;font:700 13px/1 ui-sans-serif,system-ui;">⚡</span>';
+  '<span data-bolt style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;background:#f59e0b;' +
+  'border:2px solid #0a0a0a;box-shadow:0 0 0 2px #f59e0b33;color:#0a0a0a;">' +
+  iconSvg(chargerPinSelectedIcon, 13) +
+  "</span>";
 const RECORDED_DOT =
   '<span style="display:block;width:8px;height:8px;border-radius:9999px;background:#737373;border:1.5px solid #0a0a0a;opacity:0.85;"></span>';
 

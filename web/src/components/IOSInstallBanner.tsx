@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
+import { Icon, closeIcon, installAppIcon } from "../icons";
 
 const DISMISS_KEY = "rivolt:ios-install-banner:dismissed";
 
@@ -52,7 +53,7 @@ export default function IOSInstallBanner() {
   return (
     <div className="sticky top-0 z-1200 border-b border-emerald-900/60 bg-emerald-950">
       <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-2 text-xs text-emerald-100">
-        <span aria-hidden>📲</span>
+        <Icon svg={installAppIcon} />
         <span className="flex-1 leading-snug">
           For push notifications and a real app feel, tap{" "}
           <strong className="text-emerald-200">Share</strong> →{" "}
@@ -71,7 +72,7 @@ export default function IOSInstallBanner() {
           className="rounded-sm px-2 py-1 text-emerald-300 hover:bg-emerald-900/40 hover:text-emerald-100"
           aria-label="Dismiss"
         >
-          ✕
+          <Icon svg={closeIcon} />
         </button>
       </div>
     </div>

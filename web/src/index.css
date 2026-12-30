@@ -11,6 +11,13 @@
   color utility to any element that depends on these defaults.
 */
 @layer base {
+  /* An icon (icons/index.tsx): as large as its box says, on the text's line. A utility class (hidden, a margin) still wins. */
+  .ui-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    vertical-align: -0.125em;
+  }
+
   *,
   ::after,
   ::before,

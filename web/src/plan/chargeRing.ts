@@ -1,3 +1,4 @@
+import { chargerPinSelectedIcon, iconShapes } from "../icons";
 // plan_v2: the charging-stop marker, "charge ring": one drawing for the map pin and the itinerary rail. A disc in the surface colour, a track ring, an
 // amber arc from the arrival charge to the departure charge (0% at 12 o'clock, clockwise) and a bolt. Colours are CSS variables (styles/next-plan.css),
 // so a theme switch repaints both without redrawing.
@@ -27,7 +28,7 @@ export function chargeRingLabel(order: number, total: number, arrival: number | 
 }
 
 // The drawing's numbers, shared by the markup below (the map's DOM marker) and the React component (the itinerary's rail), so the two cannot drift.
-export const RING = { view: VIEW, stroke: STROKE, r: R, c: C, mid: VIEW / 2, bolt: "M16.6 7.6 10.6 16.2h4.1l-1.3 6.2 6-8.6h-4.1z" };
+export const RING = { view: VIEW, stroke: STROKE, r: R, c: C, mid: VIEW / 2, boltIcon: chargerPinSelectedIcon, boltAt: "translate(7 7) scale(0.0625)" };
 
 // The marker as SVG markup (built from numbers only). `size` is the pixel size; the drawing scales.
 export function chargeRingSvg(size: number, arrival: number | null | undefined, departure: number | null | undefined): string {
@@ -41,7 +42,7 @@ export function chargeRingSvg(size: number, arrival: number | null | undefined, 
     `<circle cx="${mid}" cy="${mid}" r="${mid}" fill="var(--cr-disc)"/>` +
     `<circle cx="${mid}" cy="${mid}" r="${R}" fill="none" stroke="var(--cr-track)" stroke-width="${STROKE}"/>` +
     arcEl +
-    `<path d="${RING.bolt}" fill="var(--cr-arc)"/>` +
+    `<g transform="${RING.boltAt}" fill="var(--cr-arc)">${iconShapes(RING.boltIcon)}</g>` +
     `</svg>`
   );
 }

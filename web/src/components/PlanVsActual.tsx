@@ -6,6 +6,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import { backend, isPvaMulti, type PlanVsActual as Pva, type PlanVsActualMulti, type SavedTrip } from "../lib/api";
 import { costHeader, drivenText, rows, stopLabel, stateOf, topCandidate, type Row } from "../lib/planVsActual";
 import { Card } from "./ui";
+import { Icon, collapseIcon, expandIcon } from "../icons";
 
 // Plan vs Actual: for a saved trip, how the drive went against the plan
 // (contract v1). Never
@@ -322,7 +323,7 @@ function Compare({ d, preview = false }: { d: Pick<Pva, "comparison" | "candidat
             onClick={() => setShowStops((v) => !v)}
             className="text-xs text-neutral-400 hover:text-neutral-200"
           >
-            {showStops ? "▾" : "▸"} Stops ({c.stops.length})
+            <Icon svg={showStops ? collapseIcon : expandIcon} /> Stops ({c.stops.length})
           </button>
           {showStops && (
             <ul className="mt-2 space-y-1.5 text-xs">

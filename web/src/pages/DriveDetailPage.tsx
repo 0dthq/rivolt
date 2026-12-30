@@ -33,6 +33,7 @@ import { TrailerInline } from "../components/TrailerControl";
 import { analyzeDrivePower } from "../lib/power";
 import { useGPSThresholds } from "../lib/config";
 import { usePreferences } from "../lib/preferences";
+import { Icon, arrowToIcon, backIcon, collapseIcon, expandIcon, warningIcon } from "../icons";
 
 export default function DriveDetailPage() {
   const demo = inDemo();
@@ -463,7 +464,7 @@ export default function DriveDetailPage() {
           <p className="text-sm text-neutral-400">
             That drive ID doesn't exist in this dataset.{" "}
             <Link to={listPath("drives")} className="text-emerald-400 hover:underline">
-              Back to drives →
+              Back to drives <Icon svg={arrowToIcon} />
             </Link>
           </p>
         </Card>
@@ -547,7 +548,7 @@ export default function DriveDetailPage() {
               to={listPath("drives")}
               className="text-xs text-neutral-400 hover:text-neutral-200"
             >
-              ← all drives
+              <Icon svg={backIcon} /> all drives
             </Link>
           </span>
         }
@@ -646,7 +647,7 @@ export default function DriveDetailPage() {
                 className="inline-flex items-center gap-1 rounded-md border border-amber-700/50 bg-amber-900/20 px-2 py-0.5 text-[11px] font-medium text-amber-300"
                 title="GPS dropouts, stale fixes, or signal loss during this drive - the plotted route may not match the actual path."
               >
-                <span aria-hidden>⚠</span>
+                <Icon svg={warningIcon} />
                 Limited GPS data
               </span>
             ) : null}
@@ -748,7 +749,7 @@ function LegsCard({ legs }: { legs: RoundTripLeg[] }) {
         className="flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm"
       >
         <span className="text-neutral-200">{summary}</span>
-        <span aria-hidden className={`text-neutral-500 transition-transform ${open ? "rotate-90" : ""}`}>›</span>
+        <Icon svg={open ? collapseIcon : expandIcon} className="text-neutral-500" />
       </button>
       <div id="round-trip-legs-list" hidden={!open} className="border-t border-neutral-800 p-4">
         <ol data-round-trip-leg-list className="space-y-1 text-sm">

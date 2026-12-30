@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { chargerLabel, chargerSentence, INFO_LABEL, type ChargerKind } from "../lib/chargerLabels";
+import { Icon, infoIcon } from "../icons";
 
 // The (i) beside charger-type words: a tap or click opens one plain sentence per type (never hover-only). Escape or a tap anywhere else closes it, and
 // focus goes back to the button on Escape.
@@ -72,9 +73,9 @@ export function ChargerTypeInfo({ kinds, className = "" }: { kinds: ChargerKind[
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => setOpen((v) => !v)}
-        className="pointer-events-auto inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-neutral-600 bg-neutral-900 font-serif text-xs italic leading-none text-neutral-300 hover:text-neutral-100"
+        className="pointer-events-auto inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-neutral-300 hover:text-neutral-100"
       >
-        i
+        <Icon svg={infoIcon} size={20} />
       </button>
       {open &&
         box &&

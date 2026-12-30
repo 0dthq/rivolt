@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend, type SavedTrip, type TripShareCreated } from "../lib/api";
 import { SHARE_EXPIRY, SHARE_TITLE_MAX, shareCreateMessage, shareLinkState } from "../lib/tripShare";
+import { Icon, closeIcon } from "../icons";
 
 const ring = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300";
 const btn = `rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200 hover:border-neutral-500 disabled:opacity-50 ${ring}`;
@@ -64,7 +65,7 @@ export function TripShareSheet({ trip, onClose }: { trip: SavedTrip; onClose: ()
         <div className="flex items-start justify-between gap-3">
           <h2 id="trip-share-title" className="text-lg font-semibold text-neutral-50">Share this trip</h2>
           <button type="button" onClick={() => ref.current?.close()} aria-label="Close" className={`-mr-2 -mt-1 min-h-11 min-w-11 rounded-md text-neutral-400 hover:text-neutral-100 ${ring}`}>
-            ✕
+            <Icon svg={closeIcon} />
           </button>
         </div>
         <p className="text-sm text-neutral-300" data-testid="trip-share-says">

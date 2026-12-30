@@ -5,6 +5,7 @@ import type { IControl, Map as MLMap } from "maplibre-gl";
 import { MAP_CAPTION_PX } from "../lib/mapCaption";
 import { MODE_LABEL, MODE_TITLE, rampCSS, type Mode } from "./metrics";
 import type { MapFlavor } from "./style";
+import { iconSvg, themeDarkIcon, themeLightIcon, warningIcon } from "../icons";
 
 function control(make: (map: MLMap) => HTMLElement, after?: (el: HTMLElement, map: MLMap) => void): IControl & { el?: HTMLElement } {
   const c: IControl & { el?: HTMLElement } = {
@@ -23,6 +24,7 @@ function control(make: (map: MLMap) => HTMLElement, after?: (el: HTMLElement, ma
 }
 
 const FLAVORS: MapFlavor[] = ["dark", "light"];
+const FLAVOR_ICONS = { dark: themeDarkIcon, light: themeLightIcon };
 
 // The chips follow the basemap: the card, border and text pairs from ios/design/tokens.json (roles card, border, textBody, textSecondary).
 const CHIP: Record<MapFlavor, { bg: string; border: string; text: string; muted: string; shadow: string; swatchEdge: string }> = {
@@ -65,9 +67,10 @@ export function flavorControl(active: MapFlavor, pick: (f: MapFlavor) => void): 
     for (const f of FLAVORS) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.textContent = f[0].toUpperCase();
+      btn.innerHTML = iconSvg(FLAVOR_ICONS[f], 12);
       btn.title = `${f[0].toUpperCase()}${f.slice(1)} basemap`;
-      btn.style.cssText = "width:20px;height:20px;border:1px solid transparent;border-radius:4px;background:transparent;color:#a3a3a3;cursor:pointer;padding:0;font:inherit;font-weight:600;";
+      btn.setAttribute("aria-label", btn.title);
+      btn.style.cssText = "width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:4px;background:transparent;color:#a3a3a3;cursor:pointer;padding:0;font:inherit;font-weight:600;";
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         pick(f);
@@ -94,7 +97,8 @@ export function stalenessBadge(fixAgeSeconds: number): IControl {
     div.title = `The GNSS module reported this fix ${label} before the wall-clock timestamp. The marker may be stale.`;
     const warn = document.createElement("span");
     warn.style.color = "#fbbf24";
-    warn.textContent = "⚠";
+    warn.style.display = "inline-flex";
+    warn.innerHTML = iconSvg(warningIcon);
     const text = document.createElement("span");
     text.textContent = `GPS fix ${label} stale`;
     div.append(warn, text);
@@ -246,9 +250,10 @@ export function modeLegend(
       for (const f of ["dark", "light"] as MapFlavor[]) {
         const b = document.createElement("button");
         b.type = "button";
-        b.textContent = f[0].toUpperCase();
+        b.innerHTML = iconSvg(FLAVOR_ICONS[f], 12);
         b.title = `${f[0].toUpperCase()}${f.slice(1)} basemap`;
-        b.style.cssText = "width:20px;height:20px;border:1px solid transparent;border-radius:4px;background:transparent;cursor:pointer;padding:0;font:inherit;font-weight:600;";
+        b.setAttribute("aria-label", b.title);
+        b.style.cssText = "width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:4px;background:transparent;cursor:pointer;padding:0;font:inherit;font-weight:600;";
         b.addEventListener("click", (e) => {
           e.stopPropagation();
           dl(f);
