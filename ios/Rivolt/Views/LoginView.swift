@@ -91,10 +91,8 @@ struct LoginView: View {
             } label: {
                 HStack(spacing: Theme.unit) {
                     Text("Other server").themeText(.value, color: Theme.textSecondary)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: ThemeTokens.typeCaption, weight: .semibold))
+                    AppIconView(showOtherServer ? .collapse : .expand, size: ThemeTokens.typeCaption * 1.2, relativeTo: .caption)
                         .foregroundStyle(Theme.textTertiary)
-                        .rotationEffect(.degrees(showOtherServer ? 90 : 0))
                 }
             }
             .accessibilityValue(showOtherServer ? "Expanded" : "Collapsed")

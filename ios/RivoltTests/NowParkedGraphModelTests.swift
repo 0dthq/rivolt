@@ -162,7 +162,7 @@ final class NowParkedGraphModelTests: XCTestCase {
     func testSleepsAreBandsInPlotSpaceAndNeverOverlap() throws {
         let m = try model("overnight")
         for (a, b) in zip(m.sleeps, m.sleeps.dropFirst()) { XCTAssertLessThanOrEqual(a.x1, b.x0) }
-        XCTAssertTrue(m.sleeps.allSatisfy { $0.x0 >= 0 && $0.x1 <= 1 && $0.label.hasPrefix("☾ ") })
+        XCTAssertTrue(m.sleeps.allSatisfy { $0.x0 >= 0 && $0.x1 <= 1 && !$0.label.isEmpty })
     }
 
     func testTheProjectionLine() throws {

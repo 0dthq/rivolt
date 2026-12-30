@@ -67,7 +67,7 @@ struct TripPlanView: View {
                 await ReviewPrompt.ask(.tripPlan, ready: ReviewPrompt.tripPlanIsReady(hasBestPlan: showsMapScreen) && tabActive, isDemo: state.isDemo)
             }
             .toolbar(.hidden, for: .navigationBar)
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .themeTitleBar {
                 VStack(spacing: 0) {
                     ThemeTopBar { AccountMenu(vehicleID: model.vehicleID, onSettingsClosed: { Task { _ = try? await state.readMe(); if !state.isDemo { await model.readSettingsNow(source: state.client) } } }) }
                     ThemeTitleRow(title: "Plan") {}
@@ -99,14 +99,14 @@ struct TripPlanView: View {
                             // The demo plans nothing and saves nothing: it shows the sample trips, as the web's /sample-trips does. A trip that is open
                             // shows on the map screen, like a saved trip does; this list is where its "Sample trips" button comes.
                             if editing, model.plan != nil {
-                                Button { editing = false } label: { Label("Back to the map", systemImage: "map") }.buttonStyle(ThemeSecondaryButtonStyle())
+                                Button { editing = false } label: { Label { Text("Back to the map") } icon: { AppIconView(.map) } }.buttonStyle(ThemeSecondaryButtonStyle())
                             }
                             ProNote(text: ProTagLogic.planning)
                             // An open trip is on the map screen, not repeated under the list; opening one (the one already open too) goes back to it.
                             DemoTripsList(model: demoTrips, plan: model, onOpened: { editing = false })
                         } else {
                             if editing, model.plan != nil {
-                                Button { editing = false } label: { Label("Back to the map", systemImage: "map") }.buttonStyle(ThemeSecondaryButtonStyle())
+                                Button { editing = false } label: { Label { Text("Back to the map") } icon: { AppIconView(.map) } }.buttonStyle(ThemeSecondaryButtonStyle())
                             }
                             if plannerGated == true {
                                 PlannerGatedCard(hasSavedTrips: !saved.trips.isEmpty)
@@ -116,7 +116,7 @@ struct TripPlanView: View {
                                 TripPlanForm(model: model, onPick: { picking = $0 }, onPlan: { editing = false; Task { await model.plan(source: state.client) } })
                             }
                             TripPlanResult(model: model, metric: NowFormat.usesMetric)
-                            if model.plan != nil { SaveTripSection(model: model, saved: saved) }
+                            if model.plan != nil { WithNextStop(saved: model.shown.saved) { SaveTripSection(model: model, saved: saved) } }
                             if let active = model.shown.saved { PlanVsActualSection(saved: active) }
                             SavedTripsList(model: model, saved: saved)
                         }
@@ -633,7 +633,7 @@ struct SavedTripsList: View {
                                 ProgressView().tint(Theme.textSecondary).frame(minWidth: 44, minHeight: 44)
                             } else {
                                 Button { deleting = trip } label: {
-                                    Image(systemName: "trash").foregroundStyle(Theme.textSecondary).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                                    AppIconView(.delete).foregroundStyle(Theme.textSecondary).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(saved.deleting != nil)
@@ -919,10 +919,10 @@ struct YourStopsSection: View {
                     Spacer(minLength: 8)
                     if model.vias.count > 1 {
                         VStack(spacing: 0) {
-                            Button { Task { await model.reorderVia(at: i, by: -1, source: state.client) } } label: { Image(systemName: "chevron.up").frame(minWidth: 44, minHeight: 22) }
+                            Button { Task { await model.reorderVia(at: i, by: -1, source: state.client) } } label: { AppIconView(.moveUp, size: 18).frame(minWidth: 44, minHeight: 22) }
                                 .disabled(i == 0 || model.busy)
                                 .accessibilityLabel("Visit \(v.name) earlier")
-                            Button { Task { await model.reorderVia(at: i, by: 1, source: state.client) } } label: { Image(systemName: "chevron.down").frame(minWidth: 44, minHeight: 22) }
+                            Button { Task { await model.reorderVia(at: i, by: 1, source: state.client) } } label: { AppIconView(.moveDown, size: 18).frame(minWidth: 44, minHeight: 22) }
                                 .disabled(i == model.vias.count - 1 || model.busy)
                                 .accessibilityLabel("Visit \(v.name) later")
                         }

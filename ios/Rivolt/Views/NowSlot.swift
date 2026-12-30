@@ -24,8 +24,7 @@ struct NowSlotModel: Equatable {
         let temp: String
         /// "Sunny here now".
         let condition: String?
-        /// An SF Symbol name.
-        let symbol: String?
+        let icon: AppIcon?
         let wind: String?
     }
 
@@ -273,10 +272,10 @@ struct NowSlotModel: Equatable {
 
     // MARK: Weather
 
-    private static let conditions: [String: (label: String, symbol: String)] = [
-        "clear": ("Clear", "sun.max"), "partly_cloudy": ("Partly cloudy", "cloud.sun"), "cloudy": ("Cloudy", "cloud"),
-        "fog": ("Fog", "cloud.fog"), "drizzle": ("Drizzle", "cloud.drizzle"), "rain": ("Rain", "cloud.rain"),
-        "snow": ("Snow", "cloud.snow"), "thunder": ("Thunderstorms", "cloud.bolt"),
+    private static let conditions: [String: (label: String, icon: AppIcon)] = [
+        "clear": ("Clear", .skyClear), "partly_cloudy": ("Partly cloudy", .skyPartly), "cloudy": ("Cloudy", .sky),
+        "fog": ("Fog", .skyFog), "drizzle": ("Drizzle", .skyDrizzle), "rain": ("Rain", .skyRain),
+        "snow": ("Snow", .skySnow), "thunder": ("Thunderstorms", .skyStorm),
     ]
 
     /// Only what the server sent. By day a clear sky is "Sunny"; there is no rain forecast.
@@ -284,11 +283,11 @@ struct NowSlotModel: Equatable {
         let metric = NowFormat.usesMetric
         let known = w.condition.flatMap { conditions[$0] }
         let label = known.map { w.condition == "clear" && day ? "Sunny" : $0.label }
-        let symbol = w.condition == "clear" && !day ? "moon" : known?.symbol
+        let icon = w.condition == "clear" && !day ? .skyNightClear : known?.icon
         return Weather(
             temp: NowComfort.wholeDegrees(celsius: w.tempC),
             condition: label.map { "\($0) here now" },
-            symbol: symbol,
+            icon: icon,
             wind: w.windKph.map { "Wind \(metric ? "\(Int($0.rounded())) km/h" : "\(Int(($0 / 1.609344).rounded())) mph")" })
     }
 

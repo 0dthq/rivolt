@@ -53,7 +53,7 @@ struct NotificationSettingsView: View {
                     if let prefs = manager.preferences {
                         ThemeSection(title: "Notify me when…") {
                             let kinds = PushKind.allCases.filter { ($0 != .leftOpen || prefs.leftOpenKnown) && ($0 != .peakRate || prefs.peakRateKnown)
-                                && ($0 != .tireLow || prefs.tireLowKnown) }
+                                && ($0 != .tireLow || prefs.tireLowKnown) && ($0 != .tripTomorrow || prefs.tripTomorrowKnown) }
                             ForEach(Array(kinds.enumerated()), id: \.element) { index, kind in
                                 if index > 0 { Rectangle().fill(Theme.border).frame(height: 1) }
                                 Toggle(isOn: binding(for: kind, in: prefs)) {
@@ -101,14 +101,14 @@ struct NotificationSettingsView: View {
         switch (manager.authorization, manager.registration) {
         case (.denied, _):
             VStack(alignment: .leading, spacing: 2 * Theme.unit) {
-                status("Off in iOS Settings", icon: "bell.slash", tint: Theme.textSecondary)
+                status("Off in iOS Settings", icon: .notifyOff, tint: Theme.textSecondary)
                 Text("Turn notifications on for Rivolt in the iOS Settings app to get them.").themeText(.subline)
                 Button("Open iOS Settings") { openSystemSettings() }
                     .buttonStyle(ThemeSecondaryButtonStyle())
             }
         case (.notDetermined, _):
             VStack(alignment: .leading, spacing: 2 * Theme.unit) {
-                status("Not turned on", icon: "bell", tint: Theme.textSecondary)
+                status("Not turned on", icon: .notify, tint: Theme.textSecondary)
                 Button { Task { await manager.turnOn() } } label: {
                     Text("Turn on notifications").frame(maxWidth: .infinity)
                 }
@@ -116,10 +116,10 @@ struct NotificationSettingsView: View {
             }
         case (.authorized, .registered):
             // The icon carries the accent; the words stay primary, as on the web's Live pill text.
-            status("On for this iPhone", icon: "bell.badge", tint: Theme.accent)
+            status("On for this iPhone", icon: .notifyOn, tint: Theme.accent)
         case (.authorized, .failed(let message)):
             VStack(alignment: .leading, spacing: 2 * Theme.unit) {
-                status(message, icon: "exclamationmark.triangle", tint: Theme.estimate)
+                status(message, icon: .warning, tint: Theme.estimate)
                 Button("Try again") { Task { await manager.turnOn() } }
                     .buttonStyle(ThemeSecondaryButtonStyle())
             }
@@ -131,11 +131,11 @@ struct NotificationSettingsView: View {
         }
     }
 
-    private func status(_ text: String, icon: String, tint: Color) -> some View {
+    private func status(_ text: String, icon: AppIcon, tint: Color) -> some View {
         Label {
             Text(text).themeText(.value, color: Theme.textPrimary)
         } icon: {
-            Image(systemName: icon).foregroundStyle(tint)
+            AppIconView(icon).foregroundStyle(tint)
         }
     }
 
@@ -168,7 +168,7 @@ struct NotificationPromptCard: View {
                     .font(Theme.sans(ThemeTokens.typeValue, .semibold))
                     .foregroundStyle(Theme.textPrimary)
             } icon: {
-                Image(systemName: "bell.badge").foregroundStyle(Theme.accent)
+                AppIconView(.notifyOn).foregroundStyle(Theme.accent)
             }
             Text("Rivolt can tell you what each charge cost. Apple only gets a generic “Rivolt update”; the words are fetched from Rivolt when the notification arrives.")
                 .themeText(.subline)

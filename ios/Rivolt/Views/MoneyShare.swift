@@ -143,24 +143,31 @@ struct MoneyShareCardCanvas: View {
     }
 
     /// The map picture filling the box, with the route it was framed to over it and the credit in the corner. The trip receipt draws its map with it too.
-    static func drawBasemap(_ ctx: GraphicsContext, _ basemap: ShareBasemap.Picture, x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) {
+    static func drawBasemap(_ ctx: GraphicsContext, _ basemap: ShareBasemap.Picture, ways: [String] = [], x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) {
         let dy = (h - basemap.size.height) / 2
         let box = CGRect(x: x, y: y, width: w, height: h)
         var c = ctx
         c.clip(to: Path(roundedRect: box, cornerRadius: 12))
         c.draw(Image(uiImage: basemap.image), in: CGRect(x: x, y: y + dy, width: basemap.size.width, height: basemap.size.height))
+        // On a there and back, a drive that is neither way lies grey under the two lanes.
+        let order = basemap.lines.indices.sorted { a, b in (a < ways.count && !ways[a].isEmpty ? 1 : 0, a) < (b < ways.count && !ways[b].isEmpty ? 1 : 0, b) }
+        let onPage = basemap.lines.map { $0.map { CGPoint(x: x + $0.x, y: y + dy + $0.y) } }
+        // The light receipt's line and casing (the web's paper map); a card on the dark map keeps its own.
+        let casingInk = basemap.light ? Color.white : Theme.shareCardBackground
+        let plain = basemap.light ? TripReceiptCanvas.wayColor("out") ?? Theme.shareCardValue : Theme.shareCardValue
+        let laid = ways.isEmpty ? onPage : WayLanes.cardLanes(onPage, tags: ways)
         for casing in [true, false] {
-            for p in basemap.lines {
-                var line = Path()
-                for (i, pt) in p.enumerated() {
-                    let q = CGPoint(x: x + pt.x, y: y + dy + pt.y)
-                    if i == 0 { line.move(to: q) } else { line.addLine(to: q) }
-                }
-                c.stroke(line, with: .color(casing ? Theme.shareCardBackground : Theme.shareCardValue),
-                         style: StrokeStyle(lineWidth: casing ? 13 : 7, lineCap: .round, lineJoin: .round))
+            for n in order {
+                let way = n < ways.count ? TripReceiptCanvas.wayColor(ways[n]) : nil
+                c.stroke(WayLanes.path(laid[n]), with: .color(casing ? casingInk : way ?? (ways.isEmpty ? plain : TripReceiptCanvas.betweenInk)),
+                         style: StrokeStyle(lineWidth: ways.isEmpty ? (casing ? 13 : 7) : (casing ? WayLanes.card.casing : WayLanes.card.line), lineCap: .round, lineJoin: .round))
             }
         }
-        text(c, "© OpenStreetMap", size: 22, weight: .regular, color: Theme.shareCardMuted, x: x + w - 14, baseline: y + h - 12, trailing: true)
+        if !ways.isEmpty { WayLanes.drawArrows(c, laid, tags: ways) }
+        if basemap.light {
+            c.fill(Path(CGRect(x: x + w - 252, y: y + h - 40, width: 252, height: 40)), with: .color(Color(red: 0xF7 / 255.0, green: 0xF8 / 255.0, blue: 0xF5 / 255.0)))
+        }
+        text(c, "© OpenStreetMap", size: 22, weight: .regular, color: basemap.light ? Color(red: 0x52 / 255.0, green: 0x52 / 255.0, blue: 0x52 / 255.0) : Theme.shareCardMuted, x: x + w - 14, baseline: y + h - 12, trailing: true)
     }
 
     /// The paths fitted into the box (equirectangular, so a mile north is as long as a mile east), each its own line so the

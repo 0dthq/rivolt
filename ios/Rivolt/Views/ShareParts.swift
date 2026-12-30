@@ -95,6 +95,8 @@ struct ShareChoices: View {
                 }
                 .tint(Theme.accentButton)
                 .frame(minHeight: 40)
+                // The system switch draws a little past its own frame: keep its edge in line with the boxes and Share.
+                .padding(.trailing, 2)
                 .accessibilityIdentifier("share-part-\(p.key)")
             }
             if let missing {
@@ -221,7 +223,7 @@ struct ReceiptShareSheet<Choices: View>: View {
         painted = Painted(model: model, png: first, done: known)
         guard !known, let segments else { return }
         let picture = await ShareBasemap.render(segments: segments, width: Double(TripReceiptCanvas.mapSize.width), height: Double(TripReceiptCanvas.mapSize.height),
-                                                server: state.mapServer, token: state.mapToken)
+                                                server: state.mapServer, token: state.mapToken, light: true)
         if Task.isCancelled { return }
         let final = picture == nil ? nil : TripReceiptCanvas.png(model, basemap: picture)
         // No map, or no image with it: the route stays a line, and the sheet says so.
