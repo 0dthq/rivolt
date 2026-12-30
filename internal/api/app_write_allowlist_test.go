@@ -224,6 +224,8 @@ func TestAppWriteAllowlistMatching(t *testing.T) {
 		// One charge's price from the phone: exactly PATCH .../pricing and POST .../pricing/confirm for one charge id.
 		{"PATCH", "/api/charges/abc-123_x.y:z/pricing", 204},
 		{"POST", "/api/charges/abc-123/pricing/confirm", 204},
+		{"POST", "/api/charges/abc-123/pricing/unconfirm", 204},
+		{"PATCH", "/api/charges/abc-123/pricing/unconfirm", 403},
 		{"PATCH", "/api/charges/abc-123/pricing/", 403},
 		{"PATCH", "/api/charges/abc-123/pricing/confirm", 403},
 		{"POST", "/api/charges/abc-123/pricing", 403},
@@ -282,6 +284,8 @@ func TestAppWriteAllowlistMatching(t *testing.T) {
 		{"DELETE", "/api/trips/saved/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/", 403},
 		{"DELETE", "/api/trips/saved/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/link", 403},
 		{"DELETE", "/api/trips/saved", 403},
+		{"PUT", "/api/trips/saved/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/next-stop", 204},
+		{"POST", "/api/trips/saved/3f2b8c1e-5d4a-4e6f-9a7b-0c1d2e3f4a5b/next-stop", 403},
 		{"DELETE", "/api/trips/saved/all", 403},
 		{"PUT", "/api/trips/saved", 403},
 		{"POST", "/api/trips/saved/", 403},

@@ -1084,6 +1084,8 @@ export type PushPreferences = {
   on_peak_rate?: boolean;
   // The low-tire alert: on unless the person turns it off; optional for the same reasons.
   on_tire_low?: boolean;
+  // The evening before a saved trip the truck is short for: on until turned off. Absent from a server without it.
+  on_trip_tomorrow?: boolean;
 };
 
 // The account-wide engagement settings, GET and PUT /api/settings/engagement. A PUT may carry any
@@ -1775,7 +1777,7 @@ export const backend = {
   },
   // Turns the plug-in reminder and/or milestones on or off for this device. The subscribe call ignores both
   // switches (so a re-save can never opt anyone in); this is how a tap on either reaches the server.
-  pushOptin: (endpoint: string, patch: { on_plug_in_reminder?: boolean; on_milestones?: boolean; on_left_open?: boolean; on_tire_low?: boolean; on_peak_rate?: boolean }) =>
+  pushOptin: (endpoint: string, patch: { on_plug_in_reminder?: boolean; on_milestones?: boolean; on_left_open?: boolean; on_tire_low?: boolean; on_peak_rate?: boolean; on_trip_tomorrow?: boolean }) =>
     api.post<{ ok?: boolean }>("/api/push/optin", { endpoint, ...patch }),
   // Turns one reminder kind off on every device of the account. Null when the server has no such call yet.
   pushOff: async (kind: "plug_in_reminder" | "milestones" | "left_open" | "tire_low"): Promise<{ devices_changed: number } | null> => {
@@ -1935,6 +1937,8 @@ export const backend = {
   // Confirm the auto-detected network as is (409 if nothing to confirm).
   confirmChargePricing: (id: string) =>
     api.post<void>(`/api/charges/${encodeURIComponent(id)}/pricing/confirm`, null),
+  // Undo of the confirm above: the estimate is open again (409 if there is no confirmed estimate).
+  unconfirmChargePricing: (id: string) => api.post<void>(`/api/charges/${encodeURIComponent(id)}/pricing/unconfirm`, null),
   // `until` is required on purpose: the server downsamples explicit
   // windows only, so an open-ended request would thin an old session
   // across its whole span up to now.
@@ -2145,89 +2149,6 @@ export const backend = {
     api.post<TripReceipt>(`/api/trips/saved/${encodeURIComponent(savedTripID)}/receipt`, body),
   tripShareRevoke: (shareID: string) =>
     api.del<void>(`/api/trips/shares/${encodeURIComponent(shareID)}`),
-  // Multipart upload of one or more ElectraFi CSV files. Returns a per-
-  // file result summary (rows/samples/drives/charges ingested).
-  // onProgress, when provided, is called for each server-emitted NDJSON
-  // event (file_start / progress / file_done) so the UI can render a
-  // live "row N of file.csv" status during long imports.
-  importElectrafi: async (
-    files: File[],
-    vehicleID: string,
-    packKWh?: number,
-    tz?: string,
-    onProgress?: (p: ImportProgress) => void,
-  ) => {
-    const fd = new FormData();
-    for (const f of files) fd.append("file", f, f.name);
-    fd.append("vehicle_id", vehicleID);
-    if (packKWh && packKWh > 0) fd.append("pack_kwh", String(packKWh));
-    // ElectraFi timestamps are local-without-zone. Default to the
-    // browser's IANA zone so imports land on the date the user
-    // actually drove/charged, not shifted by their UTC offset.
-    const zone =
-      tz && tz.trim()
-        ? tz
-        : Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    fd.append("tz", zone);
-    const res = await fetch("/api/import/electrafi", { method: "POST", body: fd });
-    if (!res.ok) {
-      const text = await res.text();
-      let parsed: unknown = text;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        // keep as text
-      }
-      throw new ApiError(res.status, parsed);
-    }
-
-    // The server streams NDJSON (progress events + final {done:true})
-    // so the reverse proxy doesn't time out on long imports. Read the
-    // stream line-by-line; the last event is either {event:"done",
-    // files:[...]} or {event:"error", file, error}.
-    if (!res.body) throw new ApiError(500, "no response body");
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let buf = "";
-    let done: { files: ImportResult[] } | null = null;
-    let err: { file?: string; error: string } | null = null;
-    const consumeLine = (line: string) => {
-      if (!line.trim()) return;
-      let ev: Record<string, unknown>;
-      try {
-        ev = JSON.parse(line);
-      } catch {
-        return;
-      }
-      if (ev.event === "done" && Array.isArray(ev.files)) {
-        done = { files: ev.files as ImportResult[] };
-      } else if (ev.event === "error") {
-        err = { file: ev.file as string, error: ev.error as string };
-      } else if (onProgress) {
-        // Forward start / file_start / progress / file_done so the
-        // UI can render a live status line.
-        onProgress(ev as unknown as ImportProgress);
-      }
-    };
-    for (;;) {
-      const { value, done: eof } = await reader.read();
-      if (value) {
-        buf += dec.decode(value, { stream: true });
-        let idx: number;
-        while ((idx = buf.indexOf("\n")) >= 0) {
-          consumeLine(buf.slice(0, idx));
-          buf = buf.slice(idx + 1);
-        }
-      }
-      if (eof) {
-        if (buf) consumeLine(buf);
-        break;
-      }
-    }
-    if (err) throw new ApiError(400, (err as { error: string }).error);
-    if (!done) throw new ApiError(500, "import stream ended without done event");
-    return done as { files: ImportResult[] };
-  },
 
   // Streams a full JSON backup (drives + charges + samples) into a
   // browser download. Returns the blob size in bytes for the UI
@@ -2373,18 +2294,9 @@ export type RestoreProgress = {
   samples_past_retention?: number;
 };
 
-export type ImportResult = {
-  File: string;
-  Rows: number;
-  Samples: number;
-  Drives: number;
-  Charges: number;
-  SkippedRows: number;
-};
-
-// History import (TezLab, ABRP): preview writes nothing; commit writes after the user confirms; undo removes one import's rows.
-// ElectraFi keeps its own endpoint (importElectrafi) for now.
-export type ImportSource = "tezlab" | "abrp";
+// History import: preview writes nothing; commit writes after the user confirms; undo removes one import's rows. ElectraFi's files
+// have their own two endpoints, the other apps share theirs.
+export type ImportSource = "electrafi" | "tezlab" | "abrp";
 export type ImportSampleRow = {
   kind: string;
   started_at: string;
@@ -2404,6 +2316,8 @@ export type ImportPreview = {
   new_charges: number;
   // skipped: rows left out, by reason (overlaps_live, overlaps_existing, parser reasons).
   skipped: Record<string, number>;
+  // unreadable: where the first unreadable rows are (ElectraFi).
+  unreadable?: { file: string; lines: number[] }[];
   assumptions: { soc_scale?: string; distance_unit?: string; energy_unit?: string; tz: string };
   vehicles?: string[];
   // warnings: codes (brings_back_deleted_history, ambiguous_local_times, positions_left_out).
@@ -2413,7 +2327,8 @@ export type ImportPreview = {
 };
 export type ImportRecord = {
   id: string;
-  source: ImportSource;
+  // The batch's own source name ("tezlab_import"), not the picker's id.
+  source: string;
   started_at: string;
   finished_at?: string;
   undone_at?: string;
@@ -2432,22 +2347,7 @@ export type ImportChoices = {
   packKWh?: number;
   vehicle?: string;
 };
-export type ImportEvent = { type: string; done?: number; total?: number };
-
-// ImportProgress is a single server-emitted NDJSON event for the
-// streaming /api/import/electrafi endpoint. The final {event:"done"}
-// and any {event:"error"} are consumed internally; everything else
-// (start, file_start, progress, file_done) is forwarded via the
-// onProgress callback so the UI can render a live status line.
-export type ImportProgress = {
-  event: "start" | "file_start" | "progress" | "file_done";
-  index?: number;
-  file?: string;
-  files?: number;
-  phase?: string;
-  rows?: number;
-  result?: ImportResult;
-};
+export type ImportEvent = { type: string; done?: number; total?: number; file?: string; rows?: number };
 
 // AuthUser is whatever /api/auth/me returns — user_id, the
 // display username, and the role flag the SPA uses to decide

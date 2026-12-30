@@ -1,0 +1,1 @@
+- On long drives, the speed colours again show slow stretches such as town roads apart from the highway.

@@ -3,9 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { backend, type ImportEvent, type ImportPreview, type ImportRecord, type ImportSampleRow } from "../lib/api";
 import {
-  MAX_IMPORT_FILES,
-  MAX_IMPORT_MB,
   SOURCES,
+  limitError,
   importSourceLabel,
   browserTZ,
   chargesText,
@@ -60,13 +59,18 @@ function ImportError({ err }: { err: unknown }) {
 }
 
 // Settings → Data → Import history: pick a source, add the file(s), check the preview (nothing is written yet), then confirm. The
-// browser keeps the files and sends them twice; the server stages nothing.
-export function HistoryImportCard() {
+// browser keeps the files and sends them twice; the server stages nothing. Without allSources (history import off) ElectraFi is the
+// only source and there is no Imports list, so nothing is picked and no Undo is offered.
+export function HistoryImportCard({ allSources }: { allSources: boolean }) {
   const qc = useQueryClient();
-  const [step, setStep] = useState<Step>("source");
+  const [picking, setStep] = useState<Step>("source");
+  const step = picking === "source" && !allSources ? "files" : picking;
   const [sourceID, setSourceID] = useState(SOURCES[0].id);
+  const [packText, setPackText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [tz, setTZ] = useState(browserTZ());
+  // Set by "Change time zone" on the preview: the files step opens on that field.
+  const [focusTZ, setFocusTZ] = useState(false);
   const [unit, setUnit] = useState("");
   const [energyUnit, setEnergyUnit] = useState("");
   const [fileVehicle, setFileVehicle] = useState("");
@@ -75,7 +79,7 @@ export function HistoryImportCard() {
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const importsQ = useQuery({ queryKey: ["imports"], queryFn: () => importApi.listImports(), enabled: !!preview?.already_imported });
   const [event, setEvent] = useState<ImportEvent | null>(null);
-  const [result, setResult] = useState<{ id?: string; drives: number; charges: number } | null>(null);
+  const [result, setResult] = useState<{ id?: string; drives: number; charges: number; failed?: string } | null>(null);
   const doneQ = useQuery({ queryKey: ["imports"], queryFn: () => importApi.listImports(), enabled: step === "done" && !!result?.id });
   const inputRef = useRef<HTMLInputElement | null>(null);
   const source = SOURCES.find((s) => s.id === sourceID) ?? SOURCES[0];
@@ -87,13 +91,15 @@ export function HistoryImportCard() {
   }, [vehicles, vehicleID]);
 
   const picked = vehicles.find((v) => v.rivian_vehicle_id === vehicleID);
+  const carPack = picked?.pack_kwh && picked.pack_kwh > 0 ? picked.pack_kwh : undefined;
+  const electrafi = source.id === "electrafi";
   const choices = {
     source: sourceID,
     vehicleID,
     tz,
     distanceUnit: unit || undefined,
     energyUnit: energyUnit || undefined,
-    packKWh: picked?.pack_kwh && picked.pack_kwh > 0 ? picked.pack_kwh : undefined,
+    packKWh: (electrafi && Number(packText) > 0 ? Number(packText) : undefined) ?? carPack,
     vehicle: fileVehicle || undefined,
   };
   const previewM = useMutation({
@@ -137,13 +143,26 @@ export function HistoryImportCard() {
     setUnit("");
     setEnergyUnit("");
     setFileVehicle("");
+    setPackText("");
     previewM.reset();
     commitM.reset();
   };
-  const tooBig = files.some((f) => f.size > MAX_IMPORT_MB * 1024 * 1024);
+  const overLimit = limitError(source, files.map((f) => f.size));
+  const takeFiles = (list: FileList | null) => {
+    if (!list || list.length === 0) return;
+    setFiles(Array.from(list).filter((f) => (electrafi ? /\.csv$/i : /\.(csv|xlsx)$/i).test(f.name)));
+    previewM.reset();
+  };
   const need = importFailure(previewM.error).need ?? [];
   const needVehicles = importFailure(previewM.error).vehicles ?? [];
-  const needsFiles = files.length === 0 || !vehicleID || tooBig || files.length > MAX_IMPORT_FILES;
+  const needsFiles = files.length === 0 || !vehicleID || overLimit !== "";
+  const packField = (
+    <div className="flex flex-col gap-1">
+      <label htmlFor="import-pack" className="text-xs text-neutral-400">Battery pack size, kWh</label>
+      <input id="import-pack" type="number" inputMode="decimal" min="0" step="0.1" value={packText} placeholder={carPack ? String(carPack) : ""} onChange={(e) => setPackText(e.target.value)} className={`${field} w-32`} />
+      <span className="text-xs text-neutral-500">{carPack ? `Leave blank to use ${carPack} kWh from your vehicle.` : "Drives need it for their energy and cost. ElectraFi files do not carry it."}</span>
+    </div>
+  );
 
   return (
     <Card title="Import history" id="import-history">
@@ -155,7 +174,7 @@ export function HistoryImportCard() {
               <legend className="sr-only">Where is your history now?</legend>
               {SOURCES.map((s) => (
                 <label key={s.id} className="flex items-center gap-2 text-neutral-200">
-                  <input type="radio" name="import-source" checked={sourceID === s.id} onChange={() => setSourceID(s.id)} />
+                  <input type="radio" name="import-source" checked={sourceID === s.id} onChange={() => { setSourceID(s.id); setFiles([]); previewM.reset(); }} />
                   {s.label}
                 </label>
               ))}
@@ -165,7 +184,8 @@ export function HistoryImportCard() {
         )}
 
         {step === "files" && (
-          <>
+          <div className="space-y-3" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); takeFiles(e.dataTransfer.files); }}>
+            {!allSources && <p className="text-neutral-300">Bring your drives and charges from ElectraFi. You see what will be added before anything is saved.</p>}
             <div>
               <p className="font-medium text-neutral-200">Export from {source.label}</p>
               <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-neutral-300">
@@ -191,20 +211,19 @@ export function HistoryImportCard() {
             </div>
             <div className="flex flex-col gap-1">
               <label htmlFor="import-tz" className="text-xs text-neutral-400">Time zone of the file</label>
-              <input id="import-tz" value={tz} onChange={(e) => setTZ(e.target.value)} className={field} />
+              <input id="import-tz" autoFocus={focusTZ} value={tz} onChange={(e) => setTZ(e.target.value)} className={field} />
             </div>
             <div>
               <input
                 ref={inputRef}
                 type="file"
-                accept=".csv,.xlsx,text/csv"
+                accept={source.accept}
                 multiple
                 aria-label={`${source.label} files`}
                 className="hidden"
                 onChange={(e) => {
-                  setFiles(Array.from(e.target.files ?? []).filter((f) => /\.(csv|xlsx)$/i.test(f.name)));
+                  takeFiles(e.target.files);
                   e.target.value = "";
-                  previewM.reset();
                 }}
               />
               <button type="button" className={btn} onClick={() => inputRef.current?.click()}>
@@ -212,9 +231,15 @@ export function HistoryImportCard() {
               </button>
               <span className="ml-2 text-xs text-neutral-500">{source.files}</span>
               {files.length > 0 && <ul className="mt-2 space-y-0.5 text-neutral-300">{files.map((f) => <li key={f.name} className="truncate">{f.name}</li>)}</ul>}
-              {tooBig && <p role="alert" className="mt-1 text-rose-300">A file is over {MAX_IMPORT_MB} MB.</p>}
-              {files.length > MAX_IMPORT_FILES && <p role="alert" className="mt-1 text-rose-300">Add at most {MAX_IMPORT_FILES} files.</p>}
+              {overLimit && <p role="alert" className="mt-1 text-rose-300">{overLimit}</p>}
             </div>
+            {electrafi && picked && !carPack && packField}
+            {electrafi && picked && carPack && (
+              <details>
+                <summary className="cursor-pointer text-xs text-neutral-400">More</summary>
+                <div className="mt-2">{packField}</div>
+              </details>
+            )}
             {previewM.isError && <ImportError err={previewM.error} />}
             {need.includes("timezone") && <p className="text-xs text-neutral-400">Set the time zone above, then check again.</p>}
             {need.includes("distance_unit") && (
@@ -247,20 +272,20 @@ export function HistoryImportCard() {
               </div>
             )}
             <div className="flex flex-wrap gap-2">
-              <button type="button" className={btn} onClick={reset}>Back</button>
+              {allSources && <button type="button" className={btn} onClick={reset}>Back</button>}
               <button type="button" className={btnMain} disabled={needsFiles || previewM.isPending} onClick={() => previewM.mutate()}>
                 {previewM.isPending ? <span className="inline-flex items-center gap-2"><Spinner /> Checking</span> : "Check file"}
               </button>
             </div>
-          </>
+          </div>
         )}
 
         {step === "preview" && preview && (
           <>
             {preview.already_imported && (
               <div className="rounded-md border border-amber-800 p-3 text-amber-200">
-                <p>You already imported this file on {fmtDay(preview.already_imported.at)}.</p>
-                {!confirmUndo ? (
+                <p>You already imported {files.length > 1 ? "one of these files" : "this file"} on {fmtDay(preview.already_imported.at)}.</p>
+                {!allSources ? null : !confirmUndo ? (
                   <button type="button" className={`${btn} mt-2`} onClick={() => setConfirmUndo(true)}>
                     Undo that import
                   </button>
@@ -290,15 +315,33 @@ export function HistoryImportCard() {
             </p>
             {Object.entries(preview.skipped).filter(([, n]) => n > 0).length > 0 && (
               <ul className="text-neutral-400">
-                {Object.entries(preview.skipped).filter(([, n]) => n > 0).map(([reason, n]) => <li key={reason}>{n.toLocaleString()} skipped: {skipLabel(reason)}</li>)}
+                {Object.entries(preview.skipped).filter(([, n]) => n > 0).map(([reason, n]) => (
+                  <li key={reason}>
+                    {n.toLocaleString()} skipped: {skipLabel(reason)}
+                    {reason === "unreadable_rows" && preview.unreadable && preview.unreadable.length > 0 && (
+                      <span className="block text-xs text-neutral-500">{unreadableText(preview.unreadable, n)}</span>
+                    )}
+                  </li>
+                ))}
               </ul>
             )}
             <p className="text-xs text-neutral-500">
-              Times read as {preview.assumptions.tz}
-              {preview.assumptions.distance_unit ? `, distances in ${preview.assumptions.distance_unit}` : ""}
-              {preview.assumptions.energy_unit ? `, energy in ${preview.assumptions.energy_unit}` : ""}.
+              Times in your file are read as {zoneName(preview.assumptions.tz)}.{unitsText(preview.assumptions)}{" "}
+              <button
+                type="button"
+                className="underline underline-offset-2"
+                onClick={() => {
+                  setFocusTZ(true);
+                  setStep("files");
+                }}
+              >
+                Wrong time zone?
+              </button>
             </p>
             {preview.warnings.map((w) => (warningText(w) ? <p key={w} className="text-amber-300">{warningText(w)}</p> : null))}
+            {preview.sample.length > 0 && preview.new_drives + preview.new_charges > preview.sample.length && (
+              <p className="text-neutral-400">{preview.sample.length === 1 ? "The earliest one, as an example:" : `The earliest ${preview.sample.length}, as examples:`}</p>
+            )}
             {preview.sample.length > 0 && <SampleTable rows={preview.sample} />}
             {commitM.isError && <ImportError err={commitM.error} />}
             <div className="flex flex-wrap gap-2">
@@ -313,6 +356,7 @@ export function HistoryImportCard() {
         {step === "importing" && (
           <p role="status" className="inline-flex items-center gap-2 text-neutral-300">
             <Spinner /> Importing{event?.total ? `, ${(event.done ?? 0).toLocaleString()} of ${event.total.toLocaleString()}` : ""}
+            {event?.file ? `, ${event.file}: ${(event.rows ?? 0).toLocaleString()} rows` : ""}
           </p>
         )}
 
@@ -321,6 +365,7 @@ export function HistoryImportCard() {
           return (
           <>
             <p role="status" className={banner.undone ? "text-neutral-300" : "text-emerald-300"}>{banner.text}</p>
+            {result.failed && <p role="alert" className="text-amber-300">Not everything was imported. {result.failed}</p>}
             <div className="flex gap-2">
               {!banner.undone && <Link to="/drives" className={btn}>See drives</Link>}
               <button type="button" className={btn} onClick={reset}>Import another</button>
@@ -331,6 +376,31 @@ export function HistoryImportCard() {
       </div>
     </Card>
   );
+}
+
+// The zone's everyday name ("Pacific Time"), or its identifier when the browser does not know it.
+function zoneName(tz: string): string {
+  try {
+    const part = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "longGeneric" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName");
+    return part?.value ?? tz;
+  } catch {
+    return tz;
+  }
+}
+
+function unitsText(a: { distance_unit?: string; energy_unit?: string }): string {
+  const units = [
+    a.distance_unit ? `distances in ${a.distance_unit === "mi" ? "miles" : a.distance_unit === "km" ? "kilometres" : a.distance_unit}` : "",
+    a.energy_unit ? `energy in ${a.energy_unit.toLowerCase() === "kwh" ? "kWh" : a.energy_unit}` : "",
+  ].filter(Boolean);
+  return units.length ? ` We read ${units.join(" and ")}.` : "";
+}
+
+// Where the unreadable rows are, so they can be looked at in the file itself.
+function unreadableText(files: { file: string; lines: number[] }[], total: number): string {
+  const where = files.map((f) => `${f.file}, ${f.lines.length === 1 ? "line" : "lines"} ${f.lines.join(", ")}`).join("; ");
+  const more = total - files.reduce((n, f) => n + f.lines.length, 0);
+  return `See ${where}${more > 0 ? ` and ${more.toLocaleString()} more` : ""}. Line 1 is the column names.`;
 }
 
 function SampleTable({ rows }: { rows: ImportSampleRow[] }) {

@@ -43,6 +43,7 @@ var knownCrossings = map[string]bool{
 	"internal/demo -> internal/rivian":                true,
 	"internal/ledger -> internal/rivian":              true,
 	"internal/nextstop -> internal/rivian":            true,
+	"internal/triptomorrow -> internal/zonelookup":    true,
 	"internal/peakrate -> internal/rivian":            true,
 	"internal/leftopen -> internal/rivian":            true,
 	"internal/otadetails -> internal/rivian":          true,

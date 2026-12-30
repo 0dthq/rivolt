@@ -145,6 +145,8 @@ func appSessionRevokePath(p string) bool {
 
 // appSavedTripPath reports whether the request is one of the saved-trip writes the phone may send by id: PUT /api/trips/saved/{id},
 // POST /api/trips/saved/{id}/link, /unlink and /receipt (the share card's rows; it writes nothing), with {id} a canonical (lower-case, hyphenated) UUID.
+// And PUT /api/trips/saved/{id}/next-stop, the trip's "Enough to drive on" switch: the worst a leaked token can do is turn that one notification
+// on or off for the account's own saved trip.
 // And DELETE /api/trips/saved/{id}, web-only until the owner asked on Dec 22 for everything to work inside the app: one of the caller's own trips, by its
 // exact id, with no undo. A leaked token could so delete every saved trip (at most trips.MaxPerUser) within minutes, at 30 a minute; it could
 // already overwrite them all.
@@ -161,6 +163,8 @@ func appSavedTripPath(method, p string) bool {
 	switch {
 	case !hasAction:
 		return method == http.MethodPut || method == http.MethodDelete
+	case method == http.MethodPut:
+		return action == "next-stop"
 	case method == http.MethodPost:
 		return action == "link" || action == "unlink" || action == "receipt"
 	}
@@ -291,12 +295,12 @@ func chargeSubPath(p string) (tail string, ok bool) {
 }
 
 // chargePricingPath reports whether p is exactly /api/charges/{id}/pricing (confirm=false) or /api/charges/{id}/pricing/confirm
-// (confirm=true), with {id} as chargeSubPath takes it.
+// or .../unconfirm (confirm=true: both only flip the estimate's verify state), with {id} as chargeSubPath takes it.
 func chargePricingPath(p string) (confirm, ok bool) {
 	switch tail, _ := chargeSubPath(p); tail {
 	case "pricing":
 		return false, true
-	case "pricing/confirm":
+	case "pricing/confirm", "pricing/unconfirm":
 		return true, true
 	}
 	return false, false
@@ -329,7 +333,7 @@ func appOwnChargerPath(method, p string) bool {
 }
 
 // appChargePricingPath: the phone may set or clear one charge's price (PATCH .../pricing: a per-kWh rate, a total paid, free, or a
-// network's rate) and confirm its auto-detected network (POST .../pricing/confirm). Owner, Dec 22: the app does not send the person to
+// network's rate) and confirm its auto-detected network (POST .../pricing/confirm, undone by .../unconfirm). Owner, Dec 22: the app does not send the person to
 // the web for this. Both change only that one charge of the caller's own (another user's id is a 404), delete nothing, and are what the
 // web sends; a charge still in progress is refused (409). What a leaked token can do: re-price the account's charges one request at a
 // time, which changes the Money and drive-cost figures. A new price can be set again, but a price saved over a Rivian-billed or

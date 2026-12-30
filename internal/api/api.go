@@ -1871,6 +1871,14 @@ func New(d Deps) http.Handler {
 				}
 				handleConfirmChargeNetwork(st, d.Settings.For(uid), billedFor(d, uid))(w, r)
 			}))
+			r.Post("/charges/{id}/pricing/unconfirm", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+				st := d.Charges.For(uid)
+				if st == nil {
+					http.Error(w, "charges disabled", http.StatusServiceUnavailable)
+					return
+				}
+				handleUnconfirmChargeNetwork(st, d.Settings.For(uid), billedFor(d, uid))(w, r)
+			}))
 			r.With(win, chargeRow).Get("/charges/{id}", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				st := d.Charges.For(uid)
 				if st == nil {
@@ -2119,6 +2127,10 @@ func New(d Deps) http.Handler {
 			// it through the importer so users don't have to drop into a
 			// terminal to load data.
 			r.Post("/import/electrafi", handleImportElectrafi(d))
+			// The same upload, read and counted with nothing written. There with history import off too: ElectraFi is always offered.
+			pv := ls.ip("import-preview-electrafi", importPreviewsPerHour, time.Hour, 2*time.Hour)
+			pv.key = userKey
+			r.With(pv.Middleware).Post("/import/electrafi/preview", handlePreviewElectrafi(d))
 			if d.HistoryImport {
 				newHistoryImportAPI(d).mount(r, ls)
 			}
