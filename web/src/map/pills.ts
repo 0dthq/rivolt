@@ -221,14 +221,14 @@ export function placeStopPill(
 ): { anchor: string; offset: [number, number] } | null {
   const usualRight = usual.anchor.endsWith("right");
   const other: { anchor: string; offset: [number, number] } = usualRight ? { anchor: "left", offset: [16, 0] } : { anchor: "right", offset: [-16, 0] };
-  const cands: { anchor: string; offset: [number, number] }[] = over ? [{ anchor: "bottom", offset: [0, -18] }, { anchor: "top", offset: [0, 18] }, usual, other] : [
-    usual,
-    other,
+  const corners: { anchor: string; offset: [number, number] }[] = [
     usualRight ? { anchor: "top-right", offset: [-4, 18] } : { anchor: "top-left", offset: [4, 18] },
     usualRight ? { anchor: "bottom-right", offset: [-4, -18] } : { anchor: "bottom-left", offset: [4, -18] },
     usualRight ? { anchor: "top-left", offset: [4, 18] } : { anchor: "top-right", offset: [-4, 18] },
     usualRight ? { anchor: "bottom-left", offset: [4, -18] } : { anchor: "bottom-right", offset: [-4, -18] },
   ];
+  const centred: typeof corners = [{ anchor: "bottom", offset: [0, -18] }, { anchor: "top", offset: [0, 18] }];
+  const cands = [...(over ? centred : []), usual, other, ...corners];
   for (const c of cands) {
     const b = pillBox(pin, c.anchor, c.offset, size);
     if (b.x0 < 4 || b.y0 < 4 || b.x1 > view.w - 4 || b.y1 > view.h - 4) continue;

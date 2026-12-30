@@ -117,6 +117,12 @@ describe("placeStopPill, over its own pin (the planner's stops)", () => {
     expect(placeStopPill(pin, size, usual, [boxOf(pin, above), boxOf(pin, below)], view, true)).toEqual(usual);
     expect(placeStopPill(pin, size, usual, [{ x0: 0, y0: 0, x1: 390, y1: 500 }], view, true)).toBeNull();
   });
+  it("takes a corner rather than lose the label", () => {
+    const pin = { x: 40, y: 230 };
+    // Too near the edge to centre on, and a neighbour's label and pin fill the right of it.
+    const neighbour = [{ x0: 58, y0: 219, x1: 200, y1: 241 }];
+    expect(placeStopPill(pin, size, usual, neighbour, view, true)).toEqual({ anchor: "top-left", offset: [4, 18] });
+  });
   it("stands beside a pin too near the view's edge to centre on", () => {
     expect(placeStopPill({ x: 30, y: 230 }, size, usual, [], view, true)).toEqual(usual);
   });
