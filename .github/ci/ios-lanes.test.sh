@@ -8,12 +8,18 @@ import collections, json, re, sys
 jobs = json.load(sys.stdin)["jobs"]
 lanes, bad = collections.defaultdict(list), []
 for key, job in jobs.items():
-    if str(job["runs-on"]).startswith("ubuntu") or key in ("screenshots", "appstore"):   # picture jobs: manual runs and ios-screens only
+    if str(job["runs-on"]).startswith("ubuntu"):
+        continue
+    if key in ("screenshots", "appstore"):   # picture jobs: manual runs and ios-screens only, no lane
+        if "uploads-first" not in (job.get("needs") or []):
+            bad.append(f"{key}: needs uploads-first")
         continue
     if key == "ui-tests-small":   # main only; waits for the UI matrix, so it is never a fourth Mac
         if job.get("needs") != ["ui-tests"]:
             bad.append("ui-tests-small must need ui-tests")
         continue
+    if "uploads-first" not in (job.get("needs") or []):
+        bad.append(f"{key}: a macOS job that does not wait for TestFlight uploads (needs uploads-first)")
     group = (job.get("concurrency") or {}).get("group")
     if not group:
         bad.append(f"{key}: a macOS job with no lane"); continue
