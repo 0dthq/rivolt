@@ -65,7 +65,8 @@ function receiptMatches(r: Receipt, f: ReceiptFilter): boolean {
   return r.kind === "ac" && r.place === "away";
 }
 
-// Where the cards stood when the list was last on screen. Back returns the scroll to where it was, so they go back there too.
+// Where the cards stood when the list was last on screen. Back returns the scroll to where it was, so they go back there too;
+// one whose answer is not there now still goes below, never in over drawn receipts.
 const stood: { year: boolean | null; cards: { offpeak: boolean; savings: boolean; coach: boolean } | null } = { year: null, cards: null };
 
 export default function MoneyPage() {
@@ -148,8 +149,8 @@ export default function MoneyPage() {
   // whose answer is already there stands above them; one that answers later is below them for this visit.
   const yearThere = useYearThere();
   const back = useNavigationType() === "POP";
-  const [yearAbove, setYearAbove] = useState<boolean | null>(() => (back ? stood.year : null));
-  if (yearAbove === null && m) setYearAbove(yearThere);
+  const [yearAbove, setYearAbove] = useState<boolean | null>(null);
+  if (yearAbove === null && m) setYearAbove(yearThere && !(back && stood.year === false));
   useEffect(() => {
     if (yearAbove !== null) stood.year = yearAbove;
   }, [yearAbove]);
@@ -344,7 +345,14 @@ function Statement({
   const coachThere = useCoachThere(vehicleID, coachShown);
   // Where each card stands is fixed when the list is drawn (see yearAbove). On a wide window the grid places savings and coach.
   const back = useNavigationType() === "POP";
-  const [above] = useState(() => (back && stood.cards) || { offpeak: offpeakThere, savings: savingsThere, coach: coachThere });
+  const [above] = useState(() => {
+    const was = back ? stood.cards : null;
+    return {
+      offpeak: offpeakThere && was?.offpeak !== false,
+      savings: savingsThere && was?.savings !== false,
+      coach: coachThere && was?.coach !== false,
+    };
+  });
   useEffect(() => {
     stood.cards = above;
   }, [above]);
