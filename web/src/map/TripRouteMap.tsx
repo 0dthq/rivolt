@@ -1015,11 +1015,11 @@ export function TripRouteMap({
           window.setTimeout(() => {
             if (!alive || mapRef.current !== map) return;
             keepClearOfChips(map, callout, { lng: w.Longitude, lat: w.Latitude });
-            callout.setLngLat([w.Longitude, w.Latitude]).setHTML(waypointTooltip(w, i, ws.length, endWp)).addTo(map);
+            callout.setLngLat([w.Longitude, w.Latitude]).setHTML(waypointTooltip({ ...w, Name: stopName(route, w) }, i, ws.length, endWp)).addTo(map);
             exclusive(callout);
           }, 40);
         });
-        element.addEventListener("mouseenter", () => { if (!callout.isOpen()) tip.setLngLat([w.Longitude, w.Latitude]).setHTML(waypointTooltip(w, i, ws.length, endWp)).addTo(map); });
+        element.addEventListener("mouseenter", () => { if (!callout.isOpen()) tip.setLngLat([w.Longitude, w.Latitude]).setHTML(waypointTooltip({ ...w, Name: stopName(route, w) }, i, ws.length, endWp)).addTo(map); });
         element.addEventListener("mouseleave", () => tip.remove());
         wpMarkersRef.current.set(origIdx, { marker, color, size, wrap: element, bolt });
         // A stop picked before its marker existed (the map was still starting) or before the markers were drawn again: the marker comes up already selected.

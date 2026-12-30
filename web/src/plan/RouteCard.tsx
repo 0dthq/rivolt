@@ -32,7 +32,7 @@ import type { LegWeatherInfo } from "../map/legBadges";
 import { TERRAIN_ATTRIBUTION } from "../map/style";
 import { sameSpot } from "../map/tripPure";
 import { endpointColor } from "./endpointColors";
-import { plannedTripOf } from "./sendTrip";
+import { plannedTripOf, stopName } from "./sendTrip";
 import { hasForecastTag, RadarCredit, RadarTeaser } from "./RadarForecast";
 
 // The box shown while the map's chunk loads. In plan_v2 it is the map (320 px) plus the chip row's reserved height (TripRouteMap's FLOW_CHIPS_RESERVE,
@@ -327,7 +327,7 @@ export function RouteCard({
     ].filter((l): l is string => !!l);
   };
   // The origin of a plan from the truck's position has no name: "Start to Kettleman City", not "the stop to Kettleman City".
-  const shortPlace = (i: number) => placeOnly(route.Waypoints[i]?.Name) || (i === 0 ? "Start" : "the stop");
+  const shortPlace = (i: number) => placeOnly(route.Waypoints[i] && stopName(route, route.Waypoints[i])) || (i === 0 ? "Start" : "the stop");
   const legWeather: (LegWeatherInfo | null)[] | undefined = adjustment
     ? route.Waypoints.slice(1).map((_, k) => {
         const facts = legWeatherFacts(adjustment.legs[k], temperatureUnit, distanceUnit);
@@ -380,7 +380,7 @@ export function RouteCard({
     <ol data-plan-timeline aria-label="Route and charging stops" className="mt-4">
       {origin && row(originIdx, "start", originLabel || origin.Name || "Origin")}
       {between.map(({ w, i: wpIdx, n }) =>
-        n == null ? row(wpIdx, "via", w.Name || "Your stop") : row(wpIdx, "stop", w.Name || `(${w.Latitude.toFixed(3)}, ${w.Longitude.toFixed(3)})`, n),
+        n == null ? row(wpIdx, "via", stopName(route, w) || "Your stop") : row(wpIdx, "stop", stopName(route, w) || `(${w.Latitude.toFixed(3)}, ${w.Longitude.toFixed(3)})`, n),
       )}
       {dest && row(destIdx, "end", destLabel || dest.Name || "Destination")}
     </ol>
