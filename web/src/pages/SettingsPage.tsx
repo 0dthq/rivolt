@@ -1662,8 +1662,8 @@ export function NotificationsPanel() {
   const [prefs, setPrefs] = useState<PushPreferences>({
     on_charging_done: true,
     on_plug_in_reminder: false,
-    on_anomaly: true,
-    on_software_update: true,
+    on_anomaly: false,
+    on_software_update: false,
     on_milestones: false,
   });
   const engagement = useEngagement();
