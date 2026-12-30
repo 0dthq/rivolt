@@ -25,7 +25,7 @@ test("a drive in progress draws the speed and the battery from its start @webkit
   const g = page.getByTestId("now-drive-graph");
   await expect(g).toBeVisible();
   await expect(g).toContainText("This drive");
-  await expect(g.getByTestId("now-drive-change")).toHaveText(/^−\d+%\s*since \d{1,2}:\d{2}/);
+  await expect(g.getByTestId("now-drive-change")).toHaveText(/^−\d+%\s*battery$/);
   await expect(g.locator("svg")).toHaveAttribute("aria-label", /Speed since \d{1,2}:\d{2}.*now, top \d+ mph/);
   await expect(g.getByTestId("now-drive-top")).toHaveText(/^\d+ mph$/);
   await expect(g).toContainText("Speed (mph)");
@@ -72,14 +72,18 @@ test("with a destination or without, the graph and the slot do not overlap @webk
   }
 });
 
-test("the destination is said near the header only when the trip has one, and Cabin and Outside both show @webkit", async ({ page }) => {
+test("with a destination the arrival time leads; without one the range does and says why @webkit", async ({ page }) => {
   await open(page, CASES.middle, KEYS, "trip");
-  await expect(page.getByTestId("now-drive-dest")).toHaveText(/^12 mi to Test Depot · arrive \d{1,2}:\d{2}/);
+  await expect(page.getByTestId("now-answer")).toContainText("Arrive");
+  await expect(page.getByTestId("now-answer-big")).toHaveText(/^\d{1,2}:\d{2}\s?[AP]M$/);
+  await expect(page.getByTestId("now-answer-sub")).toHaveText("12 mi to Test Depot");
+  await expect(page.getByTestId("now-way-line")).toContainText(/Left \d{1,2}:\d{2}.*\d+ min to go/);
   await expect(page.getByTestId("now-cond-cabin")).toBeVisible();
   await expect(page.getByTestId("now-cond-outside")).toBeVisible();
   await open(page, CASES.middle, KEYS, "none");
-  await expect(page.getByTestId("now-drive-graph")).toBeVisible();
-  await expect(page.getByTestId("now-drive-dest")).toHaveCount(0);
+  await expect(page.getByTestId("now-answer")).toContainText("Range left");
+  await expect(page.getByTestId("now-answer-sub")).toHaveText("No destination set in the truck");
+  await expect(page.getByTestId("now-way-line")).toHaveCount(0);
 });
 
 if (SHOTS) {
