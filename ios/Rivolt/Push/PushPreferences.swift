@@ -11,6 +11,10 @@ struct PushPreferences: Codable, Equatable {
     /// not send it (a server without it): the row is then hidden.
     var onLeftOpen = false
     var leftOpenKnown = false
+    /// Charging at the peak rate: on until turned off (it needs off-peak hours set). `peakRateKnown` is false when the
+    /// server did not send it (a server without it): the row is then hidden.
+    var onPeakRate = false
+    var peakRateKnown = false
     /// The low-tire alert: on unless the person turns it off (the server's default), per iPhone. `tireLowKnown` is false when the server did not
     /// send it (a server without it): the row is then hidden.
     var onTireLow = false
@@ -27,6 +31,9 @@ struct PushPreferences: Codable, Equatable {
         let left = try c.decodeIfPresent(Bool.self, forKey: .onLeftOpen)
         onLeftOpen = left ?? false
         leftOpenKnown = left != nil
+        let peak = try c.decodeIfPresent(Bool.self, forKey: .onPeakRate)
+        onPeakRate = peak ?? false
+        peakRateKnown = peak != nil
         let tire = try c.decodeIfPresent(Bool.self, forKey: .onTireLow)
         onTireLow = tire ?? false
         tireLowKnown = tire != nil
@@ -39,6 +46,7 @@ struct PushPreferences: Codable, Equatable {
             case .plugInReminder: return onPlugInReminder
             case .milestones: return onMilestones
             case .leftOpen: return onLeftOpen
+            case .peakRate: return onPeakRate
             case .tireLow: return onTireLow
             }
         }
@@ -48,6 +56,7 @@ struct PushPreferences: Codable, Equatable {
             case .plugInReminder: onPlugInReminder = newValue
             case .milestones: onMilestones = newValue
             case .leftOpen: onLeftOpen = newValue
+            case .peakRate: onPeakRate = newValue
             case .tireLow: onTireLow = newValue
             }
         }
@@ -55,7 +64,7 @@ struct PushPreferences: Codable, Equatable {
 }
 
 enum PushKind: CaseIterable, Identifiable {
-    case chargingDone, plugInReminder, milestones, leftOpen, tireLow
+    case chargingDone, peakRate, plugInReminder, milestones, leftOpen, tireLow
 
     var id: Self { self }
 
@@ -63,6 +72,7 @@ enum PushKind: CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .chargingDone: return "What a charge cost"
+        case .peakRate: return "Charging at the peak rate"
         case .plugInReminder: return "Plug-in reminder"
         case .milestones: return "Milestones"
         case .leftOpen: return "Left open"
@@ -74,6 +84,8 @@ enum PushKind: CaseIterable, Identifiable {
         switch self {
         case .chargingDone:
             return "The cost, when a charge ends. Nothing is sent when Rivolt has no price for it."
+        case .peakRate:
+            return "A notification when the truck is charging at home at your highest rate, once per plug-in. Works once your home, an electricity rate you entered and your off-peak hours are set."
         case .plugInReminder:
             return "One notification in the evening if the truck is parked at home, unplugged, and below the level you choose."
         case .milestones:
@@ -91,6 +103,7 @@ enum PushKind: CaseIterable, Identifiable {
     var wireKey: String {
         switch self {
         case .chargingDone: return "on_charging_done"
+        case .peakRate: return "on_peak_rate"
         case .plugInReminder: return "on_plug_in_reminder"
         case .milestones: return "on_milestones"
         case .leftOpen: return "on_left_open"
