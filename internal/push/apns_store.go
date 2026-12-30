@@ -163,7 +163,7 @@ func (s *Store) SetAPNsLeftOpen(ctx context.Context, token string, on bool) (boo
 	return n == 1, err
 }
 
-// SetAPNsTireLow sets the tire-low switch (on unless the user's own control turns it off) on one of the user's
+// SetAPNsTireLow sets the tire-low switch on one of the user's
 // devices. Reports whether the token is the user's.
 func (s *Store) SetAPNsTireLow(ctx context.Context, token string, on bool) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `

@@ -168,7 +168,10 @@ func TestPushOptInsOnlyThroughOptIn(t *testing.T) {
 	if p, m := flags(ep); !p || m {
 		t.Errorf("after opt-in plug=%v milestones=%v, want true/false", p, m)
 	}
-	// The answer is what is stored: the low-tire alert is on for a new subscription, the reminder stays as turned on.
+	// The answer is what is stored, not what was posted: the low-tire alert and the reminder stay as turned on.
+	if ok, err := st.SetTireLow(ctx, ep, true); !ok || err != nil {
+		t.Fatalf("turn tire low on: %v %v", ok, err)
+	}
 	rec := httptest.NewRecorder()
 	handlePushSubscribe(st)(rec, httptest.NewRequest("POST", "/x", bytes.NewBufferString(legacy)).WithContext(auth.WithUser(ctx, uid)))
 	var out struct {

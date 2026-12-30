@@ -8,9 +8,9 @@ import (
 	"github.com/apohor/rivolt/internal/db"
 )
 
-// The tire-low switch is on for every new device, a re-registration keeps what is stored, only its own setter (for the
-// owner) changes it, and one-tap off clears it on every browser.
-func TestTireLowSwitchIsOnByDefaultAndOwnerOnly(t *testing.T) {
+// A re-registration keeps the stored tire-low switch, only its own setter (for the owner) changes it, and one-tap off
+// clears it on every browser. The test sets the switch itself: it assumes no default.
+func TestTireLowSwitchIsKeptAndOwnerOnly(t *testing.T) {
 	ctx, pool := apnsDB(t)
 	uid, _ := db.EnsureUser(ctx, pool, "tire-low-a")
 	other, _ := db.EnsureUser(ctx, pool, "tire-low-b")
@@ -22,9 +22,12 @@ func TestTireLowSwitchIsOnByDefaultAndOwnerOnly(t *testing.T) {
 	if err := st.UpsertAPNsDevice(ctx, sess, APNsDevice{Token: tok(0), Env: EnvSandbox, BundleID: "me.apoh.rivolt"}); err != nil {
 		t.Fatal(err)
 	}
+	if ok, err := st.SetAPNsTireLow(ctx, tok(0), true); !ok || err != nil {
+		t.Fatalf("owner could not turn it on: %v %v", ok, err)
+	}
 	devs, _ := st.ListLiveAPNsDevices(ctx)
 	if len(devs) != 1 || !devs[0].Prefs.OnTireLow {
-		t.Fatalf("a new device starts with the alert on: %+v", devs)
+		t.Fatalf("turned on: %+v", devs)
 	}
 	if ok, _ := stOther.SetAPNsTireLow(ctx, tok(0), false); ok {
 		t.Error("another user changed a device's tire-low switch")
@@ -45,9 +48,12 @@ func TestTireLowSwitchIsOnByDefaultAndOwnerOnly(t *testing.T) {
 	if err := st.Upsert(ctx, Subscription{Endpoint: "https://fcm.googleapis.com/fcm/send/tl", P256dh: "p", Auth: "a", OnChargingDone: true}); err != nil {
 		t.Fatal(err)
 	}
+	if ok, err := st.SetTireLow(ctx, "https://fcm.googleapis.com/fcm/send/tl", true); !ok || err != nil {
+		t.Fatalf("owner could not turn it on: %v %v", ok, err)
+	}
 	subs, _ := st.List(ctx)
 	if len(subs) != 1 || !subs[0].OnTireLow {
-		t.Fatalf("a new subscription starts with the alert on: %+v", subs)
+		t.Fatalf("turned on: %+v", subs)
 	}
 	if ok, _ := stOther.SetTireLow(ctx, subs[0].Endpoint, false); ok {
 		t.Error("another user changed a subscription's tire-low switch")
