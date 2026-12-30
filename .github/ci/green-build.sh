@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # green-build.sh <sha> <own-run-id>: build.yml's tag-validate asks whether the tagged commit has a successful build.yml run: a push to
 # main or release/**, or a manual run on main. Exit 0: yes. Exit 1: no. Exit 2: GitHub's answer was incomplete or unreadable, so unknown.
-# GitHub's run list filtered by status has answered without a run that had been green for minutes (v1.5.50-rc.2, four times), so the
+# GitHub's run list filtered by status has answered without a run that had been green for minutes (v1.5.50-rc.2, three attempts in a row), so the
 # runs are listed by head_sha alone and judged here. The run asking is itself a run of this commit: an answer without it is incomplete.
 # Any answer without a green run is asked again after each pause in PAUSES (seconds).
 # Env: GH_REPO, GH_TOKEN. Tests set RUNS_DIR: answer N is read from $RUNS_DIR/N.json (the last one repeats).
