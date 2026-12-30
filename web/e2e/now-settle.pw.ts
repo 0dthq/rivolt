@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { SETTLE_MAX_MS } from "../src/lib/useSettled";
 import { quiet } from "./settle";
-import { stubApi, type StubOptions } from "./stub";
+import { stubApi, type StubOptions, VEHICLE_ID } from "./stub";
 
 // While the card's data comes in, nothing the reader can see moves down or up: every line of text inside the card from its first frame, the
 // placeholder and the month under it, and no link or button once it can be seen and pressed, on a
@@ -8,6 +9,7 @@ import { stubApi, type StubOptions } from "./stub";
 const charge = { elapsedMin: 90, soc: (m: number) => 40 + m * 0.136, kw: () => 11 };
 const STATES: [string, StubOptions][] = [
   ["parked", { scenario: "parked", parkedCase: "overnight" }],
+  ["parked away", { scenario: "parked", parkedCase: "overnight", parkedPlace: "away" }],
   ["charging", { scenario: "charging", chargeCase: charge }],
   ["driving", { scenario: "driving" }],
   ["asleep", { scenario: "asleep", parkedCase: "overnight" }],
@@ -27,10 +29,12 @@ for (const [name, opts] of STATES)
   for (const [width, height] of [[393, 659], [1280, 900]] as const)
     test(`@webkit what is under the Now card stays put: ${name}, ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height });
-      await stubApi(page, { ...opts, nowEndpoint: true, designPreview: ["now_parked_graph"] });
+      // Nothing moves as long as the answers are in before the page stops waiting (4 s, lib/useSettled), so this says when they come:
+      // staggered, and all of them well inside it on a slow runner too.
+      await stubApi(page, { ...opts, nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
       await page.route(/\/api\//, async (route) => {
         const path = new URL(route.request().url()).pathname;
-        const ms = LATE.find(([re]) => re.test(path))?.[1] ?? 0;
+        const ms = (LATE.find(([re]) => re.test(path))?.[1] ?? 0) / 2;
         if (ms) await new Promise((r) => setTimeout(r, ms));
         await route.fallback();
       });
@@ -76,6 +80,133 @@ for (const [name, opts] of STATES)
       }
     });
 
+// A slow connection: the reads run past the page's wait. The month is there when the wait ends or when its own figures are in,
+// whichever is later, and what arrives after that moves it once.
+test("@webkit on a slow connection the month does not wait for the last read, and moves once at most", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
+  await page.route(/\/api\//, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    await new Promise((r) => setTimeout(r, 700 + (LATE.find(([re]) => re.test(path))?.[1] ?? 0)));
+    await route.fallback();
+  });
+  await page.addInitScript(() => {
+    const w = window as unknown as { __m: { on?: number; seen?: number; tops: number[] } };
+    w.__m = { tops: [] };
+    setInterval(() => {
+      if (document.documentElement.hasAttribute("data-settling")) w.__m.on ??= performance.now();
+      const month = document.querySelector('[data-testid="now-month"]');
+      if (!month || getComputedStyle(month).visibility === "hidden") return;
+      w.__m.seen ??= performance.now();
+      const top = Math.round(month.getBoundingClientRect().top + window.scrollY);
+      if (w.__m.tops[w.__m.tops.length - 1] !== top) w.__m.tops.push(top);
+    }, 25);
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 20_000 });
+  await quiet(page);
+  const { on = 0, seen = 0, tops } = await page.evaluate(() => (window as unknown as { __m: { on?: number; seen?: number; tops: number[] } }).__m);
+  expect(on, "the page was never waited for").toBeGreaterThan(0);
+  expect(seen - on, "the month waited past the end of the wait").toBeLessThan(5_000);
+  expect(tops.length, `the month was seen at y ${tops}`).toBeLessThanOrEqual(2);
+});
+
+// The card and the sleep note under it can both come after the page has stopped waiting, apart. A note close behind the card is drawn
+// with it; the card never waits long for one, and a note that misses it is left out until the page comes back to the front.
+for (const behind of [true, false])
+  test(`@webkit a late card and a sleep note ${behind ? "close behind it move the month once" : "far behind it: the card does not wait, nothing moves"}`, async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 });
+    await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
+    let release = () => {};
+    const note = new Promise<void>((r) => (release = r));
+    await page.route(/sleep-activity/, async (route) => {
+      await note;
+      await route.fallback();
+    });
+    await page.route(/\/api\/state\//, async (route) => {
+      await new Promise((r) => setTimeout(r, 4_800));
+      await route.fallback();
+      if (behind) setTimeout(release, 300);
+    });
+    await page.addInitScript(() => {
+      const w = window as unknown as { __tops: number[] };
+      w.__tops = [];
+      setInterval(() => {
+        const month = document.querySelector('[data-testid="now-month"]');
+        if (!month || getComputedStyle(month).visibility === "hidden") return;
+        const top = Math.round(month.getBoundingClientRect().top + window.scrollY);
+        if (w.__tops[w.__tops.length - 1] !== top) w.__tops.push(top);
+      }, 25);
+    });
+    await page.goto("/");
+    await expect(page.getByTestId("now-parked-place")).toBeVisible({ timeout: 20_000 });
+    release();
+    await quiet(page);
+    const tops = await page.evaluate(() => (window as unknown as { __tops: number[] }).__tops);
+    expect(tops.length, `the month was seen at y ${tops}`).toBeLessThanOrEqual(2);
+    const text = page.getByText("Not staying asleep:");
+    await expect(text).toHaveCount(behind ? 1 : 0);
+    if (behind) return;
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(text).toBeVisible();
+  });
+
+// Leaving a note out is for the page's first load only: a later read, for another month, shows it whenever it answers.
+test("@webkit the sleep note comes back after stepping the month and back", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"] });
+  let slow = false;
+  await page.route(/sleep-activity/, async (route) => {
+    if (slow) await new Promise((r) => setTimeout(r, 1_500));
+    await route.fallback();
+  });
+  await page.goto("/");
+  const text = page.getByText("Not staying asleep:");
+  await expect(text).toBeVisible({ timeout: 20_000 });
+  await quiet(page);
+  slow = true;
+  await page.getByRole("button", { name: "Previous period" }).click();
+  await expect(text).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("button", { name: "Next period" }).click();
+  await expect(text).toBeVisible({ timeout: 10_000 });
+});
+
+// The same for the other truck: its card is in before its sleep record, and the note still comes.
+test("@webkit the sleep note comes on switching to the other truck", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"] });
+  await page.route(/\/api\/vehicles$/, (route) =>
+    route.fulfill({ json: [VEHICLE_ID, "veh-sample-2"].map((id, i) => ({ id, vin: `SAMPLE000000000${i + 1}`, name: `Sample ${i + 1}`, model: "R1S", pack_kwh: 135 })) }),
+  );
+  // The second truck answers as the first does, its sleep record late.
+  await page.route(/veh-sample-2/, async (route) => {
+    const url = route.request().url();
+    if (url.includes("sleep-activity")) await new Promise((r) => setTimeout(r, 1_500));
+    await route.fallback({ url: url.replaceAll("veh-sample-2", VEHICLE_ID) });
+  });
+  await page.goto("/");
+  const text = page.getByText("Not staying asleep:");
+  await expect(text).toBeVisible({ timeout: 20_000 });
+  await quiet(page);
+  await page.getByLabel("Vehicle").selectOption("veh-sample-2");
+  await expect(text).toBeHidden();
+  await expect(text).toBeVisible({ timeout: 10_000 });
+});
+
+// The truck list answers after the page has stopped waiting, as the connection drops: the truck's state is never read. The card says
+// it can't reach the truck, and holds no placeholder for the note.
+test("@webkit a card with no connection is not held for the sleep note", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"] });
+  await page.route(/\/api\/vehicles$/, async (route) => {
+    await new Promise((r) => setTimeout(r, SETTLE_MAX_MS + 1_000));
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    await route.fallback();
+  });
+  await page.goto("/");
+  await expect(page.getByText(/can't reach/)).toBeVisible({ timeout: 15_000 });
+});
+
 // The page never stays half empty: a read that fails lets the month in at once, a slow or silent one after a few seconds, and until
 // then a placeholder stands where the month will be.
 const TROUBLE: [string, RegExp, "fails" | "slow" | "silent"][] = [
@@ -89,37 +220,114 @@ for (const [name, read, how] of TROUBLE)
   test(`@webkit the month comes when ${name}`, async ({ page }) => {
     await page.setViewportSize({ width: 393, height: 659 });
     await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"] });
+    const failed = new Set<string>();
     await page.route(read, async (route) => {
-      if (how === "fails") return route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+      // Each read fails once and its retry never answers: a page that waited for the retry would sit out the quiet limit.
+      if (how === "fails") {
+        const url = route.request().url();
+        if (failed.has(url)) return;
+        failed.add(url);
+        return route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+      }
       if (how === "silent") return;
       await new Promise((r) => setTimeout(r, 10_000));
       await route.fallback();
     });
     await page.addInitScript(() => {
-      const w = window as unknown as { __pending: { from?: number; to?: number } };
+      const w = window as unknown as { __pending: { from?: number; to?: number; answered?: number; last?: number } };
       w.__pending = {};
+      // When the last read got its first answer; asking again (a retry, a refresh) doesn't count. Stubbed answers leave no resource
+      // timings in WebKit, so fetch says it.
+      const real = window.fetch.bind(window);
+      const seen = new Set<string>();
+      window.fetch = (...args) =>
+        real(...args).then((r) => {
+          if (!seen.has(r.url)) w.__pending.last = performance.now();
+          seen.add(r.url);
+          return r;
+        });
       setInterval(() => {
         const there = !!document.querySelector('[data-testid="now-month-pending"]');
         if (there) w.__pending.from ??= performance.now();
-        else if (w.__pending.from !== undefined) w.__pending.to ??= performance.now();
+        else if (w.__pending.from !== undefined && w.__pending.to === undefined) {
+          w.__pending.to = performance.now();
+          w.__pending.answered = w.__pending.last;
+        }
       }, 25);
     });
     await page.goto("/");
     if (how !== "fails") await expect(page.getByTestId("now-month-pending")).toBeVisible();
     await expect(page.getByTestId("now-month")).toBeVisible({ timeout: process.env.E2E_SLOW ? 14_000 : 9_000 });
     await expect(page.getByTestId("now-month-pending")).toHaveCount(0);
-    const { from, to } = await page.evaluate(() => (window as unknown as { __pending: { from?: number; to?: number } }).__pending);
+    const { from, to, answered = 0 } = await page.evaluate(() => (window as unknown as { __pending: { from?: number; to?: number; answered?: number } }).__pending);
     const held = from !== undefined && to !== undefined ? to - from : 0;
-    if (how === "fails") expect(held, "a failed read is not waited for").toBeLessThan(process.env.E2E_SLOW ? 6_000 : 3_000);
-    else expect(held, "held for the set time, no longer").toBeGreaterThan(3_000);
-    // Never past the hard end (lib/useSettled); a slowed page's reads come back late, which moves the wait's start.
-    expect(held).toBeLessThan(process.env.E2E_SLOW ? 11_000 : 6_000);
+    // Measured from the last answer before the month came: how long the reads themselves took is the machine's business.
+    if (how === "fails") {
+      expect(answered, "no answer was seen").toBeGreaterThan(0);
+      expect((to ?? 0) - answered, "a failed read is not waited for").toBeLessThan(3_000);
+    }
+    else {
+      expect(held, "held for the set time, no longer").toBeGreaterThan(3_000);
+      // Never past the end of the wait (lib/useSettled), give or take a busy page's timers.
+      expect(held).toBeLessThan(6_000);
+    }
     await page.unrouteAll({ behavior: "ignoreErrors" });
   });
 
+// The first draw of an asleep truck, before /now has answered, is the one it keeps: a reading minutes old is normal for a truck that
+// sleeps, and drawing it as old for one frame made the graph's room 52 px short. Read from the changes themselves, so a frame too short
+// to sample still counts.
+test("@webkit an asleep truck's graph room is not drawn short first", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await stubApi(page, { scenario: "asleep", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
+  await page.route(/parked-series|\/now(\?|$)/, () => {});
+  await page.addInitScript(() => {
+    const w = window as unknown as { __was: string[] };
+    w.__was = [];
+    new MutationObserver((records) => {
+      for (const r of records) if ((r.target as Element).closest('[data-testid="now-parked-pending"]')) w.__was.push(r.oldValue ?? "");
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["class"], attributeOldValue: true });
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("now-parked-pending")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __was: string[] }).__was)).toEqual([]);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+// The sleep record alone says "woke up N times today" only for a server with no /now. While /now is still out, nothing is said from it:
+// its own count for the last hours may be none, and the note would show and go.
+test("@webkit no wake-up note from the sleep record while /now is out", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
+  let release = () => {};
+  const late = new Promise<void>((r) => (release = r));
+  await page.route(/\/now(\?|$)/, async (route) => {
+    await late;
+    await route.fallback();
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 15_000 });
+  await quiet(page, { held: /\/now(\?|$)/ });
+  const note = page.getByText(/woke up \d+ times/);
+  await expect(note).toHaveCount(0);
+  release();
+  await quiet(page);
+  await expect(note).toHaveCount(0);
+});
+
+// A server with no /now still gets the note from the sleep record.
+test("@webkit the wake-up note comes from the sleep record when the server has no /now", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await stubApi(page, { scenario: "parked", parkedCase: "overnight", designPreview: ["now_parked_graph"] });
+  await page.goto("/");
+  await expect(page.getByText(/woke up \d+ times today/)).toBeVisible({ timeout: 20_000 });
+});
+
 test("@webkit a parked truck with no graph to draw: its room is closed before the month shows", async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 659 });
-  await stubApi(page, { scenario: "parked", nowEndpoint: true, designPreview: ["now_parked_graph"] });
+  // ownTiming: the other reads are in well before the page stops waiting (4 s), on a slow runner too.
+  await stubApi(page, { scenario: "parked", nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
   await page.route(/parked-series/, async (route) => {
     await new Promise((r) => setTimeout(r, 1_300));
     await route.fallback();
@@ -140,12 +348,16 @@ test("@webkit a parked truck with no graph to draw: its room is closed before th
   expect(await page.evaluate(() => (window as unknown as { __early?: boolean }).__early ?? false), "the month came before the room closed").toBe(false);
 });
 
-// A read the graph waits for fails: its room is given up then, not after the retries, so nothing moves once it can be seen.
+// A read the graph waits for fails: it is asked once more, soon, and the page waits for that. Its room is given up or filled
+// before the month shows, so nothing moves once it can be seen.
 for (const [what, read] of [["open charge", /\/api\/charges(\?|$)/], ["samples", /\/api\/samples/]] as [string, RegExp][])
-  test(`@webkit a failed ${what} read moves nothing once it is seen`, async ({ page }) => {
+  for (const times of [Infinity, 1])
+  test(`@webkit a ${what} read that fails ${times === 1 ? "once" : "every time"} moves nothing once it is seen`, async ({ page }) => {
     await page.setViewportSize({ width: 393, height: 659 });
-    await stubApi(page, { scenario: "charging", chargeCase: charge, nowEndpoint: true, designPreview: ["now_parked_graph"] });
-    await page.route(read, (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
+    // ownTiming: the read and its retry are over before the page stops waiting (4 s), on a slow runner too.
+    await stubApi(page, { scenario: "charging", chargeCase: charge, nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
+    let failed = 0;
+    await page.route(read, (route) => (failed++ < times ? route.fulfill({ status: 500, contentType: "application/json", body: "{}" }) : route.fallback()));
     await page.addInitScript(() => {
       const w = window as unknown as { __at: Record<string, number[]> };
       w.__at = {};
@@ -188,6 +400,64 @@ for (const [width, height] of [[393, 659], [1440, 900]] as const)
     await expect(page.getByTestId("now-parked-graph")).toBeVisible();
     await quiet(page);
     expect(Math.abs((await month.boundingBox())!.y - before), "the month section moved").toBeLessThanOrEqual(2);
+  });
+
+test("@webkit a samples read that gave up takes no room again at the next refresh", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await page.clock.install({ time: new Date() });
+  await stubApi(page, { scenario: "charging", chargeCase: charge, nowEndpoint: true, designPreview: ["now_parked_graph"] });
+  let asked = 0;
+  // Two failures, then silence: a refresh that is still out.
+  await page.route(/\/api\/samples/, async (route) => {
+    if (asked++ < 2) return route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => asked).toBe(2);
+  await expect(page.getByTestId("now-charge-graph-pending")).toHaveCount(0);
+  await page.clock.fastForward("01:05");
+  await expect.poll(() => asked).toBeGreaterThan(2);
+  await page.waitForTimeout(500); // the render that follows the ask
+  expect(await page.getByTestId("now-charge-graph-pending").count()).toBe(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+// The place keeps its words on one line, beside the temperature outside; a sky word with no room is out of sight, not on a second line.
+for (const [width, height, sky] of [[375, 667, "thunder"], [393, 659, "partly_cloudy"], [1024, 768, "partly_cloudy"]] as const)
+  test(`@webkit a parked truck far from home says the whole place on one line (${width})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await stubApi(page, { scenario: "parked", parkedCase: "overnight", parkedPlace: "away", farKm: 1986, sky, nowEndpoint: true, designPreview: ["now_parked_graph"] });
+    await page.goto("/");
+    const place = page.getByTestId("now-parked-place").locator("span");
+    await expect(place).toHaveText("1235 mi from home", { timeout: 15_000 });
+    await expect(page.getByTestId("now-cond-outside")).toContainText("°F");
+    await quiet(page);
+    expect(await place.evaluate((e) => e.scrollWidth <= e.clientWidth), "the place is cut").toBe(true);
+    const out = page.getByTestId("now-cond-outside");
+    const [line, box, row, name] = await Promise.all([place.boundingBox(), out.boundingBox(), out.locator("xpath=..").boundingBox(), out.getByText("Outside").boundingBox()]);
+    expect(Math.round(line!.height), "the place takes one line").toBeLessThanOrEqual(20);
+    expect(Math.round(row!.height), "the line never grows").toBeLessThanOrEqual(20);
+    expect(Math.abs(name!.y - line!.y), "beside it, not under").toBeLessThanOrEqual(2);
+    expect(name!.x, "the temperature's name is cut").toBeGreaterThanOrEqual(box!.x - 0.5);
+    // The sky word is on the line or wholly out of sight, never half of it.
+    const word = await out.getByText(sky === "thunder" ? "Thunderstorms" : "Partly cloudy").boundingBox();
+    expect(Math.abs(word!.y - line!.y) <= 5 || word!.y >= box!.y + box!.height - 0.5, "the sky word is half shown").toBe(true);
+  });
+
+// The box beside the place cuts a wrapped sky word; it must not cut the (i)'s tap target with it.
+for (const side of [-18, 18])
+  test(`@webkit the (i) beside the place opens the note from ${side < 0 ? "above" : "below"} its icon`, async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 });
+    await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"] });
+    await page.goto("/");
+    await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 15_000 });
+    await quiet(page);
+    const btn = page.getByRole("button", { name: "About the outside temperature" });
+    await btn.evaluate((e) => e.scrollIntoView({ block: "center" }));
+    await quiet(page);
+    const box = (await btn.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 + side);
+    await expect(btn).toHaveAttribute("aria-expanded", "true");
   });
 
 test("@webkit a drive with no answer from /now still says its figures", async ({ page }) => {

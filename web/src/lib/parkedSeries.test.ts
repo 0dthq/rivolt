@@ -38,7 +38,11 @@ describe("parked series text", () => {
 
   it("leaves out what it cannot say", () => {
     const t = parkedText({ ...base, figures: { ...base.figures!, wake_ups: 1, wake_cost_pct: null, idle_pct_per_day: null, idle_mi_per_day: null }, projection: null }, "mi");
-    expect(t.figures.map((f) => f.value)).toEqual(["18 h 40 min", "1 wake-up"]);
+    expect(t.figures.map((f) => f.value)).toEqual(["18 h 40 min", "1"]);
+    // No cost to put under the count: its name goes there, once.
+    expect(t.figures[1].label).toBe("wake-up");
+    const many = parkedText({ ...base, figures: { ...base.figures!, wake_cost_pct: null } }, "mi").figures[1];
+    expect([many.value, many.label]).toEqual(["5", "wake-ups"]);
     expect(t.figures[1].note).toBe("");
     expect(t.projection).toBeNull();
     const none = parkedText({ ...base, figures: { ...base.figures!, wake_ups: 0, wake_cost_pct: null }, change_pct: null, parked_since: null }, "mi");

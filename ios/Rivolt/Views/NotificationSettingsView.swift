@@ -52,7 +52,7 @@ struct NotificationSettingsView: View {
 
                     if let prefs = manager.preferences {
                         ThemeSection(title: "Notify me when…") {
-                            let kinds = PushKind.allCases.filter { $0 != .leftOpen || prefs.leftOpenKnown }
+                            let kinds = PushKind.allCases.filter { ($0 != .leftOpen || prefs.leftOpenKnown) && ($0 != .tireLow || prefs.tireLowKnown) }
                             ForEach(Array(kinds.enumerated()), id: \.element) { index, kind in
                                 if index > 0 { Rectangle().fill(Theme.border).frame(height: 1) }
                                 Toggle(isOn: binding(for: kind, in: prefs)) {

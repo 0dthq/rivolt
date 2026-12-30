@@ -12,6 +12,10 @@ import (
 // per-user-VAPID — the VAPID keypair is global (push_vapid.id = 1)
 // and any *Store can read it.
 type Factory struct {
+	// TireLowLive says the server really sends the low-tire alert (RIVOLT_TIRE_LOW_PUSH). While false the preference
+	// responses leave the switch out, so no client offers one that does nothing. Set once at start, before For.
+	TireLowLive bool
+
 	db  *sql.DB
 	sys *sql.DB // the system pool for cross-user statements (Store.sys); nil means db
 
@@ -55,6 +59,7 @@ func (f *Factory) For(userID uuid.UUID) *Store {
 	if err != nil {
 		return nil
 	}
+	s.TireLowLive = f.TireLowLive
 	f.cache[userID] = s
 	return s
 }

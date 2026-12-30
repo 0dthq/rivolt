@@ -19,7 +19,7 @@ final class TruckPeriodUITests: XCTestCase {
     private func datesPicker(_ q: XCUIElementQuery) -> XCUIElementQuery { q.matching(NSPredicate(format: "label BEGINSWITH 'November 28 to'")) }
 
     private func bring(_ heading: XCUIElement, up app: XCUIApplication) {
-        for _ in 0..<20 where !(heading.isHittable && heading.frame.maxY < app.frame.height * 0.7) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<20 { if heading.isHittable && heading.frame.maxY < app.frame.height * 0.7 { break }; app.swipeUp(velocity: .slow) }
     }
 
     /// The first accessibility text size: "All time" fits beside the card's title and the dates don't, on a 402 pt phone and on a 440 pt one.
@@ -97,7 +97,7 @@ final class TruckPeriodUITests: XCTestCase {
         let strip = app.descendants(matching: .any)["now-month"].firstMatch
         XCTAssertTrue(strip.waitForExistence(timeout: 30), "the month strip is there")
         let picker = datesPicker(strip.buttons).firstMatch, heading = strip.staticTexts.firstMatch
-        for _ in 0..<15 where !(picker.isHittable && picker.frame.maxY < app.frame.height * 0.8) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<15 { if picker.isHittable && picker.frame.maxY < app.frame.height * 0.8 { break }; app.swipeUp(velocity: .slow) }
         XCTAssertGreaterThan(picker.frame.midY, heading.frame.maxY, "the dates are on their own line")
 
         picker.tap()

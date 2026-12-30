@@ -82,7 +82,7 @@ final class ScrollBackUITests: XCTestCase {
         XCTAssertTrue(tab.waitForExistence(timeout: 30)); tab.tap()
         let row = app.buttons.matching(NSPredicate(format: format)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20))
-        for _ in 0..<20 where !row.isHittable || row.frame.midY > app.frame.height * 0.84 { drag(app, up: true) }
+        for _ in 0..<20 { if row.isHittable && row.frame.midY <= app.frame.height * 0.84 { break }; drag(app, up: true) }
         row.tap()
     }
 
