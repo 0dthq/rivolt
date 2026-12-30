@@ -121,5 +121,5 @@ final class TripCardTests: XCTestCase {
         XCTAssertEqual(TripCardLogic.missing(.priv, shown: .priv), "")
     }
 
-    func testTheFileNameSaysNoPlaceDateOrName() { XCTAssertEqual(TripCardLogic.fileName, "rivolt-road-trip.png") }
+    func testTheFileNameSaysNoPlaceDateOrName() { XCTAssertEqual(TripCardLogic.fileName, "rivolt-trip.png") }
 }
