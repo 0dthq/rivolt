@@ -1,8 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi, VEHICLE_ID } from "./stub";
 import { e2eNow } from "./clock";
 import { currentMonth, ledgerMonthFixture, ledgerMonthFromReceipts, ledgerSummaryFixture } from "../src/lib/ledger";
+import { quiet } from "./settle";
 
 // The seeded network rates count as unset: Settings shows them blank with a note, "Save X/kWh" only when the user entered
 // both prices, and the one-click apply on a charge waits for the user's own rate.
@@ -35,7 +36,7 @@ for (const w of [390, 1280] as const) {
     const tesla = card.locator("input[placeholder='Network name']").nth(0);
     await expect(tesla).toHaveValue(/Electrify America|EVgo|Tesla Supercharger/);
     const guest = card.locator("input[type=number]");
-    expect(await guest.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).toContain("");
+    await expect.poll(() => guest.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).toContain("");
     // EA has both prices entered: the saving shows, and only for it.
     await expect(card.getByText(/save 0\.12\/kWh/)).toHaveCount(1);
     expect((await new AxeBuilder({ page }).include("#networks").analyze()).violations.filter((x) => x.impact === "serious" || x.impact === "critical")).toEqual([]);
@@ -127,7 +128,7 @@ test("Money: the notice shows once, then stays gone on this device", async ({ br
   await notice.getByRole("button", { name: "Got it" }).click();
   await expect(notice).toHaveCount(0);
   await page.reload();
-  await page.waitForTimeout(600);
+  await quiet(page, { stillFor: 600 });
   await expect(page.locator("[data-observed-notice]")).toHaveCount(0);
   await ctx.close();
 });

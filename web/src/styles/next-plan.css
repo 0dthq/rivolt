@@ -86,6 +86,7 @@
   }
   :root [data-plan-sheet] [data-plan-area='itinerary'] {
     padding-top: 0.5rem;
+    padding-bottom: 1rem;
   }
   :root [data-plan-split] > :not([data-plan-area='map']):not([data-plan-bar]):not([data-plan-area='summary']):not([data-plan-area='itinerary']):not([data-plan-contents]),
   :root [data-plan-contents] > :not([data-plan-area='map']):not([data-plan-area='summary']):not([data-plan-area='itinerary']) {

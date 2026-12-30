@@ -35,7 +35,7 @@ struct TruckView: View {
                         ProLimitNote(limit: .proRequired, message: ProCopy.vehicleLimit)
                     } else if let v = selected {
                         TruckContent(model: model, vehicle: v, drainKey: $drainKey, temp: temp, pickTemp: { pickedTemp = $0 },
-                                     r2Dismissed: $r2Dismissed, month: month,
+                                     r2Dismissed: $r2Dismissed, month: month, periodControl: AnyView(PeriodControl()),
                                      notesLink: { id, which in try await state.client.otaNotesURL(vehicleID: id, which: which) },
                                      showCard: { id in withAnimation { proxy.scrollTo(id, anchor: .top) } },
                                      onEditLease: state.isDemo ? nil : { showLease = true })
@@ -108,7 +108,6 @@ struct TruckView: View {
                 }
                 .accessibilityLabel("Switch vehicle")
             }
-            PeriodControl()
         }
     }
 
@@ -152,6 +151,8 @@ struct TruckContent: View {
     let pickTemp: (Double) -> Void
     @Binding var r2Dismissed: Bool
     let month: PeriodMonth
+    /// Picks `month`. It is the sleep card's alone (the other cards have their own spans), so it sits in that card's header; tests pass a still one.
+    var periodControl: AnyView? = nil
     var now: Date = .now
     var calendar: Calendar = .current
     var metric: Bool = NowFormat.usesMetric
@@ -616,7 +617,7 @@ struct TruckContent: View {
     // MARK: Sleep and idle-awake
 
     private var sleepCard: some View {
-        ThemeSection(title: "Sleep and idle-awake") {
+        ThemeSection(title: "Sleep and idle-awake", control: periodControl) {
             switch model.sleep {
             case nil:
                 ProgressView().frame(maxWidth: .infinity)

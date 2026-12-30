@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import path from "node:path";
 import { stubApi, VEHICLE_ID } from "./stub";
+import { quiet } from "./settle";
 
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
 
@@ -20,7 +21,8 @@ async function open(page: Page, o: { permission?: "default" | "denied" | "grante
       const reg = {
         pushManager: {
           getSubscription: async () => {
-            await new Promise((r) => setTimeout(r, delay as number));
+            // Below zero: the check is held until the test lets it go (__answerCheck).
+            await new Promise((r) => ((delay as number) < 0 ? (w.__answerCheck = r) : setTimeout(r, delay as number)));
             return sub;
           },
           subscribe: async () => {
@@ -119,7 +121,7 @@ test("Not now hides the row and it stays hidden", async ({ page }) => {
 test("no row when the server has no push configured", async ({ page }) => {
   await open(page, { pushEnabled: false });
   await expect(page.locator("[data-first-day]")).toBeVisible();
-  await page.waitForTimeout(400);
+  await quiet(page);
   await expect(page.locator("[data-first-day-alerts]")).toHaveCount(0);
 });
 
@@ -129,9 +131,11 @@ test("an already-subscribed device: the button waits for the check, then shows A
     posts++;
     return r.fulfill({ json: { ok: true, preferences: {} } });
   });
-  await open(page, { permission: "granted", existing: true, checkDelayMs: 800 });
+  await open(page, { permission: "granted", existing: true, checkDelayMs: -1 });
   const row = page.locator("[data-first-day-alerts]");
   await expect(row.getByRole("button", { name: "Turn on alerts" })).toBeDisabled();
+  await page.waitForFunction(() => "__answerCheck" in window);
+  await page.evaluate(() => (window as unknown as { __answerCheck: () => void }).__answerCheck());
   await expect(row).toContainText("Alerts on");
   expect(posts).toBe(0);
 });

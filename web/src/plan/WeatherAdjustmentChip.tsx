@@ -1,6 +1,7 @@
 import { type TripPlan } from "../lib/api";
 import { usePreferences } from "../lib/preferences";
 import { legWet, tempText, windText } from "./legWeather";
+import { placeOnly } from "./unreachable";
 
 // A charging stop is worth a warning under this arrival charge. Lower than the destination's target on purpose: the planner routinely plans stops
 // at around 10%, and a warning on nearly every plan would be ignored.
@@ -38,7 +39,7 @@ export function lowestShort(plan: TripPlan): { i: number; charge: number; planne
 export function lowPointPlace(plan: TripPlan, i: number, destLabel?: string): string {
   const waypoints = plan.Routes[0].Waypoints;
   const name = waypoints[i].Name;
-  return i === waypoints.length - 1 ? destLabel?.split(",")[0] || name || "your destination" : name || "your stop";
+  return i === waypoints.length - 1 ? placeOnly(destLabel) || name || "your destination" : name || "your stop";
 }
 
 // WeatherAdjustmentChip is the one warning for a low point the correction for

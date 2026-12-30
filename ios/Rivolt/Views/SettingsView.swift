@@ -269,8 +269,7 @@ struct SettingsView: View {
             NavigationLink { PlannerDefaultsView() } label: { label(row) }
         case .notifications:
             NavigationLink {
-                NotificationSettingsView(manager: state.notifications, liveActivitiesAllowed: state.liveActivity.allowedInSettings,
-                                         live: state.liveActivity, vehicleID: vehicleID)
+                NotificationSettingsView(manager: state.notifications)
             } label: { label(row) }
         case .statement:
             NavigationLink { StatementEmailView() } label: { label(row) }

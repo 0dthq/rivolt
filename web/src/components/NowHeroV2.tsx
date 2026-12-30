@@ -7,8 +7,10 @@ import { useColdRange } from "./AmbientTempLine";
 import { pickImageForNow, useIsLight, type PlacedImage } from "../lib/vehicleImage";
 import { useAmbientTemp } from "../lib/ambientTemp";
 import { usePreferences } from "../lib/preferences";
-import { chargeFinishMs, clock, type NowView } from "../lib/nowState";
+import { clock, type NowView } from "../lib/nowState";
 import { useChargePending } from "./NowChargeGraph";
+import { chargeAnswer, driveAnswer, parkedAnswer, rangeAtLimit, type NowAnswer } from "../lib/nowAnswer";
+import { destinationLeft, type LiveDestination } from "../lib/liveDestination";
 import { conditionItems, type CondItem, type SlotWeather } from "./NowSlot";
 
 // The redesigned Now hero (design_preview "now_v2"): a status chip, then one card with the gauge, the range,
@@ -17,28 +19,20 @@ import { conditionItems, type CondItem, type SlotWeather } from "./NowSlot";
 export function nowChip(
   v: NowView,
   asleepSinceMs: number | null,
-  nowMs: number,
   pillText: string,
-  // Design "now_tidy" with the state's slot: the slot already shows the power, the finish time and the speed, so the chip says the state only.
-  terse = false,
+  // Charging: which charger ("Home charger"); driving: the reader's unit. The power and the finish time have places of their own on the card.
+  { charger = null, unit = "mi" }: { charger?: string | null; unit?: "mi" | "km" } = {},
 ): string {
-  if (terse && v.kind === "charging") return "Charging";
-  if (terse && v.kind === "driving") return "Driving";
   if (v.kind === "asleep" && asleepSinceMs != null)
     return `Asleep · since ${clock(asleepSinceMs)}`;
-  if (v.kind === "charging") {
-    const parts = ["Charging"];
-    if (v.powerKw != null)
-      parts.push(`${v.powerKw.toFixed(v.powerKw < 10 ? 1 : 0)} kW`);
-    if (v.etaHours != null)
-      parts.push(
-        `${v.limitPct != null && v.limitPct < 100 ? "done" : "full"} by ${clock(chargeFinishMs(v.etaHours, nowMs))}`,
-      );
-    return parts.join(" · ");
-  }
+  // An old charge or drive says how old it is, where its state stood.
+  if (v.stale && (v.kind === "charging" || v.kind === "driving")) return pillText;
+  // Plugged in on a charge with no power (starting, or paused): the iPhone's words, and nothing says it is charging.
+  if (v.kind === "charging" && v.starting) return "Starting to charge…";
+  if (v.kind === "charging") return charger ? `Charging · ${charger}` : "Charging";
   if (v.kind === "driving")
     return v.speedMph != null
-      ? `Driving · ${Math.round(v.speedMph)} mph`
+      ? `Driving · ${Math.round(unit === "km" ? v.speedMph * 1.609344 : v.speedMph)} ${unit === "km" ? "km/h" : "mph"}`
       : "Driving";
   // Parked or plugged in: the state and since when. A stale or offline truck keeps the pill's own "Last seen ...".
   if (
@@ -53,8 +47,24 @@ export function nowChip(
   return pillText;
 }
 
+// Drawn as a flat pill; on touch the link around it is 44 px tall, its extra height taken out of the row by the margins.
+function LiveLink({ pulse }: { pulse: boolean }) {
+  return (
+    <Link to="/live" data-testid="now-live-link" className="group pointer-events-auto -my-1.5 inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center pointer-fine:my-0 pointer-fine:min-h-8 pointer-fine:min-w-8">
+      <span className="inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded-full border border-neutral-600 bg-neutral-800 px-3 text-xs font-medium text-neutral-100 shadow-sm transition-colors group-hover:border-neutral-400 group-hover:bg-neutral-700 group-active:scale-95 group-active:bg-neutral-600">
+        {pulse && <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" />}
+        Live
+        <svg aria-hidden className="max-[359px]:hidden" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m9 5 7 7-7 7" />
+        </svg>
+      </span>
+    </Link>
+  );
+}
+
 export default function NowHeroV2({
   view,
+  idle = false,
   vehicleID,
   chip,
   pillTone,
@@ -74,9 +84,16 @@ export default function NowHeroV2({
   soft = false,
   graph = null,
   parkedRows = null,
+  between = null,
+  destination = null,
+  parkedChange = null,
+  placeRow = false,
+  tempsPending = false,
   holdHeight = null,
   holdPending = false,
 }: {
+  // The truck has not been heard from (the view itself keeps the shape of what it was doing).
+  idle?: boolean;
   view: NowView;
   vehicleID: string;
   chip: string;
@@ -97,10 +114,20 @@ export default function NowHeroV2({
   nowMs?: number;
   // While asleep: the seconds asleep today, shown in the conditions row.
   asleepTodayS?: number | null;
-  // Design "now_charge_graph": the card in two balanced halves from 900 px (ring, range and figures left, the graph right).
+  // The answer-first card: the one figure that matters, the ring beside it, then the graph and the figures (two columns from 900 px).
   soft?: boolean;
   graph?: React.ReactNode;
-  // Design "now_parked_graph" (soft, not charging): the figures as rows under the range from 900 px; the graph sits between the ring and the map on a phone.
+  // Between the answer and the graph: the charger's power, or the drive's way line.
+  between?: React.ReactNode;
+  // Driving: where the truck's navigation is taking it; `known` false says nothing about it either way.
+  destination?: { destination: LiveDestination | null; known: boolean } | null;
+  // Parked: the battery lost since parking (the parked graph's series).
+  parkedChange?: { value: string; since: string } | null;
+  // Parked with the place said as one line: it shares its row with the temperatures.
+  placeRow?: boolean;
+  // An old reading has no cabin line: the two lines the temperature outside and the wind will take are kept while /now is out.
+  tempsPending?: boolean;
+  // Parked: the sleep figures as rows, from 900 px.
   parkedRows?: React.ReactNode;
   // The card's height the last time (this kind of card), kept while a graph's series is on its way (`holdPending`, or the charge graph's own read), so
   // the card does not come up short and grow when the series arrives.
@@ -115,7 +142,7 @@ export default function NowHeroV2({
   const dist = (mi: number) =>
     `${Math.round(distanceUnit === "km" ? mi * 1.609344 : mi)} ${distanceUnit}`;
   const amb = useAmbientTemp();
-  const offline = view.kind === "offline";
+  const offline = idle || view.kind === "offline";
   const charging = view.kind === "charging";
   const cold = useColdRange(
     vehicleID,
@@ -149,28 +176,14 @@ export default function NowHeroV2({
       data-testid="now-pill"
       data-now-chip
       className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm ${
-        pillTone === "live" || charging
+        pillTone === "live" || (charging && !view.stale && !view.starting)
           ? "border-emerald-500/40 text-emerald-300"
           : pillTone === "warn"
             ? "border-amber-500/40 text-amber-300"
             : "border-neutral-700 text-neutral-300"
       }`}
     >
-      <span
-        aria-hidden
-        className={`h-2 w-2 shrink-0 rounded-full ${charging ? "bg-emerald-500" : "bg-neutral-500"}`}
-      />
-      {soft && chip.includes(" · done by ") ? (
-        // Under 431 px the chip drops the finish time (the card says it in its own line), so the Live button keeps the row; the iPhone does the same.
-        // From 431 px it keeps the time whole: with "done by" while the row has the room (24 rem), without those words (still the whole time) below.
-        <>
-          <span className="min-w-0 @[22rem]:truncate min-[431px]:hidden">{chip.slice(0, chip.indexOf(" · done by "))}</span>
-          <span className="min-w-0 @[22rem]:truncate max-[430px]:hidden @[24rem]:hidden">{chip.replace(" · done by ", " · ")}</span>
-          <span className="hidden min-w-0 @[22rem]:truncate @[24rem]:inline max-[430px]:hidden!">{chip}</span>
-        </>
-      ) : (
-        <span className={soft ? "min-w-0 @[22rem]:truncate" : "min-w-0 truncate"}>{chip}</span>
-      )}
+      <span className="min-w-0">{chip}</span>
     </span>
   );
   const parked = stateSlot != null && parkedSlot;
@@ -185,6 +198,7 @@ export default function NowHeroV2({
       <button
         type="button"
         aria-label="About the outside temperature"
+        data-settle
         aria-expanded={info}
         onClick={() => setInfo((o) => !o)}
         className="pointer-events-auto -my-4 -ml-2 -mr-4 inline-flex p-4 text-neutral-500 hover:text-neutral-300"
@@ -208,38 +222,67 @@ export default function NowHeroV2({
       <CarSketch model={model} charging={charging} className="min-[900px]:mx-auto min-[900px]:max-w-[440px]" />
     );
   if (soft) {
-    // The charging and the driving card share one layout: ring, then the figures under it on the left, the graph on the right.
-    const rail = charging || view.kind === "driving";
-    const condBlock = items.length > 0 && (
-      // Cabin, Outside and Wind: three equal columns under their labels (the sky word wraps inside Outside), so nothing hangs alone on a second row.
-      // The charging card keeps them on one line (each label before its value), to spare the left column its height.
-      <div
-        data-testid="now-temps"
-        className={charging ? "pointer-events-none relative flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm" : `pointer-events-none relative grid gap-x-3 gap-y-2 text-sm ${items.length === 3 ? "grid-cols-3" : "grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]"}`}
-      >
-        {[...items].sort((a, b) => Number(b.k === "Cabin") - Number(a.k === "Cabin")).map((c) =>
-          charging ? (
-            <p key={c.k} data-testid={`now-cond-${c.k.split(" ")[0].toLowerCase()}`} className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1.5">
-              <span className="flex items-center text-neutral-400">
-                {c.k}
-                {infoBtn(c)}
-              </span>
-              <span className="font-semibold tabular-nums text-neutral-100">{c.v}</span>
-              {c.note && <span className="text-xs text-neutral-400">{c.note}</span>}
-            </p>
-          ) : (
-            <div key={c.k} data-testid={`now-cond-${c.k.split(" ")[0].toLowerCase()}`} className="min-w-0">
-              <p className="flex items-center text-neutral-400">
-                {c.k}
-                {infoBtn(c)}
-              </p>
-              <p className="font-semibold tabular-nums text-neutral-100">{c.v}</p>
-              {c.note && <p className="break-words text-xs text-neutral-400">{c.note}</p>}
-            </div>
-          ),
-        )}
+    const driving = view.kind === "driving";
+    const live = !offline && !view.stale;
+    const range = view.rangeMi != null ? dist(view.rangeMi) : null;
+    const dest = destination?.destination;
+    const answer: NowAnswer = charging
+      ? chargeAnswer({ etaHours: view.etaHours, etaSource: view.etaSource, live, offline: offline || view.starting, limitPct: view.limitPct, range, nowMs })
+      : driving
+        ? driveAnswer({
+            destination: live && dest ? { name: dest.name, eta: dest.eta, left: destinationLeft(dest, distanceUnit) } : null,
+            known: live && !!destination?.known,
+            range,
+          })
+        : parkedAnswer({ range, change: parkedChange });
+    const whenDone = charging ? rangeAtLimit(view.soc, view.rangeMi, view.limitPct) : null;
+    const third = charging
+      ? !offline && !view.starting && whenDone != null && `${dist(whenDone)} when done`
+      : !driving && fullCharge != null && (
+          <>
+            Full charge today {fullCharge} {distanceUnit}
+            <span className="sr-only"> (estimate from your own drives)</span>
+          </>
+        );
+    // A range is set as its number with the unit small beside it, as a clock time is with its AM/PM.
+    const [big, unit] = answer.unit == null && answer.big.includes(" ") ? answer.big.split(" ") : [answer.big, answer.unit];
+    const cond = (c: CondItem, cls = "") => (
+      <p key={c.k} data-testid={`now-cond-${c.k.split(" ")[0].toLowerCase()}`} className={`flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1.5 ${cls}`}>
+        <span className="flex items-center text-neutral-400">
+          {c.k}
+          {infoBtn(c)}
+        </span>
+        <span className="font-semibold tabular-nums text-neutral-100">{c.v}</span>
+        {c.note && <span className="text-xs text-neutral-400">{c.note}</span>}
+      </p>
+    );
+    const ordered = [...items].sort((a, b) => Number(b.k === "Cabin") - Number(a.k === "Cabin"));
+    // One line of temperatures (each label before its value).
+    const condBlock = ordered.length > 0 && (
+      <div data-testid="now-temps" className="pointer-events-none relative flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
+        {ordered.map((c) => cond(c))}
       </div>
     );
+    // Parked: where the truck is and the temperature outside share a row; the cabin and the wind go under it.
+    const outside = ordered.find((c) => c.k === "Outside");
+    const placeBlock = (
+      <div data-testid="now-temps" className="relative flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+        <div className="min-w-0 [&>div]:w-auto">{stateSlot}</div>
+        {outside && cond(outside, "pointer-events-none ml-auto")}
+        <span aria-hidden className="h-0 basis-full" />
+        {ordered.filter((c) => c !== outside).map((c) => cond(c, "pointer-events-none"))}
+        {tempsPending && <span aria-hidden className="h-11 basis-full" />}
+      </div>
+    );
+    const infoText = info && (
+      <p className="pointer-events-none relative text-xs text-neutral-400">
+        Outside is an estimate, looked up from Open-Meteo for your truck&apos;s location.
+      </p>
+    );
+    const rule = "border-t border-neutral-800 pt-3";
+    const left = "min-w-0 min-[900px]:col-start-1";
+    // Parked with no graph to draw, the map takes the graph's side on a wide screen, so the card keeps its height.
+    const mapBeside = !graph && !charging && !driving ? "min-[900px]:col-start-2! min-[900px]:row-span-6 min-[900px]:row-start-1 min-[900px]:border-t-0 min-[900px]:pt-0" : "";
     return (
       <div
         data-now-v2="true"
@@ -247,73 +290,73 @@ export default function NowHeroV2({
         data-now-tidy="true"
         data-now-soft="true"
         data-ui-hero="true"
-        data-live={charging ? "charging" : undefined}
-        className={`relative rounded-2xl border bg-neutral-900/60 p-5 ${critical ? "border-rose-500/50" : charging ? "border-emerald-500/30" : "border-neutral-800"}`}
+        data-live={!live || (charging && view.starting) ? undefined : charging ? "charging" : driving ? "driving" : undefined}
+        className={`relative rounded-2xl border bg-neutral-900/60 p-5 ${critical ? "border-rose-500/50" : charging && !view.stale && !view.starting ? "border-emerald-500/30" : "border-neutral-800"}`}
       >
-        <div className="@container pointer-events-none relative z-10 mb-4">
-          <div className="flex flex-wrap @[22rem]:flex-nowrap items-center justify-between gap-3 max-[359px]:gap-2 [&_[data-now-chip]]:min-w-0 max-[359px]:[&_[data-now-chip]]:px-2.5 max-[359px]:[&_[data-now-chip]]:text-xs max-[430px]:[&_[data-now-chip]]:px-2.5 max-[430px]:[&_[data-now-chip]]:text-xs">
+        <div className="pointer-events-none relative z-10 mb-3 flex flex-wrap items-center justify-between gap-3 max-[359px]:gap-2 [&_[data-now-chip]]:min-w-0 max-[430px]:[&_[data-now-chip]]:px-2.5 max-[430px]:[&_[data-now-chip]]:text-xs">
           {chipEl}
           {telemetryLink && (
-            <Link
-              to="/live"
-              data-testid="now-live-link"
-              className="pointer-events-auto inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-neutral-600 bg-neutral-800 px-4 text-sm font-medium pointer-fine:min-h-8 pointer-fine:min-w-8 pointer-fine:gap-1.5 pointer-fine:px-3 pointer-fine:text-xs text-neutral-100 shadow-sm transition-colors hover:border-neutral-400 hover:bg-neutral-700 active:scale-95 active:bg-neutral-600"
-            >
-              {charging && <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" />}
-              Live
-              <svg aria-hidden className="max-[430px]:hidden" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                <path d="m9 5 7 7-7 7" />
-              </svg>
-            </Link>
+            <LiveLink pulse={live && ((charging && !view.starting) || driving)} />
           )}
         </div>
-        </div>
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-y-3 min-[900px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] min-[900px]:gap-x-10">
-          <div className="pointer-events-none relative flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 min-[900px]:col-start-1">
-            <ArcGauge
-              size={charging ? 100 : undefined}
-              value={view.soc}
-              label={view.soc > 0 ? `Battery ${Math.round(view.soc)} percent` : "Battery level unknown"}
-              live={charging}
-              tone={offline ? "idle" : critical ? "critical" : "ok"}
-              limit={view.limitPct}
-            >
-              {(shown) => (
-                <span className={`font-semibold leading-none tabular-nums ${tone}`}>
-                  <span className={charging ? "text-4xl" : "text-5xl"}>{view.soc > 0 ? Math.round(shown) : "—"}</span>
-                  <span className="ml-0.5 text-lg font-normal text-neutral-400">%</span>
-                </span>
-              )}
-            </ArcGauge>
-            <div className="min-w-[min(10rem,100%)] flex-1 space-y-0.5">
-              {view.rangeMi != null && (
-                <p>
-                  <span className="text-2xl font-semibold tabular-nums text-neutral-100 min-[360px]:text-3xl">{dist(view.rangeMi)}</span>{" "}
-                  <span className="text-sm text-neutral-400">range</span>
-                </p>
-              )}
-              {subline && (
-                <p data-testid="now-subline" className="text-sm text-neutral-400 [text-wrap:balance]">
-                  {subline}
-                </p>
-              )}
+        {/* One column on a phone, in this order; from 900 px the graph takes the right side and the last row takes the height left over. */}
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-y-3 min-[900px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] min-[900px]:grid-rows-[repeat(5,auto)_1fr] min-[900px]:gap-x-10">
+          <div data-testid="now-answer" className={`${left} pointer-events-none relative flex items-center gap-3`}>
+            <div className="min-w-0 flex-1">
+              <p className="ui-label">{answer.label}</p>
+              <p data-testid="now-answer-big" className="whitespace-nowrap text-[2.75rem] font-semibold leading-[1.1] tabular-nums text-neutral-100 max-[359px]:text-[2rem]">
+                {big}
+                {unit && <>{" "}<span className="text-lg font-normal text-neutral-400">{unit}</span></>}
+              </p>
+              <p data-testid="now-answer-sub" className={`min-h-5 text-sm [overflow-wrap:anywhere] ${answer.subQuiet ? "text-neutral-400" : "text-neutral-200"}`}>
+                {answer.sub}
+              </p>
+              <p data-testid="now-subline" className="min-h-5 text-sm text-neutral-400">
+                {third}
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-col items-center">
+              <ArcGauge
+                size={112}
+                value={view.soc}
+                label={view.soc > 0 ? `Battery ${Math.round(view.soc)} percent` : "Battery level unknown"}
+                live={charging && live && !view.starting}
+                tone={offline ? "idle" : critical ? "critical" : "ok"}
+                limit={view.limitPct}
+              >
+                {(shown) => (
+                  <span className={`font-semibold leading-none tabular-nums ${tone}`}>
+                    <span className="text-4xl">{view.soc > 0 ? Math.round(shown) : "—"}</span>
+                    <span className="ml-0.5 text-base font-normal text-neutral-400">%</span>
+                  </span>
+                )}
+              </ArcGauge>
+              {/* Under the ring, unless the range is the answer itself; its line is kept either way. */}
+              <p data-testid="now-ring-range" className={`text-sm tabular-nums text-neutral-400 ${answer.rangeUnderRing && range ? "" : "invisible"}`}>
+                {range ?? "—"} range
+              </p>
             </div>
           </div>
-          {!rail && (
-            <div className="pointer-events-none relative min-w-0 border-t border-neutral-800 pt-4 min-[900px]:col-start-2 min-[900px]:row-span-3 min-[900px]:row-start-1 min-[900px]:border-l min-[900px]:border-t-0 min-[900px]:pl-10 min-[900px]:pt-0">{graph}</div>
+          {between && <div className={`${left} pointer-events-none relative`}>{between}</div>}
+          {graph && (
+            <div className={`pointer-events-none relative min-w-0 ${rule} min-[900px]:col-start-2 min-[900px]:row-span-6 min-[900px]:row-start-1 min-[900px]:flex min-[900px]:flex-col min-[900px]:justify-center min-[900px]:border-l min-[900px]:border-t-0 min-[900px]:pl-10 min-[900px]:pt-0`}>{graph}</div>
           )}
-          {!rail && parkedRows && <div className="pointer-events-none relative min-w-0 min-[900px]:col-start-1 min-[900px]:row-start-2">{parkedRows}</div>}
-          <div className={`min-w-0 border-t border-neutral-800 pt-3 empty:hidden ${rail ? "min-[900px]:col-start-1" : "min-[900px]:col-span-2 min-[900px]:row-start-4"} ${charging ? "max-[899px]:order-2" : ""}`}>{stateSlot}</div>
-          {rail && <div className={`${charging ? "max-[899px]:order-1 " : ""}pointer-events-none relative min-w-0 border-t border-neutral-800 pt-4 min-[900px]:col-start-2 min-[900px]:row-span-3 min-[900px]:row-start-1 min-[900px]:flex min-[900px]:flex-col min-[900px]:justify-center min-[900px]:border-l min-[900px]:border-t-0 min-[900px]:pl-10 min-[900px]:pt-0`}>{graph}</div>}
-          {(condBlock || info) && (
-            <div className={`min-w-0 space-y-2 border-t border-neutral-800 pt-3 min-[900px]:col-start-1 ${rail ? "" : "min-[900px]:row-start-3"} ${charging ? "max-[899px]:order-3" : ""}`}>
-              {condBlock}
-              {info && (
-                <p className="pointer-events-none relative text-xs text-neutral-400">
-                  Outside is an estimate, looked up from Open-Meteo for your truck&apos;s location.
-                </p>
-              )}
+          {parkedRows && <div className={`${left} pointer-events-none relative`}>{parkedRows}</div>}
+          {placeRow ? (
+            <div className={`${left} ${rule} space-y-2`}>
+              {placeBlock}
+              {infoText}
             </div>
+          ) : (
+            <>
+              {stateSlot && <div className={`${left} ${rule} empty:hidden ${mapBeside}`}>{stateSlot}</div>}
+              {(condBlock || info) && (
+                <div className={`${left} ${rule} space-y-2`}>
+                  {condBlock}
+                  {infoText}
+                </div>
+              )}
+            </>
           )}
         </div>
         <div className="pointer-events-none relative [&_a]:pointer-events-auto [&_button]:pointer-events-auto">{extra}</div>
@@ -328,23 +371,13 @@ export default function NowHeroV2({
       data-now-tidy="true"
       data-ui-hero="true"
       data-live={charging ? "charging" : view.kind === "driving" ? "driving" : undefined}
-      className={`relative rounded-2xl border bg-neutral-900/60 p-5 ${critical ? "border-rose-500/50" : charging ? "border-emerald-500/30" : "border-neutral-800"}`}
+      className={`relative rounded-2xl border bg-neutral-900/60 p-5 ${critical ? "border-rose-500/50" : charging && !view.stale && !view.starting ? "border-emerald-500/30" : "border-neutral-800"}`}
     >
       {/* The one status line: the state and since when, with the Live button on the same row. */}
-      <div className="pointer-events-none relative z-10 mb-4 flex items-center justify-between gap-3 max-[359px]:gap-2 [&_[data-now-chip]]:min-w-0 max-[359px]:[&_[data-now-chip]]:px-2.5 max-[359px]:[&_[data-now-chip]]:text-xs">
+      <div className="pointer-events-none relative z-10 mb-4 flex flex-wrap items-center justify-between gap-3 max-[359px]:gap-2 [&_[data-now-chip]]:min-w-0 max-[359px]:[&_[data-now-chip]]:px-2.5 max-[359px]:[&_[data-now-chip]]:text-xs">
         {chipEl}
         {telemetryLink && (
-          <Link
-            to="/live"
-            data-testid="now-live-link"
-            className="pointer-events-auto inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-neutral-600 bg-neutral-800 px-4 text-sm font-medium pointer-fine:min-h-8 pointer-fine:min-w-8 pointer-fine:gap-1.5 pointer-fine:px-3 pointer-fine:text-xs text-neutral-100 shadow-sm transition-colors hover:border-neutral-400 hover:bg-neutral-700 active:scale-95 active:bg-neutral-600"
-          >
-            {(charging || view.kind === "driving") && <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" />}
-            Live
-            <svg aria-hidden className="max-[359px]:hidden" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-              <path d="m9 5 7 7-7 7" />
-            </svg>
-          </Link>
+          <LiveLink pulse={charging || view.kind === "driving"} />
         )}
       </div>
       <div className="min-[900px]:grid min-[900px]:grid-cols-[auto_minmax(0,1fr)] min-[900px]:items-center min-[900px]:gap-x-12">

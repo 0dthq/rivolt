@@ -63,9 +63,4 @@ final class ChargeETATests: XCTestCase {
         XCTAssertEqual(NowCard.plainEta(minutes: 45), "45 min")
         XCTAssertEqual(NowCard.eta(minutes: 200), "~3 h 20 m")
     }
-
-    func testTheLiveActivityStateUsesTheSameFigure() {
-        XCTAssertEqual(ChargingActivityMath.state(from: summary(truck: 360, validity: "valid"))?.minutesToTarget, 360)
-        XCTAssertEqual(ChargingActivityMath.state(from: summary(truck: 360, validity: "invalid"))?.minutesToTarget, 338)
-    }
 }

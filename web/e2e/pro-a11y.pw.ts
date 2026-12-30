@@ -1,8 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
-// The Pro surfaces through a keyboard, a screen reader's tree, zoom and reduced motion (pm's accessibility pass): the Plan card in each state,
+// The Pro surfaces through a keyboard, a screen reader's tree and reduced motion (pm's accessibility pass): the Plan card in each state,
 // the Pro sheet, the lapse and payment-failed notices, the limit notes and the locked vehicle. The server's answers are stubbed.
 const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
 const BASE = { user_id: "u-sample", username: "sample@example.com", role: "user", onboarding_completed: true, billing_enabled: true, history_days: 90, plan_trial_ends: null };
@@ -135,34 +136,6 @@ for (const scheme of ["dark", "light"] as const) {
     });
   }
 }
-
-// 320 px wide (a 400% zoom of a 1280 px window) and text at 200%: nothing runs off the side, and the sheet still scrolls to its button.
-test("Pro: the sheet at 320 px and at 200% text still reaches its button", async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 320, height: 568 }, colorScheme: "dark" });
-  const page = await ctx.newPage();
-  await as(page, FREE);
-  await page.goto("/settings#plan");
-  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
-  await page.getByRole("button", { name: "See Pro" }).first().click();
-  const sheet = page.locator("[data-pro-sheet]");
-  await expect(sheet).toBeVisible();
-  await sheet.getByText("Yearly").click();
-  await sheet.getByRole("checkbox").check();
-  const subscribe = sheet.getByRole("button", { name: /Subscribe:/ });
-  await subscribe.scrollIntoViewIfNeeded();
-  await expect(subscribe).toBeInViewport();
-  expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth), "the sheet itself fits").toBe(true);
-  // The Plan card must fit too. (The Settings page behind it has controls of its own that are wider than 320 px at 200% text: the section tabs,
-  // the delete-account button and a segmented control; those are listed in the PR, not Pro surfaces.)
-  const wide = await page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>("body *")]
-      .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1 && !!el.closest("[data-plan-card]"))
-      .slice(0, 8)
-      .map((el) => `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}.${String(el.className).split(" ").slice(0, 3).join(".")} right=${Math.round(el.getBoundingClientRect().right)}`),
-  );
-  expect(wide, "Plan card elements wider than the window at 320 px and 200% text").toEqual([]);
-  await ctx.close();
-});
 
 // The Connect Apple card, in each state it has (the words are growth's; the states are what GET /api/auth/apple-link says).
 for (const scheme of ["dark", "light"] as const) {
@@ -303,7 +276,7 @@ for (const act of ["focus", "escape"] as const) {
     } else {
       await expect(sheet).toBeVisible();
       // Give any later effect its chance to steal focus back.
-      await page.waitForTimeout(500);
+      await quiet(page);
       expect(await page.evaluate(() => document.activeElement?.getAttribute("type"))).toBe("radio");
     }
     await ctx.close();

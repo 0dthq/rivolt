@@ -7,7 +7,7 @@ import { saysNot, type TripCardParts } from "./shareParts";
 import { hmin, type ReceiptLine, type ReceiptModel } from "./tripReceipt";
 import { tripDates, type CostView, type TripCardExtras, type WholeTrip, type WholeTripDay, type WholeTripPlan } from "./wholeTrip";
 
-export const TRIP_CARD_FILE = "rivolt-road-trip.png";
+export const TRIP_CARD_FILE = "rivolt-trip.png";
 
 /** What the image reveals, in plain words, for the parts that are really on it. */
 export function tripCardSays(p: TripCardParts): string {
@@ -66,7 +66,7 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
   const from = places?.start ?? "", to = places?.end ?? "";
   const way = from && to && from !== to ? `${from} to ${to}${places?.back ? " and back" : ""}` : from || to;
   return {
-    head: ["RIVOLT · ROAD TRIP", o.model],
+    head: ["RIVOLT · TRIP", o.model],
     title: name || dates,
     sub: name ? `${dates} · ${kind}` : kind,
     map: o.parts.map && o.extras?.segments.length ? o.extras.segments : null,

@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi, VEHICLE_ID } from "./stub";
+import { quiet } from "./settle";
 
 // Truck tab "Range at different temperatures": the user's own band near a temperature, a chip per temperature (greyed
 // where there is too little history), honest sentences, and nothing on a truck that can't be tracked.
@@ -91,7 +92,7 @@ test("a truck that can't be tracked says so; a server without it shows no card",
   await expect(a.locator("[data-cold-range]").getByRole("button")).toHaveCount(0);
   const b = await ctx.newPage();
   await open(b, () => ({ status: 404, body: { error: "not found" } }));
-  await b.waitForTimeout(800);
+  await quiet(b);
   await expect(b.locator("[data-cold-range]")).toHaveCount(0);
   await ctx.close();
 });

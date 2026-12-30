@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // The "I agree" gate: shown to a signed-in user whose accepted Terms version is not the current one,
 // before the app. Unticked checkbox, Continue disabled until ticked, links open new tabs, sign out
@@ -57,7 +58,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect(gate.getByRole("button", { name: "Sign out" })).toBeVisible();
       // The app behind it is not reachable.
       await expect(page.getByRole("region", { name: "Now" })).toHaveCount(0);
-      await page.waitForTimeout(300);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `terms-gate-${w}-${theme}.png`) });
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
       const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();

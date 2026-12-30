@@ -30,8 +30,8 @@ final class TripReceiptTests: XCTestCase {
     private func said(_ s: String?) -> String? { s?.replacingOccurrences(of: "\u{202F}", with: " ") }
 
     /// The card as it is with the places on, unless a test says which parts it wants.
-    private func model(_ r: TripReceipt, metric: Bool = false, name: String = "", parts: ShareParts = ShareParts(places: true), cost: TripCost? = nil) -> TripReceiptModel {
-        TripReceiptLogic.model(r, name: name, vehicle: "R1T", metric: metric, parts: parts, cost: cost, viewerZone: la, locale: us)
+    private func model(_ r: TripReceipt, metric: Bool = false, name: String = "", parts: ShareParts = ShareParts(places: true), cost: TripCost? = nil, full: Bool? = nil) -> TripReceiptModel {
+        TripReceiptLogic.model(r, name: name, vehicle: "R1T", metric: metric, parts: parts, cost: cost, full: full ?? (parts == .full), viewerZone: la, locale: us)
     }
 
     func testTheCardSaysTheRowsAndTotalsInPlainWords() throws {
@@ -39,7 +39,7 @@ final class TripReceiptTests: XCTestCase {
         XCTAssertEqual(m.head.0, "RIVOLT · TRIP PLAN")
         XCTAssertEqual(m.head.1, "R1T")
         XCTAssertEqual(m.title, "Trinidad area → Walsenburg area")
-        XCTAssertEqual(said(m.sub), "Leave Sat, Nov 21 · 7:00 AM PST · start with 90%")
+        XCTAssertEqual(said(m.sub), "Start with 90%", "when it leaves is in Full details only")
         XCTAssertEqual(m.lines.map(\.title), ["DRIVE · ~20 mi", "Stop · Pueblo area", "CHARGE · 150 kW", "DRIVE · ~30 mi"])
         XCTAssertEqual(m.lines[0].right, "~30 min")
         XCTAssertEqual(m.lines[0].sub, "Trinidad area → Pueblo area")
@@ -47,8 +47,8 @@ final class TripReceiptTests: XCTestCase {
         XCTAssertEqual(m.lines[1].right, "5 min")
         XCTAssertEqual(m.lines[1].subRight, "", "an added stop shows the battery only when it changes")
         XCTAssertEqual(m.lines[2].right, "18 min")
-        XCTAssertEqual(m.totals.map(\.label), ["Driving", "Charging · 1 stop", "Arrive"])
-        XCTAssertEqual(m.totals.map { said($0.value)! }, ["~1 h 15 min", "18 min", "~9:05 AM PST · 32%"])
+        XCTAssertEqual(m.totals.map(\.label), ["Driving", "Charging · 1 stop"], "when it arrives is in Full details only")
+        XCTAssertEqual(m.totals.map { said($0.value)! }, ["~1 h 15 min", "18 min"])
         XCTAssertEqual(m.big.0, "~50 mi", "the total is the sum of the rows as shown")
         XCTAssertEqual(m.big.1, "~2 h 03 min")
         XCTAssertEqual(m.footer, TripReceiptLogic.footer)
@@ -61,11 +61,51 @@ final class TripReceiptTests: XCTestCase {
         XCTAssertEqual(m.big.1, "~2 h 05 min")
     }
 
-    func testTheArrivalClockIsInTheDestinationsZone() throws {
-        let ny = TripReceiptLogic.model(try receipt(), name: "", vehicle: "R1T", metric: false, parts: .priv, cost: nil,
+    func testTheClocksAreTheStartsAndTheDestinations() throws {
+        let start = TripReceiptLogic.model(try receipt(#","depart_tz":"America/Denver""#), name: "", vehicle: "R1T", metric: false, parts: .full, cost: nil, full: true,
+                                           viewerZone: TimeZone(identifier: "America/New_York")!, locale: us)
+        XCTAssertEqual(said(start.sub), "Leave Sat, Nov 21 · 8:00 AM MST · start with 90%", "the start's clock, whoever looks")
+        let ny = TripReceiptLogic.model(try receipt(), name: "", vehicle: "R1T", metric: false, parts: .full, cost: nil, full: true,
                                         viewerZone: TimeZone(identifier: "America/New_York")!, locale: us)
-        XCTAssertTrue(said(ny.sub)!.contains("10:00 AM EST"), "the leave time is the viewer's: \(ny.sub)")
-        XCTAssertEqual(said(ny.totals.last?.value), "~9:05 AM PST · 32%", "the arrival is the destination's")
+        XCTAssertTrue(said(ny.sub)!.contains("10:00 AM EST"), "the start's zone is not known, so the viewer's: \(ny.sub)")
+        XCTAssertEqual(said(ny.totals.last?.value), "9:05 AM PST · 32%", "the arrival is the destination's")
+    }
+
+    func testALongerChargeMakesTheTimesAndTheCostTheLeastTheyCouldBe() throws {
+        var r = try receipt()
+        let plain = model(r, parts: .full, cost: try cost(10, 14))
+        XCTAssertFalse((plain.totals.map(\.value) + [plain.text]).contains { $0.contains("or ") || $0.contains("+") })
+        r.totals.longer = true
+        let m = model(r, parts: .full, cost: try cost(10, 14))
+        XCTAssertEqual(m.totals[1].value, "18 min or more")
+        XCTAssertEqual(said(m.totals[2].value), "9:05 AM PST or later · 32%")
+        XCTAssertEqual(m.big.1, "2 h 05 min")
+        XCTAssertEqual(m.bigNote, "or more")
+        XCTAssertFalse(m.text.contains("+"))
+        XCTAssertEqual(m.cost?.value, "$10–$14")
+        XCTAssertEqual(m.cost?.note, "or more")
+        XCTAssertTrue(m.text.contains("$10–$14 or more"))
+    }
+
+    func testAStopWithNoPriceMakesTheCostTheLeastItCouldBeSaidOnce() throws {
+        func priced(_ json: String) throws -> TripCost { try JSON.decoder().decode(TripCost.self, from: Data(json.utf8)) }
+        let some = try priced(#"{"currency":"USD","dcfc_spend_low":10,"dcfc_spend_high":14,"estimate_basis":"observed","priced_stops":1,"unpriced_stops":1}"#)
+        let all = try priced(#"{"currency":"USD","dcfc_spend_low":10,"dcfc_spend_high":14,"estimate_basis":"observed","priced_stops":2,"unpriced_stops":0}"#)
+        let none = try priced(#"{"currency":"USD","estimate_basis":"observed","priced_stops":0,"unpriced_stops":2}"#)
+        let old = try priced(#"{"currency":"USD","dcfc_spend_low":12,"dcfc_spend_high":12,"unpriced_stops":1}"#)
+        var r = try receipt()
+        let m = model(r, parts: .full, cost: some)
+        XCTAssertEqual(m.cost?.value, "$10–$14")
+        XCTAssertEqual(m.cost?.note, "or more")
+        XCTAssertEqual(m.text.components(separatedBy: "or more").count, 2, "only under the cost")
+        XCTAssertNil(m.bigNote)
+        XCTAssertNil(model(r, parts: .full, cost: all).cost?.note)
+        XCTAssertNil(model(r, parts: .full, cost: none).cost)
+        XCTAssertEqual(model(r, parts: .full, cost: old).cost?.value, "$12")
+        XCTAssertNil(model(r, parts: .full, cost: old).cost?.note)
+        XCTAssertNil(model(r, parts: .priv, cost: some).cost)
+        r.totals.longer = true
+        XCTAssertEqual(model(r, parts: .full, cost: some).cost?.note, "or more", "a longer charge as well: still said once")
     }
 
     func testMetricAndTheUnderOneStepLeg() throws {
@@ -103,8 +143,8 @@ final class TripReceiptTests: XCTestCase {
         let m = try card(.priv)
         for word in places + [tripName, "$", "Route map"] { XCTAssertFalse(m.text.contains(word), "Private says \(word): \(m.text)") }
         XCTAssertNil(m.map)
-        XCTAssertEqual(m.title, "Sat, Nov 21")
-        XCTAssertEqual(said(m.sub), "Leave 7:00 AM PST · start with 90%", "the day is the title and isn't said twice")
+        XCTAssertEqual(m.title, "Trip plan")
+        XCTAssertEqual(m.sub, "Start with 90%", "never when it leaves, even with the time at hand")
         XCTAssertEqual(m.lines.map(\.title), ["DRIVE · ~20 mi", "Stop", "CHARGE · 150 kW", "DRIVE · ~30 mi"])
         XCTAssertEqual(m.lines.map(\.sub), ["", "", "", ""])
     }
@@ -113,7 +153,12 @@ final class TripReceiptTests: XCTestCase {
     func testEveryMixHoldsExactlyWhatWasChosen() throws {
         for bits in 0..<32 {
             let p = ShareParts(name: bits & 1 > 0, places: bits & 2 > 0, map: bits & 4 > 0, exact: bits & 8 > 0, cost: bits & 16 > 0)
-            let m = try card(p), says = TripReceiptLogic.says(p, try receipt())
+            let m = try card(p), says = TripReceiptLogic.says(p, try receipt(), full: p == .full)
+            XCTAssertEqual(m.text.contains("Leave"), p == .full, "the departure, \(p)")
+            XCTAssertFalse(p != .full && m.text.contains("Nov"), "the day, \(p)")
+            XCTAssertEqual(m.text.contains("Arrive"), p == .full, "the arrival, \(p)")
+            XCTAssertEqual(says.contains("arrival time"), p == .full, "the arrival, \(p)")
+            XCTAssertEqual(says.hasPrefix("Shows your departure day and time, "), p == .full, "named first, and only then: \(p)")
             XCTAssertEqual(m.text.contains(tripName), p.name, "name, \(p)")
             for word in places { XCTAssertEqual(m.text.contains(word), p.places, "\(word), \(p)") }
             XCTAssertEqual(m.map, p.map ? [line] : nil, "map, \(p)")
@@ -150,11 +195,11 @@ final class TripReceiptTests: XCTestCase {
     }
 
     func testTheSentenceUnderTheChoices() throws {
-        XCTAssertEqual(TripReceiptLogic.says(.priv, try receipt()),
-                       "Shows your departure day and time, arrival time, distances and times, charge levels and charging stops. Distances and times near the start, the destination and your stops are rounded. No places and no map.")
-        XCTAssertTrue(TripReceiptLogic.says(.priv, nil).hasPrefix("Shows distances and times,"), "no times of day before the receipt says so")
-        XCTAssertTrue(TripReceiptLogic.says(ShareParts(name: true), try receipt()).hasSuffix(" No map."))
-        XCTAssertTrue(TripReceiptLogic.says(ShareParts(map: true), try receipt()).hasSuffix(" No places are named."))
+        XCTAssertEqual(TripReceiptLogic.says(.priv, try receipt(), full: false),
+                       "Shows distances and times, charge levels and charging stops. Distances and times near the start, the destination and your stops are rounded. No places and no map.")
+        XCTAssertTrue(TripReceiptLogic.says(.priv, nil, full: false).hasPrefix("Shows distances and times,"), "no times of day before the receipt says so")
+        XCTAssertTrue(TripReceiptLogic.says(ShareParts(name: true), try receipt(), full: false).hasSuffix(" No map."))
+        XCTAssertTrue(TripReceiptLogic.says(ShareParts(map: true), try receipt(), full: false).hasSuffix(" No places are named."))
     }
 
     // MARK: The choices
@@ -221,7 +266,7 @@ final class TripReceiptTests: XCTestCase {
     func testNoDepartureTimeStartsTheLineWithTheCharge() throws {
         var r = try receipt()
         r.departAt = nil
-        XCTAssertEqual(model(r).sub, "Start with 90%")
+        XCTAssertEqual(model(r, parts: .full).sub, "Start with 90%")
     }
 
     func testTheFileNameSaysNoPlaceDateOrName() {

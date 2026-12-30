@@ -22,7 +22,8 @@ export function powerMax(peak: number): number {
 }
 
 // The open charge and its smoothed series, shared by the Live page's graph and the Now card's.
-export function useOpenChargeSeries(vehicleId: string, enabled = true) {
+// `asOfMs` is the time of an old reading: a truck gone quiet mid-charge keeps its graph, judged open as of then and not as of now.
+export function useOpenChargeSeries(vehicleId: string, enabled = true, asOfMs?: number) {
   const charges = useQuery<Charge[]>({
     queryKey: ["charges", "open", vehicleId],
     queryFn: () => backend.charges(5),
@@ -30,7 +31,7 @@ export function useOpenChargeSeries(vehicleId: string, enabled = true) {
     staleTime: 30_000,
     enabled,
   });
-  const open = charges.data?.find((c) => c.VehicleID === vehicleId && isActiveCharge(c));
+  const open = charges.data?.find((c) => c.VehicleID === vehicleId && isActiveCharge(c, asOfMs));
   const startedMs = open ? new Date(open.StartedAt).getTime() : NaN;
 
   const samples = useQuery<Sample[]>({
@@ -56,8 +57,9 @@ export function useOpenChargeSeries(vehicleId: string, enabled = true) {
     return { soc, power, startPct, packLine, pack: last ? { avg: last.pack_temp_avg_c as number, min: last.pack_temp_min_c, max: last.pack_temp_max_c, at: new Date(last.At).getTime() } : null };
   }, [samples.data, startedMs]);
 
-  // Still on its way: the open charge, or its samples, not answered yet.
-  const pending = enabled && (charges.isPending || (!!open && samples.isPending));
+  // Still on its way: the open charge, or its samples, not answered yet. A read that has failed once is not waited for.
+  const waiting = (q: { isPending: boolean; failureCount: number }) => q.isPending && q.failureCount === 0;
+  const pending = enabled && (waiting(charges) || (!!open && waiting(samples)));
   return { open, startedMs, pending, ...data };
 }
 

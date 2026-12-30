@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi, VEHICLE_ID } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // A drive with no second-by-second samples (a gap or an import) still has its stored route: the map is drawn from it, and
 // the empty states say what is missing and what is there, with no claim about age.
@@ -70,7 +71,7 @@ for (const v of [
     await expect(page.locator(".maplibregl-map").first()).toBeVisible();
     await expect(page.getByText(/No telemetry was recorded/)).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.waitForTimeout(1500);
+    await quiet(page);
     const shots = path.join(process.cwd(), "e2e", "__screenshots__");
     fs.mkdirSync(shots, { recursive: true });
     await page.screenshot({ path: path.join(shots, `old-drive-map-${v.n}-dark.png`), fullPage: true });

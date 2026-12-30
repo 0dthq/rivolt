@@ -21,7 +21,7 @@ affiliated with, endorsed by or sponsored by Rivian.
   number shown (billed, home rate, network estimate, or entered by you).
 - **Trip planner** that estimates what a road trip will cost, with weather
   and efficiency analysis, and live weather radar on the map.
-- **Road trips on one page:** the whole trip there and back, with what it
+- **Trips on one page:** the whole trip there and back, with what it
   cost, each day, and how it went against the plan you saved.
 - **Lease miles:** enter your allowance and term and see projected miles
   at lease return and the overage cost.
@@ -190,11 +190,12 @@ others against the cost Rivian reports.
 
 ![Activity](docs/screenshots/activity.png)
 
-#### Road trips — the whole trip on one page
+#### Trips — the whole trip on one page
 
-After a longer trip away from home with a fast charge on the way, a
-**Road trips** list appears by itself at the top of Activity on the
-website. It follows the period you pick. Open a trip to see:
+After a longer trip away from home with a fast charge on the way, the
+trip appears by itself in Activity, on the day it ended. **Trips**, beside
+All, Drives and Charges, lists every trip of the period you pick. Open a
+trip to see:
 
 - the map there and back, with the charging stops;
 - the totals: distance, energy, efficiency, charging time and cost, and
@@ -246,7 +247,7 @@ your own data, downloaded straight from your Rivolt; nothing is sent anywhere.
 Any month, drive or milestone can become a square image you share from
 your phone or save. It is made on your device and shows figures only:
 no places and no VIN, and no map or dollars unless you switch them on for
-that card. A road trip's picture has its own choices, described under
+that card. A whole trip's picture has its own choices, described under
 Activity. Rivolt never uploads or posts the image.
 
 <img src="docs/screenshots/share-sheet.png" width="390" alt="The share sheet on the demo: a month card for the sample truck with distance, energy and efficiency, and Include cost switched off">
@@ -628,7 +629,7 @@ Start with [`CONTRIBUTING.md`](CONTRIBUTING.md): open an issue first for anythin
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the load-bearing design decisions.
 - [`docs/REPLAY_HARNESS.md`](docs/REPLAY_HARNESS.md): replaying recorded frames offline. `go run ./cmd/sampletruck` writes the generated sample truck, and `RIVIAN_CLIENT=replay RIVOLT_REPLAY_SOURCE=sample` serves it, so you never need a real Rivian account.
-- `make precheck` (fast pre-push checks; it also creates the placeholder web bundle a fresh clone needs to build), `go run ./cmd/rivolt --help` (the main environment variables), `cd web && npm ci && npm run dev` (web dev server), [`ios/README.md`](ios/README.md) (iPhone app).
+- `make precheck` (quick check before a push of what you changed; it also creates the placeholder web bundle a fresh clone needs to build), `go run ./cmd/rivolt --help` (the main environment variables), `cd web && npm ci && npm run dev` (web dev server), [`ios/README.md`](ios/README.md) (iPhone app).
 
 Never connect a real Rivian account to a local or test server. Developer onboarding for the maintainers' organization, deployment and operations documents are internal and live in a private repository, not here.
 

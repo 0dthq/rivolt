@@ -148,9 +148,10 @@ func TestChargerChoices(t *testing.T) {
 		{POI: chargers.POI{Name: "springfield motors"}},
 		{POI: chargers.POI{Name: "Mall lot\u202e", EVNetwork: "RIVIAN_ADVENTURE", MaxPowerKW: 200}},
 		{POI: chargers.POI{Name: ""}},
+		{POI: chargers.POI{Name: "Outlet Row", EVNetwork: "FORD_CHARGE"}},
 	}
 	got := chargerChoices(olat, olon, own, listed)
-	if len(got) != 2 || got[0].OwnID != "o1" || got[1].Name != "Mall lot" || got[1].Network != "Rivian Adventure Network" {
+	if len(got) != 3 || got[0].OwnID != "o1" || got[1].Name != "Mall lot" || got[1].Network != "Rivian Adventure Network" || got[2].Network != "Ford Charge" {
 		t.Errorf("choices = %+v", got)
 	}
 }

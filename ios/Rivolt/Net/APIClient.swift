@@ -261,32 +261,6 @@ actor APIClient {
         return r.sent
     }
 
-    private struct ActivityRegisterBody: Encodable {
-        let token: String
-        let activityToken: String
-        let vehicleId: String
-    }
-
-    private struct ActivityEndBody: Encodable {
-        let activityToken: String
-    }
-
-    /// Tells the server this charging Live Activity's push token (the app started it; v1 has no push-to-start).
-    /// `deviceToken` is this iPhone's APNs token, `activityToken` ActivityKit's per-activity token (hex).
-    func registerActivity(deviceToken: String, activityToken: String, vehicleID: String) async throws {
-        let _: Empty = try await request("POST", "/api/push/apns/activity", body: ActivityRegisterBody(token: deviceToken, activityToken: activityToken, vehicleId: vehicleID))
-    }
-
-    /// Asks the server to send fixed test figures (50%, 7.2 kW, 60 min), then an end, to this person's running
-    /// Live Activities. 404: Live Activities are off on the server or nothing is registered; 409/429 as usual.
-    func testLiveActivity() async throws {
-        let _: Empty = try await request("POST", "/api/push/apns/activity/test")
-    }
-
-    func endActivity(activityToken: String) async throws {
-        let _: Empty = try await request("POST", "/api/push/apns/activity/end", body: ActivityEndBody(activityToken: activityToken))
-    }
-
     func unregisterApns(token: String) async throws {
         let _: Empty = try await request("POST", "/api/push/apns/unregister", body: ApnsTokenBody(token: token))
     }
@@ -938,8 +912,9 @@ actor APIClient {
     }
 
     /// The data for the receipt image of a saved trip (409 when it has no receipt yet, 422 when it is too short, 404 when the preview key is off).
-    func tripReceipt(savedID: String, sketch: Bool, metric: Bool, exact: Bool) async throws -> TripReceipt {
-        try await request("POST", "/api/trips/saved/\(pathID(savedID))/receipt", body: TripReceiptRequest(sketch: sketch, metric: metric, exact: exact))
+    func tripReceipt(savedID: String, sketch: Bool, metric: Bool, exact: Bool, departure: Bool) async throws -> TripReceipt {
+        try await request("POST", "/api/trips/saved/\(pathID(savedID))/receipt",
+                          body: TripReceiptRequest(sketch: sketch, metric: metric, exact: exact, departure: departure, viewerTz: TimeZone.current.identifier))
     }
 
     /// A saved trip against the outing that was driven (one comparison, or one per day).

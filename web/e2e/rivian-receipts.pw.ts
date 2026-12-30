@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
 
 // Settings: the Rivian charging receipts switch, both ways. Turning it off deletes the stored receipts, so it asks first.
@@ -68,6 +68,6 @@ test("Settings: an opted-in account can turn receipts off where they are not ava
   await card.getByRole("switch").click();
   await card.getByRole("button", { name: "Turn off and delete" }).click();
   await expect(card.getByRole("switch")).toBeDisabled();
-  expect(puts).toEqual([false]);
+  await expect.poll(() => puts).toEqual([false]); // the switch goes off at the press; the request follows
   await ctx.close();
 });
