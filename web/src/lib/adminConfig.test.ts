@@ -25,12 +25,12 @@ group("admin settings rules", () => {
   });
 
   it("labels each shape", () => {
-    expect(stateLabel(item({ shape: "vehicle_set", effective: { all: true, except: ["01-1"] } }))).toBe("Every vehicle, except 1 vehicle");
+    expect(stateLabel(item({ shape: "vehicle_set", effective: { all: true, except: ["01-1"] } }))).toBe("Every truck, except 1 truck");
     expect(stateLabel(item({ shape: "inactive_purge", effective: { all: true, dry_run: true } }))).toBe("Dry run (counts only)");
     expect(stateLabel(item({ shape: "inactive_purge", effective: { all: true } }))).toBe("On for every eligible account");
     expect(stateLabel(item({ shape: "inactive_purge", effective: {} }))).toBe("Off");
     expect(stateLabel(item({ shape: "wake_safety", effective: { hold_asleep: { vehicles: ["01-1"] }, hold_max: "2h0m0s" } }))).toBe(
-      "Hold the subscription while asleep: 1 vehicle",
+      "Hold the subscription while asleep: 1 truck",
     );
     expect(stateLabel(item({ shape: "wake_safety", effective: { hold_max: "2h0m0s" } }))).toBe("Off");
   });
@@ -62,8 +62,8 @@ group("admin settings rules", () => {
       { before: "", after: "Users added: Bob", changed: true },
     ]);
     expect(reviewLines("vehicle_set", { vehicles: ["01-1"] }, { vehicles: ["01-2"] }).filter((r) => r.changed)).toEqual([
-      { before: "Vehicles removed: 01-1", after: "", changed: true },
-      { before: "", after: "Vehicles added: 01-2", changed: true },
+      { before: "Trucks removed: 01-1", after: "", changed: true },
+      { before: "", after: "Trucks added: 01-2", changed: true },
     ]);
     expect(reviewLines("wake_safety", { hold_asleep: { vehicles: ["01-1"] } }, { hold_asleep: { vehicles: ["01-2"] } }).filter((r) => r.changed).map((r) => r.before + r.after)).toEqual([
       "Hold the subscription while asleep, vehicles removed: 01-1",

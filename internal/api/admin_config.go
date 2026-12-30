@@ -83,7 +83,11 @@ func handleAdminConfigGet(store configFlagStore) http.HandlerFunc {
 		}
 		items := make([]configItem, 0, len(adminconfig.Entries))
 		for _, e := range adminconfig.Entries {
-			items = append(items, newConfigItem(e, rows[e.Name]))
+			it := newConfigItem(e, rows[e.Name])
+			if e.Hidden && !it.Malformed {
+				continue
+			}
+			items = append(items, it)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"items": items, "refresh_seconds": int(flags.DefaultPollInterval / time.Second)})
 	}

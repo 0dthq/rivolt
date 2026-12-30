@@ -70,6 +70,9 @@ type Entry struct {
 	// differs from Name. Settings that had their own page keep the name that page audited under, so the audit
 	// filters and "Changed by" find every change, old and new.
 	AuditAs string `json:"-"`
+	// Hidden: left off the settings page unless its stored value can't be read. The code still reads it and the route still
+	// changes it.
+	Hidden bool `json:"-"`
 
 	validate func(raw json.RawMessage) (any, error)
 	summary  func(v any) map[string]any
@@ -121,10 +124,10 @@ var Entries = []Entry{
 	{Name: flags.RivianReceiptsName, Label: "Rivian charging receipts", Group: "Features", Affects: "users", Risk: RiskNormal, Shape: ShapeAudience, Editable: true,
 		Description: "Syncs what Rivian billed per charge. Adds upstream calls for each user it covers.",
 		validate:    audience, summary: audienceSummary},
-	{Name: flags.SleepSafeName, Label: "Sleep-safe vehicles", Group: "Vehicles", Affects: "vehicles", Risk: RiskNormal, Shape: ShapeVehicleSet, Editable: true,
-		Description: "Parks non-essential Rivian subscriptions while the car reports it is asleep.",
+	{Name: flags.SleepSafeName, Label: "Let parked trucks sleep", Group: "Vehicles", Affects: "vehicles", Risk: RiskNormal, Shape: ShapeVehicleSet, Editable: true,
+		Description: "While a parked truck reports sleep, Rivolt listens only for it to wake. Charging and driving record as usual.",
 		validate:    vehicleSet, summary: vehicleSetSummary("")},
-	{Name: flags.WakeSafetyName, Label: "Wake safety (battery drain experiment)", Group: "Vehicles", Affects: "vehicles", Risk: RiskNormal, Shape: ShapeWakeSafety, Editable: true,
+	{Name: flags.WakeSafetyName, Label: "Wake safety (battery drain experiment)", Group: "Vehicles", Affects: "vehicles", Risk: RiskNormal, Shape: ShapeWakeSafety, Editable: true, Hidden: true,
 		Description: "Experiment switches: drop capture topics, skip REST polls while asleep, hold the subscription while asleep.",
 		validate:    wakeSafety, summary: wakeSafetySummary},
 	{Name: flags.InactiveAccountPurgeName, Label: "Inactive account purge", Group: "Accounts", Affects: "users", Risk: RiskHigh, Shape: ShapeInactivePurge, Editable: true,

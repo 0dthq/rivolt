@@ -236,6 +236,17 @@ func TestAdminConfigGet_ListsRegistryWithVersionsAndMalformed(t *testing.T) {
 	}
 }
 
+// A hidden setting that reads fine is not listed; an unreadable one still is (above), so it can't sit there unnoticed.
+func TestAdminConfigGet_LeavesHiddenSettingsOff(t *testing.T) {
+	st := newFakeConfigStore()
+	st.rows[flags.WakeSafetyName] = flags.Row{Name: flags.WakeSafetyName, Value: json.RawMessage(`{"rest_quiet":{"vehicles":["01-1"]}}`), UpdatedAt: time.Now()}
+	w := httptest.NewRecorder()
+	handleAdminConfigGet(st)(w, httptest.NewRequest(http.MethodGet, "/api/admin/config", nil))
+	if body := w.Body.String(); w.Code != http.StatusOK || strings.Contains(body, flags.WakeSafetyName) || !strings.Contains(body, flags.SleepSafeName) {
+		t.Fatalf("%d %s", w.Code, body)
+	}
+}
+
 func TestConfigAuditSpec_BeforeAndAfterAreCounts(t *testing.T) {
 	st := newFakeConfigStore()
 	st.rows[flags.RivianReceiptsName] = flags.Row{Name: flags.RivianReceiptsName, Value: json.RawMessage(`{"users":["` + cfgUser + `"]}`), UpdatedAt: time.Now()}

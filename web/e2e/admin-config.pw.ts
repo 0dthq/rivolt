@@ -14,6 +14,8 @@ const ago = (ms: number) => new Date(e2eNow() - ms).toISOString();
 const mk = (id: string, name: string, role = "user") => ({ id, username: `${name.toLowerCase()}@example.com`, email: `${name.toLowerCase()}@example.com`, display_name: name, role, disabled: false, created_at: ago(900 * H), vehicle_count: 1, drive_count: 1, import_count: 0, rivian_connected: true, needs_reauth: false });
 const U1 = "11111111-1111-1111-1111-111111111111", U2 = "22222222-2222-2222-2222-222222222222";
 const USERS = [mk(U1, "Owner", "admin"), mk(U2, "Ann")];
+const truck = (rivian_id: string, user_id: string, model: string, model_year: number) => ({ id: `v-${rivian_id}`, rivian_id, user_id, model, model_year, created_at: ago(900 * H), streaming: true, open_charge: false, driving: false, sleep_safe: false, quiet: false });
+const TRUCKS = [truck("01-000000001", U1, "R1S", 2023), truck("01-000000002", U2, "R1T", 2022)];
 // A version with microseconds, as Postgres keeps it: a JS Date would drop the last three digits.
 const V = "2026-12-01T10:00:00.123456Z";
 
@@ -24,7 +26,7 @@ const ITEMS = () => [
   { ...base, name: "rivian_receipts", label: "Rivian charging receipts", group: "Features", description: "Syncs what Rivian billed.", shape: "audience", value: { all: true, note: "x" }, effective: { all: true }, warnings: ['json: unknown field "note"'] },
   { ...base, name: "dcfc_auto_network", label: "DC fast charge network detection", group: "Features", description: "Detects the network.", shape: "audience", value: { users: [U2] }, effective: { users: [U2] } },
   // Doesn't decode: the code reads it as off.
-  { ...base, name: "sleep_safe_vehicles", label: "Sleep-safe vehicles", group: "Vehicles", description: "Parks subscriptions.", affects: "vehicles", shape: "vehicle_set", value: { all: "yes" }, effective: {}, malformed: true, updated_by: "psql" },
+  { ...base, name: "sleep_safe_vehicles", label: "Let parked trucks sleep", group: "Vehicles", description: "Parks subscriptions.", affects: "vehicles", shape: "vehicle_set", value: { all: "yes" }, effective: {}, malformed: true, updated_by: "psql" },
   { ...base, name: "wake_safety", label: "Wake safety (battery drain experiment)", group: "Vehicles", description: "Experiment switches.", affects: "vehicles", shape: "wake_safety", value: { hold_max: "3h" }, effective: { capture_off: {}, rest_quiet: {}, hold_asleep: {}, hold_check_every: "5m0s", hold_max: "2h0m0s" }, warnings: ["hold_max: must be between 5m0s and 2h0m0s"] },
   { ...base, name: "inactive_account_purge", label: "Inactive account purge", group: "Accounts", description: "Deletes accounts.", risk: "high", shape: "inactive_purge", value: { dry_run: true, all: true }, effective: { dry_run: true, all: true } },
 ];
@@ -51,6 +53,11 @@ async function open(page: Page, opts: Opts = {}) {
   if (opts.purgeOff) Object.assign(items.find((x) => x.name === "inactive_account_purge")!, { value: {}, effective: {} });
   await stubApi(page);
   await stubAdminUsers(page, USERS);
+  // Two pages, so the picker is shown to follow the cursor.
+  await page.route("**/api/admin/vehicles?*", (r) => {
+    const after = new URL(r.request().url()).searchParams.get("after");
+    return r.fulfill({ json: after ? { vehicles: TRUCKS.slice(1) } : { vehicles: TRUCKS.slice(0, 1), next: "p2" } });
+  });
   await page.route("**/api/admin/audit**", (r) => r.fulfill({ json: { items: opts.audit ?? [], next_before: null } }));
   await page.route("**/api/admin/config/history/*", (r) => {
     const h = opts.history?.[new URL(r.request().url()).pathname.split("/").pop()!];
@@ -149,16 +156,37 @@ test("a high-risk setting needs its name typed", async ({ page }) => {
   expect(puts).toEqual([{ name: "inactive_account_purge", body: { value: { all: true }, if_updated_at: V, confirm: "inactive_account_purge" } }]);
 });
 
-test("an unreadable value can be replaced; vehicle ids are typed one per line", async ({ page }) => {
+test("an unreadable value can be replaced; trucks are picked by owner and model", async ({ page }) => {
   const puts = await open(page);
   const r = row(page, "sleep_safe_vehicles");
-  await r.getByRole("button", { name: "Change Sleep-safe vehicles" }).click();
-  await r.getByRole("textbox", { name: "Vehicles: vehicle ids" }).fill("01-000000002\n01-000000001\n01-000000002");
+  await r.getByRole("button", { name: "Change Let parked trucks sleep" }).click();
+  await expect(r.getByRole("radio", { name: "Only the trucks I pick" })).toBeChecked();
+  await r.getByRole("searchbox", { name: "Search trucks for Let parked trucks sleep" }).fill("r1t");
+  await expect(r.getByRole("checkbox")).toHaveCount(1);
+  await r.getByRole("checkbox", { name: "Ann · R1T 2022" }).check();
   await r.getByRole("button", { name: "Review change…" }).click();
-  await expect(r.locator("tr[data-changed]")).toHaveText(["Vehicles: No vehiclesVehicles: 2 vehicleschanges", "Vehicles added: 01-000000001, 01-000000002changes"]);
+  await expect(r.locator("tr[data-changed]")).toHaveText(["Trucks: No trucksTrucks: 1 truckchanges", "Trucks added: Ann · R1T 2022changes"]);
   await r.getByRole("button", { name: "Save change" }).click();
-  await expect(r.locator("[data-setting-state]")).toHaveText("2 vehicles");
-  expect(puts[0].body.value).toEqual({ vehicles: ["01-000000001", "01-000000002"] });
+  await expect(r.locator("[data-setting-state]")).toHaveText("1 truck");
+  expect(puts[0].body.value).toEqual({ vehicles: ["01-000000002"] });
+});
+
+test("every truck, except the ones picked: new trucks are covered, and a truck that is gone can be taken out", async ({ page }) => {
+  const puts = await open(page, { extra: [{ name: "sleep_safe_vehicles", label: "Let parked trucks sleep", group: "Vehicles", description: "Parks subscriptions.", affects: "vehicles", risk: "normal", editable: true, shape: "vehicle_set", value: { all: true, except: ["01-000000404"] }, effective: { all: true, except: ["01-000000404"] }, updated_at: V }] });
+  const r = row(page, "sleep_safe_vehicles");
+  await r.getByRole("button", { name: "Change Let parked trucks sleep" }).click();
+  await expect(r.getByRole("radio", { name: "Every truck, except…" })).toBeChecked();
+  // Its row is there only while it is picked: unticking takes it off the list.
+  await r.getByRole("checkbox", { name: "A truck no longer here (01-000000404)" }).click();
+  await expect(r.getByRole("checkbox", { name: /A truck no longer here/ })).toHaveCount(0);
+  await r.getByRole("checkbox", { name: "Owner · R1S 2023" }).check();
+  await r.getByRole("button", { name: "Review change…" }).click();
+  await expect(r.locator("tr[data-changed]")).toHaveText([/Except removed: 01-000000404/, "Except added: Owner · R1S 2023changes"]);
+  const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(res.violations.map((v) => v.id)).toEqual([]);
+  await r.getByRole("button", { name: "Save change" }).click();
+  await expect(r.locator("[data-setting-state]")).toHaveText("Every truck, except 1 truck");
+  expect(puts[0].body.value).toEqual({ all: true, except: ["01-000000001"] });
 });
 
 test("a change made meanwhile is refused and shown, never overwritten", async ({ page }) => {
@@ -186,7 +214,7 @@ test("wake safety shows the clamped hold and the server's refusal of an out-of-r
   await r.getByRole("textbox", { name: /Longest hold/ }).fill("3h");
   await r.getByRole("button", { name: "Review change…" }).click();
   await expect(r.locator("tr[data-changed]")).toHaveText([
-    "Hold the subscription while asleep: No vehiclesHold the subscription while asleep: Every vehiclechanges",
+    "Hold the subscription while asleep: No trucksHold the subscription while asleep: Every truckchanges",
     "Longest hold: 2h0m0sLongest hold: 3hchanges",
   ]);
   await r.getByRole("button", { name: "Save change" }).click();
@@ -194,7 +222,7 @@ test("wake safety shows the clamped hold and the server's refusal of an out-of-r
   await r.getByRole("textbox", { name: /Longest hold/ }).fill("1h");
   await r.getByRole("button", { name: "Review change…" }).click();
   await r.getByRole("button", { name: "Save change" }).click();
-  await expect(r.locator("[data-setting-state]")).toHaveText("Hold the subscription while asleep: Every vehicle");
+  await expect(r.locator("[data-setting-state]")).toHaveText("Hold the subscription while asleep: Every truck");
   // The check interval was never set: it stays the default, not written into the stored value.
   expect(puts.map((p) => p.body.value)).toEqual([
     { hold_asleep: { all: true }, hold_max: "3h" },
@@ -439,11 +467,11 @@ test("the status line names an unreadable setting first and its button opens tha
   const line = page.locator("[data-admin-settings] [data-status-line]");
   await expect(line).toHaveAttribute("data-status-line", "unknown");
   await expect(line.getByRole("heading")).toHaveText("1 setting's stored value can't be read");
-  await expect(line).toContainText("Sleep-safe vehicles: the running code doesn't use it.");
-  await line.getByRole("button", { name: "Fix Sleep-safe vehicles" }).click();
+  await expect(line).toContainText("Let parked trucks sleep: the running code doesn't use it.");
+  await line.getByRole("button", { name: "Fix Let parked trucks sleep" }).click();
   await expect(page).toHaveURL(/\?edit=sleep_safe_vehicles$/);
   await expect(row(page, "sleep_safe_vehicles").getByRole("button", { name: "Close" })).toBeVisible();
-  await expect(line.getByRole("button", { name: "Fix Sleep-safe vehicles" })).toHaveCount(0);
+  await expect(line.getByRole("button", { name: "Fix Let parked trucks sleep" })).toHaveCount(0);
   await row(page, "sleep_safe_vehicles").getByRole("button", { name: "Close" }).click();
   await expect(page).toHaveURL(/\/admin\/settings$/); // closing takes ?edit off
 });

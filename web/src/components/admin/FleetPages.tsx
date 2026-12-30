@@ -123,7 +123,7 @@ export function VehiclesPage() {
                     {v.driving && <Tag tone="act">driving</Tag>}
                     {v.open_charge && <Tag tone="act">charging</Tag>}
                     {v.streaming && v.power_state === "sleep" && !v.driving && !v.open_charge && <span className="text-[var(--adm-label)]">asleep</span>}
-                    {v.sleep_safe && <Tag tone="unknown">sleep-safe</Tag>}
+                    {v.sleep_safe && <Tag tone="unknown">may sleep</Tag>}
                   </div>
                 </li>
               );

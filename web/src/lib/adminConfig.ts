@@ -30,9 +30,9 @@ function audienceText(v: AudienceValue | undefined): string {
 }
 
 function vehicleSetText(v: VehicleSetValue | undefined): string {
-  const ex = n(v?.except) > 0 ? `, except ${plural(n(v?.except), "vehicle")}` : "";
-  if (v?.all) return `Every vehicle${ex}`;
-  return n(v?.vehicles) > 0 ? `${plural(n(v?.vehicles), "vehicle")}${ex}` : "No vehicles";
+  const ex = n(v?.except) > 0 ? `, except ${plural(n(v?.except), "truck")}` : "";
+  if (v?.all) return `Every truck${ex}`;
+  return n(v?.vehicles) > 0 ? `${plural(n(v?.vehicles), "truck")}${ex}` : "No trucks";
 }
 
 function purgeActs(v: PurgeValue | undefined): boolean {
@@ -115,7 +115,7 @@ export function isOn(it: Pick<AdminConfigItem, "editable" | "shape" | "effective
   if (it.shape === "kill_switch") return !!(it.effective as KillSwitchValue | undefined)?.paused;
   if (it.shape === "limit") return true;
   const label = stateLabel(it);
-  return label !== null && !["Nobody", "No vehicles", "Off"].includes(label);
+  return label !== null && !["Nobody", "No trucks", "Off"].includes(label);
 }
 
 // The lines a review shows for one value: one per thing an operator decides.
@@ -132,7 +132,7 @@ export function describe(shape: AdminConfigItem["shape"], value: unknown, limitF
     case "audience":
       return [`On for: ${audienceText(value as AudienceValue)}`];
     case "vehicle_set":
-      return [`Vehicles: ${vehicleSetText(value as VehicleSetValue)}`];
+      return [`Trucks: ${vehicleSetText(value as VehicleSetValue)}`];
     case "inactive_purge": {
       const v = value as PurgeValue | undefined;
       return [`Mode: ${purgeMode(v)}`, `Accounts: ${v?.all ? "every eligible account" : n(v?.users) > 0 ? plural(n(v?.users), "account") : "none"}`];
@@ -169,7 +169,7 @@ function lists(shape: AdminConfigItem["shape"], value: unknown): { label: string
       return [{ label: "Accounts", ids: v.all ? [] : ids(v.users), users: true }];
     case "vehicle_set":
       return [
-        { label: "Vehicles", ids: v.all ? [] : ids(v.vehicles), users: false },
+        { label: "Trucks", ids: v.all ? [] : ids(v.vehicles), users: false },
         { label: "Except", ids: ids(v.except), users: false },
       ];
     case "wake_safety":
@@ -195,7 +195,7 @@ export function reviewLines(shape: AdminConfigItem["shape"], before: unknown, af
   const al = lists(shape, after);
   al.forEach((l, i) => {
     const { added, removed } = listChange(bl[i]?.ids, l.ids);
-    const show = (xs: string[]) => xs.map((x) => (l.users ? name(x) : x)).join(", ");
+    const show = (xs: string[]) => xs.map(name).join(", ");
     if (removed.length > 0) out.push({ before: `${l.label} removed: ${show(removed)}`, after: "", changed: true });
     if (added.length > 0) out.push({ before: "", after: `${l.label} added: ${show(added)}`, changed: true });
   });

@@ -11,6 +11,8 @@ import { formatDateTime } from "../../lib/format";
 import { ErrorBox, Spinner } from "../ui";
 import { Section, StatusLine, type AdminTone } from "./kit";
 import { TypedConfirmDialog } from "../TypedConfirmDialog";
+import { useTruckChoices } from "../../lib/adminTrucks";
+import { TruckPicker } from "./TruckPicker";
 import { UserPicker } from "./UserPicker";
 import { adminApi } from "../../lib/adminApi";
 
@@ -221,8 +223,12 @@ function SettingEditor({ item: live, revert, onDone }: { item: AdminConfigItem; 
   const [users, setUsers] = useState<string[]>((start as AudienceValue).users ?? []);
   // The purge deletes accounts: turned on from off, it starts as a dry run; acting is a separate choice.
   const [dryRun, setDryRun] = useState(!!(start as PurgeValue).dry_run || purgeMode(start as PurgeValue) === "off");
-  const [vs, setVs] = useState<{ all: boolean; vehicles: string; except: string }>({
-    all: !!(start as VehicleSetValue).all, vehicles: lines((start as VehicleSetValue).vehicles), except: lines((start as VehicleSetValue).except),
+  // Under "only these trucks" an exception is just a truck not picked.
+  const [vs, setVs] = useState<{ all: boolean; vehicles: string; except: string }>(() => {
+    const v = start as VehicleSetValue;
+    return v.all
+      ? { all: true, vehicles: "", except: lines(v.except) }
+      : { all: false, vehicles: lines((v.vehicles ?? []).filter((id) => !v.except?.includes(id))), except: "" };
   });
   const w0 = start as WakeValue;
   const [wake, setWake] = useState(() =>
@@ -260,7 +266,7 @@ function SettingEditor({ item: live, revert, onDone }: { item: AdminConfigItem; 
       case "inactive_purge":
         return purgeValue(dryRun, aud, users);
       case "vehicle_set":
-        return vehicleSetValue({ all: vs.all, vehicles: parseIDs(vs.vehicles), except: parseIDs(vs.except) });
+        return vehicleSetValue(vs.all ? { all: true, except: parseIDs(vs.except) } : { vehicles: parseIDs(vs.vehicles) });
       case "wake_safety":
         return wakeValue({
           ...Object.fromEntries(WAKE_SETS.map((s) => [s.key, { all: wake[s.key].all, vehicles: parseIDs(wake[s.key].vehicles), except: parseIDs(wake[s.key].except) }])),
@@ -305,7 +311,10 @@ function SettingEditor({ item: live, revert, onDone }: { item: AdminConfigItem; 
 
   const userIDs = [...((before as AudienceValue | undefined)?.users ?? []), ...((draft as AudienceValue).users ?? [])];
   const names = useUsersByIds(item.shape === "audience" || item.shape === "inactive_purge" ? userIDs : []);
+  const trucks = useTruckChoices(item.shape === "vehicle_set");
   const nameOf = (id: string) => {
+    const t = trucks.trucks.find((x) => x.id === id);
+    if (t) return t.label;
     const u = names.byId.get(id);
     return u ? displayName(u) : id;
   };
@@ -435,7 +444,27 @@ function SettingEditor({ item: live, revert, onDone }: { item: AdminConfigItem; 
           {aud === "selected" && <UserPicker label={item.label} picked={users} onChange={setUsers} />}
         </>
       )}
-      {item.shape === "vehicle_set" && vehicleFields("Vehicles", vs, setVs)}
+      {item.shape === "vehicle_set" && (
+        <>
+          <fieldset>
+            <legend className="text-xs font-medium text-[var(--adm-dim)]">On for</legend>
+            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-[var(--adm-ink)]">
+              {([[true, "Every truck, except…"], [false, "Only the trucks I pick"]] as const).map(([all, l]) => (
+                <label key={l} className="flex items-center gap-1.5">
+                  <input type="radio" name={`${item.name}-trucks`} checked={vs.all === all} onChange={() => setVs((p) => ({ ...p, all }))} />
+                  {l}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <TruckPicker
+            label={item.label}
+            {...trucks}
+            picked={parseIDs(vs.all ? vs.except : vs.vehicles)}
+            onChange={(next) => setVs((p) => (p.all ? { ...p, except: next.join("\n") } : { ...p, vehicles: next.join("\n") }))}
+          />
+        </>
+      )}
       {item.shape === "wake_safety" && (
         <>
           {WAKE_SETS.map((s) => (
