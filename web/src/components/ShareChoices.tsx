@@ -24,11 +24,12 @@ export function useShareParts(card: ShareCard) {
 
 // What a shared trip image shows: Private, Full details, or any mix of the parts this trip has something for (`has`). `missing` names the parts that
 // are on but can't be on the image, and `failed` says that is because they couldn't be loaded.
-export function ShareChoices({ parts, has, missing, failed = false, onChoose }: { parts: TripCardParts; has: TripCardParts; missing: string; failed?: boolean; onChoose: (p: TripCardParts) => void }) {
+export function ShareChoices({ parts, has, missing, failed = false, what = "trip", onChoose }: { parts: TripCardParts; has: TripCardParts; missing: string; failed?: boolean; what?: "trip" | "drive"; onChoose: (p: TripCardParts) => void }) {
   const keys = (Object.keys(LABEL) as (keyof TripCardParts)[]).filter((k) => has[k]);
   // Private means nothing is on, a part this trip has no switch for included: it would show on the next trip that has one.
-  const isPrivate = Object.values(parts).every((on) => !on), isFull = isFullDetails(parts, has);
-  const turn = (k: keyof TripCardParts, on: boolean) => onChoose({ ...parts, name: parts.name && has.name, cost: parts.cost && has.cost, [k]: on });
+  const isPrivate = Object.values(parts).every((on) => !on), isFull = isFullDetails(parts, what === "drive" ? { ...has, exact: true } : has);
+  // On a drive, moving any switch leaves Full details for good: the time of day comes only from that button.
+  const turn = (k: keyof TripCardParts, on: boolean) => onChoose({ ...parts, name: parts.name && has.name, cost: parts.cost && has.cost, exact: what !== "drive" && parts.exact, [k]: on });
   const them = missing === "map" ? "it" : "them";
   return (
     <>
@@ -49,13 +50,13 @@ export function ShareChoices({ parts, has, missing, failed = false, onChoose }: 
         {keys.map((k) => (
           <label key={k} className="flex min-h-11 items-center gap-3 text-sm text-neutral-200">
             <input type="checkbox" className="size-5 accent-emerald-500" checked={parts[k]} onChange={(e) => turn(k, e.target.checked)} data-testid={`trip-card-${k}`} />
-            {LABEL[k]}
+            {what === "drive" && k === "places" ? "Places: towns" : LABEL[k]}
           </label>
         ))}
       </div>
       {missing && (
         <p role="status" className="text-xs text-amber-300" data-testid="trip-card-missing">
-          {failed ? `The ${missing} couldn't be loaded, so the image leaves ${them} out.` : `This trip has no ${missing} that can be shared, so the image leaves ${them} out.`}
+          {failed ? `The ${missing} couldn't be loaded, so the image leaves ${them} out.` : `This ${what} has no ${missing} that can be shared, so the image leaves ${them} out.`}
         </p>
       )}
     </>

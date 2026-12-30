@@ -13,6 +13,9 @@ describe("settingsAnchor", () => {
   it("the fragment wins when both are there", () => {
     expect(settingsAnchor("?section=delete", "#export")).toBe("export");
   });
+  it("sends the old #import link to Import history", () => {
+    expect(settingsAnchor("?tab=data", "#import")).toBe("import-history");
+  });
   it("ignores an unknown section and an empty hash", () => {
     expect(settingsAnchor("?section=nope", "")).toBe("");
     expect(settingsAnchor("?section=__proto__", "")).toBe("");

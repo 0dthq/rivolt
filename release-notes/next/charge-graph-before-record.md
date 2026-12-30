@@ -1,0 +1,1 @@
+- Now: at the very start of a charge the graph's place says it is collecting, not an empty strip.

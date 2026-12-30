@@ -140,6 +140,10 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
   const pulseKey = useDesignPreview("charge_pulse");
   // The battery temperature's row, once seen, is kept in the room of a graph that has gone; one never drawn adds nothing to it.
   const rowKept = useKeptRoom(!!open && packRead(series, soc[0]?.x ?? null, nowMs).length > 0, series?.kept ? "row" : null);
+  // A record that was on the page and has gone: not one still to be written.
+  const had = useKeptRoom(!!open, series ? "record" : null);
+  // With no record the graph is collecting, unless there is nothing to wait for: an old reading, a record taken away, a read that failed.
+  const nothing = !open && (old || had || !!series?.failed);
   // While the charge or its samples are on the way, the drawn graph's rows are kept, so what is under them does not move when they arrive.
   if (series?.pending && (!open || soc.length === 0)) {
     return (
@@ -151,28 +155,28 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
     );
   }
   // Once the page was seen with the room in it, the room stays: a read that failed for good says so, and a later refresh fills it.
-  if ((series?.kept && !open) || (series?.waited && series.failed && soc.length === 0)) {
+  if (nothing || (series?.waited && series.failed && soc.length === 0)) {
     return (
       <div data-testid="now-charge-graph-failed" className="flex min-w-0 flex-col">
         <GraphHead title="Battery while charging" change={null} right={<span className="block text-sm">&nbsp;</span>} />
         <div className="relative">
           <div className="h-[104px] min-[900px]:h-[200px]" />
-          {(series.waited || rowKept) && <div className="mt-2 h-9" />}
-          <p className="absolute inset-0 flex items-center justify-center text-center text-xs text-neutral-400">{series.failed ? "Couldn't load this graph." : "Nothing to graph yet."}</p>
+          {(series?.waited || rowKept || (!open && !had)) && <div className="mt-2 h-9" />}
+          <p className="absolute inset-0 flex items-center justify-center text-center text-xs text-neutral-400">{series?.failed ? "Couldn't load this graph." : "Nothing to graph yet."}</p>
         </div>
       </div>
     );
   }
-  if (!open) return null;
+  // No charge on record yet (the truck says it is charging before the charge is written): collecting, not an empty row in the card.
   const first = soc[0];
   const last = soc[soc.length - 1];
   if (!first || !last || soc.length < 3 || last.x - first.x < MIN_SPAN_MS) {
     // The same three rows as the drawn graph (header, the plot's place, the temperature row), so nothing moves when the line arrives.
     return (
       <div data-testid="now-charge-graph-collecting" className="flex min-w-0 flex-col">
-        <GraphHead title="Battery while charging" change={null} since="" />
+        <GraphHead title="Battery while charging" change={null} right={<span className="block text-sm">&nbsp;</span>} />
         <p className="flex h-[104px] items-center text-xs text-neutral-400 min-[900px]:h-[200px]">Collecting this charge's first minutes. The graph appears shortly.</p>
-        <PackRow nowMs={nowMs} sinceMs={null} tempUnit={tempUnit} room={series?.waited} />
+        <PackRow nowMs={nowMs} sinceMs={null} tempUnit={tempUnit} room={series?.waited || !open} />
       </div>
     );
   }
@@ -234,7 +238,8 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
   const nowAnchor = valueLeft && !nowBelow ? "end" : "start";
   return (
     <div data-testid="now-charge-graph" className="flex min-w-0 flex-col">
-      <GraphHead title="Battery while charging" change={gained > 0 ? `+${gained}%` : null} since={`since ${clock(first.x)}`} />
+      {/* No change yet keeps the change's line height, as the collecting header does. */}
+      <GraphHead title="Battery while charging" change={gained > 0 ? `+${gained}%` : null} since={`since ${clock(first.x)}`} right={gained > 0 ? null : <span className="block text-sm">&nbsp;</span>} />
       <div ref={ref} className="h-[104px] min-w-0 min-[900px]:h-[200px]">
         {w > 0 && h > 0 && (
           <svg

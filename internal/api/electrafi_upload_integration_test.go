@@ -26,6 +26,7 @@ func TestElectrafiUploadLeavesNoTempFile(t *testing.T) {
 	d.Metrics = metrics.New()
 	r := chi.NewRouter()
 	r.Post("/api/import/electrafi", handleImportElectrafi(d))
+	r.Post("/api/import/electrafi/preview", handlePreviewElectrafi(d))
 	e.h = r
 	served := make(chan struct{}, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -64,10 +65,10 @@ func TestElectrafiUploadLeavesNoTempFile(t *testing.T) {
 			}
 		}
 	}
-	post := func(what, vehicle, file, want string) {
+	postTo := func(path, what, vehicle, file, want string) {
 		t.Helper()
 		buf, ct := body(vehicle, file)
-		res, err := http.Post(srv.URL+"/api/import/electrafi", ct, buf)
+		res, err := http.Post(srv.URL+path, ct, buf)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,10 +79,18 @@ func TestElectrafiUploadLeavesNoTempFile(t *testing.T) {
 		}
 		empty(what)
 	}
+	post := func(what, vehicle, file, want string) {
+		t.Helper()
+		postTo("/api/import/electrafi", what, vehicle, file, want)
+	}
 
 	post("an import that works", "rv-hi-a", good, `"Drives":1`)
 	post("a file the importer cannot read", "rv-hi-a", bad, `"event":"error"`)
 	post("another person's vehicle", "rv-someone-else", bad, "vehicle not found")
+
+	// The preview reads the same upload and writes nothing.
+	postTo("/api/import/electrafi/preview", "a preview", "rv-hi-a", bad, "")
+	postTo("/api/import/electrafi/preview", "a preview for another person's vehicle", "rv-someone-else", bad, "vehicle not found")
 
 	// The connection drops while the file is still being sent.
 	buf, ct := body("rv-hi-a", bad)

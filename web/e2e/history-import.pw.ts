@@ -93,6 +93,7 @@ test("unrecognized columns show header names and a mail link", async ({ page }) 
   await page.route("**/api/import/preview", (r) => r.fulfill({ status: 422, json: { error: "This file is not an export we can read: its columns do not match. We need for drives: start time (e.g. \"Started At\"). Nothing was imported.", code: "unknown_columns", header: ["foo", "bar"] } }));
   await page.goto("/settings?tab=data#import-history");
   const card = page.locator("[data-history-import]");
+  await card.getByLabel("TezLab").check();
   await card.getByRole("button", { name: "Continue" }).click();
   await card.locator('input[type="file"]').setInputFiles({ name: "x.csv", mimeType: "text/csv", buffer: Buffer.from("foo,bar\n") });
   await card.getByRole("button", { name: "Check file" }).click();
@@ -101,11 +102,120 @@ test("unrecognized columns show header names and a mail link", async ({ page }) 
   await expect(card.getByRole("link", { name: "Send us this header line" })).toBeVisible();
 });
 
-test("flag off hides the wizard and keeps the ElectraFi card", async ({ page }) => {
+const EF_PREVIEW = {
+  ...PREVIEW,
+  source: "electrafi",
+  skipped: { overlaps_live: 3, unreadable_rows: 2 },
+  assumptions: { tz: "America/Los_Angeles" },
+  warnings: [],
+  unreadable: [{ file: "drives-02.csv", lines: [118, 2041] }],
+  sample: [
+    PREVIEW.sample[0],
+    { kind: "charge", started_at: "2024-03-02T19:00:00Z", ended_at: "2024-03-02T23:10:00Z", energy_kwh: 41.6, start_soc_pct: 42, end_soc_pct: 74 },
+    { kind: "drive", started_at: "2024-03-03T09:05:00Z", ended_at: "2024-03-03T09:52:00Z", distance_mi: 31.7, energy_kwh: 12.4, start_soc_pct: 74, end_soc_pct: 65 },
+  ],
+};
+
+const EF_FILES = ["drives-01", "charges-01", "drives-02", "charges-02", "drives-03", "charges-03"].map((n) => ({ name: `${n}.csv`, mimeType: "text/csv", buffer: Buffer.from("a,b\n1,2\n") }));
+
+// ElectraFi's two endpoints, stubbed; with flag off the history import routes do not exist.
+async function electrafiRoutes(page: Page, seen?: { imports: Record<string, unknown>[] }) {
+  const state = { previews: 0, commits: [] as string[] };
+  await page.route("**/api/vehicles/owned", (r) => r.fulfill({ json: { vehicles: [{ id: "o1", rivian_vehicle_id: "veh-1", display_name: "Sample R1S", model: "R1S", pack_kwh: 131 }] } }));
+  await page.route("**/api/import/electrafi/preview", (r) => {
+    state.previews++;
+    return r.fulfill({ json: EF_PREVIEW });
+  });
+  await page.route("**/api/import/electrafi", (r) => {
+    state.commits.push(r.request().postData() ?? "");
+    seen?.imports.splice(0, seen.imports.length, { id: "imp-1", source: "electrafi", started_at: "2025-07-01T12:00:00Z", rows: 40, drives: 12, charges: 4, first: PREVIEW.first, last: PREVIEW.last });
+    const nd = [
+      { event: "start", files: 6 },
+      { event: "file_done", index: 0, result: { File: "drives-01.csv", Drives: 12, Charges: 4 } },
+      { event: "done", files: [{ Drives: 12, Charges: 4 }], error: "" },
+    ].map((e) => JSON.stringify(e)).join("\n") + "\n";
+    return r.fulfill({ status: 200, contentType: "application/x-ndjson", body: nd });
+  });
+  return state;
+}
+
+// The whole page as one tall screen: the header stays at the top and the tab bar at the bottom, not across the middle of a stitched shot.
+async function wholePage(page: Page, file: string) {
+  const view = page.viewportSize()!;
+  await page.setViewportSize({ width: view.width, height: await page.evaluate(() => document.documentElement.scrollHeight) });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  // No colour still on its way: a picture taken mid-change shows a screen nobody sees.
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"));
+  await page.screenshot({ path: file, animations: "disabled" });
+  await page.setViewportSize(view);
+}
+
+for (const [w, theme] of [[390, "dark"], [390, "light"], [1280, "dark"]] as const) {
+  test(`electrafi: picker, preview, done · ${w}px · ${theme} @webkit`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: w, height: w === 390 ? 844 : 900 }, deviceScaleFactor: w === 390 ? 3 : 2, isMobile: w === 390, hasTouch: w === 390, colorScheme: theme });
+    const page = await ctx.newPage();
+    // A device that has shown the app before, as anyone on Settings has: theme-init.js then applies the theme before the first paint.
+    await page.addInitScript(([t]) => {
+      localStorage.setItem("rivolt.theme", t);
+      localStorage.setItem("rivolt.money_tab_enabled", "1");
+    }, [theme]);
+    const server = await setup(page);
+    const state = await electrafiRoutes(page, server);
+    await page.goto("/settings?tab=data#import");
+    const card = page.locator("[data-history-import]");
+    await expect(card.getByLabel("ElectraFi", { exact: true })).toBeChecked();
+    await wholePage(page, path.join(SHOTS, `electrafi-picker-${w}-${theme}.png`));
+    await expect(page.getByText("Import ElectraFi CSV")).toHaveCount(0);
+    await card.getByRole("button", { name: "Continue" }).click();
+    await expect(card.getByText("Export from ElectraFi")).toBeVisible();
+    await card.locator('input[type="file"]').setInputFiles(EF_FILES);
+    await expect(card.getByLabel("Battery pack size, kWh")).toBeHidden();
+    await card.getByRole("button", { name: "Check file" }).click();
+    await expect(card.getByText("12 drives and 4 charges will be added")).toBeVisible();
+    await expect(card.getByText("2 skipped: rows that could not be read")).toBeVisible();
+    await expect(card.getByText("See drives-02.csv, lines 118, 2041.", { exact: false })).toBeVisible();
+    await expect(card.getByText("read as Pacific Time.", { exact: false })).toBeVisible();
+    expect(state.commits).toEqual([]);
+    await wholePage(page, path.join(SHOTS, `electrafi-preview-${w}-${theme}.png`));
+    const ax = await new AxeBuilder({ page }).include("#import-history").withTags(["wcag2a", "wcag2aa"]).analyze();
+    expect(ax.violations.map((v) => v.id)).toEqual([]);
+    await card.getByRole("button", { name: "Import", exact: true }).click();
+    await expect(card.getByText("Added 12 drives, 4 charges.")).toBeVisible();
+    expect(state.commits).toHaveLength(1);
+    expect(state.commits[0]).toContain('filename="charges-03.csv"');
+    expect(state.commits[0]).toMatch(/name="pack_kwh"\s+131/);
+    await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+    await wholePage(page, path.join(SHOTS, `electrafi-done-${w}-${theme}.png`));
+    await ctx.close();
+  });
+}
+
+test("history import off: the card is ElectraFi only, with a preview and no Undo", async ({ page }) => {
   await stubApi(page);
-  await page.goto("/settings?tab=data");
-  await expect(page.getByText("Import ElectraFi CSV")).toBeVisible();
-  await expect(page.locator("[data-history-import]")).toHaveCount(0);
+  await electrafiRoutes(page);
+  await page.route("**/api/import/electrafi/preview", (r) => r.fulfill({ json: { ...EF_PREVIEW, already_imported: { id: "imp-1", at: "2025-07-01T12:00:00Z" } } }));
+  await page.goto("/settings?tab=data#import");
+  const card = page.locator("[data-history-import]");
+  await expect(card.getByText("Export from ElectraFi")).toBeVisible();
+  await expect(card.getByRole("radio")).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Back" })).toHaveCount(0);
+  await expect(page.locator("[data-imports-list]")).toHaveCount(0);
+  await card.locator('input[type="file"]').setInputFiles(EF_FILES.slice(0, 1));
+  await card.getByRole("button", { name: "Check file" }).click();
+  await expect(card.getByText(/You already imported this file/)).toBeVisible();
+  await expect(card.getByRole("button", { name: "Undo that import" })).toHaveCount(0);
+});
+
+test("an ElectraFi file without a column is named, and nothing is imported", async ({ page }) => {
+  await setup(page);
+  await electrafiRoutes(page);
+  await page.route("**/api/import/electrafi/preview", (r) => r.fulfill({ status: 422, json: { error: 'drives-01.csv has no "shift_state" column, so it is not an ElectraFi export we can read. Nothing was imported.', code: "unknown_columns" } }));
+  await page.goto("/settings?tab=data#import-history");
+  const card = page.locator("[data-history-import]");
+  await card.getByRole("button", { name: "Continue" }).click();
+  await card.locator('input[type="file"]').setInputFiles(EF_FILES.slice(0, 1));
+  await card.getByRole("button", { name: "Check file" }).click();
+  await expect(card.getByRole("alert")).toContainText('no "shift_state" column');
 });
 
 test("a file that needs a choice asks for it, then previews", async ({ page }) => {
@@ -119,6 +229,7 @@ test("a file that needs a choice asks for it, then previews", async ({ page }) =
   });
   await page.goto("/settings?tab=data#import-history");
   const card = page.locator("[data-history-import]");
+  await card.getByLabel("TezLab").check();
   await card.getByRole("button", { name: "Continue" }).click();
   await card.locator('input[type="file"]').setInputFiles({ name: "x.csv", mimeType: "text/csv", buffer: Buffer.from("a\n") });
   await card.getByRole("button", { name: "Check file" }).click();
@@ -134,6 +245,7 @@ test("undoing an already-imported file asks first", async ({ page }) => {
   await page.route("**/api/import/preview", (r) => r.fulfill({ json: { ...PREVIEW, already_imported: { id: "imp-1", at: "2025-07-01T12:00:00Z" } } }));
   await page.goto("/settings?tab=data#import-history");
   const card = page.locator("[data-history-import]");
+  await card.getByLabel("TezLab").check();
   await card.getByRole("button", { name: "Continue" }).click();
   await card.locator('input[type="file"]').setInputFiles({ name: "x.csv", mimeType: "text/csv", buffer: Buffer.from("a\n") });
   await card.getByRole("button", { name: "Check file" }).click();
@@ -154,6 +266,7 @@ test("a commit refused because another import is running says so and can be retr
   });
   await page.goto("/settings?tab=data#import-history");
   const card = page.locator("[data-history-import]");
+  await card.getByLabel("TezLab").check();
   await card.getByRole("button", { name: "Continue" }).click();
   await card.locator('input[type="file"]').setInputFiles({ name: "x.csv", mimeType: "text/csv", buffer: Buffer.from("a\n") });
   await card.getByRole("button", { name: "Check file" }).click();
@@ -166,6 +279,7 @@ test("a commit refused because another import is running says so and can be retr
 async function toPreview(page: Page) {
   await page.goto("/settings?tab=data#import-history");
   const card = page.locator("[data-history-import]");
+  await card.getByLabel("TezLab").check();
   await card.getByRole("button", { name: "Continue" }).click();
   await card.locator('input[type="file"]').setInputFiles({ name: "x.csv", mimeType: "text/csv", buffer: Buffer.from("a\n") });
   await card.getByRole("button", { name: "Check file" }).click();

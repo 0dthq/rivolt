@@ -12,8 +12,14 @@ export const DRAFT_KEY = "rivolt.plannerDraft";
 export const DRAFT_EVENT = "rivolt:before-reload";
 export const DRAFT_MAX_AGE_MS = 10 * 60 * 1000;
 const DRAFT_VERSION = 1;
+// The form is also kept when the planner is left for Settings, where a truck is connected: under its own key (the demo's planner never takes it),
+// for the account that typed it, and long enough to sign in to Rivian.
+export const KEPT_KEY = "rivolt.plannerKept";
+export const KEPT_MAX_AGE_MS = 60 * 60 * 1000;
 
 export type PlannerDraft = {
+  // The account that typed it, on a draft kept across Settings.
+  who?: string;
   // The truck the form was on.
   vehicle?: string;
   origin: Selection;
@@ -41,28 +47,38 @@ function hasContent(d: PlannerDraft): boolean {
   return !!(d.origin || d.destination || d.extraStops.length > 0);
 }
 
-export function savePlannerDraft(d: PlannerDraft, now: number = Date.now()): void {
+export function savePlannerDraft(d: PlannerDraft, now: number = Date.now(), key = DRAFT_KEY): void {
   if (!hasContent(d)) return;
   try {
-    window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ v: DRAFT_VERSION, at: now, draft: d }));
+    window.sessionStorage.setItem(key, JSON.stringify({ v: DRAFT_VERSION, at: now, draft: d }));
   } catch {
     /* ignore */
   }
 }
 
 // takePlannerDraft returns the saved draft once and removes it, or null when there is none, it is too old, or it is not ours.
-export function takePlannerDraft(now: number = Date.now()): PlannerDraft | null {
+export function takePlannerDraft(now: number = Date.now(), key = DRAFT_KEY, maxAge = DRAFT_MAX_AGE_MS): PlannerDraft | null {
   try {
-    const raw = window.sessionStorage.getItem(DRAFT_KEY);
+    const raw = window.sessionStorage.getItem(key);
     if (!raw) return null;
-    window.sessionStorage.removeItem(DRAFT_KEY);
+    window.sessionStorage.removeItem(key);
     const parsed = JSON.parse(raw) as { v?: number; at?: number; draft?: PlannerDraft };
     if (parsed.v !== DRAFT_VERSION || typeof parsed.at !== "number" || !parsed.draft) return null;
-    if (now - parsed.at > DRAFT_MAX_AGE_MS || now < parsed.at) return null;
+    if (now - parsed.at > maxAge || now < parsed.at) return null;
     const d = parsed.draft;
     if (!Array.isArray(d.extraStops) || !Array.isArray(d.overnightFlags) || typeof d.targetSoc !== "string") return null;
     return hasContent(d) ? d : null;
   } catch {
     return null;
   }
+}
+
+export function keepPlannerDraft(d: PlannerDraft, who: string, now: number = Date.now()): void {
+  savePlannerDraft({ ...d, who }, now, KEPT_KEY);
+}
+
+// takeKeptDraft removes the kept form whoever asks, and gives it only to the account that typed it.
+export function takeKeptDraft(who: string | undefined, now: number = Date.now()): PlannerDraft | null {
+  const d = takePlannerDraft(now, KEPT_KEY, KEPT_MAX_AGE_MS);
+  return d && who && d.who === who ? d : null;
 }

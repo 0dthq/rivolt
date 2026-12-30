@@ -1,0 +1,1 @@
+- The Truck page no longer says "Connect your Rivian" to a connected owner while it loads or when something went wrong; it says what is actually the matter.

@@ -28,7 +28,7 @@ const LINKS: [string, string, string][] = [
   ["/settings?tab=account#r2-arrival", "notifications", "r2-arrival"],
   ["/settings?tab=account#appearance", "app", "appearance"],
   ["/settings#export", "data", "export"],
-  ["/settings?tab=data#import", "data", "import"],
+  ["/settings?tab=data#import", "data", "import-history"],
   ["/settings#danger", "data", "danger"],
   ["/settings?tab=data&section=delete", "data", "danger"],
 ];

@@ -58,14 +58,22 @@ func TestDrivePostcard(t *testing.T) {
 	put("pc-noroute", "", 36.64)
 	put("pc-short", drives.EncodeRoute(line[:4]), 2)
 
-	call := func(id string, asOther bool) (int, string) {
+	var looked [][2]float64
+	names := func(_ context.Context, lat, lon float64) string {
+		looked = append(looked, [2]float64{lat, lon})
+		if lon < -117.9 {
+			return "Pasadena area"
+		}
+		return "Azusa area"
+	}
+	call := func(id string, asOther bool, query ...string) (int, string) {
 		uid := u
 		if asOther {
 			uid = other
 		}
 		rt := chi.NewRouter()
-		rt.Get("/drives/{id}/postcard", handleDrivePostcard(df.For(uid), sf.For(uid), uid.String()))
-		req := httptest.NewRequest(http.MethodGet, "/drives/"+id+"/postcard", nil).WithContext(auth.WithUser(ctx, uid))
+		rt.Get("/drives/{id}/postcard", handleDrivePostcard(df.For(uid), sf.For(uid), names, uid.String()))
+		req := httptest.NewRequest(http.MethodGet, "/drives/"+id+"/postcard"+strings.Join(query, ""), nil).WithContext(auth.WithUser(ctx, uid))
 		w := httptest.NewRecorder()
 		rt.ServeHTTP(w, req)
 		return w.Code, w.Body.String()
@@ -88,6 +96,24 @@ func TestDrivePostcard(t *testing.T) {
 	}
 	if pc.Start.Lat == line[0][0] || pc.End.Lon == line[59][1] {
 		t.Errorf("ends are not rounded: %+v %+v", pc.Start, pc.End)
+	}
+	// Not asked for places: no name is looked up, so none can be in the answer. A query that isn't places=1 asks for none either.
+	for _, q := range []string{"", "?places=0"} {
+		if _, b := call("pc-ok", false, q); strings.Contains(b, "Pasadena") || strings.Contains(b, "Azusa") || len(looked) != 0 {
+			t.Fatalf("postcard%s named a place: %s, %d lookups", q, b, len(looked))
+		}
+	}
+	code, named := call("pc-ok", false, "?places=1")
+	var pn drivePostcard
+	if err := json.Unmarshal([]byte(named), &pn); err != nil || code != http.StatusOK {
+		t.Fatalf("%d %v %s", code, err, named)
+	}
+	if pn.Start.Label != "Pasadena area" || pn.End.Label != "Azusa area" {
+		t.Errorf("places: %+v %+v", pn.Start, pn.End)
+	}
+	// The lookup gets the rounded point, never the drive's own end.
+	if len(looked) != 2 || looked[0] == line[0] || looked[1] == line[59] {
+		t.Errorf("looked up %v", looked)
 	}
 	cut := postcardCut(u.String(), "pc-ok")
 	for _, seg := range pc.Route.Segments {

@@ -330,9 +330,10 @@ jobs:
       # 460 (lead ruling Dec 29): planner time zones, own road trips, plan offer. The first-load check is unchanged.
       # 465 (lead ruling Dec 29, in place of 460): the old plan stays on screen while a new one is made, the start charge, the trip pictures.
       # 500 (owner, Dec 29). The first-load check is unchanged.
+      # 510 (owner, Dec 30): the v1.5.51 set together measured +501.1. The first-load check is unchanged.
       - name: Bundle total vs the pre-MapLibre baseline
         working-directory: web
-        run: node scripts/bundle-total.mjs ../internal/web/dist --baseline bundle-baseline.json 500 --admin 60
+        run: node scripts/bundle-total.mjs ../internal/web/dist --baseline bundle-baseline.json 510 --admin 60
 
       # A new library on one page passes the total and the first-load check: each main page's first visit is held against the base's build of it.
       - name: Each page's first visit, against the base
@@ -633,8 +634,7 @@ jobs:
 
   # Functional Playwright specs (all of them, with the new look), against `vite preview` and the stub
   # API (web/e2e/stub.ts): no backend, no real data. PRs that touch web only.
-  # The visual-regression spec stays opt-in (E2E_VISUAL): its baselines carry
-  # the OS and do not match Linux. Shards run in parallel; each builds the SPA
+  # Shards run in parallel; each builds the SPA
   # itself so the shards never wait on each other. Not a required check yet.
   e2e:
     name: e2e (${{ matrix.suite }} ${{ matrix.project }} ${{ matrix.shard }}/${{ matrix.total }})
