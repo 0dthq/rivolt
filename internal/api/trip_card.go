@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apohor/rivolt/internal/chargers"
+	"github.com/apohor/rivolt/internal/dcfcrates"
 	"github.com/apohor/rivolt/internal/drives"
 	"github.com/apohor/rivolt/internal/ledger"
 	"github.com/apohor/rivolt/internal/rivian"
@@ -278,7 +279,7 @@ func stationName(p *chargers.NearPOI) string {
 var nameWithTown = regexp.MustCompile(`^([^,]+, [A-Z]{2})(?:\s+[-–—]\s.*)?$`)
 
 // cardStopName writes a listed charger in one form, its town and then its network ("Pine Hollow, CO · Tesla Supercharger"), both from the listing.
-// With either one missing nothing is made up: the listed name stays.
+// Without a town it is the listed name and then the network, unless the name says it. A network that is not known adds nothing.
 func cardStopName(p *chargers.NearPOI) string {
 	if p == nil {
 		return ""
@@ -290,8 +291,16 @@ func cardStopName(p *chargers.NearPOI) string {
 		town = m[1]
 	}
 	net, known := stationNetwork(p.POI)
-	if town == "" || !known {
-		return stationName(p)
+	name := stationName(p)
+	switch {
+	case !known:
+		return name
+	case town != "":
+		return town + " · " + net.DisplayName
+	case name == "":
+		return net.DisplayName
+	case dcfcrates.MatchNetwork(name).Slug == net.Slug:
+		return name
 	}
-	return town + " · " + net.DisplayName
+	return name + " · " + net.DisplayName
 }
