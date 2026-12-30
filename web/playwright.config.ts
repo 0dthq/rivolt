@@ -75,8 +75,8 @@ export default defineConfig({
     // CI keeps a screenshot of every failed attempt, and a light trace of every failed attempt and of its retry in e2e/__results__ (uploaded with the
     // report): the first, red try is the one that says what was slow or missing, and the green retry is there to compare. A green test leaves
     // neither. The trace holds the actions with their call logs and the console; no DOM snapshots (so no network either), screen recording or
-    // sources. Measured Dec 30, one machine per comparison: a full trace of every run makes a shard about 28% slower, one with DOM snapshots 9%,
-    // this one 2%.
+    // sources. Measured Dec 30, one machine per comparison: a full trace of every run makes a shard about 28% slower, one without the screen recording 10%,
+    // this one 3% (8 comparisons).
     ...(process.env.CI ? { trace: { mode: "retain-on-failure-and-retries" as const, screenshots: false, snapshots: false, sources: false }, screenshot: "only-on-failure" as const } : {}),
   },
   // Chromium runs everything. WebKit (the engine behind iPhone Safari, where
