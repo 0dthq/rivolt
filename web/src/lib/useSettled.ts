@@ -4,7 +4,7 @@ import { useIsFetching, useQueryClient, type Query, type QueryClient } from "@ta
 // A read the page has asked for and has no answer to yet. A background refresh of something already shown does not count, and a read
 // that has failed once counts as answered: its retries would hold the page for seconds. A read marked holdsPage retries once, soon,
 // and is waited for until that answers: what it draws is above what is waiting to be shown.
-const unanswered = { predicate: (q: Query) => q.state.status === "pending" && (q.state.fetchFailureCount === 0 || q.meta?.holdsPage === true) };
+export const unanswered = { predicate: (q: Query) => q.state.status === "pending" && (q.state.fetchFailureCount === 0 || q.meta?.holdsPage === true) };
 
 // The longest the page is waited for, from when it is first shown. On a slow connection the reads go on for longer than this; one
 // jump as they arrive is better than a page that looks as if it ended there.

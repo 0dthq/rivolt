@@ -82,9 +82,10 @@ for (const [name, opts] of STATES)
 
 // A slow connection: the reads run past the page's wait. The month is there when the wait ends or when its own figures are in,
 // whichever is later, and what arrives after that moves it once.
-test("@webkit on a slow connection the month does not wait for the last read, and moves once at most", async ({ page }) => {
+for (const [truck, opts] of STATES.filter(([name]) => name === "parked" || name === "charging"))
+test(`@webkit on a slow connection the month does not wait for the last read, and moves once at most (${truck})`, async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 659 });
-  await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
+  await stubApi(page, { ...opts, nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
   await page.route(/\/api\//, async (route) => {
     const path = new URL(route.request().url()).pathname;
     await new Promise((r) => setTimeout(r, 700 + (LATE.find(([re]) => re.test(path))?.[1] ?? 0)));
@@ -222,7 +223,7 @@ for (const [name, read, how] of TROUBLE)
     await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"] });
     const failed = new Set<string>();
     await page.route(read, async (route) => {
-      // Each read fails once and its retry never answers: a page that waited for the retry would sit out the quiet limit.
+      // Each read fails once and its retry never answers: a page that waited for the retry would sit out the whole wait.
       if (how === "fails") {
         const url = route.request().url();
         if (failed.has(url)) return;
@@ -322,6 +323,25 @@ test("@webkit the wake-up note comes from the sleep record when the server has n
   await stubApi(page, { scenario: "parked", parkedCase: "overnight", designPreview: ["now_parked_graph"] });
   await page.goto("/");
   await expect(page.getByText(/woke up \d+ times today/)).toBeVisible({ timeout: 20_000 });
+});
+
+// The page stops waiting with a read still out: what the card measures then is not its height, and is not kept for the next load.
+test("@webkit a card still waiting for its graph is not remembered as that tall", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
+  let release = () => {};
+  const late = new Promise<void>((r) => (release = r));
+  await page.route(/parked-series/, async (route) => {
+    await late;
+    await route.fallback();
+  });
+  const remembered = () => page.evaluate(() => window.localStorage.getItem("rivolt.nowCardHeights"));
+  await page.goto("/");
+  await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 15_000 });
+  await quiet(page, { held: /parked-series/ });
+  expect(await remembered()).toBeNull();
+  release();
+  await expect.poll(remembered).not.toBeNull();
 });
 
 test("@webkit a parked truck with no graph to draw: its room is closed before the month shows", async ({ page }) => {
