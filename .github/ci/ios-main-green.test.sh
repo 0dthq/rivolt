@@ -7,7 +7,7 @@ fail=0
 git init -q -b main "$t/r"; cd "$t/r"
 git config user.email t@example.com; git config user.name t; git config commit.gpgsign false
 save() { git add -A; git commit -qm "$1"; git rev-parse HEAD; }
-mkdir -p ios .github/workflows scripts; echo 1 >ios/a; echo w >.github/workflows/ios.yml; echo s >scripts/ios-ci.sh; c1=$(save one)
+mkdir -p ios .github/workflows .github/ci scripts; echo 1 >ios/a; echo w >.github/workflows/ios.yml; echo s >scripts/ios-ci.sh; echo p >scripts/ios_split.py; echo t >.github/ci/ios-times.tsv; c1=$(save one)
 echo x >web.txt; c2=$(save web)                                  # same ios/ tree as c1
 echo 2 >ios/a; c3=$(save two)                                    # new ios/ tree
 git checkout -q -b pr; echo 3 >ios/a; p=$(save "the PR's head")
@@ -24,6 +24,7 @@ p3=$(merge_pr p3); echo 7 >ios/a; save "another" >/dev/null; echo 6 >ios/a; save
 git merge -q --no-ff -m merge p3; m3=$(git rev-parse HEAD)
 git checkout -q -b w "$m"; echo w2 >.github/workflows/ios.yml; m_wf=$(save "ios.yml changed after the merge")
 git checkout -q -b s "$m"; echo s2 >scripts/ios-ci.sh; m_sh=$(save "ios-ci.sh changed after the merge")
+git checkout -q -b t2 "$m"; echo t2 >.github/ci/ios-times.tsv; m_times=$(save "the UI split changed after the merge")
 git checkout -q -b open "$c3"; echo 3 >ios/a; u=$(save "same files, never merged")
 
 mkdir "$t/jobs"
@@ -67,6 +68,7 @@ case_ "even while main's own run is still going" "$m" 0 "runs/8" "$(pr 8 "$p")" 
 case_ "a changed ios/ tree falls back to main" "$m_ios" 1 "$none" "$(pr 8 "$p")"
 on=w case_ "a changed ios.yml falls back to main" "$m_wf" 1 "$none" "$(pr 8 "$p")"
 on=s case_ "a changed ios-ci.sh falls back to main" "$m_sh" 1 "$none" "$(pr 8 "$p")"
+on=t2 case_ "a changed UI split falls back to main" "$m_times" 1 "$none" "$(pr 8 "$p")"
 case_ "the fallback passes on main's green run" "$m_ios" 0 "on main.*runs/9" "$(pr 8 "$p")" "$(run 9 "$m_ios" push completed success)"
 case_ "an unmerged branch with the same files does not count" "$m" 1 "$none" "$(pr 8 "$u")"
 jobs 10 "$unit" "$build" "$plan" "$rest" "$(job tools failure ubuntu-latest)"

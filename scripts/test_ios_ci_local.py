@@ -48,13 +48,26 @@ class T(unittest.TestCase):
             with self.assertRaises(r.Unsupported):
                 r.subst("${{ %s }}" % bad, ctx)
 
+    def test_step_conditions(self):
+        env = {"UNIT": "true"}
+        alive = "${{ !cancelled() && steps.sim.outcome == 'success' && env.UNIT == 'true' }}"
+        self.assertTrue(r.wanted(alive, env, "an earlier step", True))     # a red step before does not stop it
+        self.assertFalse(r.wanted(alive, {"UNIT": "false"}, None, True))
+        self.assertFalse(r.wanted(alive, env, None, False))
+        self.assertTrue(r.wanted("env.UNIT == 'true'", env, None, True))
+        self.assertFalse(r.wanted("env.UNIT == 'true'", env, "an earlier step", True))
+        self.assertFalse(r.wanted("${{ !cancelled() && github.event_name != 'pull_request' }}", env, None, True))
+        for bad in ("failure()", "success() || failure()", "github.ref == 'x'"):
+            with self.assertRaises(r.Unsupported):
+                r.wanted(bad, env, None, True)
+
     def test_real_workflow_check_names(self):
         import shutil
         if not shutil.which("yq"):
             self.skipTest("no yq")
         w = json.loads(subprocess.check_output(["yq", "-o=json", ".", os.path.join(ROOT, ".github/workflows/ios.yml")]))
         names = [c[0] for c in r.checks(w)]
-        for n in ("build-test", "unit-tests-ios-26-compat", "ui-tests (plan)", "ui-tests (rest)"):
+        for n in ("build-test", "unit-tests-ios-26-compat", "ui-tests (data)", "ui-tests (trips)", "ui-tests (rest)"):
             self.assertIn(n, names)
         self.assertNotIn("tools", names)
         self.assertNotIn("screenshots", names)
@@ -321,13 +334,16 @@ class RealWorkflow(unittest.TestCase):
             open(out, "w").close()
             ctx = {"matrix": entry or {}, "runner": {"temp": tmp}, "steps": {}}
             del ran[:]
-            failed = r.run_steps(job, ctx, {"GITHUB_OUTPUT": out}, tmp, os.path.join(tmp, "log"), 2 ** 40, out, "Xcode", "xcodegen", name, {}, [])
+            env = {k: r.subst(str(v), {"matrix": entry or {}}) for k, v in (job.get("env") or {}).items()}
+            failed = r.run_steps(job, ctx, {**env, "GITHUB_OUTPUT": out}, tmp, os.path.join(tmp, "log"), 2 ** 40, out, "Xcode", "xcodegen", name, {}, [])
             self.assertIsNone(failed, name)
-            if "ui-tests" in name:
-                self.assertTrue(any("ui-summary" in s for s in ran), name + ": the summary step did not run")
+            if name == "build-test" or name.startswith("ui-tests"):
+                self.assertTrue(any("ui-summary" in s for s in ran), name + ": the UI summary step did not run")
+                self.assertEqual(any("xcodebuild test" in s for s in ran), name == "build-test", name + ": the unit tests")
+                self.assertFalse(any("iPhone 17e" in s for s in ran), name + ": the small phone is for main and manual runs")
             names.append(name)
         self.assertIn("build-test", names)
-        self.assertIn("ui-tests (plan)", names)
+        self.assertIn("ui-tests (data)", names)
 
 
 class DiffBusy(unittest.TestCase):
