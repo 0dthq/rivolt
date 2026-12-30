@@ -243,6 +243,15 @@ final class NowChargeAnswerTests: XCTestCase {
         XCTAssertNotEqual(try card(kw: 11).chargeAnswer.sub, "Starting to charge…")
     }
 
+    func testAnAgingChargeShowsItsLastPowerWithItsAge() throws {
+        let c = try card(kw: 101, age: 300)
+        XCTAssertEqual(c.powerFigure.value, "101")
+        XCTAssertEqual(c.powerFigure.note, "Power · 5 min ago")
+        for kw: Double? in [nil, 0] {
+            XCTAssertNil(try card(kw: kw, age: 300).powerFigure.value, "no reading: no dash and no 0")
+        }
+    }
+
     func testTheChipOfTheChargingCardDropsAFullBy() {
         XCTAssertEqual(NowCard.softChip("Charging · 11 kW · full by 3:24 PM"), "Charging · 11 kW")
     }
