@@ -558,7 +558,7 @@ export default function SignupPage() {
                     <span
                       className={c.ok ? "text-emerald-400" : "text-neutral-500"}
                     >
-                      <Icon svg={c.ok ? doneIcon : ruleOpenIcon} />
+                      <Icon svg={c.ok ? doneIcon : ruleOpenIcon} label={c.ok ? "Met:" : "Not met:"} />
                     </span>
                     <span className={c.ok ? "text-neutral-300" : "text-neutral-500"}>
                       {c.label}

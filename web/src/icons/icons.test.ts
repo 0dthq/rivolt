@@ -23,13 +23,16 @@ const DRAWINGS = [
 // Tests, this folder and the admin pages are not looked at.
 const notScanned = (path: string) => /\.test\.tsx?$|^(test|icons|contract|lib\/__fixtures__)\/|(^|\/)(admin\/|Admin)|^lib\/admin/.test(path);
 // "×" is also the sign for "times" in sentences: only one that stands alone (a button's whole text, or a string of its own) is an icon.
-const GLYPHS = /[◀▶‹›✕✓⚠☾★☆✦⤢↗⇅▾▸]|📅|🕐|🏠|📲|⚡|(^|[>"'`])\s*×\s*($|[<"'`])/u;
+// An arrow inside a sentence ("Home → Cabin") is text; one that opens or closes a label is an icon, and so is a leading "+".
+const GLYPHS = /[◀▶‹›▲▼↑↓○✕✓⚠☾★☆✦⤢↗⇅▾▸]|📅|🕐|🏠|📲|⚡|(^|[>"'`])\s*×\s*($|[<"'`])|(^\s*|[>"'`]\s*)←|→\s*($|[<"'`])|>\s*\+ \p{L}|^\s*\+ \p{L}/u;
 
 function sources(dir = "src"): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
     e.isDirectory() ? sources(join(dir, e.name)) : /\.(tsx?|css)$/.test(e.name) ? [join(dir, e.name)] : [],
   );
 }
+// Signs that are text, not icons: the Markdown reader's table of HTML entities, and the arrow between an arrival and a departure time.
+const TEXT = [/^lib\/miniMarkdown\.tsx: const ENTITIES/, /^plan\/StopCard\.tsx: \{arrive && leave && /];
 // Comments may show a glyph to explain what is drawn.
 const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
 
@@ -50,7 +53,7 @@ describe("the icon set", () => {
         ...text.split("\n").filter((line) => GLYPHS.test(line)).map((line) => `${path}: ${line.trim()}`),
       ];
     });
-    expect(found).toEqual([]);
+    expect(found.filter((f) => !TEXT.some((t) => t.test(f)))).toEqual([]);
   });
 
   // The set is on a 24-unit grid and each path says fill="currentColor": both matter where the markup is put into a page or a drawing.

@@ -338,7 +338,7 @@ function Statement({
           </div>
           {delta != null && (
             <div className={`pb-1.5 text-sm tabular-nums ${delta > 0 ? "text-amber-300" : "text-emerald-300"}`}>
-              <Icon svg={delta > 0 ? trendUpIcon : trendDownIcon} /> {Math.abs(delta * 100).toFixed(0)}% vs{" "}
+              <Icon svg={delta > 0 ? trendUpIcon : trendDownIcon} label={delta > 0 ? "Up" : "Down"} /> {Math.abs(delta * 100).toFixed(0)}% vs{" "}
               {deltaLabel}
             </div>
           )}

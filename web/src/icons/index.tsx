@@ -1,6 +1,6 @@
 // Every UI icon, one file per meaning in ./set (MingCute, Apache 2.0: set/LICENSE; "-on" is the selected or filled state, exported as ...SelectedIcon).
 // A change of icon set changes those files only. Named re-exports, not a glob: each page's chunk carries just the icons it draws.
-// The iPhone app names its icons after the same files (ios/Rivolt/Theme/AppIcon.swift); icons.test.ts holds the two together.
+// Some files have no user here: the iPhone app draws its icons from the same folder and names them after the same files.
 import type { CSSProperties, HTMLAttributes, SVGProps } from "react";
 
 // The markup put into the page below is this folder's own files, built into the app: nothing a person or a server wrote. Pass no other string.
