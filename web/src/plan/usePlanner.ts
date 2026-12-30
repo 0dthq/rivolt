@@ -20,7 +20,7 @@ import { plannedEnds, plannedTripOf, rememberPlanned, routesOfDays, type Planned
 import type { ReplanAnswer } from "./ReplanFromHere";
 import { chargingStopCount, stopsBucket } from "./waypoints";
 import { ASK_LIMIT_MS, orNoTruck } from "./noTruck";
-import { DRAFT_EVENT, KEEP_EVENT, KEPT_MAX_AGE_MS, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
+import { DRAFT_EVENT, keepPlannerDraft, savePlannerDraft, takeKeptDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
 import { askPlaceName, atHome } from "./places";
 import { assumedStart, usualHomeKw, type StartCharge } from "./startCharge";
 import { DriveMode, changedTrip, failedOver, incompletePlan, inputsToStore, type FormFields, NotPlannedError, Selection, collectInputs, retryAfterReconnect, totalsOf, haversineMeters, HOME_LABEL_RADIUS_M, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, isTruckStart, OtherTruckStartError, writeLastTrip } from "./plannerHelpers";
@@ -251,11 +251,14 @@ export function usePlanner() {
     const save = () => {
       if (draftRef.current) savePlannerDraft({ ...draftRef.current, ...(planUpRef.current ? { planAfter: plannedByItselfRef.current ? "tell" : "again" } : {}) });
     };
-    // Leaving to connect a truck: the form only, so no plan is made by itself on the way back.
-    const keep = () => { if (draftRef.current) savePlannerDraft(draftRef.current, Date.now(), KEPT_MAX_AGE_MS); };
     window.addEventListener(DRAFT_EVENT, save);
-    window.addEventListener(KEEP_EVENT, keep);
-    return () => { window.removeEventListener(DRAFT_EVENT, save); window.removeEventListener(KEEP_EVENT, keep); };
+    return () => {
+      window.removeEventListener(DRAFT_EVENT, save);
+      // Left for Settings, by whichever link: connecting a truck is there. The address is already the new one when the planner goes.
+      const who = qcEarly.getQueryData<{ user_id?: string }>(["auth", "me"])?.user_id;
+      if (!demo && who && draftRef.current && window.location.pathname === "/settings") keepPlannerDraft(draftRef.current, who);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once; both are fixed for the life of the planner
   }, []);
   const planUpRef = useRef(false);
   // The plan was made again after a reload and the person has not asked for one since: the next reload says so instead of asking once more.
@@ -297,7 +300,7 @@ export function usePlanner() {
   useEffect(() => {
     if (lastTripApplied) return;
     if (homeQuery.isLoading) return;
-    const draft = takePlannerDraft();
+    const draft = takePlannerDraft() ?? (demo ? null : takeKeptDraft(qcEarly.getQueryData<{ user_id?: string }>(["auth", "me"])?.user_id));
     setLastTripApplied(true);
     if (tripRef.current.seq > 0) return;
     if (draft) {

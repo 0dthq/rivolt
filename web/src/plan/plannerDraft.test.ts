@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { DRAFT_KEY, DRAFT_MAX_AGE_MS, KEPT_MAX_AGE_MS, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
+import { DRAFT_KEY, DRAFT_MAX_AGE_MS, keepPlannerDraft, KEPT_MAX_AGE_MS, savePlannerDraft, takeKeptDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
 import { noRoutePrefs } from "./routePrefs";
 
 const draft = (over: Partial<PlannerDraft> = {}): PlannerDraft => ({
@@ -41,11 +41,15 @@ describe("plannerDraft", () => {
     expect(takePlannerDraft(1000)).toBeNull();
   });
 
-  it("keeps a draft left to connect a truck for its own longer time", () => {
-    savePlannerDraft(draft(), 1000, KEPT_MAX_AGE_MS);
-    expect(takePlannerDraft(1000 + DRAFT_MAX_AGE_MS + 1)).toEqual(draft());
-    savePlannerDraft(draft(), 1000, KEPT_MAX_AGE_MS);
-    expect(takePlannerDraft(1000 + KEPT_MAX_AGE_MS + 1)).toBeNull();
+  it("gives a form kept across Settings only to the account that typed it, for an hour", () => {
+    keepPlannerDraft(draft(), "a", 1000);
+    expect(takePlannerDraft(2000)).toBeNull();
+    expect(takeKeptDraft("a", 1000 + DRAFT_MAX_AGE_MS + 1)).toEqual(draft({ who: "a" }));
+    keepPlannerDraft(draft(), "a", 1000);
+    expect(takeKeptDraft("b", 2000)).toBeNull();
+    expect(takeKeptDraft("a", 2000)).toBeNull();
+    keepPlannerDraft(draft(), "a", 1000);
+    expect(takeKeptDraft("a", 1000 + KEPT_MAX_AGE_MS + 1)).toBeNull();
   });
 
   it("ignores garbage and other versions without throwing", () => {
