@@ -2,7 +2,7 @@ import { chargesAllQuery } from "../lib/activityLists";
 import { ENERGY_ESTIMATED_TOTAL_NOTE } from "../lib/energyEstimated";
 import { appPath, inDemo } from "../lib/demo";
 import { usePreferences } from "../lib/preferences";
-import { YearCard } from "../components/YearCard";
+import { YearCard, useYearThere } from "../components/YearCard";
 import { ProLimitNotice } from "../components/ProLimitNotice";
 import { ProSheet, ProSheetPreload } from "../components/ProSheetLazy";
 import { proLimitOf } from "../lib/proLimit";
@@ -19,9 +19,9 @@ import { ProNote } from "../components/ProTag";
 import { buildMonthShareModel, shareFileName } from "../lib/shareCard";
 import { ShareSheet } from "../components/ShareSheet";
 import { ShareNudge, readShareNudgeDismissed, rememberShareNudgeDismissed, shareNudgeShows } from "../components/ShareNudge";
-import { SavingsCard } from "../components/SavingsCard";
-import { CoachCard } from "../components/CoachCard";
-import { OffpeakPrompt } from "../components/OffpeakPrompt";
+import { SavingsCard, useSavingsThere } from "../components/SavingsCard";
+import { CoachCard, useCoachThere } from "../components/CoachCard";
+import { OffpeakPrompt, useOffpeakThere } from "../components/OffpeakPrompt";
 import { fetchSavings, offpeakShareOf } from "../lib/savings";
 import { HomeRateEstimatedContext, kindSegments, placeKindSegments, placeSegments, ReceiptRow, SplitBar } from "../components/money";
 import { useDesignPreview } from "../lib/config";
@@ -132,6 +132,11 @@ export default function MoneyPage() {
   const homeRateEstimated = chargingQ.data?.home_price_source === "state_average";
 
   const m = monthQ.data?.data;
+  // The receipts carry buttons, so nothing is put above them once they are drawn. Decided when they are first drawn: a card
+  // whose answer is already there stands above them; one that answers later is below them for this visit.
+  const yearThere = useYearThere();
+  const [yearAbove, setYearAbove] = useState<boolean | null>(null);
+  if (yearAbove === null && m) setYearAbove(yearThere);
   const isSample = monthQ.data?.source === "fixture";
   const months = summaryQ.data?.data.months ?? [];
 
@@ -152,7 +157,7 @@ export default function MoneyPage() {
       <VehicleScopeNote />
       <ProNote>Full history is part of Pro</ProNote>
 
-      {!isSample && <YearCard />}
+      {!isSample && yearAbove !== false && <YearCard />}
 
       {isSample && (
         <div
@@ -183,6 +188,7 @@ export default function MoneyPage() {
       ) : m ? (
         <Statement vehicleID={vehicleID} toConfirm={summaryQ.data?.data.to_confirm_count ?? null} confirmCharges={confirmCharges} askShare={params.get("share") === "1"} sample={isSample} m={m} months={months} metric={metric} onMetric={setMetric} filter={filter} onFilter={setFilter} />
       ) : null}
+      {!isSample && yearAbove === false && <YearCard />}
     </div>
     </HomeRateEstimatedContext.Provider>
   );
@@ -316,10 +322,20 @@ function Statement({
   const chargingSettings = useQuery({ queryKey: ["charging-settings"], queryFn: () => backend.getChargingSettings(), staleTime: 60_000, retry: 0 });
   const rateSet = (chargingSettings.data?.home_price_per_kwh ?? 0) > 0;
 
+  const coachShown = coachOn && !sample && !inDemo();
+  const offpeakThere = useOffpeakThere(rateSet);
+  const savingsThere = useSavingsThere();
+  const coachThere = useCoachThere(vehicleID, coachShown);
+  // Where each card stands is fixed when the list is drawn (see yearAbove). On a wide window the grid places savings and coach.
+  const [above] = useState(() => ({ offpeak: offpeakThere, savings: savingsThere, coach: coachThere }));
+  const offpeak = <OffpeakPrompt homeRateSet={rateSet} />;
+  const savings = <SavingsCard area="m-save" />;
+  const coach = coachShown && <CoachCard area="m-coach" vehicleID={vehicleID} />;
+
   return (
     <>
       {((m.spend.observed_estimate_sessions ?? 0) > 0 || (m.spend.unpriced_fast_sessions ?? 0) > 0) && <ObservedEstimateNotice />}
-      <OffpeakPrompt homeRateSet={rateSet} />
+      {above.offpeak && offpeak}
       <section data-ui-area="m-hero" className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4 sm:p-5" aria-label="Statement">
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
           {m.is_current_month && (
@@ -551,8 +567,8 @@ function Statement({
             </div>
           </Card>
 
-          <SavingsCard area="m-save" />
-          {coachOn && !sample && !inDemo() && <CoachCard area="m-coach" vehicleID={vehicleID} />}
+          {above.savings && savings}
+          {above.coach && coach}
 
           <Card title="Receipts" area="m-receipts">
             <div className="mb-3 flex flex-wrap gap-1 text-xs" role="group" aria-label="Filter receipts">
@@ -590,8 +606,12 @@ function Statement({
               total yet.
             </p>
           </Card>
+          {!above.savings && savings}
+          {!above.coach && coach}
         </>
       )}
+
+      {!above.offpeak && offpeak}
 
       {notes.length > 0 && (
         <Card title="About these numbers">

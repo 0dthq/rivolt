@@ -4,6 +4,7 @@ import { fireEvent } from "@testing-library/dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import MoneyPage from "./MoneyPage";
+import yearInRivolt from "../../../ios/RivoltTests/Fixtures/year_in_rivolt.json";
 import { currentMonth, ledgerMonthFixture } from "../lib/ledger";
 import { stubFetchRoutes } from "../test/fetchRoutes";
 
@@ -31,6 +32,7 @@ describe("MoneyPage", () => {
   });
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -119,6 +121,30 @@ describe("MoneyPage", () => {
     renderAt("/money");
     expect(await screen.findByText(/Sample data\./)).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Statement" })).toBeInTheDocument();
+  });
+
+  it("puts a year card that answers after the statement below it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-15T12:00:00Z"));
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    const fetched = stubFetchRoutes({
+      "/api/vehicles": { body: [] },
+      "/api/ledger/monthly": { body: ledgerMonthFixture(currentMonth()) },
+    });
+    const answer = fetched.getMockImplementation()!;
+    fetched.mockImplementation(async (input) => {
+      if (String(input).includes("/api/year-in-rivolt")) {
+        await held;
+        return Response.json(yearInRivolt);
+      }
+      return answer(input);
+    });
+    renderAt("/money");
+    const statement = await screen.findByRole("region", { name: "Statement" });
+    release();
+    const year = await screen.findByRole("button", { name: "See your year" });
+    expect(statement.compareDocumentPosition(year) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("shows an error instead of fake numbers on a server failure", async () => {
