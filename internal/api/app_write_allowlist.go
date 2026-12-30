@@ -304,9 +304,11 @@ func chargePricingPath(p string) (confirm, ok bool) {
 
 // appOwnChargerPath reports whether the request is one of the web's writes for fast chargers the person named (design key named_chargers,
 // 404 while it is off): PUT /api/charges/{id}/charger, POST .../charger/skip, and PATCH, DELETE or POST .../unfill on
-// /api/own-chargers/{uuid}, canonical (lower-case, hyphenated). Names and which charge carries them, the caller's own only (another user's
-// id is a 404); no charge, price or drive is written or removed. The worst a leaked token can do is rename, add or delete those names; a
-// deleted one is only in a backup.
+// /api/own-chargers/{uuid}, canonical (lower-case, hyphenated). The caller's own only (another user's id is a 404), 30 a minute. What a
+// leaked token can do: add, rename or delete the names and choose which charges carry them; skip the question on a charge (undone only by
+// naming it); and, when a name has a network, put that network on a charge that had none (or what naming put there) and close or reopen its
+// "which network?" question. No price, energy or drive on a stored charge is changed, but a network set this way can decide how later fast
+// charges at that spot are priced (NearestVerifiedNetwork). A deleted name is only in a backup.
 func appOwnChargerPath(method, p string) bool {
 	if tail, ok := chargeSubPath(p); ok {
 		return method == http.MethodPut && tail == "charger" || method == http.MethodPost && tail == "charger/skip"
