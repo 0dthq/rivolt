@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "./axe";
-import { DEMO_PLAN, stubApi } from "./stub";
+import { DEMO_PLAN, stubApi, withLine } from "./stub";
 
 // Planner: a compact route chooser instead of stacked alternative cards.
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
@@ -20,7 +20,7 @@ const alt = {
     { ...DEMO_PLAN.Routes[0].Waypoints[2], ArrivalSoC: 31, DepartureSoC: 31 },
   ],
 };
-const plan = { ...DEMO_PLAN, Routes: [DEMO_PLAN.Routes[0], alt], costs: [DEMO_PLAN.costs[0], { ...DEMO_PLAN.costs[0], dcfc_spend_low: 17.9, dcfc_spend_high: 17.9 }] };
+const plan = withLine({ ...DEMO_PLAN, Routes: [DEMO_PLAN.Routes[0], alt], costs: [DEMO_PLAN.costs[0], { ...DEMO_PLAN.costs[0], dcfc_spend_low: 17.9, dcfc_spend_high: 17.9 }] });
 
 for (const theme of ["dark", "light"] as const) {
   for (const v of [

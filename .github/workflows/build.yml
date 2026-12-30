@@ -104,6 +104,9 @@ jobs:
     outputs:
       web: ${{ steps.f.outputs.web }}
       go: ${{ steps.f.outputs.go }}
+      # web and/or ios, when the change reaches the Go tests only through files they read: go-shard then has the one shard "reads".
+      go_reads: ${{ steps.f.outputs.go_reads }}
+      go_shards: ${{ steps.f.outputs.go_shards }}
       chart: ${{ steps.f.outputs.chart }}
       reuse: ${{ steps.r.outputs.reuse }}
       parent: ${{ steps.r.outputs.parent }}
@@ -134,7 +137,8 @@ jobs:
           if [ "${{ github.event_name }}" != "pull_request" ]; then
             # A reused notes-only commit runs no test job (the parent's code, proven green); everything else runs everything.
             all=true; [ "$REUSE" = true ] && all=false
-            echo "web=$all" >> "$GITHUB_OUTPUT"; echo "go=$all" >> "$GITHUB_OUTPUT"; echo "chart=$all" >> "$GITHUB_OUTPUT"; exit 0
+            echo "web=$all" >> "$GITHUB_OUTPUT"; echo "go=$all" >> "$GITHUB_OUTPUT"; echo "chart=$all" >> "$GITHUB_OUTPUT"
+            echo 'go_shards=["a","b","vet"]' >> "$GITHUB_OUTPUT"; exit 0
           fi
           # Non-code paths (the ones push events ignore) trigger nothing.
           # Markdown under web/ is shipped page content, so it still counts.
@@ -145,23 +149,27 @@ jobs:
           # README-only PR ran every suite. HEAD^1 is the base tip the merge
           # was built on, so HEAD^1..HEAD is exactly what this PR changes.
           if git rev-parse -q --verify HEAD^2 >/dev/null; then RANGE="HEAD^1 HEAD"; else RANGE="$BASE...HEAD"; fi
-          files=$(git diff --name-only $RANGE | grep -v -E '^docs/|^deploy/|^docker-compose[^/]*\.yml$|^LICENSE$|^\.editorconfig$' | awk '!/\.md$/ || /^web\//' || true)
+          # --no-renames: a file moved into web/ or ios/ is also a change to where it was.
+          files=$(git diff --name-only --no-renames $RANGE | grep -v -E '^docs/|^deploy/|^docker-compose[^/]*\.yml$|^LICENSE$|^\.editorconfig$' | awk '!/\.md$/ || /^web\//' || true)
           echo "$files"
-          # web: anything under web/. go: anything else that isn't web/
+          # web: anything under web/. go: anything else that isn't web/ or ios/
           # (Go code, go.mod, migrations, embedded data, the Dockerfile,
           # this workflow). Workflow edits run both halves.
           web=false; go=false
           if echo "$files" | grep -q '^web/'; then web=true; fi
-          if echo "$files" | grep -v '^web/' | grep -q .; then go=true; fi
+          if echo "$files" | grep -v -E '^web/|^ios/' | grep -q .; then go=true; fi
           # The web suite also reads the shared charger-network vectors
           # (chargerNetwork.vectors.test.ts), so a change there runs web too.
           if echo "$files" | grep -q '^internal/dcfcrates/testdata/'; then web=true; fi
-          # The API contract checks read across the two halves. The Go check that every route the web calls exists on the server
-          # (internal/api/contract_routes_test.go) scans web/src's non-test .ts/.tsx, so a web-only PR that adds or changes an
-          # "/api/..." literal must run the Go job (#1115 went red on main because it did not). Conversely the web check that the
-          # types match the server fixtures (src/contract/*) reads ios/RivoltTests/Fixtures, so a fixture-only PR must run the web job
-          # (iOS and fixture changes already count as Go: they are not under web/).
-          if echo "$files" | grep -E '^web/src/.*\.tsx?$' | grep -v -E '\.test\.tsx?$' | grep -q .; then go=true; fi
+          # Some checks read across the halves. Go tests read web/ and ios/ (the routes the clients call must exist on the server, #1115;
+          # page titles; word lists kept on both sides): .github/ci/go-reads.txt lists them, and go-shard (reads) runs only their packages when
+          # the change has no Go. Conversely the web check that the types match the server fixtures (src/contract/*) reads ios/RivoltTests/Fixtures,
+          # so a fixture-only PR must run the web job.
+          go_reads=""
+          if [ "$go" = false ]; then
+            if echo "$files" | grep -q '^web/'; then go_reads=web; fi
+            if echo "$files" | grep -q '^ios/'; then go_reads="$go_reads ios"; fi
+          fi
           if echo "$files" | grep -q '^ios/RivoltTests/Fixtures/'; then web=true; fi
           if echo "$files" | grep -q '^ops/release/qa-gate/'; then web=true; fi
           if echo "$files" | grep -q '^\.github/'; then web=true; go=true; fi
@@ -171,6 +179,9 @@ jobs:
           chart=false
           if git diff --name-only $RANGE | grep -q -E '^deploy/helm/|^\.github/'; then chart=true; fi
           echo "web=$web" >> "$GITHUB_OUTPUT"; echo "go=$go" >> "$GITHUB_OUTPUT"; echo "chart=$chart" >> "$GITHUB_OUTPUT"
+          echo "go_reads=$(echo $go_reads)" >> "$GITHUB_OUTPUT"
+          shards='["a","b","vet"]'; [ -n "$go_reads" ] && shards='["reads"]'
+          echo "go_shards=$shards" >> "$GITHUB_OUTPUT"
       # Personal data that must never come back into the tree (real coordinates, ids), one fixed string per
       # line in the PRIVACY_DENYLIST secret, so the values themselves are never in the repo. Only file names
       # and commit ids are printed. Skipped where the secret isn't available (a fork, or not set yet). Real
@@ -218,6 +229,34 @@ jobs:
           fi
           if [ "$fail" = 1 ]; then exit 1; fi
           echo "No denylisted values in the tree or in this PR's commits."
+      # One timing file for the whole run: each shard reading "the newest" for itself split the suite differently when a main
+      # build saved new timings between two shard starts, and specs ran nowhere. The shards download this artifact; a re-run
+      # of one shard gets the same one.
+      - name: Pick the chromium timings for this run
+        if: steps.f.outputs.web == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: web/e2e-timings
+          key: e2e-timings-chromium-none
+          restore-keys: e2e-timings-chromium-
+      - name: Pick the webkit timings for this run
+        if: steps.f.outputs.web == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: web/e2e-timings
+          key: e2e-timings-webkit-none
+          restore-keys: e2e-timings-webkit-
+      - name: Note what was picked
+        if: steps.f.outputs.web == 'true'
+        run: mkdir -p web/e2e-timings && ls web/e2e-timings | tee web/e2e-timings/picked.txt
+      - name: Hand the timings to the shards
+        if: steps.f.outputs.web == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: e2e-timings
+          path: web/e2e-timings
+          overwrite: true
+          retention-days: 7
 
   web:
     name: web
@@ -231,6 +270,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2 # the second-try list is compared with the base the merge commit was made on
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -254,6 +295,16 @@ jobs:
       - name: Lint web
         working-directory: web
         run: npm run lint
+
+      - name: The list of known second-try tests only gets shorter
+        if: github.event_name == 'pull_request'
+        # HEAD is the merge commit, so its first parent is the base as it is now (the event's base.sha can be old).
+        run: |
+          # The base has no list only on the PR that brings it in.
+          if git cat-file -e "HEAD^1:web/e2e/second-try.json" 2>/dev/null; then
+            git show "HEAD^1:web/e2e/second-try.json" > "$RUNNER_TEMP/second-try.json"
+            node web/scripts/e2e-second-try.mjs shrink "$RUNNER_TEMP/second-try.json"
+          fi
 
       - name: Test web
         working-directory: web
@@ -577,8 +628,9 @@ jobs:
   e2e:
     name: e2e (${{ matrix.suite }} ${{ matrix.project }} ${{ matrix.shard }}/${{ matrix.total }})
     needs: changes
-    # PRs run chromium; main pushes and a manual run run WebKit (below).
-    if: "needs.changes.outputs.web == 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))"
+    # PRs run chromium; pushes to main and release/** and a manual run run WebKit (below). A release/** hotfix is tagged from its own branch: a red
+    # WebKit shard (or a spec that ran in no shard, e2e-ok) fails the run, and tag-validate takes only a successful one.
+    if: "needs.changes.outputs.web == 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))))"
     runs-on: ubuntu-latest
     # WebKit runs in Playwright's own image: its system libraries are not on the runner,
     # and installing them with apt from the runner's mirror stalled 350 to 500 s on some
@@ -591,7 +643,7 @@ jobs:
       fail-fast: false
       matrix:
         # One suite: every spec, with the new look (the only one users get).
-        # PRs: chromium, six shards (about 4,800 test-seconds over 6 x 4 workers: about 200 s a shard; three shards ran 7 to 9 minutes) (WebKit runs beside them in e2e-webkit-pr below, outside e2e-ok, on PRs labelled full-ci only). Main pushes and a
+        # PRs: chromium, six shards (about 4,800 test-seconds over 6 x 4 workers: about 200 s a shard; three shards ran 7 to 9 minutes) (WebKit runs beside them in e2e-webkit-pr below, outside e2e-ok, on PRs labelled webkit-ci only). Pushes to main and release/** and a
         # manual run: WebKit (the iPhone Safari engine; the phone specs and the "@webkit" map specs, see
         # web/playwright.config.ts), four shards. Both are balanced by each spec's test time from main's newest runs
         # (web/scripts/e2e-shard.mjs; e2e-report and the nightly run save the timings). WebKit left the PR path
@@ -664,15 +716,15 @@ jobs:
         run: npm run build
 
       # Per-spec test seconds for this browser from main's newest run (saved by e2e-report on main pushes
-      # and by the nightly run), so the split follows the suite as it is. Missing: the committed snapshot.
-      - name: Restore spec timings
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      # and by the nightly run; picked once per run, in `changes`). Missing: the committed snapshot.
+      - name: This run's spec timings
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: e2e-timings
           path: web/e2e-timings
-          key: e2e-timings-${{ matrix.project }}-none
-          restore-keys: e2e-timings-${{ matrix.project }}-
 
       - name: Playwright (${{ matrix.suite }}, ${{ matrix.project }})
+        id: pw
         working-directory: web
         env:
           CI: "true"
@@ -687,6 +739,33 @@ jobs:
           # Pull requests run the dark test of each light/dark pair (dark is the main scheme); main runs both.
           if [ "${{ github.event_name }}" = "pull_request" ]; then export "$(sh scripts/e2e-dark-only.sh)"; fi
           npx playwright test $(node scripts/e2e-shard.mjs ${{ matrix.shard }} ${{ matrix.total }}) --project=${{ matrix.project }} ${{ matrix.project == 'webkit' && '--pass-with-no-tests' || '' }}
+
+      # A test that failed and then passed on the retry is a red run, unless e2e/second-try.json names it.
+      - name: No pass on the second try
+        if: "!cancelled() && (steps.pw.outcome == 'success' || steps.pw.outcome == 'failure')"
+        working-directory: web
+        run: node scripts/e2e-second-try.mjs check e2e-results/results.json
+
+      # What this shard ran and what the whole suite is, for the check after the shards (scripts/e2e-ran.mjs).
+      - name: What ran in this shard
+        if: "!cancelled() && steps.pw.outcome == 'success'"
+        working-directory: web
+        env:
+          CI: "true"
+          E2E_WEBKIT: "1"
+        run: |
+          [ "${{ github.event_name }}" != "pull_request" ] || export "$(sh scripts/e2e-dark-only.sh)"
+          PLAYWRIGHT_JSON_OUTPUT_NAME=e2e-ran/list.json npx playwright test --list --project=${{ matrix.project }} --reporter=json > /dev/null
+          node scripts/e2e-ran.mjs record e2e-ran/out/${{ matrix.shard }}.json ${{ matrix.shard }} ${{ matrix.total }} e2e-results/results.json e2e-ran/list.json
+      - name: Upload what ran
+        if: "!cancelled() && steps.pw.outcome == 'success'"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: e2e-ran-main-${{ matrix.project }}-${{ matrix.shard }}
+          path: web/e2e-ran/out
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
       - name: Summary (flaky tests)
         if: always()
@@ -768,15 +847,73 @@ jobs:
           export "$(sh scripts/e2e-dark-only.sh)"
           npx playwright test $FILES --project=chromium --retries=0 --timeout=60000 --shard="$SHARD/4" --pass-with-no-tests
 
+  # A new or changed browser test also runs once in WebKit, at normal speed with no retry, label or not: the full WebKit run
+  # waits for main, so a spec that only Safari fails merged green and turned main red (#3137, the sheet drag). The webkit project takes the phone and "@webkit" tests of the files named and no others.
+  e2e-webkit-changed:
+    name: e2e (new and changed tests, WebKit ${{ matrix.shard }}/4)
+    needs: changes
+    if: "needs.changes.outputs.web == 'true' && github.event_name == 'pull_request'"
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2 # the merge commit and its base, to see which specs the pull request touches
+
+      - name: The browser tests this pull request adds or changes
+        id: specs
+        working-directory: web
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE" # the container's user is not the checkout's owner
+          files=$(git diff --name-only --diff-filter=d --relative HEAD^1 HEAD -- 'e2e/*.pw.ts')
+          files=$(echo $files)
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+          echo "${files:-none}"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: steps.specs.outputs.files != ''
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install and build
+        if: steps.specs.outputs.files != ''
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          VERSION=$(node -p "require('./package-lock.json').packages['node_modules/playwright-core'].version")
+          [ "$VERSION" = "1.64.1" ] || { echo "::error::playwright-core is $VERSION but the webkit image is v1.64.1: bump the container tag and digest"; exit 1; }
+          npm run build
+
+      - name: Playwright, WebKit
+        if: steps.specs.outputs.files != ''
+        working-directory: web
+        env:
+          CI: "true"
+          E2E_WEBKIT: "1"
+          E2E_PROJECT: webkit
+          FILES: ${{ steps.specs.outputs.files }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          export "$(sh scripts/e2e-dark-only.sh)"
+          npx playwright test $FILES --project=webkit --retries=0 --shard="$SHARD/4" --pass-with-no-tests
+
   # WebKit on pull requests (Maps 9a): the same specs as main's WebKit shards, four shards, in Playwright's image. A separate job and NOT in
   # e2e-ok's needs, so a Safari failure shows red on the PR (no continue-on-error: a failure is a failure) but does not block the merge button.
-  # Since Dec 11 only on a PR labelled full-ci (the label is read when a push starts the run: add it, then push or re-run): the light PR path is
-  # Chromium only, and WebKit runs on every main push (e2e above, which gates bump-preview through e2e-ok) and nightly. A Safari-only break
+  # Only on a PR labelled webkit-ci, for a change that is about WebKit itself, not by habit (the owner, Dec 30; full-ci is for iPhone code
+  # and starts nothing here). The label is read when a push starts the run: add it, then push. The light PR path is
+  # Chromium only (but for the changed specs, above), and WebKit runs on every main push (e2e above, which gates bump-preview through e2e-ok) and nightly. A Safari-only break
   # now shows up on main after the merge, as "e2e red on main", and holds preview until fixed.
   e2e-webkit-pr:
     name: e2e (webkit PR ${{ matrix.shard }}/${{ matrix.total }})
     needs: changes
-    if: "needs.changes.outputs.web == 'true' && github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-ci')"
+    if: "needs.changes.outputs.web == 'true' && github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'webkit-ci')"
     runs-on: ubuntu-latest
     container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
     timeout-minutes: 15
@@ -817,14 +954,14 @@ jobs:
         working-directory: web
         run: npm run build
 
-      - name: Restore spec timings
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      - name: This run's spec timings
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: e2e-timings
           path: web/e2e-timings
-          key: e2e-timings-webkit-none
-          restore-keys: e2e-timings-webkit-
 
       - name: Playwright (WebKit)
+        id: pw
         working-directory: web
         env:
           CI: "true"
@@ -836,6 +973,33 @@ jobs:
           # The dark test of each light/dark pair only (dark is the main scheme); main and nightly run both.
           export "$(sh scripts/e2e-dark-only.sh)"
           npx playwright test $(node scripts/e2e-shard.mjs ${{ matrix.shard }} ${{ matrix.total }}) --project=webkit --pass-with-no-tests
+
+      # A test that failed and then passed on the retry is a red run, unless e2e/second-try.json names it.
+      - name: No pass on the second try
+        if: "!cancelled() && (steps.pw.outcome == 'success' || steps.pw.outcome == 'failure')"
+        working-directory: web
+        run: node scripts/e2e-second-try.mjs check e2e-results/results.json
+
+      # What this shard ran and what the whole suite is, for the check after the shards (scripts/e2e-ran.mjs).
+      - name: What ran in this shard
+        if: "!cancelled() && steps.pw.outcome == 'success'"
+        working-directory: web
+        env:
+          CI: "true"
+          E2E_WEBKIT: "1"
+        run: |
+          export "$(sh scripts/e2e-dark-only.sh)"
+          PLAYWRIGHT_JSON_OUTPUT_NAME=e2e-ran/list.json npx playwright test --list --project=webkit --reporter=json > /dev/null
+          node scripts/e2e-ran.mjs record e2e-ran/out/${{ matrix.shard }}.json ${{ matrix.shard }} ${{ matrix.total }} e2e-results/results.json e2e-ran/list.json
+      - name: Upload what ran
+        if: "!cancelled() && steps.pw.outcome == 'success'"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: e2e-ran-prwk-${{ matrix.shard }}
+          path: web/e2e-ran/out
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
       - name: Summary (flaky tests)
         if: always()
@@ -853,6 +1017,25 @@ jobs:
             web/e2e/__results__
           if-no-files-found: ignore
           retention-days: 7
+
+  # Every spec of the WebKit PR run ran in exactly one of its shards. Like the shards, not in e2e-ok: red on the PR.
+  e2e-webkit-pr-covered:
+    name: e2e (webkit PR, every spec ran)
+    needs: e2e-webkit-pr
+    if: "!cancelled() && needs.e2e-webkit-pr.result == 'success'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: web/scripts
+      - name: What the shards ran
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: e2e-ran-prwk-*
+          path: ran
+      - name: Every spec ran in exactly one shard
+        run: node web/scripts/e2e-ran.mjs check ran
 
   # Keeps main's Playwright browser cache current for the e2e job's PRs. Only
   # does work when the lockfile (the Playwright version) changed.
@@ -912,7 +1095,7 @@ jobs:
   # failing (#39 sat unmerged). A cancelled run now leaves e2e-ok skipped.
   e2e-ok:
     name: e2e-ok
-    needs: [changes, e2e, e2e-slow]
+    needs: [changes, e2e, e2e-slow, e2e-webkit-changed]
     if: "!cancelled() && !startsWith(github.ref, 'refs/tags/v')"
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -922,13 +1105,29 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           RESULT: ${{ needs.e2e.result }}
           SLOWED: ${{ needs.e2e-slow.result }}
+          WEBKIT: ${{ needs.e2e-webkit-changed.result }}
         run: |
           echo "changes: $CHANGES, e2e: $RESULT"
           # A failed `changes` skips e2e; that must not read as green.
           [ "$CHANGES" = "success" ] || exit 1
           [ "$RESULT" = "success" ] || [ "$RESULT" = "skipped" ] || exit 1
           echo "slowed run of new and changed tests: $SLOWED"
-          [ "$SLOWED" = "success" ] || [ "$SLOWED" = "skipped" ]
+          [ "$SLOWED" = "success" ] || [ "$SLOWED" = "skipped" ] || exit 1
+          echo "WebKit run of new and changed tests: $WEBKIT"
+          [ "$WEBKIT" = "success" ] || [ "$WEBKIT" = "skipped" ]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: needs.e2e.result == 'success'
+        with:
+          sparse-checkout: web/scripts
+      - name: What the shards ran
+        if: needs.e2e.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: e2e-ran-main-*
+          path: ran
+      - name: Every spec ran in exactly one shard
+        if: needs.e2e.result == 'success'
+        run: node web/scripts/e2e-ran.mjs check ran
 
   # A failed WebKit shard on main (a push, or a manual run on main) opens or
   # comments on the "e2e red on main" issue, as the nightly run does; the next
@@ -961,9 +1160,22 @@ jobs:
             web/scripts
             web/e2e
 
+      # A spec that ran in no shard is red on the issue too (e2e-ok fails the run for it).
+      - name: What the shards ran
+        if: needs.e2e.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: e2e-ran-main-*
+          path: ran
+      - name: Every spec ran in exactly one shard
+        id: covered
+        if: needs.e2e.result == 'success'
+        continue-on-error: true
+        run: node web/scripts/e2e-ran.mjs check ran
+
       - name: Open, update or clear the issue
         env:
-          RESULT: ${{ needs.e2e.result }}
+          RESULT: ${{ steps.covered.outcome == 'failure' && 'failure' || needs.e2e.result }}
           TITLE: e2e red on main
         run: bash .github/scripts/e2e-red-issue.sh
 
@@ -996,13 +1208,13 @@ jobs:
   go-shard:
     name: go-shard (${{ matrix.shard }})
     needs: changes
-    if: "!startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.go == 'true'"
+    if: "!startsWith(github.ref, 'refs/tags/v') && (needs.changes.outputs.go == 'true' || needs.changes.outputs.go_reads != '')"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [a, b, vet]
+        shard: ${{ fromJSON(needs.changes.outputs.go_shards) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -1043,8 +1255,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/go-build
-          key: go-unit-${{ matrix.shard }}-${{ runner.os }}-${{ steps.ck.outputs.gover }}-${{ steps.ck.outputs.day }}
-          restore-keys: ${{ github.event_name == 'push' && 'no-fallback-on-push-' || format('go-unit-{0}-{1}-{2}-{3}', matrix.shard, runner.os, steps.ck.outputs.gover, steps.ck.outputs.prev) }}
+          key: go-unit-${{ matrix.shard == 'reads' && 'b' || matrix.shard }}-${{ runner.os }}-${{ steps.ck.outputs.gover }}-${{ steps.ck.outputs.day }}
+          restore-keys: ${{ github.event_name == 'push' && 'no-fallback-on-push-' || format('go-unit-{0}-{1}-{2}-{3}', matrix.shard == 'reads' && 'b' || matrix.shard, runner.os, steps.ck.outputs.gover, steps.ck.outputs.prev) }}
 
       # Satisfy `//go:embed all:dist` without running the vite build.
       # Assets() returns nil at runtime when index.html is absent, so
@@ -1061,7 +1273,12 @@ jobs:
       # vet runs alongside the tests instead of before them; both
       # must pass.
       - name: go vet + go test
+        env:
+          SIDES: ${{ needs.changes.outputs.go_reads }}
         run: |
+          # Shard "reads" is a change to web/ or ios/ alone: only the Go tests that read those files (.github/ci/go-reads.txt;
+          # internal/ci turns red on a test that could read them and is not listed).
+          if [ "${{ matrix.shard }}" = reads ]; then bash .github/ci/go-reads.sh $SIDES; exit $?; fi
           # Shard "vet" is go vet over every package and nothing else: beside the race tests on one runner it took 200 s of the
           # shard's time and left the other shard at 80 s.
           if [ "${{ matrix.shard }}" = vet ]; then go vet ./...; exit $?; fi
@@ -1087,12 +1304,12 @@ jobs:
           path: ~/.cache/go-build
           key: ${{ steps.gocache.outputs.cache-primary-key }}
 
-  # The required check "go": passes only when both shards above passed. Not skipped when a shard fails (a skipped
-  # required check would read as passed), and skipped with them when the change touches no Go.
+  # The required check "go": passes only when every go-shard above passed. Not skipped when a shard fails (a skipped
+  # required check would read as passed), and skipped with them when the change needs no Go at all.
   go:
     name: go
     needs: [changes, go-shard]
-    if: "!cancelled() && !startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.go == 'true'"
+    if: "!cancelled() && !startsWith(github.ref, 'refs/tags/v') && (needs.changes.outputs.go == 'true' || needs.changes.outputs.go_reads != '')"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -1118,6 +1335,8 @@ jobs:
         run: bash .github/scripts/policy-date-check.test.sh
       - name: The release verdict's final-gate mirror
         run: bash .github/ci/release-verdict.test.sh
+      - name: The tag's green-build check (shell tests)
+        run: bash .github/ci/green-build.test.sh
       - name: The preview tags guard
         run: bash .github/ci/preview-tags-agree.test.sh
       - name: Notes-only reuse check (shell tests)
@@ -1130,6 +1349,8 @@ jobs:
         run: bash .github/ci/ios-restart.test.sh
       - name: The cloud pin wiring in bump-prod
         run: bash .github/ci/cloud-pin-wiring.test.sh
+      - name: Which WebKit run a pull request gets
+        run: bash .github/ci/webkit-lanes.test.sh
       - name: Policy text changed, date moved
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -1238,20 +1459,28 @@ jobs:
 
   # The integration tests, in three shards that run side by side (the one job took 222 s plus 40 s of extra runs). Shards "a" and
   # "b" run the packages listed in the step below, shard "c" runs every other integration package, so a new package is covered
-  # without touching this file; only the balance drifts. Every shard runs twice, side by side: with the request pool on (the server
-  # with row-level security) and off (RIVOLT_REQUEST_DATABASE_URL unset: everything on the one owner pool, as a self-hosted install
-  # runs). The required check "integration" is the job after this one.
+  # without touching this file; only the balance drifts. Every package runs with the request pool off (RIVOLT_REQUEST_DATABASE_URL
+  # unset: everything on the one owner pool, as a self-hosted install runs). internal/api, the one package whose tests read the switch
+  # (internal/ci checks that), runs a second time with it on (the server with row-level security): shard b, pool on.
+  # The required check "integration" is the job after this one.
   integration-shard:
     name: integration-shard (${{ matrix.shard }}, pool ${{ matrix.pool }})
     needs: changes
     if: "!startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.go == 'true'"
     runs-on: ubuntu-latest
+    env:
+      # No testcontainers cleanup container (Ryuk) on a runner that is thrown away after the job. Packages of one `go test`
+      # share it: one that attaches while it is exiting is not held, and it removes that package's Postgres mid-run.
+      TESTCONTAINERS_RYUK_DISABLED: "true"
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         shard: [a, b, c]
         pool: ['on', 'off']
+        exclude:
+          - {shard: a, pool: 'on'}
+          - {shard: c, pool: 'on'}
     # GitHub-hosted ubuntu runners ship Docker, which testcontainers-go
     # talks to over the default unix socket — no extra service: block
     # needed.
@@ -1345,6 +1574,7 @@ jobs:
             b) pkgs=$(for d in $shard_b; do echo "$d"; done) ;;
             c) pkgs=$(echo "$all" | grep -vxF "$listed") ;;
           esac
+          if [ "${{ matrix.pool }}" = on ]; then pkgs=./internal/api; fi
           echo "integration packages (shard ${{ matrix.shard }}, pool ${{ matrix.pool }}):"; echo "$pkgs"
           go test -tags=integration -count=1 -timeout=10m $pkgs
 
@@ -1362,8 +1592,8 @@ jobs:
           bash .github/scripts/require-pass-count.sh reauth20.log 20 TestStaleRaiseRacingASignInOrOutCommitCannotFlagTheUser TestAFlagRaisedBetweenLoginsClearAndTheSaveIsClearedByTheSave
 
       - name: Save Go build cache
-        # One of each shard's two runs saves: both compile the same objects under the same key.
-        if: success() && matrix.pool == 'on' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gocache.outputs.cache-hit != 'true'
+        # One run per shard saves: the pool-off one, which compiles every package of the shard.
+        if: success() && matrix.pool == 'off' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gocache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/go-build
@@ -1953,7 +2183,7 @@ jobs:
           echo "Tag $TAG is a $kind tag."
 
       # A final (vX.Y.Z) needs its hand-written notes in the tagged commit: release-notes/vX.Y.Z.md, a few user-facing lines. The GitHub
-      # release is created from that file (release-notes.yml). A release candidate has no notes file; it gets the generated list.
+      # release is created from that file (release-notes.yml). A final is cut at its rc's commit, so release.yml also wants the file for an rc; the rc's own release is the generated list.
       - name: Require the release notes file (final tags)
         if: steps.kind.outputs.kind == 'final'
         env:
@@ -1989,32 +2219,12 @@ jobs:
       - name: Confirm SHA has a successful build run
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
-        run: |
-          set -e
-          # The tagged commit must have at least one successful build
-          # workflow run targeting it. Tagging a docs-only commit (or
-          # a commit before its main build finished) returns no rows.
-          # A successful push build on main or on a release/** hotfix
-          # branch both publish 'sha-<short>', so either qualifies. So
-          # does a successful manual run on main: it runs the same jobs
-          # (WebKit included) and bump-preview deploys it, and it is the
-          # fix for a merge whose push event was dropped. Without it such
-          # a SHA reached preview but could not be tagged.
-          count=$(gh run list \
-            --repo "${{ github.repository }}" \
-            --workflow build.yml \
-            --commit "$SHA" \
-            --status success \
-            --limit 20 \
-            --json headBranch,event \
-            --jq '[.[] | select((.event == "push" and (.headBranch == "main" or (.headBranch | startswith("release/")))) or (.event == "workflow_dispatch" and .headBranch == "main"))] | length')
-          if [ "${count:-0}" -lt 1 ]; then
-            echo "::error::Tag ${{ github.ref_name }} points at $SHA which has no successful main (push or manual) or release/** build."
-            echo "::error::Tag a commit that's already been built (and ideally soaked on preview)."
-            exit 1
-          fi
-          echo "OK: $SHA has a successful build run."
+        # The tagged commit must have a successful build: a push build on main or on a release/** hotfix branch (both publish
+        # 'sha-<short>'), or a manual run on main (the fix for a merge whose push event was dropped). A docs-only commit, or one whose main
+        # build has not finished, has none.
+        run: bash .github/ci/green-build.sh "$SHA" "$GITHUB_RUN_ID"
 
   retag:
     name: retag

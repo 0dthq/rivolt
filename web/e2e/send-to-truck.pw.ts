@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { DEMO_PLAN, stubApi, VEHICLE_ID } from "./stub";
+import { DEMO_PLAN, stubApi, VEHICLE_ID, withLine } from "./stub";
 
 // "Send to truck" on a planned trip. Every answer is made in the browser: nothing here reaches a server, let alone Rivian.
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
@@ -165,6 +165,87 @@ for (const running of [true, false]) {
     expect(sent.at(-1)?.stops.at(-1)).toEqual({ name: "Old end", lat: to.lat, lon: to.lon });
   });
 }
+
+test("a saved trip goes with its own places while the form holds others that are not planned yet", async ({ page }) => {
+  const sent = await planned(page);
+  const [from, to] = [{ ...HOME, label: "Old start" }, { ...DES_MOINES, label: "Old end" }];
+  await page.route("**/api/trips/saved", (r) => r.fulfill({ json: [{ id: "st-a", name: "Old trip", inputs: { origin: from, destination: to, extra_stops: [] }, plan: planFor(from, to), created_at: WHEN, updated_at: WHEN }] }));
+  await openSaved(page, /Old trip/);
+  await changeTo(page, "Omaha");
+  await expect(page.locator("[data-plan-field][data-heading='To']").first()).toContainText("Omaha");
+  const box = page.locator("[data-send-to-truck]");
+  await box.getByRole("button", { name: "Send to truck" }).click();
+  await expect(box.getByText("Old end")).toBeVisible();
+  await box.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(box.getByRole("status")).toBeVisible();
+  expect(sent).toHaveLength(1);
+  expect(sent[0].stops.at(-1)).toEqual({ name: "Old end", lat: to.lat, lon: to.lon });
+});
+
+// A day used to come with up to three routes, of which only the first was ever shown; the server now sends that one alone. Nothing a person sees
+// or sends may tell the two apart: the page, the map, a day sent to the truck, a re-plan from here.
+for (const width of [393, 1280]) test(`a trip whose days come with one route is the same as with three · ${width}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  const sent = await planned(page);
+  const truck: Pt = { lat: 41, lon: -98, label: "Current location" };
+  const position = { lat: truck.lat, lon: truck.lon, soc: 61, at: WHEN };
+  const night = { l2_kw: 7, until: "08:00", max_soc_pct: 80, name: DES_MOINES.label };
+  const days = (routes: number, from: Pt) => [day(1, from, DES_MOINES, true), day(2, DES_MOINES, OMAHA, false)].map((d) => {
+    const [r] = withLine(d.plan).Routes;
+    const other = (n: number) => ({ ...r, TotalDriveDistanceMeters: 111_000 * n, TotalDriveDurationSec: 7_777 * n, ArrivalSoC: 11 * n, Waypoints: r.Waypoints.map((w, i) => (i === 1 ? { ...w, Name: `Other charger ${n}` } : w)) });
+    const cost = DEMO_PLAN.costs[0];
+    return { ...d, plan: { ...d.plan, Routes: [r, other(1), other(2)].slice(0, routes) }, costs: [cost, { ...cost, dcfc_spend_low: 71, dcfc_spend_high: 72 }, { ...cost, dcfc_spend_low: 81, dcfc_spend_high: 82 }].slice(0, routes) };
+  });
+  const look = async (routes: number) => {
+    sent.length = 0;
+    const plan = { kind: "multiday", request: { start_at: "2026-10-20T13:00:00Z", tz: "America/Chicago", origin: HOME, days: [{ end: DES_MOINES, overnight: night }, { end: OMAHA }] }, days: days(routes, HOME), total: TOTAL };
+    await page.route("**/api/trips/saved", (r) => r.fulfill({ json: [{ id: "st-md", name: "Two days", inputs: { origin: HOME, destination: OMAHA, extra_stops: [DES_MOINES], overnight_flags: [true] }, plan, created_at: WHEN, updated_at: WHEN }] }));
+    await page.route("**/api/trips/saved/st-md/active*", (r) => r.fulfill({ json: { version: 1, saved_trip_id: "st-md", kind: "multiday", day_count: 2, remaining_days: 2, state: "active", current_day: 1, phase: "driving", position, vias_passed: [] } }));
+    const asked: object[] = [];
+    await page.route("**/api/trips/plan-multiday", (r) => {
+      asked.push({ ...(r.request().postDataJSON() as object), start_at: "" });
+      return r.fulfill({ json: { days: days(routes, truck), total: TOTAL, from_position: position } });
+    });
+    const seen: unknown[] = [];
+    const see = async () => {
+      await expect(page.getByRole("button", { name: "Send to truck" })).toHaveCount(2);
+      const maps = page.locator("[data-map-canvas]");
+      await expect(maps).toHaveCount(2); // a day's map mounts after its card
+      for (const m of await maps.all()) {
+        await m.scrollIntoViewIfNeeded();
+        await expect(m).toHaveAttribute("data-map-drawn", /^[1-9]/);
+      }
+      // Each map's chargers answer in their own time, and the line that says so is read with the page.
+      for (const chips of await page.locator("[data-map-chips]").all()) await expect(chips).toContainText("No chargers in this area");
+      seen.push(await page.locator("main").innerText(), await maps.count(), await page.locator("main button").count(), await page.locator(".maplibregl-marker").count());
+    };
+    const send = async (i: number) => {
+      const box = page.locator("[data-send-to-truck]").nth(i);
+      await box.getByRole("button", { name: "Send to truck" }).click();
+      await box.getByRole("button", { name: "Send", exact: true }).click();
+      await expect(box.getByRole("status")).toBeVisible();
+    };
+    await openSaved(page, /Two days/);
+    await expect(page.locator("[data-replan]")).toBeVisible();
+    await see();
+    await send(0);
+    await send(1);
+    const panel = page.locator("[data-replan]");
+    await panel.getByRole("button", { name: "Re-plan from here" }).click();
+    await panel.getByRole("button", { name: "Re-plan", exact: true }).click();
+    await expect.poll(() => asked.length).toBe(1);
+    await expect(page.locator("[data-send-to-truck]").first().getByRole("status")).toHaveCount(0);
+    await see();
+    await send(0);
+    seen.push(asked, sent.map((x) => ({ ...x, send_id: "" })));
+    return seen;
+  };
+  const three = await look(3);
+  expect(three[0]).toContain("Day 2");
+  expect(three[0]).not.toContain("Other charger");
+  expect(three.at(-1)).toHaveLength(3);
+  expect(await look(1)).toEqual(three);
+});
 
 test("with two trucks the trip goes to the one picked on Now", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("rivolt.selectedVehicleID", "second-truck"));

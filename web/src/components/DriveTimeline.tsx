@@ -372,7 +372,7 @@ function Panels(props: {
     if (!el) return;
     const measure = () => setWidth(Math.max(260, Math.round(el.getBoundingClientRect().width)));
     measure();
-    const ro = new ResizeObserver(measure);
+    const ro = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) measure(); }); // see ArcGauge
     ro.observe(el);
     return () => ro.disconnect();
   }, []);

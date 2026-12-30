@@ -1,0 +1,1 @@
+{"enabled": true, "authenticated": true, "mfa_pending": false, "needs_reauth": false, "paused": false, "email": "sample@example.com", "session_days_left": 120}

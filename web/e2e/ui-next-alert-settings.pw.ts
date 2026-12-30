@@ -12,7 +12,7 @@ test.beforeAll(() => fs.mkdirSync(SHOTS, { recursive: true }));
 
 type Body = Record<string, unknown>;
 
-async function open(page: Page, opts: { off?: number; putStatus?: number; home?: boolean; fresh?: boolean; peak?: boolean } = {}) {
+async function open(page: Page, opts: { off?: number; putStatus?: number; home?: boolean; tireLow?: boolean; tireLowOff?: boolean; fresh?: boolean; peak?: boolean } = {}) {
   await page.addInitScript((fresh) => {
     // A device that is already subscribed: the panel reads its switches back from the server.
     const sub = { endpoint: "https://push.test/device-1", toJSON: () => ({ endpoint: "https://push.test/device-1", keys: { p256dh: "a", auth: "b" } }), unsubscribe: async () => true };
@@ -25,10 +25,10 @@ async function open(page: Page, opts: { off?: number; putStatus?: number; home?:
   const puts: Body[] = [];
   let eng = { timezone: "", timezone_stored: false, weekly_recap: false, plug_threshold_pct: 40, plug_remind_at: "20:00" };
   const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
-  await page.route("**/api/push/status", (r) => r.fulfill(json({ enabled: true, subscription_count: 1 })));
+  await page.route("**/api/push/status", (r) => r.fulfill(json({ enabled: true, subscription_count: 1, tire_low_live: !opts.tireLowOff })));
   await page.route("**/api/push/vapid-key", (r) => r.fulfill(json({ public_key: "BAAA" })));
   await page.route("**/api/push/device", (r) =>
-    r.fulfill(json({ preferences: { on_charging_done: true, on_plug_in_reminder: false, on_anomaly: true, on_software_update: true, on_milestones: false, ...(opts.peak ? { on_peak_rate: true } : {}) } })),
+    r.fulfill(json({ preferences: { on_charging_done: true, on_plug_in_reminder: false, on_anomaly: true, on_software_update: true, on_milestones: false, on_tire_low: opts.tireLow, ...(opts.peak ? { on_peak_rate: true } : {}) } })),
   );
   await page.route("**/api/push/subscribe", (r) => {
     const b = r.request().postDataJSON() as { preferences: Body };
@@ -63,6 +63,7 @@ async function open(page: Page, opts: { off?: number; putStatus?: number; home?:
 const plug = (page: Page) => page.getByRole("checkbox", { name: /Plug-in reminder/ });
 const milestones = (page: Page) => page.getByRole("checkbox", { name: /Milestones/ });
 const leftOpen = (page: Page) => page.getByRole("checkbox", { name: /Left open/ });
+const tireLow = (page: Page) => page.getByRole("checkbox", { name: /Low tire pressure/ });
 
 for (const v of [
   { n: "iphone", vp: { width: 390, height: 844 } },
@@ -200,6 +201,25 @@ test("a server without the peak-rate alert shows no row for it", async ({ browse
   await open(page, {});
   await expect(page.getByRole("checkbox", { name: /Left open/ })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: /Charging at the peak rate/ })).toHaveCount(0);
+});
+
+test("Low tire pressure is on as stored, goes through its own opt-in call both ways, and says where it stops", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark", timezoneId: "America/Chicago" });
+  const page = await ctx.newPage();
+  const { offs, optins, puts, subscribes } = await open(page, { off: 200, home: true, tireLow: true });
+  await expect(tireLow(page)).toBeChecked();
+  // The help says it repeats the truck, is no replacement for the truck's own warning, and can be missed.
+  await expect(page.getByText(/doesn't replace the truck's own warning, which you should always follow, and it can be missed if the truck is offline or asleep/)).toBeVisible();
+  await page.getByRole("button", { name: "Stop low-tire notifications" }).click();
+  await expect.poll(() => offs.at(-1)).toEqual({ kind: "tire_low" });
+  await expect(tireLow(page)).not.toBeChecked();
+  await tireLow(page).check();
+  await expect.poll(() => optins.at(-1)).toEqual({ endpoint: "https://push.test/device-1", on_tire_low: true });
+  // No time zone is saved for it (it is not scheduled), and the subscribe call never carries it.
+  expect(puts).toEqual([]);
+  for (const s of subscribes) expect(Object.keys(s)).not.toContain("on_tire_low");
+  await tireLow(page).uncheck();
+  await expect.poll(() => optins.at(-1)).toEqual({ endpoint: "https://push.test/device-1", on_tire_low: false });
   await ctx.close();
 });
 
@@ -233,6 +253,12 @@ for (const w of [390, 1440] as const) {
     });
   }
 }
+
+test("Low tire pressure is not offered while the server does not send it", async ({ page }) => {
+  await open(page, { tireLowOff: true });
+  await expect(plug(page)).toBeVisible();
+  await expect(tireLow(page)).toHaveCount(0);
+});
 
 test("Enable on this device asks for neither software updates nor anomalies", async ({ page }) => {
   const { subscribes } = await open(page, { fresh: true });

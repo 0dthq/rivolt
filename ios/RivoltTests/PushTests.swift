@@ -367,8 +367,25 @@ final class PushPreferencesTests: XCTestCase {
         XCTAssertTrue(on.peakRateKnown && on.onPeakRate)
     }
 
+    func testTireLowIsHiddenUntilTheServerSendsIt() throws {
+        let old = try decode(#"{"on_charging_done":true}"#)
+        XCTAssertFalse(old.onTireLow)
+        XCTAssertFalse(old.tireLowKnown)
+        let off = try decode(#"{"on_tire_low":false}"#)
+        XCTAssertFalse(off.onTireLow)
+        XCTAssertTrue(off.tireLowKnown)
+        XCTAssertTrue(try decode(#"{"on_tire_low":true}"#).onTireLow)
+        // The help states the boundary: it repeats the truck, is no replacement for the truck's own warning, can be
+        // missed, and is on unless turned off. It promises nothing and gives no number or advice.
+        let help = try XCTUnwrap(PushKind.tireLow.help)
+        XCTAssertTrue(help.contains("repeats the truck's own low-pressure warning") && help.contains("doesn't replace the truck's own warning, which you should always follow")
+                      && help.contains("can be missed if the truck is offline or asleep") && help.contains("On unless you turn it off"), help)
+        XCTAssertEqual(PushKind.tireLow.title, "Low tire pressure")
+        XCTAssertEqual(PushKind.tireLow.wireKey, "on_tire_low")
+    }
+
     func testEveryKindHasItsWebWordingAndWireKey() {
-        XCTAssertEqual(PushKind.allCases.count, 5)
+        XCTAssertEqual(PushKind.allCases.count, 6)
         XCTAssertEqual(PushKind.peakRate.wireKey, "on_peak_rate")
         XCTAssertEqual(PushKind.chargingDone.title, "What a charge cost")
         XCTAssertEqual(PushKind.plugInReminder.wireKey, "on_plug_in_reminder")
@@ -381,6 +398,7 @@ final class PushPreferencesTests: XCTestCase {
         XCTAssertEqual(p.onMilestones, true)
         XCTAssertEqual(p.onLeftOpen, true)
         XCTAssertEqual(p.onPeakRate, true)
+        XCTAssertEqual(p.onTireLow, true)
     }
 }
 

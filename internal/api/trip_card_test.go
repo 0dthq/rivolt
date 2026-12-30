@@ -254,6 +254,13 @@ func TestCardStopName(t *testing.T) {
 		// A town or a network the listing doesn't say isn't made up.
 		"Example Mart – Tesla Supercharger": {Name: "Example Mart – Tesla Supercharger", EVNetwork: "Tesla"},
 		"Example Plaza":                     {Name: "Example Plaza", EVNetwork: "Zz Unheard", City: "Lake Foo", State: "NM"},
+		// The archive writes some networks as codes, and lists no town for these: the listed name, then the network.
+		"Gorge Town, CO · Shell Recharge":          {Name: "Gorge Fuel Stop", EVNetwork: "SHELL_RECHARGE", City: "Gorge Town", State: "CO"},
+		"Gorge Outpost · Rivian Adventure Network": {Name: "Gorge Outpost", EVNetwork: "RIVIAN_ADVENTURE"},
+		"Gorge Fuel Stop · Shell Recharge":         {Name: "Gorge Fuel Stop", EVNetwork: "SHELL_RECHARGE"},
+		"Example Market · Electrify America":       {Name: "Example Market", EVNetwork: "Electrify America"},
+		"Electrify America - Example Market":       {Name: "Electrify America - Example Market", EVNetwork: "Electrify America"},
+		"Rivian Adventure Network":                 {EVNetwork: "RIVIAN_ADVENTURE"},
 	} {
 		if got := cardStopName(&chargers.NearPOI{POI: p}); got != want {
 			t.Errorf("%q, want %q", got, want)

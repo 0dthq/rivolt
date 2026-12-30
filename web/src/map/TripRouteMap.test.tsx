@@ -69,9 +69,17 @@ class FakeMap {
   getContainer() { return { clientWidth: 400, clientHeight: 300 }; }
   setPaintProperty() {}
   addSource(id: string, spec?: { data?: unknown }) { this.sources.set(id, { setData: (d: unknown) => { if (id === "rivolt-track") this.lastData = d; } }); if (id === "rivolt-track") this.lastData = spec?.data; }
-  lastData: unknown;
+  get lastData() { return this.trackData.at(-1); }
+  set lastData(d: unknown) { this.trackData.push(d); }
+  trackData: unknown[] = [];
   getSource(id: string) { return this.sources.get(id); }
-  addLayer(l: { id: string }) { this.layers.add(l.id); }
+  // The set's order is the drawing order, later on top; beforeId puts a layer under that one, as the library does.
+  addLayer(l: { id: string }, beforeId?: string) {
+    const order = [...this.layers];
+    const at = beforeId ? order.indexOf(beforeId) : -1;
+    order.splice(at < 0 ? order.length : at, 0, l.id);
+    this.layers = new Set(order);
+  }
   removeLayer(id: string) { this.layers.delete(id); }
   removeSource(id: string) { this.sources.delete(id); }
   getLayer(id: string) { return this.layers.has(id) ? {} : undefined; }
@@ -124,6 +132,24 @@ class FakeResizeObserver {
 
 const wp = (lat: number, lon: number, name: string) => ({ WaypointType: name === "Stop" ? "charger" : "other", Latitude: lat, Longitude: lon, Name: name, MaxPowerKW: 0, ChargeDurationSec: 0, ArrivalSoC: 80, DepartureSoC: 80, AdapterRequired: false });
 // A made-up straight trip near (10, 10).
+const encodeLine = (pts: [number, number][]) => {
+  const enc = (v: number) => {
+    let n = v < 0 ? ~(v << 1) : v << 1;
+    let out = "";
+    while (n >= 0x20) { out += String.fromCharCode((0x20 | (n & 0x1f)) + 63); n >>= 5; }
+    return out + String.fromCharCode(n + 63);
+  };
+  let pl = 0, po = 0, out = "";
+  for (const [la, lo] of pts) {
+    const a = Math.round(la * 1e6), b = Math.round(lo * 1e6);
+    out += enc(a - pl) + enc(b - po);
+    pl = a; po = b;
+  }
+  return out;
+};
+// Every line the map was ever given, as [lat, lon] points: what a person could have seen, not only what is left at the end.
+const everDrawn = (m = FakeMap.last) =>
+  (m?.trackData ?? []).flatMap((d) => (d as { features: { geometry: { coordinates: [number, number][] } }[] }).features.map((f) => f.geometry.coordinates.map(([lon, lat]) => [Number(lat.toFixed(6)), Number(lon.toFixed(6))])));
 const route = { Waypoints: [wp(10, 10, "A"), wp(10.5, 10.5, "Stop"), wp(11, 11, "B")] } as unknown as TripRoute;
 
 describe("TripRouteMap", () => {
@@ -322,6 +348,42 @@ describe("TripRouteMap", () => {
     }
   });
 
+  it("frames for the height the phone's sheet is going to, not for where its slide has got to", async () => {
+    const w = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+    const h = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+    // A sheet going to 100 px; its top edge is where the slide has got to.
+    const sheet = document.createElement("div");
+    sheet.setAttribute("data-plan-sheet", "");
+    sheet.style.height = "100px";
+    document.body.appendChild(sheet);
+    let sheetTop = 0;
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return { top: this === sheet ? sheetTop : 0, bottom: this.hasAttribute("data-map-chips") ? 0 : 800 } as DOMRect;
+    });
+    const bottomAt = async (top: number) => {
+      sheetTop = top;
+      FakeMap.last = undefined; // the map before this one is gone but still answers
+      render(<TripRouteMap route={route} fill />);
+      await waitFor(() => expect(FakeMap.last?.layers.has("rivolt-track-main")).toBe(true));
+      FakeMap.last?.fire("load");
+      await waitFor(() => expect(FakeMap.last?.fitBounds).toHaveBeenCalled());
+      const b = (FakeMap.last?.fitBounds.mock.calls.at(-1)?.[1] as { padding: { bottom: number } }).padding.bottom;
+      cleanup();
+      return b;
+    };
+    try {
+      const rested = await bottomAt(700);
+      expect(rested).toBe(112);
+      expect(await bottomAt(632)).toBe(112); // still 68 px above where it will rest
+    } finally {
+      cleanup();
+      sheet.remove();
+      rect.mockRestore();
+      w.mockRestore();
+      h.mockRestore();
+    }
+  });
+
   // Under 200 px (Safari's aA 300 %) the trip card is display: none: its margin and the room above it are not reserved, so the strip of map keeps them.
   it("reserves room under the route for the trip card only while it is drawn", async () => {
     const w = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
@@ -374,6 +436,17 @@ describe("TripRouteMap", () => {
     expect(loadMapLibre).not.toHaveBeenCalled();
   });
 
+  it("keeps the stops' labels over the charger dots", async () => {
+    // jsdom has no 2D canvas, so no label pictures: a stand-in that draws nothing.
+    const ctx = { measureText: () => ({ width: 40 }), getImageData: (_x: number, _y: number, width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(4) }) };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(new Proxy(ctx, { get: (t, k) => (k in t ? t[k as keyof typeof t] : () => {}), set: () => true }) as never);
+    render(<TripRouteMap route={route} />);
+    await waitFor(() => expect([...(FakeMap.last?.layers ?? [])]).toEqual(expect.arrayContaining(["rivolt-pills", "rivolt-chargers-dots"])));
+    const order = [...FakeMap.last!.layers];
+    expect(order.indexOf("rivolt-chargers-dots")).toBeLessThan(order.indexOf("rivolt-pin-reserve"));
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockRestore();
+  });
+
   it("draws a marker per waypoint and reports a click as the waypoint's index", async () => {
     const onSelect = vi.fn();
     render(<TripRouteMap route={route} onSelectStop={onSelect} />);
@@ -410,6 +483,93 @@ describe("TripRouteMap", () => {
     } finally {
       delete (globalThis as { __valhalla?: string }).__valhalla;
     }
+  });
+
+  describe("the road line", () => {
+    const ROAD: [number, number][] = [[10, 10], [10.2, 10.3], [10.5, 10.5], [10.7, 10.6], [11, 11]];
+    const withLine = { ...route, Geometry: encodeLine(ROAD), GeometryPrecision: 6 } as unknown as TripRoute;
+    const styled = () => waitFor(() => expect(FakeMap.last?.layers.has("rivolt-track-main")).toBe(true));
+    const valhalla = (answer: () => Promise<unknown>) => {
+      (globalThis as { __valhalla?: string }).__valhalla = "/valhalla";
+      const f = vi.fn((_init: RequestInit) => answer());
+      // Only the route requests count; the page's other reads get nothing.
+      vi.stubGlobal("fetch", (url: string, init: RequestInit) => (String(url).startsWith("/valhalla") ? f(init) : new Promise(() => {})));
+      return f;
+    };
+    const ok = (pts: [number, number][]) => Promise.resolve({ ok: true, json: async () => ({ trip: { legs: [{ shape: encodeLine(pts) }] } }) });
+    beforeEach(() => { cleanup(); FakeMap.last = undefined; });
+    afterEach(() => { delete (globalThis as { __valhalla?: string }).__valhalla; });
+
+    it("is the one the plan came with, drawn at once and without asking for another", async () => {
+      const f = valhalla(() => ok([[1, 1], [2, 2]]));
+      render(<TripRouteMap route={withLine} />);
+      await styled();
+      for (const l of everDrawn()) expect(l).toEqual(ROAD);
+      expect(everDrawn().length).toBeGreaterThan(0);
+      expect(f).not.toHaveBeenCalled();
+      expect(document.querySelector("[data-route-line]")).toBeNull();
+    });
+
+    it("is never straight legs: a plan without one shows its stops and says it is being drawn", async () => {
+      let answer: (v: unknown) => void = () => {};
+      valhalla(() => new Promise((res) => { answer = res; }));
+      render(<TripRouteMap route={route} />);
+      expect((await screen.findByText("Drawing the route")).getAttribute("role")).toBe("status");
+      await styled();
+      expect(FakeMarker.all).toHaveLength(3);
+      expect(everDrawn()).toEqual([]);
+      answer(await ok(ROAD));
+      await waitFor(() => expect(everDrawn()).toEqual([ROAD]));
+      expect(screen.queryByText("Drawing the route")).toBeNull();
+    });
+
+    it("says so when the route service fails, draws nothing, and asks again on a tap", async () => {
+      let fail = true;
+      const f = valhalla(() => (fail ? Promise.resolve({ ok: false }) : ok(ROAD)));
+      render(<TripRouteMap route={route} />);
+      await screen.findByText(/The route line couldn't be loaded/);
+      await styled();
+      expect(everDrawn()).toEqual([]);
+      // Chargers are still looked for, from stop to stop.
+      await waitFor(() => expect(findLayers).toHaveBeenCalled());
+      fail = false;
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(everDrawn()).toEqual([ROAD]));
+      expect(f).toHaveBeenCalledTimes(2);
+    });
+
+    it("says there is none on a server without a route service", async () => {
+      render(<TripRouteMap route={route} />);
+      await screen.findByText("The route line isn't available for this plan. The map shows its stops.");
+      await styled();
+      expect(everDrawn()).toEqual([]);
+    });
+
+    it("of the plan before is gone when a changed plan comes without one", async () => {
+      const { rerender } = render(<TripRouteMap route={withLine} />);
+      await styled();
+      valhalla(() => new Promise(() => {}));
+      const first = FakeMap.last;
+      rerender(<TripRouteMap route={{ ...route, Waypoints: [wp(10, 10, "A"), wp(10.2, 10.9, "Stop"), wp(11, 11, "B")] } as unknown as TripRoute} />);
+      await screen.findByText("Drawing the route");
+      expect(first?.removed).toBe(true);
+      expect(FakeMap.last).not.toBe(first);
+      expect(everDrawn()).toEqual([]);
+    });
+
+    it("asked for avoids what the plan avoids and makes every stop a stop, as the server does", async () => {
+      const f = valhalla(() => ok(ROAD));
+      render(<TripRouteMap route={route} avoid={{ avoid_tolls: true, avoid_ferries: true, avoid_highways: true }} />);
+      await waitFor(() => expect(f).toHaveBeenCalledTimes(1));
+      const body = JSON.parse(f.mock.calls[0][0].body as string);
+      expect(body.costing_options).toEqual({ auto: { use_tolls: 0, use_ferry: 0, use_highways: 0 } });
+      // "through" would forbid turning round at a charger and add a loop past it.
+      expect(body.locations.map((l: { type: string }) => l.type)).toEqual(["break", "break", "break"]);
+      cleanup();
+      render(<TripRouteMap route={route} />);
+      await waitFor(() => expect(f).toHaveBeenCalledTimes(2));
+      expect(JSON.parse(f.mock.calls[1][0].body as string)).not.toHaveProperty("costing_options");
+    });
   });
 
   it("draws the route in one colour with a one-line card: day, distance, stops, time", async () => {

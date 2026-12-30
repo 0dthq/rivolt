@@ -45,7 +45,7 @@ func TestLimitValhalla(t *testing.T) {
 		{"route over the cap", "/route", points("locations", MaxRouteLocations+1), 413},
 		{"shape on route is not counted", "/route", points("shape", MaxTraceShapePoints+1), 204},
 		{"the web's trace body", "/trace_route", `{"shape":[{"lat":1,"lon":2,"time":3}],"costing":"auto","shape_match":"walk_or_snap","trace_options":{"search_radius":100,"gps_accuracy":25},"format":"osrm"}`, 204},
-		{"the web's route body", "/route", `{"locations":[{"lat":1,"lon":2,"type":"break"},{"lat":3,"lon":4,"type":"through"}],"costing":"auto","directions_options":{"units":"miles"}}`, 204},
+		{"the web's route body", "/route", `{"locations":[{"lat":1,"lon":2,"type":"break"},{"lat":3,"lon":4,"type":"break"}],"costing":"auto","directions_options":{"units":"miles"}}`, 204},
 		{"body over 1 MiB", "/trace_route", `{"shape":[],"pad":"` + strings.Repeat("x", MaxValhallaBody) + `"}`, 413},
 		// What the counts can't see is refused.
 		{"not json", "/route", "nope", 400},

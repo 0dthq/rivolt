@@ -79,8 +79,11 @@ func TestReleaseVerdictNeedsNotes(t *testing.T) {
 	if out := verdict(t, map[string]string{"release-notes/v1.0.1.md": "- A fix.\n"}); strings.Contains(out, "release-notes") || !strings.Contains(out, "WOULD TAG v1.0.1") {
 		t.Errorf("notes present: %q", out)
 	}
-	// A release candidate has no notes file.
-	if out := verdict(t, nil, "RC=1", "FINAL_BY_WORKFLOW="); strings.Contains(out, "release-notes") {
-		t.Errorf("rc: %q", out)
+	// A release candidate needs the same file: its final is cut at the same commit.
+	if out := verdict(t, nil, "RC=1", "FINAL_BY_WORKFLOW="); !strings.Contains(out, want) || !strings.Contains(out, "WOULD REFUSE") {
+		t.Errorf("rc without notes: %q", out)
+	}
+	if out := verdict(t, map[string]string{"release-notes/v1.0.1.md": "- A fix.\n"}, "RC=1", "FINAL_BY_WORKFLOW="); !strings.Contains(out, "WOULD TAG v1.0.1-rc.1") {
+		t.Errorf("rc with notes: %q", out)
 	}
 }

@@ -110,7 +110,13 @@ function PhoneBar({ current, links }: { current: AdminPageId | null; links: Admi
       window.removeEventListener("blur", up);
     };
   }, []);
-  useEffect(() => setOpen(false), [pathname]);
+  // A new page shuts the menu. Done while rendering, not in an effect: an effect also runs once when the bar first
+  // appears, and a press that came before it ran was undone by it (admin-nav.pw.ts).
+  const [shownAt, setShownAt] = useState(pathname);
+  if (shownAt !== pathname) {
+    setShownAt(pathname);
+    setOpen(false);
+  }
   useEffect(() => {
     if (!open) return;
     // Escape closes it and puts focus back on More; a click outside closes it where the click went.

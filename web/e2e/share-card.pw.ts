@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { allTime, stubApi, VEHICLE_ID } from "./stub";
-import { quiet } from "./settle";
+import { stillPicture } from "./settle";
 
 // The share sheet: masked by default (cost off every time it opens), generic file names, and nothing leaves the
 // device: no request is made while opening, painting, saving or copying.
@@ -64,7 +64,10 @@ test("a drive offers Share trip, with a generic file name and no request", async
   await openDemo(page, "/demo/activity");
   await page.locator('a[href^="/demo/drives/"]').first().click();
   await expect(page.getByRole("button", { name: "Share trip" })).toBeVisible();
-  await quiet(page);
+  // The route map is its own chunk, and MapLibre is asked for only once that chunk has run: between the two nothing is
+  // unanswered and nothing moves. Its canvas says it has started; the still picture says it has drawn.
+  await expect(page.locator(".maplibregl-canvas")).toBeVisible();
+  await stillPicture(page, page.locator(".maplibregl-map"));
   const requests: string[] = [];
   page.on("request", (r) => requests.push(r.url()));
   await page.getByRole("button", { name: "Share trip" }).click();

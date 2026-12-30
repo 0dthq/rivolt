@@ -20,7 +20,7 @@ open=$(gh issue list --state open --label ci --search "\"$TITLE\" in:title" --js
   --jq "[.[] | select(.title == env.TITLE)][0].number // empty")
 
 if [ "$RESULT" = "flaky" ]; then
-  body=$(printf 'The %s e2e run on main passed, but these tests passed only on a retry: %s\n\n%s\n\nThe artifacts (%s) hold the report, with the first attempt'"'"'s error, for 7 days.' \
+  body=$(printf 'In the %s e2e run on main these tests passed only on a retry: %s\n\n%s\n\nThe artifacts (%s) hold the report, with the first attempt'"'"'s error, for 7 days.' \
     "$KIND" "$RUN_URL" "$FLAKY" "$ARTIFACTS")
   if [ -n "$open" ]; then
     gh issue comment "$open" --body "$body"
