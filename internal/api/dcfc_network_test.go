@@ -127,6 +127,49 @@ func TestConfirmChargeNetwork(t *testing.T) {
 	}
 }
 
+type fakeUnconfirmer struct {
+	row  *charges.Charge
+	undo int64
+}
+
+func (f *fakeUnconfirmer) UnconfirmNetwork(_ context.Context, _ string, _ float64) (int64, error) {
+	if f.row != nil && f.undo > 0 {
+		f.row.NetworkState = "estimated"
+	}
+	return f.undo, nil
+}
+
+func (f *fakeUnconfirmer) GetByExternalID(context.Context, string) (*charges.Charge, error) {
+	return f.row, nil
+}
+
+func TestUnconfirmChargeNetwork(t *testing.T) {
+	call := func(f *fakeUnconfirmer) int {
+		r := chi.NewRouter()
+		r.Post("/charges/{id}/pricing/unconfirm", handleUnconfirmChargeNetwork(f, nil, nil))
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/charges/c-1/pricing/unconfirm", nil))
+		return rec.Code
+	}
+	row := func(state, src string) *charges.Charge {
+		return &charges.Charge{ID: "c-1", CostSource: src, NetworkState: state, StartedAt: time.Now(), EndedAt: time.Now()}
+	}
+	for _, tc := range []struct {
+		name string
+		f    *fakeUnconfirmer
+		want int
+	}{
+		{"undone", &fakeUnconfirmer{row: row("confirmed", "network_estimate"), undo: 1}, http.StatusOK},
+		{"repeat", &fakeUnconfirmer{row: row("estimated", "network_estimate")}, http.StatusOK},
+		{"a typed price", &fakeUnconfirmer{row: row("", "user")}, http.StatusConflict},
+		{"unknown charge", &fakeUnconfirmer{}, http.StatusNotFound},
+	} {
+		if got := call(tc.f); got != tc.want {
+			t.Errorf("%s = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestDecorateChargeNetworkFieldsNull(t *testing.T) {
 	b, _ := json.Marshal(decorateCharge(charges.Charge{ID: "x"}, settings.ChargingConfig{}, nil))
 	var m map[string]any

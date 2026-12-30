@@ -1871,6 +1871,14 @@ func New(d Deps) http.Handler {
 				}
 				handleConfirmChargeNetwork(st, d.Settings.For(uid), billedFor(d, uid))(w, r)
 			}))
+			r.Post("/charges/{id}/pricing/unconfirm", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+				st := d.Charges.For(uid)
+				if st == nil {
+					http.Error(w, "charges disabled", http.StatusServiceUnavailable)
+					return
+				}
+				handleUnconfirmChargeNetwork(st, d.Settings.For(uid), billedFor(d, uid))(w, r)
+			}))
 			r.With(win, chargeRow).Get("/charges/{id}", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				st := d.Charges.For(uid)
 				if st == nil {

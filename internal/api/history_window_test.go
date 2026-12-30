@@ -117,6 +117,7 @@ var routeClasses = map[string]windowClass{
 	"DELETE /api/charges/{id}":                    {"exempt", always + ": deleting a row is a privacy control and works on any row"},
 	"PATCH /api/charges/{id}/pricing":             {"exempt", "a correction of the user's own row; works on any row"},
 	"POST /api/charges/{id}/pricing/confirm":      {"exempt", "a correction of the user's own row; works on any row"},
+	"POST /api/charges/{id}/pricing/unconfirm":    {"exempt", "undo of that correction"},
 	"PUT /api/charges/{id}/place":                 {"exempt", "a correction of the user's own row; works on any row"},
 	"PUT /api/charges/{id}/location":              {"exempt", "a correction of the user's own row; works on any row"},
 	"POST /api/charges/apply-rate":                {"exempt", "a write over the user's own charges"},
