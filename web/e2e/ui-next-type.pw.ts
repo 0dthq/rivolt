@@ -41,7 +41,8 @@ for (const theme of ["dark", "light"] as const) {
           const size = Math.round(parseFloat(cs.fontSize) * 10) / 10;
           const label = `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 40)} "${(n.textContent ?? "").trim().slice(0, 24)}"`;
           if (!/Geist UI/.test(cs.fontFamily) || /mono/i.test(cs.fontFamily)) out.push(`family ${cs.fontFamily.slice(0, 24)} · ${label}`);
-          if (![11, 12, 14, 24, 30, 36].includes(size)) out.push(`size ${size} · ${label}`);
+          // 44: the Now card's two answer figures (the approved design).
+          if (![11, 12, 14, 24, 30, 36].includes(size) && !(size === 44 && el.closest('[data-testid="now-answer-big"], [data-testid="now-slot-big"]'))) out.push(`size ${size} · ${label}`);
           if (![400, 500, 600].includes(Number(cs.fontWeight))) out.push(`weight ${cs.fontWeight} · ${label}`);
         }
         return out;

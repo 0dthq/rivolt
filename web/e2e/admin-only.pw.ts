@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // The admin site (features.admin_only): the new admin look is on without /api/ledger/enabled, the
 // shell has no user navigation, no status pill and no user-side fetches, and every non-admin path
@@ -73,7 +74,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect(page.getByText("checking…")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
-      await page.waitForTimeout(500);
+      await quiet(page);
       // Only what the admin site answers: /api/admin, /api/auth, /api/health, /api/config.
       const bad = apiPaths.filter((p) => !/^\/api\/(admin\/|auth\/|health$|config$)/.test(p));
       expect(bad, bad.join("\n")).toEqual([]);

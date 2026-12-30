@@ -18,7 +18,7 @@ import { freeTripName, nextDay, nextLocalOccurrence, NotPlannedError, planErrorC
 import { sameClock, wallOf, zoneShort, type DepartureClock } from "../plan/zones";
 import { PlannerNetworks } from "../plan/PlannerNetworks";
 import { RouteBar } from "../plan/RouteBarPanel";
-import { countNonDefaultOptions, formatResultSummaryParts, geocodePlace, useRouteBarCollapse, EDIT_EVENT, type EditEventDetail } from "../plan/routeBar";
+import { countNonDefaultOptions, formatResultSummaryParts, geocodePlace, useRouteBarCollapse, EDIT_EVENT } from "../plan/routeBar";
 import { PlanSelectionProvider } from "../plan/selection";
 import { ReserveProvider, reservePct } from "../plan/reserve";
 import { ConnectHint } from "../components/DemoBanner";
@@ -64,7 +64,7 @@ import { notReached } from "../plan/corrected";
 const SearchNearContext = createContext<{ lat: number; lon: number } | null>(null);
 
 export default function TripPlanPage() {
-  const { ownedQuery, routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, startSoc, lineSoc, autoStart, chargeLimit, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, vehicle, stateQuery, profileQuery, currentPosition, home, favorites, saveAsFavorite, homeUnset, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, shownPlan, daysWith, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, saveIsOfOpenTrip, earlierVersions, unsavedChanges, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey, needsStop } = usePlanner();
+  const { ownedQuery, routeBar, origin, destination, setOrigin, setDestination, extraStops, setExtraStops, overnightFlags, setOvernightFlags, optsFor, updateOvernight, targetSoc, setTargetSoc, plannedTargetRef, startingSoc, setStartingSoc, startSoc, lineSoc, autoStart, chargeLimit, driveMode, setDriveMode, hasAdapter, setHasAdapter, routePrefs, setRoutePrefs, departurePlanned, departureAt, setDepartureAt, departureClock, departureZone, leaves, startZone, zoneOf, vehicle, stateQuery, socLoading, profileQuery, currentPosition, home, favorites, saveAsFavorite, homeUnset, autoReplanAfterAddRef, replanAfterEdit, planMutation, adviceMutation, hasOvernightStops, multidayMutation, savedTripsQuery, loadedSnapshot, setLoadedSnapshot, multiday, multidaySnapshot, shownPlan, daysWith, replanBase, applyReplan, opened, activeTripId, saveTripMutation, undoId, saveIsOfOpenTrip, earlierVersions, unsavedChanges, restoreMutation, deleteTripMutation, loadSavedTrip, fireAdvice, departureOf, aiEnabled, planForm, onSubmit, hasResult, routeSummary, resultKey, needsStop } = usePlanner();
   const [planTab, setPlanTab] = usePlanTab();
   // A free account for which all trip planning is Pro: the Planner tab says so in place of the form (Saved still lists and deletes its trips).
   const plannerGated = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 }).data?.planner_pro_only === true;
@@ -75,11 +75,10 @@ export default function TripPlanPage() {
   const aiConsent = useAIConsent();
   // When a plan arrives, bring it into view. Phones: the map (or the multi-day result) up under the top bar so
   // it fills the space above the sheet's peek. Wide screens: only when the result starts well below the fold
-  // (a multi-day trip under a tall form); a map or a result beside the form is already in sight. Smooth unless
-  // the user prefers reduced motion; focus is not moved (the results announcement keeps it).
-  // It scrolls once, as soon as the page above the result has stood still for 100 ms (form folded, banner in), and does not look again. A person who
-  // has scrolled or typed since Plan was pressed keeps the page where it is; so does a page still moving after a second: a late scroll would surprise
-  // a reader. Opening the form (Edit) ends it too, also halfway: the page would leave the form, with its buttons moving under the finger.
+  // (a multi-day trip under a tall form); a map or a result beside the form is already in sight. Focus is not moved (the results announcement keeps it).
+  // The page is put there before the result is first painted: from the moment Edit can be pressed, nothing moves away under the finger. If something above
+  // the map still changes its height in the first second (a banner), the page goes along, so what is on the screen stays where it is. A person who has
+  // scrolled or typed since Plan was pressed, or moved the page since, keeps it where it is; an open form is left alone.
   const planning = planMutation.isPending || multidayMutation.isPending;
   const replanning = useIsMutating({ mutationKey: replanKey(opened) }) > 0;
   const askedAtRef = useRef<number | null>(null);
@@ -91,47 +90,29 @@ export default function TripPlanPage() {
   const openedPlan = !!(loadedSnapshot || (multidaySnapshot && !multidaySnapshot.replan));
   const openedPlanRef = useRef(openedPlan);
   openedPlanRef.current = openedPlan;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!resultKey || planTab !== "planner") return;
     // A saved plan was opened, not asked for: what counts is from now on.
     const from = (openedPlanRef.current ? null : askedAtRef.current) ?? performance.now();
     askedAtRef.current = null;
+    const start = performance.now();
     let frame = 0;
-    let start = 0;
-    let since = 0;
-    let top: number | null = null;
-    let going = false;
-    const look = (now: number) => {
+    let put: number | null = null; // where this effect left the page
+    const look = () => {
       if (scrolledAtRef.current > from) return;
-      if (!start) start = now;
-      const next = restScroll(v2);
-      if (next === null || next !== top) {
-        top = next;
-        since = now;
-      } else if (now - since >= 100) {
+      const top = document.querySelector("[data-plan-edit][aria-expanded='true']") ? null : restScroll(v2); // null too while the form is open over the plan
+      if (top !== null) {
         const el = document.querySelector("[data-plan-area='map']:not([data-empty]), [data-plan-wide]");
-        if (!el || (window.innerWidth >= 1024 && el.getBoundingClientRect().top < window.innerHeight * 0.7)) return;
-        const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        going = !reduce;
-        return window.scrollTo({ top, behavior: reduce ? "auto" : "smooth" });
+        if (put === null && window.innerWidth >= 1024 && el && el.getBoundingClientRect().top < window.innerHeight * 0.7) return;
+        const off = (y: number) => Math.abs(window.scrollY - y) > 1;
+        if (put !== null && off(put) && off(top)) return; // moved by a person, also by the iPhone's clock
+        if (off(top)) window.scrollTo({ top, behavior: "instant" });
+        put = window.scrollY;
       }
-      if (now - start <= 1000) frame = requestAnimationFrame(look);
+      if (performance.now() - start <= 1000) frame = requestAnimationFrame(look);
     };
-    const onEdit = (e: Event) => {
-      if (!(e as CustomEvent<EditEventDetail>).detail?.open) return;
-      cancelAnimationFrame(frame);
-      if (going && scrolledAtRef.current <= from) window.scrollTo({ top: window.scrollY, behavior: "instant" });
-      going = false;
-    };
-    const arrived = () => { going = false; };
-    frame = requestAnimationFrame(look);
-    window.addEventListener(EDIT_EVENT, onEdit);
-    window.addEventListener("scrollend", arrived);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener(EDIT_EVENT, onEdit);
-      window.removeEventListener("scrollend", arrived);
-    };
+    look();
+    return () => cancelAnimationFrame(frame);
   }, [resultKey, planTab, v2]);
   // A turned phone: the browser keeps the scroll position, but the map's place on the page has moved. A page that rested on the map rests on it again;
   // one scrolled elsewhere is left alone, and so is one with its form open.
@@ -320,14 +301,26 @@ export default function TripPlanPage() {
   const planFailed = planMutation.error ?? multidayMutation.error;
   useEffect(() => {
     if (!hasResult || !(planningHere || (planFailed && !saveTripMutation.isPending && !(saveTripMutation.error instanceof NotPlannedError)))) return;
-    const frame = requestAnimationFrame(() => {
+    const asked = performance.now();
+    let frame = 0;
+    let still = 0; // frames in a row with the button where it can be seen
+    // One jump, once the form has unfolded (a frame can come first, then the button is still hidden). The browser may move the page again as the
+    // form takes its room, so it looks for a few frames more. A person who moves the page keeps it.
+    const look = () => {
+      if (scrolledAtRef.current > asked) return;
       const el = document.querySelector(planFailed ? "[data-plan-submit-error]" : "[data-plan-submit]");
       const box = el?.getBoundingClientRect();
-      const top = document.querySelector("[data-plan-sheet]")?.getBoundingClientRect().top ?? window.innerHeight;
-      if (!el || !box || (box.top >= 64 && box.bottom <= Math.min(top, window.innerHeight))) return;
-      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      el.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
-    });
+      if (el && box?.height) {
+        const bottom = Math.min(document.querySelector("[data-plan-sheet]")?.getBoundingClientRect().top ?? window.innerHeight, window.innerHeight);
+        if (box.top >= 64 && box.bottom <= bottom) still++;
+        else {
+          still = 0;
+          el.scrollIntoView({ block: "center", behavior: "instant" });
+        }
+      }
+      if (still < 10 && performance.now() - asked < 1000) frame = requestAnimationFrame(look);
+    };
+    frame = requestAnimationFrame(look);
     return () => cancelAnimationFrame(frame);
   }, [planningHere, planFailed]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -410,7 +403,7 @@ export default function TripPlanPage() {
       {inDemo() ? (
         <DemoPresetPicker activeId={activeTripId} onOpen={loadSavedTrip} />
       ) : (
-      <FormShell hasResult={hasResult} resultKey={resultKey} planning={planningHere} v2={v2} summary={routeSummary} v2Summary={v2 ? formatResultSummaryParts({ ...routeBar, startingSoc: lineSoc, departureZone }, typeof stateQuery.data?.battery_level_pct === "number" ? stateQuery.data.battery_level_pct : null) : undefined}>
+      <FormShell hasResult={hasResult} resultKey={resultKey} planning={planningHere} v2={v2} socLoading={socLoading && !lineSoc.trim()} summary={routeSummary} v2Summary={v2 ? formatResultSummaryParts({ ...routeBar, startingSoc: lineSoc, departureZone }, typeof stateQuery.data?.battery_level_pct === "number" ? stateQuery.data.battery_level_pct : null) : undefined}>
         {vehicle && (
           <p className="mb-3 text-xs text-neutral-500">
             Vehicle: <span className="font-mono">{vehicle.display_name || vehicle.rivian_vehicle_id}</span>
@@ -451,7 +444,7 @@ export default function TripPlanPage() {
                     {planButtonEl}
                     {planSpinnerEl}
                   </div>
-                  {needsStop && <p role="alert" data-plan-needs-stop className="text-sm text-neutral-400">Add a stop to plan a round trip.</p>}
+                  {needsStop && <p role="alert" data-plan-needs-stop className="text-sm text-neutral-400">From and To are the same place. Add a stop to plan a round trip.</p>}
                   {/* Right under the button that was pressed, not under the result area far below it; it stays in the flow when the button is pinned. */}
                   {(planMutation.error || multidayMutation.isError) && (
                     <div data-plan-submit-error>
@@ -961,7 +954,7 @@ function EmptyMap({ text }: { text: string }) {
 
 // FormShell: the classic card, or otherwise the compact route bar. On a
 // phone the bar collapses to a one-line summary once there is a plan.
-function FormShell({ hasResult, resultKey, planning, summary, v2Summary, v2, children }: { hasResult: boolean; resultKey: unknown; planning: boolean; summary: string; v2Summary?: { route: string; facts: string; full: string }; v2?: boolean; children: React.ReactNode }) {
+function FormShell({ hasResult, resultKey, planning, summary, v2Summary, v2, socLoading, children }: { hasResult: boolean; resultKey: unknown; planning: boolean; socLoading?: boolean; summary: string; v2Summary?: { route: string; facts: string; full: string }; v2?: boolean; children: React.ReactNode }) {
   const { collapsed, toggle, bodyId } = useRouteBarCollapse(hasResult, resultKey, planning);
   return (
     <div data-plan-bar data-collapsed={collapsed ? "true" : undefined} data-plan-bar-v2={v2 ? "" : undefined}>
@@ -978,7 +971,11 @@ function FormShell({ hasResult, resultKey, planning, summary, v2Summary, v2, chi
             // The places are the city only and may wrap; the departure and the charge stay whole, on the line or under it, never cut.
             <span className="flex min-w-0 flex-wrap gap-x-1.5 text-neutral-100" title={v2Summary.full}>
               <span className="[overflow-wrap:anywhere]">{v2Summary.route}</span>
-              <span className="whitespace-nowrap">· {v2Summary.facts}</span>
+              <span className="whitespace-nowrap">
+                · {v2Summary.facts}
+                {/* Room for the charge while it loads: a second line that comes later would push every button below it down. */}
+                {socLoading && <span aria-hidden className="invisible"> · 88% charge now</span>}
+              </span>
             </span>
           ) : (
             <span className={`min-w-0 text-neutral-100 ${v2 ? "line-clamp-2 [overflow-wrap:anywhere]" : "truncate"}`}>{summary}</span>

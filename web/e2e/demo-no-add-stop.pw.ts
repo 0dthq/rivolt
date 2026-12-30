@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The signed-out demo can't re-plan (that is a Rivian call), so it offers no way to add a stop: a right click on the planner map opens no
 // "Add as a stop" callout and nothing is posted to /api/trips/plan.
@@ -21,7 +22,7 @@ test("the demo planner map offers no Add as a stop", async ({ browser }) => {
   const box = (await map.boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.3, { button: "right" });
   // Nothing to wait for, so give the (absent) popup a moment to show up.
-  await page.waitForTimeout(500);
+  await quiet(page);
   await expect(page.getByRole("button", { name: "Add as a stop" })).toHaveCount(0);
   expect(posts.filter((p) => p === "/api/trips/plan")).toEqual([]);
   await ctx.close();

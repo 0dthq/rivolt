@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The demo marks Pro features with a small "Pro" tag and a "Part of Pro" line; nothing sells anything there; the signed-in app is unchanged.
 test("demo: Pro tags on the Truck cards, Activity, Money and the planner; no price or buy control", async ({ page }) => {
@@ -25,7 +26,7 @@ test("signed-in app: no Pro tag or note on the same pages", async ({ page }) => 
   for (const url of ["/truck", "/activity", "/money", "/trips/plan"]) {
     await page.goto(url);
     await expect(page.locator("[data-app-main]")).toBeVisible();
-    await page.waitForTimeout(800);
+    await quiet(page);
     await expect(page.locator("[data-pro-tag], [data-pro-note]")).toHaveCount(0);
   }
 });

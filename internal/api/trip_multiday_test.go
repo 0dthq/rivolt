@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -221,7 +222,13 @@ func TestMultidayPartialFailureIs200WithTheDaysSoFar(t *testing.T) {
 
 // A trip whose days together take longer than the connection holds answers in time: the days made so far, and which one the time ran out on. All the
 // days share one deadline.
+// It runs on synctest's clock: each day takes 100 ms of 250, so day three is the one cut off however busy the machine is (on the real clock a
+// stall of 150 ms left no day made).
 func TestMultidayAnswersBeforeTheConnectionIsCut(t *testing.T) {
+	synctest.Test(t, testMultidayAnswersInTime)
+}
+
+func testMultidayAnswersInTime(t *testing.T) {
 	old := multidayPlanBy
 	multidayPlanBy = 250 * time.Millisecond
 	t.Cleanup(func() { multidayPlanBy = old })
@@ -246,7 +253,7 @@ func TestMultidayAnswersBeforeTheConnectionIsCut(t *testing.T) {
 	}
 	code, out := runMultiday(t, p, `{`+mdVehicle+`"start_at":"2026-10-20T08:00:00Z","origin":{"lat":1,"lon":1},"days":[`+strings.Join(ds, ",")+`]}`)
 	made := len(out["days"].([]any))
-	if code != 200 || made < 1 || made > 2 || out["failed_day"] != float64(made+1) {
+	if code != 200 || made != 2 || out["failed_day"] != float64(made+1) {
 		t.Fatalf("status %d, %d days, failed_day %v", code, made, out["failed_day"])
 	}
 	if out["error_class"] != "too_long" || out["error_reason"] != nil || out["error"] != fmt.Sprintf("day %d could not be planned: planning took too long, try again", made+1) {
