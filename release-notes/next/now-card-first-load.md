@@ -1,1 +1,1 @@
-- On a slow first load, the page below the Now card shifts much less when the truck's status arrives.
+- On a slow first load, the page below the Now card shifts much less when the truck's status arrives while it is charging, driving, or parked with its battery graph.
