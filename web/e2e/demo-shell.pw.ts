@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi, VEHICLE_ID } from "./stub";
 import { quiet } from "./settle";
+import { roProbe } from "./zz-ro-init";
 
 // The public demo shell: every /demo/* route renders the real page, and a
 // signed-out visitor never trips an endpoint outside the demo allowlist
@@ -69,13 +70,15 @@ for (const [vpName, vp] of [
   ["iphone", { width: 390, height: 844 }],
   ["desktop", { width: 1280, height: 900 }],
 ] as const) {
-  for (const theme of ["dark", "light"] as const) {
+  for (const theme of ["dark", "light", "dark 2", "light 2", "dark 3", "light 3"] as const) {
     test(`demo screenshots · ${vpName} · ${theme}`, async ({ browser }) => {
-      const ctx = await browser.newContext({ viewport: vp, colorScheme: theme });
+      const ctx = await browser.newContext({ viewport: vp, colorScheme: theme.split(" ")[0] as "dark" | "light" });
       const page = await ctx.newPage();
-      await page.addInitScript((t) => localStorage.setItem("rivolt.theme", t), theme);
+      await page.addInitScript((t) => localStorage.setItem("rivolt.theme", t), theme.split(" ")[0]);
       await stubApi(page, { demo: true, signedIn: false });
       const bad = watch(page);
+      await page.addInitScript(roProbe);
+      page.on("console", (m) => { if (m.text().startsWith("RO DUMP")) console.log(m.text()); });
       for (const r of ROUTES) {
         await page.goto(r.url);
         // On a phone the pages drop their subtitle line; the heading says where we are.
