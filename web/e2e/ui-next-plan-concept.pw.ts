@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Concept screenshots for the map-first planner, with the real basemap from preview.
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
@@ -20,10 +21,10 @@ for (const theme of ["dark", "light"] as const) {
       }, [theme]);
       await stubApi(page, { demo: true, signedIn: false, tilesUrl: "https://preview.rivolt.dev/api/maps/tiles/us.pmtiles" });
       await page.goto("/demo/trips/plan");
-      await page.waitForTimeout(800);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `concept-empty-${v.name}-${theme}.png`) });
       await page.getByTestId("demo-presets").getByRole("button", { name: /LA to Las Vegas/ }).click();
-      await page.waitForTimeout(4000);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `concept-${v.name}-${theme}.png`), fullPage: v.name === "iphone" });
     });
   }
