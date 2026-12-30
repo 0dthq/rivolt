@@ -16,13 +16,13 @@ final class TruckPeriodUITests: XCTestCase {
         for _ in 0..<20 where !(heading.isHittable && heading.frame.maxY < app.frame.height * 0.7) { app.swipeUp(velocity: .slow) }
     }
 
-    /// The largest text before the accessibility sizes, so that "All time" fits beside the card's title and a month doesn't.
+    /// The first accessibility text size: "All time" fits beside the card's title and a month doesn't, on a 402 pt phone and on a 440 pt one.
     func testTheSheetStaysOpenWhenANewLabelMovesThePicker() {
         let app = XCUIApplication()
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
                                                           here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
-        app.launchArguments += ["-rivolt.review.days", "()", "-uitest-now-v2", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
+        app.launchArguments += ["-rivolt.review.days", "()", "-uitest-now-v2", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"]
         app.launch()
         let tab = app.buttons["Truck"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 30)); tab.tap()
