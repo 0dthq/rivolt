@@ -13,6 +13,7 @@ import { useAIEnabled } from "../lib/config";
 import { track } from "../lib/track";
 import { inDemo } from "../lib/demo";
 import { preloadTripMap } from "./loadTripMap";
+import { usePlannerPrefs } from "../lib/plannerPrefs";
 import { useProPrompt } from "../lib/proPrompts";
 import { chosenOwned, readStoredID } from "../lib/selectedVehicle";
 import { plannedEnds, plannedTripOf, rememberPlanned, routesOfDays, type PlannedTrip } from "./sendTrip";
@@ -52,6 +53,9 @@ const NO_TRIP: OpenTrip = { seq: 0, id: null, opened: null, plan: null, hadPlan:
 
 // usePlanner: the planner's state, queries, mutations and handlers, so TripPlanPage is layout.
 export function usePlanner() {
+  // Asked for on opening the planner, though only the map reads them: a map that frames the route before they are in frames it again, as they add a
+  // line to its Chargers panel.
+  usePlannerPrefs();
   // From, to, departure and starting SoC: one hook shared by the classic form
   // and the map-first route bar.
   const routeBar = useRouteBarState();

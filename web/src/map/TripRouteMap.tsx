@@ -250,7 +250,9 @@ export function TripRouteMap({
   // The layers shown, each an independent switch: tap a lit chip to turn it off. All start off unless the settings say otherwise; with every chip
   // off nothing is drawn and nothing is requested (the trip's own stops always draw). A tap is saved as the account's layers, so the next map starts
   // the same way; not before the saved settings are in, or the save would write defaults over the rest of them.
-  const [layers, setLayers] = useState<ReadonlySet<LayerKind>>(() => new Set<LayerKind>());
+  // Where the saved settings are already in, the switches start from them on the first render: the chips' legend and the radar's row take their
+  // room before the route is framed. Where they are not, the effect below sets them when they arrive.
+  const [layers, setLayers] = useState<ReadonlySet<LayerKind>>(() => new Set<LayerKind>(prefsSettled ? prefs.layers_on : []));
   const toggleLayer = (k: LayerKind) => {
     touchedRef.current.layers = true;
     const next = new Set(layers);
@@ -263,7 +265,7 @@ export function TripRouteMap({
   const [campCount, setCampCount] = useState(0);
   // "Preferred only": just the fast chargers of the networks marked "Prefer in planner" in Settings (the same list). It narrows the map; the planner
   // still only favours them.
-  const [preferredOnly, setPreferredOnlyState] = useState(false);
+  const [preferredOnly, setPreferredOnlyState] = useState(() => prefsSettled && prefs.preferred_only);
   const setPreferredOnly = (v: boolean) => { touchedRef.current.preferred = true; setPreferredOnlyState(v); };
   const preferredSlugs = usePreferredSlugs();
   const preferredKey = preferredSlugs.join(",");
@@ -296,7 +298,7 @@ export function TripRouteMap({
   const legWeatherRef = useRef(legWeather);
   legWeatherRef.current = legWeather;
   // The starting state comes from the Trip planner settings (on unless turned off there); the chip changes this map only.
-  const [showWeather, setShowWeather] = useState(true);
+  const [showWeather, setShowWeather] = useState(() => !prefsSettled || prefs.weather_on);
   const [weatherNote, setWeatherNote] = useState("");
   const toggleWeather = () => {
     const next = !showWeather;
@@ -311,7 +313,7 @@ export function TripRouteMap({
   const radarOn = radarEnabled() && !radarDenied;
   // The weather chip (it shows with the radar too, as before); plan_v2 has none: the weather is in the itinerary.
   const weatherChip = !planV2 && (hasWeather || radarOn);
-  const [showRadar, setShowRadar] = useState(false);
+  const [showRadar, setShowRadar] = useState(() => prefsSettled && prefs.radar_on && radarOn);
   // The map's fit reads the radar row's room on the map through this, so a refused radar stops reserving it.
   const radarOnRef = useRef(radarOn);
   radarOnRef.current = radarOn;
@@ -818,7 +820,11 @@ export function TripRouteMap({
         const r = el.getBoundingClientRect();
         const rest = el.closest("[data-plan-area='map']") ? restScroll(planV2) : null;
         const away = rest === null ? 0 : Math.min(rest, document.documentElement.scrollHeight - window.innerHeight) - window.scrollY;
-        return Math.round(Math.min(Math.max(0, r.bottom - away - sheet.getBoundingClientRect().top), Math.max(0, el.clientHeight - 32)));
+        // The sheet at the height it is going to, not where its slide has got to: a map drawn during the slide would frame the route twice.
+        const s = sheet.getBoundingClientRect();
+        const height = parseFloat((sheet as HTMLElement).style.height);
+        const top = height > 0 ? s.bottom - height : s.top;
+        return Math.round(Math.min(Math.max(0, r.bottom - away - top), Math.max(0, el.clientHeight - 32)));
       };
       coverRef.current = () => el.style.setProperty("--plan-map-cover", `${sheetCover()}px`);
       cleanups.push(() => { coverRef.current = null; });
