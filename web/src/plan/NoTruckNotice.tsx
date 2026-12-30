@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { useDemoEnabled } from "../lib/config";
 import type { NoTruckError } from "./noTruck";
+import { KEEP_EVENT } from "./plannerDraft";
 
 const DEMO_HOST = "https://demo.rivolt.dev";
 const link = "font-medium text-emerald-300 underline hover:text-emerald-200";
@@ -15,7 +16,7 @@ export function NoTruckNotice({ error }: { error: NoTruckError }) {
       <div className="font-semibold text-neutral-100">{title}</div>
       <p className="mt-1">
         {before}
-        <Link to="/settings?tab=account#rivian" className={link}>{action}</Link>
+        <Link to="/settings?tab=account#rivian" className={link} onClick={() => window.dispatchEvent(new Event(KEEP_EVENT))}>{action}</Link>
         {demoEnabled ? (
           <>, or <Link to="/demo/trips/plan" className={link}>try a sample trip</Link>.</>
         ) : hosted ? (

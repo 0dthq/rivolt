@@ -11,6 +11,9 @@ import type { DepartureClock } from "./zones";
 export const DRAFT_KEY = "rivolt.plannerDraft";
 export const DRAFT_EVENT = "rivolt:before-reload";
 export const DRAFT_MAX_AGE_MS = 10 * 60 * 1000;
+// The same form is kept when a no-truck message sends the person to Settings to connect their truck, for long enough to do that.
+export const KEEP_EVENT = "rivolt:keep-planner";
+export const KEPT_MAX_AGE_MS = 60 * 60 * 1000;
 const DRAFT_VERSION = 1;
 
 export type PlannerDraft = {
@@ -41,10 +44,10 @@ function hasContent(d: PlannerDraft): boolean {
   return !!(d.origin || d.destination || d.extraStops.length > 0);
 }
 
-export function savePlannerDraft(d: PlannerDraft, now: number = Date.now()): void {
+export function savePlannerDraft(d: PlannerDraft, now: number = Date.now(), forMs?: number): void {
   if (!hasContent(d)) return;
   try {
-    window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ v: DRAFT_VERSION, at: now, draft: d }));
+    window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ v: DRAFT_VERSION, at: now, for: forMs, draft: d }));
   } catch {
     /* ignore */
   }
@@ -56,9 +59,9 @@ export function takePlannerDraft(now: number = Date.now()): PlannerDraft | null 
     const raw = window.sessionStorage.getItem(DRAFT_KEY);
     if (!raw) return null;
     window.sessionStorage.removeItem(DRAFT_KEY);
-    const parsed = JSON.parse(raw) as { v?: number; at?: number; draft?: PlannerDraft };
+    const parsed = JSON.parse(raw) as { v?: number; at?: number; for?: number; draft?: PlannerDraft };
     if (parsed.v !== DRAFT_VERSION || typeof parsed.at !== "number" || !parsed.draft) return null;
-    if (now - parsed.at > DRAFT_MAX_AGE_MS || now < parsed.at) return null;
+    if (now - parsed.at > (parsed.for ?? DRAFT_MAX_AGE_MS) || now < parsed.at) return null;
     const d = parsed.draft;
     if (!Array.isArray(d.extraStops) || !Array.isArray(d.overnightFlags) || typeof d.targetSoc !== "string") return null;
     return hasContent(d) ? d : null;

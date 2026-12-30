@@ -60,8 +60,14 @@ for (const width of [393, 1280]) {
         await page.screenshot({ path: path.join(SHOTS, `plan-without-truck-${c.reason}-${width}.png`) });
         await box.getByRole("link", { name: c.connect }).click();
         await expect(page).toHaveURL(/\/settings\?tab=account#rivian/);
+        // Settings is drawn, so the planner is gone; Back brings up a new one, with the typed trip still in it.
+        await expect(page.locator("[data-plan-form]")).toHaveCount(0);
+        await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
         await page.goBack();
         await expect(page.locator("[data-plan-form]")).toBeVisible();
+        await expect(page.getByRole("group", { name: "From" })).toContainText(/Home|Pasadena/); // the sample start is named Home
+        await expect(page.getByRole("group", { name: "To" })).toContainText("Mammoth Lakes");
+        await expect(page.getByRole("button", { name: "Plan trip" })).toBeEnabled();
         await page.getByRole("button", { name: "Plan trip" }).click();
         await box.getByRole("link", { name: "try a sample trip" }).click();
         await expect(page).toHaveURL(/\/demo\/trips\/plan$/);

@@ -1,0 +1,1 @@
+- The trip you typed into the planner is still there after you go to Settings to connect your truck.
