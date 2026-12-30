@@ -149,12 +149,15 @@ struct MoneyShareCardCanvas: View {
         var c = ctx
         c.clip(to: Path(roundedRect: box, cornerRadius: 12))
         c.draw(Image(uiImage: basemap.image), in: CGRect(x: x, y: y + dy, width: basemap.size.width, height: basemap.size.height))
+        // On a there and back, a drive that is neither way lies grey under the two lanes.
+        let order = basemap.lines.indices.sorted { a, b in (a < ways.count && !ways[a].isEmpty ? 1 : 0, a) < (b < ways.count && !ways[b].isEmpty ? 1 : 0, b) }
         for casing in [true, false] {
-            for (n, p) in basemap.lines.enumerated() {
+            for n in order {
+                let p = basemap.lines[n]
                 var points = p.map { CGPoint(x: x + $0.x, y: y + dy + $0.y) }
                 let way = n < ways.count ? TripReceiptCanvas.wayColor(ways[n], onDark: true) : nil
                 if way != nil { points = WayLanes.lane(points, offset: 6) }
-                c.stroke(WayLanes.path(points), with: .color(casing ? Theme.shareCardBackground : way ?? Theme.shareCardValue),
+                c.stroke(WayLanes.path(points), with: .color(casing ? Theme.shareCardBackground : way ?? (ways.isEmpty ? Theme.shareCardValue : TripReceiptCanvas.betweenInk)),
                          style: StrokeStyle(lineWidth: casing ? 13 : 7, lineCap: .round, lineJoin: .round))
                 if !casing, let way { c.fill(WayLanes.arrows(points), with: .color(way)) }
             }

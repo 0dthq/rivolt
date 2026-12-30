@@ -94,8 +94,9 @@ struct TripReceiptCanvas: View {
         ctx.stroke(p, with: .color(rule), style: StrokeStyle(lineWidth: 3, dash: dotted ? [2, 8] : [14, 10]))
     }
 
-    /// The paths fitted into the box (equirectangular, so a mile north is as long as a mile east), each its own line so the cut-off stretches are
-    /// never joined. Bare: no marker or label.
+    /// The web's grey for a drive on a there and back that is neither way.
+    static let betweenInk = Color(red: 0x6B / 255.0, green: 0x72 / 255.0, blue: 0x80 / 255.0)
+
     /// A way's colour: the map's on the dark basemap, the darker pair on the paper.
     static func wayColor(_ tag: String, onDark: Bool) -> Color? {
         switch tag {
@@ -105,6 +106,8 @@ struct TripReceiptCanvas: View {
         }
     }
 
+    /// The paths fitted into the box (equirectangular, so a mile north is as long as a mile east), each its own line so the cut-off stretches are
+    /// never joined. Bare: no marker or label.
     private static func drawRoute(_ ctx: GraphicsContext, _ paths: [[DriveRoute.Point]], ways: [String], x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) {
         let all = paths.flatMap { $0 }
         guard let minLat = all.map(\.lat).min(), let maxLat = all.map(\.lat).max(),
@@ -115,11 +118,12 @@ struct TripReceiptCanvas: View {
         let k = min(w / spanX, h / spanY)
         let ox = x + (w - spanX * k) / 2
         let oy = y + (h - spanY * k) / 2
-        for (n, p) in paths.enumerated() {
+        for n in paths.indices.sorted(by: { a, b in (a < ways.count && !ways[a].isEmpty ? 1 : 0, a) < (b < ways.count && !ways[b].isEmpty ? 1 : 0, b) }) {
+            let p = paths[n]
             var points = p.map { CGPoint(x: ox + ($0.lon - minLon) * kx * k, y: oy + (maxLat - $0.lat) * k) }
             let way = n < ways.count ? wayColor(ways[n], onDark: false) : nil
             if way != nil { points = WayLanes.lane(points, offset: 6) }
-            ctx.stroke(WayLanes.path(points), with: .color(way ?? ink), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+            ctx.stroke(WayLanes.path(points), with: .color(way ?? (ways.isEmpty ? ink : betweenInk)), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
             if let way { ctx.fill(WayLanes.arrows(points), with: .color(way)) }
         }
     }

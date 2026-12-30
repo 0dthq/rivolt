@@ -116,6 +116,30 @@ final class ActivityMapTests: XCTestCase {
         XCTAssertNil(ActivityMapRepresentable.Coordinator.pick(["at": 1]))
     }
 
+    func testAThereAndBackDrawsTwoLanesInTheLightMapsColours() throws {
+        let road = [DriveRoute.Point(lat: 30, lon: -97), .init(lat: 32, lon: -97)]
+        var drives = [ActivityMapModel.Drive(id: "o", startedAt: .now, points: road, way: .out),
+                      ActivityMapModel.Drive(id: "b", startedAt: .now, points: road.reversed(), way: .back),
+                      ActivityMapModel.Drive(id: "l", startedAt: .now, points: [road[1], .init(lat: 32.001, lon: -97)], way: .local)]
+        XCTAssertEqual(ActivityMapModel.legendWays(drives), [.out, .back], "a hop that stays on the two ways is not named")
+        drives[2] = .init(id: "l", startedAt: .now, points: [road[1], .init(lat: 32, lon: -96)], way: .local)
+        XCTAssertEqual(ActivityMapModel.legendWays(drives), [.out, .back, .local])
+
+        let coordinator = ActivityMapRepresentable.Coordinator(drives: drives, charges: [], filter: .all, onHealth: { _ in })
+        let server = URL(string: "https://rivolt.example")!
+        let map = MLNMapView.displayOnly(styleJSON: try XCTUnwrap(MapStyle.json(dark: false, server: server)), watch: coordinator, interactive: true)
+        map.overrideUserInterfaceStyle = .light
+        let deadline = Date().addingTimeInterval(5)
+        while map.style?.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("drives")) == nil, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        let style = try XCTUnwrap(map.style)
+        let line = try XCTUnwrap(style.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("drives")) as? MLNLineStyleLayer)
+        XCTAssertNotEqual(line.lineOffset, NSExpression(forConstantValue: 0))
+        XCTAssertNotNil(style.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("arrows-out")))
+        XCTAssertNotNil(style.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("arrows-back")))
+        let light = UITraitCollection(userInterfaceStyle: .light)
+        XCTAssertEqual(UIColor(TripWay.out.color(twoWays: true)).resolvedColor(with: light), UIColor(red: 0x04 / 255.0, green: 0x78 / 255.0, blue: 0x57 / 255.0, alpha: 1))
+    }
+
     func testTheMapDrawsTheMonthAndFitsWhatTheFilterShows() throws {
         let d1 = try decode(MapDrive.self, drive("d1", "2026-10-03T10:00:00Z"))
         let drives = [ActivityMapModel.Drive(id: d1.id, startedAt: d1.startedAt, points: d1.points)]

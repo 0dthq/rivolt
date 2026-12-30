@@ -20,7 +20,6 @@ enum WholeTripLogic {
 
     static func dates(_ t: RoadTrip, calendar: Calendar) -> String { dates(t.startedAt, t.endedAt, calendar: calendar) }
 
-    /// A calendar day from the server (YYYY-MM-DD) as "Sat, Oct 3", never shifted by the phone's zone.
     /// The days a way was driven, as the legend says them: "Oct 3", "Oct 3-5" or "Oct 30-Nov 2" (the web's wayDays).
     static func wayDays(_ t: WholeTrip, _ way: String) -> String {
         let read = DateFormatter(), say = DateFormatter()
@@ -41,6 +40,7 @@ enum WholeTripLogic {
         [way == "out" ? "There" : "Back", wayDays(t, way)].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
+    /// A calendar day from the server (YYYY-MM-DD) as "Sat, Oct 3", never shifted by the phone's zone.
     static func dayLabel(_ date: String) -> String {
         guard let d = JSON.parseDate(date + "T12:00:00Z") else { return date }
         return d.formatted(Date.FormatStyle(timeZone: .gmt).weekday(.abbreviated).month(.abbreviated).day())

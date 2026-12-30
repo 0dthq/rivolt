@@ -29,6 +29,16 @@ enum TripWay: String, CaseIterable {
         case .local: return Theme.tripLocal
         }
     }
+
+    /// The line's colour: on a there and back the two ways have their lanes' own pair.
+    func color(twoWays: Bool) -> Color {
+        guard twoWays else { return color }
+        switch self {
+        case .out: return Theme.tripLaneOut
+        case .back: return Theme.tripLaneBack
+        case .local: return color
+        }
+    }
 }
 
 /// The Activity map's drives and charges for one truck and month: read when the Map view opens, filtered to the month
@@ -39,6 +49,20 @@ enum TripWay: String, CaseIterable {
 @Observable
 final class ActivityMapModel {
     /// A drive as the map draws it: its simplified line.
+    /// The ways the legend names. On a there and back "While there" is said only when such a drive leaves the two ways by
+    /// enough to be seen: over 2% of the trip's span (the web's localLeaves).
+    static func legendWays(_ drives: [Drive]) -> Set<TripWay> {
+        var ways = Set(drives.compactMap(\.way))
+        guard ways.isSuperset(of: [.out, .back, .local]) else { return ways }
+        let road = drives.filter { $0.way != .local }.flatMap(\.points)
+        let local = drives.filter { $0.way == .local }.flatMap(\.points)
+        let all = road + local
+        func span(_ v: [Double]) -> Double { (v.max() ?? 0) - (v.min() ?? 0) }
+        let near = 0.02 * hypot(span(all.map(\.lat)), span(all.map(\.lon)))
+        if !local.contains(where: { q in !road.contains { hypot($0.lat - q.lat, $0.lon - q.lon) < near } }) { ways.remove(.local) }
+        return ways
+    }
+
     struct Drive: Equatable, Identifiable {
         let id: String
         let startedAt: Date
@@ -170,7 +194,7 @@ struct ActivityMapView: View {
                     // The legend above the credit, each at most two lines.
                     .overlay(alignment: .bottom) {
                         VStack(alignment: .leading, spacing: Theme.unit) {
-                            ActivityMapLegend(drives: showsDrives, ways: Set(drives.compactMap(\.way)), names: wayNames, charges: showsCharges ? Set(charges.map(\.bucket)) : [])
+                            ActivityMapLegend(drives: showsDrives, ways: ActivityMapModel.legendWays(drives), names: wayNames, charges: showsCharges ? Set(charges.map(\.bucket)) : [])
                             HStack {
                                 Spacer(minLength: 0)
                                 MapAttribution()
@@ -224,7 +248,7 @@ struct ActivityMapLegend: View {
         if drives || !charges.isEmpty {
             ThemeFlow(spacing: 2 * Theme.unit, rowSpacing: Theme.unit) {
                 if drives && ways.isEmpty { line(Theme.mapDrive, "Drives") }
-                if drives { ForEach(TripWay.allCases.filter { ways.contains($0) }, id: \.self) { line($0.color, (ways.isSuperset(of: [.out, .back]) ? names[$0] : nil) ?? $0.label) } }
+                if drives { ForEach(TripWay.allCases.filter { ways.contains($0) }, id: \.self) { line($0.color(twoWays: ways.isSuperset(of: [.out, .back])), (ways.isSuperset(of: [.out, .back]) ? names[$0] : nil) ?? $0.label) } }
                 ForEach(MapCharge.Bucket.allCases.filter { charges.contains($0) }, id: \.rawValue) { b in
                     HStack(spacing: Theme.unit) {
                         ChargeBucketMark(bucket: b)
@@ -369,8 +393,11 @@ struct ActivityMapRepresentable: UIViewRepresentable {
                 sources[name] = s
             }
             let line = MLNLineStyleLayer(identifier: Self.layerID("drives"), source: sources["drives"]!)
+            let twoWays = Self.twoWays(drives)
+            // MapLibre takes one colour: the one for this map's light or dark.
+            func ink(_ way: TripWay) -> UIColor { UIColor(way.color(twoWays: twoWays)).resolvedColor(with: map.traitCollection) }
             line.lineColor = NSExpression(forMLNMatchingKey: NSExpression(forKeyPath: "way"),
-                                          in: Dictionary(uniqueKeysWithValues: TripWay.allCases.map { (NSExpression(forConstantValue: $0.rawValue), NSExpression(forConstantValue: UIColor($0.color))) }),
+                                          in: Dictionary(uniqueKeysWithValues: TripWay.allCases.map { (NSExpression(forConstantValue: $0.rawValue), NSExpression(forConstantValue: ink($0))) }),
                                           default: NSExpression(forConstantValue: UIColor(Theme.mapDrive)))
             line.lineWidth = NSExpression(forConstantValue: ThemeTokens.mapRouteWidth)
             line.lineOpacity = NSExpression(forConstantValue: ThemeTokens.mapRouteOpacity)
@@ -381,12 +408,11 @@ struct ActivityMapRepresentable: UIViewRepresentable {
                                     in: [NSExpression(forConstantValue: "out"): NSExpression(forConstantValue: Self.laneOffset),
                                          NSExpression(forConstantValue: "back"): NSExpression(forConstantValue: Self.laneOffset)],
                                     default: NSExpression(forConstantValue: 0))
-            let twoWays = Self.twoWays(drives)
             line.lineOffset = twoWays ? lane : NSExpression(forConstantValue: 0)
             style.addLayer(line)
             for way in [TripWay.out, .back] {
                 let name = "\(Self.layerID("arrow"))-\(way.rawValue)"
-                style.setImage(Self.arrow(UIColor(way.color)), forName: name)
+                style.setImage(Self.arrow(ink(way)), forName: name)
                 let a = MLNSymbolStyleLayer(identifier: Self.layerID("arrows-\(way.rawValue)"), source: sources["drives"]!)
                 a.predicate = NSPredicate(format: "way == %@", twoWays ? way.rawValue : "none")
                 a.symbolPlacement = NSExpression(forConstantValue: "line")
