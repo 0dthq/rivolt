@@ -172,16 +172,16 @@ test("an unreadable value can be replaced; trucks are picked by owner and model"
 });
 
 test("every truck, except the ones picked: new trucks are covered, and a truck that is gone can be taken out", async ({ page }) => {
-  const puts = await open(page, { extra: [{ name: "sleep_safe_vehicles", label: "Let parked trucks sleep", group: "Vehicles", description: "Parks subscriptions.", affects: "vehicles", risk: "normal", editable: true, shape: "vehicle_set", value: { all: true, except: ["01-000000404"] }, effective: { all: true, except: ["01-000000404"] }, updated_at: V }] });
+  const puts = await open(page, { extra: [{ name: "sleep_safe_vehicles", label: "Let parked trucks sleep", group: "Vehicles", description: "Parks subscriptions.", affects: "vehicles", risk: "normal", editable: true, shape: "vehicle_set", value: { all: true, except: ["01-000000099"] }, effective: { all: true, except: ["01-000000099"] }, updated_at: V }] });
   const r = row(page, "sleep_safe_vehicles");
   await r.getByRole("button", { name: "Change Let parked trucks sleep" }).click();
   await expect(r.getByRole("radio", { name: "Every truck, except…" })).toBeChecked();
   // Its row is there only while it is picked: unticking takes it off the list.
-  await r.getByRole("checkbox", { name: "A truck no longer here (01-000000404)" }).click();
+  await r.getByRole("checkbox", { name: "A truck no longer here (01-000000099)" }).click();
   await expect(r.getByRole("checkbox", { name: /A truck no longer here/ })).toHaveCount(0);
   await r.getByRole("checkbox", { name: "Owner · R1S 2023" }).check();
   await r.getByRole("button", { name: "Review change…" }).click();
-  await expect(r.locator("tr[data-changed]")).toHaveText([/Except removed: 01-000000404/, "Except added: Owner · R1S 2023changes"]);
+  await expect(r.locator("tr[data-changed]")).toHaveText([/Except removed: 01-000000099/, "Except added: Owner · R1S 2023changes"]);
   const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
   expect(res.violations.map((v) => v.id)).toEqual([]);
   await r.getByRole("button", { name: "Save change" }).click();
