@@ -515,8 +515,9 @@ for (const keys of [[], ["plan_v2"]]) {
   test(`@webkit phone: a plan made in landscape, turned to portrait, has its card and credits above the sheet · ${keys[0] ?? "no key"}`, async ({ browser }) => {
     await tapPhone(browser, { width: 734, height: 343 }, keys, async (page) => {
       await page.setViewportSize({ width: 393, height: 659 });
+      // Waited for, not looked at once: a slow machine refits the map well after the turn (run 52683906316 measured -34 mid-redraw).
       await quiet(page, { stillFor: 1000 });
-      expect(await aboveSheet(page)).toBeGreaterThanOrEqual(0);
+      await expect.poll(() => aboveSheet(page)).toBeGreaterThanOrEqual(0);
     });
   });
 }
