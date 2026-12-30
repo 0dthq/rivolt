@@ -17,3 +17,17 @@ test("quiet() does not wait for a map worker that was stopped while its script w
   await page.evaluate(() => (window as unknown as { worker: Worker }).worker.terminate());
   await quiet(page);
 });
+
+// The leaving page goes on asking after the reload's answer has arrived (a retry's timer: vehicles/owned in now-skeleton.pw.ts),
+// and that request is never reported as finished or failed. The gap between the answer and the new page taking over is a few
+// milliseconds, so the order is replayed here instead of aimed at.
+test("quiet() forgets what the leaving page asked after the reload's answer arrived", async ({ page }) => {
+  watchRequests(page);
+  await page.setContent("<body>here</body>");
+  const events = page as unknown as { emit(name: string, arg: unknown): void };
+  const navigation = { isNavigationRequest: () => true, frame: () => page.mainFrame() };
+  events.emit("response", { request: () => navigation });
+  events.emit("request", { resourceType: () => "fetch", url: () => "http://quiet.test/api/vehicles/owned" });
+  events.emit("framenavigated", page.mainFrame());
+  await quiet(page);
+});
