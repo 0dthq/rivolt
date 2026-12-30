@@ -16,7 +16,6 @@ describe("settingRows", () => {
   const say = (r: ReturnType<typeof settingRows>[number]) => r.lines.map((l) => [l.text, l.parts.join(", "), l.git ?? ""]);
   const part = (role: string, extra: DeployVar[], more: Partial<DeployReport> = {}) => R(`${role}-1`, role, { vars: lab(role, extra), ...more });
   const conns = (n: string) => V("RIVOLT_DB_MAX_CONNS", n);
-  const git = (site: string, role: string, extra: DeployVar[]) => E(site, role, [V("RIVOLT_ROLE", role), V("RIVOLT_SITE", "x"), ...extra]);
   const reports = (api = "4") => [part("ingest", [conns("3")]), part("api", [conns(api)])];
   // Git renders RIVOLT_SITE as the pod has it here, so only what a test changes is off.
   const expected = (cloudApi: DeployVar[] = [conns("4")], more: DeployVar[] = []) => ["lab", "cloud"].flatMap((site) => [
