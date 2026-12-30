@@ -7,7 +7,9 @@ fail=0
 git init -q -b main "$t/r"; cd "$t/r"
 git config user.email t@example.com; git config user.name t; git config commit.gpgsign false
 save() { git add -A; git commit -qm "$1"; git rev-parse HEAD; }
-mkdir -p ios .github/workflows .github/ci scripts; echo 1 >ios/a; echo w >.github/workflows/ios.yml; echo s >scripts/ios-ci.sh; echo p >scripts/ios_split.py; echo t >.github/ci/ios-times.tsv; c1=$(save one)
+mkdir -p ios .github/workflows .github/ci scripts; echo 1 >ios/a; echo w >.github/workflows/ios.yml; echo s >scripts/ios-ci.sh; echo p >scripts/ios_split.py; echo t >.github/ci/ios-times.tsv
+echo '"web/src/content" "web/src/map/testdata/a.ts"' >ios/Reads.swift   # what the app reads outside ios/
+c1=$(save one)
 echo x >web.txt; c2=$(save web)                                  # same ios/ tree as c1
 echo 2 >ios/a; c3=$(save two)                                    # new ios/ tree
 git checkout -q -b pr; echo 3 >ios/a; p=$(save "the PR's head")
@@ -258,10 +260,10 @@ reads() { # Swift line: PR z adds it, main has changed a web file; the merge
   git checkout -q -B z "$m"; mkdir -p ios/T; echo "$1" >ios/T/New.swift; z=$(save "PR z"); git checkout -q -B zz "$m"; mkdir -p web/src; echo c >web/src/new.ts; save "main: web" >/dev/null
   git merge -q --no-ff -m merge "$z"; zm=$(git rev-parse HEAD)
 }
-for l in 'root.appendingPathComponent("web/src/new.ts")' '"../../web/src/new.ts"' '"\(root)/internal/a.go"' 'root.appending(path: "web").appending(path: "src")' '"\(root)/web/src/\(name).ts"'; do
+for l in 'root.appendingPathComponent("web/src/new.ts")' '"../../web/src/new.ts"' '"\(root)/web/src/new.ts"' 'root.appending(path: "web").appending(path: "src")' '"\(root)/web/src/\(name).ts"'; do
   reads "$l"; twin "runs when the app names $l" "$zm" zz 1 "$main" "$(pr 8 "$z")"
 done
-for l in 'root.appendingPathComponent("web/src/map/testdata/a.json")' '"../../web/src/content"' 'kind: "web"' '"https://example.org/docs"' '"../web/src/map/wayLook.json"' 'root.appendingPathComponent("web/src/icons/set")'; do
+for l in 'root.appendingPathComponent("web/src/map/testdata/a.json")' '"../../web/src/content"' 'kind: "web"' '"https://example.org/docs"' '"\(root)/internal/a.go"' '"../web/src/map/wayLook.json"' 'root.appendingPathComponent("web/src/icons/set")'; do
   reads "$l"; twin "skips when the app names $l" "$zm" zz 0 "$skip" "$(pr 8 "$z")"
 done
 
