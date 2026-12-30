@@ -1915,7 +1915,7 @@ export function NotificationsPanel() {
             ["on_left_open", "Left open", "A notification if a door, the frunk, the liftgate, the tailgate or the tonneau stays open for 15 minutes after the truck is parked and left. Not windows. It can be missed if the truck is offline, so never count on it to tell you the truck is closed. Off until you turn it on."],
             ["on_tire_low", "Low tire pressure", "A notification that repeats the truck's own low-pressure warning (or a possible puncture) when Rivolt sees it, after 30 minutes and only while the truck is in Park. It doesn't replace the truck's own warning, which you should always follow, and it can be missed if the truck is offline or asleep. On unless you turn it off."],
           ] as const
-        ).map(([key, label, help]) => (
+        ).filter(([key]) => key !== "on_tire_low" || status.data?.tire_low_live).map(([key, label, help]) => (
           <label key={key} className="flex items-start gap-2">
             <input
               type="checkbox"

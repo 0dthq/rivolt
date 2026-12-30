@@ -902,6 +902,10 @@ func runServer() {
 	// The stores request handling uses, on the request pool (the same *sql.DB as pgPool when RIVOLT_REQUEST_DATABASE_URL is unset).
 	// The monitor, recorder and jobs keep the system-pool ones above. The pool-on integration tests build theirs the same way.
 	reqStores := api.NewRequestStores(requestDB, pgPool, sealer)
+	tireLowLive := os.Getenv("RIVOLT_TIRE_LOW_PUSH") == "1"
+	if reqStores.Push != nil {
+		reqStores.Push.TireLowLive = tireLowLive
+	}
 
 	// Operational flag store backs the Rivian upstream kill
 	// switch (ARCHITECTURE decision 6). Non-critical: when open
@@ -3585,7 +3589,7 @@ func runServer() {
 				return err
 			},
 			// Off until DA clears it after the 14-day dry run: until then the job counts what it would send and sends nothing.
-			Live:      os.Getenv("RIVOLT_TIRE_LOW_PUSH") == "1",
+			Live:      tireLowLive,
 			WouldSend: func(class string) { appMetrics.TireLowWouldSendTotal.WithLabelValues(class).Inc() },
 			Logger:    logger,
 		}

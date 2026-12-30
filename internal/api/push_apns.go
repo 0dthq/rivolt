@@ -93,7 +93,7 @@ func handleAPNsRegister(svc *push.Service, store *push.Store, onRefused func(rea
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "unavailable"})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "preferences": apnsPrefsJSON{Preferences: prefs, OnChargingLive: live}})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "preferences": apnsPrefsJSON{prefsJSON: prefsFor(store, prefs), OnChargingLive: live}})
 	}
 }
 
@@ -248,7 +248,7 @@ func handleAPNsTest(svc *push.Service, store *push.Store) http.HandlerFunc {
 // apnsPrefsJSON is a device's switches as the app reads them: the five the web has,
 // plus the iPhone-only Live Activity switch.
 type apnsPrefsJSON struct {
-	push.Preferences
+	prefsJSON
 	OnChargingLive bool `json:"on_charging_live"`
 }
 
