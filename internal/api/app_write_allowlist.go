@@ -268,33 +268,62 @@ func appVehiclePath(p, suffix string) bool {
 	return id != "." && id != ".."
 }
 
-// chargePricingPath reports whether p is exactly /api/charges/{id}/pricing (confirm=false) or /api/charges/{id}/pricing/confirm
-// (confirm=true) with {id} one charge id: 1 to 128 of letters, digits, dash, underscore, dot and colon (a Rivian, imported or
-// demo id; never a slash, so no other route and no traversal). Whose charge it is stays the store's decision (scoped by user,
-// another user's id is a 404).
-func chargePricingPath(p string) (confirm, ok bool) {
+// chargeSubPath splits /api/charges/{id}/{tail} with {id} one charge id: 1 to 128 of letters, digits, dash, underscore, dot and colon (a
+// Rivian, imported or demo id; never a slash, so no other route and no traversal). Whose charge it is stays the store's decision (scoped by
+// user, another user's id is a 404).
+func chargeSubPath(p string) (tail string, ok bool) {
 	rest, ok := strings.CutPrefix(p, "/api/charges/")
 	if !ok {
-		return false, false
+		return "", false
 	}
 	id, tail, found := strings.Cut(rest, "/")
 	if !found || id == "" || len(id) > 128 || id == "." || id == ".." {
-		return false, false
+		return "", false
 	}
 	for _, c := range id {
 		switch {
 		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_', c == '.', c == ':':
 		default:
-			return false, false
+			return "", false
 		}
 	}
-	switch tail {
+	return tail, true
+}
+
+// chargePricingPath reports whether p is exactly /api/charges/{id}/pricing (confirm=false) or /api/charges/{id}/pricing/confirm
+// (confirm=true), with {id} as chargeSubPath takes it.
+func chargePricingPath(p string) (confirm, ok bool) {
+	switch tail, _ := chargeSubPath(p); tail {
 	case "pricing":
 		return false, true
 	case "pricing/confirm":
 		return true, true
 	}
 	return false, false
+}
+
+// appOwnChargerPath reports whether the request is one of the web's writes for fast chargers the person named (design key named_chargers,
+// 404 while it is off): PUT /api/charges/{id}/charger, POST .../charger/skip, and PATCH, DELETE or POST .../unfill on
+// /api/own-chargers/{uuid}, canonical (lower-case, hyphenated). Names and which charge carries them, the caller's own only (another user's
+// id is a 404); no charge, price or drive is written or removed. The worst a leaked token can do is rename, add or delete those names; a
+// deleted one is only in a backup.
+func appOwnChargerPath(method, p string) bool {
+	if tail, ok := chargeSubPath(p); ok {
+		return method == http.MethodPut && tail == "charger" || method == http.MethodPost && tail == "charger/skip"
+	}
+	rest, ok := strings.CutPrefix(p, "/api/own-chargers/")
+	if !ok {
+		return false
+	}
+	id, action, hasAction := strings.Cut(rest, "/")
+	u, err := uuid.Parse(id)
+	if err != nil || u.String() != id {
+		return false
+	}
+	if hasAction {
+		return method == http.MethodPost && action == "unfill"
+	}
+	return method == http.MethodPatch || method == http.MethodDelete
 }
 
 // appChargePricingPath: the phone may set or clear one charge's price (PATCH .../pricing: a per-kWh rate, a total paid, free, or a
@@ -316,7 +345,8 @@ func appChargePricingPath(method, p string) bool {
 }
 
 // appWriteAllowed is the whole list: the exact routes in appWrites, signing one device out by its id, turning one trip link off by its
-// id, a vehicle's profile, a vehicle's lease terms, a saved trip by its id, a road trip's name, the person's own road trips, and one charge's price.
+// id, a vehicle's profile, a vehicle's lease terms, a saved trip by its id, a road trip's name, the person's own road trips, one charge's price
+// and the fast chargers the person named.
 func appWriteAllowed(method, p string) bool {
 	return appWrites[method+" "+p] ||
 		(method == http.MethodDelete && appSessionRevokePath(p)) ||
@@ -329,7 +359,8 @@ func appWriteAllowed(method, p string) bool {
 		appSavedTripPath(method, p) ||
 		(method == http.MethodPut && appTripNamePath(p)) ||
 		appOwnTripPath(method, p) ||
-		appChargePricingPath(method, p)
+		appChargePricingPath(method, p) ||
+		appOwnChargerPath(method, p)
 }
 
 // appWriteDenied is the text of the refusal; tests look for it.
