@@ -73,6 +73,15 @@ func TestMarkerAndCandidates(t *testing.T) {
 	if ok, _ := src.Claim(ctx, on, vOn, start.Add(3*time.Hour), []string{"fl", "rr"}); ok {
 		t.Error("a set the last alert already named was claimed again")
 	}
+	// The recent alerts count together: one for fr and one for rl already cover both.
+	for i, w := range []string{"fr", "rl"} {
+		if ok, _ := src.Claim(ctx, on, vOff, start.Add(time.Duration(i)*time.Minute), []string{w}); !ok {
+			t.Errorf("%s could not be claimed", w)
+		}
+	}
+	if ok, _ := src.Claim(ctx, on, vOff, start.Add(time.Hour), []string{"fr", "rl"}); ok {
+		t.Error("two wheels that two recent alerts already named were claimed again")
+	}
 	// Past the cooldown the same wheel can be claimed again.
 	if _, err := pool.ExecContext(ctx, `UPDATE tire_low_alerts SET sent_at = now() - interval '8 days' WHERE vehicle_id = $1`, vOn); err != nil {
 		t.Fatal(err)
