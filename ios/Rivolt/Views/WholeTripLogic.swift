@@ -5,9 +5,8 @@ import Foundation
 enum WholeTripLogic {
     /// As many characters as the server keeps of a name.
     static let nameMax = 80
-    /// Rows a day shows before "Show N more", and trips the list shows.
+    /// Rows a day shows before "Show N more".
     static let dayRows = 6
-    static let listRows = 3
 
     // MARK: Dates, distances and times
 
@@ -55,7 +54,7 @@ enum WholeTripLogic {
 
     /// Under the title: the dates when the title is a name, else what this is.
     static func subtitle(_ t: WholeTrip, calendar: Calendar) -> String {
-        t.trip.shownName == nil ? "Road trip, \(length(t))" : "\(dates(t.trip, calendar: calendar)), \(length(t))"
+        t.trip.shownName == nil ? "Trip, \(length(t))" : "\(dates(t.trip, calendar: calendar)), \(length(t))"
     }
 
     // MARK: What a charge did (the server's own rule)
@@ -114,20 +113,36 @@ enum WholeTripLogic {
 
     // MARK: The list
 
-    /// "[Oct 3 to Oct 7 · ]516 mi · 2 fast charges[ · 1 with no price][ · Estimated]".
-    static func listLine(_ t: RoadTrip, currency: String, metric: Bool, calendar: Calendar) -> String {
+    /// "[Oct 3 to Oct 7 · ]516 mi · 2 fast charges[ · 1 with no price]"; what of the cost is estimated is a line of its own (`listEstimate`).
+    static func listLine(_ t: RoadTrip, metric: Bool, calendar: Calendar) -> String {
         var parts: [String] = []
         if t.shownName != nil { parts.append(dates(t, calendar: calendar)) }
         parts.append(distance(t.miles, metric: metric))
         parts.append("\(t.fastSessions) fast \(t.fastSessions == 1 ? "charge" : "charges")")
         if t.unpricedSessions > 0 { parts.append("\(t.unpricedSessions) with no price") }
+        return parts.joined(separator: " ·\u{00A0}") // The dot stays with what follows it, so no line ends with one.
+    }
+
+    /// "Includes $26.40 estimated" or "Estimated"; nil when none of the cost is.
+    static func listEstimate(_ t: RoadTrip, currency: String) -> String? {
         let c = listCost(t, currency: currency)
-        if c.estimated, t.cost > 0, let note = c.notes.first { parts.append(note) }
-        return parts.joined(separator: " · ")
+        return c.estimated && t.cost > 0 ? c.notes.first : nil
     }
 
     static func listCost(_ t: RoadTrip, currency: String) -> Cost {
         cost(t.cost, estimated: t.cost * (t.estimatedShare ?? 0), unpriced: t.unpricedSessions, currency: currency)
+    }
+
+    /// How much earlier than the period the server is asked from: it lists the trips that began in a range, and one that began before the period and
+    /// ended in it belongs to the period too (`endedIn` leaves out the others).
+    private static let lookBack: TimeInterval = 60 * 86_400
+
+    static func asked(_ r: (from: Date, to: Date, cut: Bool)) -> Date {
+        r.cut ? r.from : min(r.from, max(r.from.addingTimeInterval(-lookBack), r.to.addingTimeInterval(-365 * 86_400)))
+    }
+
+    static func endedIn(_ list: RoadTripList, since: Date) -> RoadTripList {
+        RoadTripList(currency: list.currency, trips: list.trips.filter { $0.endedAt >= since })
     }
 
     /// The server answers for at most 366 days: a longer period shows its last year.

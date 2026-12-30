@@ -1,8 +1,23 @@
 import Foundation
+import os
 import StoreKit
 
 /// The real gateway: StoreKit 2. Everything here is a thin call; the rules are in `StorePurchasing`.
 struct StoreKit2Gateway: StoreGateway {
+    private static let log = Logger(subsystem: "dev.rivolt.app", category: "store")
+
+    /// The value StoreKit verified. An unverified one is refused, keeping the name of StoreKit's reason (nothing of the value itself)
+    /// in the error and the log.
+    static func verified<T>(_ result: VerificationResult<T>) throws -> T {
+        switch result {
+        case .verified(let value): return value
+        case .unverified(_, let error):
+            let reason = String(describing: error)
+            log.error("purchase came back unverified: \(reason, privacy: .public)")
+            throw StoreError.unverified(reason)
+        }
+    }
+
     func products(ids: [String]) async throws -> [StoreProduct] {
         try await Product.products(for: ids).map { StoreProduct(id: $0.id, period: Self.period($0)) }
     }
@@ -11,7 +26,7 @@ struct StoreKit2Gateway: StoreGateway {
         guard let real = try await Product.products(for: [product.id]).first else { throw StoreError.productMissing }
         switch try await real.purchase(options: [.appAccountToken(appAccountToken)]) {
         case .success(let verification):
-            guard case .verified(let transaction) = verification else { throw StoreError.notConfirmed }
+            let transaction = try Self.verified(verification)
             return .purchased(StoreTransaction(signed: verification.jwsRepresentation, finish: { await transaction.finish() }))
         case .userCancelled: return .cancelled
         case .pending: return .pending

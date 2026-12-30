@@ -16,19 +16,14 @@ final class WidgetSnapshotTests: XCTestCase {
         ("lock-inline", .accessoryInline, CGSize(width: 257, height: 22)),
     ]
 
-    private func snapshot() throws -> (WidgetSnapshot, Date) {
-        let input = NowSummary.Input(try Fixture.decode(VehicleState.self, "state"))
-        let now = try Fixture.decode(NowSnapshot.self, "now_v1")
-        let at = try XCTUnwrap(now.at)
-        return (try XCTUnwrap(WidgetSnapshot.make(input: input, now: now, clock: at)), at)
-    }
-
     func testRenderEveryFamily() throws {
-        let (snap, at) = try snapshot()
+        var snap = WidgetSnapshot.sample
+        let read = Date(timeIntervalSince1970: 1_798_000_000)
+        snap.fetched = read
         let cases: [(String, WidgetContent, Date)] = [
-            ("fresh", .data(snap), at.addingTimeInterval(120)),
-            ("stale", .data(snap), at.addingTimeInterval(3 * 3600)),
-            ("signedout", .signedOut, at),
+            ("fresh", .data(snap), read.addingTimeInterval(120)),
+            ("stale", .data(snap), read.addingTimeInterval(48 * 3600)),
+            ("signedout", .signedOut, read),
         ]
         for (label, content, date) in cases {
             for f in families {

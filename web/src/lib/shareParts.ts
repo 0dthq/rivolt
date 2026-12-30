@@ -3,6 +3,9 @@ export type TripCardParts = { name: boolean; places: boolean; map: boolean; exac
 export const PRIVATE_CARD: TripCardParts = { name: false, places: false, map: false, exact: false, cost: false };
 export const FULL_CARD: TripCardParts = { name: true, places: true, map: true, exact: true, cost: true };
 
+/** Full details: every part this trip has something for is on. */
+export const isFullDetails = (p: TripCardParts, has: TripCardParts): boolean => (Object.keys(FULL_CARD) as (keyof TripCardParts)[]).every((k) => p[k] || !has[k]);
+
 /** What the image leaves out. A name the user typed can hold a place, so with the name on it doesn't claim that none is named. */
 export const saysNot = (p: TripCardParts): string => {
   const none = !p.places && !p.name;

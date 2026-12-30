@@ -30,10 +30,14 @@ struct NowDriveGraphModel: Equatable {
     let startTime: String
     let speedUnit: String
     let spoken: String
+    /// The battery at the first stored reading of the drive, whole percent, for the line's start label.
+    var startPct: Int?
+    /// Under the line's end: "now", or the time of an old reading.
+    var edge = "now"
 
     static func == (a: Self, b: Self) -> Bool {
         a.speed == b.speed && a.soc == b.soc && a.last == b.last && a.top?.pt == b.top?.pt && a.top?.label == b.top?.label
-            && a.change == b.change && a.since == b.since && a.startTime == b.startTime && a.speedUnit == b.speedUnit
+            && a.change == b.change && a.since == b.since && a.startTime == b.startTime && a.speedUnit == b.speedUnit && a.edge == b.edge
     }
 
     /// The window of smoothing: a thirtieth of the drive, 12 s to a minute, so a long drive is drawn as its shape and not as every reading's jitter.
@@ -53,7 +57,7 @@ struct NowDriveGraphModel: Equatable {
         return out
     }
 
-    static func make(samples: [DriveSample], startedAt: Date, nowPct: Double?, metric: Bool, time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }) -> NowDriveGraphModel? {
+    static func make(samples: [DriveSample], startedAt: Date, nowPct: Double?, metric: Bool, asOf: Date? = nil, time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }) -> NowDriveGraphModel? {
         let from = startedAt.addingTimeInterval(-5)
         let mine = samples.filter { $0.at >= from }.sorted { $0.at < $1.at }
         let raw = mine.map { DriveTimelineMath.Pt(x: DriveTimelineMath.ms($0.at), y: max($0.speedMph ?? 0, 0)) }
@@ -84,8 +88,8 @@ struct NowDriveGraphModel: Equatable {
         // The drive's own start (the same one the axis label says), not the first stored reading.
         let sinceText = "since \(time(startedAt))"
         let nowSpeed = Int((last.y * k).rounded())
-        let spoken = "Speed \(sinceText), \(nowSpeed) \(unit) now, top \(Int(peak.rounded())) \(unit)" + (used.map { ", battery down \($0) percent" } ?? "")
-        return NowDriveGraphModel(
+        let spoken = "Speed \(sinceText), \(asOf == nil ? "\(nowSpeed) \(unit) now, " : "")top \(Int(peak.rounded())) \(unit)" + (used.map { ", battery down \($0) percent" } ?? "")
+        var model = NowDriveGraphModel(
             speed: speed.map { Pt(x: sx($0.x), y: sv($0.y * k)) },
             soc: soc.count > 1 ? soc.map { Pt(x: sx($0.x), y: ss($0.y)) } : [],
             last: Pt(x: 1, y: sv(last.y * k)),
@@ -95,6 +99,9 @@ struct NowDriveGraphModel: Equatable {
             startTime: time(startedAt),
             speedUnit: unit,
             spoken: spoken)
+        model.startPct = batt.first.map { Int($0.y.rounded()) }
+        if let asOf { model.edge = time(asOf) }
+        return model
     }
 
     /// "12 mi to Work · arrive 12:05 PM" (no distance when unknown), the web's `destinationShort`.
