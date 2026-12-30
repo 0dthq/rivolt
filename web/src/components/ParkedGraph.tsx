@@ -145,7 +145,8 @@ export function ParkedGraph({ series, unit, nowPct, oldAt = null }: { series: Pa
   const valueLeft = lx - PAD.l > 60;
   // The current value sits left of and below the dot, and drops below any reading of the line under it (a dip right before "now").
   const under = Math.min(Math.max(ly + 22, ...line.filter((q) => q.x > lx - 56 && q.x < lx).map((q) => q.y + 18)), sleepBase - 14);
-  // With the line low, under it is where the sleeps say how long they were: there the value goes above both the line and those labels.
+  // With the line low, under it is where the sleeps say how long they were: there the value is lifted just clear of those labels, never
+  // above the line, so it stays by its dot whatever the line did before it.
   const valueW = `${last.soc.toFixed(1)}%`.length * 8.4 * scale;
   const valueL = valueLeft ? lx - 10 - valueW : lx + 10;
   const onSleepLabel =
@@ -156,7 +157,8 @@ export function ParkedGraph({ series, unit, nowPct, oldAt = null }: { series: Pa
       const half = (`☾ ${bandDuration((Math.min(ms(sl.to), t1) - Math.max(ms(sl.from), t0)) / 1000)}`.length * 6.6 * scale) / 2;
       return b - a > LABEL_MIN_W * scale && (a + b) / 2 + half > valueL && (a + b) / 2 - half < valueL + valueW;
     });
-  const valueY = onSleepLabel ? Math.min(ly, base - BAR - 10 - 8 * scale, ...line.filter((q) => q.x >= valueL && q.x <= valueL + valueW).map((q) => q.y)) - 12 : under;
+  const overLine = Math.max(ly, ...line.filter((q) => q.x >= valueL && q.x <= valueL + valueW).map((q) => q.y)) + 13;
+  const valueY = onSleepLabel ? Math.max(base - BAR - 10 - 17 * scale, overLine) : under;
   // The "Parked 5:20 PM" pill is the one place the parked time always shows, so near an edge it is moved inside, never left out.
   const pillW = labelWidth(parkedLabel ?? "");
   // Near the right edge (a short parked stretch) the pill ends at the card edge instead of being left out; the marker line still points at the time.

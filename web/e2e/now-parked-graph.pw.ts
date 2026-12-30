@@ -225,15 +225,16 @@ test("the last stored reading is 90 minutes old: the axis, the line's end dot an
   if ((page.viewportSize()?.width ?? 0) < 900) await expect(page.getByTestId("now-parked-tile-asleep")).toBeVisible();
 });
 
-for (const [width, height] of [[393, 852], [1280, 900]] as const)
-  test(`with the line low, the current percent does not sit on a sleep's length (${width}) @webkit`, async ({ page }) => {
+// low_drive: a drive since the sleep, so the line near "now" still carries the level from before it.
+for (const [kind, width, height, sleeps] of [["low", 393, 852, 2], ["low", 1280, 900, 2], ["low_drive", 393, 852, 1], ["low_drive", 1280, 900, 1]] as const)
+  test(`with the line low, the current percent stays by its dot and off the labels (${kind}, ${width}) @webkit`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    await open(page, "low", "asleep");
+    await open(page, kind, "asleep");
     const g = page.getByTestId("now-parked-graph");
     await expect(g).toBeVisible();
     const value = g.locator("text", { hasText: /^\d+\.\d%$/ }).last();
     const labels = g.locator("text", { hasText: "☾" });
-    await expect(labels).toHaveCount(2);
+    await expect(labels).toHaveCount(sleeps);
     await quiet(page);
     // Measured in the graph's own units: Playwright's WebKit places every SVG text at the graph's corner.
     const box = (e: Element) => {
@@ -241,7 +242,11 @@ for (const [width, height] of [[393, 852], [1280, 900]] as const)
       return { x, y, width, height };
     };
     const v = await value.evaluate(box);
-    for (const label of await labels.all()) {
+    // The big dot's centre is the end of the line: the number's baseline is close to it.
+    const dot = await g.locator("circle").evaluateAll((all) => Math.max(...all.map((c) => Number(c.getAttribute("cy")))));
+    const baseline = Number(await value.getAttribute("y"));
+    expect(Math.abs(baseline - dot), "the number is away from its dot").toBeLessThanOrEqual(24);
+    for (const label of [...(await labels.all()), ...(await g.locator("rect.fill-neutral-500").all())]) {
       const l = await label.evaluate(box);
       expect(v.x + v.width <= l.x || l.x + l.width <= v.x || v.y + v.height <= l.y || l.y + l.height <= v.y, `${await value.textContent()} is on ${await label.textContent()}`).toBe(true);
     }
