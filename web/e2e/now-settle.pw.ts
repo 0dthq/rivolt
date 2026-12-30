@@ -395,6 +395,7 @@ for (const [what, read] of [["open charge", /\/api\/charges(\?|$)/], ["samples",
     await page.goto("/");
     await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 20_000 });
     // Past the last retry of a failed read, when the room used to close.
+    // eslint-disable-next-line no-restricted-syntax -- the retries leave no sign on the page: time is all there is
     await page.waitForTimeout(9_000);
     const at = await page.evaluate(() => (window as unknown as { __at: Record<string, number[]> }).__at);
     for (const [name, tops] of Object.entries(at)) expect.soft(Math.max(...tops) - Math.min(...tops), `"${name}" moved`).toBeLessThanOrEqual(2);
@@ -618,7 +619,7 @@ test("@webkit a samples read that gave up takes no room again at the next refres
   await expect(page.getByTestId("now-charge-graph-pending")).toHaveCount(0);
   await page.clock.fastForward("01:05");
   await expect.poll(() => asked).toBeGreaterThan(2);
-  await page.waitForTimeout(500); // the render that follows the ask
+  await quiet(page, { held: /\/api\/samples/, stillFor: 500 }); // the render that follows the ask
   expect(await page.getByTestId("now-charge-graph-pending").count()).toBe(0);
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });

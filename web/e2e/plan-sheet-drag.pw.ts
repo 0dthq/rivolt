@@ -44,6 +44,7 @@ async function drag(page: Page, x: number, y: number, dx: number, dy: number, n:
     await page.mouse.move(x + (dx * i) / n, y + (dy * i) / n);
     // The gesture's own pace, not a wait for the page. A quiet() per move cost half a second times fifty and ran the
     // test into its 30 s limit on a loaded runner.
+    // eslint-disable-next-line no-restricted-syntax -- the pace of the gesture is what is tested
     if (wait) await page.waitForTimeout(wait);
   }
   // Held still before letting go (longer than the sheet's HOLD_MS): a slow drag's release speed is then 0, however fast

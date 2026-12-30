@@ -58,11 +58,12 @@ async function open(page: Page, o: Opts = {}) {
   if (o.radarOff) await page.route("**/api/settings/planner", (r) => r.fulfill(j({ drive_mode: "EVERYDAY", corridor: "normal", start_exclude_mi: 0, min_fast_kw: 0, layers_on: ["dcfc"], preferred_only: false, weather_on: true, radar_on: false })));
   // The account's planner settings, answered late: what matters is when they were asked for.
   if (o.slowSettings) await page.route("**/api/settings/planner", async (r) => { await new Promise((done) => setTimeout(done, 1500)); await r.fallback(); });
+  const settings = o.slowSettings ? page.waitForResponse("**/api/settings/planner") : null;
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Old trip/ }).click();
   await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
-  if (o.slowSettings) await page.waitForTimeout(2000); // a person reads the form first
+  await settings; // a person reads the form first
   await page.getByRole("button", { name: "Plan trip" }).click();
   await expect(page.getByText(/Sample Fast Charge, Barstow/).first()).toBeVisible();
   return { tiles, frames: () => frames, hoursCalls: () => hoursCalls };
@@ -545,6 +546,7 @@ test("@webkit phone: a turned phone rests on the map again, also when turned bac
     const y = () => page.evaluate(() => Math.round(scrollY));
     const rest = await y();
     await page.setViewportSize(flat);
+    // eslint-disable-next-line no-restricted-syntax -- the pace of the gesture is what is tested
     await page.waitForTimeout(50); // the pace of the turn itself: back before the page has rested
     await page.setViewportSize(up);
     await quiet(page, { stillFor: 800 });
