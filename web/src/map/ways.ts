@@ -33,13 +33,22 @@ function unhook(p: Px[]): Px[] {
   while (q.length > 2 && dist(q[q.length - 1], q[q.length - 2]) < 14 && turn(q[q.length - 3], q[q.length - 2], q[q.length - 1]) > 0.8) q.pop();
   return q;
 }
-function densify(p: Px[], step: number): Px[] {
-  const out: Px[] = [p[0]];
+// Points every `step` px within `reach` of each vertex, where a lane bends or eases in; the straight middle of a long segment needs none, so
+// the work does not grow with the zoom. `at` says where each vertex landed.
+function densify(p: Px[], step: number, reach: number): { pts: Px[]; at: number[] } {
+  const pts: Px[] = [p[0]], at = [0];
   for (let i = 1; i < p.length; i++) {
-    const n = Math.max(1, Math.ceil(dist(p[i - 1], p[i]) / step));
-    for (let k = 1; k <= n; k++) out.push([p[i - 1][0] + ((p[i][0] - p[i - 1][0]) * k) / n, p[i - 1][1] + ((p[i][1] - p[i - 1][1]) * k) / n]);
+    const a = p[i - 1], b = p[i], len = dist(a, b);
+    const to = (d: number) => pts.push(len ? [a[0] + ((b[0] - a[0]) * d) / len, a[1] + ((b[1] - a[1]) * d) / len] : b);
+    const run = (from: number, until: number) => {
+      const n = Math.max(1, Math.ceil((until - from) / step));
+      for (let k = 1; k <= n; k++) to(from + ((until - from) * k) / n);
+    };
+    if (len <= 2 * reach) run(0, len);
+    else { run(0, reach); to(len - reach); run(len - reach, len); }
+    at.push(pts.length - 1);
   }
-  return out;
+  return { pts, at };
 }
 function cross(a: Px, b: Px, c: Px, d: Px): Px | null {
   const rx = b[0] - a[0], ry = b[1] - a[1], sx = d[0] - c[0], sy = d[1] - c[1], den = rx * sy - ry * sx;
@@ -47,33 +56,56 @@ function cross(a: Px, b: Px, c: Px, d: Px): Px | null {
   const t = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / den, u = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / den;
   return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [a[0] + t * rx, a[1] + t * ry] : null;
 }
-// The inner side of a tight bend folds over itself: cut the little loops out.
+// The inner side of a tight bend folds over itself: cut the little loops out, those under 64 px round.
 function unloop(p: Px[]): Px[] {
   const q = p.slice();
-  for (let i = 0; i < q.length - 3; i++)
-    for (let j = Math.min(q.length - 2, i + 16); j > i + 1; j--) {
-      const x = cross(q[i], q[i + 1], q[j], q[j + 1]);
-      if (x) { q.splice(i + 1, j - i, x); break; }
+  for (let i = 0; i < q.length - 3; i++) {
+    let run = 0, to = 0, x: Px | null = null;
+    for (let j = i + 2; j < q.length - 1; j++) {
+      run += dist(q[j - 1], q[j]);
+      if (run > 64) break;
+      const c = cross(q[i], q[i + 1], q[j], q[j + 1]);
+      if (c) { to = j; x = c; }
     }
+    if (x) q.splice(i + 1, to - i, x);
+  }
   return q;
 }
+
+export type Ends = [[number, number], [number, number]]; // where a leg starts and ends, [lon, lat]
+type Leg = { way: Way; pts: Px[]; ends?: Ends };
+const metres = (a: [number, number], b: [number, number]) => Math.hypot((b[0] - a[0]) * Math.cos((a[1] * Math.PI) / 180), b[1] - a[1]) * 111_195;
+// Two legs meet when one ends where the next starts, on the ground: a stretch cut out for privacy can be a few px on a small picture.
+const meets = (a: Leg, b: Leg) => (a.ends && b.ends ? metres(a.ends[1], b.ends[0]) < 100 : dist(a.pts[a.pts.length - 1], b.pts[0]) < 1);
 
 // lanes moves each leg `offset` px to the right of its travel, easing to nothing over the first and last `taper` px of its way. Legs of one
 // way that meet are offset as one line, so there is no break where one drive ends and the next begins; legs with ground between them stay
 // apart (a cut-off stretch is never joined). A leg that is neither way keeps its own line.
-export function lanes(legs: { way: Way; pts: Px[] }[], offset: number, taper = 28): Px[][] {
+export function lanes(legs: Leg[], offset: number, taper = 28): Px[][] {
   const out = legs.map((l) => l.pts);
   for (const way of ["out", "back"] as const) {
     const chains: number[][] = [];
     legs.forEach((l, i) => {
       if (l.way !== way || l.pts.length < 2) return;
       const last = chains[chains.length - 1];
-      const prev = last && legs[last[last.length - 1]].pts;
-      if (prev && dist(prev[prev.length - 1], l.pts[0]) < 8) last.push(i);
+      if (last && meets(legs[last[last.length - 1]], l)) last.push(i);
       else chains.push([i]);
     });
     // Each drive is unhooked before they are chained: the turn into a charger and out again would otherwise bend the lane at the stop.
-    const centres = chains.map((c) => densify(simplify(c.flatMap((i) => unhook(simplify(legs[i].pts, 1.2))), 1.2), 4));
+    // `starts` is the point of the chain at which each drive begins.
+    const built = chains.map((c) => {
+      const p: Px[] = [], starts: number[] = [];
+      for (const i of c) {
+        let q = unhook(simplify(legs[i].pts, 1.2));
+        const shared = p.length > 0 && dist(p[p.length - 1], q[0]) < 0.5;
+        if (shared) q = q.slice(1);
+        starts.push(shared ? p.length - 1 : p.length);
+        for (const point of q) p.push(point);
+      }
+      const { pts, at } = densify(p, 4, Math.max(32, taper + 4));
+      return { pts, starts: starts.map((k) => at[k]) };
+    });
+    const centres = built.map((b) => b.pts);
     const total = centres.reduce((sum, p) => sum + lengthsOf(p)[p.length - 1], 0);
     let before = 0;
     centres.forEach((p, c) => {
@@ -90,17 +122,9 @@ export function lanes(legs: { way: Way; pts: Px[] }[], offset: number, taper = 2
         const o = offset * miter * t * t * (3 - 2 * t);
         return [q[0] + x * o, q[1] + y * o] as Px;
       });
-      // Back into its drives, each keeping its own line to press: cut where the next one starts.
-      let from = 0;
-      chains[c].forEach((i, k) => {
-        let to = moved.length - 1;
-        if (k + 1 < chains[c].length) {
-          const next = legs[chains[c][k + 1]].pts[0];
-          for (let j = to = from; j < p.length; j++) if (dist(p[j], next) < dist(p[to], next)) to = j;
-        }
-        out[i] = unloop(moved.slice(from, to + 1));
-        from = to;
-      });
+      // Back into its drives, each keeping its own line to press.
+      const { starts } = built[c];
+      chains[c].forEach((i, k) => { out[i] = unloop(moved.slice(starts[k], k + 1 < starts.length ? starts[k + 1] + 1 : undefined)); });
       before += s[s.length - 1];
     });
   }
@@ -118,13 +142,14 @@ export function placeArrows(legs: { way: Way; pts: Px[] }[], avoid: Px[], window
     if (p.length < 2) continue;
     const s = lengthsOf(p), total = s[s.length - 1];
     const at = (d: number): Px => {
-      let k = 1;
-      while (k < p.length - 1 && s[k] < d) k++;
+      let k = 1, high = p.length - 1;
+      while (k < high) { const mid = (k + high) >> 1; if (s[mid] < d) k = mid + 1; else high = mid; }
       const t = s[k] > s[k - 1] ? (d - s[k - 1]) / (s[k] - s[k - 1]) : 0;
       return [p[k - 1][0] + (p[k][0] - p[k - 1][0]) * t, p[k - 1][1] + (p[k][1] - p[k - 1][1]) * t];
     };
     const straight: { d: number; at: Px; rotate: number; room: number }[] = [];
-    for (let d = Math.max(window / 2, clear); d <= total - Math.max(window / 2, clear); d += 3) {
+    const step = Math.max(3, total / 4000); // a few thousand places to look at, however far the map is zoomed in
+    for (let d = Math.max(window / 2, clear); d <= total - Math.max(window / 2, clear); d += step) {
       const a = at(d - window / 2), b = at(d + window / 2), mid = at(d);
       if (dist(a, b) < window * 0.97) continue;
       let bent = false;
@@ -142,7 +167,7 @@ export function placeArrows(legs: { way: Way; pts: Px[] }[], avoid: Px[], window
       const want = ((i + 0.2) / n) * straight.length, span = straight.length / (2.2 * n);
       const best = straight.map((c, k) => ({ c, k }))
         .filter(({ c, k }) => Math.abs(k - want) <= span && found.every((f) => dist(f.at, c.at) >= 36))
-        .sort((x, y) => Math.abs(x.k - want) * 3 - x.c.room * 2.5 - (Math.abs(y.k - want) * 3 - y.c.room * 2.5))[0]?.c;
+        .sort((x, y) => Math.abs(x.k - want) * step - x.c.room * 2.5 - (Math.abs(y.k - want) * step - y.c.room * 2.5))[0]?.c;
       if (best) found.push({ way, at: best.at, rotate: best.rotate });
     }
   }

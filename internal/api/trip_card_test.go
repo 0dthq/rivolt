@@ -118,6 +118,19 @@ func TestTripCard_PlacesAndCutRoute(t *testing.T) {
 }
 
 // An own trip with a drive left out has no known way there and back: it still says the furthest place the truck stayed. A charging stop isn't one.
+func TestTripCard_OneWayHasNoWays(t *testing.T) {
+	a := cardFixture()
+	load := a.ledger.load
+	a.ledger.load = func(ctx context.Context, uid uuid.UUID, veh string, from, to time.Time) ([]ledger.Charge, []ledger.Drive, error) {
+		cs, ds, err := load(ctx, uid, veh, from, to)
+		return cs[:1], ds[:2], err
+	}
+	code, got := getCard(t, a, uuid.New(), context.Background())
+	if code != 200 || len(got.Segments) == 0 || got.Ways != nil {
+		t.Errorf("code %d, %d segments, ways %v", code, len(got.Segments), got.Ways)
+	}
+}
+
 func TestTripCard_OwnRoundTripSaysWhereItWent(t *testing.T) {
 	a := cardFixture()
 	load := a.ledger.load

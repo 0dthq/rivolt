@@ -12,7 +12,7 @@ import { mountBaseMap } from "./mount";
 import { watchDrawn } from "./drawn";
 import { reserveLabelRoom } from "./pills";
 import { valhallaRoutePair } from "./snap";
-import { addArrow, lanes, LOOK, placeArrows, toLngLat, toPx, WAY_DARK, WAY_LIGHT, type Way } from "./ways";
+import { addArrow, lanes, LOOK, placeArrows, toLngLat, toPx, WAY_DARK, WAY_LIGHT, type Ends, type Way } from "./ways";
 import { MapUnavailable } from "./Unavailable";
 import { webglAvailable } from "./webgl";
 
@@ -130,7 +130,7 @@ export function DrivesOverviewMap({
       const twoWay = valid.some((d) => d.way);
       // Two ways: the drawn lines are lanes worked out on screen, and the arrows sit on their straight stretches.
       const laid = () => {
-        const legs = lines.map((l) => ({ way: l.properties.way ?? ("" as Way), pts: toPx(map, l.geometry.coordinates) }));
+        const legs = lines.map((l) => ({ way: l.properties.way ?? ("" as Way), pts: toPx(map, l.geometry.coordinates), ends: [l.geometry.coordinates[0], l.geometry.coordinates[l.geometry.coordinates.length - 1]] as Ends }));
         const moved = lanes(legs, LOOK.offset);
         return { features: lines.map((l, i) => (legs[i].way ? { ...l, geometry: { ...l.geometry, coordinates: toLngLat(map, moved[i]) } } : l)), legs: legs.map((l, i) => ({ way: l.way, pts: moved[i] })) };
       };

@@ -82,6 +82,15 @@ const zone = () => displayTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().
 export const TRIP_NAME_MAX = 80;
 export const renameTrip = (id: string, name: string) => api.put<{ name: string }>(`/api/ledger/trips/${encodeURIComponent(id)}/name`, { name });
 
+/** The days of one way's drives, as the card's day headings write them ("Oct 3", "Oct 3-4", "Oct 31-Nov 1"), in the trip's own zone; "" for none. */
+export function wayDays(t: WholeTrip, way: "out" | "back"): string {
+  const days = t.days.filter((d) => d.drive_ids.some((id) => t.directions[id] === way)).map((d) => new Date(`${d.date}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }));
+  const a = days[0] ?? "", b = days[days.length - 1] ?? "";
+  return a === b ? a : `${a}-${a.split(" ")[0] === b.split(" ")[0] ? b.split(" ")[1] : b}`;
+}
+/** A way's name in a legend, with its days when they are known. */
+export const wayLabel = (t: WholeTrip, way: "out" | "back") => [way === "out" ? "There" : "Back", wayDays(t, way)].filter(Boolean).join(" · ");
+
 /** What the share card adds for places and the map, as the server allows it: areas and public chargers' names, and the route already cut. */
 export type TripCardExtras = { start: string; end: string; back?: boolean; ways?: ("out" | "back" | "")[]; stops: { charge_id: string; name: string }[]; segments: string[] };
 export const fetchTripCard = (id: string) => api.get<TripCardExtras>(`/api/ledger/trips/${encodeURIComponent(id)}/card`);

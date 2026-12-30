@@ -18,7 +18,7 @@ import { displayTimeZone, durationSeconds } from "../lib/format";
 import { usePreferences, type DistanceUnit } from "../lib/preferences";
 import { proLimitOf, retryUnlessLimit } from "../lib/proLimit";
 import {
-  addedCharge, costView, deleteOwnTrip, DIRECTION_COLOR, editTripPath, fetchWholeTrip, hasMeteredEnergy, insightText, minutesText, plural, refName, ROAD_TRIPS_PATH, tripDates, tripDayLabel, tripDistance, troubleTitle, unknownCosts, wholeTripPath,
+  addedCharge, costView, deleteOwnTrip, DIRECTION_COLOR, editTripPath, fetchWholeTrip, hasMeteredEnergy, insightText, minutesText, plural, refName, ROAD_TRIPS_PATH, tripDates, tripDayLabel, tripDistance, troubleTitle, unknownCosts, wayLabel, wholeTripPath,
   type ChargingTrouble, type CostView, type WholeTrip, type WholeTripDay,
 } from "../lib/wholeTrip";
 import { DrivesOverviewMap } from "../map/DrivesOverviewMap";
@@ -136,17 +136,23 @@ function OwnTrip({ t }: { t: WholeTrip }) {
 
 const foreignCharges = (t: WholeTrip) => new Set(t.insights.filter((i) => i.code === "other_currency").flatMap((i) => i.charge_ids ?? []));
 
+function localLeaves(lines: { ID: string; RoutePolyline?: string }[], directions: WholeTrip["directions"]): boolean {
+  const points = (local: boolean) => lines.filter((d) => ((directions[d.ID] ?? "local") === "local") === local).flatMap((d) => decodePolyline(d.RoutePolyline ?? ""));
+  const way = points(false), local = points(true);
+  const span = (i: number) => {
+    let low = Infinity, high = -Infinity;
+    for (const p of [...way, ...local]) [low, high] = [Math.min(low, p[i]), Math.max(high, p[i])];
+    return high - low;
+  };
+  const near = 0.02 * Math.hypot(span(0), span(1));
+  return local.some((q) => !way.some((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) < near));
+}
+
 function TripMap({ t, loading, drives, charges }: { t: WholeTrip; loading: boolean; drives: Map<string, Drive>; charges: Map<string, Charge> }) {
   const navigate = useNavigate();
   const routesQ = useQuery(drivesRoutesQuery());
   const rows = t.trip.drive_ids.flatMap((id) => drives.get(id) ?? []);
   const twoWay = Object.values(t.directions).includes("out") && Object.values(t.directions).includes("back");
-  // The days of one way's drives, as the card's day headings write them.
-  const when = (way: string) => {
-    const days = rows.filter((d) => t.directions[d.ID] === way).map((d) => new Date(d.StartedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }));
-    const [a, b] = [days[0], days[days.length - 1]];
-    return a === b ? a : `${a}-${a.split(" ")[0] === b.split(" ")[0] ? b.split(" ")[1] : b}`;
-  };
   const lines = attachRoutes(rows, routesQ.data).map((d) => ({ ...d, color: DIRECTION_COLOR[t.directions[d.ID] ?? "local"], way: (twoWay && t.directions[d.ID] !== "local" ? t.directions[d.ID] : "") as "out" | "back" | "" }));
   const stops = t.trip.charge_ids.flatMap((id) => {
     const c = charges.get(id);
@@ -154,17 +160,13 @@ function TripMap({ t, loading, drives, charges }: { t: WholeTrip; loading: boole
   });
   const seen = new Set(Object.values(t.directions));
   // A stretch driven while there is named only when it leaves the two ways by enough to be seen: over 2% of the trip's span.
-  const localShows = () => {
-    const track = (local: boolean) => lines.filter((d) => (t.directions[d.ID] ?? "local") === "local" === local).flatMap((d) => decodePolyline(d.RoutePolyline));
-    const way = track(false), all = lines.flatMap((d) => decodePolyline(d.RoutePolyline));
-    const span = (i: number) => Math.max(...all.map((p) => p[i])) - Math.min(...all.map((p) => p[i]));
-    const near = 0.02 * Math.hypot(span(0), span(1));
-    return track(true).some((q) => !way.some((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) < near));
-  };
+  const routed = attachRoutes(rows, routesQ.data).map((d) => d.RoutePolyline ?? "").join(" ");
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `routed` is what the lines are made of
+  const localShows = useMemo(() => localLeaves(lines, t.directions), [routed, t.directions]);
   const legend = [
-    ...(seen.has("out") ? [{ color: DIRECTION_COLOR.out, light: twoWay ? WAY_LIGHT.out : undefined, label: twoWay ? `There · ${when("out")}` : "Way there" }] : []),
-    ...(seen.has("back") ? [{ color: DIRECTION_COLOR.back, light: twoWay ? WAY_LIGHT.back : undefined, label: twoWay ? `Back · ${when("back")}` : "Way back" }] : []),
-    ...(seen.has("local") && (!twoWay || localShows()) ? [{ color: DIRECTION_COLOR.local, label: "While there" }] : []),
+    ...(seen.has("out") ? [{ color: DIRECTION_COLOR.out, light: twoWay ? WAY_LIGHT.out : undefined, label: twoWay ? wayLabel(t, "out") : "Way there" }] : []),
+    ...(seen.has("back") ? [{ color: DIRECTION_COLOR.back, light: twoWay ? WAY_LIGHT.back : undefined, label: twoWay ? wayLabel(t, "back") : "Way back" }] : []),
+    ...(seen.has("local") && (!twoWay || localShows) ? [{ color: DIRECTION_COLOR.local, label: "While there" }] : []),
     { color: "#f59e0b", label: "Charging" },
   ];
   // Drawn once, with the routes: the map is rebuilt when its set of drives changes, not when a route arrives later.

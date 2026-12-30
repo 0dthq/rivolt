@@ -11,7 +11,7 @@ import { decodePolyline } from "../lib/polyline";
 import { loadMapLibre } from "./loader";
 import { buildStyle } from "./style";
 import { webglAvailable } from "./webgl";
-import { addArrow, lanes, LOOK, placeArrows, toLngLat, toPx, WAY_LIGHT, type Way } from "./ways";
+import { addArrow, lanes, LOOK, placeArrows, toLngLat, toPx, WAY_LIGHT, type Ends, type Way } from "./ways";
 
 export type Basemap = {
   // The map picture, drawn at twice the CSS size so the card (1080 px) stays sharp.
@@ -90,7 +90,9 @@ export function paperBasemapStyle(origin: string, tilesPath: string, glyphsPath:
 export async function renderShareBasemap(segments: string[], w: number, h: number, look: { paper?: boolean; names?: boolean; ways?: Way[] } = {}, signal?: AbortSignal): Promise<Basemap | null> {
   const tiles = tilesPMTilesURL();
   if (!tiles.startsWith("/") || !webglAvailable()) return null;
-  const paths = segments.map((s) => decodePolyline(s, 6)).filter((p) => p.length >= 2);
+  // A segment too short to draw is dropped with its way.
+  const drawn = segments.map((s, i) => ({ path: decodePolyline(s, 6), way: look.ways?.[i] ?? ("" as Way) })).filter((d) => d.path.length >= 2);
+  const paths = drawn.map((d) => d.path), ways = drawn.map((d) => d.way);
   if (paths.length === 0) return null;
   let minLat = Infinity;
   let maxLat = -Infinity;
@@ -110,7 +112,7 @@ export async function renderShareBasemap(segments: string[], w: number, h: numbe
   document.body.appendChild(el);
   const map = new ml.Map({
     container: el,
-    style: look.paper ? paperBasemapStyle(location.origin, tiles, look.names ? tilesGlyphsURL() : "", paths, look.ways) : shareBasemapStyle(location.origin, tiles),
+    style: look.paper ? paperBasemapStyle(location.origin, tiles, look.names ? tilesGlyphsURL() : "", paths, ways) : shareBasemapStyle(location.origin, tiles),
     bounds: [[minLon, minLat], [maxLon, maxLat]] as LngLatBoundsLike,
     fitBoundsOptions: { padding: { top: h * PAD, bottom: h * PAD, left: w * PAD, right: w * PAD }, maxZoom: BASEMAP_MAX_ZOOM },
     interactive: false,
@@ -122,10 +124,9 @@ export async function renderShareBasemap(segments: string[], w: number, h: numbe
   let failed = false;
   // Before any tile asks for them: an image added on demand reaches only the tile that asked first. The lanes need the map's projection.
   map.once("styledata", () => {
-    const ways = look.ways ?? [];
     if (!look.paper || !ways.includes("out") || !ways.includes("back")) return;
     for (const way of ["out", "back"] as const) addArrow(map, `arrow-${way}`, WAY_LIGHT[way], "#FFFFFF", LOOK.card.arrowLong, LOOK.card.arrowWide);
-    const legs = paths.map((p, i) => ({ way: ways[i] ?? ("" as Way), pts: toPx(map, p.map(([lat, lon]) => [lon, lat])) }));
+    const legs = paths.map((p, i) => ({ way: ways[i], pts: toPx(map, p.map(([lat, lon]) => [lon, lat])), ends: [[p[0][1], p[0][0]], [p[p.length - 1][1], p[p.length - 1][0]]] as Ends }));
     const moved = lanes(legs, LOOK.card.offset, 40);
     const laid = legs.map((l, i) => ({ way: l.way, pts: moved[i] }));
     (map.getSource("route") as GeoJSONSource).setData({ type: "FeatureCollection", features: laid.map((l) => ({ type: "Feature", properties: { way: l.way }, geometry: { type: "LineString", coordinates: toLngLat(map, l.pts) } })) });

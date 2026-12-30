@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lanes, LOOK, placeArrows, type Px, type Way } from "./ways";
+import { lanes, LOOK, placeArrows, type Ends, type Px, type Way } from "./ways";
 
 // Screen px, y downwards: travelling east, the right-hand side is south (larger y).
 const line = (...at: Px[]): Px[] => at.flatMap((p, i) => (i === 0 ? [p] : Array.from({ length: 20 }, (_, k) => [at[i - 1][0] + ((p[0] - at[i - 1][0]) * (k + 1)) / 20, at[i - 1][1] + ((p[1] - at[i - 1][1]) * (k + 1)) / 20] as Px)));
@@ -35,10 +35,37 @@ describe("lanes", () => {
     for (const p of [...a, ...b].filter((q) => q[0] > 40 && q[0] < 560)) expect(p[1]).toBeCloseTo(100 + LOOK.offset, 1);
   });
 
+  it("does not join across a stretch cut out of the line, however short it looks on screen", () => {
+    // 2 px apart on screen, 400 m apart on the ground.
+    const [a, b] = lanes([{ ...leg("out", [0, 100], [300, 100]), ends: [[-100, 40], [-99, 40]] as Ends }, { ...leg("out", [302, 100], [600, 100]), ends: [[-98.9953, 40], [-98, 40]] as Ends }], LOOK.offset);
+    const whole = lanes([leg("out", [0, 100], [300, 100]), leg("out", [302, 100], [600, 100])], LOOK.offset);
+    expect(a[a.length - 1][0]).toBeCloseTo(300, 0);
+    expect(b[0][0]).toBeCloseTo(302, 0);
+    expect(whole[0].length).toBeGreaterThan(1);
+  });
+
+  it("keeps a drive that ends where it began whole, and the next drive's own road its own", () => {
+    const [round, next] = lanes([leg("out", [200, 100], [300, 100], [300, 200], [200, 200], [200, 100]), leg("out", [200, 100], [0, 100])], LOOK.offset);
+    expect(Math.max(...round.map((p) => p[0]))).toBeGreaterThan(280);
+    expect(Math.max(...next.map((p) => p[0]))).toBeLessThan(215);
+  });
+
   it("leaves a line that is neither way where it is", () => {
     const local = leg("", [0, 40], [90, 40]);
     expect(lanes([local], LOOK.offset)[0]).toEqual(local.pts);
   });
+});
+
+// Zoomed far in, a long trip is well over a hundred thousand screen px: the page must not stop while the lanes are laid out again.
+describe("a long trip zoomed in", () => {
+  it("lays out both lanes and their arrows in a moment", () => {
+    const road = Array.from({ length: 4400 }, (_, i) => [i * 30, i % 2 ? 6 : 0] as Px);
+    const legs = [{ way: "out" as Way, pts: road }, { way: "back" as Way, pts: [...road].reverse() }];
+    const started = performance.now();
+    const arrows = placeArrows(lanes(legs, LOOK.offset).map((pts, i) => ({ way: legs[i].way, pts })), []);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(arrows).toBeDefined();
+  }, 60_000);
 });
 
 describe("placeArrows", () => {
