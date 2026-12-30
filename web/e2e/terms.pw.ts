@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // /terms: the Terms of Service, public and signed out, from one markdown source; sections anchored by
 // number (/terms#2); linked from the footer, sign-in and the privacy page.
@@ -26,7 +27,7 @@ for (const theme of ["dark", "light"] as const) {
       expect(text).toContain("Last updated: December 28, 2026");
       expect(text.match(/\[[A-Z][A-Z ]+\]/g)).toBeNull();
       for (const gone of ["DRAFT", "[DECIDE", "[VERIFY", "[ATTORNEY", "[CONFIRM", "Not legal advice"]) expect(text, gone).not.toContain(gone);
-      await page.waitForTimeout(300);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `terms-${w}-${theme}.png`), fullPage: true });
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
       const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();

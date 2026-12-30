@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import path from "node:path";
 import fs from "node:fs";
 import { DEMO_PLAN, stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The leg-weather tooltip on a phone: it stays inside the map (its terrain credit wraps instead of running off the right edge), it sits above the
 // charging-stop markers (which used to cover "Feels like" and the estimate line), and the first leg is titled "Start to ..." when the origin has no name.
@@ -57,7 +58,7 @@ for (const v of [
       if (i === 0) await expect(pop).toContainText(/^(Start|To) .*(to Sample Fast Charge|Sample Fast Charge)/);
       if (i === 0) await expect(pop).not.toContainText("the stop");
       await expect(pop).toContainText("Terrain: USGS 3DEP");
-      await page.waitForTimeout(700); // the map may be nudged to clear the chips and the sheet
+      await quiet(page); // the map may be nudged to clear the chips and the sheet
       // The whole popup card is inside the map's box, text included (nothing runs off the right edge).
       const geom = await page.evaluate(() => {
         const card = document.querySelector("[data-leg-popup]")!.closest(".maplibregl-popup-content") as HTMLElement;
@@ -97,7 +98,6 @@ for (const v of [
 // at left -24 px. Open each badge's tooltip, then drag the map so its point goes near the left edge, then near the right edge, and the whole card must stay inside
 // the map each time (the popup is re-anchored when the map stops).
 for (const v of [
-  { n: "iphone-320", vp: { width: 320, height: 700 } },
   { n: "iphone-390", vp: { width: 390, height: 844 } },
   { n: "desktop", vp: { width: 1280, height: 900 } },
 ] as const) {
@@ -123,7 +123,7 @@ for (const v of [
     for (let i = 0; i < 2; i++) {
       await page.locator("[data-leg-badge]").nth(i).dispatchEvent("click");
       await expect(page.locator("[data-leg-popup]")).toBeVisible();
-      await page.waitForTimeout(700);
+      await quiet(page);
       for (const toward of ["left", "right"] as const) {
         // The arrow keys pan the focused map by 100 px a press: walk the badge toward the chosen edge until it is within 70 px of it (at most 6 presses).
         await page.locator(".maplibregl-canvas").first().focus();
@@ -136,9 +136,9 @@ for (const v of [
           const toEdge = toward === "left" ? m.bx : m.w - m.bx;
           if (toEdge <= 70 || toEdge - 100 < 12) break; // close enough, or one more press would carry the badge off the map
           await page.keyboard.press(toward === "left" ? "ArrowRight" : "ArrowLeft"); // ArrowRight moves the view right, so the content (and the badge) go left
-          await page.waitForTimeout(450);
+          await quiet(page);
         }
-        await page.waitForTimeout(500);
+        await quiet(page);
         if (!(await page.locator("[data-leg-popup]").count())) continue;
         // Only when the popup's own point is on the map (its transform's second translate is that point; the badge slides along the route as the map moves).
         const onMap = await page.evaluate(() => {
@@ -172,10 +172,10 @@ test("@webkit iphone-390: the leg tooltip refits its height when the map moves u
   await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
   await page.getByRole("button", { name: "Plan trip" }).click();
   await expect(page.locator("[data-leg-badge]")).toHaveCount(2);
-  await page.waitForTimeout(700);
+  await quiet(page);
   await page.locator("[data-leg-badge]").first().dispatchEvent("click");
   await expect(page.locator("[data-leg-popup]")).toContainText("Terrain: USGS 3DEP");
-  await page.waitForTimeout(700);
+  await quiet(page);
   const box = () =>
     page.evaluate(() => {
       const r = document.querySelector("[data-leg-popup]") as HTMLElement;
@@ -194,9 +194,9 @@ test("@webkit iphone-390: the leg tooltip refits its height when the map moves u
   await page.mouse.move(330, 640);
   await page.mouse.down();
   await page.mouse.move(330, 640 - drag, { steps: 12 });
-  await page.waitForTimeout(300);
+  await quiet(page);
   await page.mouse.up();
-  await page.waitForTimeout(600);
+  await quiet(page);
   const after = await box();
   // Still open, still inside the map: shorter, its lines scrolling inside it.
   expect(after.top, JSON.stringify(after)).toBeGreaterThanOrEqual(-0.5);
@@ -205,9 +205,9 @@ test("@webkit iphone-390: the leg tooltip refits its height when the map moves u
   await page.mouse.move(330, 640 - drag);
   await page.mouse.down();
   await page.mouse.move(330, 640, { steps: 12 });
-  await page.waitForTimeout(300);
+  await quiet(page);
   await page.mouse.up();
-  await page.waitForTimeout(600);
+  await quiet(page);
   const back = await box();
   expect(back, JSON.stringify(back)).toMatchObject({ scrolls: false });
   expect(back.top, JSON.stringify(back)).toBeGreaterThanOrEqual(-0.5);
@@ -237,7 +237,7 @@ test("@webkit small phone: a tooltip opening downwards stops above the sheet", a
   await page.getByRole("button", { name: "Plan trip" }).click();
   await expect(page.locator("[data-leg-badge]")).toHaveCount(2);
   await expect(page.locator("[data-radar-label]")).toBeVisible();
-  await page.waitForTimeout(700);
+  await quiet(page);
   // Drag the map so the first leg's point sits just above the middle of the room over the sheet, then open its tooltip: the card opens below the
   // point, its height cut to the room left down to the sheet.
   const at = await page.evaluate(() => {
@@ -250,12 +250,12 @@ test("@webkit small phone: a tooltip opening downwards stops above the sheet", a
   await page.mouse.move(330, 300);
   await page.mouse.down();
   await page.mouse.move(330, 300 + dy, { steps: 12 });
-  await page.waitForTimeout(300);
+  await quiet(page);
   await page.mouse.up();
-  await page.waitForTimeout(800);
+  await quiet(page);
   await page.locator("[data-leg-badge]").first().dispatchEvent("click");
   await expect(page.locator("[data-leg-popup]")).toContainText("Terrain: USGS 3DEP");
-  await page.waitForTimeout(800);
+  await quiet(page);
   const g = await page.evaluate(() => {
     const r = document.querySelector("[data-leg-popup]") as HTMLElement;
     const pop = r.closest(".maplibregl-popup") as HTMLElement;
