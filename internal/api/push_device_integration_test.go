@@ -36,6 +36,7 @@ func TestPushDeviceAndOff(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		st.TireLowLive = true
 		return uid, st
 	}
 	alice, as := mk("pd-alice")
@@ -132,6 +133,7 @@ func TestPushOptInsOnlyThroughOptIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, _ := push.OpenStore(pool, uid)
+	st.TireLowLive = true
 	ost, _ := push.OpenStore(pool, other)
 	call := func(h http.HandlerFunc, u uuid.UUID, body string, imp bool) int {
 		c := auth.WithUser(ctx, u)

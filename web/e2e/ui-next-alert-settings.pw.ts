@@ -12,7 +12,7 @@ test.beforeAll(() => fs.mkdirSync(SHOTS, { recursive: true }));
 
 type Body = Record<string, unknown>;
 
-async function open(page: Page, opts: { off?: number; putStatus?: number; home?: boolean; tireLow?: boolean } = {}) {
+async function open(page: Page, opts: { off?: number; putStatus?: number; home?: boolean; tireLow?: boolean; tireLowOff?: boolean } = {}) {
   await page.addInitScript(() => {
     // A device that is already subscribed: the panel reads its switches back from the server.
     const sub = { endpoint: "https://push.test/device-1", toJSON: () => ({ endpoint: "https://push.test/device-1", keys: { p256dh: "a", auth: "b" } }), unsubscribe: async () => true };
@@ -25,7 +25,7 @@ async function open(page: Page, opts: { off?: number; putStatus?: number; home?:
   const puts: Body[] = [];
   let eng = { timezone: "", timezone_stored: false, weekly_recap: false, plug_threshold_pct: 40, plug_remind_at: "20:00" };
   const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
-  await page.route("**/api/push/status", (r) => r.fulfill(json({ enabled: true, subscription_count: 1 })));
+  await page.route("**/api/push/status", (r) => r.fulfill(json({ enabled: true, subscription_count: 1, tire_low_live: !opts.tireLowOff })));
   await page.route("**/api/push/vapid-key", (r) => r.fulfill(json({ public_key: "BAAA" })));
   await page.route("**/api/push/device", (r) =>
     r.fulfill(json({ preferences: { on_charging_done: true, on_plug_in_reminder: false, on_anomaly: true, on_software_update: true, on_milestones: false, on_tire_low: opts.tireLow } })),
@@ -232,3 +232,9 @@ for (const w of [390, 1440] as const) {
     });
   }
 }
+
+test("Low tire pressure is not offered while the server does not send it", async ({ page }) => {
+  await open(page, { tireLowOff: true });
+  await expect(plug(page)).toBeVisible();
+  await expect(tireLow(page)).toHaveCount(0);
+});

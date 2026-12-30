@@ -54,6 +54,8 @@ type VAPID struct {
 // Store wraps access to push_subscriptions + push_vapid. Scoped to a
 // single user_id; the VAPID keypair is global (push_vapid.id = 1).
 type Store struct {
+	TireLowLive bool // copied from the Factory
+
 	db     *sql.DB
 	userID uuid.UUID
 	// sys is the owner-role pool, for the few statements that must see other users' rows: a device or activity token is one

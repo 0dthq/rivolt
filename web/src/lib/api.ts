@@ -1114,6 +1114,8 @@ export type PushStatus = {
   subscription_count: number;
   // Kinds any browser or signed-in iPhone of the account has on. Absent from an older server.
   on?: { plug_in_reminder: boolean; milestones: boolean; left_open: boolean; tire_low?: boolean };
+  // True when the server sends the low-tire alert; the switch is hidden otherwise.
+  tire_low_live?: boolean;
 };
 
 // PushSubscribeBody is the JSON body for POST /api/push/subscribe.
