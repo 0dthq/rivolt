@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError, type SavedTripInputs } from "../lib/api";
-import { collectInputs, incompletePlan, inputsToStore, type FormFields, nextLocalOccurrence, planErrorCopy, readLastTrip, replanFromWords, retryOnceAfterReconnect, storedPlace, truckStartLabel, writeLastTrip } from "./plannerHelpers";
+import { collectInputs, incompletePlan, inputsToStore, type FormFields, nextLocalOccurrence, planErrorCopy, readLastTrip, replanFromWords, retryAfterReconnect, storedPlace, truckStartLabel, writeLastTrip } from "./plannerHelpers";
 
 describe("planErrorCopy", () => {
   it("names the wait on a quota error", () => {
@@ -57,27 +57,30 @@ describe("planErrorCopy", () => {
   });
 });
 
-describe("retryOnceAfterReconnect", () => {
-  const reconnecting = (ra: number) => Object.assign(new ApiError(503, { error: "the vehicle's owner did not answer", class: "outage" }), { retryAfter: ra });
-  it("plans once more after Retry-After and returns that answer", async () => {
+describe("retryAfterReconnect", () => {
+  const reconnecting = (ra: number, cls = "outage") => Object.assign(new ApiError(503, { error: "the vehicle's owner did not answer", class: cls }), { retryAfter: ra });
+  // Refused `times` times, then the plan; `took` is how long each call took. What was waited and how often it ran.
+  const run = async (err: ApiError, times: number, took = 50) => {
     const waits: number[] = [];
     let n = 0;
-    const got = await retryOnceAfterReconnect(async () => (n++ === 0 ? Promise.reject(reconnecting(5)) : "plan"), async (ms) => void waits.push(ms));
-    expect(got).toBe("plan");
-    expect(n).toBe(2);
-    expect(waits).toEqual([5_000]);
+    let clock = 0;
+    const got = await retryAfterReconnect(async () => { clock += took; if (n++ < times) throw err; return "plan"; }, async (ms) => void waits.push(ms), () => clock).catch((e) => e);
+    return { got, n, waits };
+  };
+  it("asks again after a second when the truck's owner refused at once: it is moving", async () => {
+    expect(await run(reconnecting(5), 1)).toEqual({ got: "plan", n: 2, waits: [1000] });
+    expect(await run(reconnecting(5), 3)).toEqual({ got: "plan", n: 4, waits: [1000, 1500, 2500] });
+    const gone = await run(reconnecting(5), 9);
+    expect(gone).toMatchObject({ got: { status: 503 }, n: 4, waits: [1000, 1500, 2500] });
+    expect(await run(reconnecting(1), 9)).toMatchObject({ n: 2, waits: [1000] });
   });
-  it("retries only once (a plan spends the shared quota) and caps the wait at 10 s", async () => {
-    const waits: number[] = [];
-    let n = 0;
-    await expect(retryOnceAfterReconnect(async () => { n++; throw reconnecting(60); }, async (ms) => void waits.push(ms))).rejects.toMatchObject({ status: 503 });
-    expect(n).toBe(2);
-    expect(waits).toEqual([10_000]);
+  it("asks once, after Retry-After, when the refusal was slow, is the account's own calls, or says longer", async () => {
+    expect(await run(reconnecting(5), 9, 20_000)).toMatchObject({ n: 2, waits: [5000] });
+    expect(await run(reconnecting(5, "busy"), 9)).toMatchObject({ n: 2, waits: [5000] });
+    expect(await run(reconnecting(60), 9)).toMatchObject({ n: 2, waits: [10_000] });
   });
   it("does not retry other errors", async () => {
-    let n = 0;
-    await expect(retryOnceAfterReconnect(async () => { n++; throw new ApiError(503, "outage"); }, async () => {})).rejects.toBeInstanceOf(ApiError);
-    expect(n).toBe(1);
+    expect(await run(new ApiError(503, "outage"), 9)).toMatchObject({ n: 1, waits: [] });
   });
 });
 

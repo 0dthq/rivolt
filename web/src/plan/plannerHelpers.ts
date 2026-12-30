@@ -218,18 +218,39 @@ export function normalizeDriveMode(v: unknown): DriveMode {
   return v === "DISTANCE" ? "DISTANCE" : "EVERYDAY";
 }
 
-// retryOnceAfterReconnect runs a plan once more after the server's Retry-After (at most 10 s) when it said
-// it is reconnecting. Only once: every plan spends the shared planner quota.
-export async function retryOnceAfterReconnect<T>(
+// A truck's connection moving to another server (every release) takes about a second, and the plan that meets it is refused at once.
+// Asked again after 1 s, then 1.5 s and 2.5 s later: together no more than the server's own 5 s.
+const MOVE_WAITS_MS = [1000, 1500, 2500];
+// A refusal that took longer than this is an owner that is busy inside a slow call, not one that is moving.
+const QUICK_REFUSAL_MS = 2000;
+
+// retryAfterReconnect runs a plan again when the server said it is reconnecting: after a quick refusal from the truck's owner a few
+// times, sooner than its Retry-After; else once, after the Retry-After (at most 10 s). Every plan spends the shared planner quota.
+export async function retryAfterReconnect<T>(
   run: () => Promise<T>,
   wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+  now: () => number = () => Date.now(),
 ): Promise<T> {
+  const started = now();
   try {
     return await run();
   } catch (err) {
     if (!isReconnecting(err)) throw err;
-    await wait(Math.min((err as ApiError).retryAfter ?? 0, 10) * 1000);
-    return run();
+    const after = (err as ApiError).retryAfter ?? 0;
+    // The owner's refusal is the one with a short Retry-After; "busy" is the account's own calls still running.
+    const moving = after <= 5 && now() - started < QUICK_REFUSAL_MS && ((err as ApiError).body as { class?: string } | null)?.class !== "busy";
+    let waited = 0;
+    const soon = moving ? MOVE_WAITS_MS.filter((ms) => (waited += ms) <= after * 1000) : [];
+    const waits = soon.length ? soon : [Math.min(after, 10) * 1000];
+    for (const [i, ms] of waits.entries()) {
+      await wait(ms);
+      try {
+        return await run();
+      } catch (again) {
+        if (i === waits.length - 1 || !isReconnecting(again) || ((again as ApiError).body as { class?: string } | null)?.class === "busy") throw again;
+      }
+    }
+    throw err; // never reached: the last try returns or throws
   }
 }
 
