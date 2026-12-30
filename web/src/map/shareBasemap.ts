@@ -5,12 +5,13 @@
 // postcard route (both ends and the saved home already cut off), so the map shows no more than the line did. The map is framed to the segments with at
 // least 10% padding and never past zoom 12, carries no marker, pin, scale or compass, and the result is pixels only: no coordinates leave this module
 // except as the line's pixel positions in the picture.
-import type { LayerSpecification, LngLatBoundsLike, StyleSpecification } from "maplibre-gl";
+import type { GeoJSONSource, LayerSpecification, LngLatBoundsLike, StyleSpecification } from "maplibre-gl";
 import { tilesGlyphsURL, tilesPMTilesURL } from "../lib/config";
 import { decodePolyline } from "../lib/polyline";
 import { loadMapLibre } from "./loader";
 import { buildStyle } from "./style";
 import { webglAvailable } from "./webgl";
+import { addArrow, lanes, LOOK, placeArrows, toLngLat, toPx, WAY_LIGHT, type Ends, type Way } from "./ways";
 
 export type Basemap = {
   // The map picture, drawn at twice the CSS size so the card (1080 px) stays sharp.
@@ -42,7 +43,7 @@ const PAPER_NAMES: Record<string, { size: number; color: string }> = { places_re
 
 // paperBasemapStyle is the map on the light receipts: the app's light basemap with the route in it, and names of states and larger cities on top when
 // `glyphsPath` is given. Without it there is no symbol layer at all.
-export function paperBasemapStyle(origin: string, tilesPath: string, glyphsPath: string, paths: [number, number][][]): StyleSpecification {
+export function paperBasemapStyle(origin: string, tilesPath: string, glyphsPath: string, paths: [number, number][][], ways: Way[] = []): StyleSpecification {
   const style = buildStyle({ flavor: "light", origin, tilesPath, glyphsPath, dem: null });
   const layers = style.layers.flatMap((l): LayerSpecification[] => {
     const with_ = (paint: object, layout: object = {}) => [{ ...l, paint: { ...(l as { paint?: object }).paint, ...paint }, layout: { ...(l as { layout?: object }).layout, ...layout } } as LayerSpecification];
@@ -72,15 +73,26 @@ export function paperBasemapStyle(origin: string, tilesPath: string, glyphsPath:
   if (names >= 0)
     layers.push({ id: "route-room", type: "symbol", source: "route", layout: { "symbol-placement": "line", "symbol-spacing": 14, "text-field": "o", "text-font": ["Noto Sans Medium"], "text-size": 10, "text-padding": 0, "text-allow-overlap": true }, paint: { "text-opacity": 0 } });
   const coordinates = paths.map((p) => p.map(([lat, lon]) => [lon, lat]));
-  return { ...style, layers, sources: { ...style.sources, route: { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates } } } } };
+  if (!ways.includes("out") || !ways.includes("back")) return { ...style, layers, sources: { ...style.sources, route: { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates } } } } };
+  for (const l of layers) {
+    if (l.id === "route-casing") l.paint = { "line-color": "#FFFFFF", "line-width": LOOK.card.casing };
+    if (l.id === "route") l.paint = { "line-color": ["match", ["get", "way"], "back", WAY_LIGHT.back, "out", WAY_LIGHT.out, "#6B7280"], "line-width": LOOK.card.line };
+  }
+  const at = layers.findIndex((l) => l.id === "route") + 1;
+  layers.splice(at, 0, { id: "route-arrows", type: "symbol", source: "arrows", layout: { "icon-image": ["concat", "arrow-", ["get", "way"]], "icon-rotate": ["get", "rotate"], "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true } });
+  const features = coordinates.map((c, i) => ({ type: "Feature" as const, properties: { way: ways[i] ?? "" }, geometry: { type: "LineString" as const, coordinates: c } }));
+  style.sources = { ...style.sources, arrows: { type: "geojson", data: { type: "FeatureCollection", features: [] } } };
+  return { ...style, layers, sources: { ...style.sources, route: { type: "geojson", data: { type: "FeatureCollection", features } } } };
 }
 
 // renderShareBasemap draws the basemap for the segments into a w x h box, or null when it cannot (no tile archive, no WebGL, a tile read that
 // failed, aborted): the card then carries the plain line.
-export async function renderShareBasemap(segments: string[], w: number, h: number, look: { paper?: boolean; names?: boolean } = {}, signal?: AbortSignal): Promise<Basemap | null> {
+export async function renderShareBasemap(segments: string[], w: number, h: number, look: { paper?: boolean; names?: boolean; ways?: Way[] } = {}, signal?: AbortSignal): Promise<Basemap | null> {
   const tiles = tilesPMTilesURL();
   if (!tiles.startsWith("/") || !webglAvailable()) return null;
-  const paths = segments.map((s) => decodePolyline(s, 6)).filter((p) => p.length >= 2);
+  // A segment too short to draw is dropped with its way.
+  const drawn = segments.map((s, i) => ({ path: decodePolyline(s, 6), way: look.ways?.[i] ?? ("" as Way) })).filter((d) => d.path.length >= 2);
+  const paths = drawn.map((d) => d.path), ways = drawn.map((d) => d.way);
   if (paths.length === 0) return null;
   let minLat = Infinity;
   let maxLat = -Infinity;
@@ -100,7 +112,7 @@ export async function renderShareBasemap(segments: string[], w: number, h: numbe
   document.body.appendChild(el);
   const map = new ml.Map({
     container: el,
-    style: look.paper ? paperBasemapStyle(location.origin, tiles, look.names ? tilesGlyphsURL() : "", paths) : shareBasemapStyle(location.origin, tiles),
+    style: look.paper ? paperBasemapStyle(location.origin, tiles, look.names ? tilesGlyphsURL() : "", paths, ways) : shareBasemapStyle(location.origin, tiles),
     bounds: [[minLon, minLat], [maxLon, maxLat]] as LngLatBoundsLike,
     fitBoundsOptions: { padding: { top: h * PAD, bottom: h * PAD, left: w * PAD, right: w * PAD }, maxZoom: BASEMAP_MAX_ZOOM },
     interactive: false,
@@ -110,6 +122,16 @@ export async function renderShareBasemap(segments: string[], w: number, h: numbe
     canvasContextAttributes: { preserveDrawingBuffer: true },
   });
   let failed = false;
+  // Before any tile asks for them: an image added on demand reaches only the tile that asked first. The lanes need the map's projection.
+  map.once("styledata", () => {
+    if (!look.paper || !ways.includes("out") || !ways.includes("back")) return;
+    for (const way of ["out", "back"] as const) addArrow(map, `arrow-${way}`, WAY_LIGHT[way], "#FFFFFF", LOOK.card.arrowLong, LOOK.card.arrowWide);
+    const legs = paths.map((p, i) => ({ way: ways[i], pts: toPx(map, p.map(([lat, lon]) => [lon, lat])), ends: [[p[0][1], p[0][0]], [p[p.length - 1][1], p[p.length - 1][0]]] as Ends }));
+    const moved = lanes(legs, LOOK.card.offset, 40);
+    const laid = legs.map((l, i) => ({ way: l.way, pts: moved[i] }));
+    (map.getSource("route") as GeoJSONSource).setData({ type: "FeatureCollection", features: laid.map((l) => ({ type: "Feature", properties: { way: l.way }, geometry: { type: "LineString", coordinates: toLngLat(map, l.pts) } })) });
+    (map.getSource("arrows") as GeoJSONSource).setData({ type: "FeatureCollection", features: placeArrows(laid, [], 32, 38).map((r) => ({ type: "Feature", properties: { way: r.way, rotate: r.rotate }, geometry: { type: "Point", coordinates: toLngLat(map, [r.at])[0] } })) });
+  });
   map.on("error", (e) => {
     const status = (e as unknown as { error?: { status?: number } }).error?.status;
     // A tile the archive does not hold (404) is empty land or sea; anything else is a read that failed.

@@ -87,6 +87,19 @@ function draw(g: CanvasRenderingContext2D, m: ReceiptModel, map: Basemap | null)
     if (map) drawBasemap(g, map, L, y, MAP_BOX.w, MAP_BOX.h);
     else drawRoute(g, route, L, y + 10, MAP_BOX.w, MAP_BOX.h - 20, INK);
     y += MAP_BOX.h + 20;
+    // Only over the map: without one the route is one plain line.
+    if (m.ways && map) {
+      let x = L;
+      g.font = `400 28px ${MONO}`;
+      for (const [color, words] of [["#047857", m.ways.there], ["#2563eb", m.ways.back]]) {
+        g.fillStyle = color;
+        g.fillRect(x, y + 14, 44, 9);
+        g.fillStyle = INK;
+        g.fillText(words, x + 58, y + 27);
+        x += 58 + g.measureText(words).width + 48;
+      }
+      y += 48;
+    }
   }
   y += 20;
   rule(g, y);
