@@ -97,11 +97,33 @@ export function rememberCardHeight(vehicleID: string, redesigned: boolean, kind:
   }
 }
 
+// Whether the truck had a destination at the last answer (only that, never the place): the card keeps the way line's room.
+const HAD_DEST = "rivolt.now.hadDestination";
+
+function destinationMap(): Record<string, boolean> {
+  try {
+    return JSON.parse(window.localStorage.getItem(HAD_DEST) ?? "{}") ?? {};
+  } catch {
+    return {};
+  }
+}
+
+export const hadDestination = (id: string) => destinationMap()[id] === true;
+
+export function rememberDestination(id: string, has: boolean) {
+  try {
+    window.localStorage.setItem(HAD_DEST, JSON.stringify({ ...destinationMap(), [id]: has }));
+  } catch {
+    /* a full or blocked storage only costs the kept room */
+  }
+}
+
 export function forgetCardHeights() {
   try {
     window.localStorage.removeItem(KEY);
     window.localStorage.removeItem(LAST);
     window.localStorage.removeItem(OWNER);
+    window.localStorage.removeItem(HAD_DEST);
   } catch {
     /* nothing stored */
   }
