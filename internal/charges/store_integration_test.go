@@ -1536,3 +1536,68 @@ func TestReaders_ReturnEnergyEstimated(t *testing.T) {
 }
 
 func anyRated(string) bool { return true }
+
+func TestConfirmAll(t *testing.T) {
+	factory, uidA, uidB := setupEnv(t)
+	store := factory.For(uidA)
+	ctx := context.Background()
+	start := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
+	for i, id := range []string{"a-sure", "a-check"} {
+		c := sampleCharge(id, "rv-A", start.Add(time.Duration(i)*time.Hour), "charging_complete")
+		c.Cost, c.PricePerKWh, c.Currency, c.CostSource = 20, 0.4, "USD", "network_estimate"
+		c.NetworkState, c.Network, c.NetworkConfidence = "estimated", "Tesla Supercharger", f64p(0.9)
+		if id == "a-check" {
+			c.NetworkState = "needs_confirmation"
+		}
+		if err := store.Upsert(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows := func() (s string) {
+		if err := envDB.QueryRowContext(ctx, `SELECT jsonb_agg(to_jsonb(c) - 'updated_at' ORDER BY external_id)::text FROM charges c`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	was := rows()
+	both := []charges.Shown{{ID: "a-sure", PricePerKWh: 0.4}, {ID: "a-check", PricePerKWh: 0.4}}
+
+	// A price that is not the one shown, and another user's charge: nothing is written.
+	for name, tc := range map[string]struct {
+		store *charges.Store
+		shown []charges.Shown
+	}{
+		"price changed": {store, []charges.Shown{both[0], {ID: "a-check", PricePerKWh: 0.5}}},
+		"another user":  {factory.For(uidB), both},
+	} {
+		batch, refused, err := tc.store.ConfirmAll(ctx, tc.shown)
+		if err != nil || batch != "" || len(refused) == 0 || rows() != was {
+			t.Fatalf("%s: batch %q refused %v err %v", name, batch, refused, err)
+		}
+	}
+
+	batch, refused, err := store.ConfirmAll(ctx, both)
+	if err != nil || batch == "" || len(refused) != 0 {
+		t.Fatalf("confirm: batch %q refused %v err %v", batch, refused, err)
+	}
+	if undone, left, _ := factory.For(uidB).UndoConfirmAll(ctx, batch); undone+left != 0 {
+		t.Fatalf("another user's undo: %d %d", undone, left)
+	}
+	undone, left, err := store.UndoConfirmAll(ctx, batch)
+	if err != nil || undone != 2 || left != 0 || rows() != was {
+		t.Fatalf("undo: %d %d %v\n was %s\n now %s", undone, left, err, was, rows())
+	}
+
+	// A charge changed in between stays as it is.
+	batch, _, err = store.ConfirmAll(ctx, both)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpdatePricing(ctx, "a-check", 5, "USD", 0.1); err != nil {
+		t.Fatal(err)
+	}
+	undone, left, err = store.UndoConfirmAll(ctx, batch)
+	if err != nil || undone != 1 || left != 1 {
+		t.Fatalf("undo after an edit: %d %d %v", undone, left, err)
+	}
+}

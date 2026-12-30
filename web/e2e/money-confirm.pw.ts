@@ -34,6 +34,23 @@ async function setup(page: Page) {
   const fail = new Set<string>();
   const open = () => rows.filter((r) => r.network_state === "estimated" || r.network_state === "needs_confirmation").length;
   await page.route("**/api/charges?**", (r) => r.fulfill({ json: rows }));
+  // All or nothing, and one Undo, as the server does them. A row named in `changed` was written again since.
+  const changed = new Set<string>();
+  let batch: { id: string; state: unknown }[] = [];
+  await page.route("**/api/charges/confirm-all", (r) => {
+    const body = r.request().postDataJSON() as { charges: { id: string; price_per_kwh: number }[] };
+    writes.push({ method: r.request().method(), path: "/api/charges/confirm-all", body });
+    if (fail.has("all")) return r.fulfill({ status: 409, json: { refused: [body.charges[0].id] } });
+    batch = body.charges.map(({ id }) => ({ id, state: rows.find((x) => x.ID === id)!.network_state }));
+    for (const { id } of body.charges) rows.find((x) => x.ID === id)!.network_state = "confirmed";
+    return r.fulfill({ json: { batch: "b1", done: batch.length } });
+  });
+  await page.route("**/api/charges/confirm-all/undo", (r) => {
+    writes.push({ method: r.request().method(), path: "/api/charges/confirm-all/undo", body: r.request().postDataJSON() });
+    const back = batch.filter((c) => !changed.has(c.id));
+    for (const c of back) rows.find((x) => x.ID === c.id)!.network_state = c.state;
+    return r.fulfill({ json: { undone: back.length, left: batch.length - back.length } });
+  });
   await page.route(/\/api\/charges\/[^/]+\/pricing\/(un)?confirm$/, async (r) => {
     const url = new URL(r.request().url()).pathname;
     const [, id, action] = url.match(/charges\/([^/]+)\/pricing\/(\w+)$/)!;
@@ -65,7 +82,7 @@ async function setup(page: Page) {
   await page.route("**/api/ledger/summary**", (r) =>
     r.fulfill({ json: { ...ledgerSummaryFixture(12, new Date(e2eNow())), to_confirm_count: open(), needs_attention_count: 0 } }),
   );
-  return { rows, writes, fail };
+  return { rows, writes, fail, changed };
 }
 
 const row = (page: Page, id: string) => page.locator(`[data-testid=to-confirm-list] li:has([data-charge=${id}])`);
@@ -197,4 +214,70 @@ test("a receipt keeps its link to the charge when the charges do not load", asyn
   });
   await page.goto("/money");
   await expect(page.getByRole("link", { name: "Confirm", exact: true })).toHaveAttribute("href", /\/charges\/charge-1#pricing$/);
+});
+
+for (const [vpName, vp] of [
+  ["iphone", { width: 393, height: 852 }],
+  ["desktop", { width: 1440, height: 900 }],
+] as const) {
+  for (const theme of ["dark", "light"] as const) {
+    test(`confirm all, with one Undo · ${vpName} · ${theme}`, async ({ browser }) => {
+      const ctx = await browser.newContext({ viewport: vp, colorScheme: theme, deviceScaleFactor: vpName === "iphone" ? 3 : 2 });
+      const page = await ctx.newPage();
+      await page.addInitScript((t) => localStorage.setItem("rivolt.theme", t), theme);
+      const { writes } = await setup(page);
+      await page.goto("/money?filter=confirm");
+      const bar = page.getByTestId("confirm-all");
+      // The charge without a price is not among them.
+      const button = bar.getByRole("button", { name: "Confirm all 3" });
+      await expect(button).toBeVisible();
+      await expect(page.locator("[data-savings]")).toContainText("could have saved");
+      await row(page, "charge-1").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(SHOTS, `money-confirm-all-${vpName}-${theme}-1.png`) });
+      const at = await top(page, "charge-1");
+
+      await button.click();
+      await expect(bar).toContainText("3 confirmed");
+      for (const id of ["charge-1", "charge-3", "charge-4"]) await expect(row(page, id)).toContainText("Confirmed");
+      await expect(row(page, "charge-2").getByRole("link", { name: "Add price" })).toBeVisible();
+      expect(await top(page, "charge-1")).toBe(at);
+      expect(writes).toEqual([
+        {
+          method: "POST",
+          path: "/api/charges/confirm-all",
+          body: { charges: [{ id: "charge-1", price_per_kwh: 0.4 }, { id: "charge-3", price_per_kwh: 0.48 }, { id: "charge-4", price_per_kwh: 0.4 }] },
+        },
+      ]);
+      await page.screenshot({ path: path.join(SHOTS, `money-confirm-all-${vpName}-${theme}-2.png`) });
+
+      await bar.getByRole("button", { name: "Undo all" }).click();
+      await expect(button).toBeVisible();
+      for (const id of ["charge-1", "charge-3", "charge-4"]) await expect(row(page, id).getByRole("button", { name: "Confirm" })).toBeVisible();
+      expect(await top(page, "charge-1")).toBe(at);
+      expect(writes.at(-1)).toEqual({ method: "POST", path: "/api/charges/confirm-all/undo", body: { batch: "b1" } });
+      await ctx.close();
+    });
+  }
+}
+
+test("undo all leaves a charge changed in between, and says so", async ({ page }) => {
+  const { changed } = await setup(page);
+  await page.goto("/money?filter=confirm");
+  const bar = page.getByTestId("confirm-all");
+  await bar.getByRole("button", { name: "Confirm all 3" }).click();
+  changed.add("charge-3");
+  await bar.getByRole("button", { name: "Undo all" }).click();
+  await expect(bar).toContainText("1 charge was changed since and left as it is.");
+  await expect(row(page, "charge-3")).toContainText("Confirmed");
+  await expect(row(page, "charge-1").getByRole("button", { name: "Confirm" })).toBeVisible();
+});
+
+test("a refused confirm all says nothing was confirmed", async ({ page }) => {
+  const { fail } = await setup(page);
+  fail.add("all");
+  await page.goto("/money?filter=confirm");
+  const bar = page.getByTestId("confirm-all");
+  await bar.getByRole("button", { name: "Confirm all 3" }).click();
+  await expect(bar.getByRole("alert")).toContainText("nothing was confirmed");
+  await expect(row(page, "charge-1").getByRole("button", { name: "Confirm" })).toBeVisible();
 });

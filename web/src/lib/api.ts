@@ -1937,6 +1937,10 @@ export const backend = {
     api.post<void>(`/api/charges/${encodeURIComponent(id)}/pricing/confirm`, null),
   // Undo of the confirm above: the estimate is open again (409 if there is no confirmed estimate).
   unconfirmChargePricing: (id: string) => api.post<void>(`/api/charges/${encodeURIComponent(id)}/pricing/unconfirm`, null),
+  // Confirm many detected prices at once, each at the price shown: all or nothing (409 and nothing written).
+  confirmAllCharges: (charges: { id: string; price_per_kwh: number }[]) => api.post<{ batch: string; done: number }>("/api/charges/confirm-all", { charges }),
+  // Undo of that whole step; `left` were changed since and stay as they are.
+  undoConfirmAll: (batch: string) => api.post<{ undone: number; left: number }>("/api/charges/confirm-all/undo", { batch }),
   // `until` is required on purpose: the server downsamples explicit
   // windows only, so an open-ended request would thin an old session
   // across its whole span up to now.
