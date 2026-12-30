@@ -169,12 +169,25 @@ final class NowLayoutTests: XCTestCase {
         XCTAssertEqual(height(withPet), height(plain) + height(Text(pet.lineText).themeText(.subline)) + 10, accuracy: 1, "pet mode adds its line alone, not Added and Cost so far again")
     }
 
+    private struct TenMinutesOfDriving: DriveSamplesSource {
+        let from: Date
+        func driveSamples(since: Date, until: Date, vehicleID: String, limit: Int) async throws -> [DriveSample] {
+            (0...60).map { DriveSample(at: from.addingTimeInterval(Double($0 * 10)), lat: 40.3, lon: -100.4, speedMph: 40, shiftState: "D", locationFixAt: nil, batteryLevelPct: 60) }
+        }
+    }
+
+    /// The card is one element to VoiceOver, so it says the drive graph's words itself.
+    func testTheDrivingCardSpeaksItsGraph() async throws {
+        let drive = NowDriveSeriesModel(), started = t0.addingTimeInterval(-600)
+        await drive.load(source: TenMinutesOfDriving(from: started), vehicleID: try vehicle().id, startedAt: started)
+        let spoken = try card("driving", drive: drive).spoken
+        XCTAssertTrue(spoken.contains("Speed since "), "the graph is spoken too: \(spoken)")
+    }
+
     func testTheDrivingCardDoesNotMoveWhenTheReadingAges() async throws {
         let drive = NowDriveSeriesModel()
         await drive.load(source: NoDriveRows(), vehicleID: try vehicle().id, startedAt: t0.addingTimeInterval(-600))
         let trip = try self.trip(in: 47), soon = try self.trip(in: 1)
-        let spoken = try card("driving", drive: drive, trip: trip).spoken
-        XCTAssertTrue(spoken.contains("Speed since "), "the graph is spoken too: \(spoken)")
         try assertNothingMoves("driving", spacing: 12, ages: [120, 300]) { try card("driving", age: $0, drive: drive, trip: trip) }
         try assertNothingMoves("an arrival that has passed", spacing: 12, ages: [120]) { try card("driving", age: $0, drive: drive, trip: soon) }
     }
