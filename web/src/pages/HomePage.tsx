@@ -5,7 +5,7 @@ import { SocTrendChart } from "../components/SocTrendChart";
 import { PeriodPicker } from "../components/PeriodPicker";
 import { axisDayIndices, barDayCount, barsEndDay, earlyMonthFallback, filterByRange, periodLabel, periodRange, sleepWindow, toYmd, usePeriod, type Period } from "../lib/period";
 import { inDemo } from "../lib/demo";
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import FirstDayCard from "../components/FirstDayCard";
@@ -43,6 +43,9 @@ import { useSettled } from "../lib/useSettled";
 
 // Shown once, to an account still missing a home or a home rate, on preview: keep it out of the initial bundle.
 const SetupSheet = lazy(() => import("../components/SetupSheet").then((m) => ({ default: m.SetupGate })));
+
+// How long a card that is ready waits for the sleep note under it, once the page has stopped waiting.
+const NOTE_WAIT_MS = 1_000;
 
 export default function HomePage() {
   const [win, setWin] = useState<WindowKey>("30d");
@@ -232,6 +235,36 @@ export default function HomePage() {
   const isError = drives.isError || charges.isError;
   // The card grows while its reads answer, and notes above the month arrive late: all of it is shown once, when they are in.
   const settled = useSettled();
+  // Once the page has stopped waiting, a late card and the sleep note under it come in together: one move, not two. The card is what
+  // the page is opened for, so it waits no more than a second for the note. A note that misses the card is left out, so nothing moves,
+  // until the page is next opened or comes back to the front.
+  const cardState = useQuery({ queryKey: ["rivian", "state", activeVehicleID], queryFn: () => backend.vehicleState(activeVehicleID!), enabled: false });
+  const cardIn = !!activeVehicleID && !cardState.isPending;
+  const noteOut = sleepActivity.isPending && sleepActivity.failureCount === 0;
+  // Coming back to Now in the same visit nothing is waited for, so none of this applies.
+  const [back] = useState(settled);
+  const [drawnInWait, setDrawnInWait] = useState(false);
+  const [noteGivenUp, setNoteGivenUp] = useState(false);
+  const [noteLeftOut, setNoteLeftOut] = useState(false);
+  const holdCard = !back && settled && noteOut && !drawnInWait && !noteGivenUp;
+  useEffect(() => {
+    if (cardIn && !settled) setDrawnInWait(true);
+  }, [cardIn, settled]);
+  useEffect(() => {
+    if (!cardIn || !holdCard) return;
+    const id = window.setTimeout(() => setNoteGivenUp(true), NOTE_WAIT_MS);
+    return () => window.clearTimeout(id);
+  }, [cardIn, holdCard]);
+  useEffect(() => {
+    if (!back && settled && cardIn && noteOut && !holdCard) setNoteLeftOut(true);
+  }, [back, settled, cardIn, noteOut, holdCard]);
+  useEffect(() => {
+    const front = () => {
+      if (document.visibilityState === "visible") setNoteLeftOut(false);
+    };
+    document.addEventListener("visibilitychange", front);
+    return () => document.removeEventListener("visibilitychange", front);
+  }, []);
   // Connected with a vehicle but no history yet: the moment to offer
   // the ElectraFi backfill.
   const historyEmpty =
@@ -348,6 +381,7 @@ export default function HomePage() {
           model={vehicles.data?.find((v) => v.id === activeVehicleID)?.model}
           // /live needs a session: no dead link in the demo.
           showTelemetryLink={!inDemo()}
+          hold={holdCard}
         />
       )}
       <div className="relative">
@@ -362,7 +396,7 @@ export default function HomePage() {
       ) : (
         historyEmpty && <ElectraFiImportHint />
       )}
-      {!isError && sleepTroubleNote}
+      {!isError && !noteLeftOut && (!settled || !activeVehicleID || cardIn) && sleepTroubleNote}
       {!inDemo() && !!rivianStatus.data?.authenticated && <MilestoneCard />}
       {!isError && (
         <MonthStrip
