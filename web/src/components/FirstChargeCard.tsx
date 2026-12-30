@@ -151,7 +151,7 @@ export default function FirstChargeCard({ vehicleID, charges, drives, demo = fal
   );
 }
 
-// "Get a notification when charging finishes": opt in on this device at the moment it is useful, from a tap. On an
+// "Get a notification with what a charge cost": opt in on this device at the moment it is useful, from a tap. On an
 // iPhone that is not on the home screen yet, say how; where the browser offers to install the app, offer that too.
 // A row that is done, or that the user said not now to, goes away.
 function NotifyRow() {
@@ -180,7 +180,7 @@ function NotifyRow() {
     return (
       <li data-first-charge-row="notify-ios" className={row}>
         <div className="min-w-[min(180px,100%)] flex-1">
-          <div className="text-sm text-neutral-200">Get a notification when charging finishes</div>
+          <div className="text-sm text-neutral-200">Get a notification with what a charge cost, when Rivolt knows the price</div>
           <div className="text-xs text-neutral-400">On iPhone, add Rivolt to your home screen first (Share → Add to Home Screen), then turn this on here.</div>
         </div>
         <button type="button" onClick={() => { setHidden(true); setFlag(NOTIFY_HIDE_KEY); }} className="text-xs text-neutral-400 hover:text-neutral-200">
@@ -212,7 +212,7 @@ function NotifyRow() {
       {!hidden && (
         <li data-first-charge-row="notify" className={row}>
           <div className="min-w-[min(180px,100%)] flex-1">
-            <div className="text-sm text-neutral-200">Get a notification when charging finishes</div>
+            <div className="text-sm text-neutral-200">Get a notification with what a charge cost, when Rivolt knows the price</div>
             {state === "blocked" && <div className="text-xs text-neutral-400">Notifications are blocked in this browser. You can allow them in the browser&apos;s site settings.</div>}
             {state === "error" && <div role="alert" className="text-xs text-rose-400">Couldn&apos;t turn that on. Try again in a moment.</div>}
           </div>
