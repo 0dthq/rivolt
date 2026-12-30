@@ -30,6 +30,7 @@ export type DeployView = {
   headline: string;
   columns: DeployColumn[];
   names: string[];
+  rendered: Set<string>; // the settings Git renders for any part; the others come from a Secret or the pod spec
   warnings: DeployWarning[];
   releases: DeployRelease[]; // newest first; the oldest one seen has nothing to compare with and is left out
 };
@@ -134,7 +135,8 @@ export function deployView(c: DeployConfig): DeployView {
   }
   // A setting Git gives a part gets a row even when no pod has it.
   const names = [...new Set([...columns.flatMap((col) => [...col.vars.keys()]), ...warnings.flatMap((w) => (w.name ? [w.name] : []))])].sort();
-  return { headline, columns, names, warnings, releases: releases(c.reports) };
+  const rendered = new Set((c.expected ?? []).flatMap((e) => (e.vars ?? []).map((v) => v.name)));
+  return { headline, columns, names, rendered, warnings, releases: releases(c.reports) };
 }
 
 // A table row: one line per value the parts have, with the parts that have it; a value every part has gets no parts. git is what Git
@@ -149,13 +151,12 @@ export function settingRows(view: DeployView): DeployRow[] {
   const rows = view.names.map((name) => {
     const lines = new Map<string, { line: DeployLine; columns: DeployColumn[] }>();
     const byMode = new Map<string, Set<string>>();
-    // A standby's values are what Git renders, and Git does not render a Secret's: a hidden setting missing there is unknown, not "not set".
-    const secret = view.columns.every((col) => !col.reporting || col.vars.get(name)?.value == null);
     for (const col of view.columns) {
       const v = col.vars.get(name);
       const w = marked.get(`${col.key} ${name}`);
       if (!v) {
-        if (!col.reporting && secret) continue;
+        // A standby's values are what Git renders: a setting Git renders for no part is unknown there, not "not set".
+        if (!col.reporting && !view.rendered.has(name)) continue;
         // A part without the setting is worth a word only when Git gives it one, or the same part of the other site has it.
         if (!w && !view.columns.some((o) => o.mode === col.mode && o.vars.has(name))) continue;
       }

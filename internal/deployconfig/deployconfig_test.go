@@ -160,3 +160,16 @@ func TestShownCoversTheHarmlessSettings(t *testing.T) {
 		}
 	}
 }
+
+// A pod's own name and rollout hash differ on every pod and in every release: they are not settings, and old reports hold them too.
+func TestPodIdentityIsNotASetting(t *testing.T) {
+	got := Collect([]string{"RIVOLT_POD_ID=rivolt-api-7c9", "RIVOLT_POD_GENERATION=7c9", "RIVOLT_ROLE=api"})
+	if len(got) != 1 || got[0].Name != "RIVOLT_ROLE" {
+		t.Errorf("Collect = %+v, want RIVOLT_ROLE only", got)
+	}
+	v := "x"
+	old := Classify([]Var{{Name: "RIVOLT_POD_ID", Value: &v}, {Name: "RIVOLT_POD_GENERATION"}, {Name: "RIVOLT_ROLE", Value: &v}})
+	if len(old) != 1 || old[0].Name != "RIVOLT_ROLE" {
+		t.Errorf("Classify = %+v, want RIVOLT_ROLE only", old)
+	}
+}

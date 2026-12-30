@@ -44,9 +44,17 @@ describe("settingRows", () => {
     expect(say(unset)).toEqual([["3", "ingest", ""], ["4", "lab api", ""], ["not set", "cloud api", ""]]);
     expect(unset.differs).toBe(true);
   });
+  it("does not call a setting unset on the standby that Git renders for no part", () => {
+    // From the pod spec or a Secret: the pods have it, and nothing says the standby will not.
+    const row = find(rows([part("ingest", [V("RIVOLT_APNS_TOPIC", "t")]), part("api", [V("RIVOLT_APNS_TOPIC", "t")])], expected()), "RIVOLT_APNS_TOPIC");
+    expect(say(row)).toEqual([["t", "", ""]]);
+    expect(row.differs).toBe(false);
+  });
   it("names a site alone when all its parts with the setting share the value", () => {
     const both = [part("ingest", [V("RIVOLT_RADAR", "1")]), part("api", [V("RIVOLT_RADAR", "1")]), admin];
-    expect(say(find(rows(both, expected()), "RIVOLT_RADAR"))).toEqual([["1", "lab", ""], ["not set", "cloud", ""]]);
+    // Git gives it to lab, and not to the standby.
+    const lab_ = expected().map((e) => (e.site === "lab" ? { ...e, vars: [...e.vars!, V("RIVOLT_RADAR", "1")] } : e));
+    expect(say(find(rows(both, lab_), "RIVOLT_RADAR"))).toEqual([["1", "lab", ""], ["not set", "cloud", ""]]);
     // The value is the site's own name: once is enough.
     const site = rows(reports(), expected().map((e) => (e.site === "cloud" ? { ...e, vars: e.vars!.map((v) => (v.name === "RIVOLT_SITE" ? V(v.name, "cloud") : v)) } : e)));
     expect(say(find(site, "RIVOLT_SITE"))).toEqual([["lab", "", ""], ["cloud", "", ""]]);

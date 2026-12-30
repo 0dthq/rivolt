@@ -70,13 +70,17 @@ var Shown = map[string]bool{
 	"RIVOLT_APNS_TOPIC": true, "RIVOLT_APPLE_IAP_BUNDLE_ID": true, "RIVOLT_APPLE_IAP_PRODUCTS": true, "RIVOLT_IOS_APP_IDS": true,
 	"RIVOLT_APP_ROLE": true, "RIVOLT_READONLY_ROLE": true, "RIVOLT_OPERATOR_ROLE": true, "RIVOLT_ARCHIVE_ENV": true,
 	"RIVOLT_ARCHIVE_S3_BUCKET": true, "RIVOLT_ARCHIVE_S3_REGION": true, "RIVOLT_REDIS_KEY_PREFIX": true, "RIVOLT_HEALTH_NAMESPACE": true,
-	"RIVOLT_POD_ID": true, "RIVOLT_POD_GENERATION": true, "RIVOLT_POWER_STATE_TIMESTAMP": true, "RIVOLT_BOOKING_AFFILIATE_ID": true,
+	"RIVOLT_POWER_STATE_TIMESTAMP": true, "RIVOLT_BOOKING_AFFILIATE_ID": true,
 	"RIVOLT_KRATOS_COOKIE_HOST": true, "RIVOLT_STRIPE_PRICE_MONTHLY": true, "RIVOLT_STRIPE_PRICE_YEARLY": true,
 	"RIVOLT_STRIPE_PAYMENT_METHOD_CONFIG": true, "RIVOLT_WEBAUTHN_ORIGINS": true, "RIVOLT_WEBAUTHN_RP_ID": true, "RIVOLT_WEBAUTHN_RP_NAME": true,
 }
 
 // oidcShown matches the public fields of a sign-in provider.
 var oidcShown = regexp.MustCompile(`^RIVOLT_OIDC_[A-Z0-9]+_(DISPLAY_NAME|KIND|SCOPES|ISSUER)$`)
+
+// podIdentity names what each pod is called, not how it is set: its name and its
+// rollout hash differ on every pod and in every release, so they are left out.
+var podIdentity = map[string]bool{"RIVOLT_POD_ID": true, "RIVOLT_POD_GENERATION": true}
 
 func shown(name string) bool { return Shown[name] || oidcShown.MatchString(name) }
 
@@ -111,7 +115,7 @@ func Classify(vars []Var) []Var {
 	links := serviceLinks(names)
 	out := []Var{}
 	for _, v := range vars {
-		if links(v.Name) {
+		if links(v.Name) || podIdentity[v.Name] {
 			continue
 		}
 		switch {
@@ -164,7 +168,7 @@ func Collect(environ []string) []Var {
 	var out []Var
 	for _, kv := range environ {
 		name, val, ok := strings.Cut(kv, "=")
-		if !ok || !strings.HasPrefix(name, "RIVOLT_") || links(name) || seen[name] || strings.TrimSpace(val) == "" {
+		if !ok || !strings.HasPrefix(name, "RIVOLT_") || podIdentity[name] || links(name) || seen[name] || strings.TrimSpace(val) == "" {
 			continue
 		}
 		seen[name] = true

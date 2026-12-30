@@ -27,8 +27,8 @@ const report = (pod: string, role: string, over: Record<string, unknown> = {}) =
 });
 const HEALTHY = [report("rivolt-ingest-1", "ingest"), report("rivolt-api-7c9", "api"), report("rivolt-api-2b1", "api"), report("rivolt-jobs-1", "jobs"), report("rivolt-admin-1", "all", { admin_only: true })];
 const OLD = ["ingest", "api", "jobs"].map((role) => report(`rivolt-${role}-old`, role, { version: "1.5.49", running: false, started_at: ago(30 * H), vars: vars(role, "lab", [v("RIVOLT_GONE", "30s")]) }));
-// Git gives both sites the same settings but the site's own name; only the lab pods have RIVOLT_RADAR on top.
-const EXPECTED = ["lab", "cloud"].flatMap((site) => ["ingest", "api", "jobs"].map((role) => ({ site, role, vars: [...COMMON.filter((x) => x.value !== undefined), v("RIVOLT_DB_MAX_CONNS", CONNS[role]), v("RIVOLT_ROLE", role), v("RIVOLT_SITE", site)] })));
+// Git gives both sites the same settings but the site's own name, and RIVOLT_RADAR to lab only.
+const EXPECTED = ["lab", "cloud"].flatMap((site) => ["ingest", "api", "jobs"].map((role) => ({ site, role, vars: [...COMMON.filter((x) => x.value !== undefined), v("RIVOLT_DB_MAX_CONNS", CONNS[role]), v("RIVOLT_ROLE", role), v("RIVOLT_SITE", site), ...(site === "lab" ? [v("RIVOLT_RADAR", "1")] : [])] })));
 const config = (reports: unknown[] = [...HEALTHY, ...OLD], expected: unknown[] = EXPECTED) => ({ reports, expected, keep_days: 30, max: 400 });
 
 async function open(page: Page, setup?: (page: Page, calls: string[]) => Promise<void>) {
@@ -52,7 +52,7 @@ async function axe(page: Page) {
 
 const overflows = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
 
-const off = () => config([...HEALTHY.slice(0, 3), report("rivolt-jobs-1", "jobs", { vars: vars("jobs", "lab", [v("RIVOLT_RADAR", "0")]).map((x) => (x.name === "RIVOLT_DB_MAX_CONNS" ? v(x.name, "9") : x)) }), HEALTHY[4], ...OLD]);
+const off = () => config([...HEALTHY.slice(0, 3), report("rivolt-jobs-1", "jobs", { vars: vars("jobs", "lab", [v("RIVOLT_RADAR", "1")]).map((x) => (x.name === "RIVOLT_DB_MAX_CONNS" ? v(x.name, "9") : x)) }), HEALTHY[4], ...OLD]);
 const answer = (page: Page, json: unknown) => page.route("**/api/admin/config/deploy", (r) => r.fulfill({ json }));
 
 for (const theme of ["dark", "light"] as const) {
