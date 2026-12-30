@@ -2,8 +2,9 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { useIsFetching, useQueryClient, type Query, type QueryCacheNotifyEvent, type QueryClient } from "@tanstack/react-query";
 
 // A read the page has asked for and has no answer to yet. A background refresh of something already shown does not count, and a read
-// that has failed once counts as answered: its retries would hold the page for seconds.
-const unanswered = { predicate: (q: Query) => q.state.status === "pending" && q.state.fetchFailureCount === 0 };
+// that has failed once counts as answered: its retries would hold the page for seconds. A read marked holdsPage retries once, soon,
+// and is waited for until that answers: what it draws is above what is waiting to be shown.
+const unanswered = { predicate: (q: Query) => q.state.status === "pending" && (q.state.fetchFailureCount === 0 || q.meta?.holdsPage === true) };
 
 // While reads keep coming back the page is loading and is waited for; this long with none, or this long in all, and it is not.
 export const SETTLE_QUIET_MS = 4000;

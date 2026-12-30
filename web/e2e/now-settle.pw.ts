@@ -142,11 +142,14 @@ test("@webkit a parked truck with no graph to draw: its room is closed before th
 });
 
 // A read the graph waits for fails: its room is given up then, not after the retries, so nothing moves once it can be seen.
+// The same when it fails once and the retry answers.
 for (const [what, read] of [["open charge", /\/api\/charges(\?|$)/], ["samples", /\/api\/samples/]] as [string, RegExp][])
-  test(`@webkit a failed ${what} read moves nothing once it is seen`, async ({ page }) => {
+  for (const times of [Infinity, 1])
+  test(`@webkit a ${what} read that fails ${times === 1 ? "once" : "every time"} moves nothing once it is seen`, async ({ page }) => {
     await page.setViewportSize({ width: 393, height: 659 });
     await stubApi(page, { scenario: "charging", chargeCase: charge, nowEndpoint: true, designPreview: ["now_parked_graph"] });
-    await page.route(read, (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
+    let failed = 0;
+    await page.route(read, (route) => (failed++ < times ? route.fulfill({ status: 500, contentType: "application/json", body: "{}" }) : route.fallback()));
     await page.addInitScript(() => {
       const w = window as unknown as { __at: Record<string, number[]> };
       w.__at = {};
