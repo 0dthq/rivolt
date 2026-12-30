@@ -122,7 +122,7 @@ var Entries = []Entry{
 		Description: "Syncs what Rivian billed per charge. Adds upstream calls for each user it covers.",
 		validate:    audience, summary: audienceSummary},
 	{Name: flags.SleepSafeName, Label: "Let parked trucks sleep", Group: "Vehicles", Affects: "vehicles", Risk: RiskNormal, Shape: ShapeVehicleSet, Editable: true,
-		Description: "While a parked truck reports sleep, Rivolt listens only for it to wake. Charging and driving record as usual. R2 trucks are not parked yet.",
+		Description: "While a parked truck reports sleep, Rivolt listens only for it to wake. Charging and driving record as usual. R2 trucks are left out for now.",
 		validate:    vehicleSet, summary: vehicleSetSummary("")},
 	{Name: flags.WakeSafetyName, Label: "Don't ask Rivian while a truck sleeps", Group: "Vehicles", Affects: "vehicles", Risk: RiskNormal, Shape: ShapeWakeSafety, Editable: true,
 		Description: "While these trucks report sleep, Rivolt skips its regular check with Rivian, apart from an occasional safety check. A wake is still seen at once.",
