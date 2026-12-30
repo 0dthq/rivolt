@@ -1,0 +1,1 @@
+- Money: on a phone, a card that loads after the receipts is placed below them, so the receipts and their buttons do not jump. When you come back to Money without reloading, it is above them.
