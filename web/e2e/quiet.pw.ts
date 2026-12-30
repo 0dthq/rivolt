@@ -9,9 +9,11 @@ test("quiet() does not wait for a map worker that was stopped while its script w
     await route.fulfill({ contentType: "text/javascript", body: "" }).catch(() => {});
   });
   await page.goto("http://quiet.test/");
+  const asked = page.waitForRequest(/maplibre-gl-worker-/);
   await page.evaluate(() => {
-    const worker = new Worker("/assets/maplibre-gl-worker-abc123.mjs", { type: "module" });
-    setTimeout(() => worker.terminate(), 100);
+    (window as unknown as { worker: Worker }).worker = new Worker("/assets/maplibre-gl-worker-abc123.mjs", { type: "module" });
   });
+  await asked;
+  await page.evaluate(() => (window as unknown as { worker: Worker }).worker.terminate());
   await quiet(page);
 });
