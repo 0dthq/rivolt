@@ -1,15 +1,5 @@
 [
   {
-    "file": "access-refused.pw.ts",
-    "title": "refused banner · phone 393px · light",
-    "cause": "axe read the colours while the page was still fading from dark to light"
-  },
-  {
-    "file": "demo-now-parked.pw.ts",
-    "title": "demo Now with the parked graph key on: the graph renders and no request fails @webkit",
-    "cause": "cause not known yet"
-  },
-  {
     "file": "journey-plan-signed-out.pw.ts",
     "title": "phone dark: signed out, from the landing page to a sample trip, every button, back included (key on)",
     "cause": "cause not known yet"
@@ -20,113 +10,13 @@
     "cause": "cause not known yet"
   },
   {
-    "file": "journey-plan-with-truck.pw.ts",
-    "title": "phone dark: with the sample truck, from Now to a planned trip, every button, back included (key on)",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "now-v2.pw.ts",
-    "title": "design now_tidy, phone and desktop › asleep, 1280 px: the status is said once, the conditions share one row of equal items, setup cards come last",
-    "cause": "cause not known yet"
-  },
-  {
     "file": "plan-far-future.pw.ts",
     "title": "single-day plan for a far trip shows the note; a near trip does not",
     "cause": "cause not known yet"
   },
   {
-    "file": "plan-forecast-map.pw.ts",
-    "title": "@webkit past the forecast's horizon: no layer, one plain line, the slider still moves",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "plan-forecast-map.pw.ts",
-    "title": "@webkit phone: Edit tapped right after the sheet was lowered, then closed, leaves the route framed for the low sheet",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "plan-forecast-map.pw.ts",
-    "title": "@webkit phone: turned to landscape and back, the map has its controls and the route its size again · no key",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "plan-forecast-map.pw.ts",
-    "title": "@webkit phone: turned to landscape and back, the map has its controls and the route its size again · plan_v2",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "plan-save-other.pw.ts",
-    "title": "a plan is stored with the settings it was made with: a changed one is planned first · @webkit",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "plan-save-other.pw.ts",
-    "title": "every kind of trip, opened in turn and updated unchanged, is stored exactly as it was · @webkit",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "plan-start-clock.pw.ts",
-    "title": "another start picked after planning does not move the plan on screen, Tomorrow 8am · iphone",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "plan-start-clock.pw.ts",
-    "title": "around midnight from Chicago, Tomorrow 8am, failed lookup: the day shown is the day planned and saved · iphone",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "plan-start-clock.pw.ts",
-    "title": "around midnight from Chicago, a time with no date, failed lookup: the day shown is the day planned and saved · iphone",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "plan-start-clock.pw.ts",
-    "title": "around midnight from Chicago, a time with no date, late lookup: the day shown is the day planned and saved · iphone",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "plan-start-clock.pw.ts",
-    "title": "around midnight from Denver, Tomorrow 8am, failed lookup: the day shown is the day planned and saved · iphone",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "plan-start-clock.pw.ts",
-    "title": "around midnight from Denver, a time with no date, failed lookup: the day shown is the day planned and saved · iphone",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "plan-start-clock.pw.ts",
-    "title": "around midnight from Denver, a time with no date, late lookup: the day shown is the day planned and saved · iphone",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "plan-submit-above-tabbar.pw.ts",
-    "title": "the pinned Plan trip button is laid out again when the phone's keyboard closes",
-    "cause": "the bar moves back after two frames, which can take longer than the 200 ms the test sleeps"
-  },
-  {
-    "file": "plan-without-truck.pw.ts",
-    "title": "phone 393 px › reauth: says what is missing, asks once, and both links work",
-    "cause": "cause not known yet"
-  },
-  {
     "file": "setup-sheet.pw.ts",
     "title": "setup sheet phone: every step skips, nothing is saved, and it does not come back",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "theme.pw.ts",
-    "title": "a second tap during the reveal still lands @webkit",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "ui-next-activity-views.pw.ts",
-    "title": "next: Feed, Table and Map views render at 1280 @webkit",
-    "cause": "cause not known yet"
-  },
-  {
-    "file": "ui-next-period.pw.ts",
-    "title": "next phone: a compact scope bar; tapping the label opens the choices",
     "cause": "cause not known yet"
   },
   {

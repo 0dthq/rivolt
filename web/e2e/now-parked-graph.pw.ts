@@ -343,7 +343,7 @@ test("back on Now with the next answer held: the graph is there at once, not the
   await page.getByRole("link", { name: "Now", exact: true }).first().click();
   await expect(page.getByTestId("now-pill")).toBeVisible();
   // Past the chip's 3 s wait, when the old card came back with the map.
-  await page.waitForTimeout(3500);
+  await quiet(page, { held: /\/parked-series/, stillFor: 3500 });
   await expect(page.getByTestId("now-parked-graph")).toBeVisible();
   await expect(page.getByTestId("now-slot-map")).toHaveCount(0);
   await expect(page.getByTestId("now-cond-asleep")).toHaveCount(0);
