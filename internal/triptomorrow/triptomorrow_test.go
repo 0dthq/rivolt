@@ -15,7 +15,7 @@ const (
 	tripInputs = `{"origin":{"lat":39.7392,"lon":-104.9903},"target_soc":"20","departure_local":"2027-01-20T08:00","departure_tz":"America/Denver"}`
 	tripPlan   = `{"Routes":[{"Waypoints":[
 		{"WaypointType":"origin","DepartureSoC":90},
-		{"WaypointType":"charger","ArrivalSoC":38,"DepartureSoC":65},
+		{"WaypointType":"DC_CHARGE_STATION","ArrivalSoC":38,"DepartureSoC":65},
 		{"WaypointType":"destination","ArrivalSoC":24}]}]}`
 	lat, lon = 39.7392, -104.9903
 )
@@ -128,7 +128,7 @@ func TestDecide(t *testing.T) {
 func TestAgainstThePlansStart(t *testing.T) {
 	now := mt(t, "2027-01-19T19:00")
 	leg := func(start, arrival int) []byte {
-		return fmt.Appendf(nil, `{"Routes":[{"Waypoints":[{"DepartureSoC":%d},{"WaypointType":"charger","ArrivalSoC":%d},{"WaypointType":"destination","ArrivalSoC":25}]}]}`, start, arrival)
+		return fmt.Appendf(nil, `{"Routes":[{"Waypoints":[{"DepartureSoC":%d},{"WaypointType":"DC_CHARGE_STATION","ArrivalSoC":%d,"DepartureSoC":60},{"WaypointType":"destination","ArrivalSoC":25}]}]}`, start, arrival)
 	}
 	cases := []struct {
 		name           string

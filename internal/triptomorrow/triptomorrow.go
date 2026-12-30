@@ -76,7 +76,6 @@ type inputs struct {
 }
 
 type waypoint struct {
-	WaypointType string
 	ArrivalSoC   float64
 	DepartureSoC float64
 	NotReached   bool
@@ -165,7 +164,8 @@ func Need(rawPlan []byte, target string) (need int, start float64, ok bool) {
 	}
 	w := p.Routes[0].Waypoints
 	k := 1
-	for k < len(w)-1 && !strings.EqualFold(w[k].WaypointType, "charger") {
+	// A charge stop is one the plan leaves with more than it arrived with (as nextstop reads it): Rivian's type names vary.
+	for k < len(w)-1 && w[k].DepartureSoC < w[k].ArrivalSoC+1 {
 		k++
 	}
 	stop := w[k]

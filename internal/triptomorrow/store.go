@@ -52,7 +52,9 @@ func (s *pgSource) Trucks(ctx context.Context, uid uuid.UUID) ([]Truck, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT r.at, COALESCE(r.battery_level_pct, 0), COALESCE(r.charge_limit_pct, 0),
 		       COALESCE(r.charger_status LIKE 'chrgr_sts_connected%'
-		         OR r.charging_state IN ('charging_active', 'charging_connecting', 'charging_complete'), FALSE),
+		         OR r.charging_state IN ('charging_active', 'charging_connecting', 'charging_scheduled')
+		         -- A finished session says the cable is in only without a charger status, and never on an R2 (api nowStateCase).
+		         OR (COALESCE(r.charger_status, '') = '' AND upper(COALESCE(v.model, '')) <> 'R2' AND r.charging_state = 'charging_complete'), FALSE),
 		       p.lat, p.lon
 		  FROM vehicles v
 		  LEFT JOIN LATERAL (SELECT at, battery_level_pct, charge_limit_pct, charger_status, charging_state FROM vehicle_state

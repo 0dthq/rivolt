@@ -88,6 +88,25 @@ func TestTripsTrucksAndClaim(t *testing.T) {
 	if x.BatteryPct != 48 || x.LimitPct != 60 || !x.PluggedIn || !x.HasPos || x.Lat != 39.7 {
 		t.Fatalf("truck: %+v", x)
 	}
+	// What says the cable is in: a truck waiting for off-peak hours counts; a finished session's state does not overrule a
+	// status that says it is not connected.
+	for i, c := range []struct {
+		model, status, state string
+		want                 bool
+	}{
+		{"R2", "", "charging_scheduled", true},
+		{"R1S", "chrgr_sts_not_connected", "charging_complete", false},
+		{"R1S", "", "charging_complete", true},
+		{"R2", "", "charging_complete", false},
+		{"R1S", "", "charging_ready", false},
+		{"R2", "", "charging_active", true},
+	} {
+		exec(`UPDATE vehicles SET model = $2 WHERE id = $1`, veh, c.model)
+		exec(`INSERT INTO vehicle_state (vehicle_id, user_id, at, source, battery_level_pct, charger_status, charging_state) VALUES ($1,$2, now() - interval '30 minutes' + $3 * interval '1 second', 't', 48, $4, $5)`, veh, uid, i, c.status, c.state)
+		if got := one().PluggedIn; got != c.want {
+			t.Errorf("%s status %q state %q: plugged %v, want %v", c.model, c.status, c.state, got, c.want)
+		}
+	}
 
 	at := now.Add(20 * time.Hour)
 	for i, want := range []bool{true, false} {
