@@ -321,7 +321,7 @@ for (const width of [393, 1440]) {
     await expect(page.locator("[data-now-v2]")).not.toContainText(/next 3 h/i);
     // Outside shares the place's row; the cabin and the wind share the one under it.
     const items = row.locator('[data-testid="now-cond-cabin"], [data-testid="now-cond-wind"]');
-    expect(await items.count()).toBe(2);
+    await expect(items).toHaveCount(2); // the wind comes with its own answer
     // The card settles as the weather and the cabin arrive: wait for the row, then check it.
     await expect
       .poll(async () => new Set(await items.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)))).size)

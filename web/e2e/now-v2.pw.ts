@@ -219,7 +219,7 @@ test.describe("design now_tidy, phone and desktop", () => {
       await expect(hero.getByTestId("now-slot-map")).toBeVisible();
       // Outside, wind, cabin and the time asleep: each label before its value, on one wrapping line.
       const items = hero.getByTestId("now-temps").locator("> p");
-      expect(await items.count()).toBeGreaterThanOrEqual(3);
+      await expect.poll(() => items.count()).toBeGreaterThanOrEqual(3);
       await expect(hero.getByTestId("now-temps")).toContainText("Wind");
       await expect(hero.getByTestId("now-temps")).toContainText("Cabin");
       await expect(hero.getByTestId("now-slot-weather")).toHaveCount(0);

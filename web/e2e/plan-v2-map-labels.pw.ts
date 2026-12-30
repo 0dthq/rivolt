@@ -72,7 +72,7 @@ test("key on: pointing at the marker highlights its row, and pointing at the row
   await openSaved(page, true);
   const marks = page.locator(".maplibregl-marker:has([data-charge-ring])");
   const rows = page.locator(ROW);
-  expect(await marks.count()).toBeGreaterThan(0);
+  await expect.poll(() => marks.count()).toBeGreaterThan(0);
   const on = (loc: ReturnType<Page["locator"]>) => loc.locator("[data-charge-ring]").first().evaluate((e) => e.hasAttribute("data-on"));
   await expect.poll(() => on(marks.first())).toBe(false);
   // The map is still settling after the fit: hover only once the marker's box has stopped moving.
