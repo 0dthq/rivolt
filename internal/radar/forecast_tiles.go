@@ -90,6 +90,10 @@ func (s *Store) ForecastHours(ctx context.Context) (ForecastHours, error) {
 	return out, nil
 }
 
+// maxTileAge is how old a cycle may be and still have its tiles served: past MaxCycleAge it is no longer offered, but an open map keeps the hours
+// it was given until it asks again (every 10 minutes), and a refused tile there is an empty map that reads as dry.
+const maxTileAge = MaxCycleAge + time.Hour
+
 // usable reports whether cycle and hour are in the manifest and the cycle is young enough; err is ErrFeedDown when the manifest cannot be read.
 func (s *Store) usable(ctx context.Context, cycle string, fh int) (bool, error) {
 	m, err := s.manifest(ctx)
@@ -101,7 +105,7 @@ func (s *Store) usable(ctx context.Context, cycle string, fh int) (bool, error) 
 		if c.Cycle != cycle {
 			continue
 		}
-		if c.CycleTime.IsZero() || now.Sub(c.CycleTime) > MaxCycleAge {
+		if c.CycleTime.IsZero() || now.Sub(c.CycleTime) > maxTileAge {
 			return false, nil
 		}
 		for _, h := range c.Hours {

@@ -162,7 +162,7 @@ func TestForecastHoursAndTile(t *testing.T) {
 			t.Errorf("%v: err %v, want ErrNoForecast", c, err)
 		}
 	}
-	now = ct.Add(MaxCycleAge + time.Minute)
+	now = ct.Add(maxTileAge + time.Minute)
 	s.manAt = time.Time{} // let the manifest reload at the new "now"
 	if _, err := s.ForecastHours(ctx); !errors.Is(err, ErrNoForecast) {
 		t.Errorf("stale cycle: %v", err)
@@ -309,5 +309,26 @@ func TestForecastHoursSkipsAHalfPublishedCycle(t *testing.T) {
 		if err != nil || hs.Cycle != want {
 			t.Errorf("newer cycle with hours %s: offered %q %v, want %q", hours, hs.Cycle, err, want)
 		}
+	}
+}
+
+// A map that was given a cycle's hours just before the cycle stopped being offered still gets its tiles.
+func TestForecastTilesOutliveTheOfferOfTheirCycle(t *testing.T) {
+	ct := time.Date(2026, 11, 8, 18, 0, 0, 0, time.UTC)
+	var hits atomic.Int32
+	s := NewStore(forecastServer(t, ct, []int{2, 3, 4}, &hits).URL, nil)
+	now := ct.Add(MaxCycleAge - 5*time.Minute)
+	s.now = func() time.Time { return now }
+	hs, err := s.ForecastHours(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = ct.Add(MaxCycleAge + 10*time.Minute)
+	if _, err := s.Tile(context.Background(), hs.Cycle, hs.Hours[0].FH, 3, 1, 3); err != nil {
+		t.Errorf("a tile of a cycle offered 15 minutes ago: %v", err)
+	}
+	now = ct.Add(MaxCycleAge + 2*time.Hour)
+	if _, err := s.Tile(context.Background(), hs.Cycle, hs.Hours[1].FH, 3, 1, 3); !errors.Is(err, ErrNoForecast) {
+		t.Errorf("a tile of a cycle long gone: %v", err)
 	}
 }
