@@ -506,6 +506,8 @@ final class FixtureURLProtocol: URLProtocol {
         if ProcessInfo.processInfo.arguments.contains("-uitest-own-trips"), let r = ownTripsAnswer(method, url) { return r }
         // An account with a truck has its Rivian connected.
         if method == "GET", c == ["settings", "rivian"], ProcessInfo.processInfo.environment[UITestLaunch.noTruckVariable] == nil {
+            // Settings' first card: a connected Rivian account with months left on its sign-in.
+            if ProcessInfo.processInfo.arguments.contains("-uitest-settings-identity"), let connected = data(named: "settings_rivian_connected") { return (200, connected) }
             return (200, Data((Self.rivianDisconnected ? #"{"enabled":true,"authenticated":false}"#
                                                        : #"{"enabled":true,"authenticated":true,"email":"sample@example.com"}"#).utf8))
         }

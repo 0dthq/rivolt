@@ -48,6 +48,15 @@ describe("useParkedSeries: the chip waits for an answer asked for after it was e
     expect(h.result.current.series).toBeNull();
   });
 
+  it("holds no room on return to a truck already known to have nothing to graph", async () => {
+    vi.spyOn(backend, "vehicleParkedSeries").mockResolvedValueOnce(null).mockImplementationOnce(() => new Promise(() => {}));
+    const h = setup();
+    await waitFor(() => expect(h.result.current.pending).toBe(false));
+    h.rerender({ id: "a", on: false, km: 100 });
+    h.rerender({ id: "a", on: true, km: 100 });
+    expect(h.result.current).toMatchObject({ series: null, pending: false });
+  });
+
   it("drops the saved series from before a charge where the truck stands", async () => {
     vi.spyOn(backend, "vehicleParkedSeries").mockResolvedValueOnce(series("2026-11-20T01:00:00Z")).mockImplementationOnce(() => new Promise(() => {}));
     const h = setup();

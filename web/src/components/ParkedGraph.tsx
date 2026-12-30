@@ -56,10 +56,12 @@ export function useParkedSeries(vehicleID: string, enabled: boolean, odometerKm 
   const moved = !!q.data && q.data.odometerKm > 0 && odometerKm > 0 && Math.abs(odometerKm - q.data.odometerKm) > MOVED_KM;
   const points = q.data?.series?.points;
   const charged = !!points?.length && soc - points[points.length - 1].soc > CHARGED_PCT;
-  const saved = q.data && (fresh || !(moved || charged)) ? q.data.series : null;
+  // An answer still good for where the truck is now, with or without a graph in it: nothing to hold a room for.
+  const known = !!q.data && (fresh || !(moved || charged));
+  const saved = known ? q.data!.series : null;
   return {
     series: enabled && parkedDrawable(saved) ? saved : null,
-    pending: enabled && !saved && !answered,
+    pending: enabled && !known && !answered,
     waiting: enabled && !answered && lateFor !== gate.at,
     fresh,
   };
@@ -70,10 +72,12 @@ export function ParkedGraphPlaceholder({ old = false }: { old?: boolean }) {
   return (
     <div data-testid="now-parked-pending" className="flex min-w-0 flex-col min-[900px]:h-full">
       <GraphHead title="Battery while parked" change={null} />
-      <div className="h-[9.5rem] min-[900px]:h-auto min-[900px]:min-h-[18rem] min-[900px]:flex-1" />
-      <div className={`mt-3 min-[900px]:hidden ${old ? "h-14" : "h-[6.75rem]"}`} />
-      {/* An old reading draws no projection line. */}
-      {!old && <div className="mt-3 hidden h-5 min-[900px]:block" />}
+      <div className="flex flex-col min-[900px]:flex-1">
+        <div className="h-[9.5rem] min-[900px]:h-auto min-[900px]:min-h-[18rem] min-[900px]:flex-1" />
+        <div className={`mt-3 min-[900px]:hidden ${old ? "h-14" : "h-[6.75rem]"}`} />
+        {/* An old reading draws no projection line. */}
+        {!old && <div className="mt-3 hidden h-5 min-[900px]:block" />}
+      </div>
     </div>
   );
 }

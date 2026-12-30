@@ -77,6 +77,27 @@ extension TripPlanMapTests {
         XCTAssertNil(PlanRouteLogic.drawing(days: trip.days, lines: []), "nothing to draw without a line")
     }
 
+    func testAStopThePersonAddedIsCalledByItsPlaceAndADroppedPinIsNot() throws {
+        func via(_ name: String) -> PlanVia { PlanVia(lat: 47.3, lon: -122.3, name: name) }
+        XCTAssertEqual(PlanRouteLogic.viaName(via("Guthrie, Oklahoma, United States")), "Guthrie")
+        XCTAssertEqual(PlanRouteLogic.viaName(via("500 South Main St, Guthrie, OK")), "Guthrie")
+        XCTAssertEqual(PlanRouteLogic.viaName(via("Example Charger (sample)")), "Example Charger")
+        XCTAssertNil(PlanRouteLogic.viaName(via(PlanSheetLogic.droppedName)))
+        let r = try route()
+        let d = try XCTUnwrap(PlanRouteLogic.drawing(route: r, line: PlanRouteLogic.places(r), vias: [via("Guthrie, OK"), via(PlanSheetLogic.droppedName)]))
+        XCTAssertEqual(d.stops.suffix(2).map(\.label), ["Guthrie", "Your stop"])
+    }
+
+    func testALegTitleNamesAnUnnamedAddedStopByTheStopNearIt() throws {
+        var r = try route()
+        r.waypoints[1].name = nil
+        r.waypoints[1].source = "via"
+        let la = try XCTUnwrap(r.waypoints[1].latitude), lo = try XCTUnwrap(r.waypoints[1].longitude)
+        let near = PlanVia(lat: la + 0.001, lon: lo, name: "Guthrie, OK")
+        XCTAssertTrue(PlanRouteLogic.legTitle(r, leg: 0, vias: [near]).hasSuffix(" to Guthrie"))
+        XCTAssertTrue(PlanRouteLogic.legTitle(r, leg: 0, vias: [PlanVia(lat: la + 0.1, lon: lo, name: "Far, OK")]).hasSuffix(" to the stop"))
+    }
+
     func testALayerPinOnATwoDayTripComesAfterTheDaysPinsAndKeepsItsKind() throws {
         let trip = try Fixture.decode(TripMultiday.self, "trip_plan_multiday")
         let lines = trip.days.map { _ in [RouteSnap.Coord(lat: 45.5, lon: -122.6), RouteSnap.Coord(lat: 45.9, lon: -121.0)] }

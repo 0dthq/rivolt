@@ -234,6 +234,8 @@ final class NowChargeAnswerTests: XCTestCase {
             let c = try card(kw: kw)
             XCTAssertEqual(c.chargeAnswer.sub, "Starting to charge…")
             XCTAssertEqual(c.chargeAnswer.label, "Range", "no finish time")
+            XCTAssertNil(c.powerFigure.value, "18 points added and a 0 reading: the server has no reading, so no 0 kW")
+            XCTAssertFalse(c.spoken.contains("Paused") || (c.shownChip ?? "").contains("Paused"), "nothing says paused: \(c.spoken)")
             XCTAssertEqual(c.chargeAnswer.third, "", "no \"when done\"; the line keeps its place")
             XCTAssertFalse(c.spoken.contains("Charging to") || c.spoken.contains("when done") || c.spoken.contains("Reaches"), c.spoken)
             XCTAssertEqual(c.spoken.components(separatedBy: "Starting to charge").count, 2, "said once: \(c.spoken)")
@@ -241,6 +243,16 @@ final class NowChargeAnswerTests: XCTestCase {
         }
         XCTAssertTrue(try card(kw: 11).spoken.contains("Rate,"))
         XCTAssertNotEqual(try card(kw: 11).chargeAnswer.sub, "Starting to charge…")
+    }
+
+    func testAnAgingChargeShowsItsLastPowerWithItsAge() throws {
+        let c = try card(kw: 101, age: 300)
+        XCTAssertEqual(c.powerFigure.value, "101")
+        XCTAssertEqual(c.powerFigure.note, "Power · 5 min ago")
+        XCTAssertEqual(c.spoken.components(separatedBy: "101 kilowatts").count, 2, "VoiceOver says it, once: \(c.spoken)")
+        for kw: Double? in [nil, 0, 0.2] {
+            XCTAssertNil(try card(kw: kw, age: 300).powerFigure.value, "no reading: no dash and no 0")
+        }
     }
 
     func testTheChipOfTheChargingCardDropsAFullBy() {

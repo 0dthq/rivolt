@@ -37,4 +37,7 @@ check "bypass at an rc commit, gate success, preview on the rc: would tag" "WOUL
 check "bypass at an rc commit, gate success, preview elsewhere: refused" "not 1.0.0-rc.1" "$(run "$rc_sha" success v0.9.0)"
 check "  a values tag spelled v1.0.0-rc.1 is refused, as final-gate compares exactly" "not 1.0.0-rc.1" "$(run "$rc_sha" success v1.0.0-rc.1)"
 check "bypass at a commit that is no rc's: would tag, as before" "WOULD TAG" "$(run "$other_sha" none v0.9.0)"
+rc() { VERSION=$1 RC=$2 SHA=$rc_sha PATH="$t/bin:$PATH" GH_REPO=x/y INFRA_DIR="$t/infra" bash "$here/release-verdict.sh" 2>&1; }
+check "an rc without its notes file: refused" "release-notes/v1.1.0.md missing or empty" "$(rc v1.1.0 1)"
+check "an rc with its notes file: would tag" "WOULD TAG v1.0.0-rc.2" "$(rc v1.0.0 2)"
 exit $fail

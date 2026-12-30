@@ -80,7 +80,7 @@ function UserLayout() {
   return (
     <div className="min-h-full flex flex-col">
       <ImpersonationBanner />
-      <Suspense fallback={null}>
+      <Suspense fallback={<span hidden data-suspense />}>
         <IOSInstallBanner />
       </Suspense>
       <header className="border-b border-neutral-800 bg-neutral-950/80 backdrop-blur-sm sticky top-0 z-1100 app-safe-top">
@@ -137,7 +137,7 @@ export default function AppLayout() {
   useRefreshListsWhenSessionCloses();
   const adminOnly = useAdminOnly();
   const impersonating = useImpersonationTarget();
-  if (adminOnly.loading) return <div className="p-4"><Spinner /></div>;
+  if (adminOnly.loading) return <div className="p-4" data-suspense><Spinner /></div>;
   if (adminOnly.only && !impersonating) return <Navigate to="/admin" replace />;
   return <UserLayout />;
 }

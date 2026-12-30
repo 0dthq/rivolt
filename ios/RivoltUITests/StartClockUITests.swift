@@ -14,7 +14,7 @@ final class StartClockUITests: XCTestCase {
         tab.tap()
         let trip = app.buttons["Seattle to Spokane"].firstMatch
         XCTAssertTrue(trip.waitForExistence(timeout: 20))
-        for _ in 0..<5 where !trip.isHittable { app.swipeUp(velocity: .slow) }
+        for _ in 0..<5 { if trip.isHittable { break }; app.swipeUp(velocity: .slow) }
         trip.tap()
         let edit = app.buttons["Edit"].firstMatch
         XCTAssertTrue(edit.waitForExistence(timeout: 20), app.debugDescription)

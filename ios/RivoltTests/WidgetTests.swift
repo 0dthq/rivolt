@@ -63,6 +63,11 @@ final class WidgetModelTests: XCTestCase {
         WidgetSnapshot.make(month: w, gasPrice: gas, mpg: mpg, start: .now, clock: .now)
     }
 
+    func testDistancesOverAThousandHaveTheirSeparator() throws {
+        let charging = WidgetWords(s: make(try wire(miles: 1307))).charging
+        XCTAssertTrue(charging.contains(","), charging)
+    }
+
     func testTheMonthAndTheLastPricedCharge() throws {
         let s = make(try wire())
         XCTAssertEqual(s.spend, 71)

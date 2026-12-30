@@ -67,7 +67,7 @@ final class CapacityChartTests: XCTestCase {
             let renderer = ImageRenderer(content: view.environment(\.colorScheme, scheme).fixedSize(horizontal: false, vertical: true))
             renderer.scale = 3
             let image = try XCTUnwrap(renderer.uiImage)
-            let png = try XCTUnwrap(image.pngData())
+            let png = try XCTUnwrap(image.testPNG())
             let name = "capacity-dots-\(scheme == .dark ? "dark" : "light").png"
             let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
             attachment.name = name

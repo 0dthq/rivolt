@@ -34,6 +34,18 @@ final class AccessRefusedUITests: XCTestCase {
         shot(app, "access-refused-light")
     }
 
+    /// Settings' first card says the same as the notice on Now.
+    func testSettingsSaysThatRivianRefusesTheTruck() {
+        let app = launch(["-uitest-now-v2", "-uitest-refused"])
+        XCTAssertTrue(notice(app).waitForExistence(timeout: 30))
+        app.buttons["settings-button"].firstMatch.tap()
+        let identity = app.descendants(matching: .any)["settings-identity"].firstMatch
+        XCTAssertTrue(identity.waitForExistence(timeout: 10))
+        expectation(for: NSPredicate(format: "label CONTAINS %@", "Rivian isn't giving access to this truck"), evaluatedWith: identity)
+        waitForExpectations(timeout: 10)
+        XCTAssertFalse(identity.label.contains("Rivian connected"), identity.label)
+    }
+
     func testARefusedTruckInDarkMode() {
         let app = launch(["-uitest-now-v2", "-uitest-refused"], dark: true)
         XCTAssertTrue(notice(app).waitForExistence(timeout: 30))

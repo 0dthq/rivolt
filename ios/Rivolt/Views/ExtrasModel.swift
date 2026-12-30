@@ -27,7 +27,7 @@ enum ThreeThingsRow: String, Equatable, Identifiable {
 
     var hint: String {
         switch self {
-        case .push: return "A notification when charging finishes."
+        case .push: return "What a charge cost, when Rivolt knows the price."
         case .lease: return "Enter your allowance and term to see projected miles at lease return and the overage cost."
         case .statement: return "On the 1st of each month, last month's cost, split and biggest charges."
         }

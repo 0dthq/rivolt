@@ -6,8 +6,8 @@ import type { DepartureClock } from "./zones";
 // What the planner form keeps across a reload that the app did not ask for: asset-guard reloads a tab whose JS chunk went missing in a deploy,
 // and a reload empties React state. The page saves its form here when asset-guard says "rivolt:before-reload", and takes it back (once) on its
 // next load. sessionStorage, so it goes with the tab and never outlives it; a draft older than DRAFT_MAX_AGE_MS is a different session of work
-// and is dropped. Storage may throw (private windows); then nothing is saved and nothing breaks. The plan on screen is not kept, only the
-// inputs: planning again is one tap.
+// and is dropped. Storage may throw (private windows); then nothing is saved and nothing breaks. The plan itself is not kept, only the
+// inputs and whether one was being made or shown: after a reload the planner plans again by itself, once, and at the next one says so.
 export const DRAFT_KEY = "rivolt.plannerDraft";
 export const DRAFT_EVENT = "rivolt:before-reload";
 export const DRAFT_MAX_AGE_MS = 10 * 60 * 1000;
@@ -32,6 +32,8 @@ export type PlannerDraft = {
   // Whose clock departureAt is on; a draft without it was made on the viewer's.
   departureClock?: DepartureClock;
   routePrefs: RoutePrefs;
+  // A plan was being made or shown when the page reloaded.
+  planAfter?: "again" | "tell";
 };
 
 // hasContent: a draft worth saving or restoring has at least one end or a stop; an empty form has nothing to lose.
