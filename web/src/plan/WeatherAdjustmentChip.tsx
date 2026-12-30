@@ -1,6 +1,7 @@
 import { type TripPlan } from "../lib/api";
 import { usePreferences } from "../lib/preferences";
 import { legWet, tempText, windText } from "./legWeather";
+import { stopName } from "./sendTrip";
 import { placeOnly } from "./unreachable";
 
 // A charging stop is worth a warning under this arrival charge. Lower than the destination's target on purpose: the planner routinely plans stops
@@ -38,7 +39,7 @@ export function lowestShort(plan: TripPlan): { i: number; charge: number; planne
 // The name of the point lowestShort found, as the warning and the phone sheet's peek line say it.
 export function lowPointPlace(plan: TripPlan, i: number, destLabel?: string): string {
   const waypoints = plan.Routes[0].Waypoints;
-  const name = waypoints[i].Name;
+  const name = stopName(plan.Routes[0], waypoints[i]);
   return i === waypoints.length - 1 ? placeOnly(destLabel) || name || "your destination" : name || "your stop";
 }
 

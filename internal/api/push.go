@@ -85,7 +85,7 @@ func handlePushSubscribe(store *push.Store) http.HandlerFunc {
 		// here, whatever the client posts (an old Settings tab or pod would
 		// post its stale local defaults): the stored values stay as they are
 		// and only POST /api/push/optin changes them.
-		prefs.OnPlugInReminder, prefs.OnMilestones, prefs.OnLeftOpen, prefs.OnTireLow = false, false, false, false
+		prefs.OnPlugInReminder, prefs.OnMilestones, prefs.OnLeftOpen, prefs.OnTireLow, prefs.OnPeakRate = false, false, false, false, false
 		sub := push.Subscription{
 			Endpoint:         body.Endpoint,
 			P256dh:           body.Keys.P256dh,
@@ -113,7 +113,7 @@ func handlePushSubscribe(store *push.Store) http.HandlerFunc {
 		if stored != nil {
 			prefs = push.Preferences{
 				OnChargingDone: stored.OnChargingDone, OnPlugInReminder: stored.OnPlugInReminder, OnAnomaly: stored.OnAnomaly,
-				OnSoftwareUpdate: stored.OnSoftwareUpdate, OnMilestones: stored.OnMilestones, OnLeftOpen: stored.OnLeftOpen, OnTireLow: stored.OnTireLow,
+				OnSoftwareUpdate: stored.OnSoftwareUpdate, OnMilestones: stored.OnMilestones, OnLeftOpen: stored.OnLeftOpen, OnTireLow: stored.OnTireLow, OnPeakRate: stored.OnPeakRate,
 			}
 		}
 		// Log the push host + user-agent so it's obvious from container
@@ -134,6 +134,7 @@ func handlePushSubscribe(store *push.Store) http.HandlerFunc {
 			"on_milestones", prefs.OnMilestones,
 			"on_left_open", prefs.OnLeftOpen,
 			"on_tire_low", prefs.OnTireLow,
+			"on_peak_rate", prefs.OnPeakRate,
 		)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":          true,
@@ -259,6 +260,7 @@ func handlePushDevice(store *push.Store) http.HandlerFunc {
 			OnMilestones:     sub.OnMilestones,
 			OnLeftOpen:       sub.OnLeftOpen,
 			OnTireLow:        sub.OnTireLow,
+			OnPeakRate:       sub.OnPeakRate,
 		})})
 	}
 }
@@ -315,9 +317,10 @@ func handlePushOptIn(store *push.Store) http.HandlerFunc {
 			OnMilestones     *bool  `json:"on_milestones"`
 			OnLeftOpen       *bool  `json:"on_left_open"`
 			OnTireLow        *bool  `json:"on_tire_low"`
+			OnPeakRate       *bool  `json:"on_peak_rate"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil || body.Endpoint == "" ||
-			(body.OnPlugInReminder == nil && body.OnMilestones == nil && body.OnLeftOpen == nil && body.OnTireLow == nil) {
+			(body.OnPlugInReminder == nil && body.OnMilestones == nil && body.OnLeftOpen == nil && body.OnTireLow == nil && body.OnPeakRate == nil) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "endpoint and at least one switch required"})
 			return
 		}
@@ -335,6 +338,11 @@ func handlePushOptIn(store *push.Store) http.HandlerFunc {
 			var f3 bool
 			f3, err = store.SetTireLow(r.Context(), body.Endpoint, *body.OnTireLow)
 			found = found || f3
+		}
+		if err == nil && body.OnPeakRate != nil {
+			var f4 bool
+			f4, err = store.SetPeakRate(r.Context(), body.Endpoint, *body.OnPeakRate)
+			found = found || f4
 		}
 		if err != nil {
 			slog.ErrorContext(r.Context(), "push optin", "err", err.Error())

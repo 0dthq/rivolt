@@ -89,7 +89,7 @@ final class ConnectionDetailsTests: XCTestCase {
                     .background(ThemePageBackground()).environment(\.colorScheme, scheme)
                 let r = ImageRenderer(content: view.fixedSize(horizontal: false, vertical: true))
                 r.scale = 3
-                let png = try XCTUnwrap(r.uiImage?.pngData(), name)
+                let png = try XCTUnwrap(r.uiImage?.testPNG(), name)
                 let file = "\(name)-\(scheme == .dark ? "dark" : "light").png"
                 let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
                 attachment.name = file

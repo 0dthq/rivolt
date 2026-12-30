@@ -67,7 +67,7 @@ final class FoldAuditSnapshotTests: XCTestCase {
         let renderer = ImageRenderer(content: content.environment(\.colorScheme, .dark).environment(\.dynamicTypeSize, size))
         renderer.scale = 2
         let image = try XCTUnwrap(renderer.uiImage, "\(name) did not render")
-        let png = try XCTUnwrap(image.pngData())
+        let png = try XCTUnwrap(image.testPNG())
         let file = "fold-\(name).png"
         let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
         attachment.name = file

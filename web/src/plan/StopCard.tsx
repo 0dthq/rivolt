@@ -142,15 +142,16 @@ export function StopCard({
         {/* Narrower than 200 CSS px (a phone at Safari's aA 300 %) the leg distance drops under the name rather than squeezing it to nothing. */}
         <span className="flex items-baseline justify-between gap-3 max-[200px]:flex-wrap">
           <span className="pt-value min-w-0 text-neutral-100">
-            {name}
+            {/* The space before a badge is the margin after what comes before it, so a badge that wraps lines up with the name. */}
+            <span className="mr-2">{name}</span>
             {/* A place to break before the badges: on a very narrow screen they go to the next line instead of sticking out past the edge. */}
             <wbr />
             {isStop && stopType && (
-              <span data-charger-type className="ml-2 inline-block max-w-full rounded-sm bg-neutral-800 px-1.5 py-0.5 text-[11px] font-normal uppercase tracking-wide text-neutral-300 [overflow-wrap:anywhere]">{chargerLabel(stopType)} · {Math.round(w.MaxPowerKW)} kW</span>
+              <span data-charger-type className="mr-2 inline-block max-w-full rounded-sm bg-neutral-800 px-1.5 py-0.5 text-[11px] font-normal uppercase tracking-wide text-neutral-300 [overflow-wrap:anywhere]">{chargerLabel(stopType)} · {Math.round(w.MaxPowerKW)} kW</span>
             )}
             <wbr />
             {adapter && (
-              <span className="ml-2 rounded-sm bg-neutral-800 px-1.5 py-0.5 text-[11px] font-normal uppercase tracking-wide text-neutral-300">adapter</span>
+              <span className="rounded-sm bg-neutral-800 px-1.5 py-0.5 text-[11px] font-normal uppercase tracking-wide text-neutral-300">adapter</span>
             )}
           </span>
           {(leg > 0 || (time && time.driveSec > 0 && !unreached)) && (

@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, backend } from "../lib/api";
 import { NoTruckError, orNoTruck } from "./noTruck";
-import { retryOnceAfterReconnect } from "./plannerHelpers";
+import { retryAfterReconnect } from "./plannerHelpers";
 
 const reconnecting = () => Object.assign(new ApiError(503, { error: "the vehicle's owner did not answer", class: "outage" }), { retryAfter: 5 });
 const noVehicle = () => new ApiError(400, { error: "vehicle_id required (no vehicle linked to this user)" });
@@ -91,17 +91,17 @@ describe("orNoTruck", () => {
     expect(status).not.toHaveBeenCalled();
   });
 
-  it("without a truck there is no waiting and no second try; a truck that is reconnecting still gets both", async () => {
+  it("without a truck there is no waiting and no second try; a truck that is reconnecting still waits and is asked again", async () => {
     const wait = vi.fn(() => Promise.resolve());
     const run = vi.fn(() => Promise.reject(reconnecting()));
-    const go = () => retryOnceAfterReconnect(() => orNoTruck(new QueryClient(), run), wait).catch(() => undefined);
+    const go = () => retryAfterReconnect(() => orNoTruck(new QueryClient(), run), wait).catch(() => undefined);
     account({ authenticated: false });
     await go();
     expect(run).toHaveBeenCalledTimes(1);
     expect(wait).not.toHaveBeenCalled();
     account({ authenticated: true });
     await go();
-    expect(run).toHaveBeenCalledTimes(3);
-    expect(wait).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledTimes(5); // once without a truck, then the try and three more
+    expect(wait).toHaveBeenCalledTimes(3);
   });
 });
