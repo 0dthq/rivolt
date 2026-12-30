@@ -84,6 +84,7 @@ final class NextStopSectionTests: XCTestCase {
         for stops in [0, 2] {
             (NextStopStub.asked, NextStopStub.stops) = (0, stops)
             let host = UIHostingController(rootView: WithNextStop(saved: saved) { Color.clear.frame(height: 10) }.environment(state))
+            host.safeAreaRegions = [] // else the measured height carries the screen's bars
             let window = UIWindow(windowScene: scene)
             window.rootViewController = host
             window.makeKeyAndVisible()
