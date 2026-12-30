@@ -2,7 +2,7 @@
   {
     "file": "setup-sheet.pw.ts",
     "title": "setup sheet phone: every step skips, nothing is saved, and it does not come back",
-    "cause": "cause not known yet"
+    "cause": "no second try on record since 2026-12-29 11:01Z, cause not found, #3199"
   },
   {
     "file": "ui-next-plan-save.pw.ts",
