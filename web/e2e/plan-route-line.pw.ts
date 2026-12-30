@@ -113,6 +113,8 @@ for (const width of [393, 1280]) {
       fail = false;
       const before = sent.length;
       await go.click();
+      // The map and the gone error both hold before the request is sent: wait for the request itself.
+      await expect.poll(() => sent.length).toBeGreaterThan(before);
       if (night) await expect(page.getByText("2-day trip: Las Vegas → Los Angeles")).toHaveCount(1);
       else await drawn(page);
       await expect(page.locator("[data-plan-submit-error]")).toHaveCount(0);
