@@ -31,7 +31,7 @@ jobs:
           set -euo pipefail
           # The release before this one by number (vX.Y.Z, no rc): a release cut from a release branch is not an ancestor of main.
           this=${TAG%%-*}
-          prev=$({ git tag --list 'v[0-9]*' | grep -v -- -; echo "$this"; } | sort -V -u | grep -B1 -x -F "$this" | head -1)
+          prev=$({ git tag --list 'v[0-9]*' | grep -vF -e -; echo "$this"; } | sort -V -u | grep -B1 -x -F "$this" | head -1)
           [ "$prev" != "$this" ] || { echo "no release before $this"; exit 0; }
           mkdir -p "$RUNNER_TEMP/then"
           git archive "$prev" | tar -x -C "$RUNNER_TEMP/then"
