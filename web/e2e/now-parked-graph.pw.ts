@@ -225,6 +225,28 @@ test("the last stored reading is 90 minutes old: the axis, the line's end dot an
   if ((page.viewportSize()?.width ?? 0) < 900) await expect(page.getByTestId("now-parked-tile-asleep")).toBeVisible();
 });
 
+for (const [width, height] of [[393, 852], [1280, 900]] as const)
+  test(`with the line low, the current percent does not sit on a sleep's length (${width}) @webkit`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, "low", "asleep");
+    const g = page.getByTestId("now-parked-graph");
+    await expect(g).toBeVisible();
+    const value = g.locator("text", { hasText: /^\d+\.\d%$/ }).last();
+    const labels = g.locator("text", { hasText: "☾" });
+    await expect(labels).toHaveCount(2);
+    await quiet(page);
+    // Measured in the graph's own units: Playwright's WebKit places every SVG text at the graph's corner.
+    const box = (e: Element) => {
+      const { x, y, width, height } = (e as SVGGraphicsElement).getBBox();
+      return { x, y, width, height };
+    };
+    const v = await value.evaluate(box);
+    for (const label of await labels.all()) {
+      const l = await label.evaluate(box);
+      expect(v.x + v.width <= l.x || l.x + l.width <= v.x || v.y + v.height <= l.y || l.y + l.height <= v.y, `${await value.textContent()} is on ${await label.textContent()}`).toBe(true);
+    }
+  });
+
 test("a truck that never slept has no sleep spans, no wake-up dots and a faster rate @webkit", async ({ page }) => {
   await open(page, "never_slept");
   const g = page.getByTestId("now-parked-graph");

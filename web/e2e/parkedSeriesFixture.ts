@@ -1,7 +1,7 @@
 import { e2eNow } from "./clock";
 
 // GET /api/vehicles/{id}/parked-series as the server would answer it for the Now card's parked graph. Times are hours before "now".
-export type ParkedCase = "overnight" | "asleep" | "never_slept" | "charged" | "flat" | "just" | "stale" | "minutes" | "gone";
+export type ParkedCase = "overnight" | "asleep" | "never_slept" | "charged" | "flat" | "just" | "stale" | "minutes" | "low" | "gone";
 
 const H = 3_600_000;
 
@@ -18,6 +18,8 @@ const SLEEPS: Record<string, Sleep[]> = {
   // An asleep truck stores nothing for hours: the open sleep is on, the last stored reading is 90 minutes old.
   stale: [[22, 19], [18, 11.9], [11.4, 7], [6.4, 3.2], [2.6, 0]],
   just: [[22, 19], [18, 11.9], [11.4, 7], [6.4, 3.2], [2.6, 0.6]],
+  // Parked overnight, as the demo truck: a level line that ends low in the graph, over an open sleep long enough to carry its length.
+  low: [[24, 22.6], [22, 8.6], [5.9, 0]],
 };
 
 // What breaks the line: [start, end] in hours ago and the battery change over it (no readings inside). A drive costs a little; a charge adds a lot.
@@ -30,6 +32,7 @@ const BREAK: Record<string, [number, number, number]> = {
   // Parked a few minutes ago after a short drive: the whole window is "before the parked marker".
   just: [0.5, 0.2, -5],
   stale: [11.9, 11.7, -0.6],
+  low: [6.4, 6.1, -1.4],
 };
 
 export function parkedSeriesFixture(kind: ParkedCase) {
@@ -42,7 +45,9 @@ export function parkedSeriesFixture(kind: ParkedCase) {
   const sleeps = SLEEPS[kind];
   const [brkFrom, brkTo, brkSoc] = BREAK[kind];
   // The battery: a slow loss while asleep, a little more at each wake-up, and a faster one awake and idle.
-  const rate = (h: number) => (kind === "flat" && h < brkTo ? 0 : sleeps.some(([a, b]) => h <= a && h >= b) ? 0.012 : 0.07); // percent per 10 minutes
+  const asleep = (h: number) => sleeps.some(([a, b]) => h <= a && h >= b);
+  // "low" holds level asleep and drops fast awake; "flat" loses nothing once parked. Percent per 10 minutes.
+  const rate = (h: number) => (kind === "low" ? (asleep(h) ? 0 : 0.3) : kind === "flat" && h < brkTo ? 0 : asleep(h) ? 0.012 : 0.07);
   const points: { t: string; soc: number; seg: number }[] = [];
   let soc = kind === "never_slept" ? 78 : 80;
   let broke = false;
