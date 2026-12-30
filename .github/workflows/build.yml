@@ -231,6 +231,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2 # the second-try list is compared with the base the merge commit was made on
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -254,6 +256,16 @@ jobs:
       - name: Lint web
         working-directory: web
         run: npm run lint
+
+      - name: The list of known second-try tests only gets shorter
+        if: github.event_name == 'pull_request'
+        # HEAD is the merge commit, so its first parent is the base as it is now (the event's base.sha can be old).
+        run: |
+          # The base has no list only on the PR that brings it in.
+          if git cat-file -e "HEAD^1:web/e2e/second-try.json" 2>/dev/null; then
+            git show "HEAD^1:web/e2e/second-try.json" > "$RUNNER_TEMP/second-try.json"
+            node web/scripts/e2e-second-try.mjs shrink "$RUNNER_TEMP/second-try.json"
+          fi
 
       - name: Test web
         working-directory: web
@@ -673,6 +685,7 @@ jobs:
           restore-keys: e2e-timings-${{ matrix.project }}-
 
       - name: Playwright (${{ matrix.suite }}, ${{ matrix.project }})
+        id: pw
         working-directory: web
         env:
           CI: "true"
@@ -687,6 +700,12 @@ jobs:
           # Pull requests run the dark test of each light/dark pair (dark is the main scheme); main runs both.
           if [ "${{ github.event_name }}" = "pull_request" ]; then export "$(sh scripts/e2e-dark-only.sh)"; fi
           npx playwright test $(node scripts/e2e-shard.mjs ${{ matrix.shard }} ${{ matrix.total }}) --project=${{ matrix.project }} ${{ matrix.project == 'webkit' && '--pass-with-no-tests' || '' }}
+
+      # A test that failed and then passed on the retry is a red run, unless e2e/second-try.json names it.
+      - name: No pass on the second try
+        if: "!cancelled() && (steps.pw.outcome == 'success' || steps.pw.outcome == 'failure')"
+        working-directory: web
+        run: node scripts/e2e-second-try.mjs check e2e-results/results.json
 
       - name: Summary (flaky tests)
         if: always()
@@ -768,10 +787,68 @@ jobs:
           export "$(sh scripts/e2e-dark-only.sh)"
           npx playwright test $FILES --project=chromium --retries=0 --timeout=60000 --shard="$SHARD/4" --pass-with-no-tests
 
+  # A new or changed browser test also runs once in WebKit, at normal speed with no retry, label or not: the full WebKit run below
+  # waits for full-ci and main, so a spec that only Safari fails merged green and turned main red (#3137, the sheet drag). With
+  # full-ci the run below covers it. The webkit project takes the phone and "@webkit" tests of the files named and no others.
+  e2e-webkit-changed:
+    name: e2e (new and changed tests, WebKit ${{ matrix.shard }}/4)
+    needs: changes
+    if: "needs.changes.outputs.web == 'true' && github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci')"
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2 # the merge commit and its base, to see which specs the pull request touches
+
+      - name: The browser tests this pull request adds or changes
+        id: specs
+        working-directory: web
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE" # the container's user is not the checkout's owner
+          files=$(git diff --name-only --diff-filter=d --relative HEAD^1 HEAD -- 'e2e/*.pw.ts')
+          files=$(echo $files)
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+          echo "${files:-none}"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: steps.specs.outputs.files != ''
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install and build
+        if: steps.specs.outputs.files != ''
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          VERSION=$(node -p "require('./package-lock.json').packages['node_modules/playwright-core'].version")
+          [ "$VERSION" = "1.64.1" ] || { echo "::error::playwright-core is $VERSION but the webkit image is v1.64.1: bump the container tag and digest"; exit 1; }
+          npm run build
+
+      - name: Playwright, WebKit
+        if: steps.specs.outputs.files != ''
+        working-directory: web
+        env:
+          CI: "true"
+          E2E_WEBKIT: "1"
+          E2E_PROJECT: webkit
+          FILES: ${{ steps.specs.outputs.files }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          export "$(sh scripts/e2e-dark-only.sh)"
+          npx playwright test $FILES --project=webkit --retries=0 --shard="$SHARD/4" --pass-with-no-tests
+
   # WebKit on pull requests (Maps 9a): the same specs as main's WebKit shards, four shards, in Playwright's image. A separate job and NOT in
   # e2e-ok's needs, so a Safari failure shows red on the PR (no continue-on-error: a failure is a failure) but does not block the merge button.
   # Since Dec 11 only on a PR labelled full-ci (the label is read when a push starts the run: add it, then push or re-run): the light PR path is
-  # Chromium only, and WebKit runs on every main push (e2e above, which gates bump-preview through e2e-ok) and nightly. A Safari-only break
+  # Chromium only (but for the changed specs, above), and WebKit runs on every main push (e2e above, which gates bump-preview through e2e-ok) and nightly. A Safari-only break
   # now shows up on main after the merge, as "e2e red on main", and holds preview until fixed.
   e2e-webkit-pr:
     name: e2e (webkit PR ${{ matrix.shard }}/${{ matrix.total }})
@@ -825,6 +902,7 @@ jobs:
           restore-keys: e2e-timings-webkit-
 
       - name: Playwright (WebKit)
+        id: pw
         working-directory: web
         env:
           CI: "true"
@@ -836,6 +914,12 @@ jobs:
           # The dark test of each light/dark pair only (dark is the main scheme); main and nightly run both.
           export "$(sh scripts/e2e-dark-only.sh)"
           npx playwright test $(node scripts/e2e-shard.mjs ${{ matrix.shard }} ${{ matrix.total }}) --project=webkit --pass-with-no-tests
+
+      # A test that failed and then passed on the retry is a red run, unless e2e/second-try.json names it.
+      - name: No pass on the second try
+        if: "!cancelled() && (steps.pw.outcome == 'success' || steps.pw.outcome == 'failure')"
+        working-directory: web
+        run: node scripts/e2e-second-try.mjs check e2e-results/results.json
 
       - name: Summary (flaky tests)
         if: always()
@@ -912,7 +996,7 @@ jobs:
   # failing (#39 sat unmerged). A cancelled run now leaves e2e-ok skipped.
   e2e-ok:
     name: e2e-ok
-    needs: [changes, e2e, e2e-slow]
+    needs: [changes, e2e, e2e-slow, e2e-webkit-changed]
     if: "!cancelled() && !startsWith(github.ref, 'refs/tags/v')"
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -922,13 +1006,16 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           RESULT: ${{ needs.e2e.result }}
           SLOWED: ${{ needs.e2e-slow.result }}
+          WEBKIT: ${{ needs.e2e-webkit-changed.result }}
         run: |
           echo "changes: $CHANGES, e2e: $RESULT"
           # A failed `changes` skips e2e; that must not read as green.
           [ "$CHANGES" = "success" ] || exit 1
           [ "$RESULT" = "success" ] || [ "$RESULT" = "skipped" ] || exit 1
           echo "slowed run of new and changed tests: $SLOWED"
-          [ "$SLOWED" = "success" ] || [ "$SLOWED" = "skipped" ]
+          [ "$SLOWED" = "success" ] || [ "$SLOWED" = "skipped" ] || exit 1
+          echo "WebKit run of new and changed tests: $WEBKIT"
+          [ "$WEBKIT" = "success" ] || [ "$WEBKIT" = "skipped" ]
 
   # A failed WebKit shard on main (a push, or a manual run on main) opens or
   # comments on the "e2e red on main" issue, as the nightly run does; the next
@@ -1246,6 +1333,10 @@ jobs:
     needs: changes
     if: "!startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.go == 'true'"
     runs-on: ubuntu-latest
+    env:
+      # No testcontainers cleanup container (Ryuk) on a runner that is thrown away after the job. Packages of one `go test`
+      # share it: one that attaches while it is exiting is not held, and it removes that package's Postgres mid-run.
+      TESTCONTAINERS_RYUK_DISABLED: "true"
     timeout-minutes: 20
     strategy:
       fail-fast: false

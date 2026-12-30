@@ -43,11 +43,18 @@ export function watchRequests(page: Page): void {
   if (open.has(page)) return;
   const waiting = new Set<Request>();
   open.set(page, waiting);
-  // A new page: what the old one was still waiting for is never answered. Cleared when the new page's answer arrives, as the
-  // old one goes on asking until then.
+  // A new page: what the old one was still waiting for is never answered, and a worker's requests do not even fail. The old
+  // one goes on asking after the new page's answer has arrived, so they are forgotten when the new page takes over (nothing
+  // of its own has been asked for yet). Not on every "framenavigated": a route change inside the page is one too.
+  let leaving = false;
   page.on("response", (res) => {
     const r = res.request();
-    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) waiting.clear();
+    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) leaving = true;
+  });
+  page.on("framenavigated", (frame) => {
+    if (!leaving || frame !== page.mainFrame()) return;
+    leaving = false;
+    waiting.clear();
   });
   page.on("request", (r) => {
     if (r.resourceType() !== "eventsource") waiting.add(r); // a stream stays open for as long as the page does

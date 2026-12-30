@@ -59,6 +59,8 @@ jobs:
     needs: pick
     if: needs.pick.outputs.tags != '[]' && needs.pick.outputs.tags != ''
     runs-on: ubuntu-latest
+    env:
+      TESTCONTAINERS_RYUK_DISABLED: "true" # throwaway runner; see integration-shard in build.yml
     timeout-minutes: 25
     strategy:
       fail-fast: false

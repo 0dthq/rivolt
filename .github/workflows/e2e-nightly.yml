@@ -128,6 +128,7 @@ jobs:
 
       # The same duration-balanced split as build.yml (scripts/e2e-shard.mjs).
       - name: Playwright (${{ matrix.suite }}, ${{ matrix.project }})
+        id: pw
         working-directory: web
         env:
           CI: "true"
@@ -137,6 +138,12 @@ jobs:
         run: |
           node scripts/e2e-shard.mjs --check ${{ matrix.total }}
           npx playwright test $(node scripts/e2e-shard.mjs ${{ matrix.shard }} ${{ matrix.total }}) --project=${{ matrix.project }} ${{ matrix.project == 'webkit' && '--pass-with-no-tests' || '' }}
+
+      # A test that failed and then passed on the retry is a red run, unless e2e/second-try.json names it.
+      - name: No pass on the second try
+        if: "!cancelled() && (steps.pw.outcome == 'success' || steps.pw.outcome == 'failure')"
+        working-directory: web
+        run: node scripts/e2e-second-try.mjs check e2e-results/results.json
 
       - name: Summary (flaky tests)
         if: always()
@@ -220,11 +227,18 @@ jobs:
         run: npm run build
 
       - name: Playwright at ${{ matrix.at.now }}
+        id: pw
         working-directory: web
         env:
           CI: "true"
           STUB_NOW: ${{ matrix.at.now }}
         run: npx playwright test --project=chromium --shard=${{ matrix.shard }}/3
+
+      # A test that failed and then passed on the retry is a red run, unless e2e/second-try.json names it.
+      - name: No pass on the second try
+        if: "!cancelled() && (steps.pw.outcome == 'success' || steps.pw.outcome == 'failure')"
+        working-directory: web
+        run: node scripts/e2e-second-try.mjs check e2e-results/results.json
 
       - name: Upload report and screenshots
         if: always()

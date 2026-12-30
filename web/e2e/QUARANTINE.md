@@ -16,6 +16,10 @@ Rules:
 |------|-------|----------|-----|-------|
 | _none_ | | | | |
 
+## A pass on the second try
+
+CI retries a failed browser test once, and a test that then passes makes the run red all the same (`web/scripts/e2e-second-try.mjs`). The exception is `second-try.json`: the tests already known to do this, each with its cause as far as it is known. A listed test is still named in the run. Entries are only removed, never added (CI refuses a pull request that adds one), and once the list is empty the retry goes.
+
 ## Tag gate (every release tag)
 
 CI runs Chromium shards on web PRs; the WebKit shard (the iPhone Safari engine) is not required per PR. At tag time QA runs the gate below on the **exact preview version** that will be tagged; `ship-release` waits for a PASS naming that version.
