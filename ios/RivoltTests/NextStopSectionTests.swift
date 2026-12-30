@@ -6,6 +6,7 @@ private final class NextStopStub: URLProtocol {
     nonisolated(unsafe) static var asked = 0
     nonisolated(unsafe) static var puts: [String] = []
     nonisolated(unsafe) static var refuse = false
+    nonisolated(unsafe) static var stops = 2
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request.patient }
@@ -15,7 +16,7 @@ private final class NextStopStub: URLProtocol {
         if put { Self.puts.append(Self.body(request)) }
         let resp = HTTPURLResponse(url: request.url!, statusCode: put && Self.refuse ? 500 : 200, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data((next ? #"{"on":\#(put),"stops":2}"# : #"{"id":"u","username":"sam"}"#).utf8))
+        client?.urlProtocol(self, didLoad: Data((next ? #"{"on":\#(put),"stops":\#(Self.stops)}"# : #"{"id":"u","username":"sam"}"#).utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
@@ -45,7 +46,7 @@ final class NextStopSectionTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "next-stop-\(UUID().uuidString)"))
         let state = AppState(tokens: NextStopToken(), defaults: defaults, session: URLSession(configuration: c))
         await state.bootstrap()
-        (NextStopStub.asked, NextStopStub.puts, NextStopStub.refuse) = (0, [], false)
+        (NextStopStub.asked, NextStopStub.puts, NextStopStub.refuse, NextStopStub.stops) = (0, [], false, 2)
         return state
     }
 
@@ -75,13 +76,34 @@ final class NextStopSectionTests: XCTestCase {
         XCTAssertEqual(NextStopStub.asked, 2)
     }
 
+    /// With no charge stop there is no switch, and no gap where it would be.
+    func testWithNoChargeStopTheSwitchTakesNoRoom() async throws {
+        let state = try await signedIn()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let saved = try trip(updated: "2026-12-01T10:00:00Z")
+        for stops in [0, 2] {
+            (NextStopStub.asked, NextStopStub.stops) = (0, stops)
+            let host = UIHostingController(rootView: WithNextStop(saved: saved) { Color.clear.frame(height: 10) }.environment(state))
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true }
+            try await waitForReads(1)
+            try await Task.sleep(for: .milliseconds(500))
+            let height = host.sizeThatFits(in: CGSize(width: 390, height: 2000)).height
+            if stops == 0 { XCTAssertEqual(height, 10, accuracy: 0.5) } else { XCTAssertGreaterThan(height, 60) }
+        }
+    }
+
     func testTurningItOnSendsItAndOnlyOneSaveRunsAtATime() async throws {
         let state = try await signedIn(), model = NextStopModel()
         await model.load(savedID: "t1", client: state.client)
         XCTAssertEqual(model.value, NextStopSwitch(on: false, stops: 2))
-        async let first: Void = model.set(true, client: state.client)
-        async let second: Void = model.set(false, client: state.client)
-        _ = await (first, second)
+        // Two tasks on the main actor start in the order made; `async let` does not promise that.
+        let first = Task { await model.set(true, client: state.client) }
+        let second = Task { await model.set(false, client: state.client) }
+        await first.value
+        await second.value
         XCTAssertEqual(NextStopStub.puts, [#"{"on":true}"#])
         XCTAssertEqual(model.value?.on, true)
         XCTAssertFalse(model.saving)

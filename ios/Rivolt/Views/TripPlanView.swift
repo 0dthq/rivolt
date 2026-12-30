@@ -99,8 +99,7 @@ struct TripPlanView: View {
                                 TripPlanForm(model: model, onPick: { picking = $0 }, onPlan: { editing = false; Task { await model.plan(source: state.client) } })
                             }
                             TripPlanResult(model: model, metric: NowFormat.usesMetric)
-                            if model.plan != nil { SaveTripSection(model: model, saved: saved) }
-                            if let active = model.shown.saved { NextStopSection(saved: active) }
+                            if model.plan != nil { WithNextStop(saved: model.shown.saved) { SaveTripSection(model: model, saved: saved) } }
                             if let active = model.shown.saved { PlanVsActualSection(saved: active) }
                             SavedTripsList(model: model, saved: saved)
                         }

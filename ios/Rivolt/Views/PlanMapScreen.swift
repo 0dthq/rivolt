@@ -138,8 +138,7 @@ struct PlanMapScreen: View {
                         VStack(alignment: .leading, spacing: 4 * Theme.unit) {
                             if ax { axControls }
                             TripPlanResult(model: model, metric: metric, showsMap: false, onlyDay: day)
-                            if model.plan != nil, !state.isDemo { SaveTripSection(model: model, saved: saved) }
-                            if !state.isDemo, let active = model.shown.saved { NextStopSection(saved: active) }
+                            if model.plan != nil, !state.isDemo { WithNextStop(saved: model.shown.saved) { SaveTripSection(model: model, saved: saved) } }
                         }
                         .onChange(of: model.focusedStop) { _, i in
                             guard let i else { return }

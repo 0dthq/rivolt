@@ -65,9 +65,23 @@ struct NextStopSection: View {
                 }
             }
         }
-        // Takes back the gap the stack around it leaves for a section with nothing in it.
-        .padding(.top, shown ? 0 : -4 * Theme.unit)
+        // The gap above it is its own, so that with nothing to show it takes no room (WithNextStop).
+        .padding(.top, shown ? 4 * Theme.unit : 0)
         // Asked again after Update: a new plan may have gained or lost its charge stops.
         .task(id: "\(saved.id)|\(saved.updatedAt?.timeIntervalSince1970 ?? 0)") { await model.load(savedID: saved.id, client: state.client) }
+    }
+}
+
+/// What is above the switch and the switch, as one item of the page: a stack around them would leave a gap for a switch that
+/// is not there.
+struct WithNextStop<Above: View>: View {
+    let saved: SavedTrip?
+    @ViewBuilder let above: Above
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            above
+            if let saved { NextStopSection(saved: saved) }
+        }
     }
 }
