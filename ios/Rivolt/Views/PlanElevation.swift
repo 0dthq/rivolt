@@ -75,7 +75,7 @@ enum PlanElevation {
     /// The climb and the descent beside their arrows, the collapsed row's figures.
     static func climbText(_ totals: (up: Double, down: Double), metric: Bool) -> Text {
         let f = climbFigures(totals, metric: metric)
-        return Text("\(AppIcon.moveUp.inText)\(f.up) \(AppIcon.moveDown.inText)\(f.down)")
+        return Text("\(AppIcon.elevationUp.inText)\(f.up) \(AppIcon.elevationDown.inText)\(f.down)")
     }
 
     static func climbFigures(_ totals: (up: Double, down: Double), metric: Bool) -> (up: String, down: String) {

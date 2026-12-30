@@ -572,7 +572,7 @@ struct MoneyReceiptLine {
 
     let value: Value
     let label: Label
-    /// "Set your rate for Electrify America →" (to the network rates in Settings) or "Add price →" and its kin (to the charge).
+    /// "Set your rate for Electrify America" (to the network rates in Settings) or "Add price" and its kin (to the charge); the view draws the arrow.
     let rateAction: String?
     let action: (label: String, to: MoneyLink)?
     let notes: [String]

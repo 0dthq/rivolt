@@ -233,8 +233,8 @@ struct DriveTimelineCard: View {
         // The sign in words, not colour alone: "Draw" above the zero line, "Regen" below it, at the left edge.
         .overlay(alignment: .leading) {
             VStack(alignment: .leading, spacing: 0) {
-                PanelLabel(text: "Draw", icon: .moveUp, halo: true)
-                PanelLabel(text: "Regen", icon: .moveDown, halo: true)
+                PanelLabel(text: "Draw", icon: .elevationUp, halo: true)
+                PanelLabel(text: "Regen", icon: .elevationDown, halo: true)
             }
             .offset(y: Self.powerHeight * CGFloat((peak - floor) / (peak + floor)) / 2)
         }
