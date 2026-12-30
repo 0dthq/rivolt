@@ -82,8 +82,9 @@ struct NowCard: View {
     /// Under 10%, as on the web.
     private var critical: Bool { Self.isCritical(summary) }
 
-    private var liveKind: ThemeLive {
-        guard isLive else { return .none }
+    /// The card's glow says power is flowing: none for a paused charge (the Live dot stays, the readings are live).
+    var liveKind: ThemeLive {
+        guard isLive, !pausedCharge else { return .none }
         return charging ? .charging : driving ? .driving : .none
     }
 
@@ -187,7 +188,7 @@ struct NowCard: View {
                     answerBlock(chargeAnswer, limit: summary.chargeTargetPct, id: "now-charge-answer")
                     let figure = powerFigure
                     NowChargeMeasure(value: figure.value, unit: "kW", note: powerUntil ?? figure.note,
-                                     pts: graphModel?.power ?? [], color: Theme.estimate, big: true, noteOnly: powerUntil != nil)
+                                     pts: powerPoints, color: Theme.estimate, big: true, noteOnly: powerUntil != nil)
                         .accessibilityIdentifier("now-charge-power")
                         .opacity(figure.value != nil || powerUntil != nil ? 1 : 0)  // never "– kW"; its place stays
                     NowChargeGraph(model: graphModel)
@@ -309,6 +310,15 @@ struct NowCard: View {
         return (value, NowChargeAnswer.powerNote(start: graphModel?.powerStart, now: value))
     }
 
+    var gaugeLive: Bool { charging && isLive && !pausedCharge }
+
+    /// The power's line. Paused, it ends at zero: samples with no power are left out of the series, so the line would stop at the last power.
+    var powerPoints: [NowChargeGraphModel.Pt] {
+        guard let graph = graphModel, let last = graph.power.last else { return [] }
+        guard powerFigure.value == "0" else { return graph.power }
+        return graph.power + [NowChargeGraphModel.Pt(x: max(graph.last.x, last.x), y: 0)]
+    }
+
     /// The card's last line. Offline while charging, the last contact stands under the range instead.
     var shownNote: String? { layout == .charging && lastContact != nil ? nil : freshnessNote }
 
@@ -376,7 +386,7 @@ struct NowCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         let ring = VStack(spacing: 0) {
-            ThemeGauge(value: summary.socPct ?? 0, limit: limit, live: charging && isLive, tone: tone, width: gaugeWidth * 0.62) {
+            ThemeGauge(value: summary.socPct ?? 0, limit: limit, live: gaugeLive, tone: tone, width: gaugeWidth * 0.62) {
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text(summary.socPct.map { "\(Int($0.rounded()))" } ?? "–")
                         .font(Theme.sans(ThemeTokens.typeTitle, .semibold, relativeTo: .title2))

@@ -210,7 +210,7 @@ final class NowChargeAnswerTests: XCTestCase {
     // MARK: The card's words
 
     /// The whole charging card, `age` after its last reading.
-    private func card(kw: Double?, age: TimeInterval = 5, startSoc: Double = 41) throws -> NowCard {
+    private func card(kw: Double?, age: TimeInterval = 5, startSoc: Double = 41, series: NowChargeSeriesModel = NowChargeSeriesModel()) throws -> NowCard {
         let vehicle = try Fixture.decode([Vehicle].self, "vehicles")[0]
         let iso = ISO8601DateFormatter().string(from: t0)
         let start = ISO8601DateFormatter().string(from: t0.addingTimeInterval(-1500))
@@ -219,7 +219,7 @@ final class NowChargeAnswerTests: XCTestCase {
         let input = NowSummary.Input(socPct: 59, rangeKm: 250, chargeTargetPct: 80, gear: "P", powerState: "ready", chargerState: "charging_active", chargerPowerKw: kw, at: t0, packKwh: 100, speedKph: nil)
         let clock = t0.addingTimeInterval(age)
         return NowCard(vehicle: vehicle, summary: NowSummary(input: input, now: now, clock: clock), clock: clock, v2: true, slotOn: true, snapshot: now,
-                       tidy: true, chip: "Charging · 11 kW · done by 3:24 PM", chargeSeries: NowChargeSeriesModel())
+                       tidy: true, chip: "Charging · 11 kW · done by 3:24 PM", chargeSeries: series)
     }
 
     func testTheCardSpeaksTheFinishTimeItShows() throws {
@@ -254,6 +254,28 @@ final class NowChargeAnswerTests: XCTestCase {
         let silent = try card(kw: nil)
         XCTAssertEqual(silent.chargeAnswer.sub, "Paused, no power right now")
         XCTAssertNil(silent.powerFigure.value, "no power figure from the truck: no 0")
+    }
+
+    func testAPausedChargeKeepsItsEarlierPowerAndDropsTheGlow() throws {
+        // 11 kW for 22 minutes, then nothing for the last 3.
+        let start = t0.addingTimeInterval(-1500)
+        let rows = (0...25).map { m in
+            ChargeSample(at: start.addingTimeInterval(Double(m) * 60), batteryLevelPct: 41 + Double(min(m, 22)) * 0.8, chargerPowerKw: m <= 22 ? 11 : 0,
+                         packTempAvgC: nil, packTempMinC: nil, packTempMaxC: nil)
+        }
+        let series = NowChargeSeriesModel()
+        series.apply(rows, startedAt: start, now: t0)
+        let paused = try card(kw: 0, series: series)
+        let pts = paused.powerPoints
+        XCTAssertGreaterThan(pts.count, 2)
+        XCTAssertGreaterThan(try XCTUnwrap(pts.first).y, 0, "the earlier power is drawn")
+        XCTAssertEqual(try XCTUnwrap(pts.last).y, 0, "and the line ends at zero")
+        XCTAssertEqual(paused.liveKind, .none)
+        XCTAssertFalse(paused.gaugeLive)
+        let charging = try card(kw: 11, series: series)
+        XCTAssertEqual(charging.liveKind, .charging)
+        XCTAssertTrue(charging.gaugeLive)
+        XCTAssertGreaterThan(try XCTUnwrap(charging.powerPoints.last).y, 0)
     }
 
     func testAnAgingChargeShowsItsLastPowerWithItsAge() throws {
