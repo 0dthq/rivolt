@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # release-verdict.sh: what release.yml would do for one dispatch, without tagging anything (report-only, release-gitops PR 2). It repeats the
 # checks ship-release.sh / ship-rc.sh make before they push a tag, from the runner: tag shape, tag not yet taken, a green main build at the
-# SHA, no contract (destructive) migration in a final, notes for the version in the commit (finals), and for a final the gated rc (same commit, qa/rc-gate success, preview values on the
+# SHA, no contract (destructive) migration in a final, the version's notes (only an older tree is refused for them), and for a final the gated rc (same commit, qa/rc-gate success, preview values on the
 # rc image) or a real no_rc_reason. Not checked here: the running preview images and the open-charge/Rivian after-checks (they need the
 # cluster; the scripts and, later, the Rollouts analysis do them). Always exits 0 unless it cannot run; the verdict is in the output and
 # in the step summary and in the step outputs tag, sha, refused (release.yml's tag job reads them).
@@ -46,14 +46,19 @@ if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then refuse "tag $TAG 
 FULL=$(git rev-parse -q --verify "${SHA:-origin/main}^{commit}") || { refuse "sha '${SHA:-origin/main}' is not a commit"; finish; }
 note "target $TAG at ${FULL:0:7}"
 
-# A final needs notes in the commit to be tagged (build.yml's tag-validate refuses it too, but by then the tag exists and cannot be deleted: the
-# v* tags are immutable): release-notes/$VERSION.md or release-notes/next/ files no earlier release had; release-notes.sh puts them together.
-# A release candidate is never refused for notes.
-notes_err=$(mktemp)
-if ! bash "$here/release-notes.sh" "$VERSION" "$FULL" >/dev/null 2>"$notes_err"; then
-  if [ -z "$RC" ]; then refuse "$(tr '\n' ' ' <"$notes_err")"; else note "$(tr '\n' ' ' <"$notes_err")(an rc is cut all the same)"; fi
-else
+# Notes. A commit that has release-notes.sh is never refused for them: the release puts them together, and what is missing is named here. A
+# commit without it (an older release/** branch) is checked and published by its own build.yml and release-notes.yml, which want
+# release-notes/$VERSION.md: refused here, before the tag exists and cannot be deleted (v* tags are immutable). An rc is never refused.
+if git cat-file -e "$FULL:.github/ci/release-notes.sh" 2>/dev/null; then
+  notes_err=$(mktemp)
+  bash "$here/release-notes.sh" "$VERSION" "$FULL" >/dev/null 2>"$notes_err" || refuse "could not put the notes of $VERSION together"
   while read -r line; do [ -z "$line" ] || note "$line"; done <"$notes_err"
+else
+  notes_text=$(git cat-file blob "$FULL:release-notes/$VERSION.md" 2>/dev/null | tr -d '[:space:]') || notes_text=""
+  if [ -z "$notes_text" ]; then
+    missing="release-notes/$VERSION.md missing or empty in ${FULL:0:7}, which publishes its notes the old way"
+    if [ -z "$RC" ]; then refuse "$missing: echo '- Fixes and improvements.' > release-notes/$VERSION.md, merge, and tag that commit"; else note "$missing"; fi
+  fi
 fi
 
 # Same rule as build.yml's tag-validate: a successful main (push or manual) or release/** push build at this exact SHA.

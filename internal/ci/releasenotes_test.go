@@ -100,14 +100,49 @@ func TestReleaseNotesLeaveOutWhatShipped(t *testing.T) {
 	}
 }
 
+// Lines an earlier version's file got that its release did not have are said in the next version: a hotfix from another branch took the
+// number, or a change added its line after the release. Lines that did ship are not said twice.
+func TestReleaseNotesCarryOverWhatNoReleaseHad(t *testing.T) {
+	r := newNotesRepo(t)
+	r.commit("release-notes/v1.0.0.md", "- First.\n")
+	r.git("tag", "v1.0.0")
+	r.git("checkout", "-q", "-b", "release/1.0.0")
+	r.commit("release-notes/v1.0.1.md", "- The hotfix.\n")
+	r.git("tag", "v1.0.1")
+	r.git("checkout", "-q", "main")
+	r.commit("release-notes/v1.0.1.md", "- Meant for 1.0.1.\n")
+	r.commit("release-notes/next/new.md", "- A new one.\n")
+	out, errs, err := r.notes("v1.0.2")
+	if err != nil || out != "- Meant for 1.0.1.\n- A new one.\n" || !strings.Contains(errs, "carried over from release-notes/v1.0.1.md") {
+		t.Errorf("after a hotfix took the number: %v %q %q", err, out, errs)
+	}
+	r.git("tag", "v1.0.2")
+	r.commit("release-notes/v1.0.2.md", "- Added after the release.\n")
+	if out, _, err := r.notes("v1.0.3"); err != nil || out != "- Added after the release.\n" {
+		t.Errorf("a line added late: %v %q", err, out)
+	}
+}
+
+func TestReleaseNotesKeepEveryNoteWhole(t *testing.T) {
+	r := newNotesRepo(t)
+	r.commit("release-notes/next/a.md", "- iPhone: a long note\n  that goes on.\n")
+	r.commit("release-notes/next/b-café.md", "- A web change.\n")
+	r.commit("release-notes/next/c-no-ending", "- A file without .md.\n")
+	want := "- A web change.\n- A file without .md.\n- iPhone: a long note\n  that goes on.\n"
+	if out, errs, err := r.notes("v1.0.1"); err != nil || out != want {
+		t.Errorf("notes: %v %q %q, want %q", err, out, errs, want)
+	}
+}
+
 func TestReleaseNotesNameWhatIsMissing(t *testing.T) {
 	r := newNotesRepo(t)
-	if _, errs, err := r.notes("v1.0.1"); err == nil || !strings.Contains(errs, "no notes for v1.0.1: add release-notes/next/") {
-		t.Errorf("no notes at all: %v %q", err, errs)
+	out, errs, err := r.notes("v1.0.1")
+	if err != nil || out != "- Fixes and improvements.\n" || !strings.Contains(errs, "no notes for v1.0.1") {
+		t.Errorf("no notes at all: %v %q %q", err, out, errs)
 	}
 	r.commit("release-notes/next/blank.md", " \n\n")
 	r.commit("release-notes/next/good.md", "- A change.\n")
-	out, errs, err := r.notes("v1.0.1")
+	out, errs, err = r.notes("v1.0.1")
 	if err != nil || out != "- A change.\n" || !strings.Contains(errs, "empty note: release-notes/next/blank.md") {
 		t.Errorf("an empty note is named and left out: %v %q %q", err, out, errs)
 	}

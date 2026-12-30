@@ -2305,15 +2305,17 @@ jobs:
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
           echo "Tag $TAG is a $kind tag."
 
-      # A final (vX.Y.Z) needs notes in the tagged commit: release-notes/vX.Y.Z.md or new files in release-notes/next/ (release-notes.sh puts
-      # them together, and release-notes.yml makes the GitHub release from that). release.yml checks the same before it tags.
-      - name: Require release notes (final tags)
+      # A final's notes are release-notes/vX.Y.Z.md and the new files in release-notes/next/ (release-notes.sh puts them together, and
+      # release-notes.yml makes the GitHub release from that). Shown here; a release is not held back for want of them.
+      - name: Show the release notes (final tags)
         if: steps.kind.outputs.kind == 'final'
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          notes=$(bash .github/ci/release-notes.sh "$TAG" HEAD) || { echo "::error::${TAG} is a final tag with no notes in the tagged commit: add release-notes/next/<slug>.md, merge, and tag that commit."; exit 1; }
-          printf 'OK: notes for %s:\n%s\n' "$TAG" "$notes"
+          err=$(mktemp)
+          notes=$(bash .github/ci/release-notes.sh "$TAG" HEAD 2>"$err")
+          while read -r line; do echo "::warning::$line"; done <"$err"
+          printf 'Notes for %s:\n%s\n' "$TAG" "$notes"
 
       # A final must be the commit qa gated as a release candidate, however the tag got pushed (ship-release.sh, release.yml or by hand): the rc at
       # this SHA, qa/rc-gate success, preview on its image. No rc at this SHA passes only with a rc-bypass.log line for the tag in rivolt-infra

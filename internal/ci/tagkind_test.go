@@ -114,6 +114,18 @@ func TestOtherTagWorkflowsKnowReleaseCandidates(t *testing.T) {
 			t.Errorf("release-notes.yml lost %q", want)
 		}
 	}
+	// A final's notes are put together by the release itself: the tag check shows them (it needs every tag for that), the GitHub release
+	// and the Discord post carry the same text.
+	for _, want := range []string{`bash .github/ci/release-notes.sh "$TAG" "$TAG" > /tmp/notes.md`, "NOTES_DIR: /tmp/final-notes"} {
+		if !strings.Contains(notes, want) {
+			t.Errorf("release-notes.yml lost %q", want)
+		}
+	}
+	for _, want := range []string{`bash .github/ci/release-notes.sh "$TAG" HEAD`, "fetch-depth: 0"} {
+		if !strings.Contains(job(t, "tag-validate"), want) {
+			t.Errorf("tag-validate lost %q", want)
+		}
+	}
 	if ch := jobOf(t, "release-channels.yml", "discussion"); !strings.Contains(ch, "!github.event.release.prerelease") {
 		t.Error("release-channels.yml would announce a prerelease")
 	}

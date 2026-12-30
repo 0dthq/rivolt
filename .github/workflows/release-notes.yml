@@ -83,9 +83,9 @@ jobs:
             fi
           } > /tmp/notes.md
           # A final's hand-written notes (release-notes.sh: release-notes/vX.Y.Z.md and the new release-notes/next/ files; build.yml's
-          # tag-validate requires them) are the release body. The same text goes to Discord below.
+          # tag-validate shows them) are the release body. The same text goes to Discord below.
           if [ "$kind" = final ]; then
-            bash .github/ci/release-notes.sh "$TAG" "$TAG" > /tmp/notes.md || { echo "::error::${TAG} is a final tag with no notes: no release created."; exit 1; }
+            bash .github/ci/release-notes.sh "$TAG" "$TAG" > /tmp/notes.md || { echo "::error::could not put the notes of ${TAG} together: no release created."; exit 1; }
             mkdir -p /tmp/final-notes && cp /tmp/notes.md "/tmp/final-notes/${TAG}.md"
           fi
           gh release create "$TAG" --title "$TAG" --notes-file /tmp/notes.md "${flags[@]}"
