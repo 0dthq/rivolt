@@ -235,7 +235,7 @@ func TestSleepGateSafetyPollWhileParked(t *testing.T) {
 	}
 	h.setPower("sleep")
 	h.waitFor("workers parked", func() bool { return !h.latestRunning() })
-	time.Sleep(50 * time.Millisecond)
+	waitQuietStretch(t, h.m)
 	if calls.Load() != 0 {
 		t.Fatalf("REST calls %d right after parking, want none", calls.Load())
 	}
@@ -244,6 +244,22 @@ func TestSleepGateSafetyPollWhileParked(t *testing.T) {
 	nowMu.Unlock()
 	h.waitFor("safety poll", func() bool { return calls.Load() == 1 })
 	h.waitFor("workers resumed on the poll's answer", func() bool { return h.starts() == 2 && h.latestRunning() })
+}
+
+// The quiet stretch starts on a tick after parking; a test moves the clock only once it has.
+func waitQuietStretch(t *testing.T, m *StateMonitor) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		m.mu.Lock()
+		_, ok := m.restQuietSince["veh-1"]
+		m.mu.Unlock()
+		if ok {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no quiet stretch started")
+		}
+	}
 }
 
 // Charger states stick for hours after an unplug or a finished charge; neither may keep a truck from parking all night.
@@ -277,8 +293,7 @@ func TestSleepGatePollAnswerWinsOverAStaleCache(t *testing.T) {
 	stale := State{PowerState: "sleep", Gear: "P", ChargerState: "charger_disconnected"}
 	h.setState(stale)
 	h.waitFor("workers parked", func() bool { return !h.latestRunning() })
-	// The quiet stretch starts on the next tick; move the clock only after it has.
-	time.Sleep(50 * time.Millisecond)
+	waitQuietStretch(t, h.m)
 	nowMu.Lock()
 	now = now.Add(restQuietMaxSilence)
 	nowMu.Unlock()
@@ -305,7 +320,7 @@ func TestSleepGateForgetsTheQuietStretchOnExit(t *testing.T) {
 	t.Cleanup(func() { sleepGateTick.Store(old) })
 	done := make(chan struct{})
 	go func() { m.sleepGate(ctx, "veh-1", func(context.Context) {}); close(done) }()
-	time.Sleep(50 * time.Millisecond)
+	waitQuietStretch(t, m)
 	cancel()
 	<-done
 	m.mu.Lock()
