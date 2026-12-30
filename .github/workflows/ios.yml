@@ -480,13 +480,14 @@ jobs:
         run: scripts/ios-ci.sh ui-tests "${{ steps.sim.outputs.udid }}" ${{ matrix.select || '-only-testing:RivoltUITests/PlanSheetUITests -only-testing:RivoltUITests/PlannerLayerPinsUITests' }}
 
       - name: Test summary (fail if no tests ran)
+        id: summary
         if: always() && steps.sim.outcome == 'success'
         # Names every failed test even when xcodebuild died after a long run and left a thin bundle (run 44838705727: "TEST FAILED" and no
         # name), and every flake: passed on xcodebuild's retry, or failed and then passed on the fresh simulator.
         run: scripts/ios-ci.sh ui-summary "${{ matrix.shard || 'plan-small' }}"
 
       - name: Upload the result bundle
-        if: failure()
+        if: failure() || steps.summary.outputs.second_try == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ios-ui-xcresult-${{ matrix.shard || 'plan-small' }}
