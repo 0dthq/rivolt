@@ -1906,10 +1906,10 @@ export function NotificationsPanel() {
         {(
           [
             ["on_charging_done", "What a charge cost", "The cost, when a charge ends. Nothing is sent when Rivolt has no price for it."],
+            ["on_peak_rate", "Charging at the peak rate", "A notification when the truck is charging at home at your highest rate, once per plug-in. Works once your home, your electricity rate and your off-peak hours are set."],
             ["on_plug_in_reminder", "Plug-in reminder", "One notification in the evening if the truck is parked at home, unplugged, and below the level you set."],
             ["on_milestones", "Milestones", "A notification when you pass one, like your first 1,000 miles or your 100th charge. Off until you turn it on."],
             ["on_left_open", "Left open", "A notification if a door, the frunk, the liftgate, the tailgate or the tonneau stays open for 15 minutes after the truck is parked and left. Not windows. It can be missed if the truck is offline, so never count on it to tell you the truck is closed. Off until you turn it on."],
-            ["on_peak_rate", "Charging at the peak rate", "A notification when the truck is charging at home at your highest rate, once per plug-in. Needs your off-peak hours, your own home rate and home place."],
           ] as const
         )
           .filter(([key]) => key !== "on_peak_rate" || prefs.on_peak_rate !== undefined)

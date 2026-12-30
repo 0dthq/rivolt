@@ -55,6 +55,24 @@ func TestPrice(t *testing.T) {
 	if v, _ := saving(st, 135, near, local(20, 30)); v > 11*0.5*(near.Rate-near.Cheap)+0.01 {
 		t.Fatalf("saving overstated: %.2f", v)
 	}
+	// A middle window before the cheap rate is priced at its own rate: 10 min at 0.40, then 2 h at 0.25.
+	mid, _ := Price(adj, local(19, 50))
+	if v, _ := saving(st, 135, mid, local(19, 50)); v < 3.84 || v > 3.86 {
+		t.Fatalf("saving through a middle window: %.2f", v)
+	}
+	// Two rates that read the same to the cent: nothing to say.
+	cents := plan()
+	cents.HomeRate = 0.1249
+	cents.Schedule.Windows = []offpeak.Window{{Days: offpeak.All, Start: "21:00", End: "06:00", Rate: 0.1151}}
+	if q, ok := Price(cents, local(18, 0)); ok {
+		t.Fatalf("same cent: %+v", q)
+	}
+	// A saving under 1 is left out in any currency.
+	eur, _ := Price(plan(), local(20, 50))
+	eur.Currency = "EUR"
+	if v, _ := saving(st, 135, eur, local(20, 50)); v != 0 {
+		t.Fatalf("small saving: %.2f", v)
+	}
 	// A dearer window over a cheaper flat rate: cheap again when it ends.
 	p := plan()
 	p.HomeRate = 0.10

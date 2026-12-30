@@ -78,6 +78,15 @@ func TestCandidatesPlugInAndClaim(t *testing.T) {
 	if ok, err := src.Claim(ctx, on, vOn, plugIn); ok || err != nil {
 		t.Fatalf("second claim: %v %v", ok, err)
 	}
+	// Unplugged R1: charging_ready with not_connected is proof.
+	off1 := now.Add(-30 * time.Second)
+	if _, err := pool.ExecContext(ctx, `INSERT INTO vehicle_state (user_id, vehicle_id, at, charging_state, charger_status, source) VALUES ($1,$2,$3,'charging_ready','chrgr_sts_not_connected','live')`,
+		on, vOn, off1); err != nil {
+		t.Fatal(err)
+	}
+	if next, ok, err := src.PluggedSince(ctx, on, vOn); err != nil || !ok || !next.Equal(off1) {
+		t.Fatalf("after not_connected = %v %v %v", next, ok, err)
+	}
 	// A drive ends the plug-in, also where the truck reports no charger status (R2).
 	if _, err := pool.ExecContext(ctx, `INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, source) VALUES ($1,$2,'pk-d',$3,$4,'live')`,
 		on, vOn, now.Add(-time.Minute), now); err != nil {

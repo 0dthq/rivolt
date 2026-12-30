@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -74,6 +75,13 @@ type Quote struct {
 	CheapFrom   time.Time // in the schedule's zone
 	Saving      float64   // 0 when not known or too small to say
 	TargetPct   int
+	Dear        []Stretch // from now until CheapFrom, in order
+}
+
+// Stretch is a span of one rate, from the end of the one before it (the first from now).
+type Stretch struct {
+	Until time.Time
+	Rate  float64
 }
 
 // Price says whether now is the plan's peak: its highest rate, with a cheaper one starting within a day. If so it
@@ -118,7 +126,24 @@ func Price(p Plan, now time.Time) (Quote, bool) {
 	if from.IsZero() || math.Round(cheap*100) >= math.Round(current*100) {
 		return Quote{}, false
 	}
-	return Quote{Rate: current, Cheap: cheap, Currency: p.Currency, CheapFrom: from.In(loc)}, true
+	var edges []time.Time
+	for _, in := range ins {
+		for _, t := range []time.Time{in.Start, in.End} {
+			if t.After(now) && !t.After(from) {
+				edges = append(edges, t)
+			}
+		}
+	}
+	slices.SortFunc(edges, time.Time.Compare)
+	q := Quote{Rate: current, Cheap: cheap, Currency: p.Currency, CheapFrom: from.In(loc)}
+	start := now
+	for _, e := range edges {
+		if e.After(start) {
+			q.Dear = append(q.Dear, Stretch{Until: e, Rate: at(start)})
+			start = e
+		}
+	}
+	return q, true
 }
 
 // Charging says whether a fresh state shows the truck taking power.
@@ -141,8 +166,12 @@ func saving(st *rivian.State, packKWh float64, q Quote, now time.Time) (float64,
 	if cap <= 0 || left <= 0 || st.BatteryLevelPct <= 0 {
 		return 0, 0
 	}
-	kwh := math.Min(left/100*cap, st.ChargerPowerKW*q.CheapFrom.Sub(now).Hours())
-	v := kwh * (q.Rate - q.Cheap)
+	energy, v, start := left/100*cap, 0.0, now
+	for _, d := range q.Dear {
+		kwh := math.Min(energy, st.ChargerPowerKW*d.Until.Sub(start).Hours())
+		v += kwh * (d.Rate - q.Cheap)
+		energy, start = energy-kwh, d.Until
+	}
 	if v < minSaving {
 		return 0, 0
 	}

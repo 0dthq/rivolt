@@ -75,7 +75,7 @@ enum PushKind: CaseIterable, Identifiable {
         case .chargingDone:
             return "The cost, when a charge ends. Nothing is sent when Rivolt has no price for it."
         case .peakRate:
-            return "A notification when the truck is charging at home at your highest rate, once per plug-in. Needs your off-peak hours, your own home rate and home place."
+            return "A notification when the truck is charging at home at your highest rate, once per plug-in. Works once your home, your electricity rate and your off-peak hours are set."
         case .plugInReminder:
             return "One notification in the evening if the truck is parked at home, unplugged, and below the level you choose."
         case .milestones:

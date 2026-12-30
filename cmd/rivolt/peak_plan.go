@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/offpeak"
 	"github.com/apohor/rivolt/internal/peakrate"
 	"github.com/apohor/rivolt/internal/settings"
 )
@@ -22,14 +23,22 @@ func peakPlan(f *settings.Factory) peakrate.PlanFunc {
 			return peakrate.Plan{}, false, err
 		}
 		cfg, err := settings.GetChargingConfig(ctx, st)
-		// A state average is our estimate, not the account's rate.
-		if err != nil || cfg.HomePricePerKWh <= 0 || cfg.HomePriceSource == settings.PriceSourceStateAverage {
+		if err != nil {
 			return peakrate.Plan{}, false, err
 		}
 		home, err := settings.GetHomeLocation(ctx, st)
-		if err != nil || !home.Set {
+		if err != nil {
 			return peakrate.Plan{}, false, err
 		}
-		return peakrate.Plan{Schedule: sch, HomeRate: cfg.HomePricePerKWh, Currency: cfg.HomeCurrency, HomeLat: home.Latitude, HomeLon: home.Longitude}, true, nil
+		p, ok := planFrom(sch, cfg, home)
+		return p, ok, nil
 	}
+}
+
+// planFrom needs a home rate the user typed (a state average is our estimate, not the account's rate) and a saved home.
+func planFrom(sch offpeak.Schedule, cfg settings.ChargingConfig, home settings.HomeLocation) (peakrate.Plan, bool) {
+	if cfg.HomePricePerKWh <= 0 || cfg.HomePriceSource == settings.PriceSourceStateAverage || !home.Set {
+		return peakrate.Plan{}, false
+	}
+	return peakrate.Plan{Schedule: sch, HomeRate: cfg.HomePricePerKWh, Currency: cfg.HomeCurrency, HomeLat: home.Latitude, HomeLon: home.Longitude}, true
 }
