@@ -113,12 +113,14 @@ for (const url of ["/", "/activity", "/truck"]) {
     // The shell paints before the page's cards load (on /truck they arrive one by one), so wait until there is
     // room to scroll the header under the nav; a wheel on a still-short page left it in place (y 119 on CI).
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(300);
+    // That is true while cards are still loading, and there is only one wheel: one lost then leaves the page where it was.
+    await quiet(page);
     await page.mouse.wheel(0, 900);
     // Pinned just under the 48px top nav, still on screen after scrolling.
     await expect
       .poll(async () => {
         const y = (await header.boundingBox())!.y;
-        return y >= 40 && y <= 60 ? "pinned" : `y ${y}`;
+        return y >= 40 && y <= 60 ? "pinned" : `y ${y}, scrolled ${await page.evaluate(() => Math.round(window.scrollY))}`;
       })
       .toBe("pinned");
     await ctx.close();
