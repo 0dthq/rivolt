@@ -5,6 +5,7 @@
 --
 -- Rollback: ALTER COLUMN on_tire_low SET DEFAULT FALSE on both tables; the stored values can stay, nothing is sent without
 -- RIVOLT_TIRE_LOW_PUSH.
+-- da-ack: backfill-in-migration one flag on the push device tables (a row per browser or iPhone that turned notifications on); 0106 wrote the OFF nobody chose.
 SET LOCAL lock_timeout = '2s';
 
 ALTER TABLE push_subscriptions ALTER COLUMN on_tire_low SET DEFAULT TRUE;
