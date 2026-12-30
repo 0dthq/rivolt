@@ -30,6 +30,12 @@ func TestPrice(t *testing.T) {
 	if _, ok := Price(plan(), local(23, 0)); ok {
 		t.Fatal("inside the cheap window")
 	}
+	// A price plan without off-peak hours: no rate is dearer than another, so no message.
+	none := plan()
+	none.Schedule.Windows = nil
+	if _, ok := Price(none, local(18, 0)); ok {
+		t.Fatal("a plan without off-peak hours")
+	}
 	// A dearer window over a cheaper flat rate: cheap again when it ends.
 	p := plan()
 	p.HomeRate = 0.10
