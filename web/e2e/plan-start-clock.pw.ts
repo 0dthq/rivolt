@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { quiet } from "./settle";
 import { DEMO_PLAN, stubApi } from "./stub";
 
 // "Leave at 8:00" is 8:00 where the trip starts, and a night's leave time is the hotel's. The form says so only where the clock is not the
@@ -50,6 +51,8 @@ async function open(browser: Browser, inputs: Saved, { width = 393, scheme = "da
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Way back/ }).click();
   await expect(page.getByRole("tab", { name: "Planner" })).toHaveAttribute("aria-selected", "true"); // the trip opens it; a press would scroll back up to it
+  // A time picked before the start's zone is known is read on the viewer's clock: wait for the answer, unless the test holds or refuses it.
+  if (zones === true) await quiet(page);
   return { page, plans, saves };
 }
 const whose = (page: Page) => page.locator("[data-plan-when-clock]");
@@ -91,6 +94,7 @@ test("\"+1h\" is an hour from now wherever the trip starts, and follows a new st
   await page.getByRole("button", { name: "+1h", exact: true }).click(); // 12:42 in Denver
   await page.getByRole("button", { name: /swap/i }).click(); // now from Chicago: 13:42
   await expect(whose(page)).toHaveCount(0);
+  await quiet(page); // the new start's zone has arrived
   await plan(page);
   await expect.poll(() => plans.length).toBe(1);
   expect(plans[0]).toMatchObject({ depart_local: "2026-11-17T13:42", depart_at: "2026-11-17T19:42:00.000Z" });
@@ -139,6 +143,8 @@ test("\"+1h\" is an hour from now also when the zone is not known, and a save th
   // The plan named its start's zone: the form is on that clock now, at the same moment.
   await expect(whose(page)).toHaveText("start's time (MST)");
   await page.getByRole("tab", { name: "Saved" }).click();
+  // The field takes the open trip's name just after it is drawn: a name typed before that is written over.
+  await expect(page.getByPlaceholder(/^(Update|Save current)/)).toHaveValue("Way back");
   await page.getByPlaceholder(/^(Update|Save current)/).fill("West");
   await page.getByRole("button", { name: /^(Save|Update|Save as new)$/ }).first().click();
   await expect.poll(() => saves.length).toBe(1);
@@ -191,7 +197,14 @@ for (const way of [
     answer();
     await expect(whose(page)).toHaveText(way.mark); // the zone is known now
     await expect(date).toHaveText(shown);
-    await page.getByRole("tab", { name: "Saved" }).click();
+    // The tap can miss while the page scrolls to the map with the new plan.
+    const savedTab = page.getByRole("tab", { name: "Saved" });
+    await expect(async () => {
+      await savedTab.click();
+      await expect(savedTab).toHaveAttribute("aria-selected", "true", { timeout: 1000 });
+    }).toPass({ timeout: 15000 });
+    // The field takes the open trip's name just after it is drawn: a name typed before that is written over.
+    await expect(page.getByPlaceholder(/^(Update|Save current)/)).toHaveValue("Way back");
     await page.getByPlaceholder(/^(Update|Save current)/).fill("West");
     await page.getByRole("button", { name: /^(Save|Update|Save as new)$/ }).first().click();
     await expect.poll(() => saves.length).toBe(1);
@@ -240,6 +253,8 @@ test("a trip of two days sends the start's clock and keeps the moment for a re-p
   expect(sent[0]).toMatchObject({ start_local: "2026-11-18T08:00", start_at: "2026-11-18T15:00:00.000Z" });
   await expect(page.locator("[data-day-card]").first()).toContainText("Depart 8:00 AM MST");
   await page.getByRole("tab", { name: "Saved" }).click();
+  // The field takes the open trip's name just after it is drawn: a name typed before that is written over.
+  await expect(page.getByPlaceholder(/^(Update|Save current)/)).toHaveValue("Way back");
   await page.getByPlaceholder(/^(Update|Save current)/).fill("West");
   await page.getByRole("button", { name: /^(Save|Update|Save as new)$/ }).first().click();
   await expect.poll(() => saves.length).toBe(1);

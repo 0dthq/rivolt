@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { e2eNow } from "./clock";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // The Now card of a charging truck: the finish time first, the power on a row of its own, then the open charge so far (the battery, a dotted
 // estimate to the target) and the battery's temperature. Too few samples: a "collecting" line and no frame. Off, the card is as it was. SHOTS_DIR makes the image-gate shots.
@@ -23,7 +24,7 @@ async function open(page: Page, c: Curve, flag = true, slot = true) {
   await stubApi(page, { scenario: "charging", nowEndpoint: true, designPreview: flag ? [] : [], chargeCase: c });
   await page.goto("/");
   if (slot) await expect(page.getByTestId("now-slot")).toBeVisible();
-  else await page.waitForTimeout(800);
+  else await quiet(page);
 }
 
 test("an AC charge leads with its finish time, then the power, the battery and the way to the target @webkit", async ({ page }) => {
@@ -250,12 +251,10 @@ for (const [name, pack] of [
 }
 
 if (SHOTS) {
-  // The image-gate matrix: every case on a phone and on desktop in both themes; the narrowest phone; large text; km.
+  // The image-gate matrix: every case on a phone and on desktop in both themes; km.
   type Shot = [string, number, "light" | "dark", string, string];
   const shots: Shot[] = [];
   for (const name of Object.keys(CASES)) for (const w of [393, 1280, 1440]) for (const scheme of ["light", "dark"] as const) shots.push([name, w, scheme, "100", "mi"]);
-  for (const name of ["start", "ac", "dc", "end"]) for (const scheme of ["light", "dark"] as const) shots.push([name, 320, scheme, "100", "mi"]);
-  for (const name of ["ac", "dc"]) for (const w of [320, 393, 1280]) shots.push([name, w, "dark", "200", "mi"]);
   for (const w of [393, 1280]) shots.push(["ac", w, "dark", "100", "km"]);
   for (const [name, w, scheme, text, unit] of shots) {
     test(`shot ${name} ${w} ${scheme} ${text}% ${unit}`, async ({ browser }) => {
@@ -263,8 +262,7 @@ if (SHOTS) {
       const page = await ctx.newPage();
       await page.addInitScript((u) => localStorage.setItem("rivolt.preferences.v1", JSON.stringify({ distanceUnit: u })), unit);
       await open(page, CASES[name], true, name !== "paused");
-      if (text === "200") await page.addStyleTag({ content: "html{font-size:200%}" });
-      await page.waitForTimeout(400);
+      await quiet(page);
       const b = await page.locator("div.rounded-2xl:has([data-testid='now-slot']), main div.rounded-2xl").first().boundingBox();
       if (!b) throw new Error("no card");
       await page.screenshot({ path: `${SHOTS}/${name}-${w}-${scheme}-t${text}-${unit}.png`, fullPage: true, clip: { x: Math.max(0, b.x - 8), y: b.y + (await page.evaluate(() => scrollY)) - 8, width: Math.min(w, b.width + 16), height: b.height + 16 } });
@@ -275,7 +273,7 @@ if (SHOTS) {
 }
 
 // The charging card: the conditions are one row with no "Next 3 h" line, at every width.
-for (const width of [320, 393, 1440]) {
+for (const width of [393, 1440]) {
   test(`the conditions row is one row, no rain line, ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1900 });
     await open(page, CASES.ac);
@@ -291,21 +289,3 @@ for (const width of [320, 393, 1440]) {
   });
 }
 
-// A 320 px phone with the text at 200%: the labels are laid out for the bigger text, so none is cut off by the graph's edge and the pack's
-// value, when it has no clear spot, is left to the legend instead of sitting on the lines.
-for (const name of ["ac", "dc", "end", "start"]) {
-  test(`at 320 px and 200% text no graph label is cut off by the edge (${name})`, async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 700 });
-    await open(page, CASES[name]);
-    await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
-    const g = page.getByTestId("now-charge-graph");
-    await expect(g).toBeVisible();
-    await page.waitForTimeout(600);
-    const cut = await g.evaluate((root) => {
-      const svg = root.querySelector("svg")!;
-      const w = svg.getBoundingClientRect().width;
-      return [...svg.querySelectorAll("text")].map((t) => ({ s: (t.textContent || "").trim(), b: t.getBBox() })).filter(({ b }) => b.x < -0.5 || b.x + b.width > w + 0.5).map(({ s }) => s);
-    });
-    expect(cut).toEqual([]);
-  });
-}

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
 
 // A linked Rivian account with no vehicle on file says why, from GET /api/vehicles/discovery: looking (a 503 too), none, or Rivian needs a new sign-in

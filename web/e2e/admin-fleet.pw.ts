@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
+import { quiet } from "./settle";
 import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
@@ -296,6 +297,7 @@ test("activity: Refresh reloads once, even on a double click", async ({ page }) 
   await expect(page.locator("[data-admin-activity] li")).toHaveCount(1);
   expect(calls.filter((c) => c === "activity first")).toHaveLength(1);
   await page.getByRole("button", { name: "Refresh" }).dblclick();
+  await quiet(page); // the reload is answered, and so is a second one if the double click asked for it
   await expect(page.getByRole("button", { name: "Refresh" })).toBeEnabled();
   expect(calls.filter((c) => c === "activity first")).toHaveLength(2);
 });

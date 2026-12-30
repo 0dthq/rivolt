@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Plan polish: result hero (cost, arrival arc, time), route
 // timeline, compact form. Screenshots and axe.
@@ -28,7 +29,7 @@ for (const theme of ["dark", "light"] as const) {
           await page.goto("/demo/trips/plan");
           await page.getByTestId("demo-presets").getByRole("button", { name: trip.re }).click();
           if (trip.wait) await expect(page.getByText(trip.wait).first()).toBeVisible();
-          await page.waitForTimeout(1000);
+          await quiet(page);
           const timeline = page.getByRole("list", { name: "Route and charging stops" });
           await expect(timeline).toBeVisible();
           await expect(page.locator("[data-plan-hero]")).toBeVisible();
@@ -60,7 +61,7 @@ for (const theme of ["dark", "light"] as const) {
     await page.getByRole("button", { name: /More options/ }).click();
     await expect(page.getByRole("radiogroup", { name: "Drive mode" })).toHaveCount(1);
     await expect(page.getByRole("button", { name: /More options/ })).toHaveAttribute("aria-expanded", "true");
-    await page.waitForTimeout(600);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `plan-form-iphone-dark-${state}.png`), fullPage: true });
     const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
     const summary = res.violations.map((x) => `${x.id}: ${x.nodes.slice(0, 3).map((n2) => n2.target.join(" ")).join(" | ")}`);
@@ -121,7 +122,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect(detail).toContainText("Charge time");
       await expect(detail).toContainText("Max power");
       await detail.scrollIntoViewIfNeeded();
-      await page.waitForTimeout(500);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `plan-stopcard-${v.name}-${theme}.png`) });
       const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
       const summary = res.violations.map((x) => `${x.id}: ${x.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);

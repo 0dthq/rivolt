@@ -509,3 +509,14 @@ func TestSyntheticStopsResolveToTheirNetworks(t *testing.T) {
 		t.Errorf("an underscore NREL code was not read as Electrify America for the preference: %q", st[0].Name)
 	}
 }
+
+// The page rounds the start to a whole percent, for the day and for the route list: both from the same figure.
+func TestStartChargeIsNotRoundedTwice(t *testing.T) {
+	got, err := newPlanner(&fakeRouter{legKm: []float64{100}, speedKmh: 100}, fakeChargers{}).PlanTrip(context.Background(), input(47.46, 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if soc := got.Routes[0].Waypoints[0].DepartureSoC; soc != 47.46 {
+		t.Fatalf("start charge %v, want 47.46", soc)
+	}
+}

@@ -252,6 +252,9 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
   // STUB_NOW pins the page's clock to the fixtures' now (no-op otherwise).
   await pinClock(page);
 
+  // A failed script or style makes the app reload itself (public/asset-guard.js), which reads in a failed test as a lost press. Name it.
+  page.on("requestfailed", (r) => { if (r.url().includes("/assets/")) console.log(`asset failed: ${new URL(r.url()).pathname} ${r.failure()?.errorText}`); });
+  page.on("response", (r) => { if (r.url().includes("/assets/") && r.status() >= 400) console.log(`asset failed: ${new URL(r.url()).pathname} ${r.status()}`); });
   // No service worker in the harness: once it controls the page, requests the
   // page makes go through it and WebKit does not hand them to page.route, so
   // the stubbed API never answered ("checking…" forever). The app treats the
@@ -340,7 +343,7 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
       if (!nowEndpoint) return json(route, { error: "not stubbed" }, 404);
       const st = scenario === "charging" ? "charging" : scenario === "driving" ? "driving" : scenario === "asleep" ? "asleep" : "parked";
       return json(route, {
-        version: 1, at: iso(8_000), location_fix_at: iso(3 * 3_600_000), connection: accessRefused ? "live" : "replay", ...(accessRefused ? { access: "refused" } : {}), state: st,
+        version: 1, at: iso(scenario === "offline" ? 3 * 3_600_000 : 8_000), location_fix_at: iso(3 * 3_600_000), connection: accessRefused ? "live" : "replay", ...(accessRefused ? { access: "refused" } : {}), state: st,
         state_since: parkedFix ? (scenario === "parked" && parkedFix.wakes.length ? parkedFix.wakes[parkedFix.wakes.length - 1].t : parkedFix.parked_since) : iso(2 * 3_600_000), soc_at_state_start: 68, tire_pressure_min_bar: 2.8, failed_sleeps_6h: failedSleeps6h,
         charge: scenario === "charging" ? { started_at: iso(chargeCase ? chargeCase.elapsedMin * 60_000 : 3_600_000), soc_start: chargeCase ? Math.round(chargeCase.soc(0)) : 40, peak_kw: 11, ...(chargeCase ? { cost: Math.round((chargeCase.soc(chargeCase.elapsedMin) - chargeCase.soc(0)) * 1.35 * (chargeCase.kw(0) >= 50 ? 0.48 : 0.15) * 100) / 100, currency: "USD", cost_is_estimate: true, cost_source: "home_rate" } : {}) } : null,
         ...((chargeCase && scenario === "charging") || (driveCase && scenario === "driving") || parkedFix ? { ambient: { temp_c: 12, condition: "clear", wind_kph: 16 } } : {}),
