@@ -83,10 +83,15 @@ export default function TripPlanPage() {
   const replanning = useIsMutating({ mutationKey: replanKey(opened) }) > 0;
   const askedAtRef = useRef<number | null>(null);
   const scrolledAtRef = useRef(0);
+  // Where the page rested when a new plan was asked for over a folded result: a wide screen goes back there. Without plan_v2 a wide screen's
+  // form never folds, so there is no such place.
+  const pressedRef = useRef<number | null>(null);
   useEffect(() => onPersonScrolls(() => { scrolledAtRef.current = performance.now(); }), []);
   useEffect(() => {
-    if (planning || replanning) askedAtRef.current = performance.now();
-  }, [planning, replanning]);
+    if (!planning && !replanning) return;
+    askedAtRef.current = performance.now();
+    pressedRef.current = v2 && hasResult && !document.querySelector("[data-plan-edit][aria-expanded='true']") ? window.scrollY : null;
+  }, [planning, replanning]); // eslint-disable-line react-hooks/exhaustive-deps
   const openedPlan = !!(loadedSnapshot || (multidaySnapshot && !multidaySnapshot.replan));
   const openedPlanRef = useRef(openedPlan);
   openedPlanRef.current = openedPlan;
@@ -95,6 +100,8 @@ export default function TripPlanPage() {
     // A saved plan was opened, not asked for: what counts is from now on.
     const from = (openedPlanRef.current ? null : askedAtRef.current) ?? performance.now();
     askedAtRef.current = null;
+    const pressed = openedPlanRef.current ? null : pressedRef.current;
+    pressedRef.current = null;
     const start = performance.now();
     let frame = 0;
     let put: number | null = null; // where this effect left the page
@@ -103,8 +110,16 @@ export default function TripPlanPage() {
       const top = document.querySelector("[data-plan-edit][aria-expanded='true']") ? null : restScroll(v2); // null too while the form is open over the plan
       if (top !== null) {
         const el = document.querySelector("[data-plan-area='map']:not([data-empty]), [data-plan-wide]");
-        if (put === null && window.innerWidth >= 1024 && el && el.getBoundingClientRect().top < window.innerHeight * 0.7) return;
         const off = (y: number) => Math.abs(window.scrollY - y) > 1;
+        if (put === null && window.innerWidth >= 1024 && el) {
+          // The plan was asked for from here, to the result: the page is back, from the Plan button it went to meanwhile.
+          if (pressed !== null) return window.scrollTo({ top: pressed, behavior: "instant" });
+          const at = el.getBoundingClientRect().top;
+          const under = document.querySelector("header.sticky")?.getBoundingClientRect().bottom ?? 0;
+          if (at >= under && at < window.innerHeight * 0.7) return;
+          // Its start is above the screen (Plan was pressed at the foot of a tall form): shown from the page's top, if it is in sight from there.
+          if (at < under && at + window.scrollY < window.innerHeight * 0.7) return window.scrollTo({ top: 0, behavior: "instant" });
+        }
         if (put !== null && off(put) && off(top)) return; // moved by a person, also by the iPhone's clock
         if (off(top)) window.scrollTo({ top, behavior: "instant" });
         put = window.scrollY;
@@ -474,12 +489,15 @@ export default function TripPlanPage() {
   // A save, an undo or a "bring back" is on its way, or what it would store is about to change.
   const busySaving = saveTripMutation.isPending || restoreMutation.isPending || planning || replanning;
   const openSaved = (t: SavedTrip) => {
+    openingTrip(t.name);
     loadSavedTrip(t);
     setPlanTab("planner");
   };
   const changedEl = <ChangedNote error={saveTripMutation.error} busy={busySaving} onOpen={openSaved} onSaveNew={saveIsOfOpenTrip ? () => saveTripMutation.mutate({ name: freeTripName(savingName, savedTripsQuery.data ?? []), id: null }) : undefined} />;
   const onUndo = undoId ? () => restoreMutation.mutate(undoId) : undefined;
   const activeTrip = savedTripsQuery.data?.find((t) => t.id === activeTripId);
+  // Filled in when there is no name yet, so Save is never a dead button with no hint why.
+  const [tripName, setTripName, openingTrip] = useTripName(planTab, activeTrip?.id, activeTrip?.name, origin && destination ? defaultTripName : undefined);
   // How an Undo or a "Bring back" went: on both tabs, as Undo is.
   const restoreEl = (restoreMutation.data || restoreMutation.error) && <RestoreNote done={restoreMutation.data?.trip ?? null} error={restoreMutation.error} onOpen={openSaved} />;
   const bringBack = (id: string) => {
@@ -498,9 +516,10 @@ export default function TripPlanPage() {
         trips={savedTripsQuery.data ?? []}
         loading={savedTripsQuery.isLoading}
         activeId={activeTripId}
+        name={tripName}
+        onName={setTripName}
         canSave={!!origin && !!destination}
         saveDisabled={busySaving}
-        suggestedName={origin && destination ? defaultTripName : undefined}
         onLoad={openSaved}
         readOnly={inDemo()}
         vehicleModel={vehicle?.model ?? ""}
@@ -969,12 +988,16 @@ function FormShell({ hasResult, resultKey, planning, summary, v2Summary, v2, soc
         >
           {v2 && v2Summary ? (
             // The places are the city only and may wrap; the departure and the charge stay whole, on the line or under it, never cut.
-            <span className="flex min-w-0 flex-wrap gap-x-1.5 text-neutral-100" title={v2Summary.full}>
-              <span className="[overflow-wrap:anywhere]">{v2Summary.route}</span>
-              <span className="whitespace-nowrap">
-                · {v2Summary.facts}
-                {/* Room for the charge while it loads: a second line that comes later would push every button below it down. */}
-                {socLoading && <span aria-hidden className="invisible"> · 88% charge now</span>}
+            // The dot before the facts sits in their left padding, which a line's first piece has outside the clipped box: a wrapped line starts without it.
+            <span className="min-w-0 overflow-hidden text-neutral-100" title={v2Summary.full}>
+              <span className="-ml-3 flex flex-wrap">
+                <span className="pl-3 [overflow-wrap:anywhere]">{v2Summary.route}</span>
+                <span className="relative whitespace-nowrap pl-3">
+                  <span data-summary-dot className="absolute left-0 w-3 text-center">{"· "}</span>
+                  <span>{v2Summary.facts}</span>
+                  {/* Room for the charge while it loads: a second line that comes later would push every button below it down. */}
+                  {socLoading && <span aria-hidden className="invisible"> · 88% charge now</span>}
+                </span>
               </span>
             </span>
           ) : (
@@ -1068,13 +1091,33 @@ function DemoPresetPicker({ activeId, onOpen }: { activeId: string | null; onOpe
   );
 }
 
+// The Saved tab's name field. It is kept by the page: a tab's content is gone while another tab is open.
+// A typed name is the person's: nothing is filled over it until they open a trip (`opening`) or clear the field. `tab` fills a cleared one again.
+function useTripName(tab: string, id: string | undefined, saved: string | undefined, suggested: string | undefined) {
+  const [name, setName] = useState("");
+  const typed = useRef(false);
+  useEffect(() => {
+    if (!typed.current) setName(saved ?? suggested ?? "");
+  }, [tab, id, saved, suggested]);
+  const type = (to: string) => {
+    typed.current = to !== "";
+    setName(to);
+  };
+  const opening = (to: string) => {
+    typed.current = false;
+    setName(to);
+  };
+  return [name, type, opening] as const;
+}
+
 function SavedTripsCard({
   trips,
   loading,
   activeId,
+  name,
+  onName,
   canSave,
   saveDisabled,
-  suggestedName,
   onLoad,
   onDelete,
   onSave,
@@ -1096,10 +1139,10 @@ function SavedTripsCard({
   trips: SavedTrip[];
   loading: boolean;
   activeId: string | null;
+  name: string;
+  onName: (name: string) => void;
   canSave: boolean;
   saveDisabled: boolean;
-  // Filled in when there is no name yet, so Save is never a dead button with no hint why.
-  suggestedName?: string;
   onLoad: (t: SavedTrip) => void;
   onDelete: (id: string) => void;
   onSave: (name: string, id: string | null) => void;
@@ -1108,15 +1151,11 @@ function SavedTripsCard({
   saveLimit?: ProLimit | null;
   saveLimitTrip?: string;
 }) {
-  const [name, setName] = useState("");
   const tripShare = useTripShare();
   // The receipt (an image made on the device) replaces the link: with the key on, Share opens it and the link sheet is not reachable from here.
   const receipt = useDesignPreview("trip_receipt");
   const [sharing, setSharing] = useState<SavedTrip | null>(null);
   const active = trips.find((t) => t.id === activeId) ?? null;
-  useEffect(() => {
-    setName(active?.name ?? suggestedName ?? "");
-  }, [active?.id, active?.name, suggestedName]);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const n = name.trim();
@@ -1205,7 +1244,7 @@ function SavedTripsCard({
         <input
           type="text"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => onName(e.target.value)}
           placeholder={active ? `Update "${active.name}"` : "Save current trip as…"}
           className="flex-1 min-w-48 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-sm text-neutral-100 placeholder-neutral-600 focus:border-neutral-500 focus:outline-hidden"
         />
