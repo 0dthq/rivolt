@@ -67,12 +67,23 @@ export function useParkedSeries(vehicleID: string, enabled: boolean, odometerKm 
   };
 }
 
+// The room under the header, the same for the placeholder and the graph, so the graph's arrival moves nothing: what an answer leaves out (the
+// projection, a tile) goes to the plot, which is never shorter than 9.5rem (the labels on it need that much).
+const BODY_ROOM = "min-h-[18.25rem] min-[900px]:min-h-[20rem]";
+
+// The header keeps the whole legend's width, so it takes as many lines before the answer as after it (two on a narrow phone).
+const LegendRoom = ({ children = "\u00a0" }: { children?: React.ReactNode }) => (
+  <span className="flex justify-end text-xs" style={{ minWidth: "8.5rem" }}>
+    {children}
+  </span>
+);
+
 // The graph's place while its first answer is on the way: the header, the plot, (on a phone) the three tiles and the projection line, at their own heights.
 export function ParkedGraphPlaceholder({ old = false }: { old?: boolean }) {
   return (
     <div data-testid="now-parked-pending" className="flex min-w-0 flex-col min-[900px]:h-full">
-      <GraphHead title="Battery while parked" change={null} />
-      <div className="flex flex-col min-[900px]:flex-1">
+      <GraphHead title="Battery while parked" change={null} right={<LegendRoom />} />
+      <div className={`flex flex-col min-[900px]:flex-1 ${BODY_ROOM}`}>
         <div className="h-[9.5rem] min-[900px]:h-auto min-[900px]:min-h-[18rem] min-[900px]:flex-1" />
         <div className={`mt-3 min-[900px]:hidden ${old ? "h-14" : "h-[6.75rem]"}`} />
         {/* An old reading draws no projection line. */}
@@ -159,6 +170,7 @@ export function ParkedGraph({ series, unit, nowPct, oldAt = null }: { series: Pa
         title="Battery while parked"
         change={null}
         right={
+          <LegendRoom>
           <Legend
             bare
             items={[
@@ -166,11 +178,13 @@ export function ParkedGraph({ series, unit, nowPct, oldAt = null }: { series: Pa
               ...(series.wakes.length > 0 ? [{ swatch: "dot" as const, color: amber, label: "woke up" }] : []),
             ]}
           />
+          </LegendRoom>
         }
       />
-      <div ref={ref} className="h-[9.5rem] min-w-0 min-[900px]:h-auto min-[900px]:min-h-[14rem] min-[900px]:flex-1">
+      <div className={`flex flex-col min-[900px]:flex-1 ${BODY_ROOM}`}>
+      <div ref={ref} className="relative min-h-[9.5rem] min-w-0 flex-1 min-[900px]:min-h-[14rem]">
         {w > 0 && h > 0 && (
-          <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={ariaLabel} className="block overflow-visible">
+          <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={ariaLabel} className="absolute left-0 top-0 block overflow-visible">
             <SoftDefs id={id} ink={ink} />
             <defs>
               <linearGradient id={`${id}-sleep`} gradientUnits="userSpaceOnUse" x1="0" y1={PAD.t} x2="0" y2={sleepBase}>
@@ -247,6 +261,7 @@ export function ParkedGraph({ series, unit, nowPct, oldAt = null }: { series: Pa
           {text.projection}
         </p>
       )}
+      </div>
     </div>
   );
 }
@@ -272,7 +287,7 @@ export function ParkedRows({ series, unit }: { series: ParkedSeries; unit: "mi" 
   const figures = parkedText(series, unit).figures;
   if (figures.length === 0) return null;
   return (
-    <dl data-testid="now-parked-rows" className="hidden divide-y divide-neutral-800/60 min-[900px]:block">
+    <dl data-testid="now-parked-rows" className="hidden divide-y divide-neutral-800/60 min-[900px]:block" style={{ minHeight: 110 }}>
       {figures.map((f) => (
         <div key={f.id} data-testid={`now-parked-row-${f.id}`} className="flex items-baseline justify-between gap-3 py-2">
           <dt className="text-sm text-neutral-400">{f.rowLabel}</dt>

@@ -1,7 +1,7 @@
 import { e2eNow } from "./clock";
 
 // GET /api/vehicles/{id}/parked-series as the server would answer it for the Now card's parked graph. Times are hours before "now".
-export type ParkedCase = "overnight" | "asleep" | "never_slept" | "charged" | "flat" | "just" | "stale" | "minutes" | "gone";
+export type ParkedCase = "overnight" | "asleep" | "never_slept" | "charged" | "flat" | "just" | "stale" | "minutes" | "short" | "gone";
 
 const H = 3_600_000;
 
@@ -39,8 +39,10 @@ export function parkedSeriesFixture(kind: ParkedCase) {
   if (kind === "minutes") {
     return { ...base, parked_since: at(0.3), parked: true, change_pct: null, points: [], sleeps: [], wakes: [], figures: null, projection: null };
   }
-  const sleeps = SLEEPS[kind];
-  const [brkFrom, brkTo, brkSoc] = BREAK[kind];
+  // "short" is the overnight window with two figures and no projection, as a real truck often answers: a shorter graph.
+  const like = kind === "short" ? "overnight" : kind;
+  const sleeps = SLEEPS[like];
+  const [brkFrom, brkTo, brkSoc] = BREAK[like];
   // The battery: a slow loss while asleep, a little more at each wake-up, and a faster one awake and idle.
   const rate = (h: number) => (kind === "flat" && h < brkTo ? 0 : sleeps.some(([a, b]) => h <= a && h >= b) ? 0.012 : 0.07); // percent per 10 minutes
   const points: { t: string; soc: number; seg: number }[] = [];
@@ -75,7 +77,7 @@ export function parkedSeriesFixture(kind: ParkedCase) {
     points,
     sleeps: sleeps.map(([a, b]) => ({ from: at(a), to: at(b), open: b === 0 })),
     wakes,
-    figures: { asleep_today_s: Math.round(asleepToday * 3600), wake_ups: wakes.length, wake_cost_pct: wakes.length ? (flat ? 0 : 0.4) : null, idle_pct_per_day: flat ? null : idle, idle_mi_per_day: flat ? null : idle * 3 },
-    projection: flat ? null : { at: new Date(now + 2 * 24 * H).toISOString(), soc: Math.round((last.soc - idle * 2) * 10) / 10 },
+    figures: { asleep_today_s: Math.round(asleepToday * 3600), wake_ups: wakes.length, wake_cost_pct: wakes.length ? (flat ? 0 : 0.4) : null, idle_pct_per_day: flat || kind === "short" ? null : idle, idle_mi_per_day: flat || kind === "short" ? null : idle * 3 },
+    projection: flat || kind === "short" ? null : { at: new Date(now + 2 * 24 * H).toISOString(), soc: Math.round((last.soc - idle * 2) * 10) / 10 },
   };
 }
