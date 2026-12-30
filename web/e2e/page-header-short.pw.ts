@@ -15,29 +15,33 @@ test("@webkit page header stays pinned on a 390 px iPhone", async ({ browser }) 
   expect(pos).toEqual(["sticky", "sticky"]);
 });
 
-// The title bar is framed like the cards: rounded, its text in line with theirs, and solid behind the frame's corners.
+// The title sits straight on the page, at the cards' left edge. It gets a solid backing only while it is stuck with content scrolling under it.
 for (const scheme of ["light", "dark"] as const) {
-  test(`@webkit page header frame matches the cards · iphone · ${scheme}`, async ({ browser }) => {
+  test(`@webkit page title has no frame at rest and a backing while stuck · iphone · ${scheme}`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: scheme });
     const page = await ctx.newPage();
     await stubApi(page);
     await page.goto("/money");
     await expect(page.locator("section header h2").first()).toBeVisible();
-    const got = await page.evaluate(() => {
-      const header = document.querySelector("[data-ui-header]")!;
-      const card = document.querySelector("section header h2")!.closest("section")!;
-      const frame = getComputedStyle(header, "::before");
-      return {
-        radius: [frame.borderTopLeftRadius, getComputedStyle(card).borderTopLeftRadius],
-        border: [frame.borderTopWidth, frame.borderTopColor, getComputedStyle(card).borderTopWidth, getComputedStyle(card).borderTopColor],
-        text: [header.querySelector("h1")!.getBoundingClientRect().left, card.querySelector("h2")!.getBoundingClientRect().left],
-        backing: getComputedStyle(header).backgroundColor,
-      };
-    });
-    expect(got.radius[0]).toBe(got.radius[1]);
-    expect(got.radius[0]).not.toBe("0px");
-    expect(got.border.slice(0, 2)).toEqual(got.border.slice(2));
-    expect(got.text[0]).toBeCloseTo(got.text[1], 0);
-    expect(got.backing, "an opaque colour behind the corners").not.toMatch(/transparent|rgba\([^)]*, 0(\.\d+)?\)|\/ 0/);
+    const look = () =>
+      page.evaluate(() => {
+        const header = document.querySelector("[data-ui-header]")!;
+        const back = getComputedStyle(header, "::before");
+        return {
+          left: [header.querySelector("h1")!.getBoundingClientRect().left, document.querySelector("section header h2")!.closest("section")!.getBoundingClientRect().left],
+          own: getComputedStyle(header).backgroundColor,
+          backing: back.content === "none" ? "none" : back.backgroundColor,
+        };
+      });
+    const rest = await look();
+    expect(rest.left[0]).toBeCloseTo(rest.left[1], 0);
+    expect(rest.own).toBe("rgba(0, 0, 0, 0)");
+    expect(rest.backing).toBe("none");
+    await page.evaluate(() => window.scrollTo(0, 300));
+    await expect(page.locator("[data-ui-header][data-stuck]")).toBeVisible();
+    expect((await look()).backing, "opaque while stuck").not.toMatch(/none|transparent|rgba\([^)]*, 0(\.\d+)?\)|\/ 0/);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.locator("[data-ui-header][data-stuck]")).toHaveCount(0);
+    await ctx.close();
   });
 }
