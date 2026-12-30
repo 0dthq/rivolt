@@ -13,9 +13,9 @@
 
 export type TracePoint = { lat: number; lon: number; t?: number };
 
-const MAX_SANE_SPEED_MPS = 45; // ~100 mph implied between adjacent points
+export const MAX_SANE_SPEED_MPS = 45; // ~100 mph implied between adjacent points
 const GAP_TIME_S = 120; // ≥2 min between samples = end-of-segment
-const GAP_DIST_M = 2000; // ≥2 km jump between samples = end-of-segment (the matcher gives up there too)
+const GAP_DIST_M = 500; // ≥500 m jump between samples = end-of-segment: the matcher never guesses the road across one
 
 // haversine distance in meters.
 export function haversine(a: TracePoint, b: TracePoint): number {

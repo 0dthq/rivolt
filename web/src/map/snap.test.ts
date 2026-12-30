@@ -5,6 +5,7 @@ vi.mock("../lib/config", () => ({
   valhallaBase: () => "/api/maps/valhalla",
 }));
 
+import { pathLengthM } from "../lib/trace";
 import { farRunOf, snapToRoads, type SnapPoint } from "./snap";
 
 // Synthetic, not a recorded drive: a straight road east at ~13 m/s with a 60 s stop at a light halfway, one sample every 7 s.
@@ -189,57 +190,78 @@ describe("snapToRoads across a hole", () => {
     expect(plan!.parts.map((p) => p.kind)).toEqual(["matched", "unfilled", "matched"]);
   });
 
-  it("gives the matcher a short step at road speed in one piece", async () => {
+  it("fills a hole of 900 m too, and counts it", async () => {
     roads(0);
-    const plan = await snapToRoads(holed(900, 30), new AbortController().signal);
-    expect(plan!.parts.map((p) => p.kind)).toEqual(["matched"]);
+    const plan = await snapToRoads(holed(900, 60), new AbortController().signal);
+    expect(plan!.parts.map((p) => p.kind)).toEqual(["matched", "filled", "matched"]);
     expect(plan!.filledShare).toBeGreaterThan(0.3);
+  });
+
+  it("leaves it unfilled when the road could not have been driven in the recorded time", async () => {
+    roads(1200);
+    // 1.2 km in 47 s; the road across is 2.7 km, which would take 57 m/s.
+    const plan = await snapToRoads(holed(1110, 40), new AbortController().signal);
+    expect(plan!.parts.map((p) => p.kind)).toEqual(["matched", "unfilled", "matched"]);
   });
 });
 
-// The matcher answers a short hole with a road of its own, and on a long drive the whole-trace ratio guard cannot see it.
-describe("snapToRoads where the matcher bridges a hole", () => {
-  // 200 positions 90 m apart along the road, nothing between position 99 and `skip` metres further on.
-  function long(skip: number): SnapPoint[] {
-    return Array.from({ length: 200 }, (_, i) => ({ lat: LAT0, lon: LON0 + (i * 90 + (i >= 100 ? skip : 0)) / M_PER_DEG_LON, t: 1_000_000 + i * 7 + (i >= 100 ? 30 : 0), s: 30 }));
-  }
-  // The matcher follows the points but crosses the hole by way of `matcherBend` metres to the north, the router by way of `routerBend`.
-  function roads(matcherBend: number, routerBend: number) {
-    const bent = (a: [number, number], z: [number, number], bend: number): [number, number] => [(a[0] + z[0]) / 2 + bend / 111111, (a[1] + z[1]) / 2];
+// Where positions were recorded, the line follows them: the router only fills where there are none.
+describe("snapToRoads where the matcher leaves recorded positions out", () => {
+  const at = (x: number, y = 0): [number, number] => [LAT0 + y / 111195, LON0 + x / M_PER_DEG_LON];
+  const drive = (xy: [number, number][]): SnapPoint[] => xy.map(([x, y], i) => ({ lat: at(x, y)[0], lon: at(x, y)[1], t: 1_000_000 + i * 6 }));
+  // The matcher answers with the given lines and says which each point went to; the router takes a road 500 m south.
+  function match(lines: [number, number][][], index: (i: number, n: number) => number | null, south = 500) {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string, init: { body: string }) => {
         const b = JSON.parse(init.body);
         if (url.endsWith("/route")) {
           const [a, z] = b.locations.map((p: { lat: number; lon: number }) => [p.lat, p.lon] as [number, number]);
-          return { ok: true, json: async () => ({ trip: { legs: [{ shape: encode6([a, bent(a, z, routerBend), z]) }] } }) };
+          return { ok: true, json: async () => ({ trip: { legs: [{ shape: encode6([a, [a[0] - south / 111195, a[1]], z]) }] } }) };
         }
-        const line = b.shape.map((p: { lat: number; lon: number }) => [p.lat, p.lon] as [number, number]);
-        const at = line.findIndex((p: [number, number], i: number) => i > 0 && (p[1] - line[i - 1][1]) * M_PER_DEG_LON > 500);
-        const geom = at < 0 ? line : [...line.slice(0, at), bent(line[at - 1], line[at], matcherBend), ...line.slice(at)];
-        return { ok: true, json: async () => ({ code: "Ok", matchings: [{ geometry: encode6(geom), confidence: 1 }], tracepoints: b.shape.map(() => ({ matchings_index: 0 })) }) };
+        const n = b.shape.length;
+        const tracepoints = b.shape.map((_: unknown, i: number) => (index(i, n) === null ? null : { matchings_index: index(i, n) }));
+        return { ok: true, json: async () => ({ code: "Ok", matchings: lines.map((l) => ({ geometry: encode6(l), confidence: 1 })), tracepoints }) };
       }),
     );
   }
-  const northmost = (c: [number, number][]) => Math.max(...c.map((p) => (p[0] - LAT0) * 111111));
+  const ys = (parts: { coords: [number, number][] }[]) => parts.flatMap((p) => p.coords.map((c) => Math.round((c[0] - LAT0) * 111195)));
+  const along = (from: number, to: number, y: number): [number, number][] => Array.from({ length: (to - from) / 100 + 1 }, (_, i) => [from + i * 100, y]);
 
-  it("leaves the hole unfilled when no road across it is short", async () => {
-    roads(1500, 1500);
-    const plan = await snapToRoads(long(900), new AbortController().signal);
-    expect(plan!.parts.map((p) => p.kind)).toEqual(["matched", "unfilled", "matched"]);
-    for (const p of plan!.parts) expect(northmost(p.coords)).toBeLessThan(10);
+  it("draws them as recorded when they are off the road", async () => {
+    const field: [number, number][] = [[3000, 100], [3000, 200], [3000, 300], ...along(3100, 3900, 400), [4000, 300], [4000, 200], [4000, 100]];
+    const pts = [...along(0, 3000, 0), ...field, ...along(4000, 7000, 0)];
+    const first = 31;
+    const last = first + field.length;
+    match([[at(0), at(3000)], [at(4000), at(7000)]], (i) => (i < first ? 0 : i < last ? null : 1));
+    const plan = await snapToRoads(drive(pts), new AbortController().signal);
+    expect(Math.max(...ys(plan!.parts))).toBe(400);
+    expect(Math.min(...ys(plan!.parts))).toBeGreaterThan(-5);
+    expect(plan!.parts.map((p) => p.kind)).not.toContain("filled");
   });
 
-  it("takes the router's short road over the matcher's long one", async () => {
-    roads(1500, 100);
-    const plan = await snapToRoads(long(900), new AbortController().signal);
-    expect(plan!.parts.map((p) => p.kind)).toEqual(["matched", "filled", "matched"]);
-    expect(northmost(plan!.parts[1].coords)).toBeLessThan(110);
+  it("joins a short break between two matches without asking the router", async () => {
+    match([[at(0), at(2000)], [at(2100), at(4000)]], (i) => (i <= 20 ? 0 : 1), 150);
+    const plan = await snapToRoads(drive(along(0, 4000, 0)), new AbortController().signal);
+    expect(Math.min(...ys(plan!.parts))).toBeGreaterThan(-5);
+    expect(plan!.parts.map((p) => p.kind)).not.toContain("filled");
   });
 
-  it("keeps a road that bends a little across the hole", async () => {
-    roads(300, 300);
-    const plan = await snapToRoads(long(900), new AbortController().signal);
-    expect(plan!.parts.map((p) => p.kind)).toEqual(["matched"]);
+  it("draws the whole of an out and back with a hole on the way back", async () => {
+    const out = along(0, 9000, 0);
+    const back = [...along(3900, 9000, 0).reverse(), ...along(0, 3000, 0).reverse()];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: { body: string }) => {
+        const b = JSON.parse(init.body);
+        const line = (b.shape ?? b.locations).map((p: { lat: number; lon: number }) => [p.lat, p.lon] as [number, number]);
+        return url.endsWith("/route")
+          ? { ok: true, json: async () => ({ trip: { legs: [{ shape: encode6(line) }] } }) }
+          : { ok: true, json: async () => ({ code: "Ok", matchings: [{ geometry: encode6(line), confidence: 1 }], tracepoints: line.map(() => ({ matchings_index: 0 })) }) };
+      }),
+    );
+    const plan = await snapToRoads(drive([...out, ...back.slice(1)]).map((p, i) => ({ ...p, t: 1_000_000 + i * 6 + (i > 141 ? 60 : 0) })), new AbortController().signal);
+    const drawn = plan!.parts.reduce((n, p) => n + pathLengthM(p.coords.map(([lat, lon]) => ({ lat, lon }))), 0);
+    expect(Math.round(drawn / 100)).toBe(180);
   });
 });

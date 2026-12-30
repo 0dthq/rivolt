@@ -3,7 +3,7 @@
 // out (no map library): both the MapLibre and the older Leaflet maps draw its result. Coordinates are [lat, lon] throughout.
 import { decodePolyline } from "../lib/polyline";
 import { valhallaBase, ensureConfig } from "../lib/config";
-import { cleanTrace, classifySegment, splitRuns, haversine, pathLengthM, retimeWithoutDwell } from "../lib/trace";
+import { cleanTrace, classifySegment, splitRuns, haversine, pathLengthM, retimeWithoutDwell, MAX_SANE_SPEED_MPS } from "../lib/trace";
 
 // SnapPoint is the per-sample shape consumed by the snap pipeline.
 // Caller fills in {lat, lon}; t (unix seconds) and s (speed mph) are
@@ -75,7 +75,7 @@ const FAR_RUN_POINTS = 3;
 const SEARCH_RADIUS_M = 100;
 const RETRY_RADIUS_M = 50;
 
-type Snapped = { chunks: [number, number][][]; farRun: number };
+type Snapped = { pieces: RoutePart[]; farRun: number };
 
 // farRunOf is the longest run of consecutive tracepoints the matcher placed more than FAR_SNAP_M from their input point.
 export function farRunOf(tps: ({ distance?: number } | null)[]): number {
@@ -148,19 +148,33 @@ async function valhallaSnapAt(
     const matchings = j.matchings ?? [];
     const tps = j.tracepoints ?? [];
     if (matchings.length === 0) return null;
-    // OSRM polylines from Valhalla are precision-6.
-    const chunks: [number, number][][] = matchings.map((m) =>
-      m.geometry ? decodePolyline(m.geometry, 6) : [],
-    );
-    const valid = chunks.filter((c) => c.length > 1);
+    // OSRM polylines from Valhalla are precision-6. Each matching also gets the input points it was made from.
+    const chunks = matchings.map((m) => ({ coords: m.geometry ? decodePolyline(m.geometry, 6) : [], from: -1, to: -1 }));
+    tps.forEach((tp, i) => {
+      const c = tp ? chunks[tp.matchings_index] : undefined;
+      if (!c) return;
+      if (c.from < 0) c.from = i;
+      c.to = i;
+    });
+    const valid = chunks.filter((c) => c.coords.length > 1 && c.from >= 0).sort((a, b) => a.from - b.from);
     // A match much longer than the trace it explains has invented a detour (a loop round a block): the recorded line is the better
     // picture, so report no match and the caller draws the raw trace. A trace this short or sparse has no stable ratio to judge by.
     if (trace.length >= MIN_RATIO_POINTS) {
-      const matched = valid.reduce((n, c) => n + pathLengthM(c.map(([lat, lon]) => ({ lat, lon }))), 0);
+      const matched = valid.reduce((n, c) => n + lengthOf(c.coords), 0);
       const recorded = pathLengthM(trace);
       if (recorded > 0 && matched > recorded * MAX_MATCH_RATIO) return null;
     }
-    return valid.length > 0 ? { chunks: valid, farRun: farRunOf(tps) } : null;
+    if (valid.length === 0) return null;
+    // Positions no matching covers (the truck was off the roads there) are drawn as recorded, never replaced by a road of our choosing.
+    const pieces: RoutePart[] = [];
+    let done = 0;
+    for (const c of valid) {
+      if (c.from > done) pieces.push({ kind: "raw", coords: rawPolyline(trace.slice(done, c.from + 1)) });
+      pieces.push({ kind: "matched", coords: c.coords });
+      done = Math.max(done, c.to);
+    }
+    if (done < trace.length - 1) pieces.push({ kind: "raw", coords: rawPolyline(trace.slice(done)) });
+    return { pieces, farRun: farRunOf(tps) };
   } catch {
     return null;
   }
@@ -174,48 +188,6 @@ export type SnapPlan = {
   // The share of the recorded trace's length that lies in holes (no position for HOLE_M or more), 0 to 1.
   filledShare: number;
 };
-
-type LatLon = [number, number];
-
-// Where on the line the point comes closest at or after segment `from`: the segment, the point there, and how far along the line it is.
-function onLine(line: LatLon[], p: LatLon, from: number) {
-  const k = Math.cos((p[0] * Math.PI) / 180);
-  let best = { seg: from, at: line[from], along: 0, off: Infinity };
-  let run = 0;
-  for (let i = 0; i + 1 < line.length; i++) {
-    const [a, z] = [line[i], line[i + 1]];
-    const len = apart(a, z);
-    if (i >= from) {
-      const dy = z[0] - a[0];
-      const dx = (z[1] - a[1]) * k;
-      const f = dx || dy ? Math.min(1, Math.max(0, ((p[1] - a[1]) * k * dx + (p[0] - a[0]) * dy) / (dx * dx + dy * dy))) : 0;
-      const at: LatLon = [a[0] + f * dy, a[1] + f * (z[1] - a[1])];
-      const off = apart(at, p);
-      if (off < best.off) best = { seg: i, at, along: run + f * len, off };
-    }
-    run += len;
-  }
-  return best;
-}
-
-// cutDetours breaks a matched line wherever it crosses a hole by a road far longer than the straight line: the matcher bridges short
-// holes itself, and where the truck was off the roads (or on a way the map does not have) it can only invent one. The hole then goes
-// through the same road route and length check as any other.
-function cutDetours(line: LatLon[], holes: [LatLon, LatLon][]): LatLon[][] {
-  const out: LatLon[][] = [];
-  let rest = line;
-  for (const [a, z] of holes) {
-    if (rest.length < 2) break;
-    const from = onLine(rest, a, 0);
-    const to = onLine(rest, z, from.seg);
-    if (from.off > SEARCH_RADIUS_M || to.off > SEARCH_RADIUS_M) continue;
-    if (to.along - from.along <= MAX_FILL_RATIO * apart(a, z) + FILL_SLACK_M) continue;
-    out.push([...rest.slice(0, from.seg + 1), from.at]);
-    rest = [to.at, ...rest.slice(to.seg + 1)];
-  }
-  out.push(rest);
-  return out;
-}
 
 // Render the raw GPS chord polyline for a segment we don't want to
 // trust the matcher with — parking-lot maneuvers, sub-200m drives,
@@ -232,11 +204,14 @@ const JOIN_M = 20;
 // A road route much longer than the straight line across the hole went somewhere the truck may not have: draw the hole as unknown.
 const MAX_FILL_RATIO = 2.5;
 const FILL_SLACK_M = 200;
+// How far a drawn end of a hole may lie from the recorded position it stands for (the matcher moves points this far at most).
+const END_NEAR_M = 200;
 
 const lengthOf = (c: [number, number][]) => pathLengthM(c.map(([lat, lon]) => ({ lat, lon })));
 const apart = (a: [number, number], b: [number, number]) => haversine({ lat: a[0], lon: a[1] }, { lat: b[0], lon: b[1] });
 
-// withHoles puts the drawn pieces in one sequence with an "unfilled" part wherever the line would jump: between two pieces, and inside a
+// withHoles puts the drawn pieces in one sequence with an "unfilled" part wherever the line would jump HOLE_M or more (a shorter break
+// between two pieces is simply joined): between two pieces, and inside a
 // raw piece whose points are HOLE_M or more apart (a matched piece follows roads, so its long straight stretches are real).
 export function withHoles(pieces: RoutePart[]): RoutePart[] {
   const cut: RoutePart[] = [];
@@ -259,7 +234,8 @@ export function withHoles(pieces: RoutePart[]): RoutePart[] {
   let end: [number, number] | null = null;
   for (const p of cut) {
     if (p.coords.length === 0) continue;
-    if (end && apart(end, p.coords[0]) > JOIN_M) out.push({ kind: "unfilled", coords: [end, p.coords[0]] });
+    const gap = end ? apart(end, p.coords[0]) : 0;
+    if (end && gap > JOIN_M) out.push({ kind: gap >= HOLE_M ? "unfilled" : "raw", coords: [end, p.coords[0]] });
     if (p.coords.length > 1) out.push(p);
     end = p.coords[p.coords.length - 1];
   }
@@ -276,6 +252,17 @@ export function holeShare(points: { lat: number; lon: number }[]): number {
     if (m >= HOLE_M) holes += m;
   }
   return total > 0 ? holes / total : 0;
+}
+
+// The recorded time across the hole between these two places, when the positions there have times.
+function secondsAcross(points: SnapPoint[], from: [number, number], to: [number, number]): number | null {
+  let best: number | null = null;
+  for (let i = 1; i < points.length; i++) {
+    const [a, z] = [points[i - 1], points[i]];
+    if (a.t === undefined || z.t === undefined || apart([a.lat, a.lon], from) > END_NEAR_M || apart([z.lat, z.lon], to) > END_NEAR_M) continue;
+    if (best === null || z.t - a.t < best) best = z.t - a.t;
+  }
+  return best;
 }
 
 export async function snapToRoads(
@@ -306,21 +293,7 @@ export async function snapToRoads(
       pieces.push({ kind: "raw", coords: rawPolyline(seg) });
       continue;
     }
-    // The first matching may not start at the run's first point, and the last may not end at its last: keep those ends, so the
-    // whole recorded trace stays on the map.
-    const TAIL_TOLERANCE_M = 200;
-    const chunks = v.chunks;
-    const head: [number, number] = [seg[0].lat, seg[0].lon];
-    const last = chunks[chunks.length - 1];
-    const tail: [number, number] = [seg[seg.length - 1].lat, seg[seg.length - 1].lon];
-    if (apart(head, chunks[0][0]) > TAIL_TOLERANCE_M) pieces.push({ kind: "raw", coords: [head] });
-    const holes: [LatLon, LatLon][] = [];
-    for (let i = 1; i < seg.length; i++) {
-      const step: [LatLon, LatLon] = [[seg[i - 1].lat, seg[i - 1].lon], [seg[i].lat, seg[i].lon]];
-      if (apart(...step) >= HOLE_M) holes.push(step);
-    }
-    for (const c of chunks.flatMap((c) => cutDetours(c, holes))) pieces.push({ kind: "matched", coords: c });
-    if (apart(last[last.length - 1], tail) > TAIL_TOLERANCE_M) pieces.push({ kind: "raw", coords: [tail] });
+    pieces.push(...v.pieces);
   }
 
   const parts = withHoles(pieces);
@@ -333,6 +306,9 @@ export async function snapToRoads(
         const [from, to] = p.coords;
         const routed = await valhallaRoutePair(from, to, signal);
         if (!routed || lengthOf(routed) > MAX_FILL_RATIO * apart(from, to) + FILL_SLACK_M) return p;
+        // Nor a road the truck could not have driven in the time recorded.
+        const seconds = secondsAcross(points, from, to);
+        if (seconds !== null && lengthOf(routed) > MAX_SANE_SPEED_MPS * seconds + FILL_SLACK_M) return p;
         return { kind: "filled", coords: routed };
       }),
     );
