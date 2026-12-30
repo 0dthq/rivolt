@@ -223,7 +223,7 @@ export function ParkedGraph({ series, unit, nowPct, oldAt = null }: { series: Pa
                   {sw > LABEL_MIN_W * scale && (
                     <g data-testid="now-parked-sleep-label" className="fill-indigo-300">
                       {/* The sleep icon and how long, centred on the stretch together. */}
-                      <IconShapes svg={sleepIcon} transform={`translate(${a + sw / 2 - (bandDuration(dur).length * 6.6 * scale) / 2 - 7 * scale} ${base - BAR - 10 - 10 * scale}) scale(${(11 * scale) / 256})`} />
+                      <IconShapes svg={sleepIcon} transform={`translate(${a + sw / 2 - (bandDuration(dur).length * 6.6 * scale) / 2 - 7 * scale} ${base - BAR - 10 - 10 * scale}) scale(${(11 * scale) / 24})`} />
                       <text x={a + sw / 2 + 7 * scale} y={base - BAR - 10} textAnchor="middle" className="text-xs">
                         {bandDuration(dur)}
                       </text>

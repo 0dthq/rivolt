@@ -598,7 +598,7 @@ for (const [width, height, sky] of [[375, 667, "thunder"], [393, 659, "partly_cl
     await page.setViewportSize({ width, height });
     await stubApi(page, { scenario: "parked", parkedCase: "overnight", parkedPlace: "away", farKm: 1986, sky, nowEndpoint: true, designPreview: ["now_parked_graph"] });
     await page.goto("/");
-    const place = page.getByTestId("now-parked-place").locator("span");
+    const place = page.getByTestId("now-parked-place").locator("span:not([aria-hidden])");
     await expect(place).toHaveText("1235 mi from home", { timeout: 15_000 });
     await expect(page.getByTestId("now-cond-outside")).toContainText("°F");
     await quiet(page);

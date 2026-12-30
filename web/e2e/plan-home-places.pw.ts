@@ -55,7 +55,7 @@ for (const [at, width] of [["phone", 393], ["desktop", 1280]] as const) {
 
     // With a stop between it is a round trip: both ends stay.
     await page.getByRole("button", { name: /More options/ }).click();
-    await page.getByRole("button", { name: "+ add via stop" }).click();
+    await page.getByRole("button", { name: "add via stop" }).click();
     await page.getByPlaceholder("Search city or place…").fill("Rapid");
     await page.getByRole("button", { name: /Rapid City/ }).click();
     await chips(page, "To").first().click();

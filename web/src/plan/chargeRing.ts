@@ -28,7 +28,7 @@ export function chargeRingLabel(order: number, total: number, arrival: number | 
 }
 
 // The drawing's numbers, shared by the markup below (the map's DOM marker) and the React component (the itinerary's rail), so the two cannot drift.
-export const RING = { view: VIEW, stroke: STROKE, r: R, c: C, mid: VIEW / 2, boltIcon: chargerPinSelectedIcon, boltAt: "translate(7 7) scale(0.0625)" };
+export const RING = { view: VIEW, stroke: STROKE, r: R, c: C, mid: VIEW / 2, boltIcon: chargerPinSelectedIcon, boltAt: "translate(7 7) scale(0.6667)" };
 
 // The marker as SVG markup (built from numbers only). `size` is the pixel size; the drawing scales.
 export function chargeRingSvg(size: number, arrival: number | null | undefined, departure: number | null | undefined): string {

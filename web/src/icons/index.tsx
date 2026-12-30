@@ -122,11 +122,13 @@ export { default as windIcon } from "./set/wind.svg?raw";
 
 // The file's markup at a size: for HTML the app builds by hand (map markers). Decorative: the element around it carries the name.
 export function iconSvg(svg: string, size: number | string = "1em"): string {
-  return svg.replace("<svg ", `<svg width="${size}" height="${size}" aria-hidden="true" focusable="false" `);
+  // Trimmed: the file's last newline would be a space beside the icon, in the text's line and in what a test or a copy reads.
+  return svg.trim().replace("<svg ", `<svg width="${size}" height="${size}" aria-hidden="true" focusable="false" `);
 }
 
-// The shapes without the <svg> around them, on the files' 256-unit grid: to draw an icon inside another drawing.
-export const iconShapes = (svg: string): string => svg.slice(svg.indexOf(">") + 1, svg.lastIndexOf("</svg>"));
+// The shapes without the <svg> around them, on the files' 24-unit grid: to draw an icon inside another drawing, in the colour
+// the group around them gives (the files' own fill="currentColor" would win over it).
+export const iconShapes = (svg: string): string => svg.slice(svg.indexOf(">") + 1, svg.lastIndexOf("</svg>")).replaceAll(' fill="currentColor"', "");
 
 // An icon in the text's colour, 1em unless a size is given. Hidden from screen readers unless it has a label.
 export function Icon({ svg, size = "1em", label, className = "", style, ...rest }: { svg: string; size?: number | string; label?: string } & HTMLAttributes<HTMLSpanElement>) {

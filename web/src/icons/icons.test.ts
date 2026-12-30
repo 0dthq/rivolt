@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as icons from "./index";
+import { RING } from "../plan/chargeRing";
 
 const files = readdirSync("src/icons/set").filter((f) => f.endsWith(".svg")).map((f) => f.slice(0, -4));
 const exportName = (file: string) => file.replace(/-on$/, "Selected") + "Icon";
@@ -52,4 +53,18 @@ describe("the icon set", () => {
     expect(found).toEqual([]);
   });
 
+  // The set is on a 24-unit grid and each path says fill="currentColor": both matter where the markup is put into a page or a drawing.
+  it("puts no space around the markup, and leaves a drawing's shapes to the drawing's colour", () => {
+    for (const f of files) {
+      const file = readFileSync(`src/icons/set/${f}.svg`, "utf8");
+      expect(file).toContain('viewBox="0 0 24 24"');
+      expect(icons.iconSvg(file, 12), f).toMatch(/^<svg [\s\S]*<\/svg>$/);
+      expect(icons.iconShapes(file), f).not.toContain("fill=");
+    }
+  });
+
+  it("draws the charge ring's bolt 16 units wide in its 30", () => {
+    const scale = Number(/scale\(([\d.]+)\)/.exec(RING.boltAt)![1]);
+    expect(scale * 24).toBeCloseTo(16, 1);
+  });
 });
