@@ -871,12 +871,17 @@ const downsampleKeepPerBucket = 7
 
 // Thinning must not look like a gap in the recording. The maps draw a step of 500 m or more between two positions as one, and the drive
 // timeline shades 90 s without a driving row as "No telemetry". So besides the rows the charts need, the answer keeps rows close enough
-// wherever the recording itself was: positions at most routeStepM apart, driving rows at most routeStepTime apart.
-const (
-	routeStepM    = 300.0
-	routeMaxStepM = 480.0 // the widest step for a very long window, still under what the maps take for a gap
-	routeStepTime = 60 * time.Second
-)
+// wherever the recording itself was. The rows must also stand for the drive's time: the pages take shares and the speed colours'
+// percentiles over rows, and rows spaced by distance alone give slow stretches too few.
+//
+// routeSteps are tried in order until the rows fit: positions at most metres apart, driving rows at most every apart. A short time step
+// keeps the rows even in time, so a long window widens the distance first (never to what the maps take for a gap) and only then the time.
+var routeSteps = []struct {
+	metres float64
+	every  time.Duration
+}{
+	{300, 10 * time.Second}, {480, 10 * time.Second}, {480, 15 * time.Second}, {480, 20 * time.Second}, {480, 30 * time.Second}, {480, time.Minute},
+}
 
 // routeRows names (vehicle id, time) the rows that carry the line of the window, at most most of them. A window too long even at the
 // widest step gets none, and is thinned by the buckets alone.
@@ -904,8 +909,8 @@ func (s *Store) routeRows(ctx context.Context, vehicleID string, since, until ti
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
 	}
-	for _, step := range []float64{routeStepM, 375, 450, routeMaxStepM} {
-		if kept := alongRoute(all, step); len(kept) <= most {
+	for _, step := range routeSteps {
+		if kept := alongRoute(all, step.metres, step.every); len(kept) <= most {
 			vehicles, times := make([]string, len(kept)), make([]string, len(kept))
 			for i, p := range kept {
 				vehicles[i], times[i] = p.vehicle, p.at.UTC().Format(time.RFC3339Nano)
@@ -927,7 +932,7 @@ func (p position) placed() bool { return p.lat != 0 || p.lon != 0 }
 
 // alongRoute takes rows in time order, per vehicle, and returns those kept: from each kept one the last still within the step of
 // distance and of driving time, and both ends of a gap the recording has.
-func alongRoute(all []position, step float64) []position {
+func alongRoute(all []position, metres float64, every time.Duration) []position {
 	var out []position
 	// The last row kept for its place and the last driving row kept, as indexes into all (-1: none yet).
 	place, drive := -1, -1
@@ -943,8 +948,8 @@ func alongRoute(all []position, step float64) []position {
 			drive = i
 		}
 	}
-	far := func(a, b int) bool { return metresBetween(all[a], all[b]) > step }
-	late := func(a, b int) bool { return all[b].at.Sub(all[a].at) > routeStepTime }
+	far := func(a, b int) bool { return metresBetween(all[a], all[b]) > metres }
+	late := func(a, b int) bool { return all[b].at.Sub(all[a].at) > every }
 	for i := range all {
 		if i == 0 || all[i].vehicle != all[i-1].vehicle {
 			place, drive, lastPlace, lastDrive = -1, -1, -1, -1

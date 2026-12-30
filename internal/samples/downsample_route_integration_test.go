@@ -97,3 +97,53 @@ func TestListBetweenDownsampledKeepsTheRoute(t *testing.T) {
 		}
 	}
 }
+
+// The answer's rows stand for the drive's time: the pages take averages and the speed colours' percentiles over rows, so slow stretches keep
+// their share of them. A highway drive with town ends, 7.5% of its time under 60 mph.
+func TestListBetweenDownsampledKeepsSlowStretchesTheirShare(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	defer cancel()
+	pool, err := db.Open(ctx, testpg.DSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	uid, err := db.EnsureUser(ctx, pool, "downsample-share")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := samples.NewFactory(pool, db.NewVehicleResolverFactory(pool)).For(uid)
+
+	const mPerDegLon = 85_000.0
+	const n, town = 3000, 112 // a position every 5 s for 4 h 10 min, town at both ends
+	start := time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)
+	rows := make([]samples.Sample, 0, n)
+	x := 0.0
+	for i := 0; i < n; i++ {
+		ms := 31.3
+		if i < town || i >= n-town {
+			ms = 14
+		}
+		rows = append(rows, samples.Sample{VehicleID: "rv-town", At: start.Add(time.Duration(i) * 5 * time.Second),
+			Lat: 40, Lon: -100 + x/mPerDegLon, SpeedMph: ms * 2.23694, BatteryLevelPct: 80 - 60*float64(i)/n, ShiftState: "D", Source: "live"})
+		x += ms * 5
+	}
+	if err := store.InsertBulk(ctx, rows); err != nil {
+		t.Fatal(err)
+	}
+	res, err := store.ListBetweenDownsampledVehicle(ctx, "rv-town", start.Add(-time.Second), start.Add(8*time.Hour), 2000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slow := 0
+	for _, s := range res.Samples {
+		if s.SpeedMph < 60 {
+			slow++
+		}
+	}
+	got, want := 100*float64(slow)/float64(len(res.Samples)), 100*float64(2*town)/n
+	t.Logf("%d of %d rows, %.1f%% under 60 mph, recorded %.1f%%", len(res.Samples), n, got, want)
+	if len(res.Samples) > 2000 || math.Abs(got-want) > 1.5 {
+		t.Errorf("%.1f%% of the rows are under 60 mph, recorded %.1f%% of the time", got, want)
+	}
+}
