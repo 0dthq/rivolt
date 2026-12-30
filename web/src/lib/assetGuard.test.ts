@@ -32,12 +32,14 @@ function page(storage: Map<string, string> | null, now: { t: number }, dispatch?
   };
   const location = { reload: () => reloads++ };
   const setTimeout = (fn: () => void) => timers.push(fn);
+  const clearTimeout = (id: number) => (timers[id - 1] = () => {});
   const date = { now: () => now.t };
-  new Function("window", "sessionStorage", "location", "setTimeout", "Date", code)(
+  new Function("window", "sessionStorage", "location", "setTimeout", "clearTimeout", "Date", code)(
     win,
     sessionStorage,
     location,
     setTimeout,
+    clearTimeout,
     date,
   );
   return {
@@ -142,6 +144,20 @@ describe("asset-guard.js", () => {
     // The page stayed after all (a download or mail link also fires beforeunload): a later failure is a real one.
     now.t += 5_000;
     p.error(script("https://rivolt.dev/assets/index-NEW.js"));
+    p.flush();
+    expect(p.reloads()).toBe(1);
+  });
+
+  it("drops a reload already on its way when the person leaves", () => {
+    const now = { t: 1_000 };
+    const p = page(new Map(), now);
+    p.error(script("https://rivolt.dev/assets/index-NEW.js"));
+    p.leave();
+    p.flush();
+    expect(p.reloads()).toBe(0);
+
+    now.t += 5_000;
+    expect(p.preloadError()).toBe(true);
     p.flush();
     expect(p.reloads()).toBe(1);
   });

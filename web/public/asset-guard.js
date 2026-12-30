@@ -27,6 +27,7 @@
   var LEAVING_MS = 1000;
   var pending = false;
   var leftAt = null;
+  var timer = null;
 
   // reload schedules one reload if the budget allows it; false if not.
   function reload() {
@@ -46,7 +47,7 @@
       return false;
     }
     pending = true;
-    setTimeout(function () {
+    timer = setTimeout(function () {
       try {
         window.dispatchEvent(new CustomEvent("rivolt:before-reload"));
       } catch (e) {
@@ -63,6 +64,11 @@
 
   window.addEventListener("beforeunload", function () {
     leftAt = Date.now();
+    // A reload already on its way would cancel the address the person asked for too.
+    if (pending) {
+      clearTimeout(timer);
+      pending = false;
+    }
   });
 
   // A <script> or stylesheet <link> under /assets/ that failed to load.
