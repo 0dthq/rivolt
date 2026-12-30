@@ -361,6 +361,11 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
     if (p === "/api/vehicles") {
       return json(route, [{ id: VEHICLE_ID, vin: "SAMPLE0000000001", name: "Sample R1S", model: "R1S", pack_kwh: 135 }]);
     }
+    // The stored vehicles (Settings, the planner, the "no truck yet" card). Unanswered it was retried a second later, and a retry that
+    // fires while a page is being left is refused by WebKit and counted as a page error (#3211).
+    if (p === "/api/vehicles/owned") {
+      return json(route, { vehicles: [{ id: VEHICLE_ID, rivian_vehicle_id: VEHICLE_ID, vin: "SAMPLE0000000001", display_name: "Sample R1S", model: "R1S", model_year: 2026, pack_kwh: 135 }] });
+    }
     if ((chargeCase || parkedCase || driveCase) && p === "/api/settings/ambient-temp") return json(route, { enabled: true });
     if (p === `/api/vehicles/${VEHICLE_ID}/now`) {
       if (!nowEndpoint) return json(route, { error: "not stubbed" }, 404);
@@ -651,7 +656,11 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
       const { locations } = route.request().postDataJSON() as { locations: { lat: number; lon: number }[] };
       return json(route, { trip: { legs: [{ shape: roadLine(locations.map((l): [number, number] => [l.lat, l.lon])) }] } });
     }
-    // Anything else answers 404 like an absent feature.
+    // A read nobody stubbed answers "nothing", not an error: the app asks a failed read again a second later, and a retry that fires while
+    // the page is being left is refused by WebKit and counted as a page error (#3211). Map files and writes keep the 404.
+    if (p.startsWith("/api/maps/")) return json(route, { error: "not stubbed" }, 404);
+    console.log(`unstubbed ${route.request().method()} ${p}`);
+    if (route.request().method() === "GET") return json(route, null);
     return json(route, { error: "not stubbed" }, 404);
   });
 }
