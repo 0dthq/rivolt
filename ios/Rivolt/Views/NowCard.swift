@@ -170,11 +170,11 @@ struct NowCard: View {
             if let chip = shownChip {
                 // Beside the chip when both fit on one line; on their own rows when the text is large or the chip does not leave room, so the word never wraps or goes.
                 let beside = HStack(alignment: .center, spacing: 8) {
-                    ThemePill(text: chip, tone: chipTone, identifier: "now-chip", oneLine: true).layoutPriority(1)
+                    ThemePill(text: chip, tone: layout == .charging && pausedCharge ? .neutral : chipTone, identifier: "now-chip", oneLine: true).layoutPriority(1)
                     if let onLive { Spacer(minLength: 0); liveButton(onLive) } else { Spacer(minLength: 0) }
                 }
                 let stacked = VStack(alignment: .leading, spacing: 8) {
-                    ThemePill(text: chip, tone: chipTone, identifier: "now-chip", oneLine: true).layoutPriority(1)
+                    ThemePill(text: chip, tone: layout == .charging && pausedCharge ? .neutral : chipTone, identifier: "now-chip", oneLine: true).layoutPriority(1)
                     if let onLive { liveButton(onLive) }
                 }
                 if typeSize.isAccessibilitySize { stacked } else { ViewThatFits(in: .horizontal) { beside; stacked } }
@@ -185,16 +185,16 @@ struct NowCard: View {
                 // The charger's power is the second main figure, right under the first; its place is held from the first second.
                 VStack(alignment: .leading, spacing: 10) {
                     answerBlock(chargeAnswer, limit: summary.chargeTargetPct, id: "now-charge-answer")
-                    NowChargeMeasure(value: slot?.power, unit: "kW", note: powerUntil ?? NowChargeAnswer.powerNote(start: graphModel?.powerStart, now: slot?.power),
+                    let figure = powerFigure
+                    NowChargeMeasure(value: figure.value, unit: "kW", note: powerUntil ?? figure.note,
                                      pts: graphModel?.power ?? [], color: Theme.estimate, big: true, noteOnly: powerUntil != nil)
                         .accessibilityIdentifier("now-charge-power")
-                        .opacity(noPower ? 0 : 1)  // no empty "– kW"; its place stays
+                        .opacity(figure.value != nil || powerUntil != nil ? 1 : 0)  // never "– kW"; its place stays
                     NowChargeGraph(model: graphModel)
                     Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
                     if let slot { NowSlotView(model: slot, soft: true, statsOnly: true, compact: true) }
                     if showRows { detailRows(session: sessionRows) }
-                    // Offline, the last contact stands under the range: the last line only keeps its place.
-                    if let note = freshnessNote { Text(note).themeText(.subline).opacity(lastContact == nil ? 1 : 0) }
+                    if let note = shownNote { Text(note).themeText(.subline) }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(spoken)
@@ -295,6 +295,23 @@ struct NowCard: View {
         lastContact == nil ? nil : summary.lastSeen.map { "Power until \($0.formatted(date: .omitted, time: .shortened))" }
     }
 
+    /// A live charge on a charger that gives nothing, after something was added.
+    private var pausedCharge: Bool { noPower && summary.chargeAdded }
+
+    /// The charger's power on the card: nil hides the row, so no dash stands there. A reading that is a few minutes old keeps its last figure and says its age.
+    var powerFigure: (value: String?, note: String) {
+        let zero = summary.chargePowerReported && summary.chargeAdded ? "0" : nil
+        if noPower { return (zero, "Power") }
+        if !isLive, summary.presence == .stale, inTouch, let age = summary.ageSec {
+            return (summary.chargePowerKw.map { NumberText.fixed($0, $0 < 10 ? 1 : 0) } ?? zero, "Power · \(NowFormat.ago(age))")
+        }
+        let value = slot?.power
+        return (value, NowChargeAnswer.powerNote(start: graphModel?.powerStart, now: value))
+    }
+
+    /// The card's last line. Offline while charging, the last contact stands under the range instead.
+    var shownNote: String? { layout == .charging && lastContact != nil ? nil : freshnessNote }
+
     /// The top of the charging card: when the charge is done. The words come from `NowChargeAnswer`.
     var chargeAnswer: NowAnswer {
         let done = NowChargeAnswer.whenDone(socPct: summary.socPct, rangeKm: summary.rangeKm, limitPct: summary.chargeTargetPct, metric: NowFormat.usesMetric)
@@ -337,6 +354,7 @@ struct NowCard: View {
     /// The chip as the card shows it: the charging card has its own power line, so its chip names the charger instead. An old reading's chip says its age alone.
     var shownChip: String? {
         guard tidy, let chip = tidyChip else { return nil }
+        if layout == .charging && pausedCharge { return "Paused" }
         return layout == .charging && isLive ? NowChargeAnswer.chip(chip, charger: slot?.chips.first?.text, powerOnGraph: true) : chip
     }
 
@@ -794,7 +812,7 @@ struct NowCard: View {
         switch s.kind {
         case .driving: return "Driving"
         case .charging:
-            if (s.chargePowerKw ?? 0) <= 0.3 { return "Starting to charge…" }
+            if (s.chargePowerKw ?? 0) <= 0.3 { return s.chargeAdded ? "Paused, no power right now" : "Starting to charge…" }
             if max(s.chargePeakKw ?? 0, s.chargePowerKw ?? 0) >= 50 { return "Fast charging" }
             return place == "Home" ? "Charging at home" : "Charging"
         case .plugged:

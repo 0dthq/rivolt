@@ -26,6 +26,10 @@ struct NowSummary: Equatable {
     let chargePowerKw: Double?
     /// Percentage points added since the charge started.
     let chargeAddedPct: Double?
+    /// The truck sent a charging power, 0 included (`chargePowerKw` is nil for both 0 and none).
+    let chargePowerReported: Bool
+    /// This charge has put something into the battery.
+    var chargeAdded: Bool { (chargeAddedPct ?? 0) >= 0.5 }
     let chargePeakKw: Double?
     let lastSeen: Date?
     let freshness: Freshness
@@ -131,6 +135,7 @@ struct NowSummary: Equatable {
         stateLabel = NowSummary.label(kind, asleep: now?.asleep ?? false)
         since = overtaken ? nil : now?.stateSince
         chargePowerKw = (kind == .charging) ? input?.chargerPowerKw.flatMap { $0 > 0 ? $0 : nil } : nil
+        chargePowerReported = kind == .charging && input?.chargerPowerKw != nil
         if let charge = now?.charge, let start = charge.socStart, let soc = input?.socPct {
             chargeAddedPct = max(0, soc - start)
         } else {
