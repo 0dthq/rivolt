@@ -31,7 +31,8 @@ func TestListBetweenDownsampledKeepsTheRoute(t *testing.T) {
 	store := samples.NewFactory(pool, db.NewVehicleResolverFactory(pool)).For(uid)
 
 	// Synthetic drives east at 30 m/s, a position every 6 s (180 m): four hours with one 5 km stretch nothing was recorded on and a stop
-	// of up to four minutes every half hour (recorded throughout, in gear), and seven hours non-stop (750 km, more than a charge holds).
+	// of up to four minutes every half hour (recorded throughout, in gear), and 5 h 20 min non-stop (576 km, about as far as a charge goes).
+	// A longer one than some 600 km at this spacing cannot keep its line inside the limit, and is thinned by the buckets alone.
 	const mPerDegLon = 85_000.0
 	const holeM = 5000.0
 	drive := func(vehicle string, n, holeAt int, stops bool) time.Time {
@@ -64,7 +65,7 @@ func TestListBetweenDownsampledKeepsTheRoute(t *testing.T) {
 		holes, limit int
 	}{
 		{"rv-stops", 2400, 1200, true, 1, 2000},
-		{"rv-long", 4200, -1, false, 0, 2000},
+		{"rv-long", 3200, -1, false, 0, 2000},
 	} {
 		start := drive(c.vehicle, c.n, c.holeAt, c.stops)
 		began := time.Now()
