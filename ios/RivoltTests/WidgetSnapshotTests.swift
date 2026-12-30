@@ -32,6 +32,17 @@ final class WidgetSnapshotTests: XCTestCase {
         }
     }
 
+    /// The narrowest Lock Screen card with a long month and a four-figure total: the first line stays on one line.
+    func testRenderNarrowLockCardWithALongFirstLine() throws {
+        var snap = WidgetSnapshot.sample
+        snap.month = Date(timeIntervalSince1970: 1_789_473_600) // September 15, 2026
+        snap.spend = 1234
+        let read = Date(timeIntervalSince1970: 1_798_000_000)
+        snap.fetched = read
+        try render("widget-lock-rectangular-narrow", NowWidgetView(entry: NowEntry(date: read.addingTimeInterval(120), content: .data(snap)), family: .accessoryRectangular),
+                   size: CGSize(width: 157, height: 72), lock: true)
+    }
+
     private func render(_ name: String, _ widget: NowWidgetView, size: CGSize, lock: Bool) throws {
         for scheme in [ColorScheme.light, .dark] {
             let view = widget

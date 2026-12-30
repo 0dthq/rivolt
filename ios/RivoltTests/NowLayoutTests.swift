@@ -150,7 +150,7 @@ final class NowLayoutTests: XCTestCase {
         let live = try height(make(5))
         for age in ages {
             let old = try make(age)
-            let note = old.freshnessNote.map { height(Text($0).themeText(.subline)) + spacing } ?? 0
+            let note = old.shownNote.map { height(Text($0).themeText(.subline)) + spacing } ?? 0
             XCTAssertEqual(height(old), live + note, accuracy: 1, "\(what), \(age) s old")
         }
     }
@@ -236,6 +236,7 @@ final class NowLayoutTests: XCTestCase {
         let c = try card("charging", age: 3_600, charge: NowChargeSeriesModel())
         XCTAssertTrue(c.chargeAnswer.sub?.hasPrefix("Last contact ") == true, c.chargeAnswer.sub ?? "nil")
         XCTAssertEqual(c.spoken.components(separatedBy: "Last contact").count, 2, c.spoken)
+        XCTAssertNil(c.shownNote, "no blank last line under it")
         let old = try card("charging", age: 300, charge: NowChargeSeriesModel())
         XCTAssertFalse(old.chargeAnswer.sub?.hasPrefix("Last contact ") == true)
     }

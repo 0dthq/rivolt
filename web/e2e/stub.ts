@@ -236,14 +236,22 @@ export type StubOptions = {
   failedSleeps6h?: number;
   // Where the parked truck is for the Now card's place line: at home (default), away from it, or with no home saved.
   parkedPlace?: "home" | "away" | "unknown";
+  // The sky word beside the outside temperature.
+  sky?: "clear" | "thunder" | "partly_cloudy";
+  // The spec says when each answer comes: the slowed run adds nothing to them.
+  ownTiming?: boolean;
+  // How far the truck is from home when it is away, in place of the stub's few miles.
+  farKm?: number;
 };
 
 export async function stubApi(page: Page, opts: StubOptions = {}) {
   watchRequests(page); // for quiet(page), e2e/settle.ts
   // A live run (E2E_LIVE_URL, the rc smoke against preview) uses the real backend: stub nothing.
   if (process.env.E2E_LIVE_URL) return;
-  await slowPage(page); // before the first route, so every stubbed answer is slowed
-  const { failedSleeps6h = 0, scenario = "parked", signedIn = true, landing = false, admin = true, noTiles = false, tilesUrl = "", signupDisabled = false, rivian = "ok", nowEndpoint = false, demo = false, demoOnly = false, drain = "absent", historyImport = false, tripShare = false, designPreview = [], liveSamples = false, liveDestination, chargeCase, driveCase, parkedCase, parkedDelayMs = 0, parkedPlace = "home", noFix = false, accessRefused = false } = opts;
+  await slowPage(page, { answers: !opts.ownTiming }); // before the first route, so every stubbed answer is slowed
+  const { failedSleeps6h = 0, scenario = "parked", signedIn = true, landing = false, admin = true, noTiles = false, tilesUrl = "", signupDisabled = false, rivian = "ok", nowEndpoint = false, demo = false, demoOnly = false, drain = "absent", historyImport = false, tripShare = false, designPreview = [], liveSamples = false, liveDestination, chargeCase, driveCase, parkedCase, parkedDelayMs = 0, parkedPlace = "home", sky = "clear", farKm, noFix = false, accessRefused = false } = opts;
+  // Away is a few miles north of home, or farKm of it.
+  const awayLat = farKm ? HOME.latitude + farKm / 111.195 : 40.05;
   // The parked-series answer; the state and the /now snapshot take their battery and parked time from it, so the card never contradicts itself.
   const parkedFix = parkedCase && parkedCase !== "gone" ? parkedSeriesFixture(parkedCase) : null;
   const month = currentMonth(new Date(e2eNow()));
@@ -346,7 +354,7 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
         version: 1, at: iso(scenario === "offline" ? 3 * 3_600_000 : 8_000), location_fix_at: iso(3 * 3_600_000), connection: accessRefused ? "live" : "replay", ...(accessRefused ? { access: "refused" } : {}), state: st,
         state_since: parkedFix ? (scenario === "parked" && parkedFix.wakes.length ? parkedFix.wakes[parkedFix.wakes.length - 1].t : parkedFix.parked_since) : iso(2 * 3_600_000), soc_at_state_start: 68, tire_pressure_min_bar: 2.8, failed_sleeps_6h: failedSleeps6h,
         charge: scenario === "charging" ? { started_at: iso(chargeCase ? chargeCase.elapsedMin * 60_000 : 3_600_000), soc_start: chargeCase ? Math.round(chargeCase.soc(0)) : 40, peak_kw: 11, ...(chargeCase ? { cost: Math.round((chargeCase.soc(chargeCase.elapsedMin) - chargeCase.soc(0)) * 1.35 * (chargeCase.kw(0) >= 50 ? 0.48 : 0.15) * 100) / 100, currency: "USD", cost_is_estimate: true, cost_source: "home_rate" } : {}) } : null,
-        ...((chargeCase && scenario === "charging") || (driveCase && scenario === "driving") || parkedFix ? { ambient: { temp_c: 12, condition: "clear", wind_kph: 16 } } : {}),
+        ...((chargeCase && scenario === "charging") || (driveCase && scenario === "driving") || parkedFix ? { ambient: { temp_c: 12, condition: sky, wind_kph: 16 } } : {}),
       });
     }
     // This week's short sleeps against the truck's own last 30 days: 9 against a usual 5.
@@ -383,7 +391,7 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
     if (p === `/api/trips/start/${VEHICLE_ID}`) {
       const st = vehicleState(scenario);
       if (noFix) return json(route, { position: null });
-      const away = parkedPlace === "away" ? { lat: 40.05, lon: -100.0 } : { lat: st.latitude, lon: st.longitude };
+      const away = parkedPlace === "away" ? { lat: awayLat, lon: -100.0 } : { lat: st.latitude, lon: st.longitude };
       return json(route, { position: { ...away, soc: st.battery_level_pct, at: st.at } });
     }
     if (p === `/api/state/${VEHICLE_ID}`) {
@@ -394,7 +402,7 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
       const openSleep = scenario === "asleep" ? parkedFix?.sleeps.find((x) => x.open) : null;
       if (openSleep) st.at = openSleep.from;
       if (noFix) Object.assign(st, { latitude: 0, longitude: 0 });
-      if (parkedPlace === "away") Object.assign(st, { latitude: 40.05, longitude: -100.0 });
+      if (parkedPlace === "away") Object.assign(st, { latitude: awayLat, longitude: -100.0 });
       if (driveCase && scenario === "driving") {
         const m = driveCase.elapsedMin;
         Object.assign(st, { speed_kph: driveCase.mph(m) * 1.609344, battery_level_pct: driveCase.soc(m) });
