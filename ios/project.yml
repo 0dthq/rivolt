@@ -163,6 +163,8 @@ targets:
       # The units the widgets show are the account's, read from the App Group.
       - path: Rivolt/Net/DisplayUnits.swift
       - path: Rivolt/Net/JSON.swift
+      # The ledger split types the widgets decode.
+      - path: Rivolt/Net/MoneyModels.swift
       - path: Rivolt/Net/ServerURL.swift
       - path: Rivolt/Auth/TokenStore.swift
     settings:

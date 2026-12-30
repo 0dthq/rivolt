@@ -55,7 +55,8 @@ struct WidgetSnapshot: Codable, Equatable {
         // Every kind of charge the total leaves out: no price, waiting for its estimate, or in another currency.
         let unpriced = (month.spend.unpricedSessions ?? 0) + (month.spend.estimatePendingSessions ?? 0)
             + (month.dataQuality?.currencyMismatchExcluded ?? 0) > 0
-        let last = (month.receipts ?? []).max { $0.endedAt < $1.endedAt }.map {
+        // A plug-in that added nothing (under 0.05 kWh, the server's limit) is not a last charge.
+        let last = (month.receipts ?? []).filter { $0.kwh >= 0.05 }.max { $0.endedAt < $1.endedAt }.map {
             LastCharge(cost: $0.cost, kwh: $0.kwh, atHome: $0.place == "home", fast: $0.kind == "dcfc")
         }
         return WidgetSnapshot(

@@ -53,7 +53,8 @@ final class WidgetModelTests: XCTestCase {
           {"kind":"dcfc","place":"away","ended_at":"2026-12-03T10:00:00Z","kwh":40,"cost":19},
           {"kind":"ac","place":"home","ended_at":"2026-12-20T10:00:00Z","kwh":44.5,"cost":5.34},
           {"kind":"ac","place":"home","ended_at":"2026-12-10T10:00:00Z","kwh":100,"cost":46.66},
-          {"kind":"ac","place":"away","ended_at":"2026-12-22T10:00:00Z","kwh":9,"cost":\(newestCost)}
+          {"kind":"ac","place":"away","ended_at":"2026-12-22T10:00:00Z","kwh":9,"cost":\(newestCost)},
+          {"kind":"ac","place":"home","ended_at":"2026-12-23T10:00:00Z","kwh":0.04,"cost":null}
          ]}
         """.utf8))
     }
@@ -65,7 +66,7 @@ final class WidgetModelTests: XCTestCase {
     func testTheMonthAndTheLastPricedCharge() throws {
         let s = make(try wire())
         XCTAssertEqual(s.spend, 71)
-        XCTAssertEqual(s.last, .init(cost: nil, kwh: 9, atHome: false, fast: false), "the newest charge, priced or not")
+        XCTAssertEqual(s.last, .init(cost: nil, kwh: 9, atHome: false, fast: false), "the newest charge that added something, priced or not")
         XCTAssertEqual(WidgetWords(s: s).lastCost, "No price")
         XCTAssertEqual(s.homeSpend, 52, accuracy: 0.001)
         XCTAssertEqual(s.fastSpend, 13, "the server's split, not the receipts added up (19)")
