@@ -38,7 +38,7 @@ struct MoneyView: View {
             ScrollView {
                 Group {
                     if let vehiclesError, model.month == nil {
-                        MoneyMessage(icon: "exclamationmark.triangle", text: vehiclesError)
+                        MoneyMessage(icon: .warning, text: vehiclesError)
                     } else if selected?.proLocked == true {
                         ProLimitNote(limit: .proRequired, message: ProCopy.vehicleLimit)
                     } else {
@@ -138,7 +138,7 @@ struct MoneyView: View {
                         ForEach(vehicles) { v in Text(VehicleChoice.label(v)).tag(v.id) }
                     }
                 } label: {
-                    Image(systemName: "car.2").font(.body).foregroundStyle(Theme.textSecondary)
+                    AppIconView(.vehicleSwitch, size: 20).foregroundStyle(Theme.textSecondary)
                         .frame(width: 36, height: 36)
                 }
                 .accessibilityLabel("Switch vehicle")
@@ -196,12 +196,12 @@ struct MoneyView: View {
 
 /// A centred line for a screen with nothing else to show.
 private struct MoneyMessage: View {
-    let icon: String
+    let icon: AppIcon
     let text: String
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: icon).font(.title)
+            AppIconView(icon, size: 32, relativeTo: .title)
             Text(text).themeText(.value, color: Theme.textSecondary).multilineTextAlignment(.center)
         }
         .foregroundStyle(Theme.textSecondary)
@@ -268,14 +268,14 @@ struct MoneyContent: View {
                     }
                 }
             } else if model.unavailable {
-                MoneyMessage(icon: "creditcard", text: "Money isn't available for this account on this server yet.")
+                MoneyMessage(icon: .payment, text: "Money isn't available for this account on this server yet.")
             } else if let limit = model.limit {
                 VStack(alignment: .leading, spacing: 12) {
                     ProLimitNote(limit: limit)
                     if let onThisMonth { Button("Back to this month", action: onThisMonth).buttonStyle(ThemeSecondaryButtonStyle()) }
                 }
             } else if let e = model.error {
-                MoneyMessage(icon: "exclamationmark.triangle", text: "Couldn't load this month. \(e)")
+                MoneyMessage(icon: .warning, text: "Couldn't load this month. \(e)")
             } else {
                 ProgressView().controlSize(.large).padding(.top, 80)
             }
@@ -365,8 +365,13 @@ struct MoneyContent: View {
             MoneyFlow(spacing: 16, lineSpacing: 4, alignment: .lastTextBaseline) {
                 Text(MoneyLogic.money(st.headline, st.currency)).themeText(.hero).accessibilityLabel("Spent on charging: \(MoneyLogic.money(st.headline, st.currency))")
                 if let d = st.delta {
-                    Text("\(d > 0 ? "▲" : "▼") \(Int(abs(d * 100).rounded()))% vs \(st.deltaLabel)")
-                        .themeText(.value, color: d > 0 ? Theme.estimate : Theme.accent)
+                    HStack(spacing: 3) {
+                        AppIconView(d > 0 ? .trendUp : .trendDown, size: 16)
+                        Text("\(Int(abs(d * 100).rounded()))% vs \(st.deltaLabel)").themeText(.value, color: d > 0 ? Theme.estimate : Theme.accent)
+                    }
+                    .foregroundStyle(d > 0 ? Theme.estimate : Theme.accent)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(d > 0 ? "Up" : "Down") \(Int(abs(d * 100).rounded()))% vs \(st.deltaLabel)")
                 }
             }
             exportButtons(st)

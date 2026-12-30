@@ -70,4 +70,33 @@ describe("the icon set", () => {
     const scale = Number(/scale\(([\d.]+)\)/.exec(RING.boltAt)![1]);
     expect(scale * 24).toBeCloseTo(16, 1);
   });
+
+  it("has the meanings the iPhone app names", () => {
+    const swift = readFileSync("../ios/Rivolt/Theme/AppIcon.swift", "utf8");
+    const from = swift.indexOf("enum AppIcon: String, CaseIterable");
+    expect(from).toBeGreaterThanOrEqual(0);
+    const names: string[] = [];
+    // The cases of the enum, up to its first member that is not one.
+    for (const line of swift.slice(from).split("\n").slice(1)) {
+      const l = line.replace(/\/\/.*$/, "").trim();
+      if (/^(\}|((private|public|static)\s+)*(var|func|let|init)\b)/.test(l)) break;
+      if (!l.startsWith("case ")) continue;
+      for (const c of l.slice(5).split(",")) {
+        const m = /^\s*`?(\w+)`?(?:\s*=\s*"([^"]+)")?/.exec(c);
+        if (m) names.push(m[2] ?? m[1]);
+      }
+    }
+    expect(names.sort()).toEqual(files.filter((f) => !f.endsWith("-on")).sort());
+  });
+
+  // The web's tests run whenever a file of the set changes, so a catalog left behind is caught here.
+  it("is what the iPhone app's symbols are drawn from", () => {
+    const shapes = (svg: string) => [...svg.matchAll(/<path\b[^>]*?\sd="([^"]*)"/g)].map((m) => m[1]);
+    const catalog = "../ios/Rivolt/Icons.xcassets/Icons";
+    expect(readdirSync(catalog).filter((f) => f.endsWith(".symbolset")).map((f) => f.slice(0, -10)).sort()).toEqual([...files].sort());
+    for (const f of files) {
+      const built = shapes(readFileSync(`${catalog}/${f}.symbolset/${f}.svg`, "utf8"));
+      expect(built, `${f}: run python3 ios/design/generate_icons.py`).toEqual(shapes(readFileSync(`src/icons/set/${f}.svg`, "utf8")));
+    }
+  });
 });

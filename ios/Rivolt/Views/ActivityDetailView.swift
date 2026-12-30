@@ -148,7 +148,7 @@ struct ActivityDetailView: View {
                 .accessibilityLabel("Share this trip")
         }
         Button { dismiss() } label: {
-            Label(backLabel, systemImage: "arrow.left").font(Theme.sans(ThemeTokens.typeValue, .regular, relativeTo: .body))
+            Label { Text(backLabel) } icon: { AppIconView(.back, size: 18) }.font(Theme.sans(ThemeTokens.typeValue, .regular, relativeTo: .body))
                 // Taps a finger's width above and below count too; the header keeps its height.
                 .padding(.vertical, 13).contentShape(Rectangle())
         }

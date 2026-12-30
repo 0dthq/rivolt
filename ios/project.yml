@@ -155,6 +155,10 @@ targets:
       # The Theme layer (web new look) and its fonts, so the widgets look like the app.
       - path: Rivolt/Theme/Theme.swift
       - path: Rivolt/Theme/ThemeTokens.swift
+      # The icons: the catalog generate_icons.py builds, and AppIcon.
+      - path: Rivolt/Theme/AppIcon.swift
+      - path: Rivolt/Icons.xcassets
+        buildPhase: resources
       - path: Rivolt/Resources/Fonts
         buildPhase: resources
       # The one rounding rule for every figure (the web's), in the widgets too.

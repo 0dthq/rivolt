@@ -35,8 +35,7 @@ struct ElevationChartView: View {
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                 HStack(spacing: 6) {
                     Text(totals.map { PlanElevation.climbText($0, metric: metric) } ?? "").themeText(.value, color: Theme.textSecondary)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.textTertiary)
-                        .rotationEffect(.degrees(open ? 90 : 0))
+                    AppIconView(open ? .collapse : .expand, size: 16, relativeTo: .footnote).foregroundStyle(Theme.textTertiary)
                 }
             }
             .padding(.horizontal, 4 * Theme.unit).padding(.vertical, 2.5 * Theme.unit)
