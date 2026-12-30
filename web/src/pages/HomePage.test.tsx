@@ -7,14 +7,14 @@ import { stubFetchRoutes } from "../test/fetchRoutes";
 import { SETTLE_MAX_MS } from "../lib/useSettled";
 
 // The truck's state is answered only when the test says so; everything else at once.
-function renderNow({ noteAfterMs = 0, drivesAfterMs = 0, drives = [] as object[] } = {}) {
+function renderNow({ noteAfterMs = 0, drivesAfterMs = 0, drives = [] as object[], truck = true } = {}) {
   vi.stubGlobal("ResizeObserver", class {
     observe() {}
     disconnect() {}
   });
   const day = { day: "2026-01-01T00:00:00Z", asleep_h: 20, idle_awake_h: 1, sleeps: 3, failed_sleeps: 4 };
   const answer = stubFetchRoutes({
-    "/api/settings/rivian*": { body: { enabled: true, authenticated: true } },
+    "/api/settings/rivian*": { body: { enabled: true, authenticated: truck } },
     "/api/vehicles/owned": { body: { vehicles: [{ id: "veh-1", rivian_vehicle_id: "veh-1" }] } },
     "/api/vehicles": { body: [{ id: "veh-1", vin: "SAMPLE0000000001", name: "Sample", model: "R1S", pack_kwh: 135 }] },
     "/api/sleep-activity": { body: [day] },
@@ -41,7 +41,7 @@ function renderNow({ noteAfterMs = 0, drivesAfterMs = 0, drives = [] as object[]
 const pageShown = () => !document.documentElement.hasAttribute("data-settling");
 const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 
-describe("Now: the sleep note and a card that is late", () => {
+describe("Now while it loads", () => {
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
@@ -56,12 +56,22 @@ describe("Now: the sleep note and a card that is late", () => {
     expect(screen.getByText("Not staying asleep:")).toBeInTheDocument();
   });
 
-  it("holds a note that comes after the page is shown until the card is in", async () => {
+  // A warning that comes late is still shown, but where it moves nothing that is on screen.
+  it("puts a note that comes after the page is shown below the month", async () => {
     vi.useFakeTimers();
     renderNow({ noteAfterMs: SETTLE_MAX_MS + 1_000 });
     await wait(SETTLE_MAX_MS + 2_000);
     expect(pageShown()).toBe(true);
-    expect(screen.queryByText("Not staying asleep:")).not.toBeInTheDocument();
+    const note = screen.getByText("Not staying asleep:");
+    expect(screen.getByTestId("now-month").compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("puts a note that was in before the page was shown above the month", async () => {
+    vi.useFakeTimers();
+    renderNow();
+    await wait(SETTLE_MAX_MS + 100);
+    const note = screen.getByText("Not staying asleep:");
+    expect(screen.getByTestId("now-month").compareDocumentPosition(note) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   });
 
   // Early in a month with nothing in it yet, the drives decide which period the page reads: the note for the one they replace is not it.
@@ -76,5 +86,13 @@ describe("Now: the sleep note and a card that is late", () => {
       expect(seen && !on, `the note was taken back at ${t} ms`).toBe(false);
       seen ||= on;
     }
+  });
+
+  // With no truck connected the list of trucks is never asked for: its query is "pending" for good, and held a placeholder for good.
+  it("leaves no placeholder when there is no truck to read", async () => {
+    vi.useFakeTimers();
+    renderNow({ truck: false });
+    await wait(SETTLE_MAX_MS + 100);
+    expect(screen.queryByTestId("now-skeleton")).not.toBeInTheDocument();
   });
 });
