@@ -104,3 +104,52 @@ func TestMarkerAndCandidates(t *testing.T) {
 		t.Errorf("%d markers survived the vehicle", left)
 	}
 }
+
+// Several server copies that see the same low wheel send one alert, also when each counted the episode from its own start (the clocks are
+// in memory, so two copies never agree on it). The trigger holds every insert open long enough that all the claims overlap.
+func TestOnlyOneOfSeveralCopiesClaimsAnAlert(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, testpg.DSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	uid, _ := db.EnsureUser(ctx, pool, "tl-copies")
+	var veh uuid.UUID
+	if err := pool.QueryRowContext(ctx, `INSERT INTO vehicles (user_id, rivian_vehicle_id) VALUES ($1,'tl-veh-copies') RETURNING id`, uid).Scan(&veh); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`CREATE FUNCTION tl_slow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.3); RETURN NEW; END $$`,
+		`CREATE TRIGGER tl_slow BEFORE INSERT ON tire_low_alerts FOR EACH ROW EXECUTE FUNCTION tl_slow()`,
+	} {
+		if _, err := pool.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const copies = 5
+	start := time.Now().UTC().Truncate(time.Second)
+	won := make(chan bool, copies)
+	begin := make(chan struct{})
+	for i := range copies {
+		go func() {
+			<-begin
+			ok, err := NewSource(pool, nil, uuid.Nil).Claim(ctx, uid, veh, start.Add(time.Duration(i)*time.Second), []string{"fl"})
+			if err != nil {
+				t.Error(err)
+			}
+			won <- ok
+		}()
+	}
+	close(begin)
+	winners := 0
+	for range copies {
+		if <-won {
+			winners++
+		}
+	}
+	if winners != 1 {
+		t.Errorf("%d of %d copies claimed the alert, want 1", winners, copies)
+	}
+}

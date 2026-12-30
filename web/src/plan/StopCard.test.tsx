@@ -46,4 +46,8 @@ describe("StopCard times", () => {
     const stay = card({ time: time("1:00 PM", "1:25 PM"), later: true }).querySelector("[data-stay-times]")!.textContent!;
     expect(stay).toBe("arrive 1:00 PM → , leave 1:25 PM or later");
   });
+  it("the stop with the longer charge is left later itself, and reached on time", () => {
+    const stay = card({ time: time("1:00 PM", "1:25 PM"), waypoint: { ...stop, ArrivalSoC: 18, DepartureSoC: 74, PlannedDepartureSoC: 62, ChargeLonger: "rain" } as PlannedWaypoint }).querySelector("[data-stay-times]")!.textContent!;
+    expect(stay).toBe("arrive 1:00 PM → , leave 1:25 PM or later");
+  });
 });

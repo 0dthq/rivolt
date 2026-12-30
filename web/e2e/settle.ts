@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page, type Request } from "@playwright/test";
 
 // Resolves when the page has stopped moving: the scroll position and the boxes of everything matching `selectors` (and every
 // map marker on the page) are the same for `frames` animation frames in a row. A fixed wait is a guess at how long a
@@ -35,4 +35,75 @@ export async function settled(page: Page, selectors: string[], { frames = 8, tim
 // with. Asked every animation frame, so it also lets WebKit on a loaded runner advance a fade it had not drawn yet.
 export async function faded(page: Page): Promise<void> {
   await page.waitForFunction(() => document.getAnimations().every((a) => !(a instanceof CSSTransition) || a.playState === "finished"));
+}
+
+const open = new WeakMap<Page, Set<Request>>();
+export function watchRequests(page: Page): void {
+  if (open.has(page)) return;
+  const waiting = new Set<Request>();
+  open.set(page, waiting);
+  // A new page: what the old one was still waiting for is never answered. Cleared when the new page's answer arrives, as the
+  // old one goes on asking until then.
+  page.on("response", (res) => {
+    const r = res.request();
+    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) waiting.clear();
+  });
+  page.on("request", (r) => {
+    if (r.resourceType() !== "eventsource") waiting.add(r); // a stream stays open for as long as the page does
+  });
+  page.on("requestfinished", (r) => waiting.delete(r));
+  page.on("requestfailed", (r) => waiting.delete(r));
+}
+
+// Resolves when the page has nothing left to do: every request is answered, no fade or movement is running and nothing on
+// the page has changed for a few looks in a row. It stands where a test used to sleep for a while, before a picture, a
+// measurement or a check that something did not appear. It does not see a timer that has not fired: a check of what a timer
+// must not do sets the page's clock and runs it (page.clock). Asked from here, so it also works under an installed clock.
+export async function quiet(page: Page): Promise<void> {
+  const waiting = open.get(page);
+  if (!waiting) throw new Error("quiet(page) needs watchRequests(page) before the first request (stubApi does it)");
+  let last: string[] = [];
+  let same = 0;
+  let why = "no look was taken";
+  try {
+    await expect
+      .poll(
+        async () => {
+          // A page that navigates during a look throws here: look again.
+          const now = await page.evaluate(() => {
+            const name = (el: Element | null | undefined) => (el ? `${el.tagName.toLowerCase()} "${el.getAttribute("class")?.slice(0, 60) ?? ""}"` : "?");
+            // An animation that follows the scroll position has no end of its own: what it moves is seen by the boxes below.
+            const running = document.getAnimations().filter((a) => a.playState === "running" && a.timeline === document.timeline);
+            const target = (a: Animation) => (a.effect as KeyframeEffect | null)?.target;
+            // What never stops (a spinner, a pulse) is not waited for, and neither is anything inside it.
+            const forever = running.filter((a) => a.effect?.getTiming().iterations === Infinity).map(target);
+            const moving = running.filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => name(target(a)));
+            const boxes = [...document.querySelectorAll("body *")]
+              .filter((el) => !forever.some((f) => f?.contains(el)))
+              .map((el) => {
+                const r = el.getBoundingClientRect();
+                return `${name(el)} at ${Math.round(r.top)},${Math.round(r.left)} ${Math.round(r.width)}x${Math.round(r.height)}`;
+              });
+            return [`moving: ${moving.join("; ")}`, `scroll: ${window.scrollX},${window.scrollY}`, `text: ${document.body.textContent}`, ...boxes];
+          }).catch((e: Error) => e);
+          if (now instanceof Error) {
+            why = now.message;
+            same = 0;
+            return false;
+          }
+          const changed = now.findIndex((line, i) => line !== last[i]);
+          const still = changed < 0 && now.length === last.length;
+          if (waiting.size) why = `unanswered: ${[...waiting].map((r) => r.url()).join(" ")}`;
+          else if (now[0] !== "moving: ") why = now[0];
+          else if (!still && last.length) why = `changed: ${String(last[changed]).slice(0, 200)} -> ${String(now[changed]).slice(0, 200)}`;
+          same = !waiting.size && still && now[0] === "moving: " ? same + 1 : 0;
+          last = now;
+          return same >= 3;
+        },
+        { intervals: [50, 100] },
+      )
+      .toBe(true);
+  } catch {
+    throw new Error(`the page never went quiet. Last seen ${why}`);
+  }
 }

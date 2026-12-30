@@ -64,8 +64,10 @@ func (s *AccountSyncer) OnReconcile(fn func(Reconcile)) {
 type AccountDBState struct {
 	// SessionVersion is the updated_at of the stored session; zero when none is stored.
 	SessionVersion time.Time
-	NeedsReauth    bool
-	Reason         string
+	// SignedInAt is when the stored session was made (Session.AuthenticatedAt, kept beside it in the clear); zero when not known.
+	SignedInAt  time.Time
+	NeedsReauth bool
+	Reason      string
 }
 
 // AccountStateSource reads the shared state. The Postgres-backed one is in package secrets.

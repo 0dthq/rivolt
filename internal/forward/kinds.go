@@ -58,6 +58,9 @@ type Spec struct {
 	// DrainWait caps how long a call of this kind waits for a draining owner's successor (0: the requester's own ceiling). A kind whose
 	// caller polls soon again keeps it short so the waits do not stack.
 	DrainWait time.Duration
+	// BusyWait: a call refused because the user is at the owner's limit keeps asking while the request's deadline has room (BusyBudget), instead
+	// of giving up after one retry. Only on a pod that could not serve the call itself.
+	BusyWait bool
 	// Sealed says the reply body is private: the owner encrypts it (AES-GCM under its own subkey of the install secret, bound to the request
 	// id, the kind and Subject) and only the requester that sent the request opens it, so Redis holds ciphertext only. The reply is always
 	// sealed when it has a body, so even "no answer" has the same look.
@@ -68,7 +71,7 @@ type Spec struct {
 
 // Kinds is the allowlist.
 var Kinds = map[Kind]Spec{
-	KindPlanLegs:     {Timeout: 28 * time.Second, Retry: true, Validate: func(a json.RawMessage) (any, error) { return decodeArgs[PlanLegsArgs](a) }},
+	KindPlanLegs:     {Timeout: 28 * time.Second, Retry: true, BusyWait: true, Validate: func(a json.RawMessage) (any, error) { return decodeArgs[PlanLegsArgs](a) }},
 	KindFreshState:   {Timeout: 10 * time.Second, Retry: true, Validate: func(a json.RawMessage) (any, error) { return decodeArgs[FreshStateArgs](a) }},
 	KindAdopt:        {Timeout: 5 * time.Second, Retry: false, NoReply: true, Validate: func(a json.RawMessage) (any, error) { return decodeArgs[AdoptArgs](a) }},
 	KindReceiptsSync: {Timeout: 25 * time.Second, Retry: false, NoReply: true, Validate: func(a json.RawMessage) (any, error) { return decodeArgs[ReceiptsSyncArgs](a) }},

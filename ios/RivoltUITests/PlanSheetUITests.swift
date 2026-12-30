@@ -144,6 +144,11 @@ final class PlanSheetUITests: XCTestCase {
         day2.tap()
         XCTAssertTrue(day2.becomesSelected(), "the day chip took the tap")
         XCTAssertTrue(summary.label.hasPrefix("450 km"), "and now for day 2: \(summary.label)")
+        XCTAssertTrue(app.staticTexts["Example Hotel with L2 → Example Destination"].firstMatch.exists, "the name says that day's places")
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        picture.name = "plan-sheet-day-2"
+        picture.lifetime = .keepAlways
+        add(picture)
         expect(grabber, "half", "and the sheet stayed where it was")
         app.buttons["Edit"].firstMatch.tap()
         // The form is the proof the tap landed: wait for it, then for the sheet to leave. A slow runner took 2 s to show the form and kept the sheet in

@@ -2,6 +2,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // /login on the admin site is a plain card: no product pitch, no sign-up, no links to pages the admin
 // site does not serve. On the public site it is unchanged.
@@ -46,7 +47,7 @@ test("the consumer copy never flashes up on the admin site while the config load
   await expect(page.getByRole("heading", { name: /Sign in/, level: 1 })).toBeVisible();
   await expect(page.getByText(/Your Rivian companion/)).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Sign in to Rivolt Admin" })).toBeVisible({ timeout: 5000 });
-  await page.waitForTimeout(300);
+  await quiet(page);
   await expect(page.getByText(/Your Rivian companion/)).toHaveCount(0);
 });
 

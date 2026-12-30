@@ -1,11 +1,12 @@
-// The basemap under the share card's route: the area the drive went through, drawn by MapLibre off screen from our own
-// tiles and copied into a canvas the card painter lays under the line. The style is the app's own dark basemap with no symbol layer (so no labels at
-// any zoom), no glyphs, no sprite, no terrain and no radar: the only requests are same-origin /api/maps/tiles reads. The route is the server's trimmed
+// The basemap under a shared picture's route: the area the drive went through, drawn by MapLibre off screen from our own tiles and copied into a
+// canvas the card painter uses. The dark share card gets the app's dark basemap with no symbol layer (so no labels at any zoom) and no glyphs; the
+// receipts are light paper and get a light map, with the names of states and larger cities only when the picture names places anyway. No sprite, no
+// terrain and no radar: the only requests are same-origin tile reads and, for names, our own font files. The route is the server's trimmed
 // postcard route (both ends and the saved home already cut off), so the map shows no more than the line did. The map is framed to the segments with at
 // least 10% padding and never past zoom 12, carries no marker, pin, scale or compass, and the result is pixels only: no coordinates leave this module
 // except as the line's pixel positions in the picture.
-import type { LngLatBoundsLike, StyleSpecification } from "maplibre-gl";
-import { tilesPMTilesURL } from "../lib/config";
+import type { LayerSpecification, LngLatBoundsLike, StyleSpecification } from "maplibre-gl";
+import { tilesGlyphsURL, tilesPMTilesURL } from "../lib/config";
 import { decodePolyline } from "../lib/polyline";
 import { loadMapLibre } from "./loader";
 import { buildStyle } from "./style";
@@ -14,6 +15,8 @@ import { webglAvailable } from "./webgl";
 export type Basemap = {
   // The map picture, drawn at twice the CSS size so the card (1080 px) stays sharp.
   image: HTMLCanvasElement;
+  // On paper the route is already in the picture, under the names, and `lines` is empty.
+  paper: boolean;
   // The segments projected into the picture's CSS pixels (w x h), each kept apart so a cut-off stretch is never joined by a line.
   lines: [number, number][][];
   w: number;
@@ -30,9 +33,51 @@ export function shareBasemapStyle(origin: string, tilesPath: string): StyleSpeci
   return buildStyle({ flavor: "dark", origin, tilesPath, glyphsPath: "", dem: null });
 }
 
+// What the light map changes in the app's light basemap. The picture is 1080 px wide and mostly looked at about 360 px wide on a phone, so borders,
+// main roads and names are drawn about three times as large as on a map in the app, and in colors that hold up next to the paper.
+const PAPER_FILL: Record<string, string> = { background: "#E9EBE6", earth: "#E9EBE6", water: "#A9CBE3" };
+const PAPER_LINE: Record<string, [color: string, width: number]> = { water_river: ["#A9CBE3", 3], boundaries_country: ["#6B7280", 4], boundaries: ["#8A919C", 3] };
+export const PAPER_ROUTE = "#047857";
+const PAPER_NAMES: Record<string, { size: number; color: string }> = { places_region: { size: 24, color: "#6B7280" }, places_locality: { size: 31, color: "#1F2937" } };
+
+// paperBasemapStyle is the map on the light receipts: the app's light basemap with the route in it, and names of states and larger cities on top when
+// `glyphsPath` is given. Without it there is no symbol layer at all.
+export function paperBasemapStyle(origin: string, tilesPath: string, glyphsPath: string, paths: [number, number][][]): StyleSpecification {
+  const style = buildStyle({ flavor: "light", origin, tilesPath, glyphsPath, dem: null });
+  const layers = style.layers.flatMap((l): LayerSpecification[] => {
+    const with_ = (paint: object, layout: object = {}) => [{ ...l, paint: { ...(l as { paint?: object }).paint, ...paint }, layout: { ...(l as { layout?: object }).layout, ...layout } } as LayerSpecification];
+    if (l.type === "symbol") {
+      const n = PAPER_NAMES[l.id];
+      if (!n) return [];
+      const state = l.id === "places_region";
+      return with_(
+        { "text-color": n.color, "text-halo-color": "#F7F8F5", "text-halo-width": 4 },
+        { "text-size": n.size, "text-font": ["Noto Sans Medium"], "text-padding": 10, ...(state ? { "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]], "text-letter-spacing": 0.08, "text-variable-anchor": ["center", "top", "bottom", "left", "right"] } : { "text-variable-anchor": ["left", "right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right"], "text-radial-offset": 0.8 }) },
+      );
+    }
+    if (l.type === "background") return with_({ "background-color": PAPER_FILL.background });
+    if (PAPER_FILL[l.id]) return with_({ "fill-color": PAPER_FILL[l.id] });
+    if (PAPER_LINE[l.id]) return with_({ "line-color": PAPER_LINE[l.id][0], "line-width": PAPER_LINE[l.id][1] });
+    if (/^roads_.*casing/.test(l.id)) return []; // the lines below are the whole road at this size
+    if (/^roads_(tunnels_|bridges_)?highway$/.test(l.id)) return with_({ "line-color": "#C9A25E", "line-width": 4 });
+    if (/^roads_(tunnels_|bridges_)?major$/.test(l.id)) return with_({ "line-color": "#CFCBBE", "line-width": 2 });
+    return [l];
+  });
+  const line = (id: string, color: string, width: number) => ({ id, type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": color, "line-width": width } }) as LayerSpecification;
+  // The last layer gets its room first: a state's name before a city's.
+  layers.sort((a, b) => Number(a.id === "places_region") - Number(b.id === "places_region"));
+  const names = layers.findIndex((l) => l.type === "symbol");
+  layers.splice(names < 0 ? layers.length : names, 0, line("route-casing", "#FFFFFF", 17), line("route", PAPER_ROUTE, 10));
+  // Unseen letters along the route take their room before any name does, so names keep off the line.
+  if (names >= 0)
+    layers.push({ id: "route-room", type: "symbol", source: "route", layout: { "symbol-placement": "line", "symbol-spacing": 14, "text-field": "o", "text-font": ["Noto Sans Medium"], "text-size": 10, "text-padding": 0, "text-allow-overlap": true }, paint: { "text-opacity": 0 } });
+  const coordinates = paths.map((p) => p.map(([lat, lon]) => [lon, lat]));
+  return { ...style, layers, sources: { ...style.sources, route: { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates } } } } };
+}
+
 // renderShareBasemap draws the basemap for the segments into a w x h box, or null when it cannot (no tile archive, no WebGL, a tile read that
 // failed, aborted): the card then carries the plain line.
-export async function renderShareBasemap(segments: string[], w: number, h: number, signal?: AbortSignal): Promise<Basemap | null> {
+export async function renderShareBasemap(segments: string[], w: number, h: number, look: { paper?: boolean; names?: boolean } = {}, signal?: AbortSignal): Promise<Basemap | null> {
   const tiles = tilesPMTilesURL();
   if (!tiles.startsWith("/") || !webglAvailable()) return null;
   const paths = segments.map((s) => decodePolyline(s, 6)).filter((p) => p.length >= 2);
@@ -55,7 +100,7 @@ export async function renderShareBasemap(segments: string[], w: number, h: numbe
   document.body.appendChild(el);
   const map = new ml.Map({
     container: el,
-    style: shareBasemapStyle(location.origin, tiles),
+    style: look.paper ? paperBasemapStyle(location.origin, tiles, look.names ? tilesGlyphsURL() : "", paths) : shareBasemapStyle(location.origin, tiles),
     bounds: [[minLon, minLat], [maxLon, maxLat]] as LngLatBoundsLike,
     fitBoundsOptions: { padding: { top: h * PAD, bottom: h * PAD, left: w * PAD, right: w * PAD }, maxZoom: BASEMAP_MAX_ZOOM },
     interactive: false,
@@ -91,13 +136,13 @@ export async function renderShareBasemap(segments: string[], w: number, h: numbe
     const g = image.getContext("2d");
     if (!g) return null;
     g.drawImage(src, 0, 0);
-    const lines = paths.map((p) =>
+    const lines = look.paper ? [] : paths.map((p) =>
       p.map(([lat, lon]) => {
         const pt = map.project([lon, lat]);
         return [pt.x, pt.y] as [number, number];
       }),
     );
-    return { image, lines, w, h };
+    return { image, paper: !!look.paper, lines, w, h };
   } catch {
     return null;
   } finally {
