@@ -339,7 +339,7 @@ test("own CSV file · pick the columns · 390px", async ({ browser }) => {
   });
   await page.goto("/settings?tab=data#import-history");
   const card = page.locator("[data-history-import]");
-  await card.getByLabel("Another app (CSV file)").check();
+  await card.getByLabel("Other tools (CSV)").check();
   await card.getByRole("button", { name: "Continue" }).click();
   await card.locator('input[type="file"]').setInputFiles({ name: "mine.csv", mimeType: "text/csv", buffer: Buffer.from("Left,Arrived,How far (km)\n") });
   const check = card.getByRole("button", { name: "Check file" });

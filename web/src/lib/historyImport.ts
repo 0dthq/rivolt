@@ -47,7 +47,7 @@ export const SOURCES: SourceInfo[] = [
   },
   {
     id: "csv",
-    label: "Another app (CSV file)",
+    label: "Other tools (CSV)",
     how: ["Save your drives or your charges as a CSV file with a header line.", "Add one file at a time, then say which column is which."],
     files: "One CSV file",
     help: "",
