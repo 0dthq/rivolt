@@ -196,3 +196,50 @@ describe("snapToRoads across a hole", () => {
     expect(plan!.filledShare).toBeGreaterThan(0.3);
   });
 });
+
+// The matcher answers a short hole with a road of its own, and on a long drive the whole-trace ratio guard cannot see it.
+describe("snapToRoads where the matcher bridges a hole", () => {
+  // 200 positions 90 m apart along the road, nothing between position 99 and `skip` metres further on.
+  function long(skip: number): SnapPoint[] {
+    return Array.from({ length: 200 }, (_, i) => ({ lat: LAT0, lon: LON0 + (i * 90 + (i >= 100 ? skip : 0)) / M_PER_DEG_LON, t: 1_000_000 + i * 7 + (i >= 100 ? 30 : 0), s: 30 }));
+  }
+  // The matcher follows the points but crosses the hole by way of `matcherBend` metres to the north, the router by way of `routerBend`.
+  function roads(matcherBend: number, routerBend: number) {
+    const bent = (a: [number, number], z: [number, number], bend: number): [number, number] => [(a[0] + z[0]) / 2 + bend / 111111, (a[1] + z[1]) / 2];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: { body: string }) => {
+        const b = JSON.parse(init.body);
+        if (url.endsWith("/route")) {
+          const [a, z] = b.locations.map((p: { lat: number; lon: number }) => [p.lat, p.lon] as [number, number]);
+          return { ok: true, json: async () => ({ trip: { legs: [{ shape: encode6([a, bent(a, z, routerBend), z]) }] } }) };
+        }
+        const line = b.shape.map((p: { lat: number; lon: number }) => [p.lat, p.lon] as [number, number]);
+        const at = line.findIndex((p: [number, number], i: number) => i > 0 && (p[1] - line[i - 1][1]) * M_PER_DEG_LON > 500);
+        const geom = at < 0 ? line : [...line.slice(0, at), bent(line[at - 1], line[at], matcherBend), ...line.slice(at)];
+        return { ok: true, json: async () => ({ code: "Ok", matchings: [{ geometry: encode6(geom), confidence: 1 }], tracepoints: b.shape.map(() => ({ matchings_index: 0 })) }) };
+      }),
+    );
+  }
+  const northmost = (c: [number, number][]) => Math.max(...c.map((p) => (p[0] - LAT0) * 111111));
+
+  it("leaves the hole unfilled when no road across it is short", async () => {
+    roads(1500, 1500);
+    const plan = await snapToRoads(long(900), new AbortController().signal);
+    expect(plan!.parts.map((p) => p.kind)).toEqual(["matched", "unfilled", "matched"]);
+    for (const p of plan!.parts) expect(northmost(p.coords)).toBeLessThan(10);
+  });
+
+  it("takes the router's short road over the matcher's long one", async () => {
+    roads(1500, 100);
+    const plan = await snapToRoads(long(900), new AbortController().signal);
+    expect(plan!.parts.map((p) => p.kind)).toEqual(["matched", "filled", "matched"]);
+    expect(northmost(plan!.parts[1].coords)).toBeLessThan(110);
+  });
+
+  it("keeps a road that bends a little across the hole", async () => {
+    roads(300, 300);
+    const plan = await snapToRoads(long(900), new AbortController().signal);
+    expect(plan!.parts.map((p) => p.kind)).toEqual(["matched"]);
+  });
+});

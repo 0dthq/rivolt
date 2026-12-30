@@ -175,6 +175,48 @@ export type SnapPlan = {
   filledShare: number;
 };
 
+type LatLon = [number, number];
+
+// Where on the line the point comes closest at or after segment `from`: the segment, the point there, and how far along the line it is.
+function onLine(line: LatLon[], p: LatLon, from: number) {
+  const k = Math.cos((p[0] * Math.PI) / 180);
+  let best = { seg: from, at: line[from], along: 0, off: Infinity };
+  let run = 0;
+  for (let i = 0; i + 1 < line.length; i++) {
+    const [a, z] = [line[i], line[i + 1]];
+    const len = apart(a, z);
+    if (i >= from) {
+      const dy = z[0] - a[0];
+      const dx = (z[1] - a[1]) * k;
+      const f = dx || dy ? Math.min(1, Math.max(0, ((p[1] - a[1]) * k * dx + (p[0] - a[0]) * dy) / (dx * dx + dy * dy))) : 0;
+      const at: LatLon = [a[0] + f * dy, a[1] + f * (z[1] - a[1])];
+      const off = apart(at, p);
+      if (off < best.off) best = { seg: i, at, along: run + f * len, off };
+    }
+    run += len;
+  }
+  return best;
+}
+
+// cutDetours breaks a matched line wherever it crosses a hole by a road far longer than the straight line: the matcher bridges short
+// holes itself, and where the truck was off the roads (or on a way the map does not have) it can only invent one. The hole then goes
+// through the same road route and length check as any other.
+function cutDetours(line: LatLon[], holes: [LatLon, LatLon][]): LatLon[][] {
+  const out: LatLon[][] = [];
+  let rest = line;
+  for (const [a, z] of holes) {
+    if (rest.length < 2) break;
+    const from = onLine(rest, a, 0);
+    const to = onLine(rest, z, from.seg);
+    if (from.off > SEARCH_RADIUS_M || to.off > SEARCH_RADIUS_M) continue;
+    if (to.along - from.along <= MAX_FILL_RATIO * apart(a, z) + FILL_SLACK_M) continue;
+    out.push([...rest.slice(0, from.seg + 1), from.at]);
+    rest = [to.at, ...rest.slice(to.seg + 1)];
+  }
+  out.push(rest);
+  return out;
+}
+
 // Render the raw GPS chord polyline for a segment we don't want to
 // trust the matcher with — parking-lot maneuvers, sub-200m drives,
 // trace-too-short cases. The raw trace IS the actual recorded path,
@@ -272,7 +314,12 @@ export async function snapToRoads(
     const last = chunks[chunks.length - 1];
     const tail: [number, number] = [seg[seg.length - 1].lat, seg[seg.length - 1].lon];
     if (apart(head, chunks[0][0]) > TAIL_TOLERANCE_M) pieces.push({ kind: "raw", coords: [head] });
-    for (const c of chunks) pieces.push({ kind: "matched", coords: c });
+    const holes: [LatLon, LatLon][] = [];
+    for (let i = 1; i < seg.length; i++) {
+      const step: [LatLon, LatLon] = [[seg[i - 1].lat, seg[i - 1].lon], [seg[i].lat, seg[i].lon]];
+      if (apart(...step) >= HOLE_M) holes.push(step);
+    }
+    for (const c of chunks.flatMap((c) => cutDetours(c, holes))) pieces.push({ kind: "matched", coords: c });
     if (apart(last[last.length - 1], tail) > TAIL_TOLERANCE_M) pieces.push({ kind: "raw", coords: [tail] });
   }
 
