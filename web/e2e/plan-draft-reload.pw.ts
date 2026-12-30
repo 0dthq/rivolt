@@ -32,8 +32,10 @@ test("the planner form survives an asset-guard reload", async ({ browser }) => {
 
 // The route map's chunk goes missing after Plan is pressed (a deploy under an open tab). The planner used to be unmounted by the failed
 // import before asset-guard said "rivolt:before-reload", so the form and the plan were lost without a word.
-async function askTwoDays(page: Page, fail: "once" | "always") {
+async function askTwoDays(page: Page, fail: "once" | "always", opts: { forget?: boolean } = {}) {
   await stubApi(page);
+  // asset-guard counts its reloads for two minutes: forgetting them on each load stands for failures further apart than that.
+  if (opts.forget) await page.addInitScript(() => window.sessionStorage.removeItem("rivolt.assetReloads"));
   const asked = { plans: 0, loads: 0 };
   let failed = 0;
   await page.route("**/assets/TripRouteMap-*.js", (r) => (fail === "always" || failed++ === 0 ? r.abort() : r.fallback()));
@@ -91,5 +93,21 @@ test("a route map that keeps failing: two reloads, then the filled form and a me
   await expect(page.getByText("The map didn't load").first()).toBeVisible();
   await formIsFilled(page);
   expect(asked).toEqual({ plans: 3, loads: 2 });
+  // Its button reloads with the trip kept, and the plan that was on screen is made again.
+  await page.getByRole("button", { name: "Reload the page" }).first().click();
+  await expect.poll(() => asked.loads, { timeout: 10_000 }).toBe(3);
+  await expect(page.locator("[data-day-card]")).toHaveCount(2);
+  await formIsFilled(page);
+  expect(asked.plans).toBe(4);
+  await ctx.close();
+});
+
+test("failures too far apart for asset-guard to count still plan again only once · phone", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
+  const page = await ctx.newPage();
+  const asked = await askTwoDays(page, "always", { forget: true });
+  await expect(page.getByText("so there is no plan yet")).toBeInViewport({ timeout: 15_000 });
+  await formIsFilled(page);
+  expect(asked).toEqual({ plans: 2, loads: 2 });
   await ctx.close();
 });

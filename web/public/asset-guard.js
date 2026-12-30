@@ -11,8 +11,7 @@
 // without, the app's own polyfills.
 //
 // Just before it reloads, it fires "rivolt:before-reload" on window, synchronously, so a page with work in progress (the trip planner's
-// form) can put it in sessionStorage; the page restores it on its next load. A listener that throws is ignored. The event's detail.n
-// says which reload of the window this is.
+// form) can put it in sessionStorage; the page restores it on its next load. A listener that throws is ignored.
 //
 // The file name is fixed (not hashed): bump ?v= in index.html on ANY change
 // here, or browsers and Cloudflare may keep the old copy (the server gives
@@ -41,10 +40,9 @@
       return false;
     }
     pending = true;
-    var n = state.n; // 1 for the first reload in the window, 2 for the last
     setTimeout(function () {
       try {
-        window.dispatchEvent(new CustomEvent("rivolt:before-reload", { detail: { n: n } }));
+        window.dispatchEvent(new CustomEvent("rivolt:before-reload"));
       } catch (e) {
         /* no CustomEvent, or a listener threw: reload anyway */
       }
