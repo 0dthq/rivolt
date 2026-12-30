@@ -89,7 +89,7 @@ func TestAppWritesAreAllowedByTheServer(t *testing.T) {
 		entries = append(entries, k)
 	}
 	entries = append(entries, "POST /api/app/export", "POST /api/data/delete-range", "DELETE /api/data/account") // stepUpRoutes
-	entries = append(entries, "DELETE /api/auth/sessions/{x}", "PUT /api/vehicles/{id}/profile", "PUT /api/trips/saved/{id}", "POST /api/trips/saved/{id}/link", "POST /api/trips/saved/{id}/unlink", "POST /api/trips/saved/{id}/receipt", "PUT /api/ledger/trips/{id}/name",
+	entries = append(entries, "DELETE /api/auth/sessions/{x}", "PUT /api/vehicles/{id}/profile", "PUT /api/trips/saved/{id}", "POST /api/trips/saved/{id}/link", "POST /api/trips/saved/{id}/unlink", "POST /api/trips/saved/{id}/receipt", "PUT /api/trips/saved/{id}/next-stop", "PUT /api/ledger/trips/{id}/name",
 		"POST /api/ledger/trips", "PUT /api/ledger/trips/{id}", "DELETE /api/ledger/trips/{id}",
 		"PUT /api/charges/{id}/charger", "POST /api/charges/{id}/charger/skip", "PATCH /api/own-chargers/{id}", "POST /api/own-chargers/{id}/unfill", "DELETE /api/own-chargers/{id}")
 	sort.Strings(entries)

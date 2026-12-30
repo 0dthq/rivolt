@@ -100,6 +100,7 @@ struct TripPlanView: View {
                             }
                             TripPlanResult(model: model, metric: NowFormat.usesMetric)
                             if model.plan != nil { SaveTripSection(model: model, saved: saved) }
+                            if let active = model.shown.saved { NextStopSection(saved: active) }
                             if let active = model.shown.saved { PlanVsActualSection(saved: active) }
                             SavedTripsList(model: model, saved: saved)
                         }
