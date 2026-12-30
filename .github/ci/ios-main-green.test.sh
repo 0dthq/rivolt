@@ -93,9 +93,6 @@ jobs 27 "$unit" "$build" "$data" "$trips" "$(job "ui-tests (rest)" success xcode
 case_ "a job with no Mac named does not count" "$m" 1 "$none" "$(pr 27 "$p")"
 full 28; jq '.total_count += 1' "$t/jobs/28.json" >"$t/j" && mv "$t/j" "$t/jobs/28.json"
 case_ "a jobs answer that is not complete does not count" "$m" 1 "$none" "$(pr 28 "$p")"
-jobs 24 "$unit" "$build" "$data" "$trips" "$rest" "$(job "ui-tests (plan-small)" failure)"
-case_ "a red small-phone group on main does not hold a release" "$c3" 0 "runs/24" "$(run 24 "$c3" push completed failure)"
-
 # Every job by name: one that is missing or renamed never passes, on main or on a PR.
 jobs 34 "$unit" "$build" "$data" "$rest"
 case_ "a run without one UI group does not count" "$m" 1 "$none" "$(pr 34 "$p")"

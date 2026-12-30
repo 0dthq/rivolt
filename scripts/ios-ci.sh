@@ -17,10 +17,8 @@ MAX_AGAIN=5
 WHOLE_AGAIN_BEFORE_S=900
 
 tmp=${RUNNER_TEMP:?RUNNER_TEMP is not set}
-# A second run of UI tests in one job (the small phone) says so in IOS_CI_NAME: its files are its own.
-name=${IOS_CI_NAME:+-$IOS_CI_NAME}
-first="$tmp/ui$name.xcresult"
-again="$tmp/ui-again$name.xcresult"
+first="$tmp/ui.xcresult"
+again="$tmp/ui-again.xcresult"
 
 resolve() {
   # MapLibre is a binary download from a GitHub release: on Dec 1 every iOS job failed on it for an hour (HTTP 618). Same derived data as the
@@ -99,7 +97,7 @@ ui_tests() {
     echo "$n UI test(s) failed of ${total:-?}; not running them again (more than $MAX_AGAIN, or the shard died too late to start over)"
     return "$rc"
   fi
-  printf '%s\n' "$failed" > "$tmp/again$name.txt"
+  printf '%s\n' "$failed" > "$tmp/again.txt"
   xcrun simctl shutdown "$udid" 2>/dev/null || true
   xcrun simctl erase "$udid" || return "$rc"
   boot "$udid" || return "$rc"
@@ -132,17 +130,17 @@ retried() {
 ui_summary() {
   local shard=$1 s1="$tmp/summary-first.json" s2="$tmp/summary-again.json" sum="$tmp/summary.json"
   local have1=0 have2=0
-  rm -f "$sum" "$tmp/rescued$name.txt"
+  rm -f "$sum" "$tmp/rescued.txt"
   report "$first" "$s1" && have1=1
   if [ -e "$again" ]; then
     echo "-- once more, on a fresh simulator:"
     report "$again" "$s2" && have2=1
   fi
-  if [ "$have1" = 1 ] && [ "$have2" = 1 ] && [ -s "$tmp/again$name.txt" ]; then
+  if [ "$have1" = 1 ] && [ "$have2" = 1 ] && [ -s "$tmp/again.txt" ]; then
     # The second run had only the first run's failures: they replace those, the rest of the first run stands.
     jq -s '.[0] + {passedTests: (.[0].passedTests + .[1].passedTests), failedTests: .[1].failedTests, result: .[1].result}' "$s1" "$s2" > "$sum"
     xcrun xcresulttool get test-results tests --path "$again" --compact \
-      | jq -r '.. | objects | select(.nodeType? == "Test Case" and .result? == "Passed") | .nodeIdentifier // .name' > "$tmp/rescued$name.txt" || true
+      | jq -r '.. | objects | select(.nodeType? == "Test Case" and .result? == "Passed") | .nodeIdentifier // .name' > "$tmp/rescued.txt" || true
   elif [ "$have2" = 1 ]; then
     cp "$s2" "$sum"   # the whole shard ran again
   elif [ "$have1" = 1 ]; then
@@ -154,16 +152,16 @@ ui_summary() {
   total=$(jq -r '.totalTestCount' "$sum")
   if [ "${total:-0}" -lt 1 ]; then echo "no UI tests ran"; exit 1; fi
   # Flakes: a pass for the job, named here and in the job summary so the flaky list can be counted run by run.
-  { retried "$first"; [ -e "$again" ] && retried "$again"; } | sort -u > "$tmp/retried$name.txt"
-  if [ -s "$tmp/retried$name.txt" ]; then echo "passed on retry: $(paste -sd, "$tmp/retried$name.txt")"; fi
-  if [ -s "$tmp/rescued$name.txt" ]; then echo "passed on a fresh simulator: $(paste -sd, "$tmp/rescued$name.txt")"; fi
+  { retried "$first"; [ -e "$again" ] && retried "$again"; } | sort -u > "$tmp/retried.txt"
+  if [ -s "$tmp/retried.txt" ]; then echo "passed on retry: $(paste -sd, "$tmp/retried.txt")"; fi
+  if [ -s "$tmp/rescued.txt" ]; then echo "passed on a fresh simulator: $(paste -sd, "$tmp/rescued.txt")"; fi
   # A green job with a second try keeps its result bundles too: they are all there is of the first try (ios.yml uploads them).
-  if [ -e "$again" ] || [ -s "$tmp/retried$name.txt" ]; then echo "second_try=true" >> "${GITHUB_OUTPUT:-/dev/null}"; fi
+  if [ -e "$again" ] || [ -s "$tmp/retried.txt" ]; then echo "second_try=true" >> "${GITHUB_OUTPUT:-/dev/null}"; fi
   {
     echo "### iOS UI tests ($shard)"
     jq -r '"\(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped (\(.totalTestCount) total)"' "$sum"
-    if [ -s "$tmp/retried$name.txt" ]; then echo; echo "Passed on retry (flaky):"; sed 's/^/- /' "$tmp/retried$name.txt"; fi
-    if [ -s "$tmp/rescued$name.txt" ]; then echo; echo "Failed, then passed on a fresh simulator (flaky):"; sed 's/^/- /' "$tmp/rescued$name.txt"; fi
+    if [ -s "$tmp/retried.txt" ]; then echo; echo "Passed on retry (flaky):"; sed 's/^/- /' "$tmp/retried.txt"; fi
+    if [ -s "$tmp/rescued.txt" ]; then echo; echo "Failed, then passed on a fresh simulator (flaky):"; sed 's/^/- /' "$tmp/rescued.txt"; fi
   } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 

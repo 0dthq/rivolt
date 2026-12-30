@@ -217,8 +217,7 @@ def tail(path, n=30):
 
 
 def wanted(cond, env, failed_step, sim_ok):
-    """Whether a `run:` step's `if:` holds here, for the shapes ios.yml uses: parts joined by &&. The small phone's planner run is for main and
-    manual runs, which a local run of a PR is not."""
+    """Whether a `run:` step's `if:` holds here, for the shapes ios.yml uses: parts joined by &&."""
     body = re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", cond.strip())
     parts = [p.strip() for p in (body.group(1) if body else cond).split("&&")]
     status = False
@@ -231,8 +230,6 @@ def wanted(cond, env, failed_step, sim_ok):
             status = True
         elif part == "steps.sim.outcome == 'success'":
             ok = ok and sim_ok
-        elif part == "github.event_name != 'pull_request'":
-            ok = False
         else:
             raise Unsupported(f"if: {cond}")
     return ok and (status or not failed_step)   # GitHub adds success() to a condition with no status function
@@ -244,7 +241,7 @@ def run_steps(job, ctx, base_env, checkout, log, job_deadline, out_file, xcodebu
     for step in job["steps"]:
         sname = step.get("name", "(unnamed)")
         sid = step.get("id")
-        bad = set(step) - {"continue-on-error", "name", "id", "run", "env", "uses", "with", "if", "working-directory", "timeout-minutes"}
+        bad = set(step) - {"name", "id", "run", "env", "uses", "with", "if", "working-directory", "timeout-minutes"}
         if bad:
             raise Unsupported(f"step '{sname}' has " + ", ".join(sorted(bad)))
         if "uses" in step:
@@ -292,8 +289,7 @@ def run_steps(job, ctx, base_env, checkout, log, job_deadline, out_file, xcodebu
             ctx["steps"][sid] = {"outcome": outcome, "outputs": outs}
         if rc != 0:
             print(f"-- FAILED: {sname} (exit {rc})")
-            if step.get("continue-on-error") is not True:
-                failed_step = failed_step or sname
+            failed_step = failed_step or sname
     return failed_step
 
 

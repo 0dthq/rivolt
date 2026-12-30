@@ -4,7 +4,8 @@
 #   .github/ci/ios-main-green.sh SHA
 #
 # One full run is enough. Either of these passes:
-#   1. The merged PR's own full run (label full-ci): SHA is on main's first-parent line, the PR head is an ancestor of it, ios/, ios.yml, scripts/ios-ci.sh and the UI split (scripts/ios_split.py, ios-times.tsv) are
+#   1. The merged PR's own full run (label full-ci): SHA is on main's first-parent line, the PR head is an ancestor of it, ios/, ios.yml, scripts/ios-ci.sh and the UI split
+#      (scripts/ios_split.py, ios-times.tsv) are
 #      byte-identical in both, and no other commit since touched them. The last part matters because a PR run checks out the PR merged with
 #      main, not the head it is listed under: a change on main that was later reverted would have been in the run and not in SHA.
 #   2. A run on main (a push or a manual run) for a commit with the same ios/ tree. Matching the tree, not the commit: ios.yml only runs for
@@ -14,8 +15,8 @@
 # scripts/ios-ci-local.sh runs the workflow's own steps for that head on a maintainer's Mac and posts it. GitHub lets only accounts that can
 # write to the repo post a status, and one posted by a bot or a workflow does not count. A job that started on GitHub and failed, timed out or was
 # cancelled still fails here, also when a later try never started, until it passes there. One exception: a UI group our own workflows stopped
-# (pr-closed-cancel.yml, when the PR merged) before its first test had started counts as never run; see stopped_by_us. The small-phone
-# group, ui-tests (plan-small), repeated tests of the other groups and did not hold a release (now a step of ui-tests (trips)); screenshots and appstore are not part of the suite.
+# (pr-closed-cancel.yml, when the PR merged) before its first test had started counts as never run; see stopped_by_us.
+#
 # When neither passes it fails, naming the main run to look at. A red run turns green by re-running its failed jobs (Actions: Re-run failed
 # jobs); then run the TestFlight job again.
 #
@@ -42,7 +43,7 @@ suite_passed() {
   jobs=$(jobs_of "$1") || return 1
   jq -e --argjson needed "$needed" '
     [.jobs[] | select(any(.labels[]; startswith("ubuntu")) | not)
-             | select(.name | IN("screenshots", "appstore", "ui-tests (plan-small)") | not)] as $mac
+             | select(.name | IN("screenshots", "appstore") | not)] as $mac
     | (.total_count == (.jobs | length))
       and ($needed - [$mac[].name] == [])
       and all($mac[]; .conclusion == "success" and (.runner_name // "") != "")' >/dev/null <<<"$jobs"
@@ -104,7 +105,7 @@ pr_suite_passed() {
   # As files: a long list does not fit in one argument on Linux.
   jq -er --argjson needed "$needed" --argjson stopped "$stopped" --slurpfile t <(printf '%s' "$tries") --slurpfile s <(printf '%s' "$statuses") '
     $t[0] as $tries | $s[0] as $statuses |
-    def exempt: .name | IN("screenshots", "appstore", "ui-tests (plan-small)");
+    def exempt: .name | IN("screenshots", "appstore");
     # Cancelled with a Mac: it started, and GitHub also calls a job cancelled that hung until its time limit.
     def ran: .conclusion != null and .conclusion != "skipped" and (.conclusion != "cancelled" or ((.runner_name // "") != "" and (.id | IN($stopped[]) | not)));
     def locally: ("local/" + .) as $c

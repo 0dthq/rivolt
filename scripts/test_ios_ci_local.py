@@ -56,7 +56,6 @@ class T(unittest.TestCase):
         self.assertFalse(r.wanted(alive, env, None, False))
         self.assertTrue(r.wanted("env.UNIT == 'true'", env, None, True))
         self.assertFalse(r.wanted("env.UNIT == 'true'", env, "an earlier step", True))
-        self.assertFalse(r.wanted("${{ !cancelled() && github.event_name != 'pull_request' }}", env, None, True))
         for bad in ("failure()", "success() || failure()", "github.ref == 'x'"):
             with self.assertRaises(r.Unsupported):
                 r.wanted(bad, env, None, True)
@@ -136,16 +135,10 @@ class T(unittest.TestCase):
     def test_unsupported_features_refuse(self):
         for steps in ([{"name": "x", "run": "true", "if": "github.event_name == 'push'"}],
                       [{"name": "x", "run": "echo ${{ secrets.KEY }}"}],
-                      [{"name": "x", "run": "true", "shell": "zsh"}],
+                      [{"name": "x", "run": "true", "continue-on-error": True}],
                       [{"name": "x", "uses": "evil/action@v1"}]):
             with self.assertRaises(r.Unsupported):
                 self.go(wf(steps))
-
-    def test_a_continue_on_error_step_leaves_the_check_green(self):
-        steps = [{"name": "small", "run": "exit 1", "continue-on-error": True},
-                 {"name": "after", "run": 'echo \'{"passedTests":1,"failedTests":0,"skippedTests":0,"totalTestCount":1}\' > "$RUNNER_TEMP/summary.json"'}]
-        rc, res = self.go(wf(steps))
-        self.assertEqual((rc, res["state"], res["totalTestCount"]), (0, "success", 1))
 
     def test_build_cache_steps_are_skipped(self):
         marker = os.path.join(self.tmp, "ran")
@@ -346,7 +339,6 @@ class RealWorkflow(unittest.TestCase):
             if name == "build-test" or name.startswith("ui-tests"):
                 self.assertTrue(any("ui-summary" in s for s in ran), name + ": the UI summary step did not run")
                 self.assertEqual(any("xcodebuild test" in s for s in ran), name == "build-test", name + ": the unit tests")
-                self.assertFalse(any("iPhone 17e" in s for s in ran), name + ": the small phone is for main and manual runs")
             names.append(name)
         self.assertIn("build-test", names)
         self.assertIn("ui-tests (data)", names)
