@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
-import { currentMonth, ledgerMonthFixture, ledgerSummaryFixture, shiftMonth } from "../src/lib/ledger";
+import { currentMonth, ledgerMonthFixture, shiftMonth } from "../src/lib/ledger";
 import { e2eNow } from "./clock";
 
 // Off-peak savings on Money: what moving home charging into the user's off-peak windows could have saved, always an estimate,
@@ -16,8 +16,6 @@ const LAST = shiftMonth(currentMonth(NOW), -1);
 
 async function open(page: Page, answer: (month: string) => object, asked: string[], opts: { card?: boolean } = {}) {
   await stubApi(page, { scenario: "parked" });
-  // A returning visit: with no room remembered, a late card stays out until the next one.
-  await page.addInitScript(() => window.localStorage.setItem(`rivolt.moneyRoom.savings.${window.innerWidth}`, "200"));
   await page.route("**/api/ledger/monthly**", (r) => r.fulfill({ json: ledgerMonthFixture(currentMonth(NOW), NOW) }));
   await page.route("**/api/ledger/savings**", (r) => {
     const m = new URL(r.request().url()).searchParams.get("month") ?? "";
@@ -161,146 +159,59 @@ test("share nudge: its button opens the sheet and uses the nudge up", async ({ b
   await ctx.close();
 });
 
-// The receipts carry buttons: once they are on screen nothing is put above them (KeptRoom).
+// The receipts carry buttons, so nothing is put above them once they are drawn: a card that answers later is below them for that visit.
 const SAVED = { month: LAST, currency: "USD", could_have_saved: 12.4, sessions_moved: 9, sessions_left_out: 0, sessions_considered: 12 };
 
-// Opens Money with the savings and off-peak answers held back, and reads the first receipt's place in the document (so the browser holding the
-// scroll cannot hide a move).
-async function held(page: Page) {
-  const gate = { release: () => {}, saved: true };
-  let wait = Promise.resolve();
-  const hold = () => (wait = new Promise<void>((done) => (gate.release = done)));
+test("receipts stay put: a late card and prompt go below them, and stand above on the next visit", async ({ page }) => {
+  let release = () => {};
+  let wait = new Promise<void>((done) => (release = done));
+  let saved = false;
   await page.setViewportSize({ width: 390, height: 844 });
   await stubApi(page, { scenario: "parked" });
   await page.route("**/api/ledger/monthly**", (r) => r.fulfill({ json: ledgerMonthFixture(currentMonth(NOW), NOW) }));
   await page.route("**/api/settings/charging/", (r) => r.fulfill({ json: { home_price_per_kwh: 0.11, home_currency: "USD" } }));
   await page.route("**/api/settings/charging/offpeak", async (r) => {
     await wait;
-    await r.fulfill({ json: { configured: !gate.saved } });
+    await r.fulfill({ json: { configured: false } });
   });
   await page.route("**/api/ledger/savings**", async (r) => {
     await wait;
-    await r.fulfill(gate.saved ? { json: SAVED } : { status: 404, json: {} });
+    await r.fulfill(saved ? { json: SAVED } : { status: 404, json: {} });
   });
   const first = page.locator("[data-ui-area=m-receipts] li").first();
-  const place = () => first.evaluate((e) => e.getBoundingClientRect().top + window.scrollY);
-  const visit = async (saved: boolean) => {
-    gate.saved = saved;
-    hold();
-    await page.goto("/money");
-    await expect(first).toBeVisible();
-    await expect(page.getByRole("region", { name: "Statement" })).toBeVisible();
-    return place();
-  };
-  // Lets the answers through and waits until the page has drawn them.
-  const answer = async () => {
-    const savings = page.waitForResponse("**/api/ledger/savings**");
-    gate.release();
-    await (await savings).finished();
-    if (gate.saved) await expect(page.locator("[data-savings]")).toContainText("could have saved");
-    else await expect(page.locator("[data-savings]")).toHaveCount(0);
-  };
-  return { visit, answer, place, gate, hold };
-}
-
-test("receipts stay put: a first visit leaves the late card and prompt out, the next one keeps their room", async ({ page }) => {
-  const { visit, answer, place } = await held(page);
   const card = page.locator("[data-savings]");
   const prompt = page.locator("[data-offpeak-prompt]");
+  // In the document, so the browser holding the scroll cannot hide a move.
+  const top = (l: typeof first) => l.evaluate((e) => e.getBoundingClientRect().top + window.scrollY);
+  const away = () => page.getByRole("link", { name: "Truck", exact: true }).first().click();
+  const back = () => page.getByRole("link", { name: "Money", exact: true }).first().click();
 
-  let before = await visit(true);
-  await answer();
-  expect(await place()).toBe(before);
-  await expect(card).toBeHidden();
+  // The savings answer fails on the first visit, and the prompt is late.
+  await page.goto("/money");
+  await expect(first).toBeVisible();
+  let before = await top(first);
+  release();
+  await expect(prompt).toBeVisible();
+  expect(await top(first)).toBe(before);
+  expect(await top(prompt)).toBeGreaterThan(before);
 
-  before = await visit(true);
-  await answer();
-  await expect(card).toBeVisible();
-  expect(await place()).toBe(before);
+  // Asked again after the failure, and late: below the receipts, which stay where they are.
+  await away();
+  saved = true;
+  wait = new Promise<void>((done) => (release = done));
+  await back();
+  await expect(prompt).toBeVisible();
+  await expect(first).toBeVisible();
+  before = await top(first);
+  expect(await top(prompt)).toBeLessThan(before);
+  release();
+  await expect(card).toContainText("could have saved");
+  expect(await top(first)).toBe(before);
+  expect(await top(card)).toBeGreaterThan(before);
 
-  // Nothing to show any more: the room stays for this visit, and is not kept on the one after.
-  before = await visit(false);
-  await answer();
-  expect(await place()).toBe(before);
-  before = await visit(false);
-  await answer();
-  expect(await place()).toBe(before);
-
-  // The off-peak prompt, the same way.
-  before = await visit(true);
-  await answer();
-  expect(await place()).toBe(before);
-  await expect(prompt).toBeHidden();
-});
-
-test("receipts stay put: a card taller than last time grows only before the person has touched the page", async ({ page }) => {
-  await page.addInitScript(() => window.localStorage.setItem(`rivolt.moneyRoom.savings.${window.innerWidth}`, "100"));
-  const { visit, answer, place } = await held(page);
-
-  let before = await visit(true);
-  await answer();
-  expect(await place()).toBeGreaterThan(before);
-
-  await page.evaluate(() => window.localStorage.setItem(`rivolt.moneyRoom.savings.${window.innerWidth}`, "100"));
-  await page.addInitScript(() => window.localStorage.setItem(`rivolt.moneyRoom.savings.${window.innerWidth}`, "100"));
-  before = await visit(true);
-  await page.mouse.click(5, 400);
-  await answer();
-  expect(await place()).toBe(before);
-});
-
-// What else sits above the receipts is asked for before they are drawn.
-for (const late of ["summary", "settings"] as const) {
-  test(`receipts stay put: the ${late} answer cannot drop a line in over them`, async ({ page }) => {
-    let release = () => {};
-    const held = new Promise<void>((done) => (release = done));
-    await page.setViewportSize({ width: 390, height: 844 });
-    await stubApi(page, { scenario: "parked" });
-    await page.route("**/api/ledger/monthly**", (r) => r.fulfill({ json: ledgerMonthFixture(currentMonth(NOW), NOW) }));
-    await page.route("**/api/settings/charging/", async (r) => {
-      if (late === "settings") await held;
-      await r.fulfill({ json: { home_price_per_kwh: 0.11, home_currency: "USD", home_price_source: "state_average" } });
-    });
-    await page.route("**/api/ledger/summary**", async (r) => {
-      if (late === "summary") await held;
-      await r.fulfill({ json: { ...ledgerSummaryFixture(12, NOW), to_confirm_count: 3 } });
-    });
-    const month = page.waitForResponse("**/api/ledger/monthly**");
-    await page.goto("/money");
-    await (await month).finished();
-    await page.evaluate(() => new Promise((done) => setTimeout(done, 500)));
-    const first = page.locator("[data-ui-area=m-receipts] li").first();
-    const place = () => first.evaluate((e) => e.getBoundingClientRect().top + window.scrollY);
-    const early = (await first.isVisible()) ? await place() : null;
-    release();
-    await expect(late === "summary" ? page.getByRole("button", { name: "3 charges to confirm →" }) : page.locator("[data-home-rate-estimate]")).toBeVisible();
-    await expect(first).toBeVisible();
-    expect(await place()).toBe(early ?? (await place()));
-  });
-}
-
-test("receipts stay put: a tap on the kept room does not give it up while the answer is out", async ({ page }) => {
-  await page.addInitScript(() => window.localStorage.setItem(`rivolt.moneyRoom.savings.${window.innerWidth}`, "300"));
-  const { visit, answer, place } = await held(page);
-  const before = await visit(true);
-  await page.locator("[data-ui-area=m-save]").click({ position: { x: 20, y: 20 } });
-  expect(await place()).toBe(before);
-  await answer();
-  expect(await place()).toBe(before);
-});
-
-test("receipts stay put: a card drawn with the list keeps its height if it then goes away", async ({ page }) => {
-  const { visit, answer, place, gate, hold } = await held(page);
-  await visit(true);
-  await answer();
-  // Away and back inside the app six minutes later: the card is drawn from what was last answered, and the fresh answer says there is nothing to show.
-  await page.getByRole("link", { name: "Truck", exact: true }).first().click();
-  await page.clock.setFixedTime(new Date(NOW.getTime() + 6 * 60_000)); // the answer is stale after five minutes
-  gate.saved = false;
-  hold();
-  await page.getByRole("link", { name: "Money", exact: true }).first().click();
-  await expect(page.locator("[data-savings]")).toContainText("could have saved");
-  const before = await place();
-  await answer();
-  expect(await place()).toBe(before);
+  // Its answer is there by now: it stands above the receipts from the start.
+  await away();
+  await back();
+  await expect(card).toContainText("could have saved");
+  expect(await top(card)).toBeLessThan(await top(first));
 });

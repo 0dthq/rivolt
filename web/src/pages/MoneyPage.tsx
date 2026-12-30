@@ -2,7 +2,7 @@ import { chargesAllQuery } from "../lib/activityLists";
 import { ENERGY_ESTIMATED_TOTAL_NOTE } from "../lib/energyEstimated";
 import { appPath, inDemo } from "../lib/demo";
 import { usePreferences } from "../lib/preferences";
-import { YearCard, useYearCardReady } from "../components/YearCard";
+import { YearCard, useYearThere } from "../components/YearCard";
 import { ProLimitNotice } from "../components/ProLimitNotice";
 import { ProSheet, ProSheetPreload } from "../components/ProSheetLazy";
 import { proLimitOf } from "../lib/proLimit";
@@ -19,10 +19,9 @@ import { ProNote } from "../components/ProTag";
 import { buildMonthShareModel, shareFileName } from "../lib/shareCard";
 import { ShareSheet } from "../components/ShareSheet";
 import { ShareNudge, readShareNudgeDismissed, rememberShareNudgeDismissed, shareNudgeShows } from "../components/ShareNudge";
-import { SavingsCard, useSavingsReady } from "../components/SavingsCard";
-import { CoachCard, useCoachReady } from "../components/CoachCard";
-import { OffpeakPrompt, useOffpeakPromptReady } from "../components/OffpeakPrompt";
-import { KeptRoom } from "../components/KeptRoom";
+import { SavingsCard, useSavingsThere } from "../components/SavingsCard";
+import { CoachCard, useCoachThere } from "../components/CoachCard";
+import { OffpeakPrompt, useOffpeakThere } from "../components/OffpeakPrompt";
 import { fetchSavings, offpeakShareOf } from "../lib/savings";
 import { HomeRateEstimatedContext, kindSegments, placeKindSegments, placeSegments, ReceiptRow, SplitBar } from "../components/money";
 import { useDesignPreview } from "../lib/config";
@@ -51,16 +50,6 @@ import {
 import { isOpenNetworkState } from "../lib/autoNetwork";
 import { formatDateTime } from "../lib/format";
 import { detailPath } from "../lib/demo";
-
-// The month before, asked again for its days, to compare a month in progress with the same days.
-const useSameDayMonth = (prev: MonthSummary | undefined, enabled: boolean) =>
-  useQuery({
-    queryKey: ["ledger", "monthly", prev?.period ?? "", "same-day"],
-    queryFn: ({ signal }) => fetchLedgerMonth(prev!.period, { signal }),
-    enabled,
-    staleTime: 60_000,
-    retry: 0,
-  });
 
 // Money: the monthly charging statement (ux-slice-spec §4, ledger
 // contract v1). Every total comes from the server; the page only
@@ -131,7 +120,6 @@ export default function MoneyPage() {
     enabled: !lockedVehicle,
   });
 
-  const yearReady = useYearCardReady();
   const toConfirmN = summaryQ.data?.data.to_confirm_count ?? null;
   // The "To confirm" view spans every month, so it comes from the charge
   // list (the Money month only carries its own receipts).
@@ -143,15 +131,13 @@ export default function MoneyPage() {
   const homeRateEstimated = chargingQ.data?.home_price_source === "state_average";
 
   const m = monthQ.data?.data;
+  // The receipts carry buttons, so nothing is put above them once they are drawn. Decided when they are first drawn: a card
+  // whose answer is already there stands above them; one that answers later is below them for this visit.
+  const yearThere = useYearThere();
+  const [yearAbove, setYearAbove] = useState<boolean | null>(null);
+  if (yearAbove === null && m) setYearAbove(yearThere);
   const isSample = monthQ.data?.source === "fixture";
   const months = summaryQ.data?.data.months ?? [];
-  // What shows above the receipts (the "to confirm" button, the change against last month, the state-average note) is
-  // asked for before they are drawn, so none of it drops in over a row.
-  const before = m?.is_current_month ? months.find((x) => x.period === shiftMonth(m.period, -1)) : undefined;
-  const beforeQ = useSameDayMonth(before, !!before);
-  // "Asked once", not "has no data": a failed read is asked again when the statement mounts, and must not take the list away.
-  const aboveReady = summaryQ.isFetched && (inDemo() || chargingQ.isFetched) && (!before || beforeQ.isFetched);
-  const listUp = !!m && aboveReady;
 
   return (
     <HomeRateEstimatedContext.Provider value={homeRateEstimated}>
@@ -170,11 +156,7 @@ export default function MoneyPage() {
       <VehicleScopeNote />
       <ProNote>Full history is part of Pro</ProNote>
 
-      {!isSample && (
-        <KeptRoom id="year" ready={yearReady} drawn={listUp}>
-          <YearCard />
-        </KeptRoom>
-      )}
+      {!isSample && yearAbove !== false && <YearCard />}
 
       {isSample && (
         <div
@@ -202,11 +184,10 @@ export default function MoneyPage() {
         </div>
       ) : monthQ.isError ? (
         <ErrorBox title="Couldn't load this month" detail={String(monthQ.error)} />
-      ) : m && !aboveReady ? (
-        <Spinner />
       ) : m ? (
         <Statement vehicleID={vehicleID} toConfirm={summaryQ.data?.data.to_confirm_count ?? null} confirmCharges={confirmCharges} askShare={params.get("share") === "1"} sample={isSample} m={m} months={months} metric={metric} onMetric={setMetric} filter={filter} onFilter={setFilter} />
       ) : null}
+      {!isSample && yearAbove === false && <YearCard />}
     </div>
     </HomeRateEstimatedContext.Provider>
   );
@@ -307,7 +288,13 @@ function Statement({
   // previous month that only has part of its days of data is not compared at all.
   const sameDay = m.is_current_month && !!prev;
   const dayN = new Date().getDate();
-  const prevFullQ = useSameDayMonth(prev, sameDay);
+  const prevFullQ = useQuery({
+    queryKey: ["ledger", "monthly", prev?.period ?? "", "same-day"],
+    queryFn: ({ signal }) => fetchLedgerMonth(prev!.period, { signal }),
+    enabled: sameDay,
+    staleTime: 60_000,
+    retry: 0,
+  });
   const prevPartial =
     !!prev && prev.first_activity_at != null && new Date(prev.first_activity_at).getTime() - new Date(prev.range.start).getTime() > 2 * 86_400_000;
   const prevBase = sameDay
@@ -333,17 +320,21 @@ function Statement({
   const empty = m.receipts.length === 0 && m.spend.total === 0;
   const chargingSettings = useQuery({ queryKey: ["charging-settings"], queryFn: () => backend.getChargingSettings(), staleTime: 60_000, retry: 0 });
   const rateSet = (chargingSettings.data?.home_price_per_kwh ?? 0) > 0;
-  const promptReady = useOffpeakPromptReady(chargingSettings.isFetched, rateSet);
-  const savingsReady = useSavingsReady();
+
   const coachShown = coachOn && !sample && !inDemo();
-  const coachReady = useCoachReady(vehicleID, coachShown);
+  const offpeakThere = useOffpeakThere(rateSet);
+  const savingsThere = useSavingsThere();
+  const coachThere = useCoachThere(vehicleID, coachShown);
+  // Where each card stands is fixed when the list is drawn (see yearAbove). On a wide window the grid places savings and coach.
+  const [above] = useState(() => ({ offpeak: offpeakThere, savings: savingsThere, coach: coachThere }));
+  const offpeak = <OffpeakPrompt homeRateSet={rateSet} />;
+  const savings = <SavingsCard area="m-save" />;
+  const coach = coachShown && <CoachCard area="m-coach" vehicleID={vehicleID} />;
 
   return (
     <>
       {((m.spend.observed_estimate_sessions ?? 0) > 0 || (m.spend.unpriced_fast_sessions ?? 0) > 0) && <ObservedEstimateNotice />}
-      <KeptRoom id="offpeakPrompt" ready={promptReady}>
-        <OffpeakPrompt homeRateSet={rateSet} />
-      </KeptRoom>
+      {above.offpeak && offpeak}
       <section data-ui-area="m-hero" className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4 sm:p-5" aria-label="Statement">
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
           {m.is_current_month && (
@@ -575,14 +566,8 @@ function Statement({
             </div>
           </Card>
 
-          <KeptRoom id="savings" ready={savingsReady} area="m-save">
-            <SavingsCard />
-          </KeptRoom>
-          {coachShown && (
-            <KeptRoom id="coach" ready={coachReady} area="m-coach">
-              <CoachCard vehicleID={vehicleID} />
-            </KeptRoom>
-          )}
+          {above.savings && savings}
+          {above.coach && coach}
 
           <Card title="Receipts" area="m-receipts">
             <div className="mb-3 flex flex-wrap gap-1 text-xs" role="group" aria-label="Filter receipts">
@@ -620,8 +605,12 @@ function Statement({
               total yet.
             </p>
           </Card>
+          {!above.savings && savings}
+          {!above.coach && coach}
         </>
       )}
+
+      {!above.offpeak && offpeak}
 
       {notes.length > 0 && (
         <Card title="About these numbers">

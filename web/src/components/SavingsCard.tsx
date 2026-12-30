@@ -7,10 +7,11 @@ import { currentMonth, formatMoney, monthLabel, shiftMonth } from "../lib/ledger
 import { fetchSavings, leftOutLine, savedHeadline, savingsView } from "../lib/savings";
 import { Card } from "./ui";
 
-const useSavings = (month: string) => useQuery({ queryKey: ["savings", month], queryFn: ({ signal }) => fetchSavings(month, signal), staleTime: 5 * 60_000, retry: 0 });
+// Kept for the whole session (gcTime), so a later visit to Money draws the card with the list.
+const useSavings = (month: string) => useQuery({ queryKey: ["savings", month], queryFn: ({ signal }) => fetchSavings(month, signal), staleTime: 5 * 60_000, gcTime: Infinity, retry: 0 });
 
-// Whether the card's first view (last month) has its answer, so its height is known.
-export const useSavingsReady = () => useSavings(shiftMonth(currentMonth(), -1)).isFetched;
+// Whether the card's first view (last month) already has its answer.
+export const useSavingsThere = () => useSavings(shiftMonth(currentMonth(), -1)).data !== undefined;
 
 // SavingsCard: what moving home charging into the user's off-peak windows would have saved, from their own charges and schedule.
 // Last full month by default, this month so far on request. Not shown when the server has no answer for the month.
