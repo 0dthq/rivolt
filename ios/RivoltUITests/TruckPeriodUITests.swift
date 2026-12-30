@@ -12,26 +12,33 @@ final class TruckPeriodUITests: XCTestCase {
 
     private func labelled(_ app: XCUIApplication, _ label: String) -> XCUIElementQuery { app.buttons.matching(NSPredicate(format: "label == %@", label)) }
 
+    /// A saved choice of dates in two years: its words are too long to share a line with a title on any phone, and they are the same on every day
+    /// the test runs. (The picker's labels for a month and for "last 30 days" are not: "Dec 1 – Dec 30" fits where "Nov 30 – Dec 29" didn't.)
+    private let dates = ["-rivolt.period", "<" + Data(#"{"kind":"custom","offset":0,"from":"2025-11-28","to":"2026-12-27"}"#.utf8).map { String(format: "%02x", $0) }.joined() + ">"]
+
+    private func datesPicker(_ q: XCUIElementQuery) -> XCUIElementQuery { q.matching(NSPredicate(format: "label BEGINSWITH 'November 28 to'")) }
+
     private func bring(_ heading: XCUIElement, up app: XCUIApplication) {
         for _ in 0..<20 where !(heading.isHittable && heading.frame.maxY < app.frame.height * 0.7) { app.swipeUp(velocity: .slow) }
     }
 
-    /// The first accessibility text size: "All time" fits beside the card's title and a month doesn't, on a 402 pt phone and on a 440 pt one.
+    /// The first accessibility text size: "All time" fits beside the card's title and the dates don't, on a 402 pt phone and on a 440 pt one.
     func testTheSheetStaysOpenWhenANewLabelMovesThePicker() {
         let app = XCUIApplication()
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
                                                           here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
-        app.launchArguments += ["-rivolt.review.days", "()", "-uitest-now-v2", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"]
+        app.launchArguments += ["-rivolt.review.days", "()", "-uitest-now-v2", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"] + dates
         app.launch()
         let tab = app.buttons["Truck"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 30)); tab.tap()
         let heading = app.staticTexts["Sleep and idle-awake"].firstMatch
         XCTAssertTrue(heading.waitForExistence(timeout: 20))
         bring(heading, up: app)
-        XCTAssertGreaterThan(shown(labelled(app, "Previous month")).frame.midY, heading.frame.maxY, "a month is on its own line")
+        let picker = shown(datesPicker(app.buttons))
+        XCTAssertGreaterThan(picker.frame.midY, heading.frame.maxY, "the dates are on their own line")
 
-        shown(app.buttons.matching(NSPredicate(format: "label MATCHES '^[A-Z][a-z]+ [0-9]{4}$'"))).tap()
+        picker.tap()
         let done = app.buttons["Done"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 10))
         for name in ["30 days", "Month", "Custom", "All time"] {
@@ -79,37 +86,29 @@ final class TruckPeriodUITests: XCTestCase {
         XCTAssertEqual(reads(trace), before + 2, "and its days are read, once for each")
     }
 
-    /// The same in Now's month strip: its title is the period too, so a range of dates moves the picker under it.
+    /// The same in Now's month strip: its title is the period too, so dates put the picker under it, and a month takes it back beside the title.
     func testTheSheetStaysOpenOnNowWhenARangeMovesThePicker() {
         let app = XCUIApplication()
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
                                                           here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
-        app.launchArguments += ["-rivolt.review.days", "()", "-uitest-now-v2", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
+        app.launchArguments += ["-rivolt.review.days", "()", "-uitest-now-v2", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"] + dates
         app.launch()
         let strip = app.descendants(matching: .any)["now-month"].firstMatch
         XCTAssertTrue(strip.waitForExistence(timeout: 30), "the month strip is there")
-        let title = strip.staticTexts["This month"].firstMatch, back = app.buttons["Previous month"].firstMatch
-        for _ in 0..<15 where !(back.isHittable && back.frame.maxY < app.frame.height * 0.8) { app.swipeUp(velocity: .slow) }
-        XCTAssertLessThan(abs(back.frame.midY - title.frame.midY), 20, "a month is beside the title")
+        let picker = datesPicker(strip.buttons).firstMatch, heading = strip.staticTexts.firstMatch
+        for _ in 0..<15 where !(picker.isHittable && picker.frame.maxY < app.frame.height * 0.8) { app.swipeUp(velocity: .slow) }
+        XCTAssertGreaterThan(picker.frame.midY, heading.frame.maxY, "the dates are on their own line")
 
-        strip.buttons.matching(NSPredicate(format: "label MATCHES '^[A-Z][a-z]+ [0-9]{4}$'")).firstMatch.tap()
+        picker.tap()
         let done = app.buttons["Done"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 10))
-        app.buttons["Custom"].firstMatch.tap()
-        XCTAssertFalse(done.waitForNonExistence(timeout: 2), "the sheet stays open when the picker moves under the title")
-        done.tap()
-        XCTAssertTrue(done.waitForNonExistence(timeout: 10))
-        let range = strip.buttons.firstMatch
-        XCTAssertGreaterThan(range.frame.midY, strip.staticTexts.firstMatch.frame.maxY, "a range of dates is on its own line")
-
-        // And back to one line. This also leaves the month as the kept choice for the tests after this one.
-        range.tap()
-        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        // This also leaves the month as the kept choice for the tests after this one.
         app.buttons["Month"].firstMatch.tap()
-        XCTAssertFalse(done.waitForNonExistence(timeout: 2), "nor when it moves back")
+        XCTAssertFalse(done.waitForNonExistence(timeout: 2), "the sheet stays open when the picker moves beside the title")
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 10))
+        let title = strip.staticTexts["This month"].firstMatch, back = app.buttons["Previous month"].firstMatch
         XCTAssertLessThan(abs(back.frame.midY - title.frame.midY), 20)
     }
 }
