@@ -51,6 +51,29 @@ test("phone: with More focused, a mouse click on a menu link still goes there", 
   await ctx.close();
 });
 
+// The flake above, forced: the press lands in the gap between React putting the bar on screen and running its mount
+// effects (a MutationObserver runs right there). The menu must not be shut again by the bar's own start-up.
+test("phone: More pressed the moment the bar is on screen stays open", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 393, height: 800 } });
+  const page = await ctx.newPage();
+  await stubApi(page);
+  await stubAdminUsers(page, []);
+  await page.addInitScript(() => {
+    const seen = new MutationObserver(() => {
+      const more = document.querySelector<HTMLButtonElement>("[data-admin-phone-bar] button");
+      if (!more) return;
+      seen.disconnect();
+      more.click();
+    });
+    seen.observe(document, { childList: true, subtree: true });
+  });
+  await page.goto("/admin/users");
+  const bar = page.getByRole("navigation", { name: "Admin pages" });
+  await expect(bar.getByRole("link", { name: "Audit" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "More" })).toHaveAttribute("aria-expanded", "true");
+  await ctx.close();
+});
+
 test("phone: four pages and More in a bottom bar; More opens the rest and closes on Escape", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 800 } });
   const page = await ctx.newPage();
