@@ -1,0 +1,7 @@
+{
+  "colors": { "light": { "out": "#047857", "back": "#2563eb" }, "dark": { "out": "#34d399", "back": "#60a5fa" } },
+  "head": "#ffffff",
+  "notch": 0.28,
+  "map": { "line": 4, "casing": 6.4, "offset": 3.25, "arrowLong": 8, "arrowWide": 6.4, "rim": 1.2, "round": 8 },
+  "card": { "line": 9, "casing": 13, "offset": 6.5, "arrowLong": 17, "arrowWide": 13.4, "rim": 1.8, "round": 14 }
+}
