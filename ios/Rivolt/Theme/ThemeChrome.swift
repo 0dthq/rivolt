@@ -62,7 +62,6 @@ struct ThemeTopBar<Trailing: View>: View {
 struct ThemeTitleRow<Trailing: View>: View {
     let title: String
     @ViewBuilder var trailing: Trailing
-    @Environment(\.titleStuck) private var stuck
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -76,13 +75,7 @@ struct ThemeTitleRow<Trailing: View>: View {
                 HStack(spacing: 8) { trailing }
             }
         }
-        .padding(.horizontal, 4 * Theme.unit)
-        // The same height with and without a control, so the title is at one place on every tab.
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .padding(.vertical, Theme.unit)
-        // Straight on the page, like the web's: a backing and a line only while content scrolls under it.
-        .background(stuck ? Theme.background : .clear)
-        .overlay(alignment: .bottom) { if stuck { Rectangle().fill(Theme.border).frame(height: 1) } }
+        .themeTitleBacking()
     }
 
     private var heading: some View {
@@ -95,7 +88,24 @@ extension EnvironmentValues {
     @Entry var titleStuck = false
 }
 
+/// The place of a page title: straight on the page, like the web's, with a backing and a line only while content scrolls under it.
+private struct ThemeTitleBacking: ViewModifier {
+    @Environment(\.titleStuck) private var stuck
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 4 * Theme.unit)
+            // The same height with and without a control, so the title is at one place on every page.
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.vertical, Theme.unit)
+            .background(stuck ? Theme.background : .clear)
+            .overlay(alignment: .bottom) { if stuck { Rectangle().fill(Theme.border).frame(height: 1) } }
+    }
+}
+
 extension View {
+    func themeTitleBacking() -> some View { modifier(ThemeTitleBacking()) }
+
     /// Pins the top bar and the page title over this screen's scroll view, and tells the title when content is under it.
     func themeTitleBar(@ViewBuilder _ bar: () -> some View) -> some View { modifier(ThemeTitleBar(bar: bar())) }
 }

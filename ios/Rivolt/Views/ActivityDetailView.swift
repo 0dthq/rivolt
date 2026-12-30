@@ -113,7 +113,7 @@ struct ActivityDetailView: View {
             .followsAppearance()
             .task(id: d.id) { await loadPostcard(for: d) }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .themeTitleBar {
             VStack(spacing: 0) {
                 ThemeTopBar { AccountMenu(vehicleID: nil, onRefresh: nil) }
                 // One row when the title and both actions fit on it; at the largest text sizes the title takes its own line (it wraps
@@ -129,15 +129,13 @@ struct ActivityDetailView: View {
                         HStack { headerActions }.frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 }
-                .padding(.horizontal, 4 * Theme.unit).padding(.vertical, 2 * Theme.unit)
-                .background(Theme.background)
-                .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+                .themeTitleBacking()
             }
         }
     }
 
     private var headerTitle: some View {
-        Text(title).themeText(.hero).accessibilityAddTraits(.isHeader)
+        Text(title).themeText(.title).accessibilityAddTraits(.isHeader)
     }
 
     @ViewBuilder private var headerActions: some View {

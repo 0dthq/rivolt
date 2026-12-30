@@ -56,7 +56,7 @@ struct WholeTripView: View {
         }
         .background(ThemePageBackground().ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .safeAreaInset(edge: .top, spacing: 0) { header }
+        .themeTitleBar { header }
         .task(id: "\(opened)|\(state.pricingRevision)") {
             let revision = state.pricingRevision
             guard readAt != revision || model.trip == nil else { return }
@@ -125,14 +125,12 @@ struct WholeTripView: View {
                     HStack(spacing: 16) { actions }.frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
-            .padding(.horizontal, 4 * Theme.unit).padding(.vertical, 2 * Theme.unit)
-            .background(Theme.background)
-            .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+            .themeTitleBacking()
         }
     }
 
     private var heading: some View {
-        Text(title).themeText(.hero).accessibilityAddTraits(.isHeader).accessibilityIdentifier("trip-title")
+        Text(title).themeText(.title).accessibilityAddTraits(.isHeader).accessibilityIdentifier("trip-title")
     }
 
     @ViewBuilder private var actions: some View {
