@@ -195,6 +195,7 @@ for (const way of [
     answer();
     await expect(whose(page)).toHaveText(way.mark); // the zone is known now
     await expect(date).toHaveText(shown);
+    await page.evaluate(() => document.addEventListener("mousemove", () => window.scrollTo({ top: window.scrollY + 300, behavior: "instant" }), { once: true, capture: true }));
     await page.getByRole("tab", { name: "Saved" }).click();
     await page.getByPlaceholder(/^(Update|Save current)/).fill("West");
     await page.getByRole("button", { name: /^(Save|Update|Save as new)$/ }).first().click();
