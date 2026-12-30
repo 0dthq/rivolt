@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -868,6 +869,90 @@ func (s *Store) ListAll(ctx context.Context) ([]Sample, error) {
 // exceeds limit).
 const downsampleKeepPerBucket = 7
 
+// The maps draw a step of 500 m or more between two positions as a gap in the recording, so thinning must not make one: besides the rows
+// the charts need, the answer keeps positions no further apart than routeStepM wherever the recording itself was that close.
+const routeStepM = 300.0
+
+// routePositions is the times of the rows that carry the line of the window: from each kept position the last one still within the step,
+// and both ends of a gap the recording has. A window too long for most rows at that step gets a wider one.
+func (s *Store) routePositions(ctx context.Context, vehicleID string, since, until time.Time, most int) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT vs.vehicle_id, vs.at, vs.lat, vs.lon
+		  FROM vehicle_state vs
+		  JOIN vehicles v ON v.id = vs.vehicle_id
+		 WHERE vs.user_id = $1 AND vs.at > $2 AND vs.at <= $3
+		   AND ($4::text = '' OR v.rivian_vehicle_id = $4::text)
+		   AND (vs.lat <> 0 OR vs.lon <> 0)
+		 ORDER BY vs.vehicle_id, vs.at`,
+		s.userID, since, until, vehicleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var all []position
+	for rows.Next() {
+		var p position
+		if err := rows.Scan(&p.vehicle, &p.at, &p.lat, &p.lon); err != nil {
+			return nil, err
+		}
+		all = append(all, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for step := routeStepM; ; step *= 1.25 {
+		kept := alongRoute(all, step)
+		if len(kept) <= most {
+			return kept, nil
+		}
+		// Gaps of the recording's own are never merged, so a very gappy window can stay over: keep what fits.
+		if step > 100_000 {
+			return kept[:most], nil
+		}
+	}
+}
+
+type position struct {
+	vehicle  string
+	at       time.Time
+	lat, lon float64
+}
+
+// alongRoute takes positions in time order, per vehicle, and returns the times of those kept at this step.
+func alongRoute(all []position, step float64) []string {
+	var out []string
+	keep := func(p position) { out = append(out, p.at.UTC().Format(time.RFC3339Nano)) }
+	var from int
+	for i := range all {
+		if i == 0 || all[i].vehicle != all[from].vehicle {
+			keep(all[i])
+			from = i
+			continue
+		}
+		if metresBetween(all[from], all[i]) <= step {
+			continue
+		}
+		if i-1 > from {
+			keep(all[i-1])
+			from = i - 1
+		}
+		if metresBetween(all[from], all[i]) > step {
+			keep(all[i])
+			from = i
+		}
+	}
+	if len(all) > 0 && from != len(all)-1 {
+		keep(all[len(all)-1])
+	}
+	return out
+}
+
+// metresBetween is near enough over a few hundred metres.
+func metresBetween(a, b position) float64 {
+	const mPerDeg = 111_320.0
+	return math.Hypot((b.lon-a.lon)*math.Cos(a.lat*math.Pi/180), b.lat-a.lat) * mPerDeg
+}
+
 // Downsampled describes the result of ListBetweenDownsampled.
 type Downsampled struct {
 	Samples []Sample
@@ -933,9 +1018,13 @@ func (s *Store) ListBetweenDownsampledVehicle(ctx context.Context, vehicleID str
 	if vehicles < 1 {
 		vehicles = 1
 	}
+	line, err := s.routePositions(ctx, vehicleID, since.UTC(), upper, limit*3/4)
+	if err != nil {
+		return Downsampled{}, err
+	}
 	// Buckets are per vehicle, so one truck's extremes never crowd out
-	// another's; the bucket count shrinks to keep the cap.
-	buckets := limit / (downsampleKeepPerBucket * vehicles)
+	// another's; the bucket count shrinks to keep the cap, the line's rows counted.
+	buckets := (limit - len(line)) / (downsampleKeepPerBucket * vehicles)
 	if buckets < 1 {
 		buckets = 1
 	}
@@ -974,9 +1063,10 @@ func (s *Store) ListBetweenDownsampledVehicle(ctx context.Context, vehicleID str
 		       altitude_m, tire_pressure_min_bar, pack_temp_avg_c, pack_temp_max_c, pack_temp_min_c
 		  FROM r
 		 WHERE r_first = 1 OR r_last = 1 OR r_pmax = 1 OR r_pmin = 1 OR r_bmax = 1 OR r_bmin = 1 OR r_smax = 1
+		    OR at = ANY(string_to_array($9, ',')::timestamptz[])
 		 ORDER BY at ASC
 		 LIMIT $7`,
-		s.userID, since.UTC(), upper, first.Time.UTC(), width, buckets, limit, vehicleID)
+		s.userID, since.UTC(), upper, first.Time.UTC(), width, buckets, limit, vehicleID, strings.Join(line, ","))
 	if err != nil {
 		return Downsampled{}, err
 	}

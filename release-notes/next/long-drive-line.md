@@ -1,0 +1,1 @@
+- Long drives are drawn along the road again: a gap in the line now means a gap in the recording.
