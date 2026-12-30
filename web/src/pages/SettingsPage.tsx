@@ -1738,7 +1738,7 @@ export function NotificationsPanel() {
     setPrefs(next);
     setStopNote(null);
     setErr(null);
-    if (key !== "on_plug_in_reminder" && key !== "on_milestones" && key !== "on_left_open" && key !== "on_peak_rate") {
+    if (key !== "on_plug_in_reminder" && key !== "on_milestones" && key !== "on_left_open" && key !== "on_peak_rate" && key !== "on_trip_tomorrow") {
       if (!(await enable(next))) setPrefs(before);
       return;
     }
@@ -1749,8 +1749,8 @@ export function NotificationsPanel() {
     setBusy("optin");
     try {
       await backend.pushOptin(sub.endpoint, { [key]: checked });
-      // The left-open and peak-rate alerts need no time zone (neither is scheduled), so only the other two save one.
-      if (checked && key !== "on_left_open" && key !== "on_peak_rate") {
+      // The left-open, peak-rate and trip alerts need no time zone of the account's, so only the other two save one.
+      if (checked && key !== "on_left_open" && key !== "on_peak_rate" && key !== "on_trip_tomorrow") {
         try {
           await engagement.save({});
         } catch (e) {
@@ -1907,12 +1907,13 @@ export function NotificationsPanel() {
           [
             ["on_charging_done", "What a charge cost", "The cost, when a charge ends. Nothing is sent when Rivolt has no price for it."],
             ["on_peak_rate", "Charging at the peak rate", "A notification when the truck is charging at home at your highest rate, once per plug-in. Works once your home, your electricity rate and your off-peak hours are set."],
+            ["on_trip_tomorrow", "Trip tomorrow: not enough charge", "A notification the evening before a saved trip leaves, if the truck doesn't have the charge the plan needs. Works for a saved trip with a departure day and time."],
             ["on_plug_in_reminder", "Plug-in reminder", "One notification in the evening if the truck is parked at home, unplugged, and below the level you set."],
             ["on_milestones", "Milestones", "A notification when you pass one, like your first 1,000 miles or your 100th charge. Off until you turn it on."],
             ["on_left_open", "Left open", "A notification if a door, the frunk, the liftgate, the tailgate or the tonneau stays open for 15 minutes after the truck is parked and left. Not windows. It can be missed if the truck is offline, so never count on it to tell you the truck is closed. Off until you turn it on."],
           ] as const
         )
-          .filter(([key]) => key !== "on_peak_rate" || prefs.on_peak_rate !== undefined)
+          .filter(([key]) => (key !== "on_peak_rate" && key !== "on_trip_tomorrow") || prefs[key] !== undefined)
           .map(([key, label, help]) => (
           <label key={key} className="flex items-start gap-2">
             <input

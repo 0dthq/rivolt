@@ -30,9 +30,11 @@ type Subscription struct {
 	OnTireLow bool
 	// OnPeakRate is the push for a home charge at a dearer rate than the off-peak schedule's cheapest (default on; it needs a schedule).
 	OnPeakRate bool
-	UserAgent  string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	// OnTripTomorrow is the push the evening before a saved trip the truck is short for (TripTomorrowDefault until set).
+	OnTripTomorrow bool
+	UserAgent      string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 // Preferences captures the per-subscription event filters.
@@ -45,6 +47,7 @@ type Preferences struct {
 	OnLeftOpen       bool `json:"on_left_open"`
 	OnTireLow        bool `json:"on_tire_low"`
 	OnPeakRate       bool `json:"on_peak_rate"`
+	OnTripTomorrow   bool `json:"on_trip_tomorrow"`
 }
 
 // VAPID is the server identity used to sign outbound push requests.
@@ -176,7 +179,7 @@ func (s *Store) Delete(ctx context.Context, endpoint string) error {
 func (s *Store) List(ctx context.Context) ([]Subscription, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT endpoint, p256dh, auth,
-		       on_charging_done, on_plug_in_reminder, on_anomaly, on_software_update, on_milestones, on_left_open, on_tire_low, on_peak_rate,
+		       on_charging_done, on_plug_in_reminder, on_anomaly, on_software_update, on_milestones, on_left_open, on_tire_low, on_peak_rate, COALESCE(on_trip_tomorrow, `+TripTomorrowDefault+`),
 		       COALESCE(user_agent, ''), created_at, updated_at
 		FROM push_subscriptions
 		WHERE user_id = $1
@@ -189,7 +192,7 @@ func (s *Store) List(ctx context.Context) ([]Subscription, error) {
 	for rows.Next() {
 		var v Subscription
 		if err := rows.Scan(&v.Endpoint, &v.P256dh, &v.Auth,
-			&v.OnChargingDone, &v.OnPlugInReminder, &v.OnAnomaly, &v.OnSoftwareUpdate, &v.OnMilestones, &v.OnLeftOpen, &v.OnTireLow, &v.OnPeakRate,
+			&v.OnChargingDone, &v.OnPlugInReminder, &v.OnAnomaly, &v.OnSoftwareUpdate, &v.OnMilestones, &v.OnLeftOpen, &v.OnTireLow, &v.OnPeakRate, &v.OnTripTomorrow,
 			&v.UserAgent, &v.CreatedAt, &v.UpdatedAt); err != nil {
 			return nil, err
 		}
@@ -204,11 +207,11 @@ func (s *Store) Get(ctx context.Context, endpoint string) (*Subscription, error)
 	var v Subscription
 	err := s.db.QueryRowContext(ctx, `
 		SELECT endpoint, p256dh, auth,
-		       on_charging_done, on_plug_in_reminder, on_anomaly, on_software_update, on_milestones, on_left_open, on_tire_low, on_peak_rate,
+		       on_charging_done, on_plug_in_reminder, on_anomaly, on_software_update, on_milestones, on_left_open, on_tire_low, on_peak_rate, COALESCE(on_trip_tomorrow, `+TripTomorrowDefault+`),
 		       COALESCE(user_agent, ''), created_at, updated_at
 		FROM push_subscriptions
 		WHERE user_id = $1 AND endpoint = $2`, s.userID, endpoint).Scan(&v.Endpoint, &v.P256dh, &v.Auth,
-		&v.OnChargingDone, &v.OnPlugInReminder, &v.OnAnomaly, &v.OnSoftwareUpdate, &v.OnMilestones, &v.OnLeftOpen, &v.OnTireLow, &v.OnPeakRate,
+		&v.OnChargingDone, &v.OnPlugInReminder, &v.OnAnomaly, &v.OnSoftwareUpdate, &v.OnMilestones, &v.OnLeftOpen, &v.OnTireLow, &v.OnPeakRate, &v.OnTripTomorrow,
 		&v.UserAgent, &v.CreatedAt, &v.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -223,8 +226,20 @@ func (s *Store) Get(ctx context.Context, endpoint string) (*Subscription, error)
 func (v Subscription) prefs() Preferences {
 	return Preferences{
 		OnChargingDone: v.OnChargingDone, OnPlugInReminder: v.OnPlugInReminder, OnAnomaly: v.OnAnomaly, OnSoftwareUpdate: v.OnSoftwareUpdate,
-		OnMilestones: v.OnMilestones, OnLeftOpen: v.OnLeftOpen, OnTireLow: v.OnTireLow, OnPeakRate: v.OnPeakRate,
+		OnMilestones: v.OnMilestones, OnLeftOpen: v.OnLeftOpen, OnTireLow: v.OnTireLow, OnPeakRate: v.OnPeakRate, OnTripTomorrow: v.OnTripTomorrow,
 	}
+}
+
+// SetTripTomorrow sets the trip-tomorrow switch on one of the user's subscriptions. Reports whether the endpoint is the user's.
+func (s *Store) SetTripTomorrow(ctx context.Context, endpoint string, on bool) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE push_subscriptions SET on_trip_tomorrow = $3, updated_at = NOW()
+		 WHERE user_id = $1 AND endpoint = $2`, s.userID, endpoint, on)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }
 
 // SetPeakRate sets the peak-rate switch on one of the user's subscriptions. Reports whether the endpoint is the user's.

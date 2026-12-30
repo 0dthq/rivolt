@@ -175,6 +175,17 @@ func (s *Store) SetAPNsTireLow(ctx context.Context, token string, on bool) (bool
 	return n == 1, err
 }
 
+// SetAPNsTripTomorrow sets the trip-tomorrow switch on one of the user's devices. Reports whether the token is the user's.
+func (s *Store) SetAPNsTripTomorrow(ctx context.Context, token string, on bool) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE push_apns_devices SET on_trip_tomorrow = $3 WHERE user_id = $1 AND token = $2`, s.userID, token, on)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
 // SetAPNsPeakRate sets the peak-rate switch on one of the user's devices. Reports whether the token is the user's.
 func (s *Store) SetAPNsPeakRate(ctx context.Context, token string, on bool) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `
@@ -209,7 +220,7 @@ func (s *Store) touchAPNsDevice(ctx context.Context, id uuid.UUID) {
 func (s *Store) ListLiveAPNsDevices(ctx context.Context) ([]APNsDevice, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT d.id, d.session_id, d.token, d.env, d.bundle_id,
-		       d.on_charging_done, d.on_plug_in_reminder, d.on_anomaly, d.on_software_update, d.on_milestones, d.on_left_open, d.on_tire_low, d.on_peak_rate,
+		       d.on_charging_done, d.on_plug_in_reminder, d.on_anomaly, d.on_software_update, d.on_milestones, d.on_left_open, d.on_tire_low, d.on_peak_rate, COALESCE(d.on_trip_tomorrow, `+TripTomorrowDefault+`),
 		       d.created_at, d.last_ok_at
 		  FROM push_apns_devices d
 		  JOIN sessions s ON s.id = d.session_id
@@ -224,7 +235,7 @@ func (s *Store) ListLiveAPNsDevices(ctx context.Context) ([]APNsDevice, error) {
 		var d APNsDevice
 		var last sql.NullTime
 		if err := rows.Scan(&d.ID, &d.SessionID, &d.Token, &d.Env, &d.BundleID,
-			&d.Prefs.OnChargingDone, &d.Prefs.OnPlugInReminder, &d.Prefs.OnAnomaly, &d.Prefs.OnSoftwareUpdate, &d.Prefs.OnMilestones, &d.Prefs.OnLeftOpen, &d.Prefs.OnTireLow, &d.Prefs.OnPeakRate,
+			&d.Prefs.OnChargingDone, &d.Prefs.OnPlugInReminder, &d.Prefs.OnAnomaly, &d.Prefs.OnSoftwareUpdate, &d.Prefs.OnMilestones, &d.Prefs.OnLeftOpen, &d.Prefs.OnTireLow, &d.Prefs.OnPeakRate, &d.Prefs.OnTripTomorrow,
 			&d.CreatedAt, &last); err != nil {
 			return nil, err
 		}
@@ -250,7 +261,7 @@ type APNsExportRow struct {
 func (s *Store) ExportAPNsDevices(ctx context.Context) ([]APNsExportRow, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT bundle_id, env, created_at, last_ok_at,
-		       on_charging_done, on_plug_in_reminder, on_anomaly, on_software_update, on_milestones, on_left_open, on_tire_low, on_peak_rate
+		       on_charging_done, on_plug_in_reminder, on_anomaly, on_software_update, on_milestones, on_left_open, on_tire_low, on_peak_rate, COALESCE(on_trip_tomorrow, `+TripTomorrowDefault+`)
 		  FROM push_apns_devices WHERE user_id = $1 ORDER BY created_at`, s.userID)
 	if err != nil {
 		return nil, err
@@ -261,7 +272,7 @@ func (s *Store) ExportAPNsDevices(ctx context.Context) ([]APNsExportRow, error) 
 		var r APNsExportRow
 		var last sql.NullTime
 		if err := rows.Scan(&r.BundleID, &r.Env, &r.CreatedAt, &last,
-			&r.Prefs.OnChargingDone, &r.Prefs.OnPlugInReminder, &r.Prefs.OnAnomaly, &r.Prefs.OnSoftwareUpdate, &r.Prefs.OnMilestones, &r.Prefs.OnLeftOpen, &r.Prefs.OnTireLow, &r.Prefs.OnPeakRate); err != nil {
+			&r.Prefs.OnChargingDone, &r.Prefs.OnPlugInReminder, &r.Prefs.OnAnomaly, &r.Prefs.OnSoftwareUpdate, &r.Prefs.OnMilestones, &r.Prefs.OnLeftOpen, &r.Prefs.OnTireLow, &r.Prefs.OnPeakRate, &r.Prefs.OnTripTomorrow); err != nil {
 			return nil, err
 		}
 		if last.Valid {
@@ -287,7 +298,7 @@ type Notification struct {
 // notificationKinds are the kinds that are sent to the app.
 var notificationKinds = map[string]bool{
 	"charging_done": true, "plug_in_reminder": true, "anomaly": true, "software_update": true, "milestone": true,
-	"left_open": true, "tire_low": true, "peak_rate": true, "next_stop": true,
+	"left_open": true, "tire_low": true, "peak_rate": true, "trip_tomorrow": true, "next_stop": true,
 	"network_confirm": true, "trip_recap": true,
 	"test": true, // the user's own "send a test" (SendAPNsTest)
 }
@@ -360,9 +371,9 @@ func PurgeNotifications(ctx context.Context, db *sql.DB) (int64, error) {
 func (s *Store) APNsPrefs(ctx context.Context, token string) (Preferences, bool, error) {
 	var p Preferences
 	err := s.db.QueryRowContext(ctx, `
-		SELECT on_charging_done, on_plug_in_reminder, on_anomaly, on_software_update, on_milestones, on_left_open, on_tire_low, on_peak_rate
+		SELECT on_charging_done, on_plug_in_reminder, on_anomaly, on_software_update, on_milestones, on_left_open, on_tire_low, on_peak_rate, COALESCE(on_trip_tomorrow, `+TripTomorrowDefault+`)
 		FROM push_apns_devices WHERE user_id = $1 AND token = $2`, s.userID, token).
-		Scan(&p.OnChargingDone, &p.OnPlugInReminder, &p.OnAnomaly, &p.OnSoftwareUpdate, &p.OnMilestones, &p.OnLeftOpen, &p.OnTireLow, &p.OnPeakRate)
+		Scan(&p.OnChargingDone, &p.OnPlugInReminder, &p.OnAnomaly, &p.OnSoftwareUpdate, &p.OnMilestones, &p.OnLeftOpen, &p.OnTireLow, &p.OnPeakRate, &p.OnTripTomorrow)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Preferences{}, false, nil
 	}

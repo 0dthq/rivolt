@@ -37,6 +37,8 @@ func apnsSelector(kind string, p Preferences) bool {
 		return p.OnLeftOpen
 	case "tire_low":
 		return p.OnTireLow
+	case "trip_tomorrow":
+		return p.OnTripTomorrow
 	case "peak_rate":
 		return p.OnPeakRate
 	}

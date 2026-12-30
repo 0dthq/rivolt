@@ -112,6 +112,7 @@ import (
 	"github.com/apohor/rivolt/internal/tirelow"
 	"github.com/apohor/rivolt/internal/tracing"
 	"github.com/apohor/rivolt/internal/trips"
+	"github.com/apohor/rivolt/internal/triptomorrow"
 	"github.com/apohor/rivolt/internal/vehiclediscovery"
 	"github.com/apohor/rivolt/internal/weather"
 	"github.com/apohor/rivolt/internal/web"
@@ -3608,6 +3609,20 @@ func runServer() {
 			Logger: logger,
 		}
 		role.start("peak_rate", func() { peak.Run(ctx) })
+	}
+
+	// "Plug in tonight" (internal/triptomorrow): the evening before a saved trip's departure, the truck at its start is short of
+	// what the plan needs. A timer reads the database only. Never in admin-only or demo-only mode, or for the demo.
+	if pgPool != nil && pushSvc != nil && !adminOnlyMode && !demo.OnlyEnabled() {
+		tomorrow := &triptomorrow.Job{
+			Source: triptomorrow.NewSource(pgPool, demo.UserID(), push.TripTomorrowDefault),
+			Deliver: func(ctx context.Context, uid uuid.UUID, a triptomorrow.Alert) error {
+				_, err := pushSvc.DeliverTripTomorrow(ctx, pushFactory.For(uid), push.TripTomorrowPayload(a.BatteryPct, a.NeedPct, a.LimitPct))
+				return err
+			},
+			Logger: logger,
+		}
+		role.start("trip_tomorrow", func() { tomorrow.Run(ctx) })
 	}
 
 	// "Enough to drive on" (internal/nextstop): charging at a planned stop of a saved trip that has the switch on, once the battery reaches

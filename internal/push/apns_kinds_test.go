@@ -51,6 +51,7 @@ func TestEverySentKindReachesTheApp(t *testing.T) {
 		"left_open":        func(p *Preferences) { p.OnLeftOpen = true },
 		"tire_low":         func(p *Preferences) { p.OnTireLow = true },
 		"peak_rate":        func(p *Preferences) { p.OnPeakRate = true },
+		"trip_tomorrow":    func(p *Preferences) { p.OnTripTomorrow = true },
 		"next_stop":        nil, // the saved trip's own switch, checked before the send
 		"trip_recap":       nil, // the account's own switch (Settings, Trip recap), checked before the send
 		"test":             nil, // the person's own test

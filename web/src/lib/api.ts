@@ -1081,6 +1081,8 @@ export type PushPreferences = {
   on_left_open?: boolean;
   // Charging at home at a dearer rate than the off-peak schedule's cheapest: on until turned off. Absent from a server without it.
   on_peak_rate?: boolean;
+  // The evening before a saved trip the truck is short for: on until turned off. Absent from a server without it.
+  on_trip_tomorrow?: boolean;
 };
 
 // The account-wide engagement settings, GET and PUT /api/settings/engagement. A PUT may carry any
@@ -1767,7 +1769,7 @@ export const backend = {
   },
   // Turns the plug-in reminder and/or milestones on or off for this device. The subscribe call ignores both
   // switches (so a re-save can never opt anyone in); this is how a tap on either reaches the server.
-  pushOptin: (endpoint: string, patch: { on_plug_in_reminder?: boolean; on_milestones?: boolean; on_left_open?: boolean; on_peak_rate?: boolean }) =>
+  pushOptin: (endpoint: string, patch: { on_plug_in_reminder?: boolean; on_milestones?: boolean; on_left_open?: boolean; on_peak_rate?: boolean; on_trip_tomorrow?: boolean }) =>
     api.post<{ ok?: boolean }>("/api/push/optin", { endpoint, ...patch }),
   // Turns one reminder kind off on every device of the account. Null when the server has no such call yet.
   pushOff: async (kind: "plug_in_reminder" | "milestones" | "left_open"): Promise<{ devices_changed: number } | null> => {

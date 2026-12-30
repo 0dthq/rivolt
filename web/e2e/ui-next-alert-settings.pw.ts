@@ -12,7 +12,7 @@ test.beforeAll(() => fs.mkdirSync(SHOTS, { recursive: true }));
 
 type Body = Record<string, unknown>;
 
-async function open(page: Page, opts: { off?: number; putStatus?: number; home?: boolean; fresh?: boolean; peak?: boolean } = {}) {
+async function open(page: Page, opts: { off?: number; putStatus?: number; home?: boolean; fresh?: boolean; peak?: boolean; trip?: boolean } = {}) {
   await page.addInitScript((fresh) => {
     // A device that is already subscribed: the panel reads its switches back from the server.
     const sub = { endpoint: "https://push.test/device-1", toJSON: () => ({ endpoint: "https://push.test/device-1", keys: { p256dh: "a", auth: "b" } }), unsubscribe: async () => true };
@@ -28,7 +28,7 @@ async function open(page: Page, opts: { off?: number; putStatus?: number; home?:
   await page.route("**/api/push/status", (r) => r.fulfill(json({ enabled: true, subscription_count: 1 })));
   await page.route("**/api/push/vapid-key", (r) => r.fulfill(json({ public_key: "BAAA" })));
   await page.route("**/api/push/device", (r) =>
-    r.fulfill(json({ preferences: { on_charging_done: true, on_plug_in_reminder: false, on_anomaly: true, on_software_update: true, on_milestones: false, ...(opts.peak ? { on_peak_rate: true } : {}) } })),
+    r.fulfill(json({ preferences: { on_charging_done: true, on_plug_in_reminder: false, on_anomaly: true, on_software_update: true, on_milestones: false, ...(opts.peak ? { on_peak_rate: true } : {}), ...(opts.trip ? { on_trip_tomorrow: true } : {}) } })),
   );
   await page.route("**/api/push/subscribe", (r) => {
     const b = r.request().postDataJSON() as { preferences: Body };
@@ -194,12 +194,28 @@ test("Charging at the peak rate shows where the server has it, is on until turne
   await ctx.close();
 });
 
-test("a server without the peak-rate alert shows no row for it", async ({ browser }) => {
+test("the trip-tomorrow line is on as the server has it, and switching it off saves no time zone · @webkit iphone", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, colorScheme: "dark", timezoneId: "America/Chicago" });
+  const page = await ctx.newPage();
+  const { optins, puts } = await open(page, { peak: true, trip: true });
+  const trip = page.getByRole("checkbox", { name: /Trip tomorrow: not enough charge/ });
+  await expect(trip).toBeChecked();
+  await quiet(page);
+  await trip.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(SHOTS, "trip-tomorrow-iphone.png") });
+  await trip.uncheck();
+  await expect.poll(() => optins.at(-1)).toEqual({ endpoint: "https://push.test/device-1", on_trip_tomorrow: false });
+  expect(puts).toEqual([]);
+  await ctx.close();
+});
+
+test("a server without the peak-rate or trip-tomorrow alert shows no row for them", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "dark" });
   const page = await ctx.newPage();
   await open(page, {});
   await expect(page.getByRole("checkbox", { name: /Left open/ })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: /Charging at the peak rate/ })).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: /Trip tomorrow/ })).toHaveCount(0);
   await ctx.close();
 });
 

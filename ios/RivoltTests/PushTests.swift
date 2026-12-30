@@ -367,8 +367,15 @@ final class PushPreferencesTests: XCTestCase {
         XCTAssertTrue(on.peakRateKnown && on.onPeakRate)
     }
 
+    func testTripTomorrowIsHiddenUntilTheServerSendsIt() throws {
+        XCTAssertFalse(try decode(#"{"on_charging_done":true}"#).tripTomorrowKnown)
+        let on = try decode(#"{"on_trip_tomorrow":true}"#)
+        XCTAssertTrue(on.tripTomorrowKnown && on.onTripTomorrow)
+    }
+
     func testEveryKindHasItsWebWordingAndWireKey() {
-        XCTAssertEqual(PushKind.allCases.count, 5)
+        XCTAssertEqual(PushKind.allCases.count, 6)
+        XCTAssertEqual(PushKind.tripTomorrow.wireKey, "on_trip_tomorrow")
         XCTAssertEqual(PushKind.peakRate.wireKey, "on_peak_rate")
         XCTAssertEqual(PushKind.chargingDone.title, "What a charge cost")
         XCTAssertEqual(PushKind.plugInReminder.wireKey, "on_plug_in_reminder")
@@ -381,6 +388,7 @@ final class PushPreferencesTests: XCTestCase {
         XCTAssertEqual(p.onMilestones, true)
         XCTAssertEqual(p.onLeftOpen, true)
         XCTAssertEqual(p.onPeakRate, true)
+        XCTAssertEqual(p.onTripTomorrow, true)
     }
 }
 
