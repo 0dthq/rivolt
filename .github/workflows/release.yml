@@ -148,6 +148,33 @@ jobs:
           gh api -X DELETE "repos/$GH_REPO/git/$ref"
           echo "the App token created and deleted $ref at ${head:0:7}: it can write to $GH_REPO" | tee -a "$GITHUB_STEP_SUMMARY"
 
+  # For whoever cuts: what the web build gained since the last release, chunk by chunk. Information only: no job needs it and it never fails the run.
+  growth:
+    name: web size since the last release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build both and list what grew
+        run: |
+          set -euo pipefail
+          # The last release before this commit: not an rc, not an ios tag.
+          prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude='*-*' 'HEAD^')
+          mkdir -p "$RUNNER_TEMP/then"
+          git archive "$prev" | tar -x -C "$RUNNER_TEMP/then"
+          (cd web && npm ci --no-audit --no-fund && npm run build)
+          (cd "$RUNNER_TEMP/then/web" && npm ci --no-audit --no-fund && npm run build)
+          node web/scripts/chunk-growth.mjs internal/web/dist "$RUNNER_TEMP/then/internal/web/dist" "$prev" | tee -a "$GITHUB_STEP_SUMMARY"
+
   # A final with no gated rc: the release-bypass environment (main only, no required reviewer) stands in for the typed yes, then the log line goes to rivolt-infra
   # main BEFORE the tag. A failed push fails this job and the tag job never starts.
   bypass:
