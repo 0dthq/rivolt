@@ -334,6 +334,17 @@ jobs:
         working-directory: web
         run: node scripts/bundle-total.mjs ../internal/web/dist --baseline bundle-baseline.json 500 --admin 60
 
+      # A new library on one page passes the total and the first-load check: each main page's first visit is held against the base's build of it.
+      - name: Each page's first visit, against the base
+        if: github.event_name == 'pull_request'
+        run: |
+          base="$RUNNER_TEMP/base"
+          mkdir -p "$base"
+          # HEAD is the merge commit, so its first parent is the base as it is now.
+          git archive HEAD^1 | tar -x -C "$base"
+          (cd "$base/web" && npm ci --no-audit --no-fund && npm run build)
+          node web/scripts/page-size.mjs internal/web/dist --base "$base/internal/web/dist" --step 10
+
       # The build ships no polyfills: nothing in it may use an API newer than the supported browsers (vite.config.ts modernTargets).
       - name: No API newer than the supported browsers
         working-directory: web
