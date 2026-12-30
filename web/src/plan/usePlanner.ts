@@ -4,10 +4,11 @@ import { noRoutePrefs, routePrefsFromInputs, routePrefsWire, type RoutePrefs } f
 import { buildDays, stopKey, type OvernightOptions } from "./days";
 import { useEffect, useRef, useState } from "react";
 import { formatRouteSummary, useRouteBarState } from "./routeBar";
-import { departureMoment, departureWire, departureZoneName } from "./zones";
+import { departureMoment, departureWire, departureZoneName, type DepartureClock } from "./zones";
+import type { StayChoice } from "./MultidayResult";
 import { useZones, zoneKey } from "./useZones";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, backend, isSavedMultiday, vehicleNeedsTeslaAdapter, type FromPosition, type PlannerFavorite, type SavedMultidayPlan, type SavedTrip, type SavedTripChanged, type SavedTripInputs, type SavedTripVersion, type TripAdvice, type TripPlan, type TripPlanMultidayRequest, type TripPlanMultidayResponse } from "../lib/api";
+import { ApiError, backend, isSavedMultiday, vehicleNeedsTeslaAdapter, type Charge, type FromPosition, type PlannerFavorite, type SavedMultidayPlan, type SavedTrip, type SavedTripChanged, type SavedTripInputs, type SavedTripVersion, type TripAdvice, type TripPlan, type TripPlanMultidayRequest, type TripPlanMultidayResponse } from "../lib/api";
 import { useAIEnabled } from "../lib/config";
 import { track } from "../lib/track";
 import { inDemo } from "../lib/demo";
@@ -16,16 +17,20 @@ import { chosenOwned, readStoredID } from "../lib/selectedVehicle";
 import { plannedEnds, plannedTripOf, rememberPlanned, routesOfDays, type PlannedTrip } from "./sendTrip";
 import type { ReplanAnswer } from "./ReplanFromHere";
 import { chargingStopCount, stopsBucket } from "./waypoints";
-import { orNoTruck } from "./noTruck";
+import { ASK_LIMIT_MS, orNoTruck } from "./noTruck";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
-import { askPlaceName } from "./places";
-import { DriveMode, changedTrip, incompletePlan, inputsToStore, type FormFields, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, isTruckStart, OtherTruckStartError, writeLastTrip } from "./plannerHelpers";
+import { askPlaceName, atHome } from "./places";
+import { assumedStart, usualHomeKw, type StartCharge } from "./startCharge";
+import { DriveMode, changedTrip, failedOver, incompletePlan, inputsToStore, type FormFields, NotPlannedError, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, HOME_LABEL_RADIUS_M, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, isTruckStart, OtherTruckStartError, writeLastTrip } from "./plannerHelpers";
 
 // Not a form's trip: see madeForRef.
 const PART = "part";
 const NEW_TRIP_TARGET = "20";
 // How long a pressed Plan waits for the truck list.
 const LIST_LIMIT_MS = 10_000;
+
+// What else a plan was made with: when it was to leave (as in the form, on that clock) and the power at its nights.
+type MadeWith = { at: string; clock: DepartureClock; stays: Record<string, StayChoice> };
 
 // The trip that is open: everything a save takes besides the form itself. Opening a trip replaces it whole, so nothing of the one before is left.
 type OpenTrip = {
@@ -167,6 +172,36 @@ export function usePlanner() {
     staleTime: 60 * 1000,
   });
   const favorites = favoritesQuery.data ?? [];
+  // The charge a plan starts with when the person hasn't chosen one (startCharge.ts).
+  const liveSoc = typeof stateQuery.data?.battery_level_pct === "number" && stateQuery.data.battery_level_pct > 0 ? stateQuery.data.battery_level_pct : null;
+  const limitPct = stateQuery.data?.charge_target_pct;
+  const chargeLimit = typeof limitPct === "number" && limitPct > 0 && limitPct <= 100 ? Math.round(limitPct) : null;
+  const hoursUntil = leaves ? (Date.parse(leaves.at) - Date.now()) / 3_600_000 : 0;
+  const fromHome = !!currentPosition && !!origin && atHome(currentPosition, home) && atHome(origin, home);
+  // Asked for as soon as the trip starts at home with the truck there, so that they are in by the time a later departure is picked.
+  const vehicleId = vehicle?.rivian_vehicle_id;
+  const homeCharges = { queryKey: ["charges", "planStart", vehicleId], queryFn: () => backend.charges(100, vehicleId), staleTime: 5 * 60_000 };
+  const homeChargesQuery = useQuery({ ...homeCharges, enabled: fromHome && !demo });
+  const startWith = (charges: Charge[] | undefined) =>
+    assumedStart({ live: liveSoc, limit: chargeLimit, atHome: fromHome, hoursUntil, homeKw: usualHomeKw(charges ?? [], vehicleId), packKwh: vehicle?.pack_kwh ?? null });
+  const autoStart = startWith(homeChargesQuery.data);
+  const startSoc = startingSoc.trim() !== "" ? Number(startingSoc) : autoStart?.soc;
+  // The start charge as a save keeps it: typed, or assumed. "" when it is the truck's charge now, which is read again each time.
+  const keptSoc = (auto: StartCharge | null) => (startingSoc.trim() === "" && auto && auto.is !== "now" ? String(auto.soc) : startingSoc);
+  const formSoc = keptSoc(autoStart);
+  // What a plan is made with: a Plan pressed before the home charges are in waits for them, only where they can raise the start charge, and
+  // no longer than the planner waits elsewhere (noTruck.ts). Without them it starts at the charge now.
+  const startForPlan = async () => {
+    let auto = autoStart;
+    if (startingSoc.trim() === "" && fromHome && hoursUntil > 0 && !demo && liveSoc != null && chargeLimit != null && chargeLimit > liveSoc && vehicle?.pack_kwh) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<undefined>((done) => { timer = setTimeout(done, ASK_LIMIT_MS); });
+      auto = startWith(await Promise.race([qcEarly.ensureQueryData(homeCharges).catch(() => undefined), late]).finally(() => clearTimeout(timer)));
+    }
+    return { soc: startingSoc.trim() !== "" ? Number(startingSoc) : auto?.soc, kept: keptSoc(auto) };
+  };
+  // What each plan was made with, for saving it: the assumption can move on while the plan stays on screen.
+  const madeSocRef = useRef(new WeakMap<object, string>());
   const favoritesMutation = useMutation({
     mutationFn: (list: PlannerFavorite[]) => backend.plannerFavoritesPut(list),
     onSuccess: (data) => {
@@ -297,14 +332,8 @@ export function usePlanner() {
   // last-trip hydrator above already supplied an origin. If the
   // vehicle is parked at home, label the prefill as "Home" instead
   // of the generic "Current vehicle position".
-  // Emptied on purpose (Home picked as the destination): the truck's position doesn't fill it again.
-  const originEmptied = useRef(false);
-  const emptyOrigin = () => {
-    originEmptied.current = true;
-    setOrigin(null);
-  };
   useEffect(() => {
-    if (origin || originEmptied.current) return;
+    if (origin) return;
     if (!currentPosition) return;
     setOrigin(
       relabelIfHome(
@@ -369,6 +398,32 @@ export function usePlanner() {
   // only ever stored with its own inputs. PART: it was not a plan of the whole trip, so a save plans again.
   const madeForRef = useRef(new WeakMap<object, string>());
   const tripDays = extraStops.filter((_, i) => overnightFlags[i]).length + 1;
+  // The departure and the nights each plan was made with, by the plan itself: the form moves on while an older plan stays on screen, and that one
+  // keeps its own times and stays.
+  const madeWithRef = useRef(new WeakMap<object, MadeWith>());
+  const formWith: MadeWith = {
+    at: departureAt,
+    clock: departureClock,
+    stays: Object.fromEntries(extraStops.filter((_, i) => overnightFlags[i]).map((st) => [st.label, { hookup: optsFor(st).hookup, kw: optsFor(st).l2Kw, campground: optsFor(st).campground }])),
+  };
+  const madeWith = (plan: object): MadeWith => madeWithRef.current.get(plan) ?? formWith;
+  // The last answer, on screen until the next one is there: planning again, or failing to, leaves it whole. One of the two at most, and none while
+  // a saved trip is shown.
+  const [livePlan, setLivePlan] = useState<TripPlan | null>(null);
+  const [liveDays, setLiveDays] = useState<TripPlanMultidayResponse | null>(null);
+  // Counts what was asked for or opened last: an answer to anything before that is not shown.
+  const askedRef = useRef(0);
+  // What is on screen now, for an answer that comes in later.
+  const onScreenRef = useRef<TripPlan | TripPlanMultidayResponse | null>(null);
+  const showAnswer = (asked: number, target: string, answer: { plan: TripPlan } | { days: TripPlanMultidayResponse }) => {
+    if (asked !== askedRef.current) return;
+    plannedTargetRef.current = target;
+    adviceMutation.reset();
+    setLoadedSnapshot(null);
+    setMultidaySnapshot(null);
+    setLivePlan("plan" in answer ? answer.plan : null);
+    setLiveDays("days" in answer ? answer.days : null);
+  };
   const savingRef = useRef(false);
   // The form as it was last saved: Undo is offered until it is changed again.
   const savedFormRef = useRef("");
@@ -393,7 +448,11 @@ export function usePlanner() {
   useEffect(() => {
     if (!justOpenedRef.current) return;
     const { plan } = tripRef.current;
-    if (plan) madeForRef.current.set(plan.shown, formTrip);
+    if (plan) {
+      madeForRef.current.set(plan.shown, formTrip);
+      madeSocRef.current.set(plan.shown, startingSoc);
+      madeWithRef.current.set(plan.shown, formWith);
+    }
     tripRef.current = { ...tripRef.current, opened: { inputs: justOpenedRef.current, fields } };
     justOpenedRef.current = null;
   });
@@ -413,25 +472,22 @@ export function usePlanner() {
     return chosenOwned(list, storedVehicle);
   };
   const planMutation = useMutation({
-    // A single-day plan replaces any multi-day answer on screen.
+    // Only the multi-day try before this one, and its error, are over: what is on screen stays until the answer is here.
     onMutate: () => {
-      setMultidaySnapshot(null);
       multidayMutation.reset();
       forgetNotPlanned();
-      return tripRef.current.seq;
+      return { asked: ++askedRef.current, target: targetSoc };
     },
     mutationFn: async () => {
       const opened = tripRef.current.seq;
       if (!origin || !destination) throw new Error("origin + destination required");
-      plannedTargetRef.current = targetSoc;
       plannedDepartureRef.current = { lat: origin.lat, lon: origin.lon, at: departureAt };
       const from: PlannedTrip = { places: [origin, ...extraStops, destination], target: targetSoc, avoidAdapter: !hasAdapter, prefs: routePrefsWire(routePrefs) };
       const truck = await truckToPlan();
       if (!truck) from.anyTruck = true;
       const target = targetSoc.trim() === "" ? undefined : Number(targetSoc);
-      const liveSoc = stateQuery.data?.battery_level_pct;
-      const manualSoc = startingSoc.trim() !== "" ? Number(startingSoc) : undefined;
-      const soc = manualSoc ?? (typeof liveSoc === "number" && liveSoc > 0 ? liveSoc : undefined);
+      const start = await startForPlan();
+      const soc = start.soc;
       return retryOnceAfterReconnect(() => orNoTruck(qc, () => backend.planTrip({
         vehicle_id: truck?.rivian_vehicle_id,
         starting_soc: soc,
@@ -456,22 +512,23 @@ export function usePlanner() {
           { latitude: destination.lat, longitude: destination.lon, waypoint_type: "OTHER" },
         ],
       }))).then((r) => {
+        const failed = failedOver(r, 1, onScreenRef.current);
+        if (failed) throw failed;
         rememberPlanned([r.Routes?.[0]], from);
         // One day's plan is no plan of a trip with nights.
         madeForRef.current.set(r, hasOvernightStops || incompletePlan(r, 1) ? PART : formTrip);
+        madeSocRef.current.set(r, start.kept);
+        madeWithRef.current.set(r, formWith);
         if (opened === tripRef.current.seq) setTrip({ hadPlan: true });
         learnZone(origin, r.start_tz);
         return r;
       });
     },
-    onSuccess: (plan, _, opened) => {
+    onSuccess: (plan, _, { asked, target }) => {
       // One count per plan run, with the number of charging stops in the first route in three buckets: no places, no amounts.
       if (!inDemo()) track("plan_run", { stops_bucket: stopsBucket(plan.Routes?.[0] ? chargingStopCount(plan.Routes[0]) : 0) });
       endPlanOffer();
-      if (opened === tripRef.current.seq) {
-        adviceMutation.reset();
-        setLoadedSnapshot(null);
-      }
+      showAnswer(asked, target, { plan });
       // Persist the inputs that produced this plan so reopening the
       // page restores the same starting state.
       if (origin && destination) {
@@ -505,11 +562,8 @@ export function usePlanner() {
   const [multidaySnapshot, setMultidaySnapshot] = useState<{ response: TripPlanMultidayResponse; name: string; updatedAt: string; replan?: { fromDay: number; position?: FromPosition; mid: boolean; from?: string } } | null>(null);
   // The multi-day request the form describes now (null until it has a start and an end). It names its start as a moment only: saves and
   // re-plans are built on it, and the clock time of this start must not overrule their own.
-  const buildMultidayRequest = (truck = vehicle): TripPlanMultidayRequest | null => {
+  const buildMultidayRequest = (truck = vehicle, soc = startSoc): TripPlanMultidayRequest | null => {
     if (!origin || !destination) return null;
-    const liveSoc = stateQuery.data?.battery_level_pct;
-    const manualSoc = startingSoc.trim() !== "" ? Number(startingSoc) : undefined;
-    const soc = manualSoc ?? (typeof liveSoc === "number" && liveSoc > 0 ? liveSoc : undefined);
     const target = targetSoc.trim() === "" ? undefined : Number(targetSoc);
     const vid = truck?.rivian_vehicle_id;
     return {
@@ -530,30 +584,37 @@ export function usePlanner() {
   };
   const multidayMutation = useMutation({
     onMutate: () => {
-      setMultidaySnapshot(null);
       forgetNotPlanned();
+      return { asked: ++askedRef.current, target: targetSoc };
+    },
+    onSuccess: (days, _, { asked, target }) => {
+      endPlanOffer();
+      showAnswer(asked, target, { days });
     },
     mutationFn: async () => {
       const opened = tripRef.current.seq;
       if (!origin || !destination) throw new Error("origin + destination required");
-      plannedTargetRef.current = targetSoc;
       plannedDepartureRef.current = { lat: origin.lat, lon: origin.lon, at: departureAt };
       const from: PlannedTrip = { places: [origin, ...extraStops, destination], target: targetSoc, avoidAdapter: !hasAdapter, prefs: routePrefsWire(routePrefs) };
       const truck = await truckToPlan();
       if (!truck) from.anyTruck = true;
-      const req = buildMultidayRequest(truck)!; // it has a start and an end
+      const start = await startForPlan();
+      const req = buildMultidayRequest(truck, start.soc)!; // it has a start and an end
       return retryOnceAfterReconnect(() => orNoTruck(qc, () => backend.planTripMultiday({ ...req, ...(leaves?.local ? { start_local: leaves.local } : {}) }))).then((r) => {
+        const failed = failedOver(r, tripDays, onScreenRef.current);
+        if (failed) throw failed;
         // What a save or a re-plan starts from is the moment the server read.
         const asked = { ...req, start_at: r.days[0]?.depart_at || req.start_at };
         requestsRef.current.set(r, asked);
         rememberPlanned(routesOfDays(r.days), from);
         madeForRef.current.set(r, incompletePlan(r, tripDays) ? PART : formTrip);
+        madeSocRef.current.set(r, start.kept);
+        madeWithRef.current.set(r, formWith);
         if (opened === tripRef.current.seq) setTrip({ hadPlan: true });
         learnZone(origin, r.days[0]?.start_tz);
         return r;
       });
     },
-    onSuccess: endPlanOffer,
   });
 
   // Auto-replan trigger: when extraStops grows from the map (preview
@@ -573,9 +634,6 @@ export function usePlanner() {
     if (!autoReplanAfterAddRef.current) return;
     autoReplanAfterAddRef.current = false;
     if (hasOvernightStops) {
-      // While it plans the result gives way to "Planning your route…" and the open form, where a
-      // failure shows under the Plan button; a saved trip left on screen would hide both.
-      setLoadedSnapshot(null);
       planMutation.reset();
       multidayMutation.mutate();
     } else {
@@ -586,9 +644,16 @@ export function usePlanner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [extraStops, overnightFlags, replanNonce]);
 
+  // The same place at both ends is a round trip only with a stop between; planning without one says so.
+  const needsStopNow = !!origin && !!destination && extraStops.length === 0 && haversineMeters(origin, destination) <= HOME_LABEL_RADIUS_M;
+  const [askedForStop, setAskedForStop] = useState(false);
+  if (askedForStop && !needsStopNow) setAskedForStop(false);
   // Plans what the form says now: by days when it has nights.
   const planForm = (): Promise<TripPlan | TripPlanMultidayResponse> => {
-    adviceMutation.reset();
+    if (needsStopNow) {
+      setAskedForStop(true);
+      return Promise.reject(new Error("From and To are the same place. Add a stop to plan a round trip."));
+    }
     if (hasOvernightStops) {
       planMutation.reset();
       return multidayMutation.mutateAsync();
@@ -598,10 +663,9 @@ export function usePlanner() {
   };
 
   // Saved trips. loadedSnapshot, when non-null, is what the result
-  // card renders instead of the live planMutation.data — that's how
-  // clicking a saved trip can show the historical map + waypoint
-  // table instantly without a fresh Rivian round-trip. Replan clears
-  // it back to the live path.
+  // card renders instead of livePlan — that's how clicking a saved
+  // trip can show the historical map + waypoint table instantly
+  // without a fresh Rivian round-trip. The next answer replaces it.
   const qc = useQueryClient();
   const savedTripsQuery = useQuery({
     queryKey: ["savedTrips"],
@@ -624,10 +688,14 @@ export function usePlanner() {
       if (!origin || !destination) {
         throw new Error("plan a trip before saving");
       }
+      if (needsStopNow) {
+        setAskedForStop(true);
+        throw new Error("From and To are the same place. Add a stop to plan a round trip.");
+      }
       const trip = tripRef.current;
-      let plan = loadedSnapshot?.plan ?? planMutation.data ?? undefined;
+      let plan = loadedSnapshot?.plan ?? livePlan ?? undefined;
       let advice = loadedSnapshot?.advice ?? adviceMutation.data ?? undefined;
-      let md = multidayMutation.data ?? multidaySnapshot?.response;
+      let md = liveDays ?? multidaySnapshot?.response;
       // Only a plan made for the form as it is now: by days when it has nights.
       const fits = (p: object | undefined) => !!p && madeForRef.current.get(p) === formTrip;
       if (!fits(md)) md = undefined;
@@ -665,7 +733,8 @@ export function usePlanner() {
             return { lat: st.lat, lon: st.lon, until: o.until, l2_kw: o.l2Kw, max_soc_pct: o.maxSocPct, ...(o.hookup ? { hookup: o.hookup } : {}), ...(o.campground ? { campground: true } : {}) };
           }),
         targetSoc,
-        startingSoc,
+        // A saved trip keeps the charge it was planned with, also an assumed one.
+        startingSoc: madeSocRef.current.get((md ?? plan) as object) ?? formSoc,
         driveMode,
         hasAdapter,
         departureAt,
@@ -673,7 +742,12 @@ export function usePlanner() {
         startZone: startZone ?? (md ? md.days[0]?.start_tz : plan?.start_tz),
         routePrefs,
       });
+      // The plan it was opened with goes back as it was stored.
+      const shown = md ?? plan;
+      const own = trip.plan && trip.plan.shown === shown ? trip.plan : null;
       const inputs = inputsToStore(trip.opened, fields, form);
+      // A new plan's start charge is stored also where nothing in the form changed: an opened trip that named none, planned again.
+      if (!own && shown && form.starting_soc) inputs.starting_soc = form.starting_soc;
       // A multi-day trip is saved as the planner answered: its days and totals, and the
       // request that produced them, so reopening shows it with no planner call.
       // The stored request leaves out the truck and its charge: a re-plan reads both live, and a
@@ -689,9 +763,6 @@ export function usePlanner() {
             ...(md.far_future ? { far_future: true } : {}),
           }
         : undefined;
-      const shown = md ?? plan;
-      // The plan it was opened with goes back as it was stored.
-      const own = trip.plan && trip.plan.shown === shown ? trip.plan : null;
       const body = {
         name: vars.name,
         inputs,
@@ -760,7 +831,7 @@ export function usePlanner() {
         restoreMutation.reset();
         setLoadedSnapshot(null);
         // With no plan left the places are like a trip that never had one.
-        setTrip({ id: null, ...(!planMutation.data && !multidayMutation.data && !multidaySnapshot ? { plan: null, hadPlan: false } : {}) });
+        setTrip({ id: null, ...(!livePlan && !liveDays && !multidaySnapshot ? { plan: null, hadPlan: false } : {}) });
       }
     },
   });
@@ -816,6 +887,9 @@ export function usePlanner() {
       setDepartureAt(i.departure_local);
     } else setDepartureAt(i.departure_at ?? "", "yours"); // an old trip names none: not the one of the trip before it
     let shown: object | undefined = t.plan;
+    askedRef.current++;
+    setLivePlan(null);
+    setLiveDays(null);
     planMutation.reset();
     adviceMutation.reset();
     multidayMutation.reset();
@@ -845,11 +919,11 @@ export function usePlanner() {
     setTrip({ seq: tripRef.current.seq + 1, id: t.id, opened: null, plan: t.plan && shown ? { shown, stored: t.plan, advice: t.advice } : null, hadPlan: !!t.plan, version: t.version });
   };
 
-  // When the plan on screen leaves, and the clock at its start. A From picked since then on another clock does not move it: it leaves when it was
-  // planned to.
-  const departureOf = (plan: TripPlan): { at: string | undefined; zone: string | undefined } => {
+  // When the plan on screen leaves, and the clock at its start: as it was planned, whatever the form says by now.
+  const departureOf = (plan: TripPlan): { at: string | undefined; zone: string | undefined; clock: DepartureClock } => {
     const zone = plan.start_tz ?? zoneOf(plannedEnds(plan.Routes?.[0], { origin, destination }).origin);
-    return { zone, at: plan.depart_at && zone && startZone && startZone !== zone ? plan.depart_at : departureMoment(departureAt, departureClock, zone) };
+    const { at, clock } = madeWith(plan);
+    return { zone, clock, at: departureMoment(at, clock, zone) };
   };
   // fireAdvice packages everything the advice handler needs to build
   // the LLM prompt. Reused by the auto-fire path on plan success AND
@@ -863,7 +937,7 @@ export function usePlanner() {
       origin: ends.origin.label,
       destination: ends.destination.label,
       drive_mode: driveMode || undefined,
-      starting_soc: (startingSoc.trim() !== "" ? Number(startingSoc) : undefined) ?? sd?.battery_level_pct,
+      starting_soc: startSoc ?? sd?.battery_level_pct,
       has_adapter: hasAdapter,
       tire_fl_bar: typeof sd?.tire_pressure_fl_bar === "number" && sd.tire_pressure_fl_bar > 0 ? sd.tire_pressure_fl_bar : undefined,
       tire_fr_bar: typeof sd?.tire_pressure_fr_bar === "number" && sd.tire_pressure_fr_bar > 0 ? sd.tire_pressure_fr_bar : undefined,
@@ -887,7 +961,14 @@ export function usePlanner() {
   // The plan screen in pieces: today's order (form, Plan vs actual, saved trips, result)
   // for everyone; in the look the result follows the form in the DOM
   // (so Tab and screen readers reach it first), then Plan vs actual and saved trips.
-  const multiday = multidayMutation.data ?? multidaySnapshot?.response;
+  const multiday = liveDays ?? multidaySnapshot?.response;
+  const shownPlan = loadedSnapshot?.plan ?? livePlan;
+  onScreenRef.current = shownPlan ?? multiday ?? null;
+  // When the days on screen leave, and how their nights charge: their own, too.
+  const daysWith = multiday && {
+    at: departureMoment(madeWith(multiday).at, madeWith(multiday).clock, multiday.days[0]?.start_tz ?? zoneOf(plannedEnds(multiday.days[0]?.plan.Routes?.[0], { origin, destination }).origin)),
+    stays: madeWith(multiday).stays,
+  };
   // The saved trip by days on screen, for an answer that comes in after it left.
   const snapshotRef = useRef(multidaySnapshot);
   snapshotRef.current = multidaySnapshot;
@@ -905,10 +986,15 @@ export function usePlanner() {
       tesla_ok: !!rest.has_adapter || !vehicleNeedsTeslaAdapter(profileQuery.data, vehicle.model_year),
     };
   };
-  const hasResult = !!(loadedSnapshot?.plan ?? planMutation.data ?? multiday);
+  const hasResult = !!(shownPlan ?? multiday);
   const departureZone = departureZoneName(departureAt, departureClock, startZone);
-  const routeSummary = formatRouteSummary({ ...routeBar, departureZone });
-  const resultKey = loadedSnapshot?.plan ?? planMutation.data ?? multiday ?? null;
+  // The line over a result names the charge that plan was made with, not what the form would assume now. An opened trip's plan says its own.
+  const shown = shownPlan ?? multiday;
+  const openedPlan = !!shown && (shown === loadedSnapshot?.plan || shown === multidaySnapshot?.response);
+  const departsAt = !shown ? undefined : "days" in shown ? shown.days[0]?.departure_soc : shown.Routes?.[0]?.Waypoints?.[0]?.DepartureSoC;
+  const lineSoc = !shown ? formSoc : openedPlan && departsAt ? String(Math.round(departsAt)) : (madeSocRef.current.get(shown) ?? formSoc);
+  const routeSummary = formatRouteSummary({ ...routeBar, startingSoc: lineSoc, departureZone });
+  const resultKey = shown ?? null;
   return {
     routeBar,
     departurePlanned,
@@ -933,6 +1019,10 @@ export function usePlanner() {
     plannedTargetRef,
     startingSoc,
     setStartingSoc,
+    startSoc,
+    lineSoc,
+    autoStart,
+    chargeLimit,
     driveMode,
     setDriveMode,
     hasAdapter,
@@ -945,6 +1035,7 @@ export function usePlanner() {
     ownedQuery,
     vehicle,
     stateQuery,
+    socLoading: ownedQuery.isLoading || stateQuery.isLoading,
     profileQuery,
     startQuery,
     currentPosition,
@@ -955,7 +1046,6 @@ export function usePlanner() {
     favorites,
     favoritesMutation,
     saveAsFavorite,
-    emptyOrigin,
     homeUnset: homeQuery.data?.set === false,
     lastTripApplied,
     setLastTripApplied,
@@ -983,13 +1073,16 @@ export function usePlanner() {
       const merged = mergeReplan(a.days, a.fromDay, a.resp);
       requestsRef.current.set(merged, requestAfter(a.base, a.fromDay, a.sent));
       madeForRef.current.set(merged, madeForRef.current.get(shown.response) ?? PART);
+      madeSocRef.current.set(merged, madeSocRef.current.get(shown.response) ?? formSoc);
+      madeWithRef.current.set(merged, madeWith(shown.response));
       const was = plannedTripOf(a.days[0]?.plan.Routes?.[0]);
       if (was) rememberPlanned(routesOfDays(merged.days), { ...was, anyTruck: undefined }); // the days before keep theirs
       setMultidaySnapshot({ ...shown, response: merged, replan: { fromDay: a.fromDay, position: a.position, mid: a.mid, from: a.from } });
     },
     replanBase,
     opened: tripRef.current.seq,
-    setMultidaySnapshot,
+    shownPlan,
+    daysWith,
     setLoadedSnapshot,
     activeTripId: tripRef.current.id,
     saveTripMutation,
@@ -1014,5 +1107,6 @@ export function usePlanner() {
     startZone,
     zoneOf,
     resultKey,
+    needsStop: askedForStop,
   };
 }

@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // Admin > Audit (new look, read-only, paged, filterable) and the per-user history on the user detail.
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
@@ -113,7 +114,7 @@ test("read-only: nothing on the page writes", async ({ page }) => {
   page.on("request", (r) => { if (r.url().includes("/api/") && r.method() !== "GET") writes.push(r.method()); });
   await open(page);
   await page.getByLabel("Action").selectOption("user.delete");
-  await page.waitForTimeout(300);
+  await quiet(page);
   expect(writes).toEqual([]);
 });
 

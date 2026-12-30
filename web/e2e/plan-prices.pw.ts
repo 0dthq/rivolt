@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { DEMO_PLAN, stubApi } from "./stub";
 
 // The planner's fast-charging cost: a range from each stop's price, the price's own label, "—" and "Price shown at the
@@ -75,6 +75,7 @@ for (const next of [true]) {
     const page = await ctx.newPage();
     await open(page, next, { ...base, dcfc_spend_low: 14.4, dcfc_spend_high: 14.4, priced_stops: 1, unpriced_stops: 2, estimate_basis: "observed", breakdown: [stop(OBSERVED, 14.4, 14.4)] });
     await expect(page.locator("[data-cost-note]")).toContainText("1 of 3 stops priced; the rest show their price at the charger");
+    expect(await body(page)).toMatch(/\$14\.40\s*or more/);
     await ctx.close();
   });
 

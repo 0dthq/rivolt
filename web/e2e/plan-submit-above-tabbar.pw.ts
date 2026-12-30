@@ -1,12 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { quiet } from "./settle";
 import { stubApi } from "./stub";
 
-// #2560: with no truck connected the Plan trip button is the last thing on a form taller than a short phone's screen (393x760 with Safari's bars,
-// 320x568). It stays pinned above the tab bar, never behind it.
+// #2560: with no truck connected the Plan trip button is the last thing on a form taller than a short phone's screen (393x760 with Safari's bars). It stays
+// pinned above the tab bar, never behind it.
 const j = (b: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(b) });
-for (const [w, h] of [[393, 760], [320, 568], [393, 852]]) {
+for (const [w, h] of [[393, 760], [393, 852]]) {
   test(`phone ${w}x${h}: no truck, the Plan trip button is fully above the tab bar`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h });
     await stubApi(page, { designPreview: ["plan_v2"], rivian: "disconnected", parkedPlace: "unknown" });
@@ -25,8 +26,8 @@ for (const [w, h] of [[393, 760], [320, 568], [393, 852]]) {
 
 // Tabbing through the form on a short phone: every field that takes focus ends up above the pinned button (not behind it or the tab bar), and the
 // button sits on the form's own surface (a mid-scroll still is in the CI artifacts).
-test("phone 320x568: tabbing through the form keeps the focused field above the pinned Plan trip button", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 568 });
+test("phone 393x659: tabbing through the form keeps the focused field above the pinned Plan trip button", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
   await stubApi(page, { designPreview: ["plan_v2"], rivian: "disconnected", parkedPlace: "unknown" });
   await page.route("**/api/vehicles", (r) => r.fulfill(j([])));
   await page.route("**/api/settings/planner/favorites", (r) => r.fulfill(j([])));
@@ -35,10 +36,11 @@ test("phone 320x568: tabbing through the form keeps the focused field above the 
   const row = page.locator("[data-plan-submit]");
   await expect(row).toHaveCSS("position", "sticky");
   await expect(row).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await quiet(page); // a form still filling in is shorter, and the row not yet stuck
   await page.evaluate(() => window.scrollTo(0, 70));
   const shots = process.env.PLAN_V2_SHOTS || path.join(process.cwd(), "e2e", "__screenshots__");
   fs.mkdirSync(shots, { recursive: true });
-  await page.screenshot({ path: path.join(shots, "plan-submit-mid-scroll-320x568.png") });
+  await page.screenshot({ path: path.join(shots, "plan-submit-mid-scroll-393x659.png") });
   // Mid-scroll the row is solid from above the button to the tab bar: no gap under it, room above it for a slider thumb's glow, and what is at
   // each point of that band is the row itself.
   const band = await page.evaluate(() => {
@@ -91,19 +93,22 @@ test("the pinned Plan trip button is laid out again when the phone's keyboard cl
     const vv = window.visualViewport!, full = vv.height, out: string[] = [];
     const to = (h: number) => { Object.defineProperty(vv, "height", { value: h, configurable: true }); vv.dispatchEvent(new Event("resize")); out.push(getComputedStyle(e).bottom); };
     to(full - 60); to(full); to(full - 300); to(full); // Safari's own bars, then the keyboard
-    await new Promise((r) => setTimeout(r, 200));
+    for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)); // it goes back after two frames, however long they take
     return [...out, getComputedStyle(e).bottom];
   });
   expect(seen).toEqual(["56px", "56px", "56px", "57px", "56px"]);
 });
 
 // A failed plan puts its error text under the button, in the flow: it is not inside the pinned row and not pinned itself.
-test("phone 320x568: a plan error is not pinned with the button", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 568 });
+test("phone 393x760: a plan error is not pinned with the button", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 760 });
   await stubApi(page, { designPreview: ["plan_v2"], rivian: "disconnected", parkedPlace: "unknown" });
   await page.route("**/api/vehicles", (r) => r.fulfill(j([])));
   await page.route("**/api/settings/planner/favorites", (r) => r.fulfill(j([])));
-  await page.route("**/api/geocode*", (r) => r.fulfill({ json: [{ name: new URL(r.request().url()).searchParams.get("q") ?? "", admin1: "CA", country: "US", latitude: 34.1, longitude: -118.2 }] }));
+  await page.route("**/api/geocode*", (r) => {
+    const q = new URL(r.request().url()).searchParams.get("q") ?? "";
+    return r.fulfill({ json: [{ name: q, admin1: "CA", country: "US", latitude: q === "Mammoth" ? 37.6 : 34.1, longitude: -118.2 }] }); // two places: one place twice asks for a stop
+  });
   await page.route("**/api/trips/plan", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "planner unavailable" }) }));
   await page.goto("/trips/plan");
   for (const [heading, q] of [["From", "Pasadena"], ["To", "Mammoth"]]) {

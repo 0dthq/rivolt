@@ -2,9 +2,11 @@
 // real coordinates, addresses or owner figures: the "home" is a point
 // in an empty field and every name is generic.
 
+import { slowPage } from "./slow";
 import type { Page, Route } from "@playwright/test";
 import { ledgerMonthFixture, ledgerSummaryFixture, currentMonth } from "../src/lib/ledger";
 import { e2eNow, pinClock } from "./clock";
+import { watchRequests } from "./settle";
 import { filterUsers, type UserFilter } from "../src/lib/adminUsers";
 import type { AdminUserRow } from "../src/lib/api";
 import { parkedSeriesFixture, type ParkedCase } from "./parkedSeriesFixture";
@@ -237,8 +239,10 @@ export type StubOptions = {
 };
 
 export async function stubApi(page: Page, opts: StubOptions = {}) {
+  watchRequests(page); // for quiet(page), e2e/settle.ts
   // A live run (E2E_LIVE_URL, the rc smoke against preview) uses the real backend: stub nothing.
   if (process.env.E2E_LIVE_URL) return;
+  await slowPage(page); // before the first route, so every stubbed answer is slowed
   const { failedSleeps6h = 0, scenario = "parked", signedIn = true, landing = false, admin = true, noTiles = false, tilesUrl = "", signupDisabled = false, rivian = "ok", nowEndpoint = false, demo = false, demoOnly = false, drain = "absent", historyImport = false, tripShare = false, designPreview = [], liveSamples = false, liveDestination, chargeCase, driveCase, parkedCase, parkedDelayMs = 0, parkedPlace = "home", noFix = false, accessRefused = false } = opts;
   // The parked-series answer; the state and the /now snapshot take their battery and parked time from it, so the card never contradicts itself.
   const parkedFix = parkedCase && parkedCase !== "gone" ? parkedSeriesFixture(parkedCase) : null;
@@ -248,6 +252,9 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
   // STUB_NOW pins the page's clock to the fixtures' now (no-op otherwise).
   await pinClock(page);
 
+  // A failed script or style makes the app reload itself (public/asset-guard.js), which reads in a failed test as a lost press. Name it.
+  page.on("requestfailed", (r) => { if (r.url().includes("/assets/")) console.log(`asset failed: ${new URL(r.url()).pathname} ${r.failure()?.errorText}`); });
+  page.on("response", (r) => { if (r.url().includes("/assets/") && r.status() >= 400) console.log(`asset failed: ${new URL(r.url()).pathname} ${r.status()}`); });
   // No service worker in the harness: once it controls the page, requests the
   // page makes go through it and WebKit does not hand them to page.route, so
   // the stubbed API never answered ("checking…" forever). The app treats the

@@ -202,4 +202,16 @@ describe("MultidayResult charging stops", () => {
     expect(none.container.textContent).toContain("0 charging stops");
     expect(none.container.textContent).toContain("No charging stop needed on this day");
   });
+
+  it('says "or more" when a saved day has charging stops and no costs', () => {
+    const d = (index: number, costs?: unknown) => ({ index, costs, plan: { Routes: [route(["ORIGIN", "DC_CHARGE_STATION", "DESTINATION"])] }, depart_at: "2026-10-20T15:00:00Z", arrive_at: "2026-10-20T20:00:00Z", departure_soc: 90, arrival_soc: 30 });
+    const response = {
+      days: [d(1, [{ estimate_basis: "network", currency: "USD", priced_stops: 1, unpriced_stops: 0, dcfc_spend_low: 12, dcfc_spend_high: 12 }]), d(2)],
+      total: { distance_meters: 1, drive_duration_sec: 3599, charging_duration_sec: 1 },
+    } as unknown as TripPlanMultidayResponse;
+    const { container } = render(<QueryClientProvider client={new QueryClient()}><MultidayResult response={response} originLabel="A" destLabel="B" /></QueryClientProvider>);
+    expect(container.textContent).toContain("$12.00 or more");
+    // Drive time is rounded as the stop list rounds it.
+    expect(container.textContent).toContain("Drive time1h");
+  });
 });

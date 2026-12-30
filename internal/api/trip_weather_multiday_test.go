@@ -7,7 +7,9 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -197,7 +199,7 @@ func TestMultidayOneArrivalFigurePerDay(t *testing.T) {
 		}
 	}
 
-	// Through the endpoint, wet: two days, the first with a night.
+	// Through the endpoint, wet: two days, the first with a night. It leaves at a set time on the test clock, so the parked hours, and the charge day 2 starts with, do not move with the clock.
 	om := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"hourly":{"time":["2026-01-01T00:00"],"temperature_2m":[-30],"apparent_temperature":[-30],"precipitation":[3]}}`))
 	}))
@@ -208,7 +210,8 @@ func TestMultidayOneArrivalFigurePerDay(t *testing.T) {
 	}
 	wc := &weather.Client{HTTP: om.Client(), BaseURL: om.URL, ForecastURL: om.URL}
 	rec := httptest.NewRecorder()
-	body := `{` + mdVehicle + `"origin":{"latitude":40,"longitude":-100},"days":[{"end":{"latitude":42,"longitude":-100},"overnight":{"l2_kw":7,"until":"08:00"}},{"end":{"latitude":44,"longitude":-100}}]}`
+	noon := testNow.UTC().Truncate(24 * time.Hour).Add(42 * time.Hour).Format(time.RFC3339)
+	body := `{` + mdVehicle + `"origin":{"latitude":40,"longitude":-100},"days":[{"depart_at":"` + noon + `","end":{"latitude":42,"longitude":-100},"overnight":{"l2_kw":7,"until":"08:00"}},{"end":{"latitude":44,"longitude":-100}}]}`
 	handleTripPlanMultiday(plannerClient{Client: rivian.NewStub(), TripPlanner: oneDayPlanner{}}, nil, nil, uuid.New(), mgr, nil, wc, weather.NewMemCache(0, 0))(rec,
 		httptest.NewRequest(http.MethodPost, "/api/trips/plan-multiday", bytes.NewBufferString(body)))
 	var out struct {
@@ -243,18 +246,19 @@ func TestStrandedDayText(t *testing.T) {
 	if cause != "snow" {
 		t.Fatalf("cause = %q, want snow", cause)
 	}
-	at := func(c string) *tripUnreachableDTO { return &tripUnreachableDTO{Waypoint: 1, Cause: c} }
-	const end = " truck can't reach the end of day 2. Charge more before it, or add a stop."
+	at := func(c string) *tripUnreachableDTO { return &tripUnreachableDTO{Waypoint: 1, Cause: c, AddStop: true} }
+	const end = " truck can't reach the end of day 2. "
 	for _, c := range []struct {
 		adj  tripWeatherAdjustmentDTO
 		want string
 	}{
-		{tripWeatherAdjustmentDTO{PlannerWeather: true, Unreachable: at(cause)}, "With the snow counted, the"},
-		{tripWeatherAdjustmentDTO{PlannerWeather: true, ProfileMultiplier: 1.1, Unreachable: at("setup")}, "With your truck's setup counted, the"},
-		{tripWeatherAdjustmentDTO{PlannerWeather: true, ProfileMultiplier: 1.1}, "The"},
-		{tripWeatherAdjustmentDTO{Unreachable: at("cold")}, "With the weather and your truck's setup counted, the"},
+		{tripWeatherAdjustmentDTO{PlannerWeather: true, Unreachable: at(cause)}, "With the snow counted, the" + end + "Add a stop."},
+		{tripWeatherAdjustmentDTO{PlannerWeather: true, ProfileMultiplier: 1.1, Unreachable: at("setup")}, "With your truck's setup counted, the" + end + "Add a stop."},
+		{tripWeatherAdjustmentDTO{PlannerWeather: true, ProfileMultiplier: 1.1, Unreachable: &tripUnreachableDTO{Waypoint: 1, Cause: "setup", LeaveWith: 85}}, "With your truck's setup counted, the" + end + "Leave with 85%."},
+		{tripWeatherAdjustmentDTO{PlannerWeather: true, ProfileMultiplier: 1.1}, "The" + end + "Charge more before it, or add a stop."},
+		{tripWeatherAdjustmentDTO{Unreachable: at("cold")}, "With the weather and your truck's setup counted, the" + end + "Add a stop."},
 	} {
-		if got := strandedDayText(&c.adj, 2); got != c.want+end {
+		if got := strandedDayText(&c.adj, 2); got != c.want {
 			t.Errorf("%+v: %q", c.adj, got)
 		}
 	}
@@ -270,5 +274,82 @@ func TestEndAtNotReachedOnTheLastDay(t *testing.T) {
 	endAtNotReached(&resp, 2)
 	if len(resp.Days) != 2 || resp.FailedDay != 2 || resp.Error != "Day 2 doesn't get there." {
 		t.Errorf("days %d failed_day %d error %q", len(resp.Days), resp.FailedDay, resp.Error)
+	}
+}
+
+type raisePlanner struct {
+	calls int
+	lost  bool // the planner itself does not get to the end
+}
+
+func (p *raisePlanner) PlanTrip(_ context.Context, in rivian.PlanTripInput) (*rivian.TripPlan, error) {
+	p.calls++
+	end := 10.0
+	if p.lost {
+		end = 0
+	}
+	return &rivian.TripPlan{Simulated: true, Status: "OK", Routes: []rivian.TripRoute{{DestinationReached: !p.lost, ArrivalSoC: end, Waypoints: []rivian.PlannedWaypoint{
+		{WaypointType: "ORIGIN", Latitude: 40, Longitude: -100, DepartureSoC: in.StartingSoC},
+		{WaypointType: "DC_CHARGE_STATION", Latitude: 41, Longitude: -100, ArrivalSoC: in.StartingSoC - 30, DepartureSoC: 62, ChargeDurationSec: 900},
+		{WaypointType: "DESTINATION", Latitude: 42, Longitude: -100, ArrivalSoC: end},
+	}}}}, nil
+}
+
+type coldDays struct {
+	FailedDay int `json:"failed_day"`
+	Days      []struct {
+		Problem    string          `json:"problem"`
+		ArrivalSoC float64         `json:"arrival_soc"`
+		Plan       rivian.TripPlan `json:"plan"`
+	} `json:"days"`
+}
+
+// planColdDays plans two very cold days.
+func planColdDays(t *testing.T, p *raisePlanner) (out coldDays) {
+	t.Helper()
+	om := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"hourly":{"time":["2026-01-01T00:00"],"temperature_2m":[-7],"apparent_temperature":[-7]}}`))
+	}))
+	defer om.Close()
+	mgr, err := settings.NewManager(context.Background(), weatherOnKV{}, settings.AIConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wc := &weather.Client{HTTP: om.Client(), BaseURL: om.URL, ForecastURL: om.URL}
+	c := plannerClient{Client: rivian.NewStub(), TripPlanner: p}
+	rec := httptest.NewRecorder()
+	body := `{` + mdVehicle + `"origin":{"latitude":40,"longitude":-100},"days":[{"end":{"latitude":42,"longitude":-100}},{"end":{"latitude":44,"longitude":-100}}]}`
+	handleTripPlanMultiday(c, nil, nil, uuid.New(), mgr, nil, wc, weather.NewMemCache(0, 0))(rec,
+		httptest.NewRequest(http.MethodPost, "/api/trips/plan-multiday", bytes.NewBufferString(body)))
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	return out
+}
+
+// On a cold day of several, the charge before the long leg is raised: the trip goes on, the night starts from the reserve, and the planner is
+// asked once a day. Made-up figures.
+func TestMultidayColdDayChargesFurther(t *testing.T) {
+	p := &raisePlanner{}
+	out := planColdDays(t, p)
+	if len(out.Days) != 2 || out.FailedDay != 0 {
+		t.Fatalf("%+v", out)
+	}
+	if p.calls != 2 {
+		t.Errorf("the planner was asked %d times for two days", p.calls)
+	}
+	for i, d := range out.Days {
+		w := d.Plan.Routes[0].Waypoints[1]
+		if w.DepartureSoC != 74 || w.PlannedDepartureSoC != 62 || w.ChargeLonger != "cold" || d.ArrivalSoC != 10 || d.Problem != "" || !d.Plan.Routes[0].DestinationReached {
+			t.Errorf("day %d: charge %+v arrival %v problem %q", i+1, w, d.ArrivalSoC, d.Problem)
+		}
+	}
+}
+
+// A day the planner itself does not get through keeps the planner's reason: no charger in range, not a charge to correct.
+func TestMultidayPlannersOwnLostDay(t *testing.T) {
+	out := planColdDays(t, &raisePlanner{lost: true})
+	if len(out.Days) == 0 || !strings.Contains(out.Days[0].Problem, "no fast charger in range") {
+		t.Fatalf("%+v", out)
 	}
 }

@@ -17,10 +17,18 @@ const SessionLifetime = 180 * 24 * time.Hour
 // ExpiresAt is when the session is expected to stop working: its sign-in time plus
 // lifetime. Zero when the sign-in time is unknown or there is no session.
 func (s Session) ExpiresAt(lifetime time.Duration) time.Time {
-	if s.UserSessionToken == "" || s.AuthenticatedAt.IsZero() {
+	if s.UserSessionToken == "" {
 		return time.Time{}
 	}
-	return s.AuthenticatedAt.Add(lifetime)
+	return SessionExpiry(s.AuthenticatedAt, lifetime)
+}
+
+// SessionExpiry is the same from the sign-in time alone, for a pod that does not hold the session.
+func SessionExpiry(signedIn time.Time, lifetime time.Duration) time.Time {
+	if signedIn.IsZero() {
+		return time.Time{}
+	}
+	return signedIn.Add(lifetime)
 }
 
 // ConfiguredSessionLifetime is the lifetime in force: SessionLifetime unless the operator

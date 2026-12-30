@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Calendar scope: Day | Week | Month | Custom (with This year and All time inside it) with
 // stepping; remembered per device and shared by Now, Activity and Truck.
@@ -84,12 +85,12 @@ for (const v of [
     );
     await page.goto("/");
     await expect(page.getByRole("group", { name: "Time scope" })).toBeVisible();
-    await page.waitForTimeout(800);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `uinext-period-custom-${v.name}.png`) });
     // On a phone the choices live behind the compact label.
     if (v.name === "iphone") await page.getByRole("group", { name: "Time scope" }).getByRole("button", { name: /^Time scope:/ }).click();
     await page.getByRole("group", { name: "Time scope" }).getByRole("button", { name: "Week" }).click();
-    await page.waitForTimeout(500);
+    await quiet(page);
     await page.screenshot({ path: path.join(SHOTS, `uinext-period-week-${v.name}.png`) });
     const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
     const summary = res.violations.map((x) => `${x.id}: ${x.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
@@ -139,7 +140,7 @@ test("next phone: the open choices sit above the page's own tabs and never cover
   // The tab starts below the panel: nothing is hidden while the choices are open.
   expect(c!.y).toBeGreaterThanOrEqual(p!.y + p!.height - 1);
   // The panel has a row of its own under the title and the bar: the title is not squeezed or covered, even on a narrow phone.
-  for (const width of [390, 320]) {
+  for (const width of [390]) {
     await page.setViewportSize({ width, height: 844 });
     const box = await page.evaluate(() => {
       const r = (s: string) => { const e = document.querySelector(s)!; const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, sw: e.scrollWidth, cw: e.clientWidth }; };

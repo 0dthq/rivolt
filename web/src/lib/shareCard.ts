@@ -6,6 +6,7 @@
 
 import { driveDurationSeconds } from "./drives";
 import { estimatedShare, formatMoney, monthLabel, type LedgerMonth } from "./ledger";
+import { loadPictureFonts, SANS } from "./pictureFonts";
 import { buildStatementCardModel } from "./statementCard";
 import { shareFooterLine } from "./appLink";
 import { getConfig } from "./config";
@@ -117,14 +118,13 @@ export function shareFileName(kind: ShareKind, iso: string): string {
 
 const W = 1080;
 const H = 1080;
-const FONT = "system-ui, -apple-system, Segoe UI, sans-serif";
 
 function fit(g: CanvasRenderingContext2D, text: string, start: number, min: number, weight = 700): number {
   let size = start;
-  g.font = `${weight} ${size}px ${FONT}`;
+  g.font = `${weight} ${size}px ${SANS}`;
   while (size > min && g.measureText(text).width > W - 160) {
     size -= 8;
-    g.font = `${weight} ${size}px ${FONT}`;
+    g.font = `${weight} ${size}px ${SANS}`;
   }
   return size;
 }
@@ -212,20 +212,20 @@ export function drawBasemap(g: CanvasRenderingContext2D, b: Basemap, x: number, 
       g.stroke();
     }
   }
-  g.font = `400 22px ${FONT}`;
+  g.font = `400 22px ${SANS}`;
   g.textAlign = "right";
   g.textBaseline = "alphabetic";
-  g.fillStyle = "rgba(10,10,10,0.55)";
+  g.fillStyle = b.paper ? "#F7F8F5" : "rgba(10,10,10,0.55)";
   const credit = "© OpenStreetMap";
   const cw = g.measureText(credit).width;
   g.fillRect(x + w - cw - 24, y + h - 36, cw + 24, 36);
-  g.fillStyle = "#a3a3a3";
+  g.fillStyle = b.paper ? "#525252" : "#a3a3a3";
   g.fillText(credit, x + w - 12, y + h - 11);
   g.restore();
   g.textAlign = "left";
 }
 
-// Paints the model to a canvas, fixed 1080x1080 so it posts anywhere. Fonts are the system's: nothing is fetched.
+// Paints the model to a canvas, fixed 1080x1080 so it posts anywhere. Load the fonts (pictureFonts.ts) before painting.
 export function paintShareCard(canvas: HTMLCanvasElement, c: ShareCardModel, basemap?: Basemap | null): boolean {
   return paint(canvas, c, basemap ?? null);
 }
@@ -247,7 +247,7 @@ function paint(canvas: HTMLCanvasElement, c: ShareCardModel, basemap: Basemap | 
   g.textBaseline = "alphabetic";
   g.textAlign = "left";
   g.fillStyle = "#a3a3a3";
-  g.font = `500 44px ${FONT}`;
+  g.font = `500 44px ${SANS}`;
   g.fillText(c.eyebrow, 80, 140);
   // With a map the header and rows tighten so the line gets a band of its own between the subtitle and the stats.
   const paths = c.map ? routePaths(c.map.segments) : [];
@@ -258,7 +258,7 @@ function paint(canvas: HTMLCanvasElement, c: ShareCardModel, basemap: Basemap | 
   if (c.kind === "milestone") y = wrap(g, c.title, 80, 300, 130, 2) - 40;
   else g.fillText(c.title, 80, y);
   g.fillStyle = "#a3a3a3";
-  g.font = `400 44px ${FONT}`;
+  g.font = `400 44px ${SANS}`;
   y = wrap(g, c.subtitle, 80, y + (withMap ? 70 : 80), 56, 3);
   y += withMap ? 0 : 30;
   const rows = c.stats.slice(0, 6);
@@ -276,7 +276,7 @@ function paint(canvas: HTMLCanvasElement, c: ShareCardModel, basemap: Basemap | 
     } else y += 30;
   }
   // A year card has six longer rows: a little smaller so the value never meets its label.
-  g.font = `500 ${c.kind === "year" ? 40 : withMap ? 38 : 44}px ${FONT}`;
+  g.font = `500 ${c.kind === "year" ? 40 : withMap ? 38 : 44}px ${SANS}`;
   for (const s of rows) {
     g.fillStyle = "#a3a3a3";
     g.textAlign = "left";
@@ -287,14 +287,14 @@ function paint(canvas: HTMLCanvasElement, c: ShareCardModel, basemap: Basemap | 
     y += step;
   }
   g.textAlign = "left";
-  g.font = `400 32px ${FONT}`;
+  g.font = `400 32px ${SANS}`;
   g.fillStyle = "#fbbf24";
   for (const note of c.notes) {
     g.fillText(note, 80, y);
     y += 44;
   }
   g.fillStyle = "#737373";
-  g.font = `400 32px ${FONT}`;
+  g.font = `400 32px ${SANS}`;
   const footer = shareFooter();
   let fy = H - 70 - (footer.length - 1) * 44;
   if (c.sample) {
@@ -308,6 +308,7 @@ function paint(canvas: HTMLCanvasElement, c: ShareCardModel, basemap: Basemap | 
 }
 
 export async function shareCardBlob(c: ShareCardModel, basemap?: Basemap | null): Promise<Blob | null> {
+  await loadPictureFonts("card");
   const canvas = document.createElement("canvas");
   if (!paintShareCard(canvas, c, basemap)) return null;
   return new Promise((res) => canvas.toBlob((b) => res(b), "image/png"));

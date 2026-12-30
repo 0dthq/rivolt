@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { stubApi } from "./stub";
+import { quiet } from "./settle";
 
 // Type scale on Now, Truck, Money and Activity: Geist only, sizes
 // from 11/12/14/24/30/36 (inputs 16 so iOS doesn't zoom), weights 400-600.
@@ -25,7 +26,7 @@ for (const theme of ["dark", "light"] as const) {
       }, [theme]);
       await stubApi(page, { scenario: pg.scenario, drain: "ok" });
       await page.goto(pg.url);
-      await page.waitForTimeout(1800);
+      await quiet(page);
       await page.screenshot({ path: path.join(SHOTS, `type-${pg.name}-${theme}-after.png`), fullPage: true });
       const bad = await page.evaluate(() => {
         const out: string[] = [];
@@ -41,7 +42,8 @@ for (const theme of ["dark", "light"] as const) {
           const size = Math.round(parseFloat(cs.fontSize) * 10) / 10;
           const label = `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 40)} "${(n.textContent ?? "").trim().slice(0, 24)}"`;
           if (!/Geist UI/.test(cs.fontFamily) || /mono/i.test(cs.fontFamily)) out.push(`family ${cs.fontFamily.slice(0, 24)} · ${label}`);
-          if (![11, 12, 14, 24, 30, 36].includes(size)) out.push(`size ${size} · ${label}`);
+          // 44: the Now card's two answer figures (the approved design).
+          if (![11, 12, 14, 24, 30, 36].includes(size) && !(size === 44 && el.closest('[data-testid="now-answer-big"], [data-testid="now-slot-big"]'))) out.push(`size ${size} · ${label}`);
           if (![400, 500, 600].includes(Number(cs.fontWeight))) out.push(`weight ${cs.fontWeight} · ${label}`);
         }
         return out;
