@@ -39,28 +39,30 @@ export async function faded(page: Page): Promise<void> {
 
 // The page's requests still unanswered. stubApi starts the count, so every spec that stubs the API has it.
 const open = new WeakMap<Page, Set<Request>>();
-// How many of the page's requests for the same address came after this one (a map worker's script is asked for once per worker).
-const newer = new WeakMap<Request, () => number>();
+// Which of the page's requests for its address this one is (from 0), and how many there have been: a map worker's script is asked for
+// once per worker, in the order the workers are made, so a request can be matched with its worker.
+const turn = new WeakMap<Request, { nth: number; total: () => number }>();
 export function watchRequests(page: Page): void {
   if (open.has(page)) return;
   const waiting = new Set<Request>();
   open.set(page, waiting);
-  // How many of the page's workers run each script: a stopped worker's request for it is no longer waited for.
-  // Queued ahead of the caller's goto, so every page it loads has it.
+  // The page's workers, by script, in the order they are made: true while running. A stopped worker's request for its script is no
+  // longer waited for. Queued ahead of the caller's goto, so every page it loads has it.
   void page.addInitScript(() => {
-    const running = new Map<string, number>();
-    Object.defineProperty(window, "__runningWorkers", { value: () => [...running] });
+    const made = new Map<string, boolean[]>();
+    Object.defineProperty(window, "__workers", { value: () => [...made] });
     window.Worker = class extends window.Worker {
-      private script: string;
-      private stopped = false;
+      private mine: boolean[];
+      private index: number;
       constructor(url: string | URL, options?: WorkerOptions) {
         super(url, options);
-        this.script = new URL(url, location.href).href;
-        running.set(this.script, (running.get(this.script) ?? 0) + 1);
+        const script = new URL(url, location.href).href;
+        this.mine = made.get(script) ?? [];
+        this.index = this.mine.push(true) - 1;
+        made.set(script, this.mine);
       }
       terminate(): void {
-        if (!this.stopped) running.set(this.script, running.get(this.script)! - 1);
-        this.stopped = true;
+        this.mine[this.index] = false;
         super.terminate();
       }
     };
@@ -82,9 +84,9 @@ export function watchRequests(page: Page): void {
   });
   page.on("request", (r) => {
     const url = r.url();
-    const nth = (asked.get(url) ?? 0) + 1;
-    asked.set(url, nth);
-    newer.set(r, () => asked.get(url)! - nth);
+    const nth = asked.get(url) ?? 0;
+    asked.set(url, nth + 1);
+    turn.set(r, { nth, total: () => asked.get(url)! });
     if (r.resourceType() !== "eventsource") waiting.add(r); // a stream stays open for as long as the page does
   });
   page.on("requestfinished", (r) => waiting.delete(r));
@@ -133,15 +135,17 @@ export async function quiet(page: Page, { held, loops, stillFor = 0 }: { held?: 
             same = 0;
             return false;
           }
-          // A worker stopped while its script was on the way: that request is never reported as finished or failed. Of the requests
-          // for one script, only the newest, one for each worker still running, are still to be answered (the map is left and
-          // come back to, and the later request may have been answered already).
-          const running = new Map(await page.evaluate(() => (window as unknown as { __runningWorkers?: () => [string, number][] }).__runningWorkers?.() ?? []).catch(() => [] as [string, number][]));
+          // A worker stopped while its script was on the way: that request is never reported as finished or failed. It is dropped when
+          // its own worker was stopped, or every worker of the script was. Where requests and workers cannot be matched, wait.
+          const workers = new Map(await page.evaluate(() => (window as unknown as { __workers?: () => [string, boolean[]][] }).__workers?.() ?? []).catch(() => [] as [string, boolean[]][]));
           const changed = now.findIndex((line, i) => line !== last[i]);
           const still = changed < 0 && now.length === last.length;
           const asked = [...waiting].filter((r) => {
-            const workers = running.get(r.url());
-            return workers === undefined || (newer.get(r)?.() ?? 0) < workers;
+            const running = workers.get(r.url());
+            if (!running) return true;
+            if (!running.includes(true)) return false;
+            const { nth, total } = turn.get(r)!;
+            return total() !== running.length || running[nth];
           });
           const unanswered = asked.filter((r) => !held?.test(r.url()));
           const holding = unanswered.length < asked.length; // the test keeps a part of the page back on purpose
