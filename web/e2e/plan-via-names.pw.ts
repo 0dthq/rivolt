@@ -100,7 +100,8 @@ test("a reframe that waited for a press beside the stops runs after it", async (
   await expect.poll(y).not.toBe(before);
 });
 
-test("phone: a finger down on a stop when the chargers' answer comes still picks it", async ({ browser }) => {
+test("phone: a finger down on a stop when the chargers' answer comes still picks it", async ({ browser, browserName }) => {
+  test.skip(browserName !== "chromium", "a finger held down is sent through Chromium's protocol");
   const ctx = await browser.newContext({ viewport: { width: 375, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark" });
   const page = await ctx.newPage();
   await stubApi(page, { designPreview: ["plan_v2"] });
