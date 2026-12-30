@@ -128,7 +128,13 @@ final class NotificationManager {
 
     /// The real one: iOS's notification centre and the standard defaults.
     convenience init() {
-        self.init(system: SystemNotifications(), defaults: .standard, environment: Self.defaultEnvironment)
+        var system: NotificationSystem = SystemNotifications()
+        #if DEBUG
+        // Unit tests run inside this app, and an AppState built without a manager of its own uses this one. The real centre on a CI simulator
+        // just booted may not answer for minutes (Dec 30: two tests that sign in ran past their time limit).
+        if NSClassFromString("XCTestCase") != nil { system = PreviewNotificationSystem() }
+        #endif
+        self.init(system: system, defaults: .standard, environment: Self.defaultEnvironment)
     }
 
     /// This install's id, sent with the token (`InstallID`).

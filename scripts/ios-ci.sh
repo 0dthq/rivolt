@@ -55,9 +55,14 @@ ui_tests() {
   # Start the boot now so it runs beside the build; the tests then start on a device that is up, not one xcodebuild boots under them.
   # In the background: simctl boot waits for the device, and a first boot on a GitHub runner took 5 minutes in front of the build (Dec 11).
   xcrun simctl boot "$udid" >/dev/null 2>&1 &
+  # The log says nothing between here and the first test (the build is -quiet): each line below names what a phase took.
+  local t=$SECONDS
   resolve RivoltUITests || return 1
+  echo "phase: packages $((SECONDS - t)) s"; t=$SECONDS
   xcodebuild build-for-testing "${common[@]}" -quiet || return 1
+  echo "phase: build $((SECONDS - t)) s"; t=$SECONDS
   boot "$udid" || return 1
+  echo "phase: simulator not up after the build for $((SECONDS - t)) s"
 
   local rc=0
   rm -rf "$first" "$again"
@@ -138,6 +143,8 @@ ui_summary() {
   { retried "$first"; [ -e "$again" ] && retried "$again"; } | sort -u > "$tmp/retried.txt"
   if [ -s "$tmp/retried.txt" ]; then echo "passed on retry: $(paste -sd, "$tmp/retried.txt")"; fi
   if [ -s "$tmp/rescued.txt" ]; then echo "passed on a fresh simulator: $(paste -sd, "$tmp/rescued.txt")"; fi
+  # A green job with a second try keeps its result bundles too: they are all there is of the first try (ios.yml uploads them).
+  if [ -e "$again" ] || [ -s "$tmp/retried.txt" ]; then echo "second_try=true" >> "${GITHUB_OUTPUT:-/dev/null}"; fi
   {
     echo "### iOS UI tests ($shard)"
     jq -r '"\(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped (\(.totalTestCount) total)"' "$sum"
