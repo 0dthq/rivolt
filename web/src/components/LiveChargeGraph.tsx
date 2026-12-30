@@ -62,7 +62,6 @@ export function useOpenChargeSeries(vehicleId: string, enabled = true, asOfMs?: 
     return { soc, power, startPct, packLine, pack: last ? { avg: last.pack_temp_avg_c as number, min: last.pack_temp_min_c, max: last.pack_temp_max_c, at: new Date(last.At).getTime() } : null };
   }, [samples.data, startedMs]);
 
-  // Still on its way: the open charge, or its samples, not answered yet. A read that has failed once is not waited for.
   // Still on its way: the open charge, or its samples, not answered yet, one retry included. A read that has given up is not waited for
   // again when the next refresh asks, or its room would open and close at every one.
   const waiting = (q: { isPending: boolean; errorUpdateCount: number }) => q.isPending && q.errorUpdateCount === 0;

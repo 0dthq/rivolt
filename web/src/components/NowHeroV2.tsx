@@ -246,13 +246,16 @@ export default function NowHeroV2({
         );
     // A range is set as its number with the unit small beside it, as a clock time is with its AM/PM.
     const [big, unit] = answer.unit == null && answer.big.includes(" ") ? answer.big.split(" ") : [answer.big, answer.unit];
-    const cond = (c: CondItem, cls = "") => (
+    // `whole`: the name and the figure stay together, so only the word after them can wrap away.
+    const cond = (c: CondItem, cls = "", whole = false) => (
       <p key={c.k} data-testid={`now-cond-${c.k.split(" ")[0].toLowerCase()}`} className={`flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1.5 ${cls}`}>
-        <span className="flex items-center text-neutral-400">
-          {c.k}
-          {infoBtn(c)}
+        <span className={whole ? "flex items-baseline gap-x-1.5" : "contents"}>
+          <span className="flex items-center text-neutral-400">
+            {c.k}
+            {infoBtn(c)}
+          </span>
+          <span className="font-semibold tabular-nums text-neutral-100">{c.v}</span>
         </span>
-        <span className="font-semibold tabular-nums text-neutral-100">{c.v}</span>
         {c.note && <span className="text-xs text-neutral-400">{c.note}</span>}
       </p>
     );
@@ -267,12 +270,13 @@ export default function NowHeroV2({
     const outside = ordered.find((c) => c.k === "Outside");
     const placeBlock = (
       <div data-testid="now-temps" className="relative flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-        {/* Two lines are held: the place or the temperature outside can arrive late, and beside each other a long place takes a second line.
-            Both stay where they started, and what is under them does not move. */}
-        <div className="flex min-h-10 basis-full items-start justify-between gap-x-4">
-          <div className="min-w-0 [&>div]:w-auto">{stateSlot}</div>
-          {outside && cond(outside, "pointer-events-none max-w-[60%] shrink-0 justify-end")}
+        {/* One line: the place keeps its words, and when there is no room for the sky word beside it, that wraps out of sight. The line
+            never grows, so neither of the two moves what is under them when it arrives. */}
+        <div className="flex min-h-5 basis-full items-start gap-x-4">
+          <div className="min-w-0 max-w-[calc(100%-7.5rem)] shrink-0 [&>div]:w-auto">{stateSlot}</div>
+          {outside && cond(outside, "pointer-events-none ml-auto h-5 flex-1 justify-end overflow-hidden", true)}
         </div>
+        <span aria-hidden className="h-0 basis-full" />
         {ordered.filter((c) => c !== outside).map((c) => cond(c, "pointer-events-none"))}
         {tempsPending && <span aria-hidden className="h-5 basis-full" />}
       </div>

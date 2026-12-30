@@ -497,10 +497,11 @@ export function stateRefetchMs(s: VehicleState | undefined, demo: boolean = inDe
   return !demo && s && isDrivingGear(s) ? 2_000 : 15_000;
 }
 
-// The parked graph's place line: the saved place the truck is at, else how far from home; nothing when there is no home or no fix.
+// The parked graph's place line: the saved place the truck is at, else how far from home (the distance says it is away); nothing when
+// there is no home or no fix.
 export function parkedPlaceText(v: NowView, homeLabel: string | undefined, unit: DistanceUnit): string | null {
   if (v.place === "home") return `At ${homeLabel || "Home"}`;
-  if (v.place === "away" && v.kmFromHome != null) return `Away · ${formatDistance(v.kmFromHome, unit, { fine: true })} from home`;
+  if (v.place === "away") return v.kmFromHome != null ? `${formatDistance(v.kmFromHome, unit, { fine: true })} from home` : "Away";
   return null;
 }
 

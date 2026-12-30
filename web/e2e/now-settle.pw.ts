@@ -90,31 +90,57 @@ for (const [name, read, how] of TROUBLE)
   test(`@webkit the month comes when ${name}`, async ({ page }) => {
     await page.setViewportSize({ width: 393, height: 659 });
     await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"] });
+    const failed = new Set<string>();
     await page.route(read, async (route) => {
-      if (how === "fails") return route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+      // Each read fails once and its retry never answers: a page that waited for the retry would sit out the quiet limit.
+      if (how === "fails") {
+        const url = route.request().url();
+        if (failed.has(url)) return;
+        failed.add(url);
+        return route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+      }
       if (how === "silent") return;
       await new Promise((r) => setTimeout(r, 10_000));
       await route.fallback();
     });
     await page.addInitScript(() => {
-      const w = window as unknown as { __pending: { from?: number; to?: number } };
+      const w = window as unknown as { __pending: { from?: number; to?: number; answered?: number; last?: number } };
       w.__pending = {};
+      // When the last read got its first answer; asking again (a retry, a refresh) doesn't count. Stubbed answers leave no resource
+      // timings in WebKit, so fetch says it.
+      const real = window.fetch.bind(window);
+      const seen = new Set<string>();
+      window.fetch = (...args) =>
+        real(...args).then((r) => {
+          if (!seen.has(r.url)) w.__pending.last = performance.now();
+          seen.add(r.url);
+          return r;
+        });
       setInterval(() => {
         const there = !!document.querySelector('[data-testid="now-month-pending"]');
         if (there) w.__pending.from ??= performance.now();
-        else if (w.__pending.from !== undefined) w.__pending.to ??= performance.now();
+        else if (w.__pending.from !== undefined && w.__pending.to === undefined) {
+          w.__pending.to = performance.now();
+          w.__pending.answered = w.__pending.last;
+        }
       }, 25);
     });
     await page.goto("/");
     if (how !== "fails") await expect(page.getByTestId("now-month-pending")).toBeVisible();
     await expect(page.getByTestId("now-month")).toBeVisible({ timeout: process.env.E2E_SLOW ? 14_000 : 9_000 });
     await expect(page.getByTestId("now-month-pending")).toHaveCount(0);
-    const { from, to } = await page.evaluate(() => (window as unknown as { __pending: { from?: number; to?: number } }).__pending);
+    const { from, to, answered = 0 } = await page.evaluate(() => (window as unknown as { __pending: { from?: number; to?: number; answered?: number } }).__pending);
     const held = from !== undefined && to !== undefined ? to - from : 0;
-    if (how === "fails") expect(held, "a failed read is not waited for").toBeLessThan(process.env.E2E_SLOW ? 6_000 : 3_000);
-    else expect(held, "held for the set time, no longer").toBeGreaterThan(3_000);
-    // Never past the hard end (lib/useSettled); a slowed page's reads come back late, which moves the wait's start.
-    expect(held).toBeLessThan(process.env.E2E_SLOW ? 11_000 : 6_000);
+    // Measured from the last answer before the month came: how long the reads themselves took is the machine's business.
+    if (how === "fails") {
+      expect(answered, "no answer was seen").toBeGreaterThan(0);
+      expect((to ?? 0) - answered, "a failed read is not waited for").toBeLessThan(3_000);
+    }
+    else {
+      expect(held, "held for the set time, no longer").toBeGreaterThan(3_000);
+      // Never past the hard end (lib/useSettled); a slowed page's reads come back late, which moves the wait's start.
+      expect(held).toBeLessThan(process.env.E2E_SLOW ? 11_000 : 6_000);
+    }
     await page.unrouteAll({ behavior: "ignoreErrors" });
   });
 
@@ -141,8 +167,8 @@ test("@webkit a parked truck with no graph to draw: its room is closed before th
   expect(await page.evaluate(() => (window as unknown as { __early?: boolean }).__early ?? false), "the month came before the room closed").toBe(false);
 });
 
-// A read the graph waits for fails: its room is given up then, not after the retries, so nothing moves once it can be seen.
-// The same when it fails once and the retry answers.
+// A read the graph waits for fails: it is asked once more, soon, and the page waits for that. Its room is given up or filled
+// before the month shows, so nothing moves once it can be seen.
 for (const [what, read] of [["open charge", /\/api\/charges(\?|$)/], ["samples", /\/api\/samples/]] as [string, RegExp][])
   for (const times of [Infinity, 1])
   test(`@webkit a ${what} read that fails ${times === 1 ? "once" : "every time"} moves nothing once it is seen`, async ({ page }) => {
@@ -192,6 +218,45 @@ for (const [width, height] of [[393, 659], [1440, 900]] as const)
     await expect(page.getByTestId("now-parked-graph")).toBeVisible();
     await quiet(page);
     expect(Math.abs((await month.boundingBox())!.y - before), "the month section moved").toBeLessThanOrEqual(2);
+  });
+
+test("@webkit a samples read that gave up takes no room again at the next refresh", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await page.clock.install({ time: new Date() });
+  await stubApi(page, { scenario: "charging", chargeCase: charge, nowEndpoint: true, designPreview: ["now_parked_graph"] });
+  let asked = 0;
+  // Two failures, then silence: a refresh that is still out.
+  await page.route(/\/api\/samples/, async (route) => {
+    if (asked++ < 2) return route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => asked).toBe(2);
+  await expect(page.getByTestId("now-charge-graph-pending")).toHaveCount(0);
+  await page.clock.fastForward("01:05");
+  await expect.poll(() => asked).toBeGreaterThan(2);
+  await page.waitForTimeout(500); // the render that follows the ask
+  expect(await page.getByTestId("now-charge-graph-pending").count()).toBe(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+// The place keeps its words on one line, beside the temperature outside; a sky word with no room is out of sight, not on a second line.
+for (const [width, height, sky] of [[375, 667, "thunder"], [393, 659, "partly_cloudy"], [1024, 768, "partly_cloudy"]] as const)
+  test(`@webkit a parked truck far from home says the whole place on one line (${width})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await stubApi(page, { scenario: "parked", parkedCase: "overnight", parkedPlace: "away", farKm: 1986, sky, nowEndpoint: true, designPreview: ["now_parked_graph"] });
+    await page.goto("/");
+    const place = page.getByTestId("now-parked-place").locator("span");
+    await expect(place).toHaveText("1235 mi from home", { timeout: 15_000 });
+    await expect(page.getByTestId("now-cond-outside")).toContainText("°F");
+    await quiet(page);
+    expect(await place.evaluate((e) => e.scrollWidth <= e.clientWidth), "the place is cut").toBe(true);
+    const [line, outside] = await Promise.all([place.boundingBox(), page.getByTestId("now-cond-outside").boundingBox()]);
+    expect(Math.round(line!.height), "the place takes one line").toBeLessThanOrEqual(20);
+    expect(Math.abs(outside!.y - line!.y), "beside it, not under").toBeLessThanOrEqual(2);
+    expect(Math.round(outside!.height)).toBeLessThanOrEqual(20);
+    const name = await page.getByTestId("now-cond-outside").getByText("Outside").boundingBox();
+    expect(name!.x, "the temperature's name is cut").toBeGreaterThanOrEqual(outside!.x - 0.5);
   });
 
 test("@webkit a drive with no answer from /now still says its figures", async ({ page }) => {
