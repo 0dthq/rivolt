@@ -60,7 +60,7 @@ const (
 )
 
 var importFieldNames = map[string]bool{
-	"source": true, "vehicle_id": true, "tz": true, "distance_unit": true, "energy_unit": true, "pack_kwh": true, "vehicle": true, "sha256": true, "kind": true, "columns": true,
+	"source": true, "vehicle_id": true, "tz": true, "distance_unit": true, "energy_unit": true, "pack_kwh": true, "vehicle": true, "sha256": true, "kind": true, "columns": true, "entry": true,
 }
 
 // importSources maps the form's source name to its formats, tried in order for each file.
@@ -187,13 +187,14 @@ type importRequest struct {
 }
 
 type importFile struct {
-	name string // only the extension is ever used
-	data []byte
+	name  string // only the extension is ever used
+	entry string // the file picked inside a ZIP
+	data  []byte
 }
 
 func (f importFile) ext() string {
-	if e := strings.ToLower(strings.TrimPrefix(filepath.Ext(f.name), ".")); e == "xlsx" {
-		return "xlsx"
+	if e := strings.ToLower(strings.TrimPrefix(filepath.Ext(f.name), ".")); e == "xlsx" || e == "zip" {
+		return e
 	}
 	return "csv"
 }
@@ -402,6 +403,14 @@ func (req *importRequest) parse(now time.Time) (*parsed, *parseFailure) {
 func openTable(f importFile) (histimport.Table, error) {
 	if f.ext() == "xlsx" {
 		return histimport.OpenXLSX(bytes.NewReader(f.data), int64(len(f.data)))
+	}
+	// Only a user's own file comes as a ZIP; its entry is set by then. Another source gets "not a readable file" for one.
+	if f.ext() == "zip" && f.entry != "" {
+		i, err := strconv.Atoi(f.entry)
+		if err != nil {
+			return nil, err
+		}
+		return histimport.OpenArchiveEntry(f.data, i)
 	}
 	return histimport.OpenCSV(bytes.NewReader(f.data))
 }
