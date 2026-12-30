@@ -9,7 +9,8 @@ package db_test
 // sequential scans of growable tables, the duration and the writer's longest stall. It fails on:
 //   - a rewrite of a growable table, unless the file carries "-- probe: allow-rewrite";
 //   - a sequential scan of a growable table in a transaction that held a write-blocking lock on it;
-//   - a writer stall over 1 s;
+//   - a writer insert over 1 s that was seen waiting for a lock (the failure names it), or that the sampler never saw, so a lock cannot be
+//     ruled out. Over 1 s with no lock wait is the runner, not the file: the table says so and it does not fail;
 //   - a transactional file over 2 s;
 //   - a writer insert, or the seed insert re-run on the new schema, that the new schema rejects (the old binary's write shape).
 // A second pass (M4) holds a 10 s ACCESS SHARE reader on each growable table a file names, so an ACCESS EXCLUSIVE request queues: the file
@@ -59,7 +60,7 @@ type probeResult struct {
 	locks    map[string]string // growable table -> strongest lock held at commit
 	rewrote  []string
 	seqScans map[string]int64
-	stall    time.Duration
+	stall    probeStall
 	attempts int
 	failures []string
 }
@@ -68,19 +69,31 @@ func (r *probeResult) fail(format string, a ...any) {
 	r.failures = append(r.failures, fmt.Sprintf(format, a...))
 }
 
+// probeStall is the writer's longest inserts in one window: of all, of those seen waiting for a lock (and which), and of those never sampled.
+type probeStall struct {
+	max, locked, unseen time.Duration
+	lock                string
+}
+
 // probeWriter is the old binary's write load: one row into each growable table every 50 ms.
 type probeWriter struct {
 	d      *sql.DB
 	stop   chan struct{}
 	done   chan struct{}
 	mu     sync.Mutex
-	max    time.Duration
+	stall  probeStall
 	cycles int
-	errs   []string
+	// the insert in flight, as watch sees it
+	insert  int64
+	flying  bool
+	samples int
+	lock    string
+	errs    []string
 }
 
 func startProbeWriter(ctx context.Context, d *sql.DB) *probeWriter {
 	w := &probeWriter{d: d, stop: make(chan struct{}), done: make(chan struct{})}
+	go w.watch(ctx)
 	go func() {
 		defer close(w.done)
 		tick := time.NewTicker(probeWriterPeriod)
@@ -102,12 +115,22 @@ func startProbeWriter(ctx context.Context, d *sql.DB) *probeWriter {
 			}
 			for _, q := range stmts {
 				c, cancel := context.WithTimeout(ctx, 40*time.Second)
+				w.mu.Lock()
+				w.insert, w.flying, w.samples, w.lock = w.insert+1, true, 0, ""
+				w.mu.Unlock()
 				start := time.Now()
 				_, err := d.ExecContext(c, q, n)
 				lat := time.Since(start)
 				cancel()
 				w.mu.Lock()
-				w.max = max(w.max, lat)
+				w.flying = false
+				w.stall.max = max(w.stall.max, lat)
+				if w.lock != "" && lat > w.stall.locked {
+					w.stall.locked, w.stall.lock = lat, w.lock
+				}
+				if w.samples == 0 {
+					w.stall.unseen = max(w.stall.unseen, lat)
+				}
 				if err != nil {
 					w.errs = append(w.errs, err.Error())
 				}
@@ -121,18 +144,50 @@ func startProbeWriter(ctx context.Context, d *sql.DB) *probeWriter {
 	return w
 }
 
-// window runs f and returns the longest insert latency and the insert errors seen while it ran, plus two full cycles after (an insert
+// watch samples the writer's session from another connection while an insert is out: is it waiting for a lock, and for which.
+func (w *probeWriter) watch(ctx context.Context) {
+	for {
+		select {
+		case <-w.stop:
+			return
+		case <-time.After(20 * time.Millisecond):
+		}
+		w.mu.Lock()
+		insert := w.insert
+		w.mu.Unlock()
+		var lock string
+		err := w.d.QueryRowContext(ctx, `SELECT CASE WHEN a.wait_event_type = 'Lock' OR cardinality(pg_blocking_pids(a.pid)) > 0
+				THEN COALESCE((SELECT l.mode || ' on ' || COALESCE(l.relation::regclass::text, l.locktype) FROM pg_locks l
+					WHERE l.pid = a.pid AND NOT l.granted LIMIT 1), 'a lock (' || COALESCE(a.wait_event, '?') || ')')
+				ELSE '' END
+			FROM pg_stat_activity a
+			WHERE a.datname = current_database() AND a.pid <> pg_backend_pid() AND a.state = 'active' AND position('''probe-writer''' IN a.query) > 0`).Scan(&lock)
+		if err != nil { // no row: the writer's session was not seen, so this is not a sample
+			continue
+		}
+		w.mu.Lock()
+		if w.flying && w.insert == insert {
+			w.samples++
+			if lock != "" {
+				w.lock = lock
+			}
+		}
+		w.mu.Unlock()
+	}
+}
+
+// window runs f and returns the longest inserts and the insert errors seen while it ran, plus two full cycles after (an insert
 // blocked behind f's locks finishes after f does).
-func (w *probeWriter) window(f func()) (time.Duration, []string) {
+func (w *probeWriter) window(f func()) (probeStall, []string) {
 	w.cycleAfter(1) // an insert still in flight from the last window must not count in this one
 	w.mu.Lock()
-	w.max, w.errs = 0, nil
+	w.stall, w.errs = probeStall{}, nil
 	w.mu.Unlock()
 	f()
 	w.cycleAfter(2)
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.max, append([]string(nil), w.errs...)
+	return w.stall, append([]string(nil), w.errs...)
 }
 
 // cycleAfter waits for n more full writer cycles (45 s at most).
@@ -442,8 +497,11 @@ func probeRun(ctx context.Context, t *testing.T, base, files []db.MigrationFile,
 				res.fail("%d sequential scan(s) of %s under %s, which blocks writes", n, tbl, res.locks[tbl])
 			}
 		}
-		if res.stall > probeMaxStall {
-			res.fail("the writer stalled %s (limit %s)", res.stall.Round(time.Millisecond), probeMaxStall)
+		if st := res.stall; st.locked > probeMaxStall {
+			res.fail("the writer stalled %s waiting for %s (limit %s)", st.locked.Round(time.Millisecond), st.lock, probeMaxStall)
+		}
+		if st := res.stall; st.unseen > probeMaxStall {
+			res.fail("the writer stalled %s and was never sampled, so a lock cannot be ruled out (limit %s)", st.unseen.Round(time.Millisecond), probeMaxStall)
 		}
 		if !res.noTx && res.dur > probeMaxTxFile {
 			res.fail("the transaction ran %s at this scale (limit %s)", res.dur.Round(time.Millisecond), probeMaxTxFile)
@@ -477,10 +535,13 @@ func probeReport(t *testing.T, title string, rs []*probeResult) {
 		if r.noTx {
 			tx, locks = "no (concurrent)", []string{"ShareUpdateExclusive (concurrent build)"}
 		}
+		if len(r.failures) == 0 && r.stall.max > probeMaxStall && r.stall.locked <= probeMaxStall {
+			verdict = fmt.Sprintf("ok; a %s insert with no lock wait (slow runner)", r.stall.max.Round(time.Millisecond))
+		}
 		if len(r.failures) > 0 {
 			verdict = "FAIL: " + strings.Join(r.failures, "; ")
 		}
-		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %d | %s |\n", r.id, tx, r.dur.Round(time.Millisecond), orNone(locks), orNone(r.rewrote), orNone(scans), r.stall.Round(time.Millisecond), r.attempts, verdict)
+		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %d | %s |\n", r.id, tx, r.dur.Round(time.Millisecond), orNone(locks), orNone(r.rewrote), orNone(scans), r.stall.max.Round(time.Millisecond), r.attempts, verdict)
 	}
 	t.Log("\n" + b.String())
 	if p := os.Getenv("GITHUB_STEP_SUMMARY"); p != "" {
@@ -636,10 +697,16 @@ func TestMigrationProbeFailsTheBadFixtures(t *testing.T) {
 		{db.MigrationFile{ID: "0902_fixture_volatile_default", SQL: "SET LOCAL lock_timeout = '2s';\nALTER TABLE charges ADD COLUMN probe_v DOUBLE PRECISION NOT NULL DEFAULT random();"}, "rewrote charges"},
 		{db.MigrationFile{ID: "0903_fixture_slow_tx", SQL: "SELECT pg_sleep(2.3);"}, "transaction ran"},
 		{db.MigrationFile{ID: "0904_fixture_lock_stall", SQL: "SET LOCAL lock_timeout = '2s';\nLOCK TABLE vehicle_state IN ACCESS EXCLUSIVE MODE;\nSELECT pg_sleep(1.4);"}, "writer stalled"},
+		// One slow insert with no lock behind it, as on a runner whose disk stalls: the writer is slow, the migration does not block it. The
+		// trigger is in the base and this file only arms it, so no lock of the file's own meets the slow insert.
+		{db.MigrationFile{ID: "0908_fixture_slow_insert_no_lock", SQL: "SET LOCAL lock_timeout = '2s';\nINSERT INTO probe_slow_armed VALUES (1);"}, ""},
 		{db.MigrationFile{ID: "0906_fixture_constant_default", SQL: "SET LOCAL lock_timeout = '2s';\nALTER TABLE charges ADD COLUMN probe_c INTEGER NOT NULL DEFAULT 0;"}, ""},
 		{db.MigrationFile{ID: "0907_fixture_column_type", SQL: "SET LOCAL lock_timeout = '2s';\nALTER TABLE drives ALTER COLUMN max_speed_mph TYPE NUMERIC(8, 2);"}, "rewrote drives"},
 		{db.MigrationFile{ID: "0905_fixture_new_check", SQL: "SET LOCAL lock_timeout = '2s';\nALTER TABLE drives ADD CONSTRAINT probe_never CHECK (source = 'never') NOT VALID;"}, "old write shape was rejected"},
 	}
+	base = append(base, db.MigrationFile{ID: "0899_fixture_slow_writer", SQL: "CREATE TABLE probe_slow_armed (n INT);\nCREATE SEQUENCE probe_slow_once;\n" +
+		"CREATE FUNCTION probe_slow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF EXISTS (SELECT 1 FROM probe_slow_armed) THEN IF nextval('probe_slow_once') = 1 THEN PERFORM pg_sleep(1.4); END IF; END IF; RETURN NULL; END $$;\n" +
+		"CREATE TRIGGER probe_slow BEFORE INSERT ON drives FOR EACH STATEMENT EXECUTE FUNCTION probe_slow();"})
 	var files []db.MigrationFile
 	for _, f := range fixtures {
 		files = append(files, f.MigrationFile)
