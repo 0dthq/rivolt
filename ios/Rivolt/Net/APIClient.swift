@@ -917,6 +917,15 @@ actor APIClient {
                           body: TripReceiptRequest(sketch: sketch, metric: metric, exact: exact, departure: departure, viewerTz: TimeZone.current.identifier))
     }
 
+    /// "Enough to drive on" for one saved trip.
+    func nextStopSwitch(savedID: String) async throws -> NextStopSwitch {
+        try await request("GET", "/api/trips/saved/\(pathID(savedID))/next-stop")
+    }
+
+    func setNextStopSwitch(savedID: String, on: Bool) async throws -> NextStopSwitch {
+        try await request("PUT", "/api/trips/saved/\(pathID(savedID))/next-stop", body: NextStopSwitchBody(on: on))
+    }
+
     /// A saved trip against the outing that was driven (one comparison, or one per day).
     func planVsActual(savedID: String) async throws -> PlanVsActualAnswer {
         try await request("GET", "/api/trips/saved/\(pathID(savedID))/actual")
