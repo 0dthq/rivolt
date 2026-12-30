@@ -35,8 +35,11 @@ func TestSampleThinning(t *testing.T) {
 	if err := pool.QueryRowContext(ctx, `INSERT INTO vehicles (user_id, rivian_vehicle_id) VALUES ($1, 'rv-thin') RETURNING id::text`, uid).Scan(&vid); err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC()
-	day := time.Date(now.Year(), now.Month(), 10, 8, 0, 0, 0, time.UTC).AddDate(0, -5, 0)
+	// The thinner's clock and the seeded month are fixed, earlier than every
+	// month the migrations create: on the real clock those empty months age
+	// past the limit one by one (the first on 2027-01-30) and join the dry run.
+	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	day := time.Date(2026, 1, 10, 8, 0, 0, 0, time.UTC)
 	month := time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, time.UTC)
 	if _, err := pool.ExecContext(ctx, `SELECT rivolt_ensure_vehicle_state_partition($1)`, day); err != nil {
 		t.Fatal(err)
@@ -67,6 +70,7 @@ func TestSampleThinning(t *testing.T) {
 
 	var reports []samples.ThinReport
 	th := samples.NewThinner(pool, 90)
+	th.Now = func() time.Time { return now }
 	th.Report = func(r samples.ThinReport) { reports = append(reports, r) }
 	// An emptied older month (an account deleted) must not hide the month
 	// with rows: the dry run reports every month a real run would reach.
@@ -144,12 +148,16 @@ func TestSampleThinning(t *testing.T) {
 		t.Errorf("full copy %s: %d rows, %v", full, fullRows, err)
 	}
 	// The live month still takes writes.
+	if _, err := pool.ExecContext(ctx, `SELECT rivolt_ensure_vehicle_state_partition($1)`, now); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := pool.ExecContext(ctx, `INSERT INTO vehicle_state (user_id, vehicle_id, at, source) VALUES ($1, $2, $3, 'test')`, uid, vid, now); err != nil {
 		t.Fatalf("insert into the current month: %v", err)
 	}
 	if n, err := th.Run(ctx); err != nil || n != 0 {
 		t.Errorf("second run thinned %d (%v)", n, err)
 	}
+	// thinned_at is the database's clock, so "8 days later" counts from there.
 	th.Now = func() time.Time { return time.Now().Add(8 * 24 * time.Hour) }
 	if _, err := th.Run(ctx); err != nil {
 		t.Fatal(err)
