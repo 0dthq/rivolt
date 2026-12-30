@@ -83,7 +83,7 @@ struct TruckView: View {
                 // Until a chip is picked: the coldest one with enough history (the winter question).
                 if pickedTemp == nil, autoTemp == nil, let a = model.cold?.value?.available.min() { autoTemp = a }
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .themeTitleBar {
                 VStack(spacing: 0) {
                     ThemeTopBar { AccountMenu(vehicleID: selected?.id, onRefresh: { Task { await reload() } }) }
                     titleRow

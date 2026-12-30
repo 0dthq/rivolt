@@ -296,7 +296,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .themeTitleBar {
                 VStack(spacing: 0) {
                     ThemeTopBar { AccountMenu(vehicleID: selected?.id, onRefresh: { Task { await load(force: true) } }, onSettingsClosed: { settingsClosed += 1 }) }
                     titleRow
@@ -349,7 +349,7 @@ struct HomeView: View {
     private var titleRow: some View {
         // At accessibility sizes the truck and its state stack instead of squeezing side by side.
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-        return ThemeTitleRow(title: "Now", compact: true) {
+        return ThemeTitleRow(title: "Now") {
             layout {
                 if vehicles.count > 1 {
                     Menu {

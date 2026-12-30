@@ -61,9 +61,8 @@ struct ThemeTopBar<Trailing: View>: View {
 /// (the largest text sizes on a small phone).
 struct ThemeTitleRow<Trailing: View>: View {
     let title: String
-    /// A short row: the tab bar already names the screen, so the title is a line, not a block.
-    var compact = false
     @ViewBuilder var trailing: Trailing
+    @Environment(\.titleStuck) private var stuck
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -78,14 +77,42 @@ struct ThemeTitleRow<Trailing: View>: View {
             }
         }
         .padding(.horizontal, 4 * Theme.unit)
-        .padding(.vertical, (compact ? 1 : 2) * Theme.unit)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.background)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+        // The same height with and without a control, so the title is at one place on every tab.
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .padding(.vertical, Theme.unit)
+        // Straight on the page, like the web's: a backing and a line only while content scrolls under it.
+        .background(stuck ? Theme.background : .clear)
+        .overlay(alignment: .bottom) { if stuck { Rectangle().fill(Theme.border).frame(height: 1) } }
     }
 
     private var heading: some View {
-        Text(title).themeText(compact ? .title : .hero).accessibilityAddTraits(.isHeader)
+        Text(title).themeText(.title).accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension EnvironmentValues {
+    /// Content is scrolled under the page title row.
+    @Entry var titleStuck = false
+}
+
+extension View {
+    /// Pins the top bar and the page title over this screen's scroll view, and tells the title when content is under it.
+    func themeTitleBar(@ViewBuilder _ bar: () -> some View) -> some View { modifier(ThemeTitleBar(bar: bar())) }
+}
+
+private struct ThemeTitleBar<Bar: View>: ViewModifier {
+    let bar: Bar
+    @State private var scrolled = false
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content
+                .onScrollGeometryChange(for: Bool.self, of: { $0.contentOffset.y + $0.contentInsets.top > 0.5 }) { _, under in scrolled = under }
+                .safeAreaInset(edge: .top, spacing: 0) { bar.environment(\.titleStuck, scrolled) }
+        } else {
+            // iOS 17 can't tell how far the page is scrolled: the title keeps its backing.
+            content.safeAreaInset(edge: .top, spacing: 0) { bar.environment(\.titleStuck, true) }
+        }
     }
 }
 

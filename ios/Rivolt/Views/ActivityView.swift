@@ -61,7 +61,7 @@ struct ActivityView: View {
                 if shownMode == .list && !onlyTrips && model.isLoading && model.response == nil { ProgressView().controlSize(.large) }
             }
             .toolbar(.hidden, for: .navigationBar)
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .themeTitleBar {
                 VStack(spacing: 0) {
                     // The demo menu's Refresh reads whichever view is open again.
                     ThemeTopBar {

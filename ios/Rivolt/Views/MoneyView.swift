@@ -112,7 +112,7 @@ struct MoneyView: View {
                     .presentationDetents([.medium, .large])
                     .followsAppearance()
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .themeTitleBar {
                 VStack(spacing: 0) {
                     ThemeTopBar { AccountMenu(vehicleID: selected?.id, onRefresh: { Task { await reload() } }) }
                     titleRow
