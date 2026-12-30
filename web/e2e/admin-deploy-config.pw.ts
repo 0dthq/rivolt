@@ -167,6 +167,16 @@ test("Refresh reloads once, even on a double click", async ({ page }) => {
   expect(calls).toHaveLength(2);
 });
 
+test("390: the first server part's column fits beside the setting names", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  const page = await ctx.newPage();
+  await open(page, (p) => answer(p, config([report("rivolt-api-1", "api", { vars: [v("RIVOLT_ADMIN_URL", "https://admin.rivolt.example/a-long-address")] })], [])));
+  const table = (await page.getByRole("region", { name: "Settings by server part" }).boundingBox())!;
+  const cell = (await page.locator('[data-var="RIVOLT_ADMIN_URL"] td').first().boundingBox())!;
+  expect(cell.x + cell.width).toBeLessThanOrEqual(table.x + table.width + 1);
+  await ctx.close();
+});
+
 test("390: server text is shown as text and long tokens never widen the page", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 900 } });
   const page = await ctx.newPage();

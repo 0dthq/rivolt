@@ -115,7 +115,7 @@ function Settings({ view }: { view: DeployView }) {
           <table className="w-max min-w-full border-separate border-spacing-0 text-left text-xs">
             <thead className="text-neutral-400">
               <tr>
-                <th scope="col" className="sticky left-0 top-0 z-20 w-44 bg-neutral-900 py-1 pr-3 font-normal sm:w-72">Setting</th>
+                <th scope="col" className="sticky left-0 top-0 z-20 w-32 bg-neutral-900 py-1 pr-3 font-normal sm:w-72">Setting</th>
                 {view.columns.map((c) => (
                   <th key={c.key} scope="col" data-column={c.key} className="sticky top-0 z-10 bg-neutral-900 py-1 pr-3 font-normal">
                     {c.title}
@@ -127,14 +127,14 @@ function Settings({ view }: { view: DeployView }) {
             <tbody>
               {names.map((name) => (
                 <tr key={name} data-var={name} className="text-neutral-200">
-                  <th scope="row" className="sticky left-0 z-10 w-44 max-w-44 border-t border-neutral-800 bg-neutral-900 py-1 pr-3 align-top font-mono font-normal [overflow-wrap:anywhere] sm:w-72 sm:max-w-72">
+                  <th scope="row" className="sticky left-0 z-10 w-32 max-w-32 border-t border-neutral-800 bg-neutral-900 py-1 pr-3 align-top font-mono font-normal [overflow-wrap:anywhere] sm:w-72 sm:max-w-72">
                     {name.replace(/^RIVOLT_/, "")}
                   </th>
                   {view.columns.map((c) => {
                     const v = c.vars.get(name);
                     const off = marked.has(`${c.key} ${name}`);
                     return (
-                      <td key={c.key} data-off={off || undefined} className={`max-w-48 border-t border-neutral-800 py-1 pr-3 align-top [overflow-wrap:anywhere] ${off ? "text-amber-200" : ""}`}>
+                      <td key={c.key} data-off={off || undefined} className={`max-w-40 sm:max-w-48 border-t border-neutral-800 py-1 pr-3 align-top [overflow-wrap:anywhere] ${off ? "text-amber-200" : ""}`}>
                         {!v ? <span className="text-neutral-500">—</span> : v.value != null ? <span className="font-mono">{v.value}</span> : <span className="text-neutral-400">{cellText(v)}</span>}
                         {off && <span className="ml-1 rounded-full border border-amber-700 px-1.5 text-[10px]">off</span>}
                       </td>
