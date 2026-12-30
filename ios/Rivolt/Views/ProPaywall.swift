@@ -228,7 +228,7 @@ enum ProCopy {
         case StoreError.cancelled: return nil
         case StoreError.pending: return pending
         case StoreError.nothingToRestore: return nothingToRestore
-        case StoreError.notConfirmed: return notConfirmed
+        case StoreError.notConfirmed, StoreError.unverified: return notConfirmed
         default: return unavailable
         }
     }
