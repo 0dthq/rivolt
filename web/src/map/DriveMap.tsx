@@ -17,7 +17,7 @@ import { boundsOf, firstLabelLayer, gapProgress, setDriveGradient, setDriveRoute
 import { snapToRoads, type SnapPoint } from "./snap";
 import { displayTimeZone } from "../lib/format";
 import { localUnits } from "../lib/preferences";
-import { cumulativeMiles, formatValue, gradientStops, percentileRange, RAMPS, seriesFor, type Mode, type Sample } from "./metrics";
+import { cumulativeMiles, formatValue, bridgeValues, gradientStops, percentileRange, RAMPS, seriesFor, type Mode, type Sample } from "./metrics";
 import { type Box, type PillSpec, measurePill, pillBox, pillSide, placePills, placeStopPill, setPills, startPillText } from "./pills";
 import { watchDrawn } from "./drawn";
 import { cursorElement, flavorControl, foldCredits, modeLegend, pinElement, readoutElement, stalenessBadge, stopElement, tilesNotice } from "./controls";
@@ -35,6 +35,7 @@ export function DriveMap({
   fixAgeSeconds,
   packKWh,
   stops,
+  onFilledShare,
 }: {
   points: Point[];
   start?: Point;
@@ -50,7 +51,11 @@ export function DriveMap({
   packKWh?: number;
   // Round-trip stops between legs: a pin with its label ("Parked 13 min"). Memoise: a new array rebuilds the map.
   stops?: { lat: number; lon: number; label: string }[];
+  // The share of the drawn route that stands for no recorded position (filled from roads, or unknown), once the road match is in; 0 before.
+  onFilledShare?: (share: number) => void;
 }) {
+  const onFilledShareRef = useRef(onFilledShare);
+  onFilledShareRef.current = onFilledShare;
   const supported = useMemo(() => webglAvailable(), []);
   const ref = useRef<HTMLDivElement | null>(null);
   // Where the legend card goes on a phone: directly under the map.
@@ -90,6 +95,7 @@ export function DriveMap({
     const SPREAD_EPS = 1e-4; // ~11 m
     const hasSpread = latlngs.some(([la, lo]) => Math.abs(la - latlngs[0][0]) > SPREAD_EPS || Math.abs(lo - latlngs[0][1]) > SPREAD_EPS);
 
+    onFilledShareRef.current?.(0);
     let alive = true;
     const ac = new AbortController();
     const cleanups: (() => void)[] = [];
@@ -151,8 +157,9 @@ export function DriveMap({
       // The track the gradient runs along, and for each of its vertices the index of the sample whose value colours it.
       let track: LatLng[] = latlngs;
       let trackIdx: number[] = [...(startPt ? [0] : []), ...valid.map((_, i) => i), ...(endPt && !sameSpot ? [Math.max(0, valid.length - 1)] : [])];
+      // Vertices inside a filled hole: no sample of their own, their colour is bridged from the hole's ends.
+      let trackBare: boolean[] = [];
       let trackCum = cumulativeMiles(track.map(([lat, lon]) => ({ lat, lon })));
-      let routedGaps: LatLng[][] = [];
       let gaps: { from: LatLng; to: LatLng }[] = [];
       const gradient = () => {
         const vals = series[mode];
@@ -162,7 +169,7 @@ export function DriveMap({
         }
         const [lo, hi] = percentileRange(vals);
         const ramp = RAMPS[flavor][mode];
-        return { stops: gradientStops(trackCum, trackIdx.map((i) => vals[i]), lo, hi, ramp), lo, hi, ramp };
+        return { stops: gradientStops(trackCum, bridgeValues(trackCum, trackIdx.map((i) => vals[i]), trackBare), lo, hi, ramp), lo, hi, ramp };
       };
       // On a phone the D/L picker is part of the legend card (ux), so no separate control covers a label; with no card it stays a control.
       const phone = el.clientWidth < 520;
@@ -244,7 +251,7 @@ export function DriveMap({
       // Not map.isStyleLoaded(): that is false while any source is loading a tile, which dropped route updates made in that time.
       const draw = () => {
         const g = gradient();
-        setDriveRoute(map, { track: hasSpread ? track : [], stops: g.stops, routedGaps, gaps, gapRanges: gaps.length > 0 ? gapProgress(track, gaps) : undefined }, flavor, firstLabelLayer(map));
+        setDriveRoute(map, { track: hasSpread ? track : [], stops: g.stops, gaps, gapRanges: gaps.length > 0 ? gapProgress(track, gaps) : undefined }, flavor, firstLabelLayer(map));
         refreshLegend();
         updatePills(true);
         drawn.markDrawn();
@@ -302,27 +309,30 @@ export function DriveMap({
       ];
       if (valhallaBase() !== "" && hasSpread) {
         snapToRoads(tracePoints, ac.signal).then((plan) => {
-          if (ac.signal.aborted || mapRef.current !== map || !plan || plan.segments.length === 0) return;
-          const all: LatLng[] = [];
+          if (ac.signal.aborted || mapRef.current !== map || !plan || plan.parts.length === 0) return;
           const t2: LatLng[] = [];
           const idx: number[] = [];
-          for (const { coords: matched } of plan.segments) {
-            for (const [lat, lon] of matched) {
+          const bare: boolean[] = [];
+          // One line: the parts follow each other, and a filled hole takes its colours from the samples at its ends.
+          for (const { coords, kind } of plan.parts) {
+            for (const [n, [lat, lon]] of coords.entries()) {
+              const prev = t2[t2.length - 1];
+              if (prev && prev[0] === lat && prev[1] === lon) continue;
               t2.push([lat, lon]);
               idx.push(nearestIndex(valid, lat, lon));
+              bare.push(kind === "filled" && n > 0 && n < coords.length - 1);
             }
-            all.push(...matched);
           }
-          for (const r of plan.routedGaps) all.push(...r);
           if (t2.length >= 2) {
             track = t2;
             trackIdx = idx;
+            trackBare = bare;
             trackCum = cumulativeMiles(track.map(([lat, lon]) => ({ lat, lon })));
           }
-          routedGaps = plan.routedGaps;
-          gaps = plan.gaps;
+          gaps = plan.parts.filter((p) => p.kind === "unfilled").map((p) => ({ from: p.coords[0], to: p.coords[1] }));
+          onFilledShareRef.current?.(plan.filledShare);
           if (styleReady) draw();
-          const b = boundsOf(all);
+          const b = boundsOf(t2);
           if (b) { fitBox = b; fit(); }
         });
       }

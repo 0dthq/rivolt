@@ -105,13 +105,13 @@ describe("snapToRoads", () => {
     };
     const plan = await snapToRoads(road(), new AbortController().signal);
     expect(plan).not.toBeNull();
-    expect(plan!.segments.every((s) => s.raw)).toBe(true);
+    expect(plan!.parts.every((p) => p.kind === "raw")).toBe(true);
   });
 
   it("keeps a faithful match", async () => {
     reply = (shape) => shape.map((p) => [p.lat + 0.00002, p.lon]);
     const plan = await snapToRoads(road(), new AbortController().signal);
-    expect(plan!.segments.some((s) => !s.raw)).toBe(true);
+    expect(plan!.parts.some((p) => p.kind === "matched")).toBe(true);
   });
 
   it("retries with a tighter radius when the matcher moves a run of points far", async () => {
@@ -120,7 +120,7 @@ describe("snapToRoads", () => {
     distanceAt = (radius, i) => (radius > 50 && i >= 10 && i <= 13 ? 80 : 3);
     const plan = await snapToRoads(road(), new AbortController().signal);
     expect(bodies.map((b) => b.trace_options.search_radius)).toEqual([100, 50]);
-    expect(plan!.segments.some((s) => !s.raw)).toBe(true);
+    expect(plan!.parts.some((p) => p.kind === "matched")).toBe(true);
   });
 
   it("does not retry for a short far run or a clean match", async () => {
@@ -135,7 +135,7 @@ describe("snapToRoads", () => {
     distanceAt = (_r, i) => (i >= 10 && i <= 13 ? 80 : 3);
     const plan = await snapToRoads(road(), new AbortController().signal);
     expect(bodies).toHaveLength(2);
-    expect(plan!.segments.some((s) => !s.raw)).toBe(true);
+    expect(plan!.parts.some((p) => p.kind === "matched")).toBe(true);
   });
 });
 
@@ -144,5 +144,55 @@ describe("farRunOf", () => {
     const d = [3, 50, 60, 3, 41, 90, 70, 45, 3].map((distance) => ({ distance }));
     expect(farRunOf(d)).toBe(4);
     expect(farRunOf([null, { distance: 41 }, null, {}])).toBe(1);
+  });
+});
+
+// The road with a stretch never recorded: positions 0-7, then nothing until `skip` metres further on.
+function holed(skip: number, seconds: number): SnapPoint[] {
+  const pts = road().slice(0, 16);
+  return pts.map((p, i) => (i < 8 ? p : { ...p, lon: p.lon + skip / M_PER_DEG_LON, t: (p.t as number) + seconds }));
+}
+
+describe("snapToRoads across a hole", () => {
+  // /route answers with a road from one end to the other through `bend`, /trace_route with the points it was given.
+  function roads(bend: number) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: { body: string }) => {
+        const b = JSON.parse(init.body);
+        if (url.endsWith("/route")) {
+          const [a, z] = b.locations;
+          const mid: [number, number] = [(a.lat + z.lat) / 2 + bend / 111111, (a.lon + z.lon) / 2];
+          return { ok: true, json: async () => ({ trip: { legs: [{ shape: encode6([[a.lat, a.lon], mid, [z.lat, z.lon]]) }] } }) };
+        }
+        return {
+          ok: true,
+          json: async () => ({ code: "Ok", matchings: [{ geometry: encode6(b.shape.map((p: { lat: number; lon: number }) => [p.lat, p.lon])), confidence: 1 }], tracepoints: b.shape.map(() => ({ matchings_index: 0 })) }),
+        };
+      }),
+    );
+  }
+
+  it("fills it from roads, in drive order, and counts it", async () => {
+    roads(100);
+    const plan = await snapToRoads(holed(5000, 200), new AbortController().signal);
+    expect(plan!.parts.map((p) => p.kind)).toEqual(["matched", "filled", "matched"]);
+    const [before, fill, after] = plan!.parts;
+    expect(fill.coords[0]).toEqual(before.coords.at(-1));
+    expect(fill.coords.at(-1)).toEqual(after.coords[0]);
+    expect(plan!.filledShare).toBeGreaterThan(0.7);
+  });
+
+  it("leaves it unfilled when the road route goes far out of the way", async () => {
+    roads(20000);
+    const plan = await snapToRoads(holed(5000, 200), new AbortController().signal);
+    expect(plan!.parts.map((p) => p.kind)).toEqual(["matched", "unfilled", "matched"]);
+  });
+
+  it("gives the matcher a short step at road speed in one piece", async () => {
+    roads(0);
+    const plan = await snapToRoads(holed(900, 30), new AbortController().signal);
+    expect(plan!.parts.map((p) => p.kind)).toEqual(["matched"]);
+    expect(plan!.filledShare).toBeGreaterThan(0.3);
   });
 });

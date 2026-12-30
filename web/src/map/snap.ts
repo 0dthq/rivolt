@@ -3,7 +3,7 @@
 // out (no map library): both the MapLibre and the older Leaflet maps draw its result. Coordinates are [lat, lon] throughout.
 import { decodePolyline } from "../lib/polyline";
 import { valhallaBase, ensureConfig } from "../lib/config";
-import { cleanTrace, classifySegment, splitTraceOnGaps, haversine, pathLengthM, retimeWithoutDwell, type TraceGap } from "../lib/trace";
+import { cleanTrace, classifySegment, splitRuns, haversine, pathLengthM, retimeWithoutDwell } from "../lib/trace";
 
 // SnapPoint is the per-sample shape consumed by the snap pipeline.
 // Caller fills in {lat, lon}; t (unix seconds) and s (speed mph) are
@@ -75,7 +75,7 @@ const FAR_RUN_POINTS = 3;
 const SEARCH_RADIUS_M = 100;
 const RETRY_RADIUS_M = 50;
 
-type Snapped = { chunks: [number, number][][]; gaps: TraceGap[]; farRun: number };
+type Snapped = { chunks: [number, number][][]; farRun: number };
 
 // farRunOf is the longest run of consecutive tracepoints the matcher placed more than FAR_SNAP_M from their input point.
 export function farRunOf(tps: ({ distance?: number } | null)[]): number {
@@ -95,7 +95,7 @@ export function farRunOf(tps: ({ distance?: number } | null)[]): number {
 async function valhallaSnap(
   pts: SnapPoint[],
   signal: AbortSignal,
-): Promise<{ chunks: [number, number][][]; gaps: TraceGap[] } | null> {
+): Promise<Snapped | null> {
   const first = await valhallaSnapAt(pts, signal, SEARCH_RADIUS_M);
   if (!first) return null;
   if (first.farRun < FAR_RUN_POINTS) return first;
@@ -152,31 +152,6 @@ async function valhallaSnapAt(
     const chunks: [number, number][][] = matchings.map((m) =>
       m.geometry ? decodePolyline(m.geometry, 6) : [],
     );
-    // Walk the tracepoints to find each matching's input-span boundaries.
-    // The last input point of matching N and the first input point of
-    // matching N+1 frame the unmatched stretch we render as a dashed
-    // connector. We use the input coords (not the snapped endpoints)
-    // because the gap really lives in input-space — Valhalla doesn't
-    // emit a polyline for it.
-    const lastInputOf: number[] = new Array(matchings.length).fill(-1);
-    const firstInputOf: number[] = new Array(matchings.length).fill(-1);
-    for (let i = 0; i < tps.length; i++) {
-      const tp = tps[i];
-      if (!tp) continue;
-      const k = tp.matchings_index;
-      if (k < 0 || k >= matchings.length) continue;
-      if (firstInputOf[k] === -1) firstInputOf[k] = i;
-      lastInputOf[k] = i;
-    }
-    const gaps: TraceGap[] = [];
-    for (let k = 1; k < matchings.length; k++) {
-      const prevEnd = lastInputOf[k - 1];
-      const curStart = firstInputOf[k];
-      if (prevEnd < 0 || curStart < 0) continue;
-      const a = trace[prevEnd];
-      const b = trace[curStart];
-      gaps.push({ from: [a.lat, a.lon], to: [b.lat, b.lon] });
-    }
     const valid = chunks.filter((c) => c.length > 1);
     // A match much longer than the trace it explains has invented a detour (a loop round a block): the recorded line is the better
     // picture, so report no match and the caller draws the raw trace. A trace this short or sparse has no stable ratio to judge by.
@@ -185,24 +160,19 @@ async function valhallaSnapAt(
       const recorded = pathLengthM(trace);
       if (recorded > 0 && matched > recorded * MAX_MATCH_RATIO) return null;
     }
-    return valid.length > 0 ? { chunks: valid, gaps, farRun: farRunOf(tps) } : null;
+    return valid.length > 0 ? { chunks: valid, farRun: farRunOf(tps) } : null;
   } catch {
     return null;
   }
 }
 
+// A part of the drawn route, in drive order. "matched" and "raw" are the recorded drive; "filled" is a hole (no positions for 500 m or
+// more) closed with a road route, drawn like the rest; "unfilled" is a hole no road route explains, a straight line the map draws faded.
+export type RoutePart = { coords: [number, number][]; kind: "matched" | "raw" | "filled" | "unfilled" };
 export type SnapPlan = {
-  segments: { coords: [number, number][]; raw: boolean }[];
-  // Gaps the renderer couldn't fill with a routed polyline — drawn
-  // as dashed neutral connectors so the user can tell the matcher
-  // gave up here.
-  gaps: TraceGap[];
-  // Routed gap-fills: where the matcher gave up between sub-matches
-  // (or between split segments) but Valhalla's /route engine could
-  // produce a road-following polyline between the endpoints. Drawn
-  // as solid neutral lines so the eye reads them as "inferred path"
-  // rather than recorded telemetry.
-  routedGaps: [number, number][][];
+  parts: RoutePart[];
+  // The share of the recorded trace's length that lies in holes (no position for HOLE_M or more), 0 to 1.
+  filledShare: number;
 };
 
 // Render the raw GPS chord polyline for a segment we don't want to
@@ -213,121 +183,114 @@ export function rawPolyline(seg: SnapPoint[]): [number, number][] {
   return seg.map((p) => [p.lat, p.lon]);
 }
 
+// A step this long between two drawn points is a hole. Below it the two are simply joined.
+const HOLE_M = 500;
+// Ends of neighbouring parts closer than this are one point.
+const JOIN_M = 20;
+// A road route much longer than the straight line across the hole went somewhere the truck may not have: draw the hole as unknown.
+const MAX_FILL_RATIO = 2.5;
+const FILL_SLACK_M = 200;
+
+const lengthOf = (c: [number, number][]) => pathLengthM(c.map(([lat, lon]) => ({ lat, lon })));
+const apart = (a: [number, number], b: [number, number]) => haversine({ lat: a[0], lon: a[1] }, { lat: b[0], lon: b[1] });
+
+// withHoles puts the drawn pieces in one sequence with an "unfilled" part wherever the line would jump: between two pieces, and inside a
+// raw piece whose points are HOLE_M or more apart (a matched piece follows roads, so its long straight stretches are real).
+export function withHoles(pieces: RoutePart[]): RoutePart[] {
+  const cut: RoutePart[] = [];
+  for (const p of pieces) {
+    if (p.kind !== "raw") {
+      cut.push(p);
+      continue;
+    }
+    let run: [number, number][] = [p.coords[0]];
+    for (let i = 1; i < p.coords.length; i++) {
+      if (apart(p.coords[i - 1], p.coords[i]) >= HOLE_M) {
+        cut.push({ kind: "raw", coords: run });
+        run = [];
+      }
+      run.push(p.coords[i]);
+    }
+    cut.push({ kind: "raw", coords: run });
+  }
+  const out: RoutePart[] = [];
+  let end: [number, number] | null = null;
+  for (const p of cut) {
+    if (p.coords.length === 0) continue;
+    if (end && apart(end, p.coords[0]) > JOIN_M) out.push({ kind: "unfilled", coords: [end, p.coords[0]] });
+    if (p.coords.length > 1) out.push(p);
+    end = p.coords[p.coords.length - 1];
+  }
+  return out;
+}
+
+// holeShare is how much of the recorded trace's length lies in holes: steps of HOLE_M or more between two positions.
+export function holeShare(points: { lat: number; lon: number }[]): number {
+  let holes = 0;
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    const m = haversine(points[i - 1], points[i]);
+    total += m;
+    if (m >= HOLE_M) holes += m;
+  }
+  return total > 0 ? holes / total : 0;
+}
+
 export async function snapToRoads(
   rawPoints: SnapPoint[],
   signal: AbortSignal,
 ): Promise<SnapPlan | null> {
-  const points = cleanTrace(rawPoints);
+  let points = cleanTrace(rawPoints);
   // Fallback to the unfiltered raw points when cleaning leaves too
   // little to work with — a sparsely-sampled drive should still
   // render a polyline rather than nothing at all.
   if (points.length < 2) {
-    const raw = rawPoints.filter(
+    points = rawPoints.filter(
       (p) => Number.isFinite(p.lat) && Number.isFinite(p.lon),
     );
-    if (raw.length < 2) return null;
-    return {
-      segments: [{ coords: rawPolyline(raw), raw: true }],
-      gaps: [],
-      routedGaps: [],
-    };
+    if (points.length < 2) return null;
   }
   await ensureConfig();
   if (signal.aborted) return null;
-
-  const { segments, gaps } = splitTraceOnGaps(points);
-  if (segments.length === 0) {
-    return {
-      segments: [{ coords: rawPolyline(points), raw: true }],
-      gaps: [],
-      routedGaps: [],
-    };
-  }
-
-  const out: SnapPlan = { segments: [], gaps, routedGaps: [] };
   const valhalla = valhallaBase() !== "";
 
-  for (const seg of segments) {
+  const pieces: RoutePart[] = [];
+  for (const seg of splitRuns(points)) {
     if (signal.aborted) return null;
-    const quality = classifySegment(seg);
-    if (quality === "trivial") {
-      out.segments.push({ coords: rawPolyline(seg), raw: true });
+    const v = valhalla && classifySegment(seg) !== "trivial" ? await valhallaSnap(seg, signal) : null;
+    if (signal.aborted) return null;
+    if (!v) {
+      // Too little to match, or the match failed: the recorded points.
+      pieces.push({ kind: "raw", coords: rawPolyline(seg) });
       continue;
     }
-    let chunks: [number, number][][] | null = null;
-    let innerGaps: TraceGap[] = [];
-    if (valhalla) {
-      const v = await valhallaSnap(seg, signal);
-      if (v) {
-        chunks = v.chunks;
-        innerGaps = v.gaps;
-      }
-    }
-    if (signal.aborted) return null;
-    if (chunks && chunks.length > 0) {
-      // Push each snapped sub-segment as its own out.segment so the
-      // renderer can draw dashed connectors between them. innerGaps
-      // (Valhalla telling us where it gave up matching) bubble up to
-      // out.gaps alongside the trace-level gaps from splitTraceOnGaps.
-      for (const c of chunks) out.segments.push({ coords: c, raw: false });
-      out.gaps.push(...innerGaps);
-      // Head/tail coverage: the first matching may not start at the
-      // segment's first input point, and the last may not end at the
-      // last input point. Wrap with raw chords so the full recorded
-      // trace remains visible end-to-end.
-      const TAIL_TOLERANCE_M = 200;
-      const firstSnap = chunks[0][0];
-      const headDist = haversine(
-        { lat: seg[0].lat, lon: seg[0].lon },
-        { lat: firstSnap[0], lon: firstSnap[1] },
-      );
-      if (headDist > TAIL_TOLERANCE_M) {
-        out.gaps.push({
-          from: [seg[0].lat, seg[0].lon],
-          to: firstSnap,
-        });
-      }
-      const lastSnap = chunks[chunks.length - 1][chunks[chunks.length - 1].length - 1];
-      const tailPt = seg[seg.length - 1];
-      const tailDist = haversine(
-        { lat: lastSnap[0], lon: lastSnap[1] },
-        { lat: tailPt.lat, lon: tailPt.lon },
-      );
-      if (tailDist > TAIL_TOLERANCE_M) {
-        out.gaps.push({
-          from: lastSnap,
-          to: [tailPt.lat, tailPt.lon],
-        });
-      }
-    } else {
-      // Snap failure: render the raw chord — better than nothing.
-      out.segments.push({ coords: rawPolyline(seg), raw: true });
-    }
+    // The first matching may not start at the run's first point, and the last may not end at its last: keep those ends, so the
+    // whole recorded trace stays on the map.
+    const TAIL_TOLERANCE_M = 200;
+    const chunks = v.chunks;
+    const head: [number, number] = [seg[0].lat, seg[0].lon];
+    const last = chunks[chunks.length - 1];
+    const tail: [number, number] = [seg[seg.length - 1].lat, seg[seg.length - 1].lon];
+    if (apart(head, chunks[0][0]) > TAIL_TOLERANCE_M) pieces.push({ kind: "raw", coords: [head] });
+    for (const c of chunks) pieces.push({ kind: "matched", coords: c });
+    if (apart(last[last.length - 1], tail) > TAIL_TOLERANCE_M) pieces.push({ kind: "raw", coords: [tail] });
   }
 
-  // Route-fill the gaps. For each unfilled gap, ask Valhalla's /route
-  // engine for a road-following polyline between the endpoints. On
-  // success the gap becomes a routedGaps polyline (rendered solid +
-  // neutral so it reads as "inferred path") and the dashed connector
-  // is dropped. On failure we keep the dashed gap so the user can
-  // still tell the matcher gave up here. Issued in parallel since
-  // each /route call is independent.
-  if (valhalla && out.gaps.length > 0) {
-    const filled = await Promise.all(
-      out.gaps.map((g) => valhallaRoutePair(g.from, g.to, signal)),
+  const parts = withHoles(pieces);
+  if (parts.length === 0) return null;
+  // Close each hole with a road route where one explains it.
+  if (valhalla) {
+    const fills = await Promise.all(
+      parts.map(async (p): Promise<RoutePart> => {
+        if (p.kind !== "unfilled") return p;
+        const [from, to] = p.coords;
+        const routed = await valhallaRoutePair(from, to, signal);
+        if (!routed || lengthOf(routed) > MAX_FILL_RATIO * apart(from, to) + FILL_SLACK_M) return p;
+        return { kind: "filled", coords: routed };
+      }),
     );
     if (signal.aborted) return null;
-    const remaining: TraceGap[] = [];
-    for (let i = 0; i < out.gaps.length; i++) {
-      const routed = filled[i];
-      if (routed && routed.length > 1) {
-        out.routedGaps.push(routed);
-      } else {
-        remaining.push(out.gaps[i]);
-      }
-    }
-    out.gaps = remaining;
+    return { parts: fills, filledShare: holeShare(points) };
   }
-
-  return out.segments.length > 0 ? out : null;
+  return { parts, filledShare: holeShare(points) };
 }

@@ -15,7 +15,7 @@ export type TracePoint = { lat: number; lon: number; t?: number };
 
 const MAX_SANE_SPEED_MPS = 45; // ~100 mph implied between adjacent points
 const GAP_TIME_S = 120; // ≥2 min between samples = end-of-segment
-const GAP_DIST_M = 500; // ≥500 m jump between samples = end-of-segment
+const GAP_DIST_M = 2000; // ≥2 km jump between samples = end-of-segment (the matcher gives up there too)
 
 // haversine distance in meters.
 export function haversine(a: TracePoint, b: TracePoint): number {
@@ -149,39 +149,18 @@ export function pathLengthM(pts: { lat: number; lon: number }[]): number {
   return d;
 }
 
-// splitTraceOnGaps cuts the cleaned trace wherever consecutive
-// samples are separated by ≥ GAP_TIME_S seconds OR ≥ GAP_DIST_M
-// meters. Each cut returns the two endpoint coords so the renderer
-// can draw a "missing data" connector — the car drove between
-// them, telemetry just didn't capture it.
-export type TraceGap = { from: [number, number]; to: [number, number] };
-
-export function splitTraceOnGaps<T extends TracePoint>(pts: T[]): {
-  segments: T[][];
-  gaps: TraceGap[];
-} {
-  if (pts.length === 0) return { segments: [], gaps: [] };
-  const segs: T[][] = [[pts[0]]];
-  const gaps: TraceGap[] = [];
-  for (let i = 1; i < pts.length; i++) {
-    const cur = pts[i];
-    const prev = pts[i - 1];
-    const dt =
-      cur.t != null && prev.t != null ? cur.t - prev.t : 0;
-    const dist = haversine(prev, cur);
-    if (dt >= GAP_TIME_S || dist >= GAP_DIST_M) {
-      gaps.push({ from: [prev.lat, prev.lon], to: [cur.lat, cur.lon] });
-      segs.push([cur]);
-    } else {
-      segs[segs.length - 1].push(cur);
-    }
-  }
-  // A segment that ended up as a single sample isn't drawable as a
-  // line; drop it but keep the surrounding gaps intact.
-  return {
-    segments: segs.filter((s) => s.length >= 2),
-    gaps,
-  };
+// splitRuns cuts the cleaned trace wherever consecutive samples are ≥ GAP_TIME_S seconds or ≥ GAP_DIST_M meters apart: a matcher cannot
+// say what happened between them. A run can be a single sample. Shorter steps, sparse as they may be, stay in one run so the matcher
+// reads the road through them.
+export function splitRuns<T extends TracePoint>(pts: T[]): T[][] {
+  const runs: T[][] = [];
+  pts.forEach((cur, i) => {
+    const prev = i > 0 ? pts[i - 1] : null;
+    const dt = prev && cur.t != null && prev.t != null ? cur.t - prev.t : 0;
+    if (!prev || dt >= GAP_TIME_S || haversine(prev, cur) >= GAP_DIST_M) runs.push([cur]);
+    else runs[runs.length - 1].push(cur);
+  });
+  return runs;
 }
 
 // classifySegment scores how much we trust a map-matcher to render
