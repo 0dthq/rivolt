@@ -74,6 +74,8 @@ async function open(page: Page, days: 1 | 3, made: "just made" | "opened from Sa
   }
   await expect(card(page)).toHaveCount(days);
   await expect(page.locator("[data-map-drawn]:not([data-map-drawn='0'])")).toHaveCount(days, { timeout: 15000 }); // three maps on a slow machine
+  // Send to truck comes with an answer of its own, into a day's card: what the card says is read after it.
+  await expect(page.locator("[data-send-to-truck]").first().getByRole("button", { name: /^Send/ }).first()).toBeAttached();
   return net;
 }
 const card = (page: Page) => page.locator("[data-plan-timeline]");

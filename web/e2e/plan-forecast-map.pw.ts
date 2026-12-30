@@ -106,13 +106,15 @@ test("@webkit past the forecast's horizon: no layer, one plain line, the slider 
   const seen = await open(page);
   await expect(radarButton(page)).toHaveAttribute("aria-pressed", "true"); // the Trip planner settings start it on
   await expect(slider(page)).toBeVisible();
+  await expect.poll(() => seen.tiles.length).toBeGreaterThan(0);
   await setStep(page, 4);
   await expect(page.locator("[data-forecast-line]")).toHaveText("The forecast doesn't reach this hour.");
   // No picture for this hour: just the hour, no legend, credit or "Forecast for" under the line.
   await expect(page.locator("[data-radar-label]")).toHaveText(/^\d{1,2}\s?[ap]m$/i);
   await expect(page.locator("[data-radar-label] [data-strip-bar]")).toHaveCount(0);
-  await page.waitForTimeout(800); // the scrubber has settled and the old hour's last tiles are in
-  const before = seen.tiles.length;
+  // The scrubber has settled and the old hour's last tiles are in: the count stands still.
+  let before = -1;
+  await expect.poll(() => { const n = seen.tiles.length, same = n === before; before = n; return same; }, { intervals: [1500] }).toBe(true);
   await page.waitForTimeout(800);
   expect(seen.tiles.length).toBe(before);
   expect(seen.tiles.every((t) => t.includes("/2026120112/0/"))).toBe(true); // nothing was ever asked for hour 3 or 4
@@ -336,6 +338,14 @@ const framed = (page: Page) => page.evaluate(() => {
   return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), chips].map(Math.round).join(" ");
 });
 
+// The route as framed once the page has all it asked for: the Chargers panel's last line frames it again, on a slow page well after the map is up.
+const framedAtRest = async (page: Page) => {
+  await expect(page.locator("[data-map-chips]")).toContainText("No chargers in this area");
+  let last = "";
+  await expect.poll(async () => { const now = await framed(page), same = now === last; last = now; return same; }, { intervals: [600] }).toBe(true);
+  return last;
+};
+
 // The trip card takes its room before the route is framed for the first time: from the first frame it is seen in, the route keeps its size.
 for (const keys of [["plan_v2"]]) {
   test(`@webkit phone: the route does not jump after the plan opened · ${keys[0]}`, async ({ browser }) => {
@@ -367,7 +377,7 @@ for (const keys of [["plan_v2"]]) {
 for (const keys of [[], ["plan_v2"]]) {
   test(`@webkit phone: turned to landscape and back, the map has its controls and the route its size again · ${keys[0] ?? "no key"}`, async ({ browser }) => {
     await tapPhone(browser, { width: 393, height: 659 }, keys, async (page) => {
-      const before = await framed(page);
+      const before = await framedAtRest(page);
       await page.setViewportSize({ width: 734, height: 343 });
       await expect(page.locator("[data-map-tight]")).toHaveCount(1); // too little map for the controls
       await page.setViewportSize({ width: 393, height: 659 });
@@ -378,7 +388,7 @@ for (const keys of [[], ["plan_v2"]]) {
 
 test("@webkit phone: Edit opened and closed leaves the route its size on the map", async ({ browser }) => {
   await tapPhone(browser, { width: 375, height: 667 }, ["plan_v2"], async (page) => {
-    const before = await framed(page);
+    const before = await framedAtRest(page);
     const edit = page.locator("[data-plan-edit]");
     await page.evaluate(() => window.scrollTo(0, 0));
     await edit.click();
@@ -386,7 +396,7 @@ test("@webkit phone: Edit opened and closed leaves the route its size on the map
     await page.evaluate(() => window.scrollTo(0, 0));
     await edit.click();
     await page.waitForTimeout(600);
-    expect(await framed(page)).toBe(before);
+    await expect.poll(() => framed(page)).toBe(before);
   });
 });
 
@@ -399,7 +409,7 @@ test("@webkit phone: a sheet still moving when the map would follow it leaves th
       await page.waitForTimeout(2000);
       return framed(page);
     };
-    const low = await framed(page);
+    const low = await framedAtRest(page);
     const want = await half();
     expect(want).not.toBe(low);
     await handle.press("ArrowDown");
@@ -414,7 +424,7 @@ for (const keys of [[], ["plan_v2"]]) for (const edit of [false, true]) {
   test(`@webkit phone: turned and back with the page at its top${edit ? ", Edit open" : ""}, the route keeps its size and the map its controls · ${keys[0] ?? "no key"}`, async ({ browser }) => {
     const view = { width: 393, height: 659 };
     await tapPhone(browser, view, keys, async (page) => {
-      const before = await framed(page);
+      const before = await framedAtRest(page);
       const top = () => page.evaluate(() => window.scrollTo(0, 0));
       await top();
       if (edit) await page.locator("[data-plan-edit]").click();
@@ -426,7 +436,7 @@ for (const keys of [[], ["plan_v2"]]) for (const edit of [false, true]) {
       await top();
       if (edit) await page.locator("[data-plan-edit]").click();
       await page.waitForTimeout(600);
-      expect(await framed(page)).toBe(before);
+      await expect.poll(() => framed(page)).toBe(before);
       await expect(page.locator("[data-map-tight]")).toHaveCount(0);
     });
   });
@@ -434,7 +444,7 @@ for (const keys of [[], ["plan_v2"]]) for (const edit of [false, true]) {
 
 test("@webkit phone: Edit tapped right after the sheet was lowered, then closed, leaves the route framed for the low sheet", async ({ browser }) => {
   await tapPhone(browser, { width: 393, height: 659 }, ["plan_v2"], async (page) => {
-    const before = await framed(page);
+    const before = await framedAtRest(page);
     await page.locator("[data-plan-sheet] button").first().press("ArrowUp");
     await expect.poll(() => framed(page)).not.toBe(before);
     await page.evaluate(async () => {
@@ -445,7 +455,7 @@ test("@webkit phone: Edit tapped right after the sheet was lowered, then closed,
     await page.waitForTimeout(600);
     await page.locator("[data-plan-edit]").click();
     await page.waitForTimeout(600);
-    expect(await framed(page)).toBe(before);
+    await expect.poll(() => framed(page)).toBe(before);
   });
 });
 
@@ -484,7 +494,7 @@ const aboveSheet = (page: Page) => page.evaluate(() => {
 
 test("@webkit phone: the sheet raised while Edit is open, then Done, leaves the route, the card and the credits above the sheet", async ({ browser }) => {
   await tapPhone(browser, { width: 393, height: 659 }, ["plan_v2"], async (page) => {
-    const before = await framed(page), rest = await page.evaluate(() => scrollY);
+    const before = await framedAtRest(page), rest = await page.evaluate(() => scrollY);
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.locator("[data-plan-edit]").click();
     await expect(page.locator('[data-plan-sheet][data-snap="min"]')).toHaveCount(1);
