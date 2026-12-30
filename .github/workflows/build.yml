@@ -1342,6 +1342,9 @@ jobs:
         run: bash .github/ci/ios-main-green.test.sh
       - name: iOS runs stay at three Macs
         run: bash .github/ci/ios-lanes.test.sh
+
+      - name: A PR's iPhone run tests today's main
+        run: bash .github/ci/ios-merge-main.test.sh
       - name: iOS jobs that got no Mac are re-run
         run: bash .github/ci/ios-restart.test.sh
       - name: The cloud pin wiring in bump-prod
