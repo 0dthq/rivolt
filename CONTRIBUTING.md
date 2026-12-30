@@ -10,7 +10,7 @@ Thanks for your interest. Rivolt is early-stage and moving fast, so contributor 
 
 ## Local setup
 
-Go: `go test ./internal/<package>/...` for the package you changed. Before pushing Go changes, `make precheck` runs `go vet` and the source policy tests (owner-write fence, module boundaries, starter lint) that most often turn a first CI run red; `make hooks` runs it on every `git push` that changes Go code. Web: `cd web && npm ci && npm run dev` (Vite dev server), `npm run lint`, and `npx vitest run <files>`.
+Go: `go test ./internal/<package>/...` for the package you changed. Before a push, `make precheck` checks the parts you changed in about a minute: the rule and contract tests, gofmt, vet, lint, types, the changed packages' tests and the web bundle limits (not the full suites, the database tests or the browser tests; CI runs those). `make hooks` runs it on every `git push`. Web: `cd web && npm ci && npm run dev` (Vite dev server), `npm run lint`, and `npx vitest run <files>`.
 
 ## Web changes and e2e
 

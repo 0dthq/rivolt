@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { allTime, stubApi } from "./stub";
 import { e2eNow } from "./clock";
+import { quiet } from "./settle";
 
 // Signed-out demo: receipts and Activity rows open working, read-only
 // detail views under /demo, and back / refresh / a fresh open all work.
@@ -82,11 +83,11 @@ test("the demo never requests anonymous routing or the corridor query", async ({
   await openDemo(page, "/demo/activity");
   await page.locator('a[href^="/demo/drives/"]').first().click();
   await expect(page.getByRole("heading", { name: /Drive/ }).first()).toBeVisible();
-  await page.waitForTimeout(1500);
+  await quiet(page);
   await page.goBack();
   await page.locator('a[href^="/demo/charges/"]').first().click();
   await expect(page.getByRole("heading", { name: /Charge/ }).first()).toBeVisible();
-  await page.waitForTimeout(1500);
+  await quiet(page);
   expect(tileReqs).toEqual([]);
 });
 
@@ -116,7 +117,7 @@ test("browser back from a demo drive detail throws no page error", async ({ page
   // Back immediately, while the map's deferred layout callbacks are pending.
   await page.goBack();
   await expect(page).toHaveURL(/\/demo\/activity/);
-  await page.waitForTimeout(800);
+  await quiet(page);
   expect(errors.filter((m) => /LatLng/.test(m))).toEqual([]);
 });
 
@@ -196,7 +197,7 @@ test("the demo map uses the self-hosted basemap, never CARTO's keyed raster @web
   await openDemo(page, "/demo/activity");
   await page.locator('a[href^="/demo/charges/"]').first().click();
   await expect(page.getByRole("heading", { name: /Charge/ }).first()).toBeVisible();
-  await page.waitForTimeout(1500);
+  await quiet(page);
   expect(reqs.filter((u) => u.includes("basemaps.cartocdn.com"))).toEqual([]);
   // The self-hosted basemap archive is what the map reads.
   expect(reqs.some((u) => u.includes("/api/maps/tiles/us.pmtiles"))).toBe(true);

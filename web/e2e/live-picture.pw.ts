@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi, VEHICLE_ID, vehicleState } from "./stub";
+import { quiet } from "./settle";
 
 const FULL = JSON.parse(fs.readFileSync(path.join(process.cwd(), "..", "ios", "RivoltTests", "Fixtures", "state_full.json"), "utf8"));
 
@@ -34,7 +35,7 @@ for (const [scenario, pictured] of [["driving", false], ["charging", false], ["p
       // The picture is loading="lazy": its request comes after layout, not with the element.
       await expect.poll(() => requests.length).toBeGreaterThan(0);
     } else {
-      await page.waitForTimeout(500);
+      await quiet(page);
       await expect(img).toHaveCount(0);
       expect(requests).toEqual([]);
     }
@@ -55,7 +56,7 @@ if (SHOTS) {
       const ctx = await browser.newContext({ viewport: { width: w, height: 1400 }, colorScheme: "dark" });
       const page = await ctx.newPage();
       await open(page, scenario);
-      await page.waitForTimeout(800);
+      await quiet(page);
       await page.screenshot({ path: `${SHOTS}/live-${scenario}-${w}.png` });
       await ctx.close();
     });
