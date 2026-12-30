@@ -173,6 +173,8 @@ final class NowLayoutTests: XCTestCase {
         let drive = NowDriveSeriesModel()
         await drive.load(source: NoDriveRows(), vehicleID: try vehicle().id, startedAt: t0.addingTimeInterval(-600))
         let trip = try self.trip(in: 47), soon = try self.trip(in: 1)
+        let spoken = try card("driving", drive: drive, trip: trip).spoken
+        XCTAssertTrue(spoken.contains("Speed since "), "the graph is spoken too: \(spoken)")
         try assertNothingMoves("driving", spacing: 12, ages: [120, 300]) { try card("driving", age: $0, drive: drive, trip: trip) }
         try assertNothingMoves("an arrival that has passed", spacing: 12, ages: [120]) { try card("driving", age: $0, drive: drive, trip: soon) }
     }

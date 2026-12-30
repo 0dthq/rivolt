@@ -197,11 +197,15 @@ struct NowParkedGraphModel: Equatable {
     }
 
     /// For VoiceOver.
-    var spoken: String {
+    var spoken: String { words(loss: true) }
+
+    /// `spoken`, without the battery's loss where the card says it itself (or must not).
+    func words(loss: Bool) -> String {
         let current = axis.right == "now"
         let from = sinceAt.map { "at \(Self.clock($0))" } ?? (current ? "24 hours ago" : axis.left)
         return "Battery while parked, \(NumberText.fixed(start.pct, 0)) percent \(from) to \(NumberText.fixed(last.pct, 0)) percent \(current ? "now" : "on \(axis.right)"), "
-            + "\(change.replacingOccurrences(of: "−", with: "minus ")) \(since), \(sleepCount) \(sleepCount == 1 ? "sleep" : "sleeps"), "
+            + (loss ? "\(change.replacingOccurrences(of: "−", with: "minus ")) \(since), " : "")
+            + "\(sleepCount) \(sleepCount == 1 ? "sleep" : "sleeps"), "
             + "\(wakeCount) \(wakeCount == 1 ? "wake-up" : "wake-ups")."
     }
 }

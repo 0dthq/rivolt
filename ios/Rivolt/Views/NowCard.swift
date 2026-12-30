@@ -729,7 +729,10 @@ struct NowCard: View {
         let answer = leadingAnswer
         if let answer, !(layout == .charging && noPower) { parts.append(answer.spoken) }  // its line is the headline, already said
         if let slot { parts.append(slot.words(answered: layout == .charging, map: layout == .older)); if layout == .parked, let place = slot.place { parts.append("\(SpokenText.words(place)).") } }
+        // The card is one element to VoiceOver, so the graph's words are said here.
         if layout == .charging { parts.append(graphModel?.words(finish: false, power: false) ?? "Collecting this charge's first minutes.") }
+        if layout == .parked { parts.append(parkedModel?.words(loss: false) ?? "Battery while parked, reading.") }
+        if layout == .driving, let drive = driveModel { parts.append(drive.spoken + ".") }
         if let temp = summary.outsideTempC, !(slot?.isParked ?? false) {
             parts.append("\(NowComfort.wholeDegrees(celsius: temp, spoken: true)) outside.")
         }
