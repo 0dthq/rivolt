@@ -1,4 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
+import { decodePolyline } from "../lib/polyline";
+import { WAY_LIGHT } from "../map/ways";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { PlanCompare } from "../components/PlanVsActual";
@@ -138,16 +140,31 @@ function TripMap({ t, loading, drives, charges }: { t: WholeTrip; loading: boole
   const navigate = useNavigate();
   const routesQ = useQuery(drivesRoutesQuery());
   const rows = t.trip.drive_ids.flatMap((id) => drives.get(id) ?? []);
-  const lines = attachRoutes(rows, routesQ.data).map((d) => ({ ...d, color: DIRECTION_COLOR[t.directions[d.ID] ?? "local"] }));
+  const twoWay = Object.values(t.directions).includes("out") && Object.values(t.directions).includes("back");
+  // The days of one way's drives, as the card's day headings write them.
+  const when = (way: string) => {
+    const days = rows.filter((d) => t.directions[d.ID] === way).map((d) => new Date(d.StartedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }));
+    const [a, b] = [days[0], days[days.length - 1]];
+    return a === b ? a : `${a}-${a.split(" ")[0] === b.split(" ")[0] ? b.split(" ")[1] : b}`;
+  };
+  const lines = attachRoutes(rows, routesQ.data).map((d) => ({ ...d, color: DIRECTION_COLOR[t.directions[d.ID] ?? "local"], way: (twoWay && t.directions[d.ID] !== "local" ? t.directions[d.ID] : "") as "out" | "back" | "" }));
   const stops = t.trip.charge_ids.flatMap((id) => {
     const c = charges.get(id);
     return c ? [{ id, lat: c.Lat, lon: c.Lon, tip: `${chargeName(c)}, ${hasMeteredEnergy(c) ? energyKWhText(c, 0) : addedCharge(c) ? "no energy recorded" : "nothing added"}` }] : [];
   });
   const seen = new Set(Object.values(t.directions));
+  // A stretch driven while there is named only when it leaves the two ways by enough to be seen: over 2% of the trip's span.
+  const localShows = () => {
+    const track = (local: boolean) => lines.filter((d) => (t.directions[d.ID] ?? "local") === "local" === local).flatMap((d) => decodePolyline(d.RoutePolyline));
+    const way = track(false), all = lines.flatMap((d) => decodePolyline(d.RoutePolyline));
+    const span = (i: number) => Math.max(...all.map((p) => p[i])) - Math.min(...all.map((p) => p[i]));
+    const near = 0.02 * Math.hypot(span(0), span(1));
+    return track(true).some((q) => !way.some((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) < near));
+  };
   const legend = [
-    ...(seen.has("out") ? [{ color: DIRECTION_COLOR.out, label: "Way there" }] : []),
-    ...(seen.has("back") ? [{ color: DIRECTION_COLOR.back, label: "Way back" }] : []),
-    ...(seen.has("local") ? [{ color: DIRECTION_COLOR.local, label: "While there" }] : []),
+    ...(seen.has("out") ? [{ color: DIRECTION_COLOR.out, light: twoWay ? WAY_LIGHT.out : undefined, label: twoWay ? `There · ${when("out")}` : "Way there" }] : []),
+    ...(seen.has("back") ? [{ color: DIRECTION_COLOR.back, light: twoWay ? WAY_LIGHT.back : undefined, label: twoWay ? `Back · ${when("back")}` : "Way back" }] : []),
+    ...(seen.has("local") && (!twoWay || localShows()) ? [{ color: DIRECTION_COLOR.local, label: "While there" }] : []),
     { color: "#f59e0b", label: "Charging" },
   ];
   // Drawn once, with the routes: the map is rebuilt when its set of drives changes, not when a route arrives later.

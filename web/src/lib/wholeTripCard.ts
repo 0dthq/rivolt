@@ -56,6 +56,11 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
     compared ||= plans.length > 0;
     return [...heading(d, i, said(dist(d.miles), o.unit, step), sub), ...plans, ...charged];
   });
+  const when = (way: string) => {
+    const days = t.days.filter((d) => d.drive_ids.some((id) => t.directions[id] === way)).map((d) => new Date(`${d.date}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }));
+    const a = days[0] ?? "", b = days[days.length - 1] ?? "";
+    return a === b ? a : `${a}-${a.split(" ")[0] === b.split(" ")[0] ? b.split(" ")[1] : b}`;
+  };
   const totals = [{ label: "Energy used", value: `${Math.round(t.trip.kwh_used)} kWh` }];
   if (t.charging_min > 0) totals.push({ label: "Charging time", value: time(t.charging_min) });
   const estimate = !o.cost.estimated ? "" : o.cost.notes[0] === "Estimated" ? " (estimate)" : " (part estimate)";
@@ -71,6 +76,7 @@ export function buildTripCard(t: WholeTrip, o: { model: string; unit: DistanceUn
     sub: name ? `${dates} · ${kind}` : kind,
     map: o.parts.map && o.extras?.segments.length ? o.extras.segments : null,
     mapNames: o.parts.places,
+    ways: o.extras?.ways?.includes("out") && o.extras.ways.includes("back") ? { each: o.extras.ways, there: `There · ${when("out")}`, back: `Back · ${when("back")}` } : undefined,
     lines: way ? [{ title: "Route", right: "", sub: way, subRight: "" }, ...lines] : lines,
     totals,
     cost: o.parts.cost && o.cost.text ? { label: `${o.cost.complete ? "Charging cost" : "Priced charges"}${estimate}`, value: o.cost.text } : null,

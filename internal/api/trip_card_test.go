@@ -93,6 +93,10 @@ func TestTripCard_PlacesAndCutRoute(t *testing.T) {
 	if len(got.Segments) == 0 {
 		t.Fatal("no route")
 	}
+	// One way per segment that is left, in the segments' order: d1 and d2 there, d3 back.
+	if len(got.Ways) != len(got.Segments) || got.Ways[0] != "out" || got.Ways[len(got.Ways)-1] != "back" {
+		t.Errorf("ways %v for %d segments", got.Ways, len(got.Segments))
+	}
 	nearest := map[string]float64{"home": 1e9, "charger": 1e9, "cabin": 1e9}
 	for _, s := range got.Segments {
 		for _, p := range decodePolyline6(s) {
