@@ -348,6 +348,42 @@ describe("TripRouteMap", () => {
     }
   });
 
+  it("frames for the height the phone's sheet is going to, not for where its slide has got to", async () => {
+    const w = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+    const h = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+    // A sheet going to 100 px; its top edge is where the slide has got to.
+    const sheet = document.createElement("div");
+    sheet.setAttribute("data-plan-sheet", "");
+    sheet.style.height = "100px";
+    document.body.appendChild(sheet);
+    let sheetTop = 0;
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return { top: this === sheet ? sheetTop : 0, bottom: this.hasAttribute("data-map-chips") ? 0 : 800 } as DOMRect;
+    });
+    const bottomAt = async (top: number) => {
+      sheetTop = top;
+      FakeMap.last = undefined; // the map before this one is gone but still answers
+      render(<TripRouteMap route={route} fill />);
+      await waitFor(() => expect(FakeMap.last?.layers.has("rivolt-track-main")).toBe(true));
+      FakeMap.last?.fire("load");
+      await waitFor(() => expect(FakeMap.last?.fitBounds).toHaveBeenCalled());
+      const b = (FakeMap.last?.fitBounds.mock.calls.at(-1)?.[1] as { padding: { bottom: number } }).padding.bottom;
+      cleanup();
+      return b;
+    };
+    try {
+      const rested = await bottomAt(700);
+      expect(rested).toBe(112);
+      expect(await bottomAt(632)).toBe(112); // still 68 px above where it will rest
+    } finally {
+      cleanup();
+      sheet.remove();
+      rect.mockRestore();
+      w.mockRestore();
+      h.mockRestore();
+    }
+  });
+
   // Under 200 px (Safari's aA 300 %) the trip card is display: none: its margin and the room above it are not reserved, so the strip of map keeps them.
   it("reserves room under the route for the trip card only while it is drawn", async () => {
     const w = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);

@@ -370,9 +370,11 @@ for (const [keys, slowSettings] of [[["plan_v2"], false], [["plan_v2"], true]] a
     await expect(page.locator("[data-map-drawn]:not([data-map-drawn='0'])")).toHaveCount(1);
     await page.waitForTimeout(1500);
     const sizes = await page.evaluate(() => (window as unknown as { sizes: string[] }).sizes);
-    const widths = sizes.map((z) => Number(z.split(" ")[0]));
-    // Without the card's room it was 64 px and more, every time. With it 3 of 20 runs still changed by 10 to 14 px (perhaps the sheet still sliding).
-    expect(Math.max(...widths) - Math.min(...widths), sizes.join(", ")).toBeLessThan(20);
+    // The first framing is the last one: nothing that comes late (the chips, the radar row, the sheet's slide, the settings) moves the route.
+    for (const side of [0, 1]) {
+      const px = sizes.map((z) => Number(z.split(" ")[side]));
+      expect(Math.max(...px) - Math.min(...px), sizes.join(", ")).toBeLessThanOrEqual(1); // rounding
+    }
     await ctx.close();
   });
 }

@@ -338,6 +338,9 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
     if (p === "/api/vehicles") {
       return json(route, [{ id: VEHICLE_ID, vin: "SAMPLE0000000001", name: "Sample R1S", model: "R1S", pack_kwh: 135 }]);
     }
+    // No owned truck unless a spec gives one. Unanswered, the app asks again for some 10 s, and the planner's bar holds a second line until it
+    // gives up: then everything under the bar moves up by that line, in the middle of whatever a test is measuring.
+    if (p === "/api/vehicles/owned") return json(route, { vehicles: [] });
     if ((chargeCase || parkedCase || driveCase) && p === "/api/settings/ambient-temp") return json(route, { enabled: true });
     if (p === `/api/vehicles/${VEHICLE_ID}/now`) {
       if (!nowEndpoint) return json(route, { error: "not stubbed" }, 404);
