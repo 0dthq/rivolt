@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { DEMO_PLAN, stubApi } from "./stub";
 
 // Saving a trip from the result itself: a fresh plan (nothing loaded from Saved), single-day and multi-day.

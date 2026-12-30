@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi } from "./stub";
 
 // The Pro surfaces through a keyboard, a screen reader's tree, zoom and reduced motion (pm's accessibility pass): the Plan card in each state,

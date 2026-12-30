@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi, VEHICLE_ID, vehicleState } from "./stub";
 
 // Now: plugged in but not charging, with a schedule for today that applies here and has not

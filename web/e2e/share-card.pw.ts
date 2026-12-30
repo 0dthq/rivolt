@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { allTime, stubApi, VEHICLE_ID } from "./stub";
 
 // The share sheet: masked by default (cost off every time it opens), generic file names, and nothing leaves the

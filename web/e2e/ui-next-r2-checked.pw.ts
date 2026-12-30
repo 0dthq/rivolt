@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { stubApi, vehicleState, VEHICLE_ID } from "./stub";
 
 // The R2 "what's been checked" card (Truck tab, dismissible once, always reachable from Settings →

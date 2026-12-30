@@ -31,6 +31,12 @@ export async function settled(page: Page, selectors: string[], { frames = 8, tim
   );
 }
 
+// Resolves when no CSS transition is running or about to: a colour or a box read after it is the one the person ends up
+// with. Asked every animation frame, so it also lets WebKit on a loaded runner advance a fade it had not drawn yet.
+export async function faded(page: Page): Promise<void> {
+  await page.waitForFunction(() => document.getAnimations().every((a) => !(a instanceof CSSTransition) || a.playState === "finished"));
+}
+
 const open = new WeakMap<Page, Set<Request>>();
 export function watchRequests(page: Page): void {
   if (open.has(page)) return;
