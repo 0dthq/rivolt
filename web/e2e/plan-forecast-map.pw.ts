@@ -28,6 +28,7 @@ const HOURS = { cycle: "2026120112", credit: "NOAA RRFS", bounds: [-125, 21, -66
 const ME = { user_id: "u-sample", username: "sample@example.com", role: "user", onboarding_completed: true, billing_enabled: true, history_days: null, plan_trial_ends: null, plan_cancels_at: null, plan_grace_ends: null, plan_ended_at: null, plan_ended_source: null };
 
 type Opts = { keys?: string[]; hours?: { status: number; body?: unknown }; view?: { width: number; height: number }; scheme?: "light" | "dark"; untimed?: boolean; flaky?: boolean; ai?: boolean; radarOff?: boolean };
+let hold = false, release = () => {};
 async function open(page: Page, o: Opts = {}) {
   const keys = o.keys ?? ["plan_forecast_map"];
   const tiles: string[] = [];
@@ -51,6 +52,10 @@ async function open(page: Page, o: Opts = {}) {
   await page.route("**/api/trips/saved", (r) => r.fulfill(j([{ id: "st-a", name: "Old trip", inputs: INPUTS, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }])));
   await page.route("**/api/trips/plan", (r) => r.fulfill(j(o.untimed ? DEMO_PLAN : TIMED)));
   if (o.radarOff) await page.route("**/api/settings/planner", (r) => r.fulfill(j({ drive_mode: "EVERYDAY", corridor: "normal", start_exclude_mi: 0, min_fast_kw: 0, layers_on: ["dcfc"], preferred_only: false, weather_on: true, radar_on: false })));
+  if (hold) {
+    const held = new Promise<void>((done) => { release = done; });
+    await page.route((u) => u.pathname.includes("chargers"), async (r) => { await held; await r.fallback(); });
+  }
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Old trip/ }).click();
@@ -401,8 +406,10 @@ for (const keys of [[], ["plan_v2"]]) for (const edit of [false, true]) {
 }
 
 test("@webkit phone: Edit tapped right after the sheet was lowered, then closed, leaves the route framed for the low sheet", async ({ browser }) => {
+  hold = true;
   await tapPhone(browser, { width: 393, height: 659 }, ["plan_v2"], async (page) => {
     const before = await framed(page);
+    release();
     await page.locator("[data-plan-sheet] button").first().press("ArrowUp");
     await expect.poll(() => framed(page)).not.toBe(before);
     await page.evaluate(async () => {
