@@ -178,7 +178,7 @@ final class TermsRequiredTests: XCTestCase {
             r.scale = 2
             let image = try XCTUnwrap(r.uiImage, "terms did not render")
             XCTAssertGreaterThan(image.size.height, 100)
-            let png = try XCTUnwrap(image.pngData())
+            let png = try XCTUnwrap(image.testPNG())
             let file = "terms-\(before == nil ? "new" : "updated")-\(agreed ? "ticked" : "unticked")-\(scheme == .dark ? "dark" : "light").png"
             let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
             attachment.name = file

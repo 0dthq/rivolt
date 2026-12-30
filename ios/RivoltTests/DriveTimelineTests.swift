@@ -121,7 +121,7 @@ final class DriveTimelineTests: XCTestCase {
             renderer.scale = name.contains("accessibility") ? 1.5 : 3
             let image = try XCTUnwrap(renderer.uiImage, "\(name) did not render")
             XCTAssertGreaterThan(image.size.height, 80, name)
-            let png = try XCTUnwrap(image.pngData(), name)
+            let png = try XCTUnwrap(image.testPNG(), name)
             let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
             attachment.name = "\(name).png"
             attachment.lifetime = .keepAlways

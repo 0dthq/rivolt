@@ -54,7 +54,7 @@ final class PlanViasTests: XCTestCase {
                 .padding(12).frame(width: 367).background(ThemePageBackground())
                 let renderer = ImageRenderer(content: page.environment(\.colorScheme, scheme).environment(\.dynamicTypeSize, type))
                 renderer.scale = 2
-                let png = try XCTUnwrap(try XCTUnwrap(renderer.uiImage, "callout did not render").pngData())
+                let png = try XCTUnwrap(try XCTUnwrap(renderer.uiImage, "callout did not render").testPNG())
                 let file = "plan-callout-\(scheme == .dark ? "dark" : "light")-\(label).png"
                 let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
                 attachment.name = file

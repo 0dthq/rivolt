@@ -13,7 +13,7 @@ final class AccessibilitySnapshotTests: XCTestCase {
             let image = try XCTUnwrap(renderer.uiImage, "\(name) did not render")
             // 194 pt for the charge graph: its 104 pt plot, the header and the battery row.
             XCTAssertGreaterThan(image.size.height, 180)
-            let png = try XCTUnwrap(image.pngData())
+            let png = try XCTUnwrap(image.testPNG())
             let file = "\(name)-\(scheme == .dark ? "dark" : "light").png"
             let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
             attachment.name = file
