@@ -88,12 +88,14 @@ if [ -n "$ask" ]; then
       red=$(jq -r '[.jobs[] | select(.name | startswith("e2e (all chromium"))] as $c |
         [ (if ($c | length) == 0 then "no Chromium job ran" else empty end),
           ($c[] | select(.conclusion != "success") | .name + " " + (.conclusion // "none")),
-          (if any(.jobs[]; .name == "report" and .conclusion == "success") then empty else "report job not successful" end) ] | join(", ")' <<<"$jobs") || night=""
+          (if any(.jobs[]; .name == "report" and .conclusion == "success") then empty else "report job not successful" end) ] | if length == 0 then "passed" else join(", ") end' <<<"$jobs") || night=""
     fi
     break
   done < <(jq -r '.[] | "\(.databaseId) \(.status)"' <<<"$runs")
   if [ -z "$night" ]; then refuse "no nightly Chromium run could be read (e2e-nightly.yml on main)"
-  elif [ -z "$red" ]; then note "nightly Chromium run $night passed"
+  elif [ -n "$running" ]; then refuse "nightly Chromium run $night has not finished: dispatch again when it has (nightly_looked does not clear a run with no result)"
+  elif [ "$red" = passed ]; then note "nightly Chromium run $night passed"
+  elif [ -z "$red" ]; then refuse "nightly Chromium run $night could not be read"
   elif [ "${NIGHTLY_LOOKED:-}" = "$night" ]; then note "nightly Chromium run $night is not green ($red); named as looked at"
   else refuse "nightly Chromium run $night is not green ($red): read it, then dispatch again with nightly_looked=$night"
   fi
