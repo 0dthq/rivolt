@@ -256,9 +256,11 @@ export default function HomePage() {
   // A note that was in while the page was still waited for is shown with the page, card or no card: held for a late card, it would
   // come in above the month later and push it down.
   const [noteInWaitFor, setNoteInWaitFor] = useState<string | null>(null);
+  // Not before the drives and charges are in: early in a month they decide which period is read.
+  const periodOut = drives.isPending || charges.isPending;
   useEffect(() => {
-    if (!noteOut && !settled) setNoteInWaitFor(noteKey);
-  }, [noteOut, settled, noteKey]);
+    if (!noteOut && !periodOut && !settled) setNoteInWaitFor(noteKey);
+  }, [noteOut, periodOut, settled, noteKey]);
   useEffect(() => {
     if (!cardIn || !holdCard) return;
     const id = window.setTimeout(() => setNoteGivenUp(true), NOTE_WAIT_MS);

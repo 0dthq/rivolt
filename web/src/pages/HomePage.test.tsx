@@ -7,7 +7,7 @@ import { stubFetchRoutes } from "../test/fetchRoutes";
 import { SETTLE_MAX_MS } from "../lib/useSettled";
 
 // The truck's state is answered only when the test says so; everything else at once.
-function renderNow({ noteAfterMs = 0 } = {}) {
+function renderNow({ noteAfterMs = 0, drivesAfterMs = 0, drives = [] as object[] } = {}) {
   vi.stubGlobal("ResizeObserver", class {
     observe() {}
     disconnect() {}
@@ -18,12 +18,13 @@ function renderNow({ noteAfterMs = 0 } = {}) {
     "/api/vehicles/owned": { body: { vehicles: [{ id: "veh-1", rivian_vehicle_id: "veh-1" }] } },
     "/api/vehicles": { body: [{ id: "veh-1", vin: "SAMPLE0000000001", name: "Sample", model: "R1S", pack_kwh: 135 }] },
     "/api/sleep-activity": { body: [day] },
-    "/api/drives": { body: [] },
+    "/api/drives": { body: drives },
     "/api/charges": { body: [] },
   });
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.includes("/api/state/")) return new Promise<Response>(() => {});
+    if (url.includes("/api/drives") && drivesAfterMs) await new Promise((r) => setTimeout(r, drivesAfterMs));
     if (url.includes("/api/sleep-activity") && noteAfterMs) await new Promise((r) => setTimeout(r, noteAfterMs));
     return answer(input);
   }));
@@ -61,5 +62,19 @@ describe("Now: the sleep note and a card that is late", () => {
     await wait(SETTLE_MAX_MS + 2_000);
     expect(pageShown()).toBe(true);
     expect(screen.queryByText("Not staying asleep:")).not.toBeInTheDocument();
+  });
+
+  // Early in a month with nothing in it yet, the drives decide which period the page reads: the note for the one they replace is not it.
+  it("does not show a note and take it back when the drives settle the period late", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-03T12:00:00Z"));
+    renderNow({ drivesAfterMs: SETTLE_MAX_MS + 2_000, drives: [{ ID: "d1", StartedAt: "2025-12-20T10:00:00Z", EndedAt: "2025-12-20T11:00:00Z", DistanceMi: 10 }] });
+    let seen = false;
+    for (let t = 0; t <= SETTLE_MAX_MS + 4_000; t += 100) {
+      await wait(100);
+      const on = pageShown() && !!screen.queryByText("Not staying asleep:");
+      expect(seen && !on, `the note was taken back at ${t} ms`).toBe(false);
+      seen ||= on;
+    }
   });
 });
