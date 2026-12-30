@@ -45,3 +45,20 @@ for (const scheme of ["light", "dark"] as const) {
     await ctx.close();
   });
 }
+
+// Under 320 px of height the title scrolls away with the page, so it must draw no backing.
+test("@webkit a very short screen draws no title backing after a scroll · iphone", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 262, height: 300 } });
+  const page = await ctx.newPage();
+  await stubApi(page);
+  await page.goto("/money");
+  await expect(page.locator("section header h2").first()).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await expect(page.locator("[data-ui-header][data-stuck]")).toHaveCount(1);
+  const look = await page.evaluate(() => {
+    const header = document.querySelector("[data-ui-header]")!;
+    return [getComputedStyle(header).position, getComputedStyle(header, "::before").content];
+  });
+  expect(look).toEqual(["static", "none"]);
+  await ctx.close();
+});

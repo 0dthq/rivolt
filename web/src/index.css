@@ -832,7 +832,7 @@ html[data-theme='light'] :is(.bg-emerald-600, .bg-emerald-700, .bg-emerald-800) 
   :root [data-ui-header] {
     position: static;
   }
-  :root [data-ui-header]::before {
+  :root [data-ui-header][data-stuck]::before {
     content: none;
   }
 }
