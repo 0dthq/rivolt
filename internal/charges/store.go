@@ -1044,7 +1044,7 @@ func storedPricePerKWh(c Charge) any {
 // ConfirmNetwork records that the user agreed with an auto-detected DC
 // fast charge network: network_state becomes 'confirmed'; cost, network
 // and cost_source stay. Only an estimate can be confirmed (cost_source
-// 'network_estimate' in an open state); a charge nothing matched has no
+// 'network_estimate', or 'observed_estimate' at a typical public price, in an open state); a charge nothing matched has no
 // estimate to confirm, so the user picks a network instead. Returns rows
 // affected: 0 means not found for this user or not confirmable.
 func (s *Store) ConfirmNetwork(ctx context.Context, externalID string) (int64, error) {
@@ -1058,7 +1058,7 @@ func (s *Store) ConfirmNetwork(ctx context.Context, externalID string) (int64, e
 		        ELSE network_evidence END,
 		    updated_at = NOW()
 		WHERE user_id = $1 AND external_id = $2
-		  AND cost_source = 'network_estimate'
+		  AND cost_source IN ('network_estimate', 'observed_estimate')
 		  AND network_state IN ('estimated', 'needs_confirmation')
 	`, s.userID, externalID)
 	if err != nil {
@@ -1079,7 +1079,7 @@ func (s *Store) UnconfirmNetwork(ctx context.Context, externalID string, confide
 		    network_evidence = NULLIF(network_evidence - 'named_charger_network', '{}'::jsonb),
 		    updated_at = NOW()
 		WHERE user_id = $1 AND external_id = $2
-		  AND cost_source = 'network_estimate'
+		  AND cost_source IN ('network_estimate', 'observed_estimate')
 		  AND network_state = 'confirmed'
 	`, s.userID, externalID, confidentAt)
 	if err != nil {

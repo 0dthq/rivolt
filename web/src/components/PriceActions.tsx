@@ -33,7 +33,7 @@ export function PriceActions({ charge, line }: { charge: Charge; line?: ReactNod
   const confirm = useMutation({ mutationFn: () => backend.confirmChargePricing(charge.ID), onSuccess: reread });
   const unconfirm = useMutation({ mutationFn: () => backend.unconfirmChargePricing(charge.ID), onSuccess: reread });
   const open = isOpenNetworkState(charge.network_state);
-  const confirmed = charge.network_state === "confirmed" && charge.CostSource === "network_estimate";
+  const confirmed = charge.network_state === "confirmed" && (charge.CostSource === "network_estimate" || charge.CostSource === "observed_estimate");
   const failed = confirm.isError ? confirmErrorText(confirm.error) : unconfirm.isError ? saveErrorText(unconfirm.error) : null;
   const to = `${detailPath("charges", charge.ID)}#pricing`;
   return (

@@ -39,7 +39,10 @@ async function setup(page: Page) {
     const [, id, action] = url.match(/charges\/([^/]+)\/pricing\/(\w+)$/)!;
     writes.push({ method: r.request().method(), path: url, body: null });
     if (fail.has(id)) return r.fulfill({ status: 500, json: { error: "boom" } });
-    rows.find((x) => x.ID === id)!.network_state = action === "confirm" ? "confirmed" : "estimated";
+    // The server confirms only an estimate: a network's rate or a typical public price.
+    const found = rows.find((x) => x.ID === id)!;
+    if (!["network_estimate", "observed_estimate"].includes(found.CostSource as string)) return r.fulfill({ status: 409, json: { error: "no estimate" } });
+    found.network_state = action === "confirm" ? "confirmed" : "estimated";
     return r.fulfill({ json: {} });
   });
   // The charge's own page, where a price is changed.
@@ -85,6 +88,8 @@ for (const [vpName, vp] of [
       await expect(row(page, "charge-2").getByRole("link", { name: "Add price" })).toHaveAttribute("href", /\/charges\/charge-2#pricing$/);
       await expect(row(page, "charge-2").getByRole("button")).toHaveCount(0);
       await expect(page.getByTestId("to-confirm-list").locator("input, select")).toHaveCount(0);
+      // The savings card above the list grows when its answer lands: positions are read after that.
+      await expect(page.locator("[data-savings]")).toContainText("could have saved");
       await row(page, "charge-1").scrollIntoViewIfNeeded();
       const before = [await top(page, "charge-1"), await top(page, "charge-2")];
       const next = row(page, "charge-3").getByRole("button", { name: "Confirm" });
@@ -167,4 +172,29 @@ test("a month's receipt is confirmed in its row", async ({ page }) => {
   await expect(line.getByRole("button", { name: "Undo" })).toBeVisible();
   expect(writes).toEqual([{ method: "POST", path: "/api/charges/charge-1/pricing/confirm", body: null }]);
   expect(new URL(page.url()).pathname).toBe("/money");
+});
+
+test("a typical-price charge confirms and undoes like the others", async ({ page }) => {
+  const { rows } = await setup(page);
+  rows[0].CostSource = "observed_estimate";
+  await page.goto("/money?filter=confirm");
+  await row(page, "charge-1").getByRole("button", { name: "Confirm" }).click();
+  await expect(row(page, "charge-1")).toContainText("Confirmed");
+  await row(page, "charge-1").getByRole("button", { name: "Undo" }).click();
+  await expect(row(page, "charge-1").getByRole("button", { name: "Confirm" })).toBeVisible();
+});
+
+test("a receipt keeps its link to the charge when the charges do not load", async ({ page }) => {
+  await setup(page);
+  await page.route("**/api/charges?**", (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
+  const month = currentMonth(new Date(e2eNow()));
+  await page.route("**/api/ledger/monthly**", (r) => {
+    const m = ledgerMonthFixture(month, new Date(e2eNow()));
+    const rc = m.receipts.find((x) => x.cost_source === "network_estimate")!;
+    rc.network_state = "estimated";
+    rc.sessions = [{ ...rc.sessions[0], charge_id: "charge-1", network_state: "estimated" }];
+    return r.fulfill({ json: m });
+  });
+  await page.goto("/money");
+  await expect(page.getByRole("link", { name: "Confirm →" })).toHaveAttribute("href", /\/charges\/charge-1#pricing$/);
 });

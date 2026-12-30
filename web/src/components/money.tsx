@@ -383,7 +383,8 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
                 {rateAction}
               </Link>
             )}
-            {action && (demo || action !== "Confirm →") && (
+            {/* The link stays until the Confirm button is there: the charges may still be loading, or not come. */}
+            {action && (demo || action !== "Confirm →" || openIDs.some((id) => !panels.some((c) => c.ID === id))) && (
               <Link to={`${detailPath("charges", fixID)}${!addPrice && g !== "suspect" ? "#pricing" : ""}`} className="font-medium text-amber-300 hover:text-amber-200">
                 {action}
               </Link>

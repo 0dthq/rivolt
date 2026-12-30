@@ -1013,6 +1013,26 @@ func TestNetworkState(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A typical public price is an estimate too: it confirms and undoes the same way.
+	if _, err := envDB.ExecContext(ctx, `UPDATE charges SET cost_source = 'observed_estimate', network_state = 'estimated', own_charger_set_network = FALSE, network_evidence = network_evidence - 'named_charger_network' WHERE external_id = 'n-1'`); err != nil {
+		t.Fatal(err)
+	}
+	observed := row()
+	if n, err := store.ConfirmNetwork(ctx, "n-1"); err != nil || n != 1 {
+		t.Fatalf("confirm observed = %d (%v), want 1", n, err)
+	}
+	if n, err := store.UnconfirmNetwork(ctx, "n-1", 0.85); err != nil || n != 1 {
+		t.Fatalf("unconfirm observed = %d (%v), want 1", n, err)
+	}
+	if now := row(); now != observed {
+		t.Fatalf("observed: confirm and undo changed the row:\n was %s\n now %s", observed, now)
+	}
+	if _, err := envDB.ExecContext(ctx, `UPDATE charges SET cost_source = 'network_estimate' WHERE external_id = 'n-1'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ConfirmNetwork(ctx, "n-1"); err != nil {
+		t.Fatal(err)
+	}
 	// A typed price and a bill are not estimates: nothing to undo.
 	for _, source := range []string{"user", "rivian"} {
 		if _, err := envDB.ExecContext(ctx, `UPDATE charges SET cost_source = $1 WHERE external_id = 'n-1'`, source); err != nil {
