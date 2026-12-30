@@ -25,8 +25,6 @@ struct TripReceiptModel: Equatable {
     var lines: [Line]
     var totals: [Total]
     var cost: Total?
-    /// The dotted leader beside the cost; the whole-trip card has none.
-    var costLeader = false
     var big: (String, String)
     /// A small line under the large time.
     var bigNote: String?
@@ -189,7 +187,6 @@ enum TripReceiptLogic {
             lines: !way.isEmpty && title != way ? [.init(title: "Route", right: "", sub: way, subRight: "")] + lines : lines,
             totals: totals,
             cost: parts.cost ? costLine(cost).map { TripReceiptModel.Total(label: $0.label, value: $0.value, note: longer || someUnpriced(cost) ? "or more" : nil) } : nil,
-            costLeader: true,
             big: (dist(drives.reduce(0) { $0 + units($1.distM ?? 0, metric: metric) }, rounded: rounded, metric: metric), "\(parts.exact ? "" : "~")\(hmin(tripS))"),
             bigNote: longer ? "or more" : nil,
             footer: footer)
