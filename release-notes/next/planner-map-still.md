@@ -1,0 +1,1 @@
+- The planner map no longer shifts just after it appears, so a press on a stop is not lost.

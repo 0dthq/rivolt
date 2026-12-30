@@ -50,6 +50,10 @@ test("an added stop is named by its place in the list and on the map, a dropped 
   await stubApi(page);
   await page.route("**/api/trips/saved", (r) => r.fulfill(j([{ id: "st-n", name: "Named stops", inputs, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }])));
   await page.route("**/api/trips/plan", (r) => r.fulfill(j(plan)));
+  // The chargers' answer is held: it brings the "no chargers" line to the strip after the map is framed, and the map must not move for it.
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route("**/api/maps/corridor-layers**", async (r) => { await held; await r.fallback(); });
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
   await page.getByRole("button", { name: /Named stops/ }).click();
@@ -57,9 +61,16 @@ test("an added stop is named by its place in the list and on the map, a dropped 
   const list = page.locator("[data-plan-timeline]");
   await expect(list.getByText("Victorville", { exact: true })).toBeVisible();
   await expect(list.getByText("Your stop", { exact: true })).toHaveCount(3); // the badge on both, and the dropped pin's name
-  // The map reframes once, when the chargers' answer adds its line to the strip: a press across that move never becomes a click.
+  await expect(page.locator("[data-plan-area='map'] [data-map-drawn]")).toHaveAttribute("data-map-drawn", /[1-9]/);
+  // A press that spans the answer is still a click: the stop's marker has not moved under it.
+  const pin = page.locator(".maplibregl-marker").nth(1);
+  const before = (await pin.boundingBox())!;
+  await page.mouse.move(before.x + before.width / 2, before.y + 3);
+  await page.mouse.down();
+  release();
   await expect(page.getByText(/No chargers in this area/)).toBeVisible();
   await quiet(page);
-  await page.locator(".maplibregl-marker").nth(1).click();
+  expect((await pin.boundingBox())!.y).toBe(before.y);
+  await page.mouse.up();
   await expect(page.locator(".rivolt-live")).toContainText("Victorville");
 });

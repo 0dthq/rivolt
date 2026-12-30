@@ -55,6 +55,8 @@ const grepInvert = themeFilter();
 // needs no backend and no real data. Chromium only.
 export default defineConfig({
   testDir: "./e2e",
+  // On a laptop: stop when the build is older than the sources (e2e/global-setup.ts).
+  globalSetup: "./e2e/global-setup.ts",
   testMatch: "**/*.pw.ts",
   fullyParallel: true,
   // The slowed run (e2e/slow.ts) answers late on a slowed processor: give expect longer there, so it finds reads made too early, not slowness.
