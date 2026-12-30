@@ -1,6 +1,8 @@
 import type { SendTripBody, SendTripOutcome, SendTripStop, TripPlanMultidayDay, TripRoute } from "../lib/api";
 import { api, ApiError } from "../lib/api";
+import { DROPPED_PIN_LABEL } from "../map/tripPure";
 import { haversineMeters } from "./plannerHelpers";
+import { placeOfLabel } from "./routeBar";
 import { shortPlace } from "./tripSubtitle";
 import { isChargingWaypoint } from "./waypoints";
 
@@ -61,6 +63,15 @@ const nearest = (w: { Latitude: number; Longitude: number }, places: Place[]): P
 const END_M = 1000;
 
 const at = (w: { Latitude: number; Longitude: number }, p: Place | undefined): p is Place => !!p && haversineMeters({ lat: w.Latitude, lon: w.Longitude }, p) <= END_M;
+
+// stopName is what a stop on the way is called: the planner's name for it, else, for a stop the person added, the short name of their place (the
+// plan holds only its coordinates), as the start and end are named. "" for a dropped pin and where nothing names it.
+export function stopName(route: TripRoute, w: TripRoute["Waypoints"][number]): string {
+  if (w.Name) return w.Name;
+  const places = w.Source === "via" ? plannedTripOf(route)?.places : undefined;
+  const p = places && nearest(w, places.slice(1, -1));
+  return !p || p.label === DROPPED_PIN_LABEL ? "" : p.place?.trim() || placeOfLabel(p.label);
+}
 
 // tripStops is what goes to the truck for a planned route: its start, every stop on the way in driving order, its end. Rivian's send has no kind
 // of stop, so a planned charger goes as the app sends one a person added: a place with Rivian's id of the charger. places are what the route was

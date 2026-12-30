@@ -1,5 +1,5 @@
 import "../styles/next-plan.css";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EDIT_EVENT, type EditEventDetail } from "./routeBar";
 import { StopCard } from "./StopCard";
 import { SummaryStrip } from "./SummaryStrip";
@@ -20,6 +20,7 @@ import { tilesRadar, useDesignPreview } from "../lib/config";
 import { ElevationChart } from "./ElevationChart";
 import { usableProfile } from "./elevation";
 import { Card } from "../components/ui";
+import { PlanRouteMap } from "./PlanRouteMap";
 import { OvernightAdder, StopAdder, StopPreviewer } from "./tripTypes";
 import { isChargingWaypoint } from "./waypoints";
 import { routeDiff, routeLabel } from "./RouteChooser";
@@ -31,15 +32,8 @@ import type { LegWeatherInfo } from "../map/legBadges";
 import { TERRAIN_ATTRIBUTION } from "../map/style";
 import { sameSpot } from "../map/tripPure";
 import { endpointColor } from "./endpointColors";
-import { loadTripMap } from "./loadTripMap";
-import { plannedTripOf } from "./sendTrip";
+import { plannedTripOf, stopName } from "./sendTrip";
 import { hasForecastTag, RadarCredit, RadarTeaser } from "./RadarForecast";
-
-// Lazy-load TripRouteMap so the MapLibre
-// chunk (several hundred KB) only ships when the user actually opens
-// a plan with a rendered map, not on every page navigation.
-const TripRouteMap = lazy(() => loadTripMap().then((m) => ({ default: m.TripRouteMap })));
-
 
 // The box shown while the map's chunk loads. In plan_v2 it is the map (320 px) plus the chip row's reserved height (TripRouteMap's FLOW_CHIPS_RESERVE,
 // 104 px on a phone, 64 above it, and its 4 px margin) plus the radar button's row (32 px and 4 px) when the server has radar, so the card is its final
@@ -333,7 +327,7 @@ export function RouteCard({
     ].filter((l): l is string => !!l);
   };
   // The origin of a plan from the truck's position has no name: "Start to Kettleman City", not "the stop to Kettleman City".
-  const shortPlace = (i: number) => placeOnly(route.Waypoints[i]?.Name) || (i === 0 ? "Start" : "the stop");
+  const shortPlace = (i: number) => placeOnly(route.Waypoints[i] && stopName(route, route.Waypoints[i])) || (i === 0 ? "Start" : "the stop");
   const legWeather: (LegWeatherInfo | null)[] | undefined = adjustment
     ? route.Waypoints.slice(1).map((_, k) => {
         const facts = legWeatherFacts(adjustment.legs[k], temperatureUnit, distanceUnit);
@@ -386,7 +380,7 @@ export function RouteCard({
     <ol data-plan-timeline aria-label="Route and charging stops" className="mt-4">
       {origin && row(originIdx, "start", originLabel || origin.Name || "Origin")}
       {between.map(({ w, i: wpIdx, n }) =>
-        n == null ? row(wpIdx, "via", w.Name || "Your stop") : row(wpIdx, "stop", w.Name || `(${w.Latitude.toFixed(3)}, ${w.Longitude.toFixed(3)})`, n),
+        n == null ? row(wpIdx, "via", stopName(route, w) || "Your stop") : row(wpIdx, "stop", stopName(route, w) || `(${w.Latitude.toFixed(3)}, ${w.Longitude.toFixed(3)})`, n),
       )}
       {dest && row(destIdx, "end", destLabel || dest.Name || "Destination")}
     </ol>
@@ -483,7 +477,8 @@ export function RouteCard({
         </BottomSheet>
         <div data-plan-area="map">
           <Suspense fallback={<div className="h-full animate-pulse bg-neutral-900/50" />}>
-            <TripRouteMap
+            <PlanRouteMap
+              box="h-full"
               fill
               route={route}
               avoid={plannedTripOf(route)?.prefs}
@@ -563,7 +558,8 @@ export function RouteCard({
       <>
       <div className="mb-4">
         <Suspense fallback={<div className={`${mapFallbackHeight(planV2)} animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50`} />}>
-          <TripRouteMap
+          <PlanRouteMap
+            box={mapFallbackHeight(planV2)}
             route={route}
             avoid={plannedTripOf(route)?.prefs}
             onAddStop={onAddStop}
