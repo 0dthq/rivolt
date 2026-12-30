@@ -70,7 +70,7 @@ for (const [vpName, vp] of [
   ["iphone", { width: 390, height: 844 }],
   ["desktop", { width: 1280, height: 900 }],
 ] as const) {
-  for (const theme of ["dark", "light", "dark 2", "light 2", "dark 3", "light 3"] as const) {
+  for (const theme of Array.from({ length: 12 }, (_, i) => [`dark ${i}`, `light ${i}`]).flat()) {
     test(`demo screenshots · ${vpName} · ${theme}`, async ({ browser }) => {
       const ctx = await browser.newContext({ viewport: vp, colorScheme: theme.split(" ")[0] as "dark" | "light" });
       const page = await ctx.newPage();
