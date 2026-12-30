@@ -249,7 +249,8 @@ final class NowChargeAnswerTests: XCTestCase {
         let c = try card(kw: 101, age: 300)
         XCTAssertEqual(c.powerFigure.value, "101")
         XCTAssertEqual(c.powerFigure.note, "Power · 5 min ago")
-        for kw: Double? in [nil, 0] {
+        XCTAssertEqual(c.spoken.components(separatedBy: "101 kilowatts").count, 2, "VoiceOver says it, once: \(c.spoken)")
+        for kw: Double? in [nil, 0, 0.2] {
             XCTAssertNil(try card(kw: kw, age: 300).powerFigure.value, "no reading: no dash and no 0")
         }
     }

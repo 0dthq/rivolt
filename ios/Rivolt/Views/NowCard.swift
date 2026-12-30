@@ -300,7 +300,7 @@ struct NowCard: View {
     var powerFigure: (value: String?, note: String) {
         if noPower { return (nil, "Power") }
         if !isLive, summary.presence == .stale, inTouch, let age = summary.ageSec {
-            return (summary.chargePowerKw.map { NumberText.fixed($0, $0 < 10 ? 1 : 0) }, "Power · \(NowFormat.ago(age))")
+            return (summary.chargePowerKw.flatMap { $0 > 0.3 ? NumberText.fixed($0, $0 < 10 ? 1 : 0) : nil }, "Power · \(NowFormat.ago(age))")
         }
         let value = slot?.power
         return (value, NowChargeAnswer.powerNote(start: graphModel?.powerStart, now: value))
@@ -754,6 +754,8 @@ struct NowCard: View {
         let answer = leadingAnswer
         if let answer, !(layout == .charging && noPower) { parts.append(answer.spoken) }  // its line is the headline, already said
         if let slot { parts.append(slot.words(answered: layout == .charging, map: layout == .older)); if layout == .parked, let place = slot.place { parts.append("\(SpokenText.words(place)).") } }
+        // An aging reading's power is the card's own figure, which the slot does not say.
+        if layout == .charging, !isLive, slot?.power == nil, let kw = powerFigure.value, let age = summary.ageSec { parts.append("\(kw) kilowatts, \(SpokenText.words(NowFormat.ago(age))).") }
         // The card is one element to VoiceOver, so the graph's words are said here.
         if layout == .charging { parts.append(graphModel?.words(finish: false, power: false) ?? "Collecting this charge's first minutes.") }
         if layout == .parked { parts.append(parkedModel?.words(loss: false) ?? "Battery while parked, reading.") }
