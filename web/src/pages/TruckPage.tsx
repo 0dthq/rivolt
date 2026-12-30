@@ -11,7 +11,6 @@ import { BatteryCapacityCard } from "../components/BatteryCapacityCard";
 import { TrendsCard } from "../components/TrendsCard";
 import { ColdRangeCard } from "../components/ColdRangeCard";
 import DrainCard from "../components/DrainCard";
-import { TruckSummary } from "../components/TruckSummary";
 import { VehiclePicker } from "../components/VehiclePicker";
 import { LockedVehicleNotice } from "../components/LockedVehicle";
 import { LeaseCard } from "../components/LeaseCard";
@@ -129,9 +128,6 @@ export default function TruckPage() {
         wrap
         actions={<VehiclePicker vehicles={vehicles.data ?? []} selectedID={selectedID} onChange={select} />}
       />
-
-      {/* The first screen answers "how is the truck": the two figures from the cards below. */}
-      <TruckSummary vehicleID={selectedID} />
 
       {isR2(vehicle?.model) && <R2CheckedCard />}
 
