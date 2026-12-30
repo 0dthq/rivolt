@@ -1,0 +1,30 @@
+name: ios-restart
+
+# When an ios run ends, re-run the jobs GitHub dropped without giving them a Mac (.github/ci/ios-restart.sh). GitHub lets a job be re-run only
+# after the whole run has ended; ios.yml keeps a run at three Macs so few jobs are dropped. Takes effect once on main (workflow_run).
+on:
+  workflow_run:
+    workflows: [ios]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: write
+  checks: read      # a job's annotations say why it has no Mac
+  statuses: read    # local/<job>: passed on a maintainer's Mac
+
+jobs:
+  restart:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.conclusion != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/ci
+      - name: Re-run the jobs that got no Mac
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: bash .github/ci/ios-restart.sh "$RUN_ID"

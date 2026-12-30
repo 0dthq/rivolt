@@ -1,4 +1,5 @@
 import type { TripReceipt, TripCostEstimate } from "./api";
+import { someUnpriced, spendView } from "./planCost";
 import type { DistanceUnit } from "./preferences";
 import { saysNot, type TripCardParts } from "./shareParts";
 
@@ -17,12 +18,14 @@ export type ReceiptModel = {
   mapNames?: boolean;
   lines: ReceiptLine[];
   totals: { label: string; value: string }[];
-  cost: { label: string; value: string } | null;
+  // `note` is a small line of its own under the amount.
+  cost: { label: string; value: string; note?: string } | null;
   big: [string, string];
+  bigNote?: string; // a small line under the large time
   footer: string[];
 };
 
-/** What the image reveals, in plain words, for the parts that are really on it. A plan saved with no departure has no times of day. */
+/** What the image reveals, in plain words, for the parts that are really on it. The departure is there in Full details only, and comes first. */
 export function receiptSays(p: TripCardParts, r?: Pick<TripReceipt, "depart_at" | "totals">): string {
   const has = [r?.depart_at && "your departure day and time", r?.totals.arrive_at && "arrival time", p.name && "the trip name as you saved it", p.exact ? "exact distances and times" : "distances and times", "charge levels", p.places && "start and destination areas", p.places ? "chargers" : "charging stops", p.cost && "estimated charging cost"].filter(Boolean) as string[];
   const round = p.exact ? "" : " Distances and times near the start, the destination and your stops are rounded.";
@@ -56,7 +59,7 @@ export const hmin = (s: number) => {
 };
 const pct = (v: number) => `${Math.round(v)}%`;
 
-// The clock in a zone, always with the zone's short name: the leave time is in the viewer's zone and the arrival in the destination's, so a
+// The clock in a zone, always with the zone's short name: the leave time is in the start's zone and the arrival in the destination's, so a
 // reader can reconcile the two with the total time.
 function clock(iso: string, zone: string): string {
   const d = new Date(iso);
@@ -90,8 +93,9 @@ export function receiptCost(c: TripCostEstimate | null | undefined): ReceiptMode
 }
 
 // buildReceiptModel: a part is on the image only when the user asked for it. The totals are the sums of the rows as shown, so the card adds up;
-// the time on the right is the whole trip, leave to arrive.
-export function buildReceiptModel(r: TripReceipt, o: { name: string; model: string; unit: DistanceUnit; parts: TripCardParts; cost?: TripCostEstimate | null; viewerTZ?: string }): ReceiptModel {
+// the time on the right is the whole trip, leave to arrive. `full` is Full details: only then does it say when the trip leaves and arrives.
+export function buildReceiptModel(receipt: TripReceipt, o: { full: boolean; name: string; model: string; unit: DistanceUnit; parts: TripCardParts; cost?: TripCostEstimate | null; viewerTZ?: string }): ReceiptModel {
+  const r: TripReceipt = o.full ? receipt : { ...receipt, depart_at: undefined, totals: { ...receipt.totals, arrive_at: undefined } };
   const { places } = o.parts;
   const units = (m: number) => Math.round(m / (o.unit === "km" ? KM : MI));
   const step = (isRounded: boolean | undefined) => (isRounded ? 5 : 1);
@@ -124,15 +128,20 @@ export function buildReceiptModel(r: TripReceipt, o: { name: string; model: stri
   const clockMin = (iso?: string) => Math.floor(new Date(iso ?? "").getTime() / 60_000);
   const span = (clockMin(t.arrive_at) - clockMin(r.depart_at)) * 60;
   const tripS = o.parts.exact && span > 0 ? span : t.trip_s ?? t.drive_s + t.charge_s;
+  // A charge that takes longer than planned makes these the least they could be, in the words of the trip page.
+  // The cost says it on a line of its own: beside its long label there is no room ("CA$110–CA$140").
+  const orMore = t.longer ? " or more" : "";
+  const cost = o.parts.cost ? receiptCost(o.cost) : null;
   const totals = [
     { label: "Driving", value: `${about(rounded)}${hmin(minutes("drive"))}` },
-    { label: `Charging · ${t.stops} ${t.stops === 1 ? "stop" : "stops"}`, value: hmin(minutes("charge")) },
+    { label: `Charging · ${t.stops} ${t.stops === 1 ? "stop" : "stops"}`, value: `${hmin(minutes("charge"))}${orMore}` },
   ];
-  if (t.arrive_at) totals.push({ label: "Arrive", value: `${about(!o.parts.exact)}${clock(t.arrive_at, r.tz || viewerTZ)} · ${pct(t.arrival_soc)}` });
+  if (t.arrive_at) totals.push({ label: "Arrive", value: `${about(!o.parts.exact)}${clock(t.arrive_at, r.tz || viewerTZ)}${t.longer ? " or later" : ""} · ${pct(t.arrival_soc)}` });
   const way = places ? `${r.start} → ${r.end}` : "";
-  const day = leaveDay(r, viewerTZ);
+  const startTZ = r.depart_tz || viewerTZ;
+  const day = leaveDay(r, startTZ);
   const title = (o.parts.name && o.name) || way || day || "Trip plan";
-  const leave = day ? `Leave ${title === day ? "" : `${day} · `}${clock(r.depart_at!, viewerTZ)} · start with ${pct(r.start_soc)}` : `Start with ${pct(r.start_soc)}`;
+  const leave = day ? `Leave ${title === day ? "" : `${day} · `}${clock(r.depart_at!, startTZ)} · start with ${pct(r.start_soc)}` : `Start with ${pct(r.start_soc)}`;
   return {
     head: ["RIVOLT · TRIP PLAN", o.model],
     title,
@@ -141,13 +150,15 @@ export function buildReceiptModel(r: TripReceipt, o: { name: string; model: stri
     mapNames: places,
     lines: way && title !== way ? [{ title: "Route", right: "", sub: way, subRight: "" }, ...lines] : lines,
     totals,
-    cost: o.parts.cost ? receiptCost(o.cost) : null,
+    // The same for a stop with no price: it is left out of the amount.
+    cost: cost && (t.longer || someUnpriced(spendView(o.cost ?? undefined)) ? { ...cost, note: "or more" } : cost),
     big: [miles === 0 ? `< ${step(rounded)} ${o.unit}` : `${about(rounded)}${miles.toLocaleString()} ${o.unit}`, `${about(!o.parts.exact)}${hmin(tripS)}`],
+    ...(t.longer && { bigNote: "or more" }),
     footer: RECEIPT_FOOTER,
   };
 }
 
 // receiptText is every word the card says, for tests and the preview's accessible label.
 export function receiptText(m: ReceiptModel): string {
-  return [m.head.join(" "), m.title, m.sub, m.map ? "Route map" : "", ...m.lines.flatMap((l) => [l.title, l.right, l.sub, l.subRight]), ...m.totals.flatMap((x) => [x.label, x.value]), m.cost ? `${m.cost.label} ${m.cost.value}` : "", m.big.join(" "), ...m.footer].join("\n");
+  return [m.head.join(" "), m.title, m.sub, m.map ? "Route map" : "", ...m.lines.flatMap((l) => [l.title, l.right, l.sub, l.subRight]), ...m.totals.flatMap((x) => [x.label, x.value]), m.cost ? `${m.cost.label} ${m.cost.value}${m.cost.note ? ` ${m.cost.note}` : ""}` : "", `${m.big.join(" ")}${m.bigNote ? ` ${m.bigNote}` : ""}`, ...m.footer].join("\n");
 }

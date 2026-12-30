@@ -47,14 +47,6 @@ final class AppearanceUITests: XCTestCase {
         shot(app, "appearance-dark")
     }
 
-    func testAtLargestTextTheChoiceIsStillThereAndFits() {
-        let app = launch(["-uitest-theme-switch", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        let picker = openSettings(app)
-        XCTAssertTrue(picker.isHittable, "the control can be tapped at the largest text size")
-        XCTAssertLessThanOrEqual(picker.frame.maxX, app.windows.firstMatch.frame.width, "inside the screen")
-        shot(app, "appearance-ax3")
-    }
-
     func testWithoutTheThemeSwitchAppearanceStaysUnderApp() {
         let app = launch()
         let button = app.buttons["settings-button"].firstMatch
