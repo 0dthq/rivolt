@@ -1,4 +1,5 @@
 import MapLibre
+import SwiftUI
 import XCTest
 @testable import Rivolt
 
@@ -133,11 +134,83 @@ final class ActivityMapTests: XCTestCase {
         while map.style?.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("drives")) == nil, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
         let style = try XCTUnwrap(map.style)
         let line = try XCTUnwrap(style.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("drives")) as? MLNLineStyleLayer)
-        XCTAssertNotEqual(line.lineOffset, NSExpression(forConstantValue: 0))
+        let laid = ActivityMapRepresentable.Coordinator.laid(drives, zoom: 6)
+        XCTAssertNotEqual(laid.lines[0][laid.lines[0].count / 2].longitude, -97, "the way there is drawn beside the road")
+        XCTAssertEqual(laid.lines[0].first?.latitude ?? 0, 30, accuracy: 1e-6, "and starts on the stored point")
         XCTAssertNotNil(style.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("arrows-out")))
         XCTAssertNotNil(style.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("arrows-back")))
+        XCTAssertEqual(line.lineWidth, NSExpression(forConstantValue: WayLanes.map.line))
+        XCTAssertEqual(line.lineOpacity, NSExpression(forConstantValue: 1), "solid lanes: nothing darkens where they meet")
+        XCTAssertNotNil(style.layer(withIdentifier: ActivityMapRepresentable.Coordinator.layerID("casing")), "the halo on the light map")
         let light = UITraitCollection(userInterfaceStyle: .light)
         XCTAssertEqual(UIColor(TripWay.out.color(twoWays: true)).resolvedColor(with: light), UIColor(red: 0x04 / 255.0, green: 0x78 / 255.0, blue: 0x57 / 255.0, alpha: 1))
+    }
+
+    func testTheLanesAndArrowsAreTheWebsNumbers() throws {
+        struct Numbers: Decodable { let line, casing, offset, arrowLong, arrowWide, rim, round: CGFloat }
+        struct Pair: Decodable { let out, back: String }
+        struct Colors: Decodable { let light, dark: Pair }
+        struct Web: Decodable { let colors: Colors; let notch: CGFloat; let map, card: Numbers }
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let web = try JSONDecoder().decode(Web.self, from: Data(contentsOf: root.appendingPathComponent("web/src/map/wayLook.json")))
+        for (ours, theirs) in [(WayLanes.map, web.map), (WayLanes.card, web.card)] {
+            XCTAssertEqual([ours.line, ours.casing, ours.offset, ours.arrowLong, ours.arrowWide, ours.rim, ours.round],
+                           [theirs.line, theirs.casing, theirs.offset, theirs.arrowLong, theirs.arrowWide, theirs.rim, theirs.round])
+        }
+        XCTAssertEqual(WayLanes.notch, web.notch)
+        func hex(_ c: Color, _ style: UIUserInterfaceStyle) -> String {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            UIColor(c).resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).getRed(&r, green: &g, blue: &b, alpha: &a)
+            return String(format: "#%02x%02x%02x", Int((r * 255).rounded()), Int((g * 255).rounded()), Int((b * 255).rounded()))
+        }
+        XCTAssertEqual([hex(Theme.tripLaneOut, .light), hex(Theme.tripLaneBack, .light)], [web.colors.light.out, web.colors.light.back])
+        XCTAssertEqual([hex(Theme.tripLaneOut, .dark), hex(Theme.tripLaneBack, .dark)], [web.colors.dark.out, web.colors.dark.back])
+        XCTAssertEqual([hex(try XCTUnwrap(TripReceiptCanvas.wayColor("out")), .light), hex(try XCTUnwrap(TripReceiptCanvas.wayColor("back")), .light)], [web.colors.light.out, web.colors.light.back])
+    }
+
+    /// The made-up trip of the pictures, in the trip page's own points (the web's test fixture).
+    func testThePictureTripEndsOnItsPointsAndHasAnArrowOnTheEasternPart() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let trip = try JSONDecoder().decode([String: [[CGFloat]]].self, from: Data(contentsOf: root.appendingPathComponent("web/src/map/__fixtures__/ways-trip.json")))
+        func points(_ key: String) -> [CGPoint] { (trip[key] ?? []).map { CGPoint(x: $0[0], y: $0[1]) } }
+        for variant in ["same", "diff"] {
+            let legs = [("out", points("d1")), ("out", points("d2")), ("back", points(variant + "4")), ("back", points(variant + "5"))]
+            let lanes = WayLanes.lanes(legs.map { (way: $0.0, points: $0.1) }, look: WayLanes.map, taper: 28, join: 1)
+            for (lane, end) in [(0, true), (1, false), (2, true), (3, false)] {
+                let drawn = try XCTUnwrap(end ? lanes[lane].first : lanes[lane].last), stored = try XCTUnwrap(end ? legs[lane].1.first : legs[lane].1.last)
+                XCTAssertLessThan(hypot(drawn.x - stored.x, drawn.y - stored.y), 0.1, "\(variant) lane \(lane)")
+            }
+            let east = legs.flatMap(\.1).map(\.x).max() ?? 0
+            for way in ["out", "back"] {
+                let arrows = WayLanes.arrowPlaces(zip(legs, lanes).filter { $0.0.0 == way }.map(\.1))
+                XCTAssertEqual(arrows.count, 3)
+                XCTAssertGreaterThan(arrows.map(\.at.x).max() ?? 0, east - 90, "\(variant) \(way)")
+            }
+        }
+    }
+
+    /// Smoothing, offset and hook removal are all in screen points, so zoomed in the lane stays on its road.
+    func testZoomedInTheLanesStayOnTheirRoad() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let trip = try JSONDecoder().decode([String: [[CGFloat]]].self, from: Data(contentsOf: root.appendingPathComponent("web/src/map/__fixtures__/ways-trip.json")))
+        func away(_ p: CGPoint, _ line: [CGPoint]) -> CGFloat {
+            line.indices.map { i in
+                let a = line[i], b = line[min(i + 1, line.count - 1)], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy
+                let t = l2 > 0 ? max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0
+                return hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
+            }.min() ?? 0
+        }
+        // The lane's own offset on a corner (1.5 times it) and half the smoothing window.
+        let few = WayLanes.map.offset * 1.5 + WayLanes.map.round / 2
+        for zoom in [CGFloat(4), 16, 64] {
+            let legs = ["d1", "d2", "same4", "same5"].enumerated().map { i, key in
+                (way: i < 2 ? "out" : "back", points: (trip[key] ?? []).map { CGPoint(x: $0[0] * zoom, y: $0[1] * zoom) })
+            }
+            for (leg, drawn) in zip(legs, WayLanes.lanes(legs, look: WayLanes.map, taper: 28, join: 1)) {
+                XCTAssertLessThan(drawn.map { away($0, leg.points) }.max() ?? 0, few, "zoom \(zoom)")
+                XCTAssertLessThan(leg.points.map { away($0, drawn) }.max() ?? 0, few, "zoom \(zoom)")
+            }
+        }
     }
 
     func testTheRouteEndsAboveTheLegend() throws {
@@ -163,13 +236,11 @@ final class ActivityMapTests: XCTestCase {
     }
 
     func testTheTwoWaysArrowsAreNeverSideBySide() {
-        let road = [CGPoint(x: 0, y: 0), CGPoint(x: 1000, y: 0)]
-        let out = WayLanes.arrowPlaces([road], at: WayLanes.mapOut), back = WayLanes.arrowPlaces([road.reversed()], at: WayLanes.mapBack)
-        let outCard = WayLanes.arrowPlaces([road], at: WayLanes.card), backCard = WayLanes.arrowPlaces([road.reversed()], at: WayLanes.card)
-        for (a, b) in [(out, back), (outCard, backCard)] {
-            XCTAssertFalse(a.isEmpty || b.isEmpty)
-            for p in a { for q in b { XCTAssertGreaterThan(abs(p.at.x - q.at.x), 100) } }
-        }
+        let road = [CGPoint(x: 0, y: 0), CGPoint(x: 1200, y: 0)]
+        let out = WayLanes.arrowPlaces([road]), back = WayLanes.arrowPlaces([road.reversed()])
+        XCTAssertFalse(out.isEmpty || back.isEmpty)
+        // The closest pair is a tenth of the way apart: 120 here.
+        for p in out { for q in back { XCTAssertGreaterThan(abs(p.at.x - q.at.x), 100) } }
     }
 
     func testTheMapDrawsTheMonthAndFitsWhatTheFilterShows() throws {

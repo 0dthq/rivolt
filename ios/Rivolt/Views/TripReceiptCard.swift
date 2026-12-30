@@ -118,16 +118,13 @@ struct TripReceiptCanvas: View {
         let k = min(w / spanX, h / spanY)
         let ox = x + (w - spanX * k) / 2
         let oy = y + (h - spanY * k) / 2
+        let onPage = paths.map { $0.map { CGPoint(x: ox + ($0.lon - minLon) * kx * k, y: oy + (maxLat - $0.lat) * k) } }
+        let laid = ways.isEmpty ? onPage : WayLanes.cardLanes(onPage, tags: ways)
         for n in paths.indices.sorted(by: { a, b in (a < ways.count && !ways[a].isEmpty ? 1 : 0, a) < (b < ways.count && !ways[b].isEmpty ? 1 : 0, b) }) {
-            let p = paths[n]
-            var points = p.map { CGPoint(x: ox + ($0.lon - minLon) * kx * k, y: oy + (maxLat - $0.lat) * k) }
             let way = n < ways.count ? wayColor(ways[n]) : nil
-            if way != nil { points = WayLanes.lane(points, offset: WayLanes.offset) }
-            ctx.stroke(WayLanes.path(points), with: .color(way ?? (ways.isEmpty ? ink : betweenInk)), style: StrokeStyle(lineWidth: ways.isEmpty ? 7 : 6, lineCap: .round, lineJoin: .round))
+            ctx.stroke(WayLanes.path(laid[n]), with: .color(way ?? (ways.isEmpty ? ink : betweenInk)), style: StrokeStyle(lineWidth: ways.isEmpty ? 7 : WayLanes.card.line, lineCap: .round, lineJoin: .round))
         }
-        if !ways.isEmpty {
-            WayLanes.drawArrows(ctx, paths.map { $0.map { CGPoint(x: ox + ($0.lon - minLon) * kx * k, y: oy + (maxLat - $0.lat) * k) } }, tags: ways, edge: paper)
-        }
+        if !ways.isEmpty { WayLanes.drawArrows(ctx, laid, tags: ways) }
     }
 
     /// Lays the receipt out from the top and returns where the paper ends.

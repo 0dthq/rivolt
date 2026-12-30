@@ -355,9 +355,13 @@ struct ActivityMapRepresentable: UIViewRepresentable {
             CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon)
         }
 
+        /// The zoom the there and back's lanes are laid out for: they are worked out in screen points, so a new zoom lays them again.
+        private var laidZoom: Double = 6
+
         private func shapes() -> [String: MLNShape] {
-            let lines: [MLNPolylineFeature] = drives.map { d in
-                var c = d.points.map(Self.coordinate)
+            let laid = Self.laid(drives, zoom: laidZoom)
+            let lines: [MLNPolylineFeature] = zip(drives, laid.lines).map { d, line in
+                var c = line
                 let f = MLNPolylineFeature(coordinates: &c, count: UInt(c.count))
                 f.attributes = ["id": d.id, "at": d.startedAt.timeIntervalSince1970, "way": d.way?.rawValue ?? ""]
                 return f
@@ -379,30 +383,63 @@ struct ActivityMapRepresentable: UIViewRepresentable {
                 return f
             }
             return [
-                "arrows": MLNShapeCollectionFeature(shapes: arrows()),
+                "arrows": MLNShapeCollectionFeature(shapes: laid.arrows.map { a in
+                    let f = MLNPointFeature()
+                    f.coordinate = a.at
+                    f.attributes = ["way": a.way, "turn": a.turn]
+                    return f
+                }),
                 "drives": MLNShapeCollectionFeature(shapes: lines),
                 "ends": MLNShapeCollectionFeature(shapes: ends),
                 "charges": MLNShapeCollectionFeature(shapes: dots),
             ]
         }
 
-        /// The arrows of a there and back, with the heading of the way at each (degrees clockwise from east).
-        private func arrows() -> [MLNPointFeature] {
-            guard Self.twoWays(drives) else { return [] }
-            let lats = drives.flatMap { $0.points.map(\.lat) }
-            let squash = cos((lats.reduce(0, +) / Double(max(lats.count, 1))) * .pi / 180)
-            return [(TripWay.out, WayLanes.mapOut), (.back, WayLanes.mapBack)].flatMap { way, fractions -> [MLNPointFeature] in
-                let paths = drives.filter { $0.way == way }.map { $0.points.map { CGPoint(x: $0.lon * squash, y: -$0.lat) } }
-                return WayLanes.arrowPlaces(paths, at: fractions).map { place in
-                    let f = MLNPointFeature()
-                    f.coordinate = CLLocationCoordinate2D(latitude: -place.at.y, longitude: place.at.x / squash)
-                    f.attributes = ["way": way.rawValue, "turn": Double(place.angle) * 180 / .pi]
-                    return f
-                }
+        /// The lines to draw and the arrows on them. A there and back is two smoothed lanes, laid in the map's own points at
+        /// `zoom` as the web lays them on screen; everything else is the drives as stored. `turn` is degrees clockwise from east.
+        static func laid(_ drives: [ActivityMapModel.Drive], zoom: Double) -> (lines: [[CLLocationCoordinate2D]], arrows: [(way: String, at: CLLocationCoordinate2D, turn: Double)]) {
+            guard twoWays(drives) else { return (drives.map { $0.points.map(coordinate) }, []) }
+            // The whole world in points at this zoom (512 pt tiles), web Mercator.
+            let world = 512 * pow(2, zoom)
+            func point(_ p: DriveRoute.Point) -> CGPoint {
+                let lat = p.lat * .pi / 180
+                return CGPoint(x: (p.lon + 180) / 360 * world, y: (0.5 - log(tan(.pi / 4 + lat / 2)) / (2 * .pi)) * world)
             }
+            func back(_ q: CGPoint) -> CLLocationCoordinate2D {
+                let lat = (2 * atan(exp((0.5 - q.y / world) * 2 * .pi)) - .pi / 2) * 180 / .pi
+                return CLLocationCoordinate2D(latitude: lat, longitude: q.x / world * 360 - 180)
+            }
+            let lats = drives.flatMap { $0.points.map(\.lat) }
+            let metersPerPoint = 40_075_017 * cos(lats.reduce(0, +) / Double(max(lats.count, 1)) * .pi / 180) / world
+            // Two drives meet when one ends within 100 m of where the next starts.
+            let lanes = WayLanes.lanes(drives.map { (way: $0.way?.rawValue ?? "", points: $0.points.map(point)) },
+                                       look: WayLanes.map, taper: 28, join: 100 / metersPerPoint)
+            var arrows: [(way: String, at: CLLocationCoordinate2D, turn: Double)] = []
+            for way in ["out", "back"] {
+                let mine = zip(drives, lanes).filter { $0.0.way?.rawValue == way }.map { $0.1 }
+                for place in WayLanes.arrowPlaces(mine) { arrows.append((way, back(place.at), Double(place.angle) * 180 / .pi)) }
+            }
+            var lines: [[CLLocationCoordinate2D]] = []
+            for (d, lane) in zip(drives, lanes) {
+                if d.way == .out || d.way == .back { lines.append(lane.map(back)) } else { lines.append(d.points.map(coordinate)) }
+            }
+            return (lines, arrows)
         }
 
-        static var driveLayers: [String] { [layerID("drives"), layerID("arrows-out"), layerID("arrows-back"), layerID("end-start"), layerID("end-end")] }
+        /// A zoom the lanes were not laid for lays them again.
+        private func relay(_ map: MLNMapView) {
+            guard Self.twoWays(drives), abs(map.zoomLevel - laidZoom) > 0.2 else { return }
+            laidZoom = map.zoomLevel
+            let fresh = shapes()
+            for name in ["drives", "arrows"] { sources[name]?.shape = fresh[name] }
+        }
+
+        override func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
+            super.mapView(mapView, regionDidChangeAnimated: animated)
+            relay(mapView)
+        }
+
+        static var driveLayers: [String] { [layerID("casing"), layerID("drives"), layerID("arrows-out"), layerID("arrows-back"), layerID("end-start"), layerID("end-end")] }
         static var chargeLayers: [String] { MapCharge.Bucket.allCases.map { layerID("charge-\($0.rawValue)") } }
 
         override func styleLoaded(_ map: MLNMapView, _ style: MLNStyle) {
@@ -421,16 +458,20 @@ struct ActivityMapRepresentable: UIViewRepresentable {
             line.lineColor = NSExpression(forMLNMatchingKey: NSExpression(forKeyPath: "way"),
                                           in: Dictionary(uniqueKeysWithValues: TripWay.allCases.map { (NSExpression(forConstantValue: $0.rawValue), NSExpression(forConstantValue: ink($0))) }),
                                           default: NSExpression(forConstantValue: UIColor(Theme.mapDrive)))
-            line.lineWidth = NSExpression(forConstantValue: ThemeTokens.mapRouteWidth)
-            line.lineOpacity = NSExpression(forConstantValue: ThemeTokens.mapRouteOpacity)
+            line.lineWidth = NSExpression(forConstantValue: twoWays ? WayLanes.map.line : ThemeTokens.mapRouteWidth)
+            // See-through lanes darken where they meet.
+            line.lineOpacity = NSExpression(forConstantValue: twoWays ? 1 : ThemeTokens.mapRouteOpacity)
             line.lineCap = NSExpression(forConstantValue: "round")
             line.lineJoin = NSExpression(forConstantValue: "round")
-            // There and back over one road: each way keeps to the right of its travel, so they show as two lines.
-            let lane = NSExpression(forMLNMatchingKey: NSExpression(forKeyPath: "way"),
-                                    in: [NSExpression(forConstantValue: "out"): NSExpression(forConstantValue: Self.laneOffset),
-                                         NSExpression(forConstantValue: "back"): NSExpression(forConstantValue: Self.laneOffset)],
-                                    default: NSExpression(forConstantValue: 0))
-            line.lineOffset = twoWays ? lane : NSExpression(forConstantValue: 0)
+            // The white halo under the lanes, on the light map only.
+            if twoWays && map.traitCollection.userInterfaceStyle != .dark {
+                let casing = MLNLineStyleLayer(identifier: Self.layerID("casing"), source: sources["drives"]!)
+                casing.lineColor = NSExpression(forConstantValue: UIColor.white)
+                casing.lineWidth = NSExpression(forConstantValue: WayLanes.map.casing)
+                casing.lineCap = line.lineCap
+                casing.lineJoin = line.lineJoin
+                style.addLayer(casing)
+            }
             style.addLayer(line)
             for way in [TripWay.out, .back] {
                 let name = "\(Self.layerID("arrow"))-\(way.rawValue)"
@@ -440,7 +481,6 @@ struct ActivityMapRepresentable: UIViewRepresentable {
                 a.iconImageName = NSExpression(forConstantValue: name)
                 a.iconRotation = NSExpression(forKeyPath: "turn")
                 a.iconRotationAlignment = NSExpression(forConstantValue: "map")
-                a.iconOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: Self.laneOffset)))
                 a.iconAllowsOverlap = NSExpression(forConstantValue: true)
                 a.iconIgnoresPlacement = NSExpression(forConstantValue: true)
                 style.addLayer(a)
@@ -476,6 +516,7 @@ struct ActivityMapRepresentable: UIViewRepresentable {
             style.addLayer(fast)
             applyFilter(style)
             fit(map)
+            relay(map)
         }
 
         func update(drives: [ActivityMapModel.Drive], charges: [MapCharge], filter: ActivityFilter, on map: MLNMapView) {
@@ -561,23 +602,23 @@ struct ActivityMapRepresentable: UIViewRepresentable {
             return .drive(id: id, startedAt: Date(timeIntervalSince1970: at))
         }
 
-        static let laneOffset: CGFloat = ThemeTokens.mapRouteWidth
         static func twoWays(_ drives: [ActivityMapModel.Drive]) -> Bool { Set(drives.compactMap(\.way)).isSuperset(of: [.out, .back]) }
 
-        /// A small arrow head pointing along the line.
+        /// A white arrow head pointing along the line, with a rim in the line's colour: the white never touches the map or the halo.
         static func arrow(_ color: UIColor) -> UIImage {
-            let side = 4 * ThemeTokens.mapRouteWidth
-            return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
+            let long = WayLanes.map.arrowLong, wide = WayLanes.map.arrowWide, rim = WayLanes.map.rim, pad = rim + 1
+            return UIGraphicsImageRenderer(size: CGSize(width: long + 2 * pad, height: wide + 2 * pad)).image { _ in
                 let p = UIBezierPath()
-                p.move(to: CGPoint(x: side - 1, y: side / 2))
-                p.addLine(to: CGPoint(x: 1, y: 1))
-                p.addLine(to: CGPoint(x: side / 3, y: side / 2))
-                p.addLine(to: CGPoint(x: 1, y: side - 1))
+                p.move(to: CGPoint(x: pad + long, y: pad + wide / 2))
+                p.addLine(to: CGPoint(x: pad, y: pad + wide))
+                p.addLine(to: CGPoint(x: pad + long * WayLanes.notch, y: pad + wide / 2))
+                p.addLine(to: CGPoint(x: pad, y: pad))
                 p.close()
-                UIColor(Theme.chargePinInk).setStroke()
-                p.lineWidth = 2
+                p.lineWidth = 2 * rim
+                p.lineJoinStyle = .round
+                color.setStroke()
                 p.stroke()
-                color.setFill()
+                UIColor.white.setFill()
                 p.fill()
             }
         }

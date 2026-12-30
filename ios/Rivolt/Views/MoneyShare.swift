@@ -155,16 +155,15 @@ struct MoneyShareCardCanvas: View {
         // The light receipt's line and casing (the web's paper map); a card on the dark map keeps its own.
         let casingInk = basemap.light ? Color.white : Theme.shareCardBackground
         let plain = basemap.light ? TripReceiptCanvas.wayColor("out") ?? Theme.shareCardValue : Theme.shareCardValue
+        let laid = ways.isEmpty ? onPage : WayLanes.cardLanes(onPage, tags: ways)
         for casing in [true, false] {
             for n in order {
-                var points = onPage[n]
                 let way = n < ways.count ? TripReceiptCanvas.wayColor(ways[n]) : nil
-                if way != nil { points = WayLanes.lane(points, offset: WayLanes.offset) }
-                c.stroke(WayLanes.path(points), with: .color(casing ? casingInk : way ?? (ways.isEmpty ? plain : TripReceiptCanvas.betweenInk)),
-                         style: StrokeStyle(lineWidth: ways.isEmpty ? (casing ? 13 : 7) : (casing ? 9 : 6), lineCap: .round, lineJoin: .round))
+                c.stroke(WayLanes.path(laid[n]), with: .color(casing ? casingInk : way ?? (ways.isEmpty ? plain : TripReceiptCanvas.betweenInk)),
+                         style: StrokeStyle(lineWidth: ways.isEmpty ? (casing ? 13 : 7) : (casing ? WayLanes.card.casing : WayLanes.card.line), lineCap: .round, lineJoin: .round))
             }
         }
-        if !ways.isEmpty { WayLanes.drawArrows(c, onPage, tags: ways, edge: casingInk) }
+        if !ways.isEmpty { WayLanes.drawArrows(c, laid, tags: ways) }
         if basemap.light {
             c.fill(Path(CGRect(x: x + w - 252, y: y + h - 40, width: 252, height: 40)), with: .color(Color(red: 0xF7 / 255.0, green: 0xF8 / 255.0, blue: 0xF5 / 255.0)))
         }
