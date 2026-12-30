@@ -1,0 +1,3 @@
+- New on the web: on a saved trip, switch on "Tell me when I can drive on" and a notification says when the truck has what the plan needs to leave a charge stop. It needs notifications on.
+- A new notification when the truck is charging at home at your highest rate, with what waiting for the off-peak hours would save. It is on unless you switch it off in Settings, and needs your home, your electricity rate and off-peak hours set.
+- iPhone: both notifications reach the app too; their switches there come with the next app update.
