@@ -4,6 +4,7 @@ import { formatTemperature, type DistanceUnit, type TemperatureUnit } from "../l
 import type { LiveSession } from "../lib/api";
 import { ParkedMap } from "../map/ParkedMap";
 import { inDemo } from "../lib/demo";
+import { Icon, placeIcon } from "../icons";
 
 // The state slot of the Now hero (design_preview "now_slot"): under the gauge, in place of the vehicle picture and the rows,
 // the figures of what the truck is doing. Charging: power and the charger, when it reaches the limit, then the session. Driving:
@@ -224,10 +225,7 @@ function ParkedSlot({ fix, kind, placeLabel, placeText, noMap }: { placeText: st
     return placeText ? (
       <div data-testid="now-slot" data-kind={kind} className={TIDY_ROOT}>
         <p data-testid="now-parked-place" className="flex min-w-0 items-center gap-2 text-sm text-neutral-200">
-          <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-emerald-400">
-            <path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z" />
-            <circle cx="12" cy="9.5" r="2.5" />
-          </svg>
+          <Icon svg={placeIcon} size={16} className="text-emerald-400" />
           <span className="min-w-0 truncate">{placeText}</span>
         </p>
       </div>

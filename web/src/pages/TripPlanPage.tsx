@@ -49,10 +49,10 @@ import { TripShareSheet } from "../components/TripShareSheet";
 import { TripReceiptSheet } from "../components/TripReceiptSheet";
 import { receiptPossible } from "../lib/tripReceipt";
 import { useDesignPreview, useTripShare } from "../lib/config";
-import { CalendarIcon, ClockIcon, HomeIcon } from "../plan/lineIcons";
 import { proLimitOf, type ProLimit } from "../lib/proLimit";
 import { usePinnedBar } from "../lib/usePinnedBar";
 import { notReached } from "../plan/corrected";
+import { Icon, addIcon, dateIcon, homeIcon, moveDownIcon, moveUpIcon, nextIcon, previousIcon, savedIcon, timeIcon } from "../icons";
 
 
 // Preset destinations come from the user's saved favorites
@@ -1432,7 +1432,6 @@ function DatePopover({
   value: string;
   onChange: (v: string) => void;
 }) {
-  const v2 = useDesignPreview("plan_v2");
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   useOutsideClick(containerRef, () => setOpen(false), open);
@@ -1480,7 +1479,7 @@ function DatePopover({
         onClick={toggle}
         className="flex items-center gap-2 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 hover:border-neutral-500 focus:outline-hidden"
       >
-        <span className="text-neutral-500">{v2 ? <CalendarIcon /> : "📅"}</span>
+        <span className="text-neutral-500"><Icon svg={dateIcon} size={14} /></span>
         <span className={selected ? "" : "text-neutral-500"}>{label}</span>
       </button>
       {open && (
@@ -1494,7 +1493,8 @@ function DatePopover({
                 else setViewMonth(m);
               }}
               className="rounded-sm px-2 py-1 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
-            >‹</button>
+              aria-label="Previous month"
+            ><Icon svg={previousIcon} /></button>
             <span className="text-sm text-neutral-200">
               {MONTH_NAMES[viewMonth]} {viewYear}
             </span>
@@ -1506,7 +1506,8 @@ function DatePopover({
                 else setViewMonth(m);
               }}
               className="rounded-sm px-2 py-1 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
-            >›</button>
+              aria-label="Next month"
+            ><Icon svg={nextIcon} /></button>
           </div>
           <div className="grid grid-cols-7 gap-0.5 text-center text-xs" data-keep-grid>
             {DOW_LABELS.map((d) => (
@@ -1567,7 +1568,6 @@ function TimePopover({
   value: string;
   onChange: (v: string) => void;
 }) {
-  const v2 = useDesignPreview("plan_v2");
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   useOutsideClick(containerRef, () => setOpen(false), open);
@@ -1589,7 +1589,7 @@ function TimePopover({
         onClick={() => setOpen((v) => !v)}
         className="flex items-center gap-2 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-neutral-100 hover:border-neutral-500 focus:outline-hidden"
       >
-        <span className="text-neutral-500">{v2 ? <ClockIcon /> : "🕐"}</span>
+        <span className="text-neutral-500"><Icon svg={timeIcon} size={14} /></span>
         <span className={value ? "" : "text-neutral-500"}>{label}</span>
       </button>
       {open && (
@@ -1694,11 +1694,11 @@ function LocationField({
       <div data-plan-field-main>
         {value ? (
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-            <span className="pt-value min-w-0 max-w-full truncate text-neutral-100">{value.label === "Home" ? <>{v2 ? <span className="mr-1 inline-flex align-text-bottom"><HomeIcon /></span> : "🏠 "}Home</> : value.label}</span>
+            <span className="pt-value min-w-0 max-w-full truncate text-neutral-100">{value.label === "Home" ? <><span className="mr-1 inline-flex align-text-bottom"><Icon svg={homeIcon} size={14} /></span>Home</> : value.label}</span>
             <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
               {onSaveAsFavorite && value.label !== "Home" && (
                 <button type="button" onClick={() => onSaveAsFavorite(value)} className={v2 ? "text-neutral-500 hover:text-amber-300 focus-visible:text-amber-300 active:text-amber-300" : "text-amber-400 hover:text-amber-200"} title="Save this place as a one-tap preset" aria-label={`Save place: ${value.label}, as a favorite`}>
-                  ☆ save place
+                  <Icon svg={savedIcon} /> save place
                 </button>
               )}
               <button type="button" onClick={() => onChange(null)} aria-label={`Clear ${heading}`} className="text-neutral-400 hover:text-neutral-200">
@@ -1722,7 +1722,7 @@ function LocationField({
             {presets.map((p) => (
               // Keyed by the place, never by its name: two places of one name under one key left copies behind.
               <button key={p.key} type="button" data-plan-chip data-home={p.home ? "true" : undefined} onClick={() => onChange({ lat: p.lat, lon: p.lon, label: p.label, place: p.label })}>
-                {p.home ? (v2 ? <HomeIcon /> : "🏠 ") : ""}{p.label}
+                {p.home ? <Icon svg={homeIcon} size={14} /> : null}{p.label}
               </button>
             ))}
           </div>
@@ -2043,7 +2043,7 @@ function OvernightList({
           onClick={() => setAdding(true)}
           className="rounded-md border border-neutral-700 px-3 py-1.5 text-xs text-neutral-200 hover:border-neutral-500"
         >
-          + Add an overnight
+          <Icon svg={addIcon} /> Add an overnight
         </button>
       )}
     </div>
@@ -2086,7 +2086,7 @@ function ViaStopList({
               aria-label={viaMoveLabel(stop.label, n, total, dir)}
               className="shrink-0 rounded px-1.5 py-0.5 text-xs text-neutral-400 hover:text-neutral-200 disabled:opacity-30"
             >
-              {dir < 0 ? "↑" : "↓"}
+              <Icon svg={dir < 0 ? moveUpIcon : moveDownIcon} />
             </button>
           ))}
           <button
@@ -2127,7 +2127,7 @@ function ViaStopList({
           {home && (
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               <button type="button" data-plan-chip data-home="true" onClick={() => { onAdd({ lat: home.latitude, lon: home.longitude, label: home.label || "Home" }); setAdding(false); }}>
-                <HomeIcon />{home.label || "Home"}
+                <Icon svg={homeIcon} size={14} />{home.label || "Home"}
               </button>
             </div>
           )}
@@ -2138,7 +2138,7 @@ function ViaStopList({
           onClick={() => setAdding(true)}
           className="text-xs text-neutral-500 hover:text-neutral-300"
         >
-          + add via stop
+          <Icon svg={addIcon} /> add via stop
         </button>
       )}
     </div>

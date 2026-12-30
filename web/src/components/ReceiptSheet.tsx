@@ -5,6 +5,7 @@ import { MAP_BOX, paintReceipt, receiptBlob } from "../lib/receiptCard";
 import { PREVIEW_CANVAS, usePictureFonts } from "../lib/pictureFonts";
 import { receiptText, type ReceiptModel } from "../lib/tripReceipt";
 import { renderShareBasemap, type Basemap } from "../map/shareBasemap";
+import { Icon, closeIcon } from "../icons";
 
 const ring = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300";
 const btn = `min-h-11 rounded-lg border border-neutral-700 px-4 text-sm text-neutral-100 hover:border-neutral-500 disabled:opacity-50 ${ring}`;
@@ -111,7 +112,7 @@ export function ReceiptSheet({ model, says, file, error = null, refused = false,
         <div className="flex items-start justify-between gap-3">
           <h2 id="trip-receipt-title" className="text-[16px] font-semibold text-neutral-50">Share this trip</h2>
           <button ref={closeRef} type="button" onClick={onClose} aria-label="Close" className={`-mr-2 -mt-2 min-h-11 min-w-11 rounded-md text-neutral-400 hover:text-neutral-100 ${ring}`}>
-            ✕
+            <Icon svg={closeIcon} />
           </button>
         </div>
         {choicesFirst && choices}

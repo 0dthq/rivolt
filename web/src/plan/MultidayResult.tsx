@@ -22,6 +22,7 @@ import { FarFutureNote } from "./FarFutureNote";
 import { replanFromWords } from "./plannerHelpers";
 import { backupStart } from "./replan";
 import { knownZone, sameClock, tripClocks, type TripZones } from "./zones";
+import { Icon, sleepIcon } from "../icons";
 
 // LONG_DAY_THRESHOLD_MI / LONG_DAY_THRESHOLD_HR drive the "long day"
 // chip on each day card. Picked from the road-trip rule of thumb that
@@ -77,7 +78,7 @@ export function OvernightRow({ day, before, stay, needsAdapter, failedFor }: { d
   const camp = !!stay?.campground && !!hk;
   return (
     <div data-overnight-row className="flex gap-3 rounded-lg border border-dashed border-neutral-700 px-3 py-2.5 text-sm">
-      <span aria-hidden className="mt-0.5 text-base leading-none">☾</span>
+      <Icon svg={sleepIcon} className="mt-0.5 text-base leading-none" />
       <div className="min-w-0 space-y-0.5">
         <div data-stay-line className="font-medium text-neutral-100">
           {hk && !camp ? stayLine(o.name || "your stop", hk.id, kw) : `Overnight at ${o.name || "your stop"}`}<ProTag className="ml-2" />

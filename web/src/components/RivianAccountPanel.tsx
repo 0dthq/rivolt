@@ -9,6 +9,7 @@ import { RivianCodeV2, RivianLoginV2 } from "./RivianSignInV2";
 import { discoveryStateOf, discoveryView, type DiscoveryState } from "../lib/vehicleDiscovery";
 import { planState } from "../lib/plan";
 import { SubscribeToConnect } from "./PausedView";
+import { Icon, collapseIcon, doneIcon, expandIcon } from "../icons";
 
 // RivianAccountPanel drives the POST /api/settings/rivian/{login,mfa,
 // logout} flow. Three UI states derived from the status endpoint:
@@ -464,7 +465,7 @@ export function RivianAccountPanel({ onLater, v2 = false, focusOnMount = false }
         onClick={() => setWhyOpen((v) => !v)}
         className="text-xs text-emerald-300 hover:underline"
       >
-        {whyOpen ? "▾" : "▸"} Why a driver account?
+        <Icon svg={whyOpen ? collapseIcon : expandIcon} /> Why a driver account?
       </button>
       {whyOpen && <WhyDriverAccount />}
       <div data-connect-reassure className="rounded-md border border-emerald-900/60 bg-emerald-950/30 px-3 py-2 text-xs leading-relaxed text-emerald-200/90">
@@ -610,7 +611,7 @@ function ConnectedVehicles({
         {vehicles.map((v) => (
           <li key={v.id} className="flex items-center gap-2 text-neutral-300">
             <span className="text-emerald-400" aria-hidden>
-              ✓
+              <Icon svg={doneIcon} />
             </span>
             <span>{vehicleLabel(v)}</span>
           </li>

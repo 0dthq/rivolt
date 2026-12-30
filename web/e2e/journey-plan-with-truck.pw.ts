@@ -83,7 +83,7 @@ for (const theme of ["dark", "light"] as const) {
     });
 
     await test.step("an overnight, then cancel it", async () => {
-      await page.getByRole("button", { name: "+ Add an overnight" }).click();
+      await page.getByRole("button", { name: "Add an overnight" }).click();
       await expect(page.getByText("Where will you stop for the night?")).toBeVisible();
       await page.getByRole("button", { name: "cancel" }).click();
       await expect(page.getByText("Where will you stop for the night?")).toHaveCount(0);
@@ -126,7 +126,7 @@ for (const theme of ["dark", "light"] as const) {
       const more = page.getByRole("button", { name: "More options" });
       await more.click();
       await expect(page.getByLabel("Target arrival SoC %")).toBeVisible();
-      await page.getByRole("button", { name: "+ add via stop" }).click();
+      await page.getByRole("button", { name: "add via stop" }).click();
       await expect(page.getByPlaceholder("Search city or place…")).toBeVisible();
       await page.getByRole("button", { name: "cancel" }).click();
       await expect(page.getByPlaceholder("Search city or place…")).toHaveCount(0);

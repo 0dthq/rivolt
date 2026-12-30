@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const loadMapLibre = vi.fn();
+import { setDistanceUnit } from "../lib/preferences";
 vi.mock("./loader", () => ({ loadMapLibre: () => loadMapLibre() }));
 const webgl = vi.fn();
 vi.mock("./webgl", () => ({ webglAvailable: () => webgl() }));
@@ -49,7 +50,8 @@ class FakeMap {
   off() { return this; }
   triggerRepaint = vi.fn();
   queryRenderedFeatures() { return []; }
-  addControl() { return this; }
+  getContainer() { return document.createElement("div"); }
+  addControl(c?: { onAdd?: (map: unknown) => void }) { try { c?.onAdd?.(this); } catch { /* a control that needs more of a map than this one has */ } return this; }
   addSource(id: string, spec: { data: unknown }) {
     const src = { data: spec.data, setData: (d: unknown) => { src.data = d; } };
     this.sources.set(id, src);
@@ -59,6 +61,10 @@ class FakeMap {
   getLayer(id: string) { return this.layers.has(id) ? {} : undefined; }
   setStyle() { return this; }
   setPaintProperty = vi.fn();
+  project = ([lon, lat]: [number, number]) => ({ x: lon * 1000, y: -lat * 1000 });
+  unproject = ([x, y]: [number, number]) => ({ lng: x / 1000, lat: -y / 1000 });
+  hasImage = () => true;
+  removeLayer = vi.fn();
   getCanvas() { return document.createElement("canvas"); }
   getBounds() { return { contains: () => true }; }
   remove() { this.removed = true; }
@@ -130,6 +136,24 @@ describe("overview and charge maps", () => {
     expect(onSelect).toHaveBeenCalledWith("c2");
   });
 
+  it("a trip: the route is fitted above a legend that has wrapped to two lines", async () => {
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(60);
+    render(<DrivesOverviewMap drives={drives} legend={[{ color: "#60a5fa", label: "Way back" }]} />);
+    await waitFor(() => expect(FakeMap.last?.fitBounds).toHaveBeenCalled());
+    const options = FakeMap.last!.fitBounds.mock.calls[0][1] as { padding: { bottom: number } };
+    expect(options.padding.bottom).toBeGreaterThanOrEqual(96);
+    height.mockRestore();
+  });
+
+  it("drives: the tip says the distance in the reader's unit", async () => {
+    setDistanceUnit("km");
+    render(<DrivesOverviewMap drives={drives} />);
+    await waitFor(() => expect(FakeMap.last?.layers.has("rivolt-drives-hit")).toBe(true));
+    FakeMap.last!.fireLayer("mousemove", "rivolt-drives-hit", { features: [{ properties: { id: "d1" } }], lngLat: [10, 10] });
+    expect(FakePopup.all.at(-1)!.html).toContain("48.3 km");
+    setDistanceUnit("mi");
+  });
+
   it("drives: a line per drive and start and end dots, a click selects the drive", async () => {
     const onSelect = vi.fn();
     render(<DrivesOverviewMap drives={drives} onSelect={onSelect} />);
@@ -160,6 +184,27 @@ describe("overview and charge maps", () => {
     map.fireLayer("click", "rivolt-drives-ends", { features: [{ properties: { id: "c1", stop: true } }] });
     expect(onSelect).not.toHaveBeenCalled();
     expect(onStop).toHaveBeenCalledWith("c1");
+  });
+
+  it("a two-way trip: the lines are solid, so nothing darkens where they meet", async () => {
+    render(<DrivesOverviewMap drives={drives.map((d, i) => ({ ...d, way: i ? ("back" as const) : ("out" as const) }))} />);
+    await waitFor(() => expect(FakeMap.last!.setPaintProperty).toHaveBeenCalledWith("rivolt-drives-line", "line-opacity", 1));
+  });
+
+  it("a two-way trip: a tap picks the lane under it, not the one drawn last", async () => {
+    const onSelect = vi.fn();
+    // One road both ways; the lanes are drawn a few pixels apart, inside one press area.
+    const road = [drives[0], { ...drives[0], ID: "back", StartLat: drives[0].EndLat, StartLon: drives[0].EndLon, EndLat: drives[0].StartLat, EndLon: drives[0].StartLon }];
+    render(<DrivesOverviewMap drives={road.map((d, i) => ({ ...d, way: i ? ("back" as const) : ("out" as const) }))} onSelect={onSelect} />);
+    await waitFor(() => expect(FakeMap.last!.sources.get("rivolt-drives")).toBeDefined());
+    const map = FakeMap.last!;
+    const lines = map.sources.get("rivolt-drives")!.data as { features: { properties: { id: string }; geometry: { coordinates: [number, number][] } }[] };
+    for (const want of lines.features) {
+      const c = want.geometry.coordinates, point = map.project(c[Math.floor(c.length / 2)]);
+      // MapLibre lists what is drawn last first.
+      map.fireLayer("click", "rivolt-drives-hit", { point, features: [...lines.features].reverse().map((f) => ({ properties: f.properties })) });
+      expect(onSelect).toHaveBeenLastCalledWith(want.properties.id);
+    }
   });
 
   it("charge: the recorded pin, labelled with the user's own network, and torn down on unmount", async () => {
