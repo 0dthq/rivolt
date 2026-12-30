@@ -295,7 +295,7 @@ export function RouteCard({
     </span>
   );
   // The correction is what stops this plan: say why and where, in place of the bare "unreachable".
-  const stoppedBy = unreachableLine(route, adjustment, destLabel);
+  const stoppedBy = unreachableLine(route, adjustment, destLabel, (w) => stopName(route, w));
   const hero = (
     <SummaryStrip
       route={route}
@@ -407,7 +407,7 @@ export function RouteCard({
       share={cursorShare}
       onShare={setCursorShare}
       distanceUnit={distanceUnit}
-      stopNames={route.Waypoints.map((w) => w.Name)}
+      stopNames={route.Waypoints.map((w) => stopName(route, w))}
     />
   ) : null;
   if (next) {

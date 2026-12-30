@@ -15,12 +15,13 @@ export function withoutBrackets(name: string | undefined): string {
 }
 
 // Why a corrected plan does not get there, in one sentence; null when the correction is not what stops it.
-export function unreachableLine(route: TripRoute | undefined, adj: TripWeatherAdjustment | undefined, destination?: string): string | null {
+// nameOf is what a stop is called (sendTrip's stopName knows the places of the stops the person added).
+export function unreachableLine(route: TripRoute | undefined, adj: TripWeatherAdjustment | undefined, destination?: string, nameOf: (w: TripRoute["Waypoints"][number]) => string = (w) => w.Name): string | null {
   const u = adj?.unreachable;
   if (!u || !route) return null;
   const w = route.Waypoints[u.waypoint];
   const last = u.waypoint === route.Waypoints.length - 1;
-  const name = placeOnly((last && destination) || w?.Name) || (last ? "your destination" : "the next stop");
+  const name = placeOnly((last && destination) || (w && nameOf(w))) || (last ? "your destination" : "the next stop");
   const help = u.leave_with ? `Leave with ${Math.round(u.leave_with)}%.` : u.add_stop ? "Add a stop." : "Leave with more charge or add a stop.";
   return `${BECAUSE[u.cause] ?? BECAUSE.weather} you wouldn't reach ${name}. ${help}`;
 }
