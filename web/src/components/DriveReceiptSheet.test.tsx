@@ -112,3 +112,26 @@ it("Full details, then switches turned off: no time of day when the sheet opens 
   open(drive);
   expect(says()).not.toContain("start and end time");
 });
+
+// The same thing on the next drive the sheet is opened on, where the switch that was moved is one that drive doesn't have.
+const chooseFullThenTurnOff = async (...switches: string[]) => {
+  postcard.mockImplementation((_id: string, places: boolean) => Promise.resolve(places ? named : answer));
+  open(drive);
+  await waitFor(() => expect(canSave()).toBe(true));
+  fireEvent.click(screen.getByRole("button", { name: "Full details" }));
+  await waitFor(() => expect(says()).toContain("start and end time"));
+  for (const s of switches) fireEvent.click(await screen.findByLabelText(s));
+  cleanup();
+};
+
+it.each([
+  ["Places off, then a merged round trip", ["Places: towns"], { round_trip_legs: 3 }],
+  ["Cost off, then a drive with no cost", ["Charging cost"], { estimated_cost: undefined }],
+  ["every switch off, then a short drive with no cost and no route", ["Places: towns", "Route map", "Charging cost"], { estimated_cost: undefined }],
+] as [string, string[], Partial<Drive>][])("%s: no time of day", async (name, off, next) => {
+  await chooseFullThenTurnOff(...off);
+  if (name.includes("no route")) postcard.mockReturnValue(new Promise(() => {}));
+  open({ ...drive, ...next } as Drive);
+  await new Promise((r) => setTimeout(r, 0));
+  expect(says()).not.toContain("start and end time");
+});
