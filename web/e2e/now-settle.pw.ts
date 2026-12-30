@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { SETTLE_MAX_MS } from "../src/lib/useSettled";
 import { quiet } from "./settle";
 import { stubApi, type StubOptions, VEHICLE_ID } from "./stub";
@@ -380,6 +380,163 @@ for (const [what, read] of [["open charge", /\/api\/charges(\?|$)/], ["samples",
     for (const [name, tops] of Object.entries(at)) expect.soft(Math.max(...tops) - Math.min(...tops), `"${name}" moved`).toBeLessThanOrEqual(2);
   });
 
+// The same read giving up after the page has stopped waiting, with the month already seen: the room stays, so nothing moves.
+const DRIVING: Partial<StubOptions> = { scenario: "driving", designPreview: [], driveCase: { elapsedMin: 22, mph: () => 45, soc: (m) => 71 - m * 0.18 } };
+// what, the read, the page, requests answered at once before the late one, then: its status, what the room says, the width.
+const LATE_GIVE_UP: [string, RegExp, Partial<StubOptions>, number, number?, string?, number?][] = [
+  ["open charge", /\/api\/charges\?limit=5/, { scenario: "charging", chargeCase: charge }, 1],
+  ["samples", /\/api\/samples/, { scenario: "charging", chargeCase: charge }, 1],
+  ["parked graph", /parked-series/, { scenario: "parked", parkedCase: "overnight" }, 0],
+  ["drive samples", /\/api\/samples/, DRIVING, 1],
+  ["drive", /\/api\/live-drive\//, DRIVING, 0],
+  ["no-drive", /\/api\/live-drive\//, DRIVING, 0, 204, "Nothing to graph yet."],
+  ["wide parked graph", /parked-series/, { scenario: "parked", parkedCase: "overnight" }, 0, 500, "Couldn't load this graph.", 1440],
+];
+for (const [what, read, how, early, status = 500, says = "Couldn't load this graph.", width = 393] of LATE_GIVE_UP)
+  test(`@webkit a ${what} read that gives up after the month is seen moves nothing`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width > 900 ? 900 : 659 });
+    await stubApi(page, { designPreview: ["now_parked_graph"], ...how, nowEndpoint: true, ownTiming: true });
+    let giveUp = () => {};
+    const seen = new Promise<void>((r) => (giveUp = r));
+    let asked = 0;
+    await page.route(read, async (route) => {
+      if (asked++ >= early) await seen;
+      await route.fulfill({ status, contentType: "application/json", body: status === 204 ? "" : "{}" });
+    });
+    await page.goto("/");
+    const month = page.getByTestId("now-month");
+    await expect(month).toBeVisible({ timeout: 20_000 });
+    await expect.poll(() => asked, { timeout: 15_000 }).toBeGreaterThan(early);
+    await quiet(page, { held: read });
+    const before = await room(page, read);
+    const answered = page.waitForResponse(read);
+    giveUp();
+    await answered;
+    await expect(page.getByText(says)).toBeVisible();
+    await quiet(page);
+    // The sentence is in the middle of the kept room, across and down.
+    const [kept, line] = await Promise.all([page.locator('[data-testid$="-failed"], [data-testid="now-drive-graph"]').boundingBox(), page.getByText(says).evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const r = range.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    })]);
+    expect(Math.abs(line.x - (kept!.x + kept!.width / 2)), "across").toBeLessThanOrEqual(4);
+    expect(Math.abs(line.y - (kept!.y + kept!.height / 2)), "down").toBeLessThanOrEqual(kept!.height * 0.15);
+    expect(moved(await room(page, read), before), "the graph's room moved").toBeLessThanOrEqual(2);
+  });
+
+// A charge graph already in its short form when the page is shown stays that way: keeping a room never makes one bigger. Read from the
+// changes themselves, so a single frame counts.
+for (const [what, status, body] of [["failed before the page is shown", 500, "{}"], ["answered with nothing yet", 200, "[]"]] as const)
+  test(`@webkit a charge graph whose samples ${what} is not resized once seen`, async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 });
+    await stubApi(page, { scenario: "charging", chargeCase: charge, nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
+    await page.route(/\/api\/samples/, (route) => route.fulfill({ status, contentType: "application/json", body }));
+    await page.addInitScript(() => {
+      const w = window as unknown as { __tops: number[] };
+      w.__tops = [];
+      new MutationObserver(() => {
+        const month = document.querySelector('[data-testid="now-month"]');
+        if (!month || document.documentElement.hasAttribute("data-settling")) return;
+        const top = Math.round(month.getBoundingClientRect().top + window.scrollY);
+        if (!w.__tops.includes(top)) w.__tops.push(top);
+      }).observe(document, { subtree: true, childList: true, attributes: true });
+    });
+    await page.goto("/");
+    await expect(page.getByTestId("now-month")).toBeVisible({ timeout: 20_000 });
+    await quiet(page);
+    const tops = await page.evaluate(() => (window as unknown as { __tops: number[] }).__tops);
+    expect(tops.length, `the month was seen at y ${tops}`).toBe(1);
+  });
+
+// Where the room is: the month under the card. With no answer from the drive's own read (and no drive from /now) the figures under the
+// drive graph still go, which moves the month: that is not fixed here, so those cases look at the graph's room itself.
+const room = async (page: Page, read: RegExp) => {
+  const drive = read.source.includes("live-drive");
+  const box = (await (drive ? page.locator('[data-testid="now-drive-pending"], [data-testid="now-drive-graph"], [data-testid="now-drive-failed"]') : page.getByTestId("now-month")).boundingBox())!;
+  return drive ? [box.y, box.height] : [box.y];
+};
+const moved = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+
+// A graph already drawn keeps its room when a later read takes its data away.
+const TAKEN_AWAY: [string, RegExp, Partial<StubOptions>, number, string, string][] = [
+  ["charge", /\/api\/charges\?limit=5/, { scenario: "charging", chargeCase: charge }, 200, "[]", "now-charge-graph-pack"],
+  ["drive", /\/api\/live-drive\//, DRIVING, 204, "", "now-drive-graph"],
+];
+for (const [what, read, how, status, body, drawn] of TAKEN_AWAY)
+  test(`@webkit a drawn ${what} graph that loses its data keeps its room`, async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 659 });
+    await page.clock.install({ time: new Date() });
+    await stubApi(page, { designPreview: ["now_parked_graph"], ...how, nowEndpoint: true, ownTiming: true });
+    let gone = false;
+    await page.route(read, (route) => (gone ? route.fulfill({ status, contentType: "application/json", body }) : route.fallback()));
+    await page.goto("/");
+    const month = page.getByTestId("now-month");
+    await expect(month).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId(drawn)).toBeVisible();
+    await quiet(page);
+    const before = await room(page, read);
+    gone = true;
+    await page.clock.fastForward("01:05");
+    await expect(page.getByText("Nothing to graph yet.")).toBeVisible();
+    await quiet(page);
+    expect(moved(await room(page, read), before), "the graph's room moved").toBeLessThanOrEqual(2);
+  });
+
+// The next load sizes the card from the height it remembered: a late failure moves nothing there either.
+test("@webkit a parked graph that fails late on the next load moves nothing", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
+  let fail = false;
+  let giveUp = () => {};
+  const seen = new Promise<void>((r) => (giveUp = r));
+  await page.route(/parked-series/, async (route) => {
+    if (!fail) return route.fallback();
+    await seen;
+    await route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+  });
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => window.localStorage.getItem("rivolt.nowCardHeights")), { timeout: 20_000 }).not.toBeNull();
+  fail = true;
+  await page.reload();
+  const month = page.getByTestId("now-month");
+  await expect(month).toBeVisible({ timeout: 20_000 });
+  await quiet(page, { held: /parked-series/ });
+  const before = (await month.boundingBox())!.y;
+  giveUp();
+  await expect(page.getByText("Couldn't load this graph.")).toBeVisible();
+  await quiet(page);
+  expect(Math.abs((await month.boundingBox())!.y - before), "the month section moved").toBeLessThanOrEqual(2);
+});
+
+// A kept room fills in when a later refresh works, and still nothing under it moves.
+test("@webkit a parked graph that failed fills its room at the next refresh", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 659 });
+  await page.clock.install({ time: new Date() });
+  await stubApi(page, { scenario: "parked", parkedCase: "overnight", nowEndpoint: true, designPreview: ["now_parked_graph"], ownTiming: true });
+  let giveUp = () => {};
+  const seen = new Promise<void>((r) => (giveUp = r));
+  let works = false;
+  await page.route(/parked-series/, async (route) => {
+    if (works) return route.fallback();
+    await seen;
+    await route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+  });
+  await page.goto("/");
+  const month = page.getByTestId("now-month");
+  await expect(month).toBeVisible({ timeout: 20_000 });
+  giveUp();
+  await expect(page.getByText("Couldn't load this graph.")).toBeVisible();
+  await quiet(page);
+  const before = (await month.boundingBox())!.y;
+  works = true;
+  await page.clock.fastForward("01:05");
+  await expect(page.getByTestId("now-parked-graph")).toBeVisible();
+  await quiet(page);
+  expect(Math.abs((await month.boundingBox())!.y - before), "the month section moved").toBeLessThanOrEqual(2);
+});
+
 // The graph's room is not given up on a clock: an answer long after the month is up fills it and moves nothing.
 for (const [width, height] of [[393, 659], [1440, 900]] as const)
   test(`@webkit a parked graph that answers after the month is up moves nothing (${width})`, async ({ page }) => {
@@ -465,7 +622,8 @@ test("@webkit a drive with no answer from /now still says its figures", async ({
   await stubApi(page, { scenario: "driving", nowEndpoint: true });
   await page.route(/\/api\/vehicles\/[^/]+\/now(\?|$)/, () => {});
   await page.goto("/");
-  await expect(page.getByTestId("now-slot-figures")).toBeVisible({ timeout: 6_000 });
+  // /now never answers, so the figures showing at all is the claim; how long the app takes to load is the machine's business.
+  await expect(page.getByTestId("now-slot-figures")).toBeVisible({ timeout: 20_000 });
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 

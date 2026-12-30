@@ -26,6 +26,7 @@ import NowHeroV2, { nowChip } from "./NowHeroV2";
 import { ChargePowerRow, ChargeSeriesProvider, NowChargeGraph } from "./NowChargeGraph";
 import { DriveGraph, DriveGraphPlaceholder, DriveWayLine, legendNote, useDriveDestination, useDriveSeriesState } from "./DriveGraph";
 import { driveProgress, toGo } from "../lib/nowAnswer";
+import { useKeptRoom } from "../lib/useSettled";
 import { ParkedGraph, ParkedGraphPlaceholder, ParkedRows, useParkedSeries } from "./ParkedGraph";
 import { openSleepSince, parkedSummary } from "../lib/parkedSeries";
 import NowSlot, { shownCharge, pickFix, slotShown, slotView, type SlotDrive } from "./NowSlot";
@@ -233,15 +234,23 @@ export default function NowCard({
   // wake-ups. Without a line to draw (parked a few minutes, no data, an older server) the card is as it was.
   const parkedKind = shape != null && (shape.kind === "parked" || shape.kind === "plugged" || shape.kind === "asleep");
   const parkedKindOn = useDesignPreview("now_parked_graph") && parkedKind;
-  const { series: parkedSeries, pending: parkedPending, waiting: parkedWaiting, fresh: parkedFresh } = useParkedSeries(vehicleID, parkedKindOn, state?.odometer_km, state?.battery_level_pct);
+  const { series: parkedSeries, pending: parkedPending, waiting: parkedWaiting, fresh: parkedFresh, failed: parkedFailed } = useParkedSeries(vehicleID, parkedKindOn, state?.odometer_km, state?.battery_level_pct);
+  // Once the page was seen with the graph's room in it, the room stays, whatever the read answers.
+  const parkedKept = useKeptRoom(parkedPending || parkedSeries != null, parkedKindOn ? vehicleID : null) && !parkedPending && !parkedSeries;
+  const parkedRoom = parkedPending || parkedKept;
+  const parkedNote = parkedKept ? (parkedFailed ? "Couldn't load this graph." : "Nothing to graph yet.") : undefined;
   // Driving: the speed from the start of the drive to now, the battery as a second line, read from
   // the stored samples at the card's own pace. Too short a drive: no graph, and the card is as it was.
   const driveGraphOn = shape?.kind === "driving";
   const driveDest = useDriveDestination(vehicleID, driveGraphOn && !old);
   const driveStartedMs = driveQ.data ? Date.parse(driveQ.data.started_at) : NaN;
-  const { series: driveSeries, pending: drivePending } = useDriveSeriesState(vehicleID, driveGraphOn, driveStartedMs);
+  const { series: driveSeries, pending: drivePending, failed: driveFailed } = useDriveSeriesState(vehicleID, driveGraphOn, driveStartedMs);
   // The frame is there from the first moment the drive is known, with "Drive just started" until the line has enough to draw, so the card does not change height a minute in.
   const driveFrame = driveGraphOn && Number.isFinite(driveStartedMs);
+  const driveErrored = driveQ.errorUpdatedAt > driveQ.dataUpdatedAt;
+  // A read that has given up is not waited for again when the next refresh asks, or its room would open and close at every one.
+  const driveOut = driveQ.isPending && !driveErrored;
+  const driveKept = useKeptRoom(driveFrame || (driveGraphOn && driveOut), driveGraphOn ? vehicleID : null) && !driveFrame && !driveOut;
   // The chip, the graph's pill and its header say one parked time. The state run restarts at every wake-up, so a parked truck's chip
   // takes the server's own parked-since from the series when it has one, and shows no time until the series has answered (or failed, or taken
   // about 3 s), so the time never changes by hours a moment after the card draws.
@@ -348,7 +357,7 @@ export default function NowCard({
   const showSlot = slotShown(shape, fix);
   // With the parked graph (or while its first answer is awaited) the graph is the card's content: the map gives way to one line.
   const holdHeight = cardHeight(vehicleID, true, kind, true);
-  const parkedMapGone = parkedKindOn && (parkedSeries != null || parkedPending);
+  const parkedMapGone = parkedKindOn && (parkedSeries != null || parkedRoom);
   // Charging: the figures as rows beside the graph, the truck picture and the chip that says power and finish time, as on the iPhone.
   const soft = showSlot && shape.kind === "charging";
   const dq = driveQ.data ?? null;
@@ -372,7 +381,7 @@ export default function NowCard({
   const progress = driveFrame ? driveProgress(driveStartedMs, etaMs, nowMs) : null;
   const way = progress != null ? <DriveWayLine progress={progress} startedMs={driveStartedMs} toGo={toGo(etaMs, nowMs)} /> : null;
   const parkedPlace = parkedPlaceText(view, homeQ.data?.label, distanceUnit);
-  const answerFirst = soft || shape.kind === "driving" ? showSlot : parkedSeries != null || parkedPending || (parkedKind && showSlot);
+  const answerFirst = soft || shape.kind === "driving" ? showSlot : parkedSeries != null || parkedRoom || (parkedKind && showSlot);
   // The figures' room while the reads that fill them are out (charging: /now; driving: /now, or the Live drive read for an older server).
   // What has already answered is shown in that room; a read that failed, or is silent past the card's hold, is not waited for.
   const nowOut = nowQ.isPending && nowQ.failureCount === 0;
@@ -442,11 +451,11 @@ export default function NowCard({
         parkedChange={parkedSeries ? parkedSummary(parkedSeries, view.soc > 0 ? view.soc : null) : null}
         placeRow={parkedMapGone && !!parkedPlace && !!fix}
         tempsPending={old && nowQ.isPending}
-        graph={soft ? <NowChargeGraph nowMs={nowMs} nowPct={view.soc} targetPct={view.limitPct} etaHours={shape.etaHours} tempUnit={temperatureUnit} old={old} offline={offline || shape.starting} /> : parkedSeries ? <ParkedGraph series={parkedSeries} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} oldAt={old ? view.lastContactMs : null} /> : parkedPending ? <ParkedGraphPlaceholder old={old} /> : driveFrame ? <DriveGraph series={driveSeries} startedMs={driveStartedMs} nowMs={nowMs} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} note={legendNote(old ? undefined : state.gear, state.drive_mode)} startNamed={way != null} old={old} /> : driveGraphOn && driveQ.isPending ? <DriveGraphPlaceholder unit={distanceUnit} note={legendNote(old ? undefined : state.gear, state.drive_mode)} /> : null}
-        parkedRows={parkedSeries ? <ParkedRows series={parkedSeries} unit={distanceUnit} /> : parkedPending ? <div aria-hidden className="hidden h-[110px] min-[900px]:block" /> : null}
+        graph={soft ? <NowChargeGraph nowMs={nowMs} nowPct={view.soc} targetPct={view.limitPct} etaHours={shape.etaHours} tempUnit={temperatureUnit} old={old} offline={offline || shape.starting} /> : parkedSeries ? <ParkedGraph series={parkedSeries} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} oldAt={old ? view.lastContactMs : null} /> : parkedRoom ? <ParkedGraphPlaceholder old={old} note={parkedNote} /> : driveFrame ? <DriveGraph failed={driveFailed} series={driveSeries} startedMs={driveStartedMs} nowMs={nowMs} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} note={legendNote(old ? undefined : state.gear, state.drive_mode)} startNamed={way != null} old={old} /> : driveKept || (driveGraphOn && driveOut) ? <DriveGraphPlaceholder unit={distanceUnit} note={legendNote(old ? undefined : state.gear, state.drive_mode)} text={driveKept ? (driveErrored ? "Couldn't load this graph." : "Nothing to graph yet.") : undefined} /> : null}
+        parkedRows={parkedSeries ? <ParkedRows series={parkedSeries} unit={distanceUnit} /> : parkedRoom ? <div aria-hidden className="hidden h-[110px] min-[900px]:block" /> : null}
         nowMs={nowMs}
         // The graph's figures say the time asleep today.
-        asleepTodayS={parkedSeries || parkedPending ? null : (server?.asleep_today_s ?? null)}
+        asleepTodayS={parkedSeries || parkedRoom ? null : (server?.asleep_today_s ?? null)}
         pillTone={pill.tone}
         ambient={server?.ambient}
         cabin={cabin}
@@ -457,7 +466,7 @@ export default function NowCard({
         extra={
           <>
             {/* The gear and the drive mode sit under the drive graph; with none drawn they are said here. */}
-            {driveGraphOn && !driveFrame && !driveQ.isPending && legendNote(old ? undefined : state.gear, state.drive_mode) && (
+            {driveGraphOn && !driveFrame && !driveKept && !driveQ.isPending && legendNote(old ? undefined : state.gear, state.drive_mode) && (
               <p data-testid="now-drive-note" className="mt-2 text-xs text-neutral-300">
                 {legendNote(old ? undefined : state.gear, state.drive_mode)}
               </p>

@@ -299,7 +299,7 @@ export function MultidayResult({
                 {r ? (
                   <Suspense
                     fallback={
-                      <div className="h-80 animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />
+                      <div data-suspense className="h-80 animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />
                     }
                   >
                     <RouteCard

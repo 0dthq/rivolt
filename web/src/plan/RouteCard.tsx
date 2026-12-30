@@ -476,7 +476,7 @@ export function RouteCard({
           {planV2 && elevationChart}
         </BottomSheet>
         <div data-plan-area="map">
-          <Suspense fallback={<div className="h-full animate-pulse bg-neutral-900/50" />}>
+          <Suspense fallback={<div data-suspense className="h-full animate-pulse bg-neutral-900/50" />}>
             <PlanRouteMap
               box="h-full"
               fill
@@ -557,7 +557,7 @@ export function RouteCard({
       {expanded && (
       <>
       <div className="mb-4">
-        <Suspense fallback={<div className={`${mapFallbackHeight(planV2)} animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50`} />}>
+        <Suspense fallback={<div data-suspense className={`${mapFallbackHeight(planV2)} animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50`} />}>
           <PlanRouteMap
             box={mapFallbackHeight(planV2)}
             route={route}

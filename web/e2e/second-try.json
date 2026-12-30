@@ -5,11 +5,6 @@
     "cause": "axe read the colours while the page was still fading from dark to light"
   },
   {
-    "file": "admin-nav.pw.ts",
-    "title": "phone: with More focused, a mouse click on a menu link still goes there",
-    "cause": "cause not known yet"
-  },
-  {
     "file": "demo-now-parked.pw.ts",
     "title": "demo Now with the parked graph key on: the graph renders and no request fails @webkit",
     "cause": "cause not known yet"

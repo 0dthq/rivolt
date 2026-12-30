@@ -46,6 +46,17 @@ describe("useParkedSeries: the chip waits for an answer asked for after it was e
     await act(async () => fail(new Error("down")));
     await waitFor(() => expect(h.result.current.pending).toBe(false));
     expect(h.result.current.series).toBeNull();
+    // The room says the read failed, not that there is nothing to graph.
+    expect(h.result.current.failed).toBe(true);
+  });
+
+  it("holds no room on return to a truck already known to have nothing to graph", async () => {
+    vi.spyOn(backend, "vehicleParkedSeries").mockResolvedValueOnce(null).mockImplementationOnce(() => new Promise(() => {}));
+    const h = setup();
+    await waitFor(() => expect(h.result.current.pending).toBe(false));
+    h.rerender({ id: "a", on: false, km: 100 });
+    h.rerender({ id: "a", on: true, km: 100 });
+    expect(h.result.current).toMatchObject({ series: null, pending: false });
   });
 
   it("drops the saved series from before a charge where the truck stands", async () => {
