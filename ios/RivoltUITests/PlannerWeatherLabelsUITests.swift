@@ -139,7 +139,8 @@ final class PlannerWeatherLabelsUITests: XCTestCase {
 
     /// Scrolls the plan's sheet until `element` can be tapped.
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<8 where !element.isHittable {
+        for _ in 0..<8 {
+            if element.isHittable { break }
             app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
                 .press(forDuration: 0.05, thenDragTo: app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
         }

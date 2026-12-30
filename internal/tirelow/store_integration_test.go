@@ -37,7 +37,7 @@ func TestMarkerAndCandidates(t *testing.T) {
 	if _, err := pool.ExecContext(ctx, `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, on_tire_low) VALUES ($1,'https://fcm.googleapis.com/fcm/send/tl','p','a',TRUE)`, on); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.ExecContext(ctx, `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1,'https://fcm.googleapis.com/fcm/send/tl2','p','a')`, off); err != nil {
+	if _, err := pool.ExecContext(ctx, `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, on_tire_low) VALUES ($1,'https://fcm.googleapis.com/fcm/send/tl2','p','a',FALSE)`, off); err != nil {
 		t.Fatal(err)
 	}
 	src := NewSource(pool, nil, uuid.Nil)

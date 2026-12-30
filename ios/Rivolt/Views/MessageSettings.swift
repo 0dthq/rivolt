@@ -128,7 +128,7 @@ struct OutsideTemperatureView: View {
 
 // MARK: R2 delivery
 
-/// The month an R2 is expected: one email that month, then the server deletes it (the web's Settings → Account → R2 delivery reminder).
+/// The month an R2 is expected: one email that month, then the server deletes it (the web's Settings → Notifications → R2 delivery reminder).
 struct R2MonthView: View {
     @Environment(AppState.self) private var state
     @State private var model = SettingsCardModel<EngagementSetting>()

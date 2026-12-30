@@ -56,9 +56,9 @@ final class ChargeDetailUITests: XCTestCase {
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.025, dy: to)), withVelocity: .default, thenHoldForDuration: 0.15)
         }
         for round in 1...2 {
-            for _ in 0..<12 where !edit.isHittable { drag(from: 0.80, to: 0.35) }
+            for _ in 0..<12 { if edit.isHittable { break }; drag(from: 0.80, to: 0.35) }
             XCTAssertTrue(edit.isHittable, "round \(round): the Pricing card is on screen")
-            for _ in 0..<12 where !first.exists || !first.isHittable || first.frame.minY < 250 { drag(from: 0.35, to: 0.80) }
+            for _ in 0..<12 { if first.exists && first.isHittable && first.frame.minY >= 250 { break }; drag(from: 0.35, to: 0.80) }
             XCTAssertTrue(first.exists && first.isHittable, "round \(round): back at the first figures")
             guard first.exists, cost.exists else { return }
             XCTAssertGreaterThanOrEqual(card.frame.minY, cost.frame.maxY, "round \(round): the Charge card starts under the cost tile")
@@ -77,7 +77,7 @@ final class ChargeDetailUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 20))
         row.tap()
         let edit = app.buttons["edit-price"].firstMatch
-        for _ in 0..<24 where !edit.exists || !edit.isHittable { app.swipeUp() }
+        for _ in 0..<24 { if edit.exists && edit.isHittable { break }; app.swipeUp() }
         XCTAssertTrue(edit.waitForExistence(timeout: 10), "the Pricing card has Edit price")
         XCTAssertFalse(app.links["Edit pricing on the web"].exists, "no link to the web")
         edit.tap()
