@@ -213,6 +213,7 @@ template:
   spec:
     restartPolicy: Never
     serviceAccountName: {{ include "rivolt.serviceAccountName" . }}
+    enableServiceLinks: false
     # The migrator never talks to the Kubernetes API.
     automountServiceAccountToken: false
     {{- with .Values.imagePullSecrets }}
@@ -317,6 +318,9 @@ indentation of a "template:" key two spaces in (its content at four), starting o
         {{- end }}
     spec:
       serviceAccountName: {{ include "rivolt.serviceAccountName" . }}
+      # No X_SERVICE_HOST / X_PORT_* variables for every Service in the namespace: nothing reads them (the API server's own two are
+      # set regardless), and they made up most of the Deploy config page.
+      enableServiceLinks: false
       # Give the binary time to (a) stop receiving new traffic via
       # the preStop sleep, then (b) finish in-flight requests +
       # release Rivian websocket subscriptions cleanly. 75s covers
