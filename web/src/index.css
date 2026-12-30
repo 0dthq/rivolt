@@ -944,3 +944,8 @@ html[data-theme='light'] [data-pro-tag] {
 [data-settling] [data-settle-gone] {
   display: none;
 }
+
+/* An icon is replaced when its tab or button changes: a press never begins on a node that may be gone at its release. */
+.ui-icon svg {
+  pointer-events: none;
+}
