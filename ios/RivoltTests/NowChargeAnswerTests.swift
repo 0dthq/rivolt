@@ -234,6 +234,8 @@ final class NowChargeAnswerTests: XCTestCase {
             let c = try card(kw: kw)
             XCTAssertEqual(c.chargeAnswer.sub, "Starting to charge…")
             XCTAssertEqual(c.chargeAnswer.label, "Range", "no finish time")
+            XCTAssertNil(c.powerFigure.value, "18 points added and a 0 reading: the server has no reading, so no 0 kW")
+            XCTAssertFalse(c.spoken.contains("Paused") || (c.shownChip ?? "").contains("Paused"), "nothing says paused: \(c.spoken)")
             XCTAssertEqual(c.chargeAnswer.third, "", "no \"when done\"; the line keeps its place")
             XCTAssertFalse(c.spoken.contains("Charging to") || c.spoken.contains("when done") || c.spoken.contains("Reaches"), c.spoken)
             XCTAssertEqual(c.spoken.components(separatedBy: "Starting to charge").count, 2, "said once: \(c.spoken)")
