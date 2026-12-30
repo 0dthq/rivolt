@@ -62,7 +62,7 @@ describe("paperBasemapStyle", () => {
   });
   it("with names has only states and larger cities, over the route, from our own fonts", async () => {
     const s = await make("/api/maps/glyphs/{fontstack}/{range}.pbf");
-    expect(s.layers.filter((l) => l.type === "symbol").map((l) => l.id)).toEqual(["places_locality", "places_region", "route-room"]);
+    expect(s.layers.filter((l) => l.type === "symbol").map((l) => l.id)).toEqual(["places_locality", "places_region", "route-room", "frame-room"]);
     expect(s.layers.findIndex((l) => l.id === "route")).toBeLessThan(s.layers.findIndex((l) => l.type === "symbol"));
     expect(styleURLs(s).every((u) => u.replace("pmtiles://", "").startsWith(ORIGIN + "/"))).toBe(true);
     for (const l of s.layers) if (l.type === "symbol") expect(l.layout!["text-font"]).toEqual(["Noto Sans Medium"]);
@@ -83,9 +83,10 @@ describe("renderShareBasemap", () => {
     document.body.innerHTML = "";
   });
 
-  async function run(segments: string[], look?: { paper?: boolean; names?: boolean }) {
+  async function run(segments: string[], look?: { paper?: boolean; names?: boolean }, labels: string[] = []) {
     vi.resetModules(); // each run its own map
     let options: Record<string, unknown> | undefined;
+    const given: Record<string, unknown> = {};
     class FakeMap {
       constructor(o: Record<string, unknown>) {
         options = o;
@@ -105,6 +106,17 @@ describe("renderShareBasemap", () => {
       project([lon, lat]: [number, number]) {
         return { x: lon, y: lat };
       }
+      // The place names the drawn frame carries, by layer.
+      queryRenderedFeatures() {
+        return ["roads_major", ...labels].map((l) => ({ layer: { id: l } }));
+      }
+      // The corners the names are kept inside of; the picture's pixels stand for degrees here, as in project.
+      unproject([x, y]: [number, number]) {
+        return { lng: x, lat: y };
+      }
+      getSource(id: string) {
+        return { setData: (d: unknown) => (given[id] = d) };
+      }
       remove() {}
     }
     vi.doMock("./loader", () => ({ loadMapLibre: async () => ({ Map: FakeMap }) }));
@@ -114,7 +126,7 @@ describe("renderShareBasemap", () => {
     HTMLCanvasElement.prototype.getContext = (() => ({ drawImage() {} })) as never;
     const { renderShareBasemap } = await import("./shareBasemap");
     const out = await renderShareBasemap(segments, 920, 300, look);
-    return { out, options: options! };
+    return { out, options: options!, given };
   }
 
   for (const [name, pts] of [
@@ -137,6 +149,22 @@ describe("renderShareBasemap", () => {
       expect(document.body.children.length).toBe(0); // the off-screen host is gone
     });
   }
+
+  it("says it names places only when the drawn frame carries a name: open country has none", async () => {
+    const seg = [enc([[34, -118], [35, -117]])];
+    const named = async (names: boolean, labels: string[]) => (await run(seg, { paper: "light", names } as never, labels)).out!.named;
+    expect(await named(true, [])).toBe(false);
+    expect(await named(true, ["places_region"])).toBe(true);
+    expect(await named(true, ["places_locality"])).toBe(true);
+    expect(await named(false, [])).toBe(false);
+  });
+
+  it("keeps names inside the picture: the frame's edge takes its room before any name does", async () => {
+    const seg = [enc([[34, -118], [35, -117]])];
+    const { given } = await run(seg, { paper: "light", names: true } as never);
+    expect((given.frame as { geometry: { coordinates: number[][] } }).geometry.coordinates).toEqual([[0, 0], [920, 0], [920, 300], [0, 300], [0, 0]]);
+    expect((await run(seg, { paper: "light" })).given.frame).toBeUndefined();
+  });
 
   it("keeps a gap between segments: two lines, never joined", async () => {
     const { out } = await run([enc([[34, -118], [34.1, -118.1]]), enc([[34.3, -118.3], [34.4, -118.4]])]);

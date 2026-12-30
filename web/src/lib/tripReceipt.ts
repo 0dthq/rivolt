@@ -28,11 +28,11 @@ export type ReceiptModel = {
 };
 
 /** What the image reveals, in plain words, for the parts that are really on it. The departure is there in Full details only, and comes first. */
-export function receiptSays(p: TripCardParts, r?: Pick<TripReceipt, "depart_at" | "totals">): string {
+export function receiptSays(p: TripCardParts, r?: Pick<TripReceipt, "depart_at" | "totals">, mapNamed = false): string {
   const has = [r?.depart_at && "your departure day and time", r?.totals.arrive_at && "arrival time", p.name && "the trip name as you saved it", p.exact ? "exact distances and times" : "distances and times", "charge levels", p.places && "start and destination areas", p.places ? "chargers" : "charging stops", p.cost && "estimated charging cost"].filter(Boolean) as string[];
   const round = p.exact ? "" : " Distances and times near the start, the destination and your stops are rounded.";
   const stops = p.places ? " Stops you added show only as an area." : "";
-  const map = p.map ? `${p.places ? " The map names states and larger cities. It" : " The map"} leaves out a few miles around home, the start, the destination and stops you added.` : "";
+  const map = p.map ? `${mapNamed ? " The map names states or larger cities. It" : " The map"} leaves out the area around home, the start, the destination and stops you added.` : "";
   return `Shows ${has.slice(0, -1).join(", ")} and ${has[has.length - 1]}.${round}${stops}${map}${saysNot(p)}`;
 }
 // No place, date or name: the file name says the kind and nothing else (DA R9).

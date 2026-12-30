@@ -112,7 +112,9 @@ describe("buildReceiptModel", () => {
     expect(receiptSays({ ...PRIVATE_CARD, map: true }, R)).toMatch(/No places are named\.$/);
     const full = receiptSays(FULL_CARD, R);
     expect(full).toMatch(/^Shows your departure day and time, arrival time, /);
-    for (const w of [/exact distances and times/, /start and destination areas, chargers and estimated charging cost\./, /Stops you added show only as an area/, /leaves out a few miles around home/]) expect(full).toMatch(w);
+    for (const w of [/exact distances and times/, /start and destination areas, chargers and estimated charging cost\./, /Stops you added show only as an area/, /leaves out the area around home/]) expect(full).toMatch(w);
+    expect(full).not.toMatch(/The map names/);
+    expect(receiptSays(FULL_CARD, R, true)).toContain("The map names states or larger cities. It leaves out");
     expect(full).not.toMatch(/No places|No map|rounded/);
   });
   it("adds the cost only when asked for, as an estimate", () => {

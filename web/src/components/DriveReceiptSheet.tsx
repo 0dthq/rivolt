@@ -45,7 +45,7 @@ export function DriveReceiptSheet({ drive, onClose }: { drive: Drive; onClose: (
   const missing = !answered ? "" : [askPlaces && !mine?.places && "places", parts.map && !segments && "map"].filter(Boolean).join(" or ");
 
   return (
-    <ReceiptSheet model={model} says={driveReceiptSays(model)} file={driveReceiptFile(drive.StartedAt)} waiting={(parts.map || askPlaces) && !answered} choicesFirst heading="Share this drive" onClose={onClose}>
+    <ReceiptSheet model={model} says={(named) => driveReceiptSays(model, named)} file={driveReceiptFile(drive.StartedAt)} waiting={(parts.map || askPlaces) && !answered} choicesFirst heading="Share this drive" onClose={onClose}>
       <ShareChoices parts={parts} has={has} missing={missing} what="drive" onChoose={choose} />
     </ReceiptSheet>
   );

@@ -15,7 +15,7 @@ const solid = `min-h-11 flex-1 rounded-lg bg-emerald-600 px-4 text-sm font-semib
 // nothing. `children` are the caller's switches, `says` what the image shows, `refused` a reason that won't go away (no switches then),
 // `waiting` that the model is still missing something the user turned on: nothing can be shared until the preview is the image.
 // `choicesFirst` puts the switches and the sentence above the preview and keeps the buttons in view, for a card taller than the sheet.
-export function ReceiptSheet({ model, says, file, error = null, refused = false, waiting = false, choicesFirst = false, heading = "Share this trip", onClose, children }: { model: ReceiptModel | null; says: string; file: string; error?: string | null; refused?: boolean; waiting?: boolean; choicesFirst?: boolean; heading?: string; onClose: () => void; children?: ReactNode }) {
+export function ReceiptSheet({ model, says, file, error = null, refused = false, waiting = false, choicesFirst = false, heading = "Share this trip", onClose, children }: { model: ReceiptModel | null; says: (mapNamed: boolean) => string; file: string; error?: string | null; refused?: boolean; waiting?: boolean; choicesFirst?: boolean; heading?: string; onClose: () => void; children?: ReactNode }) {
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const canvas = useRef<HTMLCanvasElement | null>(null);
@@ -111,7 +111,7 @@ export function ReceiptSheet({ model, says, file, error = null, refused = false,
       </div>
       {(waiting || mapPending) && <p role="status" className="text-xs text-neutral-400" data-testid="trip-card-waiting">Adding to the image…</p>}
       {route && !mapPending && !map && <p role="status" className="text-xs text-amber-300">The map couldn't be drawn, so the image shows the route as a line.</p>}
-      <p className="text-xs text-neutral-400" data-testid="trip-receipt-says">{says} Made on your device. Nothing is uploaded or posted, and no link is made.</p>
+      <p className="text-xs text-neutral-400" data-testid="trip-receipt-says">{says(!!map?.named)} Made on your device. Nothing is uploaded or posted, and no link is made.</p>
     </>
   );
   const ready = !!model && fonts && !busy && !waiting && !mapPending;

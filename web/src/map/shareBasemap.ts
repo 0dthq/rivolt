@@ -19,6 +19,8 @@ export type Basemap = {
   image: HTMLCanvasElement;
   // The receipt paper this map is drawn for: its route is already in the picture, under the names, and `lines` is empty. False on the share card.
   paper: ReceiptTheme | false;
+  // Whether the drawn picture carries a state's or a city's name: open country has neither, whatever was asked for.
+  named: boolean;
   // The segments projected into the picture's CSS pixels (w x h), each kept apart so a cut-off stretch is never joined by a line.
   lines: [number, number][][];
   w: number;
@@ -70,9 +72,13 @@ export function paperBasemapStyle(origin: string, tilesPath: string, glyphsPath:
   layers.sort((a, b) => Number(a.id === "places_region") - Number(b.id === "places_region"));
   const names = layers.findIndex((l) => l.type === "symbol");
   layers.splice(names < 0 ? layers.length : names, 0, line("route-casing", c.mapCasing, 17), line("route", c.wayOut, 10));
-  // Unseen letters along the route take their room before any name does, so names keep off the line.
-  if (names >= 0)
-    layers.push({ id: "route-room", type: "symbol", source: "route", layout: { "symbol-placement": "line", "symbol-spacing": 14, "text-field": "o", "text-font": ["Noto Sans Medium"], "text-size": 10, "text-padding": 0, "text-allow-overlap": true }, paint: { "text-opacity": 0 } });
+  // Unseen letters along the route and around the frame take their room before any name does, so names keep off the line and are never cut
+  // by the edge. The frame's line is set once the map knows where its corners are.
+  const room = (id: string, source: string) => ({ id, type: "symbol", source, layout: { "symbol-placement": "line", "symbol-spacing": 14, "text-field": "o", "text-font": ["Noto Sans Medium"], "text-size": 10, "text-padding": 0, "text-allow-overlap": true }, paint: { "text-opacity": 0 } }) as LayerSpecification;
+  if (names >= 0) {
+    layers.push(room("route-room", "route"), room("frame-room", "frame"));
+    style.sources = { ...style.sources, frame: { type: "geojson", data: { type: "FeatureCollection", features: [] } } };
+  }
   const coordinates = paths.map((p) => p.map(([lat, lon]) => [lon, lat]));
   if (!ways.includes("out") || !ways.includes("back")) return { ...style, layers, sources: { ...style.sources, route: { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates } } } } };
   for (const l of layers) {
@@ -125,6 +131,10 @@ export async function renderShareBasemap(segments: string[], w: number, h: numbe
   let failed = false;
   // Before any tile asks for them: an image added on demand reaches only the tile that asked first. The lanes need the map's projection.
   map.once("styledata", () => {
+    if (look.paper && look.names) {
+      const coordinates = ([[0, 0], [w, 0], [w, h], [0, h], [0, 0]] as [number, number][]).map((p) => { const c = map.unproject(p); return [c.lng, c.lat]; });
+      (map.getSource("frame") as GeoJSONSource).setData({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates } });
+    }
     if (!look.paper || !ways.includes("out") || !ways.includes("back")) return;
     for (const way of ["out", "back"] as const) addArrow(map, `arrow-${way}`, RECEIPT_COLORS[look.paper][way === "out" ? "wayOut" : "wayBack"], LOOK.card.arrowLong, LOOK.card.arrowWide, LOOK.card.rim);
     const legs = paths.map((p, i) => ({ way: ways[i], pts: toPx(map, p.map(([lat, lon]) => [lon, lat])), ends: [[p[0][1], p[0][0]], [p[p.length - 1][1], p[p.length - 1][0]]] as Ends }));
@@ -152,6 +162,7 @@ export async function renderShareBasemap(segments: string[], w: number, h: numbe
       });
     });
     if (failed) return null;
+    const named = !!look.names && map.queryRenderedFeatures().some((f) => f.layer.id === "places_region" || f.layer.id === "places_locality");
     const image = document.createElement("canvas");
     const src = map.getCanvas();
     image.width = src.width;
@@ -165,7 +176,7 @@ export async function renderShareBasemap(segments: string[], w: number, h: numbe
         return [pt.x, pt.y] as [number, number];
       }),
     );
-    return { image, paper: look.paper ?? false, lines, w, h };
+    return { image, paper: look.paper ?? false, named, lines, w, h };
   } catch {
     return null;
   } finally {

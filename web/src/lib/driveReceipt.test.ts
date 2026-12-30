@@ -31,7 +31,8 @@ describe("the receipt of one drive", () => {
     expect(m.title).toBe("Pasadena area → Azusa area");
     expect(m.sub).not.toMatch(/\d{1,2}:\d{2}/);
     expect(driveReceiptSays(m)).toContain("start and destination areas");
-    expect(driveReceiptSays(m)).not.toContain("No places are named");
+    expect(driveReceiptSays(at({ ...PRIVATE_CARD, places: true, map: true }))).toContain(" The map leaves out");
+    expect(driveReceiptSays(at({ ...PRIVATE_CARD, places: true, map: true }), true)).toContain("The map names states or larger cities. It leaves out");
     const all = at(FULL_CARD, true);
     expect(all.sub).toMatch(/\d{1,2}:\d{2}.* – .*\d{1,2}:\d{2}/);
     expect(driveReceiptSays(all)).toContain("start and end time");
@@ -43,7 +44,7 @@ describe("the receipt of one drive", () => {
     expect(m.map).toEqual(["abc"]);
     expect(m.cost).toEqual({ label: "Charging cost (estimate)", value: "$2.40" });
     expect(m.mapNames).toBeFalsy();
-    expect(driveReceiptSays(m)).toContain("The map leaves out a few miles around home");
+    expect(driveReceiptSays(m)).toContain("The map leaves out the area around home");
   });
   it("follows the unit, and a round trip says its legs and counts driving time only", () => {
     expect(build(PRIVATE_CARD, drive, "km").big[0]).toBe("82 km");
