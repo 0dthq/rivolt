@@ -34,10 +34,10 @@ job() { # name conclusion [label] [runner]
 jobs() { # run-id jobs...
   local id=$1 n=$(($# - 1)); shift; local IFS=,; printf '{"total_count":%s,"jobs":[%s]}' "$n" "$*" >"$t/jobs/$id.json"
 }
-unit=$(job unit-tests-ios-26-compat success macos-26) build=$(job build-test success) plan=$(job "ui-tests (plan)" success) rest=$(job "ui-tests (rest)" success)
-full() { jobs "$1" "$unit" "$build" "$plan" "$rest" "$(job tools skipped ubuntu-latest "")" "$(job screenshots skipped xcode-27 "")" "$(job appstore skipped xcode-27 "")"; }
+unit=$(job unit-tests-ios-26-compat success macos-26) build=$(job build-test success) data=$(job "ui-tests (data)" success) trips=$(job "ui-tests (trips)" success) rest=$(job "ui-tests (rest)" success)
+full() { jobs "$1" "$unit" "$build" "$data" "$trips" "$rest" "$(job tools skipped ubuntu-latest "")" "$(job screenshots skipped xcode-27 "")" "$(job appstore skipped xcode-27 "")"; }
 for i in 1 4 5 8 9; do full "$i"; done
-for i in 2 3 6 7; do jobs "$i" "$unit" "$build" "$plan" "$(job "ui-tests (rest)" failure)"; done
+for i in 2 3 6 7; do jobs "$i" "$unit" "$build" "$data" "$trips" "$(job "ui-tests (rest)" failure)"; done
 
 run() { # id sha event status conclusion
   printf '{"id":%s,"head_sha":"%s","event":"%s","status":"%s","conclusion":%s,"html_url":"https://x/runs/%s"}' \
@@ -71,7 +71,7 @@ on=s case_ "a changed ios-ci.sh falls back to main" "$m_sh" 1 "$none" "$(pr 8 "$
 on=t2 case_ "a changed UI split falls back to main" "$m_times" 1 "$none" "$(pr 8 "$p")"
 case_ "the fallback passes on main's green run" "$m_ios" 0 "on main.*runs/9" "$(pr 8 "$p")" "$(run 9 "$m_ios" push completed success)"
 case_ "an unmerged branch with the same files does not count" "$m" 1 "$none" "$(pr 8 "$u")"
-jobs 10 "$unit" "$build" "$plan" "$rest" "$(job tools failure ubuntu-latest)"
+jobs 10 "$unit" "$build" "$data" "$trips" "$rest" "$(job tools failure ubuntu-latest)"
 case_ "a red PR run does not count" "$m" 1 "$none" "$(pr 10 "$p" failure)"
 on=$c3 case_ "a tag on the PR's head, not merged, does not count" "$p" 1 "$none" "$(pr 8 "$p")"
 case_ "a change on main that was reverted falls back to main" "$m_rev" 1 "$none" "$(pr 8 "$m_ios")"
@@ -79,22 +79,40 @@ case_ "a tag on the PR's head after its merge does not count" "$p2" 1 "$none" "$
 case_ "a change reverted on main before the merge falls back to main" "$m3" 1 "$none" "$(pr 8 "$p3")"
 jobs 20 "$unit" "$build" "$(job 'ui-tests (${{ matrix.shard }})' skipped xcode-27 "")"
 case_ "a run whose UI groups were skipped does not count" "$m" 1 "$none" "$(pr 20 "$p")"
-jobs 21 "$unit" "$(job build-test skipped xcode-27 "")" "$plan" "$rest"
+jobs 21 "$unit" "$(job build-test skipped xcode-27 "")" "$data" "$trips" "$rest"
 case_ "a skipped build-test does not count" "$m" 1 "$none" "$(pr 21 "$p")"
-jobs 22 "$unit" "$build" "$plan" "$(job "ui-tests (rest)" cancelled xcode-27 "")"
+jobs 22 "$unit" "$build" "$data" "$trips" "$(job "ui-tests (rest)" cancelled xcode-27 "")"
 case_ "a group that never got a Mac does not count" "$m" 1 "$none" "$(pr 22 "$p")"
-jobs 23 "$build" "$plan" "$rest"
+jobs 23 "$build" "$data" "$trips" "$rest"
 case_ "a run without the iOS 26 job does not count" "$m" 1 "$none" "$(pr 23 "$p")"
-jobs 25 "$unit" "$plan" "$rest"
+jobs 25 "$unit" "$data" "$trips" "$rest"
 case_ "a run without build-test does not count" "$m" 1 "$none" "$(pr 25 "$p")"
 jobs 26 "$unit" "$build"
 case_ "a run without UI groups does not count" "$m" 1 "$none" "$(pr 26 "$p")"
-jobs 27 "$unit" "$build" "$plan" "$(job "ui-tests (rest)" success xcode-27 "")"
+jobs 27 "$unit" "$build" "$data" "$trips" "$(job "ui-tests (rest)" success xcode-27 "")"
 case_ "a job with no Mac named does not count" "$m" 1 "$none" "$(pr 27 "$p")"
 full 28; jq '.total_count += 1' "$t/jobs/28.json" >"$t/j" && mv "$t/j" "$t/jobs/28.json"
 case_ "a jobs answer that is not complete does not count" "$m" 1 "$none" "$(pr 28 "$p")"
-jobs 24 "$unit" "$build" "$plan" "$rest" "$(job "ui-tests (plan-small)" failure)"
+jobs 24 "$unit" "$build" "$data" "$trips" "$rest" "$(job "ui-tests (plan-small)" failure)"
 case_ "a red small-phone group on main does not hold a release" "$c3" 0 "runs/24" "$(run 24 "$c3" push completed failure)"
+
+# Every job by name: one that is missing or renamed never passes, on main or on a PR.
+jobs 34 "$unit" "$build" "$data" "$rest"
+case_ "a run without one UI group does not count" "$m" 1 "$none" "$(pr 34 "$p")"
+case_ "nor on main" "$c3" 1 "runs/34" "$(run 34 "$c3" push completed success)"
+jobs 35 "$unit" "$build" "$data" "$rest" "$(job "ui-tests (journeys)" success)"
+case_ "a renamed UI group does not count" "$m" 1 "$none" "$(pr 35 "$p")"
+case_ "nor on main" "$c3" 1 "runs/35" "$(run 35 "$c3" push completed success)"
+# The names the gate asks for are the macOS jobs of ios.yml: a job added, removed or renamed there must change the gate with it.
+if command -v yq >/dev/null; then
+  have=$(yq -o=json '.jobs' "$here/../workflows/ios.yml" | jq -c '[to_entries[]
+    | select((.value["runs-on"] | startswith("ubuntu") | not) and (.key | IN("screenshots", "appstore") | not))
+    | .key as $k | .value as $j | ($j.strategy.matrix.include // [null])[] as $m
+    | ($j.name // $k) | sub("\\$\\{\\{ matrix\\.shard \\}\\}"; $m.shard // "")] | sort')
+  want=$(sed -n "s/^needed='\(.*\)'$/\1/p" "$here/ios-main-green.sh" | jq -c 'sort')
+  if [ "$have" = "$want" ]; then echo "ok   the gate asks for exactly the macOS jobs of ios.yml"
+  else echo "FAIL the gate's jobs $want, ios.yml has $have"; fail=1; fi
+fi
 
 # Local passes: local/<job> statuses on the PR's head, for a job GitHub never ran. Run 22: rest was cancelled, the others passed.
 st() { # id job state [creator type]
@@ -116,18 +134,18 @@ case_ "a status posted by a workflow does not count" "$m" 1 "$none" "$(pr 22 "$p
 statuses "$p"; statuses "$m" "$(st 1 "$R" success)"
 case_ "a local pass on another commit does not count" "$m" 1 "$none" "$(pr 22 "$p" cancelled)"
 statuses "$p" "$(st 1 "$R" success)" "$(st 2 'ui-tests (${{ matrix.shard }})' success)"
-jobs 30 "$unit" "$build" "$plan" "$(job "$R" failure)"
+jobs 30 "$unit" "$build" "$data" "$trips" "$(job "$R" failure)"
 case_ "a local pass does not override a job that failed on GitHub" "$m" 1 "$none" "$(pr 30 "$p" failure)"
 case_ "nor one that failed in the head's other run" "$m" 1 "$none" "$(pr 22 "$p" cancelled)" "$(pr 30 "$p" failure)"
-jobs 31 "$unit" "$build" "$plan" "$(job "$R" timed_out)"
+jobs 31 "$unit" "$build" "$data" "$trips" "$(job "$R" timed_out)"
 case_ "nor one that timed out on GitHub" "$m" 1 "$none" "$(pr 31 "$p" failure)"
 case_ "nor one that failed in a run that is being run again" "$m" 1 "$none" "$(pr 22 "$p" cancelled)" "$(run 30 "$p" pull_request in_progress "")"
-jobs 32 "$unit" "$build" "$plan" "$(job "$R" cancelled)"
+jobs 32 "$unit" "$build" "$data" "$trips" "$(job "$R" cancelled)"
 case_ "nor one that was cancelled on a Mac (its time limit)" "$m" 1 "$none" "$(pr 32 "$p" cancelled)"
 
 # Run 33: rest (job 330) was cancelled on a Mac. cut: its steps' conclusions; notes: its annotations.
 cut() {
-  jobs 33 "$unit" "$build" "$plan" "$(job "$R" cancelled | jq -c --arg s "$*" '. + {id: 330, steps: [$s | split(" ") | to_entries[]
+  jobs 33 "$unit" "$build" "$data" "$trips" "$(job "$R" cancelled | jq -c --arg s "$*" '. + {id: 330, steps: [$s | split(" ") | to_entries[]
     | {number: .key, conclusion: .value, name: (["Set up job", "Generate the Xcode project", "UI tests", "Test summary (fail if no tests ran)", "Upload the result bundle"][.key])}]}')"
 }
 notes() { printf '%s\n' "$@" | jq -R '{annotation_level: "failure", message: .}' | jq -s . >"$t/jobs/notes-330.json"; }
@@ -158,7 +176,7 @@ log "$ui" "compiling" "$end"
 cut success failure cancelled failure skipped; refused "so does one with a step that failed before the cancel"
 cut success success failure failure cancelled; refused "so does one whose tests had failed"
 cut success success cancelled skipped failure; refused "so does one where another step failed after it"
-jobs 33 "$unit" "$build" "$plan" "$(job "$R" cancelled | jq -c '. + {id: 330}')"; refused "so does one whose steps are not known"
+jobs 33 "$unit" "$build" "$data" "$trips" "$(job "$R" cancelled | jq -c '. + {id: 330}')"; refused "so does one whose steps are not known"
 cut success success cancelled failure skipped; jq '.jobs[1].name = "ui-tests (rest)" | .jobs[3].name = "build-test"' "$t/jobs/33.json" >"$t/j" && mv "$t/j" "$t/jobs/33.json"
 statuses "$p" "$(st 1 build-test success)"; refused "a build-test stopped the same way stays refused"
 cut success success cancelled failure skipped; statuses "$p" "$(st 1 "$R" success)"

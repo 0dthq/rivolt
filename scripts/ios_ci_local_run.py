@@ -244,7 +244,7 @@ def run_steps(job, ctx, base_env, checkout, log, job_deadline, out_file, xcodebu
     for step in job["steps"]:
         sname = step.get("name", "(unnamed)")
         sid = step.get("id")
-        bad = set(step) - {"name", "id", "run", "env", "uses", "with", "if", "working-directory", "timeout-minutes"}
+        bad = set(step) - {"continue-on-error", "name", "id", "run", "env", "uses", "with", "if", "working-directory", "timeout-minutes"}
         if bad:
             raise Unsupported(f"step '{sname}' has " + ", ".join(sorted(bad)))
         if "uses" in step:
@@ -292,7 +292,8 @@ def run_steps(job, ctx, base_env, checkout, log, job_deadline, out_file, xcodebu
             ctx["steps"][sid] = {"outcome": outcome, "outputs": outs}
         if rc != 0:
             print(f"-- FAILED: {sname} (exit {rc})")
-            failed_step = failed_step or sname
+            if step.get("continue-on-error") is not True:
+                failed_step = failed_step or sname
     return failed_step
 
 

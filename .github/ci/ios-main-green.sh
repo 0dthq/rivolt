@@ -28,6 +28,9 @@ want=$(git rev-parse "$sha:ios")
 main_ref=${MAIN_REF:-origin/main}
 suite_paths=(ios .github/workflows/ios.yml scripts/ios-ci.sh scripts/ios_split.py .github/ci/ios-times.tsv)
 
+# The macOS jobs of ios.yml that a release needs, by the names GitHub shows: one missing or renamed is a red, never a quiet pass
+# (ios-main-green.test.sh compares this list with ios.yml).
+needed='["build-test","unit-tests-ios-26-compat","ui-tests (data)","ui-tests (trips)","ui-tests (rest)"]'
 runs_api() { gh api -X GET "repos/$GH_REPO/actions/workflows/ios.yml/runs" -f per_page=100 "$@"; }
 jobs_of() {
   if [ -n "${JOBS_DIR:-}" ]; then cat "$JOBS_DIR/$1.json"; else gh api -X GET "repos/$GH_REPO/actions/runs/$1/jobs" -f per_page=100; fi
@@ -37,12 +40,11 @@ jobs_of() {
 suite_passed() {
   local jobs
   jobs=$(jobs_of "$1") || return 1
-  jq -e '
+  jq -e --argjson needed "$needed" '
     [.jobs[] | select(any(.labels[]; startswith("ubuntu")) | not)
              | select(.name | IN("screenshots", "appstore", "ui-tests (plan-small)") | not)] as $mac
     | (.total_count == (.jobs | length))
-      and any($mac[]; .name == "build-test") and any($mac[]; .name == "unit-tests-ios-26-compat")
-      and any($mac[]; .name | startswith("ui-tests ("))
+      and ($needed - [$mac[].name] == [])
       and all($mac[]; .conclusion == "success" and (.runner_name // "") != "")' >/dev/null <<<"$jobs"
 }
 
@@ -100,7 +102,7 @@ pr_suite_passed() {
   local jobs tries statuses stopped
   jobs=$(jobs_of "$1") && tries=$(head_jobs "$2") && statuses=$(statuses_of "$2") && stopped=$(stopped_by_us "$tries") || return 1
   # As files: a long list does not fit in one argument on Linux.
-  jq -er --argjson stopped "$stopped" --slurpfile t <(printf '%s' "$tries") --slurpfile s <(printf '%s' "$statuses") '
+  jq -er --argjson needed "$needed" --argjson stopped "$stopped" --slurpfile t <(printf '%s' "$tries") --slurpfile s <(printf '%s' "$statuses") '
     $t[0] as $tries | $s[0] as $statuses |
     def exempt: .name | IN("screenshots", "appstore", "ui-tests (plan-small)");
     # Cancelled with a Mac: it started, and GitHub also calls a job cancelled that hung until its time limit.
@@ -114,7 +116,7 @@ pr_suite_passed() {
     [.jobs[] | select(any(.labels[]; startswith("ubuntu")) | not) | select(exempt | not) | .name] as $mac
     | [$mac[] | {name: ., by: verdict}] as $v
     | if (.total_count == (.jobs | length))
-        and any($mac[]; . == "build-test") and any($mac[]; . == "unit-tests-ios-26-compat") and any($mac[]; startswith("ui-tests ("))
+        and ($needed - $mac == [])
         and all($v[]; .by != "none") and all(.jobs[]; exempt or (ran | not) or .conclusion == "success")
       then [$v[] | select(.by == "local") | .name] | join(", ") else empty end' <<<"$jobs"
 }

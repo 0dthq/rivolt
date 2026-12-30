@@ -420,8 +420,10 @@ jobs:
 
       # The planner sheet on the smallest supported phone (iPhone 17e), where the sheet's chips and the (i) have the least room. Only the two
       # planner classes: the rest of the suite does not depend on the screen's height. Main and manual runs only: it repeats tests of the groups
-      # above. A red one fails this job, so it also holds a release.
+      # above. A red one leaves this job green: ui-tests (plan-small) below turns red and main gets the "iOS red on main" issue.
       - name: Small phone (iPhone 17e) planner tests
+        id: small
+        continue-on-error: true   # it holds neither a PR nor a release: the ui-tests (plan-small) job below shows its result
         if: ${{ !cancelled() && steps.sim.outcome == 'success' && env.SMALL == 'true' && github.event_name != 'pull_request' }}
         timeout-minutes: 25
         run: |
@@ -438,7 +440,7 @@ jobs:
           exit "$rc"
 
       - name: Upload the small phone's result bundle
-        if: failure() && env.SMALL == 'true'
+        if: ${{ !cancelled() && steps.small.outcome == 'failure' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ios-ui-xcresult-plan-small-${{ github.run_attempt }}
@@ -469,13 +471,30 @@ jobs:
           - { shard: trips, lane: d, small: "true" }
           - { shard: rest, lane: a, small: "false" }
     env: { SHARD: "${{ matrix.shard }}", UNIT: "false", SMALL: "${{ matrix.small }}", CACHE: ui }
+    outputs:
+      small: ${{ matrix.small == 'true' && steps.small.outcome || '' }}
     steps: *mac-steps
+
+  # The small phone's own result line (a step of ui-tests (trips), which stays green so that it holds no release). On Linux: it takes no Mac.
+  ui-tests-small:
+    name: ui-tests (plan-small)
+    needs: [ui-tests]
+    if: "!cancelled() && github.event_name != 'pull_request' && needs.ui-tests.outputs.small != 'skipped' && needs.ui-tests.outputs.small != ''"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The planner on the smallest phone
+        env:
+          RESULT: ${{ needs.ui-tests.outputs.small }}
+        run: |
+          echo "planner tests on iPhone 17e: $RESULT (the log is the small-phone step of ui-tests (trips))"
+          [ "$RESULT" = success ]
 
   # The full suite on main: a red build-test, UI shard or compat run opens or comments on the one "iOS red on main" issue (label ci); the
   # next green main run says so once. Same script as the web suite's "e2e red on main". A run cancelled by a newer main commit reports nothing.
   ios-report:
     name: ios-report
-    needs: [uploads-first, gate, build-test, ui-tests, unit-tests-ios-26-compat]
+    needs: [uploads-first, gate, build-test, ui-tests, ui-tests-small, unit-tests-ios-26-compat]
     if: "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'"
     runs-on: ubuntu-latest
     timeout-minutes: 5

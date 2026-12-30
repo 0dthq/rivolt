@@ -136,10 +136,16 @@ class T(unittest.TestCase):
     def test_unsupported_features_refuse(self):
         for steps in ([{"name": "x", "run": "true", "if": "github.event_name == 'push'"}],
                       [{"name": "x", "run": "echo ${{ secrets.KEY }}"}],
-                      [{"name": "x", "run": "true", "continue-on-error": True}],
+                      [{"name": "x", "run": "true", "shell": "zsh"}],
                       [{"name": "x", "uses": "evil/action@v1"}]):
             with self.assertRaises(r.Unsupported):
                 self.go(wf(steps))
+
+    def test_a_continue_on_error_step_leaves_the_check_green(self):
+        steps = [{"name": "small", "run": "exit 1", "continue-on-error": True},
+                 {"name": "after", "run": 'echo \'{"passedTests":1,"failedTests":0,"skippedTests":0,"totalTestCount":1}\' > "$RUNNER_TEMP/summary.json"'}]
+        rc, res = self.go(wf(steps))
+        self.assertEqual((rc, res["state"], res["totalTestCount"]), (0, "success", 1))
 
     def test_build_cache_steps_are_skipped(self):
         marker = os.path.join(self.tmp, "ran")
@@ -221,9 +227,9 @@ elif a[:2] == ["simctl", "delete"]:
         return open(self.log).read().splitlines() if os.path.exists(self.log) else []
 
     def test_creates_a_new_device_of_the_same_type_and_runtime(self):
-        new, was = REAL_FRESH("11111111-1111-1111-1111-111111111111", "ui-tests (plan)", self.env)
+        new, was = REAL_FRESH("11111111-1111-1111-1111-111111111111", "ui-tests (data)", self.env)
         self.assertEqual((new, was), ("44444444-4444-4444-4444-444444444444", "iPhone 17"))
-        self.assertIn(f"simctl create rivolt-ci-local-{os.getpid()}-ui-tests-plan com.apple.CoreSimulator.SimDeviceType.iPhone-17 "
+        self.assertIn(f"simctl create rivolt-ci-local-{os.getpid()}-ui-tests-data com.apple.CoreSimulator.SimDeviceType.iPhone-17 "
                       "com.apple.CoreSimulator.SimRuntime.iOS-27-2", self.calls())
         self.assertTrue(REAL_DELETE(new, self.env))
         self.assertIn(f"simctl shutdown {new}", self.calls())
@@ -401,7 +407,7 @@ class PendingStatuses(unittest.TestCase):
         # the fake runner: "list" prints the checks, "run" ends per RESULTS (check=rc) and writes a result file
         open(os.path.join(t, "scr", "ios_ci_local_run.py"), "w").write(
             "import sys, json, os\n"
-            "if sys.argv[1] == 'list':\n    print('build-test'); print('ui-tests (plan)'); print('ui-tests (rest)')\n"
+            "if sys.argv[1] == 'list':\n    print('build-test'); print('ui-tests (data)'); print('ui-tests (rest)')\n"
             "else:\n"
             "    check = sys.argv[3]; res = sys.argv[sys.argv.index('--result') + 1]\n"
             "    if os.environ.get('HANG') == check:\n        os.kill(os.getppid(), 15); import time; time.sleep(5)\n"
@@ -447,32 +453,32 @@ class PendingStatuses(unittest.TestCase):
 
     def test_pending_first_then_terminal(self):
         log = self.run_script()
-        self.assertEqual([" ".join(l[:-1]) for l in log[:3]], ["local/build-test", "local/ui-tests (plan)", "local/ui-tests (rest)"])
+        self.assertEqual([" ".join(l[:-1]) for l in log[:3]], ["local/build-test", "local/ui-tests (data)", "local/ui-tests (rest)"])
         self.assertEqual([l[-1] for l in log[:3]], ["pending"] * 3)
-        for c in ("build-test", "ui-tests (plan)", "ui-tests (rest)"):
+        for c in ("build-test", "ui-tests (data)", "ui-tests (rest)"):
             self.assertEqual(self.states(log, c), ["pending", "success"])
 
     def test_only_limits_the_pending_set(self):
         log = self.run_script(extra=["--only", "build-test"])
         self.assertEqual(self.states(log, "build-test"), ["pending", "success"])
-        self.assertEqual(self.states(log, "ui-tests (plan)"), [])
+        self.assertEqual(self.states(log, "ui-tests (data)"), [])
 
     def test_cannot_run_is_error_not_pending(self):
-        log = self.run_script(results="ui-tests (plan)=2;ui-tests (rest)=1")
-        self.assertEqual(self.states(log, "ui-tests (plan)"), ["pending", "error"])
+        log = self.run_script(results="ui-tests (data)=2;ui-tests (rest)=1")
+        self.assertEqual(self.states(log, "ui-tests (data)"), ["pending", "error"])
         self.assertEqual(self.states(log, "ui-tests (rest)"), ["pending", "failure"])
 
     def test_interrupt_resolves_pending_to_error(self):
-        log = self.run_script(hang="ui-tests (plan)")
+        log = self.run_script(hang="ui-tests (data)")
         self.assertEqual(self.states(log, "build-test"), ["pending", "success"])
-        self.assertEqual(self.states(log, "ui-tests (plan)"), ["pending", "error"])
+        self.assertEqual(self.states(log, "ui-tests (data)"), ["pending", "error"])
         self.assertEqual(self.states(log, "ui-tests (rest)"), ["pending", "error"])
 
     def test_only_trims_spaces_and_unknown_names_stop_before_posting(self):
         log = self.run_script(extra=["--only", "build-test, ui-tests (rest)"])
         self.assertEqual(self.states(log, "build-test"), ["pending", "success"])
         self.assertEqual(self.states(log, "ui-tests (rest)"), ["pending", "success"])
-        self.assertEqual(self.states(log, "ui-tests (plan)"), [])
+        self.assertEqual(self.states(log, "ui-tests (data)"), [])
         os.remove(os.path.join(self.t, "log"))
         log = self.run_script(extra=["--only", "build-test,ui-tests (nope)"])
         self.assertEqual((log, self.proc.returncode), ([], 2))
@@ -489,8 +495,8 @@ class PendingStatuses(unittest.TestCase):
         runner = os.path.join(t, "scr", "ios_ci_local_run.py")
         r = open(runner).read().replace("os.kill(os.getppid(), 15);", "open(os.path.join(os.environ['T'], 'term1'), 'w').close(); os.kill(os.getppid(), 15);")
         open(runner, "w").write(r)
-        log = self.run_script(hang="ui-tests (plan)")
-        self.assertEqual(self.states(log, "ui-tests (plan)"), ["pending", "error"])
+        log = self.run_script(hang="ui-tests (data)")
+        self.assertEqual(self.states(log, "ui-tests (data)"), ["pending", "error"])
         self.assertEqual(self.states(log, "ui-tests (rest)"), ["pending", "error"])
         self.assertFalse(os.path.exists(os.path.join(t, "lock")), "the lock is released")
 
