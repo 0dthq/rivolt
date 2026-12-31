@@ -1,0 +1,1 @@
+- A charging-network price you have confirmed no longer counts in the "% estimated" figures of your month and trips.

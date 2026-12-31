@@ -299,6 +299,11 @@ type Range struct {
 	End   time.Time `json:"end"`
 }
 
+// isEstimate: a price from a network's or a typical rate that the user has not confirmed.
+func isEstimate(c Charge, source string) bool {
+	return (source == SourceNetworkEstimate || source == SourceObservedEstimate) && c.NetworkState != dcfcrates.StateConfirmed
+}
+
 // Spend is money paid for energy.
 type Spend struct {
 	Total                    float64            `json:"total"`
@@ -1134,7 +1139,7 @@ func Build(in Input, p Period, withReceipts bool) Monthly {
 
 	// Charges: totals.
 	var unpricedEstimate float64
-	var billedTotal, estimatedTotal float64
+	var billedTotal, estimatedTotal, unsureTotal float64 // unsureTotal: the cost in estimated_share
 	var billedSessions, estimatedSessions int
 	for _, c := range effCharges {
 		if !inMonth(c.StartedAt) {
@@ -1164,6 +1169,9 @@ func Build(in Input, p Period, withReceipts bool) Monthly {
 			out.Spend.Total += cost
 			out.Spend.BySource[v.source] += cost
 			out.Spend.PricedSessions++
+			if isEstimate(c, v.source) {
+				unsureTotal += cost
+			}
 			if v.source == SourceObservedEstimate {
 				out.Spend.ObservedEstimateCost += cost
 				out.Spend.ObservedEstimateSessions++
@@ -1227,7 +1235,7 @@ func Build(in Input, p Period, withReceipts bool) Monthly {
 		out.Spend.UnpricedHomeRateEstimate = &est
 	}
 	if out.Spend.Total > 0 {
-		share := round4((out.Spend.BySource[SourceNetworkEstimate] + out.Spend.BySource[SourceObservedEstimate]) / out.Spend.Total)
+		share := round4(unsureTotal / out.Spend.Total)
 		out.Spend.EstimatedShare = &share
 	}
 	out.Spend.ObservedEstimateCost = round4(out.Spend.ObservedEstimateCost)
