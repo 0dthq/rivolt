@@ -472,6 +472,21 @@ type ReceiptSession struct {
 	BilledCharger  *string  `json:"billed_charger,omitempty"`
 }
 
+// Confirmed reports whether every session of the receipt priced from a network's or a typical rate has been confirmed.
+func (r Receipt) Confirmed() bool {
+	n := 0
+	for _, s := range r.Sessions {
+		if s.CostSource != SourceNetworkEstimate && s.CostSource != SourceObservedEstimate {
+			continue
+		}
+		if s.NetworkState == nil || *s.NetworkState != dcfcrates.StateConfirmed {
+			return false
+		}
+		n++
+	}
+	return n > 0
+}
+
 // DataQuality carries the counts behind the Money tab's quality notes.
 type DataQuality struct {
 	// CostSourceInferred is true when any session in the month had its
@@ -1172,7 +1187,7 @@ func Build(in Input, p Period, withReceipts bool) Monthly {
 			if isEstimate(c, v.source) {
 				unsureTotal += cost
 			}
-			if v.source == SourceObservedEstimate {
+			if v.source == SourceObservedEstimate && isEstimate(c, v.source) {
 				out.Spend.ObservedEstimateCost += cost
 				out.Spend.ObservedEstimateSessions++
 			}

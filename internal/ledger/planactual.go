@@ -991,7 +991,11 @@ func costMetric(p Plan, cfg Config, fast []sessionView, reasons []PlanReason) Pl
 		switch {
 		case v.spendOK:
 			known += *v.c.Cost
-			sources[v.source] += *v.c.Cost
+			src := v.source
+			if (src == SourceNetworkEstimate || src == SourceObservedEstimate) && !isEstimate(v.c, src) {
+				src = SourceUser // confirmed: theirs now, not an estimate
+			}
+			sources[src] += *v.c.Cost
 		case hasEnergy(v.c):
 			unpriced++
 		}

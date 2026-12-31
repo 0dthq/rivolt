@@ -135,11 +135,14 @@ type bigCharge struct {
 	Priced             bool
 }
 
-func sourceLabel(src string) string {
-	switch src {
+func sourceLabel(r ledger.Receipt) string {
+	switch r.CostSource {
 	case ledger.SourceRivian:
 		return "billed"
 	case ledger.SourceNetworkEstimate, ledger.SourceObservedEstimate:
+		if r.Confirmed() {
+			return "confirmed"
+		}
 		return "estimated"
 	case ledger.SourceUser:
 		return "entered"
@@ -169,7 +172,7 @@ func biggest(m ledger.Monthly) []bigCharge {
 			kind = "Home"
 		}
 		cs = append(cs, bigCharge{Date: r.LocalDate, Kind: kind, KWh: r.KWh, Cost: *r.Cost,
-			Source: sourceLabel(r.CostSource), Priced: true})
+			Source: sourceLabel(r), Priced: true})
 	}
 	sort.SliceStable(cs, func(i, j int) bool { return cs[i].Cost > cs[j].Cost })
 	if len(cs) > 3 {
