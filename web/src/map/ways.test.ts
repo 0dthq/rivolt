@@ -107,6 +107,13 @@ describe("placeArrows", () => {
     expect(placeArrows([{ way: "out", pts: zigzag }], [])).toEqual([]);
   });
 
+  it("draws none on a stretch between two legs that do not meet: nothing is drawn there", () => {
+    const legs = [leg("out", [0, 100], [200, 100]), leg("out", [800, 100], [1000, 100])];
+    const arrows = placeArrows(legs, []);
+    expect(arrows.length).toBeGreaterThan(0);
+    for (const a of arrows) expect(a.at[0] > 200 && a.at[0] < 800, `arrow at x=${a.at[0]}`).toBe(false);
+  });
+
   it("draws none on a line that is neither way", () => {
     expect(placeArrows([leg("", [0, 0], [600, 0])], [])).toEqual([]);
   });

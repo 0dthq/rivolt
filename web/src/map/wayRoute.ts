@@ -1,4 +1,4 @@
-// The drive map's route for a merged round trip: each leg its own line in the lane of its way (ways.ts, the trip page's look), still coloured by
+// The drive map's route for a merged round trip, or a single drive back to where it began (loopSplit.ts): each leg its own line in the lane of its way (ways.ts, the trip page's look), still coloured by
 // the map's own gradient, with arrows saying which way each runs. Lanes are laid in screen pixels, so layWayRoute runs again after every zoom.
 import type { GeoJSONSource, Map as MLMap } from "maplibre-gl";
 import { addArrow, distTo, lanes, LOOK, placeArrows, toLngLat, toPx, type Ends, type Px, type Way } from "./ways";
@@ -52,7 +52,7 @@ function shareAt(p: Px[], q: Px): number {
 /** Puts the legs' layers on the map (again, after a style change or new data) and returns the lanes in screen pixels, leg for leg. */
 export function layWayRoute(map: MLMap, legs: WayLeg[], avoid: LatLng[], flavor: "dark" | "light", beforeId?: string): Px[][] {
   const lonlat = legs.map((l) => l.track.map(([la, lo]) => [lo, la] as [number, number]));
-  const moved = lanes(legs.map((l, i) => ({ way: l.way, pts: toPx(map, lonlat[i]), ends: [lonlat[i][0], lonlat[i][lonlat[i].length - 1]] as Ends })), LOOK.offset);
+  const moved = lanes(legs.map((l, i) => ({ way: l.way, pts: toPx(map, lonlat[i]), ends: [lonlat[i][0], lonlat[i][lonlat[i].length - 1]] as Ends })), legs.length > 1 ? LOOK.offset : 0); // one line alone stays on its road
   const ranges = legs.map((l) => (l.gaps.length ? gapProgress(l.track, l.gaps) : []));
   const fills = legs.flatMap((l, i) => ranges[i].map(([a, b]) => line(toLngLat(map, slice(moved[i], a, b)), { color: colorAtProgress(l.stops, (a + b) / 2) }))).filter((f) => f.geometry.coordinates.length > 1);
   const arrows = placeArrows(moved.map((pts, i) => ({ way: legs[i].way, pts })), toPx(map, avoid.map(([la, lo]) => [lo, la] as [number, number]))).map((a) => {

@@ -15,7 +15,7 @@ class M {
   fire(e: string, a?: unknown) { for (const f of this.hs[e] ?? []) f(a); }
   addControl(c: { onAdd?: (m: unknown) => HTMLElement }) { if (c.onAdd) document.body.appendChild(c.onAdd(this)); }
   setPaintProperty() {} setLayoutProperty() {} getStyle() { return { layers: [] }; } hasImage() { return true; } addImage() {} removeImage() {}
-  addSource(id: string) { this.src.set(id, { setData() {} }); } getSource(id: string) { return this.src.get(id); }
+  addSource(id: string, o: { data?: unknown } = {}) { const s = { data: o.data, setData(d: unknown) { s.data = d; } }; this.src.set(id, s); } getSource(id: string) { return this.src.get(id); }
   addLayer(l: { id: string }) { this.lay.add(l.id); } getLayer(id: string) { return this.lay.has(id) ? {} : undefined; } removeLayer() {}
   setStyle() {} jumpTo() {} fitBounds() {} resize() {} triggerRepaint() {} queryRenderedFeatures() { return []; } getContainer() { return document.body; } remove() {}
   project(p: [number, number] | { lng: number; lat: number }) { const [x, y] = Array.isArray(p) ? p : [p.lng, p.lat]; return { x: x * 1e5 + this.pan[0], y: -y * 1e5 + this.pan[1] }; }
@@ -39,3 +39,11 @@ async function hover(pan: [number, number]) {
 }
 it("hover on the way back, map not moved", async () => { expect(await hover([0, 0])).toEqual([[2150]]); });
 it("hover on the way back after a 100 px drag", async () => { expect(await hover([0, 100])).toEqual([[2150]]); });
+it("one way only (a loop that shares no road): one line on the road itself, with arrows", async () => {
+  const r = render(<DriveMap points={out} ways={["out"]} />);
+  await waitFor(() => expect(M.last?.lay.has("rivolt-way-arrows")).toBe(true));
+  expect(M.last.lay.has("rivolt-way-line-1")).toBe(false);
+  const drawn = M.last.src.get("rivolt-way-0") as { data: { features: { geometry: { coordinates: [number, number][] } }[] } };
+  for (const [, lat] of drawn.data.features[0].geometry.coordinates) expect(lat).toBeCloseTo(0.00001, 6);
+  r.unmount();
+});

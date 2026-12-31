@@ -1,5 +1,6 @@
 import { drivesAllQuery } from "../lib/activityLists";
 import { legWays } from "../lib/driveReceipt";
+import { loopSplit } from "../map/loopSplit";
 import { decodePolyline } from "../lib/polyline";
 import { pickAnchor } from "../lib/driveAnchor";
 import { formatMoney } from "../lib/ledger";
@@ -39,6 +40,23 @@ import { Icon, arrowToIcon, backIcon, collapseIcon, expandIcon, warningIcon } fr
 
 // From this share of the route filled in from roads, the card says the GPS data was limited.
 const FILLED_NOTE_SHARE = 0.05;
+
+// A loop drive's points in their legs: leg 0 up to the turn and leg 1 from it, the turning point in both, so the two lines meet. A null turn
+// is a loop with no road shared, one leg; undefined is any other drive, left as it is.
+function inLegs<T extends { leg?: number }>(points: T[], turn: number | null | undefined): T[] {
+  if (turn === undefined) return points;
+  if (turn === null || turn < 0) return points.map((p) => ({ ...p, leg: 0 }));
+  return [...points.slice(0, turn + 1).map((p) => ({ ...p, leg: 0 })), ...points.slice(turn).map((p) => ({ ...p, leg: 1 }))];
+}
+
+// Without the parked frames at either end.
+function trimParked(xs: Sample[]): Sample[] {
+  let head = 0;
+  while (head < xs.length && xs[head].ShiftState === "P") head++;
+  let tail = xs.length;
+  while (tail > head && xs[tail - 1].ShiftState === "P") tail--;
+  return xs.slice(head, tail);
+}
 
 export default function DriveDetailPage() {
   const demo = inDemo();
@@ -309,26 +327,19 @@ export default function DriveDetailPage() {
       if (viewWindow && (t < viewWindow[0] || t > viewWindow[1])) return false;
       return true;
     });
-    const trim = (xs: Sample[]) => {
-      let head = 0;
-      while (head < xs.length && xs[head].ShiftState === "P") head++;
-      let tail = xs.length;
-      while (tail > head && xs[tail - 1].ShiftState === "P") tail--;
-      return xs.slice(head, tail);
-    };
     // A round trip trims each leg on its own and leaves out what was recorded while parked between them, so a parked frame with a stale
     // position cannot draw a spur at a stop.
     if (legs && legs.length > 1) {
       return legs.flatMap((l) => {
         const a = new Date(l.StartedAt).getTime();
         const b = new Date(l.EndedAt).getTime();
-        return trim(inWindow.filter((p) => {
+        return trimParked(inWindow.filter((p) => {
           const t = new Date(p.At).getTime();
           return t >= a && t <= b;
         }));
       });
     }
-    return trim(inWindow);
+    return trimParked(inWindow);
   }, [drive, driveSamples, viewWindow, legs]);
 
   // Stable map points: DriveMap's effect tears the map down whenever
@@ -406,6 +417,26 @@ export default function DriveDetailPage() {
     [drive?.RoutePolyline, legs, legRouteKey],
   );
   const hasStoredRoute = storedRoutePoints.length >= 2;
+
+  // A single drive back to where it began is drawn as there and back too, split where it turned. Judged on the whole drive, so a zoomed
+  // timeline keeps each stretch's way.
+  const loop = useMemo(() => {
+    if (!drive || (legs && legs.length > 1)) return null;
+    const end = new Date(drive.EndedAt).getTime();
+    const track = cleanTrack(trimParked(driveSamples.filter((p) => new Date(p.At).getTime() <= end)));
+    const split = loopSplit(track.length ? track.map((p) => ({ lat: p.Lat, lon: p.Lon })) : storedRoutePoints);
+    if (!split) return null;
+    const turnAt = split.turn == null || !track.length ? null : Math.floor(new Date(track[split.turn].At).getTime() / 1000);
+    return { turn: split.turn, turnAt };
+  }, [drive, legs, driveSamples, storedRoutePoints]);
+  const routeWays = useMemo<("out" | "back")[] | undefined>(() => ways ?? (loop ? (loop.turn == null ? ["out"] : ["out", "back"]) : undefined), [ways, loop]);
+  const routePoints = useMemo(() => {
+    const turnAt = loop?.turnAt;
+    // A zoomed timeline holds only part of the drive: none of it past the turn leaves -1, one way.
+    const turn = turnAt == null ? loop?.turn : mapLegPoints.filter((p) => p.t <= turnAt).length - 1;
+    return inLegs<(typeof mapLegPoints)[number] & { leg?: number }>(mapLegPoints, turn);
+  }, [mapLegPoints, loop]);
+  const storedPoints = useMemo(() => inLegs(storedRoutePoints, loop?.turn), [storedRoutePoints, loop]);
 
   // GNSS staleness for the map badge (seconds), or null to suppress it.
   // The modem sometimes replays a cached fix, so At runs ahead of
@@ -678,7 +709,7 @@ export default function DriveDetailPage() {
         ) : mapPathSamples.length === 0 ? (
           storedRoutePoints.length >= 2 ? (
             <Suspense fallback={<div data-suspense className="h-80 animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />}>
-              <DriveMap points={storedRoutePoints} stops={mapStops} ways={ways} onFilledShare={setFilledShare} />
+              <DriveMap points={storedPoints} stops={mapStops} ways={routeWays} onFilledShare={setFilledShare} />
             </Suspense>
           ) : drive.LocationUnavailable ? (
             <NoLocation />
@@ -688,8 +719,8 @@ export default function DriveDetailPage() {
         ) : (
           <Suspense fallback={<div data-suspense className="h-80 animate-pulse rounded-lg border border-neutral-800 bg-neutral-900/50" />}>
           <DriveMap
-            points={mapLegPoints}
-            ways={ways}
+            points={routePoints}
+            ways={routeWays}
             // When the timeline is zoomed, suppress the home start/end
             // pins. Otherwise DriveMap extends the polyline from the
             // drive's true endpoints through the cropped window and
