@@ -4,6 +4,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/db"
+	"github.com/apohor/rivolt/internal/logging"
 	"github.com/apohor/rivolt/internal/signupsource"
 	"github.com/apohor/rivolt/internal/testpg"
 )
@@ -64,6 +66,23 @@ func TestAdSourceOnce(t *testing.T) {
 		if got := db.AdSourceWanted(ctx, pool, uid); got != want {
 			t.Fatalf("wanted %v, want %v", got, want)
 		}
+	}
+	// The app learns it from /api/auth/me; a browser session is never told.
+	me := func(uid uuid.UUID, method string) bool {
+		r := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+		r = r.WithContext(logging.WithAuthMethod(auth.WithUser(r.Context(), uid), method))
+		w := httptest.NewRecorder()
+		handleMeEnrichedPlan(newMeAuth(t), pool, false, nil, false, nil, false, 0, nil)(w, r)
+		var out struct {
+			Wanted bool `json:"ad_source_wanted"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatalf("me %d %s", w.Code, w.Body.String())
+		}
+		return out.Wanted
+	}
+	if !me(fresh, logging.AuthBearer) || me(fresh, logging.AuthCookie) {
+		t.Fatal("me says ad_source_wanted to the app, and only to the app")
 	}
 	for _, uid := range []uuid.UUID{web, old, fresh, fresh} {
 		if code := post(uid); code != http.StatusNoContent {

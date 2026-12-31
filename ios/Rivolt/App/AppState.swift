@@ -1,3 +1,4 @@
+import AdServices
 import Foundation
 import Observation
 import UIKit
@@ -471,7 +472,7 @@ final class AppState {
         Task { await refreshDesignPreview() }
         // The widgets were showing "sign in"; they can fetch now, and they need the plan to know which of them are free.
         let me = try? await readMe()
-        askAboutAdSource(me)
+        askAboutAdSource { me }
         WidgetCenter.shared.reloadAllTimelines()
         // Purchases first: Apple wants them listened for from launch, and the notification service can take a while to answer.
         await startStoreUpdates()
@@ -670,12 +671,15 @@ final class AppState {
         }
         await recheckTerms()
         // A new account is asked about its ad only once the Terms are accepted (see `signIn`).
-        if !termsRequired { askAboutAdSource(try? await readMe()) }
+        if !termsRequired { askAboutAdSource { try? await self.readMe() } }
     }
 
-    /// A new account may be asked once whether an Apple ad brought it. Nothing waits for that.
-    private func askAboutAdSource(_ me: AuthUser?) {
-        Task { [client] in await AdSource.send(me, client: client) }
+    /// Apple's attribution token; tests replace it (the simulator has none).
+    var adToken: @Sendable () throws -> String = { try AAAttribution.attributionToken() }
+
+    /// A new account may be asked once whether an Apple ad brought it. Nothing waits for that, not even the read of `me`.
+    private func askAboutAdSource(_ me: @escaping @MainActor () async -> AuthUser?) {
+        Task { [client, adToken] in await AdSource.send(await me(), client: client, token: adToken) }
     }
 
     func logout() async {
