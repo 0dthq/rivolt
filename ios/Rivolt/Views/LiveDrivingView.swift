@@ -6,7 +6,6 @@ enum LiveDrivingLogic {
     static let feetPerMetre = 3.2808399
     static let milesPerKm = 0.6213711922
 
-    /// A drive on record counts too (a short stop keeps it open), but never over a charge.
     /// "every mile", not "every 1 miles".
     static func efficiencyTitle(size: Double, metric: Bool) -> String {
         let unit = metric ? "km" : "mi"
@@ -14,6 +13,7 @@ enum LiveDrivingLogic {
         return "Efficiency every \(piece), \(unit)/kWh"
     }
 
+    /// A drive on record counts too (a short stop keeps it open), but never over a charge.
     static func isDriving(kind: NowSnapshot.State, hasDrive: Bool) -> Bool { kind == .driving || (hasDrive && kind != .charging) }
 
     static func arrival(_ a: LiveDestination.Arrival?) -> String? {
@@ -196,25 +196,59 @@ struct LiveDrivingView: View {
         }
     }
 
-    private func efficiency(_ p: LiveDrive.Pieces) -> some View {
-        let unit = metric ? "km" : "mi"
-        let spoken = p.values.enumerated().map { i, v in
-            "\(NumberText.fixed(Double(i) * p.size, 0)) to \(NumberText.fixed(Double(i + 1) * p.size, 0)) \(unit): \(v.map { NumberText.fixed($0, 1) } ?? "no reading")"
-        }.joined(separator: ", ")
-        return ThemeSection(title: LiveDrivingLogic.efficiencyTitle(size: p.size, metric: metric)) {
-            Chart(Array(p.values.enumerated()), id: \.offset) { i, v in
-                RectangleMark(xStart: .value("From", Double(i) * p.size + p.size * 0.1), xEnd: .value("To", Double(i + 1) * p.size - p.size * 0.1),
-                              yStart: .value("Base", 0), yEnd: .value("Efficiency", v ?? 0))
-                    .foregroundStyle(Theme.accent)
-            }
-            .chartXScale(domain: 0...(Double(p.values.count) * p.size))
-            .chartXAxis { AxisMarks(values: stride(from: 0, through: p.values.count, by: 2).map { Double($0) * p.size }) { AxisValueLabel() } }
-            .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
-            .frame(height: 130)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Efficiency along this drive. \(spoken)")
-            .accessibilityIdentifier("live-efficiency")
+    /// One bar of the efficiency chart. The chart's numbers are worked out here, typed, one at a time: the older Xcode on GitHub
+    /// gives up on them when they stand inside the chart.
+    private struct Bar: Identifiable {
+        let id: Int
+        let from: Double
+        let to: Double
+        let value: Double
+    }
+
+    private func bars(_ p: LiveDrive.Pieces) -> [Bar] {
+        let gap: Double = p.size * 0.1
+        var out: [Bar] = []
+        for (i, v) in p.values.enumerated() {
+            let start: Double = Double(i) * p.size
+            let end: Double = start + p.size
+            out.append(Bar(id: i, from: start + gap, to: end - gap, value: v ?? 0))
         }
+        return out
+    }
+
+    private func spoken(_ p: LiveDrive.Pieces, unit: String) -> String {
+        var parts: [String] = []
+        for (i, v) in p.values.enumerated() {
+            let from: String = NumberText.fixed(Double(i) * p.size, 0)
+            let to: String = NumberText.fixed(Double(i + 1) * p.size, 0)
+            let reading: String = v.map { NumberText.fixed($0, 1) } ?? "no reading"
+            parts.append("\(from) to \(to) \(unit): \(reading)")
+        }
+        return "Efficiency along this drive. " + parts.joined(separator: ", ")
+    }
+
+    private func efficiency(_ p: LiveDrive.Pieces) -> some View {
+        let unit: String = metric ? "km" : "mi"
+        return ThemeSection(title: LiveDrivingLogic.efficiencyTitle(size: p.size, metric: metric)) {
+            efficiencyChart(p)
+                .frame(height: 130)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spoken(p, unit: unit))
+                .accessibilityIdentifier("live-efficiency")
+        }
+    }
+
+    private func efficiencyChart(_ p: LiveDrive.Pieces) -> some View {
+        let end: Double = Double(p.values.count) * p.size
+        var marks: [Double] = []
+        for i in stride(from: 0, through: p.values.count, by: 2) { marks.append(Double(i) * p.size) }
+        return Chart(bars(p)) { bar in
+            RectangleMark(xStart: .value("From", bar.from), xEnd: .value("To", bar.to), yStart: .value("Base", 0.0), yEnd: .value("Efficiency", bar.value))
+                .foregroundStyle(Theme.accent)
+        }
+        .chartXScale(domain: 0.0...end)
+        .chartXAxis { AxisMarks(values: marks) { AxisValueLabel() } }
+        .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
     }
 
     private func thisDrive(_ facts: [LiveDrivingLogic.Fact]) -> some View {
