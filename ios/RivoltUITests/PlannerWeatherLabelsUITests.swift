@@ -20,7 +20,7 @@ final class PlannerWeatherLabelsUITests: XCTestCase {
     private func open(_ name: String, in app: XCUIApplication) -> XCUIElement {
         let plan = app.buttons["Plan"].firstMatch
         XCTAssertTrue(plan.waitForExistence(timeout: 20), "the Plan tab is there")
-        plan.tap()
+        plan.tapTab()
         let trip = app.buttons[name].firstMatch
         XCTAssertTrue(trip.waitForExistence(timeout: 20), "the saved trip \(name) is listed")
         trip.tap()

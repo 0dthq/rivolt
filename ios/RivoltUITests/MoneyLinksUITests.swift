@@ -29,8 +29,7 @@ final class MoneyLinksUITests: XCTestCase {
     func testAHomeRateSetFromMoneysLinkStaysInTheAppAndTheSavingsFollow() {
         let app = launch()
         let tab = app.buttons["Money"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 20), "the Money tab is there")
-        tab.tap()
+        tab.tapTab("the Money tab is there")
         let link = app.links["Set home rate"].firstMatch
         XCTAssertTrue(scroll(app, to: link), "the savings card is on the page")
         XCTAssertTrue(link.waitForExistence(timeout: 10), "the savings card asks for the home rate")
@@ -56,8 +55,7 @@ final class MoneyLinksUITests: XCTestCase {
     func testAReceiptsActionOpensTheChargeInTheAppAndGoesBackToMoney() {
         let app = launch()
         let tab = app.buttons["Money"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 20))
-        tab.tap()
+        tab.tapTab()
         let add = app.buttons["Add price"].firstMatch
         XCTAssertTrue(scroll(app, to: add), "a receipt with no price asks for one")
         add.tap()
@@ -73,7 +71,7 @@ final class MoneyLinksUITests: XCTestCase {
     func testNowsNoticeAndMoneysOffpeakCardAppear() {
         let app = launch()
         XCTAssertTrue(app.staticTexts["A sample notice"].waitForExistence(timeout: 20), "Now shows the server's notice")
-        app.buttons["Money"].firstMatch.tap()
+        app.buttons["Money"].firstMatch.tapTab()
         let set = app.buttons["Set off-peak hours"].firstMatch
         XCTAssertTrue(set.waitForExistence(timeout: 10), "a home rate and no hours: Money asks")
         XCTAssertTrue(scroll(app, to: set))

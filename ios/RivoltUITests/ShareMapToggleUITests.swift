@@ -11,8 +11,7 @@ final class ShareMapToggleUITests: XCTestCase {
         app.launchArguments += ["-uitest-share-map"]
         app.launch()
         let tab = app.buttons["Activity"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 20), "the Activity tab is there")
-        tab.tap()
+        tab.tapTab("the Activity tab is there")
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Drive,'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20), "a drive is listed")
         row.tap()

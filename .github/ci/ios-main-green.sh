@@ -38,9 +38,30 @@ case "${1:-}" in --twin|--start) mode=${1#--}; shift ;; esac
 sha=${1:?usage: ios-main-green.sh [--twin|--start] SHA [HEAD]}
 ended=${2:-}
 [ "$mode" != start ] || [ -n "$ended" ] || { echo "--start needs the PR run's head" >&2; exit 1; }
-want=$(git rev-parse "$sha:ios")
 main_ref=${MAIN_REF:-origin/main}
 suite_paths=(ios .github/workflows/ios.yml scripts/ios-ci.sh scripts/ios_quiet.py scripts/ios_split.py .github/ci/ios-times.tsv)
+
+# The Markdown under ios/store is text for the App Store page: no iPhone job builds or tests with it, and ios.yml starts no run on main for it.
+# That holds while the app, its project and its jobs never say "store/" or name one of those files (the same check as rivolt-infra's merge tool);
+# once they do, the texts count like any other file of ios/.
+texts='ios/store/.+\.md'
+texts_read() { # commit
+  local names hits rc=0
+  names=$(git ls-tree -r --name-only "$1" -- ios/store) || return 0
+  names=$(sed -nE 's|.*/||; s/\./\\./g; /md$/p' <<<"$names" | paste -sd'|' -)
+  hits=$(git grep -hE "store/${names:+|$names}" "$1" -- 'ios/*.swift' ios/project.yml scripts/ios-ci.sh .github/workflows/ios.yml) || rc=$?
+  [ "$rc" = 1 ] && return 1
+  [ "$rc" = 0 ] || return 0
+  grep -qvE '^[[:space:]]*(python3 -I ios/store/|- "!ios/store/\*\*/\*\.md"|/// ios/store/review-subscription\.png)' <<<"$hits"
+}
+# What the iPhone jobs see of ios/ at a commit, as one hash; nothing and an error for a commit that is not there.
+app_tree() {
+  local list
+  list=$(git ls-tree -r --full-tree "$1" -- ios) && [ -n "$list" ] || return 1
+  texts_read "$1" || list=$(awk -F'\t' -v t="^$texts\$" '$2 !~ t' <<<"$list")
+  git hash-object --stdin <<<"$list"
+}
+want=$(app_tree "$sha")
 
 # The macOS jobs of ios.yml that a release needs, by the names GitHub shows: one missing or renamed is a red, never a quiet pass
 # (ios-main-green.test.sh compares this list with ios.yml).
@@ -137,11 +158,13 @@ pr_suite_passed() {
 
 # The suite's files are the same at PR head $1 and at SHA, and no commit outside that PR touched them on the way.
 same_suite() {
-  local p a b others
-  for p in "${suite_paths[@]}"; do
+  local p a b others paths=("${suite_paths[@]}")
+  a=$(app_tree "$1" 2>/dev/null) && [ "$a" = "$want" ] || return 1
+  for p in "${suite_paths[@]:1}"; do
     a=$(git rev-parse -q --verify "$1:$p" 2>/dev/null) && b=$(git rev-parse -q --verify "$sha:$p" 2>/dev/null) && [ "$a" = "$b" ] || return 1
   done
-  others=$(git rev-list --full-history --no-merges "$1..$sha" -- "${suite_paths[@]}") && [ -z "$others" ]
+  texts_read "$sha" || paths+=(':(exclude,glob)ios/store/**/*.md')
+  others=$(git rev-list --full-history --no-merges "$1..$sha" -- "${paths[@]}") && [ -z "$others" ]
 }
 
 # For --twin and --start only: files no iPhone job builds from, runs or reads. The same folders as in rivolt-infra (ops/merge/ios_carry.py, which
@@ -163,6 +186,7 @@ same_for_iphone() {
   reads=$(app_reads) || return 1
   while IFS= read -r f; do
     [ -n "$f" ] || continue
+    if [[ $f =~ ^$texts$ ]]; then texts_read "$sha" && return 1; continue; fi
     [[ $f =~ $HARMLESS ]] || return 1
     while IFS= read -r r; do
       [ -z "$r" ] || [[ $f != "$r"* ]] || return 1
@@ -254,7 +278,8 @@ if [ "$mode" = start ]; then
   while IFS=$'\t' read -r id head event status url; do
     [ -n "$id" ] || continue
     case "$event" in push|workflow_dispatch) ;; *) continue ;; esac
-    for p in "${suite_paths[@]}"; do   # a run of the same app with other CI files is not a run of this
+    [ "$(app_tree "$head" 2>/dev/null || true)" = "$want" ] || continue
+    for p in "${suite_paths[@]:1}"; do   # a run of the same app with other CI files is not a run of this
       [ "$(git rev-parse -q --verify "$head:$p" 2>/dev/null || true)" = "$(git rev-parse "$sha:$p")" ] || continue 2
     done
     state=$(mac_state "$id") || { echo "GitHub did not say how main's run went: $url"; exit 2; }
@@ -274,7 +299,7 @@ red="" running=""
 while IFS=$'\t' read -r id head event status conclusion url; do
   [ -n "$id" ] || continue
   case "$event" in push|workflow_dispatch) ;; *) continue ;; esac
-  tree=$(git rev-parse -q --verify "$head:ios" 2>/dev/null || true)
+  tree=$(app_tree "$head" 2>/dev/null || true)
   [ "$tree" = "$want" ] || continue
   if suite_passed "$id"; then
     echo "The iOS suite passed on main or on this commit for this app: $url (commit ${head:0:7})"

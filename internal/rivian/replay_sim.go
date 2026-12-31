@@ -111,6 +111,8 @@ type SimState struct {
 	Runs []SimRun `json:"runs"`
 	// BaseMi is the miles of runs that aged out of Runs.
 	BaseMi float64 `json:"base_mi,omitempty"`
+	// Tire is the tire word the sample truck reports (replay_sim_tire.go); nil when nobody set one.
+	Tire *SimTire `json:"tire,omitempty"`
 }
 
 // easedSoC is the SoC offset a frame at t carries from the runs before it: where the last run left the battery (relative to the schedule's),

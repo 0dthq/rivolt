@@ -1309,6 +1309,6 @@ export function formatHeading(deg: number): string {
 export function formatTire(bar: number, status: string): string {
   if (!bar) return formatTitle(status);
   const psi = barToPsi(bar);
-  const st = status && status.toLowerCase() !== "normal" ? ` · ${status}` : "";
+  const st = status && !["ok", "normal"].includes(status.toLowerCase()) ? ` · ${status}` : "";
   return `${psi.toFixed(0)} psi${st}`;
 }

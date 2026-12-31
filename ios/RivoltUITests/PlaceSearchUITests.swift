@@ -15,7 +15,7 @@ final class PlaceSearchUITests: XCTestCase {
         app.launch()
         let plan = app.buttons["Plan"].firstMatch
         XCTAssertTrue(plan.waitForExistence(timeout: 20), "the Plan tab is there")
-        plan.tap()
+        plan.tapTab()
         let to = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Choose a place")).firstMatch
         XCTAssertTrue(to.waitForExistence(timeout: 20), "the To row is there")
         to.tap()

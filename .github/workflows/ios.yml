@@ -28,6 +28,7 @@ on:
     branches: [main]
     paths:
       - "ios/**"
+      - "!ios/store/**/*.md"
       - ".github/workflows/ios.yml"
       - "scripts/ios-ci.sh"
       - "scripts/ios_quiet.py"
@@ -204,6 +205,8 @@ jobs:
     if: "needs.gate.outputs.skip != 'true' && (github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && github.event.action != 'opened' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')))"
     runs-on: macos-26
     timeout-minutes: 45
+    outputs:
+      compile: ${{ steps.summary.outputs.compile }}
     env:
       XCODE_APP: /Applications/Xcode_26.3.app
       SIM_RUNTIME: iOS 26.2
@@ -269,15 +272,42 @@ jobs:
             -quiet
 
       - name: Test summary (fail if no tests ran)
+        id: summary
         if: ${{ !cancelled() && steps.sim.outcome == 'success' }}   # not after a cancel: the Mac is free at once
         run: |
           set -euo pipefail
+          # A compile fault is named as one, and stops the run's other iPhone jobs (stop-on-compile-fault below).
+          # Only a build that failed: a test runner that did not launch or crashed also counts errors, with a build that succeeded.
+          build=$(xcrun xcresulttool get build-results --path "$RUNNER_TEMP/ios26.xcresult" --compact)
+          if jq -e '.status == "failed" and (.errorCount // 0) > 0' <<<"$build" >/dev/null; then  # compile fault
+            errors=$(jq -r '.errorCount' <<<"$build")
+            echo "compile=failed" >> "$GITHUB_OUTPUT"
+            echo "::error title=Does not compile with Xcode 26.3::$errors build error(s), no test ran. The errors are in the Unit tests step."
+            exit 1
+          fi
           xcrun xcresulttool get test-results summary \
             --path "$RUNNER_TEMP/ios26.xcresult" --compact > "$RUNNER_TEMP/summary.json"
           jq '{result, totalTestCount, passedTests, failedTests, skippedTests}' "$RUNNER_TEMP/summary.json"
           jq -r '.testFailures[]? | "FAILED \(.testIdentifierString // .testName): \(.failureText)"' "$RUNNER_TEMP/summary.json"
           total=$(jq -r '.totalTestCount' "$RUNNER_TEMP/summary.json")
           if [ "${total:-0}" -lt 1 ]; then echo "no tests ran"; exit 1; fi
+
+  # Every screen-test job builds the same code, so after a compile fault here they would only hold the five Macs. No job waits for the compile (a green
+  # run would take longer): they start together, and this cancels the run. The compat job stays red with its reason. PRs only: main's ios-report
+  # needs the run to finish.
+  stop-on-compile-fault:
+    needs: [unit-tests-ios-26-compat]
+    if: "!cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.unit-tests-ios-26-compat.outputs.compile == 'failed'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel this run's other iPhone jobs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: gh api -X POST "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/cancel"
 
   # The app driven like a person would (RivoltUITests: the signed-in planner, its layer chips and day chips, the (i)), every call answered from fixtures
   # (ios/Rivolt/App/UITestFixtures.swift, Debug only), so no server is involved. A job of its own so the unit tests above stay as quick as they were.

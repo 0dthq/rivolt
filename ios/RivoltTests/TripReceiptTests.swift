@@ -282,16 +282,23 @@ final class TripReceiptTests: XCTestCase {
     @MainActor
     func testItPaintsAPngAsTallAsTheReceiptNeeds() throws {
         let r = try receipt(sketch: "_p~iF~ps|U_ulLnnqC_mqNvxq`@")
-        let plain = try XCTUnwrap(TripReceiptCanvas.png(model(r)).flatMap(UIImage.init(data:)))
-        let sketch = try XCTUnwrap(TripReceiptCanvas.png(model(r, parts: ShareParts(places: true, map: true))).flatMap(UIImage.init(data:)))
-        XCTAssertEqual(plain.size.width, 1080)
-        XCTAssertTrue((900...2400).contains(plain.size.height), "a receipt as tall as it needs to be: \(plain.size.height)")
-        XCTAssertEqual(sketch.size.height - plain.size.height, 580, accuracy: 1, "the route adds its box")
+        // Each picture's size is in the failure text: it failed once on a GitHub simulator (Dec 31) with nothing to go by.
+        var painted: [String] = []
+        func paint(_ name: String, _ m: TripReceiptModel) throws -> UIImage {
+            let image = TripReceiptCanvas.png(m).flatMap(UIImage.init(data:))
+            painted.append("\(name) \(image.map { "\(Int($0.size.width))x\(Int($0.size.height))" } ?? "not painted")")
+            return try XCTUnwrap(image, painted.joined(separator: ", "))
+        }
+        let plain = try paint("plain", model(r))
+        let sketch = try paint("sketch", model(r, parts: ShareParts(places: true, map: true)))
+        XCTAssertEqual(plain.size.width, 1080, painted.joined(separator: ", "))
+        XCTAssertTrue((900...2400).contains(plain.size.height), "a receipt as tall as it needs to be: \(painted.joined(separator: ", "))")
+        XCTAssertEqual(sketch.size.height - plain.size.height, 580, accuracy: 1, "the route adds its box: \(painted.joined(separator: ", "))")
         let long = try receipt(rows: "[" + (0..<12).map { _ in #"{"kind":"drive","from":"A area","to":"B area","dist_m":80000,"dur_s":3600,"from_soc":90,"to_soc":60,"rounded":false}"# }.joined(separator: ",") + "]")
-        let tall = try XCTUnwrap(TripReceiptCanvas.png(model(long)).flatMap(UIImage.init(data:)))
-        let named = try XCTUnwrap(TripReceiptCanvas.png(model(r, name: "The long way round to the quarry with everyone from the climbing club", parts: ShareParts(name: true, places: true))).flatMap(UIImage.init(data:)))
-        XCTAssertGreaterThan(named.size.height, plain.size.height + 100, "a long name takes its own lines and the route moves under it")
-        XCTAssertGreaterThan(tall.size.height, plain.size.height + 700, "every row is on the paper")
+        let tall = try paint("tall", model(long))
+        let named = try paint("named", model(r, name: "The long way round to the quarry with everyone from the climbing club", parts: ShareParts(name: true, places: true)))
+        XCTAssertGreaterThan(named.size.height, plain.size.height + 100, "a long name takes its own lines and the route moves under it: \(painted.joined(separator: ", "))")
+        XCTAssertGreaterThan(tall.size.height, plain.size.height + 700, "every row is on the paper: \(painted.joined(separator: ", "))")
     }
 
     /// Share is off in the demo: its receipt is a POST the demo refuses (the web hides it there too).
