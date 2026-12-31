@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/apohor/rivolt/internal/auth"
+	"github.com/apohor/rivolt/internal/bg"
 	"github.com/apohor/rivolt/internal/email"
 	"github.com/apohor/rivolt/internal/emailshell"
 	"github.com/apohor/rivolt/internal/logging"
@@ -422,12 +423,12 @@ type autoApprove struct {
 	userExists func(ctx context.Context, email string) (bool, error)
 	// send mails the signup link (the Cloudflare email client in production).
 	send func(ctx context.Context, to, link string) error
-	// tellExisting mails an address that has an account already the way back in (accountExistsMail); existingSent counts those mails per
-	// address, across the pods. nil: no such mail.
+	// tellExisting mails an address that has an account already the way back in (accountExistsMail). nil: no such mail.
 	tellExisting func(ctx context.Context, to, from string) error
-	existingSent *failLimiter
-	baseURL      string
-	now          func() time.Time
+	// mailed counts both mails per address, across the pods. nil (tests): only the count in the database.
+	mailed  *failLimiter
+	baseURL string
+	now     func() time.Time
 	// wg, when set, counts in-flight background sends (tests wait on it).
 	wg *sync.WaitGroup
 	// metrics, when set, counts the mails sent.
@@ -459,21 +460,28 @@ func (a *autoApprove) try(w http.ResponseWriter, r *http.Request, store *signupr
 	}
 	// Reply first, the rest in the background: how long the answer takes must not tell whether the address has an account, or which mail went.
 	if !exists {
-		if a.wg != nil {
-			a.wg.Add(1)
-		}
-		go func() {
-			if a.wg != nil {
-				defer a.wg.Done()
-			}
+		goTracked(a.wg, func() {
 			// Its own bounded context: the request's ends with the reply.
 			sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 			defer cancel()
 			a.approve(sctx, store, logger, reqEmail, message, from)
-		}()
+		})
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "auto_approved": true})
 	return true
+}
+
+// goTracked runs f after the reply; shutdown waits for it (internal/bg), and so does a test that gives wg.
+func goTracked(wg *sync.WaitGroup, f func()) {
+	if wg != nil {
+		wg.Add(1)
+	}
+	bg.Go(func() {
+		if wg != nil {
+			defer wg.Done()
+		}
+		f()
+	})
 }
 
 // approve approves a new address's request and mails its link.
@@ -481,6 +489,9 @@ func (a *autoApprove) approve(ctx context.Context, store *signuprequests.Store, 
 	now := time.Now()
 	if a.now != nil {
 		now = a.now()
+	}
+	if a.mailed != nil && !a.mailed.take(emailLimitKey(reqEmail)) {
+		return // before the database, whose count requests at the same moment can all pass
 	}
 	if n, err := store.CountSince(ctx, reqEmail, now.Add(-autoWindow)); err == nil && n >= autoMaxPerEmail {
 		return // throttled: no further email

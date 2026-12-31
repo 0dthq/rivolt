@@ -15,6 +15,7 @@ import (
 	"github.com/apohor/rivolt/internal/email"
 	"github.com/apohor/rivolt/internal/kratos"
 	"github.com/apohor/rivolt/internal/passkeys"
+	"github.com/apohor/rivolt/internal/passwordreset"
 )
 
 // adminSecure is support's "secure this account" (POST /api/admin/users/{id}/secure), for an account someone else has hold of
@@ -39,7 +40,11 @@ type adminSecure struct {
 	}
 	// Passkeys is the passkey tables, required: a reset that cannot delete credentials must not run, and never reports them removed.
 	Passkeys passkeys.Store
-	Mail     interface {
+	// ResetLinks ends a pending "Forgot password?" link, which could undo the change; nil only without a system database, where none exists.
+	ResetLinks interface {
+		Cancel(ctx context.Context, uid uuid.UUID) error
+	}
+	Mail interface {
 		Send(context.Context, email.Message) error
 	}
 	Logger *slog.Logger
@@ -58,6 +63,9 @@ func (d Deps) adminSecure() *adminSecure {
 		},
 		Kratos: d.Kratos, Remembered: d.RememberedRevoker, Sessions: d.SessionRevoker, Logger: d.Logger, Observe: NewForgetObserver(d.Metrics),
 		Passkeys: d.passkeyStore(),
+	}
+	if d.SystemDB != nil {
+		sec.ResetLinks = passwordreset.New(d.SystemDB)
 	}
 	if d.Email != nil {
 		sec.Mail = d.Email
@@ -114,6 +122,12 @@ func (a *adminSecure) handle(w http.ResponseWriter, r *http.Request) {
 	if err := a.Kratos.SetPassword(r.Context(), identityID, password); err != nil {
 		fail("set_password", err)
 		return
+	}
+	if a.ResetLinks != nil {
+		if err := a.ResetLinks.Cancel(r.Context(), target); err != nil {
+			fail("end_reset_link", err)
+			return
+		}
 	}
 	if a.Remembered != nil {
 		err := a.Remembered.RevokeRemembered(r.Context(), target)

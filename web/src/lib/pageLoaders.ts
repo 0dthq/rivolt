@@ -23,6 +23,7 @@ export const pageLoaders = {
   login: () => import("../pages/LoginPage"),
   hydraLogin: () => import("../pages/HydraLoginPage"),
   signup: () => import("../pages/SignupPage"),
+  passwordReset: () => import("../pages/PasswordResetPage"),
   onboarding: () => import("../pages/OnboardingPage"),
   notFound: () => import("../pages/NotFoundPage"),
   landing: () => import("../pages/LandingPage"),
