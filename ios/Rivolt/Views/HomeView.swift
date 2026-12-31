@@ -304,9 +304,8 @@ struct HomeView: View {
                 }
             }
             .sheet(item: $sharingMilestone) { m in
-                ShareCardSheet(fileName: MoneyShareCard.fileName(kind: "milestone", date: m.achievedAt, calendar: .current)) { _, _ in
-                    MoneyShareCard.milestone(m, calendar: .current)
-                }
+                ShareCardSheet(fileName: MoneyShareCard.fileName(kind: "milestone", date: m.achievedAt, calendar: .current),
+                               card: MoneyShareCard.milestone(m, calendar: .current))
                 .followsAppearance()
             }
             .sheet(isPresented: $showNotifications) {

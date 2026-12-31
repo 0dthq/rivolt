@@ -154,15 +154,4 @@ final class LostContactTests: XCTestCase {
         let s = try state(#","remote_charging_available":"1""#)
         XCTAssertNil(LiveStillLogic.batteryRows(s, vehicle: vehicle, charging: false).first { $0.label == "Remote charging" })
     }
-
-    // MARK: Sharing a drive with no map
-
-    func testADriveWithNoMapSaysWhy() {
-        XCTAssertEqual(MoneyShareCard.noMapReason(APIError.server(status: 409, message: "x")), "This drive has no route to draw.")
-        XCTAssertEqual(MoneyShareCard.noMapReason(APIError.server(status: 422, message: "x")),
-                       "This drive is too short for a map. The start and end are hidden, and too little is left.")
-        // A failed read says nothing about the drive.
-        XCTAssertNil(MoneyShareCard.noMapReason(APIError.server(status: 503, message: "x")))
-        XCTAssertNil(MoneyShareCard.noMapReason(APIError.transport("x")))
-    }
 }

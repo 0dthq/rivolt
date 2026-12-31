@@ -3,7 +3,7 @@ import Foundation
 import MapLibre
 import UIKit
 
-/// The basemap under the share card's route (the web's shareBasemap.ts): the area the drive went through, drawn by MapLibre's
+/// The basemap under a receipt's route (the web's shareBasemap.ts): the area the drive went through, drawn by MapLibre's
 /// snapshotter from our own tile archive and laid under the line by the card painter. The style is the app's dark basemap with no
 /// symbol layer (so no labels at any zoom; the light basemap under the trip receipt's light paper), no glyphs and no sprite; the only request is the server's tile archive. The route is
 /// the server's trimmed postcard route (both ends and the saved home already cut off), so the map shows no more than the line did.
@@ -11,13 +11,8 @@ import UIKit
 /// the result is pixels only: coordinates leave this file only as the line's pixel positions in the picture. Never MKMapSnapshotter
 /// (Apple's maps would be a second place that sees the area).
 enum ShareBasemap {
-    /// The card's map band, in card pixels: always this wide, and as tall as the card's layout leaves (at most `maxHeight`).
-    static let width = 920.0
-    static let maxHeight = 300.0
     static let maxZoom = 12.0
     static let pad = 0.1
-    /// Whether drawing the map failed, so the sheet may say "Map unavailable": a card with no band (too full to give the map room) never asked.
-    static func failed(band: Double?, picture: Picture?) -> Bool { band != nil && picture == nil }
     /// MapLibre's world is 512 points wide at zoom 0.
     private static let tile = 512.0
     private static let timeoutSeconds = 15.0
@@ -31,8 +26,8 @@ enum ShareBasemap {
         var light = false
     }
 
-    /// The card's map style: the app's dark basemap whatever the appearance (the card is a fixed dark image), or its light one for the
-    /// receipt's light paper; labels off: every symbol
+    /// The card's map style: the app's dark basemap for the receipt's dark paper, or its light one for the
+    /// light paper; labels off: every symbol
     /// layer dropped and the glyph and sprite URLs with them. Nil when the bundled style is missing.
     static func style(server: URL, light: Bool = false, bundle: Bundle = .main) -> String? {
         guard let raw = MapStyle.json(dark: !light, server: server, bundle: bundle),
@@ -63,7 +58,7 @@ enum ShareBasemap {
     /// The picture for the postcard `segments`, or nil when it can't be drawn (no bundled style, a tile read that failed, no answer in
     /// time): the card then carries the plain line.
     @MainActor
-    static func render(segments: [String], width: Double = Self.width, height: Double, server: URL, token: String?, light: Bool = false) async -> Picture? {
+    static func render(segments: [String], width: Double, height: Double, server: URL, token: String?, light: Bool = false) async -> Picture? {
         let size = CGSize(width: width, height: height)
         let paths = segments.map { DriveRoute.decode($0, precision: 6) }.filter { $0.count >= 2 }
         guard let frame = frame(paths, size: size), let style = style(server: server, light: light) else { return nil }
