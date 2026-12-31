@@ -125,7 +125,7 @@ export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: V
       <Gauges items={gauges} />
       <Line>
         <TireGauges state={state} />
-        <StatusCard vehicle={vehicle} state={state} picture={false} />
+        <StatusCard vehicle={vehicle} state={state} driving />
       </Line>
     </>
   );

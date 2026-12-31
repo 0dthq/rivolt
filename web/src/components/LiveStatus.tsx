@@ -11,7 +11,7 @@ import { otaStepFromState, otaStepLine } from "../lib/truckHealth";
 
 export type Light = { k: string; word: string; tone: "ok" | "look" | "off" };
 
-export function lights(s: VehicleState, model: string): Light[] {
+export function lights(s: VehicleState, model: string, driving = false): Light[] {
   const out: (Light | false | null | undefined | "")[] = [];
   const known = (name: string) => !s.closures_unreported?.includes(name);
   const shut = (k: string, name: string, closed: boolean, open = "Open"): Light | false =>
@@ -22,12 +22,13 @@ export function lights(s: VehicleState, model: string): Light[] {
   out.push(shut("Doors", "doors", s.doors_closed, `${doors.charAt(0).toUpperCase()}${doors.slice(1)} open`));
   out.push(shut("Frunk", "frunk", s.frunk_closed));
   if (!r1t) out.push(shut("Liftgate", "liftgate", s.liftgate_closed));
-  out.push(shut("Tailgate", "tailgate", s.tailgate_closed));
+  // The R1T's tailgate. On any other truck only an open one is worth a light.
+  if (r1t || !s.tailgate_closed) out.push(shut("Tailgate", "tailgate", s.tailgate_closed));
   if (r1t) out.push(shut("Tonneau", "tonneau", s.tonneau_closed));
   if (windows.includes("open")) out.push({ k: "Windows", word: "Open", tone: "look" });
   else if (windows.every((w) => w === "closed")) out.push({ k: "Windows", word: "Closed", tone: "ok" });
   out.push(known("locked") && { k: "Locks", word: s.locked ? "Locked" : "Unlocked", tone: s.locked ? "ok" : "look" });
-  out.push(!!s.charger_status && { k: "Plug", word: isPluggedIn(s) ? "Connected" : "Not connected", tone: isPluggedIn(s) ? "ok" : "off" });
+  out.push(!driving && !!s.charger_status && { k: "Plug", word: isPluggedIn(s) ? "Connected" : "Not connected", tone: isPluggedIn(s) ? "ok" : "off" });
   const guard = s.gear_guard_locked;
   // A word that is neither is no claim either way.
   if (guard === "locked" || isOn(guard)) out.push({ k: "Gear Guard", word: "Armed", tone: "ok" });
@@ -52,12 +53,12 @@ export function lights(s: VehicleState, model: string): Light[] {
 const DOT = { ok: "bg-emerald-600", look: "bg-amber-400", off: "bg-neutral-600" };
 
 // The lights, under the truck's own picture while it stands, with whatever is open outlined on it.
-export function StatusCard({ vehicle, state: s, charging = false, picture = true }: { vehicle: Vehicle; state: VehicleState; charging?: boolean; picture?: boolean }) {
-  const list = lights(s, vehicle.model);
+export function StatusCard({ vehicle, state: s, charging = false, driving = false }: { vehicle: Vehicle; state: VehicleState; charging?: boolean; driving?: boolean }) {
+  const list = lights(s, vehicle.model, driving);
   if (list.length === 0) return null;
   return (
     <Card title="Status">
-      {picture && <LiveTruck vehicle={vehicle} state={s} charging={charging} />}
+      {!driving && <LiveTruck vehicle={vehicle} state={s} charging={charging} />}
       <ul data-testid="live-lights" className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3">
         {list.map((l) => (
           <li key={l.k} className="flex min-w-0 items-start gap-2">
@@ -95,7 +96,7 @@ export function Particulars({ rows }: { rows: Row[] }): ReactNode {
   const shown = rows.filter((r): r is Row & { v: string } => !!r.v && r.v !== "—");
   if (shown.length === 0) return null;
   return (
-    <Card title="Truck">
+    <Card title="More">
       <dl data-testid="live-truck-card" className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
         {shown.map((r) => (
           <div key={r.k} className="min-w-0">

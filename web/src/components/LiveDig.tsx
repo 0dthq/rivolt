@@ -121,14 +121,19 @@ export function CabinGraph({ samples, title }: { samples: Sample[]; title: strin
 }
 
 // The last day of the cabin while the truck stood, read once per visit.
-export function CabinDay({ vehicle }: { vehicle: Vehicle }) {
+export function useCabinDay(vehicleId: string, enabled = true) {
   const q = useQuery({
-    queryKey: ["samples", "live-cabin-day", vehicle.id],
-    queryFn: () => backend.samples(new Date(Date.now() - 86_400_000), DETAIL_SAMPLE_LIMIT, new Date(), vehicle.id).then((r) => forVehicle(r, vehicle.id)),
+    queryKey: ["samples", "live-cabin-day", vehicleId],
+    queryFn: () => backend.samples(new Date(Date.now() - 86_400_000), DETAIL_SAMPLE_LIMIT, new Date(), vehicleId).then((r) => forVehicle(r, vehicleId)),
     retry: retryUnlessLimit(1),
     staleTime: Infinity,
+    enabled,
   });
-  return <CabinGraph samples={q.data ?? []} title="Cabin temperature, last 24 hours" />;
+  return q.data ?? [];
+}
+
+export function CabinDay({ vehicle }: { vehicle: Vehicle }) {
+  return <CabinGraph samples={useCabinDay(vehicle.id)} title="Cabin temperature, last 24 hours" />;
 }
 
 // History is read once a visit. While a charge is on and its record is not there yet, it is asked for again each minute.
@@ -295,26 +300,6 @@ function priceGauge(session: LiveSession | null, all: Charge[], openId: string |
   };
 }
 
-// What parking has cost today, against a usual day of the last two weeks.
-export function useLostToday(vehicleId: string): Gauge | null {
-  const q = useDrain(vehicleId);
-  const days = (q.data?.daily ?? []).slice(-15);
-  const today = days[days.length - 1];
-  if (!q.data || !today || today.drain_pct == null || today.day.slice(0, 10) !== new Date().toLocaleDateString("en-CA", { timeZone: q.data.tz })) return null;
-  const past = days.slice(0, -1).map((d) => d.drain_pct).filter((v): v is number => v != null);
-  const usual = past.length >= 3 ? median(past) : null;
-  const top = Math.max(today.drain_pct, ...past);
-  return {
-    id: "lost",
-    title: "Lost today while parked",
-    value: `${today.drain_pct.toFixed(1)}%`,
-    large: true,
-    fraction: usual != null ? share(today.drain_pct, top) : null,
-    mark: usual != null ? share(usual, top) : null,
-    caption: usual != null ? `tick: usual ${usual.toFixed(1)}%, full: ${top.toFixed(1)}%` : null,
-  };
-}
-
 const useDrain = (vehicleId: string) => useQuery({ queryKey: ["vehicle", "drain", vehicleId], queryFn: () => backend.vehicleDrain(vehicleId), retry: retryUnlessLimit(1), staleTime: HISTORY_MS });
 
 // Waiting to charge: what this charger gave before.
@@ -393,16 +378,16 @@ export function ParkedLoss({ vehicle }: { vehicle: Vehicle }) {
   if (days.filter((d) => d.drain_pct != null).length < 2) return null;
   const label = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   return (
-    <Card title="Battery lost while parked, each day">
+    <Card title="Parked battery loss, rate by day">
       <div data-testid="live-loss">
         <BarChart
-          ariaLabel="Battery percent lost while parked, each day"
+          ariaLabel="Parked battery loss rate, percent a day, by day"
           height={110}
           color="#f59e0b"
           data={days.map((d) => ({ label: label(d.day), value: d.drain_pct ?? 0 }))}
           xEdges={Array.from({ length: days.length + 1 }, (_, i) => (i % 4 === 0 && i < days.length ? label(days[i].day) : ""))}
           formatY={(v) => `${v.toFixed(v < 2 ? 1 : 0)}%`}
-          formatValue={(v) => `${v.toFixed(1)}% lost`}
+          formatValue={(v) => `${v.toFixed(1)}% a day`}
         />
       </div>
     </Card>

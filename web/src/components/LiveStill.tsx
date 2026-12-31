@@ -7,8 +7,8 @@ import { usePreferences } from "../lib/preferences";
 import { fieldHidden } from "../lib/fieldSupport";
 import { formatScheduleStart } from "../lib/chargingSchedule";
 import { chargerWarning, ChargerWarning } from "./LiveFacts";
-import { chargingFieldsVisible, formatChargeDuration, formatOpenClosed, isPluggedIn } from "./LivePanel";
-import { CabinDay, EarlierCharges, LastTimes, Line, ParkedLoss, SleepWeek, useLostToday } from "./LiveDig";
+import { chargingFieldsVisible, formatOpenClosed, isPluggedIn } from "./LivePanel";
+import { CabinDay, EarlierCharges, LastTimes, Line, ParkedLoss, SleepWeek, useCabinDay } from "./LiveDig";
 import { batteryGauge, Gauges, TireGauges } from "./LiveGauges";
 import { Particulars, StatusCard, truckRows } from "./LiveStatus";
 import { seenWhen } from "../lib/nowState";
@@ -16,16 +16,15 @@ import { seenWhen } from "../lib/nowState";
 // What no light or gauge says, on top: the charger's own trouble and a truck that blocks charging.
 export function LiveStillView({ vehicle, state: s, charging, asleep = false }: { vehicle: Vehicle; state: VehicleState; charging: ReactNode; asleep?: boolean }) {
   const { temperatureUnit } = usePreferences();
-  const lost = useLostToday(vehicle.id);
+  const day = useCabinDay(vehicle.id, charging == null);
   const idle = charging == null;
   const warning = idle ? chargerWarning("parked", s) : null;
   const blocked = ["true", "1", "on", "yes", "active"].includes((s.charging_disabled_all || "").toLowerCase());
   const schedules = (s.charging_schedules ?? []).filter((x) => x.enabled && x.applies_here === true);
-  const battery = batteryGauge(s, temperatureUnit, [], null);
+  const battery = batteryGauge(s, temperatureUnit, day, "day");
   const particulars = (
     <Particulars
       rows={[
-        { k: "Time to full", v: s.time_to_end_mins > 0 && chargingFieldsVisible(s) && formatChargeDuration(s.time_to_end_mins), note: s.time_to_end_source === "estimate" ? "Rivolt's estimate" : "from the truck" },
         { k: "Schedule here", v: !idle && schedules.length > 0 && schedules.map((x) => `${formatScheduleStart(x.start_min)}${x.amperage_a ? `, ${x.amperage_a} A` : ""}`).join(" · ") },
         { k: "Trip target", v: s.trip_target_soc_pct > 0 && chargingFieldsVisible(s) && !fieldHidden(vehicle, "trip_target") && pct(s.trip_target_soc_pct, 0) },
         { k: "Charge port", v: idle && s.charge_port_state && formatOpenClosed(s.charge_port_state) },
@@ -53,7 +52,7 @@ export function LiveStillView({ vehicle, state: s, charging, asleep = false }: {
   return (
     <div className="space-y-3">
       {alert}
-      <Gauges note={asleep ? `As of ${seenWhen(Date.parse(s.at), Date.now())}, while the truck sleeps` : null} items={[lost, battery && { ...battery, large: true }]} />
+      <Gauges note={asleep ? `As of ${seenWhen(Date.parse(s.at), Date.now())}, while the truck sleeps` : null} items={[battery && { ...battery, large: battery.fraction != null }]} />
       <Line>
         <TireGauges state={s} />
         <StatusCard vehicle={vehicle} state={s} />

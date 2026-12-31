@@ -159,6 +159,8 @@ export function SplitRing({ session }: { session: LiveSession }) {
   const around = 2 * Math.PI * r;
   let from = 0;
   return (
+    // Beside the taller tire card, the ring sits in the middle.
+    <div className="[&>section]:flex [&>section]:h-full [&>section]:flex-col [&>section>div]:my-auto">
     <Card title="Where the energy went">
       <div data-testid="live-energy-split" className="flex flex-wrap items-center justify-center gap-6">
         <div className="relative shrink-0" style={{ width: 120, height: 120 }}>
@@ -185,16 +187,19 @@ export function SplitRing({ session }: { session: LiveSession }) {
         </ul>
       </div>
     </Card>
+    </div>
   );
 }
 
 export const degrees = (c: number, unit: TemperatureUnit) => formatTemperature(c, unit, 0);
+// "63 to 82°F": the unit once, so the line holds under a small gauge.
+const degreeRange = (lo: number, hi: number, unit: TemperatureUnit) => `${degrees(lo, unit).replace(/°[CF]$/, "")} to ${degrees(hi, unit)}`;
 
 // The battery's temperature: the ring runs over what this charge or drive has seen, coolest cell to warmest.
-export function batteryGauge(state: VehicleState, unit: TemperatureUnit, seen: { pack_temp_avg_c?: number; pack_temp_min_c?: number; pack_temp_max_c?: number }[], span: "charge" | "drive" | null): Gauge | null {
+export function batteryGauge(state: VehicleState, unit: TemperatureUnit, seen: { pack_temp_avg_c?: number; pack_temp_min_c?: number; pack_temp_max_c?: number }[], span: "charge" | "drive" | "day" | null): Gauge | null {
   const now = state.pack_temp_avg_c;
   const { pack_temp_min_c: cellLo, pack_temp_max_c: cellHi } = state;
-  const cells = cellLo && cellHi ? `${degrees(cellLo, unit)} to ${degrees(cellHi, unit)}` : null;
+  const cells = cellLo && cellHi ? degreeRange(cellLo, cellHi, unit) : null;
   // A truck that sends only its cells still says how warm they are.
   if (!now) return cells ? { id: "cells", title: "Cells, coolest to warmest", value: cells, fraction: null } : null;
   const temps = seen.flatMap((s) => [s.pack_temp_min_c, s.pack_temp_max_c, s.pack_temp_avg_c]).filter((t): t is number => !!t);
@@ -206,7 +211,7 @@ export function batteryGauge(state: VehicleState, unit: TemperatureUnit, seen: {
     title: "Battery temperature",
     value: degrees(now, unit),
     fraction: ranged ? (now - lo) / (hi - lo) : null,
-    caption: ranged ? `this ${span}: ${degrees(lo, unit)} to ${degrees(hi, unit)}` : null,
+    caption: ranged ? `${span === "day" ? "24 hours" : `this ${span}`}: ${degreeRange(lo, hi, unit)}` : null,
     note: cells && `cells ${cells}`,
   };
 }

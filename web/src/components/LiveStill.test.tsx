@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -72,9 +72,26 @@ describe("the Live page while parked", () => {
     expect(light("Doors")).toBe("DoorsRear left door open");
     cleanup();
     show({ closures_unreported: [], locked: true, window_front_left_closed: "closed", window_front_right_closed: "closed", window_rear_left_closed: "closed", window_rear_right_closed: "closed" });
-    for (const name of ["Doors", "Frunk", "Liftgate", "Tailgate", "Windows"]) expect(light(name)).toBe(`${name}Closed`);
+    for (const name of ["Doors", "Frunk", "Liftgate", "Windows"]) expect(light(name)).toBe(`${name}Closed`);
+    expect(light("Tailgate")).toBeUndefined();
     expect(light("Locks")).toBe("LocksLocked");
     expect(screen.queryByTestId("live-truck-view")).not.toBeNull();
+  });
+
+  it("lights the tailgate of an R1T, and of any truck that says it is open", () => {
+    showCharging({ closures_unreported: [] }, { model: "R1T" });
+    expect(light("Tailgate")).toBe("TailgateClosed");
+    expect(light("Liftgate")).toBeUndefined();
+    cleanup();
+    showCharging({ closures_unreported: [], tailgate_closed: false });
+    expect(light("Tailgate")).toBe("TailgateOpen");
+  });
+
+  it("scales the sleeping truck's battery temperature over the last 24 hours, with the unit said once", async () => {
+    const at = new Date().toISOString();
+    vi.spyOn(backend, "samples").mockResolvedValue([{ At: at, VehicleID: "v", pack_temp_min_c: 17, pack_temp_max_c: 28 }] as never);
+    show({ pack_temp_avg_c: 27 });
+    await waitFor(() => expect(screen.getByTestId("gauge-battery-temp").textContent).toMatch(/24 hours: \d+ to \d+°[CF]$/));
   });
 
   it("gives a door and a window of one row one name", () => {
