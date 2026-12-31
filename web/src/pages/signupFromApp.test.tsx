@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { stubFetchRoutes } from "../test/fetchRoutes";
@@ -162,7 +162,7 @@ describe("/signup?from=app", () => {
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "new@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Email me a sign-up link" }));
     const inbox = await screen.findByRole("heading", { name: "Check your inbox" });
-    expect(document.activeElement).toBe(inbox); // a screen reader hears the new page
+    await waitFor(() => expect(document.activeElement).toBe(inbox)); // a screen reader hears the new page; the focus follows the draw
     expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
     expect(screen.getByText(/You may already have an account: open the Rivolt app and sign in\./)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Use another email" }));
