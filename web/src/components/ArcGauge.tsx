@@ -30,9 +30,10 @@ export function ArcGauge({
   useLayoutEffect(() => {
     const el = box.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    // A box reported as 0 is not on screen yet, and reading its size then makes WebKit lay it out in the middle of the delivery
-    // ("ResizeObserver loop completed with undelivered notifications"). The next report carries the size.
-    const ro = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) setFit(Math.min(1, el.clientWidth / size)); });
+    // Take the size from the report, never read it from the page in here: a read makes WebKit lay out whatever has just been added anywhere on
+    // the page, in the middle of the delivery ("ResizeObserver loop completed with undelivered notifications"). A box reported as 0 is not on
+    // screen yet; the next report carries its size.
+    const ro = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) setFit(Math.min(1, e.contentRect.width / size)); });
     ro.observe(el);
     return () => ro.disconnect();
   }, [size]);
