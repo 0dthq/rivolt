@@ -42,6 +42,13 @@ final class ChartScrubTests: XCTestCase {
         }
     }
 
+    func testOnlyASidewaysDragIsTheCharts() {
+        XCTAssertTrue(ChartScrub.isSideways(CGPoint(x: 300, y: 100)))
+        XCTAssertTrue(ChartScrub.isSideways(CGPoint(x: -300, y: 100)))
+        XCTAssertFalse(ChartScrub.isSideways(CGPoint(x: 100, y: -300)))
+        XCTAssertFalse(ChartScrub.isSideways(CGPoint(x: 100, y: 100)))
+    }
+
     func testAChartReadsTheDateUnderTheFinger() throws {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         var told: [Double?] = []
