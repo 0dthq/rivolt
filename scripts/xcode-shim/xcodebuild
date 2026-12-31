@@ -1,0 +1,14 @@
+#!/bin/sh
+# xcodebuild as ios-ci-local.sh runs it: a test run without Xcode's diagnostics after a failure (a "simctl diagnose" of up to 600 s while the job holds the Mac).
+# The caller's own -collect-test-diagnostics wins; MAC_HEAVY_DIAGNOSTICS=1 leaves this file out of PATH.
+PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$(dirname "$0")" | paste -sd: -)
+export PATH
+testing=""
+for a in "$@"; do
+  case "$a" in
+    test|test-without-building) testing=1 ;;
+    -collect-test-diagnostics) testing=""; break ;;
+  esac
+done
+[ -z "$testing" ] || set -- "$@" -collect-test-diagnostics never
+exec xcodebuild "$@"

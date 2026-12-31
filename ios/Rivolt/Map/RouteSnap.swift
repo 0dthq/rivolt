@@ -14,6 +14,8 @@ enum RouteSnap {
         /// Efficiency (mi/kWh) and elevation (m) at this sample, when the drive supports those colour modes (`RouteMetrics`).
         var eff: Double?
         var elev: Double?
+        /// The parked place a drive starts or ends at: its time is made up.
+        var pin = false
     }
 
     typealias Coord = DriveRoute.Point
@@ -205,9 +207,11 @@ enum RouteSnap {
         let firstT = valid.first { $0.t != nil }?.t
         let lastT = valid.last { $0.t != nil }?.t
         var pts: [Point] = []
-        if let start { pts.append(Point(lat: start.lat, lon: start.lon, t: firstT.map { $0 - 60 }, s: 0)) }
+        // A pin on the first or last recorded position adds nothing, and cleaning would keep the pin and drop the recorded time.
+        func on(_ c: Coord, _ p: Point?) -> Bool { c.lat == p?.lat && c.lon == p?.lon }
+        if let start, !on(start, valid.first) { pts.append(Point(lat: start.lat, lon: start.lon, t: firstT.map { $0 - 60 }, s: 0, pin: true)) }
         pts += valid
-        if let end, !same { pts.append(Point(lat: end.lat, lon: end.lon, t: lastT.map { $0 + 60 }, s: 0)) }
+        if let end, !same, !on(end, valid.last) { pts.append(Point(lat: end.lat, lon: end.lon, t: lastT.map { $0 + 60 }, s: 0, pin: true)) }
         guard !valid.isEmpty else { return nil }
         return Path(points: pts, start: lineStart, end: same ? nil : lineEnd, sameSpot: same)
     }
@@ -226,7 +230,7 @@ enum RouteSnap {
     struct Run: Equatable {
         let coords: [Coord]
         let speeds: [Double?]
-        /// The road router guessed this stretch (there was no GPS along it): it is drawn so it plainly looks guessed (`GradientStyle`).
+        /// The road router guessed this stretch (there was no GPS along it). It is drawn like the rest, as on the web.
         var filled = false
         /// Which way of a round trip it belongs to ("out" or "back"); empty on a single drive.
         var way = ""
@@ -273,16 +277,13 @@ enum RouteSnap {
         return Run(coords: coords, speeds: along(a, b), filled: true, extras: more)
     }
 
-    /// How a gradient run is drawn: a recorded one is the full line with a faint glow; one the router filled is the same colours, but about 60% as
-    /// wide at half the opacity and with no glow, so it never passes for measured speed. (MapLibre's line-gradient cannot be dashed.)
+    /// How a gradient run is drawn: the full line with a faint glow, whether the stretch was recorded or the router filled it (the web's look).
     struct GradientStyle: Equatable {
         let width: Double
         let opacity: Double
         let glow: (width: Double, opacity: Double)?
 
-        static func of(_ run: Run) -> GradientStyle {
-            run.filled ? GradientStyle(width: 2.1, opacity: 0.5, glow: nil) : GradientStyle(width: 3.5, opacity: 0.95, glow: (9, 0.18))
-        }
+        static func of(_ run: Run) -> GradientStyle { GradientStyle(width: 3.5, opacity: 0.95, glow: (9, 0.18)) }
 
         static func == (a: GradientStyle, b: GradientStyle) -> Bool {
             a.width == b.width && a.opacity == b.opacity && a.glow?.width == b.glow?.width && a.glow?.opacity == b.glow?.opacity
@@ -294,12 +295,14 @@ enum RouteSnap {
 
     struct Drawing: Equatable {
         var pieces: [Piece]
-        /// Road-routed fills across an unmatched stretch: solid, neutral.
+        /// Filled holes, along a road from the router or the one the other way took: drawn as the recorded line is.
         var routedGaps: [[Coord]]
         /// Stretches nobody could fill: dashed, neutral.
         var gaps: [Gap]
         var start: Coord?
         var end: Coord?
+        /// How much of the recorded trace stands for no recorded position (the web's `filledShare`); 0 before matching.
+        var filledShare = 0.0
         /// A round trip: its legs are drawn as lanes with arrows (`RouteLanes`).
         var laned = false
         /// One line with arrows, on its road: a loop with no road driven both ways.
@@ -359,7 +362,7 @@ enum RouteSnap {
             var kind = 0
         }
 
-        var allCoords: [Coord] { pieces.flatMap(\.coords) + routedGaps.flatMap { $0 } }
+        var allCoords: [Coord] { pieces.flatMap(\.coords) + routedGaps.flatMap { $0 } + gaps.flatMap { [$0.from, $0.to] } }
 
         /// The speed bands this drive uses, slowest first (what the legend lists).
         var usedSpeeds: [Speed] { Speed.allCases.filter { band in pieces.contains { $0.speed == band } } }
@@ -426,9 +429,27 @@ enum RouteSnap {
     /// A round trip's legs drawn as one: every leg's line and colours, the first leg's start and the last leg's end.
     static func merge(_ legs: [Drawing]) -> Drawing? {
         guard let first = legs.first, let last = legs.last else { return nil }
+        // Each leg's share counts by its length, as the web weighs them.
+        let lengths = legs.map { d in
+            d.pieces.reduce(0) { $0 + pathLengthM($1.coords) } + d.routedGaps.reduce(0) { $0 + pathLengthM($1) }
+                + d.gaps.reduce(0) { $0 + pathLengthM([$1.from, $1.to]) }
+        }
+        let all = lengths.reduce(0, +)
+        let share = all > 0 ? zip(lengths, legs).reduce(0) { $0 + $1.0 * $1.1.filledShare } / all : 0
         return Drawing(pieces: legs.flatMap(\.pieces), routedGaps: legs.flatMap(\.routedGaps), gaps: legs.flatMap(\.gaps),
-                       start: first.start, end: last.end ?? last.pieces.last?.coords.last, hasSpeed: legs.contains { $0.hasSpeed },
-                       runs: legs.flatMap(\.runs))
+                       start: first.start, end: last.end ?? last.pieces.last?.coords.last, filledShare: share,
+                       hasSpeed: legs.contains { $0.hasSpeed }, runs: legs.flatMap(\.runs))
+    }
+
+    /// How much of the recorded trace's length lies in holes: steps of `gapDistM` or more between two positions (the web's holeShare).
+    static func holeShare(_ points: [Point]) -> Double {
+        var holes = 0.0, total = 0.0
+        for (a, b) in zip(points, points.dropFirst()) {
+            let m = haversine(a, b)
+            total += m
+            if m >= gapDistM { holes += m }
+        }
+        return total > 0 ? holes / total : 0
     }
 
     /// "13 min" or "1 h 5 min": how long the truck sat at a round trip's stop.
@@ -473,13 +494,15 @@ extension APIClient: RouteSnapSource {}
 extension RouteSnap {
     /// Snaps `path` to roads as the web does: each clean segment through trace_route (walk_or_snap), short ones drawn
     /// as recorded, the ends wrapped with gaps when the match stops short, and every gap filled through route where
-    /// it can be. Nil when nothing could be snapped (the caller keeps the recorded line).
+    /// it can be. A segment the matcher fails on stays as recorded, with the holes around it declared. Nil when the trace is too short to
+    /// draw (or the task was cancelled).
     static func snap(_ path: Path, source: some RouteSnapSource) async -> Drawing? {
         let recorded = path.points
         let cleaned = clean(recorded)
         guard cleaned.count >= 2 else { return nil }
         let (segments, splitGaps, splitBefore) = split(cleaned)
-        guard !segments.isEmpty else { return nil }
+        // No two fixes close enough to make a line: all holes, which still have to be declared (a raw line would pass for recorded road).
+        guard !segments.isEmpty || !splitGaps.isEmpty else { return nil }
         var pieces: [Piece] = []
         var allRuns: [Run] = []
         var gaps = splitGaps
@@ -536,7 +559,8 @@ extension RouteSnap {
                 slots.append((allRuns.count, 0))
             }
         }
-        guard snappedAny else { return nil }
+        // Nothing matched and no hole to declare: the recorded line the caller already draws says it all.
+        guard snappedAny || !gaps.isEmpty else { return nil }
         segmentStart.append(allRuns.count)
         for (j, n) in splitBefore.enumerated() { slots[j].at = segmentStart[n] }
         var fills: [(at: Int, rank: Int, run: Run)] = []
@@ -550,7 +574,7 @@ extension RouteSnap {
             var filled = [[Coord]?](repeating: nil, count: gaps.count)
             for await (i, r) in group { filled[i] = r }
             for (i, g) in gaps.enumerated() {
-                if let r = filled[i], r.count > 1 {
+                if let r = filled[i], r.count > 1, explains(r, g, recorded: recorded) {
                     routed.append(r)
                     let head = nearestPoint(r[0], in: recorded), tail = nearestPoint(r[r.count - 1], in: recorded)
                     if let run = filledRun(r, from: head?.s, to: tail?.s, extras: (head, tail)) { fills.append((slots[i].at, slots[i].rank, run)) }
@@ -564,7 +588,7 @@ extension RouteSnap {
             allRuns.insert(f.element.run, at: f.element.at)
         }
         return Drawing(pieces: pieces, routedGaps: routed, gaps: remaining, start: path.start, end: path.end,
-                       hasSpeed: recorded.contains { $0.s?.isFinite == true }, runs: allRuns)
+                       filledShare: holeShare(cleaned), hasSpeed: recorded.contains { $0.s?.isFinite == true }, runs: allRuns)
     }
 
     /// An end of a matched line this far from the recorded point it stands for is left as it is.

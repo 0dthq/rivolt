@@ -117,7 +117,7 @@ final class DriveTimelineTests: XCTestCase {
             ("drive-timeline-empty-dark", AnyView(card(.loaded(try route(d), samples: []), nil, d).environment(\.colorScheme, .dark))),
         ]
         for (name, content) in renders {
-            let renderer = ImageRenderer(content: content.fixedSize(horizontal: false, vertical: true))
+            let renderer = ImageRenderer(content: content.environment(\.chartScrubs, false).fixedSize(horizontal: false, vertical: true))
             renderer.scale = name.contains("accessibility") ? 1.5 : 3
             let image = try XCTUnwrap(renderer.uiImage, "\(name) did not render")
             XCTAssertGreaterThan(image.size.height, 80, name)

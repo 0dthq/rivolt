@@ -12,7 +12,8 @@ import { webglAvailable } from "./webgl";
 import { styleFor } from "./base";
 import { MapUnavailable, TILES_UNAVAILABLE_TEXT } from "./Unavailable";
 import { BASEMAP_ATTRIBUTION } from "./style";
-import { boundsOf, firstLabelLayer, setDriveRoute, ROUTE_UNIFORM, type LatLng } from "./route";
+import { boundsOf, firstLabelLayer, ROUTE_UNIFORM, type LatLng } from "./route";
+import { inLanes, setTurnRoute } from "./wayRoute";
 import { pinElement, foldCredits, tilesNotice } from "./controls";
 import { setDestinationRoute } from "./destination";
 import { watchDrawn } from "./drawn";
@@ -75,11 +76,12 @@ export function LiveDriveMap({ points, destination = null, height = 280, frameAh
         const track: LatLng[] = pts.map((p) => [p.lat, p.lon]);
         const here = pts[pts.length - 1];
         if (styleReady) {
-          setDriveRoute(map, { track, stops: [0, ROUTE_UNIFORM, 1, ROUTE_UNIFORM] }, flavor, firstLabelLayer(map));
+          const to = dest.current;
+          setTurnRoute(map, track, ROUTE_UNIFORM, [...(here ? [[here.lat, here.lon] as LatLng] : []), ...(to ? [[to.lat, to.lon] as LatLng] : [])], flavor, firstLabelLayer(map), true);
           drawn.markDrawn();
           // The planned route goes under the trail, the pin on top; with no destination both are gone.
           const d = dest.current;
-          setDestinationRoute(map, d ? d.route : [], flavor, map.getLayer("rivolt-track-glow") ? "rivolt-track-glow" : firstLabelLayer(map));
+          setDestinationRoute(map, d ? d.route : [], flavor, map.getLayer("rivolt-track-glow") ? "rivolt-track-glow" : firstLabelLayer(map) ?? (inLanes(map) ? "rivolt-way-casing-0" : undefined));
         }
         const d = dest.current;
         if (d && Number.isFinite(d.lat) && Number.isFinite(d.lon)) {
@@ -124,6 +126,7 @@ export function LiveDriveMap({ points, destination = null, height = 280, frameAh
 
       map.on("style.load", () => { if (context.lost) return; styleReady = true; draw(); });
       const context = followContextLoss(map, () => flavor, () => { styleReady = false; });
+      map.on("zoomend", () => { if (styleReady && inLanes(map)) draw(); });
       cleanups.push(onAppMapFlavor((f) => { flavor = f; box.setAttribute("data-flavor", f); styleReady = false; if (!context.lost) map.setStyle(styleFor(f)); }));
       // A gesture by the person (not the app's own ease) ends the following.
       const stop = (e: { originalEvent?: unknown }) => { if (e.originalEvent) { followTruck = false; setFollowing(false); } };

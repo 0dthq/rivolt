@@ -43,7 +43,7 @@ final class ChargeCurveSnapshotTests: XCTestCase {
     private func render(_ name: String, _ content: some View) throws {
         Theme.registerFonts()
         for scheme in [ColorScheme.light, .dark] {
-            let renderer = ImageRenderer(content: content.environment(\.colorScheme, scheme).fixedSize(horizontal: false, vertical: true))
+            let renderer = ImageRenderer(content: content.environment(\.colorScheme, scheme).environment(\.chartScrubs, false).fixedSize(horizontal: false, vertical: true))
             renderer.scale = 3
             let image = try XCTUnwrap(renderer.uiImage, "\(name) did not render")
             let png = try XCTUnwrap(image.testPNG())

@@ -8,23 +8,20 @@ import { Card } from "./ui";
 import { BarChart, LineChart } from "./charts";
 import { useLiveDestination } from "./useLiveDestination";
 import { destinationRoute } from "../lib/liveDestination";
-import { forVehicle } from "../lib/vehicleSamples";
+import { forVehicle, upToLastSeen } from "../lib/vehicleSamples";
 import { formatTemperature, usePreferences } from "../lib/preferences";
 import { tireWarnings } from "../lib/truckHealth";
 import { formatDriveMode } from "../lib/driveMode";
 import { formatHeading } from "./LivePanel";
 import { formatMoney } from "../lib/ledger";
+import { clock } from "../lib/nowState";
 
 const MI_PER_KM = 0.6213711922;
 const FT_PER_M = 3.2808399;
 
 const LiveDriveMap = lazy(() => import("../map/LiveDriveMap").then((m) => ({ default: m.LiveDriveMap })));
 
-function clock(ms: number): string {
-  return new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
-
-export function LiveDrivingView({ vehicle, state }: { vehicle: Vehicle; state: VehicleState }) {
+export function LiveDrivingView({ vehicle, state, untilMs = null }: { vehicle: Vehicle; state: VehicleState; untilMs?: number | null }) {
   const { distanceUnit, temperatureUnit } = usePreferences();
   const km = distanceUnit === "km";
   const q = useQuery<LiveDrive | null>({ queryKey: ["rivian", "live-drive", vehicle.id], queryFn: () => backend.liveDrive(vehicle.id), refetchInterval: 5_000, retry: 1 });
@@ -39,8 +36,8 @@ export function LiveDrivingView({ vehicle, state }: { vehicle: Vehicle; state: V
     staleTime: 10_000,
   });
   const rows = useMemo(
-    () => (samples.data ?? []).filter((p) => Date.parse(p.At) >= startedMs - 60_000).sort((a, b) => Date.parse(a.At) - Date.parse(b.At)),
-    [samples.data, startedMs],
+    () => upToLastSeen(samples.data ?? [], untilMs).filter((p) => Date.parse(p.At) >= startedMs - 60_000).sort((a, b) => Date.parse(a.At) - Date.parse(b.At)),
+    [samples.data, startedMs, untilMs],
   );
   const points = useMemo(() => {
     const trail = rows.filter((p) => Number.isFinite(p.Lat) && Number.isFinite(p.Lon) && (p.Lat !== 0 || p.Lon !== 0)).map((p) => ({ lat: p.Lat, lon: p.Lon }));
@@ -53,13 +50,14 @@ export function LiveDrivingView({ vehicle, state }: { vehicle: Vehicle; state: V
   const dest = useLiveDestination(vehicle.id);
   const mapDest = useMemo(() => (dest ? { lat: dest.lat, lon: dest.lon, name: dest.name, route: destinationRoute(dest) } : null), [dest]);
   // The server works it out, one figure near the destination and a range far out.
-  const a = dest?.arrival;
+  // A truck out of signal (`untilMs`) promises nothing ahead: no arrival or next stop from an old position.
+  const a = untilMs == null ? dest?.arrival : undefined;
   const arrival = a ? (a.low_pct === a.high_pct ? `${a.low_pct}%` : `${a.low_pct} to ${a.high_pct}%`) : null;
   const nearEnd = !!d && dest?.miles_left != null && dest.miles_left < d.distance_mi;
   const wide = typeof window !== "undefined" && window.matchMedia?.("(min-width: 1024px)").matches;
   const mapHeight = wide ? 600 : 420;
   const cost = d?.estimated_cost ? formatMoney(d.estimated_cost, d.estimated_currency || "USD") : null;
-  const stop = dest?.next_stop;
+  const stop = untilMs == null ? dest?.next_stop : undefined;
   const dist = (mi: number) => (km ? `${(mi / MI_PER_KM).toFixed(mi < 20 ? 1 : 0)} km` : `${mi.toFixed(mi < 20 ? 1 : 0)} mi`);
   // Said quietly under the rest.
   const also = [

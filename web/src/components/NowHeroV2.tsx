@@ -25,6 +25,7 @@ export function nowChip(
 ): string {
   if (v.kind === "asleep" && asleepSinceMs != null)
     return `Asleep · since ${clock(asleepSinceMs)}`;
+  if (v.lastSeenDriving) return `Last seen driving · ${v.lastSeenDriving}`;
   // An old charge or drive says how old it is, where its state stood.
   if (v.stale && (v.kind === "charging" || v.kind === "driving")) return pillText;
   // Plugged in on a charge with no power (starting, or paused): the iPhone's words, and nothing says it is charging.

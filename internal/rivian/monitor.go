@@ -3847,6 +3847,7 @@ func mergeState(prev, next *State) *State {
 	}
 	mergeFloat(&out.HeadingDeg, next.HeadingDeg)
 	mergeFloat(&out.AltitudeM, next.AltitudeM)
+	out.SampleAltitude = next.SampleAltitude
 	mergeFloat(&out.CabinTempC, next.CabinTempC)
 	mergeFloat(&out.OutsideTempC, next.OutsideTempC)
 	mergeFloat(&out.OtaInstallProgress, next.OtaInstallProgress)
