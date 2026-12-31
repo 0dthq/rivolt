@@ -39,7 +39,7 @@ const kwText = (kw: number) => kw.toFixed(kw < 10 ? 1 : 0);
 // One measure of the charge beside its own slim line: the value now (large for the charger's power, the card's second main figure; small
 // for the battery's temperature), under it its name and where it started, and the line over its own time span across the rest of the card.
 // The figure's column has a fixed width and the row a fixed height, so nothing moves when the value or the line arrives.
-function Measure({ value, unit, note, pts, minSpan, color, big, testid, label, extra = null }: { value: string | null; unit: string | null; note: string; pts: Pt[]; minSpan: number; color: string; big: boolean; testid: string; label: string; extra?: ReactNode }) {
+function Measure({ value, unit, note, pts, minSpan, color, big, testid, label, extra = null, wideNote = null }: { value: string | null; unit: string | null; note: string; pts: Pt[]; minSpan: number; color: string; big: boolean; testid: string; label: string; extra?: ReactNode; wideNote?: string | null }) {
   const [ref, { w, h }] = useBox();
   const x0 = pts[0]?.x ?? 0;
   const x1 = pts[pts.length - 1]?.x ?? 0;
@@ -49,6 +49,29 @@ function Measure({ value, unit, note, pts, minSpan, color, big, testid, label, e
   const mid = (lo + hi) / 2;
   const line = pts.length > 1 && x1 > x0 && w > 0 ? thin(pts).map((p) => ({ x: 3 + ((p.x - x0) / (x1 - x0)) * (w - 8), y: h / 2 - ((p.y - mid) / span) * (h - 10) })) : [];
   const end = line[line.length - 1];
+  const spark = (
+    <div ref={ref} className={`min-w-0 flex-1 ${big ? "h-10" : "h-7"}`}>
+        {end && (
+          <svg aria-hidden width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="block overflow-visible" data-testid={`${testid}-line`}>
+            <path d={softPath(line)} fill="none" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" strokeOpacity=".9" />
+            <circle cx={end.x} cy={end.y} r={3} fill={color} />
+          </svg>
+        )}
+      </div>
+  );
+  // A note too long for the figure's column takes the card's width under both.
+  if (wideNote)
+    return (
+      <div data-testid={testid} role="group" aria-label={label} className="min-w-0">
+        <div className="flex min-w-0 items-center gap-3">
+          <p className="w-[8.75rem] max-w-full shrink-0 text-sm font-semibold tabular-nums text-neutral-100">{value ?? "–"}</p>
+          {spark}
+        </div>
+        <p className="text-xs tabular-nums text-neutral-400">
+          {note} · <span data-testid="now-cells">{wideNote}</span>
+        </p>
+      </div>
+    );
   return (
     <div data-testid={testid} role="group" aria-label={label} className="flex min-w-0 items-center gap-3">
       <div className="w-[8.75rem] max-w-full shrink-0">
@@ -59,14 +82,7 @@ function Measure({ value, unit, note, pts, minSpan, color, big, testid, label, e
         </p>
         <p className="whitespace-nowrap text-xs tabular-nums text-neutral-400 max-[359px]:whitespace-normal">{note}</p>
       </div>
-      <div ref={ref} className={`min-w-0 flex-1 ${big ? "h-10" : "h-7"}`}>
-        {end && (
-          <svg aria-hidden width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="block overflow-visible" data-testid={`${testid}-line`}>
-            <path d={softPath(line)} fill="none" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" strokeOpacity=".9" />
-            <circle cx={end.x} cy={end.y} r={3} fill={color} />
-          </svg>
-        )}
-      </div>
+      {spark}
     </div>
   );
 }
@@ -105,14 +121,21 @@ function packRead(series: { packLine: { x: number; y: number }[] } | null, since
 
 // The battery's temperature: only the measured part, with two readings of which the newest is recent. No flat fake line; without them
 // (and while the graph is still collecting, `sinceMs` null) there is no row.
-function PackRow({ nowMs, sinceMs, tempUnit, room = false }: { nowMs: number; sinceMs: number | null; tempUnit: TemperatureUnit; room?: boolean }) {
+function PackRow({ nowMs, sinceMs, tempUnit, room = false, cells = null }: { nowMs: number; sinceMs: number | null; tempUnit: TemperatureUnit; room?: boolean; cells?: string | null }) {
   const series = useContext(SeriesContext);
   const ink = useSoftInk();
   const pts = packRead(series, sinceMs, nowMs);
   const last = pts[pts.length - 1];
   const now = last ? formatTemperature(last.y, tempUnit) : null;
   const delta = last ? Math.round((last.y - pts[0].y) * (tempUnit === "f" ? 1.8 : 1)) : 0;
-  if (!last) return room ? <div aria-hidden className="mt-2 h-9" /> : null;
+  if (!last)
+    return cells ? (
+      <p data-testid="now-cells" className={`mt-2 text-xs tabular-nums text-neutral-400 ${room ? "h-9" : ""}`}>
+        Battery {cells}
+      </p>
+    ) : room ? (
+      <div aria-hidden className="mt-2 h-9" />
+    ) : null;
   return (
     <div className="mt-2">
       <Measure
@@ -121,6 +144,7 @@ function PackRow({ nowMs, sinceMs, tempUnit, room = false }: { nowMs: number; si
         value={now}
         unit={null}
         note={`Battery · from ${formatTemperature(pts[0].y, tempUnit)}`}
+        wideNote={cells}
         label={`Battery temperature ${now} now, ${delta === 0 ? "unchanged" : `${delta > 0 ? "up" : "down"} ${Math.abs(delta)} degrees`} over the charge`}
         pts={pts}
         minSpan={PACK_MIN_SPAN_C}
@@ -130,7 +154,7 @@ function PackRow({ nowMs, sinceMs, tempUnit, room = false }: { nowMs: number; si
   );
 }
 
-export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = "c", old = false, offline = false }: { nowMs: number; nowPct: number; targetPct: number | null; etaHours: number | null; tempUnit?: TemperatureUnit; old?: boolean; offline?: boolean }) {
+export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = "c", old = false, offline = false, cells = null }: { nowMs: number; nowPct: number; targetPct: number | null; etaHours: number | null; tempUnit?: TemperatureUnit; old?: boolean; offline?: boolean; cells?: string | null }) {
   const series = useContext(SeriesContext);
   const { open, soc, startPct } = series ?? { open: undefined, soc: [], startPct: null };
   const [ref, { w, h }] = useBox();
@@ -176,7 +200,7 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
       <div data-testid="now-charge-graph-collecting" className="flex min-w-0 flex-col">
         <GraphHead title="Battery while charging" change={null} right={<span className="block text-sm">&nbsp;</span>} />
         <p className="flex h-[104px] items-center text-xs text-neutral-400 min-[900px]:h-[200px]">Collecting this charge's first minutes. The graph appears shortly.</p>
-        <PackRow nowMs={nowMs} sinceMs={null} tempUnit={tempUnit} room={series?.waited || !open} />
+        <PackRow cells={cells} nowMs={nowMs} sinceMs={null} tempUnit={tempUnit} room={series?.waited || !open} />
       </div>
     );
   }
@@ -282,7 +306,7 @@ export function NowChargeGraph({ nowMs, nowPct, targetPct, etaHours, tempUnit = 
           </svg>
         )}
       </div>
-      <PackRow nowMs={nowMs} sinceMs={first.x} tempUnit={tempUnit} room={series?.waited} />
+      <PackRow cells={cells} nowMs={nowMs} sinceMs={first.x} tempUnit={tempUnit} room={series?.waited} />
     </div>
   );
 }

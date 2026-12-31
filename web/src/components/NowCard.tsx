@@ -34,6 +34,7 @@ import NowSlot, { shownCharge, pickFix, slotShown, slotView, type SlotDrive } fr
 import { useDesignPreview } from "../lib/config";
 import { inDemo } from "../lib/demo";
 import { cabinValue, comfortParts } from "../lib/comfort";
+import { ChargerWarning, ClosureNote, EnergySplit, cellsText, chargerWarning } from "./NowFacts";
 import { otaNowLine, otaStepFromState } from "../lib/truckHealth";
 import { cardHeight, cardKind, placeholderHeight, rememberCardHeight, hadDestination } from "../lib/nowCardSize";
 import { formatDistance, usePreferences, type DistanceUnit } from "../lib/preferences";
@@ -345,6 +346,10 @@ export default function NowCard({
   const pill = statusPill(view);
   // Only while the frame is live: a stale or offline truck shows none, so an old "Pet mode on" never reads as current.
   const comfort = offline || view.stale ? [] : comfortParts(state);
+  // Only from a live reading; a parked truck's doors sit beside where it is, a charging one's trouble under its power.
+  const fresh = !offline && !view.stale;
+  const warning = fresh ? chargerWarning(view.kind, state) : null;
+  const closures = fresh && view.kind !== "driving" && view.kind !== "charging" ? <ClosureNote state={state} /> : null;
   const cabin = offline || view.stale ? null : cabinValue(state, temperatureUnit);
   // While the truck says it is installing a software update and the frame is live: it explains why the truck may stop answering.
   // The truck's own update step from the live state (`ota_step`): the one source Now and the Truck page share.
@@ -448,12 +453,13 @@ export default function NowCard({
         holdHeight={holdHeight}
         holdPending={parkedPending || (driveGraphOn && (drivePending || driveOut))}
         soft={answerFirst}
-        between={soft ? (shape.powerKw != null ? <ChargePowerRow powerKw={shape.powerKw} /> : null) : way ?? (driveGraphOn && (old ? hadDestination(vehicleID) : driveDest.expected) ? <div aria-hidden className="h-[34px]" /> : null)}
+        placeNote={closures}
+        between={soft ? (shape.powerKw != null || (warning && view.kind === "charging") ? <>{shape.powerKw != null && <ChargePowerRow powerKw={shape.powerKw} />}{warning && view.kind === "charging" && <ChargerWarning warning={warning} className="mt-1" />}</> : null) : way ?? (driveGraphOn && (old ? hadDestination(vehicleID) : driveDest.expected) ? <div aria-hidden className="h-[34px]" /> : null)}
         destination={driveDest}
         parkedChange={parkedSeries ? parkedSummary(parkedSeries, view.soc > 0 ? view.soc : null) : null}
         placeRow={parkedMapGone && !!parkedPlace && !!fix}
         tempsPending={old && nowQ.isPending}
-        graph={soft ? <NowChargeGraph nowMs={nowMs} nowPct={view.soc} targetPct={view.limitPct} etaHours={shape.etaHours} tempUnit={temperatureUnit} old={old} offline={offline || shape.starting} /> : parkedSeries ? <ParkedGraph series={parkedSeries} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} oldAt={old ? view.lastContactMs : null} /> : parkedRoom ? <ParkedGraphPlaceholder old={old} /> : driveFrame ? <DriveGraph failed={driveFailed} series={driveSeries} startedMs={driveStartedMs} nowMs={nowMs} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} note={legendNote(old ? undefined : state.gear, state.drive_mode)} startNamed={way != null} old={old} /> : driveKept || (driveGraphOn && driveOut) ? <DriveGraphPlaceholder unit={distanceUnit} note={legendNote(old ? undefined : state.gear, state.drive_mode)} text={driveKept ? (driveErrored ? "Couldn't load this graph." : "Nothing to graph yet.") : undefined} /> : null}
+        graph={soft ? <><NowChargeGraph nowMs={nowMs} nowPct={view.soc} targetPct={view.limitPct} etaHours={shape.etaHours} tempUnit={temperatureUnit} old={old} offline={offline || shape.starting} cells={fresh ? cellsText(state, temperatureUnit) : null} />{!offline && !view.stale && sessionQ.data?.active && <EnergySplit session={sessionQ.data} />}</> : parkedSeries ? <ParkedGraph series={parkedSeries} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} oldAt={old ? view.lastContactMs : null} /> : parkedRoom ? <ParkedGraphPlaceholder old={old} /> : driveFrame ? <DriveGraph failed={driveFailed} series={driveSeries} startedMs={driveStartedMs} nowMs={nowMs} unit={distanceUnit} nowPct={view.soc > 0 ? view.soc : null} note={legendNote(old ? undefined : state.gear, state.drive_mode)} startNamed={way != null} old={old} /> : driveKept || (driveGraphOn && driveOut) ? <DriveGraphPlaceholder unit={distanceUnit} note={legendNote(old ? undefined : state.gear, state.drive_mode)} text={driveKept ? (driveErrored ? "Couldn't load this graph." : "Nothing to graph yet.") : undefined} /> : null}
         parkedRows={parkedSeries ? <ParkedRows series={parkedSeries} unit={distanceUnit} /> : parkedRoom ? <div aria-hidden className="hidden h-[110px] min-[900px]:block" /> : null}
         nowMs={nowMs}
         // The graph's figures say the time asleep today.
@@ -483,6 +489,7 @@ export default function NowCard({
                 {otaNowLine(installing)}
               </p>
             )}
+            {warning && !(soft && view.kind === "charging") && <ChargerWarning warning={warning} className="mt-2" />}
             {comfort.length > 0 && (
               <p data-testid="now-comfort" className="mt-2 text-xs text-neutral-300">
                 {comfort.join(" · ")}

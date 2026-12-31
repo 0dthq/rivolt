@@ -1,0 +1,1 @@
+- Now shows where a charge's energy went, the coldest and warmest battery cell, a slow or faulty charger, and what is open or unlocked on a parked truck.

@@ -299,6 +299,11 @@ export type LiveSession = {
   kilometers_charged_per_hour: number;
   range_added_km: number;
   total_charged_energy_kwh: number;
+  // Where the charger's energy went so far (the truck's own breakdown; absent or 0 without one).
+  pack_kwh?: number;
+  thermal_kwh?: number;
+  outlets_kwh?: number;
+  system_kwh?: number;
   soc_pct: number;
   current_price: string;
   current_currency: string;
@@ -343,6 +348,8 @@ export type VehicleState = {
   tonneau_closed: boolean;
   // The closure fields above the truck never reported ("locked", "doors", ...): nothing is shown for them.
   closures_unreported?: string[];
+  // Every door, closure and lock this model has was reported.
+  closures_complete?: boolean;
   cabin_temp_c: number;
   outside_temp_c: number;
   // High-voltage battery pack cell temperatures (°C), from the Parallax

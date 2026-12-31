@@ -84,6 +84,7 @@ export default function NowHeroV2({
   graph = null,
   parkedRows = null,
   between = null,
+  placeNote = null,
   destination = null,
   parkedChange = null,
   placeRow = false,
@@ -118,6 +119,8 @@ export default function NowHeroV2({
   graph?: React.ReactNode;
   // Between the answer and the graph: the charger's power, or the drive's way line.
   between?: React.ReactNode;
+  // Said with where the truck is (its doors and locks).
+  placeNote?: React.ReactNode;
   // Driving: where the truck's navigation is taking it; `known` false says nothing about it either way.
   destination?: { destination: LiveDestination | null; known: boolean } | null;
   // Parked: the battery lost since parking (the parked graph's series).
@@ -273,6 +276,7 @@ export default function NowHeroV2({
           {/* Cut 16 px past the line, not at it, so the (i) keeps its tap target; a wrapped sky word starts below that. */}
           {outside && cond(outside, "pointer-events-none -my-4 h-13 flex-1 content-start justify-end gap-y-4 overflow-hidden py-4", true)}
         </div>
+        {placeNote && <div className="basis-full">{placeNote}</div>}
         <span aria-hidden className="h-0 basis-full" />
         {ordered.filter((c) => c !== outside).map((c) => cond(c, "pointer-events-none"))}
         {tempsPending && <span aria-hidden className="h-5 basis-full" />}
@@ -354,6 +358,7 @@ export default function NowHeroV2({
           ) : (
             <>
               {stateSlot && <div className={`${left} ${rule} empty:hidden ${mapBeside}`}>{stateSlot}</div>}
+              {placeNote && <div className={`${left} empty:hidden`}>{placeNote}</div>}
               {(condBlock || info) && (
                 <div className={`${left} ${rule} space-y-2`}>
                   {condBlock}
