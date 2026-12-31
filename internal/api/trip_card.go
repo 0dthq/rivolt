@@ -153,6 +153,13 @@ func (a *wholeTripAPI) card(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 			}
 		}
 		last := ends[len(ends)-1][0]
+		// The leg that reached the furthest point may be the one an own trip left out: then a picked drive's stay is further than the way there.
+		if t.Own != nil && t.Own.Gaps {
+			from := ends[0][0]
+			if p, ok := furthestStay(t.Trip.DriveIDs, ends, in.Drives, home); ok && tripshare.DistM(p[0], p[1], from[0], from[1]) > tripshare.DistM(far[0], far[1], from[0], from[1]) {
+				far = p
+			}
+		}
 		out.End = area(far[0], far[1])
 		if out.End == out.Start && area(last[0], last[1]) == out.Start {
 			// A round trip whose way there and back isn't known, such as an own trip with drives left out: the furthest place the truck stayed.

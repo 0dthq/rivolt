@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -89,12 +90,13 @@ func TestOwnTrip_WholeOutingReadsTheSame(t *testing.T) {
 	}
 }
 
-// What was left out is never spoken about: no way there or back, no quiet days, no parked loss across it, no trouble told in part.
+// What was left out is never spoken about: no quiet days, no parked loss across it, no trouble told in part.
 func TestOwnTrip_GapsAreNotGuessed(t *testing.T) {
 	in := wholeTripInput()
 	in.Own = []OwnTrip{ownTrip(in, "a", []string{"d1", "d2", "d5"}, []string{"f1", "f2", "f3", "again"})}
 	w := buildOwn(t, in, "a")
-	if !w.Own.Gaps || len(w.Directions) != 0 {
+	// The way there and back is still told: the truck's places on either side of what was left out are known (owntrips_directions_test.go).
+	if !w.Own.Gaps || !maps.Equal(w.Directions, map[string]string{"d1": DirectionOut, "d2": DirectionOut, "d5": DirectionBack}) {
 		t.Errorf("gaps %v, directions %v", w.Own.Gaps, w.Directions)
 	}
 	var days []string

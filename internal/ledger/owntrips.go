@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -275,15 +276,54 @@ func BuildOwnTrip(in Input, tripID string, loc *time.Location) (WholeTrip, bool)
 	return WholeTrip{}, false
 }
 
-// ownDirections are the way there and back, told only for a set that is one whole outing: it begins at home and nothing in it is missing or left out.
-// One that doesn't end at home is read like a trip still under way.
+// ownDirections are the way there and back of a set that begins at home. One that doesn't end there is read like a trip still under way. Where
+// something was left out, or a picked drive is gone, the truck's move from where one picked drive ended to where the next began stands in for it
+// as one leg. Nothing is told when an end of such a leg isn't known, or when the truck came home in the middle and went out again: that isn't
+// one way there and back.
 func ownDirections(evs []tripEvent, home *LatLon, info OwnTripInfo) map[string]string {
 	ds := outingDrives(evs)
-	if len(ds) == 0 || info.Gaps || info.MissingDrives > 0 || !isHomePoint(ds[0].StartLat, ds[0].StartLon, home) {
+	if len(ds) == 0 || !isHomePoint(ds[0].StartLat, ds[0].StartLon, home) {
 		return map[string]string{}
 	}
+	var legs []string // ids of the stand-ins
+	if info.Gaps || info.MissingDrives > 0 {
+		var all []tripEvent
+		out, returned := false, false
+		add := func(d *Drive) {
+			all = append(all, tripEvent{drive: d})
+		}
+		for i, d := range ds {
+			if pointOf(d.StartLat, d.StartLon) == nil || pointOf(d.EndLat, d.EndLon) == nil {
+				return map[string]string{}
+			}
+			if i > 0 {
+				p := ds[i-1]
+				if !within(d.StartLat, d.StartLon, LatLon{*p.EndLat, *p.EndLon}, siteKM) {
+					id := "gap:" + strconv.Itoa(i)
+					legs = append(legs, id)
+					add(&Drive{ID: id, StartLat: p.EndLat, StartLon: p.EndLon, EndLat: d.StartLat, EndLon: d.StartLon})
+				}
+			}
+			add(d)
+		}
+		for _, e := range all {
+			switch {
+			case isHomePoint(e.drive.EndLat, e.drive.EndLon, home):
+				returned = out
+			case returned:
+				return map[string]string{}
+			default:
+				out = true
+			}
+		}
+		evs = all
+	}
 	last := ds[len(ds)-1]
-	return directionsOf(evs, home, !isHomePoint(last.EndLat, last.EndLon, home))
+	dirs := directionsOf(evs, home, !isHomePoint(last.EndLat, last.EndLon, home))
+	for _, id := range legs {
+		delete(dirs, id)
+	}
+	return dirs
 }
 
 // OwnTripOf is the own trip that has any of an automatic trip's activities: while it exists, that one is listed instead.

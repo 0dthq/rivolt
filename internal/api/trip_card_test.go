@@ -132,6 +132,13 @@ func TestTripCard_OneWayHasNoWays(t *testing.T) {
 }
 
 func TestTripCard_OwnRoundTripSaysWhereItWent(t *testing.T) {
+	// Left out: a short drive at the far end, then the leg that got there. The way there and back is told in both.
+	for _, skip := range []string{"local", "d2"} {
+		t.Run(skip, func(t *testing.T) { ownRoundTripCard(t, skip) })
+	}
+}
+
+func ownRoundTripCard(t *testing.T, skip string) {
 	a := cardFixture()
 	load := a.ledger.load
 	a.ledger.load = func(ctx context.Context, u uuid.UUID, v string, from, to time.Time) ([]ledger.Charge, []ledger.Drive, error) {
@@ -144,7 +151,7 @@ func TestTripCard_OwnRoundTripSaysWhereItWent(t *testing.T) {
 	_, ds, _ := a.ledger.load(context.Background(), id, "", time.Time{}, time.Time{})
 	own := ledger.OwnTrip{ID: id.String(), VehicleID: "veh-1"}
 	for _, d := range ds {
-		if d.ID != "local" {
+		if d.ID != skip {
 			own.Items = append(own.Items, ledger.OwnItem{Kind: ledger.KindDrive, ID: d.ID, StartedAt: d.StartedAt, EndedAt: d.EndedAt})
 		}
 	}
