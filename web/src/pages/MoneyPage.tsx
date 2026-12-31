@@ -440,10 +440,8 @@ function Statement({
               {formatMoney(m.spend.billed_total, cur)} billed by Rivian
               {m.billed_sessions != null && <span className="text-neutral-500"> · {m.billed_sessions} {m.billed_sessions === 1 ? "session" : "sessions"}</span>}
             </span>
-            <span className="text-neutral-400">
-              {formatMoney(m.spend.estimated_total, cur)} estimated
-              {m.estimated_sessions != null && <span className="text-neutral-500"> · {m.estimated_sessions} {m.estimated_sessions === 1 ? "session" : "sessions"}</span>}
-            </span>
+            <NotBilled label="estimated" total={m.spend.estimated_total - (m.spend.confirmed_total ?? 0)} sessions={m.estimated_sessions == null ? null : m.estimated_sessions - (m.spend.confirmed_sessions ?? 0)} currency={cur} />
+            {(m.spend.confirmed_sessions ?? 0) > 0 && <NotBilled label="confirmed" total={m.spend.confirmed_total ?? 0} sessions={m.spend.confirmed_sessions ?? 0} currency={cur} />}
           </p>
         )}
 
@@ -740,6 +738,17 @@ export function CsvDownloadLink({ month, vehicleID, disabled, proOnly = false, o
 // One-time notice (per device): fast-charging sessions without the user's own rate are now estimated from a typical price,
 // not an old table. Hidden for good once dismissed.
 const OBSERVED_NOTICE_KEY = "rivolt.money.observedNotice.v1";
+// One part of the month that Rivian did not bill.
+function NotBilled({ label, total, sessions, currency }: { label: string; total: number; sessions: number | null; currency: string }) {
+  if (sessions === 0) return null;
+  return (
+    <span className="text-neutral-400">
+      {formatMoney(total, currency)} {label}
+      {sessions != null && <span className="text-neutral-500"> · {sessions} {sessions === 1 ? "session" : "sessions"}</span>}
+    </span>
+  );
+}
+
 function ObservedEstimateNotice() {
   const [gone, setGone] = useState(() => {
     try {

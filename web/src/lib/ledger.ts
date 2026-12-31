@@ -193,6 +193,9 @@ export type MonthSummary = {
     // rivian_receipts: the total split into what Rivian billed and what we estimate.
     billed_total?: number | null;
     estimated_total?: number | null;
+    // The confirmed network and typical prices inside estimated_total: not billed, and no longer estimates.
+    confirmed_total?: number | null;
+    confirmed_sessions?: number;
   };
   // rivian_receipts: sessions with and without a matched Rivian receipt this month.
   billed_sessions?: number;
@@ -456,7 +459,11 @@ export function sourceLabel(
     case "network_estimate":
       return `${hasOpenNetworkState(r) ? "Estimated, confirm" : isConfirmedNetwork(r) ? "Confirmed" : "Estimate"}${r.network ? ` · ${r.network}` : ""}${rate}`;
     case "observed_estimate":
-      if (!hasOpenNetworkState(r) && isConfirmedNetwork(r)) return `Confirmed${r.network ? ` · ${r.network}` : ""}${rate}`;
+      if (!hasOpenNetworkState(r) && isConfirmedNetwork(r)) {
+        // Still says it is a typical price, not the person's own rate.
+        const month = monthLabelShort(r.estimate_month);
+        return `Confirmed · ${month ? `typical price seen by DCFC Tracker, ${month}` : "typical observed price (date unknown)"}${r.network ? ` · ${r.network}` : ""}${rate}`;
+      }
       // Never an undated tracker figure: without a month it says so.
       return `${monthLabelShort(r.estimate_month) ? `Estimate: typical price seen by DCFC Tracker, ${monthLabelShort(r.estimate_month)}` : "Estimate (typical observed price, date unknown)"}${r.network ? ` · ${r.network}` : ""}${rate}`;
     case "user":

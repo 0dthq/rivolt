@@ -180,7 +180,7 @@ describe("a confirmed typical price", () => {
     expect(grammarFor({ ...r, network_state: "estimated" })).toBe("estimated");
     expect(sourceLabel({ ...r, network_state: "estimated" }, "USD")).toContain("Estimate: typical price");
     expect(grammarFor({ ...r, network_state: "confirmed" })).toBe("recorded");
-    expect(sourceLabel({ ...r, network_state: "confirmed" }, "USD")).toBe("Confirmed · EVgo · $0.60/kWh");
+    expect(sourceLabel({ ...r, network_state: "confirmed" }, "USD")).toBe("Confirmed · typical price seen by DCFC Tracker, Dec 2026 · EVgo · $0.60/kWh");
   });
 });
 

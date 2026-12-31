@@ -294,7 +294,7 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
   // The detection's network name isn't on an unpriced charge: name it from the user's networks list by its slug.
   const nets = useQuery({ queryKey: ["charging-networks"], queryFn: () => backend.getChargingNetworks(), staleTime: 60_000, enabled: needsRate && !(r.network || rateSession?.network) });
   const rateName = r.network || rateSession?.network || networkNameFromSlug(nets.data, rateSlug);
-  const observed = !isConfirmedNetwork(rl) && ((live.length === r.sessions.length && r.cost_source === "observed_estimate") || live.some((x) => x.cost_source === "observed_estimate"));
+  const observed = (live.length === r.sessions.length && r.cost_source === "observed_estimate") || live.some((x) => x.cost_source === "observed_estimate");
   const rateAction = unpriced ? null : needsRate ? `Set your rate${rateName ? ` for ${rateName}` : ""}` : observed ? "Set your rate" : null;
   const confirmable = !needsRate && !unpriced && !addPrice && g !== "suspect" && confirmPending;
   const action = needsRate || unpriced ? null : addPrice ? "Add price" : g === "suspect" ? "Fix price" : confirmPending ? "Confirm" : null;
@@ -374,7 +374,7 @@ export function ReceiptRow({ r, currency }: { r: Receipt; currency: string }) {
               // With the Confirm button or the green mark below, a grey word would say it twice. A typical public price keeps
               // its line: the panel does not say it is not the person's rate.
               <span className={g === "suspect" || g === "pending" ? "text-amber-300/90" : "text-neutral-500"}>
-                {billedMode && r.cost_source !== "rivian" && g !== "unknown" && g !== "pending" && g !== "free" && (
+                {billedMode && r.cost_source !== "rivian" && g !== "unknown" && g !== "pending" && g !== "free" && !(g === "recorded" && isConfirmedNetwork(rl)) && (
                   <span data-price-label="estimated" className="font-medium text-neutral-300">Estimated · </span>
                 )}
                 {sourceLabel(rl, currency)}
