@@ -55,8 +55,9 @@ export function fillFromOtherWay<W extends Way>(legs: W[], recorded: SnapPoint[]
   return legs.map((leg, n) => leg.gaps.reduce((done, gap) => {
     const i = done.track.findIndex((q, k) => same(q, gap.from) && !!done.track[k + 1] && same(done.track[k + 1], gap.to));
     if (i < 0) return done;
-    // Cleaned as the matcher cleans them: one stray fix inside the hole must not hide how long it took.
-    const seconds = secondsAcross(cleanTrace(recorded[n] ?? []), gap.from, gap.to);
+    // Cleaned as the matcher cleans them: one stray fix inside the hole must not hide how long it took. Pins go first: they have no
+    // recorded time, and cleaning would keep a pin in place of the fix that lies on it.
+    const seconds = secondsAcross(cleanTrace((recorded[n] ?? []).filter((q) => !q.pin)), gap.from, gap.to);
     for (const [m, other] of legs.entries()) {
       const road = m !== n ? along(other, gap, seconds) : null;
       if (!road) continue;

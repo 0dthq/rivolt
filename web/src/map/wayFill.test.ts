@@ -36,6 +36,8 @@ describe("fillFromOtherWay", () => {
     const [from, to] = recorded(10)[0];
     const stray = { lat: at(5000, 1000)[0], lon: at(5000, 1000)[1], t: 5 };
     expect(fillFromOtherWay([out, back], [[from, stray, to]])[0]).toBe(out);
+    // The start pin on the first fix.
+    expect(fillFromOtherWay([out, back], [[{ ...from, t: -60, pin: true }, from, to]])[0]).toBe(out);
   });
 
   it.each([
