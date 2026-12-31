@@ -67,7 +67,7 @@ func TestIdentityRevokerClearsHydraAndKratos(t *testing.T) {
 	if err := r.RevokeRemembered(context.Background(), uuid.New()); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"GET /admin/identities", "DELETE /admin/oauth2/auth/sessions/login", "DELETE /admin/oauth2/auth/sessions/consent", "DELETE /admin/identities/kid-1/sessions"}
+	want := []string{"GET /admin/identities", "DELETE /admin/identities/kid-1/sessions", "DELETE /admin/oauth2/auth/sessions/login", "DELETE /admin/oauth2/auth/sessions/consent"}
 	if strings.Join(f.calls, "|") != strings.Join(want, "|") {
 		t.Errorf("calls %v, want %v", f.calls, want)
 	}

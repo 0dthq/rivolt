@@ -86,6 +86,7 @@ import (
 	"github.com/apohor/rivolt/internal/outbox"
 	"github.com/apohor/rivolt/internal/packhealth"
 	"github.com/apohor/rivolt/internal/passkeys"
+	"github.com/apohor/rivolt/internal/passwordreset"
 	"github.com/apohor/rivolt/internal/peakrate"
 	"github.com/apohor/rivolt/internal/planleg"
 	"github.com/apohor/rivolt/internal/plugreminder"
@@ -543,7 +544,7 @@ func runServer() {
 		pgPool = p
 		logger.Info("postgres connected")
 		// What this process runs with, for the admin site's Deploy config page (no secret values; see internal/deployconfig).
-		writeDeployConfig(ctx, role, pgPool, deployConfigReport(os.Getenv, os.Environ(), os.Hostname, role, api.RunningVersion(version)), logger)
+		writeDeployConfig(ctx, sigCtx.Done(), role, pgPool, deployConfigReport(os.Getenv, os.Environ(), os.Hostname, role, api.RunningVersion(version)), logger)
 		// Read-only reporting role (Grafana's Postgres datasource):
 		// SELECT on an allowlist of non-secret tables. The role is
 		// created by CNPG on its own schedule, so re-apply after boot
@@ -2585,6 +2586,7 @@ func runServer() {
 				}
 				appMetrics.LeaseAcquireToFrame.WithLabelValues(state).Observe(seconds)
 			})
+			coord.SetSeedObserver(monitorRegistry.SeedReadAt)
 			coord.SetHandoffObserver(monitorRegistry.SessionKind,
 				func(reason string, wait time.Duration, hasWait bool) {
 					appMetrics.RolloutHandoffsTotal.WithLabelValues(reason).Inc()
@@ -3416,6 +3418,7 @@ func runServer() {
 		if signupRequestStore != nil {
 			jobs = append(jobs, retention.Job{Name: "signup_requests", Run: signupRequestStore.PurgeStale})
 		}
+		jobs = append(jobs, retention.Job{Name: "password_resets", Run: passwordreset.New(pgPool).Purge})
 		// The telemetry archive runs before the sample jobs: thinning and
 		// retention only touch months it has verified.
 		if archiveOn {

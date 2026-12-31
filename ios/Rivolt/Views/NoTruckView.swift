@@ -13,12 +13,15 @@ enum Onboarding {
 
     static let title = "Connect your Rivian"
     /// The older one-paragraph screen's words; the guided step below replaced it where the server says nothing about discovery.
-    static let explanation = "Rivolt records the drives, charges and costs of your own Rivian, so it needs your Rivian account. Your Rivian password is used once, to sign in to Rivian, and is never stored. Rivolt reads your truck's data and sends no commands to it."
+    static let explanation = "Rivolt records the drives, charges and costs of your own Rivian, so it needs your Rivian account. Your Rivian password is used once, to sign in to Rivian, and is never stored. The app only reads your truck's data: it can't unlock or control your truck."
     static let sampleCaption = "No Rivian yet, or just curious? The sample truck shows what Rivolt does, with made-up data."
 
-    // The guided step: what Rivolt does with the connection (the App Store "Trust" screenshot's words), then the three steps.
+    // The guided step: what Rivolt does with the connection, then the three steps.
     static let lead = "Rivolt records the drives, charges and costs of your own Rivian. To start, connect the Rivian account your truck is on."
-    static let reassurance = ["Read-only.", "Never sends commands to your truck.", "Your Rivian password isn't stored."]
+    /// What a new truck shows at once and what comes later (the web's SignupChoice says the same).
+    static let rightAway = "Battery, range and where it's parked show up right away. Drives and charges are recorded from then on."
+    static let trial = "30 days free, no card."
+    static let reassurance = ["The app only reads.", "It can't unlock or control your truck.", "Your Rivian password isn't stored."]
     static let steps = [
         "Tap Connect and sign in with the email and password of your Rivian app.",
         "If Rivian sends you a code, enter it on the next screen.",
@@ -26,6 +29,12 @@ enum Onboarding {
     ]
     static let connect = "Connect"
     static let demo = "Try the demo truck first"
+    /// The trial line, only for an account whose trial starts with its first truck: not where the server does not bill, nor for an account that
+    /// has another plan or has used its trial.
+    static func trialLine(for plan: PlanState) -> String? {
+        if case .trial(endsOn: nil, endsDay: nil) = plan { return trial }
+        return nil
+    }
     static let demoCaption = "A sample truck with made-up data. Nothing you do there is saved, and you can connect yours any time."
 }
 
@@ -130,6 +139,7 @@ struct NoTruckView: View {
     var body: some View {
         ScrollView {
             NoTruckContent(onConnect: { signInToRivian = true }, discovery: discovery, notice: notice, checking: checking,
+                           trial: Onboarding.trialLine(for: plan),
                            onCheck: { Task { checking = true; await onCheck(); checking = false } },
                            onSample: { state.enterDemoFromAccount() },
                            onPro: plan == .off ? nil : { showPro = true })
@@ -152,6 +162,8 @@ struct NoTruckContent: View {
     var discovery: DiscoveryView?
     var notice: String?
     var checking = false
+    /// "30 days free, no card." where that is what this account gets.
+    var trial: String?
     var onCheck: () -> Void
     var onSample: () -> Void
     /// Opens the Rivolt Pro sheet (the one in Settings). nil where the server does not bill: an account without a Rivian can still see its plan,
@@ -173,6 +185,7 @@ struct NoTruckContent: View {
         Text(Onboarding.title).font(Theme.sans(ThemeTokens.typeHeadline, .semibold, relativeTo: .title3)).foregroundStyle(Theme.textPrimary)
             .accessibilityAddTraits(.isHeader)
         Text(Onboarding.lead).themeText(.value, color: Theme.textBody).fixedSize(horizontal: false, vertical: true)
+        Text(Onboarding.rightAway).themeText(.value, color: Theme.textBody).fixedSize(horizontal: false, vertical: true)
         VStack(alignment: .leading, spacing: 2 * Theme.unit) {
             ForEach(Onboarding.reassurance, id: \.self) { line in
                 HStack(alignment: .firstTextBaseline, spacing: 2 * Theme.unit) {
@@ -198,6 +211,9 @@ struct NoTruckContent: View {
         }
         .buttonStyle(ThemeButtonStyle())
         .accessibilityIdentifier("connect.open")
+        if let trial {
+            Text(trial).themeText(.subline, color: Theme.textBody).frame(maxWidth: .infinity)
+        }
         Button(action: onSample) {
             Text(Onboarding.demo).frame(maxWidth: .infinity)
         }
@@ -205,18 +221,16 @@ struct NoTruckContent: View {
         .accessibilityIdentifier("connect.demo")
         Text(Onboarding.demoCaption).themeText(.caption).fixedSize(horizontal: false, vertical: true)
         if let notice { Text(notice).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true) }
-        Divider().overlay(Theme.border).padding(.vertical, Theme.unit)
-        Button(action: onCheck) {
-            Text(checking ? "Checking…" : "I've connected it, check again").frame(maxWidth: .infinity)
+        Divider().overlay(Theme.border)
+        VStack(spacing: 0) {
+            Button(checking ? "Checking…" : "I've connected it, check again", action: onCheck).disabled(checking)
+            proLink
         }
-        .buttonStyle(ThemeSecondaryButtonStyle())
-        .disabled(checking)
-        if let onPro {
-            Button(action: onPro) {
-                Text("Rivolt Pro").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(ThemeSecondaryButtonStyle())
-        }
+        .buttonStyle(ThemeTextButtonStyle())
+    }
+
+    @ViewBuilder private var proLink: some View {
+        if let onPro { Button("Rivolt Pro", action: onPro).buttonStyle(ThemeTextButtonStyle()) }
     }
 
     /// The server says where finding the vehicles stands (looking, none, reconnect): its words, as before.
@@ -244,11 +258,6 @@ struct NoTruckContent: View {
             Text("See the sample truck").frame(maxWidth: .infinity)
         }
         .buttonStyle(ThemeSecondaryButtonStyle())
-        if let onPro {
-            Button(action: onPro) {
-                Text("Rivolt Pro").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(ThemeSecondaryButtonStyle())
-        }
+        proLink
     }
 }

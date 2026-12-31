@@ -119,6 +119,38 @@ describe("the email form across a restart or reload", () => {
     expect(JSON.stringify({ ...window.sessionStorage })).not.toContain("hunter2");
   });
 
+  it("offers Forgot password? where the server can mail the link, and not in a sign-in that confirms an action", async () => {
+    const link = () => screen.queryByRole("link", { name: "Forgot password?" })?.getAttribute("href");
+    for (const [app, over, want] of [
+      ["", { password_reset: true }, "/reset-password"],
+      ["1", { password_reset: true }, "/reset-password?from=app"],
+      ["", {}, undefined],
+      ["", { password_reset: true, fresh: true }, undefined],
+    ] as const) {
+      window.sessionStorage.setItem("rivolt.signin.app", app);
+      form(over);
+      await screen.findByLabelText(/password/i);
+      expect(link()).toBe(want);
+      cleanup();
+    }
+  });
+
+  it("says who asks for access only when it is not Rivolt itself", async () => {
+    for (const [over, title, asks] of [
+      [{}, "Sign in to Rivolt", false],
+      [{ client_name: "Rivolt (preview)" }, "Sign in to Rivolt", false],
+      [{ fresh: true }, "Sign in to continue", false],
+      [{ client_name: "Grafana" }, "Sign in to continue", true],
+      [{ client_name: "Rivolt admin" }, "Sign in to continue", true],
+    ] as const) {
+      form({ requested_scope: ["openid"], ...over });
+      await screen.findByLabelText(/password/i);
+      expect(screen.getByRole("heading").textContent).toBe(title);
+      expect(screen.queryAllByText(/requesting access to your Rivolt account|Scopes: openid/)).toHaveLength(asks ? 2 : 0);
+      cleanup();
+    }
+  });
+
   it("opened from the app's email page it is that page's Sign in side, for Rivolt's own sign-in only", async () => {
     form();
     await screen.findByLabelText(/password/i);
@@ -146,7 +178,7 @@ describe("the email form across a restart or reload", () => {
     for (const other of [{ client_name: "Grafana" }, { client_name: "Rivolt admin" }, { client_name: "Rivolt", fresh: true }]) {
       cleanup();
       form({ client_id: "x", ...other });
-      expect(await screen.findByText(/requesting access to your Rivolt account/)).toBeTruthy();
+      expect(await screen.findByRole("heading", { name: "Sign in to continue" })).toBeTruthy();
       expect(screen.queryByRole("navigation")).toBeNull();
     }
   });

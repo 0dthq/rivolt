@@ -172,19 +172,8 @@ enum ProCopy {
     static let primaryVehicleIntro = "The free tier shows one vehicle. The others keep recording and alerting, stay in your export, and Pro shows them all. Nothing is deleted."
     static func primaryVehicleSaved(_ name: String) -> String { "Done. The free tier now shows \(name)." }
     static let title = "Rivolt Pro"
-    static let subtitle = "Full history, trip planning and more widgets, from $3.99 a month."
-    static func included(_ window: FreeWindow = .unknown) -> [String] { [
-        "Unlimited history and trends (free tier: \(window.short))",
-        "Range near a temperature",
-        "Trip planning, including multi-day plans and overnight stops",
-        "Rain or snow likely at your stops on arrival (contiguous US, NOAA RRFS forecast radar)",
-        "Re-plan from where the truck is, and plan-vs-actual after the trip",
-        "Every vehicle shown (free: 1)",
-        "iPhone: every widget except the small one",
-        "Always free, on every plan: recording, every alert, imports, share cards, trip share links, the small widget, the full export, deletion",
-    ] }
-    /// The Pro-only model (trial, grace, paused): recording itself is Pro, so the sheet says so and never calls recording free. A grandfathered
-    /// free account keeps the list above.
+    /// "What's included": the free side is the demo only (the Pro-only model: a new account gets a trial without a card, then Pro), so no line
+    /// here calls recording or a shorter history free.
     static let subtitleProOnly = "Keep recording your truck, with full history and trip planning, from $3.99 a month."
     static let includedProOnly = [
         "Recording your truck: every drive and charge, and every alert",
@@ -221,6 +210,7 @@ enum ProCopy {
     static let pending = "Waiting for approval. Pro turns on once the purchase goes through."
     static let nothingToRestore = "There is nothing to restore on this Apple ID."
     static let notConfirmed = "We couldn't confirm the purchase just now. If you were charged, tap Restore purchases in a minute."
+    static let otherAccount = "Your Apple ID's Rivolt Pro subscription is linked to another Rivolt account. Sign in to that account to use it, or write to support@rivolt.dev."
 
     /// What a failed or unfinished purchase says. A cancel says nothing (the person chose it).
     static func purchaseMessage(_ error: Error) -> String? {
@@ -229,6 +219,7 @@ enum ProCopy {
         case StoreError.pending: return pending
         case StoreError.nothingToRestore: return nothingToRestore
         case StoreError.notConfirmed, StoreError.unverified: return notConfirmed
+        case StoreError.otherAccount: return otherAccount
         default: return unavailable
         }
     }
@@ -254,10 +245,9 @@ enum ProCopy {
     /// The Settings plan card, one state at a time (the web's `planCardCopy`).
     static func card(_ state: PlanState, window: FreeWindow = .unknown, now: Date = .now) -> (title: String, line: String)? {
         switch state {
-        case .off:
+        // No card for the old free phase: it would call recording free right above "Recording your truck" as part of Pro.
+        case .off, .free:
             return nil
-        case .free:
-            return ("Free tier", "Recording, alerts, \(window.history) and the full export, always.")
         case .pro(let source, let end):
             let renews = PlanLogic.date(end).map { ", renews \($0)" } ?? ""
             switch source {
@@ -471,13 +461,6 @@ struct ProPaywallView: View {
         }
     }
 
-    /// Trial, grace or paused (the Pro-only model): recording itself is Pro, so the sheet does not list it as free.
-    private var proOnly: Bool {
-        switch current {
-        case .trial, .grace, .paused: return true
-        default: return false
-        }
-    }
 
     private var subscribed: Bool {
         switch current {
@@ -514,11 +497,11 @@ struct ProPaywallView: View {
                 VStack(alignment: .leading, spacing: 4 * Theme.unit) {
                     Text(ProCopy.title).font(Theme.sans(ThemeTokens.typeHeadline, .semibold, relativeTo: .title3)).foregroundStyle(Theme.textPrimary)
                         .accessibilityAddTraits(.isHeader)
-                    Text(proOnly ? ProCopy.subtitleProOnly : ProCopy.subtitle).themeText(.value, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                    Text(ProCopy.subtitleProOnly).themeText(.value, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                     status
                     VStack(alignment: .leading, spacing: 6) {
                         Text("What's included").themeText(.label, color: Theme.textTertiary).accessibilityAddTraits(.isHeader)
-                        ForEach(proOnly ? ProCopy.includedProOnly : ProCopy.included(window), id: \.self) {
+                        ForEach(ProCopy.includedProOnly, id: \.self) {
                             // The bullet is for the eye; VoiceOver reads the sentence.
                             Text("• \($0)").themeText(.value, color: Theme.textBody).fixedSize(horizontal: false, vertical: true).accessibilityLabel($0)
                         }

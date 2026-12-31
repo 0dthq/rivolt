@@ -11,8 +11,7 @@ const exportName = (file: string) => file.replace(/-on$/, "Selected") + "Icon";
 const DRAWINGS = [
   "components/Logo.tsx", // the brand mark
   "components/ProviderButton.tsx", // Apple's logo
-  "components/carSketchArt.tsx", // the truck drawings
-  "components/LiveTruck.tsx", // what is open, marked and named over the truck drawing
+  "components/LiveTruck.tsx", // what is open, outlined over the truck picture, and the sign at its charge port
   "components/charts.tsx", "components/SocTrendChart.tsx", "components/DriveGraph.tsx", "components/DriveTimeline.tsx", "components/NowChargeGraph.tsx",
   "components/ParkedGraph.tsx", "components/PackHealthCard.tsx", "components/BatteryCapacityCard.tsx", "components/DrainCard.tsx", "components/IdleAwakeTile.tsx",
   "plan/ElevationChart.tsx", // graphs

@@ -254,6 +254,9 @@ extension ActivityLogic {
         }
     }
 
+    /// A battery level of 0 is unknown (an import without battery columns): never subtract from one.
+    static func levelDelta(from: Double, to: Double) -> Double { from > 0 && to > 0 ? to - from : 0 }
+
     /// "79→80%" when both levels are known.
     static func levelChange(start: Double, end: Double) -> String? {
         guard start > 0, end > 0 else { return nil }

@@ -1,0 +1,1 @@
+- iPhone: the first screen offers the demo truck first, then "Create account or sign in". Connecting your Rivian says what shows up right away.

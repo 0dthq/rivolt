@@ -1,0 +1,1 @@
+- iPhone: if your Apple ID's Rivolt Pro subscription belongs to another Rivolt account, Subscribe and Restore now say so.

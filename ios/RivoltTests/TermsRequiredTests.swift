@@ -118,6 +118,22 @@ final class TermsRequiredTests: XCTestCase {
         XCTAssertTrue(accept.contains(#""version":"2026-10-23""#), accept)
     }
 
+    /// A new account is asked about its Apple ad once the Terms are accepted (the server refuses the write before that).
+    func testAcceptingAsksAboutTheAdWhenTheServerWantsIt() async throws {
+        let s = try await state()
+        s.adToken = { "apple-token" }
+        TermsStub.body = #"{"username":"sam","terms":{"current":"2","accepted":null,"required":true}}"#
+        await s.recheckTerms()
+        TermsStub.seen = []
+        TermsStub.body = #"{"username":"sam","ad_source_wanted":true,"terms":{"current":"2","accepted":"2","required":false}}"#
+        try await s.acceptTerms()
+        for _ in 0..<100 where !TermsStub.seen.contains(where: { $0.hasPrefix("POST /api/app/ad-source") }) {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let sent = try XCTUnwrap(TermsStub.seen.first { $0.hasPrefix("POST /api/app/ad-source") }, "\(TermsStub.seen)")
+        XCTAssertTrue(sent.contains("apple-token"), sent)
+    }
+
     /// The gate raised by a data route's 403 before `me` said which version: Continue asks `me` first and sends that version (never nothing).
     func testAcceptAfterADataRoute403SendsTheVersionFromMe() async throws {
         let s = try await state()

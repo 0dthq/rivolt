@@ -1457,6 +1457,8 @@ export const backend = {
       passkeys?: boolean;
       // An existing account signs in again to confirm an action (absent: an ordinary sign-in).
       fresh?: boolean;
+      // Whether this install mails a link to set a new password (absent: no).
+      password_reset?: boolean;
     }>(`/api/auth/hydra/login?login_challenge=${encodeURIComponent(challenge)}`),
   // hydraLoginPost authenticates the user against Kratos via
   // Rivolt's backend and asks Hydra to accept the login. The
@@ -1468,6 +1470,10 @@ export const backend = {
     email: string;
     password: string;
   }) => api.post<{ redirect_to: string }>("/api/auth/hydra/login", body),
+  // "Forgot password?" (internal/api/password_reset.go). The first answers the same whether or not the address has an account.
+  passwordResetRequest: (body: { email: string; from?: "app" }) => api.post<{ ok: boolean }>("/api/auth/password-reset/request", body),
+  passwordResetCheck: (token: string) => api.post<{ email: string }>("/api/auth/password-reset/check", { token }),
+  passwordReset: (token: string, next: string) => api.post<{ ok: boolean }>("/api/auth/password-reset", { token, new: next }),
   oidcProviders: async (): Promise<OIDCProvider[]> => {
     try {
       return await api.get<OIDCProvider[]>("/api/auth/oidc/");

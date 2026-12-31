@@ -1,6 +1,7 @@
 // Aggregation helpers for drives/charges. Pure functions — easy to
 // unit-test later and keep UI components thin.
 
+import { socChange } from "./format";
 import { driveHasTrailer } from "./drives";
 import type { Drive, Charge } from "./api";
 
@@ -79,10 +80,10 @@ export function driveStats(drives: Drive[]): DriveStats {
   const towing = drives.filter((d) => driveHasTrailer(d) === true);
   const plain = drives.filter((d) => driveHasTrailer(d) !== true);
   const socUsedPct = sum(
-    drives.map((d) => Math.max(0, (d.StartSoCPct || 0) - (d.EndSoCPct || 0))),
+    drives.map((d) => Math.max(0, socChange(d.EndSoCPct, d.StartSoCPct))),
   );
   const plainSocUsedPct = sum(
-    plain.map((d) => Math.max(0, (d.StartSoCPct || 0) - (d.EndSoCPct || 0))),
+    plain.map((d) => Math.max(0, socChange(d.EndSoCPct, d.StartSoCPct))),
   );
   const milesPerPct = plainSocUsedPct > 0 ? sum(plain.map((d) => d.DistanceMi || 0)) / plainSocUsedPct : 0;
   const withEnergy = plain.filter(
@@ -138,7 +139,7 @@ export function chargeStats(charges: Charge[]): ChargeStats {
   const count = charges.length;
   const energyKWh = sum(charges.map((c) => c.EnergyAddedKWh || 0));
   const addedPct = sum(
-    charges.map((c) => Math.max(0, (c.EndSoCPct || 0) - (c.StartSoCPct || 0))),
+    charges.map((c) => Math.max(0, socChange(c.StartSoCPct, c.EndSoCPct))),
   );
   const durations = charges.map(
     (c) => (new Date(c.EndedAt).getTime() - new Date(c.StartedAt).getTime()) / 60000,

@@ -10,24 +10,27 @@
 #      main, not the head it is listed under: a change on main that was later reverted would have been in the run and not in SHA.
 #   2. A run on main (a push or a manual run) for a commit with the same ios/ tree. Matching the tree, not the commit: ios.yml only runs for
 #      commits that touch it, so the commit an ios-v* tag lands on usually has no run of its own.
-# In both, every macOS job of the suite must have run on a Mac and passed: skipped, cancelled or never started is not a pass. In the first, a
+#   3. A manual run (Run workflow) on SHA itself, on any branch: a release built from a release branch. It checked out exactly what is
+#      tagged, so here the commit must match, not the tree.
+# In all of them, every macOS job of the suite must have run on a Mac and passed: skipped, cancelled or never started is not a pass. In the first, a
 # job GitHub skipped, or cancelled before it got a Mac, also passes when the newest "local/<job>" status on the PR head itself is success:
 # scripts/ios-ci-local.sh runs the workflow's own steps for that head on a maintainer's Mac and posts it. GitHub lets only accounts that can
 # write to the repo post a status, and one posted by a bot or a workflow does not count. A job that started on GitHub and failed, timed out or was
 # cancelled still fails here, also when a later try never started, until it passes there. One exception: a UI group our own workflows stopped
 # (pr-closed-cancel.yml, when the PR merged) before its first test had started counts as never run; see stopped_by_us.
 #
-# When neither passes it fails, naming the main run to look at. A red run turns green by re-running its failed jobs (Actions: Re-run failed
+# When none passes it fails, naming the run to look at. A red run turns green by re-running its failed jobs (Actions: Re-run failed
 # jobs); then run the TestFlight job again.
 #
-# Env: GH_REPO (owner/name) and GH_TOKEN for the API. For the tests, files instead of the API: RUNS_JSON (main's runs), PR_RUNS_JSON (PR runs)
+# Env: GH_REPO (owner/name) and GH_TOKEN for the API. For the tests, files instead of the API: RUNS_JSON (main's runs), PR_RUNS_JSON (PR runs),
+# SHA_RUNS_JSON (manual runs on SHA; none when RUNS_JSON is set without it)
 # and JOBS_DIR (<run id>.json, a run's jobs; status-<sha>.json, a commit's statuses; notes-<job id>.json and log-<job id>.txt, a job's annotations and log); MAIN_REF instead of origin/main.
 set -euo pipefail
 
 sha=${1:?usage: ios-main-green.sh SHA}
 want=$(git rev-parse "$sha:ios")
 main_ref=${MAIN_REF:-origin/main}
-suite_paths=(ios .github/workflows/ios.yml scripts/ios-ci.sh scripts/ios_split.py .github/ci/ios-times.tsv)
+suite_paths=(ios .github/workflows/ios.yml scripts/ios-ci.sh scripts/ios_quiet.py scripts/ios_split.py .github/ci/ios-times.tsv)
 
 # The macOS jobs of ios.yml that a release needs, by the names GitHub shows: one missing or renamed is a red, never a quiet pass
 # (ios-main-green.test.sh compares this list with ios.yml).
@@ -147,6 +150,13 @@ done < <(jq -r '.workflow_runs[] | select(.event == "pull_request" and .status =
                 | [.id, .head_sha, .html_url] | @tsv' <<<"$pr_runs")
 
 if [ -n "${RUNS_JSON:-}" ]; then runs=$(cat "$RUNS_JSON"); else runs=$(runs_api -f branch=main); fi
+full=$(git rev-parse "$sha^{commit}")
+if [ -n "${SHA_RUNS_JSON:-}" ]; then own=$(cat "$SHA_RUNS_JSON")
+elif [ -z "${RUNS_JSON:-}" ]; then own=$(runs_api -f head_sha="$full" -f event=workflow_dispatch)
+else own='{"workflow_runs":[]}'; fi
+# Kept to manual runs of this very commit whatever the API sent back.
+runs=$(jq -s --arg h "$full" '{workflow_runs: (.[0].workflow_runs + [.[1].workflow_runs[] | select(.event == "workflow_dispatch" and .head_sha == $h)])}' \
+  <(printf '%s' "$runs") <(printf '%s' "$own"))
 
 # Newest first: the first run of a matching tree is the one that counts for a red or a running result, but any green one passes.
 red="" running=""
@@ -156,7 +166,7 @@ while IFS=$'\t' read -r id head event status conclusion url; do
   tree=$(git rev-parse -q --verify "$head:ios" 2>/dev/null || true)
   [ "$tree" = "$want" ] || continue
   if suite_passed "$id"; then
-    echo "The iOS suite passed on main for this app: $url (commit ${head:0:7})"
+    echo "The iOS suite passed on main or on this commit for this app: $url (commit ${head:0:7})"
     exit 0
   fi
   if [ "$status" != completed ]; then
@@ -171,6 +181,6 @@ if [ -n "$running" ]; then
 elif [ -n "$red" ]; then
   echo "The iOS suite on main for this app is red: $red. Fix it, or re-run its failed jobs if they were flaky, then run this again." >&2
 else
-  echo "No full iOS run tested this app (ios/ tree ${want:0:12} at ${sha:0:7}). Tag a main commit whose PR had the full-ci label and a green run, or run ios.yml on main." >&2
+  echo "No full iOS run tested this app (ios/ tree ${want:0:12} at ${sha:0:7}). Tag a main commit whose PR had the full-ci label and a green run, or run ios.yml on main or on the tagged commit." >&2
 fi
 exit 1

@@ -40,6 +40,8 @@ type hydraDeps struct {
 	Failures *failLimiter
 	// Passkeys, when non-nil, adds the passkey sign-in routes beside the password one.
 	Passkeys *passkeyAPI
+	// PasswordReset: the login page offers "Forgot password?" (the routes are mounted).
+	PasswordReset bool
 }
 
 // rememberForSeconds returns RememberFor in whole seconds, clamped at
@@ -122,6 +124,7 @@ func hydraLoginGET(d hydraDeps) http.HandlerFunc {
 			LoginHint:      req.OIDCContext.LoginHint,
 			Passkeys:       d.Passkeys != nil,
 			Fresh:          req.FreshLogin(),
+			PasswordReset:  d.PasswordReset,
 		})
 	}
 }
@@ -142,6 +145,8 @@ type hydraLoginGetResponse struct {
 	Passkeys bool `json:"passkeys,omitempty"`
 	// Fresh: the sign-in confirms an action of an existing account (prompt=login, stepup.go), so the page offers no new account.
 	Fresh bool `json:"fresh,omitempty"`
+	// PasswordReset is true when this server can mail a link to set a new password (passwordResetAPI).
+	PasswordReset bool `json:"password_reset,omitempty"`
 }
 
 // hydraLoginPOST handles POST /api/auth/hydra/login. Body:

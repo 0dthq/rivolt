@@ -27,7 +27,7 @@ extension MoneyShareCard {
         var stats: [Stat] = []
         if d.energyUsedKwh > 0 && d.distanceMi > 0 { stats.append(Stat(label: "Efficiency", value: "\(L.fixed(d.distanceMi * k / d.energyUsedKwh, 2)) \(dist)/kWh")) }
         if d.energyUsedKwh > 0 { stats.append(Stat(label: "Energy used", value: "\(L.fixed(d.energyUsedKwh, 1)) kWh")) }
-        if d.startSocPct > 0 || d.endSocPct > 0 {
+        if d.startSocPct > 0 && d.endSocPct > 0 {
             stats.append(Stat(label: "Battery", value: "\(Int(d.startSocPct.rounded()))% → \(Int(d.endSocPct.rounded()))%"))
         }
         if d.avgSpeedMph > 0 { stats.append(Stat(label: "Average speed", value: "\(Int((d.avgSpeedMph * k).rounded())) \(metric ? "km/h" : "mph")")) }

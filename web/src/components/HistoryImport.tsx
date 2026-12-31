@@ -18,6 +18,7 @@ import {
   undoUnknown,
   undoWarning,
   warningText,
+  batterySpan,
 } from "../lib/historyImport";
 import { importApi } from "../lib/importApi";
 import { CsvColumns, csvReady, ENTRY, type CsvAsk } from "./CsvColumns";
@@ -457,7 +458,7 @@ function SampleTable({ rows }: { rows: ImportSampleRow[] }) {
               <td className="px-2 py-1">{r.kind === "charge" ? "Charge" : "Drive"}</td>
               <td className="px-2 py-1 text-right tabular-nums">{r.distance_mi != null ? r.distance_mi.toFixed(1) : ""}</td>
               <td className="px-2 py-1 text-right tabular-nums">{r.energy_kwh != null ? r.energy_kwh.toFixed(1) : ""}</td>
-              <td className="whitespace-nowrap px-2 py-1 text-right tabular-nums">{Math.round(r.start_soc_pct)}% to {Math.round(r.end_soc_pct)}%</td>
+              <td className="whitespace-nowrap px-2 py-1 text-right tabular-nums">{batterySpan(r.start_soc_pct, r.end_soc_pct)}</td>
             </tr>
           ))}
         </tbody>

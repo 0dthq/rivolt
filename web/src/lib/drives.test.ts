@@ -170,3 +170,16 @@ describe("round-trip legs", () => {
     expect(legs.map((l) => l.parkedMinAfter)).toEqual([13, 19, null]);
   });
 });
+
+describe("collapseRoundTrips with an unknown battery level", () => {
+  it.each([
+    [0, 75],
+    [0, 0],
+  ])("leaves the merged energy out for a leg at %i to %i", (StartSoCPct, EndSoCPct) => {
+    const out = drive({ StartedAt: "2026-07-16T09:00:00Z", EndedAt: "2026-07-16T09:20:00Z", StartLat: A.lat, StartLon: A.lon, EndLat: B.lat, EndLon: B.lon });
+    const back = drive({ StartedAt: "2026-07-16T09:40:00Z", EndedAt: "2026-07-16T10:00:00Z", StartLat: B.lat, StartLon: B.lon, EndLat: A.lat, EndLon: A.lon, StartSoCPct, EndSoCPct, EnergyUsedKWh: 0 });
+    const merged = collapseRoundTrips([back, out], RADIUS, GAP);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].EnergyUsedKWh).toBe(0);
+  });
+});

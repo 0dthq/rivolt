@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"log/slog"
 	"strings"
-	"time"
 
 	"github.com/apohor/rivolt/internal/deployconfig"
 )
@@ -27,36 +26,19 @@ func deployConfigReport(getenv func(string) string, environ []string, hostname f
 		Role:      string(r.Role),
 		Version:   ver,
 		AdminOnly: r.AdminOnly,
-		Demo:      r.Demo || r.DemoOnly,
+		Demo:      r.DemoOnly,
 		Vars:      deployconfig.Collect(environ),
 	}
 }
 
 // writeDeployConfig records rep in the background and keeps saying the pod is
-// running until ctx ends: best effort, so a pod that starts before the
-// migration that adds the table only logs it.
-func writeDeployConfig(ctx context.Context, plan rolePlan, d *sql.DB, rep deployconfig.Report, logger *slog.Logger) {
+// running until stop closes, which it records as well: best effort, so a pod
+// that starts before the migration that adds the table only logs it.
+func writeDeployConfig(ctx context.Context, stop <-chan struct{}, plan rolePlan, d *sql.DB, rep deployconfig.Report, logger *slog.Logger) {
 	if d == nil || rep.Pod == "" {
 		return
 	}
 	plan.start("deploy_config_report", func() {
-		write := func(save func(context.Context, *sql.DB, deployconfig.Report) error) {
-			wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			defer cancel()
-			if err := save(wctx, d, rep); err != nil && ctx.Err() == nil {
-				logger.Warn("deploy config report not written", "err", err.Error())
-			}
-		}
-		write(deployconfig.Write)
-		tick := time.NewTicker(deployconfig.TouchEvery)
-		defer tick.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-tick.C:
-				write(deployconfig.Touch)
-			}
-		}
+		deployconfig.KeepReporting(ctx, stop, d, rep, func(err error) { logger.Warn("deploy config report not written", "err", err.Error()) })
 	})
 }

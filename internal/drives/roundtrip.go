@@ -1,6 +1,7 @@
 package drives
 
 import (
+	"github.com/apohor/rivolt/internal/soc"
 	"math"
 	"time"
 )
@@ -125,7 +126,8 @@ func mergeChain(chain []Drive) Drive {
 		// estimate" case where reporting an aggregate would be a
 		// lie.
 		if d.DistanceMi > 0.01 {
-			socDropped := d.StartSoCPct > d.EndSoCPct
+			// An unknown level may have dropped.
+			socDropped := !soc.Known(d.StartSoCPct) || !soc.Known(d.EndSoCPct) || d.StartSoCPct > d.EndSoCPct
 			switch {
 			case d.EnergyUsedKWh > 0:
 				totalEnergy += d.EnergyUsedKWh

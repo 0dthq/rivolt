@@ -1,0 +1,1 @@
+- iPhone: the Now screen shows Rivian's own picture of your truck, or none, in place of a drawing.

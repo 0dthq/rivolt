@@ -37,6 +37,9 @@ func TestHandoffGapAndReason(t *testing.T) {
 	reasons := map[string]int{}
 	waits := []time.Duration{}
 	gaps := map[string]float64{}
+	// v1's REST seed was read 2 s after the acquire, before its first pushed frame; v2 has none.
+	seeds := map[string]time.Time{"v1": now.Add(2 * time.Second)}
+	c.SetSeedObserver(func(v string) time.Time { return seeds[v] })
 	c.SetHandoffObserver(func(v string) string { return kinds[v] }, func(r string, w time.Duration, has bool) {
 		reasons[r]++
 		if has {
@@ -58,8 +61,8 @@ func TestHandoffGapAndReason(t *testing.T) {
 	if len(waits) != 2 {
 		t.Errorf("waits %v, want the two released groups' waits only", waits)
 	}
-	if gaps["driving"] != 17 || gaps["charging"] != 12 || len(gaps) != 2 {
-		t.Errorf("gaps %v, want driving 17 (8 s wait + 9 s to the frame) and charging 12; none for expired or no hand-off", gaps)
+	if gaps["driving"] != 10 || gaps["charging"] != 12 || len(gaps) != 2 {
+		t.Errorf("gaps %v, want driving 10 (8 s wait + 2 s to the seed) and charging 12 (no seed: 3 + 9 to the frame); none for expired or no hand-off", gaps)
 	}
 }
 

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
-import { AppButton, AppField, AppLoading, AppPassword, AppSheet, EmailChoice, EmailSignInLink } from "../components/AppSheet";
-import { Icon, doneIcon, emailIcon, ruleOpenIcon } from "../icons";
+import { AppButton, AppField, AppLoading, AppNewPassword, AppSheet, EmailChoice, EmailSignInLink, useStepFocus } from "../components/AppSheet";
+import { Icon, doneIcon, emailIcon } from "../icons";
 import { ApiError, backend } from "../lib/api";
+import { APP_EMAIL_SIGNIN, appNav, rememberAppSheet } from "../lib/appSheet";
 import { getConfig, useDesignPreview, useSignupEnabled } from "../lib/config";
 import { readSigninEmail, rememberSigninEmail } from "../lib/signinDraft";
-import { apiMessage, passwordRules } from "../lib/signupForm";
+import { apiMessage } from "../lib/signupForm";
 import { useSystemTheme } from "../lib/theme";
 import { track } from "../lib/track";
 
@@ -38,6 +39,23 @@ export default function AppSignup() {
   useSystemTheme(true); // the app's sign-in page before this one follows the phone
   const [search] = useSearchParams();
   const token = search.get("token") ?? "";
+  return search.get("open") === "signin" && !token ? <ToSignIn /> : <Signup token={token} />;
+}
+
+// &open=signin: no account can be made by email here (appauth.go), so there is nothing to choose and the sign-in form takes this page's place.
+function ToSignIn() {
+  useEffect(() => {
+    rememberAppSheet();
+    appNav.replace(APP_EMAIL_SIGNIN);
+  }, []);
+  return (
+    <AppSheet back>
+      <AppLoading>Loading…</AppLoading>
+    </AppSheet>
+  );
+}
+
+function Signup({ token }: { token: string }) {
   const signupEnabled = useSignupEnabled();
   const [step, setStep] = useState<Step>({ at: "checking" });
 
@@ -55,16 +73,7 @@ export default function AppSignup() {
     };
   }, [token]);
 
-  // The next page's heading takes the focus, so a screen reader says where the person is now. Not on the first page.
-  const before = useRef(step.at);
-  useEffect(() => {
-    const first = before.current === "checking" || before.current === step.at;
-    before.current = step.at;
-    if (first) return;
-    const h = document.querySelector<HTMLElement>(".as h1");
-    h?.setAttribute("tabindex", "-1");
-    h?.focus();
-  }, [step.at]);
+  useStepFocus(step.at);
 
   // signup_start: the form is open (not when sign-ups are closed, not for someone signed in already).
   const started = useRef(false);
@@ -191,13 +200,11 @@ function PasswordStep({ token, email, onDone }: { token: string; email: string; 
   const terms = useDesignPreview("signup_v2"); // off: the app asks for the terms after the sign-in
   const termsVersion = getConfig().termsVersion;
   const [name, setName] = useState("");
-  const [password, setPassword] = useState("");
-  const [again, setAgain] = useState("");
-  const [shown, setShown] = useState(false);
+  const [password, setPassword] = useState(""); // "" until both fields hold the same good one
   const [ticked, setTicked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const good = passwordRules.every((r) => r.test(password)) && password === again && (!terms || ticked);
+  const good = password !== "" && (!terms || ticked);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -229,20 +236,7 @@ function PasswordStep({ token, email, onDone }: { token: string; email: string; 
         {/* For the password manager: which address the new password belongs to. */}
         <input type="email" name="email" autoComplete="username" value={email} readOnly tabIndex={-1} aria-hidden="true" className="sr-only" />
         <AppField label="Your name (optional)" type="text" autoComplete="name" value={name} onChange={setName} />
-        <AppPassword label="Password" autoComplete="new-password" value={password} shown={shown} onShow={() => setShown(!shown)} onChange={(v) => { setPassword(v); setError(null); }} />
-        <ul className="as-rules">
-          {passwordRules.map((r) => {
-            const ok = r.test(password);
-            return (
-              <li key={r.id} data-ok={ok}>
-                <Icon svg={ok ? doneIcon : ruleOpenIcon} label={ok ? "Met:" : "Not met:"} />
-                {r.label}
-              </li>
-            );
-          })}
-        </ul>
-        <AppPassword label="Password again" autoComplete="new-password" value={again} shown={shown} onChange={setAgain}
-          error={again.length > 0 && !password.startsWith(again) ? "The two passwords don't match." : null} />
+        <AppNewPassword onChange={(v) => { setPassword(v); setError(null); }} />
         {terms && <Terms ticked={ticked} onChange={setTicked} />}
         {error && <p role="alert" className="as-bad">{error}</p>}
         <AppButton busy={busy} busyText="Creating account…" disabled={!good}>Create account</AppButton>

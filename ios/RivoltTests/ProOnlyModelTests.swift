@@ -53,7 +53,8 @@ final class ProOnlyModelTests: XCTestCase {
         let phaseFree = try me("me_plan_phase_free")
         XCTAssertEqual(PlanLogic.state(phaseFree), PlanLogic.state(free))
         XCTAssertEqual(PlanLogic.state(phaseFree), .free)
-        XCTAssertEqual(ProCopy.card(PlanLogic.state(phaseFree))?.line, ProCopy.card(PlanLogic.state(free))?.line)
+        XCTAssertNil(ProCopy.card(PlanLogic.state(phaseFree)))
+        XCTAssertNil(ProCopy.card(PlanLogic.state(free)))
         XCTAssertFalse(PlanLogic.isPaused(phaseFree))
         // A "pro" phase is plain Pro.
         let pro = try user(#"{"username":"a","plan":"pro","plan_source":"stripe","billing_enabled":true,"plan_phase":"pro"}"#)

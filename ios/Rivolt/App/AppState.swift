@@ -1,3 +1,4 @@
+import AdServices
 import Foundation
 import Observation
 import UIKit
@@ -95,7 +96,7 @@ final class AppState {
     let connection = ConnectionDiagnostics()
     private(set) var signInStatus: SignInStatus = .unknown
     /// The server this app signs in to: rivolt.dev unless the user chose
-    /// another under "Other server". Persisted across launches.
+    /// another under "Use your own server". Persisted across launches.
     private(set) var serverURL: URL
     /// The client the screens read through: the signed-in one, or the demo's while the demo truck is open.
     private(set) var client: APIClient
@@ -329,10 +330,10 @@ final class AppState {
                 phase = .loggedIn(username: me.username)
                 await refreshUnits(known: me.units)
                 Task { await refreshDesignPreview() }
-                // Purchases first: Apple wants them listened for from launch, and the notification service can take a while to answer.
+                // Purchases first, the App Store's own included: neither may wait for iOS or our server to answer about notifications.
                 await startStoreUpdates()
-                await notifications.signedIn(server: client)
                 await promoted.resume()
+                await notifications.signedIn(server: client)
                 return
             } catch where APIError.isTransient(error) {
                 guard phase == .bootstrapping, !Task.isCancelled else { reconnecting = nil; return }
@@ -400,7 +401,7 @@ final class AppState {
         signInStatus = SignInStatus.from(result, appBuild: Self.appBuild)
     }
 
-    /// Checks an address typed under "Other server" and, if it's a Rivolt
+    /// Checks an address typed under "Use your own server" and, if it's a Rivolt
     /// server this app can sign in to, switches to it.
     func useServer(_ raw: String) async throws -> AppConfig.Verdict {
         let url = try ServerURL.normalize(raw)
@@ -470,12 +471,13 @@ final class AppState {
         await refreshUnits()
         Task { await refreshDesignPreview() }
         // The widgets were showing "sign in"; they can fetch now, and they need the plan to know which of them are free.
-        _ = try? await readMe()
+        let me = try? await readMe()
+        askAboutAdSource { me }
         WidgetCenter.shared.reloadAllTimelines()
-        // Purchases first: Apple wants them listened for from launch, and the notification service can take a while to answer.
+        // Purchases first, the App Store's own included: neither may wait for iOS or our server to answer about notifications.
         await startStoreUpdates()
-        await notifications.signedIn(server: client)
         await promoted.resume()
+        await notifications.signedIn(server: client)
     }
 
     /// Deletes the account, confirmed with a new sign-in, and signs this phone out. If no answer comes, `recheckAfterDeletion` finds out.
@@ -668,11 +670,21 @@ final class AppState {
             return
         }
         await recheckTerms()
+        // A new account is asked about its ad only once the Terms are accepted (see `signIn`).
+        if !termsRequired { askAboutAdSource { try? await self.readMe() } }
+    }
+
+    /// Apple's attribution token; tests replace it (the simulator has none).
+    var adToken: @Sendable () throws -> String = { try AAAttribution.attributionToken() }
+
+    /// A new account may be asked once whether an Apple ad brought it. Nothing waits for that, not even the read of `me`.
+    private func askAboutAdSource(_ me: @escaping @MainActor () async -> AuthUser?) {
+        Task { [client, adToken] in await AdSource.send(await me(), client: client, token: adToken) }
     }
 
     func logout() async {
         plannerProOnly = nil
-        // The demo has no session to end: "Sign in" there just leaves it.
+        // The demo has no session to end: the way to an account there just leaves it.
         if isDemo { leaveDemo(); return }
         // Best effort on the server; locally the token always goes, so the UI
         // reflects the user's intent even offline.

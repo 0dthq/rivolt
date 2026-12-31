@@ -158,18 +158,26 @@ export function lanes(legs: Leg[], offset: number, taper = 28, radius = LOOK.rou
 export type Arrow = { way: "out" | "back"; at: Px; rotate: number };
 
 // placeArrows puts two or three arrows on each way: only where `window` px of the lane run straight (the heading is that stretch's), none
-// within `clear` px of a dot or of the lane's ends, and never two close together.
+// within `clear` px of a dot or of the lane's ends, never two close together, and none between two legs that do not meet (nothing is drawn there).
 export function placeArrows(legs: { way: Way; pts: Px[] }[], avoid: Px[], window = 24, clear = 28): Arrow[] {
   const ways = (["out", "back"] as const).flatMap((way) => {
-    const p = legs.filter((l) => l.way === way).flatMap((l) => l.pts);
-    return p.length < 2 ? [] : [{ way, p, s: lengthsOf(p) }];
+    const own = legs.filter((l) => l.way === way && l.pts.length);
+    const p = own.flatMap((l) => l.pts), s = lengthsOf(p);
+    // Where one leg ends away from where the next starts, as distances along `p`.
+    const holes: [number, number][] = [];
+    let next = 0;
+    for (const l of own) {
+      if (next && s[next] - s[next - 1] > 1) holes.push([s[next - 1], s[next]]);
+      next += l.pts.length;
+    }
+    return p.length < 2 ? [] : [{ way, p, s, holes }];
   });
   if (!ways.length) return [];
   // The shorter way decides how many, so both carry the same number.
   const shortest = Math.min(...ways.map((w) => w.s[w.s.length - 1]));
   const n = shortest > 240 ? 3 : 2;
   const found: Arrow[] = [];
-  for (const { way, p, s } of ways) {
+  for (const { way, p, s, holes } of ways) {
     const total = s[s.length - 1];
     const at = (d: number): Px => {
       let k = 1, high = p.length - 1;
@@ -182,6 +190,7 @@ export function placeArrows(legs: { way: Way; pts: Px[] }[], avoid: Px[], window
       const straight: { d: number; at: Px; rotate: number; room: number }[] = [];
       const step = Math.max(3, total / 4000); // a few thousand places to look at, however far the map is zoomed in
       for (let d = Math.max(w / 2, keep); d <= total - Math.max(w / 2, keep); d += step) {
+        if (holes.some(([from, to]) => d + w / 2 > from && d - w / 2 < to)) continue;
         const a = at(d - w / 2), b = at(d + w / 2), mid = at(d);
         if (dist(a, b) < w * 0.95) continue;
         let bent = false;

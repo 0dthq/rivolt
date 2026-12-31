@@ -32,6 +32,7 @@ import {
   isActiveCharge,
   num,
   pct,
+  socChange,
 } from "../lib/format";
 import { formatDistance, formatTemperature, usePreferences, type DistanceUnit } from "../lib/preferences";
 import { chargePlaceLabel } from "../lib/chargePlace";
@@ -628,7 +629,7 @@ export default function ChargeDetailPage() {
               height={320}
               yDomain={[
                 Math.max(0, charge.StartSoCPct - 5),
-                Math.min(100, charge.EndSoCPct + 5),
+                Math.min(100, (charge.EndSoCPct || 95) + 5),
               ]}
               y2Domain={[0, powerYMax(charge.MaxPowerKW, powerPts)]}
               formatY={(v) => `${v.toFixed(0)}%`}
@@ -1193,7 +1194,7 @@ function computeSessionInsights(
   const outsideTempC = mean(samples.map((s) => s.OutsideTempC));
   const insideTempC = mean(samples.map((s) => s.InsideTempC));
 
-  const socGainedPct = Math.max(0, charge.EndSoCPct - charge.StartSoCPct);
+  const socGainedPct = Math.max(0, socChange(charge.StartSoCPct, charge.EndSoCPct));
   const socPerHour = totalHours > 0 ? socGainedPct / totalHours : 0;
 
   const miPerKWh =

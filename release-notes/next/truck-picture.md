@@ -1,0 +1,1 @@
+- The Live page on the web shows your truck as Rivian pictures it, seen from the side, with anything open marked on it. The drawn stand-in truck is gone from the website.

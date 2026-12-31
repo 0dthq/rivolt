@@ -441,7 +441,9 @@ type StateMonitor struct {
 	lastVSFrame map[string]time.Time
 	// firstVSFrame is when this ownership's first vehicleState frame arrived (cleared with wsSeen when
 	// the vehicle is forgotten): the acquire-to-first-frame measurement reads it.
-	firstVSFrame   map[string]time.Time
+	firstVSFrame map[string]time.Time
+	// seedReadAt: see SeedReadAt (cleared with firstVSFrame).
+	seedReadAt     map[string]time.Time
 	restQuietSince map[string]time.Time
 	lastSafetyPoll map[string]time.Time
 
@@ -1722,6 +1724,7 @@ func (m *StateMonitor) forgetVehicle(vehicleID string) {
 	delete(m.lastSessionFor, vehicleID)
 	delete(m.wsSeen, vehicleID)
 	delete(m.firstVSFrame, vehicleID)
+	delete(m.seedReadAt, vehicleID)
 	delete(m.wokeAt, vehicleID)
 	// Not logged yet: a truck taken back gets the whole wait again. Logged stays logged.
 	if !m.closuresLogAt[vehicleID].IsZero() {
@@ -1878,35 +1881,8 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 	// other subscription-only fields stay zero here and get filled
 	// in once the first push arrives.
 	m.takeoverWait(ctx, "seed", "", active, vehicleID)
-	if st, err := m.restState(ctx, vehicleID, "seed", CallSiteSeed); err == nil && st != nil {
-		m.noteVehStateGPS(vehicleID, st)
-		m.logger.Info("rivian rest seed read", "vehicle", vehicleID, "gear", st.Gear, "power_state", st.PowerState)
-		m.mu.Lock()
-		var merged *State
-		prev := m.cache[vehicleID]
-		if prev == nil {
-			merged = st
-			m.mu.Unlock()
-			// An R2's REST state has no gear or power state, and the cloud replays only power on a resubscribe: the previous owner's
-			// published snapshot (90 s) still has both, so a hand-off does not start the trip blind.
-			if m.parallaxDriveDynamics && (strings.TrimSpace(merged.Gear) == "" || strings.TrimSpace(merged.PowerState) == "") {
-				merged = foldPeerGearAndPower(merged, m.RemoteLatest(ctx, vehicleID), m.clock())
-			}
-			m.mu.Lock()
-			if cur := m.cache[vehicleID]; cur != nil {
-				prev, merged = cur, mergeState(merged, cur) // a push raced the snapshot read
-			}
-		} else {
-			// A push may have raced us here; fold REST under it.
-			merged = mergeState(st, prev)
-		}
-		m.putCacheLocked(vehicleID, merged)
-		m.stamp[vehicleID] = m.clock()
-		m.mu.Unlock()
-		m.record(ctx, vehicleID, prev, merged)
-	} else if err != nil && ctx.Err() == nil {
-		m.logger.Warn("rivian rest seed failed", "vehicle", vehicleID, "err", Describe(err))
-	}
+	stopSeed := m.seedStart(ctx, vehicleID, active)
+	defer stopSeed()
 
 	// Periodic REST refresh: Rivian's subscription only pushes fields
 	// that *change*, and it doesn't replay static fields (odometer,
@@ -2157,6 +2133,7 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 			}
 		}
 	}
+	stopSeed() // before the release: a retried seed must not write after it
 	m.releaseActive(ctx, vehicleID)
 }
 
@@ -5056,6 +5033,123 @@ func (m *StateMonitor) takeoverActive(ctx context.Context, vehicleID string) boo
 		return err == nil && row != nil && m.since(row.EndedAt) < liveChargeMaxGap
 	}
 	return false
+}
+
+// seedRetries, seedRetryStep and seedIdleDelay shape how a seed our own limiter refused is asked again: a few times, each no sooner than
+// the limiter named plus a random part that grows by a step, so the vehicles of a roll do not all come back together. Idle vehicles wait
+// longer, which leaves the refilling budget to driving and charging ones first.
+const (
+	seedRetries   = 5
+	seedRetryStep = time.Second
+	seedIdleDelay = 3 * time.Second
+)
+
+func seedWait(try int, named time.Duration, active bool) time.Duration {
+	named = max(named, 0)
+	d := max(named, min(named+rand.N(time.Duration(try)*seedRetryStep), infoRetryMaxWait))
+	if !active {
+		d += seedIdleDelay
+	}
+	return d
+}
+
+// refusedBeforeSending is our own limiter turning a call away before anything of it reached Rivian: only that is asked again.
+func refusedBeforeSending(err error) (*ErrRateLimited, bool) {
+	var rl *ErrRateLimited
+	ok := errors.As(err, &rl) && !rl.Sent
+	return rl, ok
+}
+
+// seedStart is the REST seed of a start. A roll starts every vehicle at once and our own limiter turns some of them away for a few hundred
+// milliseconds: those are asked again in the background, so the subscription's dial does not wait for them. A takeover still costs Rivian
+// at most one seed per vehicle, and a pushed frame ends the retries. The returned func stops them and waits: run calls it before it
+// releases the vehicle, so a late read writes nothing after the release.
+func (m *StateMonitor) seedStart(ctx context.Context, vehicleID string, active bool) (stop func()) {
+	err := m.seedCache(ctx, vehicleID)
+	rl, again := refusedBeforeSending(err)
+	if !again {
+		m.warnSeed(ctx, vehicleID, err)
+		return func() {}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 1; i <= seedRetries && again; i++ {
+			t := time.NewTimer(seedWait(i, rl.RetryAfter, active))
+			select {
+			case <-ctx.Done():
+				t.Stop()
+				return
+			case <-t.C:
+			}
+			if !m.FirstFrameAt(vehicleID).IsZero() {
+				return
+			}
+			err = m.seedCache(ctx, vehicleID)
+			rl, again = refusedBeforeSending(err)
+		}
+		m.warnSeed(ctx, vehicleID, err)
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
+func (m *StateMonitor) warnSeed(ctx context.Context, vehicleID string, err error) {
+	if err != nil && ctx.Err() == nil {
+		m.logger.Warn("rivian rest seed failed", "vehicle", vehicleID, "err", Describe(err))
+	}
+}
+
+// seedCache reads the vehicle's state over REST once and folds it under whatever the subscription already delivered.
+func (m *StateMonitor) seedCache(ctx context.Context, vehicleID string) error {
+	st, err := m.restState(ctx, vehicleID, "seed", CallSiteSeed)
+	if err != nil || st == nil {
+		return err
+	}
+	m.noteVehStateGPS(vehicleID, st)
+	m.logger.Info("rivian rest seed read", "vehicle", vehicleID, "gear", st.Gear, "power_state", st.PowerState)
+	m.mu.Lock()
+	var merged *State
+	prev := m.cache[vehicleID]
+	if prev == nil {
+		merged = st
+		m.mu.Unlock()
+		// An R2's REST state has no gear or power state, and the cloud replays only power on a resubscribe: the previous owner's
+		// published snapshot (90 s) still has both, so a hand-off does not start the trip blind.
+		if m.parallaxDriveDynamics && (strings.TrimSpace(merged.Gear) == "" || strings.TrimSpace(merged.PowerState) == "") {
+			merged = foldPeerGearAndPower(merged, m.RemoteLatest(ctx, vehicleID), m.clock())
+		}
+		m.mu.Lock()
+		if cur := m.cache[vehicleID]; cur != nil {
+			prev, merged = cur, mergeState(merged, cur) // a push raced the snapshot read
+		}
+	} else {
+		// A push may have raced us here; fold REST under it.
+		merged = mergeState(st, prev)
+	}
+	if ctx.Err() != nil {
+		m.mu.Unlock() // the vehicle was let go while we read
+		return nil
+	}
+	m.putCacheLocked(vehicleID, merged)
+	m.stamp[vehicleID] = m.clock()
+	if m.seedReadAt == nil {
+		m.seedReadAt = make(map[string]time.Time)
+	}
+	m.seedReadAt[vehicleID] = m.clock()
+	m.mu.Unlock()
+	m.record(ctx, vehicleID, prev, merged)
+	return nil
+}
+
+// SeedReadAt is when this ownership's REST seed for the vehicle was read, or the zero time.
+func (m *StateMonitor) SeedReadAt(vehicleID string) time.Time {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.seedReadAt[vehicleID]
 }
 
 // takeoverWait paces one Rivian call of a takeover. shareKey lets the calls of one Rivian session's shared socket count once. A call held up for

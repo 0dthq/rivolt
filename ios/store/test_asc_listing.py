@@ -176,9 +176,9 @@ class BuilderTests(unittest.TestCase):
         self.assertTrue(self.s["Review notes"].split("Tap ")[1].startswith('"Try the demo truck"'))
         self.assertNotIn("test account", self.s["Review notes"])
 
-    def test_click_list_has_the_nine_types_and_no_tracking(self):
+    def test_click_list_has_the_ten_types_and_no_tracking(self):
         text = "\n".join(al.click_list(read("privacy-label.md")))
-        for t in ("Email Address", "Name", "User ID", "Device ID", "Precise Location", "Other Financial Info", "Other Data Types", "Product Interaction", "Purchase History"):
+        for t in ("Email Address", "Name", "User ID", "Device ID", "Precise Location", "Other Financial Info", "Other Data Types", "Product Interaction", "Advertising Data", "Purchase History"):
             self.assertIn(t, text)
         self.assertIn("Used for tracking = No", text)
         self.assertIn("Product Interaction: Linked to the user = Yes; Used for tracking = No; Purpose = Analytics only.", text)

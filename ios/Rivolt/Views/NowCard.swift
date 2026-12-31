@@ -93,7 +93,10 @@ struct NowCard: View {
     }
 
     var body: some View {
-        if v2 { heroV2 } else { classic }
+        // A picture that did not load is asked for again when Now is looked at again. A tab switch only hides the card (AppShell), so
+        // nothing disappears: the tab and the app coming to the front are what say so.
+        Group { if v2 { heroV2 } else { classic } }
+            .onChange(of: tabActive && scenePhase == .active) { _, shown in if shown { failedPicture = nil } }
     }
 
     private var classic: some View {
@@ -247,7 +250,7 @@ struct NowCard: View {
                 .accessibilityLabel(spoken)
             case .older:
             VStack(alignment: .leading, spacing: 12) {
-                heroGaugeV2(pictureShown: slot == nil)
+                heroGaugeV2(pictureShown: slot == nil && carURL != nil && carURL != failedPicture)
                 // Now keeps the drive's summary (speed, figures, graph with the destination line); the route map and the destination block are Live's,
                 // so the two screens no longer show the same frame. Without a graph the destination is one block of text, no map.
                 if tidy, driving, let trip {
@@ -455,31 +458,28 @@ struct NowCard: View {
         charging && (summary.chargeAddedPct != nil || ChargingDetail.make(summary: summary, session: session, charge: charge)?.cost != nil)
     }
 
+    /// The address of a picture that did not load: its place is dropped until another address comes.
+    @State private var failedPicture: URL?
+    @Environment(\.tabActive) private var tabActive
+    @Environment(\.scenePhase) private var scenePhase
+
     private var carURL: URL? { VehiclePicture.forNow(images, kind: offline ? .unknown : summary.kind, powerKw: summary.chargePowerKw, light: colorScheme == .light, plugPicture: plugAnim) }
 
-    /// Rivian's picture; with none, or one that fails to load, the drawn truck of the web's Now card (`CarSketch`) takes its place.
+    /// Rivian's picture. With none, or one that fails to load, the card has no picture and keeps no room for one.
+    @ViewBuilder
     private func car(maxHeight: CGFloat) -> some View {
-        Group {
-            if let url = carURL {
-                LoadedPicture(url: url) { phase in
-                    switch phase {
-                    case .loaded(let image): Self.carImage(image, maxHeight: maxHeight)
-                    case .failed: sketch(maxHeight: maxHeight)
-                    case .loading: Color.clear.frame(height: 1)
-                    }
+        if let url = carURL {
+            LoadedPicture(url: url) { phase in
+                switch phase {
+                case .loaded(let image): Self.carImage(image, maxHeight: maxHeight)
+                case .failed: Color.clear.frame(height: 0).onAppear { failedPicture = url }
+                case .loading: Color.clear.frame(height: 1)
                 }
-            } else {
-                sketch(maxHeight: maxHeight)
             }
+            // Ideal width 0: the picture takes the room it is given and never decides the ring-beside-range fit by its natural width.
+            .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .plugPicture(PlugPicture.state(kind: offline ? .unknown : summary.kind, powerKw: summary.chargePowerKw, enabled: plugAnim))
         }
-        // Ideal width 0: the picture takes the room it is given and never decides the ring-beside-range fit by its natural width.
-        .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
-        .plugPicture(PlugPicture.state(kind: offline ? .unknown : summary.kind, powerKw: summary.chargePowerKw, enabled: plugAnim))
-    }
-
-    private func sketch(maxHeight: CGFloat) -> some View {
-        CarSketch(model: vehicle.model, charging: charging)
-            .frame(maxWidth: .infinity, maxHeight: maxHeight, alignment: .leading)
     }
 
     /// Zero ideal width keeps a loaded picture out of ViewThatFits' measurement, so the ring-beside-range form is chosen by the text alone.

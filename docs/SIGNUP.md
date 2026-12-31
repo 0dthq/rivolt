@@ -51,6 +51,17 @@ you own the address, which the emailed link does:
    and a 12+ character password.
 4. Click **Create account**. You're signed in straight away.
 
+If the address already has an account, the email says so instead and
+how to sign in.
+
+**Forgot your password?** The link is on the email sign-in page, on the
+web and in the iPhone app. It emails you a link that works once, for 30
+minutes (up to three emails a day per address). Setting the new password
+signs you out on every device; passkeys stay. If your account signs in
+with Apple, Google or GitHub only, the email says that instead: there is
+no password to reset. It does not work for an admin account, which gets
+no email.
+
 If sign-up is at capacity, the request waits instead: it stays
 pending until a seat opens up and an admin approves it (or you ask
 again once there is room, which approves it), and the email arrives

@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 
 // The pages of the iPhone app's sign-in sheet (/signup?from=app and the email sign-in form it leads to).
 
-// The email sign-in form, coming back to the app at the end: the address the app's first page uses (appauth_choose_test.go keeps them the same).
+// The email sign-in form, coming back to the app at the end: appauth_choose_test.go holds it to the server's own address.
 export const APP_EMAIL_SIGNIN = "/api/auth/oidc/hydra/start?return=%2Fapi%2Fauth%2Fapp%2Ffinish";
 export const APP_EMAIL_SIGNUP = "/signup?from=app";
 
-// The sign-in form is one page for every client and its address says nothing of the app, so the tab remembers that the email page opened it.
+// The sign-in form is one page for every client and its address says nothing of the app, so the tab remembers that a page of the sheet opened it.
 // It only picks the look (theme-init.js reads it too).
 const KEY = "rivolt.signin.app";
 export const rememberAppSheet = () => {

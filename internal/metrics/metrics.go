@@ -221,9 +221,9 @@ type Metrics struct {
 	// WeatherRequestsTotal counts calls to the Open-Meteo forecast and archive APIs (ours or the public one) by endpoint (forecast, archive) and
 	// outcome (ok, error, skipped_old: a self-hosted client declined a time older than its server keeps). No coordinates, no user.
 	WeatherRequestsTotal *prometheus.CounterVec
-	// HandoffGapSeconds is the hand-off gap of a vehicle that changed pods by a release, from the group being released to the first frame on the new
-	// pod, by what the vehicle was doing at that frame (driving, charging, idle). It is two same-clock parts added: the wait (release to acquire,
-	// both the database's clock; HandoffWaitSeconds) and the acquire to the first frame (this pod's clock). The old pod's stop before its release is
+	// HandoffGapSeconds is the hand-off gap of a vehicle that changed pods by a release, from the group being released to the first data on the new
+	// pod (REST seed read or pushed frame), by what the vehicle was doing at that frame (driving, charging, idle). It is two same-clock parts added: the wait (release to acquire,
+	// both the database's clock; HandoffWaitSeconds) and the acquire to the first data (this pod's clock). The old pod's stop before its release is
 	// HandoffStopSeconds; the plan's gate adds the two. A group free for over 10 minutes and expired takeovers are not in it. The gate is its
 	// driving and charging p95.
 	HandoffGapSeconds *prometheus.HistogramVec
@@ -703,7 +703,7 @@ func New() *Metrics {
 		}, []string{"state"}),
 		HandoffGapSeconds: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "rivolt_handoff_gap_seconds",
-			Help:    "Seconds from the previous holder releasing a vehicle's group to the first frame on the new pod, by state at that frame (driving, charging, idle).",
+			Help:    "Seconds from the previous holder releasing a vehicle's group to the first data on the new pod (REST seed read or pushed vehicleState frame), by state at the first pushed frame (driving, charging, idle).",
 			Buckets: []float64{2, 4, 6, 8, 10, 12, 15, 20, 30, 45, 60, 120},
 		}, []string{"state"}),
 		HandoffWaitSeconds: prometheus.NewHistogram(prometheus.HistogramOpts{
@@ -1608,7 +1608,7 @@ func New() *Metrics {
 			m.SignupTokenLookupsTotal.WithLabelValues(step, res).Add(0)
 		}
 	}
-	for _, path := range []string{"admin", "auto"} {
+	for _, path := range []string{"admin", "auto", "existing"} {
 		for _, res := range []string{"sent", "failed"} {
 			m.SignupMailTotal.WithLabelValues(path, res).Add(0)
 		}

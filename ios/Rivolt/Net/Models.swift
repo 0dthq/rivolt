@@ -8,6 +8,8 @@ struct AuthUser: Decodable, Equatable {
     let userId: String?
     /// The account's display units, when the server has the setting.
     var units: AccountUnits? = nil
+    /// The server asks for Apple's ad attribution token, once, for a new account (`AdSource`).
+    var adSourceWanted: Bool? = nil
     /// The plan fields of `GET /api/auth/me` (Sprint 14, item 1). Absent only when the server's entitlement lookup failed: show nothing,
     /// gate nothing. Fixtures: me.json (billing off) and me_plan_*.json.
     var plan: String? = nil
@@ -101,6 +103,9 @@ struct Vehicle: Decodable, Identifiable, Equatable {
     /// The pack's usable size in kWh as recorded for the vehicle (`pack_kwh`; absent until known): the time left in a charge is worked out from it
     /// when the live state carries none, as the web does.
     var packKwh: Double? = nil
+    var trimName: String? = nil
+    /// What this model reports for each live field ("unavailable" hides it, "estimate" says so); absent means reported.
+    var fieldSupport: [String: String]? = nil
 
     struct OTA: Decodable, Equatable {
         struct Version: Decodable, Equatable {
@@ -178,6 +183,38 @@ struct VehicleState: Decodable, Equatable {
     var chargerStatus: String? = nil
     /// The odometer (0 or absent when not reported): the Now card only compares it with itself, to see that the truck drove while the app was away.
     var odometerKm: Double? = nil
+    /// The rest is read only by the Live page (design_preview key ios_live_v2), as the web's reads it; absent or zero means not reported.
+    var locked: Bool? = nil
+    var tailgateClosed: Bool? = nil
+    /// Every door, closure and lock this model has was reported.
+    var closuresComplete: Bool? = nil
+    /// One bit per door, closure and lock that last said open or unlocked (internal/rivian/closures.go).
+    var closuresOpen: Int? = nil
+    /// The closures the truck never reported ("locked", "doors", ...): nothing is shown for them.
+    var closuresUnreported: [String]? = nil
+    var windowFrontLeftClosed: String? = nil
+    var windowFrontRightClosed: String? = nil
+    var windowRearLeftClosed: String? = nil
+    var windowRearRightClosed: String? = nil
+    var chargingDisabledAll: String? = nil
+    var chargerDerateStatus: String? = nil
+    var chargePortState: String? = nil
+    var remoteChargingAvailable: String? = nil
+    var tripTargetSocPct: Double? = nil
+    var tripTargetMinsRemaining: Double? = nil
+    var packTempAvgC: Double? = nil
+    var packTempMinC: Double? = nil
+    var packTempMaxC: Double? = nil
+    var outsideTempC: Double? = nil
+    var twelveVoltBatteryHealth: String? = nil
+    var wiperFluidState: String? = nil
+    var alarmSoundStatus: String? = nil
+    var gearGuardLocked: String? = nil
+    var headingDeg: Double? = nil
+    var altitudeM: Double? = nil
+    var activeDriverName: String? = nil
+    /// "present" while a trailer connector is in.
+    var trailerState: String? = nil
 
     var coordinate: (lat: Double, lon: Double)? {
         guard let latitude, let longitude, latitude != 0 || longitude != 0 else { return nil }

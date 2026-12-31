@@ -495,7 +495,9 @@ struct MoneyStatement: Equatable {
         let prev = months.first { $0.period == prevPeriod }
         let hasCharging = m.spend.pricedSessions > 0 || headline > 0
         let sameDay = m.isCurrentMonth && prev != nil
-        let day = calendar.component(.day, from: now)
+        // Never past the previous month's last day: on December 31 the comparison is with November 1–30.
+        let prevDays = MoneyLogic.monthStart(prevPeriod, calendar: calendar).flatMap { calendar.range(of: .day, in: .month, for: $0)?.count } ?? 31
+        let day = min(calendar.component(.day, from: now), prevDays)
         let twoDays: TimeInterval = 2 * 86_400
         let prevPartial = prev.flatMap { p in p.firstActivityAt.map { $0.timeIntervalSince(p.range.start) > twoDays } } ?? false
         let base: Double? = sameDay ? previous.map { L.spendThroughDay($0, day: day) } : prevPartial ? nil : prev?.spend.total

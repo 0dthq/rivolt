@@ -483,6 +483,7 @@ type Coordinator struct {
 	onHandoff    func(reason string, wait time.Duration, hasWait bool)
 	onStop       func(seconds float64)
 	onHandoffGap func(seconds float64, state string)
+	seedAt       func(vehicleID string) time.Time // SetSeedObserver
 	// unstreamed[vehicleID] is when the current episode's last
 	// re-subscribe was fired. Guarded by mu.
 	unstreamed map[string]time.Time
@@ -1055,6 +1056,9 @@ func (c *Coordinator) SetFrameObserver(frameAt func(vehicleID string) time.Time,
 	c.frameAt, c.onFrame = frameAt, observe
 }
 
+// SetSeedObserver lets the hand-off gap end at the REST seed: seedAt is when this ownership's seed for the vehicle was read.
+func (c *Coordinator) SetSeedObserver(seedAt func(vehicleID string) time.Time) { c.seedAt = seedAt }
+
 // SetHandoffObserver wires the whole hand-off measurement. onHandoff is told the reason (ReasonDrain, ReasonExpired, ReasonRebalance,
 // ReasonOther) for every vehicle this pod takes from another holder, and for a release the wait: the time the group sat free between the
 // previous holder's release and this acquire, both on the database's clock (what a released-group signal shrinks). onGap is told, at the
@@ -1139,7 +1143,14 @@ func (c *Coordinator) observeFrames() {
 						state = "charging"
 					}
 				}
-				c.onHandoffGap(wait.Seconds()+f.Sub(at).Seconds(), state)
+				// The vehicle had data again from the seed, when that came before the first pushed frame.
+				data := f
+				if c.seedAt != nil {
+					if s := c.seedAt(vid); !s.IsZero() && !s.Before(at) && s.Before(data) {
+						data = s
+					}
+				}
+				c.onHandoffGap(wait.Seconds()+data.Sub(at).Seconds(), state)
 			}
 		}
 	}

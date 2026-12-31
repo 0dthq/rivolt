@@ -1,7 +1,9 @@
 package applebill
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -139,5 +141,30 @@ func TestTransactionRejectionsBeforeTheDatabase(t *testing.T) {
 	h.Serve(uid, rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader("{")))
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("a malformed body: %d", rec.Code)
+	}
+}
+
+// The refusal's log line tells a missing token from another account's, with no token and no id in it.
+func TestATokenRefusalLogsOnlyTheComparison(t *testing.T) {
+	c := newChain(t, chainOpts{})
+	uid, other := uuid.New(), uuid.NewString()
+	exp := time.Now().Add(30 * 24 * time.Hour)
+	for token, reason := range map[string]string{"": "missing", other: "another account"} {
+		var out bytes.Buffer
+		h := &Transaction{Verifier: c.verifier, Config: testConfig(), Log: slog.New(slog.NewJSONHandler(&out, nil))}
+		body, _ := json.Marshal(map[string]string{"signedTransaction": c.sign(t, ti("rv-test-orig-1", exp, token))})
+		h.Serve(uid, httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body)))
+		var line map[string]any
+		if err := json.Unmarshal(out.Bytes(), &line); err != nil {
+			t.Fatalf("%s: %v", reason, err)
+		}
+		if line["reason"] != reason || line["environment"] != EnvProduction {
+			t.Errorf("%s: logged %v", reason, line)
+		}
+		for _, secret := range []string{other, uid.String(), "rv-test-orig-1"} {
+			if strings.Contains(out.String(), secret) {
+				t.Errorf("%s: an id or token is in the log: %s", reason, out.String())
+			}
+		}
 	}
 }
