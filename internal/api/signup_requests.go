@@ -421,9 +421,13 @@ type autoApprove struct {
 	// userExists reports whether an account already uses the email.
 	userExists func(ctx context.Context, email string) (bool, error)
 	// send mails the signup link (the Cloudflare email client in production).
-	send    func(ctx context.Context, to, link string) error
-	baseURL string
-	now     func() time.Time
+	send func(ctx context.Context, to, link string) error
+	// tellExisting mails an address that has an account already the way back in (accountExistsMail); existingSent counts those mails per
+	// address, across the pods. nil: no such mail.
+	tellExisting func(ctx context.Context, to, from string) error
+	existingSent *failLimiter
+	baseURL      string
+	now          func() time.Time
 	// wg, when set, counts in-flight background sends (tests wait on it).
 	wg *sync.WaitGroup
 	// metrics, when set, counts the mails sent.
@@ -443,22 +447,50 @@ const (
 // the address already has an account or was throttled.
 func (a *autoApprove) try(w http.ResponseWriter, r *http.Request, store *signuprequests.Store, logger *slog.Logger, reqEmail, message, from string) bool {
 	ctx := r.Context()
+	exists, err := a.userExists(ctx, reqEmail)
+	exists = err == nil && exists
+	if exists {
+		a.mailExisting(ctx, logger, reqEmail, from)
+	}
 	ok, err := a.capOK(ctx)
 	if err != nil || !ok {
+		// Also for an address with an account: a new one's second request is answered differently here, so both must go the same way.
 		return false // over the cap (or unknown): the request waits for an admin
 	}
-	reply := func() { writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "auto_approved": true}) }
-	if exists, err := a.userExists(ctx, reqEmail); err == nil && exists {
-		reply() // already registered: nothing to send, same answer
-		return true
+	// Reply first, the rest in the background: how long the answer takes must not tell whether the address has an account, or which mail went.
+	if !exists {
+		if a.wg != nil {
+			a.wg.Add(1)
+		}
+		go func() {
+			if a.wg != nil {
+				defer a.wg.Done()
+			}
+			// Its own bounded context: the request's ends with the reply.
+			sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+			defer cancel()
+			a.approve(sctx, store, logger, reqEmail, message, from)
+		}()
 	}
+	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "auto_approved": true})
+	return true
+}
+
+// approve approves a new address's request and mails its link.
+func (a *autoApprove) approve(ctx context.Context, store *signuprequests.Store, logger *slog.Logger, reqEmail, message, from string) {
 	now := time.Now()
 	if a.now != nil {
 		now = a.now()
 	}
 	if n, err := store.CountSince(ctx, reqEmail, now.Add(-autoWindow)); err == nil && n >= autoMaxPerEmail {
-		reply() // throttled: no further email
-		return true
+		return // throttled: no further email
+	}
+	failed := func(step string, err error) {
+		countSignupMail(a.metrics, "auto", err)
+		if logger != nil {
+			logger.WarnContext(ctx, "auto-approve: "+step+" failed",
+				slog.String("email_hash", logging.IDHash(reqEmail)), slog.String("err", logging.ScrubErr(err)))
+		}
 	}
 	req, err := store.Create(ctx, reqEmail, message)
 	if errors.Is(err, signuprequests.ErrAlreadyPending) {
@@ -469,46 +501,21 @@ func (a *autoApprove) try(w http.ResponseWriter, r *http.Request, store *signupr
 		}
 	}
 	if err != nil {
-		if logger != nil {
-			logger.WarnContext(ctx, "auto-approve: create failed",
-				slog.String("email_hash", logging.IDHash(reqEmail)), slog.String("err", logging.ScrubErr(err)))
-		}
-		return false
+		failed("create", err)
+		return
 	}
 	row, err := store.ApproveWithToken(ctx, req.ID, uuid.Nil, 0)
 	if err != nil {
-		if logger != nil {
-			logger.WarnContext(ctx, "auto-approve: approve failed",
-				slog.String("email_hash", logging.IDHash(reqEmail)), slog.String("err", logging.ScrubErr(err)))
-		}
-		reply() // same answer; the request exists and an admin can approve it
-		return true
+		failed("approve", err) // the request exists and an admin can approve it
+		return
 	}
 	token := ""
 	if row.SignupToken != nil {
 		token = *row.SignupToken
 	}
-	// Reply first and mail in the background, so how long the answer takes
-	// does not depend on whether a mail was sent (an address with an account
-	// answers without one). The send gets its own bounded context: the
-	// request's ends with the reply.
-	to, link := row.Email, signupLink(a.baseURL, token, from)
-	if a.wg != nil {
-		a.wg.Add(1)
+	if err := a.send(ctx, row.Email, signupLink(a.baseURL, token, from)); err != nil {
+		failed("email", err)
+		return
 	}
-	go func() {
-		if a.wg != nil {
-			defer a.wg.Done()
-		}
-		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
-		defer cancel()
-		err := a.send(sctx, to, link)
-		countSignupMail(a.metrics, "auto", err)
-		if err != nil && logger != nil {
-			logger.WarnContext(sctx, "auto-approve: email failed",
-				slog.String("email_hash", logging.IDHash(reqEmail)), slog.String("err", logging.ScrubErr(err)))
-		}
-	}()
-	reply()
-	return true
+	countSignupMail(a.metrics, "auto", nil)
 }

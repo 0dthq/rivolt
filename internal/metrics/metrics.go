@@ -386,7 +386,7 @@ type Metrics struct {
 	NavFramesTotal     *prometheus.CounterVec
 	NavFrameBytesTotal *prometheus.CounterVec
 	// SignupTokenLookupsTotal counts signup link lookups by step (get: the page prefill, post: the sign-up itself) and result (ok, not_found, used, expired, not_approved, canceled, error); SignupMailTotal counts
-	// approval mails by path (admin, auto) and result (sent, failed). No address, token or user label.
+	// sign-up mails by path (admin, auto: the link; existing: "you already have an account") and result (sent, failed). No address, token or user label.
 	SignupTokenLookupsTotal *prometheus.CounterVec
 	SignupMailTotal         *prometheus.CounterVec
 	// NavRejectedTotal counts times the server refused a subscription that carried the navigation topics, which were then dropped. Created at 0.
@@ -1196,7 +1196,7 @@ func New() *Metrics {
 		}, []string{"step", "result"}),
 		SignupMailTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "rivolt_signup_mail_total",
-			Help: "Signup approval mails by path (admin, auto) and result (sent, failed).",
+			Help: "Sign-up mails by path (admin and auto: the link, existing: the address has an account already) and result (sent, failed).",
 		}, []string{"path", "result"}),
 		NavRejectedTotal: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "rivolt_nav_rejected_total",
