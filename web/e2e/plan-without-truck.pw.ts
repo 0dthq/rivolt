@@ -24,7 +24,8 @@ const DRAFT = {
 };
 
 async function plan(page: Page, rivian: "ok" | "reauth" | "disconnected", onFile: boolean, answer: ReturnType<typeof j>, nightAnswer?: ReturnType<typeof j>, typed: object = {}) {
-  await stubApi(page, { designPreview: ["plan_v2"], rivian, demo: true });
+  // No position from the truck: its place would fill From first and ask for a zone before the draft is drawn (the wait below).
+  await stubApi(page, { designPreview: ["plan_v2"], rivian, demo: true, noFix: true });
   await page.route("**/api/vehicles", (r) => r.fulfill(j(onFile ? [{ id: VEHICLE_ID, name: "Sample R1S", model: "R1S", pack_kwh: 135 }] : [])));
   await page.route("**/api/vehicles/owned", (r) => r.fulfill(j({ vehicles: onFile ? [TRUCK] : [] })));
   await page.route("**/api/vehicles/discovery", (r) => r.fulfill(j({ state: "none" })));
