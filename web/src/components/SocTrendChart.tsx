@@ -4,7 +4,8 @@ import { axisLabelWidth, CHART_AXIS_PX, fitAxisLabels } from "../lib/chartAxis";
 
 // Battery (SoC) trend for the app, calm, the same chart as the iPhone's: a soft band for each day from
 // its lowest to highest level (smoothed between days), one smooth line over it for where the day ended, only the
-// period's highest and lowest points named inside the plot, one faint line for the charge limit named once, a tiny
+// period's highest and lowest points named inside the plot (outlined in the card's colour, so the line does not run
+// through the words), one faint line for the charge limit with its value on the left axis in the same orange, a tiny
 // tick on the axis for each day it charged and a barely visible tint under 20%. A road trip reads as a deep, wide dip
 // in the band. No bars, strip or legend: one caption says what the marks are.
 type Pt = { x: number; y: number };
@@ -121,32 +122,6 @@ export function textBox(x: number, y: number, text: string, anchor: "start" | "e
   return { x0, x1: x0 + w, y0: y - 11, y1: y + 3 };
 }
 export const boxesMeet = (a: Box, b: Box): boolean => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
-
-/** The limit's name goes after the end of its line (days still to come), else above that end, else against the plot's right edge above the
- *  line, else below it: the first spot that does not lie on one of the other names. */
-export function limitLabelAt(
-  seg: { x1: number; pct: number },
-  X: (x: number) => number,
-  Y: (y: number) => number,
-  plotRight: number,
-  tight: boolean,
-  others: Box[],
-  width = Infinity,
-): { x: number; y: number; anchor: "start" | "end" } {
-  const text = `Limit ${Math.round(seg.pct)}%`;
-  const spots: { x: number; y: number; anchor: "start" | "end" }[] = [
-    ...(tight ? [] : [{ x: X(seg.x1) + 5, y: Y(seg.pct) + 3.5, anchor: "start" as const }]),
-    { x: X(seg.x1), y: Y(seg.pct) - 4, anchor: "end" },
-    { x: plotRight, y: Y(seg.pct) - 4, anchor: "end" },
-    { x: plotRight, y: Y(seg.pct) + 15, anchor: "end" },
-  ];
-  // A spot must stay inside the chart (its name is cut off at the edge otherwise) and clear of the other names.
-  const fits = (s: { x: number; y: number; anchor: "start" | "end" }) => {
-    const b = textBox(s.x, s.y, text, s.anchor);
-    return b.x0 >= 0 && b.x1 <= width && !others.some((o) => boxesMeet(b, o));
-  };
-  return spots.find(fits) ?? spots[spots.length - 2];
-}
 
 /** The day with the highest reading and the one with the lowest; null with fewer than two different levels. */
 export function extremesOf(rows: DayRange[]): { hi: DayRange; lo: DayRange } | null {
@@ -265,8 +240,6 @@ export function SocTrendChart({
   const current = now >= x0 && now <= x1;
   const steps = limitSteps(charges, x0, x1, now, limit);
   const seg = limitSegment(steps, current, limit, x0, now);
-  // The name goes right of the line's end in the days still to come, or above it when the period has little room left.
-  const segTight = seg ? x1 - seg.x1 < 4 * DAY : false;
   const ticks = dayTicks(x0, x1, Math.max(2, Math.min(5, Math.floor(iw / 110))));
   const tickAnchor = (x: number): "start" | "middle" | "end" =>
     X(x) - PAD.l < 14 ? "start" : PAD.l + iw - X(x) < 14 ? "end" : "middle";
@@ -297,8 +270,6 @@ export function SocTrendChart({
     if (boxesMeet(textBox(a.x, a.y, a.text, a.anchor), textBox(b.x, b.y, b.text, b.anchor))) b.y = b.y + (b.y >= a.y ? 14 : -14);
     return [a, b];
   })();
-  const nameBoxes = names.map((n) => textBox(n.x, n.y, n.text, n.anchor));
-  const limitAt = seg ? limitLabelAt(seg, X, Y, PAD.l + iw, segTight, nameBoxes, w) : null;
 
   const dayAt = (x: number): DayRange | null => {
     if (rows.length === 0) return null;
@@ -318,7 +289,7 @@ export function SocTrendChart({
         width={w}
         height={H}
         role="img"
-        aria-label={`Battery level by day. ${spokenBand(rows)}`}
+        aria-label={`Battery level by day. ${spokenBand(rows)}${seg ? ` Charge limit ${Math.round(seg.pct)} percent.` : ""}`}
         onPointerMove={move}
         onPointerLeave={() => setHover(null)}
         // Below 260 px (Safari's aA 300 %) the chart is drawn at 260 and scaled down to its column, not cut off.
@@ -329,13 +300,14 @@ export function SocTrendChart({
           <g key={v}>
             <line x1={PAD.l} x2={PAD.l + iw} y1={Y(v)} y2={Y(v)} className="text-neutral-800" stroke="currentColor" strokeOpacity={0.5} />
             {/* No label on the floor: its "0%" would meet the first day's label in the corner. */}
-            {v > 0 && <text x={PAD.l - 6} y={Y(v) + 3.5} textAnchor="end" className="fill-neutral-400" fontSize={CHART_AXIS_PX}>{v}%</text>}
+            {/* The limit's own value takes the place of a grey one it would lie on. */}
+            {v > 0 && !(seg && Math.abs(Y(v) - Y(seg.pct)) < 12) && <text x={PAD.l - 6} y={Y(v) + 3.5} textAnchor="end" className="fill-neutral-400" fontSize={CHART_AXIS_PX}>{v}%</text>}
           </g>
         ))}
         {seg && (
           <g data-testid="soc-limit" data-draw="limit">
             <line x1={X(seg.x0)} x2={X(seg.x1)} y1={Y(seg.pct)} y2={Y(seg.pct)} stroke={SOC_LIMIT} strokeOpacity={0.32} strokeWidth={1} data-limit-line />
-            {limitAt && <text x={limitAt.x} y={limitAt.y} textAnchor={limitAt.anchor} className="fill-amber-400 text-[11px]">Limit {Math.round(seg.pct)}%</text>}
+            <text x={PAD.l - 6} y={Y(seg.pct) + 3.5} textAnchor="end" className="fill-amber-400" fontSize={CHART_AXIS_PX}>{Math.round(seg.pct)}%</text>
           </g>
         )}
         {shapes?.single && (
@@ -362,7 +334,7 @@ export function SocTrendChart({
                 {n.dots.map((d, i) => (
                   <circle key={i} cx={d.x} cy={d.y} r={3} fill="currentColor" className="text-neutral-100" />
                 ))}
-                <text x={n.x} y={n.y} textAnchor={n.anchor} className="fill-neutral-100 text-[11px] font-semibold" data-testid={n.id}>
+                <text x={n.x} y={n.y} textAnchor={n.anchor} className="fill-neutral-100 text-[11px] font-semibold" stroke="var(--color-neutral-900)" strokeWidth={3} strokeLinejoin="round" paintOrder="stroke" data-testid={n.id}>
                   {n.text}
                 </text>
               </g>
@@ -395,7 +367,7 @@ export function SocTrendChart({
         </div>
       )}
       <p data-soc-caption className="mt-2 text-[11px] text-neutral-400">
-        Band: each day&rsquo;s range · line: end of day · ticks: charged
+        Band: each day&rsquo;s range · line: end of day · ticks: charged{seg ? " · orange: charge limit" : ""}
       </p>
     </div>
   );
