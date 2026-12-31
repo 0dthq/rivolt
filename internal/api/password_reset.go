@@ -131,15 +131,13 @@ func (a *passwordResetAPI) mailWayIn(ctx context.Context, addr, from string) err
 	if err != nil || !ok {
 		return err
 	}
-	key := emailLimitKey(addr)
-	if a.Sent.blocked(key) > 0 {
-		return nil // before Create: the link already mailed keeps working
-	}
 	id, err := a.Kratos.IdentityIDByEmail(ctx, addr)
 	if err != nil {
 		return err
 	}
-	a.Sent.fail(key) // counts a mail, not a failure
+	if !a.Sent.take(emailLimitKey(addr)) {
+		return nil // before Create: the link already mailed keeps working
+	}
 	if id == "" {
 		return a.Mail.Send(ctx, noPasswordMail(a.BaseURL, addr, from))
 	}
@@ -152,6 +150,7 @@ func (a *passwordResetAPI) mailWayIn(ctx context.Context, addr, from string) err
 
 // resetPage is the page that asks for the mail; with #token it sets the password.
 func resetPage(baseURL, from string) string {
+	baseURL = strings.TrimRight(baseURL, "/")
 	if from == "app" { // the one word the pages know (signupLink)
 		return baseURL + "/reset-password?from=app"
 	}
@@ -171,7 +170,7 @@ func resetMail(baseURL, to, from, token string) email.Message {
 }
 
 func noPasswordMail(baseURL, to, from string) email.Message {
-	start := "Sign in at " + baseURL + "/login"
+	start := "Sign in at " + strings.TrimRight(baseURL, "/") + "/login"
 	if from == "app" {
 		start = "Open the Rivolt app and sign in"
 	}
